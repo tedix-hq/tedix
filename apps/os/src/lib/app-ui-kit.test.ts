@@ -22,6 +22,14 @@ function loadKit() {
 		card: (options?: object, ...children: unknown[]) => HTMLElement;
 		tile: (options: object) => HTMLElement;
 		bars: (options: object) => HTMLElement;
+		segmented: (options: object) => HTMLElement;
+		input: (options: object) => HTMLElement;
+		popover: (options: object) => HTMLElement;
+		dateFilter: (options: object) => HTMLElement;
+		dataTable: (options: object) => HTMLElement;
+		chart: (options: object) => HTMLElement;
+		skeleton: (options?: object) => HTMLElement;
+		empty: (options?: object) => HTMLElement;
 	};
 }
 
@@ -261,5 +269,131 @@ describe("app UI kit", () => {
 		const ui = loadKit();
 		expect(ui.status("Loading").getAttribute("role")).toBe("status");
 		expect(ui.alert("Failed").getAttribute("role")).toBe("alert");
+	});
+
+	it("filters and sorts rows in dataTable without losing pagination", () => {
+		const ui = loadKit();
+		const table = ui.dataTable({
+			caption: "Activity",
+			searchable: true,
+			searchLabel: "Search",
+			searchPlaceholder: "Filter rows",
+			pageSize: 2,
+			columns: [
+				{ key: "topic", label: "Topic" },
+				{ key: "score", label: "Score", end: true },
+			],
+			rows: [
+				{ topic: "Alpha", score: 12 },
+				{ topic: "Beta", score: 45 },
+				{ topic: "Alpine", score: 30 },
+			],
+			empty: "No matches",
+		});
+		const sortButtons = [
+			...table.querySelectorAll("thead .tx-th-sort"),
+		] as HTMLButtonElement[];
+		// Numeric `end: true` column sorts descending on first click.
+		sortButtons[1]?.click();
+		expect(
+			[...table.querySelectorAll("tbody tr td:first-child")].map(
+				(td) => td.textContent,
+			),
+		).toEqual(["Beta", "Alpine"]);
+
+		const searchInput = table.querySelector(
+			'input[type="search"]',
+		) as HTMLInputElement;
+		searchInput.value = "alp";
+		searchInput.dispatchEvent(new Event("input"));
+		expect(
+			[...table.querySelectorAll("tbody tr td:first-child")].map(
+				(td) => td.textContent,
+			),
+		).toEqual(["Alpine", "Alpha"]);
+	});
+
+	it("renders dateFilter presets and custom date range updates", () => {
+		const ui = loadKit();
+		const onChange = vi.fn();
+		const bar = ui.dateFilter({
+			label: "Time window",
+			presets: [
+				["all", "All"],
+				["30d", "30 days"],
+			],
+			value: { preset: "all", from: "2026-11-01", to: "2026-11-30" },
+			allowRange: true,
+			labels: { from: "From", to: "To" },
+			onChange,
+		});
+		const buttons = [...bar.querySelectorAll("button")];
+		buttons[1]?.click();
+		expect(onChange).toHaveBeenCalledWith({
+			preset: "30d",
+			from: "2026-11-01",
+			to: "2026-11-30",
+		});
+		const dates = [
+			...bar.querySelectorAll('input[type="date"]'),
+		] as HTMLInputElement[];
+		dates[0]!.value = "2026-11-10";
+		dates[0]!.dispatchEvent(new Event("change"));
+		expect(onChange).toHaveBeenLastCalledWith({
+			preset: "range",
+			from: "2026-11-10",
+			to: "2026-11-30",
+		});
+	});
+
+	it("renders combo SVG charts with accessible hover/focus tooltips and sparklines", () => {
+		const ui = loadKit();
+		const chart = ui.chart({
+			label: "Score and replies",
+			type: "combo",
+			categories: ["Mon", "Tue", "Wed"],
+			series: [
+				{ name: "Score", type: "line", values: [110, 121, 131] },
+				{ name: "Replies", type: "bar", values: [2, 5, 3] },
+			],
+		});
+		expect(chart.querySelector("svg polyline")).not.toBeNull();
+		expect(chart.querySelectorAll("svg rect").length).toBeGreaterThanOrEqual(6);
+		const hitTarget = chart.querySelector(
+			'[role="graphics-symbol"]',
+		) as SVGElement;
+		hitTarget.dispatchEvent(new FocusEvent("focus"));
+		const tip = chart.querySelector(".tx-chart-tip") as HTMLElement;
+		expect(tip.hidden).toBe(false);
+		expect(tip.textContent).toContain("Score: 110");
+		expect(tip.textContent).toContain("Replies: 2");
+
+		const kpi = ui.tile({
+			value: "131",
+			label: "Total score",
+			delta: "+9%",
+			deltaTone: "success",
+			sparkline: [100, 112, 120, 131],
+		});
+		expect(kpi.querySelector(".tx-spark polyline")).not.toBeNull();
+		expect(kpi.querySelector(".tx-tag.tx-success")?.textContent).toBe("+9%");
+	});
+
+	it("opens and closes popovers on trigger click and Escape", () => {
+		const ui = loadKit();
+		const pop = ui.popover({
+			label: "Options",
+			triggerLabel: "Filters",
+			content: () => ui.el("p", { text: "Custom options" }),
+		});
+		document.body.append(pop);
+		const trigger = pop.querySelector("button") as HTMLButtonElement;
+		const panel = pop.querySelector('[role="dialog"]') as HTMLElement;
+		expect(panel.hidden).toBe(true);
+		trigger.click();
+		expect(panel.hidden).toBe(false);
+		expect(trigger.getAttribute("aria-expanded")).toBe("true");
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		expect(panel.hidden).toBe(true);
 	});
 });

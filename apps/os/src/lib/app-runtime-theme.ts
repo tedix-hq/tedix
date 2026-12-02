@@ -18,31 +18,73 @@ const COLOR_TOKENS = [
 	["--tedix-bg", "--background"],
 	["--tedix-fg", "--foreground"],
 	["--tedix-surface", "--card"],
+	["--tedix-surface-subtle", "--color-kumo-recessed"],
+	["--tedix-surface-elevated", "--popover"],
+	["--tedix-control", "--secondary"],
 	["--tedix-muted", "--muted"],
 	["--tedix-muted-fg", "--muted-foreground"],
 	["--tedix-border", "--border"],
 	["--tedix-primary", "--primary"],
 	["--tedix-on-primary", "--primary-foreground"],
+	["--tedix-info", "--tedix-status-info"],
 	["--tedix-danger", "--tedix-status-danger"],
 	["--tedix-warning", "--tedix-status-warning"],
 	["--tedix-success", "--tedix-status-success"],
+	["--tedix-chart-1", "--primary"],
+	["--tedix-chart-2", "--tedix-status-info"],
+	["--tedix-chart-3", "--tedix-status-success"],
+	["--tedix-chart-4", "--tedix-status-warning"],
+	["--tedix-chart-5", "--tedix-status-danger"],
+	["--tedix-chart-6", "--muted-foreground"],
+	["--color-background-primary", "--background"],
+	["--color-background-secondary", "--card"],
+	["--color-text-primary", "--foreground"],
+	["--color-text-secondary", "--muted-foreground"],
+	["--color-border-primary", "--border"],
 ] as const;
 
 const TEXT_TOKENS = [
 	["--tedix-font", "--font-sans"],
 	["--tedix-font-mono", "--font-mono"],
 	["--tedix-radius", "--radius"],
+	["--font-sans", "--font-sans"],
+	["--font-mono", "--font-mono"],
 ] as const;
 
 export interface AppRuntimeTheme {
 	mode: "light" | "dark";
 	reducedMotion: boolean;
 	tokens: Record<string, string>;
+	fontFaces?: string;
 }
 
 /** Keep a value inside its declaration: no block, rule or tag can start. */
 function safeValue(value: string): string {
 	return value.replace(/[;{}<>\\]/g, "").trim();
+}
+
+/** Collect self-contained data: @font-face rules so sandboxed frames render OS typography without network requests. */
+function readEmbeddedFontFaces(doc: Document): string {
+	const rules: string[] = [];
+	for (const sheet of Array.from(doc.styleSheets ?? [])) {
+		let cssRules: CSSRuleList;
+		try {
+			cssRules = sheet.cssRules;
+		} catch {
+			continue;
+		}
+		for (const rule of Array.from(cssRules)) {
+			if (rule.type !== CSSRule.FONT_FACE_RULE) continue;
+			const text = rule.cssText;
+			if (
+				!/url\(\s*["']?data:font\//i.test(text) ||
+				/<\/style|expression\(|javascript:/i.test(text)
+			)
+				continue;
+			rules.push(text);
+		}
+	}
+	return rules.join("");
 }
 
 /**
@@ -89,10 +131,14 @@ export function readAppRuntimeTheme(
 		if (value) tokens[name] = value;
 	}
 	if (scope !== root) scope.remove();
+	const fontFaces = root.ownerDocument
+		? readEmbeddedFontFaces(root.ownerDocument)
+		: "";
 	return {
 		mode,
 		reducedMotion: root.dataset.motion === "reduced",
 		tokens,
+		...(fontFaces ? { fontFaces } : {}),
 	};
 }
 
@@ -101,8 +147,13 @@ export function appRuntimeThemeCss(theme: AppRuntimeTheme): string {
 	const variables = Object.entries(theme.tokens)
 		.map(([name, value]) => `${name}:${safeValue(value)}`)
 		.join(";");
+	const fonts =
+		theme.fontFaces &&
+		!/<\/style|expression\(|javascript:/i.test(theme.fontFaces)
+			? theme.fontFaces
+			: "";
 	return (
-		`:root{color-scheme:${theme.mode};${variables}}` +
+		`${fonts}:root{color-scheme:${theme.mode};${variables}}` +
 		(theme.reducedMotion
 			? "*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}"
 			: "")

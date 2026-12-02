@@ -33,7 +33,10 @@ describe("app runtime theme", () => {
 		expect(theme.mode).toBe("dark");
 		expect(theme.reducedMotion).toBe(true);
 		expect(theme.tokens["--tedix-font"]).toBe('"FT Kunst Grotesk", sans-serif');
+		expect(theme.tokens["--font-sans"]).toBe('"FT Kunst Grotesk", sans-serif');
 		expect(theme.tokens["--tedix-radius"]).toBe("0.5rem");
+		expect(theme.tokens["--tedix-chart-1"]).toBeTruthy();
+		expect(theme.tokens["--color-background-primary"]).toBeTruthy();
 		expect(Object.keys(theme.tokens)).not.toContain("--tedix-border");
 		const css = appRuntimeThemeCss(theme);
 		expect(css).toContain(":root{color-scheme:dark;");
