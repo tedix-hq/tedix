@@ -251,10 +251,7 @@ function SettingsNavigation({
 				</span>
 			</SidebarHeader>
 			<SidebarContent>
-				<nav
-					aria-label="Settings sections"
-					className="divide-y divide-kumo-hairline"
-				>
+				<nav aria-label="Settings sections" className="grid gap-1">
 					{groups.map((group) =>
 						group.items.length ? (
 							<SidebarGroup key={group.label}>

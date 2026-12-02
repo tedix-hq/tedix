@@ -52,7 +52,12 @@ export function useOsPreferences() {
 		mutationFn: (preferences: OsUserPreferences) =>
 			osApi.userSettings.updatePreferences({
 				preferences,
-				expectedRevision: query.data?.revision ?? 0,
+				// Read the cache, not the render: back-to-back writes must name
+				// the revision the previous write just stored.
+				expectedRevision:
+					queryClient.getQueryData(queryOptions.queryKey)?.revision ??
+					query.data?.revision ??
+					0,
 			}),
 		onSuccess: (next) => {
 			const before = query.data?.preferences.decisionCards;

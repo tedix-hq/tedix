@@ -15,7 +15,7 @@ import { resolveOsTenant } from "@/shared/os-tenant";
 import { Desktop, Moon, SignOut, Sun } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	LoadError,
 	Alert,
@@ -24,7 +24,6 @@ import {
 } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { CardFooter } from "@/components/kumo/card";
 import { CodeInline } from "@/components/kumo/code";
 import {
 	Collapsible,
@@ -579,7 +578,7 @@ export function SettingsPage({
 
 	return (
 		<Page>
-			<PageHeader divided>
+			<PageHeader>
 				<PageHeading>
 					<PageTitle>{page.label}</PageTitle>
 					<PageDescription>{page.description}</PageDescription>
@@ -710,27 +709,54 @@ function PersonalPreferences({
 }) {
 	const identity = useOsIdentity();
 	const [draft, setDraft] = useState<OsUserPreferences | null>(null);
+	// Each change saves at once. Writes run one at a time so every write names
+	// the revision the previous one produced; a change made while a write is in
+	// flight waits for it and replaces any earlier waiting change.
+	const inFlight = useRef(false);
+	const queued = useRef<OsUserPreferences | null>(null);
+	const latest = useRef<OsUserPreferences | null>(null);
 
-	// The server row is the base. A refetch (including the one a conflict
-	// triggers) replaces the draft, so the operator always edits from the values
-	// that actually survived.
+	// The server row is the base. While a write is in flight the person's latest
+	// choice stays on screen; otherwise a refetch (including the one a conflict
+	// triggers) replaces the draft with the values that actually survived.
 	const serverPreferences = query.data?.preferences;
 	useEffect(() => {
-		if (serverPreferences) setDraft(serverPreferences);
+		if (serverPreferences)
+			setDraft(
+				inFlight.current && latest.current ? latest.current : serverPreferences,
+			);
 	}, [serverPreferences]);
 
-	const dirty =
-		draft !== null &&
-		serverPreferences !== undefined &&
-		JSON.stringify(draft) !== JSON.stringify(serverPreferences);
 	const state = saveState({
-		dirty,
+		dirty: false,
 		isPending: save.isPending,
 		error: save.error,
 	});
 
+	function persist(next: OsUserPreferences) {
+		latest.current = next;
+		if (inFlight.current) {
+			queued.current = next;
+			return;
+		}
+		inFlight.current = true;
+		save.mutate(next, {
+			onSettled: (_result, error) => {
+				inFlight.current = false;
+				const waiting = queued.current;
+				queued.current = null;
+				// A lost compare-and-swap is never replayed: the refetch shows the
+				// winner and the person decides again.
+				if (waiting && !error) persist(waiting);
+			},
+		});
+	}
+
 	function patch(next: Partial<OsUserPreferences>) {
-		setDraft((current) => (current ? { ...current, ...next } : current));
+		if (!draft) return;
+		const updated = { ...draft, ...next };
+		setDraft(updated);
+		persist(updated);
 	}
 
 	return (
@@ -909,26 +935,13 @@ function PersonalPreferences({
 							</SettingsRow>
 						</SettingsRows>
 					</PageSection>
-					<CardFooter
-						flush
-						className="flex-wrap justify-between gap-x-4 gap-y-2 border-kumo-line border-t pt-4"
-					>
-						<Text role="label" tone="secondary">
-							{state === "dirty"
-								? "You have unsaved changes."
-								: query.data
-									? preferenceOrigin(query.data, localEvaluation)
-									: null}
-						</Text>
-						<Button
-							disabled={!dirty || save.isPending}
-							loading={save.isPending}
-							onClick={() => save.mutate(draft)}
-							size="sm"
-						>
-							{save.isPending ? "Saving…" : "Save preferences"}
-						</Button>
-					</CardFooter>
+					<Text aria-live="polite" as="p" role="label" tone="secondary">
+						{state === "saving"
+							? "Saving…"
+							: query.data
+								? `Changes save automatically. ${preferenceOrigin(query.data, localEvaluation)}`
+								: null}
+					</Text>
 				</>
 			)}
 		</>

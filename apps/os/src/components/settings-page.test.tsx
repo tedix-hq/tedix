@@ -458,13 +458,9 @@ describe("SettingsPage", () => {
 		expect(values).toContain("member");
 	});
 
-	it("keeps the save button disabled until something actually changed", async () => {
-		const container = render();
+	it("writes nothing until a setting changes", async () => {
+		render();
 		await flush();
-		const save = [...container.querySelectorAll("button")].find((button) =>
-			button.textContent?.includes("Save preferences"),
-		);
-		expect(save?.hasAttribute("disabled")).toBe(true);
 		expect(userSettingsApi.updatePreferences).not.toHaveBeenCalled();
 	});
 
@@ -491,12 +487,6 @@ describe("SettingsPage", () => {
 		await act(async () => {
 			density?.click();
 		});
-		const save = [...container.querySelectorAll("button")].find((button) =>
-			button.textContent?.includes("Save preferences"),
-		);
-		await act(async () => {
-			save?.click();
-		});
 		await flush();
 
 		expect(userSettingsApi.updatePreferences).toHaveBeenCalledWith({
@@ -506,6 +496,52 @@ describe("SettingsPage", () => {
 		expect(container.textContent).toContain("Someone else saved first");
 		// Exactly one attempt: the losing write must not be replayed.
 		expect(userSettingsApi.updatePreferences).toHaveBeenCalledTimes(1);
+	});
+
+	it("sends a second quick change with the revision the first one stored", async () => {
+		userSettingsApi.getPreferences.mockResolvedValue({
+			preferences: DEFAULTS,
+			source: "stored",
+			revision: 3,
+			updatedAt: "2026-08-17T10:00:00.000Z",
+		});
+		let finishFirst: (value: unknown) => void = () => {};
+		userSettingsApi.updatePreferences
+			.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishFirst = resolve;
+				}),
+			)
+			.mockResolvedValue({
+				preferences: { ...DEFAULTS, density: "compact", theme: "dark" },
+				source: "stored",
+				revision: 5,
+				updatedAt: "2026-08-17T10:00:02.000Z",
+			});
+		const container = render();
+		await flush();
+		const press = (label: string) =>
+			act(async () =>
+				[...container.querySelectorAll("button")]
+					.find((button) => button.textContent?.trim() === label)
+					?.click(),
+			);
+		await press("Compact");
+		await press("Dark");
+		expect(userSettingsApi.updatePreferences).toHaveBeenCalledTimes(1);
+		await act(async () => {
+			finishFirst({
+				preferences: { ...DEFAULTS, density: "compact" },
+				source: "stored",
+				revision: 4,
+				updatedAt: "2026-08-17T10:00:01.000Z",
+			});
+		});
+		await flush();
+		expect(userSettingsApi.updatePreferences).toHaveBeenLastCalledWith({
+			preferences: { ...DEFAULTS, density: "compact", theme: "dark" },
+			expectedRevision: 4,
+		});
 	});
 
 	it("shows loading skeletons while preferences are pending", async () => {
@@ -552,20 +588,12 @@ describe("SettingsPage", () => {
 				.find((button) => button.textContent?.trim() === "Compact")
 				?.click(),
 		);
-		await act(async () =>
-			buttons()
-				.find((button) => button.textContent?.trim() === "Save preferences")
-				?.click(),
-		);
 		await flush();
 		expect(userSettingsApi.updatePreferences).toHaveBeenCalledWith({
 			preferences: { ...preferences, density: "compact" },
 			expectedRevision: 7,
 		});
-		const saving = buttons().find(
-			(button) => button.textContent?.trim() === "Saving…",
-		);
-		expect(saving?.disabled).toBe(true);
+		expect(container.textContent).toContain("Saving…");
 	});
 
 	it("renders workspace failures as an alert and keeps gateway instructions in a shared row", async () => {
