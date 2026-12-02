@@ -2629,10 +2629,9 @@ describe("Code Mode payment-gated tools", () => {
 		expect(body.result.structuredContent.result).toEqual({
 			resend: ["list_contacts", "list_domains"],
 			crm: ["list_contacts"],
-			// The flat name is an execution alias only: unique names resolve,
-			// names two apps share stay unambiguous by not resolving at all.
+			// Old snapshot metadata must not restore flat execution aliases.
 			legacyListed: false,
-			legacyCallable: ["list_domains"],
+			legacyCallable: [],
 		});
 	});
 

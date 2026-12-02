@@ -603,9 +603,6 @@ async function aggregateAndPrefixToolsUncached(
 					prefix: entry.organizationMount
 						? organizationAppNamespace(prefix, sub)
 						: prefix,
-					legacyNamespace: entry.organizationMount
-						? prefix
-						: entry.legacyNamespace,
 					connectionLabel:
 						entry.connectionLabel ??
 						sub.connectionLabel ??
@@ -647,7 +644,7 @@ async function aggregateAndPrefixToolsUncached(
 			// organization's reviewed scopes to the namespaces Connect serves: the
 			// gateway's per-app keys, and each mounted app's own per-tool keys.
 			const entryToolScopes: Record<string, string[]> = {
-				...(entry.legacyNamespace
+				...(entry.organizationId && !entry.organizationMount
 					? mountedAppToolScopes(
 							prefix,
 							mountable.map((tool) => tool.toolId),
@@ -775,9 +772,6 @@ async function aggregateAndPrefixToolsUncached(
 							// several tenant content proxies all use `content/*`
 							// endpoints).
 							...(entry.prefix ? { _aggregateNamespace: entry.prefix } : {}),
-							...(entry.legacyNamespace
-								? { _aggregateLegacyNamespace: entry.legacyNamespace }
-								: {}),
 							...(effectiveLabel !== undefined
 								? { _aggregateConnectionLabel: effectiveLabel }
 								: {}),

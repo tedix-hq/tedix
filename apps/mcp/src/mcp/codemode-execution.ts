@@ -1165,109 +1165,6 @@ export function buildRuntimeProvider(
 // PROVIDER RESOLUTION
 // =============================================================================
 
-/**
- * Execution-only aliases for tools that moved out of a flat namespace.
- *
- * Connect once served every app of an organization as `<org>_unified.<tool>`;
- * each app now has its own namespace. Code written against the flat name keeps
- * working when exactly one moved tool answers to it and the flat namespace has
- * no tool of its own by that name. Aliases are callable but never enumerated,
- * so discovery only teaches the current names.
- */
-export function legacyNamespaceAliases(
-	serverCtx: ServerContext,
-	namespaceOverrides: Record<string, string> | undefined,
-	namespaceGroups: Map<string, NamespaceGroup>,
-	collisionKeys: ReadonlySet<string>,
-): Map<string, Record<string, NamespaceGroup["fns"][string]>> {
-	const candidates = new Map<
-		string,
-		Map<string, Array<{ namespace: string; name: string }>>
-	>();
-	for (const [toolId, tool] of serverCtx.loadedTools) {
-		const legacy = tool.config?._aggregateLegacyNamespace;
-		if (typeof legacy !== "string") continue;
-		const { namespace, safeName, ownerKey } = projectedToolIdentity(
-			toolId,
-			tool,
-			namespaceOverrides,
-		);
-		const legacyNamespace = legacy.replace(/[^a-zA-Z0-9_]/g, "_");
-		const fns = namespaceGroups.get(namespace)?.fns;
-		if (
-			!fns ||
-			!Object.hasOwn(fns, safeName) ||
-			collisionKeys.has(ownerKey) ||
-			legacyNamespace === namespace
-		)
-			continue;
-		const names = candidates.get(legacyNamespace) ?? new Map();
-		names.set(safeName, [
-			...(names.get(safeName) ?? []),
-			{ namespace, name: safeName },
-		]);
-		candidates.set(legacyNamespace, names);
-	}
-	const aliases = new Map<
-		string,
-		Record<string, NamespaceGroup["fns"][string]>
-	>();
-	for (const [legacyNamespace, names] of candidates) {
-		const own = namespaceGroups.get(legacyNamespace)?.fns ?? {};
-		const available = [...names].filter(
-			([name, owners]) => owners.length === 1 && !Object.hasOwn(own, name),
-		);
-		if (available.length > 0)
-			aliases.set(
-				legacyNamespace,
-				lazyRecord(
-					available.map(([name]) => name),
-					(name) => {
-						const owner = names.get(name)![0]!;
-						return namespaceGroups.get(owner.namespace)!.fns[owner.name]!;
-					},
-				),
-			);
-	}
-	return aliases;
-}
-
-export function withLegacyNamespaceAliases(
-	providers: ResolvedProvider[],
-	aliases: Map<string, Record<string, NamespaceGroup["fns"][string]>>,
-): ResolvedProvider[] {
-	const merged = providers.map((provider) => {
-		const extra = aliases.get(provider.name);
-		return extra
-			? {
-					...provider,
-					fns: lazyRecord(
-						[...new Set([...Object.keys(extra), ...Object.keys(provider.fns)])],
-						(name) =>
-							Object.hasOwn(provider.fns, name)
-								? provider.fns[name]!
-								: (extra[name] as ResolvedProvider["fns"][string]),
-					),
-				}
-			: provider;
-	});
-	for (const [name, fns] of aliases) {
-		if (!providers.some((provider) => provider.name === name)) {
-			merged.push({ name, fns: fns as ResolvedProvider["fns"] });
-		}
-	}
-	return merged.map((provider) => ({
-		...provider,
-		// Enumerating a namespace must not construct its executable handlers.
-		fns: lazyRecord(
-			Object.keys(provider.fns),
-			(name) =>
-				(...args: unknown[]) =>
-					provider.fns[name]!(...args),
-		),
-	}));
-}
-
 // The SDK dispatcher preserves only Error.message. Encode structured errors
 // on that channel and reconstruct an Error inside the sandbox, after RPC.
 const INNER_ERROR_PREFIX = "tedix:inner-tool-error:";
@@ -1356,12 +1253,16 @@ export function buildProviders(
 	const providers: ResolvedProvider[] = [];
 
 	for (const [ns, group] of namespaceGroups) {
+		const fns = group.fns as ResolvedProvider["fns"];
 		providers.push({
 			name: ns,
-			fns: group.fns as Record<
-				string,
-				(...args: unknown[]) => Promise<unknown>
-			>,
+			// SDK enumeration must not construct executable handlers.
+			fns: lazyRecord(
+				Object.keys(group.fns),
+				(name) =>
+					(...args: unknown[]) =>
+						fns[name]!(...args),
+			),
 		});
 	}
 

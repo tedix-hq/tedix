@@ -12,8 +12,6 @@ import {
 	buildNamespaceGroups,
 	buildLazyNamespaceGroups,
 	buildProviders,
-	legacyNamespaceAliases,
-	withLegacyNamespaceAliases,
 	withInnerErrorTransport,
 	type CodeModeExecutionRefs,
 } from "./codemode-execution";
@@ -283,7 +281,7 @@ describe("catalog projection reuse", () => {
 		});
 		expect(read).toHaveBeenCalledTimes(1);
 	});
-	it("enumerates 16k bindings and legacy aliases without building executable namespaces", () => {
+	it("enumerates 16k bindings without building executable namespaces", () => {
 		const policyReads = new Map<string, number>();
 		const tools = Array.from({ length: 16_000 }, (_, i) => {
 			const namespace = `org_${i % 100}`;
@@ -294,7 +292,6 @@ describe("catalog projection reuse", () => {
 					transport: "rpc",
 					endpoint: "apps/get",
 					_aggregateNamespace: namespace,
-					_aggregateLegacyNamespace: `legacy_${i % 10}`,
 				},
 			} as AppTool;
 			Object.defineProperty(tool, "meta", {
@@ -314,16 +311,13 @@ describe("catalog projection reuse", () => {
 			{} as CodeModeExecutionRefs,
 			new Set(),
 		);
-		const providers = withLegacyNamespaceAliases(
-			buildProviders(groups),
-			legacyNamespaceAliases(ctx, undefined, groups, new Set()),
-		);
+		const providers = buildProviders(groups);
 		expect(
 			providers.reduce(
 				(n, provider) => n + Object.keys(provider.fns).length,
 				0,
 			),
-		).toBe(32_000);
+		).toBe(16_000);
 		expect(policyReads.size).toBe(0);
 		const selected = providers.find((provider) => provider.name === "org_2")!;
 		expect(Object.entries(selected.fns)).toHaveLength(160);
@@ -339,7 +333,7 @@ describe("catalog projection reuse", () => {
 		expect(typeof groups.get("org_2")!.fns.read_102).toBe("function");
 		expect(policyReads.get("org_2")).toBe(2);
 	});
-	it("defers error preludes and preserves ambiguous and shadowed legacy aliases", () => {
+	it("defers error preludes for separate app namespaces", () => {
 		const make = (namespace: string, name: string) =>
 			({
 				...row(),
@@ -348,16 +342,9 @@ describe("catalog projection reuse", () => {
 					transport: "rpc",
 					endpoint: "apps/get",
 					_aggregateNamespace: namespace,
-					_aggregateLegacyNamespace: "legacy",
 				},
 			}) as AppTool;
-		const tools = [
-			make("a", "ambiguous"),
-			make("b", "ambiguous"),
-			make("a", "shadowed"),
-			make("legacy", "shadowed"),
-			make("a", "unique"),
-		];
+		const tools = [make("a", "shared"), make("b", "shared")];
 		const ctx = context(tools[0]!);
 		ctx.loadedTools.clear();
 		for (const tool of tools) ctx.loadedTools.set(tool.toolId, tool);
@@ -369,22 +356,15 @@ describe("catalog projection reuse", () => {
 		);
 		const stringify = vi.spyOn(JSON, "stringify");
 		try {
-			const providers = withLegacyNamespaceAliases(
-				buildProviders(groups),
-				legacyNamespaceAliases(ctx, undefined, groups, new Set()),
-			);
+			const providers = buildProviders(groups);
 			expect(stringify).not.toHaveBeenCalled();
-			const legacy = providers.find((provider) => provider.name === "legacy")!;
-			expect(Object.keys(legacy.fns).sort()).toEqual(["shadowed", "unique"]);
-			expect(legacy.prelude).toBeUndefined();
-			expect(withInnerErrorTransport(legacy).prelude).toContain(
-				"__dispatchers.legacy",
+			const selected = providers.find((provider) => provider.name === "a")!;
+			expect(Object.keys(selected.fns)).toEqual(["shared"]);
+			expect(selected.prelude).toBeUndefined();
+			expect(withInnerErrorTransport(selected).prelude).toContain(
+				"__dispatchers.a",
 			);
 			expect(stringify).toHaveBeenCalled();
-			expect(
-				legacyNamespaceAliases(ctx, undefined, groups, new Set()).get("legacy")
-					?.unique,
-			).toBe(groups.get("a")!.fns.unique);
 		} finally {
 			stringify.mockRestore();
 		}

@@ -163,7 +163,6 @@ export function aggregateSurfaceCacheKey(
 			organizationId: entry.organizationId ?? null,
 			prefix: entry.prefix ?? null,
 			organizationMount: entry.organizationMount ?? false,
-			legacyNamespace: entry.legacyNamespace ?? null,
 			connectionLabel: entry.connectionLabel ?? null,
 			inheritedRoutingLabel: entry.inheritedRoutingLabel ?? null,
 			connectionProviderId: entry.connectionProviderId ?? null,

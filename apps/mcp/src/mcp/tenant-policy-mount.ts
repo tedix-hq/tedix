@@ -72,7 +72,6 @@ export function tenantPolicyEffectiveToolDigest(
 export function tenantPolicyCrossMountDigest(tool: AppTool): Promise<string> {
 	const config = { ...(tool.config ?? {}) };
 	delete config._aggregateNamespace;
-	delete config._aggregateLegacyNamespace;
 	delete config._multiOrgOrganizationId;
 	delete config._sourceAppId;
 	delete config._sourceEmbeddedHostDelegation;

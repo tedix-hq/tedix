@@ -35,10 +35,8 @@ import {
 	buildNamespaceGroups,
 	runSerializedSideEffect,
 	buildRuntimeProvider,
-	withLegacyNamespaceAliases,
 	withInnerErrorTransport,
 	buildProviders,
-	legacyNamespaceAliases,
 	namespaceGlobalsPrelude,
 	codeModeTailContext,
 	writeCodeModeAnalytics,
@@ -382,17 +380,7 @@ export async function registerCodeModeTools(
 	const buildExecutionProviders = (
 		builtinsOnly = false,
 	): ResolvedProvider[] => {
-		const toolProviders = builtinsOnly
-			? []
-			: withLegacyNamespaceAliases(
-					buildProviders(namespaceGroups),
-					legacyNamespaceAliases(
-						serverCtx,
-						namespaceOverrides,
-						namespaceGroups,
-						collisionKeys,
-					),
-				);
+		const toolProviders = builtinsOnly ? [] : buildProviders(namespaceGroups);
 
 		return [
 			resolvedCatalog,

@@ -440,23 +440,16 @@ describe("aggregate entry resolution is batched", () => {
 			surface.tools.map((entry) => [
 				entry.toolId,
 				entry.config?._aggregateNamespace,
-				entry.config?._aggregateLegacyNamespace,
 				entry.config?._multiOrgOrganizationId,
 			]),
 		).toEqual([
-			["acme-unified__list_all_mine", "acme-unified", undefined, "org-acme"],
+			["acme-unified__list_all_mine", "acme-unified", "org-acme"],
 			[
 				"acme_unified_resend_2__list-contacts",
 				"acme_unified_resend_2",
-				"acme-unified",
 				"org-acme",
 			],
-			[
-				"acme_unified_crm__list_contacts",
-				"acme_unified_crm",
-				"acme-unified",
-				"org-acme",
-			],
+			["acme_unified_crm__list_contacts", "acme_unified_crm", "org-acme"],
 		]);
 	});
 
@@ -1292,13 +1285,12 @@ describe("aggregate snapshot context", () => {
 			"app-leaf",
 		]);
 	});
-	it("separates organization mounts and legacy namespace projections", () => {
+	it("separates organization mounts from app mounts", () => {
 		const entry = { slug: "alpha", prefix: "mount" };
 		const keys = [
 			aggregateSurfaceCacheKey([entry]),
 			aggregateSurfaceCacheKey([{ ...entry, organizationMount: true }]),
-			aggregateSurfaceCacheKey([{ ...entry, legacyNamespace: "legacy" }]),
 		];
-		expect(new Set(keys).size).toBe(3);
+		expect(new Set(keys).size).toBe(2);
 	});
 });

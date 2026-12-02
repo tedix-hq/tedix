@@ -3,7 +3,6 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { it, expect, vi } from "vite-plus/test";
 import { buildMcpServer, type CachedAppData } from "./server-factory";
 import type { AppTool } from "./server-context";
-import * as executionBindings from "./codemode-execution";
 
 vi.mock("../lib/api-client", () => ({ getApiClient: () => ({}) }));
 
@@ -70,7 +69,7 @@ it("keeps discovery SDK bindings bounded on a 15,922-tool aggregate", async () =
 				"ui",
 			]);
 			// The SDK enumerates every function and allocates a gated RPC wrapper
-			// per binding. Discovery must not send the 15k app functions (or aliases).
+			// per binding. Discovery must not send the 15k app functions.
 			expect(
 				providers.reduce(
 					(n, provider) => n + Object.keys(provider.fns).length,
@@ -88,7 +87,6 @@ it("keeps discovery SDK bindings bounded on a 15,922-tool aggregate", async () =
 				logs: [],
 			};
 		});
-	const aliases = vi.spyOn(executionBindings, "legacyNamespaceAliases");
 	const server = await buildMcpServer(
 		data,
 		{ authType: "oauth", scopes: ["mcp:apps.read"] },
@@ -140,9 +138,7 @@ it("keeps discovery SDK bindings bounded on a 15,922-tool aggregate", async () =
 		});
 		expect(called.error).toBeUndefined();
 		expect(called.result?.isError).not.toBe(true);
-		expect(aliases).not.toHaveBeenCalled();
 	} finally {
-		aliases.mockRestore();
 		execute.mockRestore();
 		await server.close();
 		await client.close();

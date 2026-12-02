@@ -25,8 +25,6 @@ export type AggregateAppEntry = {
 	organizationId?: string;
 	/** The selected organization's own gateway, mounted by a Connect selection. */
 	organizationMount?: boolean;
-	/** Flat namespace these tools answered to before per-app namespaces. */
-	legacyNamespace?: string;
 	connectionLabel?: string;
 	/** Runtime-only routing default; discarded at a provider-bound child. */
 	inheritedRoutingLabel?: string;
