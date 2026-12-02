@@ -40,6 +40,7 @@ import {
 	laneAgentExecutable,
 	prepareLaneAgent,
 	type LaneAgent,
+	type LaneAgentTurnResult,
 } from "./lane-agent";
 import type { DevinWorkBridge } from "./devin-work-bridge";
 import { AcpLaneSession, type AcpLaneState } from "./acp-lane-session";
@@ -159,10 +160,18 @@ async function runLaneProcessWithReporter(
 			outputSchema?: object;
 			outputPath?: string;
 			pending?: NonNullable<AgentSessionSnapshot["pending"]>;
+			/**
+			 * The terminal result a previous dispatcher stored for this turn. It
+			 * is replayed in place of the turn, so a finished turn is never sent again.
+			 */
+			terminal?: LaneAgentTurnResult;
 			checkpoint: (snapshot: AgentSessionSnapshot) => void;
 			onTurnStarted: () => void;
-			/** The turn's terminal result is in hand; its recovery marker is spent. */
-			onTerminal?: () => void;
+			/**
+			 * The turn's terminal result is in hand. The dispatcher stores it in
+			 * place of the recovery marker before anything else happens.
+			 */
+			onTerminal?: (result: LaneAgentTurnResult) => void;
 			onProviderRequest?: (request: CodexProviderRequest) => boolean;
 		};
 		canStart?: () => boolean;
@@ -1257,87 +1266,99 @@ async function runLaneProcessWithReporter(
 		};
 		try {
 			const canStart = deps.canStart ?? (() => true);
-			if (nativeAgent && canStart()) {
-				const nativeTurn = await nativeAgent.turn({
-					text: readFileSync(options.get("--brief")!, "utf8"),
-					outputSchema: deps.nativeAgent?.outputSchema,
-					pending: deps.nativeAgent?.pending,
-					checkpoint: (snapshot) => deps.nativeAgent?.checkpoint(snapshot),
-					onStarted: () => {
-						nativeId = sessionKey;
-						deps.nativeAgent?.onTurnStarted();
-					},
-					hooks: {
-						env,
-						stall: reportStall,
-						onSpawn: (pid) => {
-							nativePid = pid;
-							deps.onSpawn?.(pid, true);
+			const replayed = deps.nativeAgent?.terminal;
+			if (nativeAgent && replayed) {
+				nativeId = sessionKey;
+				deps.nativeAgent?.onTurnStarted();
+			}
+			if (nativeAgent && (replayed || canStart())) {
+				const nativeTurn =
+					replayed ??
+					(await nativeAgent.turn({
+						text: readFileSync(options.get("--brief")!, "utf8"),
+						outputSchema: deps.nativeAgent?.outputSchema,
+						pending: deps.nativeAgent?.pending,
+						checkpoint: (snapshot) => deps.nativeAgent?.checkpoint(snapshot),
+						onStarted: () => {
+							nativeId = sessionKey;
+							deps.nativeAgent?.onTurnStarted();
 						},
-						onLine: (line) => receiveStdout(Buffer.from(line + "\n")),
-						...((opencode || cursor) && { onEvent: receiveAcpEvent }),
-						onStderr: receiveStderr,
-						stateDirectory: outputDirectory,
-						onRequest: deps.nativeAgent?.onProviderRequest,
-						onStallCheck: (state) => {
-							openCodeCanRetry =
-								state === "clean" &&
-								nativeToolActions === 0 &&
-								!openCodeHadApproval;
-						},
-						onNotification: (method, params) => {
-							deps.onAgentEvent?.(Date.now());
-							if (method === "account/rateLimits/updated")
-								recordExecutorUsageSignal(nativeName, params, env);
-							if (method === "thread/tokenUsage/updated") {
-								const tokenUsage = params.tokenUsage as
-									| {
-											total?: Record<string, unknown>;
-											last?: Record<string, unknown>;
-									  }
-									| undefined;
-								const total = tokenUsage?.total;
-								const usage = LaneTelemetryInputSchema.shape.usage.safeParse({
-									input: total?.inputTokens,
-									cached: total?.cachedInputTokens ?? 0,
-									output: total?.outputTokens,
-									reasoning: total?.reasoningOutputTokens ?? 0,
-								});
-								if (usage.success && usage.data) {
-									const last = tokenUsage?.last;
-									const current = usage.data;
-									const sample = LaneTelemetryInputSchema.shape.usageSamples
-										.unwrap()
-										.element.safeParse({
-											model: telemetry.model,
-											input: last?.inputTokens,
-											cached: last?.cachedInputTokens ?? 0,
-											output: last?.outputTokens,
-											reasoning: last?.reasoningOutputTokens ?? 0,
-											cacheWrite: last?.cacheWriteInputTokens ?? 0,
-										});
-									if (
-										sample.success &&
-										(["input", "output", "cached", "reasoning"] as const).every(
-											(key) =>
-												current[key] - (codexStreamUsage?.[key] ?? 0) ===
-												sample.data[key],
-										) &&
-										(sample.data.input || sample.data.output)
-									)
-										codexStreamSamples.push(sample.data);
-									codexStreamUsage = usage.data;
+						hooks: {
+							env,
+							stall: reportStall,
+							onSpawn: (pid) => {
+								nativePid = pid;
+								deps.onSpawn?.(pid, true);
+							},
+							onLine: (line) => receiveStdout(Buffer.from(line + "\n")),
+							...((opencode || cursor) && { onEvent: receiveAcpEvent }),
+							onStderr: receiveStderr,
+							stateDirectory: outputDirectory,
+							onRequest: deps.nativeAgent?.onProviderRequest,
+							onStallCheck: (state) => {
+								openCodeCanRetry =
+									state === "clean" &&
+									nativeToolActions === 0 &&
+									!openCodeHadApproval;
+							},
+							onNotification: (method, params) => {
+								deps.onAgentEvent?.(Date.now());
+								if (method === "account/rateLimits/updated")
+									recordExecutorUsageSignal(nativeName, params, env);
+								if (method === "thread/tokenUsage/updated") {
+									const tokenUsage = params.tokenUsage as
+										| {
+												total?: Record<string, unknown>;
+												last?: Record<string, unknown>;
+										  }
+										| undefined;
+									const total = tokenUsage?.total;
+									const usage = LaneTelemetryInputSchema.shape.usage.safeParse({
+										input: total?.inputTokens,
+										cached: total?.cachedInputTokens ?? 0,
+										output: total?.outputTokens,
+										reasoning: total?.reasoningOutputTokens ?? 0,
+									});
+									if (usage.success && usage.data) {
+										const last = tokenUsage?.last;
+										const current = usage.data;
+										const sample = LaneTelemetryInputSchema.shape.usageSamples
+											.unwrap()
+											.element.safeParse({
+												model: telemetry.model,
+												input: last?.inputTokens,
+												cached: last?.cachedInputTokens ?? 0,
+												output: last?.outputTokens,
+												reasoning: last?.reasoningOutputTokens ?? 0,
+												cacheWrite: last?.cacheWriteInputTokens ?? 0,
+											});
+										if (
+											sample.success &&
+											(
+												["input", "output", "cached", "reasoning"] as const
+											).every(
+												(key) =>
+													current[key] - (codexStreamUsage?.[key] ?? 0) ===
+													sample.data[key],
+											) &&
+											(sample.data.input || sample.data.output)
+										)
+											codexStreamSamples.push(sample.data);
+										codexStreamUsage = usage.data;
+									}
 								}
-							}
-							for (const step of laneAgentSteps(nativeName, {
-								...params,
-								type: method,
-							}))
-								deps.onAgentStep?.(step);
+								for (const step of laneAgentSteps(nativeName, {
+									...params,
+									type: method,
+								}))
+									deps.onAgentStep?.(step);
+							},
 						},
-					},
-				});
-				deps.nativeAgent?.onTerminal?.();
+					}));
+				deps.nativeAgent?.onTerminal?.(nativeTurn);
+				// Replayed output lines are gone; the stored final message stands in.
+				if (replayed && !nativeAgent.structuredResult && nativeTurn.message)
+					telemetry.finalMessage = nativeTurn.message.slice(-24000);
 				exitCode = nativeTurn.event.status === "completed" ? 0 : 1;
 				if (exitCode === 0 && nativeAgent.structuredResult) {
 					if (!nativeTurn.message) exitCode = 1;

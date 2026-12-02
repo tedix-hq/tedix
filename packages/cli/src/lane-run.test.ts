@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { prepareLaneAgent } from "./lane-agent";
+import { prepareLaneAgent, type LaneAgentTurnResult } from "./lane-agent";
 import { runLane } from "./lane";
 import { runLaneProcess, LANE_HEARTBEAT_MS } from "./lane-run";
 import { codexTranscript } from "./lane-telemetry";
@@ -212,7 +212,12 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 			let delivery: Promise<boolean> | undefined;
 			const reportedUsage: unknown[] = [];
 			const reportedSamples: unknown[] = [];
-			const run = (outputPath: string, onTurnStarted: () => void) =>
+			const terminals: LaneAgentTurnResult[] = [];
+			const run = (
+				outputPath: string,
+				onTurnStarted: () => void,
+				terminal?: LaneAgentTurnResult,
+			) =>
 				runLaneProcess(args, {
 					sessionKey: threadId,
 					admitted: true,
@@ -227,8 +232,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 						agent,
 						outputPath,
 						outputSchema,
+						terminal,
 						checkpoint() {},
 						onTurnStarted,
+						onTerminal: (result) => terminals.push(result),
 					},
 				});
 			try {
@@ -264,6 +271,18 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 					'{"text":"Use the updated brief"}',
 					'{"text":"next turn"}',
 				]);
+				// A stored terminal result is replayed; no third turn is sent.
+				const stored = terminals[1]!;
+				expect(stored).toMatchObject({
+					event: { turnId: "2", status: "completed" },
+					message: '{"text":"next turn"}',
+				});
+				expect(await run(`${out}.replayed`, () => {}, stored)).toBe(0);
+				expect(readFileSync(`${out}.replayed`, "utf8")).toBe(
+					'{"text":"next turn"}',
+				);
+				expect(steps).toHaveLength(2);
+				expect(terminals.slice(1)).toEqual([stored, stored]);
 			} finally {
 				await agent.close();
 			}

@@ -24,6 +24,16 @@ export type LaneAgentPreparation = {
 	modelProvider: string;
 };
 
+/**
+ * A native turn's terminal result. The dispatcher stores it with the turn's
+ * marker so a restart replays the result instead of sending the brief again.
+ */
+export type LaneAgentTurnResult = {
+	marker: string;
+	event: Extract<AgentEvent, { type: "turn_terminal" }>;
+	message?: string;
+};
+
 type TurnHooks = {
 	env: NodeJS.ProcessEnv;
 	stateDirectory?: string;
@@ -150,7 +160,7 @@ export async function prepareLaneAgent(
 			checkpoint: (snapshot: AgentSessionSnapshot) => void;
 			onStarted: () => void;
 			hooks: TurnHooks;
-		}) {
+		}): Promise<LaneAgentTurnResult> {
 			hooks = input.hooks;
 			runtime.watchSession(session, hooks.stall);
 			const marker = input.pending?.marker ?? randomUUID();
@@ -187,7 +197,7 @@ export async function prepareLaneAgent(
 						event.phase !== "commentary"
 					)
 						message = event.text;
-					if (event.type === "turn_terminal") return { event, message };
+					if (event.type === "turn_terminal") return { marker, event, message };
 				}
 			} finally {
 				runtime.watchSession(session, undefined);

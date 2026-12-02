@@ -247,6 +247,12 @@ function fixture({
 		nativePending: [] as Array<string | undefined>,
 		// Each native turn saves a recovery marker and never reports it spent.
 		checkpointNative: false,
+		// Each native turn also reports its terminal result to the dispatcher.
+		terminateNative: false,
+		// The stored terminal result each launch was handed to replay, in launch order.
+		nativeTerminal: [] as Array<string | undefined>,
+		// The saved receipt right after each native turn reported its terminal result.
+		receiptsAtTerminal: [] as string[],
 		// Runs inside each agent turn, after it started and before it ends.
 		duringTurn: undefined as
 			| ((turn: {
@@ -748,6 +754,29 @@ function fixture({
 					settings: {},
 					pending: { marker: `marker-${control.turns + 1}` },
 				});
+			control.nativeTerminal.push(deps?.nativeAgent?.terminal?.marker);
+			if (control.terminateNative) {
+				deps!.nativeAgent!.onTerminal!(
+					deps!.nativeAgent!.terminal ?? {
+						marker: `marker-${control.turns + 1}`,
+						event: {
+							type: "turn_terminal",
+							turnId: `turn-${control.turns + 1}`,
+							status: "completed",
+						},
+						message: "done",
+					},
+				);
+				control.receiptsAtTerminal.push(
+					readFileSync(
+						join(
+							dir,
+							`${args[args.indexOf("--work-item") + 1]}-${items.find((row) => row.id === args[args.indexOf("--work-item") + 1])!.version}.json`,
+						),
+						"utf8",
+					),
+				);
+			}
 			deps?.onSpawn?.(control.spawnPid ?? 2_000_000_000);
 			control.onAgentEvent = deps?.onAgentEvent;
 			await control.duringTurn?.({
@@ -15914,6 +15943,70 @@ describe("watching and steering a run", () => {
 				(event) => event.args[4] === "work" && event.verb === "start",
 			),
 		).toHaveLength(1);
+	});
+
+	it("replays a finished native turn instead of sending it again when the runner stops before its result is used", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.control.terminateNative = true;
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await f.dispatcher.drain();
+		// The terminal record replaced the marker before the result was used.
+		const atTerminal = JSON.parse(f.control.receiptsAtTerminal[0]!);
+		expect(atTerminal.nativeAgentTurn).toMatchObject({
+			marker: "marker-1",
+			terminal: { event: { status: "completed" } },
+		});
+		expect(atTerminal.pendingTurnEnd).toBeUndefined();
+		// The runner stopped right there with the Attempt and checkout still live.
+		const path = join(f.dir, `${item().id}-2.json`);
+		writeFileSync(path, f.control.receiptsAtTerminal[0]!);
+		mkdirSync(atTerminal.repo, { recursive: true });
+		f.control.history.data = [
+			{
+				id: atTerminal.attemptId,
+				externalSessionKey: atTerminal.session,
+				outcome: null,
+				expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+				orgId: "99999999-9999-4999-8999-999999999999",
+				executorId: atTerminal.executorKey,
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		const thread = f.deps.thread!;
+		f.deps.thread = async (...args) => {
+			const prepared = await thread(...args);
+			const resume = args[3];
+			return resume
+				? { ...prepared, thread: { ...prepared.thread, id: resume } }
+				: prepared;
+		};
+		const settles = f.events.filter((event) => event.verb === "settle").length;
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await until(() => f.releases.length === 2);
+		f.releases[1]!();
+		await dispatcher.drain();
+		// The restart replayed the stored result; no turn was started or recovered.
+		expect(f.control.nativeTerminal).toEqual([undefined, "marker-1"]);
+		expect(f.control.nativePending).toEqual([undefined, undefined]);
+		expect(
+			f.events.filter(
+				(event) => event.args[4] === "work" && event.verb === "start",
+			),
+		).toHaveLength(1);
+		const settle = f.events.filter((event) => event.verb === "settle");
+		expect(settle).toHaveLength(settles + 1);
+		expect(settle.at(-1)!.args).toContain("succeeded");
+		expect(
+			JSON.parse(readFileSync(path, "utf8")).nativeAgentTurn,
+		).toBeUndefined();
 	});
 
 	it("recovers Devin turn-end follow-up reads under the original Attempt without losing the completed result", async () => {

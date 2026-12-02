@@ -187,6 +187,7 @@ import {
 	laneAgentExecutable,
 	prepareLaneAgent,
 	type LaneAgent,
+	type LaneAgentTurnResult,
 } from "./lane-agent";
 import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
 import { UUID_RE } from "./work-identity";
@@ -1497,8 +1498,15 @@ interface Receipt {
 	processIdentity?: string;
 	threadHostTurn?: ThreadHostTurnReceipt;
 	tediTurn?: z.infer<typeof tediLaneTurnReceiptSchema>;
+	/**
+	 * The native turn in flight, or the one that just ended. A restart recovers
+	 * an unfinished turn by its marker and replays a `terminal` one, so the
+	 * record is only replaced by the next turn's marker or `pendingTurnEnd`,
+	 * or dropped once the run takes no further turn.
+	 */
 	nativeAgentTurn?: NonNullable<AgentSessionSnapshot["pending"]> & {
 		outputPath: string;
+		terminal?: LaneAgentTurnResult;
 	};
 	session?: string;
 	acpSessionId?: string;
@@ -10379,7 +10387,10 @@ ${message.body}`,
 										? CodexLaneResultJsonSchema
 										: undefined,
 									outputPath: nativeAgent.structuredResult ? last : undefined,
-									pending: resumeNativeTurn,
+									pending: resumeNativeTurn?.terminal
+										? undefined
+										: resumeNativeTurn,
+									terminal: resumeNativeTurn?.terminal,
 									checkpoint: (snapshot) => {
 										if (!snapshot.pending) return;
 										receipt.nativeAgentTurn = {
@@ -10390,9 +10401,16 @@ ${message.body}`,
 										this.save(path, receipt);
 									},
 									onTurnStarted,
-									onTerminal: () => {
+									// The terminal record replaces the marker in one save:
+									// a restart from here replays this result.
+									onTerminal: (result) => {
 										resumeNativeTurn = undefined;
-										delete receipt.nativeAgentTurn;
+										receipt.nativeAgentTurn = {
+											marker: result.marker,
+											turnId: result.event.turnId,
+											outputPath: last,
+											terminal: result,
+										};
 										this.save(path, receipt);
 									},
 									onProviderRequest: providerRequests
@@ -10601,6 +10619,9 @@ ${message.body}`,
 					return true;
 				} catch (error) {
 					if (!(error instanceof TurnEndFollowUpReadError)) throw error;
+					// The pending read, or the failed run, now carries this turn's
+					// end; its marker must not stand in for the next follow-up's brief.
+					if (receipt.nativeAgentTurn?.terminal) delete receipt.nativeAgentTurn;
 					const retries = (activePendingTurnEnd?.retries ?? 0) + 1;
 					if (retries > MAX_TURN_END_READ_RETRIES) throw error;
 					const delayMs = this.turnEndRetryDelayMs(retries);
@@ -10749,6 +10770,8 @@ ${message.body}`,
 				run.launching = undefined;
 				if (!(await finishTurnStepRead("follow_up"))) return;
 			}
+			// No further turn follows; the finished turn needs no replay.
+			if (receipt.nativeAgentTurn?.terminal) delete receipt.nativeAgentTurn;
 			providerRequests?.close("attempt_ended");
 			providerRequests = undefined;
 			await nativeAgent?.close();
