@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { laneChildEnv } from "../../lane-child-env";
 import { laneCommand } from "../../lane-command";
+import { T3Connection, T3Unavailable } from "./t3-connection";
 import {
 	type ThreadHostAdapter,
 	type ThreadHostTurnReceipt,
@@ -14,6 +15,18 @@ import {
 const compatibility = "0.1.13";
 const requestTimeout = 15_000;
 const readInterval = 5_000;
+const maxReadBackoff = 60_000;
+/** How long T3 may stay silent before a watched run counts as lost. */
+const t3SilenceLimit = 10 * 60_000;
+/** How long a resume or recovery read waits out an unavailable T3. */
+const resumeReadBudget = 2 * 60_000;
+/** While the pushed status is unchanged, still read the full thread this often. */
+const fullReadInterval = 60_000;
+/** One bearer per runner process; T3 closes the socket when it expires. */
+const sessionTtl = "12h";
+/** How long a read waits for the shared connection before using the T3 CLI. */
+const firstSnapshotWait = 5_000;
+const activeStatuses = new Set(["preparing", "queued", "starting", "running"]);
 const providerId = z
 	.string()
 	.regex(/^[\w.-]+$/)
@@ -58,6 +71,10 @@ async function t3Cli(args: string[], cwd?: string, input?: string) {
 		input,
 	);
 	if (result.error?.code === "ENOENT") throw new Error("T3 CLI is missing");
+	if (result.error?.code === "ETIMEDOUT" || result.signal)
+		throw new T3Unavailable(
+			`T3 ${args.slice(0, 2).join(" ")} did not answer within ${requestTimeout / 1000} s`,
+		);
 	if (result.status !== 0)
 		throw new Error(
 			result.stderr
@@ -68,7 +85,7 @@ async function t3Cli(args: string[], cwd?: string, input?: string) {
 	return result.stdout.trim();
 }
 
-async function t3Endpoint() {
+async function resolveT3Endpoint() {
 	const version = await t3Cli(["--version"]);
 	if (version !== `t3 v${compatibility}`)
 		throw new Error(
@@ -108,13 +125,65 @@ async function t3Endpoint() {
 	return url;
 }
 
-/** Uses a temporary local client with only orchestration access. */
+let endpointCache: { url: URL; at: number } | undefined;
+
+/** The version check spawns the T3 CLI, so reuse a recent answer. */
+async function t3Endpoint() {
+	if (!endpointCache || Date.now() - endpointCache.at > 60_000)
+		endpointCache = { url: await resolveT3Endpoint(), at: Date.now() };
+	return new URL(endpointCache.url);
+}
+
+const sessionSchema = z.object({ sessionId: id, token: z.string().min(1) });
+
+/** Shared by every thread this process drives; see T3Connection. */
+const connection = new T3Connection({
+	endpoint: t3Endpoint,
+	async issue() {
+		try {
+			return sessionSchema.parse(
+				JSON.parse(
+					await t3Cli([
+						"auth",
+						"session",
+						"issue",
+						"--ttl",
+						sessionTtl,
+						"--label",
+						"Tedix runner",
+						"--scope",
+						"orchestration:read",
+						"--scope",
+						"orchestration:operate",
+						"--json",
+					]),
+				),
+			);
+		} catch (error) {
+			// T3's database is busy under load ("database is locked"); try again later.
+			throw error instanceof T3Unavailable
+				? error
+				: new T3Unavailable(
+						`T3 session could not be issued: ${String(error).slice(0, 200)}`,
+					);
+		}
+	},
+	async revoke(sessionId) {
+		await t3Cli(["auth", "session", "revoke", sessionId]);
+	},
+});
+
+/**
+ * Requests share this process's T3 connection. A snapshot of a stream still uses
+ * a temporary client with only orchestration access.
+ */
 async function t3Rpc(
 	endpoint: URL,
 	tag: string,
 	payload: object,
 	mode: "read" | "snapshot" | "write" = "read",
 ) {
+	if (mode !== "snapshot") return connection.request(tag, payload);
 	const auth = z
 		.object({ sessionId: id, token: z.string().min(1) })
 		.parse(
@@ -129,7 +198,6 @@ async function t3Rpc(
 					"Tedix runner",
 					"--scope",
 					"orchestration:read",
-					...(mode === "write" ? ["--scope", "orchestration:operate"] : []),
 					"--json",
 				]),
 			),
@@ -139,11 +207,12 @@ async function t3Rpc(
 			const socket = new WebSocket(endpoint, {
 				headers: { Authorization: `Bearer ${auth.token}` },
 			});
-			const finish = (error?: string, value?: unknown) => {
+			const finish = (error?: string, value?: unknown, unavailable = true) => {
 				clearTimeout(timer);
 				socket.onclose = null;
 				socket.close();
-				if (error) reject(new Error(error));
+				if (error)
+					reject(unavailable ? new T3Unavailable(error) : new Error(error));
 				else resolve(value);
 			};
 			const timer = setTimeout(
@@ -167,11 +236,11 @@ async function t3Rpc(
 					if (message._tag === "Exit")
 						return message.exit?._tag === "Success"
 							? finish(undefined, message.exit.value)
-							: finish(`T3 server refused ${tag}`);
+							: finish(`T3 server refused ${tag}`, undefined, false);
 					if (message._tag === "Chunk" && mode === "snapshot")
 						finish(undefined, message.values?.[0]);
 				} catch {
-					finish("T3 server returned an invalid response");
+					finish("T3 server returned an invalid response", undefined, false);
 				}
 			};
 			socket.onerror = () => finish("T3 server is unreachable");
@@ -281,7 +350,69 @@ const threadSchema = z.object({
 });
 export type T3ThreadState = z.infer<typeof threadSchema>;
 
+const projectionSchema = z.object({
+	messages: z.array(
+		z.object({
+			role: z.string(),
+			runId: runIdSchema.nullable(),
+			text: z.string(),
+		}),
+	),
+});
+
+/** Status comes from the pushed shell; messages from one projection read. */
+async function projectT3Thread(threadId: string, messages: number) {
+	const projection = projectionSchema.parse(
+		await connection.request("orchestration.getThreadProjection", {
+			threadId,
+		}),
+	);
+	const shell = connection.thread(threadId);
+	if (!shell) throw new T3Unavailable("T3 thread status is not available");
+	return threadSchema.parse({
+		thread: {
+			threadId: shell.id,
+			status: shell.status,
+			latestRunId: shell.latestRunId,
+			activeRunId: shell.activeRunId,
+			providerInstanceId: shell.providerInstanceId,
+			model: shell.modelSelection.model,
+			worktreePath: shell.worktreePath,
+			pendingRequestCount:
+				shell.pendingRuntimeRequest &&
+				shell.pendingRuntimeRequest.blocking !== false
+					? 1
+					: 0,
+		},
+		messages: messages > 0 ? projection.messages.slice(-messages) : [],
+		error: shell.lastError ?? null,
+	});
+}
+
+/** Read over the shared connection; the T3 CLI is only the fallback. */
 export async function showT3Thread(threadId: string, messages = 4) {
+	if (!connection.thread(threadId))
+		await connection.waitLive(firstSnapshotWait);
+	if (connection.thread(threadId)) {
+		try {
+			const state = await projectT3Thread(threadId, messages);
+			const { thread } = state;
+			// A finished run whose answer is outside the bounded window needs the full read.
+			const answered =
+				thread.status !== "completed" ||
+				messages === 0 ||
+				state.messages.some(
+					(row) => row.role === "assistant" && row.runId === thread.latestRunId,
+				);
+			if (thread.threadId === threadId && answered) return state;
+		} catch {
+			// Fall back to the CLI below.
+		}
+	}
+	return showT3ThreadCli(threadId, messages);
+}
+
+async function showT3ThreadCli(threadId: string, messages: number) {
 	const state = threadSchema.parse(
 		JSON.parse(
 			await t3Cli([
@@ -297,6 +428,23 @@ export async function showT3Thread(threadId: string, messages = 4) {
 	if (state.thread.threadId !== threadId)
 		throw new Error("T3 returned another thread");
 	return state;
+}
+
+/**
+ * Read a thread, waiting out a slow or unreachable T3 for a bounded time.
+ * Only reads retry; a write could otherwise be applied twice.
+ */
+async function readT3Thread(threadId: string, messages?: number) {
+	const giveUpAt = Date.now() + resumeReadBudget;
+	for (let wait = 2_000; ; wait = Math.min(wait * 2, 30_000)) {
+		try {
+			return await showT3Thread(threadId, messages);
+		} catch (error) {
+			if (!(error instanceof T3Unavailable) || Date.now() + wait > giveUpAt)
+				throw error;
+			await new Promise((done) => setTimeout(done, wait));
+		}
+	}
 }
 
 /** Allocate an idle thread. The CLI's thread start immediately prompts the model. */
@@ -373,7 +521,7 @@ export async function createT3LaneThread(
 			"write",
 		);
 	}
-	const { thread } = await showT3Thread(threadId, 0);
+	const { thread } = await readT3Thread(threadId, 0);
 	if (
 		!thread.worktreePath ||
 		realpathSync(thread.worktreePath) !== realpathSync(worktree) ||
@@ -499,7 +647,18 @@ export function watchT3Turn(
 	return new Promise<NonNullable<ReturnType<typeof t3TurnResult>>>(
 		(resolve, reject) => {
 			let reading = false;
+			// A slow or unreachable T3 is not a lost run: keep the Attempt and
+			// back off. Only a long silence or a definite answer ends the watch.
+			let lastAnswer = Date.now();
+			let nextReadAt = 0;
+			let nextFullReadAt = 0;
+			let backoff = readInterval;
+			const release = connection.hold();
+			void connection.connect().catch(() => {
+				// Reads fall back to the CLI while the connection backs off.
+			});
 			const stop = () => {
+				release();
 				watches.delete(read);
 				if (watches.size === 0) {
 					clearInterval(watchTimer);
@@ -507,7 +666,21 @@ export function watchT3Turn(
 				}
 			};
 			const read = () => {
-				if (reading) return;
+				if (reading || Date.now() < nextReadAt) return;
+				// The pushed status shows the run still working: nothing to read yet.
+				const shell = connection.thread(threadId);
+				if (
+					shell &&
+					Date.now() < nextFullReadAt &&
+					Date.now() < deadline &&
+					shell.latestRunId === runId &&
+					shell.activeRunId === runId &&
+					activeStatuses.has(shell.status) &&
+					!shell.pendingRuntimeRequest
+				) {
+					lastAnswer = Date.now();
+					return;
+				}
 				if (Date.now() >= deadline) {
 					stop();
 					reject(new Error("T3 run stop could not be confirmed"));
@@ -516,6 +689,9 @@ export function watchT3Turn(
 				reading = true;
 				void showT3Thread(threadId)
 					.then((state) => {
+						lastAnswer = Date.now();
+						backoff = readInterval;
+						nextFullReadAt = Date.now() + fullReadInterval;
 						onRead?.(state);
 						const result = t3TurnResult(state, runId);
 						if (result && (allowWaiting || result.exit !== 2)) {
@@ -524,8 +700,20 @@ export function watchT3Turn(
 						}
 					})
 					.catch((error) => {
+						const silent = Date.now() - lastAnswer;
+						if (error instanceof T3Unavailable && silent < t3SilenceLimit) {
+							nextReadAt = Date.now() + backoff;
+							backoff = Math.min(backoff * 2, maxReadBackoff);
+							return;
+						}
 						stop();
-						reject(error);
+						reject(
+							error instanceof T3Unavailable
+								? new Error(
+										`T3 has not answered for ${Math.round(silent / 60_000)} minutes: ${error.message}`,
+									)
+								: error,
+						);
 					})
 					.finally(() => {
 						reading = false;
@@ -545,7 +733,7 @@ export async function recoverT3Run(
 	pending: ThreadHostTurnReceipt,
 ) {
 	if (pending.runId) return pending.runId;
-	const state = await showT3Thread(threadId, 12);
+	const state = await readT3Thread(threadId, 12);
 	const matches = state.messages.filter(
 		(row) => row.role === "user" && row.text.endsWith(pending.marker),
 	);
@@ -597,7 +785,7 @@ const adapter: ThreadHostAdapter = {
 	prepare: createT3LaneThread,
 	start: startT3LaneThread,
 	async state(threadId) {
-		const { thread } = await showT3Thread(threadId, 0);
+		const { thread } = await readT3Thread(threadId, 0);
 		return {
 			activeRunId: thread.activeRunId,
 			latestRunId: thread.latestRunId,

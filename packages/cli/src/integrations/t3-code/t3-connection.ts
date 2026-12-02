@@ -1,0 +1,291 @@
+import { z } from "zod";
+
+/**
+ * T3 was too slow or unreachable to answer. The thread itself may be fine, so
+ * callers retry instead of treating the run as lost.
+ */
+export class T3Unavailable extends Error {}
+
+const requestTimeout = 15_000;
+const pingInterval = 30_000;
+/** Any frame proves the socket is alive; only this much total silence ends it. */
+const silenceTimeout = 90_000;
+/** Close an unused socket so short-lived processes can exit. */
+const idleClose = 30_000;
+const maxConnectBackoff = 60_000;
+
+const runId = z.string().max(200);
+const shellThreadSchema = z.object({
+	id: z.string().max(200),
+	status: z.string(),
+	activeRunId: runId.nullable(),
+	latestRunId: runId.nullable(),
+	worktreePath: z.string().nullable(),
+	providerInstanceId: z.string(),
+	modelSelection: z.object({ model: z.string() }),
+	pendingRuntimeRequest: z
+		.object({ blocking: z.boolean().optional() })
+		.nullable(),
+	lastError: z.string().nullish(),
+});
+export type T3ShellThread = z.infer<typeof shellThreadSchema>;
+
+type Pending = {
+	resolve: (value: unknown) => void;
+	reject: (error: Error) => void;
+	timer: ReturnType<typeof setTimeout>;
+};
+
+export type T3ConnectionDeps = {
+	/** Resolve the loopback WebSocket endpoint of the running T3 server. */
+	endpoint(): Promise<URL>;
+	/** Issue a bearer for this connection; T3 closes the socket when it expires. */
+	issue(): Promise<{ sessionId: string; token: string }>;
+	revoke(sessionId: string): Promise<void>;
+};
+
+/**
+ * One authenticated socket to T3 per process, shared by every thread this
+ * runner watches: requests are multiplexed by id, and one shell subscription
+ * keeps a pushed cache of every thread's status, so nothing polls per thread.
+ */
+export class T3Connection {
+	private socket: WebSocket | undefined;
+	private connecting: Promise<WebSocket> | undefined;
+	private auth: { sessionId: string; token: string } | undefined;
+	private readonly pending = new Map<string, Pending>();
+	private nextId = 0;
+	private readonly shell = new Map<string, T3ShellThread>();
+	private shellLive = false;
+	private lastFrameAt = 0;
+	private nextConnectAt = 0;
+	private connectBackoff = 1_000;
+	private pinger: ReturnType<typeof setInterval> | undefined;
+	private idleTimer: ReturnType<typeof setTimeout> | undefined;
+	private holders = 0;
+
+	constructor(private readonly deps: T3ConnectionDeps) {}
+
+	/** Keep the socket open while a caller watches threads. */
+	hold() {
+		this.holders++;
+		clearTimeout(this.idleTimer);
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			this.holders--;
+			this.scheduleIdleClose();
+		};
+	}
+
+	/** The pushed status of a thread, if the shell stream is live and has it. */
+	thread(threadId: string) {
+		return this.shellLive ? this.shell.get(threadId) : undefined;
+	}
+
+	/** Wait briefly for the first pushed snapshot; false when T3 is not ready. */
+	async waitLive(ms: number) {
+		try {
+			await this.connect();
+		} catch {
+			return false;
+		}
+		const end = Date.now() + ms;
+		while (!this.shellLive && this.socket && Date.now() < end)
+			await new Promise((done) => setTimeout(done, 100));
+		return this.shellLive;
+	}
+
+	async request(tag: string, payload: object): Promise<unknown> {
+		const socket = await this.connect();
+		const id = `r${++this.nextId}`;
+		clearTimeout(this.idleTimer);
+		try {
+			return await new Promise<unknown>((resolve, reject) => {
+				const timer = setTimeout(() => {
+					this.pending.delete(id);
+					reject(new T3Unavailable(`T3 server did not answer ${tag}`));
+				}, requestTimeout);
+				this.pending.set(id, { resolve, reject, timer });
+				socket.send(
+					JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }),
+				);
+			});
+		} finally {
+			this.scheduleIdleClose();
+		}
+	}
+
+	/** Open the socket if needed; failures back off instead of hammering T3. */
+	connect(): Promise<WebSocket> {
+		if (this.socket) return Promise.resolve(this.socket);
+		if (this.connecting) return this.connecting;
+		if (Date.now() < this.nextConnectAt)
+			return Promise.reject(
+				new T3Unavailable("T3 connection is backing off after a failure"),
+			);
+		this.connecting = this.open()
+			.then((socket) => {
+				this.connectBackoff = 1_000;
+				return socket;
+			})
+			.catch((error: unknown) => {
+				this.nextConnectAt = Date.now() + this.connectBackoff;
+				this.connectBackoff = Math.min(
+					this.connectBackoff * 2,
+					maxConnectBackoff,
+				);
+				throw error;
+			})
+			.finally(() => {
+				this.connecting = undefined;
+			});
+		return this.connecting;
+	}
+
+	close() {
+		clearTimeout(this.idleTimer);
+		const socket = this.socket;
+		this.drop("T3 connection closed");
+		socket?.close();
+		const auth = this.auth;
+		this.auth = undefined;
+		if (auth) void this.deps.revoke(auth.sessionId).catch(() => {});
+	}
+
+	private async open() {
+		const endpoint = await this.deps.endpoint();
+		this.auth ??= await this.deps.issue();
+		const token = this.auth.token;
+		return new Promise<WebSocket>((resolve, reject) => {
+			const socket = new WebSocket(endpoint, {
+				headers: { Authorization: `Bearer ${token}` },
+			});
+			const opening = setTimeout(() => {
+				socket.close();
+				reject(new T3Unavailable("T3 server did not accept the connection"));
+			}, requestTimeout);
+			socket.onopen = () => {
+				clearTimeout(opening);
+				this.socket = socket;
+				this.lastFrameAt = Date.now();
+				this.shell.clear();
+				this.shellLive = false;
+				socket.send(
+					JSON.stringify({
+						_tag: "Request",
+						id: "shell",
+						tag: "orchestration.subscribeShell",
+						payload: { omitOlderSettled: true },
+						headers: [],
+					}),
+				);
+				this.pinger = setInterval(() => this.ping(), pingInterval);
+				(this.pinger as { unref?: () => void }).unref?.();
+				resolve(socket);
+			};
+			socket.onmessage = ({ data }) => this.receive(String(data));
+			socket.onerror = () => {
+				clearTimeout(opening);
+				if (this.socket !== socket) {
+					// A rejected upgrade usually means the bearer expired or was revoked.
+					this.auth = undefined;
+					reject(new T3Unavailable("T3 server is unreachable"));
+				}
+			};
+			socket.onclose = () => {
+				clearTimeout(opening);
+				if (this.socket === socket)
+					this.drop("T3 server closed the connection");
+				else reject(new T3Unavailable("T3 server closed the connection"));
+			};
+		});
+	}
+
+	private ping() {
+		const socket = this.socket;
+		if (!socket) return;
+		if (Date.now() - this.lastFrameAt > silenceTimeout) {
+			this.drop(`T3 sent nothing for ${silenceTimeout / 1000} s`);
+			socket.close();
+			return;
+		}
+		socket.send(JSON.stringify({ _tag: "Ping" }));
+	}
+
+	private receive(data: string) {
+		this.lastFrameAt = Date.now();
+		let message: {
+			_tag?: string;
+			requestId?: string;
+			exit?: { _tag?: string; value?: unknown };
+			values?: unknown[];
+		};
+		try {
+			message = JSON.parse(data);
+		} catch {
+			return;
+		}
+		if (message.requestId === "shell") {
+			if (message._tag === "Chunk") {
+				this.socket?.send(JSON.stringify({ _tag: "Ack", requestId: "shell" }));
+				for (const item of message.values ?? []) this.applyShell(item);
+			} else if (message._tag === "Exit") {
+				// The stream ended; reads fall back until the next connection.
+				this.shellLive = false;
+			}
+			return;
+		}
+		if (!message.requestId) return;
+		const pending = this.pending.get(message.requestId);
+		if (!pending || message._tag !== "Exit") return;
+		this.pending.delete(message.requestId);
+		clearTimeout(pending.timer);
+		if (message.exit?._tag === "Success") pending.resolve(message.exit.value);
+		else pending.reject(new Error("T3 server refused the request"));
+	}
+
+	private applyShell(item: unknown) {
+		if (!item || typeof item !== "object") return;
+		const row = item as {
+			kind?: string;
+			snapshot?: { threads?: unknown[] };
+			thread?: unknown;
+			threadId?: string;
+		};
+		if (row.kind === "snapshot") {
+			for (const thread of row.snapshot?.threads ?? []) this.putThread(thread);
+			this.shellLive = true;
+		} else if (row.kind === "thread.updated") this.putThread(row.thread);
+		else if (row.kind === "thread.removed" && row.threadId)
+			this.shell.delete(row.threadId);
+		else if (row.kind === "snapshot-required") this.shellLive = false;
+	}
+
+	private putThread(value: unknown) {
+		const parsed = shellThreadSchema.safeParse(value);
+		if (parsed.success) this.shell.set(parsed.data.id, parsed.data);
+	}
+
+	private drop(reason: string) {
+		clearInterval(this.pinger);
+		this.pinger = undefined;
+		this.socket = undefined;
+		this.shellLive = false;
+		for (const [id, pending] of this.pending) {
+			clearTimeout(pending.timer);
+			pending.reject(new T3Unavailable(reason));
+			this.pending.delete(id);
+		}
+	}
+
+	private scheduleIdleClose() {
+		clearTimeout(this.idleTimer);
+		if (this.holders > 0 || this.pending.size > 0) return;
+		this.idleTimer = setTimeout(() => {
+			if (this.holders === 0 && this.pending.size === 0) this.close();
+		}, idleClose);
+		(this.idleTimer as { unref?: () => void }).unref?.();
+	}
+}

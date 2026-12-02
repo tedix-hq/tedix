@@ -79,7 +79,7 @@ it("uses exhausted model-specific quota only for the matching model before reset
 	).toBeUndefined();
 });
 
-it("watches a percent-encoded run ID through lane settlement", async () => {
+it("watches a percent-encoded run ID through a slow read to lane settlement", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "thread-host-lane-test-"));
 	dirs.push(dir);
 	const brief = join(dir, "brief.txt");
@@ -116,9 +116,12 @@ const [command, action] = process.argv.slice(2);
 const threadId = ${codeModeLiteral(threadId)};
 const runId = ${codeModeLiteral(runId)};
 const checkpoint = ${codeModeLiteral(checkpoint)};
+const slow = ${codeModeLiteral(`${checkpoint}-slow`)};
 if (command === "--version") console.log("t3 v0.1.13");
 else if (action === "start") console.log(JSON.stringify({ threadId, runId }));
 else if (action === "show") {
+// The first read dies like a timed-out one; a slow T3 must not end the run.
+if (!existsSync(slow)) { writeFileSync(slow, ""); process.kill(process.pid, "SIGKILL"); }
 const completed = existsSync(checkpoint);
 writeFileSync(checkpoint, "");
 console.log(JSON.stringify({
@@ -153,4 +156,4 @@ console.log(JSON.stringify({
 		if (previousHome === undefined) delete process.env.T3CODE_HOME;
 		else process.env.T3CODE_HOME = previousHome;
 	}
-}, 15_000);
+}, 40_000);
