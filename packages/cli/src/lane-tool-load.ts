@@ -7,6 +7,7 @@ export interface ToolLoad {
 	running: number;
 	waiting: number;
 	picks: number;
+	providerPicks?: Record<string, number>;
 	recent: { finished: number; failed: number; total: number };
 }
 
@@ -20,13 +21,14 @@ export function recordToolPick(
 	version: number,
 	executor: LocalExecutor,
 	now = Date.now(),
+	routing?: { provider: string; tier: string; workKind: string },
 ) {
 	appendFileSync(
 		join(
 			directory,
 			`tool-picks-${new Date(now).toISOString().slice(0, 10)}.jsonl`,
 		),
-		JSON.stringify({ itemId, version, executor, at: now }) + "\n",
+		JSON.stringify({ itemId, version, executor, at: now, ...routing }) + "\n",
 		{ mode: 0o600 },
 	);
 }
@@ -55,7 +57,10 @@ export function readToolLoad(
 			},
 		]),
 	) as Record<LocalExecutor, ToolLoad>;
-	const picks = new Map<string, { executor: LocalExecutor; at: number }>();
+	const picks = new Map<
+		string,
+		{ executor: LocalExecutor; at: number; provider?: string }
+	>();
 	for (const at of [now - 86_400_000, now]) {
 		try {
 			const lines = readFileSync(
@@ -139,6 +144,14 @@ export function readToolLoad(
 			} catch {}
 		}
 	}
-	for (const pick of picks.values()) load[pick.executor]!.picks++;
+	for (const pick of picks.values()) {
+		const tool = load[pick.executor]!;
+		tool.picks++;
+		if (pick.executor === "thread-host" && typeof pick.provider === "string") {
+			tool.providerPicks ??= Object.create(null) as Record<string, number>;
+			tool.providerPicks[pick.provider] =
+				(tool.providerPicks[pick.provider] ?? 0) + 1;
+		}
+	}
 	return load;
 }

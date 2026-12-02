@@ -11,6 +11,8 @@ import {
 	type RunnerRoutingPick,
 	runnerChoiceEffort,
 	runnerRoutingPickSchema,
+	routingTierSchema,
+	parseThreadHostModel,
 } from "@tedix/api-contract/schemas/runner-policy";
 import type { ChooseWorkToolResult } from "@tedix/api-contract/schemas/agent-turn-triage";
 import {
@@ -144,6 +146,7 @@ import {
 	PROVIDER_ROUTE_FAILURE_NOTE,
 	resumeThenFresh,
 	isMissingNativeState,
+	isProviderAuthFailure,
 	LocalExecutorCapacityError,
 	LocalExecutorPreflightError,
 	type LocalExecutor,
@@ -343,6 +346,26 @@ function routingLabels(item: DispatchItem) {
 				? item.metadata.complexity
 				: undefined,
 		priority: item.priority,
+	};
+}
+
+function failedRoute(attempt: WorkAttempt | undefined) {
+	if (
+		!attempt ||
+		!["failed", "rejected", "expired"].includes(attempt.outcome ?? "") ||
+		!isRecord(attempt.metadata?.routing)
+	)
+		return undefined;
+	const routing = attempt.metadata.routing;
+	const tier = routingTierSchema.safeParse(routing.tier).data;
+	if (!tier) return undefined;
+	return {
+		tier,
+		provider:
+			typeof routing.modelProvider === "string"
+				? routing.modelProvider
+				: undefined,
+		capacityRefused: routing.capacityRefused === true,
 	};
 }
 
@@ -7299,6 +7322,7 @@ export class LaneDispatcher {
 			explore?: boolean;
 			stick?: boolean;
 			modelChoice?: RunnerModelChoice;
+			retry?: ReturnType<typeof failedRoute>;
 		},
 	) {
 		const metadata = item.metadata ?? {};
@@ -7339,6 +7363,11 @@ export class LaneDispatcher {
 				return { ...rule, routes };
 			}),
 		};
+		const load =
+			executor === "any-local" ||
+			(executor === "thread-host" && !options?.stick)
+				? this.toolLoad(Date.now())
+				: undefined;
 		return routeLocalWork(
 			{
 				executor,
@@ -7369,13 +7398,12 @@ export class LaneDispatcher {
 			{
 				explore: options?.explore !== false && !keepsItsTool(item),
 				modelChoice: options?.modelChoice,
+				retry: options?.retry,
+				providerPicks: load?.["thread-host"]?.providerPicks,
 				picks:
-					executor === "any-local"
+					load && executor === "any-local"
 						? Object.fromEntries(
-								Object.entries(this.toolLoad(Date.now())).map(([id, row]) => [
-									id,
-									row.picks,
-								]),
+								Object.entries(load).map(([id, row]) => [id, row.picks]),
 							)
 						: undefined,
 			},
@@ -7473,7 +7501,12 @@ export class LaneDispatcher {
 			policyExecutors(this.policy),
 		);
 	}
-	private recordPick(item: DispatchItem, executor: LocalExecutor) {
+	private recordPick(
+		item: DispatchItem,
+		executor: LocalExecutor,
+		provider?: string,
+		tier?: string,
+	) {
 		try {
 			recordToolPick(
 				basename(dirname(this.directory)) === "dispatchers"
@@ -7482,6 +7515,10 @@ export class LaneDispatcher {
 				item.id,
 				item.version,
 				executor,
+				Date.now(),
+				provider && tier
+					? { provider, tier, workKind: item.workKind }
+					: undefined,
 			);
 		} catch (error) {
 			this.log("tool-pick-record-failed", item.id, String(error));
@@ -7627,13 +7664,19 @@ export class LaneDispatcher {
 			});
 		};
 		const metadata = item.metadata ?? {};
-		const difficulty = taskDifficulty({
+		const labels = {
 			size: typeof metadata.size === "string" ? metadata.size : undefined,
 			...routingLabels(item),
 			tags: Array.isArray(metadata.tags)
 				? metadata.tags.filter((tag): tag is string => typeof tag === "string")
 				: [],
-		});
+			deadline: item.deadline ?? item.dueDate ?? undefined,
+		};
+		const difficulty = taskDifficulty(labels);
+		const tieredHost =
+			(from === "thread-host" ||
+				(from === "any-local" && this.options.executor === "thread-host")) &&
+			ruleFor(labels, this.policy).routes.some((route) => route.tier);
 		const now = Date.now();
 		const load = this.toolLoad(now);
 		// High or urgent priority and high or critical risk Work is offered
@@ -7648,6 +7691,7 @@ export class LaneDispatcher {
 			readonly (RunnerModelChoice | undefined)[]
 		>();
 		for (const executor of new Set(eligible)) {
+			if (tieredHost && executor !== "thread-host") continue;
 			const tool = this.policy.tools?.[executor];
 			if (!tool || !this.hasToolCapacity(executor, load, now)) continue;
 			const floorMenu = frontierFloor
@@ -8402,7 +8446,20 @@ export class LaneDispatcher {
 				if (health?.preflightFailed)
 					throw new LocalExecutorPreflightError(health.reason);
 			}
-			const chosen = adopted ? {} : this.routeWithPick(item, policy);
+			if (item.version !== candidate.version)
+				throw new Error("Work changed before admission");
+			const history = await this.admissionHistory(item.id);
+			const repair = dispatchPlan(item).data?.reason?.startsWith(REPAIR_LANDED);
+			const recentFailures = history.data
+				.slice(0, 2)
+				.filter((attempt) => attempt.metadata?.dispatchVersion === item.version)
+				.map(failedRoute);
+			const retry =
+				adopted || receipt.verification
+					? undefined
+					: (recentFailures[0] ??
+						(repair ? failedRoute(history.data[0]) : undefined));
+			const chosen = adopted || retry ? {} : this.routeWithPick(item, policy);
 			const routed = adopted
 				? (() => {
 						try {
@@ -8438,6 +8495,8 @@ export class LaneDispatcher {
 								effort: match?.effort,
 								permission: match?.permission,
 								options: match?.options,
+								tier: undefined,
+								tiered: false,
 								limits: match?.limits,
 								headroom: undefined,
 								skipped: [] as string[],
@@ -8449,7 +8508,7 @@ export class LaneDispatcher {
 							};
 						}
 					})()
-				: (chosen.route ?? this.route(item, undefined, policy));
+				: (chosen.route ?? this.route(item, undefined, policy, { retry }));
 			const retainedRouting = adopted?.routing;
 			const retainsChoice =
 				retainedRouting?.decider === "Clef" ||
@@ -8460,7 +8519,8 @@ export class LaneDispatcher {
 						rule: "restart-resume",
 						executor: adoptedExecutor!,
 						model: adopted.model ?? routed.model,
-						...(retainsChoice &&
+						...(retainedRouting &&
+							(retainsChoice || adoptedExecutor === "thread-host") &&
 							(adoptedExecutor === "thread-host"
 								? {
 										options: threadHostOptionsSchema.safeParse(
@@ -8472,6 +8532,30 @@ export class LaneDispatcher {
 									})),
 					}
 				: routed;
+			if (
+				!adopted &&
+				selection.tiered &&
+				recentFailures.length === 2 &&
+				recentFailures.every(
+					(failure) => failure?.tier === "hard" && !failure.capacityRefused,
+				)
+			) {
+				receipt.held = true;
+				receipt.note =
+					"Two hard-tier Attempts failed. Split the remaining outcome into smaller Work Items before another Attempt.";
+				this.save(path, receipt);
+				this.log("routing-split-required", item.id, receipt.note);
+				await this.call([
+					"work",
+					"comment",
+					item.id,
+					"--body",
+					receipt.note,
+				]).catch((error) =>
+					this.log("routing-split-note-failed", item.id, String(error)),
+				);
+				return;
+			}
 			const executor = selection.executor;
 			const definition = configuredExecutor(policy, executor);
 			if (
@@ -8502,7 +8586,11 @@ export class LaneDispatcher {
 							model: declaredPin.model,
 						},
 					]
-				: (policy.workModels ?? []).filter((pin) => pin.workItemId === item.id);
+				: selection.tiered && !keepsItsTool(item)
+					? []
+					: (policy.workModels ?? []).filter(
+							(pin) => pin.workItemId === item.id,
+						);
 			const pinnedModel =
 				modelPins.find((pin) => pin.executor === executor)?.model ??
 				chosen.pick?.model;
@@ -8529,6 +8617,9 @@ export class LaneDispatcher {
 				executor,
 				configuredModel: selection.model ?? null,
 				difficulty: selection.difficulty,
+				...(selection.tier
+					? { tier: selection.tier, workKind: item.workKind }
+					: {}),
 				reason: selection.reason,
 				balance: selection.balance ?? null,
 				effort,
@@ -8545,7 +8636,10 @@ export class LaneDispatcher {
 					: {}),
 				clef,
 			};
-			if (!adopted) this.recordPick(item, executor);
+			const selectedProvider =
+				!adopted && executor === "thread-host" && selection.model
+					? parseThreadHostModel(selection.model).provider
+					: undefined;
 			const pickNote =
 				!adopted && !chosen.pick
 					? fallbackReason
@@ -8569,9 +8663,7 @@ export class LaneDispatcher {
 						this.options.coordinated,
 						await this.runnerRepository(),
 					));
-			if (reason || item.version !== candidate.version)
-				throw new Error(reason ?? "Work changed before admission");
-			const history = await this.admissionHistory(item.id);
+			if (reason) throw new Error(reason);
 			if (
 				history.data[0]?.metadata?.dispatchVersion === item.version &&
 				history.data[0]?.metadata?.runQuestion
@@ -8730,8 +8822,19 @@ export class LaneDispatcher {
 				this.log(
 					"routed",
 					item.id,
-					`${selection.rule}: ${executor}${selection.model ? `/${selection.model}` : ""}; Work revision ${item.version}`,
+					`${selection.rule}${selection.tier ? ` (${selection.tier})` : ""}: ${executor}${selection.model ? `/${selection.model}` : ""}; Work revision ${item.version}`,
 				);
+				if (
+					selection.tiered &&
+					(selection.skipped.length || (retry && !keepsItsTool(item)))
+				)
+					this.log(
+						retry && !retry.capacityRefused
+							? "routing-escalated"
+							: "routing-failover",
+						item.id,
+						`${retry ? `${retry.provider ?? "prior provider"} (${retry.tier}) → ` : ""}${selection.model ?? executor} (${selection.tier ?? "direct runner"})${selection.skipped.length ? `; skipped ${selection.skipped.join("; ")}` : ""}`,
+					);
 			}
 			// Retry eligibility is the server's call: admission refuses a revision a
 			// verifier rejected and one whose crash budget is spent.
@@ -9067,6 +9170,15 @@ export class LaneDispatcher {
 									}, fresh)
 								: fresh()
 					).catch((error) => {
+						if (!adopted && selection.tiered && selectedProvider) {
+							const refused = this.recordLimit(
+								executor,
+								String(error),
+								isProviderAuthFailure(String(error)) ? "auth" : undefined,
+								selectedProvider,
+							);
+							if (refused) throw new LocalExecutorCapacityError(String(error));
+						}
 						if (
 							!adopted &&
 							executor !== "thread-host" &&
@@ -9079,6 +9191,8 @@ export class LaneDispatcher {
 					});
 			receipt.routing.model = thread.model;
 			receipt.routing.modelProvider = thread.modelProvider;
+			if (!adopted)
+				this.recordPick(item, executor, selectedProvider, selection.tier);
 			if (!adopted && previousSession && previousSession !== heldThread)
 				receipt.inheritedProviderSession = thread.thread.id === previousSession;
 			receipt.pricing ??= attemptPricing(
@@ -10541,14 +10655,19 @@ ${message.body}`,
 				delete this.budgets[executor]!.consecutiveLimits;
 				this.saveBudgets();
 			}
-			if (exit !== 0 && !receipt.providerRecovery && !providerFaultPaused)
-				this.recordLimit(
+			if (exit !== 0 && !receipt.providerRecovery && !providerFaultPaused) {
+				const capacityRefused = this.recordLimit(
 					executor,
-					receipt.telemetry?.finalMessage ?? "",
-					undefined,
+					runMessage,
+					executor === "thread-host" && isProviderAuthFailure(runMessage)
+						? "auth"
+						: undefined,
 					executor === "thread-host" ? thread.modelProvider : undefined,
 					definition?.limitMessages,
 				);
+				if (capacityRefused && receipt.routing)
+					receipt.routing.capacityRefused = true;
+			}
 			receipt.outcome =
 				exit === 0 && receipt.telemetry?.outcome === "succeeded"
 					? "succeeded"
@@ -10742,6 +10861,9 @@ ${message.body}`,
 				!admitted &&
 				!admissionSent &&
 				!admissionRefusal &&
+				!(
+					receipt.routing?.tier && error instanceof LocalExecutorCapacityError
+				) &&
 				!(error instanceof WorkRevisedDuringPreparationError) &&
 				!(error instanceof DispatcherStoppingError)
 			) {

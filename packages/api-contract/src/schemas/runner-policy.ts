@@ -140,8 +140,11 @@ export function parseThreadHostModel(value: string | undefined) {
 	return { provider, model };
 }
 
+export const routingTierSchema = z.enum(["mechanical", "general", "hard"]);
+export type RoutingTier = z.infer<typeof routingTierSchema>;
+
 export const runnerModelChoiceSchema = z.strictObject({
-	difficulty: z.enum(["mechanical", "general", "hard"]).optional(),
+	difficulty: routingTierSchema.optional(),
 	model: z.string().min(1).max(240),
 	effort: effortSchema.optional(),
 	options: z
@@ -278,6 +281,8 @@ const routingPolicyFields = z.strictObject({
 						.strictObject({
 							executor: executorSchema,
 							model: z.string().min(1).optional(),
+							/** Routes without a tier are tried after all eligible tiers. */
+							tier: routingTierSchema.optional(),
 							limits: laneLimitsSchema.optional(),
 							effort: effortSchema.optional(),
 							permission: permissionSchema.optional(),
@@ -368,10 +373,8 @@ const routingPolicyFields = z.strictObject({
 		.optional(),
 	tedi: tediSlugSchema.optional(),
 	/**
-	 * Exact native model pins for individual Work items. An entry applies
-	 * only when the Work item id and the assigned executor both match; a
-	 * pinned item never runs another executor's model, on allocation or on
-	 * resume.
+	 * Native model pins for individual Work items. Tiered routing treats
+	 * them as preferences unless the Work is explicitly kept on its tool.
 	 */
 	workModels: z
 		.array(

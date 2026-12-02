@@ -1561,6 +1561,92 @@ describe("dispatcher admission", () => {
 		});
 	});
 
+	it.each(["quota", "probe", "timeout"] as const)(
+		"routes thread-host Work in one pass after a %s failure",
+		async (failure) => {
+			const f = fixture({ executor: "thread-host" });
+			f.items.splice(1);
+			const work = f.items[0]!;
+			work.metadata = { ...work.metadata, size: "small" };
+			const policy = structuredClone(testRoutingPolicy);
+			for (const rule of policy.rules)
+				rule.routes = [
+					{
+						executor: "thread-host",
+						model: "primary/light",
+						tier: "mechanical",
+					},
+					{
+						executor: "thread-host",
+						model: "backup/light",
+						tier: "mechanical",
+					},
+					{
+						executor: "thread-host",
+						model: "primary/standard",
+						tier: "general",
+					},
+					{
+						executor: "thread-host",
+						model: "backup/standard",
+						tier: "general",
+					},
+				];
+			policy.workModels = [
+				{
+					workItemId: work.id,
+					executor: "thread-host",
+					model: "primary/light",
+				},
+			];
+			f.deps.threadHostProbe = async () => ({
+				environmentId: "example",
+				capabilities: [],
+				providers: [
+					{
+						id: "primary",
+						available: failure !== "probe",
+						headroom: () => (failure === "quota" ? 0 : 90),
+					},
+					{ id: "backup", available: true, headroom: () => 90 },
+				],
+			});
+			if (failure === "timeout")
+				f.control.history.data = [
+					{
+						id: "earlier-attempt",
+						outcome: "failed",
+						metadata: {
+							dispatchVersion: work.version,
+							failureCategory: "timeout",
+							routing: { tier: "mechanical", modelProvider: "primary" },
+						},
+					},
+				];
+			f.control.installError = new Error("dependencies unavailable in fixture");
+
+			const dispatcher = f.restart();
+			dispatcher["policy"] = policy;
+			await dispatcher.tick();
+			await dispatcher.drain();
+			const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+			if (failure === "timeout") {
+				expect(log).toContain("routing-escalated");
+				expect(log).toContain(
+					"primary (mechanical) → backup/standard (general)",
+				);
+			} else {
+				expect(log).toContain("routing-failover");
+				expect(log).toContain(
+					"backup/light (mechanical); skipped thread-host/primary:",
+				);
+				expect(log).toContain(
+					failure === "quota" ? "0% remaining" : "provider is unavailable",
+				);
+			}
+		},
+	);
+
 	it("prepares every ready start without waiting for another preparation to finish", async () => {
 		const f = fixture();
 		for (let n = 4; n <= 12; n++) f.items.push(item(n));

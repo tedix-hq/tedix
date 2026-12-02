@@ -15,9 +15,11 @@ import {
 	localExecutors,
 	parseThreadHostModel,
 	routingPolicySchema,
+	routingTierSchema,
 	type LocalExecutor,
 	type RunnerModelChoice,
 	type RoutingPolicy,
+	type RoutingTier,
 } from "@tedix/api-contract/schemas/runner-policy";
 
 export { localExecutors };
@@ -631,33 +633,42 @@ interface RoutingWork {
 	keepsTool?: boolean;
 }
 
-export function taskDifficulty(
-	work: RoutingWork,
-): "mechanical" | "general" | "hard" {
+export function taskDifficulty(work: RoutingWork): RoutingTier {
 	if (
 		work.risk === "high" ||
 		work.risk === "critical" ||
 		work.size === "large" ||
-		["hard", "complex"].includes(work.complexity ?? "") ||
-		work.tags?.includes("security")
+		["hard", "complex", "high"].includes(work.complexity ?? "") ||
+		work.tags?.some((tag) =>
+			[
+				"security",
+				"migration",
+				"migrations",
+				"data-loss",
+				"multi-area",
+			].includes(tag),
+		)
 	)
 		return "hard";
 	if (
 		["mechanical", "simple", "routine"].includes(work.complexity ?? "") ||
 		work.size === "small" ||
-		work.tags?.some((tag) => ["mechanical", "formatting", "docs"].includes(tag))
+		work.tags?.some((tag) =>
+			["mechanical", "formatting", "docs", "wording", "triage"].includes(tag),
+		)
 	)
 		return "mechanical";
 	return "general";
 }
 
 /** Use daily picks to correct drift rather than repeatedly picking the fullest tool. */
-export function balanceTools(
-	executors: readonly LocalExecutor[],
-	budgets: ExecutorBudgets,
+export function balanceTools<T extends string>(
+	executors: readonly T[],
+	budgets: Partial<Record<T, BudgetSnapshot>>,
 	policy: RoutingPolicy,
-	picks: Partial<Record<LocalExecutor, number>>,
+	picks: Partial<Record<T, number>>,
 	now = Date.now(),
+	includeUnknown = false,
 ) {
 	const resources = executors.map((executor) => {
 		const budget = budgets[executor];
@@ -703,9 +714,15 @@ export function balanceTools(
 			picks: picks[executor] ?? 0,
 		};
 	});
-	// An unknown resource is not a zero allowance and cannot establish a fair share.
 	const measured = resources.filter((row) => row.remainingPercent !== null);
-	if (measured.length < 2 || !measured.some((row) => row.remainingPercent! > 0))
+	const unknownWeight = measured.length
+		? measured.reduce((sum, row) => sum + row.remainingPercent!, 0) /
+			measured.length
+		: 100;
+	const eligible = includeUnknown ? resources : measured;
+	const weight = (row: (typeof resources)[number]) =>
+		row.remainingPercent ?? unknownWeight;
+	if (eligible.length < 2 || !eligible.some((row) => weight(row) > 0))
 		return {
 			executor: executors[0]!,
 			weighted: false,
@@ -713,14 +730,11 @@ export function balanceTools(
 			reason:
 				"Capacity signals missing, stale or exhausted; configured order decides.",
 		};
-	const totalWeight = measured.reduce(
-		(sum, row) => sum + row.remainingPercent!,
-		0,
-	);
-	const totalPicks = measured.reduce((sum, row) => sum + row.picks, 0);
-	const shares = measured.map((row) => ({
+	const totalWeight = eligible.reduce((sum, row) => sum + weight(row), 0);
+	const totalPicks = eligible.reduce((sum, row) => sum + row.picks, 0);
+	const shares = eligible.map((row) => ({
 		...row,
-		share: row.remainingPercent! / totalWeight,
+		share: weight(row) / totalWeight,
 	}));
 	const pick = shares
 		.filter((row) => row.share > 0)
@@ -738,7 +752,7 @@ export function balanceTools(
 			share:
 				shares.find((share) => share.executor === row.executor)?.share ?? null,
 		})),
-		reason: `Remaining capacity balance chose ${pick.executor}: ${(pick.share * 100).toFixed(1)}% share, ${pick.picks} of ${totalPicks} picks in the last day.`,
+		reason: `${includeUnknown ? "Provider balance" : "Remaining capacity balance"} chose ${pick.executor}: ${(pick.share * 100).toFixed(1)}% share, ${pick.picks} of ${totalPicks} picks in the last day.`,
 	};
 }
 
@@ -829,6 +843,24 @@ export function explorationBucket(id: string, salt: string): number {
 	return digest.readUInt32BE(0) / 0x1_0000_0000;
 }
 
+const routingTiers = routingTierSchema.options;
+
+function nextRoutingTier(tier: RoutingTier): RoutingTier {
+	return routingTiers[routingTiers.indexOf(tier) + 1] ?? "hard";
+}
+
+function routeMatchesModel(
+	route: RoutingPolicy["rules"][number]["routes"][number],
+	model: string,
+) {
+	return (
+		route.model === model ||
+		(route.executor === "thread-host" &&
+			route.model &&
+			parseThreadHostModel(route.model).model === model)
+	);
+}
+
 export function routeLocalWork(
 	work: RoutingWork & {
 		executor: string;
@@ -849,11 +881,27 @@ export function routeLocalWork(
 		explore?: boolean;
 		modelChoice?: RunnerModelChoice;
 		picks?: Partial<Record<LocalExecutor, number>>;
+		providerPicks?: Record<string, number>;
+		retry?: { tier: RoutingTier; provider?: string; capacityRefused?: boolean };
 	},
 ) {
 	const rule = ruleFor(work, policy, now);
 	const difficulty = taskDifficulty(work);
 	const executorKind = work.required?.executor ?? work.executor;
+	const configuredTiers = rule.routes.some((route) => route.tier);
+	const tiered =
+		configuredTiers &&
+		(executorKind === "thread-host" || executorKind === "any-local");
+	const startAt = Math.max(
+		routingTiers.indexOf(difficulty),
+		options?.retry
+			? routingTiers.indexOf(
+					options.retry.capacityRefused
+						? options.retry.tier
+						: nextRoutingTier(options.retry.tier),
+				)
+			: 0,
+	);
 	const assigned = rule.routes.filter(
 		(route) => route.executor === executorKind,
 	);
@@ -873,13 +921,19 @@ export function routeLocalWork(
 		throw new Error(
 			`No routes configured for ${rule.name}; set an organization runner policy or pass --routing-config for a machine override`,
 		);
-	// Exact Work+executor model pins; Work without a pin routes as before.
+	// Tiered policies treat local model pins as preferences unless Work is kept.
+	const modelPins = (policy.workModels ?? []).filter(
+		(pin) => pin.workItemId === work.id,
+	);
+	const hardRoute = !!work.required || !!work.keepsTool;
 	const pins = work.required
 		? [work.required]
-		: (policy.workModels ?? []).filter((pin) => pin.workItemId === work.id);
+		: tiered && !hardRoute
+			? []
+			: modelPins;
 	const pinnedExecutors = [...new Set(pins.map((pin) => pin.executor))];
 	const modelChoice =
-		pins.length || executorKind === "any-local"
+		pins.length || executorKind === "any-local" || (tiered && !work.keepsTool)
 			? undefined
 			: options?.modelChoice;
 	const chosenRoute =
@@ -890,7 +944,7 @@ export function routeLocalWork(
 				route.executor === "thread-host" &&
 				route.model?.split("/", 1)[0] === modelChoice.model.split("/", 1)[0],
 		);
-	if (modelChoice && primary[0]) {
+	if (modelChoice && primary[0] && !tiered) {
 		const base = chosenRoute || primary[0];
 		const { reasoningEffort, effort, ...otherOptions } =
 			chosenRoute?.options ?? {};
@@ -904,10 +958,7 @@ export function routeLocalWork(
 			},
 		];
 	}
-	// An unpinned assignment is a first choice, not a cage: when every route
-	// for the assigned tool is refused on capacity, the rule's other routes
-	// are offered next in their declared order. Work a person kept on its
-	// tool, pinned models and required executors stay on their own route.
+	// Untiered rules retain their existing assignment and pin behavior.
 	const spares =
 		executorKind === "any-local" || pins.length || work.keepsTool || modelChoice
 			? []
@@ -924,6 +975,7 @@ export function routeLocalWork(
 		skipped: string[];
 		model: string | undefined;
 		headroom?: number;
+		provider?: string;
 	}[] = [];
 	const consider = (route: (typeof primary)[number], isPrimary: boolean) => {
 		if (work.excludedExecutors?.includes(route.executor)) {
@@ -940,7 +992,7 @@ export function routeLocalWork(
 			return;
 		}
 		const tier =
-			!pins.length && !modelChoice
+			!route.tier && !pins.length && !modelChoice
 				? policy.tools?.[route.executor]?.menu?.find(
 						(choice) => choice.difficulty === difficulty,
 					)
@@ -1041,6 +1093,7 @@ export function routeLocalWork(
 			return;
 		}
 		let headroom: number | undefined;
+		let providerId: string | undefined;
 		if (route.executor === "thread-host") {
 			if (work.requiresRepository === false) {
 				rejected.push("thread-host: needs a registered Git project");
@@ -1063,6 +1116,7 @@ export function routeLocalWork(
 				rejected.push(`thread-host: Work requires model ${pinned}`);
 				return;
 			}
+			providerId = selected.provider;
 			const provider = probe.threadHost?.providers.find(
 				(row) => row.id === selected.provider,
 			);
@@ -1073,12 +1127,12 @@ export function routeLocalWork(
 				);
 				return;
 			}
-			const providerBackoff =
-				budget?.providerBackoffs?.[selected.provider]?.backoffUntil ?? 0;
+			const backoff = budget?.providerBackoffs?.[selected.provider];
+			const providerBackoff = backoff?.backoffUntil ?? 0;
 			if (providerBackoff > now) {
 				capacityPaused = true;
 				rejected.push(
-					`thread-host/${selected.provider}: budget backoff until ${new Date(providerBackoff).toISOString()}`,
+					`thread-host/${selected.provider}: ${backoff?.backoffKind === "auth" ? "provider sign-in" : backoff?.backoffKind === "preparation" ? "native setup" : "budget"} backoff until ${new Date(providerBackoff).toISOString()}`,
 				);
 				return;
 			}
@@ -1094,13 +1148,61 @@ export function routeLocalWork(
 		candidates.push({
 			route,
 			headroom,
+			provider: providerId,
 			skipped: [...rejected],
 			model,
 		});
 	};
-	for (const route of primary) consider(route, true);
-	if (!candidates.length && spares.length && !stayOnTool)
-		for (const route of spares) consider(route, false);
+	let preference: (typeof candidates)[number] | undefined;
+	if (tiered) {
+		const routes = hardRoute ? assigned : rule.routes;
+		const retryProvider =
+			hardRoute || options?.retry?.capacityRefused
+				? undefined
+				: options?.retry?.provider;
+		const eligible = routes.filter((route) => {
+			if (
+				modelChoice &&
+				(route.tier !== routingTiers[startAt] ||
+					route.model !== modelChoice.model ||
+					(modelChoice.difficulty && route.tier !== modelChoice.difficulty))
+			)
+				return false;
+			if (work.required && !routeMatchesModel(route, work.required.model))
+				return false;
+			return (
+				!retryProvider ||
+				route.executor !== "thread-host" ||
+				parseThreadHostModel(route.model).provider !== retryProvider
+			);
+		});
+		const exact = work.required || modelChoice || pins.length;
+		const groups = exact
+			? [eligible]
+			: [
+					...routingTiers
+						.slice(startAt)
+						.map((tier) => eligible.filter((route) => route.tier === tier)),
+					eligible.filter((route) => !route.tier),
+				];
+		for (const group of groups) {
+			for (const route of group) consider(route, false);
+			if (candidates.length) break;
+		}
+		if (!options?.retry) {
+			preference = candidates.find(({ route, model }) =>
+				modelPins.some(
+					(pin) =>
+						pin.executor === route.executor &&
+						(model === pin.model || routeMatchesModel(route, pin.model)),
+				),
+			);
+		}
+	} else {
+		for (const route of primary) consider(route, true);
+		if (!candidates.length && spares.length && !stayOnTool)
+			for (const route of spares) consider(route, false);
+	}
 	if (!candidates.length) {
 		const message =
 			`No eligible local executor for ${rule.name}` +
@@ -1118,52 +1220,94 @@ export function routeLocalWork(
 	// risk, and never when the task names or pins one agent.
 	const share = policy.explorationShare ?? 0.15;
 	const explorable =
+		!tiered &&
 		options?.explore !== false &&
 		work.executor === "any-local" &&
 		(work.risk === "low" || work.risk === "medium") &&
 		candidates.length > 1 &&
 		share > 0 &&
 		!!work.id;
+	const providers =
+		tiered && !preference
+			? [...new Set(candidates.flatMap(({ provider }) => provider ?? []))]
+			: [];
 	const balance =
-		work.executor === "any-local" && !pins.length && !work.keepsTool
+		providers.length > 1
 			? balanceTools(
-					[...new Set(candidates.map((candidate) => candidate.route.executor))],
-					budgets,
+					providers,
+					Object.fromEntries(
+						candidates.flatMap(({ provider, headroom }) =>
+							provider && headroom !== undefined
+								? [
+										[
+											provider,
+											{
+												source: "native",
+												observedAt: now,
+												remainingPercent: headroom,
+											},
+										],
+									]
+								: [],
+						),
+					),
 					policy,
-					options?.picks ?? {},
+					options?.providerPicks ?? {},
 					now,
+					true,
 				)
-			: undefined;
+			: !tiered &&
+				  work.executor === "any-local" &&
+				  !pins.length &&
+				  !work.keepsTool
+				? balanceTools(
+						[
+							...new Set(
+								candidates.map((candidate) => candidate.route.executor),
+							),
+						],
+						budgets,
+						policy,
+						options?.picks ?? {},
+						now,
+					)
+				: undefined;
 	const explored =
 		!balance?.weighted &&
 		explorable &&
 		explorationBucket(work.id!, "explore") < share;
-	const pick = balance?.weighted
-		? candidates.find(
-				(candidate) => candidate.route.executor === balance.executor,
-			)!
-		: explored
-			? candidates[
-					1 +
-						Math.floor(
-							explorationBucket(work.id!, "pick") * (candidates.length - 1),
-						)
-				]!
-			: candidates[0]!;
+	const pick =
+		preference ??
+		(balance?.weighted
+			? candidates.find(
+					(candidate) =>
+						(tiered
+							? (candidate.provider ?? candidate.route.executor)
+							: candidate.route.executor) === balance.executor,
+				)!
+			: explored
+				? candidates[
+						1 +
+							Math.floor(
+								explorationBucket(work.id!, "pick") * (candidates.length - 1),
+							)
+					]!
+				: candidates[0]!);
 	const { route, skipped, model, headroom } = pick;
 	return {
 		...route,
+		tiered,
 		...(configuredExecutor(policy, route.executor)
 			? { effort: route.effort, permission: undefined }
 			: executionSettings(route.executor, route)),
 		/** Earlier tools in the rule that could not take it, and why. */
-		skipped,
+		skipped: tiered ? rejected : skipped,
 		model,
 		...(route.executor === "thread-host" ? { headroom: headroom ?? null } : {}),
 		rule: rule.name,
 		difficulty,
 		balance,
-		reason: `${difficulty} task; ${balance?.reason ?? "Assigned tool or model retained."}`,
+		reason: `${route.tier ?? difficulty} task; ${preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}`,
 		...(explored
 			? {
 					exploration: {
