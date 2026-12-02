@@ -1,6 +1,7 @@
+import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { normalizeCodeResult } from "./code-result";
 import type { TedixHomeClient } from "./home-client";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export interface AvailableWorkspace {
 	org: string;
@@ -25,6 +26,24 @@ export interface AvailableWorkspace {
 	descopeTenantId: string | null;
 }
 
+function usesPlatformArgsEnvelope(tool: Record<string, unknown>): boolean {
+	if (isRecord(tool.parameters)) {
+		const properties = isRecord(tool.parameters.properties)
+			? tool.parameters.properties
+			: undefined;
+		return (
+			tool.parameters.additionalProperties === false &&
+			isRecord(properties?.args) &&
+			!("limit" in (properties ?? {}))
+		);
+	}
+	return (
+		tool.callable === "tedix.list_all_mine" &&
+		typeof tool.organization === "string" &&
+		tool.organization.length > 0
+	);
+}
+
 /**
  * Read organizations/listAllMine through the selected MCP gateway's Code Mode
  * surface. The gateway forwards the human OAuth identity to apps/api; the CLI
@@ -35,7 +54,7 @@ export async function listAvailableWorkspaces(opts: {
 }): Promise<AvailableWorkspace[]> {
 	const discovery = normalizeCodeResult(
 		await opts.client.runCode(
-			'async () => await discover.search({ query: "list_all_mine", limit: 3, includeMetadata: true })',
+			'async () => await discover.search({ query: "list_all_mine", limit: 3, includeMetadata: true, includeParameters: true })',
 		),
 	).value;
 	// Search answers `{ results: [...] }`; older gateways answered the bare list.
@@ -46,7 +65,7 @@ export async function listAvailableWorkspaces(opts: {
 			: undefined;
 	const tool = found
 		? found.find(
-				(entry) =>
+				(entry): entry is Record<string, unknown> & { callable: string } =>
 					isRecord(entry) &&
 					entry.authorized === true &&
 					entry.tool === "list_all_mine" &&
@@ -61,8 +80,16 @@ export async function listAvailableWorkspaces(opts: {
 			"Your gateway does not expose an authorized organization list. Check your connection permissions and selected organizations with tedix auth status.",
 		);
 	}
+	const callInput = usesPlatformArgsEnvelope(tool)
+		? {
+				...(typeof tool.organization === "string" && tool.organization
+					? { organization: tool.organization }
+					: {}),
+				args: { limit: 100 },
+			}
+		: { limit: 100 };
 	const raw = await opts.client.runCode(
-		`async () => { const r = await ${tool.callable}({limit:100}); if (r && typeof r === "object" && (r.ok === false || (typeof r.status === "number" && r.status >= 400))) return r; const rows = Array.isArray(r) ? r : Array.isArray(r && r.data) ? r.data : []; return rows.map(x => ({ organizationId: x.organizationId, organizationSlug: x.organizationSlug, organizationName: x.organizationName, mcpGatewayUrl: x.mcpGatewayUrl, descopeTenantId: x.descopeTenantId })); }`,
+		`async () => { const r = await ${tool.callable}(${codeModeLiteral(callInput)}); if (r && typeof r === "object" && (r.ok === false || (typeof r.status === "number" && r.status >= 400))) return r; const rows = Array.isArray(r) ? r : Array.isArray(r && r.data) ? r.data : []; return rows.map(x => ({ organizationId: x.organizationId, organizationSlug: x.organizationSlug, organizationName: x.organizationName, mcpGatewayUrl: x.mcpGatewayUrl, descopeTenantId: x.descopeTenantId })); }`,
 	);
 	const result = normalizeCodeResult(raw).value;
 	if (

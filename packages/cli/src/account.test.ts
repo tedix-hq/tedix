@@ -104,4 +104,143 @@ describe("listAvailableWorkspaces", () => {
 			expect(fake.sources).toHaveLength(1);
 		}
 	});
+
+	test("wraps arguments inside args on untargeted Connect platform mounts and keeps direct tenant args unwrapped", async () => {
+		const calls: unknown[] = [];
+		const executeSnippet = async (
+			source: string,
+			discoveryRow: Record<string, unknown>,
+			handler: (input: unknown) => Promise<unknown>,
+		) => {
+			if (source.includes("discover.search")) {
+				return { result: { results: [discoveryRow] } };
+			}
+			const fn = new Function("tedix", `return (${source})();`) as (tedix: {
+				list_all_mine: (input: unknown) => Promise<unknown>;
+			}) => Promise<unknown>;
+			return {
+				result: await fn({
+					list_all_mine: async (input) => {
+						calls.push(input);
+						return handler(input);
+					},
+				}),
+			};
+		};
+
+		await expect(
+			listAvailableWorkspaces({
+				client: {
+					runCode: (source) =>
+						executeSnippet(
+							source,
+							{
+								callable: "tedix.list_all_mine",
+								tool: "list_all_mine",
+								authorized: true,
+								organization: "org-1",
+								schemaFreshness: { sourceRef: "organizations/listAllMine" },
+								parameters: {
+									type: "object",
+									properties: {
+										organization: { type: "string" },
+										args: {
+											type: "object",
+											properties: { limit: { type: "number" } },
+										},
+									},
+									additionalProperties: false,
+								},
+							},
+							async (input) => {
+								const wrapped =
+									input && typeof input === "object"
+										? (input as Record<string, unknown>)
+										: undefined;
+								if (
+									!wrapped ||
+									typeof wrapped.args !== "object" ||
+									wrapped.args === null ||
+									Object.keys(wrapped).some(
+										(key) => key !== "organization" && key !== "args",
+									)
+								) {
+									throw new Error("Pass platform tool arguments inside args.");
+								}
+								return [
+									{
+										organizationId: "org-1",
+										organizationSlug: "acme",
+										organizationName: "Acme",
+										mcpGatewayUrl: "https://acme-unified.mcp.tedix.dev/mcp",
+										descopeTenantId: "org_acme",
+									},
+								];
+							},
+						),
+				},
+			}),
+		).resolves.toEqual([
+			{
+				org: "org-1",
+				slug: "acme",
+				name: "Acme",
+				gatewayUrl: "https://acme-unified.mcp.tedix.dev/mcp",
+				descopeTenantId: "org_acme",
+			},
+		]);
+
+		await expect(
+			listAvailableWorkspaces({
+				client: {
+					runCode: (source) =>
+						executeSnippet(
+							source,
+							{
+								callable: "tedix.list_all_mine",
+								tool: "list_all_mine",
+								authorized: true,
+								schemaFreshness: { sourceRef: "organizations/listAllMine" },
+								parameters: {
+									type: "object",
+									properties: { limit: { type: "number" } },
+								},
+							},
+							async (input) => {
+								if (
+									!input ||
+									typeof input !== "object" ||
+									"args" in input ||
+									(input as { limit?: unknown }).limit !== 100
+								) {
+									throw new Error("Unrecognized key: args");
+								}
+								return [
+									{
+										organizationId: "org-2",
+										organizationSlug: "tedix",
+										organizationName: "Tedix",
+										mcpGatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+										descopeTenantId: "org_tedix",
+									},
+								];
+							},
+						),
+				},
+			}),
+		).resolves.toEqual([
+			{
+				org: "org-2",
+				slug: "tedix",
+				name: "Tedix",
+				gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+				descopeTenantId: "org_tedix",
+			},
+		]);
+
+		expect(calls).toEqual([
+			{ organization: "org-1", args: { limit: 100 } },
+			{ limit: 100 },
+		]);
+	});
 });
