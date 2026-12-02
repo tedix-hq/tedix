@@ -27,6 +27,10 @@ it("correlates exact protected rows and records settlement, quarantine, loss, po
 		vi.mocked(readCallCostRetentionSample).mockResolvedValueOnce({
 			hasExpiredRows: true,
 			rows,
+			scannedRows: rows.length,
+			scanLimit: 500,
+			coverageComplete: true,
+			nextCursor: null,
 		});
 		vi.mocked(readCallCostSettlementSample).mockResolvedValueOnce([
 			rows[0]!,
@@ -72,6 +76,10 @@ it("correlates exact protected rows and records settlement, quarantine, loss, po
 			policyProblem: null,
 			hasExpiredRows: true,
 			sampledRows: rows.length,
+			scannedRows: rows.length,
+			scanLimit: 500,
+			coverageComplete: true,
+			resumedFromCursor: false,
 		});
 		expect(after).toMatchObject({
 			status: "measured",
@@ -79,6 +87,7 @@ it("correlates exact protected rows and records settlement, quarantine, loss, po
 			observationId: before.observationId,
 			cutoff: before.cutoff,
 			policyProblem: null,
+			coverageComplete: true,
 			rows: before.rows.map((row: object, index: number) => ({
 				...row,
 				state: ["pending", "settled", "quarantined", "missing", "changed"][
@@ -92,6 +101,10 @@ it("correlates exact protected rows and records settlement, quarantine, loss, po
 		vi.mocked(readCallCostRetentionSample).mockResolvedValueOnce({
 			hasExpiredRows: true,
 			rows: [rows[0]!],
+			scannedRows: 1,
+			scanLimit: 500,
+			coverageComplete: true,
+			nextCursor: null,
 		});
 		vi.mocked(readCallCostSettlementSample).mockResolvedValueOnce([rows[0]!]);
 		const moveReceipt = observeCallCostRetention(db, {}, now);
@@ -124,24 +137,89 @@ it("correlates exact protected rows and records settlement, quarantine, loss, po
 			rows: [{ ...moveBefore.rows[0], state: "pending" }],
 		});
 
-		// F3: distinguish no expired rows from expired rows with none pending.
+		// F3 + F4: distinguish no expired rows, complete empty scan, and incomplete scan.
 		vi.mocked(readCallCostRetentionSample)
-			.mockResolvedValueOnce({ hasExpiredRows: false, rows: [] })
-			.mockResolvedValueOnce({ hasExpiredRows: true, rows: [] });
+			.mockResolvedValueOnce({
+				hasExpiredRows: false,
+				rows: [],
+				scannedRows: 0,
+				scanLimit: 500,
+				coverageComplete: true,
+				nextCursor: null,
+			})
+			.mockResolvedValueOnce({
+				hasExpiredRows: true,
+				rows: [],
+				scannedRows: 12,
+				scanLimit: 500,
+				coverageComplete: true,
+				nextCursor: null,
+			})
+			.mockResolvedValueOnce({
+				hasExpiredRows: true,
+				rows: [],
+				scannedRows: 500,
+				scanLimit: 500,
+				coverageComplete: false,
+				nextCursor: { createdAt: "2026-08-01", id: "private-cursor-id" },
+			})
+			.mockResolvedValueOnce({
+				hasExpiredRows: true,
+				rows: [],
+				scannedRows: 10,
+				scanLimit: 500,
+				coverageComplete: true,
+				nextCursor: null,
+			});
 		const noExpired = observeCallCostRetention(db, {}, now);
 		await noExpired.before(policy);
 		await noExpired.after(result);
 		const noPending = observeCallCostRetention(db, {}, now);
 		await noPending.before(policy);
 		await noPending.after(result);
-		expect(
-			consoleLog.mock.calls.slice(-4).map(([line]) => JSON.parse(line).status),
-		).toEqual([
+		const incomplete = observeCallCostRetention(db, {}, now);
+		await incomplete.before(policy);
+		await incomplete.after(result);
+		const resumed = observeCallCostRetention(db, {}, now);
+		await resumed.before({
+			...policy,
+			lastReport: {
+				mode: "copy_to_logs_db",
+				scanAfter: { timestamp: "2026-08-01", id: "private-prev-cursor" },
+			},
+		});
+		await resumed.after(result);
+		expect(readCallCostRetentionSample).toHaveBeenLastCalledWith(
+			db,
+			"2026-09-03",
+			{ after: { createdAt: "2026-08-01", id: "private-prev-cursor" } },
+		);
+		const emptyEvents = consoleLog.mock.calls
+			.slice(-8)
+			.map(([line]) => JSON.parse(line));
+		expect(emptyEvents.map((e) => e.status)).toEqual([
 			"no_expired_rows",
 			"no_expired_rows",
 			"no_pending_expired_rows",
 			"no_pending_expired_rows",
+			"incomplete_scan",
+			"incomplete_scan",
+			"incomplete_scan",
+			"incomplete_scan",
 		]);
+		expect(emptyEvents[4]).toMatchObject({
+			scannedRows: 500,
+			scanLimit: 500,
+			coverageComplete: false,
+			resumedFromCursor: false,
+		});
+		expect(emptyEvents[6]).toMatchObject({
+			scannedRows: 10,
+			scanLimit: 500,
+			coverageComplete: false,
+			resumedFromCursor: true,
+		});
+		expect(JSON.stringify(consoleLog.mock.calls)).not.toContain("private-");
 
 		vi.mocked(readCallCostRetentionSample).mockRejectedValueOnce(
 			new Error("reader failed"),

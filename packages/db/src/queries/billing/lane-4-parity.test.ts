@@ -397,7 +397,14 @@ for (const store of ["d1", "postgres"] as const)
 			expect(next.mode).toBe("incremental");
 			expect(next.calls.map(({ call }) => call.id)).toEqual(["call-scan-3"]);
 			const empty = await readCallCostRetentionSample(db, "2026-08-31");
-			expect(empty).toEqual({ hasExpiredRows: false, rows: [] });
+			expect(empty).toEqual({
+				hasExpiredRows: false,
+				rows: [],
+				scannedRows: 0,
+				scanLimit: 500,
+				coverageComplete: true,
+				nextCursor: null,
+			});
 
 			// Insert >=64 newer non-pending rows below cutoff to prove older pending
 			// rows are not crowded out of the oldest-first pending sample.
@@ -416,8 +423,44 @@ for (const store of ["d1", "postgres"] as const)
 			const sample = await readCallCostRetentionSample(db, "2026-09-01");
 			const ids = first.calls.map(({ call }) => call.id);
 			expect(sample.hasExpiredRows).toBe(true);
+			expect(sample.coverageComplete).toBe(true);
+			expect(sample.nextCursor).toBeNull();
+			expect(sample.scannedRows).toBe(67);
 			expect(sample.rows.map(({ id }) => id)).toEqual(ids);
 			expect(sample.rows.every(({ pending }) => pending)).toBe(true);
+
+			// Bounded scan + resumable paging across expired rows and sample caps.
+			const cappedSample = await readCallCostRetentionSample(db, "2026-09-01", {
+				scanLimit: 20,
+				sampleLimit: 1,
+			});
+			expect(cappedSample.coverageComplete).toBe(false);
+			expect(cappedSample.rows.map(({ id }) => id)).toEqual([ids[0]]);
+			expect(cappedSample.nextCursor).not.toBeNull();
+
+			let cursor = cappedSample.nextCursor;
+			let totalScanned = cappedSample.scannedRows;
+			const pagedIds = cappedSample.rows.map(({ id }) => id);
+			let pages = 1;
+			while (cursor) {
+				const page = await readCallCostRetentionSample(db, "2026-09-01", {
+					after: cursor,
+					scanLimit: 20,
+				});
+				pages++;
+				totalScanned += page.scannedRows;
+				pagedIds.push(...page.rows.map(({ id }) => id));
+				expect(page.scannedRows).toBeLessThanOrEqual(20);
+				if (page.coverageComplete) {
+					expect(page.nextCursor).toBeNull();
+				} else {
+					expect(page.nextCursor).not.toBeNull();
+				}
+				cursor = page.nextCursor;
+			}
+			expect(pages).toBeGreaterThan(2);
+			expect(totalScanned).toBe(67);
+			expect(pagedIds).toEqual(ids);
 			await recordBillingUsageQuarantines(db, [
 				{
 					gatewayLogId: "log-scan-1",

@@ -15,7 +15,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { insertionSequence } from "../core-store/dialect";
+import { anyIds, insertionSequence } from "../core-store/dialect";
 import {
 	billingProviderUsage,
 	billingSettlementCursors,
@@ -101,6 +101,8 @@ export async function listUnsettledBillableGatewayCalls(
 }
 
 export const CALL_COST_RETENTION_SAMPLE_LIMIT = 64;
+/** Maximum expired rows one retention sample page may scan. */
+export const CALL_COST_RETENTION_SCAN_LIMIT = 500;
 
 export interface CallCostSettlementSampleRow {
 	id: string;
@@ -111,31 +113,131 @@ export interface CallCostSettlementSampleRow {
 	quarantined: boolean;
 }
 
+export interface CallCostRetentionSampleCursor {
+	createdAt: string;
+	id: string;
+}
+
+export interface CallCostRetentionSampleOptions {
+	after?: CallCostRetentionSampleCursor | null;
+	scanLimit?: number;
+	sampleLimit?: number;
+}
+
 export interface CallCostRetentionSample {
 	hasExpiredRows: boolean;
 	rows: CallCostSettlementSampleRow[];
+	scannedRows: number;
+	scanLimit: number;
+	coverageComplete: boolean;
+	nextCursor: CallCostRetentionSampleCursor | null;
 }
 
-/** Probe expired rows, then select oldest pending-settlement rows in sweep order. */
+/**
+ * Scan at most `scanLimit` expired rows in sweep order `(created_at, id)` and
+ * return up to `sampleLimit` pending-settlement rows with a resumable cursor.
+ */
 export async function readCallCostRetentionSample(
 	db: DbClient,
 	cutoff: string,
+	options?: CallCostRetentionSampleOptions,
 ): Promise<CallCostRetentionSample> {
-	const [expired] = await db
-		.select({ id: tediCallCosts.id })
+	const scanLimit = Math.max(
+		1,
+		Math.floor(options?.scanLimit ?? CALL_COST_RETENTION_SCAN_LIMIT),
+	);
+	const sampleLimit = Math.max(
+		1,
+		Math.floor(options?.sampleLimit ?? CALL_COST_RETENTION_SAMPLE_LIMIT),
+	);
+	const after = options?.after ?? null;
+	const candidates = await db
+		.select({
+			id: tediCallCosts.id,
+			createdAt: tediCallCosts.createdAt,
+			orgId: tediCallCosts.orgId,
+			billingReservationId: tediCallCosts.billingReservationId,
+			provider: tediCallCosts.provider,
+			usageKind: tediCallCosts.usageKind,
+			success: tediCallCosts.success,
+		})
 		.from(tediCallCosts)
-		.where(lt(tediCallCosts.createdAt, cutoff))
-		.limit(1);
-	if (!expired) {
-		return { hasExpiredRows: false, rows: [] };
-	}
-	const rows = await readSettlementSample(
-		db,
-		and(lt(tediCallCosts.createdAt, cutoff), pendingGatewayCall())!,
-	)
+		.where(
+			and(
+				lt(tediCallCosts.createdAt, cutoff),
+				...(after
+					? [
+							sql`(${tediCallCosts.createdAt}, ${tediCallCosts.id}) > (${after.createdAt}, ${after.id})`,
+						]
+					: []),
+			),
+		)
 		.orderBy(asc(tediCallCosts.createdAt), asc(tediCallCosts.id))
-		.limit(CALL_COST_RETENTION_SAMPLE_LIMIT);
-	return { hasExpiredRows: true, rows };
+		.limit(scanLimit + 1);
+	if (candidates.length === 0) {
+		let hasExpiredRows = false;
+		if (after) {
+			const [expired] = await db
+				.select({ id: tediCallCosts.id })
+				.from(tediCallCosts)
+				.where(lt(tediCallCosts.createdAt, cutoff))
+				.limit(1);
+			hasExpiredRows = Boolean(expired);
+		}
+		return {
+			hasExpiredRows,
+			rows: [],
+			scannedRows: 0,
+			scanLimit,
+			coverageComplete: true,
+			nextCursor: null,
+		};
+	}
+	const hasMore = candidates.length > scanLimit;
+	const page = hasMore ? candidates.slice(0, scanLimit) : candidates;
+	const eligibleIds: string[] = [];
+	for (const row of page) {
+		if (
+			row.orgId !== null &&
+			row.billingReservationId !== null &&
+			(row.provider === null || row.provider !== "tenant") &&
+			row.usageKind === null &&
+			row.success === true
+		) {
+			eligibleIds.push(row.id);
+		}
+	}
+	const rows =
+		eligibleIds.length > 0
+			? await readSettlementSample(
+					db,
+					and(anyIds(db, tediCallCosts.id, eligibleIds), pendingGatewayCall())!,
+				)
+					.orderBy(asc(tediCallCosts.createdAt), asc(tediCallCosts.id))
+					.limit(sampleLimit)
+			: [];
+	let stopIndex = page.length - 1;
+	if (rows.length >= sampleLimit) {
+		const lastSampleId = rows[sampleLimit - 1]!.id;
+		const matchedIndex = page.findIndex((row) => row.id === lastSampleId);
+		if (matchedIndex >= 0) {
+			stopIndex = matchedIndex;
+		}
+	}
+	const scannedRows = stopIndex + 1;
+	const moreInPage = stopIndex < page.length - 1;
+	const coverageComplete = !hasMore && !moreInPage;
+	const lastScanned = page[stopIndex]!;
+	return {
+		hasExpiredRows: true,
+		rows,
+		scannedRows,
+		scanLimit,
+		coverageComplete,
+		nextCursor: coverageComplete
+			? null
+			: { createdAt: lastScanned.createdAt ?? "", id: lastScanned.id },
+	};
 }
 
 /** Read the exact sample through the reserved-token settlement predicate. */

@@ -6,18 +6,40 @@ import {
 } from "@tedix/db/queries/d1-retention";
 import {
 	CALL_COST_RETENTION_SAMPLE_LIMIT,
+	type CallCostRetentionSampleCursor,
 	readCallCostRetentionSample,
 	readCallCostSettlementSample,
 } from "@tedix/db/queries/platform-job-storage";
+import type { D1RetentionPolicyRow } from "@tedix/db/schema/d1-retention";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { resolveWorkerRevision } from "../lib/safe-log-metadata";
 import type { D1RetentionTableResult } from "../services/d1-retention-archive";
 
-type Policy = Parameters<typeof d1RetentionPolicyProblem>[0];
+type Policy = Parameters<typeof d1RetentionPolicyProblem>[0] & {
+	lastReport?: D1RetentionPolicyRow["lastReport"];
+};
 type SampleRow = Awaited<
 	ReturnType<typeof readCallCostSettlementSample>
 >[number];
 const tableName = "tedi_call_costs";
+
+function readScanAfterCursor(
+	policy: Policy,
+): CallCostRetentionSampleCursor | null {
+	const previous = policy.lastReport?.scanAfter;
+	if (
+		previous &&
+		(policy.mode !== "copy_to_logs_db" ||
+			policy.lastReport?.mode === policy.mode) &&
+		typeof previous === "object" &&
+		!Array.isArray(previous) &&
+		typeof previous.timestamp === "string" &&
+		typeof previous.id === "string"
+	) {
+		return { createdAt: previous.timestamp, id: previous.id };
+	}
+	return null;
+}
 
 export function observeCallCostRetention(
 	db: DbClient,
@@ -39,6 +61,7 @@ export function observeCallCostRetention(
 	let policyProblem: string | null = null;
 	let cohort: { row: SampleRow; organization: string; identity: string }[] = [];
 	let beforeStatus = "measurement_unavailable";
+	let coverageComplete: boolean | null = null;
 	const emit = (phase: "before" | "after", fields: object) =>
 		console.log(
 			JSON.stringify({
@@ -58,6 +81,7 @@ export function observeCallCostRetention(
 					beforeStatus = "policy_inactive";
 					policyMode = null;
 					policyProblem = null;
+					coverageComplete = null;
 					emit("before", { status: beforeStatus });
 					return;
 				}
@@ -65,6 +89,7 @@ export function observeCallCostRetention(
 				policyProblem = d1RetentionPolicyProblem(policy);
 				if (!Number.isInteger(policy.keepDays)) {
 					beforeStatus = "policy_invalid";
+					coverageComplete = null;
 					emit("before", { status: beforeStatus });
 					return;
 				}
@@ -76,7 +101,10 @@ export function observeCallCostRetention(
 				if (typeof value !== "string")
 					throw new Error("Expected text retention cutoff");
 				cutoff = value;
-				const sample = await readCallCostRetentionSample(db, cutoff);
+				const scanAfter = readScanAfterCursor(policy);
+				const sample = scanAfter
+					? await readCallCostRetentionSample(db, cutoff, { after: scanAfter })
+					: await readCallCostRetentionSample(db, cutoff);
 				cohort = await Promise.all(
 					sample.rows
 						.filter((row) => row.pending)
@@ -96,15 +124,22 @@ export function observeCallCostRetention(
 							),
 						})),
 				);
+				coverageComplete = sample.coverageComplete && !scanAfter;
 				beforeStatus = cohort.length
 					? "measured"
-					: sample.hasExpiredRows
-						? "no_pending_expired_rows"
-						: "no_expired_rows";
+					: !sample.hasExpiredRows
+						? "no_expired_rows"
+						: coverageComplete
+							? "no_pending_expired_rows"
+							: "incomplete_scan";
 				emit("before", {
 					status: beforeStatus,
 					hasExpiredRows: sample.hasExpiredRows,
 					sampledRows: sample.rows.length,
+					scannedRows: sample.scannedRows,
+					scanLimit: sample.scanLimit,
+					coverageComplete,
+					resumedFromCursor: Boolean(scanAfter),
 					rows: cohort.map(({ organization, identity }) => ({
 						organization,
 						identity,
@@ -112,6 +147,7 @@ export function observeCallCostRetention(
 				});
 			} catch {
 				beforeStatus = "measurement_unavailable";
+				coverageComplete = null;
 				emit("before", { status: beforeStatus });
 			}
 		},
@@ -123,13 +159,18 @@ export function observeCallCostRetention(
 						pages: result.timings.pages,
 					}
 				: null;
+			const coverage = coverageComplete === null ? {} : { coverageComplete };
 			try {
 				if (beforeStatus !== "measured") {
-					emit("after", { status: beforeStatus, retention });
+					emit("after", { status: beforeStatus, ...coverage, retention });
 					return;
 				}
 				if (!result) {
-					emit("after", { status: "measurement_unavailable", retention });
+					emit("after", {
+						status: "measurement_unavailable",
+						...coverage,
+						retention,
+					});
 					return;
 				}
 				const rows = await readCallCostSettlementSample(
@@ -139,6 +180,7 @@ export function observeCallCostRetention(
 				const byId = new Map(rows.map((row) => [row.id, row]));
 				emit("after", {
 					status: "measured",
+					...coverage,
 					retention,
 					rows: cohort.map(({ row, organization, identity }) => {
 						const current = byId.get(row.id);
