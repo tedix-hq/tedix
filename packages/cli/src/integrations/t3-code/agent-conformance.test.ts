@@ -40,7 +40,9 @@ const previous = {
 };
 
 // Provider caches belong to one host process, not to unrelated test fixtures.
-if (process.env.TEDIX_ADAPTER_CONFORMANCE_CHILD === import.meta.path) {
+// The guard must not start with TEDIX_: the test preload (test-env.ts) deletes
+// those, and a child that loses it runs this branch again and spawns forever.
+if (process.env.ADAPTER_CONFORMANCE_CHILD === import.meta.path) {
 	beforeAll(async () => {
 		directory = mkdtempSync(join(tmpdir(), "agent-conformance-"));
 		const statePath = join(directory, "state.json");
@@ -227,7 +229,7 @@ if (args[0] === '--version') {
 			{
 				env: {
 					...process.env,
-					TEDIX_ADAPTER_CONFORMANCE_CHILD: import.meta.path,
+					ADAPTER_CONFORMANCE_CHILD: import.meta.path,
 				},
 				timeoutMs: 25_000,
 			},
