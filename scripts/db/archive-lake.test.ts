@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { gzipSync } from "node:zlib";
 import { decodeParquet } from "@tedix/db/utils/parquet";
-import { exportArchiveLake } from "./archive-lake";
-import { exportD1ToLake } from "./archive-lake-export";
+import { exportArchiveLake, publishWorkCompletions } from "./archive-lake";
+import { exportChunkKey, exportD1ToLake } from "./archive-lake-export";
 import { sha256 } from "./history-export";
 
 test("archive lake reconciles UTC partitions and publishes receipts only after verified writes", async () => {
@@ -143,6 +143,7 @@ test("paced D1 export resumes from its cursor and its chunks convert with per-st
 				.slice(0, 500);
 		};
 	const stored = new Map<string, Uint8Array>();
+	let interruptCommit = false;
 	const bucket = {
 		list: async ({ prefix }: { prefix: string }) => ({
 			contents: [...stored.keys()]
@@ -151,6 +152,12 @@ test("paced D1 export resumes from its cursor and its chunks convert with per-st
 		}),
 		get: async (key: string) => stored.get(key)!,
 		put: async (key: string, value: Uint8Array) => {
+			if (
+				interruptCommit &&
+				key.endsWith("/DB/work_events.json") &&
+				!JSON.parse(new TextDecoder().decode(value)).pending
+			)
+				throw new Error("interrupted before committing cursor");
 			stored.set(key, value);
 		},
 		readJson: async (key: string) => {
@@ -174,11 +181,15 @@ test("paced D1 export resumes from its cursor and its chunks convert with per-st
 		after: 500,
 		stoppedBy: "page_budget",
 	});
-	const second = await run(1);
+	interruptCommit = true;
+	await expect(run(1)).rejects.toThrow("interrupted before committing cursor");
+	interruptCommit = false;
+	workEvents.push({ ...workEvents.at(-1)!, __rowid: 502, id: "evt-0502" });
+	const second = await run(2);
 	expect(second.find((r) => r.table === "work_events")).toMatchObject({
 		from: 500,
-		rows: 1,
-		after: 501,
+		rows: 2,
+		after: 502,
 		stoppedBy: "done",
 	});
 	expect(second.find((r) => r.table === "tedi_usage_events")?.rows).toBe(0);
@@ -197,7 +208,7 @@ test("paced D1 export resumes from its cursor and its chunks convert with per-st
 	const totals = await exportArchiveLake(archive, bucket);
 	expect(totals.find((t) => t.table === "work_events")?.days).toEqual([
 		{ day: "2026-11-01", store: "DB", archiveRows: 300, parquetRows: 300 },
-		{ day: "2026-11-02", store: "DB", archiveRows: 201, parquetRows: 201 },
+		{ day: "2026-11-02", store: "DB", archiveRows: 202, parquetRows: 202 },
 	]);
 	const parquet = [...stored].filter(
 		([key]) =>
@@ -206,6 +217,52 @@ test("paced D1 export resumes from its cursor and its chunks convert with per-st
 	const ids = parquet.flatMap(([, bytes]) =>
 		decodeParquet(bytes).rows.map((row) => row.id),
 	);
-	expect(new Set(ids).size).toBe(501);
+	expect(ids).toHaveLength(502);
+	expect(new Set(ids).size).toBe(502);
 	expect(decodeParquet(parquet[0]![1]).rows[0]!.source_store).toBe("DB");
+
+	// Emulate a chunk left by the former retry path alongside cached receipts.
+	const overlapping = workEvents.slice(-2);
+	const bytes = gzipSync(
+		`${overlapping.map((row) => JSON.stringify(row)).join("\n")}\n`,
+	);
+	const key = exportChunkKey(
+		"work_events",
+		"DB",
+		overlapping[0]!.org_id,
+		overlapping,
+		sha256(bytes),
+	);
+	const published = [...stored.keys()].filter((key) =>
+		key.endsWith(".parquet"),
+	);
+	await bucket.put(key, bytes);
+	await expect(exportArchiveLake(archive, bucket)).rejects.toThrow(
+		"Duplicate paced export rowid for work_events/DB: 501",
+	);
+	expect([...stored.keys()].filter((key) => key.endsWith(".parquet"))).toEqual(
+		published,
+	);
+});
+
+test("publishes a standalone Postgres completion snapshot with the fields DuckDB reads", async () => {
+	const stored = new Map<string, Uint8Array>();
+	const bucket = {
+		get: async (key: string) => stored.get(key)!,
+		put: async (key: string, value: Uint8Array) => {
+			stored.set(key, value);
+		},
+	};
+	const completions = [
+		{
+			org_id: "org-a",
+			work_item_id: "after-cutover",
+			occurred_at: "2026-11-30T09:00:00.000Z",
+		},
+	];
+	const snapshot = await publishWorkCompletions(completions, bucket);
+	expect(snapshot.rows).toBe(1);
+	expect(decodeParquet(await bucket.get(snapshot.key)).rows).toEqual(
+		completions,
+	);
 });

@@ -3,9 +3,10 @@
 Schedule `bun scripts/db/archive-lake.ts` at 02:15 UTC daily in the private
 ops scheduler, with a single active run. Start with one manually triggered
 run to backfill existing chunks. Configure the scheduler to retain the run
-manifest key and alert on a failed command or missing coverage for an expected
-table. Live provisioning requires owner approval for the EU destination and
-the source credential. Use private ops configuration for these values.
+manifest key and alert on a failed command, missing coverage for an expected
+table, or a missing Work completion snapshot. Live provisioning requires
+owner approval for the EU destination and the source credential. Use
+private ops configuration for these values.
 
 - Set `CLOUDFLARE_ACCOUNT_ID`, `LAKE_ARCHIVE_BUCKET`, and `LAKE_PARQUET_BUCKET`.
   Both buckets must have the EU jurisdiction. The job uses the EU S3 endpoint.
@@ -32,6 +33,12 @@ referenced by receipts for the same coverage window. The final
 source keys listed during that run, using previously verified receipts for
 unchanged chunks. A table with zero source objects has unknown coverage.
 
+The paced exporter stores each page in its cursor before writing any chunk.
+A retry publishes the saved bytes, then reads the next page. The converter
+rejects duplicate rowids across chunks of the same paced table and binding.
+If an old export already contains overlapping chunks, reconcile that source
+and its derived files before using the affected partitions.
+
 For acceptance, download the private lake prefix and use each receipt's
 Parquet SHA-256 to confirm the downloaded bytes. Compare the run manifest
 against DuckDB counts grouped by `day` for each of the requested tables. For
@@ -49,12 +56,14 @@ items per organization per week. Cost queries use archived calls with a
 usable estimated cost. They collapse repeated identical call costs and
 report a conflict if eligible versions of a call disagree.
 
-The converter and queries need only object storage. Coverage for
+DuckDB and the archive conversion step need only object storage. Coverage for
 `tedi_call_costs`, `audit_events` and `tedi_usage_events` depends on the
 retention writer and any separately authorized, paced `LOGS_DB` export.
 Rows written directly to `LOGS_DB` may be missing until that export runs.
-Work throughput requires a separate upstream export of canonical
-`work_events` in the same archive format, including `__rowid`, `org_id`,
-`occurred_at`, `event_type` and `work_item_id`. The current retention
-writer does not export that table. Missing Work files leave throughput
-unavailable, rather than reporting zero completions.
+For Work throughput, run the paced export for the frozen main D1
+`work_events` and set `LAKE_WORK_POSTGRES_READ_URL` in private ops to an
+authorized read-only connection to the EU Postgres standby. The job
+publishes a fresh snapshot of completion events with only organization ID,
+Work item ID, and timestamp. Use the snapshot digest in the run manifest
+to verify the mirrored file. DuckDB combines the two sources and counts
+each Work item once per organization and UTC week.

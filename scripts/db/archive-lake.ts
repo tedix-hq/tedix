@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { randomUUID } from "node:crypto";
-import { S3Client } from "bun";
+import { S3Client, SQL } from "bun";
+import { Database } from "bun:sqlite";
 import {
 	HISTORY_TABLES,
 	type HistoryRow,
@@ -77,8 +78,10 @@ interface PartitionReceipt {
 interface ChunkReceipt {
 	sourceKey: string;
 	sourceSha256: string;
+	rowidRanges?: RowidRange[];
 	partitions: PartitionReceipt[];
 }
+type RowidRange = [first: number, last: number];
 
 type Source = Pick<HistoryBucket, "get" | "list">;
 type Destination = Pick<HistoryBucket, "get" | "put" | "list"> & {
@@ -92,11 +95,22 @@ function rowId(row: HistoryRow): number {
 	return id;
 }
 
+function compactRowids(rowids: Set<number>): RowidRange[] {
+	const ranges: RowidRange[] = [];
+	for (const id of [...rowids].sort((a, b) => a - b)) {
+		const last = ranges.at(-1);
+		if (last && last[1] + 1 === id) last[1] = id;
+		else ranges.push([id, id]);
+	}
+	return ranges;
+}
+
 async function convertChunk(
 	source: Source,
 	destination: Destination,
 	tableName: TableName,
 	sourceKey: string,
+	checkPacedRanges: (ranges: RowidRange[], rows: number) => void,
 ): Promise<ChunkReceipt> {
 	const table = HISTORY_TABLES.find((entry) => entry.table === tableName)!;
 	const parts = sourceKey.split("/");
@@ -145,6 +159,9 @@ async function convertChunk(
 		days.set(day, partition);
 	}
 
+	const rowidRanges =
+		store === "d1-archive" ? undefined : compactRowids(rowids);
+	if (rowidRanges) checkPacedRanges(rowidRanges, rows.length);
 	const partitions: PartitionReceipt[] = [];
 	const columns = [...commonColumns, ...tableColumns[tableName]];
 	const sourceRef = sha256(utf8.encode(sourceKey));
@@ -209,7 +226,12 @@ async function convertChunk(
 			maxRowid: Math.max(...ids),
 		});
 	}
-	return { sourceKey, sourceSha256, partitions };
+	return {
+		sourceKey,
+		sourceSha256,
+		partitions,
+		rowidRanges,
+	};
 }
 
 /**
@@ -227,6 +249,39 @@ export async function exportArchiveLake(
 			string,
 			{ day: string; store: string; archiveRows: number; parquetRows: number }
 		>();
+		using rangeIndex = new Database(":memory:");
+		rangeIndex.run(
+			"CREATE TABLE ranges (store TEXT, first INTEGER, last INTEGER, PRIMARY KEY (store, first))",
+		);
+		const predecessor = rangeIndex.query<{ last: number }, [string, number]>(
+			"SELECT last FROM ranges WHERE store = ? AND first <= ? ORDER BY first DESC LIMIT 1",
+		);
+		const insertRange = rangeIndex.query("INSERT INTO ranges VALUES (?, ?, ?)");
+		const checkRanges = (
+			store: string,
+			key: string,
+			ranges: RowidRange[],
+			rows: number,
+		) => {
+			let covered = 0;
+			for (const [first, last] of ranges) {
+				if (
+					!Number.isSafeInteger(first) ||
+					!Number.isSafeInteger(last) ||
+					first > last
+				)
+					throw new Error(`Invalid export rowid range: ${key}`);
+				const prev = predecessor.get(store, last);
+				if (prev && prev.last >= first)
+					throw new Error(
+						`Duplicate paced export rowid for ${table}/${store}: ${first}-${last}`,
+					);
+				insertRange.run(store, first, last);
+				covered += last - first + 1;
+			}
+			if (covered !== rows)
+				throw new Error(`Export rowid count mismatch: ${key}`);
+		};
 		let sourceObjects = 0;
 		const keys = [
 			...(await Array.fromAsync(
@@ -238,24 +293,8 @@ export async function exportArchiveLake(
 				(key) => ({ key, source: destination as Source }),
 			)),
 		];
-		for (const { key, source } of keys) {
-			const receiptKey = `${LAKE}/_sources/${table}/${sha256(utf8.encode(key))}.json`;
-			let receipt = await destination.readJson<ChunkReceipt>(receiptKey);
-			if (!receipt) {
-				receipt = await convertChunk(source, destination, table, key);
-				await destination.put(receiptKey, utf8.encode(JSON.stringify(receipt)));
-			}
-			if (
-				receipt.sourceKey !== key ||
-				!key.endsWith(`-${receipt.sourceSha256}.ndjson.gz`) ||
-				!receipt.partitions.length ||
-				receipt.partitions.some((part) => part.archiveRows !== part.parquetRows)
-			)
-				throw new Error(`Invalid lake source receipt: ${receiptKey}`);
+		const countReceipt = (store: string, receipt: ChunkReceipt) => {
 			sourceObjects++;
-			const store = key.startsWith("d1-archive/")
-				? "d1-archive"
-				: key.split("/")[3]!;
 			for (const part of receipt.partitions) {
 				const id = `${part.day}/${store}`;
 				const day = days.get(id) ?? {
@@ -268,6 +307,47 @@ export async function exportArchiveLake(
 				day.parquetRows += part.parquetRows;
 				days.set(id, day);
 			}
+		};
+		const pending = [];
+		// Check already published chunks before writing any new Parquet files.
+		for (const { key, source } of keys) {
+			const paced = key.startsWith(`${EXPORT_PREFIX}/`);
+			const store = paced ? key.split("/")[3]! : "d1-archive";
+			const receiptKey = `${LAKE}/_sources/${table}/${sha256(utf8.encode(key))}.json`;
+			const receipt = await destination.readJson<ChunkReceipt>(receiptKey);
+			if (!receipt || (paced && !receipt.rowidRanges)) {
+				pending.push({ key, source, store, receiptKey });
+				continue;
+			}
+			if (
+				receipt.sourceKey !== key ||
+				!key.endsWith(`-${receipt.sourceSha256}.ndjson.gz`) ||
+				!receipt.partitions.length ||
+				receipt.partitions.some((part) => part.archiveRows !== part.parquetRows)
+			)
+				throw new Error(`Invalid lake source receipt: ${receiptKey}`);
+			if (paced)
+				checkRanges(
+					store,
+					key,
+					receipt.rowidRanges!,
+					receipt.partitions.reduce(
+						(count, part) => count + part.archiveRows,
+						0,
+					),
+				);
+			countReceipt(store, receipt);
+		}
+		for (const { key, source, store, receiptKey } of pending) {
+			const receipt = await convertChunk(
+				source,
+				destination,
+				table,
+				key,
+				(ranges, rows) => checkRanges(store, key, ranges, rows),
+			);
+			await destination.put(receiptKey, utf8.encode(JSON.stringify(receipt)));
+			countReceipt(store, receipt);
 		}
 		totals.push({
 			table,
@@ -278,6 +358,69 @@ export async function exportArchiveLake(
 		});
 	}
 	return totals;
+}
+
+type WorkCompletion = {
+	org_id: string;
+	work_item_id: string;
+	occurred_at: string;
+};
+const workCompletionColumns = [
+	{ name: "org_id", type: "string" },
+	{ name: "work_item_id", type: "string" },
+	{ name: "occurred_at", type: "string" },
+] satisfies (ParquetColumnSpec & { name: keyof WorkCompletion })[];
+
+export async function publishWorkCompletions(
+	rows: WorkCompletion[],
+	bucket: Pick<HistoryBucket, "get" | "put">,
+) {
+	const key = `${LAKE}/work-completions/postgres.parquet`;
+	const bytes = encodeParquet(workCompletionColumns, rows);
+	const digest = sha256(bytes);
+	const decoded = decodeParquet(bytes).rows;
+	if (
+		decoded.length !== rows.length ||
+		decoded.some((row, i) =>
+			workCompletionColumns.some(({ name }) => row[name] !== rows[i]![name]),
+		)
+	)
+		throw new Error("Postgres Work completion snapshot row mismatch");
+	await bucket.put(key, bytes);
+	if (sha256(await bucket.get(key)) !== digest)
+		throw new Error(
+			"Postgres Work completion snapshot read-back digest mismatch",
+		);
+	return { key, rows: rows.length, parquetSha256: digest };
+}
+
+async function exportPostgresWorkCompletions(
+	url: string,
+	bucket: HistoryBucket,
+) {
+	const client = new SQL(url, { adapter: "postgres", max: 1 });
+	try {
+		const rows = await client.begin("read only", async (tx) => {
+			const [replica] = await tx<{ in_recovery: boolean }[]>`
+				select pg_is_in_recovery() as in_recovery
+			`;
+			if (!replica?.in_recovery)
+				throw new Error(
+					"LAKE_WORK_POSTGRES_READ_URL must target a Postgres standby",
+				);
+			// A full statement snapshot also captures transactions that commit
+			// late with a sequence below the previous night's maximum.
+			return await tx<WorkCompletion[]>`
+				select org_id, work_item_id, occurred_at
+				from public.work_events
+				where event_type = 'work.completed'
+				order by sequence
+			`;
+		});
+		return await publishWorkCompletions(rows, bucket);
+	} finally {
+		await client.close();
+	}
 }
 
 function required(name: string) {
@@ -352,10 +495,15 @@ async function main() {
 		createHistoryBucket(source),
 		lakeBucket,
 	);
+	const postgresUrl = process.env.LAKE_WORK_POSTGRES_READ_URL;
+	const workCompletions = postgresUrl
+		? await exportPostgresWorkCompletions(postgresUrl, lakeBucket)
+		: null;
 	const manifest = {
 		completedAt: new Date().toISOString(),
 		exports,
 		tables,
+		workCompletions,
 	};
 	const manifestKey = `${LAKE}/_runs/${manifest.completedAt.slice(0, 10)}/${randomUUID()}.json`;
 	const bytes = utf8.encode(JSON.stringify(manifest));

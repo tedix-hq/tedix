@@ -5,10 +5,8 @@
  *
  * Each source table is read in `rowid` order after a cursor kept in the lake
  * bucket, 500 rows per statement with a pause between pages. Every page is
- * written in the archive chunk format under `d1-export/v1/<table>/<binding>/`
- * and read back before the cursor moves, so a crash repeats the page and
- * rewrites identical keys. `archive-lake.ts` converts these chunks exactly as
- * it converts archive chunks.
+ * journaled with its exact chunk bytes before publication. A retry replays
+ * those bytes before reading the next page, even if the source has changed.
  */
 import { gzipSync } from "node:zlib";
 import {
@@ -45,6 +43,14 @@ export interface ExportCursor {
 	table: string;
 	after: number;
 	updatedAt: string;
+	pending?: ExportPage;
+}
+
+interface ExportPage {
+	after: number;
+	rows: number;
+	days: Record<string, number>;
+	chunks: { key: string; base64: string }[];
 }
 
 type Bucket = Pick<HistoryBucket, "get" | "put"> & {
@@ -85,6 +91,51 @@ async function putVerified(bucket: Bucket, key: string, bytes: Uint8Array) {
 	await bucket.put(key, bytes);
 	if (sha256(await bucket.get(key)) !== sha256(bytes))
 		throw new Error(`Export read-back digest mismatch: ${key}`);
+}
+
+async function preparePage(
+	table: HistoryTable,
+	binding: string,
+	rows: HistoryRow[],
+	after: number,
+	mainReader: ReturnType<typeof createHistoryReader>,
+): Promise<ExportPage> {
+	const days: Record<string, number> = {};
+	const groups = new Map<string, HistoryRow[]>();
+	const tediOwners =
+		table.table === "tedi_usage_events"
+			? await mainReader.tediOrganizations([
+					...new Set(rows.map((row) => String(row.tedi_id))),
+				])
+			: null;
+	for (const row of rows) {
+		const id = row.__rowid;
+		if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= after)
+			throw new Error(`Export pagination did not advance: ${table.table}`);
+		if (typeof row.id !== "string" || !row.id)
+			throw new Error(`Export row has no id: ${table.table}`);
+		after = id;
+		const owner = tediOwners
+			? (tediOwners.get(String(row.tedi_id)) ?? UNATTRIBUTED_OWNER)
+			: typeof row[table.owner] === "string" && row[table.owner]
+				? String(row[table.owner])
+				: PLATFORM_OWNER;
+		const group = groups.get(owner) ?? [];
+		group.push(row);
+		groups.set(owner, group);
+		const day = rowTime(table, row)!.slice(0, 10);
+		days[day] = (days[day] ?? 0) + 1;
+	}
+	const chunks = Array.from(groups, ([owner, group]) => {
+		const bytes = gzipSync(
+			`${group.map((row) => JSON.stringify(row)).join("\n")}\n`,
+		);
+		return {
+			key: exportChunkKey(table.table, binding, owner, group, sha256(bytes)),
+			base64: bytes.toString("base64"),
+		};
+	});
+	return { after, rows: rows.length, days, chunks };
 }
 
 export async function exportD1ToLake(params: {
@@ -128,7 +179,30 @@ export async function exportD1ToLake(params: {
 				!Number.isSafeInteger(cursor.after))
 		)
 			throw new Error(`Invalid export cursor: ${cursorKey}`);
-		const highWater = await reader.highWater(table);
+		let pending = cursor?.pending;
+		if (
+			pending &&
+			(!Number.isSafeInteger(pending.after) || pending.after <= cursor!.after)
+		)
+			throw new Error(`Invalid pending export page: ${cursorKey}`);
+		const highWater = Math.max(
+			await reader.highWater(table),
+			pending?.after ?? 0,
+		);
+		const saveCursor = (after: number, pending?: ExportPage) =>
+			putVerified(
+				bucket,
+				cursorKey,
+				utf8.encode(
+					JSON.stringify({
+						binding: store.binding,
+						table: tableName,
+						after,
+						pending,
+						updatedAt: now().toISOString(),
+					} satisfies ExportCursor),
+				),
+			);
 		const result: ExportTableResult = {
 			binding: store.binding,
 			table: tableName,
@@ -146,69 +220,35 @@ export async function exportD1ToLake(params: {
 				break;
 			}
 			if (page > 0) await sleep(params.pauseMs ?? EXPORT_PAGE_PAUSE_MS);
-			const rows = await reader.sequencePage(table, {
-				after: result.after,
-				highWater,
-			});
-			if (!rows.length) break;
-			let previous = result.after;
-			for (const row of rows) {
-				const id = row.__rowid;
-				if (
-					typeof id !== "number" ||
-					!Number.isSafeInteger(id) ||
-					id <= previous
-				)
-					throw new Error(`Export pagination did not advance: ${tableName}`);
-				if (typeof row.id !== "string" || !row.id)
-					throw new Error(`Export row has no id: ${tableName}`);
-				previous = id;
-			}
-			const tediOwners =
-				tableName === "tedi_usage_events"
-					? await mainReader.tediOrganizations([
-							...new Set(rows.map((row) => String(row.tedi_id))),
-						])
-					: null;
-			const groups = new Map<string, HistoryRow[]>();
-			for (const row of rows) {
-				const owner = tediOwners
-					? (tediOwners.get(String(row.tedi_id)) ?? UNATTRIBUTED_OWNER)
-					: typeof row[table.owner] === "string" && row[table.owner]
-						? String(row[table.owner])
-						: PLATFORM_OWNER;
-				const group = groups.get(owner) ?? [];
-				group.push(row);
-				groups.set(owner, group);
-				const day = rowTime(table, row)!.slice(0, 10);
-				result.days[day] = (result.days[day] ?? 0) + 1;
-			}
-			for (const [owner, group] of groups) {
-				const bytes = gzipSync(
-					`${group.map((row) => JSON.stringify(row)).join("\n")}\n`,
+			if (!pending) {
+				const rows = await reader.sequencePage(table, {
+					after: result.after,
+					highWater,
+				});
+				if (!rows.length) break;
+				pending = await preparePage(
+					table,
+					store.binding,
+					rows,
+					result.after,
+					mainReader,
 				);
-				await putVerified(
-					bucket,
-					exportChunkKey(tableName, store.binding, owner, group, sha256(bytes)),
-					bytes,
-				);
-				result.objects++;
+				await saveCursor(result.after, pending);
 			}
-			result.after = previous;
-			result.rows += rows.length;
-			await putVerified(
-				bucket,
-				cursorKey,
-				utf8.encode(
-					JSON.stringify({
-						binding: store.binding,
-						table: tableName,
-						after: previous,
-						updatedAt: now().toISOString(),
-					} satisfies ExportCursor),
-				),
-			);
-			if (rows.length < 500) break;
+			for (const { key, base64 } of pending.chunks) {
+				const bytes = Buffer.from(base64, "base64");
+				if (!key.endsWith(`-${sha256(bytes)}.ndjson.gz`))
+					throw new Error(`Invalid pending export chunk: ${key}`);
+				await putVerified(bucket, key, bytes);
+			}
+			await saveCursor(pending.after);
+			result.after = pending.after;
+			result.rows += pending.rows;
+			result.objects += pending.chunks.length;
+			for (const [day, count] of Object.entries(pending.days))
+				result.days[day] = (result.days[day] ?? 0) + count;
+			pending = undefined;
+			if (result.after >= highWater) break;
 		}
 		results.push(result);
 	}

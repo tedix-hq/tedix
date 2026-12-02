@@ -31,11 +31,18 @@ WHERE tedi_id IS NOT NULL
 GROUP BY org_id, tedi_id, model
 ORDER BY org_id, tedi_id, model;
 
--- work_events reach the lake only through the paced main-D1 export (source_store = 'DB').
-SELECT archive_owner AS org_id,
+-- The same completion can be present in D1 history and in migrated Postgres.
+WITH completions AS (
+    SELECT archive_owner AS org_id, work_item_id, occurred_at
+    FROM read_parquet('lake/v1/work_events/day=*/*.parquet', hive_partitioning = true)
+    WHERE event_type = 'work.completed'
+    UNION ALL
+    SELECT org_id, work_item_id, occurred_at
+    FROM read_parquet('lake/v1/work-completions/postgres.parquet')
+)
+SELECT org_id,
     date_trunc('week', occurred_at::TIMESTAMPTZ)::DATE AS week_start,
     count(DISTINCT work_item_id) AS completed_work_items
-FROM read_parquet('lake/v1/work_events/day=*/*.parquet', hive_partitioning = true)
-WHERE event_type = 'work.completed'
+FROM completions
 GROUP BY org_id, week_start
 ORDER BY week_start, org_id;
