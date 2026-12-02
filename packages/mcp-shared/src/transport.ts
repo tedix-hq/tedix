@@ -62,6 +62,7 @@ import {
 	MCP_TASK_METHOD_SET,
 	MCP_TASKS_EXTENSION,
 	MCP_MODERN_PROTOCOL_VERSION as MODERN_PROTOCOL_VERSION,
+	clientDeclaresFormElicitation,
 	mcpRequestTargetName,
 } from "./protocol";
 import {
@@ -1417,6 +1418,23 @@ export class StatelessMcpTransport implements Transport {
 			if (request.method === "tasks/get") {
 				const taskId = this.requiredTaskId(request);
 				const task = await this.taskHandlers.get({ taskId });
+				if (
+					!clientDeclaresFormElicitation(params._meta) &&
+					Object.values(task.inputRequests ?? {}).some(
+						(input) =>
+							isRecord(input) &&
+							input.method === "elicitation/create" &&
+							isRecord(input.params) &&
+							(input.params.mode === undefined || input.params.mode === "form"),
+					)
+				) {
+					return this.taskError(
+						request,
+						ERR_MISSING_REQUIRED_CLIENT_CAPABILITY,
+						"This task is waiting for approval. Use a client that supports form elicitation or review the approval in Tedix OS.",
+						{ requiredCapabilities: { elicitation: { form: {} } } },
+					);
+				}
 				return this.taskResult(request, { resultType: "complete", ...task });
 			}
 

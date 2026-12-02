@@ -53,6 +53,7 @@ import {
 } from "@tedix/api-contract/utils/skill-manifest";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
+	clientDeclaresFormElicitation,
 	isModernMcpRequest,
 } from "@tedix/mcp-shared/protocol";
 import { clientSupportsTasks } from "@tedix/mcp-shared/tasks";
@@ -720,25 +721,6 @@ function callerIsUserPrincipalPath(agent: ApprovalContext): boolean {
 		!identity.tediId &&
 		!identity.externalAgentPrincipalId
 	);
-}
-
-/**
- * Did the caller declare `clientCapabilities.elicitation` on this request's
- * `_meta` envelope? Returns `null` when no capabilities block was declared
- * (legacy/internal caller — capability unknown), otherwise whether the
- * `elicitation` key is present.
- *
- * MRTR spec (MCP 2026-07-28, basic/patterns/mrtr): servers MUST
- * not send an `inputRequests` entry the client has not declared support for in
- * its capabilities — a caller without declared `elicitation` must never
- * receive the `elicitation/create`-typed approval inputRequest.
- */
-function callerDeclaredElicitation(
-	extra: { _meta?: Record<string, unknown> } | undefined,
-): boolean | null {
-	const caps = extra?._meta?.[MCP_CLIENT_CAPABILITIES_META_KEY];
-	if (!isRecord(caps)) return null;
-	return "elicitation" in caps;
 }
 
 /**
@@ -2844,19 +2826,17 @@ export async function requireDestructiveToolApproval(
 	}
 
 	const extra = options?.extra;
+	const modern = servingConnectionIsModern(extra);
 	const allowSyncMrtr = options?.allowSyncMrtr !== false;
 	const displayName = tool.title?.trim() || tool.toolId;
 
 	// ── Synchronous MRTR (input_required round-trip) ──
-	// Agent callers and modern connections request approval through input_required.
-	// The inputRequest is `elicitation/create`-typed, so a caller that declared
-	// clientCapabilities without elicitation must not receive it (MRTR spec);
-	// modern callers without that capability fail closed below. Code Mode
-	// permits this round-trip only before any tool has dispatched.
+	// This approval request uses form elicitation. Code Mode permits the
+	// round-trip only before any tool has dispatched.
 	if (
 		allowSyncMrtr &&
-		callerDeclaredElicitation(extra) !== false &&
-		(callerIsAgent(agent, extra) || servingConnectionIsModern(extra))
+		(clientDeclaresFormElicitation(extra?._meta) ?? !modern) &&
+		(callerIsAgent(agent, extra) || modern)
 	) {
 		const responses = readInputResponses(extra);
 		// First touch (no echoed state) → ask for approval via input_required.
@@ -2924,7 +2904,7 @@ export async function requireDestructiveToolApproval(
 		return null;
 	}
 
-	if (servingConnectionIsModern(extra)) {
+	if (modern) {
 		return approvalFailure(
 			`Action "${tool.toolId}" requires approval. Use an elicitation-capable client and a separate Code Mode call before any other tool dispatch. No side effect was executed.`,
 		);

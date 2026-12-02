@@ -1,3 +1,4 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { encodeMcpHeaderValue } from "./mcp-param-headers";
 
 export const MCP_MODERN_PROTOCOL_VERSION = "2026-07-28";
@@ -14,6 +15,20 @@ export const MCP_CLIENT_CAPABILITIES_META_KEY =
 export const MCP_SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo";
 
 export const MCP_TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
+
+/** Missing capability metadata is unknown for legacy/internal requests. */
+export function clientDeclaresFormElicitation(meta: unknown): boolean | null {
+	const capabilities = isRecord(meta)
+		? meta[MCP_CLIENT_CAPABILITIES_META_KEY]
+		: undefined;
+	if (!isRecord(capabilities)) return null;
+	const elicitation = capabilities.elicitation;
+	// MCP treats the empty elicitation declaration as form-only.
+	return (
+		isRecord(elicitation) &&
+		(isRecord(elicitation.form) || Object.keys(elicitation).length === 0)
+	);
+}
 
 export function isModernMcpRequest(
 	meta: Record<string, unknown> | undefined,

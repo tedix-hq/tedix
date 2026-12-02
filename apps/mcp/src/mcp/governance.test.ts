@@ -385,30 +385,45 @@ describe("destructive tool approval — synchronous MRTR (agent)", () => {
 		expect(marker?.inputRequests).toHaveProperty("approval");
 	});
 
-	it("returns input_required for a NON-agent caller on a modern (2026-07-28) connection", async () => {
-		// The repro-class case: a non-agent (human/OAuth) caller on a modern
-		// serving connection where elicitInput() is illegal. The gate must route
-		// to input_required instead of dying with "approval unavailable".
-		const elicitInput = vi.fn();
-		const result = await requireDestructiveToolApproval(
-			approvalContext(elicitInput),
-			tool,
-			{ destructiveHint: true },
-			{
-				extra: {
-					_meta: {
-						"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+	it.each([
+		{ name: "form-only", elicitation: { form: {} }, sendsForm: true },
+		{ name: "empty", elicitation: {}, sendsForm: true },
+		{ name: "URL-only", elicitation: { url: {} }, sendsForm: false },
+	])(
+		"negotiates approval with a modern $name client",
+		async ({ elicitation, sendsForm }) => {
+			const elicitInput = vi.fn();
+			const result = await requireDestructiveToolApproval(
+				approvalContext(elicitInput),
+				tool,
+				{ destructiveHint: true },
+				{
+					extra: {
+						_meta: {
+							"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+							"io.modelcontextprotocol/clientCapabilities": { elicitation },
+						},
 					},
 				},
-			},
-		);
-		expect(elicitInput).not.toHaveBeenCalled();
-		const marker = result?._meta?.["tedix/inputRequired"] as
-			| { requestState?: string; inputRequests?: Record<string, unknown> }
-			| undefined;
-		expect(typeof marker?.requestState).toBe("string");
-		expect(marker?.inputRequests).toHaveProperty("approval");
-	});
+			);
+			expect(elicitInput).not.toHaveBeenCalled();
+			const marker = result?._meta?.["tedix/inputRequired"] as
+				| { requestState?: string; inputRequests?: Record<string, unknown> }
+				| undefined;
+			if (sendsForm) {
+				expect(typeof marker?.requestState).toBe("string");
+				expect(marker?.inputRequests).toMatchObject({
+					approval: { method: "elicitation/create", params: { mode: "form" } },
+				});
+			} else {
+				expect(marker).toBeUndefined();
+				expect(result?.isError).toBe(true);
+				expect(callToolResultText(result!)).toContain(
+					"No side effect was executed",
+				);
+			}
+		},
+	);
 
 	it("denies a non-agent caller on a legacy connection without sending a prompt", async () => {
 		const elicitInput = vi.fn(async () => ({

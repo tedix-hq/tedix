@@ -1310,15 +1310,34 @@ describe("transport — MCP protocol", () => {
 			},
 		};
 
-		const getRes = await call(
-			postRpc({
-				jsonrpc: "2.0",
-				id: 32,
-				method: "tasks/get",
-				params: { taskId: task.taskId, _meta: TASKS_META },
-			}),
-			{ taskHandlers },
-		);
+		const getTask = (elicitation: Record<string, unknown>) =>
+			call(
+				postRpc({
+					jsonrpc: "2.0",
+					id: 32,
+					method: "tasks/get",
+					params: {
+						taskId: task.taskId,
+						_meta: {
+							[MCP_CLIENT_CAPABILITIES_META_KEY]: {
+								...TASKS_META[MCP_CLIENT_CAPABILITIES_META_KEY],
+								elicitation,
+							},
+						},
+					},
+				}),
+				{ taskHandlers },
+			);
+		const unsupported = await getTask({ url: {} });
+		expect(unsupported.status).toBe(400);
+		await expect(unsupported.json()).resolves.toMatchObject({
+			error: {
+				code: -32021,
+				data: { requiredCapabilities: { elicitation: { form: {} } } },
+			},
+		});
+
+		const getRes = await getTask({});
 		const getBody = (await getRes.json()) as {
 			result: typeof task & { resultType: string };
 		};
