@@ -240,9 +240,36 @@ const policyDb = (first: () => Promise<unknown>) => ({
 		const governance = await agent.loadTediGovernance("tedi-1");
 		assert.equal(governance.budgets.browserBudgetDaily, 0);
 		assert.equal(governance.toolPolicy.browser, "always-approve");
-		for (const calls of [warnings, errors]) {
-			assert.equal(calls.length, 1);
-			assert.partialDeepStrictEqual(calls[0]?.[1], {
+		const dbQueryErrors = errors.filter(
+			([entry]) =>
+				typeof entry === "object" &&
+				entry !== null &&
+				(entry as { event?: unknown }).event === "db.query.failed",
+		);
+		const governanceErrors = errors.filter(
+			([entry]) => typeof entry === "string",
+		);
+		assert.equal(dbQueryErrors.length, 2);
+		for (const call of dbQueryErrors) {
+			assert.partialDeepStrictEqual(call[0], {
+				component: "db.query",
+				event: "db.query.failed",
+				dbCode: "D1_ERROR",
+			});
+		}
+		assert.equal(errors.length, dbQueryErrors.length + governanceErrors.length);
+		assert.equal(warnings.length, 1);
+		assert.equal(governanceErrors.length, 1);
+		assert.equal(
+			warnings[0]?.[0],
+			"[isolate.cron-reconcile] load templates failed for tedi-1",
+		);
+		assert.equal(
+			governanceErrors[0]?.[0],
+			"[isolate.governance] failed to load policy/budgets for tedi-1; using fail-safe defaults",
+		);
+		for (const call of [warnings[0], governanceErrors[0]]) {
+			assert.partialDeepStrictEqual(call?.[1], {
 				exception: {
 					type: "DrizzleQueryError",
 					cause: {
