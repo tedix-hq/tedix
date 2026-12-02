@@ -12,6 +12,8 @@ import {
 	HUMAN_WAIT_DETAIL,
 } from "./human-wait";
 import {
+	laneAgentFailures,
+	laneRetryGrants,
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
 } from "./attempt-limit";
@@ -398,7 +400,6 @@ async function evaluate(
 	const approvalPolicy = await getOrganizationApprovalPolicy(db, p.orgId);
 	const workItems = coreTable(db, d1WorkItems);
 	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const workItemRelations = coreTable(db, d1WorkItemRelations);
 	const capabilityLinks = coreTable(db, d1CapabilityLinks);
 	const orgCapabilities = coreTable(db, d1OrgCapabilities);
@@ -493,14 +494,8 @@ async function evaluate(
 				sql<boolean>`${sql`EXISTS (SELECT 1 FROM ${workAttempts} verdict WHERE verdict.org_id=${p.orgId} AND verdict.work_item_id=${workItems.id} AND verdict.outcome='rejected' AND ${jsonRead(db, sql`verdict.metadata`, ["dispatchVersion"], "number")}=${workItems.version})`}`.as(
 					"lane_verdict",
 				),
-			laneUsed:
-				sql<number>`${sql`(SELECT COUNT(*) FROM ${workAttempts} used WHERE used.org_id=${p.orgId} AND used.work_item_id=${workItems.id} AND (used.outcome IS NULL OR used.outcome NOT IN ('cancelled','rejected','waiting_on_user')))`}`
-					.mapWith(Number)
-					.as("lane_used"),
-			laneGranted:
-				sql<number>`${sql`(SELECT COUNT(*) FROM ${workEvents} grants WHERE grants.org_id=${p.orgId} AND grants.work_item_id=${workItems.id} AND grants.event_type='lane.attempt_granted')`}`
-					.mapWith(Number)
-					.as("lane_granted"),
+			laneUsed: laneAgentFailures(db).mapWith(Number).as("lane_used"),
+			laneGranted: laneRetryGrants(db).mapWith(Number).as("lane_granted"),
 			links: admissionRows(db, linksStatement, "admission_capabilities").as(
 				"capability_rows",
 			),
@@ -912,11 +907,8 @@ async function evaluate(
 		);
 		if (!executor || executor.costMicros === null)
 			return reject("Lane executor or its pricing is unavailable");
-		// A cancelled Attempt (a deferred or waiting run, or a revision during
-		// preparation) did not execute the brief, so it spends no budget. Each
-		// owner grant restores exactly one Attempt it names. A rejected Attempt is
-		// a verifier's verdict, not a crash: it never reruns on the same Work
-		// revision and a repaired revision starts without it counted.
+		// Only failures attributed to the agent on this revision spend its
+		// retry budget. A policy verdict still stands until the Work is revised.
 		const verdict = facts.laneVerdict;
 		if (verdict)
 			return reject(

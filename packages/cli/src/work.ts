@@ -353,7 +353,7 @@ trusting a filtered page as a whole-ledger answer.
 
 Factory controls (--input accepts inline JSON or @path):
   agent-turn-triage · agent-reply-label · agent-reply-draft-request · agent-session-report · choose-tool
-  dispatch-reassign · dispatch-hold · dispatch-idle-list · dispatch-list · dispatch-get · dispatch-attempts
+  dispatch-reassign · dispatch-hold · dispatch-idle-list · dispatch-list · dispatch-get · dispatch-attempts · dispatch-events
   epics [--all] [--project <id>] [--limit <n>] [--json] (open epics; --all includes closed)
   epic-get · epic-create · epic-stage · epic-close · epic-attach
     Legacy epic verbs: case-list · case-get · case-create · case-stage · case-close · case-attach

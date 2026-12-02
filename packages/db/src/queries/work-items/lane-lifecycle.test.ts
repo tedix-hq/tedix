@@ -24,6 +24,7 @@ import {
 import { tedis } from "../../schema/tedis";
 import { agentSessionRequests } from "../../schema/agent-session-requests";
 import { sweepElapsedWorkAttempts } from "./attempts";
+import { workAttemptLimitAvailable } from "./attempt-limit";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";
@@ -55,6 +56,8 @@ async function fixture() {
 		orgId: "org-example",
 		title: "Improve search",
 		disposition: "accepted",
+		executorType: "external_agent",
+		dispatchState: "ready",
 		projectId: "project",
 		createdAt: start,
 	});
@@ -112,7 +115,7 @@ describe("server lane lifecycle", () => {
 			{ state: "stale", recovery: { action: "automatic_retry_once" } },
 			{ state: "failed", recovery: { action: "automatic_retry_once" } },
 		]);
-		expect(notices[0]?.prompt).toContain("One automatic retry is allowed");
+		expect(notices[0]?.prompt).toContain("Tedix is still checking the lease");
 		expect((await db.select().from(workItems))[0]?.disposition).toBe(
 			"accepted",
 		);
@@ -127,50 +130,66 @@ describe("server lane lifecycle", () => {
 			state: "failed",
 			recovery: { action: "automatic_retry_once", maxAttempts: 3 },
 		});
-		expect(notice?.prompt).toContain("2 automatic retries are allowed");
+		expect(notice?.prompt).toContain(
+			"uses none of this revision's retry budget",
+		);
 	});
-	it("keeps repair machine-owned even with human accountability and blocks after the bounded retry", async () => {
+	it("resumes a high-numbered lapsed lease and counts only agent failures on the current revision", async () => {
 		const { db, sqlite } = await fixture();
-		sqlite.exec(
-			"UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='accountable-user'",
-		);
-		sqlite.exec(
-			"UPDATE work_attempts SET runtime_state='expired',outcome='expired',finished_at='2026-10-17T12:05:00.000Z'",
-		);
-		await db.insert(workAttempts).values({
-			id: "retry",
-			orgId: "org-example",
-			workItemId: "item",
-			executorType: "external_agent",
-			executorId: "agent",
-			executorSessionId: "retry-session",
-			externalSessionKey: "codex:retry",
-			attemptNumber: 2,
-			startedAt: expiry,
-			heartbeatAt: expiry,
-			expiresAt: "2026-10-17T12:10:00.000Z",
-			metadata: { lane: true },
-		});
-		await sweepElapsedWorkAttempts(db, { now: "2026-10-17T12:10:00.000Z" });
-		expect(await notifyStoppedLanes(db, "2026-10-17T12:10:00.000Z")).toBe(1);
+		sqlite.exec(`
+			UPDATE work_items SET version=3, dispatch_state='held',
+				metadata='{"laneLifecycle":{"state":"blocked"},"laneDispatch":{"reason":"Run 21 of this task stopped before it finished (its time ran out). The task''s retry budget of 2 runs is spent. Check the last run, then edit the task to have an agent start it again."}}';
+			UPDATE work_attempts SET attempt_number=21, metadata='{"lane":true,"dispatchVersion":3}';
+		`);
+		await sweepElapsedWorkAttempts(db, { now: expiry });
+		expect(await notifyStoppedLanes(db, expiry, { wholeLedger: true })).toBe(1);
 		const [notice] = await db.select().from(workInteractions);
-		expect(notice?.targetType).toBe("external_agent");
-		expect(notice?.targetId).toBe("agent");
-		expect(notice?.metadata.laneLifecycle).toMatchObject({
-			state: "blocked",
-			nextMover: { type: "external_agent", id: "agent" },
-			recovery: {
-				action: "inspect_latest_attempt_and_start_governed_attempt",
-				maxAttempts: 2,
-			},
+		expect(notice).toMatchObject({
+			targetType: "external_agent",
+			targetId: "agent",
+			prompt: expect.stringContaining("Runner lost contact"),
 		});
-		expect(notice?.prompt).toContain("item is blocked");
-		const item = (await db.select().from(workItems))[0];
-		expect(item?.dispatchState).toBe("held");
-		expect(item?.metadata?.laneDispatch).toEqual({
-			reason:
-				"Run 2 of this task stopped before it finished (its time ran out). The task's retry budget of 2 runs is spent. Check the last run, then edit the task to have an agent start it again.",
+		expect((await db.select().from(workItems))[0]).toMatchObject({
+			dispatchState: "ready",
+			metadata: { laneDispatch: null },
 		});
+		const addFailure = (
+			attemptNumber: number,
+			version: number,
+			failureSource: string,
+		) =>
+			db.insert(workAttempts).values({
+				id: `run-${attemptNumber}`,
+				orgId: "org-example",
+				workItemId: "item",
+				executorType: "external_agent",
+				executorId: "agent",
+				attemptNumber,
+				startedAt: start,
+				heartbeatAt: start,
+				finishedAt: expiry,
+				outcome: "failed",
+				runtimeState: "failed",
+				metadata: { lane: true, dispatchVersion: version, failureSource },
+			});
+		const canRetry = async () =>
+			Boolean(
+				(
+					await db
+						.select({
+							available: workAttemptLimitAvailable(db).as("available"),
+						})
+						.from(workItems)
+				)[0]?.available,
+			);
+		await addFailure(18, 2, "agent");
+		await addFailure(19, 3, "runner");
+		await addFailure(20, 3, "agent");
+		expect(await canRetry()).toBe(true);
+		await addFailure(22, 3, "agent");
+		expect(await canRetry()).toBe(false);
+		sqlite.exec("UPDATE work_items SET version=4");
+		expect(await canRetry()).toBe(true);
 	});
 	it("does not notify a recovered heartbeat and can detect its next lapse", async () => {
 		const { db, sqlite } = await fixture();

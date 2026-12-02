@@ -21,6 +21,7 @@ import {
 } from "../../schema/work-items";
 import { projects } from "../../schema/projects";
 import {
+	workAdmissions,
 	workBudgetReservations,
 	workResourceReservations,
 	workInteractions,
@@ -71,6 +72,7 @@ async function fixture() {
 	sqlite.exec(
 		schemaDdl(
 			workItems,
+			workAdmissions,
 			workAttempts,
 			workAttemptOutcomes,
 			workAttemptSteps,
@@ -155,6 +157,79 @@ async function fixture() {
 	});
 	return { db, sqlite };
 }
+
+it.each(["session", "other-session"])(
+	"fences settlement after a Work edit by %s",
+	async (editSession) => {
+		const { db } = await fixture();
+		await db.update(workItems).set({
+			projectId: null,
+			version: 3,
+			admissionSpecRevision: "edited",
+			acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
+		});
+		await db
+			.update(workAttempts)
+			.set({ metadata: { lane: true, dispatchVersion: 1 } });
+		await db.insert(workAdmissions).values({
+			id: "admission",
+			orgId: "org",
+			workItemId: "work",
+			workItemVersion: 1,
+			admissionSpecRevision: "original",
+			executorType: "external_agent",
+			executorId: "agent",
+			executorSessionId: "session",
+			externalSessionKey: "codex:session",
+			decision: "admitted",
+			decidedAt: start,
+			createdAt: start,
+			expiresAt: expiry,
+		});
+		await db.insert(workEvents).values(
+			[2, 3].map((version) => ({
+				id: `edit-${version}`,
+				orgId: "org",
+				workItemId: "work",
+				eventType: "work.specification_updated",
+				actorType: "external_agent" as const,
+				actorId: "agent",
+				actorSessionId: version === 2 ? editSession : "session",
+				occurredAt: "2026-10-01T00:01:00.000Z",
+				payload: { workItemVersion: version },
+			})),
+		);
+		const result = settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: "2026-10-01T00:02:00.000Z",
+			completion: {
+				actor: { type: "external_agent", id: "agent", sessionId: "session" },
+				expectedWorkItemVersion: 3,
+			},
+			metadata: {
+				laneResult: {
+					outcome: "completed",
+					workItemId: "work",
+					workVersion: 1,
+					contractVersion: 1,
+					outcomeText: "Deliver evidence",
+				},
+			},
+		});
+		if (editSession === "session")
+			await expect(result).resolves.toMatchObject({
+				workItem: { disposition: "completed" },
+				attempt: { outcome: "succeeded" },
+			});
+		else {
+			await expect(result).rejects.toThrow(
+				"Closeout requires admission for the current Work revision",
+			);
+			expect((await db.select().from(workAttempts))[0]?.outcome).toBeNull();
+		}
+	},
+);
 
 it("keeps owner-update saving, native delivery and explicit current-session acknowledgment separate before closeout", async () => {
 	const { db } = await fixture();
@@ -591,6 +666,47 @@ describe("Work review on hand-in", () => {
 			laneResult: { outcome: "completed", summary: "Checked on main" },
 		});
 		expect(await original()).toMatchObject({ disposition: "completed" });
+	});
+
+	it("closes a detached failed Check and opens a Fix without reopening the original", async () => {
+		const { db, checkId, settleCheck, original } = await handedInCheck();
+		await db
+			.update(workItems)
+			.set({ disposition: "completed", reviewWorkItemId: null })
+			.where(eq(workItems.id, "work"));
+		await db
+			.update(workItems)
+			.set({ reviewOfWorkItemId: null })
+			.where(eq(workItems.id, checkId));
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "fail",
+				findings: ["Search returns no results"],
+			}),
+		);
+		expect(await original()).toMatchObject({
+			disposition: "completed",
+			reviewWorkItemId: null,
+		});
+		const [check] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, checkId));
+		expect(check).toMatchObject({
+			disposition: "completed",
+			metadata: { reviewVerdict: { verdict: "fail" } },
+		});
+		const fix = (await db.select().from(workItems)).find(
+			(row) => row.metadata?.sourceCheckWorkItemId === checkId,
+		);
+		expect(fix).toMatchObject({
+			disposition: "accepted",
+			dispatchState: "ready",
+			reviewOfWorkItemId: null,
+			parentWorkItemId: "work",
+			description: expect.stringContaining("Search returns no results"),
+		});
 	});
 
 	it("opens no Fix when the check run crashes or returns no verdict", async () => {

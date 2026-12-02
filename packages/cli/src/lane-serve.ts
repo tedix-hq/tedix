@@ -102,6 +102,7 @@ import {
 	type WorkItem,
 	type WorkItemComment,
 	type WorkAttemptSchema,
+	type WorkEventSchema,
 } from "@tedix/api-contract/schemas/work-items";
 import {
 	NativeProviderActivitySchema,
@@ -1158,8 +1159,6 @@ export const MAX_FOLLOW_UP_TURNS = 5;
 export const MAX_DECLARATION_CORRECTION_TURNS = 1;
 /** How many bounded recovery rounds a completed turn waits for a failed turn-end follow-up read. */
 export const MAX_TURN_END_READ_RETRIES = 4;
-/** How many settlement attempts a single Attempt gets before lease renewal stops and canonical expiry reconciles it. */
-export const MAX_SETTLEMENT_RETRIES = 6;
 /**
  * How long a turn gets to end after it was asked to stop for an urgent
  * follow-up. Past it the runner says so in the run's log and goes on waiting:
@@ -1367,6 +1366,7 @@ class WorkRevisedDuringPreparationError extends Error {
 }
 /** Completion this Attempt can never obtain, however often it asks. */
 class CompletionRefusedError extends Error {}
+class LaneResultRevisionError extends Error {}
 /** A stopping runner hands prepared Work back instead of launching it. */
 class DispatcherStoppingError extends Error {
 	constructor() {
@@ -1504,6 +1504,8 @@ interface Receipt {
 	recheckAt?: number;
 	settlementRetries?: number;
 	settlementCheckFailures?: number;
+	settlementWorkVersion?: number;
+	settlementRevisionConflict?: boolean;
 	admissionCheckFailures?: number;
 	admissionRefusals?: number;
 	admissionRetryAt?: number;
@@ -2195,7 +2197,7 @@ function recordUnlandedCommits(receipt: Receipt): string {
 				: result?.outcome === "landed_unverified"
 					? result.unverified
 					: receipt.outcome === "expired"
-						? "The run's time ran out before it pushed."
+						? "The runner lost contact before it pushed."
 						: "The run ended without saying why.";
 	receipt.unpushedReason = /[.!?]$/.test(reason) ? reason : `${reason}.`;
 	return `Unlanded: ${commits.length} commit${commits.length === 1 ? " is" : "s are"} not on origin/main (${commits.slice(0, 5).join(", ")}${commits.length > 5 ? ` and ${commits.length - 5} more` : ""}), kept in ${receipt.repo}. Reason: ${receipt.unpushedReason}\n`;
@@ -9274,6 +9276,7 @@ export class LaneDispatcher {
 			}
 			if (!Number.isFinite(leaseExpiry) || leaseExpiry <= Date.now())
 				throw new Error("Admission returned no live lease");
+			let leaseContactFailed = false;
 			const stopExpiredChild = () => {
 				if (
 					childFinished ||
@@ -9283,12 +9286,19 @@ export class LaneDispatcher {
 					return;
 				receipt.interrupted = true;
 				receipt.outcome = "expired";
+				if (leaseContactFailed) {
+					receipt.transportInterrupted = true;
+					receipt.note =
+						"Runner lost contact. The checkout is retained for automatic retry.";
+				}
 				this.save(path, receipt);
 				lease?.stop();
 				this.log(
 					"lease-expired",
 					item.id,
-					"Stopping the child; the Attempt lease is no longer confirmed live",
+					leaseContactFailed
+						? receipt.note!
+						: "Stopping the child; the Attempt lease is no longer confirmed live",
 				);
 				if (!receipt.pid) return;
 				const recordStop = () =>
@@ -9317,20 +9327,28 @@ export class LaneDispatcher {
 				{ receipt: this.leaseIdentity(receipt), expiry: leaseExpiry },
 				(event) => {
 					if (event.kind === "lost") stopExpiredChild();
-					else if (event.kind === "log")
+					else if (event.kind === "log") {
+						if (
+							event.event === "heartbeat-failed" ||
+							event.event === "lease-check-failed"
+						)
+							leaseContactFailed = true;
 						this.log(event.event, item.id, event.detail);
-					else if (event.kind === "confirmed")
+					} else if (event.kind === "confirmed") {
+						leaseContactFailed = false;
 						this.log(
 							"lease-confirmed",
 							item.id,
 							`Lease live until ${new Date(event.expiry).toISOString()}`,
 						);
-					else if (!childFinished && !recordingCommits)
+					} else if (!childFinished && !recordingCommits) {
+						leaseContactFailed = false;
 						recordingCommits = this.recordUnpushedCommits(receipt).finally(
 							() => {
 								recordingCommits = undefined;
 							},
 						);
+					}
 				},
 			);
 			// People watch this run and steer it through its step log: every
@@ -9737,7 +9755,7 @@ ${message.body}`,
 				? `\nVerify-only Attempt. Open check: ${receipt.verification.unverified || "Verify the accepted outcome against fresh live evidence."} The dispatcher observed deployment of these commits: ${JSON.stringify(receipt.verification)}. Treat the original task as acceptance criteria. Use authorized read-only checks. Leave source, deployment and provider state unchanged. Record what you checked and observed on this Work. Submit the live report to this Attempt with work submit-evidence ${item.id} --claim-key verification --evidence-kind test_report --evidence <uri> and include its ID or URI in evidenceRefs. Return completed to pass or incomplete with remaining to fail, based on the live report. If access prevents a verdict, report the blocked check as landed_unverified with unverified and no existingCommits. Name exactly what a session with that access must check. The runner will not retry this verification. One request goes to the owner's lead agent or own tedi, and to the owner only if neither is set. State what to check and where. For this Attempt use only the verification outcomes above.\n`
 				: "";
 			// Every turn ends with these, so the last turn's result can be read.
-			const standardResultInstruction = `${executor === "codex" ? "End your final answer with only the JSON object required by --output-schema, without a TEDIX_LANE_RESULT prefix or Markdown. Use null for fields that do not apply. Include OS evidence links in evidenceRefs when supported by your outcome. Use these common fields:" : "End your final answer with exactly one TEDIX_LANE_RESULT JSON line with these common fields:"} ${JSON.stringify({ workItemId: item.id, workVersion: item.version, contractVersion: item.acceptanceContract?.version, outcomeText: item.acceptanceContract?.doneLooksLike ?? item.title })}. ${receipt.verification ? 'Set "outcome" to exactly one of "completed", "incomplete", or "landed_unverified" (never "verified", "passed", "failed", or "refuted"). Allowed fields beyond the common fields: for "completed", "evidenceRefs" (required for live verification) and optional "commitSha" (40 lowercase hex characters); for "incomplete", "remaining", "evidenceRefs", and optional "commitSha"; for "landed_unverified", "unverified", optional "evidenceRefs" and optional "commitSha" (no "existingCommits"). Do not add "summary", "commits", or any other unknown keys; unknown keys are rejected. Put your explanation in the message above the JSON line.' : "Add outcome=completed only when the entire accepted outcome happened. A successful command, partial commit, or completed subtask is not enough. If your change is on main but you could not confirm the result (the check failed, or you cannot reach what proves it, such as a deploy or production), add outcome=landed_unverified and unverified (exactly what is not confirmed); the dispatcher queues agent verification after deployment. If you changed nothing because commits that were on origin/main before this run already meet the accepted outcome, list their full SHAs in existingCommits (at most 10): when those commits are already deployed (or no deploy is owed) and you submit live verification evidence on this Attempt (`work submit-evidence <id> --claim-key verification --evidence-kind test_report --evidence <uri>`) and cite its ID or URI in evidenceRefs, add outcome=completed with existingCommits and evidenceRefs; otherwise add outcome=landed_unverified, existingCommits and unverified (what you could not confirm yourself). The runner checks that each commit is on origin/main and that your checkout holds no commit or edit of its own; if deployment or Attempt verification evidence is missing, it settles landed_unverified and queues agent verification after deployment. Outside a verify-only Attempt, landed_unverified requires a landed commit or proven existingCommits. Otherwise add outcome=incomplete and remaining (the exact unmet outcome); report inaccessible facts as unknown. For a verified human wait instead add outcome=waiting_on_user, interactionId, requestVersion, orgId and userId from the existing canonical request; never create a duplicate or infer its response. To ask the person who owns this task a question only they can settle, discover the canonical create_work_interaction tool, reuse an equivalent open request or create one scoped to this Work, and return outcome=waiting_on_user with its actual interactionId, requestVersion, orgId and userId. Use the blocking work.wait_work_items call to wait; never encode a question as a final result or settlement field. Never ask for a password, key, code, sign-in or consent: such a question is not passed on. For any other wait — a date, an approval, production access, or a person with no canonical request — add outcome=deferred, reason, and optional until (ISO-8601 recheck time); a deferred wait leaves Work open without counting a failed Attempt. When nothing can be done before a known date (a measurement window, a release date), add notBefore (ISO-8601 UTC) instead of until: the task gets that start date and no runner starts it earlier. Reserve outcome=already_satisfied for approved CI recovery only; never use it for a non-CI task already satisfied on main. Non-CI tasks must use outcome=completed with existingCommits and Attempt verification evidence (when deployed and verified) or outcome=landed_unverified with existingCommits and unverified as described above. For approved CI recovery add outcome=already_satisfied, ciApprovalId (the immutable approved ci:recovery admission proposal for this Work revision), commitSha (full existing fix SHA), runId, workflowName, minimumCommit (full SHA from approved criteria) and rootCause. The approved proposal.ciRecovery pins the exact full run, attempt, workflow identity, minimum ancestry and successful test jobs; it never changes outcomeText. Completed, landed_unverified and incomplete results may also include commitSha (40 lowercase hex characters) and evidenceRefs (at most 30 nonempty strings, each at most 2000 characters). These are retained declarations; the dispatcher still verifies landed commits separately. Other unknown keys are rejected."} Research results need no commit; ordinary coding results still require landed commits, completed skill revision evidence or explicitly configured installed runtime app revision evidence. Missing or stale declarations leave Work open.`;
+			const standardResultInstruction = `${executor === "codex" ? "End your final answer with only the JSON object required by --output-schema, without a TEDIX_LANE_RESULT prefix or Markdown. Use null for fields that do not apply. Include OS evidence links in evidenceRefs when supported by your outcome. Use these common fields:" : "End your final answer with exactly one TEDIX_LANE_RESULT JSON line with these common fields:"} ${JSON.stringify({ workItemId: item.id, workVersion: item.version, contractVersion: item.acceptanceContract?.version, outcomeText: item.acceptanceContract?.doneLooksLike ?? item.title })}. ${receipt.verification ? 'Set "outcome" to exactly one of "completed", "incomplete", or "landed_unverified" (never "verified", "passed", "failed", or "refuted"). Allowed fields beyond the common fields: for "completed", "evidenceRefs" (required for live verification) and optional "commitSha" (40 lowercase hex characters); for "incomplete", "remaining", "evidenceRefs", and optional "commitSha"; for "landed_unverified", "unverified", optional "evidenceRefs" and optional "commitSha" (no "existingCommits"). Leave out fields that are not listed, including "summary" and "commits". Put your explanation in the message above the JSON line.' : "Add outcome=completed only when the entire accepted outcome happened. A successful command, partial commit, or completed subtask is not enough. If your change is on main but you could not confirm the result (the check failed, or you cannot reach what proves it, such as a deploy or production), add outcome=landed_unverified and unverified (exactly what is not confirmed); the dispatcher queues agent verification after deployment. If you changed nothing because commits that were on origin/main before this run already meet the accepted outcome, list their full SHAs in existingCommits (at most 10): when those commits are already deployed (or no deploy is owed) and you submit live verification evidence on this Attempt (`work submit-evidence <id> --claim-key verification --evidence-kind test_report --evidence <uri>`) and cite its ID or URI in evidenceRefs, add outcome=completed with existingCommits and evidenceRefs; otherwise add outcome=landed_unverified, existingCommits and unverified (what you could not confirm yourself). The runner checks that each commit is on origin/main and that your checkout holds no commit or edit of its own; if deployment or Attempt verification evidence is missing, it settles landed_unverified and queues agent verification after deployment. Outside a verify-only Attempt, landed_unverified requires a landed commit or proven existingCommits. Otherwise add outcome=incomplete and remaining (the exact unmet outcome); report inaccessible facts as unknown. For a verified human wait instead add outcome=waiting_on_user, interactionId, requestVersion, orgId and userId from the existing canonical request; never create a duplicate or infer its response. To ask the person who owns this task a question only they can settle, discover the canonical create_work_interaction tool, reuse an equivalent open request or create one scoped to this Work, and return outcome=waiting_on_user with its actual interactionId, requestVersion, orgId and userId. Use the blocking work.wait_work_items call to wait; never encode a question as a final result or settlement field. Never ask for a password, key, code, sign-in or consent: such a question is not passed on. For any other wait — a date, an approval, production access, or a person with no canonical request — add outcome=deferred, reason, and optional until (ISO-8601 recheck time); a deferred wait leaves Work open without counting a failed Attempt. When nothing can be done before a known date (a measurement window, a release date), add notBefore (ISO-8601 UTC) instead of until: the task gets that start date and no runner starts it earlier. Reserve outcome=already_satisfied for approved CI recovery only; never use it for a non-CI task already satisfied on main. Non-CI tasks must use outcome=completed with existingCommits and Attempt verification evidence (when deployed and verified) or outcome=landed_unverified with existingCommits and unverified as described above. For approved CI recovery add outcome=already_satisfied, ciApprovalId (the immutable approved ci:recovery admission proposal for this Work revision), commitSha (full existing fix SHA), runId, workflowName, minimumCommit (full SHA from approved criteria) and rootCause. The approved proposal.ciRecovery pins the exact full run, attempt, workflow identity, minimum ancestry and successful test jobs; it never changes outcomeText. Completed, landed_unverified and incomplete results may also include commitSha (40 lowercase hex characters) and evidenceRefs (at most 30 nonempty strings, each at most 2000 characters). These are retained declarations; the dispatcher still verifies landed commits separately. Extra fields are ignored with a warning."} Research results need no commit; ordinary coding results still require landed commits, completed skill revision evidence or explicitly configured installed runtime app revision evidence. Missing or stale declarations leave Work open.`;
 			const checkResultInstruction =
 				item.metadata?.reviewStep === "check"
 					? `${executor === "codex" ? "End your final answer with only the JSON object required by --output-schema, without a TEDIX_LANE_RESULT prefix or Markdown. Use null for fields that do not apply. " : ""}Common fields: ${JSON.stringify({ workItemId: item.id, workVersion: item.version, contractVersion: item.acceptanceContract?.version, outcomeText: item.acceptanceContract?.doneLooksLike ?? item.title })}. ${REVIEW_CHECK_RESULT_INSTRUCTION}`
@@ -10330,7 +10348,7 @@ ${message.body}`,
 			): string | undefined => {
 				let parsed: LaneResult | undefined;
 				try {
-					parsed = parseLaneResult(message);
+					parsed = parseLaneResult(message, () => {});
 				} catch (error) {
 					return formatLaneResultValidationError(error, { verification: true });
 				}
@@ -10505,17 +10523,20 @@ ${message.body}`,
 				preservedVerificationProse && !stripLaneResultLines(finalMessage)
 					? `${preservedVerificationProse}\n${finalMessage}`
 					: finalMessage;
+			const lostContact = receipt.interrupted && leaseContactFailed;
 			receipt.transportInterrupted =
-				exit !== 0 &&
-				executor !== "devin" &&
-				/\b(?:stream disconnected before completion|broken pipe|connection reset by peer|socket hang up|ECONNRESET|EPIPE)\b/i.test(
-					finalMessage,
-				);
-			receipt.note = activityOutcomeText(
-				preservedVerificationProse && !stripLaneResultLines(finalMessage)
-					? preservedVerificationProse
-					: finalMessage,
-			).slice(0, 1800);
+				lostContact ||
+				(exit !== 0 &&
+					executor !== "devin" &&
+					/\b(?:stream disconnected before completion|broken pipe|connection reset by peer|socket hang up|ECONNRESET|EPIPE)\b/i.test(
+						finalMessage,
+					));
+			if (!lostContact)
+				receipt.note = activityOutcomeText(
+					preservedVerificationProse && !stripLaneResultLines(finalMessage)
+						? preservedVerificationProse
+						: finalMessage,
+				).slice(0, 1800);
 			if (providerFaultPaused)
 				receipt.note =
 					`${providerFailure}: the executor is paused and Attempt ${receipt.attemptId} is kept for the same session once the provider route is restored. The Work failure count is unchanged. ${finalMessage}`.slice(
@@ -10555,7 +10576,10 @@ ${message.body}`,
 							"Codex lane result file is missing; no structured result was written",
 						);
 					try {
-						result = parseCodexLaneResult(readFileSync(last, "utf8"));
+						result = parseCodexLaneResult(
+							readFileSync(last, "utf8"),
+							(warning) => this.log("lane-result-warning", item.id, warning),
+						);
 						receipt.pendingCommitProof = `${finalMessage}\n${JSON.stringify(result)}`;
 					} catch (error) {
 						throw new Error(
@@ -10564,7 +10588,9 @@ ${message.body}`,
 					}
 				} else {
 					try {
-						result = parseLaneResult(finalMessage);
+						result = parseLaneResult(finalMessage, (warning) =>
+							this.log("lane-result-warning", item.id, warning),
+						);
 					} catch (error) {
 						const formatted = formatLaneResultValidationError(error, {
 							verification: Boolean(receipt.verification),
@@ -11411,11 +11437,11 @@ ${message.body}`,
 		return (
 			["settled", "deferred", "failed"].includes(receipt.phase) &&
 			(retained ||
-				receipt.outcome === "expired" ||
+				(receipt.outcome === "expired" && !receipt.transportInterrupted) ||
 				(!retainsInterruptedWork(receipt) && !hasRetiredQuestion(receipt))) &&
 			receipt.admissionState !== "unknown" &&
-			// An expired Attempt cannot report its result; a fresh Attempt restores
-			// saved work from the Git ref instead of retaining the whole checkout.
+			// An expired Attempt cannot report its result. If its checkout is
+			// evicted, a fresh Attempt restores the saved work from the Git ref.
 			(receipt.outcome === "expired" ||
 				(receipt.pendingCommitProof === undefined &&
 					!receipt.pendingObservation)) &&
@@ -11713,12 +11739,7 @@ ${message.body}`,
 			!work ||
 			work.id !== receipt.itemId ||
 			work.disposition !== "accepted" ||
-			work.version !== receipt.version ||
-			(result &&
-				(work.id !== result.workItemId ||
-					work.version !== result.workVersion ||
-					work.acceptanceContract?.version !== result.contractVersion ||
-					work.acceptanceContract?.doneLooksLike !== result.outcomeText)) ||
+			work.version < receipt.version ||
 			!latest ||
 			latest.id !== receipt.attemptId ||
 			latest.externalSessionKey !== receipt.session ||
@@ -11731,6 +11752,79 @@ ${message.body}`,
 			throw new LaneOutcomeReadError(
 				"Structured result retained: current Work or original live Attempt fence is unavailable",
 			);
+		if (
+			result &&
+			(work.id !== result.workItemId ||
+				receipt.version !== result.workVersion ||
+				work.acceptanceContract?.version !== result.contractVersion ||
+				work.acceptanceContract?.doneLooksLike !== result.outcomeText)
+		) {
+			if (work.version === receipt.version)
+				throw new LaneOutcomeReadError(
+					"Structured result retained: Work contract does not match the recorded revision",
+				);
+			throw new LaneResultRevisionError(
+				"The accepted Work contract changed before settlement",
+			);
+		}
+		if (work.version > receipt.version) {
+			const versions = new Set<number>();
+			let afterSequence: number | null = null;
+			do {
+				let page: {
+					events: z.infer<typeof WorkEventSchema>[];
+					nextSequence: number | null;
+				};
+				try {
+					page = await this.call(
+						[
+							"work",
+							"dispatch-events",
+							receipt.itemId,
+							"--input",
+							JSON.stringify({
+								limit: 100,
+								...(afterSequence === null ? {} : { afterSequence }),
+							}),
+						],
+						receipt.session,
+						receipt.executorKey,
+					);
+					if (
+						!Array.isArray(page.events) ||
+						(page.nextSequence !== null &&
+							!(page.nextSequence > (afterSequence ?? 0)))
+					)
+						throw new Error("Work edit history is unavailable");
+				} catch (error) {
+					throw new LaneOutcomeReadError(String(error));
+				}
+				for (const event of page.events) {
+					const version = event.payload.workItemVersion;
+					if (
+						event.eventType === "work.specification_updated" &&
+						event.workItemId === receipt.itemId &&
+						event.actorType === "external_agent" &&
+						event.actorId === latest.executorId &&
+						latest.executorSessionId &&
+						event.actorSessionId === latest.executorSessionId &&
+						typeof version === "number" &&
+						version > receipt.version &&
+						version <= work.version
+					)
+						versions.add(version);
+				}
+				afterSequence = page.nextSequence;
+			} while (
+				afterSequence !== null &&
+				versions.size < work.version - receipt.version
+			);
+			if (versions.size !== work.version - receipt.version)
+				throw new LaneResultRevisionError(
+					"Work was revised outside this Attempt's session before settlement",
+				);
+		}
+		receipt.settlementWorkVersion = work.version;
 		return work;
 	}
 	/**
@@ -11978,7 +12072,9 @@ ${message.body}`,
 		receipt.pendingCommitProof = evidence.finalMessage;
 		let result: LaneResult | undefined;
 		try {
-			result = parseLaneResult(evidence.finalMessage);
+			result = parseLaneResult(evidence.finalMessage, (warning) =>
+				this.log("lane-result-warning", receipt.itemId, warning),
+			);
 		} catch (error) {
 			const formatted = formatLaneResultValidationError(error, {
 				verification: Boolean(receipt.verification),
@@ -12047,6 +12143,21 @@ ${message.body}`,
 		const lease = { stop: () => {} };
 		try {
 			await this.settleRun(receipt, lease);
+		} catch (error) {
+			if (!(error instanceof LaneResultRevisionError)) throw error;
+			lease.stop();
+			receipt.outcome = "failed";
+			receipt.failure = {
+				category: "runner_error",
+				source: "runner",
+				step: "settlement_revision",
+			};
+			receipt.transportInterrupted = true;
+			receipt.settlementRevisionConflict = true;
+			receipt.note = `${error.message}. Checkout and original result log retained. ${receipt.note ?? ""}`;
+			delete receipt.laneResult;
+			delete receipt.pendingCommitProof;
+			await this.settleRun(receipt, lease);
 		} finally {
 			lease.stop();
 		}
@@ -12074,8 +12185,7 @@ ${message.body}`,
 		receipt.settlementRetries = (receipt.settlementRetries ?? 0) + 1;
 		// Revisit before the five-minute Attempt lease can lapse between retries.
 		receipt.recheckAt =
-			Date.now() +
-			Math.min(2 * 60_000, 60_000 * 2 ** (receipt.settlementRetries - 1));
+			Date.now() + (receipt.settlementRetries === 1 ? 60_000 : 2 * 60_000);
 		if (receipt.pendingCommitProof !== undefined) {
 			this.save(path, receipt);
 			try {
@@ -12323,6 +12433,7 @@ ${message.body}`,
 					}
 				}
 			} catch (error) {
+				if (error instanceof LaneResultRevisionError) throw error;
 				if (
 					error instanceof LaneCommitFetchError ||
 					error instanceof LaneSkillProofReadError ||
@@ -12376,6 +12487,7 @@ ${message.body}`,
 		}
 		if (
 			["failed", "cancelled"].includes(receipt.outcome ?? "") &&
+			!receipt.settlementRevisionConflict &&
 			!receipt.repoFree &&
 			!receipt.verification
 		) {
@@ -12451,7 +12563,10 @@ ${message.body}`,
 			(!receipt.verification || receipt.existingCommitsProven) &&
 			(receipt.laneResult?.outcome === "completed" ||
 				receipt.laneResult?.outcome === "already_satisfied")
-				? { expectedWorkItemVersion: receipt.version }
+				? {
+						expectedWorkItemVersion:
+							receipt.settlementWorkVersion ?? receipt.version,
+					}
 				: undefined;
 		this.save(path, receipt);
 		const statsRepo =
@@ -12557,31 +12672,49 @@ ${message.body}`,
 				>(settleArgs(), receipt.session, receipt.executorKey);
 			} catch (error) {
 				if (
-					!sentComplete ||
-					!(error instanceof CliReadError) ||
-					!(
-						error.status === 403 ||
-						error.code === "FORBIDDEN" ||
-						/\bFORBIDDEN:/.test(error.message)
+					sentComplete &&
+					error instanceof CliReadError &&
+					(error.status === 409 || error.code === "CONFLICT")
+				) {
+					const work = await this.checkResultFence(receipt);
+					if (work.version === sentComplete.expectedWorkItemVersion)
+						throw error;
+					sentComplete = { expectedWorkItemVersion: work.version };
+					result = await this.call<
+						z.infer<typeof WorkAttemptCloseoutResultSchema>
+					>(settleArgs(), receipt.session, receipt.executorKey);
+				} else {
+					if (
+						!sentComplete ||
+						!(error instanceof CliReadError) ||
+						!(
+							error.status === 403 ||
+							error.code === "FORBIDDEN" ||
+							/\bFORBIDDEN:/.test(error.message)
+						)
 					)
-				)
-					throw error;
-				sentComplete = undefined;
-				this.log(
-					"closeout-refused",
-					receipt.itemId,
-					String(error).slice(0, 300),
-				);
-				result = await this.call<
-					z.infer<typeof WorkAttemptCloseoutResultSchema>
-				>(settleArgs(), receipt.session, receipt.executorKey);
+						throw error;
+					sentComplete = undefined;
+					this.log(
+						"closeout-refused",
+						receipt.itemId,
+						String(error).slice(0, 300),
+					);
+					result = await this.call<
+						z.infer<typeof WorkAttemptCloseoutResultSchema>
+					>(settleArgs(), receipt.session, receipt.executorKey);
+				}
 			}
 			const work = result?.workItem;
 			const handedInForReview =
 				work?.id === receipt.itemId &&
 				work.disposition === "accepted" &&
 				!!work.handedInAt;
-			if (sentComplete && !handedInForReview) {
+			const terminalCheck =
+				receipt.laneResult?.outcome === "review_verdict" &&
+				work?.id === receipt.itemId &&
+				work.disposition === "completed";
+			if ((sentComplete && !handedInForReview) || terminalCheck) {
 				if (
 					work?.id !== receipt.itemId ||
 					work.disposition !== "completed" ||
@@ -12599,7 +12732,7 @@ ${message.body}`,
 			}
 			if (handedInForReview)
 				this.log("handed-in", receipt.itemId, "Waiting for Work review");
-			if (sentComplete || handedInForReview) {
+			if (sentComplete || handedInForReview || terminalCheck) {
 				receipt.completionPending = false;
 				delete receipt.completionError;
 			}
@@ -12623,11 +12756,13 @@ ${message.body}`,
 			if (
 				!sentComplete &&
 				!handedInForReview &&
+				!terminalCheck &&
 				receipt.outcome === "succeeded"
 			) {
 				await this.complete(receipt, !!receipt.existingProof);
 			}
 		} catch (error) {
+			if (error instanceof LaneResultRevisionError) throw error;
 			if (
 				complete &&
 				error instanceof CliReadError &&
@@ -12652,6 +12787,7 @@ ${message.body}`,
 	}
 	private async complete(receipt: Receipt, recovered = false) {
 		if (receipt.phase !== "settled" || receipt.outcome !== "succeeded") return;
+		if (receipt.laneResult?.outcome === "review_verdict") return;
 		if (receipt.verification && !receipt.existingCommitsProven) {
 			receipt.completionPending = false;
 			receipt.completionError =
@@ -13040,7 +13176,7 @@ ${message.body}`,
 			receipt.recheckAt =
 				Date.now() +
 				Math.min(
-					15 * 60_000,
+					2 * 60_000,
 					60_000 * 2 ** (receipt.settlementCheckFailures - 1),
 				);
 			this.save(
@@ -13228,23 +13364,6 @@ ${message.body}`,
 					"Interrupted run had no terminal outcome; local work retained";
 				await this.recordUnpushedCommits(receipt);
 				this.save(path, receipt);
-			}
-			if ((receipt.settlementRetries ?? 0) >= MAX_SETTLEMENT_RETRIES) {
-				// Stop renewing the lease once bounded settlement retries are
-				// exhausted so the canonical Attempt expires cleanly instead of
-				// keeping the Work permanently blocked.
-				receipt.recheckAt = Math.max(
-					Date.now() + 30_000,
-					Date.parse(attempt.expiresAt) + 5_000,
-				);
-				await this.recordUnpushedCommits(receipt);
-				this.save(path, receipt);
-				this.log(
-					"settlement-retry-exhausted",
-					receipt.itemId,
-					`Stopped renewing Attempt ${receipt.attemptId} after ${receipt.settlementRetries} settlement attempts; waiting for lease expiry at ${attempt.expiresAt}`,
-				);
-				return;
 			}
 			if (receipt.pendingCommitProof === undefined)
 				await this.renewLease(receipt);

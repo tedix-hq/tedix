@@ -25,6 +25,23 @@ export function laneDispatchHasNoSettledResult(db: object) {
 	)`}`;
 }
 
+export function laneAgentFailures(db: object) {
+	const items = coreTable(db, d1WorkItems);
+	return sql<number>`${sql`(SELECT count(*) FROM work_attempts AS failure
+		WHERE failure.org_id = ${items.orgId} AND failure.work_item_id = ${items.id}
+		AND failure.outcome = 'failed'
+		AND ${jsonRead(db, sql`failure.metadata`, ["dispatchVersion"], "number")} = ${items.version}
+		AND ${jsonRead(db, sql`failure.metadata`, ["failureSource"])} = 'agent')`}`;
+}
+
+export function laneRetryGrants(db: object) {
+	const items = coreTable(db, d1WorkItems);
+	return sql<number>`${sql`(SELECT count(*) FROM work_events AS grant_event
+		WHERE grant_event.org_id = ${items.orgId} AND grant_event.work_item_id = ${items.id}
+		AND grant_event.event_type = 'lane.attempt_granted'
+		AND ${jsonRead(db, sql`grant_event.payload`, ["workItemVersion"], "number")} = ${items.version})`}`;
+}
+
 /**
  * Shared by readiness, admission preview and the atomic Attempt INSERT.
  * Ordinary Work excludes cancellations and rejected verdicts from maxAttempts,
@@ -42,7 +59,14 @@ export function workAttemptLimitAvailable(db: object) {
 	// Nest the expression so SELECT projections preserve correlated outer columns.
 	return sql<boolean>`${sql`(
 		(${jsonType(db, workItems.metadata, ["factoryCycle"])} IS NULL AND (
-			${workItems.maxAttempts} IS NULL OR (
+			CASE WHEN (${workItems.executorType} = 'external_agent' AND ${workItems.dispatchState} IS NOT NULL)
+				OR ${jsonType(db, workItems.metadata, ["laneExecution"])} = 'object'
+			THEN
+				(${workItems.maxAttempts} IS NULL OR (${integerLimit} AND ${workItems.maxAttempts} BETWEEN 1 AND 20))
+				AND ${laneAgentFailures(db)} <
+					COALESCE(${workItems.maxAttempts}, ${jsonRead(db, workItems.metadata, ["laneExecution", "maxAttempts"], "number")}, 2)
+					+ ${laneRetryGrants(db)}
+			ELSE ${workItems.maxAttempts} IS NULL OR (
 				${integerLimit}
 				AND ${workItems.maxAttempts} BETWEEN 1 AND 20
 				AND (SELECT COUNT(*) FROM work_attempts AS prior
@@ -53,7 +77,7 @@ export function workAttemptLimitAvailable(db: object) {
 						WHERE grants.org_id = ${workItems.orgId}
 						AND grants.work_item_id = ${workItems.id}
 						AND grants.event_type = 'lane.attempt_granted')
-			)
+			) END
 		)) OR (
 			${jsonType(db, workItems.metadata, ["factoryCycle"])} = 'object'
 			AND ${integerLimit}
@@ -78,5 +102,5 @@ export function workAttemptLimitReason(
 		return "Invalid Attempt retry limit; the owner must set a valid maxAttempts in the Work specification.";
 	return factory
 		? "Factory Attempt retry limit exhausted; the owner must create replacement factory Work."
-		: `Attempt retry limit (${cap}) exhausted; the owner must grant one extra Attempt with work attempt-grant ${item.id}.`;
+		: `Attempt retry limit${cap === null ? "" : ` (${cap})`} exhausted; the owner must grant one extra Attempt with work attempt-grant ${item.id}.`;
 }

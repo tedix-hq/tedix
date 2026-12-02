@@ -142,6 +142,47 @@ export async function getAuthoritativeWorkItemAttempt(
 	return attempt;
 }
 
+function sameSessionWorkEdits(
+	db: DbQueryClient,
+	attempt: WorkAttempt,
+	fromVersion: number,
+	toVersion: number,
+) {
+	const version = jsonRead(
+		db,
+		sql`edit.payload`,
+		["workItemVersion"],
+		"number",
+	);
+	return sql<boolean>`(${attempt.executorType === "external_agent"}
+		AND ${attempt.executorSessionId !== null}
+		AND ${attempt.metadata.dispatchVersion === fromVersion}
+		AND ${toVersion > fromVersion}
+		AND (SELECT count(DISTINCT ${version}) FROM work_events edit
+			WHERE edit.org_id = ${attempt.orgId} AND edit.work_item_id = ${attempt.workItemId}
+			AND edit.event_type = 'work.specification_updated'
+			AND edit.actor_type = 'external_agent' AND edit.actor_id = ${attempt.executorId}
+			AND edit.actor_session_id = ${attempt.executorSessionId}
+			AND ${version} > ${fromVersion} AND ${version} <= ${toVersion}
+		) = ${toVersion - fromVersion})`;
+}
+
+export async function attemptSessionEditedWork(
+	db: DbQueryClient,
+	attempt: WorkAttempt,
+	fromVersion: number,
+	toVersion: number,
+) {
+	const [row] = await db
+		.select({
+			owned: sameSessionWorkEdits(db, attempt, fromVersion, toVersion).as(
+				"owned",
+			),
+		})
+		.from(sql`(SELECT 1) AS revision_fence`);
+	return Boolean(row?.owned);
+}
+
 /** The exact timed-out attempt a retirement is fenced to. */
 interface TimedOutAttempt {
 	id: string;
@@ -1269,7 +1310,6 @@ export async function settleWorkItemAttempt(
 		);
 		if (
 			reviewed.metadata?.reviewStep === "check" &&
-			reviewed.reviewOfWorkItemId &&
 			!reviewVerdictOf(
 				params.metadata?.laneResult,
 				reviewed.metadata?.reviewVersion,
@@ -1418,6 +1458,31 @@ export async function settleWorkItemAttempt(
 			params.orgId,
 			params.workItemId,
 		);
+		const result = settlementMetadata.laneResult;
+		const resultMatches =
+			result &&
+			typeof result === "object" &&
+			!Array.isArray(result) &&
+			(result.outcome === "completed" ||
+				result.outcome === "already_satisfied") &&
+			result.workItemId === currentWork.id &&
+			result.workVersion === prior.metadata.dispatchVersion &&
+			result.contractVersion === currentWork.acceptanceContract?.version &&
+			result.outcomeText === currentWork.acceptanceContract?.doneLooksLike;
+		const editedFence =
+			completion &&
+			resultMatches &&
+			typeof prior.metadata.dispatchVersion === "number"
+				? and(
+						eq(workAdmissions.workItemVersion, prior.metadata.dispatchVersion),
+						sameSessionWorkEdits(
+							db,
+							prior,
+							prior.metadata.dispatchVersion,
+							completion.expectedWorkItemVersion,
+						),
+					)
+				: undefined;
 		settlementMetadata.workLabels = {
 			complexity: currentWork.metadata?.complexity ?? null,
 			risk: currentWork.metadata?.routingRisk ?? null,
@@ -1467,6 +1532,7 @@ export async function settleWorkItemAttempt(
 				params.outcome === "landed_unverified") &&
 			!currentWork.handedInAt &&
 			!currentWork.reviewOfWorkItemId &&
+			currentWork.metadata?.reviewStep !== "check" &&
 			currentWork.disposition === "accepted";
 		const review = handsIn
 			? await chooseHandInReview(db, {
@@ -1549,8 +1615,16 @@ export async function settleWorkItemAttempt(
 							JOIN ${workAdmissions} ON ${workAdmissions.id} = ${workAttempts.admissionId}
 								AND ${workAdmissions.orgId} = ${workItems.orgId}
 								AND ${workAdmissions.workItemId} = ${workItems.id}
-								AND ${workAdmissions.workItemVersion} = ${workItems.version}
-								AND ${workAdmissions.admissionSpecRevision} = ${workItems.admissionSpecRevision}
+								AND ${or(
+									and(
+										eq(workAdmissions.workItemVersion, workItems.version),
+										eq(
+											workAdmissions.admissionSpecRevision,
+											workItems.admissionSpecRevision,
+										),
+									),
+									editedFence,
+								)}
 								AND ${workAdmissions.decision} = 'admitted'
 							WHERE ${completionFence}
 						)`

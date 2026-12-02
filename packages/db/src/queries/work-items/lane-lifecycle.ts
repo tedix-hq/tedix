@@ -13,6 +13,7 @@ import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
+	containsText,
 	coreStore,
 	jsonParameter,
 	jsonRead,
@@ -160,6 +161,59 @@ const STOPPED_LANE_CHECKPOINT = "stopped-lane-notices";
 /** Events one call notifies at most; the rest wait for the next call. */
 const STOPPED_LANE_NOTICES_PER_CALL = 100;
 
+/** Release only holds written by the old lifetime-count lease rule. */
+async function releaseLegacyLeaseHolds(db: DbQueryClient) {
+	const items = coreTable(db, d1WorkItems);
+	const checkpoints = coreTable(db, d1PlatformCronCheckpoints);
+	const scheduleId = "release-legacy-lane-lease-holds";
+	const [done] = await db
+		.select({ id: checkpoints.scheduleId })
+		.from(checkpoints)
+		.where(eq(checkpoints.scheduleId, scheduleId))
+		.limit(1);
+	if (done) return;
+	const reason = jsonRead(db, items.metadata, ["laneDispatch", "reason"]);
+	const legacyHold = and(
+		eq(items.disposition, "accepted"),
+		eq(items.dispatchState, "held"),
+		eq(items.executorType, "external_agent"),
+		sql`${jsonRead(db, items.metadata, ["laneLifecycle", "state"])} = 'blocked'`,
+		sql`substr(${reason}, 1, 4) = 'Run '`,
+		containsText(db, reason, "of this task stopped before it finished ("),
+		containsText(db, reason, "The task's retry budget of "),
+		containsText(
+			db,
+			reason,
+			"is spent. Check the last run, then edit the task to have an agent start it again.",
+		),
+	);
+	const released = await db
+		.update(items)
+		.set({
+			dispatchState: "ready",
+			metadata: jsonWrite(
+				db,
+				jsonWrite(db, items.metadata, ["laneDispatch"], null),
+				["laneLifecycle"],
+				null,
+			),
+		})
+		.where(
+			and(
+				legacyHold,
+				sql`(${items.orgId}, ${items.id}) IN ${db.select({ orgId: items.orgId, id: items.id }).from(items).where(legacyHold).limit(STOPPED_LANE_NOTICES_PER_CALL)}`,
+			),
+		)
+		.returning({ orgId: items.orgId, id: items.id });
+	for (const item of released) noteWorkItemChange(item.orgId, item.id);
+	if (released.length < STOPPED_LANE_NOTICES_PER_CALL)
+		await advancePlatformCronCheckpoint(db, {
+			scheduleId,
+			through: "1",
+			mode: "numeric",
+		});
+}
+
 /**
  * Retry notifications from the ledger even if a previous tick died after commit.
  *
@@ -188,6 +242,7 @@ export async function notifyStoppedLanes(
 	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const platformCronCheckpoints = coreTable(db, d1PlatformCronCheckpoints);
 	const stoppedLaneEvent = sql`${workEvents.eventType} IN ('lane.stale', 'attempt.expired')`;
+	if (options.wholeLedger) await releaseLegacyLeaseHolds(db);
 	let examinedThrough = 0;
 	if (!options.wholeLedger) {
 		const [checkpoint] = await db
@@ -258,32 +313,20 @@ export async function notifyStoppedLanes(
 	let notified = 0;
 	for (const row of rows) {
 		const nextMover = { type: row.targetType, id: row.targetId };
-		// The lane policy owns the budget; Work without one keeps one retry.
-		const maxAttempts = row.maxAttempts ?? 2;
-		const retryAvailable = row.attemptNumber < maxAttempts;
+		const stale = row.eventType === "lane.stale";
 		const nextMoverLabel = `${nextMover.type} ${nextMover.id}`;
-		const prompt = retryAvailable
-			? `Heartbeat stopped. Tedix recorded ${row.eventType} for /work/items/${row.workItemId}. The named next mover is ${nextMoverLabel}. ${maxAttempts - row.attemptNumber === 1 ? "One automatic retry is allowed" : `${maxAttempts - row.attemptNumber} automatic retries are allowed`}; if it also stops, the item is blocked and needs the recovery action below.`
-			: `The bounded retry for /work/items/${row.workItemId} also stopped (${row.eventType}). The item is blocked. The named next mover is ${nextMoverLabel}; inspect the latest Attempt and start one new governed Attempt after fixing the worker or scheduler.`;
+		const prompt = stale
+			? `Heartbeat delayed for /work/items/${row.workItemId}. The named next mover is ${nextMoverLabel}. Tedix is still checking the lease.`
+			: `Runner lost contact with /work/items/${row.workItemId}. The named next mover is ${nextMoverLabel}. Tedix can resume it automatically after admission. The elapsed lease uses none of this revision's retry budget.`;
 		const laneLifecycle = {
 			eventId: row.id,
-			state: retryAvailable
-				? row.eventType === "lane.stale"
-					? "stale"
-					: "failed"
-				: "blocked",
+			state: stale ? "stale" : "failed",
 			nextMover,
-			recovery: retryAvailable
-				? {
-						action: "automatic_retry_once",
-						attemptNumber: row.attemptNumber,
-						maxAttempts,
-					}
-				: {
-						action: "inspect_latest_attempt_and_start_governed_attempt",
-						attemptNumber: row.attemptNumber,
-						maxAttempts,
-					},
+			recovery: {
+				action: "automatic_retry_once",
+				attemptNumber: row.attemptNumber,
+				maxAttempts: row.maxAttempts ?? 2,
+			},
 		};
 		const created = await db
 			.insert(workInteractions)
@@ -353,28 +396,6 @@ export async function notifyStoppedLanes(
 			)
 			.onConflictDoNothing()
 			.returning({ id: workInteractions.id });
-		// A hold with its reason, like a runner's own: the Work is listed as
-		// stuck and its next edit makes it ready again. This used to write a
-		// `blocked` state that no list showed and no edit released; by 16 Nov
-		// 2026 it had parked 110 of the 199 accepted tasks assigned to runners.
-		const hold = {
-			reason: `Run ${row.attemptNumber} of this task stopped before it finished (${row.eventType === "lane.stale" ? "no heartbeat" : "its time ran out"}). The task's retry budget of ${maxAttempts} ${maxAttempts === 1 ? "run" : "runs"} is spent. Check the last run, then edit the task to have an agent start it again.`,
-		};
-		if (created.length > 0 && !retryAvailable)
-			await db
-				.update(workItems)
-				.set({
-					dispatchState: "held",
-					metadata: jsonWrite(
-						db,
-						jsonWrite(db, workItems.metadata, ["laneDispatch"], hold),
-						["laneLifecycle"],
-						laneLifecycle,
-					),
-				})
-				.where(
-					and(eq(workItems.orgId, row.orgId), eq(workItems.id, row.workItemId)),
-				);
 		notified += created.length;
 	}
 	// A full page may have left due events behind it; a short one examined

@@ -22,6 +22,7 @@ import {
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 import { workItemCreatedByActor } from "@tedix/db/queries/work-items/specification-access";
 import {
+	attemptSessionEditedWork,
 	getWorkAttemptRepositoryAdmission,
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempts";
@@ -311,8 +312,14 @@ export async function ownAttemptCompletionProblem(
 	);
 	if (
 		!admission ||
-		admission.workItemVersion !== item.version ||
-		admission.admissionSpecRevision !== item.admissionSpecRevision
+		((admission.workItemVersion !== item.version ||
+			admission.admissionSpecRevision !== item.admissionSpecRevision) &&
+			!(await attemptSessionEditedWork(
+				context.db,
+				attempt,
+				admission.workItemVersion,
+				item.version,
+			)))
 	)
 		return "The Attempt was admitted for a different Work revision. Read the current Work before retrying.";
 
@@ -337,11 +344,14 @@ export async function ownAttemptCompletionProblem(
 			result.outcome === "already_satisfied") &&
 		typeof result.contractVersion === "number" &&
 		result.workItemId === item.id &&
-		result.workVersion === item.version &&
+		result.workVersion === admission.workItemVersion &&
 		result.contractVersion === item.acceptanceContract?.version &&
 		result.outcomeText ===
 			(item.acceptanceContract?.doneLooksLike ?? item.title);
-	if (metadata.dispatchVersion !== item.version || !declaredCompletion)
+	if (
+		metadata.dispatchVersion !== admission.workItemVersion ||
+		!declaredCompletion
+	)
 		return "Closeout requires a completed or already-satisfied declaration for this Work revision and its accepted outcome.";
 	if (artifact)
 		return artifactCloseoutProblem(context, item, attempt, settlement);

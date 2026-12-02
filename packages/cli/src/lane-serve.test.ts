@@ -38,7 +38,6 @@ import {
 	ARCHIVED_RUNS_KEPT,
 	DISPATCHER_LOG_CAP_BYTES,
 	MIN_FREE_DISK_BYTES,
-	MAX_SETTLEMENT_RETRIES,
 	cleanupLaneWorktree,
 	installLaneDependencies,
 	laneLandingBrief,
@@ -5240,7 +5239,6 @@ describe("dispatcher admission", () => {
 	it.each([
 		[null, "missing"],
 		["not-json", "invalid"],
-		[JSON.stringify({ ...completedResult(), extra: true }), "invalid"],
 		[
 			JSON.stringify({ ...completedResult(), outcome: "incomplete" }),
 			"invalid",
@@ -5282,6 +5280,7 @@ describe("dispatcher admission", () => {
 				CodexLaneResultJsonSchema.required.map((key) => [key, null]),
 			),
 			...result,
+			extra: true,
 		});
 		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), outcome: "incomplete", remaining: "Telemetry must not decide the result" })}`;
 		const dispatcher = f.restart();
@@ -6093,9 +6092,7 @@ describe("dispatcher admission", () => {
 				expect(initialBrief).toContain(
 					'Set "outcome" to exactly one of "completed", "incomplete", or "landed_unverified"',
 				);
-				expect(initialBrief).toContain(
-					'Do not add "summary", "commits", or any other unknown keys',
-				);
+				expect(initialBrief).toContain('including "summary" and "commits"');
 				const attempt = JSON.parse(
 					readFileSync(join(f.dir, `${work.id}-${work.version}.json`), "utf8"),
 				).attemptId;
@@ -6225,31 +6222,6 @@ describe("dispatcher admission", () => {
 	);
 	it.each([
 		{
-			label: "f61013e0 / a3813994 unsupported summary key",
-			initialPayload: {
-				outcome: "completed",
-				summary: "Signed-in Focus mode verification passed.",
-			},
-			expectedFeedback: 'Unsupported key(s) "summary"',
-			correctedPayload: { outcome: "completed" },
-			hasAttemptEvidence: true,
-			expectedDisposition: "completed",
-			expectedSettleOutcome: "succeeded",
-		},
-		{
-			label: "a31257ba / 1f4adec7 unsupported summary and commits keys",
-			initialPayload: {
-				outcome: "completed",
-				summary: "Live verification confirmed workspace-nav.",
-				commits: ["a".repeat(40)],
-			},
-			expectedFeedback: 'Unsupported key(s) "summary", "commits"',
-			correctedPayload: { outcome: "completed" },
-			hasAttemptEvidence: true,
-			expectedDisposition: "completed",
-			expectedSettleOutcome: "succeeded",
-		},
-		{
 			label: "8ad593c1 / 49368507 invalid outcome discriminator (refuted)",
 			initialPayload: {
 				outcome: "refuted",
@@ -6353,12 +6325,6 @@ describe("dispatcher admission", () => {
 				2,
 			);
 			expect(f.releases).toHaveLength(3);
-			if (expectedSettleOutcome === "succeeded") {
-				expect(f.events.filter(requestsCompletion)).toHaveLength(1);
-				expect(verificationSettle.input?.metadata).toMatchObject({
-					laneResult: { outcome: "completed", evidenceRefs },
-				});
-			}
 			if (expectedSettleOutcome === "rejected") {
 				expect(verificationSettle.input?.metadata).toMatchObject({
 					failureCategory: "acceptance_failed",
@@ -7740,7 +7706,7 @@ describe("dispatcher admission", () => {
 				control.proofError = undefined;
 				control.commits = ["b".repeat(40)];
 			}
-			const checks = state === "offline" ? MAX_SETTLEMENT_RETRIES : 1;
+			const checks = state === "offline" ? 7 : 1;
 			for (let n = 0; n < checks; n++) {
 				saved.recheckAt = 0;
 				writeFileSync(path, JSON.stringify(saved));
@@ -7763,11 +7729,7 @@ describe("dispatcher admission", () => {
 				state === "recovered" ? 1 : 0,
 			);
 			expect(events.filter((e) => e.verb === "heartbeat")).toHaveLength(
-				state === "offline"
-					? MAX_SETTLEMENT_RETRIES
-					: state === "recovered"
-						? 2
-						: 1,
+				state === "offline" ? checks + 1 : state === "recovered" ? 2 : 1,
 			);
 			if (state === "recovered") {
 				expect(saved.phase).toBe("settled");
@@ -15430,7 +15392,7 @@ describe("stale hold recovery", () => {
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
-	it("bounds failed settlement retries without disturbing an active Attempt", async () => {
+	it("keeps renewing past six failed settlements without disturbing another active Attempt", async () => {
 		const f = fixture();
 		f.items.splice(2);
 		const activeItem = f.items[1]!;
@@ -15466,7 +15428,7 @@ describe("stale hold recovery", () => {
 					source: "runner",
 				},
 				note,
-				settlementRetries: MAX_SETTLEMENT_RETRIES,
+				settlementRetries: 6,
 				recheckAt: 0,
 			}),
 		);
@@ -15492,26 +15454,21 @@ describe("stale hold recovery", () => {
 				.map((event) => event.args[6]),
 		).toEqual([activeItem.id]);
 
-		// Exhausted retries stop renewing the lease and do not call settle.
+		// The unavailable proof source leaves the result and lease live.
 		expect(
 			f.events.filter(
-				(event) =>
-					(event.verb === "heartbeat" || event.verb === "settle") &&
-					event.args[6] === item().id,
+				(event) => event.verb === "heartbeat" && event.args[6] === item().id,
 			),
-		).toHaveLength(0);
-		expect(logText(f.dir)).toContain('"settlement-retry-exhausted"');
+		).toHaveLength(1);
 		const paused = receipt(f.dir);
 		expect(paused).toMatchObject({
 			phase: "settling",
 			outcome: "failed",
-			settlementRetries: MAX_SETTLEMENT_RETRIES,
+			settlementRetries: 7,
 			note,
 			attemptId: "7c474293-712c-41ca-b3ac-a2b3ec2abd9b",
 		});
-		expect(paused.recheckAt).toBeGreaterThanOrEqual(
-			Date.parse(expiresAt) + 5_000,
-		);
+		expect(paused.recheckAt).toBeLessThan(Date.parse(expiresAt));
 
 		// Once the canonical lease elapses, fenced recovery reconciles the receipt
 		// to expired/deferred without fabricating completion or disturbing the live Attempt.

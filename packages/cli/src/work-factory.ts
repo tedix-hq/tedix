@@ -74,6 +74,11 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		write: false,
 		pathField: "id",
 	},
+	"dispatch-events": {
+		tool: "list_work_item_events",
+		write: false,
+		pathField: "id",
+	},
 	"agent-turn-triage": {
 		tool: "triage_agent_turn",
 		namespace: "agent",

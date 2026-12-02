@@ -66,6 +66,7 @@ for (const store of ["d1", "postgres"] as const)
 				orgId: "org-example",
 				title: "Improve search",
 				disposition: "accepted",
+				dispatchState: "ready",
 				projectId: "project",
 				maxAttempts: 1,
 				createdAt: start,
@@ -124,7 +125,7 @@ for (const store of ["d1", "postgres"] as const)
 				.from(interactions);
 			expect(card).toMatchObject({
 				targetId: "agent",
-				metadata: { laneLifecycle: { state: "blocked" } },
+				metadata: { laneLifecycle: { state: "stale" } },
 			});
 			const items = coreTable(db, workItems);
 			const [item] = await db
@@ -133,12 +134,6 @@ for (const store of ["d1", "postgres"] as const)
 					metadata: items.metadata,
 				})
 				.from(items);
-			expect(item).toMatchObject({
-				dispatchState: "held",
-				metadata: {
-					laneDispatch: { reason: expect.any(String) },
-					laneLifecycle: { state: "blocked" },
-				},
-			});
+			expect(item?.dispatchState).toBe("ready");
 		});
 	});

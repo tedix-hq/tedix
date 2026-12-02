@@ -69,7 +69,7 @@ function fixture() {
 				"example-agent",
 				now,
 				now,
-				JSON.stringify({ dispatchVersion: version }),
+				JSON.stringify({ dispatchVersion: version, failureSource: "agent" }),
 			);
 	return { sqlite, db, input, attempt };
 }
@@ -101,7 +101,7 @@ it("selects an Auto review despite its non-blocking deadline card, leaving the r
 	}
 });
 
-it("reassigns at the threshold with one visible reason while preserving revision and two failures", async () => {
+it("reassigns at the threshold with one visible reason and ignores a lost lease in the failure count", async () => {
 	const { sqlite, db, input, attempt } = fixture();
 	try {
 		attempt(1);
@@ -137,8 +137,9 @@ it("reassigns at the threshold with one visible reason while preserving revision
 				previous_id: "codex",
 			},
 		]);
-		// A third failure on this same revision still holds after reassignment.
 		attempt(3);
+		attempt(4);
+		// The third agent failure on this revision blocks reassignment.
 		await expect(
 			reassignIdleWork(db, {
 				...input,

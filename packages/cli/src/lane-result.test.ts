@@ -158,7 +158,7 @@ describe("structured lane results", () => {
 			),
 		).toEqual(deferred);
 	});
-	it("rejects malformed JSON, unknown fields and invalid outcome fields in Codex files", () => {
+	it("rejects malformed JSON and invalid outcome fields in Codex files", () => {
 		const base = {
 			workItemId: wait.workItemId,
 			workVersion: 2,
@@ -172,7 +172,6 @@ describe("structured lane results", () => {
 			"null",
 			"[]",
 			`TEDIX_LANE_RESULT ${JSON.stringify(base)}`,
-			JSON.stringify({ ...base, ignored: null }),
 			JSON.stringify({ ...base, outcome: "incomplete", remaining: null }),
 			JSON.stringify({ ...base, workVersion: 0 }),
 			JSON.stringify({ ...base, commitSha: "abc" }),
@@ -214,7 +213,6 @@ describe("structured lane results", () => {
 				"commitSha",
 			);
 			for (const bad of [
-				{ ...result, ignored: true },
 				{ ...result, commitSha: "abc123" },
 				{ ...result, evidenceRefs: [""] },
 				{ ...result, evidenceRefs: [42] },
@@ -274,7 +272,6 @@ describe("structured lane results", () => {
 			line + "\n" + line,
 			"TEDIX_LANE_RESULT {}",
 			line.replace("waiting_on_user", "succeeded"),
-			`TEDIX_LANE_RESULT ${JSON.stringify({ ...wait, approve: true })}`,
 			"TEDIX_LANE_RESULT " + "x".repeat(6000),
 		])
 			expect(() => parseLaneResult(bad)).toThrow();
@@ -295,23 +292,18 @@ describe("structured lane results", () => {
 			}
 			throw new Error("Expected strict schema rejection");
 		};
-		// f61013e0 / a3813994: unsupported summary key
-		expect(
-			capture({
-				...base,
-				outcome: "completed",
-				summary: "Signed-in pass on production.",
-			}),
-		).toContain('Unsupported key(s) "summary"');
-		// a31257ba / 1f4adec7: unsupported summary and commits keys
-		expect(
-			capture({
-				...base,
-				outcome: "completed",
-				summary: "Live verification passed.",
-				commits: ["a".repeat(40)],
-			}),
-		).toContain('Unsupported key(s) "summary", "commits"');
+		const warnings: string[] = [];
+		const completed = { ...base, outcome: "completed" as const };
+		const raw = JSON.stringify({ ...completed, summary: "Done", commits: [] });
+		const warn = (message: string) => warnings.push(message);
+		expect(parseLaneResult(`TEDIX_LANE_RESULT ${raw}`, warn)).toEqual(
+			completed,
+		);
+		expect(parseCodexLaneResult(raw, warn)).toEqual(completed);
+		expect(warnings).toEqual([
+			'Ignored unsupported TEDIX_LANE_RESULT fields ["summary","commits"]',
+			'Ignored unsupported TEDIX_LANE_RESULT fields ["summary","commits"]',
+		]);
 		// 8ad593c1 / 49368507: invalid outcome discriminator
 		expect(
 			capture({

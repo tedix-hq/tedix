@@ -153,26 +153,39 @@ export const CodexLaneResultJsonSchema = {
 	required: codexResultKeys,
 };
 
-export function parseCodexLaneResult(message: string): LaneResult {
-	const value: unknown = JSON.parse(message);
+function parseResult(
+	value: unknown,
+	flat: boolean,
+	warn: (message: string) => void,
+): LaneResult {
 	if (typeof value !== "object" || value === null || Array.isArray(value))
 		return LaneResultSchema.parse(value);
-	// The output schema is flat, so Codex can fill a field that belongs to
-	// another outcome. Drop those; fields no outcome defines are still refused.
 	const outcome = (value as { outcome?: unknown }).outcome;
 	const own = codexResultVariants.find(
 		(variant) =>
 			(variant.properties!.outcome as { const?: unknown }).const === outcome,
 	)?.properties;
-	return LaneResultSchema.parse(
-		Object.fromEntries(
-			Object.entries(value).filter(([key, field]) =>
-				codexResultKeys.includes(key)
-					? field !== null && (!own || key in own)
-					: true,
-			),
-		),
-	);
+	if (!own) return LaneResultSchema.parse(value);
+	const ignored: string[] = [];
+	const fields = Object.entries(value).filter(([key, field]) => {
+		if (flat && field === null && codexResultKeys.includes(key)) return false;
+		if (Object.hasOwn(own, key)) return true;
+		ignored.push(key);
+		return false;
+	});
+	const result = LaneResultSchema.parse(Object.fromEntries(fields));
+	if (ignored.length)
+		warn(
+			`Ignored unsupported TEDIX_LANE_RESULT fields ${JSON.stringify(ignored).slice(0, 400)}`,
+		);
+	return result;
+}
+
+export function parseCodexLaneResult(
+	message: string,
+	warn = console.warn,
+): LaneResult {
+	return parseResult(JSON.parse(message), true, warn);
 }
 export type LaneWait = Extract<LaneResult, { outcome: "waiting_on_user" }>;
 export type LaneDeferral = Extract<LaneResult, { outcome: "deferred" }>;
@@ -226,7 +239,10 @@ export function formatLaneResultValidationError(
 	return String(error);
 }
 
-export function parseLaneResult(message: string): LaneResult | undefined {
+export function parseLaneResult(
+	message: string,
+	warn = console.warn,
+): LaneResult | undefined {
 	const lines = message
 		.split("\n")
 		.filter((line) => line.startsWith("TEDIX_LANE_RESULT"));
@@ -237,8 +253,10 @@ export function parseLaneResult(message: string): LaneResult | undefined {
 		!lines[0]!.startsWith("TEDIX_LANE_RESULT ")
 	)
 		throw new Error("Expected one bounded TEDIX_LANE_RESULT JSON line");
-	return LaneResultSchema.parse(
+	return parseResult(
 		JSON.parse(lines[0]!.slice("TEDIX_LANE_RESULT ".length)),
+		false,
+		warn,
 	);
 }
 

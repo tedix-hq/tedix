@@ -20,6 +20,7 @@ import {
 } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 import { WORK_ASSIGNED_EVENT_TYPE, workAssignmentPayload } from "./crud";
+import { laneAgentFailures } from "./attempt-limit";
 
 /** Assignment bookkeeping must never create a fresh revision that clears a hold. */
 export async function reassignIdleWork(
@@ -120,8 +121,7 @@ export async function reassignIdleWork(
 				).map((outcome) => sql`${outcome}`),
 				sql`, `,
 			)}) AND ${jsonRead(db, workAttempts.metadata, ["dispatchVersion"], "number")} = ${item.version})))`,
-		sql`(SELECT count(*) FROM ${workAttempts} WHERE ${workAttempts.orgId} = ${input.orgId} AND ${workAttempts.workItemId} = ${item.id}
-			AND ${jsonRead(db, workAttempts.metadata, ["dispatchVersion"], "number")} = ${item.version} AND ${workAttempts.outcome} IN ('failed', 'expired')) < 3`,
+		sql`${laneAgentFailures(db)} < 3`,
 		// Status follow-ups and automated review deadline cards do not block admission.
 		sql`NOT EXISTS (SELECT 1 FROM ${workInteractions} WHERE ${workInteractions.orgId} = ${input.orgId} AND ${workInteractions.workItemId} = ${item.id} AND ${workInteractions.status} = 'open'
 			AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt} > ${now})

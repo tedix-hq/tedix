@@ -544,6 +544,7 @@ function createReviewStep(
 		/** The fix after the last allowed failed check: rethink, do not patch. */
 		rethink?: boolean;
 		observe?: boolean;
+		detachedFromCheck?: string;
 	},
 ) {
 	// A review step is never itself reviewed: its parent is always the original.
@@ -668,11 +669,16 @@ function createReviewStep(
 					dispatchState: sql<
 						"held" | "ready"
 					>`${params.hold ? "held" : "ready"}`.as("dispatch_state"),
-					reviewOfWorkItemId: items.id,
+					reviewOfWorkItemId: params.detachedFromCheck
+						? sql<null>`NULL`.as("review_of_work_item_id")
+						: items.id,
 					deadline: sql<string>`${reviewDue(params.at)}`.as("deadline"),
 					metadata: sql<Record<string, JsonValue>>`${jsonParameter(db, {
 						...labels,
 						reviewStep: params.step,
+						...(params.detachedFromCheck
+							? { sourceCheckWorkItemId: params.detachedFromCheck }
+							: {}),
 						...(params.observe ? { reviewMode: "observe" } : {}),
 						reviewExcludedSessionId: params.excludedSession?.sessionId ?? null,
 						reviewExcludedSessionKey:
@@ -1022,8 +1028,9 @@ export async function buildHandInStatements(
 	const { item, attempt, outcome, at, winner, checkMode } = params;
 	const items = coreTable(db, d1WorkItems);
 	const succeeded = outcome === "succeeded" || outcome === "landed_unverified";
-	const check =
-		item.metadata?.reviewStep === "check" && item.reviewOfWorkItemId !== null;
+	const check = item.metadata?.reviewStep === "check";
+	const reviewOf =
+		item.reviewOfWorkItemId ?? (check ? item.parentWorkItemId : null);
 	// The verdict, not the run outcome, decides a check. A run that crashed,
 	// timed out or returned no verdict is a failed run only.
 	const rawVerdict =
@@ -1031,9 +1038,16 @@ export async function buildHandInStatements(
 			? reviewVerdictOf(params.laneResult, item.metadata?.reviewVersion)
 			: undefined;
 	// Findings are judged against what is already posted on the original.
-	const original = rawVerdict
-		? await getScopedWorkItem(db, item.orgId, item.reviewOfWorkItemId!)
-		: undefined;
+	const original =
+		rawVerdict && reviewOf
+			? await getScopedWorkItem(db, item.orgId, reviewOf).catch(
+					(error: unknown) => {
+						if (error instanceof WorkFactoryError && error.code === "NOT_FOUND")
+							return undefined;
+						throw error;
+					},
+				)
+			: undefined;
 	const posted = original ? postedReviewFindings(original) : [];
 	const sorted =
 		original && rawVerdict && rawVerdict.verdict !== "cannot_judge"
@@ -1056,15 +1070,21 @@ export async function buildHandInStatements(
 	const reviewPassed = verdict?.verdict === "pass";
 	const reviewFailed = verdict?.verdict === "fail";
 	const observe = check && item.metadata?.reviewMode === "observe";
+	const detached =
+		!original ||
+		original.disposition !== "accepted" ||
+		original.reviewWorkItemId !== item.id;
 	const statements: BatchItem<"sqlite">[] = [];
 	if (
 		succeeded &&
-		(!check || reviewPassed || (observe && verdict)) &&
+		(!check ||
+			(verdict &&
+				(verdict.verdict !== "cannot_judge" || observe || detached))) &&
 		!item.handedInAt &&
 		item.disposition === "accepted"
 	) {
 		// A review step is never itself reviewed.
-		const policy = item.reviewOfWorkItemId ? "none" : workReviewPolicy(item);
+		const policy = check || reviewOf ? "none" : workReviewPolicy(item);
 		const observeCheck = policy === "check" && checkMode === "observe";
 		const completes =
 			policy === "none" || (policy === "check" && checkMode !== "enforce");
@@ -1105,6 +1125,9 @@ export async function buildHandInStatements(
 					disposition: completes ? "completed" : "accepted",
 					completedAt: completes ? at : null,
 					dispatchState: "held",
+					...(verdict
+						? { metadata: { ...item.metadata, reviewVerdict: verdict } }
+						: {}),
 					version: sql`${items.version} + 1`,
 					updatedAt: at,
 				})
@@ -1129,6 +1152,7 @@ export async function buildHandInStatements(
 				payload: {
 					reviewPolicy: policy,
 					reviewWorkItemId: stepId,
+					...(verdict ? { verdict: verdict.verdict } : {}),
 					...(params.review
 						? {
 								reviewReason: params.review.reason,
@@ -1174,7 +1198,7 @@ export async function buildHandInStatements(
 			);
 	}
 
-	if (!item.reviewOfWorkItemId) return statements;
+	if (!reviewOf) return statements;
 	if (observe) {
 		if (!verdict || !original) return statements;
 		return [
@@ -1199,7 +1223,11 @@ export async function buildHandInStatements(
 	if (check && !verdict) {
 		// A failed run is not a verdict: the check stays open, no Fix is opened
 		// and no review round is counted. Two failed runs ask the lead agent.
-		if (outcome === "succeeded" || outcome === "landed_unverified")
+		if (
+			!item.reviewOfWorkItemId ||
+			outcome === "succeeded" ||
+			outcome === "landed_unverified"
+		)
 			return statements;
 		return [
 			...statements,
@@ -1212,9 +1240,28 @@ export async function buildHandInStatements(
 		];
 	}
 	if (!check && !fixSucceeded) return statements;
-	const parent =
-		original ??
-		(await getScopedWorkItem(db, item.orgId, item.reviewOfWorkItemId));
+	const parent = check
+		? original
+		: await getScopedWorkItem(db, item.orgId, reviewOf);
+	if (!parent) return statements;
+	if (check && reviewFailed)
+		statements.push(
+			createReviewStep(db, parent, {
+				id: crypto.randomUUID(),
+				step: "fix",
+				at,
+				detachedFromCheck: item.id,
+				after: sql`${winner}
+				AND (${items.disposition} <> 'accepted' OR ${items.reviewWorkItemId} IS NULL OR ${items.reviewWorkItemId} <> ${item.id})`,
+				failure:
+					[
+						...verdict.findings.map((finding) => `- ${finding}`),
+						verdict.evidence,
+					]
+						.filter(Boolean)
+						.join("\n") || params.summary,
+			}),
+		);
 	if (parent.disposition !== "accepted" || parent.reviewWorkItemId !== item.id)
 		return statements;
 	if (verdict?.verdict === "cannot_judge")
@@ -1367,35 +1414,6 @@ export async function buildHandInStatements(
 	}
 	if (check && reviewFailed) {
 		const relations = coreTable(db, d1WorkItemRelations);
-		statements.push(
-			db
-				.update(items)
-				.set({
-					disposition: "cancelled",
-					cancelledAt: at,
-					updatedAt: at,
-					version: sql`${items.version} + 1`,
-				})
-				.where(
-					and(
-						eq(items.orgId, item.orgId),
-						eq(items.id, item.id),
-						eq(items.disposition, "accepted"),
-						winner,
-					),
-				),
-			reviewEvent(db, {
-				item,
-				attempt,
-				at,
-				event: "work.cancelled",
-				after: sql`cancelled_at = ${at} AND ${winner}`,
-				payload: {
-					reviewPolicy: item.reviewPolicy,
-					...settlementVerification(undefined),
-				},
-			}),
-		);
 		if (escalated)
 			statements.push(
 				db
