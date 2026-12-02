@@ -4265,6 +4265,31 @@
 					"metadata": {
 						"type": "object",
 						"properties": {
+							"reviewRule": {
+								"description": "Whether this area always needs an independent check. Null removes the rule; omission preserves it. Only a person can turn it off.",
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"alwaysCheck": {
+												"type": "boolean",
+												"description": "Every Work Item handed in under this project gets an independent check, whatever evidence its maker attached."
+											},
+											"reason": {
+												"description": "One line shown on each item this rule sends to a check, such as 'Changes customer billing'.",
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											}
+										},
+										"required": ["alwaysCheck"],
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"workOperators": {
 								"description": "Owner-controlled project member lifecycle delegation. Null revokes; omission preserves the existing grant.",
 								"anyOf": [
@@ -4441,6 +4466,168 @@
 									"required": ["key", "title", "cadence"],
 									"additionalProperties": false
 								}
+							},
+							"workRules": {
+								"description": "This area's rules from past incidents. Each applies to any Work in the organization that matches it; the maker applies matching rules while verifying its own result. Metadata is replaced as a whole: read the project first and send its other keys back unchanged.",
+								"maxItems": 50,
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string",
+											"pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
+											"description": "Short stable name, unique within the area"
+										},
+										"appliesWhen": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 500,
+											"description": "When the rule applies, in plain words"
+										},
+										"match": {
+											"type": "object",
+											"properties": {
+												"paths": {
+													"description": "Files or documents the Work changed, as globs",
+													"maxItems": 20,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 300
+													}
+												},
+												"added": {
+													"description": "Text the Work added (case-insensitive), optionally only in changes whose path matches `in`",
+													"type": "object",
+													"properties": {
+														"contains": {
+															"minItems": 1,
+															"maxItems": 20,
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 200
+															}
+														},
+														"in": {
+															"maxItems": 20,
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 300
+															}
+														}
+													},
+													"required": ["contains"],
+													"additionalProperties": false
+												},
+												"text": {
+													"description": "Words in the Work's title, description or accepted outcome (case-insensitive)",
+													"maxItems": 20,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
+												},
+												"tools": {
+													"description": "Tools or commands the Work used (case-insensitive)",
+													"maxItems": 20,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
+												},
+												"kinds": {
+													"description": "Only Work of these kinds; any kind when omitted",
+													"maxItems": 20,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"enum": [
+															"coding",
+															"research",
+															"document",
+															"design",
+															"browser",
+															"operations",
+															"communication",
+															"outbound",
+															"finance",
+															"legal",
+															"stewardship",
+															"incident",
+															"other"
+														]
+													}
+												}
+											},
+											"additionalProperties": false
+										},
+										"check": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 2000,
+											"description": "What to check"
+										},
+										"sources": {
+											"minItems": 1,
+											"maxItems": 20,
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"label": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 300,
+														"description": "What happened, e.g. `30 Nov outages`"
+													},
+													"ref": {
+														"description": "Work Item id, incident link or commit behind it",
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 300
+													},
+													"date": {
+														"type": "string",
+														"format": "date",
+														"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+													}
+												},
+												"required": ["label"],
+												"additionalProperties": false
+											},
+											"description": "The incidents or Work behind the rule"
+										},
+										"state": {
+											"default": "active",
+											"description": "Only active rules are applied; proposed rules wait to be adopted and retired ones stay for history",
+											"type": "string",
+											"enum": ["proposed", "active", "retired"]
+										},
+										"addedAt": {
+											"type": "string",
+											"format": "date",
+											"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+										}
+									},
+									"required": [
+										"id",
+										"appliesWhen",
+										"match",
+										"check",
+										"sources"
+									],
+									"additionalProperties": false
+								}
 							}
 						},
 						"additionalProperties": {
@@ -4570,6 +4757,31 @@
 					"metadata": {
 						"type": "object",
 						"properties": {
+							"reviewRule": {
+								"description": "Whether this area always needs an independent check. Null removes the rule; omission preserves it. Only a person can turn it off.",
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"alwaysCheck": {
+												"type": "boolean",
+												"description": "Every Work Item handed in under this project gets an independent check, whatever evidence its maker attached."
+											},
+											"reason": {
+												"description": "One line shown on each item this rule sends to a check, such as 'Changes customer billing'.",
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											}
+										},
+										"required": ["alwaysCheck"],
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"workOperators": {
 								"description": "Owner-controlled project member lifecycle delegation. Null revokes; omission preserves the existing grant.",
 								"anyOf": [
@@ -4744,6 +4956,168 @@
 										}
 									},
 									"required": ["key", "title", "cadence"],
+									"additionalProperties": false
+								}
+							},
+							"workRules": {
+								"description": "This area's rules from past incidents. Each applies to any Work in the organization that matches it; the maker applies matching rules while verifying its own result. Metadata is replaced as a whole: read the project first and send its other keys back unchanged.",
+								"maxItems": 50,
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string",
+											"pattern": "^[a-z0-9][a-z0-9-]{0,79}$",
+											"description": "Short stable name, unique within the area"
+										},
+										"appliesWhen": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 500,
+											"description": "When the rule applies, in plain words"
+										},
+										"match": {
+											"type": "object",
+											"properties": {
+												"paths": {
+													"description": "Files or documents the Work changed, as globs",
+													"maxItems": 20,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 300
+													}
+												},
+												"added": {
+													"description": "Text the Work added (case-insensitive), optionally only in changes whose path matches `in`",
+													"type": "object",
+													"properties": {
+														"contains": {
+															"minItems": 1,
+															"maxItems": 20,
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 200
+															}
+														},
+														"in": {
+															"maxItems": 20,
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 300
+															}
+														}
+													},
+													"required": ["contains"],
+													"additionalProperties": false
+												},
+												"text": {
+													"description": "Words in the Work's title, description or accepted outcome (case-insensitive)",
+													"maxItems": 20,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
+												},
+												"tools": {
+													"description": "Tools or commands the Work used (case-insensitive)",
+													"maxItems": 20,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
+												},
+												"kinds": {
+													"description": "Only Work of these kinds; any kind when omitted",
+													"maxItems": 20,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"enum": [
+															"coding",
+															"research",
+															"document",
+															"design",
+															"browser",
+															"operations",
+															"communication",
+															"outbound",
+															"finance",
+															"legal",
+															"stewardship",
+															"incident",
+															"other"
+														]
+													}
+												}
+											},
+											"additionalProperties": false
+										},
+										"check": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 2000,
+											"description": "What to check"
+										},
+										"sources": {
+											"minItems": 1,
+											"maxItems": 20,
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"label": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 300,
+														"description": "What happened, e.g. `30 Nov outages`"
+													},
+													"ref": {
+														"description": "Work Item id, incident link or commit behind it",
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 300
+													},
+													"date": {
+														"type": "string",
+														"format": "date",
+														"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+													}
+												},
+												"required": ["label"],
+												"additionalProperties": false
+											},
+											"description": "The incidents or Work behind the rule"
+										},
+										"state": {
+											"default": "active",
+											"description": "Only active rules are applied; proposed rules wait to be adopted and retired ones stay for history",
+											"type": "string",
+											"enum": ["proposed", "active", "retired"]
+										},
+										"addedAt": {
+											"type": "string",
+											"format": "date",
+											"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+										}
+									},
+									"required": [
+										"id",
+										"appliesWhen",
+										"match",
+										"check",
+										"sources"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -7096,6 +7470,10 @@
 																"type": "string",
 																"minLength": 1
 															},
+															"tier": {
+																"type": "string",
+																"enum": ["mechanical", "general", "hard"]
+															},
 															"limits": {
 																"type": "object",
 																"properties": {
@@ -7312,6 +7690,9 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 300
+															},
+															"frontier": {
+																"type": "boolean"
 															}
 														},
 														"required": ["model"],
@@ -7542,6 +7923,16 @@
 					},
 					"includeDelivery": {
 						"type": "boolean"
+					},
+					"includeRelationships": {
+						"description": "Include epic memberships and active dependency blockers on each row.",
+						"type": "boolean"
+					},
+					"openOrFinishedSince": {
+						"description": "Include open Work and Work completed or landed since this instant, with the first Attempt start for each row.",
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 					},
 					"workKind": {
 						"type": "string",
@@ -9900,10 +10291,13 @@
 		{
 			"name": "harness_trace_bundle",
 			"remoteName": "harness_trace_bundle",
-			"description": "List this tedi's trace bundles by run id or harness version for replay and certification evidence.",
+			"description": "List this tedi's trace bundles by bundle ID, run ID, or harness version for replay and certification evidence.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
+					"bundleId": {
+						"type": "string"
+					},
 					"runId": {
 						"type": "string"
 					},

@@ -4,6 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/harness-version";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
 import {
 	type HarnessVersionRow,
 	harnessVersions,
@@ -77,12 +78,9 @@ export async function getHarnessVersionById(
 	db: DbClient,
 	harnessVersionId: string,
 ): Promise<HarnessVersionRow | null> {
+	const table = coreTable(db, harnessVersions);
 	const row = (
-		await db
-			.select()
-			.from(harnessVersions)
-			.where(eq(harnessVersions.id, harnessVersionId))
-			.limit(1)
+		await db.select().from(table).where(eq(table.id, harnessVersionId)).limit(1)
 	)[0];
 	return row ?? null;
 }

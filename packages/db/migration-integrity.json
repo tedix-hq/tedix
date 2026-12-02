@@ -2256,6 +2256,10 @@
 		{
 			"name": "20261202103616_os-connection-subscriptions/migration.sql",
 			"sha256": "90a5088464a295aa8cefab64ccd0a6b0dddc5175b0e492347601fbecac75637f"
+		},
+		{
+			"name": "20261202135751_trace_bundle_body_archive/migration.sql",
+			"sha256": "a83d9f73b3cf89f3ac491d6572a3544f236d084bdaff73430119149ea56e9c5f"
 		}
 	]
 }

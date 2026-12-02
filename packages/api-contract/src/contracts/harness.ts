@@ -99,9 +99,16 @@ export const RecordTraceBundleInputSchema = TraceBundleSchema;
 
 export const ListTraceBundlesInputSchema = z.object({
 	tediId: z.string(),
+	bundleId: z.string().optional(),
 	runId: z.string().optional(),
 	harnessVersionId: z.string().optional(),
 	limit: z.number().int().min(1).max(200).optional(),
+});
+
+const ArchiveTraceBundleBodyInputSchema = z.object({
+	organizationId: z.string().min(1),
+	tediId: z.string().min(1),
+	bundleId: z.string().min(1),
 });
 
 export const ListKernelTraceBundlesInputSchema = z.object({
@@ -266,8 +273,8 @@ export const harnessContract = {
 				path: "/trace-bundles",
 				summary: "List trace bundles for a tedi",
 				description:
-					"Returns trace bundles for one tedi, optionally filtered by runId " +
-					"or harnessVersionId, newest first.",
+					"Returns trace bundles for one tedi, optionally filtered by bundleId, " +
+					"runId, or harnessVersionId, newest first.",
 			})
 			.input(ListTraceBundlesInputSchema)
 			.output(z.object({ bundles: z.array(TraceBundleSchema) })),
@@ -347,6 +354,23 @@ export const harnessContract = {
 	}),
 
 	...harnessOc.router({
+		archiveTraceBundleBody: oc
+			.route({
+				method: "POST",
+				path: "/platform/harness/trace-bundle-bodies",
+				summary: "Archive one terminal tedi trace bundle body",
+				description:
+					"Platform operators can verify and index an R2 copy for one original bundle ID.",
+			})
+			.input(ArchiveTraceBundleBodyInputSchema)
+			.output(
+				z.object({
+					bundleId: z.string(),
+					sha256: z.string(),
+					bytes: z.number().int().positive(),
+				}),
+			),
+
 		readKernelTraceBundleFile: oc
 			.route({
 				method: "GET",

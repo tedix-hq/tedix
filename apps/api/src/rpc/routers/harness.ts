@@ -47,6 +47,7 @@ import {
 	listHarnessVersions,
 	listTraceBundles,
 } from "../../services/harness-persistence";
+import { archiveTraceBundleBody } from "../../services/trace-bundle-archive";
 import {
 	AUTHZ,
 	type BaseContext,
@@ -311,6 +312,38 @@ function stampedMeanScore(
 }
 
 export const harnessContractRouter = harnessOs.router({
+	archiveTraceBundleBody: platformAdmin.archiveTraceBundleBody.handler(
+		async ({ context, input }) => {
+			if (!isPlatformPrincipal(context)) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Platform admin authority required",
+				);
+			}
+			const receipt = await archiveTraceBundleBody(
+				context.db,
+				context.env.TEDI_R2_BUCKET,
+				input,
+			);
+			const actor = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId: input.organizationId,
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: "harness.trace_bundle.archived",
+				resourceType: "harness_trace_bundle",
+				resourceId: receipt.bundleId,
+				metadata: {
+					...actor.actorMetadata,
+					tediId: input.tediId,
+					sha256: receipt.sha256,
+					bytes: receipt.bytes,
+				},
+			});
+			return receipt;
+		},
+	),
+
 	readKernelTraceBundleFile: platformAdmin.readKernelTraceBundleFile.handler(
 		async ({ context, input }) => {
 			const { bundle, bundleUri, expectedPrefix } = await requireKernelBundle(
@@ -542,13 +575,19 @@ export const harnessContractRouter = harnessOs.router({
 	listTraceBundles: authed.listTraceBundles
 		.use(AUTHZ.tedisRead)
 		.handler(async ({ context, input }) => {
-			await requireTediAccess(context, input.tediId, HARNESS_TEDI_ACCESS);
-			const bundles = await listTraceBundles(context.db, {
-				tediId: input.tediId,
-				runId: input.runId,
-				harnessVersionId: input.harnessVersionId,
-				limit: input.limit,
-			});
+			const tedi = await requireTediAccess(
+				context,
+				input.tediId,
+				HARNESS_TEDI_ACCESS,
+			);
+			const bundles = await listTraceBundles(
+				context.env.TEDI_R2_BUCKET,
+				context.db,
+				{
+					...input,
+					organizationId: tedi.organizationId,
+				},
+			);
 			return { bundles };
 		}),
 

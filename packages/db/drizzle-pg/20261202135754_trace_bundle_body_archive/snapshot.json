@@ -1,0 +1,73 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "640b81df-ce5c-41da-9ca3-3629b1766d39",
+	"prevIds": ["b4ef0400-92d7-4276-924d-b8ef773cccec"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"trace_bundles",
+				"archive_body_sha256"
+			],
+			"writes": [
+				"s|col|public.trace_bundles.archive_body_sha256",
+				"n|col|public.trace_bundles.archive_body_sha256",
+				"e|col|public.trace_bundles.archive_body_sha256"
+			],
+			"reads": ["n|tbl|public.trace_bundles", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"trace_bundles",
+				"archive_body_bytes"
+			],
+			"writes": [
+				"s|col|public.trace_bundles.archive_body_bytes",
+				"n|col|public.trace_bundles.archive_body_bytes",
+				"e|col|public.trace_bundles.archive_body_bytes"
+			],
+			"reads": ["n|tbl|public.trace_bundles", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "trace_bundles",
+				"name": "archive_body_sha256",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "trace_bundles",
+				"name": "archive_body_bytes",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

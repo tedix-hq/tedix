@@ -206,6 +206,9 @@ export const traceBundles = sqliteTable(
 		metadata: text("metadata", { mode: "json" }).$type<
 			Record<string, JsonValue>
 		>(),
+		// Exact index for the verified R2 copy of summary and metadata.
+		archiveBodySha256: text("archive_body_sha256"),
+		archiveBodyBytes: integer("archive_body_bytes"),
 		createdAt: text("created_at")
 			.notNull()
 			.default(sql`(CURRENT_TIMESTAMP)`),

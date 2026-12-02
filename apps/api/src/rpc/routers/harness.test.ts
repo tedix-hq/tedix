@@ -1,11 +1,16 @@
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { createDbClient } from "@tedix/db/client";
+import { auditEvents } from "@tedix/db/schema/audit-events";
 import {
 	policyPacks,
 	runtimeProfiles,
 	workspaceTemplateSets,
 } from "@tedix/db/schema/control-plane";
+import {
+	organizationStorageDeletions,
+	organizationStorageWrites,
+} from "@tedix/db/schema/deletion-inventory";
 import {
 	harnessEvalResults,
 	harnessEvalRuns,
@@ -16,8 +21,10 @@ import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { env } from "cloudflare:workers";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
 	canAccessHarnessKernelSubject,
@@ -47,6 +54,9 @@ function routeFixture() {
 			harnessEvalResults,
 			harnessEvalRuns,
 			traceBundles,
+			auditEvents,
+			organizationStorageDeletions,
+			organizationStorageWrites,
 		),
 	);
 	sqlite.exec(`
@@ -485,5 +495,162 @@ describe("harness RPC ownership effects", () => {
 				)
 				.get(),
 		).toEqual({ tedi_id: "tedi-peer", artifact_ids: '["peer-artifact"]' });
+	});
+
+	test("indexes verified terminal R2 bytes by original ID and preserves tenant and proof lookups", async () => {
+		const { userContext, sqlite } = routeFixture();
+		const previousDb = env.DB;
+		Object.assign(env, { DB: createD1Facade(sqlite) });
+		onTestFinished(() => {
+			Object.assign(env, { DB: previousDb });
+			sqlite.close();
+		});
+
+		const objects = new Map<string, Uint8Array<ArrayBuffer>>();
+		const get = vi.fn(async (key: string) => {
+			const body = objects.get(key);
+			return body
+				? {
+						size: body.byteLength,
+						arrayBuffer: async () => body.slice().buffer,
+					}
+				: null;
+		});
+		const put = vi.fn(async (key: string, body: Uint8Array<ArrayBuffer>) => {
+			objects.set(key, body.slice());
+		});
+		userContext.env.TEDI_R2_BUCKET = { put, get } as unknown as R2Bucket;
+		const owner = createRouterClient(harnessContractRouter, {
+			context: userContext,
+		});
+		const foreign = createRouterClient(harnessContractRouter, {
+			context: { ...userContext, organizationId: "org-other" },
+		});
+		const operator = createRouterClient(harnessContractRouter, {
+			context: {
+				...userContext,
+				authType: "apikey",
+				user: undefined,
+				apiKey: {
+					id: "archive-operator",
+					name: "Archive operator",
+					organizationId: "org-target",
+					scopes: ["platform:admin"],
+				},
+			},
+		});
+		const scope = {
+			bundleId: "terminal-fixture",
+			tediId: "tedi-target",
+			organizationId: "org-target",
+		};
+		const fixture = {
+			id: scope.bundleId,
+			tediId: scope.tediId,
+			runId: "fixture-run",
+			harnessVersionId: "hv-target",
+			createdAt: "2026-09-22T00:00:00.000Z",
+			outcome: "success" as const,
+			summary: "Résumé\n東京",
+			metadata: { excerpt: ["☺", null] },
+			eventIds: ["event-1"],
+			rationaleRecordIds: ["rationale-1"],
+			artifactIds: ["artifact-1"],
+			evalResultId: "eval-1",
+			bundleUri: "r2://evidence/fixture-run",
+		};
+		const selectPointer = sqlite.prepare(
+			"SELECT archive_body_sha256 FROM trace_bundles WHERE id = ?",
+		);
+		await owner.recordTraceBundle(fixture);
+		await expect(owner.archiveTraceBundleBody(scope)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			operator.archiveTraceBundleBody({
+				...scope,
+				organizationId: "org-other",
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(get).not.toHaveBeenCalled();
+
+		put.mockImplementationOnce(async (key, body) => {
+			const corrupt = body.slice();
+			corrupt[0] ^= 1;
+			objects.set(key, corrupt);
+		});
+		await expect(operator.archiveTraceBundleBody(scope)).rejects.toThrow(
+			"digest mismatch",
+		);
+		expect(selectPointer.get(scope.bundleId)).toEqual({
+			archive_body_sha256: null,
+		});
+		objects.clear();
+
+		const expectedBytes = new TextEncoder().encode(
+			JSON.stringify({
+				bundleId: scope.bundleId,
+				metadata: fixture.metadata,
+				summary: fixture.summary,
+				tediId: scope.tediId,
+			}),
+		);
+		const sha256 = await sha256Hex(expectedBytes);
+		const key = `trace-bundle-bodies/v1/org-target/tedi-target/${sha256}.json`;
+		const receipt = await operator.archiveTraceBundleBody(scope);
+		expect(receipt).toEqual({
+			bundleId: scope.bundleId,
+			sha256,
+			bytes: expectedBytes.byteLength,
+		});
+		expect(objects.get(key)).toEqual(expectedBytes);
+		expect(selectPointer.get(scope.bundleId)).toEqual({
+			archive_body_sha256: sha256,
+		});
+
+		get.mockClear();
+		await expect(foreign.listTraceBundles(scope)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			foreign.listTraceBundles({ ...scope, tediId: "tedi-other" }),
+		).resolves.toEqual({ bundles: [] });
+		expect(get).not.toHaveBeenCalled();
+		const { bundles } = await owner.listTraceBundles(scope);
+		expect(get).toHaveBeenCalledExactlyOnceWith(key);
+		expect(bundles).toHaveLength(1);
+		expect(bundles[0]).toMatchObject(fixture);
+
+		await owner.recordTraceBundle(fixture);
+		expect(selectPointer.get(scope.bundleId)).toEqual({
+			archive_body_sha256: sha256,
+		});
+		await expect(operator.archiveTraceBundleBody(scope)).resolves.toEqual(
+			receipt,
+		);
+		expect(put).toHaveBeenCalledTimes(2);
+
+		await owner.recordTraceBundle({ ...fixture, metadata: { late: true } });
+		expect(selectPointer.get(scope.bundleId)).toEqual({
+			archive_body_sha256: null,
+		});
+		get.mockClear();
+		await expect(owner.listTraceBundles(scope)).resolves.toMatchObject({
+			bundles: [
+				{ id: scope.bundleId, metadata: { ...fixture.metadata, late: true } },
+			],
+		});
+		expect(get).not.toHaveBeenCalled();
+
+		put.mockImplementationOnce(async (archiveKey, body) => {
+			objects.set(archiveKey, body.slice());
+			await owner.recordTraceBundle({ ...fixture, metadata: { raced: true } });
+		});
+		await expect(operator.archiveTraceBundleBody(scope)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect(selectPointer.get(scope.bundleId)).toEqual({
+			archive_body_sha256: null,
+		});
 	});
 });

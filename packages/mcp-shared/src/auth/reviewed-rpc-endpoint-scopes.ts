@@ -370,6 +370,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"growthSnapshots/create": "platform:admin",
 	"growthSnapshots/latest": "mcp:memory.read",
 	"growthSnapshots/list": "mcp:memory.read",
+	"harness/archiveTraceBundleBody": "platform:admin",
 	"harness/compareHarnessVersions": "mcp:tedis.read",
 	"harness/deleteKernelTraceBundle": "platform:admin",
 	"harness/ensureActiveHarnessVersion": "mcp:tedis.write",

@@ -34,6 +34,7 @@ import type {
 	HarnessVersionRow,
 	TraceBundleRow,
 } from "@tedix/db/schema/harness-versions";
+import { readTraceBundleBody } from "./trace-bundle-archive";
 
 function jsonObject(
 	value: Record<string, unknown> | null,
@@ -102,9 +103,14 @@ function traceWorkstation(metadata: Record<string, unknown> | undefined) {
 }
 
 export function traceBundleRowToContract(row: TraceBundleRow): TraceBundle {
+	const {
+		archiveBodySha256: _digest,
+		archiveBodyBytes: _bytes,
+		...trace
+	} = row;
 	const metadata = jsonObject(row.metadata, "trace_bundles.metadata");
 	return {
-		...row,
+		...trace,
 		orgId: row.orgId ?? undefined,
 		conversationId: row.conversationId ?? undefined,
 		outcome: row.outcome ?? undefined,
@@ -169,9 +175,15 @@ export async function listHarnessVersions(
 }
 
 export async function listTraceBundles(
+	bucket: R2Bucket,
 	...args: Parameters<typeof listTraceBundleRows>
 ) {
-	return (await listTraceBundleRows(...args)).map(traceBundleRowToContract);
+	const bundles: TraceBundle[] = [];
+	for (const row of await listTraceBundleRows(...args)) {
+		const { summary, metadata } = await readTraceBundleBody(bucket, row);
+		bundles.push(traceBundleRowToContract({ ...row, summary, metadata }));
+	}
+	return bundles;
 }
 
 export async function listHarnessSubjectTraceBundles(

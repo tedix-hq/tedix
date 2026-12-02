@@ -320,10 +320,11 @@ export async function getTediById(
 	db: DbClient,
 	tediId: string,
 ): Promise<Tedi | undefined> {
+	const table = coreTable(db, tedis);
 	const [row] = await db
 		.select()
-		.from(tedis)
-		.where(eq(tedis.id, tediId))
+		.from(table)
+		.where(eq(table.id, tediId))
 		.limit(1);
 	return row;
 }

@@ -56,7 +56,7 @@ export const HARNESS_TOOLS: TediToolSpec[] = [
 		name: "harness_trace_bundle",
 		remoteName: "harness_trace_bundle",
 		description:
-			"List this tedi's trace bundles by run id or harness version for replay and certification evidence.",
+			"List this tedi's trace bundles by bundle ID, run ID, or harness version for replay and certification evidence.",
 		inputSchema: HARNESS_TRACE_BUNDLE_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "harness/listTraceBundles",

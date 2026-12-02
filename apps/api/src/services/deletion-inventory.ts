@@ -22,6 +22,10 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { BaseContext } from "../rpc/orpc";
 import {
+	tediTraceBundleArchivePrefix,
+	traceBundleArchivePrefix,
+} from "./trace-bundle-archive";
+import {
 	deleteObjectWorkspaceDocuments,
 	organizationWorkspaceDeletionScopes,
 } from "./workspace-document-delete";
@@ -138,6 +142,12 @@ function tediStorage(tedis: readonly TediOwner[]): SourceContents {
 				prefix,
 			});
 		}
+		targets.push({
+			kind: "r2-prefix",
+			binding: "TEDI_R2_BUCKET",
+			tediId,
+			prefix: tediTraceBundleArchivePrefix(tedi.organizationId, tediId),
+		});
 	}
 	return { targets, unresolved };
 }
@@ -330,6 +340,11 @@ export function inventoryOwnerDeletion(
 					kind: "r2-prefix",
 					binding: "TEDI_R2_BUCKET",
 					prefix: `audit-bodies/v1/${organizationId}/`,
+				},
+				{
+					kind: "r2-prefix",
+					binding: "TEDI_R2_BUCKET",
+					prefix: traceBundleArchivePrefix(organizationId),
 				},
 				...[
 					`os-output-revisions/v1/${organizationId}/`,

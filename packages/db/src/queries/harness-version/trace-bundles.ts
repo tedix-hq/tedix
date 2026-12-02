@@ -8,8 +8,10 @@ import type {
 	TraceBundleWorkstation,
 } from "@tedix/api-contract/schemas/harness-version";
 import { TraceBundleWorkstationSchema } from "@tedix/api-contract/schemas/harness-version";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, getColumns, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import type { DbQueryClient } from "../../query-client";
 import {
 	type HarnessSubjectTraceBundleRow,
 	harnessSubjectTraceBundles,
@@ -27,31 +29,112 @@ import type { HarnessSubjectRef } from "./subjects";
 
 export interface ListTraceBundlesOptions {
 	tediId: string;
+	organizationId: string;
+	bundleId?: string;
 	runId?: string;
 	harnessVersionId?: string;
 	limit?: number;
 }
 
 export async function listTraceBundles(
-	db: DbClient,
+	db: DbQueryClient,
 	options: ListTraceBundlesOptions,
 ): Promise<TraceBundleRow[]> {
-	const conditions = [eq(traceBundles.tediId, options.tediId)];
+	const table = coreTable(db, traceBundles);
+	const conditions = [
+		eq(table.tediId, options.tediId),
+		or(eq(table.orgId, options.organizationId), isNull(table.orgId)),
+	];
+	if (options.bundleId !== undefined) {
+		conditions.push(eq(table.id, options.bundleId));
+	}
 	if (options.runId) {
-		conditions.push(eq(traceBundles.runId, options.runId));
+		conditions.push(eq(table.runId, options.runId));
 	}
 	if (options.harnessVersionId) {
-		conditions.push(
-			eq(traceBundles.harnessVersionId, options.harnessVersionId),
-		);
+		conditions.push(eq(table.harnessVersionId, options.harnessVersionId));
 	}
 	const rows = await db
-		.select()
-		.from(traceBundles)
+		.select({
+			...getColumns(table),
+			summary: sql<
+				string | null
+			>`case when ${table.archiveBodySha256} is null then ${table.summary} end`.as(
+				"summary",
+			),
+			metadata:
+				sql`case when ${table.archiveBodySha256} is null then ${table.metadata} end`
+					.mapWith(table.metadata)
+					.as("metadata"),
+		})
+		.from(table)
 		.where(and(...conditions))
-		.orderBy(desc(traceBundles.createdAt))
+		.orderBy(desc(table.createdAt))
 		.limit(options.limit ?? 50);
 	return rows;
+}
+
+type TraceBundleArchiveScope = {
+	organizationId: string;
+	tediId: string;
+	bundleId: string;
+};
+
+function traceBundleArchiveScope(
+	table: typeof traceBundles,
+	scope: TraceBundleArchiveScope,
+) {
+	return and(
+		eq(table.id, scope.bundleId),
+		eq(table.tediId, scope.tediId),
+		eq(table.orgId, scope.organizationId),
+	);
+}
+
+// Use the database's own text representation for the compare-and-set. SQLite
+// stores JSON as text, while core Postgres stores it as jsonb.
+function archiveMetadataText(table: typeof traceBundles) {
+	return sql<string | null>`cast(${table.metadata} as text)`;
+}
+
+export async function getTraceBundleForArchive(
+	db: DbQueryClient,
+	scope: TraceBundleArchiveScope,
+) {
+	const table = coreTable(db, traceBundles);
+	return (
+		await db
+			.select({
+				summary: table.summary,
+				metadata: archiveMetadataText(table).as("archive_metadata_text"),
+				outcome: table.outcome,
+			})
+			.from(table)
+			.where(traceBundleArchiveScope(table, scope))
+			.limit(1)
+	)[0];
+}
+
+export async function publishTraceBundleArchive(
+	db: DbQueryClient,
+	scope: TraceBundleArchiveScope,
+	snapshot: NonNullable<Awaited<ReturnType<typeof getTraceBundleForArchive>>>,
+	pointer: Pick<TraceBundleRow, "archiveBodySha256" | "archiveBodyBytes">,
+) {
+	const table = coreTable(db, traceBundles);
+	const matches = await db
+		.update(table)
+		.set(pointer)
+		.where(
+			and(
+				traceBundleArchiveScope(table, scope),
+				sql`${table.summary} is not distinct from ${snapshot.summary}`,
+				sql`${archiveMetadataText(table)} is not distinct from ${snapshot.metadata}`,
+				sql`${table.outcome} is not distinct from ${snapshot.outcome}`,
+			),
+		)
+		.returning({ id: table.id });
+	return matches.length === 1;
 }
 
 export interface ListHarnessSubjectTraceBundlesOptions extends HarnessSubjectRef {
@@ -232,21 +315,24 @@ export function mergeTraceBundleMetadata(
 }
 
 export async function recordTraceBundle(
-	db: DbClient,
+	db: DbQueryClient,
 	bundle: TraceBundle,
 ): Promise<boolean> {
+	const table = coreTable(db, traceBundles);
+	const versions = coreTable(db, harnessVersions);
+	const owners = coreTable(db, tedis);
 	const version = (
 		await db
-			.select({ tediId: harnessVersions.tediId, orgId: harnessVersions.orgId })
-			.from(harnessVersions)
-			.where(eq(harnessVersions.id, bundle.harnessVersionId))
+			.select({ tediId: versions.tediId, orgId: versions.orgId })
+			.from(versions)
+			.where(eq(versions.id, bundle.harnessVersionId))
 			.limit(1)
 	)[0];
 	const tedi = (
 		await db
-			.select({ organizationId: tedis.organizationId })
-			.from(tedis)
-			.where(eq(tedis.id, bundle.tediId))
+			.select({ organizationId: owners.organizationId })
+			.from(owners)
+			.where(eq(owners.id, bundle.tediId))
 			.limit(1)
 	)[0];
 	if (
@@ -260,8 +346,8 @@ export async function recordTraceBundle(
 	}
 	const existingRows = await db
 		.select()
-		.from(traceBundles)
-		.where(eq(traceBundles.id, bundle.id))
+		.from(table)
+		.where(eq(table.id, bundle.id))
 		.limit(1);
 	const existing = existingRows[0];
 	if (
@@ -275,7 +361,7 @@ export async function recordTraceBundle(
 
 	if (!existing) {
 		await db
-			.insert(traceBundles)
+			.insert(table)
 			.values({
 				id: bundle.id,
 				tediId: bundle.tediId,
@@ -296,16 +382,16 @@ export async function recordTraceBundle(
 			// Guard the read→write race: if a concurrent emission inserted the row
 			// between our SELECT and INSERT, do nothing — its arrays land first and
 			// our ids arrive on the next (retried) emission's merge path.
-			.onConflictDoNothing({ target: traceBundles.id });
+			.onConflictDoNothing({ target: table.id });
 		const persisted = (
 			await db
 				.select({
-					tediId: traceBundles.tediId,
-					orgId: traceBundles.orgId,
-					harnessVersionId: traceBundles.harnessVersionId,
+					tediId: table.tediId,
+					orgId: table.orgId,
+					harnessVersionId: table.harnessVersionId,
 				})
-				.from(traceBundles)
-				.where(eq(traceBundles.id, bundle.id))
+				.from(table)
+				.where(eq(table.id, bundle.id))
 				.limit(1)
 		)[0];
 		return (
@@ -315,8 +401,16 @@ export async function recordTraceBundle(
 		);
 	}
 
+	const summary = existing.summary ?? bundle.summary ?? null;
+	const metadata = mergeTraceBundleMetadata(
+		existing.metadata,
+		traceBundleMetadata(bundle.metadata, bundle.workstation),
+	);
+	const summaryChanged = summary !== existing.summary;
+	const metadataChanged =
+		JSON.stringify(metadata) !== JSON.stringify(existing.metadata);
 	await db
-		.update(traceBundles)
+		.update(table)
 		.set({
 			eventIds: unionTraceBundleIds(existing.eventIds, bundle.eventIds),
 			rationaleRecordIds: unionTraceBundleIds(
@@ -330,21 +424,21 @@ export async function recordTraceBundle(
 			harnessVersionId: existing.harnessVersionId || bundle.harnessVersionId,
 			evalResultId: existing.evalResultId ?? bundle.evalResultId ?? null,
 			bundleUri: existing.bundleUri ?? bundle.bundleUri ?? null,
-			summary: existing.summary ?? bundle.summary ?? null,
 			outcome: existing.outcome ?? bundle.outcome ?? null,
-			metadata: mergeTraceBundleMetadata(
-				existing.metadata,
-				traceBundleMetadata(bundle.metadata, bundle.workstation),
-			),
+			...(summaryChanged && { summary }),
+			...(metadataChanged && { metadata }),
+			// A later emission may add body data after the terminal outcome.
+			...((summaryChanged || metadataChanged) && {
+				archiveBodySha256: null,
+				archiveBodyBytes: null,
+			}),
 		})
 		.where(
 			and(
-				eq(traceBundles.id, bundle.id),
-				eq(traceBundles.tediId, bundle.tediId),
-				eq(traceBundles.harnessVersionId, bundle.harnessVersionId),
-				bundle.orgId
-					? eq(traceBundles.orgId, bundle.orgId)
-					: isNull(traceBundles.orgId),
+				eq(table.id, bundle.id),
+				eq(table.tediId, bundle.tediId),
+				eq(table.harnessVersionId, bundle.harnessVersionId),
+				bundle.orgId ? eq(table.orgId, bundle.orgId) : isNull(table.orgId),
 			),
 		);
 	return true;

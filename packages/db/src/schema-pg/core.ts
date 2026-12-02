@@ -12088,6 +12088,8 @@ export const traceBundles = pgTable(
 		summary: text("summary"),
 		outcome: text("outcome"),
 		metadata: jsonb("metadata"),
+		archiveBodySha256: text("archive_body_sha256"),
+		archiveBodyBytes: bigint("archive_body_bytes", { mode: "number" }),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
