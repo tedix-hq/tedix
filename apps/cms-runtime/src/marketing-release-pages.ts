@@ -1,7 +1,7 @@
 import { renderDownloadLink } from "./components/kumo/download-link";
 import { renderCard, renderLink } from "./components/kumo/release-page";
 import publicStyles from "./kumo-public.css?inline";
-import { themeInitializationScript } from "../../cms/templates/tedix/src/lib/theme-preference";
+import { themeInitializationScript } from "@tedix/design-tokens/theme-preference";
 
 const downloads = "https://downloads.tedix.dev";
 const docs = "/docs";

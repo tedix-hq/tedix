@@ -270,21 +270,30 @@ function renderRecord(
 
 async function main(): Promise<void> {
 	// Standalone template bundles cannot follow links outside the Docker context.
-	const publicTheme =
-		"/* Generated from packages/design-tokens/src/public.css by snapshot:template. */\n" +
-		(await readFile(
-			resolve(ROOT, "../../packages/design-tokens/src/public.css"),
-			"utf8",
-		));
-	for (const slug of ["tedix", "marketing"]) {
-		const path = resolve(ROOT, "templates", slug, "src/styles/public.css");
-		if (CHECK_ONLY) {
-			if ((await readFile(path, "utf8").catch(() => null)) !== publicTheme)
-				throw new Error(
-					`${slug}/src/styles/public.css is stale; run snapshot:template`,
-				);
-		} else {
-			await writeFile(path, publicTheme, "utf8");
+	const sharedFiles = [
+		{
+			source: "../../packages/design-tokens/src/public.css",
+			target: "src/styles/public.css",
+			header:
+				"/* Generated from packages/design-tokens/src/public.css by snapshot:template. */\n",
+		},
+		{
+			source: "../../packages/design-tokens/src/theme-preference.ts",
+			target: "src/lib/theme-preference.ts",
+			header:
+				"// Generated from packages/design-tokens/src/theme-preference.ts by snapshot:template.\n",
+		},
+	];
+	for (const { source, target, header } of sharedFiles) {
+		const content = header + (await readFile(resolve(ROOT, source), "utf8"));
+		for (const slug of ["tedix", "marketing"]) {
+			const path = resolve(ROOT, "templates", slug, target);
+			if (CHECK_ONLY) {
+				if ((await readFile(path, "utf8").catch(() => null)) !== content)
+					throw new Error(`${slug}/${target} is stale; run snapshot:template`);
+			} else {
+				await writeFile(path, content, "utf8");
+			}
 		}
 	}
 	const perTemplate: Record<

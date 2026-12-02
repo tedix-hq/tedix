@@ -14,7 +14,9 @@
 		"./feed-deck.css": "./src/feed-deck.css",
 		"./kumo.css": "./src/kumo.css",
 		"./oklch": "./src/oklch.ts",
+		"./public-page": "./src/public-page.ts",
 		"./public.css": "./src/public.css",
+		"./theme-preference": "./src/theme-preference.ts",
 		"./widget": "./src/widget.ts",
 		"./widget.css": "./src/widget.css"
 	},

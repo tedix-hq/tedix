@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	themeControlsScript,
 	themeInitializationScript,
-} from "../templates/tedix/src/lib/theme-preference";
+} from "@tedix/design-tokens/theme-preference";
 
 function fixture(cookie = "", osDark = false) {
 	const classes = new Set<string>();

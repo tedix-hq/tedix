@@ -1,3 +1,7 @@
+import {
+	PUBLIC_PAGE_FONT_MONO,
+	publicPageStyles,
+} from "@tedix/design-tokens/public-page";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
 	isLogoutReplay,
@@ -303,6 +307,16 @@ function noStoreHeaders(init?: HeadersInit): Headers {
 	return headers;
 }
 
+const UNAVAILABLE_INTENT_CSS = publicPageStyles(`
+body { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+main { width: min(100%, 480px); padding: 32px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); box-shadow: 0 12px 40px rgb(0 0 0 / 8%); }
+.eyebrow { margin: 0 0 12px; color: var(--color-text-secondary); font-size: 12px; font-weight: 700; letter-spacing: .12em; }
+h1 { margin: 0 0 12px; font-size: 28px; line-height: 1.15; }
+p { margin: 0 0 16px; color: var(--color-text-secondary); line-height: 1.55; }
+a { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; padding: 0 18px; border-radius: 10px; background: var(--public-action); color: #ffffff; font-weight: 650; text-decoration: none; }
+code { font-family: ${PUBLIC_PAGE_FONT_MONO}; font-size: .9em; }
+`);
+
 function unavailableIntentResponse(osOrigin: string): Response {
 	return new Response(
 		`<!doctype html>
@@ -311,18 +325,7 @@ function unavailableIntentResponse(osOrigin: string): Response {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Start sign-in again · Tedix</title>
-  <style>
-    :root { color-scheme: light dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
-    * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f7f7f5; color: #111; }
-    main { width: min(100%, 480px); padding: 32px; border: 1px solid #d9d9d4; border-radius: 16px; background: #fff; box-shadow: 0 12px 40px rgb(0 0 0 / 8%); }
-    .eyebrow { margin: 0 0 12px; color: #62625d; font-size: 12px; font-weight: 700; letter-spacing: .12em; }
-    h1 { margin: 0 0 12px; font-size: 28px; line-height: 1.15; }
-    p { margin: 0 0 16px; color: #4c4c47; line-height: 1.55; }
-    a { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; padding: 0 18px; border-radius: 10px; background: #111; color: #fff; font-weight: 650; text-decoration: none; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
-    @media (prefers-color-scheme: dark) { body { background: #111; color: #f5f5f2; } main { background: #1b1b1a; border-color: #393936; } .eyebrow, p { color: #b8b8b0; } a { background: #f5f5f2; color: #111; } }
-  </style>
+  <style>${UNAVAILABLE_INTENT_CSS}</style>
 </head>
 <body>
   <main>

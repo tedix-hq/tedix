@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { PUBLIC_PAGE_TOKENS_CSS, publicPageStyles } from "./public-page";
 import { widgetCssVariables, widgetHostCssVariables } from "./widget";
 
 describe("@tedix/design-tokens", () => {
@@ -83,5 +84,24 @@ describe("@tedix/design-tokens", () => {
 		const shared = css.match(/--tedix-paper:[^;]*;/)?.[0] ?? "";
 		expect(shared).not.toContain("light-dark");
 		expect(shared).not.toContain("var(");
+	});
+
+	test("keeps public-page inline styles aligned with every root token in public.css", () => {
+		const css = readFileSync(new URL("./public.css", import.meta.url), "utf8");
+		const rootBlock = css.match(/:root\s*\{([^}]+)\}/)?.[1] ?? "";
+		const declarations = [
+			...rootBlock.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g),
+		].map(([, name, value]) => `${name}: ${value.trim()};`);
+
+		expect(declarations.length).toBeGreaterThan(0);
+		for (const declaration of declarations) {
+			expect(PUBLIC_PAGE_TOKENS_CSS).toContain(declaration);
+		}
+		expect(publicPageStyles("main { padding: 24px; }")).toContain(
+			"main { padding: 24px; }",
+		);
+		expect(css).toContain(
+			"--kumo-button-emphasis-bg: var(--public-action) !important;",
+		);
 	});
 });

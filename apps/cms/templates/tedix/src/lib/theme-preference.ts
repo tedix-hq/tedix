@@ -1,3 +1,4 @@
+// Generated from packages/design-tokens/src/theme-preference.ts by snapshot:template.
 export type ThemeMode = "light" | "dark" | "system";
 
 // Kept self-contained so the native cookie preference runs before first paint.

@@ -7,20 +7,15 @@
 			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'"
 		/>
 		<title>New chat</title>
+		<link rel="stylesheet" href="out/ui.css" />
 		<style>
-			:root {
-				color-scheme: light dark;
-				font:
-					15px -apple-system,
-					BlinkMacSystemFont,
-					sans-serif;
-			}
 			html,
 			body {
 				margin: 0;
 				height: 100%;
 				background: transparent;
 				overflow: hidden;
+				font-size: 15px;
 			}
 			form {
 				box-sizing: border-box;
@@ -30,8 +25,8 @@
 				gap: 10px;
 				padding: 0 10px 0 18px;
 				border-radius: 14px;
-				background: light-dark(#ffffff, #1c1c1e);
-				border: 1px solid light-dark(#d4d4d8, #3a3a3c);
+				background: var(--card);
+				border: 1px solid var(--border);
 			}
 			input {
 				flex: 1;
@@ -39,7 +34,7 @@
 				border: 0;
 				outline: 0;
 				background: transparent;
-				color: light-dark(#0a0a0a, #fafafa);
+				color: var(--foreground);
 				font: inherit;
 				font-size: 17px;
 			}
@@ -49,8 +44,8 @@
 				height: 32px;
 				border: 0;
 				border-radius: 50%;
-				background: light-dark(#0a0a0a, #fafafa);
-				color: light-dark(#fafafa, #0a0a0a);
+				background: var(--foreground);
+				color: var(--background);
 				font: inherit;
 				font-size: 17px;
 				cursor: pointer;
@@ -60,7 +55,7 @@
 				cursor: default;
 			}
 			button:focus-visible {
-				outline: 2px solid Highlight;
+				outline: 2px solid var(--primary);
 				outline-offset: 2px;
 			}
 			label {
@@ -69,7 +64,7 @@
 			}
 			#local {
 				width: auto;
-				border: 1px solid light-dark(#d4d4d8, #52525b);
+				border: 1px solid var(--border);
 				border-radius: 7px;
 				padding: 0 10px;
 				background: transparent;

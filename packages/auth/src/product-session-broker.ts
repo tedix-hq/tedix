@@ -8,6 +8,7 @@ import {
 } from "./session-broker";
 import { base64UrlDecode, base64UrlEncode } from "./utils";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
+import { publicPageStyles } from "@tedix/design-tokens/public-page";
 
 interface ProductSessionCorrelation {
 	customHost?: SessionBrokerCustomHost;
@@ -292,6 +293,12 @@ export async function startProductSessionBroker(
  * visitor's own auth-host session for that page. No script is required; meta
  * refresh is a document-initiated navigation and needs no CSP allowance.
  */
+const CONTINUE_SIGN_IN_CSS = publicPageStyles(`
+main { display: grid; min-height: 100dvh; grid-template-columns: minmax(0, 28rem); align-content: safe center; justify-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; overflow-wrap: anywhere; }
+p { margin: 0; color: var(--color-text-secondary); line-height: 1.5; }
+a { color: var(--color-brand-600); text-underline-offset: 3px; }
+`);
+
 export function continueProductSessionBroker(input: {
 	customHost?: SessionBrokerCustomHost;
 	installationOsOrigin?: string;
@@ -327,14 +334,7 @@ export function continueProductSessionBroker(input: {
 <meta name="robots" content="noindex, nofollow">
 <meta http-equiv="refresh" content="0; url=${href}">
 <title>Signing in to Tedix</title>
-<style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-* { box-sizing: border-box; }
-body { margin: 0; background: light-dark(#fbfbfb, #171320); color: light-dark(#171717, #f5f3ff); }
-main { display: grid; min-height: 100dvh; grid-template-columns: minmax(0, 28rem); align-content: safe center; justify-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; overflow-wrap: anywhere; }
-p { margin: 0; line-height: 1.5; }
-a { color: inherit; text-underline-offset: 3px; }
-</style>
+<style>${CONTINUE_SIGN_IN_CSS}</style>
 </head>
 <body>
 <main>

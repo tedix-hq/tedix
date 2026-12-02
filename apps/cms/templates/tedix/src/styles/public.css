@@ -56,6 +56,10 @@
 [data-tedix-public] [data-kumo-component="Button"] {
 	min-height: 44px;
 	font-family: inherit;
+	--kumo-button-emphasis-bg: var(--public-action) !important;
+	--kumo-button-emphasis-ring: var(--public-action) !important;
+	--kumo-button-emphasis-gradient-start: var(--public-action) !important;
+	--kumo-button-emphasis-gradient-end: var(--public-action) !important;
 }
 
 [data-tedix-public] :focus-visible {

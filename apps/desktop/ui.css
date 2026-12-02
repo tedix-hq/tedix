@@ -1,30 +1,32 @@
+@import "@tedix/design-tokens/public.css";
+
 /*
- * What the app's own two windows share: the colours and font of Tedix OS
- * (apps/os/src/styles.css), one spacing scale (4 8 12 16 24 32), buttons,
- * switches, cards and the small state marks.
+ * What the app's own windows share: the colours and font of Tedix OS
+ * (@tedix/design-tokens/public.css), one spacing scale (4 8 12 16 24 32),
+ * buttons, switches, cards and the small state marks.
  */
 :root {
 	color-scheme: light dark;
-	--background: #fafafa;
-	--rail: #f1f1f2;
-	--foreground: #18181a;
-	--card: #ffffff;
-	--muted: #ececee;
-	--muted-foreground: #5d5d63;
-	--faint: #8a8a91;
-	--primary: #6d2fe0;
-	--primary-soft: #efe8ff;
-	--primary-foreground: #ffffff;
-	--border: #e3e3e6;
-	--input: #c9c9ce;
-	--good: #0f7a55;
-	--good-soft: #e2f4ec;
-	--warn: #8f5d00;
-	--warn-soft: #fbefd3;
-	--bad: #b42318;
-	--bad-soft: #fdecea;
-	--hover: rgb(0 0 0 / 4%);
-	--selected: rgb(0 0 0 / 7%);
+	--background: var(--color-bg);
+	--rail: var(--color-bg-subtle);
+	--foreground: var(--color-text);
+	--card: var(--color-surface);
+	--muted: var(--color-bg-subtle);
+	--muted-foreground: var(--color-text-secondary);
+	--faint: color-mix(in srgb, var(--color-text-secondary) 72%, var(--color-bg));
+	--primary: var(--color-brand-600);
+	--primary-soft: var(--color-brand-50);
+	--primary-foreground: light-dark(#ffffff, #030303);
+	--border: var(--color-border);
+	--input: light-dark(#c9c9ce, #4a4a51);
+	--good: light-dark(#0f7a55, #4cc38a);
+	--good-soft: light-dark(#e2f4ec, #12261d);
+	--warn: light-dark(#8f5d00, #e8b23a);
+	--warn-soft: light-dark(#fbefd3, #2a2110);
+	--bad: light-dark(#b42318, #f2776b);
+	--bad-soft: light-dark(#fdecea, #2c1513);
+	--hover: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 5%));
+	--selected: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 9%));
 	--shadow: 0 1px 2px rgb(0 0 0 / 5%);
 	--ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 	--radius: 12px;
@@ -32,28 +34,18 @@
 }
 @media (prefers-color-scheme: dark) {
 	:root {
-		--background: #1a1a1c;
-		--rail: #161618;
-		--foreground: #f4f4f5;
-		--card: #222225;
-		--muted: #2a2a2e;
-		--muted-foreground: #a9a9b1;
-		--faint: #7b7b84;
-		--primary: #a78bfa;
-		--primary-soft: #251c40;
-		--primary-foreground: #0b0b0c;
-		--border: #2e2e33;
-		--input: #4a4a51;
-		--good: #4cc38a;
-		--good-soft: #12261d;
-		--warn: #e8b23a;
-		--warn-soft: #2a2110;
-		--bad: #f2776b;
-		--bad-soft: #2c1513;
-		--hover: rgb(255 255 255 / 5%);
-		--selected: rgb(255 255 255 / 9%);
 		--shadow: none;
 	}
+}
+:root[data-theme="light"],
+body#dark {
+	color-scheme: light;
+	--shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+:root[data-theme="dark"],
+body#dark:target {
+	color-scheme: dark;
+	--shadow: none;
 }
 * {
 	box-sizing: border-box;
@@ -67,9 +59,12 @@ body {
 	background: var(--background);
 	color: var(--foreground);
 	font:
-		13.5px/1.45 ui-sans-serif,
-		system-ui,
+		13.5px/1.45 "FT Kunst Grotesk",
 		-apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		Roboto,
+		"Helvetica Neue",
 		sans-serif;
 	user-select: none;
 	-webkit-font-smoothing: antialiased;
