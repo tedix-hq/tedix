@@ -41,7 +41,7 @@ it("acceptance and reassignment atomically preserve the brief, ready dispatch, a
 	expect(accepted.metadata).toEqual({
 		retained: true,
 		laneDispatchReceiptId: expect.any(String),
-		complexity: "moderate",
+		complexity: "general",
 		routingRisk: "medium",
 		labelReason: expect.any(String),
 	});

@@ -24,6 +24,7 @@ import {
 	type WorkItemReviewPolicy,
 	type RuntimeAppProofTarget,
 	type WorkExecutorReference,
+	type WorkPlanningLabels,
 	isLaneReadyExecutorReference,
 	laneDispatchModelRequirement,
 	workExecutorReference,
@@ -1561,6 +1562,8 @@ export async function updateWorkItemSpecification(
 		executorReference?: WorkExecutorReference;
 		laneDispatch?: LaneDispatchPlan;
 		runtimeAppProof?: RuntimeAppProofTarget;
+		/** Metadata labels; `null` clears one. */
+		planning?: WorkPlanningLabels;
 		/** Validated by the caller. */
 		projectId?: string;
 		title?: string;
@@ -1606,8 +1609,10 @@ export async function updateWorkItemSpecification(
 			"NOT_READY",
 			"Done-when can be changed only on accepted Work",
 		);
+	// Priority and planning labels order the queue; they are not a new
+	// specification, so they keep the admission revision and any runner hold.
 	const priorityOnly =
-		params.priority !== undefined &&
+		(params.priority !== undefined || params.planning !== undefined) &&
 		params.doneLooksLike === undefined &&
 		params.executorReference === undefined &&
 		params.laneDispatch === undefined &&
@@ -1676,11 +1681,29 @@ export async function updateWorkItemSpecification(
 	// answers that, so the mark goes with it.
 	const { needsProject, ...sortedMetadata } = prior.metadata ?? {};
 	const clearNeedsProject = Boolean(projectMove?.to) && needsProject === true;
+	const planningLabels = Object.fromEntries(
+		Object.entries(params.planning ?? {}).filter(
+			([, value]) => value !== undefined,
+		),
+	);
+	const planningChange = Object.fromEntries(
+		Object.entries(planningLabels)
+			.filter(
+				([key, value]) =>
+					JSON.stringify(prior.metadata?.[key] ?? null) !==
+					JSON.stringify(value),
+			)
+			.map(([key, value]) => [
+				key,
+				{ from: prior.metadata?.[key] ?? null, to: value },
+			]),
+	);
 	const updateMutation = db
 		.update(storeWorkItems)
 		.set({
 			metadata: {
 				...(clearNeedsProject ? sortedMetadata : prior.metadata),
+				...planningLabels,
 				...(params.runtimeAppProof
 					? {
 							artifactKind: "runtime_app_revision",
@@ -1804,6 +1827,9 @@ export async function updateWorkItemSpecification(
 				: {}),
 			...(params.priority !== undefined && params.priority !== prior.priority
 				? { priority: { from: prior.priority, to: params.priority } }
+				: {}),
+			...(Object.keys(planningChange).length
+				? { planning: planningChange }
 				: {}),
 			...(params.doneLooksLike !== undefined
 				? {

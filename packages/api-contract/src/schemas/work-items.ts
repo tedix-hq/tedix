@@ -1357,6 +1357,25 @@ export const WorkItemPrioritySchema = z.enum([
 export type WorkItemPriority = z.infer<typeof WorkItemPrioritySchema>;
 
 /**
+ * Planning labels kept in Work metadata. `complexity` picks the runner tier;
+ * `size` and `estimateHours` help people plan. Like priority, they are not
+ * part of the admitted specification, so a running Attempt keeps its lease.
+ * `null` clears a label.
+ */
+export const WorkPlanningLabelsSchema = z.strictObject({
+	complexity: z.enum(["mechanical", "general", "hard"]).nullable().optional(),
+	size: z.enum(["small", "medium", "large"]).nullable().optional(),
+	estimateHours: z
+		.number()
+		.positive()
+		.max(2000)
+		.nullable()
+		.optional()
+		.describe("Expected hands-on working hours, not calendar time."),
+});
+export type WorkPlanningLabels = z.infer<typeof WorkPlanningLabelsSchema>;
+
+/**
  * Purpose classification for canonical Work Items. `objective` is the normal
  * path; maintenance/incident/hygiene are time-bounded operational exceptions.
  */

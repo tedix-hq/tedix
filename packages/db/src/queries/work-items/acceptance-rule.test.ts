@@ -74,7 +74,7 @@ it("refuses to accept a proposal without a project, a done-when or an owner", as
 	expect(accepted.disposition).toBe("accepted");
 	expect(accepted.priority).toBe("normal");
 	expect(accepted.metadata).toMatchObject({
-		complexity: "moderate",
+		complexity: "general",
 		routingRisk: "medium",
 		labelReason: expect.stringMatching(/^[^\n]+$/),
 	});

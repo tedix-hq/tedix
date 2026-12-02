@@ -137,6 +137,21 @@ function fixture({ approve = true, expiresAt = LATER } = {}) {
 }
 
 describe("approval freshness through lane planning", () => {
+	it("planning labels keep the approved revision and readiness", async () => {
+		const { update, readiness, boundVersion } = fixture();
+		const labelled = await update({
+			planning: { complexity: "hard", size: "small", estimateHours: 3 },
+		});
+		expect(labelled.admissionSpecRevision).toBe("rev-approved");
+		expect(labelled.metadata).toMatchObject({
+			complexity: "hard",
+			size: "small",
+			estimateHours: 3,
+		});
+		expect(boundVersion()).toBe(1);
+		expect(await readiness()).toBe("ready");
+	});
+
 	it("planning held then ready leaves the approval bound to its reviewed version", async () => {
 		const { db, sqlite, update, readiness, boundVersion, admit } = fixture();
 		expect(await readiness()).toBe("ready");

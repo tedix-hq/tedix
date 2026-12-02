@@ -723,6 +723,7 @@ export const updateSpecificationProcedure =
 				actor,
 				executorReference,
 				laneDispatch: input.laneDispatch,
+				planning: input.planning,
 				projectId: input.projectId,
 				title: input.title,
 				description: input.description,

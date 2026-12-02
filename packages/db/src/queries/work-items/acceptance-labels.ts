@@ -28,7 +28,7 @@ export function workAcceptanceLabels(
 		);
 	const routine = readOnly && !hard && !high;
 	const low = item.riskLevel === "low" || routine;
-	const complexity = hard ? "hard" : routine ? "routine" : "moderate";
+	const complexity = hard ? "hard" : routine ? "mechanical" : "general";
 	const risk = high ? "high" : low ? "low" : "medium";
 	const complexityReason = hard
 		? "The scope calls for coordination, investigation, or a substantial change"
