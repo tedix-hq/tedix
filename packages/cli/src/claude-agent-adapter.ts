@@ -1,0 +1,407 @@
+import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import {
+	closeSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	readSync,
+	writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type {
+	AgentAdapter,
+	AgentSession,
+	AgentSessionSnapshot,
+} from "./agent-adapter";
+import { agentFailure } from "./agent-failure";
+import { agentProcess } from "./agent-process";
+import { AgentEvents } from "./agent-runtime";
+import { AgentUnavailable } from "./agent-unavailable";
+import { claudeConfigDirectory, claudeTranscript } from "./claude-lane-thread";
+import { UUID, isObject } from "./hooks/hook-io";
+import { laneChildEnv } from "./lane-child-env";
+import {
+	agentExecutionSettings,
+	executionFlags,
+} from "./lane-execution-settings";
+
+export interface ClaudeAdapterOptions {
+	executable?: string;
+	env?: NodeJS.ProcessEnv;
+	/** Where each turn's output is spooled, so a restarted runner can reattach. */
+	stateDirectory?: string;
+	/** Setup checks and turn confirmation wait this long before reporting unavailable. */
+	requestTimeoutMs?: number;
+	pollMs?: number;
+}
+
+function alive(pid: number) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+/**
+ * Claude Code runs one `claude -p` process per turn against a native session.
+ * A long-lived stream process is not used: it cannot be reattached after a
+ * runner restart. The turn's stdout goes to a file, so the process outlives
+ * the runner and any later session can read how the turn ended.
+ */
+export function claudeAdapter(
+	options: ClaudeAdapterOptions = {},
+): AgentAdapter {
+	const executable = options.executable ?? "claude";
+	const env = { ...process.env, ...options.env };
+	const requestTimeoutMs = options.requestTimeoutMs ?? 60_000;
+	const stateDirectory =
+		options.stateDirectory ??
+		join(
+			env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
+			"agent-turns",
+			"claude-code",
+		);
+	const version = async () => {
+		const result = await agentProcess(executable, ["--version"], {
+			env,
+			timeoutMs: requestTimeoutMs,
+		});
+		if (result.error) throw result.error;
+		return result.status === 0;
+	};
+	return {
+		capabilities: () => ({
+			resume: "native",
+			interrupt: true,
+			steering: false,
+			longLivedProcess: false,
+			pushesStatus: true,
+			terminalStatusQuality: "strong",
+			approvals: false,
+		}),
+		async probe() {
+			let installed: boolean;
+			try {
+				installed = await version();
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === "ENOENT")
+					return {
+						installed: false,
+						signedIn: null,
+						models: null,
+						quota: null,
+					};
+				throw error;
+			}
+			const auth = await agentProcess(executable, ["auth", "status"], {
+				env,
+				timeoutMs: requestTimeoutMs,
+			});
+			let signedIn: boolean | null = null;
+			try {
+				const status = JSON.parse(auth.stdout);
+				if (typeof status.loggedIn === "boolean") signedIn = status.loggedIn;
+			} catch {}
+			return { installed, signedIn, models: null, quota: null };
+		},
+		async openSession(open) {
+			// The session ID is chosen here, so repeating setup with one setupId repeats nothing.
+			const sessionId = open.resume?.sessionId ?? open.setupId ?? randomUUID();
+			if (!UUID.test(sessionId))
+				throw new Error("Claude sessions need a UUID session ID");
+			if (!(await version()))
+				throw new Error("Claude Code did not report its version");
+			return claudeSession(sessionId, open, {
+				executable,
+				env,
+				requestTimeoutMs,
+				directory: join(stateDirectory, sessionId),
+				pollMs: options.pollMs ?? 250,
+			});
+		},
+	};
+}
+
+function claudeSession(
+	sessionId: string,
+	open: Parameters<AgentAdapter["openSession"]>[0],
+	context: {
+		executable: string;
+		env: NodeJS.ProcessEnv;
+		requestTimeoutMs: number;
+		directory: string;
+		pollMs: number;
+	},
+): AgentSession {
+	const snapshot: AgentSessionSnapshot = {
+		version: 1,
+		sessionId,
+		cwd: open.cwd,
+		model: open.model,
+		settings: open.settings,
+		...(open.resume?.pending && { pending: { ...open.resume.pending } }),
+	};
+	const events = new AgentEvents();
+	const turnFile = (marker: string) =>
+		join(
+			context.directory,
+			createHash("sha256").update(marker).digest("hex").slice(0, 32),
+		);
+	let active:
+		| {
+				turnId: string;
+				pid: number;
+				output: string;
+				offset: number;
+				buffer: string;
+				initialized: boolean;
+				interrupted: boolean;
+				timer: ReturnType<typeof setInterval>;
+		  }
+		| undefined;
+	let closed = false;
+	// A finished turn is reported once; recovering it again only confirms delivery.
+	const finished = new Set<string>();
+
+	const end = (
+		turn: NonNullable<typeof active>,
+		terminal: Parameters<AgentEvents["push"]>[0],
+	) => {
+		clearInterval(turn.timer);
+		finished.add(turn.turnId);
+		if (active === turn) active = undefined;
+		events.push(terminal);
+		events.push({
+			type: "session_status",
+			status: closed ? "closed" : "ready",
+		});
+	};
+	const line = (turn: NonNullable<typeof active>, text: string) => {
+		let message;
+		try {
+			message = JSON.parse(text);
+		} catch {
+			return;
+		}
+		if (!isObject(message)) return;
+		const { turnId } = turn;
+		if (message.type === "system" && message.subtype === "init") {
+			turn.initialized = true;
+			events.push({ type: "session_status", status: "running" });
+		}
+		const content =
+			isObject(message.message) && Array.isArray(message.message.content)
+				? (message.message.content as unknown[])
+				: [];
+		for (const part of content) {
+			if (!isObject(part)) continue;
+			if (message.type === "assistant" && part.type === "text")
+				events.push({
+					type: "message",
+					turnId,
+					role: "assistant",
+					text: String(part.text),
+				});
+			if (message.type === "assistant" && part.type === "tool_use")
+				events.push({
+					type: "tool",
+					turnId,
+					id: String(part.id),
+					status: "open",
+					name: String(part.name),
+				});
+			if (message.type === "user" && part.type === "tool_result")
+				events.push({
+					type: "tool",
+					turnId,
+					id: String(part.tool_use_id),
+					status: "closed",
+					name: "tool_result",
+				});
+		}
+		if (message.type !== "result") return;
+		if (isObject(message.usage))
+			events.push({
+				type: "usage",
+				turnId,
+				inputTokens: Number(message.usage.input_tokens) || 0,
+				outputTokens: Number(message.usage.output_tokens) || 0,
+			});
+		end(
+			turn,
+			message.is_error || message.subtype !== "success"
+				? {
+						type: "turn_terminal",
+						turnId,
+						status: "failed",
+						failure: agentFailure(
+							new Error(String(message.result ?? message.subtype)),
+							"turn",
+						),
+					}
+				: { type: "turn_terminal", turnId, status: "completed" },
+		);
+	};
+	const read = (turn: NonNullable<typeof active>) => {
+		const fd = openSync(turn.output, "r");
+		try {
+			const chunk = Buffer.alloc(64 * 1024);
+			for (;;) {
+				const size = readSync(fd, chunk, 0, chunk.length, turn.offset);
+				if (!size) break;
+				turn.offset += size;
+				turn.buffer += chunk.subarray(0, size).toString("utf8");
+			}
+		} finally {
+			closeSync(fd);
+		}
+		const lines = turn.buffer.split("\n");
+		turn.buffer = lines.pop()!;
+		for (const text of lines) if (active === turn) line(turn, text);
+	};
+	const watch = (marker: string, pid: number) => {
+		const base = turnFile(marker);
+		const turnId = `${sessionId}:${base.slice(-32)}`;
+		if (active?.turnId === turnId) return active;
+		const turn: NonNullable<typeof active> = {
+			turnId,
+			pid,
+			output: `${base}.jsonl`,
+			offset: 0,
+			buffer: "",
+			initialized: false,
+			interrupted: false,
+			timer: setInterval(() => {
+				if (active !== turn) return;
+				const running = alive(pid);
+				read(turn);
+				if (active !== turn || running) return;
+				end(
+					turn,
+					turn.interrupted
+						? { type: "turn_terminal", turnId, status: "interrupted" }
+						: {
+								type: "turn_terminal",
+								turnId,
+								status: "failed",
+								failure: agentFailure(
+									new Error("Claude exited without a result"),
+									"turn",
+								),
+							},
+				);
+			}, context.pollMs),
+		};
+		active = turn;
+		snapshot.pending = { marker, turnId };
+		events.push({ type: "turn_started", marker, turnId });
+		return turn;
+	};
+
+	events.push({ type: "session_status", status: "ready" });
+	return {
+		events,
+		async startTurn({ text, marker }) {
+			if (closed) throw new Error("Agent session is closed");
+			if (active)
+				throw new Error("Agent does not support steering an active turn");
+			mkdirSync(context.directory, { recursive: true, mode: 0o700 });
+			const base = turnFile(marker);
+			// Exclusive create: the file exists only if this marker was handed to a process.
+			const output = openSync(`${base}.jsonl`, "wx", 0o600);
+			const started = !!claudeTranscript(
+				sessionId,
+				claudeConfigDirectory(context.env, open.cwd),
+			);
+			let pid: number | undefined;
+			try {
+				const child = spawn(
+					context.executable,
+					[
+						...executionFlags(
+							"claude-code",
+							agentExecutionSettings(open.settings),
+						),
+						"-p",
+						started ? "--resume" : "--session-id",
+						sessionId,
+						"--output-format",
+						"stream-json",
+						"--verbose",
+						...(open.model ? ["--model", open.model] : []),
+					],
+					{
+						cwd: open.cwd,
+						env: laneChildEnv(context.env),
+						detached: process.platform !== "win32",
+						stdio: ["pipe", output, "ignore"],
+					},
+				);
+				child.on("error", () => {});
+				child.stdin!.on("error", () => {});
+				child.stdin!.end(text);
+				child.unref();
+				pid = child.pid;
+			} finally {
+				closeSync(output);
+			}
+			if (!pid) throw new Error("Claude Code did not start");
+			writeFileSync(`${base}.pid`, String(pid), { mode: 0o600 });
+			const turn = watch(marker, pid);
+			const deadline = Date.now() + context.requestTimeoutMs;
+			// The poller may end the turn while this waits.
+			const current = () => active;
+			while (current() === turn && !turn.initialized) {
+				if (Date.now() >= deadline)
+					throw new AgentUnavailable("Claude Code did not confirm the turn");
+				await new Promise((done) => setTimeout(done, context.pollMs));
+			}
+		},
+		async interrupt() {
+			const turn = active;
+			if (!turn) return;
+			turn.interrupted = true;
+			const group = process.platform === "win32" ? turn.pid : -turn.pid;
+			try {
+				process.kill(group, "SIGTERM");
+			} catch {}
+			setTimeout(() => {
+				try {
+					if (alive(turn.pid)) process.kill(group, "SIGKILL");
+				} catch {}
+			}, 2000).unref();
+		},
+		async recover(marker) {
+			if (closed) throw new Error("Agent session is closed");
+			const base = turnFile(marker);
+			let output: string;
+			let pid: number;
+			try {
+				output = readFileSync(`${base}.jsonl`, "utf8");
+			} catch {
+				return "absent";
+			}
+			try {
+				pid = Number(readFileSync(`${base}.pid`, "utf8"));
+			} catch {
+				return "unknown";
+			}
+			if (!output && !alive(pid)) return "unknown";
+			if (!finished.has(`${sessionId}:${base.slice(-32)}`)) watch(marker, pid);
+			return "delivered";
+		},
+		snapshot: () => structuredClone(snapshot),
+		async close() {
+			if (closed) return;
+			closed = true;
+			// The turn's process keeps running; only this observer stops.
+			if (active) clearInterval(active.timer);
+			active = undefined;
+			events.end();
+		},
+	};
+}

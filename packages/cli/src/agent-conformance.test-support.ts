@@ -95,6 +95,8 @@ export function adapterConformance(
 						(event) => event.type === "message" && event.text === "Answer",
 					),
 				).toBe(true);
+				// Confirming a finished turn must not reopen it and block the next one.
+				expect(await session.recover("marker:complete")).toBe("delivered");
 				await runtime.startTurn(
 					session,
 					{ text: "answer again", marker: "marker:next" },

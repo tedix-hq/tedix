@@ -40,3 +40,20 @@ export function executionFlags(
 		return resolved.permission!.mode === "auto" ? ["--auto"] : [];
 	return [];
 }
+
+/** Adapter sessions keep flat JSON settings; lanes keep the nested policy shape. */
+export function agentExecutionSettings(
+	settings: Record<string, string | boolean>,
+): LaneExecutionSettings {
+	const text = (key: string) =>
+		typeof settings[key] === "string" ? (settings[key] as string) : undefined;
+	const permission = {
+		...(text("sandbox") && { sandbox: text("sandbox") }),
+		...(text("approval") && { approval: text("approval") }),
+		...(text("mode") && { mode: text("mode") }),
+	};
+	return {
+		...(text("effort") && { effort: text("effort") }),
+		...(Object.keys(permission).length && { permission }),
+	} as LaneExecutionSettings;
+}

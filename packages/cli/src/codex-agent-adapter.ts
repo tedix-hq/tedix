@@ -1,0 +1,434 @@
+import { randomUUID } from "node:crypto";
+import { executionSettings } from "@tedix/api-contract/schemas/runner-policy";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type {
+	AgentAdapter,
+	AgentOpenSession,
+	AgentSession,
+	AgentSessionSnapshot,
+} from "./agent-adapter";
+import { agentFailure } from "./agent-failure";
+import { agentProcess } from "./agent-process";
+import { AgentEvents } from "./agent-runtime";
+import { AgentUnavailable } from "./agent-unavailable";
+import {
+	codexAppServer,
+	CodexRequestRejected,
+	textInput,
+	type CodexProviderRequest,
+} from "./codex-lane-thread";
+import { agentExecutionSettings } from "./lane-execution-settings";
+
+export interface CodexAdapterOptions {
+	executable?: string;
+	env?: NodeJS.ProcessEnv;
+	/** A request without a reply in this time is unavailable, not failed. */
+	requestTimeoutMs?: number;
+	/** How often an active turn is re-read, so a turn owned by an earlier process still ends. */
+	pollMs?: number;
+	/** Keep a provider request open; return false to refuse it at once. */
+	onRequest?: (request: CodexProviderRequest) => boolean;
+}
+
+type Server = ReturnType<typeof codexAppServer>;
+type CodexTurn = {
+	id: string;
+	status: string;
+	error?: unknown;
+	items: Array<Record<string, unknown>>;
+};
+
+const toolItems = new Set([
+	"commandExecution",
+	"fileChange",
+	"mcpToolCall",
+	"dynamicToolCall",
+	"webSearch",
+]);
+
+/**
+ * One app-server per session. Sandbox, approval and environment are process
+ * flags, so a shared server per runner would mix one Attempt's permissions
+ * into another's threads.
+ */
+export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
+	const executable = options.executable ?? "codex";
+	const requestTimeoutMs = options.requestTimeoutMs ?? 15_000;
+	const env = { ...process.env, ...options.env };
+	// A setup whose reply was late stays claimable by the retry with the same setupId.
+	const setups = new Map<
+		string,
+		Promise<{ server: Server; threadId: string }>
+	>();
+
+	async function prepare(open: AgentOpenSession) {
+		const settings = executionSettings(
+			"codex",
+			agentExecutionSettings(open.settings),
+		);
+		const server = codexAppServer(
+			executable,
+			open.cwd,
+			options.env ?? {},
+			settings,
+			requestTimeoutMs,
+		);
+		server.child.stderr.resume();
+		try {
+			await server.initialize(Math.max(requestTimeoutMs, 120_000));
+			const resume = open.resume?.sessionId;
+			const result = await server.call(
+				resume ? "thread/resume" : "thread/start",
+				{
+					cwd: open.cwd,
+					approvalPolicy: settings.permission!.approval,
+					sandbox: settings.permission!.sandbox,
+					config: { model_reasoning_effort: settings.effort },
+					...(open.model && { model: open.model }),
+					...(resume
+						? { threadId: resume, excludeTurns: true }
+						: { ephemeral: false }),
+				},
+				Math.max(requestTimeoutMs, 120_000),
+			);
+			const threadId =
+				isRecord(result) && isRecord(result.thread) ? result.thread.id : "";
+			if (
+				typeof threadId !== "string" ||
+				!threadId ||
+				(resume && threadId !== resume)
+			)
+				throw new Error("Codex did not return the requested persistent thread");
+			return { server, threadId };
+		} catch (error) {
+			server.close();
+			throw error;
+		}
+	}
+
+	return {
+		capabilities: () => ({
+			resume: "native",
+			interrupt: true,
+			steering: true,
+			longLivedProcess: true,
+			pushesStatus: true,
+			terminalStatusQuality: "strong",
+			approvals: true,
+		}),
+		async probe() {
+			const version = await agentProcess(executable, ["--version"], {
+				env,
+				timeoutMs: requestTimeoutMs,
+			});
+			if (version.error?.code === "ENOENT")
+				return { installed: false, signedIn: null, models: null, quota: null };
+			if (version.error) throw version.error;
+			const login = await agentProcess(executable, ["login", "status"], {
+				env,
+				timeoutMs: requestTimeoutMs,
+			});
+			return {
+				installed: version.status === 0,
+				signedIn: login.error ? null : login.status === 0,
+				models: null,
+				quota: null,
+			};
+		},
+		async openSession(open) {
+			const key = open.resume?.sessionId ?? open.setupId ?? randomUUID();
+			let setup = setups.get(key);
+			if (!setup) {
+				setup = prepare(open);
+				setups.set(key, setup);
+				const claimable = setup;
+				claimable.then(
+					({ server }) => {
+						// Nobody came back for it: do not leave an idle app-server behind.
+						setTimeout(() => {
+							if (setups.get(key) !== claimable) return;
+							setups.delete(key);
+							server.close();
+						}, 120_000).unref();
+					},
+					() => {
+						if (setups.get(key) === claimable) setups.delete(key);
+					},
+				);
+			}
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const { server, threadId } = await Promise.race([
+				setup,
+				new Promise<never>((_, reject) => {
+					timer = setTimeout(
+						() => reject(new AgentUnavailable("Codex setup timed out")),
+						requestTimeoutMs,
+					);
+				}),
+			]).finally(() => clearTimeout(timer));
+			setups.delete(key);
+			return codexSession(server, threadId, open, options);
+		},
+	};
+}
+
+function codexSession(
+	server: Server,
+	threadId: string,
+	open: AgentOpenSession,
+	options: CodexAdapterOptions,
+): AgentSession {
+	const settings = executionSettings(
+		"codex",
+		agentExecutionSettings(open.settings),
+	);
+	const snapshot: AgentSessionSnapshot = {
+		version: 1,
+		sessionId: threadId,
+		cwd: open.cwd,
+		model: open.model,
+		settings: open.settings,
+		...(open.resume?.pending && { pending: { ...open.resume.pending } }),
+	};
+	const events = new AgentEvents();
+	const seenItems = new Set<string>();
+	// A finished turn is reported once; recovering it again only confirms delivery.
+	const finished = new Set<string>();
+	let active: { marker: string; turnId?: string } | undefined;
+	let closed = false;
+	let poll: ReturnType<typeof setInterval> | undefined;
+
+	const message = (turnId: string, item: Record<string, unknown>) => {
+		if (
+			item.type !== "agentMessage" ||
+			typeof item.text !== "string" ||
+			typeof item.id !== "string" ||
+			seenItems.has(item.id)
+		)
+			return;
+		seenItems.add(item.id);
+		events.push({
+			type: "message",
+			turnId,
+			role: "assistant",
+			text: item.text,
+		});
+	};
+	const finish = (turn: CodexTurn) => {
+		if (!active || active.turnId !== turn.id) return;
+		finished.add(turn.id);
+		active = undefined;
+		clearInterval(poll);
+		for (const item of turn.items) message(turn.id, item);
+		if (turn.status === "completed" || turn.status === "interrupted")
+			events.push({
+				type: "turn_terminal",
+				turnId: turn.id,
+				status: turn.status,
+			});
+		else
+			events.push({
+				type: "turn_terminal",
+				turnId: turn.id,
+				status: "failed",
+				failure: agentFailure(
+					isRecord(turn.error)
+						? Object.assign(
+								new Error(String(turn.error.message ?? "Codex turn failed")),
+								turn.error,
+							)
+						: new Error("Codex turn failed"),
+					"turn",
+				),
+			});
+		events.push({
+			type: "session_status",
+			status: closed ? "closed" : "ready",
+		});
+		if (closed) server.close();
+	};
+	const readTurn = async (match: (turn: CodexTurn) => boolean) => {
+		const page = await server.call("thread/turns/list", {
+			threadId,
+			limit: 20,
+			itemsView: "full",
+		});
+		const turns =
+			isRecord(page) && Array.isArray(page.data)
+				? (page.data as CodexTurn[])
+				: [];
+		return turns.find(
+			(turn) => isRecord(turn) && Array.isArray(turn.items) && match(turn),
+		);
+	};
+	const begin = (turnId: string, marker: string) => {
+		if (active?.turnId === turnId) return;
+		active = { marker, turnId };
+		snapshot.pending = { marker, turnId };
+		events.push({ type: "turn_started", marker, turnId });
+		events.push({ type: "session_status", status: "running" });
+		clearInterval(poll);
+		// Notifications reach only the process that started the turn; a re-read ends any other.
+		poll = setInterval(() => {
+			void readTurn((turn) => turn.id === turnId)
+				.then((turn) => {
+					if (turn && turn.status !== "inProgress") finish(turn);
+				})
+				.catch(() => {});
+		}, options.pollMs ?? 5_000);
+	};
+
+	server.listen(
+		(method, params) => {
+			if (params.threadId !== threadId) return;
+			const turn = isRecord(params.turn) ? params.turn : undefined;
+			const turnId = turn?.id ?? params.turnId;
+			if (
+				method === "turn/started" &&
+				active &&
+				!active.turnId &&
+				typeof turnId === "string"
+			)
+				begin(turnId, active.marker);
+			if (!active?.turnId || turnId !== active.turnId) {
+				if (method === "serverRequest/resolved" && active?.turnId)
+					events.push({
+						type: "request",
+						turnId: active.turnId,
+						id: String(params.requestId),
+						status: "resolved",
+					});
+				return;
+			}
+			const item = isRecord(params.item) ? params.item : undefined;
+			if (
+				item &&
+				typeof item.id === "string" &&
+				toolItems.has(String(item.type))
+			)
+				events.push({
+					type: "tool",
+					turnId,
+					id: item.id,
+					status: method === "item/completed" ? "closed" : "open",
+					name: String(item.type),
+				});
+			if (method === "item/completed" && item) message(turnId, item);
+			if (
+				method === "thread/tokenUsage/updated" &&
+				isRecord(params.tokenUsage) &&
+				isRecord(params.tokenUsage.last)
+			)
+				events.push({
+					type: "usage",
+					turnId,
+					inputTokens: Number(params.tokenUsage.last.inputTokens) || 0,
+					outputTokens: Number(params.tokenUsage.last.outputTokens) || 0,
+				});
+			if (method === "turn/completed" && turn)
+				finish({
+					id: turnId,
+					status: String(turn.status),
+					error: turn.error,
+					items: Array.isArray(turn.items) ? turn.items : [],
+				});
+		},
+		(error) => {
+			const turnId = active?.turnId;
+			if (turnId)
+				events.push({
+					type: "turn_terminal",
+					turnId,
+					status: "failed",
+					failure: agentFailure(new AgentUnavailable(error.message), "turn"),
+				});
+			active = undefined;
+			clearInterval(poll);
+			events.push({ type: "session_status", status: "closed" });
+			events.end();
+		},
+		(request) => {
+			if (request.params.threadId !== threadId) return false;
+			const turnId = active?.turnId;
+			const id = String(request.id);
+			if (turnId)
+				events.push({ type: "request", turnId, id, status: "pending" });
+			const handled = options.onRequest?.(request) ?? false;
+			// An unhandled request is refused by the transport as soon as this returns.
+			if (!handled && turnId)
+				events.push({ type: "request", turnId, id, status: "resolved" });
+			return handled;
+		},
+	);
+	events.push({ type: "session_status", status: "ready" });
+
+	const session: AgentSession = {
+		events,
+		async startTurn({ text, marker }) {
+			if (closed) throw new Error("Agent session is closed");
+			if (active?.turnId) {
+				const expectedTurnId = active.turnId;
+				await server.call("turn/steer", {
+					threadId,
+					expectedTurnId,
+					clientUserMessageId: marker,
+					input: textInput(text),
+				});
+				snapshot.pending = { marker, turnId: expectedTurnId };
+				return;
+			}
+			active = { marker };
+			snapshot.pending = { marker };
+			let result: unknown;
+			try {
+				result = await server.call("turn/start", {
+					threadId,
+					clientUserMessageId: marker,
+					input: textInput(text),
+					effort: settings.effort,
+					approvalPolicy: settings.permission!.approval,
+				});
+			} catch (error) {
+				if (error instanceof CodexRequestRejected && !active?.turnId)
+					active = undefined;
+				throw error;
+			}
+			const turnId =
+				isRecord(result) && isRecord(result.turn) ? result.turn.id : undefined;
+			if (typeof turnId !== "string")
+				throw new Error("Codex did not return the active turn ID");
+			begin(turnId, marker);
+		},
+		async interrupt() {
+			const turnId = active?.turnId;
+			if (!turnId) return;
+			await server.call("turn/interrupt", { threadId, turnId });
+		},
+		async recover(marker) {
+			if (closed) throw new Error("Agent session is closed");
+			// Codex keeps the client message ID on the user item it delivered.
+			const turn = await readTurn((row) =>
+				row.items.some(
+					(item) => item.type === "userMessage" && item.clientId === marker,
+				),
+			);
+			if (!turn) return "unknown";
+			if (finished.has(turn.id)) return "delivered";
+			begin(turn.id, marker);
+			if (turn.status !== "inProgress") finish(turn);
+			return "delivered";
+		},
+		snapshot: () => structuredClone(snapshot),
+		async close() {
+			if (closed) return;
+			closed = true;
+			events.end();
+			// Closing detaches observation; a running turn keeps its app-server until it ends.
+			if (!active) {
+				clearInterval(poll);
+				server.close();
+			}
+		},
+	};
+	return session;
+}

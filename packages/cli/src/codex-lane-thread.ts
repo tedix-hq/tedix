@@ -10,7 +10,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { UUID } from "./hooks/hook-io";
 import { laneChildEnv } from "./lane-child-env";
 
-class CodexRequestRejected extends Error {}
+export class CodexRequestRejected extends Error {}
 
 const clientInfo = { name: "tedix-lane-dispatcher", version: "1" };
 export const CODEX_LANE_CONFIG_ARG =
@@ -26,11 +26,12 @@ export interface CodexProviderRequest {
 	reject: (code: number, message: string) => boolean;
 }
 
-function codexAppServer(
+export function codexAppServer(
 	executable: string,
 	cwd: string,
 	env: NodeJS.ProcessEnv,
 	settings: LaneExecutionSettings,
+	requestTimeoutMs = 15_000,
 ) {
 	const child = spawn(
 		executable,
@@ -131,7 +132,11 @@ function codexAppServer(
 		else request?.resolve(message.result);
 	});
 	let id = 0;
-	const call = async (method: string, params: object) => {
+	const call = async (
+		method: string,
+		params: object,
+		timeoutMs = requestTimeoutMs,
+	) => {
 		if (closed) throw closed;
 		const key = ++id;
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -140,7 +145,7 @@ function codexAppServer(
 				pending.set(key, { resolve, reject });
 				timer = setTimeout(
 					() => reject(new AgentUnavailable(`Codex ${method} timed out`)),
-					15_000,
+					timeoutMs,
 				);
 				send({ id: key, method, params });
 			});
@@ -164,10 +169,14 @@ function codexAppServer(
 			onExit = exit;
 			onRequest = request;
 		},
-		async initialize() {
-			await call("initialize", {
-				clientInfo,
-			});
+		async initialize(timeoutMs = requestTimeoutMs) {
+			await call(
+				"initialize",
+				{
+					clientInfo,
+				},
+				timeoutMs,
+			);
 			send({ method: "initialized" });
 		},
 		close() {
@@ -246,7 +255,9 @@ export async function createCodexLaneThread(
 	}
 }
 
-const textInput = (text: string) => [{ type: "text", text, text_elements: [] }];
+export const textInput = (text: string) => [
+	{ type: "text", text, text_elements: [] },
+];
 
 function bindCodexLaneThread(
 	server: ReturnType<typeof codexAppServer>,
