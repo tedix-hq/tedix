@@ -1,5 +1,4 @@
 import "./entity-avatar.css";
-import { useState } from "react";
 import { Avatar } from "@/components/kumo/avatar";
 import {
 	entityAvatarColors,
@@ -8,6 +7,7 @@ import {
 	entityInitials,
 } from "@/shared/entity-avatar-utils";
 import { cn } from "@/components/kumo/cn";
+import { useSmallImage } from "@/shared/hosted-image";
 
 export function EntityAvatar({
 	id,
@@ -37,13 +37,13 @@ export function EntityAvatar({
 	onImageError?: (url: string) => void;
 	className?: string;
 }) {
-	const [failedImage, setFailedImage] = useState<string | null>(null);
 	const imageUrl =
 		image && /^(?:https?:\/\/|\/|data:image\/|blob:)/i.test(image)
 			? image
 			: null;
 	const glyph =
 		image && !imageUrl && [...image.trim()].length <= 4 ? image.trim() : null;
+	const small = useSmallImage(imageUrl);
 	const Icon = kind === "app" ? null : entityGlyph(kind, role || name);
 	return (
 		<Avatar
@@ -62,9 +62,9 @@ export function EntityAvatar({
 			)}
 			style={entityAvatarColors(id)}
 		>
-			{imageUrl && failedImage !== imageUrl ? (
+			{small.src ? (
 				<img
-					src={imageUrl}
+					src={small.src}
 					alt=""
 					data-image-fit={imageFit}
 					className={cn(
@@ -74,8 +74,8 @@ export function EntityAvatar({
 							: "object-cover",
 					)}
 					onError={() => {
-						setFailedImage(imageUrl);
-						onImageError?.(imageUrl);
+						small.onError();
+						if (imageUrl && small.src === imageUrl) onImageError?.(imageUrl);
 					}}
 				/>
 			) : glyph ? (

@@ -35,6 +35,7 @@ import { OS_COPY } from "@/shared/os-copy";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { clearAppRuntimeCodeStore } from "@/lib/app-runtime-code-store";
+import { useSmallImage } from "@/shared/hosted-image";
 
 export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 	const { state } = useSidebar();
@@ -56,10 +57,18 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 	const balance = canManageBilling ? overview.data : undefined;
 	const usage = balance ? allowanceUsage(balance.credits) : null;
 	const UsageIcon = SURFACE_ICONS.compute;
+	const avatarImage = useSmallImage(identity.avatarUrl);
 	const avatar = (
 		<Avatar className="size-5 shrink-0">
-			{identity.avatarUrl ? (
-				<AvatarImage src={identity.avatarUrl} alt="" />
+			{avatarImage.src ? (
+				<AvatarImage
+					key={avatarImage.src}
+					src={avatarImage.src}
+					alt=""
+					onLoadingStatusChange={(status) => {
+						if (status === "error") avatarImage.onError();
+					}}
+				/>
 			) : null}
 			<AvatarFallback className="font-semibold uppercase">
 				{identity.name[0] || "T"}

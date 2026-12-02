@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useSmallImage } from "@/shared/hosted-image";
 
 /**
  * An organization's square mark: its uploaded logo when one loads, otherwise
@@ -16,10 +16,10 @@ export function OrganizationMark({
 	size?: "default" | "sm";
 	className?: string;
 }) {
-	const [failedUrl, setFailedUrl] = useState<string | null>(null);
+	const image = useSmallImage(logoUrl);
 	const sizeAttribute = size === "sm" ? "sm" : undefined;
 
-	if (logoUrl && failedUrl !== logoUrl) {
+	if (image.src) {
 		const pixels = size === "sm" ? 20 : 24;
 		return (
 			<img
@@ -28,8 +28,8 @@ export function OrganizationMark({
 				data-size={sizeAttribute}
 				decoding="async"
 				height={pixels}
-				onError={() => setFailedUrl(logoUrl)}
-				src={logoUrl}
+				onError={image.onError}
+				src={image.src}
 				width={pixels}
 			/>
 		);

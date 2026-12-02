@@ -46,6 +46,7 @@ import {
 	mcpEndpointUrl,
 } from "@/components/app-detail";
 import { osApi, osDirectReadApi } from "@/lib/api";
+import { useSmallImage } from "@/shared/hosted-image";
 import {
 	APPS_MANAGE_DENIED_REASON,
 	useCanManageApps,
@@ -383,11 +384,17 @@ function GatewayAppRow({
 		},
 	});
 	const checked = mutation.isPending ? Boolean(mutation.variables) : enabled;
+	const logo = useSmallImage(app.logoUrl);
 	return (
 		<li className="flex min-w-0 items-center gap-3 px-4 py-3">
 			<IconFrame size="sm" className="shrink-0 overflow-hidden">
-				{app.logoUrl ? (
-					<img src={app.logoUrl} alt="" className="size-full object-cover" />
+				{logo.src ? (
+					<img
+						src={logo.src}
+						alt=""
+						className="size-full object-cover"
+						onError={logo.onError}
+					/>
 				) : (
 					<AppWindow size={16} aria-hidden="true" />
 				)}

@@ -4,8 +4,8 @@
  * Entity images (org/app/tedi logos + avatars) are stored in Cloudflare Images
  * via Direct Creator Upload: the browser uploads straight to the one-time
  * `uploadURL` minted here, avoiding Worker request-body limits. We persist only
- * the public delivery URL on the entity row and derive on-the-fly variants
- * (e.g. `w=64,format=auto`) from the stored original via Flexible Variants.
+ * the `public` delivery URL on the entity row. Small marks in Tedix OS ask for
+ * the account's fixed `avatar` variant instead; flexible variants are off.
  *
  * Auth: `CF_IMAGES_TOKEN` is an account-scoped API token with
  * `Account → Cloudflare Images → Edit`. `CF_ACCOUNT_HASH` is the public-safe
@@ -20,7 +20,7 @@ interface CfImagesEnv {
 	CF_ACCOUNT_HASH: string;
 }
 
-/** Default delivery variant. Flexible Variants must be enabled for `w=…` URLs. */
+/** Default delivery variant, stored on entity rows. */
 const DEFAULT_VARIANT = "public";
 
 interface CfApiResponse<T> {

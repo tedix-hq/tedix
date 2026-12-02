@@ -42,6 +42,21 @@ describe("EntityAvatar", () => {
 			expect(host.querySelector("img")?.getAttribute("src")).toBe(
 				"/new-portrait.png",
 			);
+			// A logo stored in Cloudflare Images asks for the small size first and
+			// still shows the stored image if that size is missing on the account.
+			const stored = "https://imagedelivery.net/hash/image-1/public";
+			await render(stored);
+			expect(host.querySelector("img")?.getAttribute("src")).toBe(
+				"https://imagedelivery.net/hash/image-1/avatar",
+			);
+			await act(async () =>
+				host.querySelector("img")?.dispatchEvent(new Event("error")),
+			);
+			expect(host.querySelector("img")?.getAttribute("src")).toBe(stored);
+			await act(async () =>
+				host.querySelector("img")?.dispatchEvent(new Event("error")),
+			);
+			expect(host.querySelector("img")).toBeNull();
 		} finally {
 			await act(async () => root.unmount());
 			host.remove();

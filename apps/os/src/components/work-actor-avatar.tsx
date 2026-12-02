@@ -11,6 +11,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { resolveWorkContributor, type ActorDirectory } from "@/lib/work-actor";
 import { cn } from "@/lib/utils";
+import { useSmallImage } from "@/shared/hosted-image";
 import "./work-actor-avatar.css";
 
 export const WorkActorDirectoryContext = createContext<ActorDirectory>(
@@ -40,9 +41,19 @@ function Portrait({
 }) {
 	const glyph =
 		image && !/^(?:https?:|\/|data:image\/|blob:)/.test(image) ? image : null;
+	const small = useSmallImage(glyph ? null : image);
 	return (
 		<Avatar className={className} aria-hidden="true">
-			{image && !glyph && <AvatarImage src={image} alt="" />}
+			{small.src && (
+				<AvatarImage
+					key={small.src}
+					src={small.src}
+					alt=""
+					onLoadingStatusChange={(status) => {
+						if (status === "error") small.onError();
+					}}
+				/>
+			)}
 			<AvatarFallback>{glyph ?? actorInitials(name)}</AvatarFallback>
 		</Avatar>
 	);
