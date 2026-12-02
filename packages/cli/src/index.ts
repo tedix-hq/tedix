@@ -97,6 +97,9 @@ export function localCommandArgs(argv: string[]): string[] {
 		(contextAction[0] === "learn" && contextAction[1] === "import-memory") ||
 		(contextAction[0] === "setup" &&
 			contextAction[1] === "agents" &&
+			contextAction[2] === "sync-opencode") ||
+		(contextAction[0] === "setup" &&
+			contextAction[1] === "agents" &&
 			contextAction[2] === "context" &&
 			[
 				"bind",
@@ -246,7 +249,10 @@ async function main() {
 			localCommand === "setup" &&
 				!(
 					argv[1] === "agents" &&
-					(argv[2] === "context" || flags.includes("--status"))
+					(argv[2] === "context" ||
+						argv[2] === "sync-opencode" ||
+						flags.includes("--status") ||
+						flags.includes("--sign-ins"))
 				),
 		)
 	)

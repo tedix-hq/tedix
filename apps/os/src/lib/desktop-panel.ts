@@ -37,10 +37,17 @@ export const EXECUTOR_NAMES: Record<string, string> = {
 /** The Mac app each coding tool comes with, for its icon and app links. */
 export const TOOL_APPS: Record<
 	string,
-	"chatgpt" | "claude" | "cursor" | "antigravity" | "devin" | "opencode"
+	| "chatgpt"
+	| "claude"
+	| "thread-host"
+	| "cursor"
+	| "antigravity"
+	| "devin"
+	| "opencode"
 > = {
 	codex: "chatgpt",
 	claude: "claude",
+	"thread-host": "thread-host",
 	cursor: "cursor",
 	antigravity: "antigravity",
 	devin: "devin",
@@ -106,7 +113,8 @@ export const connected = (tool: ToolRow) =>
 	tool.enabled &&
 	(tool.account === "signed-in" ||
 		(tool.account === "unknown" &&
-			(tool.id === "cursor" ||
+			(tool.id === "thread-host" ||
+				tool.id === "cursor" ||
 				tool.id === "antigravity" ||
 				tool.id === "devin" ||
 				tool.id === "opencode"))) &&
@@ -212,6 +220,7 @@ export function agentConnectionProblem(input: {
 const APP_LINK_FOR_TOOL: Record<string, PanelLink> = {
 	claude: "claude-app",
 	chatgpt: "chatgpt-app",
+	"thread-host": "thread-host-app",
 	cursor: "cursor-app",
 	antigravity: "antigravity-app",
 	devin: "devin-app",

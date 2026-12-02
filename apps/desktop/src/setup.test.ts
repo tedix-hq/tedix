@@ -222,13 +222,15 @@ test("adding another organization enrolls the same tool under its own profile an
 		["--workspace", "sample", "--organization", "org_sample"],
 		["--workspace", "example", "--organization", "org_example"],
 	]);
-	expect(installs.map((args) => args.slice(5))).toEqual(
+	expect(installs.map((args) => args.slice(4))).toEqual(
 		(
 			[
 				["sample", "org_sample", "sample-rules"],
 				["example", "org_example", "example-rules"],
 			] as const
 		).map(([workspace, org, rules]) => [
+			"--coordinated",
+			"--install",
 			"--workspace",
 			workspace,
 			"--organization",

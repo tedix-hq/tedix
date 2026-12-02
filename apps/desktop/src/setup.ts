@@ -43,12 +43,14 @@ import { log } from "./log";
 import { readRunners, setRunnerField } from "./runners-file";
 import {
 	configDir,
+	findCommand,
 	findTedix,
 	lastLine,
 	refreshShellPath,
 	run,
 	toolPath,
 } from "./shell";
+import { THREAD_HOST_DESKTOP_SPEC } from "./thread-host-target";
 import {
 	agentGrant,
 	checkedTedixAccount,
@@ -203,6 +205,17 @@ const TOOLS: Tool[] = [
 		signInWorks: async (command) =>
 			(await run(command, ["mcp", "login", "--help"], { timeoutMs: 20_000 }))
 				.ok,
+	},
+	{
+		id: "thread-host",
+		name: THREAD_HOST_DESKTOP_SPEC.name,
+		binary: THREAD_HOST_DESKTOP_SPEC.binary,
+		folder: THREAD_HOST_DESKTOP_SPEC.folder,
+		executor: "thread-host",
+		status: "thread-host",
+		add: "--thread-host",
+		say: THREAD_HOST_DESKTOP_SPEC.say,
+		signInSay: THREAD_HOST_DESKTOP_SPEC.signInSay,
 	},
 	{
 		id: "antigravity",
@@ -434,6 +447,14 @@ export const SESSION_TOOLS = [
 	"opencode",
 ];
 
+export interface VaultRow {
+	id: "pass-cli" | "op";
+	name: string;
+	found: boolean;
+	signedIn: boolean;
+	account?: string;
+}
+
 export interface SetupState {
 	cli: CliState;
 	/** Tedix in the app's window. */
@@ -451,6 +472,8 @@ export interface SetupState {
 	organization: string;
 	organizationProfiles: { id: string; name: string }[];
 	tools: ToolRow[];
+	vaults: VaultRow[];
+	threadHostName: string;
 	/** What setup found on this Mac, in plain text, for "Copy setup details". */
 	report: string;
 	/** Tedix projects; `on` says, per coding tool, whether its sessions show there. */
@@ -522,7 +545,7 @@ let reachDetail = "";
 /** A live check was asked for while a step was running; it runs afterwards. */
 let reachWanted = false;
 let agentStatus:
-	| { hosts: Record<string, Record<string, unknown>> }
+	| { hosts: Record<string, Record<string, unknown>>; vaults: VaultRow[] }
 	| { problem: string }
 	| undefined;
 /** What each tool itself said, by tool id. Absent while it is being asked. */
@@ -1030,12 +1053,31 @@ async function readAgentStatusNow(): Promise<void> {
 	try {
 		const parsed = JSON.parse(result.output) as {
 			hosts?: Record<string, unknown>[];
+			vaults?: unknown[];
 		};
 		if (!Array.isArray(parsed.hosts)) throw new Error("no hosts");
+		const vaults: VaultRow[] = Array.isArray(parsed.vaults)
+			? parsed.vaults
+					.filter(
+						(entry): entry is Record<string, unknown> =>
+							Boolean(entry) && typeof entry === "object",
+					)
+					.filter((entry) => entry.id === "pass-cli" || entry.id === "op")
+					.map((entry) => ({
+						id: entry.id as "pass-cli" | "op",
+						name: String(entry.name ?? entry.id),
+						found: entry.found === true,
+						signedIn: entry.signedIn === true,
+						...(typeof entry.account === "string" && entry.account
+							? { account: entry.account }
+							: {}),
+					}))
+			: [];
 		agentStatus = {
 			hosts: Object.fromEntries(
 				parsed.hosts.map((host) => [String(host.host), host]),
 			),
+			vaults,
 		};
 	} catch {
 		agentStatus = {
@@ -1402,7 +1444,9 @@ function toolRows(): ToolRow[] {
 			host?.installed === true || facts.hasTedix ? "added" : "missing";
 		row.canAdd = Boolean(tool.add) && row.tedix === "missing";
 		row.canSignIn =
-			tool.id === "antigravity" || (Boolean(tool.signIn) && facts.signInWorks);
+			tool.id === "antigravity" ||
+			tool.id === "thread-host" ||
+			(Boolean(tool.signIn) && facts.signInWorks);
 		row.note = row.canSignIn ? (tool.say ?? "") : (tool.signInSay ?? "");
 		if (row.tedix !== "added") return row;
 		row.version = typeof host?.version === "string" ? host.version : "";
@@ -1563,6 +1607,8 @@ export function setupState(): SetupState {
 				: profile.name,
 		})),
 		tools,
+		vaults: agentStatus && "vaults" in agentStatus ? agentStatus.vaults : [],
+		threadHostName: THREAD_HOST_DESKTOP_SPEC.name,
 		report: setupReport(tools),
 		sessionProjects,
 		sessionsChosen,
@@ -1578,6 +1624,7 @@ export function setupState(): SetupState {
 		desktopApps: {
 			claude: Boolean(desktopAppPath("claude")),
 			chatgpt: Boolean(desktopAppPath("chatgpt")),
+			"thread-host": Boolean(desktopAppPath("thread-host")),
 			cursor: Boolean(desktopAppPath("cursor")),
 			antigravity: Boolean(desktopAppPath("antigravity")),
 			devin: Boolean(desktopAppPath("devin")),
@@ -1596,6 +1643,7 @@ async function readAppIcons(): Promise<void> {
 	for (const name of [
 		"claude",
 		"chatgpt",
+		"thread-host",
 		"cursor",
 		"antigravity",
 		"devin",
@@ -1811,6 +1859,7 @@ const ACTIONS = [
 	"sessions-on",
 	"sessions-off",
 	"account-sign-in",
+	"vault-sign-in",
 	"open-sign-in",
 ] as const;
 export type SetupAction = (typeof ACTIONS)[number];
@@ -1934,8 +1983,8 @@ export async function setupAction(
 	if (action === "check") return refreshSetup(true);
 	if (action === "app-sign-in") return signInToApp();
 	if (action === "open-sign-in") {
-		const pending = ["account", DESKTOP_LINK_TOOL, "run"].some((kind) =>
-			id.startsWith(`${kind}:`),
+		const pending = ["account", DESKTOP_LINK_TOOL, "run", "vault"].some(
+			(kind) => id.startsWith(`${kind}:`),
 		)
 			? steps[id]
 			: undefined;
@@ -2072,6 +2121,44 @@ export async function setupAction(
 			return "";
 		});
 		return;
+	}
+	if (action === "vault-sign-in" && (id === "pass-cli" || id === "op")) {
+		const key = `vault:${id}`;
+		if (steps[key]?.working) return;
+		await step(key, async (say) => {
+			const binary = findCommand(id);
+			if (!binary)
+				throw new Error(
+					`The ${id} command was not found on this Mac. Install it, then try again.`,
+				);
+			say("Finish signing in to your password manager in your browser…");
+			const loginArgs = id === "pass-cli" ? ["login"] : ["signin"];
+			const [file, args] =
+				process.platform === "darwin"
+					? ["/usr/bin/script", ["-q", "/dev/null", binary, ...loginArgs]]
+					: [binary, loginArgs];
+			await must(
+				run(file, args, {
+					onLine: (line) => {
+						const address = line.match(/https:\/\/\S+/)?.[0];
+						if (address) say(address);
+					},
+					onStart: (stop) => {
+						stops[key] = stop;
+					},
+					timeoutMs: 15 * 60_000,
+				}),
+			);
+			if (signedIn && organization()) {
+				say("Syncing team credentials to OpenCode…");
+				await tedix(
+					[...scopeArgs(), "setup", "agents", "sync-opencode", "--json"],
+					{ timeoutMs: 60_000 },
+				).catch(() => undefined);
+			}
+			return "Signed in to your password manager.";
+		});
+		return refreshSetup(true);
 	}
 	if (!tool) return;
 	const { command, desktop } = harnessTarget(tool.id);
@@ -2215,6 +2302,13 @@ export async function setupAction(
 						`Couldn't enable Tedix connections in ${source}. Check for an app update, then try again.`,
 					);
 			if (tool.id === "opencode") {
+				if (signedIn && organization()) {
+					say("Syncing team providers and credentials to OpenCode…");
+					await tedix(
+						[...scopeArgs(), "setup", "agents", "sync-opencode", "--json"],
+						{ env: probeEnv, timeoutMs: 60_000 },
+					).catch(() => undefined);
+				}
 				say(`Checking that ${source} can see Tedix…`);
 				const state = await checkOpenCode(command, key);
 				if (state === "unknown" && row?.tedix === "missing")
@@ -2277,6 +2371,30 @@ export async function setupAction(
 		await verify();
 		void readAgentStatus();
 		return;
+	}
+	if (action === DESKTOP_LINK_TOOL && tool.id === "thread-host") {
+		await step(`${DESKTOP_LINK_TOOL}:${tool.id}`, async (say) => {
+			await must(
+				tedix([...scopeArgs(), "setup", "agents", "--thread-host", "--yes"], {
+					env: probeEnv,
+					onLine: say,
+					timeoutMs: 120_000,
+				}),
+			);
+			const host =
+				agentStatus && "hosts" in agentStatus
+					? agentStatus.hosts["thread-host"]
+					: undefined;
+			const path = desktopAppPath("thread-host");
+			if (path && host?.serverRunning !== true) {
+				say(`Opening ${THREAD_HOST_DESKTOP_SPEC.name}…`);
+				await run("/usr/bin/open", ["-a", path]);
+				await new Promise((resolve) => setTimeout(resolve, 3_000));
+			}
+			return `Tedix is added to ${THREAD_HOST_DESKTOP_SPEC.name}.`;
+		});
+		if (steps[`${DESKTOP_LINK_TOOL}:${tool.id}`]?.done) await verify();
+		return refreshSetup(true);
 	}
 	if (action === DESKTOP_LINK_TOOL && tool.id === "antigravity") {
 		await step(`${DESKTOP_LINK_TOOL}:${tool.id}`, async (say) => {
@@ -2493,7 +2611,29 @@ async function enableTasks(
 				throw new Error(
 					"Code tasks need a project folder that holds code managed with Git, and the folder in Settings does not. Under Project folder, choose Use without a folder or another folder, then try again.",
 				);
-		} else mkdirSync(repo, { recursive: true });
+		} else {
+			mkdirSync(repo, { recursive: true });
+			if (!isCodeProject(repo)) {
+				await run("git", ["init", "-q", repo], { timeoutMs: 15_000 });
+				await run(
+					"git",
+					[
+						"-C",
+						repo,
+						"-c",
+						"user.name=Tedix",
+						"-c",
+						"user.email=local@tedix.local",
+						"commit",
+						"--allow-empty",
+						"-q",
+						"-m",
+						"Initialize workspace",
+					],
+					{ timeoutMs: 15_000 },
+				);
+			}
+		}
 		await must(
 			tedix(
 				[
@@ -2501,6 +2641,7 @@ async function enableTasks(
 					"serve",
 					"--executor",
 					tool.executor,
+					"--coordinated",
 					"--install",
 					...selectors,
 					"--repo",

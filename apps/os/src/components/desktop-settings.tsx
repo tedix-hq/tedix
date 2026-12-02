@@ -16,6 +16,7 @@ import {
 	Cube,
 	FolderOpen,
 	PlugsConnected,
+	ShieldCheck,
 	Terminal,
 } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
@@ -351,6 +352,7 @@ function ReadyMark({ label = "Ready" }: { label?: string }) {
 const TOOL_ICON: Record<string, React.ComponentType<{ size?: number }>> = {
 	claude: ChatCircle,
 	codex: BracketsCurly,
+	"thread-host": Terminal,
 	cursor: Cursor,
 	antigravity: Cursor,
 	devin: Cube,
@@ -1090,6 +1092,7 @@ function ThisMacBody({
 /* Agents                                                              */
 
 const AGENT_APPS = [
+	["thread-host", "Thread host"],
 	["chatgpt", "ChatGPT"],
 	["claude", "Claude"],
 	["cursor", "Cursor"],
@@ -1426,8 +1429,10 @@ function AgentsBody({
 			{AGENT_APPS.map(([app, title]) => {
 				const items = groups.get(app) ?? [];
 				if (!items.length) return null;
+				const groupTitle =
+					app === "thread-host" ? (state.setup.threadHostName ?? title) : title;
 				return (
-					<PanelGroup key={app} title={title}>
+					<PanelGroup key={app} title={groupTitle}>
 						{items.map((row) => (
 							<SettingsRow
 								className={cn(
@@ -1478,6 +1483,149 @@ function AgentsBody({
 					))}
 				</PanelGroup>
 			) : null}
+			{(state.setup.vaults ?? []).some((vault) => vault.found) ? (
+				<PanelGroup title="Credentials and vaults">
+					{(state.setup.vaults ?? [])
+						.filter((vault) => vault.found)
+						.map((vault) => {
+							const stepKey = `vault:${vault.id}`;
+							const ran = state.setup.steps[stepKey];
+							return (
+								<SettingsRow
+									className="items-start sm:items-start"
+									description={
+										<div>
+											<div>
+												{ran?.working ? (
+													<span className="inline-flex items-center gap-1.5">
+														<Loader size="sm" />
+														{ran.working}
+													</span>
+												) : vault.signedIn ? (
+													`Signed in${vault.account ? ` as ${vault.account}` : ""}. Shared team credentials are ready.`
+												) : (
+													"Sign in through your browser so Tedix can load shared team credentials."
+												)}
+											</div>
+											<FailNote
+												api={api}
+												details={ran?.details}
+												error={ran?.error}
+												retry={{
+													type: "setup",
+													action: "vault-sign-in",
+													id: vault.id,
+												}}
+											/>
+										</div>
+									}
+									icon={<ShieldCheck size={18} />}
+									key={vault.id}
+									title={vault.name}
+								>
+									<span className="flex flex-wrap items-center justify-end gap-1.5">
+										{ran?.working ? (
+											<>
+												{ran.address?.startsWith("https://") ? (
+													<PanelButton
+														api={api}
+														desc={{
+															label: "Open sign-in again",
+															kind: "plain",
+															command: {
+																type: "setup",
+																action: "open-sign-in",
+																id: stepKey,
+															},
+															key: `${stepKey}:open`,
+														}}
+													/>
+												) : null}
+												<CancelButton
+													api={api}
+													command={{
+														type: "setup",
+														action: "cancel",
+														id: stepKey,
+													}}
+												/>
+											</>
+										) : vault.signedIn ? (
+											<ReadyMark label="Connected" />
+										) : (
+											<PanelButton
+												api={api}
+												desc={{
+													label: "Sign in",
+													kind: "plain",
+													command: {
+														type: "setup",
+														action: "vault-sign-in",
+														id: vault.id,
+													},
+													pending: "Signing in…",
+													key: `${stepKey}:signin`,
+												}}
+											/>
+										)}
+									</span>
+								</SettingsRow>
+							);
+						})}
+				</PanelGroup>
+			) : null}
+			{(groups.size > 0 || loose.length > 0) &&
+			(
+				[
+					["thread-host", "thread-host"],
+					["opencode", "opencode"],
+				] as const
+			).some(
+				([appId, toolId]) =>
+					!state.setup.desktopApps[appId] &&
+					!state.setup.tools.some(
+						(tool) => tool.id === toolId && tool.found !== "absent",
+					),
+			) ? (
+				<PanelGroup title="Add more apps">
+					{!state.setup.desktopApps["thread-host"] &&
+					!state.setup.tools.some(
+						(tool) => tool.id === "thread-host" && tool.found !== "absent",
+					) ? (
+						<SettingsRow
+							description="Run Claude, ChatGPT, OpenCode, Devin and Antigravity together in one desktop app."
+							icon={<Terminal size={18} />}
+							title={state.setup.threadHostName ?? "Thread host"}
+						>
+							<Button
+								onClick={() => void api.open("install-thread-host")}
+								size="sm"
+								variant="outline"
+							>
+								Get {state.setup.threadHostName ?? "Thread host"}
+							</Button>
+						</SettingsRow>
+					) : null}
+					{!state.setup.desktopApps.opencode &&
+					!state.setup.tools.some(
+						(tool) => tool.id === "opencode" && tool.found !== "absent",
+					) ? (
+						<SettingsRow
+							description="Coding agent with shared organization models and credentials."
+							icon={<Code size={18} />}
+							title="OpenCode"
+						>
+							<Button
+								onClick={() => void api.open("install-opencode")}
+								size="sm"
+								variant="outline"
+							>
+								Get OpenCode
+							</Button>
+						</SettingsRow>
+					) : null}
+				</PanelGroup>
+			) : null}
 			{!groups.size && !loose.length ? (
 				<PanelGroup title="Agents">
 					<SettingsRow
@@ -1486,6 +1634,13 @@ function AgentsBody({
 						title="None found"
 					>
 						<span className="flex flex-wrap justify-end gap-1.5">
+							<Button
+								onClick={() => void api.open("install-thread-host")}
+								size="sm"
+								variant="outline"
+							>
+								Get {state.setup.threadHostName ?? "Thread host"}
+							</Button>
 							<Button
 								onClick={() => void api.open("install-claude-code")}
 								size="sm"

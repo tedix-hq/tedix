@@ -38,7 +38,11 @@ import {
 	opencodeConfigFile,
 	opencodeStatus,
 	setupOpencode,
+	syncOpencodeOrganizationSetup,
 } from "./opencode-config";
+import { readRunnerPolicy } from "./runner-policy-client";
+import { loadThreadHost } from "./thread-host";
+import { vaultCliStatuses } from "./vault-cli";
 
 type AgentHost = "codex" | "claude";
 type CommandResult = { status: number; stdout: string; stderr: string };
@@ -84,6 +88,7 @@ Usage:
   tedix setup agents --claude        Set up Claude Code only
   tedix setup agents --devin --yes   Merge Devin hooks and MCP config (no login)
   tedix setup agents --opencode --yes Add the Tedix plugin to OpenCode (no login)
+  tedix setup agents --thread-host --yes Add the Tedix MCP server to the thread host settings
   tedix setup agents --antigravity --yes Add Tedix MCP and hooks to Antigravity (no login)
   tedix setup agents --cursor --yes  Add the Tedix MCP server and hooks to Cursor (no login)
   tedix setup agents --all --yes     Require both hosts; skip Tedix's prompt
@@ -973,6 +978,39 @@ export async function runAgentHostSetup(
 	run: HostCommandRunner = runHostCommand,
 	confirm?: (prompt: string) => Promise<boolean>,
 ): Promise<number> {
+	if (args[0] === "sync-opencode") {
+		let workspace = "";
+		let organization = "";
+		let json = false;
+		for (let i = 1; i < args.length; i++) {
+			const arg = args[i]!;
+			if (arg === "--workspace" && args[i + 1]) workspace = args[++i]!;
+			else if (arg === "--organization" && args[i + 1])
+				organization = args[++i]!;
+			else if (arg === "--json") json = true;
+			else throw new Error(`Unknown sync-opencode option: ${arg}`);
+		}
+		if (!workspace || !organization)
+			throw new Error(
+				"sync-opencode requires --workspace <name> and --organization <id>.",
+			);
+		const policy = await readRunnerPolicy(
+			{ workspace, organization },
+			process.env,
+		);
+		const synced = syncOpencodeOrganizationSetup(
+			policy?.policy.opencodeSetup,
+			process.env,
+		);
+		if (json) console.log(JSON.stringify(synced, null, 2));
+		else
+			console.log(
+				synced.providersUpdated.length || synced.credentialsSynced.length
+					? `OpenCode organization setup synced (${synced.providersUpdated.length} provider(s), ${synced.credentialsSynced.length} credential(s)).`
+					: "No organization OpenCode setup configured.",
+			);
+		return 0;
+	}
 	if (args.includes("--remove")) {
 		const hosts = REMOVABLE_HOSTS.filter((host) => args.includes(`--${host}`));
 		if (
@@ -980,7 +1018,7 @@ export async function runAgentHostSetup(
 			args.length !== 2 + Number(args.includes("--yes"))
 		)
 			throw new Error(
-				"Use --remove with exactly one of --codex, --claude, --cursor, --antigravity, --devin or --opencode.",
+				"Use --remove with exactly one of --codex, --claude, --cursor, --antigravity, --devin, --opencode or --thread-host.",
 			);
 		const host = hosts[0]!;
 		if (
@@ -993,7 +1031,12 @@ export async function runAgentHostSetup(
 			return 1;
 		}
 		const revoked = await revokeAgentHostGrants(host);
-		const done = removeTedix(host, (command, rest) => run(command, rest));
+		const done =
+			host === "thread-host"
+				? ((await loadThreadHost()).remove?.() ?? []).map(
+						(path) => `removed Tedix from ${path}`,
+					)
+				: removeTedix(host, (command, rest) => run(command, rest));
 		if (revoked) done.unshift("ended this agent's Tedix sign-in on the server");
 		console.log(
 			done.length
@@ -1013,6 +1056,7 @@ export async function runAgentHostSetup(
 			"--antigravity",
 			"--devin",
 			"--opencode",
+			"--thread-host",
 		]);
 		if (
 			args.some((arg) => !allowed.has(arg)) ||
@@ -1040,7 +1084,7 @@ export async function runAgentHostSetup(
 		const hosts = REMOVABLE_HOSTS.filter((host) => args.includes(`--${host}`));
 		if (hosts.length !== 1 || args.length !== 2 || new Set(args).size !== 2)
 			throw new Error(
-				"Use --verify with exactly one of --codex, --claude, --cursor, --antigravity, --devin or --opencode.",
+				"Use --verify with exactly one of --codex, --claude, --cursor, --antigravity, --devin, --opencode or --thread-host.",
 			);
 		const host = hosts[0]!;
 		let account: string | undefined;
@@ -1054,6 +1098,9 @@ export async function runAgentHostSetup(
 				throw new Error(
 					`Could not read the Tedix profile for ${host}. Check its Tedix sign-in inside the agent.`,
 				);
+		} else if (host === "thread-host") {
+			const threadHost = await loadThreadHost();
+			await threadHost.verifySetup?.();
 		} else if (host === "cursor") account = verifyCursor();
 		else if (host === "antigravity") account = verifyAntigravity();
 		else account = await verifyHost(host, run);
@@ -1067,7 +1114,8 @@ export async function runAgentHostSetup(
 		!args.includes("--devin") &&
 		!args.includes("--cursor") &&
 		!args.includes("--antigravity") &&
-		!args.includes("--opencode")
+		!args.includes("--opencode") &&
+		!args.includes("--thread-host")
 	) {
 		const json = args.includes("--json");
 		const options = parseAgentHostSetupArgs(
@@ -1080,9 +1128,14 @@ export async function runAgentHostSetup(
 		)
 			throw new Error("Use --status with optional host selectors and --json.");
 		const selected = options.hosts.length ? options.hosts : [...HOSTS];
-		const hosts = await Promise.all(
-			selected.map((host) => hostStatus(host, run)),
-		);
+		const [hosts, threadHost] = await Promise.all([
+			Promise.all(selected.map((host) => hostStatus(host, run))),
+			!options.hosts.length
+				? loadThreadHost()
+						.then((adapter) => adapter.setupStatus?.())
+						.catch(() => undefined)
+				: Promise.resolve(undefined),
+		]);
 		if (json)
 			console.log(
 				JSON.stringify(
@@ -1095,9 +1148,11 @@ export async function runAgentHostSetup(
 										cursorStatus(),
 										antigravityStatus(),
 										opencodeStatus(),
+										...(threadHost ? [threadHost] : []),
 									]
 								: []),
 						],
+						...(!options.hosts.length ? { vaults: vaultCliStatuses() } : {}),
 					},
 					null,
 					2,
@@ -1171,6 +1226,43 @@ export async function runAgentHostSetup(
 		const { configPath, backup } = await setupOpencode();
 		console.log(
 			`OpenCode configured in ${configPath}${backup ? `; previous settings saved as ${backup}` : ""}. Sign in with opencode mcp auth tedix, then start a new OpenCode session.`,
+		);
+		return 0;
+	}
+	if (args.includes("--thread-host")) {
+		if (
+			new Set(args).size !== args.length ||
+			args.some(
+				(arg) =>
+					!["--thread-host", "--yes", "--dry-run", "--status"].includes(arg),
+			) ||
+			(args.includes("--status") && args.includes("--yes"))
+		)
+			throw new Error(
+				"Use --thread-host with --yes, --dry-run or --status only",
+			);
+		const threadHost = await loadThreadHost();
+		const label = threadHost.productName ?? "Thread host";
+		if (args.includes("--status")) {
+			const status = threadHost.setupStatus?.();
+			console.log(
+				`thread-host: ${status?.found ? "found" : "not found"}; Tedix MCP ${status?.installed ? (status.enabled === false ? "disabled" : "configured") : "absent"}${status?.version ? `; version ${status.version}` : ""}; local server ${status?.serverRunning ? "running" : "stopped"}.`,
+			);
+			return 0;
+		}
+		const targetFile = threadHost.settingsPath?.() ?? "settings.json";
+		console.log(
+			`${label}: add the Tedix MCP server to ${targetFile}; the previous settings file is backed up first.`,
+		);
+		if (args.includes("--dry-run")) return 0;
+		if (
+			!args.includes("--yes") &&
+			!(await (confirm ?? promptForConsent)(`Add Tedix to ${label}? [Y/n] `))
+		)
+			return 0;
+		const result = threadHost.setup?.();
+		console.log(
+			`${label} configured${result?.settingsPath ? ` in ${result.settingsPath}` : ""}${result?.backup ? `; previous settings saved as ${result.backup}` : ""}. Open ${label} to start a new session with Tedix.`,
 		);
 		return 0;
 	}

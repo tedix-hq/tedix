@@ -11,11 +11,17 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { findCommand, run, toolPath } from "./shell";
+import { THREAD_HOST_DESKTOP_SPEC } from "./thread-host-target";
 
 /** Each Mac app's usual file name and the identifier it keeps when renamed or moved. */
 const APPS = {
 	chatgpt: { file: "ChatGPT.app", bundle: "com.openai.codex" },
 	claude: { file: "Claude.app", bundle: "com.anthropic.claudefordesktop" },
+	"thread-host": {
+		file: THREAD_HOST_DESKTOP_SPEC.file,
+		altFiles: THREAD_HOST_DESKTOP_SPEC.altFiles,
+		bundle: THREAD_HOST_DESKTOP_SPEC.bundle,
+	},
 	antigravity: { file: "Antigravity.app", bundle: "com.google.antigravity" },
 	cursor: { file: "Cursor.app", bundle: "com.todesktop.230313mzl4w4u92" },
 	devin: { file: "Devin.app", bundle: "com.exafunction.windsurf" },
@@ -31,6 +37,11 @@ const HOSTS = {
 		executable: "codex-cli/bin/codex",
 	},
 	claude: { app: "claude", name: "Claude Code in Claude Desktop" },
+	"thread-host": {
+		app: "thread-host",
+		name: THREAD_HOST_DESKTOP_SPEC.name,
+		commands: THREAD_HOST_DESKTOP_SPEC.commands,
+	},
 	antigravity: {
 		app: "antigravity",
 		name: "Antigravity",
@@ -105,10 +116,13 @@ export async function locateDesktopApps(): Promise<void> {
 	located = next;
 }
 
-const byName = (app: DesktopApp) =>
-	applicationFolders()
-		.map((folder) => join(folder, APPS[app].file))
+const byName = (app: DesktopApp) => {
+	const spec = APPS[app];
+	const names = [spec.file, ...("altFiles" in spec ? spec.altFiles : [])];
+	return applicationFolders()
+		.flatMap((folder) => names.map((name) => join(folder, name)))
 		.find((path) => existsSync(path));
+};
 
 export function desktopAppPath(app: DesktopApp): string | undefined {
 	const found = located[app]?.path;

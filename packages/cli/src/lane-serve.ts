@@ -4394,6 +4394,15 @@ export class LaneDispatcher {
 	private policyRaw?: string;
 	private organizationPolicy?: EffectiveRunnerPolicy;
 	private organizationPolicyError?: string;
+	private get isCoordinated(): boolean {
+		return (
+			this.options.coordinated ||
+			this.organizationPolicy?.policy.coordinated === true
+		);
+	}
+	private get effectiveRules(): string | undefined {
+		return this.options.rules ?? this.organizationPolicy?.policy.rules;
+	}
 	private lastPolicyError?: string;
 	private budgets: ExecutorBudgets = {};
 	private configuredProbes = cachedExecutorProbe<string>(probeExecutorVersion);
@@ -4632,7 +4641,7 @@ export class LaneDispatcher {
 			label: `runner rules version ${inherited.version}`,
 			runnerRulesVersion: inherited.version as number,
 		};
-		const name = this.options.rules;
+		const name = this.effectiveRules;
 		if (!name) {
 			recordDispatcherRules(this.directory, {});
 			return rules;
@@ -5003,7 +5012,7 @@ export class LaneDispatcher {
 							...(this.options.executor === "any-local"
 								? { executor: [...policyExecutors(this.policy), "any-local"] }
 								: {
-										executor: this.options.coordinated
+										executor: this.isCoordinated
 											? [this.options.executor, "any-local"]
 											: this.options.executor,
 									}),
@@ -5049,7 +5058,7 @@ export class LaneDispatcher {
 					!(record.pid && alive(record.pid)) &&
 					Date.now() >= (record.recheckAt ?? 0);
 				const excluded =
-					!item && this.options.coordinated
+					!item && this.isCoordinated
 						? (await readTarget(false).catch(() => undefined))?.data.find(
 								(row) => row.id === workItemId,
 							)
@@ -5069,7 +5078,7 @@ export class LaneDispatcher {
 											item,
 											[],
 											this.options.executor,
-											this.options.coordinated,
+											this.isCoordinated,
 											await this.runnerRepository(),
 										);
 				if (!item || skip) {
@@ -5547,7 +5556,7 @@ export class LaneDispatcher {
 							...(this.options.executor === "any-local"
 								? { executor: [...policyExecutors(this.policy), "any-local"] }
 								: {
-										executor: this.options.coordinated
+										executor: this.isCoordinated
 											? [this.options.executor, "any-local"]
 											: this.options.executor,
 									}),
@@ -5587,7 +5596,7 @@ export class LaneDispatcher {
 						item,
 						[],
 						this.options.executor,
-						this.options.coordinated,
+						this.isCoordinated,
 						await this.runnerRepository(),
 					);
 				let current = item;
@@ -5615,7 +5624,7 @@ export class LaneDispatcher {
 						current,
 						detail.comments ?? [],
 						this.options.executor,
-						this.options.coordinated,
+						this.isCoordinated,
 						await this.runnerRepository(),
 					);
 					if (reason) this.holdRecheck(heldKey);
@@ -6080,11 +6089,11 @@ export class LaneDispatcher {
 			waitingOnPerson: 0,
 			noCoordinator: 0,
 			other: 0,
-			complete: hasCapacity && !this.options.coordinated,
+			complete: hasCapacity && !this.isCoordinated,
 		};
 		if (
 			hasCapacity &&
-			this.options.coordinated &&
+			this.isCoordinated &&
 			Date.now() - this.coordinatorSample.at >= 60_000 &&
 			healthSource &&
 			!admissionPause
@@ -6127,7 +6136,7 @@ export class LaneDispatcher {
 							item,
 							[],
 							this.options.executor,
-							this.options.coordinated,
+							this.isCoordinated,
 							await this.runnerRepository(),
 						);
 						if (
@@ -6157,7 +6166,7 @@ export class LaneDispatcher {
 				this.log("idle-observation-unavailable", undefined, String(error));
 			}
 		}
-		if (hasCapacity && this.options.coordinated && this.coordinatorSample.at) {
+		if (hasCapacity && this.isCoordinated && this.coordinatorSample.at) {
 			idle.complete = this.coordinatorSample.complete;
 			idle.observedAt = new Date(this.coordinatorSample.at).toISOString();
 			for (const [id, skip] of this.coordinatorSample.skips) {
@@ -7077,7 +7086,7 @@ export class LaneDispatcher {
 		previous?: Receipt,
 	): Promise<boolean> {
 		if (
-			!this.options.coordinated ||
+			!this.isCoordinated ||
 			this.options.executor === "any-local" ||
 			assignedExecutor(item) !== "any-local"
 		)
@@ -7091,7 +7100,8 @@ export class LaneDispatcher {
 		);
 		const usable = duties.filter(
 			(duty) =>
-				duty.coordinated &&
+				(duty.coordinated ||
+					this.organizationPolicy?.policy.coordinated === true) &&
 				runnerOnMenu(duty, this.organizationPolicy) &&
 				duty.executor !== "any-local" &&
 				!this.unavailable.has(duty.executor) &&
@@ -8780,7 +8790,7 @@ export class LaneDispatcher {
 						item,
 						detail.comments ?? [],
 						this.options.executor,
-						this.options.coordinated,
+						this.isCoordinated,
 						await this.runnerRepository(),
 					));
 			if (reason) throw new Error(reason);

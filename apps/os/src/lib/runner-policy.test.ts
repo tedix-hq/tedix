@@ -14,6 +14,7 @@ import {
 	resolveProviderSummaries,
 	toggleDirectRunner,
 	updateClefDecisionSettings,
+	updateOrganizationSupervisionSettings,
 	updateTierProviderCell,
 } from "./runner-policy";
 
@@ -195,5 +196,29 @@ describe("runner-policy helpers", () => {
 			backoffUntil: "2026-12-03T00:00:00.000Z",
 			backoffKind: "budget",
 		});
+	});
+
+	it("updates and diffs shared machine supervision settings and OpenCode setup", () => {
+		const updated = updateOrganizationSupervisionSettings(
+			platformRunnerPolicy,
+			{
+				coordinated: true,
+				rules: "team-supervision-rules",
+			},
+		);
+		expect(updated.coordinated).toBe(true);
+		expect(updated.rules).toBe("team-supervision-rules");
+		expect(diffRunnerPolicies(platformRunnerPolicy, updated)).toEqual([
+			"Coordinated supervision across connected Macs: off → on",
+			"Supervision rules skill: none → team-supervision-rules",
+		]);
+
+		const cleared = updateOrganizationSupervisionSettings(updated, {
+			rules: "   ",
+		});
+		expect(cleared.rules).toBeUndefined();
+		expect(diffRunnerPolicies(updated, cleared)).toEqual([
+			"Cleared supervision rules skill (was team-supervision-rules)",
+		]);
 	});
 });

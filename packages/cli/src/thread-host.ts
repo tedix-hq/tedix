@@ -25,8 +25,26 @@ export interface ThreadHostStatus {
 	}>;
 }
 
+export interface ThreadHostSetupStatus {
+	host: "thread-host";
+	name: string;
+	found: boolean;
+	installed: boolean;
+	enabled?: boolean;
+	version?: string;
+	serverRunning: boolean;
+	account?: "signed-in" | "signed-out" | "unknown";
+	problem?: string;
+}
+
 export interface ThreadHostAdapter extends AgentAdapter {
 	probe(): Promise<ThreadHostStatus & AgentProbe>;
+	productName?: string;
+	settingsPath?(env?: NodeJS.ProcessEnv): string;
+	setup?(env?: NodeJS.ProcessEnv): { settingsPath: string; backup?: string };
+	remove?(env?: NodeJS.ProcessEnv): string[];
+	setupStatus?(env?: NodeJS.ProcessEnv): ThreadHostSetupStatus;
+	verifySetup?(): Promise<void>;
 }
 
 declare const __TEDIX_THREAD_HOST_MODULE__: string;

@@ -541,6 +541,90 @@ export function resolveAttemptPricing(
 	);
 }
 
+export const vaultSecretReferenceSchema = z
+	.string()
+	.trim()
+	.min(8)
+	.max(512)
+	.regex(
+		/^(?:op|pass):\/\/\S+$/,
+		"Use a password manager reference starting with op:// or pass://; raw keys are never stored in organization policy",
+	);
+
+const opencodeModelDefinitionSchema = z.strictObject({
+	id: z.string().trim().min(1).max(200).optional(),
+	name: z.string().trim().min(1).max(200).optional(),
+	family: z.string().trim().min(1).max(120).optional(),
+	reasoning: z.boolean().optional(),
+	temperature: z.boolean().optional(),
+	attachment: z.boolean().optional(),
+	tool_call: z.boolean().optional(),
+	modalities: z
+		.strictObject({
+			input: z.array(z.string().trim().min(1).max(40)).max(16).optional(),
+			output: z.array(z.string().trim().min(1).max(40)).max(16).optional(),
+		})
+		.optional(),
+	limit: z
+		.strictObject({
+			context: z.number().int().positive().optional(),
+			input: z.number().int().positive().optional(),
+			output: z.number().int().positive().optional(),
+		})
+		.optional(),
+	cost: z
+		.strictObject({
+			input: z.number().nonnegative().optional(),
+			output: z.number().nonnegative().optional(),
+			cache_read: z.number().nonnegative().optional(),
+			cache_write: z.number().nonnegative().optional(),
+		})
+		.optional(),
+});
+
+const opencodeProviderDefinitionSchema = z.strictObject({
+	npm: z.string().trim().min(1).max(200).optional(),
+	name: z.string().trim().min(1).max(120).optional(),
+	options: z
+		.record(
+			z
+				.string()
+				.trim()
+				.min(1)
+				.max(80)
+				.refine(
+					(key) =>
+						!/^(?:api[_-]?key|secret|token|password|authorization)$/i.test(key),
+					"Credentials belong in secretRefs, never in provider options",
+				),
+			z.union([z.string().max(512), z.number().finite(), z.boolean()]),
+		)
+		.optional(),
+	models: z
+		.record(z.string().trim().min(1).max(120), opencodeModelDefinitionSchema)
+		.optional(),
+});
+
+export const organizationOpencodeSetupSchema = z.strictObject({
+	providers: z
+		.record(z.string().trim().min(1).max(80), opencodeProviderDefinitionSchema)
+		.optional(),
+	secretRefs: z
+		.record(
+			z.string().trim().min(1).max(80),
+			z.strictObject({
+				apiKeyRef: vaultSecretReferenceSchema,
+				metadata: z
+					.record(z.string().trim().min(1).max(80), z.string().max(256))
+					.optional(),
+			}),
+		)
+		.optional(),
+});
+export type OrganizationOpencodeSetup = z.infer<
+	typeof organizationOpencodeSetupSchema
+>;
+
 export const runnerExecutorSchema = z.union([
 	executorSchema,
 	z.literal("any-local"),
@@ -560,6 +644,12 @@ export const organizationRunnerPolicySchema = z.strictObject({
 			(runners) => new Set(runners).size === runners.length,
 			"Duplicate runner",
 		),
+	/** When true, enrolled runners on connected machines share `any-local` tasks selected by routing. */
+	coordinated: z.boolean().optional(),
+	/** Organization supervision rules skill ID or slug loaded by runners unless overridden locally. */
+	rules: z.string().trim().min(1).max(120).optional(),
+	/** Non-secret OpenCode provider catalog and vault secret references synced onto connected machines. */
+	opencodeSetup: organizationOpencodeSetupSchema.optional(),
 });
 export type OrganizationRunnerPolicy = z.infer<
 	typeof organizationRunnerPolicySchema

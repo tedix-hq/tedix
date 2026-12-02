@@ -289,9 +289,11 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			}),
 		);
 	}
+	const threadHostTitle = now.setup.threadHostName || "Thread host";
 	for (const [app, id, name] of [
 		["claude", "claude", "Claude Code"],
 		["chatgpt", "codex", "ChatGPT"],
+		["thread-host", "thread-host", threadHostTitle],
 		["cursor", "cursor", "Cursor"],
 		["antigravity", "antigravity", "Antigravity"],
 		["devin", "devin", "Devin"],
@@ -316,6 +318,68 @@ function screenFor(id: StepId, now: PanelState): Screen {
 					`Open ${app === "claude" ? "Claude" : name}`,
 					"plain",
 					() => void tedixShell.open(`${app}-app`),
+				),
+			}),
+		);
+	}
+	for (const vault of (now.setup.vaults ?? []).filter((item) => item.found)) {
+		const stepKey = `vault:${vault.id}`;
+		const ran = now.setup.steps[stepKey];
+		rows.push(
+			row({
+				key: stepKey,
+				icon: "shield",
+				title: vault.name,
+				sub: vault.signedIn
+					? `Signed in${vault.account ? ` as ${vault.account}` : ""}. Shared team credentials are ready.`
+					: "Sign in through your browser so Tedix can load shared team credentials.",
+				control: vault.signedIn
+					? done("Connected")
+					: ran?.working && ran.address?.startsWith("https://")
+						? button("Open sign-in again", "plain", () =>
+								act("open-sign-in", stepKey),
+							)
+						: button("Sign in", "plain", () => act("vault-sign-in", vault.id)),
+				working: ran?.working,
+				failed: ran?.error,
+				details: ran?.details,
+				retry: ran?.error ? () => act("vault-sign-in", vault.id) : undefined,
+				cancel: ran?.working ? () => act("cancel", stepKey) : undefined,
+			}),
+		);
+	}
+	for (const [id, toolId, name, sub] of [
+		[
+			"thread-host",
+			"thread-host",
+			threadHostTitle,
+			"Run Claude, ChatGPT, OpenCode, Devin and Antigravity together in one app.",
+		],
+		[
+			"opencode",
+			"opencode",
+			"OpenCode",
+			"Coding agent with shared organization models and credentials.",
+		],
+	] as const) {
+		if (
+			rows.length === 0 ||
+			desktopApps[id] ||
+			now.setup.tools.some(
+				(tool) => tool.id === toolId && tool.found !== "absent",
+			)
+		)
+			continue;
+		rows.push(
+			row({
+				key: `install:${id}`,
+				icon: "window",
+				title: name,
+				sub,
+				control: button(
+					`Get ${name}`,
+					"plain",
+					() => void tedixShell.open(`install-${id}`),
 				),
 			}),
 		);
@@ -369,8 +433,10 @@ function screenFor(id: StepId, now: PanelState): Screen {
 					}),
 					...(
 						[
+							["thread-host", threadHostTitle],
 							["chatgpt", "ChatGPT"],
 							["claude", "Claude"],
+							["opencode", "OpenCode"],
 						] as const
 					).map(([id, name]) =>
 						row({

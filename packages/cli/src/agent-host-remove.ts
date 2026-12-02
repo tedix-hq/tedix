@@ -33,7 +33,8 @@ export type RemovableHost =
 	| "cursor"
 	| "antigravity"
 	| "devin"
-	| "opencode";
+	| "opencode"
+	| "thread-host";
 export const REMOVABLE_HOSTS: readonly RemovableHost[] = [
 	"codex",
 	"claude",
@@ -41,6 +42,7 @@ export const REMOVABLE_HOSTS: readonly RemovableHost[] = [
 	"antigravity",
 	"devin",
 	"opencode",
+	"thread-host",
 ];
 
 export type RemoveRunner = (
@@ -192,6 +194,7 @@ export function removeTedix(
 	if (host === "opencode") return removeFromOpencode(env);
 	if (host === "antigravity")
 		return removeAntigravity(env).map((path) => `removed Tedix from ${path}`);
+	if (host === "thread-host") return [];
 	if (host === "cursor") {
 		const changed = removeCursor(env);
 		return changed.length ? ["removed the Tedix MCP connection and hooks"] : [];

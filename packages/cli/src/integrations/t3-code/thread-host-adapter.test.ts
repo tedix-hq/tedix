@@ -16,6 +16,7 @@ import type { AgentSessionSnapshot } from "../../agent-adapter";
 import { loadThreadHost } from "../../thread-host";
 import {
 	extractT3RunTelemetry,
+	isCompatibleT3Version,
 	t3Headroom,
 	t3TurnResult,
 	type T3ThreadState,
@@ -54,6 +55,14 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 	expect(
 		t3TurnResult({ ...state, messages: state.messages.slice(0, 1) }, "run-2"),
 	).toMatchObject({ exit: 0 });
+	expect(isCompatibleT3Version("t3 v0.1.13")).toBe(true);
+	expect(isCompatibleT3Version("0.1.13")).toBe(true);
+	expect(isCompatibleT3Version("t3 v0.1.14")).toBe(true);
+	expect(isCompatibleT3Version("0.2.0")).toBe(true);
+	expect(isCompatibleT3Version("1.0.0")).toBe(true);
+	expect(isCompatibleT3Version("t3 v0.1.12")).toBe(false);
+	expect(isCompatibleT3Version("0.0.9")).toBe(false);
+	expect(isCompatibleT3Version("unknown")).toBe(false);
 });
 
 it("uses exhausted model-specific quota only for the matching model before reset", () => {

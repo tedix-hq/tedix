@@ -24,8 +24,29 @@ import {
 	type ThreadHostAdapter,
 	type ThreadHostTurnReceipt,
 } from "../../thread-host";
+import {
+	removeT3,
+	setupT3,
+	t3SettingsFile,
+	t3Status,
+	THREAD_HOST_PRODUCT_NAME,
+} from "./host-setup";
 
-const compatibility = "0.1.13";
+const minimumT3Version = "0.1.13";
+const minimumT3VersionParts = [0, 1, 13] as const;
+
+export function isCompatibleT3Version(raw: string): boolean {
+	const match = raw
+		.trim()
+		.match(/^(?:t3\s+v)?(\d+)\.(\d+)\.(\d+)(?:-[\w.]+)?$/);
+	if (!match) return false;
+	const parts = [Number(match[1]), Number(match[2]), Number(match[3])] as const;
+	for (let index = 0; index < 3; index++) {
+		if (parts[index]! > minimumT3VersionParts[index]!) return true;
+		if (parts[index]! < minimumT3VersionParts[index]!) return false;
+	}
+	return true;
+}
 const requestTimeout = 15_000;
 const readInterval = 5_000;
 const maxReadBackoff = 60_000;
@@ -67,8 +88,13 @@ function t3Selection(value: string | undefined, options?: Options) {
 }
 
 export function t3Command(env = process.env) {
-	const local = join(homedir(), ".local", "bin", "t3");
-	return env.T3CODE_CLI_PATH || (existsSync(local) ? local : "t3");
+	const home = homedir();
+	const t3Bin = join(env.T3CODE_HOME || join(home, ".t3"), "bin", "t3");
+	const local = join(home, ".local", "bin", "t3");
+	return (
+		env.T3CODE_CLI_PATH ||
+		(existsSync(t3Bin) ? t3Bin : existsSync(local) ? local : "t3")
+	);
 }
 
 async function t3Cli(args: string[], cwd?: string, input?: string) {
@@ -104,9 +130,9 @@ const transientT3Failure =
 
 async function resolveT3Endpoint() {
 	const version = await t3Cli(["--version"]);
-	if (version !== `t3 v${compatibility}`)
+	if (!isCompatibleT3Version(version))
 		throw new Error(
-			`T3 CLI ${compatibility} required (found ${version || "unknown"})`,
+			`T3 CLI ${minimumT3Version} or newer required (found ${version || "unknown"})`,
 		);
 	const root = process.env.T3CODE_HOME || join(homedir(), ".t3");
 	let runtime: { origin: string; serverVersion: string };
@@ -132,17 +158,19 @@ async function resolveT3Endpoint() {
 		!url.port
 	)
 		throw new Error("T3 must advertise a local loopback server");
-	if (runtime.serverVersion !== compatibility)
+	if (!isCompatibleT3Version(runtime.serverVersion))
 		throw new Error(
-			`T3 server ${compatibility} required (found ${runtime.serverVersion})`,
+			`T3 server ${minimumT3Version} or newer required (found ${runtime.serverVersion})`,
 		);
 	url.protocol = "ws:";
 	url.pathname = "/ws";
 	url.search = "?orchestrationProtocol=2";
-	return url;
+	return { url, version: runtime.serverVersion };
 }
 
-let endpointCache: { url: URL; at: number; key: string } | undefined;
+let endpointCache:
+	| { url: URL; version: string; at: number; key: string }
+	| undefined;
 
 /** The version check spawns the T3 CLI, so reuse a recent answer. */
 async function t3Endpoint() {
@@ -151,8 +179,10 @@ async function t3Endpoint() {
 		!endpointCache ||
 		endpointCache.key !== key ||
 		Date.now() - endpointCache.at > 60_000
-	)
-		endpointCache = { url: await resolveT3Endpoint(), at: Date.now(), key };
+	) {
+		const resolved = await resolveT3Endpoint();
+		endpointCache = { ...resolved, at: Date.now(), key };
+	}
 	return new URL(endpointCache.url);
 }
 
@@ -550,24 +580,26 @@ async function createT3LaneThread(
 	const selected = t3Selection(model, options);
 	const threadId = resume ?? setupId ?? randomUUID();
 	if (!resume) {
-		const shell = await t3Rpc(
-			endpoint,
-			"orchestration.subscribeShell",
-			{},
-			"snapshot",
-		);
-		const projects = z
-			.object({
-				snapshot: z.object({
-					projects: z.array(
-						z.object({
-							id,
-							workspaceRoot: z.string(),
-						}),
-					),
-				}),
-			})
-			.parse(shell).snapshot.projects;
+		const readProjects = async () => {
+			const shell = await t3Rpc(
+				endpoint,
+				"orchestration.subscribeShell",
+				{},
+				"snapshot",
+			);
+			return z
+				.object({
+					snapshot: z.object({
+						projects: z.array(
+							z.object({
+								id,
+								workspaceRoot: z.string(),
+							}),
+						),
+					}),
+				})
+				.parse(shell).snapshot.projects;
+		};
 		const git = await laneCommand(
 			"git",
 			["worktree", "list", "--porcelain", "-z"],
@@ -577,19 +609,25 @@ async function createT3LaneThread(
 				timeout: requestTimeout,
 			},
 		);
-		const checkouts = new Set(
-			git.stdout
-				.split("\0")
-				.filter((line) => line.startsWith("worktree "))
-				.map((line) => line.slice("worktree ".length))
-				.filter(existsSync)
-				.map((path) => realpathSync(path)),
-		);
-		const project = projects.find(
-			(row) =>
-				existsSync(row.workspaceRoot) &&
-				checkouts.has(realpathSync(row.workspaceRoot)),
-		);
+		const checkoutList = git.stdout
+			.split("\0")
+			.filter((line) => line.startsWith("worktree "))
+			.map((line) => line.slice("worktree ".length))
+			.filter(existsSync)
+			.map((path) => realpathSync(path));
+		const checkouts = new Set(checkoutList);
+		const findProject = (projects: Awaited<ReturnType<typeof readProjects>>) =>
+			projects.find(
+				(row) =>
+					existsSync(row.workspaceRoot) &&
+					checkouts.has(realpathSync(row.workspaceRoot)),
+			);
+		let project = findProject(await readProjects());
+		if (!project) {
+			const primaryRoot = checkoutList[0] ?? realpathSync(worktree);
+			await t3Cli(["project", "add", primaryRoot]).catch(() => undefined);
+			project = findProject(await readProjects());
+		}
 		if (!project)
 			throw new Error("Add this repository as a project in T3 Code");
 		await t3Rpc(
@@ -1091,6 +1129,30 @@ const adapter: ThreadHostAdapter = {
 			settings: {},
 		});
 	},
+	productName: THREAD_HOST_PRODUCT_NAME,
+	settingsPath: t3SettingsFile,
+	setup: setupT3,
+	remove: removeT3,
+	setupStatus: t3Status,
+	async verifySetup() {
+		const status = t3Status();
+		if (!status.installed || status.enabled === false)
+			throw new Error(
+				"Add Tedix to T3 Code first, then check the connection again.",
+			);
+		const probed = await probeT3();
+		const readyProviders = probed.providers.filter(
+			(provider) =>
+				provider.enabled &&
+				provider.installed &&
+				provider.status === "ready" &&
+				provider.auth?.status !== "unauthenticated",
+		);
+		if (!readyProviders.length)
+			throw new Error(
+				"Open T3 Code and finish setting up at least one agent on its Welcome or Providers screen, then check again.",
+			);
+	},
 };
 
 function t3Idle(thread: T3ThreadState["thread"]) {
@@ -1257,7 +1319,7 @@ function t3Session(
 		identity: {
 			provider: thread.providerInstanceId,
 			model: thread.model,
-			version: compatibility,
+			version: endpointCache?.version ?? minimumT3Version,
 			link: thread.link,
 		},
 		async isIdle() {

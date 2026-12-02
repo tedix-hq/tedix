@@ -243,8 +243,12 @@ async function hostStores(
 				: undefined;
 			if (store) stores.push(...namedStores(store, "mcpOAuth"));
 		}
-	} else if (host === "antigravity" || host === "cursor") {
-		// Cursor keeps MCP sign-ins inside the app; no documented file store.
+	} else if (
+		host === "antigravity" ||
+		host === "cursor" ||
+		host === "thread-host"
+	) {
+		// Cursor, Antigravity and the thread host keep MCP sign-ins inside their own stores.
 	} else if (host === "devin") {
 		const directory = join(data, "devin", "mcp", "oauth");
 		if (existsSync(directory))

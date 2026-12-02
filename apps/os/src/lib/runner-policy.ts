@@ -635,6 +635,25 @@ export function updateClefDecisionSettings(
 	return organizationRunnerPolicySchema.parse(cloned);
 }
 
+export function updateOrganizationSupervisionSettings(
+	policy: OrganizationRunnerPolicy,
+	next: {
+		coordinated?: boolean;
+		rules?: string | null;
+	},
+): OrganizationRunnerPolicy {
+	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
+	if (next.coordinated !== undefined) {
+		cloned.coordinated = next.coordinated;
+	}
+	if (next.rules !== undefined) {
+		const trimmed = next.rules?.trim() ?? "";
+		if (trimmed) cloned.rules = trimmed;
+		else delete cloned.rules;
+	}
+	return organizationRunnerPolicySchema.parse(cloned);
+}
+
 export interface TierFallbackRoute {
 	index: number;
 	executor: LocalExecutor;
@@ -816,6 +835,25 @@ export function diffRunnerPolicies(
 	for (const r of prevRunners) {
 		if (!nextRunners.has(r))
 			lines.push(`Disabled runner: ${formatProviderName(r)}`);
+	}
+
+	if (Boolean(previous.coordinated) !== Boolean(next.coordinated)) {
+		lines.push(
+			`Coordinated supervision across connected Macs: ${previous.coordinated ? "on" : "off"} → ${next.coordinated ? "on" : "off"}`,
+		);
+	}
+	if ((previous.rules ?? "") !== (next.rules ?? "")) {
+		lines.push(
+			next.rules
+				? `Supervision rules skill: ${previous.rules ?? "none"} → ${next.rules}`
+				: `Cleared supervision rules skill (was ${previous.rules})`,
+		);
+	}
+	if (
+		JSON.stringify(previous.opencodeSetup ?? null) !==
+		JSON.stringify(next.opencodeSetup ?? null)
+	) {
+		lines.push("Updated shared OpenCode providers and vault references");
 	}
 
 	// 4. Compare Work model pins

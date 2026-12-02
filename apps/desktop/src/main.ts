@@ -70,6 +70,7 @@ import {
 	setupState,
 } from "./setup";
 import { desktopAppPath } from "./harness-target";
+import { THREAD_HOST_DESKTOP_SPEC } from "./thread-host-target";
 import {
 	pluginAccounts,
 	preferredAccount,
@@ -131,6 +132,7 @@ function osOrigin(): string {
 const APP_LINKS = {
 	"claude-app": "claude",
 	"chatgpt-app": "chatgpt",
+	"thread-host-app": "thread-host",
 	"cursor-app": "cursor",
 	"antigravity-app": "antigravity",
 	"devin-app": "devin",
@@ -143,6 +145,8 @@ const PANEL_LINKS: Record<
 	"chatgpt-plugins": "https://chatgpt.com/plugins",
 	"install-chatgpt": "https://openai.com/chatgpt/desktop/",
 	"install-claude": "https://claude.com/download",
+	"install-thread-host": THREAD_HOST_DESKTOP_SPEC.downloadUrl,
+	"install-opencode": "https://opencode.ai",
 	"claude-connectors": "https://claude.ai/customize/connectors",
 	// Claude's own add-custom-connector dialog, filled in for Tedix.
 	"connect-claude":

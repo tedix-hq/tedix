@@ -11,8 +11,10 @@ import {
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { OrganizationOpencodeSetup } from "@tedix/api-contract/schemas/runner-policy";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { withFileLockSync } from "./local-file-lock";
+import { resolveVaultSecretReference } from "./vault-cli";
 
 /** The published plugin repository, the same source Claude Code and Codex install from. */
 const PLUGIN_ARCHIVE =
@@ -185,6 +187,124 @@ export async function setupOpencode(
 		renameSync(temporary, configPath);
 		return { configPath, ...(backup ? { backup } : {}) };
 	});
+}
+
+export function opencodeAuthFile(env = process.env): string {
+	return join(
+		env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
+		"opencode",
+		"auth.json",
+	);
+}
+
+/**
+ * Merges organization-supplied non-secret OpenCode provider definitions into
+ * opencode.json / opencode.jsonc while keeping existing user settings and comments.
+ */
+export function mergeOpencodeProviders(
+	text: string,
+	providers: NonNullable<OrganizationOpencodeSetup["providers"]>,
+	path = "opencode.json",
+): string {
+	const entries = Object.entries(providers);
+	if (!entries.length) return text;
+	let current = text.trim()
+		? text
+		: '{\n\t"$schema": "https://opencode.ai/config.json"\n}\n';
+	const parsed = parseConfig(current, path);
+	if (parsed.provider !== undefined && !isRecord(parsed.provider))
+		throw new Error(
+			`Expected "provider" to be an object in ${path}; file was not changed`,
+		);
+	const formattingOptions = {
+		insertSpaces: !current.includes("\n\t"),
+		tabSize: 2,
+	};
+	for (const [providerId, definition] of entries) {
+		current = applyEdits(
+			current,
+			modify(current, ["provider", providerId], definition, {
+				formattingOptions,
+			}),
+		);
+	}
+	return current;
+}
+
+/**
+ * Syncs the organization's shared OpenCode provider definitions and vault secret
+ * references onto this machine. Returns which providers and credentials updated.
+ */
+export function syncOpencodeOrganizationSetup(
+	setup: OrganizationOpencodeSetup | undefined,
+	env = process.env,
+	resolveSecret: (
+		ref: string,
+		env?: NodeJS.ProcessEnv,
+	) => string = resolveVaultSecretReference,
+): { providersUpdated: string[]; credentialsSynced: string[] } {
+	const providersUpdated: string[] = [];
+	const credentialsSynced: string[] = [];
+	if (!setup) return { providersUpdated, credentialsSynced };
+
+	if (setup.providers && Object.keys(setup.providers).length > 0) {
+		const directory = opencodeConfigDirectory(env);
+		mkdirSync(directory, { recursive: true, mode: 0o700 });
+		withFileLockSync(join(directory, ".tedix-setup.lock"), () => {
+			const configPath = opencodeConfigFile(env);
+			const text = existsSync(configPath)
+				? readFileSync(configPath, "utf8")
+				: "";
+			const next = mergeOpencodeProviders(text, setup.providers!, configPath);
+			if (next !== text) {
+				if (text) {
+					const backup = `${configPath}.bak-tedix-${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`;
+					copyFileSync(configPath, backup);
+				}
+				const temporary = `${configPath}.${process.pid}.tmp`;
+				writeFileSync(temporary, next, { mode: 0o600 });
+				renameSync(temporary, configPath);
+			}
+			providersUpdated.push(...Object.keys(setup.providers!));
+		});
+	}
+
+	if (setup.secretRefs && Object.keys(setup.secretRefs).length > 0) {
+		const resolved = new Map<
+			string,
+			{ key: string; metadata?: Record<string, string> }
+		>();
+		for (const [providerId, entry] of Object.entries(setup.secretRefs)) {
+			resolved.set(providerId, {
+				key: resolveSecret(entry.apiKeyRef, env),
+				...(entry.metadata ? { metadata: entry.metadata } : {}),
+			});
+		}
+		const authPath = opencodeAuthFile(env);
+		const authDir = dirname(authPath);
+		mkdirSync(authDir, { recursive: true, mode: 0o700 });
+		withFileLockSync(join(authDir, ".tedix-auth.lock"), () => {
+			const existing = existsSync(authPath)
+				? parseConfig(readFileSync(authPath, "utf8"), authPath)
+				: {};
+			const next: Record<string, unknown> = { ...existing };
+			for (const [providerId, value] of resolved) {
+				next[providerId] = {
+					type: "api",
+					key: value.key,
+					...(value.metadata ? { metadata: value.metadata } : {}),
+				};
+				credentialsSynced.push(providerId);
+			}
+			const temporary = `${authPath}.${process.pid}.tmp`;
+			writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, {
+				mode: 0o600,
+			});
+			renameSync(temporary, authPath);
+		});
+	}
+
+	return { providersUpdated, credentialsSynced };
 }
 
 export interface OpencodeStatus {

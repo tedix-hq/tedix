@@ -6,15 +6,19 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { organizationOpencodeSetupSchema } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	mergeOpencodeConfig,
+	opencodeAuthFile,
 	opencodePluginEntry,
 	opencodeStatus,
 	setupOpencode,
+	syncOpencodeOrganizationSetup,
 } from "./opencode-config";
 
 const ENTRY = "/data/tedix/plugins/opencode/.opencode-plugin";
@@ -115,5 +119,78 @@ describe("setupOpencode", () => {
 		).rejects.toThrow("nothing was changed");
 		expect(existsSync(join(opencodePluginEntry(env), "index.js"))).toBe(true);
 		expect(readFileSync(settings, "utf8")).toBe(before);
+	});
+
+	it("syncs organization providers and vault secret references while rejecting raw credentials in policy", () => {
+		expect(() =>
+			organizationOpencodeSetupSchema.parse({
+				providers: {
+					azure: { options: { apiKey: "literal-value-rejected" } },
+				},
+			}),
+		).toThrow();
+		expect(() =>
+			organizationOpencodeSetupSchema.parse({
+				secretRefs: {
+					azure: { apiKeyRef: "plain-text-not-a-vault-ref" },
+				},
+			}),
+		).toThrow();
+
+		const root = mkdtempSync(join(tmpdir(), "tedix-opencode-sync-"));
+		roots.push(root);
+		const env = {
+			XDG_CONFIG_HOME: join(root, "config"),
+			XDG_DATA_HOME: join(root, "data"),
+			TEDIX_CONFIG_DIR: join(root, "tedix"),
+			PATH: "",
+		} as NodeJS.ProcessEnv;
+		const directory = join(env.XDG_CONFIG_HOME!, "opencode");
+		mkdirSync(directory, { recursive: true });
+		writeFileSync(
+			join(directory, "opencode.jsonc"),
+			'{\n  // keep comment\n  "model": "example/alpha"\n}\n',
+		);
+
+		const setup = organizationOpencodeSetupSchema.parse({
+			providers: {
+				azure: {
+					options: { resourceName: "fictional-resource" },
+					models: {
+						"fictional-fast": {
+							name: "Fictional Fast",
+							reasoning: true,
+						},
+					},
+				},
+			},
+			secretRefs: {
+				azure: {
+					apiKeyRef: "op://Shared/ExampleAzure/credential",
+				},
+			},
+		});
+
+		const synced = syncOpencodeOrganizationSetup(
+			setup,
+			env,
+			(ref) => `resolved:${ref}`,
+		);
+		expect(synced).toEqual({
+			providersUpdated: ["azure"],
+			credentialsSynced: ["azure"],
+		});
+
+		const configText = readFileSync(join(directory, "opencode.jsonc"), "utf8");
+		expect(configText).toContain("// keep comment");
+		expect(configText).toContain('"fictional-resource"');
+		const authPath = opencodeAuthFile(env);
+		expect(JSON.parse(readFileSync(authPath, "utf8"))).toEqual({
+			azure: {
+				type: "api",
+				key: "resolved:op://Shared/ExampleAzure/credential",
+			},
+		});
+		expect(statSync(authPath).mode & 0o777).toBe(0o600);
 	});
 });
