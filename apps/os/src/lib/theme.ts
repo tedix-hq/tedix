@@ -5,10 +5,10 @@
  *
  * Three-state preference (system → light → dark) persisted to localStorage.
  * The resolved mode is applied through the shared Kumo appearance contract:
- * `data-theme="tedix"` (static token projection), `data-mode` (Kumo's own
- * styles key on it), and the supported `.dark` compatibility class (drives
- * Tailwind `dark:` variants and the `.dark` token block). `index.html` inlines
- * a pre-paint mirror of `applyResolvedMode` so first paint never flashes.
+ * `data-theme="tedix"` (static token projection) and `data-mode` (drives
+ * Kumo's styles and the `[data-mode="dark"]` token block). `index.html`
+ * inlines a pre-paint mirror of `applyResolvedMode` so first paint never
+ * flashes.
  */
 
 import { useCallback, useSyncExternalStore } from "react";
@@ -54,7 +54,6 @@ function applyResolvedMode(mode: OsThemeMode): void {
 	const root = document.documentElement;
 	root.dataset.theme = "tedix";
 	root.dataset.mode = mode;
-	root.classList.toggle("dark", mode === "dark");
 	applyOrganizationTheme(mode);
 }
 
@@ -159,7 +158,6 @@ function applyGuestMode(mode: OsThemeMode): void {
 	const root = document.documentElement;
 	root.dataset.theme = "tedix";
 	root.dataset.mode = mode;
-	root.classList.toggle("dark", mode === "dark");
 	hydrateCachedOrganizationTheme(mode);
 }
 
@@ -194,7 +192,7 @@ export function setGuestThemeOverride(mode: OsThemeMode | null): void {
  * follow the device rather than a member's saved choice, unless the visitor
  * explicitly toggled light/dark in this tab. `applyTedixOsTheme` already
  * wrote the cached organization palette for the saved mode, so the palette is
- * written again for the visitor's mode: a dark `.dark` class over a light
+ * written again for the visitor's mode: a `[data-mode="dark"]` attribute over a light
  * palette resolves every `light-dark()` to its dark branch and renders a
  * document's ink in the paper's colour.
  */

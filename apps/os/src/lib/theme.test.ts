@@ -22,10 +22,10 @@ afterEach(() => {
 });
 
 describe("OS theme contract", () => {
-	it("keeps data-mode and the supported dark variant in sync", () => {
+	it("switches dark mode on data-mode only without setting .dark", () => {
 		setThemePreference("dark");
 		expect(document.documentElement.dataset.mode).toBe("dark");
-		expect(document.documentElement.classList.contains("dark")).toBe(true);
+		expect(document.documentElement.classList.contains("dark")).toBe(false);
 
 		setThemePreference("light");
 		expect(document.documentElement.dataset.mode).toBe("light");
@@ -56,7 +56,8 @@ describe("OS theme contract", () => {
 
 		const stop = followDeviceTheme();
 		const root = document.documentElement;
-		expect(root.classList.contains("dark")).toBe(true);
+		expect(root.dataset.mode).toBe("dark");
+		expect(root.classList.contains("dark")).toBe(false);
 		expect(root.style.getPropertyValue("--background")).toBe("#030303");
 		expect(root.style.getPropertyValue("color-scheme")).toBe("dark");
 		stop();
@@ -90,7 +91,7 @@ describe("OS theme contract", () => {
 		setWorkspaceGadgetThemeOverride("ws-1", "light");
 		expect(resolveWorkspaceGadgetThemeMode("ws-1")).toBe("light");
 		expect(document.documentElement.dataset.mode).toBe("dark");
-		expect(document.documentElement.classList.contains("dark")).toBe(true);
+		expect(document.documentElement.classList.contains("dark")).toBe(false);
 		expect(localStorage.getItem("tedix-os-theme")).toBe("dark");
 	});
 });

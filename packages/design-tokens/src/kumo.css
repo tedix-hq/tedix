@@ -525,7 +525,6 @@
 	color-scheme: light;
 }
 
-.dark,
 [data-mode="dark"] {
 	color-scheme: dark;
 }

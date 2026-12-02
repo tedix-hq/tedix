@@ -55,7 +55,7 @@ stylesheet; only the palette variables themselves remain app-owned.
 
 The `.feed-deck` scope owns the cool paper, yellow light, proposal type scale,
 spacing, elevation and motion tokens used by the Activity and Decisions apps. Its dark
-variant follows the OS `.dark` class. It does not change the shell palette.
+variant follows the OS `[data-mode="dark"]` attribute. It does not change the shell palette.
 
 ## Related
 

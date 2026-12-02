@@ -11,7 +11,6 @@ import { WORK_COUNT_DEFINITIONS } from "../src/lib/work-counts";
 import "../src/styles.css";
 
 const dark = new URLSearchParams(location.search).get("theme") === "dark";
-document.documentElement.classList.toggle("dark", dark);
 document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 const longText =

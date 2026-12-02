@@ -21,7 +21,7 @@ try {
 	await page.goto(`${server.origin}${approvalChat}`);
 	const approval = page.locator('[data-slot="chat-write-approval"]');
 	await approval.waitFor();
-	await page.evaluate(() => document.documentElement.classList.add("dark"));
+	await page.evaluate(() => (document.documentElement.dataset.mode = "dark"));
 	assert.match(
 		await approval.innerText(),
 		/^Create sheet “Opportunities - final format”/,
@@ -65,7 +65,7 @@ try {
 	await page.goto(`${server.origin}${failureChat}`);
 	const failure = page.locator('[data-slot="chat-write-failure"]');
 	await failure.waitFor();
-	await page.evaluate(() => document.documentElement.classList.add("dark"));
+	await page.evaluate(() => (document.documentElement.dataset.mode = "dark"));
 	const text = await failure.innerText();
 	assert.equal(
 		await failure.locator("p").innerText(),

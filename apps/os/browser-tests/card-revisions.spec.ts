@@ -224,7 +224,7 @@ try {
 			});
 			await page.goto(`${origin}/browser-tests/card-revisions.html`);
 			await page.evaluate((mode) => {
-				document.documentElement.classList.toggle("dark", mode === "dark");
+				document.documentElement.dataset.mode = mode;
 				document.documentElement.dataset.theme = mode;
 			}, theme);
 			await page
@@ -520,7 +520,7 @@ try {
 			assert.equal(revisions.at(-1)!.cause, "human_edit");
 			if (screenshotDirectory) {
 				await page.evaluate((mode) => {
-					document.documentElement.classList.toggle("dark", mode === "dark");
+					document.documentElement.dataset.mode = mode;
 					document.documentElement.dataset.theme = mode;
 				}, theme);
 				await page.screenshot({

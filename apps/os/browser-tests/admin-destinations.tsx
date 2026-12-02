@@ -5,7 +5,6 @@ import { Collection, Page, PageSection } from "../src/components/kumo/page";
 import "../src/styles.css";
 
 const dark = new URLSearchParams(location.search).get("theme") === "dark";
-document.documentElement.classList.toggle("dark", dark);
 document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 

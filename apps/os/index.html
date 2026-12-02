@@ -89,7 +89,6 @@
 								: "light";
 					d.dataset.theme = "tedix";
 					d.dataset.mode = m;
-					d.classList.toggle("dark", m === "dark");
 					var raw = localStorage.getItem("tedix-os-organization-theme");
 					if (raw) {
 						var cached = JSON.parse(raw);

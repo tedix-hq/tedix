@@ -20,7 +20,6 @@ import { skillRunsQueryOptions } from "../src/lib/os-query-options";
 import "../src/styles.css";
 
 const dark = new URLSearchParams(location.search).get("theme") === "dark";
-document.documentElement.classList.toggle("dark", dark);
 document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 setOsFormattingPreferences({ locale: "en-US", timezone: "America/New_York" });

@@ -18,7 +18,7 @@ try {
 		});
 		await page.addInitScript((mode) => {
 			document.addEventListener("DOMContentLoaded", () => {
-				document.documentElement.classList.toggle("dark", mode === "dark");
+				document.documentElement.dataset.mode = mode;
 			});
 		}, theme);
 		await page.goto(

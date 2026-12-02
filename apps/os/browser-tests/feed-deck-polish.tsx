@@ -43,7 +43,7 @@ import {
 
 const params = new URLSearchParams(location.search);
 const dark = params.get("theme") === "dark";
-document.documentElement.classList.toggle("dark", dark);
+document.documentElement.dataset.mode = dark ? "dark" : "light";
 const palette = { ...DEFAULT_ORGANIZATION_OS_THEME[dark ? "dark" : "light"] };
 if (params.get("palette") === "blue")
 	palette.accent = dark ? "#60a5fa" : "#2563eb";

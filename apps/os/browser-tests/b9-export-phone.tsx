@@ -8,7 +8,6 @@ const mode =
 	new URLSearchParams(location.search).get("theme") === "dark"
 		? "dark"
 		: "light";
-document.documentElement.classList.toggle("dark", mode === "dark");
 document.documentElement.dataset.mode = mode;
 document.documentElement.dataset.theme = "tedix";
 const client = new QueryClient({

@@ -302,9 +302,10 @@ async function runCase(browser: Browser, c: Case) {
 		const actual = await page.evaluate(() => ({
 			width: innerWidth,
 			height: innerHeight,
-			scheme: document.documentElement.classList.contains("dark")
-				? "dark"
-				: getComputedStyle(document.body).colorScheme,
+			scheme:
+				document.documentElement.dataset.mode === "dark"
+					? "dark"
+					: getComputedStyle(document.body).colorScheme,
 		}));
 		assert.equal(actual.width, width, `${label} viewport width`);
 		assert.equal(actual.height, height, `${label} viewport height`);

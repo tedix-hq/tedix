@@ -54,7 +54,7 @@ function DesktopSignInPage() {
 	const code = useMutation({ mutationFn: requestCode });
 
 	return (
-		<main className="flex min-h-dvh items-center justify-center bg-background px-5 py-8">
+		<main className="flex min-h-dvh items-center justify-center bg-kumo-canvas px-5 py-8">
 			<div className="grid w-full max-w-sm justify-items-center gap-4 text-center [overflow-wrap:anywhere]">
 				<Text as="h1" role="title" weight="semibold">
 					Sign in to the Tedix app

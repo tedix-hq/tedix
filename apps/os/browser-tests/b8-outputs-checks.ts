@@ -41,7 +41,7 @@ async function inspect(
 		),
 		theme: document.documentElement.dataset.theme,
 		mode: document.documentElement.dataset.mode,
-		dark: document.documentElement.classList.contains("dark"),
+		dark: document.documentElement.dataset.mode === "dark",
 		coarse: matchMedia("(pointer: coarse)").matches,
 		focus:
 			document.activeElement instanceof HTMLElement

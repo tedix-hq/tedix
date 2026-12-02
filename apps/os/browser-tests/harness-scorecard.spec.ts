@@ -16,7 +16,6 @@ try {
 	try {
 		await page.goto(`${server.origin}/work?view=feed`);
 		await page.evaluate((theme) => {
-			document.documentElement.classList.toggle("dark", theme === "dark");
 			document.documentElement.dataset.mode = theme;
 		}, theme);
 		const trigger = page.getByRole("button", { name: /Agent scorecard/ });

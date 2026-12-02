@@ -10,7 +10,7 @@ import { Button } from "../src/components/kumo/button";
 import "../src/styles.css";
 
 const query = new URLSearchParams(location.search);
-document.documentElement.classList.toggle("dark", query.has("dark"));
+document.documentElement.dataset.mode = query.has("dark") ? "dark" : "light";
 const source =
 	"Source invocation: create_work_item with actor_scope=user and expected_revision=3. This only saves a task for you to check the profile and send the draft manually. Nothing is sent.";
 const presentation = {

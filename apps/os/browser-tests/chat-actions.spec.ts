@@ -55,10 +55,9 @@ try {
 		const page = await context.newPage();
 		await page.goto(`${origin}${chat}`);
 		await page.getByText("Two of the four flagged", { exact: false }).waitFor();
-		await page.evaluate(
-			(dark) => document.documentElement.classList.toggle("dark", dark),
-			theme === "dark",
-		);
+		await page.evaluate((dark) => {
+			document.documentElement.dataset.mode = dark ? "dark" : "light";
+		}, theme === "dark");
 		assert.equal(
 			await page.evaluate(
 				() => document.documentElement.scrollWidth <= innerWidth,

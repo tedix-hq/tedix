@@ -32,7 +32,7 @@ const unread = params.has("unread");
 const workspaceId = params.has("workspace")
 	? "00000030-0000-4000-8000-000000000001"
 	: null;
-document.documentElement.classList.toggle("dark", dark);
+document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
 const now = Date.now();

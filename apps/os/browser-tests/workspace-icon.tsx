@@ -14,7 +14,7 @@ const WORKSPACE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 const params = new URLSearchParams(location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
-document.documentElement.classList.toggle("dark", theme === "dark");
+document.documentElement.dataset.mode = theme;
 document.documentElement.style.colorScheme = theme;
 const client = new QueryClient({
 	defaultOptions: {

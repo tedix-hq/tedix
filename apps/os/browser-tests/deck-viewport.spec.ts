@@ -20,7 +20,7 @@ try {
 		await page.evaluate(() => document.fonts.ready);
 		// Simulate a published organization accent, which must win in both modes.
 		await page.evaluate((mode) => {
-			document.documentElement.classList.toggle("dark", mode === "dark");
+			document.documentElement.dataset.mode = mode;
 			document.documentElement.style.setProperty("--primary", "#2463eb");
 			document.documentElement.style.setProperty(
 				"--card",
@@ -242,8 +242,7 @@ try {
 		await page.locator("[data-decision-actions]").waitFor();
 		await page.evaluate(() => document.fonts.ready);
 		await page.evaluate(
-			(mode) =>
-				document.documentElement.classList.toggle("dark", mode === "dark"),
+			(mode) => (document.documentElement.dataset.mode = mode),
 			mode,
 		);
 		const layout = await page.evaluate(() => ({
@@ -278,7 +277,7 @@ try {
 		await page.goto(`${origin}/browser-tests/deck-viewport.html`);
 		await page.locator("[data-decision-actions]").waitFor();
 		await page.evaluate((colorScheme) => {
-			document.documentElement.classList.toggle("dark", colorScheme === "dark");
+			document.documentElement.dataset.mode = colorScheme;
 			const card = document.querySelector<HTMLElement>(".fd-card")!;
 			const title = card.querySelector<HTMLElement>(
 				'[data-slot="card-title"]',
@@ -352,7 +351,7 @@ try {
 	await page.goto(`${origin}/work?view=deck`);
 	await page.locator(".fd-deck-current .fd-card").waitFor();
 	await page.evaluate(() => {
-		document.documentElement.classList.add("dark");
+		document.documentElement.dataset.mode = "dark";
 		const pageEl = document.querySelector<HTMLElement>('[data-slot="page"]')!;
 		const spacer = document.createElement("div");
 		spacer.style.height = "280px";

@@ -18,7 +18,7 @@ import "../src/styles.css";
 // and finished, folded to one summary line.
 const params = new URLSearchParams(location.search);
 const dark = params.get("theme") === "dark";
-document.documentElement.classList.toggle("dark", dark);
+document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
 const now = Date.now();

@@ -54,10 +54,7 @@ export function readAppRuntimeTheme(
 	root: HTMLElement = document.documentElement,
 	modeOverride?: "light" | "dark",
 ): AppRuntimeTheme {
-	const rootMode =
-		root.dataset.mode === "dark" || root.classList.contains("dark")
-			? "dark"
-			: "light";
+	const rootMode = root.dataset.mode === "dark" ? "dark" : "light";
 	const mode = modeOverride ?? rootMode;
 	const scope = mode === rootMode ? root : document.createElement("div");
 	if (scope !== root) {
@@ -65,7 +62,6 @@ export function readAppRuntimeTheme(
 		scope.dataset.theme = root.dataset.theme ?? "tedix";
 		scope.dataset.mode = mode;
 		if (root.dataset.contrast) scope.dataset.contrast = root.dataset.contrast;
-		if (mode === "dark") scope.classList.add("dark");
 		const tenant = organizationThemeVariablesForMode(mode);
 		if (tenant) {
 			for (const [property, value] of Object.entries(tenant.variables))
@@ -137,13 +133,7 @@ export function watchAppRuntimeTheme(listener: () => void): () => void {
 	});
 	observer.observe(document.documentElement, {
 		attributes: true,
-		attributeFilter: [
-			"class",
-			"style",
-			"data-mode",
-			"data-theme",
-			"data-motion",
-		],
+		attributeFilter: ["style", "data-mode", "data-theme", "data-motion"],
 	});
 	return () => {
 		cancelAnimationFrame(frame);
@@ -203,6 +193,7 @@ export const APP_RUNTIME_COLOR_SCHEME_SCRIPT = `(function(){
 	function syncSheets(){
 		var root=document.documentElement;
 		root.dataset.mode=currentMode;
+		// Tenant apps may use Tailwind's class-based dark: variant; OS itself keys on data-mode only.
 		root.classList.toggle("dark",currentMode==="dark");
 		var sheets=document.styleSheets;
 		for(var i=0;i<sheets.length;i++){

@@ -192,7 +192,6 @@
 	--accent-bluetron: #2a6dfb;
 }
 
-.dark,
 [data-mode="dark"] {
 	/*
 	 * Dark surface ladder:
@@ -227,30 +226,6 @@
 }
 
 @theme inline {
-	--color-background: var(--background);
-	--color-foreground: var(--foreground);
-	--color-background-lighter: var(--background-lighter);
-	--color-background-base: var(--background-base);
-	--color-ring: var(--ring);
-	--color-input: var(--input);
-	--color-border: var(--border);
-	--color-destructive: var(--destructive);
-	--color-accent-foreground: var(--accent-foreground);
-	--color-accent: var(--accent);
-	--color-muted-foreground: var(--muted-foreground);
-	--color-muted: var(--muted);
-	--color-secondary-foreground: var(--secondary-foreground);
-	--color-secondary: var(--secondary);
-	--color-primary-foreground: var(--primary-foreground);
-	--color-primary: var(--primary);
-	--color-popover-foreground: var(--popover-foreground);
-	--color-popover: var(--popover);
-	--color-card-foreground: var(--card-foreground);
-	--color-card: var(--card);
-	--color-accent-forest: var(--accent-forest);
-	--color-accent-honey: var(--accent-honey);
-	--color-accent-amethyst: var(--accent-amethyst);
-	--color-accent-bluetron: var(--accent-bluetron);
 	--radius-sm: calc(var(--radius) - 4px);
 	--radius-md: calc(var(--radius) - 2px);
 	--radius-lg: var(--radius);
@@ -260,10 +235,10 @@
 
 @layer base {
 	* {
-		@apply border-border outline-ring/50;
+		@apply border-kumo-hairline outline-kumo-focus/50;
 	}
 	body {
-		@apply bg-background text-foreground;
+		@apply bg-kumo-canvas text-kumo-default;
 	}
 }
 

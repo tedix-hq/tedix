@@ -10,7 +10,7 @@ import "../src/styles.css";
  * makes the first save fail the way a newer Work comment does.
  */
 const query = new URLSearchParams(location.search);
-document.documentElement.classList.toggle("dark", query.has("dark"));
+document.documentElement.dataset.mode = query.has("dark") ? "dark" : "light";
 const now = new Date();
 const due = new Date(now.getTime() - 3 * 86_400_000).toISOString();
 const source = [

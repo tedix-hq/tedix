@@ -138,7 +138,7 @@ async function geometry(page: Page, receipt: Receipt, phone: boolean) {
 		scroll: document.documentElement.scrollWidth,
 		body: document.body.scrollWidth,
 		mode: document.documentElement.dataset.mode,
-		dark: document.documentElement.classList.contains("dark"),
+		dark: document.documentElement.dataset.mode === "dark",
 	}));
 	receipt.measurements.push(dimensions);
 	assert.equal(dimensions.width, page.viewportSize()!.width);
@@ -333,7 +333,7 @@ try {
 					await page
 						.locator("html")
 						.evaluate((node) => node.classList.contains("dark")),
-					theme === "dark",
+					false,
 				);
 				if (scenario === "recovery") {
 					await shown(memory(page).locator('[data-slot="skeleton"]').first());

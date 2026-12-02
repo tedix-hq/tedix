@@ -50,7 +50,6 @@ try {
 			.getByText("Reply saved; delivery is unconfirmed", { exact: true })
 			.waitFor();
 		await page.evaluate((theme) => {
-			document.documentElement.classList.toggle("dark", theme === "dark");
 			document.documentElement.dataset.mode = theme;
 			document.documentElement.style.colorScheme = theme;
 		}, theme);

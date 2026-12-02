@@ -13,7 +13,6 @@ import "../src/components/output-detail.css";
 import "../src/components/canvas-page.css";
 
 const theme = new URLSearchParams(location.search).get("theme") ?? "light";
-document.documentElement.classList.toggle("dark", theme === "dark");
 document.documentElement.dataset.mode = theme;
 document.documentElement.dataset.theme = "tedix";
 

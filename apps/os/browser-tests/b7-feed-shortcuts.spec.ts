@@ -205,7 +205,7 @@ try {
 		);
 		const geometry = await page.evaluate(() => ({
 			viewport: { width: innerWidth, height: innerHeight },
-			dark: document.documentElement.classList.contains("dark"),
+			dark: document.documentElement.dataset.mode === "dark",
 			colorScheme: getComputedStyle(document.documentElement).colorScheme,
 			overflow: document.documentElement.scrollWidth > innerWidth,
 			focus: document.activeElement?.getAttribute("data-focus-row"),

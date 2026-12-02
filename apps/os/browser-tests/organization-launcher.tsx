@@ -4,7 +4,7 @@ import { OrganizationLauncherContent } from "../src/account/organization-launche
 import "../src/styles.css";
 
 const dark = new URLSearchParams(location.search).get("theme") === "dark";
-document.documentElement.classList.toggle("dark", dark);
+document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
 const workspaces = buildLauncherWorkspacesFromDirectory(

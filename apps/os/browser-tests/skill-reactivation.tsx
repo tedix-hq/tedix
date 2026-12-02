@@ -12,7 +12,7 @@ import { SkillDetailLayout } from "../src/components/skill-detail-layout";
 import "../src/styles.css";
 
 const dark = new URLSearchParams(location.search).get("theme") === "dark";
-document.documentElement.classList.toggle("dark", dark);
+document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 const client = new QueryClient({
 	defaultOptions: {

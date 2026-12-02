@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 /*
  * Static WCAG gate for the Kumo token bridge. `kumo.css` and `feed-deck.css`
  * project the untenanted OS palette (`apps/os/src/styles.css`, :root light /
- * `.dark`) into semantic text and surface roles through var(), light-dark()
+ * `[data-mode="dark"]`) into semantic text and surface roles through var(), light-dark()
  * and color-mix() chains, so this test resolves each chain the way the
  * browser does and asserts the shipped pairs meet WCAG AA.
  */
@@ -83,7 +83,7 @@ function buildScopes(): Record<Mode, Map<string, string>> {
 		const selectors = declaration.selector.split(",").map((s) => s.trim());
 		if (selectors.includes(":root"))
 			light.set(declaration.name, declaration.value);
-		if (selectors.includes(".dark") || selectors.includes('[data-mode="dark"]'))
+		if (selectors.includes('[data-mode="dark"]'))
 			darkOnly.set(declaration.name, declaration.value);
 	}
 	/* The dark palette overrides only the tokens it restates. */

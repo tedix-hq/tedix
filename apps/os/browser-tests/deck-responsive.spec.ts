@@ -26,7 +26,7 @@ try {
 		await page.evaluate(() => document.fonts.ready);
 		await page.evaluate(
 			([mode, pad]) => {
-				document.documentElement.classList.toggle("dark", mode === "dark");
+				document.documentElement.dataset.mode = mode;
 				if (pad)
 					document.head.insertAdjacentHTML(
 						"beforeend",

@@ -639,7 +639,7 @@ export function ConnectionsPanel({
 				<Button
 					size="sm"
 					variant="ghost"
-					className="text-destructive hover:text-destructive"
+					className="text-kumo-danger hover:text-kumo-danger"
 					disabled={
 						!canManage ||
 						(disconnectMutation.isPending &&

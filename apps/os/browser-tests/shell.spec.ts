@@ -80,7 +80,6 @@ await runShellSpec(
 			await page.goto(`${origin}/team`);
 			await rail(page).waitFor();
 			await page.evaluate((value) => {
-				document.documentElement.classList.toggle("dark", value === "dark");
 				document.documentElement.dataset.theme = "tedix";
 				document.documentElement.dataset.mode = value;
 			}, theme);

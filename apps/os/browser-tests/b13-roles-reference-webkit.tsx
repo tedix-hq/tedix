@@ -8,7 +8,6 @@ import "../src/styles.css";
 // Mounts the real Roles reference components against the canonical role and
 // scope metadata they import; no API, router or fixture data is involved.
 const dark = new URLSearchParams(location.search).get("theme") === "dark";
-document.documentElement.classList.toggle("dark", dark);
 document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 

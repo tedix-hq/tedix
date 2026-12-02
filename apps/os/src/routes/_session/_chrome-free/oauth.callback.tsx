@@ -196,7 +196,7 @@ function OAuthCallbackPage() {
 
 	if (failure) {
 		return (
-			<main className="flex min-h-dvh items-center justify-center bg-background p-4">
+			<main className="flex min-h-dvh items-center justify-center bg-kumo-canvas p-4">
 				<div
 					role="alert"
 					className="w-full max-w-md space-y-3 px-6 text-center"
@@ -224,7 +224,7 @@ function OAuthCallbackPage() {
 	}
 
 	return (
-		<main className="flex min-h-dvh items-center justify-center bg-background p-4">
+		<main className="flex min-h-dvh items-center justify-center bg-kumo-canvas p-4">
 			<div role="status" className="w-full max-w-md space-y-3 text-center">
 				<CheckCircle
 					className="mx-auto h-12 w-12 text-kumo-success"

@@ -96,7 +96,6 @@ try {
 			const ratios = await page.evaluate(
 				({ dark, palette }) => {
 					const root = document.documentElement;
-					root.classList.toggle("dark", dark);
 					root.dataset.mode = dark ? "dark" : "light";
 					root.dataset.theme = "tedix";
 					for (const key of ["background", "foreground"] as const) {

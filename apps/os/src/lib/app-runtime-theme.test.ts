@@ -42,7 +42,6 @@ describe("app runtime theme", () => {
 
 	it("resolves a gadget mode override without changing the OS root element", () => {
 		root.dataset.mode = "dark";
-		root.classList.add("dark");
 		setOrganizationTheme({
 			version: 1,
 			uiFont: "tedix",
@@ -67,7 +66,7 @@ describe("app runtime theme", () => {
 			gadgetLight.tokens["--tedix-bg"],
 		);
 		expect(root.dataset.mode).toBe("dark");
-		expect(root.classList.contains("dark")).toBe(true);
+		expect(root.classList.contains("dark")).toBe(false);
 		expect(root.style.getPropertyValue("--background")).toBe(darkBg);
 	});
 
@@ -116,6 +115,7 @@ describe("app runtime theme", () => {
 			);
 			expect(darkMql.matches).toBe(true);
 			expect(root.dataset.mode).toBe("dark");
+			// Tenant apps may rely on Tailwind's class-based dark: variant.
 			expect(root.classList.contains("dark")).toBe(true);
 			expect(changes).toEqual([true]);
 		} finally {
