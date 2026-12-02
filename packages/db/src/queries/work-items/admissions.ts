@@ -1,8 +1,9 @@
 import { workRunBlockWait } from "./run-block";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import {
-	getOrganizationApprovalPolicy,
 	approvalPolicyRevisionFence,
+	decodeOrganizationApprovalPolicy,
+	selectOrganizationApprovalPolicyRows,
 } from "../os-approval-rules";
 import {
 	evaluateOrganizationApprovalPolicy,
@@ -41,16 +42,7 @@ import {
 	laneResourceKeys,
 	type LaneExecutionPolicy,
 } from "@tedix/api-contract/schemas/lane-execution";
-import {
-	and,
-	eq,
-	ne,
-	or,
-	sql,
-	exists,
-	type SQL,
-	type Subquery,
-} from "drizzle-orm";
+import { and, eq, ne, or, sql, exists, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -96,6 +88,7 @@ import { selectedStoredColumns } from "./factory-state";
 import { hasActivePurposeContext } from "./purpose";
 import { buildWorkToolApprovalWaitStatement } from "./tool-approval-wait";
 import { chunkForBoundParams } from "../../utils/batch";
+import { aggregateScalarRows } from "../../utils/select";
 import {
 	isSameCanonicalParty,
 	canonicalWorkPartyOwner,
@@ -265,37 +258,6 @@ function buildApplicableEnvelopesStatement(
 		.limit(WORK_ADMISSION_BUDGET_ENVELOPE_CAP + 1);
 }
 
-/** Aggregate bounded scalar projections without multiplying the Work row by joins. */
-function admissionRows<
-	T extends { _: { result: unknown[] }; as(alias: string): Subquery },
->(db: DbQueryClient, query: T, name: string) {
-	const source = query.as(name);
-	const keys = Object.keys(source._.selectedFields);
-	const fields = keys.map((key) => sql`${source[key as keyof typeof source]}`);
-	const tuple =
-		coreStore(db) === "postgres" ? sql`jsonb_build_array` : sql`json_array`;
-	const array =
-		coreStore(db) === "postgres" ? sql`jsonb_agg` : sql`json_group_array`;
-	const emptyArray =
-		coreStore(db) === "postgres" ? sql`'[]'::jsonb` : sql`'[]'`;
-	const aggregate = db
-		.select({
-			rows: sql`coalesce(${array}(${tuple}(${sql.join(fields, sql`, `)})), ${emptyArray})`.as(
-				"rows",
-			),
-		})
-		.from(source);
-	return sql<T["_"]["result"]>`(${aggregate})`.mapWith(
-		(value): T["_"]["result"] => {
-			const rows: unknown[][] =
-				(typeof value === "string" ? JSON.parse(value) : value) ?? [];
-			return rows.map((row) =>
-				Object.fromEntries(keys.map((key, index) => [key, row[index]])),
-			) as T["_"]["result"];
-		},
-	);
-}
-
 /** Parent links, not caller-declared depth, determine the delegation boundary. */
 async function loadLanePolicy(
 	db: DbQueryClient,
@@ -398,7 +360,6 @@ async function evaluate(
 	db: DbQueryClient,
 	p: PreviewWorkAdmissionParams,
 ): Promise<Eligibility> {
-	const approvalPolicy = await getOrganizationApprovalPolicy(db, p.orgId);
 	const workItems = coreTable(db, d1WorkItems);
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workItemRelations = coreTable(db, d1WorkItemRelations);
@@ -467,9 +428,13 @@ async function evaluate(
 			),
 		)
 		.limit(1000);
-	const [facts] = await db
+	const [row] = await db
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+			approvalPolicyRows: selectOrganizationApprovalPolicyRows(
+				db,
+				workItems.orgId,
+			).as("admission_policy_rows"),
 			humanWait: workHasUnresolvedHumanInteraction(db, p.now).as("human_wait"),
 			runBlockWait: workRunBlockWait(db, p.now).as("run_block_wait"),
 			activePrincipal:
@@ -498,15 +463,17 @@ async function evaluate(
 				),
 			laneUsed: laneAgentFailures(db).mapWith(Number).as("lane_used"),
 			laneGranted: laneRetryGrants(db).mapWith(Number).as("lane_granted"),
-			links: admissionRows(db, linksStatement, "admission_capabilities").as(
-				"capability_rows",
-			),
-			approvals: admissionRows(
+			links: aggregateScalarRows(
+				db,
+				linksStatement,
+				"admission_capabilities",
+			).as("capability_rows"),
+			approvals: aggregateScalarRows(
 				db,
 				approvalsStatement,
 				"admission_approvals",
 			).as("approval_rows"),
-			requirements: admissionRows(
+			requirements: aggregateScalarRows(
 				db,
 				buildRequirementsStatement(db, {
 					orgId: p.orgId,
@@ -515,7 +482,7 @@ async function evaluate(
 				}),
 				"admission_resources",
 			).as("resource_rows"),
-			envelopes: admissionRows(
+			envelopes: aggregateScalarRows(
 				db,
 				buildApplicableEnvelopesStatement(db, {
 					orgId: p.orgId,
@@ -525,7 +492,7 @@ async function evaluate(
 				}),
 				"admission_envelopes",
 			).as("envelope_rows"),
-			approvalWait: admissionRows(
+			approvalWait: aggregateScalarRows(
 				db,
 				buildWorkToolApprovalWaitStatement(db, {
 					orgId: p.orgId,
@@ -579,11 +546,16 @@ async function evaluate(
 			and(eq(workItems.orgId, p.orgId), eq(workItems.id, p.workItemId)),
 		)
 		.limit(1);
-	if (!facts?.activePrincipal)
+	const approvalPolicy = decodeOrganizationApprovalPolicy(
+		p.orgId,
+		row?.approvalPolicyRows ?? [],
+	);
+	if (!row?.activePrincipal)
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",
 			`${p.executorType === "human" ? "user" : p.executorType}:${p.executorId} is not active in organization ${p.orgId}`,
 		);
+	const { approvalPolicyRows: _approvalPolicyRows, ...facts } = row;
 	if (p.executorType === "external_agent") {
 		if (!p.executorSessionId || !p.externalSessionKey)
 			throw new WorkAdmissionError(

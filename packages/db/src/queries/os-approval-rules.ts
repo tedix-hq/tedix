@@ -1,4 +1,12 @@
-import { and, desc, eq, isNull, sql, type SQLWrapper } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	getColumns,
+	isNull,
+	sql,
+	type SQLWrapper,
+} from "drizzle-orm";
 import { OrganizationApprovalRuleSchema } from "@tedix/api-contract/schemas/organization-approval-policy";
 import {
 	evaluateOrganizationApprovalPolicy,
@@ -6,9 +14,9 @@ import {
 	type OrganizationApprovalPolicy,
 } from "@tedix/api-contract/utils/organization-approval-policy";
 import { coreTable } from "../core-store/client";
-import { anyIds, changedRows } from "../core-store/dialect";
+import { anyIds, changedRows, coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { prefixedColumns } from "../utils/select";
+import { aggregateScalarRows } from "../utils/select";
 import {
 	type NewOsApprovalRuleRow,
 	type OsApprovalRuleRow,
@@ -36,38 +44,77 @@ export function approvalPolicyRevisionFence(
 	return sql`COALESCE((SELECT ${revisions.revision} FROM ${revisions} WHERE ${revisions.organizationId}=${organizationId}),0)=${revision}`;
 }
 
-/** One statement reads rules and revision together; overflow never becomes an empty policy. */
-export async function getOrganizationApprovalPolicy(
+function buildOrganizationApprovalPolicyRows(
 	db: DbQueryClient,
-	organizationId: string,
-): Promise<
-	Omit<OrganizationApprovalPolicy, "rules"> & { rules: OsApprovalRuleRow[] }
-> {
+	organizationId: string | SQLWrapper,
+) {
 	const revisions = coreTable(db, d1OsApprovalPolicyRevisions);
 	const rules = coreTable(db, d1OsApprovalRules);
-	const snapshot = await db
+	return db
 		.select({
-			revision: sql<number>`COALESCE(${revisions.revision},0)`
-				.mapWith(Number)
-				.as("policy_revision"),
-			rule: prefixedColumns(rules, "approval_rule"),
+			revision: sql<number>`COALESCE(${revisions.revision},0)`.as(
+				"policy_revision",
+			),
+			...getColumns(rules),
 		})
 		.from(sql`(SELECT 1) AS policy_snapshot`)
 		.leftJoin(revisions, eq(revisions.organizationId, organizationId))
 		.leftJoin(
 			rules,
-			and(eq(rules.organizationId, organizationId), eq(rules.enabled, true)),
+			and(
+				eq(rules.organizationId, organizationId),
+				coreStore(db) === "postgres"
+					? sql`${rules.enabled}`
+					: sql`${rules.enabled}=1`,
+			),
 		)
 		.limit(1001);
-	const rows = snapshot.flatMap((row) => (row.rule?.id ? [row.rule] : []));
-	if (rows.length > 1000)
+}
+
+type ApprovalPolicyRow = Awaited<
+	ReturnType<typeof buildOrganizationApprovalPolicyRows>
+>[number];
+
+export function selectOrganizationApprovalPolicyRows(
+	db: DbQueryClient,
+	organizationId: string | SQLWrapper,
+) {
+	return aggregateScalarRows(
+		db,
+		buildOrganizationApprovalPolicyRows(db, organizationId),
+		"organization_policy",
+	);
+}
+
+export function decodeOrganizationApprovalPolicy(
+	organizationId: string,
+	snapshot: ApprovalPolicyRow[],
+): Omit<OrganizationApprovalPolicy, "rules"> & { rules: OsApprovalRuleRow[] } {
+	const rules = snapshot.flatMap(({ revision: _revision, ...rule }) => {
+		// A nonempty ID means the left join found the stored rule.
+		if (!rule.id) return [];
+		// D1 JSON aggregates return the stored integer for enabled.
+		return [{ ...rule, enabled: Boolean(rule.enabled) } as OsApprovalRuleRow];
+	});
+	if (rules.length > 1000)
 		throw new Error("Approval policy exceeds the complete-read limit");
-	for (const row of rows) OrganizationApprovalRuleSchema.parse(row);
+	for (const rule of rules) OrganizationApprovalRuleSchema.parse(rule);
 	return {
 		organizationId,
-		revision: snapshot[0]?.revision ?? 0,
-		rules: rows,
+		revision: Number(snapshot[0]?.revision ?? 0),
+		rules,
 	};
+}
+
+/** One statement reads rules and revision together; overflow never becomes an empty policy. */
+export async function getOrganizationApprovalPolicy(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return decodeOrganizationApprovalPolicy(
+		organizationId,
+		await buildOrganizationApprovalPolicyRows(db, organizationId),
+	);
 }
 
 export interface OsApprovalRuleScopeParams {

@@ -1,32 +1,10 @@
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { call } from "@orpc/server";
 import { expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 import { deriveWorkItemReadiness } from "@tedix/db/queries/work-items/readiness";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { organizations } from "@tedix/db/schema/organizations";
-import { policyPacks } from "@tedix/db/schema/control-plane";
-import {
-	workApprovalProposals,
-	workApprovalDecisions,
-	workResourceRequirements,
-	workBudgetEnvelopes,
-	workCaseItems,
-	workAdmissions,
-	workInteractions,
-} from "@tedix/db/schema/work-factory";
-import {
-	workItems,
-	workEvents,
-	workAttempts,
-	workItemComments,
-	workItemRelations,
-} from "@tedix/db/schema/work-items";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import type { BaseContext } from "../../orpc";
 
 vi.mock("./policy-helpers", async (original) => ({
@@ -43,13 +21,6 @@ import {
 
 const ITEM = "11111111-1111-4111-8111-111111111111";
 const ORG = "org-fictional";
-const migration = readFileSync(
-	new URL(
-		"../../../../../../packages/db/drizzle/20260821020828_work_factory_external_session_fences/migration.sql",
-		import.meta.url,
-	),
-	"utf8",
-);
 
 it.each([
 	{ laneDispatch: { state: "ready" as const } },
@@ -58,31 +29,14 @@ it.each([
 ])(
 	"re-queues approved high-risk Work with immutable approval guards: %j",
 	async (change) => {
-		const sqlite = new DatabaseSync(":memory:");
+		const sqlite = createMigratedSqlite();
 		try {
-			sqlite.exec("PRAGMA foreign_keys=OFF");
-			sqlite.exec(
-				schemaDdl(
-					organizations,
-					organizationMembers,
-					policyPacks,
-					workItems,
-					workEvents,
-					workAttempts,
-					workItemComments,
-					workItemRelations,
-					workApprovalProposals,
-					workApprovalDecisions,
-					workResourceRequirements,
-					workBudgetEnvelopes,
-					workCaseItems,
-					workAdmissions,
-					workInteractions,
-				),
-			);
-			sqlite
-				.prepare("INSERT INTO organizations(id,name,slug) VALUES(?,?,?)")
-				.run(ORG, "Fictional organization", "fictional");
+			sqlite.exec(`
+				INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Fictional organization','fictional');
+				INSERT INTO users(id,email) VALUES('fictional-owner','owner@example.test');
+				INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status)
+				VALUES('owner-membership','${ORG}','fictional-owner','fictional-owner','owner@example.test','owner','active');
+			`);
 			sqlite
 				.prepare(
 					"INSERT INTO work_items(id,org_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,metadata,executor_type,executor_id,dispatch_state) VALUES(?,?,?,'accepted','high','maintenance','2099-01-01T00:00:00.000Z','reviewed','2026-10-20T00:00:00.000Z',?,'external_agent','codex','held')",
@@ -90,20 +44,12 @@ it.each([
 				.run(ITEM, ORG, "Fictional change", JSON.stringify({}));
 			sqlite
 				.prepare(
-					"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at) VALUES('proposal',?,?,1,'risk:high','admission','{}','user','fictional-requester','user','fictional-approver','approved','Reviewed scope','2099-01-01T00:00:00.000Z','2026-10-20T00:00:00.000Z')",
+					"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at) VALUES('proposal',?,?,1,'risk:high','admission','{}','system','tedix','user','fictional-owner','pending','Reviewed scope','2099-01-01T00:00:00.000Z','2026-10-20T00:00:00.000Z')",
 				)
 				.run(ORG, ITEM);
 			sqlite.exec(
-				"INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('decision','proposal',1,'approved','user','fictional-approver','Reviewed scope','2026-10-20T00:00:00.000Z')",
+				"INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('decision','proposal',2,'approved','user','fictional-owner','Reviewed scope','2026-10-20T00:00:00.000Z')",
 			);
-			// Schema-derived DDL omits triggers; install the actual production guard.
-			const guard = migration
-				.split("--> statement-breakpoint")
-				.find((sql) =>
-					sql.includes("CREATE TRIGGER `work_approval_proposal_update_guard`"),
-				);
-			expect(guard).toBeDefined();
-			sqlite.exec(guard!);
 			const db = createDbClient(createD1Facade(sqlite));
 			const readiness = () =>
 				deriveWorkItemReadiness(db, {
@@ -112,7 +58,23 @@ it.each([
 					budgetAdmissible: true,
 					resourcesAvailable: true,
 				});
-			expect((await readiness()).state).toBe("ready");
+			expect(await readiness()).toMatchObject({
+				state: "evaluation_required",
+				ready: false,
+				reasons: [
+					{
+						code: "evaluation_required",
+						detail: expect.stringContaining("dispatch plan holds"),
+					},
+				],
+				gates: expect.arrayContaining([
+					{
+						gate: "risk",
+						evaluation: "passed",
+						detail: "Risk high was approved",
+					},
+				]),
+			});
 			const update = () =>
 				updateSpecificationProcedure["~orpc"].handler!({
 					input: { id: ITEM, expectedWorkItemVersion: 1, ...change },

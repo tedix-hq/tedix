@@ -1,6 +1,10 @@
 import { workRunBlockWait } from "./run-block";
 import { workReviewWaitDetail } from "./hand-in";
-import { getOrganizationApprovalPolicy } from "../os-approval-rules";
+import {
+	decodeOrganizationApprovalPolicy,
+	getOrganizationApprovalPolicy,
+	selectOrganizationApprovalPolicyRows,
+} from "../os-approval-rules";
 import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import { hasQueuedLandedVerification } from "@tedix/api-contract/schemas/work-items";
 import {
@@ -500,6 +504,7 @@ async function readinessInheritedAuthority(
 
 type ReadinessParams = Parameters<typeof deriveReadiness>[1];
 interface ReadinessCapacity {
+	approvalPolicy: OrganizationApprovalPolicy;
 	runBlockWait: string | null;
 	humanWait: boolean;
 	item: WorkItem;
@@ -648,6 +653,10 @@ async function loadReadinessCapacities(
 			.with(approvalRows, historyRows)
 			.select({
 				...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+				approvalPolicyRows: selectOrganizationApprovalPolicyRows(
+					db,
+					params.orgId,
+				).as("readiness_policy_rows"),
 				riskApprovals: sql<
 					ReadinessCapacity["riskApprovals"]
 				>`${sql`(SELECT coalesce(${jsonArray}(${jsonObject}('approverType', ${riskApprovals.approverType}, 'workItemVersion', ${riskApprovals.workItemVersion}, 'status', ${riskApprovals.status}, 'expiresAt', ${riskApprovals.expiresAt})), ${emptyArray}) FROM ${riskApprovals})`}`
@@ -771,10 +780,14 @@ async function loadReadinessCapacities(
 				and(eq(workItems.orgId, params.orgId), anyIds(db, workItems.id, ids)),
 			);
 		const facts = new Map(
-			rows.map((row) => [
+			rows.map(({ approvalPolicyRows, ...row }) => [
 				row.id,
 				{
 					...row,
+					approvalPolicy: decodeOrganizationApprovalPolicy(
+						params.orgId,
+						approvalPolicyRows,
+					),
 					item: normalizeWorkItemRow(row),
 					ownerDelegated: Boolean(row.ownerDelegated),
 					attemptLimitAvailable: Boolean(row.attemptLimitAvailable),
@@ -818,7 +831,7 @@ async function deriveReadiness(
 			})
 		: null;
 	return evaluateWorkItemReadiness({
-		approvalPolicy: await getOrganizationApprovalPolicy(db, params.orgId),
+		approvalPolicy: capacity.approvalPolicy,
 		deferralWait:
 			capacity.runBlockWait ??
 			(await evaluateWorkDeferralWait(

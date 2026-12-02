@@ -21,8 +21,16 @@
  * name per column.
  */
 
-import { type Column, getColumns, type SQL, sql } from "drizzle-orm";
+import {
+	type Column,
+	getColumns,
+	type SQL,
+	type Subquery,
+	sql,
+} from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { coreStore } from "../core-store/dialect";
+import type { DbQueryClient } from "../query-client";
 
 type PrefixedSelection<TTable extends SQLiteTable> = {
 	[K in keyof TTable["_"]["columns"]]: SQL<
@@ -64,4 +72,35 @@ export function prefixedColumns<TTable extends SQLiteTable>(
 			.as(`${prefix}_${key}`) as unknown as SQL<unknown>;
 	}
 	return selection as PrefixedSelection<TTable>;
+}
+
+/** Aggregate bounded scalar projections without multiplying the Work row by joins. */
+export function aggregateScalarRows<
+	T extends { _: { result: unknown[] }; as(alias: string): Subquery },
+>(db: DbQueryClient, query: T, name: string) {
+	const source = query.as(name);
+	const keys = Object.keys(source._.selectedFields);
+	const fields = keys.map((key) => sql`${source[key as keyof typeof source]}`);
+	const tuple =
+		coreStore(db) === "postgres" ? sql`jsonb_build_array` : sql`json_array`;
+	const array =
+		coreStore(db) === "postgres" ? sql`jsonb_agg` : sql`json_group_array`;
+	const emptyArray =
+		coreStore(db) === "postgres" ? sql`'[]'::jsonb` : sql`'[]'`;
+	const aggregate = db
+		.select({
+			rows: sql`coalesce(${array}(${tuple}(${sql.join(fields, sql`, `)})), ${emptyArray})`.as(
+				"rows",
+			),
+		})
+		.from(source);
+	return sql<T["_"]["result"]>`(${aggregate})`.mapWith(
+		(value): T["_"]["result"] => {
+			const rows: unknown[][] =
+				(typeof value === "string" ? JSON.parse(value) : value) ?? [];
+			return rows.map((row) =>
+				Object.fromEntries(keys.map((key, index) => [key, row[index]])),
+			) as T["_"]["result"];
+		},
+	);
 }
