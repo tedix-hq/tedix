@@ -6,6 +6,7 @@ import {
 	gte,
 	inArray,
 	isNull,
+	lte,
 	lt,
 	or,
 	sql,
@@ -871,13 +872,13 @@ export async function listRepositoryPushObservations(
 				gte(workItems.createdAt, p.since),
 				sql`${observerFlag(db)} = 1`,
 				sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'push'`,
+				// The plain upper bound keeps the index range ordered, so a page
+				// never sorts the rest of the lookback window.
+				p.before ? lte(workItems.createdAt, p.before.createdAt) : undefined,
 				p.before
 					? or(
 							lt(workItems.createdAt, p.before.createdAt),
-							and(
-								eq(workItems.createdAt, p.before.createdAt),
-								lt(workItems.id, p.before.id),
-							),
+							lt(workItems.id, p.before.id),
 						)
 					: undefined,
 			),
