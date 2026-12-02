@@ -6070,6 +6070,9 @@ export class LaneDispatcher {
 		const executor = this.options.executor;
 		if (
 			executor === "any-local" ||
+			// The API moves idle Work only to an external agent; a tedi runner's
+			// request was refused on every pass.
+			workExecutorReference(executor).type !== "external_agent" ||
 			this.stopping ||
 			Date.now() - this.takeoverCheckedAt < 60_000
 		)
@@ -8061,6 +8064,14 @@ export class LaneDispatcher {
 		}
 		if (this.unavailable.has(target)) {
 			this.log("failover-none", item.id, `${target} has no running runner`);
+			return;
+		}
+		if (workExecutorReference(target).type !== "external_agent") {
+			this.log(
+				"failover-none",
+				item.id,
+				`${target} cannot receive moved Work; only external agents can`,
+			);
 			return;
 		}
 		const detail = unavailableDetail(from, paused);
