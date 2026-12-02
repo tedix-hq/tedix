@@ -1,6 +1,7 @@
 import {
 	and,
 	asc,
+	desc,
 	eq,
 	gte,
 	inArray,
@@ -31,21 +32,23 @@ import {
 import { releaseWorkDeployBlocks } from "./work-items/run-block";
 import { selectedStoredColumns } from "./work-items/factory-state";
 
-/** Observation state lives on canonical Work; Ship failures reuse the open surface incident. */
+type ObservationInput = {
+	id: string;
+	orgId: string;
+	projectId: string;
+	objectiveId: string | null;
+	ownerTediId: string;
+	title: string;
+	summary: string;
+	deadline: string | null;
+	metadata: Record<string, JsonValue>;
+	now: string;
+};
+
+/** Observation state lives on canonical Work; repeated failures add evidence there. */
 export async function createRepositoryObservation(
 	db: DbQueryClient,
-	input: {
-		id: string;
-		orgId: string;
-		projectId: string;
-		objectiveId: string | null;
-		ownerTediId: string;
-		title: string;
-		summary: string;
-		deadline: string | null;
-		metadata: Record<string, JsonValue>;
-		now: string;
-	},
+	input: ObservationInput,
 ) {
 	const workItems = coreTable(db, d1WorkItems);
 	const shipEvent = input.metadata.event as
@@ -59,6 +62,18 @@ export async function createRepositoryObservation(
 				occurredAt?: string;
 		  }
 		| undefined;
+	const incidentKey = input.metadata.ciIncidentKey;
+	if (
+		shipEvent?.kind === "ci_red" &&
+		typeof incidentKey === "string" &&
+		shipEvent.sha &&
+		shipEvent.evidenceUrl
+	)
+		return recordCiFailure(db, input, incidentKey, {
+			sha: shipEvent.sha,
+			runUrl: shipEvent.evidenceUrl,
+			occurredAt: shipEvent.occurredAt ?? input.now,
+		});
 	if (
 		shipEvent?.kind === "ship_red" &&
 		shipEvent.repository &&
@@ -84,10 +99,20 @@ export async function createRepositoryObservation(
 		});
 		if (existing) return existing;
 	}
+	await insertObservation(db, input, `repository-observer:${input.id}`);
+	return getRepositoryObservation(db, input.orgId, input.id);
+}
+
+function insertObservation(
+	db: DbQueryClient,
+	input: ObservationInput,
+	sourceIntentId: string,
+) {
+	const workItems = coreTable(db, d1WorkItems);
 	const push =
 		input.metadata.repositoryObserver === 1 &&
 		(input.metadata.event as { kind?: string } | undefined)?.kind === "push";
-	await db
+	return db
 		.insert(workItems)
 		.values({
 			id: input.id,
@@ -96,7 +121,7 @@ export async function createRepositoryObservation(
 			objectiveId: input.objectiveId,
 			title: input.title,
 			description: input.summary,
-			sourceIntentId: `repository-observer:${input.id}`,
+			sourceIntentId,
 			workKind: "stewardship",
 			workClass: "objective",
 			riskLevel: "medium",
@@ -119,7 +144,97 @@ export async function createRepositoryObservation(
 			createdAt: input.now,
 		})
 		.onConflictDoNothing();
-	return getRepositoryObservation(db, input.orgId, input.id);
+}
+
+async function recordCiFailure(
+	db: DbQueryClient,
+	input: ObservationInput,
+	key: string,
+	failure: { sha: string; runUrl: string; occurredAt: string },
+) {
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	const columns = selectedStoredColumns(db, d1WorkItems, d1StoredColumns);
+	const org = eq(items.orgId, input.orgId);
+	const sourcePrefix = `repository-observer-ci:${key}`;
+	const existing = await getRepositoryObservation(db, input.orgId, input.id);
+	if (existing) return existing;
+	const [replayed] = await db
+		.select({ workItemId: comments.workItemId })
+		.from(comments)
+		.where(and(eq(comments.orgId, input.orgId), eq(comments.id, input.id)))
+		.limit(1);
+	if (replayed)
+		return getRepositoryObservation(db, input.orgId, replayed.workItemId);
+
+	const [latest] = await db
+		.select(columns)
+		.from(items)
+		.where(
+			and(
+				org,
+				sql`${items.sourceIntentId} >= ${`${sourcePrefix}:`} AND ${items.sourceIntentId} < ${`${sourcePrefix};`}`,
+			),
+		)
+		.orderBy(desc(items.createdAt), desc(items.id))
+		.limit(1);
+	let incident = latest;
+	if (!latest || !["proposed", "accepted"].includes(latest.disposition)) {
+		// The unique org/source-intent constraint makes simultaneous first
+		// deliveries (or deliveries after closure) choose the same incident.
+		const sourceIntent = `${sourcePrefix}:${latest?.id ?? "first"}`;
+		const createdAt = latest
+			? new Date(
+					Math.max(Date.parse(input.now), Date.parse(latest.createdAt) + 1),
+				).toISOString()
+			: input.now;
+		await insertObservation(
+			db,
+			{
+				...input,
+				now: createdAt,
+				metadata: { ...input.metadata, latestCiFailure: failure },
+			},
+			sourceIntent,
+		);
+		[incident] = await db
+			.select(columns)
+			.from(items)
+			.where(and(org, eq(items.sourceIntentId, sourceIntent)))
+			.limit(1);
+	}
+	if (!incident || incident.id === input.id) return incident ?? null;
+
+	await db.batch([
+		db
+			.insert(comments)
+			.values({
+				id: input.id,
+				orgId: input.orgId,
+				workItemId: incident.id,
+				authorType: "system",
+				authorId: "repository-observer",
+				body: `${input.title} failed again at ${failure.sha}.\nRun: ${failure.runUrl}`,
+				metadata: { source: "ci-failure", ...failure },
+				createdAt: input.now,
+			})
+			.onConflictDoNothing(),
+		db
+			.update(items)
+			.set({
+				metadata: jsonWrite(db, items.metadata, ["latestCiFailure"], failure),
+				updatedAt: input.now,
+			})
+			.where(
+				and(
+					org,
+					eq(items.id, incident.id),
+					sql`${items.disposition} IN ('proposed','accepted')`,
+					sql`${observationTime(db, sql`coalesce(${jsonRead(db, items.metadata, ["latestCiFailure", "occurredAt"])}, ${items.createdAt})`)} <= ${observationTime(db, sql`${failure.occurredAt}`)}`,
+				),
+			),
+	]);
+	return incident;
 }
 export async function getRepositoryObservation(
 	db: DbQueryClient,
@@ -602,7 +717,7 @@ export async function settleRecoveredRepositoryCiObservations(
 		sql`${jsonRead(db, workItems.metadata, ["event", "repository"])}=${p.repository}`,
 		sql`${jsonRead(db, workItems.metadata, ["event", "branch"])}=${p.branch}`,
 		sql`${jsonRead(db, workItems.metadata, ["event", "surface"])}=${p.surface}`,
-		sql`${observationTime(db, sql`coalesce(${jsonRead(db, workItems.metadata, ["event", "occurredAt"])}, ${workItems.createdAt})`)} <= ${observationTime(db, sql`${p.occurredAt ?? p.now}`)}`,
+		sql`${observationTime(db, sql`coalesce(${jsonRead(db, workItems.metadata, ["latestCiFailure", "occurredAt"])}, ${jsonRead(db, workItems.metadata, ["event", "occurredAt"])}, ${workItems.createdAt})`)} <= ${observationTime(db, sql`${p.occurredAt ?? p.now}`)}`,
 	);
 	return db.batch([
 		// Active attempts keep their lifecycle, but their late reports cannot reopen alerts.

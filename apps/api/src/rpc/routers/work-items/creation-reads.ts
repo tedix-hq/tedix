@@ -14,6 +14,7 @@ import {
 	isLaneReadyExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
 import { AUTHZ, withAuthorization } from "../../orpc";
+import { isWorkReminder } from "../../../services/work-reminders";
 import {
 	defaultAccountableOwner,
 	externalAgentWorkCreator,
@@ -222,6 +223,27 @@ export const createProcedure = authOs.create.handler(
 					"accountableOwnerType and accountableOwnerId must be provided together",
 				);
 			const createdBy = await workItemCreationActor(context, orgId);
+			if (
+				!parent &&
+				isWorkReminder(input.title) &&
+				input.workKind !== "coding" &&
+				(context.authType === "tedi" ||
+					createdBy?.type === "tedi" ||
+					(await externalAgentWorkCreator(context, orgId, createdBy)))
+			) {
+				const ids = `${input.title}\n${input.description ?? ""}`.match(
+					/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi,
+				);
+				const targets = await getWorkItemsByIds(context.db, {
+					orgId,
+					ids: [...new Set(ids ?? [])].slice(0, 10),
+				});
+				if (!targets.length)
+					throw createError(
+						ErrorCodes.BAD_REQUEST,
+						"Automated reminders and receipt follow-ups must name an existing Work Item.",
+					);
+			}
 			const owner =
 				input.accountableOwnerType || input.accountableOwnerId
 					? undefined

@@ -508,6 +508,18 @@ export async function certificationFilesOrFull(options) {
 	}
 }
 
+export function ciFailureLine(job) {
+	const steps = (job.steps ?? [])
+		.filter((step) =>
+			["failure", "timed_out", "action_required"].includes(step.conclusion),
+		)
+		.map((step) => [step.name, step.conclusion]);
+	const signature = steps.length
+		? ` | ${JSON.stringify(steps).slice(0, 1000)}`
+		: "";
+	return `${job.name}: ${job.conclusion} ${job.html_url}${signature}`;
+}
+
 export function ciObservation({ projectId, repository, run, jobs }) {
 	if (
 		run.path !== ".github/workflows/full-suite-hourly.yml" ||
@@ -528,12 +540,13 @@ export function ciObservation({ projectId, repository, run, jobs }) {
 		repository,
 		branch: "main",
 		sha: run.head_sha,
+		occurredAt: run.updated_at,
 		kind: run.conclusion === "success" ? "ci_green" : "ci_red",
 		surface: "full-suite-hourly",
 		paths: [],
 		commands: "Every workspace: bun run test:run + bun run type-check",
 		summary:
-			`Full suite ${run.conclusion === "success" ? "passed" : "failed"} at ${run.head_sha}\n${failed.map((job) => `${job.name}: ${job.conclusion} ${job.html_url}`).join("\n")}`.slice(
+			`Full suite ${run.conclusion === "success" ? "passed" : "failed"} at ${run.head_sha}\n${failed.map(ciFailureLine).join("\n")}`.slice(
 				0,
 				24000,
 			),

@@ -65,11 +65,11 @@ function fixture() {
 	return { sqlite, db, context };
 }
 
-async function create(context: BaseContext) {
+async function create(context: BaseContext, title = "Fictional Home task") {
 	return createProcedure["~orpc"].handler!({
 		context,
 		input: CreateWorkItemInputSchema.parse({
-			title: "Fictional Home task",
+			title,
 			projectId: project,
 			workClass: "hygiene",
 			purposeExceptionExpiresAt: new Date(
@@ -103,6 +103,10 @@ it.each(["subject", "member"])(
 		context.descopeUserId = subject;
 		await bindPrimaryWorker(context, db);
 		const item = await create(context);
+		expect(item).toMatchObject({
+			accountableOwnerType: "tedi",
+			accountableOwnerId: "primary",
+		});
 		expect(
 			sqlite
 				.prepare(
@@ -168,6 +172,21 @@ it("rejects conflicting trusted creator claims before writing", async () => {
 	).toEqual({ count: 0 });
 });
 
+it("rejects receipt reminders without an existing Work target", async () => {
+	const { context, db } = fixture();
+	await bindPrimaryWorker(context, db);
+	await expect(
+		create(
+			context,
+			"Resolve rejected continuation receipt for 33333333-3333-4333-8333-333333333333",
+		),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	const target = await create(context);
+	await expect(
+		create(context, `Dispatch follow-up for ${target.id}`),
+	).resolves.toMatchObject({ accountableOwnerId: "primary" });
+});
+
 it.each(["apikey", "tedi", "unmarked", "public", "internal"])(
 	"does not manufacture member ownership from a %s acting-user claim",
 	async (principal) => {
@@ -175,7 +194,7 @@ it.each(["apikey", "tedi", "unmarked", "public", "internal"])(
 		if (principal === "apikey") context.authType = "apikey";
 		if (principal === "tedi") {
 			context.authType = "tedi";
-			context.tediId = "fictional-tedi";
+			await bindPrimaryWorker(context, context.db as DbClient);
 		}
 		if (principal === "internal") context.serviceBindingPrincipal = undefined;
 		if (principal === "unmarked") context.headers.delete("X-Tedix-Kernel");

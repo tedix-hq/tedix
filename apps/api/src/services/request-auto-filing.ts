@@ -20,6 +20,7 @@ import {
 } from "@tedix/db/queries/work-items/crud";
 import type { LedgerModel } from "./agent-session-request-ledger";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
+import { isWorkReminder } from "./work-reminders";
 
 export const AUTO_FILING_THRESHOLD = REQUEST_FILING_POLICY.autoApplyConfidence;
 const PickSchema = z.object({
@@ -32,6 +33,10 @@ const PickSchema = z.object({
 	actionable: z.boolean(),
 	reason: z.string().trim().min(1).max(300),
 });
+
+function needsExistingWork(kind: string, text: string) {
+	return kind === "open_loop" || isWorkReminder(text);
+}
 
 /** Also sweeps older unfiled rows, so an unavailable model never strands captured work. */
 export async function autoFileRequests(
@@ -286,7 +291,8 @@ export async function autoFileRequests(
 			: pick.reason;
 		const actionable =
 			(pick.actionable || factoryProposal) &&
-			!["ask", "decision"].includes(row.kind);
+			!["ask", "decision"].includes(row.kind) &&
+			!needsExistingWork(row.kind, row.text);
 		await recordRequestFiling(db, {
 			...owner,
 			row,
@@ -307,6 +313,7 @@ export async function autoFileRequests(
 		owner,
 		AUTO_FILING_THRESHOLD,
 	)) {
+		if (needsExistingWork(row.kind, row.text)) continue;
 		const sourceIntentId = `request-filing:${row.id}`;
 		try {
 			await createWorkItem(db, {
@@ -315,6 +322,8 @@ export async function autoFileRequests(
 				title: row.text.slice(0, 160),
 				description: `${row.text}\n\nFiled automatically: ${String(metadata?.reason ?? "")}${metadata?.factoryProposal ? "\nFactory proposal: review the recurring workflow before enabling execution." : ""}`,
 				projectId: row.projectId!,
+				accountableOwnerType: "user",
+				accountableOwnerId: owner.userId,
 				sourceIntentId,
 				sourceSessionKey: `${row.harness}:${row.sessionKey}`,
 				objectiveId:

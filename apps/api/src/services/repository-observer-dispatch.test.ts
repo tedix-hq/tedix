@@ -282,6 +282,49 @@ it("independent policy retains organization-scoped lookup and configured reporti
 	expect(deps.enqueue).not.toHaveBeenCalled();
 });
 
+it("keys CI Work by job and failing steps across commits, excluding the failed aggregate", async () => {
+	const red = (run: number, sha: string, failedStep: string) => {
+		const evidenceUrl = `https://github.com/example/product/actions/runs/${run}`;
+		return {
+			...event,
+			kind: "ci_red" as const,
+			surface: "post-deploy",
+			sha,
+			evidenceUrl,
+			summary: [
+				"Post-deploy watch failed",
+				`Workspace API: failure ${evidenceUrl}/job/23 | ${JSON.stringify([[failedStep, "failure"]])}`,
+				`Hosted suite @ ${sha}: failure ${evidenceUrl}/job/24`,
+			].join("\n"),
+		};
+	};
+	await observeRepositoryEvent(
+		context,
+		"org-example",
+		red(1, "a".repeat(40), "Test suite"),
+	);
+	await observeRepositoryEvent(
+		context,
+		"org-example",
+		red(2, "b".repeat(40), "Test suite"),
+	);
+	await observeRepositoryEvent(
+		context,
+		"org-example",
+		red(3, "c".repeat(40), "Install"),
+	);
+	const inputs = deps.create.mock.calls.map(([, input]) => input);
+	expect(inputs).toHaveLength(3);
+	expect(inputs[0]?.id).not.toBe(inputs[1]?.id);
+	expect(inputs[0]?.metadata.ciIncidentKey).toBe(
+		inputs[1]?.metadata.ciIncidentKey,
+	);
+	expect(inputs[0]?.metadata.ciIncidentKey).not.toBe(
+		inputs[2]?.metadata.ciIncidentKey,
+	);
+	expect(inputs[0]?.title).toBe("Red CI post-deploy Workspace API");
+});
+
 it("refreshes one open CI alert across failing commits and closes it on green", async () => {
 	const config = (await deps.project()).metadata.repositoryObserver;
 	const red = {

@@ -164,6 +164,56 @@ export async function observeRepositoryEvent(
 		throw new ORPCError("BAD_REQUEST", {
 			message: "Event does not match the configured repository and branch",
 		});
+	const scope = { project, config };
+	const failures = event.kind === "ci_red" ? ciJobFailures(event) : [];
+	if (!failures.length)
+		return recordRepositoryEvent(context, orgId, event, scope);
+
+	let firstReceipt:
+		| Awaited<ReturnType<typeof recordRepositoryEvent>>
+		| undefined;
+	for (const failure of failures) {
+		const receipt = await recordRepositoryEvent(
+			context,
+			orgId,
+			{
+				...event,
+				summary: `${failure.line}\n\n${event.summary}`.slice(0, 24000),
+			},
+			scope,
+			failure,
+		);
+		firstReceipt ??= receipt;
+	}
+	return firstReceipt!;
+}
+
+function ciJobFailures(event: RepositoryEvent) {
+	const failures = [];
+	const run = event.evidenceUrl.replace(/\/attempts\/\d+$/, "");
+	for (const line of event.summary.split("\n").slice(1)) {
+		// The producer writes consecutive job lines before any commit message.
+		const match =
+			/^(.+): (failure|timed_out|action_required) (\S+)(?: \| (.+))?$/.exec(
+				line,
+			);
+		if (!match || !match[3]!.startsWith(`${run}/job/`)) break;
+		const job = match[1]!.replace(/ @ [a-f0-9]{40}$/, "");
+		failures.push({ job, signature: `${match[2]}:${match[4] ?? ""}`, line });
+	}
+	// The aggregate repeats its dependency failures. Keep it only when it is
+	// the only failing job in the run.
+	const checks = failures.filter(({ job }) => job !== "Hosted suite");
+	return checks.length ? checks : failures;
+}
+
+async function recordRepositoryEvent(
+	context: BaseContext,
+	orgId: string,
+	event: RepositoryEvent,
+	{ project, config }: Awaited<ReturnType<typeof observerConfig>>,
+	failure?: ReturnType<typeof ciJobFailures>[number],
+) {
 	const wakeRequests = () =>
 		wakeKernelRequestsForRepository(context, orgId, event);
 	if (event.kind === "ship_red" || event.kind === "ship_green") {
@@ -217,8 +267,28 @@ export async function observeRepositoryEvent(
 			return { observationId: id, workItemId: id, status: "recovered" };
 		}
 	}
+	const incidentKey = failure
+		? await observerId(
+				JSON.stringify([
+					orgId,
+					event.projectId,
+					event.repository,
+					event.branch,
+					event.surface,
+					failure.job,
+					failure.signature,
+				]),
+			)
+		: undefined;
 	let id = await observerId(
-		`${orgId}:${event.projectId}:${event.repository}:${event.sha}:${event.kind === "ci_red" ? "ci" : event.kind === "push" ? "push" : "ship"}:${event.surface}`,
+		incidentKey
+			? JSON.stringify([
+					incidentKey,
+					event.sha,
+					event.evidenceUrl,
+					failure?.line,
+				])
+			: `${orgId}:${event.projectId}:${event.repository}:${event.sha}:${event.kind === "ci_red" ? "ci" : event.kind === "push" ? "push" : "ship"}:${event.surface}`,
 	);
 	let parentId = event.repairObservationId;
 	if (!parentId && event.kind !== "push" && event.kind !== "ci_red") {
@@ -321,7 +391,10 @@ export async function observeRepositoryEvent(
 			event.kind === "push"
 				? `Commit watch ${event.sha.slice(0, 9)}`
 				: event.kind === "ci_red"
-					? `Red CI ${event.surface} ${event.sha.slice(0, 9)}`
+					? `Red CI ${event.surface} ${failure?.job ?? event.sha.slice(0, 9)}`.slice(
+							0,
+							160,
+						)
 					: `Red Ship ${event.surface} ${event.sha.slice(0, 9)}`,
 		summary: event.summary,
 		now,
@@ -335,6 +408,7 @@ export async function observeRepositoryEvent(
 		metadata: {
 			repositoryObserver: 1,
 			event,
+			...(incidentKey ? { ciIncidentKey: incidentKey } : {}),
 			lessons: matched.map(({ id, text, revision }) => ({
 				id,
 				text,
@@ -370,6 +444,8 @@ export async function observeRepositoryEvent(
 		return { ...receipt, status: "recorded" };
 	}
 	await wakeRequests();
+	if (incidentKey && !["proposed", "accepted"].includes(row.disposition))
+		return { ...receipt, status: "reported" };
 	if (row.metadata?.report && event.kind !== "ship_red")
 		return { ...receipt, status: "reported" };
 	await observations.claimRepositoryObserverWake(context.db, {

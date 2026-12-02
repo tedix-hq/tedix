@@ -8,7 +8,11 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { laneSelection, suiteSelection } from "./full-suite-hourly.mjs";
+import {
+	ciFailureLine,
+	laneSelection,
+	suiteSelection,
+} from "./full-suite-hourly.mjs";
 
 export const HOSTED_WORKFLOW = "hosted-suite.yml";
 export const DEPLOYED_TITLE = "Post-deploy tests @ ";
@@ -379,6 +383,7 @@ export function hostedObservation({
 		repository,
 		branch: "main",
 		sha: tested,
+		occurredAt: run.updated_at,
 		kind: run.conclusion === "success" ? "ci_green" : "ci_red",
 		// Separate surfaces: a nightly pass must not settle a post-deploy
 		// failure, and neither touches the push gate's incidents.
@@ -388,7 +393,7 @@ export function hostedObservation({
 			? "Affected workspaces since the last passing post-deploy run: bun run test:run + type-check"
 			: "Every workspace: bun run test:run + bun run type-check",
 		summary:
-			`${run.display_title}${named ? "" : " (failed before choosing a commit)"} at ${tested} ${run.conclusion === "success" ? "passed" : "failed"}\n${failed.map((job) => `${job.name}: ${job.conclusion} ${job.html_url}`).join("\n")}\n${message ?? ""}`.slice(
+			`${run.display_title}${named ? "" : " (failed before choosing a commit)"} at ${tested} ${run.conclusion === "success" ? "passed" : "failed"}\n${failed.map(ciFailureLine).join("\n")}\n${message ?? ""}`.slice(
 				0,
 				24000,
 			),

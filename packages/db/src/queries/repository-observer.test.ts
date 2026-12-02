@@ -85,6 +85,57 @@ const event = {
 	},
 };
 describe("repository observation D1 effects", () => {
+	it("keeps one owned incident per CI signature and records each repeat once", async () => {
+		const { db, sqlite } = fixture();
+		const red = (id: string, run: number, key = "job-signature") => ({
+			...event,
+			id,
+			title: "Red CI post-deploy Workspace API",
+			metadata: {
+				...event.metadata,
+				ciIncidentKey: key,
+				event: {
+					...event.metadata.event,
+					kind: "ci_red",
+					sha: String(run).repeat(40),
+					evidenceUrl: `https://github.com/example/app/actions/runs/${run}`,
+				},
+			},
+		});
+		const first = red("run-one", 1);
+		const repeat = red("run-two", 2);
+		const rows = await Promise.all([
+			createRepositoryObservation(db, first),
+			createRepositoryObservation(db, repeat),
+		]);
+		const canonical = rows[0]!;
+		expect(rows[1]?.id).toBe(canonical.id);
+		expect(canonical.accountableOwnerId).toBe(event.ownerTediId);
+		expect((await createRepositoryObservation(db, repeat))?.id).toBe(
+			canonical.id,
+		);
+		expect(
+			sqlite.prepare("SELECT work_item_id FROM work_item_comments").all(),
+		).toEqual([{ work_item_id: canonical.id }]);
+		expect(
+			(
+				await createRepositoryObservation(
+					db,
+					red("other-job", 2, "different-key"),
+				)
+			)?.id,
+		).toBe("other-job");
+		sqlite
+			.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
+			.run(canonical.id);
+		expect((await createRepositoryObservation(db, repeat))?.id).toBe(
+			canonical.id,
+		);
+		expect(
+			(await createRepositoryObservation(db, red("run-three", 3)))?.id,
+		).toBe("run-three");
+	});
+
 	it("deduplicates observations, scopes tenant reads, and atomically keeps one comment and diagnosis", async () => {
 		const { db, sqlite } = fixture();
 		await createRepositoryObservation(db, event);

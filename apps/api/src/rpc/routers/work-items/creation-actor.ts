@@ -42,18 +42,19 @@ export async function externalAgentWorkCreator(
  * Who answers for Work created without a named owner. A person who creates
  * Work directly answers for it. Work an external agent creates is answered
  * for by the person that agent acts for, or the person who registered it on
- * their own machine, while they are an active contributing member. Acceptance refuses Work without an accountable owner,
- * so without this default such Work could not be accepted. Work a tedi
- * proposes (Home included) still names nobody: the member who accepts it
- * answers.
+ * their own machine, while they are an active contributing member. A tedi
+ * that files Work answers for it unless a different owner is named.
  */
 export async function defaultAccountableOwner(
 	context: BaseContext,
 	orgId: string,
 	creator: { type: string; id: string } | undefined,
-): Promise<{ type: "user"; id: string } | undefined> {
+): Promise<{ type: "user" | "tedi"; id: string } | undefined> {
 	if (context.authType === "user" && creator?.type === "user")
 		return { type: "user", id: creator.id };
+	if (creator?.type === "tedi") return { type: "tedi", id: creator.id };
+	if (context.authType === "tedi" && context.tediId)
+		return { type: "tedi", id: context.tediId };
 	const agent = await externalAgentWorkCreator(context, orgId, creator);
 	if (!agent) return undefined;
 	const party = { type: "external_agent", id: agent.id };

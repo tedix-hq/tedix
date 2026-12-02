@@ -41,7 +41,14 @@ const pick = {
 	reason: "Matches the installation brief",
 };
 async function fixture(
-	kind: "request" | "ask" | "idea" | "issue" | "question" = "request",
+	kind:
+		| "request"
+		| "ask"
+		| "idea"
+		| "issue"
+		| "question"
+		| "open_loop" = "request",
+	text = "Improve installation guides",
 ) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
@@ -76,7 +83,7 @@ async function fixture(
 		sourceAt: now,
 		now,
 		repository: "example/app",
-		requests: [{ kind, text: "Improve installation guides" }],
+		requests: [{ kind, text }],
 	});
 	const model: LedgerModel = vi.fn(async () => JSON.stringify(pick));
 	model.chooseProject = vi.fn(async () => ({
@@ -100,14 +107,34 @@ describe("automatic filing", () => {
 		});
 		expect(await listRequestFilings(db, owner)).toHaveLength(1);
 		expect(
-			(
+			await getWorkItemBySourceIntentId(db, {
+				orgId: owner.organizationId,
+				sourceIntentId: `request-filing:${row.id}`,
+			}),
+		).toMatchObject({
+			disposition: "proposed",
+			accountableOwnerType: "user",
+			accountableOwnerId: owner.userId,
+		});
+	});
+	it.each([
+		["open_loop", "Check whether the lane reported back"],
+		["request", "Dispatch the pending repair"],
+		["request", "Resolve rejected follow-up/receipt"],
+	] as const)(
+		"does not create Work for a targetless %s: %s",
+		async (kind, text) => {
+			const { db, row, model } = await fixture(kind, text);
+			await autoFileRequests(db, model, { ...owner, now });
+			expect(await listRequestFilings(db, owner)).toHaveLength(1);
+			expect(
 				await getWorkItemBySourceIntentId(db, {
 					orgId: owner.organizationId,
 					sourceIntentId: `request-filing:${row.id}`,
-				})
-			)?.disposition,
-		).toBe("proposed");
-	});
+				}),
+			).toBeNull();
+		},
+	);
 	it("writes only a confident novel container brief and keeps it pending", async () => {
 		const { db, model } = await fixture();
 		model.chooseProject = vi.fn(async () => ({
