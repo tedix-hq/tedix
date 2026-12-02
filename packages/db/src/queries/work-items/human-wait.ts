@@ -4,6 +4,14 @@ import { coreTable } from "../../core-store/client";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
 
+export function isReviewWork(db: object) {
+	const workItems = coreTable(db, d1WorkItems);
+	return sql<boolean>`(
+		${workItems.reviewOfWorkItemId} IS NOT NULL
+		OR COALESCE(${jsonRead(db, workItems.metadata, ["reviewStep"])}, '') IN ('check', 'fix')
+	)`;
+}
+
 /** Canonical requests hold every executor, independently of local run receipts. */
 export function workHasUnresolvedHumanInteraction(db: object, now: string) {
 	const workItems = coreTable(db, d1WorkItems);
@@ -21,7 +29,7 @@ export function workHasUnresolvedHumanInteraction(db: object, now: string) {
 				AND ${jsonRead(db, workItems.metadata, ["runBlock", "version"], "number")} = ${workItems.version}
 			))
 			AND NOT (
-				${workItems.reviewOfWorkItemId} IS NOT NULL
+				${isReviewWork(db)}
 				AND COALESCE(human_request.source, '') = 'deadline-decisions'
 			)
 			AND (human_request.expires_at IS NULL OR human_request.expires_at > ${now})

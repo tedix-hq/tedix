@@ -150,6 +150,43 @@ describe("Work interaction inbox", () => {
 		});
 	});
 
+	it("keeps historical Check and Fix deadline cards out of the owner's inbox page", async () => {
+		const { sqlite, db } = fixture();
+		const insertWork = sqlite.prepare(
+			"INSERT INTO work_items (id,org_id,title,review_of_work_item_id,metadata,created_at) VALUES (?,'org',?,?,?,?)",
+		);
+		insertWork.run("check", "Check: Work", "work", "{}", NOW);
+		insertWork.run("fix", "Fix: Work", null, '{"reviewStep":"fix"}', NOW);
+		const insertAsk = sqlite.prepare(`
+			INSERT INTO work_interactions
+				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+			VALUES (?,'org',?,'question','Review','?','system','tedix','user','owner',?,?)`);
+		const deadline = JSON.stringify({ source: "deadline-decisions" });
+		insertAsk.run("check-deadline", "check", NOW, deadline);
+		insertAsk.run("check-deadline-duplicate", "check", NOW, deadline);
+		insertAsk.run("fix-deadline", "fix", NOW, deadline);
+		insertAsk.run("check-question", "check", "2026-08-21T11:00:00.000Z", "{}");
+		insertAsk.run(
+			"work-deadline",
+			"work",
+			"2026-08-21T11:00:00.000Z",
+			deadline,
+		);
+
+		const inbox = await listWorkInteractionInbox(db, {
+			orgId: "org",
+			targetType: "user",
+			targetId: "owner",
+			observedAt: NOW,
+			limit: 2,
+		});
+		expect(inbox.data.map((row) => row.request.id)).toEqual([
+			"work-deadline",
+			"check-question",
+		]);
+		expect(inbox.hasMore).toBe(false);
+	});
+
 	it("includes Work-parented asks in their project without crossing recipients or organizations", async () => {
 		const { sqlite, db } = fixture();
 		sqlite.exec(schemaDdl(tedis));

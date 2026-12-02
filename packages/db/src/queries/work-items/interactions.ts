@@ -71,6 +71,7 @@ import {
 	formatDecisionCardPresentationRows,
 } from "./card-presentation";
 import { buildLatestReplyDraftsStatement } from "./reply-drafts";
+import { isReviewWork } from "./human-wait";
 import {
 	buildWorkItemTitlesByShortIdsStatement,
 	matchWorkItemTitlesByShortIds,
@@ -2639,6 +2640,14 @@ export async function listWorkInteractionInbox(
 			.where(
 				and(
 					eq(workInteractions.orgId, p.orgId),
+					// Review deadlines belong to the Work's executor. Keep old reminders in audit history.
+					p.targetType === "user"
+						? sql`NOT (
+							${isReviewWork(db)}
+							AND ${workInteractions.creatorType} = 'system'
+							AND COALESCE(${workInteractions.source}, '') = 'deadline-decisions'
+						)`
+						: undefined,
 					p.excludeSessionCapture
 						? sql`${jsonRead(db, workInteractions.metadata, ["schema"])} ${coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`} 'tedix.decision-capture.v1'`
 						: undefined,

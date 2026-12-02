@@ -21,6 +21,7 @@ import {
 import { normalizeWorkItemRow } from "./normalization";
 import { WORK_ASSIGNED_EVENT_TYPE, workAssignmentPayload } from "./crud";
 import { laneAgentFailures } from "./attempt-limit";
+import { isReviewWork } from "./human-wait";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /** Assignment bookkeeping must never create a fresh revision that clears a hold. */
@@ -143,7 +144,7 @@ export async function reassignIdleWork(
 			AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt} > ${now})
 			AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') <> ${COMMITMENT_REMINDER_SOURCE}
 			AND (${capabilityReroute ? sql`NOT (${workInteractions.kind} = 'handoff' AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') = 'work-run-block')` : sql`true`})
-			AND NOT (${workItems.reviewOfWorkItemId} IS NOT NULL AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') = 'deadline-decisions'))`,
+			AND NOT (${isReviewWork(db)} AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') = 'deadline-decisions'))`,
 	);
 	const why =
 		input.detail ??

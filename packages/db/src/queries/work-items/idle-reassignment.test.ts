@@ -74,11 +74,11 @@ function fixture() {
 	return { sqlite, db, input, attempt };
 }
 
-it("selects an Auto review despite its non-blocking deadline card, leaving the request open", async () => {
+it("selects a detached Auto fix despite its deadline card, leaving the request open", async () => {
 	const { sqlite, db, input } = fixture();
 	try {
 		sqlite.exec(
-			"UPDATE work_items SET executor_id='any-local', review_of_work_item_id='original'",
+			`UPDATE work_items SET executor_id='any-local', metadata='{"reviewStep":"fix"}'`,
 		);
 		sqlite
 			.prepare(

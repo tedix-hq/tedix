@@ -14,9 +14,17 @@ import {
 	workAttemptSteps,
 	workAttemptMessages,
 } from "../../schema/work-items";
-import { workInteractions, workCases } from "../../schema/work-factory";
+import {
+	workInteractions,
+	workInteractionResponses,
+	workCases,
+} from "../../schema/work-factory";
 import { projects } from "../../schema/projects";
 import { policyPacks } from "../../schema/control-plane";
+import {
+	osApprovalPolicyRevisions,
+	osApprovalRules,
+} from "../../schema/os-approval-rules";
 import { tedis } from "../../schema/tedis";
 import {
 	heartbeatWorkItemAttempt,
@@ -112,8 +120,11 @@ function fixture(options?: D1FacadeOptions) {
 		schemaDdl(
 			organizations,
 			workInteractions,
+			workInteractionResponses,
 			organizationMembers,
 			policyPacks,
+			osApprovalPolicyRevisions,
+			osApprovalRules,
 			tedis,
 			workAttemptSteps,
 			workAttemptMessages,

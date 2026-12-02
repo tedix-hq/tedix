@@ -36,6 +36,8 @@ export async function materializeDeadlineDecisions(
 			// an open person question would hold the review from every runner.
 			if (
 				work.reviewOfWorkItemId ||
+				work.metadata?.reviewStep === "check" ||
+				work.metadata?.reviewStep === "fix" ||
 				work.accountableOwnerType !== "user" ||
 				!deadline ||
 				!["proposed", "accepted"].includes(work.disposition)

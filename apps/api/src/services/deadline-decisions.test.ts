@@ -41,9 +41,10 @@ describe("deadline decision producer", () => {
 			{ ...base, id: "done", disposition: "completed" },
 		]);
 		// A review's deadline is its runner window; no person is asked about it.
-		await db
-			.insert(workItems)
-			.values({ ...base, id: "review", reviewOfWorkItemId: "far" });
+		await db.insert(workItems).values([
+			{ ...base, id: "review", reviewOfWorkItemId: "far" },
+			{ ...base, id: "fix", metadata: { reviewStep: "fix" } },
+		]);
 		await db.insert(workItems).values({
 			...base,
 			id: "no-source-deadline",
