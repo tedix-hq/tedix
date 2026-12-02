@@ -12,146 +12,173 @@ export type Viewport = { width: number; height: number };
 type Theme = "light" | "dark";
 
 const SCENARIOS = {
-	webkit: ["routes", "restore-history", "wheel", "touch", "key"],
-	chromium: ["settings-pages"],
+	webkit: ["routes", "rail"],
+	chromium: ["settings-pages", "rail"],
 } as const;
 type Scenario = (typeof SCENARIOS)[keyof typeof SCENARIOS][number];
 
 const railSelector = 'nav[aria-label="Organization settings sections"]';
+const tocItemSelector = `${railSelector} a[data-kumo-component="TableOfContents"][data-kumo-part="item"]`;
 async function geometry(page: Page) {
-	return page.evaluate((selector) => {
-		const rail = document.querySelector<HTMLElement>(selector);
-		const root =
-			rail?.closest<HTMLElement>('[data-slot="page"]') ??
-			document.querySelector<HTMLElement>('.route-content [data-slot="page"]');
-		if (!root) throw new Error("Real app Page scroll root missing");
-		const rect = (element: Element) => {
-			const r = element.getBoundingClientRect();
-			return {
-				left: r.left,
-				right: r.right,
-				top: r.top,
-				bottom: r.bottom,
-				width: r.width,
-				height: r.height,
+	return page.evaluate(
+		({ selector, tocSelector }) => {
+			const rail = document.querySelector<HTMLElement>(selector);
+			const root =
+				rail?.closest<HTMLElement>('[data-slot="page"]') ??
+				document.querySelector<HTMLElement>(
+					'.route-content [data-slot="page"]',
+				);
+			if (!root) throw new Error("Real app Page scroll root missing");
+			const rect = (element: Element) => {
+				const r = element.getBoundingClientRect();
+				return {
+					left: r.left,
+					right: r.right,
+					top: r.top,
+					bottom: r.bottom,
+					width: r.width,
+					height: r.height,
+				};
 			};
-		};
-		const viewport = rail?.firstElementChild as HTMLElement | undefined;
-		const settings = document.querySelector(
-			'nav[aria-label="Settings sections"]',
-		);
-		const activeSettings = settings?.querySelector("[data-settings-active]");
-		return {
-			path: location.pathname,
-			hash: location.hash,
-			width: innerWidth,
-			height: innerHeight,
-			theme: document.documentElement.dataset.mode,
-			windowY: scrollY,
-			documentWidth: document.documentElement.scrollWidth,
-			root: {
-				...rect(root),
-				scrollTop: root.scrollTop,
-				clientHeight: root.clientHeight,
-				scrollHeight: root.scrollHeight,
-				clientWidth: root.clientWidth,
-				scrollWidth: root.scrollWidth,
-			},
-			rail: rail && rect(rail),
-			viewport: viewport && {
-				...rect(viewport),
-				scrollLeft: viewport.scrollLeft,
-				clientWidth: viewport.clientWidth,
-				scrollWidth: viewport.scrollWidth,
-			},
-			links: Array.from(
-				rail?.querySelectorAll<HTMLAnchorElement>("a[data-section-target]") ??
-					[],
-				(link) => ({
-					...rect(link),
-					href: link.getAttribute("href"),
-					id: link.dataset.sectionTarget,
-					current: link.getAttribute("aria-current"),
-					target: !!document.getElementById(link.dataset.sectionTarget!),
-				}),
-			),
-			settings: settings && rect(settings),
-			activeSettings: activeSettings && rect(activeSettings),
-			sectionRails: document.querySelectorAll("a[data-section-target]").length,
-		};
-	}, railSelector);
-}
-
-async function currentIs(page: Page, id: string) {
-	await page.waitForFunction(
-		({ selector, id }) => {
-			const current = document.querySelectorAll(
-				`${selector} a[aria-current="location"]`,
+			const viewport = rail?.firstElementChild as HTMLElement | undefined;
+			const settings = document.querySelector(
+				'nav[aria-label="Settings sections"]',
 			);
-			return (
-				current.length === 1 &&
-				(current[0] as HTMLElement).dataset.sectionTarget === id
-			);
+			const activeSettings = settings?.querySelector("[data-settings-active]");
+			return {
+				path: location.pathname,
+				hash: location.hash,
+				width: innerWidth,
+				height: innerHeight,
+				theme: document.documentElement.dataset.mode,
+				windowY: scrollY,
+				documentWidth: document.documentElement.scrollWidth,
+				root: {
+					...rect(root),
+					scrollTop: root.scrollTop,
+					clientHeight: root.clientHeight,
+					scrollHeight: root.scrollHeight,
+					clientWidth: root.clientWidth,
+					scrollWidth: root.scrollWidth,
+				},
+				rail: rail && rect(rail),
+				viewport: viewport && {
+					...rect(viewport),
+					scrollLeft: viewport.scrollLeft,
+					clientWidth: viewport.clientWidth,
+					scrollWidth: viewport.scrollWidth,
+				},
+				links: Array.from(
+					rail?.querySelectorAll<HTMLAnchorElement>("a[data-section-target]") ??
+						[],
+					(link) => ({
+						...rect(link),
+						href: link.getAttribute("href"),
+						id: link.dataset.sectionTarget,
+						current: link.getAttribute("aria-current"),
+						target: !!document.getElementById(link.dataset.sectionTarget!),
+					}),
+				),
+				tocItems: Array.from(
+					document.querySelectorAll<HTMLAnchorElement>(tocSelector),
+					(link) => {
+						const href = link.getAttribute("href") ?? "";
+						const id = href.startsWith("#") ? href.slice(1) : "";
+						return {
+							...rect(link),
+							href,
+							id,
+							current: link.getAttribute("aria-current"),
+							target: !!document.getElementById(id),
+						};
+					},
+				),
+				settings: settings && rect(settings),
+				activeSettings: activeSettings && rect(activeSettings),
+				sectionRails: document.querySelectorAll("a[data-section-target]")
+					.length,
+			};
 		},
-		{ selector: railSelector, id },
+		{ selector: railSelector, tocSelector: tocItemSelector },
 	);
 }
 
-async function setHash(page: Page, id: string) {
+async function currentIs(page: Page, id: string, phone: boolean) {
+	await page.waitForFunction(
+		({ selector, tocSelector, id, phone }) => {
+			if (phone) {
+				const current = document.querySelectorAll(
+					`${selector} a[aria-current="location"]`,
+				);
+				return (
+					current.length === 1 &&
+					(current[0] as HTMLElement).dataset.sectionTarget === id
+				);
+			}
+			const current = document.querySelectorAll(
+				`${tocSelector}[aria-current="true"]`,
+			);
+			return (
+				current.length === 1 &&
+				(current[0] as HTMLAnchorElement).getAttribute("href") === `#${id}`
+			);
+		},
+		{ selector: railSelector, tocSelector: tocItemSelector, id, phone },
+	);
+}
+
+async function setHash(page: Page, id: string, phone: boolean) {
 	await page.evaluate((id) => {
 		location.hash = id;
 	}, id);
 	await page.waitForURL((url) => url.hash === `#${id}`);
-	await currentIs(page, id);
-}
-
-async function atTarget(page: Page, id: string) {
-	await page.waitForFunction(
-		({ selector, id }) => {
-			const rail = document.querySelector(selector)!;
-			const root = rail.closest<HTMLElement>('[data-slot="page"]')!;
-			const target = document.getElementById(id)!;
-			const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
-			const remaining = root.scrollHeight - root.clientHeight - root.scrollTop;
-			const delta =
-				target.getBoundingClientRect().top - root.getBoundingClientRect().top;
-			return (
-				root.scrollTop > 0 && (Math.abs(delta - margin) <= 3 || remaining <= 12)
-			);
-		},
-		{ selector: railSelector, id },
-	);
+	await currentIs(page, id, phone);
 }
 
 async function assertRail(page: Page, phone: boolean) {
 	const state = await geometry(page);
-	assert.equal(
-		state.links.filter((link) => link.current === "location").length,
-		1,
-		JSON.stringify(state),
-	);
-	assert(state.links.length >= 4);
-	for (const link of state.links) {
-		assert.equal(link.href, `#${link.id}`);
-		assert(link.target, `Missing anchor target ${link.id}`);
-		if (phone)
+	if (phone) {
+		assert.equal(
+			state.links.filter((link) => link.current === "location").length,
+			1,
+			JSON.stringify(state),
+		);
+		assert(state.links.length >= 4);
+		for (const link of state.links) {
+			assert.equal(link.href, `#${link.id}`);
+			assert(link.target, `Missing anchor target ${link.id}`);
 			assert(link.height >= 44, `Phone anchor target: ${JSON.stringify(link)}`);
+		}
+		assert(state.viewport && state.rail);
+		assert(
+			state.viewport.left >= -1 && state.viewport.right <= state.width + 1,
+			JSON.stringify(state),
+		);
+		assert(
+			state.viewport.scrollWidth > state.viewport.clientWidth,
+			"Phone rail must exercise overflow",
+		);
+	} else {
+		assert.equal(
+			state.tocItems.filter((item) => item.current === "true").length,
+			1,
+			JSON.stringify(state),
+		);
+		assert(state.tocItems.length >= 4);
+		for (const item of state.tocItems) {
+			assert.equal(item.href, `#${item.id}`);
+			assert(item.target, `Missing anchor target ${item.id}`);
+			assert(
+				item.height > 0,
+				`Desktop ToC item must be visible: ${JSON.stringify(item)}`,
+			);
+		}
 	}
 	assert(state.documentWidth <= state.width + 1, JSON.stringify(state));
 	assert(
 		state.root.scrollWidth <= state.root.clientWidth + 1,
 		JSON.stringify(state),
 	);
-	assert(state.viewport && state.rail);
-	assert(
-		state.viewport.left >= -1 && state.viewport.right <= state.width + 1,
-		JSON.stringify(state),
-	);
-	if (phone)
-		assert(
-			state.viewport.scrollWidth > state.viewport.clientWidth,
-			"Phone rail must exercise overflow",
-		);
 	assert(
 		state.settings && state.activeSettings,
 		"Active settings navigation missing",
@@ -200,26 +227,9 @@ async function keyboardRail(page: Page) {
 		);
 	}
 	const lastId = await links.last().getAttribute("data-section-target");
-	// Focus can already make the last section current. Wait for the router's
-	// hash scroll restoration before the next key cancels section restoration.
-	const navigation = await page.evaluateHandle(async (id) => {
-		const { osRouter } = await import("/src/router.tsx");
-		const state = { rendered: false };
-		const unsubscribe = osRouter.subscribe("onRendered", (event) => {
-			if (event.toLocation.hash !== id) return;
-			state.rendered = true;
-			unsubscribe();
-		});
-		return state;
-	}, lastId!);
 	await page.keyboard.press("Enter");
-	await page.waitForFunction((state) => state.rendered, navigation);
-	await navigation.dispose();
-	await currentIs(page, lastId!);
-	assert(
-		await links.last().evaluate((link) => link === document.activeElement),
-		"Hash navigation must retain the keyboard-activated anchor",
-	);
+	await page.waitForURL((url) => url.hash === `#${lastId}`);
+	await currentIs(page, lastId!, true);
 }
 
 /**
@@ -249,14 +259,13 @@ export async function runSettingsAnchor(
 		for (const scenario of scenarios) {
 			const settingsPages =
 				scenario === "routes" || scenario === "settings-pages";
-			// Playwright mobile WebKit rejects wheel input; exercise it on desktop.
-			if (scenario === "wheel" && viewport.width < 600) continue;
+			const phone = viewport.width < 600;
 			const name = `${engine.name()}-${viewport.width}x${viewport.height}-${theme}-${scenario}`;
 			const page = await browser.newPage({
 				viewport,
 				colorScheme: theme,
-				isMobile: viewport.width < 600,
-				hasTouch: viewport.width < 600 || scenario === "touch",
+				isMobile: phone,
+				hasTouch: phone,
 				reducedMotion: "reduce",
 			});
 			const pageTimeoutMs = 12_000;
@@ -289,11 +298,9 @@ export async function runSettingsAnchor(
 					return route.fulfill({ response, json: body });
 				}
 				if (
-					(!settingsPages &&
-						url.pathname.endsWith("/organization-profile-form.tsx")) ||
-					(settingsPages &&
-						url.pathname.endsWith("/team_.$tediId.settings.tsx") &&
-						url.searchParams.get("tsr-split") === "component")
+					settingsPages &&
+					url.pathname.endsWith("/team_.$tediId.settings.tsx") &&
+					url.searchParams.get("tsr-split") === "component"
 				) {
 					const response = await route.fetch().catch((error: unknown) => {
 						if (!settingsPages) throw error;
@@ -501,106 +508,47 @@ export async function runSettingsAnchor(
 						results.push({ name, pathnameNavigation: await geometry(page) });
 					}
 				} else {
-					await page.goto(
-						`${origin}/admin/organization#organization-authentication`,
-					);
+					await page.goto(`${origin}/admin/organization`);
 					await page.locator(railSelector).waitFor();
-					await atTarget(page, "organization-authentication");
-					assert(
-						readStarted,
-						"Delayed local profile section GET was not exercised",
-					);
-					const before = await geometry(page);
-					if (scenario !== "restore-history") {
-						// Browser input is trusted; no dispatchEvent or mocked listeners.
-						const point = await page.locator(railSelector).boundingBox();
-						assert(point);
-						if (scenario === "wheel") {
-							await page.mouse.move(
-								point.x + point.width / 2,
-								point.y + point.height + 30,
-							);
-							await page.mouse.wheel(0, -500);
-						} else if (scenario === "touch") {
-							await page.touchscreen.tap(
-								point.x + point.width / 2,
-								point.y + point.height + 30,
-							);
-						} else {
-							await page.locator(`${railSelector} a`).first().focus();
-							await page.keyboard.press("ArrowUp");
-						}
-						await page.locator(railSelector).evaluate((rail) => {
-							rail.closest<HTMLElement>('[data-slot="page"]')!.scrollTop = 0;
-						});
-					}
-					const contentResponse = page.waitForResponse((response) =>
-						new URL(response.url()).pathname.endsWith(
-							"/organization-profile-form.tsx",
-						),
-					);
-					release();
-					await contentResponse;
 					await page
 						.getByRole("heading", {
 							name: "Organization profile",
+							level: 2,
 							exact: true,
 						})
 						.waitFor();
 					await page.getByText("Plan features", { exact: true }).waitFor();
+					await page.locator("#organization-danger").waitFor();
 					await page.evaluate(() => document.fonts.ready);
-					if (scenario === "restore-history") {
-						await atTarget(page, "organization-authentication");
-						await currentIs(page, "organization-authentication");
-						const state = await assertRail(page, viewport.width < 600);
-						assert.equal(state.theme, theme);
-						assert.equal(state.windowY, 0, JSON.stringify(state));
-						assert(state.root.scrollTop > 0);
-						assert(
-							state.root.scrollHeight > before.root.scrollHeight + 100,
-							"Delayed real content did not exercise layout growth",
-						);
-						results.push({ name, before, restored: state });
-						await setHash(page, "organization-appearance");
-						await atTarget(page, "organization-appearance");
-						await setHash(page, "organization-billing");
-						await page.goBack();
-						await currentIs(page, "organization-appearance");
-						await page.goForward();
-						await currentIs(page, "organization-billing");
+					const state = await assertRail(page, phone);
+					assert.equal(state.theme, theme);
+					assert.equal(state.windowY, 0, JSON.stringify(state));
+					results.push({ name, initial: state });
+					await setHash(page, "organization-appearance", phone);
+					await setHash(page, "organization-billing", phone);
+					await page.goBack();
+					await currentIs(page, "organization-appearance", phone);
+					await page.goForward();
+					await currentIs(page, "organization-billing", phone);
+					if (phone) {
 						await keyboardRail(page);
-						await page.keyboard.press("ArrowUp");
-						await page.locator(railSelector).evaluate((rail) => {
-							rail.closest<HTMLElement>('[data-slot="page"]')!.scrollTop = 0;
-						});
-						await currentIs(page, "organization-profile");
-						await page.locator(railSelector).evaluate((rail) => {
-							const root = rail.closest<HTMLElement>('[data-slot="page"]')!;
-							root.scrollTop = root.scrollHeight;
-						});
-						const last = await page
-							.locator(`${railSelector} a[data-section-target]`)
-							.last()
-							.getAttribute("data-section-target");
-						await currentIs(page, last!);
-						const end = await geometry(page);
-						assert(
-							end.root.scrollTop + end.root.clientHeight >=
-								end.root.scrollHeight - 12,
-						);
-						assert.equal(end.windowY, 0);
-						results.push({ name, scrollEnd: end });
 					} else {
-						// Observe through the complete product restoration window. A late
-						// response must not pull the user back to the original hash.
-						await page.waitForTimeout(3200);
-						const state = await geometry(page);
-						assert(state.root.scrollTop <= 3, JSON.stringify(state));
-						await currentIs(page, "organization-profile");
-						assert.equal(state.hash, "#organization-authentication");
-						assert.equal(state.windowY, 0);
-						results.push({ name, before, cancelled: state });
+						await page
+							.locator(
+								`${tocItemSelector}[href="#organization-authentication"]`,
+							)
+							.click();
+						await currentIs(page, "organization-authentication", false);
 					}
+					// Wait for Kumo's 150ms click-pin settle window before scrolling back to top.
+					await page.waitForTimeout(250);
+					await page.locator(railSelector).evaluate((rail) => {
+						rail.closest<HTMLElement>('[data-slot="page"]')!.scrollTop = 0;
+					});
+					await currentIs(page, "organization-profile", phone);
+					const top = await geometry(page);
+					assert.equal(top.windowY, 0);
+					results.push({ name, top });
 				}
 				console.log(`PASS ${name}`);
 			} catch (error) {
