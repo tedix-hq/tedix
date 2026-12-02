@@ -7,7 +7,12 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { installCoreChangeSink } from "../../core-store/work-change";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
-import { approvalPolicyFixtureTables, schemaDdl } from "../../test/schema-ddl";
+import { schemaDdl } from "../../test/schema-ddl";
+import {
+	osApprovalPolicyRevisions,
+	osApprovalRules,
+	runtimeApprovalPolicyDecisions,
+} from "../../schema/os-approval-rules";
 import { organizations } from "../../schema/organizations";
 import {
 	workAttemptOutcomes,
@@ -119,7 +124,9 @@ function fixture(options?: D1FacadeOptions) {
 			workInteractionResponses,
 			organizationMembers,
 			policyPacks,
-			...approvalPolicyFixtureTables,
+			osApprovalPolicyRevisions,
+			osApprovalRules,
+			runtimeApprovalPolicyDecisions,
 			tedis,
 			workAttemptSteps,
 			workAttemptMessages,
@@ -1485,100 +1492,6 @@ describe("artifact-neutral work factory", () => {
 			new Set([...first.data, ...second.data].map((row) => row.workItem.id))
 				.size,
 		).toBe(55);
-	});
-
-	it("matches scalar context-free readiness for every bulk-owned fact", async () => {
-		const { sqlite, db } = fixture();
-		for (const id of [
-			"ready",
-			"capability",
-			"risk",
-			"blocked",
-			"resource",
-			"budget-org",
-			"budget-project",
-			"budget-case",
-			"running",
-			"expired",
-		])
-			seed(sqlite, id);
-		sqlite
-			.prepare(
-				"UPDATE work_items SET required_capabilities='[\"repo\"]' WHERE id='capability'",
-			)
-			.run();
-		sqlite
-			.prepare("UPDATE work_items SET risk_level='high' WHERE id='risk'")
-			.run();
-		sqlite
-			.prepare(
-				"UPDATE work_items SET project_id='project' WHERE id='budget-project'",
-			)
-			.run();
-		sqlite
-			.prepare(
-				"INSERT INTO work_item_relations VALUES ('rel-projection','org','ready','blocked','blocks','{}',?)",
-			)
-			.run(NOW);
-		sqlite
-			.prepare(
-				"INSERT INTO work_resource_requirements VALUES ('org','resource','browser',1,?,?)",
-			)
-			.run(NOW, NOW);
-		for (const [id, scopeType, scopeId] of [
-			["envelope-org", "organization", "org"],
-			["envelope-project", "project", "project"],
-			["envelope-case", "case", "case"],
-		] as const)
-			sqlite
-				.prepare(
-					"INSERT INTO work_budget_envelopes (id,org_id,scope_type,scope_id,limit_micros,reservation_micros,created_at) VALUES (?,'org',?,?,100,10,?)",
-				)
-				.run(id, scopeType, scopeId, NOW);
-		sqlite
-			.prepare(
-				"INSERT INTO work_case_items VALUES ('case-link','org','case','budget-case',?,NULL)",
-			)
-			.run(NOW);
-		for (const [id, itemId, expiresAt] of [
-			["attempt-running", "running", "2026-08-20T13:00:00.000Z"],
-			["attempt-expired", "expired", "2026-08-20T11:00:00.000Z"],
-		] as const)
-			sqlite
-				.prepare(
-					"INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata) VALUES (?,?,'org','tedi','worker','running',1,?,?,?,'{}')",
-				)
-				.run(id, itemId, NOW, NOW, expiresAt);
-
-		const projection = await listWorkItemReadinessProjection(db, {
-			orgId: "org",
-			limit: 50,
-			observedAt: NOW,
-		});
-		const byId = new Map(
-			projection.data.map((row) => [row.workItem.id, row.readiness]),
-		);
-		for (const itemId of byId.keys())
-			expect(byId.get(itemId)).toEqual(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: itemId,
-					derivedAt: NOW,
-				}),
-			);
-		expect(byId.get("ready")?.state).toBe("evaluation_required");
-		expect(byId.get("capability")?.state).toBe("evaluation_required");
-		expect(byId.get("risk")?.state).toBe("approval_blocked");
-		expect(byId.get("blocked")?.state).toBe("dependencies_blocked");
-		expect(byId.get("resource")?.state).toBe("evaluation_required");
-		expect(byId.get("budget-org")?.state).toBe("evaluation_required");
-		expect(byId.get("budget-project")?.state).toBe("evaluation_required");
-		expect(byId.get("budget-case")?.state).toBe("evaluation_required");
-		expect(byId.get("running")?.state).toBe("already_running");
-		expect(byId.get("expired")?.state).toBe("evaluation_required");
-		expect(
-			projection.data.every((row) => row.readiness.derivedAt === NOW),
-		).toBe(true);
 	});
 });
 

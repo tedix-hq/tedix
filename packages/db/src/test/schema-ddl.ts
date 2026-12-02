@@ -266,12 +266,6 @@ function maintainedTotalDdl(table: SQLiteTable, list: SQLiteTable[]): string[] {
 	];
 }
 
-export const approvalPolicyFixtureTables = [
-	osApprovalPolicyRevisions,
-	osApprovalRules,
-	runtimeApprovalPolicyDecisions,
-] as const;
-
 /** Current artifact-neutral Work factory schema for focused in-memory tests. */
 export function canonicalWorkFactoryDdl(): string {
 	return schemaDdl(
@@ -285,7 +279,9 @@ export function canonicalWorkFactoryDdl(): string {
 		workResourceRequirements,
 		workApprovalProposals,
 		workApprovalDecisions,
-		...approvalPolicyFixtureTables,
+		osApprovalPolicyRevisions,
+		osApprovalRules,
+		runtimeApprovalPolicyDecisions,
 		workBudgetEnvelopes,
 		workCases,
 		workCaseItems,

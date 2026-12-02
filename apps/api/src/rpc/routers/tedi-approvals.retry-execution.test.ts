@@ -5,7 +5,6 @@
  * the side ledgers are stubbed.
  */
 
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import {
@@ -15,13 +14,8 @@ import {
 	listDueOwnerToolApprovals,
 } from "@tedix/db/queries/approvals";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
-import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import {
-	approvalPolicyFixtureTables,
-	schemaDdl,
-} from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { eq } from "drizzle-orm";
 import {
 	afterEach,
@@ -74,16 +68,7 @@ const APPROVAL_ID = "11111111-1111-4111-8111-111111111111";
 const FUTURE = "2030-01-01T00:00:00.000Z";
 
 function createFixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			tediApprovalRequests,
-			decisionEdges,
-			workItems,
-			...approvalPolicyFixtureTables,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const facade = createD1Facade(sqlite);
 	const env = {
 		ENVIRONMENT: "test",

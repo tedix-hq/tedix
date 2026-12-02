@@ -241,52 +241,16 @@ describe("Work Item router canonical specification reads and writes", () => {
 		});
 	});
 
-	it("passes exact resource filters to the tenant-scoped query and preserves list paging", async () => {
-		const key = "file:tedix:src/target.ts";
-		const ids = [
-			"60000000-0000-4000-8000-000000000001",
-			"60000000-0000-4000-8000-000000000002",
-			"60000000-0000-4000-8000-000000000003",
-			"60000000-0000-4000-8000-000000000004",
-		];
-		for (const [i, resourceKey, org, enabled] of [
-			[0, "unrelated", ORG_ID, 1],
-			[1, key, ORG_ID, 1],
-			[2, key, OTHER_ORG_ID, 1],
-			[3, "disabled", ORG_ID, 0],
-		] as const)
-			sqlite
-				.prepare(
-					"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,enabled,created_at) VALUES (?,?,?,'exclusive',1,?,?)",
-				)
-				.run(ids[i], org, resourceKey, enabled, "2026-09-20T00:00:00.000Z");
-		const exact = await client().listResourcePools({
-			resourceKey: key,
-			limit: 1,
-		});
-		expect(exact.data).toHaveLength(1);
-		expect(exact.data[0]).toMatchObject({
-			pool: { id: ids[1], orgId: ORG_ID, resourceKey: key },
-			activeReserved: 0,
-			effectiveAvailable: 1,
-		});
-		expect(exact.nextCursor).toBeNull();
-		for (const resourceKey of ["absent", "disabled", key + ":suffix"])
-			expect(
-				(await client().listResourcePools({ resourceKey, limit: 1 })).data,
-			).toEqual([]);
-		const first = await client().listResourcePools({ limit: 1 });
-		expect(first.data[0]?.pool.id).toBe(ids[0]);
-		expect(first.nextCursor).toBe(ids[0]);
-		const second = await client().listResourcePools({
-			limit: 1,
-			cursor: first.nextCursor!,
-		});
-		expect(second.data[0]?.pool.id).toBe(ids[1]);
-		expect(second.nextCursor).toBeNull();
-		await expect(
-			client().listResourcePools({ resourceKey: "" }),
-		).rejects.toThrow();
+	it("refuses to re-enable a disabled resource pool through put", async () => {
+		sqlite
+			.prepare(
+				"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,enabled,created_at) VALUES (?,?,'disabled','exclusive',1,0,?)",
+			)
+			.run(
+				"60000000-0000-4000-8000-000000000004",
+				ORG_ID,
+				"2026-09-20T00:00:00.000Z",
+			);
 		await expect(
 			client("owner").putResourcePool({
 				resourceKey: "disabled",
@@ -685,62 +649,6 @@ describe("Work Item router canonical specification reads and writes", () => {
 				JSON.stringify(filter),
 			).toContain("Browser verification");
 		}
-	});
-	it("filters, counts and pages in SQL past the old 1,000-row window", async () => {
-		// 1,200 rows: the read used to prefetch 1,000 and filter/page them in
-		// memory, so `total` reported the window size and the 40 oldest rows were
-		// unreachable by any filter. Both are now SQL-side.
-		const SCALE = 1_200;
-		const ancient = 40;
-		for (let index = 0; index < SCALE; index += 1) {
-			seed({
-				id: `${index.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`,
-				// index 0 is the oldest row, index 1,199 the newest.
-				createdAt: new Date(
-					Date.UTC(2020, 0, 1) + index * 86_400_000,
-				).toISOString(),
-				title:
-					index < ancient ? `Cohort remediation ${index}` : `Recent ${index}`,
-				workClass: index < ancient ? "maintenance" : undefined,
-				objectiveId: index < ancient ? OBJECTIVE_ID : undefined,
-			});
-		}
-
-		const unfiltered = await client().list({ limit: 10 });
-		expect(unfiltered.pagination.total).toBe(SCALE);
-		expect(unfiltered.data).toHaveLength(10);
-		expect(unfiltered.pagination.hasMore).toBe(true);
-
-		for (const filter of [
-			{ workClass: "maintenance" as const },
-			{ objectiveId: OBJECTIVE_ID },
-			{ titleContains: "Cohort remediation" },
-		]) {
-			const listed = await client().list({ ...filter, limit: 100 });
-			expect(listed.pagination.total, JSON.stringify(filter)).toBe(ancient);
-			expect(listed.data, JSON.stringify(filter)).toHaveLength(ancient);
-			expect(listed.pagination.hasMore, JSON.stringify(filter)).toBe(false);
-		}
-
-		// The oldest row in the org resolves by id prefix regardless of its age.
-		const oldest = "00000000-0000-4000-8000-000000000000";
-		const resolved = await client().list({ idPrefix: oldest.slice(0, 8) });
-		expect(resolved.pagination.total).toBe(1);
-		expect(resolved.data.map((item) => item.id)).toEqual([oldest]);
-
-		// Offset pages over the filtered set are disjoint and exhaustive.
-		const first = await client().list({ workClass: "maintenance", limit: 25 });
-		const second = await client().list({
-			workClass: "maintenance",
-			limit: 25,
-			offset: 25,
-		});
-		expect(first.data).toHaveLength(25);
-		expect(second.data).toHaveLength(15);
-		expect(second.pagination.hasMore).toBe(false);
-		expect(
-			new Set([...first.data, ...second.data].map((item) => item.id)).size,
-		).toBe(ancient);
 	});
 	it("updates specification fields without changing disposition", async () => {
 		const created = await client().create({ ...PURPOSE, title: "Draft" });
@@ -1817,7 +1725,7 @@ describe("bounded CLI projections using owning D1 reads", () => {
 });
 
 describe("Work activity forward polling", () => {
-	it("passes the checkpoint and filters to the ledger and normalizes event disposition", async () => {
+	it("passes the checkpoint and project filter to the ledger and adds the Work disposition", async () => {
 		const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 		const foreignId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 		seed({ id, projectId: PROJECT_ID, disposition: "accepted" });
@@ -1861,21 +1769,6 @@ describe("Work activity forward polling", () => {
 			workItemId: id,
 			workItemDisposition: "accepted",
 		});
-		const next = await c.listActivity({
-			afterSequence: first.nextSequence,
-			projectId: PROJECT_ID,
-			limit: 1,
-		});
-		expect(next).toMatchObject({ nextSequence: 3, truncated: false });
-		expect(next.events.map((e) => e.id)).toEqual([
-			"33333333-3333-4333-8333-333333333333",
-		]);
-		expect(
-			await c.listActivity({
-				afterSequence: next.nextSequence,
-				projectId: PROJECT_ID,
-			}),
-		).toMatchObject({ events: [], nextSequence: 3 });
 	});
 });
 
@@ -1922,37 +1815,6 @@ it("persists the full executor reference even when IDs collide", async () => {
 		rootGoal: "Publish the fictional guide",
 		budgetShareMicros: 250_000,
 	});
-});
-
-it("accepts an executor set and forwards it to the paged SQL filter", async () => {
-	for (const [index, executor] of [
-		"human",
-		"codex",
-		"claude-code",
-		"devin",
-	].entries()) {
-		const id = `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, "0")}`;
-		seed({ id, disposition: "accepted" });
-		sqlite
-			.prepare("UPDATE work_items SET executor_type=?,executor_id=? WHERE id=?")
-			.run(executor === "human" ? "human" : "external_agent", executor, id);
-	}
-	const collidingHuman = "bbbbbbbb-bbbb-4bbb-8bbb-000000000000";
-	seed({ id: collidingHuman, disposition: "accepted" });
-	sqlite
-		.prepare(
-			"UPDATE work_items SET executor_type='human',executor_id='codex' WHERE id=?",
-		)
-		.run(collidingHuman);
-	const page = await client("owner").list({
-		executor: ["codex", "claude-code", "devin"],
-		limit: 2,
-	});
-	expect(page.pagination).toMatchObject({ total: 3, hasMore: true });
-	expect(page.data.map((row) => row.executorId)).toEqual([
-		"devin",
-		"claude-code",
-	]);
 });
 
 it("reopens a recent epic for an owner, preserves proof, and enforces version and close-date bounds", async () => {

@@ -1,34 +1,12 @@
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import { projects } from "@tedix/db/schema/projects";
-import { apiKeys } from "@tedix/db/schema/api-keys";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-	externalAgentMcpCredentials,
-} from "@tedix/db/schema/external-agent-identity";
 import { createExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
 import { openExternalAgentSession } from "@tedix/db/queries/external-agent-identity/sessions";
 import { recordExternalAgentMcpCredential } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import { createRouterClient } from "@orpc/server";
+import { apiKeys } from "@tedix/db/schema/api-keys";
 import { createDbClient } from "@tedix/db/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import {
-	workResourceRequirements,
-	workBudgetEnvelopes,
-	workApprovalDecisions,
-	workApprovalProposals,
-} from "@tedix/db/schema/work-factory";
-import { workEvents, workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import {
-	approvalPolicyFixtureTables,
-	schemaDdl,
-} from "@tedix/db/test/schema-ddl";
-import { describe, expect, it } from "vite-plus/test";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workApprovalsContractRouter } from "./work-approvals";
 
@@ -38,31 +16,10 @@ const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
 const EXPIRES_AT = new Date(Date.now() + 86_400_000).toISOString();
 
 function fixture(userId = "canonical-user-id") {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			apiKeys,
-			learningInteractionEvents,
-			workResourceRequirements,
-			workBudgetEnvelopes,
-			externalAgentPrincipals,
-			externalAgentSessions,
-			externalAgentMcpCredentials,
-			workItems,
-			workEvents,
-			workApprovalProposals,
-			workApprovalDecisions,
-			...approvalPolicyFixtureTables,
-			organizationMembers,
-			tedis,
-			projects,
-			tediObjectives,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,required_authorities,created_at,project_id,accountable_owner_type,accountable_owner_id) VALUES (?,?,?,json(?),?,'99999999-9999-4999-8999-999999999999','user','work-owner-id')",
+			"INSERT INTO work_items (id,org_id,title,required_authorities,created_at,project_id,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES (?,?,?,json(?),?,'99999999-9999-4999-8999-999999999999','user','work-owner-id','test')",
 		)
 		.run(
 			WORK_ITEM_ID,
@@ -170,20 +127,22 @@ function fixture(userId = "canonical-user-id") {
 
 describe("Work approval canonical principal identity", () => {
 	it("lists legacy system-requested proposals through the validated inbox", async () => {
-		const { client, clientFor, sqlite } = fixture();
-		const proposal = await client.propose({
-			workItemId: WORK_ITEM_ID,
-			workItemVersion: 1,
-			proposal: { operation: "admit_work_attempt" },
-			authorityKey: "deploy:production",
-			approverType: "user",
-			approverId: "canonical-approver-id",
-			requestRationale: "Persisted system admission request",
-			expiresAt: EXPIRES_AT,
-		});
+		const { clientFor, sqlite } = fixture();
+		const proposal = { id: "00000000-0000-4000-8000-0000000000aa" };
 		sqlite
-			.prepare("UPDATE work_approval_proposals SET requester_type=? WHERE id=?")
-			.run("system", proposal.id);
+			.prepare(
+				`INSERT INTO work_approval_proposals
+				(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at)
+				VALUES (?,?,?,1,'deploy:production','admission',json(?),'system','tedix','user','canonical-approver-id','Persisted system admission request',?,?)`,
+			)
+			.run(
+				proposal.id,
+				ORG_ID,
+				WORK_ITEM_ID,
+				JSON.stringify({ operation: "admit_work_attempt" }),
+				EXPIRES_AT,
+				new Date().toISOString(),
+			);
 
 		const approver = clientFor({
 			userId: "canonical-approver-id",
@@ -640,19 +599,20 @@ it("requires Work write specifically rather than messaging authority", async () 
 
 it("returns current canonical scope and admission resources to the designated reviewer", async () => {
 	const { client, clientFor, sqlite } = fixture();
-	const proposal = await client.propose(requestInput);
+	// The older proposal is requested a minute earlier; proposals are immutable.
+	vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 60_000 });
+	const proposal = await client.propose(requestInput).finally(() => {
+		vi.useRealTimers();
+	});
 	sqlite
 		.prepare(
-			"UPDATE work_items SET description=?,acceptance_contract=?,risk_level='high',version=2 WHERE id=?",
+			"UPDATE work_items SET description=?,acceptance_contract=?,risk_level='high',version=2,admission_spec_revision='reviewed' WHERE id=?",
 		)
 		.run(
 			"Canonical repair scope",
 			JSON.stringify({ version: 1, doneLooksLike: "Canonical outcome" }),
 			WORK_ITEM_ID,
 		);
-	sqlite
-		.prepare("UPDATE work_approval_proposals SET created_at=? WHERE id=?")
-		.run("2020-01-01T00:00:00.000Z", proposal.id);
 	const newerProposal = await client.propose({
 		...requestInput,
 		workItemVersion: 2,
@@ -721,18 +681,6 @@ it("returns current canonical scope and admission resources to the designated re
 
 function routineAcceptanceFixture() {
 	const f = fixture();
-	// Use the installed migration guards, including the decision->proposal trigger.
-	const guards = readFileSync(
-		new URL(
-			"../../../../../packages/db/drizzle/20260821020828_work_factory_external_session_fences/migration.sql",
-			import.meta.url,
-		),
-		"utf8",
-	);
-	for (const statement of guards.split("--> statement-breakpoint")) {
-		if (statement.trim().startsWith("CREATE TRIGGER `work_approval_"))
-			f.sqlite.exec(statement);
-	}
 	const request = {
 		workItemId: WORK_ITEM_ID,
 		workItemVersion: 1,
@@ -910,11 +858,13 @@ describe("Independent tedi routine acceptance", () => {
 	it.each(["high", "critical"])("refuses %s-risk Work", async (risk) => {
 		const f = routineAcceptanceFixture();
 		f.sqlite
-			.prepare("UPDATE work_items SET risk_level=? WHERE id=?")
+			.prepare(
+				"UPDATE work_items SET risk_level=?,admission_spec_revision='reviewed',version=2 WHERE id=?",
+			)
 			.run(risk, WORK_ITEM_ID);
-		await expect(f.client.propose(f.request)).rejects.toThrow(
-			/Routine acceptance/,
-		);
+		await expect(
+			f.client.propose({ ...f.request, workItemVersion: 2 }),
+		).rejects.toThrow(/Routine acceptance/);
 	});
 
 	it("refuses Work owned by the approver", async () => {
@@ -930,12 +880,12 @@ describe("Independent tedi routine acceptance", () => {
 		const f = routineAcceptanceFixture();
 		f.sqlite
 			.prepare(
-				"UPDATE work_items SET project_id=NULL,accountable_owner_type=NULL,accountable_owner_id=NULL WHERE id=?",
+				"UPDATE work_items SET project_id=NULL,accountable_owner_type=NULL,accountable_owner_id=NULL,admission_spec_revision='reviewed',version=2 WHERE id=?",
 			)
 			.run(WORK_ITEM_ID);
-		await expect(f.client.propose(f.request)).rejects.toThrow(
-			/Missing: a project, an accountable owner\./,
-		);
+		await expect(
+			f.client.propose({ ...f.request, workItemVersion: 2 }),
+		).rejects.toThrow(/Missing: a project, an accountable owner\./);
 	});
 	it("refuses a tedi proposing acceptance to itself", async () => {
 		const f = routineAcceptanceFixture();

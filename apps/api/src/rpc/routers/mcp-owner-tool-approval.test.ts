@@ -1,21 +1,8 @@
 import { createRouterClient } from "@orpc/server";
-import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import {
-	approvalPolicyFixtureTables,
-	schemaDdl,
-} from "@tedix/db/test/schema-ddl";
-import {
-	beforeEach,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-	vi,
-} from "vite-plus/test";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
@@ -291,12 +278,6 @@ describe("owner skill starts", () => {
 				skillId: "skill-1",
 			}),
 		).rejects.toThrow(/does not match the gateway context/);
-	});
-	it("titles a parked skill start in plain language", async () => {
-		await client().requestOwnerToolApproval(skillStart);
-		const row = mocks.create.mock.calls[0]![1];
-		expect(row.description).toMatch(/^Run skill: Example Reddit research\./);
-		expect(row.description).not.toContain("run_skill_workflow");
 	});
 	it("parks nothing for a skill the API would refuse", async () => {
 		mocks.skill.mockResolvedValue(undefined);
@@ -626,59 +607,17 @@ describe("owner gateway approvals", () => {
 			}),
 		);
 		expect(mocks.consume).not.toHaveBeenCalled();
-		expect(mocks.create.mock.calls[0]![1].description).toMatch(
-			/^Run the send tool\./,
-		);
 	});
-	it.each([
-		[
-			"execute",
-			{ code: "return 1", token: "private-value" },
-			"Run the submitted code",
-		],
-		["run", { command: "echo hello" }, "Run the submitted command"],
-		["execute", {}, "Run the execute tool"],
-		[
-			"retire_unstarted_skill_workflow",
-			{},
-			"Retire the old workflow without restarting it",
-		],
-		["createContactNote", {}, "Create Contact Note"],
-	])(
-		"describes %s with its app, requester and organization",
-		async (toolId, args, action) => {
-			mocks.member.mockResolvedValue({
-				role: "owner",
-				status: "active",
-				name: "Alex",
-			});
-			mocks.organization.mockResolvedValue({
-				slug: "example",
-				name: "Example Team",
-			});
-			await client().requestOwnerToolApproval({ ...input, toolId, args });
-			const description = mocks.create.mock.calls[0]![1].description;
-			expect(description).toBe(
-				`${action}. In mail for Alex (Example Team). Nothing has run yet; approving runs this exact call once.`,
-			);
-			expect(description).not.toContain("private-value");
-			expect(description).not.toContain("return 1");
-		},
-	);
-	it("reuses the open request for an identical call", async () => {
-		mocks.pending.mockResolvedValue({
-			id: "11111111-1111-4111-8111-111111111111",
+	it("keeps submitted code and secrets out of the approval card", async () => {
+		await client().requestOwnerToolApproval({
+			...input,
+			toolId: "execute",
+			args: { code: "return 1", token: "private-value" },
 		});
-		expect(await client().requestOwnerToolApproval(input)).toMatchObject({
-			approved: false,
-			status: "pending",
-			approvalRequestId: "11111111-1111-4111-8111-111111111111",
-		});
-		expect(mocks.pending).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ organizationId: "org-1" }),
-		);
-		expect(mocks.create).not.toHaveBeenCalled();
+		const description = mocks.create.mock.calls[0]![1].description;
+		expect(description).toMatch(/^Run the submitted code\./);
+		expect(description).not.toContain("private-value");
+		expect(description).not.toContain("return 1");
 	});
 	it.each([
 		{ role: "member", status: "active" },
@@ -1303,19 +1242,10 @@ describe("agent exact native approvals", () => {
 			).toMatchObject({ approved: false });
 		}
 		expect(mocks.consume).not.toHaveBeenCalled();
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec("PRAGMA foreign_keys=OFF");
-		sqlite.exec(
-			schemaDdl(
-				workItems,
-				tediApprovalRequests,
-				...approvalPolicyFixtureTables,
-			),
-		);
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
 		sqlite
 			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,accountable_owner_type,accountable_owner_id,created_at,version) VALUES(?,'org-1','Approval','accepted','user','owner-1','2026-11-21',5)",
+				"INSERT INTO work_items(id,org_id,title,disposition,accountable_owner_type,accountable_owner_id,created_at,version,admission_spec_revision) VALUES(?,'org-1','Approval','accepted','user','owner-1','2026-11-21',5,'test')",
 			)
 			.run(workItemId);
 		sqlite

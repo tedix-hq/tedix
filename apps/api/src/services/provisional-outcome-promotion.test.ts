@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { listApprovalExecutionReceipts } from "@tedix/db/queries/approval-simulations";
@@ -9,60 +8,14 @@ import {
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import {
-	approvalPolicyFixtureTables,
-	schemaDdl,
-} from "@tedix/db/test/schema-ddl";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
-import { workItems } from "@tedix/db/schema/work-items";
-import { organizations } from "@tedix/db/schema/organizations";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	executeApprovedProvisionalPromotion,
 	provisionalOutcomeRecordHash,
 } from "./provisional-outcome-promotion";
 
 function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE tedi_approval_requests (
-			id TEXT PRIMARY KEY, tedi_id TEXT NOT NULL, org_id TEXT NOT NULL,
-			action_type TEXT NOT NULL, description TEXT NOT NULL, payload TEXT NOT NULL,
-			execution_status TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(payload) THEN json_extract(payload, '$.execution.status') END) VIRTUAL,
-			execution_dismissed_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(payload) THEN json_extract(payload, '$.execution.dismissedAt') END) VIRTUAL,
-			consumed_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(payload) THEN json_extract(payload, '$.consumedAt') END) VIRTUAL,
-			status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
-			expires_at TEXT NOT NULL, resolved_at TEXT, resolved_by TEXT,
-			resolution TEXT, workflow_id TEXT
-		);
-		CREATE TABLE tedi_provisional_outcomes (
-			id TEXT PRIMARY KEY, tedi_id TEXT NOT NULL, org_id TEXT NOT NULL,
-			conversation_id TEXT, run_id TEXT, kind TEXT NOT NULL, title TEXT NOT NULL,
-			payload TEXT NOT NULL, created_at TEXT NOT NULL,
-			state TEXT NOT NULL DEFAULT 'provisional', promotion_approval_request_id TEXT,
-			promoted_at TEXT, promoted_by TEXT, rolled_back_at TEXT,
-			rolled_back_by TEXT, rollback_reason TEXT
-		);
-		CREATE TABLE tedi_approval_execution_receipts (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
-			approval_request_id TEXT NOT NULL,
-			idempotency_key TEXT NOT NULL, canonical_input_hash TEXT NOT NULL,
-			record_hash TEXT NOT NULL, baseline_fence_outcome TEXT NOT NULL,
-			outcome TEXT NOT NULL, observed_result TEXT, observed_error TEXT,
-			provider_receipt_refs TEXT NOT NULL, executed_at TEXT NOT NULL,
-			created_at TEXT NOT NULL
-		);
-		CREATE UNIQUE INDEX uniq_approval_execution_receipt_idempotency
-			ON tedi_approval_execution_receipts
-			(organization_id, approval_request_id, idempotency_key);
-	`);
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			decisionEdges,
-			workItems,
-			...approvalPolicyFixtureTables,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Example','example')",
 	);

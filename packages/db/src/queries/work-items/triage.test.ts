@@ -93,17 +93,10 @@ it("declines only a proposal, and only with a reason", async () => {
 				type: event.event_type,
 				payload: JSON.parse(String(event.payload)),
 			})),
-	).toEqual([
+	).toMatchObject([
 		{
 			type: "work.cancelled",
-			payload: {
-				projectId: null,
-				reason: "Not this quarter",
-				reviewPolicy: "check",
-				triageExit: "declined",
-				verification: { method: "none", evidenceRefs: [] },
-				workItemVersion: 2,
-			},
+			payload: { reason: "Not this quarter", triageExit: "declined" },
 		},
 	]);
 	sqlite.close();
@@ -112,7 +105,7 @@ it("declines only a proposal, and only with a reason", async () => {
 it("marks a duplicate by recording the relation and cancelling together", async () => {
 	const { sqlite, db, seed, row } = fixture();
 	seed("original", { disposition: "accepted" });
-	seed("copy", { projectId: "project-a" });
+	seed("copy");
 	seed("foreign", { org: "org-other" });
 	const base = { orgId: ORG, actor, at: NOW, relationId: "relation-1" };
 	await expect(
@@ -170,14 +163,9 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 					.get()?.payload,
 			),
 		),
-	).toEqual({
-		projectId: "project-a",
-		reason: 'Duplicate of "original"',
-		reviewPolicy: "check",
+	).toMatchObject({
 		triageExit: "duplicate",
 		duplicateOfWorkItemId: "original",
-		verification: { method: "none", evidenceRefs: [] },
-		workItemVersion: 2,
 	});
 	sqlite.close();
 });

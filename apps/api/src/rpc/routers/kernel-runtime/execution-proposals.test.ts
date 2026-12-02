@@ -1,19 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/approval-policy";
 import { createRouterClient } from "@orpc/server";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import {
-	auditEvents,
-	auditDeliveryOutbox,
-} from "@tedix/db/schema/audit-events";
 import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
-import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import {
-	approvalPolicyFixtureTables,
-	schemaDdl,
-} from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	afterEach,
 	beforeEach,
@@ -93,22 +82,8 @@ const codeInput = {
 	codeHash: "b".repeat(64),
 	approvalRequestId: "approval",
 };
-const databases: DatabaseSync[] = [];
 function fixture(service = true) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			tediApprovalRequests,
-			...approvalPolicyFixtureTables,
-			auditEvents,
-			auditDeliveryOutbox,
-			kernelRuntimeRuns,
-			decisionEdges,
-			workItems,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const writes: string[] = [];
 	const DB = createD1Facade(sqlite, {
 		onPrepare: (sql) => {
@@ -153,7 +128,6 @@ function noEffects(f: ReturnType<typeof fixture>) {
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
 	vi.unstubAllGlobals();
-	for (const sqlite of databases.splice(0)) sqlite.close();
 });
 
 describe("proposal service boundary", () => {

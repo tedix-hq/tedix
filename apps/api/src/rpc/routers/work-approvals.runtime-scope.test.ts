@@ -1,5 +1,3 @@
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import { projects } from "@tedix/db/schema/projects";
 /**
  * The tedi runtime reaches `workApprovals.listInbox` and `workApprovals.decide`
  * over its trusted service binding, delegating exactly
@@ -8,30 +6,10 @@ import { projects } from "@tedix/db/schema/projects";
  * fails here instead of 403-ing every live runtime call.
  */
 
-import { apiKeys } from "@tedix/db/schema/api-keys";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-	externalAgentMcpCredentials,
-} from "@tedix/db/schema/external-agent-identity";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import {
-	workResourceRequirements,
-	workBudgetEnvelopes,
-	workApprovalDecisions,
-	workApprovalProposals,
-} from "@tedix/db/schema/work-factory";
-import { workEvents, workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import {
-	approvalPolicyFixtureTables,
-	schemaDdl,
-} from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";
 import type { BaseContext } from "../orpc";
@@ -51,31 +29,10 @@ const APPROVER_SUBJECT = "approver-subject";
 const EXPIRES_AT = new Date(Date.now() + 86_400_000).toISOString();
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			apiKeys,
-			learningInteractionEvents,
-			workResourceRequirements,
-			workBudgetEnvelopes,
-			externalAgentPrincipals,
-			externalAgentSessions,
-			externalAgentMcpCredentials,
-			workItems,
-			workEvents,
-			workApprovalProposals,
-			workApprovalDecisions,
-			...approvalPolicyFixtureTables,
-			organizationMembers,
-			tedis,
-			projects,
-			tediObjectives,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,required_authorities,created_at) VALUES (?,?,?,json(?),?)",
+			"INSERT INTO work_items (id,org_id,title,required_authorities,created_at,admission_spec_revision) VALUES (?,?,?,json(?),?,'test')",
 		)
 		.run(
 			WORK_ITEM_ID,

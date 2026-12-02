@@ -1,4 +1,3 @@
-import { projects } from "@tedix/db/schema/projects";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 /**
  * Tedix OS audit emission, end to end through the real routers.
@@ -10,58 +9,13 @@ import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
  * red test rather than a silent zero.
  */
 
-import {
-	osWorkspaceCollaborators,
-	osWorkspaceAccessEdges,
-	osWorkspaceShareLinks,
-	osWorkspaceShareKeys,
-} from "@tedix/db/schema/os-collaborators";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient, implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { createDbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
-import {
-	auditDeliveryOutbox,
-	auditEvents,
-} from "@tedix/db/schema/audit-events";
-import { organizations } from "@tedix/db/schema/organizations";
-import { providerInstallations } from "@tedix/db/schema/provider-installations";
-import {
-	osReviewBatches,
-	osShareSkillReadGrants,
-	osShareLinks,
-	osShareSessions,
-} from "@tedix/db/schema/os-shares";
-import {
-	osWorkspaceProjects,
-	osBlueprintRevisions,
-	osBlueprints,
-	osCollaborationProposals,
-	osGadgetExecutions,
-	osGadgetRevisions,
-	osGadgets,
-	osWorkspaceResources,
-	osWorkspaceSummaries,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputRevisions,
-	osOutputs,
-} from "@tedix/db/tenant-store/outputs-schema";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import {
-	workspaceActivity,
-	workspaceFeedCursors,
-	workspaceFeedLedger,
-	workspaceOutputIndex,
-} from "@tedix/db/schema/workspace-feed";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import {
-	approvalPolicyFixtureTables,
-	schemaDdl,
-} from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { AUTHZ, type BaseContext, withAuth } from "../orpc";
 import { bindTestContexts } from "../test-context";
@@ -71,43 +25,7 @@ import { osSharesContractRouter } from "./os-shares";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 
 function createEnv(): CloudflareEnv {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			projects,
-			osWorkspaceProjects,
-			osShareSkillReadGrants,
-			osReviewBatches,
-			osWorkspaces,
-			osWorkspaceSummaries,
-			providerInstallations,
-			osWorkspaceResources,
-			osWorkspaceCollaborators,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-			osWorkspaceShareKeys,
-			osGadgets,
-			osGadgetRevisions,
-			osGadgetExecutions,
-			osBlueprints,
-			osBlueprintRevisions,
-			osOutputs,
-			osOutputRevisions,
-			osCollaborationProposals,
-			osShareLinks,
-			osShareSessions,
-			...approvalPolicyFixtureTables,
-			userConfigs,
-			auditEvents,
-			auditDeliveryOutbox,
-			workspaceFeedLedger,
-			workspaceFeedCursors,
-			workspaceActivity,
-			workspaceOutputIndex,
-		),
-	);
-	sqlite.exec(schemaDdl(organizations));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
 		"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'First Org', 'first'), ('org-2', 'Second Org', 'second');",
 	);

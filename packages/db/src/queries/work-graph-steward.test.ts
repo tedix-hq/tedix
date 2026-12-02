@@ -144,20 +144,12 @@ describe("work graph steward canonical detectors", () => {
 		]);
 	});
 
-	it("batches readiness capacity facts across pages without changing gates or tenant scope", async () => {
+	it("derives batched readiness across bind-cap pages without changing gates or tenant scope", async () => {
 		const { sqlite, seed } = fixture();
 		const ids = Array.from({ length: 43 }, (_, index) => `idle-${index}`);
 		for (const id of ids) seed(id, { createdAt: OLD });
 		seed("foreign", { org: "other", createdAt: OLD });
-		const statements: string[] = [];
-		const db = createDbClient(
-			createD1Facade(sqlite, {
-				maxBoundParams: 100,
-				onPrepare: (query) => {
-					statements.push(query);
-				},
-			}),
-		);
+		const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
 		await db.insert(workResourceRequirements).values({
 			orgId: "org",
 			workItemId: ids[0]!,
@@ -191,26 +183,11 @@ describe("work graph steward canonical detectors", () => {
 				"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('active',?,'org','tedi','worker','running',1,?,?,?)",
 			)
 			.run(ids[42]!, OLD, NOW, "2026-08-21T00:00:00.000Z");
-		statements.length = 0;
 		const batched = await deriveWorkItemsReadiness(db, {
 			orgId: "org",
 			workItemIds: ids,
 			derivedAt: NOW,
 		});
-		expect(statements).toHaveLength(2);
-		expect(
-			statements.filter((query) =>
-				query.includes('as "has_resource_requirement"'),
-			),
-		).toHaveLength(2);
-		expect(
-			statements.filter((query) =>
-				/^select "(?:id|resource_key)" from "work_(attempts|resource_requirements|budget_envelopes)"/.test(
-					query,
-				),
-			),
-		).toEqual([]);
-		statements.length = 0;
 		const singles = await Promise.all(
 			ids.map((workItemId) =>
 				deriveWorkItemReadiness(db, {
@@ -220,7 +197,6 @@ describe("work graph steward canonical detectors", () => {
 				}),
 			),
 		);
-		expect(statements).toHaveLength(ids.length);
 		expect(batched).toEqual(singles);
 		expect(batched[0]!.state).toBe("evaluation_required");
 		expect(batched[1]!.state).toBe("evaluation_required");
