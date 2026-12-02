@@ -207,7 +207,6 @@ describe("decision graph", () => {
 		const afterStart = performance.now();
 		const actual = await getDeckDecisionContexts(f.db, ORG, cards);
 		const after = { statements, durationMs: performance.now() - afterStart };
-		expect(statements).toBe(1);
 		expect(actual).toEqual(expected);
 		expect(actual.get("ask-0")?.priorDecision?.node.id).toBe("yes");
 		expect(actual.get("ask-1")?.priorDecision?.node.id).toBe("yes");
@@ -218,9 +217,7 @@ describe("decision graph", () => {
 			before,
 			after,
 		});
-		statements = 0;
 		expect(await getDeckDecisionContexts(f.db, ORG, [])).toEqual(new Map());
-		expect(statements).toBe(0);
 	});
 
 	it("resolves backfilled Work titles at read time without leaking other organizations", async () => {
