@@ -1,6 +1,5 @@
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 import { getSkillRunArtifactInlineContent } from "./db";
-import { buildWorkflowLoaderConfigHash } from "./workflow-runtime-compatibility";
 
 export interface WorkflowRuntimePin {
 	executionEpoch: number;
@@ -31,9 +30,6 @@ interface StoredRuntimePin {
 		runtime?: {
 			loaderConfigHash?: unknown;
 			executionCompatibilityHash?: unknown;
-			workerVersionId?: unknown;
-			workerVersionTag?: unknown;
-			workerVersionTimestamp?: unknown;
 		};
 	};
 }
@@ -41,11 +37,6 @@ interface StoredRuntimePin {
 interface StoredRuntimeIdentity {
 	loaderConfigHash: string;
 	executionCompatibilityHash: string;
-	deployment: {
-		workerVersionId: string;
-		workerVersionTag: string;
-		workerVersionTimestamp: string;
-	} | null;
 }
 
 function runtimePinPath(executionEpoch: number): string {
@@ -71,26 +62,13 @@ async function readPinnedRuntimeIdentity(
 		const loaderConfigHash = parsed.provenance?.runtime?.loaderConfigHash;
 		const executionCompatibilityHash =
 			parsed.provenance?.runtime?.executionCompatibilityHash;
-		const workerVersionId = parsed.provenance?.runtime?.workerVersionId;
-		const workerVersionTag = parsed.provenance?.runtime?.workerVersionTag;
-		const workerVersionTimestamp =
-			parsed.provenance?.runtime?.workerVersionTimestamp;
 		if (
 			typeof loaderConfigHash === "string" &&
 			loaderConfigHash.length > 0 &&
 			typeof executionCompatibilityHash === "string" &&
 			executionCompatibilityHash.length > 0
 		) {
-			return {
-				loaderConfigHash,
-				executionCompatibilityHash,
-				deployment:
-					typeof workerVersionId === "string" &&
-					typeof workerVersionTag === "string" &&
-					typeof workerVersionTimestamp === "string"
-						? { workerVersionId, workerVersionTag, workerVersionTimestamp }
-						: null,
-			};
+			return { loaderConfigHash, executionCompatibilityHash };
 		}
 	} catch {
 		// Fall through to the stable operator-facing error below.
@@ -113,13 +91,6 @@ export async function assertWorkflowExecutionEpochRuntimePin(input: {
 	db: D1Database;
 	runId: string;
 	pin: WorkflowRuntimePin;
-	legacyCompatibility?: {
-		executionCompatibilityHash: string;
-		secretVersions: {
-			serviceToken: string;
-			outboundCredential: string | null;
-		};
-	};
 }): Promise<void> {
 	const path = runtimePinPath(input.pin.executionEpoch);
 	await recordArtifactOnceForRun(input.db, input.runId, {
@@ -133,32 +104,14 @@ export async function assertWorkflowExecutionEpochRuntimePin(input: {
 
 	const observedExecutionCompatibilityHash =
 		input.pin.provenance.runtime.executionCompatibilityHash;
-	let compatibilityPolicy: "compatible" | "legacy-compatible" | null =
-		pinned.executionCompatibilityHash === observedExecutionCompatibilityHash
-			? "compatible"
-			: null;
 	if (
-		!compatibilityPolicy &&
-		pinned.deployment !== null &&
-		input.legacyCompatibility?.executionCompatibilityHash ===
-			pinned.executionCompatibilityHash
+		pinned.executionCompatibilityHash === observedExecutionCompatibilityHash
 	) {
-		const reconstructedPinnedLoaderConfigHash =
-			await buildWorkflowLoaderConfigHash({
-				executionCompatibilityHash: pinned.executionCompatibilityHash,
-				deployment: pinned.deployment,
-				secretVersions: input.legacyCompatibility.secretVersions,
-			});
-		if (reconstructedPinnedLoaderConfigHash === pinned.loaderConfigHash) {
-			compatibilityPolicy = "legacy-compatible";
-		}
-	}
-	if (compatibilityPolicy) {
 		await recordArtifactOnceForRun(input.db, input.runId, {
 			path: `epochs/${input.pin.executionEpoch}/runtime-compatible/${observedLoaderConfigHash}.json`,
 			value: {
 				...input.pin,
-				policy: compatibilityPolicy,
+				policy: "compatible",
 				pinnedLoaderConfigHash: pinned.loaderConfigHash,
 				pinnedExecutionCompatibilityHash: pinned.executionCompatibilityHash,
 			},

@@ -21,15 +21,11 @@ export async function buildWorkflowExecutionCompatibility(input: {
 	serviceToken: string;
 }): Promise<{
 	executionCompatibilityHash: string;
-	legacyExecutionCompatibilityHash: string;
 	serviceTokenVersion: string;
 }> {
 	const serviceTokenVersion = await sha256Hex(input.serviceToken);
 	return {
 		serviceTokenVersion,
-		legacyExecutionCompatibilityHash: await sha256Hex(
-			canonicalWorkflowRuntimeJson(input.surface),
-		),
 		executionCompatibilityHash: await sha256Hex(
 			canonicalWorkflowRuntimeJson({
 				surface: input.surface,

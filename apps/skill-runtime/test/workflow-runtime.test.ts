@@ -94,7 +94,6 @@ import {
 	buildOutboundProxyConfigVersion,
 	buildWorkflowExecutionCompatibility,
 	buildWorkflowLoaderConfigHash,
-	canonicalWorkflowRuntimeJson,
 	outboundProxyConfig,
 } from "../src/workflow-runtime-compatibility";
 import {
@@ -2088,14 +2087,6 @@ assert.notEqual(
 	rotatedCredentialCompatibility.serviceTokenVersion,
 	originalCredentialCompatibility.serviceTokenVersion,
 );
-assert.equal(
-	originalCredentialCompatibility.legacyExecutionCompatibilityHash,
-	await sha256Hex(canonicalWorkflowRuntimeJson(compatibilitySurface)),
-);
-assert.equal(
-	rotatedCredentialCompatibility.legacyExecutionCompatibilityHash,
-	originalCredentialCompatibility.legacyExecutionCompatibilityHash,
-);
 assert.doesNotMatch(
 	JSON.stringify(originalCredentialCompatibility),
 	/original-service-token/,
@@ -2192,242 +2183,6 @@ assert.doesNotMatch(
 	// fixed by the admitted run snapshot.
 	assert.deepEqual(proxiedConfig, outboundProxyConfig(proxyEnv));
 }
-
-const legacyPinnedDeployment = {
-	workerVersionId: "worker-legacy",
-	workerVersionTag: "production",
-	workerVersionTimestamp: "2026-07-12T00:00:00.000Z",
-};
-const originalSecretVersions = {
-	serviceToken: originalCredentialCompatibility.serviceTokenVersion,
-	outboundCredential: null,
-};
-const legacyLoaderConfigHash = await buildWorkflowLoaderConfigHash({
-	executionCompatibilityHash:
-		originalCredentialCompatibility.legacyExecutionCompatibilityHash,
-	deployment: legacyPinnedDeployment,
-	secretVersions: originalSecretVersions,
-});
-const legacyRuntimePin = {
-	executionEpoch: 0,
-	provenance: {
-		source: {
-			workflowSha256: "1".repeat(64),
-			skillDocSha256: "2".repeat(64),
-			skillRevision: 7,
-			skillSlug: "legacy-runtime-pin-proof",
-		},
-		runtime: {
-			...legacyPinnedDeployment,
-			executionCompatibilityHash:
-				originalCredentialCompatibility.legacyExecutionCompatibilityHash,
-			dispatchShimVersion: "v1",
-			compatibilityDate: "2026-06-11",
-			dynamicWorkflowsVersion: "0.1.1",
-			loaderConfigHash: legacyLoaderConfigHash,
-			tenantCpuMs: 60_000,
-			tenantSubRequests: 1_000,
-		},
-	},
-};
-// Older sealed pins can have valid hashes but no complete deployment tuple.
-// Direct identity checks need only the hashes; reconstructing a legacy Loader
-// must not guess the missing or malformed deployment field.
-for (const field of [
-	"workerVersionId",
-	"workerVersionTag",
-	"workerVersionTimestamp",
-] as const) {
-	for (const malformed of [undefined, 17] as const) {
-		const runId = `run-incomplete-pin-${field}-${malformed === undefined ? "missing" : "malformed"}`;
-		const legacyHash =
-			originalCredentialCompatibility.legacyExecutionCompatibilityHash;
-		const incomplete = {
-			...legacyRuntimePin,
-			provenance: {
-				...legacyRuntimePin.provenance,
-				runtime: {
-					...legacyRuntimePin.provenance.runtime,
-					[field]: malformed,
-					executionCompatibilityHash: legacyHash,
-					loaderConfigHash: "e".repeat(64),
-				},
-			},
-		};
-		await recordArtifactOnceForRun(immutableArtifactDb, runId, {
-			path: "epochs/0/runtime-pin.json",
-			value: incomplete,
-		});
-		const direct = {
-			...legacyRuntimePin,
-			provenance: {
-				...legacyRuntimePin.provenance,
-				runtime: {
-					...legacyRuntimePin.provenance.runtime,
-					executionCompatibilityHash: legacyHash,
-					loaderConfigHash: "e".repeat(64),
-				},
-			},
-		};
-		await assertWorkflowExecutionEpochRuntimePin({
-			db: immutableArtifactDb,
-			runId,
-			pin: direct,
-		});
-		await assertWorkflowExecutionEpochRuntimePin({
-			db: immutableArtifactDb,
-			runId,
-			pin: {
-				...direct,
-				provenance: {
-					...direct.provenance,
-					runtime: {
-						...direct.provenance.runtime,
-						loaderConfigHash: "f".repeat(64),
-					},
-				},
-			},
-		});
-		const changed = {
-			...legacyRuntimePin,
-			provenance: {
-				...legacyRuntimePin.provenance,
-				runtime: {
-					...legacyRuntimePin.provenance.runtime,
-					executionCompatibilityHash:
-						originalCredentialCompatibility.executionCompatibilityHash,
-					loaderConfigHash: "c".repeat(64),
-				},
-			},
-		};
-		await assert.rejects(
-			assertWorkflowExecutionEpochRuntimePin({
-				db: immutableArtifactDb,
-				runId,
-				pin: changed,
-				legacyCompatibility: {
-					executionCompatibilityHash: legacyHash,
-					secretVersions: originalSecretVersions,
-				},
-			}),
-			/WORKFLOW_RUNTIME_DRIFT_BLOCKED/,
-		);
-		// Network workflows omit legacy compatibility and must remain blocked.
-		await assert.rejects(
-			assertWorkflowExecutionEpochRuntimePin({
-				db: immutableArtifactDb,
-				runId,
-				pin: changed,
-			}),
-			/WORKFLOW_RUNTIME_DRIFT_BLOCKED/,
-		);
-	}
-}
-await assertWorkflowExecutionEpochRuntimePin({
-	db: immutableArtifactDb,
-	runId: "run-legacy-runtime-pin",
-	pin: legacyRuntimePin,
-});
-const resumedLegacyRuntimePin = {
-	...legacyRuntimePin,
-	provenance: {
-		...legacyRuntimePin.provenance,
-		runtime: {
-			...legacyRuntimePin.provenance.runtime,
-			workerVersionId: "worker-current",
-			workerVersionTimestamp: "2026-07-13T00:00:00.000Z",
-			executionCompatibilityHash:
-				originalCredentialCompatibility.executionCompatibilityHash,
-			loaderConfigHash: await buildWorkflowLoaderConfigHash({
-				executionCompatibilityHash:
-					originalCredentialCompatibility.executionCompatibilityHash,
-				deployment: {
-					workerVersionId: "worker-current",
-					workerVersionTag: "production",
-					workerVersionTimestamp: "2026-07-13T00:00:00.000Z",
-				},
-				secretVersions: originalSecretVersions,
-			}),
-		},
-	},
-};
-await assertWorkflowExecutionEpochRuntimePin({
-	db: immutableArtifactDb,
-	runId: "run-legacy-runtime-pin",
-	pin: resumedLegacyRuntimePin,
-	legacyCompatibility: {
-		executionCompatibilityHash:
-			originalCredentialCompatibility.legacyExecutionCompatibilityHash,
-		secretVersions: originalSecretVersions,
-	},
-});
-const emptyTagDeployment = { ...legacyPinnedDeployment, workerVersionTag: "" };
-await recordArtifactOnceForRun(immutableArtifactDb, "run-legacy-empty-tag", {
-	path: "epochs/0/runtime-pin.json",
-	value: {
-		...legacyRuntimePin,
-		provenance: {
-			...legacyRuntimePin.provenance,
-			runtime: {
-				...legacyRuntimePin.provenance.runtime,
-				...emptyTagDeployment,
-				loaderConfigHash: await buildWorkflowLoaderConfigHash({
-					executionCompatibilityHash:
-						originalCredentialCompatibility.legacyExecutionCompatibilityHash,
-					deployment: emptyTagDeployment,
-					secretVersions: originalSecretVersions,
-				}),
-			},
-		},
-	},
-});
-await assertWorkflowExecutionEpochRuntimePin({
-	db: immutableArtifactDb,
-	runId: "run-legacy-empty-tag",
-	pin: resumedLegacyRuntimePin,
-	legacyCompatibility: {
-		executionCompatibilityHash:
-			originalCredentialCompatibility.legacyExecutionCompatibilityHash,
-		secretVersions: originalSecretVersions,
-	},
-});
-const rotatedSecretVersions = {
-	serviceToken: rotatedCredentialCompatibility.serviceTokenVersion,
-	outboundCredential: null,
-};
-await assert.rejects(
-	assertWorkflowExecutionEpochRuntimePin({
-		db: immutableArtifactDb,
-		runId: "run-legacy-runtime-pin",
-		pin: {
-			...resumedLegacyRuntimePin,
-			provenance: {
-				...resumedLegacyRuntimePin.provenance,
-				runtime: {
-					...resumedLegacyRuntimePin.provenance.runtime,
-					executionCompatibilityHash:
-						rotatedCredentialCompatibility.executionCompatibilityHash,
-					loaderConfigHash: await buildWorkflowLoaderConfigHash({
-						executionCompatibilityHash:
-							rotatedCredentialCompatibility.executionCompatibilityHash,
-						deployment: {
-							workerVersionId: "worker-rotated",
-							workerVersionTag: "production",
-							workerVersionTimestamp: "2026-07-14T00:00:00.000Z",
-						},
-						secretVersions: rotatedSecretVersions,
-					}),
-				},
-			},
-		},
-		legacyCompatibility: {
-			executionCompatibilityHash:
-				rotatedCredentialCompatibility.legacyExecutionCompatibilityHash,
-			secretVersions: rotatedSecretVersions,
-		},
-	}),
-	/WORKFLOW_RUNTIME_DRIFT_BLOCKED/,
-);
 
 // Exercise the real static factory twice. A rotated token must fail at the
 // runtime pin before the Loader can compile tenant code or expose a dispatcher.
@@ -2720,11 +2475,6 @@ assert.deepEqual(
 for (const artifact of runtimeEvidence) {
 	assert.match(artifact.sha256, /^[a-f0-9]{64}$/);
 }
-const driftEvidence = JSON.parse(
-	runtimeEvidence.find((artifact) => artifact.outcome === "failure")!
-		.content_inline,
-) as Record<string, unknown>;
-assert.equal(Object.hasOwn(driftEvidence, "legacyPinnedRuntime"), false);
 // A deliberate restart owns a new epoch and may adopt the new runtime.
 await assertWorkflowExecutionEpochRuntimePin({
 	db: immutableArtifactDb,
