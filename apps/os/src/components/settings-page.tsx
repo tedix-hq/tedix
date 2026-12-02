@@ -13,7 +13,7 @@ import type {
 import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { Desktop, Moon, SignOut, Sun } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -58,6 +58,7 @@ import { PersonalAgentValue } from "@/components/personal-agent-value";
 import {
 	runtimeEntitlementsQueryOptions,
 	userConnectionsQueryOptions,
+	userPreferencesQueryOptions,
 } from "@/lib/os-query-options";
 import { desktopShell } from "@/lib/desktop-shell";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
@@ -708,6 +709,7 @@ function PersonalPreferences({
 	preferences: ReturnType<typeof useOsPreferences>;
 }) {
 	const identity = useOsIdentity();
+	const queryClient = useQueryClient();
 	const [draft, setDraft] = useState<OsUserPreferences | null>(null);
 	// Each change saves at once. Writes run one at a time so every write names
 	// the revision the previous one produced; a change made while a write is in
@@ -749,9 +751,14 @@ function PersonalPreferences({
 				// winner and the person decides again.
 				if (waiting && !error) persist(waiting);
 				// Any other failure stored nothing, so the controls go back to the
-				// stored values while the error explains what happened.
-				if (error && !isRevisionConflict(error) && query.data)
-					setDraft(query.data.preferences);
+				// stored values while the error explains what happened. Read them
+				// from the cache: an earlier write in this run may have stored
+				// newer values than the render that started this one saw.
+				const stored = queryClient.getQueryData(
+					userPreferencesQueryOptions().queryKey,
+				);
+				if (error && !isRevisionConflict(error) && stored)
+					setDraft(stored.preferences);
 			},
 		});
 	}

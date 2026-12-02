@@ -564,6 +564,52 @@ describe("SettingsPage", () => {
 		expect(compact()?.getAttribute("aria-pressed")).toBe("false");
 	});
 
+	it("keeps an earlier saved change when a later quick change fails", async () => {
+		userSettingsApi.getPreferences.mockResolvedValue({
+			preferences: DEFAULTS,
+			source: "stored",
+			revision: 3,
+			updatedAt: "2026-08-17T10:00:00.000Z",
+		});
+		let finishFirst: (value: unknown) => void = () => {};
+		let failSecond: (error: Error) => void = () => {};
+		userSettingsApi.updatePreferences
+			.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishFirst = resolve;
+				}),
+			)
+			.mockReturnValueOnce(
+				new Promise((_resolve, reject) => {
+					failSecond = reject;
+				}),
+			);
+		const container = render();
+		await flush();
+		const button = (label: string) =>
+			[...container.querySelectorAll("button")].find(
+				(entry) => entry.textContent?.trim() === label,
+			);
+		await act(async () => button("Compact")?.click());
+		await act(async () => button("Dark")?.click());
+		await act(async () => {
+			finishFirst({
+				preferences: { ...DEFAULTS, density: "compact" },
+				source: "stored",
+				revision: 4,
+				updatedAt: "2026-08-17T10:00:01.000Z",
+			});
+		});
+		await flush();
+		// The second save fails only after the first one has settled on screen.
+		await act(async () => failSecond(new Error("offline")));
+		await flush();
+		expect(container.textContent).toContain("Preferences were not saved");
+		// Compact was stored; only the failed Dark change goes back.
+		expect(button("Compact")?.getAttribute("aria-pressed")).toBe("true");
+		expect(button("Dark")?.getAttribute("aria-pressed")).toBe("false");
+	});
+
 	it("shows loading skeletons while preferences are pending", async () => {
 		userSettingsApi.getPreferences.mockReturnValue(new Promise(() => {}));
 		const container = render();
