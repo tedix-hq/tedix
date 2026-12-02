@@ -184,10 +184,10 @@ release for a tenant, check its migrations against that tenant's data.
 The shared serving runtime pins EmDash and `@emdash-cms/cloudflare` to 1.7.0,
 with patches in `patches/emdash@1.7.0.patch` and
 `patches/@emdash-cms/cloudflare@1.7.0.patch`. Existing tenant bundles carry the
-versions from their builds. The standalone starters pin 1.6.0.
+versions from their builds. The Marketing starter pins 1.7.0. The Tedix starter
+and the other standalone starters pin 1.6.0.
 
-Starter patches are based on `patches/emdash@1.6.0.patch` and
-`patches/@emdash-cms/cloudflare@1.6.0.patch`.
+Starter patches are based on the root patches for their pinned versions.
 `worker-loader-do-sql-runtime.ts` in each starter forks the DO SQL dialect.
 Delete a hunk only when its fix ships in the release the starters pin:
 

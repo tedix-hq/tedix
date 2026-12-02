@@ -74,10 +74,9 @@ Cloudflare adapter; `bun.lock` records the same patch paths:
   parent-owned native jobs, preserves facet class and path identity, and adds
   a policy hook before facet initialization and alarm dispatch.
 
-The shared runtime uses EmDash 1.7.0. The standalone CMS starters pin 1.6.0
-and carry that version's patches under `apps/cms/templates/*/patches/`.
-Their manifests also apply `@emdash-cms/plugin-forms@0.2.14.patch`, which excludes
-raw visitor IPs from stored submissions and defaults new forms to 30-day
-retention. Each patched dependency has an entry in `THIRD_PARTY_NOTICES.md`,
+The shared runtime and Marketing starter use EmDash 1.7.0. The other starters
+pin 1.6.0. Each starter carries its patches under `apps/cms/templates/*/patches/`.
+The forms patches exclude raw visitor IPs from stored submissions and default
+new forms to 30-day retention. Each patched dependency has an entry in `THIRD_PARTY_NOTICES.md`,
 and `bun run oss:check` fails on a patch without one.
 Review the actual hunks on every upgrade and remove fixes supplied upstream.

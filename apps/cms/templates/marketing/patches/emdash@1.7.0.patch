@@ -24,7 +24,7 @@ index 31246c1dd6..d5eb2ed29a 100644
    outcome: "dropped";
  };
 diff --git a/dist/astro/middleware/auth.mjs b/dist/astro/middleware/auth.mjs
-index 7359ef1f20..4eeac8a9aa 100644
+index 7359ef1f20..c66105688e 100644
 --- a/dist/astro/middleware/auth.mjs
 +++ b/dist/astro/middleware/auth.mjs
 @@ -5,7 +5,6 @@ import { t as getAuthMode } from "../../mode-Z5P54O8N.mjs";
@@ -48,11 +48,12 @@ index 7359ef1f20..4eeac8a9aa 100644
  				}
  			});
 -			const isFirstUser = await createFirstAdmin(emdash.db, {
+-				email: authResult.email,
 +			const role = toRoleLevel(authResult.role);
 +			const now = (/* @__PURE__ */ new Date()).toISOString();
 +			const newUser = {
 +				id: ulid(),
- 				email: authResult.email,
++				email: authResult.email.toLowerCase(),
  				name: authResult.name,
 -				emailVerified: true
 -			}) !== null;
@@ -102,14 +103,14 @@ index f426c8a393..c9ccf9b1cd 100644
  				});
  			}
 diff --git a/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs b/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs
-index 62fad3cbc1..5034ef8daf 100644
+index 62fad3cbc1..b4291d182c 100644
 --- a/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs
 +++ b/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs
 @@ -62,8 +62,9 @@ const POST = async ({ params, request, locals }) => {
  		if (!previousState) return apiError("UPDATE_FAILED", "Failed to update plugin", 500);
  		await finalizePluginUpdate({
  			pluginId: id,
-+			requireLifecycleHook: true,
++			requireLifecycleHook: previousState.status === "active",
  			syncRuntime: () => emdash.syncRegistryPlugins(),
 -			runLifecycle: () => previousState.status === "active" ? emdash.runPluginActivateLifecycle(id) : Promise.resolve(),
 +			runLifecycle: () => previousState.status === "active" ? emdash.runPluginActivateLifecycle(id, true) : Promise.resolve(),
@@ -976,7 +977,7 @@ index cdd6c05bad..3cda5b6b16 100644
  	disallowAiTraining: z.boolean().optional(),
  	googleVerification: z.string().max(100).optional(),
 diff --git a/src/astro/middleware/auth.ts b/src/astro/middleware/auth.ts
-index 6ddf1f6bce..9452b05751 100644
+index 6ddf1f6bce..fe411d443b 100644
 --- a/src/astro/middleware/auth.ts
 +++ b/src/astro/middleware/auth.ts
 @@ -25,7 +25,6 @@ import virtualConfig from "virtual:emdash/config";
@@ -995,20 +996,21 @@ index 6ddf1f6bce..9452b05751 100644
  const MCP_ENDPOINT_PATH = "/_emdash/api/mcp";
  const OAUTH_CONSENT_ROUTE = "/_emdash/oauth/authorize";
  const COMMENT_SUBMISSION_PATH = /^\/_emdash\/api\/comments\/[^/]+\/[^/]+\/?$/;
-@@ -618,39 +616,33 @@ async function handleExternalAuth(
+@@ -618,39 +616,32 @@ async function handleExternalAuth(
  				});
  			}
  
 -			// The first user becomes admin; the conditional insert makes sure
 -			// only one of several concurrent first sign-ins gets that role.
 -			const firstAdmin = await createFirstAdmin(emdash.db, {
+-				email: authResult.email,
 +			const role = toRoleLevel(authResult.role);
 +
 +			// Create user
 +			const now = new Date().toISOString();
 +			const newUser = {
 +				id: ulid(),
- 				email: authResult.email,
++				email: authResult.email.toLowerCase(),
  				name: authResult.name,
 -				emailVerified: true,
 -			});
@@ -1033,9 +1035,8 @@ index 6ddf1f6bce..9452b05751 100644
 +				role,
 +				email_verified: 1,
 +				created_at: now,
-+				updated_at: now,
++				updated_at: now
 +			};
-+
 +			// Concurrent first requests may provision the same verified external email.
 +			// Only that unique-email conflict is safe to ignore; other DB errors still fail.
 +			await emdash.db.insertInto("users").values(newUser)
@@ -1056,14 +1057,14 @@ index 6ddf1f6bce..9452b05751 100644
  			let newName: string | undefined;
  			let newRole: RoleLevel | undefined;
 diff --git a/src/astro/routes/api/admin/plugins/registry/[id]/update.ts b/src/astro/routes/api/admin/plugins/registry/[id]/update.ts
-index 9f3763c6b5..f350b86c48 100644
+index 9f3763c6b5..716b34a00a 100644
 --- a/src/astro/routes/api/admin/plugins/registry/[id]/update.ts
 +++ b/src/astro/routes/api/admin/plugins/registry/[id]/update.ts
 @@ -88,10 +88,11 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
  
  		await finalizePluginUpdate({
  			pluginId: id,
-+			requireLifecycleHook: true,
++			requireLifecycleHook: previousState.status === "active",
  			syncRuntime: () => emdash.syncRegistryPlugins(),
  			runLifecycle: () =>
  				previousState.status === "active"

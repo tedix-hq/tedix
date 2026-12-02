@@ -110,9 +110,13 @@ const templatePackage = await readJson<{
 	dependencies?: Record<string, string>;
 	patchedDependencies?: Record<string, string>;
 }>(TEMPLATE_PACKAGE);
+const marketingTemplatePackage = await readJson<typeof templatePackage>(
+	MARKETING_TEMPLATE_PACKAGE,
+);
 const starterVersion = dependencyRange(templatePackage, "emdash");
-if (!runtimeVersion || !starterVersion) {
-	throw new Error("CMS runtime and starter must declare emdash");
+const marketingVersion = dependencyRange(marketingTemplatePackage, "emdash");
+if (!runtimeVersion || !starterVersion || !marketingVersion) {
+	throw new Error("CMS runtime and both starters must declare emdash");
 }
 
 function patchFiles(version: string) {
@@ -137,12 +141,14 @@ const [runtimeCloudflareFile, runtimeEmdashFile] = Object.values(
 const [starterCloudflareFile, starterEmdashFile] = Object.values(
 	patchFiles(starterVersion),
 );
+const [marketingCloudflareFile, marketingEmdashFile] = Object.values(
+	patchFiles(marketingVersion),
+);
 // The one hunk marketing carries beyond the root emdash patch: it drops the
 // deferred prefetchLayoutData() after anonymous HTML responses.
 const MARKETING_ONLY_EMDASH_SECTIONS = ["a/dist/astro/middleware.mjs"];
 
 const [
-	marketingTemplatePackage,
 	marketingTemplateSeed,
 	templateContentUrl,
 	templateAstroConfig,
@@ -151,6 +157,8 @@ const [
 	runtimeEmdashPatch,
 	starterCloudflarePatch,
 	starterEmdashPatch,
+	marketingCanonicalCloudflarePatch,
+	marketingCanonicalEmdashPatch,
 	templateCloudflarePatch,
 	marketingCloudflarePatch,
 	templateEmdashPatch,
@@ -167,10 +175,6 @@ const [
 	marketingLockfile,
 ] = await Promise.all([
 	readJson<{
-		dependencies?: Record<string, string>;
-		patchedDependencies?: Record<string, string>;
-	}>(MARKETING_TEMPLATE_PACKAGE),
-	readJson<{
 		collections?: Array<{ slug?: string; sortOrder?: number }>;
 	}>(MARKETING_TEMPLATE_SEED),
 	read(TEMPLATE_CONTENT_URL),
@@ -180,10 +184,12 @@ const [
 	read(runtimeEmdashFile),
 	read(starterCloudflareFile),
 	read(starterEmdashFile),
+	read(marketingCloudflareFile),
+	read(marketingEmdashFile),
 	read(`${TEMPLATE_DIR}/${starterCloudflareFile}`),
-	read(`${MARKETING_DIR}/${starterCloudflareFile}`),
+	read(`${MARKETING_DIR}/${marketingCloudflareFile}`),
 	read(`${TEMPLATE_DIR}/${starterEmdashFile}`),
-	read(`${MARKETING_DIR}/${starterEmdashFile}`),
+	read(`${MARKETING_DIR}/${marketingEmdashFile}`),
 	read(TEMPLATE_DO_SQL_DESCRIPTOR),
 	read(MARKETING_DO_SQL_DESCRIPTOR),
 	read(TEMPLATE_DO_SQL_ADAPTER),
@@ -195,7 +201,7 @@ const [
 	read(`${TEMPLATE_DIR}/bun.lock`),
 	read(`${MARKETING_DIR}/bun.lock`),
 ]);
-const corePatchSections = patchSections(starterEmdashPatch);
+const corePatchSections = patchSections(marketingCanonicalEmdashPatch);
 const marketingPatchSections = patchSections(marketingEmdashPatch);
 const releasePackages = [
 	"@emdash-cms/admin",
@@ -251,8 +257,9 @@ const checks: Check[] = [
 	{
 		name: "runtime and starter EmDash package lines",
 		ok:
-			/^\d+\.\d+\.\d+$/.test(runtimeVersion) &&
-			/^\d+\.\d+\.\d+$/.test(starterVersion) &&
+			[runtimeVersion, starterVersion, marketingVersion].every((version) =>
+				/^\d+\.\d+\.\d+$/.test(version),
+			) &&
 			resolvedDependencyRange(
 				cmsRuntimePackage,
 				"@emdash-cms/cloudflare",
@@ -260,19 +267,18 @@ const checks: Check[] = [
 			) === runtimeVersion &&
 			dependencyRange(templatePackage, "@emdash-cms/cloudflare") ===
 				starterVersion &&
-			dependencyRange(marketingTemplatePackage, "emdash") === starterVersion &&
 			dependencyRange(marketingTemplatePackage, "@emdash-cms/cloudflare") ===
-				starterVersion,
-		detail: `The shared runtime pins EmDash ${runtimeVersion} and the standalone starters pin EmDash ${starterVersion}.`,
+				marketingVersion,
+		detail: `The runtime pins EmDash ${runtimeVersion}, the Tedix starter pins ${starterVersion}, and the Marketing starter pins ${marketingVersion}.`,
 	},
 	{
 		name: "tenant DO collection deletion uses the parent guard",
 		ok:
 			declaresPatches(rootPackage, runtimeVersion) &&
 			declaresPatches(templatePackage, starterVersion) &&
-			declaresPatches(marketingTemplatePackage, starterVersion) &&
+			declaresPatches(marketingTemplatePackage, marketingVersion) &&
 			templateCloudflarePatch === starterCloudflarePatch &&
-			marketingCloudflarePatch === starterCloudflarePatch &&
+			marketingCloudflarePatch === marketingCanonicalCloudflarePatch &&
 			templateEmdashPatch === starterEmdashPatch &&
 			[...corePatchSections].every(
 				([header, section]) => marketingPatchSections.get(header) === section,
@@ -286,6 +292,10 @@ const checks: Check[] = [
 				) &&
 			hasCollectionDeletionGuard(runtimeCloudflarePatch, runtimeEmdashPatch) &&
 			hasCollectionDeletionGuard(starterCloudflarePatch, starterEmdashPatch) &&
+			hasCollectionDeletionGuard(
+				marketingCloudflarePatch,
+				marketingEmdashPatch,
+			) &&
 			[templateDoSqlDescriptor, marketingDoSqlDescriptor].every((descriptor) =>
 				descriptor.includes("supportsCollectionDeletionGuard: true"),
 			) &&
@@ -312,7 +322,11 @@ const checks: Check[] = [
 	},
 	checkLockfile("bun.lock", lockfile, runtimeVersion),
 	checkLockfile(`${TEMPLATE_DIR}/bun.lock`, tedixLockfile, starterVersion),
-	checkLockfile(`${MARKETING_DIR}/bun.lock`, marketingLockfile, starterVersion),
+	checkLockfile(
+		`${MARKETING_DIR}/bun.lock`,
+		marketingLockfile,
+		marketingVersion,
+	),
 	{
 		name: "tenant template avoids global promise caches",
 		ok:
