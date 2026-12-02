@@ -38,9 +38,13 @@ import {
 	workspaceActivity,
 	workspaceOutputIndex,
 } from "@tedix/db/schema/workspace-feed";
+import {
+	organizationStorageDeletions,
+	organizationStorageWrites,
+} from "@tedix/db/schema/deletion-inventory";
 
 const config = vi.hoisted(() => ({
-	env: {} as { WORKSPACE_RUNTIME?: WorkspaceOutputRuntime },
+	env: {} as { DB?: D1Database; WORKSPACE_RUNTIME?: WorkspaceOutputRuntime },
 	background: [] as Promise<unknown>[],
 }));
 vi.mock("cloudflare:workers", () => ({
@@ -56,6 +60,7 @@ import { buildOsOutputLibrary } from "./os-output-library";
 const databases: DatabaseSync[] = [];
 afterEach(() => {
 	for (const db of databases.splice(0)) db.close();
+	delete config.env.DB;
 	delete config.env.WORKSPACE_RUNTIME;
 });
 const scope = { organizationId: "org-1", workspaceId: "workspace-1" };
@@ -79,9 +84,13 @@ async function fixture(moved = true) {
 			workspaceOutputIndex,
 			osCollaborationProposals,
 			osWorkspaceResources,
+			organizationStorageDeletions,
+			organizationStorageWrites,
 		),
 	);
-	const core = createDbQueryClient(createD1Facade(coreSql));
+	const coreD1 = createD1Facade(coreSql);
+	config.env.DB = coreD1;
+	const core = createDbQueryClient(coreD1);
 	const tenant = createTenantStoreDb(createDurableSqliteFixture(objectSql));
 	await core.insert(osWorkspaces).values({
 		id: scope.workspaceId,

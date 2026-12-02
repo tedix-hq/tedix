@@ -1,6 +1,9 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { env } from "cloudflare:workers";
-import { fencedOrganizationBucket } from "./organization-storage-write";
+import {
+	fencedOrganizationBucket,
+	storageBucketIdentity,
+} from "./organization-storage-write";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import {
 	readSheetBlocks,
@@ -18,7 +21,7 @@ export interface OutputBodyBucket {
 // Cache only verified immutable bytes, never revision metadata or access decisions.
 const bodyCache = new Map<
 	string,
-	{ bucket: OutputBodyBucket; content: string; bytes: number }
+	{ bucket: object; content: string; bytes: number }
 >();
 const BODY_CACHE_MAX_BYTES = 8 * 1024 * 1024;
 const BODY_CACHE_MAX_ENTRIES = 16;
@@ -46,7 +49,11 @@ function rememberBody(
 		bodyCacheBytes -= bodyCache.get(oldest)!.content.length * 2;
 		bodyCache.delete(oldest);
 	}
-	bodyCache.set(key, { bucket, content, bytes });
+	bodyCache.set(key, {
+		bucket: storageBucketIdentity(bucket),
+		content,
+		bytes,
+	});
 	bodyCacheBytes += size;
 }
 
@@ -117,7 +124,7 @@ export async function readOutputRevisionStorage(
 				"Output revision body key does not match its organization and digest",
 			);
 		const cached = bodyCache.get(row.bodyR2Key);
-		if (cached?.bucket === bucket) {
+		if (cached?.bucket === storageBucketIdentity(bucket)) {
 			if (row.contentBytes != null && cached.bytes !== row.contentBytes)
 				throw new Error("Output revision body length mismatch");
 			bodyCache.delete(row.bodyR2Key);

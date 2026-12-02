@@ -43,8 +43,14 @@ export interface SheetBlockLayout {
 
 const CHUNK_ROWS = 1_000;
 
+const BUCKET_IDENTITY = Symbol.for("tedix.storageBucketIdentity");
+
+function bucketIdentity(bucket: SheetBlockBucket): object {
+	return (bucket as { [BUCKET_IDENTITY]?: object })[BUCKET_IDENTITY] ?? bucket;
+}
+
 // Cache immutable content only; callers still resolve revision metadata and access.
-const assembled = new Map<string, { bucket: SheetBlockBucket; json: string }>();
+const assembled = new Map<string, { bucket: object; json: string }>();
 // The stored shape carries a workbook beside the flat projection, roughly
 // doubling a sheet's JSON; the budget grew to hold the same working set.
 const ASSEMBLED_MAX_BYTES = 16 * 1024 * 1024;
@@ -57,7 +63,7 @@ function assemblyKey(organizationId: string, manifest: SheetBlockManifest) {
 
 function cachedSheet(bucket: SheetBlockBucket, key: string): Sheet | undefined {
 	const cached = assembled.get(key);
-	if (cached?.bucket !== bucket) return undefined;
+	if (cached?.bucket !== bucketIdentity(bucket)) return undefined;
 	assembled.delete(key);
 	assembled.set(key, cached);
 	// Never let a caller's patch mutate the cached revision or its history.
@@ -82,7 +88,7 @@ function rememberSheet(bucket: SheetBlockBucket, key: string, content: Sheet) {
 		assembledBytes -= (oldest.length + assembled.get(oldest)!.json.length) * 2;
 		assembled.delete(oldest);
 	}
-	assembled.set(key, { bucket, json });
+	assembled.set(key, { bucket: bucketIdentity(bucket), json });
 	assembledBytes += size;
 }
 

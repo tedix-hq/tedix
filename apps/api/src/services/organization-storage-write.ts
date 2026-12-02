@@ -3,7 +3,13 @@ import { createDbSession } from "@tedix/db/client";
 import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory";
 import type { OrganizationStorageSource } from "@tedix/db/schema/deletion-inventory";
 
+const BUCKET_IDENTITY = Symbol.for("tedix.storageBucketIdentity");
 const bucketOwners = new WeakMap<object, string>();
+
+/** Underlying bucket reference for read-only immutable caches shared across fenced wrappers. */
+export function storageBucketIdentity(bucket: object): object {
+	return (bucket as { [BUCKET_IDENTITY]?: object })[BUCKET_IDENTITY] ?? bucket;
+}
 
 /** Use platform D1's primary, independent of request replicas and core placement. */
 export function organizationStorageWrite<T>(
@@ -21,8 +27,10 @@ export function fencedOrganizationBucket<T extends object>(
 	organizationId: string,
 ): T {
 	if (bucketOwners.get(bucket) === organizationId) return bucket;
+	const identity = storageBucketIdentity(bucket);
 	const fenced = new Proxy(bucket, {
 		get(target, property) {
+			if (property === BUCKET_IDENTITY) return identity;
 			const value = Reflect.get(target, property, target);
 			if (property === "put" && typeof value === "function")
 				return (...args: unknown[]) =>
