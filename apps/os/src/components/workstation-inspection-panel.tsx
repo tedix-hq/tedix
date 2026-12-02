@@ -19,6 +19,10 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { workstationInspectionStatusQueryOptions } from "@/lib/os-query-options";
+import {
+	repositoryInspectionRetryDelay,
+	retryRepositoryInspection,
+} from "@/lib/work-refresh";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 type Entry = {
@@ -122,6 +126,8 @@ export function WorkstationInspectionPanel({
 		onSuccess: (value) => {
 			if (value.token === request.current) setSelected(value);
 		},
+		retry: retryRepositoryInspection,
+		retryDelay: repositoryInspectionRetryDelay,
 	});
 	const inventory = status.data
 		? decodeWorkstationInventory(status.data)

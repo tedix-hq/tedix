@@ -29,7 +29,7 @@ vi.mock("@tedix/db/queries/tedis", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-inspections", () => ({
-	findPendingWorkAttemptInspection: mocks.findPending,
+	findReusableWorkAttemptInspection: mocks.findPending,
 	getWorkAttemptInspection: mocks.getInspection,
 	reportWorkAttemptInspection: vi.fn(),
 	requestWorkAttemptInspection: mocks.requestInspection,
@@ -300,6 +300,45 @@ describe("lane repository inspection", () => {
 			message: "Attempt is no longer authoritative",
 		});
 		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
+
+	it("serves a retry the answer its earlier timed-out call asked for", async () => {
+		mocks.findPending.mockResolvedValue({ ...claim, status: "reported" });
+		await expect(inspectAttemptRepository(args())).resolves.toEqual(
+			validResult,
+		);
+		expect(mocks.requestInspection).not.toHaveBeenCalled();
+		expect(mocks.getInspection).toHaveBeenCalledWith(
+			"db",
+			expect.objectContaining({ inspectionId: "inspection-1" }),
+		);
+	});
+
+	it("reports an unanswered claim as pending before the gateway limit", async () => {
+		vi.useFakeTimers();
+		try {
+			mocks.getInspection.mockResolvedValue({
+				id: "inspection-1",
+				status: "requested",
+				resultJson: null,
+				expiresAt: claim.expiresAt,
+			});
+			let error: unknown;
+			void inspectAttemptRepository(args()).catch((caught) => {
+				error = caught;
+			});
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(error).toMatchObject({
+				code: "CONFLICT",
+				data: {
+					reason: "inspection_pending",
+					inspectionId: "inspection-1",
+					retryAfterMs: 3_000,
+				},
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("rejects a malformed stored observation", async () => {

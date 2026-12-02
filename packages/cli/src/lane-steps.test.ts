@@ -450,7 +450,7 @@ describe("run step log", () => {
 		expect(sizes).toEqual(Array(10).fill(50));
 	});
 
-	it("sends new steps promptly and waits a minute between empty message polls", async () => {
+	it("sends new steps promptly and polls an idle run every 15 seconds", async () => {
 		let at = 0;
 		const sentAt: number[] = [];
 		const log = createRunStepLog({
@@ -467,7 +467,9 @@ describe("run step log", () => {
 			if (at === 20_000 || at === 25_000) log.add("message", "Working");
 			await log.tick();
 		}
-		expect(sentAt).toEqual([0, 20_000, 25_000, 85_000]);
+		expect(sentAt).toEqual([
+			0, 15_000, 20_000, 25_000, 40_000, 55_000, 70_000, 85_000,
+		]);
 	});
 
 	it("spreads sends so several runs stay under the shared call budget", async () => {

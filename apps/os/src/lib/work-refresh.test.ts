@@ -1,6 +1,8 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
+	repositoryInspectionRetryDelay,
+	retryRepositoryInspection,
 	retryWorkRead,
 	workRefreshOptions,
 	workRetryDelay,
@@ -25,6 +27,16 @@ describe("Work reconciliation", () => {
 		const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
 		expect([0, 1, 2, 9].map(workRetryDelay)).toEqual([1500, 3000, 6000, 22500]);
 		random.mockRestore();
+	});
+	it("keeps asking while the runner has not answered a Changes request", () => {
+		const pending = {
+			code: "CONFLICT",
+			data: { reason: "inspection_pending", retryAfterMs: 3_000 },
+		};
+		expect(retryRepositoryInspection(5, pending)).toBe(true);
+		expect(retryRepositoryInspection(8, pending)).toBe(false);
+		expect(repositoryInspectionRetryDelay(5, pending)).toBe(3_000);
+		expect(retryRepositoryInspection(0, { code: "CONFLICT" })).toBe(false);
 	});
 });
 

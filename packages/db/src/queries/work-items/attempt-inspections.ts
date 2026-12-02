@@ -7,7 +7,7 @@
  * own reports, and the report write re-checks the recorded executor identity.
  */
 
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -121,8 +121,13 @@ export async function requestWorkAttemptInspection(
 	return prior ?? null;
 }
 
-/** The unexpired claim of one operation still waiting for its runner answer. */
-export async function findPendingWorkAttemptInspection(
+/**
+ * The newest request of one operation a viewer's retry should follow: an
+ * unexpired claim still waiting for its runner answer, or one the runner
+ * answered at or after `reportedSince`. A retry after a timed-out call then
+ * reads the answer its first call asked for instead of starting a new claim.
+ */
+export async function findReusableWorkAttemptInspection(
 	db: DbQueryClient,
 	params: {
 		orgId: string;
@@ -130,6 +135,7 @@ export async function findPendingWorkAttemptInspection(
 		attemptId: string;
 		operation: WorkAttemptInspectionOperation;
 		path?: string;
+		reportedSince: string;
 		at?: string;
 	},
 ): Promise<WorkAttemptInspectionRow | null> {
@@ -147,11 +153,19 @@ export async function findPendingWorkAttemptInspection(
 				params.path === undefined
 					? isNull(workAttemptInspections.path)
 					: eq(workAttemptInspections.path, params.path),
-				eq(workAttemptInspections.status, "requested"),
-				gt(workAttemptInspections.expiresAt, at),
+				or(
+					and(
+						eq(workAttemptInspections.status, "requested"),
+						gt(workAttemptInspections.expiresAt, at),
+					),
+					and(
+						eq(workAttemptInspections.status, "reported"),
+						gt(workAttemptInspections.reportedAt, params.reportedSince),
+					),
+				),
 			),
 		)
-		.orderBy(asc(workAttemptInspections.createdAt))
+		.orderBy(desc(workAttemptInspections.createdAt))
 		.limit(1);
 	return row ?? null;
 }

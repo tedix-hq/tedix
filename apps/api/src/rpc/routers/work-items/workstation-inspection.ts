@@ -6,7 +6,7 @@ import {
 	getRecordedWorkItemAttempt,
 } from "@tedix/db/queries/work-items/attempts";
 import {
-	findPendingWorkAttemptInspection,
+	findReusableWorkAttemptInspection,
 	getWorkAttemptInspection,
 	reportWorkAttemptInspection,
 	requestWorkAttemptInspection,
@@ -16,6 +16,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	AUTHZ,
 	createError,
+	createErrorWithData,
 	ErrorCodes,
 	userHoldsPermission,
 	withAuthorization,
@@ -79,11 +80,19 @@ function attemptSessionBinding(attempt: WorkAttempt) {
 	};
 }
 
-/** How long a request waits for the runner's bounded answer before a 409 retry. */
-const LANE_INSPECTION_WAIT_MS = 15_000;
+/**
+ * How long one request waits for the runner's bounded answer before it
+ * reports the claim as pending. It stays well under the 15 s gateway limit
+ * so the caller always gets the pending answer instead of a timeout.
+ */
+const LANE_INSPECTION_WAIT_MS = 8_000;
 const LANE_INSPECTION_POLL_MS = 1_000;
 /** The runner answers a claim inside this window; the claim then expires. */
 const LANE_INSPECTION_CLAIM_MS = 90_000;
+/** A retry this soon after the runner's answer reads that answer. */
+const LANE_INSPECTION_REUSE_MS = 30_000;
+/** When a caller told the claim is pending should ask again. */
+const LANE_INSPECTION_RETRY_AFTER_MS = 3_000;
 
 function sleep(ms: number) {
 	return new Promise((resolve) => setTimeout(resolve, ms));
@@ -118,16 +127,19 @@ async function inspectLaneRepository({
 		typeof attempt.metadata.machineName === "string"
 			? attempt.metadata.machineName
 			: undefined;
-	const pending = await findPendingWorkAttemptInspection(context.db, {
+	const reusable = await findReusableWorkAttemptInspection(context.db, {
 		orgId: workItem.orgId,
 		workItemId: workItem.id,
 		attemptId: attempt.id,
 		operation: input.operation,
 		path: input.path,
+		reportedSince: new Date(
+			Date.now() - LANE_INSPECTION_REUSE_MS,
+		).toISOString(),
 		at,
 	});
 	const request =
-		pending ??
+		reusable ??
 		(await requestWorkAttemptInspection(context.db, {
 			orgId: workItem.orgId,
 			workItemId: workItem.id,
@@ -171,10 +183,21 @@ async function inspectLaneRepository({
 			}).catch(rethrowWorkItemWriteError);
 			return parsed.data;
 		}
-		if (!row || Date.now() >= deadline || row.expiresAt <= at)
+		if (!row || row.expiresAt <= new Date().toISOString())
 			throw createError(
 				ErrorCodes.CONFLICT,
-				"Repository inspection is still pending; retry",
+				"The runner did not answer this repository inspection before it expired; request it again",
+			);
+		if (Date.now() >= deadline)
+			throw createErrorWithData(
+				ErrorCodes.CONFLICT,
+				`The runner has not answered repository inspection ${row.id} yet. Repeat the same request in ${LANE_INSPECTION_RETRY_AFTER_MS / 1000} s to read its answer; the claim stays open until ${row.expiresAt}.`,
+				{
+					reason: "inspection_pending",
+					inspectionId: row.id,
+					retryAfterMs: LANE_INSPECTION_RETRY_AFTER_MS,
+					expiresAt: row.expiresAt,
+				},
 			);
 		await sleep(LANE_INSPECTION_POLL_MS);
 	}

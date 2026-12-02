@@ -2,6 +2,10 @@ import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import * as z from "zod";
 import { pollingBackoff } from "@/lib/polling-backoff";
+import {
+	repositoryInspectionRetryDelay,
+	retryRepositoryInspection,
+} from "@/lib/work-refresh";
 import { createOsInspectionApi, osApi } from "@/lib/api";
 import { readWorkRunSteps, WORK_RUN_STEP_PAGE } from "@/lib/work-run-steps";
 import {
@@ -845,6 +849,8 @@ export const workstationInspectionStatusQueryOptions = (
 ) =>
 	osQuery.workItems.inspectAttemptRepository.queryOptions({
 		input: { id, attemptId, operation: "status" },
+		retry: retryRepositoryInspection,
+		retryDelay: repositoryInspectionRetryDelay,
 	});
 
 export const attemptRepositoryLogQueryOptions = (

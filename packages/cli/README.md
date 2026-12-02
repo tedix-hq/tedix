@@ -443,8 +443,9 @@ requests per hour. These are HTTP attempts, including retries and protocol
 setup, rather than tool invocation counts. Request bodies and credentials
 are never recorded. Injected test transports are excluded.
 
-An idle run checks for messages once a minute; new steps still publish every
-five seconds and turn completion checks for follow-ups immediately. Empty
+An idle run checks for messages and Changes requests every 15 seconds, so a
+viewer sees an idle agent's checkout within 30 seconds; new steps still publish
+every five seconds and turn completion checks for follow-ups immediately. Empty
 supervisor answer reads back off to two minutes. A shared admission deferral
 is checked at most once per five minutes for an unchanged Work revision.
 Lease renewals keep their existing cadence. Compare complete hours after all
