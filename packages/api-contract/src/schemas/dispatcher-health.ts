@@ -168,6 +168,16 @@ export const ReportedProviderStatusSchema = z.object({
 	resetsAt: z.iso.datetime().nullable().optional(),
 	backoffUntil: z.iso.datetime().nullable().optional(),
 	backoffKind: z.enum(["budget", "auth", "preparation"]).nullable().optional(),
+	/** Weekly pace: whether use runs ahead of what the reserve allows by now. */
+	pace: z
+		.object({
+			ahead: z.boolean(),
+			usedPercent: z.number().min(0).max(100),
+			allowedPercent: z.number().min(0).max(100),
+			reservePercent: z.number().min(0).max(100),
+		})
+		.nullable()
+		.optional(),
 	models: z.array(ReportedProviderModelSchema).max(100).optional(),
 });
 export type ReportedProviderStatus = z.infer<

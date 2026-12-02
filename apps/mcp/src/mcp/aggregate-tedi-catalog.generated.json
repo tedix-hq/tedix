@@ -7293,6 +7293,42 @@
 														}
 													]
 												},
+												"pace": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"ahead": {
+																	"type": "boolean"
+																},
+																"usedPercent": {
+																	"type": "number",
+																	"minimum": 0,
+																	"maximum": 100
+																},
+																"allowedPercent": {
+																	"type": "number",
+																	"minimum": 0,
+																	"maximum": 100
+																},
+																"reservePercent": {
+																	"type": "number",
+																	"minimum": 0,
+																	"maximum": 100
+																}
+															},
+															"required": [
+																"ahead",
+																"usedPercent",
+																"allowedPercent",
+																"reservePercent"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"models": {
 													"maxItems": 100,
 													"type": "array",

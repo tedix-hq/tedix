@@ -270,7 +270,8 @@ export interface WeeklyPace {
  * rather than reaching it early. Use only grows within a window, so an older
  * reading for the same window still proves a provider is ahead. Returns the
  * most-ahead weekly window, or undefined when pacing is off or no weekly
- * reading is known.
+ * reading is known. Pacing holds until the reset itself, including the last
+ * day of the week.
  */
 export function weeklyPace(
 	policy: Pick<RoutingPolicy, "paceReservePercent">,
@@ -281,16 +282,8 @@ export function weeklyPace(
 	const reservePercent =
 		policy.paceReservePercent?.[id] ?? defaultPaceReservePercent[id] ?? 0;
 	if (!budget || reservePercent <= 0) return undefined;
-	// A window named weekly, or an unnamed one resetting more than a day out.
-	const weekly = (name: string, resetAt: number) =>
-		!/extra|month|credit/i.test(name) &&
-		(/week|7[- _]?day|seven[ _]day/i.test(name) ||
-			(!/hour|daily|session/i.test(name) && resetAt - now > DAY_MS));
-	const readings = (budget.windows ?? []).flatMap((window) =>
-		window.usedPercent !== undefined &&
-		window.resetAt !== undefined &&
-		Number.isFinite(window.resetAt) &&
-		weekly(window.name, window.resetAt)
+	const readings = weeklyWindows(budget, now).flatMap((window) =>
+		window.usedPercent !== undefined && window.resetAt !== undefined
 			? [
 					{
 						window: window.name,
@@ -301,13 +294,12 @@ export function weeklyPace(
 			: [],
 	);
 	if (
-		!readings.length &&
 		!budget.windows?.length &&
 		budget.remainingPercent !== undefined &&
-		budget.resetAt !== undefined &&
-		budget.resetAt - now > DAY_MS
+		budget.resetAt !== undefined
 	)
-		// Without named windows, a reset more than a day away is the weekly one.
+		// Without named windows the snapshot keeps the latest reset of all its
+		// windows, which is the weekly one; it stays weekly in the final day.
 		readings.push({
 			window: "Weekly",
 			usedPercent: 100 - budget.remainingPercent,
@@ -335,6 +327,56 @@ export function weeklyPace(
 			worst = pace;
 	}
 	return worst;
+}
+
+/**
+ * Windows a weekly pace reads: named weekly, or an unnamed one that resets
+ * more than a day out or last of all the snapshot's windows.
+ */
+function weeklyWindows(budget: BudgetSnapshot, now: number): UsageWindow[] {
+	const windows = budget.windows ?? [];
+	const latest = Math.max(
+		...windows.map((window) =>
+			window.resetAt !== undefined && Number.isFinite(window.resetAt)
+				? window.resetAt
+				: 0,
+		),
+	);
+	return windows.filter(
+		(window) =>
+			window.resetAt !== undefined &&
+			Number.isFinite(window.resetAt) &&
+			!/extra|month|credit/i.test(window.name) &&
+			(/week|7[- _]?day|seven[ _]day/i.test(window.name) ||
+				(!/hour|daily|session/i.test(window.name) &&
+					(window.resetAt - now > DAY_MS || window.resetAt === latest))),
+	);
+}
+
+/**
+ * Share left that the flat near-limit judges. An on-pace provider's weekly
+ * allowance is left to weeklyPace, so only its other windows, or a refusal
+ * below every window, count; undefined means nothing is left to judge.
+ */
+export function nearLimitRemaining(
+	policy: Pick<RoutingPolicy, "paceReservePercent">,
+	id: string,
+	budget: BudgetSnapshot | undefined,
+	now = Date.now(),
+): number | undefined {
+	const remaining = budget?.remainingPercent;
+	const pace = weeklyPace(policy, id, budget, now);
+	if (remaining === undefined || !pace || pace.ahead) return remaining;
+	const windows = (budget!.windows ?? []).filter(
+		(window) => window.usedPercent !== undefined,
+	);
+	if (!windows.length) return undefined;
+	const weekly = new Set(weeklyWindows(budget!, now));
+	const left = (list: UsageWindow[]) =>
+		Math.min(...list.map((window) => 100 - window.usedPercent!));
+	if (remaining < left(windows)) return remaining;
+	const others = windows.filter((window) => !weekly.has(window));
+	return others.length ? left(others) : undefined;
 }
 
 /** "Weekly 62% used, pace allows 41% by now, 45% reserve, resets …". */
@@ -1172,16 +1214,20 @@ export function routeLocalWork(
 			return;
 		}
 		// Codex's included allowance excludes backup credits; actual refusals use backoff.
+		// A paced weekly allowance answers to its reserve, not the flat near-limit.
+		const nearLimitLeft =
+			route.executor !== "codex" && fresh
+				? nearLimitRemaining(policy, route.executor, budget, now)
+				: undefined;
 		if (
-			route.executor !== "codex" &&
 			fresh &&
 			(budget.resetAt === undefined || budget.resetAt > now) &&
-			budget.remainingPercent !== undefined &&
-			budget.remainingPercent <= policy.nearLimitPercent
+			nearLimitLeft !== undefined &&
+			nearLimitLeft <= policy.nearLimitPercent
 		) {
 			capacityPaused = true;
 			rejected.push(
-				`${route.executor}: ${budget.remainingPercent}% remaining is at or below the ${policy.nearLimitPercent}% near-limit` +
+				`${route.executor}: ${nearLimitLeft}% remaining is at or below the ${policy.nearLimitPercent}% near-limit` +
 					(budget.resetAt !== undefined
 						? ` until ${new Date(budget.resetAt).toISOString()}`
 						: ""),
@@ -1255,19 +1301,28 @@ export function routeLocalWork(
 				return;
 			}
 			headroom = provider.headroom(selected.model, now, policy.signalMaxAgeMs);
-			if (headroom !== undefined && headroom <= policy.nearLimitPercent) {
+			const quota = provider.quota?.(selected.model);
+			pace = weeklyPace(policy, selected.provider, quota, now);
+			// A paced weekly allowance answers to its reserve, not the flat near-limit.
+			const nearLimitLeft =
+				pace && headroom !== undefined && quota
+					? nearLimitRemaining(
+							policy,
+							selected.provider,
+							{ ...quota, remainingPercent: headroom },
+							now,
+						)
+					: headroom;
+			if (
+				nearLimitLeft !== undefined &&
+				nearLimitLeft <= policy.nearLimitPercent
+			) {
 				capacityPaused = true;
 				rejected.push(
-					`thread-host/${selected.provider}: ${headroom}% remaining is at or below the near-limit`,
+					`thread-host/${selected.provider}: ${nearLimitLeft}% remaining is at or below the near-limit`,
 				);
 				return;
 			}
-			pace = weeklyPace(
-				policy,
-				selected.provider,
-				provider.quota?.(selected.model),
-				now,
-			);
 			if (pace?.ahead) {
 				capacityPaused = true;
 				rejected.push(

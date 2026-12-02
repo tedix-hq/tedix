@@ -606,6 +606,24 @@ function ProvidersSection({
 												value={provider.allowanceLeftPercent ?? 0}
 												aria-label={`${provider.name} remaining allowance`}
 											/>
+											{provider.pace && (
+												<Text
+													as="span"
+													role="caption"
+													className={
+														provider.pace.ahead
+															? "text-kumo-warning"
+															: "text-kumo-subtle"
+													}
+												>
+													{provider.pace.ahead
+														? "Ahead of weekly pace, skipped"
+														: "On track for the week"}
+													: {provider.pace.usedPercent}% used, pace allows{" "}
+													{provider.pace.allowedPercent}% by now (keeps{" "}
+													{provider.pace.reservePercent}% in reserve)
+												</Text>
+											)}
 										</div>
 									) : (
 										<div className="flex items-center justify-between gap-2">

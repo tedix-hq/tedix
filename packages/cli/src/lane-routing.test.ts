@@ -267,6 +267,9 @@ describe("local capability routing", () => {
 		"keeps Codex eligible for %s at %i reported allowance",
 		(executor, remainingPercent) => {
 			const now = 1_000_000;
+			// Weekly pacing is a separate rule; this checks the near-limit only.
+			const policy = structuredClone(testRoutingPolicy);
+			policy.paceReservePercent = { codex: 0 };
 			const budget = {
 				observedAt: now,
 				source: "native" as const,
@@ -274,13 +277,8 @@ describe("local capability routing", () => {
 				resetAt: now + 5000,
 			};
 			expect(
-				routeLocalWork(
-					{ executor },
-					testRoutingPolicy,
-					available,
-					{ codex: budget },
-					now,
-				).executor,
+				routeLocalWork({ executor }, policy, available, { codex: budget }, now)
+					.executor,
 			).toBe("codex");
 			expect(budget.remainingPercent).toBe(remainingPercent);
 			// Codex in backoff is a first choice, not a cage: an unkept
@@ -288,7 +286,7 @@ describe("local capability routing", () => {
 			expect(
 				routeLocalWork(
 					{ executor: "codex" },
-					testRoutingPolicy,
+					policy,
 					available,
 					{ codex: { ...budget, backoffUntil: now + 5000 } },
 					now,
@@ -297,7 +295,7 @@ describe("local capability routing", () => {
 			expect(() =>
 				routeLocalWork(
 					{ executor: "codex", keepsTool: true },
-					testRoutingPolicy,
+					policy,
 					available,
 					{ codex: { ...budget, backoffUntil: now + 5000 } },
 					now,
@@ -306,7 +304,7 @@ describe("local capability routing", () => {
 			expect(
 				routeLocalWork(
 					{ executor: "any-local" },
-					testRoutingPolicy,
+					policy,
 					available,
 					{ codex: { ...budget, backoffUntil: now + 5000 } },
 					now,
@@ -697,6 +695,54 @@ describe("local capability routing", () => {
 			routeLocalWork({ executor: "codex" }, unpaced, available, budgets, now)
 				.executor,
 		).toBe("codex");
+	});
+	it("paces to the reserve instead of the flat near-limit, through the final day", () => {
+		const now = 1_000_000_000;
+		const hour = 60 * 60 * 1000;
+		const policy = structuredClone(testRoutingPolicy);
+		policy.nearLimitPercent = 45;
+		policy.paceReservePercent = { "claude-code": 40 };
+		// 12h left: a 40% reserve allows 55.7% used, so 55% used is on pace.
+		const onPace = routeLocalWork(
+			{ executor: "claude-code" },
+			policy,
+			available,
+			{
+				"claude-code": {
+					observedAt: now,
+					source: "native",
+					remainingPercent: 45,
+					resetAt: now + 12 * hour,
+					windows: [
+						{ name: "5-hour", usedPercent: 10, resetAt: now + hour },
+						{ name: "Weekly", usedPercent: 55, resetAt: now + 12 * hour },
+					],
+				},
+			},
+			now,
+		);
+		expect(onPace.executor).toBe("claude-code");
+		expect(onPace.pace).toMatchObject({ allowedPercent: 55.7, ahead: false });
+		// A receipt without named windows stays paced in the last 24 hours.
+		const legacy = (left: number) => ({
+			codex: {
+				observedAt: now,
+				source: "native" as const,
+				remainingPercent: 49,
+				resetAt: now + left,
+			},
+		});
+		for (const left of [25 * hour, 24 * hour, 23 * hour]) {
+			const routed = routeLocalWork(
+				{ executor: "codex" },
+				testRoutingPolicy,
+				available,
+				legacy(left),
+				now,
+			);
+			expect(routed.executor).not.toBe("codex");
+			expect(routed.skipped[0]).toContain("codex: ahead of weekly pace");
+		}
 	});
 	it("names the probe cause when a pinned executor is unavailable", () => {
 		expect(() =>

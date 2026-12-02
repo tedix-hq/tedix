@@ -138,6 +138,7 @@ import {
 	executorBackoff,
 	backoffEta,
 	describePace,
+	weeklyPace,
 	explorationBucket,
 	openCodeProviderFailureNote,
 	PROVIDER_AUTH_FAILURE_NOTE,
@@ -7522,6 +7523,7 @@ export class LaneDispatcher {
 					const backoff = backoffs?.[provider.id];
 					const backoffActive =
 						backoff?.backoffUntil && backoff.backoffUntil > now;
+					const pace = weeklyPace(this.policy, provider.id, quota, now);
 					return {
 						id: provider.id,
 						name: provider.name ?? provider.id,
@@ -7534,6 +7536,14 @@ export class LaneDispatcher {
 							: null,
 						backoffKind: backoffActive
 							? (backoff.backoffKind ?? "budget")
+							: null,
+						pace: pace
+							? {
+									ahead: pace.ahead,
+									usedPercent: Math.min(100, Math.max(0, pace.usedPercent)),
+									allowedPercent: pace.allowedPercent,
+									reservePercent: pace.reservePercent,
+								}
 							: null,
 						...(provider.models ? { models: provider.models } : {}),
 					};
