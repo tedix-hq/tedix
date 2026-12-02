@@ -67,6 +67,7 @@ import {
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { ChatSessionRun } from "@/components/chat-session-run";
 
 type AgentSessionList = z.output<typeof ListWorkAgentSessionsResultSchema>;
 type AgentSession = AgentSessionList["sessions"][number];
@@ -107,6 +108,7 @@ export const AGENT_BOARD_SECTIONS: readonly {
 export const AGENT_HARNESS_LABEL: Record<string, string> = {
 	"claude-code": ATTENTION_COPY.local_claude,
 	codex: ATTENTION_COPY.local_codex,
+	"thread-host": "Local · Thread host",
 	cursor: "Local · Cursor",
 	antigravity: "Local · Antigravity",
 	opencode: "Local · OpenCode",
@@ -292,13 +294,16 @@ function formatMeasuredTotals(
 function AgentSessionRow({
 	session,
 	now,
+	sessionControls,
 }: {
 	session: AgentSession;
 	now: Date;
+	sessionControls?: boolean;
 }) {
 	useOsFormattingPreferences();
 	const detailsId = useId();
 	const [detailsOpen, setDetailsOpen] = useState(false);
+	const [opened, setOpened] = useState<AgentSession | null>(null);
 	const lane = session.telemetry;
 	const state = session.effectiveState;
 	const ownerId = useContext(WorkActorOwnerContext);
@@ -307,7 +312,12 @@ function AgentSessionRow({
 	const cleanLabel = session.label.trim();
 	const sessionTitle = cleanLabel || harnessLabel;
 	const sessionMeta = [
-		cleanLabel ? harnessLabel : null,
+		cleanLabel
+			? sessionControls && session.harness === "tedi"
+				? "Hosted · Tedi"
+				: harnessLabel
+			: null,
+		sessionControls ? lane?.provider : null,
 		lane?.model?.trim() || null,
 		lane?.reasoningEffort ? `${lane.reasoningEffort} reasoning` : null,
 	]
@@ -368,15 +378,32 @@ function AgentSessionRow({
 							name={harnessLabel}
 						/>
 						<div className="grid min-w-0 flex-1 gap-0.5">
-							<Text
-								as="span"
-								role="body"
-								tone="strong"
-								truncate
-								title={sessionTitle}
-							>
-								{sessionTitle}
-							</Text>
+							{sessionControls && session.workItemId ? (
+								<Button
+									type="button"
+									size="xs"
+									variant="ghost"
+									aria-expanded={opened !== null}
+									aria-controls={opened ? `${detailsId}-run` : undefined}
+									className="min-w-0 justify-start"
+									title={sessionTitle}
+									onClick={() =>
+										setOpened((current) => (current ? null : session))
+									}
+								>
+									<span className="truncate">{sessionTitle}</span>
+								</Button>
+							) : (
+								<Text
+									as="span"
+									role="body"
+									tone="strong"
+									truncate
+									title={sessionTitle}
+								>
+									{sessionTitle}
+								</Text>
+							)}
 							{sessionMeta ? (
 								<Text
 									as="span"
@@ -539,6 +566,17 @@ function AgentSessionRow({
 					</TableCell>
 				</TableRow>
 			) : null}
+			{opened?.workItemId ? (
+				<TableRow>
+					<TableCell
+						id={`${detailsId}-run`}
+						colSpan={5}
+						className="whitespace-normal"
+					>
+						<ChatSessionRun session={opened} workItemId={opened.workItemId} />
+					</TableCell>
+				</TableRow>
+			) : null}
 		</Fragment>
 	);
 }
@@ -547,10 +585,12 @@ function SessionsTable({
 	ariaLabel,
 	sessions,
 	now,
+	sessionControls,
 }: {
 	ariaLabel: string;
 	sessions: readonly AgentSession[];
 	now: Date;
+	sessionControls?: boolean;
 }) {
 	return (
 		<LayerCard>
@@ -579,7 +619,12 @@ function SessionsTable({
 					</TableHeader>
 					<TableBody>
 						{sessions.map((session) => (
-							<AgentSessionRow key={session.id} session={session} now={now} />
+							<AgentSessionRow
+								key={session.id}
+								session={session}
+								now={now}
+								sessionControls={sessionControls}
+							/>
 						))}
 					</TableBody>
 				</Table>
@@ -593,12 +638,14 @@ export function WorkAgentsBoard({
 	expandIdle = false,
 	data,
 	projectNames,
+	sessionControls,
 	now = new Date(),
 }: {
 	data: AgentSessionList;
 	includeEnded?: boolean;
 	expandIdle?: boolean;
 	projectNames?: ReadonlyMap<string, string>;
+	sessionControls?: boolean;
 	now?: Date;
 }) {
 	const groups = groupAgentSessions(data.sessions, projectNames, includeEnded);
@@ -643,6 +690,7 @@ export function WorkAgentsBoard({
 							ariaLabel={`${group.title} sessions`}
 							sessions={group.sessions}
 							now={now}
+							sessionControls={sessionControls}
 						/>
 					) : null}
 					{group.idle.length ? (
@@ -651,6 +699,7 @@ export function WorkAgentsBoard({
 								ariaLabel={`${group.title} idle sessions`}
 								sessions={group.idle}
 								now={now}
+								sessionControls={sessionControls}
 							/>
 						) : (
 							<Collapsible>
@@ -662,6 +711,7 @@ export function WorkAgentsBoard({
 										ariaLabel={`${group.title} idle sessions`}
 										sessions={group.idle}
 										now={now}
+										sessionControls={sessionControls}
 									/>
 								</CollapsibleDefaultContent>
 							</Collapsible>
@@ -682,13 +732,32 @@ export function sessionHarnesses(
 		: [...new Set(sessions.map((row) => row.harness))].sort();
 }
 
-export function AgentsApp({ config }: { config: AgentsConfig }) {
+export function AgentsApp({
+	config,
+	sessionControls,
+}: {
+	config: AgentsConfig;
+	sessionControls?: boolean;
+}) {
 	const [project, setProject] = useState("all");
 	const [state, setState] = useState("all");
 	const [harness, setHarness] = useState("all");
 	const includeEnded =
-		config.states?.includes("ended") === true || state === "ended";
+		sessionControls ||
+		config.states?.includes("ended") === true ||
+		state === "ended";
 	const query = useQuery(workAgentSessionsQueryOptions(includeEnded));
+	const source =
+		query.data && sessionControls
+			? {
+					...query.data,
+					sessions: query.data.sessions.filter(
+						(session) =>
+							session.workItemId &&
+							(session.harness === "thread-host" || session.harness === "tedi"),
+					),
+				}
+			: query.data;
 	const projects = useQuery(projectListQueryOptions(100));
 	const projectNames = useMemo(
 		() =>
@@ -703,23 +772,22 @@ export function AgentsApp({ config }: { config: AgentsConfig }) {
 	const availableStates =
 		config.states ?? WorkAgentSessionEffectiveStateSchema.options;
 	const scoped =
-		query.data &&
-		filterAgentSessions(query.data, config, {
+		source &&
+		filterAgentSessions(source, config, {
 			project,
 			state: "all",
 			harness: "all",
 		});
 	const stateScoped =
-		query.data &&
-		filterAgentSessions(query.data, config, {
+		source &&
+		filterAgentSessions(source, config, {
 			project,
 			state: "all",
 			harness,
 		});
 	const harnesses = sessionHarnesses(scoped?.sessions ?? [], config.harnesses);
 	const data =
-		query.data &&
-		filterAgentSessions(query.data, config, { project, state, harness });
+		source && filterAgentSessions(source, config, { project, state, harness });
 	const allVisibleCount = stateScoped
 		? stateScoped.sessions.filter(
 				(session) =>
@@ -850,7 +918,8 @@ export function AgentsApp({ config }: { config: AgentsConfig }) {
 					data={data}
 					projectNames={projectNames}
 					includeEnded={includeEnded}
-					expandIdle={state === "idle"}
+					expandIdle={state === "idle" || sessionControls}
+					sessionControls={sessionControls}
 				/>
 			) : query.isError ? (
 				<WorkReadFailure

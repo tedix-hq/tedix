@@ -200,6 +200,7 @@ export function WorkItemRunView({
 	readOnly = false,
 	focusAttemptId,
 	focusFilePath,
+	sessionDelivery,
 }: {
 	workItemId?: string;
 	run: ListWorkAttemptStepsResult;
@@ -212,6 +213,7 @@ export function WorkItemRunView({
 	readOnly?: boolean;
 	focusAttemptId?: string;
 	focusFilePath?: string;
+	sessionDelivery?: "runner" | "workstation";
 	/** `type:id` to display name. */
 	names?: ReadonlyMap<string, string>;
 	/** The signed-in person; their own messages read as "You". */
@@ -251,9 +253,14 @@ export function WorkItemRunView({
 	const canSendReview = Boolean(
 		run.capabilities?.repositoryFeedback && !stopRequested,
 	);
-	const canSendFollowUp = run.capabilities?.followUp ?? true;
-	const canInterrupt = canSendFollowUp && (run.capabilities?.interrupt ?? true);
-	const canStop = run.capabilities?.stop ?? true;
+	const followUpOnly = sessionDelivery !== undefined;
+	const workstationDelivery = sessionDelivery === "workstation";
+	const canSendFollowUp = workstationDelivery
+		? run.capabilities?.repositoryFeedback === true
+		: (run.capabilities?.followUp ?? !followUpOnly);
+	const canInterrupt =
+		!followUpOnly && canSendFollowUp && (run.capabilities?.interrupt ?? true);
+	const canStop = !followUpOnly && (run.capabilities?.stop ?? true);
 	const showComposer =
 		canSendFollowUp || Boolean(reviewDraft) || Boolean(savedDraft?.reference);
 	const followUpLimit = Math.max(
@@ -265,6 +272,7 @@ export function WorkItemRunView({
 	const canSendDraft =
 		draftText.length > 0 &&
 		draftText.length <= followUpLimit &&
+		(!followUpOnly || !stopRequested) &&
 		(reviewReference ? canSendReview : canSendFollowUp) &&
 		!sending;
 	const addReference = (reference: string) => {
@@ -337,9 +345,12 @@ export function WorkItemRunView({
 				interrupt,
 				requestId,
 				queued: true,
+				...(workstationDelivery ? { requiresDelivery: true } : {}),
 				updatedAt: Date.now(),
 			});
-			send = onSend(draftText, interrupt, undefined, requestId);
+			send = workstationDelivery
+				? onSend(draftText, false, requestId)
+				: onSend(draftText, interrupt, undefined, requestId);
 		} else {
 			send = onSend(draftText, interrupt);
 		}
@@ -391,7 +402,8 @@ export function WorkItemRunView({
 				</p>
 			) : null}
 			<RunHeader run={run} attempt={attempt} names={names} />
-			{workItemId &&
+			{!followUpOnly &&
+			workItemId &&
 			run.live &&
 			!readOnly &&
 			(attempt?.executorType === "tedi" ||
@@ -500,7 +512,9 @@ export function WorkItemRunView({
 									}
 								}}
 								maxLength={followUpLimit}
-								disabled={sending}
+								disabled={
+									sending || (followUpOnly && Boolean(savedDraft?.queued))
+								}
 								placeholder={
 									reviewReference
 										? "What should the agent change?"
@@ -540,15 +554,29 @@ export function WorkItemRunView({
 							) : null}
 						</div>
 					) : null}
+					{followUpOnly && savedDraft?.queued && !sending ? (
+						<p role="status" className="m-0">
+							Send unconfirmed. Retry to check or send the same follow-up.
+						</p>
+					) : null}
 					{sendError ? (
 						<p role="alert" className="m-0">
-							{errorMessage(sendError, "The follow-up could not be sent.")}
+							{errorMessage(
+								sendError,
+								followUpOnly
+									? "The follow-up could not be confirmed."
+									: "The follow-up could not be sent.",
+							)}
 						</p>
 					) : null}
 					<div className="flex flex-wrap items-center gap-2">
 						{showComposer ? (
 							<Button type="submit" disabled={!canSendDraft}>
-								{sending ? "Sending…" : "Send"}
+								{sending
+									? "Sending…"
+									: followUpOnly && savedDraft?.queued
+										? "Retry send"
+										: "Send"}
 							</Button>
 						) : null}
 						{canInterrupt && !reviewReference ? (
@@ -596,11 +624,17 @@ export function WorkItemRunSection({
 	names,
 	focusAttemptId,
 	focusFilePath,
+	exactAttempt,
 }: {
 	itemId: string;
 	names?: ReadonlyMap<string, string>;
 	focusAttemptId?: string;
 	focusFilePath?: string;
+	exactAttempt?: {
+		id: string;
+		canFollowUp: boolean;
+		delivery: "runner" | "workstation";
+	};
 }) {
 	const [selected, setSelected] = useState("");
 	const [savedDrafts, setSavedDrafts] = useState<Record<string, WorkRunDraft>>(
@@ -615,7 +649,11 @@ export function WorkItemRunSection({
 		ownMessageIds,
 		send,
 		stop,
-	} = useWorkItemRun(itemId, false, selected || undefined);
+	} = useWorkItemRun(
+		itemId,
+		false,
+		exactAttempt?.id ?? (selected || undefined),
+	);
 
 	useEffect(() => {
 		setSavedDrafts(readWorkRunDrafts(itemId));
@@ -629,7 +667,11 @@ export function WorkItemRunSection({
 
 	const activeAttemptId = run?.live && !selected ? run.attemptId : null;
 	const recovery = Object.entries(savedDrafts)
-		.filter(([draftAttemptId]) => draftAttemptId !== activeAttemptId)
+		.filter(
+			([draftAttemptId]) =>
+				draftAttemptId !== activeAttemptId &&
+				(!exactAttempt || draftAttemptId === exactAttempt.id),
+		)
 		.map(([draftAttemptId, draft]) => {
 			const copyText = draft.reference
 				? `${draft.text}\n\n${draft.reference}`
@@ -681,7 +723,14 @@ export function WorkItemRunSection({
 				{recovery}
 			</>
 		);
-	if (!run?.attemptId) return <>{recovery}</>;
+	if (!run?.attemptId)
+		return exactAttempt ? (
+			<p role="status">Loading session activity…</p>
+		) : (
+			<>{recovery}</>
+		);
+	if (exactAttempt && run.attemptId !== exactAttempt.id)
+		return <p role="alert">This session’s Work Attempt is unavailable.</p>;
 	const attemptId = run.attemptId;
 	return (
 		<>
@@ -690,7 +739,11 @@ export function WorkItemRunSection({
 				workItemId={itemId}
 				run={run}
 				attempt={attempt}
-				readOnly={Boolean(selected)}
+				readOnly={
+					Boolean(selected) ||
+					(exactAttempt !== undefined && !exactAttempt.canFollowUp)
+				}
+				sessionDelivery={exactAttempt?.delivery}
 				focusAttemptId={focusAttemptId}
 				focusFilePath={focusFilePath}
 				savedDraft={savedDrafts[attemptId]}
@@ -702,7 +755,7 @@ export function WorkItemRunSection({
 					);
 				}}
 				history={
-					attempts.length > 1 ? (
+					!exactAttempt && attempts.length > 1 ? (
 						<Select
 							value={selected}
 							onValueChange={(value) => setSelected(value ?? "")}

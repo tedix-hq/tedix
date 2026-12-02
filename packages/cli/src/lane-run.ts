@@ -462,6 +462,48 @@ async function runLaneProcessWithReporter(
 		let threadId: string;
 		let runId: string;
 		let result;
+		let observation: Promise<unknown> | undefined;
+		const workItemId = options.get("--work-item");
+		const sessionTelemetry: LaneObservation = {
+			executor: "thread-host",
+			model: selected.model,
+			provider: selected.provider,
+			reasoningEffort: null,
+			brief: "",
+			startedAt,
+			heartbeatAt: startedAt,
+			finishedAt: null,
+			outcome: null,
+			tools: {},
+			usage: null,
+			finalMessage: "",
+			shas: [],
+			workItems: workItemId ? [workItemId] : [],
+			corrections: [],
+			source: "wrapper",
+		};
+		const reportSession = (
+			state: "working" | "done" | "error",
+			telemetry: LaneObservation,
+			summary = "",
+		) =>
+			sendReport(
+				ReportWorkAgentSessionStatusInputSchema.parse({
+					harness: "thread-host",
+					sessionKey: threadId,
+					projectId: options.get("--project"),
+					...(workItemId ? { workItemId } : {}),
+					state,
+					label: deps.label ?? "Local thread",
+					summary,
+					telemetry,
+				}),
+				scope,
+			).catch((error) =>
+				process.stderr.write(
+					`Thread host observation failed: ${String(error)}\n`,
+				),
+			);
 		if (!deps.threadHost) {
 			const started = await host.start(
 				deps.cwd ?? process.cwd(),
@@ -516,6 +558,8 @@ ${pending.marker}`,
 				}
 				deps.threadHost.saveTurn({ ...pending, runId });
 				deps.threadHost.onTurnStarted();
+				if (workItemId)
+					observation = reportSession("working", sessionTelemetry);
 				let interrupt: Promise<void> | undefined;
 				const requestStop = () => {
 					interrupt ??= host.interrupt(threadId, runId);
@@ -559,47 +603,21 @@ ${pending.marker}`,
 				throw new ThreadHostTurnUnconfirmedError(String(error));
 			}
 		}
+		const finishedAt = new Date().toISOString();
 		const telemetry: LaneObservation = {
-			executor: "thread-host",
-			model: selected.model,
-			provider: selected.provider,
-			reasoningEffort: null,
+			...sessionTelemetry,
 			brief: brief.slice(0, 24000),
-			startedAt,
-			heartbeatAt: new Date().toISOString(),
-			finishedAt: new Date().toISOString(),
+			heartbeatAt: finishedAt,
+			finishedAt,
 			outcome: result.exit === 0 ? "succeeded" : "failed",
-			tools: {},
-			usage: null,
 			finalMessage: result.message.slice(-24000),
-			shas: [],
-			workItems: options.has("--work-item")
-				? [options.get("--work-item")!]
-				: [],
-			corrections: [],
-			source: "wrapper",
 		};
 		deps.onTelemetry?.(telemetry);
-		await sendReport(
-			ReportWorkAgentSessionStatusInputSchema.parse({
-				harness: "thread-host",
-				sessionKey: threadId,
-				projectId: options.get("--project"),
-				...(options.has("--work-item")
-					? { workItemId: options.get("--work-item") }
-					: {}),
-				state: result.exit === 0 ? "done" : "error",
-				label: deps.label ?? "Thread host",
-				summary: activityOutcomeText(result.message)
-					.replace(/\s+/g, " ")
-					.slice(0, 200),
-				telemetry,
-			}),
-			scope,
-		).catch((error) =>
-			process.stderr.write(
-				`Thread host observation failed: ${String(error)}\n`,
-			),
+		await observation;
+		await reportSession(
+			result.exit === 0 ? "done" : "error",
+			telemetry,
+			activityOutcomeText(result.message).replace(/\s+/g, " ").slice(0, 200),
 		);
 		return result.exit;
 	}

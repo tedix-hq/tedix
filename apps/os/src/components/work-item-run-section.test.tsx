@@ -9,6 +9,10 @@ import {
 	workRunStatus,
 } from "./work-item-run";
 import { WorkItemRunSection, WorkItemRunView } from "./work-item-run-section";
+import {
+	reconcileWorkRunDrafts,
+	saveWorkRunDraft,
+} from "@/lib/work-run-drafts";
 
 const START = Date.parse("2026-11-19T10:00:00.000Z");
 const WORK_ITEM_ID = "11111111-1111-4111-8111-111111111111";
@@ -70,7 +74,68 @@ const run = (
 const page = (element: React.ReactElement) =>
 	new DOMParser().parseFromString(renderToStaticMarkup(element), "text/html");
 
+it("keeps the hosted follow-up ID until the exact Attempt has a delivery receipt", () => {
+	const data = new Map<string, string>();
+	const storage = {
+		getItem: (key: string) => data.get(key) ?? null,
+		setItem: (key: string, value: string) => {
+			data.set(key, value);
+		},
+		removeItem: (key: string) => {
+			data.delete(key);
+		},
+	};
+	const activity = run();
+	const message = activity.messages[0]!;
+	saveWorkRunDraft(
+		WORK_ITEM_ID,
+		{
+			attemptId: ATTEMPT_ID,
+			text: message.body,
+			requestId: message.id,
+			queued: true,
+			requiresDelivery: true,
+			updatedAt: START,
+		},
+		storage,
+	);
+	expect(
+		reconcileWorkRunDrafts(WORK_ITEM_ID, activity, storage).activeDraft
+			?.requestId,
+	).toBe(message.id);
+	const acknowledged = run({
+		messages: [{ ...message, deliveredAt: message.createdAt }],
+	});
+	expect(
+		reconcileWorkRunDrafts(WORK_ITEM_ID, acknowledged, storage)
+			.clearedRequestIds,
+	).toEqual([message.id]);
+});
+
 describe("WorkItemRunView", () => {
+	it("offers the hosted delivery route only when the exact workstation advertises it", () => {
+		const hostedRun = run({
+			capabilities: {
+				steps: "none",
+				followUp: false,
+				interrupt: false,
+				stop: false,
+				repositoryFeedback: true,
+			},
+		});
+		const hosted = page(
+			<WorkItemRunView run={hostedRun} sessionDelivery="workstation" />,
+		);
+		expect(hosted.querySelector("textarea")).not.toBeNull();
+		expect(hosted.body.textContent).not.toContain("Stop run");
+		expect(hosted.body.textContent).not.toContain("Send now");
+		expect(
+			page(
+				<WorkItemRunView run={hostedRun} sessionDelivery="runner" />,
+			).querySelector("textarea"),
+		).toBeNull();
+	});
+
 	it("lists steps oldest first with the follow-up where it was sent", () => {
 		const doc = page(
 			// The viewer's id alone names their follow-up, as after a reload.

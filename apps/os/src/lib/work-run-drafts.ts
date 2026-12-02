@@ -9,6 +9,8 @@ export type WorkRunDraft = {
 	requestId?: string;
 	/** True while a send was initiated and awaits confirmation in `run.messages`. */
 	queued?: boolean;
+	/** A hosted send needs the native runner's receipt. */
+	requiresDelivery?: boolean;
 	updatedAt: number;
 };
 
@@ -45,7 +47,9 @@ function isDraft(value: unknown): value is WorkRunDraft {
 		(row.interrupt === undefined || typeof row.interrupt === "boolean") &&
 		(row.reference === undefined || typeof row.reference === "string") &&
 		(row.requestId === undefined || typeof row.requestId === "string") &&
-		(row.queued === undefined || typeof row.queued === "boolean")
+		(row.queued === undefined || typeof row.queued === "boolean") &&
+		(row.requiresDelivery === undefined ||
+			typeof row.requiresDelivery === "boolean")
 	);
 }
 
@@ -114,8 +118,8 @@ export function removeWorkRunDraft(
 /**
  * Reconciles persisted drafts and queued follow-ups against the latest run
  * projection after a refresh or phone reconnect:
- * - If a queued draft's `requestId` is already present in `run.messages`,
- *   it was confirmed on the server and is cleared automatically (no duplicate).
+ * - A runner send is confirmed by its stored Work message. A workstation send
+ *   stays retryable until that message also carries a native delivery receipt.
  * - Drafts for ended or replaced Attempts are never retargeted to a new
  *   Attempt; they are returned in `staleDrafts` for safe manual recovery.
  */
@@ -130,18 +134,21 @@ export function reconcileWorkRunDrafts(
 	clearedRequestIds: string[];
 } {
 	const stored = readWorkRunDrafts(workItemId, storage);
-	const confirmedIds = new Set(run.messages.map((message) => message.id));
+	const messages = new Map(
+		run.messages.map((message) => [message.id, message]),
+	);
 	const next: Record<string, WorkRunDraft> = {};
 	const clearedRequestIds: string[] = [];
 	let changed = false;
 
 	for (const [attemptId, draft] of Object.entries(stored)) {
+		const message = draft.requestId ? messages.get(draft.requestId) : undefined;
 		if (
 			attemptId === run.attemptId &&
-			draft.requestId &&
-			confirmedIds.has(draft.requestId)
+			message &&
+			(!draft.requiresDelivery || message.deliveredAt)
 		) {
-			clearedRequestIds.push(draft.requestId);
+			clearedRequestIds.push(message.id);
 			changed = true;
 			continue;
 		}

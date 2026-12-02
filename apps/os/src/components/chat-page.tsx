@@ -38,6 +38,13 @@ import { osApi } from "@/lib/api";
 import type { ChatSearch } from "@/lib/canvas-search";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { LoadingArea } from "@/components/loading-area";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import {
+	AGENTS_ENTRY,
+	AgentsConfigSchema,
+} from "@tedix/api-contract/schemas/os-session-apps";
+import { thisComputer } from "@/lib/this-computer";
+import { useWorkApps } from "@/lib/use-work-apps";
 
 /** Workspace names are capped at 120 characters by the contract. */
 const WORKSPACE_NAME_MAX_CHARS = 120;
@@ -125,6 +132,65 @@ const ignoreConversations = () => {};
  * continuable there.
  */
 export function ChatPage() {
+	return thisComputer() === "desktop-app" ? (
+		<DesktopChat />
+	) : (
+		<ChatConversations />
+	);
+}
+
+function DesktopChat() {
+	const { apps } = useWorkApps();
+	const [showSessions, setShowSessions] = useState(false);
+	const sessions = apps.find(
+		(app) =>
+			app.manifest.entry === AGENTS_ENTRY &&
+			AgentsConfigSchema.safeParse(app.manifest.config).success,
+	);
+	const sessionsOpen = Boolean(showSessions && sessions);
+	return (
+		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+			{sessions ? (
+				<nav
+					aria-label="Chat views"
+					className="flex gap-2 border-b border-kumo-line px-3 py-1"
+				>
+					<Button
+						size="sm"
+						variant="ghost"
+						aria-pressed={!sessionsOpen}
+						onClick={() => setShowSessions(false)}
+					>
+						Conversations
+					</Button>
+					<Button
+						size="sm"
+						variant="ghost"
+						aria-pressed={sessionsOpen}
+						onClick={() => setShowSessions(true)}
+					>
+						Sessions
+					</Button>
+				</nav>
+			) : null}
+			<div className={sessionsOpen ? "hidden" : "flex min-h-0 flex-1"}>
+				<ChatConversations />
+			</div>
+			{sessionsOpen && sessions ? (
+				<div className="min-h-0 flex-1 overflow-y-auto p-4">
+					<WorkspaceAppRenderer
+						key={sessions.gadget.id}
+						manifest={sessions.manifest}
+						workspaceId={sessions.gadget.workspaceId}
+						sessionControls
+					/>
+				</div>
+			) : null}
+		</div>
+	);
+}
+
+function ChatConversations() {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const search: ChatSearch = useSearch({ from: "/_session/_tenant/chat" });

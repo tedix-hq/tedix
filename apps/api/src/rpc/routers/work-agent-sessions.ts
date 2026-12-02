@@ -407,6 +407,11 @@ const listProcedure = readOs.list.handler(async ({ input, context }) => {
 			if (typeof name === "string") tools[name] = (tools[name] ?? 0) + 1;
 		}
 		const models = [...new Set(calls.map((call) => call.model))];
+		const providers = [
+			...new Set(
+				calls.flatMap((call) => (call.provider ? [call.provider] : [])),
+			),
+		];
 		const usage = calls.length
 			? {
 					input: calls.reduce((n, c) => n + c.inputTokens, 0),
@@ -418,7 +423,7 @@ const listProcedure = readOs.list.handler(async ({ input, context }) => {
 		const telemetry = {
 			executor: "tedi" as const,
 			model: models.length ? models.join(", ") : null,
-			provider: null,
+			provider: providers.join(", ").slice(0, 80) || null,
 			reasoningEffort: null,
 			brief: attempt.brief ?? attempt.title,
 			startedAt: attempt.startedAt,

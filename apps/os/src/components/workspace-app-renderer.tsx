@@ -150,10 +150,12 @@ export function WorkspaceAppRenderer({
 	manifest,
 	workspaceId,
 	activityFeed,
+	sessionControls,
 }: {
 	manifest: OsGadgetManifest;
 	workspaceId?: string;
 	activityFeed?: ActivityFeedNavigation;
+	sessionControls?: boolean;
 }) {
 	return (
 		<Suspense fallback={<AppLoading className="h-60" />}>
@@ -161,6 +163,7 @@ export function WorkspaceAppRenderer({
 				manifest={manifest}
 				workspaceId={workspaceId}
 				activityFeed={activityFeed}
+				sessionControls={sessionControls}
 			/>
 		</Suspense>
 	);
@@ -170,10 +173,12 @@ function InstalledApp({
 	manifest,
 	workspaceId,
 	activityFeed,
+	sessionControls,
 }: {
 	manifest: OsGadgetManifest;
 	workspaceId?: string;
 	activityFeed?: ActivityFeedNavigation;
+	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
 	if (
@@ -281,7 +286,11 @@ function InstalledApp({
 		const config = AgentsConfigSchema.safeParse(manifest.config);
 		if (config.success)
 			return (
-				<AgentsApp key={JSON.stringify(config.data)} config={config.data} />
+				<AgentsApp
+					key={JSON.stringify(config.data)}
+					config={config.data}
+					sessionControls={sessionControls}
+				/>
 			);
 	}
 	if (entry === AGENT_SCORECARD_ENTRY) {
