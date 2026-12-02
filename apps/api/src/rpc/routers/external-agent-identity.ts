@@ -19,6 +19,7 @@ import {
 } from "@tedix/auth/types";
 import { decodeTokenUnsafe, validateToken } from "@tedix/auth/jwt";
 import { extractMcpApprovedScopeNames } from "../../services/descope-mcp-server-reconcile";
+import { MCP_SCOPE_POLICY } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import {
 	forgetMcpServerClients,
 	loadMcpServerRegistration,
@@ -210,6 +211,10 @@ function rethrowWorkloadIdentityError(error: unknown): never {
 	if (!(error instanceof WorkloadIdentityError)) throw error;
 	throw createError(ErrorCodes.UNAUTHORIZED, error.message);
 }
+
+const CONNECTION_SCOPES = new Set(
+	Object.keys(MCP_SCOPE_POLICY.connectionScopes),
+);
 
 export function resolveExternalAgentMcpClientScopes(
 	requestedScopes: string[],
@@ -463,8 +468,16 @@ async function createM2mPrincipal(
 	const mcpServer = await loadMcpServerRegistration(aihEnv, mcpServerId, {
 		fresh: true,
 	});
+	// The approval is spent before this runs, so a refusal here leaves the
+	// runner without an identity and asking again. Leave out connection scopes
+	// the resource does not register; a session exchange drops them anyway.
+	const registered = new Set(
+		extractMcpApprovedScopeNames(mcpServer.approvedScopes),
+	);
 	const scopes = resolveExternalAgentMcpClientScopes(
-		input.scopes,
+		input.scopes.filter(
+			(scope) => registered.has(scope) || !CONNECTION_SCOPES.has(scope),
+		),
 		mcpServer.approvedScopes,
 	);
 	const client = await createDescopeMcpServerClient(aihEnv, {

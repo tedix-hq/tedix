@@ -1112,7 +1112,15 @@ async function startExternalAgentSessionLocked(
 				displayName: enrolledDisplayName,
 				apiKeyId: "",
 				aihClient,
-				scopes,
+				// The API leaves out connection scopes the resource does not
+				// register; keep what the identity actually holds.
+				scopes:
+					isRecord(principal.metadata) &&
+					Array.isArray(principal.metadata.allowedScopes)
+						? principal.metadata.allowedScopes.filter(
+								(scope): scope is string => typeof scope === "string",
+							)
+						: scopes,
 				mcpUrl: organization.mcpUrl,
 				createdAt: new Date().toISOString(),
 				displayNameConfirmedAt: new Date().toISOString(),

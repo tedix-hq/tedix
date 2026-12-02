@@ -2240,13 +2240,21 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 						: ["owner", "admin"].includes(approver.role) &&
 							(input.target.requiredRole !== "owner" ||
 								approver.role === "owner")) &&
-					(await consumeOwnerToolApproval(context.db, {
+					((await consumeOwnerToolApproval(context.db, {
 						id: approval.id,
 						organizationId: input.organizationId,
 						fingerprint: approval.payload.fingerprint,
 						now,
 						work: approvalWork,
-					}));
+					})) ||
+						// An approved enrollment resolves to its identity until it
+						// expires, even after a run whose credential never reached
+						// the machine. Each run rotates the same principal's binding
+						// (see createM2mPrincipal), so one credential stays live.
+						(enrollment &&
+							!stored.requestingAgent &&
+							typeof stored.consumedAt === "string" &&
+							approval.expiresAt > now));
 				const execution = stored.execution as { status?: unknown } | undefined;
 				return {
 					approved: Boolean(approved),

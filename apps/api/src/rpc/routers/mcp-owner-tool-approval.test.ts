@@ -347,6 +347,30 @@ describe("owner gateway approvals", () => {
 		).toMatchObject({ approved: true });
 		expect(mocks.create).toHaveBeenCalledTimes(1);
 		expect(mocks.consume).toHaveBeenCalledTimes(1);
+		// A run whose credential never reached the machine leaves the request
+		// consumed; the same call still resolves to the identity until expiry.
+		const consumed = {
+			...row,
+			status: "approved",
+			resolvedBy: "user:owner-1",
+			payload: { ...row.payload, consumedAt: row.createdAt },
+		};
+		mocks.consume.mockResolvedValue(false);
+		mocks.get.mockResolvedValue(consumed);
+		const resume = {
+			...enrollment,
+			approvalRequestId: first.approvalRequestId,
+		};
+		expect(await client().requestOwnerToolApproval(resume)).toMatchObject({
+			approved: true,
+			status: "consumed",
+		});
+		mocks.get.mockResolvedValue({ ...consumed, expiresAt: row.createdAt });
+		expect(await client().requestOwnerToolApproval(resume)).toMatchObject({
+			approved: false,
+			status: "consumed",
+		});
+		expect(mocks.create).toHaveBeenCalledTimes(1);
 	});
 
 	const ownMachineEnrollment = {

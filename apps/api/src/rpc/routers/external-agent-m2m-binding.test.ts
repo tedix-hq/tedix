@@ -246,6 +246,19 @@ describe("external-agent M2M binding", () => {
 		expect(createDescopeMcpServerClient).not.toHaveBeenCalled();
 	});
 
+	it("leaves out connection scopes the resource does not register instead of failing a spent approval", async () => {
+		const created = await bootstrapM2m([
+			"mcp:work.read",
+			"connections.execute",
+		]);
+		expect(created.metadata).toMatchObject({
+			allowedScopes: ["mcp:work.read"],
+		});
+		expect(
+			vi.mocked(createDescopeMcpServerClient).mock.calls[0]?.[1],
+		).toMatchObject({ scopes: ["mcp:work.read"] });
+	});
+
 	it("requires owner or admin authority", async () => {
 		await expect(
 			client(context({ type: "user", role: "member" })).createPrincipal({
