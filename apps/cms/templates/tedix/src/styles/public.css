@@ -16,6 +16,7 @@
 		--color-brand-500: light-dark(#9061ff, #a68bff);
 		--color-brand-600: light-dark(#7c3aed, #a68bff);
 		--color-brand-700: light-dark(#6d28d9, #c4b5fd);
+		--color-danger: light-dark(#b42318, #f2776b);
 	}
 }
 
