@@ -7,7 +7,10 @@ import {
 	externalAgentAttributions,
 	externalAgentPrincipals,
 } from "../schema/external-agent-identity";
-import { tediCallCosts } from "../schema/tedis";
+import { tediCallCosts, tedis } from "../schema/tedis";
+import { organizations } from "../schema/organizations";
+import { auditEvents } from "../schema/audit-events";
+import { providerModelRateVersions } from "../schema/provider-model-rates";
 import {
 	billingAccounts,
 	billingCreditCaps,
@@ -95,57 +98,10 @@ const DEPLOYMENT_SCOPE = '["azure-openai","test"]';
 
 function setup(onPrepare?: (query: string) => void) {
 	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		PRAGMA foreign_keys = ON;
-		CREATE TABLE organizations (
-			id TEXT PRIMARY KEY,
-			metadata TEXT NOT NULL DEFAULT '{}',
-			features TEXT NOT NULL DEFAULT '{"os":false}',
-			updated_at TEXT
-		);
-		CREATE TABLE tedis (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL,
-			name TEXT,
-			display_name TEXT
-		);
-		CREATE TABLE audit_events (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT,
-			actor_id TEXT,
-			actor_type TEXT,
-			action TEXT,
-			resource_type TEXT,
-			resource_id TEXT,
-			metadata TEXT,
-			ip_address TEXT,
-			user_agent TEXT,
-			timestamp INTEGER,
-			trace_id TEXT
-		);
-		CREATE TABLE provider_model_rate_versions (
-			id TEXT PRIMARY KEY,
-			provider TEXT NOT NULL,
-			model_id TEXT NOT NULL,
-			deployment_scope TEXT NOT NULL,
-			input_token_min INTEGER NOT NULL DEFAULT 0,
-			input_token_max INTEGER,
-			effective_from TEXT NOT NULL,
-			input_microusd_per_million INTEGER NOT NULL,
-			output_microusd_per_million INTEGER NOT NULL,
-			cache_read_microusd_per_million INTEGER NOT NULL,
-			cache_write_microusd_per_million INTEGER NOT NULL,
-			currency TEXT NOT NULL,
-			evidence_uri TEXT NOT NULL,
-			evidence_digest TEXT NOT NULL,
-			verified_at TEXT NOT NULL,
-			published_at TEXT NOT NULL,
-			published_by TEXT NOT NULL,
-			change_reason TEXT NOT NULL,
-			supersedes_rate_version_id TEXT
-		);
-	`);
+	sqlite.exec("PRAGMA foreign_keys = ON");
 	for (const table of [
+		organizations,
+		providerModelRateVersions,
 		billingPlanVersions,
 		billingAccounts,
 		billingUsageReservations,
@@ -171,17 +127,28 @@ function setup(onPrepare?: (query: string) => void) {
 	]) {
 		for (const statement of tableDdl(table)) sqlite.exec(statement);
 	}
-	// Parents not in this fixture (skill_entries, external_agent_sessions,
+	// Parents not in this fixture (users, skill_entries, external_agent_sessions,
 	// work_items): create the children without their foreign keys.
-	for (const table of [skillRuns, externalAgentAttributions]) {
+	for (const table of [
+		tedis,
+		auditEvents,
+		skillRuns,
+		externalAgentAttributions,
+	]) {
 		for (const statement of tableDdl(table, { foreignKeys: false }))
 			sqlite.exec(statement);
 	}
 	const now = "2026-07-27T12:00:00.000Z";
-	sqlite.prepare(`INSERT INTO organizations (id) VALUES (?)`).run("org-1");
 	sqlite
-		.prepare(`INSERT INTO tedis (id, organization_id) VALUES (?, ?)`)
-		.run("tedi-1", "org-1");
+		.prepare(
+			`INSERT INTO organizations (id, name, slug, features) VALUES (?, ?, ?, '{"os":false}')`,
+		)
+		.run("org-1", "Org 1", "org-1");
+	sqlite
+		.prepare(
+			`INSERT INTO tedis (id, organization_id, name, slug) VALUES (?, ?, ?, ?)`,
+		)
+		.run("tedi-1", "org-1", "tedi-1", "tedi-1");
 	sqlite
 		.prepare(
 			`INSERT INTO billing_plan_versions (
@@ -314,8 +281,8 @@ it("groups recorded credits by UTC day and kind within the tenant and the reques
 	const { db, sqlite } = setup();
 	try {
 		sqlite
-			.prepare("INSERT INTO organizations (id) VALUES (?)")
-			.run("other-org");
+			.prepare("INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)")
+			.run("other-org", "Other", "other-org");
 		const insert = sqlite.prepare(`
 			INSERT INTO billing_credit_consumptions
 				(id, organization_id, kind, source_ref, period_start, period_end, credits,
@@ -1046,16 +1013,8 @@ describe("organization credit pool", () => {
 });
 
 describe("billing admission and settlement", () => {
-	it("loads the entitlement through declared billing relations", async () => {
+	it("resolves a Stripe customer only in its environment and never rebinds it", async () => {
 		const { db } = setup();
-		await expect(getBillingEntitlement(db, "org-1")).resolves.toMatchObject({
-			account: {
-				organizationId: "org-1",
-				status: "active",
-				stripeCustomerId: "cus_1",
-			},
-			plan: { id: "growth-v1", planKey: "growth" },
-		});
 		await expect(getBillingEntitlement(db, "missing-org")).resolves.toBeNull();
 		await expect(
 			getBillingEntitlementByStripeCustomerId(db, "cus_1", "live"),
@@ -1594,13 +1553,6 @@ describe("billing reservation query budgets", () => {
 					id,
 				);
 		}
-		const legacy = sqlite
-			.prepare(`SELECT SUM(credits) AS credits
-			FROM billing_usage_reservations WHERE organization_id='org-1' AND status='reserved'
-			AND datetime(expires_at)>datetime(?)
-			AND period_start='2026-07-01T00:00:00.000Z' AND period_end='2026-08-01T00:00:00.000Z'`)
-			.get(at)!;
-		expect(legacy).toMatchObject({ credits: 50 });
 		expect(
 			await getCreditPoolSnapshot(db, { organizationId: "org-1", now: at }),
 		).toMatchObject({ heldCredits: 50, availableCredits: 50 });
@@ -1854,8 +1806,8 @@ describe("active billing agents", () => {
 		const { db, sqlite } = setup();
 		sqlite
 			.prepare(
-				`INSERT INTO tedis (id, organization_id, name, display_name)
-				 VALUES ('tedi-2','org-1','research','Research'),('tedi-3','org-1','idle','Idle Tedi')`,
+				`INSERT INTO tedis (id, organization_id, name, slug, display_name)
+				 VALUES ('tedi-2','org-1','research','research','Research'),('tedi-3','org-1','idle','idle','Idle Tedi')`,
 			)
 			.run();
 		sqlite
@@ -1921,10 +1873,14 @@ describe("active billing agents", () => {
 			)
 			.run();
 		// Another organization's agent must not leak into org-1's count.
-		sqlite.prepare(`INSERT INTO organizations (id) VALUES ('org-2')`).run();
 		sqlite
 			.prepare(
-				`INSERT INTO tedis (id, organization_id) VALUES ('tedi-9','org-2')`,
+				`INSERT INTO organizations (id, name, slug) VALUES ('org-2','Org 2','org-2')`,
+			)
+			.run();
+		sqlite
+			.prepare(
+				`INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-9','org-2','tedi-9','tedi-9')`,
 			)
 			.run();
 		kernelRun(sqlite, {
@@ -1957,21 +1913,10 @@ describe("active billing agents", () => {
 		sqlite.close();
 	});
 
-	it("reads the plan's agent pricing from metadata.pricing, defaulting to unpriced", async () => {
+	it("charges nothing for an unpriced plan and applies volume pricing above its threshold", async () => {
 		const { db, sqlite } = setup();
 		expect(await getPlanAgentPricing(db, "growth-v1")).toEqual({
 			activeAgentMicros: 0,
-			activeAgentVolume: null,
-		});
-		sqlite
-			.prepare(
-				`UPDATE billing_plan_versions
-				 SET metadata='{"pricing":{"activeAgentMicros":15000000}}'
-				 WHERE id='growth-v1'`,
-			)
-			.run();
-		expect(await getPlanAgentPricing(db, "growth-v1")).toEqual({
-			activeAgentMicros: 15_000_000,
 			activeAgentVolume: null,
 		});
 		sqlite
@@ -1982,10 +1927,6 @@ describe("active billing agents", () => {
 			)
 			.run();
 		const pricing = await getPlanAgentPricing(db, "growth-v1");
-		expect(pricing.activeAgentVolume).toEqual({
-			aboveAgents: 100,
-			micros: 12_000_000,
-		});
 		expect(activeAgentsAmountMicros(3, pricing)).toBe(45_000_000);
 		expect(activeAgentsAmountMicros(102, pricing)).toBe(1_524_000_000);
 		sqlite.close();

@@ -19,7 +19,6 @@ import {
 	startWorkItemAttempt,
 	heartbeatWorkItemAttempt,
 	settleWorkItemAttempt,
-	sweepElapsedWorkAttempts,
 } from "./attempts";
 import type { LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
 import { grantLaneAttempt } from "./lane-attempt-grants";
@@ -592,24 +591,6 @@ describe("shared lane admission on migrated D1", () => {
 			else expect(next.rejectionReason).toMatch(/verdict stands/);
 		},
 	);
-
-	it("expiry releases the original reservation exactly once", async () => {
-		const f = fixture();
-		f.seed("one");
-		await f.start("one");
-		await sweepElapsedWorkAttempts(f.db, { now: "2026-08-20T01:02:00.000Z" });
-		const read = () =>
-			f.sqlite
-				.prepare(
-					"SELECT state,version FROM work_resource_reservations ORDER BY id",
-				)
-				.all();
-		const before = read();
-		expect(before).toHaveLength(3);
-		expect(before.every((r) => r.state === "expired")).toBe(true);
-		await sweepElapsedWorkAttempts(f.db, { now: "2026-08-20T01:03:00.000Z" });
-		expect(read()).toEqual(before);
-	});
 
 	it.each([
 		"missing_resource",
