@@ -52,7 +52,8 @@ await runShellSpec(
 					null,
 				],
 				["app", "/apps/00000080-0000-4000-8000-000000000001", "/apps", null],
-				["billing", "/admin/billing", "/admin", "Billing"],
+				// Settings pages name their section as a label, not a link.
+				["billing", "/admin/billing", null, "Billing"],
 				[
 					"workspace",
 					"/workspace/00000030-0000-4000-8000-000000000001",
@@ -128,11 +129,22 @@ await runShellSpec(
 						)?.trim(),
 					);
 				}
-				const parentHref = parent;
-				assert.equal(
-					await trail.locator(`a[href="${parentHref}"]:visible`).count(),
-					1,
-				);
+				if (parent)
+					assert.equal(
+						await trail.locator(`a[href="${parent}"]:visible`).count(),
+						1,
+					);
+				else {
+					assert.equal(await trail.locator("a:visible").count(), 0);
+					assert.equal(
+						(
+							await page
+								.getByLabel("Current route", { exact: true })
+								.innerText()
+						).replace(/\s+/g, " "),
+						`Settings › ${expected}`,
+					);
+				}
 				assert.equal(await trail.locator('a[href="#"]').count(), 0);
 				if (width === 390) {
 					assert.equal(
@@ -164,13 +176,14 @@ await runShellSpec(
 					await title.evaluate((node) => (node as HTMLElement).blur());
 				}
 				await capture(page, `breadcrumbs-${name}-${width}-${theme}`);
+				if (!parent) continue;
 				await page.evaluate(
 					() =>
 						(document.documentElement.dataset.navigationProof =
 							"same-document"),
 				);
-				await trail.locator(`a[href="${parentHref}"]:visible`).click();
-				await page.waitForURL((url) => url.pathname === parentHref);
+				await trail.locator(`a[href="${parent}"]:visible`).click();
+				await page.waitForURL((url) => url.pathname === parent);
 				assert.equal(
 					await page.evaluate(
 						() => document.documentElement.dataset.navigationProof,
