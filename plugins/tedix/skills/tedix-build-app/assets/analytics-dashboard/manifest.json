@@ -1,0 +1,65 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Explore sheet metrics, trends, and activity across time windows",
+	"capabilities": [],
+	"resourceGrants": [
+		{ "slot": "activity_sheet", "operations": ["outputs.read"] },
+		{ "slot": "snapshots_sheet", "operations": ["outputs.read"] }
+	],
+	"config": {
+		"version": 1,
+		"exports": [
+			{
+				"name": "CSV",
+				"mimeType": "text/csv",
+				"handler": "exportCsv"
+			}
+		],
+		"settings": {
+			"locale": "en",
+			"activitySlot": "activity_sheet",
+			"snapshotsSlot": "snapshots_sheet",
+			"columns": {
+				"date": "Date",
+				"channel": "Channel",
+				"topic": "Topic",
+				"title": "Title",
+				"score": "Upvotes",
+				"snapshotDate": "Date",
+				"snapshotScore": "Total score",
+				"snapshotCount": "Contributions"
+			},
+			"copy": {
+				"title": "Community Signals Dashboard",
+				"subtitle": "Live activity, score trajectory, and channel breakdown",
+				"reload": "Reload",
+				"tabsLabel": "Dashboard sections",
+				"tabOverview": "Overview",
+				"tabTrajectory": "Score & Activity",
+				"tabItems": "Tracked Items",
+				"periodLabel": "Date range",
+				"presets": [
+					["all", "All time"],
+					["7d", "7 days"],
+					["30d", "30 days"],
+					["90d", "90 days"]
+				],
+				"from": "From",
+				"to": "To",
+				"kpiScore": "Account score",
+				"kpiContributions": "Contributions",
+				"kpiUpvotes": "Summed upvotes",
+				"kpiItems": "Items in window",
+				"topChannels": "Top channels",
+				"topTopics": "Top topics",
+				"trajectoryTitle": "Score trajectory & daily activity",
+				"seriesScore": "Account score",
+				"seriesPosts": "Daily items",
+				"tableCaption": "Activity log",
+				"searchPlaceholder": "Filter items…",
+				"empty": "No items in the selected date window.",
+				"failed": "Could not load workspace sheets."
+			}
+		}
+	}
+}

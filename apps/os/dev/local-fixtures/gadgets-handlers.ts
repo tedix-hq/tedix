@@ -272,7 +272,8 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 			expiresAt: Math.floor(Date.now() / 1000) + 300,
 			role: "build",
 			revisionId: revision.id,
-			client: files["client.js"] ?? "",
+			client:
+				files["client.js"] ?? files["client.tsx"] ?? files["client.ts"] ?? "",
 			revision: revision.revision,
 			settings: revision.manifest.config?.settings ?? {},
 			grants: revision.manifest.resourceGrants ?? [],

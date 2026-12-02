@@ -3,6 +3,7 @@ import {
 	AppRuntimeFilesSchema,
 	AppRuntimeConfigSchema,
 } from "../schemas/os-app-runtime";
+import { transpileAppModule } from "./app-ts-transpile";
 export class AppSourceValidationError extends Error {
 	constructor(
 		readonly code: "BAD_REQUEST" | "BAD_GATEWAY",
@@ -12,7 +13,7 @@ export class AppSourceValidationError extends Error {
 	}
 }
 
-/** Parse every JavaScript file before asking the isolated runtime to link App. */
+/** Parse every JavaScript, TypeScript, and TSX file before asking the isolated runtime to link App. */
 export async function validateAppSource(
 	dryLoad: (
 		files: Record<string, string>,
@@ -27,9 +28,15 @@ export async function validateAppSource(
 		compatibilityDate,
 	});
 	for (const [path, source] of Object.entries(files)) {
-		if (!path.endsWith(".js")) continue;
+		if (
+			!path.endsWith(".js") &&
+			!path.endsWith(".ts") &&
+			!path.endsWith(".tsx")
+		)
+			continue;
 		try {
-			parse(source, {
+			const compiled = transpileAppModule(path, source);
+			parse(compiled, {
 				ecmaVersion: "latest",
 				sourceType: "module",
 				locations: true,

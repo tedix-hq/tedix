@@ -1,0 +1,47 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Filter, search, and update item statuses in a shared workspace queue",
+	"capabilities": [],
+	"resourceGrants": [{ "slot": "items", "operations": ["outputs.read"] }],
+	"config": {
+		"version": 1,
+		"recordsGuestInput": true,
+		"settings": {
+			"locale": "en",
+			"slot": "items",
+			"columns": {
+				"id": "ID",
+				"title": "Title",
+				"owner": "Owner",
+				"priority": "Priority"
+			},
+			"copy": {
+				"title": "Operations Queue",
+				"subtitle": "Shared status tracking over a read-only source sheet",
+				"reload": "Reload",
+				"filterLabel": "Status filter",
+				"filters": [
+					["all", "All"],
+					["open", "Open"],
+					["in_progress", "In progress"],
+					["done", "Done"]
+				],
+				"searchPlaceholder": "Search items or owners…",
+				"tableCaption": "Queue items",
+				"colTitle": "Item",
+				"colOwner": "Owner",
+				"colPriority": "Priority",
+				"colStatus": "Status",
+				"colAction": "Update",
+				"statusLabels": {
+					"open": "Open",
+					"in_progress": "In progress",
+					"done": "Done"
+				},
+				"advance": "Advance",
+				"empty": "No items match this filter.",
+				"failed": "Could not load queue."
+			}
+		}
+	}
+}

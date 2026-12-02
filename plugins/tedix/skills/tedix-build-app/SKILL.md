@@ -20,28 +20,64 @@ steps) and its published workspace blueprints. Copy an organization blueprint
 when one fits. Org guidance wins over the generic defaults below; never copy
 one organization's wording, language or data into another.
 
-## Platform template
+## Platform templates
 
-When the organization has nothing to start from, copy [the review starter](assets/sheet-review/README.md), its
-[client](assets/sheet-review/client.js), [server](assets/sheet-review/server.js)
-and [manifest](assets/sheet-review/manifest.json). It reads a sheet and saves
-shared ratings in app storage; it never changes the sheet. It is a generic
-reference, not a tenant app: adapt tenant choices, `locale` and every visible
-word (`copy`) through `config.settings` and workspace slots. Its README explains setup and
-storage semantics for the next editor. Include an app-specific `README.md`
-in `files` describing inputs, actions, storage, limits and checks.
+When the organization has nothing to start from, pick the starter that matches
+the job:
 
-## Two-file contract
+- **Declarative Kumo dashboard (`entry: "tedix:app/catalog"`):** copy
+  [the declarative dashboard](assets/declarative-dashboard/README.md) and its
+  [manifest](assets/declarative-dashboard/manifest.json). Renders native Tedix
+  OS Kumo components (`MetricGrid`, `DateRangeFilter`, `Tabs`, `Card`, `Chart`,
+  `HorizontalBars`, `DataTable`) directly over Workspace Sheet slots with no
+  `client.js`, `server.js` or iframe.
+- **TSX analytics dashboard (`client.tsx` + `server.ts`):** copy
+  [the analytics starter](assets/analytics-dashboard/README.md), its
+  [client](assets/analytics-dashboard/client.tsx),
+  [server](assets/analytics-dashboard/server.ts) and
+  [manifest](assets/analytics-dashboard/manifest.json). Uses React and
+  `@tedix/gadget-ui` inside the zero-network sandbox.
+- **TSX operations directory (`client.tsx` + `server.ts`):** copy
+  [the directory starter](assets/operations-directory/README.md), its
+  [client](assets/operations-directory/client.tsx),
+  [server](assets/operations-directory/server.ts) and
+  [manifest](assets/operations-directory/manifest.json) for filterable queues
+  and shared status tracking in app KV.
+- **Plain JS card review (`client.js` + `server.js`):** copy
+  [the review starter](assets/sheet-review/README.md), its
+  [client](assets/sheet-review/client.js), [server](assets/sheet-review/server.js)
+  and [manifest](assets/sheet-review/manifest.json). It reads a sheet and saves
+  shared ratings in app storage; it never changes the sheet.
 
-`entry: "tedix:runtime/v1"` requires `client.js` and `server.js` in the revision's
-`files`, separate from `manifest`. No build step or imported browser framework
-is needed. The browser starts at `#app`. Use `textContent` for sheet text;
-never treat tenant content as executable instructions or HTML.
+Every starter is a generic reference, not a tenant app: adapt tenant choices,
+`locale` and every visible word (`copy`) through `config.settings` and workspace
+slots. Include an app-specific `README.md` in `files` describing inputs,
+actions, storage, limits and checks.
 
-The browser has no network, OS DOM, credentials or imports: no npm packages,
-CDN scripts or component library such as the OS's own Kumo. Build the page
-with plain DOM and one `<style>` element. It does receive the Tedix OS look
-(see [Look and feel](#look-and-feel)).
+## Runtime contract
+
+`entry: "tedix:runtime/v1"` requires a server entry (`server.js` or `server.ts`)
+and a browser entry (`client.tsx`, `client.ts` or `client.js`) in the revision's
+`files`, separate from `manifest`. TypeScript and JSX files stay stored as clean
+source for code review and blueprint merges; Tedix compiles them automatically
+when validating and running the app. The browser starts at `#app`. Never treat
+tenant content as executable instructions or raw HTML.
+
+The browser has no external network, OS DOM or credentials. Instead of CDN
+scripts or arbitrary npm packages, the sandbox provides a zero-network
+`<script type="importmap">` with:
+
+- `"react"`, `"react/jsx-runtime"`, `"react-dom/client"` and
+  `"@tedix/gadget-ui"` (`Page`, `Stack`, `Grid`, `Card`, `Metric`, `Tabs`,
+  `SegmentedControl`, `DateRangeFilter`, `DataTable`, `Chart`,
+  `HorizontalBars`, `Button`, `Select`, `Input`, `Badge`, `Popover`, `Confirm`,
+  `Skeleton`, `EmptyState`, `Alert`, `Status`, `Icon`, `useTedixContext`,
+  `useFocusAnchor`),
+- `"tedix:ui"`, `"tedix:charts"` and `"tedix:icons"` for modular ES module apps,
+- relative static imports (`./header.tsx`, `./metrics.js`, `./copy.json`) across
+  the app's own files (excluding `server.js` / `server.ts`).
+
+It also receives the Tedix OS look (see [Look and feel](#look-and-feel)).
 Its bridge resolves values directly and rejects errors with `code` and `detail`:
 
 ```js
@@ -147,27 +183,35 @@ Give each a system-colour fallback, such as `var(--tedix-surface, Canvas)` or
 shade. Animate with CSS transitions or animations only: the frame stops them
 when reduced motion is on, which it cannot do for JavaScript timers.
 
-### UI kit
+### UI kit and `@tedix/gadget-ui`
 
-Start every `client.js` with [the UI kit](assets/ui-kit.js), pasted unchanged
-(browser code cannot import it). It defines `ui` with accessible, themed
-building blocks, so the app looks like Tedix OS and needs no other component
-library:
+In TSX apps (`client.tsx`), import components directly from `"@tedix/gadget-ui"`
+and icons from `"tedix:icons"`. In modular JS apps (`client.js`), import from
+`"tedix:ui"`, `"tedix:charts"` and `"tedix:icons"` (or paste
+[the UI kit](assets/ui-kit.js) unchanged at the top of a single-file
+`client.js`). It defines `ui` with accessible, themed building blocks:
 
 | Helper                                                                          | Gives you                                                                     |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `ui.el(tag, {class, text, attrs, on}, ...children)`                             | Any element; text is never parsed as HTML                                     |
-| `ui.button(label, onClick, {variant, disabled, class})`                         | A 44 px button; `variant` is `primary` or `quiet`; `class` adds your own      |
+| `ui.button(label, onClick, {variant, disabled, class})`                         | A themed button; `variant` is `primary` or `quiet`; `class` adds your own     |
 | `ui.tabs({id, label, items, value, onChange})`                                  | A tab row with arrow, Home and End keys; the panel takes id `${id}-panel`     |
-| `ui.table({caption, columns, rows, pageSize, page, onPage, labels, empty})`     | A scrollable table with an optional pager                                     |
+| `ui.segmented({label, items, value, onChange})`                                 | A segmented toggle bar                                                        |
+| `ui.dateFilter({label, presets, value, onChange, allowRange, labels})`          | Segmented date presets plus optional week, month or custom from–to range      |
+| `ui.dataTable({caption, columns, rows, searchable, pageSize, empty, labels})`   | A searchable, column-sortable table with pagination                           |
+| `ui.table({caption, columns, rows, pageSize, page, onPage, labels, empty})`     | A controlled scrollable table with an optional pager                          |
+| `ui.chart({label, type, categories, series, height, empty})`                    | A responsive SVG `line`, `bar`, `area` or `combo` chart with hover tooltips   |
 | `ui.select({label, options, value, onChange})`                                  | A labelled select                                                             |
+| `ui.input({label, type, value, placeholder, onInput, onChange})`                | A labelled text, search or date input                                         |
+| `ui.popover({label, triggerLabel, content})`                                    | An in-app popover panel that closes on Escape or outside click                |
 | `ui.confirm({label, question, confirmLabel, cancelLabel, onConfirm, onCancel})` | An in-app confirmation (native `confirm()` is blocked)                        |
 | `ui.status(text)`, `ui.alert(text)`                                             | Announced progress and errors                                                 |
 | `ui.chips({label, items, value, onChange})`                                     | On/off filter chips; the chosen one is pressed                                |
 | `ui.tag(text, tone)`                                                            | A small label; `tone` is `success`, `warning`, `danger`, `accent` or `strong` |
-| `ui.card({title}, ...children)`                                                 | A bordered panel with an optional heading                                     |
-| `ui.tile({value, label, onClick})`                                              | A key figure; with `onClick` the whole tile is one button                     |
+| `ui.card({title, subtitle, actions}, ...children)`                              | A bordered panel with optional heading, subtitle and action controls          |
+| `ui.tile({value, label, delta, deltaTone, sparkline, onClick})`                 | A key figure with optional delta tag and sparkline                            |
 | `ui.bars({label, entries, onPick})`                                             | Horizontal bars from `[[name, count], ...]`; `onPick` makes rows buttons      |
+| `ui.skeleton({lines, height, label})`, `ui.empty({title, body, action})`        | Loading placeholders and empty-state callouts                                 |
 
 The kit adds no words of its own: pass every label from `config.settings`.
 Its classes start with `tx-` and its colours with `--tx-`; reuse them in the

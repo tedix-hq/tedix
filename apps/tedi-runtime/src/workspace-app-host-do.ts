@@ -468,7 +468,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 async function signedFiles(files: unknown, session: VerifiedSession) {
 	const parsed = AppRuntimeFilesSchema.parse(files);
 	if (
-		!parsed["server.js"] ||
+		(!parsed["server.js"] && !parsed["server.ts"]) ||
 		Object.hasOwn(parsed, "__tedix_invocation.js") ||
 		(await appRuntimeCodeDigest(parsed)) !== session.codeDigest
 	)

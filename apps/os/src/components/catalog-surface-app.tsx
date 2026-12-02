@@ -848,7 +848,9 @@ export function CatalogSurfaceApp({
 				return (
 					<Button
 						key={id}
-						variant={el.variant ?? "secondary"}
+						variant={
+							el.variant === "primary" ? "default" : (el.variant ?? "secondary")
+						}
 						size="sm"
 						onClick={() => runAction(el.action)}
 					>

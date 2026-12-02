@@ -1,0 +1,188 @@
+{
+	"entry": "tedix:app/catalog",
+	"description": "View live sheet KPIs, trends, and searchable tables in native Tedix OS style",
+	"capabilities": [],
+	"resourceGrants": [
+		{ "slot": "activity_sheet", "operations": ["outputs.read"] },
+		{ "slot": "snapshots_sheet", "operations": ["outputs.read"] }
+	],
+	"config": {
+		"version": 1,
+		"title": "Workspace Analytics",
+		"subtitle": "Live metrics and trends read directly from workspace sheets",
+		"state": {
+			"tab": "overview",
+			"window": { "preset": "all" }
+		},
+		"dataSources": {
+			"activity": {
+				"slot": "activity_sheet",
+				"dateColumn": "Date"
+			},
+			"snapshots": {
+				"slot": "snapshots_sheet",
+				"dateColumn": "Date"
+			}
+		},
+		"root": "page",
+		"elements": {
+			"page": {
+				"type": "Stack",
+				"children": ["controls", "kpis", "sections"]
+			},
+			"controls": {
+				"type": "Stack",
+				"direction": "horizontal",
+				"align": "between",
+				"children": ["dateFilter", "refreshBtn"]
+			},
+			"dateFilter": {
+				"type": "DateRangeFilter",
+				"label": "Time range",
+				"statePath": "/window",
+				"allowCustomRange": true,
+				"presets": [
+					{ "value": "all", "label": "All" },
+					{ "value": "7d", "label": "7d" },
+					{ "value": "30d", "label": "30d" },
+					{ "value": "90d", "label": "90d" }
+				]
+			},
+			"refreshBtn": {
+				"type": "Button",
+				"label": "Reload",
+				"variant": "outline",
+				"action": { "kind": "refresh" }
+			},
+			"kpis": {
+				"type": "MetricGrid",
+				"columns": 3,
+				"metrics": [
+					{
+						"label": "Latest score",
+						"value": {
+							"$sheet": {
+								"source": "snapshots",
+								"op": "latest",
+								"column": "Total score"
+							}
+						}
+					},
+					{
+						"label": "Items in window",
+						"value": {
+							"$sheet": {
+								"source": "activity",
+								"op": "count",
+								"dateFilterPath": "/window"
+							}
+						}
+					},
+					{
+						"label": "Summed upvotes",
+						"value": {
+							"$sheet": {
+								"source": "activity",
+								"op": "sum",
+								"column": "Upvotes",
+								"dateFilterPath": "/window"
+							}
+						}
+					}
+				]
+			},
+			"sections": {
+				"type": "Tabs",
+				"label": "Views",
+				"statePath": "/tab",
+				"defaultValue": "overview",
+				"tabs": [
+					{ "value": "overview", "label": "Overview", "child": "overviewGrid" },
+					{ "value": "log", "label": "Activity Log", "child": "logCard" }
+				]
+			},
+			"overviewGrid": {
+				"type": "Grid",
+				"columns": 2,
+				"children": ["channelsCard", "trendCard"]
+			},
+			"channelsCard": {
+				"type": "Card",
+				"title": "Top channels",
+				"children": ["channelBars"]
+			},
+			"channelBars": {
+				"type": "HorizontalBars",
+				"label": "Top channels",
+				"items": {
+					"$sheet": {
+						"source": "activity",
+						"op": "groupBy",
+						"groupBy": "Channel",
+						"dateFilterPath": "/window"
+					}
+				}
+			},
+			"trendCard": {
+				"type": "Card",
+				"title": "Daily volume",
+				"children": ["trendChart"]
+			},
+			"trendChart": {
+				"type": "Chart",
+				"label": "Daily activity",
+				"chartType": "bar",
+				"categories": {
+					"$sheet": {
+						"source": "activity",
+						"op": "series",
+						"column": "__categories__",
+						"dateFilterPath": "/window"
+					}
+				},
+				"series": [
+					{
+						"name": "Items",
+						"type": "bar",
+						"values": {
+							"$sheet": {
+								"source": "activity",
+								"op": "series",
+								"dateFilterPath": "/window"
+							}
+						}
+					}
+				]
+			},
+			"logCard": {
+				"type": "Card",
+				"title": "Tracked rows",
+				"children": ["logTable"]
+			},
+			"logTable": {
+				"type": "DataTable",
+				"caption": "Activity rows",
+				"searchable": true,
+				"searchPlaceholder": "Search rows…",
+				"data": {
+					"$sheet": {
+						"source": "activity",
+						"op": "rows",
+						"dateFilterPath": "/window"
+					}
+				},
+				"columns": [
+					{ "key": "Date", "label": "Date" },
+					{ "key": "Channel", "label": "Channel", "format": "badge" },
+					{ "key": "Title", "label": "Title" },
+					{
+						"key": "Upvotes",
+						"label": "Upvotes",
+						"align": "end",
+						"format": "number"
+					}
+				]
+			}
+		}
+	}
+}

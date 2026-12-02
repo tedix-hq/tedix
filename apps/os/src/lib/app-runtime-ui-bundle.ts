@@ -3,6 +3,7 @@ import {
 	APP_RUNTIME_SERVER_MODULE,
 	type AppRuntimeFiles,
 } from "@tedix/api-contract/schemas/os-app-runtime";
+import { transpileAppModule } from "@tedix/api-contract/utils/app-ts-transpile";
 import { BUILTIN_GADGET_MODULES } from "./app-runtime-sdk";
 
 const FILE_MODULE_PREFIX = "tedix-file:";
@@ -53,6 +54,8 @@ function resolveCandidateModule(
 	if (requested.endsWith(".js")) {
 		const stem = requested.slice(0, -3);
 		candidates.push(`${stem}.tsx`, `${stem}.ts`);
+	} else if (!/\.[a-z0-9]+$/i.test(requested)) {
+		candidates.push(`${requested}.tsx`, `${requested}.ts`, `${requested}.js`);
 	}
 	for (const candidate of candidates) {
 		if (!Object.hasOwn(files, candidate)) continue;
@@ -105,10 +108,9 @@ export function prepareGadgetUiBundle(
 			: Object.hasOwn(files, "client.ts") && !files[APP_RUNTIME_CLIENT_MODULE]
 				? "client.ts"
 				: APP_RUNTIME_CLIENT_MODULE);
+	const transform = options.transformModule ?? transpileAppModule;
 	const rawEntry = files[entryPath] ?? "";
-	const transformedEntry = options.transformModule
-		? options.transformModule(entryPath, rawEntry)
-		: rawEntry;
+	const transformedEntry = transform(entryPath, rawEntry);
 
 	const builtins: Record<string, string> = {
 		...BUILTIN_GADGET_MODULES,
@@ -144,11 +146,7 @@ export function prepareGadgetUiBundle(
 			(full, prefix: string, quote: string, spec: string) => {
 				const target = normalizeRelativeFile(spec);
 				if (!target) return full;
-				const resolved = resolveCandidateModule(
-					files,
-					target,
-					options.transformModule,
-				);
+				const resolved = resolveCandidateModule(files, target, transform);
 				if (!resolved) return full;
 				if (!visited.has(resolved.key)) {
 					visited.add(resolved.key);

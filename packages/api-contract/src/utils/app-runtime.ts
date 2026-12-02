@@ -7,6 +7,7 @@ import {
 } from "../schemas/os-app-runtime";
 import type { OsGadgetManifest } from "../schemas/os-workspaces";
 import type { JsonValue } from "../schemas/common";
+import { rewriteServerTsImports, transpileAppModule } from "./app-ts-transpile";
 
 /** True when a manifest describes an app that runs its own code. */
 export function isAppRuntimeManifest(
@@ -106,14 +107,22 @@ export function appRuntimeLoaderManifest<TTail = never>(
 	files: AppRuntimeFiles,
 	options: AppRuntimeLoaderOptions<TTail> = {},
 ) {
-	const modules: Record<string, string | { text: string }> = Object.fromEntries(
-		Object.entries(files)
-			.filter(([path]) => path !== "README.md")
-			.map(([path, source]) => [
-				path,
-				path.endsWith(".js") ? source : { text: source },
-			]),
-	);
+	const modules: Record<string, string | { text: string }> = {};
+	for (const [path, source] of Object.entries(files)) {
+		if (path === "README.md" || path.endsWith(".tsx")) continue;
+		if (path.endsWith(".js")) {
+			modules[path] = rewriteServerTsImports(source);
+		} else if (path.endsWith(".ts")) {
+			const jsPath = `${path.slice(0, -3)}.js`;
+			if (!Object.hasOwn(files, jsPath)) {
+				modules[jsPath] = rewriteServerTsImports(
+					transpileAppModule(path, source),
+				);
+			}
+		} else {
+			modules[path] = { text: source };
+		}
+	}
 	return {
 		compatibilityDate:
 			options.compatibilityDate ?? APP_RUNTIME_DEFAULT_COMPATIBILITY_DATE,

@@ -20,12 +20,12 @@ A workspace app (called a gadget in code and in API names) is a versioned
 record in one Workspace. Its manifest says what the app is; its revisions are
 append-only. There are three kinds of app, chosen by the manifest `entry`:
 
-| `entry`                         | What renders                                                    |
-| ------------------------------- | --------------------------------------------------------------- |
-| `tedix:app/<id>`                | A built-in OS app, rendered first-party with no iframe          |
-| `tedix:runtime/v1`              | An app with its own code: `client.js` in the sandbox, see below |
-| `ui://widgets/mcp-app/<slug>/…` | An MCP App widget, rendered in the sandboxed widget host        |
-| a skill slug (or `skillSlug`)   | A governed skill run from the app's **Runs** view               |
+| `entry`                         | What renders                                                                 |
+| ------------------------------- | ---------------------------------------------------------------------------- |
+| `tedix:app/<id>`                | A built-in OS app (including `tedix:app/catalog`), rendered with no iframe   |
+| `tedix:runtime/v1`              | An app with its own `.js`, `.ts` or `.tsx` code in the OS sandbox, see below |
+| `ui://widgets/mcp-app/<slug>/…` | An MCP App widget, rendered in the sandboxed widget host                     |
+| a skill slug (or `skillSlug`)   | A governed skill run from the app's **Runs** view                            |
 
 A built-in app keeps every tenant choice in the manifest `config`, never in
 code. The OS validates `config` against the app's schema when a revision is
@@ -723,9 +723,16 @@ an unnamed guest's calls and writes use the name `Guest`.
 
 Set `entry: "tedix:runtime/v1"`. `revise_os_gadget` takes `files` separately
 from `manifest`; `get_os_gadget_code` reads them back for the current or a named
-revision. `server.js` and `client.js` are required. All files together may be
-up to 1,800,000 bytes, with no limit on how many. Other names are lowercase, single-segment
-`.js`, `.json` or `.txt`, plus the exact optional `README.md`. The README travels
+revision. A server entry (`server.js` or `server.ts`) and a browser entry
+(`client.js`, `client.ts` or `client.tsx`) are required. All files together may
+be up to 1,800,000 bytes, with no limit on how many. Other names are lowercase,
+single-segment `.js`, `.ts`, `.tsx`, `.json` or `.txt`, plus the exact optional
+`README.md`. The sandbox provides a zero-network `importmap` for `"react"`,
+`"react-dom/client"`, `"@tedix/gadget-ui"`, `"tedix:ui"`, `"tedix:charts"` and
+`"tedix:icons"`, and resolves relative imports across the app's client files.
+For structured dashboards and forms that need no custom code, use
+`entry: "tedix:app/catalog"` (or call `tedix.call("catalog.display", surface)`
+from `client.js`) to render native Kumo components directly. The README travels
 with the revision and is editable in Code view; it counts toward limits and
 the code digest but is excluded from Worker Loader modules. Without an authored
 README, Code view shows the existing manifest-generated guide.

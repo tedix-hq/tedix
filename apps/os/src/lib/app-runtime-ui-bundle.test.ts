@@ -1,4 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
+import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { validateAppSource } from "@tedix/api-contract/utils/app-source-validation";
+import analyticsClient from "../../../../plugins/tedix/skills/tedix-build-app/assets/analytics-dashboard/client.tsx?raw";
+import analyticsManifest from "../../../../plugins/tedix/skills/tedix-build-app/assets/analytics-dashboard/manifest.json?raw";
+import analyticsServer from "../../../../plugins/tedix/skills/tedix-build-app/assets/analytics-dashboard/server.ts?raw";
+import declarativeManifest from "../../../../plugins/tedix/skills/tedix-build-app/assets/declarative-dashboard/manifest.json?raw";
+import directoryClient from "../../../../plugins/tedix/skills/tedix-build-app/assets/operations-directory/client.tsx?raw";
+import directoryManifest from "../../../../plugins/tedix/skills/tedix-build-app/assets/operations-directory/manifest.json?raw";
+import directoryServer from "../../../../plugins/tedix/skills/tedix-build-app/assets/operations-directory/server.ts?raw";
 import { buildAppRuntimeDocument } from "./app-runtime-host";
 import { readAppRuntimeFocus } from "./app-runtime-protocol";
 import { prepareGadgetUiBundle } from "./app-runtime-ui-bundle";
@@ -109,5 +118,51 @@ describe("prepareGadgetUiBundle", () => {
 				focus: { anchor: "x".repeat(300), label: "Too long" },
 			}),
 		).toBeUndefined();
+	});
+
+	it("compiles and validates all shipped TSX and declarative starter blueprints", async () => {
+		expect(
+			OsGadgetManifestWriteSchema.safeParse(JSON.parse(declarativeManifest))
+				.success,
+		).toBe(true);
+		expect(
+			OsGadgetManifestWriteSchema.safeParse(JSON.parse(analyticsManifest))
+				.success,
+		).toBe(true);
+		expect(
+			OsGadgetManifestWriteSchema.safeParse(JSON.parse(directoryManifest))
+				.success,
+		).toBe(true);
+
+		const okDryLoad = async () =>
+			new Response(JSON.stringify({ valid: true }), { status: 200 });
+
+		await validateAppSource(okDryLoad, {
+			"server.ts": analyticsServer,
+			"client.tsx": analyticsClient,
+		});
+		await validateAppSource(okDryLoad, {
+			"server.ts": directoryServer,
+			"client.tsx": directoryClient,
+		});
+
+		const analyticsBundle = prepareGadgetUiBundle({
+			"server.ts": analyticsServer,
+			"client.tsx": analyticsClient,
+		});
+		const map = JSON.parse(analyticsBundle.importMapJson!) as {
+			imports: Record<string, string>;
+		};
+		expect(Object.keys(map.imports).sort()).toEqual([
+			"@tedix/gadget-ui",
+			"react",
+			"react-dom/client",
+			"react/jsx-runtime",
+			"tedix:icons",
+			"tedix:ui",
+		]);
+		expect(analyticsBundle.entryCode.split("\n").length).toBe(
+			analyticsClient.split("\n").length,
+		);
 	});
 });

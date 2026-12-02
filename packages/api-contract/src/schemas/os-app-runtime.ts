@@ -27,7 +27,10 @@ export const AppRuntimeGuestNameSchema = z
 	);
 
 export const APP_RUNTIME_SERVER_MODULE = "server.js";
+export const APP_RUNTIME_SERVER_TS_MODULE = "server.ts";
 export const APP_RUNTIME_CLIENT_MODULE = "client.js";
+export const APP_RUNTIME_CLIENT_TS_MODULE = "client.ts";
+export const APP_RUNTIME_CLIENT_TSX_MODULE = "client.tsx";
 /**
  * Upper bound for all files of one revision together, as UTF-8 bytes of the
  * JSON text that stores them. The files are kept as one database value, and
@@ -45,19 +48,30 @@ export function appRuntimeFilesBytes(files: Record<string, string>): number {
 const appRuntimeFilePath = z
 	.string()
 	.regex(
-		/^(README\.md|[a-z0-9][a-z0-9._-]{0,78}\.(js|json|txt))$/,
-		"file names are README.md or lowercase, one segment, ending in .js, .json or .txt",
+		/^(README\.md|[a-z0-9][a-z0-9._-]{0,78}\.(js|ts|tsx|json|txt))$/,
+		"file names are README.md or lowercase, one segment, ending in .js, .ts, .tsx, .json or .txt",
 	);
 
 /** The source files of one app revision, keyed by file name. */
 export const AppRuntimeFilesSchema = z
 	.record(appRuntimeFilePath, z.string())
-	.refine((files) => APP_RUNTIME_SERVER_MODULE in files, {
-		message: `${APP_RUNTIME_SERVER_MODULE} is required`,
-	})
-	.refine((files) => APP_RUNTIME_CLIENT_MODULE in files, {
-		message: `${APP_RUNTIME_CLIENT_MODULE} is required`,
-	})
+	.refine(
+		(files) =>
+			APP_RUNTIME_SERVER_MODULE in files ||
+			APP_RUNTIME_SERVER_TS_MODULE in files,
+		{
+			message: `${APP_RUNTIME_SERVER_MODULE} (or ${APP_RUNTIME_SERVER_TS_MODULE}) is required`,
+		},
+	)
+	.refine(
+		(files) =>
+			APP_RUNTIME_CLIENT_MODULE in files ||
+			APP_RUNTIME_CLIENT_TS_MODULE in files ||
+			APP_RUNTIME_CLIENT_TSX_MODULE in files,
+		{
+			message: `${APP_RUNTIME_CLIENT_MODULE} (or ${APP_RUNTIME_CLIENT_TSX_MODULE} / ${APP_RUNTIME_CLIENT_TS_MODULE}) is required`,
+		},
+	)
 	.refine(
 		(files) => appRuntimeFilesBytes(files) <= APP_RUNTIME_MAX_FILES_BYTES,
 		{

@@ -1,4 +1,10 @@
 import kitSource from "../../../../plugins/tedix/skills/tedix-build-app/assets/ui-kit.js?raw";
+import {
+	TEDIX_GADGET_UI_MODULE_SOURCE,
+	TEDIX_JSX_RUNTIME_MODULE_SOURCE,
+	TEDIX_REACT_DOM_CLIENT_MODULE_SOURCE,
+	TEDIX_REACT_MODULE_SOURCE,
+} from "./app-runtime-react-sdk";
 
 /**
  * Zero-network ES module sources injected into the gadget sandbox `<script type="importmap">`.
@@ -113,4 +119,8 @@ export const BUILTIN_GADGET_MODULES: Readonly<Record<string, string>> = {
 	"tedix:ui": TEDIX_UI_MODULE_SOURCE,
 	"tedix:charts": TEDIX_CHARTS_MODULE_SOURCE,
 	"tedix:icons": TEDIX_ICONS_MODULE_SOURCE,
+	react: TEDIX_REACT_MODULE_SOURCE,
+	"react/jsx-runtime": TEDIX_JSX_RUNTIME_MODULE_SOURCE,
+	"react-dom/client": TEDIX_REACT_DOM_CLIENT_MODULE_SOURCE,
+	"@tedix/gadget-ui": TEDIX_GADGET_UI_MODULE_SOURCE,
 };
