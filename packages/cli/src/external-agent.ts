@@ -18,6 +18,7 @@ import { decodeJwtPayload } from "./jwt-payload";
 import {
 	clearBootstrapApproval,
 	externalAgentProfileSlot,
+	localExternalAgentMachineKey,
 	profileNamesOrganization,
 	profileSlotFamily,
 	principalServesSession,
@@ -118,32 +119,26 @@ interface StartExternalAgentOptions {
 }
 
 /**
- * A profile's principal is shared by every harness session on this machine, so
- * it is named for the machine and user. Naming it after the first agent that
- * bootstrapped it made every later Claude or Codex session look borrowed.
- * Only a harness whose workspace still holds such a legacy principal gets its
- * own, named for that harness (see `externalAgentProfileSlot`).
+ * A machine principal is shared across harnesses. A workspace with a legacy
+ * harness-specific principal can also have slots named for other harnesses
+ * (see `externalAgentProfileSlot`).
  */
-export function defaultLocalPrincipal(
-	user: string = safeUsername(),
-	host: string = hostname(),
-	harness?: string,
-): { key: string; displayName: string } {
-	const part = (value: string) =>
-		value
-			.toLowerCase()
-			.replace(/\.local$/, "")
-			.replace(/[^a-z0-9_-]+/g, "-")
-			.replace(/^-+|-+$/g, "");
-	const key = [harness && part(harness), "local", part(user), part(host)]
-		.filter(Boolean)
-		.join("-")
-		.slice(0, 120)
+export function defaultLocalPrincipalKey(harness?: string): string {
+	const family = harness
+		?.toLowerCase()
+		.replace(/[^a-z0-9_-]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, 80)
 		.replace(/-+$/, "");
-	return {
-		key,
-		displayName: `Local ${harness ? `${harness} agents` : "coding agents"} (${user || "user"}@${host || "machine"})`,
-	};
+	return [family, "local", localExternalAgentMachineKey()]
+		.filter(Boolean)
+		.join("-");
+}
+
+function localPrincipalDisplayName(harness?: string): string {
+	const user = safeUsername();
+	const host = hostname();
+	return `Local ${harness ? `${harness} agents` : "coding agents"} (${user || "user"}@${host || "machine"})`;
 }
 
 /**
@@ -159,8 +154,7 @@ export function renameNotice(
 	>,
 ): string | undefined {
 	if (profile.displayNameConfirmedAt) return undefined;
-	if (profile.displayName === defaultLocalPrincipal().displayName)
-		return undefined;
+	if (profile.displayName === localPrincipalDisplayName()) return undefined;
 	return `Notice: every agent session on workspace "${workspace}" appears as "${profile.displayName}". Name it for this machine with: tedix -w ${workspace} agent rename`;
 }
 
@@ -930,23 +924,23 @@ async function startExternalAgentSessionLocked(
 		}
 	}
 	if (!profile) {
-		const local = defaultLocalPrincipal(
-			undefined,
-			undefined,
-			slot === options.workspace
-				? undefined
-				: (tuple?.harness ?? options.harness),
-		);
-		const agentKey = options.agentKey?.trim() || local.key;
-		const displayName = options.displayName?.trim() || local.displayName;
-		if (!/^[a-z0-9][a-z0-9_-]{0,119}$/i.test(agentKey)) {
-			throw new Error(
-				"--agent-key must be 1-120 letters, digits, underscores, or hyphens.",
-			);
-		}
 		if (!options.oauthBearer || !options.workspaceCredential) {
 			throw new Error(
 				"A signed-in owner is required for first-time external-agent bootstrap.",
+			);
+		}
+		const localHarness =
+			slot === options.workspace
+				? undefined
+				: (tuple?.harness ?? options.harness);
+		const agentKey =
+			options.agentKey?.trim() || defaultLocalPrincipalKey(localHarness);
+		const explicitDisplayName = options.displayName?.trim();
+		const displayName =
+			explicitDisplayName || localPrincipalDisplayName(localHarness);
+		if (!/^[a-z0-9][a-z0-9_-]{0,119}$/i.test(agentKey)) {
+			throw new Error(
+				"--agent-key must be 1-120 letters, digits, underscores, or hyphens.",
 			);
 		}
 		const target = isMultiOrganizationMcpUrl(options.mcpUrl)
@@ -977,6 +971,17 @@ async function startExternalAgentSessionLocked(
 				client: ownerClient,
 				listWorkspaces: options.listWorkspaces,
 			});
+			const organizationName = target.organization ?? organization.id;
+			if (
+				options.organization &&
+				!target.organization &&
+				![organization.id, ...organization.aliases].includes(
+					options.organization,
+				)
+			)
+				throw new Error(
+					`Cannot enroll for organization "${options.organization}" using a workspace for "${organization.id}". Choose the workspace for the runner's organization.`,
+				);
 			// The principal is bound to its own AIH M2M client, never to an API
 			// key. That client's token authorizes only the session exchange; the
 			// session credential the exchange issues carries the resource-bound
@@ -1003,26 +1008,38 @@ async function startExternalAgentSessionLocked(
 				metadata: { provisionedBy: "tedix-cli", machineName },
 			};
 			// Enrolling an identity may be human-reserved, so a first bootstrap may
-			// park here. Resume the request the owner already decided rather than
-			// opening another one for the same key.
+			// park here. Hostname changes can alter the generated display and
+			// machine names. Replay those labels from the original request when
+			// the target, principal and all other enrollment inputs still match.
 			const parked = readBootstrapApproval(slot);
+			const comparableInput = parked && {
+				...parked.input,
+				...(!explicitDisplayName && { displayName }),
+				metadata: isRecord(parked.input.metadata)
+					? { ...parked.input.metadata, machineName }
+					: parked.input.metadata,
+			};
 			let resumeId =
 				parked &&
-				JSON.stringify(parked.input) === JSON.stringify(createPrincipalInput)
+				JSON.stringify(comparableInput) === JSON.stringify(createPrincipalInput)
 					? parked.approvalRequestId
 					: undefined;
 			let principal: Record<string, unknown>;
+			let enrolledDisplayName = displayName;
 			let replacedStatus: string | undefined;
 			for (;;) {
+				const input = resumeId && parked ? parked.input : createPrincipalInput;
 				try {
 					principal = await callGatewayTool<Record<string, unknown>>(
 						ownerClient,
 						"external",
 						"create_external_agent_principal",
-						createPrincipalInput,
+						input,
 						undefined,
 						resumeId,
 					);
+					if (typeof input.displayName === "string")
+						enrolledDisplayName = input.displayName;
 					break;
 				} catch (error) {
 					const approval = parseOwnerApprovalRequirement(error);
@@ -1042,16 +1059,16 @@ async function startExternalAgentSessionLocked(
 						if (approval.status === "pending") {
 							writeBootstrapApproval(slot, {
 								approvalRequestId: approval.approvalRequestId,
-								input: createPrincipalInput,
+								input,
 								requestedAt: new Date().toISOString(),
 							});
 							throw new Error(
-								`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}": enrolling its identity is human-reserved.${replacedStatus ? ` The previous request is ${replacedStatus}.` : ""}${approval.url ? ` Decide at ${approval.url}.` : ""} The next \`tedix agent enroll\` or \`tedix agent start\` for this harness resumes that request; no identity was issued.`,
+								`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}" in organization "${organizationName}": enrolling its identity is human-reserved.${replacedStatus ? ` The previous request is ${replacedStatus}.` : ""}${approval.url ? ` Decide at ${approval.url}.` : ""} The next \`tedix agent enroll\` or \`tedix agent start\` for this harness resumes that request; no identity was issued.`,
 							);
 						}
 						clearBootstrapApproval(slot);
 						throw new Error(
-							`Owner approval ${approval.approvalRequestId} for the "${agentKey}" identity is ${approval.status}; no identity was issued. Run \`tedix agent enroll\` or \`tedix agent start\` again to request a fresh decision.`,
+							`Owner approval ${approval.approvalRequestId} for the "${agentKey}" identity in organization "${organizationName}" is ${approval.status}; no identity was issued. Run \`tedix agent enroll\` or \`tedix agent start\` again to request a fresh decision.`,
 						);
 					}
 					throw error;
@@ -1092,7 +1109,7 @@ async function startExternalAgentSessionLocked(
 					"create_external_agent_principal",
 				),
 				key: agentKey,
-				displayName,
+				displayName: enrolledDisplayName,
 				apiKeyId: "",
 				aihClient,
 				scopes,
@@ -1650,8 +1667,7 @@ export async function renameExternalAgentPrincipal(options: {
 	if (!profile) throw new Error("No external-agent profile is configured.");
 	const displayName =
 		options.displayName?.trim() ||
-		defaultLocalPrincipal(undefined, undefined, profileSlotFamily(slot))
-			.displayName;
+		localPrincipalDisplayName(profileSlotFamily(slot));
 	const url = options.mcpUrl ?? profile.mcpUrl;
 	const target = isMultiOrganizationMcpUrl(url)
 		? resolveOrganizationTarget({

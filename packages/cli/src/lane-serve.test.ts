@@ -208,6 +208,7 @@ function fixture({
 		codexResultFile: undefined as string | null | undefined,
 		provisionError: undefined as Error | undefined,
 		threadError: undefined as Error | undefined,
+		agentStartError: undefined as Error | undefined,
 		resumeError: undefined as Error | undefined,
 		threadSessions: [] as Array<string | undefined>,
 		installError: undefined as Error | undefined,
@@ -547,9 +548,10 @@ function fixture({
 					contentPreview: "Keep all evidence in OS.",
 					lifecycleState: control.rulesState,
 				};
-			else if (verb === "start" && args[4] === "agent")
+			else if (verb === "start" && args[4] === "agent") {
+				if (control.agentStartError) throw control.agentStartError;
 				response = { principalKey: "local-acme" };
-			else if (verb === "start") {
+			} else if (verb === "start") {
 				if (control.startError) throw control.startError;
 				const isDevin = env.TEDIX_AGENT_SESSION?.startsWith("devin:");
 				const workItem = {
@@ -7842,6 +7844,34 @@ describe("dispatcher admission", () => {
 			clock.mockRestore();
 		}
 	});
+	it("reports enrollment approval failures under the runner organization", async () => {
+		const { dispatcher, dir, items, events, control } = fixture();
+		items.splice(1);
+		const approval = "External-agent bootstrap is waiting for owner approval";
+		control.agentStartError = new CliReadError(approval);
+		await dispatcher.tick();
+		await dispatcher.drain();
+
+		expect(
+			events.find((event) => event.args[4] === "agent")?.args.slice(0, 4),
+		).toEqual(["--workspace", "acme", "--organization", "org_acme"]);
+		expect(events.some((event) => event.verb === "start" && event.input)).toBe(
+			false,
+		);
+		const log = readFileSync(join(dir, "dispatcher.log"), "utf8")
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		expect(log).toContainEqual(
+			expect.objectContaining({
+				event: "skipped-or-failed",
+				itemId: items[0]!.id,
+				organization: "org_acme",
+				reason: expect.stringContaining(approval),
+			}),
+		);
+	});
+
 	it("reconciles bootstrap admission without holding while owner approval is pending", async () => {
 		const { dispatcher, dir, items, events, control } = fixture();
 		items.splice(1);

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import * as os from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CAPABILITY_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import { ExternalAgentSessionExchangeOutputSchema } from "@tedix/api-contract/contracts/external-agent-identity";
 import {
-	defaultLocalPrincipal,
+	defaultLocalPrincipalKey,
 	enrollExternalAgentPrincipal,
 	externalAgentContextOrganization,
 	externalAgentEnrollmentStatus,
@@ -2054,14 +2055,16 @@ describe("one profile shared by parallel harness sessions", () => {
 			createClient: bootstrapClient(code),
 		});
 
-		const expected = defaultLocalPrincipal();
-		expect(started.profile.key).toBe(expected.key);
-		expect(started.profile.displayName).toBe(expected.displayName);
+		const key = defaultLocalPrincipalKey();
+		expect(started.profile.key).toBe(key);
+		expect(started.profile.displayName).toBe(
+			`Local coding agents (${os.userInfo().username}@${os.hostname()})`,
+		);
 		expect(
 			code.find((source) =>
 				source.includes("external.create_external_agent_principal"),
 			),
-		).toContain(`"key":"${expected.key}"`);
+		).toContain(`"key":"${key}"`);
 	});
 
 	test("parallel harness sessions on a machine principal share it with distinct Agent-Sessions", async () => {
@@ -2091,7 +2094,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			notice: (message) => notices.push(message),
 		});
 
-		expect(claude.profile.key).toBe(defaultLocalPrincipal().key);
+		expect(claude.profile.key).toBe(defaultLocalPrincipalKey());
 		expect(claude.profile.principalId).toBe(codex.profile.principalId);
 		expect(claude.session.id).not.toBe(codex.session.id);
 		expect(Object.keys(claude.profile.sessions).sort()).toEqual([
@@ -2143,10 +2146,10 @@ describe("one profile shared by parallel harness sessions", () => {
 			createClient: bootstrapClient(code),
 		});
 
-		const own = defaultLocalPrincipal(undefined, undefined, "claude-code");
-		expect(own.key).toStartWith("claude-code-local");
-		expect(claude.profile.key).toBe(own.key);
-		expect(child.profile.key).toBe(own.key);
+		const own = defaultLocalPrincipalKey("claude-code");
+		expect(own).toStartWith("claude-code-local");
+		expect(claude.profile.key).toBe(own);
+		expect(child.profile.key).toBe(own);
 		expect(Object.keys(child.profile.sessions).sort()).toEqual([
 			lead,
 			subagent,
@@ -2157,14 +2160,14 @@ describe("one profile shared by parallel harness sessions", () => {
 					source.includes("external.create_external_agent_principal"),
 				)
 				.map((source) => /"key":"([^"]+)"/.exec(source)?.[1]),
-		).toEqual(["codex-gtm-01a0f212", own.key]);
+		).toEqual(["codex-gtm-01a0f212", own]);
 		// The Codex principal and its sessions are untouched.
 		expect(readExternalAgentProfile("connect")?.key).toBe(codex.profile.key);
 		expect(Object.keys(readExternalAgentProfile("connect")!.sessions)).toEqual([
 			"codex:01a0eee2-147e-7493-9c14-e11a4d6d598d",
 		]);
 		// Status and the workspace binding guard resolve the Claude session's own slot.
-		expect(externalAgentStatus("connect").key).toBe(own.key);
+		expect(externalAgentStatus("connect").key).toBe(own);
 		expect(externalAgentSessionWorkspaces(subagent)).toEqual(["connect"]);
 	});
 
@@ -2198,19 +2201,19 @@ describe("one profile shared by parallel harness sessions", () => {
 			createClient: bootstrapClient(code),
 			notice: (message) => notices.push(message),
 		});
-		const own = defaultLocalPrincipal(undefined, undefined, "claude-code");
+		const own = defaultLocalPrincipalKey("claude-code");
 		const successor = resolveAgentSession()!.session;
 		expect(successor).toMatch(
 			/^claude-code:[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
 		);
 		expect(successor).not.toBe(session);
-		expect(started.profile.key).toBe(own.key);
+		expect(started.profile.key).toBe(own);
 		expect(started.session.externalSessionKey).toBe(successor);
 		expect(notices).toEqual([]);
 		// Every later call resolves the successor key and the Claude principal.
 		expect(resolveAgentSession()?.session).toBe(successor);
 		expect(externalAgentProfileSlot("connect", session)).toBe("connect#claude");
-		expect(externalAgentStatus("connect").key).toBe(own.key);
+		expect(externalAgentStatus("connect").key).toBe(own);
 		// The Codex principal keeps its stored session; nothing resolves to it.
 		expect(
 			Object.keys(readExternalAgentProfile("connect")!.sessions),
@@ -2220,22 +2223,72 @@ describe("one profile shared by parallel harness sessions", () => {
 		delete process.env.CODEX_THREAD_ID;
 		process.env.CLAUDE_CODE_SESSION_ID = session.slice("claude-code:".length);
 		expect(resolveAgentSession()?.session).toBe(successor);
-		expect(externalAgentStatus("connect").key).toBe(own.key);
+		expect(externalAgentStatus("connect").key).toBe(own);
 	});
 
-	test("sanitizes machine and user into a valid principal key", () => {
-		expect(defaultLocalPrincipal("Ada L", "Adas-MacBook-Pro.local")).toEqual({
-			key: "local-ada-l-adas-macbook-pro",
-			displayName: "Local coding agents (Ada L@Adas-MacBook-Pro.local)",
-		});
-		expect(defaultLocalPrincipal("", "")).toEqual({
-			key: "local",
-			displayName: "Local coding agents (user@machine)",
-		});
-		expect(defaultLocalPrincipal("ada", "box", "claude-code")).toEqual({
-			key: "claude-code-local-ada-box",
-			displayName: "Local claude-code agents (ada@box)",
-		});
+	test("a runner keeps its principal and enrollment request when the DNS hostname changes", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		process.env.TEDIX_CONFIG_DIR = configDir;
+		process.env.TEDIX_AGENT_SESSION = "codex:before-network-change";
+		const host = spyOn(os, "hostname").mockReturnValue("studio.local");
+		const approvalId = "88fe93d1-eba1-4f72-bf95-36842a9693b7";
+		let approved = false;
+		let requests = 0;
+		const start = () =>
+			startExternalAgentSession({
+				...owner,
+				workspaceCredential: { ...owner.workspaceCredential, org: "org_other" },
+				mcpUrl: "https://connect.mcp.tedix.dev/mcp",
+				organization: "tedix",
+				harness: "codex",
+				fetch: echoExchange,
+				createClient: ({ headers }) => ({
+					runCode: async (source: string) => {
+						expect(headers["X-Tedix-Organization"]).toBe("tedix");
+						const args = JSON.parse(
+							/create_external_agent_principal\((.*)\)$/s.exec(source)![1]!,
+						);
+						expect(args.organizationId).toBe(ORG);
+						expect(args.displayName).toEndWith("@studio.local)");
+						expect(args.metadata.machineName).toBe("studio");
+						if (!args._meta) requests++;
+						else
+							expect(args._meta["com.tedix/approvalRequestId"]).toBe(
+								approvalId,
+							);
+						if (approved && args._meta) return principalResult();
+						throw new Error(
+							`Human approval required. Request ${approvalId} (pending): https://os.example/work/approvals#${approvalId}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${approvalId}"}. No side effect was executed.`,
+						);
+					},
+					close: async () => {},
+				}),
+			});
+		try {
+			await expect(start()).rejects.toThrow('in organization "tedix"');
+			const key = defaultLocalPrincipalKey();
+			expect(key).toMatch(/^local-[0-9a-f]{32}$/);
+			expect(readBootstrapApproval("connect")?.input.key).toBe(key);
+
+			host.mockReturnValue("machine.gateway.example");
+			host.mockClear();
+			process.env.TEDIX_AGENT_SESSION = "codex:after-network-change";
+			expect(defaultLocalPrincipalKey()).toBe(key);
+			approved = true;
+			const enrolled = await start();
+			expect(host).toHaveBeenCalled();
+			expect(enrolled.profile.key).toBe(key);
+			expect(enrolled.profile.displayName).toEndWith("@studio.local)");
+
+			process.env.TEDIX_AGENT_SESSION = "codex:next-run";
+			const next = await start();
+			expect(next.profile.principalId).toBe(enrolled.profile.principalId);
+			expect(next.profile.key).toBe(key);
+			expect(requests).toBe(1);
+		} finally {
+			host.mockRestore();
+		}
 	});
 });
 
@@ -2258,7 +2311,7 @@ test("renames an existing profile's principal to the machine and user, keeping i
 		sessions: {},
 	});
 	const code: string[] = [];
-	const expected = defaultLocalPrincipal().displayName;
+	const expected = `Local coding agents (${os.userInfo().username}@${os.hostname()})`;
 
 	const renamed = await renameExternalAgentPrincipal({
 		workspace: "connect",
@@ -2294,7 +2347,7 @@ test("renames an existing profile's principal to the machine and user, keeping i
 });
 
 test("points an unconfirmed agent-named profile to agent rename, and stays quiet otherwise", async () => {
-	const machine = defaultLocalPrincipal().displayName;
+	const machine = `Local coding agents (${os.userInfo().username}@${os.hostname()})`;
 	expect(renameNotice("connect", { displayName: "Codex GTM" })).toBe(
 		'Notice: every agent session on workspace "connect" appears as "Codex GTM". Name it for this machine with: tedix -w connect agent rename',
 	);

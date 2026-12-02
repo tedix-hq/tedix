@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CLI_VERSION, IS_STANDALONE_BUILD } from "./shared";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { credentialDirectory } from "./credential-store";
 import { beginFileLock, withFileLockSync } from "./local-file-lock";
 
 export interface ExternalAgentStoreOptions {
@@ -250,6 +251,29 @@ export const LANE_AGENT_STORE_ENV = "TEDIX_LANE_AGENT_STORE";
 
 export function laneAgentStoreActive(): boolean {
 	return Boolean(process.env[LANE_AGENT_STORE_ENV]?.trim());
+}
+
+/** Default principal keys share one machine key across workspaces and runners. */
+export function localExternalAgentMachineKey(): string {
+	const dir = credentialDirectory();
+	const path = join(dir, "external-agent-machine-key");
+	return withFileLockSync(join(dir, "external-agent-machine-key.lock"), () => {
+		if (existsSync(path)) {
+			const key = readFileSync(path, "utf8").trim();
+			if (!/^[0-9a-f]{32}$/.test(key))
+				throw new Error("The stored external-agent machine key is invalid.");
+			return key;
+		}
+		const key = randomUUID().replaceAll("-", "");
+		const temp = `${path}.${key}.tmp`;
+		try {
+			writeFileSync(temp, `${key}\n`, { mode: 0o600, flag: "wx" });
+			renameSync(temp, path);
+		} finally {
+			rmSync(temp, { force: true });
+		}
+		return key;
+	});
 }
 
 function resolveStoreDir(options?: ExternalAgentStoreOptions): string {

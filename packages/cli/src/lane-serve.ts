@@ -4698,6 +4698,8 @@ export class LaneDispatcher {
 		const line = JSON.stringify({
 			at,
 			event,
+			organization:
+				this.options.scope[this.options.scope.indexOf("--organization") + 1],
 			itemId,
 			reason,
 		});
