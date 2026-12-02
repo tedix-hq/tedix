@@ -14,7 +14,6 @@ export async function adapter(root: string) {
 		{ createD1Facade },
 		{ schemaDdl },
 		assembly,
-		lessonQueries,
 		lessonSelection,
 		hook,
 	] = await Promise.all([
@@ -24,7 +23,6 @@ export async function adapter(root: string) {
 		load("packages/db/src/test/d1-facade.ts"),
 		load("packages/db/src/test/schema-ddl.ts"),
 		load("apps/api/src/services/memory-graph-context-assembly.ts"),
-		load("packages/db/src/queries/memory-graph/agent-lessons.ts"),
 		load("apps/api/src/rpc/routers/agent-session-lessons.ts"),
 		load("packages/cli/src/hooks/prompt-context.ts"),
 	]);
@@ -32,6 +30,11 @@ export async function adapter(root: string) {
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	sqlite.exec(schemaDdl(memoryFacts));
 	sqlite.exec(schemaDdl(memoryEdges));
+	const readMarksPath = "packages/db/src/schema/read-marks.ts";
+	if (existsSync(resolve(root, readMarksPath))) {
+		const { readMarks } = await load(readMarksPath);
+		sqlite.exec(schemaDdl(readMarks));
+	}
 	for (const name of [
 		"memoryEntities",
 		"memoryEntityMentions",
@@ -52,8 +55,10 @@ export async function adapter(root: string) {
 	const db = createDbClient(createD1Facade(sqlite));
 	const hybridPath = "packages/db/src/queries/memory-graph/hybrid-recall.ts";
 	if (existsSync(resolve(root, hybridPath))) {
-		const arms = await load(hybridPath),
-			scope = { organizationId: "org_fable_unseeded" };
+		const arms = await load(hybridPath);
+		const organizationId = "org_fable_unseeded";
+		// Older recall modules read orgId before the tenant-scope migration.
+		const scope = { organizationId, orgId: organizationId };
 		// The orchestrator intentionally fails soft; schema failures must fail this benchmark.
 		await arms.lexicalRecall(db, scope, "fixture");
 		await arms.graphRecall(db, scope, "fixture");
@@ -119,7 +124,6 @@ export async function adapter(root: string) {
 		sqlite,
 		seed,
 		assembly,
-		lessonQueries,
 		lessonSelection,
 		hook,
 		promptSelector,

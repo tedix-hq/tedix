@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -15,9 +15,13 @@ export const sessionIds = [
 export async function contextFixture(sourceRoot: string) {
 	const load = (path: string) =>
 		import(pathToFileURL(resolve(sourceRoot, path)).href);
-	const [context, credentials] = await Promise.all([
+	const projectionPath = "apps/mcp/src/mcp/hook-context-projection.ts";
+	const [context, credentials, projection] = await Promise.all([
 		load("packages/cli/src/agent-context.ts"),
 		load("packages/cli/src/credential-store.ts"),
+		existsSync(resolve(sourceRoot, projectionPath))
+			? load(projectionPath)
+			: null,
 	]);
 	const base = mkdtempSync(join(tmpdir(), "tedix-memory-bench-"));
 	const configDir = join(base, "config");
@@ -55,6 +59,9 @@ export async function contextFixture(sourceRoot: string) {
 			);
 		}
 		return {
+			readTurnContext: projection?.readTurnContext as
+				| typeof import("../../../apps/mcp/src/mcp/hook-context-projection").readTurnContext
+				| undefined,
 			binding(o: number) {
 				return context.resolveAgentContext(options[o]);
 			},

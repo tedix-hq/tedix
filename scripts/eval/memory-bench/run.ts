@@ -37,6 +37,7 @@ const git = (...args: string[]) => {
 const sha = git("rev-parse", "HEAD");
 const sourcePaths = [
 	"apps/api/src",
+	"apps/mcp/src/mcp/hook-context-projection.ts",
 	"packages/db/src",
 	"packages/db/drizzle",
 	"packages/cli/src",
@@ -117,30 +118,18 @@ a.seed(
 		},
 	]),
 );
-async function lessonRows(org: string) {
-	return a.lessonQueries.listApprovedAgentLessons(a.db, org, "learning-feed:");
+function sessionLessons(organizationId: string, catalog = false) {
+	return a.lessonSelection.getSessionLessons(
+		{ db: a.db, authType: "user", user: { sub: "fictional-eval-user" } },
+		organizationId,
+		{ harness: "codex", repo: "fable", topics: [], budgetBytes: 2800, catalog },
+	);
 }
 for (const p of lessonPrompts) {
-	const rows = await lessonRows(p.org);
-	const selected = a.lessonSelection.selectSessionLessons(rows, {
-		harness: "codex",
-		repo: "fable",
-		topics: [],
-		budgetBytes: 2800,
-	});
+	const selected = await sessionLessons(p.org);
 	// The hook ranks the full approved catalog, not the server's byte-trimmed branch result.
 	const catalog = a.promptSelector
-		? await a.lessonSelection.getSessionLessons(
-				{ db: a.db, authType: "user", user: { sub: "fictional-eval-user" } },
-				p.org,
-				{
-					harness: "codex",
-					repo: "fable",
-					topics: [],
-					budgetBytes: 2800,
-					catalog: true,
-				},
-			)
+		? await sessionLessons(p.org, true)
 		: selected;
 	const r = a.promptSelector
 		? await a.promptSelector.selectPromptLessons(catalog.lessons, {
@@ -192,11 +181,11 @@ for (const id of invalidSources)
 		.run(NOW, id);
 let held = 0;
 for (const org of orgs) {
-	const rows = await lessonRows(org);
+	const { lessons } = await sessionLessons(org, true);
 	for (const c of corrections.filter(
 		(c) => c.org === org && invalidSources.includes(c.sourceId),
 	)) {
-		const absent = !rows.some((r: { id: string }) => r.id === c.id);
+		const absent = !lessons.some((r: { id: string }) => r.id === c.id);
 		const state = a.sqlite
 			.prepare(
 				"SELECT json_extract(metadata, '$.learningFeed.evidence.state') AS state FROM memory_facts WHERE id=?",
@@ -285,8 +274,29 @@ try {
 			}),
 		};
 		const code = a.hook.gatewayCode(binding, undefined, [], true);
-		const execute = new Function("work", "os", "agent", `return (${code})()`);
-		const data = await execute(work, {}, {});
+		const home = {
+			read_turn_context: (
+				input: Parameters<NonNullable<typeof scopes.readTurnContext>>[0],
+			) =>
+				scopes.readTurnContext!(input, async (name, args) => {
+					switch (name) {
+						case "work.list_agent_session_requests":
+							return work.list_agent_session_requests();
+						case "work.get_work_items_by_id":
+							return work.get_work_items_by_id({ id: String(args.id) });
+						default:
+							throw new Error(`Unexpected fixture tool: ${name}`);
+					}
+				}),
+		};
+		const execute = new Function(
+			"work",
+			"os",
+			"agent",
+			"home",
+			`return (${code})()`,
+		);
+		const data = await execute(work, {}, {}, home);
 		const block = a.hook.render(binding, data, new Date(NOW));
 		const pass =
 			block.includes(`organization=${org}`) &&
