@@ -115,11 +115,15 @@ async function githubCompareHeaders(
 }
 
 const PUSH_ANCESTRY_LOOKBACK_MS = 30 * 86_400_000;
+const PUSH_ANCESTRY_MAX_PUSHES = 100;
 
 /**
  * Containment from the observer's own push records when GitHub cannot answer.
- * Main is fast-forward only: a commit carried by an earlier push, or listed
- * later (older) in the same push, is an ancestor of the deployed commit.
+ * Follows each push's recorded parent head (`beforeSha`) back from the
+ * deployed commit, so delivery order never stands in for Git ancestry. A push
+ * lists its commits newest first, so within one push only the commits at or
+ * after the deployed one are its ancestors. The walk stops at a missing
+ * record; commits it does not reach stay parked.
  */
 async function pushRecordedAncestors(
 	context: BaseContext,
@@ -129,34 +133,61 @@ async function pushRecordedAncestors(
 	commits: string[],
 ) {
 	const resolver = createCommitResolver(context.db);
-	const contained: string[] = [];
-	for (let i = 0; i < commits.length; i += 29) {
-		const chunk = commits.slice(i, i + 29);
-		await resolver.resolveMany([deployed, ...chunk]);
+	await resolver.resolveMany([deployed, ...commits]);
+	const since = new Date(Date.now() - PUSH_ANCESTRY_LOOKBACK_MS).toISOString();
+	const wanted = new Map<string, string>();
+	for (let i = 0; i < commits.length; i += 30) {
+		const chunk = commits.slice(i, i + 30);
 		const rows = await observations.findRepositoryPushObservations(context.db, {
 			orgId,
 			projectId,
-			shas: [deployed, ...chunk],
-			since: new Date(Date.now() - PUSH_ANCESTRY_LOOKBACK_MS).toISOString(),
+			shas: chunk,
+			since,
 		});
-		const position = (sha: string) => {
-			for (const [row, push] of rows.entries()) {
-				const index = push.sha === sha ? 0 : push.commitShas.indexOf(sha);
-				if (index >= 0) return { row, index };
-			}
-			return null;
-		};
-		const head = position(await resolver.canonicalCommit(deployed));
-		if (!head) continue;
 		for (const commit of chunk) {
-			const found = position(await resolver.canonicalCommit(commit));
+			const canonical = await resolver.canonicalCommit(commit);
 			if (
-				found &&
-				(found.row < head.row ||
-					(found.row === head.row && found.index >= head.index))
+				rows.some(
+					(push) =>
+						push.sha === canonical || push.commitShas.includes(canonical),
+				)
 			)
-				contained.push(commit);
+				wanted.set(canonical, commit);
 		}
+	}
+	const contained: string[] = [];
+	const visited = new Set<string>();
+	let cursor: string | null = await resolver.canonicalCommit(deployed);
+	for (let hops = 0; cursor && wanted.size && !visited.has(cursor); hops++) {
+		if (hops === PUSH_ANCESTRY_MAX_PUSHES) {
+			console.warn("deploy_blocker.push_ancestry.truncated", {
+				orgId,
+				projectId,
+				deployed,
+				unplaced: wanted.size,
+			});
+			break;
+		}
+		const at: string = cursor;
+		visited.add(at);
+		const rows = await observations.findRepositoryPushObservations(context.db, {
+			orgId,
+			projectId,
+			shas: [at],
+			since,
+		});
+		const push =
+			rows.find((row) => row.sha === at) ??
+			rows.find((row) => row.commitShas.includes(at));
+		const index = push ? Math.max(push.commitShas.indexOf(at), 0) : 0;
+		const ancestors = push ? [at, ...push.commitShas.slice(index)] : [at];
+		for (const sha of ancestors) {
+			const commit = wanted.get(sha);
+			if (commit === undefined) continue;
+			contained.push(commit);
+			wanted.delete(sha);
+		}
+		cursor = push?.beforeSha ?? null;
 	}
 	return contained;
 }

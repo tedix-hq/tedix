@@ -201,54 +201,72 @@ it("releases every deploy blocker the green deploy contains, past any page or co
 	expect(fetch.mock.calls.length).toBeLessThan(open.length);
 });
 
-it("authenticates the compare and falls back to recorded pushes when GitHub refuses it", async () => {
-	const sha = (n: number) => n.toString(16).padStart(40, "0");
-	const [deployed, parked, later] = [sha(10), sha(1), sha(11)];
-	recoveryDeps.deployBlocks.mockResolvedValueOnce([parked, later]);
-	recoveryDeps.policy.mockResolvedValueOnce({
-		repositoryTargets: [{ repository: "example/repo" }],
-	});
-	recoveryDeps.pushes.mockResolvedValueOnce([
-		{ sha: sha(2), commitShas: [sha(2), parked] },
-		{ sha: later, commitShas: [later, deployed] },
-	]);
-	recoveryDeps.get.mockResolvedValue(null);
-	recoveryDeps.settleShip.mockClear();
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	const fetch = vi.fn(
-		async (_url: string, _init: RequestInit) =>
-			new Response("rate limited", { status: 403 }),
-	);
-	vi.stubGlobal("fetch", fetch);
-	try {
-		await observeRepositoryEvent(
-			{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
-			"org-example",
-			{
-				projectId: "project-example",
-				repository: "example/repo",
-				branch: "main",
-				sha: deployed,
-				kind: "ship_green",
-				surface: "api",
-				paths: [],
-				commands: "",
-				summary: "Deployed",
-				evidenceUrl: "https://example.com/run",
-			},
+it.each([
+	["the child releases the parent", 12, [1, 11]],
+	["the parent leaves the undeployed child parked", 11, [1]],
+])(
+	"falls back to recorded push ancestry when GitHub refuses the compare: %s",
+	async (_case, deployedN, releasedN) => {
+		const sha = (n: number) => n.toString(16).padStart(40, "0");
+		const deployed = sha(deployedN);
+		const open = [sha(1), sha(11), sha(12), sha(99)].filter(
+			(s) => s !== deployed,
 		);
-	} finally {
-		vi.unstubAllGlobals();
-	}
-	expect(
-		(fetch.mock.calls[0]![1].headers as Record<string, string>).Authorization,
-	).toBe("Bearer token-example");
-	expect(warn).toHaveBeenCalledWith(
-		"deploy_blocker.compare.failed",
-		expect.objectContaining({ commit: parked, status: 403 }),
-	);
-	warn.mockRestore();
-	const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
-	// The later push is not under the deployed head, so it stays parked.
-	expect(settled.liveCommits).toEqual([parked]);
-});
+		recoveryDeps.deployBlocks.mockResolvedValueOnce(open);
+		recoveryDeps.policy.mockResolvedValueOnce({
+			repositoryTargets: [{ repository: "example/repo" }],
+		});
+		// Delivered child first: arrival order is the reverse of Git ancestry.
+		const records = [
+			{ sha: sha(12), beforeSha: sha(11), commitShas: [sha(12)] },
+			{ sha: sha(11), beforeSha: sha(2), commitShas: [sha(11), sha(3)] },
+			{ sha: sha(2), beforeSha: null, commitShas: [sha(2), sha(1)] },
+			{ sha: sha(99), beforeSha: sha(12), commitShas: [sha(99)] },
+		];
+		recoveryDeps.pushes.mockImplementation(async (...args: unknown[]) => {
+			const { shas } = args[1] as { shas: string[] };
+			return records.filter((r) =>
+				shas.some((s) => r.sha === s || r.commitShas.includes(s)),
+			);
+		});
+		recoveryDeps.get.mockResolvedValue(null);
+		recoveryDeps.settleShip.mockClear();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const fetch = vi.fn(
+			async (_url: string, _init: RequestInit) =>
+				new Response("rate limited", { status: 403 }),
+		);
+		vi.stubGlobal("fetch", fetch);
+		try {
+			await observeRepositoryEvent(
+				{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
+				"org-example",
+				{
+					projectId: "project-example",
+					repository: "example/repo",
+					branch: "main",
+					sha: deployed,
+					kind: "ship_green",
+					surface: "api",
+					paths: [],
+					commands: "",
+					summary: "Deployed",
+					evidenceUrl: "https://example.com/run",
+				},
+			);
+		} finally {
+			vi.unstubAllGlobals();
+			recoveryDeps.pushes.mockReset();
+		}
+		expect(
+			(fetch.mock.calls[0]![1].headers as Record<string, string>).Authorization,
+		).toBe("Bearer token-example");
+		expect(warn).toHaveBeenCalledWith(
+			"deploy_blocker.compare.failed",
+			expect.objectContaining({ commit: sha(1), status: 403 }),
+		);
+		warn.mockRestore();
+		const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
+		expect([...settled.liveCommits].sort()).toEqual(releasedN.map(sha));
+	},
+);
