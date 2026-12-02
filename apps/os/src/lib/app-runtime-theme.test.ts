@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { buildAppRuntimeDocument } from "./app-runtime-host";
+import { setOrganizationTheme } from "./organization-theme";
 import {
 	APP_RUNTIME_COLOR_SCHEME_SCRIPT,
 	APP_RUNTIME_THEME_METHOD,
@@ -12,6 +13,7 @@ import {
 
 const root = document.documentElement;
 afterEach(() => {
+	setOrganizationTheme(null);
 	root.removeAttribute("style");
 	root.removeAttribute("data-mode");
 	root.removeAttribute("data-motion");
@@ -36,6 +38,37 @@ describe("app runtime theme", () => {
 		const css = appRuntimeThemeCss(theme);
 		expect(css).toContain(":root{color-scheme:dark;");
 		expect(css).toContain("transition-duration:.01ms!important");
+	});
+
+	it("resolves a gadget mode override without changing the OS root element", () => {
+		root.dataset.mode = "dark";
+		root.classList.add("dark");
+		setOrganizationTheme({
+			version: 1,
+			uiFont: "tedix",
+			codeFont: "tedix-mono",
+			light: {
+				background: "#fbfbfb",
+				foreground: "#171717",
+				accent: "#6d28d9",
+				contrast: 50,
+			},
+			dark: {
+				background: "#09090b",
+				foreground: "#fafafa",
+				accent: "#a78bfa",
+				contrast: 50,
+			},
+		});
+		const darkBg = root.style.getPropertyValue("--background");
+		const gadgetLight = readAppRuntimeTheme(root, "light");
+		expect(gadgetLight.mode).toBe("light");
+		expect(["#fbfbfb", "rgb(251, 251, 251)"]).toContain(
+			gadgetLight.tokens["--tedix-bg"],
+		);
+		expect(root.dataset.mode).toBe("dark");
+		expect(root.classList.contains("dark")).toBe(true);
+		expect(root.style.getPropertyValue("--background")).toBe(darkBg);
 	});
 
 	it("fills the app document's theme slot and cannot break out of it", () => {

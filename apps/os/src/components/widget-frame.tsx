@@ -62,6 +62,8 @@ export interface WidgetFrameProps {
 	toolResult?: unknown;
 	title?: string;
 	layout?: "content" | "fill";
+	/** Light/dark mode scoped to this widget frame, independent of the OS shell. */
+	colorMode?: "light" | "dark";
 	/**
 	 * Latest widget-state snapshot (`ui/update-model-context`) from the guest.
 	 * The host acknowledges every update either way; embedders that want the
@@ -294,6 +296,7 @@ function WidgetFrameInner({
 	toolResult,
 	title,
 	layout,
+	colorMode,
 	onModelContextUpdate,
 	onFollowUp,
 	unavailable,
@@ -313,7 +316,7 @@ function WidgetFrameInner({
 	}, [toolResult]);
 
 	const { preference } = useOsTheme();
-	const themeMode = resolveThemeMode(preference);
+	const themeMode = colorMode ?? resolveThemeMode(preference);
 	const hostContext = useMemo<WidgetHostContext>(
 		() => ({ theme: themeMode }),
 		[themeMode],

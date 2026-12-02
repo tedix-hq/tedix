@@ -2,15 +2,20 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { OS_ORGANIZATION_THEME_CACHE_KEY } from "./organization-theme";
 import {
 	followDeviceTheme,
+	OS_GADGET_THEME_STORAGE_PREFIX,
 	OS_GUEST_THEME_STORAGE_KEY,
+	resolveWorkspaceGadgetThemeMode,
 	setGuestThemeOverride,
 	setThemePreference,
+	setWorkspaceGadgetThemeOverride,
 } from "./theme";
 
 afterEach(() => {
 	setThemePreference("system");
 	setGuestThemeOverride(null);
+	setWorkspaceGadgetThemeOverride("ws-1", null);
 	localStorage.removeItem(OS_ORGANIZATION_THEME_CACHE_KEY);
+	localStorage.removeItem(`${OS_GADGET_THEME_STORAGE_PREFIX}ws-1`);
 	sessionStorage.removeItem(OS_GUEST_THEME_STORAGE_KEY);
 	document.documentElement.removeAttribute("style");
 	vi.unstubAllGlobals();
@@ -74,5 +79,18 @@ describe("OS theme contract", () => {
 		expect(sessionStorage.getItem(OS_GUEST_THEME_STORAGE_KEY)).toBe("light");
 		expect(localStorage.getItem("tedix-os-theme")).toBe("dark");
 		stop();
+		expect(document.documentElement.dataset.mode).toBe("dark");
+	});
+
+	it("overrides workspace gadget mode without changing the Tedix OS shell", () => {
+		setThemePreference("dark");
+		expect(document.documentElement.dataset.mode).toBe("dark");
+		expect(resolveWorkspaceGadgetThemeMode("ws-1")).toBe("dark");
+
+		setWorkspaceGadgetThemeOverride("ws-1", "light");
+		expect(resolveWorkspaceGadgetThemeMode("ws-1")).toBe("light");
+		expect(document.documentElement.dataset.mode).toBe("dark");
+		expect(document.documentElement.classList.contains("dark")).toBe(true);
+		expect(localStorage.getItem("tedix-os-theme")).toBe("dark");
 	});
 });

@@ -61,6 +61,7 @@ import { WorkspaceThemeButton } from "@/components/app-theme-button";
 import { AppTranslateButton } from "@/components/app-translate-button";
 import { appRuntimeSettings } from "@/lib/app-runtime-host";
 import { useAppRuntimeTranslation } from "@/lib/app-runtime-translation";
+import { useWorkspaceGadgetTheme } from "@/lib/theme";
 import {
 	AppRuntimeDrafts,
 	useAppDrafts,
@@ -384,6 +385,7 @@ export function CanvasDocPanel({
 		[builtinManifestEarly, isRuntimeApp],
 	);
 	const translation = useAppRuntimeTranslation(runtimeSettings);
+	const gadgetTheme = useWorkspaceGadgetTheme(workspaceId);
 	// A runtime app fills the stage beside the chat; on a phone the panel
 	// scrolls, so the app takes its own content height instead.
 	const runtimeAppFills = useMediaQuery("(min-width: 960px)") && isRuntimeApp;
@@ -706,7 +708,10 @@ export function CanvasDocPanel({
 				{isRuntimeApp && effectiveGadgetView === "preview" && (
 					<AppTranslateButton translation={translation} compact />
 				)}
-				{focusMode && <WorkspaceThemeButton compact />}
+				{(isRuntimeApp || Boolean(gadgetWidgetTarget)) &&
+					effectiveGadgetView === "preview" && (
+						<WorkspaceThemeButton workspaceId={workspaceId} compact />
+					)}
 				{isRuntimeApp && gadgetDetail.data?.currentRevision && (
 					<WithTooltip label="Version history">
 						<Button
@@ -1010,6 +1015,7 @@ export function CanvasDocPanel({
 									appSlug={gadgetWidgetTarget.appSlug}
 									resourceUri={gadgetWidgetTarget.resourceUri}
 									title={title ?? "Canvas App"}
+									colorMode={gadgetTheme.mode}
 									onFollowUp={onWidgetFollowUp}
 									toolInput={previewExecution?.input ?? undefined}
 									toolResult={

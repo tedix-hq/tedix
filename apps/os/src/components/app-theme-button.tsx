@@ -1,7 +1,11 @@
 import { Moon, Sun } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { WithTooltip } from "@/components/kumo/tooltip";
-import { type OsThemeMode, useGuestTheme, useOsTheme } from "@/lib/theme";
+import {
+	type OsThemeMode,
+	useGuestTheme,
+	useWorkspaceGadgetTheme,
+} from "@/lib/theme";
 
 export interface AppThemeLabels {
 	light: string;
@@ -81,19 +85,25 @@ export function AppThemeButton({
 	);
 }
 
-/** Signed-in workspace light/dark toggle backed by the OS theme preference. */
+/**
+ * Signed-in workspace gadget light/dark toggle. Mirrors `AppTranslateButton`:
+ * switches only the workspace's gadgets between light and dark while leaving
+ * the Tedix OS shell appearance untouched.
+ */
 export function WorkspaceThemeButton({
+	workspaceId,
 	compact = false,
 	iconOnly = false,
 }: {
+	workspaceId: string;
 	compact?: boolean;
 	iconOnly?: boolean;
 }) {
-	const { mode, toggleTheme } = useOsTheme();
+	const { mode, toggle } = useWorkspaceGadgetTheme(workspaceId);
 	return (
 		<AppThemeButton
 			mode={mode}
-			onToggle={toggleTheme}
+			onToggle={toggle}
 			compact={compact}
 			iconOnly={iconOnly}
 		/>

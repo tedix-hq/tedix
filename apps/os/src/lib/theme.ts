@@ -22,6 +22,7 @@ export type OsThemeMode = "light" | "dark";
 
 export const OS_THEME_STORAGE_KEY = "tedix-os-theme";
 export const OS_GUEST_THEME_STORAGE_KEY = "tedix.os.guest.theme.v1";
+export const OS_GADGET_THEME_STORAGE_PREFIX = "tedix.os.gadget.theme.v1:";
 
 const CYCLE: Record<OsThemePreference, OsThemePreference> = {
 	system: "light",
@@ -207,7 +208,10 @@ export function followDeviceTheme(): () => void {
 	};
 	apply();
 	media.addEventListener("change", apply);
-	return () => media.removeEventListener("change", apply);
+	return () => {
+		media.removeEventListener("change", apply);
+		applyResolvedMode(resolveThemeMode(currentPreference));
+	};
 }
 
 /** Theme control hook for shared/visitor pages without touching member preferences. */
@@ -223,6 +227,101 @@ export function useGuestTheme() {
 		);
 	}, []);
 	return { mode, setMode: setGuestThemeOverride, toggle } as const;
+}
+
+const gadgetListeners = new Set<() => void>();
+const gadgetOverrides = new Map<string, OsThemeMode | null>();
+
+function readStoredGadgetOverride(workspaceId: string): OsThemeMode | null {
+	if (
+		!workspaceId ||
+		typeof localStorage === "undefined" ||
+		localStorage === null
+	)
+		return null;
+	try {
+		const stored = localStorage.getItem(
+			`${OS_GADGET_THEME_STORAGE_PREFIX}${workspaceId}`,
+		);
+		return stored === "light" || stored === "dark" ? stored : null;
+	} catch {
+		return null;
+	}
+}
+
+export function getWorkspaceGadgetThemeOverride(
+	workspaceId: string,
+): OsThemeMode | null {
+	if (!workspaceId) return null;
+	if (!gadgetOverrides.has(workspaceId)) {
+		gadgetOverrides.set(workspaceId, readStoredGadgetOverride(workspaceId));
+	}
+	return gadgetOverrides.get(workspaceId) ?? null;
+}
+
+export function resolveWorkspaceGadgetThemeMode(
+	workspaceId: string,
+): OsThemeMode {
+	return (
+		getWorkspaceGadgetThemeOverride(workspaceId) ??
+		resolveThemeMode(currentPreference)
+	);
+}
+
+function subscribeGadget(listener: () => void) {
+	gadgetListeners.add(listener);
+	listeners.add(listener);
+	return () => {
+		gadgetListeners.delete(listener);
+		listeners.delete(listener);
+	};
+}
+
+export function setWorkspaceGadgetThemeOverride(
+	workspaceId: string,
+	mode: OsThemeMode | null,
+): void {
+	if (!workspaceId) return;
+	gadgetOverrides.set(workspaceId, mode);
+	if (typeof localStorage !== "undefined" && localStorage !== null) {
+		try {
+			const key = `${OS_GADGET_THEME_STORAGE_PREFIX}${workspaceId}`;
+			if (mode === null) localStorage.removeItem(key);
+			else localStorage.setItem(key, mode);
+		} catch {
+			/* Storage may be unavailable in restricted contexts. */
+		}
+	}
+	for (const listener of gadgetListeners) listener();
+}
+
+/**
+ * Light/dark toggle scoped to a workspace's gadgets (runtime apps and MCP
+ * widgets) so switching a gadget's appearance never flips the Tedix OS shell.
+ */
+export function useWorkspaceGadgetTheme(workspaceId: string) {
+	const getMode = useCallback(
+		() => resolveWorkspaceGadgetThemeMode(workspaceId),
+		[workspaceId],
+	);
+	const mode = useSyncExternalStore(
+		subscribeGadget,
+		getMode,
+		() => "light" as const,
+	);
+	const toggle = useCallback(() => {
+		const next =
+			resolveWorkspaceGadgetThemeMode(workspaceId) === "dark"
+				? "light"
+				: "dark";
+		setWorkspaceGadgetThemeOverride(workspaceId, next);
+	}, [workspaceId]);
+	const setMode = useCallback(
+		(next: OsThemeMode | null) =>
+			setWorkspaceGadgetThemeOverride(workspaceId, next),
+		[workspaceId],
+	);
+	return { mode, setMode, toggle } as const;
 }
 
 /** Theme preference hook for chrome controls. */

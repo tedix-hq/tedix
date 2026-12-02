@@ -367,6 +367,60 @@ export function setOrganizationTheme(theme: OrganizationOsTheme | null): void {
 	applyOrganizationTheme(mode);
 }
 
+/**
+ * Resolves the active or cached organization theme variables for `mode` without
+ * mutating `document.documentElement`, so a workspace gadget can preview light
+ * or dark independently of the Tedix OS shell.
+ */
+export function organizationThemeVariablesForMode(mode: OsThemeMode): {
+	variables: Record<string, string>;
+	colorScheme: "light" | "dark";
+} | null {
+	if (activeTheme) {
+		const palette = activeTheme[mode];
+		return {
+			variables: organizationThemeVariables(palette, activeTheme, {
+				highContrast: highContrastEnabled(),
+			}),
+			colorScheme: paletteIsDark(palette) ? "dark" : "light",
+		};
+	}
+	if (
+		typeof localStorage === "undefined" ||
+		typeof document === "undefined" ||
+		document.documentElement.dataset.tenantTheme !== "custom"
+	)
+		return null;
+	try {
+		const raw = localStorage.getItem(OS_ORGANIZATION_THEME_CACHE_KEY);
+		if (!raw) return null;
+		const cache = JSON.parse(raw) as {
+			version?: unknown;
+			light?: {
+				variables?: Record<string, unknown>;
+				colorScheme?: unknown;
+			};
+			dark?: {
+				variables?: Record<string, unknown>;
+				colorScheme?: unknown;
+			};
+		};
+		const cached = cache.version === CACHE_VERSION ? cache[mode] : undefined;
+		if (!cached?.variables) return null;
+		const variables: Record<string, string> = {};
+		for (const property of THEME_PROPERTIES) {
+			const value = cached.variables[property];
+			if (typeof value === "string") variables[property] = value;
+		}
+		return {
+			variables,
+			colorScheme: cached.colorScheme === "dark" ? "dark" : "light",
+		};
+	} catch {
+		return null;
+	}
+}
+
 /** Restores the last server-validated compiled profile before React mounts. */
 export function hydrateCachedOrganizationTheme(mode: OsThemeMode): void {
 	if (typeof localStorage === "undefined" || typeof document === "undefined")

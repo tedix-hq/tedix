@@ -58,6 +58,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
+import { type OsThemeMode, useWorkspaceGadgetTheme } from "@/lib/theme";
 import {
 	AppRuntimeErrorBar,
 	appErrorsMessage,
@@ -170,6 +171,7 @@ export function AppRuntimePreview({
 	revision,
 	layout = "fill",
 	translation,
+	colorMode,
 	renderWork,
 }: {
 	workspaceId: string;
@@ -177,6 +179,7 @@ export function AppRuntimePreview({
 	revision: OsGadgetRevision;
 	layout?: "content" | "fill";
 	translation?: AppRuntimeTranslationChannel;
+	colorMode?: OsThemeMode;
 	renderWork?: (manifest: OsGadgetManifest) => ReactNode;
 }) {
 	const code = useQuery(
@@ -249,6 +252,7 @@ export function AppRuntimePreview({
 			callServer={callServer}
 			layout={layout}
 			translation={translation}
+			colorMode={colorMode}
 		/>
 	);
 }
@@ -365,6 +369,7 @@ export function AppRuntimeSandbox({
 	title = gadget.name,
 	layout = "fill",
 	translation,
+	colorMode,
 	renderWork,
 }: {
 	workspaceId: string;
@@ -382,8 +387,11 @@ export function AppRuntimeSandbox({
 	title?: string;
 	layout?: "content" | "fill";
 	translation?: AppRuntimeTranslationChannel;
+	colorMode?: OsThemeMode;
 	renderWork?: (manifest: OsGadgetManifest) => ReactNode;
 }) {
+	const { mode: workspaceGadgetMode } = useWorkspaceGadgetTheme(workspaceId);
+	const effectiveColorMode = colorMode ?? workspaceGadgetMode;
 	const queryClient = useQueryClient();
 	const resources = useQuery(workspaceResourcesQueryOptions(workspaceId));
 	const appDrafts = useAppRuntimeDrafts();
@@ -958,6 +966,7 @@ export function AppRuntimeSandbox({
 				) : undefined
 			}
 			translation={translation}
+			colorMode={effectiveColorMode}
 			outputRevisions={outputRevisions}
 			onError={officeEditor ? undefined : onAppError}
 		/>

@@ -158,6 +158,10 @@
 	--viewport-tedix-height: 100dvh;
 	--viewport-tedix-top: 0px;
 	--viewport-tedix-bottom: 0px;
+}
+
+:root,
+[data-mode="light"] {
 	/*
  * Light surface ladder: the shell tones recede below the canvas
 	 * (canvas > elevated > recessed) while real surfaces lift to white.
@@ -190,7 +194,8 @@
 	--accent-bluetron: #2a6dfb;
 }
 
-.dark {
+.dark,
+[data-mode="dark"] {
 	/*
 	 * Dark surface ladder:
 	 * canvas 0.10 / elevated 0.12 / recessed 0.15 / base 0.17 / control 0.205 /
@@ -1184,7 +1189,8 @@ a {
  * override was written `:root[data-contrast="high"] .dark` — a descendant
  * selector that can never match, because `.dark` is set on <html> itself.
  */
-:root[data-contrast="high"] {
+:root[data-contrast="high"],
+[data-contrast="high"][data-mode] {
 	--border: color-mix(in oklch, var(--foreground) 34%, var(--background));
 	--input: color-mix(in oklch, var(--foreground) 45%, var(--background));
 	--muted-foreground: color-mix(

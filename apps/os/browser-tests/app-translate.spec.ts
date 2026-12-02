@@ -115,16 +115,22 @@ try {
 		const width = 1280;
 		const { context, page } = await open("de-DE", width, appPath);
 		await roundTrip(page, `${width}-signed-in`);
+		assert.equal(
+			await page.locator(".canvas-workspace-actions [data-app-theme]").count(),
+			0,
+		);
 		const themeButton = page.locator(
-			".canvas-workspace-actions [data-app-theme]",
+			".canvas-document-actions [data-app-theme]",
 		);
 		assert.equal(await themeButton.getAttribute("data-app-theme"), "light");
 		await themeButton.click();
-		await page.locator('html[data-mode="dark"]').waitFor();
 		await app(page).locator('html[data-mode="dark"]').waitFor();
+		assert.equal(await themeButton.getAttribute("data-app-theme"), "dark");
+		assert.equal(await page.locator("html").getAttribute("data-mode"), "light");
 		await themeButton.click();
-		await page.locator('html[data-mode="light"]').waitFor();
 		await app(page).locator('html[data-mode="light"]').waitFor();
+		assert.equal(await themeButton.getAttribute("data-app-theme"), "light");
+		assert.equal(await page.locator("html").getAttribute("data-mode"), "light");
 		await context.close();
 	}
 	{

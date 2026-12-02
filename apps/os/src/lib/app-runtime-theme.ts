@@ -1,3 +1,5 @@
+import { organizationThemeVariablesForMode } from "@/lib/organization-theme";
+
 /**
  * The look an app inherits from Tedix OS. The app runs in a sandboxed frame
  * that cannot read the OS stylesheet, so the host resolves a fixed list of
@@ -43,16 +45,41 @@ function safeValue(value: string): string {
 	return value.replace(/[;{}<>\\]/g, "").trim();
 }
 
-/** Read the current OS look from the page. */
+/**
+ * Read the look an app frame receives. When `modeOverride` differs from the OS
+ * shell's current mode, tokens are resolved inside a temporary scoped element
+ * so the Tedix OS shell itself never changes mode.
+ */
 export function readAppRuntimeTheme(
 	root: HTMLElement = document.documentElement,
+	modeOverride?: "light" | "dark",
 ): AppRuntimeTheme {
-	const style = getComputedStyle(root);
+	const rootMode =
+		root.dataset.mode === "dark" || root.classList.contains("dark")
+			? "dark"
+			: "light";
+	const mode = modeOverride ?? rootMode;
+	const scope = mode === rootMode ? root : document.createElement("div");
+	if (scope !== root) {
+		scope.style.display = "none";
+		scope.dataset.theme = root.dataset.theme ?? "tedix";
+		scope.dataset.mode = mode;
+		if (root.dataset.contrast) scope.dataset.contrast = root.dataset.contrast;
+		if (mode === "dark") scope.classList.add("dark");
+		const tenant = organizationThemeVariablesForMode(mode);
+		if (tenant) {
+			for (const [property, value] of Object.entries(tenant.variables))
+				scope.style.setProperty(property, value);
+			scope.style.setProperty("color-scheme", tenant.colorScheme);
+		}
+		root.append(scope);
+	}
+	const style = getComputedStyle(scope);
 	const tokens: Record<string, string> = {};
 	// A probe resolves var(), color-mix() and light-dark() to one plain color.
 	const probe = document.createElement("span");
 	probe.style.display = "none";
-	root.append(probe);
+	scope.append(probe);
 	for (const [name, source] of COLOR_TOKENS) {
 		if (!style.getPropertyValue(source).trim()) continue;
 		probe.style.color = "";
@@ -65,11 +92,9 @@ export function readAppRuntimeTheme(
 		const value = safeValue(style.getPropertyValue(source));
 		if (value) tokens[name] = value;
 	}
+	if (scope !== root) scope.remove();
 	return {
-		mode:
-			root.dataset.mode === "dark" || root.classList.contains("dark")
-				? "dark"
-				: "light",
+		mode,
 		reducedMotion: root.dataset.motion === "reduced",
 		tokens,
 	};

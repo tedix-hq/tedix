@@ -42,6 +42,8 @@ export interface AppRuntimeFrameProps {
 	overlay?: ReactNode;
 	/** The host's Translate, wired to the app document once it is ready. */
 	translation?: AppRuntimeTranslationChannel;
+	/** Light/dark mode scoped to this gadget frame, independent of the OS shell. */
+	colorMode?: "light" | "dark";
 	outputRevisions?: readonly AppRuntimeOutputRevision[];
 	/** An uncaught error, unhandled rejection or `console.error` in the app. */
 	onError?: (error: AppRuntimeError) => void;
@@ -82,6 +84,7 @@ export function AppRuntimeFrame({
 	loadingContent,
 	overlay,
 	translation,
+	colorMode,
 	outputRevisions = [],
 	onError,
 }: AppRuntimeFrameProps) {
@@ -90,10 +93,18 @@ export function AppRuntimeFrame({
 		html,
 		onCall,
 		translation,
+		colorMode,
 		outputRevisions,
 		onError,
 	});
-	latest.current = { html, onCall, translation, outputRevisions, onError };
+	latest.current = {
+		html,
+		onCall,
+		translation,
+		colorMode,
+		outputRevisions,
+		onError,
+	};
 	const outputRevisionKey = JSON.stringify(outputRevisions);
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 	const [attempt, setAttempt] = useState(0);
@@ -152,7 +163,10 @@ export function AppRuntimeFrame({
 					params: {
 						html: withAppRuntimeTheme(
 							latest.current.html,
-							readAppRuntimeTheme(),
+							readAppRuntimeTheme(
+								document.documentElement,
+								latest.current.colorMode,
+							),
 						),
 						csp: APP_CSP,
 					},
@@ -390,8 +404,8 @@ export function AppRuntimeFrame({
 	// restyles the running app without reloading it.
 	useEffect(() => {
 		if (state !== "ready") return;
-		return watchAppRuntimeTheme(() => {
-			const theme = readAppRuntimeTheme();
+		const syncTheme = () => {
+			const theme = readAppRuntimeTheme(document.documentElement, colorMode);
 			container.current?.querySelector("iframe")?.contentWindow?.postMessage(
 				{
 					jsonrpc: "2.0",
@@ -400,8 +414,10 @@ export function AppRuntimeFrame({
 				},
 				window.location.origin,
 			);
-		});
-	}, [state]);
+		};
+		syncTheme();
+		return watchAppRuntimeTheme(syncTheme);
+	}, [colorMode, state]);
 
 	// A new revision replaces the running document in place.
 	useEffect(() => {
@@ -413,7 +429,13 @@ export function AppRuntimeFrame({
 				jsonrpc: "2.0",
 				method: RESOURCE_READY,
 				params: {
-					html: withAppRuntimeTheme(html, readAppRuntimeTheme()),
+					html: withAppRuntimeTheme(
+						html,
+						readAppRuntimeTheme(
+							document.documentElement,
+							latest.current.colorMode,
+						),
+					),
 					csp: APP_CSP,
 				},
 			},

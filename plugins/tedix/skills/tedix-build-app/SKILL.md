@@ -126,9 +126,9 @@ ambient Cloudflare bindings, credentials or arbitrary host tools are available.
 ## Look and feel
 
 The frame sets `--tedix-*` CSS variables on `:root` and updates them live
-when the person switches light/dark, the organization changes its colours, or
-reduced motion turns on. It also sets `color-scheme`. Style only with these,
-so the app matches Tedix OS in both modes:
+when the person toggles the gadget's light/dark mode, switches OS appearance,
+changes organization colours, or turns reduced motion on. It also sets
+`color-scheme`. Style only with these, so the app matches both modes:
 
 | Variable                                               | Use it for                           |
 | ------------------------------------------------------ | ------------------------------------ |
