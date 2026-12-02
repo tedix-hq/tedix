@@ -135,6 +135,24 @@ async function setHash(page: Page, id: string, phone: boolean) {
 	await currentIs(page, id, phone);
 }
 
+async function atTarget(page: Page, id: string) {
+	await page.waitForFunction(
+		({ selector, id }) => {
+			const rail = document.querySelector(selector)!;
+			const root = rail.closest<HTMLElement>('[data-slot="page"]')!;
+			const target = document.getElementById(id)!;
+			const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+			const remaining = root.scrollHeight - root.clientHeight - root.scrollTop;
+			const delta =
+				target.getBoundingClientRect().top - root.getBoundingClientRect().top;
+			return (
+				root.scrollTop > 0 && (Math.abs(delta - margin) <= 3 || remaining <= 12)
+			);
+		},
+		{ selector: railSelector, id },
+	);
+}
+
 async function assertRail(page: Page, phone: boolean) {
 	const state = await geometry(page);
 	if (phone) {
@@ -230,6 +248,7 @@ async function keyboardRail(page: Page) {
 	await page.keyboard.press("Enter");
 	await page.waitForURL((url) => url.hash === `#${lastId}`);
 	await currentIs(page, lastId!, true);
+	await atTarget(page, lastId!);
 }
 
 /**
@@ -285,6 +304,24 @@ export async function runSettingsAnchor(
 			let readStarted = false;
 			let readFinished = false;
 			const heldRead = Promise.withResolvers<{ error: unknown } | undefined>();
+			const waitForHeldRead = async () => {
+				let readinessDeadline: ReturnType<typeof setTimeout> | undefined;
+				try {
+					const heldReadError = await Promise.race([
+						heldRead.promise,
+						new Promise<never>((_, reject) => {
+							readinessDeadline = setTimeout(
+								() =>
+									reject(new Error("Held settings chunk read did not start")),
+								pageTimeoutMs,
+							);
+						}),
+					]);
+					if (heldReadError) throw heldReadError.error;
+				} finally {
+					clearTimeout(readinessDeadline);
+				}
+			};
 			// Loader-prefetched API reads block the rail mount. Delay the real
 			// lazy section's local GET instead, preserving its Suspense boundary.
 			await page.route("**/*", async (route) => {
@@ -298,12 +335,13 @@ export async function runSettingsAnchor(
 					return route.fulfill({ response, json: body });
 				}
 				if (
-					settingsPages &&
-					url.pathname.endsWith("/team_.$tediId.settings.tsx") &&
-					url.searchParams.get("tsr-split") === "component"
+					(!settingsPages &&
+						url.pathname.endsWith("/organization-danger-zone.tsx")) ||
+					(settingsPages &&
+						url.pathname.endsWith("/team_.$tediId.settings.tsx") &&
+						url.searchParams.get("tsr-split") === "component")
 				) {
 					const response = await route.fetch().catch((error: unknown) => {
-						if (!settingsPages) throw error;
 						heldRead.resolve({ error });
 						return null;
 					});
@@ -343,24 +381,7 @@ export async function runSettingsAnchor(
 							await page
 								.locator('.route-content .tedis-page [aria-busy="true"]')
 								.waitFor();
-							let readinessDeadline: ReturnType<typeof setTimeout> | undefined;
-							try {
-								const heldReadError = await Promise.race([
-									heldRead.promise,
-									new Promise<never>((_, reject) => {
-										readinessDeadline = setTimeout(
-											() =>
-												reject(
-													new Error("Held settings chunk read did not start"),
-												),
-											pageTimeoutMs,
-										);
-									}),
-								]);
-								if (heldReadError) throw heldReadError.error;
-							} finally {
-								clearTimeout(readinessDeadline);
-							}
+							await waitForHeldRead();
 							assert(readStarted && !readFinished);
 							assert.equal(
 								await page.locator('.route-content [data-slot="page"]').count(),
@@ -518,18 +539,28 @@ export async function runSettingsAnchor(
 						})
 						.waitFor();
 					await page.getByText("Plan features", { exact: true }).waitFor();
-					await page.locator("#organization-danger").waitFor();
+					await waitForHeldRead();
+					assert(readStarted && !readFinished);
 					await page.evaluate(() => document.fonts.ready);
+					// Every rail link must have a mounted anchor target even while a lazy
+					// section chunk (such as DangerZone) is still suspended.
+					const pending = await assertRail(page, phone);
+					release();
+					await page.getByText("Danger zone", { exact: true }).waitFor();
 					const state = await assertRail(page, phone);
 					assert.equal(state.theme, theme);
 					assert.equal(state.windowY, 0, JSON.stringify(state));
-					results.push({ name, initial: state });
+					results.push({ name, pending, initial: state });
 					await setHash(page, "organization-appearance", phone);
+					await atTarget(page, "organization-appearance");
 					await setHash(page, "organization-billing", phone);
+					await atTarget(page, "organization-billing");
 					await page.goBack();
 					await currentIs(page, "organization-appearance", phone);
+					await atTarget(page, "organization-appearance");
 					await page.goForward();
 					await currentIs(page, "organization-billing", phone);
+					await atTarget(page, "organization-billing");
 					if (phone) {
 						await keyboardRail(page);
 					} else {
@@ -539,6 +570,12 @@ export async function runSettingsAnchor(
 							)
 							.click();
 						await currentIs(page, "organization-authentication", false);
+						await atTarget(page, "organization-authentication");
+						await page
+							.locator(`${tocItemSelector}[href="#organization-danger"]`)
+							.click();
+						await currentIs(page, "organization-danger", false);
+						await atTarget(page, "organization-danger");
 					}
 					// Wait for Kumo's 150ms click-pin settle window before scrolling back to top.
 					await page.waitForTimeout(250);

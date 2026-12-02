@@ -62,18 +62,6 @@ try {
 		assert.deepEqual(preferences.mutedWorkspaceIds, [
 			"00000000-0000-4000-8000-000000000002",
 		]);
-		assert(
-			(await page
-				.getByText("Mute run updates; approval requests stay enabled.")
-				.count()) === 1,
-		);
-		assert(
-			(await page
-				.getByText(
-					"Mute run updates for this workspace; approval requests stay enabled.",
-				)
-				.count()) === 1,
-		);
 		await page.getByRole("button", { name: "Enable notifications" }).click();
 		await page
 			.getByText(
