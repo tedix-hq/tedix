@@ -81,6 +81,7 @@ describe("TenantStore", () => {
 			"20261126220924_happy_sandman",
 			"20261130180714_magical_menace",
 			"20261130200328_condemned_sharon_ventura",
+			"20261201185503_lush_wendigo",
 		]);
 		// A second call is served by the same object and keeps its identity.
 		const again = await tenantStoreStub(
