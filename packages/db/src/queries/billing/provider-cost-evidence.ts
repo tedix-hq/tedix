@@ -58,7 +58,7 @@ function pgCast(sqlType: string | null | undefined): string | null {
 	}
 }
 
-/** Postgres `::type` cast as a literal fragment; the raw-SQL ratchet counts sql.raw. */
+/** Postgres `::type` cast as a literal fragment. */
 function castTo(
 	read: ReturnType<typeof sql>,
 	type: string,

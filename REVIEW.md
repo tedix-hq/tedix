@@ -43,7 +43,7 @@ reading; `apps/api/AGENTS.md` marks contract-first as advisory.
 
 ## Do not flag
 
-- Formatting. `bun run format:check` owns it.
+- Formatting. No gate checks it; `bun run format <files>` fixes it forward.
 - Router length or bundle size. `apps/api/AGENTS.md` sets no ceilings.
 - A Drizzle import or raw D1 SQL in a file listed in
   `scripts/db-access-exceptions.json`. The list records why.

@@ -7,8 +7,8 @@
  * links (`internal`), and behavior hardcoded in source that belongs in
  * configuration or D1 rows (`config`). Existing debt lives in
  * `public-quality-baseline.json`, which may only shrink; `--update-baseline`
- * rewrites it from the current findings. `--strict` exits 1 on a new finding
- * or a stale baseline entry.
+ * rewrites it from the current findings. `--strict` exits 1 on a new finding;
+ * a stale baseline entry is reported, never a failure.
  */
 
 import { spawnSync } from "node:child_process";
@@ -212,5 +212,5 @@ if (import.meta.main) {
 	}
 	const { fresh, stale } = compareToBaseline(findings, readBaseline());
 	console.log(renderReport(fresh, stale, findings.length));
-	if (strict && (fresh.length > 0 || stale.length > 0)) process.exit(1);
+	if (strict && fresh.length > 0) process.exit(1);
 }

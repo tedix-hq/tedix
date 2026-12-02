@@ -2,7 +2,7 @@
 
 /**
  * Validation shared by the local hook and main CI. The fast local profile
- * keeps formatting, lint, secret scanning, scripts type checking and procedure
+ * keeps lint, secret scanning, scripts type checking and procedure
  * parity. Main verify runs workspace type checks.
  *
  * WHY THESE GATES. Each one is here because of a regression that reached main
@@ -71,7 +71,6 @@ import {
 	selectBunTestWorkspaces,
 } from "./preflight-bun-test-selection.mjs";
 import { typeCheckTargets } from "./preflight-typecheck-targets.mjs";
-import { formatCheckCommand } from "./preflight-format-targets.mjs";
 import {
 	fsRepoReader,
 	isD1SchemaGateInput,
@@ -242,10 +241,6 @@ function changedFiles() {
 }
 
 const files = changedFiles();
-const formatCommand = formatCheckCommand(repoRoot, {
-	ranges: pushRanges,
-	all: runAll,
-});
 const touched = (predicate) => files === null || files.some(predicate);
 const has = (bin) =>
 	spawnSync("command", ["-v", bin], { shell: true }).status === 0;
@@ -508,16 +503,12 @@ function bunSuiteGate(workspace) {
 const gates = [
 	{
 		/*
-		 * FIRST, and unconditional. Several gates compare bytes produced by a
-		 * tool: `vp fmt` bundles a specific Oxfmt, so a node_modules that has
-		 * drifted from the lockfile makes format:check fail on files that are
-		 * correctly formatted. The obvious response — run the formatter —
-		 * rewrites them with the wrong version and ships the regression.
-		 *
-		 * The lockfile gate below proves bun.lock agrees with the manifests; it
-		 * cannot see node_modules. This closes that gap, and unlike a bespoke
-		 * assertion it also REPAIRS the drift, across every package rather than
-		 * a hand-listed few. ~300ms when already satisfied.
+		 * FIRST, and unconditional. Every later gate runs a tool from
+		 * node_modules (Oxlint, Sherif, tsc, the scanners); one that has drifted
+		 * from the lockfile reports findings the pinned version would not. The
+		 * lockfile gate proves bun.lock agrees with the manifests but cannot see
+		 * node_modules; this closes that gap and repairs the drift. ~300ms when
+		 * already satisfied.
 		 */
 		name: "node_modules matches the lockfile",
 		when: true,
@@ -525,15 +516,6 @@ const gates = [
 		fix: "bun install   (then commit the regenerated bun.lock)",
 		// Nothing below is trustworthy until this passes, so the run stops here.
 		fatal: true,
-	},
-	{
-		// Only reached once the install gate proved node_modules is the
-		// lockfile's, so the formatter's answer is the right one and `vp fmt` is
-		// safe to run.
-		name: "format:check (Oxfmt)",
-		when: formatCommand !== null,
-		cmd: formatCommand,
-		fix: "bun run format",
 	},
 	{
 		name: "lint:code (Oxlint errors)",

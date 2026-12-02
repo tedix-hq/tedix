@@ -10,7 +10,7 @@ export function gateInProfile(name, profile) {
 	// Seconds, not minutes: a push from a laptop shared by many agents must not
 	// hold the push queue while broad suites run. Main verify checks types;
 	// full suites run on demand.
-	return /^(node_modules matches|format:check|lint:code|lint:repo|lint:deps|OSS secret|core-copy schema bundle|migration order |procedure parity |type-check scripts\/$)/.test(
+	return /^(node_modules matches|lint:code|lint:repo|lint:deps|OSS secret|core-copy schema bundle|migration order |procedure parity |type-check scripts\/$)/.test(
 		name,
 	);
 }

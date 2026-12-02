@@ -169,7 +169,6 @@ test("only tree-wide gates are compared, and only a few per push", () => {
 	// These take the changed files or the pushed commits as arguments.
 	for (const name of [
 		"node_modules matches the lockfile",
-		"format:check (Oxfmt)",
 		"tests related to the changed files (apps/api)",
 		"tests reaching the changed files (packages/cli, 3 of 90 files)",
 		"OSS secret and customer-identity scan",

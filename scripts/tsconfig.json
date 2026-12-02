@@ -57,7 +57,6 @@
 		"ci/notify-repository-observer.test.ts",
 		"ci/preflight-bun-test-selection.test.ts",
 		"ci/preflight-db-targets.test.ts",
-		"ci/preflight-format-targets.test.ts",
 		"ci/preflight-gates.test.ts",
 		"ci/preflight-profiles.test.ts",
 		"ci/preflight-test-targets.test.ts",

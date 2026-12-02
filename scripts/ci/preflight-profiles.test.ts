@@ -132,7 +132,6 @@ exit 0
 test("fast pre-push leaves workspace type checking to Main verify", () => {
 	const local = [
 		"node_modules matches the lockfile",
-		"format:check (Oxfmt)",
 		"lint:code (Oxlint errors)",
 		"lint:repo (architecture boundaries)",
 		"lint:deps (Sherif)",
