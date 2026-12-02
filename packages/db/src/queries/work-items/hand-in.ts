@@ -1,3 +1,5 @@
+import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
+import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import type { BatchItem } from "drizzle-orm/batch";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import {
@@ -38,6 +40,42 @@ import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
 import { getOrganizationWorkCheckMode } from "../organizations";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { HandInReview } from "./review-level";
+
+/** Human-reserved classes whose Work only the owner may complete. */
+const OWNER_COMPLETION_CLASSES = new Set([
+	"credentials",
+	"money",
+	"external_message",
+]);
+
+/** Accepted billing, credential, payment or messaging actions stay owner-only. */
+export function ownerOnlyCompletionProblem(item: WorkItem): string | undefined {
+	// The accepted outcome defines the action; descriptions can contain past incidents.
+	const completionScope =
+		item.acceptanceContract?.doneLooksLike?.trim() || item.description || "";
+	const scope = withoutNegatedClauses(`${item.title}\n${completionScope}`);
+	// In coding closeout, a UI edit or description of what users see can name
+	// the consent interface. Leave other clauses for the shared action matcher.
+	const actionScope =
+		item.workKind === "coding"
+			? scope
+					.replace(
+						/^([ \t]*(?:simplify|redesign|restyle|reword)[ \t]+(?:the[ \t]+)?(?:[\w-]+[ \t]+)?OAuth)[ \t]+consent(?=[ \t]+(?:screen|page|UI)(?:[ \t]+with[ \t]+[\w-]+)?[ \t]*$)/gim,
+						"$1",
+					)
+					.replace(
+						/^([ \t]*In[ \t]+(?:[\w-]+[ \t]+){0,4}inbound[ \t]+OAuth)[ \t]+consent(?=,[ \t]+users can\b)/gim,
+						"$1",
+					)
+			: scope;
+	const reserved = humanReservedActionClasses(actionScope);
+	if (
+		/\bbilling\b/i.test(scope) ||
+		reserved.some((id) => OWNER_COMPLETION_CLASSES.has(id))
+	)
+		return "The accepted action requires the Work owner to complete it.";
+	return undefined;
+}
 
 const policyOrder: readonly WorkItemReviewPolicy[] = [
 	"none",
@@ -1023,6 +1061,7 @@ export async function buildHandInStatements(
 		/** The level chosen from the result, with its one-line reason. */
 		review?: HandInReview;
 		checkMode: "off" | "observe" | "enforce";
+		ownerCompletionAuthorized?: boolean;
 	},
 ) {
 	const { item, attempt, outcome, at, winner, checkMode } = params;
@@ -1085,9 +1124,15 @@ export async function buildHandInStatements(
 	) {
 		// A review step is never itself reviewed.
 		const policy = check || reviewOf ? "none" : workReviewPolicy(item);
-		const observeCheck = policy === "check" && checkMode === "observe";
-		const completes =
+		const wouldComplete =
 			policy === "none" || (policy === "check" && checkMode !== "enforce");
+		const ownerCloseout =
+			wouldComplete && !check && !reviewOf && !params.ownerCompletionAuthorized
+				? ownerOnlyCompletionProblem(item)
+				: undefined;
+		const completes = wouldComplete && !ownerCloseout;
+		const observeCheck =
+			completes && policy === "check" && checkMode === "observe";
 		const verification =
 			completes && outcome === "succeeded"
 				? settlementVerification(
@@ -1096,7 +1141,8 @@ export async function buildHandInStatements(
 					)
 				: settlementVerification(undefined);
 		const needsCheck =
-			(policy === "check" && checkMode !== "off") || policy === "review";
+			!ownerCloseout &&
+			((policy === "check" && checkMode !== "off") || policy === "review");
 		const stepId = needsCheck ? crypto.randomUUID() : null;
 		const reviewerId =
 			policy === "approval"
@@ -1116,10 +1162,10 @@ export async function buildHandInStatements(
 				.update(items)
 				.set({
 					reviewPolicy: policy,
-					handedInAt: at,
-					handedInAttemptId: attempt.id,
+					handedInAt: ownerCloseout ? null : at,
+					handedInAttemptId: ownerCloseout ? null : attempt.id,
 					reviewWorkItemId: completes ? null : stepId,
-					reviewDueAt: completes ? null : reviewDue(at),
+					reviewDueAt: completes || ownerCloseout ? null : reviewDue(at),
 					reviewerType: reviewerId ? "user" : null,
 					reviewerId,
 					disposition: completes ? "completed" : "accepted",
@@ -1147,9 +1193,16 @@ export async function buildHandInStatements(
 				item,
 				attempt,
 				at,
-				event: completes ? "work.completed" : "work.handed_in",
-				after: sql`handed_in_attempt_id = ${attempt.id}`,
+				event: ownerCloseout
+					? "work.completion_required"
+					: completes
+						? "work.completed"
+						: "work.handed_in",
+				after: ownerCloseout
+					? winner
+					: sql`handed_in_attempt_id = ${attempt.id}`,
 				payload: {
+					...(ownerCloseout ? { reason: ownerCloseout } : {}),
 					reviewPolicy: policy,
 					reviewWorkItemId: stepId,
 					...(verdict ? { verdict: verdict.verdict } : {}),
@@ -1278,6 +1331,9 @@ export async function buildHandInStatements(
 		];
 
 	const finished = check && reviewPassed;
+	const ownerCloseout = finished
+		? ownerOnlyCompletionProblem(parent)
+		: undefined;
 	const round = parent.reviewRound + (check && reviewFailed ? 1 : 0);
 	// The last allowed failed check asks the maker to rethink instead of
 	// patching again; a failed check after that rethink waits on the owner.
@@ -1506,8 +1562,9 @@ export async function buildHandInStatements(
 				reviewRound: round,
 				reviewWorkItemId: stepId,
 				reviewDueAt: finished ? null : reviewDue(at),
-				disposition: finished ? "completed" : "accepted",
-				completedAt: finished ? at : null,
+				disposition: finished && !ownerCloseout ? "completed" : "accepted",
+				completedAt: finished && !ownerCloseout ? at : null,
+				...(ownerCloseout ? { handedInAt: null, handedInAttemptId: null } : {}),
 				...(lastVerdict
 					? {
 							metadata: {
@@ -1527,6 +1584,8 @@ export async function buildHandInStatements(
 					eq(items.id, parent.id),
 					eq(items.reviewWorkItemId, item.id),
 					eq(items.disposition, "accepted"),
+					// Completion permission was evaluated against this revision.
+					finished ? eq(items.version, parent.version) : undefined,
 					winner,
 				),
 			),
@@ -1536,13 +1595,16 @@ export async function buildHandInStatements(
 			item: parent,
 			attempt,
 			at,
-			event: finished
-				? "work.completed"
-				: check
-					? "work.review_failed"
-					: "work.review_queued",
+			event: ownerCloseout
+				? "work.completion_required"
+				: finished
+					? "work.completed"
+					: check
+						? "work.review_failed"
+						: "work.review_queued",
 			after: winner,
 			payload: {
+				...(ownerCloseout ? { reason: ownerCloseout } : {}),
 				reviewWorkItemId: stepId,
 				reviewRound: round,
 				...(lastVerdict

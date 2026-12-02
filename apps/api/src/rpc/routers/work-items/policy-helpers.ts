@@ -26,8 +26,7 @@ import {
 	getWorkAttemptRepositoryAdmission,
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempts";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
-import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
+import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/hand-in";
 import { requireOrgId } from "../../org-scope";
 import {
 	type BaseContext,
@@ -131,13 +130,6 @@ export async function assertOwnerSetLaneExecution(
 		);
 }
 
-/** Human-reserved classes whose Work only the owner may complete. */
-const OWNER_COMPLETION_CLASSES = new Set([
-	"credentials",
-	"money",
-	"external_message",
-]);
-
 /**
  * Whether an external agent may complete this Work Item itself: it is
  * accepted, its latest Attempt is this agent's own (same principal and
@@ -170,35 +162,6 @@ export async function canCompleteOwnSucceededAttempt(
 		!(await ownAttemptCompletionProblem(context, item, latest)) &&
 		(await hasRecoveredCommitCustody(context, latest))
 	);
-}
-
-/** Accepted billing, credential, payment or messaging actions stay owner-only. */
-function ownerOnlyCompletionProblem(item: WorkItem): string | undefined {
-	// The accepted outcome defines the action; descriptions can contain past incidents.
-	const completionScope =
-		item.acceptanceContract?.doneLooksLike?.trim() || item.description || "";
-	const scope = withoutNegatedClauses(`${item.title}\n${completionScope}`);
-	// In coding closeout, a UI edit or description of what users see can name
-	// the consent interface. Leave other clauses for the shared action matcher.
-	const actionScope =
-		item.workKind === "coding"
-			? scope
-					.replace(
-						/^([ \t]*(?:simplify|redesign|restyle|reword)[ \t]+(?:the[ \t]+)?(?:[\w-]+[ \t]+)?OAuth)[ \t]+consent(?=[ \t]+(?:screen|page|UI)(?:[ \t]+with[ \t]+[\w-]+)?[ \t]*$)/gim,
-						"$1",
-					)
-					.replace(
-						/^([ \t]*In[ \t]+(?:[\w-]+[ \t]+){0,4}inbound[ \t]+OAuth)[ \t]+consent(?=,[ \t]+users can\b)/gim,
-						"$1",
-					)
-			: scope;
-	const reserved = humanReservedActionClasses(actionScope);
-	if (
-		/\bbilling\b/i.test(scope) ||
-		reserved.some((id) => OWNER_COMPLETION_CLASSES.has(id))
-	)
-		return "The accepted action requires the Work owner to complete it.";
-	return undefined;
 }
 
 /**

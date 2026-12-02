@@ -276,7 +276,7 @@ describe("structured lane results", () => {
 		])
 			expect(() => parseLaneResult(bad)).toThrow();
 	});
-	it("formats actionable feedback for strict verification declaration failures", () => {
+	it("formats actionable feedback for unsupported result outcomes and fields", () => {
 		const base = {
 			workItemId: wait.workItemId,
 			workVersion: wait.workVersion,
@@ -288,7 +288,7 @@ describe("structured lane results", () => {
 			try {
 				parseLaneResult(`TEDIX_LANE_RESULT ${JSON.stringify(payload)}`);
 			} catch (error) {
-				return formatLaneResultValidationError(error, { verification: true });
+				return formatLaneResultValidationError(error);
 			}
 			throw new Error("Expected strict schema rejection");
 		};
@@ -304,15 +304,12 @@ describe("structured lane results", () => {
 			'Ignored unsupported TEDIX_LANE_RESULT fields ["summary","commits"]',
 			'Ignored unsupported TEDIX_LANE_RESULT fields ["summary","commits"]',
 		]);
-		// 8ad593c1 / 49368507: invalid outcome discriminator
 		expect(
 			capture({
 				...base,
 				outcome: "verified",
 			}),
-		).toContain(
-			'Invalid "outcome" discriminator; for a verify-only Attempt, "outcome" must be "completed", "incomplete", or "landed_unverified".',
-		);
+		).toContain('Invalid "outcome" discriminator; expected');
 	});
 	it("releases only a complete resolving response from the exact human", () => {
 		expect(laneWaitResponse(wait, interaction())).toBe(responseId);

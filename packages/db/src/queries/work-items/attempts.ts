@@ -44,6 +44,7 @@ import {
 import {
 	assertWorkReviewPolicyChange,
 	buildHandInStatements,
+	ownerOnlyCompletionProblem,
 	reviewVerdictOf,
 	isReviewExcludedSession,
 	workReviewPolicy,
@@ -1556,8 +1557,10 @@ export async function settleWorkItemAttempt(
 			handsIn && policy === "check" && params.outcome === "succeeded"
 				? await getOrganizationWorkCheckMode(db, params.orgId)
 				: "enforce";
+		const ownerCompletionAuthorized = completion?.actor.type === "user";
 		const closesWork =
 			completion &&
+			(ownerCompletionAuthorized || !ownerOnlyCompletionProblem(currentWork)) &&
 			(policy === "none" || (policy === "check" && checkMode !== "enforce"));
 		const handIn = await buildHandInStatements(db, {
 			item: handInItem,
@@ -1568,6 +1571,7 @@ export async function settleWorkItemAttempt(
 			summary,
 			review,
 			checkMode,
+			ownerCompletionAuthorized,
 			laneResult: settlementMetadata.laneResult,
 			winner: sql`EXISTS (
 				SELECT 1 FROM work_attempts

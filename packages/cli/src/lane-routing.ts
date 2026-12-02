@@ -488,16 +488,9 @@ export function nearUsageLimit(snapshot: BudgetSnapshot | undefined): boolean {
 		(window) => window.usedPercent !== undefined && window.usedPercent >= 90,
 	);
 }
-/**
- * The "back at" time a status line shows. Inside half a day a clock time
- * alone reads as today; a longer wait needs its date too.
- */
-export function backoffEta(until: number, now = Date.now()): string {
-	const at = new Date(until);
-	const time = at.toISOString().slice(11, 16);
-	if (until - now <= 12 * 60 * 60_000) return `${time} UTC`;
-	const month = at.toLocaleString("en", { month: "short", timeZone: "UTC" });
-	return `${month} ${at.getUTCDate()} ${time} UTC`;
+/** An absolute UTC timestamp stays meaningful in retained logs and comments. */
+export function backoffEta(until: number): string {
+	return new Date(until).toISOString();
 }
 /** Wait until the soonest window reset the tool's last reading reported. */
 function nextWindowReset(

@@ -561,11 +561,9 @@ function fixture({
 				const attempt = {
 					id: isDevin
 						? "88888888-8888-4888-8888-888888888888"
-						: input.metadata?.verificationRound
-							? `fictional-verification-${workItem.version}`
-							: control.uniqueAttempts
-								? `fictional-attempt-${++attemptNumber}`
-								: "fictional-attempt",
+						: control.uniqueAttempts
+							? `fictional-attempt-${++attemptNumber}`
+							: "fictional-attempt",
 					orgId: devinOrgId,
 					workItemId: args[6],
 					executorId: "local-acme",
@@ -667,11 +665,9 @@ function fixture({
 					control.attemptId ??
 						(nativeExecutor === "devin"
 							? "88888888-8888-4888-8888-888888888888"
-							: brief.includes("Verify-only Attempt.")
-								? `fictional-verification-${work.version}`
-								: control.uniqueAttempts
-									? `fictional-attempt-${attemptNumber}`
-									: "fictional-attempt"),
+							: control.uniqueAttempts
+								? `fictional-attempt-${attemptNumber}`
+								: "fictional-attempt"),
 				),
 			);
 			expect(args.slice(args.indexOf("--") + 1)).toEqual(
@@ -736,7 +732,7 @@ function fixture({
 			)
 				expect(brief).toContain("--evidence-kind skill_revision");
 			else expect(brief).not.toContain("--evidence-kind skill_revision");
-			if (!followUp && !repoFree && !brief.includes("Verify-only Attempt.")) {
+			if (!followUp && !repoFree) {
 				// One trailer paragraph with this lane's exact ids, so the pre-push
 				// secret scan accepts the lane's commits.
 				expect(brief).toMatch(
@@ -6027,418 +6023,6 @@ describe("dispatcher admission", () => {
 			},
 		});
 	});
-	it("hands off deployment proof larger than the note limit without losing ancestry", async () => {
-		const f = fixture();
-		f.items.splice(1);
-		const work = f.items[0]!;
-		work.workKind = "coding";
-		const commits = Array.from({ length: 170 }, (_, index) =>
-			index.toString(16).padStart(40, "0"),
-		);
-		f.control.commits = commits;
-		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", unverified: "Live readback remains open" })}`;
-		await f.dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await f.dispatcher.drain();
-		const deployed = "b".repeat(40);
-		f.control.deployments = [
-			{ url: "https://live.example.test/health", sha: deployed },
-		];
-		const dispatcher = f.restart();
-		await dispatcher.tick();
-		expect(f.control.deploymentChecks).toEqual([commits]);
-		const transition = f.events.find(
-			(event) => event.verb === "dispatch-reassign",
-		)!;
-		const plan = transition.input!.laneDispatch as { note: string };
-		expect(plan.note.length).toBeLessThanOrEqual(2000);
-		expect(JSON.parse(plan.note)).toMatchObject({
-			commits: [deployed],
-			deployments: f.control.deployments,
-		});
-		expect(work.version).toBe(3);
-		await dispatcher.tick();
-		await until(() => f.releases.length === 2);
-		expect(f.briefs[1]).toContain("Verify-only Attempt");
-		expect(f.briefs[1]).toContain(deployed);
-		f.releases[1]!();
-		await dispatcher.drain();
-	});
-	it("records an inconclusive deployment reason on Work once and backs off", async () => {
-		const f = fixture();
-		f.items.splice(1);
-		const work = f.items[0]!;
-		work.workKind = "coding";
-		f.control.commits = ["a".repeat(40)];
-		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", unverified: "Live readback remains open" })}`;
-		await f.dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await f.dispatcher.drain();
-		let checks = 0;
-		f.deps.landedDeployments = async () => {
-			checks++;
-			throw new Error(
-				"Deployed commit is missing\n  after fetching origin/main",
-			);
-		};
-		const dispatcher = f.restart();
-		await dispatcher.tick();
-		await dispatcher.tick();
-		expect(checks).toBe(1);
-		expect(f.releases).toHaveLength(1);
-		const logs = readFileSync(join(f.dir, "dispatcher.log"), "utf8")
-			.trim()
-			.split("\n")
-			.map((line) => JSON.parse(line));
-		const waiting = logs.filter(
-			(entry) => entry.event === "verification-awaiting-deploy",
-		);
-		expect(waiting).toHaveLength(1);
-		expect(waiting[0].reason).toBe(
-			"Error: Deployed commit is missing after fetching origin/main",
-		);
-		await f.restart().tick();
-		expect(checks).toBe(2);
-		const comments = f.events.filter((event) => event.verb === "comment");
-		expect(
-			comments.filter((event) =>
-				event.args.includes(
-					"Waiting for deployment: Error: Deployed commit is missing after fetching origin/main",
-				),
-			),
-		).toHaveLength(1);
-		expect(work.version).toBe(2);
-	});
-	it("dispatches verification when the commit needs no product deployment", async () => {
-		const f = fixture();
-		f.items.splice(1);
-		const work = f.items[0]!;
-		work.workKind = "coding";
-		f.control.commits = ["a".repeat(40)];
-		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", unverified: "CLI readback remains open" })}`;
-		await f.dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await f.dispatcher.drain();
-		f.deps.landedDeployments = async () => [];
-		await f.restart().tick();
-		const verifier = f.restart();
-		await verifier.tick();
-		await until(() => f.releases.length === 2);
-		expect(f.briefs[1]).toContain("Verify-only Attempt");
-		f.releases[1]!();
-		await verifier.drain();
-	});
-	// On 21 Nov 2026 verifiers without a browser or connections.admin reported
-	// landed_unverified; each was settled failed and verified again, twice.
-	it.each([
-		["verified", "codex"],
-		["refuted", "codex"],
-		["inconclusive", "codex"],
-		["blocked", "codex"],
-		["malformed", "codex"],
-		["malformed", "opencode"],
-	] as const)(
-		"dispatches a verify-only Attempt after deploy and handles a %s result from %s",
-		async (verdict, executor) => {
-			const f = fixture({ executor });
-			f.items.splice(1);
-			const work = f.items[0]!;
-			work.workKind = "coding";
-			const sha = "a".repeat(40);
-			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", existingCommits: [sha], unverified: "Live readback remains open" })}`;
-			await f.dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			f.releases[0]!();
-			await f.dispatcher.drain();
-			const settle = f.events.find((event) => event.verb === "settle")!;
-			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
-				"landed_unverified",
-			);
-			expect(settle.input).toMatchObject({
-				settlement: { mode: "existing_commits", commitShas: [sha] },
-			});
-			expect(settle.input?.metadata).toMatchObject({
-				laneResult: { outcome: "landed_unverified" },
-			});
-
-			await f.restart().tick();
-			expect(f.control.deploymentChecks).toEqual([[sha]]);
-			expect(work.version).toBe(2);
-			expect(f.releases).toHaveLength(1);
-
-			f.control.deployments = [
-				{ url: "https://live.example.test/health", sha: "b".repeat(40) },
-			];
-			await f.restart().tick();
-			expect(work.version).toBe(3);
-			expect(f.releases).toHaveLength(1);
-			const rounds = ["inconclusive", "malformed"].includes(verdict) ? 3 : 1;
-			const correctionPerRound =
-				verdict === "malformed" && executor === "opencode" ? 1 : 0;
-			let expectedReleases = 1;
-			for (let round = 1; round <= rounds; round++) {
-				const verifier = f.restart();
-				await verifier.tick();
-				expectedReleases++;
-				await until(() => f.releases.length === expectedReleases);
-				const initialBrief = f.briefs.at(-1)!;
-				expect(initialBrief).toContain("Verify-only Attempt. Open check:");
-				expect(initialBrief).toContain("Live readback remains open");
-				expect(initialBrief).toContain("https://live.example.test/health");
-				expect(initialBrief).not.toContain("To land a change");
-				expect(initialBrief).toContain(
-					'Set "outcome" to exactly one of "completed", "incomplete", or "landed_unverified"',
-				);
-				expect(initialBrief).toContain('including "summary" and "commits"');
-				const attempt = JSON.parse(
-					readFileSync(join(f.dir, `${work.id}-${work.version}.json`), "utf8"),
-				).attemptId;
-				const evidence = {
-					id: "verification-report",
-					attemptId: verdict === "inconclusive" ? "fictional-attempt" : attempt,
-					kind: "test_report",
-					claimKey: "verification",
-					uri: "https://live.example.test/report",
-				};
-				f.control.evidence.data = [evidence];
-				const evidenceRefs = [evidence.id];
-				f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({
-					...completedResult(work),
-					evidenceRefs,
-					...(verdict === "malformed"
-						? { outcome: "verified" }
-						: verdict === "refuted"
-							? {
-									outcome: "incomplete",
-									remaining: "The live row is still absent",
-								}
-							: verdict === "blocked"
-								? {
-										outcome: "landed_unverified",
-										unverified: "Open the signed-in page and confirm the row",
-									}
-								: {}),
-				})}`;
-				f.releases[expectedReleases - 1]!();
-				if (correctionPerRound) {
-					expectedReleases++;
-					await until(() => f.releases.length === expectedReleases);
-					expect(f.briefs.at(-1)).toContain(
-						'Invalid "outcome" discriminator; for a verify-only Attempt, "outcome" must be "completed", "incomplete", or "landed_unverified".',
-					);
-					expect(f.briefs.at(-1)).toContain(
-						"Do not re-run live checks or repeat verification work",
-					);
-					f.releases[expectedReleases - 1]!();
-				}
-				await verifier.drain();
-				const verificationSettle = f.events
-					.filter((event) => event.verb === "settle")
-					.at(-1)!;
-				expect(verificationSettle.input?.settlement).toMatchObject({
-					mode: "existing_commits",
-					commitShas: [sha],
-				});
-				if (verdict === "refuted") {
-					expect(verificationSettle.input?.metadata).toMatchObject({
-						failureCategory: "acceptance_failed",
-						failureStep: "verification_check",
-					});
-				}
-				if (verdict === "malformed") {
-					expect(verificationSettle.args).toContain("landed_unverified");
-					expect(verificationSettle.input?.metadata).toMatchObject({
-						failureCategory: "verifier_protocol",
-						failureStep: "verifier_protocol",
-						failureSource: "agent",
-					});
-					expect(verificationSettle.input?.metadata).not.toHaveProperty(
-						"laneResult",
-					);
-				}
-				if (verdict !== "verified") await f.restart().tick();
-			}
-			expect(f.events.filter(requestsCompletion)).toHaveLength(
-				verdict === "verified" ? 1 : 0,
-			);
-			expect(work.disposition).toBe(
-				verdict === "verified" ? "completed" : "accepted",
-			);
-			if (verdict === "refuted") {
-				expect(work.metadata?.laneDispatch).toEqual({
-					state: "held",
-					reason: "Live verification failed",
-					note: "The live row is still absent",
-				});
-				expect(
-					f.events.filter((event) => event.verb === "settle").at(-1)?.args,
-				).toContain("rejected");
-			}
-			if (verdict === "inconclusive")
-				expect(work.metadata?.laneDispatch).toMatchObject({
-					state: "held",
-					reason: "Agent verification stopped after round 3",
-					note: expect.stringContaining("did not cite a live test report"),
-				});
-			if (verdict === "malformed") {
-				expect(work.metadata?.laneDispatch).toMatchObject({
-					state: "held",
-					reason: "Agent verification stopped after round 3",
-					note: expect.stringContaining("Agent verification inconclusive"),
-				});
-				for (let pass = 0; pass < 2; pass++) await f.restart().tick();
-				expect(f.releases).toHaveLength(expectedReleases);
-			}
-			if (verdict === "blocked") {
-				expect(work.metadata?.laneDispatch).toMatchObject({
-					state: "held",
-					reason: expect.stringContaining(
-						"Landed, not verified. The runner will not retry",
-					),
-					note: "Open the signed-in page and confirm the row",
-				});
-				const settle = f.events.filter((event) => event.verb === "settle");
-				expect(settle.at(-1)?.args).toContain("landed_unverified");
-				for (let pass = 0; pass < 2; pass++) await f.restart().tick();
-				expect(f.releases).toHaveLength(2);
-			}
-			const requests = f.events.filter(
-				(event) => event.verb === "interaction-create",
-			);
-			expect(requests).toHaveLength(verdict === "blocked" ? 1 : 0);
-			if (verdict === "blocked")
-				expect(requests[0]!.input).toMatchObject({
-					notificationReason: "update",
-					subject: expect.stringContaining("Check the landed result"),
-					prompt: expect.stringMatching(
-						/Open the signed-in page and confirm the row[\s\S]*https:\/\/live.example.test\/health[\s\S]*Work: \/work\/items\//,
-					),
-					metadata: { laneBlocker: { kind: "verification_check" } },
-				});
-		},
-	);
-	it.each([
-		{
-			label: "8ad593c1 / 49368507 invalid outcome discriminator (refuted)",
-			initialPayload: {
-				outcome: "refuted",
-				remaining: "Live public pages still render supplier attribution.",
-			},
-			expectedFeedback: 'Invalid "outcome" discriminator',
-			correctedPayload: {
-				outcome: "incomplete",
-				remaining: "Live public pages still render supplier attribution.",
-			},
-			hasAttemptEvidence: true,
-			expectedDisposition: "accepted",
-			expectedSettleOutcome: "rejected",
-		},
-		{
-			label:
-				"strict evidence requirement still enforced after bounded correction",
-			initialPayload: {
-				outcome: "verified",
-			},
-			expectedFeedback: 'Invalid "outcome" discriminator',
-			correctedPayload: { outcome: "completed" },
-			hasAttemptEvidence: false,
-			expectedDisposition: "accepted",
-			expectedSettleOutcome: "landed_unverified",
-		},
-	])(
-		"recovers OpenCode verify-only declaration in one bounded correction turn: $label",
-		async ({
-			initialPayload,
-			expectedFeedback,
-			correctedPayload,
-			hasAttemptEvidence,
-			expectedDisposition,
-			expectedSettleOutcome,
-		}) => {
-			const f = fixture({ executor: "opencode" });
-			f.items.splice(1);
-			const work = f.items[0]!;
-			work.workKind = "coding";
-			const sha = "a".repeat(40);
-			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", existingCommits: [sha], unverified: "Deploy pending" })}`;
-			await f.dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			f.releases[0]!();
-			await f.dispatcher.drain();
-
-			f.control.deployments = [
-				{ url: "https://live.example.test/health", sha: "b".repeat(40) },
-			];
-			await f.restart().tick();
-			expect(work.version).toBe(3);
-
-			const verifier = f.restart();
-			await verifier.tick();
-			await until(() => f.releases.length === 2);
-			const attempt = JSON.parse(
-				readFileSync(join(f.dir, `${work.id}-${work.version}.json`), "utf8"),
-			).attemptId;
-			const evidence = {
-				id: "verification-report",
-				attemptId: hasAttemptEvidence ? attempt : "other-attempt",
-				kind: "test_report",
-				claimKey: "verification",
-				uri: "https://live.example.test/report",
-			};
-			f.control.evidence.data = [evidence];
-			const evidenceRefs = [evidence.id];
-			f.control.finalMessage = `Signed-in live verification observations.\nTEDIX_LANE_RESULT ${JSON.stringify(
-				{
-					...completedResult(work),
-					evidenceRefs,
-					...initialPayload,
-				},
-			)}`;
-			f.releases[1]!();
-
-			// Bounded correction turn runs inside the same Attempt without starting a new verification round.
-			await until(() => f.releases.length === 3);
-			const correctionBrief = f.briefs.at(-1)!;
-			expect(correctionBrief).toContain(expectedFeedback);
-			expect(correctionBrief).toContain(
-				"Do not re-run live checks or repeat verification work",
-			);
-			expect(correctionBrief).toContain(attempt);
-			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({
-				...completedResult(work),
-				evidenceRefs,
-				...correctedPayload,
-			})}`;
-			f.releases[2]!();
-			await verifier.drain();
-
-			const verificationSettle = f.events
-				.filter((event) => event.verb === "settle")
-				.at(-1)!;
-			expect(verificationSettle.args).toContain(expectedSettleOutcome);
-			expect(work.disposition).toBe(expectedDisposition);
-			// Only one verification Attempt was settled, with one bounded correction turn (no fresh verification run).
-			expect(f.events.filter((event) => event.verb === "settle")).toHaveLength(
-				2,
-			);
-			expect(f.releases).toHaveLength(3);
-			if (expectedSettleOutcome === "rejected") {
-				expect(verificationSettle.input?.metadata).toMatchObject({
-					failureCategory: "acceptance_failed",
-					failureStep: "verification_check",
-					laneResult: { outcome: "incomplete", evidenceRefs },
-				});
-			}
-			if (!hasAttemptEvidence) {
-				expect(verificationSettle.args.join(" ")).toContain(
-					"did not cite a live test report",
-				);
-			}
-		},
-	);
 	it("fails a landed but unconfirmed result that has no commit on main", async () => {
 		const f = fixture();
 		f.items.splice(1);
@@ -6532,7 +6116,10 @@ describe("dispatcher admission", () => {
 			},
 		});
 		for (let pass = 0; pass < 3; pass++) await f.restart().tick();
-		expect(f.control.deploymentChecks[0]).toEqual(cited);
+		expect(f.control.deploymentChecks).toEqual([]);
+		expect(f.events.some((event) => event.verb === "dispatch-reassign")).toBe(
+			false,
+		);
 		expect(f.releases).toHaveLength(1);
 		expect(f.events.some(requestsCompletion)).toBe(false);
 		expect(f.events.some((event) => event.verb === "interaction-create")).toBe(
@@ -6684,9 +6271,13 @@ describe("dispatcher admission", () => {
 			} else {
 				expect(note).toContain("did not cite a live verification test_report");
 			}
-			// Subsequent ticks treat it as landed_unverified and check deployment / queue verification.
+			// The server owns the independent Check. The lane does not dispatch the parent again.
 			await f.restart().tick();
-			expect(f.control.deploymentChecks.length).toBeGreaterThanOrEqual(2);
+			expect(f.control.deploymentChecks).toEqual([cited]);
+			expect(f.events.some((event) => event.verb === "dispatch-reassign")).toBe(
+				false,
+			);
+			expect(f.releases).toHaveLength(1);
 		},
 	);
 	it("fails a completed result that cites existing commits the checkout cannot prove", async () => {
@@ -7355,7 +6946,7 @@ describe("dispatcher admission", () => {
 			await dispatcher.tick();
 			expect(notes()).toHaveLength(1);
 			expect(notes()[0]!.args.join(" ")).toContain(
-				"next back: Claude Code at about",
+				`next back: Claude Code at ${new Date(now + 90 * 60_000).toISOString()}`,
 			);
 			expect(
 				events.some((event) =>
@@ -7375,7 +6966,7 @@ describe("dispatcher admission", () => {
 				skipped: ["codex: budget backoff until 2026-11-22T21:00:00.000Z"],
 			}),
 		).toBe(
-			"Taken by Claude Code under the “general” routing rule. Skipped: Codex is out of credits or at its usage limit until about 21:00 UTC. The task names no tool, so the rules chose; set a tool on the task to keep it on that one.",
+			"Taken by Claude Code under the “general” routing rule. Skipped: Codex is out of credits or at its usage limit until 2026-11-22T21:00:00.000Z. The task names no tool, so the rules chose; set a tool on the task to keep it on that one.",
 		);
 	});
 
@@ -9445,6 +9036,15 @@ it("launches owner-requested workspace coding runs without classifying their bri
 	expect(dispatchSkip({ ...work, activeAttempt: {} })).toContain(
 		"live Attempt",
 	);
+	expect(
+		dispatchSkip({
+			...work,
+			dispatchState: "ready",
+			metadata: {
+				laneDispatch: { reason: "Agent verification of landed commits" },
+			},
+		}),
+	).toBe("Use an independent Check for landed Work");
 });
 
 it("holds Work for its owner only on explicit fields, released by any-version owner note", () => {
@@ -11194,90 +10794,6 @@ it("gates Worker-scoped changes on Worker health only, not on release manifests"
 		),
 	).rejects.toThrow("https://downloads.tedix.dev/desktop/latest.json reports");
 }, 20_000);
-
-it.each([
-	["apps/api", "/health", "deployedSha"],
-	["apps/tedi-runtime", "https://tedi.tedix.dev/health", "deployedSha"],
-	["apps/cms", "https://tedix.dev/health/", "deployedSha"],
-	[
-		"apps/desktop",
-		"https://downloads.tedix.dev/desktop/latest.json",
-		"sourceSha",
-	],
-	["packages/cli", "https://downloads.tedix.dev/latest.json", "sourceSha"],
-] as const)(
-	"holds verification for stale or missing %s proof, then wakes on a matching release",
-	async (surface, target, field) => {
-		const { root, repo, git } = gitFixture(true);
-		const previous = git(["rev-parse", "HEAD"]);
-		mkdirSync(join(repo, surface), { recursive: true });
-		writeFileSync(join(repo, surface, "source.ts"), "release change");
-		git(["add", "."]);
-		git(["-c", "commit.gpgsign=false", "commit", "-m", "release change"]);
-		const landed = git(["rev-parse", "HEAD"]);
-		git(["push", "origin", "main"]);
-		const origin = "https://github.com/fixture/product.git";
-		git(["remote", "set-url", "origin", origin]);
-		git(["config", `url.${join(root, "origin.git")}.insteadOf`, origin]);
-		const ship = shipApiFixture("fixture/product", landed, landed);
-		const override = process.env.TEDIX_LANE_VERIFY_HEALTH_URLS;
-		fixtureCleanup.push(async () => {
-			if (override === undefined)
-				delete process.env.TEDIX_LANE_VERIFY_HEALTH_URLS;
-			else process.env.TEDIX_LANE_VERIFY_HEALTH_URLS = override;
-		});
-		delete process.env.TEDIX_LANE_VERIFY_HEALTH_URLS;
-		const f = fixture();
-		f.items.splice(1);
-		const work = f.items[0]!;
-		work.workKind = "coding";
-		f.control.commits = [landed];
-		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", unverified: "Named live acceptance remains open" })}`;
-		await f.dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await f.dispatcher.drain();
-		let published: string | undefined;
-		const reads: string[] = [];
-		f.deps.landedDeployments = async () =>
-			landedDeployments(
-				repo,
-				[landed],
-				undefined,
-				options.scope,
-				async (url) => {
-					reads.push(url);
-					const selected = target === "/health" || url === target;
-					return Response.json({ [field]: selected ? published : landed });
-				},
-				ship.api,
-			);
-		for (const proof of [undefined, previous]) {
-			published = proof;
-			await f.restart().tick();
-			expect(work.version).toBe(2);
-			expect(f.releases).toHaveLength(1);
-			expect(f.events.some((event) => event.verb === "dispatch-reassign")).toBe(
-				false,
-			);
-		}
-		if (target !== "/health") expect(reads).toContain(target);
-		expect(ship.calls).toEqual([]);
-		published = landed;
-		await f.restart().tick();
-		expect(work.version).toBe(3);
-		const verifier = f.restart();
-		await verifier.tick();
-		await until(() => f.releases.length === 2);
-		expect(f.briefs[1]).toContain("Verify-only Attempt");
-		expect(f.briefs[1]).toContain(landed);
-		expect(f.briefs[1]).toContain(work.acceptanceContract!.doneLooksLike);
-		expect(ship.calls).toEqual([]);
-		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(work), outcome: "landed_unverified", unverified: "Named live acceptance remains open" })}`;
-		f.releases[1]!();
-		await verifier.drain();
-	},
-);
 
 it("renews ten runs during slow Git preparation, cleanup and proof inspection", async () => {
 	const { root, repo, git } = gitFixture(true);

@@ -5,6 +5,7 @@ import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
 import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
+import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { gitCommitAliases } from "@tedix/db/schema/git-commit-aliases";
 import {
 	workAttempts,
@@ -23,6 +24,7 @@ import {
 	workResourceReservations,
 	workBudgetReservations,
 	workInteractions,
+	workInteractionResponses,
 } from "@tedix/db/schema/work-factory";
 import {
 	createWorkItem,
@@ -87,6 +89,7 @@ async function fixture({
 		canonicalWorkFactoryDdl() +
 			schemaDdl(
 				gitCommitAliases,
+				organizationMembers,
 				externalAgentPrincipals,
 				workEvents,
 				workAttemptSteps,
@@ -95,6 +98,7 @@ async function fixture({
 				workResourceReservations,
 				workBudgetReservations,
 				workInteractions,
+				workInteractionResponses,
 				workEvidence,
 			),
 	);
@@ -648,8 +652,9 @@ describe("owner-granted external-agent Work management", () => {
 		"missing Attempt",
 		"missing settlement",
 		"wrong commit",
+		"owner-only closeout retry",
 	])(
-		"checks recovered custody at settlement and completion: %s",
+		"checks recovered commit custody and owner-only authorization at settlement and completion: %s",
 		async (state) => {
 			const { db, sqlite, context } = await fixture();
 			const now = Date.now();
@@ -662,7 +667,13 @@ describe("owner-granted external-agent Work management", () => {
 					newSha: settlementSha,
 					repository: "example/repo",
 				});
-			const contract = { version: 1, doneLooksLike: "The fix is on main." };
+			const ownerOnly = state === "owner-only closeout retry";
+			const contract = {
+				version: 1,
+				doneLooksLike: ownerOnly
+					? "Billing is updated."
+					: "The fix is on main.",
+			};
 			sqlite
 				.prepare(
 					"UPDATE work_items SET disposition='accepted', review_policy='none', work_kind='coding', acceptance_contract=? WHERE id=?",
@@ -738,14 +749,16 @@ describe("owner-granted external-agent Work management", () => {
 					},
 				],
 			};
-			const settle = (expectedWorkItemVersion = 1) =>
+			const settle = (expectedWorkItemVersion: number | null = 1) =>
 				settleAttemptProcedure["~orpc"].handler!({
 					context,
 					input: {
 						id,
 						attemptId: "current",
 						outcome: "succeeded",
-						complete: { expectedWorkItemVersion },
+						...(expectedWorkItemVersion === null
+							? {}
+							: { complete: { expectedWorkItemVersion } }),
 						metadata,
 						...(state === "missing settlement"
 							? {}
@@ -763,15 +776,50 @@ describe("owner-granted external-agent Work management", () => {
 					signal: undefined,
 					lastEventId: undefined,
 				});
-			const complete = () =>
+			const complete = (actor = context) =>
 				completeProcedure["~orpc"].handler!({
-					context,
+					context: actor,
 					input: { id },
 					path: [],
 					procedure: completeProcedure,
 					signal: undefined,
 					lastEventId: undefined,
 				});
+			if (ownerOnly) {
+				await expect(settle()).rejects.toMatchObject({
+					code: "FORBIDDEN",
+					message:
+						"The accepted action requires the Work owner to complete it.",
+				});
+				await expect(settle(null)).resolves.toMatchObject({
+					attempt: { outcome: "succeeded" },
+					workItem: {
+						disposition: "accepted",
+						completedAt: null,
+						dispatchState: "held",
+						handedInAt: null,
+					},
+				});
+				await expect(complete()).rejects.toMatchObject({ code: "FORBIDDEN" });
+				expect(await db.select().from(workEvents)).not.toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({ eventType: "work.completed" }),
+					]),
+				);
+				sqlite.exec(`INSERT INTO organization_members
+					(id,organization_id,descope_user_id,user_id,email,role,status)
+					VALUES('owner-membership','org','owner-subject','owner','owner@example.test','owner','active')`);
+				await expect(
+					complete({
+						db,
+						organizationId: "org",
+						authType: "user",
+						user: { sub: "owner-subject", permissions: ["tedis:update"] },
+						headers: new Headers(),
+					} as BaseContext),
+				).resolves.toMatchObject({ disposition: "completed" });
+				return;
+			}
 			if (["failed", "expired", "succeeded", "aliased"].includes(state)) {
 				await expect(settle(2)).rejects.toMatchObject({ code: "CONFLICT" });
 				expect(await getWorkItemById(db, id)).toMatchObject({

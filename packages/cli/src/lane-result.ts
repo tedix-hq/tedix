@@ -209,17 +209,7 @@ type RepositoryCapableLaneResult = Extract<
 	{ outcome: "completed" | "landed_unverified" }
 >;
 
-export const VERIFICATION_OUTCOMES = [
-	"completed",
-	"incomplete",
-	"landed_unverified",
-] as const;
-
-export function formatLaneResultValidationError(
-	error: unknown,
-	options?: { verification?: boolean },
-): string {
-	const verification = Boolean(options?.verification);
+export function formatLaneResultValidationError(error: unknown): string {
 	if (error instanceof z.ZodError) {
 		const reasons: string[] = [];
 		for (const issue of error.issues) {
@@ -232,9 +222,7 @@ export function formatLaneResultValidationError(
 				);
 			} else if (issue.path[0] === "outcome") {
 				reasons.push(
-					verification
-						? 'Invalid "outcome" discriminator; for a verify-only Attempt, "outcome" must be "completed", "incomplete", or "landed_unverified".'
-						: 'Invalid "outcome" discriminator; expected "completed", "incomplete", "landed_unverified", "waiting_on_user", "blocked", "deferred", "review_verdict", or "already_satisfied".',
+					'Invalid "outcome" discriminator; expected "completed", "incomplete", "landed_unverified", "waiting_on_user", "blocked", "deferred", "review_verdict", or "already_satisfied".',
 				);
 			} else if (issue.path.length > 0) {
 				reasons.push(`Field "${issue.path.join(".")}": ${issue.message}.`);

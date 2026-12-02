@@ -72,27 +72,13 @@ export function toolAvailability(
 	return policyExecutors(policy).map((executor) => {
 		const end = until[executor];
 		const usage = describeUsage(snapshots[executor]);
-		// A wait inside half a day reads as today on a clock time alone; a
-		// longer one needs its date too.
-		const eta = end
-			? end - now <= 12 * 60 * 60_000
-				? new Date(end).toLocaleTimeString([], {
-						hour: "2-digit",
-						minute: "2-digit",
-					})
-				: new Date(end).toLocaleString([], {
-						month: "short",
-						day: "numeric",
-						hour: "2-digit",
-						minute: "2-digit",
-					})
-			: "";
+		const eta = end ? new Date(end).toISOString() : null;
 		return {
 			executor,
 			available: !end,
-			until: end ? new Date(end).toISOString() : null,
+			until: eta,
 			description: end
-				? `${executorName(executor, policy)}: ${blocked[executor]?.backoffKind === "preparation" ? "could not start a task, trying again around" : blocked[executor]?.backoffKind === "auth" ? "provider sign-in needed, retrying around" : "out of credits or at its usage limit, back around"} ${eta}`
+				? `${executorName(executor, policy)}: ${blocked[executor]?.backoffKind === "preparation" ? "could not start a task, trying again at" : blocked[executor]?.backoffKind === "auth" ? "provider sign-in needed, retrying at" : "out of credits or at its usage limit, back at"} ${eta}`
 				: `${executorName(executor, policy)}: available`,
 			usage: usage || undefined,
 			nearLimit: nearUsageLimit(snapshots[executor]),

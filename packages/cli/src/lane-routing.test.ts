@@ -1241,13 +1241,9 @@ describe("each tool's stated reset time", () => {
 			executorBackoff("529 overloaded", undefined, now)?.backoffUntil,
 		).toBe(now + 60_000);
 	});
-	it("names the date when a backoff is more than half a day away", () => {
-		const seen = Date.parse("2026-11-29T12:00:00Z");
-		expect(backoffEta(Date.parse("2026-11-29T16:44:00Z"), seen)).toBe(
-			"16:44 UTC",
-		);
-		expect(backoffEta(Date.parse("2026-12-03T16:44:00Z"), seen)).toBe(
-			"Dec 3 16:44 UTC",
+	it("includes the full UTC date and time in a backoff", () => {
+		expect(backoffEta(Date.parse("2026-11-29T17:44:00+01:00"))).toBe(
+			"2026-11-29T16:44:00.000Z",
 		);
 	});
 });
