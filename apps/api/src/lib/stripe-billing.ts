@@ -23,6 +23,7 @@ export const STRIPE_CREDIT_PAYG_LOOKUP_KEY = "tedix_credits_payg_eur_v1";
 export function stripePlanPriceLookupKey(
 	plan: Pick<BillingPlanVersion, "planKey" | "metadata">,
 	interval: "month" | "year",
+	unit?: "builder_seat" | "active_agent",
 ): string {
 	const catalogVersion = plan.metadata?.stripeCatalogVersion;
 	if (
@@ -34,7 +35,8 @@ export function stripePlanPriceLookupKey(
 			`Billing plan ${plan.planKey} has no Stripe catalog version`,
 		);
 	}
-	return `tedix_${plan.planKey}_${interval}_v${catalogVersion}`;
+	const unitPrefix = unit ? `${unit}_` : "";
+	return `tedix_${plan.planKey}_${unitPrefix}${interval}_v${catalogVersion}`;
 }
 
 const PLAN_PRICE_LOOKUP_KEY = new RegExp(
@@ -132,8 +134,8 @@ export function stripeInvoiceSubscriptionId(
 export async function stripeCheckoutIdempotencyKey(input: {
 	organizationId: string;
 	planVersionId: string;
-	priceId: string;
-	payAsYouGoPriceId: string | null;
+	lineItems: ReadonlyArray<{ price: string; quantity?: number }>;
+	customerId: string | undefined;
 	interval: "month" | "year";
 	successUrl: string;
 	cancelUrl: string;
@@ -143,8 +145,8 @@ export async function stripeCheckoutIdempotencyKey(input: {
 	const payload = [
 		input.organizationId,
 		input.planVersionId,
-		input.priceId,
-		input.payAsYouGoPriceId ?? "",
+		JSON.stringify(input.lineItems),
+		input.customerId ?? "",
 		input.interval,
 		input.successUrl,
 		input.cancelUrl,

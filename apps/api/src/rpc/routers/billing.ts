@@ -20,6 +20,7 @@ import {
 	BILLING_CATALOG_PLAN_KEYS,
 	type BillingCatalogPlan,
 	BillingPlanPricingMetadataSchema,
+	SelfServeCheckoutPlanSchema,
 	type BillingCredits,
 	type CreditRefusalCode,
 } from "@tedix/api-contract/schemas/billing";
@@ -72,7 +73,10 @@ import {
 	getBillingServiceCreditSnapshot,
 	setBillingServiceCreditControls,
 } from "@tedix/db/queries/billing-service-credits";
-import { getMembersByOrganization } from "@tedix/db/queries/organization-members";
+import {
+	countActiveBuilderSeats,
+	getMembersByOrganization,
+} from "@tedix/db/queries/organization-members";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { buildBillingSettingsUrl } from "../../lib/billing-urls";
@@ -416,6 +420,13 @@ const createCheckoutContract = os.createCheckout
 			});
 		}
 
+		const selfServe = SelfServeCheckoutPlanSchema.safeParse(input.tier).success;
+		if (selfServe && input.interval !== "month") {
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: "Solo, Startup and Agency are billed monthly.",
+			});
+		}
+
 		const osUrl = env.OS_URL;
 		const successUrl =
 			input.successUrl ?? buildBillingSettingsUrl({ osUrl, state: "success" });
@@ -425,13 +436,10 @@ const createCheckoutContract = os.createCheckout
 		// Reuse an existing customer. Subscription-mode Checkout creates one
 		// automatically when `customer` is omitted; `customer_creation` is valid
 		// only for payment-mode sessions.
-		const customerParams: Record<string, unknown> = {};
-		if (
-			entitlement.account.stripeEnvironment === stripeEnvironment &&
-			entitlement.account.stripeCustomerId
-		) {
-			customerParams.customer = entitlement.account.stripeCustomerId;
-		}
+		const customerId =
+			entitlement.account.stripeEnvironment === stripeEnvironment
+				? (entitlement.account.stripeCustomerId ?? undefined)
+				: undefined;
 
 		// Base subscription, plus the metered pay-as-you-go credit price on a
 		// plan that offers it. Nothing is metered until an admin opts in.
@@ -442,6 +450,48 @@ const createCheckoutContract = os.createCheckout
 		const lineItems: Array<{ price: string; quantity?: number }> = [
 			{ price: priceId, quantity: 1 },
 		];
+		if (selfServe) {
+			const pricing = BillingPlanPricingMetadataSchema.safeParse(
+				plan.metadata.pricing,
+			);
+			if (!pricing.success) {
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: "This plan is unavailable for checkout.",
+				});
+			}
+			const [builders, agents] = await Promise.all([
+				countActiveBuilderSeats(context.db, organizationId),
+				listActiveBillingAgents(context.db, {
+					organizationId,
+					periodStart: entitlement.account.periodStart,
+					periodEnd: entitlement.account.periodEnd,
+				}),
+			]);
+			const { includedBuilderSeats, maxBuilderSeats, maxActiveAgents } =
+				pricing.data;
+			if (
+				(maxBuilderSeats !== null && builders > maxBuilderSeats) ||
+				(maxActiveAgents !== null && agents.length > maxActiveAgents)
+			) {
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: `${plan.name} does not cover this organization's builder or active agent count. Choose another plan.`,
+				});
+			}
+
+			const quantities = [
+				{ unit: "builder_seat", quantity: builders - includedBuilderSeats },
+				{ unit: "active_agent", quantity: agents.length },
+			] as const;
+			for (const { unit, quantity } of quantities) {
+				if (quantity <= 0) continue;
+				const price = await requireStripePriceByLookupKey(
+					stripe,
+					stripePlanPriceLookupKey(plan, "month", unit),
+				);
+				lineItems.push({ price, quantity });
+			}
+		}
+
 		const payAsYouGoPriceId = planSellsPayAsYouGo(plan)
 			? await requireStripePriceByLookupKey(
 					stripe,
@@ -459,8 +509,8 @@ const createCheckoutContract = os.createCheckout
 		const idempotencyKey = await stripeCheckoutIdempotencyKey({
 			organizationId,
 			planVersionId: plan.id,
-			priceId,
-			payAsYouGoPriceId,
+			lineItems,
+			customerId,
 			interval: input.interval,
 			successUrl,
 			cancelUrl,
@@ -469,9 +519,9 @@ const createCheckoutContract = os.createCheckout
 		const session = await stripe.checkout.sessions.create(
 			{
 				mode: "subscription",
-				...customerParams,
+				customer: customerId,
 				...checkoutBusinessTermsParams({
-					hasExistingCustomer: "customer" in customerParams,
+					hasExistingCustomer: customerId !== undefined,
 				}),
 				client_reference_id: organizationId,
 				line_items: lineItems,

@@ -37,8 +37,19 @@ export const BillingPlanKeySchema = z.enum([
 ]);
 export type BillingPlanKey = z.infer<typeof BillingPlanKeySchema>;
 
+export const SelfServeCheckoutPlanSchema = z.enum([
+	"solo",
+	"startup",
+	"agency",
+]);
+
 export const CheckoutInputSchema = z.object({
-	tier: z.enum(["growth", "business", "enterprise"]),
+	tier: z.enum([
+		"growth",
+		"business",
+		"enterprise",
+		...SelfServeCheckoutPlanSchema.options,
+	]),
 	interval: BillingIntervalSchema.default("month"),
 	successUrl: z
 		.string()

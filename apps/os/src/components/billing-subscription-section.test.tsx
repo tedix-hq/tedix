@@ -7,7 +7,8 @@ import { handleLocalRpc } from "../../dev/local-fixtures";
 import { CREDIT_PLANS } from "../../dev/local-fixtures/billing";
 import { SubscriptionSection } from "./billing-subscription-section";
 
-const { createPortal, listPlans } = vi.hoisted(() => ({
+const { createCheckout, createPortal, listPlans } = vi.hoisted(() => ({
+	createCheckout: vi.fn(),
 	createPortal: vi.fn(),
 	listPlans: vi.fn(),
 }));
@@ -15,6 +16,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		billing: {
+			createCheckout,
 			createPortal,
 			listPlans,
 			getPaymentDetails: vi
@@ -99,6 +101,9 @@ describe("the current billing plan", () => {
 
 	it("prices each plan by organization fee, builder seat and active agent, with approvers and viewers free", async () => {
 		listPlans.mockResolvedValue(CREDIT_PLANS);
+		createCheckout.mockImplementation(() => new Promise(() => {}));
+		const value = overview();
+		value.account = { ...value.account, hasPaidPlan: false };
 		const container = document.createElement("div");
 		const root = createRoot(container);
 		const client = new QueryClient();
@@ -106,7 +111,7 @@ describe("the current billing plan", () => {
 			await act(async () => {
 				root.render(
 					<QueryClientProvider client={client}>
-						<SubscriptionSection overview={overview()} />
+						<SubscriptionSection overview={value} />
 					</QueryClientProvider>,
 				);
 			});
@@ -129,6 +134,25 @@ describe("the current billing plan", () => {
 			expect(text).toContain("€500 a month for each organization");
 			expect(text).toContain("€8 a month for each builder");
 			expect(text).toContain("Approvers and viewers are free.");
+
+			const planButtons = [...container.querySelectorAll("button")].filter(
+				(button) => button.textContent?.startsWith("Choose "),
+			);
+			expect(planButtons.map((button) => button.textContent)).toEqual([
+				"Choose Solo",
+				"Choose Startup",
+				"Choose Agency",
+			]);
+			await act(async () => planButtons[1]!.click());
+			expect(createCheckout).toHaveBeenCalledWith({
+				tier: "startup",
+				successUrl: `${window.location.origin}/admin/billing?tab=plan&checkout=success`,
+				cancelUrl: `${window.location.origin}/admin/billing?tab=plan&checkout=cancelled`,
+			});
+			await vi.waitFor(async () => {
+				await act(async () => {});
+				expect(planButtons.every((button) => button.disabled)).toBe(true);
+			});
 		} finally {
 			await act(async () => root.unmount());
 			client.clear();

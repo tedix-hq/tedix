@@ -396,6 +396,23 @@ export async function countActiveOwners(
 	);
 }
 
+/** Count the active human members who can build in the organization. */
+export function countActiveBuilderSeats(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<number> {
+	const members = coreTable(db, d1OrganizationMembers);
+	return db.$count(
+		members,
+		and(
+			eq(members.organizationId, organizationId),
+			eq(members.status, "active"),
+			eq(members.kind, "human"),
+			inArray(members.role, ["owner", "admin", "member"]),
+		),
+	);
+}
+
 /**
  * Get all members of an organization
  *

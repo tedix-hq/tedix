@@ -90,8 +90,11 @@ describe("Stripe billing helpers", () => {
 		const input = {
 			organizationId: "org-1",
 			planVersionId: "growth-v2",
-			priceId: "price_monthly",
-			payAsYouGoPriceId: "price_payg",
+			lineItems: [
+				{ price: "price_monthly", quantity: 1 },
+				{ price: "price_payg" },
+			],
+			customerId: undefined,
 			interval: "month" as const,
 			successUrl: "https://acme.os.tedix.dev/success",
 			cancelUrl: "https://acme.os.tedix.dev/cancel",
@@ -103,7 +106,15 @@ describe("Stripe billing helpers", () => {
 			...input,
 			nowMs: input.nowMs + 30 * 60 * 1_000,
 		});
+		const differentQuantity = await stripeCheckoutIdempotencyKey({
+			...input,
+			lineItems: [
+				{ price: "price_monthly", quantity: 2 },
+				{ price: "price_payg" },
+			],
+		});
 		expect(duplicate).toBe(first);
 		expect(nextBucket).not.toBe(first);
+		expect(differentQuantity).not.toBe(first);
 	});
 });

@@ -17,6 +17,20 @@ const storage = vi.hoisted(() => ({
 	entitlement: vi.fn(),
 	plan: vi.fn(),
 	packs: vi.fn(),
+	builders: vi.fn(),
+	agents: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organization-members")
+	>()),
+	countActiveBuilderSeats: storage.builders,
+}));
+vi.mock("@tedix/db/queries/billing/active-agents", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/billing/active-agents")
+	>()),
+	listActiveBillingAgents: storage.agents,
 }));
 vi.mock("@tedix/db/queries/billing/plans", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/billing/plans")>()),
@@ -89,6 +103,8 @@ beforeEach(() => {
 		account: {
 			status: "active",
 			billingMode: "trial",
+			periodStart: "2026-12-01T00:00:00.000Z",
+			periodEnd: "2027-01-01T00:00:00.000Z",
 			stripeEnvironment: null,
 			stripeCustomerId: null,
 			stripeSubscriptionId: null,
@@ -154,6 +170,72 @@ describe("subscription checkout", () => {
 			{ price: "price_for_tedix_enterprise_month_v7", quantity: 1 },
 		]);
 	});
+
+	it.each([
+		{ tier: "solo", builders: 1, billableBuilders: 0, activeAgents: 1 },
+		{ tier: "startup", builders: 4, billableBuilders: 4, activeAgents: 2 },
+		{ tier: "agency", builders: 12, billableBuilders: 12, activeAgents: 0 },
+	] as const)(
+		"uses the catalog v5 quantities for $tier",
+		async ({ tier, builders, billableBuilders, activeAgents }) => {
+			const solo = tier === "solo";
+			storage.plan.mockResolvedValue({
+				...planRow(tier, true),
+				metadata: {
+					stripeCatalogVersion: 5,
+					pricing: {
+						perOrganizationMicros: null,
+						builderSeatMicros: solo ? 0 : 10_000_000,
+						includedBuilderSeats: solo ? 1 : 0,
+						maxBuilderSeats: solo ? 1 : null,
+						activeAgentMicros: 15_000_000,
+						activeAgentVolume: null,
+						maxActiveAgents: solo ? 3 : null,
+						freeRoles: ["approver", "viewer"],
+					},
+				},
+			});
+			storage.builders.mockResolvedValue(builders);
+			storage.agents.mockResolvedValue(Array.from({ length: activeAgents }));
+			const client = createRouterClient(billingContractRouter, {
+				context: context("test"),
+			});
+
+			await client.createCheckout({ tier });
+
+			expect(storage.builders).toHaveBeenCalledWith(
+				expect.anything(),
+				organizationId,
+			);
+			expect(storage.agents).toHaveBeenCalledWith(expect.anything(), {
+				organizationId,
+				periodStart: "2026-12-01T00:00:00.000Z",
+				periodEnd: "2027-01-01T00:00:00.000Z",
+			});
+			const [params] = stripe.checkout.sessions.create.mock.calls[0];
+			expect(params.mode).toBe("subscription");
+			expect(params.line_items).toEqual([
+				{ price: `price_for_tedix_${tier}_month_v5`, quantity: 1 },
+				...(billableBuilders
+					? [
+							{
+								price: `price_for_tedix_${tier}_builder_seat_month_v5`,
+								quantity: billableBuilders,
+							},
+						]
+					: []),
+				...(activeAgents
+					? [
+							{
+								price: `price_for_tedix_${tier}_active_agent_month_v5`,
+								quantity: activeAgents,
+							},
+						]
+					: []),
+				{ price: "price_for_tedix_credits_payg_eur_v1" },
+			]);
+		},
+	);
 
 	it("fails when the Stripe account has no price for the lookup key", async () => {
 		storage.plan.mockResolvedValue(planRow("business", true));

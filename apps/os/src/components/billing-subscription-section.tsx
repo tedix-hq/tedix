@@ -1,6 +1,7 @@
-import type {
-	BillingCatalogPlan,
-	BillingOverview,
+import {
+	type BillingCatalogPlan,
+	type BillingOverview,
+	SelfServeCheckoutPlanSchema,
 } from "@tedix/api-contract/schemas/billing";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -32,8 +33,10 @@ const STATUSES = {
 	suspended: "Suspended",
 };
 
-function billingReturnUrl() {
-	return `${window.location.origin}/admin/billing?tab=plan`;
+function billingReturnUrl(checkout?: "success" | "cancelled") {
+	const url = new URL("/admin/billing?tab=plan", window.location.origin);
+	if (checkout) url.searchParams.set("checkout", checkout);
+	return url.toString();
 }
 
 function planPrice(plan: CreditPlan) {
@@ -112,6 +115,17 @@ export function SubscriptionSection({
 		...billingPlansQueryOptions(),
 		enabled: !hasContract,
 	});
+	const checkout = useMutation({
+		mutationFn: (tier: (typeof SelfServeCheckoutPlanSchema.options)[number]) =>
+			osApi.billing.createCheckout({
+				tier,
+				successUrl: billingReturnUrl("success"),
+				cancelUrl: billingReturnUrl("cancelled"),
+			}),
+		onSuccess: ({ checkoutUrl }) => {
+			window.location.href = checkoutUrl;
+		},
+	});
 	const portal = useMutation({
 		mutationFn: () =>
 			osApi.billing.createPortal({ returnUrl: billingReturnUrl() }),
@@ -174,25 +188,56 @@ export function SubscriptionSection({
 						) : plans.data.length ? (
 							<>
 								<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-									{plans.data.map((option) => (
-										<Surface key={option.key} className="grid gap-1 p-4">
-											<div className="flex items-center gap-2">
-												<Text weight="semibold">{option.name}</Text>
-												{option.key === plan.key && (
-													<Badge variant="secondary">Current plan</Badge>
+									{plans.data.map((option) => {
+										const tier = SelfServeCheckoutPlanSchema.safeParse(
+											option.key,
+										);
+										return (
+											<Surface key={option.key} className="grid gap-1 p-4">
+												<div className="flex items-center gap-2">
+													<Text weight="semibold">{option.name}</Text>
+													{option.key === plan.key && (
+														<Badge variant="secondary">Current plan</Badge>
+													)}
+												</div>
+												{catalogPlanPrices(option).map((line) => (
+													<Text key={line}>{line}</Text>
+												))}
+												{!account.hasPaidPlan && tier.success && (
+													<Button
+														variant="outline"
+														className="mt-2 justify-self-start"
+														loading={
+															checkout.isPending &&
+															checkout.variables === tier.data
+														}
+														disabled={checkout.isPending}
+														onClick={() => checkout.mutate(tier.data)}
+													>
+														Choose {option.name}
+													</Button>
 												)}
-											</div>
-											{catalogPlanPrices(option).map((line) => (
-												<Text key={line}>{line}</Text>
-											))}
-										</Surface>
-									))}
+											</Surface>
+										);
+									})}
 								</div>
+								{checkout.isError && (
+									<div role="alert">
+										<Text tone="error">
+											{errorMessage(
+												checkout.error,
+												"Could not open Stripe Checkout",
+											)}
+										</Text>
+									</div>
+								)}
 								<Text tone="secondary">
 									{[
 										freeRolesNote(plans.data),
 										"An active agent is a tedi or registered external agent that ran at least once in the month. AI use is charged in credits on top.",
-										"To change your plan, contact your account team.",
+										account.hasPaidPlan
+											? "Use the billing portal to manage your subscription."
+											: "Contact your account team for Enterprise or Group.",
 									]
 										.filter(Boolean)
 										.join(" ")}
