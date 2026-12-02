@@ -5,6 +5,7 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	type MouseEvent,
 	type ReactNode,
 } from "react";
 import { Button } from "@/components/kumo/button";
@@ -39,6 +40,28 @@ export function SettingsSectionLayout({
 
 const EDGE_TOLERANCE = 12;
 const ACTIVE_OFFSET = 40;
+const HASH_RESTORE_WINDOW_MS = 3000;
+
+function readKnownHash(knownIds: ReadonlySet<string>) {
+	let hash = window.location.hash.slice(1);
+	try {
+		hash = decodeURIComponent(hash);
+	} catch {}
+	return hash && knownIds.has(hash) ? hash : null;
+}
+
+function scrollToSection(scrollRoot: HTMLElement, id: string) {
+	const target = document.getElementById(id);
+	if (!target || !scrollRoot.contains(target)) return false;
+	const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+	const delta =
+		target.getBoundingClientRect().top -
+		scrollRoot.getBoundingClientRect().top -
+		margin;
+	if (Math.abs(delta) <= 0.5) return false;
+	scrollRoot.scrollTop += delta;
+	return true;
+}
 
 function overflowState(viewport: HTMLDivElement) {
 	return {
@@ -66,10 +89,12 @@ export function SettingsSectionNavigation({
 }) {
 	const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
+	const keyboardFocusTarget = useRef<HTMLAnchorElement | null>(null);
 	const navigationRef = useCallback((node: HTMLElement | null) => {
 		setScrollRoot(node?.closest<HTMLElement>('[data-slot="page"]') ?? null);
 	}, []);
 	const ids = useMemo(() => items.map(([, id]) => id), [items]);
+	const idsKey = ids.join("\0");
 	const firstSection = ids[0] ?? "";
 	const { activeId, selectSection } = useTableOfContentsActiveId({
 		ids,
@@ -78,6 +103,8 @@ export function SettingsSectionNavigation({
 		trackHash: true,
 	});
 	const activeSection = activeId ?? firstSection;
+	const activeSectionRef = useRef(activeSection);
+	activeSectionRef.current = activeSection;
 	const [overflow, setOverflow] = useState({
 		canScrollBack: false,
 		canScrollForward: false,
@@ -103,6 +130,97 @@ export function SettingsSectionNavigation({
 			resizeObserver?.disconnect();
 		};
 	}, [updateOverflow]);
+
+	useEffect(() => {
+		if (!scrollRoot) return;
+		const sectionIds = idsKey ? idsKey.split("\0") : [];
+		const knownIds = new Set(sectionIds);
+		let restoreHashUntil = 0;
+		const stopHashRestoration = () => {
+			restoreHashUntil = 0;
+		};
+		const restoreHashTarget = () => {
+			if (Date.now() > restoreHashUntil) return;
+			const hash = readKnownHash(knownIds);
+			if (!hash) return;
+			if (scrollToSection(scrollRoot, hash)) {
+				selectSection(hash);
+			}
+		};
+		const alignToHash = () => {
+			const hash = readKnownHash(knownIds);
+			const focusTarget = keyboardFocusTarget.current;
+			keyboardFocusTarget.current = null;
+			if (!hash) return;
+			restoreHashUntil = Date.now() + HASH_RESTORE_WINDOW_MS;
+			selectSection(hash);
+			scrollToSection(scrollRoot, hash);
+			if (
+				focusTarget &&
+				focusTarget.isConnected &&
+				focusTarget.getAttribute("href") === `#${hash}` &&
+				(!document.activeElement || document.activeElement === document.body)
+			) {
+				focusTarget.focus({ preventScroll: true });
+			}
+		};
+		const handleScroll = () => {
+			if (Date.now() <= restoreHashUntil) return;
+			const first = sectionIds[0];
+			const last = sectionIds.at(-1);
+			if (scrollRoot.scrollTop <= EDGE_TOLERANCE) {
+				if (first && activeSectionRef.current !== first) {
+					selectSection(first);
+				}
+				return;
+			}
+			if (
+				scrollRoot.scrollTop + scrollRoot.clientHeight >=
+				scrollRoot.scrollHeight - EDGE_TOLERANCE
+			) {
+				if (last && activeSectionRef.current !== last) {
+					selectSection(last);
+				}
+			}
+		};
+		const mutationObserver =
+			typeof MutationObserver === "undefined"
+				? null
+				: new MutationObserver(restoreHashTarget);
+
+		scrollRoot.addEventListener("scroll", handleScroll, { passive: true });
+		for (const eventName of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+			scrollRoot.addEventListener(eventName, stopHashRestoration, {
+				passive: true,
+			});
+		}
+		window.addEventListener("hashchange", alignToHash);
+		mutationObserver?.observe(scrollRoot, { childList: true, subtree: true });
+		alignToHash();
+
+		return () => {
+			scrollRoot.removeEventListener("scroll", handleScroll);
+			for (const eventName of [
+				"wheel",
+				"touchstart",
+				"pointerdown",
+				"keydown",
+			]) {
+				scrollRoot.removeEventListener(eventName, stopHashRestoration);
+			}
+			window.removeEventListener("hashchange", alignToHash);
+			mutationObserver?.disconnect();
+		};
+	}, [idsKey, scrollRoot, selectSection]);
+
+	const handleSelect = (id: string, event: MouseEvent<HTMLAnchorElement>) => {
+		keyboardFocusTarget.current =
+			event.detail === 0 ? event.currentTarget : null;
+		selectSection(id);
+		if (scrollRoot && window.location.hash === `#${id}`) {
+			scrollToSection(scrollRoot, id);
+		}
+	};
 
 	/*
 	 * A focused link scrolls fully into the rail, clear of the scroll buttons.
@@ -151,7 +269,7 @@ export function SettingsSectionNavigation({
 							data-section-current={activeSection === id || undefined}
 							data-section-target={id}
 							href={`#${id}`}
-							onClick={() => selectSection(id)}
+							onClick={(event) => handleSelect(id, event)}
 							onFocus={(event) => revealInRail(event.currentTarget)}
 							variant="section"
 						>
@@ -168,7 +286,7 @@ export function SettingsSectionNavigation({
 							key={id}
 							href={`#${id}`}
 							active={activeSection === id}
-							onClick={() => selectSection(id)}
+							onClick={(event) => handleSelect(id, event)}
 						>
 							{label}
 						</TableOfContents.Item>

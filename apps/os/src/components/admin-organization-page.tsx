@@ -297,14 +297,14 @@ function AdminOrganizationBody({
 			)}
 
 			{isOwner && (
-				<Suspense fallback={<LoadingArea className="h-24" />}>
-					<div id="organization-danger" className="scroll-mt-24">
+				<div id="organization-danger" className="scroll-mt-24">
+					<Suspense fallback={<LoadingArea className="h-24" />}>
 						<DangerZone
 							organizationId={organization.id}
 							organizationName={organization.name}
 						/>
-					</div>
-				</Suspense>
+					</Suspense>
+				</div>
 			)}
 		</SettingsSectionLayout>
 	);
