@@ -861,64 +861,77 @@ describe("external-agent CLI session", () => {
 		expect(again.profile.key).toBe("codex-enroll");
 	});
 
-	test("drops a parked bootstrap approval the owner rejected", async () => {
-		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
-		dirs.push(configDir);
-		process.env.TEDIX_CONFIG_DIR = configDir;
-		process.env.TEDIX_AGENT_SESSION = "claude-code:session-10";
-		const approvalId = "55fe93d1-eba1-4f72-bf95-36842a9693b7";
-		let status = "pending";
-		const createClient = () => ({
-			runCode: async (source: string) => {
-				if (source.includes("external.create_external_agent_principal"))
-					throw new Error(
-						`Human approval required. Request ${approvalId} (${status}): https://os.example/work/approvals#${approvalId}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${approvalId}"}. No side effect was executed.`,
-					);
-				return { result: { success: true } };
-			},
-			close: async () => {},
-		});
-		const start = () =>
-			startExternalAgentSession({
-				workspace: "tedix",
-				workspaceCredential: {
-					loginId: "owner",
-					oauthTokens: {
-						token_type: "Bearer",
-						access_token: "oauth",
-						refresh_token: "refresh",
-					},
-					accessTokenExpiresAtSeconds: 1,
-					org: "org_tedix",
+	test.each(["expired", "rejected", "missing"])(
+		"replaces a parked bootstrap approval that is %s",
+		async (status) => {
+			const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+			dirs.push(configDir);
+			process.env.TEDIX_CONFIG_DIR = configDir;
+			process.env.TEDIX_AGENT_SESSION = "claude-code:session-10";
+			const approvalId = "55fe93d1-eba1-4f72-bf95-36842a9693b7";
+			const freshId = "88fe93d1-eba1-4f72-bf95-36842a9693b7";
+			let nextId = approvalId;
+			const sources: string[] = [];
+			const createClient = () => ({
+				runCode: async (source: string) => {
+					if (source.includes("external.create_external_agent_principal")) {
+						sources.push(source);
+						const resuming = source.includes(approvalId);
+						const id = resuming ? approvalId : nextId;
+						throw new Error(
+							`Human approval required. Request ${id} (${resuming ? status : "pending"}): https://os.example/work/approvals?approval=${id}. No side effect was executed.`,
+						);
+					}
+					return { result: { success: true } };
 				},
-				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-				oauthBearer: "oauth",
-				harness: "claude-code",
-				harnessVersion: "2.0.0",
-				modelProvider: "anthropic",
-				modelId: "claude-fable-5-1",
-				modelVersion: "2026-10-01",
-				fetch: m2mFetch(),
-				createClient,
-				listWorkspaces: async () => [
-					{
-						org: ORG,
-						slug: "tedix",
-						name: "Tedix",
-						gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-						descopeTenantId: "org_tedix",
-					},
-				],
+				close: async () => {},
 			});
-		await expect(start()).rejects.toThrow("waiting for owner approval");
-		expect(readBootstrapApproval("tedix")?.approvalRequestId).toBe(approvalId);
-		status = "rejected";
-		await expect(start()).rejects.toThrow(
-			`Owner approval ${approvalId} for the "local-`,
-		);
-		await expect(start()).rejects.toThrow("identity is rejected");
-		expect(readBootstrapApproval("tedix")).toBeNull();
-	});
+			const start = () =>
+				startExternalAgentSession({
+					workspace: "tedix",
+					workspaceCredential: {
+						loginId: "owner",
+						oauthTokens: {
+							token_type: "Bearer",
+							access_token: "oauth",
+							refresh_token: "refresh",
+						},
+						accessTokenExpiresAtSeconds: 1,
+						org: "org_tedix",
+					},
+					mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+					oauthBearer: "oauth",
+					harness: "claude-code",
+					harnessVersion: "2.0.0",
+					modelProvider: "anthropic",
+					modelId: "claude-fable-5-1",
+					modelVersion: "2026-10-01",
+					fetch: m2mFetch(),
+					createClient,
+					listWorkspaces: async () => [
+						{
+							org: ORG,
+							slug: "tedix",
+							name: "Tedix",
+							gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+							descopeTenantId: "org_tedix",
+						},
+					],
+				});
+			await expect(start()).rejects.toThrow("waiting for owner approval");
+			expect(readBootstrapApproval("tedix")?.approvalRequestId).toBe(
+				approvalId,
+			);
+			nextId = freshId;
+			await expect(start()).rejects.toThrow(
+				`The previous request is ${status}. Decide at https://os.example/work/approvals?approval=${freshId}.`,
+			);
+			expect(sources).toHaveLength(3);
+			expect(sources[1]).toContain(approvalId);
+			expect(sources[2]).not.toContain("com.tedix/approvalRequestId");
+			expect(readBootstrapApproval("tedix")?.approvalRequestId).toBe(freshId);
+		},
+	);
 
 	test("replaces a parked bootstrap approval the gateway already consumed once", async () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));

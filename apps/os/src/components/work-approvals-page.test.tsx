@@ -10,6 +10,8 @@ import {
 import {
 	operationalContextQueryOptions,
 	approvalExecutionAttentionQueryOptions,
+	clearableExpiredApprovalsQueryOptions,
+	focusedApprovalQueryOptions,
 	pendingApprovalsQueryOptions,
 	pendingHomeDelegationsQueryOptions,
 	tediNamesQueryOptions,
@@ -20,7 +22,10 @@ import { expiryLabel, WorkApprovalsPage } from "./work-approvals-page";
 
 const HOUR = 3_600_000;
 
-function runtimeRequest(index: number, expiresInHours: number) {
+function runtimeRequest(
+	index: number,
+	expiresInHours: number,
+): Parameters<typeof runtimeApprovalItem>[0] {
 	const expiresAt = new Date(Date.now() + expiresInHours * HOUR).toISOString();
 	return {
 		id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
@@ -217,11 +222,55 @@ describe("Approvals page", () => {
 	});
 
 	it("keeps expired requests out of the waiting list with a clear action", () => {
-		const html = renderPage([runtimeRequest(1, 5), runtimeRequest(2, -30)]);
+		const client = pageClient([runtimeRequest(1, 5)]);
+		client.setQueryData(clearableExpiredApprovalsQueryOptions().queryKey, {
+			data: [{ ...runtimeRequest(2, -30), status: "expired" }],
+			pagination: { limit: 100, offset: 0, total: 1, hasMore: false },
+		});
+		const html = renderToStaticMarkup(
+			<QueryClientProvider client={client}>
+				<WorkApprovalsPage />
+			</QueryClientProvider>,
+		);
+		client.clear();
 		expect(html.match(/data-approval-card=""/g)).toHaveLength(1);
 		expect(html).toContain("1 waiting");
 		expect(html).toContain("Expired · 1");
 		expect(html).toContain("Clear expired");
+	});
+
+	it("opens a runner enrollment approval outside the current inbox page", () => {
+		const base = runtimeRequest(3, 5);
+		const summary = "Enroll this runner in Example";
+		const request = {
+			...base,
+			actionType: "mcp.tool_call",
+			description: summary,
+			payload: {
+				kind: "mcp_tool_call",
+				target: {
+					transport: "rpc",
+					endpoint: "externalAgentIdentity/createPrincipal",
+				},
+				args: { key: "example-runner" },
+			},
+			review: { ...base.review, summary },
+		};
+		const client = pageClient([]);
+		client.setQueryData(focusedApprovalQueryOptions(request.id).queryKey, {
+			data: [request],
+			pagination: { limit: 1, offset: 0, total: 1, hasMore: false },
+		});
+		const html = renderToStaticMarkup(
+			<QueryClientProvider client={client}>
+				<WorkApprovalsPage focusApprovalId={request.id} />
+			</QueryClientProvider>,
+		);
+		client.clear();
+		expect(html).toContain('data-focused-approval="true"');
+		expect(html).toContain(summary);
+		expect(html).toContain(">Approve</");
+		expect(html).toContain(">Reject</");
 	});
 });
 

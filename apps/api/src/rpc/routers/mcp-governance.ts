@@ -1208,6 +1208,10 @@ async function ownerMachineEnrollmentAutoApproves(
 const OWNER_MACHINE_ENROLLMENT_REASON =
 	"The owner's own CLI enrolled this runner on a machine already reporting the owner's lanes, with scopes its live runner identities already hold (organization Auto rule).";
 
+function ownerApprovalUrl(origin: string, id: string, enrollment: boolean) {
+	return `${origin.replace(/\/+$/, "")}/work/approvals${enrollment ? "?approval=" : "#"}${id}`;
+}
+
 /**
  * An enrollment request parked before the Auto rule covered it is decided by
  * policy on retry: the pending row resolves as approved and is consumed in the
@@ -1283,7 +1287,7 @@ async function policyDecidePendingEnrollment(
 		),
 		approvalRequestId: approval.id,
 		status: "consumed",
-		url: `${origin.replace(/\/+$/, "")}/work/approvals#${approval.id}`,
+		url: ownerApprovalUrl(origin, approval.id, true),
 	};
 }
 
@@ -1381,7 +1385,11 @@ async function requestMachineApproval(
 		return {
 			approved: Boolean(approved),
 			approvalRequestId: approval.id,
-			status: approved ? "consumed" : approval.status,
+			status: approved
+				? "consumed"
+				: approval.status === "pending" && approval.expiresAt <= now
+					? "expired"
+					: approval.status,
 			url: url(approval.id),
 			...(approved
 				? {
@@ -1966,10 +1974,13 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					return { approved: true, status: "read_allowed", url: origin };
 			}
 			const requestingUserId = input.userId ?? "";
+			const enrollment = isExternalAgentEnrollment(input.target);
+			const approvalUrl = (id: string) =>
+				ownerApprovalUrl(origin, id, enrollment);
 
 			if (
 				input.directUserCall &&
-				!isExternalAgentEnrollment(input.target) &&
+				!enrollment &&
 				!input.requestingAgent &&
 				!input.approvalRequestId &&
 				!egress
@@ -2022,11 +2033,19 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					approval.orgId !== input.organizationId ||
 					approval.actionType !== "mcp.tool_call" ||
 					typeof approval.payload.fingerprint !== "string"
-				)
+				) {
+					if (enrollment)
+						return {
+							approved: false,
+							approvalRequestId: input.approvalRequestId,
+							status: "missing",
+							url: approvalUrl(input.approvalRequestId),
+						};
 					throw createError(
 						ErrorCodes.NOT_FOUND,
 						"Approval request not found in this organization",
 					);
+				}
 				// Rows parked before the mount-independent fingerprint existed carry
 				// the fields it is computed from, so they match the same way.
 				const stored = approval.payload as Record<string, unknown>;
@@ -2065,6 +2084,19 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 						`Approval ${approval.id} is for a different call (${differences.join(", ") || "bindings"} differ); request a new approval`,
 					);
 				}
+				if (
+					approval.expiresAt <= now &&
+					(approval.status === "pending" ||
+						(enrollment &&
+							approval.status === "approved" &&
+							typeof stored.consumedAt !== "string"))
+				)
+					return {
+						approved: false,
+						approvalRequestId: approval.id,
+						status: "expired",
+						url: approvalUrl(approval.id),
+					};
 				let approvalWork: { id: string; version: number } | undefined;
 				if (stored.requestingAgent) {
 					const work =
@@ -2112,7 +2144,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 								: typeof execution?.status === "string"
 									? execution.status
 									: approval.status,
-						url: `${origin.replace(/\/+$/, "")}/work/approvals#${approval.id}`,
+						url: approvalUrl(approval.id),
 					};
 				}
 				// A policy-bound approval can be consumed only while the exact
@@ -2163,7 +2195,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 				if (
 					approval.status === "pending" &&
 					input.directUserCall &&
-					isExternalAgentEnrollment(input.target) &&
+					enrollment &&
 					requester?.role === "owner" &&
 					typeof input.userId === "string"
 				) {
@@ -2245,7 +2277,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 								  typeof stored.consumedAt === "string"
 								? "consumed"
 								: approval.status,
-					url: `${origin.replace(/\/+$/, "")}/work/approvals#${approval.id}`,
+					url: approvalUrl(approval.id),
 				};
 			}
 			// A retry of the same refused call reuses its open request.
@@ -2259,7 +2291,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 				// policy on this retry rather than left waiting for a human.
 				if (
 					input.directUserCall &&
-					isExternalAgentEnrollment(input.target) &&
+					enrollment &&
 					!input.requestingAgent &&
 					!egress &&
 					requester?.role === "owner" &&
@@ -2289,7 +2321,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					approved: false,
 					approvalRequestId: pending.id,
 					status: "pending",
-					url: `${origin.replace(/\/+$/, "")}/work/approvals#${pending.id}`,
+					url: approvalUrl(pending.id),
 				};
 			}
 			// Enrollment stays human-reserved except for the Auto rule's own-machine
@@ -2298,7 +2330,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 			// decision is recorded as a settled approval row, resolvedBy "policy".
 			if (
 				input.directUserCall &&
-				isExternalAgentEnrollment(input.target) &&
+				enrollment &&
 				!input.requestingAgent &&
 				!egress &&
 				requester?.role === "owner" &&
@@ -2365,9 +2397,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					approved: true,
 					...(anchor ? { approvalRequestId: id } : {}),
 					status: "policy",
-					url: anchor
-						? `${origin.replace(/\/+$/, "")}/work/approvals#${id}`
-						: origin,
+					url: anchor ? approvalUrl(id) : origin,
 					evidence: await consumedApprovalEvidence(
 						{
 							description,
@@ -2437,7 +2467,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					actionType: "mcp.tool_call",
 					description: egress
 						? `Fetch ${egress.url} once for this turn. This run read sensitive data at ${egress.latchedAt}. The sensitive-data lock stays on; other egress remains blocked.`
-						: isExternalAgentEnrollment(input.target)
+						: enrollment
 							? `Enroll this runner in ${organizationName} for ${requestedFor}. After approval, run the same tedix agent start command again to finish enrollment on that machine.`
 							: `${title}. In ${app} for ${requestedFor} (${organizationName}). ${input.target.requiredRole === "owner" ? "Only an owner can run this tool. " : input.target.requiredRole === "admin_or_owner" ? "Only an owner or admin can run this tool. " : ""}Nothing has run yet; approving runs this exact call once.`,
 					payload: {
@@ -2492,7 +2522,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 				approved: false,
 				approvalRequestId: id,
 				status: "pending",
-				url: `${origin.replace(/\/+$/, "")}/work/approvals#${id}`,
+				url: approvalUrl(id),
 			};
 		},
 	),

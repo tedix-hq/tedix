@@ -1012,7 +1012,7 @@ async function startExternalAgentSessionLocked(
 					? parked.approvalRequestId
 					: undefined;
 			let principal: Record<string, unknown>;
-			let freshRetry = false;
+			let replacedStatus: string | undefined;
 			for (;;) {
 				try {
 					principal = await callGatewayTool<Record<string, unknown>>(
@@ -1026,6 +1026,18 @@ async function startExternalAgentSessionLocked(
 					break;
 				} catch (error) {
 					const approval = parseOwnerApprovalRequirement(error);
+					const used = parseUsedOwnerApproval(error);
+					const stale =
+						approval &&
+						["expired", "rejected", "missing"].includes(approval.status)
+							? approval
+							: used;
+					if (resumeId && stale?.approvalRequestId === resumeId) {
+						replacedStatus = stale.status;
+						resumeId = undefined;
+						clearBootstrapApproval(slot);
+						continue;
+					}
 					if (approval) {
 						if (approval.status === "pending") {
 							writeBootstrapApproval(slot, {
@@ -1034,24 +1046,13 @@ async function startExternalAgentSessionLocked(
 								requestedAt: new Date().toISOString(),
 							});
 							throw new Error(
-								`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}": enrolling its identity is human-reserved.${approval.url ? ` Decide at ${approval.url}.` : ""} The next \`tedix agent enroll\` or \`tedix agent start\` for this harness resumes that request; no identity was issued.`,
+								`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}": enrolling its identity is human-reserved.${replacedStatus ? ` The previous request is ${replacedStatus}.` : ""}${approval.url ? ` Decide at ${approval.url}.` : ""} The next \`tedix agent enroll\` or \`tedix agent start\` for this harness resumes that request; no identity was issued.`,
 							);
 						}
 						clearBootstrapApproval(slot);
 						throw new Error(
 							`Owner approval ${approval.approvalRequestId} for the "${agentKey}" identity is ${approval.status}; no identity was issued. Run \`tedix agent enroll\` or \`tedix agent start\` again to request a fresh decision.`,
 						);
-					}
-					// The parked request already ran once: its one credential went
-					// to that run. Replaying the id can never succeed, so drop it
-					// and let the identical call park a fresh decision instead of
-					// failing every start on a dead request.
-					const used = parseUsedOwnerApproval(error);
-					if (resumeId && !freshRetry && used?.approvalRequestId === resumeId) {
-						freshRetry = true;
-						resumeId = undefined;
-						clearBootstrapApproval(slot);
-						continue;
 					}
 					throw error;
 				}

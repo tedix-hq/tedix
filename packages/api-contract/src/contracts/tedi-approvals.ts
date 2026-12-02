@@ -380,11 +380,13 @@ export const tediApprovalsContract = oc
 			.input(
 				z
 					.object({
+						id: z.uuid().optional(),
 						tediId: z.uuid().optional(),
 						status: z
 							.enum(["pending", "approved", "rejected", "cancelled", "expired"])
 							.optional(),
 						actionType: z.string().optional(),
+						clearableExpiredOnly: z.boolean().optional(),
 						executionAttentionOnly: z.boolean().optional(),
 						decidableOnly: z
 							.boolean()

@@ -48,6 +48,7 @@ import {
 	gt,
 	inArray,
 	isNull,
+	lte,
 	lt,
 	or,
 	sql,
@@ -104,8 +105,10 @@ export interface ListApprovalRequestsOptions {
 	 * conversation belongs to it. The caller checks the workspace is visible.
 	 */
 	workspaceId?: string;
+	id?: string;
 	tediId?: string;
 	status?: ApprovalStatus;
+	clearableExpiredOnly?: boolean;
 	actionType?: string;
 	executionAttentionOnly?: boolean;
 	limit?: number;
@@ -170,16 +173,33 @@ export async function listApprovalRequests(
 ): Promise<{ data: TediApprovalRequest[]; total: number }> {
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const { orgId, limit = 50, offset = 0 } = options;
+	const now = new Date().toISOString();
 
 	const conditions: ReturnType<typeof eq>[] = [];
 	if (orgId) {
 		conditions.push(eq(tediApprovalRequests.orgId, orgId));
 	}
 
+	if (options.id) {
+		conditions.push(eq(tediApprovalRequests.id, options.id));
+	}
 	if (options.tediId) {
 		conditions.push(eq(tediApprovalRequests.tediId, options.tediId));
 	}
-	if (options.status) {
+	const pastDue = and(
+		eq(tediApprovalRequests.status, "pending"),
+		lte(tediApprovalRequests.expiresAt, now),
+	)!;
+	if (options.clearableExpiredOnly) {
+		conditions.push(pastDue);
+	} else if (options.status === "pending") {
+		conditions.push(
+			eq(tediApprovalRequests.status, "pending"),
+			gt(tediApprovalRequests.expiresAt, now),
+		);
+	} else if (options.status === "expired") {
+		conditions.push(or(eq(tediApprovalRequests.status, "expired"), pastDue)!);
+	} else if (options.status) {
 		conditions.push(eq(tediApprovalRequests.status, options.status));
 	}
 	if (options.actionType) {
@@ -192,7 +212,7 @@ export async function listApprovalRequests(
 			sql`${tediApprovalRequests.executionStatus} IN ('queued', 'running', 'failed')`,
 			sql`${tediApprovalRequests.executionDismissedAt} IS NULL`,
 			// A passed window can never run again; History keeps the row.
-			gt(tediApprovalRequests.expiresAt, new Date().toISOString()),
+			gt(tediApprovalRequests.expiresAt, now),
 		);
 	}
 	const conversationId = sql`COALESCE(${jsonRead(db, tediApprovalRequests.payload, ["homeConversationId"])}, ${jsonRead(db, tediApprovalRequests.payload, ["conversationId"])}, (SELECT conversation_id FROM kernel_runtime_runs WHERE organization_id = ${tediApprovalRequests.orgId} AND id = ${jsonRead(db, tediApprovalRequests.payload, ["homeRunId"])}))`;
@@ -235,7 +255,14 @@ export async function listApprovalRequests(
 			? data.length
 			: await db.$count(tediApprovalRequests, whereClause);
 
-	return { data, total };
+	return {
+		data: data.map((row) =>
+			row.status === "pending" && row.expiresAt <= now
+				? { ...row, status: "expired" }
+				: row,
+		),
+		total,
+	};
 }
 
 /**

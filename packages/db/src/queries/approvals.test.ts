@@ -36,6 +36,7 @@ import {
 	createProvisionalOutcome,
 	ensurePaymentBudgetOverrideRequest,
 	ensureProvisionalPromotionApprovalRequest,
+	expireStaleApprovals,
 	findPendingOwnerToolApproval,
 	getApprovalRequestById,
 	listApprovalRequests,
@@ -444,6 +445,7 @@ async function seedApproval(
 		tediId: string;
 		orgId: string;
 		createdAt?: string;
+		expiresAt?: string;
 	},
 ) {
 	return createApprovalRequest(db, {
@@ -454,7 +456,7 @@ async function seedApproval(
 		description: `Approve ${overrides.id}`,
 		payload: { kind: "test" },
 		createdAt: overrides.createdAt ?? "2026-08-06T10:00:00.000Z",
-		expiresAt: "2099-08-07T10:00:00.000Z",
+		expiresAt: overrides.expiresAt ?? "2099-08-07T10:00:00.000Z",
 	});
 }
 
@@ -492,6 +494,44 @@ describe("payment budget override request identity", () => {
 });
 
 describe("listApprovalRequests org scoping", () => {
+	it("counts and reports past-due requests as expired before they are cleared", async () => {
+		const { db } = setup();
+		const orgId = "org-1";
+		await seedApproval(db, {
+			id: "past-due",
+			orgId,
+			tediId: "tedi-1",
+			expiresAt: "2020-01-02T00:00:00.000Z",
+		});
+		await seedApproval(db, { id: "waiting", orgId, tediId: "tedi-1" });
+		expect(
+			await listApprovalRequests(db, { orgId, status: "pending" }),
+		).toMatchObject({
+			data: [{ id: "waiting", status: "pending" }],
+			total: 1,
+		});
+		expect(
+			await listApprovalRequests(db, { orgId, id: "past-due" }),
+		).toMatchObject({
+			data: [{ id: "past-due", status: "expired" }],
+			total: 1,
+		});
+		const expired = { data: [{ id: "past-due", status: "expired" }], total: 1 };
+		expect(
+			await listApprovalRequests(db, { orgId, status: "expired" }),
+		).toMatchObject(expired);
+		expect(
+			await listApprovalRequests(db, { orgId, clearableExpiredOnly: true }),
+		).toMatchObject(expired);
+		await expireStaleApprovals(db, { organizationId: orgId });
+		expect(
+			await listApprovalRequests(db, { orgId, clearableExpiredOnly: true }),
+		).toEqual({ data: [], total: 0 });
+		expect(
+			await listApprovalRequests(db, { orgId, status: "expired" }),
+		).toMatchObject(expired);
+	});
+
 	it("returns pending approvals from EVERY tedi in the org and none from another org", async () => {
 		const { db } = setup();
 		await seedApproval(db, { id: "a-cto", orgId: "org-1", tediId: "tedi-cto" });

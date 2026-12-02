@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
+import { osApprovalPolicyRevisions } from "@tedix/db/schema/os-approval-rules";
 import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -321,6 +322,9 @@ describe("owner gateway approvals", () => {
 		};
 		const first = await client().requestOwnerToolApproval(enrollment);
 		expect(first).toMatchObject({ approved: false, status: "pending" });
+		expect(first.url).toContain(
+			`/work/approvals?approval=${first.approvalRequestId}`,
+		);
 		const row = mocks.create.mock.calls[0]![1];
 		expect(row.orgId).toBe("org-1");
 		mocks.pending.mockResolvedValue(row);
@@ -359,6 +363,28 @@ describe("owner gateway approvals", () => {
 			metadata: { provisionedBy: "tedix-cli", machineName: "Dev Mac" },
 		},
 	};
+	it("reports terminal enrollment requests without consuming them", async () => {
+		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
+		const row = mocks.create.mock.calls[0]![1];
+		const resume = {
+			...ownMachineEnrollment,
+			approvalRequestId: first.approvalRequestId,
+		};
+		for (const [status, stored] of [
+			["expired", { ...row, status: "pending", expiresAt: row.createdAt }],
+			["rejected", { ...row, status: "rejected" }],
+			["missing", undefined],
+		] as const) {
+			mocks.get.mockResolvedValue(stored);
+			expect(await client().requestOwnerToolApproval(resume)).toMatchObject({
+				approved: false,
+				approvalRequestId: first.approvalRequestId,
+				status,
+			});
+		}
+		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(mocks.create).toHaveBeenCalledTimes(1);
+	});
 	const ownerMachine = () => {
 		mocks.member.mockResolvedValue({
 			role: "owner",
@@ -402,7 +428,9 @@ describe("owner gateway approvals", () => {
 				presentedHash: expect.any(String),
 			},
 		});
-		expect(result.url).toContain(`/work/approvals#${result.approvalRequestId}`);
+		expect(result.url).toContain(
+			`/work/approvals?approval=${result.approvalRequestId}`,
+		);
 		const row = mocks.create.mock.calls[0]![1];
 		expect(row).toMatchObject({
 			actionType: "mcp.tool_call",
@@ -1252,7 +1280,9 @@ describe("agent exact native approvals", () => {
 		const sqlite = new DatabaseSync(":memory:");
 		onTestFinished(() => sqlite.close());
 		sqlite.exec("PRAGMA foreign_keys=OFF");
-		sqlite.exec(schemaDdl(workItems, tediApprovalRequests));
+		sqlite.exec(
+			schemaDdl(workItems, tediApprovalRequests, osApprovalPolicyRevisions),
+		);
 		sqlite
 			.prepare(
 				"INSERT INTO work_items(id,org_id,title,disposition,accountable_owner_type,accountable_owner_id,created_at,version) VALUES(?,'org-1','Approval','accepted','user','owner-1','2026-11-21',5)",

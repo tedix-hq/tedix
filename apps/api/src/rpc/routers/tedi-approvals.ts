@@ -183,6 +183,8 @@ function normalizeCanonicalApprovalRequest(
 	row: DbApprovalRequest,
 	payload = parseApprovalPayload(row.payload),
 ): ApprovalRequest {
+	const status =
+		resolveRuntimeApprovalTimeout(row).terminalStatus ?? row.status;
 	return {
 		id: row.id,
 		tediId: row.tediId,
@@ -190,7 +192,7 @@ function normalizeCanonicalApprovalRequest(
 		actionType: row.actionType,
 		description: row.description,
 		payload,
-		status: row.status,
+		status,
 		createdAt: row.createdAt,
 		expiresAt: row.expiresAt,
 		resolvedAt: row.resolvedAt,
@@ -203,7 +205,7 @@ function normalizeCanonicalApprovalRequest(
 			actionType: row.actionType,
 			description: row.description,
 			payload,
-			status: row.status,
+			status,
 			expiresAt: row.expiresAt,
 			workflowId: row.workflowId,
 		}),
@@ -705,6 +707,7 @@ const listApprovalsProcedure = authedOs.list
 
 		const { data, total } = await listApprovalRequests(context.db, {
 			orgId: orgId ?? undefined,
+			id: input?.id,
 			workspaceId: input?.workspaceId,
 			viewerUserId:
 				input?.decidableOnly && context.authType === "user"
@@ -712,6 +715,7 @@ const listApprovalsProcedure = authedOs.list
 					: undefined,
 			tediId: input?.tediId,
 			status: input?.status,
+			clearableExpiredOnly: input?.clearableExpiredOnly,
 			actionType: input?.actionType,
 			executionAttentionOnly: input?.executionAttentionOnly,
 			limit,

@@ -138,7 +138,7 @@ export function WorkApprovalsPage({
 			? `work-approval:${focusApprovalId}`
 			: null;
 	const visibilityRef = usePushConversation<HTMLElement>(visibilityKey);
-	const inbox = useApprovalInbox();
+	const inbox = useApprovalInbox({ focusApprovalId, showExpired: true });
 	const { workStartPending, count: waiting } = inbox;
 	const [tab, setTab] = useState<ApprovalsTab>("needs-you");
 	return (
@@ -236,7 +236,9 @@ function NeedsYou({
 		!inbox.loading &&
 		!inbox.readError &&
 		((Boolean(focusProposalId) && !hasFocusedProposal) ||
-			(Boolean(focusApprovalId) && !hasFocusedApproval));
+			(Boolean(focusApprovalId) &&
+				!hasFocusedApproval &&
+				!inbox.focusedExpired));
 	useEffect(() => {
 		if (!focusProposalId && !focusApprovalId) return;
 		const element = document.querySelector('[data-focused-approval="true"]');
@@ -248,6 +250,7 @@ function NeedsYou({
 		focusApprovalId,
 		hasFocusedProposal,
 		hasFocusedApproval,
+		inbox.focusedExpired?.key,
 	]);
 	// The card leaves the list once decided, so the result is a toast that
 	// shows wherever the person has scrolled to.
@@ -273,6 +276,19 @@ function NeedsYou({
 				canRetry={inbox.canDecide}
 				tediNames={inbox.tediNames}
 			/>
+			{inbox.focusedExpired ? (
+				<Surface
+					className="p-3"
+					data-focused-approval="true"
+					role="status"
+					tier="panel"
+				>
+					<Text as="p" className="m-0" role="body">
+						{sanitizeUntrustedText(inbox.focusedExpired.title)}. This request
+						expired.
+					</Text>
+				</Surface>
+			) : null}
 			{staleFocusedNotification ? (
 				<Surface
 					className="p-3"

@@ -6,11 +6,13 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	machineApprovalData,
 	redactMachineApproval,
 } from "@/components/machine-approval-review";
 import {
+	isExternalAgentEnrollment,
 	isRequesterOnlyOwnerToolFailure,
 	isRetryableOwnerToolExecution,
 	type OwnerToolExecutionRecord,
@@ -32,6 +34,8 @@ import {
 	stripRawUuids,
 } from "@/lib/approval-titles";
 import {
+	clearableExpiredApprovalsQueryOptions,
+	focusedApprovalQueryOptions,
 	homeRunSetQueryOptions,
 	operationalContextQueryOptions,
 	osQueryKeys,
@@ -201,6 +205,10 @@ export function runtimeApprovalItem(
 	const name = tediNames[approval.tediId] ?? null;
 	const payload = approval.payload as Record<string, unknown>;
 	const toolCall = approval.actionType === "mcp.tool_call";
+	const enrollment =
+		toolCall &&
+		isRecord(payload.target) &&
+		isExternalAgentEnrollment(payload.target);
 	const fullTitle = plainApprovalTitle(
 		approval.review.summary || approval.description,
 		approval.payload,
@@ -216,7 +224,7 @@ export function runtimeApprovalItem(
 	return {
 		key: approval.id,
 		title,
-		kind: "Action",
+		kind: enrollment ? "Runner enrollment" : "Action",
 		tedi: name ? { id: approval.tediId, name } : null,
 		where: appLabel(payloadText(payload, "appSlug")),
 		requestedAt: approval.createdAt,
@@ -238,8 +246,9 @@ export function runtimeApprovalItem(
 		ifRejected: decision.ifRejected,
 		recommendation: decision.recommendation,
 		recommendationReason: decision.reason,
-		afterApprove:
-			payload.kind === "mcp_machine_tool_call"
+		afterApprove: enrollment
+			? "The runner will finish enrollment when it retries on the same machine."
+			: payload.kind === "mcp_machine_tool_call"
 				? "The same machine session must retry this call."
 				: toolCall
 					? "It runs once now."
@@ -404,9 +413,13 @@ export function approvalOutcome(
 export function useApprovalInbox({
 	conversationId = null,
 	workspaceId = null,
+	focusApprovalId,
+	showExpired = false,
 }: {
 	conversationId?: string | null;
 	workspaceId?: string | null;
+	focusApprovalId?: string;
+	showExpired?: boolean;
 } = {}) {
 	const queryClient = useQueryClient();
 	const tediNames = useTediNames();
@@ -421,6 +434,16 @@ export function useApprovalInbox({
 	const runtime = useQuery({
 		...pendingApprovalsQueryOptions(),
 		...inboxRefreshOptions,
+	});
+	const clearableExpired = useQuery({
+		...clearableExpiredApprovalsQueryOptions(),
+		...inboxRefreshOptions,
+		enabled: showExpired,
+	});
+	const focused = useQuery({
+		...focusedApprovalQueryOptions(focusApprovalId),
+		...inboxRefreshOptions,
+		enabled: Boolean(focusApprovalId),
 	});
 	const workStart = useQuery({
 		...inboxRefreshOptions,
@@ -485,25 +508,27 @@ export function useApprovalInbox({
 			].sort(bySoonestExpiry),
 			home: homeApprovals.length + otherHomeApprovals.length,
 			runtime: runtimeApprovals.length,
-			runtimeRows,
 		};
 	};
+	const pending = runtime.data?.data ?? [];
+	const focusedRow = focused.data?.data[0];
 	const everywhere = collect(
 		pendingHome.data?.runSet,
-		runtime.data?.data ?? [],
+		focusedRow && !pending.some((approval) => approval.id === focusedRow.id)
+			? [...pending, focusedRow]
+			: pending,
 	);
 	const { items } = everywhere;
 	const inWorkspace =
 		workspaceId === null
 			? null
 			: collect(scopedHome.data?.runSet, scopedRuntime.data?.data ?? []);
-	const expired = everywhere.runtimeRows
-		.filter(
-			(approval) =>
-				approval.review.decisionMode === "approve_or_reject" &&
-				approval.review.timeout.expired,
-		)
-		.map((approval) => runtimeApprovalItem(approval, tediNames));
+	const expired =
+		showExpired && canDecide
+			? (clearableExpired.data?.data ?? []).map((approval) =>
+					runtimeApprovalItem(approval, tediNames),
+				)
+			: [];
 	const count = approvalAttentionCount({
 		home: everywhere.home,
 		runtime: everywhere.runtime,
@@ -656,6 +681,10 @@ export function useApprovalInbox({
 		items,
 		workStartPending,
 		expired,
+		focusedExpired:
+			canDecide && focusedRow?.review.timeout.expired
+				? runtimeApprovalItem(focusedRow, tediNames)
+				: null,
 		count,
 		/** What waits in the one workspace asked for; null without one. */
 		workspace: inWorkspace && {
@@ -672,12 +701,15 @@ export function useApprovalInbox({
 		loading:
 			(conversationId !== null && runSet.isLoading) ||
 			runtime.isPending ||
-			workStart.isPending,
-		readError: runtime.error ?? workStart.error,
-		readRetrying: runtime.isFetching || workStart.isFetching,
+			workStart.isPending ||
+			(Boolean(focusApprovalId) && focused.isPending),
+		readError: runtime.error ?? workStart.error ?? focused.error,
+		readRetrying:
+			runtime.isFetching || workStart.isFetching || focused.isFetching,
 		retryReads: () =>
 			Promise.all([
 				...(runtime.isError ? [runtime.refetch({ cancelRefetch: false })] : []),
+				...(focused.isError ? [focused.refetch({ cancelRefetch: false })] : []),
 				...(workStart.isError
 					? [workStart.refetch({ cancelRefetch: false })]
 					: []),

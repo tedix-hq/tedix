@@ -693,6 +693,16 @@ export const pendingApprovalsQueryOptions = (workspaceId?: string) =>
 		},
 	});
 
+export const clearableExpiredApprovalsQueryOptions = () =>
+	osQuery.tediApprovals.list.queryOptions({
+		input: { clearableExpiredOnly: true, decidableOnly: true, limit: 100 },
+	});
+
+export const focusedApprovalQueryOptions = (id?: string) =>
+	osQuery.tediApprovals.list.queryOptions({
+		input: { id, decidableOnly: true, limit: 1 },
+	});
+
 /**
  * The latest approval requests in every state, for Activity history; with a
  * workspace, only the requests made in it.
