@@ -27,20 +27,24 @@ import { openCommitmentReminders } from "@/lib/commitment-reminders";
 export function useDecisionInbox(
 	config?: DecisionDeckConfig,
 	destination: "deck" | "all" = "deck",
+	refreshMs?: number,
 ) {
 	const { now, timeZone } = useCardSchedule();
+	// A surface that promises a fixed refresh (the Work dashboard) reads at that
+	// pace; elsewhere an unchanged queue backs off from 2 to 5 minutes.
+	const poll = (query: Parameters<typeof pollingBackoff>[0], data: unknown) =>
+		pollingBackoff(
+			query,
+			document.hidden ? false : (refreshMs ?? 120_000),
+			refreshMs ?? 300_000,
+			data,
+		);
 	const client = useQueryClient();
 	const inbox = useQuery({
 		...firstDecisionPageOptions(config?.projectId, config?.limit),
 		enabled: Boolean(config),
 		...workRefreshOptions,
-		refetchInterval: (query) =>
-			pollingBackoff(
-				query,
-				document.hidden ? false : 120_000,
-				300_000,
-				query.state.data?.data,
-			),
+		refetchInterval: (query) => poll(query, query.state.data?.data),
 	});
 	// Let one small inbox read finish before competing database work starts.
 	const loadMore =
@@ -77,10 +81,8 @@ export function useDecisionInbox(
 		enabled: earlierEnabled,
 		...workRefreshOptions,
 		refetchInterval: (query) =>
-			pollingBackoff(
+			poll(
 				query,
-				document.hidden ? false : 120_000,
-				300_000,
 				JSON.stringify(query.state.data?.pages.map((page) => page.data)),
 			),
 	});
@@ -113,18 +115,13 @@ export function useDecisionInbox(
 		}),
 		enabled: loadMore,
 		...workRefreshOptions,
-		refetchInterval: (query) =>
-			pollingBackoff(
-				query,
-				document.hidden ? false : 120_000,
-				300_000,
-				query.state.data?.data,
-			),
+		refetchInterval: (query) => poll(query, query.state.data?.data),
 	});
 	const approvals = useQuery({
 		...pendingApprovalsQueryOptions(),
 		enabled: Boolean(config) && !config?.projectId,
 		...workRefreshOptions,
+		...(refreshMs ? { refetchInterval: refreshMs } : {}),
 	});
 	const workApprovals = useQuery({
 		...osQuery.workApprovals.listInbox.queryOptions({
@@ -136,13 +133,7 @@ export function useDecisionInbox(
 		}),
 		enabled: Boolean(config),
 		...workRefreshOptions,
-		refetchInterval: (query) =>
-			pollingBackoff(
-				query,
-				document.hidden ? false : 120_000,
-				300_000,
-				query.state.data?.data,
-			),
+		refetchInterval: (query) => poll(query, query.state.data?.data),
 	});
 	const candidates = [
 		...new Map(

@@ -69,6 +69,7 @@ import { useOsLocale } from "@/lib/use-os-locale";
 export function useDecisionDeck(
 	config: DecisionDeckConfig,
 	workspaceId: string | undefined,
+	refreshMs?: number,
 ) {
 	const deckRoot = useDeckViewport();
 	const rail = useContext(DecisionRailContext);
@@ -121,7 +122,7 @@ export function useDecisionDeck(
 	const [practice, setPractice] = useState<DecisionLearningReceipt[]>([]);
 	const [skipped, setSkipped] = useState<string[]>([]);
 	const pinnedOrder = useRef({ mode, order: new Map<string, number>() });
-	const decisions = useDeckInbox(config);
+	const decisions = useDeckInbox(config, "deck", refreshMs);
 	const { inbox, approvals } = decisions;
 	const history = useQuery({
 		...osQuery.workInteractions.listInbox.queryOptions({

@@ -37,17 +37,23 @@ export function SharedDeckInboxProvider({ children }: { children: ReactNode }) {
 /**
  * The Decisions queue for a deck config. The installed deck's own queue comes
  * from the shared read; any other config (one project, a routed "all" view)
- * reads for itself.
+ * or a fixed refresh pace reads for itself.
  */
 export function useDeckInbox(
 	config?: DecisionDeckConfig,
 	destination: "deck" | "all" = "deck",
+	refreshMs?: number,
 ): DeckInbox {
 	const shared = useContext(SharedDeckInboxContext);
 	const reuse =
 		destination === "deck" &&
 		!!config &&
+		!refreshMs &&
 		shared?.key === JSON.stringify(config);
-	const own = useDecisionInbox(reuse ? undefined : config, destination);
+	const own = useDecisionInbox(
+		reuse ? undefined : config,
+		destination,
+		refreshMs,
+	);
 	return reuse ? shared.inbox : own;
 }

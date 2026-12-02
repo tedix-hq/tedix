@@ -331,6 +331,7 @@ export function WorkDashboardApp({
 				</Text>
 				<DecisionDeckApp
 					workspaceId={workspaceId}
+					refreshMs={REFRESH_MS}
 					config={DecisionDeckConfigSchema.parse({
 						version: 1,
 						projectId,

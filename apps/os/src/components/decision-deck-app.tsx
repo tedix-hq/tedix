@@ -108,6 +108,8 @@ function codingToolMark(metadata: unknown) {
 export function DecisionDeckApp(props: {
 	config: DecisionDeckConfig;
 	workspaceId?: string;
+	/** Read the queue at this fixed pace instead of backing off when unchanged. */
+	refreshMs?: number;
 }) {
 	return (
 		<DecisionContextRail surface="deck">
@@ -121,9 +123,11 @@ export function DecisionDeckApp(props: {
 function DecisionDeckContent({
 	config,
 	workspaceId,
+	refreshMs,
 }: {
 	config: DecisionDeckConfig;
 	workspaceId?: string;
+	refreshMs?: number;
 }) {
 	const {
 		deckRoot,
@@ -198,7 +202,7 @@ function DecisionDeckContent({
 		optimisticDecision,
 		cardType,
 		faceState,
-	} = useDecisionDeck(config, workspaceId);
+	} = useDecisionDeck(config, workspaceId, refreshMs);
 	const [decisionAt, setDecisionAt] = useState(0);
 	useEffect(() => {
 		const saved = () => setDecisionAt(Date.now());

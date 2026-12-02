@@ -73,8 +73,8 @@ afterEach(async () => {
 	listInbox.mockReset();
 	refreshDecisionSources.mockReset();
 });
-function Probe() {
-	const inbox = useDecisionInbox(config);
+function Probe({ refreshMs }: { refreshMs?: number }) {
+	const inbox = useDecisionInbox(config, "deck", refreshMs);
 	return (
 		<output>
 			{inbox.queuePending ? "loading" : "ready"}:{inbox.requests.length}:
@@ -256,6 +256,54 @@ it("keeps the shell's combined idle inbox reads below one a minute", async () =>
 			});
 		});
 		expect(listInbox).toHaveBeenCalledTimes(reads + 2);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		vi.useRealTimers();
+	}
+});
+
+it("shows a question asked while the dashboard is open within its 30-second refresh", async () => {
+	vi.useFakeTimers();
+	const question = {
+		...reminder,
+		request: {
+			...reminder.request,
+			id: first,
+			kind: "question",
+			requestedFromType: "user",
+			subject: "Confirm the dashboard shows live Work",
+			dueAt: null,
+		},
+	};
+	let asked = false;
+	listInbox.mockImplementation(async (input: { decisionKind?: string }) => ({
+		data: asked && !input.decisionKind ? [question] : [],
+		hasMore: false,
+		nextCursor: null,
+	}));
+	refreshDecisionSources.mockResolvedValue({ created: 0, superseded: 0 });
+	client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	host = document.body.appendChild(document.createElement("div"));
+	root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<Probe refreshMs={30_000} />
+				</QueryClientProvider>,
+			),
+		);
+		// An idle queue must not back off past the dashboard's promised pace.
+		for (let minute = 0; minute < 10; minute++)
+			await act(() => vi.advanceTimersByTimeAsync(60_000));
+		expect(host.textContent).toBe("ready:0:0");
+		asked = true;
+		await act(() => vi.advanceTimersByTimeAsync(30_000));
+		await act(() => vi.advanceTimersByTimeAsync(10));
+		expect(host.textContent).toBe("ready:1:0");
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
