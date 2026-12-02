@@ -511,6 +511,10 @@ describe("shared lane admission on migrated D1", () => {
 				attemptId,
 				executor: { type: "tedi", id: "tedi" },
 				outcome,
+				metadata:
+					outcome === "failed"
+						? { dispatchVersion: 1, failureSource: "agent" }
+						: undefined,
 				settledAt: "2026-08-20T01:00:10.000Z",
 			});
 		const grant = (attemptId: string, id: string) =>
@@ -632,6 +636,7 @@ describe("shared lane admission on migrated D1", () => {
 				attemptId: first.attempt.id,
 				executor: { type: "tedi", id: "tedi" },
 				outcome: "failed",
+				metadata: { dispatchVersion: 1, failureSource: "agent" },
 				settledAt: "2026-08-20T01:00:10.000Z",
 			});
 			policy.maxAttempts = 1;

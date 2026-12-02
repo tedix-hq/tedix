@@ -1123,7 +1123,18 @@ function buildWorkAdmissionStatements(
 		subject: "work",
 		actionKind: "admission",
 		riskLevel: item.riskLevel,
-	}).requirements;
+	}).requirements.filter(
+		(
+			requirement,
+		): requirement is typeof requirement & {
+			ruleId: string;
+			approverType: "user" | "tedi";
+			approverId: string;
+		} =>
+			requirement.ruleId !== null &&
+			requirement.approverType !== null &&
+			requirement.approverId !== null,
+	);
 	const proposals = coreTable(db, d1WorkApprovalProposals);
 	const decisions = coreTable(db, d1WorkApprovalDecisions);
 	const policyFence = and(
@@ -1140,8 +1151,8 @@ function buildWorkAdmissionStatements(
 								eq(decisions.proposalId, proposals.id),
 								eq(decisions.resolvedProposalVersion, proposals.version),
 								eq(decisions.decision, "approved"),
-								eq(decisions.deciderType, requirement.approverType!),
-								eq(decisions.deciderId, requirement.approverId!),
+								eq(decisions.deciderType, requirement.approverType),
+								eq(decisions.deciderId, requirement.approverId),
 							),
 						)
 						.where(
@@ -1159,8 +1170,8 @@ function buildWorkAdmissionStatements(
 				exists(
 					buildActivePrincipalStatement(db, {
 						orgId: p.orgId,
-						type: requirement.approverType!,
-						id: requirement.approverId!,
+						type: requirement.approverType,
+						id: requirement.approverId,
 					}),
 				),
 			),
