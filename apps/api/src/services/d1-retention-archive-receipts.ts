@@ -50,6 +50,35 @@ export async function writeD1RetentionArchiveReceipt(
 	);
 }
 
+/** One single-row trace receipt per correlation id, beside the run receipts. */
+export function d1RetentionRowTraceReceiptKey(
+	table: string,
+	organizationId: string,
+	correlationId: string,
+): string {
+	return `${receiptPrefix(table, organizationId, correlationId)}row-trace.json`;
+}
+
+/** Store a trace receipt once; false when its correlation id already has one. */
+export async function writeD1RetentionRowTraceReceipt(
+	bucket: R2Bucket,
+	key: string,
+	organizationId: string,
+	receipt: object,
+): Promise<boolean> {
+	const body = new TextEncoder().encode(JSON.stringify(receipt));
+	const written = await fencedOrganizationBucket(bucket, organizationId).put(
+		key,
+		body,
+		{
+			sha256: await sha256Hex(body),
+			onlyIf: { etagDoesNotMatch: "*" },
+			httpMetadata: { contentType: "application/json" },
+		},
+	);
+	return written !== null;
+}
+
 async function verifyArchive(
 	bucket: Pick<R2Bucket, "get">,
 	receipt: D1RetentionArchiveReceipt,

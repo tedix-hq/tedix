@@ -229,6 +229,37 @@ WHERE table_name = 'audit_events';
 Read the first `last_report` after the switch (`movedRows`, `deletedRows`,
 `stoppedBy`, `error`) before switching the next table.
 
+### Single-row trace
+
+The scheduled job runs every active policy and has no row selector. To prove
+the path on one row, a platform admin calls `controlPlane.traceRetentionRow`
+(`POST /control-plane/retention/trace-row`) with `table`, `organizationId`,
+`rowId` and an optional `correlationId` (`trace-...`; generated when omitted).
+It is a dry run unless `dryRun` is `false`
+(`apps/api/src/services/d1-retention-row-trace.ts`).
+
+The row must be in a `move_to_logs_db` table with an `organization_id`
+column, past the policy cutoff, owned by that organization and not pinned.
+Partitioned Postgres tables are refused. Otherwise the trace refuses with a
+named reason and changes nothing. An applied trace runs the page fences on
+that row only, stopping at the first failed step:
+
+1. `LOGS_DB` copy and column-by-column read-back. A divergent earlier copy
+   stops the trace and leaves the source for the scheduled job;
+2. R2 archive with its SHA-256, confirmed by head and by reading the bytes
+   back. A new object carries the correlation id in its metadata;
+3. the row by id under the organization's scope in `LOGS_DB`;
+4. the guarded source delete, then the same tenant-scoped read against the
+   core store, which must find nothing.
+
+The receipt names each step's result, the policy and cutoff, the core store
+and the build. It is stored once per correlation id at
+`d1-archive-receipts/v1/<table>/<organization>/<correlationId>/row-trace.json`;
+a second trace with the same id is refused with a conflict. The same id
+appears on the `d1.retention.row_trace` log line and on the
+`d1_retention.row_trace.planned` or `.applied` audit event in that
+organization.
+
 ## Size alert
 
 The same tick measures both databases through D1's own

@@ -328,7 +328,7 @@ async function readExpiredChunk(
  * R2 before the main row is deleted, so nothing rewrites the logs copy and no
  * version is discarded.
  */
-async function copyChunkToLogs(
+export async function copyChunkToLogs(
 	logsDb: DbQueryClient,
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
@@ -348,13 +348,17 @@ async function copyChunkToLogs(
 	return check;
 }
 
-/** A conditional PUT preserves the original receipt when a page is replayed. */
-async function archiveChunk(
+/**
+ * A conditional PUT preserves the original receipt when a page is replayed.
+ * `correlationId` labels a newly written object; a replay keeps the original.
+ */
+export async function archiveChunk(
 	bucket: R2Bucket,
 	organizationId: string,
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
 	cutoff: D1RetentionPolicyCutoff,
+	correlationId?: string,
 ) {
 	bucket = fencedOrganizationBucket(bucket, organizationId);
 	// Strip the internal cursor and delete guard from the stored row.
@@ -377,6 +381,7 @@ async function archiveChunk(
 			lastId: String(rows[rows.length - 1]?.id),
 			cutoff:
 				typeof cutoff === "object" ? JSON.stringify(cutoff) : String(cutoff),
+			...(correlationId ? { correlationId } : {}),
 		},
 	});
 	const stored = written ?? (await bucket.head(key));

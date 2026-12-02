@@ -68,6 +68,9 @@ import {
 	rollbackWorkspaceTemplateSetRevision,
 } from "@tedix/db/queries/control-plane/revisions";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
+import { resolveWorkerRevision } from "../../lib/safe-log-metadata";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { createDbQueryClient } from "@tedix/db/query-client";
 import { readDispatcherActivity } from "@tedix/db/queries/work-items/dispatcher-health";
 import { listPlatformCronExecutionSummaries } from "@tedix/db/queries/platform-cron-executions";
 import { lastCommitmentWakeCheckpoint } from "@tedix/db/queries/work-items/commitment-changes";
@@ -79,7 +82,7 @@ import type {
 } from "@tedix/db/schema/control-plane";
 import { requireOrganizationAccess, requireOrgId } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
-import { auditActor } from "../audit-helpers";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import {
 	AUTHZ,
 	type BaseContext,
@@ -164,6 +167,82 @@ const getDescopeRbacDriftProcedure = authedOs.getDescopeRbacDrift
 			checkedAt: new Date().toISOString(),
 			...summarizeDescopeRbacDrift(buildDescopeRbacPlan(snapshot), snapshot),
 		};
+	});
+
+/**
+ * Trace one allowed retention row through copy, archive, tenant history and
+ * source removal (`services/d1-retention-row-trace.ts`). The scheduled job
+ * runs every active policy; this is the bounded single-row path, audited in
+ * the row's organization under the trace's correlation id.
+ */
+const traceRetentionRowProcedure = authedOs.traceRetentionRow
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ input, context }) => {
+		const [
+			{ traceD1RetentionRow, D1RetentionRowTraceReplayError },
+			{ logsDatabase },
+		] = await Promise.all([
+			import("../../services/d1-retention-row-trace"),
+			import("../../jobs/d1-retention"),
+		]);
+		const logs = logsDatabase(context.env);
+		const correlationId = input.correlationId ?? `trace-${crypto.randomUUID()}`;
+		let receipt;
+		try {
+			receipt = await traceD1RetentionRow({
+				db: coreQueryDb(context.env),
+				logsDb: logs ? createDbQueryClient(logs) : undefined,
+				bucket: context.env.TEDI_R2_BUCKET,
+				input: { ...input, correlationId },
+				now: new Date(),
+				build: resolveWorkerRevision(context.env),
+			});
+		} catch (error) {
+			if (error instanceof D1RetentionRowTraceReplayError)
+				throw createError(ErrorCodes.CONFLICT, error.message);
+			throw error;
+		}
+		console.log(
+			JSON.stringify({
+				event: "d1.retention.row_trace",
+				correlationId,
+				table: receipt.table,
+				organizationId: receipt.organizationId,
+				dryRun: receipt.dryRun,
+				outcome: receipt.outcome,
+				refusal: receipt.refusal,
+				stoppedAt: receipt.stoppedAt,
+				build: receipt.build,
+				coreStore: receipt.coreStore,
+				logsCopy: receipt.steps.logsCopy?.status ?? null,
+				archiveSha256: receipt.steps.archive?.sha256 ?? null,
+				archiveReadback: receipt.steps.archive?.readback ?? null,
+				historicalRead: receipt.steps.historicalRead?.logsDb ?? null,
+				sourceDeleted: receipt.steps.sourceRemoval?.deleted ?? null,
+				coreAfter: receipt.steps.sourceRemoval?.core ?? null,
+			}),
+		);
+		const actor = auditActor(context);
+		await emitAuditEvent(context.db, {
+			organizationId: input.organizationId,
+			actorId: actor.actorId,
+			actorType: actor.actorType,
+			action: `d1_retention.row_trace.${receipt.dryRun ? "planned" : "applied"}`,
+			resourceType: "d1_retention_row",
+			resourceId: `${receipt.table}:${receipt.rowId}`,
+			metadata: {
+				...actor.actorMetadata,
+				correlationId,
+				outcome: receipt.outcome,
+				refusal: receipt.refusal,
+				stoppedAt: receipt.stoppedAt,
+				archiveSha256: receipt.steps.archive?.sha256 ?? null,
+				receiptKey: receipt.receiptKey,
+			},
+			ipAddress: context.headers.get("CF-Connecting-IP"),
+			userAgent: context.headers.get("User-Agent"),
+		});
+		return receipt;
 	});
 
 // =============================================================================
@@ -1211,6 +1290,7 @@ const getEffectiveAppConfigProcedure = authedOs.getEffectiveAppConfig
 export const controlPlaneContractRouter = controlPlaneOs.router({
 	getDescopeRbacDrift: getDescopeRbacDriftProcedure,
 	listPlatformCronHealth: listPlatformCronHealthProcedure,
+	traceRetentionRow: traceRetentionRowProcedure,
 	listRuntimeProfiles: listRuntimeProfilesProcedure,
 	getRuntimeProfile: getRuntimeProfileProcedure,
 	createRuntimeProfile: createRuntimeProfileProcedure,

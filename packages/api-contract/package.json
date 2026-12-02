@@ -12,6 +12,7 @@
 		"./utils/work-attempt-run": "./src/utils/work-attempt-run.ts",
 		"./schemas/commit-alias-counts": "./src/schemas/commit-alias-counts.ts",
 		"./schemas/d1-retention-archive": "./src/schemas/d1-retention-archive.ts",
+		"./schemas/d1-retention-row-trace": "./src/schemas/d1-retention-row-trace.ts",
 		"./schemas/deletion-inventory": "./src/schemas/deletion-inventory.ts",
 		"./schemas/hook-context": "./src/schemas/hook-context.ts",
 		"./contracts/rules": "./src/contracts/rules.ts",

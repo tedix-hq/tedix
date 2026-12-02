@@ -55,6 +55,7 @@ import {
 	writeD1RetentionArchiveReceipt,
 } from "./d1-retention-archive-receipts";
 import { runD1Retention, withOverloadBackoff } from "./d1-retention-archive";
+import { traceD1RetentionRow } from "./d1-retention-row-trace";
 
 const NOW = new Date("2026-10-21T12:00:00.000Z");
 const DAY = 86_400;
@@ -2197,6 +2198,123 @@ it("moves Postgres kernel request events past the keep window and stays idle aft
 			skippedRows: 0,
 		});
 		expect(again?.timings.pages).toBe(0);
+	} finally {
+		logs.sqlite.close();
+		await pg.close();
+	}
+}, 30000);
+
+it("traces one allowed Postgres row through copy, archive, tenant history and removal", async () => {
+	const pg = await postgresFixture();
+	const logs = logsFixture();
+	const bucket = new MemoryBucket();
+	const archive = bucket as unknown as R2Bucket;
+	try {
+		const { db, engine } = pg;
+		await engine.exec(`
+   INSERT INTO d1_retention_policies(table_name,mode,keep_days,max_rows_per_run,updated_at)
+    VALUES ('audit_events','move_to_logs_db',90,10000,'2026-10-21');
+   INSERT INTO audit_events(id,organization_id,actor_id,actor_type,action,resource_type,metadata,timestamp) VALUES
+    ('audit-old','fictional-lighthouse','user-ada','user','security.review','work_item','{"ok":true}','2026-06-01T00:00:00Z'),
+    ('audit-sibling','fictional-lighthouse','user-ada','user','security.review','work_item','{}','2026-06-01T00:00:00Z'),
+    ('audit-retained','fictional-lighthouse','user-ada','user','security.review','work_item','{}','2026-09-21T00:00:00Z');
+  `);
+		configureLogStore(db, { LOGS_DB: logs.d1 }, [], postgresClientView(db));
+		const history = async () =>
+			(
+				await searchAuditEvents(db, { organizationId: "fictional-lighthouse" })
+			).data.map((event) => event.id);
+		const before = await history();
+		const trace = (
+			rowId: string,
+			dryRun: boolean,
+			correlationId = "trace-fixture-0001",
+		) =>
+			traceD1RetentionRow({
+				db,
+				logsDb: logs.db,
+				bucket: archive,
+				input: {
+					table: "audit_events",
+					organizationId: "fictional-lighthouse",
+					rowId,
+					correlationId,
+					dryRun,
+				},
+				now: NOW,
+				build: "fixture-build",
+			});
+
+		expect((await trace("audit-retained", false)).refusal).toBe("not_expired");
+		expect(
+			(
+				await traceD1RetentionRow({
+					db,
+					logsDb: logs.db,
+					bucket: archive,
+					input: {
+						table: "audit_events",
+						organizationId: "fictional-harbor",
+						rowId: "audit-old",
+						correlationId: "trace-fixture-0001",
+						dryRun: false,
+					},
+					now: NOW,
+					build: null,
+				})
+			).refusal,
+		).toBe("other_organization");
+		expect(await trace("audit-old", true)).toMatchObject({
+			outcome: "planned",
+			coreStore: "postgres",
+			receiptKey: null,
+		});
+		expect([logs.count(), bucket.objects.size]).toEqual([0, 0]);
+
+		const receipt = await trace("audit-old", false);
+		expect(receipt).toMatchObject({
+			correlationId: "trace-fixture-0001",
+			outcome: "traced",
+			stoppedAt: null,
+			error: null,
+			coreStore: "postgres",
+			steps: {
+				logsCopy: { presentBefore: false, status: "verified" },
+				archive: { readback: "verified" },
+				historicalRead: { logsDb: "matching" },
+				sourceRemoval: { deleted: true, core: "absent" },
+			},
+		});
+		// Only the traced row left Postgres; the merged tenant history is unchanged.
+		expect(
+			(
+				await engine.query<{ id: string }>(
+					"SELECT id FROM audit_events ORDER BY id",
+				)
+			).rows.map((row) => row.id),
+		).toEqual(["audit-retained", "audit-sibling"]);
+		expect(logs.count()).toBe(1);
+		expect(await history()).toEqual(before);
+		const object = bucket.objects.get(receipt.steps.archive!.key)!;
+		expect(createHash("sha256").update(object).digest("hex")).toBe(
+			receipt.steps.archive!.sha256,
+		);
+		expect(bucket.metadata.get(receipt.steps.archive!.key)).toMatchObject({
+			correlationId: "trace-fixture-0001",
+		});
+		const stored = JSON.parse(
+			new TextDecoder().decode(bucket.objects.get(receipt.receiptKey!)),
+		);
+		expect(stored).toEqual(receipt);
+		expect(receipt.receiptKey).toBe(
+			"d1-archive-receipts/v1/audit_events/fictional-lighthouse/trace-fixture-0001/row-trace.json",
+		);
+		await expect(trace("audit-sibling", false)).rejects.toThrow(
+			"already has a trace receipt",
+		);
+		expect(await trace("audit-old", false, "trace-fixture-0002")).toMatchObject(
+			{ refusal: "row_not_found", receiptKey: null },
+		);
 	} finally {
 		logs.sqlite.close();
 		await pg.close();

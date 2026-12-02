@@ -465,6 +465,8 @@ export async function readD1RetentionPage(
 	after: D1RetentionCursor | null,
 	limit = D1_RETENTION_PAGE_ROWS,
 	cutoff?: D1RetentionPolicyCutoff,
+	/** Read only this primary key, whatever its age. */
+	onlyId?: string,
 ): Promise<D1RetentionRow[]> {
 	const bounded = Math.max(
 		1,
@@ -472,6 +474,63 @@ export async function readD1RetentionPage(
 	);
 	const timestamp = tableSpec.timestamp;
 	const id = sql`${tableSpec.table}.id`;
+	const pg = coreStore(db) === "postgres";
+	const position = after
+		? sql`(${timestamp}, ${id}) > (${pg && tableSpec.format === "epoch_seconds" ? sql`${after.timestamp}::timestamptz` : sql`${after.timestamp}`}, ${after.id})`
+		: sql`1 = 1`;
+	let candidates = sql`${timestamp} IS NOT NULL AND ${position}
+		AND ${cutoff === undefined ? sql`1 = 1` : retentionExpiredPredicate(db, tableSpec, cutoff)}`;
+	if (typeof cutoff === "object") {
+		// Bound each action's index walk before merging. An OR or multi-action
+		// sort can scan retained payments or the entire expired telemetry tail.
+		const ranges = [
+			auditRetentionRanges(db, cutoff)[0],
+			...[...MCP_TELEMETRY_ACTIONS].map(
+				(action) =>
+					sql`${auditEvents.action} = ${action} AND ${timestamp} < ${retentionTimestamp(db, cutoff.telemetry)}`,
+			),
+		];
+		candidates = sql`${id} IN (${sql.join(
+			ranges.map(
+				(range) => sql`SELECT candidate_id FROM (
+			SELECT ${id} AS candidate_id FROM ${tableSpec.table} WHERE ${position} AND ${range}
+			ORDER BY ${timestamp}, ${id} LIMIT ${bounded}) AS retention_range`,
+			),
+			sql` UNION ALL `,
+		)})`;
+	}
+	if (onlyId !== undefined) candidates = sql`${id} = ${onlyId}`;
+	return await db.all<D1RetentionRow>(sql`SELECT ${retentionRowColumns(db, tableSpec)}
+		FROM ${tableSpec.table} WHERE ${candidates}
+		ORDER BY ${timestamp}, ${id} LIMIT ${bounded}`);
+}
+
+/**
+ * One row by primary key in the shape `readD1RetentionPage` returns, whatever
+ * its age; callers judge expiry with `isD1RetentionExpired`.
+ */
+export async function readD1RetentionRow(
+	db: DbQueryClient,
+	tableSpec: D1RetentionTableSpec,
+	id: string,
+): Promise<D1RetentionRow | null> {
+	const [row] = await readD1RetentionPage(
+		db,
+		tableSpec,
+		null,
+		1,
+		undefined,
+		id,
+	);
+	return row ?? null;
+}
+
+/** Retention row projection plus its source fingerprint and exact timestamp cursor. */
+function retentionRowColumns(
+	db: DbQueryClient,
+	tableSpec: D1RetentionTableSpec,
+): SQL {
+	const timestamp = tableSpec.timestamp;
 	const pg = coreStore(db) === "postgres";
 	const columns = Object.values(
 		getColumns(tableSpec.table),
@@ -499,34 +558,42 @@ export async function readD1RetentionPage(
 				sql`, `,
 			)
 		: sql`rowid AS __rowid, *`;
-	const position = after
-		? sql`(${timestamp}, ${id}) > (${pg && tableSpec.format === "epoch_seconds" ? sql`${after.timestamp}::timestamptz` : sql`${after.timestamp}`}, ${after.id})`
-		: sql`1 = 1`;
-	let candidates = sql`${timestamp} IS NOT NULL AND ${position}
-		AND ${cutoff === undefined ? sql`1 = 1` : retentionExpiredPredicate(db, tableSpec, cutoff)}`;
-	if (typeof cutoff === "object") {
-		// Bound each action's index walk before merging. An OR or multi-action
-		// sort can scan retained payments or the entire expired telemetry tail.
-		const ranges = [
-			auditRetentionRanges(db, cutoff)[0],
-			...[...MCP_TELEMETRY_ACTIONS].map(
-				(action) =>
-					sql`${auditEvents.action} = ${action} AND ${timestamp} < ${retentionTimestamp(db, cutoff.telemetry)}`,
-			),
-		];
-		candidates = sql`${id} IN (${sql.join(
-			ranges.map(
-				(range) => sql`SELECT candidate_id FROM (
-			SELECT ${id} AS candidate_id FROM ${tableSpec.table} WHERE ${position} AND ${range}
-			ORDER BY ${timestamp}, ${id} LIMIT ${bounded}) AS retention_range`,
-			),
-			sql` UNION ALL `,
-		)})`;
-	}
-	return await db.all<D1RetentionRow>(sql`SELECT ${projection}, ${rowFingerprint(db, tableSpec)} AS __fingerprint,
-		${pg && tableSpec.format === "epoch_seconds" ? sql`${timestamp}::text` : timestamp} AS __timestamp
-		FROM ${tableSpec.table} WHERE ${candidates}
-		ORDER BY ${timestamp}, ${id} LIMIT ${bounded}`);
+	return sql`${projection}, ${rowFingerprint(db, tableSpec)} AS __fingerprint,
+		${pg && tableSpec.format === "epoch_seconds" ? sql`${timestamp}::text` : timestamp} AS __timestamp`;
+}
+
+/** Whether rows name their tenant in `organization_id`, as tenant history readers filter them. */
+export function hasD1RetentionTenantColumn(
+	tableSpec: D1RetentionTableSpec,
+): boolean {
+	return tableColumnNames(tableSpec).includes("organization_id");
+}
+
+/**
+ * A row by id under one organization's scope, as tenant history readers
+ * filter it, keyed by column name. Works on the core store and on a logs
+ * database; null when the row is absent or belongs to another organization.
+ */
+export async function readD1RetentionTenantRow(
+	db: DbQueryClient,
+	tableSpec: D1RetentionTableSpec,
+	organizationId: string,
+	id: string,
+): Promise<Record<string, JsonValue> | null> {
+	const columns = Object.fromEntries(
+		tableColumnNames(tableSpec).map((name) => [
+			name,
+			sql<JsonValue>`${sql.identifier(name)}`.as(name),
+		]),
+	);
+	const [row] = await db
+		.select(columns)
+		.from(coreTable(db, tableSpec.table))
+		.where(
+			sql`${sql.identifier("id")} = ${id} AND ${sql.identifier("organization_id")} = ${organizationId}`,
+		)
+		.limit(1);
+	return row ?? null;
 }
 
 /** Archive owner for platform rows (call costs, cron runs) no organization owns. */

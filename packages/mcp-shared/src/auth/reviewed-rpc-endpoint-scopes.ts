@@ -310,6 +310,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"controlPlane/rollbackPolicyPackRevision": "platform:admin",
 	"controlPlane/rollbackRuntimeProfileRevision": "platform:admin",
 	"controlPlane/rollbackWorkspaceTemplateSetRevision": "platform:admin",
+	"controlPlane/traceRetentionRow": "platform:admin",
 	"descopeAih/createMcpClient": "platform:admin",
 	"descopeAih/createMcpServer": "platform:admin",
 	"descopeAih/deleteCiMcpCredentialClient": "platform:admin",

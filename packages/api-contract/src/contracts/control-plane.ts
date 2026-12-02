@@ -12,6 +12,10 @@ import { AcknowledgeDependentsSchema } from "../schemas/common";
 import { TediCronSyncResponseSchema } from "../schemas/tedi";
 import { baseErrors } from "../errors";
 import {
+	D1RetentionRowTraceInputSchema,
+	D1RetentionRowTraceReceiptSchema,
+} from "../schemas/d1-retention-row-trace";
+import {
 	ControlPlaneDiffEntrySchema,
 	ControlPlaneScopeSchema,
 	ControlPlaneStatusSchema,
@@ -171,6 +175,18 @@ export const controlPlaneContract = oc
 					"Compares the LIVE Descope role and permission state against the canonical model in @tedix/auth/rbac and reports what differs. Read-only: it never provisions. Descope mints the role and permission claims the API authorizes against, so silent divergence here is invisible until a guard denies someone.",
 			})
 			.output(DescopeRbacDriftSchema),
+
+		traceRetentionRow: oc
+			.route({
+				method: "POST",
+				path: "/retention/trace-row",
+				tags: ["internal"],
+				summary: "Trace one retention row",
+				description:
+					"Platform admin only. Moves one expired, unpinned row of a move_to_logs_db table through the scheduled retention fences under one correlation id: LOGS_DB copy and read-back, R2 archive with SHA-256 read-back, a read of the row under its organization's scope in LOGS_DB, then the guarded removal from the core store. Each step must pass before the next runs. Applied traces store the receipt under the organization's archive receipts. Dry run unless dryRun is false.",
+			})
+			.input(D1RetentionRowTraceInputSchema)
+			.output(D1RetentionRowTraceReceiptSchema),
 
 		// =====================================================================
 		// RUNTIME PROFILES

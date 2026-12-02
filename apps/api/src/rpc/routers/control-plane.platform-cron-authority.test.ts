@@ -29,4 +29,14 @@ describe("platform cron health authority", () => {
 		expect(middlewares).toContain(AUTHZ.platformAdmin);
 		expect(middlewares).not.toContain(AUTHZ.analyticsRead);
 	}, 120_000);
+
+	// The single-row retention trace deletes core rows in any organization.
+	it("guards the retention row trace by platform authority", async () => {
+		const { default: controlPlane } = await unlazy(apiRouter.controlPlane);
+		const procedure = controlPlane.traceRetentionRow;
+		expect(procedure).toBeInstanceOf(Procedure);
+		expect(
+			procedure["~orpc"].orderedMiddlewares.map((entry) => entry.middleware),
+		).toContain(AUTHZ.platformAdmin);
+	}, 120_000);
 });

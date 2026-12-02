@@ -878,3 +878,25 @@ it("preserves the typed blocker in structured output and rejects a missing event
 		),
 	).toThrow();
 });
+
+it("normalises a capability name a model wrote with punctuation", () => {
+	const { interactionId, requestVersion, orgId, userId, ...fence } = wait;
+	const line = (capability: string) =>
+		`TEDIX_LANE_RESULT ${JSON.stringify({ ...fence, outcome: "blocked", blocked: { kind: "capability", capability } })}`;
+	expect(
+		parseLaneResult(line("@cloudflare/d1 — write access (prod)\n")),
+	).toMatchObject({
+		blocked: {
+			kind: "capability",
+			capability: "cloudflare d1 write access prod",
+		},
+	});
+	try {
+		parseLaneResult(line("—/—"));
+		throw new Error("Expected an unnamed capability to be rejected");
+	} catch (error) {
+		expect(formatLaneResultValidationError(error)).toContain(
+			"Name the missing capability with letters or digits",
+		);
+	}
+});
