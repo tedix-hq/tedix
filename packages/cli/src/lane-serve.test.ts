@@ -13642,6 +13642,37 @@ describe("structured dispatcher outcomes", () => {
 		);
 	});
 
+	it("settles a Claude Code human wait when the Work title is the accepted outcome", async () => {
+		const f = fixture({ executor: "claude-code" });
+		f.items.splice(1);
+		const work = f.items[0]!;
+		Object.assign(work, {
+			workKind: "coding",
+			orgId,
+			acceptanceContract: { version: 1 },
+		});
+		const result = { ...waiting(), outcomeText: work.title };
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify(result)}`;
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		liveFence(f);
+		f.releases[0]!();
+		await f.dispatcher.drain();
+
+		const settlements = f.events.filter((event) => event.verb === "settle");
+		expect(settlements).toHaveLength(1);
+		expect(settlements[0]!.args).toContain("waiting_on_user");
+		expect(settlements[0]!.input?.metadata).toMatchObject({
+			laneResult: result,
+		});
+		expect(f.events.some(requestsCompletion)).toBe(false);
+		expect(
+			JSON.parse(
+				readFileSync(join(f.dir, `${work.id}-${work.version}.json`), "utf8"),
+			),
+		).toMatchObject({ phase: "settled", outcome: "waiting_on_user" });
+	});
+
 	it("retains one human request across ticks and restart, then releases it on a Work edit while fresh Work advances", async () => {
 		const f = fixture();
 		f.items.splice(1);

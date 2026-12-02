@@ -11581,7 +11581,8 @@ ${message.body}`,
 			(work.id !== result.workItemId ||
 				receipt.version !== result.workVersion ||
 				work.acceptanceContract?.version !== result.contractVersion ||
-				work.acceptanceContract?.doneLooksLike !== result.outcomeText)
+				(work.acceptanceContract?.doneLooksLike ?? work.title) !==
+					result.outcomeText)
 		) {
 			if (work.version === receipt.version)
 				throw new LaneOutcomeReadError(
