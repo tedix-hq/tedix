@@ -1137,7 +1137,7 @@ describe("MCP provider provisioning metadata", () => {
 		).toThrow(/does not support user-scoped credentials/);
 	});
 
-	it("flags static OAuth clients when upstream MCP metadata advertises DCR", () => {
+	it("accepts a pre-registered OAuth client when upstream advertises DCR", () => {
 		const audit = auditOutboundAppRecord({
 			referencedByOrg: true,
 			app: {
@@ -1176,12 +1176,7 @@ describe("MCP provider provisioning metadata", () => {
 			},
 		});
 
-		expect(audit.issues.map((issue) => issue.code)).toContain(
-			"dcr_capable_static_client",
-		);
-		expect(audit.issues.map((issue) => issue.code)).not.toContain(
-			"resource_parameter_drift",
-		);
+		expect(audit.issues).toEqual([]);
 		expect(audit.settings.registrationMode).toBe("pre_registered");
 	});
 
@@ -1202,12 +1197,9 @@ describe("MCP provider provisioning metadata", () => {
 		});
 
 		expect(audit.settings.registrationMode).toBe("cimd");
-		expect(audit.issues.map((issue) => issue.code)).not.toContain(
-			"dcr_capable_static_client",
-		);
 	});
 
-	it("flags a registered or static client when upstream offers CIMD", () => {
+	it("flags DCR clients while accepting pre-registered clients when upstream offers CIMD", () => {
 		const discovery = {
 			protectedResourceMetadataUrl:
 				"https://mcp.example.com/.well-known/oauth-protected-resource",
@@ -1234,15 +1226,38 @@ describe("MCP provider provisioning metadata", () => {
 			pkce: true,
 			logo: "https://example.com/logo.png",
 		};
-		const codes = (extra: Record<string, unknown>) =>
+		const codes = (
+			extra: Record<string, unknown>,
+			providerTemplate?: Parameters<
+				typeof auditOutboundAppRecord
+			>[0]["providerTemplate"],
+		) =>
 			auditOutboundAppRecord({
 				referencedByOrg: true,
 				app: { ...app, ...extra },
+				providerTemplate,
 				discovery,
 			}).issues.map((issue) => issue.code);
 
+		const staticClient = {
+			id: "static",
+			useDcr: false,
+			clientId: "client_123",
+		};
+		expect(codes(staticClient)).not.toContain("cimd_available_legacy_client");
 		expect(
-			codes({ id: "legacy", useDcr: false, clientId: "client_123" }),
+			codes(staticClient, {
+				id: "example",
+				name: "Example",
+				description: "",
+				icon: "",
+				category: "development",
+				type: "oauth",
+				requiredScopes: [],
+				supportedScopes: ["user"],
+				recommendedScope: "user",
+				registrationProvenance: "dcr_direct",
+			}),
 		).toContain("cimd_available_legacy_client");
 		expect(codes({ id: "dcr", useDcr: true })).toContain(
 			"cimd_available_legacy_client",

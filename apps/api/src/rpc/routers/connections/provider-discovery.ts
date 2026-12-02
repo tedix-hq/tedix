@@ -173,7 +173,7 @@ export function auditOutboundAppRecord(input: AuditOutboundAppInput) {
 			addIssue(
 				"warning",
 				"dcr_exception_missing",
-				"This connection uses Dynamic Client Registration without a recorded exception. Record why and a review date, or move it to a client ID metadata document.",
+				"This connection uses deprecated Dynamic Client Registration. If it is still needed for compatibility, record the reason and a review date.",
 				{ registrationProvenance: settings.registrationProvenance },
 			);
 		} else if (
@@ -254,31 +254,20 @@ export function auditOutboundAppRecord(input: AuditOutboundAppInput) {
 					},
 				);
 			}
-			if (
-				discovery.dcrUrl &&
-				settings.useDcr !== true &&
-				settings.registrationMode !== "cimd"
-			) {
-				addIssue(
-					settings.hasClientId ? "warning" : "critical",
-					"dcr_capable_static_client",
-					"Upstream MCP authorization server advertises DCR, but Descope is storing a static OAuth client.",
-					{
-						dcrUrl: discovery.dcrUrl,
-					},
-				);
-			}
-			// MCP 2026-07-28 deprecates DCR: a provider that offers CIMD should
-			// be migrated off its registered or static client.
+			// MCP 2026-07-28 gives available pre-registered clients first priority.
 			if (
 				discovery.clientIdMetadataDocumentSupported &&
+				dcrRegistered &&
 				settings.registrationMode !== "cimd"
 			) {
 				addIssue(
 					"warning",
 					"cimd_available_legacy_client",
-					"Upstream authorization server supports client ID metadata documents, but this connection still uses a registered or static OAuth client.",
-					{ registrationMode: settings.registrationMode },
+					"This connection uses deprecated Dynamic Client Registration. The authorization server supports client ID metadata documents. Review switching to one, since changing clients may require fresh consent.",
+					{
+						registrationMode: settings.registrationMode,
+						registrationProvenance: settings.registrationProvenance,
+					},
 				);
 			}
 			if (!discovery.dcrUrl && settings.useDcr === true) {
