@@ -267,10 +267,32 @@ describe("API key creation", () => {
 			)!.set!.call(name, "CI");
 			name.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		expect(dialog.textContent).toContain("Comma-separated CIDR ranges.");
+		const ipInput = dialog.querySelector<HTMLInputElement>(
+			'input[aria-label="Allowed IP ranges"]',
+		)!;
+		const ranges = ["192.0.2.10/32", "2001:db8::/64"];
+		for (const [index, range] of ranges.entries()) {
+			await act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)!.set!.call(ipInput, range);
+				ipInput.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+			await act(async () => {
+				ipInput.dispatchEvent(
+					new KeyboardEvent("keydown", {
+						bubbles: true,
+						cancelable: true,
+						key: index === 0 ? "," : "Enter",
+					}),
+				);
+			});
+		}
 		expect(dialog.querySelector('input[type="date"]')).toBeNull();
 		await page.click(page.button("Continue to summary"));
 		expect(document.body.textContent).toContain("Review token summary");
+		expect(document.body.textContent).toContain(ranges.join(", "));
 		expect(page.button("Edit token")).toBeDefined();
 		await page.click(page.button("Create token"));
 
@@ -282,12 +304,18 @@ describe("API key creation", () => {
 		expect(input.organizationId).toBe(ORG);
 		expect(input.scopes).toEqual([...DEFAULT_KEY_SCOPES]);
 		expect(input.scopes).not.toContain("*");
-		for (const field of ["ipAllowlist", "expiresAt", "rotationScheduleDays"])
+		expect(input.ipAllowlist).toEqual(ranges);
+		for (const field of ["expiresAt", "rotationScheduleDays"])
 			expect(input).toHaveProperty(field);
 		// The redirect-surviving intent carries the draft, never a token.
 		expect(JSON.stringify(h.stepUpIntents)).not.toMatch(
 			/su-token|rawKey|secret/,
 		);
+		expect(document.body.textContent).not.toContain("sk_live_raw");
+		const reveal = document.querySelector<HTMLButtonElement>(
+			'button[aria-label="Reveal value"]',
+		)!;
+		await page.click(reveal);
 		expect(document.body.textContent).toContain("sk_live_raw");
 	});
 });

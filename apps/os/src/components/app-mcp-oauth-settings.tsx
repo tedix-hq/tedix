@@ -43,6 +43,7 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Separator } from "@/components/kumo/separator";
 import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
+import { TagInput } from "@/components/kumo/tag-input";
 import { Text } from "@/components/kumo/text";
 import {
 	Table,
@@ -127,17 +128,6 @@ function oauthFormValues(
 		newScopeKey: "",
 		newScopeDesc: "",
 	};
-}
-
-function parseDelimitedList(value: string): string[] {
-	return value
-		.split(",")
-		.map((entry) => entry.trim())
-		.filter((entry) => entry.length > 0);
-}
-
-function formatDelimitedList(values: string[] | undefined): string {
-	return (values ?? []).join(", ");
 }
 
 // =============================================================================
@@ -335,10 +325,10 @@ export function McpOAuthSettings({
 	);
 
 	const handleAssignmentTagsChange = useCallback(
-		(field: "requiredTediTags" | "excludedTediTags", value: string) => {
+		(field: "requiredTediTags" | "excludedTediTags", value: string[]) => {
 			form.setFieldValue("assignmentConfig", (prev) => ({
 				...prev,
-				[field]: parseDelimitedList(value),
+				[field]: value,
 			}));
 		},
 		[form],
@@ -496,31 +486,25 @@ export function McpOAuthSettings({
 					</Surface>
 
 					<div className="grid gap-4 md:grid-cols-2">
-						<Input
+						<TagInput
 							label="Required tedi tags"
-							description="Comma-separated tags. Matching tedis must include every tag."
-							value={formatDelimitedList(assignmentConfig.requiredTediTags)}
-							onChange={(event) =>
-								handleAssignmentTagsChange(
-									"requiredTediTags",
-									event.target.value,
-								)
+							description="Matching tedis must include every tag. Press Enter or use a comma to add a tag."
+							value={assignmentConfig.requiredTediTags}
+							onValueChange={(value) =>
+								handleAssignmentTagsChange("requiredTediTags", value)
 							}
-							placeholder="platform, remote"
+							placeholder="e.g. platform"
 							disabled={!canManage || !isManagedAssignment}
 						/>
 
-						<Input
+						<TagInput
 							label="Excluded tedi tags"
-							description="Comma-separated tags. Any match prevents managed assignment."
-							value={formatDelimitedList(assignmentConfig.excludedTediTags)}
-							onChange={(event) =>
-								handleAssignmentTagsChange(
-									"excludedTediTags",
-									event.target.value,
-								)
+							description="Any match prevents managed assignment. Press Enter or use a comma to add a tag."
+							value={assignmentConfig.excludedTediTags}
+							onValueChange={(value) =>
+								handleAssignmentTagsChange("excludedTediTags", value)
 							}
-							placeholder="disabled, internal"
+							placeholder="e.g. internal"
 							disabled={!canManage || !isManagedAssignment}
 						/>
 					</div>

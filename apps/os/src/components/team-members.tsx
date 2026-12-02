@@ -28,9 +28,13 @@ import {
 	Trash,
 	UserPlus,
 	Users,
-	X,
 } from "@phosphor-icons/react";
-import { useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import {
+	useState,
+	type ClipboardEvent,
+	type ComponentPropsWithoutRef,
+	type KeyboardEvent,
+} from "react";
 import * as z from "zod";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
@@ -42,6 +46,7 @@ import {
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Combobox } from "@/components/kumo/combobox";
 import {
 	Card,
 	CardAction,
@@ -64,7 +69,6 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import { Input } from "@/components/kumo/input";
 import { Loader } from "@/components/kumo/loader";
 import { Pagination } from "@/components/kumo/pagination";
 import { Collection } from "@/components/kumo/page";
@@ -860,6 +864,20 @@ export function InviteMemberDialog({
 		stage(`${draft.slice(0, start)}${pasted}${draft.slice(end)}`);
 	};
 	const pending = inviteMutation.isPending;
+	// Kumo forwards native input props here, but its public type lists only
+	// the accessibility props for the label and description.
+	const recipientInputProps = {
+		id: "invite-recipients",
+		autoComplete: "email",
+		"aria-describedby": composerError
+			? "invite-recipients-help invite-recipients-error"
+			: "invite-recipients-help",
+		"aria-errormessage": composerError ? "invite-recipients-error" : undefined,
+		"aria-invalid": composerError ? true : undefined,
+		disabled: pending || recipients.length >= MAX_INVITE_RECIPIENTS,
+		onKeyDown: handleComposerKeyDown,
+		onPaste: handleComposerPaste,
+	} satisfies ComponentPropsWithoutRef<"input">;
 
 	return (
 		<Dialog open onOpenChange={(open) => !open && !pending && onCancel()}>
@@ -880,60 +898,43 @@ export function InviteMemberDialog({
 				>
 					<div className="grid gap-2">
 						<Label htmlFor="invite-recipients">Email addresses</Label>
-						{recipients.length > 0 ? (
-							<div
-								className="flex flex-wrap gap-2"
-								aria-label="Invitation recipients"
-							>
-								{recipients.map((email) => (
-									<Badge
-										key={email}
-										variant={recipientErrors[email] ? "error" : "secondary"}
-									>
-										<span>{email}</span>
-										<Button
-											aria-label={`Remove ${email}`}
-											className="ml-1"
-											disabled={pending}
-											onClick={() => {
-												setRecipients((current) =>
-													current.filter((item) => item !== email),
-												);
-												setRecipientErrors((current) => {
-													const next = { ...current };
-													delete next[email];
-													return next;
-												});
-											}}
-											size="icon-xs"
-											type="button"
-											variant="ghost"
+						<Combobox<string, true>
+							multiple
+							open={false}
+							disabled={pending}
+							value={recipients}
+							onValueChange={(next, details) => {
+								if (pending || details.reason === "escape-key") return;
+								setRecipients(next);
+								setRecipientErrors((current) =>
+									Object.fromEntries(
+										Object.entries(current).filter(([email]) =>
+											next.includes(email),
+										),
+									),
+								);
+							}}
+							inputValue={draft}
+							onInputValueChange={(text, details) => {
+								if (details.reason === "input-change") setDraft(text);
+							}}
+						>
+							<Combobox.TriggerMultipleWithInput
+								{...recipientInputProps}
+								placeholder="name@company.com"
+								value={recipients}
+								renderItem={(email: string) => (
+									<Combobox.Chip key={email} removeLabel={`Remove ${email}`}>
+										<Text
+											as="span"
+											tone={recipientErrors[email] ? "error" : undefined}
 										>
-											<X aria-hidden size={14} />
-										</Button>
-									</Badge>
-								))}
-							</div>
-						) : null}
-						<Input
-							id="invite-recipients"
-							autoComplete="email"
-							aria-describedby={
-								composerError
-									? "invite-recipients-help invite-recipients-error"
-									: "invite-recipients-help"
-							}
-							aria-errormessage={
-								composerError ? "invite-recipients-error" : undefined
-							}
-							aria-invalid={composerError ? true : undefined}
-							disabled={pending || recipients.length >= MAX_INVITE_RECIPIENTS}
-							onChange={(event) => setDraft(event.target.value)}
-							onKeyDown={handleComposerKeyDown}
-							onPaste={handleComposerPaste}
-							placeholder="name@company.com"
-							value={draft}
-						/>
+											{email}
+										</Text>
+									</Combobox.Chip>
+								)}
+							/>
+						</Combobox>
 						<Text
 							as="p"
 							id="invite-recipients-help"

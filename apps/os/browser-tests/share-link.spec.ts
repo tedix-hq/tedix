@@ -207,25 +207,25 @@ for (const [label, url] of ${JSON.stringify([
 		);
 		await current.getByRole("button", { name: "Copy link" }).waitFor();
 
-		// Who can open it: plain buttons, the choice applies at once, and
-		// one line says what it means.
+		// The audience can be picked by keyboard, and one line explains it.
 		const access = dialog.getByRole("radiogroup", {
 			name: "Who can open it",
 		});
-		const options = (await access.getByRole("radio").allTextContents()).map(
-			(option) => option.trim(),
+		assert.equal(
+			await access.getByRole("radio").count(),
+			3,
+			`${label}: three audiences`,
 		);
-		assert.equal(options.length, 3, `${label}: three audiences`);
-		assert.equal(options[0], "Anyone with the link");
-		assert.match(options[1] ?? "", /^People in \S/);
-		assert.equal(options[2], "Only people you invite");
+		const anyone = access.getByRole("radio", { name: "Anyone with the link" });
+		await anyone.waitFor();
+		await access.getByRole("radio", { name: /^People in \S/ }).waitFor();
 		const explainer = dialog.locator("[data-share-explainer]");
 		assert.match(
 			(await explainer.textContent()) ?? "",
 			/without signing in/,
 			`${label}: one line explains an open link`,
 		);
-		await access.getByRole("radio", { name: "Only people you invite" }).click();
+		await anyone.press("ArrowUp");
 		await access
 			.getByRole("radio", { name: "Only people you invite", checked: true })
 			.waitFor();

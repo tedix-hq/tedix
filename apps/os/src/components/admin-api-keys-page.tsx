@@ -73,7 +73,6 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 
-import { Label } from "@/components/kumo/label";
 import { Loader } from "@/components/kumo/loader";
 import {
 	Collection,
@@ -100,6 +99,7 @@ import { Separator } from "@/components/kumo/separator";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { errorMessage } from "@/lib/orpc-error";
 import { Surface } from "@/components/kumo/surface";
+import { TagInput } from "@/components/kumo/tag-input";
 import { Text } from "@/components/kumo/text";
 import {
 	Tooltip,
@@ -908,7 +908,7 @@ const apiKeyFormSchema = z.object({
 	environment: z.enum(["test", "live"]),
 	scopes: z.array(z.custom<ApiKeyScope>()).min(1, "Select at least one scope."),
 	expirationDate: z.date().optional(),
-	ipAllowlist: z.string(),
+	ipAllowlist: z.array(z.string()),
 	rotationScheduleDays: z
 		.string()
 		.refine((value) => !value || Number(value) >= 1, "Use at least 1 day."),
@@ -950,7 +950,7 @@ function CreateKeyDialog({
 			environment: draft?.environment ?? "test",
 			scopes: draft ? [...draft.scopes] : [...DEFAULT_KEY_SCOPES],
 			expirationDate: undefined,
-			ipAllowlist: "",
+			ipAllowlist: [] as string[],
 			rotationScheduleDays: "",
 		},
 		validateOn: "submit",
@@ -970,15 +970,6 @@ function CreateKeyDialog({
 	});
 	const values = useStore(form.store, (state) => state.values);
 
-	const toggleScope = (scope: ApiKeyScope, checked: boolean) =>
-		form.setFieldValue("scopes", (current) =>
-			checked
-				? current.includes(scope)
-					? current
-					: [...current, scope]
-				: current.filter((entry) => entry !== scope),
-		);
-
 	const mutation = useMutation({
 		mutationFn: ({ steppedUpToken }: { steppedUpToken: string }) =>
 			getAuthenticatedOsApi(steppedUpToken).organizations.createApiKey({
@@ -987,10 +978,7 @@ function CreateKeyDialog({
 				description: values.description || undefined,
 				environment: values.environment,
 				scopes: values.scopes,
-				ipAllowlist: values.ipAllowlist
-					.split(",")
-					.map((entry) => entry.trim())
-					.filter(Boolean),
+				ipAllowlist: values.ipAllowlist,
 				expiresAt: apiKeyExpirationDateToIso(values.expirationDate),
 				rotationScheduleDays: values.rotationScheduleDays
 					? Number(values.rotationScheduleDays)
@@ -1028,7 +1016,7 @@ function CreateKeyDialog({
 									: "None"}
 							</Text>
 							<Text>
-								IP restrictions: {values.ipAllowlist.trim() || "None"}
+								IP restrictions: {values.ipAllowlist.join(", ") || "None"}
 							</Text>
 							<Text>
 								Rotation reminder:{" "}
@@ -1113,21 +1101,15 @@ function CreateKeyDialog({
 								</FormField>
 							</div>
 
-							<FormField
-								form={form}
-								name="ipAllowlist"
+							<TagInput
 								label="Allowed IP ranges"
-								description="Comma-separated CIDR ranges."
-								optional
-							>
-								{(field, meta) => (
-									<FormInput
-										field={field}
-										{...meta}
-										placeholder="192.0.2.10/32, 198.51.100.0/24"
-									/>
-								)}
-							</FormField>
+								description="Optional. Press Enter or use a comma to add a CIDR range."
+								value={values.ipAllowlist}
+								onValueChange={(ranges) =>
+									form.setFieldValue("ipAllowlist", ranges)
+								}
+								placeholder="e.g. 192.0.2.10/32"
+							/>
 
 							<FormField
 								form={form}
@@ -1144,8 +1126,15 @@ function CreateKeyDialog({
 								)}
 							</FormField>
 
-							<div className="space-y-2">
-								<Label>Scopes</Label>
+							<Checkbox.Group
+								legend="Scopes"
+								className="gap-2"
+								controlFirst
+								value={values.scopes}
+								onValueChange={(scopes) =>
+									form.setFieldValue("scopes", scopes as ApiKeyScope[])
+								}
+							>
 								<Text role="label" tone="secondary">
 									Grant only what this key needs. A key with no scope can call
 									nothing.
@@ -1167,37 +1156,27 @@ function CreateKeyDialog({
 												>
 													{SCOPE_GROUP_LABELS[group]}
 												</Text>
-												<div className="space-y-1.5">
+												<div className="grid gap-1.5">
 													{inGroup.map((scope) => {
 														const meta = API_KEY_SCOPE_METADATA[scope];
 														return (
-															<Checkbox
-																checked={values.scopes.includes(scope)}
+															<Checkbox.Item
 																key={scope}
-																label={
-																	<span className="flex flex-col">
-																		<Text as="span">
-																			{meta.label}
-																			{meta.write ? (
-																				<Badge
-																					className="ml-2"
-																					variant="outline"
-																				>
-																					Write
-																				</Badge>
-																			) : null}
-																		</Text>
-																		<Text
-																			as="span"
-																			role="label"
-																			tone="secondary"
-																		>
+																value={scope}
+																appearance="card"
+																className="p-2"
+																label={meta.label}
+																description={
+																	meta.write ? (
+																		<>
+																			<Badge className="mr-2" variant="outline">
+																				Write
+																			</Badge>
 																			{meta.description}
-																		</Text>
-																	</span>
-																}
-																onCheckedChange={(checked) =>
-																	toggleScope(scope, checked === true)
+																		</>
+																	) : (
+																		meta.description
+																	)
 																}
 															/>
 														);
@@ -1207,7 +1186,7 @@ function CreateKeyDialog({
 										);
 									})}
 								</Surface>
-							</div>
+							</Checkbox.Group>
 						</>
 					)}
 
@@ -1277,7 +1256,7 @@ function RawKeyDialog({
 
 				<div className="space-y-3">
 					<Text weight="medium">{name}</Text>
-					<ClipboardText text={rawKey} />
+					<ClipboardText text={rawKey} masked />
 				</div>
 
 				<Separator />

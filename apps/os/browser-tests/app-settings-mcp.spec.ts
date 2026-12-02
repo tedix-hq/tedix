@@ -40,6 +40,7 @@ try {
 						serverName: SERVER_NAME,
 						authMode: "authenticated",
 						toolTimeout: 30000,
+						assignmentConfig: { mode: "profile-default" },
 					},
 				};
 				return route.fulfill({ response, json: body });
@@ -166,6 +167,12 @@ try {
 			await page.screenshot({
 				path: `${shots}/resource-settings-${width}-${theme}.png`,
 			});
+		const tags = page.getByRole("textbox", { name: "Required tedi tags" });
+		await tags.pressSequentially("platform,remote");
+		await tags.press("Enter");
+		await page.getByRole("button", { name: "Remove platform" }).waitFor();
+		await page.getByRole("button", { name: "Remove remote" }).waitFor();
+		assert.equal(await tags.inputValue(), "", `${label}: both tags were added`);
 		// Drop route handlers first: a request still in flight must not
 		// reach route.fetch() after the context is gone.
 		await page.unrouteAll({ behavior: "ignoreErrors" });

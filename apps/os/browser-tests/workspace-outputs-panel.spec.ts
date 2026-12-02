@@ -686,13 +686,13 @@ try {
 		const picker = page
 			.getByRole("dialog")
 			.filter({ hasText: "Move to workspace" });
-		const choice = picker.getByRole("radio").first();
-		const destination = (await choice.innerText()).trim();
-		await choice.click();
+		const workspaces = picker.getByRole("radiogroup", { name: "Workspaces" });
+		const choices = workspaces.getByRole("radio");
+		await choices.nth(1).waitFor();
+		await choices.first().press("ArrowDown");
+		assert.equal(await choices.nth(1).getAttribute("aria-checked"), "true");
 		await page.screenshot({ path: `${evidence}/housekeeping-move.png` });
-		await picker
-			.getByRole("button", { name: `Move to ${destination}`, exact: true })
-			.click();
+		await picker.getByRole("button", { name: /^Move to / }).click();
 		await picker.waitFor({ state: "hidden" });
 		await files
 			.getByRole("button", { name: `Actions for ${title} copy`, exact: true })

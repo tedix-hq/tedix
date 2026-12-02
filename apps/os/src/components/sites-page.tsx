@@ -21,6 +21,7 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuLinkItem,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { FormField } from "@/components/kumo/forms/form-field";
@@ -686,29 +687,21 @@ export function SitesPage() {
 												<DotsThree size={18} />
 											</DropdownMenuTrigger>
 											<DropdownMenuContent align="end">
-												<DropdownMenuItem
-													onClick={() =>
-														window.open(
-															site.url,
-															"_blank",
-															"noopener,noreferrer",
-														)
-													}
+												<DropdownMenuLinkItem
+													href={site.url}
+													target="_blank"
+													rel="noopener noreferrer"
 												>
 													Open site
-												</DropdownMenuItem>
+												</DropdownMenuLinkItem>
 												{site.editorUrl ? (
-													<DropdownMenuItem
-														onClick={() =>
-															window.open(
-																site.editorUrl!,
-																"_blank",
-																"noopener,noreferrer",
-															)
-														}
+													<DropdownMenuLinkItem
+														href={site.editorUrl}
+														target="_blank"
+														rel="noopener noreferrer"
 													>
 														Open editor
-													</DropdownMenuItem>
+													</DropdownMenuLinkItem>
 												) : null}
 											</DropdownMenuContent>
 										</DropdownMenu>

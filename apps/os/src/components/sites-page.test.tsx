@@ -292,6 +292,7 @@ vi.mock("@/components/kumo/dropdown-menu", () => ({
 			{children}
 		</button>
 	),
+	DropdownMenuLinkItem: (props: React.ComponentProps<"a">) => <a {...props} />,
 	DropdownMenuSeparator: () => <hr />,
 	DropdownMenuTrigger: ({
 		children,
@@ -862,6 +863,32 @@ describe("Website actions", () => {
 	it("opens the site row through its own URL without changing the site", () => {
 		const host = renderPage();
 		expect(host.querySelector(`a[href="/sites/${siteId}"]`)).not.toBeNull();
+		const links = [
+			...host.querySelectorAll<HTMLAnchorElement>(
+				'[data-testid="menu-content"] a',
+			),
+		];
+		expect(
+			links.map(({ textContent, href, target, rel }) => [
+				textContent,
+				href,
+				target,
+				rel,
+			]),
+		).toEqual([
+			[
+				"Open site",
+				"https://blog.acme.example/",
+				"_blank",
+				"noopener noreferrer",
+			],
+			[
+				"Open editor",
+				"https://acme.cms.tedix.dev/_emdash/admin",
+				"_blank",
+				"noopener noreferrer",
+			],
+		]);
 		act(() => host.querySelector<HTMLTableRowElement>("tbody tr")!.click());
 		expect(navigation).toHaveBeenCalledWith({
 			to: "/sites/$siteId",

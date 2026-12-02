@@ -1,4 +1,3 @@
-import { Check } from "@phosphor-icons/react";
 import {
 	keepPreviousData,
 	useMutation,
@@ -17,6 +16,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { SearchInput } from "@/components/kumo/search-input";
+import { Radio } from "@/components/kumo/radio";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
@@ -125,31 +125,27 @@ export function MoveOutputDialog({
 							: "There is no other workspace to move to."}
 					</Text>
 				) : (
-					<div
-						role="radiogroup"
-						aria-label="Workspaces"
-						className="grid max-h-64 gap-1 overflow-y-auto"
+					<Radio.Group
+						legend="Workspaces"
+						appearance="card"
+						className="min-w-0 [&_[data-kumo-part=items]]:max-h-64 [&_[data-kumo-part=items]]:overflow-y-auto"
+						value={target?.id ?? ""}
+						onValueChange={(id) => {
+							const workspace = choices.find((choice) => choice.id === id);
+							if (workspace) {
+								setTarget({ id: workspace.id, name: workspace.name });
+							}
+						}}
+						disabled={move.isPending}
 					>
-						{choices.map((workspace) => {
-							const selected = target?.id === workspace.id;
-							return (
-								<Button
-									key={workspace.id}
-									role="radio"
-									aria-checked={selected}
-									variant={selected ? "secondary" : "ghost"}
-									className="w-full justify-between"
-									disabled={move.isPending}
-									onClick={() => {
-										setTarget({ id: workspace.id, name: workspace.name });
-									}}
-								>
-									<span className="truncate">{workspace.name}</span>
-									{selected && <Check size={14} aria-hidden />}
-								</Button>
-							);
-						})}
-					</div>
+						{choices.map((workspace) => (
+							<Radio.Item
+								key={workspace.id}
+								value={workspace.id}
+								label={<span className="block truncate">{workspace.name}</span>}
+							/>
+						))}
+					</Radio.Group>
 				)}
 				<DialogFooter>
 					<Button variant="outline" disabled={move.isPending} onClick={onClose}>

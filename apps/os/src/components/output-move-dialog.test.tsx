@@ -103,7 +103,9 @@ describe("MoveOutputDialog", () => {
 			limit: 100,
 		});
 		// The workspace the file is already in is not a choice.
-		expect(view.choices().map((node) => node.textContent)).toEqual(["Launch"]);
+		expect(
+			view.choices().map((node) => node.closest("label")?.textContent),
+		).toEqual(["Launch"]);
 		expect(view.button("Move").disabled).toBe(true);
 		await view.click(view.choices()[0]!);
 		expect(view.choices()[0]!.getAttribute("aria-checked")).toBe("true");

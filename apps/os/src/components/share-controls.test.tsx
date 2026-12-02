@@ -166,6 +166,18 @@ function findButton(container: Element, label: string): HTMLButtonElement {
 	return match;
 }
 
+function shareAccessOptions(container: Element) {
+	return [...container.querySelectorAll('[data-share-access] [role="radio"]')];
+}
+
+function accessOption(container: Element, label: string): Element {
+	const option = shareAccessOptions(container).find(
+		(node) => node.closest("label")?.textContent?.trim() === label,
+	);
+	if (!option) throw new Error(`access option not found: ${label}`);
+	return option;
+}
+
 function click(element: Element) {
 	if (!(element instanceof HTMLElement))
 		throw new Error("click target missing");
@@ -499,12 +511,10 @@ describe("ShareControls", () => {
 	it("offers the three audiences in plain words, naming the organization", async () => {
 		sharesApi.list.mockResolvedValue({ items: [] });
 		const container = await openDialog();
-		const options = [
-			...container.querySelectorAll(
-				'[role="radiogroup"][aria-label="Who can open it"] [role="radio"]',
-			),
-		];
-		expect(options.map((node) => node.textContent?.trim())).toEqual([
+		const options = shareAccessOptions(container);
+		expect(
+			options.map((node) => node.closest("label")?.textContent?.trim()),
+		).toEqual([
 			"Anyone with the link",
 			"People in Acme Fictional",
 			"Only people you invite",
@@ -527,7 +537,7 @@ describe("ShareControls", () => {
 			token: TOKEN,
 		});
 		const container = await openDialog();
-		click(findButton(container, "People in Acme Fictional"));
+		click(accessOption(container, "People in Acme Fictional"));
 		await flush();
 		click(findButton(container, "Create link"));
 		await flush();
@@ -554,7 +564,7 @@ describe("ShareControls", () => {
 			revokedSessionCount: 1,
 		});
 		const container = await openDialog();
-		click(findButton(container, "Only people you invite"));
+		click(accessOption(container, "Only people you invite"));
 		await flush();
 		expect(sharesApi.previewChange).toHaveBeenCalledWith({
 			shareId: SHARE_ID,
@@ -601,7 +611,7 @@ describe("ShareControls", () => {
 			}),
 		);
 		const container = await openDialog();
-		click(findButton(container, "Anyone with the link"));
+		click(accessOption(container, "Anyone with the link"));
 		await flush();
 		expect(
 			container.querySelector("[data-share-pending]")?.textContent,
@@ -682,7 +692,7 @@ describe("ShareControls", () => {
 			resourceType: "gadget",
 			resourceId: OUTPUT_ID,
 		});
-		click(findButton(container, "People in Acme Fictional"));
+		click(accessOption(container, "People in Acme Fictional"));
 		await flush();
 		expect(
 			container.querySelector("[data-share-ends-editing]")?.textContent,

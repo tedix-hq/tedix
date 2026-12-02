@@ -1,7 +1,6 @@
 import {
 	Buildings,
 	CaretRight,
-	Check,
 	ArrowsClockwise,
 	DotsThree,
 	Eye,
@@ -50,6 +49,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
+import { Radio } from "@/components/kumo/radio";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -1402,40 +1402,29 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 				</Alert>
 			) : null}
 			<section className="grid gap-2" aria-label="Access" data-share-access>
-				<Text as="h3" role="label" tone="strong" className="m-0">
-					Who can open it
-				</Text>
-				<div
-					role="radiogroup"
-					aria-label="Who can open it"
-					className="grid gap-1"
+				<Radio.Group<OsShareAccess>
+					legend="Who can open it"
+					appearance="card"
+					value={access}
+					onValueChange={chooseAccess}
+					disabled={busy || !shares.isSuccess}
 				>
 					{OsShareAccessSchema.options.map((option) => {
-						const selected = option === access;
 						const Icon = ACCESS_ICON[option];
 						return (
-							<Button
+							<Radio.Item
 								key={option}
-								type="button"
-								role="radio"
-								aria-checked={selected}
-								variant={selected ? "secondary" : "ghost"}
-								className="w-full justify-start"
-								disabled={busy || !shares.isSuccess}
-								onClick={() => chooseAccess(option)}
-								data-share-access-option={option}
-							>
-								<Icon size={16} aria-hidden className="shrink-0" />
-								<span className="min-w-0 flex-1 truncate text-left">
-									{accessLabel(option, organization)}
-								</span>
-								{selected ? (
-									<Check size={14} aria-hidden className="shrink-0" />
-								) : null}
-							</Button>
+								value={option}
+								label={
+									<span className="flex items-center gap-2">
+										<Icon size={16} aria-hidden className="shrink-0" />
+										{accessLabel(option, organization)}
+									</span>
+								}
+							/>
 						);
 					})}
-				</div>
+				</Radio.Group>
 				{access === "anyone_with_link" && guestRefusal && !appRefusal ? (
 					<Surface
 						className="m-0 grid gap-2 px-3 py-2 text-kumo-subtle text-xs"
