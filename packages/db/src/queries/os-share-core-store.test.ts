@@ -1,32 +1,18 @@
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
-import {
-	osApprovalRules,
-	osApprovalPolicyRevisions,
-} from "../schema/os-approval-rules";
-import {
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-	osWorkspaceEvents,
-	osWorkspaceShareKeys,
-	osWorkspaceShareLinks,
-} from "../schema/os-collaborators";
+import { osWorkspaceShareKeys } from "../schema/os-collaborators";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { organizationMembers } from "../schema/organization-members";
 import {
-	osShareEmailCodes,
 	osShareLinkInvitees,
-	osShareLinks,
-	osShareSessions,
 	osShareSkillReadGrants,
 } from "../schema/os-shares";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";
-import { tableDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createOsApprovalRule,
 	deleteOsApprovalRule,
@@ -73,31 +59,14 @@ for (const store of ["d1", "postgres"] as const) {
 		let close: () => void | Promise<void>;
 		beforeAll(async () => {
 			if (store === "d1") {
-				const sqlite = new DatabaseSync(":memory:");
+				const sqlite = createMigratedSqlite();
 				sqlite.exec(
-					"PRAGMA foreign_keys = ON; CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org'), ('other')",
+					"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')",
 				);
-				for (const table of [
-					osApprovalRules,
-					osApprovalPolicyRevisions,
-					osShareLinks,
-					osShareLinkInvitees,
-					osShareSessions,
-					osShareEmailCodes,
-					osShareSkillReadGrants,
-					osWorkspaceCollaborators,
-					osWorkspaceAccessEdges,
-					osWorkspaceShareKeys,
-					osWorkspaceShareLinks,
-					osWorkspaceEvents,
-					osWorkspaces,
-					organizationMembers,
-				])
-					for (const ddl of tableDdl(table)) sqlite.exec(ddl);
 				db = createDbQueryClient(
 					createD1Facade(sqlite, { maxBoundParams: 100 }),
 				);
-				close = () => sqlite.close();
+				close = () => {};
 			} else {
 				const fixture = await createPGliteFacade();
 				db = fixture.db;

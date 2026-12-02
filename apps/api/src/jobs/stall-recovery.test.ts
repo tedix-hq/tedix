@@ -1,29 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { projects } from "@tedix/db/schema/projects";
-import { platformCronCheckpoints } from "@tedix/db/schema/platform-cron-executions";
-import { tedis } from "@tedix/db/schema/tedis";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import { workItems, workAttempts } from "@tedix/db/schema/work-items";
-import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
-import { skillRuns } from "@tedix/db/schema/cognitive";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
-import {
-	osGadgetExecutions,
-	osWorkspaceProjects,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	learningInteractionEvents,
-	learningImprovementProposals,
-} from "@tedix/db/schema/learning-feedback";
-import {
-	workInteractions,
-	workInteractionAttention,
-} from "@tedix/db/schema/work-factory";
+import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import {
 	listContinuityScopes,
 	getStallRecoveryCheckpoint,
@@ -45,28 +26,9 @@ import {
 const createdAt = "2026-10-14T12:00:00.000Z";
 const now = "2026-10-17T12:00:00.000Z";
 function fixture({ configured = true } = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			projects,
-			platformCronCheckpoints,
-			tedis,
-			tediObjectives,
-			workItems,
-			workAttempts,
-			workAgentSessions,
-			skillRuns,
-			tediRuntimeEvents,
-			osGadgetExecutions,
-			osWorkspaceProjects,
-			learningInteractionEvents,
-			learningImprovementProposals,
-			workInteractions,
-			workInteractionAttention,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('river','fictional-orchard','River','river','active'),('moss','fictional-forest','Moss','moss','active');
+ INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('ada','fictional-orchard','ada','ada','ada@example.test','member');
  INSERT INTO projects(id,org_id,key,name,lead_tedi_id,created_at) VALUES ('orchard','fictional-orchard','ORCHARD','Orchard growth','river','${createdAt}'),('forest','fictional-forest','FOREST','Forest growth','moss','${createdAt}');`);
 	if (configured)
 		sqlite.exec(
@@ -125,7 +87,7 @@ describe("autonomous stall recovery", () => {
 				.get(),
 		).toMatchObject({ status: "open" });
 		sqlite.exec(
-			`INSERT INTO work_items(id,org_id,title,project_id,created_at,disposition) VALUES ('next','fictional-orchard','Next authorized task','orchard','${now}','accepted');`,
+			`INSERT INTO work_items(id,org_id,title,project_id,created_at,disposition,admission_spec_revision) VALUES ('next','fictional-orchard','Next authorized task','orchard','${now}','accepted','test');`,
 		);
 		expect(await recover()).toBe(true);
 		expect(send).toHaveBeenCalledTimes(1);
@@ -234,17 +196,15 @@ describe("autonomous stall recovery", () => {
 	});
 	it("counts pending Work once across retries and excludes foreign attempts", async () => {
 		const { sqlite, scope } = fixture();
-		// schemaDdl omits partial predicates; use the production active-attempt fence.
-		sqlite.exec(
-			"DROP INDEX uniq_work_attempt_active; CREATE UNIQUE INDEX uniq_work_attempt_active ON work_attempts(org_id,work_item_id) WHERE runtime_state IN ('queued','running','waiting','retrying')",
-		);
+		// Seed settled Attempt history directly instead of replaying admissions.
+		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 		sqlite.exec(`
-		 INSERT INTO work_items(id,org_id,title,project_id,created_at,disposition)
-		 VALUES ('next','fictional-orchard','Next','orchard','${createdAt}','accepted'),
-		 ('done','fictional-orchard','Done','orchard','${createdAt}','completed');
+		 INSERT INTO work_items(id,org_id,title,project_id,created_at,disposition,admission_spec_revision)
+		 VALUES ('next','fictional-orchard','Next','orchard','${createdAt}','accepted','test'),
+		 ('done','fictional-orchard','Done','orchard','${createdAt}','completed','test');
 		 INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at,finished_at,runtime_state,outcome)
 		 VALUES ('first','fictional-orchard','next','tedi','river',1,'${createdAt}','${createdAt}','2026-10-16T15:00:00.000Z','failed','failed'),
-		 ('second','fictional-orchard','next','tedi','river',2,'${createdAt}','${createdAt}','2026-10-17T11:00:00.000Z','succeeded','succeeded'),
+		 ('second','fictional-orchard','next','tedi','river',2,'${createdAt}','${createdAt}','2026-10-17T11:00:00.000Z','finished','succeeded'),
 		 ('completed-failure','fictional-orchard','done','tedi','river',1,'${createdAt}','${createdAt}','2026-10-16T16:00:00.000Z','failed','failed'),
 		 ('foreign','fictional-forest','next','tedi','moss',1,'${createdAt}','${now}','${now}','failed','failed');
 		`);
@@ -393,7 +353,7 @@ describe("autonomous stall recovery", () => {
 		expect(await recover()).toBe(true);
 		expect(send).toHaveBeenCalledTimes(1);
 		sqlite.exec(
-			`INSERT INTO work_items(id,org_id,title,project_id,disposition,created_at,completed_at) VALUES ('result','fictional-orchard','Verified example result','orchard','completed','${createdAt}','2026-10-16T15:00:00.000Z'),('foreign-result','fictional-forest','Other result','orchard','completed','${createdAt}','2026-10-16T15:00:00.000Z');`,
+			`INSERT INTO work_items(id,org_id,title,project_id,disposition,created_at,completed_at,admission_spec_revision) VALUES ('result','fictional-orchard','Verified example result','orchard','completed','${createdAt}','2026-10-16T15:00:00.000Z','test'),('foreign-result','fictional-forest','Other result','orchard','completed','${createdAt}','2026-10-16T15:00:00.000Z','test');`,
 		);
 		expect(
 			await assessContinuity(db, await scope(), Date.parse(now)),
@@ -472,7 +432,10 @@ describe("autonomous stall recovery", () => {
 			(await readContinuity(db, "fictional-orchard", new Date(now), "", "bea"))
 				.stalls[0]?.needsYou,
 		).toBe(false);
-		sqlite.exec("UPDATE work_interactions SET status='resolved'");
+		// A resolving response closes the decision through the production trigger.
+		sqlite.exec(
+			`INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES ('answer','fictional-orchard','consent',2,'fence','user','ada','Read access','answer',1,'${now}');`,
+		);
 		expect(
 			(await readContinuity(db, "fictional-orchard", new Date(now), "", "ada"))
 				.stalls[0]?.needsYou,
@@ -510,7 +473,7 @@ describe("autonomous stall recovery", () => {
 		);
 		const initial = await assessContinuity(db, await scope(), Date.parse(now));
 		await recover();
-		sqlite.exec(`INSERT INTO work_items(id,org_id,title,project_id,created_at,disposition) VALUES ('next','fictional-orchard','Next useful goal','orchard','${now}','accepted');
+		sqlite.exec(`INSERT INTO work_items(id,org_id,title,project_id,created_at,disposition,admission_spec_revision) VALUES ('next','fictional-orchard','Next useful goal','orchard','${now}','accepted','test');
    INSERT INTO work_agent_sessions(id,organization_id,user_id,harness,session_key,project_id,state,state_since,last_event_at,created_at,updated_at) VALUES ('lane','fictional-orchard','ada','codex','session','orchard','working','${now}','${now}','${now}','${now}');`);
 		const resumed = await assessContinuity(db, await scope(), Date.parse(now));
 		expect(resumed.incidentKey).toBe(initial.incidentKey);

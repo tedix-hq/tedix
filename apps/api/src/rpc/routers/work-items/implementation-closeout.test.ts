@@ -1,9 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { gitCommitAliases } from "@tedix/db/schema/git-commit-aliases";
-import { workItems } from "@tedix/db/schema/work-items";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
@@ -51,9 +49,7 @@ it("corrects only the delivering agent's observed implementation and protects se
 			doneLooksLike: "Publish a checked build from the registered source.",
 		},
 	} as WorkItem;
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(gitCommitAliases, workItems));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const context = { db: createDbClient(createD1Facade(sqlite)) } as BaseContext;
 	const externalSessionKey = "codex:verified-session";
 	const actor = {
@@ -169,5 +165,4 @@ it("corrects only the delivering agent's observed implementation and protects se
 		{ ...work, workKind: "coding" },
 		expect.objectContaining({ id: "attempt" }),
 	);
-	sqlite.close();
 });

@@ -61,6 +61,9 @@ export async function capturePersonalAgentFinding(
 						projectId: p.id,
 						objectiveId: p.objectiveId,
 						workClass: sql<"objective">`'objective'`.as("work_class"),
+						admissionSpecRevision: sql<string>`${crypto.randomUUID()}`.as(
+							"admission_spec_revision",
+						),
 						sourceIntentId: sql<string>`${input.sourceIntentId}`.as(
 							"source_intent_id",
 						),

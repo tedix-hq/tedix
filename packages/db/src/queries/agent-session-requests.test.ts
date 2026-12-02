@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { DatabaseSync } from "node:sqlite";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -14,8 +13,6 @@ import {
 	agentSessionEvents,
 } from "../schema/agent-session-requests";
 import { createD1Facade } from "../test/d1-facade";
-import { workInteractions } from "../schema/work-factory";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	listAgentSessionActivity,
 	listAgentSessionActivityCoverage,
@@ -48,12 +45,9 @@ const T0 = "2026-10-06T10:00:00.000Z";
 const T1 = "2026-10-06T10:05:00.000Z";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(agentSessionRequests));
-	sqlite.exec(schemaDdl(agentSessionEvents));
-	sqlite.exec(schemaDdl(workInteractions));
-	return createDbQueryClient(createD1Facade(sqlite));
+	return createDbQueryClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	);
 }
 
 function record(
@@ -1221,9 +1215,7 @@ it("recovers distinct owners across organizations while excluding fresh leases a
 });
 
 it("bounds recursive seeks by owner and session and predecessor reads by source time", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(agentSessionEvents));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const queries: string[] = [];
 	const db = createDbQueryClient(
 		createD1Facade(sqlite, {
@@ -1286,7 +1278,6 @@ it("bounds recursive seeks by owner and session and predecessor reads by source 
 	);
 	const owners = plan(queries[2]!);
 	expect(owners).toContain("organization_id=? AND user_id>?");
-	sqlite.close();
 });
 
 it("preserves sparse D1 insertion watermarks during the sequence migration", () => {

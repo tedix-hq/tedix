@@ -1,17 +1,18 @@
-import { gitCommitAliases } from "@tedix/db/schema/git-commit-aliases";
-import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { policyPacks } from "@tedix/db/schema/control-plane";
-import { workInteractions } from "@tedix/db/schema/work-factory";
-import {
-	kernelRequests,
-	kernelRequestEvents,
-} from "@tedix/db/schema/kernel-requests";
+import { kernelRequests } from "@tedix/db/schema/kernel-requests";
 import {
 	workAttempts,
 	workItemComments,
@@ -31,6 +32,9 @@ const ship = vi.hoisted(() => vi.fn());
 vi.mock("./request-target-readers", () => ({
 	readConfiguredRepositoryDelivery: ship,
 }));
+afterEach(() => {
+	vi.useRealTimers();
+});
 beforeEach(() => {
 	ship
 		.mockReset()
@@ -65,23 +69,9 @@ const ago = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
 
 async function fixture(deployedSha: string, workKind = "coding") {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			gitCommitAliases,
-			kernelRequests,
-			kernelRequestEvents,
-			workItems,
-			workAttempts,
-			workItemComments,
-			workEvents,
-			workInteractions,
-			policyPacks,
-		),
-	);
-	// The rendered DDL drops this index's partial WHERE; only live Attempts are unique.
-	sqlite.exec("DROP INDEX IF EXISTS uniq_work_attempt_active");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seeds write settled Attempts directly; admission is not under test here.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const db = createDbClient(createD1Facade(sqlite));
 	const context = { db, env: { GIT_SHA: deployedSha } } as BaseContext;
 	await db.insert(workItems).values({
@@ -91,6 +81,7 @@ async function fixture(deployedSha: string, workKind = "coding") {
 		title: "Fix the example",
 		workKind: workKind as "coding",
 		disposition: "accepted",
+		admissionSpecRevision: "test",
 		createdAt: ago(120),
 	});
 	let attemptNumber = 0;
@@ -134,6 +125,7 @@ async function fixture(deployedSha: string, workKind = "coding") {
 			orgId: org,
 			projectId: observerProject,
 			title: `Commit watch ${head.slice(0, 9)}`,
+			admissionSpecRevision: "test",
 			createdAt: ago(minutesAgo),
 			metadata: {
 				repositoryObserver: 1,
@@ -329,7 +321,11 @@ describe("dispatcher Work Attempt request source", () => {
 		if (mode === "critical")
 			await f.db
 				.update(workItems)
-				.set({ riskLevel: "critical" })
+				.set({
+					riskLevel: "critical",
+					version: 2,
+					admissionSpecRevision: "test-critical",
+				})
 				.where(eq(workItems.id, "work-one"));
 		const result = await completeVerifiedDispatcherWork(f.context, {
 			organizationId: mode === "wrong-tenant" ? "other-org" : org,
@@ -403,10 +399,8 @@ describe("dispatcher Work Attempt request source", () => {
 		ship.mockRejectedValue(new Error("Ship red"));
 		expect((await f.run("attempt-one")).snapshot.outcome).toBe("unknown");
 		expect(await f.repairs()).toHaveLength(0);
-		await f.db
-			.update(workAttempts)
-			.set({ finishedAt: ago(120) })
-			.where(eq(workAttempts.id, "attempt-one"));
+		// Settled Attempts are immutable; let the verify window pass instead.
+		vi.setSystemTime(Date.now() + 90 * 60_000);
 		await f.run("attempt-one");
 		expect((await f.run("attempt-one")).snapshot).toMatchObject({
 			outcome: "failed",
@@ -426,10 +420,8 @@ describe("dispatcher Work Attempt request source", () => {
 		await f.run("attempt-one");
 		await f.enable();
 		f.context.env.GIT_SHA = sha("b");
-		await f.db
-			.update(workAttempts)
-			.set({ finishedAt: ago(120) })
-			.where(eq(workAttempts.id, "attempt-one"));
+		// Settled Attempts are immutable; let the verify window pass instead.
+		vi.setSystemTime(Date.now() + 90 * 60_000);
 		expect((await f.run("attempt-one")).snapshot).toMatchObject({
 			outcome: "failed",
 			state: "learned",

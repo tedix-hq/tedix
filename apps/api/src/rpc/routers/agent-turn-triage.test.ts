@@ -19,24 +19,17 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
  * revision compare-and-swap against a real D1 facade.
  */
 
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { createDbClient } from "@tedix/db/client";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import {
-	workAttemptOutcomes,
-	workAttempts,
-	workItems,
-} from "@tedix/db/schema/work-items";
-import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
-import { workInteractions } from "@tedix/db/schema/work-factory";
+import { workAttemptOutcomes, workItems } from "@tedix/db/schema/work-items";
 import {
 	routingDecisions,
 	routingModeSettings,
 } from "@tedix/db/schema/routing-mode";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
@@ -54,8 +47,7 @@ type AiRun = (
 ) => Promise<unknown>;
 
 function createEnv(run: AiRun): { env: CloudflareEnv; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(userConfigs));
+	const sqlite = createMigratedSqlite();
 	return {
 		sqlite,
 		env: {
@@ -610,197 +602,185 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	});
 	env.OS_URL = "https://console.example.test";
 	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			workItems,
-			workAttempts,
-			workAttemptOutcomes,
-			workAgentSessions,
-			workInteractions,
-			routingModeSettings,
-			routingDecisions,
-		),
-	);
-	try {
-		const context = apiKeyContext(env, ["mcp:messaging.read"]);
-		await context.db.insert(routingModeSettings).values([
-			{
-				organizationId: ORG_1,
-				scope: "organization",
-				scopeId: ORG_1,
-				mode: "economy",
-			},
-			{
-				organizationId: ORG_1,
-				scope: "work_item",
-				scopeId: "scorecard-work",
-				mode: "quality",
-			},
-		]);
-		const finished = new Date(Date.now() - 60_000).toISOString();
-		await context.db.insert(workItems).values([
-			{
-				id: "scorecard-work",
-				orgId: ORG_1,
-				title: "Example task",
-				createdAt: finished,
-			},
-			{
-				id: "high-priority-work",
-				orgId: ORG_1,
-				title: "Important task",
-				priority: "high",
-				createdAt: finished,
-			},
-			{
-				id: "high-risk-work",
-				orgId: ORG_1,
-				title: "Risky task",
-				riskLevel: "high",
-				createdAt: finished,
-			},
-		]);
-		const settings = [
-			{ model: "codex/example", effort: "low", costMicros: 100_000 },
-			{ model: "claudeAgent/frontier", effort: "high", costMicros: 2_000_000 },
-		];
-		const rows = settings.flatMap((setting, index) =>
-			Array.from({ length: 6 }, (_, n) => ({
-				id: `outcome-${index}-${n}`,
-				orgId: ORG_1,
-				workItemId: `done-${index}-${n}`,
-				attemptId: `attempt-${index}-${n}`,
-				attemptNumber: 1,
-				workKind: "coding" as const,
-				riskLevel: "low" as const,
-				executorType: "external_agent" as const,
-				executorId: "thread-host",
-				tool: "thread-host",
-				model: setting.model,
-				effort: setting.effort,
-				costMicros: setting.costMicros,
-				startedAt: finished,
-				finishedAt: finished,
-				outcome: "succeeded" as const,
-			})),
-		);
-		for (const row of rows)
-			await context.db.insert(workAttemptOutcomes).values(row);
-		const tools = [
-			{
-				executor: "thread-host" as const,
-				strengths: "Native threads",
-				examples: [],
-				menu: [
-					{
-						model: "codex/example",
-						options: { reasoningEffort: "low" as const },
-					},
-					{
-						model: "claudeAgent/frontier",
-						options: { effort: "high" as const },
-						frontier: true,
-					},
-				],
-			},
-		];
-		const routine = await client(context).chooseTool({
-			title: "Implement an example",
-			workItemId: "scorecard-work",
-			workKind: "coding",
-			tools,
-		});
-		expect(routine).toMatchObject({
-			status: "ok",
-			executor: "thread-host",
-			selectedModel: "codex/example",
-			effort: "low",
-			model: "clef/score-v1",
-			routingMode: { mode: "quality", source: "work_item" },
-			scoring: {
-				importance: "routine",
-				bar: 0.8,
-				chosen: "thread-host.codex.0",
-			},
-			evidenceRefs: ["https://console.example.test/work?view=feed"],
-		});
-		expect(routine.reason).toContain("clears the 80% bar");
-		const important = await client(context).chooseTool({
-			title: "Implement an example",
-			workItemId: "scorecard-work",
-			workKind: "coding",
+	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	await context.db.insert(routingModeSettings).values([
+		{
+			organizationId: ORG_1,
+			scope: "organization",
+			scopeId: ORG_1,
+			mode: "economy",
+		},
+		{
+			organizationId: ORG_1,
+			scope: "work_item",
+			scopeId: "scorecard-work",
+			mode: "quality",
+		},
+	]);
+	const finished = new Date(Date.now() - 60_000).toISOString();
+	await context.db.insert(workItems).values([
+		{
+			id: "scorecard-work",
+			orgId: ORG_1,
+			title: "Example task",
+			admissionSpecRevision: "test",
+			createdAt: finished,
+		},
+		{
+			id: "high-priority-work",
+			orgId: ORG_1,
+			title: "Important task",
+			admissionSpecRevision: "test",
 			priority: "high",
-			tools,
-		});
-		expect(important).toMatchObject({
-			status: "ok",
-			selectedModel: "claudeAgent/frontier",
-			scoring: { importance: "important", frontierFloor: true },
-		});
-		// A runner that omits priority cannot take stored high-priority Work
-		// below the frontier floor.
-		const stored = await client(context).chooseTool({
+			createdAt: finished,
+		},
+		{
+			id: "high-risk-work",
+			orgId: ORG_1,
+			title: "Risky task",
+			admissionSpecRevision: "test",
+			riskLevel: "high",
+			createdAt: finished,
+		},
+	]);
+	const settings = [
+		{ model: "codex/example", effort: "low", costMicros: 100_000 },
+		{ model: "claudeAgent/frontier", effort: "high", costMicros: 2_000_000 },
+	];
+	const rows = settings.flatMap((setting, index) =>
+		Array.from({ length: 6 }, (_, n) => ({
+			id: `outcome-${index}-${n}`,
+			orgId: ORG_1,
+			workItemId: `done-${index}-${n}`,
+			attemptId: `attempt-${index}-${n}`,
+			attemptNumber: 1,
+			workKind: "coding" as const,
+			riskLevel: "low" as const,
+			executorType: "external_agent" as const,
+			executorId: "thread-host",
+			tool: "thread-host",
+			model: setting.model,
+			effort: setting.effort,
+			costMicros: setting.costMicros,
+			startedAt: finished,
+			finishedAt: finished,
+			outcome: "succeeded" as const,
+		})),
+	);
+	for (const row of rows)
+		await context.db.insert(workAttemptOutcomes).values(row);
+	const tools = [
+		{
+			executor: "thread-host" as const,
+			strengths: "Native threads",
+			examples: [],
+			menu: [
+				{
+					model: "codex/example",
+					options: { reasoningEffort: "low" as const },
+				},
+				{
+					model: "claudeAgent/frontier",
+					options: { effort: "high" as const },
+					frontier: true,
+				},
+			],
+		},
+	];
+	const routine = await client(context).chooseTool({
+		title: "Implement an example",
+		workItemId: "scorecard-work",
+		workKind: "coding",
+		tools,
+	});
+	expect(routine).toMatchObject({
+		status: "ok",
+		executor: "thread-host",
+		selectedModel: "codex/example",
+		effort: "low",
+		model: "clef/score-v1",
+		routingMode: { mode: "quality", source: "work_item" },
+		scoring: {
+			importance: "routine",
+			bar: 0.8,
+			chosen: "thread-host.codex.0",
+		},
+		evidenceRefs: ["https://console.example.test/work?view=feed"],
+	});
+	expect(routine.reason).toContain("clears the 80% bar");
+	const important = await client(context).chooseTool({
+		title: "Implement an example",
+		workItemId: "scorecard-work",
+		workKind: "coding",
+		priority: "high",
+		tools,
+	});
+	expect(important).toMatchObject({
+		status: "ok",
+		selectedModel: "claudeAgent/frontier",
+		scoring: { importance: "important", frontierFloor: true },
+	});
+	// A runner that omits priority cannot take stored high-priority Work
+	// below the frontier floor.
+	const stored = await client(context).chooseTool({
+		title: "Implement an example",
+		workItemId: "high-priority-work",
+		workKind: "coding",
+		tools,
+	});
+	expect(stored).toMatchObject({
+		status: "ok",
+		selectedModel: "claudeAgent/frontier",
+		scoring: { importance: "important", frontierFloor: true },
+	});
+	const thin = await client(context).chooseTool({
+		title: "Write a report",
+		workItemId: "scorecard-work",
+		workKind: "research",
+		tools,
+	});
+	expect(thin).toMatchObject({
+		status: "unavailable",
+		executor: null,
+		reason: "thin_data",
+	});
+	sqlite.exec("DROP TABLE routing_mode_settings");
+	for (const workItemId of ["high-priority-work", "high-risk-work"]) {
+		const fallback = await client(context).chooseTool({
 			title: "Implement an example",
-			workItemId: "high-priority-work",
+			workItemId,
 			workKind: "coding",
 			tools,
 		});
-		expect(stored).toMatchObject({
+		expect(fallback, workItemId).toMatchObject({
 			status: "ok",
 			selectedModel: "claudeAgent/frontier",
+			routingMode: { mode: "adaptive", source: "default" },
 			scoring: { importance: "important", frontierFloor: true },
 		});
-		const thin = await client(context).chooseTool({
-			title: "Write a report",
-			workItemId: "scorecard-work",
-			workKind: "research",
-			tools,
-		});
-		expect(thin).toMatchObject({
-			status: "unavailable",
-			executor: null,
-			reason: "thin_data",
-		});
-		sqlite.exec("DROP TABLE routing_mode_settings");
-		for (const workItemId of ["high-priority-work", "high-risk-work"]) {
-			const fallback = await client(context).chooseTool({
-				title: "Implement an example",
-				workItemId,
-				workKind: "coding",
-				tools,
-			});
-			expect(fallback, workItemId).toMatchObject({
-				status: "ok",
-				selectedModel: "claudeAgent/frontier",
-				routingMode: { mode: "adaptive", source: "default" },
-				scoring: { importance: "important", frontierFloor: true },
-			});
-		}
-		expect(env.AI.run).not.toHaveBeenCalled();
-		const decisions = await context.db.select().from(routingDecisions);
-		expect(decisions).toHaveLength(6);
-		expect(decisions).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					workItemId: "scorecard-work",
-					mode: "quality",
-					modeSource: "work_item",
-					executor: "thread-host",
-					reason: expect.stringContaining("expected success"),
-				}),
-				expect.objectContaining({
-					workItemId: "high-risk-work",
-					workTitle: "Risky task",
-					mode: "adaptive",
-					modeSource: "default",
-				}),
-				expect.objectContaining({
-					status: "unavailable",
-					reason: expect.stringContaining("so the routing rules decide"),
-				}),
-			]),
-		);
-	} finally {
-		sqlite.close();
 	}
+	expect(env.AI.run).not.toHaveBeenCalled();
+	const decisions = await context.db.select().from(routingDecisions);
+	expect(decisions).toHaveLength(6);
+	expect(decisions).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				workItemId: "scorecard-work",
+				mode: "quality",
+				modeSource: "work_item",
+				executor: "thread-host",
+				reason: expect.stringContaining("expected success"),
+			}),
+			expect.objectContaining({
+				workItemId: "high-risk-work",
+				workTitle: "Risky task",
+				mode: "adaptive",
+				modeSource: "default",
+			}),
+			expect.objectContaining({
+				status: "unavailable",
+				reason: expect.stringContaining("so the routing rules decide"),
+			}),
+		]),
+	);
 });

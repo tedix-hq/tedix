@@ -3,7 +3,6 @@ import { env as workerEnv } from "cloudflare:workers";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { createOsOutput } from "../../services/os-workspace-outputs";
 import { storeOutputRevisionBody } from "../../services/os-output-revision-body-store";
-import { DatabaseSync } from "node:sqlite";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadgets";
@@ -12,7 +11,7 @@ import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	osWorkspaces,
 	osCollaborationProposals,
@@ -31,7 +30,6 @@ import {
 	kernelConversations,
 	kernelRuntimeRuns,
 } from "@tedix/db/schema/cognitive-runtime";
-import { auditEvents } from "@tedix/db/schema/audit-events";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
@@ -43,27 +41,15 @@ import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { projects } from "@tedix/db/schema/projects";
 import {
-	workAttemptOutcomes,
 	workAttempts,
-	workEvents,
-	workItemComments,
 	workItemRelations,
 	workItems,
 } from "@tedix/db/schema/work-items";
-import {
-	workCaseItems,
-	workCases,
-	workInteractions,
-	workResourceReservations,
-} from "@tedix/db/schema/work-factory";
-import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
+import { workCaseItems, workCases } from "@tedix/db/schema/work-factory";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
 	osWorkspaceAccessEdges,
 	osWorkspaceCollaborators,
-	osWorkspaceShareLinks,
-	osWorkspaceShareKeys,
 } from "@tedix/db/schema/os-collaborators";
 import { eq } from "drizzle-orm";
 import {
@@ -72,7 +58,7 @@ import {
 	mintAppCallGrant,
 	verifyAppCallGrant,
 } from "@tedix/auth/workspace-app-session";
-import { describe, expect, it, vi, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { userContext, apiKeyContext } from "../test-context";
 import { createOsAppRuntimeRouter } from "./os-app-runtime";
 import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
@@ -105,41 +91,13 @@ function outputDb(db: object) {
 }
 
 async function fixture(manifestOverrides: Record<string, unknown> = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			osWorkspaces,
-			kernelConversations,
-			kernelRuntimeRuns,
-			auditEvents,
-			externalAgentPrincipals,
-			externalAgentSessions,
-			osCollaborationProposals,
-			osGadgets,
-			osGadgetRevisions,
-			osGadgetCode,
-			osGadgetCodeBlobs,
-			osGadgetExecutions,
-			osWorkspaceResources,
-			osOutputs,
-			osOutputRevisions,
-			organizations,
-			tedis,
-			organizationMembers,
-			osWorkspaceAccessEdges,
-			osWorkspaceCollaborators,
-			osWorkspaceShareLinks,
-			osWorkspaceShareKeys,
-			projects,
-			workItems,
-			workAttempts,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade);
-	outputStores.set(db, workspaceOutputFixture(sqlite));
+	outputStores.set(
+		db,
+		workspaceOutputFixture(sqlite, { coreSchemaExists: true }),
+	);
 	await db
 		.insert(organizations)
 		.values({ id: "org-1", name: "Fictional Org", slug: "fictional" });
@@ -2831,7 +2789,7 @@ describe("owner-host app collaboration provenance", () => {
 		}
 		await f.db
 			.update(externalAgentSessions)
-			.set({ status: "ended" })
+			.set({ status: "ended", endedAt: "2026-10-01T00:00:00.000Z" })
 			.where(eq(externalAgentSessions.id, sessionId));
 		const context = userContext({ env: f.env });
 		context.headers.set(OWNER_HOST_SESSION_HEADER, sessionId);
@@ -3047,6 +3005,7 @@ describe("workspace app live Work board reads", () => {
 				title: `Item in ${project.slice(0, 4)}`,
 				disposition: "accepted",
 				workKind: "coding",
+				admissionSpecRevision: "test",
 				createdAt: "2026-10-01T00:00:00.000Z",
 				updatedAt: "2026-10-01T00:00:00.000Z",
 			} as never);
@@ -3150,7 +3109,6 @@ describe("workspace app live Work board reads", () => {
 			.update(organizationMembers)
 			.set({ role: "admin" })
 			.where(eq(organizationMembers.descopeUserId, "user-2"));
-		f.sqlite.exec(schemaDdl(workAttemptOutcomes, workInteractions));
 		const reopened = await f.reader.open(scope);
 		expect(
 			await f.internal.capability(request(reopened.session, "board", args)),
@@ -3202,19 +3160,8 @@ describe("workspace app live Work board reads", () => {
 
 	it("reads epic progress only within the granted project and reports live dependencies", async () => {
 		const f = await boardFixture();
-		f.sqlite.exec(
-			schemaDdl(
-				workCases,
-				workCaseItems,
-				workEvents,
-				workItemComments,
-				workItemRelations,
-				workInteractions,
-				workResourceReservations,
-				dispatcherHealthReports,
-				tediObjectives,
-			),
-		);
+		// Seed Attempt history directly; admission is outside this suite.
+		f.sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 		const epicId = crypto.randomUUID();
 		const earlier = crypto.randomUUID();
 		const at = "2026-10-01T00:00:00.000Z";
@@ -3224,8 +3171,8 @@ describe("workspace app live Work board reads", () => {
 			projectId,
 			title: "Test epic",
 			kind: "delivery",
-			accountableOwnerType: "user",
-			accountableOwnerId: "user-1",
+			accountableOwnerType: "system",
+			accountableOwnerId: "tedix",
 			openedAt: at,
 			createdAt: at,
 			updatedAt: at,
@@ -3237,6 +3184,7 @@ describe("workspace app live Work board reads", () => {
 			title: "Wave 3C2",
 			disposition: "accepted",
 			workKind: "coding",
+			admissionSpecRevision: "test",
 			createdAt: at,
 			updatedAt: at,
 		});
@@ -3265,8 +3213,8 @@ describe("workspace app live Work board reads", () => {
 			id: crypto.randomUUID(),
 			orgId: "org-1",
 			workItemId: earlier,
-			executorType: "human",
-			executorId: "user-1",
+			executorType: "tedi",
+			executorId: "tedi-1",
 			attemptNumber: 1,
 			startedAt: at,
 			heartbeatAt: at,
@@ -3275,8 +3223,8 @@ describe("workspace app live Work board reads", () => {
 			id: crypto.randomUUID(),
 			orgId: "org-1",
 			workItemId: boardItem,
-			executorType: "human",
-			executorId: "user-1",
+			executorType: "tedi",
+			executorId: "tedi-1",
 			attemptNumber: 1,
 			startedAt: at,
 			heartbeatAt: at,

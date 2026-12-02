@@ -1,12 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { workItems, workAttempts } from "@tedix/db/schema/work-items";
-import { kernelRequests } from "@tedix/db/schema/kernel-requests";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import type {
 	CommitAliasCountCursor,
 	CommitAliasRewriteInput,
@@ -21,39 +17,13 @@ const old = "a".repeat(40),
 const repository = "example/project";
 const actor = { actorId: "operator", actorType: "external_agent" };
 const input = { repository, quietHoursUtc: { start: 1, end: 5 } };
-const databases: DatabaseSync[] = [];
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	for (const table of [workItems, workAttempts, kernelRequests, auditEvents])
-		sqlite.exec(schemaDdl(table));
-	sqlite.exec(`
-		CREATE TABLE git_commit_aliases(old_sha TEXT PRIMARY KEY, new_sha TEXT, repository TEXT);
-		CREATE TABLE external_agent_attributions(id TEXT PRIMARY KEY, target_id TEXT, target_type TEXT);
-		CREATE TABLE external_agent_review_evidence(id TEXT PRIMARY KEY, target_id TEXT, repository_version TEXT);
-		CREATE TABLE learning_interaction_events(id TEXT PRIMARY KEY, metadata TEXT);
-		CREATE TABLE work_interactions(id TEXT PRIMARY KEY, metadata TEXT, status TEXT);
-		CREATE TABLE work_item_comments(id TEXT PRIMARY KEY, metadata TEXT);
-		CREATE TABLE work_interaction_card_revisions(id TEXT PRIMARY KEY, proposal TEXT);
-		CREATE TABLE tedis(id TEXT, organization_id TEXT, retired_at TEXT);
-		CREATE TABLE external_agent_sessions(id TEXT, organization_id TEXT, principal_id TEXT, external_session_key TEXT, status TEXT);
-		CREATE TABLE external_agent_principals(id TEXT, organization_id TEXT, status TEXT);
-	`);
-	const migration = readFileSync(
-		new URL(
-			"../../../../packages/db/drizzle/20261122133543_normalize_work_attempt_settlement/migration.sql",
-			import.meta.url,
-		),
-		"utf8",
-	);
-	sqlite.exec(
-		migration.slice(
-			migration.indexOf("CREATE TRIGGER `work_attempt_admission_update_guard`"),
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seed Attempts directly; admission is outside this suite.
+	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org','Example','example');`);
 	const insert = sqlite.prepare(
-		"INSERT INTO git_commit_aliases VALUES (?, ?, ?)",
+		"INSERT INTO git_commit_aliases(old_sha,new_sha,repository) VALUES (?, ?, ?)",
 	);
 	insert.run(old, "d".repeat(40), repository);
 	insert.run("d".repeat(40), canonical, repository);
@@ -71,7 +41,7 @@ function fixture() {
 function work(sqlite: DatabaseSync, id: string, metadata: unknown) {
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,metadata,created_at) VALUES (?,'org','Example',?,'2026-01-01')",
+			"INSERT INTO work_items(id,org_id,title,metadata,created_at,admission_spec_revision) VALUES (?,'org','Example',?,'2026-01-01','test')",
 		)
 		.run(id, JSON.stringify(metadata));
 }
@@ -109,7 +79,6 @@ async function inventory(db: ReturnType<typeof createDbClient>) {
 afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
-	for (const db of databases.splice(0)) db.close();
 });
 
 it("matches inventory in dry run, preserves locked/dropped/free-text fields, resumes pages, and audits each changed row once", async () => {
@@ -134,7 +103,7 @@ it("matches inventory in dry run, preserves locked/dropped/free-text fields, res
 	});
 	f.sqlite
 		.prepare(
-			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,expires_at,finished_at,metadata) VALUES (?,'org','000','human','person',?,?,?,'2026-01-01','2026-01-01',?,?,?)",
+			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,expires_at,finished_at,metadata) VALUES (?,'org','000','tedi','tedi',?,?,?,'2026-01-01','2026-01-01',?,?,?)",
 		)
 		.run(
 			"active",
@@ -163,18 +132,29 @@ it("matches inventory in dry run, preserves locked/dropped/free-text fields, res
 		);
 	f.sqlite
 		.prepare(
-			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata) VALUES ('finished','org','000','human','person','finished','succeeded',2,'2026-01-01','2026-01-01','2026-01-01',?)",
+			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata) VALUES ('finished','org','000','tedi','tedi','finished','succeeded',2,'2026-01-01','2026-01-01','2026-01-01',?)",
 		)
 		.run(JSON.stringify({ commitSha: old }));
-	for (const table of ["learning_interaction_events", "work_item_comments"])
-		f.sqlite
-			.prepare(`INSERT INTO ${table} VALUES ('locked', ?)`)
-			.run(JSON.stringify({ commitSha: old, commitShas: [old] }));
+	const lockedMetadata = JSON.stringify({ commitSha: old, commitShas: [old] });
 	f.sqlite
-		.prepare("INSERT INTO work_interactions VALUES ('locked',?,'open')")
+		.prepare(
+			"INSERT INTO learning_interaction_events(id,organization_id,actor_type,client_event_id,event_kind,scope_kind,scope_id,surface,metadata,occurred_at) VALUES ('locked','org','user','locked','feedback','work_item','000','test',?,'2026-01-01')",
+		)
+		.run(lockedMetadata);
+	f.sqlite
+		.prepare(
+			"INSERT INTO work_item_comments(id,work_item_id,org_id,author_type,body,metadata,created_at) VALUES ('locked','000','org','user','Example',?,'2026-01-01')",
+		)
+		.run(lockedMetadata);
+	f.sqlite
+		.prepare(
+			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,created_at,metadata) VALUES ('locked','org','000','question','open','Example','Example','system','tedix','2026-01-01',?)",
+		)
 		.run(JSON.stringify({ decisionDeck: { effect: { commitSha: old } } }));
 	f.sqlite
-		.prepare("INSERT INTO work_interaction_card_revisions VALUES ('locked',?)")
+		.prepare(
+			"INSERT INTO work_interaction_card_revisions(id,org_id,request_id,revision,body,cause,actor_type,actor_id,created_at,proposal) VALUES ('locked','org','locked',1,'Example','edit','user','person','2026-01-01',?)",
+		)
 		.run(JSON.stringify({ commitSha: old }));
 	f.sqlite
 		.prepare(
@@ -326,7 +306,7 @@ it("stops on a concurrent metadata change without overwriting or auditing it", a
 it("bounds replacement reads, keeps repository scope at each hop and rejects cycles", async () => {
 	const f = fixture();
 	const insert = f.sqlite.prepare(
-		"INSERT INTO git_commit_aliases VALUES (?,?,?)",
+		"INSERT INTO git_commit_aliases(old_sha,new_sha,repository) VALUES (?,?,?)",
 	);
 	const ids = ["1", "2", "3", "4", "5", "6"].map((id) => id.repeat(40));
 	for (let i = 0; i < ids.length - 1; i++)

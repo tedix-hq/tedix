@@ -1,6 +1,5 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createOsOutput } from "../services/os-workspace-outputs";
-import { DatabaseSync } from "node:sqlite";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
@@ -8,7 +7,7 @@ import * as runQueries from "@tedix/db/queries/kernel-runtime-runs";
 import * as workQueries from "@tedix/db/queries/work-items/crud";
 import * as requestQueries from "@tedix/db/queries/kernel-requests";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	kernelRequests,
 	kernelRequestEvents,
@@ -16,7 +15,6 @@ import {
 import {
 	kernelRuntimeRuns,
 	kernelRuntimeEvents,
-	kernelConversationGrants,
 } from "@tedix/db/schema/cognitive-runtime";
 import {
 	workItems,
@@ -65,23 +63,8 @@ vi.mock("../rpc/routers/kernel/conversation-index", () => ({
 }));
 const now = "2026-10-17T10:00:00.000Z";
 async function fixture(revisionId = "revision-one", responseOnly = false) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			kernelRequests,
-			kernelRequestEvents,
-			kernelRuntimeRuns,
-			kernelRuntimeEvents,
-			kernelConversationGrants,
-			workItems,
-			workAttempts,
-			workItemComments,
-			organizationMembers,
-			osWorkspaces,
-		),
-	);
-	workspaceOutputFixture(sqlite);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	workspaceOutputFixture(sqlite, { coreSchemaExists: true });
 	const db = createDbClient(createD1Facade(sqlite));
 	const context = {
 		db,
@@ -162,8 +145,11 @@ async function fixture(revisionId = "revision-one", responseOnly = false) {
 		orgId: "org-example",
 		title: "Read the requested revision",
 		disposition: "completed",
+		admissionSpecRevision: "test",
 		createdAt: now,
 	});
+	// Seed a finished Attempt directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	await db.insert(workAttempts).values({
 		id: "attempt-one",
 		orgId: "org-example",

@@ -10,18 +10,9 @@ import {
 	TEDI_MEMORY_SCOPE,
 } from "@tedix/api-contract/schemas/tedi-memory";
 import { createDbClient } from "@tedix/db/client";
-import { tediMemoryDocuments } from "@tedix/db/schema/tedi-memory";
-import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
-import { DatabaseSync } from "node:sqlite";
-import {
-	afterEach,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-} from "vite-plus/test";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { describe, expect, it } from "vite-plus/test";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";
 import {
@@ -34,18 +25,8 @@ import { tediMemoryContractRouter } from "./tedi-memory";
 const ORG = "00000000-0000-4000-8000-000000000401";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000402";
 
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
-
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() + schemaDdl(tedis, tediMemoryDocuments),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example'),('${OTHER_ORG}','Other','other');
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES
 			('mine','${ORG}','Mine','mine','active','standard'),

@@ -1,24 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	workItems,
-	workEvents,
-	workAttempts,
-	workItemComments,
-} from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { acceptWorkItem, updateWorkItemSpecification } from "./crud";
 import { hasActivePurposeContext } from "./purpose";
 
 it("acceptance and reassignment atomically preserve the brief, ready dispatch, and leave one receipt per successful change", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,description,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id) VALUES(?,?,?,?,?,?,'project','user','fictional-owner','external_agent','claude-code')",
+			"INSERT INTO work_items(id,org_id,title,description,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,admission_spec_revision) VALUES(?,?,?,?,?,?,'project','user','fictional-owner','external_agent','claude-code','test')",
 		)
 		.run(
 			"work",
@@ -81,44 +72,33 @@ it("acceptance and reassignment atomically preserve the brief, ready dispatch, a
 	expect(sqlite.prepare("SELECT count(*) AS n FROM work_events").get()?.n).toBe(
 		5,
 	);
-	sqlite.close();
 });
 
 it("dispatches previously unassigned accepted Work to a human or tedi", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	try {
-		sqlite.exec("PRAGMA foreign_keys=OFF");
-		sqlite.exec(
-			schemaDdl(workItems, workEvents, workAttempts, workItemComments),
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		for (const executor of ["human", "tedi"] as const) {
-			sqlite
-				.prepare(
-					"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata) VALUES(?,'org','T','accepted','2026-10-18T00:00:00.000Z','{}')",
-				)
-				.run(executor);
-			const updated = await updateWorkItemSpecification(db, {
-				orgId: "org",
-				workItemId: executor,
-				actor: { type: "user", id: "owner" },
-				executorReference: { type: executor, id: executor },
-			});
-			expect(updated.dispatchState).toBe("ready");
-			expect(updated.executorId).toBe(executor);
-		}
-	} finally {
-		sqlite.close();
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	for (const executor of ["human", "tedi"] as const) {
+		sqlite
+			.prepare(
+				"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,admission_spec_revision) VALUES(?,'org','T','accepted','2026-10-18T00:00:00.000Z','{}','test')",
+			)
+			.run(executor);
+		const updated = await updateWorkItemSpecification(db, {
+			orgId: "org",
+			workItemId: executor,
+			actor: { type: "user", id: "owner" },
+			executorReference: { type: executor, id: executor },
+		});
+		expect(updated.dispatchState).toBe("ready");
+		expect(updated.executorId).toBe(executor);
 	}
 });
 
 it("a runner's hold stays until the Work is revised, and the revision makes it ready again", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','codex','ready')",
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state,admission_spec_revision) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','codex','ready','test')",
 		)
 		.run(JSON.stringify({}));
 	const db = createDbQueryClient(createD1Facade(sqlite));
@@ -157,8 +137,10 @@ it("a runner's hold stays until the Work is revised, and the revision makes it r
 		expectedWorkItemVersion: held.version,
 		runtimeAppProof: proof,
 	};
+	// Seed a running Attempt directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	sqlite.exec(
-		"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at,runtime_state) VALUES('active','org-acme','work','external_agent','codex',1,'2026-11-19','2026-11-19','running')",
+		"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,runtime_state) VALUES('active','org-acme','work','external_agent','codex','session','codex:session',1,'2026-11-19','2026-11-19','running')",
 	);
 	await expect(updateWorkItemSpecification(db, proofUpdate)).rejects.toThrow();
 	sqlite.exec("DELETE FROM work_attempts WHERE id='active'");
@@ -191,16 +173,13 @@ it("a runner's hold stays until the Work is revised, and the revision makes it r
 		title: "Fictional guide, second edition",
 	});
 	expect(edited.dispatchState).toBe("held");
-	sqlite.close();
 });
 
 it("keeps a coordinator's repository pin on the dispatch plan", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','codex','ready')",
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state,admission_spec_revision) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','codex','ready','test')",
 		)
 		.run(JSON.stringify({}));
 	const db = createDbQueryClient(createD1Facade(sqlite));
@@ -223,16 +202,13 @@ it("keeps a coordinator's repository pin on the dispatch plan", async () => {
 		laneDispatch: { state: "ready" },
 	});
 	expect(cleared.metadata?.laneDispatch).toBeNull();
-	sqlite.close();
 });
 
 it("keeps the owner's exact executor+model pin through runner plan edits and fences admission on a pin change", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','any-local','ready')",
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state,admission_spec_revision) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','any-local','ready','test')",
 		)
 		.run(JSON.stringify({}));
 	const db = createDbQueryClient(createD1Facade(sqlite));
@@ -294,16 +270,13 @@ it("keeps the owner's exact executor+model pin through runner plan edits and fen
 	});
 	expect(cleared.metadata?.laneDispatch).toBeNull();
 	expect(cleared.admissionSpecRevision).not.toBe(moved.admissionSpecRevision);
-	sqlite.close();
 });
 
 it("acceptance renews a lapsed operational purpose window so the accepted item is admissible", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,created_at,work_class,purpose_exception_expires_at,project_id,accountable_owner_type,accountable_owner_id) VALUES(?,?,?,?,?,?,'project','user','fictional-owner')",
+			"INSERT INTO work_items(id,org_id,title,created_at,work_class,purpose_exception_expires_at,project_id,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES(?,?,?,?,?,?,'project','user','fictional-owner','test')",
 		)
 		.run(
 			"work",
@@ -334,5 +307,4 @@ it("acceptance renews a lapsed operational purpose window so the accepted item i
 	});
 	expect(accepted.purposeExceptionExpiresAt).toBe("2026-10-28T09:00:00.000Z");
 	expect(hasActivePurposeContext(accepted, acceptedAt)).toBe(true);
-	sqlite.close();
 });

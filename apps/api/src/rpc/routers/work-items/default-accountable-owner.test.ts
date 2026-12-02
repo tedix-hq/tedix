@@ -3,17 +3,10 @@
  * refuses Work that nobody answers for, and `tedix work create` names nobody
  * unless `--owner` is passed.
  */
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "@tedix/db/schema/external-agent-identity";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import { workEvents } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
@@ -32,26 +25,12 @@ vi.mock(
 
 const org = "11111111-1111-4111-8111-111111111111";
 const project = "22222222-2222-4222-8222-222222222222";
-const databases: DatabaseSync[] = [];
 afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
 	session.mockReset();
 });
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(
-				organizationMembers,
-				workEvents,
-				tedis,
-				externalAgentPrincipals,
-				externalAgentSessions,
-			),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example');
 		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${project}','${org}','P','Project','active','{}','2026-11-17');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','${org}','subject','person','person@example.test','member','active');

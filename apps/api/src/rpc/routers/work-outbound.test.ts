@@ -1,25 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { organizations } from "@tedix/db/schema/organizations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import { connectionInstances } from "@tedix/db/schema/connection-instances";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import {
-	workItems,
-	workEvents,
-	workItemComments,
-} from "@tedix/db/schema/work-items";
-import {
-	workInteractions,
-	workInteractionResponses,
-	workInteractionCardRevisions,
-} from "@tedix/db/schema/work-factory";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi, beforeEach } from "vite-plus/test";
 import { type OutboundState } from "@tedix/api-contract/schemas/outbound";
 import type { BaseContext } from "../orpc";
@@ -70,24 +52,7 @@ const state: OutboundState = {
 };
 
 function fixture(overrides: Partial<OutboundState> = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			tedis,
-			userConfigs,
-			memoryFacts,
-			learningInteractionEvents,
-			workItems,
-			workEvents,
-			workItemComments,
-			workInteractions,
-			workInteractionResponses,
-			workInteractionCardRevisions,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare("INSERT INTO organizations(id,name,slug,metadata) VALUES(?,?,?,?)")
 		.run(
@@ -114,7 +79,7 @@ function fixture(overrides: Partial<OutboundState> = {}) {
 		.run(REVIEWER, ORG, "Partner reviewer", "partner-reviewer");
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,work_kind,created_at,metadata) VALUES(?,?,?,'outbound',?,?)",
+			"INSERT INTO work_items(id,org_id,title,work_kind,created_at,metadata,admission_spec_revision) VALUES(?,?,?,'outbound',?,?,'test')",
 		)
 		.run(
 			WORK,
@@ -460,36 +425,32 @@ describe("outbound authorization and delivery", () => {
 	});
 	it("restores a saved body as a new revision requiring fresh review", async () => {
 		const { sqlite, client } = fixture();
-		try {
-			const edited = await client().act({
-				workItemId: WORK,
-				expectedVersion: 1,
-				action: "edit",
-				body: "A revised email for Lina.",
-			});
-			const restored = await client().act({
-				workItemId: WORK,
-				expectedVersion: edited.version,
-				action: "edit",
-				body: state.draft.body,
-				restoreRevision: 1,
-			});
-			expect(restored.outbound).toMatchObject({
-				status: "reviewing",
-				review: null,
-				draftRevision: 3,
-				draft: { body: state.draft.body },
-			});
-			expect(
-				sqlite
-					.prepare(
-						"SELECT cause,instruction FROM work_interaction_card_revisions ORDER BY revision DESC LIMIT 1",
-					)
-					.get(),
-			).toEqual({ cause: "restore", instruction: "Restore version 1" });
-		} finally {
-			sqlite.close();
-		}
+		const edited = await client().act({
+			workItemId: WORK,
+			expectedVersion: 1,
+			action: "edit",
+			body: "A revised email for Lina.",
+		});
+		const restored = await client().act({
+			workItemId: WORK,
+			expectedVersion: edited.version,
+			action: "edit",
+			body: state.draft.body,
+			restoreRevision: 1,
+		});
+		expect(restored.outbound).toMatchObject({
+			status: "reviewing",
+			review: null,
+			draftRevision: 3,
+			draft: { body: state.draft.body },
+		});
+		expect(
+			sqlite
+				.prepare(
+					"SELECT cause,instruction FROM work_interaction_card_revisions ORDER BY revision DESC LIMIT 1",
+				)
+				.get(),
+		).toEqual({ cause: "restore", instruction: "Restore version 1" });
 	});
 	it("invalidates review after editing and captures the old and final wording", async () => {
 		const { client, queue } = fixture();
@@ -621,7 +582,6 @@ it.each([
 	"reports verified identity and read access without trusting saved labels (%i, %i)",
 	async (profileStatus, readStatus, readAccess, label) => {
 		const { sqlite, client } = fixture();
-		sqlite.exec(schemaDdl(connectionInstances));
 		for (const user of ["rosa", "lina"])
 			sqlite
 				.prepare(
@@ -667,16 +627,34 @@ it.each([
 
 it("counts all of this owner's approvals while limiting displayed history to ten", async () => {
 	const { sqlite, client } = fixture();
+	sqlite
+		.prepare(
+			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status,role) VALUES('member-foreign','foreign-org','rosa','rosa-sub','rosa@example.test','active','owner')",
+		)
+		.run();
+	const request = sqlite.prepare(
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES(?,?,?,'question','Review reply','Draft','user',?,'user',?,?)",
+	);
 	const insert = sqlite.prepare(
 		"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,metadata,responded_at) VALUES(?,?,?,2,?,'user',?,'Approved','answer',?,?)",
 	);
 	for (let index = 0; index < 15; index++) {
+		const org = index === 14 ? "foreign-org" : ORG;
+		const responder = index === 13 ? "lina" : "rosa";
+		request.run(
+			`approval-request-${index}`,
+			org,
+			WORK,
+			responder,
+			responder,
+			"2026-10-17T10:00:00Z",
+		);
 		insert.run(
 			`approval-${index}`,
-			index === 14 ? "foreign-org" : ORG,
-			QUESTION,
+			org,
+			`approval-request-${index}`,
 			`fence-${index}`,
-			index === 13 ? "lina" : "rosa",
+			responder,
 			JSON.stringify({
 				schema: "tedix.outbound.v1",
 				action: index === 12 ? "feedback" : "approve_manual",

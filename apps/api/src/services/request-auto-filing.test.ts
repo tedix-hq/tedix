@@ -1,23 +1,11 @@
 import { eq } from "drizzle-orm";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	agentSessionEvents,
-	agentSessionRequests,
-} from "@tedix/db/schema/agent-session-requests";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { projects } from "@tedix/db/schema/projects";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
 import { workEvents, workItems } from "@tedix/db/schema/work-items";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
-import {
-	osWorkspaces,
-	osWorkspaceProjects,
-} from "@tedix/db/schema/os-workspaces";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import {
 	recordAgentSessionRequests,
 	listAgentSessionRequests,
@@ -50,22 +38,7 @@ async function fixture(
 		| "open_loop" = "request",
 	text = "Improve installation guides",
 ) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	for (const table of [
-		organizations,
-		agentSessionEvents,
-		agentSessionRequests,
-		projects,
-		tediObjectives,
-		workItems,
-		workEvents,
-		workAgentSessions,
-		osWorkspaces,
-		osWorkspaceProjects,
-		learningInteractionEvents,
-	])
-		sqlite.exec(schemaDdl(table));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	await db.insert(projects).values({
 		id: "project-docs",
@@ -309,6 +282,7 @@ describe("automatic filing", () => {
 			const { db, row, model } = await fixture();
 			await db.insert(workItems).values({
 				id: "existing",
+				admissionSpecRevision: "test",
 				orgId: scenario === "foreign" ? "org-other" : owner.organizationId,
 				title: "Installation",
 				projectId:
@@ -494,6 +468,7 @@ it("suppresses novel briefs when the choice found existing Work", async () => {
 	const { db, model } = await fixture();
 	await db.insert(workItems).values({
 		id: "existing",
+		admissionSpecRevision: "test",
 		orgId: owner.organizationId,
 		title: "Installation",
 		projectId: "project-docs",

@@ -1,10 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import { workEvents } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	createWorkItem,
 	getWorkItemById,
@@ -23,12 +19,7 @@ import { addCommentProcedure } from "./lifecycle-marketing";
 
 const id = "11111111-1111-4111-8111-111111111111";
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(organizationMembers, workEvents, tedis),
-	);
+	const sqlite = createMigratedSqlite();
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-10-19');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','org','subject','member','member@example.test','member','active');`);
@@ -94,7 +85,6 @@ describe("member specification policy", () => {
 			expect(
 				sqlite.prepare("SELECT COUNT(*) AS count FROM work_items").get(),
 			).toMatchObject({ count: 1 });
-			sqlite.close();
 		},
 	);
 
@@ -124,7 +114,6 @@ describe("member specification policy", () => {
 			expect(await getWorkItemById(db, id, "org")).toMatchObject({
 				accountableOwnerId: null,
 			});
-			sqlite.close();
 		},
 	);
 

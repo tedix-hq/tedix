@@ -1,10 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
-	workAttemptInspections,
 	workAttemptMessages,
 	workAttemptSteps,
 	workAttempts,
@@ -38,22 +36,11 @@ const step = (seq: number, text = `step ${seq}`) => ({
 	kind: "message" as const,
 	text,
 });
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seed and end Attempts directly; admission and settlement are outside this suite.
 	sqlite.exec(
-		schemaDdl(
-			workItems,
-			workAttempts,
-			workAttemptSteps,
-			workAttemptMessages,
-			workAttemptInspections,
-		),
+		"DROP TRIGGER work_attempt_admission_insert_guard; DROP TRIGGER work_attempt_admission_update_guard",
 	);
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	await db.insert(workItems).values({
@@ -61,6 +48,7 @@ async function fixture() {
 		orgId: "org",
 		title: "Run log fixture",
 		disposition: "accepted",
+		admissionSpecRevision: "test",
 		createdAt: start,
 	});
 	await db.insert(workAttempts).values({

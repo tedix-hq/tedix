@@ -1,19 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import { agentSessionRequests } from "../schema/agent-session-requests";
-import { learningInteractionEvents } from "../schema/learning-feedback";
-import { workEvents, workItems } from "../schema/work-items";
-import {
-	osWorkspaces,
-	osWorkspaceProjects,
-	osGadgets,
-	osWorkspaceResources,
-} from "../schema/os-workspaces";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { workspaceOutputIndex } from "../schema/workspace-feed";
-import { projects } from "../schema/projects";
 import {
 	recordAgentSessionRequests,
 	getAgentSessionRequest,
@@ -30,21 +19,7 @@ import {
 const owner = { organizationId: "org-example", userId: "user-ada" };
 const now = "2026-10-10T10:00:00.000Z";
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	for (const table of [
-		agentSessionRequests,
-		learningInteractionEvents,
-		projects,
-		workItems,
-		workEvents,
-		osWorkspaces,
-		osWorkspaceProjects,
-		workspaceOutputIndex,
-		osGadgets,
-		osWorkspaceResources,
-	])
-		sqlite.exec(schemaDdl(table));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	const [row] = await recordAgentSessionRequests(db, {
 		...owner,

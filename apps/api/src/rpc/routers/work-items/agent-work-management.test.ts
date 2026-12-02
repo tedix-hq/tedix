@@ -1,17 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { gitCommitAliases } from "@tedix/db/schema/git-commit-aliases";
 import {
 	workAttempts,
 	workEvents,
-	workAttemptSteps,
-	workAttemptMessages,
 	workEvidence,
 } from "@tedix/db/schema/work-items";
 import {
@@ -19,13 +15,7 @@ import {
 	type WorkAttemptSettlement,
 } from "@tedix/api-contract/schemas/work-items";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
-import {
-	workAdmissions,
-	workResourceReservations,
-	workBudgetReservations,
-	workInteractions,
-	workInteractionResponses,
-} from "@tedix/db/schema/work-factory";
+import { workAdmissions } from "@tedix/db/schema/work-factory";
 import {
 	createWorkItem,
 	getWorkItemById,
@@ -71,10 +61,6 @@ vi.mock(
 	}),
 );
 const id = "11111111-1111-4111-8111-111111111111";
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 
 async function fixture({
 	prefixes = ["repair:"],
@@ -82,26 +68,17 @@ async function fixture({
 	principalOrg = "org",
 	status = "active" as "active" | "retired",
 } = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(
-				gitCommitAliases,
-				organizationMembers,
-				externalAgentPrincipals,
-				workEvents,
-				workAttemptSteps,
-				workAttemptMessages,
-				workAdmissions,
-				workResourceReservations,
-				workBudgetReservations,
-				workInteractions,
-				workInteractionResponses,
-				workEvidence,
-			),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seeds write and tamper with admissions and Attempts directly, including
+	// unadmitted and foreign ones, to exercise the application's own checks.
+	for (const trigger of [
+		"work_admission_scope_insert_guard",
+		"work_admission_insert_guard",
+		"work_admission_immutable_update",
+		"work_attempt_admission_insert_guard",
+		"work_attempt_admission_update_guard",
+	])
+		sqlite.exec(`DROP TRIGGER ${trigger}`);
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES('org','Org','org')",
 	);
@@ -250,10 +227,10 @@ describe("filing agent stewardship acceptance", () => {
 	});
 
 	it.each([
-		"UPDATE work_items SET risk_level='high'",
+		"UPDATE work_items SET risk_level='high',admission_spec_revision='reviewed',version=version+1",
 		"UPDATE work_items SET work_kind='coding'",
-		"UPDATE work_items SET required_authorities='[\"owner\"]'",
-		"UPDATE work_items SET project_id=NULL",
+		"UPDATE work_items SET required_authorities='[\"owner\"]',admission_spec_revision='reviewed',version=version+1",
+		"UPDATE work_items SET project_id=NULL,admission_spec_revision='reviewed',version=version+1",
 		"UPDATE work_items SET accountable_owner_id=NULL",
 		"UPDATE work_events SET actor_id='other' WHERE event_type='work.created'",
 	])(
@@ -433,7 +410,7 @@ describe("verified native artifact completion", () => {
 					`UPDATE work_attempts SET expires_at='${new Date(Date.now() + 300000).toISOString()}'`,
 				],
 				[
-					"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at,runtime_state,outcome) SELECT 'newer',org_id,work_item_id,executor_type,executor_id,2,started_at,heartbeat_at,'failed','failed' FROM work_attempts WHERE id='native-attempt'",
+					"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,attempt_number,started_at,heartbeat_at,finished_at,runtime_state,outcome) SELECT 'newer',org_id,work_item_id,executor_type,executor_id,executor_session_id,2,started_at,heartbeat_at,heartbeat_at,'failed','failed' FROM work_attempts WHERE id='native-attempt'",
 					"DELETE FROM work_attempts WHERE id='newer'",
 				],
 				[
@@ -441,8 +418,8 @@ describe("verified native artifact completion", () => {
 					"UPDATE work_admissions SET work_item_version=1",
 				],
 				[
-					"UPDATE work_admissions SET decision='denied'",
-					"UPDATE work_admissions SET decision='admitted'",
+					"UPDATE work_admissions SET decision='rejected',rejection_code='denied',rejection_reason='Denied',rejection_key='denied'",
+					"UPDATE work_admissions SET decision='admitted',rejection_code=NULL,rejection_reason=NULL,rejection_key=NULL",
 				],
 				[
 					"UPDATE work_items SET title='Send an email to the customer'",
@@ -629,7 +606,9 @@ describe("owner-granted external-agent Work management", () => {
 			update({ id, description: "Outside project" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		sqlite
-			.prepare("UPDATE work_items SET project_id=?, source_intent_id=NULL")
+			.prepare(
+				"UPDATE work_items SET project_id=?, source_intent_id=NULL, admission_spec_revision='reviewed', version=version+1",
+			)
 			.run(projectId);
 		await expect(
 			update({ id, description: "Inside project" }),
@@ -893,6 +872,7 @@ describe("owner-granted external-agent Work management", () => {
 				workItemId: id,
 				executorType: "external_agent",
 				executorId: "bot",
+				executorSessionId: "session",
 				attemptNumber: 1,
 				startedAt: new Date().toISOString(),
 				heartbeatAt: new Date().toISOString(),
@@ -989,6 +969,7 @@ describe("owner-granted external-agent Work management", () => {
 				workItemId: id,
 				executorType: "external_agent",
 				executorId: "peer",
+				executorSessionId: "peer-session",
 				runtimeState,
 				attemptNumber: 1,
 				startedAt: new Date().toISOString(),

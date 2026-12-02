@@ -1,13 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
-import {
-	workInteractionResponses,
-	workInteractions,
-} from "../../schema/work-factory";
-import { workEvents } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	countTriageQueues,
 	declineProposedWorkItem,
@@ -22,12 +16,7 @@ const LATER = "2026-11-16T12:00:00.000Z";
 const actor = { type: "user" as const, id: "fictional-owner" };
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(canonicalWorkFactoryDdl());
-	sqlite.exec(
-		schemaDdl(workEvents, workInteractions, workInteractionResponses),
-	);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const seed = (
 		id: string,
 		options: {
@@ -40,7 +29,7 @@ function fixture() {
 	) =>
 		sqlite
 			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,priority_level,project_id,created_at) VALUES(?,?,?,?,?,?,?)",
+				"INSERT INTO work_items(id,org_id,title,disposition,priority_level,project_id,created_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,'test')",
 			)
 			.run(
 				id,
@@ -99,7 +88,6 @@ it("declines only a proposal, and only with a reason", async () => {
 			payload: { reason: "Not this quarter", triageExit: "declined" },
 		},
 	]);
-	sqlite.close();
 });
 
 it("marks a duplicate by recording the relation and cancelling together", async () => {
@@ -167,7 +155,6 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 		triageExit: "duplicate",
 		duplicateOfWorkItemId: "original",
 	});
-	sqlite.close();
 });
 
 it("snoozes a proposal out of its queue until the wake time, and wakes it early", async () => {
@@ -216,11 +203,10 @@ it("snoozes a proposal out of its queue until the wake time, and wakes it early"
 			.all()
 			.map((event) => event.event_type),
 	).toEqual(["work.snoozed", "work.woken"]);
-	sqlite.close();
 });
 
 it("lists proposals per project and organization-wide for work with no project", async () => {
-	const { sqlite, db, seed } = fixture();
+	const { db, seed } = fixture();
 	seed("unfiled-old", { createdAt: "2026-11-01T00:00:00.000Z" });
 	seed("unfiled-urgent", {
 		priority: "urgent",
@@ -258,5 +244,4 @@ it("lists proposals per project and organization-wide for work with no project",
 		{ projectId: null, count: 3 },
 	]);
 	expect(counts.snoozed).toBe(0);
-	sqlite.close();
 });

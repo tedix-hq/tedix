@@ -1,14 +1,10 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createOsOutput } from "../services/os-workspace-outputs";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	kernelRequests,
-	kernelRequestEvents,
-} from "@tedix/db/schema/kernel-requests";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { kernelRequests } from "@tedix/db/schema/kernel-requests";
 import { agentSessionRequests } from "@tedix/db/schema/agent-session-requests";
 import { workItems, workAttempts } from "@tedix/db/schema/work-items";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
@@ -49,20 +45,10 @@ const session = {
 	sourceAt: now,
 };
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			kernelRequests,
-			kernelRequestEvents,
-			agentSessionRequests,
-			workItems,
-			workAttempts,
-			organizationMembers,
-			osWorkspaces,
-		),
-	);
-	workspaceOutputFixture(sqlite);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seed a settled Attempt directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	workspaceOutputFixture(sqlite, { coreSchemaExists: true });
 	const db = createDbClient(createD1Facade(sqlite));
 	const context = {
 		db,
@@ -132,6 +118,7 @@ async function fixture() {
 		projectId: "project-one",
 		title: "Authorized brief",
 		disposition: "completed",
+		admissionSpecRevision: "test",
 		createdAt: now,
 	});
 	await db.insert(workAttempts).values({

@@ -1,20 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
-import {
-	workAttempts,
-	workEvents,
-	workAttemptSteps,
-	workAttemptMessages,
-} from "@tedix/db/schema/work-items";
-import {
-	workResourceReservations,
-	workBudgetReservations,
-	workInteractions,
-} from "@tedix/db/schema/work-factory";
+import { workAttempts } from "@tedix/db/schema/work-items";
 import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import type { BaseContext } from "../../orpc";
 import { settleAttemptProcedure } from "./factory-lifecycle";
@@ -42,9 +31,7 @@ vi.mock("@orpc/server", async (original) => ({
 }));
 
 const id = "11111111-1111-4111-8111-111111111111";
-const databases: DatabaseSync[] = [];
 afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
 	vi.clearAllMocks();
 	vi.restoreAllMocks();
 });
@@ -53,21 +40,7 @@ async function fixture(
 	sourceSessionKey?: string,
 	provenance?: { source: string; sessionKey: string },
 ) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(
-				externalAgentPrincipals,
-				workEvents,
-				workAttemptSteps,
-				workAttemptMessages,
-				workResourceReservations,
-				workBudgetReservations,
-				workInteractions,
-			),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES('org','Org','org')",
 	);
@@ -101,6 +74,8 @@ async function fixture(
 			"UPDATE work_items SET disposition='accepted', work_kind='coding', acceptance_contract=? WHERE id=?",
 		)
 		.run(JSON.stringify({ version: 1, doneLooksLike: "Renamed." }), id);
+	// Seed the running Attempt directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	await db.insert(workAttempts).values({
 		id: "attempt-1",
 		admissionId: "admission-1",

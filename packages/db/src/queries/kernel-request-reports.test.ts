@@ -1,10 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import { kernelRequests, kernelRequestEvents } from "../schema/kernel-requests";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { kernelRequests } from "../schema/kernel-requests";
 import {
 	kernelRuntimeEvents,
 	kernelConversationGrants,
@@ -38,23 +37,9 @@ const snapshot = {
 	learning: null,
 };
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			kernelRequests,
-			kernelRequestEvents,
-			kernelRuntimeEvents,
-			kernelConversationGrants,
-			workItems,
-			workAttempts,
-			organizationMembers,
-		),
-	);
-	// schemaDdl omits partial predicates; restore the real active-Attempt uniqueness boundary.
-	sqlite.exec(
-		"DROP INDEX uniq_work_attempt_active; CREATE UNIQUE INDEX uniq_work_attempt_active ON work_attempts(org_id,work_item_id) WHERE runtime_state IN ('queued','running','waiting','retrying')",
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seed a finished Attempt directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const db = createDbQueryClient(
 		createD1Facade(sqlite, { maxBoundParams: 100 }),
 	);
@@ -70,6 +55,7 @@ async function fixture() {
 		orgId: scope.organizationId,
 		title: "Example target",
 		disposition: "completed",
+		admissionSpecRevision: "test",
 		createdAt: now,
 	});
 	await db.insert(workAttempts).values({

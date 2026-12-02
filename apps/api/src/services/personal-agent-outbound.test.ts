@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import {
 	afterEach,
@@ -10,19 +9,10 @@ import {
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { organizationSecrets } from "@tedix/db/schema/organization-secrets";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import {
-	workAttemptMessages,
-	workEvents,
-	workEvidence,
-} from "@tedix/db/schema/work-items";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "@tedix/db/schema/work-factory";
+import { workEvents, workEvidence } from "@tedix/db/schema/work-items";
+import { workInteractionResponses } from "@tedix/db/schema/work-factory";
 import { tediEmailAddresses } from "@tedix/db/schema/tedi-email";
 import {
 	listPersonalAgentOutcomes,
@@ -78,24 +68,7 @@ const senderAddress = "44444444-4444-4444-8444-444444444444";
 const user = "fictional-luz";
 
 async function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(
-				organizationMembers,
-				organizationSecrets,
-				userConfigs,
-				workAttemptMessages,
-				workEvents,
-				workInteractions,
-				workInteractionResponses,
-				workEvidence,
-				tediEmailAddresses,
-			),
-	);
-	// schemaDdl omits column-level .unique(); mirror the real event id fence.
-	sqlite.exec("CREATE UNIQUE INDEX test_work_events_id ON work_events(id)");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
 			"INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES(?,?,?,'Fictional research','fictional-objective',?)",
@@ -501,7 +474,16 @@ describe("personal-agent outbound", () => {
 				},
 			});
 			const foreign = await h.finding(2);
+			// The response guard already refuses a non-target's answer; lift it
+			// for this seed so the relay filter is tested on its own.
+			const guard = h.sqlite
+				.prepare(
+					"SELECT sql FROM sqlite_master WHERE name='work_interaction_response_insert_guard'",
+				)
+				.get() as { sql: string };
+			h.sqlite.exec("DROP TRIGGER work_interaction_response_insert_guard");
 			await h.decide(foreign.workItemId, undefined, "fictional-other");
+			h.sqlite.exec(guard.sql);
 			await h.finding(3, "fyi");
 			await reconcilePersonalAgentOutcomes(h.db, {});
 			const first = await listPersonalAgentOutcomes(h.db, {
@@ -547,6 +529,8 @@ describe("personal-agent outbound", () => {
 				execution: { state: "contradicted" },
 			});
 			const missingCard = await h.finding(4);
+			// Interactions are retained; drop the guard to model a card that never landed.
+			h.sqlite.exec("DROP TRIGGER work_interaction_delete_guard");
 			h.sqlite
 				.prepare("DELETE FROM work_interactions WHERE id=?")
 				.run(missingCard.workItemId);

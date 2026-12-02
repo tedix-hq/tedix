@@ -1,44 +1,16 @@
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import { supportConfiguration, supportTickets } from "../schema/support";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { projects } from "../schema/projects";
-import { organizations } from "../schema/organizations";
-import { workItems, workEvents, workItemComments } from "../schema/work-items";
+import { workItems } from "../schema/work-items";
 import * as support from "./support";
 import { hasActivePurposeContext } from "./work-items/purpose";
 
 const now = "2026-10-17T10:00:00.000Z";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			supportConfiguration,
-			supportTickets,
-			projects,
-			workItems,
-			workEvents,
-			workItemComments,
-		),
-	);
-	const guards = readFileSync(
-		new URL(
-			"../../drizzle/20260821020828_work_factory_external_session_fences/migration.sql",
-			import.meta.url,
-		),
-		"utf8",
-	)
-		.split("--> statement-breakpoint")
-		.filter((statement) =>
-			/CREATE TRIGGER `work_items_admission_revision_/.test(statement),
-		);
-	for (const guard of guards) sqlite.exec(guard);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
 function ticket() {

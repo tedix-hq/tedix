@@ -1,15 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { workCases } from "../../schema/work-factory";
-import {
-	workAttempts,
-	workEvents,
-	workItemComments,
-	workItems,
-} from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { addWorkCaseNote, getWorkCase, workCaseNotes } from "./cases";
 import {
 	acceptWorkItem,
@@ -20,14 +12,10 @@ import {
 const actor = { type: "user" as const, id: "owner" };
 
 it("a done-when edit on accepted Work reaches the next read and bumps the version; re-accepting with new text is refused", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(workItems, workEvents, workAttempts, workItemComments, workCases),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,created_at,acceptance_contract) VALUES(?,?,?,?,?,?)",
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,acceptance_contract,admission_spec_revision) VALUES(?,?,?,?,?,?,'test')",
 		)
 		.run(
 			"w",
@@ -71,9 +59,12 @@ it("a done-when edit on accepted Work reaches the next read and bumps the versio
 });
 
 it("an epic keeps its own comments, oldest first", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workCases));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite
+		.prepare(
+			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES('m','org','u','u-sub','u@example.test','owner','active')",
+		)
+		.run();
 	sqlite
 		.prepare(
 			"INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES('c','org','Epic','x','investigating','user','u','t','t')",

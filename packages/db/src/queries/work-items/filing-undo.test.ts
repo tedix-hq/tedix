@@ -1,15 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { workCaseItems, workCases } from "../../schema/work-factory";
-import {
-	workAttempts,
-	workEvents,
-	workItemComments,
-	workItems,
-} from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	createWorkCase,
 	detachWorkItemFromCase,
@@ -21,20 +14,9 @@ const NOW = "2026-11-16T12:00:00.000Z";
 const actor = { type: "user" as const, id: "owner" };
 
 function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			workItems,
-			workEvents,
-			workAttempts,
-			workItemComments,
-			workCases,
-			workCaseItems,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const insert = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,created_at,project_id,work_class,objective_id,purpose_exception_expires_at) VALUES(?,?,?,?,?,?,?,?,?)",
+		"INSERT INTO work_items(id,org_id,title,disposition,created_at,project_id,work_class,objective_id,purpose_exception_expires_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,?,'test')",
 	);
 	// Original filings: no project and a maintenance exception; and an objective one.
 	insert.run(
@@ -141,7 +123,6 @@ it("restores the exact original filing, nulls included, and audits both sides", 
 			)
 			.get(),
 	).toEqual({ n: 2 });
-	sqlite.close();
 });
 
 it("refuses a stale version, closed Work, and Work with a live Attempt", async () => {
@@ -167,6 +148,8 @@ it("refuses a stale version, closed Work, and Work with a live Attempt", async (
 			expectedWorkItemVersion: row(sqlite, "done").version as number,
 		}),
 	).rejects.toThrow(/NOT_READY/);
+	// Seed the live Attempt directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	sqlite
 		.prepare(
 			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES('a1','org','obj','tedi','t','running',1,?,?)",
@@ -184,7 +167,6 @@ it("refuses a stale version, closed Work, and Work with a live Attempt", async (
 		project_id: "p1",
 		work_class: "objective",
 	});
-	sqlite.close();
 });
 
 it("detaches an epic link without touching the Work, and it can be re-attached", async () => {
@@ -251,5 +233,4 @@ it("detaches an epic link without touching the Work, and it can be re-attached",
 	expect(
 		sqlite.prepare("SELECT COUNT(*) AS n FROM work_case_items").get(),
 	).toEqual({ n: 1 });
-	sqlite.close();
 });

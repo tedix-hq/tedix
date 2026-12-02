@@ -3,20 +3,10 @@ import { configureLogStore, createDbClient } from "@tedix/db/client";
 import { copySettledWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-archive";
 import { listWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-steps";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import {
-	workBudgetReservations,
-	workResourceReservations,
-} from "@tedix/db/schema/work-factory";
-import {
-	workAttemptInspections,
-	workAttemptMessages,
-	workAttemptSteps,
-	workEvents,
-} from "@tedix/db/schema/work-items";
+import { workAttemptSteps } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { installOrganizationLogFixture } from "../../../../test/organization-log-fixture";
 import type { BaseContext } from "../../orpc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -57,22 +47,9 @@ afterEach(() => {
 });
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(
-				organizationMembers,
-				tedis,
-				workAttemptSteps,
-				workAttemptMessages,
-				workAttemptInspections,
-				workResourceReservations,
-				workBudgetReservations,
-				workEvents,
-			),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seeds write a running Attempt directly; admission is not under test here.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const expiresAt = new Date(Date.now() + 300_000).toISOString();
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example'),('${otherOrg}','Other','other');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
@@ -83,7 +60,7 @@ function fixture() {
 			('runner','${org}','Runner','runner'),
 			('steward','${org}','Steward','steward'),
 			('bystander','${org}','Bystander','bystander');
-		INSERT INTO work_items(id,org_id,title,disposition,steward_type,steward_id,created_at) VALUES('${work}','${org}','Steered task','accepted','tedi','steward','2026-10-19T00:00:00.000Z');
+		INSERT INTO work_items(id,org_id,title,disposition,steward_type,steward_id,created_at,admission_spec_revision) VALUES('${work}','${org}','Steered task','accepted','tedi','steward','2026-10-19T00:00:00.000Z','test');
 		INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata) VALUES('${attempt}','${work}','${org}','tedi','runner','running',1,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z','${expiresAt}','{"lane":true}');`);
 	const db = createDbClient(createD1Facade(sqlite));
 	const base = { db, organizationId: org, headers: new Headers() };
@@ -131,7 +108,7 @@ describe("run log and steering", () => {
 		};
 		sqlite
 			.prepare(
-				"UPDATE work_attempts SET run_id = ?, metadata = '{}' WHERE id = ?",
+				"UPDATE work_attempts SET run_id = ?, metadata = '{}', version = version + 1 WHERE id = ?",
 			)
 			.run(homeRun.childRunId, attempt);
 		native.lease.mockResolvedValue({ workstationLease: { id: "lease" } });
@@ -206,7 +183,7 @@ describe("run log and steering", () => {
 			{ id: "unrelated", content: "private native steer", status: "read" },
 		]);
 		sqlite.exec(
-			"UPDATE work_attempts SET outcome = 'succeeded', runtime_state = 'finished'",
+			"UPDATE work_attempts SET outcome = 'succeeded', runtime_state = 'finished', finished_at = '2026-10-19T00:01:00.000Z', version = version + 1",
 		);
 		const finished = await call(listAttemptStepsProcedure, owner, {
 			id: work,
@@ -261,7 +238,8 @@ describe("run log and steering", () => {
 		sqlite.exec(`
 			CREATE TRIGGER settle_attempt_after_queue AFTER INSERT ON work_attempt_messages
 			BEGIN
-				UPDATE work_attempts SET outcome = 'succeeded', runtime_state = 'finished'
+				UPDATE work_attempts SET outcome = 'succeeded', runtime_state = 'finished',
+					finished_at = '2026-10-19T00:01:00.000Z', version = version + 1
 				WHERE id = NEW.attempt_id;
 			END;
 		`);
@@ -462,7 +440,7 @@ describe("run log and steering", () => {
 	it("answers CONFLICT when no run is in progress", async () => {
 		const { sqlite, person } = fixture();
 		sqlite.exec(
-			"UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='2026-10-19T00:01:00.000Z'",
+			"UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='2026-10-19T00:01:00.000Z', version=version+1",
 		);
 		for (const attemptCall of [
 			call(sendAttemptMessageProcedure, person("owner-subject"), {
@@ -596,7 +574,7 @@ describe("run log and steering", () => {
 			const c = cases[i]!;
 			sqlite
 				.prepare(
-					"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,expires_at,metadata) VALUES(?,?,?,?,?,?,'completed','succeeded',?, '2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?,?)",
+					"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,expires_at,metadata) VALUES(?,?,?,?,?,?,?,'finished','succeeded',?, '2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z','2026-10-19T00:01:00.000Z',?,?)",
 				)
 				.run(
 					c.id,
@@ -604,6 +582,7 @@ describe("run log and steering", () => {
 					org,
 					c.executorType,
 					"runner",
+					c.sessionKey ? "session" : null,
 					c.sessionKey,
 					i + 2,
 					expiresAt,
@@ -660,12 +639,12 @@ describe("run log and steering", () => {
 		const replacement = "00000000-0000-4000-8000-000000000302";
 		sqlite
 			.prepare(
-				"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z' WHERE id=?",
+				"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z', version=version+1 WHERE id=?",
 			)
 			.run(attempt);
 		sqlite
 			.prepare(
-				"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','codex:next','running',2,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)",
+				"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','session-next','codex:next','running',2,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)",
 			)
 			.run(replacement, work, org, expiresAt);
 		await expect(

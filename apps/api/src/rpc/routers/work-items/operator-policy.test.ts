@@ -1,17 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { GetWorkItemResultSchema } from "@tedix/api-contract/schemas/work-items";
 import { createDbClient } from "@tedix/db/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { workEvents, workEvidence } from "@tedix/db/schema/work-items";
-import { workInteractions } from "@tedix/db/schema/work-factory";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	createWorkItem,
 	getWorkItemById,
 } from "@tedix/db/queries/work-items/crud";
 import type { BaseContext } from "../../orpc";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { assertWorkOperatorGrant } from "./operator-policy";
 import { getByIdProcedure } from "./creation-reads";
 import {
@@ -38,23 +34,8 @@ const grant = {
 	userIds: ["member"],
 	actions: ["acceptance", "completion", "cancellation"],
 };
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(
-				organizationMembers,
-				workEvents,
-				workInteractions,
-				workEvidence,
-			),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-10-19');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','org','subject','member','member@example.test','member','active');`);
@@ -272,9 +253,11 @@ describe("project member Work operators", () => {
 		async (finish) => {
 			const { context, db, sqlite, setGrant } = await fixture();
 			setGrant();
-			sqlite.exec(`UPDATE work_items SET disposition='accepted';
+			// Seed the active Attempt directly instead of replaying its admission.
+			sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+			UPDATE work_items SET disposition='accepted';
 			INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at)
-			VALUES('attempt','${id}','org','user','other','running',1,'2026-11-16','2026-11-16');`);
+			VALUES('attempt','${id}','org','tedi','other','running',1,'2026-11-16','2026-11-16');`);
 			const procedure =
 				finish === "complete"
 					? completeProcedure

@@ -1,22 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	workAttempts,
-	workEvents,
-	workItemComments,
-	workItems,
-} from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { updateWorkItemSpecification } from "./crud";
 
 it("moves Work to another project and audits it", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const insert = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,created_at,project_id,work_class,objective_id) VALUES(?,?,?,?,?,?,?,?)",
+		"INSERT INTO work_items(id,org_id,title,disposition,created_at,project_id,work_class,objective_id,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,'test')",
 	);
 	insert.run(
 		"free",
@@ -82,5 +73,4 @@ it("moves Work to another project and audits it", async () => {
 		title: "Draft, renamed",
 	});
 	expect(same.projectId).toBe("project-b");
-	sqlite.close();
 });

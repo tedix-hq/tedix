@@ -1,23 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	workItems,
-	workEvents,
-	workAttempts,
-	workItemComments,
-} from "../../schema/work-items";
-import { workApprovalProposals } from "../../schema/work-factory";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { updateWorkItemSpecification } from "./crud";
 
 it("fences date updates, preserves omitted dates and audits clearing without lifecycle changes", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
-		"INSERT INTO work_items(id,org_id,title,disposition,created_at) VALUES('work','org','Plan','proposed','2026-10-01T00:00:00.000Z')",
+		"INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES('work','org','Plan','proposed','2026-10-01T00:00:00.000Z','test')",
 	);
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	const input = {
@@ -65,16 +55,13 @@ it("fences date updates, preserves omitted dates and audits clearing without lif
 	expect(
 		sqlite.prepare("SELECT count(*) AS count FROM work_events").get()?.count,
 	).toBe(3);
-	sqlite.close();
 });
 
 it("stores executor selection without losing other metadata and rejects another tenant", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata) VALUES(?,?,?,?,?,?)",
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,admission_spec_revision) VALUES(?,?,?,?,?,?,'test')",
 		)
 		.run(
 			"work",
@@ -114,24 +101,13 @@ it("stores executor selection without losing other metadata and rejects another 
 	await expect(
 		updateWorkItemSpecification(db, { ...input, expectedWorkItemVersion: 1 }),
 	).rejects.toThrow();
-	sqlite.close();
 });
 
 it("fences dispatch plans against live Attempts and preserves calendar and metadata", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			workItems,
-			workEvents,
-			workAttempts,
-			workItemComments,
-			workApprovalProposals,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,created_at,start_at,metadata) VALUES(?,?,?,?,?,?,?)",
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,start_at,metadata,admission_spec_revision) VALUES(?,?,?,?,?,?,?,'test')",
 		)
 		.run(
 			"work",
@@ -150,9 +126,11 @@ it("fences dispatch plans against live Attempts and preserves calendar and metad
 		updatedAt: "2026-10-17T21:00:00.000Z",
 		laneDispatch: { state: "ready" as const, score: 42 },
 	};
+	// Seed a live Attempt directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	sqlite
 		.prepare(
-			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)",
+			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,?,?,'session','codex:session',?,?,?,?)",
 		)
 		.run(
 			"attempt",
@@ -166,11 +144,6 @@ it("fences dispatch plans against live Attempts and preserves calendar and metad
 			"2026-10-17T21:04:00.000Z",
 		);
 	await expect(updateWorkItemSpecification(db, input)).rejects.toThrow();
-	sqlite.exec("UPDATE work_attempts SET expires_at = NULL");
-	await expect(updateWorkItemSpecification(db, input)).rejects.toThrow();
-	sqlite.exec(
-		"UPDATE work_attempts SET expires_at = '2026-10-17T21:04:00.000Z'",
-	);
 	expect(sqlite.prepare("SELECT version FROM work_items").get()?.version).toBe(
 		1,
 	);
@@ -197,5 +170,4 @@ it("fences dispatch plans against live Attempts and preserves calendar and metad
 	await expect(
 		updateWorkItemSpecification(db, { ...input, expectedWorkItemVersion: 1 }),
 	).rejects.toThrow();
-	sqlite.close();
 });

@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { organizations } from "@tedix/db/schema/organizations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
@@ -7,16 +6,11 @@ import {
 	workInteractionResponses,
 	workInteractions,
 } from "@tedix/db/schema/work-factory";
-import {
-	workItems,
-	workAttempts,
-	workItemRelations,
-} from "@tedix/db/schema/work-items";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
+import { workItems, workAttempts } from "@tedix/db/schema/work-items";
 import { upsertDecisionEdges } from "@tedix/db/queries/decision-graph";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { getDeckSweepReceipt } from "@tedix/db/queries/work-items/deck-sweep";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -61,22 +55,7 @@ const WORK_OPEN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const now = new Date("2026-10-21T07:00:00.000Z");
 
 async function fixture(decisionLearning: Record<string, unknown> = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			workItems,
-			workAttempts,
-			workItemRelations,
-			decisionEdges,
-			workInteractions,
-			workInteractionCardRevisions,
-			workInteractionResponses,
-			learningInteractionEvents,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbClient(createD1Facade(sqlite));
 	await db.insert(organizations).values({
 		id: ORG,
@@ -105,8 +84,26 @@ async function fixture(decisionLearning: Record<string, unknown> = {}) {
 			workKind: "task",
 			createdAt: "2026-10-01T00:00:00.000Z",
 			updatedAt: "2026-10-01T00:00:00.000Z",
+			admissionSpecRevision: "test",
 		} as never);
+	sqlite.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('${AGENT}','${ORG}','devin','Devin','oauth_client','client-1','user','${USER}');
+		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('session-1','${ORG}','${AGENT}','devin:session-1','devin','fixture','fixture','fixture','fixture','explicit','2026-10-01T00:00:00.000Z','2026-10-01T00:00:00.000Z');`);
 	return { db, sqlite };
+}
+
+/** Stage a person's restore directly; the next sweep runs with every guard. */
+async function withoutInteractionUpdateGuards(
+	sqlite: ReturnType<typeof createMigratedSqlite>,
+	change: () => Promise<unknown>,
+) {
+	const guards = sqlite
+		.prepare(
+			"SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name='work_interactions' AND sql LIKE '%BEFORE UPDATE%'",
+		)
+		.all() as { name: string; sql: string }[];
+	for (const { name } of guards) sqlite.exec(`DROP TRIGGER "${name}"`);
+	await change();
+	for (const { sql } of guards) sqlite.exec(sql);
 }
 
 const expiredDecision = {
@@ -158,6 +155,8 @@ async function card(
 		prompt: "I recommend the first option.",
 		creatorType: "external_agent",
 		creatorId: AGENT,
+		creatorSessionId: "session-1",
+		creatorExternalSessionKey: "devin:session-1",
 		targetType: "user",
 		targetId: USER,
 		createdAt: `2026-10-20T0${seq % 10}:00:00.000Z`,
@@ -312,7 +311,7 @@ describe("deck pipeline sweep", () => {
 	});
 
 	it("keeps a taught-away ask the recipient restored", async () => {
-		const { db } = await fixture();
+		const { db, sqlite } = await fixture();
 		models.learning.mockResolvedValue({
 			config: { enabled: true },
 			weights: {
@@ -334,13 +333,15 @@ describe("deck pipeline sweep", () => {
 			parentRevision: 1,
 			createdAt: "2026-10-21T07:05:00.000Z",
 		});
-		await db
-			.update(workInteractions)
-			.set({
-				status: "open",
-				metadata: { decisionClass: "relationship", cardRevision: 3 },
-			})
-			.where(eq(workInteractions.id, taught));
+		await withoutInteractionUpdateGuards(sqlite, () =>
+			db
+				.update(workInteractions)
+				.set({
+					status: "open",
+					metadata: { decisionClass: "relationship", cardRevision: 3 },
+				})
+				.where(eq(workInteractions.id, taught)),
+		);
 		const next = await sweepOrganizationDeck(
 			db,
 			ORG,
@@ -351,14 +352,16 @@ describe("deck pipeline sweep", () => {
 	});
 
 	it("counts an undone removal as a wrong removal on the next tick", async () => {
-		const { db } = await fixture();
+		const { db, sqlite } = await fixture();
 		const expired = await card(db, { metadata: expiredDecision });
 		await card(db);
 		await sweepOrganizationDeck(db, ORG, now);
-		await db
-			.update(workInteractions)
-			.set({ status: "open", metadata: { decisionClass: "relationship" } })
-			.where(eq(workInteractions.id, expired));
+		await withoutInteractionUpdateGuards(sqlite, () =>
+			db
+				.update(workInteractions)
+				.set({ status: "open", metadata: { decisionClass: "relationship" } })
+				.where(eq(workInteractions.id, expired)),
+		);
 		const next = await sweepOrganizationDeck(
 			db,
 			ORG,
@@ -406,7 +409,7 @@ describe("deck pipeline sweep", () => {
 			evidenceRef: `learning:${index}`,
 			decidedAt: "2026-10-01T00:00:00.000Z",
 		}));
-		const { db, sqlite } = await fixture({
+		const { db } = await fixture({
 			deckCuratorRanker: { enabled: true, perRunReservationMicros: 10000 },
 			deckPipeline: { secondKey: { maxPerRun: 2 } },
 			deckCurators: [
@@ -426,43 +429,39 @@ describe("deck pipeline sweep", () => {
 				},
 			],
 		});
-		try {
-			for (let index = 0; index < 5; index++)
-				await card(db, { subject: `Review status ${index}?` });
-			await db.insert(organizationMembers).values({
-				id: "member-2",
-				organizationId: ORG,
-				userId: "user-2",
-				descopeUserId: "user-2",
-				email: "second@example.com",
-				status: "active",
-			});
-			await card(db, {
-				targetId: "user-2",
-				subject: "Review second recipient status?",
-			});
-			models.qwen.mockResolvedValue(null);
-			const receipt = await sweepOrganizationDeck(
-				db,
-				ORG,
-				now,
-				{} as CloudflareEnv,
-			);
-			expect(models.qwen).toHaveBeenCalledTimes(2);
-			expect(receipt).toMatchObject({
-				ranked: 0,
-				rankNotes: { attempted: 2, modelFailed: 2 },
-			});
-			const [org] = await db
-				.select({ metadata: organizations.metadata })
-				.from(organizations)
-				.where(eq(organizations.id, ORG));
-			expect(org?.metadata).toMatchObject({
-				deckRankerBudget: { reservedMicros: 10000 },
-			});
-		} finally {
-			sqlite.close();
-		}
+		for (let index = 0; index < 5; index++)
+			await card(db, { subject: `Review status ${index}?` });
+		await db.insert(organizationMembers).values({
+			id: "member-2",
+			organizationId: ORG,
+			userId: "user-2",
+			descopeUserId: "user-2",
+			email: "second@example.com",
+			status: "active",
+		});
+		await card(db, {
+			targetId: "user-2",
+			subject: "Review second recipient status?",
+		});
+		models.qwen.mockResolvedValue(null);
+		const receipt = await sweepOrganizationDeck(
+			db,
+			ORG,
+			now,
+			{} as CloudflareEnv,
+		);
+		expect(models.qwen).toHaveBeenCalledTimes(2);
+		expect(receipt).toMatchObject({
+			ranked: 0,
+			rankNotes: { attempted: 2, modelFailed: 2 },
+		});
+		const [org] = await db
+			.select({ metadata: organizations.metadata })
+			.from(organizations)
+			.where(eq(organizations.id, ORG));
+		expect(org?.metadata).toMatchObject({
+			deckRankerBudget: { reservedMicros: 10000 },
+		});
 	});
 
 	it("logs Qwen's label and the second key in shadow without hiding anything", async () => {
@@ -661,9 +660,19 @@ it("retires graph-linked prior decisions with their evidence; keeps a remaining 
 
 it("uses the recorded answer of a linked resolved duplicate", async () => {
 	const { db } = await fixture();
-	const answered = await card(db, {
-		subject: "Maple renewal",
-		status: "resolved",
+	const answered = await card(db, { subject: "Maple renewal" });
+	await db.insert(workInteractionResponses).values({
+		id: "maple-answer",
+		orgId: ORG,
+		interactionId: answered,
+		resolvedRequestVersion: 2,
+		resolutionFence: "maple-answer",
+		responderType: "user",
+		responderId: USER,
+		body: "Renew it.",
+		responseKind: "answer",
+		resolvesRequest: true,
+		respondedAt: "2026-10-20T12:00:00.000Z",
 	});
 	const repeated = await card(db, { subject: "Continue the orchard plan?" });
 	await upsertDecisionEdges(db, ORG, [
@@ -690,9 +699,10 @@ it("uses the recorded answer of a linked resolved duplicate", async () => {
 });
 
 it("keeps a daily agent-decision review until its decisions have outcomes", async () => {
-	const { db } = await fixture();
+	const { db, sqlite } = await fixture();
 	// The anchor Work's latest attempt expired; the review is not that
-	// Work's ask and must not share its fate.
+	// Work's ask and must not share its fate. Seed it without admission.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	await db.insert(workAttempts).values({
 		id: "attempt-expired",
 		orgId: ORG,

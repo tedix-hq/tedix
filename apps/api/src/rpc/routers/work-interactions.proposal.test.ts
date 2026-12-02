@@ -1,32 +1,8 @@
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
-import { externalAgentSessions } from "@tedix/db/schema/external-agent-identity";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
 import { WORK_PROPOSAL_SCHEMA } from "@tedix/api-contract/schemas/work-interactions";
-import { projects } from "@tedix/db/schema/projects";
-import { organizations } from "@tedix/db/schema/organizations";
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import {
-	workInteractionAttention,
-	workInteractionCardPresentations,
-	workInteractionDeliveries,
-	workInteractionReplyDrafts,
-	workInteractionResponses,
-	workInteractions,
-} from "@tedix/db/schema/work-factory";
-import {
-	workAttemptMessages,
-	workAttempts,
-	workEvents,
-	workItemComments,
-	workItems,
-} from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
@@ -39,53 +15,10 @@ const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			projects,
-			workItems,
-			workEvents,
-			workItemComments,
-			// An owner's comment updates live Attempts on the Work.
-			workAttempts,
-			workAttemptMessages,
-			workInteractions,
-			workInteractionCardPresentations,
-			workInteractionResponses,
-			workInteractionAttention,
-			workInteractionReplyDrafts,
-			workInteractionDeliveries,
-			organizationMembers,
-			tedis,
-			tediObjectives,
-			decisionEdges,
-			externalAgentSessions,
-		),
-	);
-	// schemaDdl omits triggers; use the production response-application trigger.
-	const migration = readFileSync(
-		new URL(
-			"../../../../../packages/db/drizzle/20261010144722_auto_reply_resolves_question/migration.sql",
-			import.meta.url,
-		),
-		"utf8",
-	);
-	const applyResponse = migration
-		.split("--> statement-breakpoint")
-		.find((statement) =>
-			statement
-				.trimStart()
-				.startsWith("CREATE TRIGGER `work_interaction_response_apply`"),
-		);
-	if (!applyResponse)
-		throw new Error("Response trigger missing from migration");
-	sqlite.exec(applyResponse);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,?,?,?)",
+			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
 		)
 		.run(
 			WORK_ITEM_ID,
@@ -626,12 +559,21 @@ describe("Work proposal acceptance", () => {
 			const f = setup();
 			const request = await f.propose();
 			if (state === "stale") request.version++;
-			else
+			else {
+				// Backdate the expiry in place; the guard only admits state changes.
+				const { sql: guard } = f.sqlite
+					.prepare(
+						"SELECT sql FROM sqlite_master WHERE name='work_interaction_update_guard'",
+					)
+					.get() as { sql: string };
+				f.sqlite.exec("DROP TRIGGER work_interaction_update_guard");
 				f.sqlite
 					.prepare(
 						"UPDATE work_interactions SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?",
 					)
 					.run(request.id);
+				f.sqlite.exec(guard);
+			}
 			await expect(f.accept(request)).rejects.toMatchObject({
 				code: "CONFLICT",
 			});
@@ -978,18 +920,22 @@ describe("Answers take effect on the Work board", () => {
 		const f = setup();
 		f.sqlite
 			.prepare(
-				`INSERT INTO work_interactions (id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,cancelled_at,version,metadata)
-				VALUES ('00000000-0000-4000-8000-0000000000aa',?,?,'question','cancelled','Keep rarely used recovery tools?','x','tedi','chat-tedi','user','target-id',?,?,2,?)`,
+				`INSERT INTO work_interactions (id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,version,metadata)
+				VALUES ('00000000-0000-4000-8000-0000000000aa',?,?,'question','open','Keep rarely used recovery tools?','x','tedi','chat-tedi','user','target-id',?,1,?)`,
 			)
 			.run(
 				ORG_ID,
 				WORK_ITEM_ID,
 				"2026-11-05T08:00:00.000Z",
-				"2026-11-05T08:44:00.000Z",
 				JSON.stringify({
 					curation: { notUseful: { reason: "already_decided" } },
 				}),
 			);
+		f.sqlite
+			.prepare(
+				"UPDATE work_interactions SET status='cancelled',cancelled_at=?,resolution_fence='not-needed',version=2 WHERE id='00000000-0000-4000-8000-0000000000aa'",
+			)
+			.run("2026-11-05T08:44:00.000Z");
 		await expect(
 			f.kernel().create({
 				workItemId: WORK_ITEM_ID,

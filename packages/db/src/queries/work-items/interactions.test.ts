@@ -3,12 +3,7 @@ import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { workItems } from "../../schema/work-items";
 import { routeWorkOwnershipRequest } from "./route-ownership-request";
 import { retireStaleLaneDelegationRequests } from "./lane-delegation-requests";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "../../schema/external-agent-identity";
-import { auditDeliveryOutbox, auditEvents } from "../../schema/audit-events";
-import { platformCronCheckpoints } from "../../schema/platform-cron-executions";
+import { auditEvents } from "../../schema/audit-events";
 import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/approval-policy";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
@@ -16,23 +11,9 @@ import { createDbQueryClient } from "../../query-client";
 import { coreDb } from "../../core-store/scope";
 import { drainAuditDeliveryOutbox } from "../audit-delivery";
 import type { OrganizationAuditEvent } from "../durable-sqlite/organization-log-rpc";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "../../schema/control-plane";
-import { organizationMembers } from "../../schema/organization-members";
-import { tedis } from "../../schema/tedis";
-import {
-	workInteractionAttention,
-	workInteractionCardRevisions,
-	workInteractionDeliveries,
-	workInteractionResponses,
-	workInteractions,
-} from "../../schema/work-factory";
 import { createD1Facade } from "../../test/d1-facade";
 import { deployedWorkInteractionGuards } from "../../test/work-interaction-guards";
-import { canonicalWorkFactoryDdl, schemaDdl } from "../../test/schema-ddl";
+import { schemaDdl } from "../../test/schema-ddl";
 import { settleRecoveredRepositoryCiObservations } from "../repository-observer";
 import {
 	snoozeWorkInteraction,
@@ -61,10 +42,14 @@ function armInteractionGuards(sqlite: DatabaseSync) {
 }
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		`${canonicalWorkFactoryDdl()}\n${schemaDdl(externalAgentPrincipals, workInteractions, workInteractionResponses, workInteractionAttention, workInteractionDeliveries, auditEvents, platformCronCheckpoints)}`,
-	);
+	const sqlite = createMigratedSqlite();
+	// Seeds include legacy rows; tests arm the deployed guards after seeding.
+	for (const { name } of sqlite
+		.prepare(
+			"SELECT name FROM sqlite_schema WHERE type='trigger' AND tbl_name='work_interactions' AND (sql LIKE '%BEFORE INSERT ON%' OR sql LIKE '%BEFORE UPDATE ON%')",
+		)
+		.all())
+		sqlite.exec(`DROP TRIGGER "${String(name)}"`);
 	sqlite
 		.prepare(
 			"INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org')",
@@ -72,7 +57,7 @@ function fixture() {
 		.run();
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at) VALUES ('work','org','Work',?)",
+			"INSERT INTO work_items (id,org_id,title,admission_spec_revision,created_at) VALUES ('work','org','Work','test',?)",
 		)
 		.run(NOW);
 	const insert = sqlite.prepare(`INSERT INTO work_interactions
@@ -153,7 +138,7 @@ describe("Work interaction inbox", () => {
 	it("keeps historical Check and Fix deadline cards out of the owner's inbox page", async () => {
 		const { sqlite, db } = fixture();
 		const insertWork = sqlite.prepare(
-			"INSERT INTO work_items (id,org_id,title,review_of_work_item_id,metadata,created_at) VALUES (?,'org',?,?,?,?)",
+			"INSERT INTO work_items (admission_spec_revision,id,org_id,title,review_of_work_item_id,metadata,created_at) VALUES ('test',?,'org',?,?,?,?)",
 		);
 		insertWork.run("check", "Check: Work", "work", "{}", NOW);
 		insertWork.run("fix", "Fix: Work", null, '{"reviewStep":"fix"}', NOW);
@@ -189,7 +174,6 @@ describe("Work interaction inbox", () => {
 
 	it("includes Work-parented asks in their project without crossing recipients or organizations", async () => {
 		const { sqlite, db } = fixture();
-		sqlite.exec(schemaDdl(tedis));
 		sqlite
 			.prepare(
 				"INSERT INTO organizations (id,name,slug) VALUES ('foreign','Foreign','foreign')",
@@ -202,7 +186,7 @@ describe("Work interaction inbox", () => {
 		project.run("other-project", "org", "TWO", "Second", NOW);
 		project.run("foreign-project", "foreign", "THREE", "Third", NOW);
 		const work = sqlite.prepare(
-			"INSERT INTO work_items (id,org_id,project_id,title,created_at) VALUES (?,?,?,?,?)",
+			"INSERT INTO work_items (admission_spec_revision,id,org_id,project_id,title,created_at) VALUES ('test',?,?,?,?,?)",
 		);
 		work.run("project-work", "org", "project", "First Work", NOW);
 		work.run("other-work", "org", "other-project", "Second Work", NOW);
@@ -383,15 +367,6 @@ describe("question delegation", () => {
 	function question() {
 		const f = fixture();
 		f.sqlite.exec(
-			schemaDdl(
-				organizationMembers,
-				policyPacks,
-				runtimeProfiles,
-				workspaceTemplateSets,
-				tedis,
-			),
-		);
-		f.sqlite.exec(
 			"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org','human','human','human@example.test','active'); INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active'); UPDATE work_interactions SET target_type='user',target_id='human' WHERE id='mine';",
 		);
 		return f;
@@ -406,7 +381,6 @@ describe("question delegation", () => {
 	};
 	it("hands an ownerless proposal to an active human admin on the original open request", async () => {
 		const { db, sqlite } = question();
-		sqlite.exec(schemaDdl(workInteractionCardRevisions));
 		sqlite.exec(`UPDATE work_items SET steward_type='tedi',steward_id='worker' WHERE id='work';
 			UPDATE work_interactions SET kind='coordination',target_type='tedi',target_id='worker' WHERE id='mine';`);
 		armInteractionGuards(sqlite);
@@ -615,7 +589,7 @@ describe("question delegation", () => {
 			sqlite.exec("UPDATE work_interactions SET kind='input' WHERE id='mine'");
 		if (condition === "foreign-worker")
 			sqlite.exec(
-				"INSERT INTO organizations (id,name,slug) VALUES ('other','Other','other'); UPDATE tedis SET organization_id='other' WHERE id='worker'",
+				"INSERT INTO organizations (id,name,slug) VALUES ('other','Other','other'); INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('foreign','other','Foreign','foreign','active')",
 			);
 		if (condition === "paused")
 			sqlite.exec("UPDATE tedis SET status='paused' WHERE id='worker'");
@@ -630,6 +604,7 @@ describe("question delegation", () => {
 		await expect(
 			delegateWorkInteraction(db, {
 				...input,
+				tediId: condition === "foreign-worker" ? "foreign" : input.tediId,
 				expectedVersion: condition === "stale" ? 9 : 1,
 				actor:
 					condition === "machine"
@@ -689,14 +664,6 @@ describe("obsolete Work interactions", () => {
 	);
 	function sweepFixture() {
 		const f = fixture();
-		f.sqlite.exec(
-			schemaDdl(
-				policyPacks,
-				organizationMembers,
-				tedis,
-				workInteractionCardRevisions,
-			),
-		);
 		return f;
 	}
 	/** Sweep under the deployed update guards, armed after the test's setup writes. */
@@ -1085,6 +1052,9 @@ describe("obsolete Work interactions", () => {
 		const f = sweepFixture();
 		oldPerson(f);
 		f.sqlite.exec(
+			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('m','org','human','human','human@example.test','active')",
+		);
+		f.sqlite.exec(
 			"UPDATE work_items SET disposition='completed'; INSERT INTO work_interaction_responses(id,org_id,interaction_id,responder_type,responder_id,response_kind,body,resolves_request,resolved_request_version,resolution_fence,responded_at) VALUES ('r','org','mine','user','human','answer','Already answered',0,2,'reply','2026-08-02T00:00:00.000Z')",
 		);
 		expect((await sweep(f)).expired).toBe(3);
@@ -1100,7 +1070,7 @@ describe("obsolete Work interactions", () => {
 				.run(id, id, id);
 			f.sqlite
 				.prepare(
-					"INSERT INTO work_items(id,org_id,title,created_at) VALUES (?,?,?,?)",
+					"INSERT INTO work_items(admission_spec_revision,id,org_id,title,created_at) VALUES ('test',?,?,?,?)",
 				)
 				.run(id, id, id, NOW);
 			f.sqlite
@@ -1146,6 +1116,9 @@ describe("obsolete Work interactions", () => {
 		async (race) => {
 			const f = sweepFixture();
 			oldPerson(f);
+			f.sqlite.exec(
+				"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('m','org','human','human','human@example.test','active')",
+			);
 			f.sqlite.exec(
 				"UPDATE work_interactions SET creator_type='external_agent'",
 			);
@@ -1233,7 +1206,6 @@ describe("obsolete Work interactions", () => {
 		);
 		const logs = new DatabaseSync(":memory:");
 		logs.exec(schemaDdl(auditEvents));
-		f.sqlite.exec(schemaDdl(auditDeliveryOutbox));
 		const bindings = {
 			DB: createD1Facade(f.sqlite),
 			LOGS_DB: createD1Facade(logs),
@@ -1317,7 +1289,6 @@ describe("obsolete Work interactions", () => {
 			await tick(f);
 			await tick(f, 1);
 			const receipt = (await listInteractionExpiryReceipts(f.db, "org"))[0]!;
-			f.sqlite.exec(schemaDdl(externalAgentSessions));
 			for (const guard of deployedWorkInteractionGuards("insert"))
 				f.sqlite.exec(guard);
 			const restored = await createWorkInteraction(f.db, {
@@ -1424,16 +1395,6 @@ it("reads old typed approvals before LIMIT while preserving the recipient fence"
 
 it("refreshes CI alerts in their workflow scope and closes them on recovery", async () => {
 	const { sqlite, db } = fixture();
-	sqlite.exec(
-		schemaDdl(
-			organizationMembers,
-			policyPacks,
-			runtimeProfiles,
-			workspaceTemplateSets,
-			tedis,
-			workInteractionCardRevisions,
-		),
-	);
 	const event = {
 		kind: "ci_red",
 		repository: "example/repo",
@@ -1449,7 +1410,7 @@ it("refreshes CI alerts in their workflow scope and closes them on recovery", as
 		.run();
 	sqlite
 		.prepare(
-			"UPDATE work_items SET project_id='project', metadata=? WHERE id='work'",
+			"UPDATE work_items SET project_id='project',admission_spec_revision='test-project',version=version+1, metadata=? WHERE id='work'",
 		)
 		.run(JSON.stringify({ repositoryObserver: 1, event }));
 	sqlite
@@ -1546,16 +1507,6 @@ it.each([false, true])(
 	async (active) => {
 		const { sqlite, db } = fixture();
 		sqlite.exec(
-			schemaDdl(
-				organizationMembers,
-				policyPacks,
-				runtimeProfiles,
-				workspaceTemplateSets,
-				tedis,
-				workInteractionCardRevisions,
-			),
-		);
-		sqlite.exec(
 			"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org','human','human','human@example.test','active'); INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('owner','org','Worker','worker','active'); INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('project','org','ci','Project','2026-08-21T12:00:00.000Z');",
 		);
 		const p = {
@@ -1578,12 +1529,12 @@ it.each([false, true])(
 		});
 		sqlite
 			.prepare(
-				"UPDATE work_items SET project_id='project',metadata=? WHERE id='work'",
+				"UPDATE work_items SET project_id='project',admission_spec_revision='test-project',version=version+1,metadata=? WHERE id='work'",
 			)
 			.run(metadata);
 		sqlite
 			.prepare(
-				"INSERT INTO work_items (id,org_id,project_id,title,created_at,metadata) VALUES ('work-2','org','project','Red CI',?,?)",
+				"INSERT INTO work_items (admission_spec_revision,id,org_id,project_id,title,created_at,metadata) VALUES ('test','work-2','org','project','Red CI',?,?)",
 			)
 			.run(
 				NOW,
@@ -1609,12 +1560,15 @@ it.each([false, true])(
 				)
 				.get()?.n,
 		).toBe(1);
-		if (active)
+		if (active) {
+			// Seeds a running Attempt without replaying admission.
+			sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 			sqlite
 				.prepare(
 					"INSERT INTO work_attempts (id,org_id,work_item_id,attempt_number,runtime_state,started_at,heartbeat_at,executor_type,executor_id) VALUES ('attempt','org','work-2',1,'running',?,?,'tedi','owner')",
 				)
 				.run(NOW, NOW);
+		}
 		const later = "2026-08-21T13:00:00.000Z";
 		const [refreshed] = await refreshRepositoryCiAlerts(db, {
 			...p,
@@ -1654,9 +1608,6 @@ it.each(["user", "system", "tedi", "external_agent"])(
 	"snoozes only the recipient's current open %s card and wakes at the exact time under deployed guards",
 	async (creatorType) => {
 		const { sqlite, db } = fixture();
-		sqlite.exec(
-			schemaDdl(organizationMembers, workInteractionCardRevisions, tedis),
-		);
 		sqlite.exec(
 			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('m','org','human','human','human@example.test','active'),('o','org','other','other','other@example.test','active'); UPDATE work_interactions SET target_type='user',target_id='human',metadata='{}' WHERE id='mine'",
 		);
@@ -1733,7 +1684,10 @@ it.each(["user", "system", "tedi", "external_agent"])(
 
 it("returns the latest resolved related answer only within the same tenant and recipient", async () => {
 	const { sqlite, db } = fixture();
-	sqlite.exec(schemaDdl(tedis));
+	// Seeds resolved history and flips it directly, bypassing the live response guards.
+	sqlite.exec(
+		"DROP TRIGGER work_interaction_response_insert_guard; DROP TRIGGER work_interaction_response_immutable_update",
+	);
 	sqlite.exec(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
  VALUES ('previous','org','work','question','resolved','Previous choice','?','system','tedix','tedi','cto','2026-08-20T00:00:00Z'),
  ('private','org','work','question','resolved','Private choice','?','system','tedix','tedi','cfo','2026-08-20T00:00:00Z');
@@ -1764,7 +1718,7 @@ it("returns the latest resolved related answer only within the same tenant and r
 	});
 
 	sqlite.exec(
-		"INSERT INTO work_items(id,org_id,title,created_at) VALUES ('another','org','Other work','2026-08-20T00:00:00Z'); UPDATE work_interactions SET work_item_id='another' WHERE id='previous'",
+		"INSERT INTO work_items(admission_spec_revision,id,org_id,title,created_at) VALUES ('test','another','org','Other work','2026-08-20T00:00:00Z'); UPDATE work_interactions SET work_item_id='another' WHERE id='previous'",
 	);
 	expect(await read()).toBeNull();
 	for (const id of ["mine", "previous"])
@@ -1873,8 +1827,10 @@ it("keeps the prior-answer scan out of shared inbox reads", async () => {
 it("finds older related requests by answer time beyond 500 newer unrelated requests", async () => {
 	const { sqlite, db } = fixture();
 	sqlite.exec("PRAGMA foreign_keys = OFF");
+	// Seeds resolved history directly, bypassing the live response guard.
+	sqlite.exec("DROP TRIGGER work_interaction_response_insert_guard");
 	sqlite.exec(
-		"INSERT INTO work_items(id,org_id,title,created_at) VALUES ('unrelated','org','Other work','2026-01-01')",
+		"INSERT INTO work_items(admission_spec_revision,id,org_id,title,created_at) VALUES ('test','unrelated','org','Other work','2026-01-01')",
 	);
 	const insert = sqlite.prepare(`INSERT INTO work_interactions
 		(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
@@ -1900,9 +1856,6 @@ it("finds older related requests by answer time beyond 500 newer unrelated reque
 
 it("atomically reuses an equivalent open ask without merging different evidence, recipients or answered asks", async () => {
 	const { db, sqlite } = fixture();
-	sqlite.exec(
-		schemaDdl(tedis, policyPacks, runtimeProfiles, workspaceTemplateSets),
-	);
 	sqlite.exec(
 		"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active'),('other','org','Other','other','active')",
 	);
@@ -1960,19 +1913,9 @@ describe("structured interaction clearing conditions", () => {
 		sqlite.exec(
 			"INSERT INTO organizations (id,name,slug) VALUES ('other','Other','other')",
 		);
-		sqlite.exec(
-			schemaDdl(
-				organizationMembers,
-				policyPacks,
-				runtimeProfiles,
-				workspaceTemplateSets,
-				tedis,
-				workInteractionCardRevisions,
-			),
-		);
 		sqlite
 			.prepare(
-				"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,'org','Blocker',?)",
+				"INSERT INTO work_items (admission_spec_revision,id,org_id,title,created_at) VALUES ('test',?,'org','Blocker',?)",
 			)
 			.run(blockerId, NOW);
 		const insert = sqlite.prepare(`INSERT INTO work_interactions
@@ -2164,20 +2107,10 @@ it("rolls back automatic closure when its note cannot be recorded", async () => 
 	sqlite.exec(
 		"INSERT INTO organizations (id,name,slug) VALUES ('other','Other','other')",
 	);
-	sqlite.exec(
-		schemaDdl(
-			organizationMembers,
-			policyPacks,
-			runtimeProfiles,
-			workspaceTemplateSets,
-			tedis,
-			workInteractionCardRevisions,
-		),
-	);
 	const blockerId = "00000000-0000-4000-8000-000000000002";
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,disposition,created_at) VALUES (?,'org','Probe','completed',?)",
+			"INSERT INTO work_items (admission_spec_revision,id,org_id,title,disposition,created_at) VALUES ('test',?,'org','Probe','completed',?)",
 		)
 		.run(blockerId, NOW);
 	sqlite
@@ -2217,15 +2150,12 @@ it("attaches a condition to a machine blocker ask and rejects foreign conditions
 		"INSERT INTO organizations (id,name,slug) VALUES ('other','Other','other')",
 	);
 	sqlite.exec(
-		schemaDdl(tedis, policyPacks, runtimeProfiles, workspaceTemplateSets),
-	);
-	sqlite.exec(
 		"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active')",
 	);
 	const blockerId = "00000000-0000-4000-8000-000000000003";
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,'org','Access probe',?)",
+			"INSERT INTO work_items (admission_spec_revision,id,org_id,title,created_at) VALUES ('test',?,'org','Access probe',?)",
 		)
 		.run(blockerId, NOW);
 	const input = {
@@ -2266,20 +2196,10 @@ it.each(["blocker_resolved", "ci_green"])(
 	"reconciles legacy machine asks from their structured %s source",
 	async (kind) => {
 		const { db, sqlite } = fixture();
-		sqlite.exec(
-			schemaDdl(
-				organizationMembers,
-				policyPacks,
-				runtimeProfiles,
-				workspaceTemplateSets,
-				tedis,
-				workInteractionCardRevisions,
-			),
-		);
 		const id = "00000000-0000-4000-8000-000000000004";
 		sqlite
 			.prepare(
-				"INSERT INTO work_items (id,org_id,title,disposition,created_at,metadata) VALUES (?,'org','Recovered','completed',?,?)",
+				"INSERT INTO work_items (admission_spec_revision,id,org_id,title,disposition,created_at,metadata) VALUES ('test',?,'org','Recovered','completed',?,?)",
 			)
 			.run(
 				id,
@@ -2323,20 +2243,10 @@ it.each(["blocker_resolved", "ci_green"])(
 
 it("keeps captured ask subjects out of shared Work closure comments", async () => {
 	const { db, sqlite } = fixture();
-	sqlite.exec(
-		schemaDdl(
-			organizationMembers,
-			policyPacks,
-			runtimeProfiles,
-			workspaceTemplateSets,
-			tedis,
-			workInteractionCardRevisions,
-		),
-	);
 	const id = "00000000-0000-4000-8000-000000000005";
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,disposition,created_at) VALUES (?,'org','Blocker','completed',?)",
+			"INSERT INTO work_items (admission_spec_revision,id,org_id,title,disposition,created_at) VALUES ('test',?,'org','Blocker','completed',?)",
 		)
 		.run(id, NOW);
 	sqlite
@@ -2372,16 +2282,6 @@ it("keeps captured ask subjects out of shared Work closure comments", async () =
 
 it("rotates bounded organization pages and resumes after wrapping", async () => {
 	const { db, sqlite } = fixture();
-	sqlite.exec(
-		schemaDdl(
-			organizationMembers,
-			policyPacks,
-			runtimeProfiles,
-			workspaceTemplateSets,
-			tedis,
-			workInteractionCardRevisions,
-		),
-	);
 	const insert = sqlite.prepare(
 		"INSERT INTO work_interactions (id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,metadata) VALUES (?,?,?,'question','Blocker cleared','Check Work','system','tedix',?,?)",
 	);
@@ -2395,7 +2295,7 @@ it("rotates bounded organization pages and resumes after wrapping", async () => 
 			.run(org, org, org);
 		sqlite
 			.prepare(
-				"INSERT INTO work_items (id,org_id,title,disposition,created_at) VALUES (?,?,'Blocker','completed',?)",
+				"INSERT INTO work_items (admission_spec_revision,id,org_id,title,disposition,created_at) VALUES ('test',?,?,'Blocker','completed',?)",
 			)
 			.run(work, org, NOW);
 		insert.run(

@@ -1,12 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
-import { kernelRequests, kernelRequestEvents } from "../schema/kernel-requests";
+import { kernelRequests } from "../schema/kernel-requests";
 import { workItems, workAttempts } from "../schema/work-items";
 import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	getKernelRequest,
 	listKernelRequestEvents,
@@ -21,11 +20,7 @@ import {
 
 const now = "2026-10-17T10:00:00.000Z";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(kernelRequests));
-	sqlite.exec(schemaDdl(kernelRequestEvents));
-	sqlite.exec(schemaDdl(kernelRuntimeRuns, workItems, workAttempts));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const queries: string[] = [];
 	return {
 		sqlite,
@@ -224,7 +219,7 @@ describe("kernel request persistence", () => {
 		).toEqual([]);
 	});
 	it("joins only scoped Home sources without dropping missing sources or changing the due page", async () => {
-		const { db } = fixture();
+		const { db, sqlite } = fixture();
 		await receiveKernelRequest(db, intake);
 		await db.insert(kernelRuntimeRuns).values({
 			id: intake.sourceId,
@@ -262,8 +257,11 @@ describe("kernel request persistence", () => {
 			id: "work-one",
 			orgId: scope.organizationId,
 			title: "Example work",
+			admissionSpecRevision: "test",
 			createdAt: now,
 		});
+		// Seed settled Attempts directly; admission is outside this suite.
+		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 		for (const [id, orgId, startedAt] of [
 			["attempt-a", scope.organizationId, now],
 			["attempt-z", scope.organizationId, now],
@@ -278,6 +276,7 @@ describe("kernel request persistence", () => {
 				attemptNumber: id === "attempt-a" ? 1 : 2,
 				startedAt,
 				heartbeatAt: startedAt,
+				finishedAt: startedAt,
 				runtimeState: "finished",
 				outcome: "succeeded",
 			});

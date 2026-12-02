@@ -1,15 +1,7 @@
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
-import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
-import { tedis } from "@tedix/db/schema/tedis";
-import {
-	workAttemptMessages,
-	workAttemptSteps,
-} from "@tedix/db/schema/work-items";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { superviseAgentRuns } from "./agent-run-supervision";
 
 const ORG = "00000000-0000-4000-8000-000000000401";
@@ -20,25 +12,10 @@ const T0 = Date.parse("2026-10-10T12:00:00.000Z");
 const minutes = (n: number) => n * 60_000;
 const at = (ms: number) => new Date(ms).toISOString();
 
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
-
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(
-				tedis,
-				workAttemptSteps,
-				workAttemptMessages,
-				dispatcherHealthReports,
-				tediRuntimeEvents,
-			),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seed a running Attempt directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${TEDI}','${ORG}','Lead','lead','active');
 		INSERT INTO work_items(id,org_id,title,work_kind,disposition,executor_type,executor_id,dispatch_state,steward_type,steward_id,source_session_key,metadata,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
@@ -139,7 +116,7 @@ describe("agent run supervision tick", () => {
 			"UPDATE work_items SET metadata=json_remove(metadata,'$.agentRunSupervision')",
 		);
 		sqlite.exec(
-			`UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='${at(T0 + minutes(20))}'`,
+			`UPDATE work_attempts SET version=version+1, runtime_state='finished', outcome='succeeded', finished_at='${at(T0 + minutes(20))}'`,
 		);
 		expect(await tick(T0 + minutes(30))).toMatchObject({
 			supervisors: 1,

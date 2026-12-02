@@ -8,22 +8,13 @@
  * in the org is returned; an approval from another org never is.
  */
 
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { eq, sql } from "drizzle-orm";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import {
-	osApprovalRules,
-	osApprovalPolicyRevisions,
-} from "../schema/os-approval-rules";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { apps } from "../schema/apps";
-import { appCatalog } from "../schema/catalog";
-import { appToolCspDomains } from "../schema/configuration";
 import { organizations } from "../schema/organizations";
-import { decisionEdges } from "../schema/decision-graph";
-import { workItems } from "../schema/work-items";
 import { appTools } from "../schema/tools";
 import { getAppByIdWithToolsForOrganization } from "./app-records";
 import {
@@ -56,60 +47,7 @@ import {
 } from "./approvals";
 
 function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE tedi_approval_requests (
-			id TEXT PRIMARY KEY,
-			tedi_id TEXT NOT NULL,
-			org_id TEXT NOT NULL,
-			action_type TEXT NOT NULL,
-			description TEXT NOT NULL,
-			payload TEXT NOT NULL,
-			execution_status TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(payload) THEN json_extract(payload, '$.execution.status') END) VIRTUAL,
-			execution_dismissed_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(payload) THEN json_extract(payload, '$.execution.dismissedAt') END) VIRTUAL,
-			consumed_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(payload) THEN json_extract(payload, '$.consumedAt') END) VIRTUAL,
-			status TEXT NOT NULL DEFAULT 'pending',
-			created_at TEXT NOT NULL,
-			expires_at TEXT NOT NULL,
-			resolved_at TEXT,
-			resolved_by TEXT,
-			resolution TEXT,
-			workflow_id TEXT
-		);
-		CREATE INDEX idx_approval_requests_status
-			ON tedi_approval_requests (org_id, status);
-		CREATE TABLE tedi_provisional_outcomes (
-			id TEXT PRIMARY KEY,
-			tedi_id TEXT NOT NULL,
-			org_id TEXT NOT NULL,
-			conversation_id TEXT,
-			run_id TEXT,
-			kind TEXT NOT NULL,
-			title TEXT NOT NULL,
-			payload TEXT NOT NULL,
-			created_at TEXT NOT NULL,
-			state TEXT NOT NULL DEFAULT 'provisional',
-			promotion_approval_request_id TEXT,
-			promoted_at TEXT,
-			promoted_by TEXT,
-			rolled_back_at TEXT,
-			rolled_back_by TEXT,
-			rollback_reason TEXT
-		);
-	`);
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			osApprovalRules,
-			osApprovalPolicyRevisions,
-			appCatalog,
-			apps,
-			appTools,
-			appToolCspDomains,
-			decisionEdges,
-			workItems,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
 		"INSERT INTO organizations(id, name, slug) VALUES ('org-1', 'First Org', 'first-org'), ('org-2', 'Second Org', 'second-org')",
 	);
@@ -789,13 +727,6 @@ describe("createApprovalRequestWithAudit", () => {
 
 	it("lands the pending approval and its audit row together", async () => {
 		const db = auditSetup();
-		await db.run(
-			sql.raw(`CREATE TABLE audit_events (
-				id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL,
-				actor_id TEXT NOT NULL, actor_type TEXT NOT NULL, action TEXT NOT NULL,
-				resource_type TEXT NOT NULL, resource_id TEXT, metadata TEXT,
-				ip_address TEXT, user_agent TEXT, timestamp INTEGER NOT NULL)`),
-		);
 		const created = await createApprovalRequestWithAudit(db, approval, audit);
 		expect(created).toMatchObject({ id: "approval-1", status: "pending" });
 		const rows = await db.all<{ action: string; resource_id: string }>(
@@ -808,6 +739,11 @@ describe("createApprovalRequestWithAudit", () => {
 
 	it("writes neither row when the audit insert fails", async () => {
 		const db = auditSetup();
+		await db.run(
+			sql.raw(
+				"CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit rejected'); END",
+			),
+		);
 		await expect(
 			createApprovalRequestWithAudit(db, approval, audit),
 		).rejects.toThrow();

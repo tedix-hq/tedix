@@ -3,8 +3,6 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { configureLogStore, createDbClient } from "../../client";
 import { createDbQueryClient } from "../../query-client";
-import { organizations } from "../../schema/organizations";
-import { tedis } from "../../schema/tedis";
 import { workAdmissions } from "../../schema/work-factory";
 import {
 	workAttemptMessages,
@@ -13,6 +11,7 @@ import {
 	workItems,
 } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
 	AGENT_RUN_SOURCE,
@@ -31,18 +30,12 @@ afterEach(() => {
 });
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			workItems,
-			workAttempts,
-			workAttemptSteps,
-			workAttemptMessages,
-			workAdmissions,
-		),
-	);
+	// Seed admissions and Attempt history directly; admission is outside this suite.
+	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		DROP TRIGGER work_admission_insert_guard;
+		DROP TRIGGER work_admission_scope_insert_guard;`);
 	const db = createDbClient(createD1Facade(sqlite));
 	const run = (
 		id: string,
@@ -59,6 +52,7 @@ async function fixture() {
 		stewardId: "tedi-a",
 		sourceSessionKey: "agent:main:chat",
 		metadata: { source: AGENT_RUN_SOURCE },
+		admissionSpecRevision: "r1",
 		createdAt,
 		...extra,
 	});
@@ -177,6 +171,8 @@ async function fixture() {
 		admissionSpecRevision: "r1",
 		executorType: "external_agent" as const,
 		executorId: "agent",
+		executorSessionId: "session",
+		externalSessionKey: "codex:session",
 		decision: rejectionCode ? ("rejected" as const) : ("admitted" as const),
 		rejectionCode,
 		rejectionReason: rejectionCode ? "Lane retry budget exhausted" : null,
@@ -325,8 +321,7 @@ describe("supervision of agent runs", () => {
 		const db = await fixture();
 		const sqlite = databases.at(-1)!;
 		sqlite.exec(
-			schemaDdl(organizations, tedis) +
-				`INSERT INTO organizations(id,name,slug) VALUES('org','Example','example'),('elsewhere','Other','other'),('idle','Idle','idle');
+			`INSERT INTO organizations(id,name,slug) VALUES('org','Example','example'),('elsewhere','Other','other'),('idle','Idle','idle');
 				INSERT INTO tedis(id,organization_id,name,slug,status,runtime_overrides) VALUES
 					('tedi-a','org','A','a','active','{"agentRunSupervision":{"enabled":false}}'),
 					('tedi-b','org','B','b','paused',NULL),

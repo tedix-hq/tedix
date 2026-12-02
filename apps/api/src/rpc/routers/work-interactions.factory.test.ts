@@ -1,27 +1,9 @@
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
-import { externalAgentSessions } from "@tedix/db/schema/external-agent-identity";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
 import { projects } from "@tedix/db/schema/projects";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { tedis } from "@tedix/db/schema/tedis";
-import {
-	workInteractionAttention,
-	workInteractionCardPresentations,
-	workInteractionDeliveries,
-	workInteractionReplyDrafts,
-	workInteractionResponses,
-	workInteractions,
-} from "@tedix/db/schema/work-factory";
-import {
-	workAttempts,
-	workEvents,
-	workItems,
-} from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
@@ -30,30 +12,10 @@ const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
 
 function fixture(publish?: (request: Request) => Promise<Response>) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			workItems,
-			workAttempts,
-			workEvents,
-			workInteractions,
-			workInteractionCardPresentations,
-			workInteractionResponses,
-			workInteractionAttention,
-			workInteractionReplyDrafts,
-			workInteractionDeliveries,
-			organizationMembers,
-			tedis,
-			projects,
-			tediObjectives,
-			decisionEdges,
-			externalAgentSessions,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,?,?,?)",
+			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
 		)
 		.run(
 			WORK_ITEM_ID,
@@ -201,11 +163,6 @@ it("lists a session question's undelivered answer, records its delivery, and sho
 			VALUES (?,?,?,2,'fence','user','target-id','Yes, ship','answer',1,'{}',?)`,
 		)
 		.run(responseId, ORG_ID, question.id, new Date().toISOString());
-	sqlite
-		.prepare(
-			"UPDATE work_interactions SET status='resolved', version=2 WHERE id=?",
-		)
-		.run(question.id);
 
 	const pending = await target.listUndelivered({ sessionId: session });
 	expect(pending.data).toEqual([
@@ -275,6 +232,8 @@ it("records an auto draft's delivery as the tedi's answer, once, for the asked u
 		requestedFrom: { type: "user", id: "target-id" },
 	});
 	const draftId = "00000000-0000-4000-8000-0000000000dd";
+	// Seed the draft directly; draft triage and admission are outside this suite.
+	sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
 	sqlite
 		.prepare(
 			`INSERT INTO work_interaction_reply_drafts (id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,delivery,created_at)
@@ -361,6 +320,8 @@ it("projects targeted open inbox prompts and strips metadata/drafts with truthfu
 		(await other.listCliInboxProjection({ workItemId: WORK_ITEM_ID })).data,
 	).toEqual([]);
 	const request = await createTargetedInteraction(owner);
+	// Seed the draft directly; draft triage and admission are outside this suite.
+	sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
 	sqlite
 		.prepare(
 			"INSERT INTO work_interaction_reply_drafts(id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,delivery,created_at) VALUES (?,?,?,'tedi','drafter','Reply','Reason','approval',?,?)",
@@ -380,9 +341,18 @@ it("projects targeted open inbox prompts and strips metadata/drafts with truthfu
 		drafterName: null,
 		gate: null,
 	});
+	// Drafts are append-only: a newer draft replaces the latest one.
 	sqlite
-		.prepare("UPDATE work_interaction_reply_drafts SET delivery='review'")
-		.run();
+		.prepare(
+			"INSERT INTO work_interaction_reply_drafts(id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,delivery,created_at) VALUES (?,?,?,'tedi','drafter','Reply','Reason','approval',?,?)",
+		)
+		.run(
+			"00000000-0000-4000-8000-00000000009a",
+			ORG_ID,
+			request.id,
+			"review",
+			"2026-10-08T00:00:00.000Z",
+		);
 	expect(
 		(await target.get({ requestId: request.id })).latestDraft?.delivery,
 	).toBe("review");
@@ -464,7 +434,7 @@ it("says in the inbox who asked, why, and which Work a quoted short id names", a
 	const { sqlite, owner, target } = fixture();
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,?,?,?)",
+			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
 		)
 		.run(
 			"4ee0fbf2-0000-4000-8000-000000000003",
@@ -599,9 +569,11 @@ it("scopes native provider approval Decisions to a live Attempt and expires them
 	const attempt2 = "11111111-1111-4111-8111-111111111202";
 	const leaseExpiry = new Date(Date.now() + 600_000).toISOString();
 	const approvalExpiry = new Date(Date.now() + 180_000).toISOString();
+	// Seed live Attempts directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	sqlite
 		.prepare(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','codex:live','running',1,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)",
+			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','session-live','codex:live','running',1,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)",
 		)
 		.run(attempt1, WORK_ITEM_ID, ORG_ID, leaseExpiry);
 
@@ -634,12 +606,12 @@ it("scopes native provider approval Decisions to a live Attempt and expires them
 	// and expires/rejects any open card bound to Attempt 1.
 	sqlite
 		.prepare(
-			"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z' WHERE id=?",
+			"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z', version=version+1 WHERE id=?",
 		)
 		.run(attempt1);
 	sqlite
 		.prepare(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','codex:next','running',2,'2026-10-19T00:01:00.000Z','2026-10-19T00:01:00.000Z',?)",
+			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','session-next','codex:next','running',2,'2026-10-19T00:01:00.000Z','2026-10-19T00:01:00.000Z',?)",
 		)
 		.run(attempt2, WORK_ITEM_ID, ORG_ID, leaseExpiry);
 

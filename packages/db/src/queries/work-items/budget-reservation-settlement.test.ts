@@ -12,26 +12,12 @@
  * missing keys, not a batch failure.
  */
 
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
-import { organizations } from "../../schema/organizations";
-import { tediApprovalRequests } from "../../schema/approvals";
-import {
-	workApprovalProposals,
-	workInteractionResponses,
-	workInteractions,
-} from "../../schema/work-factory";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
-import {
-	workAttemptOutcomes,
-	workAttemptSteps,
-	workAttemptMessages,
-	workEvidence,
-	workItemComments,
-} from "../../schema/work-items";
 import {
 	replaceWorkAdmissionSpecification,
 	WorkAdmissionSpecificationError,
@@ -51,88 +37,14 @@ const LEASE_END = "2026-09-29T11:00:00.000Z";
 const NOW = "2026-09-29T12:00:00.000Z";
 const LIMIT = 25_000_000;
 
-const DDL = `
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
- disposition TEXT NOT NULL DEFAULT 'accepted', work_kind TEXT NOT NULL DEFAULT 'other', risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,
- required_capabilities TEXT NOT NULL DEFAULT '[]', required_authorities TEXT NOT NULL DEFAULT '[]', admission_spec_revision TEXT NOT NULL DEFAULT 'rev-1',
- priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL DEFAULT 'normal', accountable_owner_type TEXT, accountable_owner_id TEXT, steward_type TEXT, steward_id TEXT, reviewer_type TEXT, reviewer_id TEXT, reviewer_lease_expires_at TEXT,
- objective_id TEXT, work_class TEXT, purpose_exception_expires_at TEXT, project_id TEXT, parent_work_item_id TEXT, executor_type TEXT, executor_id TEXT, dispatch_state TEXT, delegation_depth INTEGER, max_attempts INTEGER, root_work_item_id TEXT, root_goal TEXT, budget_share_micros INTEGER, source_session_key TEXT, source_intent_id TEXT, due_date TEXT, deadline TEXT, start_at TEXT, duration_days INTEGER,
- provenance TEXT DEFAULT '{}',
- repository_observer INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.repositoryObserver') END) VIRTUAL,
- report TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.report') END) VIRTUAL,
- observer_woken_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.observerWokenAt') END) VIRTUAL,
- metadata_executor TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.executor') END) VIRTUAL,
- metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
- delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
- metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT, completed_at TEXT, cancelled_at TEXT, landed_at TEXT, version INTEGER NOT NULL DEFAULT 1, UNIQUE (org_id, id)
-);
-CREATE TABLE work_attempts (
- id TEXT PRIMARY KEY, admission_id TEXT, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL,
- executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, executor_session_id TEXT,
- external_session_key TEXT, run_id TEXT, runtime_state TEXT NOT NULL DEFAULT 'running',
- outcome TEXT, attempt_number INTEGER NOT NULL, started_at TEXT NOT NULL,
- heartbeat_at TEXT NOT NULL, expires_at TEXT, finished_at TEXT, summary TEXT,
- version INTEGER NOT NULL DEFAULT 1, metadata TEXT NOT NULL DEFAULT '{}',
- CONSTRAINT chk_work_attempt_terminal_state CHECK (
-  (runtime_state IN ('failed','expired','finished','cancelled') AND finished_at IS NOT NULL AND outcome IS NOT NULL)
-  OR (runtime_state IN ('queued','running','waiting','retrying') AND finished_at IS NULL AND outcome IS NULL))
-);
-CREATE UNIQUE INDEX uniq_work_attempt_active ON work_attempts (org_id, work_item_id)
- WHERE runtime_state IN ('queued','running','waiting','retrying');
-CREATE TABLE work_admissions (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL, work_item_version INTEGER NOT NULL,
- admission_spec_revision TEXT NOT NULL, executor_type TEXT NOT NULL, executor_id TEXT NOT NULL,
- executor_session_id TEXT, external_session_key TEXT, decision TEXT NOT NULL, rejection_code TEXT,
- rejection_reason TEXT, rejection_key TEXT, max_cost_micros INTEGER, decided_at TEXT NOT NULL,
- expires_at TEXT NOT NULL, created_at TEXT NOT NULL
-);
-CREATE TABLE work_resource_pools (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, resource_key TEXT NOT NULL, allocation_mode TEXT NOT NULL,
- capacity INTEGER NOT NULL, owner_ref TEXT, enabled INTEGER NOT NULL DEFAULT 1, metadata TEXT NOT NULL DEFAULT '{}',
- created_at TEXT NOT NULL, updated_at TEXT, version INTEGER NOT NULL DEFAULT 1
-);
-CREATE TABLE work_resource_requirements (
- org_id TEXT NOT NULL, work_item_id TEXT NOT NULL, resource_key TEXT NOT NULL, quantity INTEGER NOT NULL,
- created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(org_id,work_item_id,resource_key)
-);
-CREATE TABLE work_resource_reservations (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, admission_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
- pool_id TEXT NOT NULL, pool_version INTEGER NOT NULL, resource_key TEXT NOT NULL,
- quantity INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'active', reserved_at TEXT NOT NULL,
- expires_at TEXT NOT NULL, settled_at TEXT, version INTEGER NOT NULL DEFAULT 1
-);
-CREATE TABLE work_budget_envelopes (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, scope_type TEXT NOT NULL, scope_id TEXT NOT NULL,
- limit_micros INTEGER NOT NULL, reservation_micros INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'USD', mode TEXT NOT NULL DEFAULT 'stop', alerted_percent INTEGER NOT NULL DEFAULT 0,
- enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT, version INTEGER NOT NULL DEFAULT 1
-);
-CREATE TABLE work_budget_reservations (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, admission_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
- envelope_id TEXT NOT NULL, envelope_version INTEGER NOT NULL, amount_micros INTEGER NOT NULL,
- consumed_micros INTEGER, state TEXT NOT NULL DEFAULT 'active', reserved_at TEXT NOT NULL,
- expires_at TEXT NOT NULL, settled_at TEXT, version INTEGER NOT NULL DEFAULT 1,
- CHECK (state <> 'consumed' OR (consumed_micros IS NOT NULL AND consumed_micros >= 0 AND consumed_micros <= amount_micros))
-);
-CREATE TABLE work_events (
- project_id TEXT, objective_id TEXT,
- sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, org_id TEXT NOT NULL,
- work_item_id TEXT NOT NULL, attempt_id TEXT, event_type TEXT NOT NULL, actor_type TEXT NOT NULL,
- actor_id TEXT NOT NULL, actor_session_id TEXT, payload TEXT NOT NULL DEFAULT '{}',
- occurred_at TEXT NOT NULL
-);
-`;
-
 let sqlite: DatabaseSync;
 let db: ReturnType<typeof createDbQueryClient>;
 
 function seedItemWithEnvelope() {
 	sqlite
 		.prepare(
-			`INSERT INTO work_items (id,org_id,title,accountable_owner_type,accountable_owner_id,created_at,accepted_at)
-			 VALUES (?,?,'item','system','test',?,?)`,
+			`INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,accountable_owner_type,accountable_owner_id,created_at,accepted_at)
+			 VALUES (?,?,'item','accepted','rev-1','system','test',?,?)`,
 		)
 		.run(ITEM, ORG, PAST, PAST);
 	sqlite
@@ -143,25 +55,35 @@ function seedItemWithEnvelope() {
 		.run(ORG, ITEM, LIMIT, LIMIT, PAST);
 }
 
-function seedAdmission(id: string, expiresAt: string) {
+function seedAdmission(id: string, expiresAt: string, decidedAt = PAST) {
 	sqlite
 		.prepare(
 			`INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
 			 VALUES (?,?,?,1,'rev-1','tedi','worker','admitted',?,?,?)`,
 		)
-		.run(id, ORG, ITEM, PAST, expiresAt, PAST);
+		.run(id, ORG, ITEM, decidedAt, expiresAt, decidedAt);
 	sqlite
 		.prepare(
 			`INSERT INTO work_budget_reservations (id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at)
-			 VALUES (?,?,?,?,'env-1',1,?,'active',?,?)`,
+			 VALUES (?,?,?,?,'env-1',(SELECT version FROM work_budget_envelopes WHERE id='env-1'),?,'active',?,?)`,
 		)
-		.run(`bud-${id}`, ORG, id, ITEM, LIMIT, PAST, expiresAt);
+		.run(`bud-${id}`, ORG, id, ITEM, LIMIT, decidedAt, expiresAt);
+	sqlite
+		.prepare(
+			`INSERT OR IGNORE INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES ('pool-1',?,'runner','exclusive',1,?)`,
+		)
+		.run(ORG, PAST);
+	sqlite
+		.prepare(
+			`INSERT OR IGNORE INTO work_resource_requirements (org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES (?,?,'runner',1,?,?)`,
+		)
+		.run(ORG, ITEM, PAST, PAST);
 	sqlite
 		.prepare(
 			`INSERT INTO work_resource_reservations (id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at)
 			 VALUES (?,?,?,?,'pool-1',1,'runner',1,'active',?,?)`,
 		)
-		.run(`res-${id}`, ORG, id, ITEM, PAST, expiresAt);
+		.run(`res-${id}`, ORG, id, ITEM, decidedAt, expiresAt);
 }
 
 async function startAttempt(admissionId: string, startedAt: string) {
@@ -201,26 +123,14 @@ async function envelope() {
 }
 
 beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+	sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite
+		.prepare(
+			"INSERT INTO organizations(id,name,slug) VALUES (?,'Example','example')",
+		)
+		.run(ORG);
 	sqlite.exec(
-		schemaDdl(
-			organizations,
-			workAttemptSteps,
-			workAttemptMessages,
-			workItemComments,
-			workInteractions,
-		),
-	);
-	// Without its foreign keys: this double seeds no organizations row.
-	sqlite.exec(
-		schemaDdl(
-			{ foreignKeys: false },
-			workAttemptOutcomes,
-			workEvidence,
-			workApprovalProposals,
-			workInteractionResponses,
-		),
+		"INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org-1','Worker','worker'),('anchor','org-1','Anchor','anchor')",
 	);
 	db = createDbQueryClient(createD1Facade(sqlite));
 	seedItemWithEnvelope();
@@ -270,7 +180,7 @@ describe("budget reservation settlement", () => {
 	it("applies the same rule when the next admission reaps the dead lease", async () => {
 		seedAdmission("adm-1", LEASE_END);
 		await startAttempt("adm-1", PAST);
-		seedAdmission("adm-2", "2026-09-29T13:00:00.000Z");
+		seedAdmission("adm-2", "2026-09-29T13:00:00.000Z", NOW);
 		const second = await startAttempt("adm-2", NOW);
 		expect(second.attempt.attemptNumber).toBe(2);
 		expect(budgetRow("adm-1").state).toBe("released");
@@ -280,15 +190,6 @@ describe("budget reservation settlement", () => {
 	it("releases on cancel with no spend and consumes exactly the settled cost otherwise", async () => {
 		seedAdmission("adm-1", "2026-09-29T13:00:00.000Z");
 		const { attempt } = await startAttempt("adm-1", PAST);
-		sqlite.exec(
-			"CREATE TABLE tedis (id TEXT PRIMARY KEY); INSERT INTO tedis VALUES ('anchor')",
-		);
-		sqlite
-			.prepare(
-				"INSERT INTO organizations(id,name,slug) VALUES (?,'Example','example')",
-			)
-			.run(ORG);
-		sqlite.exec(schemaDdl(tediApprovalRequests));
 		const wait = { id: "approval", expiresAt: "2026-09-30T12:00:00.000Z" };
 		sqlite
 			.prepare(`INSERT INTO tedi_approval_requests
@@ -436,6 +337,10 @@ describe("budget reservation settlement", () => {
 	});
 
 	it("settles actual spend from priced runnerMetrics or zero costMicros instead of burning the full reservation", async () => {
+		// Leave room for a second full reservation after the first one's spend.
+		sqlite.exec(
+			"UPDATE work_budget_envelopes SET limit_micros=limit_micros*2, version=version+1",
+		);
 		seedAdmission("adm-1", "2026-09-29T13:00:00.000Z");
 		const first = await startAttempt("adm-1", PAST);
 		await settleWorkItemAttempt(db, {

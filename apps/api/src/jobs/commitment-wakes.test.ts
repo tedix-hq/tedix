@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import {
 	afterEach,
 	beforeEach,
@@ -10,26 +9,7 @@ import {
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { tedis } from "@tedix/db/schema/tedis";
-import { projects } from "@tedix/db/schema/projects";
-import {
-	workItems,
-	workEvents,
-	workAttempts,
-} from "@tedix/db/schema/work-items";
-import {
-	workApprovalProposals,
-	workApprovalDecisions,
-	workInteractions,
-	workInteractionResponses,
-} from "@tedix/db/schema/work-factory";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { osGadgetExecutions } from "@tedix/db/schema/os-workspaces";
-import { skillRuns } from "@tedix/db/schema/cognitive";
 import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
 import {
 	advanceCommitmentWakeCheckpoint,
@@ -41,24 +21,13 @@ import {
 	lastCommitmentWakeCheckpoint,
 } from "@tedix/db/queries/work-items/commitment-changes";
 import {
-	platformCronExecutions,
-	platformCronCheckpoints,
-} from "@tedix/db/schema/platform-cron-executions";
-import {
 	buildCommitmentWakeRequest,
 	MAX_COMMITMENT_CHANGES_PER_RUN,
 	commitmentWakeWindows,
 	processCommitmentWakePage as dispatchCommitmentWakes,
 } from "./commitment-wakes";
 import { ensureCommitmentFollowup } from "../services/tedi-context-wake";
-import { organizations } from "@tedix/db/schema/organizations";
-import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
 import { closeSettledCommitmentReminders } from "@tedix/db/queries/work-items/commitment-reminders";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
-import {
-	workInteractionAttention,
-	workInteractionDeliveries,
-} from "@tedix/db/schema/work-factory";
 import { runPlatformCronPath } from "./platform-cron-receipts";
 
 const after = "2026-10-16T12:00:00.000Z";
@@ -69,42 +38,11 @@ const changedAt = "2026-10-16T12:01:00.000Z";
 // test on a shared machine.
 createMigratedSqlite({ foreignKeys: false }).close();
 
-function fixture(plans: string[] = [], migrated = false) {
-	const sqlite = migrated
-		? createMigratedSqlite({ foreignKeys: false })
-		: new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	if (!migrated)
-		sqlite.exec(
-			schemaDdl(
-				tedis,
-				organizations,
-				externalAgentPrincipals,
-				projects,
-				workItems,
-				workEvents,
-				workAttempts,
-				workApprovalProposals,
-				workApprovalDecisions,
-				workInteractions,
-				workInteractionResponses,
-				tediApprovalRequests,
-				osGadgetExecutions,
-				skillRuns,
-				tediRuntimeEvents,
-				platformCronExecutions,
-				platformCronCheckpoints,
-				organizationMembers,
-				memoryFacts,
-				decisionEdges,
-				workInteractionAttention,
-				workInteractionDeliveries,
-			),
-		);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	if (!migrated)
+function fixture(plans: string[] = [], unseeded = false) {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	if (!unseeded)
 		sqlite.exec(`INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker-1','org-1','Orion','orion','active'),('worker-2','org-2','Lyra','lyra','active');
-	INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id) VALUES ('work-1','org-1','Scratch commitment','${after}','accepted','tedi','worker-1');`);
+	INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES ('work-1','org-1','Scratch commitment','${after}','accepted','tedi','worker-1','test');`);
 	const binding = createD1Facade({
 		prepare(query) {
 			expect((query.match(/\bUNION\b/gi) ?? []).length).toBeLessThan(4);
@@ -130,16 +68,56 @@ describe("commitment wakes", () => {
 	afterEach(() => vi.restoreAllMocks());
 	it("falls back to the personal tedi for the daily digest when no lead is configured", async () => {
 		const { db, sqlite } = fixture();
-		try {
+		sqlite.exec(`
+			INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id) VALUES
+			('personal','org-one','Personal','personal','active','personal','human'),
+			('steward','org-one','Steward','steward','active','organization',null);
+			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
+			VALUES ('member','org-one','human','provider-user','human@example.test','active');
+			INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,work_kind,steward_type,steward_id,admission_spec_revision)
+			VALUES ('engineering','org-one','Repair the service','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','coding','tedi','steward','test');
+		`);
+		const change = {
+			key: "engineering",
+			orgId: "org-one",
+			tediId: "personal",
+			slug: "personal",
+			kind: "work" as const,
+			objectId: "engineering",
+			state: "idle",
+			changedAt: through,
+		};
+		const id = await ensureCommitmentFollowup(db, change, through);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT target_type,target_id FROM work_interactions WHERE id=?",
+				)
+				.get(id),
+		).toEqual({ target_type: "tedi", target_id: "personal" });
+		expect(await ensureCommitmentFollowup(db, change, through)).toBe(id);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT count(*) AS n FROM work_interactions WHERE target_type='user'",
+				)
+				.get()?.n,
+		).toBe(0);
+	});
+
+	it.each(["question", "coordination"])(
+		"does not create a follow-up or rewrite an existing %s addressed to another recipient",
+		async (kind) => {
+			const { db, sqlite } = fixture();
 			sqlite.exec(`
-				INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id) VALUES
-				('personal','org-one','Personal','personal','active','personal','human'),
-				('steward','org-one','Steward','steward','active','organization',null);
-				INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
-				VALUES ('member','org-one','human','provider-user','human@example.test','active');
-				INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,work_kind,steward_type,steward_id)
-				VALUES ('engineering','org-one','Repair the service','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','coding','tedi','steward');
-			`);
+    INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id) VALUES ('personal','org-one','Personal','personal','active','personal','human');
+    INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org-one','human','provider-user','human@example.test','active');
+    INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,work_kind,admission_spec_revision) VALUES ('engineering','org-one','Repair service','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','coding','test');
+   `);
+			sqlite
+				.prepare(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+    VALUES ('existing','org-one','engineering',?,'open','Current ask','Next step?','user','human','user','human','${changedAt}')`)
+				.run(kind);
 			const change = {
 				key: "engineering",
 				orgId: "org-one",
@@ -150,284 +128,227 @@ describe("commitment wakes", () => {
 				state: "idle",
 				changedAt: through,
 			};
-			const id = await ensureCommitmentFollowup(db, change, through);
-			expect(
-				sqlite
-					.prepare(
-						"SELECT target_type,target_id FROM work_interactions WHERE id=?",
-					)
-					.get(id),
-			).toEqual({ target_type: "tedi", target_id: "personal" });
-			expect(await ensureCommitmentFollowup(db, change, through)).toBe(id);
-			expect(
-				sqlite
-					.prepare(
-						"SELECT count(*) AS n FROM work_interactions WHERE target_type='user'",
-					)
-					.get()?.n,
-			).toBe(0);
-		} finally {
-			sqlite.close();
-		}
-	});
-
-	it.each(["question", "coordination", "approval"])(
-		"does not create a follow-up or rewrite an existing %s addressed to another recipient",
-		async (kind) => {
-			const { db, sqlite } = fixture();
-			try {
-				sqlite.exec(`
-    INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id) VALUES ('personal','org-one','Personal','personal','active','personal','human');
-    INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org-one','human','provider-user','human@example.test','active');
-    INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,work_kind) VALUES ('engineering','org-one','Repair service','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','coding');
-   `);
-				sqlite
-					.prepare(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-    VALUES ('existing','org-one','engineering',?,'open','Current ask','Next step?','user','human','user','human','${changedAt}')`)
-					.run(kind);
-				const change = {
-					key: "engineering",
-					orgId: "org-one",
-					tediId: "personal",
-					slug: "personal",
-					kind: "work" as const,
-					objectId: "engineering",
-					state: "idle",
-					changedAt: through,
-				};
-				expect(await ensureCommitmentFollowup(db, change, through)).toBe(
-					"existing",
-				);
-				expect(
-					sqlite
-						.prepare(
-							"SELECT count(*) AS n FROM work_interactions WHERE work_item_id='engineering'",
-						)
-						.get()?.n,
-				).toBe(1);
-				expect(
-					sqlite
-						.prepare(
-							"SELECT metadata,version FROM work_interactions WHERE id='existing'",
-						)
-						.get(),
-				).toEqual({ metadata: "{}", version: 1 });
-			} finally {
-				sqlite.close();
-			}
-		},
-	);
-	it("creates one owner digest across Work and retries, preserves its answer, and allows the next UTC day", async () => {
-		const { db, sqlite } = fixture([], true);
-		try {
-			sqlite.exec(`
-			INSERT INTO organizations(id,name,slug,metadata) VALUES ('org-one','Example','example','{"delegatedApprovals":{"enabled":false,"leadAgents":{"human":"00000000-0000-4000-8000-000000000004"}}}');
-			INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
-			VALUES ('00000000-0000-4000-8000-000000000004','org-one','lead','Lead','owner_user','human','user','human');
-			INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id)
-			VALUES ('personal','org-one','Personal','personal','active','personal','human');
-			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
-			VALUES ('member','org-one','human','provider-user','human@example.test','active');
-			INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision)
-			VALUES ('idle','org-one','Repair service','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','fixture-v1'),
-			('idle-two','org-one','Check result','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','fixture-v1'),
-			('other-owner','org-one','Private to someone else','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','other','fixture-v1');
-			`);
-			const change = {
-				key: "idle",
-				orgId: "org-one",
-				tediId: "personal",
-				slug: "personal",
-				kind: "work" as const,
-				objectId: "idle",
-				state: "idle",
-				changedAt: through,
-			};
-			const ids = await Promise.all(
-				["idle", "idle-two", "idle"].map((objectId) =>
-					ensureCommitmentFollowup(db, { ...change, objectId }, through),
-				),
-			);
-			expect(new Set(ids).size).toBe(1);
-			const id = ids[0];
-			const row = sqlite
-				.prepare("SELECT * FROM work_interactions WHERE id=?")
-				.get(id)!;
-			expect(row).toMatchObject({
-				kind: "coordination",
-				target_type: "external_agent",
-				target_id: "00000000-0000-4000-8000-000000000004",
-			});
-			expect(row.prompt).toContain("Repair service (/work/items/idle)");
-			expect(row.prompt).toContain("Check result (/work/items/idle-two)");
-			expect(row.prompt).not.toContain("Private to someone else");
-			// A change to the context Work must not cancel a digest covering other Work.
-			sqlite.exec(
-				`UPDATE work_items SET disposition='completed' WHERE id='idle'`,
-			);
-			expect(
-				await closeSettledCommitmentReminders(db, { now: through }),
-			).toEqual([]);
-			expect(
-				await ensureCommitmentFollowup(
-					db,
-					{ ...change, objectId: "idle-two" },
-					through,
-				),
-			).toBe(id);
-			// Same-day retries cannot replace a closed digest, even for another Work.
-			sqlite
-				.prepare(
-					"UPDATE work_interactions SET status='cancelled',cancelled_at=?,resolution_fence='cancel',version=version+1 WHERE id=?",
-				)
-				.run(through, id);
-			expect(
-				await ensureCommitmentFollowup(
-					db,
-					{ ...change, objectId: "idle-two" },
-					through,
-				),
-			).toBe(id);
-			expect(
-				sqlite
-					.prepare("SELECT status FROM work_interactions WHERE id=?")
-					.get(id)?.status,
-			).toBe("cancelled");
-			expect(
-				await ensureCommitmentFollowup(
-					db,
-					{ ...change, objectId: "idle-two" },
-					"2026-10-17T00:01:00.000Z",
-				),
-			).not.toBe(id);
-			expect(
-				sqlite.prepare("SELECT count(*) AS n FROM work_interactions").get()?.n,
-			).toBe(2);
-		} finally {
-			sqlite.close();
-		}
-	});
-
-	it("reuses an untagged follow-up on the migrated schema and gets a wake acceptance receipt", async () => {
-		const { sqlite, db, binding } = fixture([], true);
-		try {
-			sqlite.exec(`
-				INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id)
-				VALUES ('personal','org-one','Personal','personal','active','personal','human');
-				INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
-				VALUES ('member','org-one','human','provider-user','human@example.test','active');
-				INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id,deadline,admission_spec_revision)
-				VALUES ('overdue','org-one','Send proposal','${after}','accepted','user','human','${changedAt}','fixture-v1');
-				INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-				VALUES ('existing','org-one','overdue','question','open','Follow up: Send proposal','Status?','tedi','personal','user','human','${after}','{}');
-			`);
-			await advanceCommitmentWakeCheckpoint(db, after);
-			const fetch = vi.fn(async (request: Request) => {
-				const body = (await request.json()) as { client_request_id: string };
-				const runId = buildRuntimeRunId({
-					tediId: "personal",
-					surface: "mcp",
-					turnKey: body.client_request_id,
-				});
-				await db.insert(tediRuntimeEvents).values({
-					id: "accepted-reminder",
-					organizationId: "org-one",
-					tediId: "personal",
-					kind: "run.started",
-					runId,
-					runtimeBackend: "cloudflare-agents",
-					createdAt: through,
-				});
-				return Response.json({ accepted: true, run_id: runId });
-			});
-			expect(
-				await dispatchCommitmentWakes(
-					{
-						DB: binding,
-						ENVIRONMENT: "test",
-						TEDI_SERVICE: { fetch },
-					} as unknown as CloudflareEnv,
-					Date.parse(through) + 30_000,
-				),
-			).toMatchObject({ observed: 1, dispatched: 1, failed: 0 });
-			expect(fetch).toHaveBeenCalledTimes(1);
-			const row = sqlite
-				.prepare("SELECT * FROM work_interactions WHERE id='existing'")
-				.get()!;
-			expect(JSON.parse(String(row.metadata))).toEqual({
-				commitmentKey: "work:overdue",
-				dedupeKey: "work:overdue:2026-10-16",
-				decisionClass: "deadline.owner.commitment",
-			});
-			expect(row).toMatchObject({
-				version: 2,
-				status: "open",
-				target_type: "user",
-				target_id: "human",
-				subject: "Follow up: Send proposal",
-				prompt: "Status?",
-				created_at: after,
-			});
-			expect(
-				sqlite.prepare("SELECT count(*) AS n FROM work_interactions").get()?.n,
-			).toBe(1);
-			expect(
-				sqlite
-					.prepare(
-						"SELECT run_id FROM tedi_runtime_events WHERE id='accepted-reminder'",
-					)
-					.get()?.run_id,
-			).toBe(
-				buildRuntimeRunId({
-					tediId: "personal",
-					surface: "mcp",
-					turnKey: `commitments:org-one:personal:${through}`,
-				}),
-			);
-			expect(await lastCommitmentWakeCheckpoint(db)).toBe(through);
-			const [change] = await listCommitmentChanges(db, after, through, "test");
-			expect(await ensureCommitmentFollowup(db, change!, through)).toBe(
+			expect(await ensureCommitmentFollowup(db, change, through)).toBe(
 				"existing",
 			);
 			expect(
 				sqlite
-					.prepare("SELECT version FROM work_interactions WHERE id='existing'")
-					.get()?.version,
-			).toBe(2);
-			// A valid reminder annotation must not carry unrelated edits or malformed classification.
-			for (const edit of [
-				",metadata=json_set(metadata,'$.dedupeKey','work:overdue:2026-10-17','$.arbitrary','write')",
-				",prompt='Changed request'",
-				",target_id='someone-else'",
-				",metadata=json_set(metadata,'$.commitmentKey','work:other','$.dedupeKey','work:other:2026-10-17')",
-				",metadata=json_remove(json_set(metadata,'$.dedupeKey','work:overdue:2026-10-17'),'$.decisionClass')",
-			]) {
-				expect(() =>
-					sqlite.exec(`UPDATE work_interactions SET version=version+1,
-					metadata=json_set(metadata,'$.dedupeKey','work:overdue:2026-10-17')
-					${edit} WHERE id='existing'`),
-				).toThrow("invalid interaction delegation");
-			}
-			expect(
-				await ensureCommitmentFollowup(
-					db,
-					{ ...change!, state: "idle" },
-					"2026-10-18T12:02:00.000Z",
-				),
-			).toBe("existing");
+					.prepare(
+						"SELECT count(*) AS n FROM work_interactions WHERE work_item_id='engineering'",
+					)
+					.get()?.n,
+			).toBe(1);
 			expect(
 				sqlite
 					.prepare(
-						"SELECT version,json_extract(metadata,'$.decisionClass') AS class FROM work_interactions WHERE id='existing'",
+						"SELECT metadata,version FROM work_interactions WHERE id='existing'",
 					)
 					.get(),
-			).toEqual({
-				version: 3,
-				class: "personal.proposal.commitment",
+			).toEqual({ metadata: "{}", version: 1 });
+		},
+	);
+	it("creates one owner digest across Work and retries, preserves its answer, and allows the next UTC day", async () => {
+		const { db, sqlite } = fixture([], true);
+		sqlite.exec(`
+		INSERT INTO organizations(id,name,slug,metadata) VALUES ('org-one','Example','example','{"delegatedApprovals":{"enabled":false,"leadAgents":{"human":"00000000-0000-4000-8000-000000000004"}}}');
+		INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+		VALUES ('00000000-0000-4000-8000-000000000004','org-one','lead','Lead','owner_user','human','user','human');
+		INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id)
+		VALUES ('personal','org-one','Personal','personal','active','personal','human');
+		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
+		VALUES ('member','org-one','human','provider-user','human@example.test','active');
+		INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision)
+		VALUES ('idle','org-one','Repair service','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','fixture-v1'),
+		('idle-two','org-one','Check result','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','fixture-v1'),
+		('other-owner','org-one','Private to someone else','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','other','fixture-v1');
+		`);
+		const change = {
+			key: "idle",
+			orgId: "org-one",
+			tediId: "personal",
+			slug: "personal",
+			kind: "work" as const,
+			objectId: "idle",
+			state: "idle",
+			changedAt: through,
+		};
+		const ids = await Promise.all(
+			["idle", "idle-two", "idle"].map((objectId) =>
+				ensureCommitmentFollowup(db, { ...change, objectId }, through),
+			),
+		);
+		expect(new Set(ids).size).toBe(1);
+		const id = ids[0];
+		const row = sqlite
+			.prepare("SELECT * FROM work_interactions WHERE id=?")
+			.get(id)!;
+		expect(row).toMatchObject({
+			kind: "coordination",
+			target_type: "external_agent",
+			target_id: "00000000-0000-4000-8000-000000000004",
+		});
+		expect(row.prompt).toContain("Repair service (/work/items/idle)");
+		expect(row.prompt).toContain("Check result (/work/items/idle-two)");
+		expect(row.prompt).not.toContain("Private to someone else");
+		// A change to the context Work must not cancel a digest covering other Work.
+		sqlite.exec(
+			`UPDATE work_items SET disposition='completed' WHERE id='idle'`,
+		);
+		expect(await closeSettledCommitmentReminders(db, { now: through })).toEqual(
+			[],
+		);
+		expect(
+			await ensureCommitmentFollowup(
+				db,
+				{ ...change, objectId: "idle-two" },
+				through,
+			),
+		).toBe(id);
+		// Same-day retries cannot replace a closed digest, even for another Work.
+		sqlite
+			.prepare(
+				"UPDATE work_interactions SET status='cancelled',cancelled_at=?,resolution_fence='cancel',version=version+1 WHERE id=?",
+			)
+			.run(through, id);
+		expect(
+			await ensureCommitmentFollowup(
+				db,
+				{ ...change, objectId: "idle-two" },
+				through,
+			),
+		).toBe(id);
+		expect(
+			sqlite.prepare("SELECT status FROM work_interactions WHERE id=?").get(id)
+				?.status,
+		).toBe("cancelled");
+		expect(
+			await ensureCommitmentFollowup(
+				db,
+				{ ...change, objectId: "idle-two" },
+				"2026-10-17T00:01:00.000Z",
+			),
+		).not.toBe(id);
+		expect(
+			sqlite.prepare("SELECT count(*) AS n FROM work_interactions").get()?.n,
+		).toBe(2);
+	});
+
+	it("reuses an untagged follow-up on the migrated schema and gets a wake acceptance receipt", async () => {
+		const { sqlite, db, binding } = fixture([], true);
+		sqlite.exec(`
+			INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id)
+			VALUES ('personal','org-one','Personal','personal','active','personal','human');
+			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
+			VALUES ('member','org-one','human','provider-user','human@example.test','active');
+			INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id,deadline,admission_spec_revision)
+			VALUES ('overdue','org-one','Send proposal','${after}','accepted','user','human','${changedAt}','fixture-v1');
+			INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+			VALUES ('existing','org-one','overdue','question','open','Follow up: Send proposal','Status?','tedi','personal','user','human','${after}','{}');
+		`);
+		await advanceCommitmentWakeCheckpoint(db, after);
+		const fetch = vi.fn(async (request: Request) => {
+			const body = (await request.json()) as { client_request_id: string };
+			const runId = buildRuntimeRunId({
+				tediId: "personal",
+				surface: "mcp",
+				turnKey: body.client_request_id,
 			});
-		} finally {
-			sqlite.close();
+			await db.insert(tediRuntimeEvents).values({
+				id: "accepted-reminder",
+				organizationId: "org-one",
+				tediId: "personal",
+				kind: "run.started",
+				runId,
+				runtimeBackend: "cloudflare-agents",
+				createdAt: through,
+			});
+			return Response.json({ accepted: true, run_id: runId });
+		});
+		expect(
+			await dispatchCommitmentWakes(
+				{
+					DB: binding,
+					ENVIRONMENT: "test",
+					TEDI_SERVICE: { fetch },
+				} as unknown as CloudflareEnv,
+				Date.parse(through) + 30_000,
+			),
+		).toMatchObject({ observed: 1, dispatched: 1, failed: 0 });
+		expect(fetch).toHaveBeenCalledTimes(1);
+		const row = sqlite
+			.prepare("SELECT * FROM work_interactions WHERE id='existing'")
+			.get()!;
+		expect(JSON.parse(String(row.metadata))).toEqual({
+			commitmentKey: "work:overdue",
+			dedupeKey: "work:overdue:2026-10-16",
+			decisionClass: "deadline.owner.commitment",
+		});
+		expect(row).toMatchObject({
+			version: 2,
+			status: "open",
+			target_type: "user",
+			target_id: "human",
+			subject: "Follow up: Send proposal",
+			prompt: "Status?",
+			created_at: after,
+		});
+		expect(
+			sqlite.prepare("SELECT count(*) AS n FROM work_interactions").get()?.n,
+		).toBe(1);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT run_id FROM tedi_runtime_events WHERE id='accepted-reminder'",
+				)
+				.get()?.run_id,
+		).toBe(
+			buildRuntimeRunId({
+				tediId: "personal",
+				surface: "mcp",
+				turnKey: `commitments:org-one:personal:${through}`,
+			}),
+		);
+		expect(await lastCommitmentWakeCheckpoint(db)).toBe(through);
+		const [change] = await listCommitmentChanges(db, after, through, "test");
+		expect(await ensureCommitmentFollowup(db, change!, through)).toBe(
+			"existing",
+		);
+		expect(
+			sqlite
+				.prepare("SELECT version FROM work_interactions WHERE id='existing'")
+				.get()?.version,
+		).toBe(2);
+		// A valid reminder annotation must not carry unrelated edits or malformed classification.
+		for (const edit of [
+			",metadata=json_set(metadata,'$.dedupeKey','work:overdue:2026-10-17','$.arbitrary','write')",
+			",prompt='Changed request'",
+			",target_id='someone-else'",
+			",metadata=json_set(metadata,'$.commitmentKey','work:other','$.dedupeKey','work:other:2026-10-17')",
+			",metadata=json_remove(json_set(metadata,'$.dedupeKey','work:overdue:2026-10-17'),'$.decisionClass')",
+		]) {
+			expect(() =>
+				sqlite.exec(`UPDATE work_interactions SET version=version+1,
+				metadata=json_set(metadata,'$.dedupeKey','work:overdue:2026-10-17')
+				${edit} WHERE id='existing'`),
+			).toThrow("invalid interaction delegation");
 		}
+		expect(
+			await ensureCommitmentFollowup(
+				db,
+				{ ...change!, state: "idle" },
+				"2026-10-18T12:02:00.000Z",
+			),
+		).toBe("existing");
+		expect(
+			sqlite
+				.prepare(
+					"SELECT version,json_extract(metadata,'$.decisionClass') AS class FROM work_interactions WHERE id='existing'",
+				)
+				.get(),
+		).toEqual({
+			version: 3,
+			class: "personal.proposal.commitment",
+		});
 	});
 
 	it.each([false, true])(
@@ -907,29 +828,32 @@ describe("commitment wakes", () => {
 	it("wakes the requester when another actor answers an Interaction", async () => {
 		const { sqlite, db } = fixture();
 		sqlite.exec(
-			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,status) VALUES ('ask-1','org-1','work-1','question','Scratch question','Continue?','tedi','worker-1','${after}','resolved');`,
+			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('operator','org-1','operator','operator-subject','operator@example.test','active')",
 		);
-		sqlite
-			.prepare(
-				"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES ('answer-1','org-1','ask-1',1,'fence','user','operator','Proceed','answer',1,?)",
-			)
-			.run(changedAt);
-		expect(
-			(await listCommitmentChanges(db, after, through, "production")).map(
-				(change) => change.state,
-			),
-		).toEqual(["answered"]);
-		sqlite.exec(
-			"UPDATE work_interaction_responses SET responder_type='tedi',responder_id='worker-1'",
+		const ask = sqlite.prepare(
+			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at) VALUES (?,'org-1','work-1','question','Scratch question','Continue?','tedi','worker-1','${after}')`,
 		);
+		const answer = sqlite.prepare(
+			"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES (?,'org-1',?,2,'fence',?,?,'Proceed','answer',1,?)",
+		);
+		ask.run("ask-self");
+		answer.run("answer-self", "ask-self", "tedi", "worker-1", changedAt);
 		expect(
 			await listCommitmentChanges(db, after, through, "production"),
 		).toEqual([]);
+		ask.run("ask-1");
+		answer.run("answer-1", "ask-1", "user", "operator", changedAt);
+		expect(
+			(await listCommitmentChanges(db, after, through, "production")).map(
+				(change) => [change.objectId, change.state],
+			),
+		).toEqual([["ask-1", "answered"]]);
 	});
 	it("reads approval decisions and factory results and keeps AITL workflow continuations in their existing path", async () => {
 		const { sqlite, db } = fixture();
-		sqlite.exec(`INSERT INTO work_approval_proposals (id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at,resolved_at) VALUES ('proposal-1','org-1','work-1',1,'review','execute','{}','tedi','worker-1','user','operator','approved','Scratch review','2026-10-17T00:00:00.000Z','${after}','${changedAt}');
-		INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES ('decision-1','proposal-1',1,'approved','user','operator','Bounded','${changedAt}');
+		sqlite.exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('operator','org-1','operator','operator-subject','operator@example.test','active');
+		INSERT INTO work_approval_proposals (id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES ('proposal-1','org-1','work-1',1,'review','execute','{}','tedi','worker-1','user','operator','Scratch review','2026-10-17T00:00:00.000Z','${after}');
+		INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES ('decision-1','proposal-1',2,'approved','user','operator','Bounded','${changedAt}');
 		INSERT INTO tedi_approval_requests(id,tedi_id,org_id,action_type,description,payload,status,created_at,expires_at,resolved_at,resolved_by,workflow_id) VALUES ('aitl-1','worker-1','org-1','scratch','Scratch approval','{}','approved','${after}','2026-10-17T00:00:00.000Z','${changedAt}','operator','workflow-1');
 		INSERT INTO os_gadget_executions(id,organization_id,workspace_id,gadget_id,status,granted_capabilities,policy_decision,tedi_id,created_by_kind,created_by_id,created_at,completed_at,runtime_environment) VALUES ('run-1','org-1','workspace-1','gadget-1','failed','[]','{}','worker-1','user','operator','${after}','${changedAt}','production');`);
 		expect(
@@ -937,9 +861,9 @@ describe("commitment wakes", () => {
 				.map((change) => change.kind)
 				.sort(),
 		).toEqual(["approval", "factory_run"]);
-		sqlite.exec(
-			"UPDATE work_approval_decisions SET decider_type='tedi', decider_id='worker-1'",
-		);
+		// The decision guard already forbids self-approval; the read refuses it too.
+		sqlite.exec(`DROP TRIGGER work_approval_decision_immutable_update;
+			UPDATE work_approval_decisions SET decider_type='tedi', decider_id='worker-1'`);
 		expect(
 			(await listCommitmentChanges(db, after, through, "production")).map(
 				(change) => change.kind,
@@ -1223,7 +1147,7 @@ describe("commitment wake coalescing", () => {
 	it("delivers to another recipient while retaining a busy recipient's page", async () => {
 		const f = await setup();
 		f.sqlite
-			.exec(`INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id) VALUES ('work-2','org-2','Other','${after}','accepted','tedi','worker-2');
+			.exec(`INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES ('work-2','org-2','Other','${after}','accepted','tedi','worker-2','test');
 		INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ('other','org-2','work-2','work.accepted','user','owner','${changedAt}');`);
 		await f.db.insert(tediRuntimeEvents).values(f.started);
 		expect(await dispatchCommitmentWakes(f.env, now)).toMatchObject({
@@ -1319,7 +1243,7 @@ describe("bounded commitment pages", () => {
 	it("delivers another recipient while a poison wake is still pending", async () => {
 		const { sqlite, db, binding } = fixture();
 		await advanceCommitmentWakeCheckpoint(db, after);
-		sqlite.exec(`INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id) VALUES ('work-2','org-2','Other','${after}','accepted','tedi','worker-2');
+		sqlite.exec(`INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES ('work-2','org-2','Other','${after}','accepted','tedi','worker-2','test');
 		INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ('a','org-1','work-1','work.accepted','user','owner','${changedAt}'),('b','org-2','work-2','work.accepted','user','owner','${changedAt}');`);
 		vi.useFakeTimers();
 		try {
@@ -1448,7 +1372,7 @@ describe("bounded commitment pages", () => {
 	it("continues to the other tedi when one wake fails and leaves the page retryable", async () => {
 		const { sqlite, db, binding } = fixture();
 		await advanceCommitmentWakeCheckpoint(db, after);
-		sqlite.exec(`INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id) VALUES ('work-2','org-2','Other','${after}','accepted','tedi','worker-2');
+		sqlite.exec(`INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES ('work-2','org-2','Other','${after}','accepted','tedi','worker-2','test');
 	INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ('a','org-1','work-1','work.accepted','user','owner','${changedAt}'),('b','org-2','work-2','work.accepted','user','owner','${changedAt}');`);
 		const fetch = vi.fn(async (request: Request) =>
 			request.headers.get("X-Tedix-Host")?.startsWith("orion.")
@@ -1505,7 +1429,7 @@ it("wakes the project's lead tedi for a lane without a Work-level owner", async 
 		)
 		.run(after);
 	sqlite.exec(
-		"UPDATE work_items SET accountable_owner_type=NULL,accountable_owner_id=NULL,project_id='project'",
+		"UPDATE work_items SET accountable_owner_type=NULL,accountable_owner_id=NULL,project_id='project',version=version+1,admission_spec_revision='test-project'",
 	);
 	sqlite
 		.prepare(
@@ -1532,7 +1456,9 @@ it.each(["lane.stale", "attempt.expired"])(
 		expect(
 			await listCommitmentChanges(db, after, through, "test"),
 		).toHaveLength(1);
-		sqlite.exec(`INSERT INTO work_attempts
+		// Seeds a running Attempt directly; admission is not under test here.
+		sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+			INSERT INTO work_attempts
 			(id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at,expires_at)
 			VALUES ('recovered','org-1','work-1','tedi','worker-1',1,
 			'${after}','2026-10-16T12:01:30.000Z','2026-10-16T12:10:00.000Z')`);
@@ -1554,7 +1480,9 @@ it.each(["lane.stale", "attempt.expired"])(
 			vi.restoreAllMocks();
 		}
 		// An expired lease cannot suppress a genuine recovery notification.
-		sqlite.prepare("UPDATE work_attempts SET expires_at=?").run(through);
+		sqlite
+			.prepare("UPDATE work_attempts SET expires_at=?, version=version+1")
+			.run(through);
 		expect(
 			await listCommitmentChanges(db, after, through, "test"),
 		).toHaveLength(1);

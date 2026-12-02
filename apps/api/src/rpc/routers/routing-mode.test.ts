@@ -1,21 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { organizations } from "@tedix/db/schema";
-import {
-	routingDecisions,
-	routingModeSettings,
-} from "@tedix/db/schema/routing-mode";
-import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
-import { workInteractions } from "@tedix/db/schema/work-factory";
-import {
-	workAttemptOutcomes,
-	workAttempts,
-	workItems,
-} from "@tedix/db/schema/work-items";
+import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
@@ -48,30 +36,23 @@ const client = () =>
 
 beforeEach(async () => {
 	vi.resetAllMocks();
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			auditEvents,
-			routingModeSettings,
-			routingDecisions,
-			workItems,
-			workAttempts,
-			workAttemptOutcomes,
-			workAgentSessions,
-			workInteractions,
-		),
-	);
+	sqlite = createMigratedSqlite({ foreignKeys: false });
 	const at = new Date().toISOString();
 	await context()
 		.db.insert(workItems)
 		.values([
-			{ id: "work-a", orgId: "org-a", title: "Example task", createdAt: at },
+			{
+				id: "work-a",
+				orgId: "org-a",
+				title: "Example task",
+				admissionSpecRevision: "test",
+				createdAt: at,
+			},
 			{
 				id: "work-b",
 				orgId: "org-b",
 				title: "Other organization",
+				admissionSpecRevision: "test",
 				createdAt: at,
 			},
 		]);

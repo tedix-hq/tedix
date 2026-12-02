@@ -1,16 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
-import {
-	workItems,
-	workAttempts,
-	workItemRelations,
-} from "../../schema/work-items";
-import { projects } from "../../schema/projects";
-import { tediObjectives } from "../../schema/tedi-objectives";
-import { decisionEdges } from "../../schema/decision-graph";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	listCardObjectives,
 	listCardSourceWorkFacts,
@@ -19,12 +10,12 @@ import {
 } from "./deck-sweep";
 const now = new Date("2026-10-22T12:00:00Z");
 it("uses tenant-scoped dependencies and latest Attempts with D1-safe chunks", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workAttempts, workItemRelations));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seed Attempt history directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	const insert = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,created_at) VALUES(?,?,?,?,?)",
+		"INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES(?,?,?,?,?,'test')",
 	);
 	for (let i = 0; i < 105; i++)
 		insert.run(
@@ -60,7 +51,7 @@ it("uses tenant-scoped dependencies and latest Attempts with D1-safe chunks", as
 		"expired",
 		"fictional-maple",
 		"maple-2",
-		"external_agent",
+		"tedi",
 		"orchard",
 		"expired",
 		1,
@@ -74,7 +65,7 @@ it("uses tenant-scoped dependencies and latest Attempts with D1-safe chunks", as
 		"renewed",
 		"fictional-maple",
 		"maple-2",
-		"external_agent",
+		"tedi",
 		"orchard",
 		"running",
 		2,
@@ -88,7 +79,7 @@ it("uses tenant-scoped dependencies and latest Attempts with D1-safe chunks", as
 		"lease-lapsed",
 		"fictional-maple",
 		"maple-3",
-		"external_agent",
+		"tedi",
 		"orchard",
 		"running",
 		1,
@@ -122,13 +113,10 @@ it("uses tenant-scoped dependencies and latest Attempts with D1-safe chunks", as
 			)
 		).get("maple-0"),
 	).toBe("accepted");
-	sqlite.close();
 });
 
 it("resolves the objective each Work item serves, own before project", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, projects, tediObjectives, decisionEdges));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	const objective = sqlite.prepare(
 		"INSERT INTO tedi_objectives(id,tedi_id,org_id,title,status,priority,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -189,7 +177,7 @@ it("resolves the objective each Work item serves, own before project", async () 
 		now.toISOString(),
 	);
 	const item = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,work_class,objective_id,project_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
+		"INSERT INTO work_items(id,org_id,title,disposition,work_class,objective_id,project_id,created_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,'test')",
 	);
 	item.run(
 		"own",
@@ -309,18 +297,15 @@ it("resolves the objective each Work item serves, own before project", async () 
 			top: false,
 		},
 	});
-	sqlite.close();
 });
 
 it("reads each card's Work deadline, risk and accepted Work waiting on it", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(workItems, workAttempts, workItemRelations, decisionEdges),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seed Attempt history directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	const item = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,risk_level,due_date,deadline,created_at) VALUES(?,?,?,?,?,?,?,?)",
+		"INSERT INTO work_items(id,org_id,title,disposition,risk_level,due_date,deadline,created_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,'test')",
 	);
 	item.run(
 		"demo",
@@ -386,7 +371,7 @@ it("reads each card's Work deadline, risk and accepted Work waiting on it", asyn
 			"live",
 			"fictional-maple",
 			"wait-b",
-			"external_agent",
+			"tedi",
 			"orchard",
 			"running",
 			1,
@@ -416,5 +401,4 @@ it("reads each card's Work deadline, risk and accepted Work waiting on it", asyn
 			blocksRunning: false,
 		},
 	});
-	sqlite.close();
 });

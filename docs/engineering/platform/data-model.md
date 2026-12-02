@@ -142,8 +142,8 @@ D1 is the source; Neo4j is rebuildable.
 - `text(..., { enum })` is TypeScript-only, so enum changes need no migration.
   A TS `.default(sql...)` applies only when an insert omits the column; if live
   DDL differs, raw inserts diverge (`db:drift:check` catches it).
-- Tests use `createD1Facade()` and fixture DDL from `schemaDdl()`;
-  `bun run lint:d1` flags duplicate joined output names statically. A green
+- Tests use `createD1Facade()` over `createMigratedSqlite()`, so new tables
+  and triggers reach every suite; `bun run lint:d1` flags duplicate joined output names statically. A green
   `lint:repo` proves call sites are registered, not that tenant scope or
   decoders are right.
 

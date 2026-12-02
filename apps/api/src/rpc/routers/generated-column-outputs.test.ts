@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/client/validators/cf-worker";
 import { createRouterClient } from "@orpc/server";
 import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
@@ -15,8 +15,8 @@ import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
 import { workInteractions } from "@tedix/db/schema/work-factory";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { beforeEach, expect, it } from "vite-plus/test";
 import { userContext } from "../test-context";
 import { normalizeHomeRunRecord } from "./kernel/run-store-normalization";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
@@ -36,10 +36,9 @@ let sqlite: DatabaseSync;
 let db: ReturnType<typeof createDbClient>;
 
 beforeEach(async () => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
+	sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
-		schemaDdl(tediApprovalRequests, kernelRuntimeRuns, workInteractions),
+		`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('example-member','${ORG}','example-user','example-user','user@example.test','member','active')`,
 	);
 	db = createDbClient(createD1Facade(sqlite));
 	await db.insert(tediApprovalRequests).values({
@@ -71,6 +70,7 @@ beforeEach(async () => {
 	await db.insert(workInteractions).values({
 		id: ID,
 		orgId: ORG,
+		projectId: "00000000-0000-4000-8000-000000000003",
 		kind: "question",
 		subject: "Example question",
 		prompt: "Which example should we use?",
@@ -82,8 +82,6 @@ beforeEach(async () => {
 		metadata: { source: "example" },
 	});
 });
-
-afterEach(() => sqlite.close());
 
 // Use the same closed JSON projection and validator engine as the MCP gateway.
 // Parsing with Zod first would silently strip the properties that caused this bug.

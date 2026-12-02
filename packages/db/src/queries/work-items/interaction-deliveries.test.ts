@@ -1,14 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	workInteractionAttention,
-	workInteractionDeliveries,
-	workInteractionResponses,
-	workInteractions,
-} from "../../schema/work-factory";
 import { createD1Facade } from "../../test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	listUndeliveredWorkInteractionResponses,
 	listWorkInteractionDeliveries,
@@ -21,10 +14,7 @@ const SESSION = "11111111-1111-4111-8111-111111111111";
 const OTHER_SESSION = "22222222-2222-4222-8222-222222222222";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		`${canonicalWorkFactoryDdl()}\n${schemaDdl(workInteractions, workInteractionResponses, workInteractionAttention, workInteractionDeliveries)}`,
-	);
+	const sqlite = createMigratedSqlite();
 	sqlite
 		.prepare(
 			"INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org')",
@@ -32,12 +22,16 @@ function fixture() {
 		.run();
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at) VALUES ('work','org','Work',?)",
+			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES ('work','org','Work',?,'test')",
 		)
 		.run("2026-10-09T08:00:00.000Z");
+	sqlite.exec(`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
+			('member-a','org','subject-a','user-a','a@example.test','member','active'),
+			('member-b','org','subject-b','user-b','b@example.test','member','active');
+		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('cto','org','CTO','cto','active');`);
 	const question = sqlite.prepare(`INSERT INTO work_interactions
-		(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-		VALUES (?,'org','work','question','resolved',?,'?','user',?,'user',?,'2026-10-09T09:00:00.000Z',?)`);
+		(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+		VALUES (?,'org','work','question',?,'?','user',?,'user',?,'2026-10-09T09:00:00.000Z',?)`);
 	const answer = sqlite.prepare(`INSERT INTO work_interaction_responses
 		(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at)
 		VALUES (?,'org',?,2,'fence',?,?,?,'answer',?,?,?)`);
@@ -143,7 +137,20 @@ function fixture() {
 	);
 	// A tedi's auto reply answered q-auto (never the user's answer); the
 	// user's later OS correction of it is news to the session.
-	question.run("q-auto", "Deploy?", USER.id, USER.id, meta(SESSION));
+	question.run(
+		"q-auto",
+		"Deploy?",
+		USER.id,
+		USER.id,
+		JSON.stringify({
+			sessionId: SESSION,
+			host: "claude-code",
+			schema: "tedix.decision-capture.v1",
+			triage: { status: "ok", urgency: "later" },
+		}),
+	);
+	sqlite.exec(`INSERT INTO work_interaction_reply_drafts(id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,delivery,created_at)
+		VALUES ('d-1','org','q-auto','tedi','cto','Deploy at noon','Reversible','auto','2026-10-09T10:15:00.000Z')`);
 	answer.run(
 		"r-auto",
 		"q-auto",

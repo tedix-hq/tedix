@@ -1,14 +1,10 @@
+import { workInteractions } from "@tedix/db/schema/work-factory";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { PersonalAgentReceiptSchema } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
-import { organizationSecrets } from "@tedix/db/schema/organization-secrets";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { workEvents } from "@tedix/db/schema/work-items";
-import { workInteractions } from "@tedix/db/schema/work-factory";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import {
 	capturePersonalAgentFinding,
@@ -35,18 +31,7 @@ const finding = {
 };
 
 function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(
-				organizationSecrets,
-				userConfigs,
-				workEvents,
-				workInteractions,
-				organizationMembers,
-			),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
 			"INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES(?,?,?,'Fictional research','fictional-objective',?)",

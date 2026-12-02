@@ -1,8 +1,3 @@
-import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import {
-	learningInteractionEvents,
-	learningImprovementProposals,
-} from "@tedix/db/schema/learning-feedback";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
 	workInteractions,
@@ -10,42 +5,24 @@ import {
 	workInteractionDeliveries,
 } from "@tedix/db/schema/work-factory";
 import { projects } from "@tedix/db/schema/projects";
-import { organizations } from "@tedix/db/schema/organizations";
 import {
 	workItems,
 	workAttempts,
 	workEvents,
 } from "@tedix/db/schema/work-items";
-import { skillRuns } from "@tedix/db/schema/cognitive";
-import {
-	kernelRuntimeRuns,
-	kernelConversations,
-	kernelConversationGrants,
-} from "@tedix/db/schema/cognitive-runtime";
 import { tedis } from "@tedix/db/schema/tedis";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import {
-	agentSessionEvents,
-	agentSessionRequests,
-} from "@tedix/db/schema/agent-session-requests";
+import { agentSessionRequests } from "@tedix/db/schema/agent-session-requests";
 import { recordAgentSessionEvents } from "@tedix/db/queries/agent-session-requests";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	osWorkspaces,
 	osWorkspaceProjects,
-	osGadgetExecutions,
-	osGadgets,
-	osWorkspaceResources,
 } from "@tedix/db/schema/os-workspaces";
-import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { DEFAULT_ATTENTION_LAYOUT } from "@tedix/api-contract/schemas/attention-layout";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workAgentSessionsContractRouter } from "./work-agent-sessions";
@@ -63,39 +40,9 @@ vi.mock("../../lib/stall-attention", () => ({
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(workAgentSessions));
-	sqlite.exec(schemaDdl(userConfigs));
-	sqlite.exec(schemaDdl(learningInteractionEvents));
-	for (const table of [
-		organizations,
-		projects,
-		learningImprovementProposals,
-		organizationMembers,
-		workItems,
-		workAttempts,
-		workEvents,
-		workInteractions,
-		workInteractionResponses,
-		workInteractionDeliveries,
-		skillRuns,
-		agentSessionEvents,
-		kernelRuntimeRuns,
-		kernelConversations,
-		kernelConversationGrants,
-		tedis,
-		tediObjectives,
-		agentSessionRequests,
-		osWorkspaces,
-		osWorkspaceProjects,
-		osGadgetExecutions,
-		osOutputs,
-		workspaceOutputIndex,
-		osGadgets,
-		osWorkspaceResources,
-	])
-		sqlite.exec(schemaDdl(table));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Tests seed Attempts directly instead of admitting them first.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const queued: unknown[] = [];
 	const facade = createD1Facade(sqlite);
 	const baseContext = {
@@ -237,7 +184,7 @@ describe("workAgentSessions router", () => {
 				.run(id, ORG_ID, key, key);
 		sqlite
 			.prepare(
-				"INSERT INTO work_items (id, org_id, title, project_id, created_at) VALUES (?, ?, 'Repair identity', ?, CURRENT_TIMESTAMP)",
+				"INSERT INTO work_items (id, org_id, title, project_id, created_at, admission_spec_revision) VALUES (?, ?, 'Repair identity', ?, CURRENT_TIMESTAMP, 'test')",
 			)
 			.run(work, ORG_ID, engineering);
 		expect(
@@ -305,6 +252,7 @@ describe("workAgentSessions router", () => {
 		const workItemId = "11111111-1111-4111-8111-111111111111";
 		const brief = "Review the fictional supplier's delivery. ".repeat(2200);
 		await db.insert(workItems).values({
+			admissionSpecRevision: "test",
 			id: workItemId,
 			orgId: ORG_ID,
 			title: "Supplier review",
@@ -498,6 +446,7 @@ it("scopes the embedded view to linked projects and checks workspace visibility"
 			createdAt: new Date().toISOString(),
 		});
 		await db.insert(workItems).values({
+			admissionSpecRevision: "test",
 			id: `item-${id}`,
 			orgId: ORG_ID,
 			title: id,
@@ -805,7 +754,6 @@ describe("Office operational history", () => {
 			ada.recordOperation({ ...first, prompt: "secret" } as never),
 		).rejects.toThrow();
 		expect(JSON.stringify(page)).not.toContain("Waiting");
-		sqlite.close();
 	});
 	it("keeps offline history out of the retained window and never promotes status done to Work completion", async () => {
 		const { ada, sqlite } = fixture();
@@ -820,7 +768,6 @@ describe("Office operational history", () => {
 			.run();
 		page = await ada.listOperations({});
 		expect(page.rows).toEqual([]);
-		sqlite.close();
 	});
 	it("projects only canonical receipt metadata, isolates recipients, and preserves automatic Work closure provenance", async () => {
 		const { ada, grace, db, sqlite } = fixture();
@@ -830,6 +777,7 @@ describe("Office operational history", () => {
 		const responseId = "55555555-5555-4555-8555-555555555555";
 		const attemptId = "66666666-6666-4666-8666-666666666666";
 		await db.insert(workItems).values({
+			admissionSpecRevision: "test",
 			id: workItemId,
 			orgId: ORG_ID,
 			title: "Private test result",
@@ -865,6 +813,16 @@ describe("Office operational history", () => {
 			actorSessionId: null,
 			occurredAt: now,
 		});
+		await db.insert(organizationMembers).values({
+			id: "member-ada",
+			organizationId: ORG_ID,
+			userId: "ada",
+			descopeUserId: "ada-sub",
+			email: "ada@example.test",
+			status: "active",
+		});
+		sqlite.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('agent','${ORG_ID}','agent','Agent','oauth_client','client-1','user','ada');
+			INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('agent-session','${ORG_ID}','agent','${report.sessionKey}','${report.harness}','fixture','fixture','fixture','fixture','explicit','${now}','${now}');`);
 		await db.insert(workInteractions).values({
 			id: requestId,
 			orgId: ORG_ID,
@@ -874,6 +832,8 @@ describe("Office operational history", () => {
 			prompt: "secret-prompt",
 			creatorType: "external_agent",
 			creatorId: "agent",
+			creatorSessionId: "agent-session",
+			creatorExternalSessionKey: report.sessionKey,
 			targetType: "user",
 			targetId: "ada",
 			createdAt: now,
@@ -883,7 +843,7 @@ describe("Office operational history", () => {
 			id: responseId,
 			orgId: ORG_ID,
 			interactionId: requestId,
-			resolvedRequestVersion: 1,
+			resolvedRequestVersion: 2,
 			resolutionFence: "fence",
 			responderType: "user",
 			responderId: "ada",
@@ -958,6 +918,5 @@ describe("Office operational history", () => {
 		await expect(
 			ada.recordOperation({ ...supervisor, responseId: crypto.randomUUID() }),
 		).rejects.toThrow();
-		sqlite.close();
 	});
 });

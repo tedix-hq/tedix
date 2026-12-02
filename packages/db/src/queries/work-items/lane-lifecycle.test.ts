@@ -1,27 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
-import {
-	workAttemptOutcomes,
-	workAttempts,
-	workEvents,
-	workItems,
-} from "../../schema/work-items";
-import {
-	workInteractions,
-	workResourceReservations,
-	workBudgetReservations,
-} from "../../schema/work-factory";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { workAttempts, workItems } from "../../schema/work-items";
+import { workInteractions } from "../../schema/work-factory";
 import { externalAgentPrincipals } from "../../schema/external-agent-identity";
-import { platformCronCheckpoints } from "../../schema/platform-cron-executions";
 import {
 	recordStaleLanes,
 	notifyStoppedLanes,
 	readLaneState,
 } from "./lane-lifecycle";
-import { tedis } from "../../schema/tedis";
 import { agentSessionRequests } from "../../schema/agent-session-requests";
 import { sweepElapsedWorkAttempts } from "./attempts";
 import { workAttemptLimitAvailable } from "./attempt-limit";
@@ -30,26 +18,15 @@ const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";
 const expiry = "2026-10-17T12:05:00.000Z";
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			workItems,
-			workAttempts,
-			workAttemptOutcomes,
-			workEvents,
-			workInteractions,
-			externalAgentPrincipals,
-			agentSessionRequests,
-			tedis,
-			workResourceReservations,
-			workBudgetReservations,
-			platformCronCheckpoints,
-		),
-	);
-	sqlite.exec(
-		"DROP INDEX uniq_work_attempt_active; CREATE UNIQUE INDEX uniq_work_attempt_active ON work_attempts(org_id,work_item_id) WHERE runtime_state IN ('queued','running','waiting','retrying')",
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seeds write and move Attempts and asks directly; admission, sessions and
+	// ask resolution are outside this suite.
+	for (const trigger of [
+		"work_attempt_admission_insert_guard",
+		"work_attempt_admission_update_guard",
+		"work_interaction_update_guard",
+	])
+		sqlite.exec(`DROP TRIGGER ${trigger}`);
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	await db.insert(workItems).values({
 		id: "item",
@@ -59,6 +36,7 @@ async function fixture() {
 		executorType: "external_agent",
 		dispatchState: "ready",
 		projectId: "project",
+		admissionSpecRevision: "test",
 		createdAt: start,
 	});
 	await db.insert(externalAgentPrincipals).values({
@@ -164,6 +142,7 @@ describe("server lane lifecycle", () => {
 				workItemId: "item",
 				executorType: "external_agent",
 				executorId: "agent",
+				executorSessionId: "session",
 				attemptNumber,
 				startedAt: start,
 				heartbeatAt: start,
@@ -232,6 +211,9 @@ describe("server lane lifecycle", () => {
 
 it("derives lane state from canonical time, asks and the owner's ledger", async () => {
 	const { db, sqlite } = await fixture();
+	sqlite.exec(
+		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member','org-example','subject','user-example','user@example.test','active')",
+	);
 	expect(await readLaneState(db, "other-org", "attempt", start)).toBeNull();
 	expect(await readLaneState(db, "org-example", "attempt", start)).toBe(
 		"ready",

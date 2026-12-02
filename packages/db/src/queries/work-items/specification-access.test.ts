@@ -1,16 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { workEvents } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createWorkItem } from "./crud";
 import { isWorkItemCreator } from "./specification-access";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(canonicalWorkFactoryDdl() + schemaDdl(workEvents));
+	const sqlite = createMigratedSqlite();
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES('org','Org','org')",
 	);

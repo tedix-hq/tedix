@@ -1,19 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { projects } from "@tedix/db/schema/projects";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { workInteractions } from "@tedix/db/schema/work-factory";
-import { workItems, workEvents } from "@tedix/db/schema/work-items";
-import { agentSessionRequests } from "@tedix/db/schema/agent-session-requests";
 import { recordAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import { recordRequestFiling } from "@tedix/db/queries/request-filings";
 import { upsertUserConfig } from "@tedix/db/queries/user-configs";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { materializeFilingReviews } from "./decision-filing-reviews";
 
 const owner = {
@@ -24,22 +18,7 @@ const projectId = "00000000-0000-4000-8000-000000000002";
 const now = "2026-10-17T00:00:00.000Z";
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			projects,
-			tediObjectives,
-			organizationMembers,
-			userConfigs,
-			learningInteractionEvents,
-			workInteractions,
-			workItems,
-			workEvents,
-			agentSessionRequests,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	await db.insert(projects).values({
 		id: projectId,

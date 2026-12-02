@@ -1,13 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
-import { projects } from "@tedix/db/schema/projects";
-import { organizations } from "@tedix/db/schema/organizations";
-import { workItems } from "@tedix/db/schema/work-items";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	recallDispatchBrief,
@@ -27,16 +21,7 @@ const org = "11111111-1111-4111-8111-111111111111";
 const project = "22222222-2222-4222-8222-222222222222";
 const lesson = "33333333-3333-4333-8333-333333333333";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	for (const table of [
-		organizations,
-		memoryFacts,
-		projects,
-		workItems,
-		learningInteractionEvents,
-	])
-		sqlite.exec(schemaDdl(table));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
 			"INSERT INTO projects (id,org_id,key,name,created_at) VALUES (?,?,?,?,?)",

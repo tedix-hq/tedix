@@ -1,6 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq, sql } from "drizzle-orm";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import {
 	kernelRuntimeRuns,
@@ -10,7 +9,7 @@ import {
 import { workItems, workAttempts } from "../schema/work-items";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	beginApprovedHomeDelegationResumeDispatch,
 	recordApprovedHomeDelegationResumeDispatch,
@@ -27,18 +26,9 @@ import {
 } from "./kernel-runtime-runs";
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	for (const table of [
-		kernelRuntimeRuns,
-		kernelRuntimeEvents,
-		workItems,
-		workAttempts,
-		chatDispatchIdempotency,
-		runtimeSubmissions,
-	])
-		sqlite.exec(schemaDdl(table));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seeds write historical Attempts directly; admission is not under test here.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
 	const expectedMetadata = {
 		homeDelegation: {

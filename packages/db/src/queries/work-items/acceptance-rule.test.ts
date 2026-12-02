@@ -1,14 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	workAttempts,
-	workEvents,
-	workItemComments,
-	workItems,
-} from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	acceptWorkItem,
 	listWorkItemsPage,
@@ -16,13 +9,11 @@ import {
 } from "./crud";
 
 function seeded(rows: Array<[string, string | null, string | null]>) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(workItems, workEvents, workAttempts, workItemComments));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	for (const [id, projectId, ownerId] of rows)
 		sqlite
 			.prepare(
-				"INSERT INTO work_items(id,org_id,title,created_at,project_id,accountable_owner_type,accountable_owner_id) VALUES(?,?,?,?,?,?,?)",
+				"INSERT INTO work_items(id,org_id,title,created_at,project_id,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES(?,?,?,?,?,?,?,'test')",
 			)
 			.run(
 				id,
@@ -78,11 +69,10 @@ it("refuses to accept a proposal without a project, a done-when or an owner", as
 		routingRisk: "medium",
 		labelReason: expect.stringMatching(/^[^\n]+$/),
 	});
-	sqlite.close();
 });
 
 it("lets Home start its own delegation task without a project only when it says so, and never without an owner", async () => {
-	const { sqlite, db } = seeded([
+	const { db } = seeded([
 		["wrapper", null, "fictional-tedi"],
 		["ownerless", null, null],
 	]);
@@ -95,7 +85,6 @@ it("lets Home start its own delegation task without a project only when it says 
 	await expect(accept(db, "ownerless", "Settled", true)).rejects.toThrow(
 		/Missing: an accountable owner\./,
 	);
-	sqlite.close();
 });
 
 it("lists tasks Home started without a project until one is chosen", async () => {
@@ -137,5 +126,4 @@ it("lists tasks Home started without a project until one is chosen", async () =>
 		specificationUpdateId: expect.any(String),
 	});
 	expect(await waiting()).toEqual([]);
-	sqlite.close();
 });

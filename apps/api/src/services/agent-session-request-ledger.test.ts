@@ -19,8 +19,6 @@ import {
 	recordAgentSessionEvents,
 } from "@tedix/db/queries/agent-session-requests";
 import { settleRequestsWithCompletedWork } from "./agent-session-request-completion";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
@@ -28,23 +26,14 @@ import {
 	listAgentSessionRequests,
 } from "@tedix/db/queries/agent-session-requests";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import {
-	osWorkspaces,
-	osWorkspaceProjects,
-} from "@tedix/db/schema/os-workspaces";
-import { workEvents, workItems } from "@tedix/db/schema/work-items";
-import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
+import { workItems } from "@tedix/db/schema/work-items";
 import { projects } from "@tedix/db/schema/projects";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import { workInteractions } from "@tedix/db/schema/work-factory";
 import {
 	agentSessionEvents,
 	agentSessionRequests,
 } from "@tedix/db/schema/agent-session-requests";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
@@ -621,24 +610,7 @@ it.each([
 );
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(organizations));
-	sqlite.exec(schemaDdl(agentSessionRequests));
-	sqlite.exec(schemaDdl(agentSessionEvents));
-	sqlite.exec(schemaDdl(workInteractions));
-	sqlite.exec(schemaDdl(projects));
-	sqlite.exec(schemaDdl(userConfigs));
-	sqlite.exec(schemaDdl(tediObjectives));
-	for (const table of [
-		learningInteractionEvents,
-		osWorkspaces,
-		osWorkspaceProjects,
-		workItems,
-		workEvents,
-		workAgentSessions,
-	])
-		sqlite.exec(schemaDdl(table));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	return createDbQueryClient(createD1Facade(sqlite));
 }
 
@@ -2527,6 +2499,7 @@ it("settles only this session's requests with completed Work explicitly linked i
 			title: "Fictional delivered result",
 			disposition: "completed",
 			projectId: "project-orchid",
+			admissionSpecRevision: "test",
 			createdAt: T0,
 		},
 		{
@@ -2535,6 +2508,7 @@ it("settles only this session's requests with completed Work explicitly linked i
 			title: "Fictional unfinished result",
 			disposition: "accepted",
 			projectId: "project-orchid",
+			admissionSpecRevision: "test",
 			createdAt: T0,
 		},
 		{
@@ -2543,6 +2517,7 @@ it("settles only this session's requests with completed Work explicitly linked i
 			title: "Another organization",
 			disposition: "completed",
 			projectId: "project-orchid",
+			admissionSpecRevision: "test",
 			createdAt: T0,
 		},
 	]);
@@ -2719,6 +2694,7 @@ describe("deterministic ledger inference skips", () => {
 			title: "Fictional delivered result",
 			disposition: "completed",
 			projectId: "project-orchid",
+			admissionSpecRevision: "test",
 			createdAt: T0,
 		});
 		await db.insert(agentSessionRequests).values({

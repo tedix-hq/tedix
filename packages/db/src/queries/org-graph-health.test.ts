@@ -1,17 +1,14 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
-import { canonicalWorkFactoryDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { getOrgGraphHealth } from "./org-graph-health";
 
 const NOW = "2026-08-20T12:00:00.000Z";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(canonicalWorkFactoryDdl());
 	// Graph-health deliberately exercises orphan and cross-scope detection, so
 	// fixtures must be able to represent coherence defects that normal writes reject.
-	sqlite.exec("PRAGMA foreign_keys = OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const seed = (
 		id: string,
 		disposition = "accepted",
@@ -21,7 +18,7 @@ function fixture() {
 	) =>
 		sqlite
 			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,project_id,accountable_owner_type,accountable_owner_id,created_at,accepted_at) VALUES(?,?,?,?,?,'tedi',?,?,?)",
+				"INSERT INTO work_items(id,org_id,title,disposition,project_id,accountable_owner_type,accountable_owner_id,created_at,accepted_at,admission_spec_revision) VALUES(?,?,?,?,?,'tedi',?,?,?,'test')",
 			)
 			.run(
 				id,

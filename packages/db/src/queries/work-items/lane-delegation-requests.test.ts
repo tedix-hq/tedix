@@ -1,17 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	workInteractionCardRevisions,
-	workInteractionResponses,
-	workInteractions,
-} from "../../schema/work-factory";
-import { organizationMembers } from "../../schema/organization-members";
-import { externalAgentPrincipals } from "../../schema/external-agent-identity";
-import { tedis } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
-import { deployedWorkInteractionGuards } from "../../test/work-interaction-guards";
-import { canonicalWorkFactoryDdl, schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	retireStaleLaneDelegationRequests,
 	settleLaneDelegationRequests,
@@ -20,15 +10,17 @@ import {
 const NOW = "2026-11-06T12:00:00.000Z";
 
 function fixture(answered = false) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		`${canonicalWorkFactoryDdl()}\n${schemaDdl(workInteractions, workInteractionResponses, workInteractionCardRevisions, organizationMembers, tedis, externalAgentPrincipals)}`,
-	);
+	const sqlite = createMigratedSqlite();
 	sqlite.exec(
 		"INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org')",
 	);
+	const member = sqlite.prepare(
+		"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status) VALUES (?,'org',?,?,?,'member','active')",
+	);
+	for (const user of ["owner", "op-a", "op-b", "op-c"])
+		member.run(`member-${user}`, user, `${user}-sub`, `${user}@example.test`);
 	const work = sqlite.prepare(
-		"INSERT INTO work_items (id,org_id,title,disposition,version,metadata,created_at) VALUES (?,'org',?,?,?,?,?)",
+		"INSERT INTO work_items (id,org_id,title,disposition,version,metadata,created_at,admission_spec_revision) VALUES (?,'org',?,?,?,?,?,'test')",
 	);
 	work.run("work", "Fictional task", "accepted", 3, "{}", NOW);
 	work.run("done", "Finished task", "completed", 2, "{}", NOW);
@@ -127,10 +119,8 @@ function fixture(answered = false) {
 	);
 	if (answered)
 		sqlite.exec(
-			"UPDATE work_interactions SET status='resolved', resolved_at='2026-11-06T11:30:00.000Z' WHERE id='current'",
+			"INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES ('answer','org','current',2,'answer','user','owner','Yes','answer',1,'{}','2026-11-06T11:30:00.000Z')",
 		);
-	for (const guard of deployedWorkInteractionGuards("update"))
-		sqlite.exec(guard);
 	const status = (id: string) =>
 		(
 			sqlite

@@ -1,9 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { organizations } from "@tedix/db/schema/organizations";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import {
@@ -35,20 +33,7 @@ const WORK = "00000000-0000-4000-8000-0000000000bb";
 const NOW = new Date("2026-10-22T07:20:00.000Z");
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			decisionEdges,
-			externalAgentPrincipals,
-			externalAgentSessions,
-			learningInteractionEvents,
-			workItems,
-			workInteractions,
-		),
-	);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare("INSERT INTO organizations(id,name,slug) VALUES (?,?,?)")
 		.run(ORG, "Harbor", "harbor");
@@ -75,6 +60,7 @@ async function seed(f: ReturnType<typeof fixture>) {
 		id: WORK,
 		orgId: ORG,
 		title: "Fictional release train",
+		admissionSpecRevision: "test",
 		createdAt: NOW.toISOString(),
 	});
 }
@@ -154,7 +140,6 @@ describe("agent decision journal", () => {
 			"evidence:commit:abc1234def",
 		]);
 		expect(edges.every((edge) => edge.fromId === first.decisionId)).toBe(true);
-		f.sqlite.close();
 	});
 
 	it("flags decisions that need a person without granting anything and links a superseded one", async () => {
@@ -192,7 +177,6 @@ describe("agent decision journal", () => {
 			{ fromId: result.decisionId, toId: prior.decisionId },
 		);
 		expect(await f.db.select().from(workInteractions)).toHaveLength(0);
-		f.sqlite.close();
 	});
 
 	it("rejects unknown Work, foreign earlier decisions and far backdates", async () => {
@@ -224,7 +208,6 @@ describe("agent decision journal", () => {
 				NOW,
 			),
 		).rejects.toThrow(/last 30 days/);
-		f.sqlite.close();
 	});
 
 	it("rate-limits one Agent-Session per hour by the organization's config", async () => {
@@ -263,7 +246,6 @@ describe("agent decision journal", () => {
 			}),
 			now,
 		);
-		f.sqlite.close();
 	});
 
 	it("records a person's undo as a correction and an agent-mistake signal", async () => {
@@ -321,7 +303,6 @@ describe("agent decision journal", () => {
 				NOW,
 			),
 		).rejects.toThrow(/not found/);
-		f.sqlite.close();
 	});
 
 	it("puts the viewer's own agents' decisions in their Feed", async () => {
@@ -341,7 +322,6 @@ describe("agent decision journal", () => {
 			user: { sub: "someone-else" },
 		} as unknown as BaseContext;
 		expect(await agentDecisionFeed(other, ORG, NOW)).toEqual([]);
-		f.sqlite.close();
 	});
 
 	it("shows an external agent the decisions its principal's sessions recorded", async () => {
@@ -383,7 +363,6 @@ describe("agent decision journal", () => {
 			expect.stringContaining("agent-decision"),
 		]);
 		expect(items[0]?.sentence).toContain("Decided by Lead");
-		f.sqlite.close();
 	});
 
 	it("attributes an external agent's recording to its represented owner", async () => {
@@ -416,7 +395,6 @@ describe("agent decision journal", () => {
 			actorType: "user",
 			actorId: "river",
 		});
-		f.sqlite.close();
 	});
 
 	it("creates one morning review card per person and day, only when something needs a look", async () => {
@@ -484,6 +462,5 @@ describe("agent decision journal", () => {
 		expect(prompt.split("\n\n")[0]!.split(/\s+/).length).toBeLessThanOrEqual(
 			60,
 		);
-		f.sqlite.close();
 	});
 });

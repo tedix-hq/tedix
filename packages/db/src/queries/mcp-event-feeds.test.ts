@@ -3,17 +3,10 @@
  * transition becomes exactly one `work.item.state_changed` row, cursors resume
  * after the last row, and no read crosses an organization boundary.
  */
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { skillRuns } from "../schema/cognitive";
-import {
-	workInteractionResponses,
-	workInteractions,
-} from "../schema/work-factory";
-import { workEvents } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	getLatestFailedSkillRunPosition,
 	listFailedSkillRunEvents,
@@ -50,21 +43,11 @@ const NOW = "2026-10-15T12:00:00.000Z";
 const actor = { type: "user" as const, id: "user-1" };
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(canonicalWorkFactoryDdl());
-	sqlite.exec(
-		schemaDdl(
-			workEvents,
-			skillRuns,
-			workInteractions,
-			workInteractionResponses,
-		),
-	);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const seedItem = (id: string, org: string) =>
 		sqlite
 			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,work_kind,created_at,work_class,project_id,accountable_owner_type,accountable_owner_id) VALUES(?,?,?,'proposed','coding',?,'maintenance','project-1','user','user-1')",
+				"INSERT INTO work_items(id,org_id,title,disposition,work_kind,created_at,work_class,project_id,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES(?,?,?,'proposed','coding',?,'maintenance','project-1','user','user-1','test')",
 			)
 			.run(id, org, id, NOW);
 	return { sqlite, db: createDbClient(createD1Facade(sqlite)), seedItem };
@@ -194,6 +177,8 @@ describe("work.item.state_changed ledger feed", () => {
 describe("work.approval.requested ledger feed", () => {
 	it("pages ascending by keyset, omits bodies and isolates orgs", async () => {
 		const { sqlite, db } = fixture();
+		// Seed ledger rows directly; the feed read is under test, not write guards.
+		sqlite.exec("DROP TRIGGER work_approval_proposal_insert_guard");
 		const insert = sqlite.prepare(
 			"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at) VALUES(?,?,?,1,'admission','admission',?,'tedi','tedi-1','user','user-1','pending','secret rationale','2026-10-16T00:00:00.000Z',?)",
 		);
@@ -340,6 +325,8 @@ describe("work.interaction.requested ledger feed", () => {
 	it("pages timestamp ties, filters, isolates orgs and omits private content", async () => {
 		const { sqlite, db } = fixture();
 		expect(await getLatestWorkInteractionPosition(db, ORG_A)).toBeNull();
+		// Seed ledger rows directly; the feed read is under test, not write guards.
+		sqlite.exec("DROP TRIGGER work_interaction_insert_guard");
 		const insert = sqlite.prepare(
 			"INSERT INTO work_interactions(id,org_id,work_item_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,due_at,metadata,created_at) VALUES(?,?,?,?,?,'secret subject','secret prompt','system','system',?,?,NULL,'{\"private\":\"secret\"}',?)",
 		);
@@ -438,6 +425,10 @@ describe("work.interaction.responded ledger feed", () => {
 		expect(
 			await getLatestWorkInteractionResponsePosition(db, ORG_A),
 		).toBeNull();
+		// Seed ledger rows directly, including a broken cross-org parent; the feed
+		// read is under test, not write guards.
+		sqlite.exec(`DROP TRIGGER work_interaction_insert_guard;
+			DROP TRIGGER work_interaction_response_insert_guard;`);
 		const parent = sqlite.prepare(
 			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at) VALUES(?,?,?,'question','secret','secret','user','u',?)",
 		);

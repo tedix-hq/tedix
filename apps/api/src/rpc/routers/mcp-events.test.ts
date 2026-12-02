@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -6,20 +5,15 @@ import { setConnectionConsumerGrants } from "@tedix/db/queries/organizations";
 import { mcpEventSubscriptions } from "@tedix/db/schema/mcp-event-subscriptions";
 import { upsertMcpEventSubscription } from "@tedix/db/queries/mcp-event-subscriptions";
 import { RecordMcpEventWebhookDeliveryInputSchema } from "@tedix/api-contract/schemas/mcp-events";
-import { workEvents } from "@tedix/db/schema/work-items";
 import { workInteractions } from "@tedix/db/schema/work-factory";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { mcpEventsContractRouter } from "./mcp-events";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(workEvents, workInteractions, organizationMembers));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbClient(createD1Facade(sqlite));
 	const client = () =>
 		createRouterClient(mcpEventsContractRouter, {
@@ -114,14 +108,24 @@ it("delivers lane requests only to a fresh active canonical recipient", async ()
 	await expect(
 		client().pollWorkInteractionRequests(input),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	await db.insert(organizationMembers).values({
-		id: "membership",
-		organizationId: "org-maple",
-		descopeUserId: "member-robin",
-		userId: "user-robin",
-		email: "robin@example.invalid",
-		status: "active",
-	});
+	await db.insert(organizationMembers).values([
+		{
+			id: "membership",
+			organizationId: "org-maple",
+			descopeUserId: "member-robin",
+			userId: "user-robin",
+			email: "robin@example.invalid",
+			status: "active",
+		},
+		{
+			id: "another-membership",
+			organizationId: "org-maple",
+			descopeUserId: "member-another",
+			userId: "another-user",
+			email: "another@example.invalid",
+			status: "active",
+		},
+	]);
 	for (const [id, targetId] of [
 		["own", "user-robin"],
 		["other", "another-user"],
@@ -174,9 +178,7 @@ it("publishes server stale and expiry notices without requiring a human identity
 
 describe("MCP webhook result fencing over RPC", () => {
 	it("returns the claim token and rejects results superseded by renewal", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(schemaDdl(mcpEventSubscriptions));
+		const sqlite = createMigratedSqlite();
 		const db = createDbClient(createD1Facade(sqlite));
 		const client = createRouterClient(mcpEventsContractRouter, {
 			context: {
@@ -261,7 +263,6 @@ describe("MCP webhook result fencing over RPC", () => {
 describe("MCP upstream provider events", () => {
 	function upstreamFixture(userSub = "member-robin") {
 		const sqlite = createMigratedSqlite();
-		onTestFinished(() => sqlite.close());
 		sqlite.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES('org-maple','Maple','maple')",
 		);

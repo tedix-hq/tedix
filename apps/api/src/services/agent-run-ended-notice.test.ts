@@ -1,8 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { workAttempts } from "@tedix/db/schema/work-items";
 import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import type { BaseContext } from "../rpc/orpc";
@@ -13,9 +12,7 @@ import {
 } from "./agent-run-ended-notice";
 
 const workItemId = "11111111-1111-4111-8111-111111111111";
-const databases: DatabaseSync[] = [];
 afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
 	vi.restoreAllMocks();
 });
 
@@ -31,10 +28,9 @@ async function fixture({
 	steward = true,
 	summary = "Changed the label.\nTests pass." as string | null,
 } = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(canonicalWorkFactoryDdl());
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// The notice reads finished Attempts; admission is not under test.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES('org','Org','org')",
 	);
@@ -56,6 +52,9 @@ async function fixture({
 			workItemId,
 			executorType,
 			executorId: "codex",
+			...(executorType === "external_agent"
+				? { executorSessionId: "session-1", externalSessionKey: "codex:1" }
+				: {}),
 			attemptNumber: 1,
 			runtimeState: outcome === "succeeded" ? "finished" : "failed",
 			outcome,

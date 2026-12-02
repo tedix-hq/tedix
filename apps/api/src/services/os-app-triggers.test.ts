@@ -1,9 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	osWorkspaces,
 	osGadgets,
@@ -12,7 +11,6 @@ import {
 	osGadgetCodeBlobs,
 	osGadgetExecutions,
 	osWorkspaceResources,
-	osConnectionSubscriptions,
 	osConnectionDeliveries,
 } from "@tedix/db/schema/os-workspaces";
 import { organizations } from "@tedix/db/schema/organizations";
@@ -22,11 +20,6 @@ import { createConnectionSubscription } from "@tedix/db/queries/os-workspaces/co
 import { dispatchConnectionEvents } from "./os-connection-events";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { skillRuns } from "@tedix/db/schema/cognitive";
-import {
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
 import {
 	mintWorkspaceAppSession,
 	verifyWorkspaceAppSession,
@@ -86,31 +79,7 @@ async function fixture(
 		connectionGrant?: boolean;
 	} = {},
 ) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			osWorkspaces,
-			osGadgets,
-			osGadgetRevisions,
-			osGadgetCode,
-			osGadgetCodeBlobs,
-			osGadgetExecutions,
-			osWorkspaceResources,
-			osConnectionSubscriptions,
-			osConnectionDeliveries,
-			connectionInstances,
-			workItems,
-			workEvents,
-			organizations,
-			organizationMembers,
-			skillRuns,
-			osWorkspaceAccessEdges,
-			osWorkspaceCollaborators,
-			osWorkspaceShareLinks,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade);
 	await db

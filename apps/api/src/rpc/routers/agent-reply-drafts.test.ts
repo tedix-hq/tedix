@@ -20,44 +20,19 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
  * autoSend guardrails, and acceptance is measured from cited responses.
  */
 
-import { organizations } from "@tedix/db/schema/organizations";
 import { forgetTedisDeniedUnifiedGatewayScope } from "../../lib/tedi-aih-client-sync";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { createDbClient } from "@tedix/db/client";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import {
-	competencyObservations,
-	entrustableActivities,
-	tediRoleAssignments,
-} from "@tedix/db/schema/earned-delegation";
-import { skillEntries } from "@tedix/db/schema/cognitive";
-import { chatDispatchIdempotency } from "@tedix/db/schema/cognitive-runtime";
-import { policyPacks, runtimeProfiles } from "@tedix/db/schema/control-plane";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { apps } from "@tedix/db/schema/apps";
-import { tedis } from "@tedix/db/schema/tedis";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
-import {
-	workInteractionAttention,
-	workInteractionDeliveries,
-	workInteractionReplyDrafts,
-	workInteractionResponses,
-	workInteractions,
-} from "@tedix/db/schema/work-factory";
-import { workEvents, workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
@@ -134,34 +109,7 @@ const uuid = () =>
 	`00000000-0000-4000-8000-${(++nextId).toString(16).padStart(12, "0")}`;
 
 function fixture(options: { waitUntil?: boolean } = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			memoryFacts,
-			learningInteractionEvents,
-			userConfigs,
-			workItems,
-			workEvents,
-			workInteractions,
-			workInteractionResponses,
-			workInteractionAttention,
-			workInteractionDeliveries,
-			workInteractionReplyDrafts,
-			workAgentSessions,
-			organizationMembers,
-			tedis,
-			apps,
-			chatDispatchIdempotency,
-			skillEntries,
-			runtimeProfiles,
-			policyPacks,
-			entrustableActivities,
-			competencyObservations,
-			tediRoleAssignments,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare("INSERT INTO organizations (id,name,slug) VALUES (?,?,?)")
 		.run(ORG_ID, "Fictional Harbor", "fictional-harbor");
@@ -178,7 +126,7 @@ function fixture(options: { waitUntil?: boolean } = {}) {
 		);
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,?,?,?)",
+			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
 		)
 		.run(WORK_ITEM_ID, ORG_ID, "Ship drafts", "2026-08-21T00:00:00.000Z");
 	const insertMember = sqlite.prepare(`INSERT INTO organization_members
@@ -292,7 +240,7 @@ function fixture(options: { waitUntil?: boolean } = {}) {
 				ORG_ID,
 				WORK_ITEM_ID,
 				overrides.projectId ?? null,
-				overrides.status ?? "open",
+				"open",
 				"Should I ship the migration?",
 				overrides.prompt ?? "Tests pass. Commit and push now?",
 				overrides.targetType ?? "user",
@@ -300,6 +248,20 @@ function fixture(options: { waitUntil?: boolean } = {}) {
 				overrides.createdAt ?? "2026-08-21T00:00:00.000Z",
 				JSON.stringify(metadata),
 			);
+		if (overrides.status === "resolved")
+			// The response receipt resolves the question, as in D1.
+			sqlite
+				.prepare(
+					"INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES (?,?,?,2,'fence',?,?,'Done','answer',1,?)",
+				)
+				.run(
+					uuid(),
+					ORG_ID,
+					id,
+					overrides.targetType ?? "user",
+					overrides.targetId ?? "target-id",
+					overrides.createdAt ?? "2026-08-21T00:00:00.000Z",
+				);
 		return id;
 	}
 
@@ -538,13 +500,6 @@ describe("requestReplyDraft FYI acknowledgement", () => {
 			todaySince: "2000-01-01T00:00:00.000Z",
 		});
 		expect(tedis).toEqual([]);
-		// In D1 the response-apply trigger resolves the question on insert; the
-		// table-only fixture has no triggers, so apply its effect by hand.
-		f.sqlite
-			.prepare(
-				"UPDATE work_interactions SET status='resolved', resolved_at=?, version=version+1 WHERE id=?",
-			)
-			.run("2026-08-21T00:01:00.000Z", requestId);
 		// A repeat request finds the question closed.
 		await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
 			status: "ineligible",
@@ -594,7 +549,7 @@ describe("requestReplyDraft board context", () => {
 		const f = fixture();
 		await f.configure();
 		const insertItem = f.sqlite.prepare(
-			"INSERT INTO work_items (id,org_id,project_id,title,disposition,priority_level,created_at) VALUES (?,?,?,?,?,?,?)",
+			"INSERT INTO work_items (id,org_id,project_id,title,disposition,priority_level,created_at,admission_spec_revision) VALUES (?,?,?,?,?,?,?,'test')",
 		);
 		for (let index = 0; index < 12; index++) {
 			insertItem.run(
@@ -1618,9 +1573,6 @@ describe("requestReplyDraft examples", () => {
 				JSON.stringify({ ...cited, ...metadata }),
 				new Date().toISOString(),
 			);
-		f.sqlite
-			.prepare("UPDATE work_interactions SET status='resolved' WHERE id=?")
-			.run(requestId);
 		return requestId;
 	}
 
@@ -1778,7 +1730,7 @@ describe("turn attention", () => {
 				{ id: update, status: "expired", version: 2 },
 				{ id: waiting, status: "expired", version: 2 },
 				{ id: ask, status: "open", version: 1 },
-				{ id: answered, status: "resolved", version: 1 },
+				{ id: answered, status: "resolved", version: 2 },
 			].sort((a, b) => a.id.localeCompare(b.id)),
 		);
 	});
@@ -1806,11 +1758,7 @@ describe("wrong-turn steering", () => {
 		metadata: Record<string, unknown>,
 		minute: number,
 	) {
-		const id = f.question(metadata, { createdAt: at(minute) });
-		f.sqlite
-			.prepare("UPDATE work_interactions SET prompt=? WHERE id=?")
-			.run(prompt, id);
-		return id;
+		return f.question(metadata, { createdAt: at(minute), prompt });
 	}
 	const steerReply = {
 		body: "Pull requests are disabled here: commit and push to main with bun run push instead.",

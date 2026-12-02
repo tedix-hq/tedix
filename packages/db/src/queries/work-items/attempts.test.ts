@@ -3,8 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
-import { schemaDdl } from "../../test/schema-ddl";
-import { workAttempts } from "../../schema/work-items";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	buildWorkAttemptSettlementMetadata,
 	listLatestWorkAttemptSummaries,
@@ -519,9 +518,9 @@ describe("server-reserved candidate publication CAS", () => {
 
 describe("latest Attempt seek plan", () => {
 	it("seeks one latest id per requested Work and fetches only those primary keys across chunks", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl({ expressionIndexes: true }, workAttempts));
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		// Seed settled Attempts directly; admission is outside this suite.
+		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 		const insert = sqlite.prepare(`INSERT INTO work_attempts
 			(id, admission_id, work_item_id, org_id, executor_type, executor_id, runtime_state,
 			attempt_number, started_at, heartbeat_at, metadata, finished_at, outcome)
@@ -579,6 +578,5 @@ describe("latest Attempt seek plan", () => {
 			expect(plan).not.toContain("SCAN work_attempts");
 			expect(plan).not.toContain("TEMP B-TREE");
 		}
-		sqlite.close();
 	});
 });

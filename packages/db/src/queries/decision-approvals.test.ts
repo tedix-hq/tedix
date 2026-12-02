@@ -1,16 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { tediApprovalRequests } from "../schema/approvals";
-import {
-	decisionExposures,
-	decisionOutcomeLabels,
-} from "../schema/learning-feedback";
-import {
-	workApprovalProposals,
-	workApprovalDecisions,
-} from "../schema/work-factory";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createD1Facade } from "../test/d1-facade";
 import {
 	listUnlabelledDecisionApprovals,
@@ -18,17 +8,7 @@ import {
 } from "./decision-learning";
 
 it("looks up exposures by tenant, actor and card for each resolved approval", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			tediApprovalRequests,
-			decisionExposures,
-			decisionOutcomeLabels,
-			workApprovalProposals,
-			workApprovalDecisions,
-		),
-	);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const now = "2026-10-21T12:00:00.000Z";
 	const earlier = "2026-10-21T10:00:00.000Z";
 	const expiry = "2026-11-21T12:00:00.000Z";
@@ -169,5 +149,4 @@ it("looks up exposures by tenant, actor and card for each resolved approval", as
 		expiresAt: expiry,
 	});
 	expect(await listUnlabelledDecisionApprovals(db, now)).toEqual([]);
-	sqlite.close();
 });

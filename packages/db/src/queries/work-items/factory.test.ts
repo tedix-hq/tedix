@@ -1,32 +1,12 @@
 import { proposeWorkApproval, decideWorkApproval } from "./approvals";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import type { NativeStewardCloseoutFence } from "./crud";
-import { organizationMembers } from "../../schema/organization-members";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { installCoreChangeSink } from "../../core-store/work-change";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
-import {
-	osApprovalPolicyRevisions,
-	osApprovalRules,
-	runtimeApprovalPolicyDecisions,
-} from "../../schema/os-approval-rules";
-import { organizations } from "../../schema/organizations";
-import {
-	workAttemptOutcomes,
-	workAttemptSteps,
-	workAttemptMessages,
-} from "../../schema/work-items";
-import {
-	workInteractions,
-	workInteractionResponses,
-	workCases,
-} from "../../schema/work-factory";
-import { projects } from "../../schema/projects";
-import { policyPacks } from "../../schema/control-plane";
-import { tedis } from "../../schema/tedis";
+import { workInteractions } from "../../schema/work-factory";
 import {
 	heartbeatWorkItemAttempt,
 	settleWorkItemAttempt,
@@ -53,90 +33,18 @@ const CONTRACT = JSON.stringify({
 	doneLooksLike: "Done when the named outcome is delivered",
 });
 
-const DDL = `
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
- disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other', risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,
- required_capabilities TEXT NOT NULL DEFAULT '[]', required_authorities TEXT NOT NULL DEFAULT '[]', admission_spec_revision TEXT NOT NULL DEFAULT 'test-revision',
- priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL DEFAULT 'normal', accountable_owner_type TEXT, accountable_owner_id TEXT, steward_type TEXT, steward_id TEXT, reviewer_type TEXT, reviewer_id TEXT, reviewer_lease_expires_at TEXT,
- objective_id TEXT, work_class TEXT, purpose_exception_expires_at TEXT, project_id TEXT, parent_work_item_id TEXT, executor_type TEXT, executor_id TEXT, dispatch_state TEXT, delegation_depth INTEGER, max_attempts INTEGER, root_work_item_id TEXT, root_goal TEXT, budget_share_micros INTEGER, source_session_key TEXT, source_intent_id TEXT, due_date TEXT, deadline TEXT, start_at TEXT, duration_days INTEGER,
- provenance TEXT DEFAULT '{}',
- repository_observer INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.repositoryObserver') END) VIRTUAL,
- report TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.report') END) VIRTUAL,
- observer_woken_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.observerWokenAt') END) VIRTUAL,
- metadata_executor TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.executor') END) VIRTUAL,
- metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
- delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
- metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT, completed_at TEXT, cancelled_at TEXT, landed_at TEXT, version INTEGER NOT NULL DEFAULT 1, UNIQUE (org_id, id)
-);
-CREATE TABLE work_item_relations (
-	id TEXT PRIMARY KEY, org_id TEXT NOT NULL, from_work_item_id TEXT NOT NULL,
-	to_work_item_id TEXT NOT NULL, relation_type TEXT NOT NULL, metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL
-);
-CREATE TABLE work_attempts (
-	id TEXT PRIMARY KEY, admission_id TEXT, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL, executor_type TEXT NOT NULL,
-	executor_id TEXT NOT NULL, executor_session_id TEXT, external_session_key TEXT, run_id TEXT, runtime_state TEXT NOT NULL,
-	outcome TEXT, attempt_number INTEGER NOT NULL, started_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL,
-	expires_at TEXT, finished_at TEXT, summary TEXT, version INTEGER NOT NULL DEFAULT 1, metadata TEXT NOT NULL DEFAULT '{}'
-);
-CREATE UNIQUE INDEX uniq_work_attempt_active ON work_attempts (org_id, work_item_id)
-	WHERE runtime_state IN ('queued','running','waiting','retrying');
-CREATE TABLE work_admissions (
-	id TEXT PRIMARY KEY, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL, work_item_version INTEGER NOT NULL,
-	admission_spec_revision TEXT NOT NULL, executor_type TEXT NOT NULL, executor_id TEXT NOT NULL,
-	executor_session_id TEXT, external_session_key TEXT, decision TEXT NOT NULL, rejection_code TEXT,
-	rejection_reason TEXT, rejection_key TEXT, max_cost_micros INTEGER, decided_at TEXT NOT NULL,
-	expires_at TEXT NOT NULL, created_at TEXT NOT NULL
-);
-CREATE TABLE work_resource_reservations (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, admission_id TEXT NOT NULL, work_item_id TEXT NOT NULL, pool_id TEXT NOT NULL, pool_version INTEGER NOT NULL, resource_key TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, reserved_at TEXT NOT NULL, expires_at TEXT NOT NULL, settled_at TEXT, version INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE work_budget_reservations (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, admission_id TEXT NOT NULL, work_item_id TEXT NOT NULL, envelope_id TEXT NOT NULL, envelope_version INTEGER NOT NULL, amount_micros INTEGER NOT NULL, consumed_micros INTEGER, state TEXT NOT NULL, reserved_at TEXT NOT NULL, expires_at TEXT NOT NULL, settled_at TEXT, version INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE work_approval_proposals (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL, work_item_version INTEGER NOT NULL, authority_key TEXT NOT NULL, action TEXT NOT NULL, proposal TEXT NOT NULL DEFAULT '{}', requester_type TEXT NOT NULL, requester_id TEXT NOT NULL, requester_session_id TEXT, requester_external_session_key TEXT, approver_type TEXT NOT NULL, approver_id TEXT NOT NULL, status TEXT NOT NULL, rationale TEXT NOT NULL, expires_at TEXT NOT NULL, resolution_fence TEXT, created_at TEXT NOT NULL, resolved_at TEXT, version INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE work_approval_decisions (id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL, resolved_proposal_version INTEGER NOT NULL, decision TEXT NOT NULL, decider_type TEXT NOT NULL, decider_id TEXT NOT NULL, rationale TEXT NOT NULL, decided_at TEXT NOT NULL);
-CREATE TABLE work_resource_requirements (org_id TEXT NOT NULL, work_item_id TEXT NOT NULL, resource_key TEXT NOT NULL, quantity INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(org_id,work_item_id,resource_key));
-CREATE TABLE work_budget_envelopes (id TEXT PRIMARY KEY,org_id TEXT NOT NULL,scope_type TEXT NOT NULL,scope_id TEXT NOT NULL,limit_micros INTEGER NOT NULL,reservation_micros INTEGER NOT NULL,currency TEXT NOT NULL DEFAULT 'USD', mode TEXT NOT NULL DEFAULT 'stop', alerted_percent INTEGER NOT NULL DEFAULT 0,enabled INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT,version INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE work_case_items (id TEXT PRIMARY KEY,org_id TEXT NOT NULL,case_id TEXT NOT NULL,work_item_id TEXT NOT NULL,discovered_at TEXT NOT NULL,rationale TEXT);
-CREATE TABLE work_evidence (
-	id TEXT PRIMARY KEY, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL, attempt_id TEXT,
-	claim_key TEXT NOT NULL, kind TEXT NOT NULL, uri TEXT NOT NULL, digest TEXT, media_type TEXT, label TEXT,
-	submitted_by_type TEXT NOT NULL, submitted_by_id TEXT NOT NULL, submitted_by_session_id TEXT,
-	disposition TEXT NOT NULL DEFAULT 'pending', reviewed_by_type TEXT, reviewed_by_id TEXT,
-	reviewed_by_session_id TEXT, review_reason TEXT, submitted_at TEXT NOT NULL, reviewed_at TEXT,
-	version INTEGER NOT NULL DEFAULT 1, metadata TEXT NOT NULL DEFAULT '{}'
-);
-CREATE UNIQUE INDEX uniq_work_evidence_observation ON work_evidence(org_id,work_item_id,claim_key,uri,coalesce(digest,''));
-CREATE TABLE work_events (
- project_id TEXT, objective_id TEXT,
-	sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, org_id TEXT NOT NULL,
-	work_item_id TEXT NOT NULL, attempt_id TEXT, event_type TEXT NOT NULL, actor_type TEXT NOT NULL,
-	actor_id TEXT NOT NULL, actor_session_id TEXT, payload TEXT NOT NULL DEFAULT '{}', occurred_at TEXT NOT NULL
-);
-`;
+/** Lets a case seed state the named production guards would refuse. */
+function allowDirectFactorySeeds(sqlite: DatabaseSync, ...triggers: string[]) {
+	for (const name of triggers) sqlite.exec(`DROP TRIGGER ${name}`);
+}
 
 function fixture(options?: D1FacadeOptions) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			workInteractions,
-			workInteractionResponses,
-			organizationMembers,
-			policyPacks,
-			osApprovalPolicyRevisions,
-			osApprovalRules,
-			runtimeApprovalPolicyDecisions,
-			tedis,
-			workAttemptSteps,
-			workAttemptMessages,
-		),
-	);
-	// Without its foreign keys: only some cases seed an organizations row.
-	sqlite.exec(schemaDdl({ foreignKeys: false }, workAttemptOutcomes));
-	sqlite.exec(
-		"CREATE TABLE work_item_comments (id TEXT PRIMARY KEY,work_item_id TEXT NOT NULL,org_id TEXT NOT NULL,author_type TEXT NOT NULL,author_id TEXT,body TEXT NOT NULL,metadata TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL)",
-	);
+	// Without foreign keys: only some cases seed an organizations row.
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('one','org','One','one'),('two','org','Two','two'),('nova','org','Nova','nova');
+		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('owner','org','owner','owner','owner@example.test','owner');
+		INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('agent','org','agent','Agent','active','owner_user','owner','user','owner');
+		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES ('session','org','agent','external-key','codex','1','test','test','1','explicit','${NOW}','${NOW}'),('session-id','org','agent','external-key','claude','1','test','test','1','explicit','${NOW}','${NOW}');`);
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite, options)) };
 }
 
@@ -157,7 +65,7 @@ describe("atomic hygiene cancellation", () => {
 					inserted = true;
 					if (activity === "attempt") {
 						connection.exec(
-							`INSERT INTO work_attempts (id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at) VALUES ('past','org','work','tedi','nova','failed','failed',1,'${NOW}','${NOW}')`,
+							`INSERT INTO work_attempts (id,admission_id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,expires_at,finished_at) VALUES ('past','admission-work-worker','org','work','tedi','worker','failed','failed',1,'${NOW}','${NOW}','2026-08-20T13:00:00.000Z','${NOW}')`,
 						);
 					} else {
 						connection
@@ -209,8 +117,8 @@ function seed(sqlite: DatabaseSync, id: string, disposition = "accepted") {
 	sqlite
 		.prepare(
 			`INSERT INTO work_items
-			 (id,org_id,title,disposition,acceptance_contract,accountable_owner_type,accountable_owner_id,created_at,accepted_at,work_class,objective_id)
-			 VALUES (?, 'org', ?, ?, ?, 'system', 'test', ?, ?, 'objective', 'objective')`,
+			 (id,org_id,title,disposition,acceptance_contract,accountable_owner_type,accountable_owner_id,created_at,accepted_at,work_class,objective_id,admission_spec_revision)
+			 VALUES (?, 'org', ?, ?, ?, 'system', 'test', ?, ?, 'objective', 'objective', 'test-revision')`,
 		)
 		.run(
 			id,
@@ -266,7 +174,8 @@ function seed(sqlite: DatabaseSync, id: string, disposition = "accepted") {
 					executor.id,
 					executor.session ?? null,
 					executor.type === "external_agent" ? "external-key" : null,
-					NOW,
+					// Decided before NOW so the 11:00 admission can lapse.
+					"2026-08-20T10:00:00.000Z",
 					executor.expiry,
 					NOW,
 				);
@@ -275,7 +184,6 @@ function seed(sqlite: DatabaseSync, id: string, disposition = "accepted") {
 describe("artifact-neutral work factory", () => {
 	it("holds canonical human requests across executors and fresh clients, then permits pickup after resolution", async () => {
 		const { sqlite, db } = fixture();
-		sqlite.exec(schemaDdl(projects, workCases));
 		sqlite.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture')",
 		);
@@ -318,8 +226,9 @@ describe("artifact-neutral work factory", () => {
 				startWorkItemAttempt(restarted, next(executor)),
 			).rejects.toThrow();
 		}
+		// A resolving response closes the request through the production trigger.
 		sqlite.exec(
-			`UPDATE work_interactions SET status='resolved', version=3, resolved_at='${NOW}' WHERE id='ask'`,
+			`INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES ('answer','org','ask',2,'fence','user','owner','Use this input','answer',1,'${NOW}')`,
 		);
 		expect(
 			(
@@ -359,7 +268,6 @@ describe("artifact-neutral work factory", () => {
 	it("admits a fresh check session past a deadline reminder while honoring a real request", async () => {
 		const { sqlite, db } = fixture();
 		onTestFinished(() => sqlite.close());
-		sqlite.exec(schemaDdl(projects, workCases));
 		sqlite.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture')",
 		);
@@ -390,6 +298,8 @@ describe("artifact-neutral work factory", () => {
 			ready: false,
 			reasons: [{ detail: "Waiting on a person's answer to an open request" }],
 		});
+		// Reclassify the seeded request in place; delegation is not under test.
+		allowDirectFactorySeeds(sqlite, "work_interaction_delegation_guard");
 		sqlite.exec(
 			`UPDATE work_interactions SET metadata='{"source":"deadline-decisions"}' WHERE id='request';`,
 		);
@@ -1014,16 +924,12 @@ describe("artifact-neutral work factory", () => {
 	it("rejects settlement after authority expiry", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
-		sqlite
-			.prepare(
-				"UPDATE work_admissions SET expires_at='2026-08-20T11:00:00.000Z' WHERE id='admission-work-worker'",
-			)
-			.run();
+		// Admissions are immutable; "one" is the seeded admission that lapses at 11:00.
 		const { attempt } = await startWorkItemAttempt(db, {
 			orgId: "org",
 			workItemId: "work",
-			admissionId: "admission-work-worker",
-			executor: { type: "tedi", id: "worker" },
+			admissionId: "admission-work-one",
+			executor: { type: "tedi", id: "one" },
 			expiresAt: "2026-08-20T11:00:00.000Z",
 			startedAt: "2026-08-20T10:00:00.000Z",
 		});
@@ -1032,7 +938,7 @@ describe("artifact-neutral work factory", () => {
 				orgId: "org",
 				workItemId: "work",
 				attemptId: attempt.id,
-				executor: { type: "tedi", id: "worker" },
+				executor: { type: "tedi", id: "one" },
 				outcome: "succeeded",
 				settledAt: NOW,
 			}),
@@ -1346,7 +1252,7 @@ describe("artifact-neutral work factory", () => {
 		seed(sqlite, "work");
 		sqlite
 			.prepare(
-				"UPDATE work_items SET required_capabilities='[\"browser\"]' WHERE id='work'",
+				"UPDATE work_items SET required_capabilities='[\"browser\"]',version=2,admission_spec_revision='spec-2' WHERE id='work'",
 			)
 			.run();
 		expect(
@@ -1370,7 +1276,7 @@ describe("artifact-neutral work factory", () => {
 		).toBe("capability_blocked");
 		sqlite
 			.prepare(
-				"UPDATE work_items SET required_capabilities='[]',required_authorities='[\"deploy\"]' WHERE id='work'",
+				"UPDATE work_items SET required_capabilities='[]',required_authorities='[\"deploy\"]',version=3,admission_spec_revision='spec-3' WHERE id='work'",
 			)
 			.run();
 		expect(
@@ -1384,7 +1290,7 @@ describe("artifact-neutral work factory", () => {
 		).toBe("approval_blocked");
 		sqlite
 			.prepare(
-				"UPDATE work_items SET required_authorities='[]',risk_level='high' WHERE id='work'",
+				"UPDATE work_items SET required_authorities='[]',risk_level='high',version=4,admission_spec_revision='spec-4' WHERE id='work'",
 			)
 			.run();
 		expect(
@@ -1401,14 +1307,19 @@ describe("artifact-neutral work factory", () => {
 	it("accepts only current unexpired exact approval receipts in readiness", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
+		// Spec edits and approvals go through the production guards: a fresh
+		// revision and version, then pending proposals resolved by decisions.
 		sqlite.exec(`
-			UPDATE work_items SET required_authorities='["deploy"]', risk_level='high' WHERE id='work';
-			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at,version)
-			VALUES ('stale','org','work',0,'deploy','admission','system','tedix','user','user','approved','stale','2026-08-20T13:00:00.000Z','2026-08-20T10:00:00.000Z',2),
-			       ('expired','org','work',1,'risk:high','admission','system','tedix','user','user','approved','expired','2026-08-20T11:00:00.000Z','2026-08-20T10:00:00.000Z',2);
+			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('approver','org','user','user','user@example.test','owner');
+			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at)
+			VALUES ('stale','org','work',1,'deploy','admission','{}','system','tedix','user','user','pending','stale','2026-08-20T13:00:00.000Z','2026-08-20T10:00:00.000Z');
 			INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at)
-			VALUES ('stale-decision','stale',2,'approved','user','user','stale','2026-08-20T10:30:00.000Z'),
-			       ('expired-decision','expired',2,'approved','user','user','expired','2026-08-20T10:30:00.000Z');
+			VALUES ('stale-decision','stale',2,'approved','user','user','stale','2026-08-20T10:30:00.000Z');
+			UPDATE work_items SET required_authorities='["deploy"]', risk_level='high', version=2, admission_spec_revision='spec-2' WHERE id='work';
+			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at)
+			VALUES ('expired','org','work',2,'risk:high','admission','{}','system','tedix','user','user','pending','expired','2026-08-20T11:00:00.000Z','2026-08-20T10:00:00.000Z');
+			INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at)
+			VALUES ('expired-decision','expired',2,'approved','user','user','expired','2026-08-20T10:30:00.000Z');
 		`);
 		expect(
 			(
@@ -1420,9 +1331,9 @@ describe("artifact-neutral work factory", () => {
 			).state,
 		).toBe("approval_blocked");
 		sqlite.exec(`
-			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at,version)
-			VALUES ('deploy','org','work',1,'deploy','admission','system','tedix','user','user','approved','deploy','2026-08-20T13:00:00.000Z','2026-08-20T10:00:00.000Z',2),
-			       ('risk','org','work',1,'risk:high','admission','system','tedix','user','user','approved','risk','2026-08-20T13:00:00.000Z','2026-08-20T10:00:00.000Z',2);
+			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at)
+			VALUES ('deploy','org','work',2,'deploy','admission','{}','system','tedix','user','user','pending','deploy','2026-08-20T13:00:00.000Z','2026-08-20T10:00:00.000Z'),
+			       ('risk','org','work',2,'risk:high','admission','{}','system','tedix','user','user','pending','risk','2026-08-20T13:00:00.000Z','2026-08-20T10:00:00.000Z');
 			INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at)
 			VALUES ('deploy-decision','deploy',2,'approved','user','user','deploy','2026-08-20T10:30:00.000Z'),
 			       ('risk-decision','risk',2,'approved','user','user','risk','2026-08-20T10:30:00.000Z');
@@ -1446,8 +1357,8 @@ describe("artifact-neutral work factory", () => {
 		sqlite
 			.prepare(
 				`INSERT INTO work_items
-				 (id,org_id,title,disposition,acceptance_contract,created_at,accepted_at)
-				 VALUES ('other-org','other','Other','accepted',?, ?, ?)`,
+				 (id,org_id,title,disposition,acceptance_contract,created_at,accepted_at,admission_spec_revision)
+				 VALUES ('other-org','other','Other','accepted',?, ?, ?, 'test-revision')`,
 			)
 			.run(CONTRACT, NOW, NOW);
 
@@ -1845,8 +1756,8 @@ describe("delegated lead-agent completion", () => {
 		seed(sqlite, "work");
 		sqlite
 			.prepare(
-				`INSERT INTO work_attempts (id,org_id,work_item_id,executor_type,executor_id,executor_session_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,expires_at,metadata)
-				 VALUES ('settled-attempt','org','work','external_agent','worker','worker-session','finished',?,?,?,?,?,?,?)`,
+				`INSERT INTO work_attempts (id,admission_id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,expires_at,metadata)
+				 VALUES ('settled-attempt','admission-work-agent','org','work','external_agent','agent','session','external-key','finished',?,?,?,?,?,?,?)`,
 			)
 			.run(
 				options.outcome ?? "succeeded",
@@ -1977,8 +1888,8 @@ describe("delegated lead-agent completion", () => {
 		const f = delegatedFixture();
 		f.sqlite
 			.prepare(
-				`INSERT INTO work_attempts (id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,expires_at)
-				 VALUES ('newer-attempt','org','work','tedi','other','finished','failed',2,?,?,?,?)`,
+				`INSERT INTO work_attempts (id,admission_id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,expires_at)
+				 VALUES ('newer-attempt','admission-work-two','org','work','tedi','two','finished','failed',2,?,?,?,?)`,
 			)
 			.run(NOW, NOW, NOW, "2026-08-20T13:00:00.000Z");
 		await expect(completeWorkItem(f.db, f.params)).rejects.toBeInstanceOf(

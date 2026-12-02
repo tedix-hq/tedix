@@ -1,12 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
-import {
-	osApprovalRules,
-	osApprovalPolicyRevisions,
-} from "../schema/os-approval-rules";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createOsApprovalRule,
 	deleteOsApprovalRule,
@@ -17,12 +12,11 @@ import {
 } from "./os-approval-rules";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	// Rules are always org-scoped in the query predicate; the organizations
-	// parent table is not needed for these tests.
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(osApprovalRules, osApprovalPolicyRevisions));
-	return createDbQueryClient(createD1Facade(sqlite));
+	// Rules are always org-scoped in the query predicate; no organization rows
+	// are seeded for these tests.
+	return createDbQueryClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	);
 }
 
 function rule(overrides: Partial<Parameters<typeof createOsApprovalRule>[1]>) {

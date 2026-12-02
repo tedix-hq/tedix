@@ -1,22 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { and, eq, sql } from "drizzle-orm";
-import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
-import { schemaDdl } from "../../test/schema-ddl";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workDue } from "../../schema/work-due";
-import {
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "../../schema/external-agent-identity";
 import { commitmentWakeOutbox } from "../../schema/work-items";
 import { organizations } from "../../schema/organizations";
 import { organizationMembers } from "../../schema/organization-members";
@@ -28,22 +21,11 @@ import {
 	workAttempts,
 	workItemRelations,
 } from "../../schema/work-items";
-import { skillRuns } from "../../schema/cognitive";
-import {
-	kernelConversations,
-	kernelConversationGrants,
-	kernelRuntimeRuns,
-} from "../../schema/cognitive-runtime";
 import {
 	workAdmissions,
 	workInteractions,
 	workInteractionResponses,
-	workInteractionDeliveries,
-	workInteractionAttention,
-	workInteractionCardRevisions,
-	workInteractionReplyDrafts,
 } from "../../schema/work-factory";
-import { osGadgetExecutions, osWorkspaces } from "../../schema/os-workspaces";
 import {
 	listWorkInteractionInbox,
 	listLastRelatedDecisions,
@@ -80,10 +62,6 @@ import {
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { tediEmailThreads, tediEmailMessages } from "../../schema/tedi-email";
 import { workspaceOutputIndex } from "../../schema/workspace-feed";
-import { memoryEntities } from "../../schema/memory-entities";
-import { organizationSecrets } from "../../schema/organization-secrets";
-import { auditEvents } from "../../schema/audit-events";
-import { agentSessionRequests } from "../../schema/agent-session-requests";
 import { flushWorkInteractionDigests } from "./interaction-digests";
 import { reviewWorkInteraction } from "./interaction-reviews";
 import { retireDecisionReviews } from "./decision-review-retirement";
@@ -95,8 +73,7 @@ import {
 	readWorkInteractionSyncHead,
 	respondToWorkInteraction,
 } from "./interactions";
-import { decisionEdges } from "../../schema/decision-graph";
-import { workItemComments, workEvents } from "../../schema/work-items";
+import { workItemComments } from "../../schema/work-items";
 import {
 	addWorkItemComment,
 	recordWorkConfirmation,
@@ -121,7 +98,7 @@ const at = "2026-11-25T12:00:00.000Z";
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
 		let db: DbQueryClient;
-		let close: () => void | Promise<void>;
+		let close: (() => Promise<void>) | undefined;
 		beforeAll(async () => {
 			if (store === "postgres") {
 				const fixture = await createPGliteFacade();
@@ -134,70 +111,9 @@ for (const store of ["d1", "postgres"] as const)
 				}))
 					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 			} else {
-				const sqlite = new DatabaseSync(":memory:");
-				const tables = new Set<SQLiteTable>();
-				const include = (table: SQLiteTable) => {
-					if (tables.has(table)) return;
-					tables.add(table);
-					for (const key of getTableConfig(table).foreignKeys)
-						include(key.reference().foreignTable);
-				};
-				[
-					organizations,
-					organizationMembers,
-					tedis,
-					projects,
-					tediObjectives,
-					workItems,
-					workAttempts,
-					workItemRelations,
-					workItemComments,
-					workEvents,
-					decisionEdges,
-					auditEvents,
-					agentSessionRequests,
-					memoryEntities,
-					organizationSecrets,
-					tediEmailThreads,
-					tediEmailMessages,
-					workspaceOutputIndex,
-					skillRuns,
-					kernelConversations,
-					kernelConversationGrants,
-					kernelRuntimeRuns,
-					workAdmissions,
-					workInteractions,
-					workInteractionResponses,
-					workInteractionDeliveries,
-					workInteractionAttention,
-					workInteractionCardRevisions,
-					workInteractionReplyDrafts,
-					workDue,
-					externalAgentPrincipals,
-					externalAgentSessions,
-					commitmentWakeOutbox,
-					osWorkspaces,
-					osGadgetExecutions,
-				].forEach(include);
-				sqlite.exec(schemaDdl(...tables));
-				// schemaDdl omits column-level uniqueness; match the event id fence.
-				sqlite.exec(
-					"CREATE UNIQUE INDEX test_work_events_id ON work_events(id)",
-				);
-				const migrated = createMigratedSqlite();
-				for (const row of migrated
-					.prepare(
-						"SELECT name,sql FROM sqlite_master WHERE type='trigger' AND tbl_name LIKE 'work_interaction%'",
-					)
-					.all()) {
-					sqlite.exec(`DROP TRIGGER IF EXISTS "${row.name}"`);
-					sqlite.exec(String(row.sql));
-				}
-				migrated.close();
 				db = createDbQueryClient(
-					createD1Facade(sqlite, { maxBoundParams: 100 }),
+					createD1Facade(createMigratedSqlite(), { maxBoundParams: 100 }),
 				);
-				close = () => sqlite.close();
 			}
 			await db.insert(coreTable(db, organizations)).values([
 				{
@@ -252,6 +168,7 @@ for (const store of ["d1", "postgres"] as const)
 					title: "Harvest",
 					disposition: "accepted",
 					riskLevel: "medium",
+					admissionSpecRevision: "spec-source",
 					createdAt: at,
 				},
 				{
@@ -268,6 +185,7 @@ for (const store of ["d1", "postgres"] as const)
 					orgId: "river",
 					title: "Foreign",
 					disposition: "completed",
+					admissionSpecRevision: "spec-foreign",
 					createdAt: at,
 				},
 			]);
@@ -517,6 +435,7 @@ for (const store of ["d1", "postgres"] as const)
 				orgId: "orchard",
 				title: "Comment facts",
 				disposition: "accepted",
+				admissionSpecRevision: "spec-comments",
 				createdAt: at,
 			});
 			for (const [id, authorId, metadata] of [

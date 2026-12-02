@@ -1,17 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import { workItems } from "@tedix/db/schema/work-items";
-import {
-	workInteractions,
-	workInteractionResponses,
-	workInteractionAttention,
-	workInteractionDeliveries,
-} from "@tedix/db/schema/work-factory";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	createWorkInteraction,
 	listWorkInteractionInbox,
@@ -24,22 +14,10 @@ import {
 
 const now = "2026-10-16T22:00:00.000Z";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizationMembers,
-			tedis,
-			workItems,
-			workInteractions,
-			workInteractionResponses,
-			workInteractionAttention,
-			workInteractionDeliveries,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('river','org','River','river','active');
 		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('member','org','person','person-sub','person@example.test','owner','active');
-		INSERT INTO work_items(id,org_id,title,created_at) VALUES ('work','org','Fictional review','${now}');`);
+		INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES ('work','org','Fictional review','${now}','test');`);
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	const create = (
 		id: string,

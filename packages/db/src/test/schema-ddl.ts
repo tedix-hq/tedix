@@ -23,15 +23,6 @@ import {
 	SQLiteTable,
 	type SQLiteTable as SQLiteTableT,
 } from "drizzle-orm/sqlite-core";
-import { capabilityLinks, orgCapabilities } from "../schema/capabilities";
-import { organizations } from "../schema/organizations";
-import {
-	osApprovalPolicyRevisions,
-	osApprovalRules,
-	runtimeApprovalPolicyDecisions,
-} from "../schema/os-approval-rules";
-import { projects } from "../schema/projects";
-import { tediObjectives } from "../schema/tedi-objectives";
 import {
 	MEMORY_EDGE_ORG_COUNT_TRIGGERS,
 	MEMORY_FACT_ORG_COUNT_TRIGGERS,
@@ -43,21 +34,10 @@ import {
 import {
 	WORK_ITEM_ORG_COUNT_TRIGGERS,
 	WORK_ITEM_TITLE_SEARCH_DDL,
-	workAttemptOutcomes,
-	workAttempts,
-	workItemComments,
 	workItemOrgCounts,
-	workItemRelations,
 	workItems,
 } from "../schema/work-items";
 import {
-	workApprovalProposals,
-	workApprovalDecisions,
-	workBudgetEnvelopes,
-	workCaseItems,
-	workCases,
-	workResourcePools,
-	workResourceRequirements,
 	workInteractionResponses,
 	workInteractionDecisionHistory,
 	WORK_INTERACTION_DECISION_HISTORY_TRIGGERS,
@@ -264,30 +244,4 @@ function maintainedTotalDdl(table: SQLiteTable, list: SQLiteTable[]): string[] {
 			: tableDdl(maintained.totals, { foreignKeys: false })),
 		...maintained.triggers,
 	];
-}
-
-/** Current artifact-neutral Work factory schema for focused in-memory tests. */
-export function canonicalWorkFactoryDdl(): string {
-	return schemaDdl(
-		organizations,
-		projects,
-		workItems,
-		workItemRelations,
-		workAttempts,
-		workAttemptOutcomes,
-		workResourcePools,
-		workResourceRequirements,
-		workApprovalProposals,
-		workApprovalDecisions,
-		osApprovalPolicyRevisions,
-		osApprovalRules,
-		runtimeApprovalPolicyDecisions,
-		workBudgetEnvelopes,
-		workCases,
-		workCaseItems,
-		workItemComments,
-		tediObjectives,
-		orgCapabilities,
-		capabilityLinks,
-	);
 }

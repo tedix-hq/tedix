@@ -1,29 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import {
-	workItems,
-	workAttempts,
-	workItemComments,
-	workItemRelations,
-} from "@tedix/db/schema/work-items";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
-import {
-	externalAgentSessions,
-	externalAgentPrincipals,
-} from "@tedix/db/schema/external-agent-identity";
-import {
-	workInteractions,
-	workInteractionCardPresentations,
-	workInteractionResponses,
-} from "@tedix/db/schema/work-factory";
 import {
 	createWorkInteraction,
 	getWorkInteraction,
@@ -45,26 +27,14 @@ const ASK2 = "00000000-0000-4000-8000-000000000006";
 const createdAt = "2026-10-13T10:00:00.000Z";
 const now = "2026-10-17T10:00:00.000Z";
 
-async function fixture(fetchWake?: (request: Request) => Promise<Response>) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizationMembers,
-			tedis,
-			workItems,
-			workAttempts,
-			workItemComments,
-			workItemRelations,
-			tediRuntimeEvents,
-			externalAgentSessions,
-			externalAgentPrincipals,
-			workInteractions,
-			workInteractionCardPresentations,
-			workInteractionResponses,
-			auditEvents,
-		),
-	);
+async function fixture(
+	fetchWake?: (request: Request) => Promise<Response>,
+	options: {
+		seed?: (sqlite: DatabaseSync) => void;
+		ask?: Partial<Parameters<typeof createWorkInteraction>[1]>;
+	} = {},
+) {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
 			"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES (?,?,'River','river','active')",
@@ -82,9 +52,10 @@ async function fixture(fetchWake?: (request: Request) => Promise<Response>) {
 		.run(ORG);
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,created_at) VALUES (?,?,'Fictional review',?)",
+			"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,'Fictional review',?,'test')",
 		)
 		.run(WORK, ORG, createdAt);
+	options.seed?.(sqlite);
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade);
 	await createWorkInteraction(db, {
@@ -98,6 +69,7 @@ async function fixture(fetchWake?: (request: Request) => Promise<Response>) {
 		targetType: "user",
 		targetId: "person",
 		now: createdAt,
+		...options.ask,
 	});
 	const env = {
 		DB: facade,
@@ -122,11 +94,6 @@ async function fixture(fetchWake?: (request: Request) => Promise<Response>) {
 			} as BaseContext,
 		});
 	const answer = () => {
-		sqlite
-			.prepare(
-				"UPDATE work_interactions SET status='resolved',version=2,resolved_at=? WHERE id=?",
-			)
-			.run(now, ASK);
 		sqlite
 			.prepare(
 				"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES (?,?,?,2,'answer-fence','user','person','Next Monday','answer',1,?)",
@@ -417,23 +384,29 @@ describe("owned Needs-you follow-through", () => {
 });
 
 it("keeps external-agent ownership fenced to the original session and directs its review there", async () => {
-	const { sqlite, db, env } = await fixture();
-	sqlite
-		.prepare(
-			"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES ('agent',?,'fixture-agent','Fictional coding agent','api_key','fixture-key','user','person','2026-10-13T10:00:00.000Z','2026-10-13T10:00:00.000Z')",
-		)
-		.run(ORG);
-	for (const id of ["session-one", "session-two"])
-		sqlite
-			.prepare(
-				"INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES (?,?,'agent',?,'codex','fixture','fixture','fixture','fixture','explicit',?,?)",
-			)
-			.run(id, ORG, `codex:${id}`, createdAt, createdAt);
-	sqlite
-		.prepare(
-			"UPDATE work_interactions SET creator_type='external_agent',creator_id='agent',creator_session_id='session-one',creator_external_session_key='codex:session-one' WHERE id=?",
-		)
-		.run(ASK);
+	const { sqlite, db, env } = await fixture(undefined, {
+		seed: (sqlite) => {
+			sqlite
+				.prepare(
+					"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES ('agent',?,'fixture-agent','Fictional coding agent','api_key','fixture-key','user','person','2026-10-13T10:00:00.000Z','2026-10-13T10:00:00.000Z')",
+				)
+				.run(ORG);
+			for (const id of ["session-one", "session-two"])
+				sqlite
+					.prepare(
+						"INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES (?,?,'agent',?,'codex','fixture','fixture','fixture','fixture','explicit',?,?)",
+					)
+					.run(id, ORG, `codex:${id}`, createdAt, createdAt);
+		},
+		ask: {
+			creator: {
+				type: "external_agent",
+				id: "agent",
+				sessionId: "session-one",
+				externalSessionKey: "codex:session-one",
+			},
+		},
+	});
 	expect(await dispatchInteractionReviews(env, Date.parse(now))).toEqual({
 		interactionReviews: 1,
 	});
@@ -527,20 +500,23 @@ it.each([false, true])(
 	"rechecks an answered delete card before waking its executor (stale=%s)",
 	async (stale) => {
 		const wakes: Array<Record<string, unknown>> = [];
-		const { env, db, sqlite, answer } = await fixture(async (request) => {
-			wakes.push(await request.json());
-			return Response.json({ accepted: true, run_id: "delete-run" });
-		});
-		sqlite
-			.prepare(
-				"UPDATE work_interactions SET subject='Delete the paused copy?',prompt='Delete before it resumes?',metadata=json_set(metadata,'$.decisionSources',json(?)) WHERE id=?",
-			)
-			.run(
-				JSON.stringify([
-					{ kind: "work", id: WORK, version: 1, commentCount: 0 },
-				]),
-				ASK,
-			);
+		const { env, db, sqlite, answer } = await fixture(
+			async (request) => {
+				wakes.push(await request.json());
+				return Response.json({ accepted: true, run_id: "delete-run" });
+			},
+			{
+				ask: {
+					subject: "Delete the paused copy?",
+					prompt: "Delete before it resumes?",
+					metadata: {
+						decisionSources: [
+							{ kind: "work", id: WORK, version: 1, commentCount: 0 },
+						],
+					},
+				},
+			},
+		);
 		answer();
 		if (stale)
 			sqlite
@@ -575,6 +551,5 @@ it.each([false, true])(
 			).toEqual({ interactionReviews: 0 });
 			expect(wakes).toHaveLength(0);
 		}
-		sqlite.close();
 	},
 );

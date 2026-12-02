@@ -1,13 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { projects } from "../schema/projects";
 import { organizations } from "../schema/organizations";
 import { getOrganizationSessionProjectBindings } from "./organizations";
-import { workAgentSessions } from "../schema/work-agent-sessions";
 import { workAttempts, workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	listWorkAgentSessions,
 	listWorkProjectContributorSources,
@@ -24,10 +22,9 @@ const T1 = "2026-10-06T10:05:00.000Z";
 const T2 = "2026-10-06T10:10:00.000Z";
 
 it("validates a full prefix configuration inside the organization and below D1's parameter ceiling", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	for (const table of [organizations, projects]) sqlite.exec(schemaDdl(table));
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const db = createDbQueryClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	);
 	const bindings = Array.from({ length: 100 }, (_, i) => ({
 		prefix: `TOPIC ${i}`,
 		projectId: `project-${i}`,
@@ -57,11 +54,9 @@ it("validates a full prefix configuration inside the organization and below D1's
 });
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(workAgentSessions));
-	sqlite.exec(schemaDdl(workItems));
-	return createDbQueryClient(createD1Facade(sqlite));
+	return createDbQueryClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	);
 }
 
 function report(
@@ -236,12 +231,10 @@ describe("project contributors", () => {
 	const SECOND_ITEM = "55555555-5555-4555-8555-555555555555";
 
 	function projectFixture() {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		for (const table of [workAgentSessions, projects, workItems, workAttempts])
-			sqlite.exec(schemaDdl(table));
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		return { sqlite, db };
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		// Attempts are only listed here; admission is not under test.
+		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+		return { db: createDbQueryClient(createD1Facade(sqlite)) };
 	}
 
 	async function seed(db: ReturnType<typeof fixture>) {
@@ -260,6 +253,7 @@ describe("project contributors", () => {
 				id: ITEM,
 				orgId: ORG,
 				title: "Ship alpha",
+				admissionSpecRevision: "test",
 				projectId: PROJECT,
 				createdAt: T0,
 			},
@@ -267,10 +261,17 @@ describe("project contributors", () => {
 				id: SECOND_ITEM,
 				orgId: ORG,
 				title: "Review alpha",
+				admissionSpecRevision: "test",
 				projectId: PROJECT,
 				createdAt: T0,
 			},
-			{ id: OTHER_ITEM, orgId: OTHER_ORG, title: "Elsewhere", createdAt: T0 },
+			{
+				id: OTHER_ITEM,
+				orgId: OTHER_ORG,
+				title: "Elsewhere",
+				admissionSpecRevision: "test",
+				createdAt: T0,
+			},
 		] as never);
 	}
 

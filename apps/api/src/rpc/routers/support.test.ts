@@ -1,20 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { supportConfiguration, supportTickets } from "@tedix/db/schema/support";
-import { projects } from "@tedix/db/schema/projects";
-import { organizations } from "@tedix/db/schema/organizations";
-import { workInteractions } from "@tedix/db/schema/work-factory";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { tedis } from "@tedix/db/schema/tedis";
-import {
-	workItems,
-	workEvents,
-	workItemComments,
-} from "@tedix/db/schema/work-items";
 import {
 	SupportConfigurationSchema,
 	SupportReportSchema,
@@ -34,22 +24,7 @@ const tenant = "11111111-1111-4111-8111-111111111111",
 	platform = "22222222-2222-4222-8222-222222222222",
 	worker = "33333333-3333-4333-8333-333333333333";
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			supportConfiguration,
-			supportTickets,
-			projects,
-			workItems,
-			workEvents,
-			workItemComments,
-			workInteractions,
-			organizationMembers,
-			tedis,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbClient(createD1Facade(sqlite));
 	await db.insert(tedis).values({
 		id: worker,

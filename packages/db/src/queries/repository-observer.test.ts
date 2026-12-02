@@ -12,12 +12,10 @@ import {
 	findRepositoryPushObservations,
 	findWorkImplementationPushes,
 } from "./repository-observer";
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	workItems,
 	workItemComments,
@@ -38,32 +36,9 @@ import {
 	stampWorkItemsLandedAt,
 } from "./repository-observer";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	for (const table of [
-		gitCommitAliases,
-		workItems,
-		workItemComments,
-		workAttempts,
-		workInteractions,
-	])
-		sqlite.exec(schemaDdl(table));
-	const migration = readFileSync(
-		new URL(
-			"../../drizzle/20260821020828_work_factory_external_session_fences/migration.sql",
-			import.meta.url,
-		),
-		"utf8",
-	);
-	const guard = migration
-		.split("--> statement-breakpoint")
-		.find((statement) =>
-			statement.includes(
-				"CREATE TRIGGER `work_items_admission_revision_insert_guard`",
-			),
-		);
-	if (!guard) throw new Error("Work admission revision insert guard missing");
-	sqlite.exec(guard);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seeds write Attempt history directly; admission is not under test here.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
 const event = {
@@ -812,7 +787,9 @@ it("claims five incidents without overlap and retries failures behind untouched 
 });
 
 it("skips legacy escalations without closing unresolved red Work", async () => {
-	const { db } = fixture();
+	const { db, sqlite } = fixture();
+	sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi-example','org-example','Owner','owner');
+		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES ('member','org-example','subject','user-example','user@example.test','member','active')`);
 	await createRepositoryObservation(db, event);
 	await db.insert(workInteractions).values({
 		id: "legacy-escalation",
@@ -1051,7 +1028,6 @@ it("matches two-hop settlement aliases in both push readers without rewriting st
 	await expect(
 		createCommitResolver(db).resolveMany([newSha, oldSha.slice(0, 7)]),
 	).rejects.toThrow("Ambiguous");
-	sqlite.close();
 });
 
 it("resolves a page of two-hop aliases in one read and preserves missing ids", async () => {
@@ -1082,7 +1058,6 @@ it("resolves a page of two-hop aliases in one read and preserves missing ids", a
 		expect(reads).toHaveBeenCalledTimes(1);
 	} finally {
 		vi.restoreAllMocks();
-		sqlite.close();
 	}
 });
 
@@ -1113,7 +1088,6 @@ it("bounds alias traversal to four hops, rejects cycles and resolves a dropped c
 		).rejects.toThrow("Cyclic");
 	} finally {
 		vi.restoreAllMocks();
-		sqlite.close();
 	}
 });
 

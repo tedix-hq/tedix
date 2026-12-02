@@ -1,22 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
-import { DatabaseSync } from "node:sqlite";
-import { schemaDdl } from "../../test/schema-ddl";
-import { tedis } from "../../schema/tedis";
-import { organizationMembers } from "../../schema/organization-members";
-import { memoryFacts } from "../../schema/memory-graph";
-import { projects } from "../../schema/projects";
-import { workItems, workEvents, workAttempts } from "../../schema/work-items";
-import {
-	workInteractions,
-	workInteractionResponses,
-	workApprovalProposals,
-	workApprovalDecisions,
-} from "../../schema/work-factory";
-import { tediApprovalRequests } from "../../schema/approvals";
-import { osGadgetExecutions } from "../../schema/os-workspaces";
-import { skillRuns } from "../../schema/cognitive";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	getCommitmentFollowupTarget,
 	listCommitmentChanges,
@@ -27,33 +12,22 @@ const through = "2026-10-22T08:02:00.000Z";
 const due = "2026-10-22T08:01:00.000Z";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			tedis,
-			organizationMembers,
-			memoryFacts,
-			projects,
-			workItems,
-			workEvents,
-			workAttempts,
-			workInteractions,
-			workInteractionResponses,
-			workApprovalProposals,
-			workApprovalDecisions,
-			tediApprovalRequests,
-			osGadgetExecutions,
-			skillRuns,
-		),
-	);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seeds write and flip Attempt and interaction states directly; their
+	// lifecycles are outside these read queries.
+	for (const trigger of [
+		"work_attempt_admission_insert_guard",
+		"work_interaction_insert_guard",
+		"work_interaction_update_guard",
+	])
+		sqlite.exec(`DROP TRIGGER ${trigger}`);
 	sqlite.exec(`
 		INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id)
 		VALUES ('personal','org-one','Personal','personal','active','personal','human');
 		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
 		VALUES ('member','org-one','human','provider-user','human@example.test','active');
-		INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id)
-		VALUES ('idle','org-one','Send proposal','2026-10-20T08:01:00.000Z','2026-10-20T08:01:00.000Z','accepted','user','human');
+		INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision)
+		VALUES ('idle','org-one','Send proposal','2026-10-20T08:01:00.000Z','2026-10-20T08:01:00.000Z','accepted','user','human','test');
 	`);
 	const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
 	return { sqlite, db };
@@ -170,43 +144,39 @@ describe("existing follow-up cards", () => {
 		"reuses the newest open %s on the same Work regardless of recipient",
 		async (kind) => {
 			const { db, sqlite } = fixture();
-			try {
-				sqlite
-					.prepare(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+			sqlite
+				.prepare(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
    VALUES ('existing','org-one','idle',?,'open','Current ask','Next?','tedi','personal','tedi','other-agent','2026-10-22T08:01:59.000Z')`)
-					.run(kind);
-				const change = {
-					key: "idle",
-					orgId: "org-one",
-					tediId: "personal",
-					slug: "personal",
-					kind: "work" as const,
-					objectId: "idle",
-					state: "idle",
-					changedAt: through,
-				};
-				expect(
-					await getCommitmentFollowupTarget(db, change, through),
-				).toMatchObject({ openInteractionId: "existing" });
-				sqlite.exec("UPDATE work_interactions SET status='resolved'");
-				expect(
-					await getCommitmentFollowupTarget(db, change, through),
-				).toMatchObject({ openInteractionId: null });
-				sqlite.exec(
-					`UPDATE work_interactions SET status='open',expires_at='${after}'`,
-				);
-				expect(
-					await getCommitmentFollowupTarget(db, change, through),
-				).toMatchObject({ openInteractionId: null });
-				sqlite.exec(
-					"UPDATE work_interactions SET expires_at=null,org_id='other-org'",
-				);
-				expect(
-					await getCommitmentFollowupTarget(db, change, through),
-				).toMatchObject({ openInteractionId: null });
-			} finally {
-				sqlite.close();
-			}
+				.run(kind);
+			const change = {
+				key: "idle",
+				orgId: "org-one",
+				tediId: "personal",
+				slug: "personal",
+				kind: "work" as const,
+				objectId: "idle",
+				state: "idle",
+				changedAt: through,
+			};
+			expect(
+				await getCommitmentFollowupTarget(db, change, through),
+			).toMatchObject({ openInteractionId: "existing" });
+			sqlite.exec("UPDATE work_interactions SET status='resolved'");
+			expect(
+				await getCommitmentFollowupTarget(db, change, through),
+			).toMatchObject({ openInteractionId: null });
+			sqlite.exec(
+				`UPDATE work_interactions SET status='open',expires_at='${after}'`,
+			);
+			expect(
+				await getCommitmentFollowupTarget(db, change, through),
+			).toMatchObject({ openInteractionId: null });
+			sqlite.exec(
+				"UPDATE work_interactions SET expires_at=null,org_id='other-org'",
+			);
+			expect(
+				await getCommitmentFollowupTarget(db, change, through),
+			).toMatchObject({ openInteractionId: null });
 		},
 	);
 });

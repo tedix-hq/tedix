@@ -5,19 +5,12 @@
  * Home-settlement hook, audit writer, and learning recorder are stubbed).
  */
 
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import {
-	osApprovalRules,
-	osApprovalPolicyRevisions,
-} from "@tedix/db/schema/os-approval-rules";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
-import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
@@ -57,20 +50,9 @@ import { osApprovalRulesContractRouter } from "./os-approval-rules";
 const FUTURE = "2030-01-01T00:00:00.000Z";
 
 function createFixture() {
-	const sqlite = new DatabaseSync(":memory:");
 	// The router binds the caller's organization into every predicate; parent
-	// tables (organizations, tedis) are not needed. FKs stay off.
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			tediApprovalRequests,
-			osApprovalRules,
-			osApprovalPolicyRevisions,
-			decisionEdges,
-			workItems,
-		),
-	);
-	const facade = createD1Facade(sqlite);
+	// rows (organizations, tedis) are not seeded. FKs stay off.
+	const facade = createD1Facade(createMigratedSqlite({ foreignKeys: false }));
 	const env = { ENVIRONMENT: "test", DB: facade } as CloudflareEnv;
 	const db = createDbClient(facade);
 	return { env, db };

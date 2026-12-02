@@ -1,26 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
 import { call, os } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { createDbClient } from "@tedix/db/client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/organization-members";
 import { organizations } from "@tedix/db/schema/organizations";
-import { projects } from "@tedix/db/schema/projects";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import { tedis } from "@tedix/db/schema/tedis";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import {
-	kernelRuntimeEvents,
-	kernelConversations,
-} from "@tedix/db/schema/cognitive-runtime";
-import {
-	workItems,
-	workAttempts,
-	workItemComments,
-	workEvents,
-} from "@tedix/db/schema/work-items";
+import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -41,23 +27,7 @@ import { resolveCreator } from "./routers/os-workspaces-shared";
 
 const now = "2026-10-01T12:00:00.000Z";
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			projects,
-			tediObjectives,
-			tedis,
-			auditEvents,
-			kernelRuntimeEvents,
-			kernelConversations,
-			workItems,
-			workAttempts,
-			workItemComments,
-			workEvents,
-		),
-	);
+	const sqlite = createMigratedSqlite();
 	const db = createDbClient(createD1Facade(sqlite));
 	await db.insert(organizations).values([
 		{ id: "team", name: "Fictional team", slug: "fictional" },
@@ -218,6 +188,7 @@ describe("browser agent seats", () => {
 			id: "work",
 			orgId: "team",
 			title: "Fictional work",
+			admissionSpecRevision: "test",
 			createdAt: now,
 		});
 		const author = await verifiedWorkItemCommentAuthor(context, "team", {

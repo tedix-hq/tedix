@@ -1,19 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	workEvents,
-	workAttemptMessages,
-	workItemComments,
-} from "@tedix/db/schema/work-items";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "@tedix/db/schema/work-factory";
 import type { BaseContext } from "../../orpc";
 
 const mocks = vi.hoisted(() => ({
@@ -65,34 +56,22 @@ function client() {
 	return createRouterClient({ wait: waitProcedure }, { context });
 }
 beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:", { enableForeignKeyConstraints: false });
-	sqlite.exec(`
-		CREATE TABLE organizations (id TEXT PRIMARY KEY);
-		CREATE TABLE work_items (id TEXT, org_id TEXT, UNIQUE(org_id,id));
-		CREATE TABLE work_attempts (id TEXT PRIMARY KEY, org_id TEXT, work_item_id TEXT);
-		CREATE TABLE work_cases (id TEXT, org_id TEXT, UNIQUE(org_id,id));
-		CREATE TABLE projects (id TEXT, org_id TEXT, UNIQUE(org_id,id));
-	`);
-	sqlite.prepare("INSERT INTO organizations VALUES (?)").run(orgId);
-	sqlite.prepare("INSERT INTO organizations VALUES (?)").run("other-org");
-	for (const [item, org] of [
-		[id, orgId],
-		["other", orgId],
-		[id, "other-org"],
-	])
-		sqlite.prepare("INSERT INTO work_items VALUES (?,?)").run(item, org);
+	sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seeds write an Attempt directly; admission is not under test here.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('${orgId}','Example','example'),('other-org','Other','other');
+		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES ('member','${orgId}','person-subject','person','person@example.test','member','active')`);
+	for (const item of [id, "other"])
+		sqlite
+			.prepare(
+				"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,'Example','2026-11-20T12:00:00Z','test')",
+			)
+			.run(item, orgId);
 	sqlite
-		.prepare("INSERT INTO work_attempts VALUES ('attempt',?,?)")
+		.prepare(
+			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES ('attempt',?,?,'tedi','tedi','running',1,'2026-11-20T12:00:00Z','2026-11-20T12:00:00Z')",
+		)
 		.run(orgId, id);
-	sqlite.exec(
-		schemaDdl(
-			workEvents,
-			workAttemptMessages,
-			workItemComments,
-			workInteractions,
-			workInteractionResponses,
-		),
-	);
 	context = {
 		db: createDbClient(createD1Facade(sqlite)),
 		env: {},
@@ -112,7 +91,6 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 	installCoreChangeSink();
-	sqlite.close();
 });
 /**
  * Stands in for the MACHINE_CONNECTIONS objects: each subscription is a
@@ -163,7 +141,7 @@ function event(eventId: string, itemId = id, organization = orgId) {
 function response(responseId: string) {
 	sqlite
 		.prepare(
-			"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,responded_at) VALUES(?,?,'question',1,'fence','user','person','Yes','answer','2026-11-20T12:00:00Z')",
+			"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,responded_at) VALUES(?,?,'question',2,'fence','user','person','Yes','answer','2026-11-20T12:00:00Z')",
 		)
 		.run(responseId, orgId);
 }
@@ -279,11 +257,12 @@ it("cancels a pending wait without continuing database reads", async () => {
 it("wakes on cancellation and expiry without an answer, and scopes the watched request to its Work", async () => {
 	vi.useFakeTimers();
 	const interactionId = "33333333-3333-4333-8333-333333333333";
-	sqlite
-		.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,target_type,target_id,creator_type,creator_id,created_at) VALUES(?,?,?,'question','Proceed?','Proceed?','user','person','user','person','2026-11-20T12:00:00Z')",
-		)
-		.run(interactionId, orgId, id);
+	const expiringId = "55555555-5555-4555-8555-555555555555";
+	const foreignId = "66666666-6666-4666-8666-666666666666";
+	const ask = sqlite.prepare(
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,target_type,target_id,creator_type,creator_id,created_at,expires_at) VALUES(?,?,?,'question','Proceed?','Proceed?','user','person','user','person','2026-11-20T12:00:00Z',?)",
+	);
+	ask.run(interactionId, orgId, id, null);
 	const baseline = await client().wait({ id, interactionId, timeoutMs: 0 });
 	const pending = client().wait({
 		id,
@@ -294,9 +273,9 @@ it("wakes on cancellation and expiry without an answer, and scopes the watched r
 	await vi.advanceTimersByTimeAsync(100);
 	sqlite
 		.prepare(
-			"UPDATE work_interactions SET status='cancelled', version=version+1 WHERE id=?",
+			"UPDATE work_interactions SET status='cancelled', version=version+1, resolution_fence='fence', cancelled_at=? WHERE id=?",
 		)
-		.run(interactionId);
+		.run(new Date().toISOString(), interactionId);
 	await vi.advanceTimersByTimeAsync(1000);
 	expect(await pending).toMatchObject({
 		reason: "changed",
@@ -304,30 +283,26 @@ it("wakes on cancellation and expiry without an answer, and scopes the watched r
 			{ kind: "event", id: interactionId, type: "interaction.cancelled" },
 		],
 	});
-	sqlite
-		.prepare(
-			"UPDATE work_interactions SET status='open', expires_at=? WHERE id=?",
-		)
-		.run(new Date(Date.now() + 1000).toISOString(), interactionId);
-	const open = await client().wait({ id, interactionId, timeoutMs: 0 });
+	ask.run(expiringId, orgId, id, new Date(Date.now() + 1000).toISOString());
+	const open = await client().wait({
+		id,
+		interactionId: expiringId,
+		timeoutMs: 0,
+	});
 	const expiry = client().wait({
 		id,
-		interactionId,
+		interactionId: expiringId,
 		cursor: open.cursor,
 		timeoutMs: 5000,
 	});
 	await vi.advanceTimersByTimeAsync(1000);
 	expect(await expiry).toMatchObject({
 		reason: "changed",
-		changes: [
-			{ kind: "event", id: interactionId, type: "interaction.expired" },
-		],
+		changes: [{ kind: "event", id: expiringId, type: "interaction.expired" }],
 	});
-	sqlite
-		.prepare("UPDATE work_interactions SET work_item_id='other' WHERE id=?")
-		.run(interactionId);
+	ask.run(foreignId, orgId, "other", null);
 	expect(
-		await client().wait({ id, interactionId, timeoutMs: 0 }),
+		await client().wait({ id, interactionId: foreignId, timeoutMs: 0 }),
 	).toMatchObject({ cursor: { interaction: null } });
 });
 

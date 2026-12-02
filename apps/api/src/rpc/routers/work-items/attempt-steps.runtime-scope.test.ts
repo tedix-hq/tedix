@@ -10,32 +10,9 @@
 import { createRouterClient } from "@orpc/server";
 import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { createDbClient } from "@tedix/db/client";
-import { apiKeys } from "@tedix/db/schema/api-keys";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import {
-	externalAgentMcpCredentials,
-	externalAgentPrincipals,
-	externalAgentSessions,
-} from "@tedix/db/schema/external-agent-identity";
-import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import {
-	workAdmissions,
-	workBudgetReservations,
-	workInteractionResponses,
-	workInteractions,
-	workResourceReservations,
-} from "@tedix/db/schema/work-factory";
-import {
-	workAttemptMessages,
-	workAttemptSteps,
-	workEvents,
-} from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../../tedi-runtime/src/platform-client-factory";
 import type { BaseContext } from "../../orpc";
 import {
@@ -97,36 +74,10 @@ vi.mock("../../../services/agent-run-ended-notice", () => ({
 	enqueueHomeMessage: chat.home,
 }));
 
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
-
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		canonicalWorkFactoryDdl() +
-			schemaDdl(
-				apiKeys,
-				externalAgentPrincipals,
-				externalAgentSessions,
-				externalAgentMcpCredentials,
-				organizationMembers,
-				tedis,
-				workEvents,
-				workAttemptSteps,
-				workAttemptMessages,
-				dispatcherHealthReports,
-				workAdmissions,
-				workBudgetReservations,
-				workInteractions,
-				workInteractionResponses,
-				workResourceReservations,
-				tediApprovalRequests,
-			),
-	);
+	const sqlite = createMigratedSqlite();
+	// Seed the running Attempt directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	// What `start_agent_run` creates: the starting tedi owns and stewards the
 	// task, and an agent on one of the organization's machines runs it.
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG_ID}','Example','example'),('${OTHER_ORG_ID}','Other','other');
@@ -135,8 +86,8 @@ function fixture() {
 			('${BYSTANDER_TEDI_ID}','${ORG_ID}','Bystander','bystander','active','standard'),
 			('${OTHER_ORG_TEDI_ID}','${OTHER_ORG_ID}','Elsewhere','elsewhere','active','standard');
 		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${PROJECT_ID}','${ORG_ID}','P','Project','active','{}','2026-11-19');
-		INSERT INTO work_items(id,org_id,project_id,title,description,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,created_at)
-			VALUES('${WORK_ITEM_ID}','${ORG_ID}','${PROJECT_ID}','Agent run','Fix the flaky test','coding','proposed','tedi','${STARTER_TEDI_ID}','tedi','${STARTER_TEDI_ID}','2026-11-19T00:00:00.000Z');`);
+		INSERT INTO work_items(id,org_id,project_id,title,description,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,admission_spec_revision,created_at)
+			VALUES('${WORK_ITEM_ID}','${ORG_ID}','${PROJECT_ID}','Agent run','Fix the flaky test','coding','proposed','tedi','${STARTER_TEDI_ID}','tedi','${STARTER_TEDI_ID}','test','2026-11-19T00:00:00.000Z');`);
 	const facade = createD1Facade(sqlite);
 	const base = {
 		db: createDbClient(facade),
@@ -165,7 +116,7 @@ function fixture() {
 	/** A connected machine has picked the accepted task up. */
 	const startRun = () =>
 		sqlite.exec(
-			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('${ATTEMPT_ID}','${WORK_ITEM_ID}','${ORG_ID}','external_agent','codex','running',1,'2026-11-19T00:00:00.000Z','2026-11-19T00:00:00.000Z','${new Date(Date.now() + 300_000).toISOString()}')`,
+			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('${ATTEMPT_ID}','${WORK_ITEM_ID}','${ORG_ID}','external_agent','codex','session','running',1,'2026-11-19T00:00:00.000Z','2026-11-19T00:00:00.000Z','${new Date(Date.now() + 300_000).toISOString()}')`,
 		);
 	return { sqlite, runtimeClient, startRun };
 }
@@ -190,11 +141,10 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 			}),
 			PROJECT_ID,
 		);
-	sqlite
-		.prepare(
-			"UPDATE work_items SET project_id = NULL, accountable_owner_id = NULL, accountable_owner_type = NULL WHERE id = ?",
-		)
-		.run(WORK_ITEM_ID);
+	// Refile the fixture task as an unowned, unfiled proposal at version 1.
+	sqlite.exec(`DELETE FROM work_items WHERE id='${WORK_ITEM_ID}';
+		INSERT INTO work_items(id,org_id,title,description,work_kind,disposition,steward_type,steward_id,admission_spec_revision,created_at)
+			VALUES('${WORK_ITEM_ID}','${ORG_ID}','Agent run','Fix the flaky test','coding','proposed','tedi','${STARTER_TEDI_ID}','test','2026-11-19T00:00:00.000Z');`);
 	const scopes = [
 		...TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
 			(scope) => scope !== "work:accept",
@@ -255,7 +205,7 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,created_at) VALUES(?,?,?,'coding','proposed','tedi',?,'2026-11-28')",
+			"INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision,created_at) VALUES(?,?,?,'coding','proposed','tedi',?,'test','2026-11-28')",
 		)
 		.run(DUPLICATE_ID, ORG_ID, "Same flaky test", BYSTANDER_TEDI_ID);
 	const duplicate = {
@@ -282,9 +232,9 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	sqlite.exec(`
 		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at)
 			VALUES('${factoryProjectId}','${ORG_ID}','FACTORY','Factory','active','{}','2026-11-19');
-		UPDATE work_items SET project_id='${factoryProjectId}', disposition='completed', accountable_owner_id='${BYSTANDER_TEDI_ID}' WHERE id='${WORK_ITEM_ID}';
-		INSERT INTO work_items(id,org_id,project_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,created_at)
-			VALUES('${filedDuplicateId}','${ORG_ID}','${PROJECT_ID}','Duplicate factory report','coding','proposed','tedi','${STARTER_TEDI_ID}','2026-11-28');
+		UPDATE work_items SET project_id='${factoryProjectId}', disposition='completed', accountable_owner_id='${BYSTANDER_TEDI_ID}', admission_spec_revision='test-factory', version=version+1 WHERE id='${WORK_ITEM_ID}';
+		INSERT INTO work_items(id,org_id,project_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision,created_at)
+			VALUES('${filedDuplicateId}','${ORG_ID}','${PROJECT_ID}','Duplicate factory report','coding','proposed','tedi','${STARTER_TEDI_ID}','test','2026-11-28');
 	`);
 	const factoryDuplicate = { ...duplicate, id: filedDuplicateId };
 	await expect(starter.markDuplicate(factoryDuplicate)).rejects.toMatchObject({
@@ -350,8 +300,8 @@ describe("agent runs through the tedi runtime service binding", () => {
 		const { sqlite, runtimeClient } = fixture();
 		// The task the chat made for this very turn, keyed by the turn's run id.
 		sqlite.exec(
-			`INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,source_session_key,source_intent_id,created_at)
-				VALUES('00000000-0000-4000-8000-000000000306','${ORG_ID}','Picked tedi turn','operations','accepted','tedi','${STARTER_TEDI_ID}','system','home','home:os:chat-7','turn-run-7','2026-11-19T00:00:00.000Z')`,
+			`INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,source_session_key,source_intent_id,admission_spec_revision,created_at)
+				VALUES('00000000-0000-4000-8000-000000000306','${ORG_ID}','Picked tedi turn','operations','accepted','tedi','${STARTER_TEDI_ID}','system','home','home:os:chat-7','turn-run-7','test','2026-11-19T00:00:00.000Z')`,
 		);
 		const runtime = runtimeClient(STARTER_TEDI_ID);
 		const start = (sourceIntentId: string) =>
@@ -533,7 +483,7 @@ describe("agent runs through the tedi runtime service binding", () => {
 			{ state: "running", attemptId: ATTEMPT_ID, reason: null },
 		]);
 		sqlite.exec(
-			`UPDATE work_attempts SET runtime_state='cancelled', outcome='cancelled', finished_at='${reportedAt}', summary='Stopped'`,
+			`UPDATE work_attempts SET runtime_state='cancelled', outcome='cancelled', finished_at='${reportedAt}', summary='Stopped', version=version+1`,
 		);
 		expect(await starter.getReadiness({ id: WORK_ITEM_ID })).toMatchObject({
 			ready: false,

@@ -1,9 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { createD1Facade, type D1FacadeOptions } from "../test/d1-facade";
-import { workItems, workAttempts } from "../schema/work-items";
-import { schemaDdl } from "../test/schema-ddl";
+import { workItems } from "../schema/work-items";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	archiveProject,
 	restoreProject,
@@ -25,46 +25,6 @@ import { createWorkItem } from "./work-items/crud";
  * engine via the production createDbClient path (mirrors capabilities.test.ts).
  */
 
-const DDL = `
-CREATE TABLE organizations (id TEXT PRIMARY KEY, metadata TEXT);
-CREATE TABLE projects (
-	id TEXT PRIMARY KEY NOT NULL,
-	org_id TEXT NOT NULL,
-	key TEXT NOT NULL,
-	name TEXT NOT NULL,
-	description TEXT,
-	status TEXT NOT NULL DEFAULT 'active',
-	lead_tedi_id TEXT,
-	owner_user_id TEXT,
-	objective_id TEXT,
-	target_date TEXT,
-	metadata TEXT,
-	created_at TEXT NOT NULL,
-	updated_at TEXT,
-	archived_from_status TEXT, archived_at TEXT
-);
-CREATE UNIQUE INDEX uniq_projects_org_key ON projects (org_id, key);
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
- disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other', risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,
- required_capabilities TEXT NOT NULL DEFAULT '[]', required_authorities TEXT NOT NULL DEFAULT '[]', admission_spec_revision TEXT NOT NULL DEFAULT 'test-revision',
- priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL DEFAULT 'normal', accountable_owner_type TEXT, accountable_owner_id TEXT, steward_type TEXT, steward_id TEXT, reviewer_type TEXT, reviewer_id TEXT, reviewer_lease_expires_at TEXT,
- objective_id TEXT, work_class TEXT, purpose_exception_expires_at TEXT, project_id TEXT, parent_work_item_id TEXT, executor_type TEXT, executor_id TEXT, dispatch_state TEXT, delegation_depth INTEGER, max_attempts INTEGER, root_work_item_id TEXT, root_goal TEXT, budget_share_micros INTEGER, source_session_key TEXT, source_intent_id TEXT, due_date TEXT, deadline TEXT, start_at TEXT, duration_days INTEGER,
- provenance TEXT DEFAULT '{}',
- repository_observer INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.repositoryObserver') END) VIRTUAL,
- report TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.report') END) VIRTUAL,
- observer_woken_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.observerWokenAt') END) VIRTUAL,
- metadata_executor TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.executor') END) VIRTUAL,
- metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
- delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
- metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT, completed_at TEXT, cancelled_at TEXT, landed_at TEXT, version INTEGER NOT NULL DEFAULT 1, UNIQUE (org_id, id)
-);
-CREATE UNIQUE INDEX uniq_work_items_org_source_intent
-	ON work_items (org_id, source_intent_id);
-`;
-
 const ORG = "org-1";
 const NOW = "2026-07-17T00:00:00.000Z";
 const LATER = "2026-07-18T00:00:00.000Z";
@@ -81,8 +41,9 @@ function fixture(options?: D1FacadeOptions): {
 	db: DbClient;
 	sqlite: DatabaseSync;
 } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Portfolio seeds write Attempts directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	return { db: createDbClient(createD1Facade(sqlite, options)), sqlite };
 }
 
@@ -256,6 +217,7 @@ describe("projects CRUD", () => {
 		});
 		const unclassified = nextId("wi");
 		await db.insert(workItems).values({
+			admissionSpecRevision: "test",
 			id: unclassified,
 			orgId: ORG,
 			title: "legacy",
@@ -351,6 +313,7 @@ describe("getProjectRollup", () => {
 		) => {
 			const id = nextId("wi");
 			await db.insert(workItems).values({
+				admissionSpecRevision: "test",
 				id,
 				orgId: ORG,
 				title: id,
@@ -446,8 +409,8 @@ describe("getProjectRollup", () => {
 		const CAP = 2000;
 		const insert = sqlite.prepare(
 			`INSERT INTO work_items
-				(id, org_id, title, work_kind, disposition, priority_level, project_id, created_at)
-			 VALUES (?, ?, ?, 'coding', 'proposed', 'medium', ?, ?)`,
+				(id, org_id, title, work_kind, disposition, priority_level, project_id, created_at, admission_spec_revision)
+			 VALUES (?, ?, ?, 'coding', 'proposed', 'medium', ?, ?, 'test')`,
 		);
 		for (let i = 0; i < CAP + 5; i++) {
 			insert.run(`wi-cap-${i}`, ORG, `t${i}`, project.id, NOW);
@@ -462,23 +425,12 @@ describe("getProjectRollup", () => {
 	});
 });
 
-const PORTFOLIO_DDL = `
-CREATE TABLE tedis (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, name TEXT NOT NULL, display_name TEXT);
-CREATE TABLE work_attempts (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL, heartbeat_at TEXT NOT NULL, started_at TEXT NOT NULL DEFAULT '2026-07-18T00:00:00.000Z');
-CREATE INDEX idx_work_attempt_org_started ON work_attempts(org_id, started_at);
-CREATE TABLE work_project_health_judgments (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT NOT NULL, status TEXT NOT NULL, observed_at TEXT NOT NULL);
-CREATE TABLE work_agent_sessions (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, project_id TEXT, last_event_at TEXT NOT NULL);
-`;
-
 describe("listProjectPortfolio", () => {
 	it("seeks recent Attempts without walking the organization's old history", async () => {
 		const statements: string[] = [];
 		const { db, sqlite } = fixture({
 			onPrepare: (query) => statements.push(query),
 		});
-		sqlite.exec(PORTFOLIO_DDL);
-		sqlite.exec("PRAGMA foreign_keys = OFF; DROP TABLE work_attempts");
-		sqlite.exec(schemaDdl(workAttempts));
 		await createProject(db, {
 			id: "recent-project",
 			orgId: ORG,
@@ -487,6 +439,7 @@ describe("listProjectPortfolio", () => {
 			createdAt: NOW,
 		});
 		await db.insert(workItems).values({
+			admissionSpecRevision: "test",
 			id: "recent-work",
 			orgId: ORG,
 			projectId: "recent-project",
@@ -495,10 +448,10 @@ describe("listProjectPortfolio", () => {
 		});
 		sqlite.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<102000)
 			INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,executor_type,executor_id,started_at,heartbeat_at,finished_at,runtime_state,outcome)
-			SELECT 'old-'||i, '${ORG}', 'recent-work', i, 'agent', 'fictional', '${NOW}', '${NOW}', '${NOW}', 'finished', 'succeeded' FROM n;
+			SELECT 'old-'||i, '${ORG}', 'recent-work', i, 'tedi', 'fictional', '${NOW}', '${NOW}', '${NOW}', 'finished', 'succeeded' FROM n;
 			INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,executor_type,executor_id,started_at,heartbeat_at) VALUES
-			('recent', '${ORG}', 'recent-work', 102001, 'agent', 'fictional', '${LATER}', '${LATER}'),
-			('foreign', 'org-2', 'recent-work', 1, 'agent', 'fictional', '${LATER}', '2026-07-20T00:00:00.000Z');
+			('recent', '${ORG}', 'recent-work', 102001, 'tedi', 'fictional', '${LATER}', '${LATER}'),
+			('foreign', 'org-2', 'recent-work', 1, 'tedi', 'fictional', '${LATER}', '2026-07-20T00:00:00.000Z');
 			ANALYZE;`);
 		const { data } = await listProjectPortfolio(db, {
 			orgId: ORG,
@@ -513,15 +466,14 @@ describe("listProjectPortfolio", () => {
 			.prepare(`EXPLAIN QUERY PLAN ${query}`)
 			.all(ORG, ORG, "2026-07-18")
 			.map((row) => row.detail);
-		expect(plan).toContain(
-			"SEARCH work_attempts USING INDEX idx_work_attempt_org_started (org_id=? AND started_at>?)",
+		expect(plan.join("\n")).toMatch(
+			/SEARCH work_attempts USING INDEX \w+ \(org_id=\? AND .*started_at>\?\)/,
 		);
 		expect(plan.join("\n")).not.toMatch(/SCAN work_attempts/);
 	});
 
 	it("returns each project's card facts in one batch, scoped to the org", async () => {
 		const { db, sqlite } = fixture();
-		sqlite.exec(PORTFOLIO_DDL);
 		const project = (key: string, leadTediId: string | null = null) =>
 			createProject(db, {
 				id: nextId("proj"),
@@ -548,6 +500,7 @@ describe("listProjectPortfolio", () => {
 		) => {
 			const id = nextId("wi");
 			await db.insert(workItems).values({
+				admissionSpecRevision: "test",
 				id,
 				orgId: ORG,
 				title,
@@ -563,14 +516,14 @@ describe("listProjectPortfolio", () => {
 		await item("Child step", "accepted", NOW, boat);
 		await item("Done", "completed", NOW);
 		sqlite.exec(`
-			INSERT INTO tedis VALUES ('tedi-nova', '${ORG}', 'nova', 'Nova');
-			INSERT INTO work_attempts (id,org_id,work_item_id,heartbeat_at) VALUES ('a-1', '${ORG}', '${boat}', '2026-07-19T00:00:00.000Z');
-			INSERT INTO work_project_health_judgments VALUES
-				('h-1', '${ORG}', '${tours.id}', 'on_track', '${NOW}'),
-				('h-2', '${ORG}', '${tours.id}', 'at_risk', '${LATER}');
-			INSERT INTO work_agent_sessions VALUES
-				('s-1', '${ORG}', '${tours.id}', '2026-07-20T00:00:00.000Z'),
-				('s-2', 'org-2', '${tours.id}', '2026-07-30T00:00:00.000Z');
+			INSERT INTO tedis (id,organization_id,name,slug,display_name) VALUES ('tedi-nova', '${ORG}', 'nova', 'nova', 'Nova');
+			INSERT INTO work_attempts (id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at) VALUES ('a-1', '${ORG}', '${boat}', 'tedi', 'tedi-nova', 1, '2026-07-18T00:00:00.000Z', '2026-07-19T00:00:00.000Z');
+			INSERT INTO work_project_health_judgments (id,org_id,project_id,status,summary,actor_type,actor_id,observed_at) VALUES
+				('h-1', '${ORG}', '${tours.id}', 'on_track', 'Fine', 'system', 'tedix', '${NOW}'),
+				('h-2', '${ORG}', '${tours.id}', 'at_risk', 'Late', 'system', 'tedix', '${LATER}');
+			INSERT INTO work_agent_sessions (id,organization_id,project_id,last_event_at,user_id,harness,session_key,state,state_since) VALUES
+				('s-1', '${ORG}', '${tours.id}', '2026-07-20T00:00:00.000Z', 'user', 'codex', 's-1', 'done', '${NOW}'),
+				('s-2', 'org-2', '${tours.id}', '2026-07-30T00:00:00.000Z', 'user', 'codex', 's-2', 'done', '${NOW}');
 		`);
 
 		const { data } = await listProjectPortfolio(db, { orgId: ORG, limit: 100 });
@@ -598,7 +551,6 @@ describe("listProjectPortfolio", () => {
 
 	it("excludes a private project before the limit while retaining public aggregates", async () => {
 		const { db, sqlite } = fixture();
-		sqlite.exec(PORTFOLIO_DDL);
 		const hidden = await createProject(db, {
 			id: nextId("private"),
 			orgId: ORG,
@@ -616,6 +568,7 @@ describe("listProjectPortfolio", () => {
 		for (const project of [hidden, visible]) {
 			const itemId = nextId("item");
 			await db.insert(workItems).values({
+				admissionSpecRevision: "test",
 				id: itemId,
 				orgId: ORG,
 				projectId: project.id,
@@ -624,16 +577,21 @@ describe("listProjectPortfolio", () => {
 				createdAt: NOW,
 			});
 			sqlite
-				.prepare("INSERT INTO work_project_health_judgments VALUES (?,?,?,?,?)")
+				.prepare(
+					"INSERT INTO work_project_health_judgments (id,org_id,project_id,status,summary,actor_type,actor_id,observed_at) VALUES (?,?,?,?,'Late','system','tedix',?)",
+				)
 				.run(nextId("health"), ORG, project.id, "at_risk", NOW);
 			sqlite
 				.prepare(
-					"INSERT INTO work_attempts (id,org_id,work_item_id,heartbeat_at) VALUES (?,?,?,?)",
+					"INSERT INTO work_attempts (id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at) VALUES (?,?,?,'tedi','tedi-nova',1,'2026-07-18T00:00:00.000Z',?)",
 				)
 				.run(nextId("attempt"), ORG, itemId, NOW);
+			const session = nextId("session");
 			sqlite
-				.prepare("INSERT INTO work_agent_sessions VALUES (?,?,?,?)")
-				.run(nextId("session"), ORG, project.id, LATER);
+				.prepare(
+					"INSERT INTO work_agent_sessions (id,organization_id,project_id,last_event_at,user_id,harness,session_key,state,state_since) VALUES (?,?,?,?,'user','codex',?,'done',?)",
+				)
+				.run(session, ORG, project.id, LATER, session, NOW);
 		}
 		const result = await listProjectPortfolio(db, {
 			orgId: ORG,

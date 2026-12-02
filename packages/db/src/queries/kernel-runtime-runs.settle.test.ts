@@ -2,19 +2,11 @@ import { admitKernelAutoWrite } from "./approvals";
 import { tediApprovalRequests } from "../schema/approvals";
 import { tediApprovalExecutionReceipts } from "../schema/approval-simulations";
 import { auditEvents } from "../schema/audit-events";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import {
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-} from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import {
-	osApprovalRules,
-	osApprovalPolicyRevisions,
-} from "../schema/os-approval-rules";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events";
 import {
 	getKernelRuntimeRun,
@@ -25,9 +17,7 @@ import {
 const SETTLED_AT = "2026-10-09T10:00:05.000Z";
 
 async function setup(status: "running" | "canceled" = "running") {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(kernelRuntimeRuns, kernelRuntimeEvents));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbClient(createD1Facade(sqlite));
 	await db.insert(kernelRuntimeRuns).values({
 		id: "run-1",
@@ -94,9 +84,7 @@ describe("settleKernelRuntimeTurn", () => {
 
 	it("rolls back a blocked run closure when either terminal event cannot be written", async () => {
 		for (const kind of ["message.completed", "run.failed"]) {
-			const sqlite = new DatabaseSync(":memory:");
-			sqlite.exec("PRAGMA foreign_keys = OFF");
-			sqlite.exec(schemaDdl(kernelRuntimeRuns, kernelRuntimeEvents));
+			const sqlite = createMigratedSqlite({ foreignKeys: false });
 			sqlite.exec(
 				`CREATE TRIGGER reject_event BEFORE INSERT ON kernel_runtime_events WHEN NEW.kind = '${kind}' BEGIN SELECT RAISE(ABORT, 'event unavailable'); END`,
 			);
@@ -132,7 +120,6 @@ describe("settleKernelRuntimeTurn", () => {
 					runId: "run-1",
 				}),
 			).toEqual([]);
-			sqlite.close();
 		}
 	});
 
@@ -176,19 +163,7 @@ describe("settleKernelRuntimeTurn", () => {
 
 describe("direct policy write durability", () => {
 	async function setupAuto() {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(
-			schemaDdl(
-				kernelRuntimeRuns,
-				osApprovalRules,
-				osApprovalPolicyRevisions,
-				kernelRuntimeEvents,
-				tediApprovalRequests,
-				auditEvents,
-				tediApprovalExecutionReceipts,
-			),
-		);
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
 		const db = createDbClient(createD1Facade(sqlite));
 		await db.insert(kernelRuntimeRuns).values({
 			id: "run-1",

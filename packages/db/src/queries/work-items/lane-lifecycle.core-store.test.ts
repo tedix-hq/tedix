@@ -1,5 +1,4 @@
 import { fileURLToPath } from "node:url";
-import { DatabaseSync } from "node:sqlite";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -8,13 +7,10 @@ import { createDbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 import { workInteractions } from "../../schema/work-factory";
 import { externalAgentPrincipals } from "../../schema/external-agent-identity";
-import { platformCronCheckpoints } from "../../schema/platform-cron-executions";
-import { tedis } from "../../schema/tedis";
-import { agentSessionRequests } from "../../schema/agent-session-requests";
 import {
 	notifyStoppedLanes,
 	readLaneState,
@@ -29,25 +25,13 @@ const expiry = "2026-10-17T12:05:00.000Z";
 for (const store of ["d1", "postgres"] as const)
 	describe(`lane lifecycle ${store}`, () => {
 		let db: DbQueryClient;
-		let close: () => unknown;
+		let close: (() => unknown) | undefined;
 		beforeAll(async () => {
 			if (store === "d1") {
-				const sqlite = new DatabaseSync(":memory:");
-				sqlite.exec("PRAGMA foreign_keys=OFF");
-				sqlite.exec(
-					schemaDdl(
-						workItems,
-						workAttempts,
-						workEvents,
-						workInteractions,
-						externalAgentPrincipals,
-						agentSessionRequests,
-						tedis,
-						platformCronCheckpoints,
-					),
-				);
+				const sqlite = createMigratedSqlite({ foreignKeys: false });
+				// Seed the live Attempt directly instead of replaying its admission.
+				sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 				db = createDbQueryClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
 			} else {
 				const fixture = await createPGliteFacade();
 				for (const migration of readMigrationFiles({
@@ -69,6 +53,7 @@ for (const store of ["d1", "postgres"] as const)
 				dispatchState: "ready",
 				projectId: "project",
 				maxAttempts: 1,
+				admissionSpecRevision: "test",
 				createdAt: start,
 			});
 			await db.insert(coreTable(db, externalAgentPrincipals)).values({
@@ -96,7 +81,7 @@ for (const store of ["d1", "postgres"] as const)
 				metadata: { lane: true },
 			});
 		});
-		afterAll(() => close());
+		afterAll(() => close?.());
 
 		it("records a stale lane once and notifies its next mover", async () => {
 			expect(await readLaneState(db, "org-example", "attempt", start)).toBe(

@@ -1,16 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/approval-policy";
 import { createRouterClient, ORPCError } from "@orpc/server";
-import {
-	auditDeliveryOutbox,
-	auditEvents,
-} from "@tedix/db/schema/audit-events";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
-	kernelConversations,
-	kernelConversationGrants,
 	kernelRuntimeRuns,
 	kernelRuntimeEvents,
 } from "@tedix/db/schema/cognitive-runtime";
@@ -21,14 +13,10 @@ import { evaluateKernelRunMetadataPatch } from "../__tests__/api-sqlite";
 import * as runQueries from "@tedix/db/queries/kernel-runtime-runs";
 import { workstationDispatchIdentity } from "../kernel/workstation-dispatch";
 import { predictAgentRunId } from "../kernel/runtime-shared";
-import {
-	workItems,
-	workAttempts,
-	workEvents,
-} from "@tedix/db/schema/work-items";
+import { workItems, workAttempts } from "@tedix/db/schema/work-items";
 import { runtimeSubmissions } from "@tedix/db/schema/runtime-submissions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	afterEach,
 	beforeEach,
@@ -171,31 +159,12 @@ const requirement = {
 	satisfiable: true,
 	reason: "Review in isolation",
 };
-const databases: DatabaseSync[] = [];
 
 async function fixture(
 	permissions = ["tedis:update", "os:approve"],
 	role: "admin" | "member" = "admin",
 ) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(canonicalWorkFactoryDdl());
-	sqlite.exec(
-		schemaDdl(
-			kernelRuntimeRuns,
-			kernelRuntimeEvents,
-			runtimeSubmissions,
-			kernelConversations,
-			kernelConversationGrants,
-			organizationMembers,
-			workEvents,
-			tediApprovalRequests,
-			auditEvents,
-			auditDeliveryOutbox,
-			decisionEdges,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const writes: string[] = [];
 	const DB = createD1Facade(sqlite, {
 		onPrepare: (sql) => {
@@ -264,7 +233,6 @@ beforeEach(() => {
 });
 afterEach(() => {
 	vi.unstubAllGlobals();
-	for (const sqlite of databases.splice(0)) sqlite.close();
 });
 
 describe("delegation approval core", () => {
@@ -1691,25 +1659,9 @@ describe("native recorded approval single-send lifecycle", () => {
 
 describe("workstation attach approvals of a canceled Home run", () => {
 	async function attachFixture() {
-		const sqlite = new DatabaseSync(":memory:");
-		databases.push(sqlite);
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(canonicalWorkFactoryDdl());
-		sqlite.exec(
-			schemaDdl(
-				kernelRuntimeRuns,
-				kernelRuntimeEvents,
-				runtimeSubmissions,
-				kernelConversations,
-				kernelConversationGrants,
-				organizationMembers,
-				workEvents,
-				tediApprovalRequests,
-				auditEvents,
-				auditDeliveryOutbox,
-				decisionEdges,
-			),
-		);
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		// Seeds write a running Attempt directly; admission is not under test here.
+		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 		const DB = createD1Facade(sqlite);
 		const context = apiKeyContext({
 			organizationId: ORG,
@@ -1871,6 +1823,7 @@ describe("workstation attach approvals of a canceled Home run", () => {
 			orgId: ORG,
 			title: "Attach the certified workstation",
 			disposition: "accepted",
+			admissionSpecRevision: "fictional-spec",
 			createdAt: AT,
 			updatedAt: AT,
 		});

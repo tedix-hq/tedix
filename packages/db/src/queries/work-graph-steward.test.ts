@@ -1,21 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { workEvents } from "../schema/work-items";
-import { organizationMembers } from "../schema/organization-members";
 import {
-	workAdmissions,
 	workResourceRequirements,
 	workBudgetEnvelopes,
-	workInteractionResponses,
-	workInteractions,
 } from "../schema/work-factory";
 import {
 	deriveWorkItemReadiness,
 	deriveWorkItemsReadiness,
 } from "./work-items/readiness";
 import { createD1Facade } from "../test/d1-facade";
-import { canonicalWorkFactoryDdl, schemaDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	clusterDuplicateTitles,
 	findExpiredAttempts,
@@ -30,19 +24,10 @@ import {
 const NOW = "2026-08-20T12:00:00.000Z";
 const OLD = "2026-07-01T00:00:00.000Z";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(canonicalWorkFactoryDdl());
-	sqlite.exec(
-		schemaDdl(
-			workEvents,
-			workAdmissions,
-			organizationMembers,
-			workInteractions,
-			workInteractionResponses,
-		),
-	);
 	// Steward fixtures intentionally include orphan references for detection.
-	sqlite.exec("PRAGMA foreign_keys = OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seed Attempts directly; admission is outside this suite.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const seed = (
 		id: string,
 		options: {
@@ -57,7 +42,7 @@ function fixture() {
 	) =>
 		sqlite
 			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,work_kind,project_id,parent_work_item_id,created_at,accepted_at,work_class,purpose_exception_expires_at) VALUES(?,?,?,?,?,?,?,?,?,'maintenance','2026-08-21T12:00:00.000Z')",
+				"INSERT INTO work_items(id,org_id,title,disposition,work_kind,project_id,parent_work_item_id,created_at,accepted_at,work_class,purpose_exception_expires_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,?,'maintenance','2026-08-21T12:00:00.000Z','test')",
 			)
 			.run(
 				id,

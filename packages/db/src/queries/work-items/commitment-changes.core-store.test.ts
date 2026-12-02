@@ -4,31 +4,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
-import { DatabaseSync } from "node:sqlite";
-import { schemaDdl } from "../../test/schema-ddl";
-import { tedis } from "../../schema/tedis";
-import { organizationMembers } from "../../schema/organization-members";
-import { memoryFacts } from "../../schema/memory-graph";
-import {
-	workItems,
-	workEvents,
-	workAttempts,
-	commitmentWakeOutbox,
-} from "../../schema/work-items";
-import {
-	workInteractions,
-	workInteractionResponses,
-	workApprovalProposals,
-	workApprovalDecisions,
-} from "../../schema/work-factory";
-import { tediApprovalRequests } from "../../schema/approvals";
-import { osGadgetExecutions } from "../../schema/os-workspaces";
-import { skillRuns } from "../../schema/cognitive";
-import { projects } from "../../schema/projects";
-import {
-	platformCronCheckpoints,
-	platformCronExecutions,
-} from "../../schema/platform-cron-executions";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import {
 	advanceCommitmentWakeCheckpoint,
@@ -56,36 +32,17 @@ for (const store of ["d1", "postgres"] as const)
 	describe(`commitment changes ${store}`, () => {
 		let db: DbClient;
 		let exec: (statement: string) => unknown;
-		let close: () => unknown;
+		let close: (() => unknown) | undefined;
 		beforeAll(async () => {
 			if (store === "d1") {
 				// Table shapes only: the writer triggers have their own coverage.
-				const sqlite = new DatabaseSync(":memory:");
-				sqlite.exec(
-					schemaDdl(
-						tedis,
-						organizationMembers,
-						memoryFacts,
-						projects,
-						workItems,
-						workEvents,
-						workAttempts,
-						workInteractions,
-						workInteractionResponses,
-						workApprovalProposals,
-						workApprovalDecisions,
-						tediApprovalRequests,
-						osGadgetExecutions,
-						skillRuns,
-						platformCronCheckpoints,
-						platformCronExecutions,
-						commitmentWakeOutbox,
-					),
-				);
-				sqlite.exec("PRAGMA foreign_keys = OFF");
+				const sqlite = createMigratedSqlite({ foreignKeys: false });
+				for (const { name } of sqlite
+					.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+					.all() as { name: string }[])
+					sqlite.exec(`DROP TRIGGER "${name}"`);
 				db = createDbClient(createD1Facade(sqlite));
 				exec = (statement) => sqlite.exec(statement);
-				close = () => sqlite.close();
 			} else {
 				const fixture = await createPGliteFacade();
 				for (const migration of readMigrationFiles({
@@ -107,22 +64,22 @@ for (const store of ["d1", "postgres"] as const)
 					('builder','org','Builder','builder','active','organization',NULL);
 				INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
 				VALUES ('member','org','human','provider-user','human@example.test','active');
-				INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,deadline)
-				VALUES ('idle','org','Send proposal','${old}','${old}','accepted','user','human',NULL),
-					('owned','org','Ship fix','${after}','${after}','accepted','tedi','builder',NULL),
-					('late','org','Write report','${after}','${after}','accepted','tedi','builder','${due}');
+				INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,deadline,admission_spec_revision)
+				VALUES ('idle','org','Send proposal','${old}','${old}','accepted','user','human',NULL,'test'),
+					('owned','org','Ship fix','${after}','${after}','accepted','tedi','builder',NULL,'test'),
+					('late','org','Write report','${after}','${after}','accepted','tedi','builder','${due}','test');
 				INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at)
 				VALUES ('failed','org','owned','attempt.settled','external_agent','runner','{"outcome":"failed"}','${due}');
-				INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,version,created_at)
-				VALUES ('asked','org','owned','question','resolved','Pick','Pick one','tedi','builder','user','human',2,'${after}'),
-					('stale','org',NULL,'question','open','Follow up: proposal','Ready?','tedi','personal','user','human',1,'${old}');
+				INSERT INTO work_interactions(id,org_id,work_item_id,project_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,version,created_at)
+				VALUES ('asked','org','owned',NULL,'question','resolved','Pick','Pick one','tedi','builder','user','human',2,'${after}'),
+					('stale','org',NULL,'project','question','open','Follow up: proposal','Ready?','tedi','personal','user','human',1,'${old}');
 				INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at)
 				VALUES ('answer','org','asked',1,'fence','user','human','Yes','answer',${resolves},'${due}');
 				INSERT INTO memory_facts(id,organization_id,tedi_id,content,fact_type,metadata)
 				VALUES ('promise','org','personal','I will send it','commitment','{"dueAt":"${due}"}');
 			`);
 		});
-		afterAll(() => close());
+		afterAll(() => close?.());
 
 		it("lists every change kind in byte order and pages by cursor", async () => {
 			const changes = await listCommitmentChanges(
