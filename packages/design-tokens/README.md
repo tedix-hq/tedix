@@ -11,9 +11,19 @@ tests check widget parity, the stacking ladder, and styling invariants.
 The package has no runtime dependencies and works in Node, Bun, and
 Cloudflare Workers builds.
 
-Consumers: `apps/cms-runtime` (public site CSS), `apps/os` (Kumo and feed-deck
-CSS), `apps/widget` (typed widget values), and `packages/widget-ui` (typed
-widget bridge and CSS baseline).
+Consumers:
+
+- `apps/api` — shared page styles for the OS share viewer.
+- `apps/cms` — theme preference code and shared styles copied into the CMS
+  templates.
+- `apps/cms-runtime` — public site CSS and theme initialization.
+- `apps/desktop` — public CSS for desktop screens.
+- `apps/os` — Kumo and feed-deck CSS, brand colors, and widget tokens.
+- `apps/session-broker` — shared page styles for sign-in.
+- `apps/widget` — typed widget values.
+- `packages/auth` — shared page styles for product session brokerage.
+- `packages/cli` — shared page styles for the local sign-in callback.
+- `packages/widget-ui` — widget values, widget CSS, and color utilities.
 
 ## Exports
 
