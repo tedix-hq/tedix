@@ -3,6 +3,14 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.42.3 (2026-12-02)
+
+0.42.2 was tagged but not published on its own; everything listed under it ships in this release.
+
+### Patch Changes
+
+- Clef now chooses the starting tier as well as the model for Work, so unlabeled Work can start on a lighter or stronger model. Labels decide the tier only when Clef does not pick, and a failed Attempt still moves up one tier. A tool's model menu can list up to 48 choices, and one model can appear at two tiers with different effort.
+
 ## 0.42.2 (2026-12-02)
 
 ### Patch Changes
