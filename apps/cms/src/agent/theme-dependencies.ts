@@ -43,3 +43,13 @@ export function platformThemeManifest(templateSlug: string): string {
 	}
 	return JSON.stringify(manifest, null, "\t") + "\n";
 }
+
+/**
+ * The starter's lock keeps every transitive build tool at the platform
+ * release. Without it, caret ranges float: astro 7.4.14 and
+ * @astrojs/cloudflare 14.4.10 nested a second Vite whose Cloudflare plugin
+ * stopped rewriting `require("path")`, which no Worker Loader isolate defines.
+ */
+export function platformThemeLock(templateSlug: string): string {
+	return snapshotForTemplate(templateSlug).snapshot["bun.lock"]!;
+}

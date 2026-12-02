@@ -21,6 +21,7 @@ import {
 	deployStatusKey,
 } from "./deploy-workflow";
 import { cleanupStagedBundle } from "./deploy-staging";
+import { platformThemeLock } from "./theme-dependencies";
 import { listTenantBundleVersions } from "@tedix/provisioning/cms";
 import { rollbackCmsTenantBundle } from "./storage";
 import { rewriteTenantLocaleConfig } from "./deploy-locale-config";
@@ -676,6 +677,16 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 		expect(sandbox.pathExists).toHaveBeenCalledWith(
 			"/attempt/dist/server/entry.mjs",
 		);
+		// A fresh resolve floats the build toolchain and can emit bundles that
+		// call require() inside Worker Loader isolates.
+		expect(sandbox.writeFile).toHaveBeenCalledWith(
+			"/attempt/bun.lock",
+			platformThemeLock("tedix"),
+		);
+		const install = sandbox.exec.mock.calls.find(([argv]) =>
+			argv[2]?.includes("bun install"),
+		);
+		expect(install?.[0][2]).not.toMatch(/rm -f[^&]*\bbun\.lock\b(?!b)/);
 		expect(runCmsSandboxBuildToCompletion).toHaveBeenCalledOnce();
 		const buildCall = step.do.mock.calls.find(
 			([name]) => name === "build-theme",
