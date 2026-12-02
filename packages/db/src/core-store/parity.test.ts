@@ -19,11 +19,13 @@ import {
 	coreStore,
 } from "./dialect";
 import { workItems, workItemComments, workEvents } from "../schema/work-items";
+import { workCases, workCaseItems } from "../schema/work-factory";
 import { workDue } from "../schema/work-due";
 import { memoryFacts } from "../schema/memory-graph";
 import { organizationMembers } from "../schema/organization-members";
 import { learningImprovementProposals } from "../schema/learning-feedback";
 import { hasProjectWorkItemReference } from "../queries/work-items/project-access";
+import { readWorkProgress } from "../queries/work-items/progress";
 import {
 	listPersonalCardStyleRules,
 	reviewPersonalCardStyleRule,
@@ -142,6 +144,37 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 			const [other] = await db.select().from(due).where(eq(due.orgId, "other"));
 			expect(other?.dueAt).toBe(at);
 		});
+		if (store === "postgres") {
+			it("reads the scoped epic and its Work progress on Postgres", async () => {
+				const epicId = "progress-epic";
+				await db.insert(coreTable(db, workCases)).values({
+					id: epicId,
+					orgId: "org",
+					projectId: "project",
+					title: "Test epic",
+					kind: "delivery",
+					accountableOwnerType: "system",
+					accountableOwnerId: "tedix",
+					openedAt: at,
+					createdAt: at,
+					updatedAt: at,
+				});
+				await db.insert(coreTable(db, workCaseItems)).values({
+					id: "progress-membership",
+					orgId: "org",
+					caseId: epicId,
+					workItemId: "review",
+					discoveredAt: at,
+				});
+
+				await expect(
+					readWorkProgress(db, { orgId: "org", projectId: "project", epicId }),
+				).resolves.toMatchObject({
+					epic: { id: epicId, title: "Test epic" },
+					totals: [{ disposition: "proposed", count: 1 }],
+				});
+			});
+		}
 		it("binds a large candidate set once and preserves organization/project scope", async () => {
 			const ids = Array.from({ length: 300 }, (_, index) => `absent-${index}`);
 			expect(

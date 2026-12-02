@@ -23,7 +23,7 @@ export async function readWorkProgress(db: DbQueryClient, scope: Scope) {
 	const itemTable = sql.identifier(getTableName(items));
 	const itemId = sql`${itemTable}.${sql.identifier(items.id.name)}`;
 	const itemOrgId = sql`${itemTable}.${sql.identifier(items.orgId.name)}`;
-	const epic = scope.epicId
+	const [epic] = scope.epicId
 		? await db
 				.select({ id: cases.id, title: cases.title })
 				.from(cases)
@@ -34,8 +34,8 @@ export async function readWorkProgress(db: DbQueryClient, scope: Scope) {
 						eq(cases.id, scope.epicId),
 					),
 				)
-				.get()
-		: undefined;
+				.limit(1)
+		: [];
 	if (scope.epicId && !epic) return null;
 
 	const inScope = and(
