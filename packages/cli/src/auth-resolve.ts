@@ -444,7 +444,9 @@ export function readAuthStatus(options: CliOptions) {
 		? direct.source
 		: external?.configured === true
 			? `external-agent:${String(external.key)}`
-			: stored?.oauthTokens?.access_token || stored?.oauthTokens?.refresh_token
+			: !stored?.oauthRefreshInvalidated &&
+				  (stored?.oauthTokens?.access_token ||
+						stored?.oauthTokens?.refresh_token)
 				? "stored-login"
 				: "none";
 	// Mirror the runtime URL/credential coupling: a real command targets the
@@ -474,6 +476,10 @@ export function readAuthStatus(options: CliOptions) {
 					org: stored.org,
 					accessToken: jwtSummary(stored.oauthTokens?.access_token),
 					grantedScopes: issuedOAuthScopes(stored),
+					hasRefreshToken: Boolean(stored.oauthTokens?.refresh_token),
+					...(stored.oauthRefreshInvalidated
+						? { refreshInvalidated: true }
+						: {}),
 					refreshExpiresAt: jwtSummary(stored.oauthTokens?.refresh_token)
 						?.expiresAt,
 				}

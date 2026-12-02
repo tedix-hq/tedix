@@ -3,7 +3,9 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import {
+	type CliAuthStatus,
 	type CliProfile,
+	hasStoredProfileLogin,
 	parseAuthStatus,
 	profileArgs,
 	savedProfiles,
@@ -480,11 +482,30 @@ export async function loadStatus(): Promise<Status> {
 		(runner) => runner.enabled && runner.key,
 	);
 	if (!pending.length) return status;
-	const auth = await run(tedix, ["auth", "status", "--json"], {
-		timeoutMs: 20_000,
-		env: storedLoginEnv,
-	});
-	const profiles = savedProfiles(parseAuthStatus(auth.output));
+	const workspaces = [
+		...new Set(
+			pending
+				.map((runner) => runner.workspace)
+				.filter((name): name is string => Boolean(name)),
+		),
+	];
+	const authByWorkspace = new Map<string, CliAuthStatus>();
+	await Promise.all(
+		(workspaces.length ? workspaces : [""]).map(async (workspace) => {
+			const auth = await run(
+				tedix,
+				[
+					...(workspace ? ["--workspace", workspace] : []),
+					"auth",
+					"status",
+					"--json",
+				],
+				{ timeoutMs: 20_000, env: storedLoginEnv },
+			);
+			const parsed = parseAuthStatus(auth.output);
+			authByWorkspace.set(workspace || (parsed.workspace ?? ""), parsed);
+		}),
+	);
 	const healthByScope = new Map<
 		string,
 		Promise<DispatcherHealthReport[] | undefined>
@@ -493,17 +514,18 @@ export async function loadStatus(): Promise<Status> {
 	const reporterId = localReporterId();
 	await Promise.all(
 		pending.map(async (row) => {
-			const profile = profiles.find(
-				(profile) => profile.name === row.workspace,
+			const authStatus = row.workspace
+				? authByWorkspace.get(row.workspace)
+				: [...authByWorkspace.values()][0];
+			if (!authStatus) return;
+			const profile = savedProfiles(authStatus).find(
+				(candidate) =>
+					candidate.name === (row.workspace ?? authStatus.workspace) &&
+					(candidate.org === row.organization ||
+						(!sharedProfile(candidate) && candidate.name === row.organization)),
 			);
-			if (
-				!profile ||
-				(!sharedProfile(profile) &&
-					profile.org !== row.organization &&
-					profile.name !== row.organization)
-			)
-				return;
-			const scope = `${row.workspace}\u0000${row.organization}`;
+			if (!profile || !hasStoredProfileLogin(authStatus, profile)) return;
+			const scope = `${profile.name}\u0000${row.organization}`;
 			let request = healthByScope.get(scope);
 			if (!request) {
 				request = dispatcherHealthReports({

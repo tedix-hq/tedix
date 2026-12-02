@@ -17,6 +17,7 @@ import {
 } from "@tedix/api-contract/schemas/mcp-grant";
 import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import {
+	type CliAuthStatus,
 	type CliProfile,
 	CONNECT_URL,
 	hasStoredProfileLogin,
@@ -818,9 +819,38 @@ function authStatus(workspace?: string) {
 
 async function readSignIn(workspace?: string, slug?: string): Promise<void> {
 	const status = await authStatus(workspace);
-	const available = savedProfiles(status);
+	const sharedNames = workspace
+		? []
+		: (status.workspaces ?? [])
+				.filter(
+					(row): row is { name: string; mcpUrl: string } =>
+						typeof row.name === "string" &&
+						row.name.length > 0 &&
+						typeof row.mcpUrl === "string" &&
+						row.name !== status.workspace &&
+						sharedProfile({ mcpUrl: row.mcpUrl }),
+				)
+				.map((row) => row.name);
+	const sharedStatuses = await Promise.all(
+		sharedNames.map((name) => authStatus(name)),
+	);
+	const statuses = new Map<string, CliAuthStatus>([
+		...(status.workspace ? [[status.workspace, status] as const] : []),
+		...sharedStatuses.flatMap((item) =>
+			item.workspace ? [[item.workspace, item] as const] : [],
+		),
+	]);
+	const available = [
+		...savedProfiles(status),
+		...sharedStatuses.flatMap((item) =>
+			savedProfiles(item).filter((profile) => sharedProfile(profile)),
+		),
+	];
 	const byOrg = new Map<string, CliProfile>();
+	const sharedByOrg = new Map<string, CliProfile>();
 	for (const profile of available) {
+		if (sharedProfile(profile) && !sharedByOrg.has(profile.org))
+			sharedByOrg.set(profile.org, profile);
 		const prior = byOrg.get(profile.org);
 		if (
 			!prior ||
@@ -834,21 +864,48 @@ async function readSignIn(workspace?: string, slug?: string): Promise<void> {
 	const { organization: preferred, host } = settings();
 	const hostSlug = slug ?? osSlug(host);
 	const fromHost = available.find(
-		(profile) => profile.name === hostSlug || profile.org === `org_${hostSlug}`,
+		(profile) =>
+			(!sharedProfile(profile) && profile.name === hostSlug) ||
+			profile.org === `org_${hostSlug}`,
 	);
-	const current = available.find(
-		(profile) => profile.name === status.workspace,
-	);
+	const current =
+		available.find(
+			(profile) =>
+				profile.name === status.workspace &&
+				hasStoredProfileLogin(status, profile),
+		) ??
+		available.find((profile) => {
+			const known = statuses.get(profile.name);
+			return Boolean(known && hasStoredProfileLogin(known, profile));
+		}) ??
+		available.find((profile) => profile.name === status.workspace);
 	const target = workspace
 		? current?.org
 		: slug
 			? fromHost?.org
 			: preferred || fromHost?.org || current?.org;
-	const selected = target ? byOrg.get(target) : undefined;
-	const selectedStatus =
-		selected && selected.name !== status.workspace
-			? await authStatus(selected.name)
-			: status;
+	let selected = target ? byOrg.get(target) : undefined;
+	let selectedStatus = selected
+		? (statuses.get(selected.name) ?? (await authStatus(selected.name)))
+		: status;
+	if (
+		selected &&
+		target &&
+		!sharedProfile(selected) &&
+		!hasStoredProfileLogin(selectedStatus, selected)
+	) {
+		const fallback = sharedByOrg.get(target);
+		const fallbackStatus = fallback ? statuses.get(fallback.name) : undefined;
+		if (
+			fallback &&
+			fallbackStatus &&
+			hasStoredProfileLogin(fallbackStatus, fallback)
+		) {
+			byOrg.set(target, fallback);
+			selected = fallback;
+			selectedStatus = fallbackStatus;
+		}
+	}
 	const login = selectedStatus.storedLogin;
 	profiles = [...byOrg.values()];
 	activeProfile = selected;
@@ -868,7 +925,7 @@ async function readSignIn(workspace?: string, slug?: string): Promise<void> {
 const organization = () => activeProfile?.org ?? "";
 
 function scopeArgs(): string[] {
-	return activeProfile ? profileArgs(activeProfile) : [];
+	return signedIn && activeProfile ? profileArgs(activeProfile) : [];
 }
 
 function projectFolder(): string | undefined {
@@ -911,9 +968,11 @@ function taskKind(rule: {
 
 /** Reads which tool takes which tasks; older command-line tools cannot say. */
 async function readRouting(): Promise<void> {
-	const result = await tedix(["lane", "routing", "--json"], {
+	const target = organization();
+	const result = await tedix([...scopeArgs(), "lane", "routing", "--json"], {
 		timeoutMs: 20_000,
 	});
+	if (target !== organization()) return;
 	try {
 		const parsed = JSON.parse(result.output) as {
 			path?: unknown;
@@ -1008,11 +1067,20 @@ async function readRouting(): Promise<void> {
 
 /** The running read of the tools' status, so two refreshes share one. */
 let readingStatus: Promise<void> | undefined;
+let readingScope = "";
+let rereadStatus = false;
 function readAgentStatus(): Promise<void> {
-	if (readingStatus) return readingStatus;
+	const nextScope = `${signedIn}:${scopeArgs().join("\u0000")}`;
+	if (readingStatus) {
+		if (readingScope !== nextScope) rereadStatus = true;
+		return readingStatus;
+	}
+	readingScope = nextScope;
+	rereadStatus = false;
 	readingStatus = readAgentStatusNow().finally(() => {
 		readingStatus = undefined;
 		changed();
+		if (rereadStatus) void readAgentStatus();
 	});
 	changed();
 	return readingStatus;
@@ -1126,7 +1194,7 @@ async function connectCallable(
 	sourceRef: string,
 ): Promise<string | undefined> {
 	const org = organization();
-	if (!org) return;
+	if (!signedIn || !org) return;
 	const discovery = await tedix(
 		[
 			...scopeArgs(),
@@ -1165,7 +1233,7 @@ function codeResult(output: string): unknown {
 
 async function callConnect(callable: string, input: unknown): Promise<unknown> {
 	const org = organization();
-	if (!org) return;
+	if (!signedIn || !org) return;
 	const source = `async () => await ${callable}(${JSON.stringify(input)})`;
 	const result = await tedix([...scopeArgs(), "code", source, "--json"], {
 		timeoutMs: 30_000,

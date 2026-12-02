@@ -21,10 +21,13 @@ export interface CliAuthStatus {
 	storedLogin?: {
 		org?: string;
 		loginId?: string;
+		hasRefreshToken?: boolean;
+		refreshInvalidated?: boolean;
 		refreshExpiresAt?: string;
 		accessToken?: {
 			sub?: string;
 			dct?: string;
+			expiresAt?: string;
 			selectedOrganizations?: string[];
 		};
 	} | null;
@@ -38,12 +41,30 @@ export function parseAuthStatus(output: string): CliAuthStatus {
 	}
 }
 
+function hasValidStoredLogin(status: CliAuthStatus, now = Date.now()): boolean {
+	const login = status.storedLogin;
+	if (
+		status.wouldUse !== "stored-login" ||
+		!login ||
+		login.refreshInvalidated === true ||
+		(login.refreshExpiresAt !== undefined &&
+			!(Date.parse(login.refreshExpiresAt) >= now)) ||
+		(login.hasRefreshToken === false &&
+			login.accessToken?.expiresAt !== undefined &&
+			!(Date.parse(login.accessToken.expiresAt) >= now))
+	)
+		return false;
+	return true;
+}
+
 export function savedProfiles(status: CliAuthStatus): CliProfile[] {
 	return (status.workspaces ?? []).flatMap((row) => {
 		const { name, org, mcpUrl } = row;
 		if (!name || !mcpUrl) return [];
 		if (name === status.workspace && sharedProfile({ mcpUrl })) {
-			return connectOrganizations(status).map((org) => ({ name, mcpUrl, org }));
+			return hasValidStoredLogin(status)
+				? connectOrganizations(status).map((org) => ({ name, mcpUrl, org }))
+				: [];
 		}
 		return org ? [{ name, mcpUrl, org }] : [];
 	});
@@ -79,10 +100,8 @@ export function hasStoredProfileLogin(
 	const login = status.storedLogin;
 	if (
 		status.workspace !== profile.name ||
-		status.wouldUse !== "stored-login" ||
 		!login ||
-		(login.refreshExpiresAt &&
-			!(Date.parse(login.refreshExpiresAt) >= Date.now()))
+		!hasValidStoredLogin(status)
 	)
 		return false;
 	return sharedProfile(profile)

@@ -3,7 +3,9 @@ import {
 	type OrganizationRunnerPolicy,
 	type RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { readWorkspaceCredentials } from "./credential-store";
 import { cliRead } from "./hooks/hook-io";
+import { isMultiOrganizationMcpUrl } from "./oauth-provider";
 import type { RunnerDuty } from "./supervise-runners";
 
 export interface RunnerPolicyScope {
@@ -31,20 +33,34 @@ export function parseRunnerPolicyResult(
 const scopeKey = ({ workspace, organization }: RunnerPolicyScope) =>
 	JSON.stringify([workspace, organization]);
 
+export function runnerPolicyReadArgs(
+	scope: RunnerPolicyScope,
+	env: NodeJS.ProcessEnv,
+): string[] {
+	const stored = readWorkspaceCredentials(scope.workspace, {
+		...(env.TEDIX_CONFIG_DIR ? { configDir: env.TEDIX_CONFIG_DIR } : {}),
+	});
+	const passOrganization =
+		Boolean(env.TEDIX_EXTERNAL_AGENT?.trim()) ||
+		isMultiOrganizationMcpUrl(stored?.mcpUrl ?? "");
+	return [
+		"--workspace",
+		scope.workspace,
+		...(passOrganization && scope.organization
+			? ["--organization", scope.organization]
+			: []),
+		"work",
+		"runner-policy-get",
+		"--json",
+	];
+}
+
 export async function readRunnerPolicy(
 	scope: RunnerPolicyScope,
 	env: NodeJS.ProcessEnv,
 ): Promise<EffectiveRunnerPolicy | null> {
 	const value = await cliRead(
-		[
-			"--workspace",
-			scope.workspace,
-			"--organization",
-			scope.organization,
-			"work",
-			"runner-policy-get",
-			"--json",
-		],
+		runnerPolicyReadArgs(scope, env),
 		10_000,
 		undefined,
 		{ env, includeErrorMessage: true },

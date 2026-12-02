@@ -460,6 +460,27 @@ test("tokenless canonical state cannot select stored login or resurrect alias au
 		expect(status.wouldUse).toBe("none");
 		expect(status.storedLogin.accessToken).toBeNull();
 		expect(status.mcpUrl).toBe(options.url);
+
+		writeWorkspaceCredentials("invalidated", {
+			loginId: "user",
+			mcpUrl: "https://connect.mcp.tedix.dev/mcp",
+			oauthRefreshInvalidated: true,
+			oauthTokens: {
+				token_type: "Bearer",
+				access_token: "stale-access",
+				refresh_token: "stale-refresh",
+			},
+		});
+		const { options: invalidatedOptions } = parseOptions([
+			"--json",
+			"--workspace",
+			"invalidated",
+		]);
+		await printAuthStatus(invalidatedOptions);
+		const invalidatedStatus = JSON.parse(String(output.mock.calls.at(-1)?.[0]));
+		expect(invalidatedStatus.wouldUse).toBe("none");
+		expect(invalidatedStatus.storedLogin.refreshInvalidated).toBe(true);
+		expect(invalidatedStatus.storedLogin.hasRefreshToken).toBe(true);
 	} finally {
 		output.mockRestore();
 		for (const key of bindingEnv) {

@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { organizationOpencodeSetupSchema } from "@tedix/api-contract/schemas/runner-policy";
+import { writeWorkspaceCredentials } from "./credential-store";
 import {
 	mergeOpencodeConfig,
 	opencodeAuthFile,
@@ -20,6 +21,8 @@ import {
 	setupOpencode,
 	syncOpencodeOrganizationSetup,
 } from "./opencode-config";
+import { TEDIX_CONNECT_MCP_URL } from "./oauth-provider";
+import { runnerPolicyReadArgs } from "./runner-policy-client";
 
 const ENTRY = "/data/tedix/plugins/opencode/.opencode-plugin";
 const roots: string[] = [];
@@ -192,5 +195,60 @@ describe("setupOpencode", () => {
 			},
 		});
 		expect(statSync(authPath).mode & 0o777).toBe(0o600);
+
+		writeWorkspaceCredentials(
+			"connect",
+			{ loginId: "user-1", mcpUrl: TEDIX_CONNECT_MCP_URL },
+			{ configDir: env.TEDIX_CONFIG_DIR },
+		);
+		writeWorkspaceCredentials(
+			"example",
+			{
+				loginId: "user-1",
+				org: "org_example",
+				mcpUrl: "https://example-unified.mcp.tedix.dev/mcp",
+			},
+			{ configDir: env.TEDIX_CONFIG_DIR },
+		);
+		expect(
+			runnerPolicyReadArgs(
+				{ workspace: "connect", organization: "org_other" },
+				env,
+			),
+		).toEqual([
+			"--workspace",
+			"connect",
+			"--organization",
+			"org_other",
+			"work",
+			"runner-policy-get",
+			"--json",
+		]);
+		expect(
+			runnerPolicyReadArgs(
+				{ workspace: "example", organization: "org_example" },
+				env,
+			),
+		).toEqual([
+			"--workspace",
+			"example",
+			"work",
+			"runner-policy-get",
+			"--json",
+		]);
+		expect(
+			runnerPolicyReadArgs(
+				{ workspace: "example", organization: "org_example" },
+				{ ...env, TEDIX_EXTERNAL_AGENT: "codex-local-fixture" },
+			),
+		).toEqual([
+			"--workspace",
+			"example",
+			"--organization",
+			"org_example",
+			"work",
+			"runner-policy-get",
+			"--json",
+		]);
 	});
 });

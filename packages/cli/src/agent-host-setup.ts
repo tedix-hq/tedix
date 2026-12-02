@@ -17,7 +17,10 @@ import {
 	readAgentHostProfile,
 	revokeAgentHostGrants,
 } from "./agent-host-grant";
-import { credentialDirectory } from "./credential-store";
+import {
+	credentialDirectory,
+	readWorkspaceCredentials,
+} from "./credential-store";
 import {
 	cursorCommand,
 	cursorConfigDirectory,
@@ -40,6 +43,7 @@ import {
 	setupOpencode,
 	syncOpencodeOrganizationSetup,
 } from "./opencode-config";
+import { isMultiOrganizationMcpUrl } from "./oauth-provider";
 import { readRunnerPolicy } from "./runner-policy-client";
 import { loadThreadHost } from "./thread-host";
 import { vaultCliStatuses } from "./vault-cli";
@@ -990,12 +994,18 @@ export async function runAgentHostSetup(
 			else if (arg === "--json") json = true;
 			else throw new Error(`Unknown sync-opencode option: ${arg}`);
 		}
-		if (!workspace || !organization)
+		const stored = workspace ? readWorkspaceCredentials(workspace) : null;
+		const resolvedOrganization =
+			organization ||
+			(!isMultiOrganizationMcpUrl(stored?.mcpUrl ?? "")
+				? (stored?.org ?? "")
+				: "");
+		if (!workspace || !resolvedOrganization)
 			throw new Error(
 				"sync-opencode requires --workspace <name> and --organization <id>.",
 			);
 		const policy = await readRunnerPolicy(
-			{ workspace, organization },
+			{ workspace, organization: resolvedOrganization },
 			process.env,
 		);
 		const synced = syncOpencodeOrganizationSetup(

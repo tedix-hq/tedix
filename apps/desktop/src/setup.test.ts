@@ -19,7 +19,10 @@ let approve: (result: RunResult) => void;
 let started: () => void;
 let loginStarted: Promise<void>;
 let starts = 0;
+let includeSharedWorkspace = false;
 let sharedLoginExpiresAt: string | undefined;
+let sharedLoginInvalidated = false;
+const expiredWorkspaces = new Set<string>();
 const fixtureSignInCode = "a".repeat(90);
 const shell = await import("./shell");
 mock.module("./shell", () => ({
@@ -47,15 +50,35 @@ mock.module("./shell", () => ({
 			const workspace = args.includes("--workspace")
 				? args[args.indexOf("--workspace") + 1]!
 				: current;
+			const workspaces = [
+				...[...saved].map(([name, org]) => ({
+					name,
+					org,
+					mcpUrl: gateway(name),
+					current: name === current,
+				})),
+				...(workspace === "connect" ||
+				current === "connect" ||
+				includeSharedWorkspace
+					? [
+							{
+								name: "connect",
+								mcpUrl: CONNECT_URL,
+								current: current === "connect",
+							},
+						]
+					: []),
+			];
 			if (workspace === "connect") {
 				return {
 					ok: true,
 					output: JSON.stringify({
 						workspace,
-						workspaces: [{ name: workspace, mcpUrl: CONNECT_URL }],
-						wouldUse: "stored-login",
+						workspaces,
+						wouldUse: sharedLoginInvalidated ? "none" : "stored-login",
 						storedLogin: {
 							loginId: "fixture-owner",
+							...(sharedLoginInvalidated ? { refreshInvalidated: true } : {}),
 							refreshExpiresAt: sharedLoginExpiresAt,
 							accessToken: {
 								dct: "org_example",
@@ -66,18 +89,22 @@ mock.module("./shell", () => ({
 				};
 			}
 			const org = saved.get(workspace);
+			const expired = expiredWorkspaces.has(workspace);
 			return {
 				ok: true,
 				output: JSON.stringify({
 					workspace,
-					workspaces: [...saved].map(([name, org]) => ({
-						name,
-						org,
-						mcpUrl: gateway(name),
-						current: name === current,
-					})),
+					workspaces,
 					wouldUse: org ? "stored-login" : "none",
-					storedLogin: org ? { org, loginId: "fixture-owner" } : null,
+					storedLogin: org
+						? {
+								org,
+								loginId: "fixture-owner",
+								...(expired
+									? { refreshExpiresAt: "2000-01-01T00:00:00Z" }
+									: {}),
+							}
+						: null,
 				}),
 			};
 		}
@@ -338,8 +365,18 @@ test("passive setup refreshes and unconfigured Devin skip ACP connection probes"
 });
 
 test("one shared Connect login routes Desktop calls to the selected organization", async () => {
-	current = "connect";
-	saveSettings({ organization: undefined });
+	saved.clear();
+	expiredWorkspaces.clear();
+	sharedLoginExpiresAt = undefined;
+	sharedLoginInvalidated = false;
+	includeSharedWorkspace = true;
+	// Even when a stale per-tenant workspace is current on disk, Desktop still
+	// discovers the valid shared Connect profile (whose workspace record has no
+	// org field) and falls back from the expired per-tenant profile.
+	saved.set("example", "org_example");
+	expiredWorkspaces.add("example");
+	current = "example";
+	saveSettings({ organization: undefined, host: undefined });
 	calls.length = 0;
 	await refreshSetup(false);
 	expect(setupState().signedIn).toBe(true);
@@ -350,6 +387,7 @@ test("one shared Connect login routes Desktop calls to the selected organization
 	]);
 
 	await setupAction("select-organization", "org_other", host);
+	await Bun.sleep(20);
 	expect(setupState().signedIn).toBe(true);
 	expect(setupState().organization).toBe("org_other");
 	expect(calls.some((args) => args.includes("login"))).toBe(false);
@@ -359,19 +397,38 @@ test("one shared Connect login routes Desktop calls to the selected organization
 				args.includes("--workspace") &&
 				args[args.indexOf("--workspace") + 1] === "connect" &&
 				args.includes("--organization") &&
-				args[args.indexOf("--organization") + 1] === "org_other",
+				args[args.indexOf("--organization") + 1] === "org_other" &&
+				args.includes("lane") &&
+				args.includes("routing"),
 		),
 	).toBe(true);
 
 	saveSettings({ organization: "org_ungranted" });
 	await refreshSetup(false);
 	expect(setupState().signedIn).toBe(false);
+	await expect(
+		appSignInCode("https://ungranted.os.tedix.dev", "fixture-key"),
+	).rejects.toThrow("not signed in");
 
 	const origin = "https://other.os.tedix.dev";
 	expect(await appSignInCode(origin, "fixture-key")).toBe(fixtureSignInCode);
+
+	saved.clear();
+	expiredWorkspaces.clear();
+	current = "connect";
+	saveSettings({ organization: undefined });
 	sharedLoginExpiresAt = "2000-01-01T00:00:00Z";
+	await refreshSetup(false);
+	expect(setupState().signedIn).toBe(false);
+	expect(setupState().organizationProfiles).toEqual([]);
 	await expect(appSignInCode(origin, "fixture-key")).rejects.toThrow(
 		"not signed in",
 	);
+
+	sharedLoginExpiresAt = undefined;
+	sharedLoginInvalidated = true;
+	await refreshSetup(false);
+	expect(setupState().signedIn).toBe(false);
+	expect(setupState().organizationProfiles).toEqual([]);
 	expect(calls.some((args) => args.includes("login"))).toBe(false);
 });

@@ -13,7 +13,11 @@ import {
 	readRunnerPolicy,
 	type EffectiveRunnerPolicy,
 } from "./runner-policy-client";
-import { getCurrentWorkspace } from "./credential-store";
+import {
+	getCurrentWorkspace,
+	readWorkspaceCredentials,
+} from "./credential-store";
+import { isMultiOrganizationMcpUrl } from "./oauth-provider";
 import { machineAdmission } from "./lane-machine-admission";
 import {
 	describeRoutingPolicy,
@@ -108,7 +112,13 @@ export async function runLaneRouting(
 	const path = routingConfigPath(args, env);
 	const workspace =
 		options.workspace ?? env.TEDIX_WORKSPACE ?? getCurrentWorkspace();
-	const organization = options.organization ?? env.TEDIX_ORGANIZATION;
+	const stored = workspace ? readWorkspaceCredentials(workspace) : null;
+	const organization =
+		options.organization ??
+		env.TEDIX_ORGANIZATION ??
+		(stored && !isMultiOrganizationMcpUrl(stored.mcpUrl ?? "")
+			? stored.org
+			: undefined);
 	const scope =
 		workspace && organization ? { workspace, organization } : undefined;
 	let current: EffectiveRunnerPolicy | null = null;
