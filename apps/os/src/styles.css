@@ -121,8 +121,6 @@
 	}
 }
 
-@custom-variant dark (&:is(.dark *));
-
 /*
  * Touch targets are a POINTER-capability question, not a viewport-width one.
  * `min-h-11 sm:min-h-0` collapses to a 24–28px target on any touch device

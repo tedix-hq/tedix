@@ -31,7 +31,7 @@ export function CardContextFeedback({ cardId }: { cardId: string }) {
 	};
 	return (
 		<div
-			className="flex flex-wrap items-center gap-2 text-kumo-secondary"
+			className="flex flex-wrap items-center gap-2 text-kumo-subtle"
 			aria-label={policy.question}
 		>
 			{done ? (

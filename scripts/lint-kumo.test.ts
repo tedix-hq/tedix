@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import {
 	analyzeKumoAdapterContract,
+	extractThemeTokens,
+	loadThemeTokens,
 	REQUIRED_BRIDGE_IMPORTS,
+	SCAN_ROOTS,
+	scanFile,
 } from "./lint-kumo";
 
 test("public SSR adapters retain import boundaries and require the public token bridge", () => {
@@ -54,4 +58,52 @@ test("public SSR adapters retain import boundaries and require the public token 
 			],
 		}),
 	).toContainEqual(expect.stringContaining("aggregate barrel"));
+});
+
+test("unknown kumo-* and tedix-* color tokens are rejected while real theme tokens pass", () => {
+	const tokens = loadThemeTokens();
+
+	expect(SCAN_ROOTS.map((root) => root.key)).toEqual(["os", "cms-runtime"]);
+
+	const validSource = `
+		const ok = [
+			"has-[button:focus-visible]:ring-kumo-focus",
+			"ring-2 ring-kumo-brand",
+			"text-kumo-subtle text-kumo-base text-tedix-control",
+			"ring-offset-kumo-base border-l-kumo-success hover:border-kumo-brand/40",
+			"!bg-kumo-fill focus-visible:ring-kumo-focus!",
+			"file:leading-[var(--text-tedix-control--line-height)]",
+			\`bg-kumo-badge-\${tone}\`,
+		];
+	`;
+	expect(scanFile(validSource, tokens)).toEqual([]);
+
+	const invalidSource = [
+		'const a = "has-[button:focus-visible]:ring-kumo-ring";',
+		'const b = "ring-2 ring-kumo-accent";',
+		'const c = "text-kumo-secondary";',
+		'const d = "bg-kumo-default";',
+		'const e = "border-tedix-missing text-tedix-missing bg-tedix-control";',
+		'const f = "border-l-kumo-ghost";',
+	].join("\n");
+	expect(scanFile(invalidSource, tokens)).toEqual([
+		{ kind: "invalid-token", line: 1, text: "ring-kumo-ring" },
+		{ kind: "invalid-token", line: 2, text: "ring-kumo-accent" },
+		{ kind: "invalid-token", line: 3, text: "text-kumo-secondary" },
+		{ kind: "invalid-token", line: 4, text: "bg-kumo-default" },
+		{ kind: "invalid-token", line: 5, text: "border-tedix-missing" },
+		{ kind: "invalid-token", line: 5, text: "text-tedix-missing" },
+		{ kind: "invalid-token", line: 5, text: "bg-tedix-control" },
+		{ kind: "invalid-token", line: 6, text: "border-l-kumo-ghost" },
+	]);
+
+	const customTokens = extractThemeTokens([
+		"@theme { --color-tedix-surface: #fff; --text-color-tedix-ink: #000; }",
+	]);
+	expect(
+		scanFile('const x = "bg-tedix-surface text-tedix-ink";', customTokens),
+	).toEqual([]);
+	expect(scanFile('const y = "bg-tedix-ink";', customTokens)).toEqual([
+		{ kind: "invalid-token", line: 1, text: "bg-tedix-ink" },
+	]);
 });

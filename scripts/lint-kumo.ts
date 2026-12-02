@@ -4,8 +4,9 @@
  * The Tedix Kumo design contract, in three parts (`bun run lint:kumo`).
  * There is no debt baseline: any finding exits 1.
  *
- * 1. COLORS — OS source uses Kumo semantic tokens or `--tedix-hue-*`
- *    categorical tokens, never a raw Tailwind palette step (`bg-emerald-500`).
+ * 1. COLORS — OS and CMS runtime source uses real Kumo semantic tokens or
+ *    `--tedix-hue-*` categorical tokens, never a raw Tailwind palette step
+ *    (`bg-emerald-500`) or an unknown `kumo-*`/`tedix-*` colour token.
  * 2. ADAPTERS — OS and public release pages declare `@cloudflare/kumo` and
  *    import it only in their app-local adapters or theme bridge, never the
  *    aggregate barrel. Each bridge loads Kumo styles and its Tedix tokens.
@@ -48,6 +49,12 @@ export const SCAN_ROOTS: readonly ScanRoot[] = [
 		extensions: [".ts", ".tsx"],
 		excludes: COMMON_EXCLUDES,
 	},
+	{
+		key: "cms-runtime",
+		dir: join(REPO_ROOT, "apps/cms-runtime/src"),
+		extensions: [".ts", ".tsx"],
+		excludes: COMMON_EXCLUDES,
+	},
 ];
 
 /*
@@ -83,6 +90,14 @@ export const TAILWIND_COLOR_FAMILIES = new Set([
 const COLOR_UTILITY_PREFIXES = [
 	"accent",
 	"bg",
+	"border-t",
+	"border-b",
+	"border-l",
+	"border-r",
+	"border-x",
+	"border-y",
+	"border-s",
+	"border-e",
 	"border",
 	"caret",
 	"decoration",
@@ -91,8 +106,8 @@ const COLOR_UTILITY_PREFIXES = [
 	"from",
 	"outline",
 	"placeholder",
-	"ring",
 	"ring-offset",
+	"ring",
 	"stroke",
 	"text",
 	"to",
@@ -106,7 +121,81 @@ const COLOR_UTILITY_RE = new RegExp(
 	"g",
 );
 
-export type Finding = { kind: "palette"; line: number; text: string };
+const SEMANTIC_TOKEN_UTILITY_RE = new RegExp(
+	`(?:^|[^a-zA-Z0-9_-])(${COLOR_UTILITY_PREFIXES.join(
+		"|",
+	)})-((?:kumo|tedix)-[a-z0-9]+(?:-[a-z0-9]+)*)(?:/(?:\\d{1,3}|\\[[^\\]]+\\]))?(?![a-zA-Z0-9_-])`,
+	"g",
+);
+
+export type ThemeColorTokens = {
+	/** Token names from `--color-<name>` in `@theme` (valid on every color utility prefix). */
+	readonly color: ReadonlySet<string>;
+	/** Token names from `--text-color-<name>` in `@theme` (valid on `text-*` only). */
+	readonly textColor: ReadonlySet<string>;
+	/** Token names from `--text-<name>` in `@theme` (font-size utilities valid on `text-*` only). */
+	readonly textSize: ReadonlySet<string>;
+};
+
+export type Finding =
+	| { kind: "palette"; line: number; text: string }
+	| { kind: "invalid-token"; line: number; text: string };
+
+function extractThemeBlocks(css: string): string[] {
+	const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+	const blocks: string[] = [];
+	const headerRe = /@theme(?:\s+inline)?\s*\{/g;
+	for (let m = headerRe.exec(stripped); m; m = headerRe.exec(stripped)) {
+		let depth = 1;
+		let i = m.index + m[0].length;
+		const start = i;
+		while (i < stripped.length && depth > 0) {
+			if (stripped[i] === "{") depth++;
+			else if (stripped[i] === "}") depth--;
+			i++;
+		}
+		blocks.push(stripped.slice(start, i - 1));
+		headerRe.lastIndex = i;
+	}
+	return blocks;
+}
+
+export function extractThemeTokens(
+	cssSources: readonly string[],
+): ThemeColorTokens {
+	const color = new Set<string>();
+	const textColor = new Set<string>();
+	const textSize = new Set<string>();
+
+	for (const css of cssSources) {
+		for (const block of extractThemeBlocks(css)) {
+			for (const m of block.matchAll(
+				/(?:^|[\s;])--(color|text-color|text)-((?:kumo|tedix)-[a-z0-9-]+)\s*:/g,
+			)) {
+				const [, namespace, token] = m;
+				if (!token || token.includes("--")) continue;
+				if (namespace === "color") color.add(token);
+				else if (namespace === "text-color") textColor.add(token);
+				else if (namespace === "text") textSize.add(token);
+			}
+		}
+	}
+
+	return { color, textColor, textSize };
+}
+
+function isValidSemanticToken(
+	prefix: string,
+	token: string,
+	validTokens: ThemeColorTokens,
+): boolean {
+	if (validTokens.color.has(token)) return true;
+	if (prefix === "text") {
+		return validTokens.textColor.has(token) || validTokens.textSize.has(token);
+	}
+	return false;
+}
+
 function listSourceFiles(dir: string, root: ScanRoot): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 		const child = join(dir, entry.name);
@@ -121,7 +210,10 @@ function lineNumberAt(source: string, index: number): number {
 	return source.slice(0, index).split("\n").length;
 }
 
-export function scanFile(source: string): Finding[] {
+export function scanFile(
+	source: string,
+	validTokens?: ThemeColorTokens,
+): Finding[] {
 	const findings: Finding[] = [];
 
 	COLOR_UTILITY_RE.lastIndex = 0;
@@ -141,6 +233,24 @@ export function scanFile(source: string): Finding[] {
 			line: lineNumberAt(source, m.index),
 			text: `${variants}${prefix}-${family}-${step}`,
 		});
+	}
+
+	if (validTokens) {
+		SEMANTIC_TOKEN_UTILITY_RE.lastIndex = 0;
+		for (
+			let m = SEMANTIC_TOKEN_UTILITY_RE.exec(source);
+			m;
+			m = SEMANTIC_TOKEN_UTILITY_RE.exec(source)
+		) {
+			const [, prefix, token] = m;
+			if (!prefix || !token) continue;
+			if (isValidSemanticToken(prefix, token, validTokens)) continue;
+			findings.push({
+				kind: "invalid-token",
+				line: lineNumberAt(source, m.index),
+				text: `${prefix}-${token}`,
+			});
+		}
 	}
 
 	return findings;
@@ -365,18 +475,35 @@ const UNPROJECTED_BY_DESIGN = new Map<string, string>();
  * `require.resolve` on it fails. Resolve the manifest — which does publish a
  * default condition — and walk to the built config from there.
  */
-function loadKumoThemeConfig(): Promise<{
-	THEME_CONFIG: { color: object; text: object };
-}> {
+function resolveKumoPackageRoot(): string {
 	const require = createRequire(
 		pathToFileURL(join(REPO_ROOT, "apps/os/package.json")),
 	);
-	const packageRoot = dirname(require.resolve("@cloudflare/kumo/package.json"));
+	return dirname(require.resolve("@cloudflare/kumo/package.json"));
+}
+
+function loadKumoThemeConfig(): Promise<{
+	THEME_CONFIG: { color: object; text: object };
+}> {
 	const configPath = join(
-		packageRoot,
+		resolveKumoPackageRoot(),
 		"dist/scripts/theme-generator/config.js",
 	);
 	return import(pathToFileURL(configPath).href);
+}
+
+export function loadThemeTokens(): ThemeColorTokens {
+	const cssPaths = [
+		join(resolveKumoPackageRoot(), "dist/styles/theme-kumo.css"),
+		join(REPO_ROOT, "packages/design-tokens/src/kumo.css"),
+		join(REPO_ROOT, "packages/design-tokens/src/public.css"),
+		join(REPO_ROOT, "apps/os/src/styles.css"),
+	];
+	return extractThemeTokens(
+		cssPaths
+			.filter((path) => existsSync(path))
+			.map((path) => readFileSync(path, "utf8")),
+	);
 }
 
 export function authoritativeTokens(themeConfig: {
@@ -434,13 +561,18 @@ async function tokenFindings(): Promise<string[]> {
 // ── Runner ──────────────────────────────────────────────────────────────────
 
 function colorFindings(): string[] {
+	const validTokens = loadThemeTokens();
 	const findings: string[] = [];
 	for (const root of SCAN_ROOTS) {
 		if (!existsSync(root.dir)) continue;
 		for (const file of listSourceFiles(root.dir, root)) {
-			for (const finding of scanFile(readFileSync(file, "utf8"))) {
+			for (const finding of scanFile(readFileSync(file, "utf8"), validTokens)) {
+				const message =
+					finding.kind === "invalid-token"
+						? `${finding.text} is not a defined Kumo or Tedix theme token and renders nothing.`
+						: `${finding.text} bypasses the OS theme. Use a Kumo semantic token or --tedix-hue-* categorical token.`;
 				findings.push(
-					`${relative(REPO_ROOT, file)}:${finding.line}: ${finding.text} bypasses the OS theme. Use a Kumo semantic token or --tedix-hue-* categorical token.`,
+					`${relative(REPO_ROOT, file)}:${finding.line}: ${message}`,
 				);
 			}
 		}

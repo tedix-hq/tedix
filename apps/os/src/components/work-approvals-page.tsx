@@ -443,7 +443,7 @@ function ApprovalCard({
 			aria-label={title}
 			className={
 				focused
-					? "grid min-w-0 gap-3 p-4 ring-2 ring-kumo-accent"
+					? "grid min-w-0 gap-3 p-4 ring-2 ring-kumo-brand"
 					: "grid min-w-0 gap-3 p-4"
 			}
 			data-approval-card=""
@@ -788,7 +788,7 @@ function WorkStartCards({
 						<Surface
 							className={
 								focused
-									? "grid min-w-0 gap-3 p-4 ring-2 ring-kumo-accent"
+									? "grid min-w-0 gap-3 p-4 ring-2 ring-kumo-brand"
 									: "grid min-w-0 gap-3 p-4"
 							}
 							data-approval-card=""

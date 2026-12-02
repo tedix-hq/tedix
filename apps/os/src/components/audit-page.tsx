@@ -260,7 +260,7 @@ export function AuditEventRow({
 }) {
 	useOsFormattingPreferences();
 	return (
-		<li className="relative flex min-w-0 items-start gap-3 px-3 py-3 has-[button]:hover:bg-kumo-tint has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-kumo-ring">
+		<li className="relative flex min-w-0 items-start gap-3 px-3 py-3 has-[button]:hover:bg-kumo-tint has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-kumo-focus">
 			<span className="flex min-w-0 flex-1 flex-col gap-1">
 				<AuditIdentity event={event} tediNames={tediNames} />
 				{/* The exact action string stays on title — filters take exact values. */}
@@ -336,7 +336,7 @@ export function AuditEventTable({
 						return (
 							<TableRow
 								key={event.id}
-								className="relative has-[button]:hover:bg-kumo-tint has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-kumo-ring"
+								className="relative has-[button]:hover:bg-kumo-tint has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-kumo-focus"
 							>
 								<TableCell className="max-w-52">
 									<AuditIdentity event={event} tediNames={tediNames} />
