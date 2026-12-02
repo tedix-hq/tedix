@@ -222,6 +222,8 @@ function claudeSession(
 		}
 		if (!isObject(message)) return;
 		const { turnId } = turn;
+		if (message.type === "stream_event" || message.type === "assistant")
+			events.push({ type: "activity", turnId });
 		if (message.type === "system" && message.subtype === "init") {
 			if (message.session_id !== sessionId) {
 				signal(turn, "SIGTERM");
@@ -238,6 +240,18 @@ function claudeSession(
 			}
 			turn.initialized = true;
 			events.push({ type: "session_status", status: "running" });
+		}
+		if (message.type === "system" && typeof message.task_id === "string") {
+			if (
+				message.subtype === "task_started" ||
+				message.subtype === "task_notification"
+			)
+				events.push({
+					type: "subagent",
+					turnId,
+					id: message.task_id,
+					status: message.subtype === "task_started" ? "open" : "closed",
+				});
 		}
 		const content =
 			isObject(message.message) && Array.isArray(message.message.content)
@@ -423,6 +437,7 @@ function claudeSession(
 				await new Promise((done) => setTimeout(done, context.pollMs));
 			}
 		},
+		turnProcessId: () => active?.pid,
 		async interrupt() {
 			const turn = active;
 			if (!turn) return;

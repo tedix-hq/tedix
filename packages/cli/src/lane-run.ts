@@ -33,6 +33,7 @@ import {
 } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { AgentSessionSnapshot } from "./agent-adapter";
 import type { CodexProviderRequest } from "./codex-lane-thread";
 import {
@@ -42,8 +43,9 @@ import {
 } from "./lane-agent";
 import type { DevinWorkBridge } from "./devin-work-bridge";
 import { AcpLaneSession, type AcpLaneState } from "./acp-lane-session";
+import { agentProcess } from "./agent-process";
 import { AgentRuntime, AgentStallMonitor } from "./agent-runtime";
-import { kernelProcessTable } from "./process-facts";
+import { turnProcessBusy } from "./process-facts";
 import { acpAgents } from "./acp-agents";
 import { antigravityCommand } from "./antigravity-config";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
@@ -173,79 +175,76 @@ const LANE_CREDENTIAL_RENEW_MS = 60_000;
  */
 export const OPENCODE_BACKGROUND_WAIT_IDLE_MS = 5 * 60_000;
 
-export function openCodeExportHasNoToolAction(
+export function openCodeExportStallState(
 	value: unknown,
 	sessionKey: string,
 	messageId: string,
-): boolean {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-	const exported = value as Record<string, unknown>;
-	const info = exported.info as Record<string, unknown> | undefined;
-	if (info?.id !== sessionKey || !Array.isArray(exported.messages))
-		return false;
-	const message = exported.messages.find(
-		(candidate) =>
-			!!candidate &&
-			typeof candidate === "object" &&
-			!Array.isArray(candidate) &&
-			(candidate as { id?: unknown }).id === messageId,
-	) as { type?: unknown; content?: unknown[] } | undefined;
-	// Only text and reasoning are known to be free of side effects.
-	return (
-		message?.type === "assistant" &&
-		Array.isArray(message.content) &&
-		message.content.every(
-			(part) =>
-				!!part &&
-				typeof part === "object" &&
-				!Array.isArray(part) &&
-				["text", "reasoning"].includes(
-					String((part as { type?: unknown }).type),
-				),
-		)
-	);
+): "clean" | "settled" | "unknown" {
+	if (
+		!isRecord(value) ||
+		!isRecord(value.info) ||
+		value.info.id !== sessionKey ||
+		!Array.isArray(value.messages)
+	)
+		return "unknown";
+
+	const latest = value.messages.at(-1);
+	if (
+		!isRecord(latest) ||
+		latest.id !== messageId ||
+		latest.type !== "assistant"
+	)
+		return "unknown";
+
+	let usedTool = false;
+	for (let index = value.messages.length - 1; index >= 0; index--) {
+		const message = value.messages[index];
+		if (!isRecord(message)) return "unknown";
+		if (message.type === "user") break;
+		if (message.type !== "assistant" || !Array.isArray(message.content))
+			return "unknown";
+		for (const part of message.content) {
+			if (!isRecord(part)) return "unknown";
+			if (part.type === "text" || part.type === "reasoning") continue;
+			if (
+				part.type !== "tool" ||
+				!isRecord(part.state) ||
+				!["completed", "error"].includes(String(part.state.status))
+			)
+				return "unknown";
+			usedTool = true;
+		}
+	}
+	return usedTool ? "settled" : "clean";
 }
 
 async function confirmOpenCodeStallSafe(
 	executable: string,
 	sessionKey: string,
 	messageId: string,
-): Promise<boolean> {
-	return await new Promise((resolve) => {
-		const child = spawn(executable, ["session", "export", sessionKey], {
-			stdio: ["ignore", "pipe", "ignore"],
-		});
-		let output = "";
-		let oversized = false;
-		const timer = setTimeout(() => child.kill("SIGKILL"), 10_000);
-		child.stdout.on("data", (chunk: Buffer) => {
-			if (output.length + chunk.length > 16 * 1024 * 1024) {
-				oversized = true;
-				child.kill("SIGKILL");
-				return;
-			}
-			output += chunk.toString();
-		});
-		child.once("error", () => {
-			clearTimeout(timer);
-			resolve(false);
-		});
-		child.once("close", (code) => {
-			clearTimeout(timer);
-			if (code !== 0 || oversized) return resolve(false);
-			try {
-				resolve(
-					openCodeExportHasNoToolAction(
-						JSON.parse(output),
-						sessionKey,
-						messageId,
-					),
-				);
-			} catch {
-				resolve(false);
-			}
-		});
-	});
+	env: NodeJS.ProcessEnv,
+	cwd?: string,
+): Promise<ReturnType<typeof openCodeExportStallState>> {
+	const result = await agentProcess(
+		executable,
+		["session", "export", sessionKey],
+		{
+			env,
+			cwd,
+			timeoutMs: 10_000,
+			maxOutputBytes: 16 * 1024 * 1024,
+		},
+	);
+	if (result.error || result.status !== 0) return "unknown";
+	try {
+		return openCodeExportStallState(
+			JSON.parse(result.stdout),
+			sessionKey,
+			messageId,
+		);
+	} catch {
+		return "unknown";
+	}
 }
 
 async function runLaneProcessWithReporter(
@@ -943,6 +942,8 @@ async function runLaneProcessWithReporter(
 	let streamFailureMessage = "";
 	let lastTextMessage: string | undefined;
 	let nativeToolActions = 0;
+	let openCodeHadApproval = false;
+	let openCodeCanRetry = false;
 	let providerStalled = false;
 	let providerFailure: string | undefined;
 	let nativeMessageId: string | undefined;
@@ -1101,7 +1102,6 @@ async function runLaneProcessWithReporter(
 		const stdout = output?.stdout;
 		const stderr = output?.stderr;
 		let child: ReturnType<typeof spawn> | undefined;
-		let acpPid: number | undefined;
 		let nativePid: number | undefined;
 		let turnClosed = false;
 		let turnChecksFailed = false;
@@ -1145,6 +1145,7 @@ async function runLaneProcessWithReporter(
 						stderr?.fd ?? "pipe",
 					],
 				}));
+				if (!opencode) stall.start();
 				worker.once("error", reject);
 				worker.once("close", (code, sig) => resolve([code ?? 1, sig]));
 				if (worker.pid) deps.onSpawn?.(worker.pid);
@@ -1159,8 +1160,9 @@ async function runLaneProcessWithReporter(
 			});
 		function receiveStdout(chunk: Buffer) {
 			process.stdout.write(chunk);
-			if (configured) deps.onAgentEvent?.(Date.now());
 			if (devin || tedi || configured) {
+				stall.progress();
+				deps.onAgentEvent?.(Date.now());
 				telemetry.finalMessage = (
 					telemetry.finalMessage + chunk.toString()
 				).slice(-24000);
@@ -1192,14 +1194,14 @@ async function runLaneProcessWithReporter(
 							env,
 						);
 					if (
-						(codexJson || claudeJson || opencode) &&
+						(codexJson || claudeJson || opencode || cursor) &&
 						typeof event?.type === "string"
 					) {
 						stall.progress();
 						deps.onAgentEvent?.(Date.now());
 					}
 					if (
-						claudeJson &&
+						(claudeJson || cursor) &&
 						(event.type === "assistant" || event.type === "user")
 					) {
 						const content = event.message?.content;
@@ -1226,10 +1228,20 @@ async function runLaneProcessWithReporter(
 							stall.setOpen(`subagent:${event.task_id}`, false);
 					}
 					if (
-						(claudeJson && event.type === "result") ||
-						(codexJson && event.type === "turn.completed")
+						((claudeJson || cursor) && event.type === "result") ||
+						(codexJson &&
+							["turn.completed", "turn.failed"].includes(event.type))
 					)
 						stall.close();
+					if (
+						cursor &&
+						event.type === "tool_call" &&
+						typeof event.call_id === "string"
+					)
+						stall.setOpen(
+							`tool:${event.call_id}`,
+							event.subtype !== "completed",
+						);
 					if (
 						codexJson &&
 						(event.type === "item.started" ||
@@ -1384,12 +1396,27 @@ async function runLaneProcessWithReporter(
 									});
 							}
 						}
+						const permissionAsked = [
+							"permission.asked",
+							"permission_asked",
+						].includes(event.type);
 						if (
-							event.type === "permission.asked" ||
-							event.type === "permission_asked"
+							permissionAsked ||
+							["permission.replied", "permission_replied"].includes(event.type)
 						) {
-							stall.setOpen("request:opencode", true);
-							observeNativeActivity("approval_wait");
+							const permission = event.properties ?? event.data ?? event;
+							const requestId =
+								permission.requestID ??
+								permission.permissionID ??
+								permission.id;
+							stall.setOpen(
+								`request:${requestId ?? "opencode"}`,
+								permissionAsked,
+							);
+							if (permissionAsked) {
+								openCodeHadApproval = true;
+								observeNativeActivity("approval_wait");
+							}
 						}
 						if (event.type === "tool_use") {
 							const tool = event.part?.tool;
@@ -1478,7 +1505,6 @@ async function runLaneProcessWithReporter(
 						(claudeJson && event.type === "system" && event.subtype === "init")
 					) {
 						nativeId = codexJson ? event.thread_id : event.session_id;
-						stall.start();
 						if (deps.sessionKey && nativeId !== deps.sessionKey) {
 							identityMismatch = true;
 							child?.kill("SIGTERM");
@@ -1589,6 +1615,7 @@ async function runLaneProcessWithReporter(
 					if (!line.trim()) continue;
 					try {
 						const parsed = JSON.parse(line);
+						if (tedi) stall.progress();
 						deps.onAgentEvent?.(Date.now());
 						for (const step of laneAgentSteps(
 							devin ? "devin" : "tedi",
@@ -1609,54 +1636,58 @@ async function runLaneProcessWithReporter(
 		const stepLogTimer = stepLogPath
 			? setInterval(drainStepLog, 500)
 			: undefined;
-		const stall = new AgentStallMonitor({
+		const reportStall = {
 			warnAfterMs: deps.providerStallMs,
-			busy: () => {
-				const pid = nativePid ?? acpPid ?? child?.pid;
-				if (
-					turnClosed ||
-					!pid ||
-					identityMismatch ||
-					(opencode && openCodeTurnComplete)
-				)
-					return true;
-				const processes = kernelProcessTable();
-				return (
-					!processes?.some((row) => row.pid === pid) ||
-					processes.some(
-						(row) => row.pid !== pid && (row.ppid === pid || row.pgid === pid),
-					)
-				);
-			},
-			confirm: async () => {
-				if (opencode) {
-					if (!nativeMessageId || nativeId !== sessionKey) return false;
-					return (
-						deps.confirmProviderStallSafe?.({
-							executable: command[0]!,
-							sessionKey,
-							messageId: nativeMessageId,
-						}) ??
-						confirmOpenCodeStallSafe(command[0]!, sessionKey, nativeMessageId)
-					);
-				}
-				if (nativeAgent) return nativeAgent.confirmStallSafe();
-				// Codex exec has a provider status interface through app-server only.
-				// ACP has no session-status read. Its open work is observed on the stream.
-				return !codexJson;
-			},
 			onWarning: () => observeNativeActivity("provider_stall_warning"),
 			onProgress: () => observeNativeActivity("provider_progress"),
 			onStall: () => {
 				providerStalled = true;
 				observeNativeActivity(
-					opencode && nativeToolActions === 0
-						? "provider_stalled"
-						: "provider_stall_stopped",
+					openCodeCanRetry ? "provider_stalled" : "provider_stall_stopped",
 				);
-				terminate();
 				stallKillTimer = setTimeout(() => forward("SIGKILL"), 5000);
 			},
+		};
+		const childBusy = turnProcessBusy(() => child?.pid);
+		const stall = new AgentStallMonitor({
+			...reportStall,
+			busy: () =>
+				turnClosed || identityMismatch || (opencode && openCodeTurnComplete)
+					? undefined
+					: childBusy(),
+			confirm: opencode
+				? async () => {
+						if (!nativeMessageId || nativeId !== sessionKey) return false;
+						const executable = command[0]!;
+						const state = deps.confirmProviderStallSafe
+							? (await deps.confirmProviderStallSafe({
+									executable,
+									sessionKey,
+									messageId: nativeMessageId,
+								}))
+								? "clean"
+								: "unknown"
+							: await confirmOpenCodeStallSafe(
+									executable,
+									sessionKey,
+									nativeMessageId,
+									env,
+									deps.cwd,
+								);
+						openCodeCanRetry =
+							state === "clean" &&
+							nativeToolActions === 0 &&
+							!openCodeHadApproval;
+						return state !== "unknown";
+					}
+				: undefined,
+			// A local tedi wrapper cannot cancel the remote turn.
+			onStall: tedi
+				? undefined
+				: () => {
+						reportStall.onStall();
+						terminate();
+					},
 		});
 		const backgroundWaitIdleMs =
 			deps.backgroundWaitIdleMs ?? OPENCODE_BACKGROUND_WAIT_IDLE_MS;
@@ -1703,7 +1734,7 @@ async function runLaneProcessWithReporter(
 					},
 					hooks: {
 						env,
-						onEvent: (event) => stall.event(event),
+						stall: reportStall,
 						onSpawn: (pid) => {
 							nativePid = pid;
 							deps.onSpawn?.(pid, true);
@@ -1713,19 +1744,6 @@ async function runLaneProcessWithReporter(
 						stateDirectory: outputDirectory,
 						onRequest: deps.nativeAgent?.onProviderRequest,
 						onNotification: (method, params) => {
-							stall.progress();
-							const item = params.item as
-								| { id?: string; type?: string }
-								| undefined;
-							// A collab tool can finish after launching an agent that
-							// outlives the item. Provider state must rule that out.
-							if (item?.type === "collabAgentToolCall")
-								stall.setOpen("subagent:codex", true);
-							if (
-								item?.id &&
-								(method === "item/started" || method === "item/completed")
-							)
-								stall.setOpen(`item:${item.id}`, method === "item/started");
 							deps.onAgentEvent?.(Date.now());
 							if (method === "account/rateLimits/updated")
 								recordExecutorUsageSignal("codex", params, env);
@@ -1810,7 +1828,6 @@ async function runLaneProcessWithReporter(
 						"utf8",
 					),
 					(event) => {
-						stall.event(event);
 						deps.onAgentEvent?.(Date.now());
 						if (event.type === "message") {
 							process.stdout.write(event.text);
@@ -1872,10 +1889,8 @@ async function runLaneProcessWithReporter(
 						}
 					},
 					{
-						onSpawn: (pid) => {
-							acpPid = pid;
-							deps.onSpawn?.(pid);
-						},
+						onSpawn: (pid) => deps.onSpawn?.(pid),
+						stall: reportStall,
 						onStderr: receiveStderr,
 						canStart,
 						bindSession: async (id) => {
@@ -1984,10 +1999,9 @@ async function runLaneProcessWithReporter(
 					: devinStderr.slice(-24000);
 		if (providerStalled) {
 			exitCode = 1;
-			telemetry.finalMessage =
-				opencode && nativeToolActions === 0
-					? "OpenCode provider stream made no progress before any tool action or approval request; the dispatcher stopped this turn for safe fresh recovery."
-					: "The dispatcher stopped the turn after a stall warning and a second period without agent or child-process activity.";
+			telemetry.finalMessage = openCodeCanRetry
+				? "OpenCode provider stream made no progress before any tool action or approval request; the dispatcher stopped this turn for safe fresh recovery."
+				: "The dispatcher stopped the turn after a stall warning and a second period without agent or child-process activity.";
 		}
 		try {
 			if (

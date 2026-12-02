@@ -189,6 +189,12 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 			model: slug,
 			settings: {},
 		});
+		runtime.watchSession(session, {
+			onWarning: () =>
+				process.stderr.write(
+					"The tedi turn has reported no progress for 15 minutes.\n",
+				),
+		});
 		await runtime.startTurn(session, { text, marker }, async () => {});
 		runId = session.snapshot().pending!.turnId!;
 		const stepLogPath = process.env.TEDIX_LANE_STEP_LOG;

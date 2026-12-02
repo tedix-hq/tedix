@@ -69,7 +69,7 @@ function linuxFacts(pid: number): KernelProcessFacts | undefined {
 	}
 }
 
-function linuxTable(): KernelProcessRow[] | undefined {
+function linuxTable(includeArgs = true): KernelProcessRow[] | undefined {
 	try {
 		return readdirSync("/proc").flatMap((name) => {
 			const pid = Number(name);
@@ -79,10 +79,11 @@ function linuxTable(): KernelProcessRow[] | undefined {
 				if (!stat) return [];
 				let args = "";
 				try {
-					args = readFileSync(`/proc/${pid}/cmdline`, "utf8")
-						.split("\0")
-						.filter(Boolean)
-						.join(" ");
+					if (includeArgs)
+						args = readFileSync(`/proc/${pid}/cmdline`, "utf8")
+							.split("\0")
+							.filter(Boolean)
+							.join(" ");
 				} catch {}
 				return [
 					{
@@ -330,6 +331,70 @@ export function kernelProcessFacts(
 export function kernelProcessTable(): KernelProcessRow[] | undefined {
 	if (process.platform === "linux") return linuxTable();
 	if (process.platform === "darwin") return darwinTable();
+}
+
+/** Sample CPU time in the turn's process group and descendant tree. */
+export function turnProcessBusy(pid: () => number | undefined) {
+	let previous = new Map<number, number>();
+	return () => {
+		const root = pid();
+		const table =
+			root &&
+			(process.platform === "linux" ? linuxTable(false) : kernelProcessTable());
+		if (!root || !table || !table.some((row) => row.pid === root)) return;
+
+		const members = new Set([root]);
+		const children = new Map<number, number[]>();
+		for (const row of table) {
+			const siblings = children.get(row.ppid) ?? [];
+			siblings.push(row.pid);
+			children.set(row.ppid, siblings);
+			if (row.pgid === root) members.add(row.pid);
+		}
+		for (const member of members)
+			for (const child of children.get(member) ?? []) members.add(child);
+
+		const current = new Map<number, number>();
+		let busy = false;
+		let unknown = false;
+		members.delete(root);
+		for (const member of members) {
+			const activity = processCpuTime(member);
+			if (activity === "exited") continue;
+			if (activity === undefined) {
+				unknown = true;
+				continue;
+			}
+			current.set(member, activity);
+			const prior = previous.get(member);
+			// A new process counts as activity. Sleeping helpers keep the same
+			// CPU counter across samples.
+			if (prior === undefined || activity !== prior) busy = true;
+		}
+		previous = current;
+		return busy || (unknown ? undefined : false);
+	};
+}
+
+function processCpuTime(pid: number): number | "exited" | undefined {
+	if (process.platform === "linux") {
+		try {
+			const fields = linuxStatFields(pid)?.fields;
+			if (fields?.[0] === "Z") return "exited";
+			const ticks = Number(fields?.[11]) + Number(fields?.[12]);
+			if (Number.isFinite(ticks)) return ticks;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return "exited";
+		}
+	}
+	if (process.platform === "darwin") {
+		const PROC_PIDTASKINFO = 4;
+		const row = darwinPidInfo(pid, PROC_PIDTASKINFO, 96);
+		if (row && row.n >= 32) {
+			const view = new DataView(row.buf.buffer);
+			return Number(view.getBigUint64(16, true) + view.getBigUint64(24, true));
+		}
+	}
 }
 
 export function kernelProcessCwd(pid: number): string | undefined {

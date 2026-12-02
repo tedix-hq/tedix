@@ -402,8 +402,12 @@ export class AcpAgentAdapter implements AgentAdapter {
 			});
 			return;
 		}
-		if (opened.active)
-			opened.events.push({ type: "session_status", status: "running" });
+		if (
+			opened.active &&
+			type === "agent_thought_chunk" &&
+			typeof content.text === "string"
+		)
+			opened.events.push({ type: "activity", turnId });
 	}
 
 	private finish(
@@ -488,6 +492,9 @@ export class AcpAgentAdapter implements AgentAdapter {
 	private observe(opened: Opened): AgentSession {
 		return {
 			events: opened.events,
+			...(opened.connection.child && {
+				turnProcessId: () => opened.connection.child?.pid,
+			}),
 			startTurn: async (turn) => {
 				if (opened.active)
 					throw new Error("ACP does not support steering an active turn");

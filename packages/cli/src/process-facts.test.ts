@@ -5,6 +5,7 @@ import {
 	kernelProcessCwd,
 	kernelProcessFacts,
 	kernelProcessTable,
+	turnProcessBusy,
 } from "./process-facts";
 
 const supported = process.platform === "linux" || process.platform === "darwin";
@@ -48,6 +49,45 @@ describe.skipIf(!supported)("kernel process facts", () => {
 		} finally {
 			try {
 				process.kill(-pid, "SIGKILL");
+			} catch {}
+			await exited;
+		}
+	});
+	test("distinguishes an idle process tree from a working grandchild", async () => {
+		const { spawn } = await import("node:child_process");
+		const child = spawn(
+			"/bin/sh",
+			[
+				"-c",
+				'"$@"; exit "$?"',
+				"worker",
+				process.execPath,
+				"-e",
+				`process.stdin.once("data", () => {
+					console.log("working");
+					const deadline = Date.now() + 400;
+					while (Date.now() < deadline) {}
+					process.exit(0);
+				});
+				console.log("waiting");`,
+			],
+			{ detached: true, stdio: ["pipe", "pipe", "ignore"] },
+		);
+		const exited = once(child, "close");
+		const busy = turnProcessBusy(() => child.pid);
+		try {
+			await once(child.stdout, "data");
+			expect(busy()).toBe(true);
+			await Bun.sleep(50);
+			expect(busy()).toBe(false);
+			const working = once(child.stdout, "data");
+			child.stdin.write("go");
+			await working;
+			await Bun.sleep(60);
+			expect(busy()).toBe(true);
+		} finally {
+			try {
+				process.kill(-child.pid!, "SIGKILL");
 			} catch {}
 			await exited;
 		}

@@ -52,6 +52,7 @@ const toolItems = new Set([
 	"fileChange",
 	"mcpToolCall",
 	"dynamicToolCall",
+	"collabAgentToolCall",
 	"webSearch",
 ]);
 
@@ -236,6 +237,55 @@ function codexSession(
 	let active: { marker: string; turnId?: string } | undefined;
 	let closed = false;
 	let poll: ReturnType<typeof setInterval> | undefined;
+	const subagents = new Map<string, boolean>();
+	let polling = false;
+	const trackSubagent = (turnId: string, id: string, open: boolean) => {
+		const previous = subagents.get(id);
+		subagents.set(id, open);
+		if (open === (previous ?? false)) return;
+		events.push({
+			type: "subagent",
+			turnId,
+			id,
+			status: open ? "open" : "closed",
+		});
+	};
+	const subagentsIn = (item: Record<string, unknown>) => {
+		const states = isRecord(item.agentsStates) ? item.agentsStates : {};
+		const ids = Array.isArray(item.receiverThreadIds)
+			? item.receiverThreadIds
+			: [];
+		return new Map(
+			[...new Set([...ids, ...Object.keys(states)])]
+				.filter((id): id is string => typeof id === "string")
+				.map((id) => {
+					const state = states[id];
+					return [
+						id,
+						!isRecord(state) ||
+							![
+								"interrupted",
+								"completed",
+								"errored",
+								"shutdown",
+								"notFound",
+							].includes(String(state.status)),
+					];
+				}),
+		);
+	};
+	const threadStatus = async (id: string) => {
+		const result = await server.call("thread/read", { threadId: id });
+		if (
+			isRecord(result) &&
+			isRecord(result.thread) &&
+			result.thread.id === id &&
+			isRecord(result.thread.status)
+		)
+			return result.thread.status;
+	};
+	const subagentIdle = async (id: string) =>
+		(await threadStatus(id))?.type === "idle";
 
 	const message = (turnId: string, item: Record<string, unknown>) => {
 		if (
@@ -304,17 +354,35 @@ function codexSession(
 	const begin = (turnId: string, marker: string) => {
 		if (active?.turnId === turnId) return;
 		active = { marker, turnId };
+		subagents.clear();
 		snapshot.pending = { marker, turnId };
 		events.push({ type: "turn_started", marker, turnId });
 		events.push({ type: "session_status", status: "running" });
 		clearInterval(poll);
 		// Notifications reach only the process that started the turn; a re-read ends any other.
 		poll = setInterval(() => {
-			void readTurn((turn) => turn.id === turnId)
-				.then((turn) => {
-					if (turn && turn.status !== "inProgress") finish(turn);
-				})
-				.catch(() => {});
+			if (polling) return;
+			polling = true;
+			void (async () => {
+				const turn = await readTurn((turn) => turn.id === turnId);
+				if (active?.turnId !== turnId) return;
+				if (turn && turn.status !== "inProgress") {
+					finish(turn);
+					return;
+				}
+				await Promise.allSettled(
+					[...subagents]
+						.filter(([, open]) => open)
+						.map(async ([id]) => {
+							if ((await subagentIdle(id)) && active?.turnId === turnId)
+								trackSubagent(turnId, id, false);
+						}),
+				);
+			})()
+				.catch(() => {})
+				.finally(() => {
+					polling = false;
+				});
 		}, options.pollMs ?? 5_000);
 	};
 
@@ -324,6 +392,19 @@ function codexSession(
 				options.onNotification?.(method, params);
 				return;
 			}
+			if (
+				method === "thread/status/changed" &&
+				active?.turnId &&
+				typeof params.threadId === "string" &&
+				subagents.has(params.threadId) &&
+				isRecord(params.status) &&
+				(params.status.type === "idle" || params.status.type === "active")
+			)
+				trackSubagent(
+					active.turnId,
+					params.threadId,
+					params.status.type === "active",
+				);
 			if (params.threadId !== threadId) return;
 			const turn = isRecord(params.turn) ? params.turn : undefined;
 			const turnId = turn?.id ?? params.turnId;
@@ -334,23 +415,23 @@ function codexSession(
 				typeof turnId === "string"
 			)
 				begin(turnId, active.marker);
-			if (!active?.turnId || turnId !== active.turnId) {
-				if (method === "serverRequest/resolved" && active?.turnId)
-					events.push({
-						type: "request",
-						turnId: active.turnId,
-						id: String(params.requestId),
-						status: "resolved",
-					});
-				return;
-			}
+			if (method === "serverRequest/resolved" && active?.turnId)
+				events.push({
+					type: "request",
+					turnId: active.turnId,
+					id: String(params.requestId),
+					status: "resolved",
+				});
+			if (!active?.turnId || turnId !== active.turnId) return;
 			options.onNotification?.(method, params);
+			events.push({ type: "activity", turnId });
 			const item = isRecord(params.item) ? params.item : undefined;
 			if (
 				item &&
 				typeof item.id === "string" &&
-				toolItems.has(String(item.type))
-			)
+				toolItems.has(String(item.type)) &&
+				(method === "item/started" || method === "item/completed")
+			) {
 				events.push({
 					type: "tool",
 					turnId,
@@ -358,6 +439,10 @@ function codexSession(
 					status: method === "item/completed" ? "closed" : "open",
 					name: String(item.type),
 				});
+				if (item.type === "collabAgentToolCall")
+					for (const [id, open] of subagentsIn(item))
+						trackSubagent(turnId, id, open);
+			}
 			if (method === "item/completed" && item) message(turnId, item);
 			if (
 				method === "thread/tokenUsage/updated" &&
@@ -455,34 +540,46 @@ function codexSession(
 			snapshot.pending = { marker, turnId: expectedTurnId };
 			return true;
 		},
+		turnProcessId: () => server.child.pid,
 		async confirmStallSafe() {
 			const turnId = active?.turnId;
 			if (!turnId) return false;
-			const result = await server.call("thread/turns/list", {
-				threadId,
-				limit: 1,
-				itemsView: "full",
-			});
-			const turn =
-				isRecord(result) && Array.isArray(result.data)
-					? result.data[0]
-					: undefined;
-			return (
-				active?.turnId === turnId &&
-				isRecord(turn) &&
-				turn.id === turnId &&
-				turn.status === "inProgress" &&
-				Array.isArray(turn.items) &&
-				turn.items.every(
+			const turn = await readTurn((candidate) => candidate.id === turnId);
+			if (
+				!turn ||
+				turn.status !== "inProgress" ||
+				!turn.items.every(
 					(item) =>
 						isRecord(item) &&
 						(["userMessage", "agentMessage", "reasoning", "plan"].includes(
 							String(item.type),
 						) ||
-							["completed", "failed", "declined"].includes(
+							["completed", "failed", "declined", "interrupted"].includes(
 								String(item.status),
 							)),
 				)
+			)
+				return false;
+			const candidates = new Map<string, boolean>();
+			for (const item of turn.items)
+				if (item.type === "collabAgentToolCall")
+					for (const [id, open] of subagentsIn(item)) candidates.set(id, open);
+			const parentStatus = await threadStatus(threadId);
+			if (
+				parentStatus?.type !== "active" ||
+				!Array.isArray(parentStatus.activeFlags) ||
+				parentStatus.activeFlags.length > 0
+			)
+				return false;
+			const idle = await Promise.all(
+				[...candidates]
+					.filter(([, open]) => open)
+					.map(([id]) => subagentIdle(id)),
+			);
+			return (
+				idle.every(Boolean) &&
+				active?.turnId === turnId &&
+				![...subagents.values()].some(Boolean)
 			);
 		},
 		async interrupt() {
@@ -505,6 +602,22 @@ function codexSession(
 			if (server.child.pid) options.onSpawn?.(server.child.pid);
 			begin(turn.id, marker);
 			if (turn.status !== "inProgress") finish(turn);
+			else {
+				for (const item of turn.items) {
+					if (!isRecord(item) || typeof item.id !== "string") continue;
+					if (toolItems.has(String(item.type)) && item.status === "inProgress")
+						events.push({
+							type: "tool",
+							turnId: turn.id,
+							id: item.id,
+							name: String(item.type),
+							status: "open",
+						});
+					if (item.type === "collabAgentToolCall")
+						for (const [id, open] of subagentsIn(item))
+							trackSubagent(turn.id, id, open);
+				}
+			}
 			return "delivered";
 		},
 		snapshot: () => structuredClone(snapshot),

@@ -168,6 +168,135 @@ it("reports and then stops only after two quiet windows with no open work", asyn
 	}
 });
 
+it("keeps a single warning while confirmation is negative or unavailable", async () => {
+	let now = 0;
+	let reads = 0;
+	const stages: string[] = [];
+	const stall = new AgentStallMonitor({
+		warnAfterMs: 100,
+		stopAfterWarningMs: 200,
+		now: () => now,
+		busy: () => false,
+		confirm: async () => {
+			reads++;
+			if (reads === 2) throw new Error("provider unavailable");
+			return reads === 3;
+		},
+		onWarning: () => stages.push("warning"),
+		onProgress: () => stages.push("progress"),
+		onStall: () => stages.push("stop"),
+	});
+	for (now of [100, 300, 499, 500, 699]) await stall.check();
+	expect(reads).toBe(2);
+	expect(stages).toEqual(["warning"]);
+	now = 700;
+	await stall.check();
+	expect(stages).toEqual(["warning", "stop"]);
+});
+
+it("recognizes closed work and unchanged provider snapshots in the active runtime turn", async () => {
+	const events = new AgentEvents();
+	const stages: string[] = [];
+	const stopped = Promise.withResolvers<void>();
+	const runtime = new AgentRuntime({
+		capabilities: () => ({
+			resume: "native",
+			interrupt: true,
+			steering: false,
+			longLivedProcess: true,
+			pushesStatus: false,
+			reportsTurnLiveness: true,
+			terminalStatusQuality: "strong",
+			approvals: true,
+		}),
+		probe: async () => ({
+			installed: true,
+			signedIn: null,
+			models: null,
+			quota: null,
+		}),
+		openSession: async () => ({
+			events,
+			startTurn: async () => {},
+			interrupt: async () => {
+				stages.push("interrupted");
+				stopped.resolve();
+			},
+			recover: async () => "delivered",
+			snapshot: () => ({
+				version: 1,
+				sessionId: "test",
+				cwd: "/test",
+				settings: {},
+			}),
+			close: async () => events.end(),
+		}),
+	});
+	const session = await runtime.openSession({ cwd: "/test", settings: {} });
+	runtime.watchSession(session, {
+		warnAfterMs: 20,
+		onWarning: () => stages.push("warning"),
+	});
+	const iterator = session.events[Symbol.asyncIterator]();
+	const consume = async (event: Parameters<AgentEvents["push"]>[0]) => {
+		events.push(event);
+		await iterator.next();
+	};
+	const status = {
+		type: "turn_snapshot",
+		turnId: "two",
+		liveness: { progress: "unchanged", busy: false },
+		telemetry: { usage: null, tools: {}, turns: 0 },
+	} as const;
+	try {
+		await consume({ type: "turn_started", turnId: "one", marker: "m" });
+		await consume({
+			type: "turn_terminal",
+			turnId: "one",
+			status: "completed",
+		});
+		await consume({ type: "turn_started", turnId: "two", marker: "n" });
+		await consume(status);
+		await consume({
+			type: "subagent",
+			turnId: "two",
+			id: "child",
+			status: "open",
+		});
+		await consume({
+			type: "subagent",
+			turnId: "one",
+			id: "child",
+			status: "closed",
+		});
+		await Bun.sleep(85);
+		expect(stages).toEqual([]);
+		await consume({
+			type: "subagent",
+			turnId: "two",
+			id: "child",
+			status: "closed",
+		});
+		const timeout = setTimeout(
+			() => stopped.reject(new Error("runtime did not interrupt")),
+			1000,
+		);
+		try {
+			for (let i = 0; i < 10; i++) {
+				await consume(status);
+				await Bun.sleep(9);
+			}
+			await stopped.promise;
+		} finally {
+			clearTimeout(timeout);
+		}
+		expect(stages).toEqual(["warning", "interrupted"]);
+	} finally {
+		await session.close();
+		await iterator.return?.();
+	}
+});
+
 it("terminates a process group, escalates past TERM and keeps output bounded", async () => {
 	const timed = await agentProcess(
 		process.execPath,

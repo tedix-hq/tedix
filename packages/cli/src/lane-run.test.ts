@@ -1059,10 +1059,12 @@ it("uses a 120-second cadence and coalesces overlapping heartbeat ticks", async 
 	const { args } = fixture();
 	let tick!: () => void;
 	let interval: number | undefined;
+	const schedule = globalThis.setInterval;
 	const timer = spyOn(globalThis, "setInterval").mockImplementation(((
 		callback: () => void,
 		ms: number,
 	) => {
+		if (interval !== undefined) return schedule(callback, ms);
 		tick = callback;
 		interval = ms;
 		return setTimeout(() => {}, 1000);

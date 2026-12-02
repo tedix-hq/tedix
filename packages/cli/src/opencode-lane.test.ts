@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { openCodePreflight } from "./lane-executor-preflight";
 import { createOpenCodeLaneThread } from "./opencode-lane-thread";
 import { openCodeLaneEnv } from "./opencode-lane-env";
-import { openCodeExportHasNoToolAction, runLaneProcess } from "./lane-run";
+import { openCodeExportStallState, runLaneProcess } from "./lane-run";
 import {
 	PROVIDER_AUTH_FAILURE_NOTE,
 	PROVIDER_ROUTE_FAILURE_NOTE,
@@ -301,28 +301,84 @@ process.stdin.resume(); process.stdin.on('end', () => {
 	).toContain("safe fresh recovery");
 });
 
-it("requires persisted proof that the stalled assistant message has no tool part", () => {
-	const session = {
-		info: { id },
-		messages: [
+it("distinguishes a read-only OpenCode turn from a settled tool and unknown state", () => {
+	const messageId = "current";
+	const state = (parts: unknown[], target = messageId) =>
+		openCodeExportStallState(
 			{
-				id: "safe",
-				type: "assistant",
-				content: [{ type: "text", text: "starting" }],
+				info: { id },
+				messages: [{ id: messageId, type: "assistant", content: parts }],
 			},
+			id,
+			target,
+		);
+	expect(state([{ type: "reasoning" }])).toBe("clean");
+	expect(state([{ type: "tool", state: { status: "completed" } }])).toBe(
+		"settled",
+	);
+	expect(state([{ type: "tool", state: { status: "running" } }])).toBe(
+		"unknown",
+	);
+	expect(state([], "older")).toBe("unknown");
+});
+
+it("stops a silent OpenCode turn after a resolved approval and completed tool", async () => {
+	const dir = fixture();
+	const brief = join(dir, "brief.txt");
+	const child = join(dir, "opencode");
+	writeFileSync(brief, "Inspect a fictional widget");
+	writeFileSync(
+		child,
+		`#!${process.execPath}
+import { spawn } from "node:child_process";
+const sessionID = ${JSON.stringify(id)};
+const messageID = "after-tool";
+const tool = { type: "tool", id: "part", callID: "one", tool: "shell", state: { status: "completed" } };
+if (process.argv.includes("export")) {
+  console.log(JSON.stringify({ info: { id: sessionID }, messages: [{ id: "user", type: "user" }, { id: "previous", type: "assistant", content: [tool] }, { id: messageID, type: "assistant", content: [] }] }));
+  process.exit(0);
+}
+const helper = spawn("/bin/sleep", ["10"], { stdio: "ignore" });
+const leave = () => { helper.kill(); process.exit(1); };
+process.on("SIGTERM", leave);
+setTimeout(leave, 2500);
+for (const event of [
+  { type: "step_start", part: { messageID } },
+  { type: "permission.asked", properties: { id: "approval", sessionID } },
+  { type: "permission.replied", properties: { requestID: "approval", sessionID } },
+  { type: "tool_use", part: tool },
+]) console.log(JSON.stringify({ sessionID, ...event }));
+`,
+	);
+	chmodSync(child, 0o700);
+	const activities: string[] = [];
+	expect(
+		await runLaneProcess(
+			[
+				"run",
+				"--executor",
+				"opencode",
+				"--model",
+				"fictional/model",
+				"--project",
+				"11111111-1111-4111-8111-111111111111",
+				"--brief",
+				brief,
+				"--",
+				child,
+			],
 			{
-				id: "unsafe",
-				type: "assistant",
-				content: [
-					{ type: "text", text: "running a command" },
-					{ type: "tool", tool: "shell" },
-				],
+				cwd: dir,
+				sessionKey: id,
+				providerStallMs: 100,
+				onNativeActivity: ({ state }) => activities.push(state),
+				report: async () => ({}),
 			},
-		],
-	};
-	expect(openCodeExportHasNoToolAction(session, id, "safe")).toBe(true);
-	expect(openCodeExportHasNoToolAction(session, id, "unsafe")).toBe(false);
-	expect(openCodeExportHasNoToolAction(session, id, "missing")).toBe(false);
+		),
+	).toBe(1);
+	expect(
+		activities.filter((state) => state.startsWith("provider_stall")),
+	).toEqual(["provider_stall_warning", "provider_stall_stopped"]);
 });
 
 it("does not turn a completed provider turn into a stall after inspection finishes", async () => {

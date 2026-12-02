@@ -968,6 +968,7 @@ const adapter: ThreadHostAdapter = {
 		steering: false,
 		longLivedProcess: true,
 		pushesStatus: false,
+		reportsTurnLiveness: true,
 		terminalStatusQuality: "strong",
 		approvals: true,
 	}),

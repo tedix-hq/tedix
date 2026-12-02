@@ -1,6 +1,6 @@
 import type { AgentEvent, AgentSession } from "./agent-adapter";
 import { AcpAgentAdapter, type AcpAgentRow } from "./acp-agent-adapter";
-import { AgentRuntime } from "./agent-runtime";
+import { AgentRuntime, type StallCallbacks } from "./agent-runtime";
 import { rmSync } from "node:fs";
 import type { LoopbackOtlpServer } from "./otel-lane-telemetry";
 
@@ -56,6 +56,7 @@ export class AcpLaneSession {
 			onSpawn?: (pid: number) => void;
 			onStderr?: (chunk: Buffer) => void;
 			canStart?: () => boolean;
+			stall?: StallCallbacks;
 			bindSession: (id: string) => Promise<void>;
 		},
 	) {
@@ -95,6 +96,7 @@ export class AcpLaneSession {
 		}
 		const child = this.adapter.metadata(this.session).child;
 		if (callbacks.onStderr) child?.stderr.on("data", callbacks.onStderr);
+		this.runtime.watchSession(this.session, callbacks.stall);
 		try {
 			if (callbacks.canStart && !callbacks.canStart())
 				throw new Error("ACP turn is no longer admitted");
@@ -117,6 +119,7 @@ export class AcpLaneSession {
 				if (next.value.type === "turn_terminal") return next.value;
 			}
 		} finally {
+			this.runtime.watchSession(this.session, undefined);
 			if (callbacks.onStderr) child?.stderr.off("data", callbacks.onStderr);
 		}
 	}

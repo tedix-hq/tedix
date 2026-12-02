@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
-import type { AgentEvent, AgentSessionSnapshot } from "./agent-adapter";
-import { AgentRuntime } from "./agent-runtime";
+import type { AgentSessionSnapshot } from "./agent-adapter";
+import { AgentRuntime, type StallCallbacks } from "./agent-runtime";
 import { claudeAdapter } from "./claude-agent-adapter";
 import { codexAdapter } from "./codex-agent-adapter";
 import type { CodexProviderRequest } from "./codex-lane-thread";
@@ -20,7 +20,7 @@ type TurnHooks = {
 	onLine: (line: string) => void;
 	onNotification: (method: string, params: Record<string, unknown>) => void;
 	onRequest?: (request: CodexProviderRequest) => boolean;
-	onEvent?: (event: AgentEvent) => void;
+	stall?: StallCallbacks;
 };
 
 export const laneAgentExecutables: Partial<Record<string, string>> = {
@@ -62,7 +62,6 @@ export async function prepareLaneAgent(
 				onStderr: (chunk) => hooks?.onStderr(chunk),
 				onLine: (line) => hooks?.onLine(line),
 			});
-	// The lane watches for stalls itself, from the events each turn reports.
 	const runtime = new AgentRuntime(adapter);
 	const flatSettings = {
 		...settings?.permission,
@@ -91,11 +90,6 @@ export async function prepareLaneAgent(
 		structuredResult,
 		approvals: adapter.capabilities().approvals,
 		interrupt: () => runtime.interrupt(session),
-		// Claude has no provider status read; its open work is seen on the stream.
-		confirmStallSafe: () =>
-			session.confirmStallSafe
-				? session.confirmStallSafe()
-				: Promise.resolve(true),
 		steer:
 			session.steer &&
 			((text: string, marker: string) => session.steer!({ text, marker })),
@@ -109,6 +103,7 @@ export async function prepareLaneAgent(
 			hooks: TurnHooks;
 		}) {
 			hooks = input.hooks;
+			runtime.watchSession(session, hooks.stall);
 			const marker = input.pending?.marker ?? randomUUID();
 			try {
 				if (input.pending) {
@@ -134,7 +129,6 @@ export async function prepareLaneAgent(
 							"Native agent disconnected before reporting its result",
 						);
 					const event = next.value;
-					input.hooks.onEvent?.(event);
 					if (event.type === "session_status" && event.status === "running")
 						input.onStarted();
 					if (
@@ -146,6 +140,7 @@ export async function prepareLaneAgent(
 					if (event.type === "turn_terminal") return { event, message };
 				}
 			} finally {
+				runtime.watchSession(session, undefined);
 				hooks = undefined;
 			}
 		},

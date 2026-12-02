@@ -6,6 +6,8 @@ export interface AgentCapabilities {
 	steering: boolean;
 	longLivedProcess: boolean;
 	pushesStatus: boolean;
+	/** Turn snapshots provide the current provider activity signal. */
+	reportsTurnLiveness?: boolean;
 	terminalStatusQuality: "strong" | "weak";
 	approvals: boolean;
 }
@@ -59,6 +61,7 @@ export type AgentEvent =
 	  }
 	| { type: "turn_observation_lost"; turnId: string; message: string }
 	| { type: "turn_started"; marker: string; turnId: string }
+	| { type: "activity"; turnId: string }
 	| {
 			type: "message";
 			turnId: string;
@@ -141,6 +144,8 @@ export interface AgentSession {
 	startTurn(turn: AgentTurn): Promise<void>;
 	steer?(turn: AgentTurn): Promise<boolean>;
 	interrupt?(): Promise<void>;
+	/** Local process whose descendants can perform work for the turn. */
+	turnProcessId?(): number | undefined;
 	/** True only when the provider confirms the active turn has no open work. */
 	confirmStallSafe?(): Promise<boolean>;
 	/** unknown is not permission to send again. */

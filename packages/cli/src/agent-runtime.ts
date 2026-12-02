@@ -9,6 +9,7 @@ import type {
 	AgentSessionSnapshot,
 	AgentTurn,
 } from "./agent-adapter";
+import { turnProcessBusy } from "./process-facts";
 import { agentFailure } from "./agent-failure";
 import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
 
@@ -46,9 +47,19 @@ export class AgentEvents implements AsyncIterable<AgentEvent> {
 	}
 }
 
+export type StallCallbacks = Pick<
+	StallOptions,
+	"warnAfterMs" | "onWarning" | "onProgress" | "onStall"
+>;
+type SessionState = {
+	active: boolean;
+	stall?: AgentStallMonitor;
+	stallCallbacks?: StallCallbacks;
+};
+
 export class AgentRuntime<Probe extends AgentProbe = AgentProbe> {
 	private pendingTurns = new WeakMap<AgentSession, string>();
-	private sessionState = new WeakMap<AgentSession, { active: boolean }>();
+	private sessionState = new WeakMap<AgentSession, SessionState>();
 	private cachedProbe?: {
 		at: number;
 		value: Promise<Probe>;
@@ -126,13 +137,65 @@ export class AgentRuntime<Probe extends AgentProbe = AgentProbe> {
 	}
 
 	private manage(session: AgentSession) {
-		const state = { active: false };
+		const capabilities = this.adapter.capabilities();
+		const state: SessionState = { active: false };
+		const processBusy = session.turnProcessId
+			? turnProcessBusy(() => session.turnProcessId!())
+			: () =>
+					!capabilities.longLivedProcess && capabilities.interrupt
+						? undefined
+						: false;
 		const managed: AgentSession = {
 			events: (async function* () {
-				for await (const event of session.events) {
-					if (event.type === "turn_started") state.active = true;
-					if (event.type === "turn_terminal") state.active = false;
-					yield event;
+				let turnId: string | undefined;
+				let snapshot:
+					| { progress: string; busy: boolean; at: number }
+					| undefined;
+				try {
+					for await (const event of session.events) {
+						if (event.type === "turn_started" && event.turnId !== turnId) {
+							state.stall?.close();
+							state.active = true;
+							turnId = event.turnId;
+							snapshot = undefined;
+							const callbacks = state.stallCallbacks;
+							state.stall = new AgentStallMonitor({
+								busy: () => {
+									if (!capabilities.reportsTurnLiveness) return processBusy();
+									if (!snapshot || Date.now() - snapshot.at > 120_000) return;
+									return snapshot.busy;
+								},
+								confirm: session.confirmStallSafe?.bind(session),
+								onStall:
+									capabilities.interrupt && session.interrupt
+										? () => {
+												callbacks?.onStall?.();
+												void session.interrupt!().catch(() => {});
+											}
+										: undefined,
+								onWarning: callbacks?.onWarning,
+								onProgress: callbacks?.onProgress,
+								warnAfterMs: callbacks?.warnAfterMs,
+							});
+						}
+						if (!("turnId" in event) || event.turnId === turnId) {
+							if (event.type === "turn_snapshot") {
+								if (event.liveness.progress !== snapshot?.progress)
+									state.stall?.progress();
+								snapshot = { ...event.liveness, at: Date.now() };
+							} else if (event.type === "turn_observation_lost") {
+								state.stall?.close();
+							} else state.stall?.event(event);
+							if (event.type === "turn_terminal") {
+								state.active = false;
+								state.stall = undefined;
+								turnId = undefined;
+							}
+						}
+						yield event;
+					}
+				} finally {
+					state.stall?.close();
 				}
 			})(),
 			identity: session.identity,
@@ -145,10 +208,20 @@ export class AgentRuntime<Probe extends AgentProbe = AgentProbe> {
 			...(session.interrupt && { interrupt: session.interrupt.bind(session) }),
 			recover: session.recover.bind(session),
 			snapshot: session.snapshot.bind(session),
-			close: session.close.bind(session),
+			close: () => {
+				state.stall?.close();
+				return session.close();
+			},
 		};
 		this.sessionState.set(managed, state);
 		return managed;
+	}
+
+	watchSession(session: AgentSession, callbacks: StallCallbacks | undefined) {
+		const state = this.sessionState.get(session);
+		if (!state) return;
+		state.stallCallbacks = callbacks;
+		if (!callbacks) state.stall?.close();
 	}
 
 	/** Persist intent before the send. After a lost reply only recovery may run. */
@@ -208,14 +281,14 @@ type StallOptions = {
 	warnAfterMs?: number;
 	stopAfterWarningMs?: number;
 	now?: () => number;
-	busy: () => boolean;
+	busy: () => boolean | undefined;
 	confirm?: () => Promise<boolean>;
-	onWarning: () => void;
+	onWarning?: () => void;
 	onProgress?: () => void;
-	onStall: () => void;
+	onStall?: () => void;
 };
 
-/** One monitor per turn. Unknown activity must be treated as busy by the caller. */
+/** One monitor per turn. Undefined activity prevents a stop without reporting progress. */
 export class AgentStallMonitor {
 	private readonly now: () => number;
 	private readonly warnAfterMs: number;
@@ -225,6 +298,11 @@ export class AgentStallMonitor {
 	private lastCheck: number;
 	private warningAt?: number;
 	private generation = 0;
+	private retryConfirmAt = 0;
+	private sessionStatus?: Extract<
+		AgentEvent,
+		{ type: "session_status" }
+	>["status"];
 	private confirming = false;
 	private ended = false;
 	private timer?: ReturnType<typeof setInterval>;
@@ -253,11 +331,16 @@ export class AgentStallMonitor {
 		this.lastActivity = this.now();
 		const warned = this.warningAt !== undefined;
 		this.warningAt = undefined;
+		this.retryConfirmAt = 0;
 		this.generation++;
 		if (warned) this.options.onProgress?.();
 	}
 
 	event(event: AgentEvent) {
+		if (event.type === "session_status") {
+			if (event.status === this.sessionStatus) return;
+			this.sessionStatus = event.status;
+		}
 		this.progress();
 		switch (event.type) {
 			case "turn_started":
@@ -267,7 +350,8 @@ export class AgentStallMonitor {
 				this.close();
 				break;
 			case "session_status":
-				this.setOpen("session", event.status === "waiting");
+				if (event.status === "closed") this.close();
+				else this.setOpen("session", event.status === "waiting");
 				break;
 			case "tool":
 			case "request":
@@ -286,8 +370,16 @@ export class AgentStallMonitor {
 		else this.open.delete(key);
 	}
 
-	private idle() {
-		return this.open.size === 0 && !this.options.busy();
+	private idle(at: number) {
+		const busy = this.open.size > 0 || this.options.busy();
+		if (busy === false) return true;
+		if (busy === true) this.progress();
+		else {
+			this.lastActivity = at;
+			if (this.warningAt !== undefined) this.warningAt = at;
+			this.generation++;
+		}
+		return false;
 	}
 
 	async check() {
@@ -295,36 +387,47 @@ export class AgentStallMonitor {
 		const at = this.now();
 		const checkGap = at - this.lastCheck;
 		this.lastCheck = at;
-		if (checkGap < 0 || checkGap > STALL_SLEEP_GAP_MS || !this.idle()) {
+		if (checkGap < 0 || checkGap > STALL_SLEEP_GAP_MS) {
 			this.progress();
 			return;
 		}
+		if (!this.idle(at)) return;
 		if (this.warningAt === undefined) {
 			if (at - this.lastActivity < this.warnAfterMs) return;
 			this.warningAt = at;
-			this.options.onWarning();
+			this.options.onWarning?.();
 			return;
 		}
-		if (this.confirming || at - this.warningAt < this.stopAfterWarningMs)
+		if (
+			!this.options.onStall ||
+			this.confirming ||
+			at < this.retryConfirmAt ||
+			at - this.warningAt < this.stopAfterWarningMs
+		)
 			return;
 		const generation = this.generation;
 		this.confirming = true;
 		try {
-			const confirmed = (await this.options.confirm?.()) ?? true;
+			const confirmed = this.options.confirm
+				? await Promise.resolve()
+						.then(this.options.confirm)
+						.catch(() => false)
+				: true;
 			if (this.ended || generation !== this.generation) return;
-			if (
-				!confirmed ||
-				this.now() - this.lastCheck > STALL_SLEEP_GAP_MS ||
-				!this.idle()
-			) {
+			const checkedAt = this.now();
+			if (checkedAt - this.lastCheck > STALL_SLEEP_GAP_MS) {
 				this.progress();
+				return;
+			}
+			if (!this.idle(checkedAt)) return;
+			if (!confirmed) {
+				// Unknown provider state delays the stop without clearing the warning.
+				this.retryConfirmAt =
+					this.now() + Math.min(30_000, this.stopAfterWarningMs);
 				return;
 			}
 			this.close();
 			this.options.onStall();
-		} catch {
-			// A failed provider read gives no authority to stop the turn.
-			if (generation === this.generation) this.progress();
 		} finally {
 			this.confirming = false;
 		}

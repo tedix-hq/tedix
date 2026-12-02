@@ -1,4 +1,4 @@
-import { afterAll } from "bun:test";
+import { afterAll, expect, it } from "bun:test";
 import {
 	chmodSync,
 	mkdtempSync,
@@ -12,6 +12,7 @@ import {
 	adapterConformance,
 	type AdapterFixture,
 } from "./agent-conformance.test-support";
+import { AgentRuntime } from "./agent-runtime";
 import { codexAdapter } from "./codex-agent-adapter";
 
 const directories: string[] = [];
@@ -59,6 +60,10 @@ function handle(message) {
 		return reply(result);
 	}
 	if (message.method === "thread/resume") return reply({ thread: { id: params.threadId } });
+	if (message.method === "thread/read") {
+		const status = params.threadId === "subagent" && state.subagent === "idle" ? {type: "idle"} : {type: "active", activeFlags: []};
+		return reply({ thread: { id: params.threadId, status } });
+	}
 	if (message.method === "thread/turns/list")
 		return reply({ data: [...state.threads[params.threadId].turns].reverse(), nextCursor: null });
 	if (message.method === "turn/start") {
@@ -87,6 +92,7 @@ function handle(message) {
 }
 const announced = new Set();
 let requested = false;
+let collabSent = false;
 setInterval(() => {
 	const state = read();
 	for (const [turnId, threadId] of owned) {
@@ -99,6 +105,15 @@ setInterval(() => {
 			requested = false;
 			out({ method: "serverRequest/resolved", params: { threadId, requestId: "approval-1" } });
 		}
+		if (state.subagent === "running" && !collabSent && turn.status === "inProgress") {
+			collabSent = true;
+			const item = { id: "collab", type: "collabAgentToolCall", status: "completed", tool: "spawnAgent",
+				receiverThreadIds: ["subagent"], agentsStates: { subagent: { status: "running" } } };
+			turn.items.push(item);
+			write(state);
+			out({ method: "item/started", params: { threadId, turnId, item: { ...item, status: "inProgress" } } });
+			out({ method: "item/completed", params: { threadId, turnId, item } });
+		}
 		if (turn.status === "inProgress") continue;
 		if (announced.has(turnId)) continue;
 		announced.add(turnId);
@@ -110,7 +125,9 @@ setInterval(() => {
 }, 20);
 `;
 
-function codexFixture(): AdapterFixture {
+function codexFixture(): AdapterFixture & {
+	subagent(status: "running" | "idle"): void;
+} {
 	const directory = mkdtempSync(join(tmpdir(), "codex-adapter-"));
 	directories.push(directory);
 	const statePath = join(directory, "state.json");
@@ -127,6 +144,7 @@ function codexFixture(): AdapterFixture {
 		slowSetup: boolean;
 		loseReply: boolean;
 		request: boolean;
+		subagent?: "running" | "idle";
 	};
 	const read = () => JSON.parse(readFileSync(statePath, "utf8")) as State;
 	const update = (change: (state: State) => void) => {
@@ -171,9 +189,58 @@ function codexFixture(): AdapterFixture {
 						}
 			}),
 		request: (pending) => update((state) => void (state.request = pending)),
+		subagent: (status) => update((state) => void (state.subagent = status)),
 		sends: () => read().sends,
 		setups: () => Object.keys(read().threads).length,
 	};
 }
 
 adapterConformance("codex", codexFixture);
+
+it("keeps a Codex subagent open after spawn completes and resumes stall checks once it is idle", async () => {
+	const host = codexFixture();
+	const runtime = new AgentRuntime(host.adapter);
+	const session = await runtime.openSession({
+		cwd: host.cwd,
+		model: host.model,
+		settings: {},
+	});
+	const subagentOpened = Promise.withResolvers<void>();
+	const stages: string[] = [];
+	runtime.watchSession(session, {
+		warnAfterMs: 70,
+		onWarning: () => stages.push("warning"),
+	});
+	const result = (async () => {
+		for await (const event of session.events) {
+			if (event.type === "subagent" && event.status === "open")
+				subagentOpened.resolve();
+			if (event.type === "subagent" && event.status === "closed")
+				stages.push("closed");
+			if (event.type === "turn_terminal") return event.status;
+		}
+	})();
+	const deadline = setTimeout(() => {
+		host.complete();
+		subagentOpened.reject(new Error("Codex did not report a subagent"));
+	}, 2500);
+	try {
+		host.subagent("running");
+		await runtime.startTurn(
+			session,
+			{ text: "brief", marker: "m" },
+			async () => {},
+		);
+		await subagentOpened.promise;
+		await Bun.sleep(240);
+		expect(stages).toEqual([]);
+		host.subagent("idle");
+		expect(await result).toBe("interrupted");
+		expect(stages).toEqual(["closed", "warning"]);
+	} finally {
+		clearTimeout(deadline);
+		host.complete();
+		await session.close();
+		await result;
+	}
+});

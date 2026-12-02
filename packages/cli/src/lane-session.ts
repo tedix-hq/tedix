@@ -9,7 +9,7 @@ import type {
 	AgentSessionSnapshot,
 	AgentTurnTelemetry,
 } from "./agent-adapter";
-import { AgentRuntime, AgentStallMonitor } from "./agent-runtime";
+import type { AgentRuntime } from "./agent-runtime";
 import { laneLimitReason, type LaneLimitState } from "./lane-limits";
 
 export class AgentTurnUnconfirmedError extends Error {}
@@ -53,8 +53,6 @@ export async function runSessionTurn(
 	const finalLimits = { timeoutSec, maxCostUsd, usdPerMillionTokens };
 	let pending = delivery.pending;
 	let telemetry: AgentTurnTelemetry | undefined;
-	let liveness: { progress: string; busy: boolean } | undefined;
-	let lastSnapshot = 0;
 	let stopped = false;
 	let stalled = false;
 	let waiting = false;
@@ -65,13 +63,17 @@ export async function runSessionTurn(
 	let stopUnconfirmed = false;
 	let closing: Promise<void> | undefined;
 	const close = () => (closing ??= session.close());
-	const stop = () => {
-		if (stopped) return;
+	const startStopTimer = () => {
 		stopped = true;
 		stopTimer = setTimeout(() => {
 			stopUnconfirmed = true;
 			void close().catch(() => {});
 		}, 30_000);
+	};
+	const stop = () => {
+		if (stopped) return;
+		runtime.watchSession(session, undefined);
+		startStopTimer();
 		void runtime.interrupt(session).catch(() => {});
 	};
 	const activity = (value: NativeProviderActivity["state"]) =>
@@ -79,20 +81,14 @@ export async function runSessionTurn(
 			state: value,
 			observedAt: new Date().toISOString(),
 		});
-	const stall = new AgentStallMonitor({
+	runtime.watchSession(session, {
 		warnAfterMs: options.providerStallMs,
-		busy: () =>
-			!liveness ||
-			liveness.busy ||
-			stopped ||
-			Date.now() - lastSnapshot > 120_000,
-		confirm: session.confirmStallSafe,
 		onWarning: () => activity("provider_stall_warning"),
 		onProgress: () => activity("provider_progress"),
 		onStall: () => {
 			stalled = true;
 			activity("provider_stall_stopped");
-			stop();
+			startStopTimer();
 		},
 	});
 	const checkLimits = (active: boolean) => {
@@ -143,7 +139,6 @@ export async function runSessionTurn(
 		checkTimer = setInterval(checkStop, 1000);
 		if (options.stopAfterMs !== undefined)
 			turnTimer = setTimeout(stop, options.stopAfterMs);
-		stall.start();
 		const events = session.events[Symbol.asyncIterator]();
 		for (;;) {
 			const { value: event, done } = await events.next();
@@ -154,9 +149,6 @@ export async function runSessionTurn(
 			if (!("turnId" in event) || event.turnId !== turnId) continue;
 			if (event.type === "turn_snapshot") {
 				options.onAgentEvent?.(Date.now());
-				if (event.liveness.progress !== liveness?.progress) stall.progress();
-				liveness = event.liveness;
-				lastSnapshot = Date.now();
 				telemetry = event.telemetry;
 				state.turns = baseTurns + telemetry.turns;
 				state.tokens =
@@ -197,7 +189,6 @@ export async function runSessionTurn(
 		if (pending) throw new AgentTurnUnconfirmedError(String(error));
 		throw error;
 	} finally {
-		stall.close();
 		clearTimeout(stopTimer);
 		clearTimeout(turnTimer);
 		clearInterval(checkTimer);
