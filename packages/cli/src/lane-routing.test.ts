@@ -666,6 +666,38 @@ describe("local capability routing", () => {
 			"assignments and capability requirements retained",
 		);
 	});
+	it("skips an agent ahead of its weekly pace and says why", () => {
+		const now = 1_000_000_000;
+		const day = 24 * 60 * 60 * 1000;
+		// Half the week is gone, so a 45% reserve allows 27.5% used by now.
+		const weekly = (usedPercent: number) => ({
+			observedAt: now,
+			source: "native" as const,
+			windows: [
+				{ name: "5-hour", usedPercent: 1, resetAt: now + 3_600_000 },
+				{ name: "Weekly", usedPercent, resetAt: now + 3.5 * day },
+			],
+		});
+		const budgets = { codex: weekly(60), "claude-code": weekly(20) };
+		const routed = routeLocalWork(
+			{ executor: "codex" },
+			testRoutingPolicy,
+			available,
+			budgets,
+			now,
+		);
+		expect(routed.executor).toBe("claude-code");
+		expect(routed.pace).toMatchObject({ allowedPercent: 27.5, ahead: false });
+		expect(routed.skipped).toEqual([
+			`codex: ahead of weekly pace; Weekly 60% used, pace allows 27.5% by now, 45% reserve, resets ${new Date(now + 3.5 * day).toISOString()}`,
+		]);
+		const unpaced = structuredClone(testRoutingPolicy);
+		unpaced.paceReservePercent = { codex: 0 };
+		expect(
+			routeLocalWork({ executor: "codex" }, unpaced, available, budgets, now)
+				.executor,
+		).toBe("codex");
+	});
 	it("names the probe cause when a pinned executor is unavailable", () => {
 		expect(() =>
 			routeLocalWork(
@@ -1051,6 +1083,7 @@ describe("routing description", () => {
 		expect(describeRoutingPolicy(policy)).toEqual([
 			"Right now every task goes to Codex, then Claude Code.",
 			"A fair-test share of 15% of low and medium risk tasks goes to a different eligible agent; each choice is recorded.",
+			"Weekly allowances are paced so each keeps its reserve until the week ends: Codex 45%, Claude Code 45%. An agent ahead of its pace is skipped.",
 		]);
 	});
 	it("lists one plain line per kind of task only when rules differ", () => {
@@ -1060,6 +1093,7 @@ describe("routing description", () => {
 			"Small routine tasks go to OpenCode, then Claude Code, then Codex, then Devin.",
 			"Everything else goes to Codex, then Claude Code, then OpenCode, then Devin.",
 			"A fair-test share of 15% of low and medium risk tasks goes to a different eligible agent; each choice is recorded.",
+			"Weekly allowances are paced so each keeps its reserve until the week ends: Codex 45%, Claude Code 45%. An agent ahead of its pace is skipped.",
 		]);
 	});
 	it("names no tags, rule names, model ids or budget without a budget file", () => {

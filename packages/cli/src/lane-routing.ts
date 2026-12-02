@@ -185,6 +185,23 @@ export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
 		lines.push(
 			`A fair-test share of ${Math.round(share * 100)}% of low and medium risk tasks goes to a different eligible agent; each choice is recorded.`,
 		);
+	// Pacing applies to the agents and thread-host providers the rules use.
+	const routed = new Set(
+		policy.rules.flatMap((rule) =>
+			rule.routes.flatMap((route) => [
+				route.executor,
+				...(route.model?.includes("/") ? [route.model.split("/", 1)[0]!] : []),
+			]),
+		),
+	);
+	const reserves = Object.entries({
+		...defaultPaceReservePercent,
+		...policy.paceReservePercent,
+	}).filter(([id, percent]) => percent > 0 && routed.has(id));
+	if (reserves.length)
+		lines.push(
+			`Weekly allowances are paced so each keeps its reserve until the week ends: ${reserves.map(([id, percent]) => `${executorName(id, policy)} ${percent}%`).join(", ")}. An agent ahead of its pace is skipped.`,
+		);
 	if (
 		Object.values(policy.budgetFiles).some((files) => (files?.length ?? 0) > 0)
 	)
@@ -226,6 +243,104 @@ export interface BudgetSnapshot {
 	note?: string;
 }
 export type ExecutorBudgets = Partial<Record<LocalExecutor, BudgetSnapshot>>;
+
+/** Weekly allowances kept in reserve unless the policy sets its own share. */
+export const defaultPaceReservePercent: Readonly<Record<string, number>> = {
+	codex: 45,
+	"claude-code": 45,
+	claudeAgent: 45,
+};
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
+
+export interface WeeklyPace {
+	/** Window the pace was read from, e.g. "Weekly" or "Weekly Opus". */
+	window: string;
+	usedPercent: number;
+	/** Most of the allowance the pace allows to be used by now. */
+	allowedPercent: number;
+	reservePercent: number;
+	resetAt: number;
+	ahead: boolean;
+}
+
+/**
+ * Pace of a weekly allowance: by elapsed share t of the window, at most
+ * (100 - reserve) x t percent may be used, so the week ends near its reserve
+ * rather than reaching it early. Use only grows within a window, so an older
+ * reading for the same window still proves a provider is ahead. Returns the
+ * most-ahead weekly window, or undefined when pacing is off or no weekly
+ * reading is known.
+ */
+export function weeklyPace(
+	policy: Pick<RoutingPolicy, "paceReservePercent">,
+	id: string,
+	budget: BudgetSnapshot | undefined,
+	now = Date.now(),
+): WeeklyPace | undefined {
+	const reservePercent =
+		policy.paceReservePercent?.[id] ?? defaultPaceReservePercent[id] ?? 0;
+	if (!budget || reservePercent <= 0) return undefined;
+	// A window named weekly, or an unnamed one resetting more than a day out.
+	const weekly = (name: string, resetAt: number) =>
+		!/extra|month|credit/i.test(name) &&
+		(/week|7[- _]?day|seven[ _]day/i.test(name) ||
+			(!/hour|daily|session/i.test(name) && resetAt - now > DAY_MS));
+	const readings = (budget.windows ?? []).flatMap((window) =>
+		window.usedPercent !== undefined &&
+		window.resetAt !== undefined &&
+		Number.isFinite(window.resetAt) &&
+		weekly(window.name, window.resetAt)
+			? [
+					{
+						window: window.name,
+						usedPercent: window.usedPercent,
+						resetAt: window.resetAt,
+					},
+				]
+			: [],
+	);
+	if (
+		!readings.length &&
+		!budget.windows?.length &&
+		budget.remainingPercent !== undefined &&
+		budget.resetAt !== undefined &&
+		budget.resetAt - now > DAY_MS
+	)
+		// Without named windows, a reset more than a day away is the weekly one.
+		readings.push({
+			window: "Weekly",
+			usedPercent: 100 - budget.remainingPercent,
+			resetAt: budget.resetAt,
+		});
+	let worst: WeeklyPace | undefined;
+	for (const reading of readings) {
+		if (reading.resetAt <= now || reading.resetAt - now > WEEK_MS) continue;
+		const elapsed = 1 - (reading.resetAt - now) / WEEK_MS;
+		const allowedPercent =
+			Math.round((100 - reservePercent) * elapsed * 10) / 10;
+		const usedPercent = Math.round(reading.usedPercent * 10) / 10;
+		const pace: WeeklyPace = {
+			...reading,
+			usedPercent,
+			allowedPercent,
+			reservePercent,
+			ahead: usedPercent > allowedPercent,
+		};
+		if (
+			!worst ||
+			pace.usedPercent - pace.allowedPercent >
+				worst.usedPercent - worst.allowedPercent
+		)
+			worst = pace;
+	}
+	return worst;
+}
+
+/** "Weekly 62% used, pace allows 41% by now, 45% reserve, resets …". */
+export function describePace(pace: WeeklyPace): string {
+	return `${pace.window} ${pace.usedPercent}% used, pace allows ${pace.allowedPercent}% by now, ${pace.reservePercent}% reserve, resets ${new Date(pace.resetAt).toISOString()}`;
+}
 export function parseBudgetSignal(
 	signal: unknown,
 	now = Date.now(),
@@ -969,6 +1084,7 @@ export function routeLocalWork(
 		model: string | undefined;
 		headroom?: number;
 		provider?: string;
+		pace?: WeeklyPace;
 	}[] = [];
 	const consider = (route: (typeof primary)[number], isPrimary: boolean) => {
 		if (work.excludedExecutors?.includes(route.executor)) {
@@ -1072,6 +1188,15 @@ export function routeLocalWork(
 			);
 			return;
 		}
+		// Thread-host providers are paced below, from their own quota.
+		let pace = weeklyPace(policy, route.executor, budget, now);
+		if (pace?.ahead) {
+			capacityPaused = true;
+			rejected.push(
+				`${route.executor}: ahead of weekly pace; ${describePace(pace)}`,
+			);
+			return;
+		}
 		const capabilities = new Set(route.capabilities ?? []);
 		if (work.machine) capabilities.add(`machine:${work.machine}`);
 		if (route.executor === "thread-host" && probe.threadHost) {
@@ -1137,10 +1262,24 @@ export function routeLocalWork(
 				);
 				return;
 			}
+			pace = weeklyPace(
+				policy,
+				selected.provider,
+				provider.quota?.(selected.model),
+				now,
+			);
+			if (pace?.ahead) {
+				capacityPaused = true;
+				rejected.push(
+					`thread-host/${selected.provider}: ahead of weekly pace; ${describePace(pace)}`,
+				);
+				return;
+			}
 		}
 		candidates.push({
 			route,
 			headroom,
+			pace,
 			provider: providerId,
 			skipped: [...rejected],
 			model,
@@ -1287,7 +1426,7 @@ export function routeLocalWork(
 							)
 					]!
 				: candidates[0]!);
-	const { route, skipped, model, headroom } = pick;
+	const { route, skipped, model, headroom, pace } = pick;
 	return {
 		...route,
 		tiered,
@@ -1298,6 +1437,7 @@ export function routeLocalWork(
 		skipped: tiered ? rejected : skipped,
 		model,
 		...(route.executor === "thread-host" ? { headroom: headroom ?? null } : {}),
+		pace,
 		rule: rule.name,
 		difficulty,
 		balance,

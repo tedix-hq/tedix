@@ -262,6 +262,15 @@ export const tediSlugSchema = z
 const routingPolicyFields = z.strictObject({
 	version: z.literal(1),
 	nearLimitPercent: z.number().min(0).max(100),
+	/**
+	 * Share of a weekly allowance to keep in reserve, keyed by executor or
+	 * thread-host provider id. Use is paced across the week: at elapsed share
+	 * t of the window, at most (100 - reserve) x t percent may be used. 0 turns
+	 * pacing off. Codex, Claude Code and claudeAgent default to 45.
+	 */
+	paceReservePercent: z
+		.record(z.string().trim().min(1).max(64), z.number().min(0).max(100))
+		.optional(),
 	signalMaxAgeMs: z.number().positive(),
 	executorDefinitions: z
 		.record(ConfiguredLocalExecutorSchema, configuredExecutorSchema)

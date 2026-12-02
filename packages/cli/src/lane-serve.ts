@@ -137,6 +137,7 @@ import {
 	taskDifficulty,
 	executorBackoff,
 	backoffEta,
+	describePace,
 	explorationBucket,
 	openCodeProviderFailureNote,
 	PROVIDER_AUTH_FAILURE_NOTE,
@@ -604,6 +605,10 @@ export function unavailableDetail(executor: string, error: Error): string {
 		return `${name} is out of credits or at its usage limit until ${backoffEta(Date.parse(until))}`;
 	if (new RegExp(`${executor}: \\d+% remaining`).test(error.message))
 		return `${name} is near its usage limit`;
+	const pace = error.message.match(
+		new RegExp(`${executor}: ahead of weekly pace; (.+?)\\)?(?:;|$)`),
+	)?.[1];
+	if (pace) return `${name} is ahead of its weekly pace: ${pace}`;
 	if (error instanceof LocalExecutorPreflightError)
 		return `${name} failed its start check`;
 	return `${name} cannot take Work: ${error.message.replace(`${executor}: `, "")}`.slice(
@@ -8624,6 +8629,7 @@ export class LaneDispatcher {
 								tiered: false,
 								limits: match?.limits,
 								headroom: undefined,
+								pace: undefined,
 								skipped: [] as string[],
 								difficulty: undefined,
 								reason: "Resumed the existing executor and model.",
@@ -8951,11 +8957,14 @@ export class LaneDispatcher {
 				this.log(
 					"routed",
 					item.id,
-					`${selection.rule}${selection.tier ? ` (${selection.tier})` : ""}: ${executor}${selection.model ? `/${selection.model}` : ""}; Work revision ${item.version}`,
+					`${selection.rule}${selection.tier ? ` (${selection.tier})` : ""}: ${executor}${selection.model ? `/${selection.model}` : ""}; Work revision ${item.version}` +
+						(selection.pace
+							? `; weekly pace on track: ${describePace(selection.pace)}`
+							: ""),
 				);
 				if (
-					selection.tiered &&
-					(selection.skipped.length || (retry && !keepsItsTool(item)))
+					selection.skipped.length ||
+					(selection.tiered && retry && !keepsItsTool(item))
 				)
 					this.log(
 						retry && !retry.capacityRefused

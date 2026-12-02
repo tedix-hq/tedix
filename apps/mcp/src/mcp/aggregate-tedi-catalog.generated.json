@@ -7494,6 +7494,19 @@
 										"minimum": 0,
 										"maximum": 100
 									},
+									"paceReservePercent": {
+										"type": "object",
+										"propertyNames": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 64
+										},
+										"additionalProperties": {
+											"type": "number",
+											"minimum": 0,
+											"maximum": 100
+										}
+									},
 									"signalMaxAgeMs": {
 										"type": "number",
 										"exclusiveMinimum": 0

@@ -754,6 +754,19 @@ a `description` in your own words. `tedix lane routing` shows the policy source,
 revision, and execution settings. Use the same workspace and organization selectors
 as the lane.
 
+Weekly allowances are paced instead of used up early. With a reserve of R
+percent, an agent may have used at most (100 - R) percent of its weekly
+allowance times the share of the week that has passed. Halfway through the
+week with a 45% reserve, that is 27.5%. An agent ahead of its pace is skipped
+until the week catches up, and the skip reason appears in the lane log and the
+routing note. Codex, Claude Code and the thread host's `claudeAgent` provider
+keep 45% by default. Set `paceReservePercent` to change a reserve, keyed by
+executor or thread host provider, or set it to `0` to turn pacing off:
+
+```json
+{ "paceReservePercent": { "codex": 40, "claudeAgent": 50, "claude-code": 0 } }
+```
+
 An organization owner can edit the shared policy with these CLI commands:
 
 ```sh
