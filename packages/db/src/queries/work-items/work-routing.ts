@@ -148,6 +148,10 @@ export async function listRoutableWork(
 			and(
 				eq(workItems.orgId, input.orgId),
 				eq(workItems.disposition, "accepted"),
+				or(
+					isNull(workItems.dispatchState),
+					ne(workItems.dispatchState, "held"),
+				),
 				isNull(workItems.executorId),
 				ne(workItems.workKind, "coding"),
 				sql`trim(coalesce(${doneWhen}, '')) <> ''`,

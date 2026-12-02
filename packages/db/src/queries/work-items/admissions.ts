@@ -84,7 +84,11 @@ import {
 	evaluateWorkAdmissionApprovals,
 	evaluateWorkAdmissionEligibility,
 } from "./admission-approval-policy";
-import { selectedStoredColumns } from "./factory-state";
+import {
+	isRunStopHeld,
+	RUN_STOP_HOLD_REASON,
+	selectedStoredColumns,
+} from "./factory-state";
 import { hasActivePurposeContext } from "./purpose";
 import { buildWorkToolApprovalWaitStatement } from "./tool-approval-wait";
 import { chunkForBoundParams } from "../../utils/batch";
@@ -597,6 +601,14 @@ async function evaluate(
 		return {
 			...empty,
 			rejection: { code: "not_accepted", reason: "Work Item is not accepted" },
+		};
+	if (isRunStopHeld(item) && !facts.runningAttemptId)
+		return {
+			...empty,
+			rejection: {
+				code: "evaluation_required",
+				reason: RUN_STOP_HOLD_REASON,
+			},
 		};
 	const reviewWait = workReviewWaitDetail(item);
 	const excludedSession = isReviewExcludedSession(item, {

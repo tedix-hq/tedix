@@ -11,6 +11,7 @@ import { createRouterClient } from "@orpc/server";
 import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { createDbClient } from "@tedix/db/client";
 import { apiKeys } from "@tedix/db/schema/api-keys";
+import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import {
 	externalAgentMcpCredentials,
 	externalAgentPrincipals,
@@ -21,8 +22,10 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { tedis } from "@tedix/db/schema/tedis";
 import {
 	workAdmissions,
+	workBudgetReservations,
 	workInteractionResponses,
 	workInteractions,
+	workResourceReservations,
 } from "@tedix/db/schema/work-factory";
 import {
 	workAttemptMessages,
@@ -48,6 +51,7 @@ import {
 import { createProcedure, listCliProjectionProcedure } from "./creation-reads";
 import {
 	acceptProcedure,
+	getReadinessProcedure,
 	updateSpecificationProcedure,
 } from "./factory-lifecycle";
 import {
@@ -70,6 +74,7 @@ const router = {
 	create: createProcedure,
 	accept: acceptProcedure,
 	acceptTriage: acceptTriageProcedure,
+	getReadiness: getReadinessProcedure,
 	updateSpecification: updateSpecificationProcedure,
 	listTriage: listTriageProcedure,
 	markDuplicate: markDuplicateProcedure,
@@ -115,8 +120,11 @@ function fixture() {
 				workAttemptMessages,
 				dispatcherHealthReports,
 				workAdmissions,
+				workBudgetReservations,
 				workInteractions,
 				workInteractionResponses,
+				workResourceReservations,
+				tediApprovalRequests,
 			),
 	);
 	// What `start_agent_run` creates: the starting tedi owns and stewards the
@@ -515,6 +523,10 @@ describe("agent runs through the tedi runtime service binding", () => {
 		expect(await only()).toMatchObject([
 			{ reason: { code: "held", detail: "Needs the owner" } },
 		]);
+		// Start from ready again so only the chat stop can create the hold.
+		sqlite.exec(
+			"UPDATE work_items SET dispatch_state='ready', metadata=json_remove(metadata,'$.laneDispatch')",
+		);
 		startRun();
 		await starter.stopAttempt({ id: WORK_ITEM_ID });
 		expect(await only()).toMatchObject([
@@ -523,6 +535,17 @@ describe("agent runs through the tedi runtime service binding", () => {
 		sqlite.exec(
 			`UPDATE work_attempts SET runtime_state='cancelled', outcome='cancelled', finished_at='${reportedAt}', summary='Stopped'`,
 		);
+		expect(await starter.getReadiness({ id: WORK_ITEM_ID })).toMatchObject({
+			ready: false,
+			state: "evaluation_required",
+			reasons: [{ detail: expect.stringContaining("asked to stop this run") }],
+		});
+		await expect(
+			starter.updateSpecification({
+				id: WORK_ITEM_ID,
+				laneDispatch: { state: "ready" },
+			}),
+		).rejects.toThrow("A person must choose a new dispatch plan");
 		expect(await only()).toEqual([]);
 		expect(
 			(await starter.listAgentRuns({ state: "ended" })).runs,

@@ -2,7 +2,13 @@ import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { getLogStores } from "../../client";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { anyIds, booleanValue, coreStore } from "../../core-store/dialect";
+import {
+	anyIds,
+	booleanValue,
+	coreStore,
+	jsonType,
+	jsonWrite,
+} from "../../core-store/dialect";
 import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
 import {
 	type WorkAttempt,
@@ -26,6 +32,7 @@ import {
 import { getAuthoritativeWorkItemAttempt } from "./attempts";
 import {
 	ACTIVE_ATTEMPT_STATES,
+	RUN_STOP_HOLD_REASON,
 	WorkFactoryError,
 	type WorkExecutor,
 } from "./factory-state";
@@ -478,7 +485,7 @@ export interface SendWorkAttemptMessageParams {
 	orgId: string;
 	workItemId: string;
 	attemptId?: string;
-	/** Idempotent native feedback must name the exact Attempt. */
+	/** Idempotent follow-up feedback must name the exact Attempt. */
 	messageId?: string;
 	kind: WorkAttemptMessageKind;
 	body: string;
@@ -551,7 +558,8 @@ export async function sendWorkAttemptMessage(
 	params: SendWorkAttemptMessageParams,
 ): Promise<WorkAttemptMessageRow | null> {
 	const { attemptId, messageId } = params;
-	if (messageId !== undefined && !attemptId) return null;
+	if (messageId !== undefined && (!attemptId || params.kind === "stop"))
+		return null;
 	const at = params.at ?? new Date().toISOString();
 	const id = messageId ?? crypto.randomUUID();
 	const interrupt = params.kind === "follow_up" && params.interrupt === true;
@@ -608,11 +616,44 @@ export async function sendWorkAttemptMessage(
 				),
 			),
 	);
-	const [message] = await (
+	const storeMessage = (
 		messageId === undefined
 			? insert
 			: insert.onConflictDoNothing({ target: workAttemptMessages.id })
 	).returning();
+	// Hold dispatch when the stop is queued, even if the runner never receives
+	// it. The receipt and hold must commit together, without revoking the lease.
+	let message: WorkAttemptMessageRow | undefined;
+	if (params.kind === "stop") {
+		const holdDispatch = db
+			.update(workItems)
+			.set({
+				dispatchState: "held",
+				metadata: sql`CASE WHEN ${jsonType(db, workItems.metadata, ["laneDispatch"])} = 'object'
+					THEN ${jsonWrite(db, workItems.metadata, ["laneDispatch", "reason"], RUN_STOP_HOLD_REASON)}
+					ELSE ${jsonWrite(db, workItems.metadata, ["laneDispatch"], { reason: RUN_STOP_HOLD_REASON })}
+				END`,
+				updatedAt: at,
+				version: sql`${workItems.version} + 1`,
+			})
+			.where(
+				and(
+					eq(workItems.orgId, params.orgId),
+					eq(workItems.id, params.workItemId),
+					eq(workItems.disposition, "accepted"),
+					sql`EXISTS (
+						SELECT 1 FROM ${workAttemptMessages}
+						WHERE ${workAttemptMessages.id} = ${id}
+						AND ${workAttemptMessages.orgId} = ${workItems.orgId}
+						AND ${workAttemptMessages.workItemId} = ${workItems.id}
+						AND ${workAttemptMessages.kind} = 'stop'
+					)`,
+				),
+			);
+		[[message]] = await db.batch([storeMessage, holdDispatch]);
+	} else {
+		[message] = await storeMessage;
+	}
 	if (message) {
 		announceCommittedWorkItemChange(message.orgId, message.workItemId);
 		return message;

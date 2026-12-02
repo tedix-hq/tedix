@@ -16,6 +16,22 @@ export const ACTIVE_ATTEMPT_STATES = [
 	"retrying",
 ] as const;
 
+export const RUN_STOP_HOLD_REASON =
+	"Someone asked to stop this run. Choose a runner to start the task again.";
+
+export function isRunStopHeld(
+	item: Pick<WorkItem, "dispatchState" | "metadata">,
+) {
+	const plan = item.metadata?.laneDispatch;
+	return (
+		item.dispatchState === "held" &&
+		plan != null &&
+		typeof plan === "object" &&
+		!Array.isArray(plan) &&
+		plan.reason === RUN_STOP_HOLD_REASON
+	);
+}
+
 export type WorkActor = {
 	type: WorkActorType;
 	id: string;

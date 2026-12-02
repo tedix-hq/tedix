@@ -68,7 +68,7 @@ import {
 	workItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";
-import { selectedStoredColumns } from "./factory-state";
+import { isRunStopHeld, selectedStoredColumns } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 import {
 	ownerWorkApprovalStatements,
@@ -1632,13 +1632,20 @@ export async function updateWorkItemSpecification(
 						: ("held" as const),
 				}
 			: undefined);
-	// Changing queue priority does not release a runner hold.
+	const stopped = isRunStopHeld(prior);
+	if (stopped && requestedDispatch && params.actor.type !== "user")
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"A person must choose a new dispatch plan for this stopped run",
+		);
+	// Unrelated edits do not release a stopped run or a priority-only hold.
 	const priorDispatch = prior.metadata?.laneDispatch as
 		| LaneDispatchPlan
 		| undefined;
 	const laneDispatch =
 		requestedDispatch ??
 		(!params.runtimeAppProof &&
+		!stopped &&
 		!priorityOnly &&
 		prior.dispatchState === "held" &&
 		priorDispatch?.reason

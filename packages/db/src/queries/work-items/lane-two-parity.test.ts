@@ -51,6 +51,7 @@ import {
 	updateWorkResourcePool,
 } from "./resources";
 import { readWorkWaitPage } from "./wait";
+import { getScopedWorkItem } from "./factory-state";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";
@@ -485,7 +486,21 @@ for (const store of ["d1", "postgres"] as const)
 			).toBeUndefined();
 		});
 
-		it("heartbeats the attempt and extends reservations in one batch", async () => {
+		it("holds dispatch when queuing a stop but lets the runner renew its lease", async () => {
+			await expect(
+				sendWorkAttemptMessage(db, {
+					orgId: "orchard",
+					workItemId: "task",
+					kind: "stop",
+					body: "",
+					sender: { type: "tedi", id: executor.id },
+					at,
+				}),
+			).resolves.toMatchObject({ kind: "stop", attemptId: "attempt" });
+			expect(await getScopedWorkItem(db, "orchard", "task")).toMatchObject({
+				dispatchState: "held",
+				metadata: { laneDispatch: { reason: expect.stringContaining("stop") } },
+			});
 			const beat = await heartbeatWorkItemAttempt(db, {
 				orgId: "orchard",
 				workItemId: "task",
