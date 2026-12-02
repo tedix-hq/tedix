@@ -2982,6 +2982,31 @@ function withLaneSourceLock<T>(
 	return withGitDirLock(source, "tedix-source-lock", operation);
 }
 
+// Run checkouts share refs/remotes/origin/main with the dispatcher's source
+// repository, so two fetches racing on that ref fail with "cannot lock ref ...
+// is at X but expected Y" and used to fail Work preparation. Take the shared
+// source lock and retry the lock-ref error once more before giving up.
+async function fetchOriginMain(
+	repo: string,
+	flags: string[] = [],
+): Promise<void> {
+	const args = [
+		"fetch",
+		...flags,
+		"origin",
+		"refs/heads/main:refs/remotes/origin/main",
+	];
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await withLaneSourceLock(repo, () => gitOutput(repo, args));
+			return;
+		} catch (error) {
+			if (attempt >= 3 || !/cannot lock ref/i.test(String(error))) throw error;
+			await sleep(200 * 2 ** attempt);
+		}
+	}
+}
+
 /**
  * Adds the checkout without blocking the runner: a whole-repository checkout
  * can take minutes. Git names metadata after the checkout basename, so use a
@@ -3183,12 +3208,7 @@ export async function landedLaneCommits(
 		sleep: (ms: number) => Promise<void>;
 	} = {
 		fetch: async (repo) => {
-			await gitOutput(repo, [
-				"fetch",
-				"--no-tags",
-				"origin",
-				"refs/heads/main:refs/remotes/origin/main",
-			]);
+			await fetchOriginMain(repo, ["--no-tags"]);
 		},
 		sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
 	},
@@ -3279,12 +3299,7 @@ export async function mainWorkCommits(
 	base: string,
 ): Promise<string[]> {
 	try {
-		await gitOutput(repo, [
-			"fetch",
-			"--no-tags",
-			"origin",
-			"refs/heads/main:refs/remotes/origin/main",
-		]);
+		await fetchOriginMain(repo, ["--no-tags"]);
 		const candidates = (
 			await gitOutput(repo, [
 				"log",
@@ -3325,12 +3340,7 @@ export async function mainLaneCommits(
 ): Promise<string[]> {
 	if (!commits.length) return [];
 	try {
-		await gitOutput(repo, [
-			"fetch",
-			"--no-tags",
-			"origin",
-			"refs/heads/main:refs/remotes/origin/main",
-		]);
+		await fetchOriginMain(repo, ["--no-tags"]);
 		const landed: string[] = [];
 		for (const sha of commits) {
 			if (!(await gitSucceeds(repo, ["cat-file", "-e", `${sha}^{commit}`])))
@@ -4067,12 +4077,7 @@ export async function existingLaneCommits(
 	cited: string[],
 ): Promise<string | undefined> {
 	try {
-		await gitOutput(repo, [
-			"fetch",
-			"--no-tags",
-			"origin",
-			"refs/heads/main:refs/remotes/origin/main",
-		]);
+		await fetchOriginMain(repo, ["--no-tags"]);
 	} catch (error) {
 		throw new LaneCommitFetchError(String(error));
 	}
