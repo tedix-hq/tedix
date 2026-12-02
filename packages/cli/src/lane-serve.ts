@@ -157,7 +157,7 @@ import {
 import {
 	loadThreadHost,
 	ThreadHostTurnUnconfirmedError,
-	type ThreadHostAdapter,
+	type ThreadHostOperations,
 	type ThreadHostTurnReceipt,
 } from "./thread-host";
 import { writeLaneExternalAgentCredential } from "./external-agent";
@@ -4040,8 +4040,8 @@ interface DispatcherDeps {
 		executor: LocalExecutor,
 	) => ExecutorAvailability | Promise<ExecutorAvailability>;
 	preflight?: Parameters<typeof cachedExecutorPreflight>[2];
-	threadHostProbe: ThreadHostAdapter["probe"];
-	threadHostPrepare: ThreadHostAdapter["prepare"];
+	threadHostProbe: ThreadHostOperations["probe"];
+	threadHostPrepare: ThreadHostOperations["prepare"];
 	budgets: (
 		policy: RoutingPolicy,
 	) => ExecutorBudgets | Promise<ExecutorBudgets>;

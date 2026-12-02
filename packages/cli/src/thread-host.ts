@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { z } from "zod";
 import type { threadHostOptionsSchema } from "@tedix/api-contract/schemas/runner-policy";
 import type { BudgetSnapshot } from "./lane-routing";
+import type { AgentAdapter, AgentProbe } from "./agent-adapter";
 
 type ThreadHostOptions = z.infer<typeof threadHostOptionsSchema>;
 
@@ -23,7 +24,8 @@ export interface ThreadHostStatus {
 
 export class ThreadHostTurnUnconfirmedError extends Error {}
 
-export interface ThreadHostAdapter {
+/** Compatibility operations used by runners until they move to AgentSession. */
+export interface ThreadHostOperations {
 	probe(): Promise<ThreadHostStatus>;
 	prepare(
 		source: string,
@@ -32,6 +34,7 @@ export interface ThreadHostAdapter {
 		options: ThreadHostOptions | undefined,
 		title: string,
 		resume?: string,
+		setupId?: string,
 	): Promise<{
 		thread: { id: string; cliVersion: string };
 		model: string;
@@ -61,6 +64,10 @@ export interface ThreadHostAdapter {
 		onRead?: (identity: { provider: string; model: string }) => void,
 		stopDeadline?: number,
 	): Promise<{ exit: number; message: string }>;
+}
+
+export interface ThreadHostAdapter extends ThreadHostOperations, AgentAdapter {
+	probe(): Promise<ThreadHostStatus & AgentProbe>;
 }
 
 declare const __TEDIX_THREAD_HOST_MODULE__: string;

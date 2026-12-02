@@ -1,10 +1,21 @@
-import { parseThreadHostModel } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	threadHostOptionsSchema,
+	parseThreadHostModel,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { laneChildEnv } from "../../lane-child-env";
+import { agentProcess } from "../../agent-process";
+import { AgentEvents } from "../../agent-runtime";
+import { agentFailure } from "../../agent-failure";
+import type {
+	AgentSession,
+	AgentSessionSnapshot,
+	AgentOpenSession,
+} from "../../agent-adapter";
 import { laneCommand } from "../../lane-command";
 import { T3Connection, T3Unavailable } from "./t3-connection";
 import {
@@ -59,22 +70,19 @@ export function t3Command(env = process.env) {
 }
 
 async function t3Cli(args: string[], cwd?: string, input?: string) {
-	const result = await laneCommand(
-		t3Command(),
-		args,
-		{
-			cwd,
-			env: laneChildEnv(),
-			timeout: requestTimeout,
-			killSignal: "SIGKILL",
-		},
+	const result = await agentProcess(t3Command(), args, {
+		cwd,
+		env: laneChildEnv(),
+		timeoutMs: requestTimeout,
 		input,
-	);
-	if (result.error?.code === "ENOENT") throw new Error("T3 CLI is missing");
+	});
+	if (result.error?.code === "ENOENT")
+		throw Object.assign(new Error("T3 CLI is missing"), { code: "ENOENT" });
 	if (result.error?.code === "ETIMEDOUT" || result.signal)
 		throw new T3Unavailable(
 			`T3 ${args.slice(0, 2).join(" ")} did not answer within ${requestTimeout / 1000} s`,
 		);
+	if (result.error) throw result.error;
 	if (result.status !== 0) {
 		const lines = result.stderr.split("\n");
 		// Under load T3's SQLite database is busy; its log lines may carry the only reason.
@@ -132,12 +140,17 @@ async function resolveT3Endpoint() {
 	return url;
 }
 
-let endpointCache: { url: URL; at: number } | undefined;
+let endpointCache: { url: URL; at: number; key: string } | undefined;
 
 /** The version check spawns the T3 CLI, so reuse a recent answer. */
 async function t3Endpoint() {
-	if (!endpointCache || Date.now() - endpointCache.at > 60_000)
-		endpointCache = { url: await resolveT3Endpoint(), at: Date.now() };
+	const key = JSON.stringify([t3Command(), process.env.T3CODE_HOME]);
+	if (
+		!endpointCache ||
+		endpointCache.key !== key ||
+		Date.now() - endpointCache.at > 60_000
+	)
+		endpointCache = { url: await resolveT3Endpoint(), at: Date.now(), key };
 	return new URL(endpointCache.url);
 }
 
@@ -280,6 +293,7 @@ const configSchema = z.object({
 			enabled: z.boolean(),
 			status: z.string(),
 			auth: z.object({ status: z.string() }).optional(),
+			models: z.array(z.object({ slug: z.string() })).optional(),
 			usageLimits: z
 				.object({
 					checkedAt: z.string(),
@@ -474,10 +488,11 @@ export async function createT3LaneThread(
 	options: Options | undefined,
 	title: string,
 	resume?: string,
+	setupId?: string,
 ) {
 	const endpoint = await t3Endpoint();
 	const selected = t3Selection(model, options);
-	const threadId = resume ?? randomUUID();
+	const threadId = resume ?? setupId ?? randomUUID();
 	if (!resume) {
 		const shell = await t3Rpc(
 			endpoint,
@@ -525,7 +540,7 @@ export async function createT3LaneThread(
 			endpoint,
 			"orchestration.launchThread",
 			{
-				commandId: randomUUID(),
+				commandId: setupId ?? randomUUID(),
 				threadId,
 				projectId: project.id,
 				title: title.slice(0, 80),
@@ -662,6 +677,7 @@ export function watchT3Turn(
 	onRead?: (state: T3ThreadState) => void,
 	allowWaiting = true,
 	deadline = Infinity,
+	signal?: AbortSignal,
 ) {
 	return new Promise<NonNullable<ReturnType<typeof t3TurnResult>>>(
 		(resolve, reject) => {
@@ -676,7 +692,11 @@ export function watchT3Turn(
 			void connection.connect().catch(() => {
 				// Reads fall back to the CLI while the connection backs off.
 			});
+			let stopped = false;
 			const stop = () => {
+				if (stopped) return;
+				stopped = true;
+				signal?.removeEventListener("abort", abort);
 				release();
 				watches.delete(read);
 				if (watches.size === 0) {
@@ -684,8 +704,12 @@ export function watchT3Turn(
 					watchTimer = undefined;
 				}
 			};
+			const abort = () => {
+				stop();
+				reject(new Error("Thread observation closed"));
+			};
 			const read = () => {
-				if (reading || Date.now() < nextReadAt) return;
+				if (stopped || reading || Date.now() < nextReadAt) return;
 				// The pushed status shows the run still working: nothing to read yet.
 				const shell = connection.thread(threadId);
 				if (
@@ -708,6 +732,7 @@ export function watchT3Turn(
 				reading = true;
 				void showT3Thread(threadId)
 					.then((state) => {
+						if (stopped) return;
 						lastAnswer = Date.now();
 						backoff = readInterval;
 						nextFullReadAt = Date.now() + fullReadInterval;
@@ -719,6 +744,7 @@ export function watchT3Turn(
 						}
 					})
 					.catch((error) => {
+						if (stopped) return;
 						const silent = Date.now() - lastAnswer;
 						if (error instanceof T3Unavailable && silent < t3SilenceLimit) {
 							nextReadAt = Date.now() + backoff;
@@ -738,6 +764,11 @@ export function watchT3Turn(
 						reading = false;
 					});
 			};
+			if (signal?.aborted) {
+				abort();
+				return;
+			}
+			signal?.addEventListener("abort", abort, { once: true });
 			watches.add(read);
 			watchTimer ??= setInterval(() => {
 				for (const watch of watches) watch();
@@ -762,9 +793,71 @@ export async function recoverT3Run(
 }
 
 const adapter: ThreadHostAdapter = {
+	capabilities: () => ({
+		resume: "native",
+		interrupt: true,
+		steering: false,
+		longLivedProcess: true,
+		pushesStatus: false,
+		terminalStatusQuality: "strong",
+		approvals: true,
+	}),
+	openSession: openT3Session,
 	async probe() {
-		const { environment, providers } = await probeT3();
+		let config: T3Config;
+		try {
+			config = await probeT3();
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			return {
+				installed: false,
+				signedIn: null,
+				models: null,
+				quota: null,
+				environmentId: "unknown",
+				capabilities: [],
+				providers: [],
+			};
+		}
+		const { environment, providers } = config;
+		const models = providers.flatMap((provider) =>
+			(provider.models ?? []).map(
+				(model) => `${provider.instanceId}/${model.slug}`,
+			),
+		);
+		const quota = providers.flatMap((provider) =>
+			(provider.models ?? []).flatMap((model) => {
+				const remainingPercent = t3Headroom(
+					provider,
+					model.slug,
+					Date.now(),
+					60_000,
+				);
+				return remainingPercent === undefined
+					? []
+					: [
+							{
+								model: `${provider.instanceId}/${model.slug}`,
+								remainingPercent,
+							},
+						];
+			}),
+		);
 		return {
+			installed: true,
+			signedIn: providers.some(
+				(provider) => provider.auth?.status === "authenticated",
+			)
+				? true
+				: providers.every(
+							(provider) => provider.auth?.status === "unauthenticated",
+					  )
+					? false
+					: null,
+			models: providers.some((provider) => provider.models !== undefined)
+				? models
+				: null,
+			quota: quota.length ? quota : null,
 			environmentId: environment.environmentId,
 			capabilities: environment.capabilities.serverBrowser
 				? ["browser-use"]
@@ -837,3 +930,164 @@ const adapter: ThreadHostAdapter = {
 };
 
 export default adapter;
+
+async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
+	const settings = threadHostOptionsSchema.parse(options.settings);
+	const prepared = await adapter.prepare(
+		options.cwd,
+		options.cwd,
+		options.model,
+		settings,
+		"Agent session",
+		options.resume?.sessionId,
+		options.setupId,
+	);
+	const snapshot: AgentSessionSnapshot = {
+		version: 1,
+		sessionId: prepared.thread.id,
+		cwd: options.cwd,
+		model: options.model,
+		settings,
+		...(options.resume?.pending && { pending: { ...options.resume.pending } }),
+	};
+	const events = new AgentEvents();
+	const controller = new AbortController();
+	let busy = false;
+	let watching: string | undefined;
+	let watchDone: Promise<void> | undefined;
+	let requestPending = false;
+	const seen = new Set<string>();
+	events.push({ type: "session_status", status: "ready" });
+	const observe = (turnId: string, marker: string) => {
+		if (watching === turnId) return;
+		watching = turnId;
+		busy = true;
+		events.push({ type: "turn_started", turnId, marker });
+		let terminal: T3ThreadState["thread"]["status"] | undefined;
+		watchDone = watchT3Turn(
+			snapshot.sessionId,
+			turnId,
+			(state) => {
+				terminal = state.thread.status;
+				const pending = state.thread.pendingRequestCount > 0;
+				events.push({
+					type: "session_status",
+					status: pending ? "waiting" : "running",
+				});
+				if (pending !== requestPending) {
+					requestPending = pending;
+					events.push({
+						type: "request",
+						turnId,
+						id: `${turnId}:provider`,
+						status: pending ? "pending" : "resolved",
+					});
+				}
+				for (const message of state.messages) {
+					if (message.runId !== turnId || message.role === "user") continue;
+					const key = JSON.stringify(message);
+					if (seen.has(key)) continue;
+					seen.add(key);
+					if (seen.size > 256) seen.delete(seen.values().next().value!);
+					events.push({
+						type: "message",
+						turnId,
+						role: message.role,
+						text: message.text,
+					});
+				}
+			},
+			false,
+			Infinity,
+			controller.signal,
+		)
+			.then((result) => {
+				if (controller.signal.aborted) return;
+				if (terminal === "interrupted" || terminal === "cancelled")
+					events.push({ type: "turn_terminal", turnId, status: "interrupted" });
+				else if (result.exit === 0)
+					events.push({ type: "turn_terminal", turnId, status: "completed" });
+				else
+					events.push({
+						type: "turn_terminal",
+						turnId,
+						status: "failed",
+						failure: agentFailure(new Error(result.message), "turn"),
+					});
+			})
+			.catch((error) => {
+				if (!controller.signal.aborted)
+					events.push({
+						type: "turn_terminal",
+						turnId,
+						status: "failed",
+						failure: agentFailure(error, "turn"),
+					});
+			})
+			.finally(() => {
+				busy = false;
+				if (!controller.signal.aborted)
+					events.push({ type: "session_status", status: "ready" });
+			});
+	};
+	const recover: AgentSession["recover"] = async (marker) => {
+		if (controller.signal.aborted) throw new Error("Agent session is closed");
+		const receipt =
+			snapshot.pending?.marker === marker ? snapshot.pending : { marker };
+		let turnId: string;
+		try {
+			turnId = await adapter.recover(snapshot.sessionId, {
+				marker,
+				runId: receipt.turnId,
+			});
+		} catch (error) {
+			if (error instanceof T3Unavailable) throw error;
+			return "unknown";
+		}
+		snapshot.pending = { marker, turnId };
+		observe(turnId, marker);
+		return "delivered";
+	};
+	return {
+		events,
+		async startTurn({ text, marker }) {
+			if (controller.signal.aborted) throw new Error("Agent session is closed");
+			if (!marker.trim()) throw new Error("A turn needs a delivery marker");
+			if (snapshot.pending?.marker === marker) {
+				if ((await recover(marker)) !== "delivered")
+					throw new Error("Agent delivery is unconfirmed");
+				return;
+			}
+			if (busy)
+				throw new Error("Agent does not support steering an active turn");
+			busy = true;
+			try {
+				if ((await adapter.state(snapshot.sessionId)).activeRunId)
+					throw new Error("Agent does not support steering an active turn");
+				snapshot.pending = { marker };
+				const turnId = await adapter.send(
+					snapshot.sessionId,
+					`${text}\n\n${marker}`,
+				);
+				snapshot.pending = { marker, turnId };
+				observe(turnId, marker);
+			} catch (error) {
+				busy = false;
+				throw error;
+			}
+		},
+		async interrupt() {
+			const turnId = snapshot.pending?.turnId;
+			if (!turnId) throw new Error("No confirmed turn to interrupt");
+			await adapter.interrupt(snapshot.sessionId, turnId);
+		},
+		recover,
+		snapshot: () => structuredClone(snapshot),
+		async close() {
+			controller.abort();
+			await watchDone;
+			events.push({ type: "session_status", status: "closed" });
+			events.end();
+		},
+	};
+}
