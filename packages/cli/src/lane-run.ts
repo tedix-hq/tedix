@@ -301,6 +301,7 @@ async function runLaneProcessWithReporter(
 		};
 		devinWorkBridge?: DevinWorkBridge;
 		acp?: AcpLaneState;
+		bindAcpSession?: (id: string) => void;
 		threadHost?: {
 			pending?: ThreadHostTurnReceipt;
 			beforeSend: () => Promise<void>;
@@ -1146,9 +1147,9 @@ ${pending.marker}`,
 			!["codex", "claude-code", "antigravity"].includes(executor!)
 		)
 			return;
+		const key = nativeId ?? deps.sessionKey;
 		let path = options.get("--transcript");
-		if (!path && (nativeId || deps.sessionKey)) {
-			const key = nativeId ?? deps.sessionKey!;
+		if (!path && key) {
 			if (executor === "codex") path = codexTranscript(key);
 			else if (executor === "antigravity") {
 				const { antigravityTranscript } = await import("./lane-telemetry");
@@ -1165,7 +1166,10 @@ ${pending.marker}`,
 			path,
 			executor as "codex" | "claude-code" | "antigravity",
 		);
-		if (deps.sessionKey && parsed.sessionKey !== deps.sessionKey) return;
+		const expectedSession = antigravity
+			? (nativeId ?? deps.sessionKey)
+			: deps.sessionKey;
+		if (expectedSession && parsed.sessionKey !== expectedSession) return;
 		return {
 			turns: parsed.modelTurns,
 			tokens:
@@ -1875,7 +1879,6 @@ ${pending.marker}`,
 					),
 					(event) => {
 						deps.onAgentEvent?.(Date.now());
-						nativeId = sessionKey;
 						if (event.type === "message") {
 							process.stdout.write(event.text);
 							telemetry.finalMessage = (
@@ -1939,6 +1942,35 @@ ${pending.marker}`,
 						onSpawn: (pid) => deps.onSpawn?.(pid),
 						onStderr: receiveStderr,
 						canStart,
+						bindSession: async (id) => {
+							if (id !== sessionKey) {
+								if (deps.admitted && !deps.bindAcpSession)
+									throw new Error(
+										"ACP fallback requires a dispatcher session binding",
+									);
+								if (devin) {
+									const { devinSessionIds } =
+										await import("./devin-lane-thread");
+									if (
+										!(
+											await devinSessionIds(
+												deps.cwd ?? process.cwd(),
+												command[0]!,
+											)
+										).includes(id)
+									)
+										throw new Error(
+											"Devin ACP session is not persisted in this worktree",
+										);
+								}
+							}
+							if (!canStart())
+								throw new Error("ACP turn is no longer admitted");
+							deps.bindAcpSession?.(id);
+							if (usageLimits && id !== sessionKey)
+								limitState.transcriptBaseline = { turns: 0, tokens: 0 };
+							nativeId = id;
+						},
 					},
 				);
 				telemetry.shas = [
@@ -2004,7 +2036,7 @@ ${pending.marker}`,
 				) &&
 				!devinDeclaredSuccess(telemetry.finalMessage)) ||
 			(deps.sessionKey &&
-				(codexJson || claudeJson || opencode || antigravity) &&
+				(codexJson || claudeJson || opencode) &&
 				nativeId !== deps.sessionKey)
 		)
 			exitCode = 1;
@@ -2043,7 +2075,7 @@ ${pending.marker}`,
 				if (
 					!(
 						await devinSessionIds(deps.cwd ?? process.cwd(), command[0]!)
-					).includes(sessionKey)
+					).includes(nativeId ?? sessionKey)
 				)
 					throw new Error(
 						"Devin resumed session was not found in this worktree",

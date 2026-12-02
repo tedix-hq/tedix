@@ -202,6 +202,7 @@ function fixture({
 		attemptId: undefined as string | undefined,
 		uniqueAttempts: false,
 		deliverNote: undefined as string | undefined,
+		acpSessionId: undefined as string | undefined,
 		telemetryOutcome: "succeeded" as "succeeded" | "stopped" | "failed",
 		exitCode: 0,
 		finalMessage: "Result recorded in OS.",
@@ -755,6 +756,7 @@ function fixture({
 					? { result: basename(args[args.indexOf("-o") + 1]!) }
 					: {}),
 			});
+			if (control.acpSessionId) deps!.bindAcpSession!(control.acpSessionId);
 			deps?.onSpawn?.(control.spawnPid ?? 2_000_000_000);
 			control.onAgentEvent = deps?.onAgentEvent;
 			await control.duringTurn?.({
@@ -3403,8 +3405,15 @@ describe("dispatcher admission", () => {
 		const f = fixture({ executor: "devin" });
 		f.items.splice(1);
 		f.control.deliverNote = "Actual requested paragraph.";
+		f.control.acpSessionId = "fresh-acp-session";
 		await f.dispatcher.tick();
 		await until(() => f.releases.length === 1);
+		const item = f.items[0]!;
+		const receipt = JSON.parse(
+			readFileSync(join(f.dir, `${item.id}-${item.version}.json`), "utf8"),
+		);
+		expect(receipt.acpSessionId).toBe("fresh-acp-session");
+		expect(receipt.session).not.toBe("devin:fresh-acp-session");
 		f.releases[0]!();
 		await f.dispatcher.drain();
 		const comment = f.events.find((event) => event.verb === "comment")!;

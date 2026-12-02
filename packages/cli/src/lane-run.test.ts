@@ -1186,3 +1186,62 @@ setInterval(() => {}, 1000);
 		]);
 	}
 });
+
+it.each(["saved", "refused"] as const)(
+	"prompts the fresh ACP session only when its dispatcher binding is %s",
+	async (binding) => {
+		const { args, out } = fixture();
+		const executable = join(out, "..", "acp-child");
+		args[2] = "antigravity";
+		args.splice(args.indexOf("--") + 1, 2, executable);
+		args.splice(args.indexOf("--"), 0, "--model", "fixture-model");
+		writeFileSync(
+			executable,
+			`#!${process.execPath}
+const fs = require('node:fs');
+const path = ${codeModeLiteral(out)};
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+ const {id, method, params} = JSON.parse(line);
+ let result;
+ if (method === 'initialize') result = {agentCapabilities:{}};
+ else if (method === 'session/new') result = {
+  sessionId:'fresh-session',
+  configOptions:[{id:'model',category:'model',currentValue:'fixture-model'},{id:'thought_level',category:'thought_level',currentValue:'medium'}],
+ };
+ else if (method === 'session/set_mode') result = {};
+ else if (method === 'session/prompt') {
+  const bound = fs.existsSync(path) ? fs.readFileSync(path, 'utf8') : null;
+  fs.appendFileSync(path + '.prompt', JSON.stringify([bound, params.sessionId]) + '\\n');
+  if (bound !== 'fresh-session' || params.sessionId !== bound) process.exit(42);
+  result = {stopReason:'end_turn'};
+ } else {
+  console.error('Unexpected ACP method: ' + method);
+  process.exit(43);
+ }
+ console.log(JSON.stringify({jsonrpc:'2.0', id, result}));
+});`,
+			{ mode: 0o700 },
+		);
+		const bindings: string[] = [];
+		const status = await runLaneProcess(args, {
+			admitted: true,
+			sessionKey: "retained-session",
+			bindAcpSession(id) {
+				bindings.push(id);
+				if (binding === "refused") throw new Error("Binding refused");
+				writeFileSync(out, id);
+			},
+			report: async () => ({}),
+		});
+		expect(bindings).toEqual(["fresh-session"]);
+		if (binding === "refused") {
+			expect(status).toBe(1);
+			expect(existsSync(out + ".prompt")).toBe(false);
+		} else {
+			expect(status).toBe(0);
+			expect(readFileSync(out + ".prompt", "utf8")).toBe(
+				JSON.stringify(["fresh-session", "fresh-session"]) + "\n",
+			);
+		}
+	},
+);

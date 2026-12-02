@@ -56,7 +56,8 @@ export class AcpLaneSession {
 			onSpawn?: (pid: number) => void;
 			onStderr?: (chunk: Buffer) => void;
 			canStart?: () => boolean;
-		} = {},
+			bindSession: (id: string) => Promise<void>;
+		},
 	) {
 		if (this.closed) throw new Error("ACP lane session is closed");
 		const previous = this.session
@@ -90,11 +91,6 @@ export class AcpLaneSession {
 					settings,
 				},
 			});
-			if (this.session.snapshot().sessionId !== this.options.sessionId)
-				throw new Error(
-					"ACP native identity differs from the admitted session",
-				);
-
 			this.events = this.session.events[Symbol.asyncIterator]();
 		}
 		const child = this.adapter.metadata(this.session).child;
@@ -102,6 +98,11 @@ export class AcpLaneSession {
 		try {
 			if (callbacks.canStart && !callbacks.canStart())
 				throw new Error("ACP turn is no longer admitted");
+			const id = this.session.snapshot().sessionId;
+			await callbacks.bindSession(id);
+			if (this.closed || (callbacks.canStart && !callbacks.canStart()))
+				throw new Error("ACP turn is no longer admitted");
+			this.options.sessionId = id;
 			await this.runtime.startTurn(
 				this.session,
 				{ text, marker: crypto.randomUUID() },

@@ -87,12 +87,13 @@ it("negotiates resume before load, and never loads an unsupported session", asyn
 		[{}, "session/new"],
 	] as const) {
 		const calls: string[] = [];
+		const sessionId = expected === "session/new" ? "fresh" : "existing";
 		const connection: AcpConnection = {
 			async call(method) {
 				calls.push(method);
 				return method === "initialize"
 					? { agentCapabilities: capabilities }
-					: { sessionId: "existing" };
+					: { sessionId };
 			},
 			notify() {},
 			async stop() {},
@@ -100,7 +101,7 @@ it("negotiates resume before load, and never loads an unsupported session", asyn
 		const adapter = new AcpAgentAdapter(acpAgents.devin, {
 			connect: () => connection,
 		});
-		await adapter.openSession({
+		const session = await adapter.openSession({
 			cwd: "/fictional",
 			settings: {},
 			resume: {
@@ -111,6 +112,7 @@ it("negotiates resume before load, and never loads an unsupported session", asyn
 			},
 		});
 		expect(calls).toEqual(["initialize", expected]);
+		expect(session.snapshot().sessionId).toBe(sessionId);
 		await adapter.shutdown();
 	}
 });

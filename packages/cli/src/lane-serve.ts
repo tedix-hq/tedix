@@ -1460,6 +1460,7 @@ interface Receipt {
 	processIdentity?: string;
 	threadHostTurn?: ThreadHostTurnReceipt;
 	session?: string;
+	acpSessionId?: string;
 	model?: string;
 	routing?: Record<string, unknown>;
 	interrupted?: boolean;
@@ -8303,6 +8304,7 @@ export class LaneDispatcher {
 						admissionState: "admitted" as const,
 						attemptId: adopted.attemptId,
 						session: adopted.session,
+						acpSessionId: adopted.acpSessionId,
 						executorKey: adopted.executorKey,
 						model: adopted.model,
 						...(adopted.session?.startsWith("thread-host:")
@@ -8950,9 +8952,12 @@ export class LaneDispatcher {
 				executor === "opencode" &&
 				previous?.providerRecovery?.reason === "provider_stall" &&
 				previous.providerRecovery.safeToRetry === true;
-			const retainedSession =
-				previousLane?.session ??
-				(interrupted?.repo === repo ? interrupted.session : undefined);
+			const sessionLane = previousLane?.session
+				? previousLane
+				: interrupted?.repo === repo
+					? interrupted
+					: undefined;
+			const retainedSession = sessionLane?.session;
 			// A thread-host preparation that failed after its thread was allocated
 			// — an enrollment parked on approval, a pin mismatch — left that idle
 			// thread on this same receipt. It never ran a turn, so the retry
@@ -8972,7 +8977,8 @@ export class LaneDispatcher {
 				(!definition || (adopted && pendingTurnEnd)) &&
 				(executor !== "thread-host" || adopted) &&
 				retainedSession?.startsWith(`${executor}:`)
-					? retainedSession.slice(executor.length + 1)
+					? ((adopted ? undefined : sessionLane?.acpSessionId) ??
+						retainedSession.slice(executor.length + 1))
 					: heldThread;
 			let sessionRecovery: string | undefined;
 			const childScope = {
@@ -9062,6 +9068,14 @@ export class LaneDispatcher {
 			};
 			const fresh = () => prepareThread();
 			const devinTurnEndOnly = Boolean(pendingTurnEnd && executor === "devin");
+			if (
+				adopted?.acpSessionId &&
+				adopted.acpSessionId !== previousSession &&
+				!devinTurnEndOnly
+			)
+				throw new RestartResumeFallback(
+					"the ACP provider session was replaced after admission and cannot be resumed under its original identity",
+				);
 			let thread = devinTurnEndOnly
 				? {
 						thread: {
@@ -9959,6 +9973,11 @@ ${message.body}`,
 			}
 			this.save(path, receipt);
 			let resumeThreadHostTurn = adopted?.threadHostTurn;
+			const canStartTurn = () =>
+				!run.stop &&
+				!receipt.approvalWait &&
+				!receipt.interrupted &&
+				!this.stopping;
 			const launchTurn = (turnBrief: string, command: string[]) =>
 				this.deps.launch(
 					[
@@ -10020,11 +10039,23 @@ ${message.body}`,
 							receipt.limitState = state;
 							this.save(path, receipt);
 						},
-						canStart: () =>
-							!run.stop &&
-							!receipt.approvalWait &&
-							!receipt.interrupted &&
-							!this.stopping,
+						canStart: canStartTurn,
+						bindAcpSession: (id) => {
+							if (
+								!canStartTurn() ||
+								!receipt.attemptId ||
+								this.releasedAttempts.has(receipt.attemptId)
+							)
+								throw new Error("ACP turn is no longer admitted");
+							if (receipt.acpSessionId === id) return;
+							if (receipt.acpSessionId)
+								throw new Error(
+									"ACP cannot replace a session already bound to this Attempt",
+								);
+							// The Attempt fence and credentials keep their registered external session key.
+							this.save(path, { ...receipt, acpSessionId: id });
+							receipt.acpSessionId = id;
+						},
 						threadHost:
 							executor === "thread-host"
 								? {
