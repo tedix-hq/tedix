@@ -75,6 +75,7 @@ import {
 	upsertAggregateAppEntry,
 } from "./policy-quality";
 import { tenantConnectionHandoffUrl } from "./tenant-install-handoff";
+import { readMcpToolSignInRequired } from "../../../lib/mcp-tool-sign-in";
 import {
 	classifySuccessfulMcpScan,
 	isScanListAuthoritative,
@@ -1203,6 +1204,7 @@ export async function scanUpstreamCatalogAppNow(
 	addedTools: number;
 	changedTools: number;
 	removedTools: number;
+	signInRequiredToolsDiscovered: number | null;
 	resourceCount: number;
 	resourceTemplateCount: number;
 	promptCount: number;
@@ -1416,6 +1418,12 @@ export async function scanUpstreamCatalogAppNow(
 		addedTools: toolSync.added,
 		changedTools: toolSync.updated,
 		removedTools: toolSync.removed,
+		signInRequiredToolsDiscovered:
+			serverInfo && listIsAuthoritative("tools")
+				? serverInfo.tools.filter(
+						(tool) => readMcpToolSignInRequired(tool._meta) === true,
+					).length
+				: null,
 		resourceCount: serverInfo?.resources.length ?? 0,
 		resourceTemplateCount: serverInfo?.resourceTemplates.length ?? 0,
 		promptCount: serverInfo?.prompts.length ?? 0,

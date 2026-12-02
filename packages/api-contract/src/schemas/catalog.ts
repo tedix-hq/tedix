@@ -144,6 +144,8 @@ export const CatalogMcpToolSchema = z.object({
 		.optional(),
 	annotations: ToolAnnotationsSchema.nullable(),
 	meta: z.record(z.string(), JsonValueSchema).nullable().optional(),
+	/** Null or absent when the tool makes no recognized sign-in declaration. */
+	signInRequired: z.boolean().nullable().optional(),
 	detectedAt: z.string(),
 	lastSeenAt: z.string(),
 	removedAt: z.string().nullable(),
@@ -499,6 +501,8 @@ export const CatalogAppDetailSchema = z.object({
 	mcpServerName: z.string().nullable(),
 	mcpServerVersion: z.string().nullable(),
 	mcpToolCount: z.number().nullable(),
+	/** Current catalog tools declaring OAuth with no anonymous alternative. */
+	mcpSignInRequiredToolCount: z.number().int().nonnegative().optional(),
 	mcpResourceCount: z.number().nullable(),
 	mcpPromptCount: z.number().nullable(),
 	mcpLastScannedAt: z.string().nullable(),
@@ -2595,6 +2599,13 @@ export const CreateFromEndpointOutputSchema = z.object({
 	}),
 	created: z.boolean(),
 	toolsDiscovered: z.number(),
+	/** Null when tools/list was unavailable or incomplete. */
+	signInRequiredToolsDiscovered: z
+		.number()
+		.int()
+		.nonnegative()
+		.nullable()
+		.optional(),
 	resourcesDiscovered: z.number(),
 	promptsDiscovered: z.number(),
 	transport: z.enum(["streamable-http", "sse"]),

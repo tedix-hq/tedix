@@ -6,6 +6,7 @@ import {
 	resetMcpEraCache,
 	serviceBindingFetchFn,
 } from "./mcp-client";
+import { readMcpToolSignInRequired } from "./mcp-tool-sign-in";
 
 // 2026-07-28 results carry `resultType`; cacheable list pages also carry the
 // SEP-2549 freshness fields. Older-protocol fixtures send neither.
@@ -187,6 +188,7 @@ describe("connectMcpServer", () => {
 				});
 
 			if (body.method === "tools/list") {
+				expect(new Headers(init?.headers).has("Authorization")).toBe(false);
 				toolParams.push(body.params ?? {});
 				return Response.json({
 					jsonrpc: "2.0",
@@ -199,6 +201,9 @@ describe("connectMcpServer", () => {
 										{
 											name: "first_tool",
 											inputSchema: { type: "object", properties: {} },
+											securitySchemes: [
+												{ type: "oauth2", scopes: ["example"] },
+											],
 										},
 									],
 									nextCursor: "",
@@ -209,6 +214,16 @@ describe("connectMcpServer", () => {
 										{
 											name: "second_tool",
 											inputSchema: { type: "object", properties: {} },
+											_meta: {
+												securitySchemes: [
+													{ type: "oauth2" },
+													{ type: "noauth" },
+												],
+											},
+										},
+										{
+											name: "undeclared_tool",
+											inputSchema: { type: "object" },
 										},
 									],
 								},
@@ -227,10 +242,18 @@ describe("connectMcpServer", () => {
 		});
 
 		expect(result.success).toBe(true);
+		expect(result.requiresAuth).not.toBe(true);
+		expect(result.partialAuth).not.toBe(true);
 		expect(result.serverInfo?.tools.map((tool) => tool.name)).toEqual([
 			"first_tool",
 			"second_tool",
+			"undeclared_tool",
 		]);
+		expect(
+			result.serverInfo?.tools.map((tool) =>
+				readMcpToolSignInRequired(tool._meta),
+			),
+		).toEqual([true, false, null]);
 		expect(toolParams).toEqual([
 			expect.objectContaining({ _meta: expect.any(Object) }),
 			expect.objectContaining({ cursor: "", _meta: expect.any(Object) }),

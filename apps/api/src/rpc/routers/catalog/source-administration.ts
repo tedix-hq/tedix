@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { readMcpToolSignInRequired } from "../../../lib/mcp-tool-sign-in";
 import { purgeMcpAggregateCache } from "../../../lib/mcp-subscriptions";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import {
@@ -300,6 +301,7 @@ const reconcileCatalogAppProcedure = fleetCatalogOs.reconcileApp
 						resourceTemplateCount: drift.resourceTemplateCount,
 						promptCount: drift.promptCount,
 						healthStatus: drift.healthStatus,
+						signInRequiredToolsDiscovered: drift.signInRequiredToolsDiscovered,
 					}),
 				);
 			}
@@ -700,7 +702,9 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 
 		// 3. Sync discovered MCP tools
 		const tools = serverInfo?.tools || [];
-		if (serverInfo) {
+		const toolsComplete =
+			serverInfo != null && !serverInfo.listsTruncated?.tools;
+		if (toolsComplete) {
 			await syncCatalogMcpTools(
 				db,
 				catalogApp.id,
@@ -709,8 +713,11 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 					description: t.description,
 					inputSchema: normalizeToolJsonSchema(t.inputSchema),
 					annotations: t.annotations,
+					_meta: t._meta,
 				})),
 			);
+		}
+		if (serverInfo) {
 			const resourceSync = await syncCatalogMcpResources(
 				db,
 				catalogApp.id,
@@ -783,7 +790,7 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 			totalTimeMs: connectionResult.totalTimeMs,
 			transportUsed: connectionResult.transport,
 			serverVersion: serverInfo?.version,
-			toolCount: tools.length,
+			toolCount: toolsComplete ? tools.length : undefined,
 			resourceCount: serverInfo?.resources?.length || 0,
 			promptCount: serverInfo?.prompts?.length || 0,
 			errorMessage: connectionResult.error,
@@ -804,7 +811,7 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 			totalTimeMs: connectionResult.totalTimeMs,
 			transportUsed: connectionResult.transport,
 			serverVersion: serverInfo?.version ?? null,
-			toolCount: tools.length,
+			toolCount: toolsComplete ? tools.length : null,
 			resourceCount: serverInfo?.resources?.length || 0,
 			promptCount: serverInfo?.prompts?.length || 0,
 			errorMessage: connectionResult.error ?? null,
@@ -849,6 +856,10 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 			},
 			created: syncResult.created,
 			toolsDiscovered: tools.length,
+			signInRequiredToolsDiscovered: toolsComplete
+				? tools.filter((tool) => readMcpToolSignInRequired(tool._meta) === true)
+						.length
+				: null,
 			resourcesDiscovered: serverInfo?.resources?.length || 0,
 			promptsDiscovered: serverInfo?.prompts?.length || 0,
 			transport: connectionResult.transport,
@@ -1007,6 +1018,9 @@ const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 			mcpServerName: result.mcpMetadata?.serverName ?? null,
 			mcpServerVersion: result.mcpMetadata?.serverVersion ?? null,
 			mcpToolCount: result.mcpToolCount,
+			mcpSignInRequiredToolCount: result.tools.filter(
+				(tool) => readMcpToolSignInRequired(tool.meta) === true,
+			).length,
 			mcpResourceCount: result.mcpResourceCount,
 			mcpPromptCount: result.mcpPromptCount,
 			mcpLastScannedAt:
@@ -1056,6 +1070,7 @@ const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 				executionTaskSupport: t.executionTaskSupport,
 				annotations: t.annotations,
 				meta: t.meta,
+				signInRequired: readMcpToolSignInRequired(t.meta),
 				detectedAt: t.detectedAt,
 				lastSeenAt: t.lastSeenAt,
 				removedAt: t.removedAt,

@@ -1,6 +1,7 @@
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { catalogSeoDescription } from "../../../lib/catalog-description";
+import { readMcpToolSignInRequired } from "../../../lib/mcp-tool-sign-in";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	catalogFeedKey,
@@ -379,6 +380,9 @@ export const getBySlugCatalog = fleetCatalogOs.getBySlug
 			mcpServerName: result.mcpMetadata?.serverName ?? null,
 			mcpServerVersion: result.mcpMetadata?.serverVersion ?? null,
 			mcpToolCount: result.mcpToolCount,
+			mcpSignInRequiredToolCount: result.tools.filter(
+				(tool) => readMcpToolSignInRequired(tool.meta) === true,
+			).length,
 			mcpResourceCount: result.mcpResourceCount,
 			mcpPromptCount: result.mcpPromptCount,
 			mcpLastScannedAt:
@@ -446,6 +450,7 @@ export const getBySlugCatalog = fleetCatalogOs.getBySlug
 				executionTaskSupport: tool.executionTaskSupport,
 				annotations: tool.annotations,
 				meta: tool.meta,
+				signInRequired: readMcpToolSignInRequired(tool.meta),
 				detectedAt: tool.detectedAt,
 				lastSeenAt: tool.lastSeenAt,
 				removedAt: tool.removedAt,

@@ -27,6 +27,7 @@ import type {
 	PriorDiscovery,
 	StandardSchemaV1,
 } from "@modelcontextprotocol/client";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { boundMcpResponse } from "./bounded-mcp-response";
 import {
 	type BoundedMcpList,
@@ -785,7 +786,23 @@ async function readServerInfo(
 		value: { items: [], truncated: false },
 	});
 	const toolsResult = await settleMcpList(() =>
-		listMethod<McpToolSchema>(session, "tools/list", "tools", timeout),
+		listMethod<McpToolSchema>(
+			session,
+			"tools/list",
+			"tools",
+			timeout,
+			(value) => {
+				const tool = value as McpToolSchema;
+				// Preserve the Apps SDK's top-level declaration in the same catalog
+				// metadata field as its compatibility mirror.
+				if (!isRecord(value) || !Array.isArray(value.securitySchemes))
+					return tool;
+				return {
+					...tool,
+					_meta: { ...tool._meta, securitySchemes: value.securitySchemes },
+				};
+			},
+		),
 	);
 	const resourcesResult = capabilities?.resources
 		? await settleMcpList(() =>
