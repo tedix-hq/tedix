@@ -214,7 +214,11 @@ export async function readConfiguredRepositoryDelivery(
 		Accept: "application/vnd.github+json",
 		"User-Agent": "Tedix-kernel-acceptance",
 	};
-	const token = await githubToken(context, organizationId, target);
+	const token = await repositoryTargetGithubToken(
+		context,
+		organizationId,
+		target,
+	);
 	if (token) headers.Authorization = `Bearer ${token}`;
 	const github = async (path: string) => {
 		const response = await guardedFetch(
@@ -402,7 +406,8 @@ export async function readConfiguredRepositoryDelivery(
 	throw new Error("Managed Ship has no exact product SHA and surface receipt");
 }
 
-async function githubToken(
+/** The org's registered GitHub credential for a configured repository target. */
+export async function repositoryTargetGithubToken(
 	context: BaseContext,
 	organizationId: string,
 	target: Target,

@@ -49,6 +49,8 @@ const recoveryDeps = vi.hoisted(() => ({
 	settleShip: vi.fn(),
 	enqueue: vi.fn(),
 	deployBlocks: vi.fn(async (): Promise<string[]> => []),
+	pushes: vi.fn(async (): Promise<unknown[]> => []),
+	policy: vi.fn(async (): Promise<unknown> => null),
 }));
 vi.mock("@orpc/server", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@orpc/server")>()),
@@ -76,6 +78,19 @@ vi.mock("@tedix/db/queries/work-items/run-block", () => ({
 vi.mock("@tedix/db/queries/repository-observer", () => ({
 	getRepositoryObservation: recoveryDeps.get,
 	settleRecoveredRepositoryShipObservations: recoveryDeps.settleShip,
+	findRepositoryPushObservations: recoveryDeps.pushes,
+}));
+vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
+	createCommitResolver: () => ({
+		resolveMany: async () => {},
+		canonicalCommit: async (sha: string) => sha,
+	}),
+}));
+vi.mock("../kernel/request-home-source", () => ({
+	readKernelRequestPolicy: recoveryDeps.policy,
+}));
+vi.mock("../kernel/request-target-readers", () => ({
+	repositoryTargetGithubToken: async () => "token-example",
 }));
 it("settles an existing recovered incident while preserving the recovery wake and status", async () => {
 	recoveryDeps.get.mockResolvedValue({ id: "incident" });
@@ -184,4 +199,56 @@ it("releases every deploy blocker the green deploy contains, past any page or co
 	const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
 	expect([...settled.liveCommits].sort()).toEqual(open.slice(0, 29));
 	expect(fetch.mock.calls.length).toBeLessThan(open.length);
+});
+
+it("authenticates the compare and falls back to recorded pushes when GitHub refuses it", async () => {
+	const sha = (n: number) => n.toString(16).padStart(40, "0");
+	const [deployed, parked, later] = [sha(10), sha(1), sha(11)];
+	recoveryDeps.deployBlocks.mockResolvedValueOnce([parked, later]);
+	recoveryDeps.policy.mockResolvedValueOnce({
+		repositoryTargets: [{ repository: "example/repo" }],
+	});
+	recoveryDeps.pushes.mockResolvedValueOnce([
+		{ sha: sha(2), commitShas: [sha(2), parked] },
+		{ sha: later, commitShas: [later, deployed] },
+	]);
+	recoveryDeps.get.mockResolvedValue(null);
+	recoveryDeps.settleShip.mockClear();
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const fetch = vi.fn(
+		async (_url: string, _init: RequestInit) =>
+			new Response("rate limited", { status: 403 }),
+	);
+	vi.stubGlobal("fetch", fetch);
+	try {
+		await observeRepositoryEvent(
+			{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
+			"org-example",
+			{
+				projectId: "project-example",
+				repository: "example/repo",
+				branch: "main",
+				sha: deployed,
+				kind: "ship_green",
+				surface: "api",
+				paths: [],
+				commands: "",
+				summary: "Deployed",
+				evidenceUrl: "https://example.com/run",
+			},
+		);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+	expect(
+		(fetch.mock.calls[0]![1].headers as Record<string, string>).Authorization,
+	).toBe("Bearer token-example");
+	expect(warn).toHaveBeenCalledWith(
+		"deploy_blocker.compare.failed",
+		expect.objectContaining({ commit: parked, status: 403 }),
+	);
+	warn.mockRestore();
+	const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
+	// The later push is not under the deployed head, so it stays parked.
+	expect(settled.liveCommits).toEqual([parked]);
 });

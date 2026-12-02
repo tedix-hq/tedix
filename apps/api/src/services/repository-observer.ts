@@ -20,11 +20,14 @@ import {
 	refreshRepositoryCiAlerts,
 } from "@tedix/db/queries/work-items/interactions";
 import * as observations from "@tedix/db/queries/repository-observer";
+import { createCommitResolver } from "@tedix/db/queries/git-commit-aliases";
 import type { BaseContext } from "../rpc/orpc";
 import { cognitiveRuntimeContractRouter } from "../rpc/routers/cognitive-runtime";
 import { skillsContractRouter } from "../rpc/routers/cognitive";
 import { triggersOf } from "./situational-recall";
 import { wakeKernelRequestsForRepository } from "../kernel/request-repository-wake";
+import { readKernelRequestPolicy } from "../kernel/request-home-source";
+import { repositoryTargetGithubToken } from "../kernel/request-target-readers";
 
 export async function observerId(key: string) {
 	const bytes = new Uint8Array(
@@ -75,18 +78,103 @@ export async function ownedObservation(
 	return { row, config };
 }
 /**
+ * The org's registered GitHub credential for this repository, taken from the
+ * kernel request policy's repository targets. Without one the compare runs
+ * unauthenticated, which GitHub rate-limits per shared Worker IP.
+ */
+async function githubCompareHeaders(
+	context: BaseContext,
+	orgId: string,
+	repository: string,
+) {
+	const headers: Record<string, string> = {
+		Accept: "application/vnd.github+json",
+		"User-Agent": "Tedix-deploy-blockers",
+	};
+	try {
+		const policy = await readKernelRequestPolicy(context, orgId);
+		const target = policy?.repositoryTargets.find(
+			(t) => t.repository === repository,
+		);
+		const token =
+			target && (await repositoryTargetGithubToken(context, orgId, target));
+		if (token) headers.Authorization = `Bearer ${token}`;
+		else
+			console.warn("deploy_blocker.compare.unauthenticated", {
+				orgId,
+				repository,
+			});
+	} catch (error) {
+		console.warn("deploy_blocker.compare.credential_unavailable", {
+			orgId,
+			repository,
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+	return headers;
+}
+
+const PUSH_ANCESTRY_LOOKBACK_MS = 30 * 86_400_000;
+
+/**
+ * Containment from the observer's own push records when GitHub cannot answer.
+ * Main is fast-forward only: a commit carried by an earlier push, or listed
+ * later (older) in the same push, is an ancestor of the deployed commit.
+ */
+async function pushRecordedAncestors(
+	context: BaseContext,
+	orgId: string,
+	projectId: string,
+	deployed: string,
+	commits: string[],
+) {
+	const resolver = createCommitResolver(context.db);
+	const contained: string[] = [];
+	for (let i = 0; i < commits.length; i += 29) {
+		const chunk = commits.slice(i, i + 29);
+		await resolver.resolveMany([deployed, ...chunk]);
+		const rows = await observations.findRepositoryPushObservations(context.db, {
+			orgId,
+			projectId,
+			shas: [deployed, ...chunk],
+			since: new Date(Date.now() - PUSH_ANCESTRY_LOOKBACK_MS).toISOString(),
+		});
+		const position = (sha: string) => {
+			for (const [row, push] of rows.entries()) {
+				const index = push.sha === sha ? 0 : push.commitShas.indexOf(sha);
+				if (index >= 0) return { row, index };
+			}
+			return null;
+		};
+		const head = position(await resolver.canonicalCommit(deployed));
+		if (!head) continue;
+		for (const commit of chunk) {
+			const found = position(await resolver.canonicalCommit(commit));
+			if (
+				found &&
+				(found.row < head.row ||
+					(found.row === head.row && found.index >= head.index))
+			)
+				contained.push(commit);
+		}
+	}
+	return contained;
+}
+
+/**
  * Deploy blockers name the commit a run landed; Ship deploys the main head.
  * A blocker is released when GitHub shows its commit is an ancestor of (or
  * equal to) the deployed commit. Every open blocker commit is checked, a
  * round of comparisons at a time. The commits GitHub lists between a
  * contained commit and the deployed head are contained too, so one
- * comparison usually settles many blockers. Unreachable or private
- * comparisons keep the blocker parked until the next green Ship event.
+ * comparison usually settles many blockers. A failed comparison is logged
+ * with its status and falls back to the observer's recorded pushes; a commit
+ * neither source places under the deployed head stays parked.
  */
 async function deployedBlockerCommits(
 	context: BaseContext,
 	orgId: string,
-	event: { repository: string; sha?: string },
+	event: { repository: string; projectId: string; sha?: string },
 ) {
 	const deployed = event.sha;
 	if (!deployed || !/^[a-f0-9]{40}$/.test(deployed)) return [];
@@ -94,7 +182,10 @@ async function deployedBlockerCommits(
 		await listOpenWorkDeployBlockCommits(context.db, orgId),
 	);
 	pending.delete(deployed);
+	if (!pending.size) return [];
+	const headers = await githubCompareHeaders(context, orgId, event.repository);
 	const contained: string[] = [];
+	const unanswered = new Set<string>();
 	while (pending.size) {
 		const round = [...pending].slice(0, 10);
 		for (const commit of round) pending.delete(commit);
@@ -104,15 +195,23 @@ async function deployedBlockerCommits(
 					const response = await fetch(
 						`https://api.github.com/repos/${event.repository}/compare/${commit}...${deployed}?per_page=100`,
 						{
-							headers: {
-								Accept: "application/vnd.github+json",
-								"User-Agent": "Tedix-deploy-blockers",
-							},
+							headers,
 							redirect: "error",
 							signal: AbortSignal.timeout(10_000),
 						},
 					);
-					if (!response.ok) return [];
+					if (!response.ok) {
+						console.warn("deploy_blocker.compare.failed", {
+							orgId,
+							repository: event.repository,
+							commit,
+							deployed,
+							status: response.status,
+							rateLimitRemaining: response.headers.get("x-ratelimit-remaining"),
+						});
+						unanswered.add(commit);
+						return [];
+					}
 					const result = (await response.json()) as {
 						status?: string;
 						merge_base_commit?: { sha?: string };
@@ -129,7 +228,15 @@ async function deployedBlockerCommits(
 							typeof c.sha === "string" ? [c.sha] : [],
 						),
 					];
-				} catch {
+				} catch (error) {
+					console.warn("deploy_blocker.compare.failed", {
+						orgId,
+						repository: event.repository,
+						commit,
+						deployed,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					unanswered.add(commit);
 					return [];
 				}
 			}),
@@ -138,6 +245,25 @@ async function deployedBlockerCommits(
 			if (pending.delete(commit) || round.includes(commit))
 				contained.push(commit);
 	}
+	for (const commit of contained) unanswered.delete(commit);
+	if (unanswered.size)
+		try {
+			contained.push(
+				...(await pushRecordedAncestors(
+					context,
+					orgId,
+					event.projectId,
+					deployed,
+					[...unanswered],
+				)),
+			);
+		} catch (error) {
+			console.warn("deploy_blocker.push_ancestry.failed", {
+				orgId,
+				repository: event.repository,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	return [...new Set(contained)];
 }
 
