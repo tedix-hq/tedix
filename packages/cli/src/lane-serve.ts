@@ -1146,6 +1146,28 @@ const CLEANUP_RETRY_CEILING_MS = 2 * 60 * 60_000;
 const LIVE_RUN_SIZE_MS = 60 * 60_000;
 /** How many follow-up turns one Attempt takes on its thread. */
 export const MAX_FOLLOW_UP_TURNS = 5;
+/** How long a tedi-started run that asked a question waits for the answer before it settles. */
+export const QUESTION_WAIT_MS = 60 * 60_000;
+/** How often that wait reads new messages from the run's step channel. */
+export const QUESTION_WAIT_POLL_MS = 5_000;
+/**
+ * True when a run that a tedi started ended its turn on a question for the
+ * person: it posted a question step, or its answer ends on a "Question:" line
+ * and carries no result line. Such a run stays live so the answer sent from
+ * the conversation reaches the same run.
+ */
+export function turnAwaitsAnswer(input: {
+	tediStarted: boolean;
+	askedQuestionStep: boolean;
+	finalMessage: string | undefined;
+}): boolean {
+	if (!input.tediStarted) return false;
+	const message = input.finalMessage ?? "";
+	if (message.includes("TEDIX_LANE_RESULT")) return false;
+	if (input.askedQuestionStep) return true;
+	const lastLine = message.trim().split("\n").at(-1) ?? "";
+	return /^(?:[*_#>\s-]*)question\s*:/i.test(lastLine);
+}
 /** How many bounded turns a verify-only Attempt gets to fix a malformed declaration. */
 /** How many bounded recovery rounds a completed turn waits for a failed turn-end follow-up read. */
 export const MAX_TURN_END_READ_RETRIES = 4;
@@ -9657,6 +9679,8 @@ export class LaneDispatcher {
 				turnRunning: false,
 				started: false,
 				followUpTurns: 0,
+				// A question step was posted during the turn in progress.
+				askedQuestion: false,
 				// Follow-ups the next turn carries, acknowledged once it has started.
 				launching: undefined as string[] | undefined,
 				// Set while the turn in progress has been asked to stop for an
@@ -10399,7 +10423,10 @@ ${message.body}`,
 							if (!awaitingTurn) onTurnStarted();
 							if (run.stop || receipt.approvalWait) stopAgent();
 						},
-						onAgentStep: (step) => steps.add(step.kind, step.text),
+						onAgentStep: (step) => {
+							if (step.kind === "question") run.askedQuestion = true;
+							return steps.add(step.kind, step.text);
+						},
 						onFailure: (error, step) => {
 							if (
 								error instanceof CliReadError &&
@@ -10619,6 +10646,38 @@ ${message.body}`,
 				)
 					return;
 			}
+			// A run a tedi started that ended its turn on a question stays live
+			// until the answer, a follow-up or a stop arrives, so the answer
+			// sent from the conversation reaches this same run.
+			const waitForAnswer = async (): Promise<void> => {
+				if (
+					followUps.length ||
+					!supportsFollowUps ||
+					(exit !== 0 && !turnStopped) ||
+					!turnAwaitsAnswer({
+						tediStarted: item.metadata?.source === "tedi.start_agent_run",
+						askedQuestionStep: run.askedQuestion,
+						finalMessage: receipt.telemetry?.finalMessage,
+					})
+				)
+					return;
+				this.log("question-wait", item.id, "Waiting for the answer");
+				steps.add("message", "Waiting for the answer to the question above");
+				const until = Date.now() + QUESTION_WAIT_MS;
+				while (
+					!followUps.length &&
+					!run.stop &&
+					!receipt.approvalWait &&
+					!receipt.interrupted &&
+					!this.stopping &&
+					Date.now() < until
+				) {
+					await steps.flush(true);
+					if (followUps.length || run.stop) break;
+					await new Promise((done) => setTimeout(done, QUESTION_WAIT_POLL_MS));
+				}
+				run.askedQuestion = false;
+			};
 			// Follow-ups run as further turns on this thread. A question in
 			// the final result ends this Attempt and waits for fresh admission.
 			while (
@@ -10628,6 +10687,7 @@ ${message.body}`,
 				!receipt.interrupted &&
 				!this.stopping &&
 				supportsFollowUps &&
+				(await waitForAnswer(), true) &&
 				followUps.length &&
 				run.followUpTurns < MAX_FOLLOW_UP_TURNS
 			) {

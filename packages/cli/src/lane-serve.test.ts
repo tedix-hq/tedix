@@ -36,6 +36,7 @@ import { CodexLaneResultJsonSchema } from "./lane-result";
 import {
 	LaneDispatcher,
 	followUpRefusal,
+	turnAwaitsAnswer,
 	LaneCommitFetchError,
 	ARCHIVED_RUNS_KEPT,
 	DISPATCHER_LOG_CAP_BYTES,
@@ -16771,4 +16772,23 @@ it("does not settle a Work write client bug as a run or review failure", async (
 	expect(receipt.phase).toBe("admitted");
 	expect(receipt.outcome).toBeUndefined();
 	expect(receipt.failure).toBeUndefined();
+});
+
+it("a tedi-started run that ends its turn on a question stays live for the answer", () => {
+	const asked =
+		"Question: Which file should I count lines in: README.md or AGENTS.md?";
+	const base = { tediStarted: true, askedQuestionStep: false };
+	expect(turnAwaitsAnswer({ ...base, finalMessage: asked })).toBe(true);
+	expect(
+		turnAwaitsAnswer({ ...base, askedQuestionStep: true, finalMessage: "" }),
+	).toBe(true);
+	expect(
+		turnAwaitsAnswer({
+			...base,
+			finalMessage: `${asked}\nTEDIX_LANE_RESULT {}`,
+		}),
+	).toBe(false);
+	expect(
+		turnAwaitsAnswer({ ...base, tediStarted: false, finalMessage: asked }),
+	).toBe(false);
 });
