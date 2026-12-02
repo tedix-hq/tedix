@@ -38,9 +38,10 @@ function policy(
 async function fixture() {
 	const { db, engine, close } = await createPGliteFacade();
 	await engine.exec(`CREATE TABLE organizations (id text PRIMARY KEY);
-		CREATE TABLE work_attempts (id text PRIMARY KEY);
+		CREATE TABLE work_attempts (id text PRIMARY KEY, org_id text NOT NULL, work_item_id text NOT NULL, metadata jsonb NOT NULL);
 		CREATE TABLE work_items (org_id text NOT NULL, id text NOT NULL, UNIQUE(org_id,id));
-		INSERT INTO organizations VALUES ('org');`);
+		INSERT INTO organizations VALUES ('org');
+		INSERT INTO work_items (org_id, id) VALUES ('org', 'w1');`);
 	for (const migration of [
 		"20261130122302_runner_policy",
 		"20261130220451_runner-policy-reason",
@@ -69,26 +70,41 @@ async function outcomes(
 		tool: string;
 		succeeded: number;
 		failed: number;
+		failureOutcome?: "expired";
+		failureSource?: "agent" | "runner" | "tedix";
+		agentTurnStarted?: boolean;
 		attempt?: {
 			startedAt?: string;
 			policyRevision?: number;
 			headroom?: number;
 		};
-	},
+	}[],
 ) {
 	for (const row of rows) {
 		const total = row.succeeded + row.failed;
 		for (let index = 0; index < total; index++) {
 			sequence++;
-			const outcome = index < row.succeeded ? "succeeded" : "failed";
+			const outcome =
+				index < row.succeeded ? "succeeded" : (row.failureOutcome ?? "failed");
 			const routing: Record<string, number> = {};
 			if (row.attempt?.policyRevision !== undefined)
 				routing.policyRevision = row.attempt.policyRevision;
 			if (row.attempt?.headroom !== undefined)
 				routing.headroom = row.attempt.headroom;
-			await engine.exec(
-				`INSERT INTO work_attempts (id) VALUES ('a${sequence}');
-				INSERT INTO work_items (org_id, id) VALUES ('org', 'w1') ON CONFLICT DO NOTHING;`,
+			await engine.query(
+				`INSERT INTO work_attempts (id, org_id, work_item_id, metadata)
+				 VALUES ($1, 'org', 'w1', $2)`,
+				[
+					`a${sequence}`,
+					JSON.stringify(
+						outcome === "failed"
+							? {
+									failureSource: row.failureSource,
+									agentTurnStarted: row.agentTurnStarted,
+								}
+							: {},
+					),
+				],
 			);
 			await engine.query(
 				`INSERT INTO work_attempt_outcomes
@@ -145,11 +161,84 @@ describe("routing retune", () => {
 				"codex",
 				"tedi",
 			]);
-			expect(next.runners).toEqual(["codex", "tedi"]);
+			expect(next.runners).toEqual(["devin", "codex", "tedi"]);
 			expect(next.routing.explorationShare).toBe(0.25);
 			expect(revision!.reason).toContain("rules.default");
 			expect(revision!.reason).toContain("removed devin");
 			expect(revision!.reason).toContain("explorationShare");
+		} finally {
+			await close();
+		}
+	});
+
+	it("keeps thread-host after runner crashes and preserves pinned runners", async () => {
+		const { db, engine, close } = await fixture();
+		try {
+			await appendRunnerPolicyRevision(db, {
+				organizationId: "org",
+				expectedRevision: 0,
+				policy: policy(
+					[{ executor: "codex" }],
+					{},
+					["any-local", "thread-host", "codex", "claude-code", "cursor"],
+					{
+						workModels: [
+							{
+								workItemId: "00000000-0000-4000-8000-000000000001",
+								executor: "claude-code",
+								model: "sonnet",
+							},
+						],
+					},
+				),
+				updatedAt: "2026-11-01T00:00:00.000Z",
+				updatedBy: "owner",
+			});
+			await outcomes(engine, [
+				{
+					tool: "thread-host",
+					succeeded: 1,
+					failed: 10,
+					failureSource: "runner",
+				},
+				{
+					tool: "thread-host",
+					succeeded: 0,
+					failed: 1,
+					failureSource: "tedix",
+				},
+				{
+					tool: "thread-host",
+					succeeded: 0,
+					failed: 1,
+					agentTurnStarted: false,
+				},
+				{
+					tool: "thread-host",
+					succeeded: 0,
+					failed: 10,
+					failureOutcome: "expired",
+				},
+				{
+					tool: "claude-code",
+					succeeded: 0,
+					failed: 10,
+					failureSource: "agent",
+				},
+				{ tool: "cursor", succeeded: 0, failed: 10, failureSource: "agent" },
+			]);
+			const counts = await retuneOrgRouting(db, env, NOW);
+			expect(counts).toMatchObject({ revised: 1 });
+			const [revision] = await listRunnerPolicyRevisions(db, "org", 1);
+			expect(revision!.policy.runners).toEqual([
+				"any-local",
+				"thread-host",
+				"codex",
+				"claude-code",
+			]);
+			expect(revision!.reason).toContain(
+				"removed cursor: 0% success over 10 attempts",
+			);
 		} finally {
 			await close();
 		}

@@ -13,7 +13,11 @@ import {
 	workEvidence,
 	workItemComments,
 } from "../../schema/work-items";
-import { workInteractions } from "../../schema/work-factory";
+import {
+	workApprovalProposals,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema/work-factory";
 import {
 	settleWorkItemAttempt,
 	startWorkItemAttempt,
@@ -76,7 +80,9 @@ function fixture() {
 	sqlite.exec(
 		schemaDdl(
 			organizations,
+			workApprovalProposals,
 			workInteractions,
+			workInteractionResponses,
 			workAttemptSteps,
 			workAttemptMessages,
 			workItemComments,
@@ -321,6 +327,7 @@ describe("attempt outcome records", () => {
 			('a3','w2','org','tedi','w','failed',1,'${NOW}','${NOW}'),
 			('a4','w3','org','tedi','w','finished',1,'${NOW}','${NOW}'),
 			('a5','w4','other','tedi','w','finished',1,'${NOW}','${NOW}');
+		UPDATE work_attempts SET metadata = '{"agentTurnStarted":false}' WHERE id = 'a3';
 		INSERT INTO work_attempt_outcomes
 			(id,org_id,work_item_id,attempt_id,attempt_number,work_kind,risk_level,executor_type,executor_id,tool,model,effort,decider,cost_micros,tokens_in,tokens_out,started_at,finished_at,wall_time_ms,outcome,reworked_at)
 			VALUES
@@ -367,6 +374,14 @@ describe("attempt outcome records", () => {
 			workKind: "research",
 		});
 		expect(filtered.rows.map((row) => row.workKind)).toEqual(["research"]);
+		const withoutInfrastructure = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			workKind: "coding",
+			excludeInfrastructure: true,
+		});
+		expect(withoutInfrastructure.rows).toMatchObject([
+			{ attempts: 2, succeeded: 2, failed: 0, successRate: 1 },
+		]);
 		sqlite.close();
 	});
 

@@ -73,6 +73,16 @@ export interface RetuneChange {
 	reason: string;
 }
 
+function summarizeRetuneOutcomes(
+	db: DbQueryClient,
+	params: Parameters<typeof summarizeWorkAttemptOutcomes>[1],
+) {
+	return summarizeWorkAttemptOutcomes(db, {
+		...params,
+		excludeInfrastructure: true,
+	});
+}
+
 interface ToolTally {
 	attempts: number;
 	succeeded: number;
@@ -174,8 +184,7 @@ export function retuneRuleRoutes(
 }
 
 /**
- * Which menu entries a measured losing record removes. Entries without enough
- * history stay; removal never shrinks a menu past `keep`.
+ * Remove measured losers while retaining protected entries and at least `keep`.
  */
 export function pruneMenu(
 	entries: readonly string[],
@@ -183,12 +192,14 @@ export function pruneMenu(
 	keep: number,
 	changes: RetuneChange[],
 	field: string,
+	protectedEntries?: ReadonlySet<string>,
 ) {
 	const remaining = [...entries];
 	const losers = entries
 		.map((entry) => ({ entry, stats: perTool.get(entry) }))
 		.filter(
-			({ stats }) =>
+			({ entry, stats }) =>
+				!protectedEntries?.has(entry) &&
 				stats !== undefined &&
 				stats.attempts >= MENU_MIN_ATTEMPTS &&
 				stats.successRate < MENU_SUCCESS_FLOOR,
@@ -308,7 +319,7 @@ async function rollbackIfRegressed(
 	).reverse();
 	let under = { attempts: 0, succeeded: 0 };
 	for (const link of chain) {
-		const summary = await summarizeWorkAttemptOutcomes(db, {
+		const summary = await summarizeRetuneOutcomes(db, {
 			orgId: organizationId,
 			policyRevision: link.revision,
 			startedSince: link.updatedAt,
@@ -319,7 +330,7 @@ async function rollbackIfRegressed(
 			under.succeeded += row.succeeded;
 		}
 	}
-	const baseline = await summarizeWorkAttemptOutcomes(db, {
+	const baseline = await summarizeRetuneOutcomes(db, {
 		orgId: organizationId,
 		policyRevision: base.revision,
 		startedSince: base.updatedAt,
@@ -374,7 +385,7 @@ function ruleStatsQueries(
 		const key = `${size ?? ""}${risk ?? ""}`;
 		let pending = cache.get(key);
 		if (!pending) {
-			pending = summarizeWorkAttemptOutcomes(db, {
+			pending = summarizeRetuneOutcomes(db, {
 				orgId: organizationId,
 				size: size ?? undefined,
 				riskLevel: (risk ?? undefined) as
@@ -426,7 +437,7 @@ async function retuneOrganization(
 	if (rollback !== "clean") return rollback;
 
 	const since = new Date(now.getTime() - TUNE_DAYS * DAY_MS).toISOString();
-	const allRows = await summarizeWorkAttemptOutcomes(db, {
+	const allRows = await summarizeRetuneOutcomes(db, {
 		orgId: organizationId,
 		since,
 		until: nowIso,
@@ -452,7 +463,11 @@ async function retuneOrganization(
 	const changes: RetuneChange[] = [];
 	const statsFor = ruleStatsQueries(db, organizationId, since, nowIso);
 	const rules = [] as typeof routing.rules;
+	const protectedRunners = new Set<string>(
+		routing.workModels?.map((pin) => pin.executor),
+	);
 	for (const rule of routing.rules) {
+		if (rule.routes[0]) protectedRunners.add(rule.routes[0].executor);
 		const scoped =
 			rule.sizes.length || rule.risks.length ? await statsFor(rule) : perTool;
 		const routes = retuneRuleRoutes(
@@ -462,6 +477,7 @@ async function retuneOrganization(
 			resolved,
 			changes,
 		);
+		if (routes[0]) protectedRunners.add(routes[0].executor);
 		rules.push(
 			routes === rule.routes ||
 				routes.every((route, index) => route === rule.routes[index])
@@ -500,6 +516,7 @@ async function retuneOrganization(
 		1,
 		changes,
 		"runners",
+		protectedRunners,
 	);
 	const nextRunners = policy.runners.filter(
 		(runner) => runner === "any-local" || runners.includes(runner),
@@ -512,14 +529,14 @@ async function retuneOrganization(
 	);
 
 	const [below, above] = await Promise.all([
-		summarizeWorkAttemptOutcomes(db, {
+		summarizeRetuneOutcomes(db, {
 			orgId: organizationId,
 			headroomAtMost: routing.nearLimitPercent,
 			since,
 			until: nowIso,
 			limit: 1000,
 		}),
-		summarizeWorkAttemptOutcomes(db, {
+		summarizeRetuneOutcomes(db, {
 			orgId: organizationId,
 			headroomAbove: routing.nearLimitPercent,
 			since,

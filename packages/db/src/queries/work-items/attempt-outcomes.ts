@@ -12,16 +12,33 @@
  * The row denormalizes task features (kind, risk, size, tags, project, work
  * version), the settings the Attempt ran with (executor, tool, model, effort,
  * decider), usage (tokens, committed and estimated cost), wall time, and the
- * outcome so learning queries never re-walk attempt metadata JSON.
+ * outcome. Failure provenance remains on the original Attempt.
  * `reworked_at` is stamped when a later Attempt is admitted on the same Work
  * Item — the rework-or-reopen signal.
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, desc, eq, gte, isNull, lte, ne, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNull,
+	lte,
+	ne,
+	notExists,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, unixTime } from "../../core-store/dialect";
+import {
+	booleanValue,
+	coreStore,
+	jsonRead,
+	unixTime,
+} from "../../core-store/dialect";
 import {
 	type WorkAttemptOutcome,
 	type WorkAttemptOutcomeDecider,
@@ -281,6 +298,8 @@ export async function summarizeWorkAttemptOutcomes(
 		policyRevision?: number;
 		headroomAbove?: number;
 		headroomAtMost?: number;
+		/** Omit lease expiries and failures attributed to the runner or Tedix. */
+		excludeInfrastructure?: boolean;
 		since?: string;
 		until?: string;
 		/** Attempts finished since then count in full in the weighted columns. */
@@ -292,6 +311,7 @@ export async function summarizeWorkAttemptOutcomes(
 ): Promise<WorkAttemptOutcomeSummary> {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
 	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
 	const reportedCostMicros = sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
 	const headroom = jsonRead(
@@ -304,6 +324,27 @@ export async function summarizeWorkAttemptOutcomes(
 		? sql`(case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight ?? 0.5} end)`
 		: sql`1.0`;
 	const verified = sql`(${outcomes.outcome}='succeeded' and ${outcomes.reworkedAt} is null)`;
+	// Historical outcome rows omit failure provenance. Read the original Attempt.
+	const infrastructureFailure = db
+		.select({ one: sql`1` })
+		.from(attempts)
+		.where(
+			and(
+				eq(attempts.id, outcomes.attemptId),
+				eq(attempts.orgId, outcomes.orgId),
+				eq(attempts.workItemId, outcomes.workItemId),
+				or(
+					inArray(jsonRead(db, attempts.metadata, ["failureSource"]), [
+						"runner",
+						"tedix",
+					]),
+					eq(
+						jsonRead(db, attempts.metadata, ["agentTurnStarted"], "boolean"),
+						booleanValue(db, false),
+					),
+				),
+			),
+		);
 	const rows = await db
 		.select({
 			workKind: outcomes.workKind,
@@ -405,6 +446,15 @@ export async function summarizeWorkAttemptOutcomes(
 		.where(
 			and(
 				eq(outcomes.orgId, params.orgId),
+				params.excludeInfrastructure
+					? and(
+							ne(outcomes.outcome, "expired"),
+							or(
+								eq(outcomes.outcome, "succeeded"),
+								notExists(infrastructureFailure),
+							),
+						)
+					: undefined,
 				params.projectId ? eq(outcomes.projectId, params.projectId) : undefined,
 				params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
 				params.riskLevel ? eq(outcomes.riskLevel, params.riskLevel) : undefined,
