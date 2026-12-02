@@ -26,6 +26,9 @@ import {
 	DeckCardSchema,
 	DecideDeckCardRequestSchema,
 	ForYouProjectionSchema,
+	OwnerDecisionCheckInputSchema,
+	OwnerDecisionCheckResultSchema,
+	SetOwnerDecisionCheckGrantInputSchema,
 } from "../schemas/attention";
 
 /** Headless projections of the caller's OS apps; record/effect owners retain authorization. */
@@ -95,6 +98,22 @@ export const attentionContract = oc
 				}),
 			)
 			.output(DeckCardSchema),
+		setOwnerDecisionCheckGrant: oc
+			.route({
+				summary: "Designate your own cards for a live independent Check",
+				description:
+					"As the human accountable owner of the Work under review, authorize one current independent Check Attempt to verify exact interaction IDs in your open inbox and the designated Decisions app. Only state and membership are shared. Pass a null grant to revoke.",
+			})
+			.input(SetOwnerDecisionCheckGrantInputSchema)
+			.output(z.strictObject({ granted: z.boolean() })),
+		verifyOwnerDecisionCards: oc
+			.route({
+				summary: "Verify exact owner cards as the admitted independent checker",
+				description:
+					"Read only state, version and complete membership of the interaction IDs designated by the owner for your current Check Attempt. Decisions membership uses the designated app and the owner's settings. A failed read is not proof of absence.",
+			})
+			.input(OwnerDecisionCheckInputSchema)
+			.output(OwnerDecisionCheckResultSchema),
 		decideDeckCard: oc
 			.route({
 				summary: "Answer a card waiting for you",

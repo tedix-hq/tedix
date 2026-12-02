@@ -50,6 +50,42 @@ export const AttentionViewInputSchema = z.strictObject({
 	timeZone: AttentionTimeZoneSchema.optional(),
 	limit: z.number().int().min(1).max(100).default(50),
 });
+export const OwnerDecisionCheckInputSchema = z.strictObject({
+	checkWorkItemId: z.uuid(),
+	attemptId: z.uuid(),
+});
+export const OwnerDecisionCheckGrantSchema = z.strictObject({
+	gadgetId: z.uuid(),
+	cardIds: z
+		.array(z.uuid())
+		.min(1)
+		.max(10)
+		.refine(
+			(ids) => new Set(ids).size === ids.length,
+			"Each interaction ID must be unique",
+		),
+});
+export const SetOwnerDecisionCheckGrantInputSchema =
+	OwnerDecisionCheckInputSchema.extend({
+		grant: OwnerDecisionCheckGrantSchema.nullable().describe(
+			"Designate exact interaction IDs in your own inbox and a Decisions app you can see, or pass null to revoke.",
+		),
+	});
+export const OwnerDecisionCheckResultSchema = z.strictObject({
+	gadgetId: z.uuid(),
+	observedAt: z.iso.datetime(),
+	cards: z
+		.array(
+			z.strictObject({
+				id: z.uuid(),
+				state: z.enum(["open", "resolved", "cancelled", "expired"]).nullable(),
+				version: z.number().int().positive().nullable(),
+				inOpenInbox: z.boolean(),
+				inDecisions: z.boolean(),
+			}),
+		)
+		.max(10),
+});
 /** What a card asks of the person; derived from typed card data, never stored. */
 export const DeckAskKindSchema = z.enum([
 	"task",

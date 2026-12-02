@@ -610,6 +610,16 @@ learning sources. Decisions require messaging write scope and the original
 resource's designation and mutation authority. These tools must be installed
 in the operator's catalog; a source checkout does not install them.
 
+To verify selected interaction cards during an independent Work Check, the
+human accountable owner can call `set_owner_decision_check_grant` with
+`checkWorkItemId`, `attemptId`, and `grant: { gadgetId, cardIds }` (at most ten
+IDs addressed to that owner). The admitted executor calls
+`verify_owner_decision_cards` with the same Check and Attempt IDs using its own
+credential with messaging read scope. The tool returns each designated card's
+state, version, and presence in the open inbox and designated Decisions app.
+It returns no card contents or actions. The grant ends with that Attempt or
+when the owner sets `grant` to `null`. A read error is not evidence of absence.
+
 ## Needs-you decisions in local hosts
 
 With the optional context hooks active, Claude Code, Codex CLI and Devin CLI

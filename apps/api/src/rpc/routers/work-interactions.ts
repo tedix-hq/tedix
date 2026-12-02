@@ -22,11 +22,13 @@ import {
 import { PersonalAgentContributionSchema } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import {
 	ListWorkInteractionCliInboxResultSchema,
+	type ListWorkInteractionInboxInputSchema,
 	LastRelatedDecisionSchema,
 	OwnershipDeliverySchema,
 	WORK_PROPOSAL_SCHEMA,
 	WorkProposalMetadataSchema,
 } from "@tedix/api-contract/schemas/work-interactions";
+import type * as z from "zod";
 import { call, implement } from "@orpc/server";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import type { DeckSourceWorkFacts } from "@tedix/api-contract/schemas/deck-priority";
@@ -124,6 +126,7 @@ import {
 	withAuthorization,
 } from "../orpc";
 import {
+	type VerifiedActiveWorkActor,
 	verifiedActiveUserMembership,
 	verifiedActiveWorkActor,
 } from "./work-items-principal";
@@ -1621,192 +1624,206 @@ function askedBy(
 	return request.creatorId === callerId ? "You" : "A teammate";
 }
 
+/** Internal projection for an already authorized inbox subject. It grants no actor authority. */
+export async function readInteractionInbox(
+	context: BaseContext,
+	input: z.infer<typeof ListWorkInteractionInboxInputSchema>,
+	recipient: { type: VerifiedActiveWorkActor["type"]; id: string },
+	observedAt: string,
+	interactionIds?: string[],
+) {
+	const orgId = requireOrgId(context);
+	const page = await listWorkInteractionInbox(context.db, {
+		orgId,
+		interactionIds,
+		subjectSearch: input.subjectSearch,
+		states: input.states,
+		kinds: input.kinds,
+		decisionKind: input.decisionKind,
+		urgency: input.urgency,
+		workItemId: input.workItemId,
+		projectId: input.projectId,
+		targetType: recipient.type,
+		targetId: recipient.id,
+		cursor: input.cursor,
+		limit: input.limit,
+		observedAt,
+	});
+	// Keep the database cursor even when every card in this page is withheld.
+	const prefetch = await prefetchDecisionSources(
+		context.db,
+		orgId,
+		page.data.map((row) => row.request),
+	);
+	const current = await Promise.all(
+		page.data.map((row) =>
+			decisionSourcesReview(context.db, orgId, row.request, {
+				prefetch,
+			}).then((review) => review.current || Boolean(review.reviewable)),
+		),
+	);
+	page.data = page.data.filter((_, index) => current[index]);
+	const baseShortIds = page.data.flatMap((row) => quotedShortIds(row.request));
+	const enrichment = await listWorkInteractionInboxEnrichment(context.db, {
+		orgId,
+		personId: recipient.type === "user" ? recipient.id : null,
+		requests: page.data.map((row) => row.request),
+		shortIds: baseShortIds,
+	});
+	const outbound = new Map(
+		enrichment.outboundRows.map((overlay) => [overlay.interactionId, overlay]),
+	);
+	const copy = new Map(
+		enrichment.presentations.map((row) => [
+			row.interactionId,
+			row.presentation,
+		]),
+	);
+	const requests = page.data.map((row) => {
+		const overlay = outbound.get(row.request.id);
+		return requestOutput(
+			overlay
+				? {
+						...row.request,
+						subject: overlay.subject,
+						metadata: {
+							...row.request.metadata,
+							schema: "tedix.outbound.v1",
+							outboundWorkItemId: overlay.workItemId,
+							outboundStatus: overlay.status,
+						},
+					}
+				: row.request,
+			rowAttention(row),
+			rowResolution(row),
+			copy.get(row.request.id),
+		);
+	});
+	const baseShortIdSet = new Set(baseShortIds);
+	const extraShortIds = requests
+		.flatMap(quotedShortIds)
+		.filter((id) => !baseShortIdSet.has(id));
+	const cardWork = new Map(
+		requests.map((request) => [
+			request.id,
+			request.workItemId ?? enrichment.sourceWork.get(request.id),
+		]),
+	);
+	const workIds = [
+		...new Set(
+			[...cardWork.values()].filter((id): id is string => Boolean(id)),
+		),
+	];
+	const [extraReferences, workEnrichment] = await Promise.all([
+		extraShortIds.length
+			? listWorkItemTitlesByShortIds(context.db, {
+					orgId,
+					shortIds: extraShortIds,
+				})
+			: Promise.resolve([]),
+		// Ranking facts only order the inbox; a failed read never hides it.
+		listDeckSourceObjectivesAndWorkFacts(context.db, orgId, workIds).catch(
+			async (error: unknown) => {
+				console.warn("inbox ranking facts unavailable", {
+					error: error instanceof Error ? error.name : "unknown",
+				});
+				return {
+					objectives: await listDeckSourceObjectives(
+						context.db,
+						orgId,
+						workIds,
+					),
+					facts: new Map<string, DeckSourceWorkFacts>(),
+				};
+			},
+		),
+	]);
+	const references = extraReferences.length
+		? [...enrichment.references, ...extraReferences]
+		: enrichment.references;
+	const objectives = new Map<
+		string,
+		ReturnType<typeof workEnrichment.objectives.get>
+	>();
+	const sourceWork = new Map<string, DeckSourceWorkFacts>();
+	for (const [cardId, workId] of cardWork) {
+		if (!workId) continue;
+		const objective = workEnrichment.objectives.get(workId);
+		if (objective) objectives.set(cardId, objective);
+		const fact = workEnrichment.facts.get(workId);
+		if (fact) sourceWork.set(cardId, fact);
+	}
+	const lastDecisions = new Map(
+		enrichment.decisions.map((row) => [row.interactionId, row.decision]),
+	);
+	const tediNames = new Map(
+		enrichment.tedis.map((tedi) => [tedi.id, tedi.displayName ?? tedi.name]),
+	);
+	const sessionHarnesses = new Map(
+		enrichment.sessions.map((session) => [session.id, session]),
+	);
+	const draftsByInteraction = new Map(
+		enrichment.drafts.map((draft) => [draft.interactionId, draft]),
+	);
+	return {
+		data: page.data.map((row, index) => {
+			const request = requests[index] as (typeof requests)[number];
+			const quoted = new Set(quotedShortIds(request));
+			const lastRelatedDecision = lastDecisions.get(request.id);
+			const draft = draftsByInteraction.get(request.id);
+			return {
+				request,
+				effectiveState: row.effectiveState,
+				canRespond: row.effectiveState === "open",
+				canCancel: false,
+				outbound: outbound.get(request.id)?.record,
+				latestDraft: draft
+					? {
+							id: draft.id,
+							body: draft.body,
+							rationale: draft.rationale,
+							drafterId: draft.drafterId,
+							drafterName: tediNames.get(draft.drafterId) ?? null,
+							createdAt: draft.createdAt,
+							turnType: draft.turnType,
+							delivery: draft.delivery,
+							gate: storedGate(draft.gate),
+						}
+					: null,
+				workItem: row.workItem?.id ? row.workItem : null,
+				lastRelatedDecision: lastRelatedDecision
+					? LastRelatedDecisionSchema.parse(lastRelatedDecision)
+					: null,
+				responseCount: row.responseCount,
+				askedBy: askedBy(request, recipient.id, tediNames, sessionHarnesses),
+				creatorHarness: creatorHarness(request, sessionHarnesses),
+				references: references.filter((ref) => quoted.has(ref.shortId)),
+				...(objectives.has(request.id)
+					? { objective: objectives.get(request.id) }
+					: {}),
+				...(sourceWork.has(request.id)
+					? { sourceWork: sourceWork.get(request.id) }
+					: {}),
+			};
+		}),
+		nextCursor: page.nextCursor,
+		hasMore: page.hasMore,
+		observedAt,
+	};
+}
+
 const listInboxProcedure = readOs.listInbox.handler(
 	async ({ input, context }) => {
-		const orgId = requireOrgId(context);
-		const caller = await verifiedActiveWorkActor(context, orgId);
-		const observedAt = new Date().toISOString();
-		const page = await listWorkInteractionInbox(context.db, {
-			orgId,
-			subjectSearch: input.subjectSearch,
-			states: input.states,
-			kinds: input.kinds,
-			decisionKind: input.decisionKind,
-			urgency: input.urgency,
-			workItemId: input.workItemId,
-			projectId: input.projectId,
-			targetType: caller.type,
-			targetId: caller.id,
-			cursor: input.cursor,
-			limit: input.limit,
-			observedAt,
-		});
-		// Keep the database cursor even when every card in this page is withheld.
-		const prefetch = await prefetchDecisionSources(
-			context.db,
-			orgId,
-			page.data.map((row) => row.request),
+		const caller = await verifiedActiveWorkActor(
+			context,
+			requireOrgId(context),
 		);
-		const current = await Promise.all(
-			page.data.map((row) =>
-				decisionSourcesReview(context.db, orgId, row.request, {
-					prefetch,
-				}).then((review) => review.current || Boolean(review.reviewable)),
-			),
+		return readInteractionInbox(
+			context,
+			input,
+			caller,
+			new Date().toISOString(),
 		);
-		page.data = page.data.filter((_, index) => current[index]);
-		const baseShortIds = page.data.flatMap((row) =>
-			quotedShortIds(row.request),
-		);
-		const enrichment = await listWorkInteractionInboxEnrichment(context.db, {
-			orgId,
-			personId: caller.type === "user" ? caller.id : null,
-			requests: page.data.map((row) => row.request),
-			shortIds: baseShortIds,
-		});
-		const outbound = new Map(
-			enrichment.outboundRows.map((overlay) => [
-				overlay.interactionId,
-				overlay,
-			]),
-		);
-		const copy = new Map(
-			enrichment.presentations.map((row) => [
-				row.interactionId,
-				row.presentation,
-			]),
-		);
-		const requests = page.data.map((row) => {
-			const overlay = outbound.get(row.request.id);
-			return requestOutput(
-				overlay
-					? {
-							...row.request,
-							subject: overlay.subject,
-							metadata: {
-								...row.request.metadata,
-								schema: "tedix.outbound.v1",
-								outboundWorkItemId: overlay.workItemId,
-								outboundStatus: overlay.status,
-							},
-						}
-					: row.request,
-				rowAttention(row),
-				rowResolution(row),
-				copy.get(row.request.id),
-			);
-		});
-		const baseShortIdSet = new Set(baseShortIds);
-		const extraShortIds = requests
-			.flatMap(quotedShortIds)
-			.filter((id) => !baseShortIdSet.has(id));
-		const cardWork = new Map(
-			requests.map((request) => [
-				request.id,
-				request.workItemId ?? enrichment.sourceWork.get(request.id),
-			]),
-		);
-		const workIds = [
-			...new Set(
-				[...cardWork.values()].filter((id): id is string => Boolean(id)),
-			),
-		];
-		const [extraReferences, workEnrichment] = await Promise.all([
-			extraShortIds.length
-				? listWorkItemTitlesByShortIds(context.db, {
-						orgId,
-						shortIds: extraShortIds,
-					})
-				: Promise.resolve([]),
-			// Ranking facts only order the inbox; a failed read never hides it.
-			listDeckSourceObjectivesAndWorkFacts(context.db, orgId, workIds).catch(
-				async (error: unknown) => {
-					console.warn("inbox ranking facts unavailable", {
-						error: error instanceof Error ? error.name : "unknown",
-					});
-					return {
-						objectives: await listDeckSourceObjectives(
-							context.db,
-							orgId,
-							workIds,
-						),
-						facts: new Map<string, DeckSourceWorkFacts>(),
-					};
-				},
-			),
-		]);
-		const references = extraReferences.length
-			? [...enrichment.references, ...extraReferences]
-			: enrichment.references;
-		const objectives = new Map<
-			string,
-			ReturnType<typeof workEnrichment.objectives.get>
-		>();
-		const sourceWork = new Map<string, DeckSourceWorkFacts>();
-		for (const [cardId, workId] of cardWork) {
-			if (!workId) continue;
-			const objective = workEnrichment.objectives.get(workId);
-			if (objective) objectives.set(cardId, objective);
-			const fact = workEnrichment.facts.get(workId);
-			if (fact) sourceWork.set(cardId, fact);
-		}
-		const lastDecisions = new Map(
-			enrichment.decisions.map((row) => [row.interactionId, row.decision]),
-		);
-		const tediNames = new Map(
-			enrichment.tedis.map((tedi) => [tedi.id, tedi.displayName ?? tedi.name]),
-		);
-		const sessionHarnesses = new Map(
-			enrichment.sessions.map((session) => [session.id, session]),
-		);
-		const draftsByInteraction = new Map(
-			enrichment.drafts.map((draft) => [draft.interactionId, draft]),
-		);
-		return {
-			data: page.data.map((row, index) => {
-				const request = requests[index] as (typeof requests)[number];
-				const quoted = new Set(quotedShortIds(request));
-				const lastRelatedDecision = lastDecisions.get(request.id);
-				const draft = draftsByInteraction.get(request.id);
-				return {
-					request,
-					effectiveState: row.effectiveState,
-					canRespond: row.effectiveState === "open",
-					canCancel: false,
-					outbound: outbound.get(request.id)?.record,
-					latestDraft: draft
-						? {
-								id: draft.id,
-								body: draft.body,
-								rationale: draft.rationale,
-								drafterId: draft.drafterId,
-								drafterName: tediNames.get(draft.drafterId) ?? null,
-								createdAt: draft.createdAt,
-								turnType: draft.turnType,
-								delivery: draft.delivery,
-								gate: storedGate(draft.gate),
-							}
-						: null,
-					workItem: row.workItem?.id ? row.workItem : null,
-					lastRelatedDecision: lastRelatedDecision
-						? LastRelatedDecisionSchema.parse(lastRelatedDecision)
-						: null,
-					responseCount: row.responseCount,
-					askedBy: askedBy(request, caller.id, tediNames, sessionHarnesses),
-					creatorHarness: creatorHarness(request, sessionHarnesses),
-					references: references.filter((ref) => quoted.has(ref.shortId)),
-					...(objectives.has(request.id)
-						? { objective: objectives.get(request.id) }
-						: {}),
-					...(sourceWork.has(request.id)
-						? { sourceWork: sourceWork.get(request.id) }
-						: {}),
-				};
-			}),
-			nextCursor: page.nextCursor,
-			hasMore: page.hasMore,
-			observedAt,
-		};
 	},
 );
 

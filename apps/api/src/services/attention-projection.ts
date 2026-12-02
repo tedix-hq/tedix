@@ -83,6 +83,8 @@ import { withDecisionLearningConfig } from "./decision-learning";
 import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision-journal";
 import { deckCardStale } from "@tedix/api-contract/utils/deck-ask";
 import { listCardSourceApps } from "@tedix/db/queries/os-workspaces/gadgets";
+import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/gadgets";
+import { mapGadgetRevision } from "../rpc/routers/os-workspaces-shared";
 
 type ViewInput = z.infer<typeof AttentionViewInputSchema>;
 
@@ -153,7 +155,7 @@ function deckConfigWithReviewSources(
 }
 
 function appManifest(
-	apps: Awaited<ReturnType<typeof workAppInventory>>,
+	apps: Pick<Awaited<ReturnType<typeof workAppInventory>>, "items">,
 	role: "deck" | "feed",
 	gadgetId?: string,
 	optional = false,
@@ -182,6 +184,30 @@ function appManifest(
 				: "No visible Work app has that role",
 		);
 	return workSourceManifest(candidates[0]!.currentRevision.manifest);
+}
+
+/** Resolve a designated app as data visible to the verified recipient. */
+export async function readRecipientDeckConfig(
+	context: BaseContext,
+	recipientSubject: string,
+	gadgetId: string,
+) {
+	const rows = await listOsWorkApps(
+		context.db,
+		requireOrgId(context),
+		{ userIds: [recipientSubject] },
+		201,
+	);
+	if (rows.length > 200)
+		throw createError(ErrorCodes.CONFLICT, "Work app inventory is incomplete");
+	const items = rows
+		.filter(({ gadget }) => gadget.id === gadgetId)
+		.map(({ gadget, revision }) => ({
+			gadget,
+			currentRevision: mapGadgetRevision(revision),
+		}));
+	const manifest = appManifest({ items }, "deck", gadgetId);
+	return DecisionDeckConfigSchema.parse(manifest!.config);
 }
 
 async function factoryAutonomyHistory(

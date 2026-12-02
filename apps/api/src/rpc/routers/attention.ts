@@ -27,6 +27,15 @@ import {
 const os = implement(attentionContract).$context<BaseContext>();
 const authenticated = os.use(withAuth);
 const read = authenticated.use(AUTHZ.messagingRead);
+const designate = authenticated.use(
+	withAuthorization(
+		{
+			handlerOwnedUserAuthorization:
+				"Only the authenticated human accountable owner can designate exact cards addressed to them for their Work's current Check Attempt",
+		},
+		"mcp:messaging.write",
+	),
+);
 async function attentionOsOrigin(
 	context: BaseContext,
 ): Promise<string | undefined> {
@@ -707,6 +716,20 @@ export const attentionContractRouter = os.router({
 				context,
 			});
 			return { saved: true as const, cardId: input.decision.requestId };
+		},
+	),
+	setOwnerDecisionCheckGrant: designate.setOwnerDecisionCheckGrant.handler(
+		async ({ input, context }) => {
+			const { setOwnerDecisionCheckGrant } =
+				await import("../../services/owner-decision-check");
+			return setOwnerDecisionCheckGrant(context, input);
+		},
+	),
+	verifyOwnerDecisionCards: read.verifyOwnerDecisionCards.handler(
+		async ({ input, context }) => {
+			const { verifyOwnerDecisionCards } =
+				await import("../../services/owner-decision-check");
+			return verifyOwnerDecisionCards(context, input);
 		},
 	),
 	curationInbox: read.curationInbox.handler(async ({ input, context }) => {

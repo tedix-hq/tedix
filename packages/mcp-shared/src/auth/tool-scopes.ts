@@ -149,6 +149,8 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"attention/showDeck": "mcp:messaging.read",
 	"attention/showFeed": "mcp:messaging.read",
 	"attention/getDeckCard": "mcp:messaging.read",
+	"attention/setOwnerDecisionCheckGrant": "mcp:messaging.write",
+	"attention/verifyOwnerDecisionCards": "mcp:messaging.read",
 	"attention/listFeedForYou": "mcp:messaging.read",
 	"attention/decideDeckCard": "mcp:messaging.write",
 	"attention/rankDeckCards": "mcp:messaging.write",

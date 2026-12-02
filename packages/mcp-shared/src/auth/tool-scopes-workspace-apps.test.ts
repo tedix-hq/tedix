@@ -12,6 +12,18 @@ const cases = [
 	["attention/showFeed", "show_feed", "read", "mcp:messaging.read"],
 	["attention/getDeckCard", "get_deck_card", "read", "mcp:messaging.read"],
 	[
+		"attention/verifyOwnerDecisionCards",
+		"verify_owner_decision_cards",
+		"read",
+		"mcp:messaging.read",
+	],
+	[
+		"attention/setOwnerDecisionCheckGrant",
+		"set_owner_decision_check_grant",
+		"write",
+		"mcp:messaging.write",
+	],
+	[
 		"attention/listFeedForYou",
 		"list_feed_for_you",
 		"read",

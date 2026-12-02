@@ -2615,6 +2615,34 @@ export async function getWorkInteraction(
 		)[0] ?? null
 	);
 }
+
+/** Canonical state only, including cards that no longer appear in the open inbox. */
+export function listWorkInteractionRecipientStates(
+	db: DbQueryClient,
+	params: { orgId: string; recipientUserId: string; interactionIds: string[] },
+) {
+	const requests = coreTable(db, d1WorkInteractions);
+	return db
+		.select({
+			id: requests.id,
+			status: requests.status,
+			version: requests.version,
+			expiresAt: requests.expiresAt,
+		})
+		.from(requests)
+		.where(
+			and(
+				eq(requests.orgId, params.orgId),
+				eq(requests.targetType, "user"),
+				eq(requests.targetId, params.recipientUserId),
+				// D1 uses that cardinality to seek exact IDs rather than scan the recipient's history.
+				coreStore(db) === "postgres"
+					? anyIds(db, requests.id, params.interactionIds)
+					: // bound-params: the owner designation permits at most ten IDs.
+						inArray(requests.id, params.interactionIds),
+			),
+		);
+}
 export async function listWorkInteractionResponses(
 	db: DbQueryClient,
 	p: {
@@ -2703,6 +2731,7 @@ export async function listWorkInteractionInbox(
 	db: DbQueryClient,
 	p: {
 		orgId: string;
+		interactionIds?: string[];
 		subjectSearch?: string;
 		/** Organization audits must not select private captured session content. */
 		excludeSessionCapture?: boolean;
@@ -2765,6 +2794,9 @@ export async function listWorkInteractionInbox(
 			.where(
 				and(
 					eq(workInteractions.orgId, p.orgId),
+					p.interactionIds
+						? anyIds(db, workInteractions.id, p.interactionIds)
+						: undefined,
 					// Review deadlines belong to the Work's executor. Keep old reminders in audit history.
 					p.targetType === "user"
 						? sql`NOT (
