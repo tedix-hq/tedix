@@ -933,7 +933,7 @@ export default adapter;
 
 async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
 	const settings = threadHostOptionsSchema.parse(options.settings);
-	const prepared = await adapter.prepare(
+	const prepared = await createT3LaneThread(
 		options.cwd,
 		options.cwd,
 		options.model,
