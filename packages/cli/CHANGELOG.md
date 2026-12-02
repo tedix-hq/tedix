@@ -3,6 +3,17 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.42.6 (2026-12-02)
+
+### Patch Changes
+
+- Runner Attempts carry their price and estimated spend on heartbeats and closeout, with tool call counts and token usage, so budgets settle on what a run actually cost. Subscription runners measure their share against the matching 5-hour or weekly quota window.
+- Codex, Claude Code, OpenCode, Cursor and thread-host runs go through the shared agent adapter. Turns reattach after a runner restart, an urgent follow-up can stop a running turn, and a submitted thread-host turn is recovered from its receipt. `tedix lane run` starts a built-in Codex or Claude Code session when no command follows `--`, and needs an executable after `--` for OpenCode and Cursor.
+- The runner warns when an agent stays silent with nothing open, and stops the turn after a longer quiet period only when its activity checks agree.
+- Thread-host runs that finish without a final message settle from the commit evidence in the checkout instead of resuming.
+- A run a tedi started that ends on a question stays live until the answer, a follow-up or a stop arrives, and a tedi follow-up resumes with its original request after a runner restart.
+- Renewing a session credential no longer waits on a machine-wide lock.
+
 ## 0.42.5 (2026-12-02)
 
 ### Patch Changes
