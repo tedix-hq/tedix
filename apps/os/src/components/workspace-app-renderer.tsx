@@ -39,6 +39,10 @@ import {
 	WORK_MAP_ENTRY,
 	WorkMapConfigSchema,
 } from "@tedix/api-contract/schemas/os-work-map";
+import {
+	CATALOG_SURFACE_ENTRY,
+	CatalogSurfaceConfigSchema,
+} from "@tedix/api-contract/schemas/os-catalog-surface";
 import type { ActivityFeedNavigation } from "@/components/activity-feed-app";
 import {
 	OUTBOUND_REVIEW_ENTRY,
@@ -143,6 +147,11 @@ const Portfolio = lazy(() =>
 const PortfolioSettings = lazy(() =>
 	import("./organization-portfolio-app").then((m) => ({
 		default: m.PortfolioSettingsApp,
+	})),
+);
+const CatalogSurfaceApp = lazy(() =>
+	import("./catalog-surface-app").then((m) => ({
+		default: m.CatalogSurfaceApp,
 	})),
 );
 
@@ -296,6 +305,13 @@ function InstalledApp({
 	if (entry === AGENT_SCORECARD_ENTRY) {
 		const config = AgentScorecardConfigSchema.safeParse(manifest.config);
 		if (config.success) return <AgentScorecardApp config={config.data} />;
+	}
+	if (entry === CATALOG_SURFACE_ENTRY) {
+		const config = CatalogSurfaceConfigSchema.safeParse(manifest.config);
+		if (config.success)
+			return (
+				<CatalogSurfaceApp config={config.data} workspaceId={workspaceId} />
+			);
 	}
 	const review = cardReviewConfigFromManifest(manifest);
 	if (review.kind === "ok") return <CardReviewApp config={review.config} />;

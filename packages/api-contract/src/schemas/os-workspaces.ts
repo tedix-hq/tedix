@@ -27,6 +27,10 @@ import { ApprovalModeSchema } from "./workspace-agent-access";
 import { FactoryBlueprintSchema } from "./factory-blueprints";
 import { type JsonValue, JsonValueSchema } from "./common";
 import { CARD_REVIEW_ENTRY, CardReviewConfigSchema } from "./os-card-review";
+import {
+	CATALOG_SURFACE_ENTRY,
+	CatalogSurfaceConfigSchema,
+} from "./os-catalog-surface";
 import { WORK_MAP_ENTRY, WorkMapConfigSchema } from "./os-work-map";
 import { workDashboardSettingsIssues } from "./os-work-dashboard";
 import {
@@ -860,9 +864,11 @@ export const OsGadgetManifestWriteSchema = OsGadgetManifestSchema.superRefine(
 												? WorkDispatchConfigSchema
 												: value.entry.trim() === WORK_MAP_ENTRY
 													? WorkMapConfigSchema
-													: value.entry.trim() === APP_RUNTIME_ENTRY
-														? AppRuntimeConfigSchema
-														: null;
+													: value.entry.trim() === CATALOG_SURFACE_ENTRY
+														? CatalogSurfaceConfigSchema
+														: value.entry.trim() === APP_RUNTIME_ENTRY
+															? AppRuntimeConfigSchema
+															: null;
 		if (!schema) return;
 		const parsed = schema.safeParse(value.config);
 		if (!parsed.success) {
