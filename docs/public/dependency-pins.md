@@ -33,7 +33,7 @@ read those fields for the complete package list and current versions.
 | `@cloudflare/sandbox`              | `1.0.3`                                                     | Runtime-coupled: Workstation, CMS and Docs extend app-owned Durable Objects, use native `ctx.container` RPC, and copy the matching v1 `sandbox-shim` into each image. Upgrade the SDK and donor image together.                                                                              | [cloudflare/sandbox-sdk](https://github.com/cloudflare/sandbox-sdk)                                                            |
 | `vite-plus`, `vitest`, `vite`      | exact; `vite` is an alias of `@voidzero-dev/vite-plus-core` | `vp fmt` bundles a specific formatter, so this version decides the bytes the format check compares. `vite` is aliased to the Vite+ core, as Vite+ documents, and `vitest` must equal the version `vite-plus` depends on (`vp toolchain vitest`). Keep the core version equal to `vite-plus`. | [voidzero-dev/vite-plus](https://github.com/voidzero-dev/vite-plus)                                                            |
 | `wrangler`, `agents`               | exact                                                       | Deploy and runtime behaviour at the edge.                                                                                                                                                                                                                                                    | [cloudflare/workers-sdk](https://github.com/cloudflare/workers-sdk), [cloudflare/agents](https://github.com/cloudflare/agents) |
-| `emdash`, `@emdash-cms/cloudflare` | exact, matching release line                                | CMS runtime compatibility and version-specific local patches. Update the starter manifests, embedded snapshot, patches, and lockfiles together.                                                                                                                                              | [emdash-cms/emdash](https://github.com/emdash-cms/emdash)                                                                      |
+| `emdash`, `@emdash-cms/cloudflare` | exact, matching release line                                | Keep each installation's package pair, local patches, and lockfile aligned. Regenerate the embedded snapshot when starter dependencies change.                                                                                                                                               | [emdash-cms/emdash](https://github.com/emdash-cms/emdash)                                                                      |
 
 The current `@earendil-works/pi-ai` release pins its provider clients exactly:
 `@anthropic-ai/sdk` 0.129.0, `@google/genai` 2.21.0, `openai` 7.19.0, and
@@ -64,20 +64,19 @@ Review these pins against upstream security releases when upgrading callers.
 The root `patchedDependencies` currently names `agents`, EmDash and its
 Cloudflare adapter; `bun.lock` records the same patch paths:
 
-- `patches/emdash@1.6.0.patch` handles the Worker Loader transaction path,
+- `patches/emdash@1.7.0.patch` handles the Worker Loader transaction path,
   guarded collection deletion, registry bundle validation and required plugin
   lifecycle hooks, external-auth roles, import/seed fencing, locale-aware
   taxonomy archives, and atomic menu replacement.
-- `patches/@emdash-cms/cloudflare@1.6.0.patch` implements the collection-deletion
+- `patches/@emdash-cms/cloudflare@1.7.0.patch` implements the collection-deletion
   registry guard using D1 batches or Durable Object `transactionSync`.
 - `patches/agents@0.33.0.patch` routes facet Lifecycle alarms through registered
   parent-owned native jobs, preserves facet class and path identity, and adds
   a policy hook before facet initialization and alarm dispatch.
 
-The shared runtime uses EmDash 1.6.0. The independently built CMS starters
-remain on 1.5.0 and carry that version's patches under
-`apps/cms/templates/*/patches/`; the root retains their canonical 1.5.0 patches.
-Their manifests also apply `@emdash-cms/plugin-forms@0.2.13.patch`, which excludes
+The shared runtime uses EmDash 1.7.0. The standalone CMS starters pin 1.6.0
+and carry that version's patches under `apps/cms/templates/*/patches/`.
+Their manifests also apply `@emdash-cms/plugin-forms@0.2.14.patch`, which excludes
 raw visitor IPs from stored submissions and defaults new forms to 30-day
 retention. Each patched dependency has an entry in `THIRD_PARTY_NOTICES.md`,
 and `bun run oss:check` fails on a patch without one.

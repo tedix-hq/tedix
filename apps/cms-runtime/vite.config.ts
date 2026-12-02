@@ -16,6 +16,7 @@ export const runtimePermitDefines = {
 // resolve them.
 export const emdashVirtualStubs = Object.fromEntries(
 	[
+		"virtual:emdash/build",
 		"virtual:emdash/config",
 		"virtual:emdash/seed",
 		"virtual:emdash/dialect",

@@ -9,6 +9,7 @@ import {
 } from "vite-plus/test";
 
 const provider = vi.hoisted(() => ({ authenticate: vi.fn() }));
+vi.mock("virtual:emdash/build", () => ({ devServer: false }));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));
 vi.mock("astro:middleware", () => ({
 	defineMiddleware: (handler: unknown) => handler,
@@ -110,7 +111,8 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const modules = [
+const modulePaths = [
+	["Shared runtime", import.meta.resolve("emdash/internal/middleware/auth")],
 	[
 		"Tedix",
 		"../templates/tedix/node_modules/emdash/dist/astro/middleware/auth.mjs",
@@ -121,11 +123,17 @@ const modules = [
 	],
 ] as const;
 
+const modules = await Promise.all(
+	modulePaths.map(async ([name, path]) => {
+		const { onRequest } = await import(new URL(path, import.meta.url).href);
+		return [name, onRequest] as const;
+	}),
+);
+
 describe.each(modules)(
 	"%s installed native external authentication",
-	(_name, module) => {
+	(_name, onRequest) => {
 		async function run(db: ReturnType<typeof fixture>["db"]) {
-			const { onRequest } = await import(new URL(module, import.meta.url).href);
 			const request = new Request(
 				"https://example.invalid/_emdash/api/settings",
 				{ headers: { "X-EmDash-Request": "1" } },

@@ -43,8 +43,8 @@ if (values.help) {
 	console.log(`Usage: bun run cms:emdash-release:validate [--json]
 
 Validates the Tedix CMS Emdash release line:
-  - both tenant starters and cms-runtime resolve the cms-runtime release line.
-  - bun.lock resolves one current package set instead of older release lines.
+  - cms-runtime and the standalone tenant starters each pin a matching EmDash package set.
+  - each lockfile resolves only its declared release line and each install carries its versioned patches.
 `);
 	process.exit(0);
 }
@@ -101,34 +101,56 @@ const catalog = rootPackage.catalog ?? {};
 const cmsRuntimePackage = await readJson<{
 	dependencies?: Record<string, string>;
 }>(CMS_RUNTIME_PACKAGE);
-const EXPECTED_EMDASH_RANGE = resolvedDependencyRange(
+const runtimeVersion = resolvedDependencyRange(
 	cmsRuntimePackage,
 	"emdash",
 	catalog,
 );
-if (!EXPECTED_EMDASH_RANGE) {
-	throw new Error(`${CMS_RUNTIME_PACKAGE} must declare emdash`);
+const templatePackage = await readJson<{
+	dependencies?: Record<string, string>;
+	patchedDependencies?: Record<string, string>;
+}>(TEMPLATE_PACKAGE);
+const starterVersion = dependencyRange(templatePackage, "emdash");
+if (!runtimeVersion || !starterVersion) {
+	throw new Error("CMS runtime and starter must declare emdash");
 }
-const EXPECTED_EMDASH_VERSION = EXPECTED_EMDASH_RANGE.replace(/^\^/, "");
-// Bun keys patchedDependencies by exact version and every install (root and
-// both standalone starters) names its patch file the same way.
-const CLOUDFLARE_PATCH_KEY = `@emdash-cms/cloudflare@${EXPECTED_EMDASH_VERSION}`;
-const EMDASH_PATCH_KEY = `emdash@${EXPECTED_EMDASH_VERSION}`;
-const CLOUDFLARE_PATCH_FILE = `patches/${CLOUDFLARE_PATCH_KEY}.patch`;
-const EMDASH_PATCH_FILE = `patches/${EMDASH_PATCH_KEY}.patch`;
+
+function patchFiles(version: string) {
+	return {
+		[`@emdash-cms/cloudflare@${version}`]: `patches/@emdash-cms/cloudflare@${version}.patch`,
+		[`emdash@${version}`]: `patches/emdash@${version}.patch`,
+	};
+}
+
+function declaresPatches(
+	manifest: { patchedDependencies?: Record<string, string> },
+	version: string,
+) {
+	return Object.entries(patchFiles(version)).every(
+		([key, path]) => manifest.patchedDependencies?.[key] === path,
+	);
+}
+
+const [runtimeCloudflareFile, runtimeEmdashFile] = Object.values(
+	patchFiles(runtimeVersion),
+);
+const [starterCloudflareFile, starterEmdashFile] = Object.values(
+	patchFiles(starterVersion),
+);
 // The one hunk marketing carries beyond the root emdash patch: it drops the
 // deferred prefetchLayoutData() after anonymous HTML responses.
 const MARKETING_ONLY_EMDASH_SECTIONS = ["a/dist/astro/middleware.mjs"];
 
 const [
-	templatePackage,
 	marketingTemplatePackage,
 	marketingTemplateSeed,
 	templateContentUrl,
 	templateAstroConfig,
 	marketingAstroConfig,
-	cloudflareDoSqlPatch,
-	emdashRegistryPatch,
+	runtimeCloudflarePatch,
+	runtimeEmdashPatch,
+	starterCloudflarePatch,
+	starterEmdashPatch,
 	templateCloudflarePatch,
 	marketingCloudflarePatch,
 	templateEmdashPatch,
@@ -141,12 +163,9 @@ const [
 	cmsRuntimeMedia,
 	networkPluginRuntimes,
 	lockfile,
+	tedixLockfile,
+	marketingLockfile,
 ] = await Promise.all([
-	readJson<{
-		dependencies?: Record<string, string>;
-		devDependencies?: Record<string, string>;
-		patchedDependencies?: Record<string, string>;
-	}>(TEMPLATE_PACKAGE),
 	readJson<{
 		dependencies?: Record<string, string>;
 		patchedDependencies?: Record<string, string>;
@@ -157,12 +176,14 @@ const [
 	read(TEMPLATE_CONTENT_URL),
 	read(TEMPLATE_ASTRO_CONFIG),
 	read(MARKETING_ASTRO_CONFIG),
-	read(CLOUDFLARE_PATCH_FILE),
-	read(EMDASH_PATCH_FILE),
-	read(`${TEMPLATE_DIR}/${CLOUDFLARE_PATCH_FILE}`),
-	read(`${MARKETING_DIR}/${CLOUDFLARE_PATCH_FILE}`),
-	read(`${TEMPLATE_DIR}/${EMDASH_PATCH_FILE}`),
-	read(`${MARKETING_DIR}/${EMDASH_PATCH_FILE}`),
+	read(runtimeCloudflareFile),
+	read(runtimeEmdashFile),
+	read(starterCloudflareFile),
+	read(starterEmdashFile),
+	read(`${TEMPLATE_DIR}/${starterCloudflareFile}`),
+	read(`${MARKETING_DIR}/${starterCloudflareFile}`),
+	read(`${TEMPLATE_DIR}/${starterEmdashFile}`),
+	read(`${MARKETING_DIR}/${starterEmdashFile}`),
 	read(TEMPLATE_DO_SQL_DESCRIPTOR),
 	read(MARKETING_DO_SQL_DESCRIPTOR),
 	read(TEMPLATE_DO_SQL_ADAPTER),
@@ -171,67 +192,88 @@ const [
 	read(CMS_RUNTIME_MEDIA),
 	Promise.all(NETWORK_PLUGIN_RUNTIMES.map(read)),
 	read("bun.lock"),
+	read(`${TEMPLATE_DIR}/bun.lock`),
+	read(`${MARKETING_DIR}/bun.lock`),
 ]);
-const corePatchSections = patchSections(emdashRegistryPatch);
+const corePatchSections = patchSections(starterEmdashPatch);
 const marketingPatchSections = patchSections(marketingEmdashPatch);
-const LOCK_EXPECTATIONS = [
+const releasePackages = [
 	"@emdash-cms/admin",
 	"@emdash-cms/auth",
 	"@emdash-cms/blocks",
 	"@emdash-cms/cloudflare",
 	"@emdash-cms/gutenberg-to-portable-text",
 	"emdash",
-].map((name) => `${name}@${EXPECTED_EMDASH_VERSION}`);
+];
 
-const missingLockEntries = LOCK_EXPECTATIONS.filter(
-	(pkg) => !lockfile.includes(pkg),
-);
+function checkLockfile(path: string, contents: string, version: string): Check {
+	const expected = releasePackages.map((name) => `${name}@${version}`);
+	const installed = new Set(
+		contents.match(
+			/(?:@emdash-cms\/(?:admin|auth|blocks|cloudflare|gutenberg-to-portable-text)|emdash)@\d+\.\d+\.\d+(?:-[\w.]+)?/g,
+		) ?? [],
+	);
+	const missing = expected.filter((pkg) => !installed.has(pkg));
+	const stale = [
+		...[...installed].filter((pkg) => !expected.includes(pkg)),
+		...(contents.match(/@emdash-cms\/plugin-types@0\.(?:0|1|2)\.\d+/g) ?? []),
+		...(contents.match(/@emdash-cms\/registry-client@0\.3\.[0-3]/g) ?? []),
+	];
+	const ok = missing.length === 0 && stale.length === 0;
+	return {
+		name: `${path} resolves EmDash ${version}`,
+		ok,
+		detail: ok
+			? "All EmDash packages match the declared release."
+			: `Missing: ${missing.join(", ") || "none"}. Stale: ${[...new Set(stale)].join(", ") || "none"}.`,
+	};
+}
+
+function hasCollectionDeletionGuard(
+	cloudflarePatch: string,
+	corePatch: string,
+) {
+	return (
+		cloudflarePatch.includes("registry_deleted") &&
+		cloudflarePatch.includes("checkpoint.toArray().length !== 1") &&
+		corePatch.includes('action: "registry"') &&
+		corePatch.includes('outcome: "registry_deleted"')
+	);
+}
+
 const marketingCollectionOrder = new Map(
 	(marketingTemplateSeed.collections ?? []).map((collection) => [
 		collection.slug,
 		collection.sortOrder,
 	]),
 );
-const staleLockEntries = [
-	...(
-		lockfile.match(
-			/(?:@emdash-cms\/(?:admin|auth|blocks|cloudflare|gutenberg-to-portable-text)|emdash)@\d+\.\d+\.\d+(?:-rc\.\d+)?/g,
-		) ?? []
-	).filter((entry) => !entry.endsWith(`@${EXPECTED_EMDASH_VERSION}`)),
-	...(lockfile.match(/@emdash-cms\/plugin-types@0\.(?:0|1|2)\.\d+/g) ?? []),
-	...(lockfile.match(/@emdash-cms\/registry-client@0\.3\.[0-3]/g) ?? []),
-].filter((entry, index, all) => all.indexOf(entry) === index);
-
 const checks: Check[] = [
 	{
-		name: "runtime and starter emdash package line",
+		name: "runtime and starter EmDash package lines",
 		ok:
-			dependencyRange(templatePackage, "emdash") === EXPECTED_EMDASH_RANGE &&
-			dependencyRange(templatePackage, "@emdash-cms/cloudflare") ===
-				EXPECTED_EMDASH_RANGE &&
-			dependencyRange(marketingTemplatePackage, "emdash") ===
-				EXPECTED_EMDASH_RANGE &&
-			dependencyRange(marketingTemplatePackage, "@emdash-cms/cloudflare") ===
-				EXPECTED_EMDASH_RANGE &&
+			/^\d+\.\d+\.\d+$/.test(runtimeVersion) &&
+			/^\d+\.\d+\.\d+$/.test(starterVersion) &&
 			resolvedDependencyRange(
 				cmsRuntimePackage,
 				"@emdash-cms/cloudflare",
 				catalog,
-			) === EXPECTED_EMDASH_RANGE,
-		detail: `cms-runtime and both tenant templates should use the canonical Emdash package line ${EXPECTED_EMDASH_RANGE}.`,
+			) === runtimeVersion &&
+			dependencyRange(templatePackage, "@emdash-cms/cloudflare") ===
+				starterVersion &&
+			dependencyRange(marketingTemplatePackage, "emdash") === starterVersion &&
+			dependencyRange(marketingTemplatePackage, "@emdash-cms/cloudflare") ===
+				starterVersion,
+		detail: `The shared runtime pins EmDash ${runtimeVersion} and the standalone starters pin EmDash ${starterVersion}.`,
 	},
 	{
 		name: "tenant DO collection deletion uses the parent guard",
 		ok:
-			[rootPackage, templatePackage, marketingTemplatePackage].every(
-				(pkg) =>
-					pkg.patchedDependencies?.[CLOUDFLARE_PATCH_KEY] ===
-						CLOUDFLARE_PATCH_FILE &&
-					pkg.patchedDependencies?.[EMDASH_PATCH_KEY] === EMDASH_PATCH_FILE,
-			) &&
-			templateCloudflarePatch === cloudflareDoSqlPatch &&
-			marketingCloudflarePatch === cloudflareDoSqlPatch &&
-			templateEmdashPatch === emdashRegistryPatch &&
+			declaresPatches(rootPackage, runtimeVersion) &&
+			declaresPatches(templatePackage, starterVersion) &&
+			declaresPatches(marketingTemplatePackage, starterVersion) &&
+			templateCloudflarePatch === starterCloudflarePatch &&
+			marketingCloudflarePatch === starterCloudflarePatch &&
+			templateEmdashPatch === starterEmdashPatch &&
 			[...corePatchSections].every(
 				([header, section]) => marketingPatchSections.get(header) === section,
 			) &&
@@ -242,10 +284,8 @@ const checks: Check[] = [
 						header.startsWith(`${file} `),
 					),
 				) &&
-			cloudflareDoSqlPatch.includes("registry_deleted") &&
-			cloudflareDoSqlPatch.includes("checkpoint.toArray().length !== 1") &&
-			emdashRegistryPatch.includes('action: "registry"') &&
-			emdashRegistryPatch.includes('outcome: "registry_deleted"') &&
+			hasCollectionDeletionGuard(runtimeCloudflarePatch, runtimeEmdashPatch) &&
+			hasCollectionDeletionGuard(starterCloudflarePatch, starterEmdashPatch) &&
 			[templateDoSqlDescriptor, marketingDoSqlDescriptor].every((descriptor) =>
 				descriptor.includes("supportsCollectionDeletionGuard: true"),
 			) &&
@@ -260,7 +300,7 @@ const checks: Check[] = [
 				"this.stub().executeCollectionDeletionGuardWithRestorePermit(",
 			),
 		detail:
-			"root and both starters should install the same versioned Emdash patches (marketing may add only its layout-prefetch hunk), export the registry guard through the parent WorkerEntrypoint, and checkpoint inside the owning DO transaction.",
+			"The runtime and both starters must carry the guard for their pinned versions. Marketing may add its layout-prefetch hunk. The parent WorkerEntrypoint delegates to a checkpoint inside the owning DO transaction.",
 	},
 	{
 		name: "marketing collection order",
@@ -270,16 +310,9 @@ const checks: Check[] = [
 		detail:
 			"new marketing tenants should list Pages before Posts using Emdash collection sortOrder.",
 	},
-	{
-		name: "lockfile resolves one current Emdash package line",
-		ok: missingLockEntries.length === 0 && staleLockEntries.length === 0,
-		detail:
-			missingLockEntries.length === 0 && staleLockEntries.length === 0
-				? `bun.lock resolves only the Emdash ${EXPECTED_EMDASH_VERSION} package set.`
-				: `Missing: ${missingLockEntries.join(", ") || "none"}; stale: ${
-						staleLockEntries.join(", ") || "none"
-					}`,
-	},
+	checkLockfile("bun.lock", lockfile, runtimeVersion),
+	checkLockfile(`${TEMPLATE_DIR}/bun.lock`, tedixLockfile, starterVersion),
+	checkLockfile(`${MARKETING_DIR}/bun.lock`, marketingLockfile, starterVersion),
 	{
 		name: "tenant template avoids global promise caches",
 		ok:

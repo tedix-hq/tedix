@@ -6,6 +6,7 @@ import type {
 import { POST } from "emdash/internal/routes/api/plugins/_pluginId_/_...path_";
 import { EmDashRuntime } from "emdash/internal/plugin-test-runtime";
 
+vi.mock("virtual:emdash/build", () => ({ devServer: false }));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));
 
 // Emdash source is stricter than this app's tsc settings allow; load it by
