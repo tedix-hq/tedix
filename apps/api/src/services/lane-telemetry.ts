@@ -1,9 +1,16 @@
 import { organizationModelEnv } from "./unrouted-model-egress";
 import type { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
+import {
+	platformRunnerPolicy,
+	resolveAttemptPricing,
+	type AttemptPricing,
+} from "@tedix/api-contract/schemas/runner-policy";
 import type { LaneTelemetry } from "@tedix/db/schema/work-agent-sessions";
 import type * as z from "zod";
 import { scrubText } from "@tedix/context-core/trace-safety";
+import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import { listEffectiveProviderModelRates } from "@tedix/db/queries/billing/provider-model-rates";
+import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
 import { computeCostMicros } from "@tedix/db/utils/model-pricing";
 import { resolveFleetAuthorityDb } from "../lib/fleet-authority";
 import { runDistillModel } from "./lesson-distiller";
@@ -12,6 +19,147 @@ import {
 	ledgerLessonNoveltyModel,
 } from "./request-ledger-lessons";
 import type { BaseContext } from "../rpc/orpc";
+
+function rateAuthorityDb(context: BaseContext) {
+	if (context.env?.TEDIX_FLEET_AUTHORITY_MODE === "co-located") {
+		try {
+			return resolveFleetAuthorityDb(context.env);
+		} catch {
+			if (context.db) return context.db;
+		}
+	}
+	return resolveFleetAuthorityDb(context.env);
+}
+
+export async function resolveOrganizationAttemptPricing(
+	context: BaseContext,
+	organizationId: string | null | undefined,
+	executors: readonly (string | null | undefined)[],
+	provider: string | null | undefined,
+): Promise<AttemptPricing | undefined> {
+	if (!organizationId || !context.db || isD1CoreStore(context.env))
+		return undefined;
+	try {
+		const [current] = await listRunnerPolicyRevisions(
+			context.db,
+			organizationId,
+			1,
+		);
+		const routing = (current?.policy ?? platformRunnerPolicy).routing;
+		for (const executor of executors) {
+			const match = resolveAttemptPricing(routing, executor, provider);
+			if (match) return match;
+		}
+	} catch {
+		// Unreachable policy store must not block telemetry or settlement.
+	}
+	return undefined;
+}
+
+function selectScopedProviderModelRates(
+	rates: Awaited<ReturnType<typeof listEffectiveProviderModelRates>>,
+	options: {
+		organizationId?: string | null;
+		provider: string;
+		accountId?: string | null;
+	},
+) {
+	const preferredScopes = [
+		options.organizationId ?? null,
+		options.organizationId
+			? JSON.stringify([options.provider, options.organizationId])
+			: null,
+		options.accountId
+			? JSON.stringify([options.provider, options.accountId])
+			: null,
+		"platform",
+		"default",
+		"direct",
+	].filter((scope): scope is string => Boolean(scope));
+	const byModel = new Map<string, typeof rates>();
+	for (const row of rates) {
+		const group = byModel.get(row.modelId);
+		if (group) group.push(row);
+		else byModel.set(row.modelId, [row]);
+	}
+	const selected: typeof rates = [];
+	for (const modelRows of byModel.values()) {
+		let scoped: typeof rates | undefined;
+		for (const scope of preferredScopes) {
+			const matches = modelRows.filter((row) => row.deploymentScope === scope);
+			if (matches.length > 0) {
+				scoped = matches;
+				break;
+			}
+		}
+		selected.push(...(scoped ?? modelRows));
+	}
+	return selected;
+}
+
+export async function priceLaneTelemetryUsage(
+	context: BaseContext,
+	params: {
+		organizationId?: string | null;
+		telemetry: Pick<
+			z.output<typeof LaneTelemetryInputSchema>,
+			"model" | "provider" | "usage" | "usageSamples" | "rateScope"
+		>;
+		executors?: readonly (string | null | undefined)[];
+		occurredAt: string;
+		costBasisHint?: string;
+	},
+) {
+	const unknown = {
+		costUsd: null as number | null,
+		rateVersionId: null as string | null,
+		rateVersionIds: [] as string[],
+		costBasis: "unknown" as "metered_rate" | "subscription_share" | "unknown",
+	};
+	const { telemetry } = params;
+	if (!telemetry.usage || !telemetry.provider) return unknown;
+	const orgPricing = await resolveOrganizationAttemptPricing(
+		context,
+		params.organizationId,
+		params.executors ?? [],
+		telemetry.provider,
+	);
+	const effectiveBasis =
+		params.costBasisHint === "subscription_share" ||
+		params.costBasisHint === "metered_rate"
+			? params.costBasisHint
+			: orgPricing?.basis;
+	const explicitScope =
+		telemetry.rateScope?.trim() ||
+		(orgPricing?.basis === "metered_rate" ? orgPricing.rateScope : undefined);
+	if (effectiveBasis === "subscription_share" && !explicitScope) return unknown;
+	try {
+		const db = rateAuthorityDb(context);
+		const rawRates = await listEffectiveProviderModelRates(db, {
+			provider: telemetry.provider,
+			deploymentScope: explicitScope ?? null,
+			occurredAt: params.occurredAt,
+		});
+		const rates = explicitScope
+			? rawRates
+			: selectScopedProviderModelRates(rawRates, {
+					organizationId: params.organizationId,
+					provider: telemetry.provider,
+					accountId:
+						context.env?.AI_GATEWAY_ACCOUNT_ID ?? context.env?.CF_ACCOUNT_ID,
+				});
+		const priced = estimateLaneUsage(telemetry, rates);
+		if (priced.costUsd === null) return unknown;
+		return {
+			costUsd: priced.costUsd,
+			rateVersionId: priced.rateVersionId,
+			rateVersionIds: priced.rateVersionIds,
+			costBasis: "metered_rate" as const,
+		};
+	} catch {
+		return unknown;
+	}
+}
 
 /** Pricing and learned text are server-owned; clients supply only observations. */
 export async function enrichLaneTelemetry(
@@ -30,29 +178,19 @@ export async function enrichLaneTelemetry(
 		lesson: null,
 		lessonStatus: input.finishedAt ? "unavailable" : "pending",
 	};
-	if (
-		input.usage &&
-		input.provider &&
-		input.rateScope &&
-		input.usageSamples?.length
-	) {
-		try {
-			const estimatedAt = new Date().toISOString();
-			const rates = await listEffectiveProviderModelRates(
-				resolveFleetAuthorityDb(context.env),
-				{
-					provider: input.provider,
-					deploymentScope: input.rateScope,
-					occurredAt: estimatedAt,
-				},
-			);
-			const priced = estimateLaneUsage(input, rates);
+	if (input.usage && input.provider) {
+		const estimatedAt = new Date().toISOString();
+		const priced = await priceLaneTelemetryUsage(context, {
+			organizationId: owner.organizationId,
+			telemetry: input,
+			executors: [input.executor],
+			occurredAt: input.finishedAt ?? estimatedAt,
+		});
+		if (priced.costUsd !== null) {
 			telemetry.estimatedCostUsd = priced.costUsd;
 			telemetry.rateVersionId = priced.rateVersionId;
 			telemetry.rateVersionIds = priced.rateVersionIds;
 			telemetry.estimatedAt = estimatedAt;
-		} catch {
-			/* A missing rate authority leaves cost unknown. */
 		}
 	}
 	if (!input.finishedAt || !telemetry.finalMessage) return telemetry;
@@ -116,7 +254,10 @@ export async function enrichLaneTelemetry(
 
 /** Tier each request, never a cumulative session; cached and reasoning counts are subsets. */
 export function estimateLaneUsage(
-	input: z.output<typeof LaneTelemetryInputSchema>,
+	input: Pick<
+		z.output<typeof LaneTelemetryInputSchema>,
+		"model" | "usage" | "usageSamples"
+	>,
 	rates: Awaited<ReturnType<typeof listEffectiveProviderModelRates>>,
 ) {
 	const unknown = {
@@ -124,8 +265,19 @@ export function estimateLaneUsage(
 		rateVersionId: null,
 		rateVersionIds: [] as string[],
 	};
-	const samples = input.usageSamples;
-	if (!input.usage || !samples?.length) return unknown;
+	if (!input.usage) return unknown;
+	let samples = input.usageSamples;
+	if (!samples?.length) {
+		if (!input.model) return unknown;
+		const modelRates = rates.filter((r) => r.modelId === input.model);
+		if (
+			modelRates.length !== 1 ||
+			modelRates[0]!.inputTokenMin !== 0 ||
+			modelRates[0]!.inputTokenMax !== null
+		)
+			return unknown;
+		samples = [{ model: input.model, ...input.usage, cacheWrite: 0 }];
+	}
 	for (const key of ["input", "cached", "output", "reasoning"] as const) {
 		if (samples.reduce((n, s) => n + s[key], 0) !== input.usage[key])
 			return unknown;

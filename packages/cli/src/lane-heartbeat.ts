@@ -15,6 +15,24 @@ interface LeaseReceipt {
 	attemptId?: string;
 	session?: string;
 	executorKey?: string;
+	costMicros?: number;
+	estimatedCostUsd?: number;
+}
+
+function leaseCostMicros(receipt: LeaseReceipt): number | undefined {
+	if (
+		typeof receipt.costMicros === "number" &&
+		Number.isFinite(receipt.costMicros) &&
+		receipt.costMicros >= 0
+	)
+		return Math.round(receipt.costMicros);
+	if (
+		typeof receipt.estimatedCostUsd === "number" &&
+		Number.isFinite(receipt.estimatedCostUsd) &&
+		receipt.estimatedCostUsd >= 0
+	)
+		return Math.round(receipt.estimatedCostUsd * 1_000_000);
+	return undefined;
 }
 
 const heartbeatTimeoutMs = 45_000;
@@ -115,10 +133,12 @@ export function createLaneHeartbeat(
 			deadlineAt,
 		);
 		const { auth } = connection;
+		const costMicros = leaseCostMicros(receipt);
 		const touch = () =>
 			boardCall(ctx, "work.heartbeat_work_item_attempt", {
 				id,
 				attemptId,
+				...(costMicros === undefined ? {} : { costMicros }),
 			});
 		let result = await touch();
 		if (

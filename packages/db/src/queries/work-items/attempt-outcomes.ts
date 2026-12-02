@@ -94,6 +94,10 @@ export function buildAttemptOutcomeInsert(
 		'rateVersionIds', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "rateVersionIds"], "json")},
 		'costBasis', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "costBasis"])},
 		'usage', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "usage"], "json")},
+		'cachedTokens', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "cachedTokens"], "number")},
+		'reasoningTokens', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "reasoningTokens"], "number")},
+		'cacheWriteTokens', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "cacheWriteTokens"], "number")},
+		'tools', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "tools"], "json")},
 		'subscription', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "subscription"], "json")},
 		'workLabels', ${jsonRead(db, attempts.metadata, ["workLabels"], "json")}`;
 	return db

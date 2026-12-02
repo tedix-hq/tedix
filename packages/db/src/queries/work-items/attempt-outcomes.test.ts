@@ -200,6 +200,17 @@ describe("attempt outcome records", () => {
 					executor: "devin",
 					model: "model-telemetry",
 					reasoningEffort: "low",
+					tools: { read_file: 6, run_command: 2 },
+					usageSamples: [
+						{
+							model: "model-served",
+							input: 1200,
+							cached: 250,
+							output: 340,
+							reasoning: 50,
+							cacheWrite: 120,
+						},
+					],
 				},
 			},
 		});
@@ -241,6 +252,10 @@ describe("attempt outcome records", () => {
 			routing: { executor: "devin" },
 			costBasis: "metered_rate",
 			usage: { input: 1200, cached: 250, output: 340, reasoning: 50 },
+			cachedTokens: 250,
+			reasoningTokens: 50,
+			cacheWriteTokens: 120,
+			tools: { read_file: 6, run_command: 2 },
 			workLabels: {
 				complexity: "hard",
 				risk: "high",
@@ -250,6 +265,11 @@ describe("attempt outcome records", () => {
 		});
 		expect(settled.attempt.metadata.runnerMetrics).toMatchObject({
 			reportedCostUsd: 0.4,
+			usage: { input: 1200, cached: 250, output: 340, reasoning: 50 },
+			cachedTokens: 250,
+			reasoningTokens: 50,
+			cacheWriteTokens: 120,
+			tools: { read_file: 6, run_command: 2 },
 		});
 		sqlite.close();
 	});

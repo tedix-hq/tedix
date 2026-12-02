@@ -19,7 +19,11 @@ import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { organizations } from "../../schema/organizations";
 import { tediApprovalRequests } from "../../schema/approvals";
-import { workInteractions } from "../../schema/work-factory";
+import {
+	workApprovalProposals,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema/work-factory";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 import {
 	workAttemptOutcomes,
@@ -210,7 +214,13 @@ beforeEach(() => {
 	);
 	// Without its foreign keys: this double seeds no organizations row.
 	sqlite.exec(
-		schemaDdl({ foreignKeys: false }, workAttemptOutcomes, workEvidence),
+		schemaDdl(
+			{ foreignKeys: false },
+			workAttemptOutcomes,
+			workEvidence,
+			workApprovalProposals,
+			workInteractionResponses,
+		),
 	);
 	db = createDbQueryClient(createD1Facade(sqlite));
 	seedItemWithEnvelope();
@@ -422,6 +432,45 @@ describe("budget reservation settlement", () => {
 		expect(budgetRow("adm-1")).toMatchObject({
 			state: "consumed",
 			consumed_micros: LIMIT,
+		});
+	});
+
+	it("settles actual spend from priced runnerMetrics or zero costMicros instead of burning the full reservation", async () => {
+		seedAdmission("adm-1", "2026-09-29T13:00:00.000Z");
+		const first = await startAttempt("adm-1", PAST);
+		await settleWorkItemAttempt(db, {
+			orgId: ORG,
+			workItemId: ITEM,
+			attemptId: first.attempt.id,
+			executor: { type: "tedi", id: "worker" },
+			outcome: "failed",
+			metadata: {
+				runnerMetrics: {
+					costBasis: "metered_rate",
+					estimatedCostUsd: 0.325,
+				},
+			},
+			settledAt: NOW,
+		});
+		expect(budgetRow("adm-1")).toMatchObject({
+			state: "consumed",
+			consumed_micros: 325_000,
+		});
+
+		seedAdmission("adm-2", "2026-09-29T14:00:00.000Z");
+		const second = await startAttempt("adm-2", "2026-09-29T12:10:00.000Z");
+		await settleWorkItemAttempt(db, {
+			orgId: ORG,
+			workItemId: ITEM,
+			attemptId: second.attempt.id,
+			executor: { type: "tedi", id: "worker" },
+			outcome: "succeeded",
+			costMicros: 0,
+			settledAt: "2026-09-29T12:20:00.000Z",
+		});
+		expect(budgetRow("adm-2")).toMatchObject({
+			state: "released",
+			consumed_micros: null,
 		});
 	});
 });

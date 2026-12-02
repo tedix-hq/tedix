@@ -835,7 +835,7 @@ function fixture({
 					!control.finalMessage.includes("TEDIX_LANE_RESULT")
 						? `${control.finalMessage}\nTEDIX_LANE_RESULT ${JSON.stringify(completed)}`
 						: control.finalMessage,
-				tools: {},
+				tools: { read_file: 3, edit_file: 1 },
 				usage: { input: 100, cached: 40, output: 30, reasoning: 10 },
 				shas: [],
 				workItems: [],
@@ -16708,24 +16708,39 @@ describe("watching and steering a run", () => {
 	it("runs to its result against a server that has no step tool", async () => {
 		const f = fixture();
 		f.items.splice(1);
+		f.deps.observe = async () => ({
+			session: { telemetry: { estimatedCostUsd: 0.275 } },
+			changed: true,
+		});
+		// The real launcher sends its final observation before it returns.
+		const launch = f.deps.launch!;
+		f.deps.launch = async (args, deps) => {
+			const code = await launch(args, deps);
+			await deps?.report?.({ state: "done" }, options.scope);
+			return code;
+		};
+		// Dependencies are read when a dispatcher starts.
+		const dispatcher = f.restart();
 		f.control.stepReplies = [
 			new RunStepsUnavailableError(
 				"Native Work callable work.append_work_attempt_steps is absent or ambiguous",
 			),
 		];
-		await f.dispatcher.tick();
+		await dispatcher.tick();
 		await until(() => f.releases.length === 1);
 		f.releases[0]!();
-		await f.dispatcher.drain();
+		await dispatcher.drain();
 		expect(f.control.stepCalls).toHaveLength(1);
 		const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
 		expect(log.match(/"event":"run-steps-unavailable"/g)).toHaveLength(1);
 		const settle = f.events.find((event) => event.verb === "settle")!;
 		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("succeeded");
 		expect(settle.input?.metadata).toMatchObject({
+			runnerCostMicros: 275_000,
 			runnerTelemetry: {
 				model: "test-model",
-				usage: { input: 100, output: 30 },
+				tools: { read_file: 3, edit_file: 1 },
+				usage: { input: 100, cached: 40, output: 30, reasoning: 10 },
 			},
 		});
 	});

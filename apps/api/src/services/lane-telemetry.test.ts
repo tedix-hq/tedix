@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
+import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { appendRunnerPolicyRevision } from "@tedix/db/queries/runner-policy";
+import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
 import { estimateLaneUsage } from "./lane-telemetry";
 import { attemptRunnerMetrics } from "./attempt-runner-metrics";
 import type { BaseContext } from "../rpc/orpc";
@@ -107,5 +111,177 @@ describe("lane list-price estimates", () => {
 		])
 			expect(estimateLaneUsage(observed, rates).costUsd).toBeNull();
 		expect(estimateLaneUsage(input, [...rates, rates[0]!]).costUsd).toBeNull();
+	});
+
+	it("prices runner settlement from org attemptPricing and governed platform rates while preserving tool and token subsets", async () => {
+		const { db, engine, close } = await createPGliteFacade();
+		try {
+			await engine.exec(`
+				CREATE TABLE organizations (id text PRIMARY KEY);
+				INSERT INTO organizations VALUES ('org-priced'), ('org-platform');
+				CREATE TABLE provider_model_rate_versions (
+					id text PRIMARY KEY,
+					provider text NOT NULL,
+					model_id text NOT NULL,
+					deployment_scope text NOT NULL,
+					input_token_min integer NOT NULL DEFAULT 0,
+					input_token_max integer,
+					effective_from text NOT NULL,
+					input_microusd_per_million bigint NOT NULL,
+					output_microusd_per_million bigint NOT NULL,
+					cache_read_microusd_per_million bigint NOT NULL,
+					cache_write_microusd_per_million bigint NOT NULL,
+					currency text NOT NULL,
+					evidence_uri text NOT NULL,
+					evidence_digest text NOT NULL,
+					verified_at text NOT NULL,
+					published_at text NOT NULL,
+					published_by text NOT NULL,
+					change_reason text NOT NULL,
+					supersedes_rate_version_id text
+				);
+			`);
+			for (const migration of [
+				"20261130122302_runner_policy",
+				"20261130220451_runner-policy-reason",
+			])
+				await engine.exec(
+					readFileSync(
+						new URL(
+							`../../../../packages/db/drizzle-pg/${migration}/migration.sql`,
+							import.meta.url,
+						),
+						"utf8",
+					),
+				);
+			const baseRate = {
+				provider: "openai",
+				modelId: "fictional-model",
+				effectiveFrom: "2026-10-01T00:00:00.000Z",
+				cacheReadMicrousdPerMillion: 100_000,
+				cacheWriteMicrousdPerMillion: 2_500_000,
+				outputMicrousdPerMillion: 10_000_000,
+				currency: "USD" as const,
+				evidenceUri: "https://example.invalid/rates",
+				evidenceDigest: "sha256:0123456789abcdef",
+				verifiedAt: "2026-09-01T00:00:00.000Z",
+				publishedAt: "2026-09-01T00:00:00.000Z",
+				publishedBy: "test",
+				changeReason: "fixture",
+			};
+			await publishProviderModelRate(db, {
+				...baseRate,
+				id: "rate-org-scope",
+				deploymentScope: "org-negotiated-scope",
+				inputMicrousdPerMillion: 1_000_000,
+			});
+			await publishProviderModelRate(db, {
+				...baseRate,
+				id: "rate-platform",
+				deploymentScope: "platform",
+				inputMicrousdPerMillion: 2_000_000,
+			});
+			await appendRunnerPolicyRevision(db, {
+				organizationId: "org-priced",
+				expectedRevision: 0,
+				updatedAt: "2026-11-01T00:00:00.000Z",
+				updatedBy: "owner",
+				policy: {
+					runners: ["codex"],
+					routing: {
+						version: 1,
+						nearLimitPercent: 10,
+						signalMaxAgeMs: 300_000,
+						attemptPricing: {
+							"codex/openai": {
+								basis: "metered_rate",
+								rateScope: "org-negotiated-scope",
+							},
+						},
+						rules: [
+							{ name: "default", tags: [], sizes: [], risks: [], routes: [] },
+						],
+					},
+				},
+			});
+			const context = {
+				db,
+				env: {
+					CORE_STORE: "postgres",
+					TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+				},
+			} as unknown as BaseContext;
+			const runnerTelemetry = {
+				executor: "codex",
+				model: "fictional-model",
+				provider: "openai",
+				reasoningEffort: "high",
+				brief: "",
+				finalMessage: "",
+				startedAt: "2026-11-15T10:00:00.000Z",
+				finishedAt: "2026-11-15T10:05:00.000Z",
+				heartbeatAt: "2026-11-15T10:05:00.000Z",
+				outcome: "succeeded",
+				tools: { read_file: 4, edit_file: 2 },
+				usage: { input: 200, cached: 80, output: 20, reasoning: 5 },
+				usageSamples: [
+					{
+						model: "fictional-model",
+						input: 200,
+						cached: 80,
+						output: 20,
+						reasoning: 5,
+						cacheWrite: 20,
+					},
+				],
+				shas: [],
+				workItems: [],
+				corrections: [],
+				source: "wrapper",
+			};
+
+			const orgScoped = await attemptRunnerMetrics(
+				context,
+				null,
+				{ runnerTelemetry },
+				"org-priced",
+			);
+			expect(orgScoped).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["rate-org-scope"],
+				tokensIn: 200,
+				tokensOut: 20,
+				cachedTokens: 80,
+				reasoningTokens: 5,
+				cacheWriteTokens: 20,
+				tools: { read_file: 4, edit_file: 2 },
+			});
+			// 100 uncached * $1/M + 80 cached * $0.10/M + 20 cacheWrite * $2.50/M + 20 output * $10/M = 358 microUSD
+			expect(orgScoped.estimatedCostUsd).toBe(0.000358);
+
+			const platformFallback = await attemptRunnerMetrics(
+				context,
+				null,
+				{
+					runnerTelemetry: {
+						...runnerTelemetry,
+						usageSamples: undefined,
+					},
+				},
+				"org-platform",
+			);
+			expect(platformFallback).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["rate-platform"],
+				cachedTokens: 80,
+				reasoningTokens: 5,
+				cacheWriteTokens: 0,
+				tools: { read_file: 4, edit_file: 2 },
+			});
+			// 120 uncached * $2/M + 80 cached * $0.10/M + 20 output * $10/M = 448 microUSD
+			expect(platformFallback.estimatedCostUsd).toBe(0.000448);
+		} finally {
+			await close();
+		}
 	});
 });

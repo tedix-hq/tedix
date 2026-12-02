@@ -44,27 +44,30 @@ export async function publishProviderModelRate(
 		coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`;
 	const is = coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`;
 	// Raw: a FROM-less conditional INSERT ... SELECT ... WHERE NOT EXISTS; Drizzle cannot build it.
+	// Postgres cannot infer a type for a bare NULL parameter; cast both.
+	const tokenMaxParam = sql`CAST(${tokenMax} AS bigint)`;
+	const priorParam = sql`CAST(${prior} AS text)`;
 	const result = await db.run(sql`INSERT INTO provider_model_rate_versions (
   id, provider, model_id, deployment_scope, input_token_min, input_token_max, effective_from,
   input_microusd_per_million, output_microusd_per_million, cache_read_microusd_per_million, cache_write_microusd_per_million,
   currency, evidence_uri, evidence_digest, verified_at, published_at, published_by, change_reason, supersedes_rate_version_id
- ) SELECT ${input.id}, ${input.provider}, ${input.modelId}, ${input.deploymentScope}, ${tokenMin}, ${tokenMax}, ${from},
+ ) SELECT ${input.id}, ${input.provider}, ${input.modelId}, ${input.deploymentScope}, ${tokenMin}, ${tokenMaxParam}, ${from},
  ${input.inputMicrousdPerMillion}, ${input.outputMicrousdPerMillion}, ${input.cacheReadMicrousdPerMillion}, ${input.cacheWriteMicrousdPerMillion},
- ${input.currency}, ${input.evidenceUri}, ${input.evidenceDigest}, ${verified}, ${published}, ${input.publishedBy}, ${input.changeReason}, ${prior}
+ ${input.currency}, ${input.evidenceUri}, ${input.evidenceDigest}, ${verified}, ${published}, ${input.publishedBy}, ${input.changeReason}, ${priorParam}
  WHERE ${verified} <= ${published}
  AND NOT EXISTS (
    SELECT 1 FROM provider_model_rate_versions AS existing
    WHERE existing.provider = ${input.provider} AND existing.model_id = ${input.modelId} AND existing.deployment_scope = ${input.deploymentScope}
-    AND (existing.id ${isNot} ${prior})
+    AND (existing.id ${isNot} ${priorParam})
     AND (existing.input_token_max IS NULL OR existing.input_token_max > ${tokenMin})
-    AND (${tokenMax} IS NULL OR existing.input_token_min < ${tokenMax})
+    AND (${tokenMaxParam} IS NULL OR existing.input_token_min < ${tokenMaxParam})
     AND NOT EXISTS (SELECT 1 FROM provider_model_rate_versions AS correction WHERE correction.supersedes_rate_version_id = existing.id AND correction.effective_from <= ${from})
   ) AND (
-  (${prior} IS NULL AND ${from} > ${published}) OR (${prior} IS NOT NULL AND EXISTS (
+  (${priorParam} IS NULL AND ${from} > ${published}) OR (${priorParam} IS NOT NULL AND EXISTS (
    SELECT 1 FROM provider_model_rate_versions AS original
-   WHERE original.id = ${prior} AND original.provider = ${input.provider} AND original.model_id = ${input.modelId}
+   WHERE original.id = ${priorParam} AND original.provider = ${input.provider} AND original.model_id = ${input.modelId}
     AND original.deployment_scope = ${input.deploymentScope} AND original.input_token_min = ${tokenMin}
-    AND (original.input_token_max ${is} ${tokenMax})
+    AND (original.input_token_max ${is} ${tokenMaxParam})
     AND (original.effective_from = ${from}
       OR (${from} > ${published} AND ${from} > original.effective_from))
     AND NOT EXISTS (SELECT 1 FROM provider_model_rate_versions AS correction WHERE correction.supersedes_rate_version_id = original.id)
@@ -272,10 +275,17 @@ export async function listEffectiveProviderModelRates(
 	db: DbQueryClient,
 	input: {
 		provider: string;
-		deploymentScope: string;
+		deploymentScope?: string | null;
 		occurredAt: string;
 	},
 ) {
+	const scope = input.deploymentScope?.trim();
+	if (
+		input.deploymentScope !== undefined &&
+		input.deploymentScope !== null &&
+		!scope
+	)
+		return [];
 	const providerModelRateVersions = coreTable(
 		db,
 		schemaProviderModelRateVersions,
@@ -286,7 +296,9 @@ export async function listEffectiveProviderModelRates(
 		.where(
 			and(
 				eq(providerModelRateVersions.provider, input.provider),
-				eq(providerModelRateVersions.deploymentScope, input.deploymentScope),
+				scope
+					? eq(providerModelRateVersions.deploymentScope, scope)
+					: undefined,
 				lte(providerModelRateVersions.effectiveFrom, input.occurredAt),
 				sql`NOT EXISTS (SELECT 1 FROM provider_model_rate_versions AS correction WHERE correction.supersedes_rate_version_id = ${providerModelRateVersions.id} AND correction.effective_from <= ${input.occurredAt})`,
 			),

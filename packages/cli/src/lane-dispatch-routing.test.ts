@@ -437,12 +437,23 @@ it("does not fall back outside the OpenCode menu when no difficulty matches", as
 	).toBe("preparation");
 });
 
-it("allows configured IDs in the organization runner menu and keeps commands on the machine", () => {
+it("allows configured IDs and attemptPricing in the organization runner policy while keeping commands on the machine", () => {
 	const { budgetFiles: _budgetFiles, ...routing } = testRoutingPolicy;
 	const runners = ["local-review" as const];
-	expect(
-		organizationRunnerPolicySchema.parse({ routing, runners }).runners,
-	).toEqual(runners);
+	const attemptPricing = {
+		codex: { basis: "metered_rate" as const, rateScope: "org-openai-scope" },
+		"claude-code": {
+			basis: "subscription_share" as const,
+			monthlyPriceUsd: 200,
+			windowMinutes: 300,
+		},
+	};
+	const parsed = organizationRunnerPolicySchema.parse({
+		routing: { ...routing, attemptPricing },
+		runners,
+	});
+	expect(parsed.runners).toEqual(runners);
+	expect(parsed.routing.attemptPricing).toEqual(attemptPricing);
 	expect(
 		organizationRunnerPolicySchema.safeParse({
 			routing: {
@@ -530,6 +541,12 @@ it("caches the organization policy in lane-routing.json and stamps its revision 
 							version: 1,
 							nearLimitPercent: 10,
 							signalMaxAgeMs: 300_000,
+							attemptPricing: {
+								codex: {
+									basis: "metered_rate",
+									rateScope: "org-codex-rates",
+								},
+							},
 							rules: [
 								{
 									name: "default",
@@ -549,8 +566,15 @@ it("caches the organization policy in lane-routing.json and stamps its revision 
 	await dispatcher.drain();
 	const cached = JSON.parse(
 		readFileSync(join(f.dir, "lane-routing.json"), "utf8"),
-	) as { rules: { routes: { executor: string }[] }[] };
+	) as {
+		attemptPricing?: Record<string, unknown>;
+		rules: { routes: { executor: string }[] }[];
+	};
 	expect(cached.rules[0]!.routes[0]!.executor).toBe("codex");
+	expect(cached.attemptPricing).toEqual({
+		codex: { basis: "metered_rate", rateScope: "org-codex-rates" },
+	});
+	expect(f.control.launches[0]).toContain("org-codex-rates");
 	expect(JSON.parse(readFileSync(f.receiptPath, "utf8"))).toMatchObject({
 		routing: { executor: "codex", policyRevision: 7 },
 	});

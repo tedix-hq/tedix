@@ -317,7 +317,7 @@ const routingPolicyFields = z.strictObject({
 		)
 		.min(1),
 	budgetFiles: z.partialRecord(executorSchema, z.array(z.string())),
-	/** Machine-local billing terms, keyed by executor or executor/provider instance. */
+	/** Billing terms for runner attempts, keyed by executor or executor/provider instance. */
 	attemptPricing: z
 		.record(
 			z.string().min(1).max(200),
@@ -525,6 +525,21 @@ export const routingPolicySchema = routingPolicyFields.superRefine(
 	validateRoutingPolicy,
 );
 export type RoutingPolicy = z.infer<typeof routingPolicySchema>;
+export type AttemptPricing = NonNullable<
+	RoutingPolicy["attemptPricing"]
+>[string];
+
+export function resolveAttemptPricing(
+	policy: Pick<RoutingPolicy, "attemptPricing"> | null | undefined,
+	executor: string | null | undefined,
+	provider?: string | null,
+): AttemptPricing | undefined {
+	if (!policy?.attemptPricing || !executor) return undefined;
+	return (
+		(provider ? policy.attemptPricing[`${executor}/${provider}`] : undefined) ??
+		policy.attemptPricing[executor]
+	);
+}
 
 export const runnerExecutorSchema = z.union([
 	executorSchema,
@@ -536,7 +551,6 @@ export const organizationRunnerPolicySchema = z.strictObject({
 		.omit({
 			budgetFiles: true,
 			executorDefinitions: true,
-			attemptPricing: true,
 		})
 		.superRefine(validateRoutingPolicy),
 	runners: z

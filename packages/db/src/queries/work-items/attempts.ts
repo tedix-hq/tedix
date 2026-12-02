@@ -257,16 +257,16 @@ function budgetSettlementValues(
 	},
 ) {
 	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
-	const committed =
-		p.committedMicros === undefined || p.committedMicros === null
-			? sql`COALESCE(${workBudgetReservations.consumedMicros}, 0)`
-			: sql`${Math.max(0, Math.trunc(p.committedMicros))}`;
 	const fallback = p.fullOnUnknown
 		? sql`${workBudgetReservations.amountMicros}`
 		: sql`0`;
+	const committed =
+		p.committedMicros === undefined || p.committedMicros === null
+			? sql`CASE WHEN ${workBudgetReservations.consumedMicros} IS NOT NULL THEN ${workBudgetReservations.consumedMicros} ELSE ${fallback} END`
+			: sql`${Math.max(0, Math.trunc(p.committedMicros))}`;
 	// `work_budget_reservation_update_guard` rejects consumption above the
 	// reserved amount; spend beyond the reservation is capped, not refused.
-	const finalMicros = sql`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(CASE WHEN ${committed} > 0 THEN ${committed} ELSE ${fallback} END, ${workBudgetReservations.amountMicros})`;
+	const finalMicros = sql`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(${committed}, ${workBudgetReservations.amountMicros})`;
 	return {
 		state: sql<
 			"consumed" | "released"
@@ -1425,24 +1425,96 @@ export async function settleWorkItemAttempt(
 					eq(workAttempts.workItemId, params.workItemId),
 				),
 			);
-		const suppliedMetrics = settlementMetadata.runnerMetrics;
+		const suppliedMetrics =
+			settlementMetadata.runnerMetrics &&
+			typeof settlementMetadata.runnerMetrics === "object" &&
+			!Array.isArray(settlementMetadata.runnerMetrics)
+				? settlementMetadata.runnerMetrics
+				: {};
+		const rawTelemetry =
+			settlementMetadata.runnerTelemetry &&
+			typeof settlementMetadata.runnerTelemetry === "object" &&
+			!Array.isArray(settlementMetadata.runnerTelemetry)
+				? settlementMetadata.runnerTelemetry
+				: {};
+		const resolvedUsage =
+			suppliedMetrics.usage ??
+			settlementMetadata.usage ??
+			rawTelemetry.usage ??
+			null;
+		const usageRecord =
+			resolvedUsage &&
+			typeof resolvedUsage === "object" &&
+			!Array.isArray(resolvedUsage)
+				? resolvedUsage
+				: null;
+		const sampleCacheWrite = Array.isArray(rawTelemetry.usageSamples)
+			? rawTelemetry.usageSamples.reduce<number>(
+					(sum, sample) =>
+						sum +
+						(sample &&
+						typeof sample === "object" &&
+						!Array.isArray(sample) &&
+						typeof sample.cacheWrite === "number" &&
+						Number.isFinite(sample.cacheWrite) &&
+						sample.cacheWrite >= 0
+							? Math.trunc(sample.cacheWrite)
+							: 0),
+					0,
+				)
+			: null;
+		const resolvedTools =
+			suppliedMetrics.tools &&
+			typeof suppliedMetrics.tools === "object" &&
+			!Array.isArray(suppliedMetrics.tools)
+				? suppliedMetrics.tools
+				: rawTelemetry.tools &&
+					  typeof rawTelemetry.tools === "object" &&
+					  !Array.isArray(rawTelemetry.tools)
+					? rawTelemetry.tools
+					: null;
 		settlementMetadata.runnerMetrics = {
 			harness: null,
 			tool: prior.executorType,
 			modelId: null,
 			modelVersion: null,
 			effort: null,
-			usage: settlementMetadata.usage ?? null,
-			tokensIn: null,
-			tokensOut: null,
 			estimatedCostUsd: null,
 			costBasis: "unknown",
 			changes: null,
-			...(suppliedMetrics &&
-			typeof suppliedMetrics === "object" &&
-			!Array.isArray(suppliedMetrics)
-				? suppliedMetrics
-				: {}),
+			...suppliedMetrics,
+			usage: resolvedUsage,
+			tokensIn:
+				typeof suppliedMetrics.tokensIn === "number"
+					? suppliedMetrics.tokensIn
+					: typeof usageRecord?.input === "number"
+						? usageRecord.input
+						: null,
+			tokensOut:
+				typeof suppliedMetrics.tokensOut === "number"
+					? suppliedMetrics.tokensOut
+					: typeof usageRecord?.output === "number"
+						? usageRecord.output
+						: null,
+			cachedTokens:
+				typeof suppliedMetrics.cachedTokens === "number"
+					? suppliedMetrics.cachedTokens
+					: typeof usageRecord?.cached === "number"
+						? usageRecord.cached
+						: null,
+			reasoningTokens:
+				typeof suppliedMetrics.reasoningTokens === "number"
+					? suppliedMetrics.reasoningTokens
+					: typeof usageRecord?.reasoning === "number"
+						? usageRecord.reasoning
+						: null,
+			cacheWriteTokens:
+				typeof suppliedMetrics.cacheWriteTokens === "number"
+					? suppliedMetrics.cacheWriteTokens
+					: typeof usageRecord?.cacheWrite === "number"
+						? usageRecord.cacheWrite
+						: (sampleCacheWrite ?? (usageRecord ? 0 : null)),
+			tools: resolvedTools,
 			executorType: prior.executorType,
 			executorId: prior.executorId,
 			firstAdmittedAt: history!.firstAdmittedAt,
@@ -1452,6 +1524,20 @@ export async function settleWorkItemAttempt(
 				Date.parse(settledAt) - Date.parse(history!.firstAdmittedAt),
 			),
 		};
+		const estimatedCostUsd = settlementMetadata.runnerMetrics.estimatedCostUsd;
+		const runnerCostMicros = settlementMetadata.runnerCostMicros;
+		const resolvedCostMicros =
+			params.costMicros !== undefined && params.costMicros !== null
+				? Math.max(0, Math.round(params.costMicros))
+				: typeof estimatedCostUsd === "number" &&
+					  Number.isFinite(estimatedCostUsd) &&
+					  estimatedCostUsd >= 0
+					? Math.round(estimatedCostUsd * 1_000_000)
+					: typeof runnerCostMicros === "number" &&
+						  Number.isFinite(runnerCostMicros) &&
+						  runnerCostMicros >= 0
+						? Math.round(runnerCostMicros)
+						: undefined;
 		if (params.costMicros !== undefined && params.costMicros !== null) {
 			settlementMetadata.runnerMetrics.reportedCostUsd =
 				params.costMicros / 1_000_000;
@@ -1748,7 +1834,7 @@ export async function settleWorkItemAttempt(
 			.update(workBudgetReservations)
 			.set({
 				...budgetSettlementValues(db, {
-					committedMicros: params.costMicros,
+					committedMicros: resolvedCostMicros,
 					fullOnUnknown:
 						params.outcome === "succeeded" ||
 						params.outcome === "landed_unverified" ||
@@ -1838,7 +1924,7 @@ export async function settleWorkItemAttempt(
 				runtimeState,
 				outcome: params.outcome,
 				finishedAt: settledAt,
-				costMicros: params.costMicros,
+				costMicros: resolvedCostMicros,
 			}),
 		]);
 		const settledRows = results[0] as Awaited<typeof settleMutation>;

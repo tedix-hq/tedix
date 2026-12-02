@@ -1493,6 +1493,7 @@ interface Receipt {
 	failure?: RunnerFailure;
 	note?: string;
 	telemetry?: LaneObservation;
+	estimatedCostUsd?: number;
 	pricing?: ReturnType<typeof attemptPricing>;
 	quotaBefore?: BudgetSnapshot;
 	quotaStartedAt?: number;
@@ -1862,6 +1863,51 @@ const SETTLEMENT_OUTCOMES = new Set<string>([
 
 function isSettlementOutcome(outcome: string | undefined): outcome is string {
 	return typeof outcome === "string" && SETTLEMENT_OUTCOMES.has(outcome);
+}
+
+function boundedTelemetryTools(
+	tools: Record<string, number> | undefined,
+): Record<string, number> {
+	if (!tools) return {};
+	return Object.fromEntries(
+		Object.entries(tools)
+			.filter(
+				([name, count]) =>
+					name.length > 0 && Number.isFinite(count) && count >= 0,
+			)
+			.map(([name, count]) => [name.slice(0, 200), Math.trunc(count)] as const)
+			.sort(([a, ca], [b, cb]) => cb - ca || a.localeCompare(b))
+			.slice(0, 200),
+	);
+}
+
+function receiptCostMicros(receipt: Receipt): number | undefined {
+	if (
+		typeof receipt.estimatedCostUsd === "number" &&
+		Number.isFinite(receipt.estimatedCostUsd) &&
+		receipt.estimatedCostUsd >= 0
+	)
+		return Math.round(receipt.estimatedCostUsd * 1_000_000);
+	const sub = receipt.subscriptionUsage;
+	if (sub && sub.after > sub.before) {
+		const usd =
+			((sub.after - sub.before) / 100) *
+			sub.monthlyPriceUsd *
+			(sub.windowMinutes / (30 * 24 * 60));
+		if (Number.isFinite(usd) && usd >= 0) return Math.round(usd * 1_000_000);
+	}
+	const rate = receipt.limits?.usdPerMillionTokens;
+	const tokens = receipt.limitState?.tokens;
+	if (
+		typeof rate === "number" &&
+		Number.isFinite(rate) &&
+		rate > 0 &&
+		typeof tokens === "number" &&
+		Number.isFinite(tokens) &&
+		tokens > 0
+	)
+		return Math.round((tokens / 1_000_000) * rate * 1_000_000);
+	return undefined;
 }
 
 const UNDECLARED_INCOMPLETE_PATTERN =
@@ -7194,9 +7240,10 @@ export class LaneDispatcher {
 	}
 
 	/**
-	 * A saved organization policy keeps the machine-local executor definitions,
-	 * budget files and pricing terms. An inherited policy applies only without
-	 * an explicit routing file.
+	 * A saved organization policy supplies shared routing and pricing while
+	 * keeping machine-local executor definitions, budget files and local
+	 * pricing overrides. An inherited policy applies only without an explicit
+	 * routing file.
 	 */
 	private mergeOrganizationRouting(
 		local: Pick<
@@ -7206,11 +7253,16 @@ export class LaneDispatcher {
 	): RoutingPolicy {
 		const routing = this.organizationPolicy?.policy.routing;
 		if (!routing) return local as RoutingPolicy;
+		const attemptPricing = this.options.routingConfig
+			? routing.attemptPricing || local.attemptPricing
+				? { ...routing.attemptPricing, ...local.attemptPricing }
+				: undefined
+			: routing.attemptPricing;
 		return {
 			...routing,
 			executorDefinitions: local.executorDefinitions,
 			budgetFiles: local.budgetFiles ?? {},
-			attemptPricing: local.attemptPricing,
+			...(attemptPricing ? { attemptPricing } : {}),
 			tedi: this.options.tedi ?? routing.tedi,
 		};
 	}
@@ -8436,6 +8488,9 @@ export class LaneDispatcher {
 						quotaStartedAt: adopted.quotaStartedAt,
 						inheritedProviderSession: adopted.inheritedProviderSession,
 						subscriptionUsage: adopted.subscriptionUsage,
+						...(adopted.estimatedCostUsd !== undefined
+							? { estimatedCostUsd: adopted.estimatedCostUsd }
+							: {}),
 						...(adopted.telemetry ? { telemetry: adopted.telemetry } : {}),
 						...(adopted.nativeActivity
 							? { nativeActivity: adopted.nativeActivity }
@@ -9571,8 +9626,14 @@ export class LaneDispatcher {
 			};
 			adoptedLease?.();
 			adoptedLease = undefined;
+			const activeLeaseReceipt = this.leaseIdentity(receipt);
+			const syncLeaseCost = () => {
+				const costMicros = receiptCostMicros(receipt);
+				if (costMicros === undefined) delete activeLeaseReceipt.costMicros;
+				else activeLeaseReceipt.costMicros = costMicros;
+			};
 			lease = this.watchLease(
-				{ receipt: this.leaseIdentity(receipt), expiry: leaseExpiry },
+				{ receipt: activeLeaseReceipt, expiry: leaseExpiry },
 				(event) => {
 					if (event.kind === "lost") stopExpiredChild();
 					else if (event.kind === "log") {
@@ -10164,6 +10225,7 @@ ${message.body}`,
 						limitState: receipt.limitState,
 						onLimitState: (state) => {
 							receipt.limitState = state;
+							syncLeaseCost();
 							this.save(path, receipt);
 						},
 						canStart: canStartTurn,
@@ -10257,7 +10319,25 @@ ${message.body}`,
 								: undefined,
 						report: (input, scope) =>
 							this.queue(
-								() => this.deps.observe(input, scope),
+								() =>
+									this.deps.observe(input, scope).then((observed) => {
+										const costUsd =
+											isRecord(observed) &&
+											isRecord(observed.session) &&
+											isRecord(observed.session.telemetry)
+												? observed.session.telemetry.estimatedCostUsd
+												: undefined;
+										if (
+											typeof costUsd === "number" &&
+											Number.isFinite(costUsd) &&
+											costUsd >= 0
+										) {
+											receipt.estimatedCostUsd = costUsd;
+											syncLeaseCost();
+											this.save(path, receipt);
+										}
+										return observed;
+									}),
 								input.state !== "working",
 							).catch((error) => {
 								if (input.state !== "working") {
@@ -10664,6 +10744,7 @@ ${message.body}`,
 					finishedAt,
 					policy.signalMaxAgeMs,
 				);
+				syncLeaseCost();
 				this.save(path, receipt);
 			}
 			// A provider sign-in or model-route rejection pauses the executor
@@ -11908,8 +11989,22 @@ ${message.body}`,
 			},
 		).stop;
 	}
-	private leaseIdentity({ itemId, attemptId, session, executorKey }: Receipt) {
-		return { itemId, attemptId, session, executorKey };
+	private leaseIdentity(receipt: Receipt): {
+		itemId: string;
+		attemptId?: string;
+		session?: string;
+		executorKey?: string;
+		costMicros?: number;
+	} {
+		const { itemId, attemptId, session, executorKey } = receipt;
+		const costMicros = receiptCostMicros(receipt);
+		return {
+			itemId,
+			attemptId,
+			session,
+			executorKey,
+			...(costMicros === undefined ? {} : { costMicros }),
+		};
 	}
 	private async findVerificationEvidence(
 		receipt: Receipt,
@@ -12100,7 +12195,7 @@ ${message.body}`,
 		if (receipt.pendingCommitProof !== undefined) {
 			this.save(path, receipt);
 			try {
-				await this.renewLease(receipt);
+				await this.renewLease(this.leaseIdentity(receipt));
 			} catch (error) {
 				this.log("proof-heartbeat-retained", receipt.itemId, String(error));
 				return;
@@ -12503,6 +12598,7 @@ ${message.body}`,
 		// outcome still settles. A refused closeout is retried once without it;
 		// the dedicated completion path keeps the owner review guarded.
 		let sentComplete = complete;
+		const runnerCostMicros = receiptCostMicros(receipt);
 		const settleArgs = () => [
 			"work",
 			"settle",
@@ -12541,13 +12637,14 @@ ${message.body}`,
 					...(receipt.subscriptionUsage
 						? { runnerSubscription: receipt.subscriptionUsage }
 						: {}),
+					...(runnerCostMicros === undefined ? {} : { runnerCostMicros }),
 					runnerTelemetry: receipt.telemetry
 						? {
 								...receipt.telemetry,
 								brief: "",
 								finalMessage: "",
 								corrections: [],
-								tools: {},
+								tools: boundedTelemetryTools(receipt.telemetry.tools),
 								shas: [],
 								workItems: [],
 							}
@@ -13246,7 +13343,7 @@ ${message.body}`,
 				this.save(path, receipt);
 			}
 			if (receipt.pendingCommitProof === undefined)
-				await this.renewLease(receipt);
+				await this.renewLease(this.leaseIdentity(receipt));
 			await this.settle(receipt);
 			this.scheduleCleanup(receipt);
 		} else {

@@ -3807,6 +3807,11 @@ test("dispatcher renews the same Attempt in-process during a shared gateway cool
 	);
 	await expect(renew(receipt)).resolves.toEqual(expiry);
 	expect(fixture.sources).toHaveLength(3);
+	Object.assign(receipt, { estimatedCostUsd: 0.125 });
+	await expect(renew(receipt)).resolves.toEqual(expiry);
+	expect(fixture.sources.at(-1)).toBe(
+		`work.heartbeat_work_item_attempt(${JSON.stringify({ id: ITEM, attemptId: ATTEMPT, costMicros: 125_000 })})`,
+	);
 });
 
 describe("native Work bootstrap cache", () => {

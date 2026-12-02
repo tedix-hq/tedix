@@ -3,29 +3,68 @@ import {
 	RunnerSubscriptionUsageSchema,
 } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { listEffectiveProviderModelRates } from "@tedix/db/queries/billing/provider-model-rates";
 import type { VerifiedExternalAgent } from "../rpc/routers/work-items-principal";
 import type { BaseContext } from "../rpc/orpc";
-import { resolveFleetAuthorityDb } from "../lib/fleet-authority";
-import { estimateLaneUsage } from "./lane-telemetry";
+import {
+	priceLaneTelemetryUsage,
+	resolveOrganizationAttemptPricing,
+} from "./lane-telemetry";
 
 export async function attemptRunnerMetrics(
 	context: BaseContext,
 	session: VerifiedExternalAgent | null,
 	metadata: Record<string, JsonValue>,
+	organizationId: string | null | undefined = context.organizationId,
 ): Promise<Record<string, JsonValue>> {
 	const parsed = LaneTelemetryInputSchema.safeParse(metadata.runnerTelemetry);
 	const telemetry = parsed.success ? parsed.data : null;
+	const rawTelemetry = record(metadata.runnerTelemetry);
 	const routing = record(metadata.routing);
 	const usage =
 		telemetry?.usage ??
-		LaneTelemetryInputSchema.shape.usage.safeParse(metadata.usage).data ??
+		LaneTelemetryInputSchema.shape.usage.safeParse(
+			metadata.usage ?? rawTelemetry.usage,
+		).data ??
 		null;
-	const subscription =
-		metadata.runnerCostBasis === "subscription_share"
-			? RunnerSubscriptionUsageSchema.safeParse(metadata.runnerSubscription)
-					.data
+	const tools =
+		telemetry?.tools ??
+		LaneTelemetryInputSchema.shape.tools.safeParse(rawTelemetry.tools).data ??
+		null;
+	const cacheWriteTokens = telemetry?.usageSamples?.length
+		? telemetry.usageSamples.reduce((sum, sample) => sum + sample.cacheWrite, 0)
+		: usage
+			? 0
+			: null;
+	const modelId =
+		telemetry?.model ??
+		text(routing.model) ??
+		session?.modelId ??
+		text(routing.configuredModel);
+	const provider = telemetry?.provider ?? text(routing.modelProvider) ?? null;
+	const executors = [
+		text(routing.executor),
+		telemetry?.executor,
+		session?.harness,
+	];
+	const subscriptionCandidate = RunnerSubscriptionUsageSchema.safeParse(
+		metadata.runnerSubscription,
+	).data;
+	let costBasisHint =
+		metadata.runnerCostBasis === "subscription_share" ||
+		metadata.runnerCostBasis === "metered_rate"
+			? metadata.runnerCostBasis
 			: undefined;
+	if (!costBasisHint && subscriptionCandidate && provider) {
+		const orgPricing = await resolveOrganizationAttemptPricing(
+			context,
+			organizationId,
+			executors,
+			provider,
+		);
+		costBasisHint = orgPricing?.basis;
+	}
+	const subscription =
+		costBasisHint === "subscription_share" ? subscriptionCandidate : undefined;
 	let estimatedCostUsd: number | null = null;
 	let rateVersionIds: string[] = [];
 	let costBasis: "subscription_share" | "metered_rate" | "unknown" = "unknown";
@@ -36,38 +75,33 @@ export async function attemptRunnerMetrics(
 			monthlyPriceUsd *
 			(windowMinutes / (30 * 24 * 60));
 		costBasis = "subscription_share";
-	} else if (
-		metadata.runnerCostBasis !== "subscription_share" &&
-		telemetry?.usage &&
-		telemetry.provider &&
-		telemetry.rateScope
-	) {
-		try {
-			const rates = await listEffectiveProviderModelRates(
-				resolveFleetAuthorityDb(context.env),
-				{
-					provider: telemetry.provider,
-					deploymentScope: telemetry.rateScope,
-					occurredAt: telemetry.finishedAt ?? new Date().toISOString(),
-				},
-			);
-			const priced = estimateLaneUsage(telemetry, rates);
-			estimatedCostUsd = priced.costUsd;
-			rateVersionIds = priced.rateVersionIds;
-			if (estimatedCostUsd !== null) costBasis = "metered_rate";
-		} catch {
-			// Missing rate authority must not prevent settlement or invent zero spend.
-		}
+	} else if (costBasisHint !== "subscription_share" && usage && provider) {
+		const priced = await priceLaneTelemetryUsage(context, {
+			organizationId,
+			telemetry: {
+				model: modelId,
+				provider,
+				usage,
+				usageSamples: telemetry?.usageSamples,
+				rateScope:
+					telemetry?.rateScope ?? text(rawTelemetry.rateScope) ?? undefined,
+			},
+			executors,
+			occurredAt:
+				telemetry?.finishedAt ??
+				text(rawTelemetry.finishedAt) ??
+				new Date().toISOString(),
+			costBasisHint,
+		});
+		estimatedCostUsd = priced.costUsd;
+		rateVersionIds = priced.rateVersionIds;
+		if (estimatedCostUsd !== null) costBasis = "metered_rate";
 	}
 	return {
 		harness: session?.harness ?? telemetry?.executor ?? null,
 		tool:
 			text(routing.executor) ?? telemetry?.executor ?? session?.harness ?? null,
-		modelId:
-			telemetry?.model ??
-			text(routing.model) ??
-			session?.modelId ??
-			text(routing.configuredModel),
+		modelId,
 		effort: telemetry?.reasoningEffort ?? text(routing.effort),
 		modelVersion:
 			(telemetry?.model ?? text(routing.model) ?? session?.modelId) ===
@@ -77,6 +111,10 @@ export async function attemptRunnerMetrics(
 		usage,
 		tokensIn: usage?.input ?? null,
 		tokensOut: usage?.output ?? null,
+		cachedTokens: usage?.cached ?? null,
+		reasoningTokens: usage?.reasoning ?? null,
+		cacheWriteTokens,
+		tools,
 		costBasis,
 		estimatedCostUsd,
 		rateVersionIds,

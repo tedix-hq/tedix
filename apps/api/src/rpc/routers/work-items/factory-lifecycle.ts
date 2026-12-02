@@ -1533,15 +1533,30 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 			});
 			const { attemptRunnerMetrics } =
 				await import("../../../services/attempt-runner-metrics");
+			const runnerMetrics = await attemptRunnerMetrics(
+				context,
+				external,
+				mergedMetadata,
+				workItem.orgId,
+			);
 			const metadata = {
 				...receiptMetadata,
 				feedSentence,
-				runnerMetrics: await attemptRunnerMetrics(
-					context,
-					external,
-					mergedMetadata,
-				),
+				runnerMetrics,
 			};
+			const estimatedUsd = runnerMetrics.estimatedCostUsd;
+			const runnerCostMicros = mergedMetadata.runnerCostMicros;
+			const resolvedCostMicros =
+				input.costMicros ??
+				(typeof estimatedUsd === "number" &&
+				Number.isFinite(estimatedUsd) &&
+				estimatedUsd >= 0
+					? Math.round(estimatedUsd * 1_000_000)
+					: typeof runnerCostMicros === "number" &&
+						  Number.isFinite(runnerCostMicros) &&
+						  runnerCostMicros >= 0
+						? Math.round(runnerCostMicros)
+						: undefined);
 			const settledAt = new Date().toISOString();
 			const settled = await settleWorkItemAttempt(context.db, {
 				orgId: workItem.orgId,
@@ -1559,7 +1574,7 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 					: toJsonRecord(metadata),
 				repositoryLifecycle: input.repositoryLifecycle,
 				completion,
-				costMicros: input.costMicros,
+				costMicros: resolvedCostMicros,
 				settledAt,
 			});
 			const { notifyAgentRunEnded } =
