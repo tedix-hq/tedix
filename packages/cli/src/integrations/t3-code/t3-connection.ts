@@ -23,6 +23,7 @@ const shellThreadSchema = z.object({
 	latestRunId: runId.nullable(),
 	worktreePath: z.string().nullable(),
 	providerInstanceId: z.string(),
+	runtimeMode: z.string().optional(),
 	modelSelection: z.object({ model: z.string() }),
 	pendingRuntimeRequest: z
 		.object({ blocking: z.boolean().optional() })

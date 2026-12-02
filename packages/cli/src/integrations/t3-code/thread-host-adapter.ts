@@ -545,7 +545,9 @@ export async function createT3LaneThread(
 				projectId: project.id,
 				title: title.slice(0, 80),
 				modelSelection: selected,
-				runtimeMode: "auto",
+				// Nobody answers an approval prompt in a runner thread; the Attempt's
+				// admission is the permission boundary.
+				runtimeMode: "full-access",
 				interactionMode: "default",
 				workspaceStrategy: {
 					type: "existing_worktree",
@@ -565,6 +567,21 @@ export async function createT3LaneThread(
 	)
 		throw new Error(
 			"T3 thread does not match the selected worktree, provider and model",
+		);
+	// A thread launched before runner threads ran with full access keeps its
+	// old mode, and would stop on the first approval prompt.
+	const mode = connection.thread(threadId)?.runtimeMode;
+	if (resume && mode && mode !== "full-access")
+		await t3Rpc(
+			endpoint,
+			"orchestration.dispatchCommand",
+			{
+				type: "thread.runtime-mode.set",
+				commandId: randomUUID(),
+				threadId,
+				runtimeMode: "full-access",
+			},
+			"write",
 		);
 	return {
 		thread: { id: threadId, cliVersion: compatibility },
