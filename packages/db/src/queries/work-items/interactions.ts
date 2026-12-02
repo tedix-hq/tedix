@@ -99,6 +99,8 @@ import {
 	type WorkInteractionTargetType,
 } from "../../schema/work-factory";
 import { prefixedColumns } from "../../utils/select";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
+import type { InteractionSnapshot } from "../durable-sqlite/organization-interaction-rpc";
 import { policyPacks as d1PolicyPacks } from "../../schema/control-plane";
 import {
 	COORDINATION_TTL_DEFAULT_HOURS,
@@ -873,6 +875,8 @@ export async function reconcileWorkInteractionConditions(
 
 export interface RespondWorkInteractionParams {
 	id: string;
+	/** Internal owner-store mirror; never accepted from a public input. */
+	resolutionFence?: string;
 	orgId: string;
 	interactionId: string;
 	expectedVersion: number;
@@ -1065,7 +1069,7 @@ export async function respondToWorkInteraction(
 					await import("../connection-access-requests")
 				).buildConnectionAccessGrantStatements(db, request, p.id, p.responder)
 			: undefined;
-	const resolutionFence = crypto.randomUUID();
+	const resolutionFence = p.resolutionFence ?? crypto.randomUUID();
 	const resolvedVersion = p.expectedVersion + 1;
 	const responseInsert = db
 		.insert(workInteractionResponses)
@@ -2352,6 +2356,117 @@ export async function restoreExpiredWorkInteraction(
 		.onConflictDoNothing()
 		.returning({ id: workInteractions.id });
 	return restored ?? null;
+}
+
+/** A single shared-store snapshot, including children, for owner-store adoption. */
+export async function readWorkInteractionSnapshot(
+	db: DbQueryClient,
+	orgId: string,
+	interactionId: string,
+): Promise<InteractionSnapshot> {
+	const requests = coreTable(db, d1WorkInteractions);
+	const responses = coreTable(db, d1WorkInteractionResponses);
+	const deliveries = coreTable(db, d1WorkInteractionDeliveries);
+	const [parents, children, receipts] = await db.batch([
+		db
+			.select(interactionColumns(db))
+			.from(requests)
+			.where(and(eq(requests.orgId, orgId), eq(requests.id, interactionId)))
+			.limit(1),
+		db
+			.select()
+			.from(responses)
+			.where(
+				and(
+					eq(responses.orgId, orgId),
+					eq(responses.interactionId, interactionId),
+				),
+			)
+			.orderBy(responses.resolvedRequestVersion)
+			.limit(101),
+		db
+			.select()
+			.from(deliveries)
+			.where(
+				and(
+					eq(deliveries.orgId, orgId),
+					eq(deliveries.interactionId, interactionId),
+				),
+			)
+			.limit(101),
+	]);
+	const interaction = parents[0];
+	if (!interaction)
+		throw new WorkControlError("NOT_FOUND", "Interaction not found");
+	if (children.length > 100 || receipts.length > 100)
+		throw new WorkControlError(
+			"CONFLICT",
+			"Interaction history exceeds pilot limit",
+		);
+	return {
+		interaction,
+		children: children.map((response) => ({
+			response,
+			delivery:
+				receipts.find((receipt) => receipt.responseId === response.id) ?? null,
+		})),
+	};
+}
+
+/** Reuses the response insert's version/actor guards and all shared read projections. */
+export async function mirrorCoordinationResponse(
+	db: DbQueryClient,
+	orgId: string,
+	response: WorkInteractionResponse,
+) {
+	if (
+		response.orgId !== orgId ||
+		response.responderType !== "user" ||
+		response.responseKind !== "coordination_update" ||
+		stableStringify(response.metadata) !== stableStringify({ delivery: "none" })
+	)
+		throw new WorkControlError(
+			"INVALID_TRANSITION",
+			"Invalid pilot response mirror",
+		);
+	const responses = coreTable(db, d1WorkInteractionResponses);
+	const [prior] = await db
+		.select()
+		.from(responses)
+		.where(and(eq(responses.orgId, orgId), eq(responses.id, response.id)))
+		.limit(1);
+	if (prior) {
+		if (stableStringify(prior) !== stableStringify(response))
+			throw new WorkControlError(
+				"CONFLICT",
+				"Response ID was already used for a different update",
+			);
+	} else {
+		await respondToWorkInteraction(db, {
+			id: response.id,
+			orgId,
+			interactionId: response.interactionId,
+			expectedVersion: response.resolvedRequestVersion - 1,
+			resolutionFence: response.resolutionFence,
+			responder: { type: "user", id: response.responderId },
+			responseKind: "coordination_update",
+			body: response.body,
+			resolvesRequest: response.resolvesRequest,
+			metadata: response.metadata,
+			now: response.respondedAt,
+		});
+	}
+	// The response may have committed before a lost delivery-write reply.
+	await db
+		.insert(coreTable(db, d1WorkInteractionDeliveries))
+		.values({
+			orgId,
+			interactionId: response.interactionId,
+			responseId: response.id,
+			deliveredAt: response.respondedAt,
+			updatedAt: response.respondedAt,
+		})
+		.onConflictDoNothing();
 }
 
 export async function getWorkInteraction(

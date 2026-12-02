@@ -63,6 +63,10 @@ import {
 	type WorkspaceRecoveryPhase,
 } from "./workspace-recovery-drill";
 import { personChatsName, type PersonChatsOwner } from "./person-chats";
+import type {
+	CoordinationResponse,
+	OrganizationInteractionRuntime,
+} from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { AgentRunReport } from "./run-report";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 
@@ -110,8 +114,39 @@ function organizationLog(
 
 export class InternalEntrypoint
 	extends WorkerEntrypoint<WorkspaceEnv>
-	implements OrganizationLogRuntime, OrganizationAuditRuntime
+	implements
+		OrganizationLogRuntime,
+		OrganizationAuditRuntime,
+		OrganizationInteractionRuntime
 {
+	#interactionStore(orgId: string) {
+		const bindings = this.env as WorkspaceEnv & {
+			ORGANIZATION_INTERACTIONS?: DurableObjectNamespace;
+			ORGANIZATION_INTERACTION_PILOT?: string;
+		};
+		if (
+			!bindings.ORGANIZATION_INTERACTIONS ||
+			bindings.ORGANIZATION_INTERACTION_PILOT !== orgId
+		)
+			throw new Error("Organization interaction pilot is unavailable");
+		return durableObjectStubByName(
+			bindings.ORGANIZATION_INTERACTIONS,
+			bindings,
+			`org:${orgId}`,
+		) as unknown as {
+			pilotRead: OrganizationInteractionRuntime["organizationInteractionRead"];
+			pilotRespond: OrganizationInteractionRuntime["organizationInteractionRespond"];
+		};
+	}
+
+	organizationInteractionRead(orgId: string, interactionId: string) {
+		return this.#interactionStore(orgId).pilotRead(orgId, interactionId);
+	}
+
+	organizationInteractionRespond(orgId: string, input: CoordinationResponse) {
+		return this.#interactionStore(orgId).pilotRespond(orgId, input);
+	}
+
 	/** Internal service binding only; the operator supplies every provider inventory page. */
 	sweepOwnSchemaVersions(objectIds: string[]) {
 		return sweepWorkspaceSchemaVersions(this.env, objectIds);

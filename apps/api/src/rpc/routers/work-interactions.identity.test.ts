@@ -35,6 +35,11 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
+import type { OrganizationInteractionRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
+import {
+	readWorkInteractionSnapshot,
+	respondToWorkInteraction,
+} from "@tedix/db/queries/work-items/interactions";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
@@ -42,6 +47,7 @@ const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
 function fixture(
 	publish?: (request: Request) => Promise<Response>,
 	strictInteractions = false,
+	pilot?: OrganizationInteractionRuntime,
 ) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
@@ -139,6 +145,12 @@ function fixture(
 					ENVIRONMENT: "test",
 					DB: facade,
 					...(publish ? { MCP_SERVICE: { fetch: publish } } : {}),
+					...(pilot
+						? {
+								ORGANIZATION_INTERACTION_PILOT: ORG_ID,
+								WORKSPACE_RUNTIME: pilot,
+							}
+						: {}),
 				} as CloudflareEnv,
 				headers: new Headers(),
 				organizationId: ORG_ID,
@@ -828,6 +840,85 @@ describe("Work interaction canonical actor projections", () => {
 		const readback = await owner.get({ requestId: request.id });
 		expect(readback.responses.data).toContainEqual(saved.response);
 	});
+	it("routes plain pilot updates and history through the organization store after participant checks", async () => {
+		const respond: OrganizationInteractionRuntime["organizationInteractionRespond"] =
+			vi.fn(async (orgId, input) => {
+				const db = createDbClient(createD1Facade(sqlite));
+				const response = await respondToWorkInteraction(db, {
+					...input,
+					orgId,
+					expectedVersion: input.expectedVersion,
+					responder: { type: "user", id: input.responderId },
+					responseKind: "coordination_update",
+					metadata: { delivery: "none" },
+				});
+				const snapshot = await readWorkInteractionSnapshot(
+					db,
+					orgId,
+					input.interactionId,
+				);
+				return { request: snapshot.interaction, response, replayed: false };
+			});
+		const read: OrganizationInteractionRuntime["organizationInteractionRead"] =
+			vi.fn(async (orgId, id) => {
+				const snapshot = await readWorkInteractionSnapshot(
+					createDbClient(createD1Facade(sqlite)),
+					orgId,
+					id,
+				);
+				return {
+					...snapshot,
+					children: snapshot.children.map((child) => ({
+						...child,
+						response: {
+							...child.response,
+							body: "History served by organization store",
+						},
+					})),
+				};
+			});
+		const { owner, target, other, sqlite } = fixture(undefined, true, {
+			organizationInteractionRead: read,
+			organizationInteractionRespond: respond,
+		});
+		const request = await owner.create({
+			kind: "coordination",
+			subject: "Progress",
+			prompt: "Record progress",
+			workItemId: WORK_ITEM_ID,
+			requestedFrom: { type: "user", id: "target-id" },
+		});
+		const input = {
+			requestId: request.id,
+			expectedRequestVersion: 1,
+			responseId: "00000000-0000-4000-8000-000000000099",
+			responseKind: "coordination_update" as const,
+			body: "Ready",
+			resolvesRequest: false,
+			metadata: { delivery: "none" },
+		};
+		await expect(other.respond(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(respond).not.toHaveBeenCalled();
+		await expect(
+			target.respond({ ...input, responseId: undefined }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect((await target.respond(input)).response.id).toBe(input.responseId);
+		expect(respond).toHaveBeenCalledWith(
+			ORG_ID,
+			expect.objectContaining({
+				id: input.responseId,
+				responderId: "target-id",
+				expectedVersion: 1,
+			}),
+		);
+		expect(
+			(await target.get({ requestId: request.id })).responses.data[0]?.body,
+		).toBe("History served by organization store");
+		expect(read).toHaveBeenCalledWith(ORG_ID, request.id);
+	});
+
 	it("publishes saved answers only, suppressing coordination and denied writes", async () => {
 		const events: unknown[] = [];
 		const { owner, target, other, sqlite } = fixture(async (request) => {

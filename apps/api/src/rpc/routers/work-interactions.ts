@@ -1,5 +1,9 @@
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import {
+	organizationInteractionPilot,
+	organizationInteractionPilotEnabled,
+} from "../../services/organization-interactions";
+import {
 	claimDelegatedApproval,
 	preferredApprovalDelegate,
 	preferredVerificationDelegate,
@@ -850,6 +854,67 @@ const respondProcedure = writeOs.respond.handler(async ({ input, context }) => {
 		};
 	}
 	try {
+		const pilotCandidate = organizationInteractionPilotEnabled(
+			context.env,
+			orgId,
+		)
+			? await getWorkInteraction(context.db, {
+					orgId,
+					interactionId: input.requestId,
+				})
+			: null;
+		const pilot =
+			pilotCandidate &&
+			organizationInteractionPilot(context.env, pilotCandidate);
+		const plainUpdate =
+			responder.type === "user" &&
+			input.responseKind === "coordination_update" &&
+			input.metadata.delivery === "none" &&
+			Object.keys(input.metadata).length === 1 &&
+			!input.artifactRef &&
+			!input.artifactVersion &&
+			!input.artifactDigest &&
+			!input.reviewedChangesThrough &&
+			!approvingUserId;
+		if (pilot && plainUpdate) {
+			if (pilotCandidate.targetId !== responder.id)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Responder is not the request target",
+				);
+			if (!input.responseId)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"The organization-store pilot requires a responseId; reuse it when retrying the same update",
+				);
+			const result = await pilot
+				.organizationInteractionRespond(orgId, {
+					id: input.responseId,
+					interactionId: input.requestId,
+					expectedVersion: input.expectedRequestVersion,
+					responderId: responder.id,
+					body: input.body,
+					resolvesRequest: input.resolvesRequest,
+					now: new Date().toISOString(),
+				})
+				.catch((error: unknown) => {
+					if (
+						error instanceof Error &&
+						/version check|already used|history exceeds/.test(error.message)
+					)
+						throw createError(ErrorCodes.CONFLICT, error.message);
+					throw error;
+				});
+			return {
+				request: requestOutput(result.request),
+				response: responseOutput(result.response),
+			};
+		}
+		if (input.responseId)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"responseId is supported only for plain organization-store coordination updates with delivery none",
+			);
 		let initialRequest = input.resolvesRequest
 			? await getWorkInteraction(context.db, {
 					orgId,
@@ -1318,7 +1383,7 @@ function storedGate(value: unknown): AgentReplyDeliveryGateResult | null {
 export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 	const orgId = requireOrgId(context);
 	try {
-		const request = await getWorkInteraction(context.db, {
+		let request = await getWorkInteraction(context.db, {
 			orgId,
 			interactionId: input.requestId,
 		});
@@ -1348,26 +1413,55 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 				"Work interaction audit detail",
 			);
 		}
+		const pilot = organizationInteractionPilot(context.env, request);
+		const snapshot = pilot
+			? await pilot.organizationInteractionRead(orgId, request.id)
+			: null;
+		if (snapshot) request = snapshot.interaction;
 		const [rows, latestDraft, attention, deliveries, presentations] =
 			await Promise.all([
-				listWorkInteractionResponses(context.db, {
-					orgId,
-					interactionId: request.id,
-					limit: input.responseLimit + 1,
-					afterRespondedAt: input.responseCursor?.at,
-					afterId: input.responseCursor?.id,
-				}),
+				snapshot
+					? Promise.resolve(
+							snapshot.children
+								.map((child) => child.response)
+								.filter(
+									(row) =>
+										!input.responseCursor ||
+										row.respondedAt > input.responseCursor.at ||
+										(row.respondedAt === input.responseCursor.at &&
+											row.id > input.responseCursor.id),
+								)
+								.sort(
+									(a, b) =>
+										a.respondedAt.localeCompare(b.respondedAt) ||
+										a.id.localeCompare(b.id),
+								)
+								.slice(0, input.responseLimit + 1),
+						)
+					: listWorkInteractionResponses(context.db, {
+							orgId,
+							interactionId: request.id,
+							limit: input.responseLimit + 1,
+							afterRespondedAt: input.responseCursor?.at,
+							afterId: input.responseCursor?.id,
+						}),
 				getLatestReplyDraft(context.db, { orgId, interactionId: request.id }),
 				getWorkInteractionAttention(context.db, {
 					orgId,
 					interactionId: request.id,
 				}),
-				request.status === "resolved"
-					? listWorkInteractionDeliveries(context.db, {
-							orgId,
-							interactionId: request.id,
-						})
-					: Promise.resolve([]),
+				snapshot
+					? Promise.resolve(
+							snapshot.children.flatMap((child) =>
+								child.delivery ? [child.delivery] : [],
+							),
+						)
+					: request.status === "resolved"
+						? listWorkInteractionDeliveries(context.db, {
+								orgId,
+								interactionId: request.id,
+							})
+						: Promise.resolve([]),
 				listDecisionCardPresentations(context.db, {
 					orgId,
 					personId: actor.type === "user" ? actor.id : null,

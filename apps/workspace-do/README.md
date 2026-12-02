@@ -328,3 +328,28 @@ Tedix Work evidence. Only after every live object reports version 1 or later
 may the version-zero repair code be deleted. An incomplete inventory, a failed
 object or a local test does not establish that condition. Future table changes
 must advance the WorkspaceDO version and supply the corresponding migration.
+
+## Organization interaction pilot
+
+The internal service routes plain coordination updates to one organization's
+SQLite store when both API and workspace runtime set
+`ORGANIZATION_INTERACTION_PILOT` to that organization. Install the
+`ORGANIZATION_INTERACTIONS` binding to `OrganizationInteractionStore` and its
+SQLite class migration before enabling the selector. Production configuration
+and deployment belong to the private ops release.
+
+The pilot covers user-targeted coordination requests with empty request metadata
+(including the API's null `blockerRouting` and `internalRouting` markers).
+Send `coordination_update` with `metadata: { delivery: "none" }`, no artifact,
+and a client-generated `responseId`. Retry with the same ID and payload.
+Other updates retain their existing shared-store path; they cannot use this key.
+Authenticated detail reads use the organization store for this request family.
+
+The first operation restores the request and its response/delivery history from
+a consistent shared snapshot, bounded to 100 responses. A local response CAS
+records a pending mirror, then publishes through the shared response version
+and membership guards before returning success. The next operation recovers an
+interrupted mirror. Shared cancellation, expiry, or another response wins if it
+advances the shared version first; unpublished local responses are discarded.
+Shared inbox and organization views therefore retain the same response rows.
+Reads reconcile shared lifecycle changes before returning local history.

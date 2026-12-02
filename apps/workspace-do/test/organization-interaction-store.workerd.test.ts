@@ -3,6 +3,25 @@ import type { WorkInteraction } from "@tedix/db/schema/work-factory";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
+import { createDbQueryClient } from "@tedix/db/query-client";
+import { tableDdl } from "@tedix/db/test/schema-ddl";
+import { organizationMembers } from "@tedix/db/schema/organization-members";
+import { tedis } from "@tedix/db/schema/tedis";
+import { workItems } from "@tedix/db/schema/work-items";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "@tedix/db/schema/external-agent-identity";
+import {
+	workInteractions,
+	workInteractionResponses,
+	workInteractionDeliveries,
+	workInteractionReplyDrafts,
+} from "@tedix/db/schema/work-factory";
+import {
+	readWorkInteractionSnapshot,
+	cancelWorkInteraction,
+} from "@tedix/db/queries/work-items/interactions";
 
 const now = "2026-12-01T12:00:00.000Z";
 const orgId = "interaction-pilot";
@@ -36,12 +55,17 @@ const interaction = {
 
 type StoreMethods = Pick<
 	OrganizationInteractionStore,
-	"readInteraction" | "listInteractionIndex" | "restoreInteraction" | "respond"
+	| "readInteraction"
+	| "listInteractionIndex"
+	| "restoreInteraction"
+	| "respond"
+	| "pilotRead"
+	| "pilotRespond"
 >;
 type StoreStub = {
 	[Method in keyof StoreMethods]: (
 		...args: Parameters<StoreMethods[Method]>
-	) => Promise<ReturnType<StoreMethods[Method]>>;
+	) => Promise<Awaited<ReturnType<StoreMethods[Method]>>>;
 };
 
 function store(owner: string) {
@@ -239,4 +263,162 @@ test("commits one response and delivery, replays it, and restores exact tenant h
 		(object) => object.listInteractionIndex(orgId, "", 1),
 		"organization mismatch",
 	);
+});
+
+test("adopts shared history, mirrors the local CAS, recovers interrupted mirrors and reconciles cancellation", async () => {
+	for (const table of [
+		workItems,
+		workInteractions,
+		workInteractionResponses,
+		workInteractionDeliveries,
+		workInteractionReplyDrafts,
+		organizationMembers,
+		tedis,
+		externalAgentPrincipals,
+		externalAgentSessions,
+	]) {
+		for (const ddl of tableDdl(table, { foreignKeys: false }))
+			await env.DB.prepare(ddl).run();
+	}
+	const guards = JSON.parse(
+		(env as unknown as { INTERACTION_TEST_TRIGGERS: string })
+			.INTERACTION_TEST_TRIGGERS,
+	) as string[];
+	for (const guard of guards) await env.DB.prepare(guard).run();
+	const db = createDbQueryClient(env.DB);
+	await db.insert(organizationMembers).values({
+		id: "respondent-membership",
+		organizationId: orgId,
+		userId: "respondent",
+		descopeUserId: "respondent-sub",
+		email: "respondent@example.test",
+		role: "member",
+		status: "active",
+	});
+	await db.insert(workInteractions).values([
+		{ ...interaction, id: "live-request", projectId: null },
+		{ ...interaction, id: "cancel-race", projectId: null },
+		{ ...interaction, id: "closing", projectId: null },
+	]);
+	const owner = store(orgId);
+	const input = {
+		id: "live-response",
+		interactionId: "live-request",
+		expectedVersion: 1,
+		responderId: "respondent",
+		body: "Ready",
+		resolvesRequest: false,
+		now,
+	};
+	const [saved, replay] = await Promise.all([
+		owner.pilotRespond(orgId, input),
+		owner.pilotRespond(orgId, input),
+	]);
+	expect([saved.replayed, replay.replayed].sort()).toEqual([false, true]);
+	expect(saved.response).toEqual(replay.response);
+	expect(await owner.pilotRead(orgId, input.interactionId)).toEqual(
+		await readWorkInteractionSnapshot(db, orgId, input.interactionId),
+	);
+	await runInDurableObject(owner, async (instance) => {
+		await expect(
+			(instance as unknown as StoreMethods).pilotRespond(orgId, {
+				...input,
+				body: "Changed",
+			}),
+		).rejects.toThrow("already used");
+		await expect(
+			(instance as unknown as StoreMethods).pilotRespond(orgId, {
+				...input,
+				id: "stale",
+			}),
+		).rejects.toThrow("version check");
+	});
+
+	// Crash after local commit, before publication. The next read finishes the mirror.
+	await runInDurableObject(owner, (instance, state) => {
+		(instance as unknown as StoreMethods).respond(orgId, {
+			...input,
+			id: "pending",
+			expectedVersion: 2,
+		});
+		state.storage.sql.exec(
+			"INSERT INTO pending_mirrors VALUES (?, ?)",
+			input.interactionId,
+			"pending",
+		);
+	});
+	const recovered = await owner.pilotRead(orgId, input.interactionId);
+	expect(recovered.interaction.version).toBe(3);
+	expect(recovered.children.map((child) => child.response.id)).toEqual([
+		"live-response",
+		"pending",
+	]);
+	expect(recovered).toEqual(
+		await readWorkInteractionSnapshot(db, orgId, input.interactionId),
+	);
+	await cancelWorkInteraction(db, {
+		orgId,
+		interactionId: input.interactionId,
+		expectedVersion: 3,
+		actor: { type: "user", id: "respondent" },
+		now,
+	});
+	expect(
+		(await owner.pilotRead(orgId, input.interactionId)).interaction,
+	).toMatchObject({
+		status: "cancelled",
+		version: 4,
+	});
+
+	// A shared cancellation wins before the pending local response is mirrored.
+	await owner.pilotRead(orgId, "cancel-race");
+	await runInDurableObject(owner, (instance, state) => {
+		(instance as unknown as StoreMethods).respond(orgId, {
+			...input,
+			id: "loser",
+			interactionId: "cancel-race",
+		});
+		state.storage.sql.exec(
+			"INSERT INTO pending_mirrors VALUES ('cancel-race', 'loser')",
+		);
+	});
+	await cancelWorkInteraction(db, {
+		orgId,
+		interactionId: "cancel-race",
+		expectedVersion: 1,
+		actor: { type: "user", id: "respondent" },
+		now,
+	});
+	expect(await owner.pilotRead(orgId, "cancel-race")).toMatchObject({
+		interaction: { status: "cancelled", version: 2 },
+		children: [],
+	});
+	const closing = {
+		...input,
+		id: "closed-response",
+		interactionId: "closing",
+		resolvesRequest: true,
+	};
+	const closed = await owner.pilotRespond(orgId, closing);
+	expect(closed.request).toMatchObject({ status: "resolved", version: 2 });
+	expect((await owner.pilotRespond(orgId, closing)).response).toEqual(
+		closed.response,
+	);
+	// Crash after publication: history remains readable if the author later leaves.
+	await runInDurableObject(owner, (_instance, state) => {
+		state.storage.sql.exec(
+			"INSERT INTO pending_mirrors VALUES ('closing', 'closed-response')",
+		);
+	});
+	await env.DB.prepare(
+		"UPDATE organization_members SET status='deactivated'",
+	).run();
+	expect(
+		(await owner.pilotRead(orgId, "closing")).children[0]?.response,
+	).toEqual(closed.response);
+	await runInDurableObject(store(otherOrg), async (instance) => {
+		await expect(
+			(instance as unknown as StoreMethods).pilotRead(orgId, "live-request"),
+		).rejects.toThrow("organization mismatch");
+	});
 });

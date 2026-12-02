@@ -411,6 +411,12 @@ export const CreateWorkInteractionInputSchema = z
 export const RespondToWorkInteractionInputSchema = z
 	.strictObject({
 		requestId: z.uuid(),
+		responseId: z
+			.uuid()
+			.optional()
+			.describe(
+				"Reuse this ID with the same plain coordination update when retrying the organization-store pilot. Other response families do not support this key.",
+			),
 		expectedRequestVersion: z.number().int().positive(),
 		responseKind: WorkInteractionResponseKindSchema,
 		body: WorkInteractionResponseSchema.shape.body,

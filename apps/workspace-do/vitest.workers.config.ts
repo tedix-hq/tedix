@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vite-plus";
@@ -25,6 +26,22 @@ export default defineConfig({
 				bindings: {
 					DO_JURISDICTION: "",
 					ENVIRONMENT: "test",
+					ORGANIZATION_INTERACTION_PILOT: "interaction-pilot",
+					INTERACTION_TEST_TRIGGERS: JSON.stringify(
+						readFileSync(
+							path.resolve(
+								import.meta.dirname,
+								"../../packages/db/drizzle/20261010144722_auto_reply_resolves_question/migration.sql",
+							),
+							"utf8",
+						)
+							.split("--> statement-breakpoint")
+							.filter((statement) =>
+								/CREATE TRIGGER `work_interaction_response_(insert_guard|apply)`/.test(
+									statement,
+								),
+							),
+					),
 					WORKSPACE_SKILL_COLLABORATION_PILOT:
 						"org_test/skill-collaboration-pilot",
 					CHANGE_RECORD_SIGNING_KEY: signingKey,

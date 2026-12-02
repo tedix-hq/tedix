@@ -7,28 +7,26 @@ import type {
 	WorkInteractionResponse,
 } from "@tedix/db/schema/work-factory";
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
+import {
+	createCoreStore,
+	type CoreStoreEnv,
+} from "@tedix/db/core-store/client";
+import {
+	mirrorCoordinationResponse,
+	readWorkInteractionSnapshot,
+} from "@tedix/db/queries/work-items/interactions";
+import {
+	isCoordinationPilotRequest,
+	type InteractionSnapshot,
+	type CoordinationResponse,
+} from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
+import type { DbQueryClient } from "@tedix/db/query-client";
+import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
 
-type StoreEnv = {
+type StoreEnv = CoreStoreEnv & {
 	ORGANIZATION_INTERACTIONS: DurableObjectNamespace;
 	DO_JURISDICTION?: string;
-};
-
-type InteractionSnapshot = {
-	interaction: WorkInteraction;
-	children: {
-		response: WorkInteractionResponse;
-		delivery: WorkInteractionDeliveryRow | null;
-	}[];
-};
-
-type CoordinationResponse = {
-	id: string;
-	interactionId: string;
-	expectedVersion: number;
-	responderId: string;
-	body: string;
-	resolvesRequest: boolean;
-	now: string;
+	ORGANIZATION_INTERACTION_PILOT?: string;
 };
 
 const HISTORY_LIMIT = 100;
@@ -47,6 +45,10 @@ CREATE TABLE IF NOT EXISTS responses (
 	delivery TEXT,
 	UNIQUE (interaction_id, version)
 );
+CREATE TABLE IF NOT EXISTS pending_mirrors (
+	interaction_id TEXT PRIMARY KEY NOT NULL,
+	response_id TEXT NOT NULL
+);
 `;
 
 /**
@@ -55,6 +57,125 @@ CREATE TABLE IF NOT EXISTS responses (
  */
 export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	#initialized = false;
+
+	#requirePilot(orgId: string) {
+		if (this.env.ORGANIZATION_INTERACTION_PILOT !== orgId)
+			throw new Error("Organization interaction pilot is not enabled");
+	}
+
+	async #serialized<T>(operation: () => Promise<T>): Promise<T> {
+		const result = await this.ctx.blockConcurrencyWhile(async () => {
+			try {
+				return { value: await operation() };
+			} catch (error) {
+				return { error };
+			}
+		});
+		// Expected CAS refusals must not break the object's input gate.
+		if ("error" in result) throw result.error;
+		return result.value;
+	}
+
+	/** Serialize adoption, local CAS and mirror recovery across RPC awaits. */
+	pilotRead(orgId: string, interactionId: string) {
+		this.#requirePilot(orgId);
+		return this.#serialized(async () => {
+			const core = createCoreStore(this.env);
+			try {
+				await this.#synchronize(core.db, orgId, interactionId);
+				return this.readInteraction(orgId, interactionId)!;
+			} finally {
+				await core.close();
+			}
+		});
+	}
+
+	pilotRespond(orgId: string, input: CoordinationResponse) {
+		this.#requirePilot(orgId);
+		return this.#serialized(async () => {
+			const core = createCoreStore(this.env);
+			try {
+				await this.#synchronize(core.db, orgId, input.interactionId);
+				const result = this.ctx.storage.transactionSync(() => {
+					const result = this.respond(orgId, input);
+					if (!result.replayed)
+						this.#store(orgId).exec(
+							"INSERT INTO pending_mirrors VALUES (?, ?)",
+							input.interactionId,
+							input.id,
+						);
+					return result;
+				});
+				await this.#synchronize(core.db, orgId, input.interactionId);
+				const current = this.readInteraction(orgId, input.interactionId)!;
+				if (
+					!current.children.some(
+						({ response }) => response.id === result.response.id,
+					)
+				)
+					throw new Error(
+						"Interaction response lost its shared-store version check",
+					);
+				return { ...result, request: current.interaction };
+			} finally {
+				await core.close();
+			}
+		});
+	}
+
+	async #synchronize(db: DbQueryClient, orgId: string, interactionId: string) {
+		const sql = this.#store(orgId);
+		let shared = await readWorkInteractionSnapshot(db, orgId, interactionId);
+		if (!isCoordinationPilotRequest(shared.interaction))
+			throw new Error("Interaction is outside the pilot response scope");
+		const pending = sql
+			.exec<{ response_id: string }>(
+				"SELECT response_id FROM pending_mirrors WHERE interaction_id = ?",
+				interactionId,
+			)
+			.toArray()[0];
+		if (pending) {
+			const response = this.readInteraction(
+				orgId,
+				interactionId,
+			)!.children.find(
+				({ response }) => response.id === pending.response_id,
+			)!.response;
+			try {
+				await mirrorCoordinationResponse(db, orgId, response);
+			} catch (error) {
+				shared = await readWorkInteractionSnapshot(db, orgId, interactionId);
+				// Discard only an unpublished response after a shared winner or a
+				// refused publication. Otherwise keep the pending row for recovery.
+				if (
+					(!(error instanceof WorkControlError) &&
+						shared.interaction.version < response.resolvedRequestVersion) ||
+					shared.children.some((child) => child.response.id === response.id)
+				)
+					throw error;
+			}
+			shared = await readWorkInteractionSnapshot(db, orgId, interactionId);
+		}
+		if (!isCoordinationPilotRequest(shared.interaction))
+			throw new Error("Interaction is outside the pilot response scope");
+		this.ctx.storage.transactionSync(() => {
+			if (
+				stableStringify(this.readInteraction(orgId, interactionId)) !==
+				stableStringify(shared)
+			) {
+				sql.exec(
+					"DELETE FROM responses WHERE interaction_id = ?",
+					interactionId,
+				);
+				sql.exec("DELETE FROM interactions WHERE id = ?", interactionId);
+				this.restoreInteraction(orgId, shared);
+			}
+			sql.exec(
+				"DELETE FROM pending_mirrors WHERE interaction_id = ?",
+				interactionId,
+			);
+		});
+	}
 
 	#store(orgId: string) {
 		const expected = durableObjectIdFromName(
@@ -198,10 +319,8 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 			const request = this.#request(sql, input.interactionId);
 			if (
 				!request ||
-				request.kind !== "coordination" ||
-				request.targetType !== "user" ||
-				request.targetId !== input.responderId ||
-				Object.keys(request.metadata).length !== 0
+				!isCoordinationPilotRequest(request) ||
+				request.targetId !== input.responderId
 			)
 				throw new Error("Interaction is outside the pilot response scope");
 
