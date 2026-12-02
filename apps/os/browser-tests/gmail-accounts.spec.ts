@@ -192,23 +192,22 @@ try {
 				.innerText(),
 			"Only you",
 		);
+		assert.equal(await gmail.locator("[data-account-status]").count(), 2);
+		// The Badge adapter's display: contents wrapper has no layout box.
+		const statusPill = "[data-account-status] > *";
 		const firstStatus = await owner
-			.locator("[data-account-status]")
+			.locator(statusPill)
+			.filter({ hasText: /^Connected$/ })
 			.boundingBox();
 		const secondStatus = await second
-			.locator("[data-account-status]")
+			.locator(statusPill)
+			.filter({ hasText: /^Connected · Limited access$/ })
 			.boundingBox();
-		assert.ok(firstStatus && secondStatus);
+		assert.ok(firstStatus, `${label}: default account status is visible`);
+		assert.ok(secondStatus, `${label}: second account status is visible`);
 		assert.ok(
 			Math.abs(firstStatus.x - secondStatus.x) <= 1,
 			`${label}: account statuses align`,
-		);
-		assert.equal(await gmail.locator("[data-account-status]").count(), 2);
-		assert.equal(
-			await second
-				.getByText("Connected · Limited access", { exact: true })
-				.count(),
-			1,
 		);
 		assert.ok(
 			await second
