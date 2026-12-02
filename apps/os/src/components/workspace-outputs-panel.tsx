@@ -629,10 +629,12 @@ export const WORKSPACE_OUTPUTS_PANEL_ID = "workspace-outputs-panel";
 export function WorkspaceOutputsPanel({
 	expanded,
 	workspaceId,
+	onOfficeEditorCreated,
 	...list
 }: Omit<WorkspaceOutputsListProps, "railed" | "emptyActions"> & {
 	expanded: boolean;
 	workspaceId?: string;
+	onOfficeEditorCreated?: (gadgetId: string) => void;
 }) {
 	const count = list.loading || list.error ? null : list.items.length;
 	const upload = useWorkspaceFileUploads(workspaceId ?? null);
@@ -642,9 +644,10 @@ export function WorkspaceOutputsPanel({
 			workspaceId={workspaceId}
 			onUpload={upload.pick}
 			onCreated={(output) => list.onSelect({ type: "output", id: output.id })}
-			onAppCreated={(gadget) =>
-				list.onSelect({ type: "gadget", id: gadget.id })
-			}
+			onAppCreated={(gadget) => {
+				if (onOfficeEditorCreated) onOfficeEditorCreated(gadget.id);
+				else list.onSelect({ type: "gadget", id: gadget.id });
+			}}
 		/>
 	);
 	return (

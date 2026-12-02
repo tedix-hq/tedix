@@ -304,6 +304,8 @@ export function CanvasWorkpieceTabs({
 	rename?: {
 		workspaceId: string;
 		itemFor: (doc: CanvasWorkpieceSelection) => WorkspaceMenuItem | undefined;
+		newEditorId?: string | null;
+		onNewEditorRenameFinished?: () => void;
 	};
 	onClose: (key: string) => void;
 	/** Close every tab except this one. */
@@ -397,7 +399,14 @@ export function CanvasWorkpieceTabs({
 					const key = canvasDocKey(doc);
 					const tabId = canvasWorkpieceTabId(doc);
 					const renameItem = rename?.itemFor(doc);
-					const renaming = renameItem && renamingKey === key;
+					// Wait for the output binding so auto-rename edits the file title.
+					const renamingNewEditor =
+						doc.type === "gadget" &&
+						doc.id === rename?.newEditorId &&
+						key === selectedKey &&
+						Boolean(renameItem?.outputId);
+					const renaming =
+						renameItem && (renamingKey === key || renamingNewEditor);
 					const mediaKind =
 						doc.type === "output" ? mediaFiles?.get(doc.id) : undefined;
 					const MediaIcon = mediaKind && WORKSPACE_MEDIA_TYPES[mediaKind].icon;
@@ -562,6 +571,8 @@ export function CanvasWorkpieceTabs({
 										item={renameItem}
 										onFinish={(restoreFocus) => {
 											setRenamingKey(null);
+											if (renamingNewEditor)
+												rename.onNewEditorRenameFinished?.();
 											if (restoreFocus) document.getElementById(tabId)?.focus();
 										}}
 									/>

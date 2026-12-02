@@ -698,6 +698,35 @@ try {
 			.getByRole("button", { name: `Actions for ${title} copy`, exact: true })
 			.waitFor({ state: "detached" });
 		await noOverflow(page, label);
+
+		const panel = page.getByRole("complementary", { name: "Workspace files" });
+		await panel.getByRole("button", { name: "New", exact: true }).click();
+		await page.getByRole("menuitem", { name: "Doc", exact: true }).click();
+		const tabs = page.getByRole("tablist", { name: "Open workpieces" });
+		const rename = tabs.getByRole("textbox", { name: "Rename Untitled" });
+		await rename.waitFor();
+		await page.waitForFunction(() => {
+			const field = document.activeElement;
+			return (
+				field instanceof HTMLInputElement &&
+				field.getAttribute("aria-label") === "Rename Untitled" &&
+				field.value === "Untitled" &&
+				field.selectionStart === 0 &&
+				field.selectionEnd === field.value.length
+			);
+		});
+		await rename.fill("Discard this title");
+		await rename.press("Escape");
+		await rename.waitFor({ state: "hidden" });
+		await tabs.getByRole("tab", { name: /^Untitled/ }).waitFor();
+		await tabs.getByRole("button", { name: /^Close Untitled/ }).click();
+		await files.getByRole("button", { name: /^Untitled/ }).click();
+		await tabs.getByRole("tab", { name: /^Untitled/ }).waitFor();
+		assert.equal(
+			await rename.count(),
+			0,
+			"reopening a file leaves its title alone",
+		);
 		await context.close();
 		console.log(`outputs panel ${label}: ok`);
 	}

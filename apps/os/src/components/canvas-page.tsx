@@ -886,6 +886,7 @@ export function CanvasPage({
 	);
 	const [selectedDoc, setSelectedDoc] =
 		useState<CanvasWorkpieceSelection | null>(null);
+	const [newEditorId, setNewEditorId] = useState<string | null>(null);
 	// An unresolvable URL selection, remembered against the workspace it failed
 	// in so that switching workspaces cannot leave a stale notice behind.
 	const [missingWorkpiece, setMissingWorkpiece] = useState<{
@@ -1935,6 +1936,7 @@ export function CanvasPage({
 		doc: CanvasWorkpieceSelection,
 		mode: CanvasWorkpieceMode = "workpiece",
 	) => {
+		setNewEditorId(null);
 		if (pendingCloseRef.current?.key === canvasDocKey(doc))
 			cancelPendingClose();
 		paneRequestKeyRef.current = canvasDocKey(doc);
@@ -2101,6 +2103,12 @@ export function CanvasPage({
 		setTransitionEnabled(true);
 		if (doc.type === "gadget") void selectGadget(doc.id);
 		else selectOutput(doc.id);
+	};
+	const openNewOfficeEditor = (gadgetId: string) => {
+		setTransitionEnabled(true);
+		selectionRequestRef.current += 1;
+		openCanvasDoc({ type: "gadget", id: gadgetId });
+		setNewEditorId(gadgetId);
 	};
 	const openOutputsPanelItemInBackground = (item: CanvasDocSelection) => {
 		const editorId =
@@ -3095,7 +3103,13 @@ export function CanvasPage({
 											outputs={outputs.data?.items ?? []}
 											rename={
 												workspaceId && canAuthorWorkspace
-													? { workspaceId, itemFor: renameItemFor }
+													? {
+															workspaceId,
+															itemFor: renameItemFor,
+															newEditorId,
+															onNewEditorRenameFinished: () =>
+																setNewEditorId(null),
+														}
 													: undefined
 											}
 											selectedKey={
@@ -3136,6 +3150,7 @@ export function CanvasPage({
 										selectedDoc?.type === "repository" ? null : selectedDoc
 									}
 									onSelectGadget={(gadgetId) => void selectGadget(gadgetId)}
+									onOfficeEditorCreated={openNewOfficeEditor}
 									onSelectOutput={selectOutput}
 									onAddSource={() => setAddSourceOpen(true)}
 									onFileGone={(ids) => {
@@ -3391,6 +3406,7 @@ export function CanvasPage({
 							onOpenWork={() => showPane("work")}
 							onOpenAgents={() => showPane("agents")}
 							onSelect={openOutputsPanelItem}
+							onOfficeEditorCreated={openNewOfficeEditor}
 							onOpenInBackground={openOutputsPanelItemInBackground}
 							onOpenAppDraft={(gadgetId) =>
 								openCanvasDoc({ type: "gadget", id: gadgetId }, "edit")

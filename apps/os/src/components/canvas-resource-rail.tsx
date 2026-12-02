@@ -310,6 +310,7 @@ export function CanvasResourceRail({
 	resources,
 	selectedDoc,
 	onSelectGadget,
+	onOfficeEditorCreated = onSelectGadget,
 	onSelectOutput,
 	onAddSource,
 	onFileGone,
@@ -321,6 +322,7 @@ export function CanvasResourceRail({
 	resources: ResourceListQuery<WorkspaceSource>;
 	selectedDoc: CanvasDocSelection | null;
 	onSelectGadget: (gadgetId: string) => void;
+	onOfficeEditorCreated?: (gadgetId: string) => void;
 	onSelectOutput: (outputId: string) => void;
 	/** Opens the workspace's Connections view without opening a document. */
 	onAddSource?: () => void;
@@ -496,7 +498,7 @@ export function CanvasResourceRail({
 								workspaceId={workspaceId}
 								onUpload={upload.pick}
 								onCreated={(output) => onSelectOutput(output.id)}
-								onAppCreated={(gadget) => onSelectGadget(gadget.id)}
+								onAppCreated={(gadget) => onOfficeEditorCreated(gadget.id)}
 							/>
 							<Button size="sm" variant="outline" onClick={upload.pick}>
 								Upload file
