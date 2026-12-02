@@ -65,10 +65,6 @@ export function selectResponseFields(value: unknown, paths: string[]): unknown {
 	return project(value, root) ?? {};
 }
 
-// SDK output validation still checks the complete result, already checked by
-// executeTool before selection. Weak keys keep the original request-local.
-export const fieldSelectionSources = new WeakMap<object, unknown>();
-
 export function readFieldSelectionMetrics(result: unknown): {
 	responseBytesBefore?: number;
 	responseBytesAfter?: number;

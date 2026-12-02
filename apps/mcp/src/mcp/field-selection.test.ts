@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
-import {
-	readResponseFields,
-	selectResponseFields,
-	fieldSelectionSources,
-} from "./field-selection";
-import {
-	jsonSchemaToInputSchema,
-	jsonSchemaToOutputSchema,
-} from "./utils/schema";
+import { readResponseFields, selectResponseFields } from "./field-selection";
+import { jsonSchemaToInputSchema } from "./utils/schema";
 import { ToolHandler, type ToolExecutionContext } from "./handler";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
 
@@ -124,23 +117,5 @@ describe("reserved response field selection", () => {
 		expect(
 			(await validate({ id: 1, _fields: ["data.id"] })).issues,
 		).toBeDefined();
-	});
-	it("validates the full source for SDK output validation of selected results", async () => {
-		const schema = jsonSchemaToOutputSchema({
-			type: "object",
-			properties: { id: { type: "string" }, title: { type: "string" } },
-			required: ["id", "title"],
-			additionalProperties: false,
-		})!;
-		const selected = { id: "a" };
-		fieldSelectionSources.set(selected, { id: "a", title: "A" });
-		expect(await schema["~standard"].validate(selected)).toEqual({
-			value: selected,
-		});
-		expect(
-			(await schema["~standard"].validate({ id: "a" })).issues,
-		).toBeDefined();
-		fieldSelectionSources.set(selected, { id: "a", title: 42 });
-		expect((await schema["~standard"].validate(selected)).issues).toBeDefined();
 	});
 });

@@ -10,7 +10,6 @@ import {
 	readFieldSelectionMetrics,
 	readResponseFields,
 	selectResponseFields,
-	fieldSelectionSources,
 } from "./field-selection";
 import type { OwnerHostSession } from "./owner-host-session";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
@@ -23,6 +22,7 @@ import { CONNECT_PAYMENT_DENIED } from "./connect-payment-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { tracing } from "cloudflare:workers";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { isModernMcpRequest } from "@tedix/mcp-shared/protocol";
 import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";
 import type { ToolGatewayRouteState } from "./tool-gateway";
@@ -129,7 +129,10 @@ import {
 } from "./utils/payload-capture";
 import { getWidgetVersion } from "./utils/register-widget";
 import { resolveToolWidgetRoute } from "./utils/render-widget";
-import { validateStructuredContentAgainstOutputSchema } from "./utils/schema";
+import {
+	selectNativeStructuredContent,
+	validateStructuredContentAgainstOutputSchema,
+} from "./utils/schema";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 const log = createMcpLogger("mcp.tool_execution");
@@ -1492,34 +1495,40 @@ async function executeWithHandler(
 		// Resource URIs are version-agnostic (no ?v=) to avoid stale-hash mismatches
 		const mcpAppResourceUri = `ui://widgets/mcp-app/${agent.appSlug}/${widgetRoute}.html`;
 
-		const unmaskedSelectedContent =
-			!isErrorResult && responseFields !== undefined
-				? selectResponseFields(fullStructuredContent, responseFields)
-				: fullStructuredContent;
 		// Final boundary: every piece above was masked at its source; one more
 		// pass keeps a future addition from slipping real values through.
-		const selectedContent = personalDataRedacted
-			? redactPersonalDataValue(unmaskedSelectedContent)
-			: unmaskedSelectedContent;
-		const fieldSelection =
-			!isErrorResult && responseFields !== undefined
-				? {
-						responseBytesBefore: getJsonSize(fullStructuredContent),
-						responseBytesAfter: getJsonSize(selectedContent),
-					}
-				: undefined;
-		if (
-			fieldSelection &&
-			selectedContent !== null &&
-			typeof selectedContent === "object"
-		) {
-			fieldSelectionSources.set(
-				selectedContent,
-				personalDataRedacted
-					? redactPersonalDataValue(fullStructuredContent)
-					: fullStructuredContent,
-			);
-			textContent = JSON.stringify(selectedContent);
+		const fullContent = personalDataRedacted
+			? redactPersonalDataValue(fullStructuredContent)
+			: fullStructuredContent;
+		let selectedContent = fullContent;
+		let fieldSelection:
+			| { responseBytesBefore: number; responseBytesAfter: number }
+			| undefined;
+		const modernNative = !executionId && isModernMcpRequest(agent.requestMeta);
+		if (!isErrorResult && (responseFields !== undefined || modernNative)) {
+			const projected =
+				responseFields === undefined
+					? fullContent
+					: selectResponseFields(fullContent, responseFields);
+			// Code Mode uses the validated result as the source for exact selection.
+			// Native MCP clients validate the selection itself against tools/list.
+			const { full, selected } = executionId
+				? { full: fullContent, selected: projected }
+				: selectNativeStructuredContent(
+						tool.outputSchema,
+						fullContent,
+						projected,
+						modernNative,
+					);
+			selectedContent = selected;
+			if (responseFields !== undefined) {
+				fieldSelection = {
+					responseBytesBefore: getJsonSize(full),
+					responseBytesAfter: getJsonSize(selected),
+				};
+			}
+			if (fieldSelection || selected !== fullContent)
+				textContent = JSON.stringify(selected);
 		}
 		// Final boundary: the text the model, the preview and telemetry read
 		// includes the rendered receipt; mask it once more.

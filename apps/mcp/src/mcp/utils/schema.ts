@@ -16,7 +16,7 @@
  *
  * @module @tedix/mcp/utils/schema
  */
-import { readResponseFields, fieldSelectionSources } from "../field-selection";
+import { readResponseFields } from "../field-selection";
 import {
 	fromJsonSchema,
 	type JsonSchemaType,
@@ -221,35 +221,16 @@ export function jsonSchemaToInputSchema(
  * no lossy Zod round trip.
  *
  * MCP structuredContent can be any JSON value, but the registration surface
- * targets root-object output schemas; non-object output schemas are advertised
- * through our transport response transform instead of this helper.
+ * targets root-object output schemas. The transport advertises non-object
+ * output schemas for clients using MCP 2026-07-28.
  */
 export function jsonSchemaToOutputSchema(
 	jsonSchema: ToolJsonSchema | null | undefined,
 ): StandardSchemaWithJSON | undefined {
-	if (!jsonSchema || jsonSchema["x-tedix-provenance"] === "inferred")
-		return undefined;
-	if (!hasObjectRoot(jsonSchema)) return undefined;
-	const schema = fromJsonSchema(
-		jsonSchema as JsonSchemaType,
-		jsonSchemaValidator,
-	);
-	return {
-		...schema,
-		"~standard": {
-			...schema["~standard"],
-			validate: async (value: unknown) => {
-				const source =
-					value !== null &&
-					typeof value === "object" &&
-					fieldSelectionSources.has(value)
-						? fieldSelectionSources.get(value)
-						: value;
-				const checked = await schema["~standard"].validate(source);
-				return checked.issues ? checked : { value };
-			},
-		},
-	};
+	const schema = nativeWireOutputSchema(jsonSchema, false);
+	return schema
+		? fromJsonSchema(schema as JsonSchemaType, jsonSchemaValidator)
+		: undefined;
 }
 
 /** Keep transport evidence outside strict native resource payloads. */
@@ -270,6 +251,12 @@ export function projectNativeOutputEvidence(
 		}
 	}
 	if (Object.keys(evidence).length === 0) return result;
+	// Composed schemas can declare evidence fields outside root properties.
+	if (
+		outputSchema["x-tedix-provenance"] !== "inferred" &&
+		!getOutputValidator(outputSchema)(structuredContent).valid
+	)
+		return result;
 	return {
 		...result,
 		structuredContent,
@@ -281,13 +268,56 @@ function hasObjectRoot(jsonSchema: ToolJsonSchema): boolean {
 	return jsonSchema.type === "object" || isRecord(jsonSchema.properties);
 }
 
+export function nativeWireOutputSchema(
+	schema: ToolJsonSchema | null | undefined,
+	modern: boolean,
+): ToolJsonSchema | undefined {
+	if (!schema || schema["x-tedix-provenance"] === "inferred") return undefined;
+	return modern || hasObjectRoot(schema) ? schema : undefined;
+}
+
+function getOutputValidator(jsonSchema: ToolJsonSchema): JsonValidator {
+	let validate = compiledValidatorCache.get(jsonSchema);
+	if (!validate) {
+		validate = jsonSchemaValidator.getValidator(
+			jsonSchema as JsonSchemaType,
+		) as JsonValidator;
+		compiledValidatorCache.set(jsonSchema, validate);
+	}
+	return validate;
+}
+
+/** Match the schema advertised to native MCP clients, including non-object roots. */
+export function selectNativeStructuredContent(
+	jsonSchema: ToolJsonSchema | null | undefined,
+	full: unknown,
+	selected: unknown,
+	modern: boolean,
+): { full: unknown; selected: unknown } {
+	const schema = nativeWireOutputSchema(jsonSchema, modern);
+	if (!schema) return { full, selected };
+	const validate = getOutputValidator(schema);
+	if (!hasObjectRoot(schema) && isRecord(full) && !validate(full).valid) {
+		// Dotted paths use the gateway's internal { data } shape. The wire
+		// schema describes the value inside it.
+		full = full.data;
+		selected = isRecord(selected) ? selected.data : undefined;
+	}
+	return {
+		full,
+		selected:
+			selected === full || (selected !== undefined && validate(selected).valid)
+				? selected
+				: full,
+	};
+}
+
 /**
- * Validate the actual MCP structuredContent against the stored outputSchema.
+ * Validate the full gateway result against the stored outputSchema.
  * Runs for every output schema, including non-object roots that never reach
  * SDK registration.
  *
- * MCP structuredContent must be an object, so `ToolHandler.buildStructuredContent`
- * wraps a non-object upstream payload (an array, scalar, or null) as
+ * `ToolHandler.buildStructuredContent` wraps a non-object upstream payload as
  * `{ data }`. An upstream MCP server may still declare a non-object root
  * (GitHub's `list_commits` declares `type: ["null", "array"]`); that root
  * describes the wrapped value, so validate `data` against it rather than
@@ -299,12 +329,7 @@ export function validateStructuredContentAgainstOutputSchema(
 	toolId: string,
 ): void {
 	if (!jsonSchema || jsonSchema["x-tedix-provenance"] === "inferred") return;
-	const schemaObject = jsonSchema as JsonObject;
-	let validate = compiledValidatorCache.get(schemaObject);
-	if (!validate) {
-		validate = jsonSchemaValidator.getValidator(schemaObject) as JsonValidator;
-		compiledValidatorCache.set(schemaObject, validate);
-	}
+	const validate = getOutputValidator(jsonSchema);
 	const result = validate(structuredContent);
 	if (result.valid) return;
 	// A root that is not an object (or a composed root such as oneOf) may

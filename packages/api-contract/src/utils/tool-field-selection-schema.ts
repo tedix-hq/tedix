@@ -9,9 +9,18 @@ const FIELD_SELECTION_SCHEMA = {
 
 export function withFieldSelectionSchema(
 	schema: ToolJsonSchema,
+	options?: { native?: boolean },
 ): ToolJsonSchema {
 	return {
 		...schema,
-		properties: { ...schema.properties, _fields: FIELD_SELECTION_SCHEMA },
+		properties: {
+			...schema.properties,
+			_fields: options?.native
+				? {
+						...FIELD_SELECTION_SCHEMA,
+						description: `${FIELD_SELECTION_SCHEMA.description} Native MCP calls return the full result if the selected fields would violate the advertised output schema.`,
+					}
+				: FIELD_SELECTION_SCHEMA,
+		},
 	};
 }

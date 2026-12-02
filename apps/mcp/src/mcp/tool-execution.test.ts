@@ -1,7 +1,14 @@
 import { buildHomeSurfaceTools } from "./home-surface-tools";
+import {
+	Client,
+	StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { createGatewayLedgerApi } from "../../test/gateway-ledger";
 import { createMcpServer } from "@tedix/mcp-shared/server";
+import { extractMcpTraceMeta } from "@tedix/mcp-shared/trace-context";
 import { mountMcp } from "@tedix/mcp-shared/transport";
+import { mcpToolsListResultTransform } from "../mcp-result-transform";
 import { registerDynamicTool } from "./widget-tool-registration";
 import { wrapToolCallTelemetry } from "./middleware/telemetry";
 import {
@@ -2057,62 +2064,141 @@ describe("response field selection dispatch", () => {
 	});
 });
 
-it("serves selected fields over native tools/call with a strict output schema and telemetry", async () => {
-	const agent: ServerContext = {
-		...makeAgent({ status: 200, data: { id: "1", title: "é", body: "large" } }),
-		server: createMcpServer({ name: "fields-test", version: "0.0.1" }),
-		appToolIds: new Set(),
-		loadedTools: new Map(),
-		authRequiredTools: new Set(),
-	};
-	const tool = makeTool();
-	tool.outputSchema = {
-		type: "object",
-		properties: {
-			id: { type: "string" },
-			title: { type: "string" },
-			body: { type: "string" },
-		},
-		required: ["id", "title", "body"],
-		additionalProperties: false,
-	};
-	await registerDynamicTool(agent, tool);
-	const response = await mountMcp(
-		agent.server,
-		new Request("https://test.local/mcp", {
-			method: "POST",
-			headers: {
-				Accept: "application/json, text/event-stream",
-				"Content-Type": "application/json",
+const reportOutputSchema = {
+	type: "object" as const,
+	properties: {
+		id: { type: "string" },
+		title: { type: "string" },
+		body: { type: "string" },
+	},
+	required: ["id", "title"],
+	additionalProperties: false,
+};
+
+it.each([
+	["object", "legacy"],
+	["array", "legacy"],
+	["array", "2026-07-28"],
+] as const)(
+	"serves _fields to a strict MCP client for an %s result over %s",
+	async (root, protocol) => {
+		const report = { id: "1", title: "é", body: "large" };
+		const tool = makeTool();
+		tool.outputSchema =
+			root === "object"
+				? reportOutputSchema
+				: { type: "array", items: reportOutputSchema };
+		const data = root === "object" ? report : { data: [report] };
+		const agent = makeAgent({ status: 200, data });
+		const legacyArray = root === "array" && protocol === "legacy";
+		const client = new Client(
+			{ name: "strict-fields-client", version: "1" },
+			{
+				jsonSchemaValidator: new AjvJsonSchemaValidator(),
+				versionNegotiation: {
+					mode: protocol === "legacy" ? protocol : { pin: protocol },
+				},
 			},
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "tools/call",
-				params: { name: tool.toolId, arguments: { _fields: ["id", "title"] } },
-			}),
-		}),
-		{ requiredClientExtensions: [] },
-	);
-	expect(response.status).toBe(200);
-	const payload = await response.json();
-	expect(payload).toMatchObject({
-		result: { structuredContent: { id: "1", title: "é" } },
-	});
-	expect(
-		(payload as { result: { structuredContent: unknown } }).result
-			.structuredContent,
-	).toEqual({ id: "1", title: "é" });
-	expect(trackSpy).toHaveBeenCalledTimes(1);
-	expect(trackSpy).toHaveBeenCalledWith(
-		agent.env,
-		expect.objectContaining({
-			eventType: "tool_call",
-			responseBytesBefore: 38,
-			responseBytesAfter: 23,
-		}),
-	);
-});
+		);
+		const serverInfo = { name: "fields-test", version: "1" };
+		try {
+			await client.connect(
+				new StreamableHTTPClientTransport(new URL("https://test.local/mcp"), {
+					fetch: async (input, init) => {
+						const request = new Request(input, init);
+						request.headers.set("x-tedix-auth-type", "oauth");
+						request.headers.set("x-tedix-auth-scopes", "mcp:tools.call");
+						const server = createMcpServer(serverInfo);
+						await registerDynamicTool(
+							{
+								...agent,
+								server,
+								requestMeta:
+									request.method === "POST"
+										? extractMcpTraceMeta(await request.clone().json())
+										: undefined,
+								appToolIds: new Set(),
+								loadedTools: new Map(),
+								registeredTools: new Map(),
+							},
+							tool,
+						);
+						return mountMcp(server, request, {
+							discover: { serverInfo, capabilities: { tools: {} } },
+							resultTransform: mcpToolsListResultTransform(
+								[tool],
+								{ toolScopes: { [tool.toolId]: ["mcp:tools.call"] } },
+								request.headers,
+							),
+						});
+					},
+				}),
+			);
+			const { tools } = await client.listTools();
+			expect(
+				tools.find(({ name }) => name === tool.toolId)?.outputSchema,
+			).toEqual(legacyArray ? undefined : tool.outputSchema);
+
+			const paths =
+				root === "array" ? ["data.id", "data.title"] : ["id", "title"];
+			const selected = await client.callTool({
+				name: tool.toolId,
+				arguments: { _fields: paths },
+			});
+			expect(selected.isError).not.toBe(true);
+			const projected = { id: "1", title: "é" };
+			const expected = legacyArray
+				? { data: [projected] }
+				: root === "array"
+					? [projected]
+					: projected;
+			expect(selected.structuredContent).toEqual(expected);
+			expect(selected.content).toEqual([
+				{ type: "text", text: JSON.stringify(expected) },
+			]);
+			expect(trackSpy).toHaveBeenCalledWith(
+				agent.env,
+				expect.objectContaining({
+					eventType: "tool_call",
+					responseBytesBefore: legacyArray ? 49 : root === "array" ? 40 : 38,
+					responseBytesAfter: legacyArray ? 34 : root === "array" ? 25 : 23,
+				}),
+			);
+
+			const fallback = await client.callTool({
+				name: tool.toolId,
+				arguments: { _fields: paths.slice(0, 1) },
+			});
+			expect(fallback.isError).not.toBe(true);
+			const complete = legacyArray
+				? data
+				: root === "array"
+					? [report]
+					: report;
+			expect(fallback.structuredContent).toEqual(
+				legacyArray ? { data: [{ id: "1" }] } : complete,
+			);
+			const unselected = await client.callTool({ name: tool.toolId });
+			expect(unselected.structuredContent).toEqual(complete);
+
+			const codeMode = await executeTool(
+				agent,
+				tool,
+				{ _fields: paths.slice(0, 1) },
+				{
+					adapterScope: "all",
+					resultStrategy: "first_success",
+					executionId: "execution-fields",
+				},
+			);
+			expect(codeMode.structuredContent).toEqual(
+				root === "array" ? { data: [{ id: "1" }] } : { id: "1" },
+			);
+		} finally {
+			await client.close();
+		}
+	},
+);
 
 it("hook context rechecks each source scope and preserves other readable sources", async () => {
 	const id = "11111111-1111-4111-8111-111111111111";

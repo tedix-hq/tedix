@@ -55,6 +55,7 @@ function buildToolInputSchema(tool: AppTool): ToolInputStandardSchema {
 	return jsonSchemaToInputSchema(
 		withFieldSelectionSchema(
 			withDestructiveApprovalSchema(tool, resolveWireAnnotations(tool)),
+			{ native: true },
 		),
 		{
 			toolId: tool.toolId,

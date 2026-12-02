@@ -6,6 +6,10 @@ import {
 	resolveMcpToolNamespace,
 } from "@tedix/mcp-shared/auth/tool-scopes";
 import { type McpResultTransform } from "@tedix/mcp-shared/transport";
+import {
+	MCP_MODERN_PROTOCOL_VERSION,
+	MCP_PROTOCOL_VERSION_HEADER,
+} from "@tedix/mcp-shared/protocol";
 import { codeModeSecurityMeta } from "./mcp/codemode-security";
 import {
 	isCodeModeNativeOptIn,
@@ -15,6 +19,7 @@ import { ACCOUNT_PROFILE_SECURITY } from "./mcp/registration/account-profile";
 import type { AppTool as InternalAppTool } from "./mcp/server-context";
 import { sortToolsDeterministically } from "./mcp/tools-list-order";
 import { paginateSortedToolsList } from "./mcp/tools-list-pagination";
+import { nativeWireOutputSchema } from "./mcp/utils/schema";
 
 export function parseMcpCallerFromHeaders(headers: Headers): {
 	authType?: string | null;
@@ -42,13 +47,14 @@ export function mcpToolsListResultTransform(
 	requestHeaders: Headers,
 	catalogVersion?: string,
 ): McpResultTransform {
+	const modern =
+		requestHeaders.get(MCP_PROTOCOL_VERSION_HEADER)?.trim() ===
+		MCP_MODERN_PROTOCOL_VERSION;
 	const outputSchemasByName = new Map(
-		tools.flatMap((tool) =>
-			tool.outputSchema &&
-			tool.outputSchema["x-tedix-provenance"] !== "inferred"
-				? [[tool.toolId, tool.outputSchema] as const]
-				: [],
-		),
+		tools.flatMap((tool) => {
+			const schema = nativeWireOutputSchema(tool.outputSchema, modern);
+			return schema ? [[tool.toolId, schema] as const] : [];
+		}),
 	);
 	const toolsByName = new Map(tools.map((tool) => [tool.toolId, tool]));
 	const caller = parseMcpCallerFromHeaders(requestHeaders);
