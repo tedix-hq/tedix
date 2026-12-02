@@ -4,7 +4,9 @@ import {
 	osPagePath,
 	getOsSurface,
 	type OsNavigationItem,
+	type OsPage,
 } from "./os-navigation";
+import { OS_COPY } from "@/shared/os-copy";
 
 export type OsShellNavigationItem = OsNavigationItem;
 
@@ -66,6 +68,19 @@ export function resolveOsShellRouteContext(
 	const match = matchOsPage(pathname);
 	if (!match) return { crumbs: [{ label: "OS" }] };
 	const chain = osPageParents(match.page);
+	// Every settings page reads "Settings › <page>", the same name the
+	// Settings menu shows, whether it lives under /account or /admin. The
+	// root is a label, not a link: the admin overview is not open to everyone.
+	if (match.page.settings && match.page.id !== "admin") {
+		const trail = chain.filter(
+			(page) =>
+				page === match.page || (page.settings && !SETTINGS_ROOTS.has(page.id)),
+		);
+		return {
+			section: OS_COPY.navigation.settings,
+			crumbs: toCrumbs(trail, match.params, titles),
+		};
+	}
 	const visible = chain.filter(
 		(page) =>
 			!page.breadcrumb ||
@@ -74,12 +89,22 @@ export function resolveOsShellRouteContext(
 	const section = chain.find(
 		(page) => page.breadcrumb === "section" && page !== match.page,
 	)?.label;
-	const crumbs = visible.map((page, index): RouteCrumb => {
+	const crumbs = toCrumbs(visible, match.params, titles);
+	return section ? { section, crumbs } : { crumbs };
+}
+
+const SETTINGS_ROOTS = new Set(["admin", "account-settings"]);
+
+function toCrumbs(
+	pages: readonly OsPage[],
+	params: Record<string, string>,
+	titles: RouteTitles,
+): RouteCrumb[] {
+	return pages.map((page, index): RouteCrumb => {
 		const label =
 			(page.titleKey ? titles[page.titleKey] : undefined) ?? page.label;
-		return index === visible.length - 1
+		return index === pages.length - 1
 			? { label }
-			: { label, href: osPagePath(page, match.params) };
+			: { label, href: osPagePath(page, params) };
 	});
-	return section ? { section, crumbs } : { crumbs };
 }

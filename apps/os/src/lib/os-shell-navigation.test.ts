@@ -71,7 +71,8 @@ describe("OS shell navigation", () => {
 			});
 		}
 		expect(resolveOsShellRouteContext("/usage")).toEqual({
-			crumbs: [{ label: "Settings", href: "/admin" }, { label: "Usage" }],
+			section: "Settings",
+			crumbs: [{ label: "Usage" }],
 		});
 	});
 
@@ -89,8 +90,13 @@ describe("OS shell navigation", () => {
 			crumbs: [{ label: "Team" }],
 		});
 		expect(resolveOsShellRouteContext("/account/settings")).toEqual({
-			section: "Account",
-			crumbs: [{ label: "Personal settings" }],
+			section: "Settings",
+			crumbs: [{ label: "Preferences" }],
+		});
+		// Workspace pages live under /account/settings but are not personal.
+		expect(resolveOsShellRouteContext("/account/settings/routing")).toEqual({
+			section: "Settings",
+			crumbs: [{ label: "Routing" }],
 		});
 	});
 	it("uses real list destinations and resolved resource titles", () => {
@@ -121,7 +127,8 @@ describe("OS shell navigation", () => {
 			expect(context.crumbs.some((crumb) => crumb.href === "#")).toBe(false);
 		}
 		expect(resolveOsShellRouteContext("/admin/billing")).toEqual({
-			crumbs: [{ label: "Settings", href: "/admin" }, { label: "Billing" }],
+			section: "Settings",
+			crumbs: [{ label: "Billing" }],
 		});
 	});
 });
@@ -167,41 +174,44 @@ describe("navigation translations", () => {
 	});
 	it("keeps each settings destination reachable at its existing URL", () => {
 		for (const item of OS_SETTINGS_NAVIGATION)
-			expect(resolveOsShellRouteContext(item.path).crumbs).toEqual([
-				{ label: "Settings", href: "/admin" },
-				{ label: item.label },
-			]);
+			expect(resolveOsShellRouteContext(item.path)).toEqual({
+				section: "Settings",
+				crumbs: [{ label: item.label }],
+			});
 	});
 });
 
 describe("deep page breadcrumbs", () => {
 	it.each([
 		[
-			"/admin/organization",
+			"/admin/workspaces/sample-id",
 			{
+				section: "Settings",
 				crumbs: [
-					{ label: "Settings", href: "/admin" },
-					{ label: "Organization" },
+					{ label: "Inspect workspaces", href: "/admin/workspaces" },
+					{ label: "Inspection" },
 				],
 			},
 		],
 		[
+			"/admin/organization",
+			{ section: "Settings", crumbs: [{ label: "Organization" }] },
+		],
+		[
 			"/admin/api-keys",
-			{
-				crumbs: [{ label: "Settings", href: "/admin" }, { label: "API keys" }],
-			},
+			{ section: "Settings", crumbs: [{ label: "API keys" }] },
 		],
 		[
 			"/account/profile",
-			{ section: "Account", crumbs: [{ label: "Profile" }] },
+			{ section: "Settings", crumbs: [{ label: "Profile" }] },
 		],
 		[
 			"/account/connections",
-			{ section: "Account", crumbs: [{ label: "Connected applications" }] },
+			{ section: "Settings", crumbs: [{ label: "My accounts" }] },
 		],
 		["/team/tedi-1/memory", { crumbs: [{ label: "Team" }] }],
 		["/team/tedi-1/authority", { crumbs: [{ label: "Team" }] }],
-	])("resolves %s without changing established labels", (path, expected) => {
+	])("resolves %s to the label the Settings menu uses", (path, expected) => {
 		expect(resolveOsShellRouteContext(path)).toEqual(expected);
 	});
 	it("has no OS fallback for registered routes, including trailing slashes", () => {

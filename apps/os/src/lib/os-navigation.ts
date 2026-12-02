@@ -318,7 +318,7 @@ export const OS_PAGES: readonly OsPage[] = [
 		id: "account-settings",
 		path: "/account/settings",
 		get label() {
-			return OS_COPY.navigation.personalSettings;
+			return SETTINGS_PAGES.preferences.label;
 		},
 		parentId: "account",
 		palette: true,
@@ -335,7 +335,7 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "account-connections",
 		path: "/account/connections",
-		label: "Connected applications",
+		label: "My accounts",
 		parentId: "account",
 		palette: true,
 		settings: true,
