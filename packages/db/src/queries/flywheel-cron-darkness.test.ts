@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { booleanValue } from "../core-store/dialect";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	cronDarknessSourceIntentId,
@@ -31,80 +32,8 @@ import {
  * item per tedi (deterministic sourceIntentId + uniq_work_items_org_source_intent).
  */
 
-const REAL_DDL = `
-CREATE TABLE tedis (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL,
-	slug TEXT NOT NULL,
-	policy_pack_id TEXT,
-	runtime_overrides TEXT,
-	runtime_state TEXT NOT NULL DEFAULT 'standby'
-);
-CREATE TABLE policy_packs (
-	id TEXT PRIMARY KEY NOT NULL,
-	definition TEXT NOT NULL
-);
-CREATE TABLE skill_entries (
-	id TEXT PRIMARY KEY NOT NULL,
-	slug TEXT
-);
-CREATE TABLE skill_schedules (
-	id TEXT PRIMARY KEY NOT NULL,
-	skill_id TEXT NOT NULL,
-	tedi_id TEXT NOT NULL,
-	enabled INTEGER NOT NULL DEFAULT 1
-);
-CREATE TABLE tedi_cron_executions (
-	id TEXT PRIMARY KEY NOT NULL,
-	tedi_id TEXT NOT NULL,
-	org_id TEXT NOT NULL,
-	cron_name TEXT NOT NULL,
-	fire_key TEXT NOT NULL,
-	run_id TEXT,
-	status TEXT NOT NULL DEFAULT 'running',
-	started_at TEXT NOT NULL,
-	finished_at TEXT,
-	transitions TEXT,
-	error TEXT,
-	created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-);
-CREATE UNIQUE INDEX idx_tedi_cron_executions_fire
-	ON tedi_cron_executions (tedi_id, fire_key);
-CREATE TABLE skill_runs (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL,
-	tedi_id TEXT NOT NULL,
-	skill_slug TEXT,
-	status TEXT NOT NULL,
-	started_at TEXT,
-	completed_at TEXT,
-	created_by TEXT,
-	work_item_id TEXT
-);
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
- disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other', risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,
- required_capabilities TEXT NOT NULL DEFAULT '[]', required_authorities TEXT NOT NULL DEFAULT '[]', admission_spec_revision TEXT NOT NULL DEFAULT 'test-revision',
- priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL DEFAULT 'normal', accountable_owner_type TEXT, accountable_owner_id TEXT, steward_type TEXT, steward_id TEXT, reviewer_type TEXT, reviewer_id TEXT, reviewer_lease_expires_at TEXT,
- objective_id TEXT, work_class TEXT, purpose_exception_expires_at TEXT, project_id TEXT, parent_work_item_id TEXT, executor_type TEXT, executor_id TEXT, dispatch_state TEXT, delegation_depth INTEGER, max_attempts INTEGER, root_work_item_id TEXT, root_goal TEXT, budget_share_micros INTEGER, source_session_key TEXT, source_intent_id TEXT, due_date TEXT, deadline TEXT, start_at TEXT, duration_days INTEGER,
- provenance TEXT DEFAULT '{}',
- repository_observer INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.repositoryObserver') END) VIRTUAL,
- report TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.report') END) VIRTUAL,
- observer_woken_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.observerWokenAt') END) VIRTUAL,
- metadata_executor TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.executor') END) VIRTUAL,
- metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
- delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
- metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT, completed_at TEXT, cancelled_at TEXT, landed_at TEXT, version INTEGER NOT NULL DEFAULT 1, UNIQUE (org_id, id)
-);
-CREATE UNIQUE INDEX uniq_work_items_org_source_intent
-	ON work_items (org_id, source_intent_id);
-`;
-
 function realDb(): { db: DbClient; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(REAL_DDL);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
 }
 
@@ -264,11 +193,12 @@ describe("findDarkCognitiveCrons (real SQLite)", () => {
 	) {
 		sqlite
 			.prepare(
-				`INSERT INTO tedis (id, organization_id, slug, runtime_state, runtime_overrides) VALUES (?, ?, ?, ?, ?)`,
+				`INSERT INTO tedis (id, organization_id, name, slug, runtime_state, runtime_overrides) VALUES (?, ?, ?, ?, ?, ?)`,
 			)
 			.run(
 				id,
 				ORG,
+				slug,
 				slug,
 				runtimeState,
 				JSON.stringify({
@@ -341,8 +271,8 @@ describe("findDarkCognitiveCrons (real SQLite)", () => {
 		for (const name of names) {
 			sqlite
 				.prepare(`INSERT INTO skill_runs
-				(id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by)
-				VALUES (?, ?, ?, ?, 'completed', ?, ?, 'schedule')`)
+				(id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by, skill_id, workflow_instance_id, runtime_environment)
+				VALUES (?, ?, ?, ?, 'completed', ?, ?, 'schedule', 'skill', ?1, 'production')`)
 				.run(
 					name,
 					ORG,
@@ -386,8 +316,8 @@ describe("findDarkCognitiveCrons (real SQLite)", () => {
 			sqlite
 				.prepare(
 					`INSERT INTO skill_runs
-						(id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by)
-					 VALUES (?, ?, ?, ?, 'completed', ?, ?, 'schedule')`,
+						(id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by, skill_id, workflow_instance_id, runtime_environment)
+					 VALUES (?, ?, ?, ?, 'completed', ?, ?, 'schedule', 'skill', ?1, 'production')`,
 				)
 				.run(
 					crypto.randomUUID(),

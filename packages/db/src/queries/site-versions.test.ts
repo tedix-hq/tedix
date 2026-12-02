@@ -1,7 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	findSiteUpgradeWork,
 	listSiteVersionProjects,
@@ -9,35 +9,34 @@ import {
 } from "./site-versions";
 
 it("scopes version reports to configured projects and preserves unrelated metadata", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`CREATE TABLE projects (
-		id TEXT PRIMARY KEY, org_id TEXT, key TEXT, name TEXT, description TEXT,
-		status TEXT, lead_tedi_id TEXT, owner_user_id TEXT, objective_id TEXT,
-		target_date TEXT, metadata TEXT, created_at TEXT, updated_at TEXT, archived_from_status TEXT, archived_at TEXT
-	);
-	CREATE TABLE work_items (id TEXT, org_id TEXT, project_id TEXT, title TEXT, created_at TEXT);
-	INSERT INTO work_items VALUES ('other-upgrade', 'org-b', 'site-project', 'Upgrade emdash to 2.0.0', '2026-01-01');
-	INSERT INTO work_items VALUES ('own-upgrade', 'org-a', 'site-project', 'Upgrade emdash to 2.0.0', '2026-01-02');`);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite.exec(`INSERT INTO work_items (id, org_id, project_id, title, created_at, admission_spec_revision) VALUES
+		('other-upgrade', 'org-b', 'site-project', 'Upgrade emdash to 2.0.0', '2026-01-01', 'test'),
+		('own-upgrade', 'org-a', 'site-project', 'Upgrade emdash to 2.0.0', '2026-01-02', 'test');`);
 	const insert = sqlite.prepare(
-		"INSERT INTO projects (id, org_id, metadata, archived_at) VALUES (?, ?, ?, ?)",
+		"INSERT INTO projects (id, org_id, key, name, metadata, archived_at, created_at) VALUES (?, ?, ?, ?, ?, ?, '2026-01-01')",
 	);
-	insert.run(
+	const project = (
+		id: string,
+		org: string,
+		metadata: string,
+		archivedAt: string | null = null,
+	) => insert.run(id, org, id, id, metadata, archivedAt);
+	project(
 		"site-project",
 		"org-a",
 		JSON.stringify({
 			siteVersionCheck: { enabled: true },
 			other: { keep: true },
 		}),
-		null,
 	);
-	insert.run(
+	project(
 		"other-project",
 		"org-b",
 		JSON.stringify({ siteVersionCheck: { enabled: true } }),
-		null,
 	);
-	insert.run("disabled", "org-a", "{}", null);
-	insert.run(
+	project("disabled", "org-a", "{}");
+	project(
 		"archived",
 		"org-a",
 		JSON.stringify({ siteVersionCheck: { enabled: true } }),
@@ -89,5 +88,4 @@ it("scopes version reports to configured projects and preserves unrelated metada
 		other: { keep: true },
 		siteVersionReport: report,
 	});
-	sqlite.close();
 });

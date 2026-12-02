@@ -1,52 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { workItems, WORK_ITEM_TITLE_SEARCH_DDL } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { maintainedTotalsDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { listWorkItemsPage } from "./crud";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
 const OBJECTIVE = "objective-1";
 const PROJECT = "project-1";
-
-const DDL = `
-CREATE TABLE work_interactions (id TEXT PRIMARY KEY, org_id TEXT, work_item_id TEXT, target_type TEXT, kind TEXT, status TEXT, expires_at TEXT, source TEXT);
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
- disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other',
- risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,
- required_capabilities TEXT NOT NULL DEFAULT '[]', required_authorities TEXT NOT NULL DEFAULT '[]',
- admission_spec_revision TEXT NOT NULL DEFAULT 'legacy', priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL DEFAULT 'normal',
- accountable_owner_type TEXT, accountable_owner_id TEXT, steward_type TEXT, steward_id TEXT,
- reviewer_type TEXT, reviewer_id TEXT, reviewer_lease_expires_at TEXT,
- objective_id TEXT, work_class TEXT, purpose_exception_expires_at TEXT, project_id TEXT,
- parent_work_item_id TEXT, executor_type TEXT, executor_id TEXT, dispatch_state TEXT,
- delegation_depth INTEGER, max_attempts INTEGER, root_work_item_id TEXT, root_goal TEXT, budget_share_micros INTEGER,
- source_session_key TEXT, source_intent_id TEXT,
- due_date TEXT, deadline TEXT, start_at TEXT, duration_days INTEGER, provenance TEXT DEFAULT '{}',
- repository_observer INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.repositoryObserver') END) VIRTUAL,
- report TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.report') END) VIRTUAL,
- observer_woken_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.observerWokenAt') END) VIRTUAL,
- metadata_executor TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.executor') END) VIRTUAL,
- metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
- delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
- metadata TEXT DEFAULT '{}',
- created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT, completed_at TEXT,
- cancelled_at TEXT, landed_at TEXT, version INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE work_attempts (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
- admission_id TEXT, outcome TEXT, attempt_number INTEGER NOT NULL, finished_at TEXT
-);
-CREATE TABLE work_admissions (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
- work_item_version INTEGER NOT NULL, admission_spec_revision TEXT NOT NULL, decision TEXT NOT NULL
-);
-`;
 
 let sqlite: DatabaseSync;
 let db: ReturnType<typeof createDbQueryClient>;
@@ -69,8 +32,8 @@ function insert(row: {
 	sqlite
 		.prepare(
 			`INSERT INTO work_items
-			 (id,org_id,title,disposition,work_kind,work_class,objective_id,project_id,accountable_owner_type,accountable_owner_id,priority_level,due_date,deadline,created_at)
-			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 (id,org_id,title,disposition,work_kind,work_class,objective_id,project_id,accountable_owner_type,accountable_owner_id,priority_level,due_date,deadline,created_at,admission_spec_revision)
+			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'test')`,
 		)
 		.run(
 			row.id,
@@ -108,11 +71,7 @@ const SCALE = 1_200;
 const WINDOW = 1_000;
 
 beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
-	// The unfiltered total is read from the trigger-maintained row.
-	sqlite.exec(maintainedTotalsDdl(workItems));
-	sqlite.exec(WORK_ITEM_TITLE_SEARCH_DDL.join("\n"));
+	sqlite = createMigratedSqlite({ foreignKeys: false });
 	db = createDbQueryClient(createD1Facade(sqlite));
 });
 
@@ -176,10 +135,12 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		);
 		expect((await search('"quoted"')).total).toBe(0);
 		expect((await search("replacement")).total).toBe(1);
-		sqlite.exec("UPDATE work_items SET project_id=NULL WHERE id='match'");
+		sqlite.exec(
+			"UPDATE work_items SET project_id=NULL, admission_spec_revision='moved', version=version+1 WHERE id='match'",
+		);
 		expect((await search("replacement")).total).toBe(0);
 		sqlite.exec(
-			"UPDATE work_items SET org_id='org-2', project_id='project-1' WHERE id='match'",
+			"UPDATE work_items SET org_id='org-2', project_id='project-1', admission_spec_revision='moved-again', version=version+1 WHERE id='match'",
 		);
 		expect((await search("replacement")).total).toBe(0);
 		sqlite.exec("DELETE FROM work_items WHERE id='match'");
@@ -196,9 +157,14 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		insert({ id: "work", disposition: "accepted" });
 		sqlite.exec(`
 			UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready' WHERE id='work';
-			INSERT INTO work_admissions VALUES ('admission','org-1','work',1,'legacy','admitted');
-			INSERT INTO work_attempts VALUES ('attempt','org-1','work','admission','succeeded',1,'2026-11-20T00:00:00.000Z');
+			INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('tedi','org-1','Runner','runner','active');
+			INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+			VALUES ('admission','org-1','work',1,'test','tedi','tedi','admitted','2026-11-19T00:00:00.000Z','2026-11-21T00:00:00.000Z','2026-11-19T00:00:00.000Z');
+			INSERT INTO work_attempts (id,org_id,work_item_id,admission_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,expires_at,finished_at)
+			VALUES ('attempt','org-1','work','admission','tedi','tedi','finished','succeeded',1,'2026-11-19T00:00:00.000Z','2026-11-19T00:00:00.000Z','2026-11-21T00:00:00.000Z','2026-11-20T00:00:00.000Z');
 		`);
+		// Rewrite the settled outcome in place; the terminal-state guard would refuse it.
+		sqlite.exec("DROP TRIGGER work_attempt_admission_update_guard");
 		const list = () =>
 			listWorkItemsPage(db, {
 				orgId: ORG,
@@ -567,8 +533,8 @@ describe("customerVisiblePreFilter", () => {
 	function seedWithMetadata(id: string, metadata: Record<string, unknown>) {
 		sqlite
 			.prepare(
-				`INSERT INTO work_items (id,org_id,title,disposition,work_kind,created_at,metadata)
-				 VALUES (?,?,?,?,?,?,?)`,
+				`INSERT INTO work_items (id,org_id,title,disposition,work_kind,created_at,metadata,admission_spec_revision)
+				 VALUES (?,?,?,?,?,?,?,'test')`,
 			)
 			.run(
 				id,

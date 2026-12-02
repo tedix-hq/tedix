@@ -1,7 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { endExternalAgentSession } from "./knowledge-lifecycle";
 import {
 	getOwnerUserExternalAgentPrincipal,
@@ -14,33 +14,6 @@ import {
 } from "./principals";
 import { openExternalAgentSession } from "./sessions";
 
-const DDL = `
-CREATE TABLE external_agent_principals (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, key TEXT NOT NULL,
- display_name TEXT NOT NULL, status TEXT NOT NULL,
- credential_binding_type TEXT NOT NULL, credential_binding_id TEXT NOT NULL,
- created_by_type TEXT NOT NULL, created_by_id TEXT NOT NULL, metadata TEXT NOT NULL,
- created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_external_agent_principal_key
- ON external_agent_principals (organization_id, key);
-CREATE UNIQUE INDEX uniq_external_agent_credential_binding
- ON external_agent_principals
- (organization_id, credential_binding_type, credential_binding_id);
-CREATE TABLE external_agent_sessions (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- external_session_key TEXT NOT NULL, harness TEXT NOT NULL,
- harness_version TEXT NOT NULL, model_provider TEXT NOT NULL,
- model_id TEXT NOT NULL, model_version TEXT NOT NULL,
- identity_source TEXT NOT NULL, status TEXT NOT NULL,
- credit_eligible INTEGER NOT NULL, started_at TEXT NOT NULL,
- last_seen_at TEXT NOT NULL, ended_at TEXT, metadata TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_external_agent_session_key
- ON external_agent_sessions (organization_id, harness, external_session_key);
-CREATE TABLE work_attempts (id TEXT PRIMARY KEY, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL, executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, executor_session_id TEXT);
-`;
-
 const ORG = "00000000-0000-4000-8000-000000000001";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000002";
 const OWNER = "user-owner-example";
@@ -48,9 +21,9 @@ const OTHER_USER = "user-other-example";
 const NOW = "2026-10-07T00:00:00.000Z";
 
 function fixture(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
-	return createDbClient(createD1Facade(sqlite));
+	return createDbClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	);
 }
 
 async function ownerPrincipal(

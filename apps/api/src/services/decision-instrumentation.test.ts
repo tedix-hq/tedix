@@ -1,27 +1,20 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "../../../../packages/db/src/test/d1-facade";
-import { schemaDdl } from "../../../../packages/db/src/test/schema-ddl";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { organizations } from "@tedix/db/schema/organizations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
 	workInteractions,
 	workInteractionResponses,
-	workApprovalProposals,
-	workApprovalDecisions,
 	workInteractionCardPresentations,
-	workInteractionCardRevisions,
 } from "@tedix/db/schema/work-factory";
 import { workItems } from "@tedix/db/schema/work-items";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { platformCronCheckpoints } from "@tedix/db/schema/platform-cron-executions";
 import { memoryFacts } from "@tedix/db/schema/memory-graph";
 import {
 	learningInteractionEvents,
 	decisionExposures,
-	decisionOutcomeLabels,
 } from "@tedix/db/schema/learning-feedback";
 import { DecisionExposureInputSchema } from "@tedix/api-contract/schemas/decision-learning";
 import {
@@ -33,27 +26,13 @@ import { listDecisionInstrumentation } from "@tedix/db/queries/decision-learning
 
 const now = new Date("2030-01-01T12:00:00Z");
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			workItems,
-			workInteractions,
-			workInteractionResponses,
-			workApprovalProposals,
-			workApprovalDecisions,
-			workInteractionCardPresentations,
-			workInteractionCardRevisions,
-			tediApprovalRequests,
-			memoryFacts,
-			learningInteractionEvents,
-			decisionExposures,
-			decisionOutcomeLabels,
-			platformCronCheckpoints,
-		),
-	);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Cases set cards and responses to chosen versions directly; the
+	// interaction guards are covered by the interaction query suites.
+	sqlite.exec(`DROP TRIGGER work_interaction_insert_guard;
+		DROP TRIGGER work_interaction_update_guard;
+		DROP TRIGGER work_interaction_delegation_guard;
+		DROP TRIGGER work_interaction_response_insert_guard;`);
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	return { db, sqlite };
 }
@@ -70,6 +49,7 @@ async function request(
 	await db.insert(workInteractions).values({
 		id,
 		orgId,
+		projectId: "project-lighthouse",
 		kind: "question",
 		subject: "Approve the fictional draft",
 		prompt: "Draft on card",
@@ -239,6 +219,7 @@ describe("decision instrumentation", () => {
 		const { db } = fixture();
 		await request(db);
 		await db.insert(workItems).values({
+			admissionSpecRevision: "test",
 			id: "work-lighthouse",
 			orgId: "org-lighthouse",
 			title: "Fictional draft review",
@@ -503,6 +484,7 @@ it("observes linked Work, corrections, mined lessons and follow-up cards inside 
 	const { db, sqlite } = fixture();
 	await request(db);
 	await db.insert(workItems).values({
+		admissionSpecRevision: "test",
 		id: "work-lighthouse",
 		orgId: "org-lighthouse",
 		title: "Fictional draft task",
@@ -573,16 +555,6 @@ it("enforces immutable database observations while allowing retention deletion",
 	const { db, sqlite } = fixture();
 	await request(db);
 	await expose(db);
-	const { readFileSync } = await import("node:fs");
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../../../packages/db/drizzle/20261018175624_decision_instrumentation_immutable/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
 	expect(() =>
 		sqlite.exec("UPDATE decision_exposures SET class_id='changed'"),
 	).toThrow("append-only");

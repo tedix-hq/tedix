@@ -1,5 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createRouterClient } from "@orpc/server";
 import {
 	createDescopeMcpServerClient,
@@ -44,78 +45,12 @@ const CONTEXT = {
 	environment: "production",
 };
 
-const DDL = `
-CREATE TABLE external_agent_exchange_limits (organization_id TEXT NOT NULL, principal_id TEXT NOT NULL, window_start INTEGER NOT NULL, request_count INTEGER NOT NULL, PRIMARY KEY (organization_id,principal_id));
-CREATE TABLE api_keys (id TEXT PRIMARY KEY, organization_id TEXT, status TEXT, expires_at TEXT, revoked_at TEXT, revoke_reason TEXT, updated_at TEXT, previous_key_hash TEXT, previous_key_expires_at TEXT);
-CREATE TABLE external_agent_principals (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, key TEXT NOT NULL,
- display_name TEXT NOT NULL, status TEXT NOT NULL,
- credential_binding_type TEXT NOT NULL, credential_binding_id TEXT NOT NULL,
- created_by_type TEXT NOT NULL, created_by_id TEXT NOT NULL, metadata TEXT NOT NULL,
- created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE TABLE external_agent_sessions (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- external_session_key TEXT NOT NULL, harness TEXT NOT NULL,
- harness_version TEXT NOT NULL, model_provider TEXT NOT NULL,
- model_id TEXT NOT NULL, model_version TEXT NOT NULL,
- identity_source TEXT NOT NULL, status TEXT NOT NULL,
- credit_eligible INTEGER NOT NULL, started_at TEXT NOT NULL,
- last_seen_at TEXT NOT NULL, ended_at TEXT, metadata TEXT NOT NULL
-);
-CREATE TABLE external_agent_mcp_credentials (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- session_id TEXT NOT NULL, client_record_id TEXT NOT NULL, client_id TEXT, scopes TEXT, provider_cleanup_attempted_at TEXT,
- mcp_server_id TEXT NOT NULL, mcp_server_url TEXT NOT NULL,
- status TEXT NOT NULL, issued_at TEXT NOT NULL, expires_at TEXT NOT NULL,
- revoked_at TEXT, provider_cleanup_at TEXT
-);
-CREATE TABLE external_agent_mcp_issuance_leases (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- session_id TEXT NOT NULL, mcp_server_id TEXT NOT NULL, owner_token TEXT NOT NULL,
- expires_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
- UNIQUE (organization_id, principal_id, session_id, mcp_server_id)
-);
-CREATE TABLE work_attempts (
- id TEXT PRIMARY KEY, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL,
- executor_type TEXT NOT NULL, executor_id TEXT NOT NULL,
- executor_session_id TEXT, run_id TEXT, runtime_state TEXT NOT NULL,
- outcome TEXT, attempt_number INTEGER NOT NULL, started_at TEXT NOT NULL,
- heartbeat_at TEXT, expires_at TEXT, finished_at TEXT, summary TEXT,
- version INTEGER NOT NULL, metadata TEXT NOT NULL
-);
-CREATE TABLE external_agent_attributions (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- session_id TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL,
- role TEXT NOT NULL, work_item_id TEXT, metadata TEXT NOT NULL,
- occurred_at TEXT NOT NULL
-);
-CREATE TABLE external_agent_review_evidence (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
- execution_attribution_id TEXT NOT NULL, subject_principal_id TEXT NOT NULL,
- subject_session_id TEXT NOT NULL, reviewer_principal_type TEXT NOT NULL,
- reviewer_principal_id TEXT NOT NULL, reviewer_session_id TEXT,
- target_type TEXT NOT NULL, target_id TEXT NOT NULL, work_item_id TEXT,
- task_family TEXT NOT NULL, repository_key TEXT NOT NULL,
- repository_version TEXT NOT NULL, risk_level TEXT NOT NULL,
- environment TEXT NOT NULL, outcome TEXT NOT NULL, score REAL NOT NULL,
- policy_violation_severity INTEGER NOT NULL, review_method TEXT NOT NULL,
- evidence_refs TEXT NOT NULL, context_hash TEXT NOT NULL,
- resolution_status TEXT NOT NULL, resolution_evidence_ref TEXT,
- resolved_by_type TEXT, resolved_by_id TEXT, resolved_at TEXT,
- occurred_at TEXT NOT NULL, created_at TEXT NOT NULL
-);
-CREATE TABLE audit_events (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, actor_id TEXT NOT NULL,
- actor_type TEXT NOT NULL, action TEXT NOT NULL, resource_type TEXT NOT NULL,
- resource_id TEXT, metadata TEXT, ip_address TEXT, user_agent TEXT,
- timestamp INTEGER NOT NULL
-);
-CREATE UNIQUE INDEX uniq_external_agent_review_principal_execution
- ON external_agent_review_evidence
- (organization_id, execution_attribution_id, reviewer_principal_type,
-  reviewer_principal_id);
-`;
+function migrated(): DatabaseSync {
+	const db = createMigratedSqlite({ foreignKeys: false });
+	// Seed the Attempt directly; admission is outside this suite.
+	db.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	return db;
+}
 
 let sqlite: DatabaseSync;
 
@@ -128,7 +63,7 @@ function seedIdentity(): void {
 	for (const id of ["subject-key", "reviewer-key"])
 		sqlite
 			.prepare(
-				"INSERT INTO api_keys (id, organization_id, status) VALUES (?, ?, 'active')",
+				"INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, status) VALUES (?1, ?2, ?1, ?1, ?1, 'active')",
 			)
 			.run(id, ORG);
 	insertPrincipal.run(SUBJECT, ORG, "subject", "Subject", "subject-key");
@@ -166,9 +101,9 @@ function seedIdentity(): void {
 		.prepare(
 			`INSERT INTO work_attempts
 			 (id, work_item_id, org_id, executor_type, executor_id,
-			  executor_session_id, runtime_state, attempt_number, started_at, version, metadata)
+			  executor_session_id, runtime_state, attempt_number, started_at, heartbeat_at, version, metadata)
 			 VALUES (?, ?, ?, 'external_agent', ?, ?, 'running', 1,
-			  '2026-07-20T00:00:00.000Z', 1, '{}')`,
+			  '2026-07-20T00:00:00.000Z', '2026-07-20T00:00:00.000Z', 1, '{}')`,
 		)
 		.run(
 			"00000000-0000-4000-8000-000000000091",
@@ -256,15 +191,13 @@ beforeEach(() => {
 	vi.mocked(loadDescopeMcpServer).mockReset();
 	forgetMcpServerRegistrations();
 	forgetMcpServerClients();
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+	sqlite = migrated();
 	seedIdentity();
 });
 
 describe("external-agent review API identity", () => {
 	it("rechecks a missing replica session on the primary before denying it", async () => {
-		const replicaSqlite = new DatabaseSync(":memory:");
-		replicaSqlite.exec(DDL);
+		const replicaSqlite = migrated();
 		const replica = createD1Facade(replicaSqlite);
 		const primary = createD1Facade(sqlite);
 		const withSession = vi.fn((constraint: string) =>
@@ -297,7 +230,7 @@ describe("external-agent review API identity", () => {
 				["first-primary"],
 			]);
 			sqlite.exec(
-				"UPDATE external_agent_mcp_credentials SET status = 'revoked'",
+				"UPDATE external_agent_mcp_credentials SET status = 'revoked', revoked_at = '2026-07-20T00:02:00.000Z'",
 			);
 			await expect(client.resolveSessionAuth(params)).rejects.toMatchObject({
 				code: "NOT_FOUND",
@@ -402,7 +335,7 @@ describe("external-agent knowledge lifecycle", () => {
 	it("lets an org admin retire an abandoned session after terminal Work with an explicit disposition", async () => {
 		sqlite
 			.prepare(
-				"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = ? WHERE executor_session_id = ?",
+				"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = ?, version = version + 1 WHERE executor_session_id = ?",
 			)
 			.run("2026-07-20T00:02:00.000Z", SUBJECT_SESSION);
 		const client = createRouterClient(externalAgentIdentityContractRouter, {
@@ -583,7 +516,7 @@ describe("external-agent knowledge lifecycle", () => {
 		});
 		sqlite
 			.prepare(
-				"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = '2026-07-20T00:05:00.000Z' WHERE executor_session_id = ?",
+				"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = '2026-07-20T00:05:00.000Z', version = version + 1 WHERE executor_session_id = ?",
 			)
 			.run(SUBJECT_SESSION);
 		const ended = await client.endSession({
@@ -944,7 +877,7 @@ describe("federated workload credentials", () => {
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 		sqlite
 			.prepare(
-				"UPDATE external_agent_sessions SET status = 'ended' WHERE id = ?",
+				"UPDATE external_agent_sessions SET status = 'ended', ended_at = '2026-07-20T00:02:00.000Z' WHERE id = ?",
 			)
 			.run(SUBJECT_SESSION);
 		await expect(

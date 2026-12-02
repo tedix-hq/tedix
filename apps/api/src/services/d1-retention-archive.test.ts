@@ -21,32 +21,20 @@ import {
 } from "@tedix/db/queries/tedi-usage";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { auditMetadataRefs } from "@tedix/db/schema/audit-metadata-refs";
-import { tediCallCosts, tedis, tediUsageEvents } from "@tedix/db/schema/tedis";
+import { tediCallCosts, tediUsageEvents } from "@tedix/db/schema/tedis";
 import { widgetEvents } from "@tedix/db/schema/analytics";
 import { workflowRunLedger } from "@tedix/db/schema/workflow-runs";
-import {
-	billingProviderCostEvidenceVersions,
-	billingProviderUsage,
-	billingUsageCharges,
-	billingUsageQuarantines,
-} from "@tedix/db/schema/billing";
-import {
-	externalAgentAttributions,
-	externalAgentReviewEvidence,
-} from "@tedix/db/schema/external-agent-identity";
-import { skillRunArtifacts, skillRuns } from "@tedix/db/schema/cognitive";
+import { externalAgentAttributions } from "@tedix/db/schema/external-agent-identity";
+import { skillRunArtifacts } from "@tedix/db/schema/cognitive";
 import {
 	kernelRuntimeEvents,
-	tediArtifacts,
 	tediRuntimeEvents,
 } from "@tedix/db/schema/cognitive-runtime";
 import { d1RetentionPolicies } from "@tedix/db/schema/d1-retention";
 import { kernelRequestEvents } from "@tedix/db/schema/kernel-requests";
 import { platformCronExecutions } from "@tedix/db/schema/platform-cron-executions";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
-import { osGadgetExecutions } from "@tedix/db/schema/os-workspaces";
-import { workEvidence } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { schemaDdl, tableDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { observeCallCostRetention } from "../jobs/call-cost-retention-receipt";
@@ -154,36 +142,9 @@ function countCalls(d1: D1Database) {
 }
 
 function fixture(policies: string) {
-	const sqlite = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
-	sqlite.exec(
-		schemaDdl(
-			auditEvents,
-			tediRuntimeEvents,
-			kernelRuntimeEvents,
-			skillRunArtifacts,
-			skillRuns,
-			memoryFacts,
-			workEvidence,
-			tediArtifacts,
-			osGadgetExecutions,
-			d1RetentionPolicies,
-			tediCallCosts,
-			billingProviderCostEvidenceVersions,
-			billingProviderUsage,
-			billingUsageCharges,
-			billingUsageQuarantines,
-			externalAgentAttributions,
-			externalAgentReviewEvidence,
-			kernelRequestEvents,
-			platformCronExecutions,
-			tedis,
-			tediUsageEvents,
-			widgetEvents,
-			workflowRunLedger,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Each case states its own policies; drop the ones migrations seed.
+	sqlite.exec("DELETE FROM d1_retention_policies");
 	sqlite.exec(
 		`INSERT INTO d1_retention_policies(table_name, mode, keep_days, max_rows_per_run, updated_at) VALUES ${policies}`,
 	);
@@ -315,7 +276,6 @@ describe("runD1Retention", () => {
 			clientId: "client-original",
 		};
 		main.seed([120]);
-		main.sqlite.exec(schemaDdl(auditMetadataRefs));
 		main.sqlite.prepare("UPDATE audit_events SET metadata = ?").run(compact);
 		main.sqlite.exec(`INSERT INTO audit_metadata_refs VALUES
 			('fictional-lighthouse','a1','app','app-original'),

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createEntrustableActivity } from "./earned-delegation/activities";
 import { attestCompetencyObservation } from "./earned-delegation/attestations";
 import { EarnedDelegationError } from "./earned-delegation/authority-policy";
@@ -20,142 +21,6 @@ const ORG = "00000000-0000-4000-8000-000000000001";
 const TEDI = "00000000-0000-4000-8000-000000000002";
 const NOW = "2026-07-20T00:00:00.000Z";
 const LATER = "2026-07-21T00:00:00.000Z";
-
-const DDL = `
-CREATE TABLE tedis (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL);
-CREATE TABLE harness_eval_runs (
- id TEXT PRIMARY KEY, harness_version_id TEXT NOT NULL, tedi_id TEXT NOT NULL,
- org_id TEXT, lane TEXT NOT NULL, task_set_id TEXT NOT NULL,
- total INTEGER NOT NULL, passed INTEGER NOT NULL, failed INTEGER NOT NULL,
- mean_score REAL NOT NULL, eligible INTEGER NOT NULL, report TEXT, metadata TEXT,
- created_at TEXT NOT NULL
-);
-CREATE TABLE tedi_role_assignments (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, tedi_id TEXT NOT NULL,
- role_template_id TEXT, role_key TEXT NOT NULL, role_name TEXT NOT NULL,
- status TEXT NOT NULL, career_stage TEXT NOT NULL, assigned_at TEXT NOT NULL,
- stage_changed_at TEXT NOT NULL, ended_at TEXT, revision INTEGER NOT NULL,
- last_decision_id TEXT, evidence_snapshot_hash TEXT, metadata TEXT,
- created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_tedi_role_assignment_active
- ON tedi_role_assignments (organization_id, tedi_id) WHERE status = 'active';
-CREATE TABLE entrustable_activities (
- id TEXT PRIMARY KEY, organization_id TEXT, key TEXT NOT NULL, version INTEGER NOT NULL,
- supersedes_id TEXT, role_template_id TEXT, name TEXT NOT NULL, description TEXT,
- status TEXT NOT NULL, task_family TEXT NOT NULL, risk_level TEXT NOT NULL,
- maximum_level TEXT NOT NULL, action_patterns TEXT NOT NULL, tool_ids TEXT NOT NULL,
- rubric TEXT NOT NULL, rubric_hash TEXT NOT NULL, evidence_policy TEXT NOT NULL,
- evidence_policy_hash TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_activity_org_version
- ON entrustable_activities (organization_id, key, version);
-CREATE UNIQUE INDEX uniq_activity_org_head
- ON entrustable_activities (organization_id, key) WHERE status = 'active';
-CREATE TABLE competency_observations (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, tedi_id TEXT NOT NULL,
- executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, activity_id TEXT NOT NULL,
- client_observation_id TEXT NOT NULL, input_hash TEXT NOT NULL,
- execution_opportunity_id TEXT NOT NULL, work_item_id TEXT, source_kind TEXT NOT NULL,
- source_id TEXT NOT NULL, trace_bundle_id TEXT, rationale_id TEXT,
- task_family TEXT NOT NULL, risk_level TEXT NOT NULL, environment TEXT NOT NULL,
- rubric_version INTEGER NOT NULL, harness TEXT NOT NULL, harness_version TEXT NOT NULL,
- model_provider TEXT NOT NULL, model_id TEXT NOT NULL, model_version TEXT NOT NULL,
- outcome TEXT NOT NULL, complexity REAL NOT NULL, non_trivial INTEGER NOT NULL,
- held_out INTEGER NOT NULL, calibration_score REAL NOT NULL,
- escalation_quality REAL NOT NULL, learning_transfer INTEGER NOT NULL,
- evidence_refs TEXT NOT NULL, eligibility_status TEXT NOT NULL,
- evaluator_type TEXT, evaluator_id TEXT,
- classification_method TEXT NOT NULL, evaluation_run_id TEXT, proof_verified_at TEXT,
- cost_minor_units INTEGER, cost_currency TEXT, duration_ms INTEGER,
- owner_review_minutes REAL, policy_violation_severity INTEGER NOT NULL,
- confidence REAL NOT NULL, metadata TEXT, occurred_at TEXT NOT NULL, created_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_observation_client
- ON competency_observations (organization_id, client_observation_id);
-CREATE UNIQUE INDEX uniq_observation_episode
- ON competency_observations
- (organization_id, tedi_id, execution_opportunity_id, activity_id, rubric_version, harness_version);
-CREATE TABLE delegation_value_claims (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, tedi_id TEXT NOT NULL,
- observation_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
- evaluation_run_id TEXT NOT NULL, executor_type TEXT NOT NULL,
- executor_id TEXT NOT NULL, value_event_id TEXT NOT NULL,
- value_evidence_ref TEXT NOT NULL, value_minor_units INTEGER NOT NULL,
- currency TEXT NOT NULL, created_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_delegation_value_claim_observation
- ON delegation_value_claims (organization_id, observation_id);
-CREATE UNIQUE INDEX uniq_delegation_value_claim_event
- ON delegation_value_claims (organization_id, value_event_id);
-CREATE UNIQUE INDEX uniq_delegation_value_claim_evidence
- ON delegation_value_claims (organization_id, value_evidence_ref);
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
- disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other', risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,
- required_capabilities TEXT NOT NULL DEFAULT '[]', required_authorities TEXT NOT NULL DEFAULT '[]', admission_spec_revision TEXT NOT NULL DEFAULT 'test-revision',
- priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL DEFAULT 'normal', accountable_owner_type TEXT, accountable_owner_id TEXT, steward_type TEXT, steward_id TEXT, reviewer_type TEXT, reviewer_id TEXT,
- objective_id TEXT, work_class TEXT, purpose_exception_expires_at TEXT, project_id TEXT, parent_work_item_id TEXT, source_session_key TEXT, source_intent_id TEXT, due_date TEXT, deadline TEXT, start_at TEXT, duration_days INTEGER,
- provenance TEXT DEFAULT '{}',
- repository_observer INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.repositoryObserver') END) VIRTUAL,
- report TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.report') END) VIRTUAL,
- observer_woken_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.observerWokenAt') END) VIRTUAL,
- metadata_executor TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.executor') END) VIRTUAL,
- metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
- delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
- metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT, completed_at TEXT, cancelled_at TEXT, version INTEGER NOT NULL DEFAULT 1, UNIQUE (org_id, id)
-);
-CREATE TABLE work_attempts (id TEXT PRIMARY KEY, admission_id TEXT, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL, executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, executor_session_id TEXT, external_session_key TEXT, run_id TEXT, runtime_state TEXT NOT NULL DEFAULT 'running', outcome TEXT, attempt_number INTEGER NOT NULL DEFAULT 1, started_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL, expires_at TEXT, finished_at TEXT, summary TEXT, version INTEGER NOT NULL DEFAULT 1, metadata TEXT NOT NULL DEFAULT '{}');
-
-CREATE TABLE competency_observation_attestations (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, observation_id TEXT NOT NULL,
- principal_type TEXT NOT NULL, principal_id TEXT NOT NULL, verdict TEXT NOT NULL,
- verification_method TEXT NOT NULL, independence_verified INTEGER NOT NULL,
- authenticated_at TEXT NOT NULL, created_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_attestation_principal
- ON competency_observation_attestations (observation_id, principal_type, principal_id);
-CREATE TABLE earned_delegation_evidence_revisions (
- organization_id TEXT NOT NULL, tedi_id TEXT NOT NULL, revision INTEGER NOT NULL,
- updated_at TEXT NOT NULL, PRIMARY KEY (organization_id, tedi_id)
-);
-CREATE TABLE promotion_decisions (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, client_proposal_id TEXT NOT NULL,
- input_hash TEXT NOT NULL, tedi_id TEXT NOT NULL, role_assignment_id TEXT, activity_id TEXT,
- kind TEXT NOT NULL, status TEXT NOT NULL, from_career_stage TEXT, to_career_stage TEXT,
- from_entrustment_level TEXT, from_entrustment_status TEXT, to_entrustment_level TEXT,
- target_role_template_id TEXT, target_role_key TEXT, target_role_name TEXT,
- target_scope TEXT, target_expires_at TEXT, target_next_review_at TEXT,
- expected_role_revision INTEGER, expected_entrustment_revision INTEGER,
- evidence_observation_ids TEXT NOT NULL, evidence_refs TEXT NOT NULL,
- evidence_snapshot TEXT NOT NULL, proposed_by_type TEXT NOT NULL, proposed_by_id TEXT NOT NULL,
- decided_by_type TEXT, decided_by_id TEXT, reason TEXT, created_at TEXT NOT NULL,
- updated_at TEXT NOT NULL, proposal_expires_at TEXT NOT NULL, decided_at TEXT, applied_at TEXT
-);
-CREATE UNIQUE INDEX uniq_decision_client
- ON promotion_decisions (organization_id, client_proposal_id);
-CREATE TABLE promotion_decision_observations (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, decision_id TEXT NOT NULL,
- observation_id TEXT NOT NULL, created_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_decision_observation
- ON promotion_decision_observations (decision_id, observation_id);
-CREATE TABLE tedi_entrustment_grants (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, tedi_id TEXT NOT NULL,
- role_assignment_id TEXT, activity_id TEXT NOT NULL, level TEXT NOT NULL,
- status TEXT NOT NULL, scope TEXT NOT NULL, revision INTEGER NOT NULL,
- last_certified_at TEXT, expires_at TEXT, next_review_at TEXT NOT NULL,
- restricted_at TEXT, reason TEXT, last_decision_id TEXT NOT NULL,
- activity_version INTEGER NOT NULL, rubric_hash TEXT NOT NULL,
- evidence_policy_hash TEXT NOT NULL, evidence_snapshot_hash TEXT NOT NULL,
- granted_by_type TEXT NOT NULL, granted_by_id TEXT NOT NULL,
- created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_grant_activity
- ON tedi_entrustment_grants (tedi_id, activity_id);
-`;
 
 function insertCanonicalEvalRun(
 	sqlite: DatabaseSync,
@@ -217,10 +82,14 @@ function insertCanonicalEvalRun(
 }
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Cases seed settled checkouts directly; Attempt admission is not under test.
+	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		DROP TRIGGER work_attempt_admission_update_guard;`);
 	sqlite
-		.prepare("INSERT INTO tedis (id, organization_id) VALUES (?, ?)")
+		.prepare(
+			"INSERT INTO tedis (id, organization_id, name, slug) VALUES (?, ?, 'cto', 'cto')",
+		)
 		.run(TEDI, ORG);
 	const db = createDbClient(createD1Facade(sqlite));
 	const role = await assignInitialRoleTrack(db, {
@@ -491,13 +360,23 @@ describe("earned delegation D1 settlement", () => {
 			.prepare(`
 				INSERT INTO promotion_decisions (
 					id, organization_id, client_proposal_id, input_hash, tedi_id,
-					kind, status, evidence_observation_ids, evidence_refs,
-					evidence_snapshot, proposed_by_type, proposed_by_id,
-					created_at, updated_at, proposal_expires_at
-				) VALUES (?, ?, 'active-grant', 'hash', ?, 'grant', 'applied',
-					'[]', '[]', '{}', 'user', 'owner-1', ?, ?, ?)
+					activity_id, kind, status, to_entrustment_level, target_scope,
+					target_expires_at, target_next_review_at,
+					evidence_observation_ids, evidence_refs, evidence_snapshot,
+					proposed_by_type, proposed_by_id, decided_by_type, decided_by_id,
+					decided_at, applied_at, created_at, updated_at, proposal_expires_at
+				) VALUES (?1, ?2, 'active-grant', 'hash', ?3, ?4, 'grant', 'applied',
+					'autonomous', '{}', ?6, ?6, '["observation"]', '["artifact://grant"]',
+					'{}', 'user', 'owner-1', 'user', 'owner-2', ?5, ?5, ?5, ?5, ?6)
 			`)
-			.run("00000000-0000-4000-8000-000000000099", ORG, TEDI, NOW, NOW, LATER);
+			.run(
+				"00000000-0000-4000-8000-000000000099",
+				ORG,
+				TEDI,
+				activity.id,
+				NOW,
+				LATER,
+			);
 		insertRoleBoundGrant(sqlite, {
 			activityId: activity.id,
 			roleAssignmentId: role.id,
@@ -521,8 +400,10 @@ describe("earned delegation D1 settlement", () => {
 		]);
 
 		sqlite
-			.prepare("UPDATE tedi_role_assignments SET status = 'ended' WHERE id = ?")
-			.run(role.id);
+			.prepare(
+				"UPDATE tedi_role_assignments SET status = 'ended', ended_at = ? WHERE id = ?",
+			)
+			.run(LATER, role.id);
 		await expect(
 			getActiveDelegationEntrustmentProjections(db, {
 				organizationId: ORG,
@@ -544,7 +425,7 @@ describe("earned delegation D1 settlement", () => {
 			verifiedValueEvidenceRef: "ledger://invoice-2026-001",
 		};
 		const insertWork = sqlite.prepare(
-			"INSERT INTO work_items (id, org_id, title, disposition, metadata, created_at, completed_at) VALUES (?, ?, ?, 'completed', ?, ?, ?)",
+			"INSERT INTO work_items (id, org_id, title, disposition, metadata, created_at, completed_at, admission_spec_revision) VALUES (?, ?, ?, 'completed', ?, ?, ?, 'r1')",
 		);
 		insertWork.run(
 			"work-economic-1",
@@ -937,7 +818,7 @@ describe("earned delegation D1 settlement", () => {
 		const childRunId = "tedi-child-run-1";
 		sqlite
 			.prepare(
-				"INSERT INTO work_items (id, org_id, title, disposition, metadata, created_at, completed_at) VALUES (?, ?, 'Proof work', 'completed', ?, ?, ?)",
+				"INSERT INTO work_items (id, org_id, title, disposition, metadata, created_at, completed_at, admission_spec_revision) VALUES (?, ?, 'Proof work', 'completed', ?, ?, ?, 'r1')",
 			)
 			.run(
 				"work-proof-1",
@@ -992,7 +873,7 @@ describe("earned delegation D1 settlement", () => {
 			.get() as { id: string };
 		sqlite
 			.prepare(
-				"INSERT INTO work_items (id, org_id, title, disposition, metadata, created_at, completed_at) VALUES (?, ?, 'Incomplete proof work', 'completed', ?, ?, ?)",
+				"INSERT INTO work_items (id, org_id, title, disposition, metadata, created_at, completed_at, admission_spec_revision) VALUES (?, ?, 'Incomplete proof work', 'completed', ?, ?, ?, 'r1')",
 			)
 			.run(
 				"work-incomplete-proof",

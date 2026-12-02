@@ -293,6 +293,7 @@ export async function buildBlueprintApplyRows(
 			title: item.title,
 			description: item.description,
 			disposition: "proposed",
+			admissionSpecRevision: crypto.randomUUID(),
 			workKind: item.workKind,
 			riskLevel: item.riskLevel,
 			acceptanceContract: { version: 1, doneLooksLike: item.doneWhen },

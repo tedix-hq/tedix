@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -9,7 +9,6 @@ import {
 	kernelConversations,
 	kernelRuntimeRuns,
 } from "../../schema/cognitive-runtime";
-import { osWorkspaceEvents } from "../../schema/os-collaborators";
 import { osReviewBatches, osShareLinks } from "../../schema/os-shares";
 import {
 	osCollaborationProposals,
@@ -29,7 +28,7 @@ import {
 } from "../../schema/workspace-feed";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
-import { tableDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	announceOsWorkspaceChange,
 	getLatestOsWorkspaceEventCursor,
@@ -102,25 +101,10 @@ for (const store of ["d1", "postgres"] as const) {
 
 		beforeAll(async () => {
 			if (store === "d1") {
-				sqlite = new DatabaseSync(":memory:");
+				sqlite = createMigratedSqlite();
 				sqlite.exec(
-					"PRAGMA foreign_keys = ON; CREATE TABLE organizations(id TEXT PRIMARY KEY); CREATE TABLE tedis(id TEXT PRIMARY KEY); CREATE TABLE work_attempts(id TEXT PRIMARY KEY); CREATE TABLE projects(id TEXT PRIMARY KEY); CREATE TABLE tedi_objectives(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-1')",
+					"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org 1','org-1')",
 				);
-				for (const table of [
-					osWorkspaces,
-					osWorkspaceEvents,
-					workspaceOutputIndex,
-					workspaceActivity,
-					osShareLinks,
-					osCollaborationProposals,
-					kernelConversations,
-					kernelRuntimeRuns,
-					osReviewBatches,
-					workItems,
-					workEvidence,
-				]) {
-					for (const ddl of tableDdl(table)) sqlite.exec(ddl);
-				}
 				db = createDbQueryClient(createD1Facade(sqlite));
 			} else {
 				pglite = await createPGliteFacade();
@@ -285,6 +269,7 @@ for (const store of ["d1", "postgres"] as const) {
 				id: "wi-1",
 				orgId: "org-1",
 				title: "Evidence item",
+				admissionSpecRevision: "test",
 				createdAt: "2026-10-10T10:11:00.000Z",
 				updatedAt: "2026-10-10T10:11:00.000Z",
 			});

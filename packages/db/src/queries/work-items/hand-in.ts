@@ -1066,6 +1066,8 @@ function cannotJudgeStatements(
 				requiredCapabilities: offerAgain
 					? [...check.requiredCapabilities, capability!]
 					: check.requiredCapabilities,
+				// A new required capability changes what admission must check.
+				...(offerAgain ? { admissionSpecRevision: crypto.randomUUID() } : {}),
 				dispatchState: offerAgain ? "ready" : "held",
 				updatedAt: at,
 				version: sql`${items.version} + 1`,

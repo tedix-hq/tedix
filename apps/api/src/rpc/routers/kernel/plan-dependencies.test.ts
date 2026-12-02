@@ -1,6 +1,6 @@
 import type { SelectedKernelModel } from "./llm";
-import { DatabaseSync } from "node:sqlite";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import { workItems } from "@tedix/db/schema/work-items";
@@ -36,86 +36,10 @@ import {
  *       DEFERRED by the gate, and completing the blocker surfaces it unblocked.
  */
 
-const REAL_DDL = `
-CREATE TABLE organizations (id TEXT PRIMARY KEY, metadata TEXT);
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
-	id TEXT PRIMARY KEY NOT NULL,
-	org_id TEXT NOT NULL,
-	title TEXT NOT NULL,
-	description TEXT,
-	disposition TEXT NOT NULL DEFAULT 'proposed',
-	work_kind TEXT NOT NULL DEFAULT 'other',
-	risk_level TEXT NOT NULL DEFAULT 'medium',
-	acceptance_contract TEXT,
-	required_capabilities TEXT NOT NULL DEFAULT '[]',
-	required_authorities TEXT NOT NULL DEFAULT '[]',
-	admission_spec_revision TEXT NOT NULL DEFAULT 'initial',
-	resource_scopes TEXT NOT NULL DEFAULT '[]',
-	budget_limit_micros INTEGER,
-	priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL DEFAULT 'normal',
-	accountable_owner_type TEXT,
-	accountable_owner_id TEXT,
-	steward_type TEXT,
-	steward_id TEXT,
-	reviewer_type TEXT,
-	reviewer_id TEXT,
-	reviewer_lease_expires_at TEXT,
-	objective_id TEXT,
-	work_class TEXT,
-	purpose_exception_expires_at TEXT,
-	project_id TEXT,
-	parent_work_item_id TEXT,
-	executor_type TEXT,
-	executor_id TEXT,
-	dispatch_state TEXT,
-	delegation_depth INTEGER,
-	max_attempts INTEGER,
-	root_work_item_id TEXT,
-	root_goal TEXT,
-	budget_share_micros INTEGER,
-	source_session_key TEXT,
-	source_intent_id TEXT,
-	due_date TEXT,
-	deadline TEXT,
-	start_at TEXT,
-	duration_days INTEGER,
-	provenance TEXT NOT NULL DEFAULT '{}',
- repository_observer INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.repositoryObserver') END) VIRTUAL,
- report TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.report') END) VIRTUAL,
- observer_woken_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.observerWokenAt') END) VIRTUAL,
- metadata_executor TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.executor') END) VIRTUAL,
- metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
- delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
- metadata TEXT NOT NULL DEFAULT '{}',
-	created_at TEXT NOT NULL,
-	updated_at TEXT,
-	accepted_at TEXT,
-	completed_at TEXT,
-	cancelled_at TEXT,
-	landed_at TEXT,
-	version INTEGER NOT NULL DEFAULT 1
-);
-CREATE UNIQUE INDEX uniq_work_items_org_source_intent
-	ON work_items (org_id, source_intent_id);
-CREATE TABLE work_item_relations (
-	id TEXT PRIMARY KEY NOT NULL,
-	org_id TEXT NOT NULL,
-	from_work_item_id TEXT NOT NULL,
-	to_work_item_id TEXT NOT NULL,
-	relation_type TEXT NOT NULL,
-	metadata TEXT,
-	created_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_work_item_relation
-	ON work_item_relations (from_work_item_id, to_work_item_id, relation_type);
-`;
-
 function realDb(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(REAL_DDL);
-	return createDbClient(createD1Facade(sqlite));
+	return createDbClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	);
 }
 
 const ORG = "org-1";

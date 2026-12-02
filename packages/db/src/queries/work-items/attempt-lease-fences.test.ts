@@ -1,20 +1,16 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema/organization-members";
 import { organizations } from "../../schema/organizations";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
-	workAttemptOutcomes,
 	workAttempts,
 	workEvents,
 	workItems,
-	workAttemptSteps,
 	workAttemptMessages,
-	workAttemptInspections,
 	workEvidence,
 	workItemComments,
 	workItemRelations,
@@ -22,13 +18,10 @@ import {
 import { projects } from "../../schema/projects";
 import {
 	workAdmissions,
-	workApprovalProposals,
 	workBudgetReservations,
 	workResourceReservations,
 	workInteractions,
 	workInteractionResponses,
-	workCases,
-	workCaseItems,
 } from "../../schema/work-factory";
 import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
@@ -62,45 +55,31 @@ const caller = {
 	sessionId: "session",
 	externalSessionKey: "codex:session",
 };
-const databases: DatabaseSync[] = [];
 function verdictMetadata(result: Record<string, JsonValue>) {
 	return {
 		laneResult: { outcome: "review_verdict", ...result },
 	} as Record<string, JsonValue>;
 }
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			workItems,
-			workAdmissions,
-			workAttempts,
-			workAttemptOutcomes,
-			workAttemptSteps,
-			workAttemptMessages,
-			workAttemptInspections,
-			workItemComments,
-			workItemRelations,
-			workEvents,
-			workBudgetReservations,
-			workResourceReservations,
-			workInteractions,
-			workInteractionResponses,
-			workApprovalProposals,
-			organizationMembers,
-			workEvidence,
-			projects,
-			organizations,
-			workCases,
-			workCaseItems,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// The seeded lease and its reservations are history; the fences they meet
+	// afterwards are under test.
+	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		DROP TRIGGER work_resource_reservation_insert_guard;
+		DROP TRIGGER work_budget_reservation_insert_guard;
+		INSERT INTO external_agent_principals (id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('agent','org','agent','Agent','active','api_key','key','user','person');
+		INSERT INTO external_agent_sessions (id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,status,started_at,last_seen_at) VALUES ('session','org','agent','codex:session','codex','1','openai','m','1','attested','active','${start}','${start}'),
+			('other-session','org','agent','codex:other','codex','1','openai','m','1','attested','active','${start}','${start}');`);
 	const db = createDbQueryClient(createD1Facade(sqlite));
+	await db.insert(organizationMembers).values({
+		id: "member",
+		organizationId: "org",
+		userId: "owner",
+		descopeUserId: "owner",
+		email: "owner@example.test",
+		role: "owner",
+		status: "active",
+	});
 	await db.insert(organizations).values({
 		id: "org",
 		slug: "org",
@@ -122,7 +101,23 @@ async function fixture() {
 		projectId: "area",
 		title: "Lease fixture",
 		disposition: "accepted",
+		admissionSpecRevision: "original",
 		createdAt: start,
+	});
+	await db.insert(workAdmissions).values({
+		id: "admission",
+		orgId: "org",
+		workItemId: "work",
+		workItemVersion: 1,
+		admissionSpecRevision: "original",
+		executorType: "external_agent",
+		executorId: "agent",
+		executorSessionId: "session",
+		externalSessionKey: "codex:session",
+		decision: "admitted",
+		decidedAt: start,
+		createdAt: start,
+		expiresAt: expiry,
 	});
 	await db.insert(workAttempts).values({
 		id: "attempt",
@@ -169,30 +164,19 @@ it.each(["session", "other-session"])(
 	"fences settlement after a Work edit by %s",
 	async (editSession) => {
 		const { db } = await fixture();
+		// Two edits: the first moves the admission spec, the second the contract.
 		await db.update(workItems).set({
 			projectId: null,
-			version: 3,
+			version: 2,
 			admissionSpecRevision: "edited",
+		});
+		await db.update(workItems).set({
+			version: 3,
 			acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
 		});
 		await db
 			.update(workAttempts)
-			.set({ metadata: { lane: true, dispatchVersion: 1 } });
-		await db.insert(workAdmissions).values({
-			id: "admission",
-			orgId: "org",
-			workItemId: "work",
-			workItemVersion: 1,
-			admissionSpecRevision: "original",
-			executorType: "external_agent",
-			executorId: "agent",
-			executorSessionId: "session",
-			externalSessionKey: "codex:session",
-			decision: "admitted",
-			decidedAt: start,
-			createdAt: start,
-			expiresAt: expiry,
-		});
+			.set({ metadata: { lane: true, dispatchVersion: 1 }, version: 2 });
 		await db.insert(workEvents).values(
 			[2, 3].map((version) => ({
 				id: `edit-${version}`,
@@ -303,52 +287,38 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 		at,
 	});
 	await expect(close()).rejects.toMatchObject({ code: "NOT_READY" });
-	// Another session of the same principal cannot acknowledge for this run.
-	await db.insert(workInteractionResponses).values({
-		id: "foreign-ack",
-		orgId: "org",
-		interactionId: request!.id,
-		resolvedRequestVersion: 1,
-		resolutionFence: "foreign",
-		responderType: "external_agent",
-		responderId: "agent",
-		responderSessionId: "other-session",
-		responderExternalSessionKey: "codex:other",
-		body: "Read",
-		responseKind: "coordination_update",
-		respondedAt: at,
-	});
+	// Each response moves the request to its version. Another session of the
+	// same principal cannot acknowledge for this run.
+	const respond = (
+		id: string,
+		version: number,
+		session: { sessionId: string; externalSessionKey: string },
+	) =>
+		db.insert(workInteractionResponses).values({
+			id,
+			orgId: "org",
+			interactionId: request!.id,
+			resolvedRequestVersion: version,
+			resolutionFence: id,
+			responderType: "external_agent",
+			responderId: "agent",
+			responderSessionId: session.sessionId,
+			responderExternalSessionKey: session.externalSessionKey,
+			body: "Read",
+			responseKind: "coordination_update",
+			respondedAt: at,
+		});
+	const other = {
+		sessionId: "other-session",
+		externalSessionKey: "codex:other",
+	};
+	await respond("foreign-ack", 2, other);
 	await expect(close()).rejects.toMatchObject({ code: "NOT_READY" });
-	await db.update(workInteractions).set({ version: 2 });
-	await db.insert(workInteractionResponses).values({
-		id: "old-ack",
-		orgId: "org",
-		interactionId: request!.id,
-		resolvedRequestVersion: 1,
-		resolutionFence: "old",
-		responderType: "external_agent",
-		responderId: "agent",
-		responderSessionId: caller.sessionId,
-		responderExternalSessionKey: caller.externalSessionKey,
-		body: "Read old version",
-		responseKind: "coordination_update",
-		respondedAt: at,
-	});
+	// This session's acknowledgment of an older version does not count.
+	await respond("old-ack", 3, caller);
+	await respond("foreign-note", 4, other);
 	await expect(close()).rejects.toMatchObject({ code: "NOT_READY" });
-	await db.insert(workInteractionResponses).values({
-		id: "current-ack",
-		orgId: "org",
-		interactionId: request!.id,
-		resolvedRequestVersion: 2,
-		resolutionFence: "current",
-		responderType: "external_agent",
-		responderId: "agent",
-		responderSessionId: caller.sessionId,
-		responderExternalSessionKey: caller.externalSessionKey,
-		body: "Read the extension; no further execution claimed",
-		responseKind: "coordination_update",
-		respondedAt: at,
-	});
+	await respond("current-ack", 5, caller);
 	expect((await close()).attempt.outcome).toBe("cancelled");
 	// Late owner comments must not revive this terminal Attempt or enqueue more work.
 	await addWorkItemComment(db, {
@@ -381,6 +351,7 @@ describe("Work review on hand-in", () => {
 				orgId: "org",
 				title: "Dependent work",
 				disposition: "accepted",
+				admissionSpecRevision: "test",
 				createdAt: start,
 			});
 			await db.insert(workItemRelations).values({
@@ -488,7 +459,7 @@ describe("Work review on hand-in", () => {
 	);
 
 	async function handedInCheck() {
-		const { db } = await fixture();
+		const { db, sqlite } = await fixture();
 		await db.update(workItems).set({
 			accountableOwnerType: "user",
 			accountableOwnerId: "owner",
@@ -528,7 +499,7 @@ describe("Work review on hand-in", () => {
 			(await db.select().from(workItems).where(eq(workItems.id, "work")))[0]!;
 		const children = async () =>
 			db.select().from(workItems).where(eq(workItems.parentWorkItemId, "work"));
-		return { db, checkId, settleCheck, original, children };
+		return { db, sqlite, checkId, settleCheck, original, children };
 	}
 
 	it("completes the original when the check passes", async () => {
@@ -589,16 +560,22 @@ describe("Work review on hand-in", () => {
 	});
 
 	it("recovers a parent left pointing at a completed landed Fix", async () => {
-		const { db, checkId, original, children } = await handedInCheck();
+		const { db, sqlite, checkId, original, children } = await handedInCheck();
 		await db
 			.update(workItems)
 			.set({ disposition: "completed", metadata: { reviewStep: "fix" } })
 			.where(eq(workItems.id, checkId));
+		// Rewrite the Check's Attempt as a Fix session's landed one; that history
+		// is the starting point, not a fence under test.
+		sqlite.exec("DROP TRIGGER work_attempt_admission_update_guard");
 		await db
 			.update(workAttempts)
 			.set({
 				outcome: "landed_unverified",
 				runtimeState: "finished",
+				finishedAt: at,
+				executorType: "external_agent",
+				executorId: "agent",
 				executorSessionId: "fix-session",
 				externalSessionKey: "codex:fix-session",
 			})
@@ -1092,15 +1069,6 @@ describe("Work review on hand-in", () => {
 
 	it("opens an overdue review to any executor, then asks the owner", async () => {
 		const { db } = await fixture();
-		await db.insert(organizationMembers).values({
-			id: "member",
-			organizationId: "org",
-			userId: "owner",
-			descopeUserId: "owner",
-			email: "owner@example.test",
-			role: "owner",
-			status: "active",
-		});
 		const id = "6c0f1a52-3d2e-4b7a-8c1d-0e9f2a4b5c61";
 		await db.insert(workItems).values({
 			id,
@@ -1110,6 +1078,7 @@ describe("Work review on hand-in", () => {
 			disposition: "accepted",
 			accountableOwnerType: "user",
 			accountableOwnerId: "owner",
+			admissionSpecRevision: "test",
 			createdAt: start,
 		});
 		await db.insert(workAttempts).values({
@@ -1375,7 +1344,7 @@ describe("Work review on hand-in", () => {
 	it("pulls in a check on the third hand-in that did not pass its own verification", async () => {
 		const { db } = await fixture();
 		await db.update(projects).set({ metadata: {} });
-		await db.update(workAttempts).set({ attemptNumber: 3 });
+		await db.update(workAttempts).set({ attemptNumber: 3, version: 2 });
 		await db.insert(workAttempts).values(
 			["first", "second"].map((id, index) => ({
 				id,
@@ -1384,6 +1353,8 @@ describe("Work review on hand-in", () => {
 				admissionId: `admission-${id}`,
 				executorType: "external_agent" as const,
 				executorId: "agent",
+				executorSessionId: `${id}-session`,
+				externalSessionKey: `codex:${id}`,
 				runtimeState: "finished" as const,
 				outcome: "landed_unverified" as const,
 				attemptNumber: index + 1,
@@ -1492,6 +1463,8 @@ describe("Attempt lease write fences", () => {
 					workItemId: "work",
 					executorType: "external_agent",
 					executorId: "other",
+					executorSessionId: "other-session",
+					externalSessionKey: "codex:other",
 					runtimeState: "running",
 					attemptNumber: 2,
 					startedAt: at,
@@ -1547,13 +1520,13 @@ describe("Attempt lease write fences", () => {
 	it("settles inaccessible verification as finished without authorizing completion", async () => {
 		const { db, sqlite } = await fixture();
 		sqlite.exec(
-			"UPDATE work_attempts SET attempt_number = 2 WHERE id = 'attempt'",
+			"UPDATE work_attempts SET attempt_number = 2, version = version + 1 WHERE id = 'attempt'",
 		);
 		await db.insert(workAttempts).values({
 			id: "earlier",
 			orgId: "org",
 			workItemId: "work",
-			executorType: "human",
+			executorType: "tedi",
 			executorId: "owner",
 			attemptNumber: 1,
 			startedAt: "2026-09-30T23:00:00.000Z",
@@ -1744,12 +1717,10 @@ describe("Attempt lease write fences", () => {
 				subject: "Question",
 				prompt: "Question?",
 				creatorType: "system",
-				creatorId: "system",
+				creatorId: "tedix",
 				targetType: "user",
 				targetId: "owner",
-				status: "resolved",
 				createdAt: start,
-				resolvedAt: "2026-10-01T00:02:00.000Z",
 			},
 			{
 				id: "request-2",
@@ -1759,14 +1730,33 @@ describe("Attempt lease write fences", () => {
 				subject: "Input",
 				prompt: "Input?",
 				creatorType: "system",
-				creatorId: "system",
+				creatorId: "tedix",
 				targetType: "user",
 				targetId: "owner",
-				status: "resolved",
 				createdAt: "2026-10-01T00:01:00.000Z",
-				resolvedAt: "2026-10-01T00:03:00.000Z",
 			},
 		]);
+		// The owner's answers resolve both requests.
+		await db.insert(workInteractionResponses).values(
+			(
+				[
+					["request-1", "answer", "2026-10-01T00:02:00.000Z"],
+					["request-2", "input_provided", "2026-10-01T00:03:00.000Z"],
+				] as const
+			).map(([interactionId, responseKind, respondedAt]) => ({
+				id: `${interactionId}-answer`,
+				orgId: "org",
+				interactionId,
+				resolvedRequestVersion: 2,
+				resolutionFence: interactionId,
+				responderType: "user" as const,
+				responderId: "owner",
+				body: "Done",
+				responseKind,
+				resolvesRequest: true,
+				respondedAt,
+			})),
+		);
 		const settledAt = "2026-10-01T00:04:00.000Z";
 		const followUpAt = "2026-10-02T00:00:00.000Z";
 		await settleWorkItemAttempt(db, {
@@ -1784,7 +1774,11 @@ describe("Attempt lease write fences", () => {
 		).toEqual({ method: "self", evidenceRefs: ["proof"] });
 		await db
 			.update(workItems)
-			.set({ projectId: "new-area" })
+			.set({
+				projectId: "new-area",
+				admissionSpecRevision: "moved",
+				version: sql`${workItems.version} + 1`,
+			})
 			.where(eq(workItems.id, "work"));
 		await db.insert(workItems).values([
 			{
@@ -1792,15 +1786,23 @@ describe("Attempt lease write fences", () => {
 				orgId: "org",
 				title: "Incident",
 				workKind: "incident",
+				admissionSpecRevision: "test",
 				createdAt: followUpAt,
 			},
-			{ id: "fix", orgId: "org", title: "Fix", createdAt: followUpAt },
+			{
+				id: "fix",
+				orgId: "org",
+				title: "Fix",
+				admissionSpecRevision: "test",
+				createdAt: followUpAt,
+			},
 			{
 				id: "other",
 				orgId: "other-org",
 				title: "Outside the organization",
 				disposition: "completed",
 				completedAt: settledAt,
+				admissionSpecRevision: "test",
 				createdAt: start,
 			},
 		]);
@@ -1897,7 +1899,7 @@ describe("Attempt lease write fences", () => {
 		sqlite.exec(`
 			UPDATE work_items SET work_kind='design' WHERE id='work';
 			UPDATE work_attempts SET runtime_state='finished', outcome='succeeded',
-				finished_at='2026-10-01T00:01:00.000Z' WHERE id='attempt';
+				finished_at='2026-10-01T00:01:00.000Z', version=version+1 WHERE id='attempt';
 		`);
 		const [before] = await db.select().from(workItems);
 		const params = {
@@ -1932,7 +1934,7 @@ describe("Attempt lease write fences", () => {
 		const { db, sqlite } = await fixture();
 		sqlite
 			.prepare(
-				"UPDATE work_attempts SET runtime_state='finished',outcome='succeeded',finished_at=? WHERE id='attempt'",
+				"UPDATE work_attempts SET runtime_state='finished',outcome='succeeded',finished_at=?,version=version+1 WHERE id='attempt'",
 			)
 			.run(expiry);
 		await expect(
@@ -1957,12 +1959,15 @@ describe("Attempt lease write fences", () => {
 			workItemId: "work",
 			executorType: "external_agent",
 			executorId: "other",
+			executorSessionId: "other-session",
+			externalSessionKey: "codex:other",
 			runtimeState: "expired",
 			outcome: "expired",
 			attemptNumber: 2,
 			startedAt: start,
 			heartbeatAt: start,
 			expiresAt: expiry,
+			finishedAt: expiry,
 		});
 		await expect(
 			completeWorkItem(db, {

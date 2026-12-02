@@ -1,64 +1,43 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { getWorkFleetProjection } from "./fleet";
 
-const DDL = `
-CREATE TABLE work_items (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, disposition TEXT NOT NULL,
-	 admission_spec_revision TEXT NOT NULL DEFAULT 'revision-1'
-);
-CREATE TABLE work_attempts (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
- admission_id TEXT, runtime_state TEXT NOT NULL, expires_at TEXT
-);
-CREATE TABLE work_admissions (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
- admission_spec_revision TEXT NOT NULL, decision TEXT NOT NULL,
- created_at TEXT NOT NULL, expires_at TEXT NOT NULL
-);
-CREATE TABLE work_approval_proposals (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, status TEXT NOT NULL,
- expires_at TEXT NOT NULL
-);
-CREATE TABLE work_interactions (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, status TEXT NOT NULL,
- due_at TEXT, expires_at TEXT
-);
-CREATE TABLE work_resource_pools (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, resource_key TEXT NOT NULL,
- capacity INTEGER NOT NULL, enabled INTEGER NOT NULL
-);
-CREATE TABLE work_resource_reservations (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, pool_id TEXT NOT NULL,
- quantity INTEGER NOT NULL, state TEXT NOT NULL, expires_at TEXT NOT NULL
-);
-CREATE TABLE work_budget_envelopes (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, scope_type TEXT NOT NULL,
- limit_micros INTEGER NOT NULL, enabled INTEGER NOT NULL,
- currency TEXT NOT NULL DEFAULT 'USD', mode TEXT NOT NULL DEFAULT 'stop', alerted_percent INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE work_budget_reservations (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, envelope_id TEXT NOT NULL,
- amount_micros INTEGER NOT NULL, consumed_micros INTEGER,
- state TEXT NOT NULL, expires_at TEXT NOT NULL
-);
-`;
+function fixture() {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// The projection reads leases as stored; how they were admitted is not under test.
+	sqlite.exec(
+		"DROP TRIGGER work_attempt_admission_insert_guard; DROP TRIGGER work_resource_reservation_insert_guard",
+	);
+	return sqlite;
+}
+const ITEM_COLUMNS =
+	"id,org_id,disposition,title,created_at,admission_spec_revision";
+const ATTEMPT_COLUMNS =
+	"id,org_id,work_item_id,runtime_state,expires_at,executor_type,executor_id,attempt_number,started_at,heartbeat_at";
+const item = (id: string, disposition: string) =>
+	`('${id}','org-a','${disposition}','Fleet','2026-08-20T00:00:00.000Z','revision-1')`;
+const attempt = (
+	id: string,
+	workItemId: string,
+	state: string,
+	expiresAt: string,
+) =>
+	`('${id}','org-a','${workItemId}','${state}','${expiresAt}','tedi','tedi',1,'2026-08-21T00:00:00.000Z','2026-08-21T00:00:00.000Z')`;
 
 describe("Work fleet projection", () => {
 	it("executes all aggregate reads as one D1-safe batch", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(DDL);
+		const sqlite = fixture();
 		sqlite.exec(`
-			INSERT INTO work_items (id,org_id,disposition) VALUES ('item','org-a','accepted');
-			INSERT INTO work_attempts (id,org_id,work_item_id,runtime_state,expires_at)
-			VALUES ('attempt','org-a','item','running','2026-08-21T05:00:00.000Z');
-			INSERT INTO work_resource_pools (id,org_id,resource_key,capacity,enabled)
-			VALUES ('pool','org-a','browser',2,1);
+			INSERT INTO work_items (${ITEM_COLUMNS}) VALUES ${item("item", "accepted")};
+			INSERT INTO work_attempts (${ATTEMPT_COLUMNS})
+			VALUES ${attempt("attempt", "item", "running", "2026-08-21T05:00:00.000Z")};
+			INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,enabled,created_at)
+			VALUES ('pool','org-a','browser','capacity',2,1,'2026-08-20T00:00:00.000Z');
 			INSERT INTO work_resource_reservations
-			(id,org_id,pool_id,quantity,state,expires_at)
-			VALUES ('reservation','org-a','pool',1,'active','2026-08-21T05:00:00.000Z');
+			(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at)
+			VALUES ('reservation','org-a','admission','item','pool',1,'browser',1,'active','2026-08-21T00:00:00.000Z','2026-08-21T05:00:00.000Z');
 		`);
 
 		const projection = await getWorkFleetProjection(
@@ -78,17 +57,18 @@ describe("Work fleet projection", () => {
 	});
 
 	it("ranks only actionable pressure and does not double-count overdue interactions", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(DDL);
+		const sqlite = fixture();
 		sqlite.exec(`
-			INSERT INTO work_items (id,org_id,disposition) VALUES ('item','org-a','accepted');
-			INSERT INTO work_attempts (id,org_id,work_item_id,runtime_state,expires_at)
-			VALUES ('stale','org-a','item','running','2026-08-21T03:00:00.000Z');
-			INSERT INTO work_interactions (id,org_id,status,due_at,expires_at) VALUES
-			('overdue','org-a','open','2026-08-21T03:00:00.000Z',NULL),
-			('open','org-a','open','2026-08-21T05:00:00.000Z',NULL);
-			INSERT INTO work_approval_proposals (id,org_id,status,expires_at)
-			VALUES ('approval','org-a','pending','2026-08-21T05:00:00.000Z');
+			INSERT INTO work_items (${ITEM_COLUMNS}) VALUES ${item("item", "accepted")};
+			INSERT INTO work_attempts (${ATTEMPT_COLUMNS})
+			VALUES ${attempt("stale", "item", "running", "2026-08-21T03:00:00.000Z")};
+			INSERT INTO work_interactions (id,org_id,work_item_id,status,due_at,kind,subject,prompt,creator_type,creator_id,created_at) VALUES
+			('overdue','org-a','item','open','2026-08-21T03:00:00.000Z','question','Fleet','Ready?','system','tedix','2026-08-20T00:00:00.000Z'),
+			('open','org-a','item','open','2026-08-21T05:00:00.000Z','question','Fleet','Ready?','system','tedix','2026-08-20T00:00:00.000Z');
+			INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status)
+			VALUES ('member','org-a','owner','owner','owner@example.test','owner','active');
+			INSERT INTO work_approval_proposals (id,org_id,status,expires_at,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,created_at)
+			VALUES ('approval','org-a','pending','2026-08-21T05:00:00.000Z','item',1,'deploy','deploy','{}','system','tedix','user','owner','Ship it','2026-08-20T00:00:00.000Z');
 		`);
 
 		const projection = await getWorkFleetProjection(
@@ -107,17 +87,16 @@ describe("Work fleet projection", () => {
 	});
 
 	it("counts stale leases on terminal Work Items as census but not as attention", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(DDL);
+		const sqlite = fixture();
 		sqlite.exec(`
-			INSERT INTO work_items (id,org_id,disposition) VALUES
-			('accepted','org-a','accepted'),
-			('completed','org-a','completed'),
-			('cancelled','org-a','cancelled');
-			INSERT INTO work_attempts (id,org_id,work_item_id,runtime_state,expires_at) VALUES
-			('stale-accepted','org-a','accepted','running','2026-08-21T03:00:00.000Z'),
-			('stale-completed','org-a','completed','running','2026-08-21T03:00:00.000Z'),
-			('stale-cancelled','org-a','cancelled','waiting','2026-08-21T03:00:00.000Z');
+			INSERT INTO work_items (${ITEM_COLUMNS}) VALUES
+			${item("accepted", "accepted")},
+			${item("completed", "completed")},
+			${item("cancelled", "cancelled")};
+			INSERT INTO work_attempts (${ATTEMPT_COLUMNS}) VALUES
+			${attempt("stale-accepted", "accepted", "running", "2026-08-21T03:00:00.000Z")},
+			${attempt("stale-completed", "completed", "running", "2026-08-21T03:00:00.000Z")},
+			${attempt("stale-cancelled", "cancelled", "waiting", "2026-08-21T03:00:00.000Z")};
 		`);
 
 		const projection = await getWorkFleetProjection(

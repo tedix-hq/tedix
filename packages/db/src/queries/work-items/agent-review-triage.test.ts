@@ -1,14 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { sql } from "drizzle-orm";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
-import { tableDdl } from "../../test/schema-ddl";
-import {
-	workItems,
-	workItemComments,
-	workEvents,
-} from "../../schema/work-items";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	buildAgentReviewsForTriageStatement,
 	claimAgentReviewRetry,
@@ -20,12 +14,11 @@ import {
 	purgeExpiredAgentReviews,
 } from "./agent-review-intake";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`CREATE TABLE organizations(id TEXT PRIMARY KEY); CREATE TABLE projects(id TEXT PRIMARY KEY); CREATE TABLE tedi_objectives(id TEXT PRIMARY KEY); CREATE TABLE work_attempts(id TEXT PRIMARY KEY);
- INSERT INTO organizations VALUES ('org'),('other-org'),('other'); INSERT INTO projects VALUES ('reviews'); INSERT INTO tedi_objectives VALUES ('objective');`);
-	for (const table of [workItems, workItemComments, workEvents])
-		for (const ddl of tableDdl(table)) sqlite.exec(ddl);
-	sqlite.exec("CREATE UNIQUE INDEX work_event_id_fixture ON work_events(id)");
+	const sqlite = createMigratedSqlite();
+	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other-org','Other org','other-org'),('other','Other','other');
+ INSERT INTO tedis(id,organization_id,name,slug) VALUES ('triager','org','Triager','triager');
+ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('reviews','org','REV','Reviews','2026-10-01');
+ INSERT INTO tedi_objectives(id,tedi_id,org_id,title,created_at) VALUES ('objective','triager','org','Reviews','2026-10-01');`);
 	return {
 		sqlite,
 		db: createDbQueryClient(createD1Facade(sqlite, { maxBoundParams: 100 })),

@@ -1,14 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { schemaDdl } from "../../test/schema-ddl";
-import { workAgentSessions } from "../../schema/work-agent-sessions";
-import {
-	osGadgetExecutions,
-	osWorkspaceProjects,
-} from "../../schema/os-workspaces";
 import {
 	CONTINUITY_SCOPE_BATCH_SIZE,
 	CONTINUITY_SCOPES_PER_STATEMENT,
@@ -601,51 +595,42 @@ describe("continuity inventory results", () => {
 		expect(observed.sort((a, b) => a.key.localeCompare(b.key))).toEqual(
 			expected.sort((a, b) => a.key.localeCompare(b.key)),
 		);
-		sqlite.close();
 	});
 	it("compares only the two latest timestamps even with 203k reports on the last day", async () => {
 		const { db, statements, bound } = fixture(true);
 		await listAll(db, ORG);
-		const sqlite = new DatabaseSync(":memory:");
-		try {
-			sqlite.exec("PRAGMA foreign_keys = OFF");
-			sqlite.exec(
-				schemaDdl(workAgentSessions, osWorkspaceProjects, osGadgetExecutions),
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		sqlite.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<203000)
+			INSERT INTO work_agent_sessions(id,organization_id,user_id,harness,session_key,project_id,state,state_since,created_at,updated_at,last_event_at)
+			SELECT 's-'||i, '${ORG}', 'ada', 'codex', 's-'||i, 'p-06', 'working', '${CREATED}', '${CREATED}', '${CREATED}',
+			CASE WHEN i%2=0 THEN '2026-11-13 23:30:00' ELSE '2026-11-13T11:00:00.000Z' END FROM n`);
+		let timestampsCompared = 0;
+		sqlite.function("julianday", (value) => {
+			if (typeof value !== "string") return null;
+			timestampsCompared++;
+			return (
+				Date.parse(
+					value.includes("T") ? value : `${value.replace(" ", "T")}Z`,
+				) /
+					86400000 +
+				2440587.5
 			);
-			sqlite.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<203000)
-				INSERT INTO work_agent_sessions(id,organization_id,user_id,harness,session_key,project_id,state,state_since,created_at,updated_at,last_event_at)
-				SELECT 's-'||i, '${ORG}', 'ada', 'codex', 's-'||i, 'p-06', 'working', '${CREATED}', '${CREATED}', '${CREATED}',
-				CASE WHEN i%2=0 THEN '2026-11-13 23:30:00' ELSE '2026-11-13T11:00:00.000Z' END FROM n`);
-			let timestampsCompared = 0;
-			sqlite.function("julianday", (value) => {
-				if (typeof value !== "string") return null;
-				timestampsCompared++;
-				return (
-					Date.parse(
-						value.includes("T") ? value : `${value.replace(" ", "T")}Z`,
-					) /
-						86400000 +
-					2440587.5
-				);
-			});
-			const index = statements.findIndex(isHistory);
-			sqlite
-				.prepare(`SELECT max(julianday(last_event_at)) FROM work_agent_sessions
-				WHERE organization_id=? AND project_id=? AND +last_event_at >= '' AND last_event_at >=
-				(SELECT substr(last_event_at,1,10) FROM work_agent_sessions WHERE organization_id=? AND project_id=? AND +last_event_at >= '' ORDER BY last_event_at DESC LIMIT 1)`)
-				.get(ORG, "p-06", ORG, "p-06");
-			expect(timestampsCompared).toBe(203000);
-			timestampsCompared = 0;
-			const rows = sqlite
-				.prepare(statements[index]!)
-				.all(...(bound[index] as string[]));
-			expect(rows.find((row) => row.key === "project:p-06")).toMatchObject({
-				activity: "2026-11-13T23:30:00.000Z",
-			});
-			expect(timestampsCompared).toBe(2);
-		} finally {
-			sqlite.close();
-		}
+		});
+		const index = statements.findIndex(isHistory);
+		sqlite
+			.prepare(`SELECT max(julianday(last_event_at)) FROM work_agent_sessions
+			WHERE organization_id=? AND project_id=? AND +last_event_at >= '' AND last_event_at >=
+			(SELECT substr(last_event_at,1,10) FROM work_agent_sessions WHERE organization_id=? AND project_id=? AND +last_event_at >= '' ORDER BY last_event_at DESC LIMIT 1)`)
+			.get(ORG, "p-06", ORG, "p-06");
+		expect(timestampsCompared).toBe(203000);
+		timestampsCompared = 0;
+		const rows = sqlite
+			.prepare(statements[index]!)
+			.all(...(bound[index] as string[]));
+		expect(rows.find((row) => row.key === "project:p-06")).toMatchObject({
+			activity: "2026-11-13T23:30:00.000Z",
+		});
+		expect(timestampsCompared).toBe(2);
 	});
 
 	it("returns the same scopes with or without an organization filter", async () => {

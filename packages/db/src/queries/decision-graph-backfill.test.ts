@@ -1,23 +1,24 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { planDecisionGraphBackfillPage } from "./decision-graph-backfill";
 
 it("pages evidence against current indexed output identities without multiplying revisions", async () => {
-	const sqlite = new DatabaseSync(":memory:");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`
-	CREATE TABLE work_items(id TEXT, org_id TEXT);
-	CREATE TABLE work_evidence(id TEXT, org_id TEXT, work_item_id TEXT, uri TEXT, submitted_at TEXT);
-	CREATE TABLE workspace_output_index(output_id TEXT, organization_id TEXT, is_current INTEGER);
-	INSERT INTO work_items VALUES ('work','org'),('target','org');
-	INSERT INTO workspace_output_index VALUES ('output','org',0),('output','org',1),('foreign','other',1);
-	INSERT INTO work_evidence VALUES
-	('a','org','work','output://output/revision','2026-10-10T10:00:00.000Z'),
-	('b','org','work','output://output','2026-10-10T10:00:00.000Z'),
-	('c','org','work','output://foreign','2026-10-10T10:00:00.000Z'),
-	('d','org','work','work://target','2026-10-10T10:00:00.000Z'),
-	('e','other','work','output://output','2026-10-10T10:00:00.000Z');
+	INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES
+	('work','org','Work','2026-10-10T10:00:00.000Z','r1'),('target','org','Target','2026-10-10T10:00:00.000Z','r1');
+	INSERT INTO workspace_output_index(id,organization_id,workspace_id,output_id,revision,revision_id,is_current,output_kind,title,status,output_created_by_kind,output_created_by_id,output_created_at,revision_created_by_kind,revision_created_by_id,revision_created_at,updated_at) VALUES
+	('i1','org','ws','output',1,'r1',0,'doc','Output','active','user','u','2026-10-10','user','u','2026-10-10','2026-10-10'),
+	('i2','org','ws','output',2,'r2',1,'doc','Output','active','user','u','2026-10-10','user','u','2026-10-10','2026-10-10'),
+	('i3','other','ws','foreign',1,'r3',1,'doc','Foreign','active','user','u','2026-10-10','user','u','2026-10-10','2026-10-10');
+	INSERT INTO work_evidence(id,org_id,work_item_id,uri,submitted_at,claim_key,kind,submitted_by_type,submitted_by_id) VALUES
+	('a','org','work','output://output/revision','2026-10-10T10:00:00.000Z','claim','link','user','u'),
+	('b','org','work','output://output','2026-10-10T10:00:00.000Z','claim','link','user','u'),
+	('c','org','work','output://foreign','2026-10-10T10:00:00.000Z','claim','link','user','u'),
+	('d','org','work','work://target','2026-10-10T10:00:00.000Z','claim','link','user','u'),
+	('e','other','work','output://output','2026-10-10T10:00:00.000Z','claim','link','user','u');
 	`);
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	const first = await planDecisionGraphBackfillPage(db, "org", {
@@ -48,5 +49,4 @@ it("pages evidence against current indexed output identities without multiplying
 		["evidence:d", "work_item", "target"],
 	]);
 	expect(rest.nextCursor).toBeNull();
-	sqlite.close();
 });

@@ -1,8 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { WorkEvidenceSchema } from "@tedix/api-contract/schemas/work-items";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	recordRepositoryCandidatePublicationObservation,
 	getRepositoryCandidatePublicationEffect,
@@ -19,11 +19,9 @@ const id = "11111111-1111-4111-8111-111111111111",
 	admissionId = "33333333-3333-4333-8333-333333333333",
 	now = "2026-10-01T00:00:00.000Z";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`CREATE TABLE work_attempts(id TEXT PRIMARY KEY,work_item_id TEXT,org_id TEXT,runtime_state TEXT,metadata TEXT);
- CREATE TABLE work_evidence(id TEXT PRIMARY KEY,work_item_id TEXT,org_id TEXT,attempt_id TEXT,claim_key TEXT,kind TEXT,uri TEXT,digest TEXT,media_type TEXT,label TEXT,submitted_by_type TEXT,submitted_by_id TEXT,submitted_by_session_id TEXT,disposition TEXT,reviewed_by_type TEXT,reviewed_by_id TEXT,reviewed_by_session_id TEXT,review_reason TEXT,submitted_at TEXT,reviewed_at TEXT,version INTEGER,metadata TEXT);
- CREATE UNIQUE INDEX uniq_work_evidence_observation ON work_evidence(org_id,work_item_id,claim_key,uri,coalesce(digest,''));
- CREATE TABLE work_events(project_id TEXT,objective_id TEXT,sequence INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE,org_id TEXT,work_item_id TEXT,attempt_id TEXT,event_type TEXT,actor_type TEXT,actor_id TEXT,actor_session_id TEXT,payload TEXT,occurred_at TEXT);`);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// An expired lease's publication record is under test, not how it was admitted.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const person = {
 		name: "Fixture",
 		email: "fixture@example.invalid",
@@ -64,8 +62,10 @@ function fixture() {
 		repositoryCandidatePublication: { preparation, attemptedAt: now },
 	});
 	sqlite
-		.prepare("INSERT INTO work_attempts VALUES (?,?,?,'expired',?)")
-		.run(attemptId, id, orgId, metadata);
+		.prepare(
+			"INSERT INTO work_attempts(id,work_item_id,org_id,runtime_state,metadata,admission_id,executor_type,executor_id,executor_session_id,attempt_number,started_at,heartbeat_at,expires_at,finished_at,outcome) VALUES (?,?,?,'expired',?,?,'external_agent','writer','writer-session',1,?,?,?,?,'expired')",
+		)
+		.run(attemptId, id, orgId, metadata, admissionId, now, now, now, now);
 	const observation: RepositoryCandidatePublicationObservation = {
 		effect: "acknowledged",
 		headRevision: preparation.commitRevision,
@@ -303,6 +303,8 @@ describe("server-derived historical publication facts", () => {
 		f.sqlite
 			.prepare("UPDATE work_evidence SET claim_key=? WHERE id=?")
 			.run(key, original.id);
+		// Simulate the recorded preparation changing; the terminal-state guard would refuse it.
+		f.sqlite.exec("DROP TRIGGER work_attempt_admission_update_guard");
 		const facade = createD1Facade(f.sqlite),
 			prepare = facade.prepare.bind(facade);
 		let raced = false;

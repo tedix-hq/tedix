@@ -1,9 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createPurposeCharterRevision,
 	getOrganizationOwnerBrief,
@@ -12,52 +12,10 @@ import {
 import { createObjective } from "./tedi-objectives";
 import { createWorkItem } from "./work-items/crud";
 
-const DDL = `
-CREATE TABLE organizations (id TEXT PRIMARY KEY, metadata TEXT);
-CREATE TABLE organization_purpose_charters (
- id TEXT PRIMARY KEY NOT NULL, org_id TEXT NOT NULL, version INTEGER NOT NULL,
- status TEXT NOT NULL DEFAULT 'active', purpose TEXT NOT NULL,
- principles TEXT NOT NULL DEFAULT '[]', strategic_theses TEXT NOT NULL DEFAULT '[]',
- non_goals TEXT NOT NULL DEFAULT '[]', evidence_refs TEXT NOT NULL DEFAULT '[]',
- review_cadence_days INTEGER NOT NULL DEFAULT 30, revision_reason TEXT NOT NULL,
- created_by_user_id TEXT, created_at TEXT NOT NULL, activated_at TEXT NOT NULL,
- superseded_at TEXT
-);
-CREATE UNIQUE INDEX uniq_org_purpose_version ON organization_purpose_charters (org_id, version);
-CREATE UNIQUE INDEX uniq_org_purpose_active ON organization_purpose_charters (org_id) WHERE status = 'active';
-CREATE TABLE tedi_objectives (
- id TEXT PRIMARY KEY NOT NULL, tedi_id TEXT NOT NULL, org_id TEXT NOT NULL,
- purpose_charter_id TEXT, title TEXT NOT NULL, description TEXT, approach TEXT,
- success_criteria TEXT, constraints TEXT, type TEXT NOT NULL DEFAULT 'standing',
- status TEXT NOT NULL DEFAULT 'active', risk_level TEXT NOT NULL DEFAULT 'medium',
- priority INTEGER NOT NULL DEFAULT 0, linked_domains TEXT DEFAULT '[]',
- gate_config TEXT DEFAULT '{}', budget_config TEXT DEFAULT '{}', progress TEXT DEFAULT '{}',
- created_at TEXT NOT NULL, updated_at TEXT, completed_at TEXT
-);
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
- disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other', risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,
- required_capabilities TEXT NOT NULL DEFAULT '[]', required_authorities TEXT NOT NULL DEFAULT '[]', admission_spec_revision TEXT NOT NULL DEFAULT 'test-revision',
- priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL DEFAULT 'normal', accountable_owner_type TEXT, accountable_owner_id TEXT, steward_type TEXT, steward_id TEXT, reviewer_type TEXT, reviewer_id TEXT, reviewer_lease_expires_at TEXT,
- objective_id TEXT, work_class TEXT, purpose_exception_expires_at TEXT, project_id TEXT, parent_work_item_id TEXT, executor_type TEXT, executor_id TEXT, dispatch_state TEXT, delegation_depth INTEGER, max_attempts INTEGER, root_work_item_id TEXT, root_goal TEXT, budget_share_micros INTEGER, source_session_key TEXT, source_intent_id TEXT, due_date TEXT, deadline TEXT, start_at TEXT, duration_days INTEGER,
- provenance TEXT DEFAULT '{}',
- repository_observer INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.repositoryObserver') END) VIRTUAL,
- report TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.report') END) VIRTUAL,
- observer_woken_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.observerWokenAt') END) VIRTUAL,
- metadata_executor TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.executor') END) VIRTUAL,
- metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
- delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
- metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT, completed_at TEXT, cancelled_at TEXT, landed_at TEXT, version INTEGER NOT NULL DEFAULT 1, UNIQUE (org_id, id)
-);
-CREATE UNIQUE INDEX uniq_work_items_org_source_intent ON work_items (org_id, source_intent_id);
-`;
-
 function fixture(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
-	return createDbClient(createD1Facade(sqlite));
+	return createDbClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	);
 }
 
 const ORG = "org-1";
@@ -87,6 +45,7 @@ describe("organization purpose", () => {
 			{
 				id: "evaluation-zero",
 				orgId: ORG,
+				admissionSpecRevision: "r1",
 				title: "Evaluate durable worker guide after 7 days",
 				disposition: "completed",
 				priority: "high",
@@ -118,6 +77,7 @@ describe("organization purpose", () => {
 			{
 				id: "evaluation-pending-review",
 				orgId: ORG,
+				admissionSpecRevision: "r1",
 				title: "Review proposed day-90 outcome",
 				disposition: "proposed",
 				priority: "normal",
@@ -142,6 +102,7 @@ describe("organization purpose", () => {
 			{
 				id: "evaluation-due",
 				orgId: ORG,
+				admissionSpecRevision: "r1",
 				title: "Evaluate category page after 28 days",
 				disposition: "proposed",
 				priority: "normal",
@@ -180,6 +141,7 @@ describe("organization purpose", () => {
 		await db.insert(workItems).values({
 			id: "expiry-boundary",
 			orgId: ORG,
+			admissionSpecRevision: "r1",
 			title: "expiry-boundary",
 			disposition: "accepted",
 			workClass: "incident",

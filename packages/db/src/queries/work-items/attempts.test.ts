@@ -1,4 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
@@ -21,39 +22,30 @@ const IDS = {
 	attemptId: "11111111-1111-4111-8111-111111111111",
 };
 
-const attemptDdl = `CREATE TABLE work_attempts (
-		id TEXT PRIMARY KEY, admission_id TEXT, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL,
-		executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, executor_session_id TEXT,
-		external_session_key TEXT, run_id TEXT, runtime_state TEXT NOT NULL, outcome TEXT,
-		attempt_number INTEGER NOT NULL, started_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL,
-		expires_at TEXT, finished_at TEXT, summary TEXT, version INTEGER NOT NULL DEFAULT 1,
-		metadata TEXT NOT NULL DEFAULT '{}'
-	);`;
+const LEASE = "2026-10-01T01:00:00.000Z";
 
+/** One running Attempt admitted for the fixture Work under the real guards. */
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(attemptDdl);
-	sqlite
-		.prepare(
-			`INSERT INTO work_attempts
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite.exec(`
+		INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active');
+		INSERT INTO work_items (id,org_id,title,disposition,created_at,admission_spec_revision)
+		VALUES ('${IDS.workItemId}','org','Fixture','accepted','${NOW}','spec');
+		INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+		VALUES ('${IDS.admissionId}','org','${IDS.workItemId}',1,'spec','tedi','worker','admitted','${NOW}','${LEASE}','${NOW}');
+		INSERT INTO work_attempts
 			(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,
 			 attempt_number,started_at,heartbeat_at,expires_at,metadata)
-			VALUES (?,?,?,'org','tedi','worker','running',1,?,?,?,'{"caller":"kept"}')`,
-		)
-		.run(
-			IDS.attemptId,
-			IDS.admissionId,
-			IDS.workItemId,
-			NOW,
-			NOW,
-			"2026-10-01T01:00:00.000Z",
-		);
+		VALUES ('${IDS.attemptId}','${IDS.admissionId}','${IDS.workItemId}','org','tedi','worker','running',1,'${NOW}','${NOW}','${LEASE}','{"caller":"kept"}');
+	`);
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
 
 describe("latest Work Attempt summaries", () => {
 	it("returns the newest canonical result without crossing organizations or requested Work", async () => {
 		const { sqlite, db } = fixture();
+		// Settled history is seeded directly; admission is outside this suite.
+		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 		sqlite.exec(`INSERT INTO work_attempts
 			(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata)
 			VALUES ('new','${IDS.workItemId}','org','tedi','worker','finished','succeeded',2,'2026-10-02','2026-10-02','2026-10-02','{"dispatchVersion":7}'),
@@ -78,7 +70,6 @@ describe("latest Work Attempt summaries", () => {
 				})
 			).size,
 		).toBe(0);
-		sqlite.close();
 	});
 
 	it.each(["d1", "postgres"])(
@@ -91,14 +82,28 @@ describe("latest Work Attempt summaries", () => {
 				if (pg) await pg.engine.exec(statement);
 				else d1!.sqlite.exec(statement);
 			};
-			if (pg) await exec(attemptDdl.replace("metadata TEXT", "metadata JSONB"));
+			if (pg)
+				for (const migration of readMigrationFiles({
+					migrationsFolder: fileURLToPath(
+						new URL("../../../drizzle-pg", import.meta.url),
+					),
+				}))
+					for (const ddl of migration.sql) await pg.engine.exec(ddl);
+			// Settled history is seeded directly; admission and parent rows are
+			// outside this suite (replica mode skips Postgres FKs and triggers).
+			await exec(
+				pg
+					? "SET session_replication_role = replica"
+					: "DROP TRIGGER work_attempt_admission_insert_guard",
+			);
+			const evidence = (id: string, orgId: string, uri: string) =>
+				`INSERT INTO work_evidence (id,org_id,work_item_id,attempt_id,claim_key,kind,disposition,uri,submitted_by_type,submitted_by_id,submitted_at)
+				VALUES ('${id}','${orgId}','${IDS.workItemId}','verified','verification','test_report','pending','${uri}','tedi','worker','${NOW}');`;
 			try {
 				const commit = "a".repeat(40);
 				const landedAt = "2026-10-01T02:00:00.000Z";
 				const verifiedAt = "2026-10-01T03:00:00.000Z";
 				await exec(`
-			CREATE TABLE work_evidence (id TEXT, org_id TEXT, work_item_id TEXT, attempt_id TEXT,
-				claim_key TEXT, kind TEXT, disposition TEXT, uri TEXT);
 			INSERT INTO work_attempts
 				(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata)
 			VALUES
@@ -124,14 +129,12 @@ describe("latest Work Attempt summaries", () => {
 			INSERT INTO work_attempts
 				(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata)
 			VALUES ('verified','${IDS.workItemId}','org','tedi','worker','finished','succeeded',4,'${verifiedAt}','${verifiedAt}','${verifiedAt}','{"settlement":{"mode":"existing_commits","commitShas":["${commit}"]},"laneResult":{"evidenceRefs":["proof"]}}');
-			INSERT INTO work_evidence VALUES ('proof','other','${IDS.workItemId}','verified','verification','test_report','pending','https://example.com/proof');
+			${evidence("foreign-proof", "other", "proof")}
 		`);
 				expect(
 					(await query()).get(IDS.workItemId)?.delivery?.verifiedAt,
 				).toBeNull();
-				await exec(
-					`INSERT INTO work_evidence VALUES ('proof','org','${IDS.workItemId}','verified','verification','test_report','pending','https://example.com/proof');`,
-				);
+				await exec(evidence("proof", "org", "https://example.com/proof"));
 				expect((await query()).get(IDS.workItemId)?.delivery).toEqual({
 					landedAt,
 					verifiedAt,
@@ -139,7 +142,6 @@ describe("latest Work Attempt summaries", () => {
 				});
 			} finally {
 				if (pg) await pg.close();
-				else d1!.sqlite.close();
 			}
 		},
 	);
@@ -181,7 +183,9 @@ describe("server-reserved repository candidate", () => {
 	it("freezes selection once under executor, lease and repository fences", async () => {
 		const { db, sqlite } = fixture();
 		sqlite
-			.prepare("UPDATE work_attempts SET expires_at=?, metadata=? WHERE id=?")
+			.prepare(
+				"UPDATE work_attempts SET expires_at=?, metadata=?, version=version+1 WHERE id=?",
+			)
 			.run(
 				"2099-01-01T00:00:00.000Z",
 				JSON.stringify({ caller: "kept", repository }),
@@ -381,19 +385,6 @@ describe("recordWorkAttemptRepository", () => {
 describe("server-reserved candidate publication CAS", () => {
 	function publicationFixture() {
 		const f = fixture();
-		f.sqlite.exec(
-			`CREATE TABLE work_items(id TEXT,org_id TEXT,disposition TEXT,completed_at TEXT,cancelled_at TEXT,admission_spec_revision TEXT);CREATE TABLE work_admissions(id TEXT,work_item_id TEXT,org_id TEXT,decision TEXT,admission_spec_revision TEXT);`,
-		);
-		f.sqlite
-			.prepare(
-				"INSERT INTO work_items VALUES (?, 'org','accepted',NULL,NULL,'spec')",
-			)
-			.run(IDS.workItemId);
-		f.sqlite
-			.prepare(
-				"INSERT INTO work_admissions VALUES (?,?,'org','admitted','spec')",
-			)
-			.run(IDS.admissionId, IDS.workItemId);
 		const descriptor = {
 			version: 1 as const,
 			organizationId: "org",
@@ -430,13 +421,17 @@ describe("server-reserved candidate publication CAS", () => {
 			preparationDigest: "2".repeat(64),
 		};
 		const record = { preparation, attemptedAt: null };
-		f.sqlite.prepare("UPDATE work_attempts SET metadata=? WHERE id=?").run(
-			JSON.stringify({
-				repository: { repositoryId: "repo-1" },
-				repositoryCandidate: descriptor,
-			}),
-			IDS.attemptId,
-		);
+		f.sqlite
+			.prepare(
+				"UPDATE work_attempts SET metadata=?, version=version+1 WHERE id=?",
+			)
+			.run(
+				JSON.stringify({
+					repository: { repositoryId: "repo-1" },
+					repositoryCandidate: descriptor,
+				}),
+				IDS.attemptId,
+			);
 		const params = {
 			orgId: "org",
 			...IDS,
@@ -459,7 +454,8 @@ describe("server-reserved candidate publication CAS", () => {
 				record: f.record,
 			}),
 		).toBeNull();
-		f.sqlite.exec("UPDATE work_attempts SET version=version+4");
+		for (let n = 0; n < 4; n++)
+			f.sqlite.exec("UPDATE work_attempts SET version=version+1");
 		const params = {
 			...f.params,
 			preparationDigest: f.record.preparation.preparationDigest,
@@ -488,7 +484,10 @@ describe("server-reserved candidate publication CAS", () => {
 			if (kind === "cancelled work")
 				f.sqlite.exec("UPDATE work_items SET disposition='cancelled'");
 			if (kind === "revoked admission")
-				f.sqlite.exec("UPDATE work_admissions SET decision='denied'");
+				// Admissions are immutable; simulate a revoked receipt in place.
+				f.sqlite.exec(
+					"DROP TRIGGER work_admission_immutable_update; UPDATE work_admissions SET decision='rejected', rejection_key='revoked', rejection_code='revoked', rejection_reason='Revoked'",
+				);
 			expect(
 				await claimWorkAttemptRepositoryCandidatePublication(f.db, params),
 			).toBeNull();

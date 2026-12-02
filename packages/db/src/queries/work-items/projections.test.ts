@@ -1,42 +1,17 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { gitCommitAliases } from "../../schema/git-commit-aliases";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
 
-const DDL = `
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
- disposition TEXT NOT NULL, work_kind TEXT NOT NULL, risk_level TEXT NOT NULL,
- acceptance_contract TEXT, required_capabilities TEXT NOT NULL DEFAULT '[]',
- required_authorities TEXT NOT NULL DEFAULT '[]', admission_spec_revision TEXT NOT NULL DEFAULT 'test-revision',
- priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL, accountable_owner_type TEXT,
- accountable_owner_id TEXT, project_id TEXT, executor_type TEXT, executor_id TEXT,
- dispatch_state TEXT, created_at TEXT NOT NULL, updated_at TEXT,
- metadata TEXT NOT NULL DEFAULT '{}'
-);
-CREATE TABLE work_attempts (
- id TEXT PRIMARY KEY, admission_id TEXT, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL,
- executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, executor_session_id TEXT,
- external_session_key TEXT, run_id TEXT, runtime_state TEXT NOT NULL, outcome TEXT,
- attempt_number INTEGER NOT NULL, started_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL,
- expires_at TEXT, finished_at TEXT, summary TEXT, version INTEGER NOT NULL DEFAULT 1,
- metadata TEXT NOT NULL DEFAULT '{}'
-);
-CREATE TABLE work_item_relations (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, from_work_item_id TEXT NOT NULL,
- to_work_item_id TEXT NOT NULL, relation_type TEXT NOT NULL, metadata TEXT
-);
-`;
-
 function fixture(statements: string[] = []) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
-	sqlite.exec(schemaDdl(gitCommitAliases));
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Projections read stored Attempt history; admission and lease fences are not under test.
+	sqlite.exec(
+		"DROP TRIGGER work_attempt_admission_insert_guard; DROP TRIGGER work_attempt_admission_update_guard",
+	);
 	return {
 		sqlite,
 		db: createDbQueryClient(
@@ -73,6 +48,7 @@ it("resolves 50 attempt rows with 100 distinct commit fields in one alias statem
 			id,
 			itemId: "item",
 			startedAt: "2026-08-20T10:00:00Z",
+			attemptNumber: i + 1,
 		});
 		const settlement =
 			i === 0
@@ -126,7 +102,6 @@ it("resolves 50 attempt rows with 100 distinct commit fields in one alias statem
 		.prepare("SELECT id, metadata FROM work_attempts")
 		.all() as { id: string; metadata: string }[])
 		expect(JSON.parse(row.metadata)).toEqual(stored.get(row.id));
-	sqlite.close();
 });
 
 function seedItem(
@@ -144,8 +119,8 @@ function seedItem(
 			`INSERT INTO work_items
 			(id,org_id,title,disposition,work_kind,risk_level,required_capabilities,
 			required_authorities,priority_level,accountable_owner_type,
-			accountable_owner_id,project_id,created_at)
-			VALUES (?,?,?,'accepted','coding','medium',?,'[]','high','team','platform',?,?)`,
+			accountable_owner_id,project_id,created_at,admission_spec_revision)
+			VALUES (?,?,?,'accepted','coding','medium',?,'[]','high','team','platform',?,?,'test-revision')`,
 		)
 		.run(
 			params.id,
@@ -173,9 +148,9 @@ function seedAttempt(
 	sqlite
 		.prepare(
 			`INSERT INTO work_attempts
-			(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,
+			(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,runtime_state,outcome,
 			attempt_number,started_at,heartbeat_at,expires_at,finished_at,metadata)
-			VALUES (?,?,?,'external_agent','agent',?,?,?,?,?,?,?, '{}')`,
+			VALUES (?,?,?,'external_agent','agent','agent-session',?,?,?,?,?,?,?, '{}')`,
 		)
 		.run(
 			params.id,

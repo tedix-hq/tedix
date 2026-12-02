@@ -1,7 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, configureLogStore } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	CommitAliasCountLocationSchema,
 	type CommitAliasCountCursor,
@@ -14,19 +14,10 @@ const repository = "example/project";
 const input = { repository, quietHoursUtc: { start: 1, end: 5 } };
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE git_commit_aliases(old_sha TEXT PRIMARY KEY, new_sha TEXT, repository TEXT);
-		CREATE TABLE work_attempts(id TEXT PRIMARY KEY, metadata TEXT, runtime_state TEXT);
-		CREATE TABLE work_items(id TEXT PRIMARY KEY, metadata TEXT, disposition TEXT, repository_observer INTEGER);
-		CREATE TABLE kernel_requests(id TEXT PRIMARY KEY, snapshot TEXT);
-		CREATE TABLE external_agent_attributions(id TEXT PRIMARY KEY, target_id TEXT, target_type TEXT);
-		CREATE TABLE external_agent_review_evidence(id TEXT PRIMARY KEY, target_id TEXT, repository_version TEXT);
-		CREATE TABLE learning_interaction_events(id TEXT PRIMARY KEY, metadata TEXT);
-		CREATE TABLE work_interactions(id TEXT PRIMARY KEY, metadata TEXT, status TEXT);
-		CREATE TABLE work_item_comments(id TEXT PRIMARY KEY, metadata TEXT);
-		CREATE TABLE work_interaction_card_revisions(id TEXT PRIMARY KEY, proposal TEXT);
-	`);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seed Attempts directly; admission is outside this suite.
+	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org','Example','example');`);
 	const facade = createD1Facade(sqlite);
 	const times: number[] = [];
 	const prepare = facade.prepare.bind(facade);
@@ -64,19 +55,24 @@ describe("paced commit alias count", () => {
 		const info = vi.spyOn(console, "info").mockImplementation(() => {});
 		const f = fixture();
 		f.sqlite
-			.prepare("INSERT INTO git_commit_aliases VALUES (?, ?, ?)")
+			.prepare(
+				"INSERT INTO git_commit_aliases(old_sha,new_sha,repository) VALUES (?, ?, ?)",
+			)
 			.run(old, canonical, repository);
 		const insert = f.sqlite.prepare(
-			"INSERT INTO work_attempts VALUES (?, ?, ?)",
+			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at,metadata,runtime_state,outcome,finished_at) VALUES (?,'org','work','tedi','tedi',?,'2026-01-01','2026-01-01',?,?,?,?)",
 		);
 		for (let i = 0; i < 201; i++)
 			insert.run(
 				String(i).padStart(3, "0"),
+				i + 1,
 				JSON.stringify({
 					settlement: { commitShas: [old, old] },
 					sourceCommit: old,
 				}),
-				i === 200 ? "running" : "finished",
+				...(i === 200
+					? ["running", null, null]
+					: ["finished", "succeeded", "2026-01-01"]),
 			);
 		const first = await page(f.db);
 		expect(first).toMatchObject({
@@ -111,7 +107,6 @@ describe("paced commit alias count", () => {
 				rowsWritten: 0,
 				maxInFlight: 1,
 			});
-		f.sqlite.close();
 	});
 
 	it("covers nested locations, old-only prefix lookup, observer filters, and every logs partition", async () => {
@@ -126,66 +121,82 @@ describe("paced commit alias count", () => {
 			LOGS_DB_2: olderLogs.facade,
 		});
 		f.sqlite
-			.prepare("INSERT INTO git_commit_aliases VALUES (?, ?, ?)")
+			.prepare(
+				"INSERT INTO git_commit_aliases(old_sha,new_sha,repository) VALUES (?, ?, ?)",
+			)
 			.run(old, canonical, repository);
 		f.sqlite
-			.prepare("INSERT INTO work_items VALUES ('observer', ?, 'accepted', 1)")
-			.run(JSON.stringify({ event: { beforeSha: old } }));
-		f.sqlite
-			.prepare("INSERT INTO work_items VALUES ('ordinary', ?, 'accepted', 0)")
-			.run(JSON.stringify({ event: { sha: old } }));
-		f.sqlite.prepare("INSERT INTO kernel_requests VALUES ('kernel', ?)").run(
-			JSON.stringify({
-				checks: [{ baseSha: old }],
-				observations: [{ observedVersion: old }],
-			}),
-		);
+			.prepare(
+				"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision,metadata,disposition) VALUES ('observer','org','Example','2026-01-01','test',?,'accepted')",
+			)
+			.run(
+				JSON.stringify({ repositoryObserver: true, event: { beforeSha: old } }),
+			);
 		f.sqlite
 			.prepare(
-				"INSERT INTO external_agent_attributions VALUES ('commit', ?, 'commit')",
+				"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision,metadata,disposition) VALUES ('ordinary','org','Example','2026-01-01','test',?,'accepted')",
+			)
+			.run(JSON.stringify({ event: { sha: old } }));
+		f.sqlite
+			.prepare(
+				"INSERT INTO kernel_requests(id,organization_id,owner_user_id,source_kind,source_id,snapshot,next_owner,next_action,last_event_id,created_at,updated_at) VALUES ('kernel','org','person','home','source',?,'person','review','event','2026-01-01','2026-01-01')",
+			)
+			.run(
+				JSON.stringify({
+					checks: [{ baseSha: old }],
+					observations: [{ observedVersion: old }],
+				}),
+			);
+		f.sqlite
+			.prepare(
+				"INSERT INTO external_agent_attributions(id,organization_id,principal_id,session_id,target_type,target_id,role,occurred_at) VALUES ('commit','org','principal','session','commit',?,'author','2026-01-01')",
 			)
 			.run(old);
 		f.sqlite
 			.prepare(
-				"INSERT INTO external_agent_attributions VALUES ('execution', ?, 'mcp_execution')",
+				"INSERT INTO external_agent_attributions(id,organization_id,principal_id,session_id,target_type,target_id,role,occurred_at) VALUES ('execution','org','principal','session','mcp_execution',?,'author','2026-01-01')",
 			)
 			.run(old);
 		logs.sqlite
 			.prepare(
-				"INSERT INTO external_agent_attributions VALUES ('archived', ?, 'commit')",
+				"INSERT INTO external_agent_attributions(id,organization_id,principal_id,session_id,target_type,target_id,role,occurred_at) VALUES ('archived','org','principal','session','commit',?,'author','2026-01-01')",
 			)
 			.run(old);
 		olderLogs.sqlite
 			.prepare(
-				"INSERT INTO external_agent_attributions VALUES ('older', ?, 'commit')",
+				"INSERT INTO external_agent_attributions(id,organization_id,principal_id,session_id,target_type,target_id,role,occurred_at) VALUES ('older','org','principal','session','commit',?,'author','2026-01-01')",
 			)
 			.run(old);
 		f.sqlite
 			.prepare(
-				"INSERT INTO external_agent_review_evidence VALUES ('review', ?, ?)",
+				"INSERT INTO external_agent_review_evidence(id,organization_id,execution_attribution_id,subject_principal_id,subject_session_id,reviewer_principal_type,reviewer_principal_id,target_type,target_id,task_family,repository_key,repository_version,risk_level,environment,outcome,score,review_method,evidence_refs,context_hash,occurred_at) VALUES ('review','org','attribution','principal','session','user','person','commit',?,'code','example/project',?,'low','test','success',1,'manual','[\"review\"]','hash','2026-01-01')",
 			)
 			.run(canonical, `sha:${old}`);
 		f.sqlite
 			.prepare(
-				"INSERT INTO learning_interaction_events VALUES ('old', ?), ('new', ?)",
+				"INSERT INTO learning_interaction_events(id,organization_id,actor_type,client_event_id,event_kind,scope_kind,scope_id,surface,metadata,occurred_at) VALUES ('old','org','user','old','feedback','work_item','work','test',?,'2026-01-01'), ('new','org','user','new','feedback','work_item','work','test',?,'2026-01-01')",
 			)
 			.run(
 				JSON.stringify({ commitShas: [old.slice(0, 7)] }),
 				JSON.stringify({ commitShas: [canonical.slice(0, 7)] }),
 			);
 		f.sqlite
-			.prepare("INSERT INTO work_interactions VALUES ('decision', ?, 'open')")
+			.prepare(
+				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,created_at,metadata) VALUES ('decision','org','ordinary','question','open','Example','Example','system','tedix','2026-01-01',?)",
+			)
 			.run(
 				JSON.stringify({
 					decisionDeck: { options: [{ effect: { commitSha: old } }] },
 				}),
 			);
 		f.sqlite
-			.prepare("INSERT INTO work_item_comments VALUES ('comment', ?)")
+			.prepare(
+				"INSERT INTO work_item_comments(id,work_item_id,org_id,author_type,body,metadata,created_at) VALUES ('comment','ordinary','org','user','Example',?,'2026-01-01')",
+			)
 			.run(JSON.stringify({ liveCommitSha: old }));
 		f.sqlite
 			.prepare(
-				"INSERT INTO work_interaction_card_revisions VALUES ('revision', ?)",
+				"INSERT INTO work_interaction_card_revisions(id,org_id,request_id,revision,body,cause,actor_type,actor_id,created_at,proposal) VALUES ('revision','org','decision',1,'Example','edit','user','person','2026-01-01',?)",
 			)
 			.run(JSON.stringify({ item: { commitSha: old } }));
 		const counts = [];
@@ -214,9 +225,6 @@ describe("paced commit alias count", () => {
 		))
 			expect(result).toMatchObject({ locked: 1, unlocked: 0 });
 		expect(counts.at(-1)?.status).toBe("complete");
-		f.sqlite.close();
-		logs.sqlite.close();
-		olderLogs.sqlite.close();
 	});
 
 	it("stops at an empty seed without reading business tables", async () => {
@@ -233,6 +241,5 @@ describe("paced commit alias count", () => {
 			event: "commit_alias_count.no_aliases",
 			aliases: 0,
 		});
-		f.sqlite.close();
 	});
 });

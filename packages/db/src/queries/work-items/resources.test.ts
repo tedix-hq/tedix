@@ -1,25 +1,16 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { listWorkResourcePools } from "./resources";
 
 const NOW = "2026-09-20T00:00:00.000Z";
 const ORG = "org-a";
 const KEY = "file:tedix:src/last.ts";
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec(`
-CREATE TABLE work_resource_pools (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, resource_key TEXT NOT NULL, allocation_mode TEXT NOT NULL, capacity INTEGER NOT NULL, owner_ref TEXT, enabled INTEGER NOT NULL DEFAULT 1, metadata TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT, version INTEGER NOT NULL DEFAULT 1);
-CREATE UNIQUE INDEX uniq_work_resource_pool_key ON work_resource_pools(org_id,resource_key);
-CREATE TABLE work_resource_reservations (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, pool_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, expires_at TEXT NOT NULL);
-CREATE INDEX reservation_pool ON work_resource_reservations(org_id,pool_id,state,expires_at);
-`);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Pool reads are under test, not the admission chain behind a reservation.
+	sqlite.exec("DROP TRIGGER work_resource_reservation_insert_guard");
 	const queries: { sql: string; params: unknown[] }[] = [];
 	const d1 = createD1Facade(sqlite);
 	const prepare = d1.prepare.bind(d1);
@@ -101,9 +92,9 @@ describe("exact Work resource pool reads", () => {
 		] as const)
 			sqlite
 				.prepare(
-					"INSERT INTO work_resource_reservations VALUES (?,?, 'a',?,?,?)",
+					"INSERT INTO work_resource_reservations (id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at,settled_at) VALUES (?,?,?,'work','a',1,'key',?,?,?,?,CASE WHEN ?='settled' THEN ? END)",
 				)
-				.run(id, org, quantity, state, expiry);
+				.run(id, org, id, quantity, state, NOW, expiry, state, NOW);
 		const result = await listWorkResourcePools(db, {
 			orgId: ORG,
 			resourceKey: KEY,

@@ -1,10 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { projects } from "../schema/projects";
 import { workAttempts, workEvents, workItems } from "../schema/work-items";
 import { createD1Facade, type SyncSqliteDatabase } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	buildGrantScope,
 	buildGrantScopeCandidates,
@@ -34,88 +35,16 @@ import {
  * expiry enforcement, and fail-closed behavior on absence/malformed input.
  */
 
-const REAL_DDL = `
-CREATE TABLE mcp_tool_approval_grants (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL,
-	subject_id TEXT NOT NULL,
-	tool_id TEXT NOT NULL,
-	grant_kind TEXT NOT NULL,
-	consumed_at TEXT,
-	expires_at TEXT,
-	reason TEXT,
-	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX idx_mcp_tool_approval_grants_lookup
-	ON mcp_tool_approval_grants (organization_id, subject_id, tool_id);
-CREATE INDEX idx_mcp_tool_approval_grants_expiry
-	ON mcp_tool_approval_grants (expires_at);
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
- disposition TEXT NOT NULL DEFAULT 'proposed', work_kind TEXT NOT NULL DEFAULT 'other', risk_level TEXT NOT NULL DEFAULT 'medium', acceptance_contract TEXT,
- required_capabilities TEXT NOT NULL DEFAULT '[]', required_authorities TEXT NOT NULL DEFAULT '[]', admission_spec_revision TEXT NOT NULL DEFAULT 'test-revision',
- priority TEXT NOT NULL DEFAULT 'medium', priority_level TEXT NOT NULL DEFAULT 'normal', accountable_owner_type TEXT, accountable_owner_id TEXT, steward_type TEXT, steward_id TEXT, reviewer_type TEXT, reviewer_id TEXT, reviewer_lease_expires_at TEXT,
- objective_id TEXT, work_class TEXT, purpose_exception_expires_at TEXT, project_id TEXT, parent_work_item_id TEXT, executor_type TEXT, executor_id TEXT, dispatch_state TEXT, delegation_depth INTEGER, max_attempts INTEGER, root_work_item_id TEXT, root_goal TEXT, budget_share_micros INTEGER, source_session_key TEXT, source_intent_id TEXT, due_date TEXT, deadline TEXT, start_at TEXT, duration_days INTEGER,
- provenance TEXT DEFAULT '{}',
- repository_observer INTEGER GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.repositoryObserver') END) VIRTUAL,
- report TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.report') END) VIRTUAL,
- observer_woken_at TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.observerWokenAt') END) VIRTUAL,
- metadata_executor TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.executor') END) VIRTUAL,
- metadata_source TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.source') END) VIRTUAL,
- delegation_root_id TEXT GENERATED ALWAYS AS (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.childDelegation.rootId') END) VIRTUAL,
- metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT, accepted_at TEXT, completed_at TEXT, cancelled_at TEXT, landed_at TEXT, version INTEGER NOT NULL DEFAULT 1, UNIQUE (org_id, id)
-);
-CREATE TABLE projects (
-	id TEXT PRIMARY KEY NOT NULL,
-	org_id TEXT NOT NULL,
-	key TEXT NOT NULL,
-	name TEXT NOT NULL,
-	description TEXT,
-	status TEXT NOT NULL DEFAULT 'active',
-	lead_tedi_id TEXT,
-	owner_user_id TEXT,
-	objective_id TEXT,
-	target_date TEXT,
-	metadata TEXT DEFAULT '{}',
-	created_at TEXT NOT NULL,
-	updated_at TEXT,
-	archived_from_status TEXT, archived_at TEXT
-);
-CREATE TABLE tedis (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL,
-	slug TEXT NOT NULL,
-	status TEXT
-);
-CREATE TABLE work_attempts (id TEXT PRIMARY KEY, admission_id TEXT, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL, executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, executor_session_id TEXT, external_session_key TEXT, run_id TEXT, runtime_state TEXT NOT NULL DEFAULT 'running', outcome TEXT, attempt_number INTEGER NOT NULL DEFAULT 1, started_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL, expires_at TEXT, finished_at TEXT, summary TEXT, version INTEGER NOT NULL DEFAULT 1, metadata TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE work_events (
- project_id TEXT, objective_id TEXT,
-	sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-	id TEXT UNIQUE NOT NULL,
-	work_item_id TEXT NOT NULL,
-	org_id TEXT NOT NULL,
-	attempt_id TEXT,
-	event_type TEXT NOT NULL,
-	actor_type TEXT NOT NULL,
-	actor_id TEXT,
-	actor_session_id TEXT,
-	payload TEXT NOT NULL DEFAULT '{}',
-	occurred_at TEXT NOT NULL
-);
-CREATE TABLE organizations (id TEXT PRIMARY KEY, metadata TEXT);
-CREATE TABLE apps (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL);
-CREATE TABLE app_tools (id TEXT PRIMARY KEY, app_id TEXT NOT NULL, tool_id TEXT NOT NULL, config TEXT);
-`;
-
 const sqliteByDb = new WeakMap<object, DatabaseSync>();
 
 function realDb(
 	beforePrepare?: (sql: string, sqlite: SyncSqliteDatabase) => void,
 ): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(REAL_DDL);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Leaves seed a running checkout without an admission; the Attempt fences
+	// are not what this suite checks.
+	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		DROP TRIGGER work_attempt_admission_update_guard;`);
 	const db = createDbClient(
 		createD1Facade(sqlite, { onPrepare: beforePrepare }),
 	);
@@ -159,21 +88,27 @@ async function seedActiveTediLeaf(
 	if (!sqlite) throw new Error("missing test sqlite");
 	sqlite
 		.prepare(
-			"INSERT OR IGNORE INTO tedis (id, organization_id, slug, status) VALUES (?, ?, ?, 'active')",
+			"INSERT OR IGNORE INTO tedis (id, organization_id, name, slug, status) VALUES (?, ?, ?, ?, 'active')",
 		)
-		.run(subjectId, ORG, PUBLISHER_SLUG);
+		.run(subjectId, ORG, PUBLISHER_SLUG, PUBLISHER_SLUG);
 	sqlite
-		.prepare("INSERT OR IGNORE INTO organizations (id, metadata) VALUES (?, ?)")
-		.run(ORG, JSON.stringify({ ownedChannel: OWNED_CHANNEL_SETTINGS }));
+		.prepare(
+			"INSERT OR IGNORE INTO organizations (id, name, slug, metadata) VALUES (?, ?, ?1, ?)",
+		)
+		.run(
+			ORG,
+			"Example",
+			JSON.stringify({ ownedChannel: OWNED_CHANNEL_SETTINGS }),
+		);
 	// The organization's own publisher declaration, as the MCP edge reads it.
 	sqlite
 		.prepare(
-			"INSERT OR IGNORE INTO apps (id, organization_id, slug) VALUES (?, ?, ?)",
+			"INSERT OR IGNORE INTO apps (id, organization_id, slug, name) VALUES (?, ?, ?, ?3)",
 		)
 		.run("cms-app", ORG, "cms");
 	sqlite
 		.prepare(
-			"INSERT OR IGNORE INTO app_tools (id, app_id, tool_id, config) VALUES (?, ?, ?, ?)",
+			"INSERT OR IGNORE INTO app_tools (id, app_id, tool_id, config, tool_type_id, title) VALUES (?, ?, ?, ?, 'tool', ?3)",
 		)
 		.run(
 			"cms-publish",
@@ -203,6 +138,7 @@ async function seedActiveTediLeaf(
 	await db.insert(workItems).values({
 		id,
 		orgId: ORG,
+		admissionSpecRevision: "r1",
 		title: "Improve the owned-channel campaign",
 		workKind: "communication",
 		disposition:
@@ -256,7 +192,7 @@ async function seedAuthorization(
 	workItemId: string,
 	input: {
 		authorType?: "user" | "tedi" | "external_agent" | "system";
-		authorId?: string | null;
+		authorId?: string;
 		body?: string;
 		createdAt?: string;
 		eventType?: string;
@@ -264,8 +200,7 @@ async function seedAuthorization(
 	} = {},
 ): Promise<void> {
 	const id = crypto.randomUUID();
-	const authorId =
-		input.authorId === undefined ? "owner-user-1" : input.authorId;
+	const authorId = input.authorId ?? "owner-user-1";
 	const body = input.body ?? authorizationBody();
 	const eventType = input.eventType ?? OWNED_CHANNEL_AUTHORIZATION_EVENT;
 	const createdAt = input.createdAt ?? "2026-07-25T11:00:00.000Z";
@@ -289,7 +224,7 @@ async function seedAuthorization(
 		workItemId,
 		orgId: ORG,
 		actorType: input.authorType ?? "user",
-		actorId: authorId!,
+		actorId: authorId,
 		eventType,
 		payload: signature
 			? {
@@ -890,11 +825,13 @@ describe("Work Item owned-channel authorization — real SQLite", () => {
 		await seedAuthorization(db, leafId);
 		const sqlite = sqliteByDb.get(db);
 		sqlite
-			?.prepare("INSERT INTO apps (id, organization_id, slug) VALUES (?, ?, ?)")
+			?.prepare(
+				"INSERT INTO apps (id, organization_id, slug, name) VALUES (?, ?, ?, ?3)",
+			)
 			.run("other-cms", OTHER_ORG, "cms");
 		sqlite
 			?.prepare(
-				"INSERT INTO app_tools (id, app_id, tool_id, config) VALUES (?, ?, ?, ?)",
+				"INSERT INTO app_tools (id, app_id, tool_id, config, tool_type_id, title) VALUES (?, ?, ?, ?, 'tool', ?3)",
 			)
 			.run(
 				"other-publish",
@@ -1108,6 +1045,7 @@ describe("Work Item owned-channel authorization — real SQLite", () => {
 		await db.insert(workItems).values({
 			id: "campaign-1",
 			orgId: ORG,
+			admissionSpecRevision: "r1",
 			title: "PromptWatch repositioning campaign",
 			workKind: "communication",
 			disposition: "accepted",
@@ -1245,7 +1183,6 @@ describe("Work Item owned-channel authorization — real SQLite", () => {
 			// still refused. `tedi` and `external_agent` moved OUT of this list
 			// deliberately — see the separation-of-duties tests below.
 			{ authorType: "system" as const },
-			{ authorId: null },
 			{ authorId: " " },
 		];
 		for (const entry of cases) {
@@ -1441,6 +1378,7 @@ describe("Work Item owned-channel authorization — real SQLite", () => {
 				await db.insert(workItems).values({
 					id: "child-1",
 					orgId: ORG,
+					admissionSpecRevision: "r1",
 					title: "Child",
 					workKind: "communication",
 					disposition: "accepted",

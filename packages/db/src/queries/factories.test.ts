@@ -5,28 +5,17 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import { skillEntries, skillRuns, skillSchedules } from "../schema/cognitive";
 import { projects } from "../schema/projects";
 import { workItems } from "../schema/work-items";
-import { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	factoryVerdict,
 	listFactoryHealth,
 	loadFactoryBuildState,
 	resolveFactoryRunContext,
 } from "./factories";
-
-const DDL = `
-CREATE TABLE tedis (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, name TEXT NOT NULL, display_name TEXT);
-CREATE TABLE skill_entries (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, tedi_id TEXT, title TEXT NOT NULL, slug TEXT, lifecycle_state TEXT, revision INTEGER NOT NULL DEFAULT 1, created_at TEXT, content TEXT NOT NULL DEFAULT '', source_skill_id TEXT, source_revision INTEGER, tags TEXT);
-CREATE TABLE skill_schedules (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, skill_id TEXT NOT NULL, tedi_id TEXT NOT NULL, cron TEXT NOT NULL, enabled INTEGER NOT NULL, next_fire_at TEXT NOT NULL, last_fire_at TEXT, last_error TEXT, created_at TEXT);
-CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, skill_id TEXT NOT NULL, tedi_id TEXT NOT NULL, status TEXT NOT NULL, params TEXT, error TEXT, started_at TEXT, completed_at TEXT, created_by TEXT);
-CREATE TABLE projects (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, description TEXT, status TEXT NOT NULL DEFAULT 'active', lead_tedi_id TEXT, owner_user_id TEXT, objective_id TEXT, target_date TEXT, metadata TEXT, created_at TEXT NOT NULL, updated_at TEXT, archived_from_status TEXT, archived_at TEXT);
-CREATE TABLE work_items (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT, source_intent_id TEXT, created_at TEXT NOT NULL);
-CREATE TABLE work_item_comments (id TEXT PRIMARY KEY, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL, created_at TEXT NOT NULL);
-CREATE TABLE workspace_output_index (revision_id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, skill_run_id TEXT, revision_created_at TEXT NOT NULL, is_current INTEGER);
-`;
 
 const ORG = "org-1";
 const NOW = new Date("2026-10-15T12:00:00.000Z");
@@ -48,46 +37,48 @@ function binding(slug: string, skillId: string, health: string) {
 }
 
 function seed() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`
-		INSERT INTO tedis VALUES ('tedi-nova', '${ORG}', 'nova', 'Nova');
-		INSERT INTO skill_entries (id, organization_id, tedi_id, title, slug, lifecycle_state, revision, created_at) VALUES
-			('sk-docs', '${ORG}', 'tedi-nova', 'Docs factory', 'docs', 'active', 2, '2026-10-01'),
-			('sk-radar', '${ORG}', 'tedi-nova', 'Radar factory', 'radar', 'active', 1, '2026-10-01'),
-			('sk-qa', '${ORG}', 'tedi-nova', 'QA factory', 'qa', 'active', 1, '2026-10-01'),
-			('sk-new', '${ORG}', 'tedi-nova', 'New factory', 'new', 'draft', 1, '2026-10-15'),
-			('sk-plain', '${ORG}', 'tedi-nova', 'Unscheduled skill', 'plain', 'active', 1, '2026-10-01');
-		INSERT INTO skill_schedules VALUES
-			('s-docs', '${ORG}', 'sk-docs', 'tedi-nova', '17 6 * * *', 1, '2026-10-16T06:17:00.000Z', '2026-10-15T06:17:00.000Z', NULL, '2026-10-01'),
-			('s-radar', '${ORG}', 'sk-radar', 'tedi-nova', '43 5 * * *', 1, '2026-10-16T05:43:00.000Z', '2026-10-15T05:43:00.000Z', NULL, '2026-10-01'),
-			('s-qa', '${ORG}', 'sk-qa', 'tedi-nova', '11 4 * * *', 1, '2026-10-16T04:11:00.000Z', '2026-10-15T04:11:00.000Z', NULL, '2026-10-01');
+		INSERT INTO tedis (id, organization_id, name, slug, display_name) VALUES ('tedi-nova', '${ORG}', 'nova', 'nova', 'Nova');
+		INSERT INTO skill_entries (id, organization_id, tedi_id, title, slug, lifecycle_state, revision, created_at, content) VALUES
+			('sk-docs', '${ORG}', 'tedi-nova', 'Docs factory', 'docs', 'active', 2, '2026-10-01', ''),
+			('sk-radar', '${ORG}', 'tedi-nova', 'Radar factory', 'radar', 'active', 1, '2026-10-01', ''),
+			('sk-qa', '${ORG}', 'tedi-nova', 'QA factory', 'qa', 'active', 1, '2026-10-01', ''),
+			('sk-new', '${ORG}', 'tedi-nova', 'New factory', 'new', 'draft', 1, '2026-10-15', ''),
+			('sk-plain', '${ORG}', 'tedi-nova', 'Unscheduled skill', 'plain', 'active', 1, '2026-10-01', '');
+		INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, enabled, next_fire_at, last_fire_at, last_error, created_at, params) VALUES
+			('s-docs', '${ORG}', 'sk-docs', 'tedi-nova', '17 6 * * *', 1, '2026-10-16T06:17:00.000Z', '2026-10-15T06:17:00.000Z', NULL, '2026-10-01', '{}'),
+			('s-radar', '${ORG}', 'sk-radar', 'tedi-nova', '43 5 * * *', 1, '2026-10-16T05:43:00.000Z', '2026-10-15T05:43:00.000Z', NULL, '2026-10-01', '{}'),
+			('s-qa', '${ORG}', 'sk-qa', 'tedi-nova', '11 4 * * *', 1, '2026-10-16T04:11:00.000Z', '2026-10-15T04:11:00.000Z', NULL, '2026-10-01', '{}');
 		INSERT INTO projects (id, org_id, key, name, objective_id, metadata, created_at) VALUES
 			('p-docs', '${ORG}', 'DOCS', 'Docs', 'obj-docs', '${binding("docs", "sk-docs", "wi-docs-health")}', '2026-10-01'),
 			('p-radar', '${ORG}', 'RADAR', 'Radar', 'obj-radar', '${binding("radar", "sk-radar", "wi-radar-health")}', '2026-10-01'),
 			('p-new', '${ORG}', 'NEW', 'New', 'obj-new', '${binding("new", "sk-new", "wi-new-health")}', '2026-10-15'),
 			('p-other', '${ORG}', 'OTHER', 'Other', NULL, '{}', '2026-10-01');
-		INSERT INTO skill_runs VALUES
-			('r-docs-1', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{}', NULL, '2026-10-15 06:17:05', '2026-10-15 06:25:00', 'schedule'),
-			('r-docs-0', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{}', NULL, '2026-10-14 06:17:05', '2026-10-14 06:25:00', 'schedule'),
-			('r-docs-probe', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{"probe":true}', NULL, '2026-10-01 09:00:00', '2026-10-01 09:01:00', 'user-1'),
-			('r-radar-1', '${ORG}', 'sk-radar', 'tedi-nova', 'completed', '{}', NULL, '2026-10-15 05:43:05', '2026-10-15 05:50:00', 'schedule'),
-			('r-qa-1', '${ORG}', 'sk-qa', 'tedi-nova', 'failed', '{}', 'tool error: MCP_TARGET_UNRESOLVED', '2026-10-15 04:11:05', '2026-10-15 04:12:00', 'schedule'),
-			('r-qa-0', '${ORG}', 'sk-qa', 'tedi-nova', 'completed', '{}', NULL, '2026-10-14 04:11:05', '2026-10-14 04:12:00', 'schedule');
-		INSERT INTO work_items VALUES
-			('wi-docs-health', '${ORG}', 'p-docs', 'factory:docs:health', '2026-10-01T00:00:00.000Z'),
-			('wi-radar-health', '${ORG}', 'p-radar', 'factory:radar:health', '2026-10-01T00:00:00.000Z'),
-			('wi-docs-a', '${ORG}', 'p-docs', NULL, '2026-10-15T06:20:00.000Z'),
-			('wi-docs-b', '${ORG}', 'p-docs', NULL, '2026-10-15T06:21:00.000Z'),
-			('wi-docs-late', '${ORG}', 'p-docs', NULL, '2026-10-15T09:00:00.000Z'),
-			('wi-other', '${ORG}', 'p-other', NULL, '2026-10-15T05:45:00.000Z');
-		INSERT INTO work_item_comments VALUES
-			('c-docs-score', 'wi-docs-health', '${ORG}', '2026-10-15T06:24:00.000Z'),
-			('c-radar-score', 'wi-radar-health', '${ORG}', '2026-10-15T05:49:00.000Z'),
-			('c-other', 'wi-other', '${ORG}', '2026-10-15T05:46:00.000Z');
-		INSERT INTO workspace_output_index VALUES ('rev-1', '${ORG}', 'r-docs-0', '2026-10-14 06:20:00',0),('rev-2', '${ORG}', 'r-docs-0', '2026-10-14 06:21:00',1),('foreign', 'org-other', 'r-docs-0', '2026-10-14 06:22:00',1),('old', '${ORG}', 'r-docs-0', '2026-09-01 06:22:00',0);
+		INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES
+			('r-docs-1', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{}', NULL, '2026-10-15 06:17:05', '2026-10-15 06:25:00', 'schedule', 'r-docs-1', 'production'),
+			('r-docs-0', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{}', NULL, '2026-10-14 06:17:05', '2026-10-14 06:25:00', 'schedule', 'r-docs-0', 'production'),
+			('r-docs-probe', '${ORG}', 'sk-docs', 'tedi-nova', 'completed', '{"probe":true}', NULL, '2026-10-01 09:00:00', '2026-10-01 09:01:00', 'user-1', 'r-docs-probe', 'production'),
+			('r-radar-1', '${ORG}', 'sk-radar', 'tedi-nova', 'completed', '{}', NULL, '2026-10-15 05:43:05', '2026-10-15 05:50:00', 'schedule', 'r-radar-1', 'production'),
+			('r-qa-1', '${ORG}', 'sk-qa', 'tedi-nova', 'failed', '{}', 'tool error: MCP_TARGET_UNRESOLVED', '2026-10-15 04:11:05', '2026-10-15 04:12:00', 'schedule', 'r-qa-1', 'production'),
+			('r-qa-0', '${ORG}', 'sk-qa', 'tedi-nova', 'completed', '{}', NULL, '2026-10-14 04:11:05', '2026-10-14 04:12:00', 'schedule', 'r-qa-0', 'production');
+		INSERT INTO work_items (id, org_id, project_id, source_intent_id, created_at, title, admission_spec_revision) VALUES
+			('wi-docs-health', '${ORG}', 'p-docs', 'factory:docs:health', '2026-10-01T00:00:00.000Z', 'Docs health', 'r1'),
+			('wi-radar-health', '${ORG}', 'p-radar', 'factory:radar:health', '2026-10-01T00:00:00.000Z', 'Radar health', 'r1'),
+			('wi-docs-a', '${ORG}', 'p-docs', NULL, '2026-10-15T06:20:00.000Z', 'Docs A', 'r1'),
+			('wi-docs-b', '${ORG}', 'p-docs', NULL, '2026-10-15T06:21:00.000Z', 'Docs B', 'r1'),
+			('wi-docs-late', '${ORG}', 'p-docs', NULL, '2026-10-15T09:00:00.000Z', 'Docs late', 'r1'),
+			('wi-other', '${ORG}', 'p-other', NULL, '2026-10-15T05:45:00.000Z', 'Other', 'r1');
+		INSERT INTO work_item_comments (id, work_item_id, org_id, created_at, author_type, body) VALUES
+			('c-docs-score', 'wi-docs-health', '${ORG}', '2026-10-15T06:24:00.000Z', 'tedi', 'Score'),
+			('c-radar-score', 'wi-radar-health', '${ORG}', '2026-10-15T05:49:00.000Z', 'tedi', 'Score'),
+			('c-other', 'wi-other', '${ORG}', '2026-10-15T05:46:00.000Z', 'tedi', 'Score');
+		INSERT INTO workspace_output_index (revision_id, organization_id, skill_run_id, revision_created_at, is_current, id, workspace_id, output_id, revision, output_kind, title, status, output_created_by_kind, output_created_by_id, output_created_at, revision_created_by_kind, revision_created_by_id, updated_at) VALUES
+			('rev-1', '${ORG}', 'r-docs-0', '2026-10-14 06:20:00', 0, 'i1', 'ws', 'out-1', 1, 'doc', 'Out', 'active', 'user', 'u', '2026-10-14', 'user', 'u', '2026-10-14'),
+			('rev-2', '${ORG}', 'r-docs-0', '2026-10-14 06:21:00', 1, 'i2', 'ws', 'out-1', 2, 'doc', 'Out', 'active', 'user', 'u', '2026-10-14', 'user', 'u', '2026-10-14'),
+			('foreign', 'org-other', 'r-docs-0', '2026-10-14 06:22:00', 1, 'i3', 'ws', 'out-f', 1, 'doc', 'Out', 'active', 'user', 'u', '2026-10-14', 'user', 'u', '2026-10-14'),
+			('old', '${ORG}', 'r-docs-0', '2026-09-01 06:22:00', 0, 'i4', 'ws', 'out-old', 1, 'doc', 'Out', 'active', 'user', 'u', '2026-09-01', 'user', 'u', '2026-09-01');
 	`);
-	sqlite.exec("ALTER TABLE skill_runs ADD COLUMN result TEXT");
 	return createDbClient(createD1Facade(sqlite));
 }
 
@@ -219,9 +210,9 @@ describe("listFactoryHealth", () => {
 
 it("includes recent failed manual proof runs without crediting schedule health", async () => {
 	const db = seed();
-	await db.run(sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by) VALUES
-		('proof-failure', ${ORG}, 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'proof failed', '2026-10-15 10:00:00', '2026-10-15 10:01:00', 'user-1'),
-		('foreign-proof', 'other-org', 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'private', '2026-10-15 11:00:00', '2026-10-15 11:01:00', 'user-2')`);
+	await db.run(sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES
+		('proof-failure', ${ORG}, 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'proof failed', '2026-10-15 10:00:00', '2026-10-15 10:01:00', 'user-1', 'proof-failure', 'production'),
+		('foreign-proof', 'other-org', 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'private', '2026-10-15 11:00:00', '2026-10-15 11:01:00', 'user-2', 'foreign-proof', 'production')`);
 	const docs = (
 		await listFactoryHealth(db, { orgId: ORG, now: NOW, runLimit: 2 })
 	).find((entry) => entry.slug === "docs")!;
@@ -242,7 +233,7 @@ it("shows historical manual failures even when no runs fall in the health window
 	const db = seed();
 	await db.run(sql`DELETE FROM skill_runs WHERE skill_id = 'sk-qa'`);
 	await db.run(
-		sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by) VALUES ('old-manual', ${ORG}, 'sk-qa', 'tedi-nova', 'failed', '{}', 'manual failure', '2026-07-17 10:00:00', '2026-07-17 10:01:00', 'user-1')`,
+		sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES ('old-manual', ${ORG}, 'sk-qa', 'tedi-nova', 'failed', '{}', 'manual failure', '2026-07-17 10:00:00', '2026-07-17 10:01:00', 'user-1', 'old-manual', 'production')`,
 	);
 	const qa = (
 		await listFactoryHealth(db, { orgId: ORG, now: NOW, runLimit: 2 })
@@ -399,13 +390,11 @@ describe("loadFactoryBuildState", () => {
 
 describe("factory run context", () => {
 	it("resolves tenant-owned binding and current pin without a skill edit", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(DDL);
-		sqlite.exec(`CREATE TABLE os_workspaces (id TEXT PRIMARY KEY, organization_id TEXT, status TEXT, source_blueprint_revision_id TEXT);
-   INSERT INTO skill_entries (id, organization_id, tedi_id, title) VALUES ('skill', 'org', 'owner', 'Lane');
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		sqlite.exec(`INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('skill', 'org', 'owner', 'Lane', '');
    INSERT INTO projects (id, org_id, key, name, status, objective_id, metadata, created_at) VALUES
    ('project', 'org', 'P', 'P', 'active', 'objective', '{"factory":{"slug":"lane","skillId":"skill","workspaceId":"workspace","resourceIds":{"docsSite":"site","dailyCheck":"check"}}}', 'now');
-   INSERT INTO os_workspaces VALUES ('workspace', 'org', 'active', 'revision-1');`);
+   INSERT INTO os_workspaces (id, organization_id, status, source_blueprint_revision_id, name, created_by_kind, created_by_id) VALUES ('workspace', 'org', 'active', 'revision-1', 'Lane', 'user', 'u');`);
 		const db = createDbClient(createD1Facade(sqlite));
 		const params = { orgId: "org", skillId: "skill" };
 		expect(await resolveFactoryRunContext(db, params)).toMatchObject({
@@ -455,21 +444,19 @@ describe("factory run context", () => {
 		await expect(resolveFactoryRunContext(db, params)).rejects.toThrow(
 			"FACTORY_BINDING_AMBIGUOUS",
 		);
-		sqlite.close();
 	});
 });
 
 describe("factory improvement context", () => {
 	it("inherits only current same-owner, same-organization proposal lineage", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(DDL);
-		sqlite.exec(`INSERT INTO skill_entries (id, organization_id, tedi_id, title, lifecycle_state, source_skill_id, source_revision, tags) VALUES
-   ('canonical', 'org', 'owner', 'Canonical', 'active', NULL, NULL, '[]'),
-   ('proposal', 'org', 'owner', 'Candidate', 'draft', 'canonical', 1, '["workflow-improvement"]'),
-   ('ordinary-copy', 'org', 'owner', 'Copy', 'draft', 'canonical', 1, '[]'),
-   ('foreign', 'other', 'owner', 'Foreign', 'draft', 'canonical', 1, '["workflow-improvement"]'),
-   ('other-owner', 'org', 'other-owner', 'Other owner', 'draft', 'canonical', 1, '["workflow-improvement"]'),
-   ('stale', 'org', 'owner', 'Stale', 'draft', 'canonical', 2, '["workflow-improvement"]');
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		sqlite.exec(`INSERT INTO skill_entries (id, organization_id, tedi_id, title, lifecycle_state, source_skill_id, source_revision, tags, content) VALUES
+   ('canonical', 'org', 'owner', 'Canonical', 'active', NULL, NULL, '[]', ''),
+   ('proposal', 'org', 'owner', 'Candidate', 'draft', 'canonical', 1, '["workflow-improvement"]', ''),
+   ('ordinary-copy', 'org', 'owner', 'Copy', 'draft', 'canonical', 1, '[]', ''),
+   ('foreign', 'other', 'owner', 'Foreign', 'draft', 'canonical', 1, '["workflow-improvement"]', ''),
+   ('other-owner', 'org', 'other-owner', 'Other owner', 'draft', 'canonical', 1, '["workflow-improvement"]', ''),
+   ('stale', 'org', 'owner', 'Stale', 'draft', 'canonical', 2, '["workflow-improvement"]', '');
    INSERT INTO projects (id, org_id, key, name, metadata, created_at) VALUES
    ('project', 'org', 'P', 'Project', '{"factory":{"slug":"factory","skillId":"canonical"}}', 'now'),
    ('foreign-project', 'other', 'F', 'Foreign', '{"factory":{"slug":"factory","skillId":"canonical"}}', 'now');`);
@@ -495,7 +482,6 @@ describe("factory improvement context", () => {
 		expect(
 			await resolveFactoryRunContext(db, { orgId: "org", skillId: "proposal" }),
 		).toBeNull();
-		sqlite.close();
 	});
 });
 

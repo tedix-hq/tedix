@@ -1,8 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	acceptanceRenewedPurposeExpiry,
 	activePurposeContext,
@@ -14,14 +14,8 @@ import {
 
 const NOW = "2026-08-20T12:00:00.000Z";
 const FUTURE = "2026-08-27T12:00:00.000Z";
-const DDL = `
-CREATE TABLE projects (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, objective_id TEXT, status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL);
-CREATE TABLE tedi_objectives (id TEXT PRIMARY KEY, tedi_id TEXT NOT NULL, org_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT, status TEXT NOT NULL DEFAULT 'active', priority TEXT NOT NULL DEFAULT 'medium', target_value REAL, current_value REAL, unit TEXT, due_date TEXT, achieved_at TEXT, created_at TEXT NOT NULL, updated_at TEXT);
-`;
-
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
 			"INSERT INTO tedi_objectives (id,tedi_id,org_id,title,created_at) VALUES ('objective','tedi','org','Goal',?)",
@@ -72,17 +66,14 @@ describe("canonical Work Item purpose", () => {
 	});
 
 	it("excludes undeclared legacy purpose from the scheduler candidate predicate while admitting objective and live-exception work", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			"CREATE TABLE work_items (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, disposition TEXT NOT NULL, objective_id TEXT, work_class TEXT, purpose_exception_expires_at TEXT, created_at TEXT NOT NULL);",
-		);
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
 		sqlite.exec(`
-			INSERT INTO work_items (id,org_id,title,disposition,objective_id,work_class,purpose_exception_expires_at,created_at) VALUES
-				('legacy','org','Legacy','accepted',NULL,NULL,NULL,'${NOW}'),
-				('objective-linked','org','Objective','accepted','objective','objective',NULL,'${NOW}'),
-				('objective-orphaned','org','Orphan','accepted',NULL,'objective',NULL,'${NOW}'),
-				('live-exception','org','Live','accepted',NULL,'hygiene','${FUTURE}','${NOW}'),
-				('lapsed-exception','org','Lapsed','accepted',NULL,'hygiene','${NOW}','${NOW}');
+			INSERT INTO work_items (id,org_id,title,disposition,objective_id,work_class,purpose_exception_expires_at,created_at,admission_spec_revision) VALUES
+				('legacy','org','Legacy','accepted',NULL,NULL,NULL,'${NOW}','test'),
+				('objective-linked','org','Objective','accepted','objective','objective',NULL,'${NOW}','test'),
+				('objective-orphaned','org','Orphan','accepted',NULL,'objective',NULL,'${NOW}','test'),
+				('live-exception','org','Live','accepted',NULL,'hygiene','${FUTURE}','${NOW}','test'),
+				('lapsed-exception','org','Lapsed','accepted',NULL,'hygiene','${NOW}','${NOW}','test');
 		`);
 		const db = createDbClient(createD1Facade(sqlite));
 		const admissible = await db

@@ -1,30 +1,11 @@
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
-import { DatabaseSync } from "node:sqlite";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { projects } from "@tedix/db/schema/projects";
-import { workItems, workItemRelations } from "@tedix/db/schema/work-items";
-import { workCaseItems, workCases } from "@tedix/db/schema/work-factory";
-import {
-	osWorkspaceProjects,
-	osWorkspaceResources,
-	osWorkspaces,
-	osBlueprints,
-	osBlueprintRevisions,
-	osGadgets,
-	osGadgetRevisions,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputs,
-	osOutputRevisions,
-} from "@tedix/db/tenant-store/outputs-schema";
-import { skillSchedules } from "@tedix/db/schema/cognitive";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import type { BaseContext } from "../orpc";
 import { osBlueprintApplyProcedures } from "./os-blueprint-apply";
@@ -93,31 +74,14 @@ function fixture(
 		definition?: unknown;
 	} = {},
 ) {
-	const sqlite = new DatabaseSync(":memory:");
+	const sqlite = createMigratedSqlite();
 	sqlite.exec(
-		"PRAGMA foreign_keys=ON; CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('fictional-a'),('fictional-b'); CREATE TABLE tedis(id TEXT PRIMARY KEY); INSERT INTO tedis VALUES ('fictional-worker'); CREATE TABLE skill_entries(id TEXT PRIMARY KEY); INSERT INTO skill_entries VALUES ('fictional-skill'); CREATE TABLE tedi_objectives(id TEXT PRIMARY KEY);",
+		"INSERT INTO organizations(id,name,slug) VALUES ('fictional-a','Example A','fictional-a'),('fictional-b','Example B','fictional-b'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('fictional-worker','fictional-a','Worker','worker'); INSERT INTO skill_entries(id,organization_id,title,content) VALUES ('fictional-skill','fictional-a','Skill','Example');",
 	);
-	sqlite.exec(
-		schemaDdl(
-			skillSchedules,
-			projects,
-			workItems,
-			workItemRelations,
-			workCases,
-			workCaseItems,
-			osOutputs,
-			osOutputRevisions,
-			osWorkspaceProjects,
-			osWorkspaceResources,
-			osWorkspaces,
-			osBlueprints,
-			osBlueprintRevisions,
-			osGadgets,
-			osGadgetRevisions,
-			auditEvents,
-		),
-	);
-	const outputStore = workspaceOutputFixture(sqlite, { uninitialized: true });
+	const outputStore = workspaceOutputFixture(sqlite, {
+		uninitialized: true,
+		coreSchemaExists: true,
+	});
 	const env = {
 		DB: createD1Facade(sqlite, { maxBoundParams: 100 }),
 		ENVIRONMENT: "test",
@@ -275,10 +239,6 @@ describe("generic blueprint apply", () => {
 		expect(JSON.parse(String(item.metadata)).suggestedOwners).toEqual([
 			"A fictional teammate",
 		]);
-		for (const table of ["os_outputs", "os_output_revisions"])
-			expect(
-				f.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n,
-			).toBe(0);
 		// The body is in R2; the object row keeps the pointer and an empty body.
 		const doc = f.objectSql
 			.prepare(

@@ -14,10 +14,15 @@ import { chunkForBoundParams } from "../../utils/batch";
 
 const isReminder = sql`${workInteractions.source} = ${COMMITMENT_REMINDER_SOURCE}`;
 
-/** Preserve the request and its history while returning engineering status asks to a tedi. */
+/**
+ * Preserve the request and its history while returning engineering status asks
+ * to a tedi. The move is recorded as a delegation from the person asked, which
+ * is the only user-to-tedi retarget work_interaction_delegation_guard accepts.
+ */
 export async function routeEngineeringCommitmentReminders(
 	db: DbQueryClient,
 	limit = 100,
+	now = new Date().toISOString(),
 ) {
 	const w = alias(coreTable(db, workItems), "w");
 	const t = alias(coreTable(db, tedis), "t");
@@ -26,6 +31,8 @@ export async function routeEngineeringCommitmentReminders(
 			id: workInteractions.id,
 			orgId: workInteractions.orgId,
 			version: workInteractions.version,
+			targetId: workInteractions.targetId,
+			metadata: workInteractions.metadata,
 			tediId: sql<string>`${t.id}`.as("tediId"),
 		})
 		.from(workInteractions)
@@ -54,6 +61,8 @@ export async function routeEngineeringCommitmentReminders(
 				eq(workInteractions.status, "open"),
 				eq(workInteractions.targetType, "user"),
 				eq(workInteractions.kind, "question"),
+				sql`(${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${now})`,
+				sql`${jsonRead(db, workInteractions.metadata, ["delegation"])} IS NULL`,
 				sql`${jsonRead(db, workInteractions.metadata, ["decisionDeck"])} IS NULL`,
 				sql`${jsonRead(db, workInteractions.metadata, ["approvalOperation"])} IS NULL`,
 			),
@@ -66,6 +75,15 @@ export async function routeEngineeringCommitmentReminders(
 			.set({
 				targetType: "tedi",
 				targetId: row.tediId,
+				metadata: {
+					...row.metadata,
+					delegation: {
+						fromType: "user",
+						fromId: row.targetId,
+						toTediId: row.tediId,
+						delegatedAt: now,
+					},
+				},
 				version: sql`${workInteractions.version}+1`,
 			})
 			.where(

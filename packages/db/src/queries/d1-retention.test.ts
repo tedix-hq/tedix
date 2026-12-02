@@ -16,17 +16,14 @@ import { getProviderExecutionsByIds } from "./provider-executions";
 import { getProviderCostEvidenceRelationships } from "./billing/provider-cost-evidence";
 import { getLatestSiteReconciliation } from "./site-reconciliation";
 import { auditEvents } from "../schema/audit-events";
-import { skillRunArtifacts, skillRuns } from "../schema/cognitive";
-import { tediArtifacts, tediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../schema/cognitive-runtime";
 import { d1RetentionPolicies } from "../schema/d1-retention";
 import {
 	externalAgentAttributions,
 	externalAgentReviewEvidence,
 } from "../schema/external-agent-identity";
-import { memoryFacts } from "../schema/memory-graph";
-import { osGadgetExecutions } from "../schema/os-workspaces";
-import { workEvidence } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { schemaDdl, tableDdl } from "../test/schema-ddl";
 import {
 	D1_LOGS_COPY_STATEMENT_BYTES,
@@ -590,19 +587,7 @@ describe("external agent attribution retention", () => {
 
 describe("artifact retention references", () => {
 	function artifacts() {
-		const sqlite = new DatabaseSync(":memory:", {
-			enableForeignKeyConstraints: false,
-		});
-		sqlite.exec(
-			schemaDdl(
-				skillRuns,
-				skillRunArtifacts,
-				memoryFacts,
-				workEvidence,
-				tediArtifacts,
-				osGadgetExecutions,
-			),
-		);
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
 		const prepared: string[] = [];
 		const db = createDbQueryClient(
 			createD1Facade(sqlite, { onPrepare: (query) => prepared.push(query) }),

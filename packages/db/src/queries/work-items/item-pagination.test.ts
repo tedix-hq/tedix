@@ -1,19 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { listWorkItemAttempts } from "./attempts";
 import { listWorkCases } from "./cases";
 import { listWorkItemEvidence } from "./evidence";
 
-const DDL = `
-CREATE TABLE work_attempts(id TEXT PRIMARY KEY,admission_id TEXT,work_item_id TEXT NOT NULL,org_id TEXT NOT NULL,executor_type TEXT NOT NULL,executor_id TEXT NOT NULL,executor_session_id TEXT,external_session_key TEXT,run_id TEXT,runtime_state TEXT NOT NULL,outcome TEXT,attempt_number INTEGER NOT NULL,started_at TEXT NOT NULL,heartbeat_at TEXT NOT NULL,expires_at TEXT,finished_at TEXT,summary TEXT,version INTEGER NOT NULL DEFAULT 1,metadata TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE work_evidence(id TEXT PRIMARY KEY,work_item_id TEXT NOT NULL,org_id TEXT NOT NULL,attempt_id TEXT,claim_key TEXT NOT NULL,kind TEXT NOT NULL,uri TEXT NOT NULL,digest TEXT,media_type TEXT,label TEXT,submitted_by_type TEXT NOT NULL,submitted_by_id TEXT NOT NULL,submitted_by_session_id TEXT,disposition TEXT NOT NULL,reviewed_by_type TEXT,reviewed_by_id TEXT,reviewed_by_session_id TEXT,review_reason TEXT,submitted_at TEXT NOT NULL,reviewed_at TEXT,version INTEGER NOT NULL DEFAULT 1,metadata TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE work_cases(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,project_id TEXT,objective_id TEXT,title TEXT NOT NULL,description TEXT,kind TEXT NOT NULL,stage TEXT NOT NULL,accountable_owner_type TEXT NOT NULL,accountable_owner_id TEXT NOT NULL,opened_at TEXT NOT NULL,target_resolution_at TEXT,proof_ref TEXT,closed_at TEXT,metadata TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL,updated_at TEXT,version INTEGER NOT NULL DEFAULT 1);
-`;
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Pages read stored history; how each Attempt was admitted is not under test.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
 const SAME = "2026-08-20T12:00:00.000Z",
@@ -22,18 +18,18 @@ const SAME = "2026-08-20T12:00:00.000Z",
 describe("per-item stable keyset pages", () => {
 	it("continues attempts and evidence without gaps across equal timestamps", async () => {
 		const { sqlite, db } = fixture();
-		for (const id of ["a", "b", "c", "d", "e"]) {
+		for (const [n, id] of ["a", "b", "c", "d", "e"].entries()) {
 			const at = id === "a" ? OLDER : SAME;
 			sqlite
 				.prepare(
-					"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at) VALUES(?, 'work','org','tedi','tedi','finished','succeeded',1,?,?,?)",
+					"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at) VALUES(?, 'work','org','tedi','tedi','finished','succeeded',?,?,?,?)",
 				)
-				.run(`attempt-${id}`, at, at, at);
+				.run(`attempt-${id}`, n + 1, at, at, at);
 			sqlite
 				.prepare(
-					"INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,disposition,submitted_at) VALUES(?,'work','org',?,'artifact',?,'tedi','tedi','accepted',?)",
+					"INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,disposition,submitted_at,reviewed_by_type,reviewed_by_id,reviewed_at) VALUES(?,'work','org',?,'artifact',?,'tedi','tedi','accepted',?,'tedi','tedi',?)",
 				)
-				.run(`evidence-${id}`, id, `urn:${id}`, at);
+				.run(`evidence-${id}`, id, `urn:${id}`, at, at);
 		}
 		const attempts1 = await listWorkItemAttempts(db, {
 			orgId: "org",

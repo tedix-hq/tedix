@@ -1,11 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { organizations } from "@tedix/db/schema/organizations";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import {
 	workItems,
 	workItemComments,
@@ -21,7 +18,6 @@ import {
 import { memoryFacts } from "@tedix/db/schema/memory-graph";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { tediRationaleRecords } from "@tedix/db/schema/rationale-records";
-import { platformCronCheckpoints } from "@tedix/db/schema/platform-cron-executions";
 import {
 	runDecisionGraphBackfillPage,
 	runScheduledDecisionGraphBackfill,
@@ -30,27 +26,13 @@ import {
 const ORG = "fictional-harbor";
 const TIME = "2026-06-01T10:00:00.000Z";
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			workspaceOutputIndex,
-			decisionEdges,
-			workItems,
-			workItemComments,
-			workItemRelations,
-			workEvidence,
-			workInteractions,
-			workInteractionResponses,
-			workApprovalProposals,
-			workApprovalDecisions,
-			memoryFacts,
-			tediApprovalRequests,
-			tediRationaleRecords,
-			platformCronCheckpoints,
-		),
-	);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// The backfill reads finished history; seed it directly, not through the
+	// live request and decision guards.
+	sqlite.exec(`DROP TRIGGER work_interaction_insert_guard;
+		DROP TRIGGER work_interaction_response_insert_guard;
+		DROP TRIGGER work_approval_proposal_insert_guard;
+		DROP TRIGGER work_approval_decision_insert_guard;`);
 	sqlite
 		.prepare("INSERT INTO organizations(id,name,slug) VALUES (?,?,?),(?,?,?)")
 		.run(ORG, "Harbor", "harbor", "fictional-ridge", "Ridge", "ridge");
@@ -61,6 +43,7 @@ function fixture() {
 }
 async function seed(f: ReturnType<typeof fixture>) {
 	await f.db.insert(workItems).values({
+		admissionSpecRevision: "test",
 		id: "work-a",
 		orgId: ORG,
 		title: "Fictional audit",
@@ -69,12 +52,14 @@ async function seed(f: ReturnType<typeof fixture>) {
 		accountableOwnerId: "person-river",
 	});
 	await f.db.insert(workItems).values({
+		admissionSpecRevision: "test",
 		id: "work-b",
 		orgId: ORG,
 		title: "Fictional release",
 		createdAt: TIME,
 	});
 	await f.db.insert(workItems).values({
+		admissionSpecRevision: "test",
 		id: "foreign-work",
 		orgId: "fictional-ridge",
 		title: "Other tenant",
@@ -306,6 +291,8 @@ describe("decision graph backfill", () => {
 		const f = fixture();
 		try {
 			await seed(f);
+			// Live guards forbid reopening; the backfill must still cope with it.
+			f.sqlite.exec("DROP TRIGGER work_interaction_update_guard");
 			f.sqlite.exec(
 				"UPDATE work_interactions SET status='open', version=version+1 WHERE id IN ('card-a','card-c')",
 			);

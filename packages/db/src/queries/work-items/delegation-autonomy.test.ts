@@ -1,7 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { listWorkActivity } from "./activity";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-items";
 import { workEvents } from "../../schema/work-items";
@@ -13,10 +13,10 @@ import {
 } from "./delegation-autonomy";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`CREATE TABLE work_items (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL, disposition TEXT NOT NULL, project_id TEXT, objective_id TEXT, work_kind TEXT NOT NULL);
-	CREATE TABLE work_events (project_id TEXT, objective_id TEXT, sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL, attempt_id TEXT, event_type TEXT NOT NULL, actor_type TEXT NOT NULL, actor_id TEXT NOT NULL, actor_session_id TEXT, payload TEXT NOT NULL, occurred_at TEXT NOT NULL);
-	INSERT INTO work_items VALUES ('research','org','Research','accepted','project',NULL,'coding');`);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite.exec(
+		"INSERT INTO work_items(id,org_id,title,disposition,project_id,work_kind,created_at,admission_spec_revision) VALUES ('research','org','Research','accepted','project','coding','2026-10-19T00:00:00.000Z','test')",
+	);
 	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
 }
 const input = {

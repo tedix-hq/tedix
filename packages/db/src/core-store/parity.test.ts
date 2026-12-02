@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { eq, sql } from "drizzle-orm";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
-import { tableDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { fileURLToPath } from "node:url";
@@ -18,12 +18,11 @@ import {
 	unixTime,
 	coreStore,
 } from "./dialect";
-import { workItems, workItemComments, workEvents } from "../schema/work-items";
+import { workItems, workItemComments } from "../schema/work-items";
 import { workCases, workCaseItems } from "../schema/work-factory";
 import { workDue } from "../schema/work-due";
 import { memoryFacts } from "../schema/memory-graph";
 import { organizationMembers } from "../schema/organization-members";
-import { learningImprovementProposals } from "../schema/learning-feedback";
 import { hasProjectWorkItemReference } from "../queries/work-items/project-access";
 import { readWorkProgress } from "../queries/work-items/progress";
 import {
@@ -45,25 +44,13 @@ for (const store of ["d1", "postgres"] as const)
 		let db: DbQueryClient;
 		let close: () => void | Promise<void>;
 		beforeAll(async () => {
-			const tables = [
-				workItems,
-				workItemComments,
-				workEvents,
-				memoryFacts,
-				organizationMembers,
-				learningImprovementProposals,
-				workDue,
-			];
+			const seed = `
+INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other');
+INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TEST','Test','${at}');
+`;
 			if (store === "d1") {
-				const sqlite = new DatabaseSync(":memory:");
-				sqlite.exec(
-					"CREATE TABLE organizations(id TEXT PRIMARY KEY); CREATE TABLE projects(id TEXT PRIMARY KEY); CREATE TABLE tedi_objectives(id TEXT PRIMARY KEY); CREATE TABLE work_attempts(id TEXT PRIMARY KEY); CREATE TABLE memory_domains(id TEXT PRIMARY KEY); CREATE TABLE tedis(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org'),('other'); INSERT INTO projects VALUES ('project')",
-				);
-				for (const table of tables)
-					for (const ddl of tableDdl(table)) sqlite.exec(ddl);
-				sqlite.exec(
-					"CREATE UNIQUE INDEX work_event_id_fixture ON work_events(id)",
-				);
+				const sqlite = createMigratedSqlite();
+				sqlite.exec(seed);
 				db = createDbQueryClient(
 					createD1Facade(sqlite, { maxBoundParams: 100 }),
 				);
@@ -78,10 +65,7 @@ for (const store of ["d1", "postgres"] as const)
 					),
 				}))
 					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				await fixture.engine.exec(`
-INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other');
-INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TEST','Test','${at}');
-`);
+				await fixture.engine.exec(seed);
 			}
 			await db.insert(coreTable(db, workItems)).values([
 				{
@@ -90,6 +74,7 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 					projectId: "project",
 					title: "Review",
 					workKind: "coding",
+					admissionSpecRevision: "test",
 					metadata: { agentReview: true },
 					createdAt: at,
 					updatedAt: at,
@@ -100,6 +85,7 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 					projectId: "project",
 					title: "Other",
 					workKind: "coding",
+					admissionSpecRevision: "test",
 					metadata: { agentReview: true },
 					createdAt: at,
 					updatedAt: at,

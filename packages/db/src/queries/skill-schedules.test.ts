@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { getGovernedLearningScheduleStates } from "./flywheel/cron-executions";
 import {
 	advanceSkillScheduleToSlot,
@@ -25,41 +26,8 @@ describe("skill schedule budget state", () => {
 	let db: ReturnType<typeof createDbClient>;
 
 	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
+		sqlite = createMigratedSqlite({ foreignKeys: false });
 		sqlite.exec(`
-			CREATE TABLE skill_entries (
-				id TEXT PRIMARY KEY,
-				organization_id TEXT NOT NULL,
-				tedi_id TEXT,
-				slug TEXT,
-				title TEXT,
-				description TEXT,
-				lifecycle_state TEXT DEFAULT 'active'
-			);
-			CREATE TABLE skill_schedules (
-				id TEXT PRIMARY KEY,
-				organization_id TEXT NOT NULL,
-				skill_id TEXT NOT NULL,
-				tedi_id TEXT NOT NULL,
-				cron TEXT NOT NULL,
-				params TEXT NOT NULL,
-				enabled INTEGER NOT NULL,
-				next_fire_at TEXT NOT NULL,
-				last_fire_at TEXT,
-				last_run_id TEXT,
-				last_error TEXT,
-				last_budget_blocked_at TEXT,
-				last_budget_blocked_reason TEXT,
-				last_budget_reset_at TEXT,
-				last_budget_admission_class TEXT,
-				created_at TEXT,
-				updated_at TEXT
-			);
-			CREATE TABLE work_items (
-				id TEXT PRIMARY KEY,
-				org_id TEXT NOT NULL,
-				project_id TEXT
-			);
 			INSERT INTO skill_schedules (
 				id, organization_id, skill_id, tedi_id, cron, params, enabled,
 				next_fire_at
@@ -68,21 +36,19 @@ describe("skill schedule budget state", () => {
 				'2026-07-25T04:00:00.000Z'
 			);
 			INSERT INTO skill_entries (
-				id, organization_id, tedi_id, slug, title, description
+				id, organization_id, tedi_id, slug, title, description, content,
+				lifecycle_state
 			)
 			VALUES (
 				'skill-1', 'org-1', 'tedi-1',
 				'platform-brain-reflection-dogfood', 'Brain reflection',
-				'Reflects on durable memory'
+				'Reflects on durable memory', '# Brain reflection', 'active'
 			);
 		`);
 		db = createDbClient(createD1Facade(sqlite));
 	});
 
 	it("migrates local slots without overwriting run history or concurrent skill edits", async () => {
-		sqlite.exec(
-			"ALTER TABLE skill_entries ADD COLUMN revision INTEGER DEFAULT 1; ALTER TABLE skill_entries ADD COLUMN files TEXT; ALTER TABLE skill_entries ADD COLUMN updated_at TEXT;",
-		);
 		const files = { "scripts/workflow.ts": "old" };
 		sqlite
 			.prepare("UPDATE skill_entries SET files = ? WHERE id = 'skill-1'")
@@ -130,16 +96,8 @@ describe("skill schedule budget state", () => {
 
 	it("finds a recently fired schedule whose scheduled run failed and repoints it once", async () => {
 		sqlite.exec(`
-			CREATE TABLE skill_runs (
-				id TEXT PRIMARY KEY,
-				organization_id TEXT NOT NULL,
-				status TEXT NOT NULL,
-				error TEXT,
-				started_at TEXT,
-				created_by TEXT
-			);
-			INSERT INTO skill_runs VALUES
-				('run-1', 'org-1', 'failed', 'D1 DB is overloaded', '2026-11-11 08:00:19', 'schedule');
+			INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, error, started_at, created_by) VALUES
+				('run-1', 'org-1', 'skill-1', 'tedi-1', 'workflow-1', 'production', 'failed', 'D1 DB is overloaded', '2026-11-11 08:00:19', 'schedule');
 			UPDATE skill_schedules SET last_fire_at = '2026-11-11T08:00:00.000Z', last_run_id = 'run-1';
 		`);
 		const rows = await listSchedulesWithFailedLastRun(
@@ -175,9 +133,6 @@ describe("skill schedule budget state", () => {
 	});
 
 	it("pauses only the owning org timer and resumes it on activation", async () => {
-		sqlite.exec(
-			"CREATE UNIQUE INDEX schedule_skill ON skill_schedules(skill_id)",
-		);
 		await pauseSkillSchedule(db, "skill-1", "other-org");
 		expect((await getSkillSchedule(db, "skill-1"))?.enabled).toBe(true);
 		await pauseSkillSchedule(db, "skill-1", "org-1");
@@ -196,7 +151,7 @@ describe("skill schedule budget state", () => {
 	it("excludes an archived enabled timer before applying the due limit", async () => {
 		sqlite.exec(`
 			UPDATE skill_entries SET lifecycle_state = 'archived';
-			INSERT INTO skill_entries (id, organization_id) VALUES ('live', 'org-2');
+			INSERT INTO skill_entries (id, organization_id, title, content) VALUES ('live', 'org-2', 'Live', '# Live');
 			INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, enabled, next_fire_at)
 			VALUES ('live-timer', 'org-2', 'live', 'tedi-2', '0 8 * * *', '{}', 1, '2026-07-25T05:00:00.000Z');
 		`);
@@ -211,8 +166,8 @@ describe("skill schedule budget state", () => {
 		sqlite.exec(`
 			UPDATE skill_entries SET lifecycle_state = 'archived';
 			UPDATE skill_schedules SET enabled = 0;
-			INSERT INTO skill_entries (id, organization_id, lifecycle_state) VALUES
-				('live', 'org-1', NULL), ('foreign', 'org-2', 'archived');
+			INSERT INTO skill_entries (id, organization_id, lifecycle_state, title, content) VALUES
+				('live', 'org-1', NULL, 'Live', '# Live'), ('foreign', 'org-2', 'archived', 'Foreign', '# Foreign');
 			INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, enabled, next_fire_at) VALUES
 				('live-timer', 'org-1', 'live', 'tedi-1', '0 8 * * *', '{}', 0, '2026-07-25T05:00:00.000Z'),
 				('foreign-timer', 'org-1', 'foreign', 'tedi-1', '0 8 * * *', '{}', 0, '2026-07-25T06:00:00.000Z');
@@ -264,10 +219,10 @@ describe("skill schedule budget state", () => {
 	it("fixes archived enabled timers across organizations and reports an idempotent count", () => {
 		sqlite.exec(`
 			UPDATE skill_entries SET lifecycle_state = 'archived';
-			INSERT INTO skill_entries (id, organization_id, lifecycle_state) VALUES ('archived-2', 'org-2', 'archived'), ('live', 'org-2', 'active');
+			INSERT INTO skill_entries (id, organization_id, lifecycle_state, title, content) VALUES ('archived-2', 'org-2', 'archived', 'Archived', '# Archived'), ('paused-2', 'org-2', 'archived', 'Paused', '# Paused'), ('live', 'org-2', 'active', 'Live', '# Live');
 			INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, enabled, next_fire_at) VALUES
 			('timer-2', 'org-2', 'archived-2', 'tedi-2', '0 8 * * *', '{}', 1, '2026-07-25T05:00:00.000Z'),
-			('paused', 'org-2', 'archived-2', 'tedi-2', '0 8 * * *', '{}', 0, '2026-07-25T05:00:00.000Z'),
+			('paused', 'org-2', 'paused-2', 'tedi-2', '0 8 * * *', '{}', 0, '2026-07-25T05:00:00.000Z'),
 			('live', 'org-2', 'live', 'tedi-2', '0 8 * * *', '{}', 1, '2026-07-25T05:00:00.000Z');
 		`);
 		const repair = readFileSync(
@@ -305,10 +260,11 @@ describe("skill schedule budget state", () => {
 	it("searches canonical skill metadata and reports an accurate page total", async () => {
 		sqlite.exec(`
 			INSERT INTO skill_entries (
-				id, organization_id, tedi_id, slug, title, description
+				id, organization_id, tedi_id, slug, title, description, content,
+				lifecycle_state
 			) VALUES (
 				'skill-2', 'org-1', 'tedi-1', 'weekly-digest',
-				'Weekly digest', 'Sends the customer report'
+				'Weekly digest', 'Sends the customer report', '# Weekly digest', 'active'
 			);
 			INSERT INTO skill_schedules (
 				id, organization_id, skill_id, tedi_id, cron, params, enabled,
@@ -338,11 +294,13 @@ describe("skill schedule budget state", () => {
 
 	it("leaves out schedules whose params name an excluded id", async () => {
 		sqlite.exec(`
+			INSERT INTO skill_entries (id, organization_id, tedi_id, title, content)
+				VALUES ('skill-private', 'org-1', 'tedi-1', 'Private', '# Private');
 			INSERT INTO skill_schedules (
 				id, organization_id, skill_id, tedi_id, cron, params, enabled,
 				next_fire_at
 			) VALUES (
-				'schedule-private', 'org-1', 'skill-1', 'tedi-1', '0 9 * * *',
+				'schedule-private', 'org-1', 'skill-private', 'tedi-1', '0 9 * * *',
 				'{"projectIds":["project-public","project-private"]}', 1,
 				'2026-07-28T09:00:00.000Z'
 			);
@@ -365,19 +323,23 @@ describe("skill schedule budget state", () => {
 
 	it("leaves out schedules whose params name a Work Item in the excluded project", async () => {
 		sqlite.exec(`
-			INSERT INTO work_items (id, org_id, project_id) VALUES
-				('item-private', 'org-1', 'project-private'),
-				('item-public', 'org-1', 'project-public'),
-				('item-other-org', 'org-2', 'project-private');
+			INSERT INTO work_items (id, org_id, project_id, title, created_at, admission_spec_revision) VALUES
+				('item-private', 'org-1', 'project-private', 'Private', '2026-07-01', 'test'),
+				('item-public', 'org-1', 'project-public', 'Public', '2026-07-01', 'test'),
+				('item-other-org', 'org-2', 'project-private', 'Other', '2026-07-01', 'test');
+			INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES
+				('skill-private', 'org-1', 'tedi-1', 'Private', '# Private'),
+				('skill-public', 'org-1', 'tedi-1', 'Public', '# Public'),
+				('skill-same-text', 'org-1', 'tedi-1', 'Same text', '# Same text');
 			INSERT INTO skill_schedules (
 				id, organization_id, skill_id, tedi_id, cron, params, enabled,
 				next_fire_at
 			) VALUES
-				('schedule-private', 'org-1', 'skill-1', 'tedi-1', '0 9 * * *',
+				('schedule-private', 'org-1', 'skill-private', 'tedi-1', '0 9 * * *',
 					'{"healthWorkItemId":"item-private"}', 1, '2026-07-28T09:00:00.000Z'),
-				('schedule-public', 'org-1', 'skill-1', 'tedi-1', '0 9 * * *',
+				('schedule-public', 'org-1', 'skill-public', 'tedi-1', '0 9 * * *',
 					'{"healthWorkItemId":"item-public"}', 1, '2026-07-28T09:00:00.000Z'),
-				('schedule-same-text', 'org-1', 'skill-1', 'tedi-1', '0 9 * * *',
+				('schedule-same-text', 'org-1', 'skill-same-text', 'tedi-1', '0 9 * * *',
 					'{"healthWorkItemId":"item-other-org"}', 1, '2026-07-28T09:00:00.000Z');
 		`);
 
@@ -399,10 +361,11 @@ describe("skill schedule budget state", () => {
 			"Sends the weekly customer report to every regional account manager";
 		sqlite.exec(`
 			INSERT INTO skill_entries (
-				id, organization_id, tedi_id, slug, title, description
+				id, organization_id, tedi_id, slug, title, description, content,
+				lifecycle_state
 			) VALUES (
 				'skill-2', 'org-1', 'tedi-1', 'weekly-digest', 'Weekly digest',
-				'${description}'
+				'${description}', '# Weekly digest', 'active'
 			);
 			INSERT INTO skill_schedules (
 				id, organization_id, skill_id, tedi_id, cron, params, enabled,

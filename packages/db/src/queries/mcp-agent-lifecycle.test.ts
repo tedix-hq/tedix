@@ -1,24 +1,25 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { resolveAgentLifecycleAuthorization } from "./mcp-agent-lifecycle";
 
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// The cases patch Attempt state directly; admission fences are not under test.
 	sqlite.exec(`
-	CREATE TABLE work_attempts (id TEXT, org_id TEXT, work_item_id TEXT, executor_type TEXT, executor_id TEXT, executor_session_id TEXT, external_session_key TEXT, runtime_state TEXT, expires_at TEXT);
-	CREATE TABLE work_items (id TEXT, org_id TEXT, project_id TEXT, disposition TEXT);
-	CREATE TABLE external_agent_sessions (id TEXT, organization_id TEXT, principal_id TEXT, external_session_key TEXT, status TEXT);
-	CREATE TABLE external_agent_principals (id TEXT, organization_id TEXT, status TEXT);
-	CREATE TABLE os_workspace_projects (organization_id TEXT, workspace_id TEXT, project_id TEXT, status TEXT);
-	CREATE TABLE workspace_output_index (output_id TEXT, organization_id TEXT, workspace_id TEXT, status TEXT, is_current INTEGER);
-	INSERT INTO external_agent_principals VALUES ('agent','org','active');
-	INSERT INTO external_agent_sessions VALUES ('session','org','agent','codex:own','active');
-	INSERT INTO work_items VALUES ('work','org','project','accepted');
-	INSERT INTO work_attempts VALUES ('attempt','org','work','external_agent','agent','session','codex:own','running','2099-01-01T00:00:00.000Z');
-	INSERT INTO os_workspace_projects VALUES ('org','workspace','project','active');
-	INSERT INTO workspace_output_index VALUES ('output','org','workspace','active',1),('historical','org','workspace','active',0),('archived','org','workspace','archived',1),('foreign','other','workspace','active',1);
+	DROP TRIGGER work_attempt_admission_insert_guard;
+	DROP TRIGGER work_attempt_admission_update_guard;
+	INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('agent','org','agent','Agent','active','api_key','key','user','u');
+	INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,status,started_at,last_seen_at) VALUES ('session','org','agent','codex:own','codex','1','openai','m','1','attested','active','2026-10-01','2026-10-01');
+	INSERT INTO work_items(id,org_id,project_id,disposition,title,created_at,admission_spec_revision) VALUES ('work','org','project','accepted','Work','2026-10-01','r1');
+	INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,expires_at,attempt_number,started_at,heartbeat_at) VALUES ('attempt','org','work','external_agent','agent','session','codex:own','running','2099-01-01T00:00:00.000Z',1,'2026-10-01','2026-10-01');
+	INSERT INTO os_workspace_projects(id,organization_id,workspace_id,project_id,status,created_by_kind,created_by_id) VALUES ('link','org','workspace','project','active','user','u');
+	INSERT INTO workspace_output_index(id,organization_id,workspace_id,output_id,revision,revision_id,is_current,status,output_kind,title,output_created_by_kind,output_created_by_id,output_created_at,revision_created_by_kind,revision_created_by_id,revision_created_at,updated_at) VALUES
+	('i1','org','workspace','output',1,'r1',1,'active','doc','T','user','u','2026-10-01','user','u','2026-10-01','2026-10-01'),
+	('i2','org','workspace','historical',1,'r2',0,'active','doc','T','user','u','2026-10-01','user','u','2026-10-01','2026-10-01'),
+	('i3','org','workspace','archived',1,'r3',1,'archived','doc','T','user','u','2026-10-01','user','u','2026-10-01','2026-10-01'),
+	('i4','other','workspace','foreign',1,'r4',1,'active','doc','T','user','u','2026-10-01','user','u','2026-10-01','2026-10-01');
 	`);
 	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
 }
@@ -28,7 +29,7 @@ const identity = {
 	sessionId: "session",
 };
 it("binds lifecycle writes to the exact live Attempt and external session", async () => {
-	const { db, sqlite } = fixture();
+	const { db } = fixture();
 	for (const endpoint of [
 		"workItems/addComment",
 		"workItems/heartbeatAttempt",
@@ -61,11 +62,11 @@ it("binds lifecycle writes to the exact live Attempt and external session", asyn
 	}
 	for (const patch of [
 		"UPDATE work_attempts SET expires_at='2000-01-01'",
-		"UPDATE work_attempts SET runtime_state='succeeded'",
+		"UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='2026-10-02'",
 		"UPDATE work_attempts SET external_session_key='codex:other'",
 		"UPDATE work_items SET disposition='completed'",
 		"UPDATE work_attempts SET executor_session_id='other'",
-		"UPDATE external_agent_sessions SET status='ended'",
+		"UPDATE external_agent_sessions SET status='ended', ended_at='2026-10-02'",
 		"UPDATE external_agent_principals SET status='suspended'",
 	]) {
 		const isolated = fixture();
@@ -77,7 +78,6 @@ it("binds lifecycle writes to the exact live Attempt and external session", asyn
 				args: { id: "work" },
 			}),
 		).toBe(false);
-		isolated.sqlite.close();
 	}
 	expect(
 		await resolveAgentLifecycleAuthorization(db, {
@@ -100,7 +100,6 @@ it("binds lifecycle writes to the exact live Attempt and external session", asyn
 			args: { id: "work" },
 		}),
 	).toBe(false);
-	sqlite.close();
 });
 it("limits Outputs to a workspace linked to a project held by this session", async () => {
 	const { db, sqlite } = fixture();
@@ -147,13 +146,12 @@ it("limits Outputs to a workspace linked to a project held by this session", asy
 			args: {},
 		}),
 	).toBe(false);
-	sqlite.close();
 });
 
 it.each(["historical", "archived", "foreign", "missing"])(
 	"refuses revision authority for %s output",
 	async (outputId) => {
-		const { db, sqlite } = fixture();
+		const { db } = fixture();
 		expect(
 			await resolveAgentLifecycleAuthorization(db, {
 				...identity,
@@ -161,6 +159,5 @@ it.each(["historical", "archived", "foreign", "missing"])(
 				args: { outputId },
 			}),
 		).toBe(false);
-		sqlite.close();
 	},
 );

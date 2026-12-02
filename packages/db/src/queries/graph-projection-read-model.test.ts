@@ -1,5 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { capabilityLinks, orgCapabilities } from "../schema/capabilities";
 import { knowledgeEntries, skillEntries } from "../schema/cognitive";
@@ -20,7 +19,7 @@ import { tedis } from "../schema/tedis";
 import { workItemSources } from "../schema/work-item-sources";
 import { workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	getProjectionCapability,
 	getProjectionCapabilityLink,
@@ -47,36 +46,18 @@ import {
 } from "./graph-projection-read-model";
 
 const NOW = "2026-10-22T08:00:00.000Z";
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const sqlite of databases.splice(0)) sqlite.close();
-});
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	// Deliberately malformed cross-tenant links below exercise defensive joins.
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			tedis,
-			tediRationaleRecords,
-			knowledgeEntries,
-			skillEntries,
-			memoryDomains,
-			memoryFacts,
-			memoryEdges,
-			tediExpertise,
-			orgCapabilities,
-			capabilityLinks,
-			memoryEntities,
-			memoryEntityMentions,
-			memoryEntityResolutions,
-			projects,
-			workItems,
-			workItemSources,
-		),
-	);
+	// Deliberately malformed cross-tenant links below exercise defensive joins,
+	// so the guards that would refuse them are dropped.
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite.exec(`DROP TRIGGER tedi_expertise_same_org_insert;
+		DROP TRIGGER memory_edges_same_org_insert;
+		DROP TRIGGER memory_edges_same_org_update;
+		DROP TRIGGER memory_entity_mentions_no_update;
+		DROP TRIGGER memory_entity_resolutions_update_guard;
+		DROP TRIGGER capability_links_same_org_insert;
+		DROP TRIGGER memory_entity_resolution_acceptance_guard;`);
 	const d1 = createD1Facade(sqlite);
 	const statements: D1PreparedStatement[] = [];
 	const prepare = d1.prepare.bind(d1);
@@ -248,6 +229,7 @@ async function fixture() {
 				orgId: organizationId,
 				title: `Work ${id}`,
 				workKind: "coding",
+				admissionSpecRevision: "r1",
 				createdAt: NOW,
 				accountableOwnerId: `owner-${id}`,
 			})

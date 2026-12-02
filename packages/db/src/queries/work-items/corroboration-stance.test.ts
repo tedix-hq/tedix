@@ -1,32 +1,21 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import type { DatabaseSync } from "node:sqlite";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { recordWorkConfirmation } from "./comments";
 
 /** Work event corrections retain identity, history and a single current stance. */
 const ORG = "org-1";
 const ITEM = "item-1";
 
-const DDL = `
-CREATE TABLE work_events (
- sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
- org_id TEXT NOT NULL, work_item_id TEXT NOT NULL, project_id TEXT, objective_id TEXT,
- attempt_id TEXT, event_type TEXT NOT NULL, actor_type TEXT NOT NULL,
- actor_id TEXT NOT NULL, actor_session_id TEXT, payload TEXT NOT NULL,
- occurred_at TEXT NOT NULL);
-`;
-
 let sqlite: DatabaseSync;
 let db: ReturnType<typeof createDbQueryClient>;
 
 beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+	sqlite = createMigratedSqlite({ foreignKeys: false });
 	db = createDbQueryClient(createD1Facade(sqlite));
 });
-
-afterEach(() => sqlite.close());
 
 function row(overrides: Record<string, unknown> = {}) {
 	return {

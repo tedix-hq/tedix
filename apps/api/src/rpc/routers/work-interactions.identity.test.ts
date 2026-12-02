@@ -1,37 +1,8 @@
-import { organizations } from "@tedix/db/schema/organizations";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
-import {
-	tediEmailThreads,
-	tediEmailMessages,
-} from "@tedix/db/schema/tedi-email";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import { projects } from "@tedix/db/schema/projects";
-import { externalAgentSessions } from "@tedix/db/schema/external-agent-identity";
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import * as workCrud from "@tedix/db/queries/work-items/crud";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import {
-	workInteractionAttention,
-	workInteractionCardPresentations,
-	workInteractionDeliveries,
-	workInteractionReplyDrafts,
-	workInteractionResponses,
-	workInteractions,
-} from "@tedix/db/schema/work-factory";
-import {
-	workEvents,
-	workItems,
-	workItemComments,
-	workItemRelations,
-} from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
@@ -47,36 +18,12 @@ const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
 
 function fixture(
 	publish?: (request: Request) => Promise<Response>,
-	strictInteractions = false,
 	pilot?: OrganizationInteractionRuntime,
 ) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			workItems,
-			workEvents,
-			workItemComments,
-			workItemRelations,
-			workInteractions,
-			workInteractionCardPresentations,
-			workInteractionResponses,
-			workInteractionAttention,
-			workInteractionDeliveries,
-			workInteractionReplyDrafts,
-			organizationMembers,
-			tedis,
-			externalAgentSessions,
-			projects,
-			tediObjectives,
-			decisionEdges,
-			auditEvents,
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,?,?,?)",
+			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
 		)
 		.run(
 			WORK_ITEM_ID,
@@ -84,27 +31,6 @@ function fixture(
 			"Targeted interaction",
 			"2026-08-21T00:00:00.000Z",
 		);
-	if (strictInteractions) {
-		for (const migration of [
-			"20261010144722_auto_reply_resolves_question",
-			"20261016230947_interaction_follow_through",
-		]) {
-			const source = readFileSync(
-				new URL(
-					`../../../../../packages/db/drizzle/${migration}/migration.sql`,
-					import.meta.url,
-				),
-				"utf8",
-			);
-			for (const statement of source.split("--> statement-breakpoint"))
-				if (
-					/CREATE TRIGGER `work_interaction_(update_guard|delegation_guard|follow_through_guard|response_apply)`/.test(
-						statement,
-					)
-				)
-					sqlite.exec(statement);
-		}
-	}
 	const insertMember = sqlite.prepare(`INSERT INTO organization_members
 		(id,organization_id,user_id,descope_user_id,email,role,status)
 		VALUES (?,?,?,?,?,?,'active')`);
@@ -216,6 +142,10 @@ describe("Work interaction canonical actor projections", () => {
 		const { sqlite, owner, target } = fixture();
 		try {
 			const request = await createTargetedInteraction(owner);
+			// Rewrite the stored card directly; the interaction guards are not under test.
+			sqlite.exec(
+				"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
+			);
 			sqlite
 				.prepare(
 					"UPDATE work_interactions SET creator_type='system', metadata=? WHERE id=?",
@@ -253,6 +183,10 @@ describe("Work interaction canonical actor projections", () => {
 			requestedFrom: { type: "user", id: "target-id" },
 		});
 		const current = await createTargetedInteraction(owner);
+		// Rewrite the stored card directly; the interaction guards are not under test.
+		sqlite.exec(
+			"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
+		);
 		sqlite
 			.prepare("UPDATE work_interactions SET created_at=? WHERE id=?")
 			.run("2026-01-02T00:00:00.000Z", stale.id);
@@ -273,7 +207,6 @@ describe("Work interaction canonical actor projections", () => {
 
 	it("withholds a stale deletion card and refuses Yes after a credit reply arrives", async () => {
 		const { sqlite, owner, target } = fixture();
-		sqlite.exec(schemaDdl(tediEmailThreads, tediEmailMessages));
 		const tediId = "00000000-0000-4000-8000-000000000003";
 		const before = "2026-10-21T17:16:00.000Z";
 		sqlite
@@ -370,7 +303,7 @@ describe("Work interaction canonical actor projections", () => {
 	});
 
 	it("keeps a card with new Work comments visible and requires reviewing them before answering", async () => {
-		const { sqlite, owner, target } = fixture(undefined, true);
+		const { sqlite, owner, target } = fixture();
 		const request = await owner.create({
 			workItemId: WORK_ITEM_ID,
 			kind: "question",
@@ -479,10 +412,11 @@ describe("Work interaction canonical actor projections", () => {
 
 	it("learns the canonical Work project while keeping the decision personal", async () => {
 		const { sqlite, owner, target } = fixture();
-		sqlite.exec(schemaDdl(learningInteractionEvents));
 		const projectId = "00000000-0000-4000-8000-000000000004";
 		sqlite
-			.prepare("UPDATE work_items SET project_id=? WHERE id=? AND org_id=?")
+			.prepare(
+				"UPDATE work_items SET project_id=?, admission_spec_revision='moved', version=version+1 WHERE id=? AND org_id=?",
+			)
 			.run(projectId, WORK_ITEM_ID, ORG_ID);
 		const request = await owner.create({
 			workItemId: WORK_ITEM_ID,
@@ -560,7 +494,6 @@ describe("Work interaction canonical actor projections", () => {
 
 	it("keeps the learning signal when optional Work context is unavailable", async () => {
 		const { sqlite, owner, target } = fixture();
-		sqlite.exec(schemaDdl(learningInteractionEvents));
 		const request = await createTargetedInteraction(owner);
 		const lookup = vi
 			.spyOn(workCrud, "getWorkItemById")
@@ -713,6 +646,10 @@ describe("Work interaction canonical actor projections", () => {
 				"2026-10-18T00:00:00Z",
 				"2026-10-18T00:00:00Z",
 			);
+		// Rewrite the stored card directly; the interaction guards are not under test.
+		sqlite.exec(
+			"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
+		);
 		sqlite
 			.prepare(
 				"UPDATE work_interactions SET creator_type='external_agent',creator_id=?,creator_session_id=? WHERE id=?",
@@ -884,7 +821,7 @@ describe("Work interaction canonical actor projections", () => {
 					deliveries: [],
 				};
 			});
-		const { owner, target, other, sqlite } = fixture(undefined, true, {
+		const { owner, target, other, sqlite } = fixture(undefined, {
 			organizationInteractionRead: read,
 			organizationInteractionRespond: respond,
 		});
@@ -1145,6 +1082,8 @@ describe("Work interaction canonical actor projections", () => {
 		expect(await target.get({ requestId: request.id })).toMatchObject({
 			latestDraft: null,
 		});
+		// Seed drafts directly; the drafting guard is not under test.
+		sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
 		const insertDraft = sqlite.prepare(
 			"INSERT INTO work_interaction_reply_drafts (id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,created_at) VALUES (?,?,?,'tedi','drafter',?,'Board priority','approval',?)",
 		);
@@ -1231,6 +1170,8 @@ describe("Work interaction canonical actor projections", () => {
 it("ships the latest authorized draft with the inbox and never exposes it to another person", async () => {
 	const { sqlite, owner, target, other } = fixture();
 	const request = await createTargetedInteraction(owner);
+	// Seed drafts directly; the drafting guard is not under test.
+	sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
 	sqlite
 		.prepare(
 			"INSERT INTO work_interaction_reply_drafts (id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,created_at) VALUES (?,?,?,'tedi','drafter',?,'Fits the plan','reply',?)",
@@ -1254,7 +1195,7 @@ it("ships the latest authorized draft with the inbox and never exposes it to ano
 });
 
 it("regenerates display copy only for the addressed person, preserving decisions and rejecting stale versions", async () => {
-	const { owner, target, other, sqlite } = fixture(undefined, true);
+	const { owner, target, other, sqlite } = fixture();
 	const request = await createTargetedInteraction(owner);
 	const canonical = sqlite
 		.prepare("SELECT * FROM work_interactions WHERE id=?")

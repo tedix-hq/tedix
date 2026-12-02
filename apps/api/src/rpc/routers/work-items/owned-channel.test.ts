@@ -1,7 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { signOwnedChannelAuthorizationProof } from "@tedix/db/queries/mcp-governance";
 import type { BaseContext } from "../../orpc";
 
@@ -54,17 +55,18 @@ function revoke() {
 }
 beforeEach(() => {
 	vi.resetAllMocks();
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		`CREATE TABLE work_events (project_id TEXT, objective_id TEXT, sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, org_id TEXT NOT NULL, work_item_id TEXT NOT NULL, attempt_id TEXT, event_type TEXT NOT NULL, actor_type TEXT NOT NULL, actor_id TEXT NOT NULL, actor_session_id TEXT, payload TEXT NOT NULL, occurred_at TEXT NOT NULL);
-		CREATE TABLE organizations (id TEXT PRIMARY KEY, metadata TEXT);`,
-	);
-	sqlite.prepare("INSERT INTO organizations (id, metadata) VALUES (?, ?)").run(
-		orgId,
-		JSON.stringify({
-			ownedChannel: { channel: "example.com/blog", collection: "articles" },
-		}),
-	);
+	// The Work item is mocked, so its events reference no stored row.
+	sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite
+		.prepare(
+			"INSERT INTO organizations (id, name, slug, metadata) VALUES (?, 'Example', 'example', ?)",
+		)
+		.run(
+			orgId,
+			JSON.stringify({
+				ownedChannel: { channel: "example.com/blog", collection: "articles" },
+			}),
+		);
 	context = {
 		db: createDbClient(createD1Facade(sqlite)),
 		authType: "user",

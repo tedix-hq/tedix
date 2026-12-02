@@ -9,70 +9,17 @@
  * idempotence, and the audit event.
  */
 
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl, tableDdl } from "../../test/schema-ddl";
-import {
-	workResourceReservations,
-	workBudgetReservations,
-} from "../../schema/work-factory";
-import { workAttemptOutcomes } from "../../schema/work-items";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { sweepElapsedWorkAttempts } from "./attempts";
 
 const ORG = "org-1";
 const NOW = "2026-08-25T12:00:00.000Z";
 const PAST = "2026-08-25T11:00:00.000Z";
 const FUTURE = "2026-08-25T13:00:00.000Z";
-
-/**
- * `chk_work_attempt_terminal_state` is reproduced verbatim: a sweep that set
- * only some of `runtime_state`, `outcome`, `finished_at` must fail here exactly
- * as it fails on D1.
- */
-const DDL = `
-CREATE TABLE work_attempts (
- id TEXT PRIMARY KEY, admission_id TEXT, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL,
- executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, executor_session_id TEXT,
- external_session_key TEXT, run_id TEXT, runtime_state TEXT NOT NULL DEFAULT 'running',
- outcome TEXT, attempt_number INTEGER NOT NULL, started_at TEXT NOT NULL,
- heartbeat_at TEXT NOT NULL, expires_at TEXT, finished_at TEXT, summary TEXT,
- version INTEGER NOT NULL DEFAULT 1, metadata TEXT NOT NULL DEFAULT '{}',
- CONSTRAINT chk_work_attempt_terminal_state CHECK (
-  (runtime_state IN ('failed','expired','finished','cancelled') AND finished_at IS NOT NULL AND outcome IS NOT NULL)
-  OR (runtime_state IN ('queued','running','waiting','retrying') AND finished_at IS NULL AND outcome IS NULL))
-);
-CREATE UNIQUE INDEX uniq_work_attempt_active ON work_attempts (org_id, work_item_id)
- WHERE runtime_state IN ('queued','running','waiting','retrying');
-CREATE TABLE work_resource_reservations (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, admission_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
- pool_id TEXT NOT NULL, pool_version INTEGER NOT NULL, resource_key TEXT NOT NULL,
- quantity INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'active', reserved_at TEXT NOT NULL,
- expires_at TEXT NOT NULL, settled_at TEXT, version INTEGER NOT NULL DEFAULT 1
-);
-CREATE TABLE work_budget_reservations (
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, admission_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
- envelope_id TEXT NOT NULL, envelope_version INTEGER NOT NULL, amount_micros INTEGER NOT NULL,
- consumed_micros INTEGER, state TEXT NOT NULL DEFAULT 'active', reserved_at TEXT NOT NULL,
- expires_at TEXT NOT NULL, settled_at TEXT, version INTEGER NOT NULL DEFAULT 1
-);
-CREATE TABLE work_events (
- project_id TEXT, objective_id TEXT,
- sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, org_id TEXT NOT NULL,
- work_item_id TEXT NOT NULL, attempt_id TEXT, event_type TEXT NOT NULL, actor_type TEXT NOT NULL,
- actor_id TEXT NOT NULL, actor_session_id TEXT, payload TEXT NOT NULL DEFAULT '{}',
- occurred_at TEXT NOT NULL
-);
-CREATE TABLE work_items (
- review_policy TEXT NOT NULL DEFAULT 'check', handed_in_at TEXT, handed_in_attempt_id TEXT,
- review_due_at TEXT, review_work_item_id TEXT, review_of_work_item_id TEXT, review_round INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, org_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
- disposition TEXT NOT NULL DEFAULT 'accepted', work_kind TEXT NOT NULL DEFAULT 'coding',
- risk_level TEXT NOT NULL DEFAULT 'medium', project_id TEXT,
- metadata TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT ''
-);
-`;
 
 let sqlite: DatabaseSync;
 let db: ReturnType<typeof createDbQueryClient>;
@@ -88,15 +35,18 @@ function seedAttempt(params: {
 		params.runtimeState ?? "running",
 	);
 	sqlite
-		.prepare(`INSERT OR IGNORE INTO work_items (id, org_id) VALUES (?, ?)`)
-		.run(params.workItemId, ORG);
+		.prepare(
+			`INSERT OR IGNORE INTO work_items (id, org_id, title, created_at, disposition, admission_spec_revision) VALUES (?, ?, 'Work', ?, 'accepted', 'test')`,
+		)
+		.run(params.workItemId, ORG, PAST);
 	sqlite
 		.prepare(
 			`INSERT INTO work_attempts
 			 (id,admission_id,work_item_id,org_id,executor_type,executor_id,executor_session_id,
 			  external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,
 			  expires_at,finished_at)
-			 VALUES (?,?,?,?,'external_agent','agent-1','session-1','key-1',?,?,1,?,?,?,?)`,
+			 VALUES (?,?,?,?,'external_agent','agent-1','session-1','key-1',?,?,
+			  (SELECT count(*) + 1 FROM work_attempts WHERE org_id = ? AND work_item_id = ?),?,?,?,?)`,
 		)
 		.run(
 			params.id,
@@ -105,6 +55,8 @@ function seedAttempt(params: {
 			ORG,
 			params.runtimeState ?? "running",
 			terminal ? "expired" : null,
+			ORG,
+			params.workItemId,
 			PAST,
 			PAST,
 			params.expiresAt,
@@ -196,10 +148,12 @@ function events() {
 }
 
 beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
-	// Without its foreign keys: this double keeps no organizations table.
-	sqlite.exec(schemaDdl({ foreignKeys: false }, workAttemptOutcomes));
+	sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Seeded leases and reservations are history; the sweeper, not admission,
+	// is under test.
+	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		DROP TRIGGER work_resource_reservation_insert_guard;
+		DROP TRIGGER work_budget_reservation_insert_guard;`);
 	db = createDbQueryClient(createD1Facade(sqlite));
 });
 
@@ -259,8 +213,6 @@ describe("sweepElapsedWorkAttempts", () => {
 	});
 
 	it("retires only the elapsed admission's reservations through its indexes", async () => {
-		for (const table of [workResourceReservations, workBudgetReservations])
-			sqlite.exec(tableDdl(table).slice(1).join("\n"));
 		const queries: string[] = [];
 		const indexed = createDbQueryClient(
 			createD1Facade(sqlite, { onPrepare: (query) => queries.push(query) }),
@@ -326,7 +278,7 @@ describe("sweepElapsedWorkAttempts", () => {
 		});
 		sqlite
 			.prepare(
-				`UPDATE work_budget_reservations SET consumed_micros = 1200 WHERE admission_id = 'adm-1'`,
+				`UPDATE work_budget_reservations SET consumed_micros = 1200, version = version + 1 WHERE admission_id = 'adm-1'`,
 			)
 			.run();
 		await sweepElapsedWorkAttempts(db, { now: NOW });

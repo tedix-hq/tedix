@@ -9,6 +9,7 @@ import {
 } from "../schema/external-agent-identity";
 import { workAttempts } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { tableDdl } from "../test/schema-ddl";
 import { recordExternalAgentAttribution } from "./external-agent-identity/attribution";
 import { getExternalAgentContextualReputation } from "./external-agent-identity/contextual-reputation";
@@ -47,90 +48,19 @@ import {
 	resolveActiveExternalAgentSession,
 } from "./external-agent-identity/sessions";
 
-const DDL = `
-CREATE TABLE api_keys (id TEXT PRIMARY KEY, organization_id TEXT, status TEXT, expires_at TEXT, revoked_at TEXT, revoke_reason TEXT, updated_at TEXT, previous_key_hash TEXT, previous_key_expires_at TEXT);
-CREATE TABLE external_agent_principals (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, key TEXT NOT NULL,
- display_name TEXT NOT NULL, status TEXT NOT NULL,
- credential_binding_type TEXT NOT NULL, credential_binding_id TEXT NOT NULL,
- created_by_type TEXT NOT NULL, created_by_id TEXT NOT NULL, metadata TEXT NOT NULL,
- created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_external_agent_principal_key
- ON external_agent_principals (organization_id, key);
-CREATE UNIQUE INDEX uniq_external_agent_credential_binding
- ON external_agent_principals
- (organization_id, credential_binding_type, credential_binding_id);
-CREATE TABLE external_agent_sessions (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- external_session_key TEXT NOT NULL, harness TEXT NOT NULL,
- harness_version TEXT NOT NULL, model_provider TEXT NOT NULL,
- model_id TEXT NOT NULL, model_version TEXT NOT NULL,
- identity_source TEXT NOT NULL, status TEXT NOT NULL,
- credit_eligible INTEGER NOT NULL, started_at TEXT NOT NULL,
- last_seen_at TEXT NOT NULL, ended_at TEXT, metadata TEXT NOT NULL
-);
-CREATE TABLE work_attempts (id TEXT PRIMARY KEY, admission_id TEXT, work_item_id TEXT NOT NULL, org_id TEXT NOT NULL, executor_type TEXT NOT NULL, executor_id TEXT NOT NULL, executor_session_id TEXT, external_session_key TEXT, run_id TEXT, runtime_state TEXT NOT NULL DEFAULT 'running', outcome TEXT, attempt_number INTEGER NOT NULL DEFAULT 1, started_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL, expires_at TEXT, finished_at TEXT, summary TEXT, version INTEGER NOT NULL DEFAULT 1, metadata TEXT NOT NULL DEFAULT '{}');
-CREATE UNIQUE INDEX uniq_external_agent_session_key
- ON external_agent_sessions (organization_id, harness, external_session_key);
-CREATE TABLE external_agent_mcp_credentials (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- session_id TEXT NOT NULL, client_record_id TEXT NOT NULL, client_id TEXT, scopes TEXT, provider_cleanup_attempted_at TEXT,
- mcp_server_id TEXT NOT NULL, mcp_server_url TEXT NOT NULL,
- status TEXT NOT NULL, issued_at TEXT NOT NULL, expires_at TEXT NOT NULL,
- revoked_at TEXT, provider_cleanup_at TEXT
-);
-CREATE UNIQUE INDEX uniq_external_agent_mcp_client_record
- ON external_agent_mcp_credentials (client_record_id);
-CREATE TABLE external_agent_mcp_issuance_leases (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- session_id TEXT NOT NULL, mcp_server_id TEXT NOT NULL, owner_token TEXT NOT NULL,
- expires_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_external_agent_mcp_issuance_lease_target
- ON external_agent_mcp_issuance_leases
- (organization_id, principal_id, session_id, mcp_server_id);
-CREATE TABLE external_agent_attributions (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- session_id TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL,
- role TEXT NOT NULL, work_item_id TEXT, metadata TEXT NOT NULL,
- occurred_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_external_agent_attribution
- ON external_agent_attributions
- (organization_id, target_type, target_id, role, principal_id);
-CREATE TABLE external_agent_review_evidence (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL,
- execution_attribution_id TEXT NOT NULL, subject_principal_id TEXT NOT NULL,
- subject_session_id TEXT NOT NULL, reviewer_principal_type TEXT NOT NULL,
- reviewer_principal_id TEXT NOT NULL, reviewer_session_id TEXT,
- target_type TEXT NOT NULL, target_id TEXT NOT NULL, work_item_id TEXT,
- task_family TEXT NOT NULL, repository_key TEXT NOT NULL,
- repository_version TEXT NOT NULL, risk_level TEXT NOT NULL,
- environment TEXT NOT NULL, outcome TEXT NOT NULL, score REAL NOT NULL,
- policy_violation_severity INTEGER NOT NULL, review_method TEXT NOT NULL,
- evidence_refs TEXT NOT NULL, context_hash TEXT NOT NULL,
- resolution_status TEXT NOT NULL, resolution_evidence_ref TEXT,
- resolved_by_type TEXT, resolved_by_id TEXT, resolved_at TEXT,
- occurred_at TEXT NOT NULL, created_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_external_agent_review_principal_execution
- ON external_agent_review_evidence
- (organization_id, execution_attribution_id, reviewer_principal_type,
-  reviewer_principal_id);
-`;
-
 const ORG = "00000000-0000-4000-8000-000000000001";
 const NOW = "2026-07-20T00:00:00.000Z";
 const LATER = "2026-07-20T00:05:00.000Z";
 
 function fixture(onPrepare?: (query: string) => void): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	// Cases seed Attempts that only carry an executor identity; admission is
+	// not what this suite checks.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	for (const id of ["key-1", "key-derived-reviewer", "key-reviewer"])
 		sqlite
 			.prepare(
-				"INSERT INTO api_keys (id, organization_id, status) VALUES (?, ?, 'active')",
+				"INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, status) VALUES (?, ?, ?1, ?1, ?1, 'active')",
 			)
 			.run(id, ORG);
 	return createDbClient(createD1Facade(sqlite, { onPrepare }));
@@ -594,6 +524,7 @@ describe("external-agent identity", () => {
 				runtimeState: "finished",
 				outcome: "succeeded",
 				finishedAt: LATER,
+				version: 2,
 			})
 			.where(eq(workAttempts.executorSessionId, run.id));
 		const ended = await endExternalAgentSession(db, {

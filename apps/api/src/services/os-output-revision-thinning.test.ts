@@ -8,6 +8,7 @@ import {
 	osOutputs,
 } from "@tedix/db/tenant-store/outputs-schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import {
@@ -26,20 +27,10 @@ const DAY = "2026-11-11";
 const now = new Date("2026-11-12T14:00:00.000Z");
 
 function createFixture(options: { failRead?: () => Error | null } = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("CREATE TABLE organizations (id TEXT PRIMARY KEY);");
-	// The tables that may point at a revision, with the columns the check reads.
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`
-		CREATE TABLE workspace_output_index (id TEXT PRIMARY KEY, revision INTEGER, revision_id TEXT, is_current INTEGER, organization_id TEXT, workspace_id TEXT, output_id TEXT, revision_created_by_kind TEXT, revision_created_by_id TEXT, revision_created_at TEXT, skill_run_id TEXT, note TEXT, content_bytes INTEGER, body_r2_key TEXT);
-		CREATE TABLE os_workspaces (id TEXT PRIMARY KEY, organization_id TEXT);
-		INSERT INTO os_workspaces VALUES ('ws-1', 'org-1');
-		CREATE TABLE workspace_activity (entity_id TEXT, revision INTEGER, change_record_id TEXT);
-		CREATE TABLE os_share_links (pinned_revision_id TEXT);
-		CREATE TABLE os_collaboration_proposals (base_revision_id TEXT, result_revision_id TEXT);
-		CREATE TABLE kernel_runtime_runs (output_revision_id TEXT);
-		CREATE TABLE os_review_batches (source_revision_id TEXT);
-		CREATE TABLE work_evidence (uri TEXT);
-		INSERT INTO organizations VALUES ('org-1');
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Example', 'example');
+		INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id) VALUES ('ws-1', 'org-1', 'Notes', 'user', 'u1');
 	`);
 	// The workspace store holding the file and its revisions.
 	const revisionSqlite = new DatabaseSync(":memory:");
@@ -141,7 +132,7 @@ function createFixture(options: { failRead?: () => Error | null } = {}) {
 			);
 		sqlite
 			.prepare(
-				"INSERT INTO workspace_output_index VALUES (?, ?, ?, 0, 'org-1', 'ws-1', ?, ?, ?, ?, ?, ?, 100, ?)",
+				"INSERT INTO workspace_output_index (id, revision, revision_id, is_current, organization_id, workspace_id, output_id, output_kind, title, status, output_created_by_kind, output_created_by_id, output_created_at, revision_created_by_kind, revision_created_by_id, revision_created_at, skill_run_id, note, content_bytes, body_r2_key, updated_at) VALUES (?1, ?2, ?3, 0, 'org-1', 'ws-1', ?4, 'document', 'Notes', 'active', 'user', 'u1', ?7, ?5, ?6, ?7, ?8, ?9, 100, ?10, ?7)",
 			)
 			.run(
 				`${row.outputId ?? "file"}:${number}`,
@@ -316,12 +307,13 @@ describe("thinning auto-save revisions", () => {
 		const f = fixture();
 		morning(f);
 		f.sqlite.exec(`
-			INSERT INTO workspace_activity VALUES ('file', 2, 'a1');
-			INSERT INTO os_share_links VALUES ('a2');
-			INSERT INTO os_collaboration_proposals VALUES ('a3', NULL);
-			INSERT INTO os_collaboration_proposals VALUES ('other', 'b1');
-			INSERT INTO kernel_runtime_runs VALUES ('b2');
-			INSERT INTO os_review_batches VALUES ('c1');
+			INSERT INTO workspace_activity (organization_id, workspace_id, seq, kind, entity_id, revision, actor_kind, actor_id, change_record_id, occurred_at, applied_at) VALUES ('org-1', 'ws-1', 1, 'output.saved', 'file', 2, 'user', 'u1', 'a1', '${DAY}', '${DAY}');
+			INSERT INTO os_share_links (id, organization_id, resource_type, resource_id, token_hash, created_by_kind, created_by_id, pinned_revision_id) VALUES ('share-a2', 'org-1', 'output', 'file', 'token-a2', 'user', 'u1', 'a2');
+			INSERT INTO os_collaboration_proposals (id, organization_id, workspace_id, document_type, document_id, base_revision_id, base_revision, source_kind, source_id, content, created_by_kind, created_by_id, result_revision_id) VALUES
+				('proposal-a3', 'org-1', 'ws-1', 'output', 'file', 'a3', 3, 'user', 'u1', '', 'user', 'u1', NULL),
+				('proposal-b1', 'org-1', 'ws-1', 'output', 'file', 'other', 1, 'user', 'u1', '', 'user', 'u1', 'b1');
+			INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, output_revision_id) VALUES ('run-b2', 'org-1', 'conversation', 'b2');
+			INSERT INTO os_review_batches (id, organization_id, share_link_id, source_output_id, source_revision_id, title, cards, access_envelope, created_by_id, created_at) VALUES ('batch-c1', 'org-1', 'share-a2', 'file', 'c1', 'Review', '[]', '{}', 'u1', '${DAY}');
 		`);
 		await f.arm("apply");
 		expect((await f.tick()).tick.revisions).toBe(0);
@@ -330,8 +322,9 @@ describe("thinning auto-save revisions", () => {
 		const g = fixture();
 		morning(g);
 		g.sqlite.exec(`
-			INSERT INTO work_evidence VALUES ('output://file/revisions/a1');
-			INSERT INTO work_evidence VALUES ('/os-exports/file/rev-3.pdf');
+			INSERT INTO work_evidence (id, work_item_id, org_id, claim_key, kind, uri, submitted_by_type, submitted_by_id, submitted_at) VALUES
+				('evidence-a1', 'work', 'org-1', 'proof', 'artifact', 'output://file/revisions/a1', 'user', 'u1', '${DAY}'),
+				('evidence-rev-3', 'work', 'org-1', 'proof', 'artifact', '/os-exports/file/rev-3.pdf', 'user', 'u1', '${DAY}');
 		`);
 		await g.arm("apply");
 		expect((await g.tick()).tick.revisions).toBe(4);
@@ -407,7 +400,9 @@ describe("workspace owner fences", () => {
 		const runtime: Pick<WorkspaceOutputRuntime, "outputQuery"> = {
 			outputQuery: (async (scope, query) => {
 				if (query.op === "thin") {
-					f.sqlite.exec("INSERT INTO os_share_links VALUES ('a1')");
+					f.sqlite.exec(
+						"INSERT INTO os_share_links (id, organization_id, resource_type, resource_id, token_hash, created_by_kind, created_by_id, pinned_revision_id) VALUES ('share-a1', 'org-1', 'output', 'file', 'token-a1', 'user', 'u1', 'a1')",
+					);
 					f.revisionSqlite.exec(
 						"UPDATE os_outputs SET current_revision_id = 'a2'",
 					);
