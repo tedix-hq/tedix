@@ -52,6 +52,7 @@ import {
 	ensureWorkflowRestartSubmissionAttempt,
 	ensureWorkflowSubmissionStarted,
 	hasWorkflowSubmissionAbortIntent,
+	settleLostWorkflowSubmission,
 	settleWorkflowSubmissionBeforeTerminal,
 } from "./workflow-submission";
 
@@ -148,28 +149,42 @@ export function runIsOlderThan(
 
 async function endRunWithLostEngine(
 	env: ReconcileEnv,
-	row: { runId: string; organizationId: string; executionEpoch: number },
+	row: {
+		runId: string;
+		organizationId: string;
+		executionEpoch: number;
+		status: string;
+	},
 ): Promise<boolean> {
-	const settled = await settleWorkflowSubmissionBeforeTerminal({
+	// The epoch's own terminal proof outlives the engine instance, so a run
+	// that finished before its instance expired ends with that outcome.
+	const epochOutcome = await getWorkflowExecutionEpochOutcome(
+		env.DB,
+		row.runId,
+		row.executionEpoch,
+	);
+	const status = epochOutcome?.outcome ?? "failed";
+	const error = status === "failed" ? LOST_ENGINE_ERROR : null;
+	const settled = await settleLostWorkflowSubmission({
 		db: env.DB,
 		runId: row.runId,
 		organizationId: row.organizationId,
 		executionEpoch: row.executionEpoch,
-		status: "failed",
-		error: LOST_ENGINE_ERROR,
+		status,
+		error,
 	});
 	if (!settled) return false;
 	const reconciled = await reconcileSkillRun(env.DB, row.runId, {
-		status: "failed",
-		error: LOST_ENGINE_ERROR,
+		status,
+		error,
 		expectedExecutionEpoch: row.executionEpoch,
 	});
 	if (reconciled)
 		logRunEvent("run.reconciled", {
 			runId: row.runId,
-			previousStatus: "running",
-			status: "failed",
-			error: LOST_ENGINE_ERROR,
+			previousStatus: row.status,
+			status,
+			error,
 		});
 	return Boolean(reconciled);
 }

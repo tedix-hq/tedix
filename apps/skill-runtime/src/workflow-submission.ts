@@ -203,3 +203,31 @@ export async function settleWorkflowSubmissionBeforeTerminal(args: {
 		workflowSubmissionOutcomeMatches(submission.status, terminalStatus)
 	);
 }
+
+/**
+ * Settle the submission of a run whose engine instance no longer exists.
+ * Nothing can settle it later, so a run without a submission row, or whose
+ * submission for this epoch is already closed with another outcome, may end.
+ */
+export async function settleLostWorkflowSubmission(args: {
+	db: D1Database;
+	runId: string;
+	organizationId: string;
+	executionEpoch: number;
+	status: TerminalWorkflowStatus;
+	error?: string | null;
+}): Promise<boolean> {
+	if (await settleWorkflowSubmissionBeforeTerminal(args)) return true;
+	const submission = await getSubmissionById(
+		skillRuntimeDb(args.db),
+		`sub:${args.runId}`,
+		args.organizationId,
+	);
+	if (!submission) return true;
+	return (
+		submissionEpochMatches(
+			submission.metadata?.workflowExecutionEpoch,
+			args.executionEpoch,
+		) && isTerminalSubmissionStatus(submission.status)
+	);
+}
