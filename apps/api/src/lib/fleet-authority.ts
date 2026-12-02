@@ -5,6 +5,8 @@ import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 export type FleetAuthorityMode = "disabled" | "co-located";
 
 export interface FleetAuthorityEnv extends CoreStoreEnv {
+	// Self-hosted installations can run tenant features with fleet billing and
+	// cross-installation jobs disabled.
 	TEDIX_FLEET_AUTHORITY_MODE?: string;
 }
 

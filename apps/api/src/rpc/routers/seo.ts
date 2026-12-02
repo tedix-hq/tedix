@@ -410,6 +410,8 @@ async function getDataForSeoCredential(
 	context: BaseContext,
 	organizationId: string,
 ): Promise<{ credential: string; mode: "managed" | "byok" }> {
+	// Self-hosted operators can disable managed SEO and use organization-owned
+	// DataForSEO keys.
 	if (
 		context.env.DATAFORSEO_MANAGED_ENABLED === "true" &&
 		context.env.DATAFORSEO_API_KEY

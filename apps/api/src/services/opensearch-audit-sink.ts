@@ -107,6 +107,8 @@ type Fetch = (
 export function openSearchAuditSinkConfig(
 	env: OpenSearchAuditSinkEnv,
 ): OpenSearchAuditSinkConfig {
+	// Keep export opt-in when a self-hosted integration wires this sink to an
+	// operator-owned OpenSearch cluster.
 	if (env.AUDIT_OPENSEARCH_ENABLED !== "true") return { enabled: false };
 	if (!env.AUDIT_OPENSEARCH_ENDPOINT || !env.AUDIT_OPENSEARCH_INDEX)
 		throw new Error("OpenSearch audit sink configuration is incomplete");

@@ -8,7 +8,11 @@ export interface BillingSettlementBindings {
 	TEDIX_RUNTIME_ENTITLEMENT_GRANTS?: string;
 }
 
-/** Explicit non-secret deployment policy. Missing or invalid mode fails closed. */
+/**
+ * Self-hosted installations can settle usage through their own billing system
+ * or disable settlement while still enforcing runtime entitlements.
+ * Missing or invalid mode fails closed.
+ */
 export function resolveBillingSettlementMode(
 	env: BillingSettlementBindings,
 ): BillingSettlementMode {
