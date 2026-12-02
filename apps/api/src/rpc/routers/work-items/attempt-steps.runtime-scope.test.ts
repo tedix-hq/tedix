@@ -18,9 +18,14 @@ import {
 } from "@tedix/db/schema/external-agent-identity";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
+import {
+	osApprovalPolicyRevisions,
+	osApprovalRules,
+} from "@tedix/db/schema/os-approval-rules";
 import { tedis } from "@tedix/db/schema/tedis";
 import {
 	workAdmissions,
+	workInteractionResponses,
 	workInteractions,
 } from "@tedix/db/schema/work-factory";
 import {
@@ -108,6 +113,8 @@ function fixture() {
 				externalAgentSessions,
 				externalAgentMcpCredentials,
 				organizationMembers,
+				osApprovalPolicyRevisions,
+				osApprovalRules,
 				tedis,
 				workEvents,
 				workAttemptSteps,
@@ -115,6 +122,7 @@ function fixture() {
 				dispatcherHealthReports,
 				workAdmissions,
 				workInteractions,
+				workInteractionResponses,
 			),
 	);
 	// What `start_agent_run` creates: the starting tedi owns and stewards the

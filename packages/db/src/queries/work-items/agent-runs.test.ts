@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { configureLogStore, createDbClient } from "../../client";
 import { createDbQueryClient } from "../../query-client";
 import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
@@ -42,7 +43,7 @@ async function fixture() {
 			workAdmissions,
 		),
 	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const db = createDbClient(createD1Facade(sqlite));
 	const run = (
 		id: string,
 		createdAt: string,
@@ -232,6 +233,61 @@ describe("listAgentRuns", () => {
 			},
 		});
 		expect(byId.get("lapsed")?.refusedStart).toBeNull();
+	});
+
+	it("shows the latest archived step only for the selected settled Attempt", async () => {
+		const db = await fixture();
+		const archive = new DatabaseSync(":memory:");
+		databases.push(archive);
+		archive.exec("PRAGMA foreign_keys=OFF");
+		archive.exec(schemaDdl(workAttemptSteps));
+		const binding = createD1Facade(archive);
+		configureLogStore(db, { LOGS_DB_1: binding });
+		const logs = createDbQueryClient(binding);
+		await logs.insert(workAttemptSteps).values([
+			{
+				id: "archive",
+				orgId: "org",
+				workItemId: "failed",
+				attemptId: "a-failed-2",
+				seq: 3,
+				at: 4,
+				kind: "message",
+				text: "archived",
+			},
+			{
+				id: "foreign",
+				orgId: "elsewhere",
+				workItemId: "failed",
+				attemptId: "a-failed-2",
+				seq: 4,
+				at: 5,
+				kind: "message",
+				text: "foreign",
+			},
+			{
+				id: "live",
+				orgId: "org",
+				workItemId: "running",
+				attemptId: "a-running",
+				seq: 8,
+				at: 9,
+				kind: "message",
+				text: "active",
+			},
+		]);
+		const runs = await listAgentRuns(db, {
+			orgId: "org",
+			stewardTediId: "tedi-a",
+			state: "all",
+			at: now,
+		});
+		expect(
+			runs.find(({ workItem }) => workItem.id === "failed")?.lastStep,
+		).toMatchObject({ seq: 3, text: "archived" });
+		expect(
+			runs.find(({ workItem }) => workItem.id === "running")?.lastStep,
+		).toMatchObject({ seq: 2, text: "step 2" });
 	});
 
 	it("filters by state and never crosses a tedi or an organization", async () => {

@@ -1,5 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
+import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { copySettledWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-archive";
+import { listWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-steps";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { tedis } from "@tedix/db/schema/tedis";
@@ -695,6 +697,115 @@ describe("run log and steering", () => {
 		expect(recovered.latestSeq).toBe(3);
 		expect(recovered.hasMore).toBe(true);
 		expect(recovered.steps.map((step) => step.seq)).toEqual([2, 3]);
+	});
+
+	it("keeps closed history and cursors identical across a paged copy and retry", async () => {
+		const { person, tedi, sqlite } = fixture();
+		const owner = person("owner-subject");
+		const archive = new DatabaseSync(":memory:");
+		databases.push(archive);
+		archive.exec("PRAGMA foreign_keys=OFF");
+		archive.exec(schemaDdl(workAttemptSteps));
+		const binding = createD1Facade(archive);
+		const logs = createDbClient(binding);
+		configureLogStore(owner.db, { LOGS_DB: binding });
+
+		const scope = { orgId: org, workItemId: work, attemptId: attempt };
+		await expect(
+			copySettledWorkAttemptSteps(owner.db, logs, scope),
+		).rejects.toMatchObject({ code: "NOT_READY" });
+		await expect(
+			call(appendAttemptStepsProcedure, tedi("runner"), {
+				id: work,
+				attemptId: attempt,
+				steps: [{ seq: 0, at: 1, kind: "started", text: "codex" }],
+			}),
+		).resolves.toMatchObject({ accepted: 1 });
+		expect(await logs.select().from(workAttemptSteps)).toEqual([]);
+		const insert = sqlite.prepare(
+			"INSERT INTO work_attempt_steps (id,org_id,work_item_id,attempt_id,seq,at,kind,text,choices) VALUES (?,?,?,?,?,?,?,?,?)",
+		);
+		for (let seq = 1; seq <= 101; seq++) {
+			insert.run(
+				`step-${seq}`,
+				org,
+				work,
+				attempt,
+				seq,
+				seq + 1,
+				seq === 100 ? "question" : "message",
+				`step ${seq}`,
+				seq === 100 ? '["Keep","Rotate"]' : null,
+			);
+		}
+		await settleWorkItemAttempt(owner.db, {
+			...scope,
+			executor: { type: "tedi", id: "runner" },
+			outcome: "cancelled",
+		});
+		const list = (
+			options: { afterSeq?: number; mode?: "snapshot"; limit?: number } = {},
+		) =>
+			call(listAttemptStepsProcedure, owner, {
+				id: work,
+				attemptId: attempt,
+				...options,
+			});
+		const readHistory = () =>
+			Promise.all([
+				list(),
+				list({ afterSeq: 98, limit: 2 }),
+				list({ mode: "snapshot", limit: 2 }),
+				list({ afterSeq: 500, limit: 2 }),
+			]);
+		const baseline = await readHistory();
+		const baselineRows = (await listWorkAttemptSteps(owner.db, scope)).steps;
+		expect(baseline[0]).toMatchObject({
+			live: false,
+			earliestSeq: 0,
+			latestSeq: 101,
+			hasMore: false,
+		});
+		expect(baseline[1]).toMatchObject({ latestSeq: 101, hasMore: true });
+		expect(baseline[3]).toMatchObject({ cursorReset: true });
+		expect(baseline[0]?.steps).toHaveLength(102);
+		const firstPage = await copySettledWorkAttemptSteps(owner.db, logs, scope);
+		expect(firstPage).toEqual({ verifiedRows: 100, nextAfterSeq: 99 });
+		await expect(
+			copySettledWorkAttemptSteps(owner.db, logs, scope),
+		).resolves.toEqual(firstPage);
+		await expect(
+			copySettledWorkAttemptSteps(owner.db, logs, { ...scope, afterSeq: 99 }),
+		).resolves.toEqual({ verifiedRows: 2, nextAfterSeq: null });
+		expect(await readHistory()).toEqual(baseline);
+		expect(await owner.db.select().from(workAttemptSteps)).toHaveLength(102);
+		expect(baseline[0]?.steps[100]?.choices).toEqual(["Keep", "Rotate"]);
+
+		// Remove part of the fixture's core history to exercise archive-only
+		// rows and overlap in the same page. Production copy keeps all rows.
+		sqlite.exec("DELETE FROM work_attempt_steps WHERE seq % 2 = 0");
+		expect(await readHistory()).toEqual(baseline);
+		expect((await listWorkAttemptSteps(owner.db, scope)).steps).toEqual(
+			baselineRows,
+		);
+		await expect(
+			call(listAttemptStepsProcedure, person("outsider-subject", otherOrg), {
+				id: work,
+				attemptId: attempt,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			copySettledWorkAttemptSteps(owner.db, logs, {
+				...scope,
+				orgId: otherOrg,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		archive.exec(
+			"UPDATE work_attempt_steps SET text = 'divergent' WHERE seq = 101",
+		);
+		await expect(
+			copySettledWorkAttemptSteps(owner.db, logs, { ...scope, afterSeq: 100 }),
+		).rejects.toThrow("differ from the core page");
 	});
 
 	it("keeps another organization out of the log and the controls", async () => {

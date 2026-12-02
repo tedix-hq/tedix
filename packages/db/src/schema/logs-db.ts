@@ -37,6 +37,8 @@
  *   only after no main call cost references the execution or gateway log.
  * - `site_reconciliation_runs`: past 7 days, retaining each organization's
  *   newest run and every run with findings. Reservations stay in main.
+ * - `work_attempt_steps`: verified copies for explicitly selected, settled
+ *   Attempts. The pilot keeps source rows in core.
  *
  * Readers merge both stores through `getLogStores()` in `client.ts`. The
  * checked-in DDL under `packages/db/logs-db/migrations` is derived from this
@@ -63,6 +65,7 @@ import { siteReconciliationRuns } from "./site-reconciliation";
 import { tediCallCosts, tediUsageEvents } from "./tedis";
 import { widgetEvents } from "./analytics";
 import { workflowRunLedger } from "./workflow-runs";
+import { workAttemptSteps } from "./work-items";
 
 /**
  * Logs-local directory, never part of the main migration chain. Apply the logs
@@ -110,26 +113,32 @@ export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	providerExecutionAttempts,
 	billingUsageQuarantines,
 	siteReconciliationRuns,
+	workAttemptSteps,
 	logPartition,
 	logDeletionFences,
 	logDeletedSkillRuns,
 ];
 
-export const LOGS_ORGANIZATION_TABLES = LOGS_DB_TABLES.filter(
-	(table) =>
-		getColumns(table).organizationId &&
-		table !== logDeletionFences &&
-		table !== logDeletedSkillRuns,
-);
+export const LOGS_ORGANIZATION_TABLES = LOGS_DB_TABLES.flatMap((table) => {
+	if (table === logDeletionFences || table === logDeletedSkillRuns) return [];
+	const column =
+		table === workAttemptSteps
+			? workAttemptSteps.orgId
+			: getColumns(table).organizationId;
+	return column ? [{ table, column }] : [];
+});
 
 /** Local triggers serialize append/backfill and deletion on each partition's primary. */
 export function logDeletionFenceTriggers(): string[] {
-	return [...LOGS_ORGANIZATION_TABLES, skillRunArtifacts].flatMap((table) => {
+	return [
+		...LOGS_ORGANIZATION_TABLES,
+		{ table: skillRunArtifacts, column: skillRunArtifacts.runId },
+	].flatMap(({ table, column }) => {
 		const name = getTableName(table);
 		const predicate =
 			table === skillRunArtifacts
 				? "EXISTS (SELECT 1 FROM log_deleted_skill_runs WHERE run_id = NEW.run_id)"
-				: "EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.organization_id)";
+				: `EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.${column.name})`;
 		return ["INSERT", "UPDATE"].map(
 			(operation) =>
 				`CREATE TRIGGER "${name}_organization_purge_${operation.toLowerCase()}" BEFORE ${operation} ON "${name}" WHEN ${predicate} BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;`,
@@ -142,6 +151,10 @@ export const LOGS_DB_INDEXES: readonly {
 	table: string;
 	ddl: string;
 }[] = [
+	{
+		table: "work_attempt_steps",
+		ddl: `CREATE INDEX "idx_work_attempt_steps_org" ON "work_attempt_steps" ("org_id");`,
+	},
 	{
 		table: "audit_events",
 		ddl: `CREATE INDEX "idx_audit_events_trace_timestamp" ON "audit_events" (json_extract("metadata", '$.traceId'), "timestamp");`,

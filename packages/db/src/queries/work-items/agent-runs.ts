@@ -7,6 +7,7 @@
 
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { getLogStores } from "../../client";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -27,6 +28,7 @@ import {
 	workAttempts as d1WorkAttempts,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
+import { isWorkAttemptHistorySettled } from "./attempt-step-archive";
 import { isWorkAttemptLive } from "./attempt-steps";
 
 /** `metadata.source` of a Work Item that `start_agent_run` created. */
@@ -135,7 +137,6 @@ export async function listAgentRuns(
 	).toISOString();
 	const workItems = coreTable(db, d1WorkItems);
 	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workAttemptSteps = coreTable(db, d1WorkAttemptSteps);
 	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const workAdmissions = coreTable(db, d1WorkAdmissions);
 	const candidates: AgentRunWorkItem[] = await db
@@ -230,30 +231,52 @@ export async function listAgentRuns(
 	const lastSteps = new Map<string, AgentRunRow["lastStep"]>();
 	const messages = new Map<string, WorkAttemptMessageRow[]>();
 	if (attemptIds.length > 0) {
-		const [first, ...rest] = attemptIds.map((attemptId) =>
-			db
-				.select({
-					stepAttemptId: workAttemptSteps.attemptId,
-					seq: workAttemptSteps.seq,
-					at: workAttemptSteps.at,
-					kind: workAttemptSteps.kind,
-					text: workAttemptSteps.text,
-				})
-				.from(workAttemptSteps)
-				.where(
-					and(
-						eq(workAttemptSteps.attemptId, attemptId),
-						eq(workAttemptSteps.orgId, params.orgId),
+		const readLastSteps = (store: DbQueryClient, targets: typeof selected) => {
+			const workAttemptSteps = coreTable(store, d1WorkAttemptSteps);
+			const [first, ...rest] = targets.flatMap(({ attempt, workItem }) =>
+				attempt
+					? [
+							store
+								.select({
+									stepAttemptId: workAttemptSteps.attemptId,
+									seq: workAttemptSteps.seq,
+									at: workAttemptSteps.at,
+									kind: workAttemptSteps.kind,
+									text: workAttemptSteps.text,
+								})
+								.from(workAttemptSteps)
+								.where(
+									and(
+										eq(workAttemptSteps.attemptId, attempt.id),
+										eq(workAttemptSteps.workItemId, workItem.id),
+										eq(workAttemptSteps.orgId, params.orgId),
+									),
+								)
+								.orderBy(desc(workAttemptSteps.seq))
+								.limit(1),
+						]
+					: [],
+			);
+			return first ? store.batch([first, ...rest]) : [];
+		};
+		const coreSteps = await readLastSteps(db, selected);
+		const settled = selected.filter(
+			({ attempt }) => attempt && isWorkAttemptHistorySettled(attempt),
+		);
+		const archived = settled.length
+			? await Promise.all(
+					(getLogStores(db)?.partitions ?? []).map(({ db: partition }) =>
+						readLastSteps(partition, settled),
 					),
 				)
-				.orderBy(desc(workAttemptSteps.seq))
-				.limit(1),
-		);
-		for (const [row] of await db.batch([first!, ...rest]))
-			if (row) {
-				const { stepAttemptId, ...step } = row;
+			: [];
+		for (const [row] of [coreSteps, ...archived].flat()) {
+			if (!row) continue;
+			const { stepAttemptId, ...step } = row;
+			const current = lastSteps.get(stepAttemptId);
+			if (!current || step.seq > current.seq)
 				lastSteps.set(stepAttemptId, step);
-			}
+		}
 		const waiting = await db
 			.select()
 			.from(workAttemptMessages)

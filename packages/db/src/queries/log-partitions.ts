@@ -6,7 +6,7 @@ import {
 	logDeletedSkillRuns,
 } from "../schema/logs-db";
 import { skillRunArtifacts } from "../schema/cognitive";
-import { eq, getColumns, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 
 export async function fenceOrganizationLogPartition(
@@ -34,8 +34,7 @@ export async function deleteOrganizationLogPartition(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	for (const table of LOGS_ORGANIZATION_TABLES) {
-		const column = getColumns(table).organizationId!;
+	for (const { table, column } of LOGS_ORGANIZATION_TABLES) {
 		for (;;) {
 			const rowid = sql<number>`rowid`;
 			const result = await db

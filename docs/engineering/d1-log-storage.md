@@ -101,6 +101,37 @@ Until then, `work_events` has no logs move policy. This closes the proposed
 implementation on correctness and evidence grounds; it does not establish
 that the table is small or that a future safe move has no value.
 
+## Settled Work Attempt steps pilot
+
+The pilot copies steps for one explicitly selected, settled Attempt at a time.
+Core continues to own the Attempt, its messages, and every new step. There is
+no scheduled retention policy for this class.
+
+1. Confirm the Wave 2P receipts and current writer headroom. The Database
+   owner identifies the pilot organization, Work Item, settled Attempt, and
+   active writer. Capture the recovery point and application build.
+2. Apply logs migration `0024_work_attempt_steps.sql` through the authorized
+   migration path on the writer and every numbered logs binding used by the
+   API. Verify the table, organization purge fences, and indexed query plans
+   on production D1 before deploying the merged readers. Keep any partition
+   holding copied steps bound for reads, including after rotation.
+3. Use `copySettledWorkAttemptSteps(core, logs, scope)` from the database
+   package in the approved operator harness. Pass the selected organization,
+   Work Item and Attempt IDs as `orgId`, `workItemId`, and `attemptId`. Start
+   with no `afterSeq`; advance it only to a successful `nextAfterSeq`, and
+   stop at null. A retry of the same page verifies existing copies. Stop on
+   a mismatch and retain the original core history.
+4. Record the migration and deployed build separately from the pilot. Compare
+   the tenant-scoped history before copying, after copying, and after replaying
+   a page. Check step IDs and contents, earliest and latest sequence, and
+   incremental, snapshot and cursor reset responses. Exercise one active
+   append and a read from another organization. Record the receipts on the
+   Work Item without publishing step text.
+5. Any source retirement requires a separate Database-owner authorization,
+   demonstrated read parity, and a tested restore. The pilot has no source
+   deletion path. Before approving retirement, verify that the restore
+   reproduces original IDs, sequences and history after a partition outage.
+
 ## Reads
 
 Readers that can see moved rows run the same statement against both stores

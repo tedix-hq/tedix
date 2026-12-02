@@ -67,6 +67,9 @@ function fixture() {
 	logs.exec(
 		"INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, timestamp) VALUES ('owned', 'purge-org', 'actor', 'user', 'test', 'test', 1), ('other', 'other-org', 'actor', 'user', 'test', 'test', 1)",
 	);
+	logs.exec(
+		"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('owned-step', 'purge-org', 'owned-work', 'owned-attempt', 0, 1, 'message', 'test'), ('other-step', 'other-org', 'other-work', 'other-attempt', 0, 1, 'message', 'test')",
+	);
 	const DB = createD1Facade(platform);
 	const db = createDbSession(DB, null, "first-primary").db;
 	configureLogStore(db, { LOGS_DB: createD1Facade(logs) });
@@ -199,6 +202,14 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	expect(f.logs.prepare("SELECT id FROM skill_run_artifacts").all()).toEqual([
 		{ id: "other-artifact" },
 	]);
+	expect(f.logs.prepare("SELECT id FROM work_attempt_steps").all()).toEqual([
+		{ id: "other-step" },
+	]);
+	expect(() =>
+		f.logs.exec(
+			"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('late-step', 'purge-org', 'owned-work', 'owned-attempt', 0, 1, 'message', 'test')",
+		),
+	).toThrow("purged");
 	await expect(
 		withOrganizationStorageWrite(
 			f.db,

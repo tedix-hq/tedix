@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { getLogStores } from "../../client";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, booleanValue, coreStore } from "../../core-store/dialect";
@@ -17,6 +18,11 @@ import {
 	workAttempts as d1WorkAttempts,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
+import { mergeLogStoreRows } from "../../utils/log-store";
+import {
+	isWorkAttemptHistorySettled,
+	workAttemptStepQueries,
+} from "./attempt-step-archive";
 import { getAuthoritativeWorkItemAttempt } from "./attempts";
 import {
 	ACTIVE_ATTEMPT_STATES,
@@ -332,7 +338,6 @@ export async function listWorkAttemptSteps(
 ): Promise<ListWorkAttemptStepsResult> {
 	const at = params.at ?? new Date().toISOString();
 	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
-	const workAttemptSteps = coreTable(db, d1WorkAttemptSteps);
 	const attempt = await findWorkAttemptForSteps(db, params);
 	if (!attempt) {
 		if (params.attemptId)
@@ -367,32 +372,10 @@ export async function listWorkAttemptSteps(
 	}
 	const limit = Math.min(Math.max(1, Math.trunc(params.limit ?? 200)), 500);
 	const requestedSnapshot = params.mode === "snapshot";
-	const stepScope = and(
-		eq(workAttemptSteps.workItemId, params.workItemId),
-		eq(workAttemptSteps.attemptId, attempt.id),
-		eq(workAttemptSteps.orgId, params.orgId),
-	);
-	const [rawSteps, messages, [bounds]] = await db.batch([
-		requestedSnapshot
-			? db
-					.select()
-					.from(workAttemptSteps)
-					.where(stepScope)
-					.orderBy(desc(workAttemptSteps.seq))
-					.limit(limit)
-			: db
-					.select()
-					.from(workAttemptSteps)
-					.where(
-						and(
-							stepScope,
-							params.afterSeq === undefined
-								? undefined
-								: gt(workAttemptSteps.seq, params.afterSeq),
-						),
-					)
-					.orderBy(asc(workAttemptSteps.seq))
-					.limit(limit),
+	const scope = { ...params, attemptId: attempt.id };
+	const coreSteps = workAttemptStepQueries(db, scope);
+	const [rawSteps, messages, coreBounds] = await db.batch([
+		coreSteps.page(limit, requestedSnapshot, params.afterSeq),
 		db
 			.select()
 			.from(workAttemptMessages)
@@ -405,26 +388,39 @@ export async function listWorkAttemptSteps(
 			)
 			.orderBy(asc(workAttemptMessages.createdAt), asc(workAttemptMessages.id))
 			.limit(MESSAGE_LIST_LIMIT),
-		db
-			.select({
-				earliestSeq: sql<number | null>`min(${workAttemptSteps.seq})`.as(
-					"earliest_seq",
-				),
-				latestSeq: sql<number | null>`max(${workAttemptSteps.seq})`.as(
-					"latest_seq",
-				),
-			})
-			.from(workAttemptSteps)
-			.where(stepScope),
+		coreSteps.bounds(),
 	]);
-	const earliestSeq =
-		bounds?.earliestSeq !== null && bounds?.earliestSeq !== undefined
-			? Number(bounds.earliestSeq)
-			: null;
-	const latestSeq =
-		bounds?.latestSeq !== null && bounds?.latestSeq !== undefined
-			? Number(bounds.latestSeq)
-			: null;
+	const partitions = isWorkAttemptHistorySettled(attempt)
+		? (getLogStores(db)?.partitions ?? [])
+		: [];
+	const archiveSteps = partitions.map(({ db: partition }) => ({
+		partition,
+		queries: workAttemptStepQueries(partition, scope),
+	}));
+	const archived = await Promise.all(
+		archiveSteps.map(({ partition, queries }) =>
+			partition.batch([
+				queries.page(limit, requestedSnapshot, params.afterSeq),
+				queries.bounds(),
+			]),
+		),
+	);
+	const bounds = [coreBounds, ...archived.map(([, bounds]) => bounds)].flat();
+	const earliest = bounds.flatMap((row) =>
+		row.earliestSeq == null ? [] : [Number(row.earliestSeq)],
+	);
+	const latest = bounds.flatMap((row) =>
+		row.latestSeq == null ? [] : [Number(row.latestSeq)],
+	);
+	const earliestSeq = earliest.length ? Math.min(...earliest) : null;
+	const latestSeq = latest.length ? Math.max(...latest) : null;
+	const merged = mergeLogStoreRows(
+		[rawSteps, ...archived.map(([rows]) => rows)],
+		{
+			compare: (a, b) => (requestedSnapshot ? b.seq - a.seq : a.seq - b.seq),
+			limit,
+		},
+	);
 	const invalidCursor =
 		!requestedSnapshot &&
 		params.afterSeq !== undefined &&
@@ -432,23 +428,24 @@ export async function listWorkAttemptSteps(
 	let steps: WorkAttemptStepRow[];
 	let replayMode: "incremental" | "snapshot";
 	if (requestedSnapshot) {
-		steps = [...rawSteps].reverse();
+		steps = merged.reverse();
 		replayMode = "snapshot";
 	} else if (invalidCursor) {
 		replayMode = "snapshot";
 		if (latestSeq === null) {
 			steps = [];
 		} else {
-			const tail = await db
-				.select()
-				.from(workAttemptSteps)
-				.where(stepScope)
-				.orderBy(desc(workAttemptSteps.seq))
-				.limit(limit);
-			steps = tail.reverse();
+			const tail = await coreSteps.page(limit, true);
+			const archivedTails = await Promise.all(
+				archiveSteps.map(({ queries }) => queries.page(limit, true)),
+			);
+			steps = mergeLogStoreRows([tail, ...archivedTails], {
+				compare: (a, b) => b.seq - a.seq,
+				limit,
+			}).reverse();
 		}
 	} else {
-		steps = rawSteps;
+		steps = merged;
 		replayMode = "incremental";
 	}
 	const hasMore =
