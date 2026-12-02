@@ -34,6 +34,7 @@ import type {
 	HarnessVersionRow,
 	TraceBundleRow,
 } from "@tedix/db/schema/harness-versions";
+import { readHarnessEvalResultBody } from "./harness-eval-archive";
 import { readTraceBundleBody } from "./trace-bundle-archive";
 
 function jsonObject(
@@ -75,8 +76,13 @@ export function harnessSubjectVersionRowToContract(
 export function harnessEvalResultRowToContract(
 	row: HarnessEvalResultRow,
 ): HarnessEvalResult {
+	const {
+		archiveBodySha256: _digest,
+		archiveBodyBytes: _bytes,
+		...result
+	} = row;
 	return {
-		...row,
+		...result,
 		orgId: row.orgId ?? undefined,
 		gates: row.gates ?? {},
 		metadata: jsonObject(row.metadata, "harness_eval_results.metadata"),
@@ -195,11 +201,15 @@ export async function listHarnessSubjectTraceBundles(
 }
 
 export async function listEvalResults(
+	bucket: R2Bucket,
 	...args: Parameters<typeof listEvalResultRows>
 ) {
-	return (await listEvalResultRows(...args)).map(
-		harnessEvalResultRowToContract,
-	);
+	const results: HarnessEvalResult[] = [];
+	for (const row of await listEvalResultRows(...args)) {
+		const { gates, metadata } = await readHarnessEvalResultBody(bucket, row);
+		results.push(harnessEvalResultRowToContract({ ...row, gates, metadata }));
+	}
+	return results;
 }
 
 export async function listEvalRuns(

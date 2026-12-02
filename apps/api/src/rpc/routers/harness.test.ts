@@ -653,4 +653,179 @@ describe("harness RPC ownership effects", () => {
 			archive_body_sha256: null,
 		});
 	});
+
+	test("archives harness eval result bodies in R2 while preserving provenance, subject trace refs, and replay", async () => {
+		const { userContext, sqlite } = routeFixture();
+		const previousDb = env.DB;
+		Object.assign(env, { DB: createD1Facade(sqlite) });
+		onTestFinished(() => {
+			Object.assign(env, { DB: previousDb });
+			sqlite.close();
+		});
+
+		const objects = new Map<string, Uint8Array<ArrayBuffer>>();
+		const get = vi.fn(async (key: string) => {
+			const body = objects.get(key);
+			return body
+				? {
+						size: body.byteLength,
+						arrayBuffer: async () => body.slice().buffer,
+					}
+				: null;
+		});
+		const put = vi.fn(async (key: string, body: Uint8Array<ArrayBuffer>) => {
+			objects.set(key, body.slice());
+		});
+		userContext.env.TEDI_R2_BUCKET = { put, get } as unknown as R2Bucket;
+		const owner = createRouterClient(harnessContractRouter, {
+			context: userContext,
+		});
+		const foreign = createRouterClient(harnessContractRouter, {
+			context: { ...userContext, organizationId: "org-other" },
+		});
+		const operator = createRouterClient(harnessContractRouter, {
+			context: {
+				...userContext,
+				authType: "apikey",
+				user: undefined,
+				apiKey: {
+					id: "archive-operator",
+					name: "Archive operator",
+					organizationId: "org-target",
+					scopes: ["platform:admin"],
+				},
+			},
+		});
+		const scope = {
+			resultId: "eval-archive-fixture",
+			tediId: "tedi-target",
+			organizationId: "org-target",
+		};
+		const fixture = {
+			id: scope.resultId,
+			tediId: scope.tediId,
+			harnessVersionId: "hv-target",
+			score: 0.94,
+			gates: { grounding: true, safety: true, tool_hygiene: false },
+			passed: true,
+			lane: "validation",
+			taskSetId: "ts-core-v2",
+			createdAt: "2026-09-22T00:00:00.000Z",
+			metadata: {
+				runId: "fixture-run",
+				traceBundleId: "terminal-fixture",
+				subjectKind: "tedi",
+				subjectId: "tedi-target",
+				note: "Résumé\n東京",
+				excerpt: ["☺", null],
+			},
+		};
+		const selectPointer = sqlite.prepare(
+			"SELECT archive_body_sha256 FROM harness_eval_results WHERE id = ?",
+		);
+		await owner.recordEvalResult(fixture);
+
+		await expect(owner.archiveEvalResultBody(scope)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			operator.archiveEvalResultBody({
+				...scope,
+				organizationId: "org-other",
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(get).not.toHaveBeenCalled();
+
+		put.mockImplementationOnce(async (key, body) => {
+			const corrupt = body.slice();
+			corrupt[0] ^= 1;
+			objects.set(key, corrupt);
+		});
+		await expect(operator.archiveEvalResultBody(scope)).rejects.toThrow(
+			"digest mismatch",
+		);
+		expect(selectPointer.get(scope.resultId)).toEqual({
+			archive_body_sha256: null,
+		});
+		objects.clear();
+
+		const expectedBytes = new TextEncoder().encode(
+			JSON.stringify({
+				gates: fixture.gates,
+				harnessVersionId: fixture.harnessVersionId,
+				metadata: {
+					excerpt: fixture.metadata.excerpt,
+					note: fixture.metadata.note,
+					runId: fixture.metadata.runId,
+					subjectId: fixture.metadata.subjectId,
+					subjectKind: fixture.metadata.subjectKind,
+					traceBundleId: fixture.metadata.traceBundleId,
+				},
+				resultId: scope.resultId,
+				tediId: scope.tediId,
+			}),
+		);
+		const sha256 = await sha256Hex(expectedBytes);
+		const key = `harness-eval-results/v1/org-target/tedi-target/${sha256}.json`;
+		const receipt = await operator.archiveEvalResultBody(scope);
+		expect(receipt).toEqual({
+			resultId: scope.resultId,
+			sha256,
+			bytes: expectedBytes.byteLength,
+		});
+		expect(objects.get(key)).toEqual(expectedBytes);
+		expect(selectPointer.get(scope.resultId)).toEqual({
+			archive_body_sha256: sha256,
+		});
+
+		get.mockClear();
+		await expect(foreign.listEvalResults(scope)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			foreign.listEvalResults({ ...scope, tediId: "tedi-other" }),
+		).resolves.toEqual({ results: [] });
+		expect(get).not.toHaveBeenCalled();
+
+		const { results } = await owner.listEvalResults(scope);
+		expect(get).toHaveBeenCalledExactlyOnceWith(key);
+		expect(results).toHaveLength(1);
+		expect(results[0]).toMatchObject({
+			...fixture,
+			orgId: "org-target",
+		});
+		expect("archiveBodySha256" in results[0]!).toBe(false);
+		expect("archiveBodyBytes" in results[0]!).toBe(false);
+
+		get.mockClear();
+		const summary = await owner.getEvalSummaryForVersion({
+			tediId: scope.tediId,
+			harnessVersionId: fixture.harnessVersionId,
+		});
+		expect(summary.summary).toMatchObject({
+			harnessVersionId: fixture.harnessVersionId,
+			total: 1,
+			passedCount: 1,
+			failedCount: 0,
+			latestScore: 0.94,
+			latestPassByLane: { validation: true },
+		});
+		expect(get).not.toHaveBeenCalled();
+
+		// Idempotent replay preserves the archive pointer and re-archive does not re-put.
+		await owner.recordEvalResult(fixture);
+		expect(selectPointer.get(scope.resultId)).toEqual({
+			archive_body_sha256: sha256,
+		});
+		await expect(operator.archiveEvalResultBody(scope)).resolves.toEqual(
+			receipt,
+		);
+		expect(put).toHaveBeenCalledTimes(2);
+
+		// Missing archived R2 object fails closed instead of reading inline DB columns.
+		objects.delete(key);
+		await expect(owner.listEvalResults(scope)).rejects.toThrow(
+			"archive object is missing",
+		);
+	});
 });

@@ -159,8 +159,15 @@ export const RecordEvalResultInputSchema = HarnessEvalResultSchema;
 
 export const ListEvalResultsInputSchema = z.object({
 	tediId: z.string(),
+	resultId: z.string().optional(),
 	harnessVersionId: z.string().optional(),
 	limit: z.number().int().min(1).max(200).optional(),
+});
+
+const ArchiveEvalResultBodyInputSchema = z.object({
+	organizationId: z.string().min(1),
+	tediId: z.string().min(1),
+	resultId: z.string().min(1),
 });
 
 export const GetEvalSummaryInputSchema = z.object({
@@ -301,7 +308,7 @@ export const harnessContract = {
 				summary: "List harness eval results for a tedi",
 				description:
 					"Returns eval results for one tedi, optionally filtered by " +
-					"harnessVersionId, newest first.",
+					"resultId or harnessVersionId, newest first.",
 			})
 			.input(ListEvalResultsInputSchema)
 			.output(z.object({ results: z.array(HarnessEvalResultSchema) })),
@@ -354,6 +361,23 @@ export const harnessContract = {
 	}),
 
 	...harnessOc.router({
+		archiveEvalResultBody: oc
+			.route({
+				method: "POST",
+				path: "/platform/harness/eval-result-bodies",
+				summary: "Archive one tedi harness eval result body",
+				description:
+					"Platform operators can verify and index an R2 copy for one original eval result ID.",
+			})
+			.input(ArchiveEvalResultBodyInputSchema)
+			.output(
+				z.object({
+					resultId: z.string(),
+					sha256: z.string(),
+					bytes: z.number().int().positive(),
+				}),
+			),
+
 		archiveTraceBundleBody: oc
 			.route({
 				method: "POST",

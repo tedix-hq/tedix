@@ -71,4 +71,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261203170110_capability_slug_matching",
 	"20261203172007_work_cost_alerts",
 	"20261203172221_automatic_work_cost_envelope",
+	"20261204095812_harness-eval-result-archive-index",
 ];

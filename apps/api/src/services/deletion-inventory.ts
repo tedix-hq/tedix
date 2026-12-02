@@ -23,6 +23,10 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { BaseContext } from "../rpc/orpc";
 import {
+	harnessEvalResultArchivePrefix,
+	tediHarnessEvalResultArchivePrefix,
+} from "./harness-eval-archive";
+import {
 	tediTraceBundleArchivePrefix,
 	traceBundleArchivePrefix,
 } from "./trace-bundle-archive";
@@ -148,6 +152,12 @@ function tediStorage(tedis: readonly TediOwner[]): SourceContents {
 			binding: "TEDI_R2_BUCKET",
 			tediId,
 			prefix: tediTraceBundleArchivePrefix(tedi.organizationId, tediId),
+		});
+		targets.push({
+			kind: "r2-prefix",
+			binding: "TEDI_R2_BUCKET",
+			tediId,
+			prefix: tediHarnessEvalResultArchivePrefix(tedi.organizationId, tediId),
 		});
 	}
 	return { targets, unresolved };
@@ -348,6 +358,11 @@ export function inventoryOwnerDeletion(
 					kind: "r2-prefix",
 					binding: "TEDI_R2_BUCKET",
 					prefix: traceBundleArchivePrefix(organizationId),
+				},
+				{
+					kind: "r2-prefix",
+					binding: "TEDI_R2_BUCKET",
+					prefix: harnessEvalResultArchivePrefix(organizationId),
 				},
 				...[
 					`os-output-revisions/v1/${organizationId}/`,

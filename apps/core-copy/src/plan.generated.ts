@@ -4364,6 +4364,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"lane": "value",
 			"task_set_id": "value",
 			"metadata": "json",
+			"archive_body_sha256": "value",
+			"archive_body_bytes": "value",
 			"created_at": "value"
 		}
 	},

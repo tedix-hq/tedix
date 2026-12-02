@@ -6,8 +6,10 @@ import type {
 	HarnessSubjectEvalRun,
 } from "@tedix/api-contract/schemas/harness-version";
 import { DEFAULT_EVAL_LANE } from "@tedix/api-contract/schemas/harness-version";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, getColumns, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import type { DbQueryClient } from "../../query-client";
 import {
 	type HarnessEvalResultRow,
 	type HarnessEvalRunRow,
@@ -71,36 +73,119 @@ export function summarizeEvalResults(
 }
 
 export interface ListEvalResultsOptions {
+	organizationId: string;
+	resultId?: string;
 	harnessVersionId?: string;
 	tediId?: string;
 	limit?: number;
 }
 
 /**
- * Eval results filtered by harness version and/or tedi, newest first. At least
- * one of `harnessVersionId` / `tediId` SHOULD be supplied; with neither, this
- * returns the most recent results across all tedis (bounded by `limit`).
+ * Eval results filtered by organization, result ID, harness version, and/or
+ * tedi, newest first. Archived rows suppress inline body columns so callers
+ * must resolve them from the verified R2 object.
  */
 export async function listEvalResults(
-	db: DbClient,
+	db: DbQueryClient,
 	options: ListEvalResultsOptions,
 ): Promise<HarnessEvalResultRow[]> {
-	const conditions = [];
+	const table = coreTable(db, harnessEvalResults);
+	const conditions = [
+		or(eq(table.orgId, options.organizationId), isNull(table.orgId)),
+	];
+	if (options.resultId !== undefined) {
+		conditions.push(eq(table.id, options.resultId));
+	}
 	if (options.harnessVersionId) {
-		conditions.push(
-			eq(harnessEvalResults.harnessVersionId, options.harnessVersionId),
-		);
+		conditions.push(eq(table.harnessVersionId, options.harnessVersionId));
 	}
 	if (options.tediId) {
-		conditions.push(eq(harnessEvalResults.tediId, options.tediId));
+		conditions.push(eq(table.tediId, options.tediId));
 	}
-	const base = db.select().from(harnessEvalResults);
-	const filtered =
-		conditions.length > 0 ? base.where(and(...conditions)) : base;
-	const rows = await filtered
-		.orderBy(desc(harnessEvalResults.createdAt))
+	const rows = await db
+		.select({
+			...getColumns(table),
+			gates:
+				sql`case when ${table.archiveBodySha256} is null then ${table.gates} end`
+					.mapWith(table.gates)
+					.as("gates"),
+			metadata:
+				sql`case when ${table.archiveBodySha256} is null then ${table.metadata} end`
+					.mapWith(table.metadata)
+					.as("metadata"),
+		})
+		.from(table)
+		.where(and(...conditions))
+		.orderBy(desc(table.createdAt))
 		.limit(options.limit ?? 50);
 	return rows;
+}
+
+type EvalResultArchiveScope = {
+	organizationId: string;
+	tediId: string;
+	resultId: string;
+};
+
+function evalResultArchiveScope(
+	table: typeof harnessEvalResults,
+	scope: EvalResultArchiveScope,
+) {
+	return and(
+		eq(table.id, scope.resultId),
+		eq(table.tediId, scope.tediId),
+		eq(table.orgId, scope.organizationId),
+	);
+}
+
+// Use the database's own text representation for the compare-and-set. SQLite
+// stores JSON as text, while core Postgres stores it as jsonb.
+function archiveGatesText(table: typeof harnessEvalResults) {
+	return sql<string | null>`cast(${table.gates} as text)`;
+}
+
+function archiveMetadataText(table: typeof harnessEvalResults) {
+	return sql<string | null>`cast(${table.metadata} as text)`;
+}
+
+export async function getEvalResultForArchive(
+	db: DbQueryClient,
+	scope: EvalResultArchiveScope,
+) {
+	const table = coreTable(db, harnessEvalResults);
+	return (
+		await db
+			.select({
+				harnessVersionId: table.harnessVersionId,
+				gates: archiveGatesText(table).as("archive_gates_text"),
+				metadata: archiveMetadataText(table).as("archive_metadata_text"),
+			})
+			.from(table)
+			.where(evalResultArchiveScope(table, scope))
+			.limit(1)
+	)[0];
+}
+
+export async function publishEvalResultArchive(
+	db: DbQueryClient,
+	scope: EvalResultArchiveScope,
+	snapshot: NonNullable<Awaited<ReturnType<typeof getEvalResultForArchive>>>,
+	pointer: Pick<HarnessEvalResultRow, "archiveBodySha256" | "archiveBodyBytes">,
+) {
+	const table = coreTable(db, harnessEvalResults);
+	const matches = await db
+		.update(table)
+		.set(pointer)
+		.where(
+			and(
+				evalResultArchiveScope(table, scope),
+				eq(table.harnessVersionId, snapshot.harnessVersionId),
+				sql`${archiveGatesText(table)} is not distinct from ${snapshot.gates}`,
+				sql`${archiveMetadataText(table)} is not distinct from ${snapshot.metadata}`,
+			),
+		)
+		.returning({ id: table.id });
+	return matches.length === 1;
 }
 
 /**
@@ -109,14 +194,20 @@ export async function listEvalResults(
  * results for the version newest-first, then folds via `summarizeEvalResults`.
  */
 export async function getEvalSummaryForVersion(
-	db: DbClient,
+	db: DbQueryClient,
 	harnessVersionId: string,
 ): Promise<HarnessEvalSummary> {
+	const table = coreTable(db, harnessEvalResults);
 	const rows = await db
-		.select()
-		.from(harnessEvalResults)
-		.where(eq(harnessEvalResults.harnessVersionId, harnessVersionId))
-		.orderBy(desc(harnessEvalResults.createdAt));
+		.select({
+			passed: table.passed,
+			lane: table.lane,
+			score: table.score,
+			createdAt: table.createdAt,
+		})
+		.from(table)
+		.where(eq(table.harnessVersionId, harnessVersionId))
+		.orderBy(desc(table.createdAt));
 	return summarizeEvalResults(harnessVersionId, rows);
 }
 
@@ -126,25 +217,28 @@ export async function getEvalSummaryForVersion(
  * stable `id` (e.g. `her_{harnessVersionId}_{lane}_{runId}`).
  */
 export async function recordEvalResult(
-	db: DbClient,
+	db: DbQueryClient,
 	result: HarnessEvalResult,
 ): Promise<boolean> {
+	const table = coreTable(db, harnessEvalResults);
+	const versionTable = coreTable(db, harnessVersions);
+	const tediTable = coreTable(db, tedis);
 	const version = (
 		await db
 			.select({
-				id: harnessVersions.id,
-				tediId: harnessVersions.tediId,
-				orgId: harnessVersions.orgId,
+				id: versionTable.id,
+				tediId: versionTable.tediId,
+				orgId: versionTable.orgId,
 			})
-			.from(harnessVersions)
-			.where(eq(harnessVersions.id, result.harnessVersionId))
+			.from(versionTable)
+			.where(eq(versionTable.id, result.harnessVersionId))
 			.limit(1)
 	)[0];
 	const tedi = (
 		await db
-			.select({ organizationId: tedis.organizationId })
-			.from(tedis)
-			.where(eq(tedis.id, result.tediId))
+			.select({ organizationId: tediTable.organizationId })
+			.from(tediTable)
+			.where(eq(tediTable.id, result.tediId))
 			.limit(1)
 	)[0];
 	if (
@@ -157,7 +251,7 @@ export async function recordEvalResult(
 		return false;
 	}
 	await db
-		.insert(harnessEvalResults)
+		.insert(table)
 		.values({
 			id: result.id,
 			harnessVersionId: result.harnessVersionId,
@@ -173,16 +267,12 @@ export async function recordEvalResult(
 				null,
 			createdAt: result.createdAt,
 		})
-		.onConflictDoNothing({ target: harnessEvalResults.id });
+		.onConflictDoNothing({ target: table.id });
 	const expectedMetadata =
 		optionalJsonObject(result.metadata, "harness_eval_results.metadata") ??
 		null;
 	const persisted = (
-		await db
-			.select()
-			.from(harnessEvalResults)
-			.where(eq(harnessEvalResults.id, result.id))
-			.limit(1)
+		await db.select().from(table).where(eq(table.id, result.id)).limit(1)
 	)[0];
 	return (
 		persisted?.harnessVersionId === result.harnessVersionId &&

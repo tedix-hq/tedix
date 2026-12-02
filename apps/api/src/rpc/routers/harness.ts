@@ -47,6 +47,7 @@ import {
 	listHarnessVersions,
 	listTraceBundles,
 } from "../../services/harness-persistence";
+import { archiveHarnessEvalResultBody } from "../../services/harness-eval-archive";
 import { archiveTraceBundleBody } from "../../services/trace-bundle-archive";
 import {
 	AUTHZ,
@@ -312,6 +313,38 @@ function stampedMeanScore(
 }
 
 export const harnessContractRouter = harnessOs.router({
+	archiveEvalResultBody: platformAdmin.archiveEvalResultBody.handler(
+		async ({ context, input }) => {
+			if (!isPlatformPrincipal(context)) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Platform admin authority required",
+				);
+			}
+			const receipt = await archiveHarnessEvalResultBody(
+				context.db,
+				context.env.TEDI_R2_BUCKET,
+				input,
+			);
+			const actor = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId: input.organizationId,
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: "harness.eval_result.archived",
+				resourceType: "harness_eval_result",
+				resourceId: receipt.resultId,
+				metadata: {
+					...actor.actorMetadata,
+					tediId: input.tediId,
+					sha256: receipt.sha256,
+					bytes: receipt.bytes,
+				},
+			});
+			return receipt;
+		},
+	),
+
 	archiveTraceBundleBody: platformAdmin.archiveTraceBundleBody.handler(
 		async ({ context, input }) => {
 			if (!isPlatformPrincipal(context)) {
@@ -629,12 +662,19 @@ export const harnessContractRouter = harnessOs.router({
 	listEvalResults: authed.listEvalResults
 		.use(AUTHZ.tedisRead)
 		.handler(async ({ context, input }) => {
-			await requireTediAccess(context, input.tediId, HARNESS_TEDI_ACCESS);
-			const results = await listEvalResults(context.db, {
-				tediId: input.tediId,
-				harnessVersionId: input.harnessVersionId,
-				limit: input.limit,
-			});
+			const tedi = await requireTediAccess(
+				context,
+				input.tediId,
+				HARNESS_TEDI_ACCESS,
+			);
+			const results = await listEvalResults(
+				context.env.TEDI_R2_BUCKET,
+				context.db,
+				{
+					...input,
+					organizationId: tedi.organizationId,
+				},
+			);
 			return { results };
 		}),
 

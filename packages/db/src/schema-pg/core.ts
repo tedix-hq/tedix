@@ -4576,6 +4576,8 @@ export const harnessEvalResults = pgTable(
 		lane: text("lane"),
 		taskSetId: text("task_set_id"),
 		metadata: jsonb("metadata"),
+		archiveBodySha256: text("archive_body_sha256"),
+		archiveBodyBytes: bigint("archive_body_bytes", { mode: "number" }),
 		createdAt: text("created_at")
 			.notNull()
 			.default(

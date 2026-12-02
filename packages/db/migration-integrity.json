@@ -2284,6 +2284,10 @@
 		{
 			"name": "20261203172220_automatic_work_cost_envelope/migration.sql",
 			"sha256": "263abbc4795a01f3c4efda799e0c3abc6f0f62a040082a3c44f7231aeeefb78a"
+		},
+		{
+			"name": "20261204095809_harness-eval-result-archive-index/migration.sql",
+			"sha256": "0de9d947b8443df8b76daae92eaa3ffae0f695d4fec3b2c0a66321e3740d7891"
 		}
 	]
 }

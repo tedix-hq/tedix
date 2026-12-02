@@ -1,0 +1,73 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "823d9005-5a8f-4568-a5db-6dcf483c6b4c",
+	"prevIds": ["640b81df-ce5c-41da-9ca3-3629b1766d39"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"harness_eval_results",
+				"archive_body_sha256"
+			],
+			"writes": [
+				"s|col|public.harness_eval_results.archive_body_sha256",
+				"n|col|public.harness_eval_results.archive_body_sha256",
+				"e|col|public.harness_eval_results.archive_body_sha256"
+			],
+			"reads": ["n|tbl|public.harness_eval_results", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"harness_eval_results",
+				"archive_body_bytes"
+			],
+			"writes": [
+				"s|col|public.harness_eval_results.archive_body_bytes",
+				"n|col|public.harness_eval_results.archive_body_bytes",
+				"e|col|public.harness_eval_results.archive_body_bytes"
+			],
+			"reads": ["n|tbl|public.harness_eval_results", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "harness_eval_results",
+				"name": "archive_body_sha256",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "harness_eval_results",
+				"name": "archive_body_bytes",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}
