@@ -117,6 +117,8 @@ export function machineAdmission(
 	const memory = options.memory ?? readMachineMemory;
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	const statePath = join(directory, "state.json");
+	/** Reservations this process released but could not yet remove from the store. */
+	const letGo = new Set<string>();
 	const save = (state: z.infer<typeof State>) => {
 		writeFileSync(`${statePath}.tmp`, JSON.stringify(state), { mode: 0o600 });
 		renameSync(`${statePath}.tmp`, statePath);
@@ -225,7 +227,8 @@ export function machineAdmission(
 						return { status };
 					}
 					const key = createHash("sha256").update(receipt).digest("hex");
-					if (state.reservations[key] && !continuing) {
+					const held = state.reservations[key];
+					if (held && !letGo.has(held.token) && !continuing) {
 						save(state);
 						return {
 							status: {
@@ -244,15 +247,26 @@ export function machineAdmission(
 							count: active.size + (active.has(receipt) ? 0 : 1),
 						},
 						release: () => {
-							withFileLockSync(join(directory, "lock"), () => {
-								const current = State.parse(
-									readJson(statePath, { roots: [], reservations: {} }),
-								);
-								if (current.reservations[key]?.token === token) {
-									delete current.reservations[key];
-									save(current);
+							letGo.add(token);
+							const remove = (tries: number) => {
+								try {
+									withFileLockSync(join(directory, "lock"), () => {
+										const current = State.parse(
+											readJson(statePath, { roots: [], reservations: {} }),
+										);
+										if (current.reservations[key]?.token === token) {
+											delete current.reservations[key];
+											save(current);
+										}
+									});
+									letGo.delete(token);
+								} catch {
+									// A busy lock must not fail the run that just ended; try again.
+									if (tries > 0)
+										setTimeout(() => remove(tries - 1), 5_000).unref?.();
 								}
-							});
+							};
+							remove(60);
 						},
 					};
 				});

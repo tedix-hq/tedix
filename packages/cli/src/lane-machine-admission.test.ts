@@ -194,3 +194,18 @@ it("holds on low memory, pressure and unreadable checks, then recovers", () => {
 	writeFileSync(join(directory, "settings.json"), "invalid");
 	expect(reserve().release).toBeUndefined();
 });
+
+it("lets Work reserve again after its release could not reach the store", () => {
+	const { directory, guard } = fixture();
+	const receipt = join(directory, "run.json");
+	const first = guard.reserve(receipt);
+	// An unreadable claim makes the lock fail at once, as a busy lock does after its wait.
+	mkdirSync(join(directory, "lock"), { recursive: true });
+	writeFileSync(join(directory, "lock", "broken.json"), "{}");
+	first.release!();
+	rmSync(join(directory, "lock", "broken.json"));
+	const second = guard.reserve(receipt);
+	expect(second.release).toBeDefined();
+	second.release!();
+	expect(guard.status().count).toBe(0);
+});
