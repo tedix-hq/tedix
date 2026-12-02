@@ -4149,6 +4149,7 @@ interface DispatcherDeps {
 	prepareHostedSession: (
 		executor: LocalExecutor,
 		options: AgentOpenSession,
+		wait?: (ms: number) => Promise<void>,
 	) => Promise<{
 		thread: { id: string; cliVersion: string };
 		model: string;
@@ -4165,6 +4166,8 @@ interface DispatcherDeps {
 		resume?: string,
 		env?: NodeJS.ProcessEnv,
 		settings?: LaneExecutionSettings,
+		wait?: (ms: number) => Promise<void>,
+		agentSetup?: { executable?: string; timeoutMs?: number },
 	) => Promise<{
 		agent?: LaneAgent;
 		openSession?: () => Promise<ManagedLaneSession>;
@@ -4180,6 +4183,8 @@ interface DispatcherDeps {
 	installDependencies: typeof installLaneDependencies;
 	/** Pause between setup attempts while an agent is unavailable. */
 	prepareRetryWait?: (ms: number) => Promise<void>;
+	/** Test overrides for real agent setup binaries and deadlines. */
+	agentSetup?: { executable?: string; timeoutMs?: number };
 	baseCommit: (repo: string) => string | Promise<string>;
 	/** The Git ref that saved an evicted checkout's work, when one exists. */
 	evictedWork: (
@@ -4243,10 +4248,10 @@ const defaultDeps: DispatcherDeps = {
 	gatewayCooldownUntil,
 	devinAvailability,
 	threadHostProbe: async () => new AgentRuntime(await loadThreadHost()).probe(),
-	prepareHostedSession: async (executor, options) => {
+	prepareHostedSession: async (executor, options, wait) => {
 		const adapter = hostedAgentAdapters.get(executor);
 		if (!adapter) throw new Error(`No hosted agent adapter for ${executor}`);
-		const runtime = new AgentRuntime(await adapter.load());
+		const runtime = new AgentRuntime(await adapter.load(), { wait });
 		const session = await runtime.openSession(options);
 		const snapshot = session.snapshot();
 		await session.close();
@@ -4267,25 +4272,26 @@ const defaultDeps: DispatcherDeps = {
 	},
 	available: cachedExecutorProbe(),
 	budgets: cachedExecutorBudgets(),
-	thread: (cwd, executor, model, resume, env, settings) => {
+	thread: (cwd, executor, model, resume, env, settings, wait, agentSetup) => {
 		const binary = laneAgentExecutable(executor);
 		if (binary)
 			return prepareLaneAgent(
 				executor,
 				cwd,
-				binary,
+				agentSetup?.executable ?? binary,
 				model,
 				resume,
 				env,
 				settings,
+				{ wait, setupTimeoutMs: agentSetup?.timeoutMs },
 			);
 		switch (executor) {
 			case "devin":
 				return createDevinLaneThread(
 					cwd,
-					builtInExecutors.devin.command,
+					agentSetup?.executable ?? builtInExecutors.devin.command,
 					model,
-					30_000,
+					agentSetup?.timeoutMs ?? 30_000,
 					resume,
 				);
 			case "tedi":
@@ -4295,7 +4301,13 @@ const defaultDeps: DispatcherDeps = {
 					modelProvider: "tedix",
 				});
 			case "antigravity":
-				return createAntigravityLaneThread(cwd, model, resume);
+				return createAntigravityLaneThread(
+					cwd,
+					model,
+					resume,
+					agentSetup?.executable,
+					agentSetup?.timeoutMs,
+				);
 			default:
 				throw new Error(`No native session preparation for ${executor}`);
 		}
@@ -8804,7 +8816,10 @@ export class LaneDispatcher {
 					: undefined;
 			if (executor === "devin") {
 				const status = await this.devinStatus();
-				if (!status.available) throw new Error(status.reason);
+				if (!status.available)
+					throw status.reason.includes("timed out")
+						? new LocalExecutorPreflightError(status.reason)
+						: new Error(status.reason);
 			}
 			// The adopted Attempt is the live one dispatchSkip would refuse.
 			const reason = adopted
@@ -9197,10 +9212,16 @@ export class LaneDispatcher {
 			};
 			// A slow machine can time out an agent's setup. That says nothing
 			// about the agent, so setup runs again before anything gives up.
+			// Adapter-backed preparations retry once inside AgentRuntime so late
+			// allocations share one setupId instead of multiplying retries.
+			const runtimeRetries =
+				Boolean(hosted) ||
+				(this.deps.thread === defaultDeps.thread &&
+					Boolean(laneAgentExecutable(executor)));
 			const prepareThread = (
 				resume?: string,
 			): ReturnType<DispatcherDeps["thread"]> =>
-				hosted
+				runtimeRetries
 					? prepareThreadOnce(resume)
 					: whileAgentUnavailable(
 							() => prepareThreadOnce(resume),
@@ -9226,6 +9247,8 @@ export class LaneDispatcher {
 						timeout: 5_000,
 						maxBuffer: 64 * 1024,
 					});
+					if (version.error?.code === "ETIMEDOUT")
+						throw new AgentUnavailable(`${executor} --version timed out`);
 					const cliVersion = (version.stdout.trim() || version.stderr.trim())
 						.split(/\r?\n/, 1)[0]
 						?.slice(0, 80);
@@ -9240,21 +9263,25 @@ export class LaneDispatcher {
 				}
 				const hostedSettings = selection.options ?? {};
 				const thread: Awaited<ReturnType<DispatcherDeps["thread"]>> = hosted
-					? await this.deps.prepareHostedSession(executor, {
-							cwd: repo,
-							model: selection.model,
-							settings: hostedSettings,
-							title: item.title,
-							resume: resume
-								? {
-										version: 1,
-										sessionId: resume,
-										cwd: repo,
-										model: selection.model,
-										settings: hostedSettings,
-									}
-								: undefined,
-						})
+					? await this.deps.prepareHostedSession(
+							executor,
+							{
+								cwd: repo,
+								model: selection.model,
+								settings: hostedSettings,
+								title: item.title,
+								resume: resume
+									? {
+											version: 1,
+											sessionId: resume,
+											cwd: repo,
+											model: selection.model,
+											settings: hostedSettings,
+										}
+									: undefined,
+							},
+							this.deps.prepareRetryWait,
+						)
 					: await this.deps.thread(
 							repo,
 							executor,
@@ -9271,6 +9298,8 @@ export class LaneDispatcher {
 								TEDIX_LANE_LOG: "1",
 							},
 							selection,
+							this.deps.prepareRetryWait,
+							this.deps.agentSetup,
 						);
 				if (
 					pinnedModel &&

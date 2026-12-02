@@ -8,11 +8,16 @@ export async function createAntigravityLaneThread(
 	cwd: string,
 	model = localExecutorModels.antigravity,
 	resume?: string,
+	executable?: string,
+	setupTimeoutMs?: number,
 ) {
-	const adapter = new AcpAgentAdapter({
-		...acpAgents.antigravity,
-		command: antigravityCommand() ?? "agy",
-	});
+	const adapter = new AcpAgentAdapter(
+		{
+			...acpAgents.antigravity,
+			command: executable ?? antigravityCommand() ?? "agy",
+		},
+		setupTimeoutMs === undefined ? undefined : { setupTimeoutMs },
+	);
 	try {
 		const session = await adapter.openSession({
 			cwd,

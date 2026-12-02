@@ -4938,48 +4938,195 @@ describe("dispatcher admission", () => {
 		},
 	);
 	it("retries a timed-out agent setup and never marks the agent broken for it", async () => {
-		const f = fixture();
-		f.items.splice(1);
-		const waits: number[] = [];
-		f.deps.prepareRetryWait = async (ms) => void waits.push(ms);
-		const log = () => readFileSync(join(f.dir, "dispatcher.log"), "utf8");
-		// A busy machine: setup never answers in time, however often it is tried.
-		f.deps.thread = async () => {
-			throw new AgentUnavailable("Codex thread/start timed out");
-		};
-		const dispatcher = f.restart();
-		await dispatcher.tick();
-		await dispatcher.drain();
-		expect(waits).toEqual([10_000, 30_000]);
-		expect(log()).not.toContain('"executor-backoff"');
-		// The same failure as a plain error is a broken tool and does back off.
-		const broken = fixture();
-		broken.items.splice(1);
-		broken.deps.thread = async () => {
-			throw new Error("Codex executable not found");
-		};
-		const brokenDispatcher = broken.restart();
-		await brokenDispatcher.tick();
-		await brokenDispatcher.drain();
-		expect(readFileSync(join(broken.dir, "dispatcher.log"), "utf8")).toContain(
-			'"executor-backoff"',
+		const binDir = mkdtempSync(join(tmpdir(), "lane-slow-agent-"));
+		const slowBin = join(binDir, "slow-agent");
+		writeFileSync(
+			slowBin,
+			`#!${process.execPath}\nsetInterval(() => {}, 1000);\n`,
 		);
-		// Setup that answers on the second try runs the Work.
-		const g = fixture();
-		g.items.splice(1);
-		let calls = 0;
-		g.deps.prepareRetryWait = async () => {};
-		const prepare = g.deps.thread!;
-		g.deps.thread = async (...args) => {
-			if (++calls === 1) throw new AgentUnavailable("timed out");
-			return prepare(...args);
-		};
-		const second = g.restart();
-		await second.tick();
-		await until(() => g.releases.length === 1);
-		g.releases[0]!();
-		await second.drain();
-		expect(calls).toBe(2);
+		chmodSync(slowBin, 0o700);
+		try {
+			for (const executor of [
+				"codex",
+				"claude-code",
+				"antigravity",
+				"opencode",
+				"devin",
+			] as const) {
+				const f = fixture({ executor });
+				f.items.splice(1);
+				f.items[0]!.metadata = { executor };
+				if (executor === "opencode")
+					writeFileSync(
+						join(f.dir, "lane-routing.json"),
+						JSON.stringify(testRoutingPolicy),
+					);
+				const waits: number[] = [];
+				delete f.deps.thread;
+				f.deps.provision = (_source, destination) => {
+					mkdirSync(destination, { recursive: true });
+					return destination;
+				};
+				f.deps.prepareRetryWait = async (ms) => void waits.push(ms);
+				f.deps.agentSetup = { executable: slowBin, timeoutMs: 40 };
+				const dispatcher = f.restart();
+				await dispatcher.tick();
+				await dispatcher.drain();
+				expect(waits).toEqual([10_000, 30_000]);
+				expect(
+					readFileSync(join(f.dir, "dispatcher.log"), "utf8"),
+				).not.toContain('"executor-backoff"');
+				const budgetsPath = join(f.dir, "budgets.state");
+				if (existsSync(budgetsPath))
+					expect(
+						JSON.parse(readFileSync(budgetsPath, "utf8"))[executor]
+							?.backoffUntil,
+					).toBeUndefined();
+			}
+			// A missing executable is a broken installation and still backs off.
+			const broken = fixture();
+			broken.items.splice(1);
+			delete broken.deps.thread;
+			broken.deps.provision = (_source, destination) => {
+				mkdirSync(destination, { recursive: true });
+				return destination;
+			};
+			broken.deps.agentSetup = {
+				executable: join(binDir, "missing-agent"),
+				timeoutMs: 40,
+			};
+			const brokenDispatcher = broken.restart();
+			await brokenDispatcher.tick();
+			await brokenDispatcher.drain();
+			expect(
+				readFileSync(join(broken.dir, "dispatcher.log"), "utf8"),
+			).toContain('"executor-backoff"');
+			// Setup that answers on the second try runs the Work.
+			const g = fixture();
+			g.items.splice(1);
+			let calls = 0;
+			g.deps.prepareRetryWait = async () => {};
+			const prepare = g.deps.thread!;
+			g.deps.thread = async (...args) => {
+				if (++calls === 1) throw new AgentUnavailable("timed out");
+				return prepare(...args);
+			};
+			const second = g.restart();
+			await second.tick();
+			await until(() => g.releases.length === 1);
+			g.releases[0]!();
+			await second.drain();
+			expect(calls).toBe(2);
+			// Re-attach after a runner restart waits out a slow machine before ending the Attempt.
+			const resumed = fixture();
+			resumed.items.splice(1);
+			const nativeId = "33333333-3333-4333-8333-000000000077";
+			const resumedRepo = join(resumed.dir, "runs", `${item().id}-2`, "repo");
+			mkdirSync(resumedRepo, { recursive: true });
+			writeFileSync(
+				join(resumed.dir, `${item().id}-2.json`),
+				JSON.stringify({
+					itemId: item().id,
+					version: 2,
+					phase: "running",
+					admissionState: "admitted",
+					attemptId: "fictional-attempt",
+					session: `codex:${nativeId}`,
+					executorKey: "local-acme",
+					pid: 2_000_000_000,
+					repo: resumedRepo,
+					stepSeq: 3,
+				}),
+			);
+			resumed.control.history.data = [
+				{
+					id: "fictional-attempt",
+					externalSessionKey: `codex:${nativeId}`,
+					outcome: null,
+					expiresAt: new Date(Date.now() + 300_000).toISOString(),
+					metadata: { dispatchVersion: 2 },
+				},
+			];
+			const resumeWaits: number[] = [];
+			resumed.deps.prepareRetryWait = async (ms) => void resumeWaits.push(ms);
+			const resumePrepare = resumed.deps.thread!;
+			let resumeCalls = 0;
+			resumed.deps.thread = async (...args) => {
+				if (++resumeCalls <= 2)
+					throw new AgentUnavailable("Codex thread/resume timed out");
+				const prepared = await resumePrepare(...args);
+				return { ...prepared, thread: { ...prepared.thread, id: args[3]! } };
+			};
+			const resumedDispatcher = resumed.restart();
+			await resumedDispatcher.tick();
+			await until(() => resumed.releases.length === 1);
+			expect(resumeWaits).toEqual([10_000, 30_000]);
+			expect(resumed.control.threadSessions).toEqual([nativeId]);
+			expect(
+				resumed.events.some(
+					(event) => event.verb === "settle" && event.args.includes("failed"),
+				),
+			).toBe(false);
+			resumed.releases[0]!();
+			await resumedDispatcher.drain();
+			const settled = resumed.events.find((event) => event.verb === "settle");
+			expect(settled?.args).toContain("succeeded");
+			// Only after the bounded retry budget is exhausted does restart-resume fall back, still without backoff.
+			const exhausted = fixture();
+			exhausted.items.splice(1);
+			const exhaustedRepo = join(
+				exhausted.dir,
+				"runs",
+				`${item().id}-2`,
+				"repo",
+			);
+			mkdirSync(exhaustedRepo, { recursive: true });
+			writeFileSync(
+				join(exhausted.dir, `${item().id}-2.json`),
+				JSON.stringify({
+					itemId: item().id,
+					version: 2,
+					phase: "running",
+					admissionState: "admitted",
+					attemptId: "fictional-attempt",
+					session: `codex:${nativeId}`,
+					executorKey: "local-acme",
+					pid: 2_000_000_000,
+					repo: exhaustedRepo,
+					stepSeq: 3,
+				}),
+			);
+			exhausted.control.history.data = [
+				{
+					id: "fictional-attempt",
+					externalSessionKey: `codex:${nativeId}`,
+					outcome: null,
+					expiresAt: new Date(Date.now() + 300_000).toISOString(),
+					metadata: { dispatchVersion: 2 },
+				},
+			];
+			const exhaustedWaits: number[] = [];
+			exhausted.deps.prepareRetryWait = async (ms) =>
+				void exhaustedWaits.push(ms);
+			exhausted.deps.thread = async () => {
+				throw new AgentUnavailable("Codex thread/resume timed out");
+			};
+			const exhaustedDispatcher = exhausted.restart();
+			await exhaustedDispatcher.tick();
+			await until(() =>
+				exhausted.events.some((event) => event.verb === "settle"),
+			);
+			await exhaustedDispatcher.drain();
+			expect(exhaustedWaits).toEqual([10_000, 30_000]);
+			const exhaustedLog = readFileSync(
+				join(exhausted.dir, "dispatcher.log"),
+				"utf8",
+			);
+			expect(exhaustedLog).toContain('"restart-resume-fallback"');
+			expect(exhaustedLog).not.toContain('"executor-backoff"');
+		} finally {
+			rmSync(binDir, { recursive: true, force: true });
+		}
 	});
 	it("grows the wait between relaunches of an unchanged provider-auth failure instead of relaunching every minute, then recovers the same Attempt", async () => {
 		const f = fixture({ executor: "opencode" });

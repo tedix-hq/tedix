@@ -8,6 +8,7 @@ import { assertDevinProjectHooks } from "./devin-lane-security";
 import { writeDevinLaneConfig } from "./devin-config";
 import { AcpAgentAdapter } from "./acp-agent-adapter";
 import { acpAgents } from "./acp-agents";
+import { AgentUnavailable } from "./agent-unavailable";
 
 export function isDevinSessionBusy(error: unknown) {
 	return /Session ['"][^'"\r\n]+['"] is already open in another process \(PID \d+\)/i.test(
@@ -60,13 +61,18 @@ export async function devinAvailability(
 export async function devinSessionIds(
 	cwd: string,
 	executable = "devin",
+	timeoutMs = 10_000,
 ): Promise<string[]> {
 	const result = await laneCommand(executable, ["list", "--format", "json"], {
 		cwd,
 		env: laneChildEnv(),
 		encoding: "utf8",
-		timeout: 10_000,
+		timeout: timeoutMs,
 	});
+	if (result.error?.code === "ETIMEDOUT")
+		throw new AgentUnavailable(
+			"Devin session listing timed out; no model turn launched",
+		);
 	if (result.status !== 0) throw new Error("Devin session listing failed");
 	const value = JSON.parse(result.stdout);
 	const rows = Array.isArray(value) ? value : value.sessions;
@@ -94,6 +100,10 @@ export async function createDevinLaneThread(
 		encoding: "utf8",
 		timeout: timeoutMs,
 	});
+	if (release.error?.code === "ETIMEDOUT")
+		throw new AgentUnavailable(
+			"Devin CLI version timed out; no model turn launched",
+		);
 	const version = release.stdout
 		?.trim()
 		.match(/^devin (\d+\.\d+\.\d+\S*)\b/)?.[1];
@@ -145,7 +155,11 @@ export async function createDevinLaneThread(
 				"Devin did not expose a native session, CLI version and resolved model; no model turn launched",
 			);
 		const id = session.snapshot().sessionId;
-		if (!(await devinSessionIds(cwd, executable)).includes(id))
+		if (
+			!(
+				await devinSessionIds(cwd, executable, Math.min(timeoutMs, 10_000))
+			).includes(id)
+		)
 			throw new Error(
 				"Devin ACP session is not persisted in this worktree; no model turn launched",
 			);

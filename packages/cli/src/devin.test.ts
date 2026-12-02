@@ -29,6 +29,7 @@ import {
 	devinAvailability,
 	isDevinSessionBusy,
 } from "./devin-lane-thread";
+import { AgentUnavailable } from "./agent-unavailable";
 import { parseServeOptions } from "./lane-serve";
 import { runLaneProcess } from "./lane-run";
 import { closeAcpLaneState, type AcpLaneState } from "./acp-lane-session";
@@ -259,6 +260,31 @@ for (const [before, after, error] of [
 		expect(existsSync(join(dir, "invocation.json"))).toBe(false);
 	});
 }
+
+test.each([
+	[
+		"args[0] === '--version'",
+		"if (args[0] === '--version') { setInterval(() => {}, 1000); return; } if (false)",
+	],
+	[
+		"const metadata = m => {",
+		"const metadata = () => { setInterval(() => {}, 1000); }; const unusedMetadata = m => {",
+	],
+	[
+		"args[0] === 'list'",
+		"if (args[0] === 'list') { setInterval(() => {}, 1000); return; } if (false)",
+	],
+])(
+	"reports AgentUnavailable when Devin setup times out at %s",
+	async (before, after) => {
+		const dir = temporary();
+		const binary = fakeDevin(dir);
+		writeFileSync(binary, readFileSync(binary, "utf8").replace(before, after));
+		await expect(
+			createDevinLaneThread(dir, binary, undefined, 50),
+		).rejects.toBeInstanceOf(AgentUnavailable);
+	},
+);
 
 test("ACP selects the exact configured model via set_config_option, refuses unrequested downgrades, and preserves resumed sessions", async () => {
 	const dir = temporary();

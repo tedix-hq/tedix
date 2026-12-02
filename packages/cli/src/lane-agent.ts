@@ -71,7 +71,10 @@ export async function prepareLaneAgent(
 	resume?: string,
 	env?: NodeJS.ProcessEnv,
 	settings?: LaneExecutionSettings,
-	tuning: Pick<OpenCodeAdapterOptions, "inspectStall"> = {},
+	tuning: Pick<OpenCodeAdapterOptions, "inspectStall"> & {
+		wait?: (ms: number) => Promise<void>;
+		setupTimeoutMs?: number;
+	} = {},
 ) {
 	const prepared: { metadata?: LaneAgentPreparation } = {};
 	let hooks: TurnHooks | undefined;
@@ -86,6 +89,9 @@ export async function prepareLaneAgent(
 	const structuredResult = agentTraits(executor).schemaResult;
 	const turnProcess = {
 		...common,
+		...(tuning.setupTimeoutMs !== undefined && {
+			requestTimeoutMs: tuning.setupTimeoutMs,
+		}),
 		turnEnv: () => hooks?.env,
 		turnDirectory: () => hooks?.stateDirectory,
 		onStderr: (chunk: Buffer) => hooks?.onStderr(chunk),
@@ -93,6 +99,9 @@ export async function prepareLaneAgent(
 	};
 	const acp = {
 		...common,
+		...(tuning.setupTimeoutMs !== undefined && {
+			setupTimeoutMs: tuning.setupTimeoutMs,
+		}),
 		turnEnv: () => hooks?.env,
 		onStderr: (chunk: Buffer) => hooks?.onStderr(chunk),
 	};
@@ -100,6 +109,9 @@ export async function prepareLaneAgent(
 		executor === "codex"
 			? codexAdapter({
 					...common,
+					...(tuning.setupTimeoutMs !== undefined && {
+						requestTimeoutMs: tuning.setupTimeoutMs,
+					}),
 					onRequest: (request) => hooks?.onRequest?.(request) ?? false,
 					onNotification: (...args) => hooks?.onNotification(...args),
 					onStderr: (chunk) => hooks?.onStderr(chunk),
@@ -109,14 +121,14 @@ export async function prepareLaneAgent(
 				: executor === "opencode"
 					? openCodeAdapter({
 							...acp,
-							...tuning,
+							...(tuning.inspectStall && { inspectStall: tuning.inspectStall }),
 							onStallCheck: (state) => hooks?.onStallCheck?.(state),
 						})
 					: executor === "cursor"
 						? cursorAdapter(acp)
 						: undefined;
 	if (!adapter) throw new Error(`No native agent adapter for ${executor}`);
-	const runtime = new AgentRuntime(adapter);
+	const runtime = new AgentRuntime(adapter, { wait: tuning.wait });
 	const flatSettings = {
 		...settings?.permission,
 		...(settings?.effort && { effort: settings.effort }),

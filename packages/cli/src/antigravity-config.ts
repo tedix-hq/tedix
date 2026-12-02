@@ -257,7 +257,11 @@ export function antigravityCommand(): string | undefined {
 			stdio: "ignore",
 			timeout: 5_000,
 		});
-		if (probe.status === 0) return command;
+		if (
+			probe.status === 0 ||
+			(probe.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
+		)
+			return command;
 	}
 	return undefined;
 }

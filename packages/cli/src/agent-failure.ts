@@ -33,6 +33,7 @@ export function agentFailure(
 			: {};
 	const status = fields.status ?? fields.statusCode;
 	const code = fields.code;
+	const syscall = String(fields.syscall ?? "");
 	let kind: AgentFailureKind;
 	if (error instanceof AgentUnavailable) kind = "unavailable";
 	else if (kinds.has(fields.kind as AgentFailureKind))
@@ -42,9 +43,8 @@ export function agentFailure(
 		kind = "quota";
 	else if (status === 429) kind = "rate_limit";
 	else if (
-		["ETIMEDOUT", "ECONNREFUSED", "ECONNRESET", "ENOENT"].includes(
-			String(code),
-		) ||
+		["ETIMEDOUT", "ECONNREFUSED", "ECONNRESET"].includes(String(code)) ||
+		(code === "ENOENT" && !syscall.startsWith("spawn")) ||
 		status === 503 ||
 		status === 504
 	)
