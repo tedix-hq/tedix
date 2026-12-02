@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
 	periods: vi.fn(),
 	ingest: vi.fn(),
 	settle: vi.fn(),
+	listMeterAccounts: vi.fn(),
 	outbox: vi.fn(),
 	stripe: vi.fn(),
 	config: vi.fn(),
@@ -22,6 +23,12 @@ vi.mock("@tedix/db/queries/billing/reservations", () => ({
 }));
 vi.mock("@tedix/db/queries/billing/plans", () => ({
 	rollBillingPeriods: mocks.periods,
+}));
+vi.mock("@tedix/db/queries/billing/meters", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/billing/meters")
+	>()),
+	listBillingAccountsForMeterSettlement: mocks.listMeterAccounts,
 }));
 vi.mock("@tedix/db/queries/tedi-usage", () => ({
 	getCostLedgerFreshness: async () => ({ maxSnapshotAt: null }),
@@ -60,6 +67,7 @@ beforeEach(() => {
 		quarantined: 0,
 		remainingAtLeast: 0,
 	});
+	mocks.listMeterAccounts.mockResolvedValue([]);
 	mocks.outbox.mockResolvedValue({ failed: 0 });
 	mocks.notices.mockResolvedValue({ failed: 0 });
 	mocks.stripe.mockReturnValue("live");
@@ -122,6 +130,7 @@ describe("whole billing tick settlement isolation", () => {
 				mocks.reservations,
 				mocks.periods,
 				mocks.settle,
+				mocks.listMeterAccounts,
 				mocks.outbox,
 				mocks.stripe,
 				mocks.config,
@@ -139,6 +148,7 @@ describe("whole billing tick settlement isolation", () => {
 			mocks.reservations,
 			mocks.periods,
 			mocks.settle,
+			mocks.listMeterAccounts,
 			mocks.outbox,
 			mocks.notices,
 		])
