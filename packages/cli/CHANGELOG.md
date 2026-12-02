@@ -3,6 +3,14 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.42.4 (2026-12-02)
+
+### Patch Changes
+
+- A runner can start a fresh agent session when the agent can neither resume nor reload one, and records the new session before the agent receives its task.
+- When Tedix rejects an access token, the CLI tries one background refresh even if the token has not expired. If the refreshed sign-in is still rejected, run `tedix login` again.
+- A machine run slot is released as soon as a run ends, so the same Work can retry without restarting the runner. Timeout errors name the machine slot lock.
+
 ## 0.42.3 (2026-12-02)
 
 0.42.2 was tagged but not published on its own; everything listed under it ships in this release.
