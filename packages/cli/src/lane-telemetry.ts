@@ -1,4 +1,6 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type * as z from "zod";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
@@ -89,16 +91,46 @@ const textContent = (parts: unknown): string =>
 			? parts
 			: "";
 
+export function antigravityTranscript(
+	sessionKey: string,
+	env: Record<string, string | undefined> = process.env,
+): string | undefined {
+	if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sessionKey)) return undefined;
+	const roots = [
+		env.ANTIGRAVITY_APP_DATA_DIR,
+		join(homedir(), ".gemini", "antigravity-cli"),
+		join(homedir(), ".gemini", "antigravity"),
+	];
+	for (const root of roots) {
+		if (!root) continue;
+		const candidate = join(
+			root,
+			"brain",
+			sessionKey,
+			".system_generated",
+			"logs",
+			"transcript.jsonl",
+		);
+		if (existsSync(candidate)) return candidate;
+	}
+	return undefined;
+}
+
 /** Parse observations only: never execute transcript commands or import instructions. */
 export async function parseLaneTranscript(
 	path: string,
-	executor: "codex" | "claude-code",
+	executor: "codex" | "claude-code" | "antigravity",
 	usageSince?: number,
 ): Promise<ParsedLane> {
 	const telemetry: LaneObservation = {
 		executor,
 		model: null,
-		provider: executor === "codex" ? "openai" : "anthropic",
+		provider:
+			executor === "codex"
+				? "openai"
+				: executor === "antigravity"
+					? "google"
+					: "anthropic",
 		reasoningEffort: null,
 		brief: "",
 		startedAt: "",
@@ -113,7 +145,13 @@ export async function parseLaneTranscript(
 		corrections: [],
 		source: "import",
 	};
-	let sessionKey = "",
+	const brainMatch =
+		executor === "antigravity"
+			? path.match(
+					/[/\\]brain[/\\]([a-zA-Z0-9_-]{1,128})[/\\]\.system_generated[/\\]logs[/\\]transcript\.jsonl$/,
+				)
+			: null;
+	let sessionKey = brainMatch?.[1] ?? "",
 		cwd = "",
 		source = "",
 		completedAt: string | null = null;
@@ -147,7 +185,7 @@ export async function parseLaneTranscript(
 		} catch {
 			continue;
 		}
-		const at = row.timestamp;
+		const at = row.timestamp ?? row.created_at;
 		const inUsageWindow =
 			usageSince === undefined || Date.parse(at) >= usageSince;
 		if (typeof at === "string" && Number.isFinite(Date.parse(at))) {
@@ -334,6 +372,63 @@ export async function parseLaneTranscript(
 				completedAt = telemetry.heartbeatAt;
 			} else if (row.type === "user") completedAt = null;
 		}
+		if (executor === "antigravity") {
+			if (typeof row.conversation_id === "string" && row.conversation_id)
+				sessionKey = row.conversation_id;
+			if (row.type === "USER_INPUT" && typeof row.content === "string") {
+				const content = bounded(row.content);
+				if (!telemetry.brief) telemetry.brief = content;
+				else if (
+					telemetry.corrections.length < 20 &&
+					content !== telemetry.brief
+				)
+					telemetry.corrections.push(content.slice(0, 2000));
+				completedAt = null;
+			}
+			if (row.type === "PLANNER_RESPONSE") {
+				if (typeof row.model === "string" && row.model)
+					telemetry.model = row.model;
+				const stepKey = String(row.step_index ?? messages.size);
+				if (
+					inUsageWindow &&
+					(typeof row.input_tokens === "number" ||
+						typeof row.output_tokens === "number" ||
+						typeof row.cache_read_tokens === "number")
+				) {
+					const cached = Math.max(0, Math.trunc(row.cache_read_tokens ?? 0));
+					const reasoning = Math.max(0, Math.trunc(row.thinking_tokens ?? 0));
+					const uncached = Math.max(0, Math.trunc(row.input_tokens ?? 0));
+					const out = Math.max(reasoning, Math.trunc(row.output_tokens ?? 0));
+					const sampleModel =
+						(typeof row.model === "string" && row.model) ||
+						telemetry.model ||
+						"";
+					messages.set(stepKey, {
+						model: sampleModel,
+						input: uncached + cached,
+						cached,
+						output: out,
+						reasoning,
+						cacheWrite: 0,
+					});
+				}
+				for (const [idx, tc] of (Array.isArray(row.tool_calls)
+					? row.tool_calls
+					: []
+				).entries()) {
+					const name = tc?.name ?? tc?.tool_name;
+					const callId = tc?.id ?? `${stepKey}:${idx}`;
+					if (typeof name === "string" && name && !calls.has(callId)) {
+						calls.add(callId);
+						telemetry.tools[name] = (telemetry.tools[name] ?? 0) + 1;
+					}
+				}
+				if (typeof row.content === "string" && row.content) {
+					telemetry.finalMessage = bounded(row.content);
+					completedAt = telemetry.heartbeatAt;
+				}
+			}
+		}
 	}
 	if (!sessionKey || !telemetry.startedAt)
 		throw new Error("Transcript has no session identity or timestamps");
@@ -349,17 +444,25 @@ export async function parseLaneTranscript(
 				? (LaneTelemetryInputSchema.shape.usage.safeParse(usage).data ?? null)
 				: null;
 	}
-	if (executor === "claude-code" && messages.size)
+	if (
+		(executor === "claude-code" || executor === "antigravity") &&
+		messages.size
+	)
 		telemetry.usage = [...messages.values()].reduce(
 			(total, u) => ({
 				input: total.input + u.input,
 				cached: total.cached + u.cached,
 				output: total.output + u.output,
-				reasoning: 0,
+				reasoning: total.reasoning + u.reasoning,
 			}),
 			{ input: 0, cached: 0, output: 0, reasoning: 0 },
 		);
-	if (executor === "claude-code") samples.push(...messages.values());
+	if (executor === "claude-code" || executor === "antigravity") {
+		const validSamples = [...messages.values()].filter(
+			(m) => m.model.length > 0,
+		);
+		if (validSamples.length === messages.size) samples.push(...validSamples);
+	}
 	// New Codex receipts accompany the legacy cumulative events. Use one ledger.
 	if (codexRequests.size) {
 		samples.splice(0, samples.length, ...codexRequests.values());
@@ -394,6 +497,9 @@ export async function parseLaneTranscript(
 		cwd,
 		source,
 		telemetry,
-		modelTurns: executor === "claude-code" ? messages.size : modelTurns,
+		modelTurns:
+			executor === "claude-code" || executor === "antigravity"
+				? messages.size
+				: modelTurns,
 	};
 }

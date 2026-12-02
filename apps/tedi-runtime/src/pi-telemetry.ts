@@ -31,6 +31,12 @@ const EVENTS = new Set([
 	"pi.ai.first_chunk",
 	"pi.ai.block",
 ]);
+const GEN_AI_USAGE_KEYS: Record<string, string> = {
+	"usage.input": "gen_ai.usage.input_tokens",
+	"usage.output": "gen_ai.usage.output_tokens",
+	"usage.cache_read": "gen_ai.usage.cache_read.input_tokens",
+	"usage.cache_write": "gen_ai.usage.cache_creation.input_tokens",
+};
 const NUMBERS = new Set([
 	"task.id",
 	"conversation.id",
@@ -44,6 +50,10 @@ const NUMBERS = new Set([
 	"usage.output",
 	"usage.cache_read",
 	"usage.cache_write",
+	"gen_ai.usage.input_tokens",
+	"gen_ai.usage.output_tokens",
+	"gen_ai.usage.cache_read.input_tokens",
+	"gen_ai.usage.cache_creation.input_tokens",
 	"cost.total",
 ]);
 const PHASES = [
@@ -119,6 +129,10 @@ function annotate(span: TraceSpan, attributes: Attributes = {}): void {
 					STRINGS[key]!.includes(value))
 			) {
 				write(() => span.setAttribute(key, value as string | number | boolean));
+				const genAiKey = GEN_AI_USAGE_KEYS[key];
+				if (genAiKey && !Object.hasOwn(attributes, genAiKey)) {
+					write(() => span.setAttribute(genAiKey, value as number));
+				}
 			}
 		}
 	});

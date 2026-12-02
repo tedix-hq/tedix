@@ -43,12 +43,17 @@ export function antigravityStreamEvent(raw: unknown) {
 		turns: typeof body.num_turns === "number" ? body.num_turns : undefined,
 		usage:
 			type === "result" && usage
-				? {
-						input: count("input_tokens"),
-						output: count("output_tokens"),
-						cached: count("cache_read_tokens"),
-						reasoning: count("thinking_tokens"),
-					}
+				? (() => {
+						const cached = count("cache_read_tokens");
+						const reasoning = count("thinking_tokens");
+						return {
+							// Antigravity reports uncached input_tokens separately from cache_read_tokens.
+							input: count("input_tokens") + cached,
+							output: Math.max(count("output_tokens"), reasoning),
+							cached,
+							reasoning,
+						};
+					})()
 				: undefined,
 	};
 }

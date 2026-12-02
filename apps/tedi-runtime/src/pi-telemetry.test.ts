@@ -62,7 +62,10 @@ try {
 						{ name: "pi.ai.request", attributes: { model: secret } },
 						async (child) => {
 							child.setAttributes({
+								"usage.input": 120,
 								"usage.output": 17,
+								"usage.cache_read": 80,
+								"usage.cache_write": 20,
 								"response.id": secret,
 								phase: secret,
 							});
@@ -91,6 +94,16 @@ try {
 	assert.equal(spans[0]?.attributes["task.id"], 41);
 	assert.equal(spans[0]?.attributes["pi.status"], "error");
 	assert.equal(spans[1]?.attributes["usage.output"], 17);
+	assert.equal(spans[1]?.attributes["gen_ai.usage.input_tokens"], 120);
+	assert.equal(spans[1]?.attributes["gen_ai.usage.output_tokens"], 17);
+	assert.equal(
+		spans[1]?.attributes["gen_ai.usage.cache_read.input_tokens"],
+		80,
+	);
+	assert.equal(
+		spans[1]?.attributes["gen_ai.usage.cache_creation.input_tokens"],
+		20,
+	);
 	assert.ok(!JSON.stringify(spans).includes("PRIVATE"));
 	assert.ok(!JSON.stringify(spans).includes("private.example"));
 	assert.equal(spans.length, 3);

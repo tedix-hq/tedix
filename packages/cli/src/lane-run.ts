@@ -136,15 +136,16 @@ function cursorEventUsage(event: unknown) {
 export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|antigravity|opencode|devin|thread-host|tedi|skill --brief <file> --project <id>
   [--model <id>] [--reasoning <effort>] [--permission <json>] [--rate-scope <scope>] [--work-item <id>]
   [--transcript <file>] [--telemetry <file>] -- <command> [args...]
-tedix lane import --executor codex|claude-code --transcript <file> --project <id> [--apply]
+tedix lane import --executor codex|claude-code|antigravity --transcript <file> --project <id> [--apply]
 Thread hosts use --model <provider-instance/model> and optional --model-options <json>. Omit the command after --.
 Devin needs no command after --; its runner supplies prompt-file, resume and permission arguments.
 
 Registers observations using the owner's selected organization. A report grants no
 Work execution authority: the child still obtains its own Attempt with lane start.
 Codex exec uses its JSON thread receipt to select its exact rollout, even with concurrent lanes.
-Claude JSON output selects its native transcript. Other executors write the common telemetry
-JSON to TEDIX_LANE_TELEMETRY_PATH. Missing facts remain unknown. Import previews by default. Retry a saved observation with lane report --input-file <receipt>.`;
+Claude JSON output selects its native transcript. Configured executors receive a loopback OTLP HTTP/JSON
+endpoint in OTEL_EXPORTER_OTLP_ENDPOINT or write the common telemetry JSON to TEDIX_LANE_TELEMETRY_PATH.
+Missing facts remain unknown. Import previews by default. Retry a saved observation with lane report --input-file <receipt>.`;
 
 export async function reportLaneObservation(
 	input: Record<string, unknown>,
@@ -794,13 +795,13 @@ ${pending.marker}`,
 	if (args[0] === "import") {
 		if (
 			!options.has("--transcript") ||
-			!["codex", "claude-code"].includes(executor!)
+			!["codex", "claude-code", "antigravity"].includes(executor!)
 		)
-			throw new Error("Import needs a Codex or Claude transcript");
+			throw new Error("Import needs a Codex, Claude or Antigravity transcript");
 		const { parseLaneTranscript } = await import("./lane-telemetry");
 		const parsed = await parseLaneTranscript(
 			options.get("--transcript")!,
-			executor as "codex" | "claude-code",
+			executor as "codex" | "claude-code" | "antigravity",
 		);
 		telemetry = {
 			...parsed.telemetry,
@@ -912,8 +913,16 @@ ${pending.marker}`,
 			...(telemetry.model ? ["--model", telemetry.model] : []),
 		);
 	}
+	const otlpServer =
+		(configured || process.env.TEDIX_LANE_OTEL === "1") &&
+		!process.env.OTEL_EXPORTER_OTLP_ENDPOINT
+			? await (
+					await import("./otel-lane-telemetry")
+				).startLoopbackOtlpServer(telemetry.model)
+			: undefined;
 	const env = {
 		...(opencode ? openCodeLaneEnv() : laneChildEnv()),
+		...(otlpServer ? otlpServer.env : {}),
 		...(deps.admitted && deps.agentIdentity && !devin
 			? {
 					TEDIX_AGENT_SESSION: deps.agentIdentity.session,
@@ -1927,17 +1936,20 @@ ${pending.marker}`,
 						nativeId,
 						claudeConfigDirectory(env, deps.cwd),
 					);
-				} else path = codexTranscript(nativeId);
+				} else if (executor === "antigravity") {
+					const { antigravityTranscript } = await import("./lane-telemetry");
+					path = antigravityTranscript(nativeId, env);
+				} else if (executor === "codex") path = codexTranscript(nativeId);
 			if (deps.sessionKey && claudeJson && !path) {
 				exitCode = 1;
 				telemetry.finalMessage =
 					"Native Claude transcript is unavailable; result needs reconciliation";
 			}
-			if (path && ["codex", "claude-code"].includes(executor!)) {
+			if (path && ["codex", "claude-code", "antigravity"].includes(executor!)) {
 				const { parseLaneTranscript } = await import("./lane-telemetry");
 				const parsed = await parseLaneTranscript(
 					path,
-					executor as "codex" | "claude-code",
+					executor as "codex" | "claude-code" | "antigravity",
 					deps.usageSince,
 				);
 				if (deps.sessionKey && parsed.sessionKey !== deps.sessionKey) {
@@ -1948,6 +1960,7 @@ ${pending.marker}`,
 				}
 				telemetry = {
 					...parsed.telemetry,
+					finalMessage: parsed.telemetry.finalMessage || telemetry.finalMessage,
 					brief: telemetry.brief,
 					source: "wrapper",
 					rateScope: telemetry.rateScope,
@@ -2097,6 +2110,19 @@ ${pending.marker}`,
 					? "succeeded"
 					: "failed",
 	};
+	if (otlpServer) {
+		await otlpServer.close();
+		const otlp = otlpServer.snapshot();
+		if (!telemetry.model && otlp.model) telemetry.model = otlp.model;
+		if (otlp.provider && (!telemetry.provider || configured))
+			telemetry.provider = otlp.provider;
+		if (!telemetry.usage && otlp.usage) {
+			telemetry.usage = otlp.usage;
+			if (otlp.usageSamples) telemetry.usageSamples = otlp.usageSamples;
+		}
+		if (!Object.keys(telemetry.tools).length && Object.keys(otlp.tools).length)
+			telemetry.tools = otlp.tools;
+	}
 	if (!telemetry.usage && claudeResultUsage)
 		telemetry.usage = claudeResultUsage;
 	if (!telemetry.usage && codexStreamUsage && deps.usageSince === undefined)

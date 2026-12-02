@@ -38,7 +38,7 @@ test("Antigravity's nested stream keeps deltas, native ids, tool starts and auth
 		usage: {
 			input_tokens: 30,
 			output_tokens: 5,
-			cache_read_tokens: 20,
+			cache_read_tokens: 200,
 			thinking_tokens: 2,
 		},
 	};
@@ -46,7 +46,7 @@ test("Antigravity's nested stream keeps deltas, native ids, tool starts and auth
 		text: "hello world",
 		failed: false,
 		turns: 1,
-		usage: { input: 30, output: 5, cached: 20, reasoning: 2 },
+		usage: { input: 230, output: 5, cached: 200, reasoning: 2 },
 	});
 	expect(
 		antigravityStreamEvent({

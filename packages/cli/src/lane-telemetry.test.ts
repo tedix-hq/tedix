@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -372,3 +372,80 @@ it.each([false, true])(
 		);
 	},
 );
+
+it("parses Antigravity brain transcripts into per-step usageSamples with cached input included in totals", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "agy-lane-test-"));
+	const logDir = join(dir, "brain", "conv-123", ".system_generated", "logs");
+	mkdirSync(logDir, { recursive: true });
+	const logPath = join(logDir, "transcript.jsonl");
+	writeFileSync(
+		logPath,
+		[
+			JSON.stringify({
+				step_index: 0,
+				type: "USER_INPUT",
+				created_at: "2026-12-02T10:00:00Z",
+				content:
+					"Inspect telemetry for Work: 040633e3-5832-4aa6-a53b-4addffd6afb4",
+			}),
+			JSON.stringify({
+				step_index: 1,
+				type: "PLANNER_RESPONSE",
+				created_at: "2026-12-02T10:00:05Z",
+				model: "gemini-4-carbon-medium",
+				input_tokens: 400,
+				cache_read_tokens: 5000,
+				output_tokens: 120,
+				thinking_tokens: 30,
+				tool_calls: [{ name: "read_file", id: "tc-1" }],
+			}),
+			JSON.stringify({
+				step_index: 2,
+				type: "PLANNER_RESPONSE",
+				created_at: "2026-12-02T10:00:12Z",
+				model: "gemini-4-carbon-medium",
+				input_tokens: 100,
+				cache_read_tokens: 5400,
+				output_tokens: 80,
+				content: "All checks passed.",
+			}),
+		].join("\n") + "\n",
+	);
+	try {
+		const parsed = await parseLaneTranscript(logPath, "antigravity");
+		expect(parsed.sessionKey).toBe("conv-123");
+		expect(parsed.modelTurns).toBe(2);
+		expect(parsed.telemetry.provider).toBe("google");
+		expect(parsed.telemetry.model).toBe("gemini-4-carbon-medium");
+		expect(parsed.telemetry.tools).toEqual({ read_file: 1 });
+		expect(parsed.telemetry.usage).toEqual({
+			input: 10900,
+			cached: 10400,
+			output: 200,
+			reasoning: 30,
+		});
+		expect(parsed.telemetry.usageSamples).toEqual([
+			{
+				model: "gemini-4-carbon-medium",
+				input: 5400,
+				cached: 5000,
+				output: 120,
+				reasoning: 30,
+				cacheWrite: 0,
+			},
+			{
+				model: "gemini-4-carbon-medium",
+				input: 5500,
+				cached: 5400,
+				output: 80,
+				reasoning: 0,
+				cacheWrite: 0,
+			},
+		]);
+		expect(LaneTelemetryInputSchema.safeParse(parsed.telemetry).success).toBe(
+			true,
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
