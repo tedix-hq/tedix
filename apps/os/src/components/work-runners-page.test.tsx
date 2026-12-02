@@ -296,4 +296,58 @@ describe("WorkRunnersPage", () => {
 		expect(text).not.toContain("<time>");
 		expect(detail?.querySelector(`time[datetime="${retryAt}"]`)).not.toBeNull();
 	});
+
+	it("surfaces 5-hour and Weekly subscription headroom and reset times in rows and expanded details", async () => {
+		const reset5h = new Date(Date.now() + 3 * 3_600_000).toISOString();
+		const resetWeekly = new Date(Date.now() + 4 * 86_400_000).toISOString();
+		const codexReport = {
+			...busyReport,
+			executor: "codex",
+			lane: "lane-codex",
+			quota: {
+				planType: "pro",
+				windows: [
+					{ name: "5-hour", usedPercent: 22, resetsAt: reset5h },
+					{ name: "Weekly", usedPercent: 86, resetsAt: resetWeekly },
+				],
+			},
+		} as unknown as DispatcherHealthReport;
+
+		api.listHealth.mockResolvedValue({
+			reportedAt: nowIso,
+			data: [codexReport],
+		});
+		api.listAttempts.mockResolvedValue({
+			data: [],
+			nextCursor: null,
+			hasMore: false,
+		});
+
+		const container = await renderPage();
+		const row = container.querySelector('[data-runner-row="lane-codex"]');
+		expect(row?.textContent).toContain("Pro plan");
+		expect(row?.textContent).toContain("5-hour: 78% left");
+		expect(row?.textContent).toContain("resets in 3h");
+		expect(row?.textContent).toContain("Weekly: 14% left");
+		expect(row?.textContent).toContain("resets in 4d");
+
+		const toggle = container.querySelector<HTMLButtonElement>(
+			'button[aria-label="Show details for Codex"]',
+		);
+		await act(async () => {
+			toggle!.click();
+		});
+
+		const detail = container.querySelector(
+			'[data-runner-details="lane-codex"]',
+		);
+		expect(detail?.textContent).toContain("Subscription headroom");
+		expect(detail?.textContent).toContain("22% used");
+		expect(detail?.textContent).toContain("86% used");
+		expect(detail?.querySelectorAll('[role="meter"]')).toHaveLength(2);
+		expect(detail?.querySelector(`time[datetime="${reset5h}"]`)).not.toBeNull();
+		expect(
+			detail?.querySelector(`time[datetime="${resetWeekly}"]`),
+		).not.toBeNull();
+	});
 });

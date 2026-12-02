@@ -32,6 +32,7 @@ import { WorkstationInspectionPanel } from "@/components/workstation-inspection-
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
+import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
 import {
 	readWorkRunDrafts,
 	reconcileWorkRunDrafts,
@@ -106,6 +107,36 @@ function RunHeader({
 	const last = run.steps.at(-1)?.at;
 	const agent =
 		attempt && names?.get(`${attempt.executorType}:${attempt.executorId}`);
+	const telemetry = readWorkAttemptTelemetry(attempt);
+	const headerFacts: Array<[string, string]> = [
+		[
+			"Agent",
+			agent ?? (attempt?.executorType === "tedi" ? "Tedi" : "External agent"),
+		],
+		["Runner", launch?.[1] ?? "Not reported"],
+		["Model", telemetry.modelLabel ?? launch?.[4] ?? "Not reported"],
+		["Machine", launch?.[3] ?? "Not reported"],
+		[
+			"Elapsed",
+			seconds === null
+				? "Not reported"
+				: `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
+		],
+		[
+			"Last step",
+			last === undefined
+				? "No steps reported"
+				: relativeTime(new Date(last).toISOString(), new Date(now)),
+		],
+		...(telemetry.usageLabel
+			? ([["Tokens", telemetry.usageLabel]] as Array<[string, string]>)
+			: []),
+		...(telemetry.costValueLabel
+			? ([["Estimated cost", telemetry.costValueLabel]] as Array<
+					[string, string]
+				>)
+			: []),
+	];
 	const next = run.live
 		? null
 		: attempt?.outcome === "landed_unverified"
@@ -138,31 +169,10 @@ function RunHeader({
 				</p>
 			) : null}
 			<dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-				{[
-					[
-						"Agent",
-						agent ??
-							(attempt?.executorType === "tedi" ? "Tedi" : "External agent"),
-					],
-					["Runner", launch?.[1] ?? "Not reported"],
-					["Model", launch?.[4] ?? "Not reported"],
-					["Machine", launch?.[3] ?? "Not reported"],
-					[
-						"Elapsed",
-						seconds === null
-							? "Not reported"
-							: `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
-					],
-					[
-						"Last step",
-						last === undefined
-							? "No steps reported"
-							: relativeTime(new Date(last).toISOString(), new Date(now)),
-					],
-				].map(([label, value]) => (
+				{headerFacts.map(([label, value]) => (
 					<div key={label} className="min-w-0">
 						<dt className="text-kumo-subtle">{label}</dt>
-						<dd className="m-0 break-words">{value}</dd>
+						<dd className="m-0 break-words tabular-nums">{value}</dd>
 					</div>
 				))}
 			</dl>

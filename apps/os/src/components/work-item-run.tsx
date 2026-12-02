@@ -60,6 +60,7 @@ export type WorkRunAttempt = {
 	runtimeState?: string;
 	attemptNumber?: number;
 	summary?: string | null;
+	metadata?: Record<string, unknown>;
 };
 
 export type WorkRunEntry =

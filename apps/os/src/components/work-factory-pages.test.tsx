@@ -1016,3 +1016,76 @@ it("renders verified raster evidence as an image", () => {
 	expect(html).toContain('alt="Work evidence preview"');
 	expect(html).toContain('src="data:image/png;base64,aW1hZ2U="');
 });
+
+describe("Attempt telemetry on Work Item pages", () => {
+	it("renders model, effort, token breakdown, and estimated cost when present", () => {
+		const html = renderToStaticMarkup(
+			<WorkRecordedOutcome
+				attempt={{
+					runtimeState: "finished",
+					outcome: "succeeded",
+					finishedAt: "2026-12-02T12:28:36.350Z",
+					metadata: {
+						routing: { model: "claude-sonnet-4-6", effort: "high" },
+						usage: {
+							input: 1295104,
+							cached: 1245235,
+							output: 11921,
+							reasoning: 2139,
+						},
+						runnerMetrics: {
+							modelId: "claude-opus-5-5",
+							effort: "medium",
+							costBasis: "metered_rate",
+							estimatedCostUsd: 0.0412,
+						},
+					},
+				}}
+			/>,
+		);
+		expect(html).toContain("Model claude-opus-5-5 (medium effort)");
+		expect(html).toContain(
+			"1,295,104 input, 1,245,235 cached, 11,921 output, 2,139 reasoning tokens",
+		);
+		expect(html).toContain("Est. $0.04");
+	});
+
+	it("falls back to routing model, formats sub-cent cost, and omits unknown cost instead of fake $0.00", () => {
+		const unknownCostHtml = renderToStaticMarkup(
+			<WorkAttemptActivity
+				attempt={{
+					finishedAt: "2026-12-02T12:28:36.350Z",
+					metadata: {
+						routing: { model: "gpt-6.1-sol" },
+						runnerMetrics: {
+							tokensIn: 14200,
+							tokensOut: 650,
+							costBasis: "unknown",
+							estimatedCostUsd: null,
+						},
+					},
+				}}
+			/>,
+		);
+		expect(unknownCostHtml).toContain("Model gpt-6.1-sol");
+		expect(unknownCostHtml).toContain("14,200 input, 650 output tokens");
+		expect(unknownCostHtml).not.toContain("$0.00");
+		expect(unknownCostHtml).not.toContain("Est.");
+
+		const subCentHtml = renderToStaticMarkup(
+			<WorkAttemptActivity
+				attempt={{
+					finishedAt: "2026-12-02T12:28:36.350Z",
+					metadata: {
+						runnerMetrics: {
+							modelId: "gpt-6.1-mini",
+							costBasis: "subscription_share",
+							estimatedCostUsd: 0.0034,
+						},
+					},
+				}}
+			/>,
+		);
+		expect(subCentHtml).toContain("Est. &lt;$0.01");
+	});
+});

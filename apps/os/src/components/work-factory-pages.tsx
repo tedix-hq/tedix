@@ -39,6 +39,7 @@ import {
 	workDue,
 	workReminders,
 } from "@/lib/work-detail";
+import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
 import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import { Link } from "@/components/kumo/link";
@@ -1255,6 +1256,7 @@ type WorkAttemptActivityFields = {
 	finishedAt?: string | null;
 	summary?: string | null;
 	metadata?: Record<string, unknown>;
+	runnerMetrics?: Record<string, unknown>;
 };
 
 export function workAttemptSessionLabel(session: string): string {
@@ -1274,6 +1276,7 @@ export function WorkAttemptActivity({
 	useOsFormattingPreferences();
 	const session = attempt.externalSessionKey || attempt.executorSessionId;
 	const timestamp = attempt.finishedAt ?? attempt.heartbeatAt;
+	const telemetry = readWorkAttemptTelemetry(attempt);
 	const overdue =
 		!attempt.finishedAt &&
 		attempt.expiresAt &&
@@ -1297,6 +1300,17 @@ export function WorkAttemptActivity({
 					"Activity time not recorded"
 				)}
 			</Text>
+			{telemetry.summaryLine ? (
+				<Text
+					as="span"
+					role="label"
+					tone="secondary"
+					className="tabular-nums"
+					data-attempt-telemetry=""
+				>
+					{telemetry.summaryLine}
+				</Text>
+			) : null}
 			<CollapsibleDefaultTrigger>Session details</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent keepMounted>
 				<Text

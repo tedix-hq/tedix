@@ -29,6 +29,11 @@ import {
 } from "./work-surface-primitives";
 import { dispatcherHealthQueryOptions } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
+import {
+	formatQuotaWindowBadge,
+	quotaBadgeVariant,
+	runnerQuotaSummary,
+} from "@/lib/work-runners";
 import { OS_COPY } from "@/shared/os-copy";
 import { isStaleReport, OrganizationMachines } from "./organization-machines";
 
@@ -342,6 +347,45 @@ const WAIT_LABELS = {
 	held: "Held for review",
 };
 
+export function DutyQuotaHeadroom({
+	lane,
+	now,
+}: {
+	lane: DispatcherHealthReport;
+	now: number;
+}) {
+	const quota = runnerQuotaSummary(lane, [], now);
+	if (!quota) return null;
+	return (
+		<div data-lane-quota={lane.lane} className="grid gap-1">
+			{quota.planType ? (
+				<Badge variant="outline">{quota.planType} plan</Badge>
+			) : null}
+			{quota.windows.map((window) => (
+				<div key={window.name} className="flex flex-wrap items-center gap-1.5">
+					<Badge
+						variant={quotaBadgeVariant(window.remainingPercent)}
+						className="tabular-nums"
+					>
+						{formatQuotaWindowBadge(window)}
+					</Badge>
+					{window.resetAt ? (
+						<Text as="span" role="caption" tone="secondary">
+							{Date.parse(window.resetAt) > now ? "resets" : "reset"}{" "}
+							<time
+								dateTime={window.resetAt}
+								title={absoluteTime(window.resetAt)}
+							>
+								{relativeTime(window.resetAt, new Date(now))}
+							</time>
+						</Text>
+					) : null}
+				</div>
+			))}
+		</div>
+	);
+}
+
 function DutyRow({ lane, now }: { lane: DispatcherHealthReport; now: number }) {
 	const stale = isStaleReport(lane, now);
 	const duty = lane.duty;
@@ -395,18 +439,21 @@ function DutyRow({ lane, now }: { lane: DispatcherHealthReport; now: number }) {
 				</Text>
 			</TableCell>
 			<TableCell label="State" className="whitespace-normal align-top">
-				<Badge
-					variant={
-						stale ||
-						(duty
-							? ["failed", "stopped", "unknown"].includes(duty.state)
-							: !lane.running)
-							? "warning"
-							: "secondary"
-					}
-				>
-					{state}
-				</Badge>
+				<div className="grid justify-items-start gap-1.5">
+					<Badge
+						variant={
+							stale ||
+							(duty
+								? ["failed", "stopped", "unknown"].includes(duty.state)
+								: !lane.running)
+								? "warning"
+								: "secondary"
+						}
+					>
+						{state}
+					</Badge>
+					{!stale ? <DutyQuotaHeadroom lane={lane} now={now} /> : null}
+				</div>
 			</TableCell>
 			<TableCell
 				label="Work"

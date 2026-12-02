@@ -5,6 +5,7 @@ import {
 	groupRunnerProblems,
 	groupRunnersByMachine,
 	parseSkipReason,
+	runnerQuotaSummary,
 	runnerRecentRuns,
 	runnerStatus,
 	runnerTodayOutcomes,
@@ -391,5 +392,146 @@ describe("runnerStatus and outcomes", () => {
 			waitingOnPerson: 1,
 		});
 		expect(runnerRecentRuns(busy, attempts)).toHaveLength(4);
+	});
+});
+
+describe("runnerQuotaSummary", () => {
+	it("extracts 5-hour and Weekly headroom and reset times from runner quota windows and active subscription attempts", () => {
+		const reset5h = "2026-11-28T19:37:00.000Z";
+		const resetWeekly = "2026-12-03T16:37:00.000Z";
+		const claude = {
+			...makeReport({ executor: "claude-code", lane: "lane-claude" }),
+			quota: {
+				planType: "max",
+				fiveHour: { usedPercent: 18, resetsAt: reset5h },
+				weekly: { utilization: 0.92, resetsAt: resetWeekly },
+			},
+		} as unknown as DispatcherHealthReport;
+
+		expect(runnerQuotaSummary(claude, [], NOW)).toEqual({
+			planType: "Max",
+			windows: [
+				{
+					name: "5-hour",
+					usedPercent: 18,
+					remainingPercent: 82,
+					resetAt: reset5h,
+				},
+				{
+					name: "Weekly",
+					usedPercent: 92,
+					remainingPercent: 8,
+					resetAt: resetWeekly,
+				},
+			],
+		});
+
+		const codex = makeReport({ executor: "codex", lane: "lane-codex" });
+		const activeWindowReset = NOW + 4 * 86_400_000;
+		const expiredWindowReset = NOW - 60_000;
+		const attempts: WorkAttemptProjection[] = [
+			{
+				attempt: {
+					id: "bbbb0000-0000-4000-8000-000000000001",
+					orgId: "00000000-0000-4000-8000-000000000001",
+					workItemId: "33333333-3333-4333-8333-333333333333",
+					executorType: "external_agent",
+					executorId: "codex",
+					executorSessionId: null,
+					externalSessionKey: "codex:ses_1",
+					runtimeState: "finished",
+					outcome: "succeeded",
+					runId: null,
+					admissionId: null,
+					attemptNumber: 1,
+					startedAt: "2026-11-28T16:00:00.000Z",
+					heartbeatAt: "2026-11-28T16:10:00.000Z",
+					expiresAt: null,
+					finishedAt: "2026-11-28T16:10:00.000Z",
+					summary: "Done",
+					metadata: {
+						agentHarness: "codex",
+						runnerSubscription: {
+							window: "Weekly",
+							windowMinutes: 10080,
+							monthlyPriceUsd: 200,
+							resetAt: activeWindowReset,
+							before: 30,
+							after: 36,
+							beforeAt: NOW - 600_000,
+							afterAt: NOW - 300_000,
+						},
+					},
+				},
+				workItem: {
+					id: "33333333-3333-4333-8333-333333333333",
+					title: "Task",
+					disposition: "completed",
+					workKind: "coding",
+					riskLevel: "low",
+					priority: "normal",
+					projectId: null,
+					accountableOwnerType: null,
+					accountableOwnerId: null,
+				},
+			},
+			{
+				attempt: {
+					id: "bbbb0000-0000-4000-8000-000000000002",
+					orgId: "00000000-0000-4000-8000-000000000001",
+					workItemId: "33333333-3333-4333-8333-333333333333",
+					executorType: "external_agent",
+					executorId: "codex",
+					executorSessionId: null,
+					externalSessionKey: "codex:ses_0",
+					runtimeState: "finished",
+					outcome: "succeeded",
+					runId: null,
+					admissionId: null,
+					attemptNumber: 1,
+					startedAt: "2026-11-28T10:00:00.000Z",
+					heartbeatAt: "2026-11-28T10:10:00.000Z",
+					expiresAt: null,
+					finishedAt: "2026-11-28T10:10:00.000Z",
+					summary: "Earlier window",
+					metadata: {
+						agentHarness: "codex",
+						runnerSubscription: {
+							window: "5-hour",
+							windowMinutes: 300,
+							monthlyPriceUsd: 200,
+							resetAt: expiredWindowReset,
+							before: 80,
+							after: 95,
+							beforeAt: NOW - 25_000_000,
+							afterAt: NOW - 24_000_000,
+						},
+					},
+				},
+				workItem: {
+					id: "33333333-3333-4333-8333-333333333333",
+					title: "Task",
+					disposition: "completed",
+					workKind: "coding",
+					riskLevel: "low",
+					priority: "normal",
+					projectId: null,
+					accountableOwnerType: null,
+					accountableOwnerId: null,
+				},
+			},
+		];
+
+		expect(runnerQuotaSummary(codex, attempts, NOW)).toEqual({
+			planType: null,
+			windows: [
+				{
+					name: "Weekly",
+					usedPercent: 36,
+					remainingPercent: 64,
+					resetAt: new Date(activeWindowReset).toISOString(),
+				},
+			],
+		});
 	});
 });

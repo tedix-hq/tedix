@@ -28,6 +28,7 @@ import {
 	LayerCardSecondary,
 } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
+import { Meter } from "@/components/kumo/meter";
 import { Page } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import {
@@ -56,14 +57,17 @@ import { workRefreshOptions } from "@/lib/work-refresh";
 import {
 	formatNativeActivityShort,
 	formatPhaseLabel,
+	formatQuotaWindowBadge,
 	formatSkipDetail,
 	groupRunnerProblems,
 	groupRunnersByMachine,
 	hasAnyTodayOutcome,
 	parseSkipReason,
+	quotaBadgeVariant,
 	type RunnerMachineGroup,
 	type RunnerProblemGroup,
 	runnerDisplayName,
+	runnerQuotaSummary,
 	runnerRecentRuns,
 	runnerStatus,
 	runnerTodayOutcomes,
@@ -202,6 +206,7 @@ function RunnerDetailsPanel({
 	const skipSummary = summarizeRunnerSkips(lane);
 	const reliability = lane.duty?.reliability?.runners ?? [];
 	const recentRuns = runnerRecentRuns(lane, attempts);
+	const quota = runnerQuotaSummary(lane, attempts, now);
 
 	const observedAt = lane.duty?.observedAt ?? lane.observedAt;
 	const hasDiagnostics =
@@ -213,6 +218,7 @@ function RunnerDetailsPanel({
 		waiting.length > 0 ||
 		skipSummary.idleBreakdown.length > 0;
 	const hasRuns = recentRuns.length > 0;
+	const hasQuota = Boolean(quota && quota.windows.length > 0);
 
 	return (
 		<div
@@ -242,7 +248,58 @@ function RunnerDetailsPanel({
 				</div>
 			) : null}
 
-			{!hasSkips && !hasRuns ? (
+			{hasQuota && quota ? (
+				<section
+					aria-label={`Subscription headroom for ${runnerDisplayName(lane)}`}
+					className="grid min-w-0 gap-2"
+				>
+					<div className="flex flex-wrap items-center gap-2">
+						<Text as="h4" role="control" weight="semibold" tone="strong">
+							Subscription headroom
+						</Text>
+						{quota.planType ? (
+							<Badge variant="secondary">{quota.planType} plan</Badge>
+						) : null}
+					</div>
+					<div className="grid min-w-0 gap-2 sm:grid-cols-2">
+						{quota.windows.map((window) => (
+							<Surface key={window.name} className="grid min-w-0 gap-1.5 p-2.5">
+								{window.remainingPercent !== null ? (
+									<Meter
+										label={`${window.name} remaining`}
+										value={window.remainingPercent}
+									/>
+								) : (
+									<Text role="body" weight="medium">
+										{formatQuotaWindowBadge(window)}
+									</Text>
+								)}
+								<div className="flex flex-wrap items-center justify-between gap-2 text-kumo-subtle type-tedix-caption">
+									{window.usedPercent !== null ? (
+										<span className="tabular-nums">
+											{window.usedPercent}% used
+											{window.detail ? ` · ${window.detail}` : ""}
+										</span>
+									) : window.detail ? (
+										<span>{window.detail}</span>
+									) : null}
+									{window.resetAt ? (
+										<TimeWithTooltip
+											iso={window.resetAt}
+											now={now}
+											prefix={
+												Date.parse(window.resetAt) > now ? "Resets" : "Reset"
+											}
+										/>
+									) : null}
+								</div>
+							</Surface>
+						))}
+					</div>
+				</section>
+			) : null}
+
+			{!hasSkips && !hasRuns && !hasQuota ? (
 				<Empty appearance="inline">
 					<EmptyHeader>
 						<EmptyTitle>No skipped tasks or recent runs</EmptyTitle>
@@ -483,6 +540,8 @@ function RunnerRow({
 	const hasOutcomes = hasAnyTodayOutcome(outcomes);
 
 	const skipBadgeLabel = summarizeRunnerSkips(lane).rowBadgeLabel;
+	const quota =
+		status.kind === "stale" ? null : runnerQuotaSummary(lane, attempts, now);
 
 	return (
 		<Fragment>
@@ -516,9 +575,46 @@ function RunnerRow({
 					</div>
 				</TableCell>
 				<TableCell label="Status" className="whitespace-normal align-top">
-					<Badge appearance="dot" variant={status.variant}>
-						{status.label}
-					</Badge>
+					<div className="grid justify-items-start gap-1.5">
+						<div className="flex flex-wrap items-center gap-1.5">
+							<Badge appearance="dot" variant={status.variant}>
+								{status.label}
+							</Badge>
+							{quota?.planType ? (
+								<Badge variant="outline">{quota.planType} plan</Badge>
+							) : null}
+						</div>
+						{quota && quota.windows.length > 0 ? (
+							<div data-runner-quota={lane.lane} className="grid gap-1">
+								{quota.windows.map((window) => (
+									<div
+										key={window.name}
+										className="flex flex-wrap items-center gap-1.5"
+									>
+										<Badge
+											variant={quotaBadgeVariant(window.remainingPercent)}
+											className="tabular-nums"
+										>
+											{formatQuotaWindowBadge(window)}
+										</Badge>
+										{window.resetAt ? (
+											<span className="text-kumo-subtle type-tedix-caption">
+												<TimeWithTooltip
+													iso={window.resetAt}
+													now={now}
+													prefix={
+														Date.parse(window.resetAt) > now
+															? "resets"
+															: "reset"
+													}
+												/>
+											</span>
+										) : null}
+									</div>
+								))}
+							</div>
+						) : null}
+					</div>
 				</TableCell>
 				<TableCell
 					label={hasCurrentTasks ? "Current tasks" : undefined}

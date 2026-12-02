@@ -1,0 +1,166 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { formatCount, osLocale } from "@/lib/format";
+
+export type WorkAttemptTelemetrySource = {
+	metadata?: Record<string, unknown> | null;
+	runnerMetrics?: Record<string, unknown> | null;
+};
+
+export type WorkAttemptUsageBreakdown = {
+	input: number | null;
+	cached: number | null;
+	output: number | null;
+	reasoning: number | null;
+};
+
+export type WorkAttemptTelemetrySummary = {
+	model: string | null;
+	effort: string | null;
+	modelLabel: string | null;
+	usage: WorkAttemptUsageBreakdown | null;
+	usageLabel: string | null;
+	estimatedCostUsd: number | null;
+	costValueLabel: string | null;
+	costLabel: string | null;
+	summaryLine: string | null;
+};
+
+function nonEmptyText(value: unknown): string | null {
+	return typeof value === "string" && value.trim().length > 0
+		? value.trim()
+		: null;
+}
+
+function nonNegativeInt(value: unknown): number | null {
+	return typeof value === "number" &&
+		Number.isFinite(value) &&
+		value >= 0 &&
+		Number.isInteger(value)
+		? value
+		: null;
+}
+
+function nonNegativeNumber(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0
+		? value
+		: null;
+}
+
+export function formatAttemptCostUsd(
+	costUsd: number | null | undefined,
+): string | null {
+	if (costUsd == null || !Number.isFinite(costUsd) || costUsd < 0) return null;
+	if (costUsd === 0) return "$0.00";
+	if (costUsd < 0.01) return "<$0.01";
+	return new Intl.NumberFormat(osLocale(), {
+		style: "currency",
+		currency: "USD",
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+	}).format(costUsd);
+}
+
+export function formatAttemptUsageBreakdown(
+	usage: WorkAttemptUsageBreakdown | null,
+): string | null {
+	if (!usage) return null;
+	const parts: string[] = [];
+	if (usage.input !== null) {
+		parts.push(`${formatCount(usage.input)} input`);
+	}
+	if (usage.cached !== null && usage.cached > 0) {
+		parts.push(`${formatCount(usage.cached)} cached`);
+	}
+	if (usage.output !== null) {
+		parts.push(`${formatCount(usage.output)} output`);
+	}
+	if (usage.reasoning !== null && usage.reasoning > 0) {
+		parts.push(`${formatCount(usage.reasoning)} reasoning`);
+	}
+	return parts.length > 0 ? `${parts.join(", ")} tokens` : null;
+}
+
+export function readWorkAttemptTelemetry(
+	source?: WorkAttemptTelemetrySource | null,
+): WorkAttemptTelemetrySummary {
+	const metadata = isRecord(source?.metadata) ? source.metadata : {};
+	const runnerMetrics = isRecord(source?.runnerMetrics)
+		? source.runnerMetrics
+		: isRecord(metadata.runnerMetrics)
+			? metadata.runnerMetrics
+			: {};
+	const routing = isRecord(metadata.routing) ? metadata.routing : {};
+	const runnerTelemetry = isRecord(metadata.runnerTelemetry)
+		? metadata.runnerTelemetry
+		: {};
+
+	const model =
+		nonEmptyText(runnerMetrics.modelId) ??
+		nonEmptyText(runnerTelemetry.model) ??
+		nonEmptyText(routing.model) ??
+		nonEmptyText(routing.configuredModel);
+	const effort =
+		nonEmptyText(runnerMetrics.effort) ??
+		nonEmptyText(runnerTelemetry.reasoningEffort) ??
+		nonEmptyText(routing.effort);
+	const modelLabel =
+		model && effort
+			? `${model} (${effort} effort)`
+			: model
+				? model
+				: effort
+					? `${effort} effort`
+					: null;
+
+	const usageRecord = isRecord(metadata.usage)
+		? metadata.usage
+		: isRecord(runnerMetrics.usage)
+			? runnerMetrics.usage
+			: isRecord(runnerTelemetry.usage)
+				? runnerTelemetry.usage
+				: null;
+
+	const input =
+		nonNegativeInt(usageRecord?.input) ??
+		nonNegativeInt(runnerMetrics.tokensIn);
+	const cached = nonNegativeInt(usageRecord?.cached);
+	const output =
+		nonNegativeInt(usageRecord?.output) ??
+		nonNegativeInt(runnerMetrics.tokensOut);
+	const reasoning = nonNegativeInt(usageRecord?.reasoning);
+
+	const usage =
+		input !== null || cached !== null || output !== null || reasoning !== null
+			? { input, cached, output, reasoning }
+			: null;
+	const usageLabel = formatAttemptUsageBreakdown(usage);
+
+	const unknownBasis = runnerMetrics.costBasis === "unknown";
+	const rawMetricsCost = nonNegativeNumber(runnerMetrics.estimatedCostUsd);
+	const metricsCost =
+		unknownBasis && rawMetricsCost === 0 ? null : rawMetricsCost;
+	const estimatedCostUsd =
+		metricsCost ??
+		nonNegativeNumber(runnerTelemetry.estimatedCostUsd) ??
+		nonNegativeNumber(metadata.estimatedCostUsd);
+	const costValueLabel = formatAttemptCostUsd(estimatedCostUsd);
+	const costLabel = costValueLabel ? `Est. ${costValueLabel}` : null;
+
+	const summaryParts = [
+		modelLabel ? `Model ${modelLabel}` : null,
+		usageLabel,
+		costLabel,
+	].filter((part): part is string => Boolean(part));
+
+	return {
+		model,
+		effort,
+		modelLabel,
+		usage,
+		usageLabel,
+		estimatedCostUsd,
+		costValueLabel,
+		costLabel,
+		summaryLine: summaryParts.length > 0 ? summaryParts.join(" · ") : null,
+	};
+}
