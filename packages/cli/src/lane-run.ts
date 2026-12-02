@@ -10,6 +10,7 @@ import {
 	laneLimitsSchema,
 	type LaneLimits,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { agentTraits } from "./agent-traits";
 import { executionFlags } from "./lane-execution-settings";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -455,12 +456,9 @@ async function runLaneProcessWithReporter(
 					? permissionSchema.parse(JSON.parse(options.get("--permission")!))
 					: undefined,
 			});
-	if (command.length && (executor === "codex" || executor === "claude-code"))
-		command.splice(
-			executor === "codex" ? 2 : 1,
-			0,
-			...executionFlags(executor, settings),
-		);
+	const flagInsertIndex = agentTraits(executor).flagInsertIndex;
+	if (command.length && flagInsertIndex !== undefined)
+		command.splice(flagInsertIndex, 0, ...executionFlags(executor, settings));
 
 	const projectId = options.get("--project");
 	if (!projectId) throw new Error("--project is required");
@@ -562,23 +560,11 @@ async function runLaneProcessWithReporter(
 			(antigravity ? localExecutorModels.antigravity : null),
 		provider:
 			deps.configured?.provider ??
-			(devin
-				? "devin"
-				: executor === "codex"
-					? "openai"
-					: executor === "claude-code"
-						? "anthropic"
-						: antigravity
-							? "google"
-							: cursor
-								? "cursor"
-								: opencode
-									? (nativeThread?.modelProvider ??
-										options.get("--model")?.split("/")[0] ??
-										null)
-									: tedi
-										? "tedix"
-										: null),
+			(opencode
+				? (nativeThread?.modelProvider ??
+					options.get("--model")?.split("/")[0] ??
+					null)
+				: (agentTraits(executor).provider ?? null)),
 		reasoningEffort:
 			opencode || settings.effort === "model-default"
 				? null

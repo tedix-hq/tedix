@@ -1,0 +1,20 @@
+{
+	"packages/cli/src/lane-run.ts": 10,
+	"packages/cli/src/supervise.ts": 3,
+	"packages/cli/src/lane.ts": 1,
+	"packages/cli/src/lane-agent.ts": 5,
+	"packages/cli/src/supervise-runners.ts": 1,
+	"packages/cli/src/supervise-lead.ts": 1,
+	"packages/cli/src/supervise-questions.ts": 10,
+	"packages/cli/src/lane-telemetry.ts": 12,
+	"packages/cli/src/lane-routing.ts": 16,
+	"packages/cli/src/lane-steps.ts": 7,
+	"packages/cli/src/lane-executor-preflight.ts": 6,
+	"packages/cli/src/lane-execution-settings.ts": 6,
+	"packages/cli/src/lane-machine-tools.ts": 1,
+	"packages/cli/src/lane-executor-probe.ts": 2,
+	"packages/cli/src/lane-tool-load.ts": 1,
+	"packages/cli/src/lane-budget.ts": 3,
+	"packages/cli/src/lane-routing-command.ts": 5,
+	"packages/cli/src/lane-serve.ts": 58
+}

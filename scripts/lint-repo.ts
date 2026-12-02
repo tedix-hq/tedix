@@ -30,6 +30,7 @@ const GATES: string[][] = [
 	["lint-contracts.ts"],
 	["lint-os.ts"],
 	["lint-tool-class.ts"],
+	["lint-agent-names.ts"],
 	["lint-demo-identities.ts"],
 	["lint-public-quality.ts", "--strict"],
 ];

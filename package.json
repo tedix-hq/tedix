@@ -46,6 +46,7 @@
 		"installation-manifest:overlay": "bun packages/installation-manifest/src/workspace-example-cli.ts",
 		"installation-manifest:overlay:check": "bun run installation-manifest:overlay --check",
 		"lint": "bun run lint:repo && bun run format:check && bun run lint:code && bun run lint:deps && bun run type-check && bun run type-check:scripts && bun run types:check",
+		"lint:agent-names": "bun scripts/lint-agent-names.ts",
 		"lint:authz": "bun scripts/lint-authz.ts",
 		"lint:code": "vp lint",
 		"lint:d1": "bun scripts/lint-d1.ts",
