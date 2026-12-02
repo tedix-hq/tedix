@@ -24,7 +24,10 @@ import {
 } from "@tedix/db/schema/work-factory";
 import { workEvents, workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	approvalPolicyFixtureTables,
+	schemaDdl,
+} from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workApprovalsContractRouter } from "./work-approvals";
@@ -50,6 +53,7 @@ function fixture(userId = "canonical-user-id") {
 			workEvents,
 			workApprovalProposals,
 			workApprovalDecisions,
+			...approvalPolicyFixtureTables,
 			organizationMembers,
 			tedis,
 			projects,

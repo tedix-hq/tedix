@@ -10,7 +10,10 @@ import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	approvalPolicyFixtureTables,
+	schemaDdl,
+} from "@tedix/db/test/schema-ddl";
 import {
 	afterEach,
 	beforeEach,
@@ -98,6 +101,7 @@ function fixture(service = true) {
 	sqlite.exec(
 		schemaDdl(
 			tediApprovalRequests,
+			...approvalPolicyFixtureTables,
 			auditEvents,
 			auditDeliveryOutbox,
 			kernelRuntimeRuns,

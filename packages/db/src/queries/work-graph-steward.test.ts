@@ -7,6 +7,7 @@ import {
 	workAdmissions,
 	workResourceRequirements,
 	workBudgetEnvelopes,
+	workInteractionResponses,
 	workInteractions,
 } from "../schema/work-factory";
 import {
@@ -37,6 +38,7 @@ function fixture() {
 			workAdmissions,
 			organizationMembers,
 			workInteractions,
+			workInteractionResponses,
 		),
 	);
 	// Steward fixtures intentionally include orphan references for detection.

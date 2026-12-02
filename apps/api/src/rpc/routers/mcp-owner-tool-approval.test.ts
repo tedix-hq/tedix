@@ -2,10 +2,12 @@ import { createRouterClient } from "@orpc/server";
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { osApprovalPolicyRevisions } from "@tedix/db/schema/os-approval-rules";
 import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	approvalPolicyFixtureTables,
+	schemaDdl,
+} from "@tedix/db/test/schema-ddl";
 import {
 	beforeEach,
 	describe,
@@ -1281,7 +1283,11 @@ describe("agent exact native approvals", () => {
 		onTestFinished(() => sqlite.close());
 		sqlite.exec("PRAGMA foreign_keys=OFF");
 		sqlite.exec(
-			schemaDdl(workItems, tediApprovalRequests, osApprovalPolicyRevisions),
+			schemaDdl(
+				workItems,
+				tediApprovalRequests,
+				...approvalPolicyFixtureTables,
+			),
 		);
 		sqlite
 			.prepare(

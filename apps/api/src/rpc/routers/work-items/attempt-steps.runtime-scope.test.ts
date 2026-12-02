@@ -18,10 +18,6 @@ import {
 } from "@tedix/db/schema/external-agent-identity";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osApprovalPolicyRevisions,
-	osApprovalRules,
-} from "@tedix/db/schema/os-approval-rules";
 import { tedis } from "@tedix/db/schema/tedis";
 import {
 	workAdmissions,
@@ -113,8 +109,6 @@ function fixture() {
 				externalAgentSessions,
 				externalAgentMcpCredentials,
 				organizationMembers,
-				osApprovalPolicyRevisions,
-				osApprovalRules,
 				tedis,
 				workEvents,
 				workAttemptSteps,

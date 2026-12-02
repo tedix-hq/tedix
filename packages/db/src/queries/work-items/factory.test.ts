@@ -7,7 +7,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { installCoreChangeSink } from "../../core-store/work-change";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { approvalPolicyFixtureTables, schemaDdl } from "../../test/schema-ddl";
 import { organizations } from "../../schema/organizations";
 import {
 	workAttemptOutcomes,
@@ -21,10 +21,6 @@ import {
 } from "../../schema/work-factory";
 import { projects } from "../../schema/projects";
 import { policyPacks } from "../../schema/control-plane";
-import {
-	osApprovalPolicyRevisions,
-	osApprovalRules,
-} from "../../schema/os-approval-rules";
 import { tedis } from "../../schema/tedis";
 import {
 	heartbeatWorkItemAttempt,
@@ -123,8 +119,7 @@ function fixture(options?: D1FacadeOptions) {
 			workInteractionResponses,
 			organizationMembers,
 			policyPacks,
-			osApprovalPolicyRevisions,
-			osApprovalRules,
+			...approvalPolicyFixtureTables,
 			tedis,
 			workAttemptSteps,
 			workAttemptMessages,

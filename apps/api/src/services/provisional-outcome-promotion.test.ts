@@ -9,7 +9,10 @@ import {
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	approvalPolicyFixtureTables,
+	schemaDdl,
+} from "@tedix/db/test/schema-ddl";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import { workItems } from "@tedix/db/schema/work-items";
 import { organizations } from "@tedix/db/schema/organizations";
@@ -52,7 +55,14 @@ function setup() {
 			ON tedi_approval_execution_receipts
 			(organization_id, approval_request_id, idempotency_key);
 	`);
-	sqlite.exec(schemaDdl(organizations, decisionEdges, workItems));
+	sqlite.exec(
+		schemaDdl(
+			organizations,
+			decisionEdges,
+			workItems,
+			...approvalPolicyFixtureTables,
+		),
+	);
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Example','example')",
 	);

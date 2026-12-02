@@ -26,7 +26,6 @@ import {
 	auditDeliveryOutbox,
 	auditEvents,
 } from "@tedix/db/schema/audit-events";
-import { osApprovalRules } from "@tedix/db/schema/os-approval-rules";
 import { organizations } from "@tedix/db/schema/organizations";
 import { providerInstallations } from "@tedix/db/schema/provider-installations";
 import {
@@ -59,7 +58,10 @@ import {
 	workspaceOutputIndex,
 } from "@tedix/db/schema/workspace-feed";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	approvalPolicyFixtureTables,
+	schemaDdl,
+} from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { AUTHZ, type BaseContext, withAuth } from "../orpc";
 import { bindTestContexts } from "../test-context";
@@ -95,7 +97,7 @@ function createEnv(): CloudflareEnv {
 			osCollaborationProposals,
 			osShareLinks,
 			osShareSessions,
-			osApprovalRules,
+			...approvalPolicyFixtureTables,
 			userConfigs,
 			auditEvents,
 			auditDeliveryOutbox,

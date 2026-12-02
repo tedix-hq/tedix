@@ -25,6 +25,11 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { capabilityLinks, orgCapabilities } from "../schema/capabilities";
 import { organizations } from "../schema/organizations";
+import {
+	osApprovalPolicyRevisions,
+	osApprovalRules,
+	runtimeApprovalPolicyDecisions,
+} from "../schema/os-approval-rules";
 import { projects } from "../schema/projects";
 import { tediObjectives } from "../schema/tedi-objectives";
 import {
@@ -261,6 +266,12 @@ function maintainedTotalDdl(table: SQLiteTable, list: SQLiteTable[]): string[] {
 	];
 }
 
+export const approvalPolicyFixtureTables = [
+	osApprovalPolicyRevisions,
+	osApprovalRules,
+	runtimeApprovalPolicyDecisions,
+] as const;
+
 /** Current artifact-neutral Work factory schema for focused in-memory tests. */
 export function canonicalWorkFactoryDdl(): string {
 	return schemaDdl(
@@ -274,6 +285,7 @@ export function canonicalWorkFactoryDdl(): string {
 		workResourceRequirements,
 		workApprovalProposals,
 		workApprovalDecisions,
+		...approvalPolicyFixtureTables,
 		workBudgetEnvelopes,
 		workCases,
 		workCaseItems,
