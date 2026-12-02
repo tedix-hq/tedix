@@ -51,15 +51,18 @@ import {
 	APP_RUNTIME_ERROR_METHOD,
 	APP_RUNTIME_EXPORT_METHOD,
 	APP_RUNTIME_EXPORT_RESULT_METHOD,
+	APP_RUNTIME_FOCUS_METHOD,
 	APP_RUNTIME_MAX_ERROR_BYTES,
 	APP_RUNTIME_MAX_ERROR_REPORTS,
 	APP_RUNTIME_LANGUAGE_METHOD,
+	APP_RUNTIME_NAVIGATE_METHOD,
 	APP_RUNTIME_TRANSLATE_TEXT_METHOD,
 	APP_RUNTIME_TRANSLATION_METHOD,
 	type AppRuntimeHostResult,
 	type AppRuntimeOutputRevision,
 	APP_RUNTIME_OUTPUTS_CHANGED_METHOD,
 } from "./app-runtime-protocol";
+import { prepareGadgetUiBundle } from "./app-runtime-ui-bundle";
 
 /**
  * The browser half of the workspace app host. `client.js` runs in the OS
@@ -1154,12 +1157,18 @@ export const APP_RUNTIME_TRANSLATION_SCRIPT = `(function(){
  * this document; the page reads its own line once and the builder knows how
  * far below `client.js` starts, so an error names the line of `client.js`.
  */
-export function buildAppRuntimeDocument(files: AppRuntimeFiles): string {
-	const client = files[APP_RUNTIME_CLIENT_MODULE] ?? "";
-	const before = appRuntimeDocumentStart();
+export function buildAppRuntimeDocument(
+	files: AppRuntimeFiles | Record<string, string>,
+	bundleOptions?: Parameters<typeof prepareGadgetUiBundle>[1],
+): string {
+	const { entryCode, importMapJson } = prepareGadgetUiBundle(
+		files,
+		bundleOptions,
+	);
+	const before = appRuntimeDocumentStart(importMapJson);
 	const marker = before.indexOf(CLIENT_LINE_MARKER);
 	const linesToClient = before.slice(marker).split("\n").length - 1;
-	return `${before.replace(CLIENT_LINE_MARKER, String(linesToClient))}${escapeScript(client)}
+	return `${before.replace(CLIENT_LINE_MARKER, String(linesToClient))}${escapeScript(entryCode)}
 </script>
 </body>
 </html>`;
@@ -1169,7 +1178,10 @@ export function buildAppRuntimeDocument(files: AppRuntimeFiles): string {
 const CLIENT_LINE_MARKER = "__TEDIX_LINES_TO_CLIENT__";
 
 /** Everything in the app document that comes before `client.js`. */
-function appRuntimeDocumentStart(): string {
+function appRuntimeDocumentStart(importMapJson: string | null = null): string {
+	const importMapTag = importMapJson
+		? `<script type="importmap">${importMapJson}</script>\n`
+		: "";
 	return `<!doctype html>
 <html lang="en">
 <head>
@@ -1183,18 +1195,23 @@ body{padding:12px;color:var(--tedix-fg,CanvasText);overflow-wrap:anywhere;overfl
 button{font:inherit}
 </style>
 ${APP_RUNTIME_THEME_PLACEHOLDER}
-</head>
+${importMapTag}</head>
 <body>
 <div id="app"></div>
 <script>
 (function(){
-	var pending=new Map();var exports=new Map();var seq=0;
+	var pending=new Map();var exports=new Map();var navHandlers=new Set();var lastAnchor=null;var seq=0;
 	window.addEventListener("message",function(event){
 		var data=event.data;
 		if(!data||typeof data!=="object"||data.jsonrpc!=="2.0")return;
 		if(event.source===window.parent&&data.method===${JSON.stringify(APP_RUNTIME_THEME_METHOD)}&&data.params&&typeof data.params.css==="string"){
 			var theme=document.getElementById(${JSON.stringify(APP_RUNTIME_THEME_STYLE_ID)});
 			if(theme)theme.textContent=data.params.css;
+			return;
+		}
+		if(event.source===window.parent&&data.method===${JSON.stringify(APP_RUNTIME_NAVIGATE_METHOD)}&&data.params&&typeof data.params.anchor==="string"){
+			lastAnchor=data.params.anchor;
+			navHandlers.forEach(function(fn){try{fn(lastAnchor);}catch(e){}});
 			return;
 		}
 		if(event.source===window.parent&&data.method===${JSON.stringify(APP_RUNTIME_EXPORT_METHOD)}&&data.params){
@@ -1226,6 +1243,15 @@ ${APP_RUNTIME_THEME_PLACEHOLDER}
 			});
 		},
 		registerExport:function(name,handler){exports.set(name,handler);},
+		reportFocus:function(focus){
+			window.parent.postMessage({jsonrpc:"2.0",method:${JSON.stringify(APP_RUNTIME_FOCUS_METHOD)},params:{focus:focus===undefined?null:focus}},"*");
+		},
+		onNavigate:function(handler){
+			if(typeof handler!=="function")return Promise.resolve();
+			navHandlers.add(handler);
+			if(lastAnchor!==null){return Promise.resolve().then(function(){return handler(lastAnchor);}).then(function(){});}
+			return Promise.resolve();
+		},
 		resize:function(height){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/resize",params:{height:height}},"*");},
 		present:function(active){window.parent.postMessage({jsonrpc:"2.0",method:"tedix/present",params:{active:active===true}},"*");}
 	};

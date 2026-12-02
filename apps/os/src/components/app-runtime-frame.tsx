@@ -5,12 +5,16 @@ import { AppLoading } from "@/components/app-loading";
 import {
 	APP_RUNTIME_CALL_METHOD,
 	APP_RUNTIME_ERROR_METHOD,
+	APP_RUNTIME_FOCUS_METHOD,
 	APP_RUNTIME_LANGUAGE_METHOD,
+	APP_RUNTIME_NAVIGATE_METHOD,
 	APP_RUNTIME_OUTPUTS_CHANGED_METHOD,
 	APP_RUNTIME_TRANSLATE_TEXT_METHOD,
 	APP_RUNTIME_TRANSLATION_METHOD,
 	readAppRuntimeError,
+	readAppRuntimeFocus,
 	type AppRuntimeError,
+	type AppRuntimeFocus,
 	type AppRuntimeHostResult,
 	type AppRuntimeOutputRevision,
 } from "@/lib/app-runtime-protocol";
@@ -47,16 +51,18 @@ export interface AppRuntimeFrameProps {
 	outputRevisions?: readonly AppRuntimeOutputRevision[];
 	/** An uncaught error, unhandled rejection or `console.error` in the app. */
 	onError?: (error: AppRuntimeError) => void;
+	/** Active spot inside the app reported via `tedix.reportFocus`. */
+	onFocusChange?: (focus: AppRuntimeFocus | null) => void;
 }
 
 const PROXY_READY = "ui/notifications/sandbox-proxy-ready";
 /** An app starts or ends a full-screen show, such as a slide presentation. */
 const APP_RUNTIME_PRESENT_METHOD = "tedix/present";
 const RESOURCE_READY = "ui/notifications/sandbox-resource-ready";
-/** No network, no nested frames: the proxy turns this into a strict CSP. */
+/** No network, no nested frames; `data:` permits inline importmap ES modules only. */
 const APP_CSP = {
 	connectDomains: [],
-	resourceDomains: [],
+	resourceDomains: ["data:"],
 	frameDomains: [],
 	baseUriDomains: [],
 };
@@ -87,6 +93,7 @@ export function AppRuntimeFrame({
 	colorMode,
 	outputRevisions = [],
 	onError,
+	onFocusChange,
 }: AppRuntimeFrameProps) {
 	const container = useRef<HTMLDivElement>(null);
 	const latest = useRef({
@@ -96,6 +103,7 @@ export function AppRuntimeFrame({
 		colorMode,
 		outputRevisions,
 		onError,
+		onFocusChange,
 	});
 	latest.current = {
 		html,
@@ -104,7 +112,9 @@ export function AppRuntimeFrame({
 		colorMode,
 		outputRevisions,
 		onError,
+		onFocusChange,
 	};
+	const lastFocus = useRef<AppRuntimeFocus | null>(null);
 	const outputRevisionKey = JSON.stringify(outputRevisions);
 	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 	const [attempt, setAttempt] = useState(0);
@@ -215,6 +225,14 @@ export function AppRuntimeFrame({
 			if (data.method === APP_RUNTIME_ERROR_METHOD) {
 				const error = readAppRuntimeError(data.params);
 				if (error && alive) latest.current.onError?.(error);
+				return;
+			}
+			if (data.method === APP_RUNTIME_FOCUS_METHOD) {
+				const focus = readAppRuntimeFocus(data.params);
+				if (focus !== undefined && alive) {
+					lastFocus.current = focus;
+					latest.current.onFocusChange?.(focus);
+				}
 				return;
 			}
 			if (data.method === APP_RUNTIME_PRESENT_METHOD) {
@@ -441,7 +459,17 @@ export function AppRuntimeFrame({
 			},
 			window.location.origin,
 		);
-		// The new document starts in its original language.
+		// The new document starts in its original language, returning to its last reported spot.
+		if (lastFocus.current?.anchor) {
+			iframe.contentWindow?.postMessage(
+				{
+					jsonrpc: "2.0",
+					method: APP_RUNTIME_NAVIGATE_METHOD,
+					params: { anchor: lastFocus.current.anchor },
+				},
+				window.location.origin,
+			);
+		}
 		latest.current.translation?.attach((data) =>
 			iframe.contentWindow?.postMessage(data, window.location.origin),
 		);

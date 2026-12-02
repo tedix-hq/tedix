@@ -5,6 +5,41 @@ export const APP_RUNTIME_OUTPUTS_CHANGED_METHOD = "tedix/outputs-changed";
 export const APP_RUNTIME_TRANSLATE_TEXT_METHOD = "tedix/translate-text";
 export const APP_RUNTIME_TRANSLATION_METHOD = "tedix/translation";
 export const APP_RUNTIME_LANGUAGE_METHOD = "tedix/language";
+export const APP_RUNTIME_FOCUS_METHOD = "tedix/focus";
+export const APP_RUNTIME_NAVIGATE_METHOD = "tedix/navigate";
+
+export interface AppRuntimeFocus {
+	anchor: string;
+	label: string;
+	context?: string;
+}
+
+export function readAppRuntimeFocus(
+	params: unknown,
+): AppRuntimeFocus | null | undefined {
+	if (params === null) return null;
+	if (!params || typeof params !== "object") return undefined;
+	const { focus } = params as { focus?: unknown };
+	if (focus === null) return null;
+	if (!focus || typeof focus !== "object") return undefined;
+	const { anchor, label, context } = focus as Record<string, unknown>;
+	if (
+		typeof anchor !== "string" ||
+		!anchor.trim() ||
+		anchor.length > 256 ||
+		typeof label !== "string" ||
+		!label.trim() ||
+		label.length > 120 ||
+		(context !== undefined &&
+			(typeof context !== "string" || context.length > 2_000))
+	)
+		return undefined;
+	return {
+		anchor: anchor.trim(),
+		label: label.trim(),
+		...(typeof context === "string" && context ? { context } : {}),
+	};
+}
 
 export interface AppRuntimeOutputRevision {
 	slot: string;
