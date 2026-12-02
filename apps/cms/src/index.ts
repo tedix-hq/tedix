@@ -39,10 +39,7 @@ import {
 	type CmsHumanAuthResolution,
 } from "./agent/cms-human-auth";
 import { type CmsProxyContext } from "./agent/cms-proxy-runtime";
-import {
-	callCmsAgentContentGet,
-	SANDBOX_FREE_CMS_PROXY_TOOLS,
-} from "./agent/cms-proxy-rest";
+import { SANDBOX_FREE_CMS_PROXY_TOOLS } from "./agent/cms-proxy-rest";
 import type { CmsExternalAgent } from "./agent/cms-external-agent-auth";
 import {
 	type DeployConfig,
@@ -1082,22 +1079,16 @@ async function handleMcpRequest(c: {
 
 	const origin = c.req.header("Origin") ?? "*";
 	if (externalAgent) {
-		const instructions = "Read content from the authorized CMS site.";
+		const instructions =
+			"Use the CMS site tools this agent session's scopes allow.";
 		const server = createMcpServer(
 			{ name: "cms", version: "0.1.0" },
 			{ instructions },
 		);
-		const { CMS_PROXY_TOOL_SCHEMAS } =
-			await import("./agent/cms-proxy-schemas");
+		const { registerCmsExternalAgentTools } =
+			await import("./agent/cms-external-agent-tools");
 		installCmsToolAudit(server, auditRecorder);
-		server.registerTool(
-			"content_get",
-			{
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.content_get.input,
-				annotations: { readOnlyHint: true },
-			},
-			(args) => callCmsAgentContentGet(c.env, orgSlug, args),
-		);
+		registerCmsExternalAgentTools(server, c.env, orgSlug, externalAgent.scopes);
 		return mountMcp(server, c.req.raw, {
 			route: "/mcp",
 			cors: { origin },

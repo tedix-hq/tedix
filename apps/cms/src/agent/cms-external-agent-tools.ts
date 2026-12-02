@@ -1,0 +1,113 @@
+import { createRedirectBody } from "emdash/api/schemas";
+import type { McpServer } from "@tedix/mcp-shared/server";
+import type { CmsAgentScope } from "./cms-external-agent-auth";
+import { callCmsAgentRoute, isCmsPathSegment } from "./cms-proxy-rest";
+import { REST_ROUTES } from "./cms-proxy-rest-routes";
+import { CMS_PROXY_TOOL_SCHEMAS } from "./cms-proxy-schemas";
+import { tenantMcpError } from "./cms-proxy-tenant-mcp";
+import type { ToolResult } from "./cms-proxy-runtime";
+
+type CmsAgentEnv = Parameters<typeof callCmsAgentRoute>[0];
+
+function invalid(message: string): Promise<ToolResult> {
+	return Promise.resolve(tenantMcpError("INVALID_ARGUMENT", message));
+}
+
+/**
+ * The lane's CMS tools: fixed native routes, each registered only when the
+ * session holds its scope. Native handlers still validate every body.
+ */
+export function registerCmsExternalAgentTools(
+	server: McpServer,
+	env: CmsAgentEnv,
+	orgSlug: string,
+	scopes: readonly CmsAgentScope[],
+): void {
+	const call = (request: Parameters<typeof callCmsAgentRoute>[2]) =>
+		callCmsAgentRoute(env, orgSlug, request);
+
+	if (scopes.includes("mcp:content.read")) {
+		server.registerTool(
+			"content_get",
+			{
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.content_get.input,
+				annotations: { readOnlyHint: true },
+			},
+			({ collection, id, locale }) =>
+				isCmsPathSegment(collection) && isCmsPathSegment(id)
+					? call({
+							method: "GET",
+							path: `/content/${encodeURIComponent(collection)}/${encodeURIComponent(id)}`,
+							query: typeof locale === "string" ? { locale } : {},
+						})
+					: invalid("A collection and content ID or slug are required"),
+		);
+		server.registerTool(
+			"settings_get",
+			{
+				description: "Get native site settings, including URL and SEO.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.settings_get.input,
+				annotations: { readOnlyHint: true },
+			},
+			() => call({ method: "GET", path: "/settings" }),
+		);
+		server.registerTool(
+			"schema_get_collection",
+			{
+				description:
+					"Get a collection's schema, including its features and fields.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.schema_get_collection.input,
+				annotations: { readOnlyHint: true },
+			},
+			({ slug }) =>
+				isCmsPathSegment(slug)
+					? call({
+							method: "GET",
+							path: `/schema/collections/${encodeURIComponent(slug)}`,
+							query: { includeFields: "true" },
+						})
+					: invalid("A collection slug is required"),
+		);
+		server.registerTool(
+			"list_redirects",
+			{
+				description: "List native redirect rules.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.list_redirects.input,
+				annotations: { readOnlyHint: true },
+			},
+			(args) =>
+				call({
+					method: "GET",
+					path: "/redirects",
+					query: REST_ROUTES.list_redirects!.query!(args),
+				}),
+		);
+	}
+
+	if (scopes.includes("mcp:content.admin")) {
+		server.registerTool(
+			"settings_update",
+			{
+				description:
+					"Partially update native site settings, such as URL or SEO.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.settings_update.input,
+				annotations: { readOnlyHint: false, idempotentHint: true },
+			},
+			(args) => call({ method: "POST", path: "/settings", body: args }),
+		);
+		server.registerTool(
+			"create_redirect",
+			{
+				description: "Create a native redirect rule.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.create_redirect.input,
+				annotations: { destructiveHint: true },
+			},
+			(args) => {
+				const body = createRedirectBody.safeParse(args);
+				return body.success
+					? call({ method: "POST", path: "/redirects", body: body.data })
+					: invalid(body.error.issues.map((issue) => issue.message).join("; "));
+			},
+		);
+	}
+}

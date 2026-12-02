@@ -6,13 +6,19 @@ import {
 } from "@tedix/api-contract/schemas/external-agent-identity";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 
+export const CMS_AGENT_SCOPES = [
+	"mcp:content.read",
+	"mcp:content.admin",
+] as const;
+export type CmsAgentScope = (typeof CMS_AGENT_SCOPES)[number];
+
 export interface CmsExternalAgent {
 	organizationId: string;
 	principalId: string;
 	sessionId: string;
+	/** CMS scopes held by the token, the live session and the principal ceiling. */
+	scopes: CmsAgentScope[];
 }
-
-const CONTENT_READ = "mcp:content.read";
 
 /** Called only on the platform-authenticated MCP hop, after edge audience validation. */
 export async function resolveCmsExternalAgent(
@@ -37,7 +43,7 @@ export async function resolveCmsExternalAgent(
 			claims.sub !== `external-agent-session:${sessionId}` ||
 			claims.act.sub !== `external-agent:${principalId}` ||
 			claims.act.act ||
-			!claims.scopes.includes(CONTENT_READ)
+			!CMS_AGENT_SCOPES.some((scope) => claims.scopes.includes(scope))
 		)
 			return null;
 
@@ -63,15 +69,20 @@ export async function resolveCmsExternalAgent(
 			},
 		);
 		const ceiling = externalAgentScopeCeiling(resolved.principal.metadata);
+		const scopes = CMS_AGENT_SCOPES.filter(
+			(scope) =>
+				claims.scopes.includes(scope) &&
+				resolved.credentialScopes?.includes(scope) &&
+				(!ceiling || ceiling.includes(scope)),
+		);
 		if (
 			resolved.principal.id !== principalId ||
 			resolved.principal.organizationId !== identity.organizationId ||
 			resolved.session.id !== sessionId ||
-			!resolved.credentialScopes?.includes(CONTENT_READ) ||
-			(ceiling && !ceiling.includes(CONTENT_READ))
+			scopes.length === 0
 		)
 			return null;
-		return identity;
+		return { ...identity, scopes };
 	} catch {
 		return null;
 	}

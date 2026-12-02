@@ -144,12 +144,14 @@ describe("CMS tedi platform delegation", () => {
 	});
 });
 
-describe("CMS external-agent content reads", () => {
+describe("CMS external-agent site tools", () => {
 	const organizationId = "bbbbbbbb-0000-4000-8000-000000000001";
 	const principalId = "bbbbbbbb-0000-4000-8000-000000000002";
 	const sessionId = "bbbbbbbb-0000-4000-8000-000000000003";
 	const audience = "https://example.test/mcp";
 	const readScope = "mcp:content.read";
+	const adminScope = "mcp:content.admin";
+	let liveScopes: string[] = [readScope];
 	const dispatch = vi.fn(async (_request: Request) =>
 		Response.json({ success: true, data: { id: "home" } }),
 	);
@@ -164,6 +166,7 @@ describe("CMS external-agent content reads", () => {
 
 	beforeEach(() => {
 		dispatch.mockClear();
+		liveScopes = [readScope];
 		jwt.validateToken.mockReset().mockRejectedValue(new Error("Invalid token"));
 		vi.mocked(getCmsTemplateSelection).mockImplementation(
 			async (_db, slug) => ({
@@ -182,26 +185,26 @@ describe("CMS external-agent content reads", () => {
 						json: {
 							principal: { id: principalId, organizationId, metadata: {} },
 							session: { id: sessionId },
-							credentialScopes: [readScope],
+							credentialScopes: liveScopes,
 						},
 					}),
 		);
 	});
 
-	async function issue(secret = "service-secret", scope = readScope) {
+	async function issue(secret = "service-secret", scopes = [readScope]) {
 		return exchangeToken({
 			subject: {
 				sub: `external-agent-session:${sessionId}`,
 				organizationId,
-				scopes: [scope],
+				scopes,
 				expiresAt: Math.floor(Date.now() / 1000) + 60,
 			},
 			actor: `external-agent:${principalId}`,
 			audience,
 			allowedAudiences: [audience],
-			requestedScopes: [scope],
-			consentedScopes: [scope],
-			actorEntitlement: [scope],
+			requestedScopes: scopes,
+			consentedScopes: scopes,
+			actorEntitlement: scopes,
 			secret,
 		});
 	}
@@ -213,7 +216,7 @@ describe("CMS external-agent content reads", () => {
 			authorization?: string;
 			session?: string;
 			tool?: string;
-			id?: string;
+			args?: Record<string, unknown>;
 			discover?: boolean;
 		} = {},
 	) {
@@ -245,9 +248,9 @@ describe("CMS external-agent content reads", () => {
 					params: {
 						...(!options.discover && {
 							name: tool,
-							arguments: {
+							arguments: options.args ?? {
 								collection: "pages",
-								id: options.id ?? "home",
+								id: "home",
 								locale: "en",
 							},
 						}),
@@ -260,6 +263,13 @@ describe("CMS external-agent content reads", () => {
 			},
 			cmsEnv,
 		);
+	}
+
+	function dispatched() {
+		return dispatch.mock.calls.map(([request]) => ({
+			method: request.method,
+			url: request.url,
+		}));
 	}
 
 	it("negotiates and reads a tenant page with a verified active agent session and records the agent actor", async () => {
@@ -311,6 +321,98 @@ describe("CMS external-agent content reads", () => {
 		);
 	});
 
+	it("reads settings, collection schema and redirects on fixed routes with content read", async () => {
+		const { token } = await issue();
+		await call(token, { tool: "settings_get", args: {} });
+		await call(token, {
+			tool: "schema_get_collection",
+			args: { slug: "posts" },
+		});
+		await call(token, {
+			tool: "list_redirects",
+			args: { enabled: true, limit: 20 },
+		});
+		expect(dispatched()).toEqual([
+			{
+				method: "GET",
+				url: "https://landing.cms.tedix.dev/_emdash/api/settings",
+			},
+			{
+				method: "GET",
+				url: "https://landing.cms.tedix.dev/_emdash/api/schema/collections/posts?includeFields=true",
+			},
+			{
+				method: "GET",
+				url: "https://landing.cms.tedix.dev/_emdash/api/redirects?enabled=true&limit=20",
+			},
+		]);
+		expect(
+			await (
+				await call(token, {
+					tool: "schema_get_collection",
+					args: { slug: "../users" },
+				})
+			).json(),
+		).toMatchObject({ result: { isError: true } });
+		expect(dispatch).toHaveBeenCalledTimes(3);
+	});
+
+	it("changes settings and creates redirects only when the token and live session both hold content admin", async () => {
+		const settings = {
+			url: "https://tedix.dev",
+			seo: { additionalSitemaps: ["/sitemap-docs.xml"] },
+		};
+		const redirect = { source: "/old", destination: "/new" };
+		const write = (token: string) =>
+			Promise.all([
+				call(token, { tool: "settings_update", args: settings }),
+				call(token, { tool: "create_redirect", args: redirect }),
+			]);
+
+		const read = await issue();
+		for (const response of await write(read.token))
+			expect(await response.json()).toHaveProperty("error");
+		liveScopes = [readScope];
+		const revoked = await issue("service-secret", [readScope, adminScope]);
+		for (const response of await write(revoked.token))
+			expect(await response.json()).toHaveProperty("error");
+		expect(dispatch).not.toHaveBeenCalled();
+
+		liveScopes = [readScope, adminScope];
+		const { token } = await issue("service-secret", [readScope, adminScope]);
+		await write(token);
+		expect(
+			await (
+				await call(token, {
+					tool: "create_redirect",
+					args: { source: "//evil.example", destination: "/" },
+				})
+			).json(),
+		).toMatchObject({ result: { isError: true } });
+		const bodies = await Promise.all(
+			dispatch.mock.calls.map(async ([request]) => ({
+				method: request.method,
+				url: request.url,
+				body: await request.json(),
+			})),
+		);
+		expect(bodies).toEqual(
+			expect.arrayContaining([
+				{
+					method: "POST",
+					url: "https://landing.cms.tedix.dev/_emdash/api/settings",
+					body: settings,
+				},
+				{
+					method: "POST",
+					url: "https://landing.cms.tedix.dev/_emdash/api/redirects",
+					body: { ...redirect, type: 301, enabled: true },
+				},
+			]),
+		);
+		expect(bodies).toHaveLength(2);
+	});
+
 	it("denies cross-tenant, unsigned hop, invalid token, revoked session, and requests outside the authorized read", async () => {
 		const { token } = await issue();
 		expect((await call(token, { slug: "foreign" })).status).toBe(403);
@@ -324,13 +426,17 @@ describe("CMS external-agent content reads", () => {
 			401,
 		);
 		expect(
-			(await call((await issue("service-secret", "mcp:work.read")).token))
+			(await call((await issue("service-secret", ["mcp:work.read"])).token))
 				.status,
 		).toBe(401);
 		expect(
 			await (await call(token, { tool: "content_update" })).json(),
 		).toHaveProperty("error");
-		expect(await (await call(token, { id: ".." })).json()).toMatchObject({
+		expect(
+			await (
+				await call(token, { args: { collection: "pages", id: ".." } })
+			).json(),
+		).toMatchObject({
 			result: { isError: true },
 		});
 		apiFetch.mockResolvedValueOnce(

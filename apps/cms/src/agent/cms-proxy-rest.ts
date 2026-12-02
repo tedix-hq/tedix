@@ -190,7 +190,8 @@ export async function executeCmsRestRequest(
 	};
 }
 
-function isContentPathSegment(value: unknown): value is string {
+/** One literal path segment; rejects traversal, separators and encoded input. */
+export function isCmsPathSegment(value: unknown): value is string {
 	return (
 		typeof value === "string" &&
 		value.length > 0 &&
@@ -200,46 +201,30 @@ function isContentPathSegment(value: unknown): value is string {
 	);
 }
 
-/** Keep the tenant service credential on the fixed content route and reject redirects. */
-export async function callCmsAgentContentGet(
+/** Keep the tenant service credential on a fixed native route and reject redirects. */
+export async function callCmsAgentRoute(
 	env: {
 		CMS_DISPATCH?: Fetcher;
 		CMS_INTERNAL_AUTH_TOKEN?: string;
 		ENVIRONMENT?: string;
 	},
 	orgSlug: string,
-	args: Record<string, unknown>,
+	request: {
+		method: RestRoute["method"];
+		path: string;
+		query?: Record<string, string>;
+		body?: Record<string, unknown>;
+	},
 ): Promise<ToolResult> {
 	const { CMS_DISPATCH: dispatch, CMS_INTERNAL_AUTH_TOKEN: token } = env;
 	if (!dispatch || !token)
-		return tenantMcpError(
-			"UNAUTHORIZED",
-			"CMS content read service is unavailable",
-		);
-	const { collection, id, locale } = args;
-	if (
-		!isContentPathSegment(collection) ||
-		!isContentPathSegment(id) ||
-		(locale !== undefined && typeof locale !== "string")
-	)
-		return tenantMcpError(
-			"INVALID_ARGUMENT",
-			"A collection and content ID or slug are required",
-		);
-
-	const route = REST_ROUTES.content_get!;
-	const input = {
-		collection: encodeURIComponent(collection),
-		id: encodeURIComponent(id),
-		locale,
-	};
-	const path = route.path(input);
+		return tenantMcpError("UNAUTHORIZED", "CMS agent service is unavailable");
 	const baseUrl = cmsApiBaseUrl({
 		orgSlug,
 		environment: env.ENVIRONMENT || "production",
 	});
-	const url = new URL(`${baseUrl}${path}`);
-	url.search = new URLSearchParams(route.query?.(input)).toString();
+	const url = new URL(`${baseUrl}${request.path}`);
+	url.search = new URLSearchParams(request.query).toString();
 	const result = await executeCmsRestRequest(
 		[
 			{
@@ -253,11 +238,11 @@ export async function callCmsAgentContentGet(
 		],
 		(url, init) =>
 			dispatch.fetch(new Request(url, { ...init, redirect: "manual" })),
-		route.method,
+		request.method,
 		url.toString(),
-		undefined,
+		request.body,
 	);
-	return restResultToToolResult(route.method, path, result);
+	return restResultToToolResult(request.method, request.path, result);
 }
 
 function isCmsRestTimeoutFailure(
