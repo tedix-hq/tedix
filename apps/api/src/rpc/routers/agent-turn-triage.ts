@@ -774,15 +774,9 @@ async function decideTool(
 			if (unitCost === undefined) {
 				const inferredProvider =
 					provider ??
-					(tool.executor === "codex"
-						? "openai"
-						: tool.executor === "claude-code"
-							? "anthropic"
-							: tool.executor === "antigravity"
-								? "google"
-								: tool.executor === "opencode"
-									? "opencode"
-									: undefined);
+					(tool.executor === "tedi" || tool.executor === "thread-host"
+						? undefined
+						: tool.executor);
 				const orgPricing = await resolveOrganizationAttemptPricing(
 					context,
 					organizationId,
@@ -835,6 +829,7 @@ async function decideTool(
 							executors: [tool.executor],
 							occurredAt: until,
 							costBasisHint: "metered_rate",
+							allowBaseTierFallback: true,
 						});
 						if (priced.costUsd !== null) unitCost = priced.costUsd;
 					}

@@ -154,7 +154,10 @@ export function candidateRateProviders(
 		? rawModel.slice("opencode/".length)
 		: rawModel;
 	const candidates: string[] = [trimmed];
-	if (trimmed === "codex") candidates.push("openai", "azure-openai");
+	if (trimmed === "codex" || trimmed === "openai")
+		candidates.push("openai", "azure-openai");
+	else if (trimmed === "azure-openai")
+		candidates.push("azure-openai", "openai");
 	else if (trimmed === "claudeAgent" || trimmed === "claude-code")
 		candidates.push("anthropic");
 	else if (trimmed === "antigravity")
@@ -187,6 +190,8 @@ export async function priceLaneTelemetryUsage(
 		executors?: readonly (string | null | undefined)[];
 		occurredAt: string;
 		costBasisHint?: string;
+		/** Allow pricing aggregate outcome token totals at the model's base tier when per-turn samples are absent. */
+		allowBaseTierFallback?: boolean;
 	},
 ) {
 	const unknown = {
@@ -232,7 +237,9 @@ export async function priceLaneTelemetryUsage(
 						accountId:
 							context.env?.AI_GATEWAY_ACCOUNT_ID ?? context.env?.CF_ACCOUNT_ID,
 					});
-			const priced = estimateLaneUsage(telemetry, rates);
+			const priced = estimateLaneUsage(telemetry, rates, {
+				allowBaseTierFallback: params.allowBaseTierFallback,
+			});
 			if (priced.costUsd !== null) {
 				return {
 					costUsd: priced.costUsd,
@@ -346,6 +353,7 @@ export function estimateLaneUsage(
 		"model" | "usage" | "usageSamples"
 	>,
 	rates: Awaited<ReturnType<typeof listEffectiveProviderModelRates>>,
+	options: { allowBaseTierFallback?: boolean } = {},
 ) {
 	const unknown = {
 		costUsd: null,
@@ -354,21 +362,29 @@ export function estimateLaneUsage(
 	};
 	if (!input.usage) return unknown;
 	let samples = input.usageSamples;
+	let effectiveRates = rates;
 	if (!samples?.length) {
 		if (!input.model) return unknown;
 		const bareModel = stripRunnerModelPrefix(input.model);
 		const modelRates = rates.filter(
 			(r) => r.modelId === input.model || r.modelId === bareModel,
 		);
+		const baseTierRates = modelRates.filter((r) => r.inputTokenMin === 0);
 		if (
-			modelRates.length !== 1 ||
-			modelRates[0]!.inputTokenMin !== 0 ||
-			modelRates[0]!.inputTokenMax !== null
-		)
+			modelRates.length === 1 &&
+			modelRates[0]!.inputTokenMin === 0 &&
+			modelRates[0]!.inputTokenMax === null
+		) {
+			samples = [
+				{ model: modelRates[0]!.modelId, ...input.usage, cacheWrite: 0 },
+			];
+		} else if (options.allowBaseTierFallback && baseTierRates.length === 1) {
+			const baseRate = { ...baseTierRates[0]!, inputTokenMax: null };
+			effectiveRates = [baseRate];
+			samples = [{ model: baseRate.modelId, ...input.usage, cacheWrite: 0 }];
+		} else {
 			return unknown;
-		samples = [
-			{ model: modelRates[0]!.modelId, ...input.usage, cacheWrite: 0 },
-		];
+		}
 	}
 	for (const key of ["input", "cached", "output", "reasoning"] as const) {
 		if (samples.reduce((n, s) => n + s[key], 0) !== input.usage[key])
@@ -378,7 +394,7 @@ export function estimateLaneUsage(
 	const versions = new Set<string>();
 	for (const sample of samples) {
 		const bareSampleModel = stripRunnerModelPrefix(sample.model);
-		const matches = rates.filter(
+		const matches = effectiveRates.filter(
 			(r) =>
 				(r.modelId === sample.model || r.modelId === bareSampleModel) &&
 				r.inputTokenMin <= sample.input &&
