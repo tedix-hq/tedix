@@ -196,7 +196,19 @@ export async function serveThemePreview(
 			);
 		});
 	} catch (error) {
-		console.error("cms.theme-preview.failed", { candidateId: id, error });
+		// Errors from the candidate's isolate arrive as RPC errors whose message
+		// and stack are not enumerable; name them so the log shows the cause.
+		console.error("cms.theme-preview.failed", {
+			candidateId: id,
+			errorName: error instanceof Error ? error.name : typeof error,
+			errorMessage: (error instanceof Error
+				? error.message
+				: String(error)
+			).slice(0, 1000),
+			errorStack:
+				error instanceof Error ? error.stack?.slice(0, 2000) : undefined,
+			remote: (error as { remote?: unknown } | null)?.remote === true,
+		});
 		return privateThemePreview(
 			new Response("Theme preview failed", { status: 503 }),
 		);
