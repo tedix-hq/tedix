@@ -57,7 +57,7 @@ import {
 	type ThreadHostTurnReceipt,
 } from "./thread-host";
 import { laneTurnOutput } from "./lane-output";
-import { laneAgentSteps, type LaneStep } from "./lane-steps";
+import { laneAgentSteps, stepText, type LaneStep } from "./lane-steps";
 import { transientReadFailure } from "./read-retry";
 import { openCodeProviderFailureNote } from "./lane-routing";
 
@@ -1162,9 +1162,8 @@ ${pending.marker}`,
 			? new AcpLaneSession(
 					{
 						...acpAgents[devin ? "devin" : "antigravity"],
-						command: devin
-							? (command[0] ?? "devin")
-							: (antigravityCommand() ?? "agy"),
+						command:
+							command[0] ?? (devin ? "devin" : (antigravityCommand() ?? "agy")),
 					},
 					{
 						cwd: deps.cwd ?? process.cwd(),
@@ -1829,6 +1828,15 @@ ${pending.marker}`,
 					deps.onFailure?.(new Error(streamFailureMessage), "execution");
 				}
 			} else if (acp && canStart()) {
+				const emitStep = (kind: LaneStep["kind"], value: unknown) => {
+					const text = stepText(value);
+					if (stepLogPath || !text) return;
+					try {
+						deps.onAgentStep?.({ kind, text });
+					} catch {
+						/* Logging must not stop the turn. */
+					}
+				};
 				const result = await acp.turn(
 					readFileSync(
 						devin ? join(dir, "devin-brief.txt") : options.get("--brief")!,
@@ -1843,6 +1851,7 @@ ${pending.marker}`,
 								telemetry.finalMessage + event.text
 							).slice(-24000);
 							observeNativeActivity("provider_progress");
+							emitStep("message", event.text);
 						}
 						if (event.type === "request")
 							observeNativeActivity(
@@ -1855,6 +1864,17 @@ ${pending.marker}`,
 								nativeToolCalls.add(event.id);
 								telemetry.tools[event.name] =
 									(telemetry.tools[event.name] ?? 0) + 1;
+								const command =
+									event.input?.command ?? event.input?.CommandLine;
+								const path =
+									event.input?.filePath ??
+									event.input?.file_path ??
+									event.input?.path;
+								if (event.kind === "execute" && typeof command === "string")
+									emitStep("command", command);
+								else if (event.kind === "edit" && typeof path === "string")
+									emitStep("file_change", path);
+								else emitStep("tool", event.name);
 							}
 							observeNativeActivity(
 								event.status === "open" ? "tool_running" : "provider_progress",

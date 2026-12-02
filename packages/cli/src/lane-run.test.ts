@@ -1102,34 +1102,21 @@ it("streams Antigravity and Cursor steps with deduplication and enforces turn/co
 			executor === "antigravity"
 				? [
 						{
-							event: "step",
-							conversation_id: "test-session",
-							step: {
-								step_index: 1,
-								step_type: "tool",
-								tool_name: "run_command",
-								tool_info: { CommandLine: "bun test" },
-							},
+							sessionUpdate: "tool_call",
+							toolCallId: "tool-1",
+							kind: "execute",
+							title: "run_command",
+							rawInput: { command: "bun test" },
+							status: "in_progress",
 						},
 						{
-							event: "step",
-							conversation_id: "test-session",
-							step: {
-								step_index: 1,
-								step_type: "tool",
-								tool_name: "run_command",
-								tool_info: { CommandLine: "bun test" },
-							},
+							sessionUpdate: "tool_call_update",
+							toolCallId: "tool-1",
+							status: "completed",
 						},
 						{
-							event: "result",
-							conversation_id: "test-session",
-							result: {
-								status: "SUCCESS",
-								response: "Checks pass.",
-								num_turns: 2,
-								usage: { input_tokens: 200, output_tokens: 40 },
-							},
+							sessionUpdate: "agent_message_chunk",
+							content: { type: "text", text: "Checks pass." },
 						},
 					]
 				: [
@@ -1153,11 +1140,26 @@ it("streams Antigravity and Cursor steps with deduplication and enforces turn/co
 					];
 		writeFileSync(
 			executable,
-			`#!${process.execPath}
+			executor === "antigravity"
+				? `#!${process.execPath}
+const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+ const m = JSON.parse(line);
+ if (m.method === 'initialize') { send({jsonrpc:'2.0',id:m.id,result:{agentCapabilities:{loadSession:true}}}); return; }
+ if (m.method === 'session/load') { send({jsonrpc:'2.0',id:m.id,result:{sessionId:'test-session',configOptions:[{id:'thought_level',category:'thought_level',currentValue:'medium'}]}}); return; }
+ if (m.method === 'session/prompt') {
+  for (const update of ${codeModeLiteral(lines)}) send({jsonrpc:'2.0',method:'session/update',params:{sessionId:'test-session',update}});
+  send({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn',usage:{inputTokens:200,outputTokens:40}}}); return;
+ }
+ if (m.id !== undefined) send({jsonrpc:'2.0',id:m.id,result:{}});
+});
+`
+				: `#!${process.execPath}
 console.log(${codeModeLiteral(lines.map((line) => JSON.stringify(line)).join("\n"))});
 setInterval(() => {}, 1000);
 `,
 		);
+
 		chmodSync(executable, 0o700);
 		args[2] = executor;
 		args.splice(args.indexOf("--") + 1, 2, executable);

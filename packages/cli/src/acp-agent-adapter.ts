@@ -35,7 +35,15 @@ interface Opened {
 	active: boolean;
 	interrupted: boolean;
 	seen: Set<string>;
-	tools: Map<string, { name: string; status: "open" | "closed" }>;
+	tools: Map<
+		string,
+		{
+			name: string;
+			status: "open" | "closed";
+			kind?: string;
+			input?: Record<string, unknown>;
+		}
+	>;
 	info: Record<string, unknown>;
 	capabilities?: Record<string, unknown>;
 	metadata: Record<string, unknown>;
@@ -371,6 +379,8 @@ export class AcpAgentAdapter implements AgentAdapter {
 			if (typeof update.toolCallId !== "string") return;
 			const previous = opened.tools.get(update.toolCallId);
 			const tool = {
+				kind: typeof update.kind === "string" ? update.kind : previous?.kind,
+				input: isRecord(update.rawInput) ? update.rawInput : previous?.input,
 				name:
 					typeof update.title === "string"
 						? update.title

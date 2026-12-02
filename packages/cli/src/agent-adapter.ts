@@ -52,6 +52,8 @@ export type AgentEvent =
 			id: string;
 			status: "open" | "closed";
 			name: string;
+			kind?: string;
+			input?: Record<string, unknown>;
 	  }
 	| {
 			type: "request";
