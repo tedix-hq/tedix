@@ -353,8 +353,11 @@ are bound to the exact MCP resource URL (RFC 8707). The edge logs one
 `mismatchReason`, never the audience values). A client proven to send the URL can be
 held to it per server: list it in `mcpConfig.m2mAudiencePolicy.enforce`
 (matched on the client resolved from this server's registrations, not on the
-token), bump `revision`, and its tokens without the URL get 401. Unlisted
-clients stay audited; `auditRetiresAt` flags events past the audit deadline. AIH endpoints use
+token), bump `revision`, and its tokens without the URL get 401. After
+migrating the resource's clients, set `mcpConfig.m2mAudiencePolicy.enforceAll`
+to `true` and bump `revision` to require an exact audience for both AIH issuer
+forms without a client allowlist. `auditRetiresAt` flags overdue audit events
+during migration. AIH endpoints use
 `DESCOPE_AIH_BASE_URL=https://api.descope.com` because Descope custom domains do
 not proxy `/v1/apps/agentic/*`.
 

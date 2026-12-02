@@ -540,10 +540,9 @@ export interface M2mAudiencePolicyDecision {
 }
 
 /**
- * Apply `mcpConfig.m2mAudiencePolicy` to a measured M2M token. Only a client
- * resolved against this server's registrations can be enforced; an
- * unresolved client, a missing or malformed policy, or an unlisted client is
- * audited. A malformed policy never rejects traffic.
+ * Apply the resource's M2M audience policy. Resource-wide enforcement
+ * does not depend on registration lookup; selective enforcement uses
+ * only client IDs resolved against this server's registrations.
  */
 export function decideM2mAudiencePolicy(input: {
 	policy: unknown;
@@ -555,8 +554,11 @@ export function decideM2mAudiencePolicy(input: {
 	if (!parsed.success) return { mode: "audit", reject: false };
 	const policy = parsed.data;
 	const enforced =
-		input.resolvedClientId !== undefined &&
-		policy.enforce.some((entry) => entry.clientId === input.resolvedClientId);
+		policy.enforceAll ||
+		(input.resolvedClientId !== undefined &&
+			policy.enforce.some(
+				(entry) => entry.clientId === input.resolvedClientId,
+			));
 	if (enforced)
 		return {
 			mode: "enforce",

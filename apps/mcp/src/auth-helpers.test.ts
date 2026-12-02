@@ -1504,7 +1504,26 @@ describe("decideM2mAudiencePolicy", () => {
 		).toEqual({ mode: "enforce", reject: false, revision: 3 });
 	});
 
-	// The exemption follows the server-resolved client, never the token: an
+	it.each(["match", "mismatch", "missing"] as const)(
+		"applies resource-wide enforcement to %s audiences without a client allowlist",
+		(outcome) => {
+			for (const resolvedClientId of ["unlisted-client", undefined])
+				expect(
+					decideM2mAudiencePolicy({
+						policy: { revision: 4, enforceAll: true },
+						outcome,
+						resolvedClientId,
+						now,
+					}),
+				).toEqual({
+					mode: "enforce",
+					reject: outcome !== "match",
+					revision: 4,
+				});
+		},
+	);
+
+	// Selective enforcement follows the server-resolved client, never the token: an
 	// unresolved client is audited even when its token claims a listed id.
 	it("audits unlisted and unresolved clients", () => {
 		expect(

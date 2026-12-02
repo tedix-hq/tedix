@@ -333,18 +333,17 @@ export const BootstrapInfoSchema = z
 /**
  * Per-server audience enforcement for AIH client-credentials (M2M) tokens.
  *
- * These tokens are validated without the RFC 8707 URL audience that human
- * tokens must carry; the edge measures each one (`auth_audience` events).
- * A registered client listed in `enforce` — matched by its client id after
- * the signed token has resolved to this server's registration, never by the
- * token's own shape — must present this server's resource URL as `aud` or is
- * rejected. Every other client stays audited; `auditRetiresAt` records when
- * audit-only acceptance is meant to end so the events can flag it.
+ * Set `enforceAll` after migrating the resource's clients to require its
+ * exact URL audience for both issuer forms. During migration `enforce`
+ * applies the same rule to clients resolved against this server's
+ * registrations. Other clients are audited; `auditRetiresAt` flags overdue
+ * audit-only decisions in `auth_audience` events.
  */
 export const M2mAudiencePolicySchema = z
 	.object({
 		/** Bumped on every change, so events name the policy they ran under. */
 		revision: z.number().int().min(1),
+		enforceAll: z.boolean().optional(),
 		enforce: z
 			.array(
 				z
