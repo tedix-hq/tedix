@@ -33,9 +33,6 @@ export const LOCKED_FILES = [
 	// Keep the resolved dependency set paired with package.json. Persistent
 	// sandboxes otherwise retain a stale lockfile and can request removed patches.
 	"bun.lock",
-	"patches/@emdash-cms/cloudflare@1.6.0.patch",
-	"patches/@emdash-cms/plugin-forms@0.2.14.patch",
-	"patches/emdash@1.6.0.patch",
 	"tsconfig.json",
 	"wrangler.jsonc",
 	// Emdash plugins — locked infrastructure, not user-vibe-coded.
@@ -78,7 +75,17 @@ const NATIVE_THEME_LOCKED_FILES = [
 	"src/components/ThemeInit.astro",
 	"src/components/ThemeControls.astro",
 ] as const;
-export const MARKETING_LOCKED_FILES = [...NATIVE_THEME_LOCKED_FILES] as const;
+const DEFAULT_EMDASH_PATCHES = [
+	"patches/@emdash-cms/cloudflare@1.6.0.patch",
+	"patches/@emdash-cms/plugin-forms@0.2.14.patch",
+	"patches/emdash@1.6.0.patch",
+] as const;
+export const MARKETING_LOCKED_FILES = [
+	...NATIVE_THEME_LOCKED_FILES,
+	"patches/@emdash-cms/cloudflare@1.7.0.patch",
+	"patches/@emdash-cms/plugin-forms@0.2.15.patch",
+	"patches/emdash@1.7.0.patch",
+] as const;
 export const TEDIX_LOCKED_FILES = [...NATIVE_THEME_LOCKED_FILES] as const;
 export const MARKETING_LOCKED_DIRS = [] as const;
 
@@ -127,8 +134,9 @@ export function lockedFilesForTemplate(
 ): readonly string[] {
 	const slug = normalizeCmsTemplateSlug(templateSlug);
 	if (slug === "marketing") return MARKETING_ALL_LOCKED_FILES;
-	if (slug === "tedix") return [...LOCKED_FILES, ...TEDIX_LOCKED_FILES];
-	return [...LOCKED_FILES, "cms.config.mjs"];
+	const locked = [...LOCKED_FILES, ...DEFAULT_EMDASH_PATCHES];
+	if (slug === "tedix") return [...locked, ...TEDIX_LOCKED_FILES];
+	return [...locked, "cms.config.mjs"];
 }
 
 export function lockedDirsForTemplate(
