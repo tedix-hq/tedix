@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-	hostedImageSrcSet,
-	hostedImageVariantUrl,
 	imageRenditionUrl,
 	isRenditionableRaster,
 	parseImageRenditionRequest,
@@ -50,34 +48,6 @@ describe("imageRenditionUrl", () => {
 		expect(imageRenditionUrl("blob:https://x.test/uuid", 640)).toBe(
 			"blob:https://x.test/uuid",
 		);
-	});
-});
-
-describe("hostedImageVariantUrl / hostedImageSrcSet", () => {
-	const url = "https://imagedelivery.net/hash123/image-1/public";
-
-	it("replaces the variant segment with a flexible sized variant", () => {
-		expect(hostedImageVariantUrl(url, 48)).toBe(
-			"https://imagedelivery.net/hash123/image-1/w=48,h=48,fit=contain,format=auto",
-		);
-		expect(hostedImageVariantUrl(url, 96, "cover")).toBe(
-			"https://imagedelivery.net/hash123/image-1/w=96,h=96,fit=cover,format=auto",
-		);
-	});
-
-	it("emits density descriptors across the preset widths", () => {
-		expect(hostedImageSrcSet(url)).toBe(
-			"https://imagedelivery.net/hash123/image-1/w=48,h=48,fit=contain,format=auto 1x, " +
-				"https://imagedelivery.net/hash123/image-1/w=96,h=96,fit=contain,format=auto 2x, " +
-				"https://imagedelivery.net/hash123/image-1/w=192,h=192,fit=contain,format=auto 3x",
-		);
-	});
-
-	it("returns null for non-hosted URLs", () => {
-		expect(
-			hostedImageVariantUrl("https://cdn.example.com/logo.png", 48),
-		).toBeNull();
-		expect(hostedImageSrcSet("https://cdn.example.com/logo.png")).toBeNull();
 	});
 });
 

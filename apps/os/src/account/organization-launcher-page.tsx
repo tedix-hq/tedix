@@ -973,7 +973,7 @@ export function OrganizationLauncherContent({
 					</Empty>
 				) : (
 					<Card
-						className="gap-0 divide-y divide-kumo-hairline overflow-hidden p-0"
+						className="gap-0 divide-y divide-kumo-hairline overflow-hidden p-0!"
 						render={<ul onKeyDown={moveWorkspaceFocus} />}
 					>
 						{visibleWorkspaces.map((workspace) => (

@@ -1,9 +1,5 @@
 import "./entity-avatar.css";
 import { useState } from "react";
-import {
-	hostedImageSrcSet,
-	hostedImageVariantUrl,
-} from "@tedix/api-contract/utils/image-renditions";
 import { Avatar } from "@/components/kumo/avatar";
 import {
 	entityAvatarColors,
@@ -46,14 +42,6 @@ export function EntityAvatar({
 		image && /^(?:https?:\/\/|\/|data:image\/|blob:)/i.test(image)
 			? image
 			: null;
-	// Hosted Images URLs get a right-sized variant plus a density srcset;
-	// any other URL (legacy, external, blob) keeps its original bytes.
-	const imageSrc = imageUrl
-		? (hostedImageVariantUrl(imageUrl, 96, imageFit) ?? imageUrl)
-		: null;
-	const imageSrcSet = imageUrl
-		? (hostedImageSrcSet(imageUrl, undefined, imageFit) ?? undefined)
-		: undefined;
 	const glyph =
 		image && !imageUrl && [...image.trim()].length <= 4 ? image.trim() : null;
 	const Icon = kind === "app" ? null : entityGlyph(kind, role || name);
@@ -76,8 +64,7 @@ export function EntityAvatar({
 		>
 			{imageUrl && failedImage !== imageUrl ? (
 				<img
-					src={imageSrc ?? imageUrl}
-					srcSet={imageSrcSet}
+					src={imageUrl}
 					alt=""
 					data-image-fit={imageFit}
 					className={cn(
