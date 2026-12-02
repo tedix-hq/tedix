@@ -97,6 +97,85 @@ function selectScopedProviderModelRates(
 	return selected;
 }
 
+export function subscriptionAttemptUnitCostUsd(
+	pricing: Extract<AttemptPricing, { basis: "subscription_share" }>,
+	options: {
+		recentAttempts14d?: number | null;
+		outcomes30d?: number | null;
+	} = {},
+): number {
+	const windowPriceUsd =
+		pricing.monthlyPriceUsd * (pricing.windowMinutes / (30 * 24 * 60));
+	const recent14d = options.recentAttempts14d;
+	const outcomes30d = options.outcomes30d;
+	const attemptsPerWindow =
+		typeof recent14d === "number" && Number.isFinite(recent14d) && recent14d > 0
+			? Math.max(1, (recent14d * pricing.windowMinutes) / (14 * 24 * 60))
+			: typeof outcomes30d === "number" &&
+				  Number.isFinite(outcomes30d) &&
+				  outcomes30d > 0
+				? Math.max(1, (outcomes30d * pricing.windowMinutes) / (30 * 24 * 60))
+				: 1;
+	return Math.round((windowPriceUsd / attemptsPerWindow) * 10_000) / 10_000;
+}
+
+const KNOWN_HARNESS_MODEL_PREFIXES = [
+	"codex/",
+	"claudeAgent/",
+	"claude-code/",
+	"opencode/",
+	"antigravity/",
+	"azure/",
+	"openai/",
+	"anthropic/",
+	"google-vertex/",
+	"google/",
+] as const;
+
+export function stripRunnerModelPrefix(model: string): string {
+	let current = model.trim();
+	for (let pass = 0; pass < 2; pass++) {
+		const matched = KNOWN_HARNESS_MODEL_PREFIXES.find((prefix) =>
+			current.startsWith(prefix),
+		);
+		if (!matched || current.length <= matched.length) break;
+		current = current.slice(matched.length);
+	}
+	return current;
+}
+
+export function candidateRateProviders(
+	provider: string,
+	model?: string | null,
+): string[] {
+	const trimmed = provider.trim();
+	const rawModel = (model ?? "").trim();
+	const withoutThreadHost = rawModel.startsWith("opencode/")
+		? rawModel.slice("opencode/".length)
+		: rawModel;
+	const candidates: string[] = [trimmed];
+	if (trimmed === "codex") candidates.push("openai", "azure-openai");
+	else if (trimmed === "claudeAgent" || trimmed === "claude-code")
+		candidates.push("anthropic");
+	else if (trimmed === "antigravity")
+		candidates.push("google", "google-vertex");
+	else if (trimmed === "opencode") {
+		if (withoutThreadHost.startsWith("azure/"))
+			candidates.push("azure-openai", "openai");
+		else if (withoutThreadHost.startsWith("anthropic/"))
+			candidates.push("anthropic");
+		else if (
+			withoutThreadHost.startsWith("google-vertex/") ||
+			withoutThreadHost.startsWith("google/")
+		)
+			candidates.push("google-vertex", "google");
+		else if (withoutThreadHost.startsWith("openai/"))
+			candidates.push("openai", "azure-openai");
+		else candidates.push("openai", "azure-openai", "anthropic", "google");
+	}
+	return [...new Set(candidates.filter(Boolean))];
+}
+
 export async function priceLaneTelemetryUsage(
 	context: BaseContext,
 	params: {
@@ -135,27 +214,35 @@ export async function priceLaneTelemetryUsage(
 	if (effectiveBasis === "subscription_share" && !explicitScope) return unknown;
 	try {
 		const db = rateAuthorityDb(context);
-		const rawRates = await listEffectiveProviderModelRates(db, {
-			provider: telemetry.provider,
-			deploymentScope: explicitScope ?? null,
-			occurredAt: params.occurredAt,
-		});
-		const rates = explicitScope
-			? rawRates
-			: selectScopedProviderModelRates(rawRates, {
-					organizationId: params.organizationId,
-					provider: telemetry.provider,
-					accountId:
-						context.env?.AI_GATEWAY_ACCOUNT_ID ?? context.env?.CF_ACCOUNT_ID,
-				});
-		const priced = estimateLaneUsage(telemetry, rates);
-		if (priced.costUsd === null) return unknown;
-		return {
-			costUsd: priced.costUsd,
-			rateVersionId: priced.rateVersionId,
-			rateVersionIds: priced.rateVersionIds,
-			costBasis: "metered_rate" as const,
-		};
+		for (const providerCandidate of candidateRateProviders(
+			telemetry.provider,
+			telemetry.model,
+		)) {
+			const rawRates = await listEffectiveProviderModelRates(db, {
+				provider: providerCandidate,
+				deploymentScope: explicitScope ?? null,
+				occurredAt: params.occurredAt,
+			});
+			if (rawRates.length === 0) continue;
+			const rates = explicitScope
+				? rawRates
+				: selectScopedProviderModelRates(rawRates, {
+						organizationId: params.organizationId,
+						provider: providerCandidate,
+						accountId:
+							context.env?.AI_GATEWAY_ACCOUNT_ID ?? context.env?.CF_ACCOUNT_ID,
+					});
+			const priced = estimateLaneUsage(telemetry, rates);
+			if (priced.costUsd !== null) {
+				return {
+					costUsd: priced.costUsd,
+					rateVersionId: priced.rateVersionId,
+					rateVersionIds: priced.rateVersionIds,
+					costBasis: "metered_rate" as const,
+				};
+			}
+		}
+		return unknown;
 	} catch {
 		return unknown;
 	}
@@ -269,14 +356,19 @@ export function estimateLaneUsage(
 	let samples = input.usageSamples;
 	if (!samples?.length) {
 		if (!input.model) return unknown;
-		const modelRates = rates.filter((r) => r.modelId === input.model);
+		const bareModel = stripRunnerModelPrefix(input.model);
+		const modelRates = rates.filter(
+			(r) => r.modelId === input.model || r.modelId === bareModel,
+		);
 		if (
 			modelRates.length !== 1 ||
 			modelRates[0]!.inputTokenMin !== 0 ||
 			modelRates[0]!.inputTokenMax !== null
 		)
 			return unknown;
-		samples = [{ model: input.model, ...input.usage, cacheWrite: 0 }];
+		samples = [
+			{ model: modelRates[0]!.modelId, ...input.usage, cacheWrite: 0 },
+		];
 	}
 	for (const key of ["input", "cached", "output", "reasoning"] as const) {
 		if (samples.reduce((n, s) => n + s[key], 0) !== input.usage[key])
@@ -285,9 +377,10 @@ export function estimateLaneUsage(
 	let total = 0n;
 	const versions = new Set<string>();
 	for (const sample of samples) {
+		const bareSampleModel = stripRunnerModelPrefix(sample.model);
 		const matches = rates.filter(
 			(r) =>
-				r.modelId === sample.model &&
+				(r.modelId === sample.model || r.modelId === bareSampleModel) &&
 				r.inputTokenMin <= sample.input &&
 				(r.inputTokenMax === null || sample.input < r.inputTokenMax),
 		);

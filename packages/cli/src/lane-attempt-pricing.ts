@@ -38,12 +38,26 @@ export function measureSubscriptionUsage(
 		Math.abs(after.observedAt - finishedAt) > maxAgeMs
 	)
 		return undefined;
-	const windows = (reading: BudgetSnapshot) =>
-		reading.windows?.filter((window) =>
-			price.window
-				? window.name === price.window
-				: window.resetAt && window.usedPercent !== undefined,
-		) ?? [];
+	const windows = (reading: BudgetSnapshot) => {
+		const eligible =
+			reading.windows?.filter((window) =>
+				price.window
+					? window.name === price.window
+					: window.resetAt && window.usedPercent !== undefined,
+			) ?? [];
+		if (price.window || eligible.length <= 1) return eligible;
+		const preferredPattern =
+			price.windowMinutes >= 1440
+				? /(?:week|7d|secondary)/i
+				: price.windowMinutes <= 360
+					? /(?:5h|hour|primary)/i
+					: null;
+		if (!preferredPattern) return eligible;
+		const narrowed = eligible.filter((window) =>
+			preferredPattern.test(window.name),
+		);
+		return narrowed.length === 1 ? narrowed : eligible;
+	};
 	const initial = windows(before);
 	const final = windows(after);
 	if (initial.length !== 1 || final.length !== 1) return undefined;

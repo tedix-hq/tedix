@@ -113,6 +113,8 @@ export interface ScoringChoice {
 	effort: string | null;
 	frontier: boolean;
 	difficulty?: string;
+	/** Configured or plan-derived per-Attempt USD cost used when outcomes lack settled spend. */
+	unitCost?: number | null;
 }
 
 /** Recorded outcomes for one tool, model and effort on a kind of Work. */
@@ -135,12 +137,26 @@ export type ScoredChoice = z.infer<typeof ScoredRoutingChoiceSchema>;
 
 export type RoutingScore = z.infer<typeof RoutingScoreSchema>;
 
+function normalizeChoiceModel(
+	tool: string | null,
+	model: string | null | undefined,
+): string | null {
+	if (!model) return null;
+	if (tool === "thread-host") {
+		const slash = model.indexOf("/");
+		if (slash > 0 && slash < model.length - 1) return model.slice(slash + 1);
+	}
+	return model;
+}
+
 const sameSettings = (
 	a: { tool: string | null; model: string | null; effort: string | null },
 	b: { tool: string | null; model: string | null; effort: string | null },
 ) =>
 	a.tool === b.tool &&
-	(a.model ?? null) === (b.model ?? null) &&
+	((a.model ?? null) === (b.model ?? null) ||
+		normalizeChoiceModel(a.tool, a.model) ===
+			normalizeChoiceModel(b.tool, b.model)) &&
 	(a.effort ?? null) === (b.effort ?? null);
 
 function strength(choice: ScoringChoice) {
@@ -255,7 +271,11 @@ export function scoreRoutingChoices(input: {
 		const expectedCostUsd =
 			row && row.pricedAttempts > 0
 				? row.costMicros / row.pricedAttempts / 1_000_000
-				: null;
+				: typeof choice.unitCost === "number" &&
+					  Number.isFinite(choice.unitCost) &&
+					  choice.unitCost >= 0
+					? choice.unitCost
+					: null;
 		const eligible =
 			(!frontierFloor || choice.frontier) &&
 			(escalate ? escalate.has(choice.key) : true);

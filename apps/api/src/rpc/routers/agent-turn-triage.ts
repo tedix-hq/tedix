@@ -114,6 +114,11 @@ import type {
 	ChooseWorkToolResult,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { runnerChoiceEffort } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	priceLaneTelemetryUsage,
+	resolveOrganizationAttemptPricing,
+	subscriptionAttemptUnitCostUsd,
+} from "../../services/lane-telemetry";
 import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
 import {
 	getLastFailedAttemptSettings,
@@ -747,19 +752,107 @@ async function decideTool(
 							.filter((part) => part !== undefined)
 							.join(".")
 					: tool.executor;
-				return [key, { tool, settings }] as const;
+				return [key, { tool, settings, provider }] as const;
 			}),
 		),
 	);
+	const allOutcomeRows = [
+		...similarOutcomes.rows,
+		...(kindOutcomes?.rows ?? []),
+	];
+	const outcomesByTool = new Map<string, number>();
+	for (const row of similarOutcomes.rows) {
+		if (!row.tool) continue;
+		outcomesByTool.set(
+			row.tool,
+			(outcomesByTool.get(row.tool) ?? 0) + row.attempts,
+		);
+	}
+	const choiceEntries = await Promise.all(
+		Array.from(choices, async ([key, { tool, settings, provider }]) => {
+			let unitCost: number | null | undefined = settings?.unitCost;
+			if (unitCost === undefined) {
+				const inferredProvider =
+					provider ??
+					(tool.executor === "codex"
+						? "openai"
+						: tool.executor === "claude-code"
+							? "anthropic"
+							: tool.executor === "antigravity"
+								? "google"
+								: tool.executor === "opencode"
+									? "opencode"
+									: undefined);
+				const orgPricing = await resolveOrganizationAttemptPricing(
+					context,
+					organizationId,
+					[tool.executor],
+					inferredProvider,
+				);
+				if (orgPricing?.basis === "subscription_share") {
+					unitCost = subscriptionAttemptUnitCostUsd(orgPricing, {
+						recentAttempts14d: tool.load?.recent?.total ?? null,
+						outcomes30d: outcomesByTool.get(tool.executor) ?? null,
+					});
+				} else if (inferredProvider) {
+					const choiceModel = settings?.model ?? null;
+					const bareChoiceModel =
+						tool.executor === "thread-host" && choiceModel?.includes("/")
+							? choiceModel.slice(choiceModel.indexOf("/") + 1)
+							: choiceModel;
+					const choiceEffort = settings
+						? (runnerChoiceEffort(settings) ?? null)
+						: null;
+					const matchingTokens = allOutcomeRows.find(
+						(row) =>
+							row.tool === tool.executor &&
+							(choiceModel === null ||
+								row.model === choiceModel ||
+								row.model === bareChoiceModel) &&
+							(choiceModel === null || (row.effort ?? null) === choiceEffort) &&
+							row.pricedAttempts === 0 &&
+							row.attempts > 0 &&
+							(row.tokensIn > 0 || row.tokensOut > 0) &&
+							Boolean(row.model),
+					);
+					if (matchingTokens?.model) {
+						const priced = await priceLaneTelemetryUsage(context, {
+							organizationId,
+							telemetry: {
+								model: matchingTokens.model,
+								provider: inferredProvider,
+								usage: {
+									input: Math.round(
+										matchingTokens.tokensIn / matchingTokens.attempts,
+									),
+									cached: 0,
+									output: Math.round(
+										matchingTokens.tokensOut / matchingTokens.attempts,
+									),
+									reasoning: 0,
+								},
+							},
+							executors: [tool.executor],
+							occurredAt: until,
+							costBasisHint: "metered_rate",
+						});
+						if (priced.costUsd !== null) unitCost = priced.costUsd;
+					}
+				}
+			}
+			return {
+				key,
+				tool: tool.executor,
+				model: settings?.model ?? null,
+				effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
+				frontier: isFrontierChoice(settings, menuMarksFrontier),
+				difficulty: settings?.difficulty,
+				...(unitCost !== undefined ? { unitCost } : {}),
+			};
+		}),
+	);
 	const scoring = scoreRoutingChoices({
-		choices: Array.from(choices, ([key, { tool, settings }]) => ({
-			key,
-			tool: tool.executor,
-			model: settings?.model ?? null,
-			effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
-			frontier: isFrontierChoice(settings, menuMarksFrontier),
-			difficulty: settings?.difficulty,
-		})),
+		choices: choiceEntries,
 		similar: similarOutcomes.rows,
 		sameKind: kindOutcomes?.rows ?? null,
 		mode: routingMode,

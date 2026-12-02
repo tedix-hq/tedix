@@ -75,7 +75,11 @@ export async function attemptRunnerMetrics(
 			monthlyPriceUsd *
 			(windowMinutes / (30 * 24 * 60));
 		costBasis = "subscription_share";
-	} else if (costBasisHint !== "subscription_share" && usage && provider) {
+	} else if (
+		metadata.runnerCostBasis !== "subscription_share" &&
+		usage &&
+		provider
+	) {
 		const priced = await priceLaneTelemetryUsage(context, {
 			organizationId,
 			telemetry: {
@@ -91,7 +95,8 @@ export async function attemptRunnerMetrics(
 				telemetry?.finishedAt ??
 				text(rawTelemetry.finishedAt) ??
 				new Date().toISOString(),
-			costBasisHint,
+			costBasisHint:
+				costBasisHint === "subscription_share" ? "metered_rate" : costBasisHint,
 		});
 		estimatedCostUsd = priced.costUsd;
 		rateVersionIds = priced.rateVersionIds;

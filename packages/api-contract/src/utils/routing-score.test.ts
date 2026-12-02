@@ -139,4 +139,63 @@ describe("scoreRoutingChoices", () => {
 		expect(score.chosen).toBe("cheap-high");
 		expect(score.escalatedFrom).toBe("devin swe (model-default)");
 	});
+
+	it("matches unprefixed thread-host outcomes and weighs unitCost when outcomes lack settled spend", () => {
+		const codexThread: ScoringChoice = {
+			key: "thread-host.codex.0",
+			tool: "thread-host",
+			model: "codex/example-sol",
+			effort: "medium",
+			frontier: true,
+			unitCost: 0.15,
+		};
+		const claudeThread: ScoringChoice = {
+			key: "thread-host.claudeAgent.1",
+			tool: "thread-host",
+			model: "claudeAgent/example-sonnet",
+			effort: "medium",
+			frontier: true,
+			unitCost: 0.45,
+		};
+		const score = scoreRoutingChoices({
+			choices: [claudeThread, codexThread],
+			similar: [
+				{
+					tool: "thread-host",
+					model: "example-sol",
+					effort: "medium",
+					attempts: 20,
+					weightedAttempts: 20,
+					weightedVerified: 18,
+					costMicros: 0,
+					pricedAttempts: 0,
+				},
+				{
+					tool: "thread-host",
+					model: "example-sonnet",
+					effort: "medium",
+					attempts: 20,
+					weightedAttempts: 20,
+					weightedVerified: 18,
+					costMicros: 0,
+					pricedAttempts: 0,
+				},
+			],
+			sameKind: null,
+			mode: adaptive,
+		});
+		expect(score.chosen).toBe("thread-host.codex.0");
+		expect(
+			score.choices.find((c) => c.key === "thread-host.codex.0"),
+		).toMatchObject({
+			attempts: 20,
+			expectedCostUsd: 0.15,
+		});
+		expect(
+			score.choices.find((c) => c.key === "thread-host.claudeAgent.1"),
+		).toMatchObject({
+			attempts: 20,
+			expectedCostUsd: 0.45,
+		});
+	});
 });

@@ -52,6 +52,40 @@ it("measures a fresh, matching quota window and rejects a reset", () => {
 			300_000,
 		),
 	).toBeUndefined();
+	const dualBefore = {
+		source: "native" as const,
+		observedAt: at - 1_000,
+		windows: [
+			{ name: "5h", usedPercent: 10, resetAt },
+			{ name: "weekly", usedPercent: 31, resetAt: resetAt + 86_400_000 },
+		],
+	};
+	const dualAfter = {
+		source: "native" as const,
+		observedAt: at + 60_000,
+		windows: [
+			{ name: "5h", usedPercent: 12, resetAt },
+			{ name: "weekly", usedPercent: 32, resetAt: resetAt + 86_400_000 },
+		],
+	};
+	expect(
+		measureSubscriptionUsage(
+			{
+				basis: "subscription_share",
+				monthlyPriceUsd: 200,
+				windowMinutes: 10_080,
+			},
+			dualBefore,
+			dualAfter,
+			at,
+			at + 60_000,
+			300_000,
+		),
+	).toMatchObject({
+		window: "weekly",
+		before: 31,
+		after: 32,
+	});
 });
 afterEach(() => {
 	for (const dir of dirs.splice(0))

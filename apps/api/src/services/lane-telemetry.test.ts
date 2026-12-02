@@ -3,7 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { appendRunnerPolicyRevision } from "@tedix/db/queries/runner-policy";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
-import { estimateLaneUsage } from "./lane-telemetry";
+import {
+	estimateLaneUsage,
+	subscriptionAttemptUnitCostUsd,
+} from "./lane-telemetry";
 import { attemptRunnerMetrics } from "./attempt-runner-metrics";
 import type { BaseContext } from "../rpc/orpc";
 import type { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
@@ -280,6 +283,36 @@ describe("lane list-price estimates", () => {
 			});
 			// 120 uncached * $2/M + 80 cached * $0.10/M + 20 output * $10/M = 448 microUSD
 			expect(platformFallback.estimatedCostUsd).toBe(0.000448);
+
+			const threadHostAlias = await attemptRunnerMetrics(
+				context,
+				null,
+				{
+					runnerTelemetry: {
+						...runnerTelemetry,
+						executor: "thread-host",
+						provider: "codex",
+						model: "codex/fictional-model",
+						usageSamples: undefined,
+					},
+				},
+				"org-platform",
+			);
+			expect(threadHostAlias).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["rate-platform"],
+				estimatedCostUsd: 0.000448,
+			});
+			expect(
+				subscriptionAttemptUnitCostUsd(
+					{
+						basis: "subscription_share",
+						monthlyPriceUsd: 200,
+						windowMinutes: 10_080,
+					},
+					{ recentAttempts14d: 640 },
+				),
+			).toBe(0.1458);
 		} finally {
 			await close();
 		}
