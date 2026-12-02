@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	existsSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
@@ -9,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	migrateExternalAgentStore,
 	clearBootstrapApproval,
 	discardExternalAgentCredential,
 	externalAgentProfileSlot,
@@ -366,9 +369,15 @@ describe("external-agent concurrent storage", () => {
 		);
 		// Older CLI processes rewrite only the canonical profile store.
 		writeExternalAgentProfile("connect", profile, options);
+		const tokens = join(configDir, "agent-session-tokens");
+		const slot = readdirSync(tokens)[0]!;
 		expect(
-			statSync(join(configDir, "external-agent-credentials.json")).mode & 0o777,
+			statSync(join(tokens, slot, readdirSync(join(tokens, slot))[0]!)).mode &
+				0o777,
 		).toBe(0o600);
+		expect(existsSync(join(configDir, "external-agent-credentials.json"))).toBe(
+			false,
+		);
 		expect(readExternalAgentCredential("connect", profile, one, options)).toBe(
 			"one-token",
 		);
@@ -470,7 +479,7 @@ describe("external-agent concurrent storage", () => {
 	});
 });
 
-test("never reads a credential from the retired main-store map", () => {
+test("never authenticates from either retired credential map", () => {
 	const configDir = mkdtempSync(join(tmpdir(), "tedix-retired-cache-"));
 	dirs.push(configDir);
 	const options = { configDir };
@@ -487,13 +496,133 @@ test("never reads a credential from the retired main-store map", () => {
 		options,
 	);
 	const cachePath = join(configDir, "external-agent-credentials.json");
-	const cache = JSON.parse(readFileSync(cachePath, "utf8"));
+	const tokens = join(configDir, "agent-session-tokens");
+	const slot = readdirSync(tokens)[0]!;
+	const entry = JSON.parse(
+		readFileSync(
+			join(tokens, slot, readdirSync(join(tokens, slot))[0]!),
+			"utf8",
+		),
+	);
+	writeFileSync(
+		cachePath,
+		JSON.stringify({ connect: { [entry.binding]: entry } }),
+	);
 	const storePath = join(configDir, "external-agents.json");
 	const store = JSON.parse(readFileSync(storePath, "utf8"));
-	store.credentials = { connect: Object.values(cache.connect)[0] };
+	store.credentials = { connect: entry };
 	writeFileSync(storePath, JSON.stringify(store));
-	rmSync(cachePath);
+	rmSync(tokens, { recursive: true });
 	expect(
 		readExternalAgentCredential("connect", profile, session, options),
 	).toBeUndefined();
+	writeFileSync(cachePath, "invalid legacy cache");
+	writeExternalAgentCredential(
+		"connect",
+		profile,
+		session,
+		"fresh-token",
+		Date.now() + 60_000,
+		options,
+	);
+	expect(
+		readExternalAgentCredential("connect", profile, session, options),
+	).toBe("fresh-token");
+});
+
+test("migration preserves principal and session bindings, expires legacy tokens, and enforces the reader floor", () => {
+	const configDir = mkdtempSync(join(tmpdir(), "tedix-store-migration-"));
+	dirs.push(configDir);
+	const options = { configDir };
+	expect(() => migrateExternalAgentStore()).toThrow(
+		"source checkouts cannot migrate it",
+	);
+	const session = {
+		...concurrentSession("claude:one"),
+		harness: "claude-code",
+	};
+	const profile = {
+		...concurrentProfile(),
+		key: "claude-local-ada",
+		sessions: { [session.externalSessionKey]: session },
+	};
+	writeExternalAgentProfile("connect#claude", profile, options);
+	expect(
+		JSON.parse(readFileSync(join(configDir, "external-agents.json"), "utf8"))
+			.version,
+	).toBe(1);
+	const companion = join(configDir, "external-agent-credentials.json");
+	writeFileSync(
+		companion,
+		JSON.stringify({
+			"connect#claude": {
+				expired: {
+					binding: "expired",
+					accessToken: "expired-secret",
+					expiresAt: 1,
+				},
+				live: {
+					binding: "live",
+					accessToken: "legacy-secret",
+					expiresAt: Date.now() + 60_000,
+				},
+			},
+		}),
+	);
+	expect(migrateExternalAgentStore(options)).toEqual({
+		companionCredentials: 1,
+		harnessFamilySlots: 0,
+	});
+	const canonical = externalAgentProfileSlot(
+		"connect",
+		session.externalSessionKey,
+		options,
+	);
+	expect(canonical).toBe("connect@principal-principal");
+	expect(readExternalAgentProfile(canonical, options)).toEqual(profile);
+	expect(
+		readExternalAgentCredential(canonical, profile, session, options),
+	).toBeUndefined();
+	writeExternalAgentCredential(
+		canonical,
+		profile,
+		session,
+		"fresh-token",
+		Date.now() + 60_000,
+		options,
+	);
+	expect(
+		readExternalAgentCredential(canonical, profile, session, options),
+	).toBe("fresh-token");
+	// An older in-flight caller is redirected without recreating a family slot.
+	writeExternalAgentSession(
+		"connect#claude",
+		profile,
+		{ ...session, id: "same-principal-session" },
+		options,
+	);
+	const path = join(configDir, "external-agents.json");
+	let store = JSON.parse(readFileSync(path, "utf8"));
+	expect(store.version).toBe(2);
+	expect(Object.keys(store.workspaces)).toEqual([canonical]);
+	expect(
+		store.workspaces[canonical].sessions[session.externalSessionKey].id,
+	).toBe("same-principal-session");
+	expect(readFileSync(path, "utf8")).not.toContain("legacy-secret");
+	expect(readFileSync(companion, "utf8")).not.toContain("expired-secret");
+	writeFileSync(
+		companion,
+		JSON.stringify({ old: { expired: { expiresAt: 1 } } }),
+	);
+	expect(migrateExternalAgentStore(options)).toEqual({
+		companionCredentials: 0,
+		harnessFamilySlots: 0,
+	});
+	expect(existsSync(companion)).toBe(false);
+	store = JSON.parse(readFileSync(path, "utf8"));
+	store.minimumCliVersion = "999.0.0";
+	writeFileSync(path, JSON.stringify(store));
+	expect(() => readExternalAgentProfile(canonical, options)).toThrow(
+		"requires Tedix CLI 999.0.0",
+	);
 });

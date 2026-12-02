@@ -1,3 +1,4 @@
+import { migrateExternalAgentStore } from "./external-agent-store";
 import { runAttentionCommand } from "./attention";
 import { runDecideCommand } from "./decide";
 import {
@@ -305,6 +306,11 @@ export async function main() {
 			.trim()
 			.split(/\s+/);
 		const workspace = resolveWorkspaceName(options);
+		if (subcommand === "migrate-store") {
+			const result = migrateExternalAgentStore();
+			console.log(JSON.stringify(result, null, options.json ? 2 : undefined));
+			return;
+		}
 		if (subcommand === "status") {
 			const status = externalAgentStatus(workspace);
 			if (options.json) console.log(JSON.stringify(status, null, 2));
@@ -590,7 +596,7 @@ export async function main() {
 			return;
 		}
 		throw new Error(
-			`Unknown agent command "${subcommand}". Usage: tedix agent enroll|start|status|rename|checkpoint|finish|reconcile|end`,
+			`Unknown agent command "${subcommand}". Usage: tedix agent enroll|start|status|migrate-store|rename|checkpoint|finish|reconcile|end`,
 		);
 	}
 	if (command === "workspaces") {

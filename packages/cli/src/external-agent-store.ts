@@ -9,7 +9,8 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { CLI_VERSION, IS_STANDALONE_BUILD } from "./shared";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { beginFileLock, withFileLockSync } from "./local-file-lock";
 
@@ -83,65 +84,145 @@ export interface CachedAgentCredential {
 	expiresAt: number;
 }
 
-type SessionCredentials = Record<string, Record<string, CachedAgentCredential>>;
+const MINIMUM_SESSION_STORE_CLI_VERSION = "0.41.4";
 
-function readSessionCredentials(
-	options?: ExternalAgentStoreOptions,
-): SessionCredentials {
-	try {
-		const value: unknown = JSON.parse(
-			readFileSync(
-				join(resolveStoreDir(options), "external-agent-credentials.json"),
-				"utf8",
-			),
+class MinimumCliVersionError extends Error {}
+
+function requireSessionStoreVersion(
+	minimum = MINIMUM_SESSION_STORE_CLI_VERSION,
+): void {
+	if (!Bun.semver.satisfies(CLI_VERSION, `>=${minimum}`))
+		throw new MinimumCliVersionError(
+			`Session credential store requires Tedix CLI ${minimum} or newer; installed version is ${CLI_VERSION}. Upgrade and restart every runner before migrating.`,
 		);
-		const result: SessionCredentials = {};
-		if (!isRecord(value)) return result;
-		for (const [workspace, entries] of Object.entries(value)) {
-			if (!isRecord(entries)) continue;
-			for (const [binding, entry] of Object.entries(entries)) {
-				if (
-					isRecord(entry) &&
-					entry.binding === binding &&
-					typeof entry.accessToken === "string" &&
-					entry.accessToken &&
-					typeof entry.expiresAt === "number" &&
-					Number.isFinite(entry.expiresAt) &&
-					entry.expiresAt > Date.now()
-				) {
-					(result[workspace] ??= {})[binding] = {
-						binding,
-						accessToken: entry.accessToken,
-						expiresAt: entry.expiresAt,
-					};
-				}
-			}
-		}
-		return result;
-	} catch {
-		return {};
-	}
 }
 
-/** Called under the canonical store lock; expired entries are pruned on reads. */
-function writeSessionCredentials(
-	credentials: SessionCredentials,
+function credentialPath(
+	workspace: string,
+	binding: string,
+	options?: ExternalAgentStoreOptions,
+): string {
+	const slot = createHash("sha256").update(workspace).digest("hex");
+	return join(
+		resolveStoreDir(options),
+		"agent-session-tokens",
+		slot,
+		`${binding}.json`,
+	);
+}
+
+function readCredential(
+	workspace: string,
+	binding: string,
+	options?: ExternalAgentStoreOptions,
+): CachedAgentCredential | undefined {
+	let value: unknown;
+	try {
+		value = JSON.parse(
+			readFileSync(credentialPath(workspace, binding, options), "utf8"),
+		);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		if (error instanceof SyntaxError)
+			throw new Error("Invalid session credential file");
+		throw error;
+	}
+	if (
+		!isRecord(value) ||
+		value.version !== 1 ||
+		value.binding !== binding ||
+		typeof value.accessToken !== "string" ||
+		!value.accessToken ||
+		typeof value.expiresAt !== "number" ||
+		!Number.isFinite(value.expiresAt)
+	)
+		throw new Error("Invalid session credential file");
+	if (typeof value.minimumCliVersion !== "string")
+		throw new Error("Missing session credential CLI version");
+	requireSessionStoreVersion(value.minimumCliVersion);
+	return value.expiresAt > Date.now()
+		? { binding, accessToken: value.accessToken, expiresAt: value.expiresAt }
+		: undefined;
+}
+
+function writeCredential(
+	workspace: string,
+	credential: CachedAgentCredential,
 	options?: ExternalAgentStoreOptions,
 ): void {
-	const dir = resolveStoreDir(options);
+	const path = credentialPath(workspace, credential.binding, options);
+	const dir = dirname(path);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	chmodSync(dir, 0o700);
-	const path = join(dir, "external-agent-credentials.json");
 	const temp = `${path}.${randomUUID()}.tmp`;
 	try {
-		writeFileSync(temp, JSON.stringify(credentials), {
-			mode: 0o600,
-			flag: "wx",
-		});
+		writeFileSync(
+			temp,
+			JSON.stringify({
+				version: 1,
+				minimumCliVersion: IS_STANDALONE_BUILD
+					? MINIMUM_SESSION_STORE_CLI_VERSION
+					: CLI_VERSION,
+				...credential,
+			}),
+			{ mode: 0o600, flag: "wx" },
+		);
 		renameSync(temp, path);
 	} finally {
 		rmSync(temp, { force: true });
 	}
+}
+
+/** Never reuse or copy legacy tokens. Keep unexpired entries for older readers. */
+function pruneCompanionCredentials(
+	options?: ExternalAgentStoreOptions,
+): number {
+	const path = join(
+		resolveStoreDir(options),
+		"external-agent-credentials.json",
+	);
+	if (!existsSync(path)) return 0;
+	let value: unknown;
+	try {
+		value = JSON.parse(readFileSync(path, "utf8"));
+	} catch {
+		throw new Error(
+			"Could not read the companion credential file for expiry cleanup",
+		);
+	}
+	if (!isRecord(value)) throw new Error("Invalid companion credential file");
+	const retained: Record<string, Record<string, unknown>> = {};
+	let count = 0;
+	for (const [slot, entries] of Object.entries(value)) {
+		if (!isRecord(entries))
+			throw new Error("Invalid companion credential entries");
+		for (const [binding, entry] of Object.entries(entries)) {
+			if (
+				!isRecord(entry) ||
+				typeof entry.expiresAt !== "number" ||
+				!Number.isFinite(entry.expiresAt)
+			)
+				throw new Error("Invalid companion credential expiry");
+			if (entry.expiresAt > Date.now()) {
+				(retained[slot] ??= {})[binding] = entry;
+				count++;
+			}
+		}
+	}
+	if (count === 0) rmSync(path);
+	else {
+		const temp = `${path}.${randomUUID()}.tmp`;
+		try {
+			writeFileSync(temp, JSON.stringify(retained), {
+				mode: 0o600,
+				flag: "wx",
+			});
+			renameSync(temp, path);
+		} finally {
+			rmSync(temp, { force: true });
+		}
+	}
+	return count;
 }
 
 /**
@@ -157,7 +238,9 @@ export interface PendingBootstrapApproval {
 }
 
 interface ExternalAgentStore {
-	version: 1;
+	version: 1 | 2;
+	profileAliases?: Record<string, string>;
+	minimumCliVersion?: string;
 	workspaces: Record<string, StoredExternalAgentProfile>;
 	bootstrapApprovals?: Record<string, PendingBootstrapApproval>;
 }
@@ -277,7 +360,7 @@ function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
 		const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
 		if (
 			!isRecord(parsed) ||
-			parsed.version !== 1 ||
+			(parsed.version !== 1 && parsed.version !== 2) ||
 			!isRecord(parsed.workspaces)
 		) {
 			throw new Error("invalid store shape");
@@ -304,8 +387,24 @@ function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
 						requestedAt: value.requestedAt,
 					};
 			}
-		return { version: 1, workspaces, bootstrapApprovals };
+		const profileAliases: Record<string, string> = {};
+		if (isRecord(parsed.profileAliases))
+			for (const [alias, target] of Object.entries(parsed.profileAliases))
+				if (typeof target === "string" && workspaces[target])
+					profileAliases[alias] = target;
+		if (typeof parsed.minimumCliVersion === "string")
+			requireSessionStoreVersion(parsed.minimumCliVersion);
+		return {
+			version: parsed.version,
+			workspaces,
+			bootstrapApprovals,
+			profileAliases,
+			...(typeof parsed.minimumCliVersion === "string"
+				? { minimumCliVersion: parsed.minimumCliVersion }
+				: {}),
+		};
 	} catch (error) {
+		if (error instanceof MinimumCliVersionError) throw error;
 		const code = (error as NodeJS.ErrnoException).code;
 		if (code === "EACCES" || code === "EPERM")
 			throw new Error(
@@ -447,7 +546,40 @@ export function externalAgentProfileSlot(
 	sessionKey?: string,
 	options?: ExternalAgentStoreOptions,
 ): string {
-	const { workspaces } = readStore(options);
+	const store = readStore(options);
+	const organization = (
+		options?.organization ?? process.env.TEDIX_ORGANIZATION
+	)?.trim();
+	const principals = Object.entries(store.workspaces).filter(
+		([slot, profile]) =>
+			slot.startsWith(`${workspace}@principal-`) &&
+			principalServesSession(profile.key, sessionKey) &&
+			(!organization || profileNamesOrganization(profile, organization)),
+	);
+	const recorded = Object.entries(store.workspaces).filter(
+		([slot, profile]) =>
+			profileSlotWorkspace(slot) === workspace &&
+			principalServesSession(profile.key, sessionKey) &&
+			(!organization || profileNamesOrganization(profile, organization)) &&
+			sessionKey &&
+			sessionKey in profile.sessions,
+	);
+	if (recorded.length > 1)
+		throw new Error(
+			"Agent-Session has ambiguous principal bindings; existing identities were preserved.",
+		);
+	if (recorded.length === 1) return recorded[0]![0];
+	const shared = store.workspaces[workspace];
+	if (
+		principals.length === 1 &&
+		(!shared ||
+			!principalServesSession(shared.key, sessionKey) ||
+			(organization && !profileNamesOrganization(shared, organization)))
+	)
+		return principals[0]![0];
+	const workspaces = { ...store.workspaces };
+	for (const [alias, target] of Object.entries(store.profileAliases ?? {}))
+		workspaces[alias] = workspaces[target]!;
 	const family = sessionKey?.includes(":")
 		? harnessFamily(sessionKey)
 		: undefined;
@@ -458,7 +590,12 @@ export function externalAgentProfileSlot(
 		if (!shared) slot = workspaces[own] ? own : workspace;
 		else if (!principalServesSession(shared.key, sessionKey)) slot = own;
 	}
-	return organizationProfileSlot(slot, workspaces, options?.organization);
+	const selected = organizationProfileSlot(
+		slot,
+		workspaces,
+		options?.organization,
+	);
+	return store.profileAliases?.[selected] ?? selected;
 }
 
 /**
@@ -580,7 +717,10 @@ export function readExternalAgentProfile(
 	workspace: string,
 	options?: ExternalAgentStoreOptions,
 ): StoredExternalAgentProfile | null {
-	return readStore(options).workspaces[workspace] ?? null;
+	const store = readStore(options);
+	return (
+		store.workspaces[store.profileAliases?.[workspace] ?? workspace] ?? null
+	);
 }
 
 export function writeExternalAgentProfile(
@@ -589,6 +729,12 @@ export function writeExternalAgentProfile(
 	options?: ExternalAgentStoreOptions,
 ): void {
 	mutateStore(options, (store) => {
+		workspace = store.profileAliases?.[workspace] ?? workspace;
+		if (store.minimumCliVersion && profileSlotFamily(workspace)) {
+			const target = `${profileSlotWorkspace(workspace)}@principal-${profile.principalId}`;
+			(store.profileAliases ??= {})[workspace] = target;
+			workspace = target;
+		}
 		const current = store.workspaces[workspace];
 		assertProfileIdentity(current, profile);
 		store.workspaces[workspace] = {
@@ -606,6 +752,7 @@ export function writeExternalAgentSession(
 	options?: ExternalAgentStoreOptions,
 ): StoredExternalAgentProfile {
 	return mutateStore(options, (store) => {
+		workspace = store.profileAliases?.[workspace] ?? workspace;
 		const current = store.workspaces[workspace];
 		if (!current)
 			throw new Error(
@@ -663,13 +810,17 @@ export function removeExternalAgentSession(
 	options?: ExternalAgentStoreOptions,
 ): void {
 	mutateStore(options, (store) => {
+		workspace = store.profileAliases?.[workspace] ?? workspace;
 		const profile = store.workspaces[workspace];
 		if (!profile || !(externalSessionKey in profile.sessions)) return;
-		const credentials = readSessionCredentials(options);
-		delete credentials[workspace]?.[
-			credentialBinding(profile, profile.sessions[externalSessionKey]!)
-		];
-		writeSessionCredentials(credentials, options);
+		rmSync(
+			credentialPath(
+				workspace,
+				credentialBinding(profile, profile.sessions[externalSessionKey]!),
+				options,
+			),
+			{ force: true },
+		);
 		delete profile.sessions[externalSessionKey];
 	});
 }
@@ -684,15 +835,20 @@ export function discardExternalAgentCredential(
 	externalSessionKey?: string,
 ): void {
 	mutateStore(options, (store) => {
-		const credentials = readSessionCredentials(options);
+		workspace = store.profileAliases?.[workspace] ?? workspace;
 		const profile = store.workspaces[workspace];
 		const session = externalSessionKey
 			? profile?.sessions[externalSessionKey]
 			: undefined;
 		if (profile && session)
-			delete credentials[workspace]?.[credentialBinding(profile, session)];
-		else delete credentials[workspace];
-		writeSessionCredentials(credentials, options);
+			rmSync(
+				credentialPath(workspace, credentialBinding(profile, session), options),
+				{ force: true },
+			);
+		else {
+			const dir = dirname(credentialPath(workspace, "unused", options));
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 }
 
@@ -764,8 +920,9 @@ export function readExternalAgentCredentialEntry(
 	options?: ExternalAgentStoreOptions,
 ): CachedAgentCredential | undefined {
 	const store = readStore(options);
+	workspace = store.profileAliases?.[workspace] ?? workspace;
 	const binding = credentialBinding(profile, session);
-	const cached = readSessionCredentials(options)[workspace]?.[binding];
+	const cached = readCredential(workspace, binding, options);
 	const current = store.workspaces[workspace];
 	const currentSession = current?.sessions[session.externalSessionKey];
 	return cached &&
@@ -789,6 +946,7 @@ export function writeExternalAgentCredential(
 ): void {
 	mutateStore(options, (store) => {
 		// Do not cache against a profile or session changed during the exchange.
+		workspace = store.profileAliases?.[workspace] ?? workspace;
 		const current = store.workspaces[workspace];
 		const currentSession = current?.sessions[session.externalSessionKey];
 		if (
@@ -798,13 +956,53 @@ export function writeExternalAgentCredential(
 				credentialBinding(profile, session)
 		)
 			return;
-		const credentials = readSessionCredentials(options);
 		const binding = credentialBinding(profile, session);
-		(credentials[workspace] ??= {})[binding] = {
-			binding,
-			accessToken,
-			expiresAt,
+		writeCredential(workspace, { binding, accessToken, expiresAt }, options);
+		try {
+			pruneCompanionCredentials(options);
+		} catch {
+			console.warn(
+				"[tedix] Legacy credential cleanup failed; run tedix agent migrate-store after upgrading all runners. Session authentication is unaffected.",
+			);
+		}
+	});
+}
+
+/** Run only after every runner has installed the compatible reader. No enrollment
+ * secrets or session keys change, and legacy tokens are allowed to expire. */
+export function migrateExternalAgentStore(
+	options?: ExternalAgentStoreOptions,
+): { companionCredentials: number; harnessFamilySlots: number } {
+	if (!options?.configDir) {
+		if (!IS_STANDALONE_BUILD)
+			throw new Error(
+				"Use the released, installed CLI to migrate the host store; source checkouts cannot migrate it.",
+			);
+		requireSessionStoreVersion();
+	}
+	return mutateStore(options, (store) => {
+		store.profileAliases ??= {};
+		for (const [slot, profile] of Object.entries(store.workspaces)) {
+			if (!profileSlotFamily(slot)) continue;
+			const target = `${profileSlotWorkspace(slot)}@principal-${profile.principalId}`;
+			const existing = store.workspaces[target];
+			assertProfileIdentity(existing, profile);
+			store.workspaces[target] = {
+				...profile,
+				sessions: { ...existing?.sessions, ...profile.sessions },
+			};
+			store.profileAliases[slot] = target;
+			delete store.workspaces[slot];
+		}
+		store.version = 2;
+		store.minimumCliVersion = options?.configDir
+			? CLI_VERSION
+			: MINIMUM_SESSION_STORE_CLI_VERSION;
+		return {
+			companionCredentials: pruneCompanionCredentials(options),
+			harnessFamilySlots: Object.keys(store.workspaces).filter(
+				profileSlotFamily,
+			).length,
 		};
-		writeSessionCredentials(credentials, options);
 	});
 }

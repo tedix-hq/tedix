@@ -1315,3 +1315,21 @@ until the receiver lands the commit; uploading alone does not satisfy its outcom
 
 Cloud startup hooks recognize `CLAUDE_CODE_REMOTE=true` or the explicit
 `TEDIX_CLOUD_SESSION=1` marker and explain this boundary once at startup.
+
+## Migrate session credentials
+
+New CLI processes keep short-lived session tokens in private files under
+`agent-session-tokens/`, including the token a dispatcher gives each lane.
+They do not authenticate from `external-agent-credentials.json`. Old companion
+entries expire naturally and are pruned on new token writes.
+
+Release and install CLI 0.41.4 or newer, then restart every runner and its lanes
+before running `tedix agent migrate-store`. Do not run a development CLI against
+the host store. Ordinary writes preserve the existing profile-store version.
+The new reader accepts versions 1 and 2. Only the migration command switches to
+version 2, which prevents older binaries from overwriting migrated profiles.
+It moves family profiles to principal slots without changing their identities
+or session keys and reports the remaining companion credentials and family slots.
+It does not copy old tokens into the new files. Run it again after any remaining tokens
+expire to check both counts are zero. Migrated stores enforce their minimum
+reader version; older binaries must already be stopped before migration.

@@ -82,6 +82,7 @@ Usage:
   tedix agent enroll [--agent-harness <name>] [--agent-key <key>] [--display-name <name>]
   tedix agent start --agent-harness-version <version> --model-provider <provider> --model-id <id> [--model-version <snapshot>] [--agent-key <key>] [--display-name <name>]
   tedix agent status
+  tedix agent migrate-store    After upgrading and restarting every runner (CLI >= 0.41.4)
   tedix agent rename [--display-name <name>]
   tedix agent checkpoint <work-item-id> --note <summary> --idempotency-key <key>
   tedix agent finish [work-item-id] [--no-handoff-reason <reason> --idempotency-key <key>]

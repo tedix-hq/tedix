@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	chmodSync,
+	existsSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
@@ -16,6 +17,7 @@ import {
 } from "./external-agent";
 import {
 	externalAgentProfileSlot,
+	migrateExternalAgentStore,
 	readExternalAgentProfile,
 	writeExternalAgentCredential,
 	writeExternalAgentProfile,
@@ -125,6 +127,12 @@ describe("Devin lane credential handoff", () => {
 			},
 		});
 		expect(result.principalKey).toBe("devin-local-ada");
+		expect(existsSync(join(host, "external-agent-credentials.json"))).toBe(
+			false,
+		);
+		expect(existsSync(join(lane, "external-agent-credentials.json"))).toBe(
+			false,
+		);
 		const written = readFileSync(join(lane, "external-agents.json"), "utf8");
 		expect(written).not.toContain("sk_host_secret_never_in_lane");
 		expect(written).not.toContain("devin:other-session");
@@ -146,7 +154,7 @@ describe("Devin lane credential handoff", () => {
 		chmodSync(join(host, "external-agents.json"), 0o600);
 	});
 
-	test("a lane finds its profile when the host keeps Devin in its own slot", async () => {
+	test("a lane authenticates after its host family profile migrates to a principal slot", async () => {
 		const host = temp();
 		const lane = join(temp(), "tedix-agent");
 		process.env.TEDIX_CONFIG_DIR = host;
@@ -158,9 +166,14 @@ describe("Devin lane credential handoff", () => {
 			sessions: {},
 		});
 		writeExternalAgentProfile("connect#devin", profile);
-		const stored = readExternalAgentProfile("connect#devin")!;
+		expect(migrateExternalAgentStore({ configDir: host })).toEqual({
+			companionCredentials: 0,
+			harnessFamilySlots: 0,
+		});
+		const canonical = externalAgentProfileSlot("connect", sessionKey);
+		const stored = readExternalAgentProfile(canonical)!;
 		writeExternalAgentCredential(
-			"connect#devin",
+			canonical,
 			stored,
 			stored.sessions[sessionKey]!,
 			"lane-session-token",
@@ -183,9 +196,7 @@ describe("Devin lane credential handoff", () => {
 		process.env.TEDIX_LANE_AGENT_STORE = lane;
 		process.env.TEDIX_AGENT_SESSION = sessionKey;
 		process.env.TEDIX_EXTERNAL_AGENT = "1";
-		expect(externalAgentProfileSlot("connect", sessionKey)).toBe(
-			"connect#devin",
-		);
+		expect(externalAgentProfileSlot("connect", sessionKey)).toBe("connect");
 		expect(externalAgentStatus("connect")).toMatchObject({
 			configured: true,
 			key: "devin-local-ada",
