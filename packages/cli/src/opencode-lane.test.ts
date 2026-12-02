@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
 	acpConformanceFixture,
 	fictionalAcpAgent,
+	stopFictionalAcpAgents,
 } from "./acp-agent.test-support";
 import { adapterConformance } from "./agent-conformance.test-support";
 import { AgentRuntime } from "./agent-runtime";
@@ -25,6 +26,7 @@ afterEach(() => {
 	if (originalGatewayToken === undefined)
 		delete process.env.CF_AI_GATEWAY_TOKEN;
 	else process.env.CF_AI_GATEWAY_TOKEN = originalGatewayToken;
+	stopFictionalAcpAgents();
 	for (const dir of dirs.splice(0))
 		rmSync(dir, { recursive: true, force: true });
 });

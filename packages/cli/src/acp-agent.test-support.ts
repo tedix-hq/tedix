@@ -9,6 +9,31 @@ import { join } from "node:path";
 import type { AgentAdapter } from "./agent-adapter";
 import type { AdapterFixture } from "./agent-conformance.test-support";
 
+const started = new Set<string>();
+
+/**
+ * Kills every fictional agent process started since the last call. Call it in
+ * afterEach before removing the agents' directories: a setup timeout or a test
+ * that never shuts its adapter down otherwise leaves `<dir>/<name> acp` running.
+ */
+export function stopFictionalAcpAgents() {
+	for (const dir of [...started]) {
+		started.delete(dir);
+		let pids: string[];
+		try {
+			pids = readFileSync(join(dir, "pids"), "utf8").split("\n");
+		} catch {
+			continue;
+		}
+		for (const pid of pids.map(Number).filter((pid) => pid > 0))
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {
+				/* Already exited. */
+			}
+	}
+}
+
 export interface FictionalAcpAgent {
 	executable: string;
 	calls(): Array<{ method: string; params: Record<string, unknown> }>;
@@ -33,6 +58,7 @@ export function fictionalAcpAgent(
 	},
 ): FictionalAcpAgent {
 	const executable = join(dir, options.name);
+	started.add(dir);
 	writeFileSync(
 		executable,
 		`#!${process.execPath}
@@ -44,6 +70,7 @@ const send = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 const record = (method, params) => appendFileSync(file('calls.jsonl'), JSON.stringify({ method, params }) + '\\n');
 const store = (id) => file('sessions/' + id + '.json');
 mkdirSync(file('sessions'), { recursive: true });
+appendFileSync(file('pids'), process.pid + '\\n');
 let prompt;
 let sequence = 0;
 const waiting = new Map();
@@ -102,7 +129,10 @@ const handle = async (message) => {
    return {};
  }
 };
-require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+// The interval keeps this process alive; exit once the client's pipe closes.
+const lines = require('node:readline').createInterface({ input: process.stdin });
+lines.on('close', () => process.exit(0));
+lines.on('line', (line) => {
  const message = JSON.parse(line);
  if (!message.method) {
   waiting.get(message.id)?.(message.result);

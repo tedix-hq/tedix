@@ -1,17 +1,19 @@
-import { afterAll, expect, it } from "bun:test";
+import { afterEach, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	acpConformanceFixture,
 	fictionalAcpAgent,
+	stopFictionalAcpAgents,
 } from "./acp-agent.test-support";
 import { adapterConformance } from "./agent-conformance.test-support";
 import { AgentRuntime } from "./agent-runtime";
 import { cursorAdapter } from "./cursor-agent-adapter";
 
 const directories: string[] = [];
-afterAll(() => {
+afterEach(() => {
+	stopFictionalAcpAgents();
 	for (const directory of directories.splice(0))
 		rmSync(directory, { recursive: true, force: true });
 });
