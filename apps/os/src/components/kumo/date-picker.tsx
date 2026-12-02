@@ -1,6 +1,6 @@
 import { DatePicker as KumoDatePicker } from "@cloudflare/kumo/components/date-picker";
 import { CalendarBlankIcon, XIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -10,61 +10,123 @@ import {
 	PopoverTrigger,
 } from "@/components/kumo/popover";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { absoluteTime } from "@/lib/time";
+import { absoluteDate, absoluteTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
-/**
- * Kumo's date surface, plus the composed datetime control OS actually needs.
- *
- * `DatePicker` is Kumo's react-day-picker calendar with the OS type roles
- * applied. It is **date-only**: Kumo ships no time component at all (the
- * package registry lists `DatePicker` and the deprecated `DateRangePicker` and
- * nothing else), and react-day-picker has no notion of time of day. So a bare
- * `DatePicker` cannot replace a `<input type="datetime-local">` without
- * dropping precision.
- *
- * `DateTimePicker` is that replacement: Kumo's calendar in a Popover for the
- * day, next to a discrete time field for the wall clock, next to a clear
- * button. Use it for every optional instant in OS — an expiry, a scheduled-at,
- * a cutoff — instead of `type="datetime-local"`, whose native rendering,
- * keyboard model, and clear affordance differ per browser.
- *
- * Contract worth knowing before you wire it up:
- *
- * - The value is `Date | null`, and `null` is a first-class state, not an
- *   error. Both current call sites are OPTIONAL expiries; the clear button
- *   exists so "no expiry" stays expressible.
- * - It reads and writes real `Date` instants in the browser's local zone, the
- *   same thing `new Date(datetimeLocalString)` produced. Call sites keep their
- *   wire format by calling `.toISOString()` themselves.
- * - `min` is a floor: earlier days are disabled in the calendar, the time
- *   field carries a `min` on the floor day, and a fresh selection is clamped up
- *   to `min` rather than being silently accepted in the past.
- * - Picking a day with no time yet set defaults to the END of that day
- *   (23:59). An expiry dated "Jan 2" that silently means midnight — i.e. the
- *   end of Jan 1 — is the footgun this default exists to avoid.
- * - `aria-label` is required and names the control, because a call site may
- *   have no visible `<Label>`; the time field and clear button derive their own
- *   accessible names from it.
- */
 const DatePicker = KumoDatePicker;
 
-type DateTimePickerProps = {
+const dateTriggerClassName =
+	"inline-flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg bg-kumo-base px-3 text-left font-normal type-tedix-body text-kumo-default shadow-none ring ring-kumo-line transition-colors motion-reduce:transition-none max-sm:min-h-11 coarse:min-h-11 focus:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus disabled:cursor-not-allowed disabled:opacity-50";
+const clearDateClassName =
+	"shrink-0 max-sm:min-h-11 max-sm:min-w-11 coarse:min-h-11 coarse:min-w-11";
+
+type DateControlProps = {
 	id?: string;
+	disabled?: boolean;
+	placeholder?: string;
+	className?: string;
+	"aria-label": string;
+	"aria-describedby"?: string;
+	"aria-invalid"?: boolean;
+};
+
+type DateOnlyPickerProps = DateControlProps & {
+	/** Calendar day as YYYY-MM-DD, or an empty string. */
+	value: string;
+	onChange: (value: string) => void;
+	onBlur?: () => void;
+	max?: string;
+	clearable?: boolean;
+};
+
+function DateOnlyPicker({
+	id,
+	value,
+	onChange,
+	onBlur,
+	max,
+	disabled,
+	clearable = true,
+	placeholder = "Choose a date",
+	className,
+	"aria-label": ariaLabel,
+	"aria-describedby": ariaDescribedBy,
+	"aria-invalid": ariaInvalid,
+}: DateOnlyPickerProps) {
+	useOsFormattingPreferences();
+	const [open, setOpen] = useState(false);
+	const valueId = useId();
+	// Keep date-only strings on the same calendar day in every browser zone.
+	const selected = value ? new Date(`${value}T00:00:00Z`) : undefined;
+	const lastDay = max ? new Date(`${max}T00:00:00Z`) : undefined;
+
+	return (
+		<div className={cn("flex min-w-0 items-center gap-2", className)}>
+			<Popover open={open} onOpenChange={setOpen}>
+				<PopoverTrigger
+					id={id}
+					aria-label={ariaLabel}
+					aria-describedby={
+						ariaDescribedBy ? `${valueId} ${ariaDescribedBy}` : valueId
+					}
+					aria-invalid={ariaInvalid || undefined}
+					disabled={disabled}
+					onBlur={onBlur}
+					className={dateTriggerClassName}
+				>
+					<span
+						id={valueId}
+						className={cn("truncate", !value && "text-kumo-placeholder")}
+					>
+						{value ? absoluteDate(value) : placeholder}
+					</span>
+					<CalendarBlankIcon
+						aria-hidden
+						size={16}
+						className="shrink-0 text-kumo-subtle"
+					/>
+				</PopoverTrigger>
+				<PopoverContent align="start" className="w-auto p-0">
+					<DatePicker
+						mode="single"
+						timeZone="UTC"
+						selected={selected}
+						defaultMonth={selected ?? lastDay}
+						endMonth={lastDay}
+						disabled={lastDay ? { after: lastDay } : undefined}
+						onChange={(day) => {
+							if (day) onChange(day.toISOString().slice(0, 10));
+							setOpen(false);
+						}}
+					/>
+				</PopoverContent>
+			</Popover>
+			{clearable && value && (
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					aria-label={`Clear ${ariaLabel}`}
+					disabled={disabled}
+					onClick={() => onChange("")}
+					className={clearDateClassName}
+				>
+					<XIcon aria-hidden size={14} />
+				</Button>
+			)}
+		</div>
+	);
+}
+
+type DateTimePickerProps = DateControlProps & {
 	/** Selected instant, or `null` for "not set". */
 	value: Date | null;
 	/** Receives the new instant, or `null` when the value is cleared. */
 	onChange: (value: Date | null) => void;
 	/** Earliest selectable instant. Days before it are disabled. */
 	min?: Date;
-	disabled?: boolean;
-	/** Trigger text while the value is `null`. */
-	placeholder?: string;
-	className?: string;
-	/** Required: names the control for call sites with no visible label. */
-	"aria-label": string;
-	"aria-describedby"?: string;
-	"aria-invalid"?: boolean;
+	/** Edit the UTC wall clock instead of the browser's local wall clock. */
+	timeZone?: "UTC";
 };
 
 const END_OF_DAY = "23:59";
@@ -86,7 +148,10 @@ function timeKey(date: Date): string {
 	].join(":");
 }
 
-function combine(day: Date, time: string): Date {
+function combine(day: Date, time: string, timeZone?: "UTC"): Date {
+	if (timeZone === "UTC") {
+		return new Date(`${day.toISOString().slice(0, 10)}T${time}:00Z`);
+	}
 	const [hours, minutes] = time.split(":");
 	const next = new Date(day);
 	next.setHours(Number(hours ?? 0), Number(minutes ?? 0), 0, 0);
@@ -108,6 +173,7 @@ function DateTimePicker({
 	value,
 	onChange,
 	min,
+	timeZone,
 	disabled = false,
 	placeholder = "Not set",
 	className,
@@ -121,12 +187,16 @@ function DateTimePicker({
 	// Survives a clear so re-picking a day keeps the wall clock the operator
 	// already chose. `value` is authoritative whenever it exists.
 	const [pendingTime, setPendingTime] = useState(END_OF_DAY);
-	const time = value ? timeKey(value) : pendingTime;
-	const onFloorDay = Boolean(min && value && dayKey(value) === dayKey(min));
+	const clockTime = (date: Date) =>
+		timeZone === "UTC" ? date.toISOString().slice(11, 16) : timeKey(date);
+	const calendarDay = (date: Date) =>
+		timeZone === "UTC" ? date.toISOString().slice(0, 10) : dayKey(date);
+	const time = value ? clockTime(value) : pendingTime;
+	const onFloorDay = min && value && calendarDay(value) === calendarDay(min);
 
 	function selectDay(day: Date | undefined) {
 		if (!day) return;
-		onChange(clampToFloor(combine(day, time || END_OF_DAY), min));
+		onChange(clampToFloor(combine(day, time || END_OF_DAY, timeZone), min));
 		setOpen(false);
 	}
 
@@ -134,8 +204,16 @@ function DateTimePicker({
 		setPendingTime(next);
 		// An emptied time field keeps the instant it already had; clearing the
 		// value is the clear button's job, not a side effect of blanking a field.
-		if (value && next) onChange(clampToFloor(combine(value, next), min));
+		if (value && next) {
+			onChange(clampToFloor(combine(value, next, timeZone), min));
+		}
 	}
+
+	const dateLabel = value
+		? timeZone === "UTC"
+			? absoluteDate(value.toISOString())
+			: absoluteTime(value.toISOString())
+		: placeholder;
 
 	return (
 		<div
@@ -150,15 +228,12 @@ function DateTimePicker({
 					aria-invalid={ariaInvalid || undefined}
 					disabled={disabled}
 					data-slot="date-time-picker-trigger"
-					className={cn(
-						"inline-flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg bg-kumo-base px-3 text-left font-normal type-tedix-body text-kumo-default shadow-none ring ring-kumo-line transition-colors motion-reduce:transition-none max-sm:min-h-11 coarse:min-h-11",
-						"focus:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus disabled:cursor-not-allowed disabled:opacity-50",
-					)}
+					className={dateTriggerClassName}
 				>
 					<span
 						className={cn("truncate", value ? "" : "text-kumo-placeholder")}
 					>
-						{value ? absoluteTime(value.toISOString()) : placeholder}
+						{dateLabel}
 					</span>
 					<CalendarBlankIcon
 						aria-hidden
@@ -169,6 +244,7 @@ function DateTimePicker({
 				<PopoverContent align="start" className="w-auto p-0">
 					<DatePicker
 						mode="single"
+						timeZone={timeZone}
 						selected={value ?? undefined}
 						onChange={selectDay}
 						defaultMonth={value ?? min ?? undefined}
@@ -182,7 +258,7 @@ function DateTimePicker({
 				aria-label={`${ariaLabel} time`}
 				value={time}
 				disabled={disabled}
-				min={onFloorDay && min ? timeKey(min) : undefined}
+				min={onFloorDay && min ? clockTime(min) : undefined}
 				onChange={(event) => selectTime(event.target.value)}
 				className="w-auto shrink-0"
 			/>
@@ -195,7 +271,7 @@ function DateTimePicker({
 					disabled={disabled}
 					data-slot="date-time-picker-clear"
 					onClick={() => onChange(null)}
-					className="shrink-0 max-sm:min-h-11 max-sm:min-w-11 coarse:min-h-11 coarse:min-w-11"
+					className={clearDateClassName}
 				>
 					<XIcon aria-hidden size={14} />
 				</Button>
@@ -204,4 +280,4 @@ function DateTimePicker({
 	);
 }
 
-export { DatePicker, DateTimePicker, type DateTimePickerProps };
+export { DateOnlyPicker, DatePicker, DateTimePicker, type DateTimePickerProps };

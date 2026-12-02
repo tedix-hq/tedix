@@ -12,8 +12,12 @@ try {
 	browser = await chromium.launch({ headless: true });
 	if (section === "all" || section === "snooze") {
 		const width = 390;
-		const page = await browser.newPage({ viewport: { width, height: 844 } });
+		const page = await browser.newPage({
+			viewport: { width, height: 844 },
+			timezoneId: "America/Los_Angeles",
+		});
 		try {
+			await page.clock.setFixedTime(new Date("2026-12-01T14:00:00Z"));
 			let submitted: unknown;
 			await page.route("**/api/rpc/workInteractions/snooze", async (route) => {
 				submitted = route.request().postDataJSON();
@@ -32,12 +36,21 @@ try {
 				.waitFor();
 			await page.getByRole("button", { name: "Snooze…", exact: true }).click();
 			await page
-				.getByRole("button", { name: "Until tomorrow", exact: true })
+				.getByRole("button", { name: "Snooze until", exact: true })
+				.click();
+			await page.locator('td[data-day="2026-12-03"] button').click();
+			await page.getByLabel("Snooze until time", { exact: true }).fill("10:30");
+			await page
+				.getByRole("button", { name: "Until chosen time", exact: true })
 				.click();
 			await page.waitForFunction(
 				() => document.documentElement.dataset.snoozed === "true",
 			);
-			assert(submitted, "snooze sends a server mutation before refreshing");
+			assert.equal(
+				(submitted as { json?: { until?: string } } | undefined)?.json?.until,
+				"2026-12-03T18:30:00.000Z",
+				"snooze sends the chosen local time as a UTC instant before refreshing",
+			);
 			assert(
 				await page.evaluate(
 					() => document.documentElement.scrollWidth <= innerWidth,

@@ -18,6 +18,7 @@ try {
 	const page = await browser.newPage({
 		viewport: { width, height: 900 },
 		colorScheme: theme,
+		timezoneId: "America/Los_Angeles",
 	});
 	await page.clock.setFixedTime(new Date("2026-12-01T14:00:00.000Z"));
 	await page.goto(`${server.origin}${path}?theme=${theme}`);
@@ -92,10 +93,13 @@ try {
 	});
 	await page.keyboard.press("Enter");
 	await page.getByRole("dialog").waitFor();
-	assert.equal(
-		await page.locator('input[type="date"]').inputValue(),
-		"2026-10-24",
-	);
+	const start = page.getByRole("button", { name: "Start date", exact: true });
+	assert.match(await start.innerText(), /Oct 24, 2026/);
+	await start.click();
+	await page.locator('td[data-day="2026-10-26"] button').click();
+	assert.match(await start.innerText(), /Oct 26, 2026/);
+	await page.getByRole("button", { name: "Clear Start date" }).click();
+	assert.equal(await start.innerText(), "Choose a date");
 	assert.equal(await page.locator('input[type="number"]').inputValue(), "3");
 	await page.close();
 	console.log(`PASS workspace timeline ${width}px ${theme}`);

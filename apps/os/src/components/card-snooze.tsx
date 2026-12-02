@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { osApi } from "@/lib/api";
 import { Button } from "./kumo/button";
-import { Input } from "./kumo/input";
+import { DateTimePicker } from "./kumo/date-picker";
 import { PopoverRoot, PopoverTrigger, PopoverContent } from "./kumo/popover";
 
 export function tomorrowMorning(now = new Date()) {
@@ -18,7 +18,7 @@ export function CardSnooze({
 	request: { id: string; version: number };
 	onSnoozed: () => Promise<unknown>;
 }) {
-	const [until, setUntil] = useState("");
+	const [until, setUntil] = useState<Date | null>(null);
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState("");
 	async function snooze(at: string) {
@@ -54,15 +54,17 @@ export function CardSnooze({
 				>
 					Until tomorrow
 				</Button>
-				<Input
-					type="datetime-local"
+				<DateTimePicker
 					aria-label="Snooze until"
 					value={until}
-					onChange={(event) => setUntil(event.target.value)}
+					onChange={setUntil}
+					disabled={pending}
 				/>
 				<Button
-					disabled={pending || !until || Date.parse(until) <= Date.now()}
-					onClick={() => void snooze(new Date(until).toISOString())}
+					disabled={pending || !until || until.getTime() <= Date.now()}
+					onClick={() => {
+						if (until) void snooze(until.toISOString());
+					}}
 				>
 					Until chosen time
 				</Button>

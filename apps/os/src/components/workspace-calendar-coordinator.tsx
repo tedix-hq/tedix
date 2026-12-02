@@ -11,7 +11,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { z } from "zod";
 import type {
 	CalendarConfigurationSchema,
@@ -42,6 +42,7 @@ import {
 	CardTitle,
 } from "@/components/kumo/card";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { DateTimePicker } from "@/components/kumo/date-picker";
 import { Input } from "@/components/kumo/input";
 import {
 	Select,
@@ -289,8 +290,9 @@ export function WorkspaceCalendarCoordinator({
 	const [actions, setActions] = useState<Array<(typeof ACTIONS)[number]>>([
 		...ACTIONS,
 	]);
-	const [expires, setExpires] = useState(() =>
-		new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16),
+	const expiresId = useId();
+	const [expires, setExpires] = useState<Date | null>(
+		() => new Date(Math.floor(Date.now() / 60_000) * 60_000 + 7 * 86_400_000),
 	);
 	const [windowDays, setWindowDays] = useState("30");
 	const [addCalendar, setAddCalendar] = useState(false);
@@ -472,9 +474,9 @@ export function WorkspaceCalendarCoordinator({
 				throw new Error(
 					"Review the selected calendars, worker, skill revision and actions first.",
 				);
-			const expiresAt = new Date(`${expires}Z`).toISOString();
-			if (Date.parse(expiresAt) <= Date.now())
+			if (!expires || expires.getTime() <= Date.now())
 				throw new Error("Choose a future access expiry.");
+			const expiresAt = expires.toISOString();
 			for (const resource of owned) {
 				if (
 					(grants.data ?? []).some((grant) =>
@@ -995,18 +997,20 @@ export function WorkspaceCalendarCoordinator({
 						{actionLabels[action]}
 					</Label>
 				))}
-				<Label className="grid gap-1">
-					Access expires (UTC)
-					<Input
+				<div className="grid gap-1">
+					<Label htmlFor={expiresId}>Access expires (UTC)</Label>
+					<DateTimePicker
+						id={expiresId}
 						aria-label="Access expires (UTC)"
-						type="datetime-local"
+						timeZone="UTC"
 						value={expires}
-						onChange={(event) => {
+						disabled={busy}
+						onChange={(next) => {
 							change();
-							setExpires(event.target.value);
+							setExpires(next);
 						}}
 					/>
-				</Label>
+				</div>
 				<Text as="p" tone="secondary">
 					Access applies only to these calendars, this worker and this skill. It
 					lasts until you revoke it here or it expires, even after the skill is

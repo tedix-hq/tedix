@@ -14,6 +14,7 @@ import { WorkspaceListRow } from "./workspace-list-row";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Card, CardContent } from "@/components/kumo/card";
+import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import {
 	Dialog,
 	DialogContent,
@@ -218,11 +219,11 @@ function ScheduleDialog({
 				>
 					<div className="grid gap-1">
 						<Label htmlFor="work-start-date">Start date</Label>
-						<Input
+						<DateOnlyPicker
 							id="work-start-date"
-							type="date"
+							aria-label="Start date"
 							value={start}
-							onChange={(event) => setStart(event.target.value)}
+							onChange={setStart}
 						/>
 					</div>
 					<div className="grid gap-1">

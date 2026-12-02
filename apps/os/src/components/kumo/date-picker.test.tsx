@@ -159,6 +159,25 @@ describe("DateTimePicker", () => {
 		expect(next.getMinutes()).toBe(30);
 	});
 
+	it("edits a UTC calendar day and clock without applying the browser offset", () => {
+		const onChange = vi.fn();
+		render(
+			<DateTimePicker
+				aria-label="Link expiry"
+				timeZone="UTC"
+				value={new Date("2099-01-02T03:04:00Z")}
+				onChange={onChange}
+			/>,
+		);
+
+		expect(timeField().value).toBe("03:04");
+		setTime("08:30");
+		expect(onChange).toHaveBeenLastCalledWith(new Date("2099-01-02T08:30:00Z"));
+		click(byLabel("Link expiry"));
+		click(dayCell("2099-01-09"));
+		expect(onChange).toHaveBeenLastCalledWith(new Date("2099-01-09T03:04:00Z"));
+	});
+
 	it("keeps the instant when the time field is emptied", () => {
 		const onChange = vi.fn();
 		render(

@@ -9,7 +9,7 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { Input } from "@/components/kumo/input";
+import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import {
 	Table,
 	TableHeader,
@@ -61,15 +61,12 @@ export function CloudflarePlatformCosts() {
 				Month to date ends on the selected UTC day. Missing days are
 				unavailable, not zero.
 			</p>
-			<Input
+			<DateOnlyPicker
 				aria-label="Cloudflare cost day (UTC)"
-				type="date"
 				value={day}
 				max={new Date().toISOString().slice(0, 10)}
-				onChange={(event) => {
-					if (/^\d{4}-\d{2}-\d{2}$/.test(event.target.value))
-						setDay(event.target.value);
-				}}
+				onChange={setDay}
+				clearable={false}
 			/>
 			{query.isPending ? (
 				<p>Loading Cloudflare costs…</p>

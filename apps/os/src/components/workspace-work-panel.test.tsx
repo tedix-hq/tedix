@@ -645,8 +645,8 @@ describe("Workspace work", () => {
 		)!;
 		await act(async () => schedule.click());
 		expect(
-			document.querySelector<HTMLInputElement>('input[type="date"]')?.value,
-		).toBe("2026-10-24");
+			document.querySelector('button[aria-label="Start date"]')?.textContent,
+		).toContain("Oct 24, 2026");
 	});
 
 	it("offers a date editor directly from unscheduled work", async () => {
@@ -655,7 +655,9 @@ describe("Workspace work", () => {
 			'[aria-label="Schedule finance task"]',
 		)!;
 		await act(async () => schedule.click());
-		expect(document.querySelector('input[type="date"]')).not.toBeNull();
+		expect(
+			document.querySelector('button[aria-label="Start date"]')?.textContent,
+		).toContain("Choose a date");
 		expect(
 			document.querySelector('input[type="number"]')?.getAttribute("min"),
 		).toBe("1");

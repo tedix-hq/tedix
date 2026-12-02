@@ -19,6 +19,7 @@ import { LoadingArea } from "@/components/loading-area";
 import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import {
@@ -429,15 +430,12 @@ function InboundClientsEditor({
 							<Label htmlFor={`${id}-expires`}>
 								{draftNeedsExpiry ? "Allow until" : "Allow until (optional)"}
 							</Label>
-							<Input
+							<DateOnlyPicker
 								id={`${id}-expires`}
 								aria-label="Allow until"
-								type="date"
 								value={draft.expiresOn}
 								disabled={save.isPending}
-								onChange={(event) =>
-									setDraft({ ...draft, expiresOn: event.target.value })
-								}
+								onChange={(expiresOn) => setDraft({ ...draft, expiresOn })}
 							/>
 						</div>
 						<div className="space-y-1 sm:col-span-2">

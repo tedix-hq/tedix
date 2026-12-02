@@ -18,6 +18,7 @@ import * as z from "zod";
 import { FormInput } from "@/components/forms/form-input";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import {
 	Card,
 	CardContent,
@@ -248,7 +249,17 @@ function EpicDelivery({
 				}}
 			>
 				<FormField form={form} name="targetDate" label="Target date" optional>
-					{(field, meta) => <FormInput field={field} {...meta} type="date" />}
+					{(field, meta) => (
+						<DateOnlyPicker
+							id={meta.id}
+							aria-label="Target date"
+							aria-invalid={meta.invalid}
+							aria-describedby={meta.errorId ?? meta.descriptionId}
+							value={field.state.value}
+							onChange={field.handleChange}
+							onBlur={field.handleBlur}
+						/>
+					)}
 				</FormField>
 				<FormField
 					form={form}
