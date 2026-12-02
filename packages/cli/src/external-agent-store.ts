@@ -473,6 +473,15 @@ function mutateStore<T>(
 		() => {
 			const store = readStore(options);
 			pruneIdleSessions(store, options);
+			// Legacy companion cleanup runs here, under the store lock older CLIs
+			// used for that file, so renewals never wait on it.
+			try {
+				pruneCompanionCredentials(options);
+			} catch {
+				console.warn(
+					"[tedix] Legacy credential cleanup failed; run tedix agent migrate-store after upgrading all runners. Session authentication is unaffected.",
+				);
+			}
 			const result = operation(store);
 			writeStore(store, options);
 			return result;
@@ -1031,16 +1040,6 @@ export function writeExternalAgentCredential(
 	)
 		return;
 	writeCredential(workspace, { binding, accessToken, expiresAt }, options);
-	try {
-		withFileLockSync(
-			join(resolveStoreDir(options), "locks", "external-agent-companion"),
-			() => pruneCompanionCredentials(options),
-		);
-	} catch {
-		console.warn(
-			"[tedix] Legacy credential cleanup failed; run tedix agent migrate-store after upgrading all runners. Session authentication is unaffected.",
-		);
-	}
 }
 
 /** Run only after every runner has installed the compatible reader. No enrollment

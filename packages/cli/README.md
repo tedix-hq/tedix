@@ -1338,7 +1338,7 @@ Cloud startup hooks recognize `CLAUDE_CODE_REMOTE=true` or the explicit
 New CLI processes keep short-lived session tokens in private files under
 `agent-session-tokens/`, including the token a dispatcher gives each lane.
 They do not authenticate from `external-agent-credentials.json`. Old companion
-entries expire naturally and are pruned on new token writes.
+entries expire naturally and are pruned on profile and session writes.
 
 Release and install CLI 0.41.4 or newer, then restart every runner and its lanes
 before running `tedix agent migrate-store`. Do not run a development CLI against

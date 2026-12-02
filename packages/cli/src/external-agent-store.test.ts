@@ -26,6 +26,7 @@ import {
 	writeExternalAgentProfile,
 	writeExternalAgentSession,
 } from "./external-agent-store";
+import { beginFileLock } from "./local-file-lock";
 
 const dirs: string[] = [];
 
@@ -418,17 +419,33 @@ describe("external-agent concurrent storage", () => {
 		writeExternalAgentProfile("connect", profile, options);
 		const path = join(configDir, "external-agents.json");
 		const before = readFileSync(path, "utf8");
-		writeExternalAgentCredential(
-			"connect",
-			profile,
-			renewed,
-			"renewed-token",
-			Date.now() + 60_000,
-			options,
+		const companion = join(configDir, "external-agent-credentials.json");
+		writeFileSync(
+			companion,
+			JSON.stringify({ connect: { old: { binding: "old", expiresAt: 1 } } }),
 		);
+		// Renewal takes no lock, even with a writer holding the store lock and
+		// a legacy companion file left to clean up.
+		const locks = join(configDir, "locks");
+		const writer = beginFileLock(join(locks, "external-agent-store"));
+		const lockNames = readdirSync(locks);
+		try {
+			writeExternalAgentCredential(
+				"connect",
+				profile,
+				renewed,
+				"renewed-token",
+				Date.now() + 60_000,
+				options,
+			);
+		} finally {
+			writer.release();
+		}
+		expect(readdirSync(locks)).toEqual(lockNames);
 		expect(readFileSync(path, "utf8")).toBe(before);
 		// A session reopened with its original server start time stays.
 		writeExternalAgentSession("connect", profile, reopened, options);
+		expect(existsSync(companion)).toBe(false);
 		writeExternalAgentProfile("connect", concurrentProfile(), options);
 		expect(
 			Object.keys(
