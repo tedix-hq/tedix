@@ -85,29 +85,35 @@ const args = process.argv.slice(2);
 if (args[0] === 'auth') { console.log('Not logged in'); process.exit(1); }
 if (args[0] === '--version') { console.log('devin 3000.11.92 (7f4e64980e22)'); process.exit(0); }
 if (args[0] === 'list') { console.log(JSON.stringify(fs.existsSync('persisted') ? [{id:'quiet-river'}] : [])); process.exit(0); }
-if (args[0] === 'acp') {
- const configPath = process.env.XDG_CONFIG_HOME+'/devin/config.json';
- const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
- if (config.devin?.org_id !== 'org_fixture') { console.log("You're all set. Run devin to get started"); process.exit(0); }
- const mcp = JSON.parse(fs.readFileSync(process.env.XDG_CONFIG_HOME+'/devin/mcp_config.json', 'utf8'));
- fs.writeFileSync('acp-invocation.json',JSON.stringify({configPath,config,mcp}));
- require('node:readline').createInterface({input:process.stdin}).on('line', line => {
-  const m = JSON.parse(line);
-  if (!['initialize','session/new'].includes(m.method)) process.exit(42);
+if (args[0] !== 'acp') process.exit(42);
+const configPath = process.env.XDG_CONFIG_HOME+'/devin/config.json';
+const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+const mcp = JSON.parse(fs.readFileSync(process.env.XDG_CONFIG_HOME+'/devin/mcp_config.json', 'utf8'));
+fs.writeFileSync('acp-invocation.json',JSON.stringify({configPath,config,mcp}));
+let mode = 'ask';
+const metadata = m => {
+  if (!['initialize','session/new','session/load'].includes(m.method)) process.exit(42);
   if (m.method === 'session/new' && m.params._meta?.['cognition.ai/persistOnCreate'] === true) fs.writeFileSync('persisted','quiet-river');
-  const result = m.method === 'initialize' ? {protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{_meta:{'cognition.ai/persistOnCreate':true}}} : {sessionId:'quiet-river',configOptions:[{category:'model',currentValue:'model-2026-10-01'}]};
+  const result = m.method === 'initialize' ? {protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{loadSession:true,_meta:{'cognition.ai/persistOnCreate':true}}} : {sessionId:'quiet-river',configOptions:[{category:'model',currentValue:'model-2026-10-01'}]};
   console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result}));
- });
-} else {
+};
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+ const m = JSON.parse(line);
+ if (m.method === 'session/set_mode') { mode = m.params.modeId; globalThis.console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{}})); return; }
+ if (m.method !== 'session/prompt') { metadata(m); return; }
+ if (config.devin?.org_id !== 'org_fixture') process.exit(2);
  fs.writeFileSync('persisted','quiet-river');
- const config = JSON.parse(fs.readFileSync(args[args.indexOf('--config')+1], 'utf8'));
- if (config.devin?.org_id !== 'org_fixture') { console.log("You're all set. Run devin to get started"); process.exit(0); }
- const mcp = JSON.parse(fs.readFileSync(process.env.XDG_CONFIG_HOME+'/devin/mcp_config.json', 'utf8'));
+ let replySession = 'quiet-river';
+ const prompt = m.params.prompt.map(p => p.text ?? '').join('').replace(/\\n<!-- tedix-turn:[^>]+ -->$/, '');
+ const console = {
+  log: text => process.stdout.write(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:replySession,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:String(text)}}}})+'\\n'),
+  error: text => process.stderr.write(String(text)+'\\n'),
+ };
  fs.writeFileSync('mcp-invocation.json',JSON.stringify(mcp));
- fs.writeFileSync('invocation.json',JSON.stringify({args,cwd:process.cwd(),config,inherited:process.env.CLAUDE_CODE_SESSION_ID,root:process.env.TEDIX_DEVIN_LANE_ROOT,session:process.env.TEDIX_AGENT_SESSION,workspace:process.env.TEDIX_WORKSPACE,organization:process.env.TEDIX_ORGANIZATION,tmpdir:process.env.TMPDIR,bunCache:process.env.BUN_INSTALL_CACHE_DIR}));
- fs.writeFileSync(args[args.indexOf('--export')+1], JSON.stringify({session_id:'quiet-river',steps:[{source:'agent',metrics:{prompt_tokens:120,completion_tokens:30,cached_tokens:20}}],final_metrics:{total_prompt_tokens:120,total_completion_tokens:30,total_cached_tokens:20}}));
+ fs.writeFileSync('invocation.json',JSON.stringify({args,prompt,cwd:process.cwd(),mode,config,configPath,sandbox:process.env.DEVIN_SANDBOX,pid:process.pid,inherited:process.env.CLAUDE_CODE_SESSION_ID,root:process.env.TEDIX_DEVIN_LANE_ROOT,session:process.env.TEDIX_AGENT_SESSION,workspace:process.env.TEDIX_WORKSPACE,organization:process.env.TEDIX_ORGANIZATION,tmpdir:process.env.TMPDIR,bunCache:process.env.BUN_INSTALL_CACHE_DIR}));
  console.log('Fake Devin completed the brief.');
-}
+ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn',usage:{inputTokens:120,outputTokens:30,cachedInputTokens:20}}})+'\\n');
+});
 `,
 	);
 	chmodSync(path, 0o700);
@@ -194,7 +200,7 @@ test("ACP reports a busy recorded session without launching a model prompt", asy
 	writeFileSync(
 		binary,
 		readFileSync(binary, "utf8").replace(
-			"if (!['initialize','session/new'].includes(m.method)) process.exit(42);",
+			"if (!['initialize','session/new','session/load'].includes(m.method)) process.exit(42);",
 			`if (m.method === 'session/load') {
 		 console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32000,message:"Session 'foggy-eggnog' is already open in another process (PID 27850)"}}));
 		 return;
@@ -259,10 +265,10 @@ test("ACP selects the exact configured model via set_config_option, refuses unre
 	writeFileSync(
 		binary,
 		readFileSync(binary, "utf8").replace(
-			"if (!['initialize','session/new'].includes(m.method)) process.exit(42);\n  if (m.method === 'session/new' && m.params._meta?.['cognition.ai/persistOnCreate'] === true) fs.writeFileSync('persisted','quiet-river');\n  const result = m.method === 'initialize' ? {protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{_meta:{'cognition.ai/persistOnCreate':true}}} : {sessionId:'quiet-river',configOptions:[{category:'model',currentValue:'model-2026-10-01'}]};\n  console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result}));",
+			"if (!['initialize','session/new','session/load'].includes(m.method)) process.exit(42);\n  if (m.method === 'session/new' && m.params._meta?.['cognition.ai/persistOnCreate'] === true) fs.writeFileSync('persisted','quiet-river');\n  const result = m.method === 'initialize' ? {protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{loadSession:true,_meta:{'cognition.ai/persistOnCreate':true}}} : {sessionId:'quiet-river',configOptions:[{category:'model',currentValue:'model-2026-10-01'}]};\n  console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result}));",
 			`fs.appendFileSync('acp-methods.jsonl', JSON.stringify({args, method:m.method, params:m.params}) + '\\n');
   if (m.method === 'initialize') {
-    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{_meta:{'cognition.ai/persistOnCreate':true}}}}));
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{loadSession:true,_meta:{'cognition.ai/persistOnCreate':true}}}}));
     return;
   }
   const allowed = fs.existsSync('allow-requested')
@@ -297,7 +303,7 @@ test("ACP selects the exact configured model via set_config_option, refuses unre
 	await expect(
 		createDevinLaneThread(dir, binary, "claude-fable-5-2-max"),
 	).rejects.toThrow(
-		/Devin refused requested model claude-fable-5-2-max \(observed swe-2-flash-medium; available: swe-2-flash-medium, swe-1-6-slow\) — model is not accessible on the signed-in Devin account; ACP rejected selection: Invalid params: Invalid value 'claude-fable-5-2-max' for config option 'model'; no model turn launched/,
+		/ACP refused requested model claude-fable-5-2-max; observed swe-2-flash-medium; available: swe-2-flash-medium, swe-1-6-slow;.*Invalid value/,
 	);
 	expect(existsSync(join(dir, "invocation.json"))).toBe(false);
 
@@ -306,7 +312,7 @@ test("ACP selects the exact configured model via set_config_option, refuses unre
 	await expect(
 		createDevinLaneThread(dir, binary, "claude-fable-5-2-max"),
 	).rejects.toThrow(
-		/Devin refused requested model claude-fable-5-2-max \(observed swe-2-flash-medium; available: swe-2-flash-medium, swe-1-6-slow\)/,
+		/ACP refused requested model claude-fable-5-2-max; observed swe-2-flash-medium/,
 	);
 	rmSync(join(dir, "silent-downgrade"));
 
@@ -353,9 +359,9 @@ test("ACP composes and selects Devin model + thought_level + speed config option
 	writeFileSync(
 		binary,
 		readFileSync(binary, "utf8").replace(
-			"if (!['initialize','session/new'].includes(m.method)) process.exit(42);\n  if (m.method === 'session/new' && m.params._meta?.['cognition.ai/persistOnCreate'] === true) fs.writeFileSync('persisted','quiet-river');\n  const result = m.method === 'initialize' ? {protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{_meta:{'cognition.ai/persistOnCreate':true}}} : {sessionId:'quiet-river',configOptions:[{category:'model',currentValue:'model-2026-10-01'}]};\n  console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result}));",
+			"if (!['initialize','session/new','session/load'].includes(m.method)) process.exit(42);\n  if (m.method === 'session/new' && m.params._meta?.['cognition.ai/persistOnCreate'] === true) fs.writeFileSync('persisted','quiet-river');\n  const result = m.method === 'initialize' ? {protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{loadSession:true,_meta:{'cognition.ai/persistOnCreate':true}}} : {sessionId:'quiet-river',configOptions:[{category:'model',currentValue:'model-2026-10-01'}]};\n  console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result}));",
 			`if (m.method === 'initialize') {
-    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{_meta:{'cognition.ai/persistOnCreate':true}}}}));
+    console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:1,agentInfo:{name:'devin',version:'0.0.0-dev'},agentCapabilities:{loadSession:true,_meta:{'cognition.ai/persistOnCreate':true}}}}));
     return;
   }
   const state = fs.existsSync('state.json') ? JSON.parse(fs.readFileSync('state.json','utf8')) : {model:'swe-2-high',thought_level:'high',speed:'standard'};
@@ -417,7 +423,7 @@ test("ACP composes and selects Devin model + thought_level + speed config option
 	});
 });
 
-test("headless runner uses cwd, native resume, permission config, export and final stdout", async () => {
+test("ACP runner preserves cwd, native identity, permission config and streamed results", async () => {
 	const dir = temporary();
 	process.env.TEDIX_CONFIG_DIR = dir;
 	writeExternalAgentProfile("fixture", {
@@ -468,16 +474,8 @@ test("headless runner uses cwd, native resume, permission config, export and fin
 		readFileSync(join(dir, "invocation.json"), "utf8"),
 	);
 	expect(invocation.cwd).toBe(realpathSync(dir));
-	expect(
-		invocation.args.slice(
-			invocation.args.indexOf("--permission-mode"),
-			invocation.args.indexOf("--permission-mode") + 2,
-		),
-	).toEqual(["--permission-mode", "normal"]);
-	expect(invocation.args).not.toContain("dangerous");
-	expect(invocation.args.slice(0, 4)).toEqual(
-		["-p", "-r", "quiet-river"].concat("--prompt-file"),
-	);
+	expect(invocation.args).toEqual(["acp"]);
+	expect(invocation.mode).toBe("autonomous");
 	expect(invocation.config.read_config_from.claude).toBe(false);
 	expect(
 		JSON.parse(readFileSync(join(dir, "mcp-invocation.json"), "utf8"))
@@ -494,14 +492,9 @@ test("headless runner uses cwd, native resume, permission config, export and fin
 		`Exec(TEDIX_AGENT_SESSION=devin:quiet-river TEDIX_EXTERNAL_AGENT=local-example ${devinCliCommand()})`,
 	);
 	expect(existsSync(`${brief}.devin.atif.json`)).toBe(false);
-	const exported = invocation.args[invocation.args.indexOf("--export") + 1];
-	expect(dirname(exported)).toBe(
-		dirname(dirname(invocation.args[invocation.args.indexOf("--config") + 1])),
-	);
-	expect(exported.startsWith(dir + "/")).toBe(false);
-	expect(existsSync(exported)).toBe(true);
-	directories.push(dirname(exported));
-	expect(invocation.args).toContain("--sandbox");
+	expect(invocation.args).not.toContain("--export");
+	expect(invocation.sandbox).toBe("true");
+	expect(existsSync(invocation.configPath)).toBe(false);
 	expect(invocation.tmpdir).toBe(join(dir, "node_modules/.cache/tedix-devin"));
 	expect(invocation.bunCache).toBe(join(invocation.tmpdir, "bun-cache"));
 	expect(invocation.config.sandbox.excluded).toEqual({
@@ -935,14 +928,14 @@ test("unresolvable paths keep literal decisions and malformed events stay malfor
 	expect(devinPermissionBlock("[]", root)).toBe("Malformed Devin tool event");
 });
 
-test("a transcript from a different native session fails settlement", async () => {
+test("an ACP response from a different native session fails settlement", async () => {
 	const dir = temporary();
 	const binary = fakeDevin(dir);
 	writeFileSync(
 		binary,
 		readFileSync(binary, "utf8").replace(
-			"session_id:'quiet-river'",
-			"session_id:'other-session'",
+			"sessionId:'quiet-river'",
+			"sessionId:'other-session'",
 		),
 	);
 	const brief = join(dir, "brief.txt");
@@ -1407,8 +1400,8 @@ test.each([
 		);
 		if (wrongSession)
 			source = source.replace(
-				"session_id:'quiet-river'",
-				"session_id:'other-river'",
+				"let replySession = 'quiet-river'",
+				"let replySession = 'other-river'",
 			);
 		writeFileSync(binary, source);
 		const brief = join(dir, "brief.txt");
@@ -1455,16 +1448,10 @@ test.each([
 		const invocation = JSON.parse(
 			readFileSync(join(dir, "invocation.json"), "utf8"),
 		);
-		const prompt = readFileSync(
-			invocation.args[invocation.args.indexOf("--prompt-file") + 1],
-			"utf8",
-		);
+		const prompt = invocation.prompt;
 		expect(prompt).toContain("Read README and post the first paragraph.");
 		expect(prompt).toContain("TEDIX_WORK_RESULT");
 		expect(invocation.config.permissions.deny).toContain("mcp__tedix__*");
-		directories.push(
-			dirname(invocation.args[invocation.args.indexOf("--export") + 1]),
-		);
 	},
 );
 
@@ -1516,9 +1503,6 @@ test("a Devin result is delivered even when Devin exits non-zero", async () => {
 	expect(last).toMatchObject({ outcome: "succeeded" });
 	const invocation = JSON.parse(
 		readFileSync(join(dir, "invocation.json"), "utf8"),
-	);
-	directories.push(
-		dirname(invocation.args[invocation.args.indexOf("--export") + 1]),
 	);
 });
 
@@ -1628,11 +1612,10 @@ test.each([
 		source.replace(
 			"console.log('Fake Devin completed the brief.');",
 			`
- const prompt = fs.readFileSync(args[args.indexOf('--prompt-file')+1], 'utf8');
- fs.appendFileSync('turns.jsonl', JSON.stringify({prompt,args,config,store:process.env.TEDIX_LANE_AGENT_STORE,external:process.env.TEDIX_EXTERNAL_AGENT})+'\\n');
+ fs.appendFileSync('turns.jsonl', JSON.stringify({prompt,args,config,pid:process.pid,sandbox:process.env.DEVIN_SANDBOX,store:process.env.TEDIX_LANE_AGENT_STORE,external:process.env.TEDIX_EXTERNAL_AGENT})+'\\n');
  if (prompt.includes('Saved result:')) {
   const saved = JSON.parse(prompt.split('Saved result:\\n')[1]);
-  if (${JSON.stringify(mode)} === 'wrong-native-session') fs.writeFileSync(args[args.indexOf('--export')+1], JSON.stringify({session_id:'other-river',steps:[]}));
+  if (${JSON.stringify(mode)} === 'wrong-native-session') replySession = 'other-river';
   console.log(${JSON.stringify(mode === "november-5" ? novemberTranscript.steps[1]!.message.split("TEDIX_WORK_VERIFIED ")[0] : "")}+'TEDIX_WORK_VERIFIED '+JSON.stringify({binding:saved.binding,commentId:${JSON.stringify(mode)} === 'bad-confirmation' ? 'other-note' : saved.commentId,sha256:saved.sha256}));
  } else {
   const context = JSON.parse(prompt.split('Admitted Work context (task data):\\n')[1]);
@@ -1699,6 +1682,10 @@ test.each([
 		.split("\n")
 		.map((line) => JSON.parse(line));
 	expect(turns).toHaveLength(delivered ? 2 : 1);
+	if (mode === "verified")
+		expect(last).toMatchObject({
+			usage: { input: 240, output: 60, cached: 40, reasoning: 0 },
+		});
 	// Each turn starts with a renewed lane-only credential, never the host store.
 	expect(renewals).toHaveLength(turns.length);
 	for (const renewal of renewals)
@@ -1709,8 +1696,9 @@ test.each([
 	for (const turn of turns) {
 		expect(turn.store).toBe(renewals[0]!.storeDir);
 		expect(turn.external).toBe("1");
-		expect(turn.args[turn.args.indexOf("-r") + 1]).toBe("quiet-river");
-		expect(turn.args).toContain("--sandbox");
+		expect(turn.args).toEqual(["acp"]);
+		expect(turn.sandbox).toBe("true");
+		expect(turn.pid).toBe(turns[0].pid);
 		expect(turn.config.permissions.deny).toContain("mcp__tedix__*");
 	}
 	if (delivered) expect(turns[1].prompt).toContain(note.split("\n")[0]);
@@ -1756,9 +1744,6 @@ test.each([
 			...(mode === "november-5" ? { commitSha: "a".repeat(40) } : {}),
 		});
 	} else expect(last).toMatchObject({ outcome: "failed" });
-	directories.push(
-		dirname(turns[0].args[turns[0].args.indexOf("--export") + 1]),
-	);
 });
 
 test("private config keeps only the selected Devin org and refuses onboarding", async () => {

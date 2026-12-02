@@ -1,0 +1,552 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type {
+	AgentAdapter,
+	AgentOpenSession,
+	AgentSession,
+	AgentSessionSnapshot,
+} from "./agent-adapter";
+import { AgentEvents } from "./agent-runtime";
+import { agentFailure } from "./agent-failure";
+import { AgentUnavailable } from "./agent-unavailable";
+import { laneChildEnv } from "./lane-child-env";
+import { acpProcess, type AcpConnection } from "./acp-process";
+import {
+	readAcpModelState,
+	mergeAcpModelState,
+	findMatchingFamilyOption,
+} from "./acp-model";
+
+export interface AcpAgentRow {
+	command: string;
+	args: string[];
+	env?: Record<string, string | undefined>;
+	signIn: string;
+	permissionModes: Record<string, string | { modeId: string; args: string[] }>;
+	model: { fallbackMethod: "session/set_model" };
+	cancelGraceMs: number;
+}
+
+interface Opened {
+	connection: AcpConnection;
+	snapshot: AgentSessionSnapshot;
+	events: AgentEvents;
+	active: boolean;
+	interrupted: boolean;
+	seen: Set<string>;
+	tools: Map<string, { name: string; status: "open" | "closed" }>;
+	info: Record<string, unknown>;
+	capabilities?: Record<string, unknown>;
+	metadata: Record<string, unknown>;
+	cancelTimer?: ReturnType<typeof setTimeout>;
+	onTerminal?: () => void;
+}
+
+function record(value: unknown): Record<string, unknown> {
+	return isRecord(value) ? value : {};
+}
+
+export class AcpAgentAdapter implements AgentAdapter {
+	private opening = new Map<string, Promise<Opened>>();
+	private sessions = new Set<Opened>();
+	private stopping?: Promise<void>;
+	constructor(
+		readonly row: AcpAgentRow,
+		private config: {
+			env?: NodeJS.ProcessEnv;
+			setupTimeoutMs?: number;
+			connect?: (cwd: string, env: NodeJS.ProcessEnv) => AcpConnection;
+		} = {},
+	) {}
+
+	capabilities() {
+		return {
+			resume: "reload" as const,
+			interrupt: true,
+			steering: false,
+			longLivedProcess: true,
+			pushesStatus: true,
+			terminalStatusQuality: "strong" as const,
+			approvals: true,
+		};
+	}
+	async probe() {
+		const isolated = new AcpAgentAdapter(this.row, this.config);
+		try {
+			const session = await isolated.openSession({
+				cwd: process.cwd(),
+				settings: {},
+				setupId: "probe",
+			});
+			await session.close();
+			return { installed: true, signedIn: null, models: null, quota: null };
+		} catch (error) {
+			const failure = agentFailure(error, "setup");
+			return {
+				installed: !String(error).includes("ENOENT"),
+				signedIn: failure.kind === "auth" ? false : null,
+				models: null,
+				quota: null,
+			};
+		} finally {
+			await isolated.shutdown();
+		}
+	}
+
+	private deadline<T>(promise: Promise<T>) {
+		let timer: ReturnType<typeof setTimeout>;
+		return Promise.race([
+			promise,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(
+					() =>
+						reject(
+							new AgentUnavailable(
+								"ACP setup timed out; allocation remains unconfirmed and is not repeated",
+							),
+						),
+					this.config.setupTimeoutMs ?? 30_000,
+				);
+			}),
+		]).finally(() => clearTimeout(timer));
+	}
+
+	async openSession(input: AgentOpenSession): Promise<AgentSession> {
+		if (this.stopping) throw new Error("ACP adapter is closed");
+		const key = input.resume?.sessionId ?? input.setupId ?? randomUUID();
+		let opening = this.opening.get(key);
+		if (!opening) {
+			opening = this.open(input);
+			this.opening.set(key, opening);
+		}
+		// A timeout leaves the same allocation in flight. Never repeat session/new.
+		const opened = await this.deadline(opening);
+		if (
+			opened.snapshot.cwd !== input.cwd ||
+			!isDeepStrictEqual(opened.snapshot.settings, input.settings) ||
+			(input.model !== undefined && opened.snapshot.model !== input.model)
+		)
+			throw new Error(
+				"ACP setup identity cannot change workspace, model or settings",
+			);
+		this.opening.set(opened.snapshot.sessionId, opening);
+		return this.observe(opened);
+	}
+
+	private async open(input: AgentOpenSession): Promise<Opened> {
+		const env = { ...(this.config.env ?? laneChildEnv()), ...this.row.env };
+		const permission = input.settings.permissionMode;
+		const mapping =
+			typeof permission === "string"
+				? this.row.permissionModes[permission]
+				: undefined;
+		const args = [
+			...this.row.args,
+			...(typeof mapping === "object" ? mapping.args : []),
+		];
+		for (const key of Object.keys(env))
+			if (env[key] === undefined) delete env[key];
+		const connection =
+			this.config.connect?.(input.cwd, env) ??
+			acpProcess(
+				this.row.command,
+				args,
+				input.cwd,
+				env,
+				this.row.cancelGraceMs,
+			);
+		const opened: Opened = {
+			connection,
+			snapshot: {
+				version: 1,
+				sessionId: input.resume?.sessionId ?? "",
+				cwd: input.cwd,
+				model: input.model,
+				settings: { ...input.settings },
+				...(input.resume?.pending
+					? { pending: { ...input.resume.pending } }
+					: {}),
+			},
+			events: new AgentEvents(),
+			active: false,
+			interrupted: false,
+			seen: new Set(),
+			tools: new Map(),
+			info: {},
+			metadata: {},
+		};
+		this.sessions.add(opened);
+		connection.onNotification = (method, params) => {
+			if (method !== "session/update") return;
+			if (
+				opened.snapshot.sessionId &&
+				params.sessionId !== opened.snapshot.sessionId
+			) {
+				if (opened.active)
+					this.finish(
+						opened,
+						undefined,
+						new Error("ACP update belongs to a different native session"),
+					);
+				return;
+			}
+			this.update(opened, record(params.update));
+		};
+		connection.onRequest = async (method, params) => {
+			const id = randomUUID();
+			const turnId = opened.snapshot.pending?.turnId ?? "setup";
+			opened.events.push({ type: "request", turnId, id, status: "pending" });
+			try {
+				if (method === "session/request_permission")
+					return { outcome: { outcome: "cancelled" } };
+				throw new Error(`Unsupported ACP client method: ${method}`);
+			} finally {
+				opened.events.push({ type: "request", turnId, id, status: "resolved" });
+			}
+		};
+		connection.onExit = (error) => {
+			if (opened.active) this.finish(opened, undefined, error);
+		};
+		try {
+			const initialized = await connection.call("initialize", {
+				protocolVersion: 1,
+				clientCapabilities: {},
+				clientInfo: { name: "tedix", version: "1" },
+			});
+			opened.info = record(initialized.agentInfo);
+			const capabilities = record(initialized.agentCapabilities);
+			opened.capabilities = capabilities;
+			const sessionCapabilities = record(capabilities.sessionCapabilities);
+			let method = "session/new";
+			if (input.resume) {
+				if (sessionCapabilities.resume) method = "session/resume";
+				else if (capabilities.loadSession === true) method = "session/load";
+				else if (input.resume.pending)
+					throw new Error(
+						"ACP cannot recover the pending session; brief was not sent again",
+					);
+			}
+			const persisted =
+				record(capabilities._meta)["cognition.ai/persistOnCreate"] === true;
+			const metadata = await connection.call(method, {
+				cwd: input.cwd,
+				mcpServers: [],
+				...(method !== "session/new"
+					? { sessionId: input.resume!.sessionId }
+					: {}),
+				...(persisted
+					? { _meta: { "cognition.ai/persistOnCreate": true } }
+					: {}),
+			});
+			const id =
+				metadata.sessionId ??
+				(method !== "session/new" ? input.resume!.sessionId : undefined);
+			if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id))
+				throw new Error("ACP did not return a valid session id");
+			if (method !== "session/new" && id !== input.resume!.sessionId)
+				throw new Error("ACP resumed a different session");
+			opened.snapshot.sessionId = id;
+			opened.metadata = { ...metadata, ...opened.metadata };
+			let model = readAcpModelState(opened.metadata);
+			if (input.model && model.resolved !== input.model) {
+				const target = findMatchingFamilyOption(input.model, model.available);
+				const select = async (configId: string, value: string) => {
+					const result = await connection
+						.call("session/set_config_option", {
+							sessionId: id,
+							configId,
+							value,
+						})
+						.catch((error) => {
+							throw new Error(
+								`ACP refused requested model ${input.model}; observed ${model.resolved ?? "none"}; available: ${model.available.join(", ")}; ${String(error)}`,
+							);
+						});
+					model = mergeAcpModelState(model, readAcpModelState(result));
+					opened.metadata = { ...opened.metadata, ...result };
+				};
+				if (model.configId) {
+					const value = target?.modelOption ?? input.model;
+					if (model.current !== value) await select(model.configId, value);
+					if (
+						target?.thoughtLevel &&
+						model.thoughtLevelConfigId &&
+						model.thoughtLevel !== target.thoughtLevel
+					)
+						await select(model.thoughtLevelConfigId, target.thoughtLevel);
+					if (
+						target?.speed &&
+						model.speedConfigId &&
+						model.speed !== target.speed
+					)
+						await select(model.speedConfigId, target.speed);
+					if (model.resolved !== input.model)
+						throw new Error(
+							`ACP refused requested model ${input.model}; observed ${model.resolved ?? "none"}`,
+						);
+				} else {
+					await connection.call(this.row.model.fallbackMethod, {
+						sessionId: id,
+						modelId: input.model,
+					});
+				}
+			}
+			opened.snapshot.model = input.model ?? model.resolved;
+			const effort = input.settings.effort;
+			if (typeof effort === "string" && effort !== "model-default") {
+				const entries = opened.metadata.configOptions;
+				const option = Array.isArray(entries)
+					? entries.find(
+							(entry) => isRecord(entry) && entry.category === "thought_level",
+						)
+					: undefined;
+				if (!isRecord(option) || typeof option.id !== "string")
+					throw new Error(
+						"ACP agent does not offer a thinking-level config option",
+					);
+				if (option.currentValue !== effort)
+					await connection.call("session/set_config_option", {
+						sessionId: id,
+						configId: option.id,
+						value: effort,
+					});
+			}
+			if (typeof permission === "string") {
+				const modeId = typeof mapping === "object" ? mapping.modeId : mapping;
+				if (!modeId)
+					throw new Error(`Unsupported ACP permission mode: ${permission}`);
+				const offered = record(opened.metadata.modes).availableModes;
+				if (
+					Array.isArray(offered) &&
+					!offered.some((mode) => isRecord(mode) && mode.id === modeId)
+				)
+					throw new Error(`ACP agent does not offer permission mode ${modeId}`);
+				await connection.call("session/set_mode", { sessionId: id, modeId });
+			}
+			opened.events.push({ type: "session_status", status: "ready" });
+			return opened;
+		} catch (error) {
+			await connection.stop();
+			this.sessions.delete(opened);
+			if (agentFailure(error, "setup").kind === "auth")
+				throw new Error(
+					`${agentFailure(error, "setup").message}. ${this.row.signIn}`,
+				);
+			throw error;
+		}
+	}
+
+	private update(opened: Opened, update: Record<string, unknown>) {
+		const content = record(update.content);
+		const type = update.sessionUpdate;
+		if (type === "config_option_update" && Array.isArray(update.configOptions))
+			opened.metadata.configOptions = update.configOptions;
+		if (
+			type === "user_message_chunk" &&
+			content.type === "text" &&
+			typeof content.text === "string"
+		) {
+			for (const match of content.text.matchAll(
+				/<!-- tedix-turn:([a-zA-Z0-9_-]+) -->/g,
+			))
+				opened.seen.add(Buffer.from(match[1]!, "base64url").toString("utf8"));
+		}
+		const turnId = opened.snapshot.pending?.turnId;
+		if (!turnId) return;
+		if (
+			type === "agent_message_chunk" &&
+			content.type === "text" &&
+			typeof content.text === "string"
+		) {
+			opened.events.push({
+				type: "message",
+				turnId,
+				role: "assistant",
+				text: content.text,
+			});
+			return;
+		}
+		if (type === "tool_call" || type === "tool_call_update") {
+			if (typeof update.toolCallId !== "string") return;
+			const previous = opened.tools.get(update.toolCallId);
+			const tool = {
+				name:
+					typeof update.title === "string"
+						? update.title
+						: (previous?.name ?? "tool"),
+				status:
+					update.status === undefined
+						? (previous?.status ?? "open")
+						: update.status === "completed" || update.status === "failed"
+							? "closed"
+							: "open",
+			} as const;
+			opened.tools.set(update.toolCallId, tool);
+			opened.events.push({
+				type: "tool",
+				turnId,
+				id: update.toolCallId,
+				...tool,
+			});
+			return;
+		}
+		if (opened.active)
+			opened.events.push({ type: "session_status", status: "running" });
+	}
+
+	private finish(
+		opened: Opened,
+		result?: Record<string, unknown>,
+		error?: unknown,
+	) {
+		if (!opened.active) return;
+		opened.active = false;
+		clearTimeout(opened.cancelTimer);
+		opened.cancelTimer = undefined;
+		if (result) opened.seen.add(opened.snapshot.pending!.marker);
+		const turnId = opened.snapshot.pending!.turnId!;
+		const usage = record(result?.usage);
+		if (
+			typeof usage.inputTokens === "number" &&
+			typeof usage.outputTokens === "number"
+		)
+			opened.events.push({
+				type: "usage",
+				turnId,
+				inputTokens: usage.inputTokens,
+				outputTokens: usage.outputTokens,
+				...(typeof usage.cachedInputTokens === "number"
+					? { cachedInputTokens: usage.cachedInputTokens }
+					: {}),
+			});
+		if (error && !opened.interrupted)
+			opened.events.push({
+				type: "turn_terminal",
+				turnId,
+				status: "failed",
+				failure: agentFailure(error, "turn"),
+			});
+		else if (result?.stopReason === "cancelled" || opened.interrupted)
+			opened.events.push({
+				type: "turn_terminal",
+				turnId,
+				status: "interrupted",
+			});
+		else if (result?.stopReason === "end_turn")
+			opened.events.push({
+				type: "turn_terminal",
+				turnId,
+				status: "completed",
+			});
+		else
+			opened.events.push({
+				type: "turn_terminal",
+				turnId,
+				status: "failed",
+				failure: agentFailure(
+					new Error(
+						`ACP stopped: ${result?.stopReason ?? "missing stop reason"}`,
+					),
+					"turn",
+				),
+			});
+		opened.onTerminal?.();
+		opened.onTerminal = undefined;
+	}
+
+	private cancel(opened: Opened) {
+		if (!opened.active || opened.interrupted) return;
+		opened.interrupted = true;
+		opened.connection.notify("session/cancel", {
+			sessionId: opened.snapshot.sessionId,
+		});
+		opened.cancelTimer = setTimeout(() => {
+			void opened.connection
+				.stop()
+				.then(() =>
+					this.finish(
+						opened,
+						undefined,
+						new Error("ACP cancellation grace expired"),
+					),
+				);
+		}, this.row.cancelGraceMs);
+	}
+
+	private observe(opened: Opened): AgentSession {
+		return {
+			events: opened.events,
+			startTurn: async (turn) => {
+				if (opened.active)
+					throw new Error("ACP does not support steering an active turn");
+				const turnId = randomUUID();
+				opened.snapshot.pending = { marker: turn.marker, turnId };
+				opened.active = true;
+				opened.interrupted = false;
+				opened.tools.clear();
+				opened.events.push({
+					type: "turn_started",
+					marker: turn.marker,
+					turnId,
+				});
+				void opened.connection
+					.call("session/prompt", {
+						sessionId: opened.snapshot.sessionId,
+						prompt: [
+							{
+								type: "text",
+								text: `${turn.text}\n<!-- tedix-turn:${Buffer.from(turn.marker).toString("base64url")} -->`,
+							},
+						],
+					})
+					.then(
+						(result) => this.finish(opened, result),
+						(error) => this.finish(opened, undefined, error),
+					);
+			},
+			interrupt: async () => {
+				this.cancel(opened);
+			},
+			recover: async (marker) =>
+				opened.snapshot.pending?.marker === marker &&
+				(opened.active || opened.seen.has(marker))
+					? "delivered"
+					: "unknown",
+			snapshot: () => structuredClone(opened.snapshot),
+			close: async () => {
+				opened.events.end();
+				opened.events = new AgentEvents();
+			},
+		};
+	}
+
+	metadata(session: AgentSession) {
+		const opened = [...this.sessions].find(
+			(opened) => opened.snapshot.sessionId === session.snapshot().sessionId,
+		);
+		if (!opened) throw new Error("ACP session is unavailable");
+		return {
+			info: opened.info,
+			capabilities: opened.capabilities,
+			session: opened.metadata,
+			child: opened.connection.child,
+		};
+	}
+	shutdown() {
+		return (this.stopping ??= Promise.all(
+			[...this.sessions].map(async (opened) => {
+				if (opened.active)
+					await new Promise<void>((resolve) => {
+						opened.onTerminal = resolve;
+						this.cancel(opened);
+					});
+				await opened.connection.stop();
+				opened.events.end();
+			}),
+		).then(() => {
+			this.sessions.clear();
+			this.opening.clear();
+		}));
+	}
+}

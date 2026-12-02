@@ -185,7 +185,7 @@ export class AgentRuntime {
 	}
 }
 
-/** Any provider event is activity; elapsed turn duration alone is not a failure. */
+/** Only unexplained silence counts; open provider work and machine sleep suspend it. */
 export async function* agentActivity(
 	events: AsyncIterable<AgentEvent>,
 	silenceMs: number,
@@ -194,33 +194,57 @@ export async function* agentActivity(
 	const iterator = events[Symbol.asyncIterator]();
 	let lastActivity = now();
 	let active = false;
+	const open = new Set<string>();
 	try {
 		for (;;) {
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			try {
 				const read = iterator.next();
-				const next = await (active
-					? Promise.race([
-							read,
-							new Promise<never>((_, reject) => {
-								timer = setTimeout(
-									() => reject(new AgentUnavailable("Agent activity stopped")),
-									Math.max(0, silenceMs - (now() - lastActivity)),
-								);
-							}),
-						])
-					: read);
+				const silence = new Promise<never>((_, reject) => {
+					const schedule = () => {
+						const remaining = Math.max(0, silenceMs - (now() - lastActivity));
+						const delay = Math.min(1000, remaining);
+						const expected = now() + delay;
+						timer = setTimeout(() => {
+							// A timer that woke well after its deadline crossed a sleep/event-loop gap.
+							if (now() - expected > Math.max(1000, delay * 2)) {
+								lastActivity = now();
+							}
+							if (now() - lastActivity >= silenceMs)
+								reject(new AgentUnavailable("Agent activity stopped"));
+							else schedule();
+						}, delay);
+					};
+					if (active && open.size === 0) schedule();
+				});
+				const next = await Promise.race([read, silence]);
 				if (next.done) return;
 				lastActivity = now();
-				if (next.value.type === "turn_started") active = true;
-				if (next.value.type === "turn_terminal") active = false;
-				yield next.value;
+				const event = next.value;
+				if (event.type === "turn_started") {
+					active = true;
+					open.clear();
+				}
+				if (event.type === "turn_terminal") {
+					active = false;
+					open.clear();
+				}
+				if (
+					event.type === "tool" ||
+					event.type === "request" ||
+					event.type === "subagent"
+				) {
+					const key = `${event.type}:${event.id}`;
+					if (event.status === "open" || event.status === "pending")
+						open.add(key);
+					else open.delete(key);
+				}
+				yield event;
 			} finally {
 				clearTimeout(timer);
 			}
 		}
 	} finally {
-		// Do not await a generator blocked on a provider read.
 		void iterator.return?.().catch(() => {});
 	}
 }

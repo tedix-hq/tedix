@@ -42,14 +42,15 @@ import type {
 	CodexProviderRequest,
 } from "./codex-lane-thread";
 import type { DevinWorkBridge } from "./devin-work-bridge";
-import { antigravityStreamEvent } from "./antigravity-stream";
+import { AcpLaneSession } from "./acp-lane-session";
+import { acpAgents } from "./acp-agents";
 import { antigravityCommand } from "./antigravity-config";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { laneChildEnv } from "./lane-child-env";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 import { recordExecutorUsageSignal } from "./lane-budget";
 import { laneLimitReason, type LaneLimitState } from "./lane-limits";
-import { parseAtifTelemetry, type LaneObservation } from "./lane-telemetry";
+import type { LaneObservation } from "./lane-telemetry";
 import {
 	loadThreadHost,
 	ThreadHostTurnUnconfirmedError,
@@ -903,8 +904,6 @@ ${pending.marker}`,
 		"node_modules/.cache/tedix-devin",
 	);
 	if (devin) mkdirSync(sandboxTemp, { recursive: true, mode: 0o700 });
-	const devinTranscript =
-		options.get("--transcript") ?? join(dir, "transcript.devin.atif.json");
 	const bridge = devin ? deps.devinWorkBridge : undefined;
 	if (
 		bridge &&
@@ -961,25 +960,6 @@ ${pending.marker}`,
 				sessionKey: `devin:${sessionKey}`,
 				storeDir: join(dir, "tedix-agent"),
 			};
-		command.splice(
-			0,
-			command.length,
-			command[0] ?? "devin",
-			"-p",
-			"-r",
-			sessionKey,
-			"--prompt-file",
-			prompt,
-			"--respect-workspace-trust",
-			"false",
-			"--sandbox",
-			...executionFlags("devin", settings),
-			"--config",
-			config,
-			"--export",
-			devinTranscript,
-			...(telemetry.model ? ["--model", telemetry.model] : []),
-		);
 	}
 	const otlpServer =
 		(configured || process.env.TEDIX_LANE_OTEL === "1") &&
@@ -1058,7 +1038,6 @@ ${pending.marker}`,
 	const emittedOpenCodeToolSteps = new Set<string>();
 	let stepLogOffset = 0;
 	let stepLogRemainder = "";
-	let emittedAtifSteps = 0;
 	const observeNativeActivity = (
 		state: NativeProviderActivity["state"],
 		tool?: string,
@@ -1093,27 +1072,6 @@ ${pending.marker}`,
 			"--session",
 			sessionKey,
 		);
-	if (antigravity) {
-		if (!command.length)
-			command.push(
-				antigravityCommand() ?? "agy",
-				"--output-format",
-				"stream-json",
-				"--conversation",
-				sessionKey,
-				"--print-timeout",
-				"0",
-			);
-		command.push(
-			...executionFlags("antigravity", settings),
-			"--model",
-			options.get("--model") ??
-				nativeThread?.model ??
-				localExecutorModels.antigravity,
-			"-p",
-			readFileSync(options.get("--brief")!, "utf8"),
-		);
-	}
 	if (cursor) {
 		if (!command.length)
 			command.push(
@@ -1199,6 +1157,30 @@ ${pending.marker}`,
 		deps.onLimitState?.(limitState);
 	};
 	deps.onLimitState?.(limitState);
+	const acp =
+		devin || antigravity
+			? new AcpLaneSession(
+					{
+						...acpAgents[devin ? "devin" : "antigravity"],
+						command: devin
+							? (command[0] ?? "devin")
+							: (antigravityCommand() ?? "agy"),
+					},
+					{
+						cwd: deps.cwd ?? process.cwd(),
+						env,
+						sessionId: sessionKey,
+						model: telemetry.model ?? undefined,
+						permissionMode: settings.permission?.mode,
+						effort: settings.effort,
+						onSpawn: (pid) => deps.onSpawn?.(pid, true),
+						onStderr: (chunk) => {
+							process.stderr.write(chunk);
+							devinStderr = (devinStderr + chunk.toString()).slice(-24000);
+						},
+					},
+				)
+			: undefined;
 	let exitCode = 1,
 		signal: NodeJS.Signals | null = null;
 	for (let turn = 0; turn < (bridge ? 2 : 1); turn++) {
@@ -1212,13 +1194,14 @@ ${pending.marker}`,
 				: undefined;
 		// Numbered after the files already in the folder, not by this loop: a
 		// follow-up or resumed turn is a new call for the same Attempt.
-		const output = deps.detachedChild
-			? laneTurnOutput(
-					outputDirectory,
-					(chunk) => receiveStdout(chunk),
-					(chunk) => receiveStderr(chunk),
-				)
-			: undefined;
+		const output =
+			deps.detachedChild && !acp
+				? laneTurnOutput(
+						outputDirectory,
+						(chunk) => receiveStdout(chunk),
+						(chunk) => receiveStderr(chunk),
+					)
+				: undefined;
 		const stdout = output?.stdout;
 		const stderr = output?.stderr;
 		let child: ReturnType<typeof spawn> | undefined;
@@ -1499,52 +1482,7 @@ ${pending.marker}`,
 							else observeNativeActivity("provider_waiting");
 						}
 					}
-					if (antigravity) {
-						const parsed = antigravityStreamEvent(event);
-						if (parsed) {
-							deps.onAgentEvent?.(Date.now());
-							if (parsed.session) {
-								nativeId = parsed.session;
-								if (nativeId !== sessionKey) identityMismatch = true;
-							}
-							if (parsed.tool) {
-								const key = String(parsed.step);
-								if (!nativeToolCalls.has(key)) {
-									nativeToolCalls.add(key);
-									telemetry.tools[parsed.tool] =
-										(telemetry.tools[parsed.tool] ?? 0) + 1;
-								}
-								observeNativeActivity("tool_running", parsed.tool);
-							}
-							if (parsed.text) {
-								telemetry.finalMessage = (
-									parsed.type === "result"
-										? parsed.text
-										: telemetry.finalMessage + parsed.text
-								).slice(-24000);
-								observeNativeActivity("provider_progress");
-							}
-							if (parsed.usage) {
-								telemetry.usage = parsed.usage;
-								limitState.tokens =
-									initialTokens + parsed.usage.input + parsed.usage.output;
-								limitState.turns = initialTurns + (parsed.turns ?? 1);
-								checkLimit();
-							}
-							if (parsed.type === "result") {
-								antigravityResult = true;
-								if (parsed.failed) {
-									streamError = true;
-									streamFailureMessage =
-										/please sign in|unauthenticated|authentication required/i.test(
-											parsed.error ?? "",
-										)
-											? "Antigravity needs sign-in (provider.auth); open Antigravity to connect your account"
-											: (parsed.error ?? "Antigravity turn failed");
-								}
-							}
-						}
-					}
+
 					if (cursor) {
 						const type = typeof event?.type === "string" ? event.type : "";
 						if (type) deps.onAgentEvent?.(Date.now());
@@ -1630,6 +1568,11 @@ ${pending.marker}`,
 						});
 				}, deps.heartbeatMs ?? LANE_HEARTBEAT_MS);
 		const forward = (signal: NodeJS.Signals) => {
+			if (acp) {
+				if (signal === "SIGKILL") void acp.close();
+				else void acp.cancel();
+				return;
+			}
 			try {
 				if (
 					(deps.detachedChild || Object.keys(limits).length > 0) &&
@@ -1885,6 +1828,73 @@ ${pending.marker}`,
 					streamFailureMessage = JSON.stringify(nativeTurn.error).slice(-24000);
 					deps.onFailure?.(new Error(streamFailureMessage), "execution");
 				}
+			} else if (acp && canStart()) {
+				const result = await acp.turn(
+					readFileSync(
+						devin ? join(dir, "devin-brief.txt") : options.get("--brief")!,
+						"utf8",
+					),
+					(event) => {
+						deps.onAgentEvent?.(Date.now());
+						nativeId = sessionKey;
+						if (event.type === "message") {
+							process.stdout.write(event.text);
+							telemetry.finalMessage = (
+								telemetry.finalMessage + event.text
+							).slice(-24000);
+							observeNativeActivity("provider_progress");
+						}
+						if (event.type === "request")
+							observeNativeActivity(
+								event.status === "pending"
+									? "approval_wait"
+									: "provider_progress",
+							);
+						if (event.type === "tool") {
+							if (event.status === "open" && !nativeToolCalls.has(event.id)) {
+								nativeToolCalls.add(event.id);
+								telemetry.tools[event.name] =
+									(telemetry.tools[event.name] ?? 0) + 1;
+							}
+							observeNativeActivity(
+								event.status === "open" ? "tool_running" : "provider_progress",
+								event.name,
+							);
+						}
+						if (event.type === "usage") {
+							const usage = {
+								input: event.inputTokens,
+								output: event.outputTokens,
+								cached: event.cachedInputTokens ?? 0,
+								reasoning: 0,
+							};
+							telemetry.usage = {
+								input: (telemetry.usage?.input ?? 0) + usage.input,
+								output: (telemetry.usage?.output ?? 0) + usage.output,
+								cached: (telemetry.usage?.cached ?? 0) + usage.cached,
+								reasoning: (telemetry.usage?.reasoning ?? 0) + usage.reasoning,
+							};
+							limitState.tokens = initialTokens + usage.input + usage.output;
+							limitState.turns = initialTurns + 1;
+							checkLimit();
+							if (telemetry.model)
+								telemetry.usageSamples = [
+									...(telemetry.usageSamples ?? []),
+									{ model: telemetry.model, ...usage, cacheWrite: 0 },
+								];
+						}
+					},
+				);
+				telemetry.shas = [
+					...new Set(telemetry.finalMessage.match(/\b[a-f0-9]{40}\b/g) ?? []),
+				].slice(0, 100);
+				antigravityResult = true;
+				exitCode = result.status === "completed" ? 0 : 1;
+				if (result.status === "failed") {
+					streamError = true;
+					streamFailureMessage = result.failure.message;
+					deps.onFailure?.(new Error(streamFailureMessage), "execution");
+				}
 			} else if (canStart()) {
 				[exitCode, signal] = await launchExec();
 				// A process the lane stopped for an idle background wait settles
@@ -1956,45 +1966,6 @@ ${pending.marker}`,
 				"OpenCode provider stream made no progress before any tool action or approval request; the dispatcher stopped this turn for safe fresh recovery.";
 		}
 		try {
-			if (devin) {
-				const exported = JSON.parse(readFileSync(devinTranscript, "utf8"));
-				if (exported.session_id !== sessionKey)
-					throw new Error(
-						"Devin transcript identity differs from the admitted session",
-					);
-				const observed = parseAtifTelemetry(
-					exported,
-					telemetry.model,
-					deps.usageSince,
-				);
-				telemetry.usage = observed.usage;
-				telemetry.usageSamples = observed.usageSamples;
-				telemetry.shas = [
-					...new Set(telemetry.finalMessage.match(/\b[a-f0-9]{40}\b/g) ?? []),
-				].slice(0, 100);
-				if (deps.onAgentStep && Array.isArray(exported.steps)) {
-					const fresh = exported.steps.slice(emittedAtifSteps);
-					emittedAtifSteps = exported.steps.length;
-					for (const rawStep of fresh) {
-						try {
-							const atifEvent =
-								turnLiveSteps > 0 &&
-								rawStep &&
-								typeof rawStep === "object" &&
-								!Array.isArray(rawStep)
-									? {
-											source: (rawStep as Record<string, unknown>).source,
-											message: (rawStep as Record<string, unknown>).message,
-										}
-									: rawStep;
-							for (const step of laneAgentSteps("devin", atifEvent))
-								deps.onAgentStep(step);
-						} catch {
-							/* The run's log never affects the run. */
-						}
-					}
-				}
-			}
 			if (
 				tedi &&
 				deps.onAgentStep &&
@@ -2031,7 +2002,7 @@ ${pending.marker}`,
 						nativeId,
 						claudeConfigDirectory(env, deps.cwd),
 					);
-				} else if (executor === "antigravity") {
+				} else if (executor === "antigravity" && !acp) {
 					const { antigravityTranscript } = await import("./lane-telemetry");
 					path = antigravityTranscript(nativeId, env);
 				} else if (executor === "codex") path = codexTranscript(nativeId);
@@ -2040,7 +2011,11 @@ ${pending.marker}`,
 				telemetry.finalMessage =
 					"Native Claude transcript is unavailable; result needs reconciliation";
 			}
-			if (path && ["codex", "claude-code", "antigravity"].includes(executor!)) {
+			if (
+				!acp &&
+				path &&
+				["codex", "claude-code", "antigravity"].includes(executor!)
+			) {
 				const { parseLaneTranscript } = await import("./lane-telemetry");
 				const parsed = await parseLaneTranscript(
 					path,
@@ -2176,6 +2151,7 @@ ${pending.marker}`,
 		}
 		if (exitCode !== 0 || signal) break;
 	}
+	await acp?.close();
 	if (streamFailureMessage && (streamError || exitCode !== 0))
 		telemetry.finalMessage = streamFailureMessage;
 	else if (exitCode !== 0 && devinStderr)
@@ -2245,14 +2221,7 @@ ${pending.marker}`,
 		);
 		return exitCode || 1;
 	}
-	if (devin && !options.has("--transcript")) {
-		rmSync(receipt, { force: true });
-		if (stepLogPath) rmSync(stepLogPath, { force: true });
-		rmSync(join(dir, "devin"), { recursive: true, force: true });
-		rmSync(join(dir, "gitconfig"), { force: true });
-		rmSync(join(dir, "tedix-agent"), { recursive: true, force: true });
-		process.stderr.write(`Devin transcript retained at ${devinTranscript}\n`);
-	} else rmSync(dir, { recursive: true, force: true });
+	rmSync(dir, { recursive: true, force: true });
 	return exitCode;
 }
 

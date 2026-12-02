@@ -45,6 +45,7 @@ export type AgentEvent =
 	| { type: "turn_started"; marker: string; turnId: string }
 	| { type: "message"; turnId: string; role: string; text: string }
 	| { type: "item"; turnId: string; id: string; text: string }
+	| { type: "subagent"; turnId: string; id: string; status: "open" | "closed" }
 	| {
 			type: "tool";
 			turnId: string;
@@ -58,7 +59,13 @@ export type AgentEvent =
 			id: string;
 			status: "pending" | "resolved";
 	  }
-	| { type: "usage"; turnId: string; inputTokens: number; outputTokens: number }
+	| {
+			type: "usage";
+			turnId: string;
+			inputTokens: number;
+			outputTokens: number;
+			cachedInputTokens?: number;
+	  }
 	| {
 			type: "turn_terminal";
 			turnId: string;
