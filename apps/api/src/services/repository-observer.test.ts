@@ -326,3 +326,23 @@ it("follows recorded pushes past one page and releases every stored SHA of a com
 		recoveryDeps.aliases.clear();
 	}
 });
+
+it("prefers the deployed commit's exact head push on an older page over a newer push that carries it", async () => {
+	const sha = (n: number) => n.toString(16).padStart(40, "0");
+	const deployed = sha(2);
+	recoveryDeps.deployBlocks.mockResolvedValueOnce([sha(1)]);
+	servePushes([
+		{ sha: sha(1), beforeSha: null, commitShas: [sha(1)] },
+		{ sha: deployed, beforeSha: sha(1), commitShas: [deployed] },
+		...Array.from({ length: 100 }, (_, n) => ({
+			sha: sha(0x1000 + n),
+			beforeSha: n ? sha(0x1000 + n - 1) : deployed,
+			commitShas: [sha(0x1000 + n)],
+		})),
+		// Newest: a rewrite whose carried alias canonicalizes to the deployed
+		// commit, recorded without a parent.
+		{ sha: sha(0x2000), beforeSha: null, commitShas: [sha(0x2000), deployed] },
+	]);
+	const { released } = await shipGreenWithRefusedCompare(deployed);
+	expect(released).toEqual([sha(1)]);
+});
