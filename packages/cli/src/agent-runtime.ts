@@ -4,6 +4,7 @@ import type {
 	AgentAdapter,
 	AgentEvent,
 	AgentOpenSession,
+	AgentProbe,
 	AgentSession,
 	AgentSessionSnapshot,
 	AgentTurn,
@@ -45,15 +46,15 @@ export class AgentEvents implements AsyncIterable<AgentEvent> {
 	}
 }
 
-export class AgentRuntime {
+export class AgentRuntime<Probe extends AgentProbe = AgentProbe> {
 	private pendingTurns = new WeakMap<AgentSession, string>();
 	private sessionState = new WeakMap<AgentSession, { active: boolean }>();
 	private cachedProbe?: {
 		at: number;
-		value: ReturnType<AgentAdapter["probe"]>;
+		value: Promise<Probe>;
 	};
 	constructor(
-		private adapter: AgentAdapter,
+		private adapter: Omit<AgentAdapter, "probe"> & { probe(): Promise<Probe> },
 		private options: {
 			probeTtlMs?: number;
 			wait?: (ms: number) => Promise<void>;
@@ -115,6 +116,16 @@ export class AgentRuntime {
 		const session = await this.read(() =>
 			this.adapter.openSession({ ...options, setupId }),
 		);
+		return this.manage(session);
+	}
+
+	async attachSession(sessionId: string) {
+		const attach = this.adapter.attachSession?.bind(this.adapter);
+		if (!attach) throw new Error("Agent cannot attach to an external session");
+		return this.manage(await this.read(() => attach(sessionId)));
+	}
+
+	private manage(session: AgentSession) {
 		const state = { active: false };
 		const managed: AgentSession = {
 			events: (async function* () {
@@ -124,6 +135,8 @@ export class AgentRuntime {
 					yield event;
 				}
 			})(),
+			identity: session.identity,
+			...(session.isIdle && { isIdle: session.isIdle.bind(session) }),
 			startTurn: session.startTurn.bind(session),
 			...(session.steer && { steer: session.steer.bind(session) }),
 			...(session.confirmStallSafe && {
@@ -150,7 +163,10 @@ export class AgentRuntime {
 			this.pendingTurns.get(session) === turn.marker
 		) {
 			const delivery = await this.read(() => session.recover(turn.marker));
-			if (delivery === "delivered") return;
+			if (delivery === "delivered") {
+				await checkpoint(session.snapshot());
+				return;
+			}
 			throw new Error(
 				"Agent delivery is unconfirmed; the brief was not sent again",
 			);

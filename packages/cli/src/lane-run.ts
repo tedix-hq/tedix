@@ -9,8 +9,6 @@ import {
 	executionSettings,
 	laneLimitsSchema,
 	type LaneLimits,
-	parseThreadHostModel,
-	threadHostOptionsSchema,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { executionFlags } from "./lane-execution-settings";
 import { spawn } from "node:child_process";
@@ -44,7 +42,7 @@ import {
 } from "./lane-agent";
 import type { DevinWorkBridge } from "./devin-work-bridge";
 import { AcpLaneSession, type AcpLaneState } from "./acp-lane-session";
-import { AgentStallMonitor } from "./agent-runtime";
+import { AgentRuntime, AgentStallMonitor } from "./agent-runtime";
 import { kernelProcessTable } from "./process-facts";
 import { acpAgents } from "./acp-agents";
 import { antigravityCommand } from "./antigravity-config";
@@ -54,11 +52,12 @@ import { openCodeLaneEnv } from "./opencode-lane-env";
 import { recordExecutorUsageSignal } from "./lane-budget";
 import { laneLimitReason, type LaneLimitState } from "./lane-limits";
 import { laneTranscriptReader, type LaneObservation } from "./lane-telemetry";
+import { hostedAgentAdapters } from "./thread-host";
 import {
-	loadThreadHost,
-	ThreadHostTurnUnconfirmedError,
-	type ThreadHostTurnReceipt,
-} from "./thread-host";
+	runSessionTurn,
+	type LaneSessionDelivery,
+	type ManagedLaneSession,
+} from "./lane-session";
 import { laneTurnOutput } from "./lane-output";
 import { laneAgentSteps, stepText, type LaneStep } from "./lane-steps";
 import { transientReadFailure } from "./read-retry";
@@ -277,12 +276,8 @@ async function runLaneProcessWithReporter(
 		devinWorkBridge?: DevinWorkBridge;
 		acp?: AcpLaneState;
 		bindAcpSession?: (id: string) => void;
-		threadHost?: {
-			pending?: ThreadHostTurnReceipt;
-			beforeSend: () => Promise<void>;
-			saveTurn: (turn: ThreadHostTurnReceipt) => void;
-			onTurnStarted: () => void;
-			shouldStop: () => boolean;
+		managedSession?: LaneSessionDelivery & {
+			open: () => Promise<ManagedLaneSession>;
 		};
 		/** Renews an admitted Devin lane's own Tedix credential outside its sandbox. */
 		writeLaneAgentCredential?: (input: {
@@ -414,40 +409,50 @@ async function runLaneProcessWithReporter(
 		throw new Error(
 			"Configured tools require their own admitted dispatcher session",
 		);
-	if (executor === "thread-host") {
+	const adapter = hostedAgentAdapters.get(executor);
+	if (adapter) {
+		const projectId = options.get("--project");
+		const briefPath = options.get("--brief");
+		const workItemId = options.get("--work-item");
 		if (
 			args[0] !== "run" ||
 			command.length ||
-			!options.has("--brief") ||
-			!options.has("--project") ||
+			!briefPath ||
+			!projectId ||
 			options.has("--reasoning") ||
 			options.has("--permission")
 		)
 			throw new Error(laneRunUsage);
 		if (
-			options.has("--work-item") &&
-			(!deps.admitted || !deps.threadHost || !deps.sessionKey)
+			workItemId &&
+			(!deps.admitted || !deps.managedSession || !deps.sessionKey)
 		)
 			throw new Error(
-				"Use a thread host dispatcher to run accepted Work under its own admitted Attempt",
+				"Use a dispatcher to run accepted Work under its own admitted Attempt",
 			);
-		const model = options.get("--model");
-		const modelOptions = threadHostOptionsSchema.parse(
-			JSON.parse(options.get("--model-options") ?? "{}"),
-		);
-		const selected = parseThreadHostModel(model);
-		const host = await loadThreadHost();
-		const brief = readFileSync(options.get("--brief")!, "utf8");
+		const brief = readFileSync(briefPath, "utf8");
+		const managed =
+			(await deps.managedSession?.open()) ??
+			(await (async () => {
+				const runtime = new AgentRuntime(await adapter.load());
+				const session = await runtime.openSession({
+					cwd: deps.cwd ?? process.cwd(),
+					model: options.get("--model"),
+					settings: adapter.parseSettings(
+						JSON.parse(options.get("--model-options") ?? "{}"),
+					),
+					title: deps.label ?? "Local thread",
+				});
+				return { runtime, session };
+			})());
+		const { session } = managed;
+		const { sessionId } = session.snapshot();
+		const identity = session.identity;
 		const startedAt = new Date().toISOString();
-		let threadId: string;
-		let runId: string;
-		let result;
-		let observation: Promise<unknown> | undefined;
-		const workItemId = options.get("--work-item");
-		const sessionTelemetry: LaneObservation = {
-			executor: "thread-host",
-			model: selected.model,
-			provider: selected.provider,
+		const observed: LaneObservation = {
+			executor,
+			model: identity?.model ?? null,
+			provider: identity?.provider ?? null,
 			reasoningEffort: null,
 			brief: "",
 			startedAt,
@@ -462,234 +467,57 @@ async function runLaneProcessWithReporter(
 			corrections: [],
 			source: "wrapper",
 		};
-		const reportSession = (
+		const report = (
 			state: "working" | "done" | "error",
 			telemetry: LaneObservation,
-			summary = "",
 		) =>
 			sendReport(
 				ReportWorkAgentSessionStatusInputSchema.parse({
-					harness: "thread-host",
-					sessionKey: threadId,
-					projectId: options.get("--project"),
-					...(workItemId ? { workItemId } : {}),
+					harness: executor,
+					sessionKey: sessionId,
+					projectId,
+					workItemId,
 					state,
 					label: deps.label ?? "Local thread",
-					summary,
+					summary: activityOutcomeText(telemetry.finalMessage)
+						.replace(/\s+/g, " ")
+						.slice(0, 200),
 					telemetry,
 				}),
 				scope,
 			).catch((error) =>
-				process.stderr.write(
-					`Thread host observation failed: ${String(error)}\n`,
-				),
+				process.stderr.write(`Agent observation failed: ${String(error)}\n`),
 			);
-		if (!deps.threadHost) {
-			const started = await host.start(
-				deps.cwd ?? process.cwd(),
-				model!,
-				modelOptions,
-				brief,
-			);
-			threadId = started.threadId;
-			runId = started.runId;
-			if (started.link) console.log(started.link);
-			result = await host.watch(threadId, runId);
-			if (result.exit === 2) {
-				console.log(result.message);
-				return result.exit;
-			}
-			console.log(result.message);
-		} else {
-			threadId = deps.sessionKey!;
-			let pending = deps.threadHost.pending;
-			const limits = laneLimitsSchema.parse(deps.limits ?? {});
-			const limitState = deps.limitState ?? {
-				startedAt: Date.now(),
-				turns: 0,
-				tokens: 0,
-			};
-			const baseTurns = limitState.turns;
-			const baseTokens = limitState.tokens;
-			const turnLimit = !pending && laneLimitReason(limits, limitState);
-			if (turnLimit) {
-				deps.onLimitState?.({ ...limitState, reason: turnLimit });
-				return 1;
-			}
-			try {
-				if (pending) runId = await host.recover(threadId, pending);
-				else {
-					await deps.threadHost.beforeSend();
-					if (deps.canStart?.() === false) return 1;
-					const state = await host.state(threadId);
-					if (!state.idle)
-						throw new Error("Thread host thread already has an active turn");
-					if (deps.canStart?.() === false) return 1;
-					pending = { marker: `[Tedix turn ${randomUUID()}]` };
-					deps.threadHost.saveTurn(pending);
-					runId = await host.send(
-						threadId,
-						`${brief}
-
-${pending.marker}`,
-					);
-				}
-				deps.threadHost.saveTurn({ ...pending, runId });
-				deps.threadHost.onTurnStarted();
-				if (workItemId)
-					observation = reportSession("working", sessionTelemetry);
-				let interrupt: Promise<void> | undefined;
-				const requestStop = () => {
-					interrupt ??= host.interrupt(threadId, runId);
-					void interrupt.catch(() => {});
-					return interrupt;
-				};
-				let stopAt: number | undefined;
-				let stalled = false;
-				let liveness: { progress: string; busy: boolean } | undefined;
-				let lastStateRead = 0;
-				const reportStall = (state: NativeProviderActivity["state"]) =>
-					deps.onNativeActivity?.({
-						state,
-						observedAt: new Date().toISOString(),
-					});
-				const stall = new AgentStallMonitor({
-					warnAfterMs: deps.providerStallMs,
-					busy: () =>
-						!liveness ||
-						liveness.busy ||
-						stopAt !== undefined ||
-						Date.now() - lastStateRead > 120_000,
-					confirm: async () =>
-						!!liveness &&
-						(await host.confirmStallSafe?.(
-							threadId,
-							runId,
-							liveness.progress,
-						)) === true,
-					onWarning: () => reportStall("provider_stall_warning"),
-					onProgress: () => reportStall("provider_progress"),
-					onStall: () => {
-						stalled = true;
-						stopAt = Date.now();
-						reportStall("provider_stall_stopped");
-						void requestStop();
-					},
-				});
-				const inspect = (observed?: {
-					turns?: number;
-					usage?: LaneObservation["usage"];
-					active?: boolean;
-				}) => {
-					deps.onAgentEvent?.(Date.now());
-					if (observed) {
-						limitState.tokens =
-							baseTokens +
-							(observed.usage
-								? observed.usage.input + observed.usage.output
-								: 0);
-						if (observed.active !== false && observed.turns !== undefined)
-							limitState.turns = baseTurns + observed.turns;
-					}
-					const reason = laneLimitReason(
-						{
-							timeoutSec: limits.timeoutSec,
-							maxCostUsd: limits.maxCostUsd,
-							usdPerMillionTokens: limits.usdPerMillionTokens,
-							...(observed?.active !== false
-								? { maxTurns: limits.maxTurns }
-								: {}),
-						},
-						limitState,
-					);
-					if (reason) {
-						limitState.reason = reason;
-						deps.onLimitState?.({ ...limitState, reason });
-					}
-					if (reason || stalled || deps.threadHost?.shouldStop()) {
-						stopAt ??= Date.now();
-						void requestStop();
-						if (Date.now() - stopAt > 30_000)
-							throw new Error("Thread host run stop could not be confirmed");
-					}
-				};
-				inspect();
-				stall.start();
-				result = await host
-					.watch(threadId, runId, (state) => {
-						if (
-							state.provider !== selected.provider ||
-							state.model !== selected.model
-						)
-							throw new Error(
-								"Thread host thread model changed during this Attempt",
-							);
-						if (state.liveness?.progress !== liveness?.progress)
-							stall.progress();
-						liveness = state.liveness;
-						lastStateRead = Date.now();
-						inspect({ turns: state.turns, usage: state.usage });
-					})
-					.finally(() => stall.close());
-				if (stalled && result.exit !== 0)
-					result = {
-						...result,
-						message: `The dispatcher stopped the turn after a stall warning. ${result.message}`,
-					};
-				const completedTurns =
-					baseTurns + Math.max(result.exit === 0 ? 1 : 0, result.turns ?? 0);
-				const completedTokens =
-					baseTokens +
-					(result.usage ? result.usage.input + result.usage.output : 0);
-				limitState.turns = completedTurns;
-				limitState.tokens = completedTokens;
-				const postReason =
-					limitState.reason ??
-					laneLimitReason(
-						{
-							timeoutSec: limits.timeoutSec,
-							maxCostUsd: limits.maxCostUsd,
-							usdPerMillionTokens: limits.usdPerMillionTokens,
-						},
-						limitState,
-					);
-				if (postReason) {
-					limitState.reason = postReason;
-					deps.onLimitState?.({ ...limitState, reason: postReason });
-					result = { ...result, exit: 1, message: postReason };
-				} else if (result.exit === 0) {
-					deps.onLimitState?.({ ...limitState });
-				}
-				if (result.exit === 2) {
-					await requestStop();
-					await host.watch(threadId, runId, undefined, Date.now() + 30_000);
-				}
-			} catch (error) {
-				if (!pending) throw error;
-				throw new ThreadHostTurnUnconfirmedError(String(error));
-			}
-		}
+		let observation: Promise<unknown> | undefined;
+		if (!workItemId && identity?.link) console.log(identity.link);
+		const result = await runSessionTurn(
+			managed,
+			brief,
+			{
+				...deps.managedSession,
+				onTurnStarted() {
+					deps.managedSession?.onTurnStarted?.();
+					if (workItemId) observation = report("working", observed);
+				},
+			},
+			deps,
+		);
+		if (!workItemId) console.log(result.message);
 		const finishedAt = new Date().toISOString();
 		const telemetry: LaneObservation = {
-			...sessionTelemetry,
+			...observed,
 			brief: brief.slice(0, 24000),
 			heartbeatAt: finishedAt,
 			finishedAt,
 			outcome: result.exit === 0 ? "succeeded" : "failed",
 			tools: result.tools ?? {},
 			usage: result.usage ?? null,
-			...(result.usageSamples?.length
-				? { usageSamples: result.usageSamples }
-				: {}),
+			...(result.usageSamples?.length && { usageSamples: result.usageSamples }),
 			finalMessage: result.message.slice(-24000),
 		};
 		deps.onTelemetry?.(telemetry);
 		await observation;
-		await reportSession(
-			result.exit === 0 ? "done" : "error",
-			telemetry,
-			activityOutcomeText(result.message).replace(/\s+/g, " ").slice(0, 200),
-		);
+		await report(result.exit === 0 ? "done" : "error", telemetry);
 		return result.exit;
 	}
 	const settings = configured

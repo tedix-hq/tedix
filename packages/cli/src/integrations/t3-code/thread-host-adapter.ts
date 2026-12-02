@@ -14,6 +14,7 @@ import { AgentEvents } from "../../agent-runtime";
 import { agentFailure } from "../../agent-failure";
 import type {
 	AgentSession,
+	AgentTurnTelemetry,
 	AgentSessionSnapshot,
 	AgentOpenSession,
 } from "../../agent-adapter";
@@ -21,7 +22,6 @@ import { laneCommand } from "../../lane-command";
 import { T3Connection, T3Unavailable } from "./t3-connection";
 import {
 	type ThreadHostAdapter,
-	type ThreadHostTelemetrySnapshot,
 	type ThreadHostTurnReceipt,
 } from "../../thread-host";
 
@@ -53,7 +53,7 @@ const runIdSchema = z
 	.regex(/^(?:[\w:-]|%[\da-fA-F]{2})+$/)
 	.max(200);
 
-type Options = Parameters<ThreadHostAdapter["start"]>[2];
+type Options = z.infer<typeof threadHostOptionsSchema>;
 
 function t3Selection(value: string | undefined, options?: Options) {
 	const { provider, model } = parseThreadHostModel(value);
@@ -538,8 +538,7 @@ async function readT3Thread(threadId: string, messages?: number) {
 }
 
 /** Allocate an idle thread. The CLI's thread start immediately prompts the model. */
-export async function createT3LaneThread(
-	source: string,
+async function createT3LaneThread(
 	worktree: string,
 	model: string | undefined,
 	options: Options | undefined,
@@ -573,7 +572,7 @@ export async function createT3LaneThread(
 			"git",
 			["worktree", "list", "--porcelain", "-z"],
 			{
-				cwd: source,
+				cwd: worktree,
 				env: laneChildEnv(),
 				timeout: requestTimeout,
 			},
@@ -640,51 +639,10 @@ export async function createT3LaneThread(
 			},
 			"write",
 		);
-	return {
-		thread: { id: threadId, cliVersion: compatibility },
-		model: thread.model,
-		modelProvider: thread.providerInstanceId,
-	};
+	return thread;
 }
 
-export async function startT3LaneThread(
-	cwd: string,
-	model: string,
-	options: Options,
-	brief: string,
-) {
-	await t3Endpoint();
-	const selected = t3Selection(model, options);
-	return z
-		.object({ threadId: id, runId: runIdSchema, link: z.string().optional() })
-		.parse(
-			JSON.parse(
-				await t3Cli(
-					[
-						"thread",
-						"start",
-						"--json",
-						"--worktree",
-						"HEAD",
-						"--provider",
-						selected.instanceId,
-						"--model",
-						selected.model,
-						...Object.entries(options).flatMap(([key, value]) => [
-							"--option",
-							`${key}=${value}`,
-						]),
-						cwd,
-						"-",
-					],
-					cwd,
-					brief,
-				),
-			),
-		);
-}
-
-export async function sendT3Turn(threadId: string, brief: string) {
+async function sendT3Turn(threadId: string, brief: string) {
 	return z
 		.object({ runId: runIdSchema })
 		.parse(
@@ -698,7 +656,7 @@ export async function sendT3Turn(threadId: string, brief: string) {
 		).runId;
 }
 
-export async function interruptT3Turn(threadId: string, runId: string) {
+async function interruptT3Turn(threadId: string, runId: string) {
 	const endpoint = await t3Endpoint();
 	await t3Rpc(
 		endpoint,
@@ -717,7 +675,7 @@ export async function interruptT3Turn(threadId: string, runId: string) {
 export function extractT3RunTelemetry(
 	state: T3ThreadState,
 	runId: string,
-): ThreadHostTelemetrySnapshot {
+): AgentTurnTelemetry {
 	const attemptIds = new Set(
 		(state.attempts ?? [])
 			.filter((attempt) => attempt.runId === runId)
@@ -725,7 +683,7 @@ export function extractT3RunTelemetry(
 	);
 	const encodedRunPrefix = `run-attempt:run:${encodeURIComponent(runId)}:`;
 	const seenTurnIds = new Set<string>();
-	const samples: NonNullable<ThreadHostTelemetrySnapshot["usageSamples"]> = [];
+	const samples: NonNullable<AgentTurnTelemetry["usageSamples"]> = [];
 	let totalInput = 0;
 	let totalCached = 0;
 	let totalOutput = 0;
@@ -861,13 +819,11 @@ const watches = new Set<() => void>();
 let watchTimer: ReturnType<typeof setInterval> | undefined;
 
 /** All native threads share one refresh clock; each read finishes before another starts. */
-export function watchT3Turn(
+function watchT3Turn(
 	threadId: string,
 	runId: string,
-	onRead?: (state: T3ThreadState) => void,
-	allowWaiting = true,
-	deadline = Infinity,
-	signal?: AbortSignal,
+	onRead: (state: T3ThreadState) => void,
+	signal: AbortSignal,
 ) {
 	return new Promise<NonNullable<ReturnType<typeof t3TurnResult>>>(
 		(resolve, reject) => {
@@ -886,7 +842,7 @@ export function watchT3Turn(
 			const stop = () => {
 				if (stopped) return;
 				stopped = true;
-				signal?.removeEventListener("abort", abort);
+				signal.removeEventListener("abort", abort);
 				release();
 				watches.delete(read);
 				if (watches.size === 0) {
@@ -905,18 +861,12 @@ export function watchT3Turn(
 				if (
 					shell &&
 					Date.now() < nextFullReadAt &&
-					Date.now() < deadline &&
 					shell.latestRunId === runId &&
 					shell.activeRunId === runId &&
 					activeStatuses.has(shell.status) &&
 					!shell.pendingRuntimeRequest
 				) {
 					lastAnswer = Date.now();
-					return;
-				}
-				if (Date.now() >= deadline) {
-					stop();
-					reject(new Error("T3 run stop could not be confirmed"));
 					return;
 				}
 				reading = true;
@@ -926,9 +876,9 @@ export function watchT3Turn(
 						lastAnswer = Date.now();
 						backoff = readInterval;
 						nextFullReadAt = Date.now() + fullReadInterval;
-						onRead?.(state);
+						onRead(state);
 						const result = t3TurnResult(state, runId);
-						if (result && (allowWaiting || result.exit !== 2)) {
+						if (result && result.exit !== 2) {
 							stop();
 							resolve(result);
 						}
@@ -954,11 +904,11 @@ export function watchT3Turn(
 						reading = false;
 					});
 			};
-			if (signal?.aborted) {
+			if (signal.aborted) {
 				abort();
 				return;
 			}
-			signal?.addEventListener("abort", abort, { once: true });
+			signal.addEventListener("abort", abort, { once: true });
 			watches.add(read);
 			watchTimer ??= setInterval(() => {
 				for (const watch of watches) watch();
@@ -968,10 +918,7 @@ export function watchT3Turn(
 	);
 }
 
-export async function recoverT3Run(
-	threadId: string,
-	pending: ThreadHostTurnReceipt,
-) {
+async function recoverT3Run(threadId: string, pending: ThreadHostTurnReceipt) {
 	if (pending.runId) return pending.runId;
 	const state = await readT3Thread(threadId, 12);
 	const matches = state.messages.filter(
@@ -1133,85 +1080,72 @@ const adapter: ThreadHostAdapter = {
 			})),
 		};
 	},
-	prepare: createT3LaneThread,
-	start: startT3LaneThread,
-	async state(threadId) {
-		const { thread } = await readT3Thread(threadId, 0);
-		return {
-			activeRunId: thread.activeRunId,
-			latestRunId: thread.latestRunId,
-			idle:
-				!thread.activeRunId &&
-				[
-					"idle",
-					"completed",
-					"interrupted",
-					"failed",
-					"cancelled",
-					"rolled_back",
-				].includes(thread.status),
-		};
-	},
-	send: sendT3Turn,
-	recover: recoverT3Run,
-	interrupt: interruptT3Turn,
-	async confirmStallSafe(threadId, runId, progress) {
-		const state = await showT3Thread(threadId);
-		const observed = t3Liveness(state, runId);
-		return !observed.busy && observed.progress === progress;
-	},
-	watch(threadId, runId, onRead, stopDeadline) {
-		let lastTelemetry: ThreadHostTelemetrySnapshot | undefined;
-		return watchT3Turn(
-			threadId,
-			runId,
-			(state) => {
-				lastTelemetry = extractT3RunTelemetry(state, runId);
-				onRead?.({
-					provider: state.thread.providerInstanceId,
-					model: state.thread.model,
-					liveness: t3Liveness(state, runId),
-					...lastTelemetry,
-				});
-			},
-			stopDeadline === undefined,
-			stopDeadline,
-		).then((result) => ({ ...result, ...lastTelemetry }));
+	async attachSession(sessionId) {
+		const { thread } = await readT3Thread(sessionId, 0);
+		return t3Session(thread, {
+			version: 1,
+			sessionId,
+			cwd: thread.worktreePath ?? process.cwd(),
+			model: `${thread.providerInstanceId}/${thread.model}`,
+			settings: {},
+		});
 	},
 };
+
+function t3Idle(thread: T3ThreadState["thread"]) {
+	return (
+		!thread.activeRunId &&
+		[
+			"idle",
+			"completed",
+			"interrupted",
+			"failed",
+			"cancelled",
+			"rolled_back",
+		].includes(thread.status)
+	);
+}
 
 export default adapter;
 
 async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
 	const settings = threadHostOptionsSchema.parse(options.settings);
-	const prepared = await createT3LaneThread(
-		options.cwd,
+	const thread = await createT3LaneThread(
 		options.cwd,
 		options.model,
 		settings,
-		"Agent session",
+		options.title ?? "Agent session",
 		options.resume?.sessionId,
 		options.setupId,
 	);
-	const snapshot: AgentSessionSnapshot = {
+	return t3Session(thread, {
 		version: 1,
-		sessionId: prepared.thread.id,
+		sessionId: thread.threadId,
 		cwd: options.cwd,
 		model: options.model,
 		settings,
 		...(options.resume?.pending && { pending: { ...options.resume.pending } }),
-	};
+	});
+}
+
+function t3Session(
+	thread: T3ThreadState["thread"],
+	snapshot: AgentSessionSnapshot,
+): AgentSession {
 	const events = new AgentEvents();
 	const controller = new AbortController();
 	let busy = false;
 	let watching: string | undefined;
 	let watchDone: Promise<void> | undefined;
 	let requestPending = false;
+	let liveness: ReturnType<typeof t3Liveness> | undefined;
 	const seen = new Set<string>();
 	events.push({ type: "session_status", status: "ready" });
 	const observe = (turnId: string, marker: string) => {
 		if (watching === turnId) return;
 		watching = turnId;
+		liveness = undefined;
+		requestPending = false;
 		busy = true;
 		events.push({ type: "turn_started", turnId, marker });
 		let terminal: T3ThreadState["thread"]["status"] | undefined;
@@ -1219,7 +1153,21 @@ async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
 			snapshot.sessionId,
 			turnId,
 			(state) => {
+				if (
+					state.thread.providerInstanceId !== thread.providerInstanceId ||
+					state.thread.model !== thread.model
+				)
+					throw new Error(
+						"Thread host thread model changed during this Attempt",
+					);
 				terminal = state.thread.status;
+				liveness = t3Liveness(state, turnId);
+				events.push({
+					type: "turn_snapshot",
+					turnId,
+					telemetry: extractT3RunTelemetry(state, turnId),
+					liveness,
+				});
 				const pending = state.thread.pendingRequestCount > 0;
 				events.push({
 					type: "session_status",
@@ -1248,17 +1196,22 @@ async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
 					});
 				}
 			},
-			false,
-			Infinity,
 			controller.signal,
 		)
 			.then((result) => {
 				if (controller.signal.aborted) return;
 				if (terminal === "interrupted" || terminal === "cancelled")
 					events.push({ type: "turn_terminal", turnId, status: "interrupted" });
-				else if (result.exit === 0)
+				else if (result.exit === 0) {
+					events.push({
+						type: "message",
+						turnId,
+						role: "assistant",
+						text: result.message,
+						phase: "final",
+					});
 					events.push({ type: "turn_terminal", turnId, status: "completed" });
-				else
+				} else
 					events.push({
 						type: "turn_terminal",
 						turnId,
@@ -1269,10 +1222,9 @@ async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
 			.catch((error) => {
 				if (!controller.signal.aborted)
 					events.push({
-						type: "turn_terminal",
+						type: "turn_observation_lost",
 						turnId,
-						status: "failed",
-						failure: agentFailure(error, "turn"),
+						message: String(error),
 					});
 			})
 			.finally(() => {
@@ -1281,15 +1233,15 @@ async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
 					events.push({ type: "session_status", status: "ready" });
 			});
 	};
-	const recover: AgentSession["recover"] = async (marker) => {
+	const recover: AgentSession["recover"] = async (marker, knownTurnId) => {
 		if (controller.signal.aborted) throw new Error("Agent session is closed");
 		const receipt =
 			snapshot.pending?.marker === marker ? snapshot.pending : { marker };
 		let turnId: string;
 		try {
-			turnId = await adapter.recover(snapshot.sessionId, {
+			turnId = await recoverT3Run(snapshot.sessionId, {
 				marker,
-				runId: receipt.turnId,
+				runId: receipt.turnId ?? knownTurnId,
 			});
 		} catch (error) {
 			if (error instanceof T3Unavailable) throw error;
@@ -1301,6 +1253,24 @@ async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
 	};
 	return {
 		events,
+		identity: {
+			provider: thread.providerInstanceId,
+			model: thread.model,
+			version: compatibility,
+			link: thread.link,
+		},
+		async isIdle() {
+			return t3Idle((await readT3Thread(snapshot.sessionId, 0)).thread);
+		},
+		async confirmStallSafe() {
+			if (!watching || !liveness || liveness.busy) return false;
+			const { progress } = liveness;
+			const latest = t3Liveness(
+				await showT3Thread(snapshot.sessionId),
+				watching,
+			);
+			return !latest.busy && latest.progress === progress;
+		},
 		async startTurn({ text, marker }) {
 			if (controller.signal.aborted) throw new Error("Agent session is closed");
 			if (!marker.trim()) throw new Error("A turn needs a delivery marker");
@@ -1313,10 +1283,10 @@ async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
 				throw new Error("Agent does not support steering an active turn");
 			busy = true;
 			try {
-				if ((await adapter.state(snapshot.sessionId)).activeRunId)
+				if (!t3Idle((await readT3Thread(snapshot.sessionId, 0)).thread))
 					throw new Error("Agent does not support steering an active turn");
 				snapshot.pending = { marker };
-				const turnId = await adapter.send(
+				const turnId = await sendT3Turn(
 					snapshot.sessionId,
 					`${text}\n\n${marker}`,
 				);
@@ -1330,7 +1300,10 @@ async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
 		async interrupt() {
 			const turnId = snapshot.pending?.turnId;
 			if (!turnId) throw new Error("No confirmed turn to interrupt");
-			await adapter.interrupt(snapshot.sessionId, turnId);
+			const { activeRunId } = (await readT3Thread(snapshot.sessionId, 0))
+				.thread;
+			if (activeRunId === turnId)
+				await interruptT3Turn(snapshot.sessionId, turnId);
 		},
 		recover,
 		snapshot: () => structuredClone(snapshot),

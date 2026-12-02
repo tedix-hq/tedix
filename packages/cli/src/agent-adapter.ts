@@ -1,3 +1,5 @@
+import type { LaneObservation } from "./lane-telemetry";
+
 export interface AgentCapabilities {
 	resume: "none" | "reload" | "native";
 	interrupt: boolean;
@@ -37,11 +39,25 @@ export interface AgentFailure {
 	message: string;
 }
 
+export interface AgentTurnTelemetry {
+	usage: LaneObservation["usage"];
+	usageSamples?: NonNullable<LaneObservation["usageSamples"]>;
+	tools: Record<string, number>;
+	turns: number;
+}
+
 export type AgentEvent =
 	| {
 			type: "session_status";
 			status: "ready" | "running" | "waiting" | "closed";
 	  }
+	| {
+			type: "turn_snapshot";
+			turnId: string;
+			telemetry: AgentTurnTelemetry;
+			liveness: { progress: string; busy: boolean };
+	  }
+	| { type: "turn_observation_lost"; turnId: string; message: string }
 	| { type: "turn_started"; marker: string; turnId: string }
 	| {
 			type: "message";
@@ -99,6 +115,7 @@ export interface AgentSessionSnapshot {
 export interface AgentOpenSession {
 	/** Stable across retries of one setup operation. */
 	setupId?: string;
+	title?: string;
 	cwd: string;
 	model?: string;
 	settings: Record<string, string | boolean>;
@@ -114,6 +131,13 @@ export interface AgentTurn {
 export interface AgentSession {
 	/** One consumer. Closing detaches observation; it does not cancel provider work. */
 	events: AsyncIterable<AgentEvent>;
+	identity?: {
+		provider: string;
+		model: string;
+		version: string;
+		link?: string;
+	};
+	isIdle?(): Promise<boolean>;
 	startTurn(turn: AgentTurn): Promise<void>;
 	steer?(turn: AgentTurn): Promise<boolean>;
 	interrupt?(): Promise<void>;
@@ -133,4 +157,6 @@ export interface AgentAdapter {
 	probe(): Promise<AgentProbe>;
 	/** Setup must be idempotent for a supplied setupId or resume.sessionId. Never sends a turn. */
 	openSession(options: AgentOpenSession): Promise<AgentSession>;
+	/** Observe an existing external session without changing its launch settings. */
+	attachSession?(sessionId: string): Promise<AgentSession>;
 }

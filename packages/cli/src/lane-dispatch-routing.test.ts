@@ -10,6 +10,7 @@ import {
 	ChooseWorkToolResultSchema,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { runLaneProcess } from "./lane-run";
+import { machineAdmission } from "./lane-machine-admission";
 import { runLaneRouting } from "./lane-routing-command";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import {
@@ -124,6 +125,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			(overrides.executor ? join(dir, overrides.executor) : dir);
 		mkdirSync(directory, { recursive: true });
 		return new LaneDispatcher(config, directory, {
+			machineAdmission: machineAdmission({
+				directory: join(dir, "machine-admission"),
+				configRoot: dir,
+				memory: () => ({ availableBytes: 64 * 1024 ** 3, pressure: "normal" }),
+			}),
 			runners: () => duties,
 			createHeartbeat: () => async () => ({
 				expiresAt: new Date(Date.now() + 300_000).toISOString(),
@@ -159,7 +165,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					{ id: "example", available: true, headroom: () => undefined },
 				],
 			}),
-			threadHostPrepare: async (_source, _repo, model) => {
+			prepareHostedSession: async (_executor, { model }) => {
 				control.events.push("native-thread-host");
 				return {
 					thread: {
@@ -168,6 +174,9 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					},
 					model: model!.split("/")[1]!,
 					modelProvider: "example",
+					openSession: async () => {
+						throw new Error("Launch is stubbed by this routing test");
+					},
 				};
 			},
 			thread: async (_repo, executor, model, resume, _env, settings) => {

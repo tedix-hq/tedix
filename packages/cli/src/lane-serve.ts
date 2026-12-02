@@ -155,9 +155,9 @@ import {
 	type RoutingPolicy,
 } from "./lane-routing";
 import {
+	hostedAgentAdapters,
 	loadThreadHost,
-	ThreadHostTurnUnconfirmedError,
-	type ThreadHostOperations,
+	type ThreadHostStatus,
 	type ThreadHostTurnReceipt,
 } from "./thread-host";
 import { writeLaneExternalAgentCredential } from "./external-agent";
@@ -178,7 +178,12 @@ import {
 	routingImportance,
 } from "@tedix/api-contract/utils/routing-score";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
-import type { AgentSessionSnapshot } from "./agent-adapter";
+import type { AgentOpenSession, AgentSessionSnapshot } from "./agent-adapter";
+import { AgentRuntime } from "./agent-runtime";
+import {
+	AgentTurnUnconfirmedError,
+	type ManagedLaneSession,
+} from "./lane-session";
 import {
 	laneAgentExecutables,
 	prepareLaneAgent,
@@ -4048,8 +4053,16 @@ interface DispatcherDeps {
 		executor: LocalExecutor,
 	) => ExecutorAvailability | Promise<ExecutorAvailability>;
 	preflight?: Parameters<typeof cachedExecutorPreflight>[2];
-	threadHostProbe: ThreadHostOperations["probe"];
-	threadHostPrepare: ThreadHostOperations["prepare"];
+	threadHostProbe: () => Promise<ThreadHostStatus>;
+	prepareHostedSession: (
+		executor: LocalExecutor,
+		options: AgentOpenSession,
+	) => Promise<{
+		thread: { id: string; cliVersion: string };
+		model: string;
+		modelProvider: string;
+		openSession: () => Promise<ManagedLaneSession>;
+	}>;
 	budgets: (
 		policy: RoutingPolicy,
 	) => ExecutorBudgets | Promise<ExecutorBudgets>;
@@ -4062,6 +4075,7 @@ interface DispatcherDeps {
 		settings?: LaneExecutionSettings,
 	) => Promise<{
 		agent?: LaneAgent;
+		openSession?: () => Promise<ManagedLaneSession>;
 		thread: { id: string; cliVersion: string; path?: string };
 		model: string;
 		modelProvider: string;
@@ -4136,9 +4150,29 @@ const defaultDeps: DispatcherDeps = {
 	confirmLogin: confirmStoredAccess,
 	gatewayCooldownUntil,
 	devinAvailability,
-	threadHostProbe: async () => (await loadThreadHost()).probe(),
-	threadHostPrepare: async (...args) =>
-		(await loadThreadHost()).prepare(...args),
+	threadHostProbe: async () => new AgentRuntime(await loadThreadHost()).probe(),
+	prepareHostedSession: async (executor, options) => {
+		const adapter = hostedAgentAdapters.get(executor);
+		if (!adapter) throw new Error(`No hosted agent adapter for ${executor}`);
+		const runtime = new AgentRuntime(await adapter.load());
+		const session = await runtime.openSession(options);
+		const snapshot = session.snapshot();
+		await session.close();
+		const identity = session.identity;
+		if (!identity)
+			throw new Error(
+				"Hosted agent session did not identify its provider and model",
+			);
+		return {
+			thread: { id: snapshot.sessionId, cliVersion: identity.version },
+			model: identity.model,
+			modelProvider: identity.provider,
+			openSession: async () => ({
+				runtime,
+				session: await runtime.openSession({ ...options, resume: snapshot }),
+			}),
+		};
+	},
 	available: cachedExecutorProbe(),
 	budgets: cachedExecutorBudgets(),
 	thread: (cwd, executor, model, resume, env, settings) => {
@@ -7427,12 +7461,19 @@ export class LaneDispatcher {
 			: undefined;
 		if (!threadId || !row.threadHostTurn) return false;
 		try {
-			const host = await loadThreadHost();
-			const thread = await host.state(threadId);
-			if (thread.idle) return true;
-			const runId = await host.recover(threadId, row.threadHostTurn);
-			if ((thread.activeRunId ?? thread.latestRunId) === runId)
-				await host.interrupt(threadId, runId);
+			const runtime = new AgentRuntime(await loadThreadHost());
+			const session = await runtime.attachSession(threadId);
+			try {
+				if (await session.isIdle?.()) return true;
+				const { marker, runId } = row.threadHostTurn;
+				if (
+					(await runtime.read(() => session.recover(marker, runId))) ===
+					"delivered"
+				)
+					await runtime.interrupt(session);
+			} finally {
+				await session.close();
+			}
 		} catch {}
 		return false;
 	}
@@ -8646,9 +8687,10 @@ export class LaneDispatcher {
 					: {}),
 				clef,
 			};
+			const hosted = hostedAgentAdapters.get(executor);
 			const selectedProvider =
-				!adopted && executor === "thread-host" && selection.model
-					? parseThreadHostModel(selection.model).provider
+				!adopted && hosted && selection.model
+					? hosted.parseRoute(selection.model).provider
 					: undefined;
 			const pickNote =
 				!adopted && !chosen.pick
@@ -8886,7 +8928,7 @@ export class LaneDispatcher {
 				retainedLane?.threadHostTurn &&
 				!(await this.stopExpiredThreadHost(retainedLane))
 			)
-				throw new ThreadHostTurnUnconfirmedError(
+				throw new AgentTurnUnconfirmedError(
 					"Prior thread host turn could still be using the retained checkout",
 				);
 			const wantsRepoFree =
@@ -9053,10 +9095,12 @@ export class LaneDispatcher {
 			const prepareThread = (
 				resume?: string,
 			): ReturnType<DispatcherDeps["thread"]> =>
-				whileAgentUnavailable(
-					() => prepareThreadOnce(resume),
-					this.deps.prepareRetryWait,
-				);
+				hosted
+					? prepareThreadOnce(resume)
+					: whileAgentUnavailable(
+							() => prepareThreadOnce(resume),
+							this.deps.prepareRetryWait,
+						);
 			const prepareThreadOnce = async (
 				resume?: string,
 			): ReturnType<DispatcherDeps["thread"]> => {
@@ -9089,33 +9133,40 @@ export class LaneDispatcher {
 						agent: undefined,
 					};
 				}
-				const thread: Awaited<ReturnType<DispatcherDeps["thread"]>> =
-					executor === "thread-host"
-						? await this.deps.threadHostPrepare(
-								this.options.repo,
-								repo,
-								selection.model,
-								selection.options,
-								item.title,
-								resume,
-							)
-						: await this.deps.thread(
-								repo,
-								executor,
-								selection.model,
-								resume,
-								{
-									TEDIX_WORKSPACE: childScope.workspace,
-									TEDIX_ORGANIZATION: childScope.organization,
-									// A pre-admission app-server must never use owner OAuth.
-									...(laneAgentExecutables[executor]
-										? { TEDIX_EXTERNAL_AGENT: "1" }
-										: {}),
-									TEDIX_LANE_LABEL: item.title,
-									TEDIX_LANE_LOG: "1",
-								},
-								selection,
-							);
+				const hostedSettings = selection.options ?? {};
+				const thread: Awaited<ReturnType<DispatcherDeps["thread"]>> = hosted
+					? await this.deps.prepareHostedSession(executor, {
+							cwd: repo,
+							model: selection.model,
+							settings: hostedSettings,
+							title: item.title,
+							resume: resume
+								? {
+										version: 1,
+										sessionId: resume,
+										cwd: repo,
+										model: selection.model,
+										settings: hostedSettings,
+									}
+								: undefined,
+						})
+					: await this.deps.thread(
+							repo,
+							executor,
+							selection.model,
+							resume,
+							{
+								TEDIX_WORKSPACE: childScope.workspace,
+								TEDIX_ORGANIZATION: childScope.organization,
+								// A pre-admission app-server must never use owner OAuth.
+								...(laneAgentExecutables[executor]
+									? { TEDIX_EXTERNAL_AGENT: "1" }
+									: {}),
+								TEDIX_LANE_LABEL: item.title,
+								TEDIX_LANE_LOG: "1",
+							},
+							selection,
+						);
 				if (
 					pinnedModel &&
 					thread.model !== pinnedModel &&
@@ -9145,6 +9196,7 @@ export class LaneDispatcher {
 							cliVersion: "",
 							path: undefined as string | undefined,
 						},
+						openSession: undefined,
 						model: adopted?.model ?? selection.model ?? "",
 						modelProvider:
 							typeof adopted?.routing?.modelProvider === "string"
@@ -9226,7 +9278,7 @@ export class LaneDispatcher {
 			);
 			const readQuota = async () => {
 				try {
-					if (executor === "thread-host") {
+					if (hosted) {
 						const host = await this.deps.threadHostProbe();
 						return host.providers
 							.find((provider) => provider.id === thread.modelProvider)
@@ -10047,7 +10099,7 @@ ${message.body}`,
 						turnBrief,
 						...[
 							"--model",
-							executor === "opencode" || executor === "thread-host"
+							executor === "opencode" || hosted
 								? `${thread.modelProvider}/${thread.model}`
 								: thread.model,
 						],
@@ -10110,30 +10162,32 @@ ${message.body}`,
 							this.save(path, { ...receipt, acpSessionId: id });
 							receipt.acpSessionId = id;
 						},
-						threadHost:
-							executor === "thread-host"
-								? {
-										pending: resumeThreadHostTurn,
-										beforeSend: renewAttemptCredential,
-										saveTurn: (turn) => {
-											receipt.threadHostTurn = turn;
-											receipt.phase = "running";
-											this.save(path, receipt);
-										},
-										onTurnStarted: () => {
-											resumeThreadHostTurn = undefined;
-											run.turnRunning = true;
-											lease?.update({ spawned: true });
-											onTurnStarted();
-										},
-										shouldStop: () =>
-											!!(
-												run.stop ||
-												receipt.approvalWait ||
-												receipt.interrupted
-											),
-									}
-								: undefined,
+						managedSession: thread.openSession
+							? {
+									open: thread.openSession,
+									pending: resumeThreadHostTurn && {
+										marker: resumeThreadHostTurn.marker,
+										turnId: resumeThreadHostTurn.runId,
+									},
+									beforeSend: renewAttemptCredential,
+									checkpoint: (turn) => {
+										receipt.threadHostTurn = {
+											marker: turn.marker,
+											runId: turn.turnId,
+										};
+										receipt.phase = "running";
+										this.save(path, receipt);
+									},
+									onTurnStarted: () => {
+										resumeThreadHostTurn = undefined;
+										run.turnRunning = true;
+										lease?.update({ spawned: true });
+										onTurnStarted();
+									},
+									shouldStop: () =>
+										!!(run.stop || receipt.approvalWait || receipt.interrupted),
+								}
+							: undefined,
 						devinWorkBridge:
 							executor === "devin"
 								? createDevinWorkBridge(
@@ -10269,7 +10323,7 @@ ${message.body}`,
 							this.save(path, receipt);
 						},
 						onAgentEvent: () => {
-							if (executor === "thread-host" && !attemptCredentialRenewal)
+							if (hosted && !attemptCredentialRenewal)
 								void renewAttemptCredential().catch((error) =>
 									this.log(
 										"thread-host-credential-renewal-failed",
@@ -10320,6 +10374,7 @@ ${message.body}`,
 					resumeNativeTurn = undefined;
 					return result;
 				}
+				if (thread.openSession) return launchTurn(turnBrief, []);
 				if (definition) {
 					await renewAttemptCredential();
 					return launchTurn(turnBrief, [
@@ -10349,34 +10404,32 @@ ${message.body}`,
 									"--session",
 									thread.thread.id,
 								]
-							: executor === "thread-host"
-								? []
-								: executor === "devin"
-									? [builtInExecutors.devin.command]
-									: executor === "antigravity"
+							: executor === "devin"
+								? [builtInExecutors.devin.command]
+								: executor === "antigravity"
+									? [
+											antigravityCommand() ?? "agy",
+											"--output-format",
+											"stream-json",
+											"--conversation",
+											thread.thread.id,
+											"--print-timeout",
+											"0",
+										]
+									: executor === "cursor"
 										? [
-												antigravityCommand() ?? "agy",
+												cursorCommand() ?? builtInExecutors.cursor.command,
+												"-p",
 												"--output-format",
 												"stream-json",
-												"--conversation",
+												"--resume",
 												thread.thread.id,
-												"--print-timeout",
-												"0",
+												"--workspace",
+												repo,
+												"--trust",
+												...(thread.model ? ["--model", thread.model] : []),
 											]
-										: executor === "cursor"
-											? [
-													cursorCommand() ?? builtInExecutors.cursor.command,
-													"-p",
-													"--output-format",
-													"stream-json",
-													"--resume",
-													thread.thread.id,
-													"--workspace",
-													repo,
-													"--trust",
-													...(thread.model ? ["--model", thread.model] : []),
-												]
-											: [],
+										: [],
 					);
 				const status = this.tediStatus();
 				if (!status.available) throw new Error(status.reason);
@@ -10507,7 +10560,7 @@ ${message.body}`,
 				try {
 					exit = await runTurn(followUpBrief);
 				} catch (error) {
-					if (error instanceof ThreadHostTurnUnconfirmedError) throw error;
+					if (error instanceof AgentTurnUnconfirmedError) throw error;
 					// A turn that started and then broke is this run's failure.
 					if (!run.launching) throw error;
 					// The turn never started, for a reason on this machine. The
@@ -10748,7 +10801,7 @@ ${message.body}`,
 				return;
 			}
 			if (
-				error instanceof ThreadHostTurnUnconfirmedError &&
+				error instanceof AgentTurnUnconfirmedError &&
 				(admitted || !admissionSent)
 			) {
 				preflightPaused = true;

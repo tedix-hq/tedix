@@ -14,7 +14,9 @@ import { z } from "zod";
 import { McpNativeContextSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { cliRead, ORGANIZATION_PROBE, type ReadJson } from "./hooks/hook-io";
 import { unwrapToolResult } from "./home-payload";
-import { loadThreadHost, ThreadHostTurnUnconfirmedError } from "./thread-host";
+import { hostedAgentAdapters } from "./thread-host";
+import { AgentRuntime } from "./agent-runtime";
+import { AgentTurnUnconfirmedError, runSessionTurn } from "./lane-session";
 import { laneChildEnv } from "./lane-child-env";
 import { beginFileLock } from "./local-file-lock";
 import {
@@ -190,37 +192,19 @@ export function leadRunner(
 			.parse(info);
 		if (context.actor.authType !== "external_agent")
 			throw new Error("Lead requires a verified external-agent session");
-		if (executor.executor === "thread-host") {
-			try {
-				const host = await loadThreadHost();
-				if (!(await host.state(executor.session)).idle)
-					throw new Error("Thread host Lead thread has an active run");
-				const message = `Use TEDIX_AGENT_SESSION=thread-host:${executor.session} and TEDIX_EXTERNAL_AGENT=1 on each Tedix command.\n\n${prompt}`;
-				const runId = await host.send(executor.session, message);
-				const stop = () => host.interrupt(executor.session, runId);
-				const timer = setTimeout(
-					() => void stop().catch(() => {}),
-					15 * 60_000,
-				);
-				try {
-					const result = await host.watch(executor.session, runId);
-					if (result.exit === 2) {
-						await stop();
-						await host.watch(
-							executor.session,
-							runId,
-							undefined,
-							Date.now() + 30_000,
-						);
-					}
-					onExit?.(result.exit);
-					return result.exit === 0;
-				} finally {
-					clearTimeout(timer);
-				}
-			} catch (error) {
-				throw new ThreadHostTurnUnconfirmedError(String(error));
-			}
+		const adapter = hostedAgentAdapters.get(executor.executor);
+		if (adapter) {
+			const runtime = new AgentRuntime(await adapter.load());
+			const session = await runtime.attachSession(executor.session);
+			const message = `Use TEDIX_AGENT_SESSION=${executor.executor}:${executor.session} and TEDIX_EXTERNAL_AGENT=1 on each Tedix command.\n\n${prompt}`;
+			const result = await runSessionTurn(
+				{ runtime, session },
+				message,
+				{},
+				{ stopAfterMs: 15 * 60_000 },
+			);
+			onExit?.(result.exit);
+			return result.exit === 0;
 		}
 		const directory = join(configDir(env), "supervisor", "lead");
 		mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -473,7 +457,7 @@ export class LeadDuty {
 						},
 					);
 				} catch (error) {
-					if (error instanceof ThreadHostTurnUnconfirmedError) {
+					if (error instanceof AgentTurnUnconfirmedError) {
 						record({ state: "unknown", lastProblem: error.message });
 						this.log(error.message);
 						return;

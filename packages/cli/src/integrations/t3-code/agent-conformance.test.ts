@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -107,6 +108,11 @@ if (process.env[CHILD_MARKER] !== undefined) {
 					if (request.tag === "orchestration.launchThread") {
 						const state = read();
 						const p = request.payload;
+						expect(p.runtimeMode).toBe("full-access");
+						expect(p.workspaceStrategy).toEqual({
+							type: "existing_worktree",
+							worktreePath: realpathSync(directory),
+						});
 						state.rows[p.threadId] ??= {
 							thread: {
 								threadId: p.threadId,

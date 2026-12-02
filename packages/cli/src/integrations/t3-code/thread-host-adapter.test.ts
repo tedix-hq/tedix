@@ -3,6 +3,7 @@ import {
 	chmodSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -10,6 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { runLaneProcess } from "../../lane-run";
+import { AgentRuntime } from "../../agent-runtime";
+import type { AgentSessionSnapshot } from "../../agent-adapter";
+import { loadThreadHost } from "../../thread-host";
 import {
 	extractT3RunTelemetry,
 	t3Headroom,
@@ -93,6 +97,8 @@ it("watches a percent-encoded run ID through slow and busy reads to lane settlem
 		"thread-host",
 		"--project",
 		"00000000-0000-4000-8000-000000000001",
+		"--work-item",
+		"00000000-0000-4000-8000-000000000002",
 		"--brief",
 		brief,
 		"--model",
@@ -120,7 +126,15 @@ const checkpoint = ${codeModeLiteral(checkpoint)};
 const slow = ${codeModeLiteral(`${checkpoint}-slow`)};
 const busy = ${codeModeLiteral(`${checkpoint}-busy`)};
 if (command === "--version") console.log("t3 v0.1.13");
-else if (action === "start") console.log(JSON.stringify({ threadId, runId }));
+else if (action === "send") console.log(JSON.stringify({ runId }));
+else if (action === "show" && process.argv.includes("0")) {
+	console.log(JSON.stringify({
+		thread: {
+			threadId, latestRunId: null, activeRunId: null, status: "idle",
+			providerInstanceId: "example", model: "test-model", worktreePath: ${codeModeLiteral(dir)}, pendingRequestCount: 0,
+		}, messages: [], error: null,
+	}));
+}
 else if (action === "show") {
 // The first read dies like a timed-out one; a slow T3 must not end the run.
 if (!existsSync(slow)) { writeFileSync(slow, ""); process.kill(process.pid, "SIGKILL"); }
@@ -132,7 +146,7 @@ console.log(JSON.stringify({
 	thread: {
 		threadId, latestRunId: runId, activeRunId: completed ? null : runId,
 		status: completed ? "completed" : "running", providerInstanceId: "example",
-		model: "test-model", worktreePath: null, pendingRequestCount: 0,
+		model: "test-model", worktreePath: ${codeModeLiteral(dir)}, pendingRequestCount: 0,
 	},
 	messages: completed ? [{ role: "assistant", runId, text: "Proof complete" }] : [],
 	error: null,
@@ -147,9 +161,28 @@ console.log(JSON.stringify({
 	process.env.T3CODE_HOME = dir;
 	const report = spyOn({ send: async (_receipt: unknown) => ({}) }, "send");
 	try {
-		expect(await runLaneProcess(args, { report })).toBe(0);
-		expect(report).toHaveBeenCalledTimes(1);
-		expect(report.mock.calls[0]?.[0]).toMatchObject({
+		const runtime = new AgentRuntime(await loadThreadHost());
+		const resume: AgentSessionSnapshot = {
+			version: 1,
+			sessionId: threadId,
+			cwd: dir,
+			model: "example/test-model",
+			settings: {},
+		};
+		expect(
+			await runLaneProcess(args, {
+				admitted: true,
+				sessionKey: threadId,
+				managedSession: {
+					open: async () => ({
+						runtime,
+						session: await runtime.openSession({ ...resume, resume }),
+					}),
+				},
+				report,
+			}),
+		).toBe(0);
+		expect(report.mock.calls.at(-1)?.[0]).toMatchObject({
 			sessionKey: threadId,
 			state: "done",
 			telemetry: { outcome: "succeeded", finalMessage: "Proof complete" },
@@ -254,7 +287,7 @@ it("extracts per-turn token usage, samples and tools for the active run while ig
 	});
 });
 
-it("reports thread-host usage/tools and enforces maxCostUsd across turns", async () => {
+it("recovers a thread-host receipt without resending and applies the same telemetry and cost limit", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "thread-host-cost-test-"));
 	dirs.push(dir);
 	const brief = join(dir, "brief.txt");
@@ -269,6 +302,7 @@ it("reports thread-host usage/tools and enforces maxCostUsd across turns", async
 			serverVersion: "0.1.13",
 		}),
 	);
+	const sends = join(dir, "send.log");
 	const threadId = "thread-cost-1";
 	const runId = "run:thread:thread-cost-1:ordinal:1";
 	writeFileSync(
@@ -278,16 +312,23 @@ const [command, action] = process.argv.slice(2);
 const threadId = ${codeModeLiteral(threadId)};
 const runId = ${codeModeLiteral(runId)};
 if (command === "--version") console.log("t3 v0.1.13");
-else if (action === "send") console.log(JSON.stringify({ runId }));
+else if (action === "send") {
+	const prompt = require("node:fs").readFileSync(0, "utf8");
+	require("node:fs").appendFileSync(${codeModeLiteral(sends)}, prompt);
+	console.log(JSON.stringify({ runId }));
+}
 else if (action === "show") {
 	const idle = process.argv.includes("0");
 	console.log(JSON.stringify({
 		thread: {
 			threadId, latestRunId: idle ? null : runId, activeRunId: null,
 			status: idle ? "idle" : "completed", providerInstanceId: "example",
-			model: "test-model", worktreePath: null, pendingRequestCount: 0,
+			model: "test-model", worktreePath: ${codeModeLiteral(dir)}, pendingRequestCount: 0,
 		},
-		messages: idle ? [] : [{ role: "assistant", runId, text: "Finished turn" }],
+		messages: idle ? [] : [
+			{ role: "user", runId, text: require("node:fs").readFileSync(${codeModeLiteral(sends)}, "utf8") },
+			{ role: "assistant", runId, text: "Finished turn" },
+		],
 		attempts: idle ? [] : [{ id: "att-1", runId }],
 		providerTurns: idle ? [] : [{
 			id: "pt-1", runAttemptId: "att-1", status: "completed", model: "test-model",
@@ -323,24 +364,47 @@ else if (action === "show") {
 	};
 	const reports: unknown[] = [];
 	try {
-		const exitCode = await runLaneProcess(args, {
-			admitted: true,
-			sessionKey: threadId,
-			limits: { maxCostUsd: 0.001, usdPerMillionTokens: 10 },
-			limitState,
-			onLimitState: (next) => Object.assign(limitState, next),
-			threadHost: {
-				beforeSend: async () => {},
-				saveTurn: () => {},
-				onTurnStarted: () => {},
-				shouldStop: () => false,
-			},
-			report: async (receipt) => {
-				reports.push(receipt);
-				return {};
-			},
-		});
-		expect(exitCode).toBe(1);
+		let receipt: AgentSessionSnapshot["pending"];
+		const run = (pending?: AgentSessionSnapshot["pending"]) =>
+			runLaneProcess(args, {
+				admitted: true,
+				sessionKey: threadId,
+				limits: { maxCostUsd: 0.001, usdPerMillionTokens: 10 },
+				limitState,
+				onLimitState: (next) => Object.assign(limitState, next),
+				managedSession: {
+					pending,
+					open: async () => {
+						const runtime = new AgentRuntime(await loadThreadHost());
+						const resume: AgentSessionSnapshot = {
+							version: 1,
+							sessionId: threadId,
+							cwd: dir,
+							model: "example/test-model",
+							settings: {},
+						};
+						return {
+							runtime,
+							session: await runtime.openSession({ ...resume, resume }),
+						};
+					},
+					checkpoint: (turn) => {
+						receipt = turn;
+					},
+				},
+				report: async (observation) => {
+					reports.push(observation);
+					return {};
+				},
+			});
+		expect(await run()).toBe(1);
+		expect(receipt?.turnId).toBe(runId);
+		const originalPrompt = readFileSync(sends, "utf8");
+		// The runner may have stopped before it could record the send acknowledgement.
+		Object.assign(limitState, { turns: 0, tokens: 0, reason: undefined });
+		expect(await run({ marker: receipt!.marker })).toBe(1);
+		expect(receipt?.turnId).toBe(runId);
+		expect(readFileSync(sends, "utf8")).toBe(originalPrompt);
 		expect(limitState.tokens).toBe(220);
 		expect(limitState.reason).toContain("Attempt estimated cost limit reached");
 		expect(reports.at(-1)).toMatchObject({
