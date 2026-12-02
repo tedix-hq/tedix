@@ -86,17 +86,17 @@ describe("@tedix/design-tokens", () => {
 		expect(shared).not.toContain("var(");
 	});
 
-	test("keeps public-page inline styles aligned with every root token in public.css", () => {
+	test("keeps exactly the same root tokens in public.css and the inline palette", () => {
 		const css = readFileSync(new URL("./public.css", import.meta.url), "utf8");
-		const rootBlock = css.match(/:root\s*\{([^}]+)\}/)?.[1] ?? "";
-		const declarations = [
-			...rootBlock.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g),
-		].map(([, name, value]) => `${name}: ${value.trim()};`);
-
+		const rootTokens = (stylesheet: string) => {
+			const rootBlock = stylesheet.match(/:root\s*\{([^}]+)\}/)?.[1] ?? "";
+			return [...rootBlock.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)]
+				.map(([, name, value]) => [name, value.trim()])
+				.sort(([left], [right]) => left.localeCompare(right));
+		};
+		const declarations = rootTokens(css);
 		expect(declarations.length).toBeGreaterThan(0);
-		for (const declaration of declarations) {
-			expect(PUBLIC_PAGE_TOKENS_CSS).toContain(declaration);
-		}
+		expect(rootTokens(PUBLIC_PAGE_TOKENS_CSS)).toEqual(declarations);
 		expect(publicPageStyles("main { padding: 24px; }")).toContain(
 			"main { padding: 24px; }",
 		);

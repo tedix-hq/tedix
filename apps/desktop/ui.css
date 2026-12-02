@@ -23,7 +23,7 @@
 	--good-soft: light-dark(#e2f4ec, #12261d);
 	--warn: light-dark(#8f5d00, #e8b23a);
 	--warn-soft: light-dark(#fbefd3, #2a2110);
-	--bad: light-dark(#b42318, #f2776b);
+	--bad: var(--color-danger);
 	--bad-soft: light-dark(#fdecea, #2c1513);
 	--hover: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 5%));
 	--selected: light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 9%));
@@ -37,13 +37,14 @@
 		--shadow: none;
 	}
 }
+/* The restart overlay targets the root so the bundled tokens use its scheme. */
 :root[data-theme="light"],
-body#dark {
+:root#dark {
 	color-scheme: light;
 	--shadow: 0 1px 2px rgb(0 0 0 / 5%);
 }
 :root[data-theme="dark"],
-body#dark:target {
+:root#dark:target {
 	color-scheme: dark;
 	--shadow: none;
 }
