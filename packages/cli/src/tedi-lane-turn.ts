@@ -180,7 +180,7 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 					: `async () => await ${namespace}.run_tedi_turn(${codeModeLiteral(input)})`,
 			),
 	});
-	const runtime = new AgentRuntime(adapter, { silenceMs: TURN_DEADLINE_MS });
+	const runtime = new AgentRuntime(adapter);
 	let runId: string | undefined;
 	let session: Awaited<ReturnType<typeof runtime.openSession>> | undefined;
 	try {

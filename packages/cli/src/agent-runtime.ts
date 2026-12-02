@@ -59,7 +59,6 @@ export class AgentRuntime {
 			wait?: (ms: number) => Promise<void>;
 			retryWaits?: readonly number[];
 			now?: () => number;
-			silenceMs?: number;
 		} = {},
 	) {}
 
@@ -117,13 +116,9 @@ export class AgentRuntime {
 			this.adapter.openSession({ ...options, setupId }),
 		);
 		const state = { active: false };
-		const activity = agentActivity(
-			session.events,
-			this.options.silenceMs ?? 10 * 60_000,
-		);
 		const managed: AgentSession = {
 			events: (async function* () {
-				for await (const event of activity) {
+				for await (const event of session.events) {
 					if (event.type === "turn_started") state.active = true;
 					if (event.type === "turn_terminal") state.active = false;
 					yield event;
@@ -185,66 +180,138 @@ export class AgentRuntime {
 	}
 }
 
-/** Only unexplained silence counts; open provider work and machine sleep suspend it. */
-export async function* agentActivity(
-	events: AsyncIterable<AgentEvent>,
-	silenceMs: number,
-	now = Date.now,
-): AsyncIterable<AgentEvent> {
-	const iterator = events[Symbol.asyncIterator]();
-	let lastActivity = now();
-	let active = false;
-	const open = new Set<string>();
-	try {
-		for (;;) {
-			let timer: ReturnType<typeof setTimeout> | undefined;
-			try {
-				const read = iterator.next();
-				const silence = new Promise<never>((_, reject) => {
-					const schedule = () => {
-						const remaining = Math.max(0, silenceMs - (now() - lastActivity));
-						const delay = Math.min(1000, remaining);
-						const expected = now() + delay;
-						timer = setTimeout(() => {
-							// A timer that woke well after its deadline crossed a sleep/event-loop gap.
-							if (now() - expected > Math.max(1000, delay * 2)) {
-								lastActivity = now();
-							}
-							if (now() - lastActivity >= silenceMs)
-								reject(new AgentUnavailable("Agent activity stopped"));
-							else schedule();
-						}, delay);
-					};
-					if (active && open.size === 0) schedule();
-				});
-				const next = await Promise.race([read, silence]);
-				if (next.done) return;
-				lastActivity = now();
-				const event = next.value;
-				if (event.type === "turn_started") {
-					active = true;
-					open.clear();
-				}
-				if (event.type === "turn_terminal") {
-					active = false;
-					open.clear();
-				}
-				if (
-					event.type === "tool" ||
-					event.type === "request" ||
-					event.type === "subagent"
-				) {
-					const key = `${event.type}:${event.id}`;
-					if (event.status === "open" || event.status === "pending")
-						open.add(key);
-					else open.delete(key);
-				}
-				yield event;
-			} finally {
-				clearTimeout(timer);
-			}
+const AGENT_STALL_WARNING_MS = 15 * 60_000;
+const STALL_POLL_MS = 1000;
+const STALL_SLEEP_GAP_MS = STALL_POLL_MS * 3;
+
+type StallOptions = {
+	warnAfterMs?: number;
+	stopAfterWarningMs?: number;
+	now?: () => number;
+	busy: () => boolean;
+	confirm?: () => Promise<boolean>;
+	onWarning: () => void;
+	onProgress?: () => void;
+	onStall: () => void;
+};
+
+/** One monitor per turn. Unknown activity must be treated as busy by the caller. */
+export class AgentStallMonitor {
+	private readonly now: () => number;
+	private readonly warnAfterMs: number;
+	private readonly stopAfterWarningMs: number;
+	private readonly open = new Set<string>();
+	private lastActivity: number;
+	private lastCheck: number;
+	private warningAt?: number;
+	private generation = 0;
+	private confirming = false;
+	private ended = false;
+	private timer?: ReturnType<typeof setInterval>;
+
+	constructor(private readonly options: StallOptions) {
+		this.now = options.now ?? Date.now;
+		this.warnAfterMs = options.warnAfterMs ?? AGENT_STALL_WARNING_MS;
+		this.stopAfterWarningMs =
+			options.stopAfterWarningMs ?? this.warnAfterMs * 2;
+		this.lastActivity = this.lastCheck = this.now();
+	}
+
+	start() {
+		if (this.timer || this.ended) return;
+		this.progress();
+		this.lastCheck = this.now();
+		this.timer = setInterval(
+			() => void this.check(),
+			Math.min(STALL_POLL_MS, this.warnAfterMs),
+		);
+		this.timer.unref();
+	}
+
+	progress() {
+		if (this.ended) return;
+		this.lastActivity = this.now();
+		const warned = this.warningAt !== undefined;
+		this.warningAt = undefined;
+		this.generation++;
+		if (warned) this.options.onProgress?.();
+	}
+
+	event(event: AgentEvent) {
+		this.progress();
+		switch (event.type) {
+			case "turn_started":
+				this.start();
+				break;
+			case "turn_terminal":
+				this.close();
+				break;
+			case "session_status":
+				this.setOpen("session", event.status === "waiting");
+				break;
+			case "tool":
+			case "request":
+			case "subagent":
+				this.setOpen(
+					`${event.type}:${event.id}`,
+					event.status === "open" || event.status === "pending",
+				);
+				break;
 		}
-	} finally {
-		void iterator.return?.().catch(() => {});
+	}
+
+	setOpen(key: string, open: boolean) {
+		this.progress();
+		if (open) this.open.add(key);
+		else this.open.delete(key);
+	}
+
+	private idle() {
+		return this.open.size === 0 && !this.options.busy();
+	}
+
+	async check() {
+		if (this.ended) return;
+		const at = this.now();
+		const checkGap = at - this.lastCheck;
+		this.lastCheck = at;
+		if (checkGap < 0 || checkGap > STALL_SLEEP_GAP_MS || !this.idle()) {
+			this.progress();
+			return;
+		}
+		if (this.warningAt === undefined) {
+			if (at - this.lastActivity < this.warnAfterMs) return;
+			this.warningAt = at;
+			this.options.onWarning();
+			return;
+		}
+		if (this.confirming || at - this.warningAt < this.stopAfterWarningMs)
+			return;
+		const generation = this.generation;
+		this.confirming = true;
+		try {
+			const confirmed = (await this.options.confirm?.()) ?? true;
+			if (this.ended || generation !== this.generation) return;
+			if (
+				!confirmed ||
+				this.now() - this.lastCheck > STALL_SLEEP_GAP_MS ||
+				!this.idle()
+			) {
+				this.progress();
+				return;
+			}
+			this.close();
+			this.options.onStall();
+		} catch {
+			// A failed provider read gives no authority to stop the turn.
+			if (generation === this.generation) this.progress();
+		} finally {
+			this.confirming = false;
+		}
+	}
+
+	close() {
+		this.ended = true;
+		clearInterval(this.timer);
 	}
 }

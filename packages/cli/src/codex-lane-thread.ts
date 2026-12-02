@@ -283,6 +283,36 @@ function bindCodexLaneThread(
 					() => false,
 				);
 		},
+		async confirmStallSafe() {
+			const turnId = activeTurnId;
+			if (!turnId) return false;
+			const result = await server.call("thread/turns/list", {
+				threadId,
+				limit: 1,
+				itemsView: "full",
+			});
+			const turn =
+				isRecord(result) && Array.isArray(result.data)
+					? result.data[0]
+					: undefined;
+			return (
+				activeTurnId === turnId &&
+				isRecord(turn) &&
+				turn.id === turnId &&
+				turn.status === "inProgress" &&
+				Array.isArray(turn.items) &&
+				turn.items.every(
+					(item) =>
+						isRecord(item) &&
+						(["userMessage", "agentMessage", "reasoning", "plan"].includes(
+							String(item.type),
+						) ||
+							["completed", "failed", "declined"].includes(
+								String(item.status),
+							)),
+				)
+			);
+		},
 		interrupt() {
 			if (!activeTurnId) return;
 			return server.call("turn/interrupt", { threadId, turnId: activeTurnId });
@@ -310,6 +340,10 @@ function bindCodexLaneThread(
 			server.listen(
 				(method, params) => {
 					if (params.threadId !== threadId) return;
+					if (method === "serverRequest/resolved" && turnId) {
+						notify(method, params);
+						return;
+					}
 					const turn = isRecord(params.turn) ? params.turn : undefined;
 					if (
 						!turnId &&

@@ -15,7 +15,6 @@ type LeaseState = {
 	receipt: LeaseReceipt;
 	expiry?: number;
 	spawned?: boolean;
-	lastAgentEventAt?: number;
 };
 type LeaseEvent =
 	| { kind: "renewed"; expiry: number }
@@ -23,7 +22,7 @@ type LeaseEvent =
 	| { kind: "log"; event: string; detail: string }
 	| { kind: "confirmed"; expiry: number };
 type Notify = (event: LeaseEvent) => void;
-type LeaseUpdate = Pick<LeaseState, "spawned" | "lastAgentEventAt">;
+type LeaseUpdate = Pick<LeaseState, "spawned">;
 type LeaseWatch = (
 	state: LeaseState,
 	notify: Notify,

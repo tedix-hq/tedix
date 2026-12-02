@@ -9501,7 +9501,6 @@ export class LaneDispatcher {
 					} catch {}
 				}, 5000);
 			};
-			let lastAgentEventAt: number | undefined;
 			adoptedLease?.();
 			adoptedLease = undefined;
 			lease = this.watchLease(
@@ -10125,7 +10124,7 @@ ${message.body}`,
 										onTurnStarted: () => {
 											resumeThreadHostTurn = undefined;
 											run.turnRunning = true;
-											lease?.update({ spawned: true, lastAgentEventAt });
+											lease?.update({ spawned: true });
 											onTurnStarted();
 										},
 										shouldStop: () =>
@@ -10240,7 +10239,7 @@ ${message.body}`,
 								this.captureIdentityLater(path, receipt, pid, repo);
 							}
 							receipt.phase = "running";
-							lease?.update({ spawned: true, lastAgentEventAt });
+							lease?.update({ spawned: true });
 							run.turnRunning = true;
 							this.save(path, receipt);
 							if (!awaitingTurn) onTurnStarted();
@@ -10263,7 +10262,7 @@ ${message.body}`,
 							receipt.telemetry = telemetry;
 							this.save(path, receipt);
 						},
-						onAgentEvent: (observedAt) => {
+						onAgentEvent: () => {
 							if (executor === "thread-host" && !attemptCredentialRenewal)
 								void renewAttemptCredential().catch((error) =>
 									this.log(
@@ -10272,15 +10271,33 @@ ${message.body}`,
 										String(error),
 									),
 								);
-							if (observedAt - (lastAgentEventAt ?? -Infinity) < 1000) return;
-							lastAgentEventAt = observedAt;
-							lease?.update({
-								spawned: !!receipt.pid || executor === "thread-host",
-								lastAgentEventAt,
-							});
 						},
 						onNativeActivity: (activity) => {
 							receipt.nativeActivity = activity;
+							if (activity.state === "provider_stall_warning") {
+								this.log(
+									"provider-stall-warning",
+									item.id,
+									activity.observedAt,
+								);
+								void this.call(
+									[
+										"work",
+										"comment",
+										item.id,
+										"--body",
+										`The ${executor} runner sees sustained silence and no open agent work. It will keep watching before it considers stopping this turn.`,
+									],
+									receipt.session,
+									receipt.executorKey,
+								).catch((error) =>
+									this.log(
+										"provider-stall-comment-failed",
+										item.id,
+										String(error),
+									),
+								);
+							}
 							if (activity.state === "provider_stalled")
 								receipt.providerRecovery = {
 									reason: "provider_stall",

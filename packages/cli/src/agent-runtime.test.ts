@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import type { AgentAdapter, AgentSession } from "./agent-adapter";
-import { AgentEvents, AgentRuntime, agentActivity } from "./agent-runtime";
+import { AgentEvents, AgentRuntime, AgentStallMonitor } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
 import { agentFailure } from "./agent-failure";
 import { agentProcess } from "./agent-process";
@@ -118,27 +118,54 @@ it("never replays an unconfirmed send, including another call before restart", a
 	expect(checkpoints).toBe(1);
 });
 
-it("times out silence during a turn while allowing repeated activity and idle sessions", async () => {
-	const source = new AgentEvents();
-	const iterator = agentActivity(source, 25)[Symbol.asyncIterator]();
-	source.push({ type: "session_status", status: "ready" });
-	await iterator.next();
-	await Bun.sleep(35);
-	source.push({ type: "turn_started", marker: "m", turnId: "t" });
-	await iterator.next();
-	for (let index = 0; index < 3; index++) {
-		const next = iterator.next();
-		await Bun.sleep(10);
-		source.push({
-			type: "usage",
-			turnId: "t",
-			inputTokens: index,
-			outputTokens: index,
-		});
-		await next;
+it("reports and then stops only after two quiet windows with no open work", async () => {
+	let now = 0;
+	let childRunning = true;
+	const stages: string[] = [];
+	const stall = new AgentStallMonitor({
+		warnAfterMs: 100,
+		stopAfterWarningMs: 200,
+		now: () => now,
+		busy: () => childRunning,
+		confirm: async () => {
+			stages.push("confirm");
+			return true;
+		},
+		onWarning: () => stages.push("warning"),
+		onStall: () => stages.push("stop"),
+	});
+	const advance = (ms: number) => {
+		now += ms;
+		return stall.check();
+	};
+	try {
+		stall.event({ type: "turn_started", marker: "m", turnId: "t" });
+		await advance(300);
+		childRunning = false;
+		for (const event of [
+			{ type: "tool", turnId: "t", id: "x", name: "tool", status: "open" },
+			{ type: "request", turnId: "t", id: "x", status: "pending" },
+			{ type: "subagent", turnId: "t", id: "x", status: "open" },
+		] as const) {
+			stall.event(event);
+			await advance(300);
+			if (event.type === "request")
+				stall.event({ ...event, status: "resolved" });
+			else stall.event({ ...event, status: "closed" });
+		}
+		await advance(60_000);
+		expect(stages).toEqual([]);
+		await advance(100);
+		expect(stages).toEqual(["warning"]);
+		stall.progress();
+		await advance(100);
+		await advance(199);
+		expect(stages).toEqual(["warning", "warning"]);
+		await advance(1);
+		expect(stages).toEqual(["warning", "warning", "confirm", "stop"]);
+	} finally {
+		stall.close();
 	}
-	await expect(iterator.next()).rejects.toBeInstanceOf(AgentUnavailable);
-	source.end();
 });
 
 it("terminates a process group, escalates past TERM and keeps output bounded", async () => {

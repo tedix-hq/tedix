@@ -57,6 +57,8 @@ export const NativeProviderActivitySchema = z.object({
 		"tool_pending",
 		"tool_running",
 		"approval_wait",
+		"provider_stall_warning",
+		"provider_stall_stopped",
 		"provider_stalled",
 	]),
 	observedAt: z.iso.datetime(),

@@ -69,6 +69,11 @@ export interface ThreadHostOperations {
 	send(threadId: string, brief: string): Promise<string>;
 	recover(threadId: string, receipt: ThreadHostTurnReceipt): Promise<string>;
 	interrupt(threadId: string, runId: string): Promise<void>;
+	confirmStallSafe?(
+		threadId: string,
+		runId: string,
+		progress: string,
+	): Promise<boolean>;
 	watch(
 		threadId: string,
 		runId: string,
@@ -76,6 +81,7 @@ export interface ThreadHostOperations {
 			identity: {
 				provider: string;
 				model: string;
+				liveness?: { progress: string; busy: boolean };
 			} & Partial<ThreadHostTelemetrySnapshot>,
 		) => void,
 		stopDeadline?: number,

@@ -191,6 +191,10 @@ export function formatNativeActivityShort(
 			return activity.tool ? `Running ${activity.tool}` : "Tool running";
 		case "approval_wait":
 			return "Waiting for tool approval";
+		case "provider_stall_warning":
+			return "Possible stall; monitoring";
+		case "provider_stall_stopped":
+			return "Stopped after a stall";
 		case "provider_stalled":
 			return "Stalled; recovering";
 		case "provider_waiting":

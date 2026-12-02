@@ -379,6 +379,7 @@ const t3TurnItemSchema = z.object({
 	runId: runIdSchema.nullish(),
 	type: z.string().max(120),
 	toolName: z.string().max(200).nullish(),
+	status: z.string().optional(),
 });
 
 const threadSchema = z.object({
@@ -975,6 +976,38 @@ export async function recoverT3Run(
 	return matches[0].runId;
 }
 
+function t3Liveness(state: T3ThreadState, runId: string) {
+	const items = state.turnItems?.filter((item) => item.runId === runId);
+	return {
+		progress: JSON.stringify([
+			state.thread.status,
+			state.messages.filter((message) => message.runId === runId),
+			state.providerTurns,
+			items,
+		]),
+		// Older projections lack lifecycle status for tool items. A tool with
+		// unknown status is still potentially running.
+		busy:
+			state.thread.activeRunId !== runId ||
+			state.thread.status !== "running" ||
+			state.thread.pendingRequestCount > 0 ||
+			!items ||
+			items.some(
+				(item) =>
+					![
+						"message",
+						"assistant_message",
+						"user_message",
+						"reasoning",
+						"plan",
+					].includes(item.type) &&
+					!["completed", "failed", "cancelled", "interrupted"].includes(
+						item.status ?? "",
+					),
+			),
+	};
+}
+
 const adapter: ThreadHostAdapter = {
 	capabilities: () => ({
 		resume: "native",
@@ -1116,6 +1149,11 @@ const adapter: ThreadHostAdapter = {
 	send: sendT3Turn,
 	recover: recoverT3Run,
 	interrupt: interruptT3Turn,
+	async confirmStallSafe(threadId, runId, progress) {
+		const state = await showT3Thread(threadId);
+		const observed = t3Liveness(state, runId);
+		return !observed.busy && observed.progress === progress;
+	},
 	watch(threadId, runId, onRead, stopDeadline) {
 		let lastTelemetry: ThreadHostTelemetrySnapshot | undefined;
 		return watchT3Turn(
@@ -1126,6 +1164,7 @@ const adapter: ThreadHostAdapter = {
 				onRead?.({
 					provider: state.thread.providerInstanceId,
 					model: state.thread.model,
+					liveness: t3Liveness(state, runId),
 					...lastTelemetry,
 				});
 			},

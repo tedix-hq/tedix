@@ -43,6 +43,8 @@ import type {
 } from "./codex-lane-thread";
 import type { DevinWorkBridge } from "./devin-work-bridge";
 import { AcpLaneSession, type AcpLaneState } from "./acp-lane-session";
+import { AgentStallMonitor } from "./agent-runtime";
+import { kernelProcessTable } from "./process-facts";
 import { acpAgents } from "./acp-agents";
 import { antigravityCommand } from "./antigravity-config";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
@@ -164,7 +166,6 @@ export async function reportLaneObservation(
 export const LANE_HEARTBEAT_MS = 120_000;
 /** Lane credentials live at least two minutes, so a missed renewal still overlaps. */
 const LANE_CREDENTIAL_RENEW_MS = 60_000;
-export const OPENCODE_PROVIDER_STALL_MS = 15 * 60_000;
 /**
  * A finished OpenCode turn can leave `opencode run` alive only to wait on its
  * background tasks. A final step_finish followed by background_wait and no
@@ -568,6 +569,37 @@ ${pending.marker}`,
 					return interrupt;
 				};
 				let stopAt: number | undefined;
+				let stalled = false;
+				let liveness: { progress: string; busy: boolean } | undefined;
+				let lastStateRead = 0;
+				const reportStall = (state: NativeProviderActivity["state"]) =>
+					deps.onNativeActivity?.({
+						state,
+						observedAt: new Date().toISOString(),
+					});
+				const stall = new AgentStallMonitor({
+					warnAfterMs: deps.providerStallMs,
+					busy: () =>
+						!liveness ||
+						liveness.busy ||
+						stopAt !== undefined ||
+						Date.now() - lastStateRead > 120_000,
+					confirm: async () =>
+						!!liveness &&
+						(await host.confirmStallSafe?.(
+							threadId,
+							runId,
+							liveness.progress,
+						)) === true,
+					onWarning: () => reportStall("provider_stall_warning"),
+					onProgress: () => reportStall("provider_progress"),
+					onStall: () => {
+						stalled = true;
+						stopAt = Date.now();
+						reportStall("provider_stall_stopped");
+						void requestStop();
+					},
+				});
 				const inspect = (observed?: {
 					turns?: number;
 					usage?: LaneObservation["usage"];
@@ -598,7 +630,7 @@ ${pending.marker}`,
 						limitState.reason = reason;
 						deps.onLimitState?.({ ...limitState, reason });
 					}
-					if (reason || deps.threadHost?.shouldStop()) {
+					if (reason || stalled || deps.threadHost?.shouldStop()) {
 						stopAt ??= Date.now();
 						void requestStop();
 						if (Date.now() - stopAt > 30_000)
@@ -606,16 +638,28 @@ ${pending.marker}`,
 					}
 				};
 				inspect();
-				result = await host.watch(threadId, runId, (state) => {
-					if (
-						state.provider !== selected.provider ||
-						state.model !== selected.model
-					)
-						throw new Error(
-							"Thread host thread model changed during this Attempt",
-						);
-					inspect({ turns: state.turns, usage: state.usage });
-				});
+				stall.start();
+				result = await host
+					.watch(threadId, runId, (state) => {
+						if (
+							state.provider !== selected.provider ||
+							state.model !== selected.model
+						)
+							throw new Error(
+								"Thread host thread model changed during this Attempt",
+							);
+						if (state.liveness?.progress !== liveness?.progress)
+							stall.progress();
+						liveness = state.liveness;
+						lastStateRead = Date.now();
+						inspect({ turns: state.turns, usage: state.usage });
+					})
+					.finally(() => stall.close());
+				if (stalled && result.exit !== 0)
+					result = {
+						...result,
+						message: `The dispatcher stopped the turn after a stall warning. ${result.message}`,
+					};
 				const completedTurns =
 					baseTurns + Math.max(result.exit === 0 ? 1 : 0, result.turns ?? 0);
 				const completedTokens =
@@ -1063,11 +1107,9 @@ ${pending.marker}`,
 	let streamError = false;
 	let streamFailureMessage = "";
 	let lastTextMessage: string | undefined;
-	let nativeActivity: NativeProviderActivity | undefined;
 	let nativeToolActions = 0;
 	let providerStalled = false;
 	let providerFailure: string | undefined;
-	let stallCheckPending = false;
 	let nativeMessageId: string | undefined;
 	const nativeToolCalls = new Set<string>();
 	const emittedOpenCodeToolSteps = new Set<string>();
@@ -1077,12 +1119,12 @@ ${pending.marker}`,
 		state: NativeProviderActivity["state"],
 		tool?: string,
 	) => {
-		nativeActivity = {
+		const activity: NativeProviderActivity = {
 			state,
 			observedAt: new Date().toISOString(),
 			...(tool ? { tool: tool.slice(0, 100) } : {}),
 		};
-		deps.onNativeActivity?.(nativeActivity);
+		deps.onNativeActivity?.(activity);
 	};
 	const codexJson =
 		executor === "codex" &&
@@ -1239,6 +1281,7 @@ ${pending.marker}`,
 		const stdout = output?.stdout;
 		const stderr = output?.stderr;
 		let child: ReturnType<typeof spawn> | undefined;
+		let acpPid: number | undefined;
 		let appServer: CodexLaneServer | undefined;
 		let turnClosed = false;
 		let turnChecksFailed = false;
@@ -1342,8 +1385,52 @@ ${pending.marker}`,
 					if (
 						(codexJson || claudeJson || opencode) &&
 						typeof event?.type === "string"
-					)
+					) {
+						stall.progress();
 						deps.onAgentEvent?.(Date.now());
+					}
+					if (
+						claudeJson &&
+						(event.type === "assistant" || event.type === "user")
+					) {
+						const content = event.message?.content;
+						if (Array.isArray(content)) {
+							for (const part of content) {
+								if (part?.type === "tool_use" && typeof part.id === "string")
+									stall.setOpen(`tool:${part.id}`, true);
+								if (
+									part?.type === "tool_result" &&
+									typeof part.tool_use_id === "string"
+								)
+									stall.setOpen(`tool:${part.tool_use_id}`, false);
+							}
+						}
+					}
+					if (
+						claudeJson &&
+						event.type === "system" &&
+						typeof event.task_id === "string"
+					) {
+						if (event.subtype === "task_started")
+							stall.setOpen(`subagent:${event.task_id}`, true);
+						if (event.subtype === "task_notification")
+							stall.setOpen(`subagent:${event.task_id}`, false);
+					}
+					if (
+						(claudeJson && event.type === "result") ||
+						(codexJson && event.type === "turn.completed")
+					)
+						stall.close();
+					if (
+						codexJson &&
+						(event.type === "item.started" ||
+							event.type === "item.completed") &&
+						typeof event.item?.id === "string"
+					)
+						stall.setOpen(
+							`item:${event.item.id}`,
+							event.type === "item.started",
+						);
 					if (
 						deps.onAgentStep &&
 						(codexJson || claudeJson || opencode || antigravity || cursor)
@@ -1437,6 +1524,7 @@ ${pending.marker}`,
 						}
 						if (event.type === "step_start") {
 							nativeMessageId = event.part?.messageID;
+							stall.start();
 							openCodeTurnComplete = false;
 							observeNativeActivity("provider_waiting");
 						}
@@ -1490,11 +1578,17 @@ ${pending.marker}`,
 						if (
 							event.type === "permission.asked" ||
 							event.type === "permission_asked"
-						)
+						) {
+							stall.setOpen("request:opencode", true);
 							observeNativeActivity("approval_wait");
+						}
 						if (event.type === "tool_use") {
 							const tool = event.part?.tool;
 							const callId = event.part?.callID ?? event.part?.id;
+							stall.setOpen(
+								`tool:${callId ?? "unknown"}`,
+								!["completed", "error"].includes(event.part?.state?.status),
+							);
 							const first =
 								typeof callId !== "string" || !nativeToolCalls.has(callId);
 							if (typeof callId === "string") nativeToolCalls.add(callId);
@@ -1575,6 +1669,7 @@ ${pending.marker}`,
 						(claudeJson && event.type === "system" && event.subtype === "init")
 					) {
 						nativeId = codexJson ? event.thread_id : event.session_id;
+						stall.start();
 						if (deps.sessionKey && nativeId !== deps.sessionKey) {
 							identityMismatch = true;
 							child?.kill("SIGTERM");
@@ -1653,7 +1748,6 @@ ${pending.marker}`,
 					Math.min(1000, Math.max(10, (limits.timeoutSec ?? 2) * 500)),
 				)
 			: undefined;
-		const providerStallMs = deps.providerStallMs ?? OPENCODE_PROVIDER_STALL_MS;
 		let turnLiveSteps = 0;
 		let turnEmittedMessage = false;
 		const drainStepLog = () => {
@@ -1698,56 +1792,59 @@ ${pending.marker}`,
 		const stepLogTimer = stepLogPath
 			? setInterval(drainStepLog, 500)
 			: undefined;
-		const stallTimer = opencode
-			? setInterval(
-					() => {
-						if (
-							providerStalled ||
-							stallCheckPending ||
-							!nativeActivity ||
-							!nativeId ||
-							!nativeMessageId ||
-							nativeId !== sessionKey ||
-							nativeToolActions !== 0 ||
-							nativeActivity.state === "tool_pending" ||
-							nativeActivity.state === "tool_running" ||
-							nativeActivity.state === "approval_wait" ||
-							Date.now() - Date.parse(nativeActivity.observedAt) <
-								providerStallMs
-						)
-							return;
-						const observedAt = nativeActivity.observedAt;
-						stallCheckPending = true;
-						void (
-							deps.confirmProviderStallSafe?.({
-								executable: command[0]!,
-								sessionKey,
-								messageId: nativeMessageId,
-							}) ??
-							confirmOpenCodeStallSafe(command[0]!, sessionKey, nativeMessageId)
-						)
-							.then((safe) => {
-								if (
-									!safe ||
-									turnClosed ||
-									providerStalled ||
-									nativeToolActions !== 0 ||
-									nativeActivity?.observedAt !== observedAt ||
-									nativeActivity.state === "approval_wait"
-								)
-									return;
-								providerStalled = true;
-								observeNativeActivity("provider_stalled");
-								terminate();
-								stallKillTimer = setTimeout(() => forward("SIGKILL"), 5000);
-							})
-							.finally(() => {
-								stallCheckPending = false;
-							});
-					},
-					Math.min(30_000, Math.max(10, Math.floor(providerStallMs / 2))),
+		const stall = new AgentStallMonitor({
+			warnAfterMs: deps.providerStallMs,
+			busy: () => {
+				const pid = acpPid ?? child?.pid;
+				if (
+					turnClosed ||
+					!pid ||
+					identityMismatch ||
+					(opencode && openCodeTurnComplete)
 				)
-			: undefined;
+					return true;
+				const processes = kernelProcessTable();
+				return (
+					!processes?.some((row) => row.pid === pid) ||
+					processes.some(
+						(row) => row.pid !== pid && (row.ppid === pid || row.pgid === pid),
+					)
+				);
+			},
+			confirm: async () => {
+				if (opencode) {
+					if (!nativeMessageId || nativeId !== sessionKey) return false;
+					return (
+						deps.confirmProviderStallSafe?.({
+							executable: command[0]!,
+							sessionKey,
+							messageId: nativeMessageId,
+						}) ??
+						confirmOpenCodeStallSafe(command[0]!, sessionKey, nativeMessageId)
+					);
+				}
+				if (appServer) return appServer.confirmStallSafe();
+				// Codex exec has a provider status interface through app-server only.
+				// ACP has no session-status read. Its open work is observed on the stream.
+				return !codexJson;
+			},
+			onWarning: () => observeNativeActivity("provider_stall_warning"),
+			onProgress: () => observeNativeActivity("provider_progress"),
+			onStall: () => {
+				providerStalled = true;
+				observeNativeActivity(
+					opencode && nativeToolActions === 0
+						? "provider_stalled"
+						: "provider_stall_stopped",
+				);
+				if (appServer) void appServer.interrupt()?.catch(() => {});
+				else terminate();
+				stallKillTimer = setTimeout(() => {
+					if (appServer) appServer.close();
+					else forward("SIGKILL");
+				}, 5000);
+			},
+		});
 		const backgroundWaitIdleMs =
 			deps.backgroundWaitIdleMs ?? OPENCODE_BACKGROUND_WAIT_IDLE_MS;
 		const backgroundWaitTimer = opencode
@@ -1793,9 +1890,26 @@ ${pending.marker}`,
 					codex.outputSchema,
 					() => {
 						nativeId = sessionKey;
+						stall.start();
 						codex.onTurnStarted();
 					},
 					(method, params) => {
+						stall.progress();
+						if (method === "turn/completed") stall.close();
+						if (method === "serverRequest/resolved")
+							stall.setOpen(`request:${params.requestId}`, false);
+						const item = params.item as
+							| { id?: string; type?: string }
+							| undefined;
+						// A collab tool can finish after launching an agent that
+						// outlives the item. Provider state must rule that out.
+						if (item?.type === "collabAgentToolCall")
+							stall.setOpen("subagent:codex", true);
+						if (
+							item?.id &&
+							(method === "item/started" || method === "item/completed")
+						)
+							stall.setOpen(`item:${item.id}`, method === "item/started");
 						deps.onAgentEvent?.(Date.now());
 						if (method === "account/rateLimits/updated")
 							recordExecutorUsageSignal("codex", params, env);
@@ -1845,7 +1959,11 @@ ${pending.marker}`,
 						}))
 							deps.onAgentStep?.(step);
 					},
-					codex.onProviderRequest,
+					(request) => {
+						const handled = codex.onProviderRequest?.(request) ?? false;
+						stall.setOpen(`request:${request.id}`, handled);
+						return handled;
+					},
 				);
 				if (!nativeTurn) {
 					appServer.close();
@@ -1878,6 +1996,7 @@ ${pending.marker}`,
 						"utf8",
 					),
 					(event) => {
+						stall.event(event);
 						deps.onAgentEvent?.(Date.now());
 						if (event.type === "message") {
 							process.stdout.write(event.text);
@@ -1939,7 +2058,10 @@ ${pending.marker}`,
 						}
 					},
 					{
-						onSpawn: (pid) => deps.onSpawn?.(pid),
+						onSpawn: (pid) => {
+							acpPid = pid;
+							deps.onSpawn?.(pid);
+						},
 						onStderr: receiveStderr,
 						canStart,
 						bindSession: async (id) => {
@@ -2007,7 +2129,7 @@ ${pending.marker}`,
 			if (credentialTimer) clearInterval(credentialTimer);
 			if (stepLogTimer) clearInterval(stepLogTimer);
 			drainStepLog();
-			if (stallTimer) clearInterval(stallTimer);
+			stall.close();
 			if (stallKillTimer) clearTimeout(stallKillTimer);
 			if (backgroundWaitTimer) clearInterval(backgroundWaitTimer);
 			if (backgroundWaitKillTimer) clearTimeout(backgroundWaitKillTimer);
@@ -2051,7 +2173,9 @@ ${pending.marker}`,
 		if (providerStalled) {
 			exitCode = 1;
 			telemetry.finalMessage =
-				"OpenCode provider stream made no progress before any tool action or approval request; the dispatcher stopped this turn for safe fresh recovery.";
+				opencode && nativeToolActions === 0
+					? "OpenCode provider stream made no progress before any tool action or approval request; the dispatcher stopped this turn for safe fresh recovery."
+					: "The dispatcher stopped the turn after a stall warning and a second period without agent or child-process activity.";
 		}
 		try {
 			if (

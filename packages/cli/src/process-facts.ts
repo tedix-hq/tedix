@@ -21,6 +21,7 @@ export interface KernelProcessFacts {
 export interface KernelProcessRow {
 	pid: number;
 	ppid: number;
+	pgid?: number;
 	comm: string;
 	args: string;
 }
@@ -83,7 +84,15 @@ function linuxTable(): KernelProcessRow[] | undefined {
 						.filter(Boolean)
 						.join(" ");
 				} catch {}
-				return [{ pid, ppid: Number(stat.fields[1]), comm: stat.comm, args }];
+				return [
+					{
+						pid,
+						ppid: Number(stat.fields[1]),
+						pgid: Number(stat.fields[2]),
+						comm: stat.comm,
+						args,
+					},
+				];
 			} catch {
 				return [];
 			}
@@ -305,7 +314,7 @@ function darwinTable(): KernelProcessRow[] | undefined {
 	return Array.from(pids.slice(0, n >> 2)).flatMap((pid) => {
 		if (pid <= 0) return [];
 		const info = darwinShortInfo(pid);
-		return info ? [{ pid, ppid: info.ppid, comm: info.comm, args: "" }] : [];
+		return info ? [{ pid, ...info, args: "" }] : [];
 	});
 }
 

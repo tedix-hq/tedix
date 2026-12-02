@@ -6,7 +6,6 @@ import {
 	adapterConformance,
 	type AdapterFixture,
 } from "./agent-conformance.test-support";
-import { AgentEvents, agentActivity } from "./agent-runtime";
 import { laneProcessIdentity } from "./lane-process-recovery";
 
 function fixture(agent: keyof typeof acpAgents): AdapterFixture {
@@ -172,35 +171,6 @@ it("cancels through ACP before terminating an unresponsive process", async () =>
 	await Bun.sleep(20);
 	expect(calls).toEqual(["session/cancel", "TERM/KILL"]);
 	await adapter.shutdown();
-});
-
-it("suspends inactivity for requests, tools, subagents, and a machine sleep gap", async () => {
-	const source = new AgentEvents();
-	let offset = 0;
-	const iterator = agentActivity(source, 15, () => Date.now() + offset)[
-		Symbol.asyncIterator
-	]();
-	source.push({ type: "turn_started", marker: "m", turnId: "t" });
-	await iterator.next();
-	for (const event of [
-		{ type: "tool", turnId: "t", id: "x", name: "tool", status: "open" },
-		{ type: "request", turnId: "t", id: "x", status: "pending" },
-		{ type: "subagent", turnId: "t", id: "x", status: "open" },
-	] as const) {
-		source.push(event);
-		await iterator.next();
-		const next = iterator.next();
-		await Bun.sleep(30);
-		if (event.type === "request") source.push({ ...event, status: "resolved" });
-		else source.push({ ...event, status: "closed" });
-		await next;
-	}
-	const next = iterator.next();
-	offset = 60_000;
-	await Bun.sleep(20);
-	source.push({ type: "turn_terminal", turnId: "t", status: "completed" });
-	expect((await next).value?.type).toBe("turn_terminal");
-	source.end();
 });
 
 it("matches out-of-order replies without confusing agent requests with client ids, then escalates shutdown", async () => {

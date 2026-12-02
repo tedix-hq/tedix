@@ -16286,6 +16286,7 @@ describe("watching and steering a run", () => {
 					steered.push(text);
 					return true;
 				},
+				confirmStallSafe: async () => false,
 				interrupt: () => undefined,
 				turn: async () => undefined,
 			},

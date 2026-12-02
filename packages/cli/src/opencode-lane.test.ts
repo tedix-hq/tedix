@@ -293,6 +293,7 @@ process.stdin.resume(); process.stdin.on('end', () => {
 	expect(code).toBe(1);
 	expect(activities.map((activity) => activity.state)).toEqual([
 		"provider_waiting",
+		"provider_stall_warning",
 		"provider_stalled",
 	]);
 	expect(
@@ -379,6 +380,7 @@ process.stdin.resume(); process.stdin.on('end', () => {
 	expect(code).toBe(0);
 	expect(activities.map((activity) => activity.state)).toEqual([
 		"provider_waiting",
+		"provider_stall_warning",
 	]);
 });
 

@@ -257,6 +257,10 @@ export function nativeActivityLabel(
 				: `Tool running · ${elapsed}`;
 		case "approval_wait":
 			return `Waiting for tool approval · ${elapsed}`;
+		case "provider_stall_warning":
+			return `Possible provider stall; monitoring · ${elapsed}`;
+		case "provider_stall_stopped":
+			return `Turn stopped after a stall · ${elapsed}`;
 		case "provider_stalled":
 			return `Provider stall detected; fresh recovery scheduled · ${elapsed}`;
 		case "provider_waiting":
