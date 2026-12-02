@@ -234,7 +234,7 @@ export function OrganizationProfileForm({
 							form={form}
 							name="slug"
 							label="Slug"
-							description="URL-friendly identifier for your organization. Changing it moves this workspace's *.os.tedix.dev origin."
+							description="URL-friendly identifier for your organization. Changing it moves this organization's *.os.tedix.dev address."
 						>
 							{(field, meta) => (
 								<FormInput

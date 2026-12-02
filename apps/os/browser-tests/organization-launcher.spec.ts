@@ -102,7 +102,7 @@ try {
 				fullPage: true,
 			});
 		await page
-			.getByRole("searchbox", { name: "Search workspaces" })
+			.getByRole("searchbox", { name: "Search organizations" })
 			.fill("Saved");
 		assert.equal(await page.locator("li").count(), 1);
 		assert.equal(await page.locator('img[src="/fixture-logo.svg"]').count(), 1);

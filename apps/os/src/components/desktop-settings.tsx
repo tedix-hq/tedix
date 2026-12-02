@@ -1066,8 +1066,8 @@ function ThisMacBody({
 					</Button>
 				</SettingsRow>
 				<SettingsRow
-					description="A self-contained Tedix workspace to try, stored on this Mac."
-					title="Try a sample workspace"
+					description="A self-contained sample organization to try, stored on this Mac."
+					title="Try a sample organization"
 				>
 					<Button
 						onClick={() => void api.action("local-workspace")}

@@ -292,7 +292,7 @@ describe("authoritySummary", () => {
 			}),
 		).toContain("machine sign-in");
 		expect(authoritySummary({ ...base, role: null, permissions: [] })).toBe(
-			"This sign-in has no permissions in this workspace.",
+			"This sign-in has no permissions in this organization.",
 		);
 	});
 });
@@ -603,7 +603,7 @@ describe("SettingsPage", () => {
 		const container = render("workspace");
 		await flush();
 		expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-			"Workspace context is unavailable",
+			"Organization details are unavailable",
 		);
 		const connections = render("connected-agents");
 		await flush();

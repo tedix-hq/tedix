@@ -244,7 +244,7 @@ async function handleDescopeOutboundConnect(
 	if (tenantLevel && body.tenantId !== hostTenantId) {
 		return refuse(
 			403,
-			"Tenant connection target does not match this workspace.",
+			"Tenant connection target does not match this organization.",
 		);
 	}
 	if (tenantLevel) {
@@ -351,7 +351,7 @@ async function handleDescopeOutboundConnect(
 		} catch {
 			return refuse(
 				403,
-				"This account is not available to you in this workspace.",
+				"This account is not available to you in this organization.",
 			);
 		}
 	}
@@ -573,10 +573,10 @@ function tenantResolutionUnavailable(request: Request): Response {
 						? null
 						: `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Workspace temporarily unavailable</title>
+<title>Organization temporarily unavailable</title>
 <style>body{font:1rem/1.5 system-ui,sans-serif;margin:0;padding:24px;min-height:80vh;display:grid;place-items:center;background:#fafafa;color:#202020}main{max-width:36rem}h1{font-size:1.5rem}a{display:inline-block;padding:12px 20px;border:1px solid currentColor;border-radius:8px;color:inherit}small{display:block;margin-top:24px;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){body{background:#181818;color:#eee}}</style>
-</head><body><main><h1>Workspace temporarily unavailable</h1>
-<p>We couldn’t load this workspace. Please wait a moment, then try again.</p>
+</head><body><main><h1>Organization temporarily unavailable</h1>
+<p>We couldn’t load this organization. Please wait a moment, then try again.</p>
 <a href="">Try again</a><small>Reference: ${requestId}</small></main></body></html>`,
 					{
 						status: 503,

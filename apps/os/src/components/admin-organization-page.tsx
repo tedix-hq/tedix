@@ -117,7 +117,7 @@ export function AdminOrganizationPage() {
 		<Page width="xl">
 			<PageHeader>
 				<PageHeading>
-					<PageTitle>Organization settings</PageTitle>
+					<PageTitle>Organization profile</PageTitle>
 					<PageDescription>
 						Manage your organization’s details, appearance, billing, and sign-in
 						settings.

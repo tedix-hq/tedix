@@ -1790,7 +1790,7 @@ describe("Tedix OS origin router", () => {
 			const html = await response.text();
 			const doc = new window.DOMParser().parseFromString(html, "text/html");
 			expect(doc.querySelector("main h1")?.textContent).toBe(
-				"Workspace temporarily unavailable",
+				"Organization temporarily unavailable",
 			);
 			expect(doc.querySelector("a")?.textContent).toBe("Try again");
 			expect(doc.querySelector("a")?.getAttribute("href")).toBe("");

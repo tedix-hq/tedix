@@ -61,12 +61,12 @@ function InvitationAcceptanceContent() {
 		const selected = await descope.selectTenant(target.tenantId);
 		if (!selected.ok)
 			throw new Error(
-				"We could not open the invited workspace. Ask for a new invitation.",
+				"We could not open the organization you were invited to. Ask for a new invitation.",
 			);
 		const sessionJwt = selected.data?.sessionJwt;
 		if (!sessionJwt)
 			throw new Error(
-				"Sign-in did not return a workspace session. Try the invitation link again.",
+				"Sign-in did not return a session for this organization. Try the invitation link again.",
 			);
 
 		// The selected tenant claim lets the normal organization sync repair any
@@ -116,7 +116,7 @@ function InvitationAcceptanceContent() {
 					await finishInvitation(target, result.data.sessionJwt, descopeUserId);
 				} catch {
 					setError(
-						"Your invitation was verified, but workspace setup could not finish. Please sign in again to retry.",
+						"Your invitation was verified, but joining the organization could not finish. Please sign in again to retry.",
 					);
 				}
 			},
@@ -131,7 +131,7 @@ function InvitationAcceptanceContent() {
 			<main className="product-login-page">
 				<section className="product-login-panel" aria-label="Finish invitation">
 					<TedixBrandMark />
-					<h1>Finish joining your workspace</h1>
+					<h1>Finish joining your organization</h1>
 					<p>
 						This invitation link has already been used or expired. Sign in with
 						the invited email address to finish joining.
@@ -152,7 +152,7 @@ function InvitationAcceptanceContent() {
 								descopeUserId,
 							).catch(() => {
 								setError(
-									"We could not finish workspace setup. Please sign in again to retry.",
+									"We could not finish joining the organization. Please sign in again to retry.",
 								);
 							});
 						}}

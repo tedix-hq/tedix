@@ -21,7 +21,7 @@ export function BrokerLoginPage({
 		<AccountAuthProvider>
 			<CredentialPostLoginScreen
 				title="Sign in to Tedix OS"
-				description="Continue to your company workspace."
+				description="Continue to your organization."
 				redirectUrl={buildOsAuthReturnUrl(window.location.href)}
 				buildAction={() => {
 					const destination = new URL(

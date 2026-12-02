@@ -48,7 +48,13 @@ describe("Settings sidebar", () => {
 			[...nav(doc).querySelectorAll('[data-sidebar="group-label"]')].map(
 				(label) => label.textContent,
 			),
-		).toEqual(["Personal", "Workspace", "Connections", "Billing", "History"]);
+		).toEqual([
+			"Personal",
+			"Organization",
+			"Connections",
+			"Billing",
+			"History",
+		]);
 		expect(nav(doc).textContent).toContain("Usage");
 		expect(doc.querySelector('a[href="/audit"]')?.textContent).toBe(
 			"Activity log",
@@ -71,12 +77,12 @@ describe("Settings sidebar", () => {
 				["Preferences", "Notifications", "Organizations", "My accounts"],
 			],
 			[
-				"Workspace",
+				"Organization",
 				[
-					"Workspace overview",
+					"Organization overview",
 					"Routing",
 					"Admin overview",
-					"Organization",
+					"Organization profile",
 					"Website chat",
 					"Templates",
 				],

@@ -246,7 +246,7 @@ export function inferenceAdmissionLabel(input: {
 		: "AI replies are off in this local session";
 }
 
-/** Summarize the organization policy shown in Workspace context. */
+/** Summarize the organization policy shown in Organization details. */
 export function modelPolicySummary(
 	policy: AiGatewayAdmissionPolicy | null,
 ): string {
@@ -328,7 +328,7 @@ export function authoritySummary(authority: OsCallerAuthority): string {
 	if (authority.machineScopes.length > 0) {
 		return "This is a machine sign-in; its access is set by the scopes under Technical details.";
 	}
-	return "This sign-in has no permissions in this workspace.";
+	return "This sign-in has no permissions in this organization.";
 }
 
 /** Injectable-link seam for tests that render without a RouterProvider. */
@@ -412,11 +412,11 @@ function OperationalContextSection({
 		<PageSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Workspace context</SectionTitle>
+					<SectionTitle>Organization details</SectionTitle>
 					<SectionDescription>
 						{localEvaluation
-							? "Sample workspace stored on this machine. It grants no production access."
-							: "Your workspace, permissions, and usage. Open each page to make changes."}
+							? "Sample organization stored on this machine. It grants no production access."
+							: "Your organization, permissions and usage. Open each page to make changes."}
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -424,7 +424,7 @@ function OperationalContextSection({
 			{context.isPending && <ListSkeleton rows={2} rowClassName="h-20" />}
 			{context.isError && (
 				<LoadError
-					title="Workspace context is unavailable"
+					title="Organization details are unavailable"
 					error={context.error}
 					onRetry={() => {
 						void context.refetch();
@@ -439,7 +439,7 @@ function OperationalContextSection({
 						title={context.data.organization.name}
 						description={`${context.data.organization.slug} · ${
 							context.data.organization.type === "personal"
-								? "Personal workspace"
+								? "Personal organization"
 								: "Organization"
 						}`}
 					>
@@ -470,7 +470,7 @@ function OperationalContextSection({
 									? `Version ${context.data.purpose.charter.version} · ${context.data.purpose.charter.status} · review due ${absoluteTime(
 											context.data.purpose.charter.reviewDueAt,
 										)}`
-									: "No charter authored for this workspace yet."
+									: "No charter written for this organization yet."
 						}
 					>
 						<Button
@@ -497,7 +497,7 @@ function OperationalContextSection({
 													localInferenceEnabled,
 												},
 											)} · ${modelPolicySummary(entitlement.data.modelPolicy)}`
-										: "No AI plan is set up — AI can't run in this workspace."
+										: "No AI plan is set up — AI can't run in this organization."
 						}
 					>
 						<Button
@@ -522,7 +522,7 @@ function OperationalContextSection({
 										? "No connection state returned."
 										: `${formatCount(connected)} connected of ${formatCount(
 												connections.data?.data.length ?? 0,
-											)} known to this workspace.`
+											)} known to this organization.`
 						}
 					>
 						<Button
@@ -574,7 +574,7 @@ export function SettingsPage({
 		__LOCAL_DEMO_ENABLED__ &&
 		resolveOsTenant(window.location.hostname).kind === "local";
 	const page = SETTINGS_PAGES[section];
-	const workspace = operationalContext.data;
+	const organization = operationalContext.data;
 
 	return (
 		<Page>
@@ -593,7 +593,7 @@ export function SettingsPage({
 			{section === "notifications" &&
 				(localEvaluation ? (
 					<Text tone="secondary">
-						Push notifications are unavailable in the sample workspace.
+						Push notifications are unavailable in the sample organization.
 					</Text>
 				) : (
 					<WebPushSettings />
@@ -601,7 +601,7 @@ export function SettingsPage({
 			{section === "organizations" &&
 				(localEvaluation ? (
 					<Text tone="secondary">
-						Organization memberships are unavailable in the sample workspace.
+						Organization memberships are unavailable in the sample organization.
 					</Text>
 				) : (
 					<>
@@ -625,14 +625,14 @@ export function SettingsPage({
 						MembersLinkComponent={MembersLinkComponent}
 					/>
 					{!localEvaluation &&
-						workspace &&
-						["owner", "admin"].includes(workspace.authority.role ?? "") && (
+						organization &&
+						["owner", "admin"].includes(organization.authority.role ?? "") && (
 							<PageSection>
 								<WorkspaceAppRenderer
 									manifest={{
 										entry: ORGANIZATION_DOMAIN_ENTRY,
 										capabilities: [],
-										config: { organizationId: workspace.organization.id },
+										config: { organizationId: organization.organization.id },
 									}}
 								/>
 							</PageSection>
@@ -641,28 +641,28 @@ export function SettingsPage({
 			)}
 			{section === "routing" && (
 				<PageSection>
-					{localEvaluation || !workspace ? (
+					{localEvaluation || !organization ? (
 						<Text tone="secondary">
-							Routing is unavailable in the sample workspace.
+							Routing is unavailable in the sample organization.
 						</Text>
 					) : (
 						<WorkspaceAppRenderer
 							manifest={{
 								entry: ROUTING_MODE_ENTRY,
 								capabilities: [],
-								config: { organizationId: workspace.organization.id },
+								config: { organizationId: organization.organization.id },
 							}}
 						/>
 					)}
 				</PageSection>
 			)}
-			{section === "connected-agents" && !localEvaluation && workspace && (
+			{section === "connected-agents" && !localEvaluation && organization && (
 				<PageSection>
 					<WorkspaceAppRenderer
 						manifest={{
 							entry: "tedix:app/agent-work-management",
 							capabilities: [],
-							config: { organizationId: workspace.organization.id },
+							config: { organizationId: organization.organization.id },
 						}}
 					/>
 				</PageSection>
@@ -673,7 +673,7 @@ export function SettingsPage({
 						<SectionHeading>
 							<SectionTitle>Command line</SectionTitle>
 							<SectionDescription>
-								Check which workspace your command-line tool is connected to.
+								Check which organization your command-line tool is connected to.
 							</SectionDescription>
 						</SectionHeading>
 					</SectionHeader>
@@ -683,7 +683,7 @@ export function SettingsPage({
 							description={
 								<>
 									Run <CodeInline>tedix auth status</CodeInline> to see your CLI
-									workspace and gateway.
+									organization and gateway.
 									{localEvaluation
 										? " This preview uses separate credentials."
 										: null}

@@ -109,11 +109,11 @@ const SLUG_AVAILABILITY_DEBOUNCE_MS = 350;
 const WELL_FORMED_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 const organizationOnboardingSchema = z.object({
-	name: z.string().trim().min(1, "Enter a workspace name.").max(120),
+	name: z.string().trim().min(1, "Enter an organization name.").max(120),
 	slug: z
 		.string()
 		.trim()
-		.regex(WELL_FORMED_SLUG, "Enter a valid workspace URL."),
+		.regex(WELL_FORMED_SLUG, "Enter a valid organization URL."),
 });
 
 function readRecentWorkspaceIds(): string[] {
@@ -146,11 +146,11 @@ export interface OnboardingOrganization {
 
 /**
  * Matches the typed oRPC CONFLICT error the API throws when the requested
- * workspace URL is already taken. Every other failure — most importantly the
+ * organization URL is already taken. Every other failure — most importantly the
  * non-atomic provisioning SERVICE_UNAVAILABLE — is a retry-the-same-submit
  * case, because the server reuses whatever it already provisioned.
  */
-/** Long enough to read "Your workspace is ready", short enough to feel instant. */
+/** Long enough to read "Your organization is ready", short enough to feel instant. */
 export const ONBOARDING_SUCCESS_NAVIGATE_DELAY_MS = 1200;
 
 export function isSlugConflictError(error: unknown): boolean {
@@ -189,7 +189,7 @@ export function OrganizationOnboardingFormView({
 	onSubmit: (value: z.output<typeof organizationOnboardingSchema>) => void;
 	/** Non-conflict failure: provisioning/SERVICE_UNAVAILABLE and everything else. */
 	provisioningError?: boolean;
-	/** CONFLICT: the requested workspace URL is taken; keep the form enabled. */
+	/** CONFLICT: the requested organization URL is taken; keep the form enabled. */
 	slugConflictMessage?: string;
 	/**
 	 * A confirmed pre-submit availability failure for the current slug. Unlike a
@@ -197,7 +197,7 @@ export function OrganizationOnboardingFormView({
 	 * that is already known to fail. An in-flight check must NOT set this.
 	 */
 	submitting: boolean;
-	/** When set, the workspace exists: render the completion moment instead of the form. */
+	/** When set, the organization exists: render the completion moment instead of the form. */
 	successUrl?: string | null;
 	localEvaluation?: boolean;
 	localPort?: string;
@@ -262,12 +262,12 @@ export function OrganizationOnboardingFormView({
 						>
 							<Check size={24} weight="bold" />
 						</span>
-						<PageTitle>Your workspace is ready</PageTitle>
+						<PageTitle>Your organization is ready</PageTitle>
 						<Link className="break-all font-mono" href={successUrl}>
 							{displayHost(successUrl)}
 						</Link>
 						<Text role="control" tone="secondary">
-							Opening your workspace…
+							Opening your organization…
 						</Text>
 					</div>
 				</Surface>
@@ -284,12 +284,12 @@ export function OrganizationOnboardingFormView({
 						: "WELCOME TO TEDIX OS"}
 				</p>
 				<PageTitle>
-					{localEvaluation ? "Name your OS" : "Create your workspace"}
+					{localEvaluation ? "Name your OS" : "Create your organization"}
 				</PageTitle>
 				<Text role="control" tone="secondary">
 					{localEvaluation
-						? "Start with an empty, durable workspace on this machine. Choose its name and local address."
-						: "Choose a name and web address for your workspace. Tedix Cloud is in private beta, by invitation."}
+						? "Start with an empty organization on this machine. Choose its name and local address."
+						: "Choose a name and web address for your organization. Tedix Cloud is in private beta, by invitation."}
 				</Text>
 				{email ? (
 					<Text role="control" tone="secondary">
@@ -312,7 +312,7 @@ export function OrganizationOnboardingFormView({
 						if (!slugUnavailable) void form.handleSubmit();
 					}}
 				>
-					<FormField form={form} name="name" label="Workspace name">
+					<FormField form={form} name="name" label="Organization name">
 						{(field, meta) => (
 							<Input
 								id={meta.id}
@@ -342,7 +342,7 @@ export function OrganizationOnboardingFormView({
 							/>
 						)}
 					</FormField>
-					<FormField form={form} name="slug" label="Workspace URL">
+					<FormField form={form} name="slug" label="Organization URL">
 						{(field, meta) => (
 							<Input
 								id={meta.id}
@@ -376,8 +376,8 @@ export function OrganizationOnboardingFormView({
 					{slugConflictMessage || slugUnavailable ? (
 						<div className="-mt-2" role="alert">
 							<Text role="label" tone="error">
-								{slugConflictMessage ?? "That workspace URL is taken."} Pick a
-								different workspace URL above.
+								{slugConflictMessage ?? "That organization URL is taken."} Pick
+								a different organization URL above.
 							</Text>
 						</div>
 					) : null}
@@ -390,12 +390,12 @@ export function OrganizationOnboardingFormView({
 						{workspaceUrl ??
 							(localEvaluation
 								? `http://your-os.localhost${localPort ? `:${localPort}` : ""}/`
-								: "https://your-workspace.os.tedix.dev/")}
+								: "https://your-organization.os.tedix.dev/")}
 					</Text>
 					{provisioningError && !submitting ? (
 						<Alert variant="destructive">
 							<AlertTitle>
-								Something went wrong preparing your workspace.
+								Something went wrong preparing your organization.
 							</AlertTitle>
 							<AlertDescription>
 								<p>
@@ -422,7 +422,7 @@ export function OrganizationOnboardingFormView({
 						aria-live="polite"
 					>
 						{submitting
-							? "Setting up your workspace… this can take a few seconds."
+							? "Setting up your organization… this can take a few seconds."
 							: null}
 					</Text>
 					<Button
@@ -438,16 +438,16 @@ export function OrganizationOnboardingFormView({
 						{localEvaluation
 							? "Start my OS"
 							: completionTarget === "cli"
-								? "Create workspace and continue"
-								: "Create workspace"}
+								? "Create organization and continue"
+								: "Create organization"}
 					</Button>
 				</form>
 				<Text role="caption" tone="secondary" className="pt-1 text-center">
 					{localEvaluation
-						? "Your workspace data stays on this machine. If you enable AI, prompts are sent to your configured provider and may incur charges. No Tedix Cloud account is needed."
+						? "Your organization's data stays on this machine. If you enable AI, prompts are sent to your configured provider and may incur charges. No Tedix Cloud account is needed."
 						: completionTarget === "cli"
-							? "Tedix creates your workspace, then returns you to the CLI on your device."
-							: "Your workspace gets its own private address. Invite your team and adjust settings once you're in."}
+							? "Tedix creates your organization, then returns you to the CLI on your device."
+							: "Your organization gets its own private address. Invite your team and adjust settings once you're in."}
 				</Text>
 			</Surface>
 		</main>
@@ -516,7 +516,7 @@ export function OrganizationOnboardingForm({
 			// Open the device setup prompt on the first visit to a newly created
 			// workspace. The prompt remains optional and does not run local code.
 			target = new URL("/workspaces?setup=1", target).href;
-			// A brief "you're all set" moment before the workspace opens. The
+			// A brief "you're all set" moment before the organization opens. The
 			// success card also renders the URL as a plain anchor, so a blocked
 			// or failed navigation still leaves the user a manual path in.
 			setSuccessUrl(target);
@@ -539,7 +539,7 @@ export function OrganizationOnboardingForm({
 				slugConflict
 					? complete.error instanceof Error
 						? complete.error.message
-						: `${complete.variables?.slug ?? "That workspace"}.os.tedix.dev is already taken.`
+						: `${complete.variables?.slug ?? "That organization"}.os.tedix.dev is already taken.`
 					: undefined
 			}
 			provisioningError={complete.error !== null && !slugConflict}
@@ -731,7 +731,7 @@ function WorkspaceRow({
 			) : null}
 			{disabled ? (
 				<Text role="label" tone="secondary" className="max-w-65 px-2">
-					This workspace is still being set up.
+					This organization is still being set up.
 				</Text>
 			) : !osSurface &&
 			  !workspace.canEnableOs &&
@@ -792,7 +792,7 @@ export function OrganizationLauncherContent({
 		[normalizedQuery, sortedWorkspaces],
 	);
 	const workspaceCountLabel = `${visibleWorkspaces.length} ${
-		visibleWorkspaces.length === 1 ? "workspace" : "workspaces"
+		visibleWorkspaces.length === 1 ? "organization" : "organizations"
 	}`;
 	useEffect(() => {
 		const focusSearch = (event: globalThis.KeyboardEvent) => {
@@ -894,27 +894,27 @@ export function OrganizationLauncherContent({
 					<div className="flex flex-col items-start justify-between gap-5 md:flex-row md:items-end">
 						<div className="min-w-0">
 							<PageTitle>
-								{localEvaluation ? "Open your local OS" : "Workspaces"}
+								{localEvaluation ? "Open your local OS" : "Organizations"}
 							</PageTitle>
 							<Text role="control" tone="secondary">
 								{localEvaluation
 									? "Your local OS data stays on this machine."
-									: "Open a workspace or use its connected services."}
+									: "Open an organization or use its connected services."}
 							</Text>
 						</div>
 						{localEvaluation ? null : (
 							<Button render={<a href="/account/onboarding?new=1" />} size="sm">
 								<Plus size={15} aria-hidden="true" />
-								New workspace
+								New organization
 							</Button>
 						)}
 					</div>
 				</header>
 				{blockedReturnTarget ? (
 					<Alert variant="destructive">
-						<AlertTitle>That workspace is not available</AlertTitle>
+						<AlertTitle>That organization is not available</AlertTitle>
 						<AlertDescription>
-							Pick a workspace you are a member of from the list below.
+							Pick an organization you are a member of from the list below.
 						</AlertDescription>
 					</Alert>
 				) : null}
@@ -922,8 +922,8 @@ export function OrganizationLauncherContent({
 					<SearchInput
 						containerClassName="w-full"
 						ref={searchRef}
-						aria-label="Search workspaces"
-						placeholder="Search workspaces"
+						aria-label="Search organizations"
+						placeholder="Search organizations"
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
 						trailing={
@@ -948,9 +948,9 @@ export function OrganizationLauncherContent({
 							<EmptyMedia variant="icon">
 								<Signpost />
 							</EmptyMedia>
-							<EmptyTitle>No workspace yet</EmptyTitle>
+							<EmptyTitle>No organization yet</EmptyTitle>
 							<EmptyDescription>
-								Ask an administrator for an invite or create a workspace.
+								Ask an administrator for an invite or create an organization.
 							</EmptyDescription>
 						</EmptyHeader>
 					</Empty>
@@ -960,7 +960,7 @@ export function OrganizationLauncherContent({
 							<EmptyMedia variant="icon">
 								<MagnifyingGlass />
 							</EmptyMedia>
-							<EmptyTitle>No matching workspace</EmptyTitle>
+							<EmptyTitle>No matching organization</EmptyTitle>
 							<EmptyDescription>Try another name or slug.</EmptyDescription>
 						</EmptyHeader>
 						<EmptyContent>

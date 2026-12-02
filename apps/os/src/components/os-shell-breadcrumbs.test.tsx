@@ -14,7 +14,7 @@ vi.mock("@/lib/os-query-options", () => ({
 
 describe("shell page titles", () => {
 	it.each([
-		["/admin/organization", "Settings · Organization"],
+		["/admin/organization", "Settings · Organization profile"],
 		["/account/profile", "Settings · Profile"],
 		["/account/settings/routing", "Settings · Routing"],
 		["/team/tedi-1/memory", "Team · Memory"],

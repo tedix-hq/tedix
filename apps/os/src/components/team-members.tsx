@@ -562,7 +562,7 @@ function TeamMembersPanelBody({
 								size="sm"
 								title={
 									isPersonalOrg
-										? "Personal workspaces do not support team invitations"
+										? "Personal organizations do not support team invitations"
 										: undefined
 								}
 							>

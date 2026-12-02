@@ -731,7 +731,7 @@ describe("members surface", () => {
 		const invite = button("Invite member");
 		expect(invite?.disabled).toBe(true);
 		expect(invite?.getAttribute("aria-label")).toContain(
-			"Personal workspaces do not support",
+			"Personal organizations do not support",
 		);
 	});
 

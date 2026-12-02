@@ -79,7 +79,7 @@ try {
 		const state = await navState(page);
 		assert.deepEqual(
 			state.groups,
-			["Personal", "Workspace", "Connections", "Billing", "History"],
+			["Personal", "Organization", "Connections", "Billing", "History"],
 			JSON.stringify(state),
 		);
 		assert(state.links.length >= 10, JSON.stringify(state));
@@ -169,12 +169,14 @@ try {
 				path: `${shots}/preferences-${width}-${theme}.png`,
 			});
 		if (phone) await page.locator("[data-settings-menu]").click();
-		await navigation.getByRole("link", { name: "Workspace overview" }).click();
+		await navigation
+			.getByRole("link", { name: "Organization overview" })
+			.click();
 		await page.waitForURL(
 			(url) => url.pathname === "/account/settings/workspace",
 		);
 		await page
-			.getByRole("heading", { name: "Workspace overview", level: 1 })
+			.getByRole("heading", { name: "Organization overview", level: 1 })
 			.waitFor();
 		assert.equal(
 			await page.getByRole("button", { name: "Save preferences" }).count(),

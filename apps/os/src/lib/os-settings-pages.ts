@@ -15,8 +15,8 @@ export const SETTINGS_PAGES = {
 			"Manage your organization memberships and personal agent contributions.",
 	},
 	workspace: {
-		label: "Workspace overview",
-		description: "Review access and services for the current workspace.",
+		label: "Organization overview",
+		description: "Review access and services for the current organization.",
 	},
 	routing: {
 		label: "Routing",
@@ -25,7 +25,8 @@ export const SETTINGS_PAGES = {
 	},
 	"connected-agents": {
 		label: "Connected agents",
-		description: "Review the agents and tools that connect to this workspace.",
+		description:
+			"Review the agents and tools that connect to this organization.",
 	},
 	"this-mac": {
 		label: "This Mac",

@@ -265,7 +265,7 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-organization",
 		path: "/admin/organization",
-		label: "Organization",
+		label: "Organization profile",
 		parentId: "admin",
 		palette: true,
 		settings: true,

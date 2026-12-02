@@ -154,8 +154,8 @@ describe("OrganizationLauncherContent", () => {
 		expect(html).toContain('aria-label="Copy MCP gateway"');
 		expect(html).not.toContain("CMS");
 		expect(html).toContain('data-workspace-link="true"');
-		expect(html).toContain("Search workspaces");
-		expect(html).toContain("1 workspace");
+		expect(html).toContain("Search organizations");
+		expect(html).toContain("1 organization");
 		expect(html).not.toContain("Dashboard");
 		expect(html).toContain("member@example.com");
 		expect(html).not.toContain("TEDIX OS");
@@ -197,7 +197,7 @@ describe("OrganizationLauncherContent", () => {
 		);
 		expect(html).toContain('aria-haspopup="menu"');
 		expect(html).toContain('href="/account/onboarding?new=1"');
-		expect(html).toContain("New workspace");
+		expect(html).toContain("New organization");
 		const local = renderToStaticMarkup(
 			<OrganizationLauncherContent
 				email="operator@local.test"
@@ -245,8 +245,8 @@ describe("OrganizationLauncherContent", () => {
 				blockedReturnTarget
 			/>,
 		);
-		expect(html).toContain("No workspace yet");
-		expect(html).toContain("That workspace is not available");
+		expect(html).toContain("No organization yet");
+		expect(html).toContain("That organization is not available");
 	});
 
 	it("opens an existing organization on its isolated localhost origin", () => {
@@ -310,7 +310,7 @@ describe("OrganizationLauncherContent", () => {
 		});
 
 		const input = container.querySelector(
-			'input[aria-label="Search workspaces"]',
+			'input[aria-label="Search organizations"]',
 		) as HTMLInputElement;
 		act(() => {
 			Object.getOwnPropertyDescriptor(
@@ -322,7 +322,7 @@ describe("OrganizationLauncherContent", () => {
 
 		expect(container.textContent).toContain("Beta Studio");
 		expect(container.textContent).not.toContain("Alpha Company");
-		expect(container.textContent).toContain("1 workspace");
+		expect(container.textContent).toContain("1 organization");
 		act(() => root.unmount());
 	});
 
@@ -336,10 +336,10 @@ describe("OrganizationLauncherContent", () => {
 				onSubmit={() => undefined}
 			/>,
 		);
-		expect(html).toContain("Create your workspace");
+		expect(html).toContain("Create your organization");
 		expect(html).toContain("new-user@tedix.tech");
 		expect(html).toContain("https://new-users-workspace.os.tedix.dev");
-		expect(html).toContain("Create workspace");
+		expect(html).toContain("Create organization");
 	});
 
 	it("explains that CLI onboarding returns to the requesting terminal", () => {
@@ -353,7 +353,7 @@ describe("OrganizationLauncherContent", () => {
 				onSubmit={() => undefined}
 			/>,
 		);
-		expect(html).toContain("Create workspace and continue");
+		expect(html).toContain("Create organization and continue");
 		expect(html).toContain("returns you to the CLI");
 	});
 
@@ -373,7 +373,7 @@ describe("OrganizationLauncherContent", () => {
 		expect(html).toContain("Name your OS");
 		expect(html).toContain("Start my OS");
 		expect(html).toContain("http://my-local-os.localhost:3030/");
-		expect(html).toContain("Your workspace data stays on this machine");
+		expect(html).toContain("data stays on this machine");
 		expect(html).toContain("prompts are sent to your configured provider");
 	});
 
@@ -384,12 +384,12 @@ describe("OrganizationLauncherContent", () => {
 				initialName="Acme"
 				initialSlug="acme"
 				submitting={false}
-				slugConflictMessage='Workspace URL "acme.os.tedix.dev" is already taken.'
+				slugConflictMessage='Organization URL "acme.os.tedix.dev" is already taken.'
 				onSubmit={() => undefined}
 			/>,
 		);
 		expect(html).toContain("is already taken");
-		expect(html).toContain("Pick a different workspace URL");
+		expect(html).toContain("Pick a different organization URL");
 		expect(html).toContain('role="alert"');
 		expect(html).toContain('aria-invalid="true"');
 		// The conflict is recoverable in place: no retry button, nothing disabled.
@@ -409,7 +409,7 @@ describe("OrganizationLauncherContent", () => {
 				onSubmit={() => undefined}
 			/>,
 		);
-		expect(html).toContain("Something went wrong preparing your workspace.");
+		expect(html).toContain("Something went wrong preparing your organization.");
 		expect(html).toContain("Retrying is safe");
 		expect(html).toContain("reuses");
 		expect(html).toContain("Try again");
@@ -426,7 +426,7 @@ describe("OrganizationLauncherContent", () => {
 			/>,
 		);
 		expect(html).toContain(
-			"Setting up your workspace… this can take a few seconds.",
+			"Setting up your organization… this can take a few seconds.",
 		);
 		expect(html).toContain('aria-live="polite"');
 		expect((html.match(/<input[^>]*\bdisabled\b/g) ?? []).length).toBe(2);
@@ -443,10 +443,10 @@ describe("OrganizationLauncherContent", () => {
 				onSubmit={() => undefined}
 			/>,
 		);
-		expect(html).toContain("Your workspace is ready");
+		expect(html).toContain("Your organization is ready");
 		expect(html).toContain('href="https://acme.os.tedix.dev/"');
 		expect(html).toContain("acme.os.tedix.dev");
-		expect(html).toContain("Opening your workspace…");
+		expect(html).toContain("Opening your organization…");
 		expect(html).not.toContain("<form");
 		// The manual path in is the shared `Link` adapter, not a bare anchor
 		// styled by the retired `.org-onboarding-success-url` rule.
@@ -588,7 +588,7 @@ describe("OrganizationOnboardingForm", () => {
 			slug: "beta",
 		});
 		expect(container.textContent).toContain(
-			"Something went wrong preparing your workspace.",
+			"Something went wrong preparing your organization.",
 		);
 		const retry = Array.from(container.querySelectorAll("button")).find(
 			(button) => button.textContent?.includes("Try again"),
@@ -603,7 +603,7 @@ describe("OrganizationOnboardingForm", () => {
 		// The retry completes onboarding against the SAME created organization.
 		expect(organizations.create).toHaveBeenCalledTimes(1);
 		expect(organizations.completeOsOnboarding).toHaveBeenCalledTimes(2);
-		expect(container.textContent).toContain("Your workspace is ready");
+		expect(container.textContent).toContain("Your organization is ready");
 	});
 
 	it("shows the ready moment, then navigates after the delay", async () => {
@@ -614,8 +614,8 @@ describe("OrganizationOnboardingForm", () => {
 		});
 		const container = renderForm();
 		await submit(container);
-		expect(container.textContent).toContain("Your workspace is ready");
-		expect(container.textContent).toContain("Opening your workspace…");
+		expect(container.textContent).toContain("Your organization is ready");
+		expect(container.textContent).toContain("Opening your organization…");
 		// The manual anchor exists before any navigation happens.
 		expect(
 			container.querySelector(
@@ -661,7 +661,7 @@ describe("OrganizationOnboardingForm", () => {
 			name: "Acme",
 			slug: "acme",
 		});
-		expect(container.textContent).not.toContain("Your workspace is ready");
+		expect(container.textContent).not.toContain("Your organization is ready");
 		act(() => {
 			vi.advanceTimersByTime(ONBOARDING_SUCCESS_NAVIGATE_DELAY_MS * 2);
 		});
@@ -671,14 +671,16 @@ describe("OrganizationOnboardingForm", () => {
 	it("renders a CONFLICT as an inline slug pointer with no retry button", async () => {
 		organizations.completeOsOnboarding.mockRejectedValue(
 			Object.assign(
-				new Error('Workspace URL "acme.os.tedix.dev" is already taken'),
+				new Error('Organization URL "acme.os.tedix.dev" is already taken'),
 				{ code: "CONFLICT" },
 			),
 		);
 		const container = renderForm();
 		await submit(container);
 		expect(container.textContent).toContain("is already taken");
-		expect(container.textContent).toContain("Pick a different workspace URL");
+		expect(container.textContent).toContain(
+			"Pick a different organization URL",
+		);
 		expect(container.textContent).not.toContain("Try again");
 		// The form stays enabled for an in-place correction.
 		const inputs = container.querySelectorAll("input");
@@ -701,7 +703,7 @@ describe("OrganizationOnboardingForm", () => {
 		const container = renderForm();
 		await submit(container);
 		expect(container.textContent).toContain(
-			"Something went wrong preparing your workspace.",
+			"Something went wrong preparing your organization.",
 		);
 		expect(container.textContent).toContain("Retrying is safe");
 		const retry = Array.from(container.querySelectorAll("button")).find(
@@ -715,7 +717,7 @@ describe("OrganizationOnboardingForm", () => {
 			await vi.advanceTimersByTimeAsync(0);
 		});
 		expect(organizations.completeOsOnboarding).toHaveBeenCalledTimes(2);
-		expect(container.textContent).toContain("Your workspace is ready");
+		expect(container.textContent).toContain("Your organization is ready");
 	});
 
 	it("never spends an availability check on the org's own seeded slug", async () => {
@@ -744,7 +746,7 @@ describe("OrganizationOnboardingForm", () => {
 		expect(organizations.isSlugAvailable.mock.calls[0]?.[0]).toEqual({
 			slug: "beta",
 		});
-		expect(container.textContent).toContain("That workspace URL is taken.");
+		expect(container.textContent).toContain("That organization URL is taken.");
 		const submit = Array.from(container.querySelectorAll("button")).find(
 			(button) => button.getAttribute("type") === "submit",
 		);

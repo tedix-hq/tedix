@@ -304,7 +304,7 @@ export function AdminPage() {
 				<Collection aria-label="At a glance">
 					{[
 						{
-							title: "Workspace identity",
+							title: "Organization identity",
 							to: "/admin/organization",
 							status: organizationStatus,
 						},

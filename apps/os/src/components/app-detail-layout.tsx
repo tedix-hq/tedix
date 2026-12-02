@@ -134,7 +134,7 @@ export function AppDetailLayout() {
 				<Alert variant="destructive">
 					<AlertTitle>App not found</AlertTitle>
 					<AlertDescription>
-						No app with id {appId} exists in this workspace's organization.
+						No app with id {appId} exists in this organization.
 					</AlertDescription>
 				</Alert>
 			)}

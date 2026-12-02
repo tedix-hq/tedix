@@ -274,11 +274,11 @@ export function CliLoginPage() {
 			<IdentityJourneyFrame
 				kind="cli"
 				eyebrow="TEDIX CLI"
-				title="Preparing your workspace"
+				title="Preparing your organization"
 				description="Tedix Identity is checking your account and organization memberships."
 				loading
 			>
-				<LoadingArea className="h-24" label="Preparing your workspace" />
+				<LoadingArea className="h-24" label="Preparing your organization" />
 			</IdentityJourneyFrame>
 		);
 	}
@@ -288,11 +288,11 @@ export function CliLoginPage() {
 			<IdentityJourneyFrame
 				kind="cli"
 				eyebrow="TEDIX CLI"
-				title="Could not prepare your workspace"
+				title="Could not prepare your organization"
 				description="Tedix Identity could not finish the account setup required by this CLI request."
 			>
 				<Alert variant="destructive">
-					<AlertTitle>Workspace setup failed</AlertTitle>
+					<AlertTitle>Organization setup failed</AlertTitle>
 					<AlertDescription>
 						{onboarding.error instanceof Error
 							? onboarding.error.message
@@ -323,7 +323,9 @@ export function CliLoginPage() {
 						if (!tenant) throw new Error("missing tenant binding");
 						choose(organization.slug, tenant);
 					} catch {
-						setError("Your workspace is not ready for CLI authorization yet.");
+						setError(
+							"Your organization is not ready for CLI authorization yet.",
+						);
 					}
 				}}
 			/>

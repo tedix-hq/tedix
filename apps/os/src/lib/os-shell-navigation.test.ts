@@ -196,7 +196,7 @@ describe("deep page breadcrumbs", () => {
 		],
 		[
 			"/admin/organization",
-			{ section: "Settings", crumbs: [{ label: "Organization" }] },
+			{ section: "Settings", crumbs: [{ label: "Organization profile" }] },
 		],
 		[
 			"/admin/api-keys",

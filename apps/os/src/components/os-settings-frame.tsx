@@ -106,7 +106,7 @@ function settingsGroups({
 				: [],
 		},
 		{
-			label: "Workspace",
+			label: "Organization",
 			items: [
 				settingsItem("workspace", Buildings),
 				settingsItem("routing", Path),
@@ -114,7 +114,7 @@ function settingsGroups({
 					{ path: "/admin", label: ADMIN_OVERVIEW_LABEL, icon: GearSix },
 					{
 						path: "/admin/organization",
-						label: "Organization",
+						label: "Organization profile",
 						icon: Buildings,
 					},
 				),
