@@ -49,6 +49,16 @@ describe("Tedix credit schemas", () => {
 		remainingIncludedCredits: 3_000,
 		topUpCredits: 1_000,
 		breakdown: { ai: 11_000, toolRuns: 500, services: 500 },
+		meters: [
+			{
+				id: "tool_runs",
+				name: "Tool runs",
+				unit: "runs",
+				included: 2_000,
+				used: 2_500,
+				chargedCredits: 50,
+			},
+		],
 		notices: [{ threshold: 80, reachedAt: "2026-11-20T00:00:00.000Z" }],
 		payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
 		tedis: [
@@ -59,12 +69,16 @@ describe("Tedix credit schemas", () => {
 				monthlyCapCredits: 10_000,
 			},
 		],
+		defaultMemberCapCredits: null,
 		members: [
 			{
 				userId: "user-1",
 				name: "Admin",
 				usedCredits: 3_000,
 				monthlyCapCredits: null,
+				usesDefaultCap: false,
+				topUpCredits: 0,
+				topUps: [],
 			},
 		],
 	};
