@@ -35,13 +35,18 @@ const DetailsSchema = KernelRouteDecisionSchema.omit({
 	confidence: true,
 });
 
-export const KernelRouteGenerationObjectSchema = KernelRouteDecisionSchema.pick(
-	{
-		routeKind: true,
-		answer: true,
-		confidence: true,
-	},
-).extend({ details: DetailsSchema.nullable() });
+const RouteGenerationSchema = KernelRouteDecisionSchema.pick({
+	routeKind: true,
+	answer: true,
+	confidence: true,
+}).extend({ details: DetailsSchema.nullable() });
+
+// Require the field in provider output while accepting older and JSON-mode decisions.
+export const KernelRouteGenerationObjectSchema = RouteGenerationSchema.extend({
+	details: DetailsSchema.extend({
+		plan: KernelRouteDecisionSchema.shape.plan.unwrap(),
+	}).nullable(),
+});
 
 const DIRECT_ANSWER_DETAILS: z.infer<typeof DetailsSchema> = {
 	rationale: "Answered directly without taking external action.",
@@ -82,7 +87,7 @@ export const kernelRouteGenerationSchema = jsonSchema<
 				: normalized;
 		const full = KernelRouteDecisionSchema.safeParse(candidate);
 		if (full.success) return { success: true, value: full.data };
-		const wire = KernelRouteGenerationObjectSchema.safeParse(
+		const wire = RouteGenerationSchema.safeParse(
 			candidate && typeof candidate === "object"
 				? {
 						...candidate,

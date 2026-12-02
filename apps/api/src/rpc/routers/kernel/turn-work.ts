@@ -683,7 +683,6 @@ export async function runKernelTurnWork(
 		completedAt,
 		approvalRequestId,
 		delegationWorkOrder,
-		homePlan,
 		runRowMetadata,
 		runtimeMetadata,
 	} = input;
@@ -742,6 +741,10 @@ export async function runKernelTurnWork(
 		typeof runtimeMetadata.objectiveId === "string" &&
 		runtimeMetadata.objectiveId.length > 0
 			? runtimeMetadata.objectiveId
+			: undefined;
+	const planRequest =
+		!observeOnly && currentDelegationDepth === 0 && !deps.requesterTediId
+			? { createdAt, objectiveId }
 			: undefined;
 	// Context assembly runs first inside `deps.kernel`; its end is marked by the
 	// planner's "thinking" milestone, which moves the phase on to planning.
@@ -838,6 +841,7 @@ export async function runKernelTurnWork(
 			content,
 			modelRef,
 			runId,
+			planRequest,
 			workItemId:
 				typeof runtimeMetadata.workItemId === "string"
 					? runtimeMetadata.workItemId
@@ -903,6 +907,7 @@ export async function runKernelTurnWork(
 			}
 			return null;
 		});
+	const homePlan = planRequest ? (kernelResult?.homePlan ?? null) : null;
 	// A follow-up must not bypass or multiply an unresolved decision. Keep the
 	// original payload immutable; changing it requires rejecting that card first.
 	const pendingDelegation =
@@ -1455,11 +1460,13 @@ export async function runKernelTurnWork(
 								heldDelegation.workOrder.objective,
 							)
 						: (routedAssistantContent ?? KERNEL_MODEL_UNAVAILABLE_MESSAGE);
+	const requiresApproval =
+		Boolean(homePlan) || writeProposalActive || delegationApprovalActive;
 	const dispatchAwareStatus: TediRunStatus = modelUnavailable
 		? routeRetryScheduled
 			? "queued"
 			: "failed"
-		: writeProposalActive || delegationApprovalActive
+		: requiresApproval
 			? "requires_approval"
 			: autoDispatchSucceeded || delegationDeferred
 				? "queued"
@@ -1492,7 +1499,7 @@ export async function runKernelTurnWork(
 			: "failed"
 		: observeOnly
 			? "completed"
-			: writeProposalActive || delegationApprovalActive
+			: requiresApproval
 				? "requires_approval"
 				: autoDispatchSucceeded || delegationDeferred
 					? "queued"
@@ -1554,7 +1561,7 @@ export async function runKernelTurnWork(
 			? routeRetryScheduled
 				? "blocked"
 				: "failed"
-			: writeProposalActive
+			: writeProposalActive || homePlan
 				? "blocked"
 				: autoDispatchFailed
 					? "failed"
@@ -1632,6 +1639,7 @@ export async function runKernelTurnWork(
 			...routeAttempts,
 		],
 		routeRetryAt,
+		...(homePlan ? { homePlan } : {}),
 		...(writeProposalActive && writeProposal
 			? {
 					approvalRequestId: writeApprovalRequestId,
@@ -1790,7 +1798,7 @@ export async function runKernelTurnWork(
 		createdAt,
 		assistantAt,
 		completedAt,
-		homePlan,
+		homePlan: input.homePlan,
 		runRowMetadata,
 		runtimeMetadata,
 		canceledBeforeDispatch,
@@ -1921,7 +1929,7 @@ export async function runKernelTurnWork(
 			? routeRetryScheduled
 				? "step.retry"
 				: "run.failed"
-			: writeProposalActive || delegationApprovalActive
+			: requiresApproval
 				? "approval.requested"
 				: "run.completed",
 		conversationId,
@@ -1949,12 +1957,8 @@ export async function runKernelTurnWork(
 			delegationError: autoDispatch?.error ?? null,
 			delegationWorkOrder: dispatchWorkOrder,
 			homePlan,
-			// Compact route decision (routeKind/confidence/effortClass/rationale…) —
-			// the decision half of the orchestration-trace dataset. `homePlan` above
-			// is always null on the kernel path, so without this the persisted
-			// run.completed row carried no record of what the kernel decided. The
-			// full decision stays in run metadata (`kernelRoute`); the payload stays
-			// compact by design.
+			...(homePlan ? { action: "home.plan.proposed" } : {}),
+			// The full route decision stays in the run metadata.
 			route: routeDecision,
 			// Usage invariant: carry token counts on the terminal event so analytics
 			// queries can sum across run.completed rows without joining message.completed.
@@ -2201,10 +2205,7 @@ export async function runKernelTurnWork(
 			kernelResult,
 			assistantContent,
 			bodyExecutionResult,
-			outcome:
-				writeProposalActive || delegationApprovalActive
-					? "escalated"
-					: "success",
+			outcome: requiresApproval ? "escalated" : "success",
 			routerVersion,
 			contextManifest: turnRunMetadata.contextManifest ?? {},
 		});
@@ -2297,7 +2298,7 @@ export async function runKernelTurnWork(
 					? routeRetryScheduled
 						? ("queued" as const)
 						: ("failed" as const)
-					: writeProposalActive || delegationApprovalActive
+					: requiresApproval
 						? ("requires_approval" as const)
 						: autoDispatchSucceeded || delegationDeferred
 							? ("queued" as const)
@@ -2307,7 +2308,7 @@ export async function runKernelTurnWork(
 									? ("completed" as const)
 									: ("needs_delegation" as const),
 		run,
-		homePlan: undefined,
+		homePlan: homePlan ?? undefined,
 		assistantMessage: {
 			id: replyEvent.messageId ?? assistantMessageId,
 			organizationId,

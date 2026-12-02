@@ -92,6 +92,7 @@ import {
 } from "../../../kernel/runtime-submission-bridge";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/approval-policy";
 import { unresolvedSkillReferences } from "../kernel/context-assembly";
+import { kernelPlanAssistantContent } from "../kernel/plan-dispatch";
 import { verificationRequirementLines } from "../kernel/delegated-stop";
 import {
 	EXPLICIT_DELEGATION_ACK,
@@ -105,7 +106,6 @@ import {
 	detectOperatorSlashCommand,
 	explicitDelegationNeedsEmbodiedSurface,
 	kernelDelegateRunner,
-	kernelPlanAssistantContent,
 	kernelRuntimeOs,
 	normalizeMessageAttachments,
 	operatorSlashCommandRefusal,

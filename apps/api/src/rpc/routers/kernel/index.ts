@@ -132,8 +132,14 @@ import {
 import type { KernelTurnProgress } from "./turn-work-context";
 import type { KernelWriteProposalDeclined } from "./write-proposal";
 import { renderWriteDeclined } from "./write-proposal";
+import {
+	buildModelHomePlan,
+	kernelPlanAssistantContent,
+} from "./plan-dispatch";
+import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
 
 export interface KernelResult {
+	homePlan?: HomePlan | null;
 	assistantContent: string;
 	route: KernelRouteDecision & { modelRef?: string };
 	/** Trusted org-scoped routing hint; the member catalog must still authorize it. */
@@ -225,7 +231,8 @@ export function constrainUnavailableDelegation<T extends KernelRouteDecision>(
 	if (
 		delegationAvailable !== false ||
 		(route.routeKind !== "delegate_tedi" &&
-			route.routeKind !== "suggest_handoff")
+			route.routeKind !== "suggest_handoff" &&
+			route.routeKind !== "propose_tedi_plan")
 	)
 		return route;
 	return {
@@ -235,6 +242,7 @@ export function constrainUnavailableDelegation<T extends KernelRouteDecision>(
 			"This local installation does not run tedis. I can draft in Home or use available local tools; use Tedix Cloud for delegated worker tasks.",
 		rationale:
 			"The installation has no tedi runtime, so approval cannot make this delegation executable.",
+		plan: null,
 		targetTediId: null,
 		targetTediLabel: null,
 		targetActivityId: null,
@@ -418,6 +426,7 @@ export async function runKernel(args: {
 	/** Home conversation id — enables bounded conversation-history assembly
 	 * (kernel conversational memory). Absent ⇒ today's history-less behavior. */
 	conversationId?: string;
+	planRequest?: { createdAt: string; objectiveId?: string };
 	/** Immutable Home run correlation for paid route-planner inference. */
 	runId?: string;
 	/** Canonical Work Item when this Home turn already has one. */
@@ -987,6 +996,29 @@ export async function runKernel(args: {
 	let route = plannedRoute;
 
 	route = finalizeKernelRouteDecision(route, context.delegationAvailable);
+	const homePlan =
+		route.routeKind === "propose_tedi_plan" && runId && args.planRequest
+			? buildModelHomePlan({
+					route,
+					roster: context.tedis,
+					runId,
+					...args.planRequest,
+					maxOwners: env.KERNEL_MAX_PLAN_OWNERS,
+				})
+			: null;
+	if (
+		route.routeKind === "propose_tedi_plan" &&
+		args.planRequest &&
+		!homePlan
+	) {
+		route = {
+			...route,
+			routeKind: "ask_human",
+			plan: null,
+			clarifyingQuestion:
+				"I couldn't draft a valid plan for the available tedis. Which tedis should take the separate tasks?",
+		};
+	}
 	const workGateway = workWriteGateway(route, context.apps);
 	if (workGateway && route.toolIntent) {
 		route = {
@@ -1171,7 +1203,9 @@ export async function runKernel(args: {
 	// The durable assistant message is the source of truth: render it first so the
 	// run row always has a final answer even when streaming is unavailable or
 	// fails. Delivery below never changes the route or the durable answer.
-	let assistantContent = renderRouteResponse(route);
+	let assistantContent = homePlan
+		? kernelPlanAssistantContent(homePlan)
+		: renderRouteResponse(route);
 	if (route.routeKind === "delegate_tedi") {
 		assistantContent = renderDelegationResponse(route, delegation);
 	}
@@ -1207,6 +1241,7 @@ export async function runKernel(args: {
 	}
 	return {
 		route,
+		...(homePlan ? { homePlan } : {}),
 		workWriteGateway: workGateway,
 		delegation,
 		routeUsage,

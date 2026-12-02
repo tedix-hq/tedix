@@ -4,6 +4,14 @@ import {
 	queryWorkItemBlockers,
 } from "@tedix/db/queries/work-items/relations";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	buildModelHomePlan,
+	kernelPlanAssistantContent,
+} from "./kernel/plan-dispatch";
+import {
+	normalizeRouteDecisionCandidate,
+	KernelRouteDecisionSchema,
+} from "./kernel/route-schema";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
 import {
 	createKernelRuntimeDb,
@@ -16,7 +24,7 @@ import {
 } from "./__tests__/kernel-runtime-db";
 
 describe("kernel runtime router: plans", () => {
-	it("approves a Home plan into Work Items and dispatches isolate assignments", async () => {
+	it("parks a model-selected Home plan and dispatches its assignments after approval", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db);
 		const client = createKernelRuntimeClient(context);
@@ -27,11 +35,76 @@ describe("kernel runtime router: plans", () => {
 		}));
 		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
 
-		const originalRequest = `Plan this across CPO and Echo: CPO owns the launch plan while Echo validates the data.\n${"Supporting detail. ".repeat(900)}\nMiddle acceptance: the independent oracle must remain unchanged.\n${"Further context. ".repeat(1000)}\nFinal acceptance: preserve both merge parents.`;
-		const assignments = seedTwoOwnerPlanRun(db, "home-plan-approve-1");
-		(db.runs[0]!.metadata as Record<string, unknown>).redriveInput = {
-			content: originalRequest,
-		};
+		const originalRequest = `The launch needs a timeline and its numbers need checking.
+${"Supporting detail. ".repeat(900)}
+Middle acceptance: the independent oracle must remain unchanged.
+${"Further context. ".repeat(1000)}
+Final acceptance: preserve both merge parents.`;
+		const roster = [
+			{ id: "tedi-cpo", slug: "cpo", name: "CPO" },
+			{ id: "tedi-echo", slug: "echo", name: "Echo" },
+		];
+		const route = KernelRouteDecisionSchema.parse(
+			normalizeRouteDecisionCandidate({
+				routeKind: "propose_tedi_plan",
+				confidence: 0.9,
+				risk: "medium",
+				rationale:
+					"The launch timeline and data validation need distinct owners.",
+				plan: {
+					assignments: [
+						{
+							ownerTediId: "tedi-cpo",
+							objective: "Draft the launch timeline.",
+						},
+						{
+							ownerTediId: "tedi-echo",
+							objective: "Validate the launch numbers.",
+						},
+					],
+					dependencies: [],
+				},
+			}),
+		);
+		const kernel = vi.fn<
+			NonNullable<Parameters<typeof kernelRuntimeTestHooks.setKernelForTest>[0]>
+		>(async ({ runId, planRequest }) => {
+			const homePlan = buildModelHomePlan({
+				route,
+				roster,
+				runId: runId!,
+				...planRequest!,
+			});
+			return (
+				homePlan && {
+					route,
+					homePlan,
+					assistantContent: kernelPlanAssistantContent(homePlan),
+					contextManifest: {
+						version: 1,
+						budgetTokens: 0,
+						sources: [],
+						historyCompaction: null,
+					},
+				}
+			);
+		});
+		kernelRuntimeTestHooks.setKernelForTest(kernel);
+		const proposed = await client
+			.enqueueMessage({
+				conversationId: "home:plan",
+				idempotencyKey: "home-plan-approve-1",
+				content: originalRequest,
+			})
+			.finally(() => kernelRuntimeTestHooks.setKernelForTest(null));
+		expect(proposed.status).toBe("requires_approval");
+		expect(proposed.homePlan?.status).toBe("proposed");
+		expect(proposed.assistantMessage?.content).toContain(
+			"Validate the launch numbers.",
+		);
+		expect(db.workItemRows).toHaveLength(0);
+		expect(delegateRunner).not.toHaveBeenCalled();
+		const assignments = proposed.homePlan?.assignments;
 		const approved = await client.approvePlanAssignments({
 			runId: "home-plan-approve-1",
 			approvalNote: "Approved from Home validation test",

@@ -1,9 +1,95 @@
-/**
- * Kernel — multi-tedi plan helpers: render the work order one owner receives
- * for an approved plan assignment.
- */
-
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { KernelContext } from "./context-assembly";
+import { MAX_PLAN_OWNERS_DEFAULT, pruneDependencyCycles } from "./plan-planner";
+import type { KernelRouteDecision } from "./route-schema";
+
+export function buildModelHomePlan(input: {
+	route: KernelRouteDecision;
+	roster: KernelContext["tedis"];
+	runId: string;
+	createdAt: string;
+	objectiveId?: string;
+	maxOwners?: string;
+}): HomePlan | null {
+	const { route, runId } = input;
+	const proposal = route.plan;
+	if (!proposal) return null;
+	const configuredMax = Number(input.maxOwners);
+	const limit =
+		Number.isSafeInteger(configuredMax) && configuredMax > 0
+			? Math.min(configuredMax, input.roster.length)
+			: MAX_PLAN_OWNERS_DEFAULT;
+	if (proposal.assignments.length < 2 || proposal.assignments.length > limit)
+		return null;
+
+	const roster = new Map(input.roster.map((tedi) => [tedi.id, tedi]));
+	const assigned = new Set<string>();
+	const assignments: HomePlan["assignments"] = [];
+	for (const { ownerTediId, objective: rawObjective } of proposal.assignments) {
+		const owner = roster.get(ownerTediId);
+		const objective = rawObjective.trim();
+		if (!owner || assigned.has(ownerTediId) || !objective) return null;
+		assigned.add(ownerTediId);
+		assignments.push({
+			id: `${runId}:assignment:${assignments.length + 1}:${owner.id}`,
+			ownerTediId: owner.id,
+			ownerSlug: owner.slug,
+			ownerLabel: owner.name,
+			routeKind: "agent",
+			objective:
+				objective.length > 600
+					? `${objective.slice(0, 599).trimEnd()}…`
+					: objective,
+			expectedEvidence: [
+				"Report the result and supporting evidence or explain what blocked the assignment.",
+			],
+			risk: route.risk,
+			confidence: Math.max(0, Math.min(1, route.confidence)),
+			requiresApproval: true,
+			required: true,
+			status: "proposed",
+		});
+	}
+
+	const edges = new Map<string, (typeof proposal.dependencies)[number]>();
+	for (const edge of proposal.dependencies) {
+		if (
+			edge.fromOwner !== edge.toOwner &&
+			assigned.has(edge.fromOwner) &&
+			assigned.has(edge.toOwner)
+		)
+			edges.set(JSON.stringify([edge.fromOwner, edge.toOwner]), edge);
+	}
+
+	return {
+		id: `${runId}:plan`,
+		status: "proposed",
+		summary: `Proposed ${assignments.length} tedi assignments for approval.`,
+		source: "kernelRuntime.routePlanner",
+		createdAt: input.createdAt,
+		objectiveId: input.objectiveId ?? null,
+		assignments,
+		attentionRoutes: [],
+		dependencies: pruneDependencyCycles([...edges.values()]).map((edge) => ({
+			fromOwnerTediId: edge.fromOwner,
+			toOwnerTediId: edge.toOwner,
+			reason: edge.reason.trim().slice(0, 300),
+		})),
+	};
+}
+
+export function kernelPlanAssistantContent(plan: HomePlan): string {
+	const rows = plan.assignments
+		.map(
+			(assignment, index) =>
+				`${index + 1}. ${assignment.ownerLabel}: ${assignment.objective}`,
+		)
+		.join("\n");
+	const homeRunId = plan.id.endsWith(":plan")
+		? plan.id.slice(0, -":plan".length)
+		: plan.id;
+	return `I drafted a Home plan with ${plan.assignments.length} proposed assignments. Review them before dispatch:\n${rows}\n\nApprove all: tedix approve ${homeRunId} (interactive: /approve ${homeRunId})\nReject all: tedix reject ${homeRunId} (interactive: /reject ${homeRunId})`;
+}
 
 export function previewPlanContent(content: string): string {
 	const trimmed = content.trim().replace(/\s+/g, " ");

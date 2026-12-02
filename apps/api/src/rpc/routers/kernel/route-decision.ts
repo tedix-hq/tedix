@@ -103,6 +103,8 @@ export function routeDecisionQuestions(
 			"One bounded Tedix artifact/catalog write, or external write with no owning tedi. Propose only; approval policy still applies.",
 		delegate_tedi:
 			"One bounded task or external provider read/write for a capable owning tedi. Explicit named capable tedi wins. Internal listings stay in Home.",
+		propose_tedi_plan:
+			"The requested outcome genuinely needs distinct assignments for at least two available tedis. Propose a plan for review before any dispatch.",
 		suggest_handoff:
 			"Operator explicitly wants an extended human-driven specialist conversation, rather than a bounded delegated task.",
 		run_workflow:

@@ -4,6 +4,7 @@ export const HOME_ROUTE_KINDS = [
 	"answer_in_home",
 	"propose_tool_write",
 	"delegate_tedi",
+	"propose_tedi_plan",
 	"suggest_handoff",
 	"run_workflow",
 	"ask_human",
@@ -24,6 +25,36 @@ export const HOME_EFFORT_CLASSES = [
 	"fan_out",
 	"embodied",
 ] as const;
+
+export const RoutePlanSchema = z.object({
+	assignments: z
+		.array(
+			z.object({
+				ownerTediId: z.string().describe("Exact tedi ID from the roster."),
+				objective: z
+					.string()
+					.describe(
+						"One bounded objective distinct from the other assignments.",
+					),
+			}),
+		)
+		.describe(
+			"One assignment per selected tedi. Select at least two distinct capable tedis.",
+		),
+	dependencies: z
+		.array(
+			z.object({
+				fromOwner: z
+					.string()
+					.describe("ID of the assigned tedi that must finish first."),
+				toOwner: z.string().describe("ID of the assigned tedi that waits."),
+				reason: z.string(),
+			}),
+		)
+		.describe(
+			"Only blocking dependencies. Use an empty array for independent assignments.",
+		),
+});
 
 // Azure/OpenAI strict structured output (`generateObject`) requires EVERY
 // property to appear in `required` and forbids numeric/string constraint
@@ -127,6 +158,7 @@ export const KernelRouteDecisionSchema = z.object({
 		.describe(
 			"what evidence or outcome the operator should expect once this route runs; null if none",
 		),
+	plan: RoutePlanSchema.nullable().optional(),
 });
 
 // The schema requires nullable fields to be PRESENT (Azure strict structured

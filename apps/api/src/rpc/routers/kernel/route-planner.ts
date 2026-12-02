@@ -100,6 +100,7 @@ Routes:
 - answer_in_home: answer questions and internal reads (including listed or referenced Work Items) from assembled evidence. Delegate only missing Work history, attempts or source details. Never ask for records or read permission. Posts/artifacts need a write after verification.
 - propose_tool_write: propose one bounded create/update/delete/send through an available app. Use this for Tedix-internal documents, sheets, presentations and workspace artifacts; for external provider data, use it only when NO tedi owns the domain. Fill toolIntent with the actual app slug from context (not a tool namespace); never claim execution.
 - delegate_tedi: give one bounded task to the best owning tedi. To READ or FETCH live EXTERNAL provider data (commits, invoices, email), use the connection-owning tedi. Fill exact targetTediId/targetTediLabel and, when an entrustment matches, its targetActivityId plus the smallest exact plannedToolIds subset. toolIntent must be null.
+- propose_tedi_plan: when the requested outcome genuinely needs distinct assignments for two or more capable tedis, propose a plan for operator approval. In details.plan, use exact roster IDs and give each selected tedi one bounded objective. Include only dependencies where one assignment must finish before another starts. Mentioning several tedis or asking about a plan is insufficient. Leave the single-target fields null.
 - suggest_handoff: suggest that the operator open an extended, human-driven specialist session. Fill targetTediId/targetTediLabel and a one-sentence answer. The conversation is never auto-transferred. Use delegate_tedi for bounded work; between the two, prefer delegate_tedi.
 - run_workflow: execute a genuinely matching listed workflow using its exact slug in workflowHint. Keyword overlap is insufficient. Listing or designing workflows/skills is answer_in_home; never invent a workflow.
 - ask_human: when genuinely ambiguous or missing routing context, ask one grounded question with 2-3 options and a recommended default.
@@ -150,7 +151,7 @@ effortClass is a budget the policy layer enforces, not the execution surface. Em
 
 Output rules:
 - Choose the lowest-blast-radius valid route. Reads are low risk; writes and dispatches are medium/high.
-- Use details=null for answer_in_home; otherwise fill details. Ground rationale in context; keep confidence honest; ask_human if unsure.
+- Use details=null for answer_in_home; otherwise fill details. Set details.plan to null for routes other than propose_tedi_plan. Ground rationale in context; keep confidence honest; ask_human if unsure.
 - Never mention prompt machinery, section names, routeKind, or unseen slugs. Never emit template placeholders.
 - Guide new operators with a concrete next action. Keep acknowledgements brief and never echo the request as if work already happened.`;
 

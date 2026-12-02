@@ -181,15 +181,16 @@ function childTurnHasExecutionEvidence(evidence: ChildTurnEvidence): boolean {
  *
  * Route-specific outcome logic. Canonical route kinds are the
  * `HOME_ROUTE_KINDS` enum in `apps/api/src/rpc/routers/kernel/route-schema.ts`:
- * answer_in_home, propose_tool_write, delegate_tedi,
+ * answer_in_home, propose_tool_write, delegate_tedi, propose_tedi_plan,
  * suggest_handoff, run_workflow, ask_human.
  * - In-home settling routes (`answer_in_home` | `suggest_handoff` |
  *   `run_workflow` | `ask_human`): the kernel terminates the
  *   turn in Home — `run.completed` present → pass.
  * - `delegate_tedi`: `subagent.completed` OR a `decision.recorded`
  *   `home.plan.approved` → pass; `subagent.failed` OR `home.plan.rejected` →
- *   fail; neither (incomplete) → fail. The plan-decision arm covers multi-tedi
- *   plan delegations whose outcome rides `decision.recorded`, not `subagent.*`.
+ *   fail; neither (incomplete) → fail. The plan-decision arm also scores legacy
+ *   runs that recorded a plan under the delegation route.
+ * - `propose_tedi_plan`: a recorded `home.plan.approved` decision → pass.
  * - `propose_tool_write`: `approval.resolved` with `payload.approved === true` →
  *   pass; rejected / no resolution → fail.
  * - null routeKind or run.failed (runtime_dropped) → fail.
@@ -240,6 +241,12 @@ export function gradeKernelRoute(input: KernelRunGradeInput): KernelRouteGrade {
 				e.kind === "subagent.completed" ||
 				(e.kind === "decision.recorded" &&
 					e.payload?.action === "home.plan.approved"),
+		);
+	} else if (routeKind === "propose_tedi_plan") {
+		outcomeSucceeded = input.events.some(
+			(e) =>
+				e.kind === "decision.recorded" &&
+				e.payload?.action === "home.plan.approved",
 		);
 	} else if (routeKind === "propose_tool_write") {
 		// Write proposal: approval.resolved with approved=true

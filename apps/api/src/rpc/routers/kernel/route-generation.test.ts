@@ -86,6 +86,27 @@ describe("compact route generation", () => {
 		).rejects.toThrow();
 	});
 
+	it("preserves multi-tedi assignments from the model's compact route", async () => {
+		const plan = {
+			assignments: [
+				{ ownerTediId: "review", objective: "Review the draft." },
+				{ ownerTediId: "check", objective: "Check the facts." },
+			],
+			dependencies: [],
+		};
+		expect(
+			await generate({
+				routeKind: "propose_tedi_plan",
+				confidence: 0.9,
+				details: {
+					rationale: "Two distinct specialists are needed.",
+					risk: "medium",
+					plan,
+				},
+			}),
+		).toMatchObject({ routeKind: "propose_tedi_plan", plan });
+	});
+
 	it("expands a direct answer without inventing action parameters", async () => {
 		const decision = await generate({
 			routeKind: "answer_in_home",

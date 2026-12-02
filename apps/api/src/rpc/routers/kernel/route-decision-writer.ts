@@ -3,6 +3,7 @@ import { jsonSchema, zodSchema } from "ai";
 import type { RouteChoice } from "./route-decision";
 import {
 	KernelRouteDecisionSchema,
+	RoutePlanSchema,
 	type KernelRouteDecision,
 } from "./route-schema";
 import type { KernelContext } from "./context-assembly";
@@ -35,6 +36,10 @@ export function routeDetailsSchema(choice: RouteChoice) {
 				});
 			case "suggest_handoff":
 				return common.extend({ answer: z.string().describe("non-empty text") });
+			case "propose_tedi_plan":
+				return common.extend({
+					plan: RoutePlanSchema,
+				});
 			case "delegate_tedi":
 				return common.extend(
 					KernelRouteDecisionSchema.pick({
@@ -96,7 +101,9 @@ export function routeWriterContext(
 		...context,
 		tedis: target
 			? context.tedis.filter((tedi) => tedi.id === target)
-			: context.tedis.map(({ capability: _capability, ...tedi }) => tedi),
+			: choice.routeKind === "propose_tedi_plan"
+				? context.tedis
+				: context.tedis.map(({ capability: _capability, ...tedi }) => tedi),
 		apps:
 			choice.routeKind === "propose_tool_write"
 				? context.apps

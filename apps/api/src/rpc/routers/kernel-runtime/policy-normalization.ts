@@ -977,19 +977,6 @@ export async function buildKernelCorrectionSignal(
 	}
 }
 
-export function kernelPlanAssistantContent(plan: HomePlan): string {
-	const rows = plan.assignments
-		.map(
-			(assignment, index) =>
-				`${index + 1}. ${assignment.ownerLabel}: ${assignment.objective}`,
-		)
-		.join("\n");
-	const homeRunId = plan.id.endsWith(":plan")
-		? plan.id.slice(0, -":plan".length)
-		: plan.id;
-	return `I drafted a Home plan with ${plan.assignments.length} proposed assignments. Review them before dispatch:\n${rows}\n\nApprove all: tedix approve ${homeRunId} (interactive: /approve ${homeRunId})\nReject all: tedix reject ${homeRunId} (interactive: /reject ${homeRunId})`;
-}
-
 export function readKernelPlanFromRun(row: KernelRuntimeRun): HomePlan {
 	const metadata = nonNullRecord(row.metadata);
 	const parsed = HomePlanSchema.safeParse(metadata?.homePlan);
