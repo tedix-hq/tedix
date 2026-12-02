@@ -1231,7 +1231,8 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 				[{ workItemId: id }, { workItemId: "foreign-work" }],
 				[{ workItemId: "foreign-work" }, { workItemId: id }],
 				[{}, { workItemId: "foreign-work" }],
-				...[null, undefined, 42, "", {}, [id]].flatMap(
+				// Stored JSON cannot hold undefined; an absent stamp is covered above.
+				...[null, 42, "", {}, [id]].flatMap(
 					(value) =>
 						[
 							[{ workItemId: id }, { workItemId: value }],
@@ -1298,7 +1299,11 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			if (kind === "Attempt org") f.attempt.orgId = "foreign-org";
 			if (kind === "Attempt Work") f.attempt.workItemId = "foreign-work";
 			if (kind === "external executor")
-				f.attempt.executorType = "external_agent";
+				Object.assign(f.attempt, {
+					executorType: "external_agent",
+					executorSessionId: "foreign-session",
+					externalSessionKey: "foreign-session-key",
+				});
 			if (kind === "live Attempt") {
 				f.attempt.runtimeState = "running";
 				f.attempt.outcome = null;
@@ -1343,7 +1348,13 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			const f = reusedWorkRecoveryFixture();
 			const newer = runningWorkAttempt(f.work.id, "tedi-cpo", "new-child");
 			newer.startedAt = "2026-06-06T08:02:00.000Z";
-			if (kind === "foreign") newer.executorType = "external_agent";
+			newer.attemptNumber = 2;
+			if (kind === "foreign")
+				Object.assign(newer, {
+					executorType: "external_agent",
+					executorSessionId: "foreign-session",
+					externalSessionKey: "foreign-session-key",
+				});
 			f.db.workAttemptRows.unshift(newer);
 			const before = vi.mocked(admissions.prepareWorkAdmission).mock.calls
 				.length;

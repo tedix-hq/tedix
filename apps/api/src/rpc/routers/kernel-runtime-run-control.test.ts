@@ -501,6 +501,11 @@ describe("kernel runtime router: run-control", () => {
 				updatedAt: "2026-06-06T08:01:00.000Z",
 			}),
 		);
+		db.admitSubmissions(
+			"home-cancel-steer-child-1",
+			"child-cancel-primary-1",
+			"child-cancel-steer-1",
+		);
 		const stopper = vi.fn(async (input: { childRunId: string }) =>
 			input.childRunId === "child-cancel-steer-1"
 				? {
@@ -710,6 +715,7 @@ describe("kernel runtime router: run-control", () => {
 		// for both submissions regardless (stamp-before-action). Capture the stamps
 		// visible at the moment the stopper fires so the ordering is pinned, not
 		// just asserted after the fact.
+		db.admitSubmissions("home-cancel-stamp-1", "child-cancel-stamp-1");
 		let stampsWhenStopperFired: string[] = [];
 		const stopper = vi.fn(async () => {
 			stampsWhenStopperFired = db.submissionAbortStamps.map(
@@ -755,6 +761,7 @@ describe("kernel runtime router: run-control", () => {
 				updatedAt: "2026-06-06T08:01:00.000Z",
 			}),
 		);
+		db.admitSubmissions("home-cancel-stamp-solo");
 		const client = createKernelRuntimeClient(createContext(db));
 
 		const canceled = await client.cancelRun({

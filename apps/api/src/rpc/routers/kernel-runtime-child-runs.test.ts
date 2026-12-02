@@ -32,7 +32,14 @@ vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => {
 	return {
 		...original,
 		prepareWorkAdmission: vi.fn(async (_db, input) => ({
-			id: `admission:${input.workItemId}:${input.executorId}`,
+			// Admission is idempotent only while its Attempt is active.
+			id:
+				(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
+					(row) =>
+						row.workItemId === input.workItemId &&
+						row.executorId === input.executorId &&
+						!row.finishedAt,
+				)?.admissionId ?? `admission:${crypto.randomUUID()}`,
 			expiresAt: new Date(
 				Date.parse(input.now) + input.leaseTtlMs,
 			).toISOString(),
@@ -71,6 +78,15 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 				);
 				if (!workItem) throw new Error(`Missing Work Item ${input.workItemId}`);
 				const startedAt = input.startedAt ?? new Date().toISOString();
+				// Like the real query, an active Attempt on the same admission resumes.
+				const active = fake.workAttemptRows.find(
+					(row) =>
+						row.admissionId === input.admissionId &&
+						["queued", "running", "waiting", "retrying"].includes(
+							row.runtimeState,
+						),
+				);
+				if (active) return { workItem, attempt: active, resumed: true };
 				const attempt = {
 					id: crypto.randomUUID(),
 					admissionId: input.admissionId,
@@ -1172,9 +1188,7 @@ describe("augmentTreeWithFanoutChildren", () => {
 			}),
 		);
 
-		// The focused router fake intentionally has no approval-mirror table;
-		// listActiveKernelApprovalMirrors therefore throws, exercising readRunSet's
-		// fail-soft projection path without suppressing canonical run data.
+		db.controls.approvalMirrorSelectError = new Error("D1 unavailable");
 		const result = await createKernelRuntimeClient(
 			createContext(db),
 		).readRunSet({

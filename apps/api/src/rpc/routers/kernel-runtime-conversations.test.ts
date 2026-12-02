@@ -488,6 +488,7 @@ describe("kernel runtime router: conversations", () => {
 				updatedAt: "2026-06-06T08:01:00.000Z",
 			}),
 		);
+		db.admitSubmissions("home-active-delete-run", "child-active-delete-run");
 		const stopper = vi.fn(async () => ({
 			attempted: true,
 			outcome: "succeeded" as const,
@@ -728,8 +729,8 @@ describe("kernel runtime router: conversations", () => {
 			),
 		);
 
-		await expect(client.listConversations({ limit: 10 })).rejects.toThrow(
-			/no such table: kernel_conversations/,
+		await expect(client.listConversations({ limit: 10 })).rejects.toMatchObject(
+			{ cause: { message: "no such table: kernel_conversations" } },
 		);
 		await expect(
 			client.readMessages({

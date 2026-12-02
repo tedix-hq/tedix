@@ -47,7 +47,14 @@ vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => {
 		...original,
 		prepareWorkAdmission: vi.fn(async (_db, input) => {
 			const receipt = {
-				id: `admission:${input.workItemId}:${input.executorId}`,
+				// Admission is idempotent only while its Attempt is active.
+				id:
+					(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
+						(row) =>
+							row.workItemId === input.workItemId &&
+							row.executorId === input.executorId &&
+							!row.finishedAt,
+					)?.admissionId ?? `admission:${crypto.randomUUID()}`,
 				orgId: input.orgId,
 				workItemId: input.workItemId,
 				executorType: input.executorType,
@@ -105,6 +112,15 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 				);
 				if (!workItem) throw new Error(`Missing Work Item ${input.workItemId}`);
 				const startedAt = input.startedAt ?? new Date().toISOString();
+				// Like the real query, an active Attempt on the same admission resumes.
+				const active = fake.workAttemptRows.find(
+					(row) =>
+						row.admissionId === input.admissionId &&
+						["queued", "running", "waiting", "retrying"].includes(
+							row.runtimeState,
+						),
+				);
+				if (active) return { workItem, attempt: active, resumed: true };
 				const attempt = {
 					id: crypto.randomUUID(),
 					admissionId: input.admissionId,
@@ -857,7 +873,7 @@ describe("home approved-write layer (v1)", () => {
 		expect(executor).toHaveBeenCalledTimes(1);
 	});
 
-	it("keeps the durable retained-result handle when event append fails and never redispatches", async () => {
+	it("leaves no partial settlement when event append fails and never redispatches", async () => {
 		const db = createKernelRuntimeDb();
 		const { context } = await enqueueWriteProposalTurn(
 			db,
@@ -890,12 +906,11 @@ describe("home approved-write layer (v1)", () => {
 			}),
 		).resolves.toBe("unknown");
 
-		expect(
-			db.runs.find((row) => row.id === "home-write-append-fail"),
-		).toMatchObject({
-			status: "completed",
-			metadata: { kernelToolResultReference: reference },
-		});
+		// The settlement batch is atomic: the run update rolls back with the events.
+		const run = db.runs.find((row) => row.id === "home-write-append-fail");
+		expect(run?.status).toBe("running");
+		expect(run?.metadata).not.toHaveProperty("kernelToolResultReference");
+		expect(db.approvalExecutionReceipts).toEqual([]);
 		db.controls.kernelEventInsertError = null;
 		await expect(
 			settleHomeToolWriteApproval(context, {

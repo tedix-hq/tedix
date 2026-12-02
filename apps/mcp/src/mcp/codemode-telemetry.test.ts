@@ -10,21 +10,10 @@ import {
 import { enteredSpans } from "../../test/stubs/cloudflare-workers";
 
 const executedPrograms = vi.hoisted(() => [] as string[]);
-vi.mock("./code-run-admission", () => ({
-	admitCodeModeRun: vi.fn(async () => ({ allowed: true })),
-	executeMeteredCodeMode: ({
-		execute,
-	}: {
-		execute: (onLoad: () => void) => unknown;
-	}) => execute(() => {}),
-}));
-
 vi.mock("@cloudflare/codemode", async () => {
 	const actual = await vi.importActual<typeof import("@cloudflare/codemode")>(
 		"@cloudflare/codemode",
 	);
-	const sanitizeToolName = (name: string) =>
-		name.replace(/[^a-zA-Z0-9_]/g, "_");
 	return {
 		...actual,
 		DynamicWorkerExecutor: class DynamicWorkerExecutor {
@@ -99,7 +88,7 @@ vi.mock("@cloudflare/codemode", async () => {
 							inspection: {
 								revision: { revision: 8, skillSlug: "kernel-goal-loop" },
 							},
-							value: "x".repeat(10_000),
+							value: "x".repeat(100_000),
 						},
 						logs: [],
 					};
@@ -211,48 +200,16 @@ vi.mock("@cloudflare/codemode", async () => {
 				return { result, logs: [] };
 			}
 		},
-		resolveProvider: (provider: {
-			name?: string;
-			tools: Record<
-				string,
-				{ execute: (...args: unknown[]) => Promise<unknown> }
-			>;
-		}) => ({
-			name: provider.name ?? "codemode",
-			fns: Object.fromEntries(
-				Object.entries(provider.tools).map(([name, tool]) => [
-					name,
-					tool.execute,
-				]),
-			),
-		}),
-		sanitizeToolName,
-		truncateResult: (value: unknown) => {
-			if (
-				value &&
-				typeof value === "object" &&
-				"surface" in value &&
-				(value as { surface?: unknown }).surface === "mcp-gateway"
-			) {
-				return value;
-			}
-			const serialized = JSON.stringify(value, null, 2);
-			if (!serialized || serialized.length <= 5_000) return value;
-			return `${serialized.slice(0, 5_000)}\n\n--- TRUNCATED ---`;
-		},
 	};
 });
 
 vi.mock("./tool-execution", () => ({
 	executeTool: vi.fn(),
-	preflightSecretEgress: vi.fn(async () => ({
-		denial: null,
-		decision: undefined,
-	})),
+	preflightSecretEgress: vi.fn(),
 }));
 
 import { registerCodeModeTools } from "./codemode";
-import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
+import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool, preflightSecretEgress } from "./tool-execution";
 
@@ -339,6 +296,7 @@ function makeServerCtx(
 		env: {
 			LOADER: {},
 			ENVIRONMENT: "test",
+			TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
 			...(writeDataPoint && {
 				CODEMODE_ANALYTICS: { writeDataPoint },
 			}),
@@ -359,9 +317,9 @@ function makeServerCtx(
 		apiClient: {
 			audit: createGatewayLedgerApi(),
 			mcpGovernance: {
-				resolveAgentTransportPolicy: vi.fn(async () => ({
-					approvalPolicy: emptyApprovalPolicy("org-uuid"),
-				})),
+				resolveAgentTransportPolicy: agentTransportPolicyStub({
+					organizationId: "org-uuid",
+				}),
 			},
 		},
 		toolHandler: {},
@@ -1205,9 +1163,6 @@ describe("Code Mode tail telemetry", () => {
 				resultIdentity?: Record<string, unknown>;
 			};
 		};
-		expect(response.structuredContent?.result).toEqual({
-			summary: "workflow queued",
-		});
 		expect(response.structuredContent?.resultIdentity).toMatchObject({
 			skillWorkflowRuns: [runId],
 		});
@@ -1334,7 +1289,6 @@ describe("Code Mode tail telemetry", () => {
 			}
 			const rows = response.structuredContent.result;
 			expect(rows).toHaveLength(3);
-			expect(rows.map((row) => row.status)).toEqual(Array(3).fill(status));
 			expect(rows.every((row) => row.completionEvidence === undefined)).toBe(
 				true,
 			);

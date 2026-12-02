@@ -1,19 +1,13 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { getApprovalRequestById } from "@tedix/db/queries/approvals";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import type { BaseContext } from "../orpc";
+import { createApiSqliteFixture } from "./__tests__/api-sqlite";
 const mocks = vi.hoisted(() => ({
 	member: vi.fn(),
 	organization: vi.fn(),
 	tedis: vi.fn(),
-	create: vi.fn(),
-	get: vi.fn(),
-	consume: vi.fn(),
-	resolve: vi.fn(),
-	pending: vi.fn(),
 	skill: vi.fn(),
 	skillBySlug: vi.fn(),
 	policyTool: vi.fn(),
@@ -52,14 +46,11 @@ vi.mock("@tedix/db/queries/organizations", async (load) => ({
 	...(await load<object>()),
 	getOrganizationById: mocks.organization,
 }));
+// Approval cards are created, found, decided and consumed in real migrated
+// SQL; only the anchor tedi lookup is arranged.
 vi.mock("@tedix/db/queries/approvals", async (load) => ({
 	...(await load<object>()),
-	createApprovalRequestWithAudit: mocks.create,
-	getApprovalRequestById: mocks.get,
-	consumeOwnerToolApproval: mocks.consume,
 	getApprovalAnchor: mocks.tedis,
-	findPendingOwnerToolApproval: mocks.pending,
-	resolveApprovalRequest: mocks.resolve,
 }));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", async (load) => ({
 	...(await load<object>()),
@@ -102,12 +93,13 @@ const input = {
 	target: { transport: "mcp", mcpToolName: "send" },
 	args: { body: "Approved content" },
 };
+let fixture: ReturnType<typeof createApiSqliteFixture>;
 function client(authType = "service-binding") {
 	return createRouterClient(mcpGovernanceContractRouter, {
 		context: {
 			authType,
 			organizationId: "org-1",
-			db: {},
+			db: fixture.db,
 			env: { ENVIRONMENT: "production" },
 			headers: new Headers(
 				authType === "service-binding" ? { "X-Service-Binding": "true" } : {},
@@ -117,14 +109,47 @@ function client(authType = "service-binding") {
 		} as BaseContext,
 	});
 }
+/** Stored approval cards, oldest first. */
+function cardIds() {
+	return fixture.sqlite
+		.prepare("SELECT id FROM tedi_approval_requests ORDER BY rowid")
+		.all()
+		.map((row) => String(row.id));
+}
+async function card(index = 0) {
+	const id = cardIds()[index];
+	const stored = id ? await getApprovalRequestById(fixture.db, id) : undefined;
+	if (!stored) throw new Error(`no approval card ${index}`);
+	return stored;
+}
+function auditFor(id: string) {
+	const row = fixture.sqlite
+		.prepare("SELECT * FROM audit_events WHERE resource_id = ?")
+		.get(id) as Record<string, unknown> | undefined;
+	return row && { ...row, metadata: JSON.parse(String(row.metadata)) };
+}
+/** Record a person's (or the platform's) decision on a stored card. */
+function decide(
+	id: string,
+	status: string,
+	resolvedBy: string | null,
+	payloadPatch: Record<string, unknown> = {},
+) {
+	fixture.sqlite
+		.prepare(
+			"UPDATE tedi_approval_requests SET status = ?, resolved_by = ?, resolved_at = created_at, payload = json_patch(payload, ?) WHERE id = ?",
+		)
+		.run(status, resolvedBy, JSON.stringify(payloadPatch), id);
+}
+async function consumedAt(index = 0) {
+	return (await card(index)).payload.consumedAt;
+}
 beforeEach(() => {
 	vi.clearAllMocks();
+	fixture = createApiSqliteFixture();
 	mocks.member.mockResolvedValue({ role: "owner", status: "active" });
 	mocks.organization.mockResolvedValue({ slug: "example" });
 	mocks.tedis.mockResolvedValue({ id: "anchor" });
-	mocks.create.mockImplementation(async (_db, row) => row);
-	mocks.consume.mockResolvedValue(true);
-	mocks.pending.mockResolvedValue(undefined);
 	mocks.skill.mockResolvedValue(activeSkill);
 	mocks.skillBySlug.mockResolvedValue(activeSkill);
 	mocks.policyTool.mockResolvedValue(undefined);
@@ -174,28 +199,19 @@ describe("exact fetch approvals", () => {
 			latch: { latchedAt: binding.latchedAt },
 		});
 		const result = await client().requestOwnerToolApproval(fetchInput);
-		const row = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "owner-1",
-		});
+		decide(result.approvalRequestId, "approved", "owner-1");
 		return { ...fetchInput, approvalRequestId: result.approvalRequestId };
 	}
 	it("stores the URL and retained lock in the existing audited approval card", async () => {
 		const retry = await seed();
-		expect(mocks.create.mock.calls[0]![1].description).toContain(
-			"Fetch https://example.com/page once",
-		);
-		expect(mocks.create.mock.calls[0]![1].description).toContain(
-			"lock stays on",
-		);
-		expect(mocks.create.mock.calls[0]![2].metadata.sensitiveDataEgress).toEqual(
-			binding,
-		);
+		const stored = await card();
+		expect(stored.description).toContain("Fetch https://example.com/page once");
+		expect(stored.description).toContain("lock stays on");
+		expect(auditFor(stored.id)?.metadata.sensitiveDataEgress).toEqual(binding);
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
 			approved: true,
 		});
+		expect(await consumedAt()).toEqual(expect.any(String));
 	});
 	it.each(["disabled", "ended", "relatched", "foreign run", "URL changed"])(
 		"does not consume an approval after %s",
@@ -228,7 +244,7 @@ describe("exact fetch approvals", () => {
 			await expect(
 				client().requestOwnerToolApproval(retry),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(mocks.consume).not.toHaveBeenCalled();
+			expect(await consumedAt()).toBeUndefined();
 		},
 	);
 });
@@ -284,7 +300,7 @@ describe("owner skill starts", () => {
 		await expect(client().requestOwnerToolApproval(skillStart)).rejects.toThrow(
 			/Skill not found/,
 		);
-		expect(mocks.create).not.toHaveBeenCalled();
+		expect(cardIds()).toEqual([]);
 	});
 });
 describe("owner gateway approvals", () => {
@@ -308,36 +324,22 @@ describe("owner gateway approvals", () => {
 		expect(first.url).toContain(
 			`/work/approvals?approval=${first.approvalRequestId}`,
 		);
-		const row = mocks.create.mock.calls[0]![1];
-		expect(row.orgId).toBe("org-1");
-		mocks.pending.mockResolvedValue(row);
+		expect((await card()).orgId).toBe("org-1");
 		expect(await client().requestOwnerToolApproval(enrollment)).toMatchObject({
 			approvalRequestId: first.approvalRequestId,
 			status: "pending",
 		});
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "user:owner-1",
-		});
+		decide(first.approvalRequestId, "approved", "user:owner-1");
 		expect(
 			await client().requestOwnerToolApproval({
 				...enrollment,
 				approvalRequestId: first.approvalRequestId,
 			}),
 		).toMatchObject({ approved: true });
-		expect(mocks.create).toHaveBeenCalledTimes(1);
-		expect(mocks.consume).toHaveBeenCalledTimes(1);
+		expect(cardIds()).toHaveLength(1);
+		expect(await consumedAt()).toEqual(expect.any(String));
 		// A run whose credential never reached the machine leaves the request
 		// consumed; the same call still resolves to the identity until expiry.
-		const consumed = {
-			...row,
-			status: "approved",
-			resolvedBy: "user:owner-1",
-			payload: { ...row.payload, consumedAt: row.createdAt },
-		};
-		mocks.consume.mockResolvedValue(false);
-		mocks.get.mockResolvedValue(consumed);
 		const resume = {
 			...enrollment,
 			approvalRequestId: first.approvalRequestId,
@@ -346,12 +348,14 @@ describe("owner gateway approvals", () => {
 			approved: true,
 			status: "consumed",
 		});
-		mocks.get.mockResolvedValue({ ...consumed, expiresAt: row.createdAt });
+		fixture.sqlite.exec(
+			"UPDATE tedi_approval_requests SET expires_at = created_at",
+		);
 		expect(await client().requestOwnerToolApproval(resume)).toMatchObject({
 			approved: false,
 			status: "consumed",
 		});
-		expect(mocks.create).toHaveBeenCalledTimes(1);
+		expect(cardIds()).toHaveLength(1);
 	});
 
 	const ownMachineEnrollment = {
@@ -372,25 +376,38 @@ describe("owner gateway approvals", () => {
 	};
 	it("reports terminal enrollment requests without consuming them", async () => {
 		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
-		const row = mocks.create.mock.calls[0]![1];
+		const { expiresAt } = await card();
 		const resume = {
 			...ownMachineEnrollment,
 			approvalRequestId: first.approvalRequestId,
 		};
-		for (const [status, stored] of [
-			["expired", { ...row, status: "pending", expiresAt: row.createdAt }],
-			["rejected", { ...row, status: "rejected" }],
-			["missing", undefined],
+		const setExpiry = (value: string) =>
+			fixture.sqlite
+				.prepare("UPDATE tedi_approval_requests SET expires_at = ?")
+				.run(value);
+		for (const [status, arrange] of [
+			["expired", () => setExpiry("2000-01-01T00:00:00.000Z")],
+			[
+				"rejected",
+				() => {
+					setExpiry(expiresAt);
+					decide(first.approvalRequestId, "rejected", "user:owner-1");
+				},
+			],
+			[
+				"missing",
+				() => fixture.sqlite.exec("DELETE FROM tedi_approval_requests"),
+			],
 		] as const) {
-			mocks.get.mockResolvedValue(stored);
+			if (status === "missing") expect(await consumedAt()).toBeUndefined();
+			arrange();
 			expect(await client().requestOwnerToolApproval(resume)).toMatchObject({
 				approved: false,
 				approvalRequestId: first.approvalRequestId,
 				status,
 			});
 		}
-		expect(mocks.consume).not.toHaveBeenCalled();
-		expect(mocks.create).toHaveBeenCalledTimes(1);
+		expect(cardIds()).toEqual([]);
 	});
 	const ownerMachine = () => {
 		mocks.member.mockResolvedValue({
@@ -438,17 +455,17 @@ describe("owner gateway approvals", () => {
 		expect(result.url).toContain(
 			`/work/approvals?approval=${result.approvalRequestId}`,
 		);
-		const row = mocks.create.mock.calls[0]![1];
-		expect(row).toMatchObject({
+		expect(await card()).toMatchObject({
 			actionType: "mcp.tool_call",
 			payload: {
 				kind: "mcp_tool_call",
 				initiatedByUserId: "owner-1",
 				approvalRule: "owner_machine_enrollment",
 			},
-			automaticApproval: { tediId: "policy" },
+			status: "approved",
+			resolvedBy: "policy",
 		});
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 	});
 	it.each([
 		[
@@ -523,16 +540,8 @@ describe("owner gateway approvals", () => {
 		mocks.machines.mockResolvedValue([]);
 		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
 		expect(first).toMatchObject({ approved: false, status: "pending" });
-		const row = mocks.create.mock.calls[0]![1];
 
 		ownerMachine();
-		mocks.get.mockResolvedValue({ ...row, status: "pending" });
-		mocks.resolve.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "policy",
-			resolvedAt: new Date().toISOString(),
-		});
 		const retry = await client().requestOwnerToolApproval({
 			...ownMachineEnrollment,
 			approvalRequestId: first.approvalRequestId,
@@ -544,69 +553,57 @@ describe("owner gateway approvals", () => {
 			status: "consumed",
 			evidence: { approverId: "policy" },
 		});
-		expect(mocks.resolve).toHaveBeenCalledWith(
-			expect.anything(),
-			first.approvalRequestId,
-			expect.objectContaining({ status: "approved", resolvedBy: "policy" }),
-		);
-		expect(mocks.consume).toHaveBeenCalledTimes(1);
-		expect(mocks.create).toHaveBeenCalledTimes(1);
+		expect(await card()).toMatchObject({
+			status: "approved",
+			resolvedBy: "policy",
+			payload: { consumedAt: expect.any(String) },
+		});
+		expect(cardIds()).toHaveLength(1);
 	});
 	it("decides an identical parked enrollment under the Auto rule instead of reporting it pending", async () => {
 		mocks.machines.mockResolvedValue([]);
 		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
-		const row = mocks.create.mock.calls[0]![1];
 
 		ownerMachine();
-		mocks.pending.mockResolvedValue({ id: row.id });
-		mocks.get.mockResolvedValue({ ...row, status: "pending" });
-		mocks.resolve.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "policy",
-			resolvedAt: new Date().toISOString(),
-		});
 		const retry = await client().requestOwnerToolApproval(ownMachineEnrollment);
 		expect(retry).toMatchObject({
 			approved: true,
 			status: "consumed",
-			approvalRequestId: row.id,
+			approvalRequestId: first.approvalRequestId,
 		});
-		expect(mocks.resolve).toHaveBeenCalledTimes(1);
-		expect(mocks.create).toHaveBeenCalledTimes(1);
+		expect(await card()).toMatchObject({
+			status: "approved",
+			resolvedBy: "policy",
+			payload: { consumedAt: expect.any(String) },
+		});
+		expect(cardIds()).toHaveLength(1);
 	});
 	it("leaves a parked enrollment pending when the Auto rule does not hold", async () => {
 		const first = await client().requestOwnerToolApproval(ownMachineEnrollment);
-		const row = mocks.create.mock.calls[0]![1];
 
-		mocks.get.mockResolvedValue({ ...row, status: "pending" });
 		const retry = await client().requestOwnerToolApproval({
 			...ownMachineEnrollment,
 			approvalRequestId: first.approvalRequestId,
 		});
 		expect(retry).toMatchObject({ approved: false, status: "pending" });
-		expect(mocks.resolve).not.toHaveBeenCalled();
+		expect(await card()).toMatchObject({ status: "pending", resolvedBy: null });
 	});
 
 	it("creates an audited pending request in the existing OS queue", async () => {
 		const result = await client().requestOwnerToolApproval(input);
 		expect(result).toMatchObject({ approved: false, status: "pending" });
 		expect(result.url).toContain(`/work/approvals#${result.approvalRequestId}`);
-		expect(mocks.create).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				actionType: "mcp.tool_call",
-				payload: expect.objectContaining({
-					initiatedByUserId: "owner-1",
-					args: input.args,
-				}),
-			}),
-			expect.objectContaining({
-				actorId: "owner-1",
-				action: "approval.requested",
-			}),
-		);
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await card()).toMatchObject({
+			id: result.approvalRequestId,
+			status: "pending",
+			actionType: "mcp.tool_call",
+			payload: { initiatedByUserId: "owner-1", args: input.args },
+		});
+		expect(auditFor(result.approvalRequestId)).toMatchObject({
+			actor_id: "owner-1",
+			action: "approval.requested",
+		});
+		expect(await consumedAt()).toBeUndefined();
 	});
 	it("keeps submitted code and secrets out of the approval card", async () => {
 		await client().requestOwnerToolApproval({
@@ -614,7 +611,7 @@ describe("owner gateway approvals", () => {
 			toolId: "execute",
 			args: { code: "return 1", token: "private-value" },
 		});
-		const description = mocks.create.mock.calls[0]![1].description;
+		const { description } = await card();
 		expect(description).toMatch(/^Run the submitted code\./);
 		expect(description).not.toContain("private-value");
 		expect(description).not.toContain("return 1");
@@ -628,7 +625,7 @@ describe("owner gateway approvals", () => {
 		await expect(client().requestOwnerToolApproval(input)).rejects.toThrow(
 			/owner or admin/,
 		);
-		expect(mocks.create).not.toHaveBeenCalled();
+		expect(cardIds()).toEqual([]);
 	});
 	// Live 24 Oct 2026: withServiceAuth leaves context.organizationId unset, so
 	// every production request was refused as an organization mismatch.
@@ -636,7 +633,7 @@ describe("owner gateway approvals", () => {
 		return createRouterClient(mcpGovernanceContractRouter, {
 			context: {
 				authType: "service-binding",
-				db: {},
+				db: fixture.db,
 				env: { ENVIRONMENT: "production" },
 				headers: new Headers({
 					"X-Service-Binding": "true",
@@ -668,7 +665,7 @@ describe("owner gateway approvals", () => {
 			expect.anything(),
 			"target",
 		);
-		expect(mocks.create.mock.calls[0]![1].orgId).toBe("target");
+		expect((await card()).orgId).toBe("target");
 	});
 	it.each([
 		["target non-admin", { role: "member", status: "active" }],
@@ -691,40 +688,39 @@ describe("owner gateway approvals", () => {
 				"target",
 				input.userId,
 			);
-			expect(mocks.create).not.toHaveBeenCalled();
+			expect(cardIds()).toEqual([]);
 		},
 	);
 	it("takes the gateway organization from the service-binding header", async () => {
 		await expect(
 			headerOnlyClient("org-1").requestOwnerToolApproval(input),
 		).resolves.toMatchObject({ approved: false, status: "pending" });
-		expect(mocks.create).toHaveBeenCalled();
+		expect(cardIds()).toHaveLength(1);
 	});
 	it("refuses an approval for another organization than the header names", async () => {
 		await expect(
 			headerOnlyClient("org-2").requestOwnerToolApproval(input),
 		).rejects.toThrow(/does not match the gateway context/);
-		expect(mocks.create).not.toHaveBeenCalled();
+		expect(cardIds()).toEqual([]);
 	});
 	it("requires a trusted service binding", async () => {
 		await expect(
 			client("user").requestOwnerToolApproval(input),
 		).rejects.toThrow();
-		expect(mocks.create).not.toHaveBeenCalled();
+		expect(cardIds()).toEqual([]);
 	});
 	async function seed(status = "approved") {
 		const result = await client().requestOwnerToolApproval(input);
-		const row = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...row,
+		decide(
+			result.approvalRequestId,
 			status,
-			resolvedBy: status === "approved" ? "owner-1" : null,
-		});
+			status === "approved" ? "owner-1" : null,
+		);
 		return { ...input, approvalRequestId: result.approvalRequestId };
 	}
 	it("consumes an approved exact call once", async () => {
 		const retry = await seed();
-		const row = mocks.create.mock.calls[0]![1];
+		const row = await card();
 		// Evidence comes from the stored request: its approver, and a hash of
 		// the card's description plus the stored call identity and arguments.
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
@@ -743,9 +739,8 @@ describe("owner gateway approvals", () => {
 				}),
 			},
 		});
-		mocks.consume.mockResolvedValue(false);
 		const refused = await client().requestOwnerToolApproval(retry);
-		expect(refused).toMatchObject({ approved: false });
+		expect(refused).toMatchObject({ approved: false, status: "consumed" });
 		expect(refused).not.toHaveProperty("evidence");
 	});
 	it("does not consume an approval with an invalid policy binding", async () => {
@@ -754,19 +749,14 @@ describe("owner gateway approvals", () => {
 			target: { ...input.target, tenantPolicyBinding: {} },
 		};
 		const result = await client().requestOwnerToolApproval(bound);
-		const row = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "owner-1",
-		});
+		decide(result.approvalRequestId, "approved", "owner-1");
 		await expect(
 			client().requestOwnerToolApproval({
 				...bound,
 				approvalRequestId: result.approvalRequestId,
 			}),
 		).rejects.toThrow(/policy binding is invalid/);
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 	});
 	it("rechecks the owner-reviewed policy before consuming a replay", async () => {
 		const mount = {
@@ -912,24 +902,19 @@ describe("owner gateway approvals", () => {
 			},
 		};
 		const created = await client().requestOwnerToolApproval(bound);
-		const row = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "owner-1",
-		});
+		decide(created.approvalRequestId, "approved", "owner-1");
 		const retry = { ...bound, approvalRequestId: created.approvalRequestId };
-		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
-			approved: true,
-		});
-		mocks.consume.mockClear();
 		mocks.policyRevisions.mockResolvedValue([
 			{ ...revision, revokedAt: "2026-01-01" },
 		]);
 		await expect(client().requestOwnerToolApproval(retry)).rejects.toThrow(
 			/policy changed or was revoked/,
 		);
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
+		mocks.policyRevisions.mockResolvedValue([revision]);
+		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
+			approved: true,
+		});
 	});
 	it.each(["pending", "rejected", "cancelled", "expired"])(
 		"does not execute a %s decision",
@@ -937,7 +922,7 @@ describe("owner gateway approvals", () => {
 			expect(
 				await client().requestOwnerToolApproval(await seed(status)),
 			).toMatchObject({ approved: false, status });
-			expect(mocks.consume).not.toHaveBeenCalled();
+			expect(await consumedAt()).toBeUndefined();
 		},
 	);
 	it.each([
@@ -951,7 +936,7 @@ describe("owner gateway approvals", () => {
 		await expect(
 			client().requestOwnerToolApproval({ ...retry, ...patch }),
 		).rejects.toThrow(reason);
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 	});
 	it("consumes a renamed RPC call only for the same endpoint and arguments", async () => {
 		const call = {
@@ -960,12 +945,7 @@ describe("owner gateway approvals", () => {
 			target: { transport: "rpc", endpoint: "projects/update" },
 		};
 		const created = await client().requestOwnerToolApproval(call);
-		const row = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "owner-1",
-		});
+		decide(created.approvalRequestId, "approved", "owner-1");
 		const retry = {
 			...call,
 			toolId: "tedix__update_projects",
@@ -983,7 +963,7 @@ describe("owner gateway approvals", () => {
 				target: { transport: "rpc", endpoint: "projects/delete" },
 			}),
 		).rejects.toThrow(/target differ/);
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 		await expect(
 			client().requestOwnerToolApproval(retry),
 		).resolves.toMatchObject({ approved: true, status: "consumed" });
@@ -1001,12 +981,7 @@ describe("owner gateway approvals", () => {
 			expect(
 				await client().requestOwnerToolApproval({ ...retry, ...patch }),
 			).toMatchObject({ approved: true, status: "consumed" });
-			expect(mocks.consume).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					fingerprint: mocks.create.mock.calls[0]![1].payload.fingerprint,
-				}),
-			);
+			expect(await consumedAt()).toEqual(expect.any(String));
 		},
 	);
 	it("refuses a mount-prefixed name of a different tool", async () => {
@@ -1015,20 +990,21 @@ describe("owner gateway approvals", () => {
 			client().requestOwnerToolApproval({ ...retry, toolId: "mail__delete" }),
 		).rejects.toThrow(/tool differ/);
 	});
+	// Consumption precedes every run, so a used approval always carries it.
+	const usedAt = "2026-10-28T11:00:00.000Z";
 	it.each([
-		["consumed", { consumedAt: "2026-10-28T11:00:00.000Z" }],
-		["executed", { execution: { status: "executed", startedAt: "x" } }],
-		["failed", { execution: { status: "failed", startedAt: "x" } }],
+		["consumed", { consumedAt: usedAt }],
+		[
+			"executed",
+			{ consumedAt: usedAt, execution: { status: "executed", startedAt: "x" } },
+		],
+		[
+			"failed",
+			{ consumedAt: usedAt, execution: { status: "failed", startedAt: "x" } },
+		],
 	])("reports an approval already used as %s", async (status, extra) => {
 		const retry = await seed();
-		const row = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...row,
-			payload: { ...row.payload, ...extra },
-			status: "approved",
-			resolvedBy: "owner-1",
-		});
-		mocks.consume.mockResolvedValue(false);
+		decide(retry.approvalRequestId, "approved", "owner-1", extra);
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
 			approved: false,
 			status,
@@ -1042,7 +1018,7 @@ describe("owner gateway approvals", () => {
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
 			approved: false,
 		});
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 	});
 	it("records a platform-default gateway approval as an approved policy row", async () => {
 		const result = await client().recordPolicyToolApproval({
@@ -1053,21 +1029,19 @@ describe("owner gateway approvals", () => {
 			operationId: "runs",
 			tediId: "tedi-1",
 		});
-		expect(result.approvalRequestId).toEqual(expect.any(String));
-		const [, row, audit] = mocks.create.mock.calls[0]!;
-		expect(row).toMatchObject({
+		expect(await card()).toMatchObject({
+			id: result.approvalRequestId,
 			orgId: "org-1",
 			tediId: "anchor",
 			actionType: "mcp.tool_call",
-			automaticApproval: {
-				tediId: "policy",
-				reason: "Starting runs run without approval (platform default)",
-			},
+			status: "approved",
+			resolvedBy: "policy",
+			resolution: "Starting runs run without approval (platform default)",
 			payload: { platformOperation: "runs", initiatedByTediId: "tedi-1" },
 		});
-		expect(audit).toMatchObject({
+		expect(auditFor(result.approvalRequestId)).toMatchObject({
 			action: "approval.approved",
-			actorType: "tedi",
+			actor_type: "tedi",
 			metadata: { resolvedBy: "policy" },
 		});
 		await expect(
@@ -1079,16 +1053,11 @@ describe("owner gateway approvals", () => {
 				operationId: "work_items",
 			}),
 		).rejects.toThrow(/does not match the gateway context/);
-		expect(mocks.create).toHaveBeenCalledTimes(1);
+		expect(cardIds()).toHaveLength(1);
 	});
 	it("accepts the OS user-prefixed approver identity", async () => {
 		const retry = await seed();
-		const approval = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...approval,
-			status: "approved",
-			resolvedBy: "user:owner-1",
-		});
+		decide(retry.approvalRequestId, "approved", "user:owner-1");
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
 			approved: true,
 		});
@@ -1127,6 +1096,13 @@ describe("agent exact native approvals", () => {
 		},
 		args: { items: [{ label: "Home", url: "/" }] },
 	};
+	function seedWork(version: number) {
+		fixture.sqlite
+			.prepare(
+				"INSERT INTO work_items(id,org_id,title,disposition,accountable_owner_type,accountable_owner_id,created_at,version,admission_spec_revision) VALUES(?,'org-1','Approval','accepted','user','owner-1','2026-11-21',?,'test')",
+			)
+			.run(workItemId, version);
+	}
 	beforeEach(() => {
 		mocks.agent.mockResolvedValue({
 			principal: {
@@ -1157,7 +1133,7 @@ describe("agent exact native approvals", () => {
 			});
 			const first = await client().requestOwnerToolApproval(call);
 			expect(first.approved).toBe(false);
-			expect(mocks.create.mock.calls[0]![1].payload).toMatchObject({
+			expect((await card()).payload).toMatchObject({
 				requestingAgent,
 				workItemId,
 				requestingAttemptId: "attempt-1",
@@ -1166,18 +1142,17 @@ describe("agent exact native approvals", () => {
 				args: call.args,
 				target: call.target,
 			});
-			expect(mocks.create.mock.calls[0]![2]).toMatchObject({
-				actorType: "external_agent",
-				actorId: requestingAgent.principalId,
+			expect(auditFor(first.approvalRequestId)).toMatchObject({
+				actor_type: "external_agent",
+				actor_id: requestingAgent.principalId,
 			});
-			mocks.pending.mockResolvedValue({ id: first.approvalRequestId });
 			expect(await client().requestOwnerToolApproval(call)).toMatchObject({
 				approvalRequestId: first.approvalRequestId,
 				status: "pending",
 				approved: false,
 			});
-			expect(mocks.create).toHaveBeenCalledTimes(1);
-			expect(mocks.consume).not.toHaveBeenCalled();
+			expect(cardIds()).toHaveLength(1);
+			expect(await consumedAt()).toBeUndefined();
 		},
 	);
 	it("parks one exact MCP call, allows polling only, and fences human replay to its approver and Work revision", async () => {
@@ -1191,7 +1166,7 @@ describe("agent exact native approvals", () => {
 			},
 		};
 		const first = await client().requestOwnerToolApproval(connected);
-		const row = mocks.create.mock.calls[0]![1];
+		const row = await card();
 		expect(row.payload).toMatchObject({
 			requestingAgent,
 			requestingAttemptId: "attempt-1",
@@ -1201,23 +1176,18 @@ describe("agent exact native approvals", () => {
 			args: call.args,
 			approverUserId: "owner-1",
 		});
-		mocks.pending.mockResolvedValue({ id: first.approvalRequestId });
 		expect(await client().requestOwnerToolApproval(connected)).toMatchObject({
 			approvalRequestId: first.approvalRequestId,
 			status: "pending",
 			approved: false,
 		});
-		expect(mocks.create).toHaveBeenCalledTimes(1);
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "user:owner-1",
-		});
+		expect(cardIds()).toHaveLength(1);
+		decide(first.approvalRequestId, "approved", "user:owner-1");
 		const retry = { ...connected, approvalRequestId: first.approvalRequestId };
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
 			approved: false,
 		});
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 		const replay = { ...retry, requestingAgent: undefined, userId: "owner-1" };
 		for (const patch of [
 			{ args: { items: [] } },
@@ -1241,25 +1211,8 @@ describe("agent exact native approvals", () => {
 				await client().requestOwnerToolApproval({ ...replay, replayUserId }),
 			).toMatchObject({ approved: false });
 		}
-		expect(mocks.consume).not.toHaveBeenCalled();
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,accountable_owner_type,accountable_owner_id,created_at,version,admission_spec_revision) VALUES(?,'org-1','Approval','accepted','user','owner-1','2026-11-21',5,'test')",
-			)
-			.run(workItemId);
-		sqlite
-			.prepare(
-				"INSERT INTO tedi_approval_requests(id,org_id,tedi_id,action_type,description,payload,status,created_at,expires_at) VALUES(?,'org-1','anchor','mcp.tool_call','Exact call',?,'approved',?,?)",
-			)
-			.run(row.id, JSON.stringify(row.payload), row.createdAt, row.expiresAt);
-		const db = createDbClient(createD1Facade(sqlite));
-		const { consumeOwnerToolApproval } = await vi.importActual<
-			typeof import("@tedix/db/queries/approvals")
-		>("@tedix/db/queries/approvals");
-		mocks.consume.mockImplementation((_db, input) =>
-			consumeOwnerToolApproval(db, input),
-		);
+		expect(await consumedAt()).toBeUndefined();
+		seedWork(5);
 		// The read saw version 4, but an edit won before the atomic claim.
 		expect(
 			await client().requestOwnerToolApproval({
@@ -1267,7 +1220,7 @@ describe("agent exact native approvals", () => {
 				replayUserId: "owner-1",
 			}),
 		).toMatchObject({ approved: false });
-		sqlite.exec("UPDATE work_items SET version=4");
+		fixture.sqlite.exec("UPDATE work_items SET version=4");
 		expect(
 			await client().requestOwnerToolApproval({
 				...replay,
@@ -1280,7 +1233,6 @@ describe("agent exact native approvals", () => {
 				replayUserId: "owner-1",
 			}),
 		).toMatchObject({ approved: false });
-		mocks.consume.mockClear();
 		mocks.work.mockResolvedValue({
 			id: workItemId,
 			version: 5,
@@ -1292,16 +1244,11 @@ describe("agent exact native approvals", () => {
 		await expect(
 			client().requestOwnerToolApproval({ ...replay, replayUserId: "owner-1" }),
 		).rejects.toThrow(/Work changed/);
-		expect(mocks.consume).not.toHaveBeenCalled();
-		mocks.pending.mockResolvedValue(undefined);
 		const next = await client().requestOwnerToolApproval(connected);
 		expect(next.approvalRequestId).not.toBe(first.approvalRequestId);
-		expect(mocks.create.mock.calls[1]![1].payload.requestingWorkVersion).toBe(
-			5,
-		);
-		expect(mocks.create.mock.calls[1]![1].payload.fingerprint).not.toBe(
-			row.payload.fingerprint,
-		);
+		const nextCard = await card(1);
+		expect(nextCard.payload.requestingWorkVersion).toBe(5);
+		expect(nextCard.payload.fingerprint).not.toBe(row.payload.fingerprint);
 	});
 	it("creates no MCP approval without a qualifying live Attempt", async () => {
 		mocks.agentWork.mockResolvedValue(undefined);
@@ -1311,7 +1258,7 @@ describe("agent exact native approvals", () => {
 				target: { transport: "mcp" },
 			}),
 		).rejects.toThrow(/live Work Attempt/);
-		expect(mocks.create).not.toHaveBeenCalled();
+		expect(cardIds()).toEqual([]);
 	});
 	it("routes to the Work's designated human reviewer", async () => {
 		mocks.agentWork.mockResolvedValue({
@@ -1320,9 +1267,7 @@ describe("agent exact native approvals", () => {
 			reviewerId: "reviewer",
 		});
 		await client().requestOwnerToolApproval(call);
-		expect(mocks.create.mock.calls[0]![1].payload.approverUserId).toBe(
-			"reviewer",
-		);
+		expect((await card()).payload.approverUserId).toBe("reviewer");
 	});
 	it.each([
 		"revoked",
@@ -1365,17 +1310,12 @@ describe("agent exact native approvals", () => {
 				...(mode === "external" ? { target: { transport: "external" } } : {}),
 			}),
 		).rejects.toThrow();
-		expect(mocks.create).not.toHaveBeenCalled();
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(cardIds()).toEqual([]);
 	});
 	it("polls the stored outcome on a successor Attempt without consuming it", async () => {
 		const first = await client().requestOwnerToolApproval(call);
-		const row = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "user:owner-1",
-			payload: { ...row.payload, execution: { status: "executed" } },
+		decide(first.approvalRequestId, "approved", "user:owner-1", {
+			execution: { status: "executed" },
 		});
 		mocks.agentWork.mockResolvedValue({
 			...admittedWork,
@@ -1387,16 +1327,12 @@ describe("agent exact native approvals", () => {
 				approvalRequestId: first.approvalRequestId,
 			}),
 		).toMatchObject({ approved: false, status: "executed" });
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 	});
 	it("binds requests to the original Attempt, tool, arguments and target", async () => {
 		const first = await client().requestOwnerToolApproval(call);
-		const row = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "user:owner-1",
-		});
+		const row = await card();
+		decide(first.approvalRequestId, "approved", "user:owner-1");
 		for (const patch of [
 			{ toolId: "different_tool" },
 			{ args: { items: [] } },
@@ -1415,19 +1351,15 @@ describe("agent exact native approvals", () => {
 			attemptId: "attempt-2",
 		});
 		await client().requestOwnerToolApproval(call);
-		expect(mocks.create.mock.calls[1]![1].payload.fingerprint).not.toBe(
+		expect((await card(1)).payload.fingerprint).not.toBe(
 			row.payload.fingerprint,
 		);
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 	});
 	it("permits only the exact approved stored call to consume once on human replay", async () => {
+		seedWork(4);
 		const first = await client().requestOwnerToolApproval(call);
-		const row = mocks.create.mock.calls[0]![1];
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "user:owner-1",
-		});
+		decide(first.approvalRequestId, "approved", "user:owner-1");
 		const replay = {
 			...call,
 			requestingAgent: undefined,
@@ -1437,11 +1369,10 @@ describe("agent exact native approvals", () => {
 		await expect(
 			client().requestOwnerToolApproval({ ...replay, args: { items: [] } }),
 		).rejects.toThrow(/different call/);
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 		expect(await client().requestOwnerToolApproval(replay)).toMatchObject({
 			approved: true,
 		});
-		mocks.consume.mockResolvedValue(false);
 		expect(await client().requestOwnerToolApproval(replay)).toMatchObject({
 			approved: false,
 		});
@@ -1463,8 +1394,7 @@ describe("owner role delegation", () => {
 				status: "self_authorized",
 				approvedUserId: "owner-1",
 			});
-			expect(mocks.create).not.toHaveBeenCalled();
-			expect(mocks.consume).not.toHaveBeenCalled();
+			expect(cardIds()).toEqual([]);
 		},
 	);
 	it("does not authorize a non-admin direct call", async () => {
@@ -1479,13 +1409,10 @@ describe("owner role delegation", () => {
 			target: { ...input.target, requiredRole: "owner" },
 		};
 		const created = await client().requestOwnerToolApproval(ownerOnly);
-		const row = mocks.create.mock.calls[0]![1];
-		expect(row.description).toContain("Only an owner can run this tool");
-		mocks.get.mockResolvedValue({
-			...row,
-			status: "approved",
-			resolvedBy: "user:approver-1",
-		});
+		expect((await card()).description).toContain(
+			"Only an owner can run this tool",
+		);
+		decide(created.approvalRequestId, "approved", "user:approver-1");
 		const retry = {
 			...ownerOnly,
 			approvalRequestId: created.approvalRequestId,
@@ -1497,13 +1424,12 @@ describe("owner role delegation", () => {
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
 			approved: false,
 		});
-		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(await consumedAt()).toBeUndefined();
 		mocks.member.mockResolvedValue({ role: "owner", status: "active" });
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
 			approved: true,
 			approvedUserId: "approver-1",
 		});
-		mocks.consume.mockResolvedValueOnce(false);
 		const reused = await client().requestOwnerToolApproval(retry);
 		expect(reused.approved).toBe(false);
 		expect(reused.approvedUserId).toBeUndefined();
@@ -1519,5 +1445,5 @@ it("refuses an admin's direct call to an owner-only tool", async () => {
 			target: { ...input.target, requiredRole: "owner" },
 		}),
 	).rejects.toThrow("Only an owner can run this tool");
-	expect(mocks.create).not.toHaveBeenCalled();
+	expect(cardIds()).toEqual([]);
 });

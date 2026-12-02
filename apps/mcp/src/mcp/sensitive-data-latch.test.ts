@@ -10,7 +10,7 @@ import {
 	resetSensitiveDataLatchCaches,
 } from "./sensitive-data-latch";
 import type { ServerContext } from "./server-context";
-import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
+import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 
 const LATCH: SensitiveDataLatch = {
 	version: 1,
@@ -56,9 +56,7 @@ function runAgent(input: {
 		},
 		apiClient: {
 			mcpGovernance: {
-				resolveAgentTransportPolicy: vi.fn(async () => ({
-					approvalPolicy: emptyApprovalPolicy("org-1"),
-				})),
+				resolveAgentTransportPolicy: agentTransportPolicyStub(),
 				resolveRunSensitiveDataLatch,
 				...input.governance,
 			},
@@ -362,11 +360,9 @@ describe("sensitive-data latch and an admin's action-type opt-in", () => {
 		},
 	};
 	const governance = () => ({
-		resolveAgentTransportPolicy: vi.fn(async () => ({
-			requireExplicitApprovalPolicy: false,
-			approvalPolicy: emptyApprovalPolicy("org-1"),
+		resolveAgentTransportPolicy: agentTransportPolicyStub({
 			autonomy: { version: 1, maxRisk: "medium" },
-		})),
+		}),
 		resolveActionTypeOptIn: vi.fn(async () => ({
 			approved: true,
 			grantId: "grant-comment",
@@ -683,10 +679,7 @@ describe("platform automatic approval records", () => {
 			latch,
 			caller: { authType: "tedi" },
 			governance: {
-				resolveAgentTransportPolicy: vi.fn(async () => ({
-					requireExplicitApprovalPolicy: false,
-					approvalPolicy: emptyApprovalPolicy("org-1"),
-				})),
+				resolveAgentTransportPolicy: agentTransportPolicyStub(),
 				recordPolicyToolApproval,
 			},
 		});

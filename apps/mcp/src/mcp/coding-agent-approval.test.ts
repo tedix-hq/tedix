@@ -10,7 +10,10 @@ import {
 import { assertCodeModeInnerToolAuthorized } from "./codemode-auth";
 import { requireDestructiveToolApproval } from "./governance";
 import type { AppTool, ServerContext } from "./server-context";
-import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
+import {
+	agentTransportPolicy,
+	agentTransportPolicyStub,
+} from "./organization-approval-policy.test-helper";
 
 // These are the RPC/write bindings projected by tool-schema-sync into D1.
 const bindings = [
@@ -59,10 +62,10 @@ function context(authType: "oauth" | "external_agent", maxRisk = "medium") {
 		},
 		apiClient: {
 			mcpGovernance: {
-				resolveAgentTransportPolicy: vi.fn(async () => ({
-					approvalPolicy: emptyApprovalPolicy("fictional-org"),
-					autonomy: { version: 1, maxRisk },
-				})),
+				resolveAgentTransportPolicy: agentTransportPolicyStub({
+					organizationId: "fictional-org",
+					autonomy: { version: 1, maxRisk } as never,
+				}),
 				resolveToolApprovalGrant: vi.fn(async () => ({ approved: false })),
 			},
 		},
@@ -73,12 +76,13 @@ function context(authType: "oauth" | "external_agent", maxRisk = "medium") {
 function optOut(ctx: ServerContext, autonomy?: unknown) {
 	vi.mocked(
 		ctx.apiClient!.mcpGovernance!.resolveAgentTransportPolicy!,
-	).mockResolvedValue({
-		requireExplicitApprovalPolicy: false,
-		approvalPolicy: emptyApprovalPolicy("fictional-org"),
-		...(autonomy ? { autonomy } : {}),
-		platformAutonomy: false,
-	} as never);
+	).mockResolvedValue(
+		agentTransportPolicy({
+			organizationId: "fictional-org",
+			...(autonomy ? { autonomy: autonomy as never } : {}),
+			platformAutonomy: false,
+		}),
+	);
 }
 
 const tasks = {
@@ -225,11 +229,9 @@ it.each([undefined, { version: 1, maxRisk: "medium" }] as const)(
 			const ctx = context("external_agent");
 			vi.mocked(
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-			).mockResolvedValue({
-				requireExplicitApprovalPolicy: false,
-				approvalPolicy: emptyApprovalPolicy("fictional-org"),
-				autonomy,
-			});
+			).mockResolvedValue(
+				agentTransportPolicy({ organizationId: "fictional-org", autonomy }),
+			);
 			const resolve = vi.fn(async () => ({ approved: true }));
 			Object.assign(ctx.apiClient.mcpGovernance, {
 				resolveAgentLifecycleAuthorization: resolve,
@@ -293,10 +295,9 @@ it("never extends the platform default to an external agent", async () => {
 		const ctx = context("external_agent");
 		vi.mocked(
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-		).mockResolvedValue({
-			requireExplicitApprovalPolicy: false,
-			approvalPolicy: emptyApprovalPolicy("fictional-org"),
-		});
+		).mockResolvedValue(
+			agentTransportPolicy({ organizationId: "fictional-org" }),
+		);
 		if (optedOut) optOut(ctx);
 		Object.assign(ctx.apiClient.mcpGovernance, {
 			resolveAgentLifecycleAuthorization: vi.fn(async () => ({
@@ -318,10 +319,9 @@ it("keeps unowned writes and explicit or human-reserved gates closed without aut
 	const ctx = context("external_agent");
 	vi.mocked(
 		ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-	).mockResolvedValue({
-		requireExplicitApprovalPolicy: false,
-		approvalPolicy: emptyApprovalPolicy("fictional-org"),
-	});
+	).mockResolvedValue(
+		agentTransportPolicy({ organizationId: "fictional-org" }),
+	);
 	const resolve = vi.fn(async () => ({ approved: false }));
 	Object.assign(ctx.apiClient.mcpGovernance, {
 		resolveAgentLifecycleAuthorization: resolve,
@@ -387,10 +387,9 @@ it.each(["add_member", "assign_role", "invite_member"])(
 		const ctx = context("external_agent");
 		vi.mocked(
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-		).mockResolvedValue({
-			requireExplicitApprovalPolicy: false,
-			approvalPolicy: emptyApprovalPolicy("fictional-org"),
-		});
+		).mockResolvedValue(
+			agentTransportPolicy({ organizationId: "fictional-org" }),
+		);
 		const resolve = vi.fn(async () => ({ approved: true }));
 		Object.assign(ctx.apiClient.mcpGovernance, {
 			resolveAgentLifecycleAuthorization: resolve,

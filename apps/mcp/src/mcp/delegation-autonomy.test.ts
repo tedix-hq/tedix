@@ -5,7 +5,7 @@ import {
 	callToolResultText,
 } from "./governance";
 import type { ServerContext } from "./server-context";
-import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
+import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import { buildAggregateTediTools } from "./aggregate-tedis";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
@@ -20,11 +20,10 @@ function context(autonomy = true) {
 		app: { organizationId: "org" },
 		apiClient: {
 			mcpGovernance: {
-				resolveAgentTransportPolicy: vi.fn(async () => ({
-					requireExplicitApprovalPolicy: false,
-					approvalPolicy: emptyApprovalPolicy("org"),
+				resolveAgentTransportPolicy: agentTransportPolicyStub({
+					organizationId: "org",
 					...(autonomy ? { autonomy: { version: 1, maxRisk: "medium" } } : {}),
-				})),
+				}),
 				resolveToolApprovalGrant: vi.fn(async () => ({
 					approved: false,
 					grantId: null,

@@ -76,7 +76,14 @@ vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => {
 	return {
 		...original,
 		prepareWorkAdmission: vi.fn(async (_db, input) => ({
-			id: `admission:${input.workItemId}:${input.executorId}`,
+			// Admission is idempotent only while its Attempt is active.
+			id:
+				(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
+					(row) =>
+						row.workItemId === input.workItemId &&
+						row.executorId === input.executorId &&
+						!row.finishedAt,
+				)?.admissionId ?? `admission:${crypto.randomUUID()}`,
 			expiresAt: new Date(
 				Date.parse(input.now) + input.leaseTtlMs,
 			).toISOString(),
@@ -115,6 +122,15 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 				);
 				if (!workItem) throw new Error(`Missing Work Item ${input.workItemId}`);
 				const startedAt = input.startedAt ?? new Date().toISOString();
+				// Like the real query, an active Attempt on the same admission resumes.
+				const active = fake.workAttemptRows.find(
+					(row) =>
+						row.admissionId === input.admissionId &&
+						["queued", "running", "waiting", "retrying"].includes(
+							row.runtimeState,
+						),
+				);
+				if (active) return { workItem, attempt: active, resumed: true };
 				const attempt = {
 					id: crypto.randomUUID(),
 					admissionId: input.admissionId,
@@ -2009,6 +2025,10 @@ describe("workstation admission runtime identity", () => {
 			),
 			admissionId: "old-admission",
 			expiresAt: "2000-01-01T00:00:00.000Z",
+			// The lease sweep has already closed it, as the active-Attempt index requires.
+			runtimeState: "expired",
+			outcome: "expired",
+			finishedAt: "2000-01-01T00:00:00.000Z",
 		};
 		f.db.workAttemptRows.push(expired);
 		const before = structuredClone(expired);

@@ -205,6 +205,8 @@ describe("kernel runtime router: child-evidence", () => {
 		db.tediRows.push({
 			id: "tedi-outside",
 			organizationId: "org-outside",
+			name: "Outside",
+			slug: "outside",
 			runtimeKind: "agent",
 		});
 

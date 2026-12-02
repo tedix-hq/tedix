@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { requireDestructiveToolApproval } from "./governance";
 import type { AppTool, ServerContext } from "./server-context";
-import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
+import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 
 function context(options: {
 	optedIn: string[];
@@ -19,9 +19,7 @@ function context(options: {
 		},
 		apiClient: {
 			mcpGovernance: {
-				resolveAgentTransportPolicy: vi.fn(async () => ({
-					requireExplicitApprovalPolicy: false,
-					approvalPolicy: emptyApprovalPolicy("org-1"),
+				resolveAgentTransportPolicy: agentTransportPolicyStub({
 					autonomy: {
 						version: 1,
 						maxRisk: "medium",
@@ -29,7 +27,7 @@ function context(options: {
 							? { askForClasses: options.askForClasses }
 							: {}),
 					},
-				})),
+				}),
 				resolveActionTypeOptIn: vi.fn(
 					async ({ actionType }: { actionType: string }) =>
 						options.optedIn.includes(actionType)
@@ -96,12 +94,8 @@ describe("owner-declared safe action types", () => {
 		} as unknown as AppTool;
 		const machine = (optedIn: string[]) => {
 			const ctx = context({ optedIn });
-			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy = vi.fn(
-				async () => ({
-					requireExplicitApprovalPolicy: false,
-					approvalPolicy: emptyApprovalPolicy("org-1"),
-				}),
-			);
+			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy =
+				agentTransportPolicyStub();
 			return {
 				...ctx,
 				callerIdentity: {

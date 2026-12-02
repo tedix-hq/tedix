@@ -5,7 +5,11 @@ import {
 } from "./governance";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import type { ServerContext } from "./server-context";
-import { emptyApprovalPolicy } from "./organization-approval-policy.test-helper";
+import {
+	agentTransportPolicy,
+	agentTransportPolicyStub,
+	emptyApprovalPolicy,
+} from "./organization-approval-policy.test-helper";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
 	MCP_MODERN_PROTOCOL_VERSION,
@@ -22,10 +26,10 @@ function context(authType = "external_agent") {
 		appSlug: "example",
 		apiClient: {
 			mcpGovernance: {
-				resolveAgentTransportPolicy: vi.fn(async () => ({
-					approvalPolicy: emptyApprovalPolicy("example-org"),
+				resolveAgentTransportPolicy: agentTransportPolicyStub({
+					organizationId: "example-org",
 					autonomy: { version: 1, maxRisk: "medium" },
-				})),
+				}),
 				resolveToolApprovalGrant: vi.fn(async () => ({
 					approved: false,
 					grantId: null,
@@ -443,11 +447,10 @@ function widgetContext(authType = "oauth", platformAutonomy?: false) {
 		appSlug: "fictional-unified",
 		apiClient: {
 			mcpGovernance: {
-				resolveAgentTransportPolicy: vi.fn(async () => ({
-					requireExplicitApprovalPolicy: false,
-					approvalPolicy: emptyApprovalPolicy("fictional-org"),
+				resolveAgentTransportPolicy: agentTransportPolicyStub({
+					organizationId: "fictional-org",
 					platformAutonomy,
-				})),
+				}),
 				resolveToolApprovalGrant: vi.fn(async () => ({ approved: false })),
 			},
 		},
@@ -503,11 +506,12 @@ describe("widget bounded writes", () => {
 			const ctx = widgetContext();
 			vi.mocked(
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-			).mockResolvedValue({
-				requireExplicitApprovalPolicy: false,
-				approvalPolicy: emptyApprovalPolicy("fictional-org"),
-				autonomy: { version: 1, maxRisk: "medium", askForClasses: [classId] },
-			});
+			).mockResolvedValue(
+				agentTransportPolicy({
+					organizationId: "fictional-org",
+					autonomy: { version: 1, maxRisk: "medium", askForClasses: [classId] },
+				}),
+			);
 			expect(
 				await requireDestructiveToolApproval(
 					ctx,

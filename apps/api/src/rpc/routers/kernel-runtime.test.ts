@@ -255,6 +255,7 @@ describe("kernel runtime router: core", () => {
 				createdAt: "2026-07-19T20:41:24.082Z",
 			}),
 		);
+		db.admitSubmissions("home-missed-settlement");
 		const client = createKernelRuntimeClient(createContext(db));
 
 		await client.readRunEvents({

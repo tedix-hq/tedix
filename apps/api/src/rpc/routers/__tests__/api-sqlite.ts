@@ -46,7 +46,7 @@ export function createApiSqliteFixture(options: D1FacadeOptions = {}) {
 		const columns = getColumns(table);
 		for (const row of rows) {
 			const entries = Object.entries(columns).filter(
-				([key]) => row[key] !== undefined,
+				([key, column]) => row[key] !== undefined && !column.generated,
 			);
 			const names = entries.map(([, column]) => `"${column.name}"`).join(", ");
 			const values = entries.map(([key, column]) =>
@@ -96,7 +96,12 @@ export function createApiSqliteFixture(options: D1FacadeOptions = {}) {
 					);
 					return existing ? Object.assign(existing, decoded) : decoded;
 				});
-			collection.rows.splice(0, collection.rows.length, ...rows);
+			Array.prototype.splice.call(
+				collection.rows,
+				0,
+				collection.rows.length,
+				...rows,
+			);
 			collection.snapshot = JSON.stringify(collection.rows);
 		}
 	};
@@ -134,6 +139,18 @@ export function createApiSqliteFixture(options: D1FacadeOptions = {}) {
 			seed(table, rows);
 			collections.push({ table, rows, snapshot: JSON.stringify(rows) });
 			refresh();
+			// Store added rows at once so a seed reads back as the stored row.
+			for (const method of ["push", "unshift", "splice"] as const) {
+				const original = rows[method] as (...args: unknown[]) => unknown;
+				Object.defineProperty(rows, method, {
+					value: (...args: unknown[]) => {
+						const result = Reflect.apply(original, rows, args);
+						sync();
+						refresh();
+						return result;
+					},
+				});
+			}
 			return rows;
 		},
 	};

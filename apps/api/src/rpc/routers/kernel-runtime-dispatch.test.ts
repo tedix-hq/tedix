@@ -26,7 +26,14 @@ vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => {
 	return {
 		...original,
 		prepareWorkAdmission: vi.fn(async (_db, input) => ({
-			id: `admission:${input.workItemId}:${input.executorId}`,
+			// Admission is idempotent only while its Attempt is active.
+			id:
+				(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
+					(row) =>
+						row.workItemId === input.workItemId &&
+						row.executorId === input.executorId &&
+						!row.finishedAt,
+				)?.admissionId ?? `admission:${crypto.randomUUID()}`,
 			expiresAt: new Date(
 				Date.parse(input.now) + input.leaseTtlMs,
 			).toISOString(),
@@ -65,6 +72,15 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 				);
 				if (!workItem) throw new Error(`Missing Work Item ${input.workItemId}`);
 				const startedAt = input.startedAt ?? new Date().toISOString();
+				// Like the real query, an active Attempt on the same admission resumes.
+				const active = fake.workAttemptRows.find(
+					(row) =>
+						row.admissionId === input.admissionId &&
+						["queued", "running", "waiting", "retrying"].includes(
+							row.runtimeState,
+						),
+				);
+				if (active) return { workItem, attempt: active, resumed: true };
 				const attempt = {
 					id: crypto.randomUUID(),
 					admissionId: input.admissionId,
@@ -316,10 +332,9 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		});
 
 		// First delivery: conversation-index bump + message.received +
-		// run.started + run row, one D1 batch.
+		// run.started + run row + the submission's first attempt, one D1 batch.
 		expect(batch).toHaveBeenCalledTimes(1);
-		expect(batch.mock.calls[0]?.[0]).toHaveLength(4);
-		// The ledger's submission.admitted lands after the batch.
+		expect(batch.mock.calls[0]?.[0]).toHaveLength(7);
 		const ingress = db.events.filter(
 			(event) => event.runId === "home-batched-1",
 		);

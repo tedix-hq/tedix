@@ -13,10 +13,17 @@
  * truthy → the body takes its idempotent "approval row already exists" path
  * (which still sets `writeApprovalRequestId`), so `createApprovalRequest`
  * (which throws when the insert returns no row) is never reached.
+ *
+ * The neutral proxy never supplies an asserted value. Cases whose outcome
+ * depends on stored rows (saved approval rules, prior workflow offers, the
+ * converged plan parent) run on the migrated SQLite fixture instead.
  */
 
 import { DatabaseSync } from "node:sqlite";
-import { evaluateKernelRunMetadataPatch } from "../__tests__/api-sqlite";
+import {
+	createApiSqliteFixture,
+	evaluateKernelRunMetadataPatch,
+} from "../__tests__/api-sqlite";
 import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-certification";
 import {
 	modelCatalogConfig,
@@ -26,8 +33,10 @@ import type { HarnessSubjectTraceBundle } from "@tedix/api-contract/schemas/harn
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
 import { PLATFORM_DEFAULT_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import type { DbClient } from "@tedix/db/client";
+import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
 import { policyPacks } from "@tedix/db/schema/control-plane";
 import { organizations } from "@tedix/db/schema/organizations";
+import { osApprovalRules } from "@tedix/db/schema/os-approval-rules";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { callWorkersAi } from "@tedix/workers-ai/transport";
@@ -1484,37 +1493,26 @@ describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
 		standingTool?: string;
 	}) {
 		const calls: AutoResolveCall[] = [];
+		// Real migrated SQL: the approval row is created by the turn itself and
+		// the saved rule is read through the production policy query.
+		const fixture = createApiSqliteFixture();
+		if (opts.standingTool)
+			fixture.seed(osApprovalRules, [
+				{
+					id: "standing-rule",
+					organizationId: "org-1",
+					subject: "runtime",
+					actionKind: "home.tool_write",
+					toolSlug: opts.standingTool,
+					verb: "create",
+					decision: "approve",
+					enabled: true,
+					createdByKind: "user",
+					createdById: "user-1",
+				},
+			]);
 		const deps = stubDeps({
-			...(opts.standingTool
-				? {
-						db: chainDbProxy([
-							{
-								id: "standing-rule",
-								organizationId: "org-1",
-								subject: "runtime",
-								actionKind: "home.tool_write",
-								riskLevel: null,
-								toolSlug: opts.standingTool,
-								verb: "create",
-								decision: "approve",
-								authorityKey: null,
-								approverType: null,
-								approverId: null,
-								enabled: true,
-								revision: 0,
-								orgId: "org-1",
-								actionType: "home.tool_write",
-								payload: {
-									kind: "home_tool_write",
-									appSlug: "globex-tedix",
-									toolName: "create_invoice",
-									args: {},
-									riskTier: opts.riskTier,
-								},
-							},
-						]),
-					}
-				: {}),
+			db: fixture.db,
 			kernel: async () => ({
 				route: route({
 					routeKind: "propose_tool_write",
@@ -1664,26 +1662,25 @@ describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
 
 // ─── Workflow confirm → dispatch intercept ───────────────────────────────────
 
-/**
- * Like {@link chainDbProxy} but the SELECT terminal await resolves to `rows`
- * (the prior-run read), while every other await also resolves to `rows`. The
- * intercept only reads from the select and ignores update return values, so a
- * single fixed resolution is enough to drive both the pending read and the
- * run-row patch.
- */
-function dbWithPriorRuns(rows: unknown[]): DbClient {
-	const proxy: unknown = new Proxy(function noop() {}, {
-		get(_t, prop) {
-			if (prop === "then") {
-				return (resolve: (v: unknown[]) => void) => resolve(rows);
-			}
-			return proxy;
-		},
-		apply() {
-			return proxy;
-		},
-	});
-	return proxy as DbClient;
+/** Real migrated SQL holding this conversation's run rows. */
+function dbWithPriorRuns(
+	runs: Array<{
+		id: string;
+		status: string;
+		metadata: Record<string, unknown>;
+	}>,
+): DbClient {
+	const fixture = createApiSqliteFixture();
+	fixture.seed(
+		kernelRuntimeRuns,
+		runs.map((run, index) => ({
+			...run,
+			organizationId: "org-1",
+			conversationId: "home:main",
+			createdAt: `2026-06-10T00:00:0${runs.length - index}.000Z`,
+		})),
+	);
+	return fixture.db;
 }
 
 const PENDING_PRIOR_RUNS = [
@@ -2729,16 +2726,20 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		mockGenerateText.mockReset();
 		mockGenerateText.mockResolvedValue({ text: "cross-child interpretation" });
 		const relayCalled: string[] = [];
-		const deps = stubDeps({
-			db: chainDbProxy([
-				{
-					metadata: {
-						redriveInput: {
-							content: "Reply in one concise sentence.",
-						},
-					},
+		const fixture = createApiSqliteFixture();
+		fixture.seed(kernelRuntimeRuns, [
+			{
+				id: "parent-plan",
+				organizationId: "org-1",
+				conversationId: "home:main",
+				status: "running",
+				metadata: {
+					redriveInput: { content: "Reply in one concise sentence." },
 				},
-			]),
+			},
+		]);
+		const deps = stubDeps({
+			db: fixture.db,
 			env: synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
 				runs: [
@@ -2792,7 +2793,6 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		let activeReads = 0;
 		let maxActiveReads = 0;
 		const deps = stubDeps({
-			db: chainDbProxy([{ metadata: {} }]),
 			env: synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
 				runs: [
