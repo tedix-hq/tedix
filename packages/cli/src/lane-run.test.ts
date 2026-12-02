@@ -22,6 +22,23 @@ afterEach(() => {
 	for (const dir of dirs.splice(0))
 		rmSync(dir, { recursive: true, force: true });
 });
+/** A fictional OpenCode or Cursor that answers its adapter's session setup, then runs `turn`. */
+function adapterCli(session: string, cwd: string, turn: string) {
+	return `#!${process.execPath}
+if (process.argv[2] === "serve") {
+ const server = Bun.serve({hostname:"127.0.0.1",port:0,fetch(request) {
+  const path = new URL(request.url).pathname;
+  if (path === "/api/info") return Response.json({version:"2.3.4"});
+  if (path === "/api/session/${session}") return Response.json({data:{id:${JSON.stringify(session)},location:{directory:${JSON.stringify(cwd)}}}});
+  return new Response("",{status:404});
+ }});
+ console.log("opencode server listening on " + server.url.origin);
+} else if (process.argv[2] === "--version") console.log("1.2.3");
+else if (process.argv[2] === "ls") console.log(${JSON.stringify(session)});
+else {
+${turn}
+}`;
+}
 function fixture() {
 	const dir = mkdtempSync(join(tmpdir(), "lane-wrapper-test-"));
 	dirs.push(dir);
@@ -137,13 +154,17 @@ process.stdin.resume(); process.stdin.on('end', () => {
 			const { args } = fixture();
 			args[2] = executor;
 			const script = args.at(-1)!;
+			const session = "ses_0123456789abABCDEFGHIJKLMN";
 			writeFileSync(
 				script,
-				`#!${process.execPath}
-process.stdin.resume(); process.stdin.on('end', () => {
-			console.log(JSON.stringify({type:'step_finish',sessionID:'test-session',part:{id:'step-1',tokens:{input:100,output:10}}}));
+				adapterCli(
+					session,
+					process.cwd(),
+					`process.stdin.resume(); process.stdin.on('end', () => {
+			console.log(JSON.stringify({type:'step_finish',sessionID:'${session}',part:{id:'step-1',tokens:{input:100,output:10}}}));
 			setInterval(() => {}, 1000);
 		});`,
+				),
 			);
 			chmodSync(script, 0o700);
 			args.splice(-2, 2, script);
@@ -160,7 +181,10 @@ process.stdin.resume(); process.stdin.on('end', () => {
 				await runLaneProcess(args, {
 					limits,
 					limitState: state,
-					sessionKey: executor === "opencode" ? "test-session" : undefined,
+					sessionKey:
+						executor === "opencode"
+							? "ses_0123456789abABCDEFGHIJKLMN"
+							: undefined,
 					report: async (input) => {
 						reports.push(input);
 						return {};
@@ -178,7 +202,10 @@ process.stdin.resume(); process.stdin.on('end', () => {
 				await runLaneProcess(args, {
 					limits,
 					limitState: JSON.parse(JSON.stringify(state)),
-					sessionKey: executor === "opencode" ? "test-session" : undefined,
+					sessionKey:
+						executor === "opencode"
+							? "ses_0123456789abABCDEFGHIJKLMN"
+							: undefined,
 					onSpawn: () => {
 						spawned = true;
 					},
@@ -897,7 +924,11 @@ it("streams OpenCode steps with tool-call deduplication and reports Devin and te
 		];
 		writeFileSync(
 			executable,
-			`#!${process.execPath}\nconsole.log(${codeModeLiteral(lines.map((line) => JSON.stringify(line)).join("\n"))});`,
+			adapterCli(
+				sessionId,
+				dir,
+				`console.log(${codeModeLiteral(lines.map((line) => JSON.stringify(line)).join("\n"))});`,
+			),
 		);
 		chmodSync(executable, 0o700);
 		const steps: unknown[] = [];
@@ -915,7 +946,6 @@ it("streams OpenCode steps with tool-call deduplication and reports Devin and te
 				brief,
 				"--",
 				executable,
-				"run",
 			],
 			{
 				cwd: dir,
@@ -1158,10 +1188,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
  if (m.id !== undefined) send({jsonrpc:'2.0',id:m.id,result:{}});
 });
 `
-				: `#!${process.execPath}
-console.log(${codeModeLiteral(lines.map((line) => JSON.stringify(line)).join("\n"))});
-setInterval(() => {}, 1000);
-`,
+				: adapterCli(
+						"test-session",
+						process.cwd(),
+						`console.log(${codeModeLiteral(lines.map((line) => JSON.stringify(line)).join("\n"))});
+setInterval(() => {}, 1000);`,
+					),
 		);
 
 		chmodSync(executable, 0o700);

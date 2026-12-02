@@ -109,11 +109,8 @@ import {
 	NativeProviderActivitySchema,
 	type NativeProviderActivity,
 } from "@tedix/api-contract/schemas/dispatcher-health";
-import { createOpenCodeLaneThread } from "./opencode-lane-thread";
-import { createCursorLaneThread } from "./cursor-lane-thread";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
-import { cursorCommand } from "./cursor-config";
 import {
 	dispatchRequestsDirectory,
 	serveDispatchRequests,
@@ -185,7 +182,7 @@ import {
 	type ManagedLaneSession,
 } from "./lane-session";
 import {
-	laneAgentExecutables,
+	laneAgentExecutable,
 	prepareLaneAgent,
 	type LaneAgent,
 } from "./lane-agent";
@@ -4231,7 +4228,7 @@ const defaultDeps: DispatcherDeps = {
 	available: cachedExecutorProbe(),
 	budgets: cachedExecutorBudgets(),
 	thread: (cwd, executor, model, resume, env, settings) => {
-		const binary = laneAgentExecutables[executor];
+		const binary = laneAgentExecutable(executor);
 		if (binary)
 			return prepareLaneAgent(
 				executor,
@@ -4257,17 +4254,8 @@ const defaultDeps: DispatcherDeps = {
 					model: model!,
 					modelProvider: "tedix",
 				});
-			case "opencode":
-				return createOpenCodeLaneThread(cwd, model ?? "", resume);
 			case "antigravity":
 				return createAntigravityLaneThread(cwd, model, resume);
-			case "cursor":
-				return createCursorLaneThread(
-					cwd,
-					model ?? "",
-					resume,
-					cursorCommand() ?? builtInExecutors.cursor.command,
-				);
 			default:
 				throw new Error(`No native session preparation for ${executor}`);
 		}
@@ -9224,7 +9212,7 @@ export class LaneDispatcher {
 								TEDIX_WORKSPACE: childScope.workspace,
 								TEDIX_ORGANIZATION: childScope.organization,
 								// A pre-admission app-server must never use owner OAuth.
-								...(laneAgentExecutables[executor]
+								...(laneAgentExecutable(executor)
 									? { TEDIX_EXTERNAL_AGENT: "1" }
 									: {}),
 								TEDIX_LANE_LABEL: item.title,
@@ -10498,44 +10486,19 @@ ${message.body}`,
 				if (executor !== "tedi")
 					return launchTurn(
 						turnBrief,
-						executor === "opencode"
-							? [
-									builtInExecutors.opencode.command,
-									"run",
-									"--format",
-									"json",
-									"--model",
-									`${thread.modelProvider}/${thread.model}`,
-									"--auto",
-									"--session",
-									thread.thread.id,
-								]
-							: executor === "devin"
-								? [builtInExecutors.devin.command]
-								: executor === "antigravity"
-									? [
-											antigravityCommand() ?? "agy",
-											"--output-format",
-											"stream-json",
-											"--conversation",
-											thread.thread.id,
-											"--print-timeout",
-											"0",
-										]
-									: executor === "cursor"
-										? [
-												cursorCommand() ?? builtInExecutors.cursor.command,
-												"-p",
-												"--output-format",
-												"stream-json",
-												"--resume",
-												thread.thread.id,
-												"--workspace",
-												repo,
-												"--trust",
-												...(thread.model ? ["--model", thread.model] : []),
-											]
-										: [],
+						executor === "devin"
+							? [builtInExecutors.devin.command]
+							: executor === "antigravity"
+								? [
+										antigravityCommand() ?? "agy",
+										"--output-format",
+										"stream-json",
+										"--conversation",
+										thread.thread.id,
+										"--print-timeout",
+										"0",
+									]
+								: [],
 					);
 				const status = this.tediStatus();
 				if (!status.available) throw new Error(status.reason);

@@ -694,22 +694,9 @@ function fixture({
 								: "fictional-attempt"),
 				),
 			);
+			// OpenCode, like the other adapter-backed agents, gets no command: its adapter owns the turn process.
 			expect(args.slice(args.indexOf("--") + 1)).toEqual(
-				nativeExecutor === "devin"
-					? ["devin"]
-					: nativeExecutor === "opencode"
-						? [
-								"opencode",
-								"run",
-								"--format",
-								"json",
-								"--model",
-								"test-provider/test-model",
-								"--auto",
-								"--session",
-								expect.any(String),
-							]
-						: [],
+				nativeExecutor === "devin" ? ["devin"] : [],
 			);
 			if (!followUp) {
 				expect(brief).toContain("runner rules version 3");
@@ -13229,13 +13216,9 @@ it("parses a retained-checkout cap from the flag or environment", () => {
 	expect(runnerServeArgs(duty)).toContain("25");
 });
 
-it.each([
-	["codex", "resume"],
-	["claude-code", "--resume"],
-	["opencode", "--session"],
-] as const)(
+it.each(["codex", "claude-code", "opencode"] as const)(
 	"continues the %s thread under fresh server admission beyond two resumes",
-	async (executor, resumeArg) => {
+	async (executor) => {
 		const f = fixture({ executor });
 		f.deps.provision = (_source, destination) => {
 			mkdirSync(destination, { recursive: true });
@@ -13296,13 +13279,9 @@ it.each([
 				expect(active.nativeResumeCount ?? 0).toBe(index);
 				if (index) {
 					expect(f.control.threadSessions.at(-1)).toBe(nativeId);
-					const [args, launched] = launch.mock.calls[index]!;
-					if (executor === "opencode")
-						expect(
-							args.slice(args.indexOf(resumeArg), args.indexOf(resumeArg) + 2),
-						).toEqual([resumeArg, nativeId]);
+					const [, launched] = launch.mock.calls[index]!;
 					// Built-in agents resume through their adapter, not CLI arguments.
-					else expect(launched?.sessionKey).toBe(nativeId);
+					expect(launched?.sessionKey).toBe(nativeId);
 				}
 				f.releases[index]!();
 				await dispatcher.drain();

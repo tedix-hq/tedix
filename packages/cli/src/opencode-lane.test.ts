@@ -12,7 +12,15 @@ import { join } from "node:path";
 import { openCodePreflight } from "./lane-executor-preflight";
 import { createOpenCodeLaneThread } from "./opencode-lane-thread";
 import { openCodeLaneEnv } from "./opencode-lane-env";
-import { openCodeExportStallState, runLaneProcess } from "./lane-run";
+import { runLaneProcess } from "./lane-run";
+import {
+	adapterConformance,
+	type AdapterFixture,
+} from "./agent-conformance.test-support";
+import {
+	openCodeAdapter,
+	openCodeExportStallState,
+} from "./opencode-agent-adapter";
 import {
 	PROVIDER_AUTH_FAILURE_NOTE,
 	PROVIDER_ROUTE_FAILURE_NOTE,
@@ -34,6 +42,26 @@ function fixture() {
 	const dir = mkdtempSync(join(tmpdir(), "opencode-lane-test-"));
 	dirs.push(dir);
 	return dir;
+}
+/** A fictional `opencode` that serves its admitted session and runs `body` for a turn. */
+function openCodeExecutable(dir: string, body: string) {
+	const path = join(dir, "opencode");
+	writeFileSync(
+		path,
+		`#!${process.execPath}
+if (process.argv[2] === "serve") {
+ const server = Bun.serve({hostname:'127.0.0.1',port:0,fetch(request) {
+  const url = new URL(request.url);
+  if (url.pathname === '/api/info') return Response.json({version:'2.3.4'});
+  if (url.pathname === '/api/session/${id}') return Response.json({data:{id:${JSON.stringify(id)},location:{directory:${JSON.stringify(dir)}}}});
+  return new Response('',{status:404});
+ }}); console.log('opencode server listening on '+server.url.origin);
+} else {
+${body}
+}`,
+	);
+	chmodSync(path, 0o700);
+	return path;
 }
 it("loads a gateway token only into the child and preserves an environment override", () => {
 	const parent = { TEDIX_AGENT_SESSION: "codex:parent", PATH: "/bin" };
@@ -147,7 +175,6 @@ const server = Bun.serve({hostname:'127.0.0.1',port:0,fetch(request) {
 				brief,
 				"--",
 				executable,
-				"run",
 			],
 			{
 				cwd: dir,
@@ -180,12 +207,10 @@ it.each(["ok", "error", "foreign"])(
 	async (mode) => {
 		const dir = fixture();
 		const brief = join(dir, "brief.txt");
-		const child = join(dir, "opencode");
 		writeFileSync(brief, "Inspect a fictional widget");
-		writeFileSync(
-			child,
-			`#!${process.execPath}
- process.stdin.resume();process.stdin.on('end',()=>{
+		const child = openCodeExecutable(
+			dir,
+			` process.stdin.resume();process.stdin.on('end',()=>{
  console.log(JSON.stringify({type:'text',sessionID:${JSON.stringify(mode === "foreign" ? "ses_aaaaaaaaaaaaABCDEFGHIJKLMN" : id)},part:{messageID:'one',text:'progress'}}));
  console.log(JSON.stringify({type:'text',sessionID:${JSON.stringify(id)},part:{messageID:'two',text:'final result'}}));
  for (let i=0;i<2;i++) console.log(JSON.stringify({type:'step_finish',sessionID:${JSON.stringify(id)},part:{id:'step-1',tokens:{input:100,output:130,reasoning:1012,cache:{read:40,write:10}}}}));
@@ -193,7 +218,6 @@ it.each(["ok", "error", "foreign"])(
  setTimeout(()=>process.exit(0),20);
  });`,
 		);
-		chmodSync(child, 0o700);
 		const reports: Record<string, unknown>[] = [];
 		const code = await runLaneProcess(
 			[
@@ -251,17 +275,14 @@ it.each(["ok", "error", "foreign"])(
 it("interrupts provider silence before tools and records a safe recovery reason", async () => {
 	const dir = fixture();
 	const brief = join(dir, "brief.txt");
-	const child = join(dir, "opencode");
 	writeFileSync(brief, "Inspect a fictional widget");
-	writeFileSync(
-		child,
-		`#!${process.execPath}
-process.stdin.resume(); process.stdin.on('end', () => {
+	const child = openCodeExecutable(
+		dir,
+		`process.stdin.resume(); process.stdin.on('end', () => {
 	 console.log(JSON.stringify({type:'step_start',sessionID:${JSON.stringify(id)},part:{messageID:'stalled-message'}}));
  setInterval(() => {}, 1000);
 });`,
 	);
-	chmodSync(child, 0o700);
 	const activities: Array<{ state: string }> = [];
 	const reports: Record<string, unknown>[] = [];
 	const code = await runLaneProcess(
@@ -325,12 +346,10 @@ it("distinguishes a read-only OpenCode turn from a settled tool and unknown stat
 it("stops a silent OpenCode turn after a resolved approval and completed tool", async () => {
 	const dir = fixture();
 	const brief = join(dir, "brief.txt");
-	const child = join(dir, "opencode");
 	writeFileSync(brief, "Inspect a fictional widget");
-	writeFileSync(
-		child,
-		`#!${process.execPath}
-import { spawn } from "node:child_process";
+	const child = openCodeExecutable(
+		dir,
+		`const { spawn } = await import("node:child_process");
 const sessionID = ${JSON.stringify(id)};
 const messageID = "after-tool";
 const tool = { type: "tool", id: "part", callID: "one", tool: "shell", state: { status: "completed" } };
@@ -350,7 +369,6 @@ for (const event of [
 ]) console.log(JSON.stringify({ sessionID, ...event }));
 `,
 	);
-	chmodSync(child, 0o700);
 	const activities: string[] = [];
 	expect(
 		await runLaneProcess(
@@ -384,13 +402,11 @@ for (const event of [
 it("does not turn a completed provider turn into a stall after inspection finishes", async () => {
 	const dir = fixture();
 	const brief = join(dir, "brief.txt");
-	const child = join(dir, "opencode");
 	const finish = join(dir, "finish");
 	writeFileSync(brief, "Inspect a fictional widget");
-	writeFileSync(
-		child,
-		`#!${process.execPath}
-import { existsSync } from 'node:fs';
+	const child = openCodeExecutable(
+		dir,
+		`const { existsSync } = await import('node:fs');
 process.stdin.resume(); process.stdin.on('end', () => {
  console.log(JSON.stringify({type:'step_start',sessionID:${JSON.stringify(id)},part:{messageID:'finished-message'}}));
  const deadline = Date.now() + 2000;
@@ -399,7 +415,6 @@ process.stdin.resume(); process.stdin.on('end', () => {
  }, 2);
 });`,
 	);
-	chmodSync(child, 0o700);
 	const activities: Array<{ state: string }> = [];
 	const inspection = Promise.withResolvers<boolean>();
 	let inspected = false;
@@ -443,19 +458,16 @@ process.stdin.resume(); process.stdin.on('end', () => {
 it("never interrupts or double-counts a turn after a tool action starts", async () => {
 	const dir = fixture();
 	const brief = join(dir, "brief.txt");
-	const child = join(dir, "opencode");
 	writeFileSync(brief, "Inspect a fictional widget");
-	writeFileSync(
-		child,
-		`#!${process.execPath}
-process.stdin.resume(); process.stdin.on('end', () => {
+	const child = openCodeExecutable(
+		dir,
+		`process.stdin.resume(); process.stdin.on('end', () => {
  console.log(JSON.stringify({type:'step_start',sessionID:${JSON.stringify(id)}}));
  const tool = {type:'tool_use',sessionID:${JSON.stringify(id)},part:{callID:'call-1',tool:'shell',state:{status:'running'}}};
  console.log(JSON.stringify(tool)); console.log(JSON.stringify(tool));
  setTimeout(() => { console.log(JSON.stringify({type:'text',sessionID:${JSON.stringify(id)},part:{messageID:'done',text:'finished'}})); process.exit(0); }, 80);
 });`,
 	);
-	chmodSync(child, 0o700);
 	const reports: Record<string, unknown>[] = [];
 	const code = await runLaneProcess(
 		[
@@ -490,19 +502,16 @@ process.stdin.resume(); process.stdin.on('end', () => {
 it("ends and settles a finished turn that only waits on background tasks", async () => {
 	const dir = fixture();
 	const brief = join(dir, "brief.txt");
-	const child = join(dir, "opencode");
 	writeFileSync(brief, "Inspect a fictional widget");
-	writeFileSync(
-		child,
-		`#!${process.execPath}
-process.stdin.resume(); process.stdin.on('end', () => {
+	const child = openCodeExecutable(
+		dir,
+		`process.stdin.resume(); process.stdin.on('end', () => {
  console.log(JSON.stringify({type:'text',sessionID:${JSON.stringify(id)},part:{messageID:'final',text:'final result'}}));
  console.log(JSON.stringify({type:'step_finish',sessionID:${JSON.stringify(id)},part:{id:'step-1',reason:'stop',tokens:{input:100,output:10}}}));
  console.log(JSON.stringify({type:'background_wait',sessionID:${JSON.stringify(id)},jobs:[{id:'sh_1',kind:'shell',title:'sleep 3600'}]}));
  setInterval(() => {}, 1000);
 });`,
 	);
-	chmodSync(child, 0o700);
 	const reports: Record<string, unknown>[] = [];
 	const code = await runLaneProcess(
 		[
@@ -547,12 +556,10 @@ process.stdin.resume(); process.stdin.on('end', () => {
 it("keeps a run whose events continue after a background_wait", async () => {
 	const dir = fixture();
 	const brief = join(dir, "brief.txt");
-	const child = join(dir, "opencode");
 	writeFileSync(brief, "Inspect a fictional widget");
-	writeFileSync(
-		child,
-		`#!${process.execPath}
-process.stdin.resume(); process.stdin.on('end', () => {
+	const child = openCodeExecutable(
+		dir,
+		`process.stdin.resume(); process.stdin.on('end', () => {
  console.log(JSON.stringify({type:'text',sessionID:${JSON.stringify(id)},part:{messageID:'one',text:'first'}}));
  console.log(JSON.stringify({type:'step_finish',sessionID:${JSON.stringify(id)},part:{id:'step-1',reason:'stop',tokens:{input:1,output:1}}}));
  console.log(JSON.stringify({type:'background_wait',sessionID:${JSON.stringify(id)},jobs:[{id:'sh_1',kind:'shell',title:'sleep 1'}]}));
@@ -564,7 +571,6 @@ process.stdin.resume(); process.stdin.on('end', () => {
  }, 60);
 });`,
 	);
-	chmodSync(child, 0o700);
 	const reports: Record<string, unknown>[] = [];
 	const code = await runLaneProcess(
 		[
@@ -615,17 +621,14 @@ it.each([
 	async (name, message, note) => {
 		const dir = fixture();
 		const brief = join(dir, "brief.txt");
-		const child = join(dir, "opencode");
 		writeFileSync(brief, "Inspect a fictional widget");
-		writeFileSync(
-			child,
-			`#!${process.execPath}
-process.stdin.resume(); process.stdin.on('end', () => {
+		const child = openCodeExecutable(
+			dir,
+			`process.stdin.resume(); process.stdin.on('end', () => {
  console.log(JSON.stringify({type:'error',sessionID:${JSON.stringify(id)},error:${JSON.stringify({ name, data: { message } })}}));
  process.exit(1);
 });`,
 		);
-		chmodSync(child, 0o700);
 		const reports: Record<string, unknown>[] = [];
 		const code = await runLaneProcess(
 			[
@@ -660,3 +663,67 @@ process.stdin.resume(); process.stdin.on('end', () => {
 		expect(telemetry.finalMessage).toContain(name);
 	},
 );
+
+function conformanceFixture(): AdapterFixture {
+	const dir = fixture();
+	const file = (name: string) => join(dir, name);
+	const count = (name: string) => {
+		try {
+			return readFileSync(file(name), "utf8").split("\n").filter(Boolean)
+				.length;
+		} catch {
+			return 0;
+		}
+	};
+	const executable = join(dir, "opencode");
+	writeFileSync(
+		executable,
+		`#!${process.execPath}
+import { appendFileSync, existsSync, unlinkSync } from 'node:fs';
+const file = (name) => ${JSON.stringify(dir)} + '/' + name;
+const session = {data:{id:${JSON.stringify(id)},location:{directory:${JSON.stringify(dir)}}}};
+if (process.argv[2] === '--version') console.log('2.3.4');
+else if (process.argv[2] === 'serve') {
+ const server = Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request) {
+  const url = new URL(request.url);
+  if (url.pathname === '/api/info') return Response.json({version:'2.3.4'});
+  if (url.pathname === '/api/session' && request.method === 'POST') {
+   appendFileSync(file('setups'), 'setup\\n');
+   if (existsSync(file('slow'))) { unlinkSync(file('slow')); await Bun.sleep(1500); }
+   return Response.json(session);
+  }
+  if (url.pathname === '/api/session/${id}') return Response.json(session);
+  return new Response('',{status:404});
+ }}); console.log('opencode server listening on '+server.url.origin);
+} else {
+ appendFileSync(file('sends'), 'send\\n');
+ console.log(JSON.stringify({type:'step_start',sessionID:${JSON.stringify(id)},part:{messageID:'answer'}}));
+ const timer = setInterval(() => {
+  if (!existsSync(file('complete'))) return;
+  unlinkSync(file('complete')); clearInterval(timer);
+  console.log(JSON.stringify({type:'text',sessionID:${JSON.stringify(id)},part:{messageID:'answer',text:'Answer'}}));
+  console.log(JSON.stringify({type:'step_finish',sessionID:${JSON.stringify(id)},part:{id:'step',reason:'stop'}}));
+ }, 10);
+}`,
+	);
+	chmodSync(executable, 0o700);
+	return {
+		adapter: openCodeAdapter({
+			executable,
+			turnDirectory: () => join(dir, "turns"),
+			setupTimeoutMs: 1000,
+			pollMs: 20,
+		}),
+		cwd: dir,
+		model: "fictional/model",
+		timeoutSetup: () => writeFileSync(file("slow"), ""),
+		// A turn is delivered once its process starts; there is no separate reply to lose.
+		loseSendReply() {},
+		complete: () => writeFileSync(file("complete"), ""),
+		request() {},
+		sends: () => count("sends"),
+		setups: () => count("setups"),
+	};
+}
+
+adapterConformance("opencode", conformanceFixture);

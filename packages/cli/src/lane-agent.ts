@@ -5,6 +5,13 @@ import { AgentRuntime, type StallCallbacks } from "./agent-runtime";
 import { claudeAdapter } from "./claude-agent-adapter";
 import { codexAdapter } from "./codex-agent-adapter";
 import type { CodexProviderRequest } from "./codex-lane-thread";
+import { cursorAdapter } from "./cursor-agent-adapter";
+import { cursorCommand } from "./cursor-config";
+import {
+	openCodeAdapter,
+	type OpenCodeAdapterOptions,
+	type OpenCodeStallState,
+} from "./opencode-agent-adapter";
 
 export type LaneAgentPreparation = {
 	thread: { id: string; cliVersion: string; path?: string };
@@ -20,13 +27,24 @@ type TurnHooks = {
 	onLine: (line: string) => void;
 	onNotification: (method: string, params: Record<string, unknown>) => void;
 	onRequest?: (request: CodexProviderRequest) => boolean;
+	/** OpenCode's persisted-session proof read before a stall stop. */
+	onStallCheck?: (state: OpenCodeStallState) => void;
 	stall?: StallCallbacks;
 };
 
-export const laneAgentExecutables: Partial<Record<string, string>> = {
-	codex: "codex",
-	"claude-code": "claude",
-};
+/** The executable of each local agent that runs behind an AgentAdapter. */
+export function laneAgentExecutable(executor: string): string | undefined {
+	switch (executor) {
+		case "codex":
+			return "codex";
+		case "claude-code":
+			return "claude";
+		case "opencode":
+			return "opencode";
+		case "cursor":
+			return cursorCommand() ?? "agent";
+	}
+}
 
 export async function prepareLaneAgent(
 	executor: string,
@@ -36,6 +54,10 @@ export async function prepareLaneAgent(
 	resume?: string,
 	env?: NodeJS.ProcessEnv,
 	settings?: LaneExecutionSettings,
+	tuning: Pick<
+		OpenCodeAdapterOptions,
+		"inspectStall" | "backgroundWaitIdleMs"
+	> = {},
 ) {
 	const prepared: { metadata?: LaneAgentPreparation } = {};
 	let hooks: TurnHooks | undefined;
@@ -48,20 +70,33 @@ export async function prepareLaneAgent(
 		onSpawn: (pid: number) => hooks?.onSpawn(pid),
 	};
 	const structuredResult = executor === "codex";
-	const adapter = structuredResult
-		? codexAdapter({
-				...common,
-				onRequest: (request) => hooks?.onRequest?.(request) ?? false,
-				onNotification: (...args) => hooks?.onNotification(...args),
-				onStderr: (chunk) => hooks?.onStderr(chunk),
-			})
-		: claudeAdapter({
-				...common,
-				turnEnv: () => hooks?.env,
-				turnDirectory: () => hooks?.stateDirectory,
-				onStderr: (chunk) => hooks?.onStderr(chunk),
-				onLine: (line) => hooks?.onLine(line),
-			});
+	const turnProcess = {
+		...common,
+		turnEnv: () => hooks?.env,
+		turnDirectory: () => hooks?.stateDirectory,
+		onStderr: (chunk: Buffer) => hooks?.onStderr(chunk),
+		onLine: (line: string) => hooks?.onLine(line),
+	};
+	const adapter =
+		executor === "codex"
+			? codexAdapter({
+					...common,
+					onRequest: (request) => hooks?.onRequest?.(request) ?? false,
+					onNotification: (...args) => hooks?.onNotification(...args),
+					onStderr: (chunk) => hooks?.onStderr(chunk),
+				})
+			: executor === "claude-code"
+				? claudeAdapter(turnProcess)
+				: executor === "opencode"
+					? openCodeAdapter({
+							...turnProcess,
+							...tuning,
+							onStallCheck: (state) => hooks?.onStallCheck?.(state),
+						})
+					: executor === "cursor"
+						? cursorAdapter(turnProcess)
+						: undefined;
+	if (!adapter) throw new Error(`No native agent adapter for ${executor}`);
 	const runtime = new AgentRuntime(adapter);
 	const flatSettings = {
 		...settings?.permission,

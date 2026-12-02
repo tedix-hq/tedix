@@ -337,6 +337,11 @@ export class AgentStallMonitor {
 	}
 
 	event(event: AgentEvent) {
+		// A terminal ends observation; it is not progress after a warning.
+		if (event.type === "turn_terminal") {
+			this.close();
+			return;
+		}
 		if (event.type === "session_status") {
 			if (event.status === this.sessionStatus) return;
 			this.sessionStatus = event.status;
@@ -345,9 +350,6 @@ export class AgentStallMonitor {
 		switch (event.type) {
 			case "turn_started":
 				this.start();
-				break;
-			case "turn_terminal":
-				this.close();
 				break;
 			case "session_status":
 				if (event.status === "closed") this.close();
