@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { jsonRead } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
@@ -14,6 +15,11 @@ export function workHasUnresolvedHumanInteraction(db: object, now: string) {
 			AND human_request.target_type = 'user'
 			AND human_request.kind IN ('question', 'input', 'handoff')
 			AND human_request.status = 'open'
+			AND (coalesce(human_request.source, '') <> 'work-run-block' OR (
+				human_request.id = ${jsonRead(db, workItems.metadata, ["runBlock", "interactionId"])}
+				AND ${jsonRead(db, workItems.metadata, ["runBlock", "kind"])} = 'person'
+				AND ${jsonRead(db, workItems.metadata, ["runBlock", "version"], "number")} = ${workItems.version}
+			))
 			AND NOT (
 				${workItems.reviewOfWorkItemId} IS NOT NULL
 				AND COALESCE(human_request.source, '') = 'deadline-decisions'

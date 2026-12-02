@@ -1,3 +1,4 @@
+import { workRunBlockWait } from "./run-block";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import {
 	getOrganizationApprovalPolicy,
@@ -470,6 +471,7 @@ async function evaluate(
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
 			humanWait: workHasUnresolvedHumanInteraction(db, p.now).as("human_wait"),
+			runBlockWait: workRunBlockWait(db, p.now).as("run_block_wait"),
 			activePrincipal:
 				sql<boolean>`${exists(buildActivePrincipalStatement(db, { orgId: p.orgId, type: p.executorType === "human" ? "user" : p.executorType, id: p.executorId }))}`.as(
 					"active_principal",
@@ -683,6 +685,11 @@ async function evaluate(
 				},
 			};
 	}
+	if (facts.runBlockWait)
+		return {
+			...empty,
+			rejection: { code: "evaluation_required", reason: facts.runBlockWait },
+		};
 	if (facts.humanWait)
 		return {
 			...empty,

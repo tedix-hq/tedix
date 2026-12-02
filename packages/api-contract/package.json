@@ -413,6 +413,7 @@
 		"./schemas/work-purpose-context": "./src/schemas/work-purpose-context.ts",
 		"./schemas/web-search": "./src/schemas/web-search.ts",
 		"./schemas/token-exchange": "./src/schemas/token-exchange.ts",
+		"./schemas/work-run-block": "./src/schemas/work-run-block.ts",
 		"./schemas/work-approvals": "./src/schemas/work-approvals.ts",
 		"./schemas/work-agent-sessions": "./src/schemas/work-agent-sessions.ts",
 		"./schemas/ledger-model-evaluation": "./src/schemas/ledger-model-evaluation.ts",

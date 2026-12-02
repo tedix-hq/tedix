@@ -166,6 +166,28 @@ it("defaults unconfigured Devin routes to free SWE-2.1 while preserving menu cho
 });
 
 describe("local capability routing", () => {
+	it("reroutes a capability blocker past its reporting executor and routes without the capability", () => {
+		const policy = structuredClone(testRoutingPolicy);
+		policy.rules[0]!.routes = [
+			{ executor: "codex", capabilities: ["browser-use"] },
+			{ executor: "opencode" },
+			{ executor: "claude-code", capabilities: ["browser-use"] },
+		];
+		expect(
+			routeLocalWork(
+				{
+					executor: "any-local",
+					risk: "high",
+					capabilities: ["browser-use"],
+					excludedExecutors: ["codex"],
+				},
+				policy,
+				available,
+				{},
+			).executor,
+		).toBe("claude-code");
+	});
+
 	it("retains each route's settings when pinned or falling back and rejects incompatible modes", () => {
 		const policy = structuredClone(testRoutingPolicy);
 		policy.rules[0]!.routes[0] = {

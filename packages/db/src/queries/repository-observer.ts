@@ -28,6 +28,7 @@ import {
 	settleShipStepAlerts,
 	shipRunRepository,
 } from "./work-items/ship-alerts";
+import { releaseWorkDeployBlocks } from "./work-items/run-block";
 import { selectedStoredColumns } from "./work-items/factory-state";
 
 /** Observation state lives on canonical Work; Ship failures reuse the open surface incident. */
@@ -530,6 +531,7 @@ export async function settleRecoveredRepositoryShipObservations(
 		repository: string;
 		branch: string;
 		surface: string;
+		sha?: string;
 		occurredAt?: string;
 		evidenceUrl?: string;
 		shipRepository?: string;
@@ -553,6 +555,7 @@ export async function settleRecoveredRepositoryShipObservations(
 			now: p.now,
 		});
 	if (p.green === false) return [];
+	if (p.sha) await releaseWorkDeployBlocks(db, { ...p, sha: p.sha });
 	return db
 		.update(workItems)
 		.set(settlementValues(db, p.now, "no action needed: ship_green recovery"))

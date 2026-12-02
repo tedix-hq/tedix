@@ -624,6 +624,7 @@ interface RoutingWork {
 	priority?: string;
 	deadline?: string;
 	capabilities?: string[];
+	excludedExecutors?: readonly string[];
 	machine?: string;
 	requiresRepository?: boolean;
 	/** A person kept this Work on its assigned tool; it never falls through. */
@@ -925,6 +926,12 @@ export function routeLocalWork(
 		headroom?: number;
 	}[] = [];
 	const consider = (route: (typeof primary)[number], isPrimary: boolean) => {
+		if (work.excludedExecutors?.includes(route.executor)) {
+			rejected.push(
+				`${route.executor}: reported the current capability blocker`,
+			);
+			return;
+		}
 		const pinned = pins.find((pin) => pin.executor === route.executor)?.model;
 		if (pins.length && pinned === undefined) {
 			rejected.push(

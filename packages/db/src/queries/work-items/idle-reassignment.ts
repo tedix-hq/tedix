@@ -21,6 +21,7 @@ import {
 import { normalizeWorkItemRow } from "./normalization";
 import { WORK_ASSIGNED_EVENT_TYPE, workAssignmentPayload } from "./crud";
 import { laneAgentFailures } from "./attempt-limit";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /** Assignment bookkeeping must never create a fresh revision that clears a hold. */
 export async function reassignIdleWork(
@@ -51,6 +52,12 @@ export async function reassignIdleWork(
 	const tags: unknown[] = Array.isArray(item.metadata?.tags)
 		? item.metadata.tags
 		: [];
+	const block = item.metadata?.runBlock;
+	const capabilityReroute =
+		isRecord(block) &&
+		block.version === item.version &&
+		block.kind === "capability" &&
+		block.reroute === true;
 	if (
 		!LocalExecutorSchema.safeParse(input.executor).success ||
 		!(
@@ -61,6 +68,9 @@ export async function reassignIdleWork(
 			(input.reason !== "chosen" ||
 				input.routingPick.executor !== input.executor)) ||
 		input.executor === input.fromExecutor ||
+		(capabilityReroute &&
+			Array.isArray(block.excludedExecutors) &&
+			block.excludedExecutors.includes(input.executor)) ||
 		!Number.isFinite(age) ||
 		input.minimumIdleMinutes < 1 ||
 		(input.reason !== "chosen" && age < input.minimumIdleMinutes * 60_000) ||
@@ -108,6 +118,7 @@ export async function reassignIdleWork(
 		eq(workItems.executorType, "external_agent"),
 		eq(workItems.executorId, input.fromExecutor),
 		eq(workItems.disposition, "accepted"),
+		eq(workItems.admissionSpecRevision, item.admissionSpecRevision),
 		sql`(${workItems.startAt} IS NULL OR ${workItems.startAt} <= ${now})`,
 		// Unresolved leases and retained user/deferred/success results stay with
 		// their runner. When the runner itself reports its tool unavailable, it
@@ -120,12 +131,18 @@ export async function reassignIdleWork(
 					: ["failed", "expired"]
 				).map((outcome) => sql`${outcome}`),
 				sql`, `,
-			)}) AND ${jsonRead(db, workAttempts.metadata, ["dispatchVersion"], "number")} = ${item.version})))`,
+			)}) AND ${jsonRead(db, workAttempts.metadata, ["dispatchVersion"], "number")} = ${item.version}
+				AND NOT (${workAttempts.outcome} = 'cancelled'
+					AND ${workItems.executorId} = 'any-local'
+					AND coalesce(${jsonRead(db, workItems.metadata, ["runBlock", "kind"])}, '') = 'capability'
+					AND coalesce(${jsonRead(db, workAttempts.metadata, ["laneResult", "blocked", "kind"])}, '') = 'capability'
+				))))`,
 		sql`${laneAgentFailures(db)} < 3`,
 		// Status follow-ups and automated review deadline cards do not block admission.
 		sql`NOT EXISTS (SELECT 1 FROM ${workInteractions} WHERE ${workInteractions.orgId} = ${input.orgId} AND ${workInteractions.workItemId} = ${item.id} AND ${workInteractions.status} = 'open'
 			AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt} > ${now})
 			AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') <> ${COMMITMENT_REMINDER_SOURCE}
+			AND (${capabilityReroute ? sql`NOT (${workInteractions.kind} = 'handoff' AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') = 'work-run-block')` : sql`true`})
 			AND NOT (${workItems.reviewOfWorkItemId} IS NOT NULL AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') = 'deadline-decisions'))`,
 	);
 	const why =

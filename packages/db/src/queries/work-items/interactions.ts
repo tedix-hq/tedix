@@ -1,3 +1,4 @@
+import { buildExpiredRunQuestionReview } from "./run-block";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import {
 	auditWriteTable,
@@ -2032,7 +2033,12 @@ export async function sweepObsoleteWorkInteractions(
 		for (const row of rows) {
 			const note =
 				row.workItemId && row.metadata.schema !== "tedix.decision-capture.v1";
-			const cost = 1 + (note ? 1 : 0);
+			const expiresRunQuestion =
+				row.workItemId &&
+				row.metadata.source === "work-run-block" &&
+				row.kind === "question" &&
+				row.cause === "expiry_passed";
+			const cost = 1 + (note ? 1 : 0) + (expiresRunQuestion ? 1 : 0);
 			if (!dryRun && writes + cost > budget) break;
 			observed++;
 			last = { changedAt: row.createdAt, key: row.id, tediId: "" };
@@ -2086,6 +2092,18 @@ export async function sweepObsoleteWorkInteractions(
 						),
 					),
 			);
+			if (expiresRunQuestion && row.workItemId) {
+				const review = await buildExpiredRunQuestionReview(db, {
+					orgId: org.id,
+					workItemId: row.workItemId,
+					interactionId: row.id,
+					at: p.now,
+					fence: sql`EXISTS (SELECT 1 FROM ${workInteractions} expired
+						WHERE expired.org_id = ${org.id} AND expired.id = ${row.id}
+							AND expired.status = 'expired' AND expired.resolution_fence = ${fence})`,
+				});
+				if (review) statements.push(review.statement);
+			}
 			if (note)
 				statements.push(
 					db.insert(workItemComments).select(

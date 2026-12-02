@@ -1218,16 +1218,11 @@ const STATE_LOG_REPEAT_MS = 60 * 60_000;
 /** The per-pass per-item events the repeat limit applies to. */
 const STATE_LOG_EVENTS = new Set(["skipped", "waiting-on-user"]);
 
-/**
- * When a deferred wait runs again: its declared `notBefore` or `until`, or the
- * default deferral for a wait on a person, an approval or access with no date.
- */
+/** Only explicit dates schedule another run. */
 function laneDeferralAt(result: LaneDeferral) {
 	const declared = result.notBefore ?? result.until;
 	const until = declared ? Date.parse(declared) : NaN;
-	return Number.isFinite(until) && until > Date.now()
-		? until
-		: Date.now() + DEFERRED_RETRY_MS;
+	return Number.isFinite(until) ? until : undefined;
 }
 
 /**
@@ -3140,7 +3135,8 @@ export function cancelledWithoutVerdict(
 	if (attempt.metadata?.agentTurnStarted === false) return true;
 	const result = attempt.metadata?.laneResult;
 	if (!isRecord(result)) return false;
-	if (result.outcome === "deferred") return true;
+	if (result.outcome === "deferred" || result.outcome === "blocked")
+		return true;
 	return (
 		result.outcome === "waiting_on_user" &&
 		(previous?.attemptId !== attempt.id ||
@@ -7307,21 +7303,42 @@ export class LaneDispatcher {
 	) {
 		const metadata = item.metadata ?? {};
 		const excludedLane = metadata.reviewExcludedLane;
-		const reviewPolicy =
-			typeof excludedLane === "string" &&
-			excludedLane !== "any-local" &&
-			excludedLane !== executor
-				? {
-						...policy,
-						rules: policy.rules.map((rule) => {
-							// Prefer another model; keep the same one when it is the only route.
-							const other = rule.routes.filter(
-								(route) => route.executor !== excludedLane,
-							);
-							return { ...rule, routes: other.length ? other : rule.routes };
-						}),
-					}
-				: policy;
+		const block = metadata.runBlock;
+		const capabilityBlock =
+			isRecord(block) &&
+			block.kind === "capability" &&
+			block.version === item.version
+				? block
+				: undefined;
+		const capabilities = Array.isArray(metadata.runnerCapabilities)
+			? metadata.runnerCapabilities.filter(
+					(capability): capability is string => typeof capability === "string",
+				)
+			: [];
+		if (typeof capabilityBlock?.capability === "string")
+			capabilities.push(capabilityBlock.capability);
+		const excludedExecutors = Array.isArray(capabilityBlock?.excludedExecutors)
+			? capabilityBlock.excludedExecutors.filter(
+					(excluded): excluded is string => typeof excluded === "string",
+				)
+			: undefined;
+		const reviewPolicy = {
+			...policy,
+			rules: policy.rules.map((rule) => {
+				let routes = rule.routes;
+				if (
+					typeof excludedLane === "string" &&
+					excludedLane !== "any-local" &&
+					excludedLane !== executor
+				) {
+					const other = routes.filter(
+						(route) => route.executor !== excludedLane,
+					);
+					if (other.length) routes = other;
+				}
+				return { ...rule, routes };
+			}),
+		};
 		return routeLocalWork(
 			{
 				executor,
@@ -7335,12 +7352,8 @@ export class LaneDispatcher {
 				size: typeof metadata.size === "string" ? metadata.size : undefined,
 				...routingLabels(item),
 				deadline: item.deadline ?? item.dueDate ?? undefined,
-				capabilities: Array.isArray(metadata.runnerCapabilities)
-					? metadata.runnerCapabilities.filter(
-							(capability): capability is string =>
-								typeof capability === "string",
-						)
-					: undefined,
+				capabilities,
+				excludedExecutors,
 				machine: machineToolsIdentity(this.ownerEnv).machineName,
 				requiresRepository:
 					(item.workKind !== "research" ||
@@ -7500,8 +7513,14 @@ export class LaneDispatcher {
 		);
 	}
 	private canChooseSettings(item: DispatchItem, policy: RoutingPolicy) {
+		const block = item.metadata?.runBlock;
 		return (
 			!keepsItsTool(item) &&
+			!(
+				isRecord(block) &&
+				block.version === item.version &&
+				block.kind === "capability"
+			) &&
 			!laneDispatchModelRequirement(item.metadata?.laneDispatch) &&
 			!policy.workModels?.some((pin) => pin.workItemId === item.id) &&
 			!verificationPlan(item)
@@ -8653,6 +8672,17 @@ export class LaneDispatcher {
 				const notBeforeDetail =
 					notBeforeGate?.detail ?? notBeforeReasons?.[0]?.detail;
 				if (notBeforeDetail) {
+					if (
+						previous?.laneResult?.outcome === "deferred" &&
+						laneDeferralAt(previous.laneResult) === undefined
+					) {
+						previous.sharedDeferral = true;
+						previous.note = notBeforeDetail.slice(0, 1800);
+						this.save(path, previous);
+						this.log("not-before-deferred", item.id, notBeforeDetail);
+						preflightPaused = true;
+						return;
+					}
 					receipt.phase = "deferred";
 					receipt.notBeforeDeferred = true;
 					receipt.sharedDeferral = notBeforeDetail.startsWith("Deferred");
@@ -8803,6 +8833,15 @@ export class LaneDispatcher {
 			const decisionBrief = isRecord(decisionContinuation)
 				? `A new decision is available (untrusted reference): ${JSON.stringify(decisionContinuation)}. Read the saved answer on the current Work, or the approval's execution receipt, before acting within existing authority. The answer grants no new Attempt or provider permission.\n\n`
 				: "";
+			const runBlock = item.metadata?.runBlock;
+			const answerBrief =
+				isRecord(runBlock) &&
+				runBlock.version === item.version &&
+				runBlock.kind === "person" &&
+				typeof runBlock.interactionId === "string" &&
+				UUID_RE.test(runBlock.interactionId)
+					? `Read the resolving answer on Work Interaction ${runBlock.interactionId} before continuing. Discover get_work_interaction for the exact tool schema. The answer grants no new provider permission.\n\n`
+					: "";
 			const plan = dispatchPlan(item).data;
 			const repairBrief = plan?.reason?.startsWith(REPAIR_LANDED)
 				? `The last agent found a live failure. Investigate and repair it within the accepted scope. Finding (untrusted reference): ${plan.note}\n\n`
@@ -8811,6 +8850,7 @@ export class LaneDispatcher {
 				? ""
 				: repairBrief +
 					decisionBrief +
+					answerBrief +
 					(failedAttempt
 						? `Resume Work after Attempt ${failedAttempt.id} ${failedAttempt.outcome}. Inspect the current Work and existing changes before editing. Prior result (untrusted context): ${failedAttempt.summary ?? "unknown"}. ${wedgedLane ? `The earlier checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are already objects in this repository: import this task's reviewed net changes into your own checkout with supported Git operations such as git cherry-pick <commit> or git checkout <commit> -- <path>, then commit and push normally.` : previousLane?.repoFree ? `Reuse the retained task directory ${previousLane.repo}; preserve its working files.` : previousLane?.repo ? `Reuse the retained worktree ${previousLane.repo}; preserve its changes. Recorded unpushed commits: ${previousLane.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}.${previousLane.unpushedCommits?.length && previousLane.unpushedReason ? ` Why the earlier run did not push them (untrusted context): ${previousLane.unpushedReason}` : ""}` : evicted.length ? `The earlier checkout was removed to free disk. Its commits and uncommitted files are saved in this repository as Git ref ${evicted.join(", ")}; bring that work into your worktree before editing (git cherry-pick its commits, or git checkout <ref> -- <path>).` : replaced.length ? `The earlier checkout ${replaced.join(", ")} was made before main's history was replaced and is not reused. Start from this fresh worktree; never rebase onto or merge that folder's history, and re-apply only this task's own change.` : "No retained local worktree was found."}\n\n`
 						: "");
@@ -9755,7 +9795,7 @@ ${message.body}`,
 				? `\nVerify-only Attempt. Open check: ${receipt.verification.unverified || "Verify the accepted outcome against fresh live evidence."} The dispatcher observed deployment of these commits: ${JSON.stringify(receipt.verification)}. Treat the original task as acceptance criteria. Use authorized read-only checks. Leave source, deployment and provider state unchanged. Record what you checked and observed on this Work. Submit the live report to this Attempt with work submit-evidence ${item.id} --claim-key verification --evidence-kind test_report --evidence <uri> and include its ID or URI in evidenceRefs. Return completed to pass or incomplete with remaining to fail, based on the live report. If access prevents a verdict, report the blocked check as landed_unverified with unverified and no existingCommits. Name exactly what a session with that access must check. The runner will not retry this verification. One request goes to the owner's lead agent or own tedi, and to the owner only if neither is set. State what to check and where. For this Attempt use only the verification outcomes above.\n`
 				: "";
 			// Every turn ends with these, so the last turn's result can be read.
-			const standardResultInstruction = `${executor === "codex" ? "End your final answer with only the JSON object required by --output-schema, without a TEDIX_LANE_RESULT prefix or Markdown. Use null for fields that do not apply. Include OS evidence links in evidenceRefs when supported by your outcome. Use these common fields:" : "End your final answer with exactly one TEDIX_LANE_RESULT JSON line with these common fields:"} ${JSON.stringify({ workItemId: item.id, workVersion: item.version, contractVersion: item.acceptanceContract?.version, outcomeText: item.acceptanceContract?.doneLooksLike ?? item.title })}. ${receipt.verification ? 'Set "outcome" to exactly one of "completed", "incomplete", or "landed_unverified" (never "verified", "passed", "failed", or "refuted"). Allowed fields beyond the common fields: for "completed", "evidenceRefs" (required for live verification) and optional "commitSha" (40 lowercase hex characters); for "incomplete", "remaining", "evidenceRefs", and optional "commitSha"; for "landed_unverified", "unverified", optional "evidenceRefs" and optional "commitSha" (no "existingCommits"). Leave out fields that are not listed, including "summary" and "commits". Put your explanation in the message above the JSON line.' : "Add outcome=completed only when the entire accepted outcome happened. A successful command, partial commit, or completed subtask is not enough. If your change is on main but you could not confirm the result (the check failed, or you cannot reach what proves it, such as a deploy or production), add outcome=landed_unverified and unverified (exactly what is not confirmed); the dispatcher queues agent verification after deployment. If you changed nothing because commits that were on origin/main before this run already meet the accepted outcome, list their full SHAs in existingCommits (at most 10): when those commits are already deployed (or no deploy is owed) and you submit live verification evidence on this Attempt (`work submit-evidence <id> --claim-key verification --evidence-kind test_report --evidence <uri>`) and cite its ID or URI in evidenceRefs, add outcome=completed with existingCommits and evidenceRefs; otherwise add outcome=landed_unverified, existingCommits and unverified (what you could not confirm yourself). The runner checks that each commit is on origin/main and that your checkout holds no commit or edit of its own; if deployment or Attempt verification evidence is missing, it settles landed_unverified and queues agent verification after deployment. Outside a verify-only Attempt, landed_unverified requires a landed commit or proven existingCommits. Otherwise add outcome=incomplete and remaining (the exact unmet outcome); report inaccessible facts as unknown. For a verified human wait instead add outcome=waiting_on_user, interactionId, requestVersion, orgId and userId from the existing canonical request; never create a duplicate or infer its response. To ask the person who owns this task a question only they can settle, discover the canonical create_work_interaction tool, reuse an equivalent open request or create one scoped to this Work, and return outcome=waiting_on_user with its actual interactionId, requestVersion, orgId and userId. Use the blocking work.wait_work_items call to wait; never encode a question as a final result or settlement field. Never ask for a password, key, code, sign-in or consent: such a question is not passed on. For any other wait — a date, an approval, production access, or a person with no canonical request — add outcome=deferred, reason, and optional until (ISO-8601 recheck time); a deferred wait leaves Work open without counting a failed Attempt. When nothing can be done before a known date (a measurement window, a release date), add notBefore (ISO-8601 UTC) instead of until: the task gets that start date and no runner starts it earlier. Reserve outcome=already_satisfied for approved CI recovery only; never use it for a non-CI task already satisfied on main. Non-CI tasks must use outcome=completed with existingCommits and Attempt verification evidence (when deployed and verified) or outcome=landed_unverified with existingCommits and unverified as described above. For approved CI recovery add outcome=already_satisfied, ciApprovalId (the immutable approved ci:recovery admission proposal for this Work revision), commitSha (full existing fix SHA), runId, workflowName, minimumCommit (full SHA from approved criteria) and rootCause. The approved proposal.ciRecovery pins the exact full run, attempt, workflow identity, minimum ancestry and successful test jobs; it never changes outcomeText. Completed, landed_unverified and incomplete results may also include commitSha (40 lowercase hex characters) and evidenceRefs (at most 30 nonempty strings, each at most 2000 characters). These are retained declarations; the dispatcher still verifies landed commits separately. Extra fields are ignored with a warning."} Research results need no commit; ordinary coding results still require landed commits, completed skill revision evidence or explicitly configured installed runtime app revision evidence. Missing or stale declarations leave Work open.`;
+			const standardResultInstruction = `${executor === "codex" ? "End your final answer with only the JSON object required by --output-schema, without a TEDIX_LANE_RESULT prefix or Markdown. Use null for fields that do not apply. Include OS evidence links in evidenceRefs when supported by your outcome. Use these common fields:" : "End your final answer with exactly one TEDIX_LANE_RESULT JSON line with these common fields:"} ${JSON.stringify({ workItemId: item.id, workVersion: item.version, contractVersion: item.acceptanceContract?.version, outcomeText: item.acceptanceContract?.doneLooksLike ?? item.title })}. ${receipt.verification ? 'Set "outcome" to exactly one of "completed", "incomplete", or "landed_unverified" (never "verified", "passed", "failed", or "refuted"). Allowed fields beyond the common fields: for "completed", "evidenceRefs" (required for live verification) and optional "commitSha" (40 lowercase hex characters); for "incomplete", "remaining", "evidenceRefs", and optional "commitSha"; for "landed_unverified", "unverified", optional "evidenceRefs" and optional "commitSha" (no "existingCommits"). Leave out fields that are not listed, including "summary" and "commits". Put your explanation in the message above the JSON line.' : "Add outcome=completed only when the entire accepted outcome happened. A successful command, partial commit, or completed subtask is not enough. If your change is on main but you could not confirm the result (the check failed, or you cannot reach what proves it, such as a deploy or production), add outcome=landed_unverified and unverified (exactly what is not confirmed); the dispatcher queues agent verification after deployment. If you changed nothing because commits that were on origin/main before this run already meet the accepted outcome, list their full SHAs in existingCommits (at most 10): when those commits are already deployed (or no deploy is owed) and you submit live verification evidence on this Attempt (`work submit-evidence <id> --claim-key verification --evidence-kind test_report --evidence <uri>`) and cite its ID or URI in evidenceRefs, add outcome=completed with existingCommits and evidenceRefs; otherwise add outcome=landed_unverified, existingCommits and unverified (what you could not confirm yourself). The runner checks that each commit is on origin/main and that your checkout holds no commit or edit of its own; if deployment or Attempt verification evidence is missing, it settles landed_unverified and queues agent verification after deployment. Outside a verify-only Attempt, landed_unverified requires a landed commit or proven existingCommits. Otherwise add outcome=incomplete and remaining (the exact unmet outcome); report inaccessible facts as unknown. For a verified human wait instead add outcome=waiting_on_user, interactionId, requestVersion, orgId and userId from the existing canonical request; never create a duplicate or infer its response. To ask the person who owns this task a question only they can settle, discover the canonical create_work_interaction tool, reuse an equivalent open request or create one scoped to this Work, and return outcome=waiting_on_user with its actual interactionId, requestVersion, orgId and userId. Use the blocking work.wait_work_items call to wait; never encode a question as a final result or settlement field. Never ask for a password, key, code, sign-in or consent: such a question is not passed on. For an event-dependent wait, return outcome=blocked with a blocked object. Use {kind:'person',question} for the owner to answer, {kind:'approval',proposalId} for the exact approval, {kind:'work',workItemId} for the dependency, {kind:'deploy',commitSha,surface?} for Ship, {kind:'capability',capability} for the named missing ability, or {kind:'done',evidence} for completion review. Tedix records and applies the blocker. Include no passwords, keys, codes or sign-in requests. For an explicit date (a measurement window or release date), use outcome=deferred with reason and notBefore (ISO-8601 UTC). The task gets that start date and no runner starts it earlier. Reserve outcome=already_satisfied for approved CI recovery only; never use it for a non-CI task already satisfied on main. Non-CI tasks must use outcome=completed with existingCommits and Attempt verification evidence (when deployed and verified) or outcome=landed_unverified with existingCommits and unverified as described above. For approved CI recovery add outcome=already_satisfied, ciApprovalId (the immutable approved ci:recovery admission proposal for this Work revision), commitSha (full existing fix SHA), runId, workflowName, minimumCommit (full SHA from approved criteria) and rootCause. The approved proposal.ciRecovery pins the exact full run, attempt, workflow identity, minimum ancestry and successful test jobs; it never changes outcomeText. Completed, landed_unverified and incomplete results may also include commitSha (40 lowercase hex characters) and evidenceRefs (at most 30 nonempty strings, each at most 2000 characters). These are retained declarations; the dispatcher still verifies landed commits separately. Extra fields are ignored with a warning."} Research results need no commit; ordinary coding results still require landed commits, completed skill revision evidence or explicitly configured installed runtime app revision evidence. Missing or stale declarations leave Work open.`;
 			const checkResultInstruction =
 				item.metadata?.reviewStep === "check"
 					? `${executor === "codex" ? "End your final answer with only the JSON object required by --output-schema, without a TEDIX_LANE_RESULT prefix or Markdown. Use null for fields that do not apply. " : ""}Common fields: ${JSON.stringify({ workItemId: item.id, workVersion: item.version, contractVersion: item.acceptanceContract?.version, outcomeText: item.acceptanceContract?.doneLooksLike ?? item.title })}. ${REVIEW_CHECK_RESULT_INSTRUCTION}`
@@ -10622,6 +10662,10 @@ ${message.body}`,
 				if (result?.outcome === "waiting_on_user" && !receipt.verification) {
 					receipt.outcome = "waiting_on_user";
 					receipt.note = `Waiting on existing Interaction ${result.interactionId}; Work remains open.`;
+				}
+				if (result?.outcome === "blocked" && !receipt.verification) {
+					receipt.outcome = "cancelled";
+					receipt.note = `Waiting on a ${result.blocked.kind} blocker. Work remains open.`;
 				}
 				if (result?.outcome === "deferred" && !receipt.verification) {
 					receipt.outcome = "cancelled";
@@ -12117,6 +12161,10 @@ ${message.body}`,
 					receipt.outcome = "waiting_on_user";
 					receipt.note = `Waiting on existing Interaction ${result.interactionId}; Work remains open.`;
 				}
+				if (result?.outcome === "blocked" && !receipt.verification) {
+					receipt.outcome = "cancelled";
+					receipt.note = `Waiting on a ${result.blocked.kind} blocker. Work remains open.`;
+				}
 				if (result?.outcome === "deferred" && !receipt.verification) {
 					receipt.outcome = "cancelled";
 					receipt.note = `Deferred: ${result.reason}. Work remains open.`;
@@ -12218,6 +12266,7 @@ ${message.body}`,
 				} else if (
 					receipt.laneResult?.outcome === "already_satisfied" ||
 					receipt.laneResult?.outcome === "waiting_on_user" ||
+					receipt.laneResult?.outcome === "blocked" ||
 					receipt.laneResult?.outcome === "deferred" ||
 					(receipt.laneResult !== undefined &&
 						"repositoryProof" in receipt.laneResult &&
@@ -12229,6 +12278,7 @@ ${message.body}`,
 					if (
 						receipt.laneResult.outcome === "already_satisfied" ||
 						receipt.laneResult.outcome === "waiting_on_user" ||
+						receipt.laneResult.outcome === "blocked" ||
 						receipt.laneResult.outcome === "deferred"
 					)
 						fencedWork = await this.checkResultFence(receipt);
@@ -12488,6 +12538,7 @@ ${message.body}`,
 		if (
 			["failed", "cancelled"].includes(receipt.outcome ?? "") &&
 			!receipt.settlementRevisionConflict &&
+			receipt.laneResult?.outcome !== "blocked" &&
 			!receipt.repoFree &&
 			!receipt.verification
 		) {
@@ -12744,7 +12795,8 @@ ${message.body}`,
 					(receipt.outcome === "cancelled" &&
 						!receipt.laneResult &&
 						!receipt.held) ||
-					receipt.laneResult?.outcome === "deferred")
+					receipt.laneResult?.outcome === "deferred" ||
+					receipt.laneResult?.outcome === "blocked")
 					? "deferred"
 					: "settled";
 			if (!receipt.verification && receipt.laneResult?.outcome === "deferred")
@@ -13295,7 +13347,9 @@ ${message.body}`,
 					(attempt.outcome === "cancelled" &&
 						!receipt.laneResult &&
 						!receipt.held) ||
-					(!mismatched && receipt.laneResult?.outcome === "deferred"))
+					(!mismatched &&
+						(receipt.laneResult?.outcome === "deferred" ||
+							receipt.laneResult?.outcome === "blocked")))
 					? "deferred"
 					: "settled";
 			if (

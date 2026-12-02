@@ -1,3 +1,4 @@
+import { workRunBlockWait } from "./run-block";
 import { workReviewWaitDetail } from "./hand-in";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
@@ -499,6 +500,7 @@ async function readinessInheritedAuthority(
 
 type ReadinessParams = Parameters<typeof deriveReadiness>[1];
 interface ReadinessCapacity {
+	runBlockWait: string | null;
 	humanWait: boolean;
 	item: WorkItem;
 	ownerDelegated: boolean;
@@ -690,6 +692,7 @@ async function loadReadinessCapacities(
 						}));
 					})
 					.as("deferral_history"),
+				runBlockWait: workRunBlockWait(db, derivedAt).as("run_block_wait"),
 				changedAt: workDeferralChangedAt(db, workItems).as(
 					"deferral_change_at",
 				),
@@ -816,28 +819,30 @@ async function deriveReadiness(
 		: null;
 	return evaluateWorkItemReadiness({
 		approvalPolicy: await getOrganizationApprovalPolicy(db, params.orgId),
-		deferralWait: await evaluateWorkDeferralWait(
-			item,
-			derivedAt,
-			capacity.history,
-			async () => {
-				// Risk approval creation can itself wake a deferred run after the batch.
-				if (
-					riskApprovalChanged &&
-					item.disposition === "accepted" &&
-					(item.riskLevel === "critical" ||
-						(item.riskLevel === "high" && !capacity.ownerDelegated))
-				) {
-					const [change] = await db
-						.select({
-							at: workDeferralChangedAt(db, item).as("deferral_change_at"),
-						})
-						.from(sql`(SELECT 1) AS deferral_change`);
-					return change?.at ?? "";
-				}
-				return capacity.changedAt ?? "";
-			},
-		),
+		deferralWait:
+			capacity.runBlockWait ??
+			(await evaluateWorkDeferralWait(
+				item,
+				derivedAt,
+				capacity.history,
+				async () => {
+					// Risk approval creation can itself wake a deferred run after the batch.
+					if (
+						riskApprovalChanged &&
+						item.disposition === "accepted" &&
+						(item.riskLevel === "critical" ||
+							(item.riskLevel === "high" && !capacity.ownerDelegated))
+					) {
+						const [change] = await db
+							.select({
+								at: workDeferralChangedAt(db, item).as("deferral_change_at"),
+							})
+							.from(sql`(SELECT 1) AS deferral_change`);
+						return change?.at ?? "";
+					}
+					return capacity.changedAt ?? "";
+				},
+			)),
 		item,
 		humanWait: Boolean(capacity.humanWait),
 		ownerDelegated: capacity.ownerDelegated,
@@ -898,6 +903,7 @@ export async function listWorkItemReadinessProjection(
 				sql<boolean>`${landedAndUnverified(db, workItems.orgId, workItems.id)}`.as(
 					"landed_unverified",
 				),
+			runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
 			humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
 				"human_wait",
 			),
@@ -1100,7 +1106,9 @@ export async function listWorkItemReadinessProjection(
 			readiness: evaluateWorkItemReadiness({
 				approvalPolicy,
 				humanWait: Boolean(rows[index]?.humanWait),
-				deferralWait: await workDeferralWait(db, item, observedAt),
+				deferralWait:
+					rows[index]?.runBlockWait ??
+					(await workDeferralWait(db, item, observedAt)),
 				item,
 				ownerDelegated: Boolean(rows[index]?.ownerDelegated),
 				attemptLimitAvailable: Boolean(rows[index]?.attemptLimitAvailable),

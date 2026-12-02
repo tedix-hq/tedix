@@ -14231,7 +14231,7 @@ describe("structured dispatcher outcomes", () => {
 			expect(f.events.filter(requestsCompletion)).toHaveLength(1);
 		},
 	);
-	it.each(["default", "until"])(
+	it.each(["undated", "until"])(
 		"preserves the first deferral's %s wait across a restart midway through it",
 		async (wait) => {
 			const f = fixture();
@@ -14248,32 +14248,36 @@ describe("structured dispatcher outcomes", () => {
 			await f.dispatcher.tick();
 			await until(() => f.releases.length === 1);
 			liveFence(f);
-			const endedAt = Date.now();
 			f.releases[0]!();
 			await f.dispatcher.drain();
 			const path = join(f.dir, `${item().id}-2.json`);
 			const saved = JSON.parse(readFileSync(path, "utf8"));
 			if (deferred.until)
 				expect(saved.recheckAt).toBe(Date.parse(deferred.until));
-			else expect(saved.recheckAt).toBeGreaterThanOrEqual(endedAt + 3_600_000);
+			else expect(saved.recheckAt).toBeUndefined();
 			f.control.history.data[0]!.outcome = "cancelled";
 			f.control.history.data[0]!.metadata = {
 				dispatchVersion: 2,
 				laneResult: deferred,
 			};
-			// Readiness has no shared back-off yet after this single deferral.
-			expect(f.control.readiness.ready).toBe(true);
+			if (!deferred.until)
+				f.control.readiness = {
+					ready: false,
+					reasons: [{ code: "not_before", detail: "Waiting on publication" }],
+				};
 			const now = spyOn(Date, "now").mockReturnValue(
-				saved.recheckAt - 1_800_000,
+				(saved.recheckAt ?? Date.now() + 86_400_000) - 1_800_000,
 			);
 			try {
 				for (let pass = 0; pass < 2; pass++) await f.restart().tick();
 				expect(f.releases).toHaveLength(1);
 				expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
 					laneResult: deferred,
-					recheckAt: saved.recheckAt,
 				});
-				now.mockReturnValue(saved.recheckAt + 1);
+				if (deferred.until) now.mockReturnValue(saved.recheckAt + 1);
+				else {
+					f.control.readiness = { ready: true, reasons: [] };
+				}
 				f.control.finalMessage = "Publication completed; result recorded.";
 				const restarted = f.restart();
 				await restarted.tick();

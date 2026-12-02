@@ -860,3 +860,24 @@ esac
 		}
 	});
 });
+
+it("preserves the typed blocker in structured output and rejects a missing event key", () => {
+	const { interactionId, requestVersion, orgId, userId, ...fence } = wait;
+	const result = {
+		...fence,
+		outcome: "blocked",
+		blocked: { kind: "approval", proposalId: interactionId },
+	} satisfies LaneResult;
+	expect(
+		parseLaneResult(`TEDIX_LANE_RESULT ${JSON.stringify(result)}`),
+	).toEqual(result);
+	expect(parseCodexLaneResult(JSON.stringify(result))).toEqual(result);
+	expect(() =>
+		parseCodexLaneResult(
+			JSON.stringify({
+				...result,
+				blocked: { kind: "approval" },
+			}),
+		),
+	).toThrow();
+});

@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { ListWorkApprovalInboxResultSchema } from "@tedix/api-contract/schemas/work-approvals";
+import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { safeParseServerResponse } from "./server-response";
 
 const fence = {
@@ -74,6 +75,11 @@ export const LaneResultSchema = z.discriminatedUnion("outcome", [
 	}),
 	z.strictObject({
 		...fence,
+		outcome: z.literal("blocked"),
+		blocked: WorkRunBlockSchema,
+	}),
+	z.strictObject({
+		...fence,
 		outcome: z.literal("deferred"),
 		reason: z.string().min(1).max(1800),
 		until: z.iso.datetime().optional(),
@@ -122,7 +128,12 @@ export type LaneResult = z.infer<typeof LaneResultSchema>;
 // Fields absent from an outcome use null; the strict outcome schema still decides
 // which non-null fields are allowed and required when the dispatcher reads them.
 const codexResultVariants = LaneResultSchema.options.map((option) =>
-	z.toJSONSchema(option, { target: "draft-7" }),
+	z.toJSONSchema(option, {
+		target: "draft-7",
+		override: ({ jsonSchema }) => {
+			delete jsonSchema.default;
+		},
+	}),
 );
 const codexResultKeys = [
 	...new Set(
@@ -223,7 +234,7 @@ export function formatLaneResultValidationError(
 				reasons.push(
 					verification
 						? 'Invalid "outcome" discriminator; for a verify-only Attempt, "outcome" must be "completed", "incomplete", or "landed_unverified".'
-						: 'Invalid "outcome" discriminator; expected "completed", "incomplete", "landed_unverified", "waiting_on_user", "deferred", "review_verdict", or "already_satisfied".',
+						: 'Invalid "outcome" discriminator; expected "completed", "incomplete", "landed_unverified", "waiting_on_user", "blocked", "deferred", "review_verdict", or "already_satisfied".',
 				);
 			} else if (issue.path.length > 0) {
 				reasons.push(`Field "${issue.path.join(".")}": ${issue.message}.`);

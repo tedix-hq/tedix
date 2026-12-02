@@ -1,3 +1,4 @@
+import { buildWorkRunBlockStatements, workRunBlockWait } from "./run-block";
 import { verificationRepairStatements } from "./verification-repair";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { unacknowledgedOwnerUpdates } from "./owner-updates";
@@ -765,6 +766,7 @@ export async function startWorkItemAttempt(
 						rootAttemptBudgetAvailable(params.orgId, rootWork.id),
 						workAttemptLimitAvailable(db),
 						sql`NOT ${workHasUnresolvedHumanInteraction(db, startedAt)}`,
+						sql`${workRunBlockWait(db, startedAt)} IS NULL`,
 						params.metadata?.lane === true
 							? laneDispatchHasNoSettledResult(db)
 							: undefined,
@@ -1573,6 +1575,54 @@ export async function settleWorkItemAttempt(
 					AND finished_at = ${settledAt} AND outcome = ${params.outcome}
 			)`,
 		});
+		const settleEventId = crypto.randomUUID();
+		const declaresBlock =
+			result &&
+			typeof result === "object" &&
+			!Array.isArray(result) &&
+			result.outcome === "blocked";
+		if (declaresBlock) {
+			const admission = await getWorkAttemptRepositoryAdmission(db, prior);
+			if (
+				params.outcome !== "cancelled" ||
+				prior.metadata.lane !== true ||
+				admission?.workItemVersion !== currentWork.version ||
+				admission.admissionSpecRevision !== currentWork.admissionSpecRevision ||
+				result.workItemId !== currentWork.id ||
+				result.workVersion !== currentWork.version ||
+				result.contractVersion !== currentWork.acceptanceContract?.version ||
+				result.outcomeText !== currentWork.acceptanceContract?.doneLooksLike
+			)
+				throw new WorkFactoryError(
+					"NOT_READY",
+					"Run blocker does not match the admitted Work contract",
+				);
+		}
+		const activeBlock = currentWork.metadata?.runBlock;
+		const failedApproval =
+			(params.outcome === "failed" || params.outcome === "rejected") &&
+			activeBlock &&
+			typeof activeBlock === "object" &&
+			!Array.isArray(activeBlock) &&
+			activeBlock.kind === "approval" &&
+			activeBlock.version === currentWork.version &&
+			typeof activeBlock.startedAt === "string" &&
+			activeBlock.startedAt < prior.startedAt
+				? {
+						outcome: "blocked",
+						blocked: { kind: "approval", proposalId: activeBlock.proposalId },
+					}
+				: undefined;
+		const blockResult = declaresBlock ? result : failedApproval;
+		const runBlock = blockResult
+			? await buildWorkRunBlockStatements(db, {
+					item: currentWork,
+					attempt: prior,
+					result: blockResult,
+					settledAt,
+					winner: sql`EXISTS (SELECT 1 FROM ${workEvents} winner WHERE winner.id = ${settleEventId})`,
+				})
+			: [];
 		const settleMutation = db
 			.update(workAttempts)
 			.set({
@@ -1604,10 +1654,11 @@ export async function settleWorkItemAttempt(
 						? eq(workAttempts.externalSessionKey, params.externalSessionKey)
 						: isNull(workAttempts.externalSessionKey),
 					inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
-					handIn.length
+					handIn.length || runBlock.length
 						? sql`EXISTS (SELECT 1 FROM ${workItems}
 							WHERE id = ${params.workItemId} AND org_id = ${params.orgId}
-								AND version = ${currentWork.version})`
+								AND version = ${currentWork.version}
+								AND admission_spec_revision = ${currentWork.admissionSpecRevision})`
 						: undefined,
 					completionFence
 						? sql`EXISTS (
@@ -1634,7 +1685,6 @@ export async function settleWorkItemAttempt(
 				),
 			)
 			.returning();
-		const settleEventId = crypto.randomUUID();
 		const settleEvent = db.insert(workEvents).select(
 			db
 				.select({
@@ -1768,6 +1818,7 @@ export async function settleWorkItemAttempt(
 			// On D1 the event checks that the immediately preceding write won.
 			settleMutation,
 			settleEvent,
+			...runBlock,
 			...handIn,
 			...verificationRepairs,
 			releaseResources,

@@ -230,17 +230,14 @@ export async function evaluateWorkDeferralWait(
 			break;
 		count++;
 	}
-	const hours = count <= 1 ? 1 : count === 2 ? 4 : 24;
 	const declared =
 		typeof result.notBefore === "string" ? result.notBefore : result.until;
 	const declaredAt = typeof declared === "string" ? Date.parse(declared) : NaN;
-	const retryAt =
-		count <= 1 && Number.isFinite(declaredAt)
-			? declaredAt
-			: Math.max(
-					Date.parse(latest.finishedAt) + hours * 3_600_000,
-					Number.isFinite(declaredAt) ? declaredAt : 0,
-				);
-	if (retryAt <= Date.parse(now)) return;
-	return `Deferred${count > 1 ? ` ${count} times without a task, dependency or approval change` : ""}: ${reason.slice(0, 1700)}. Recheck at ${new Date(retryAt).toISOString()}; task, dependency or approval changes wake it sooner.`;
+	if (Number.isFinite(declaredAt)) {
+		if (declaredAt <= Date.parse(now)) return;
+		return `Waiting until ${new Date(declaredAt).toISOString()}. ${reason.slice(0, 1700)}`;
+	}
+	if (count >= 2)
+		return `Waiting after two deferrals. ${reason.slice(0, 1700)}. Update the Work when the blocker clears.`;
+	return `Waiting. ${reason.slice(0, 1700)}. Update the Work when the blocker clears.`;
 }

@@ -1,3 +1,4 @@
+import { workRunBlockWait } from "./run-block";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { coreTable } from "../../core-store/client";
@@ -648,6 +649,9 @@ export async function listWorkItemsPage(
 			? sql`${storeWorkItems.dispatchState} = 'ready'`
 			: undefined,
 		options.dispatchReadyOnly ? laneDispatchHasNoSettledResult(db) : undefined,
+		options.dispatchReadyOnly
+			? sql`${workRunBlockWait(db, dispatchNow)} IS NULL`
+			: undefined,
 		options.dispatchReadyOnly
 			? sql`NOT ${workHasUnresolvedHumanInteraction(db, dispatchNow)}`
 			: undefined,
