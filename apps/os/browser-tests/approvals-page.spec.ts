@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
+import { runtimeApprovalReviewSemantics } from "@tedix/api-contract/utils/approval-policy";
 import { chromium, webkit, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
@@ -20,7 +21,7 @@ const HOUR = 3_600_000;
 
 function request(index: number, expiresInHours: number) {
 	const id = `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
-	return {
+	const row = {
 		id,
 		tediId: "00000000-0000-4000-8000-0000000000aa",
 		orgId: "00000000-0000-4000-8000-0000000000bb",
@@ -34,31 +35,15 @@ function request(index: number, expiresInHours: number) {
 			conversationId: `home:os:example-${index}`,
 			args: { title: `Example task ${index}` },
 		},
-		status: "pending",
+		status: expiresInHours < 0 ? "expired" : "pending",
 		createdAt: new Date(Date.now() - 2 * HOUR).toISOString(),
 		expiresAt: new Date(Date.now() + expiresInHours * HOUR).toISOString(),
 		resolvedAt: null,
 		resolvedBy: null,
 		resolution: null,
 		workflowId: null,
-		review: {
-			intent: "tool_write",
-			state: "requires_decision",
-			decisionMode: "approve_or_reject",
-			outcome: null,
-			safetyDefault: "deny_on_timeout",
-			summary: `Create 1 Work item in Example research: "Example task ${index}"`,
-			operatorQuestion: "Approve or reject this Home tool write.",
-			timeout: {
-				expired: expiresInHours < 0,
-				terminalStatus: null,
-				defaultDecision: null,
-				reason: "",
-			},
-			evidenceRefs: [],
-			interaction: null,
-		},
 	};
+	return { ...row, review: runtimeApprovalReviewSemantics(row) };
 }
 
 async function seed(page: Page) {
@@ -94,22 +79,28 @@ async function seed(page: Page) {
 		request(WAITING, -30),
 	];
 	await page.route("**/api/rpc/tediApprovals/list**", async (route) => {
-		// The waiting list asks for status "pending"; History asks for every state.
-		const pending =
-			`${decodeURIComponent(route.request().url())}${route.request().postData() ?? ""}`.includes(
-				"pending",
-			);
-		const data = rows.filter((row) => !decided.has(row.id));
+		const request = route.request();
+		const raw =
+			request.method() === "GET"
+				? new URL(request.url()).searchParams.get("data")
+				: request.postData();
+		const { json: input } = JSON.parse(raw ?? "{}") as {
+			json?: { status?: string; clearableExpiredOnly?: boolean };
+		};
+		const status = input?.clearableExpiredOnly ? "expired" : input?.status;
+		const data = rows.filter(
+			(row) => row.status === status && !decided.has(row.id),
+		);
 		await route.fulfill({
 			status: 200,
 			contentType: "application/json",
 			body: JSON.stringify({
 				json: {
-					data: pending ? data : [],
+					data,
 					pagination: {
 						limit: 100,
 						offset: 0,
-						total: pending ? data.length : 0,
+						total: data.length,
 						hasMore: false,
 					},
 				},
@@ -197,8 +188,13 @@ try {
 			})
 			.waitFor();
 		assert.equal(await cards.count(), WAITING, "Every request has a card");
+		const expired = page.getByRole("heading", {
+			name: "Expired · 1",
+			exact: true,
+		});
+		await expired.waitFor();
 		assert.equal(
-			await page.getByText("Expired · 1").count(),
+			await expired.count(),
 			1,
 			"The expired request is listed apart",
 		);
