@@ -98,6 +98,16 @@ The app's **Share** dialog shows **People with access** (the workspace owner
 and, for an organization workspace, everyone in the organization) above its
 share links. Admins get a link to invite people to the organization.
 
+For a live dashboard of Work, use `entry: "tedix:app/work-dashboard"`. Each
+copy runs the same code and sets one `scope` in `config`: `{"version": 1,
+"scope": {"kind": "organization"}}` for all Work, or `kind` `project` with
+`projectId`, `epic` with `projectId` and `epicId`, or `goal` with
+`objectiveId`. It shows open epics against their target dates, Work running
+now with who runs it, the model and minutes, stuck Work with the reason and
+how long, Work that landed but is not yet checked, and estimated against
+actual minutes. Its **Needs you** section is the Decisions deck for the same
+project, so a person can answer there. Install one copy per area.
+
 For one read-only consent button covering several personal accounts, use
 `entry: "tedix:app/personal-read-consent"`. Its `config` contains `version: 1`,
 the scheduled skill's `skillId`, its Workspace `resourceId`, a `workerName`,

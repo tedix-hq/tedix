@@ -92,7 +92,7 @@ export function useDecisionDeck(
 	const [kind, setKind] = useState("all");
 	const [source, setSource] = useCardSourceFilter();
 	const [contextQuestion, setContextQuestion] = useState<string | null>(null);
-	const [project, setProject] = useState("all");
+	const [project, setProject] = useState(config.projectId ?? "all");
 	const [urgency, setUrgency] = useState("all");
 	const [band, setBand] = useState<DeckBandFilter>("all");
 	const [search, setSearch] = useState("");

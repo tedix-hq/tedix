@@ -115,6 +115,14 @@ const BUILTIN_APP_GUIDE: Record<
 		shows: ["Decisions that need you, one card at a time."],
 		interactions: ["Decide each card; the choice is recorded on its Work."],
 	},
+	"work-dashboard": {
+		shows: [
+			"One area, epic, goal or all engineering: epics against their target dates, what is running now, stuck Work with the reason and how long, landed Work waiting for a check, and estimate against actual time.",
+		],
+		interactions: [
+			"Answer the decisions in **Needs you** in place. Change `scope` in manifest.json to point a copy at another area.",
+		],
+	},
 	"activity-feed": {
 		shows: ["Updates from your organization's Work, newest first."],
 		interactions: ["Open an update to see its Work, or react to it."],

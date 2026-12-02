@@ -5,6 +5,10 @@ import {
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
 import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
 import {
+	WORK_DASHBOARD_ENTRY,
+	WorkDashboardConfigSchema,
+} from "@tedix/api-contract/schemas/os-work-dashboard";
+import {
 	WORK_DISPATCH_ENTRY,
 	WorkDispatchConfigSchema,
 	OFFICE_ENTRY,
@@ -58,6 +62,11 @@ const DelegatedApprovalSettingsApp = lazy(() =>
 	})),
 );
 
+const WorkDashboardApp = lazy(() =>
+	import("./work-dashboard-app").then((m) => ({
+		default: m.WorkDashboardApp,
+	})),
+);
 const WorkDispatchApp = lazy(() =>
 	import("./work-dispatch-app").then((m) => ({ default: m.WorkDispatchApp })),
 );
@@ -246,6 +255,13 @@ function InstalledApp({
 	if (entry === WORK_MAP_ENTRY) {
 		const config = WorkMapConfigSchema.safeParse(manifest.config);
 		if (config.success) return <WorkMapApp config={config.data} />;
+	}
+	if (entry === WORK_DASHBOARD_ENTRY) {
+		const config = WorkDashboardConfigSchema.safeParse(manifest.config);
+		if (config.success)
+			return (
+				<WorkDashboardApp config={config.data} workspaceId={workspaceId} />
+			);
 	}
 	if (entry === SYSTEM_MAP_ENTRY) {
 		const config = SystemMapConfigSchema.safeParse(manifest.config);

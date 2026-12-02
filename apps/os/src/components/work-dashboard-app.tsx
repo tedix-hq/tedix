@@ -1,0 +1,682 @@
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
+import type { WorkDashboardConfig } from "@tedix/api-contract/schemas/os-work-dashboard";
+import type { WorkMapSignalKind } from "@tedix/api-contract/schemas/work-map";
+import { useEffect, useMemo, useState } from "react";
+import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Link } from "@/components/kumo/link";
+import { Meter } from "@/components/kumo/meter";
+import { SectionTitle } from "@/components/kumo/page";
+import { Surface } from "@/components/kumo/surface";
+import { Text } from "@/components/kumo/text";
+import { workActorReference } from "@/lib/work-actor";
+import { workPrincipalTooltip } from "@/lib/work-display";
+import { osQuery, workMapQueryOptions } from "@/lib/os-query-options";
+import { workRefreshOptions } from "@/lib/work-refresh";
+import { DecisionDeckApp } from "./decision-deck-app";
+import { useWorkPrincipalNames } from "./work-operations-shared";
+import { WorkListSkeleton, WorkReadFailure } from "./work-surface-primitives";
+
+const REFRESH_MS = 30_000;
+const OPEN_STAGES = [
+	"investigating",
+	"planning",
+	"executing",
+	"monitoring",
+] as const;
+const LIVE_STATES = ["queued", "running", "waiting", "retrying"] as const;
+const EPIC_LIMIT = 8;
+const LIST_LIMIT = 12;
+
+const SIGNAL_LABEL: Partial<
+	Record<WorkMapSignalKind | RecoverySignal, string>
+> = {
+	stalled: "Stalled",
+	held: "Deferred",
+	waiting_on_person: "Waiting on a person",
+	waiting_for_approval: "Waiting for approval",
+	blocked: "Blocked",
+	dependencies_blocked: "Blocked by other Work",
+	latest_attempt_failed: "Last try failed",
+	latest_attempt_expired: "Last try ran out of time",
+	attempt_lease_elapsed: "Runner stopped reporting",
+	dispatch_held: "Deferred",
+};
+const STUCK_MAP_SIGNALS = new Set<WorkMapSignalKind>([
+	"stalled",
+	"held",
+	"waiting_on_person",
+	"waiting_for_approval",
+	"blocked",
+]);
+type RecoverySignal =
+	| "dependencies_blocked"
+	| "latest_attempt_failed"
+	| "latest_attempt_expired"
+	| "attempt_lease_elapsed"
+	| "dispatch_held";
+
+type Stuck = {
+	id: string;
+	title: string;
+	reasons: { label: string; detail?: string }[];
+	since: string | null;
+	tries: number | null;
+};
+
+/**
+ * One dashboard for any slice of Work. Each installed copy sets `scope` in
+ * its manifest; the code, and the reads it makes, are the same for all.
+ */
+export function WorkDashboardApp({
+	config,
+	workspaceId,
+}: {
+	config: WorkDashboardConfig;
+	workspaceId?: string;
+}) {
+	const { scope } = config;
+	const projectId =
+		scope.kind === "project" || scope.kind === "epic"
+			? scope.projectId
+			: undefined;
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 15_000);
+		return () => clearInterval(timer);
+	}, []);
+	const poll = { ...workRefreshOptions, refetchInterval: REFRESH_MS };
+
+	const map = useQuery({
+		...workMapQueryOptions(config.stalledAfterHours),
+		...poll,
+	});
+	const cases = useQuery({
+		...osQuery.workItems.listCases.queryOptions({
+			input: { projectId, stages: [...OPEN_STAGES], limit: 50 },
+		}),
+		...poll,
+	});
+	const running = useQuery({
+		...osQuery.workItems.listAttemptProjection.queryOptions({
+			input: {
+				projectId,
+				includeLaneState: false,
+				runtimeStates: [...LIVE_STATES],
+				limit: 100,
+			},
+		}),
+		...poll,
+	});
+	const recent = useQuery({
+		...osQuery.workItems.listAttemptProjection.queryOptions({
+			input: { projectId, includeLaneState: false, limit: 100 },
+		}),
+		...poll,
+	});
+	const landed = useQuery({
+		...osQuery.workItems.listAttemptProjection.queryOptions({
+			input: {
+				projectId,
+				includeLaneState: false,
+				outcomes: ["landed_unverified"],
+				limit: 100,
+			},
+		}),
+		...poll,
+	});
+	const recovery = useQuery({
+		...osQuery.workItems.listRecoveryProjection.queryOptions({
+			input: { projectId, limit: 100 },
+		}),
+		...poll,
+	});
+
+	const epics = useMemo(() => {
+		const rows = (cases.data?.data ?? []).filter((epic) =>
+			scope.kind === "epic"
+				? epic.id === scope.epicId
+				: scope.kind === "goal"
+					? epic.objectiveId === scope.objectiveId
+					: true,
+		);
+		return rows
+			.sort(
+				(a, b) =>
+					(a.targetResolutionAt ?? "9999").localeCompare(
+						b.targetResolutionAt ?? "9999",
+					) || a.title.localeCompare(b.title),
+			)
+			.slice(0, EPIC_LIMIT);
+	}, [cases.data, scope]);
+	const epicDetails = useQueries({
+		queries: epics.map((epic) => ({
+			...osQuery.workItems.getCase.queryOptions({
+				input: { caseId: epic.id, itemLimit: 100 },
+			}),
+			...poll,
+		})),
+	});
+
+	const openItems = useMemo(
+		() => new Map((map.data?.items ?? []).map((item) => [item.id, item])),
+		[map.data],
+	);
+	const goalProjects = useMemo(
+		() =>
+			new Set(
+				scope.kind === "goal"
+					? (map.data?.projects ?? [])
+							.filter((project) => project.objectiveId === scope.objectiveId)
+							.map((project) => project.id)
+					: [],
+			),
+		[map.data, scope],
+	);
+	const epicItems =
+		scope.kind === "epic"
+			? new Set(
+					epicDetails[0]?.data?.items.data.map((row) => row.workItemId) ?? [],
+				)
+			: null;
+	const inScope = (item: { id: string; projectId: string | null }) => {
+		if (epicItems) return epicItems.has(item.id);
+		if (scope.kind === "project") return item.projectId === scope.projectId;
+		if (scope.kind === "goal")
+			return (
+				(item.projectId !== null && goalProjects.has(item.projectId)) ||
+				openItems.get(item.id)?.objectiveId === scope.objectiveId
+			);
+		return true;
+	};
+
+	const names = useWorkPrincipalNames(map.data?.organizationId);
+	const scopeName =
+		scope.kind === "organization"
+			? "All engineering"
+			: scope.kind === "goal"
+				? (map.data?.objectives.find((goal) => goal.id === scope.objectiveId)
+						?.title ?? "Goal")
+				: scope.kind === "epic"
+					? (epics[0]?.title ?? "Epic")
+					: (map.data?.projects.find((project) => project.id === projectId)
+							?.name ?? "Area");
+
+	// Typical minutes per kind of Work, from finished tries in this scope.
+	const finished = (recent.data?.data ?? []).filter(
+		(row) =>
+			inScope(row.workItem) &&
+			row.attempt.finishedAt &&
+			(row.attempt.outcome === "succeeded" ||
+				row.attempt.outcome === "landed_unverified"),
+	);
+	const typical = new Map<string, number>();
+	{
+		const byKind = new Map<string, number[]>();
+		for (const row of finished) {
+			const minutes = minutesBetween(
+				row.attempt.startedAt,
+				Date.parse(row.attempt.finishedAt!),
+			);
+			const list = byKind.get(row.workItem.workKind) ?? [];
+			list.push(minutes);
+			byKind.set(row.workItem.workKind, list);
+		}
+		for (const [kind, list] of byKind) typical.set(kind, median(list));
+	}
+	const tries = new Map<string, number>();
+	for (const row of [
+		...(recent.data?.data ?? []),
+		...(running.data?.data ?? []),
+	])
+		tries.set(
+			row.workItem.id,
+			Math.max(tries.get(row.workItem.id) ?? 0, row.attempt.attemptNumber),
+		);
+
+	const runningRows = latestPerItem(
+		(running.data?.data ?? []).filter((row) => inScope(row.workItem)),
+	).sort((a, b) => a.attempt.startedAt.localeCompare(b.attempt.startedAt));
+	const runningIds = new Set(runningRows.map((row) => row.workItem.id));
+
+	const landedRows = latestPerItem(
+		(landed.data?.data ?? []).filter(
+			(row) =>
+				inScope(row.workItem) &&
+				(row.workItem.disposition === "accepted" ||
+					row.workItem.disposition === "proposed") &&
+				!runningIds.has(row.workItem.id),
+		),
+	);
+
+	const stuck = new Map<string, Stuck>();
+	const addStuck = (
+		item: { id: string; title: string },
+		reason: { label: string; detail?: string },
+		since: string | null,
+	) => {
+		const row = stuck.get(item.id) ?? {
+			id: item.id,
+			title: item.title,
+			reasons: [],
+			since,
+			tries: tries.get(item.id) ?? null,
+		};
+		if (!row.reasons.some((existing) => existing.label === reason.label))
+			row.reasons.push(reason);
+		if (since && (!row.since || since < row.since)) row.since = since;
+		stuck.set(item.id, row);
+	};
+	for (const item of openItems.values()) {
+		if (!inScope(item) || runningIds.has(item.id)) continue;
+		for (const signal of item.signals)
+			if (STUCK_MAP_SIGNALS.has(signal.kind))
+				addStuck(
+					item,
+					{ label: SIGNAL_LABEL[signal.kind]!, detail: signal.reason },
+					signal.since,
+				);
+	}
+	for (const row of recovery.data?.data ?? []) {
+		if (!inScope(row) || runningIds.has(row.id)) continue;
+		for (const signal of row.signals)
+			addStuck(
+				row,
+				{
+					label: SIGNAL_LABEL[signal]!,
+					detail:
+						signal === "dispatch_held" ? row.dispatchHoldReason : undefined,
+				},
+				row.latestAttemptFinishedAt ?? row.sortAt,
+			);
+	}
+	const stuckRows = [...stuck.values()].sort((a, b) =>
+		(a.since ?? "9999").localeCompare(b.since ?? "9999"),
+	);
+
+	const queries = [map, cases, running, recent, landed, recovery];
+	const failed = queries.find((query) => query.isError);
+	if (queries.some((query) => query.isPending))
+		return <WorkListSkeleton rows={6} label="Reading live Work" />;
+
+	return (
+		<div className="grid min-w-0 gap-6 p-4" data-work-dashboard={scope.kind}>
+			<header className="grid gap-1">
+				<Text as="h2" role="title">
+					{scopeName}
+				</Text>
+				<Text tone="secondary" role="caption">
+					Live Work, updated every 30 seconds.
+				</Text>
+			</header>
+			{failed && (
+				<WorkReadFailure
+					title="Part of this dashboard could not be read"
+					error={failed.error}
+					onRetry={() => Promise.all(queries.map((query) => query.refetch()))}
+				/>
+			)}
+
+			<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+				<Tile label="Running now" value={runningRows.length} />
+				<Tile label="Stuck" value={stuckRows.length} tone="warning" />
+				<Tile label="Landed, not checked" value={landedRows.length} />
+				<Tile label="Open epics" value={epics.length} />
+			</div>
+
+			<section aria-labelledby="dash-needs-you" className="grid gap-2">
+				<SectionTitle id="dash-needs-you">Needs you</SectionTitle>
+				<Text tone="secondary" role="caption">
+					Decisions only a person can make. Answer them here.
+				</Text>
+				<DecisionDeckApp
+					workspaceId={workspaceId}
+					config={DecisionDeckConfigSchema.parse({
+						version: 1,
+						projectId,
+						cardLayout: "compact",
+						gamification: false,
+						limit: 20,
+					})}
+				/>
+			</section>
+
+			<section aria-labelledby="dash-epics" className="grid gap-2">
+				<SectionTitle id="dash-epics">Epics</SectionTitle>
+				{epics.length === 0 ? (
+					<Text tone="secondary">No open epics here.</Text>
+				) : (
+					<ul className="grid gap-2">
+						{epics.map((epic, index) => {
+							const ids = epicDetails[index]?.data?.items.data ?? [];
+							const total = ids.length;
+							const open = ids.filter((row) =>
+								openItems.has(row.workItemId),
+							).length;
+							const done = total - open;
+							const percent = total ? Math.round((done / total) * 100) : 0;
+							const target = epic.targetResolutionAt;
+							const pace = target
+								? paceLabel(epic.openedAt, target, percent, now)
+								: null;
+							return (
+								<Surface
+									key={epic.id}
+									render={<li />}
+									className="grid gap-1 p-3"
+								>
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<Text weight="medium">{epic.title}</Text>
+										{pace && <Badge variant={pace.variant}>{pace.label}</Badge>}
+									</div>
+									<Meter
+										label={`${epic.title} progress`}
+										hideLabel
+										value={percent}
+									/>
+									<Text role="caption" tone="secondary">
+										{total
+											? `${done} of ${total} closed (${percent}%)`
+											: "No Work linked yet"}
+										{" · "}
+										{target
+											? `Target ${new Date(target).toLocaleDateString()}`
+											: "No target date"}
+									</Text>
+								</Surface>
+							);
+						})}
+					</ul>
+				)}
+			</section>
+
+			<section aria-labelledby="dash-running" className="grid gap-2">
+				<SectionTitle id="dash-running">Running now</SectionTitle>
+				{runningRows.length === 0 ? (
+					<Text tone="secondary">Nothing is running here.</Text>
+				) : (
+					<table className="w-full text-left text-sm">
+						<thead>
+							<tr className="text-kumo-subtle">
+								<th className="py-1 font-normal">Work</th>
+								<th className="py-1 font-normal">Who</th>
+								<th className="py-1 font-normal">Model</th>
+								<th className="py-1 text-right font-normal">Minutes</th>
+								<th className="py-1 text-right font-normal">Typical</th>
+							</tr>
+						</thead>
+						<tbody>
+							{runningRows
+								.slice(0, LIST_LIMIT * 2)
+								.map(({ attempt, workItem }) => {
+									const actor = workActorReference(
+										attempt.executorType,
+										attempt.executorId,
+										attempt.metadata,
+										attempt.externalSessionKey,
+									);
+									const minutes = minutesBetween(attempt.startedAt, now);
+									const usual = typical.get(workItem.workKind);
+									return (
+										<tr key={attempt.id} className="border-t border-kumo-line">
+											<td className="py-1 pr-2">
+												<WorkLink id={workItem.id} title={workItem.title} />
+											</td>
+											<td className="py-1 pr-2">
+												{actor.harness ??
+													workPrincipalTooltip(
+														attempt.executorType,
+														attempt.executorId,
+														names,
+													)}
+											</td>
+											<td className="py-1 pr-2">
+												{attemptModel(attempt.metadata) ?? "—"}
+											</td>
+											<td
+												className={`py-1 text-right ${
+													usual !== undefined && minutes > usual * 2
+														? "text-kumo-warning"
+														: ""
+												}`}
+											>
+												{minutes}
+											</td>
+											<td className="py-1 text-right text-kumo-subtle">
+												{usual === undefined ? "—" : usual}
+											</td>
+										</tr>
+									);
+								})}
+						</tbody>
+					</table>
+				)}
+			</section>
+
+			<section aria-labelledby="dash-stuck" className="grid gap-2">
+				<SectionTitle id="dash-stuck">Stuck ({stuckRows.length})</SectionTitle>
+				{stuckRows.length === 0 ? (
+					<Text tone="secondary">Nothing is stuck here.</Text>
+				) : (
+					<ul className="grid gap-2">
+						{stuckRows.slice(0, LIST_LIMIT).map((row) => (
+							<Surface key={row.id} render={<li />} className="grid gap-1 p-3">
+								<WorkLink id={row.id} title={row.title} />
+								<div className="flex flex-wrap items-center gap-1">
+									{row.reasons.map((reason) => (
+										<Badge
+											key={reason.label}
+											variant={reasonVariant(reason.label)}
+										>
+											{reason.label}
+										</Badge>
+									))}
+									<Text role="caption" tone="secondary">
+										{[
+											row.since && `for ${ageLabel(row.since, now)}`,
+											row.tries &&
+												`${row.tries} ${row.tries === 1 ? "try" : "tries"}`,
+										]
+											.filter(Boolean)
+											.join(" · ")}
+									</Text>
+								</div>
+								{row.reasons
+									.filter((reason) => reason.detail)
+									.slice(0, 1)
+									.map((reason) => (
+										<Text key="detail" role="caption" tone="secondary">
+											{reason.detail}
+										</Text>
+									))}
+							</Surface>
+						))}
+					</ul>
+				)}
+				{stuckRows.length > LIST_LIMIT && (
+					<Text tone="secondary" role="caption">
+						Showing the {LIST_LIMIT} stuck longest of {stuckRows.length}.
+					</Text>
+				)}
+			</section>
+
+			<section aria-labelledby="dash-landed" className="grid gap-2">
+				<SectionTitle id="dash-landed">Landed, not yet checked</SectionTitle>
+				{landedRows.length === 0 ? (
+					<Text tone="secondary">Nothing is waiting for a check.</Text>
+				) : (
+					<ul className="grid gap-1">
+						{landedRows.slice(0, LIST_LIMIT).map(({ attempt, workItem }) => (
+							<li key={attempt.id} className="flex flex-wrap gap-2">
+								<WorkLink id={workItem.id} title={workItem.title} />
+								<Text role="caption" tone="secondary">
+									landed{" "}
+									{ageLabel(attempt.finishedAt ?? attempt.startedAt, now)} ago
+								</Text>
+							</li>
+						))}
+					</ul>
+				)}
+			</section>
+
+			<section aria-labelledby="dash-estimate" className="grid gap-2">
+				<SectionTitle id="dash-estimate">Estimate and actual</SectionTitle>
+				<Text tone="secondary" role="caption">
+					The estimate is the median time of the last finished tries of the same
+					kind of Work here.
+				</Text>
+				{finished.length === 0 ? (
+					<Text tone="secondary">No finished tries to compare yet.</Text>
+				) : (
+					<table className="w-full text-left text-sm">
+						<thead>
+							<tr className="text-kumo-subtle">
+								<th className="py-1 font-normal">Work</th>
+								<th className="py-1 text-right font-normal">Estimate (min)</th>
+								<th className="py-1 text-right font-normal">Actual (min)</th>
+							</tr>
+						</thead>
+						<tbody>
+							{finished.slice(0, LIST_LIMIT).map(({ attempt, workItem }) => {
+								const actual = minutesBetween(
+									attempt.startedAt,
+									Date.parse(attempt.finishedAt!),
+								);
+								const estimate = typical.get(workItem.workKind) ?? actual;
+								return (
+									<tr key={attempt.id} className="border-t border-kumo-line">
+										<td className="py-1 pr-2">
+											<WorkLink id={workItem.id} title={workItem.title} />
+										</td>
+										<td className="py-1 text-right">{estimate}</td>
+										<td
+											className={`py-1 text-right ${
+												actual > estimate * 2 ? "text-kumo-warning" : ""
+											}`}
+										>
+											{actual}
+										</td>
+									</tr>
+								);
+							})}
+						</tbody>
+					</table>
+				)}
+			</section>
+		</div>
+	);
+}
+
+function Tile({
+	label,
+	value,
+	tone,
+}: {
+	label: string;
+	value: number;
+	tone?: "warning";
+}) {
+	return (
+		<Surface className="grid gap-1 p-3">
+			<Text role="caption" tone="secondary">
+				{label}
+			</Text>
+			<Text
+				role="metric"
+				className={tone && value > 0 ? "text-kumo-warning" : undefined}
+			>
+				{value}
+			</Text>
+		</Surface>
+	);
+}
+
+function WorkLink({ id, title }: { id: string; title: string }) {
+	return (
+		<Link variant="record" href={`/work/items/${id}`} className="min-w-0">
+			<span className="line-clamp-2 break-words">{title}</span>
+		</Link>
+	);
+}
+
+function latestPerItem<
+	T extends { attempt: { attemptNumber: number }; workItem: { id: string } },
+>(rows: T[]): T[] {
+	const latest = new Map<string, T>();
+	for (const row of rows) {
+		const seen = latest.get(row.workItem.id);
+		if (!seen || seen.attempt.attemptNumber < row.attempt.attemptNumber)
+			latest.set(row.workItem.id, row);
+	}
+	return [...latest.values()];
+}
+
+/** The model a runner reported for the try, then the one it was routed to. */
+export function attemptModel(metadata: Record<string, unknown>): string | null {
+	const telemetry = record(metadata.runnerTelemetry);
+	const routing = record(metadata.routing);
+	const model = [
+		telemetry.model,
+		routing.model,
+		routing.configuredModel,
+		metadata.model,
+	].find((value) => typeof value === "string" && value.trim());
+	const provider = [telemetry.provider, routing.provider].find(
+		(value) => typeof value === "string" && value.trim(),
+	);
+	if (typeof model !== "string") return null;
+	return typeof provider === "string" ? `${provider} / ${model}` : model;
+}
+
+function record(value: unknown): Record<string, unknown> {
+	return value && typeof value === "object" && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: {};
+}
+
+function minutesBetween(startIso: string, end: number) {
+	return Math.max(0, Math.round((end - Date.parse(startIso)) / 60_000));
+}
+
+function median(values: number[]) {
+	const sorted = [...values].sort((a, b) => a - b);
+	const middle = Math.floor(sorted.length / 2);
+	return sorted.length % 2
+		? sorted[middle]!
+		: Math.round((sorted[middle - 1]! + sorted[middle]!) / 2);
+}
+
+function ageLabel(iso: string, now: number) {
+	const minutes = Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000));
+	if (minutes < 60) return `${minutes} min`;
+	const hours = Math.floor(minutes / 60);
+	if (hours < 48) return `${hours} h`;
+	return `${Math.floor(hours / 24)} days`;
+}
+
+/** Compares closed share with elapsed share of the time to the target date. */
+export function paceLabel(
+	openedAt: string,
+	target: string,
+	percentDone: number,
+	now: number,
+): { label: string; variant: BadgeVariant } {
+	const start = Date.parse(openedAt);
+	const end = Date.parse(target);
+	if (now > end)
+		return percentDone >= 100
+			? { label: "Done", variant: "success" }
+			: { label: "Past target", variant: "error" };
+	const elapsed =
+		end > start ? Math.round(((now - start) / (end - start)) * 100) : 100;
+	return percentDone + 10 >= elapsed
+		? { label: "On track", variant: "success" }
+		: { label: "Behind", variant: "warning" };
+}
+
+function reasonVariant(label: string): BadgeVariant {
+	if (label === "Waiting on a person" || label === "Waiting for approval")
+		return "info";
+	if (label === "Deferred") return "secondary";
+	return "warning";
+}

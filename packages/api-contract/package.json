@@ -188,6 +188,7 @@
 		"./schemas/os-session-apps": "./src/schemas/os-session-apps.ts",
 		"./schemas/os-browser-sign-in": "./src/schemas/os-browser-sign-in.ts",
 		"./schemas/os-system-map": "./src/schemas/os-system-map.ts",
+		"./schemas/os-work-dashboard": "./src/schemas/os-work-dashboard.ts",
 		"./schemas/os-work-map": "./src/schemas/os-work-map.ts",
 		"./schemas/work-map": "./src/schemas/work-map.ts",
 		"./schemas/tedi-memory": "./src/schemas/tedi-memory.ts",
