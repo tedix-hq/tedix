@@ -144,6 +144,7 @@ interface DarwinSymbols {
 		newlen: bigint,
 	): number;
 	__error(): number;
+	mach_timebase_info(info: number): number;
 }
 
 let darwinSymbols: DarwinSymbols | null | undefined;
@@ -179,6 +180,7 @@ function darwinLib(): DarwinSymbols | undefined {
 					returns: FFIType.i32,
 				},
 				__error: { args: [], returns: FFIType.ptr },
+				mach_timebase_info: { args: [FFIType.ptr], returns: FFIType.i32 },
 			}).symbols as unknown as DarwinSymbols;
 		} catch {
 			darwinSymbols = null;
@@ -333,9 +335,22 @@ export function kernelProcessTable(): KernelProcessRow[] | undefined {
 	if (process.platform === "darwin") return darwinTable();
 }
 
-/** Sample CPU time in the turn's process group and descendant tree. */
-export function turnProcessBusy(pid: () => number | undefined) {
+const BUSY_WINDOW_MS = 10_000;
+/** 1% of one core over the window. An idle Bun helper spends about 0.01%. */
+const BUSY_CPU_NS = BUSY_WINDOW_MS * 1_000_000 * 0.01;
+
+/**
+ * Whether the turn's helpers (its process group and descendants, not the
+ * agent process itself) are working: a helper started since the last sample,
+ * or the helpers together spent at least 1% of a core over the last 10 s.
+ * Mere existence of an idle shell, MCP server or pipe watcher is not work.
+ */
+export function turnProcessBusy(
+	pid: () => number | undefined,
+	now: () => number = Date.now,
+) {
 	let previous = new Map<number, number>();
+	let recent: { at: number; cpu: number }[] = [];
 	return () => {
 		const root = pid();
 		const table =
@@ -355,7 +370,8 @@ export function turnProcessBusy(pid: () => number | undefined) {
 			for (const child of children.get(member) ?? []) members.add(child);
 
 		const current = new Map<number, number>();
-		let busy = false;
+		let started = false;
+		let spent = 0;
 		let unknown = false;
 		members.delete(root);
 		for (const member of members) {
@@ -367,22 +383,40 @@ export function turnProcessBusy(pid: () => number | undefined) {
 			}
 			current.set(member, activity);
 			const prior = previous.get(member);
-			// A new process counts as activity. Sleeping helpers keep the same
-			// CPU counter across samples.
-			if (prior === undefined || activity !== prior) busy = true;
+			if (prior === undefined) started = true;
+			else spent += Math.max(0, activity - prior);
 		}
 		previous = current;
-		return busy || (unknown ? undefined : false);
+		const at = now();
+		recent = recent.filter((sample) => at - sample.at < BUSY_WINDOW_MS);
+		recent.push({ at, cpu: spent });
+		const windowCpu = recent.reduce((sum, sample) => sum + sample.cpu, 0);
+		return started || windowCpu >= BUSY_CPU_NS || (unknown ? undefined : false);
 	};
 }
 
+let darwinNsPerTick: number | undefined;
+/** proc_taskinfo times are Mach ticks; on Apple silicon a tick is not 1 ns. */
+function darwinTickNs() {
+	if (darwinNsPerTick === undefined) {
+		const info = new Uint32Array(2);
+		darwinNsPerTick =
+			darwinLib()?.mach_timebase_info(ptr(info)) === 0 && info[1]
+				? info[0]! / info[1]!
+				: 1;
+	}
+	return darwinNsPerTick;
+}
+
+/** Cumulative user+system CPU time in nanoseconds. */
 function processCpuTime(pid: number): number | "exited" | undefined {
 	if (process.platform === "linux") {
 		try {
 			const fields = linuxStatFields(pid)?.fields;
 			if (fields?.[0] === "Z") return "exited";
 			const ticks = Number(fields?.[11]) + Number(fields?.[12]);
-			if (Number.isFinite(ticks)) return ticks;
+			// USER_HZ is 100 on every supported Linux ABI.
+			if (Number.isFinite(ticks)) return ticks * 10_000_000;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "ENOENT") return "exited";
 		}
@@ -392,7 +426,10 @@ function processCpuTime(pid: number): number | "exited" | undefined {
 		const row = darwinPidInfo(pid, PROC_PIDTASKINFO, 96);
 		if (row && row.n >= 32) {
 			const view = new DataView(row.buf.buffer);
-			return Number(view.getBigUint64(16, true) + view.getBigUint64(24, true));
+			return (
+				Number(view.getBigUint64(16, true) + view.getBigUint64(24, true)) *
+				darwinTickNs()
+			);
 		}
 	}
 }

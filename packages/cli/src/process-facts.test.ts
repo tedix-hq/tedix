@@ -65,7 +65,7 @@ describe.skipIf(!supported)("kernel process facts", () => {
 				"-e",
 				`process.stdin.once("data", () => {
 					console.log("working");
-					const deadline = Date.now() + 400;
+					const deadline = Date.now() + 800;
 					while (Date.now() < deadline) {}
 					process.exit(0);
 				});
@@ -78,12 +78,16 @@ describe.skipIf(!supported)("kernel process facts", () => {
 		try {
 			await once(child.stdout, "data");
 			expect(busy()).toBe(true);
-			await Bun.sleep(50);
-			expect(busy()).toBe(false);
+			// An idle Bun runtime still wakes up and spends a little CPU each
+			// second; that must not count as work.
+			for (let sample = 0; sample < 3; sample++) {
+				await Bun.sleep(1100);
+				expect(busy()).toBe(false);
+			}
 			const working = once(child.stdout, "data");
 			child.stdin.write("go");
 			await working;
-			await Bun.sleep(60);
+			await Bun.sleep(300);
 			expect(busy()).toBe(true);
 		} finally {
 			try {
