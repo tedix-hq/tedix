@@ -21,6 +21,11 @@ function context() {
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
+					approvalPolicy: {
+						organizationId: "example-org",
+						revision: 0,
+						rules: [],
+					},
 					autonomy: { version: 1, maxRisk: "medium" },
 				})),
 			},

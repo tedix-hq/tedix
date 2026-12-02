@@ -21,6 +21,7 @@ function context(autonomy = true) {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
 					requireExplicitApprovalPolicy: false,
+					approvalPolicy: { organizationId: "org", revision: 0, rules: [] },
 					...(autonomy ? { autonomy: { version: 1, maxRisk: "medium" } } : {}),
 				})),
 				resolveToolApprovalGrant: vi.fn(async () => ({

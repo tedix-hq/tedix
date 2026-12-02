@@ -20,6 +20,7 @@ function context(options: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
 					requireExplicitApprovalPolicy: false,
+					approvalPolicy: { organizationId: "org-1", revision: 0, rules: [] },
 					autonomy: {
 						version: 1,
 						maxRisk: "medium",
@@ -95,7 +96,10 @@ describe("owner-declared safe action types", () => {
 		const machine = (optedIn: string[]) => {
 			const ctx = context({ optedIn });
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy = vi.fn(
-				async () => ({ requireExplicitApprovalPolicy: false }),
+				async () => ({
+					requireExplicitApprovalPolicy: false,
+					approvalPolicy: { organizationId: "org-1", revision: 0, rules: [] },
+				}),
 			);
 			return {
 				...ctx,

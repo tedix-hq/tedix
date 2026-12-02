@@ -20,6 +20,11 @@ function context(authType = "external_agent") {
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
+					approvalPolicy: {
+						organizationId: "example-org",
+						revision: 0,
+						rules: [],
+					},
 					autonomy: { version: 1, maxRisk: "medium" },
 				})),
 				resolveToolApprovalGrant: vi.fn(async () => ({
@@ -121,6 +126,11 @@ describe("authorized bounded writes", () => {
 			apiClient: {
 				mcpGovernance: {
 					resolveAgentTransportPolicy: vi.fn(async () => ({
+						approvalPolicy: {
+							organizationId: "example-org",
+							revision: 0,
+							rules: [],
+						},
 						autonomy: { version: 1, maxRisk: "high" },
 					})),
 					resolveToolApprovalGrant: vi.fn(async () => ({

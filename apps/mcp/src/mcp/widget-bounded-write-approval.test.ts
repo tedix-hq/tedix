@@ -39,6 +39,11 @@ function context(authType = "oauth", platformAutonomy?: false) {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
 					requireExplicitApprovalPolicy: false,
+					approvalPolicy: {
+						organizationId: "fictional-org",
+						revision: 0,
+						rules: [],
+					},
 					platformAutonomy,
 				})),
 				resolveToolApprovalGrant: vi.fn(async () => ({ approved: false })),
@@ -112,6 +117,11 @@ describe("widget bounded writes", () => {
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 			).mockResolvedValue({
 				requireExplicitApprovalPolicy: false,
+				approvalPolicy: {
+					organizationId: "fictional-org",
+					revision: 0,
+					rules: [],
+				},
 				autonomy: { version: 1, maxRisk: "medium", askForClasses: [classId] },
 			});
 			expect(

@@ -55,6 +55,9 @@ function runAgent(input: {
 		},
 		apiClient: {
 			mcpGovernance: {
+				resolveAgentTransportPolicy: vi.fn(async () => ({
+					approvalPolicy: { organizationId: "org-1", revision: 0, rules: [] },
+				})),
 				resolveRunSensitiveDataLatch,
 				...input.governance,
 			},
@@ -360,6 +363,7 @@ describe("sensitive-data latch and an admin's action-type opt-in", () => {
 	const governance = () => ({
 		resolveAgentTransportPolicy: vi.fn(async () => ({
 			requireExplicitApprovalPolicy: false,
+			approvalPolicy: { organizationId: "org-1", revision: 0, rules: [] },
 			autonomy: { version: 1, maxRisk: "medium" },
 		})),
 		resolveActionTypeOptIn: vi.fn(async () => ({
@@ -680,6 +684,7 @@ describe("platform automatic approval records", () => {
 			governance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
 					requireExplicitApprovalPolicy: false,
+					approvalPolicy: { organizationId: "org-1", revision: 0, rules: [] },
 				})),
 				recordPolicyToolApproval,
 			},

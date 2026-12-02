@@ -40,6 +40,12 @@ function tool(
 	};
 }
 
+const approvalPolicy = {
+	organizationId: "fictional-org",
+	revision: 0,
+	rules: [],
+};
+
 function context(authType: "oauth" | "external_agent", maxRisk = "medium") {
 	return {
 		server: { server: { elicitInput: vi.fn() } },
@@ -59,6 +65,7 @@ function context(authType: "oauth" | "external_agent", maxRisk = "medium") {
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
+					approvalPolicy,
 					autonomy: { version: 1, maxRisk },
 				})),
 				resolveToolApprovalGrant: vi.fn(async () => ({ approved: false })),
@@ -73,6 +80,7 @@ function optOut(ctx: ServerContext, autonomy?: unknown) {
 		ctx.apiClient!.mcpGovernance!.resolveAgentTransportPolicy!,
 	).mockResolvedValue({
 		requireExplicitApprovalPolicy: false,
+		approvalPolicy,
 		...(autonomy ? { autonomy } : {}),
 		platformAutonomy: false,
 	} as never);
@@ -226,6 +234,7 @@ it.each([undefined, { version: 1, maxRisk: "medium" }] as const)(
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 			).mockResolvedValue({
 				requireExplicitApprovalPolicy: false,
+				approvalPolicy,
 				autonomy,
 			});
 			const resolve = vi.fn(async () => ({ approved: true }));
@@ -291,7 +300,10 @@ it("never extends the platform default to an external agent", async () => {
 		const ctx = context("external_agent");
 		vi.mocked(
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-		).mockResolvedValue({ requireExplicitApprovalPolicy: false });
+		).mockResolvedValue({
+			requireExplicitApprovalPolicy: false,
+			approvalPolicy,
+		});
 		if (optedOut) optOut(ctx);
 		Object.assign(ctx.apiClient.mcpGovernance, {
 			resolveAgentLifecycleAuthorization: vi.fn(async () => ({
@@ -313,7 +325,10 @@ it("keeps unowned writes and explicit or human-reserved gates closed without aut
 	const ctx = context("external_agent");
 	vi.mocked(
 		ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-	).mockResolvedValue({ requireExplicitApprovalPolicy: false });
+	).mockResolvedValue({
+		requireExplicitApprovalPolicy: false,
+		approvalPolicy,
+	});
 	const resolve = vi.fn(async () => ({ approved: false }));
 	Object.assign(ctx.apiClient.mcpGovernance, {
 		resolveAgentLifecycleAuthorization: resolve,
@@ -379,7 +394,10 @@ it.each(["add_member", "assign_role", "invite_member"])(
 		const ctx = context("external_agent");
 		vi.mocked(
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-		).mockResolvedValue({ requireExplicitApprovalPolicy: false });
+		).mockResolvedValue({
+			requireExplicitApprovalPolicy: false,
+			approvalPolicy,
+		});
 		const resolve = vi.fn(async () => ({ approved: true }));
 		Object.assign(ctx.apiClient.mcpGovernance, {
 			resolveAgentLifecycleAuthorization: resolve,

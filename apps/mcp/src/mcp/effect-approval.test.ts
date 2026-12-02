@@ -19,6 +19,11 @@ const extra = {
 		},
 	},
 };
+const approvalPolicy = (organizationId = "org-1") => ({
+	organizationId,
+	revision: 0,
+	rules: [],
+});
 function context() {
 	return {
 		server: { server: { elicitInput: vi.fn() } },
@@ -28,6 +33,7 @@ function context() {
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: vi.fn(async () => ({
+					approvalPolicy: approvalPolicy(),
 					autonomy: { version: 1, maxRisk: "medium" },
 				})),
 				requestOwnerToolApproval: vi.fn(async () => ({
@@ -66,7 +72,10 @@ describe("effect-based gateway approval", () => {
 		ctx.app!.organizationId = "org-2";
 		vi.mocked(
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-		).mockResolvedValue({ requireExplicitApprovalPolicy: false });
+		).mockResolvedValue({
+			requireExplicitApprovalPolicy: false,
+			approvalPolicy: approvalPolicy("org-2"),
+		});
 		const enrollment = tool({
 			transport: "rpc",
 			endpoint: "externalAgentIdentity/createPrincipal",
@@ -189,7 +198,10 @@ describe("effect-based gateway approval", () => {
 			const ctx = context();
 			vi.mocked(
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-			).mockResolvedValue({ requireExplicitApprovalPolicy: false });
+			).mockResolvedValue({
+				requireExplicitApprovalPolicy: false,
+				approvalPolicy: approvalPolicy(),
+			});
 			expect(
 				await requireDestructiveToolApproval(ctx, target, target.annotations, {
 					args,
@@ -419,6 +431,7 @@ describe("effect-based gateway approval", () => {
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 			).mockResolvedValue({
 				requireExplicitApprovalPolicy: false,
+				approvalPolicy: approvalPolicy(),
 				platformAutonomy: false,
 			});
 			expect(
@@ -444,7 +457,10 @@ describe("effect-based gateway approval", () => {
 			});
 			vi.mocked(
 				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-			).mockResolvedValue({ requireExplicitApprovalPolicy: false });
+			).mockResolvedValue({
+				requireExplicitApprovalPolicy: false,
+				approvalPolicy: approvalPolicy(),
+			});
 			expect(
 				(
 					await requireDestructiveToolApproval(ctx, skill, skill.annotations, {
@@ -463,7 +479,10 @@ describe("effect-based gateway approval", () => {
 				Object.assign(ctx, { callerIdentity });
 				vi.mocked(
 					ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-				).mockResolvedValue({ requireExplicitApprovalPolicy: false });
+				).mockResolvedValue({
+					requireExplicitApprovalPolicy: false,
+					approvalPolicy: approvalPolicy(),
+				});
 				const record = vi.fn(async () => ({
 					approvalRequestId: "approval-run",
 				}));

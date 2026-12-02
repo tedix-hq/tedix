@@ -391,7 +391,18 @@ function makeServerCtx(
 			},
 		},
 		appCapabilities: {},
-		apiClient: { audit: createGatewayLedgerApi() },
+		apiClient: {
+			audit: createGatewayLedgerApi(),
+			mcpGovernance: {
+				resolveAgentTransportPolicy: vi.fn(async () => ({
+					approvalPolicy: {
+						organizationId: "org-uuid",
+						revision: 0,
+						rules: [],
+					},
+				})),
+			},
+		},
 		toolHandler: {},
 		callerIdentity: {
 			userId: "user-uuid",
