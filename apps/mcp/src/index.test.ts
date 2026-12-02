@@ -2,6 +2,10 @@ import {
 	AppToolSchema,
 	McpConfigSchema,
 } from "@tedix/api-contract/schemas/app";
+import {
+	bindModernMcpRequest,
+	MCP_TASKS_EXTENSION,
+} from "@tedix/mcp-shared/protocol";
 import { createGatewayLedgerApi } from "../test/gateway-ledger";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { mountMcp } from "@tedix/mcp-shared/transport";
@@ -283,6 +287,90 @@ function createEnv(overrides: Record<string, unknown> = {}) {
 		...overrides,
 	} as unknown as CloudflareEnv;
 }
+
+it("polls a workflow's exact tedi task without loading the gateway catalog", async () => {
+	const taskId = "tedi:fixture-tedi:run-1";
+	const gateway: ResolvedApp = {
+		app: {
+			id: "fixture-gateway",
+			slug: "fixture-unified",
+			name: "Fixture gateway",
+			domain: null,
+			organizationId: "fixture-org",
+		},
+		metadata: {
+			mcpConfig: McpConfigSchema.parse({
+				codeMode: true,
+				aggregateApps: [{ slug: "fixture-app" }],
+			}),
+		},
+		tools: [],
+	};
+	const context = vi.spyOn(
+		await import("./mcp/server-factory"),
+		"getAppContext",
+	);
+	const fetch = vi.fn(async (request: Request) => {
+		expect(request.url).toContain("cognitiveRuntime/listEvents");
+		expect(request.headers.get("X-Tedix-Org-Id")).toBe("fixture-org");
+		expect(request.headers.get("X-Tedix-Tedi-Scopes")).toBe("tedis:read");
+		expect(await request.json()).toMatchObject({
+			json: { tediId: "fixture-tedi", runId: "run-1" },
+		});
+		return Response.json({
+			json: {
+				events: [
+					{
+						kind: "run.completed",
+						runId: "run-1",
+						createdAt: "2026-12-01T00:00:00Z",
+					},
+				],
+			},
+		});
+	});
+	try {
+		const poll = bindModernMcpRequest(
+			"tasks/get",
+			{ taskId },
+			{
+				clientName: "tedix-skill-runtime",
+				clientCapabilities: { extensions: { [MCP_TASKS_EXTENSION]: {} } },
+			},
+		);
+		const response = await handleMcpRequest(
+			new Request("https://fixture-unified.mcp.tedix.dev/mcp", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Accept: "application/json, text/event-stream",
+					...poll.headers,
+					"X-Tedix-Auth-Type": "service",
+					"X-Tedix-Auth-Org-Id": "fixture-org",
+					"X-Tedix-Auth-Tedi-Id": "fixture-tedi",
+					"X-Tedix-Skill-Run-Id": "fixture-skill-run",
+					"X-Tedix-Workflow-Tedi-Task-Id": taskId,
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "tasks/get",
+					params: poll.params,
+				}),
+			}),
+			gateway,
+			createEnv({ API_SERVICE: { fetch } }),
+			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+		);
+		expect(await response.json()).toMatchObject({
+			result: { taskId, status: "completed" },
+		});
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(context).not.toHaveBeenCalled();
+	} finally {
+		context.mockRestore();
+	}
+});
 
 it("refuses failed machine hydration before human grant checks or tool dispatch", async () => {
 	resolveGateway.mockResolvedValue({

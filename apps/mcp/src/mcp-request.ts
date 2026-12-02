@@ -407,6 +407,57 @@ export async function handleMcpRequest(
 		},
 	);
 	if (compactResponse) return compactResponse;
+	const allowedOrigins = getAllowedMcpOrigins(request, env, resolvedApp);
+	const responseOrigin =
+		normalizeOrigin(request.headers.get("Origin") ?? "") ??
+		allowedOrigins[0] ??
+		new URL(request.url).origin;
+	const delegatedTediTaskId =
+		callerIdentity?.authType === "service" && callerIdentity.skillRunId
+			? (request.headers.get("X-Tedix-Workflow-Tedi-Task-Id") ?? undefined)
+			: undefined;
+	const workflowTaskBody = delegatedTediTaskId
+		? await readJsonRpcBody(request)
+		: null;
+	// A trusted workflow polling its exact tedi task needs only the canonical
+	// run projection. Upstream task lookups still need their owning tool row.
+	if (
+		delegatedTediTaskId &&
+		callerIdentity?.tediId &&
+		homeTaskOrgId &&
+		workflowTaskBody?.method === "tasks/get" &&
+		isRecord(workflowTaskBody.params) &&
+		workflowTaskBody.params.taskId === delegatedTediTaskId &&
+		exposeHomeSurface
+	) {
+		const response = await mountMcp(
+			createMcpServer(resolvedMcpServerInfo(resolvedApp)),
+			request,
+			{
+				route: "/mcp",
+				cors: { origin: responseOrigin },
+				taskHandlers: buildAggregateTaskHandlers({
+					env,
+					organizationId: homeTaskOrgId,
+					callerIdentity,
+					delegatedTediTaskId,
+				}),
+			},
+		);
+		const headers = new Headers(response.headers);
+		headers.set(
+			"X-Tedix-Trace-Id",
+			resolveInboundTraceId(
+				request.headers,
+				extractMcpTraceMeta(workflowTaskBody),
+			),
+		);
+		return new Response(response.body, {
+			status: response.status,
+			statusText: response.statusText,
+			headers,
+		});
+	}
 	// Use let — tool merging below builds a per-request copy without mutating the cache.
 	let cachedData = await getAppContext(
 		resolvedApp.app.id,
@@ -970,13 +1021,6 @@ export async function handleMcpRequest(
 			tedixSkillDirectoryReadHandler?: McpDirectoryReadHandler;
 		}
 	).tedixSkillDirectoryReadHandler;
-	const allowedOrigins = getAllowedMcpOrigins(request, env, resolvedApp);
-	const responseOrigin =
-		normalizeOrigin(
-			request.headers.get("Origin") ?? request.headers.get("origin") ?? "",
-		) ??
-		allowedOrigins[0] ??
-		new URL(request.url).origin;
 	const taskHandlers =
 		multiOrgResource && connectTaskOrganizations?.length && callerIdentity
 			? buildSelectedOrganizationTaskHandlers(
@@ -1032,12 +1076,7 @@ export async function handleMcpRequest(
 						bearerToken,
 						connectionLabel,
 						tools: cachedData.tools,
-						delegatedTediTaskId:
-							callerIdentity?.authType === "service" &&
-							callerIdentity.skillRunId
-								? (request.headers.get("X-Tedix-Workflow-Tedi-Task-Id") ??
-									undefined)
-								: undefined,
+						delegatedTediTaskId,
 					})
 				: undefined;
 	// 2026-07-28 completion/complete: serve argument autocompletion for
