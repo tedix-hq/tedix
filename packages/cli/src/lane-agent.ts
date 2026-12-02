@@ -4,6 +4,7 @@ import type { AgentSessionSnapshot } from "./agent-adapter";
 import { AgentRuntime, type StallCallbacks } from "./agent-runtime";
 import { claudeAdapter } from "./claude-agent-adapter";
 import { codexAdapter } from "./codex-agent-adapter";
+import { agentTraits } from "./agent-traits";
 import type { CodexProviderRequest } from "./codex-lane-thread";
 import { cursorAdapter } from "./cursor-agent-adapter";
 import { cursorCommand } from "./cursor-config";
@@ -69,7 +70,7 @@ export async function prepareLaneAgent(
 		},
 		onSpawn: (pid: number) => hooks?.onSpawn(pid),
 	};
-	const structuredResult = executor === "codex";
+	const structuredResult = agentTraits(executor).schemaResult;
 	const turnProcess = {
 		...common,
 		turnEnv: () => hooks?.env,

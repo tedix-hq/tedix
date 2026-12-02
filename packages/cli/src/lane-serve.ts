@@ -10869,7 +10869,7 @@ ${message.body}`,
 			} else if (exit === 0 && receipt.outcome === "succeeded") {
 				failureStep = "result_validation";
 				let result: LaneResult | undefined;
-				if (executor === "codex") {
+				if (agentTraits(executor).schemaResult) {
 					if (!existsSync(last))
 						throw new Error(
 							"Codex lane result file is missing; no structured result was written",

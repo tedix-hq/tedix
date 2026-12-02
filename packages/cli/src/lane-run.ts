@@ -281,7 +281,7 @@ async function runLaneProcessWithReporter(
 				: (options.get("--input") ?? "{}"),
 		);
 		const path = options.get("--lane-transcript");
-		if (path && ["codex", "claude-code"].includes(input.harness)) {
+		if (path && agentTraits(input.harness).transcripts) {
 			try {
 				const { parseLaneTranscript } = await import("./lane-telemetry");
 				const parsed = await parseLaneTranscript(path, input.harness);
@@ -470,12 +470,10 @@ async function runLaneProcessWithReporter(
 	const limits = laneLimitsSchema.parse(deps.limits ?? {});
 	if (
 		(limits.maxTurns || limits.maxCostUsd) &&
-		!["codex", "claude-code", "opencode", "antigravity", "cursor"].includes(
-			executor!,
-		)
+		!agentTraits(executor!).usageLimits
 	)
 		throw new Error(
-			`Turn and cost limits require native Codex, Claude Code, OpenCode, Antigravity or Cursor usage; ${executor} supports timeoutSec`,
+			`Turn and cost limits require an agent with native usage; ${executor} supports timeoutSec`,
 		);
 	const limitState = deps.limitState ?? {
 		startedAt: Date.now(),
@@ -497,8 +495,11 @@ async function runLaneProcessWithReporter(
 				)
 			: undefined;
 	const binary = laneAgentExecutable(executor);
-	// OpenCode and Cursor always run behind their adapter; `--` may name only the executable.
-	const adapterOnly = opencode || cursor;
+	// Only native agents reach the stream readers and notification hooks below.
+	const nativeName = executor as Parameters<typeof laneAgentSteps>[0] &
+		Parameters<typeof recordExecutorUsageSignal>[0];
+	// A native agent always runs behind its adapter; `--` may name only the executable.
+	const adapterOnly = Boolean(binary);
 	if (adapterOnly && command.length > 1)
 		throw new Error(`The ${executor} lane takes only an executable after --`);
 	const standaloneAgent =
@@ -506,7 +507,7 @@ async function runLaneProcessWithReporter(
 		options.has("--brief") &&
 		binary &&
 		!deps.nativeAgent &&
-		(adapterOnly || (!command.length && !deps.admitted))
+		adapterOnly
 			? await prepareLaneAgent(
 					executor,
 					deps.cwd ?? process.cwd(),
@@ -836,16 +837,7 @@ async function runLaneProcessWithReporter(
 		};
 		deps.onNativeActivity?.(activity);
 	};
-	const codexJson =
-		executor === "codex" &&
-		basename(command[0] ?? "") === "codex" &&
-		command[1] === "exec";
-	if (codexJson && !command.includes("--json")) command.splice(2, 0, "--json");
-	const claudeJson =
-		(executor === "claude-code" && !!nativeAgent) ||
-		(executor === "claude-code" &&
-			basename(command[0] ?? "") === "claude" &&
-			command[command.indexOf("--output-format") + 1] === "stream-json");
+	const claudeJson = !!nativeAgent && agentTraits(executor!).claudeStream;
 	const renewLaneAgent = async () => {
 		try {
 			if (deps.configured) await deps.configured.renewCredential();
@@ -967,12 +959,7 @@ async function runLaneProcessWithReporter(
 					stdio: [
 						"pipe",
 						stdout?.fd ??
-							(codexJson ||
-							claudeJson ||
-							antigravity ||
-							devin ||
-							tedi ||
-							configured
+							(claudeJson || antigravity || devin || tedi || configured
 								? "pipe"
 								: "inherit"),
 						stderr?.fd ?? "pipe",
@@ -1021,13 +1008,9 @@ async function runLaneProcessWithReporter(
 						if (parsed.success) claudeResultUsage = parsed.data;
 					}
 					if (claudeJson && event?.rate_limit_info)
-						recordExecutorUsageSignal(
-							"claude-code",
-							event.rate_limit_info,
-							env,
-						);
+						recordExecutorUsageSignal(nativeName, event.rate_limit_info, env);
 					if (
-						(codexJson || claudeJson || opencode || cursor) &&
+						(claudeJson || opencode || cursor) &&
 						typeof event?.type === "string"
 					) {
 						stall.progress();
@@ -1060,25 +1043,10 @@ async function runLaneProcessWithReporter(
 						if (event.subtype === "task_notification")
 							stall.setOpen(`subagent:${event.task_id}`, false);
 					}
-					if (
-						(claudeJson && event.type === "result") ||
-						(codexJson &&
-							["turn.completed", "turn.failed"].includes(event.type))
-					)
-						stall.close();
-					if (
-						codexJson &&
-						(event.type === "item.started" ||
-							event.type === "item.completed") &&
-						typeof event.item?.id === "string"
-					)
-						stall.setOpen(
-							`item:${event.item.id}`,
-							event.type === "item.started",
-						);
+					if (claudeJson && event.type === "result") stall.close();
 					if (
 						deps.onAgentStep &&
-						(codexJson || claudeJson || opencode || antigravity || cursor)
+						(claudeJson || opencode || antigravity || cursor)
 					)
 						try {
 							let emitStep = true;
@@ -1115,15 +1083,13 @@ async function runLaneProcessWithReporter(
 							}
 							if (emitStep) {
 								for (const step of laneAgentSteps(
-									codexJson
-										? "codex"
-										: claudeJson
-											? "claude-code"
-											: opencode
-												? "opencode"
-												: antigravity
-													? "antigravity"
-													: "cursor",
+									claudeJson
+										? nativeName
+										: opencode
+											? "opencode"
+											: antigravity
+												? "antigravity"
+												: "cursor",
 									event,
 								))
 									deps.onAgentStep(step);
@@ -1293,10 +1259,11 @@ async function runLaneProcessWithReporter(
 						}
 					}
 					if (
-						(codexJson && event.type === "thread.started") ||
-						(claudeJson && event.type === "system" && event.subtype === "init")
+						claudeJson &&
+						event.type === "system" &&
+						event.subtype === "init"
 					) {
-						nativeId = codexJson ? event.thread_id : event.session_id;
+						nativeId = event.session_id;
 						if (deps.sessionKey && nativeId !== deps.sessionKey) {
 							identityMismatch = true;
 							child?.kill("SIGTERM");
@@ -1488,7 +1455,7 @@ async function runLaneProcessWithReporter(
 						onNotification: (method, params) => {
 							deps.onAgentEvent?.(Date.now());
 							if (method === "account/rateLimits/updated")
-								recordExecutorUsageSignal("codex", params, env);
+								recordExecutorUsageSignal(nativeName, params, env);
 							if (method === "thread/tokenUsage/updated") {
 								const tokenUsage = params.tokenUsage as
 									| {
@@ -1529,7 +1496,7 @@ async function runLaneProcessWithReporter(
 									codexStreamUsage = usage.data;
 								}
 							}
-							for (const step of laneAgentSteps("codex", {
+							for (const step of laneAgentSteps(nativeName, {
 								...params,
 								type: method,
 							}))
@@ -1719,7 +1686,7 @@ async function runLaneProcessWithReporter(
 				) &&
 				!devinDeclaredSuccess(telemetry.finalMessage)) ||
 			(deps.sessionKey &&
-				(codexJson || claudeJson || opencode) &&
+				(claudeJson || opencode) &&
 				nativeId !== deps.sessionKey)
 		)
 			exitCode = 1;

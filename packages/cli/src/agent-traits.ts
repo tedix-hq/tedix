@@ -19,12 +19,21 @@ export interface AgentTraits {
 	schemaResult: boolean;
 	/** Reads its own Work context; the runner passes no source checkout. */
 	ownsWorkspace: boolean;
+	/** Its transcript files can be read for telemetry and usage. */
+	transcripts: boolean;
+	/** Turn and cost limits are enforced from its native usage. */
+	usageLimits: boolean;
+	/** Its adapter forwards Claude Code stream-json lines to the runner. */
+	claudeStream: boolean;
 }
 
 const DEFAULTS: AgentTraits = {
 	followUps: true,
 	schemaResult: false,
 	ownsWorkspace: false,
+	transcripts: false,
+	usageLimits: false,
+	claudeStream: false,
 };
 
 const TRAITS: Record<string, Partial<AgentTraits>> = {
@@ -33,15 +42,21 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 2,
 		schemaResult: true,
+		transcripts: true,
+		usageLimits: true,
 	},
 	"claude-code": {
 		provider: "anthropic",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 1,
+		transcripts: true,
+		usageLimits: true,
+		claudeStream: true,
 	},
 	devin: { provider: "devin", followUps: false, ownsWorkspace: true },
-	antigravity: { provider: "google" },
-	cursor: { provider: "cursor" },
+	antigravity: { provider: "google", usageLimits: true },
+	cursor: { provider: "cursor", usageLimits: true },
+	opencode: { usageLimits: true },
 	tedi: { provider: "tedix", ownsWorkspace: true },
 };
 
