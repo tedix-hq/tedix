@@ -9957,7 +9957,7 @@ export const tediCallCosts = pgTable(
 	},
 	(t) => [
 		index("idx_call_costs_org").on(t["orgId"], t["snapshotAt"]),
-		index("idx_call_costs_created").on(t["createdAt"]),
+		index("idx_call_costs_created_id").on(t["createdAt"], t["id"]),
 		index("idx_call_costs_window").on(t["tediId"], t["snapshotAt"]),
 		index("idx_call_costs_model").on(t["tediId"], t["model"], t["snapshotAt"]),
 		index("idx_call_costs_run").on(t["runId"], t["snapshotAt"]),

@@ -2264,6 +2264,10 @@
 		{
 			"name": "20261202143206_platform_cost_window/migration.sql",
 			"sha256": "ee475b15731bc0af50dee06670beb7e75f05c58f7c8c6c8afe684f445a1d67a6"
+		},
+		{
+			"name": "20261202232943_call_cost_retention_seek/migration.sql",
+			"sha256": "19dfc29aff65b7fa2d93664d0bbc7a2df2ddd6be950802f3489235d251804cd7"
 		}
 	]
 }

@@ -207,27 +207,26 @@ export async function readCallCostRetentionSample(
 			eligibleIds.push(row.id);
 		}
 	}
-	const rows =
+	// Fetch settlement by primary key only. Ordering this lookup in SQL could
+	// make the planner walk the age index past rows outside the bounded page.
+	const pending =
 		eligibleIds.length > 0
 			? await readSettlementSample(
 					db,
 					and(anyIds(db, tediCallCosts.id, eligibleIds), pendingGatewayCall())!,
 				)
-					.orderBy(asc(tediCallCosts.createdAt), asc(tediCallCosts.id))
-					.limit(sampleLimit)
 			: [];
-	let stopIndex = page.length - 1;
-	if (rows.length >= sampleLimit) {
-		const lastSampleId = rows[sampleLimit - 1]!.id;
-		const matchedIndex = page.findIndex((row) => row.id === lastSampleId);
-		if (matchedIndex >= 0) {
-			stopIndex = matchedIndex;
-		}
+	const byId = new Map(pending.map((row) => [row.id, row]));
+	const rows: CallCostSettlementSampleRow[] = [];
+	let scannedRows = 0;
+	for (const candidate of page) {
+		scannedRows++;
+		const row = byId.get(candidate.id);
+		if (row) rows.push(row);
+		if (rows.length === sampleLimit) break;
 	}
-	const scannedRows = stopIndex + 1;
-	const moreInPage = stopIndex < page.length - 1;
-	const coverageComplete = !hasMore && !moreInPage;
-	const lastScanned = page[stopIndex]!;
+	const coverageComplete = !hasMore && scannedRows === page.length;
+	const lastScanned = page[scannedRows - 1]!;
 	return {
 		hasExpiredRows: true,
 		rows,

@@ -49,6 +49,7 @@ import { workEvidence } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl, tableDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { observeCallCostRetention } from "../jobs/call-cost-retention-receipt";
 import {
 	D1_ARCHIVE_PREFIX,
 	readD1RetentionArchiveReceipt,
@@ -1583,29 +1584,76 @@ describe("runD1Retention", () => {
 		expect(count()).toBe(0);
 	});
 
-	it("refuses the legacy call-cost retirement policy even with both destinations", async () => {
-		const { db, sqlite, count } = fixture(
+	it("finds and rechecks a pending call on a later tick while source retirement is guarded", async () => {
+		const { db, d1, sqlite, count, policy } = fixture(
 			"('tedi_call_costs','move_to_logs_db',90,5000,'2026-10-21')",
 		);
 		sqlite.exec(`INSERT INTO tedi_call_costs
 			(id,gateway_log_id,gateway_id,snapshot_at,model,created_at)
-			VALUES ('platform','platform','gateway','2024-01-01','model','2024-01-01')`);
+			WITH RECURSIVE numbers(n) AS (
+				VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 500
+			)
+			SELECT printf('platform-%03d',n),printf('log-%03d',n),'gateway',
+				'2024-01-01','model','2024-01-01' FROM numbers;
+			INSERT INTO tedi_call_costs
+			(id,org_id,billing_reservation_id,gateway_log_id,gateway_id,snapshot_at,model,created_at)
+			VALUES ('reserved','org','reservation','pending-log','gateway',
+				'2024-01-01','model','2024-01-01')`);
 		const logs = logsFixture();
 		const bucket = new MemoryBucket();
-		const result = await runD1Retention({
-			db,
-			logsDb: logs.db,
-			bucket: bucket as unknown as R2Bucket,
-			now: NOW,
-			pagePauseMs: 0,
-		});
-		expect(result.tables[0]).toMatchObject({
-			problem: "call_cost_source_retirement_disabled",
-			deletedRows: 0,
-		});
-		expect(count("tedi_call_costs")).toBe(1);
-		expect(logs.count("tedi_call_costs")).toBe(0);
-		expect(bucket.objects.size).toBe(0);
+		const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			for (let tick = 0; tick < 3; tick++) {
+				const now = new Date(NOW.getTime() + tick * 86_400_000);
+				const receipt = observeCallCostRetention(createDbClient(d1), {}, now);
+				const result = await runD1Retention({
+					db,
+					logsDb: logs.db,
+					bucket: bucket as unknown as R2Bucket,
+					now,
+					pagePauseMs: 0,
+					observeCallCostPolicy: receipt.before,
+				});
+				expect(result.tables[0]).toMatchObject({
+					problem: "call_cost_source_retirement_disabled",
+					deletedRows: 0,
+					scanAfter: null,
+				});
+				await receipt.after(result.tables[0]);
+				expect(JSON.parse(policy("tedi_call_costs").report)).toMatchObject({
+					scanAfter: null,
+					callCostObservationAfter:
+						tick === 1 ? null : { timestamp: "2024-01-01", id: "platform-500" },
+				});
+			}
+			const receipts = consoleLog.mock.calls.map(([line]) => JSON.parse(line));
+			expect(receipts.map(({ status }) => status)).toEqual([
+				"incomplete_scan",
+				"incomplete_scan",
+				"measured",
+				"measured",
+				"incomplete_scan",
+				"incomplete_scan",
+			]);
+			expect(receipts[2]).toMatchObject({
+				scannedRows: 1,
+				resumedFromCursor: true,
+				coverageComplete: false,
+			});
+			expect(receipts[2].rows).toHaveLength(1);
+			expect(receipts[3]).toMatchObject({
+				observationId: receipts[2].observationId,
+				runId: receipts[2].runId,
+				rows: [{ ...receipts[2].rows[0], state: "pending" }],
+			});
+			expect(count("tedi_call_costs")).toBe(501);
+			expect(logs.count("tedi_call_costs")).toBe(0);
+			expect(bucket.objects.size).toBe(0);
+		} finally {
+			consoleLog.mockRestore();
+			sqlite.close();
+			logs.sqlite.close();
+		}
 	});
 
 	it("moves finished cron runs and old request events, keeps running runs", async () => {

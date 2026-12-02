@@ -26,11 +26,23 @@ const tableName = "tedi_call_costs";
 function readScanAfterCursor(
 	policy: Policy,
 ): CallCostRetentionSampleCursor | null {
-	const previous = policy.lastReport?.scanAfter;
+	const report = policy.lastReport;
+	if (
+		report?.mode !== policy.mode ||
+		(report.keepDaysRow ?? report.keepDays ?? policy.keepDays) !==
+			policy.keepDays
+	) {
+		return null;
+	}
+	// Seed from an existing copy sweep on upgrade. Once the observer has
+	// written its own cursor, null means wrap and start at the oldest rows.
+	const previous =
+		report.callCostObservationAfter === undefined &&
+		policy.mode === "copy_to_logs_db"
+			? report.scanAfter
+			: report.callCostObservationAfter;
 	if (
 		previous &&
-		(policy.mode !== "copy_to_logs_db" ||
-			policy.lastReport?.mode === policy.mode) &&
 		typeof previous === "object" &&
 		!Array.isArray(previous) &&
 		typeof previous.timestamp === "string" &&
@@ -145,6 +157,12 @@ export function observeCallCostRetention(
 						identity,
 					})),
 				});
+				return sample.nextCursor
+					? {
+							timestamp: sample.nextCursor.createdAt,
+							id: sample.nextCursor.id,
+						}
+					: null;
 			} catch {
 				beforeStatus = "measurement_unavailable";
 				coverageComplete = null;

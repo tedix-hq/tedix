@@ -1,0 +1,88 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "230627e5-2dd2-459c-92ea-2b63714c5387",
+	"prevIds": ["dae98e5f-d7e9-4279-9c64-3a54a1991294"],
+	"footprints": [
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_call_costs",
+				"idx_call_costs_created"
+			],
+			"writes": [
+				"s|idx|public.idx_call_costs_created",
+				"n|idx|public.idx_call_costs_created",
+				"e|idx|public.idx_call_costs_created",
+				"n|rel|public.idx_call_costs_created"
+			],
+			"reads": [
+				"e|tbl|public.tedi_call_costs",
+				"n|sch|public",
+				"e|col|public.tedi_call_costs.created_at"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_call_costs",
+				"idx_call_costs_created_id"
+			],
+			"writes": [
+				"s|idx|public.idx_call_costs_created_id",
+				"n|idx|public.idx_call_costs_created_id",
+				"e|idx|public.idx_call_costs_created_id",
+				"n|rel|public.idx_call_costs_created_id"
+			],
+			"reads": [
+				"n|tbl|public.tedi_call_costs",
+				"n|sch|public",
+				"n|col|public.tedi_call_costs.created_at",
+				"n|col|public.tedi_call_costs.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_call_costs",
+				"name": "idx_call_costs_created_id",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_call_costs_created\"]"
+		}
+	]
+}

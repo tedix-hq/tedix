@@ -1029,7 +1029,7 @@ export async function runD1Retention(params: {
 	timeBudgetMs?: number;
 	observeCallCostPolicy?: (
 		policy: D1RetentionPolicyRow | undefined,
-	) => Promise<void>;
+	) => Promise<D1RetentionCursor | null | undefined>;
 	/** Wait after each moved page; default `D1_RETENTION_PAGE_PAUSE_MS`. */
 	pagePauseMs?: number;
 	onCopyReceipt?: (receipt: RetentionCopyReceipt) => void;
@@ -1037,9 +1037,10 @@ export async function runD1Retention(params: {
 	const pagePauseMs = params.pagePauseMs ?? D1_RETENTION_PAGE_PAUSE_MS;
 	let deadline = Date.now() + (params.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS);
 	const policies = await listActiveD1RetentionPolicies(params.db);
+	let observationAfter: D1RetentionCursor | null | undefined;
 	if (params.observeCallCostPolicy) {
 		const startedAt = Date.now();
-		await params.observeCallCostPolicy(
+		observationAfter = await params.observeCallCostPolicy(
 			policies.find((policy) => policy.tableName === "tedi_call_costs"),
 		);
 		deadline += Date.now() - startedAt;
@@ -1148,10 +1149,25 @@ export async function runD1Retention(params: {
 			const cutoff = d1RetentionPolicyCutoff(tableSpec, params.now, policy);
 			await estimateBacklog(params.db, tableSpec, cutoff, result, deadline);
 		}
+		const report = reportFor(result, policy);
+		if (policy.tableName === "tedi_call_costs") {
+			const previous = policy.lastReport;
+			if (observationAfter !== undefined) {
+				report.callCostObservationAfter = observationAfter
+					? { ...observationAfter }
+					: null;
+			} else if (
+				previous?.mode === policy.mode &&
+				(previous.keepDaysRow ?? previous.keepDays) === policy.keepDays &&
+				previous.callCostObservationAfter !== undefined
+			) {
+				report.callCostObservationAfter = previous.callCostObservationAfter;
+			}
+		}
 		await recordD1RetentionRun(params.db, {
 			tableName: policy.tableName,
 			ranAt: params.now.toISOString(),
-			report: reportFor(result, policy),
+			report,
 			archivedRows: result.archivedRows,
 			deletedRows: result.deletedRows,
 		});
