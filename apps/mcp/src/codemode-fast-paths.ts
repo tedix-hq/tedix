@@ -45,7 +45,6 @@ import {
 	NATIVE_CATALOG_REQUIRED_SCOPES,
 	withNativeCatalogTools,
 } from "./mcp/native-catalog-tools";
-import { shouldExposeHomeSurface } from "./mcp/home-surface";
 import {
 	accountProfileEnabled,
 	accountProfileResult,
@@ -372,10 +371,19 @@ export async function maybeHandleCodeModeCompactMcp(
 	request: Request,
 	resolvedApp: ResolvedApp,
 	env: CloudflareEnv,
-	interactionEventsEnabled = false,
-	connectionAppSlug = resolvedApp.app.slug,
-	crossOrganizationConnect = false,
-	defaultOrganization?: string,
+	{
+		interactionEventsEnabled,
+		connectionAppSlug,
+		crossOrganizationConnect,
+		defaultOrganization,
+		taskHandlersEnabled,
+	}: {
+		interactionEventsEnabled: boolean;
+		connectionAppSlug: string;
+		crossOrganizationConnect: boolean;
+		defaultOrganization?: string;
+		taskHandlersEnabled: boolean;
+	},
 ): Promise<Response | null> {
 	if (request.method !== "POST") return null;
 	if (resolvedApp.metadata?.mcpConfig?.codeMode !== true) return null;
@@ -402,10 +410,6 @@ export async function maybeHandleCodeModeCompactMcp(
 	if (modernError) return modernError;
 
 	if (method === "server/discover") {
-		const exposesHomeTasks = shouldExposeHomeSurface({
-			appSlug: resolvedApp.app.slug,
-			metadata: resolvedApp.metadata,
-		});
 		const hasSubscriptionStream = Boolean(
 			(env as McpSubscriptionBindingEnv).MCP_SUBSCRIPTIONS,
 		);
@@ -423,9 +427,7 @@ export async function maybeHandleCodeModeCompactMcp(
 					"io.modelcontextprotocol/ui": {},
 					"io.modelcontextprotocol/skills": {},
 					...(interactionEventsEnabled ? { [MCP_EVENTS_EXTENSION]: {} } : {}),
-					...(crossOrganizationConnect || exposesHomeTasks
-						? { [MCP_TASKS_EXTENSION]: {} }
-						: {}),
+					...(taskHandlersEnabled ? { [MCP_TASKS_EXTENSION]: {} } : {}),
 				},
 			},
 			instructions: modernDiscoverInstructions(

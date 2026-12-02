@@ -345,7 +345,7 @@ export async function handleMcpRequest(
 			gateway,
 			env,
 			ctx,
-			undefined,
+			{ organizations: [selected] },
 			interactionEventsEnabled,
 			connectionAppSlug,
 		);
@@ -364,17 +364,47 @@ export async function handleMcpRequest(
 			{ route: "/mcp", cors: { origin } },
 		);
 	}
-	// Discovery must describe the same verified organization gateway as execution.
-	// Answering on the Connect host before routing hides the selected Home Tasks
-	// extension and bypasses target validation for compact protocol requests.
+	const appMetadata = resolvedApp.metadata ?? resolvedApp.app.metadata;
+	const exposeHomeSurface = shouldExposeHomeSurface({
+		appSlug: resolvedApp.app.slug,
+		metadata: appMetadata,
+	});
+	const homeTaskOrgId =
+		callerIdentity?.organizationId ?? resolvedApp.app.organizationId;
+	// A targeted Connect request describes its selected gateway, while task
+	// methods stay on the ingress and use the same verified selection.
+	const connectTaskOrganizations =
+		connectionAppSlug === "connect" && callerIdentity?.authType === "oauth"
+			? multiOrgSelection?.organizations
+			: undefined;
+	// Aggregate mounts can issue task handles. Use their routing metadata so
+	// discovery and polling do not depend on loading every mounted tool.
+	const appTaskOrgId =
+		!multiOrgResource &&
+		homeTaskOrgId &&
+		(Boolean(connectTaskOrganizations?.length) ||
+			exposeHomeSurface ||
+			hasAggregateTaskCapableTool(resolvedApp.tools) ||
+			ensurePlatformOperatorAggregateApps(
+				resolvedApp.app.slug,
+				appMetadata?.mcpConfig?.aggregateApps ?? [],
+			).length > 0)
+			? homeTaskOrgId
+			: undefined;
 	const compactResponse = await maybeHandleCodeModeCompactMcp(
 		request,
 		resolvedApp,
 		env,
-		interactionEventsEnabled,
-		connectionAppSlug,
-		multiOrgResource,
-		callerIdentity?.connectDefaultOrganization?.gatewaySlug,
+		{
+			interactionEventsEnabled,
+			connectionAppSlug,
+			crossOrganizationConnect: multiOrgResource,
+			defaultOrganization:
+				callerIdentity?.connectDefaultOrganization?.gatewaySlug,
+			taskHandlersEnabled: Boolean(
+				connectTaskOrganizations?.length || appTaskOrgId,
+			),
+		},
 	);
 	if (compactResponse) return compactResponse;
 	// Use let — tool merging below builds a per-request copy without mutating the cache.
@@ -824,10 +854,6 @@ export async function handleMcpRequest(
 	// tedi identity. Caller org rides the X-Tedix-Org-Id header (set in
 	// handler.ts) and is enforced server-side by resolveOrganizationId, so no
 	// tediId is ever attached and no ORG_INJECT_ROUTERS entry is required.
-	const exposeHomeSurface = shouldExposeHomeSurface({
-		appSlug: resolvedApp.app.slug,
-		metadata: cachedData.metadata,
-	});
 	if (exposeHomeSurface) {
 		cachedData = {
 			...cachedData,
@@ -951,18 +977,10 @@ export async function handleMcpRequest(
 		) ??
 		allowedOrigins[0] ??
 		new URL(request.url).origin;
-	// Connect serves task handles from its live-selected organizations even
-	// though its outer catalog has no Home or async tools. Other surfaces keep
-	// their caller/app organization boundary.
-	const homeTaskOrgId =
-		callerIdentity?.organizationId ?? resolvedApp.app.organizationId;
-	const hasTaskCapableTool = hasAggregateTaskCapableTool(
-		cachedData.tools as Array<{ config?: Record<string, unknown> | null }>,
-	);
 	const taskHandlers =
-		multiOrgResource && multiOrgSelection && callerIdentity
+		multiOrgResource && connectTaskOrganizations?.length && callerIdentity
 			? buildSelectedOrganizationTaskHandlers(
-					multiOrgSelection.organizations.map((organization) => {
+					connectTaskOrganizations.map((organization) => {
 						const scopedCaller = {
 							...callerIdentity,
 							organizationId: organization.organizationId,
@@ -1004,11 +1022,11 @@ export async function handleMcpRequest(
 						});
 					}),
 				)
-			: (exposeHomeSurface || hasTaskCapableTool) && homeTaskOrgId
+			: appTaskOrgId
 				? buildAggregateTaskHandlers({
 						env,
 						appId: resolvedApp.app.id,
-						organizationId: homeTaskOrgId,
+						organizationId: appTaskOrgId,
 						includeHomeSurface: exposeHomeSurface,
 						callerIdentity,
 						bearerToken,

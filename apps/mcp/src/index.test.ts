@@ -1,3 +1,7 @@
+import {
+	AppToolSchema,
+	McpConfigSchema,
+} from "@tedix/api-contract/schemas/app";
 import { createGatewayLedgerApi } from "../test/gateway-ledger";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { mountMcp } from "@tedix/mcp-shared/transport";
@@ -12,6 +16,7 @@ import {
 import worker from "./index";
 import { handleMcpRequest } from "./mcp-request";
 import { SIDEBAR_APP_WIDGET_DESCRIPTION } from "./mcp/sidebar-app";
+import type { ResolvedApp } from "./resolution";
 import {
 	resolveAihM2mClientScopeContext,
 	resolveHumanMcpSelection,
@@ -580,7 +585,7 @@ describe("Connect compact protocol organization routing", () => {
 		tools: [],
 	} as never;
 	const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
-	function request(method: string, target?: string) {
+	function request(method: string, target?: string, taskId?: string) {
 		return new Request("https://connect.mcp.tedix.dev/mcp", {
 			method: "POST",
 			headers: {
@@ -597,6 +602,7 @@ describe("Connect compact protocol organization routing", () => {
 				id: 1,
 				method,
 				params: {
+					...(taskId ? { taskId } : {}),
 					_meta: {
 						"io.modelcontextprotocol/protocolVersion": "2026-07-28",
 						"io.modelcontextprotocol/clientCapabilities": {
@@ -1023,10 +1029,11 @@ describe("Connect compact protocol organization routing", () => {
 	it.each(["server/discover", "tools/list"])(
 		"routes %s to the selected gateway before compact responses",
 		async (method) => {
+			const gatewaySlug = "selected-gateway";
 			resolveGateway.mockResolvedValue({
 				app: {
 					id: "gateway",
-					slug: "tedix-unified",
+					slug: gatewaySlug,
 					name: "Tedix",
 					organizationId: "org-id",
 				},
@@ -1040,11 +1047,11 @@ describe("Connect compact protocol organization routing", () => {
 				tools: [],
 			});
 			const response = await handleMcpRequest(
-				request(method, "tedix"),
+				request(method, gatewaySlug),
 				connect,
 				createEnv(),
 				ctx,
-				{ organizations: [organization] },
+				{ organizations: [{ ...organization, gatewaySlug }] },
 			);
 			expect(response.status).toBe(200);
 			const body = (await response.json()) as {
@@ -1167,6 +1174,88 @@ describe("Connect compact protocol organization routing", () => {
 			"io.modelcontextprotocol/tasks",
 		);
 	});
+	it.each([
+		{ asyncTool: true, organizationId: "fixture-org", errorCode: -32_602 },
+		{ asyncTool: false, organizationId: "fixture-org", errorCode: -32_601 },
+		{ asyncTool: true, organizationId: undefined, errorCode: -32_601 },
+	])(
+		"matches direct Tasks discovery to dispatch ($asyncTool, $organizationId)",
+		async ({ asyncTool, organizationId, errorCode }) => {
+			const gateway: ResolvedApp = {
+				app: {
+					id: `fixture-tasks-${asyncTool}-${organizationId}`,
+					slug: "fixture-tasks",
+					name: "Fixture Tasks",
+					domain: null,
+					organizationId,
+				},
+				metadata: { mcpConfig: McpConfigSchema.parse({ codeMode: true }) },
+				tools: asyncTool
+					? [
+							AppToolSchema.parse({
+								...NATIVE_CATALOG_TOOLS[0],
+								config: { _asyncTask: true },
+							}),
+						]
+					: [],
+			};
+			const context = vi.spyOn(
+				await import("./mcp/server-factory"),
+				"getAppContext",
+			);
+			const { McpTaskError } = await import("@tedix/mcp-shared/tasks");
+			const taskId = "generic-unknown";
+			const read = vi
+				.spyOn(await import("./mcp/generic-task-store"), "getGenericTaskState")
+				.mockRejectedValue(McpTaskError.notFound(taskId));
+			const env = createEnv({
+				API_SERVICE: {
+					fetch: async () => Response.json({ json: { skills: [] } }),
+				},
+			});
+			function directRequest(method: string, taskId?: string) {
+				const original = request(method, undefined, taskId);
+				original.headers.set("Accept", "application/json, text/event-stream");
+				original.headers.delete("x-tedix-auth-org-id");
+				return new Request("https://fixture-tasks.mcp.tedix.dev/mcp", original);
+			}
+			try {
+				const discover = await handleMcpRequest(
+					directRequest("server/discover"),
+					gateway,
+					env,
+					ctx,
+				);
+				expect(discover.status).toBe(200);
+				const body = (await discover.json()) as {
+					result: { capabilities: { extensions: Record<string, unknown> } };
+				};
+				const supportsTasks = asyncTool && Boolean(organizationId);
+				expect(
+					"io.modelcontextprotocol/tasks" in
+						body.result.capabilities.extensions,
+				).toBe(supportsTasks);
+				expect(context).not.toHaveBeenCalled();
+				const poll = await handleMcpRequest(
+					directRequest("tasks/get", taskId),
+					gateway,
+					env,
+					ctx,
+				);
+				expect(await poll.json()).toMatchObject({ error: { code: errorCode } });
+				if (supportsTasks)
+					expect(read.mock.calls[0]?.slice(1, 4)).toEqual([
+						taskId,
+						organizationId,
+						"human",
+					]);
+				else expect(read).not.toHaveBeenCalled();
+			} finally {
+				context.mockRestore();
+				read.mockRestore();
+			}
+		},
+	);
 	it("serves task get, update and cancel on Connect under the selected organization", async () => {
 		const store = await import("./mcp/generic-task-store");
 		const { McpTaskError } = await import("@tedix/mcp-shared/tasks");
