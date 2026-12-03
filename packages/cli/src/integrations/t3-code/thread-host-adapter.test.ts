@@ -296,7 +296,7 @@ it("extracts per-turn token usage, samples and tools for the active run while ig
 	});
 });
 
-it("recovers a thread-host receipt without resending and applies the same telemetry and cost limit", async () => {
+it("recovers a long-title thread-host receipt without resending and applies the same telemetry and cost limit", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "thread-host-cost-test-"));
 	dirs.push(dir);
 	const brief = join(dir, "brief.txt");
@@ -364,7 +364,10 @@ else if (action === "show") {
 		brief,
 		"--model",
 		"example/test-model",
+		"--work-item",
+		"00000000-0000-4000-8000-000000000002",
 	];
+	const title = `Keep thread-host Work running ${"with a very long title ".repeat(6)}`;
 	const limitState = {
 		startedAt: Date.now(),
 		turns: 0,
@@ -378,6 +381,7 @@ else if (action === "show") {
 			runLaneProcess(args, {
 				admitted: true,
 				sessionKey: threadId,
+				label: title,
 				limits: { maxCostUsd: 0.001, usdPerMillionTokens: 10 },
 				limitState,
 				onLimitState: (next) => Object.assign(limitState, next),
@@ -416,7 +420,15 @@ else if (action === "show") {
 		expect(readFileSync(sends, "utf8")).toBe(originalPrompt);
 		expect(limitState.tokens).toBe(220);
 		expect(limitState.reason).toContain("Attempt estimated cost limit reached");
+		expect(title.length).toBeGreaterThan(120);
+		expect(reports.map((r) => (r as { state: string }).state)).toEqual([
+			"working",
+			"error",
+			"working",
+			"error",
+		]);
 		expect(reports.at(-1)).toMatchObject({
+			label: title.trim().slice(0, 120),
 			state: "error",
 			telemetry: {
 				outcome: "failed",

@@ -344,27 +344,35 @@ async function runLaneProcessWithReporter(
 			corrections: [],
 			source: "wrapper",
 		};
-		const report = (
+		const label = (deps.label ?? "Local thread")
+			.replace(/\s+/g, " ")
+			.trim()
+			.slice(0, 120);
+		// Status is optional: a rejected report must not stop the turn or settlement.
+		const report = async (
 			state: "working" | "done" | "error",
 			telemetry: LaneObservation,
-		) =>
-			sendReport(
-				ReportWorkAgentSessionStatusInputSchema.parse({
-					harness: executor,
-					sessionKey: sessionId,
-					projectId,
-					workItemId,
-					state,
-					label: deps.label ?? "Local thread",
-					summary: activityOutcomeText(telemetry.finalMessage)
-						.replace(/\s+/g, " ")
-						.slice(0, 200),
-					telemetry,
-				}),
-				scope,
-			).catch((error) =>
-				process.stderr.write(`Agent observation failed: ${String(error)}\n`),
-			);
+		) => {
+			try {
+				await sendReport(
+					ReportWorkAgentSessionStatusInputSchema.parse({
+						harness: executor,
+						sessionKey: sessionId,
+						projectId,
+						workItemId,
+						state,
+						label,
+						summary: activityOutcomeText(telemetry.finalMessage)
+							.replace(/\s+/g, " ")
+							.slice(0, 200),
+						telemetry,
+					}),
+					scope,
+				);
+			} catch (error) {
+				process.stderr.write(`Agent observation failed: ${String(error)}\n`);
+			}
+		};
 		let observation: Promise<unknown> | undefined;
 		if (!workItemId && identity?.link) console.log(identity.link);
 		const result = await runSessionTurn(
