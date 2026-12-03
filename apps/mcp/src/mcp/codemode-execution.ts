@@ -4,6 +4,7 @@ import { catalogProjectionSource } from "./catalog-projection";
 import { connectPlatformMounts } from "./codemode-connect-platform";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
+import { withConnectorAccountSchema } from "./connector-account";
 import { gateDecisionMetadata } from "./gate-decision";
 import { resolveHumanPolicyReplay } from "./tenant-human-replay";
 import {
@@ -1070,7 +1071,10 @@ export function buildNamespaceGroups(
 				inputSchema: {
 					type: "object" as const,
 					properties: (withFieldSelectionSchema(
-						withDestructiveApprovalSchema(tool, resolveWireAnnotations(tool)),
+						withConnectorAccountSchema(
+							tool,
+							withDestructiveApprovalSchema(tool, resolveWireAnnotations(tool)),
+						),
 					).properties ??
 						{}) as JsonSchemaToolDescriptors[string]["inputSchema"]["properties"],
 				},

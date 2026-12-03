@@ -28,6 +28,15 @@ A shared application definition can be connected separately for each
 organization. Credentials and policy remain tenant-scoped, so installing the
 same integration for two customers does not mix their data or authority.
 
+### Choose an account for one call
+
+Ask your assistant to use the account by name. When a tool lists
+`_tedixAccount` in its input, the assistant can look up the account with
+`get_connections_overview` and pass its `connectionInstanceId` for that call.
+The connector's existing access and approval rules apply. If the selected
+account is unavailable or access is denied, the call stops and you can choose
+another account. Leaving the field out uses the app's default.
+
 ## Configured at runtime
 
 Tedix applications use saved settings that persist over time. Tool descriptions,

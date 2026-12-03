@@ -113,6 +113,131 @@ function mcpCtx(
 }
 
 describe("ToolHandler MCP transport", () => {
+	it("selects named accounts per call, keeps the default, and refuses a mismatched credential", async () => {
+		const primary = "11111111-1111-4111-8111-111111111111";
+		const secondary = "22222222-2222-4222-8222-222222222222";
+		const unavailable = "33333333-3333-4333-8333-333333333333";
+		const apiFetch = vi.fn(
+			async (input: RequestInfo | URL, init?: RequestInit) => {
+				const request =
+					input instanceof Request ? input : new Request(input, init);
+				if (new URL(request.url).pathname.endsWith("/resolveToolGateway"))
+					return Response.json({ json: null });
+				const { json } = (await request.json()) as {
+					json: Record<string, unknown>;
+				};
+				const id = json.connectionInstanceId;
+				expect(json).toMatchObject({
+					providerId: "google-gmail",
+					organizationId: "org_1",
+					userId: "alice",
+					scope: "user",
+					delegatedToolUse: { arguments: { query: "in:inbox" } },
+				});
+				expect(json.requireExactAccount).toBe(
+					id === primary ? undefined : true,
+				);
+				return Response.json({
+					json: {
+						accessToken: id === secondary ? "secondary-token" : "primary-token",
+						selectedCredential: {
+							organizationId: "org_1",
+							providerId: "google-gmail",
+							userId: "alice",
+							scope: "user",
+							connectionInstanceId: id === unavailable ? primary : id,
+						},
+					},
+				});
+			},
+		);
+		const context = () => {
+			const ctx = mcpCtx({
+				transport: "mcp",
+				mcpServerUrl: "https://provider.example/mcp",
+				mcpToolName: "search_threads",
+				_aggregateConnectionInstanceId: primary,
+				_aggregateAccountSelectable: true,
+				auth: {
+					type: "connection",
+					connectionId: "google-gmail",
+					credentialScope: "user",
+				},
+			});
+			ctx.callerIdentity = {
+				authType: "oauth",
+				userId: "alice",
+				organizationId: "org_1",
+			};
+			ctx.env = {
+				...ctx.env,
+				API_SERVICE: { fetch: apiFetch },
+			} as unknown as CloudflareEnv;
+			return ctx;
+		};
+		const upstream = methodAwareFetch({
+			content: [{ type: "text", text: "ok" }],
+		});
+		vi.stubGlobal("fetch", upstream);
+		try {
+			const handler = new ToolHandler();
+			const query = { query: "in:inbox" };
+			expect(
+				await handler.execute(
+					{ ...query, _tedixAccount: secondary },
+					context(),
+				),
+			).toMatchObject({
+				status: 200,
+				credentialReceipt: { connectionInstanceId: secondary },
+			});
+			expect(await handler.execute(query, context())).toMatchObject({
+				status: 200,
+				credentialReceipt: { connectionInstanceId: primary },
+			});
+			const calls = upstream.mock.calls.length;
+			expect(
+				await handler.execute(
+					{ ...query, _tedixAccount: unavailable },
+					context(),
+				),
+			).toMatchObject({ status: 403 });
+			const pinned = context();
+			pinned.config.auth!.connectionInstanceId = primary;
+			expect(
+				await handler.execute({ ...query, _tedixAccount: secondary }, pinned),
+			).toMatchObject({ status: 403 });
+			expect(
+				apiFetch.mock.calls.filter(([input]) =>
+					(typeof input === "string"
+						? input
+						: input instanceof URL
+							? input.href
+							: input.url
+					).endsWith("/fetchOrgToken"),
+				),
+			).toHaveLength(3);
+			expect(upstream).toHaveBeenCalledTimes(calls);
+			const toolCalls = upstream.mock.calls
+				.map(([, request]) => ({
+					body: JSON.parse(String(request.body)),
+					token: new Headers(request.headers).get("authorization"),
+				}))
+				.filter(({ body }) => body.method === "tools/call");
+			expect(
+				toolCalls.map(({ body, token }) => ({
+					args: body.params.arguments,
+					token,
+				})),
+			).toEqual([
+				{ args: query, token: "Bearer secondary-token" },
+				{ args: query, token: "Bearer primary-token" },
+			]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("passes workflow references back only to their returning namespace across requests", async () => {
 		const productRef = "a8f3k29dj4h5l6m7n8b9v0c1x2z3q4w5e6r7t8y9";
 		const secret = ["ghp", "0123456789abcdefghij0123"].join("_");

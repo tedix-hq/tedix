@@ -176,6 +176,24 @@ describe("credential selection identity", () => {
 		});
 	});
 
+	it("does not fetch a default credential when the requested personal account is unowned", async () => {
+		const f = fixture();
+		f.context.tediId = undefined;
+		await expect(
+			resolveCredentialChain(f.context, {
+				...f.args,
+				scope: "user",
+				callerUserId: "owner-sub",
+				connectionInstanceId: instanceId,
+				requireExactAccount: true,
+			}),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "Selected personal account not found",
+		});
+		expect(f.fetch).not.toHaveBeenCalled();
+	});
+
 	it("records the verified named account without exposing its vault ID or subject", async () => {
 		const f = fixture("tenant");
 		f.context.tediId = undefined;

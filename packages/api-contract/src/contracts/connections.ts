@@ -554,6 +554,7 @@ export const connectionsContract = oc
 						.strict()
 						.optional(),
 					connectionInstanceId: z.uuid().optional(),
+					requireExactAccount: z.literal(true).optional(),
 					/** Descope outbound app ID for the provider */
 					providerId: z.string().min(1),
 					/** Optional scopes to request */

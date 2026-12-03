@@ -1,4 +1,5 @@
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
+import { withConnectorAccountSchema } from "./connector-account";
 import { createMcpLogger } from "../log";
 import { nativeCatalogToolMeta } from "./registration/bootstrap";
 import { isToolDeniedForConnection } from "./no-funds-policy";
@@ -54,7 +55,10 @@ function buildToolInputSchema(tool: AppTool): ToolInputStandardSchema {
 	const transport = tool.config?.transport;
 	return jsonSchemaToInputSchema(
 		withFieldSelectionSchema(
-			withDestructiveApprovalSchema(tool, resolveWireAnnotations(tool)),
+			withConnectorAccountSchema(
+				tool,
+				withDestructiveApprovalSchema(tool, resolveWireAnnotations(tool)),
+			),
 			{ native: true },
 		),
 		{

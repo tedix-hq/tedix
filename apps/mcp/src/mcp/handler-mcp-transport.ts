@@ -738,6 +738,18 @@ export async function executeMcpTransport(
 		forwardedCredential,
 		headers,
 	);
+	if (
+		ctx.requestedConnectionInstanceId &&
+		credentialReceipt?.connectionInstanceId !==
+			ctx.requestedConnectionInstanceId
+	)
+		return {
+			status: 403,
+			data: {
+				error:
+					"Could not verify the selected account. No provider request was sent.",
+			},
+		};
 
 	if (isDev) {
 		console.log(

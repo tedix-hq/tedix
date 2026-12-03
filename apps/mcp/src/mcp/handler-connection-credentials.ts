@@ -305,6 +305,7 @@ export function selectedConnectionInstanceId(
 	ctx: ToolExecutionContext<ToolConfig>,
 ): string | undefined {
 	const id =
+		ctx.requestedConnectionInstanceId ??
 		ctx.config.auth?.connectionInstanceId ??
 		readToolConfigExtension(ctx.config, "_aggregateConnectionInstanceId");
 	if (id === undefined) return undefined;
@@ -546,6 +547,16 @@ export async function fetchConnectionToken(
 	}
 
 	if (!tediId) {
+		if (
+			resolvedScope === "user" &&
+			ctx.requestedConnectionInstanceId &&
+			!credentialActingUserId(ctx)
+		)
+			return {
+				token: null,
+				status: 403,
+				detail: "Selecting a personal account requires its signed-in owner",
+			};
 		if (resolvedScope === "user" && !ctx.callerIdentity?.userId) {
 			const fallbackTediId = await resolveFallbackTediIdForOrg(
 				ctx,
@@ -741,6 +752,9 @@ export async function fetchOrgConnectionToken(
 			providerId: connectionId,
 			scope: resolvedScope,
 			...(connectionInstanceId ? { connectionInstanceId } : {}),
+			...(ctx.requestedConnectionInstanceId
+				? { requireExactAccount: true }
+				: {}),
 			delegatedToolUse: {
 				appId: connectionToolIdentity(ctx).appId,
 				arguments: providerArguments ?? {},
@@ -803,6 +817,21 @@ export async function fetchOrgConnectionToken(
 		const selection = SelectedConnectionCredentialSchema.safeParse(
 			isRecord(data) ? data.selectedCredential : undefined,
 		);
+		if (
+			ctx.requestedConnectionInstanceId &&
+			(!selection.success ||
+				selection.data.connectionInstanceId !==
+					ctx.requestedConnectionInstanceId ||
+				selection.data.providerId !== connectionId ||
+				selection.data.scope !== resolvedScope ||
+				(selection.data.scope === "user" &&
+					selection.data.userId !== callerUserId))
+		)
+			return {
+				token: null,
+				status: 403,
+				detail: "Could not verify the selected account",
+			};
 		return {
 			token: accessToken,
 			...(selection.success && accessToken

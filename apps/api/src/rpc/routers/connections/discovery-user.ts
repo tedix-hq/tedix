@@ -1382,6 +1382,7 @@ export const fetchOrgToken = mcpOrAuthOs.fetchOrgToken
 					arguments: JsonValue;
 				};
 				connectionInstanceId?: string;
+				requireExactAccount?: true;
 				providerId: string;
 				scopes?: string[];
 				scope?: CredentialScope;
@@ -1433,6 +1434,7 @@ export const fetchOrgToken = mcpOrAuthOs.fetchOrgToken
 				providerId: input.providerId,
 				scopes: input.scopes,
 				connectionInstanceId: input.connectionInstanceId,
+				requireExactAccount: input.requireExactAccount,
 				delegatedToolUse: input.delegatedToolUse,
 				scope: input.scope,
 				preference: input.preference,

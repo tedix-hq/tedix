@@ -779,6 +779,7 @@ async function aggregateAndPrefixToolsUncached(
 								? {
 										_aggregateConnectionInstanceId:
 											effectiveConnectionInstanceId,
+										_aggregateAccountSelectable: !entry.connectionInstanceId,
 									}
 								: {}),
 							...(forwardedQueryParams

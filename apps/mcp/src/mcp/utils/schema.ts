@@ -17,6 +17,7 @@
  * @module @tedix/mcp/utils/schema
  */
 import { readResponseFields } from "../field-selection";
+import { readRequestedConnectorAccount } from "../connector-account";
 import {
 	fromJsonSchema,
 	type JsonSchemaType,
@@ -163,13 +164,15 @@ export function jsonSchemaToInputSchema(
 			};
 		}
 		let responseFields: string[] | undefined;
+		let account: string | undefined;
 		try {
 			responseFields = readResponseFields(data);
+			account = readRequestedConnectorAccount(data);
 		} catch (error) {
 			return { issues: [{ message: (error as Error).message }] };
 		}
 		// Runtime arguments are not part of nested upstream schema branches.
-		const { _fields, ...upstreamArgs } = data;
+		const { _fields, _tedixAccount, ...upstreamArgs } = data;
 		let args = applyInputSchemaDefaults(upstreamArgs, effectiveSchema);
 		if (options.normalizeArgs) args = options.normalizeArgs(args);
 		args = stripUnknownTopLevelKeys(args, effectiveSchema);
@@ -194,10 +197,11 @@ export function jsonSchemaToInputSchema(
 			}
 		}
 		return {
-			value:
-				responseFields === undefined
-					? args
-					: { ...args, _fields: responseFields },
+			value: {
+				...args,
+				...(responseFields === undefined ? {} : { _fields: responseFields }),
+				...(account === undefined ? {} : { _tedixAccount: account }),
+			},
 		};
 	};
 

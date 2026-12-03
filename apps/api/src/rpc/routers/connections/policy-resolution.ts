@@ -617,6 +617,7 @@ export async function resolveCredentialChain(
 		/** Connection label — prefers the label-scoped credential when set. */
 		label?: string;
 		connectionInstanceId?: string;
+		requireExactAccount?: true;
 		delegatedToolUse?: { appId: string; arguments: JsonValue };
 	},
 ): Promise<{
@@ -625,6 +626,11 @@ export async function resolveCredentialChain(
 	scopes?: string[];
 	selectedCredential: SelectedConnectionCredential;
 }> {
+	if (args.requireExactAccount && !args.connectionInstanceId)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"An exact connection account is required",
+		);
 	if (args.scope !== "user")
 		await assertOrganizationConnectionResourceArguments(
 			context,
@@ -723,11 +729,17 @@ export async function resolveCredentialChain(
 					args.connectionInstanceId,
 					args.providerId,
 				));
-			if (!pinOwned)
+			if (!pinOwned) {
+				if (args.requireExactAccount)
+					throw createError(
+						ErrorCodes.NOT_FOUND,
+						"Selected personal account not found",
+					);
 				return resolveCredentialChain(context, {
 					...args,
 					connectionInstanceId: undefined,
 				});
+			}
 		}
 		for (const target of targets) {
 			if (args.scope === "user" && target.kind !== "user") continue;

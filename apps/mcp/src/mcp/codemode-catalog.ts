@@ -1,6 +1,7 @@
 import { getCachedOrgSkillDiscovery } from "./skill-discovery-cache";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
+import { withConnectorAccountSchema } from "./connector-account";
 import { projectCatalogMeta } from "@tedix/mcp-shared/catalog-projection";
 import { type ServerContext } from "./server-context";
 import { tenantProfileDiscoveryPotential } from "./tenant-profile-candidate";
@@ -615,7 +616,10 @@ export function buildCatalogProvider(
 					name: tool.title ?? toolId,
 					description: `${humanizeWeakDescription(tool.description, safeName)}${paymentDescription}`,
 					parameters: withFieldSelectionSchema(
-						withDestructiveApprovalSchema(tool, wireAnnotations),
+						withConnectorAccountSchema(
+							tool,
+							withDestructiveApprovalSchema(tool, wireAnnotations),
+						),
 					),
 					annotations: wireAnnotations,
 					_meta: toolApprovalMetadata(tool),
@@ -843,7 +847,13 @@ export function buildCatalogProvider(
 					const full = await serverCtx.loadDiscoveryTool(tool);
 					if (includeParameters) {
 						row.parameters = withFieldSelectionSchema(
-							withDestructiveApprovalSchema(full, resolveWireAnnotations(full)),
+							withConnectorAccountSchema(
+								full,
+								withDestructiveApprovalSchema(
+									full,
+									resolveWireAnnotations(full),
+								),
+							),
 						);
 					}
 					if (includeOutputSchema && full.outputSchema)

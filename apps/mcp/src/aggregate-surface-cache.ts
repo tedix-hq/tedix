@@ -141,7 +141,7 @@ export function serializeAggregateSnapshot(
 
 // Bump when aggregation changes the meaning or shape of a serialized surface.
 // D1 tool-contract changes are fenced separately by the activation epoch.
-const AGGREGATE_SNAPSHOT_FORMAT = "aggregate-surface-v2";
+const AGGREGATE_SNAPSHOT_FORMAT = "aggregate-surface-v3";
 
 export function aggregateSurfaceCacheKey(
 	entries: AggregateAppEntry[],

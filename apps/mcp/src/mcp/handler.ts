@@ -4,6 +4,10 @@ import {
 } from "@tedix/api-contract/schemas/hook-context";
 import { projectHomeRead } from "./home-read-projection";
 import { readResponseFields } from "./field-selection";
+import {
+	connectorAccountSelectionAvailable,
+	readRequestedConnectorAccount,
+} from "./connector-account";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
 import { attachExchangedToken } from "./token-exchange-pilot";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -117,6 +121,8 @@ const log = createMcpLogger("mcp.tool_handler");
 export interface ToolExecutionContext<TConfig = unknown> {
 	/** Lifetime of the synchronous MCP request. */
 	signal?: AbortSignal;
+	/** Exact account requested for this call. Credential resolution still authorizes it. */
+	requestedConnectionInstanceId?: string;
 	/** Request-local binding from verified Poppy attribution; never caller input. */
 	verifiedPoppyAppId?: string;
 	/** Request-local API client used for gateway policy reads. */
@@ -486,9 +492,27 @@ export class ToolHandler {
 		ctx: ToolExecutionContext<ToolConfig>,
 	): Promise<RpcToolResult> {
 		readResponseFields(input);
-		const { _fields, ...upstreamInput } = input;
+		const requestedConnectionInstanceId = readRequestedConnectorAccount(input);
+		const { _fields, _tedixAccount, ...upstreamInput } = input;
 		input = upstreamInput;
 		const config = ctx.config;
+		if (requestedConnectionInstanceId) {
+			const caller = ctx.callerIdentity;
+			if (
+				!connectorAccountSelectionAvailable(config) ||
+				!caller ||
+				!["oauth", "user", "external_agent"].includes(caller.authType) ||
+				caller.tediId ||
+				caller.skillRunId
+			)
+				return {
+					status: 403,
+					data: {
+						error: "This call does not support selecting a connected account",
+					},
+				};
+		}
+		ctx.requestedConnectionInstanceId = requestedConnectionInstanceId;
 		// Arguments leave Tedix through any external or upstream-MCP transport,
 		// not only tools an owner flagged `publicEgress` (a GitHub search carried
 		// a token pattern unscanned on 7 Nov 2026). The flag stays for tools
