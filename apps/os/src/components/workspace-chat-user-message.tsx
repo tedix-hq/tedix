@@ -1,5 +1,11 @@
 import { PencilSimple } from "@phosphor-icons/react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type ReactNode,
+} from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
 import {
@@ -16,11 +22,13 @@ export function UserBubble({
 	text,
 	sentAt,
 	onEdit,
+	children,
 }: {
 	text: string;
 	sentAt?: number;
 	/** Puts this message back in the composer to change and resend. */
 	onEdit?: (() => void) | null;
+	children?: ReactNode;
 }) {
 	const time = sentAt === undefined ? null : formatDayAwareTimestamp(sentAt);
 	const bodyId = useId();
@@ -71,6 +79,7 @@ export function UserBubble({
 						</Button>
 					</div>
 				) : null}
+				{children}
 			</div>
 			{sentAt !== undefined ? (
 				<div className="workspace-chat-message-actions workspace-chat-user-actions">

@@ -55,13 +55,14 @@ try {
 									new URL(request.url()).searchParams.get("data") ?? "{}",
 								).json
 							: request.postDataJSON().json;
+					const picture = pictures[input.resourceId];
 					route.fulfill({
 						json: {
 							json: {
-								filename: `${input.resourceId}.png`,
+								filename: picture ? `${input.resourceId}.png` : "notes.txt",
 								size: 1420,
-								mimeType: "image/png",
-								url: pictures[input.resourceId],
+								mimeType: picture ? "image/png" : "text/plain",
+								url: picture ?? "data:text/plain,Notes",
 							},
 						},
 					});
@@ -69,11 +70,6 @@ try {
 			);
 			await page.goto(`${server.origin}/browser-tests/chat-image-viewer.html`);
 			const label = `${width}`;
-
-			// Files of a message that is still sending are shown in its bubble.
-			const pending = page.getByTestId("pending-chat-files");
-			await pending.getByRole("img", { name: "sending.png" }).waitFor();
-			await pending.getByText("notes.txt").waitFor();
 
 			const dialog = page.getByRole("dialog");
 			const zoomable = page.getByTestId("zoomable-image");
@@ -118,16 +114,97 @@ try {
 			await page.keyboard.press("ArrowRight");
 			await dialog.getByRole("heading", { name: "Blue picture" }).waitFor();
 			await dialog.getByText("2 of 2").waitFor();
-			await dialog.getByRole("button", { name: "Next file" }).click();
-			await dialog.getByRole("heading", { name: "Red picture" }).waitFor();
-			await page.keyboard.press("ArrowLeft");
-			await dialog.getByRole("heading", { name: "Blue picture" }).waitFor();
 			await dialog.getByRole("button", { name: "Previous file" }).click();
+			await dialog.getByRole("heading", { name: "Red picture" }).waitFor();
+			await dialog.getByRole("button", { name: "Next file" }).click();
+			await dialog.getByRole("heading", { name: "Blue picture" }).waitFor();
+			await page.keyboard.press("ArrowLeft");
 			await dialog.getByRole("heading", { name: "Red picture" }).waitFor();
 
 			// A second Escape closes the viewer.
 			await page.keyboard.press("Escape");
 			await dialog.waitFor({ state: "hidden" });
+
+			// Exercise the real composer and hold the send acknowledgement.
+			const { promise: sendStarted, resolve: recordSend } =
+				Promise.withResolvers<string>();
+			await page.routeWebSocket(
+				"**/workspace/fictional-workspace/chat",
+				(socket) => {
+					socket.onMessage((raw) => {
+						const frame = JSON.parse(String(raw));
+						if (frame.type === "subscribe") {
+							socket.send(
+								JSON.stringify({
+									type: "hello",
+									waiting: [],
+									cursor: 0,
+									serverTime: new Date().toISOString(),
+									conversations: [],
+								}),
+							);
+							socket.send(
+								JSON.stringify({ type: "caught_up", conversationId: "c1" }),
+							);
+						}
+						if (frame.type === "send_turn")
+							recordSend(frame.attachments?.[0]?.outputId);
+					});
+				},
+			);
+			const resourceId = "00000000-0000-4000-8000-000000000001";
+			const image = Buffer.from(pictures.red.split(",")[1]!, "base64");
+			const uploadPart = `${server.origin}/api/test-upload-part`;
+			await page.route("**/resources/requestFileUpload", (route) =>
+				route.fulfill({
+					json: {
+						json: {
+							resourceId,
+							partSize: image.length,
+							parts: [{ partNumber: 1, url: uploadPart }],
+						},
+					},
+				}),
+			);
+			await page.route(uploadPart, (route) =>
+				route.fulfill({ json: { etag: "part" } }),
+			);
+			await page.route("**/resources/confirmChatFileUpload", (route) =>
+				route.fulfill({
+					json: {
+						json: {
+							resourceId,
+							filename: "sending.png",
+							size: image.length,
+							mimeType: "image/png",
+						},
+					},
+				}),
+			);
+			await page.goto(`${server.origin}/browser-tests/workspace-chat.html`);
+			await page
+				.getByRole("textbox", { name: "Message the workspace" })
+				.fill("Sending a picture");
+			await page.getByRole("button", { name: "Add files" }).click();
+			await page
+				.locator('input[aria-label="Choose files from your computer"]')
+				.setInputFiles({
+					name: "sending.png",
+					mimeType: "image/png",
+					buffer: image,
+				});
+			await page.getByRole("button", { name: "Open sending.png" }).waitFor();
+			await page.getByRole("button", { name: "Send", exact: true }).click();
+			const bubble = page.locator('[data-pending="true"] .chat-user-bubble');
+			await bubble.getByText("Sending a picture").waitFor();
+			const pendingImage = bubble.getByRole("img", { name: "sending.png" });
+			await pendingImage.waitFor();
+			assert(
+				await pendingImage.evaluate(
+					(node) => (node as HTMLImageElement).naturalWidth > 0,
+				),
+			);
+			assert.equal(await sendStarted, resourceId);
 		} finally {
 			await page.close();
 		}

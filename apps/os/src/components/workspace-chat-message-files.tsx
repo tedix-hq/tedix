@@ -3,8 +3,13 @@ import type {
 	WorkspaceChatFileLocation,
 } from "@tedix/api-contract/schemas/workspace-files";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import {
+	useMutation,
+	useQueries,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useState } from "react";
 import { CaretLeft, CaretRight, FileText } from "@phosphor-icons/react";
 import type { PendingChatFile as PendingFile } from "@/lib/workspace-chat-state";
 import {
@@ -38,34 +43,62 @@ export function WorkspaceChatMessageFiles({
 	chat?: WorkspaceChatFileLocation;
 	canSave: boolean;
 }) {
-	const [opened, setOpened] = useState<number | null>(null);
-	const count = files?.length ?? 0;
-	const open = opened !== null && opened < count ? opened : null;
-	useEffect(() => {
-		if (open === null || count < 2) return;
-		const onKey = (event: KeyboardEvent) => {
-			if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-			const target = event.target as HTMLElement | null;
-			if (target?.closest("input, textarea, select, video, audio")) return;
-			event.preventDefault();
-			const step = event.key === "ArrowRight" ? 1 : -1;
-			setOpened((index) =>
-				index === null ? null : (index + step + count) % count,
-			);
-		};
-		document.addEventListener("keydown", onKey, true);
-		return () => document.removeEventListener("keydown", onKey, true);
-	}, [open, count]);
-	if (!files?.length) return null;
-	const current = open === null ? null : files[open]!;
+	const [opened, setOpened] = useState<string | null>(null);
+	const current = files?.find((file) => file.outputId === opened);
+	const previewable = current
+		? (files?.filter((file) => !file.chatOnly || chat) ?? [])
+		: [];
+	const imageQueries = useQueries({
+		queries: previewable.map(({ outputId: resourceId, chatOnly }) =>
+			chatOnly && chat
+				? osQuery.osWorkspaces.resources.getFile.queryOptions({
+						input: { workspaceId, resourceId, chat },
+						select: (file) => IMAGE_MIME_TYPES.includes(file.mimeType),
+						staleTime: Infinity,
+						retry: false,
+					})
+				: osQuery.osWorkspaces.resources.get.queryOptions({
+						input: { workspaceId, resourceId },
+						select: ({ resource }) =>
+							resource.resourceType === "file" &&
+							typeof resource.metadata.mimeType === "string" &&
+							IMAGE_MIME_TYPES.includes(resource.metadata.mimeType),
+						staleTime: Infinity,
+						retry: false,
+					}),
+		),
+	});
+	const currentImage =
+		imageQueries[previewable.findIndex((file) => file === current)];
+	const gallery = currentImage?.isPending
+		? []
+		: previewable
+				.filter((_, index) => !currentImage?.data || imageQueries[index]?.data)
+				.map((file) => file.outputId);
+	const count = gallery.length;
 	const move = (step: number) =>
-		setOpened((index) =>
-			index === null ? null : (index + step + count) % count,
-		);
+		setOpened((id) => {
+			const index = gallery.findIndex((fileId) => fileId === id);
+			return index < 0 ? id : (gallery[(index + step + count) % count] ?? id);
+		});
+	const onKey = useEffectEvent((event: KeyboardEvent) => {
+		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+		const target = event.target as HTMLElement | null;
+		if (target?.closest("input, textarea, select, video, audio")) return;
+		event.preventDefault();
+		move(event.key === "ArrowRight" ? 1 : -1);
+	});
+	useEffect(() => {
+		if (count < 2) return;
+		const onKeyDown = (event: KeyboardEvent) => onKey(event);
+		document.addEventListener("keydown", onKeyDown, true);
+		return () => document.removeEventListener("keydown", onKeyDown, true);
+	}, [count]);
+	if (!files?.length) return null;
 	return (
 		<>
 			<ul aria-label="Message files" className="m-0 grid list-none gap-1 p-0">
-				{files.map((file, index) => (
+				{files.map((file) => (
 					<li key={file.outputId}>
 						{file.chatOnly ? (
 							chat ? (
@@ -74,7 +107,7 @@ export function WorkspaceChatMessageFiles({
 									file={file}
 									chat={chat}
 									canSave={canSave}
-									onOpen={() => setOpened(index)}
+									onOpen={() => setOpened(file.outputId)}
 								/>
 							) : (
 								file.title
@@ -83,14 +116,14 @@ export function WorkspaceChatMessageFiles({
 							<WorkspaceFile
 								workspaceId={workspaceId}
 								file={file}
-								onOpen={() => setOpened(index)}
+								onOpen={() => setOpened(file.outputId)}
 							/>
 						)}
 					</li>
 				))}
 			</ul>
 			<Dialog
-				open={current !== null}
+				open={current !== undefined}
 				onOpenChange={(next) => {
 					if (!next) setOpened(null);
 				}}
@@ -116,7 +149,7 @@ export function WorkspaceChatMessageFiles({
 									onClick={() => move(-1)}
 								/>
 								<Text as="span" role="caption" aria-live="polite">
-									{(open ?? 0) + 1} of {count}
+									{gallery.indexOf(current.outputId) + 1} of {count}
 								</Text>
 								<Button
 									variant="outline"

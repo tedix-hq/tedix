@@ -1293,16 +1293,12 @@ function Thread({
 					<div className="workspace-chat-turn" data-pending="true">
 						{(!pendingSend.retryOfTurnId ||
 							pendingSend.retryOfTurnId !== visibleTurns.at(-1)?.turnId) && (
-							<>
-								<UserBubble
-									text={pendingSend.text}
-									sentAt={pendingSend.sentAt}
-								/>
+							<UserBubble text={pendingSend.text} sentAt={pendingSend.sentAt}>
 								<PendingChatFiles
 									workspaceId={workspaceId}
 									files={pendingSend.files}
 								/>
-							</>
+							</UserBubble>
 						)}
 						<Working
 							label={sendConnectionOpen ? "Sending" : "Waiting to confirm send"}
