@@ -1,3 +1,4 @@
+import { capabilityKeys, findMissingCapability } from "./capability-match";
 import { workRunBlockWait } from "./run-block";
 import { workReviewWaitDetail } from "./hand-in";
 import {
@@ -209,8 +210,9 @@ function evaluateWorkItemReadiness(
 	const missingCapability =
 		facts.availableCapabilities === undefined
 			? undefined
-			: item.requiredCapabilities.find(
-					(value) => !facts.availableCapabilities!.includes(value),
+			: findMissingCapability(
+					item.requiredCapabilities,
+					capabilityKeys(facts.availableCapabilities),
 				);
 	const approvalEvaluation =
 		facts.approvalReceipts === undefined &&

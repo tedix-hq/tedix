@@ -1,3 +1,4 @@
+import { capabilityKeys, findMissingCapability } from "./capability-match";
 import { isReviewExcludedSession } from "./hand-in";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { dependencyBlocks } from "./dependency-readiness";
@@ -561,7 +562,7 @@ export async function listReadyWork(
 	const requirements = resourceFacts.rows;
 	const envelopes = budgetFacts.rows;
 	const caseLinks = caseFacts.rows;
-	const capSet = new Set(capabilityRows.flatMap((x) => [x.id, x.slug]));
+	const capSet = capabilityKeys(capabilityRows.flatMap((x) => [x.id, x.slug]));
 	const dependencyFactsTruncated = blockerFacts.truncated;
 	const capabilityFactsTruncated = capabilityFacts.truncated;
 	const approvalFactsTruncated = approvalFacts.truncated;
@@ -681,7 +682,7 @@ export async function listReadyWork(
 			blockingDependencyId:
 				blockerRows.find((x) => x.dependentId === item.id)?.blockerId ?? null,
 			missingCapability:
-				item.requiredCapabilities.find((x) => !capSet.has(x)) ?? null,
+				findMissingCapability(item.requiredCapabilities, capSet) ?? null,
 			approval: evaluateWorkAdmissionApprovals(
 				item,
 				approvalRows,

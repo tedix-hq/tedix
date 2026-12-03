@@ -1,3 +1,4 @@
+import { capabilityKeys, capabilityMatchKey } from "./capability-match";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -1152,7 +1153,9 @@ function cannotJudgeStatements(
 	const offerAgain =
 		!!capability &&
 		count < 2 &&
-		!check.requiredCapabilities.includes(capability);
+		!capabilityKeys(check.requiredCapabilities).has(
+			capabilityMatchKey(capability),
+		);
 	const missing = verdict.missing ?? "the evidence or access needed";
 	const dueAt = reviewDue(at);
 	const waiter = offerAgain

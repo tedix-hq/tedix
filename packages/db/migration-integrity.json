@@ -2272,6 +2272,10 @@
 		{
 			"name": "20261203023602_allow_closed_epic_updates/migration.sql",
 			"sha256": "f52826043d64f3217ae735d19af6bbef5fb0d257d8816bb5798cc59e37c83308"
+		},
+		{
+			"name": "20261203170100_capability_slug_matching/migration.sql",
+			"sha256": "90c39b30d9e79292314c26707e2a1b30276d8d7775dc15d0463653d982196e82"
 		}
 	]
 }

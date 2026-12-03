@@ -2970,6 +2970,54 @@ describe("atomic admission and Attempt start", () => {
 		return { sqlite, db, batch, params, admission, start };
 	}
 
+	it("admits and starts snake_case required capabilities through a kebab-case org slug", async () => {
+		const sqlite = migrated();
+		seedCore(sqlite);
+		seedTedi(sqlite);
+		sqlite.exec(`
+			UPDATE work_items SET disposition='accepted',required_capabilities='["ci_run_read"]',admission_spec_revision='revision-2',version=2 WHERE id='work';
+			INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool','org','browser','exclusive',1,'2026-08-20T00:00:00.000Z');
+			INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z');
+			INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('budget','org','work_item','work',100,60,'USD','2026-08-20T00:00:00.000Z');
+		`);
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		const params = {
+			id: "slug",
+			orgId: "org",
+			workItemId: "work",
+			expectedWorkItemVersion: 2,
+			expectedAdmissionSpecRevision: "revision-2",
+			executorType: "tedi" as const,
+			executorId: "tedi",
+			leaseTtlMs: 60000,
+			now: "2026-08-20T01:00:00.000Z",
+		};
+		try {
+			expect((await previewWorkAdmission(db, params)).rejection?.code).toBe(
+				"capability_blocked",
+			);
+			sqlite.exec(
+				"INSERT INTO org_capabilities(id,organization_id,name,slug,pace_layer,status,created_at) VALUES('cap','org','CI run read','ci-run-read','record','active','2026-08-20T00:00:00.000Z'); INSERT INTO capability_links(id,capability_id,organization_id,entity_kind,entity_id,created_at) VALUES('link','cap','org','tedi','tedi','2026-08-20T00:00:00.000Z')",
+			);
+			expect(
+				(await previewWorkAdmission(db, params)).rejection,
+			).toBeUndefined();
+			const admission = await prepareWorkAdmission(db, params);
+			const started = await startWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: "work",
+				admissionId: admission.id,
+				admission,
+				executor: { type: "tedi", id: "tedi" },
+				expiresAt: admission.expiresAt,
+				startedAt: params.now,
+			});
+			expect(started.attempt.runtimeState).toBe("running");
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("shared approval policy keeps runtime and Work receipts separate and fences a changed policy", async () => {
 		const f = await prepared();
 		try {

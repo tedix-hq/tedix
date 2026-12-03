@@ -68,4 +68,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261202143209_platform_cost_window",
 	"20261202232950_call_cost_retention_seek",
 	"20261203023609_allow_closed_epic_updates",
+	"20261203170110_capability_slug_matching",
 ];

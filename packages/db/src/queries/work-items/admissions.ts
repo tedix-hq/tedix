@@ -1,3 +1,4 @@
+import { capabilityKeys, findMissingCapability } from "./capability-match";
 import { workRunBlockWait } from "./run-block";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import {
@@ -772,8 +773,10 @@ async function evaluate(
 			},
 		};
 	const links = facts.links;
-	const capabilitySet = new Set(links.flatMap((x) => [x.slug, x.id]));
-	const missing = item.requiredCapabilities.find((x) => !capabilitySet.has(x));
+	const missing = findMissingCapability(
+		item.requiredCapabilities,
+		capabilityKeys(links.flatMap((x) => [x.slug, x.id])),
+	);
 	if (missing)
 		return {
 			...empty,
@@ -941,7 +944,10 @@ async function evaluate(
 				"Lane budget reservations must cover the known executor cost",
 			);
 		if (
-			item.requiredCapabilities.some((c) => !executor.capabilities.includes(c))
+			findMissingCapability(
+				item.requiredCapabilities,
+				capabilityKeys(executor.capabilities),
+			)
 		)
 			return reject("Configured lane executor lacks a required capability");
 	}
