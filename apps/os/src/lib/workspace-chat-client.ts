@@ -36,6 +36,7 @@ import {
 	applyWorkspaceChatEvents,
 	initialWorkspaceChatState,
 	markPendingSend,
+	type PendingChatFile,
 	markSendFailed,
 	messageAccepted,
 	removeConversation,
@@ -112,6 +113,8 @@ export type WorkspaceChatClient = {
 		answerer?: "agent";
 		modelId?: string;
 		attachments?: WorkspaceChatAttachmentInput[];
+		/** The same files with titles, shown while the message sends. */
+		pendingFiles?: PendingChatFile[];
 		/** The workspace app the person asked from. */
 		fromAppId?: string;
 	}): string;
@@ -682,6 +685,7 @@ export function createWorkspaceChatClient(
 				clientTurnId,
 				text: input.text,
 				sentAt: nowFn(),
+				...(input.pendingFiles?.length ? { files: input.pendingFiles } : {}),
 				...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
 			});
 			publish();

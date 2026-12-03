@@ -15,6 +15,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
 import { officeFileFormat } from "@tedix/api-contract/utils/office-file-read";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
+import { ZoomableImage } from "@/components/zoomable-image";
 import { isTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 import {
 	OFFICE_PREVIEW_MAX_BYTES,
@@ -177,12 +178,11 @@ function FilePreviewContent({
 					className="h-[70vh] w-full rounded-lg border border-kumo-line"
 				/>
 			) : IMAGE_MIME_TYPES.includes(file.mimeType) ? (
-				<img
+				<ZoomableImage
 					src={imageRenditionUrl(src, 1280)}
 					srcSet={`${imageRenditionUrl(src, 640)} 640w, ${imageRenditionUrl(src, 1280)} 1280w`}
 					sizes="(max-width: 1280px) 100vw, 1280px"
 					alt={file.filename}
-					className="max-h-[70vh] w-full object-contain"
 				/>
 			) : officeFormat ? (
 				<OfficeFilePreview

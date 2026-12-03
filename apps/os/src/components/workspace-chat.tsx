@@ -115,7 +115,10 @@ import { ReplyApprovalActions } from "@/components/workspace-chat-reply-actions"
 import { ConnectionRequestCard } from "@/components/workspace-chat-connect-card";
 import { WorkspaceChatAppDraft } from "@/components/workspace-chat-app-draft";
 import { TediApprovalCard } from "@/components/workspace-chat-tedi-approval-card";
-import { WorkspaceChatMessageFiles } from "@/components/workspace-chat-message-files";
+import {
+	PendingChatFiles,
+	WorkspaceChatMessageFiles,
+} from "@/components/workspace-chat-message-files";
 import {
 	CHAT_FILE_LIMIT,
 	pastedFiles,
@@ -175,6 +178,7 @@ import {
 	pendingApproval,
 	turnDetails,
 	waitingForDecision,
+	type PendingChatFile,
 } from "@/lib/workspace-chat-state";
 import {
 	AddedMessages,
@@ -523,6 +527,7 @@ export function WorkspaceChat({
 			attachments?: WorkspaceChatAttachmentInput[],
 			tediId?: string,
 			retryOfTurnId?: string,
+			files?: PendingChatFile[],
 		) => {
 			const trimmed = text.trim();
 			if (!trimmed || !client || viewOnly || chatOff) return;
@@ -533,6 +538,7 @@ export function WorkspaceChat({
 				...answererFields(pinnedTediId, tediId),
 				...(sentModelId ? { modelId: sentModelId } : {}),
 				...(attachments?.length ? { attachments } : {}),
+				...(files?.length ? { pendingFiles: files } : {}),
 			});
 		},
 		[client, sentModelId, notePost, pinnedTediId, viewOnly, chatOff],
@@ -651,7 +657,7 @@ export function WorkspaceChat({
 					slot={composerSlot}
 					placeholder={placeholder}
 					label={composerLabel}
-					onSend={(text, attachments, tediId) => {
+					onSend={(text, attachments, tediId, files) => {
 						if (viewOnly || chatOff) return undefined;
 						onSelectConversation(null);
 						notePost(text);
@@ -661,6 +667,7 @@ export function WorkspaceChat({
 							...answererFields(pinnedTediId, tediId),
 							...(sentModelId ? { modelId: sentModelId } : {}),
 							...(attachments?.length ? { attachments } : {}),
+							...(files?.length ? { pendingFiles: files } : {}),
 						});
 					}}
 					disabledReason={viewOnly ? VIEW_ONLY_CHAT_REASON : chatOff}
@@ -862,7 +869,7 @@ export function WorkspaceChat({
 				slot={composerSlot}
 				placeholder={placeholder}
 				label={composerLabel}
-				onSend={(text, attachments, tediId) => {
+				onSend={(text, attachments, tediId, files) => {
 					const editing = editingTurnId.current;
 					const lastTurn = state.turns.at(-1)?.turnId;
 					const id = send(
@@ -870,6 +877,7 @@ export function WorkspaceChat({
 						attachments,
 						tediId,
 						editing && editing === lastTurn ? editing : undefined,
+						files,
 					);
 					if (id) editingTurnId.current = null;
 					return id;
@@ -1275,7 +1283,16 @@ function Thread({
 					<div className="workspace-chat-turn" data-pending="true">
 						{(!pendingSend.retryOfTurnId ||
 							pendingSend.retryOfTurnId !== visibleTurns.at(-1)?.turnId) && (
-							<UserBubble text={pendingSend.text} sentAt={pendingSend.sentAt} />
+							<>
+								<UserBubble
+									text={pendingSend.text}
+									sentAt={pendingSend.sentAt}
+								/>
+								<PendingChatFiles
+									workspaceId={workspaceId}
+									files={pendingSend.files}
+								/>
+							</>
 						)}
 						<Working
 							label={sendConnectionOpen ? "Sending" : "Waiting to confirm send"}
@@ -2588,6 +2605,7 @@ function Composer({
 		text: string,
 		attachments?: WorkspaceChatAttachmentInput[],
 		answerer?: string,
+		files?: PendingChatFile[],
 	) => string | undefined;
 	state: WorkspaceChatState;
 	client: WorkspaceChatClient | null;
@@ -2884,6 +2902,7 @@ function Composer({
 				...(chatOnly ? { chatOnly } : {}),
 			})),
 			submission.answerer,
+			submission.files,
 		);
 		if (!id) return false;
 		returnedMessages.sent(id);

@@ -267,6 +267,8 @@ export type WorkspaceChatState = {
 		clientTurnId: string;
 		text: string;
 		sentAt: number;
+		/** The files attached, shown in the sending bubble until it is echoed. */
+		files?: PendingChatFile[];
 	} | null;
 	lastError: { code: string; message: string; clientTurnId?: string } | null;
 	/** Seqs already folded; shared between successive states, grows only. */
@@ -1132,6 +1134,15 @@ export function applyWorkspaceChatEvents(
 	let next = state;
 	for (const event of events) next = applyWorkspaceChatEvent(next, event);
 	return next;
+}
+
+/** A file attached to a message that is still being sent. */
+export interface PendingChatFile {
+	outputId: string;
+	title: string;
+	chatOnly?: true;
+	localFile?: File;
+	mimeType?: string;
 }
 
 export function markPendingSend(

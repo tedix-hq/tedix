@@ -14,7 +14,10 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { FileText, Paperclip, X } from "@phosphor-icons/react";
 import { officeFileFormat } from "@tedix/api-contract/utils/office-file-read";
-import { ChatImagePreview } from "@/components/chat-image-preview";
+import {
+	ChatImageOpen,
+	ChatImagePreview,
+} from "@/components/chat-image-preview";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -430,12 +433,14 @@ function AttachedFile({
 		<li>
 			{file.chatOnly ? (
 				localUrl && localImage ? (
-					<img
-						src={localUrl}
-						alt={file.title}
-						className="workspace-chat-image-preview"
-						data-size="chip"
-					/>
+					<ChatImageOpen title={file.title} onOpen={onOpen}>
+						<img
+							src={localUrl}
+							alt={file.title}
+							className="workspace-chat-image-preview"
+							data-size="chip"
+						/>
+					</ChatImageOpen>
 				) : null
 			) : (
 				<ChatImagePreview
@@ -443,6 +448,7 @@ function AttachedFile({
 					outputId={file.outputId}
 					title={file.title}
 					size="chip"
+					onOpen={canPreview ? onOpen : undefined}
 				/>
 			)}
 			<FileText aria-hidden size={14} />

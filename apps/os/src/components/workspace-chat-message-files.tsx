@@ -4,7 +4,9 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-files";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { CaretLeft, CaretRight, FileText } from "@phosphor-icons/react";
+import type { PendingChatFile as PendingFile } from "@/lib/workspace-chat-state";
 import {
 	ChatImageOpen,
 	ChatImagePreview,
@@ -36,46 +38,192 @@ export function WorkspaceChatMessageFiles({
 	chat?: WorkspaceChatFileLocation;
 	canSave: boolean;
 }) {
+	const [opened, setOpened] = useState<number | null>(null);
+	const count = files?.length ?? 0;
+	const open = opened !== null && opened < count ? opened : null;
+	useEffect(() => {
+		if (open === null || count < 2) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+			const target = event.target as HTMLElement | null;
+			if (target?.closest("input, textarea, select, video, audio")) return;
+			event.preventDefault();
+			const step = event.key === "ArrowRight" ? 1 : -1;
+			setOpened((index) =>
+				index === null ? null : (index + step + count) % count,
+			);
+		};
+		document.addEventListener("keydown", onKey, true);
+		return () => document.removeEventListener("keydown", onKey, true);
+	}, [open, count]);
 	if (!files?.length) return null;
+	const current = open === null ? null : files[open]!;
+	const move = (step: number) =>
+		setOpened((index) =>
+			index === null ? null : (index + step + count) % count,
+		);
 	return (
-		<ul aria-label="Message files" className="m-0 grid list-none gap-1 p-0">
-			{files.map((file) => (
-				<li key={file.outputId}>
-					{file.chatOnly ? (
-						chat ? (
-							<ChatUpload
+		<>
+			<ul aria-label="Message files" className="m-0 grid list-none gap-1 p-0">
+				{files.map((file, index) => (
+					<li key={file.outputId}>
+						{file.chatOnly ? (
+							chat ? (
+								<ChatUpload
+									workspaceId={workspaceId}
+									file={file}
+									chat={chat}
+									canSave={canSave}
+									onOpen={() => setOpened(index)}
+								/>
+							) : (
+								file.title
+							)
+						) : (
+							<WorkspaceFile
 								workspaceId={workspaceId}
 								file={file}
-								chat={chat}
-								canSave={canSave}
+								onOpen={() => setOpened(index)}
 							/>
-						) : (
-							file.title
-						)
-					) : (
-						<WorkspaceFile workspaceId={workspaceId} file={file} />
-					)}
+						)}
+					</li>
+				))}
+			</ul>
+			<Dialog
+				open={current !== null}
+				onOpenChange={(next) => {
+					if (!next) setOpened(null);
+				}}
+			>
+				{current ? (
+					<DialogContent size="xl">
+						<DialogHeader>
+							<DialogTitle>{current.title}</DialogTitle>
+						</DialogHeader>
+						<WorkspaceFilePreview
+							key={current.outputId}
+							workspaceId={workspaceId}
+							resourceId={current.outputId}
+							{...(current.chatOnly && chat ? { chat } : {})}
+						/>
+						{count > 1 ? (
+							<div className="flex items-center justify-center gap-3">
+								<Button
+									variant="outline"
+									size="sm"
+									aria-label="Previous file"
+									icon={<CaretLeft aria-hidden />}
+									onClick={() => move(-1)}
+								/>
+								<Text as="span" role="caption" aria-live="polite">
+									{(open ?? 0) + 1} of {count}
+								</Text>
+								<Button
+									variant="outline"
+									size="sm"
+									aria-label="Next file"
+									icon={<CaretRight aria-hidden />}
+									onClick={() => move(1)}
+								/>
+							</div>
+						) : null}
+					</DialogContent>
+				) : null}
+			</Dialog>
+		</>
+	);
+}
+
+/**
+ * The files of a message that is still being sent, shown in its bubble so the
+ * person sees what is going out. Pictures show a preview; any other file shows
+ * its name.
+ */
+export function PendingChatFiles({
+	workspaceId,
+	files,
+}: {
+	workspaceId: string;
+	files?: PendingFile[];
+}) {
+	if (!files?.length) return null;
+	return (
+		<ul
+			aria-label="Files being sent"
+			className="m-0 grid list-none justify-items-end gap-1 p-0"
+			data-testid="pending-chat-files"
+		>
+			{files.map((file) => (
+				<li key={file.outputId}>
+					<PendingFileItem workspaceId={workspaceId} file={file} />
 				</li>
 			))}
 		</ul>
 	);
 }
 
-function WorkspaceFile({
+function PendingFileItem({
 	workspaceId,
 	file,
 }: {
 	workspaceId: string;
-	file: WorkspaceChatAttachment;
+	file: PendingFile;
 }) {
-	const [previewing, setPreviewing] = useState(false);
+	const image = Boolean(file.localFile && file.mimeType?.startsWith("image/"));
+	const [url, setUrl] = useState<string | null>(null);
+	useEffect(() => {
+		if (!file.localFile || !image) return;
+		const made = URL.createObjectURL(
+			file.localFile.slice(0, file.localFile.size, file.mimeType),
+		);
+		setUrl(made);
+		return () => URL.revokeObjectURL(made);
+	}, [file.localFile, file.mimeType, image]);
+	return (
+		<>
+			{file.chatOnly ? (
+				url ? (
+					<img
+						src={url}
+						alt={file.title}
+						className="workspace-chat-image-preview"
+						data-size="message"
+						data-testid="chat-image-preview"
+					/>
+				) : null
+			) : (
+				<ChatImagePreview
+					workspaceId={workspaceId}
+					outputId={file.outputId}
+					title={file.title}
+				/>
+			)}
+			<span className="inline-flex items-center gap-1">
+				<FileText aria-hidden size={14} />
+				<Text as="span" role="caption">
+					{file.title}
+				</Text>
+			</span>
+		</>
+	);
+}
+
+function WorkspaceFile({
+	workspaceId,
+	file,
+	onOpen,
+}: {
+	workspaceId: string;
+	file: WorkspaceChatAttachment;
+	onOpen: () => void;
+}) {
 	return (
 		<>
 			<ChatImagePreview
 				workspaceId={workspaceId}
 				outputId={file.outputId}
 				title={file.title}
-				onOpen={() => setPreviewing(true)}
+				onOpen={onOpen}
 			/>
 			<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
 				{file.title}
@@ -83,17 +231,6 @@ function WorkspaceFile({
 			<Text as="span" role="caption">
 				· Revision {file.revision}
 			</Text>
-			<Dialog open={previewing} onOpenChange={setPreviewing}>
-				<DialogContent size="xl">
-					<DialogHeader>
-						<DialogTitle>{file.title}</DialogTitle>
-					</DialogHeader>
-					<WorkspaceFilePreview
-						workspaceId={workspaceId}
-						resourceId={file.outputId}
-					/>
-				</DialogContent>
-			</Dialog>
 		</>
 	);
 }
@@ -103,13 +240,14 @@ function ChatUpload({
 	file,
 	chat,
 	canSave,
+	onOpen,
 }: {
 	workspaceId: string;
 	file: WorkspaceChatAttachment;
 	chat: WorkspaceChatFileLocation;
 	canSave: boolean;
+	onOpen: () => void;
 }) {
-	const [previewing, setPreviewing] = useState(false);
 	const client = useQueryClient();
 	const input = { workspaceId, resourceId: file.outputId, chat };
 	const metadata = useQuery({
@@ -136,7 +274,7 @@ function ChatUpload({
 	return (
 		<>
 			{metadata && IMAGE_MIME_TYPES.includes(metadata.mimeType) ? (
-				<ChatImageOpen title={file.title} onOpen={() => setPreviewing(true)}>
+				<ChatImageOpen title={file.title} onOpen={onOpen}>
 					<img
 						src={imageRenditionUrl(metadata.url, 640)}
 						srcSet={`${imageRenditionUrl(metadata.url, 640)} 1x, ${imageRenditionUrl(metadata.url, 1280)} 2x`}
@@ -148,7 +286,7 @@ function ChatUpload({
 				</ChatImageOpen>
 			) : null}
 			<div className="flex flex-wrap items-center gap-2">
-				<Button variant="ghost" size="sm" onClick={() => setPreviewing(true)}>
+				<Button variant="ghost" size="sm" onClick={onOpen}>
 					{file.title}
 				</Button>
 				{savedId ? (
@@ -173,14 +311,6 @@ function ChatUpload({
 						: "Could not save the file."}
 				</Text>
 			) : null}
-			<Dialog open={previewing} onOpenChange={setPreviewing}>
-				<DialogContent size="xl">
-					<DialogHeader>
-						<DialogTitle>{file.title}</DialogTitle>
-					</DialogHeader>
-					<WorkspaceFilePreview {...input} />
-				</DialogContent>
-			</Dialog>
 		</>
 	);
 }

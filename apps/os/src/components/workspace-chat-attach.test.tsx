@@ -179,6 +179,12 @@ describe("attaching files in workspace chat", () => {
 			{
 				text: "Total this",
 				attachments: [{ outputId: "out-report.csv", chatOnly: true }],
+				pendingFiles: [
+					expect.objectContaining({
+						outputId: "out-report.csv",
+						chatOnly: true,
+					}),
+				],
 			},
 		]);
 	});

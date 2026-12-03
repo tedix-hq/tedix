@@ -601,6 +601,7 @@ describe("WorkspaceChat", () => {
 				{
 					text: "Summarize this",
 					attachments: [{ outputId: "doc-1" }],
+					pendingFiles: [expect.objectContaining({ outputId: "doc-1" })],
 					...(listOpen ? { newConversation: true } : {}),
 				},
 			]);
