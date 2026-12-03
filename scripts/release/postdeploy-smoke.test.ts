@@ -11,6 +11,7 @@ import {
 	githubWorkloadAssertion,
 	healthProblem,
 	parseArgs,
+	runSmoke,
 	sessionExchangeBody,
 	type SmokeClient,
 	WORK_LIST_CALLABLE,
@@ -501,6 +502,23 @@ describe("checkGateway", () => {
 });
 
 describe("workload credential", () => {
+	test("Ship fails with missing gateway variables even when health passes", async () => {
+		const options = parseArgs([
+			"--health",
+			'data:application/json,{"status":"ok"}',
+		]);
+		const results = await runSmoke(options, {
+			SMOKE_MCP_URL: "",
+			SMOKE_ORGANIZATION_ID: "",
+			SMOKE_PRINCIPAL_ID: PRINCIPAL,
+		});
+		expect(results).toMatchObject([
+			{ ok: true },
+			{ name: "workload credential", ok: false, failureClass: "infra" },
+		]);
+		expect((await runSmoke(options, {})).map(({ ok }) => ok)).toEqual([true]);
+	});
+
 	test("requests the Tedix workload audience", async () => {
 		let requested = "";
 		const assertion = await githubWorkloadAssertion(

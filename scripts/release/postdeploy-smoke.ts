@@ -639,13 +639,31 @@ export async function runSmoke(
 		options.expectedShas,
 		options.shaFields,
 	);
-	if (!options.mcpUrl || !options.organization) return results;
-	const mcpUrl = options.mcpUrl;
-	const organization = options.organization;
+	const mcpUrl = options.mcpUrl?.trim();
+	const organization = options.organization?.trim();
+	const principal = options.principal?.trim();
+	// Ship exports these even when GitHub resolves an unset variable to "".
+	const ship = [
+		"SMOKE_MCP_URL",
+		"SMOKE_ORGANIZATION_ID",
+		"SMOKE_PRINCIPAL_ID",
+	].some((key) => env[key] !== undefined);
+	if (ship && (!mcpUrl || !organization || !principal)) {
+		results.push({
+			name: "workload credential",
+			ok: false,
+			ms: 0,
+			detail:
+				"Ship requires TEDIX_SMOKE_MCP_URL, TEDIX_SMOKE_ORGANIZATION_ID and TEDIX_SMOKE_PRINCIPAL_ID for authenticated smoke.",
+			failureClass: "infra",
+		});
+		return results;
+	}
+	if (!mcpUrl || !organization) return results;
 	let token = env.TEDIX_MCP_BEARER_TOKEN?.trim();
 	const credential = await timed("workload credential", async () => {
 		if (token) return "TEDIX_MCP_BEARER_TOKEN";
-		if (!options.principal)
+		if (!principal)
 			throw new Error("--principal is required for the workload exchange");
 		const assertion = await githubWorkloadAssertion(env);
 		if (env.GITHUB_ACTIONS === "true") console.log(`::add-mask::${assertion}`);
@@ -653,7 +671,7 @@ export async function runSmoke(
 			assertion,
 			sessionExchangeBody({
 				organizationId: organization,
-				principalId: options.principal,
+				principalId: principal,
 				sessionKey: options.sessionKey,
 				mcpUrl,
 			}),
