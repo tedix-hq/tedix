@@ -873,7 +873,7 @@ describe("home approved-write layer (v1)", () => {
 		expect(executor).toHaveBeenCalledTimes(1);
 	});
 
-	it("leaves no partial settlement when event append fails and never redispatches", async () => {
+	it("keeps the retained write result when settlement rolls back and never redispatches", async () => {
 		const db = createKernelRuntimeDb();
 		const { context } = await enqueueWriteProposalTurn(
 			db,
@@ -897,6 +897,7 @@ describe("home approved-write layer (v1)", () => {
 		setKernelToolResultRetainerForTest(async () => reference);
 		const approval = db.approvals[0];
 		if (!approval) throw new Error("approval row missing");
+		const eventsBeforeSettlement = db.events;
 		db.controls.kernelEventInsertError = new Error("event append unavailable");
 
 		await expect(
@@ -906,10 +907,13 @@ describe("home approved-write layer (v1)", () => {
 			}),
 		).resolves.toBe("unknown");
 
-		// The settlement batch is atomic: the run update rolls back with the events.
 		const run = db.runs.find((row) => row.id === "home-write-append-fail");
 		expect(run?.status).toBe("running");
-		expect(run?.metadata).not.toHaveProperty("kernelToolResultReference");
+		expect(run?.metadata).toMatchObject({
+			kernelToolResultReference: reference,
+			kernelWriteExecutedAt: expect.any(String),
+		});
+		expect(db.events).toEqual(eventsBeforeSettlement);
 		expect(db.approvalExecutionReceipts).toEqual([]);
 		db.controls.kernelEventInsertError = null;
 		await expect(

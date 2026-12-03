@@ -32,6 +32,7 @@ import {
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {
 	getKernelRuntimeRun,
+	saveApprovedKernelWriteResultReference,
 	transitionKernelRuntimeRunStatus,
 	updateKernelRuntimeRunForOrg,
 } from "@tedix/db/queries/kernel-runtime-runs";
@@ -645,7 +646,9 @@ export async function settleHomeToolWriteApproval(
 		onSettledTerminal?: (event: KernelRuntimeEvent) => void;
 		holdAfterSettle?: (work: Promise<void>) => void;
 	},
-	admittedMetadata?: Record<string, unknown>,
+	admittedMetadata?: Record<string, unknown> & {
+		kernelWriteExecutedAt: string;
+	},
 ): Promise<
 	"succeeded" | "failed" | "queued" | "closed" | "unknown" | "not_applicable"
 > {
@@ -874,11 +877,12 @@ export async function settleHomeToolWriteApproval(
 		// Approved: claim the run exactly once (requires_approval → running with
 		// the executed-marker). A re-settle or a cancel-race loses this update
 		// and never executes.
+		const writeClaimedAt = admittedMetadata?.kernelWriteExecutedAt ?? settledAt;
 		const claimMetadata = {
 			...runMetadata,
 			approvalStatus: "approved",
 			approvalResolvedAt: settledAt,
-			kernelWriteExecutedAt: settledAt,
+			kernelWriteExecutedAt: writeClaimedAt,
 		};
 		const runningProgress = homeRunProgress({
 			eventCount: 0,
@@ -948,6 +952,25 @@ export async function settleHomeToolWriteApproval(
 					freshSource: true,
 				})
 			: null;
+		const retainMs = Date.now() - executeEndedAt;
+		// A terminal event failure can roll back the settlement batch after the
+		// provider has executed the write. Save the handle outside that batch.
+		if (retainedResult) {
+			await saveApprovedKernelWriteResultReference(context.db, {
+				id: payload.homeRunId,
+				organizationId: payload.organizationId,
+				writeClaimedAt,
+				reference: { ...retainedResult },
+			}).catch((error: unknown) => {
+				console.warn(
+					"[kernelRuntime] approved write result checkpoint failed",
+					{
+						approvalRequestId: input.approval.id,
+						exception: safeExceptionTopology(error),
+					},
+				);
+			});
+		}
 		const evidence = result.ok
 			? boundKernelWriteEvidence({
 					appSlug: payload.appSlug,
@@ -998,7 +1021,7 @@ export async function settleHomeToolWriteApproval(
 				kernelWriteSettleTimings: {
 					executeMs: executeEndedAt - executeStartedAt,
 					...executorTimings,
-					retainMs: Date.now() - executeEndedAt,
+					retainMs,
 				},
 			}),
 			outputRevisionId: outputReceipt?.revisionId ?? null,

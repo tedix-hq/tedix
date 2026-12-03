@@ -33,6 +33,7 @@ import {
 	coreStore,
 	jsonRead,
 	jsonType,
+	jsonWrite,
 	likeText,
 	pgTextArray,
 	unixTime,
@@ -598,6 +599,39 @@ export async function transitionKernelRuntimeRunStatus(
 ): Promise<boolean> {
 	const rows = await buildTransitionKernelRuntimeRunStatusStatement(db, input);
 	return rows.length > 0;
+}
+
+/** Keep the result handle independently of terminal status and events. */
+export async function saveApprovedKernelWriteResultReference(
+	db: DbClient,
+	input: {
+		id: string;
+		organizationId: string;
+		writeClaimedAt: string;
+		reference: Record<string, JsonValue>;
+	},
+): Promise<void> {
+	const runs = coreTable(db, d1KernelRuntimeRuns);
+	await db
+		.update(runs)
+		.set({
+			metadata: jsonWrite(
+				db,
+				runs.metadata,
+				["kernelToolResultReference"],
+				input.reference,
+			),
+		})
+		.where(
+			and(
+				eq(runs.id, input.id),
+				eq(runs.organizationId, input.organizationId),
+				eq(
+					jsonRead(db, runs.metadata, ["kernelWriteExecutedAt"]),
+					input.writeClaimedAt,
+				),
+			),
+		);
 }
 
 export interface SettleKernelRuntimeTurnParams {
