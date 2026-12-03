@@ -1,0 +1,11 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import HomePage from "../components/HomePage.astro";
+import RecentBlogPosts from "../components/RecentBlogPosts.astro";
+---
+
+<BaseLayout title="Tedix — AI That Learns Your Business">
+	<HomePage>
+		<RecentBlogPosts server:defer />
+	</HomePage>
+</BaseLayout>
