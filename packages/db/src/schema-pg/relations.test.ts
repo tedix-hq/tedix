@@ -2,8 +2,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { expect, it } from "vite-plus/test";
 import { getTableName, is, Table, type Column } from "drizzle-orm";
 import type { AnyRelations } from "drizzle-orm/relations";
-import { relations as d1Relations } from "../schema/relations";
-import { relations } from "./relations";
+import { getD1Relations } from "../schema/relations";
+import { getPostgresRelations } from "./relations";
 import * as schema from "./core";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { pgTableDdl } from "../test/pg-schema-ddl";
@@ -42,8 +42,9 @@ function graph(config: AnyRelations) {
 }
 
 it("preserves every canonical relationship and covers all current db.query table accesses", () => {
+	const relations = getPostgresRelations();
 	const pg = graph(relations);
-	for (const [name, config] of Object.entries(graph(d1Relations)))
+	for (const [name, config] of Object.entries(graph(getD1Relations())))
 		expect(pg[name], name).toEqual(config);
 	expect(Object.keys(relations).sort()).toEqual(
 		Object.entries(schema)

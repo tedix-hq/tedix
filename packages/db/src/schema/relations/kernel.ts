@@ -4,10 +4,9 @@
  * Imported directly by the composition root; do not add a barrel.
  */
 
-import { defineRelationsPart } from "drizzle-orm";
-import * as schema from "../index";
+import type { D1RelationsBuilder } from "../relations";
 
-export const kernelRelations = defineRelationsPart(schema, (r) => ({
+export const kernelRelations = (r: D1RelationsBuilder) => ({
 	// =========================================================================
 	// KERNEL RUNTIME (Home run/event ledger)
 	//
@@ -194,4 +193,4 @@ export const kernelRelations = defineRelationsPart(schema, (r) => ({
 			to: r.tedis.id,
 		}),
 	},
-}));
+});

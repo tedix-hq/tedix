@@ -4,10 +4,9 @@
  * Imported directly by the composition root; do not add a barrel.
  */
 
-import { defineRelationsPart } from "drizzle-orm";
-import * as schema from "../index";
+import type { D1RelationsBuilder } from "../relations";
 
-export const tediRuntimeRelations = defineRelationsPart(schema, (r) => ({
+export const tediRuntimeRelations = (r: D1RelationsBuilder) => ({
 	// =========================================================================
 	// TEDI RUNTIME OPS (per-turn hot path: events, artifacts, leases, crons)
 	// =========================================================================
@@ -79,4 +78,4 @@ export const tediRuntimeRelations = defineRelationsPart(schema, (r) => ({
 			to: r.tedis.id,
 		}),
 	},
-}));
+});

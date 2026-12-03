@@ -4,10 +4,9 @@
  * Imported directly by the composition root; do not add a barrel.
  */
 
-import { defineRelationsPart } from "drizzle-orm";
-import * as schema from "../index";
+import type { D1RelationsBuilder } from "../relations";
 
-export const mcpRelations = defineRelationsPart(schema, (r) => ({
+export const mcpRelations = (r: D1RelationsBuilder) => ({
 	// =========================================================================
 	// MCP PAYMENTS (inline x402 gating — served on the request hot path)
 	//
@@ -136,4 +135,4 @@ export const mcpRelations = defineRelationsPart(schema, (r) => ({
 			to: r.organizations.id,
 		}),
 	},
-}));
+});

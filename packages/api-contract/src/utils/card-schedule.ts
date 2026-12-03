@@ -86,11 +86,20 @@ export function cardIsDue(card: object, now: Date, timeZone?: string): boolean {
 	});
 }
 
-const months = Array.from({ length: 12 }, (_, month) =>
-	new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" })
-		.format(new Date(Date.UTC(2000, month, 1)))
-		.toLowerCase(),
-);
+const months = [
+	"january",
+	"february",
+	"march",
+	"april",
+	"may",
+	"june",
+	"july",
+	"august",
+	"september",
+	"october",
+	"november",
+	"december",
+];
 const deadlinePattern = new RegExp(
 	`\\bby\\s+(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\\s+)?(\\d{1,2})\\s+(${months.join("|")})(?:\\s+(\\d{4}))?\\b`,
 	"gi",

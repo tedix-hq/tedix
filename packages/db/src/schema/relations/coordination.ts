@@ -4,10 +4,9 @@
  * Imported directly by the composition root; do not add a barrel.
  */
 
-import { defineRelationsPart } from "drizzle-orm";
-import * as schema from "../index";
+import type { D1RelationsBuilder } from "../relations";
 
-export const coordinationRelations = defineRelationsPart(schema, (r) => ({
+export const coordinationRelations = (r: D1RelationsBuilder) => ({
 	// =========================================================================
 	// EXTERNAL AGENT IDENTITY (composite org-scoped FKs)
 	// =========================================================================
@@ -200,4 +199,4 @@ export const coordinationRelations = defineRelationsPart(schema, (r) => ({
 			to: [r.workItems.orgId, r.workItems.id],
 		}),
 	},
-}));
+});

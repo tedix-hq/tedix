@@ -4,10 +4,9 @@
  * Imported directly by the composition root; do not add a barrel.
  */
 
-import { defineRelationsPart } from "drizzle-orm";
-import * as schema from "../index";
+import type { D1RelationsBuilder } from "../relations";
 
-export const miscRelations = defineRelationsPart(schema, (_r) => ({
+export const miscRelations = (_r: D1RelationsBuilder) => ({
 	// =========================================================================
 	// AUDIT EVENTS (organizationId is text, no Drizzle .references() FK)
 	// =========================================================================
@@ -17,4 +16,4 @@ export const miscRelations = defineRelationsPart(schema, (_r) => ({
 	// Tenant bundle rows are keyed by slug and have no Drizzle FK by design.
 	tenantBundles: {},
 	cmsSites: {},
-}));
+});

@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vite-plus/test";
 import { adaptPostgresClient } from "../core-store/client";
 import { createDbQueryClient } from "../query-client";
-import { relations } from "../schema-pg/relations";
+import { getPostgresRelations } from "../schema-pg/relations";
 import { createD1Facade } from "../test/d1-facade";
 import {
 	abortCmsCaptureCronPause,
@@ -959,7 +959,7 @@ describe("CMS restore fence advisory locks on Postgres", () => {
 		`);
 		const batches: string[][] = [];
 		const db = adaptPostgresClient(
-			drizzle({ client: engine, relations }),
+			drizzle({ client: engine, relations: getPostgresRelations() }),
 			(statements) => {
 				batches.push(statements.map((statement) => statement.sql));
 				return engine.transaction(async (transaction) => {

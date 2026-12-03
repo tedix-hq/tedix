@@ -3,7 +3,7 @@ import { PgTable, type PgDialect } from "drizzle-orm/pg-core";
 import { QueryPromise } from "drizzle-orm/query-promise";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { relations } from "../schema-pg/relations";
+import { getPostgresRelations } from "../schema-pg/relations";
 import postgres from "postgres";
 import { createDbClient, type DbClient } from "../client";
 import * as schema from "../schema-pg/core";
@@ -191,7 +191,7 @@ export function createCoreStore(
 	// A dead idle client is removed and reported here; the next query opens a
 	// fresh connection instead of failing the scope.
 	client.on("error", () => undefined);
-	const native = drizzle({ client, relations });
+	const native = drizzle({ client, relations: getPostgresRelations() });
 	// Atomic batches need several statements in one transaction. node-postgres
 	// cannot pipeline them, so a multi-statement batch uses postgres.js, which
 	// sends them as one extended-protocol batch with one Sync (one implicit

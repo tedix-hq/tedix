@@ -1,6 +1,4 @@
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
-import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstations";
 import {
 	assertOriginalExecutionRestriction,
 	resolveTurnExecutionRestriction,
@@ -1467,6 +1465,13 @@ export const runtimeFacetTurns = {
 						attemptId: binding.attemptId,
 					};
 					const db = coreDb(this.env);
+					const [
+						{ getAuthoritativeWorkItemAttempt },
+						{ getWorkstationInspectionAuthority },
+					] = await Promise.all([
+						import("@tedix/db/queries/work-items/attempts"),
+						import("@tedix/db/queries/workstations"),
+					]);
 					const [attempt, authority] = await Promise.all([
 						getAuthoritativeWorkItemAttempt(db, {
 							...target,

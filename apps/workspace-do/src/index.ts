@@ -58,10 +58,7 @@ import {
 	type MemoryQueryResult,
 } from "@tedix/db/queries/memory-graph/tenant-rpc";
 import type { WorkspaceRpc } from "./do";
-import {
-	workspaceRecoveryScope,
-	type WorkspaceRecoveryPhase,
-} from "./workspace-recovery-drill";
+import type { WorkspaceRecoveryPhase } from "./workspace-recovery-drill";
 import { personChatsName, type PersonChatsOwner } from "./person-chats";
 import type {
 	CoordinationResponse,
@@ -257,6 +254,8 @@ export class InternalEntrypoint
 		drillId: string,
 		phase: WorkspaceRecoveryPhase,
 	) {
+		const { workspaceRecoveryScope } =
+			await import("./workspace-recovery-drill");
 		const scope = await workspaceRecoveryScope(
 			organizationId,
 			agentId,

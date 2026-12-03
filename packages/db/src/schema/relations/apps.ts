@@ -4,10 +4,9 @@
  * Imported directly by the composition root; do not add a barrel.
  */
 
-import { defineRelationsPart } from "drizzle-orm";
-import * as schema from "../index";
+import type { D1RelationsBuilder } from "../relations";
 
-export const appRelations = defineRelationsPart(schema, (r) => ({
+export const appRelations = (r: D1RelationsBuilder) => ({
 	// =========================================================================
 	// APPS
 	// =========================================================================
@@ -170,4 +169,4 @@ export const appRelations = defineRelationsPart(schema, (r) => ({
 			to: r.items.id,
 		}),
 	},
-}));
+});

@@ -4,10 +4,9 @@
  * Imported directly by the composition root; do not add a barrel.
  */
 
-import { defineRelationsPart } from "drizzle-orm";
-import * as schema from "../index";
+import type { D1RelationsBuilder } from "../relations";
 
-export const tediRelations = defineRelationsPart(schema, (r) => ({
+export const tediRelations = (r: D1RelationsBuilder) => ({
 	// TEDIS
 	// =========================================================================
 
@@ -252,4 +251,4 @@ export const tediRelations = defineRelationsPart(schema, (r) => ({
 			to: r.tediEmailMessages.id,
 		}),
 	},
-}));
+});

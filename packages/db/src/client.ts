@@ -5,12 +5,12 @@
 
 import { drizzle } from "drizzle-orm/d1";
 import * as schema from "./schema/index";
-import { relations } from "./schema/relations";
+import { getD1Relations } from "./schema/relations";
 import { observeD1, registerD1BindingKey } from "./slow-query";
 import type { LogArchiveSource } from "./utils/log-archive";
 
 export function createDbClient(d1: D1Database) {
-	return drizzle(observeD1(d1), { relations });
+	return drizzle(observeD1(d1), { relations: getD1Relations() });
 }
 
 /**
@@ -248,7 +248,9 @@ export function createDbSession(
 		// instance has an identical query surface, and `$client` narrows from
 		// D1Database to D1DatabaseSession. Callers that reach for it take
 		// `D1Executor`, which both satisfy.
-		db: drizzle(measured, { relations }) as unknown as DbClient,
+		db: drizzle(measured, {
+			relations: getD1Relations(),
+		}) as unknown as DbClient,
 		getBookmark: () => session.getBookmark() ?? null,
 	};
 }

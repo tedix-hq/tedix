@@ -1,15 +1,16 @@
 /**
  * Drizzle Relations v2 composition root.
  *
- * The empty main relation set is load-bearing: defineRelations() includes every
- * table from the runtime schema so db.query remains complete. Domain parts then
- * override only the tables whose relationships they own. Drizzle requires the
- * main relations object to be spread first.
- *
- * @see https://orm.drizzle.team/docs/relations#relations-parts
+ * Build one graph from the domain definitions so Drizzle scans and indexes
+ * the runtime schema once per isolate. defineRelations includes tables that
+ * have no explicit relationships, keeping db.query complete.
  */
 
-import { defineRelations } from "drizzle-orm";
+import {
+	defineRelations,
+	type ExtractTablesFromSchema,
+	type RelationsBuilder,
+} from "drizzle-orm";
 import * as schema from "./index";
 import { appRelations } from "./relations/apps";
 import { billingRelations } from "./relations/billing";
@@ -29,22 +30,32 @@ import { workItemRelations } from "./relations/work-items";
 // tedi_tasks stays in the D1 schema for the historical work_items foreign key
 // but has no Postgres core table, so it stays out of the relations graph.
 const { tediTasks: _tediTasks, ...relationsSchema } = schema;
-const baseRelations = defineRelations(relationsSchema);
 
-export const relations = {
-	...baseRelations,
-	...tenancyRelations,
-	...appRelations,
-	...catalogRelations,
-	...tediRelations,
-	...tediRuntimeRelations,
-	...workItemRelations,
-	...coordinationRelations,
-	...platformRelations,
-	...cognitionRelations,
-	...earnedDelegationRelations,
-	...billingRelations,
-	...kernelRelations,
-	...mcpRelations,
-	...miscRelations,
-};
+export type D1RelationsBuilder = RelationsBuilder<
+	ExtractTablesFromSchema<typeof relationsSchema>
+>;
+
+const buildRelations = () =>
+	defineRelations(relationsSchema, (r) => ({
+		...tenancyRelations(r),
+		...appRelations(r),
+		...catalogRelations(r),
+		...tediRelations(r),
+		...tediRuntimeRelations(r),
+		...workItemRelations(r),
+		...coordinationRelations(r),
+		...platformRelations(r),
+		...cognitionRelations(r),
+		...earnedDelegationRelations(r),
+		...billingRelations(r),
+		...kernelRelations(r),
+		...mcpRelations(r),
+		...miscRelations(r),
+	}));
+
+let relations: ReturnType<typeof buildRelations> | undefined;
+
+/** A Worker can start without a D1 client. Build the graph when it needs one. */
+export function getD1Relations() {
+	return (relations ??= buildRelations());
+}

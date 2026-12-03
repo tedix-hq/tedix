@@ -48,10 +48,9 @@ import {
 	type WorkspaceChangeInput,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
-import {
+import type {
 	runWorkspaceRecoveryDrill,
-	workspaceRecoveryScope,
-	type WorkspaceRecoveryPhase,
+	WorkspaceRecoveryPhase,
 } from "./workspace-recovery-drill";
 import type { Message } from "@earendil-works/pi-ai";
 import { createDbSession } from "@tedix/db/client";
@@ -110,10 +109,6 @@ import { guestMayUseMemory } from "./guest-memory";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { getTediById, getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access";
-import {
-	getSkillEntryBySlug,
-	isSkillReadableByTedi,
-} from "@tedix/db/queries/cognitive/skill-crud";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import {
 	retireWorkspaceOutputIndex,
@@ -1075,6 +1070,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		drillId: string,
 	) {
 		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
+			const { runWorkspaceRecoveryDrill, workspaceRecoveryScope } =
+				await import("./workspace-recovery-drill");
 			const fixture = await workspaceRecoveryScope(
 				scope.organizationId,
 				agentId,
@@ -7298,6 +7295,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	async #referencedSkills(scope: WorkspaceScope, text: string) {
 		const slugs = parseSkillReferences(text).slice(0, 3);
 		if (slugs.length === 0) return [];
+		const { getSkillEntryBySlug, isSkillReadableByTedi } =
+			await import("@tedix/db/queries/cognitive/skill-crud");
 		const db = coreDb(this.env);
 		const rows = await Promise.all(
 			slugs.map((slug) =>
