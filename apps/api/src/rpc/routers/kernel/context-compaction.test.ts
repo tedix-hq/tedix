@@ -327,15 +327,8 @@ describe("assembleHomeContext — history compaction", () => {
 
 		const ctx = await assembleHomeContext(db, ORG_ID, {
 			conversationId: "home:long",
-			// Tight enough that the transcript crosses the compaction trigger, but
-			// not so tight that no handoff can fit.
-			//
-			// Was 900. The assertions are unchanged; only this calibration moved,
-			// because the guard now measures the SYSTEM_PROMPT reserve
-			// (SYSTEM_PROMPT_RESERVE_CHARS = 8 600 chars = 2 150 tokens) as part of
-			// the prompt. A 900-token budget can no longer hold a Home prompt at
-			// all, so it would degrade to dropping history and stop exercising
-			// compaction — which is what this test exists to cover.
+			// Cross the compaction trigger while leaving enough room for the
+			// system prompt and a checkpoint with a retained tail.
 			maxPromptTokens: 3_000,
 		});
 		warn.mockRestore();

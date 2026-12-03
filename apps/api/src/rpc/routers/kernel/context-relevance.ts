@@ -96,11 +96,10 @@ export function rankByQueryRelevance<T>(
 /**
  * Chars reserved for the route-planner SYSTEM_PROMPT, which `assembleHomeContext`
  * cannot import without a cycle (`route-planner.ts` imports the renderer from
- * this module). Measured at 8 917 chars; pinned from the planner side by a
- * test, so growing the system prompt past it fails loudly instead of silently
- * eating the margin.
+ * this module). The measured 9,478 chars round up to 9,500; the budget test
+ * catches prompt growth past that reserve.
  */
-export const SYSTEM_PROMPT_RESERVE_CHARS = 9_000;
+export const SYSTEM_PROMPT_RESERVE_CHARS = 9_500;
 
 /**
  * Tokens held back from the window for the planner's completion. The route
@@ -140,11 +139,8 @@ export function maxPromptTokensForWindow(contextWindowTokens: number): number {
 /**
  * Default prompt budget: the Azure window minus the completion reserve.
  *
- * Net effect versus the 124 000 this replaces is a wash, deliberately. That
- * number hid a reserve for a system prompt it mis-measured; the budget is now
- * 126 000 and `estimateContextChars` spends 8 000 chars (2 000 tokens) of it on
- * the real SYSTEM_PROMPT reserve, leaving ~124 000 tokens for context + history.
- * The derivation is explicit; the boundary did not move.
+ * `estimateContextChars` counts the system prompt reserve against this budget
+ * alongside the rendered context, conversation history, and operator message.
  */
 export const DEFAULT_MAX_PROMPT_TOKENS = maxPromptTokensForWindow(
 	AZURE_CONTEXT_WINDOW_TOKENS,
