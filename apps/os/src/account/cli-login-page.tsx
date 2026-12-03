@@ -351,9 +351,11 @@ export function CliLoginPage() {
 			kind="cli"
 			eyebrow="TEDIX CLI"
 			title={
-				selectingMultiple && step === "permissions"
-					? "Choose CLI permissions"
-					: "Choose organizations"
+				!selectingMultiple
+					? IDENTITY_JOURNEY_COPY.workspaceSelection.title
+					: step === "permissions"
+						? "Choose CLI permissions"
+						: "Choose organizations"
 			}
 			description={
 				selectingMultiple
