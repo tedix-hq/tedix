@@ -20,7 +20,7 @@
  */
 
 import { type SQL, and, eq, isNotNull, sql } from "drizzle-orm";
-import type { DbClient } from "../../client";
+import { getLogStores, type DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
 import { billingPlanVersions as schemaBillingPlanVersions } from "../../schema/billing";
@@ -156,21 +156,31 @@ async function activeExternalPrincipalIds(
 	db: DbClient,
 	params: ListActiveBillingAgentsParams,
 ): Promise<Map<string, string>> {
-	const attributions = coreTable(db, schemaExternalAgentAttributions);
-	const rows = await db
-		.select({
-			agentId: attributions.principalId,
-			lastAt: sql<string | null>`MAX(${attributions.occurredAt})`.as("last_at"),
-		})
-		.from(attributions)
-		.where(
-			and(
-				eq(attributions.organizationId, params.organizationId),
-				...inPeriod(db, sql`${attributions.occurredAt}`, params, false),
-			),
-		)
-		.groupBy(attributions.principalId);
-	return mergeActivity(rows);
+	const read = (store: DbClient) => {
+		const attributions = coreTable(store, schemaExternalAgentAttributions);
+		return store
+			.select({
+				agentId: attributions.principalId,
+				lastAt: sql<string | null>`MAX(${attributions.occurredAt})`.as(
+					"last_at",
+				),
+			})
+			.from(attributions)
+			.where(
+				and(
+					eq(attributions.organizationId, params.organizationId),
+					...inPeriod(store, sql`${attributions.occurredAt}`, params, false),
+				),
+			)
+			.groupBy(attributions.principalId);
+	};
+	// Read core first so a retention copy racing the query is visible in at
+	// least one store. MAX per principal also deduplicates overlapping copies.
+	const core = await read(db);
+	const logs = await Promise.all(
+		(getLogStores(db)?.partitions ?? []).map(({ db: store }) => read(store)),
+	);
+	return mergeActivity([...core, ...logs.flat()]);
 }
 
 /**

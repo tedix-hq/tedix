@@ -1447,26 +1447,41 @@ const retireAbandonedSession = authed.retireAbandonedSession.handler(
 	},
 );
 
+// The private API overlay selects one organization for the guarded pilot.
+function routeMcpAttributionToLogs(
+	env: CloudflareEnv,
+	organizationId: string,
+): boolean {
+	return (
+		(env as { MCP_ATTRIBUTION_LOGS_PILOT_ORG?: string })
+			.MCP_ATTRIBUTION_LOGS_PILOT_ORG === organizationId
+	);
+}
+
 const recordAttribution = authed.recordAttribution.handler(
 	async ({ input, context }) => {
 		const organizationId = requireOrganization(context, input.organizationId);
 		await requireBoundPrincipal(context, organizationId, input.principalId);
 		try {
-			return await recordExternalAgentAttribution(context.db, {
-				id: crypto.randomUUID(),
-				organizationId,
-				principalId: input.principalId,
-				sessionId: input.sessionId,
-				targetType: input.targetType,
-				targetId: input.targetId,
-				role: input.role,
-				workItemId: input.workItemId,
-				metadata:
-					input.metadata === undefined
-						? undefined
-						: toJsonRecord(input.metadata),
-				occurredAt: new Date().toISOString(),
-			});
+			return await recordExternalAgentAttribution(
+				context.db,
+				{
+					id: crypto.randomUUID(),
+					organizationId,
+					principalId: input.principalId,
+					sessionId: input.sessionId,
+					targetType: input.targetType,
+					targetId: input.targetId,
+					role: input.role,
+					workItemId: input.workItemId,
+					metadata:
+						input.metadata === undefined
+							? undefined
+							: toJsonRecord(input.metadata),
+					occurredAt: new Date().toISOString(),
+				},
+				routeMcpAttributionToLogs(context.env, organizationId),
+			);
 		} catch (error) {
 			rethrowIdentityError(error);
 		}
@@ -1707,19 +1722,23 @@ const recordVerifiedMcpExecution = authed.recordVerifiedMcpExecution.handler(
 			);
 		}
 		try {
-			return await recordVerifiedExternalAgentMcpExecution(context.db, {
-				id: crypto.randomUUID(),
-				organizationId: input.organizationId,
-				principalId: input.principalId,
-				sessionId: input.sessionId,
-				targetId: input.targetId,
-				clientRecordId: input.clientRecordId,
-				metadata:
-					input.metadata === undefined
-						? undefined
-						: toJsonRecord(input.metadata),
-				occurredAt: input.occurredAt,
-			});
+			return await recordVerifiedExternalAgentMcpExecution(
+				context.db,
+				{
+					id: crypto.randomUUID(),
+					organizationId: input.organizationId,
+					principalId: input.principalId,
+					sessionId: input.sessionId,
+					targetId: input.targetId,
+					clientRecordId: input.clientRecordId,
+					metadata:
+						input.metadata === undefined
+							? undefined
+							: toJsonRecord(input.metadata),
+					occurredAt: input.occurredAt,
+				},
+				routeMcpAttributionToLogs(context.env, input.organizationId),
+			);
 		} catch (error) {
 			rethrowIdentityError(error);
 		}

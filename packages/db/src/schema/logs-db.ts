@@ -16,11 +16,9 @@
  *   inserts and compare-and-set reads need them there. The retention job's
  *   `move_to_logs_db` mode copies rows older than the keep window here,
  *   verifies the copy, and only then removes them from the main database.
- * - `external_agent_attributions`: new rows stay in the main database, where
- *   the insert checks the issuing credential and the unique key. The retention
- *   move takes only `mcp_execution` rows past the keep window that no review
- *   evidence cites; the writers check the logs database before inserting an
- *   attribution that old, so a replay never creates a second copy.
+ * - `external_agent_attributions`: the guarded pilot writes verified MCP
+ *   receipts without Work or review authority here after checking the core
+ *   credential. Receipt lookups cover core and every bound partition.
  *
  * - `tedi_call_costs`: verified copies of eligible platform gateway receipts
  *   past the keep window. Core holds the source rows and the gateway uniqueness
@@ -49,6 +47,7 @@ import {
 	sqliteTable,
 	text,
 	index,
+	primaryKey,
 	type SQLiteTable,
 } from "drizzle-orm/sqlite-core";
 import { getColumns, getTableName } from "drizzle-orm";
@@ -97,6 +96,21 @@ export const logDeletedSkillRuns = sqliteTable(
 	(table) => [index("log_deleted_skill_runs_org_idx").on(table.organizationId)],
 );
 
+/** Active-partition routing fence for keys whose receipt must stay in core. */
+export const logCoreMcpAttributionKeys = sqliteTable(
+	"log_core_mcp_attribution_keys",
+	{
+		organizationId: text("organization_id").notNull(),
+		principalId: text("principal_id").notNull(),
+		targetId: text("target_id").notNull(),
+	},
+	(table) => [
+		primaryKey({
+			columns: [table.organizationId, table.principalId, table.targetId],
+		}),
+	],
+);
+
 export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	auditEvents,
 	auditMetadataRefs,
@@ -117,6 +131,7 @@ export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	logPartition,
 	logDeletionFences,
 	logDeletedSkillRuns,
+	logCoreMcpAttributionKeys,
 ];
 
 export const LOGS_ORGANIZATION_TABLES = LOGS_DB_TABLES.flatMap((table) => {
@@ -193,9 +208,18 @@ export const LOGS_DB_INDEXES: readonly {
 		table: "tedi_call_costs",
 		ddl: `CREATE INDEX "idx_call_costs_source" ON "tedi_call_costs" ("tedi_id", "source", "snapshot_at");`,
 	},
+	// Core uses (created_at, id) for its retention cursor. Logs keep their index.
+	{
+		table: "tedi_call_costs",
+		ddl: `CREATE INDEX "idx_call_costs_created" ON "tedi_call_costs" ("created_at");`,
+	},
 	{
 		table: "external_agent_attributions",
 		ddl: `CREATE INDEX "idx_external_agent_attribution_session" ON "external_agent_attributions" ("organization_id", "session_id", "occurred_at");`,
+	},
+	{
+		table: "external_agent_attributions",
+		ddl: `CREATE INDEX "idx_external_agent_attribution_org_occurred" ON "external_agent_attributions" ("organization_id", "occurred_at", "principal_id");`,
 	},
 	// Dropped from main on 21 Nov 2026 as a prefix of
 	// idx_tedi_runtime_events_org_unfinished; the logs databases keep it.

@@ -508,12 +508,17 @@ describe("external agent attribution retention", () => {
 		);
 		const db = createDbQueryClient(createD1Facade(sqlite));
 		const spec = getD1RetentionTableSpec("external_agent_attributions")!;
-		const seed = (id: string, targetType: string, org = "org-example") =>
+		const seed = (
+			id: string,
+			targetType: string,
+			metadata = "{}",
+			workItemId: string | null = null,
+		) =>
 			sqlite
 				.prepare(`INSERT INTO external_agent_attributions
-				(id, organization_id, principal_id, session_id, target_type, target_id, role, metadata, occurred_at)
-				VALUES (?, ?, 'principal-example', 'session-example', ?, ?, 'executor', '{}', '2026-08-01T10:00:00.000Z')`)
-				.run(id, org, targetType, `target-${id}`);
+				(id, organization_id, principal_id, session_id, target_type, target_id, role, metadata, work_item_id, occurred_at)
+				VALUES (?, 'org-example', 'principal-example', 'session-example', ?, ?, 'executor', ?, ?, '2026-08-01T10:00:00.000Z')`)
+				.run(id, targetType, `target-${id}`, metadata, workItemId);
 		const review = (id: string, executionId: string, org = "org-example") =>
 			sqlite
 				.prepare(`INSERT INTO external_agent_review_evidence
@@ -549,6 +554,8 @@ describe("external agent attribution retention", () => {
 		seed("attempt", "work_item_attempt");
 		seed("late-review", "mcp_execution");
 		seed("other-org-review", "mcp_execution");
+		seed("reviewable", "mcp_execution", '{"reputationContext":{}}');
+		seed("work-bound", "mcp_execution", "{}", "work-1");
 		review("review-1", "reviewed");
 		// A review in another organization does not pin this row.
 		review("review-2", "other-org-review", "org-other");
@@ -564,13 +571,20 @@ describe("external agent attribution retention", () => {
 			"late-review",
 			"other-org-review",
 		]);
-		expect(filtered.referencedRows).toBe(3);
+		expect(filtered.referencedRows).toBe(5);
 		review("review-3", "late-review");
 		const deleted = await deleteD1RetentionRows(db, spec, page, "2026-09-01");
 		expect(deleted).toBe(2);
 		expect(
 			(await readD1RetentionPage(db, spec, null)).map((row) => row.id),
-		).toEqual(["attempt", "commit", "late-review", "reviewed"]);
+		).toEqual([
+			"attempt",
+			"commit",
+			"late-review",
+			"reviewable",
+			"reviewed",
+			"work-bound",
+		]);
 	});
 });
 

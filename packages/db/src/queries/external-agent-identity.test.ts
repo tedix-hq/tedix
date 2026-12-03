@@ -1,6 +1,7 @@
 import { listExternalAgentSessionHarnessesByIds } from "./external-agent-identity/session-state";
 import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
+import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
 import { describe, expect, it } from "vite-plus/test";
 import { configureLogStore, createDbClient, type DbClient } from "../client";
 import {
@@ -11,7 +12,10 @@ import { workAttempts } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { tableDdl } from "../test/schema-ddl";
-import { recordExternalAgentAttribution } from "./external-agent-identity/attribution";
+import {
+	readExternalAgentAttributionById,
+	recordExternalAgentAttribution,
+} from "./external-agent-identity/attribution";
 import { getExternalAgentContextualReputation } from "./external-agent-identity/contextual-reputation";
 import {
 	endExternalAgentSession,
@@ -773,6 +777,214 @@ describe("external-agent identity", () => {
 		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
 			reason: "immutable_session_conflict",
 		});
+	});
+
+	it("commits one credential-authenticated MCP receipt across retries and rotation", async () => {
+		const db = fixture();
+		const actor = await principal(db);
+		const session = await openExternalAgentSession(db, sessionInput(actor.id));
+		const now = new Date().toISOString();
+		const credential = await recordExternalAgentMcpCredential(db, {
+			id: "credential",
+			organizationId: ORG,
+			principalId: actor.id,
+			sessionId: session.id,
+			clientRecordId: "gateway-client",
+			mcpServerId: "gateway",
+			mcpServerUrl: "https://gateway.example/mcp",
+			issuedAt: NOW,
+			expiresAt: now,
+		});
+		const input = {
+			id: "receipt",
+			organizationId: ORG,
+			principalId: actor.id,
+			sessionId: session.id,
+			clientRecordId: credential.clientRecordId,
+			targetId: "call",
+			metadata: { tool: { name: "test-tool" } },
+			occurredAt: now,
+		};
+		const legacy = await recordVerifiedExternalAgentMcpExecution(db, {
+			...input,
+			id: "legacy",
+			targetId: "legacy",
+		});
+		function logPartition(id: string) {
+			const sqlite = new DatabaseSync(":memory:");
+			sqlite.exec(renderLogsDbSchema());
+			sqlite
+				.prepare("INSERT INTO log_partition VALUES (?, 'active', ?, NULL, ?)")
+				.run(id, now, now);
+			return { sqlite, binding: createD1Facade(sqlite) };
+		}
+		const first = logPartition("first");
+		configureLogStore(db, { LOGS_DB: first.binding });
+		expect(
+			await recordVerifiedExternalAgentMcpExecution(
+				db,
+				{
+					...input,
+					id: "retry",
+					targetId: legacy.targetId,
+				},
+				true,
+			),
+		).toEqual(legacy);
+
+		await expect(
+			recordVerifiedExternalAgentMcpExecution(
+				db,
+				{
+					...input,
+					clientRecordId: "wrong-credential",
+				},
+				true,
+			),
+		).rejects.toMatchObject({ reason: "credential_inactive" });
+		expect(
+			await readExternalAgentAttributionById(db, ORG, input.id),
+		).toBeUndefined();
+
+		first.sqlite
+			.exec(`CREATE TRIGGER reject_receipt BEFORE INSERT ON external_agent_attributions
+			BEGIN SELECT RAISE(ABORT, 'destination unavailable'); END;`);
+		await expect(
+			recordVerifiedExternalAgentMcpExecution(db, input, true),
+		).rejects.toThrow();
+		expect(
+			await readExternalAgentAttributionById(db, ORG, input.id),
+		).toBeUndefined();
+		first.sqlite.exec("DROP TRIGGER reject_receipt");
+
+		const [receipt, duplicate] = await Promise.all([
+			recordVerifiedExternalAgentMcpExecution(db, input, true),
+			recordVerifiedExternalAgentMcpExecution(
+				db,
+				{ ...input, id: "concurrent" },
+				true,
+			),
+		]);
+		expect(duplicate).toEqual(receipt);
+		expect(await db.select().from(externalAgentAttributions)).toEqual([legacy]);
+		expect(await readExternalAgentAttributionById(db, ORG, receipt.id)).toEqual(
+			receipt,
+		);
+		expect(receipt.metadata).toMatchObject(input.metadata);
+		expect(
+			await readExternalAgentAttributionById(db, "other-tenant", receipt.id),
+		).toBeUndefined();
+
+		const reputationContext = {
+			taskFamily: "change",
+			repositoryKey: "repo",
+			repositoryVersion: "v1",
+			riskLevel: "low" as const,
+			environment: "test",
+		};
+		const reviewable = await recordVerifiedExternalAgentMcpExecution(
+			db,
+			{
+				...input,
+				id: "reviewable",
+				targetId: "reviewable",
+				metadata: { reputationContext },
+			},
+			true,
+		);
+		expect(
+			await db
+				.select()
+				.from(externalAgentAttributions)
+				.where(eq(externalAgentAttributions.id, reviewable.id)),
+		).toEqual([reviewable]);
+		const review = {
+			id: "review",
+			organizationId: ORG,
+			executionAttributionId: reviewable.id,
+			reviewerPrincipalType: "user" as const,
+			reviewerPrincipalId: "independent-user",
+			context: reputationContext,
+			outcome: "success" as const,
+			score: 1,
+			policyViolationSeverity: 0,
+			reviewMethod: "manual",
+			evidenceRefs: ["artifact://mcp-receipt-review"],
+			occurredAt: now,
+		};
+		await expect(
+			recordExternalAgentReviewEvidence(db, review),
+		).resolves.toMatchObject({
+			executionAttributionId: reviewable.id,
+		});
+		await expect(
+			recordExternalAgentReviewEvidence(db, {
+				...review,
+				executionAttributionId: receipt.id,
+			}),
+		).rejects.toMatchObject({ reason: "review_conflict" });
+
+		const crossRoute = { ...input, id: "direct-race", targetId: "cross-route" };
+		const race = await Promise.allSettled([
+			recordVerifiedExternalAgentMcpExecution(db, crossRoute, true),
+			recordExternalAgentAttribution(
+				db,
+				{
+					...crossRoute,
+					id: "core-race",
+					targetType: "mcp_execution",
+					role: "executor",
+				},
+				true,
+			),
+		]);
+		expect(race.filter((result) => result.status === "fulfilled")).toHaveLength(
+			1,
+		);
+		const firstId = await readExternalAgentAttributionById(
+			db,
+			ORG,
+			"direct-race",
+		);
+		const secondId = await readExternalAgentAttributionById(
+			db,
+			ORG,
+			"core-race",
+		);
+		expect([firstId, secondId].filter(Boolean)).toHaveLength(1);
+
+		first.sqlite
+			.prepare("UPDATE log_partition SET state = 'sealed', to_ts = ?")
+			.run(now);
+		await expect(
+			recordVerifiedExternalAgentMcpExecution(
+				db,
+				{
+					...input,
+					id: "stale-writer",
+					targetId: "new-call",
+				},
+				true,
+			),
+		).rejects.toThrow("destination did not commit");
+		const next = logPartition("next");
+		configureLogStore(db, { LOGS_DB: next.binding, LOGS_DB_1: first.binding });
+		expect(
+			await recordVerifiedExternalAgentMcpExecution(
+				db,
+				{ ...input, id: "after-rotation" },
+				true,
+			),
+		).toEqual(receipt);
+		expect(
+			await recordVerifiedExternalAgentMcpExecution(db, {
+				...input,
+				id: "after-rollback",
+			}),
+		).toEqual(receipt);
+		expect(
+			next.sqlite.prepare("SELECT id FROM external_agent_attributions").all(),
+		).toEqual([]);
 	});
 
 	it("revokes MCP authorization immediately but preserves historical execution proof", async () => {

@@ -18,7 +18,7 @@ import { alias, pgTable, text } from "drizzle-orm/pg-core";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
+import { anyIds, coreStore, jsonRead, jsonType } from "../core-store/dialect";
 import { auditMetadataRefs as schemaAuditMetadataRefs } from "../schema/audit-metadata-refs";
 import { osGadgetExecutions as schemaOsGadgetExecutions } from "../schema/os-workspaces";
 import { tediArtifacts as schemaTediArtifacts } from "../schema/cognitive-runtime";
@@ -895,14 +895,14 @@ async function movableArtifactIds(
 }
 
 /**
- * An attribution leaves the main database only as a gateway-recorded MCP
- * execution that no review evidence cites: reviews reference their execution
- * with a restricting foreign key, and the other target types are rare and
- * point at Work. Correlated through the review table's (organization,
- * execution) unique index.
+ * Work-bound and reviewable receipts stay in core. Existing reviews use
+ * the (organization, execution) unique index to keep their source pinned.
  */
-function attributionIsMovable(): SQL {
-	return sql`${externalAgentAttributions.targetType} = 'mcp_execution' AND NOT EXISTS (
+function attributionIsMovable(db: DbQueryClient): SQL {
+	return sql`${externalAgentAttributions.targetType} = 'mcp_execution'
+		AND ${externalAgentAttributions.workItemId} IS NULL
+		AND ${jsonType(db, externalAgentAttributions.metadata, ["reputationContext"])} IS NULL
+		AND NOT EXISTS (
 		SELECT 1 FROM ${externalAgentReviewEvidence}
 		WHERE ${externalAgentReviewEvidence.organizationId} = ${externalAgentAttributions.organizationId}
 		AND ${externalAgentReviewEvidence.executionAttributionId} = ${externalAgentAttributions.id}
@@ -974,7 +974,7 @@ export async function filterD1RetentionReferencedRows(
 					db,
 					id,
 					rows.map((row) => String(row.id)),
-				)} AND ${retentionDeleteGuard(tableSpec)}`,
+				)} AND ${retentionDeleteGuard(db, tableSpec)}`,
 			);
 		movable = new Set(found.map((row) => row.id));
 	}
@@ -983,7 +983,10 @@ export async function filterD1RetentionReferencedRows(
 }
 
 /** Table-specific condition every retention delete repeats. */
-function retentionDeleteGuard(tableSpec: D1RetentionTableSpec): SQL {
+function retentionDeleteGuard(
+	db: DbQueryClient,
+	tableSpec: D1RetentionTableSpec,
+): SQL {
 	if (tableSpec.tableName === "provider_execution_attempts")
 		return sql`NOT EXISTS (SELECT 1 FROM ${tediCallCosts} WHERE ${tediCallCosts.executionId} = ${providerExecutionAttempts.id})`;
 	if (tableSpec.tableName === "billing_usage_quarantines")
@@ -996,7 +999,7 @@ function retentionDeleteGuard(tableSpec: D1RetentionTableSpec): SQL {
 	if (tableSpec.tableName === "skill_run_artifacts")
 		return artifactRunIsTerminal();
 	if (tableSpec.tableName === "external_agent_attributions")
-		return attributionIsMovable();
+		return attributionIsMovable(db);
 	if (tableSpec.tableName === "tedi_call_costs") return sql`1 = 0`;
 	// A running row is still updated by its finish or the abandonment sweep.
 	if (tableSpec.tableName === "platform_cron_executions")
@@ -1049,7 +1052,7 @@ export function buildD1RetentionDeleteStatements(
 					id,
 					chunk.map((row) => String(row.id)),
 				)}
-			AND ${retentionExpiredPredicate(db, tableSpec, cutoff)} AND ${snapshotMatch} AND ${retentionDeleteGuard(tableSpec)}`)
+			AND ${retentionExpiredPredicate(db, tableSpec, cutoff)} AND ${snapshotMatch} AND ${retentionDeleteGuard(db, tableSpec)}`)
 				.returning({ id: sql<string>`id` }),
 		);
 	}

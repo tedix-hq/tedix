@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { configureLogStore, createDbClient } from "../client";
 import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { skillRuns } from "../schema/cognitive";
 import {
@@ -1890,13 +1890,29 @@ describe("active billing agents", () => {
 			createdAt: "2026-07-10T09:00:00.000Z",
 		});
 
+		const logs = new DatabaseSync(":memory:");
+		logs.exec(
+			tableDdl(externalAgentAttributions, { foreignKeys: false }).join("\n"),
+		);
+		logs.exec(`INSERT INTO external_agent_attributions (
+			id, organization_id, principal_id, session_id, target_type,
+			target_id, role, metadata, occurred_at
+		) VALUES ('attr-1','org-1','ext-1','sess-1','mcp_execution',
+			'exec-1','executor','{}','2026-07-15T12:00:00.000Z'),
+			('logs-only','org-1','ext-2','sess-2','mcp_execution',
+			'logs-exec','executor','{}','2026-07-16T12:00:00.000Z'),
+			('other-org','org-2','ext-9','sess-9','mcp_execution',
+			'other-exec','executor','{}','2026-07-16T12:00:00.000Z')`);
+		configureLogStore(db, { LOGS_DB_1: createD1Facade(logs) });
+
 		const agents = await listActiveBillingAgents(db, {
 			organizationId: "org-1",
 			periodStart: PERIOD_START,
 			periodEnd: PERIOD_END,
 		});
-		expect(agents).toHaveLength(3);
+		expect(agents).toHaveLength(4);
 		expect(agents.map((agent) => agent.id)).toEqual([
+			"ext-2",
 			"ext-1",
 			"tedi-2",
 			"tedi-1",

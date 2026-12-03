@@ -7,6 +7,7 @@ import {
 	externalAgentReviewEvidence as d1ExternalAgentReviewEvidence,
 } from "../../schema/external-agent-identity";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { readExternalAgentAttributionById } from "./attribution";
 import { ExternalAgentIdentityError } from "./principals";
 
 function stableJson(value: unknown): string {
@@ -81,6 +82,23 @@ export async function recordExternalAgentReviewEvidence(
 		},
 	});
 	if (!executionRow?.session) {
+		const receipt =
+			!executionRow &&
+			(await readExternalAgentAttributionById(
+				db,
+				input.organizationId,
+				input.executionAttributionId,
+			));
+		if (
+			receipt &&
+			receipt.targetType === "mcp_execution" &&
+			receipt.role === "executor"
+		) {
+			throw new ExternalAgentIdentityError(
+				"review_conflict",
+				"An MCP receipt outside the core review ledger cannot earn review credit",
+			);
+		}
 		throw new ExternalAgentIdentityError(
 			"review_not_found",
 			"Reviewed external-agent execution attribution was not found",
