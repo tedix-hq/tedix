@@ -3,6 +3,15 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.2 (2026-12-03)
+
+### Patch Changes
+
+- 283bc21, 6d5a0f7: Weekly allowance pacing in `lane serve` is steadier. An expired usage window no longer blocks a provider that is on pace, and no longer hides a hard spending cap. Short usage windows and short status warnings no longer count as weekly use, and a monthly limit no longer hides a weekly allowance near its reset. Pacing stays on until the reset for both saved totals and reported windows. Other active limits and provider refusals are checked separately.
+- 2b57706: Codex and Claude Code runner costs are now estimated from each Attempt's share of the tokens used in the local subscription window.
+- 604d1af: When a run fails, `lane serve` writes a `run-failed` event to the dispatcher log before the `settled` event. It names the failure category, the step and the settlement note, so the cause of a fast failure shows in the log as well as on the Work.
+- 41a8558: Cleaning up finished Work now checks that its commits are on the remote `main` without updating the shared `origin/main` ref, so cleanup can run while a runner is fetching into that ref.
+
 ## 0.43.1 (2026-12-03)
 
 ### Patch Changes
