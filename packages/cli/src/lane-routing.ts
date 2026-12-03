@@ -1396,12 +1396,14 @@ export function routeLocalWork(
 	}[] = [];
 	const reduced: typeof candidates = [];
 	const paceBlockedProviders = new Set<string>();
+	const startingModelChoice = modelChoice;
 	const consider = (
 		route: (typeof primary)[number],
 		isPrimary: boolean,
 		lowerTier = false,
 		paceFallbackChoice?: RunnerModelChoice,
 	) => {
+		const modelChoice = lowerTier ? undefined : startingModelChoice;
 		if (work.excludedExecutors?.includes(route.executor)) {
 			rejected.push(
 				`${route.executor}: reported the current capability blocker`,
@@ -1444,7 +1446,7 @@ export function routeLocalWork(
 		const fresh =
 			budget !== undefined && now - budget.observedAt <= policy.signalMaxAgeMs;
 		const model =
-			(lowerTier ? route.model : modelChoice?.model) ??
+			modelChoice?.model ??
 			tier?.model ??
 			(route.executor === "thread-host" && route.model
 				? route.model
@@ -1600,7 +1602,7 @@ export function routeLocalWork(
 		if (pace?.ahead || pace?.forecastAhead || pace?.floorReached) {
 			if (
 				!work.required &&
-				(!modelChoice || lowerTier) &&
+				!modelChoice &&
 				!pins.length &&
 				!pace.floorReached &&
 				pace.canReduce
@@ -1876,9 +1878,6 @@ export function routeLocalWork(
 		/** Earlier tools in the rule that could not take it, and why. */
 		skipped: tiered ? rejected : skipped,
 		model,
-		...(pick.paceFallbackChoice
-			? { paceFallbackChoice: pick.paceFallbackChoice }
-			: {}),
 		...(route.executor === "thread-host" ? { headroom: headroom ?? null } : {}),
 		pace,
 		rule: rule.name,
@@ -1892,6 +1891,9 @@ export function routeLocalWork(
 						topPick: candidates[0]!.route.executor,
 					},
 				}
+			: {}),
+		...(pick.paceFallbackChoice
+			? { paceFallbackChoice: pick.paceFallbackChoice }
 			: {}),
 	};
 }
