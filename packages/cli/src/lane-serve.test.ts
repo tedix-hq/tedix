@@ -8910,6 +8910,48 @@ describe("dispatcher admission", () => {
 		releases[0]!();
 		await dispatcher.drain();
 	});
+	it.each(["re-read", "admission"])(
+		"stops cleanly when Work moves to another tool during preparation (%s)",
+		async (stage) => {
+			const { dispatcher, dir, items, control, events } = fixture();
+			items.splice(1);
+			let openGate!: () => void;
+			control.preparationGate = {
+				itemId: item(1).id,
+				open: new Promise<void>((done) => {
+					openGate = done;
+				}),
+			};
+			await dispatcher.tick();
+			await until(() =>
+				events.some((e) => e.verb === "show" && e.args.includes("--file")),
+			);
+			// Reassignment keeps the Work version.
+			if (stage === "re-read") items[0]!.metadata = { executor: "claude-code" };
+			else
+				control.startError = new CliReadError(
+					"Work is assigned to claude-code; the verified session reports codex",
+					"CONFLICT",
+				);
+			openGate();
+			await dispatcher.drain();
+			expect(events.filter((e) => e.verb === "start" && e.input)).toHaveLength(
+				stage === "re-read" ? 0 : 1,
+			);
+			expect(events.filter((e) => e.verb === "settle")).toHaveLength(0);
+			expect(
+				JSON.parse(readFileSync(join(dir, `${item(1).id}-2.json`), "utf8")),
+			).toMatchObject({
+				phase: "deferred",
+				outcome: "cancelled",
+				admissionState: stage === "re-read" ? "not_sent" : "rejected",
+				note: expect.stringContaining("Work moved from codex to claude-code"),
+			});
+			expect(readFileSync(join(dir, "dispatcher.log"), "utf8")).toContain(
+				'"event":"superseded"',
+			);
+		},
+	);
 	it("does not admit prepared Work after a refreshed pre-flight fails", async () => {
 		const { restart, deps, dir, items, control, events, releases } = fixture();
 		items.splice(1);

@@ -1373,14 +1373,25 @@ interface SkillRevisionProof {
 class LaneSkillProofReadError extends Error {}
 
 /**
- * The owner revised the Work while this runner prepared the old revision.
- * Not an execution failure: the next poll admits the new revision.
+ * The owner revised the Work, or another runner moved it to another tool,
+ * while this runner prepared it. Not an execution failure: the next poll
+ * admits the new revision on whichever tool it is assigned to.
  */
 class WorkRevisedDuringPreparationError extends Error {
 	constructor(prepared: number, current: unknown) {
 		super(
 			`Work revised from ${prepared} to ${String(current)} while this runner prepared it; the new revision is admitted next. No model turn launched`,
 		);
+	}
+}
+/**
+ * Reassignment keeps the Work version, so a version check alone misses it;
+ * on 2 Dec 2026 a Work moved to codex still started on claude-code.
+ */
+class WorkReassignedDuringPreparationError extends WorkRevisedDuringPreparationError {
+	constructor(prepared: unknown, current: unknown) {
+		super(0, 0);
+		this.message = `Work moved from ${String(prepared)} to ${String(current)} while this runner prepared it; its assigned tool admits it next. No model turn launched`;
 	}
 }
 /** Completion this Attempt can never obtain, however often it asks. */
@@ -9633,6 +9644,14 @@ export class LaneDispatcher {
 						item.version,
 						current.workItem?.version,
 					);
+				if (
+					assignedExecutor(current.workItem) !== assignedExecutor(item) ||
+					current.workItem.executorType !== item.executorType
+				)
+					throw new WorkReassignedDuringPreparationError(
+						assignedExecutor(item),
+						assignedExecutor(current.workItem),
+					);
 				if (this.stopping) throw new DispatcherStoppingError();
 				const health = this.availability[executor];
 				if (health?.preflightFailed)
@@ -9686,7 +9705,20 @@ export class LaneDispatcher {
 					],
 					receipt.session,
 					receipt.executorKey,
-				);
+				).catch((error: unknown) => {
+					// Moved after the re-read: admission refused this tool's session
+					// before creating an Attempt.
+					const moved =
+						/Work is assigned to ([\w-]+); the verified session/.exec(
+							String(error),
+						);
+					if (!moved) throw error;
+					receipt.admissionState = "rejected";
+					throw new WorkReassignedDuringPreparationError(
+						assignedExecutor(item),
+						moved[1],
+					);
+				});
 				if (typeof started.attempt?.id !== "string")
 					throw new Error("Admission returned no Attempt");
 				admitted = true;
