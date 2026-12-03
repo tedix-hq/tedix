@@ -235,7 +235,13 @@ function servePushes(delivered: PushFixture[]) {
 	});
 }
 
-async function shipGreenWithRefusedCompare(deployed: string) {
+async function shipGreenWithRefusedCompare(
+	deployed: string,
+	responseInit: ResponseInit = {
+		status: 403,
+		headers: { "x-ratelimit-remaining": "0" },
+	},
+) {
 	recoveryDeps.policy.mockResolvedValueOnce({
 		repositoryTargets: [{ repository: "example/repo" }],
 	});
@@ -244,7 +250,7 @@ async function shipGreenWithRefusedCompare(deployed: string) {
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	const fetch = vi.fn(
 		async (_url: string, _init: RequestInit) =>
-			new Response("rate limited", { status: 403 }),
+			new Response(null, responseInit),
 	);
 	vi.stubGlobal("fetch", fetch);
 	try {
@@ -276,11 +282,11 @@ async function shipGreenWithRefusedCompare(deployed: string) {
 }
 
 it.each([
-	["the child releases the parent", 12, [1, 11]],
-	["the parent leaves the undeployed child parked", 11, [1]],
+	["the child releases the parent on a rate limit", 12, [1, 11], 403],
+	["a redirect leaves the undeployed child parked", 11, [1], 302],
 ])(
 	"falls back to recorded push ancestry when GitHub refuses the compare: %s",
-	async (_case, deployedN, releasedN) => {
+	async (_case, deployedN, releasedN, status) => {
 		const sha = (n: number) => n.toString(16).padStart(40, "0");
 		const deployed = sha(deployedN);
 		const open = [sha(1), sha(11), sha(12), sha(99)].filter(
@@ -294,14 +300,20 @@ it.each([
 			{ sha: sha(2), beforeSha: null, commitShas: [sha(2), sha(1)] },
 			{ sha: sha(99), beforeSha: sha(12), commitShas: [sha(99)] },
 		]);
-		const { fetch, warnings, released } =
-			await shipGreenWithRefusedCompare(deployed);
-		expect(
-			(fetch.mock.calls[0]![1].headers as Record<string, string>).Authorization,
-		).toBe("Bearer token-example");
+		const { fetch, warnings, released } = await shipGreenWithRefusedCompare(
+			deployed,
+			status === 302
+				? { status, headers: { location: "https://example.com/redirect" } }
+				: undefined,
+		);
+		expect(fetch).toHaveBeenCalledTimes(open.length);
+		expect(fetch.mock.calls[0]![1]).toMatchObject({
+			redirect: "manual",
+			headers: { Authorization: "Bearer token-example" },
+		});
 		expect(warnings).toContainEqual([
-			"deploy_blocker.compare.failed",
-			expect.objectContaining({ commit: sha(1), status: 403 }),
+			`deploy_blocker.compare.failed status=${status} rateLimitRemaining=${status === 403 ? "0" : "unknown"}`,
+			expect.objectContaining({ commit: sha(1), status }),
 		]);
 		expect(released).toEqual(releasedN.map(sha));
 	},

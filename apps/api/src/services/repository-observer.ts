@@ -220,19 +220,27 @@ async function deployedBlockerCommits(
 						`https://api.github.com/repos/${event.repository}/compare/${commit}...${deployed}?per_page=100`,
 						{
 							headers,
-							redirect: "error",
+							// The deployed Worker supports manual redirects. Reject the
+							// non-2xx response below without forwarding the credential.
+							redirect: "manual",
 							signal: AbortSignal.timeout(10_000),
 						},
 					);
 					if (!response.ok) {
-						console.warn("deploy_blocker.compare.failed", {
-							orgId,
-							repository: event.repository,
-							commit,
-							deployed,
-							status: response.status,
-							rateLimitRemaining: response.headers.get("x-ratelimit-remaining"),
-						});
+						const rateLimitRemaining = response.headers.get(
+							"x-ratelimit-remaining",
+						);
+						console.warn(
+							`deploy_blocker.compare.failed status=${response.status} rateLimitRemaining=${rateLimitRemaining ?? "unknown"}`,
+							{
+								orgId,
+								repository: event.repository,
+								commit,
+								deployed,
+								status: response.status,
+								rateLimitRemaining,
+							},
+						);
 						unanswered.add(commit);
 						return [];
 					}
