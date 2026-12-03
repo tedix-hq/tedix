@@ -3,6 +3,18 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.3 (2026-12-03)
+
+### Patch Changes
+
+- b50453a, 94d07b2: Runners read how much of each subscription is left from the provider itself (the thread host, a provider usage endpoint, or Claude Code's rate-limit events) and keep that reading with each Attempt. Cost estimates now include cached tokens and per-request usage from OpenCode.
+- 4016083: A runner that restarts no longer sends a finished agent turn again.
+- 236e440: If another runner moves Work to a different tool while it is being prepared, the runner stops and leaves it for that tool instead of recording a failure.
+- ecb7ee6, f5ce396: Stalled OpenCode tasks are detected correctly on OpenCode 1.19, and an unfinished OpenCode turn is never treated as safe to retry.
+- 755de59: Devin runs accept follow-up messages as more turns in the same session and Attempt.
+- 45b79cf: `tedix mcp call` keeps the client capabilities you pass in `_meta` instead of replacing them with the CLI's defaults.
+- 2f285cc: The owner of Work whose Check failed after a rethink can close it with a reason, or ask for another independent Check, with `tedix work decide-review`.
+
 ## 0.43.2 (2026-12-03)
 
 ### Patch Changes
