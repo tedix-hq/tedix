@@ -96,7 +96,10 @@ function healthyClient(overrides: Partial<SmokeClient> = {}): SmokeClient {
 					return { results: [{ callable: WORK_LIST_CALLABLE }] };
 				},
 			};
-			return new Function("discover", `return (${source})()`)(discover);
+			const result = await new Function("discover", `return (${source})()`)(
+				discover,
+			);
+			return { executionId: "smoke-execution", result };
 		},
 		async listWork() {
 			return {

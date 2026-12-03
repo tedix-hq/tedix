@@ -45,6 +45,7 @@ import {
 	bindModernMcpRequest,
 	MCP_MODERN_PROTOCOL_VERSION,
 } from "../../packages/mcp-shared/src/protocol.ts";
+import { stripCodeModeExecutionEnvelope } from "../../packages/mcp-shared/src/tool-result.ts";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /** Must equal TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE in @tedix/auth (tested). */
@@ -499,8 +500,10 @@ export async function checkGateway(
 			timed("work list", async () => checkWorkList(await client.listWork())),
 			timed("code mode discover.search", async () =>
 				checkDiscover(
-					await client.runCode(
-						`async () => (await discover.search({ query: ${JSON.stringify(WORK_LIST_CALLABLE)}, limit: 1 })).results`,
+					stripCodeModeExecutionEnvelope(
+						await client.runCode(
+							`async () => (await discover.search({ query: ${JSON.stringify(WORK_LIST_CALLABLE)}, limit: 1 })).results`,
+						),
 					),
 				),
 			),

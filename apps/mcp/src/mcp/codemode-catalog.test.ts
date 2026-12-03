@@ -24,6 +24,7 @@ import {
 } from "@tedix/api-contract/utils/tool-json-schema";
 import { PLATFORM_OPERATOR_TOOL_DEFINITIONS } from "./platform-operator-tools";
 import { createNativeDescriptorLookup } from "./registration/bootstrap";
+import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 
 import {
 	buildCatalogProvider,
@@ -2610,6 +2611,53 @@ it("keeps reviewed endpoint floors and denials identical in native discovery", a
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+it("lets read-only workload sessions discover and call the native Work list", async () => {
+	const callable = "work.list_work_item_cli_rows";
+	const row = tool({
+		toolId: "work__list_work_item_cli_rows",
+		config: {
+			transport: "rpc",
+			endpoint: "workItems/listCliProjection",
+			nativeDirect: true,
+			_aggregateNamespace: "work",
+		},
+	});
+	const ctx = {
+		appSlug: "gateway",
+		loadedTools: new Map([[row.toolId, row]]),
+		callerIdentity: {
+			authType: "external_agent",
+			scopes: ["mcp:work.read", "mcp:observe.read", "mcp:catalog.read"],
+		},
+		appMetadata: {
+			mcpConfig: { toolScopes: { work: ["mcp:work.read", "mcp:work.write"] } },
+		},
+	} as unknown as ServerContext;
+	expect(
+		await executeCatalogOperation(
+			ctx,
+			{ transport: "catalog", endpoint: "catalog/search" },
+			{ namespace: "work", query: "list_work_item_cli_rows" },
+		),
+	).toMatchObject({
+		results: [{ callable, authorized: true, native: { authorized: true } }],
+	});
+	expect(
+		(await runSearch(buildCatalogProvider(ctx, undefined), callable, 1))
+			.results,
+	).toMatchObject([{ callable, authorized: true }]);
+	expect(enforceNativeToolScopeGate(ctx, row)).toBeNull();
+	expect(
+		enforceNativeToolScopeGate(ctx, {
+			...row,
+			toolId: "work__create_work_item",
+			config: { ...row.config, endpoint: "workItems/create" },
+		}),
+	).toMatchObject({ isError: true });
+	ctx.callerIdentity!.scopes = ["mcp:catalog.read"];
+	expect(enforceNativeToolScopeGate(ctx, row)).toMatchObject({ isError: true });
 });
 
 it("search and describe keep literal native identity and independent eligibility/authorization", async () => {

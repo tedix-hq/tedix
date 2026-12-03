@@ -1024,11 +1024,20 @@ export function resolveMcpToolRequiredScopes(
 				tool.visibility !== "private" &&
 				!isDangerousTool(tool))
 		) {
+			// Unified gateways put both Work tiers on the namespace for the
+			// operator bridge. The list projection's API contract only needs read.
+			const scopes =
+				key === "work" &&
+				namespace === "work" &&
+				tool.toolTypeId === "rpc" &&
+				tool.config?.transport === "rpc" &&
+				tool.config.endpoint === "workItems/listCliProjection" &&
+				configuredScopes.includes("mcp:work.read")
+					? configuredScopes.filter((scope) => scope !== "mcp:work.write")
+					: configuredScopes;
 			return [
 				...new Set(
-					configuredScopes.map((scope) =>
-						resolveCapabilityFamilyScope(scope, tool),
-					),
+					scopes.map((scope) => resolveCapabilityFamilyScope(scope, tool)),
 				),
 			];
 		}
