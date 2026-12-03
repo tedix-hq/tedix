@@ -1552,6 +1552,10 @@ export async function settleWorkItemAttempt(
 			params.workItemId,
 		);
 		const result = settlementMetadata.laneResult;
+		// Runner briefs and results state the outcome as doneLooksLike, or the
+		// title when the contract has none; a title-only contract must match.
+		const outcomeText =
+			currentWork.acceptanceContract?.doneLooksLike ?? currentWork.title;
 		const resultMatches =
 			result &&
 			typeof result === "object" &&
@@ -1561,7 +1565,7 @@ export async function settleWorkItemAttempt(
 			result.workItemId === currentWork.id &&
 			result.workVersion === prior.metadata.dispatchVersion &&
 			result.contractVersion === currentWork.acceptanceContract?.version &&
-			result.outcomeText === currentWork.acceptanceContract?.doneLooksLike;
+			result.outcomeText === outcomeText;
 		const editedFence =
 			completion &&
 			resultMatches &&
@@ -1685,7 +1689,7 @@ export async function settleWorkItemAttempt(
 				result.workItemId !== currentWork.id ||
 				result.workVersion !== currentWork.version ||
 				result.contractVersion !== currentWork.acceptanceContract?.version ||
-				result.outcomeText !== currentWork.acceptanceContract?.doneLooksLike
+				result.outcomeText !== outcomeText
 			)
 				throw new WorkFactoryError(
 					"NOT_READY",

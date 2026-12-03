@@ -1385,6 +1385,13 @@ class WorkRevisedDuringPreparationError extends Error {
 /** Completion this Attempt can never obtain, however often it asks. */
 class CompletionRefusedError extends Error {}
 class LaneResultRevisionError extends Error {}
+/**
+ * Tedix validated this run's declared result and refused it. Retrying the
+ * same write fails the same way while the lease lapses, and the expired
+ * Attempt relaunches the run; on 2 Dec 2026 one Work looped like this for
+ * hours. The Attempt settles failed with the refusal recorded instead.
+ */
+class LaneResultRefusedError extends Error {}
 /** A stopping runner hands prepared Work back instead of launching it. */
 class DispatcherStoppingError extends Error {
 	constructor() {
@@ -11962,17 +11969,29 @@ ${message.body}`,
 			throw new LaneOutcomeReadError(
 				"Structured result retained: current Work or original live Attempt fence is unavailable",
 			);
-		if (
-			result &&
-			(work.id !== result.workItemId ||
-				receipt.version !== result.workVersion ||
-				work.acceptanceContract?.version !== result.contractVersion ||
-				(work.acceptanceContract?.doneLooksLike ?? work.title) !==
-					result.outcomeText)
-		) {
+		const live = result && {
+			workItemId: work.id,
+			workVersion: receipt.version,
+			contractVersion: work.acceptanceContract?.version,
+			outcomeText: work.acceptanceContract?.doneLooksLike ?? work.title,
+		};
+		const drifted =
+			result && live
+				? (Object.keys(live) as (keyof typeof live)[]).filter(
+						(field) => result[field] !== live[field],
+					)
+				: [];
+		if (drifted.length) {
+			// The same revision gives the same answer on every retry; retaining
+			// the result only lets the lease lapse and relaunch the run.
 			if (work.version === receipt.version)
-				throw new LaneOutcomeReadError(
-					"Structured result retained: Work contract does not match the recorded revision",
+				throw new LaneResultRefusedError(
+					`Work contract does not match the recorded revision (${drifted
+						.map(
+							(field) =>
+								`${field} live ${String(JSON.stringify(live![field])).slice(0, 120)}, result ${String(JSON.stringify(result![field])).slice(0, 120)}`,
+						)
+						.join("; ")})`,
 				);
 			throw new LaneResultRevisionError(
 				"The accepted Work contract changed before settlement",
@@ -12300,6 +12319,26 @@ ${message.body}`,
 		try {
 			await this.settleRun(receipt, lease);
 		} catch (error) {
+			if (error instanceof LaneResultRefusedError) {
+				lease.stop();
+				const declared = receipt.laneResult?.outcome;
+				receipt.outcome = "failed";
+				receipt.failure = {
+					category: "runner_error",
+					source: "runner",
+					step: "settlement_refused",
+				};
+				receipt.note =
+					`Tedix refused this run's ${declared} result (${error.message}). The Attempt settles failed so the run is not relaunched against the same refusal. ${receipt.note ?? ""}`.slice(
+						0,
+						1800,
+					);
+				this.log("settlement-refused", receipt.itemId, error.message);
+				delete receipt.laneResult;
+				delete receipt.pendingCommitProof;
+				await this.settleRun(receipt, lease);
+				return;
+			}
 			if (!(error instanceof LaneResultRevisionError)) throw error;
 			lease.stop();
 			receipt.outcome = "failed";
@@ -12589,7 +12628,11 @@ ${message.body}`,
 					}
 				}
 			} catch (error) {
-				if (error instanceof LaneResultRevisionError) throw error;
+				if (
+					error instanceof LaneResultRevisionError ||
+					error instanceof LaneResultRefusedError
+				)
+					throw error;
 				if (
 					error instanceof LaneCommitFetchError ||
 					error instanceof LaneSkillProofReadError ||
@@ -12748,6 +12791,7 @@ ${message.body}`,
 		// outcome still settles. A refused closeout is retried once without it;
 		// the dedicated completion path keeps the owner review guarded.
 		let sentComplete = complete;
+		let settled = false;
 		const runnerCostMicros = receiptCostMicros(receipt);
 		const settleArgs = () => [
 			"work",
@@ -12858,6 +12902,7 @@ ${message.body}`,
 					>(settleArgs(), receipt.session, receipt.executorKey);
 				}
 			}
+			settled = true;
 			const work = result?.workItem;
 			const handedInForReview =
 				work?.id === receipt.itemId &&
@@ -12915,7 +12960,22 @@ ${message.body}`,
 				await this.complete(receipt, !!receipt.existingProof);
 			}
 		} catch (error) {
-			if (error instanceof LaneResultRevisionError) throw error;
+			if (
+				error instanceof LaneResultRevisionError ||
+				error instanceof LaneResultRefusedError
+			)
+				throw error;
+			if (
+				!settled &&
+				receipt.laneResult &&
+				error instanceof CliReadError &&
+				/\bNOT_READY:/.test(error.message)
+			)
+				throw new LaneResultRefusedError(
+					(error.message.match(/NOT_READY:[^"\\{]*/)?.[0] ?? error.message)
+						.replace(/[\s—-]+$/, "")
+						.slice(0, 600),
+				);
 			if (
 				complete &&
 				error instanceof CliReadError &&

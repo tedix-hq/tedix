@@ -3951,6 +3951,43 @@ describe("dispatcher admission", () => {
 		expect(JSON.parse(readFileSync(path, "utf8")).holdRecorded).toBe(true);
 	});
 
+	it("settles failed with the reason when the server refuses the declared result", async () => {
+		// 2 Dec 2026: a retained refusal let the lease lapse, and the expired
+		// Attempt relaunched the same resumed session again and again.
+		const { dispatcher, items, control, events, releases, dir } = fixture();
+		items.splice(1);
+		const refusal = new CliReadError(
+			'Tedix CLI read failed (exit 2): {"message":"MCP tool error: CONFLICT: NOT_READY: Run blocker does not match the admitted Work contract — {\\"traceId\\":\\"fictional\\"}","reason":"WORK_ERROR"}',
+		);
+		// Only the first settlement, which carries the declared result, is refused.
+		Object.defineProperty(control, "settlementError", {
+			get: () =>
+				events.filter((event) => event.verb === "settle").length === 1
+					? refusal
+					: undefined,
+		});
+		await dispatcher.tick();
+		await until(() => releases.length === 1);
+		releases[0]!();
+		await dispatcher.drain();
+		const settles = events.filter((event) => event.verb === "settle");
+		expect(settles).toHaveLength(2);
+		const last = settles[1]!.args;
+		expect(last[last.indexOf("--outcome") + 1]).toBe("failed");
+		expect(last[last.indexOf("--note") + 1]).toContain(
+			"NOT_READY: Run blocker does not match the admitted Work contract",
+		);
+		const saved = JSON.parse(
+			readFileSync(join(dir, `${item().id}-2.json`), "utf8"),
+		);
+		expect(saved).toMatchObject({
+			phase: "deferred",
+			outcome: "failed",
+			failure: { step: "settlement_refused" },
+		});
+		expect(saved.laneResult).toBeUndefined();
+	});
+
 	it("settles the Attempt when only the Work closeout is refused", async () => {
 		const { dispatcher, items, control, events, releases, dir } = fixture();
 		items.splice(1);
@@ -13833,6 +13870,9 @@ describe("structured dispatcher outcomes", () => {
 						"missing",
 						"ambiguous",
 						"peer",
+						// Same revision, different contract: settle with the refusal.
+						"contract",
+						"text",
 					].includes(state)
 						? 1
 						: 0,
@@ -13873,7 +13913,13 @@ describe("structured dispatcher outcomes", () => {
 					).toHaveLength(1);
 				} else {
 					expect(settled.some((e) => e.args.includes("succeeded"))).toBe(false);
-					if (settled.length === 1) {
+					if (state === "contract" || state === "text") {
+						const args = settled[0]!.args;
+						expect(args[args.indexOf("--outcome") + 1]).toBe("failed");
+						expect(args[args.indexOf("--note") + 1]).toContain(
+							"Work contract does not match the recorded revision",
+						);
+					} else if (settled.length === 1) {
 						const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
 						expect(log).toContain('"event":"custody-rejected"');
 						if (state === "peer")
@@ -14349,6 +14395,41 @@ describe("structured dispatcher outcomes", () => {
 		);
 		expect(f.events.filter(requestsCompletion)).toHaveLength(1);
 		expect(f.releases).toHaveLength(2);
+	});
+	it("settles failed and names the field when the live contract differs at the same revision", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		const deferred = {
+			...common(),
+			outcome: "deferred",
+			reason: "Waiting on production access",
+			until: new Date(Date.now() + 3_600_000).toISOString(),
+		};
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify(deferred)}`;
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		liveFence(f);
+		f.items[0]!.acceptanceContract = {
+			...f.items[0]!.acceptanceContract!,
+			doneLooksLike: "A different outcome at the same Work version",
+		};
+		f.releases[0]!();
+		await f.dispatcher.drain();
+		const settles = f.events.filter((e) => e.verb === "settle");
+		expect(settles).toHaveLength(1);
+		const args = settles[0]!.args;
+		expect(args[args.indexOf("--outcome") + 1]).toBe("failed");
+		expect(args[args.indexOf("--note") + 1]).toContain(
+			"Work contract does not match the recorded revision (outcomeText live",
+		);
+		expect(settles[0]!.input?.metadata).not.toHaveProperty("laneResult");
+		expect(
+			JSON.parse(readFileSync(join(f.dir, `${item().id}-2.json`), "utf8")),
+		).toMatchObject({
+			phase: "deferred",
+			outcome: "failed",
+			failure: { step: "settlement_refused" },
+		});
 	});
 	it.each(["timer", "answer", "approval"])(
 		"re-admits deferred Work after %s with fresh admission",

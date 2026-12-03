@@ -1347,7 +1347,7 @@ for (const store of ["d1", "postgres"] as const)
 			);
 		});
 
-		it("settles a capability blocker and stores the same safe note on the Work and Attempt", async () => {
+		it("settles a capability blocker on a title-only contract and stores the same safe note on the Work and Attempt", async () => {
 			const items = coreTable(db, workItems);
 			const attempts = coreTable(db, workAttempts);
 			const orgId = "orchard";
@@ -1355,15 +1355,16 @@ for (const store of ["d1", "postgres"] as const)
 			const attemptId = "capability-blocker-attempt";
 			const admissionId = "capability-blocker-admission";
 			const executor = { type: "tedi" as const, id: "gardener" };
-			const outcomeText = "Deliver evidence";
+			// A title-only contract: runner results echo the title as outcomeText.
+			const outcomeText = "Capability blocker";
 			await db.insert(items).values({
 				id: workItemId,
 				orgId,
-				title: "Capability blocker",
+				title: outcomeText,
 				disposition: "accepted",
 				version: 1,
 				admissionSpecRevision: workItemId,
-				acceptanceContract: { version: 1, doneLooksLike: outcomeText },
+				acceptanceContract: { version: 1 },
 				createdAt: at,
 			});
 			await db.insert(coreTable(db, workAdmissions)).values({
