@@ -1149,6 +1149,8 @@ function Thread({
 		<div className="workspace-chat-thread-frame">
 			<div
 				className="workspace-chat-thread"
+				// Chromium can fire an anchor scroll before the resize observer runs.
+				style={{ overflowAnchor: atLatest ? "none" : undefined }}
 				key={threadKey}
 				tabIndex={-1}
 				onKeyDown={(event) => {
@@ -1306,9 +1308,6 @@ function Thread({
 					className="workspace-chat-jump"
 					icon={<ArrowDown aria-hidden />}
 					onClick={(event) => {
-						stick.current = true;
-						threadPositions.delete(threadKey);
-						setAtLatest(true);
 						const node = scroller.current;
 						if (node)
 							node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });

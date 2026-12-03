@@ -305,6 +305,11 @@ return focusClipAudit();
 			await page.getByRole("button", { name: "Send", exact: true }).click();
 			// A finished answer has no line under it; its time holds the details.
 			await page.getByText("Here is your answer.").waitFor();
+			assert(
+				await composerInput.evaluate(
+					(input) => input === document.activeElement,
+				),
+			);
 			const turn = page.getByTestId("workspace-chat-turn");
 			await turn.getByText("Ada Member", { exact: true }).waitFor();
 			assert.equal(
@@ -553,6 +558,77 @@ return focusClipAudit();
 				await agentMessage.locator('[data-entity-kind="tedi"]').count(),
 				1,
 			);
+			if (width === 1280) {
+				const imagePath = "/workspace-chat-delayed-picture.svg";
+				const pictureReady = Promise.withResolvers<void>();
+				await page.route(`**${imagePath}`, async (route) => {
+					await pictureReady.promise;
+					await route.fulfill({
+						contentType: "image/svg+xml",
+						body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="540"><rect width="300" height="540" fill="blue"/></svg>',
+					});
+				});
+				const reply = {
+					at: new Date().toISOString(),
+					conversationId: "c1",
+					turnId: "agent-started",
+					messageId: "agent-picture",
+				};
+				const paragraphs = Array.from(
+					{ length: 34 },
+					(_, index) => `Reply paragraph ${index + 1}`,
+				).join("\n\n");
+				const thread = page.locator(".workspace-chat-thread");
+				const atBottom = (element: Element) =>
+					element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
+				push({ ...reply, type: "assistant.delta", seq: 55, text: paragraphs });
+				await agentMessage
+					.getByText("Reply paragraph 34", { exact: true })
+					.waitFor();
+				assert(await thread.evaluate(atBottom));
+				push({
+					...reply,
+					type: "assistant.done",
+					seq: 56,
+					text: `${paragraphs}\n\n![Delayed picture](${imagePath})`,
+				});
+				await agentMessage
+					.getByRole("img", { name: "Delayed picture" })
+					.waitFor({
+						state: "attached",
+					});
+				const beforePicture = await thread.evaluate(
+					(element) => element.scrollHeight,
+				);
+				assert(await thread.evaluate(atBottom));
+				pictureReady.resolve();
+				await page.waitForFunction(
+					({ selector, beforePicture }) => {
+						const element = document.querySelector(selector);
+						return (
+							element &&
+							element.scrollHeight > beforePicture &&
+							element.scrollHeight - element.clientHeight - element.scrollTop <=
+								2
+						);
+					},
+					{ selector: ".workspace-chat-thread", beforePicture },
+				);
+				await thread.evaluate((element) => {
+					element.scrollTop = 0;
+				});
+				await page.getByRole("button", { name: "Jump to latest" }).focus();
+				await page.keyboard.press("Enter");
+				assert(
+					await composerInput.evaluate(
+						(input) => input === document.activeElement,
+					),
+				);
+				await page
+					.getByRole("button", { name: "Jump to latest" })
+					.waitFor({ state: "hidden" });
+				assert(await thread.evaluate(atBottom));
+			}
 		} finally {
 			await page.close();
 		}
