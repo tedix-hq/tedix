@@ -343,6 +343,8 @@ export function WorkspaceChat({
 	const fillComposer = useRef<
 		((text: string, append?: boolean) => boolean) | null
 	>(null);
+	// The turn whose message is being edited; the next send retries it.
+	const editingTurnId = useRef<string | null>(null);
 	useEffect(() => {
 		onConversations?.(state.conversations);
 	}, [onConversations, state.conversations]);
@@ -792,6 +794,14 @@ export function WorkspaceChat({
 									turn.turnId,
 								)
 				}
+				onEdit={
+					viewOnly || running || state.pendingSend
+						? null
+						: (turn) => {
+								if (fillComposer.current?.(turn.text))
+									editingTurnId.current = turn.turnId;
+							}
+				}
 				onStarter={
 					viewOnly || connection.phase === "unavailable"
 						? null
@@ -852,7 +862,18 @@ export function WorkspaceChat({
 				slot={composerSlot}
 				placeholder={placeholder}
 				label={composerLabel}
-				onSend={send}
+				onSend={(text, attachments, tediId) => {
+					const editing = editingTurnId.current;
+					const lastTurn = state.turns.at(-1)?.turnId;
+					const id = send(
+						text,
+						attachments,
+						tediId,
+						editing && editing === lastTurn ? editing : undefined,
+					);
+					if (id) editingTurnId.current = null;
+					return id;
+				}}
 				fillRef={fillComposer}
 				disabledReason={
 					viewOnly
@@ -992,6 +1013,7 @@ function Thread({
 	onApproveAll,
 	onContinue,
 	onRetry,
+	onEdit,
 	onStarter,
 	onInput,
 }: {
@@ -1021,6 +1043,8 @@ function Thread({
 	onContinue: (() => void) | null;
 	/** Sends a failed or stopped turn's own message again; `null` while busy. */
 	onRetry: RetryTurn | null;
+	/** Puts the newest turn's message back in the composer; `null` while busy. */
+	onEdit: RetryTurn | null;
 	/** Puts a starter prompt in the message box; `null` when nobody can type. */
 	onStarter: ((text: string) => void) | null;
 	onInput: (text: string) => boolean;
@@ -1232,6 +1256,7 @@ function Thread({
 							appDraftsInReview={review !== null && review.appDrafts.length > 0}
 							onContinue={last && stopped ? onContinue : null}
 							onRetry={last ? onRetry : null}
+							onEdit={last ? onEdit : null}
 							turn={turn}
 							tediNames={tediNames}
 						/>
@@ -1371,6 +1396,7 @@ function TurnView({
 	appDraftsInReview,
 	onContinue,
 	onRetry,
+	onEdit,
 }: {
 	showPrompt: boolean;
 	reports: ReadonlyMap<string, ChatTurn[]>;
@@ -1391,8 +1417,23 @@ function TurnView({
 	onContinue: (() => void) | null;
 	/** Sends this turn's message again; only on the newest turn, `null` while busy. */
 	onRetry: RetryTurn | null;
+	/** Puts this turn's message back in the composer; only the newest turn. */
+	onEdit: RetryTurn | null;
 }) {
 	const running = turn.status === "running";
+	// A polite status line says once when a reply finishes, never per token
+	// and never for turns that were already finished when they appeared.
+	const wasRunning = useRef(running);
+	const [announcement, setAnnouncement] = useState("");
+	useEffect(() => {
+		if (wasRunning.current && !running)
+			setAnnouncement(
+				turn.status === "cancelled" || turn.status === "error"
+					? "Reply stopped"
+					: "Reply finished",
+			);
+		wasRunning.current = running;
+	}, [running, turn.status]);
 	const stopped = turn.status === "cancelled" || turn.status === "error";
 	const startedAt = Date.parse(turn.startedAt);
 	const waiting = turn.approvals.find((approval) => approval.decision === null);
@@ -1410,6 +1451,10 @@ function TurnView({
 		onRetry && turn.text && !turn.handedFrom && !turn.runReport
 			? () => onRetry(turn)
 			: null;
+	const editMessage =
+		onEdit && own && turn.text && !turn.handedFrom && !turn.runReport
+			? () => onEdit(turn)
+			: null;
 	return (
 		<article
 			className="workspace-chat-turn"
@@ -1417,6 +1462,14 @@ function TurnView({
 			data-status={turn.status}
 			data-testid="workspace-chat-turn"
 		>
+			<div
+				aria-live="polite"
+				className="sr-only"
+				data-testid="workspace-chat-reply-status"
+				role="status"
+			>
+				{announcement}
+			</div>
 			{turn.summarizedEarlier ? <SummarisedMarker /> : null}
 			{turn.handedFrom || turn.runReport ? (
 				<Text role="caption" tone="secondary">
@@ -1431,7 +1484,11 @@ function TurnView({
 							tediNames={tediNames}
 						/>
 					) : null}
-					<UserBubble text={turn.text} sentAt={own ? startedAt : undefined} />
+					<UserBubble
+						text={turn.text}
+						sentAt={own ? startedAt : undefined}
+						onEdit={editMessage}
+					/>
 					{turn.fromAppId ? (
 						<AskedFromApp workspaceId={workspaceId} appId={turn.fromAppId} />
 					) : null}
@@ -3065,7 +3122,8 @@ function Composer({
 			!enterAddsLine(event)
 		) {
 			event.preventDefault();
-			submit();
+			// A held key repeats Enter; only the first press sends.
+			if (!event.repeat) submit();
 		}
 	};
 	return (

@@ -1,3 +1,4 @@
+import { PencilSimple } from "@phosphor-icons/react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
@@ -14,9 +15,12 @@ import {
 export function UserBubble({
 	text,
 	sentAt,
+	onEdit,
 }: {
 	text: string;
 	sentAt?: number;
+	/** Puts this message back in the composer to change and resend. */
+	onEdit?: (() => void) | null;
 }) {
 	const time = sentAt === undefined ? null : formatDayAwareTimestamp(sentAt);
 	const bodyId = useId();
@@ -84,6 +88,16 @@ export function UserBubble({
 						</Tooltip>
 					) : null}
 					<MessageCopyButton text={text} label="Copy message" />
+					{onEdit ? (
+						<Button
+							aria-label="Edit message"
+							icon={<PencilSimple size={16} />}
+							onClick={onEdit}
+							size="icon-sm"
+							title="Edit message"
+							variant="ghost"
+						/>
+					) : null}
 				</div>
 			) : null}
 		</div>
