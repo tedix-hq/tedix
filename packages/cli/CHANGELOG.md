@@ -3,6 +3,27 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.0 (2026-12-03)
+
+### Minor Changes
+
+- 117dad8: Add `tedix setup agents --thread-host` and `tedix setup agents sync-opencode` for zero-terminal thread-host MCP configuration, password manager CLI readiness and OpenCode secret-reference injection, semver compatibility with automatic project registration in the native integration with T3 Code, and organization-shared `coordinated` and `rules` supervision defaults in `lane serve`.
+- 1d2c7c3: Pace Codex and Claude weekly allowances across the week: routing skips an agent that has used more than its paced share, logs why, and keeps a reserve set per executor or thread host provider with `paceReservePercent` (45% by default for Codex, Claude Code and `claudeAgent`). An agent that is on pace is no longer cut off by the flat `nearLimitPercent`, pacing stays on through the final day of the week, and `lane serve` reports each thread host provider's pace so Agents & models shows whether it is on track or ahead.
+
+### Patch Changes
+
+- 5d23ed9: Keep blocked runner results readable when capability notes contain emoji or unsupported characters.
+- acdc2d5: `lane serve` no longer fails a finished run whose result declaration names the right Work Item but echoes a different Work version, contract version or outcome text. It settles with the admitted values and records a warning that names each drifted field (expected and received). A result naming another Work Item still fails, and the failure now says which field differed. Check briefs for Codex runners ask for unrelated result fields to be null.
+- e9fe03d: Fix `tedix lane run -- codex` and `-- claude` rejecting a single executable override before the adapter starts.
+- 1c6924b: Keep a held Work Item in the runner's readiness report when its hold reason only changes a measured number, such as available memory sampled on each pass.
+- fd19e69: A runner that restarts right after a Codex, Claude Code, OpenCode or Cursor turn finished now replays that turn's stored result instead of sending the brief again.
+- 06c385d: Accept a blocked runner result whose missing capability name contains punctuation such as slashes, brackets or long dashes. The runner folds those characters into spaces instead of rejecting the whole result, and explains how to name a capability that has no letters or digits. The original wording is kept in the blocker's note and shown in the waiting message, and a name with no letters or digits is recorded as "unnamed capability" instead of failing the run.
+- 9872fed: OpenCode and Cursor lanes now run over ACP (`opencode acp` and Cursor's `agent acp`) through the same adapter as Devin and Antigravity. Each lane keeps one agent process for its turns, answers permission requests by the route's permission mode, and after a runner restart never sends a delivered brief again. These lanes need an OpenCode or Cursor CLI that provides `acp`.
+- 3abb811: When the session exchange answers that it is rate limited, the CLI now waits for the next minute window (with jitter) and retries the same session instead of failing at once. Dispatchers renew thread-host credentials with two minutes left so a renewal that has to wait still finishes before the credential expires.
+- db75184: Report invalidated refresh credentials in `tedix auth status` and route `tedix lane routing` and `tedix setup agents sync-opencode` across both shared Connect and direct organization profiles.
+- 7c2b5d7: Keep agent setup timeouts on one bounded retry schedule across Codex, Claude Code, Antigravity, OpenCode and Devin without putting the agent into preparation backoff, including Devin CLI version and session-list checks and runner restart re-attachment.
+- d27cd13: Keep thread-host Work running when its title is longer than 120 characters. The session status label is shortened to fit, and a rejected status report no longer leaves a resumed turn unconfirmed.
+
 ## 0.42.8 (2026-12-02)
 
 0.42.7 and 0.42.6 were tagged but not published on their own; everything listed under them ships in this release.
