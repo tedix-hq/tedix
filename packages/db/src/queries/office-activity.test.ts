@@ -331,7 +331,7 @@ describe.each(["d1", "postgres"] as const)(
 				await close();
 			}
 		});
-		it("reads recent canonical events for legacy and prefixed Attempt sessions", async () => {
+		it("reads recent canonical events only for the owner's legacy and prefixed Attempt sessions", async () => {
 			const { db, close } = await fixture(store);
 			const at = "2026-11-25T00:00:00.000Z";
 			const expiresAt = "2026-11-25T01:00:00.000Z";
@@ -339,16 +339,20 @@ describe.each(["d1", "postgres"] as const)(
 				await db
 					.insert(coreTable(db, organizations))
 					.values({ id: "example", name: "Example", slug: "example" });
-				await db.insert(coreTable(db, workAgentSessions)).values({
-					id: "session",
-					organizationId: "example",
-					userId: "ada",
-					harness: "codex",
-					sessionKey: "session",
-					state: "working",
-					stateSince: at,
-					lastEventAt: at,
-				});
+				await db.insert(coreTable(db, workAgentSessions)).values(
+					[
+						{ id: "session", userId: "ada" },
+						{ id: "grace-session", userId: "grace" },
+					].map((session) => ({
+						...session,
+						organizationId: "example",
+						harness: "codex" as const,
+						sessionKey: session.id,
+						state: "working" as const,
+						stateSince: at,
+						lastEventAt: at,
+					})),
+				);
 				await db.insert(coreTable(db, externalAgentPrincipals)).values({
 					id: "agent",
 					organizationId: "example",
@@ -363,6 +367,8 @@ describe.each(["d1", "postgres"] as const)(
 					["bare", "session"],
 					["prefixed", "codex:session"],
 					["wrong", "claude-code:session"],
+					["grace-bare", "grace-session"],
+					["grace-prefixed", "codex:grace-session"],
 				] as const) {
 					await db.insert(coreTable(db, workItems)).values({
 						id,
