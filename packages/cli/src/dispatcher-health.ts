@@ -191,6 +191,12 @@ function extractSkipRetryAt(rawReason: string): string | undefined {
 	return match?.[1] ? normalizeRetryAt(match[1]) : undefined;
 }
 
+// A hold reason can carry a fresh measurement each pass, such as
+// "Available memory 23.8 GiB is below …", so repeats compare without numbers.
+function skipReasonShape(reason: string): string {
+	return reason.replace(/\d+(?:\.\d+)?/g, "#");
+}
+
 export function observeDispatcherSkip(
 	item: { id: string; version: number },
 	rawReason: string,
@@ -204,7 +210,7 @@ export function observeDispatcherSkip(
 	const repeated =
 		previous !== undefined &&
 		previous.version === item.version &&
-		previous.reason === reason;
+		skipReasonShape(previous.reason) === skipReasonShape(reason);
 	return {
 		workItemId: item.id,
 		version: item.version,

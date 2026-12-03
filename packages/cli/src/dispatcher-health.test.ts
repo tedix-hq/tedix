@@ -324,6 +324,24 @@ describe("local dispatcher health", () => {
 		);
 		expect(second.repeated).toBe(true);
 		expect(second.since).toBe(since);
+		// The memory hold reason carries a fresh sample on every pass.
+		const memoryHold = (gib: string) =>
+			`Available memory ${gib} GiB is below 931322.6 GiB; new runs are held`;
+		const heldAgain = observeDispatcherSkip(
+			deferred,
+			memoryHold("23.8"),
+			observedAt,
+			observeDispatcherSkip(deferred, memoryHold("24.1"), since),
+		);
+		expect(heldAgain).toMatchObject({ repeated: true, since });
+		expect(
+			observeDispatcherSkip(
+				deferred,
+				"Machine run cap reached (1/1); new runs are held",
+				observedAt,
+				heldAgain,
+			).repeated,
+		).toBe(false);
 		recordDispatcherSkips(directory, observedAt, [second, explicitSecond]);
 		const skips = collectDispatcherHealth(env, now)[0]?.duty?.skips;
 		expect(skips).toEqual({
