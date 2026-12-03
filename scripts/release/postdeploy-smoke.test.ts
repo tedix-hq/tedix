@@ -90,7 +90,10 @@ function healthyClient(overrides: Partial<SmokeClient> = {}): SmokeClient {
 		},
 		async runCode(source) {
 			const discover = {
-				search: async () => ({ results: [{ callable: WORK_LIST_CALLABLE }] }),
+				search: async (args: unknown) => {
+					expect(args).toEqual({ query: WORK_LIST_CALLABLE, limit: 1 });
+					return { results: [{ callable: WORK_LIST_CALLABLE }] };
+				},
 			};
 			return new Function("discover", `return (${source})()`)(discover);
 		},
@@ -427,6 +430,7 @@ describe("checkGateway", () => {
 		{ label: "blank callable", row: { callable: " " } },
 		{ label: "unqualified callable", row: { callable: "list_work_items" } },
 		{ label: "invalid callable", row: { callable: "work.list items" } },
+		{ label: "unrelated callable", row: { callable: "work.list_work_events" } },
 		{
 			label: "error with callable",
 			row: { callable: WORK_LIST_CALLABLE, error: "catalog unavailable" },
@@ -565,7 +569,11 @@ describe("workload credential", () => {
 			sessionKey: "github-actions:smoke",
 			mcpUrl: MCP_URL,
 		});
-		expect(body.scopes).toEqual(["mcp:work.read", "mcp:observe.read"]);
+		expect(body.scopes).toEqual([
+			"mcp:work.read",
+			"mcp:observe.read",
+			"mcp:catalog.read",
+		]);
 		let target = "";
 		let authorization = "";
 		const token = await exchangeWorkloadCredential(

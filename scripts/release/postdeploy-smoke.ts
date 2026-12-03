@@ -51,7 +51,11 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 export const WORKLOAD_AUDIENCE =
 	"https://api.tedix.dev/external-agent/session-exchange";
 export const WORK_LIST_CALLABLE = "work.list_work_item_cli_rows";
-export const SMOKE_SCOPES = ["mcp:work.read", "mcp:observe.read"];
+export const SMOKE_SCOPES = [
+	"mcp:work.read",
+	"mcp:observe.read",
+	"mcp:catalog.read",
+];
 const DEFAULT_SESSION_KEY = "github-actions:tedix-postdeploy-smoke";
 const CALL_TIMEOUT_MS = 30_000;
 const CONNECT_TIMEOUT_MS = 5_000;
@@ -276,8 +280,7 @@ export function checkDiscover(value: unknown) {
 	for (const [index, row] of value.entries()) {
 		if (
 			!isRecord(row) ||
-			typeof row.callable !== "string" ||
-			!/^[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*$/.test(row.callable) ||
+			row.callable !== WORK_LIST_CALLABLE ||
 			"error" in row ||
 			row.authorized === false
 		)
@@ -497,7 +500,7 @@ export async function checkGateway(
 			timed("code mode discover.search", async () =>
 				checkDiscover(
 					await client.runCode(
-						'async () => (await discover.search({ query: "list work items", limit: 5 })).results',
+						`async () => (await discover.search({ query: ${JSON.stringify(WORK_LIST_CALLABLE)}, limit: 1 })).results`,
 					),
 				),
 			),
