@@ -28,11 +28,13 @@
 		"elements": {
 			"page": {
 				"type": "Stack",
+				"gap": "md",
 				"children": ["controls", "kpis", "sections"]
 			},
 			"controls": {
 				"type": "Stack",
 				"direction": "horizontal",
+				"gap": "sm",
 				"align": "between",
 				"children": ["dateFilter", "refreshBtn"]
 			},
@@ -42,10 +44,10 @@
 				"statePath": "/window",
 				"allowCustomRange": true,
 				"presets": [
-					{ "value": "all", "label": "All" },
-					{ "value": "7d", "label": "7d" },
-					{ "value": "30d", "label": "30d" },
-					{ "value": "90d", "label": "90d" }
+					{ "value": "all", "label": "All time" },
+					{ "value": "7d", "label": "7 days" },
+					{ "value": "30d", "label": "30 days" },
+					{ "value": "90d", "label": "90 days" }
 				]
 			},
 			"refreshBtn": {
@@ -60,6 +62,7 @@
 				"metrics": [
 					{
 						"label": "Latest score",
+						"description": "Most recent snapshot",
 						"value": {
 							"$sheet": {
 								"source": "snapshots",
@@ -70,6 +73,7 @@
 					},
 					{
 						"label": "Items in window",
+						"description": "Rows matching time range",
 						"value": {
 							"$sheet": {
 								"source": "activity",
@@ -80,6 +84,7 @@
 					},
 					{
 						"label": "Summed upvotes",
+						"description": "Total across time range",
 						"value": {
 							"$sheet": {
 								"source": "activity",
@@ -96,9 +101,10 @@
 				"label": "Views",
 				"statePath": "/tab",
 				"defaultValue": "overview",
+				"variant": "underline",
 				"tabs": [
 					{ "value": "overview", "label": "Overview", "child": "overviewGrid" },
-					{ "value": "log", "label": "Activity Log", "child": "logCard" }
+					{ "value": "log", "label": "Activity log", "child": "logCard" }
 				]
 			},
 			"overviewGrid": {
@@ -109,6 +115,7 @@
 			"channelsCard": {
 				"type": "Card",
 				"title": "Top channels",
+				"description": "Item count grouped by channel",
 				"children": ["channelBars"]
 			},
 			"channelBars": {
@@ -119,6 +126,7 @@
 						"source": "activity",
 						"op": "groupBy",
 						"groupBy": "Channel",
+						"limit": 10,
 						"dateFilterPath": "/window"
 					}
 				}
@@ -126,12 +134,14 @@
 			"trendCard": {
 				"type": "Card",
 				"title": "Daily volume",
+				"description": "Tracked items per day in the selected range",
 				"children": ["trendChart"]
 			},
 			"trendChart": {
 				"type": "Chart",
 				"label": "Daily activity",
 				"chartType": "bar",
+				"height": 240,
 				"categories": {
 					"$sheet": {
 						"source": "activity",
@@ -144,6 +154,7 @@
 					{
 						"name": "Items",
 						"type": "bar",
+						"tone": 1,
 						"values": {
 							"$sheet": {
 								"source": "activity",
@@ -157,13 +168,17 @@
 			"logCard": {
 				"type": "Card",
 				"title": "Tracked rows",
+				"description": "Searchable, sortable rows from the bound activity sheet",
 				"children": ["logTable"]
 			},
 			"logTable": {
 				"type": "DataTable",
 				"caption": "Activity rows",
 				"searchable": true,
-				"searchPlaceholder": "Search rows…",
+				"searchPlaceholder": "Search title or channel…",
+				"pageSize": 15,
+				"emptyTitle": "No matching rows",
+				"emptyDescription": "Bind the activity sheet slot or widen the selected time range to see rows here.",
 				"data": {
 					"$sheet": {
 						"source": "activity",

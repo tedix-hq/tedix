@@ -24,6 +24,20 @@ export class App {
 		this.env = env;
 	}
 
+	getStatuses(): Record<string, string> {
+		const saved = this.ctx.storage.kv.get("statuses");
+		if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+		const out: Record<string, string> = {};
+		for (const [id, status] of Object.entries(
+			saved as Record<string, unknown>,
+		)) {
+			if (typeof status === "string" && ALLOWED_STATUS.has(status)) {
+				out[id] = status;
+			}
+		}
+		return out;
+	}
+
 	async listItems() {
 		const settings = this.env.CONFIG?.settings ?? {};
 		const slot = String(settings.slot ?? "");
@@ -34,7 +48,11 @@ export class App {
 			? content.columns.map((c: any) => String(c ?? "").trim())
 			: ((content?.workbook?.sheets?.[0]?.rows?.[0] ?? []) as any[]).map(
 					(c: any) =>
-						String(c && typeof c === "object" ? c.value : (c ?? "")).trim(),
+						String(
+							c && typeof c === "object"
+								? (c.value ?? c.input ?? "")
+								: (c ?? ""),
+						).trim(),
 				);
 		const dataRows: any[][] = Array.isArray(content?.columns)
 			? (content?.rows ?? [])
@@ -46,17 +64,16 @@ export class App {
 		const titleIdx = idxOf(cols.title ?? "Title");
 		const ownerIdx = idxOf(cols.owner ?? "Owner");
 		const prioIdx = idxOf(cols.priority ?? "Priority");
-		const saved =
-			(this.ctx.storage.kv.get("statuses") as
-				| Record<string, string>
-				| undefined) ?? {};
+		const saved = this.getStatuses();
 
 		return dataRows.map((cells: any[], rIdx) => {
 			const cellVal = (i: number) => {
 				if (i < 0) return "";
 				const cell = cells?.[i];
 				return String(
-					cell && typeof cell === "object" ? (cell.value ?? "") : (cell ?? ""),
+					cell && typeof cell === "object"
+						? (cell.value ?? cell.input ?? "")
+						: (cell ?? ""),
 				);
 			};
 			const id = cellVal(idIdx) || `row-${rIdx + 1}`;
@@ -75,10 +92,7 @@ export class App {
 			throw new Error("bad_arguments");
 		if (typeof nextStatus !== "string" || !ALLOWED_STATUS.has(nextStatus))
 			throw new Error("bad_arguments");
-		const saved =
-			(this.ctx.storage.kv.get("statuses") as
-				| Record<string, string>
-				| undefined) ?? {};
+		const saved = this.getStatuses();
 		saved[id] = nextStatus;
 		this.ctx.storage.kv.put("statuses", saved);
 		return { id, status: nextStatus };

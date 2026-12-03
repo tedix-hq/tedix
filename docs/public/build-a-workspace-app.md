@@ -31,6 +31,17 @@ A built-in app keeps every tenant choice in the manifest `config`, never in
 code. The OS validates `config` against the app's schema when a revision is
 written, so a wrong setting fails the write with the exact path that is wrong.
 
+## Choose the right app mode
+
+Before writing app code, pick the simplest mode that fits what the person needs
+to see or do:
+
+| What you are building                                                  | Mode to use                                                           | How it renders and loads                                                                                                                                                                                                |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read-only dashboards, key figures, charts, and filtered sheet views    | `tedix:app/catalog` (Declarative Kumo surface, recommended default)   | Renders native Tedix OS Kumo components directly with no iframe and no server startup wait. Includes **Export to TSX** (`exportCatalogSurfaceToTsx`) when custom client code is needed later.                           |
+| Interactive apps with shared state, custom workflows, or write actions | `tedix:runtime/v1` with `.tsx` + `@tedix/gadget-ui` + `server.ts`     | Read Workspace Sheets directly in the browser with `tedix.call("outputs.read", { slot })` for instant first paint, and run `tedix.call("app.call", ...)` asynchronously in parallel for KV state or governed mutations. |
+| Lightweight zero-compile vanilla scripts                               | `tedix:runtime/v1` with `client.js` + `import { ui } from "tedix:ui"` | Runs plain ES modules in the sandbox with no JSX step; read sheets directly in the browser with `outputs.read` rather than waiting on a server method.                                                                  |
+
 Office (`tedix:app/office`) and Agents (`tedix:app/agents`) are built-in apps.
 Both require `config: {"version": 1}`. Office shows the viewer's live activity,
 reply outcomes, leaderboard and notebook. Agents accepts optional `projectId`,
@@ -698,15 +709,27 @@ profile includes the learned writing preferences.
 
 ## An app with its own code
 
-Use the plugin's `tedix-build-app` skill for an app rendered by the generic
-runtime renderer. Start from your organization's own app guide and published
-blueprints when it has them: language, wording, colours and review steps are
-the organization's choice and live in its skills and app settings, not in
-Tedix. Otherwise copy the generic sheet-backed review starter from
-`plugins/tedix/skills/tedix-build-app/assets/sheet-review/` in the source
-repository. It includes tabs, ratings, reload, reset and a README for the next
-editor. It reads the source sheet and stores shared ratings in app-local KV;
-it does not write verdicts back to the sheet or execute card instructions.
+For read-only dashboards, KPIs, charts and searchable sheet tables, start with
+`entry: "tedix:app/catalog"` (`plugins/tedix/skills/tedix-build-app/assets/declarative-dashboard/`)
+before reaching for custom code. When an app needs shared state, custom client
+workflows or write actions, use the plugin's `tedix-build-app` skill for an app
+rendered by the generic runtime renderer (`entry: "tedix:runtime/v1"`). Start
+from your organization's own app guide and published blueprints when it has
+them: language, wording, colours and review steps are the organization's choice
+and live in its skills and app settings, not in Tedix. Otherwise copy the
+closest generic starter from `plugins/tedix/skills/tedix-build-app/assets/` in
+the source repository:
+
+- `operations-directory/` (`client.tsx` + `server.ts`): filterable queue that
+  paints sheet rows immediately via `outputs.read` and overlays shared KV
+  statuses asynchronously via `app.call`.
+- `analytics-dashboard/` (`client.tsx` + `server.ts`): multi-tab dashboard with
+  sparklines, combo charts and CSV export when custom client logic outgrows
+  `tedix:app/catalog`.
+- `sheet-review/` (`client.js` + `server.js`): zero-compile card review starter
+  with tabs, shared KV ratings, reload, reset and a README for the next editor.
+  It reads the source sheet and stores shared ratings in app-local KV; it does
+  not write verdicts back to the sheet or execute card instructions.
 
 A workspace opens on its Overview, which shows its apps, skills, schedules and
 files. To open an app instead, set `navigation.workspaceDefault: true` on that
@@ -823,9 +846,10 @@ an app's claimed effect cannot lower that tool's access checks.
 
 ### Browser and server contract
 
-`client.js` renders into `#app` in an isolated sandbox without network, host
-DOM or credentials. It is an inline browser module;
-extra files do not become browser imports.
+`client.tsx`, `client.ts` or `client.js` renders into `#app` in an isolated
+sandbox without network, host DOM or credentials. Relative static imports work
+across the app's client files; `server.ts` and `server.js` stay on the server
+and never enter the browser bundle.
 
 The app follows the look of Tedix OS. The frame sets these CSS variables on
 `:root` and updates them, without a reload, when the person switches between
@@ -854,16 +878,25 @@ Use the bridge to call the host:
 ```js
 const { workspaceId, gadget, role, settings, grants } =
 	await tedix.call("context");
-const content = await tedix.call("outputs.read", { slot: settings.slot });
-const result = await tedix.call("app.call", {
-	method: "rate",
-	args: ["card-1", "useful"],
-});
+// Start sheet read and server KV hydration in parallel so initial paint
+// never waits on server facet startup.
+const sheetPromise = tedix.call("outputs.read", { slot: settings.slot });
+const statusesPromise =
+	role !== "viewer"
+		? tedix.call("app.call", { method: "getStatuses", args: [] })
+		: Promise.resolve({});
+const content = await sheetPromise;
+renderRows(content);
+void statusesPromise.then((statuses) => overlayStatuses(statuses));
 ```
 
 `gadget` contains `{id, name, revision}`. `outputs.read` returns the Output
 content body directly. Calls resolve values and reject errors with `code` and
-`detail`; there is no `{ok, value}` wrapper to unwrap in app code.
+`detail`; there is no `{ok, value}` wrapper to unwrap in app code. Read
+Workspace Sheets from the browser with `outputs.read` rather than calling a
+server method just to read the sheet: the browser bridge reads directly, while
+`app.call` wakes the app's server facet and is best kept for shared KV state
+and governed writes.
 
 A presentation or document does not carry its pictures. Each picture stored
 with the file appears in the content as `tedix-asset:<id>`. To show one, call

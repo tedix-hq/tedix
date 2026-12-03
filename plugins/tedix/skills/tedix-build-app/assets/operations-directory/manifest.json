@@ -26,6 +26,7 @@
 					["in_progress", "In progress"],
 					["done", "Done"]
 				],
+				"searchLabel": "Search queue",
 				"searchPlaceholder": "Search items or owners…",
 				"tableCaption": "Queue items",
 				"colTitle": "Item",
@@ -38,9 +39,13 @@
 					"in_progress": "In progress",
 					"done": "Done"
 				},
+				"syncing": "Syncing shared statuses…",
 				"advance": "Advance",
 				"empty": "No items match this filter.",
-				"failed": "Could not load queue."
+				"emptySheetTitle": "Queue sheet is empty",
+				"emptySheetBody": "Add rows to the bound workspace sheet to triage them here.",
+				"failed": "Could not load queue.",
+				"saveFailed": "Could not save status update."
 			}
 		}
 	}

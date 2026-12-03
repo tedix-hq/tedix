@@ -1,9 +1,9 @@
 ---
 name: tedix-build-app
-description: Build or edit a Tedix runtime workspace app with client.js, server.js and an optional README, starting from a sheet-backed review app. Use for apps rendered inside Tedix OS, not standalone sites or built-in OS routes.
+description: Build or edit a Tedix OS workspace app: default read-only dashboards to declarative Kumo surfaces (tedix:app/catalog), or build interactive runtime apps with client.tsx/client.js, server.ts/server.js and an optional README. Use for apps rendered inside Tedix OS, not standalone sites or built-in OS routes.
 ---
 
-# Build a runtime app
+# Build a workspace app
 
 Work in the requested organization and workspace under the current admitted
 Work. A skill is guidance, not permission. Discover the exact app, resource,
@@ -20,29 +20,46 @@ steps) and its published workspace blueprints. Copy an organization blueprint
 when one fits. Org guidance wins over the generic defaults below; never copy
 one organization's wording, language or data into another.
 
+## Choose the right app mode
+
+Pick the simplest mode that fits the job before writing code:
+
+| App need                                                            | Mode to choose                                                        | Why and first-paint rule                                                                                                                                                                                                  |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read-only dashboards, KPIs, charts & filtered sheet views           | `tedix:app/catalog` (Declarative Kumo surface, recommended default)   | Instant native Tedix OS Kumo rendering (`MetricGrid`, `DateRangeFilter`, `Tabs`, `Card`, `Chart`, `HorizontalBars`, `DataTable`), no iframe, no server cold start, and built-in Export to TSX when custom code is needed. |
+| Interactive apps with shared state, custom workflows, or write work | `tedix:runtime/v1` with `.tsx` + `@tedix/gadget-ui` + `server.ts`     | Always read Workspace Sheets client-side via `tedix.call("outputs.read", { slot })` for instant first paint, while calling `tedix.call("app.call", ...)` asynchronously in parallel for KV state or governed mutations.   |
+| Lightweight zero-compile vanilla scripts                            | `tedix:runtime/v1` with `client.js` + `import { ui } from "tedix:ui"` | Plain ES modules in the sandbox with no JSX step; still read sheets directly in the browser via `outputs.read` rather than routing sheet reads through `app.call`.                                                        |
+
+Never block initial sheet rendering on `tedix.call("app.call", ...)` just to read
+a Workspace Sheet on the server: waking up the Dynamic Worker Durable Object
+facet adds seconds of skeleton delay when the browser bridge already has
+near-instant `tedix.call("outputs.read", { slot })` access.
+
 ## Platform templates
 
 When the organization has nothing to start from, pick the starter that matches
-the job:
+the mode above:
 
-- **Declarative Kumo dashboard (`entry: "tedix:app/catalog"`):** copy
+- **Declarative Kumo dashboard (`entry: "tedix:app/catalog"`, default for read-only views):** copy
   [the declarative dashboard](assets/declarative-dashboard/README.md) and its
   [manifest](assets/declarative-dashboard/manifest.json). Renders native Tedix
   OS Kumo components (`MetricGrid`, `DateRangeFilter`, `Tabs`, `Card`, `Chart`,
   `HorizontalBars`, `DataTable`) directly over Workspace Sheet slots with no
-  `client.js`, `server.js` or iframe.
-- **TSX analytics dashboard (`client.tsx` + `server.ts`):** copy
-  [the analytics starter](assets/analytics-dashboard/README.md), its
-  [client](assets/analytics-dashboard/client.tsx),
-  [server](assets/analytics-dashboard/server.ts) and
-  [manifest](assets/analytics-dashboard/manifest.json). Uses React and
-  `@tedix/gadget-ui` inside the zero-network sandbox.
+  `client.tsx`, `server.ts` or iframe.
 - **TSX operations directory (`client.tsx` + `server.ts`):** copy
   [the directory starter](assets/operations-directory/README.md), its
   [client](assets/operations-directory/client.tsx),
   [server](assets/operations-directory/server.ts) and
   [manifest](assets/operations-directory/manifest.json) for filterable queues
-  and shared status tracking in app KV.
+  that paint sheet rows immediately via `outputs.read` and hydrate shared KV
+  statuses asynchronously via `app.call`.
+- **TSX analytics dashboard (`client.tsx` + `server.ts`):** copy
+  [the analytics starter](assets/analytics-dashboard/README.md), its
+  [client](assets/analytics-dashboard/client.tsx),
+  [server](assets/analytics-dashboard/server.ts) and
+  [manifest](assets/analytics-dashboard/manifest.json) when custom multi-sheet
+  joins, sparklines or file exports (`tedix.registerExport`) outgrow
+  `tedix:app/catalog`.
 - **Plain JS card review (`client.js` + `server.js`):** copy
   [the review starter](assets/sheet-review/README.md), its
   [client](assets/sheet-review/client.js), [server](assets/sheet-review/server.js)
@@ -82,11 +99,16 @@ Its bridge resolves values directly and rejects errors with `code` and `detail`:
 
 ```js
 const { role, settings, grants } = await tedix.call("context");
-const content = await tedix.call("outputs.read", { slot: settings.slot });
-const result = await tedix.call("app.call", {
-	method: "rate",
-	args: [id, "useful"],
-});
+// Start sheet read and server KV hydration concurrently: paint rows as soon as
+// outputs.read resolves without blocking first paint on server facet warm-up.
+const sheetPromise = tedix.call("outputs.read", { slot: settings.slot });
+const statusesPromise =
+	role !== "viewer"
+		? tedix.call("app.call", { method: "getStatuses", args: [] })
+		: Promise.resolve({});
+const content = await sheetPromise;
+renderRows(content); // default status until statusesPromise resolves
+void statusesPromise.then((statuses) => overlayStatuses(statuses));
 ```
 
 Browser methods for these apps include `context`, `outputs.read`, `app.call`
@@ -257,11 +279,13 @@ person to apply in OS; do not call apply/merge/publish to finish this workflow.
 A preview permits resource reads only and has separate storage; saved preview
 ratings are not production results. Never publish or create a share link.
 
-Limits: 1,800,000 bytes for all files together; required two JS files,
-optional lowercase single-segment `.js`, `.json`, `.txt` names and the exact
-`README.md`. README counts toward limits and digest but is not loaded as code.
-Browser code is inline `client.js`; extra server modules do not become browser
-imports. Calls accept at most 50 JSON arguments and 65,536 encoded bytes;
+Limits: 1,800,000 bytes for all files together; a required server entry
+(`server.ts` or `server.js`) and browser entry (`client.tsx`, `client.ts` or
+`client.js`), plus optional lowercase single-segment `.js`, `.ts`, `.tsx`,
+`.json`, `.txt` files and the exact `README.md`. README counts toward limits and
+digest but is not loaded as code. Relative static imports work across client
+files; `server.ts` and `server.js` never enter the browser bundle. Calls accept
+at most 50 JSON arguments and 65,536 encoded bytes;
 method names are 1–80 alphanumeric characters starting with a letter, excluding
 constructor and lifecycle methods. Sessions pin revision, digest and access;
 reopen after a revision/access change rather than retrying stale writes.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	Alert,
@@ -26,6 +26,8 @@ interface SheetCell {
 
 interface WorkbookContent {
 	kind?: string;
+	columns?: unknown[];
+	rows?: unknown[][];
 	workbook?: {
 		sheets?: Array<{
 			title?: string;
@@ -34,7 +36,9 @@ interface WorkbookContent {
 	};
 }
 
-function readRows(content: any): Array<Record<string, any>> {
+function readRows(
+	content: WorkbookContent | null | undefined,
+): Array<Record<string, any>> {
 	if (!content || content.kind !== "sheet") return [];
 	if (Array.isArray(content.columns) && Array.isArray(content.rows)) {
 		const headers = content.columns.map((c: any, i: number) =>
@@ -48,10 +52,11 @@ function readRows(content: any): Array<Record<string, any>> {
 			return row;
 		});
 	}
-	const sheet = content?.workbook?.sheets?.[0];
+	const sheet = content.workbook?.sheets?.[0];
 	if (!sheet?.rows || sheet.rows.length < 2) return [];
 	const headers = (sheet.rows[0] ?? []).map((cell: any, i: number) => {
-		const raw = cell && typeof cell === "object" ? cell.value : cell;
+		const raw =
+			cell && typeof cell === "object" ? (cell.value ?? cell.input) : cell;
 		return String(raw ?? `col_${i + 1}`).trim();
 	});
 	return sheet.rows.slice(1).map((cells: any[]) => {
@@ -85,8 +90,16 @@ function inWindow(
 	return true;
 }
 
+const DEFAULT_PRESETS: Array<[string, string]> = [
+	["all", "All time"],
+	["7d", "7 days"],
+	["30d", "30 days"],
+	["90d", "90 days"],
+];
+
 function DashboardApp() {
-	const [loading, setLoading] = useState(true);
+	const [initialLoading, setInitialLoading] = useState(true);
+	const [reloading, setReloading] = useState(false);
 	const [error, setError] = useState("");
 	const [settings, setSettings] = useState<Record<string, any>>({});
 	const [activity, setActivity] = useState<Array<Record<string, any>>>([]);
@@ -98,32 +111,54 @@ function DashboardApp() {
 		to?: string;
 	}>({ preset: "all" });
 
+	const mountedRef = useRef(true);
+	const loadSeqRef = useRef(0);
+
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
+
 	const load = async () => {
-		setLoading(true);
+		const seq = ++loadSeqRef.current;
+		setReloading(true);
 		setError("");
 		try {
 			const ctx = await (window as any).tedix.call("context");
+			if (!mountedRef.current || seq !== loadSeqRef.current) return;
+
 			const cfg = ctx.settings ?? {};
 			setSettings(cfg);
 			document.documentElement.lang = cfg.locale ?? "en";
+
+			const activitySlot = String(cfg.activitySlot ?? "");
+			if (!activitySlot) throw { code: "slot_unbound" };
+			const snapshotsSlot = String(cfg.snapshotsSlot ?? "");
+
 			const [actBody, snapBody] = await Promise.all([
-				cfg.activitySlot
+				(window as any).tedix.call("outputs.read", { slot: activitySlot }),
+				snapshotsSlot
 					? (window as any).tedix
-							.call("outputs.read", { slot: cfg.activitySlot })
-							.catch(() => null)
-					: Promise.resolve(null),
-				cfg.snapshotsSlot
-					? (window as any).tedix
-							.call("outputs.read", { slot: cfg.snapshotsSlot })
-							.catch(() => null)
+							.call("outputs.read", { slot: snapshotsSlot })
+							.catch((err: any) => {
+								if (err?.code === "slot_unbound") return null;
+								throw err;
+							})
 					: Promise.resolve(null),
 			]);
+			if (!mountedRef.current || seq !== loadSeqRef.current) return;
 			setActivity(readRows(actBody));
 			setSnapshots(readRows(snapBody));
 		} catch (err: any) {
-			setError(err?.message ?? "failed");
+			if (!mountedRef.current || seq !== loadSeqRef.current) return;
+			setError(err?.code ?? err?.message ?? "failed");
 		} finally {
-			setLoading(false);
+			if (mountedRef.current && seq === loadSeqRef.current) {
+				setInitialLoading(false);
+				setReloading(false);
+			}
 		}
 	};
 
@@ -171,19 +206,34 @@ function DashboardApp() {
 	const latestScore = latestSnap[cols.snapshotScore ?? "Total score"] ?? "–";
 	const latestContrib =
 		latestSnap[cols.snapshotCount ?? "Contributions"] ?? "–";
-	const upvoteSum = filtered.reduce(
-		(sum, r) => sum + (Number(r[cols.score ?? "Upvotes"]) || 0),
-		0,
+	const upvoteSum = useMemo(
+		() =>
+			filtered.reduce(
+				(sum, r) => sum + (Number(r[cols.score ?? "Upvotes"]) || 0),
+				0,
+			),
+		[filtered, cols.score],
 	);
 
-	const groupTop = (field: string): Array<[string, number]> => {
+	const topChannels = useMemo(() => {
+		const field = cols.channel ?? "Channel";
 		const counts = new Map<string, number>();
 		for (const r of filtered) {
 			const k = String(r[field] ?? "").trim();
 			if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
 		}
 		return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-	};
+	}, [filtered, cols.channel]);
+
+	const topTopics = useMemo(() => {
+		const field = cols.topic ?? "Topic";
+		const counts = new Map<string, number>();
+		for (const r of filtered) {
+			const k = String(r[field] ?? "").trim();
+			if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
+		}
+		return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+	}, [filtered, cols.topic]);
 
 	const dailyBuckets = useMemo(() => {
 		const map = new Map<string, { posts: number; score: number | null }>();
@@ -211,20 +261,28 @@ function DashboardApp() {
 		};
 	}, [snapshots, filtered, cols]);
 
-	if (loading) {
+	if (initialLoading) {
 		return (
-			<Page title={copy.title ?? "Loading"}>
+			<Page title={copy.title ?? "Dashboard"}>
 				<Skeleton lines={4} height={28} />
 			</Page>
 		);
 	}
+
+	const hasAnyData = activity.length > 0 || snapshots.length > 0;
+	const resetWindowAction =
+		windowFilter.preset !== "all" && activity.length > 0 ? (
+			<Button onClick={() => setWindowFilter({ preset: "all" })}>
+				{copy.resetPeriod ?? "Show all dates"}
+			</Button>
+		) : null;
 
 	return (
 		<Page
 			title={copy.title}
 			subtitle={copy.subtitle}
 			actions={
-				<Button onClick={() => void load()}>
+				<Button disabled={reloading} onClick={() => void load()}>
 					<Icon name="refresh" size={15} />
 					<span>{copy.reload ?? "Reload"}</span>
 				</Button>
@@ -232,122 +290,138 @@ function DashboardApp() {
 		>
 			{error ? <Alert>{copy.failed ?? error}</Alert> : null}
 
-			<Stack direction="horizontal" gap="sm">
-				<Tabs
-					id="dash"
-					label={copy.tabsLabel ?? "Sections"}
-					items={[
-						["overview", copy.tabOverview ?? "Overview"],
-						["trajectory", copy.tabTrajectory ?? "Trajectory"],
-						["items", copy.tabItems ?? "Items"],
-					]}
-					value={tab}
-					onChange={setTab}
-				/>
-				<DateRangeFilter
-					label={copy.periodLabel ?? "Date range"}
-					presets={
-						copy.presets ?? [
-							["all", "All"],
-							["30d", "30d"],
-						]
-					}
-					value={windowFilter}
-					allowRange={true}
-					labels={{ from: copy.from ?? "From", to: copy.to ?? "To" }}
-					onChange={setWindowFilter}
-				/>
-			</Stack>
+			{hasAnyData ? (
+				<>
+					<Stack direction="horizontal" gap="sm">
+						<Tabs
+							id="dash"
+							label={copy.tabsLabel ?? "Sections"}
+							items={[
+								["overview", copy.tabOverview ?? "Overview"],
+								["trajectory", copy.tabTrajectory ?? "Trajectory"],
+								["items", copy.tabItems ?? "Items"],
+							]}
+							value={tab}
+							onChange={setTab}
+						/>
+						<DateRangeFilter
+							label={copy.periodLabel ?? "Date range"}
+							presets={copy.presets ?? DEFAULT_PRESETS}
+							value={windowFilter}
+							allowRange={true}
+							labels={{ from: copy.from ?? "From", to: copy.to ?? "To" }}
+							onChange={setWindowFilter}
+						/>
+					</Stack>
 
-			<Grid columns={4}>
-				<Metric
-					label={copy.kpiScore ?? "Account score"}
-					value={String(latestScore)}
-					sparkline={dailyBuckets.scores.filter((n) => n > 0)}
-				/>
-				<Metric
-					label={copy.kpiContributions ?? "Contributions"}
-					value={String(latestContrib)}
-				/>
-				<Metric
-					label={copy.kpiUpvotes ?? "Upvotes"}
-					value={String(upvoteSum)}
-				/>
-				<Metric
-					label={copy.kpiItems ?? "Items"}
-					value={String(filtered.length)}
-				/>
-			</Grid>
+					<Grid columns={4}>
+						<Metric
+							label={copy.kpiScore ?? "Account score"}
+							value={String(latestScore)}
+							sparkline={dailyBuckets.scores.filter((n) => n > 0)}
+						/>
+						<Metric
+							label={copy.kpiContributions ?? "Contributions"}
+							value={String(latestContrib)}
+						/>
+						<Metric
+							label={copy.kpiUpvotes ?? "Upvotes"}
+							value={String(upvoteSum)}
+						/>
+						<Metric
+							label={copy.kpiItems ?? "Items"}
+							value={String(filtered.length)}
+						/>
+					</Grid>
 
-			{tab === "overview" ? (
-				<Grid columns={2}>
-					<Card title={copy.topChannels ?? "Top channels"}>
-						{filtered.length ? (
-							<HorizontalBars
-								label={copy.topChannels ?? "Top channels"}
-								entries={groupTop(cols.channel ?? "Channel")}
+					{tab === "overview" ? (
+						<Grid columns={2}>
+							<Card title={copy.topChannels ?? "Top channels"}>
+								{topChannels.length > 0 ? (
+									<HorizontalBars
+										label={copy.topChannels ?? "Top channels"}
+										entries={topChannels}
+									/>
+								) : (
+									<EmptyState
+										title={
+											copy.empty ?? "No items in the selected date window."
+										}
+										action={resetWindowAction}
+									/>
+								)}
+							</Card>
+							<Card title={copy.topTopics ?? "Top topics"}>
+								{topTopics.length > 0 ? (
+									<HorizontalBars
+										label={copy.topTopics ?? "Top topics"}
+										entries={topTopics}
+									/>
+								) : (
+									<EmptyState
+										title={
+											copy.empty ?? "No items in the selected date window."
+										}
+										action={resetWindowAction}
+									/>
+								)}
+							</Card>
+						</Grid>
+					) : null}
+
+					{tab === "trajectory" ? (
+						<Card title={copy.trajectoryTitle ?? "Score & Activity"}>
+							<Chart
+								label={copy.trajectoryTitle ?? "Score & Activity"}
+								type="combo"
+								categories={dailyBuckets.categories}
+								series={[
+									{
+										name: copy.seriesScore ?? "Score",
+										type: "line",
+										values: dailyBuckets.scores,
+									},
+									{
+										name: copy.seriesPosts ?? "Daily items",
+										type: "bar",
+										values: dailyBuckets.posts,
+									},
+								]}
+								empty={copy.empty ?? "No history in the selected date window."}
 							/>
-						) : (
-							<EmptyState title={copy.empty ?? "No items"} />
-						)}
-					</Card>
-					<Card title={copy.topTopics ?? "Top topics"}>
-						{filtered.length ? (
-							<HorizontalBars
-								label={copy.topTopics ?? "Top topics"}
-								entries={groupTop(cols.topic ?? "Topic")}
+						</Card>
+					) : null}
+
+					{tab === "items" ? (
+						<Card title={copy.tableCaption ?? "Items"}>
+							<DataTable
+								caption={copy.tableCaption ?? "Items"}
+								searchable={true}
+								searchPlaceholder={copy.searchPlaceholder ?? "Filter…"}
+								rows={filtered}
+								empty={copy.empty ?? "No items in the selected date window."}
+								columns={[
+									{ key: cols.date ?? "Date", label: cols.date ?? "Date" },
+									{
+										key: cols.channel ?? "Channel",
+										label: cols.channel ?? "Channel",
+									},
+									{ key: cols.title ?? "Title", label: cols.title ?? "Title" },
+									{
+										key: cols.score ?? "Upvotes",
+										label: cols.score ?? "Upvotes",
+										end: true,
+									},
+								]}
 							/>
-						) : (
-							<EmptyState title={copy.empty ?? "No items"} />
-						)}
-					</Card>
-				</Grid>
-			) : null}
-
-			{tab === "trajectory" ? (
-				<Card title={copy.trajectoryTitle ?? "Score & Activity"}>
-					<Chart
-						label={copy.trajectoryTitle ?? "Score & Activity"}
-						type="combo"
-						categories={dailyBuckets.categories}
-						series={[
-							{
-								name: copy.seriesScore ?? "Score",
-								type: "line",
-								values: dailyBuckets.scores,
-							},
-							{
-								name: copy.seriesPosts ?? "Daily items",
-								type: "bar",
-								values: dailyBuckets.posts,
-							},
-						]}
-						empty={copy.empty ?? "No history yet"}
-					/>
-				</Card>
-			) : null}
-
-			{tab === "items" ? (
-				<Card title={copy.tableCaption ?? "Items"}>
-					<DataTable
-						caption={copy.tableCaption ?? "Items"}
-						searchable={true}
-						searchPlaceholder={copy.searchPlaceholder ?? "Filter…"}
-						rows={filtered}
-						empty={copy.empty ?? "No items"}
-						columns={[
-							{ key: cols.date ?? "Date", label: cols.date ?? "Date" },
-							{
-								key: cols.channel ?? "Channel",
-								label: cols.channel ?? "Channel",
-							},
-							{ key: cols.title ?? "Title", label: cols.title ?? "Title" },
-							{
-								key: cols.score ?? "Upvotes",
-								label: cols.score ?? "Upvotes",
-								end: true,
-							},
-						]}
+						</Card>
+					) : null}
+				</>
+			) : !error ? (
+				<Card>
+					<EmptyState
+						title={copy.emptySheetTitle ?? copy.empty ?? "No sheet rows yet"}
+						body={copy.emptySheetBody ?? ""}
 					/>
 				</Card>
 			) : null}
