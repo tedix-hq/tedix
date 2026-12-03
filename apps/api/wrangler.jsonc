@@ -639,6 +639,13 @@
 					"jurisdiction": "eu",
 					"remote": false,
 				},
+				{
+					// EU Workers Logpush archive; recent MCP telemetry reads. Read only.
+					"binding": "MCP_TELEMETRY_ARCHIVE",
+					"bucket_name": "public-installation-bucket",
+					"jurisdiction": "eu",
+					"remote": false,
+				},
 			],
 			"ai": {
 				"binding": "AI",
