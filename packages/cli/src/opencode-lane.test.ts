@@ -203,30 +203,48 @@ update({ sessionUpdate: 'tool_call', toolCallId: 'one', title: 'shell', status: 
 
 it("proves a stall safe only from the persisted turn that carries the marker", () => {
 	const tag = `<!-- tedix-turn:${Buffer.from("marker").toString("base64url")} -->`;
+	// The `opencode export` shape from OpenCode 1.19.
 	const state = (parts: unknown[], prompt = `brief\n${tag}`) =>
 		openCodeExportStallState(
 			{
 				info: { id },
 				messages: [
 					{
-						id: "user",
-						type: "user",
-						content: [{ type: "text", text: prompt }],
+						info: { role: "user" },
+						parts: [{ type: "text", text: prompt }],
 					},
-					{ id: "answer", type: "assistant", content: parts },
+					{
+						info: { role: "assistant" },
+						parts: [{ type: "step-start" }, ...parts, { type: "step-finish" }],
+					},
 				],
 			},
 			id,
 			"marker",
 		);
-	expect(state([{ type: "reasoning" }])).toBe("clean");
+	expect(state([{ type: "reasoning" }, { type: "text" }])).toBe("clean");
 	expect(state([{ type: "tool", state: { status: "completed" } }])).toBe(
 		"settled",
 	);
 	expect(state([{ type: "tool", state: { status: "running" } }])).toBe(
 		"unknown",
 	);
+	expect(state([{ type: "subtask" }])).toBe("unknown");
 	expect(state([{ type: "reasoning" }], "an earlier brief")).toBe("unknown");
+	// The OpenCode 2 `session export` shape.
+	expect(
+		openCodeExportStallState(
+			{
+				info: { id },
+				messages: [
+					{ type: "user", content: [{ type: "text", text: `brief\n${tag}` }] },
+					{ type: "assistant", content: [{ type: "text" }] },
+				],
+			},
+			id,
+			"marker",
+		),
+	).toBe("clean");
 });
 
 it("never sends a pending brief again after a restart and fails the unobserved turn", async () => {

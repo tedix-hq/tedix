@@ -9,9 +9,14 @@ const opencodeSessionId = /^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
 
 export type OpenCodeStallState = "clean" | "settled" | "unknown";
 
+/** Part types that record a finished step and never hold open work. */
+const STEP_PARTS = new Set(["text", "reasoning", "step-start", "step-finish"]);
+
 /**
- * Reads OpenCode's persisted session to prove the turn that carries this
- * marker has no open work: "clean" used no tool, "settled" finished every tool.
+ * Reads an OpenCode session export to prove the turn that carries this marker
+ * has no open work: "clean" used no tool, "settled" finished every tool. Any
+ * other part, or a tool that is not completed or errored, leaves it "unknown".
+ * OpenCode 1 exports `{ info: { role }, parts }`; OpenCode 2 `{ type, content }`.
  */
 export function openCodeExportStallState(
 	value: unknown,
@@ -30,10 +35,13 @@ export function openCodeExportStallState(
 	let answered = false;
 	for (let index = value.messages.length - 1; index >= 0; index--) {
 		const message = value.messages[index];
-		if (!isRecord(message) || !Array.isArray(message.content)) return "unknown";
-		if (message.type === "user")
+		if (!isRecord(message)) return "unknown";
+		const role = isRecord(message.info) ? message.info.role : message.type;
+		const parts = message.parts ?? message.content;
+		if (!Array.isArray(parts)) return "unknown";
+		if (role === "user")
 			return answered &&
-				message.content.some(
+				parts.some(
 					(part) =>
 						isRecord(part) &&
 						part.type === "text" &&
@@ -44,11 +52,11 @@ export function openCodeExportStallState(
 					? "settled"
 					: "clean"
 				: "unknown";
-		if (message.type !== "assistant") return "unknown";
+		if (role !== "assistant") return "unknown";
 		answered = true;
-		for (const part of message.content) {
+		for (const part of parts) {
 			if (!isRecord(part)) return "unknown";
-			if (part.type === "text" || part.type === "reasoning") continue;
+			if (STEP_PARTS.has(String(part.type))) continue;
 			if (
 				part.type !== "tool" ||
 				!isRecord(part.state) ||
@@ -61,30 +69,35 @@ export function openCodeExportStallState(
 	return "unknown";
 }
 
+// OpenCode 2 has `session export`; OpenCode 1 has only the top-level `export`.
+const exportCommands = (sessionId: string) => [
+	["session", "export", sessionId],
+	["export", sessionId, "--pure"],
+];
+
 async function exportStallState(
 	executable: string,
 	turn: { sessionId: string; cwd: string; marker: string },
 ): Promise<OpenCodeStallState> {
-	const result = await agentProcess(
-		executable,
-		["session", "export", turn.sessionId],
-		{
+	for (const args of exportCommands(turn.sessionId)) {
+		const result = await agentProcess(executable, args, {
 			env: { ...openCodeLaneEnv(), OPENCODE_DISABLE_AUTOUPDATE: "true" },
 			cwd: turn.cwd,
 			timeoutMs: 10_000,
 			maxOutputBytes: 16 * 1024 * 1024,
-		},
-	);
-	if (result.error || result.status !== 0) return "unknown";
-	try {
-		return openCodeExportStallState(
-			JSON.parse(result.stdout),
-			turn.sessionId,
-			turn.marker,
-		);
-	} catch {
-		return "unknown";
+		});
+		if (result.error || result.status !== 0) continue;
+		try {
+			return openCodeExportStallState(
+				JSON.parse(result.stdout),
+				turn.sessionId,
+				turn.marker,
+			);
+		} catch {
+			return "unknown";
+		}
 	}
+	return "unknown";
 }
 
 export interface OpenCodeAdapterOptions extends Omit<
