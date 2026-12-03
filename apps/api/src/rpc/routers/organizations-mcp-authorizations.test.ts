@@ -346,7 +346,7 @@ describe("grant verification across D1 replica lag", () => {
 		).toBe(input.clientId);
 		await expect(client.verify(input)).resolves.toMatchObject({
 			allowed: false,
-			reason: "selection_replaced",
+			reason: "consent_obsolete",
 		});
 		await expect(client.verify(second)).resolves.toMatchObject({
 			allowed: true,
@@ -426,7 +426,7 @@ describe("grant verification across D1 replica lag", () => {
 		const { client, withSession } = fixture();
 		await expect(client.verify(input)).resolves.toMatchObject({
 			allowed: false,
-			reason: "selection_replaced",
+			reason: "consent_obsolete",
 		});
 		expect(withSession.mock.calls.map(([constraint]) => constraint)).toEqual([
 			"first-unconstrained",
@@ -435,18 +435,27 @@ describe("grant verification across D1 replica lag", () => {
 	});
 
 	it.each([
-		{ status: "revoked" as const },
-		{ approvedScopes: ["mcp:work.read"] },
-		{ selectedTenantIds: ["tenant-other"] },
-	])("does not authorize an unusable primary grant: %j", async (change) => {
-		const { client, primary, withSession } = fixture();
-		await replaceMcpConsentSelection(primary, { ...selection, ...change });
-		await expect(client.verify(input)).resolves.toMatchObject({
-			allowed: false,
-			reason: "selection_replaced",
-		});
-		expect(withSession).toHaveBeenCalledTimes(2);
-	});
+		{ change: { status: "revoked" as const }, reason: "consent_obsolete" },
+		{
+			change: { approvedScopes: ["mcp:work.read"] },
+			reason: "selection_mismatch",
+		},
+		{
+			change: { selectedTenantIds: ["tenant-other"] },
+			reason: "selection_mismatch",
+		},
+	])(
+		"does not authorize an unusable primary grant: $change",
+		async ({ change, reason }) => {
+			const { client, primary, withSession } = fixture();
+			await replaceMcpConsentSelection(primary, { ...selection, ...change });
+			await expect(client.verify(input)).resolves.toMatchObject({
+				allowed: false,
+				reason,
+			});
+			expect(withSession).toHaveBeenCalledTimes(2);
+		},
+	);
 
 	it("keeps provider failure retryable instead of declaring consent invalid", async () => {
 		const { client, primary, withSession } = fixture();

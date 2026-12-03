@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { fictionalPolicyProvider } from "../../../../mcp/src/mcp/fictional-policy-provider.test-helper";
 import { callUpstreamMcpTool } from "../../../../mcp/src/mcp/upstream-mcp-client";
 import {
@@ -9,8 +8,6 @@ import { ToolHandler } from "../../../../mcp/src/mcp/handler";
 import { IdenticalFailureBudget } from "../../../../../packages/tedi-codemode-core/src/failure-budget";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { tedis } from "@tedix/db/schema/tedis";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { policyPacks } from "@tedix/db/schema/control-plane";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { resolveHumanPolicyReplay } from "../../../../mcp/src/mcp/tenant-human-replay";
@@ -28,21 +25,10 @@ import { createDbClient } from "@tedix/db/client";
 import { organizations } from "@tedix/db/schema/organizations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { apps } from "@tedix/db/schema/apps";
-import { appTools, appToolCspDomains } from "@tedix/db/schema";
-import {
-	providerProbeReceipts,
-	providerProbeResults,
-} from "@tedix/db/schema/provider-probe-receipts";
-import {
-	tenantProviderIdentityProfiles,
-	tenantProviderIdentityPreparations,
-	tenantToolPolicyResourceGenerations,
-	tenantToolPolicyPreparations,
-	tenantToolPolicies,
-	tenantToolPolicyMountRevisions,
-} from "@tedix/db/schema/tenant-tool-policy";
+import { appTools } from "@tedix/db/schema/tools";
+import { tenantToolPolicyMountRevisions } from "@tedix/db/schema/tenant-tool-policy";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { probeReviewedProviderIdentity } from "../../../../mcp/src/mcp/tenant-profile-probe";
 import { userContext } from "../test-context";
@@ -50,30 +36,8 @@ import { mcpGovernanceContractRouter } from "./mcp-governance";
 
 describe("owner policy against a real local D1 facade", () => {
 	it("enforces an owner-reviewed rule through edge, Code Mode, provider and replay", async () => {
-		const sqlite = new DatabaseSync(":memory:");
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
 		try {
-			sqlite.exec("PRAGMA foreign_keys = OFF");
-			sqlite.exec(
-				schemaDdl(
-					organizations,
-					organizationMembers,
-					apps,
-					appTools,
-					appToolCspDomains,
-					tediApprovalRequests,
-					tedis,
-					auditEvents,
-					tenantProviderIdentityProfiles,
-					tenantProviderIdentityPreparations,
-					tenantToolPolicyResourceGenerations,
-					tenantToolPolicyPreparations,
-					tenantToolPolicies,
-					tenantToolPolicyMountRevisions,
-					providerProbeReceipts,
-					providerProbeResults,
-					policyPacks,
-				),
-			);
 			const db = createDbClient(createD1Facade(sqlite));
 			await db.insert(organizations).values({
 				id: "10000000-0000-4000-8000-000000000001",
@@ -763,7 +727,7 @@ describe("owner policy against a real local D1 facade", () => {
 			const pendingAfterRevocation = "00000000-0000-4000-8000-000000000004";
 			sqlite
 				.prepare(
-					"INSERT INTO tedi_approval_requests SELECT ?, tedi_id, org_id, action_type, description, json_remove(payload, '$.consumedAt'), status, created_at, expires_at, resolved_at, resolved_by, resolution, workflow_id FROM tedi_approval_requests WHERE id = ?",
+					"INSERT INTO tedi_approval_requests (id, tedi_id, org_id, action_type, description, payload, status, created_at, expires_at, resolved_at, resolved_by, resolution, workflow_id) SELECT ?, tedi_id, org_id, action_type, description, json_remove(payload, '$.consumedAt'), status, created_at, expires_at, resolved_at, resolved_by, resolution, workflow_id FROM tedi_approval_requests WHERE id = ?",
 				)
 				.run(pendingAfterRevocation, approvalId);
 			await owner.revokeTenantToolPolicy({ id: policy.policy.id });

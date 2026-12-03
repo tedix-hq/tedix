@@ -268,6 +268,7 @@ describe("gateway cost and immutable token identity", () => {
 				outputTokens: 0,
 				cacheReadTokens: 0,
 				cacheWriteTokens: 0,
+				reasoningTokens: 0,
 			},
 			note: "provider_rejected_no_usage",
 		});
