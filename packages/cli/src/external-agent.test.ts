@@ -679,6 +679,88 @@ describe("external-agent CLI session", () => {
 		},
 	);
 
+	// Runners sharing one principal burst past the per-minute exchange budget
+	// after a restart; a refusal must wait for the next window, not fail.
+	test.each([
+		["retries in the next minute window", 45_000, 2, true],
+		["fails fast when the window opens after the deadline", 5_000, 1, false],
+	])(
+		"rate-limited exchange %s",
+		async (_scenario, secondOfMinuteMs, expectedCalls, succeeds) => {
+			const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+			dirs.push(configDir);
+			process.env.TEDIX_CONFIG_DIR = configDir;
+			process.env.TEDIX_AGENT_SESSION = "codex:session-1";
+			writeExternalAgentProfile("tedix", {
+				organizationId: ORG,
+				principalId: PRINCIPAL,
+				key: "codex-ada",
+				displayName: "Ada Codex",
+				apiKeyId: "22222222-2222-4222-8222-222222222222",
+				rawApiKey: "sk_external_secret",
+				scopes: ["platform:admin"],
+				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+				createdAt: "2026-07-22T00:00:00.000Z",
+				sessions: {},
+			});
+			const now = Date.UTC(2026, 11, 3, 0, 18) + secondOfMinuteMs;
+			const nowSpy = spyOn(Date, "now").mockReturnValue(now);
+			const waits: number[] = [];
+			const schedule = globalThis.setTimeout;
+			const timer = spyOn(globalThis, "setTimeout").mockImplementation(((
+				...args: Parameters<typeof setTimeout>
+			) => {
+				const delay = args[1];
+				// Leave the 30s exchange deadline timer alone.
+				if (delay !== undefined && delay < 30_000) {
+					waits.push(delay);
+					args[1] = 0;
+				}
+				return schedule(...args);
+			}) as typeof setTimeout);
+			const bodies: string[] = [];
+			try {
+				const result = startExternalAgentSession({
+					workspace: "tedix",
+					mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+					harness: "codex",
+					harnessVersion: "1.2.3",
+					modelProvider: "openai",
+					modelId: "gpt-5.6",
+					modelVersion: "2026-07-22",
+					fetch: async (_url, init) => {
+						bodies.push(String(init?.body));
+						return bodies.length === 2
+							? exchangeResponse()
+							: Response.json(
+									{
+										error:
+											"Session exchange rate limit exceeded; retry shortly",
+										code: "exchange_rate_limited",
+									},
+									{ status: 429 },
+								);
+					},
+				});
+				if (succeeds) expect((await result).session.id).toBe(SESSION);
+				else
+					await expect(result).rejects.toThrow(
+						"The session exchange is rate limited.",
+					);
+				expect(bodies).toHaveLength(expectedCalls);
+				expect(new Set(bodies).size).toBe(1);
+				if (succeeds) {
+					// Past the next UTC minute boundary, spread by jitter.
+					expect(waits[0]).toBeGreaterThan(15_000);
+					expect(waits[0]).toBeLessThan(25_500);
+				}
+			} finally {
+				timer.mockRestore();
+				nowSpy.mockRestore();
+			}
+		},
+	);
+
 	test("parks a first bootstrap on the owner's credential approval and resumes it with the decided request", async () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);

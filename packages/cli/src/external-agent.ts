@@ -587,9 +587,16 @@ async function exchangeSession(
 		);
 	}
 	const controller = new AbortController();
+	const deadline = Date.now() + timeoutMs;
 	try {
 		return await withTimeout(
-			exchangeSessionRequest(profile, tuple, options, controller.signal),
+			exchangeSessionRequest(
+				profile,
+				tuple,
+				options,
+				controller.signal,
+				deadline,
+			),
 			timeoutMs,
 			CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE,
 		);
@@ -603,6 +610,7 @@ async function exchangeSessionRequest(
 	tuple: ExternalAgentSessionTuple,
 	options: SessionExchangeOptions,
 	signal: AbortSignal,
+	deadline: number,
 ): Promise<ExternalAgentSessionExchangeOutput> {
 	const endpoint = new URL("/external-agents/session", profile.mcpUrl);
 	const source = profile.credentialSource ?? "stored";
@@ -645,6 +653,7 @@ async function exchangeSessionRequest(
 	let busyRetries = 0;
 	let serverRetries = 0;
 	let unavailableRetries = 0;
+	let rateLimitRetries = 0;
 	for (;;) {
 		// A network failure is ambiguous and is not retried.
 		signal.throwIfAborted();
@@ -680,6 +689,24 @@ async function exchangeSessionRequest(
 				setTimeout(resolve, baseMs + Math.random() * baseMs),
 			);
 			continue;
+		}
+		// The gateway budgets exchanges per principal and fixed UTC minute, and
+		// refuses before issuance. Runners on one machine share that budget, so
+		// a synchronized renewal burst waits for the next window with jitter
+		// when it fits in the exchange deadline, instead of failing at once.
+		if (
+			response.status === 429 &&
+			isRecord(payload) &&
+			payload.code === "exchange_rate_limited" &&
+			rateLimitRetries < 2
+		) {
+			const now = Date.now();
+			const waitMs = 60_000 - (now % 60_000) + 250 + Math.random() * 10_000;
+			if (now + waitMs + 5_000 < deadline) {
+				rateLimitRetries += 1;
+				await new Promise((resolve) => setTimeout(resolve, waitMs));
+				continue;
+			}
 		}
 		// Preserve the existing single retry for compensated server failures.
 		if (response.status >= 500 && serverRetries < 1) {
@@ -1439,11 +1466,13 @@ export async function writeLaneExternalAgentCredential(options: {
 		throw new Error(
 			`Agent-Session "${options.sessionKey}" has not been started.`,
 		);
+	// A renewal may wait out one exchange rate-limit window; the remaining
+	// lifetime it requires covers that wait.
 	const credential = await issueSessionCredential(
 		slot,
 		profile,
 		session,
-		options,
+		{ sessionExchangeTimeoutMs: 90_000, ...options },
 		120_000,
 	);
 	if (!credential.expiresAt)

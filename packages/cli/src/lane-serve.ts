@@ -10159,9 +10159,12 @@ ${message.body}`,
 			const renewAttemptCredential = () => {
 				if (
 					!attemptAgentStore ||
-					attemptCredentialExpiresAt > Date.now() + 60_000
+					attemptCredentialExpiresAt > Date.now() + 120_000
 				)
 					return Promise.resolve();
+				// Renew with two minutes left, matching the store's reuse floor, so
+				// a renewal that waits out an exchange rate-limit window still
+				// finishes before the lane credential expires.
 				attemptCredentialRenewal ??= this.deps
 					.writeLaneCredential({
 						workspace: childScope.workspace,
