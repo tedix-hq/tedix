@@ -280,6 +280,27 @@ export async function syncCatalogToolsToApp(
 		existingToolsOverride ??
 		(await db.select().from(appTools).where(eq(appTools.appId, appId)));
 	const existingByToolId = new Map(existingTools.map((t) => [t.toolId, t]));
+	// Deleting a catalog entry unlinks its base app (ON DELETE SET NULL) but
+	// leaves the dead id in each tool row. The entry that now serves the same
+	// endpoint takes those rows over; rows of a live entry still conflict.
+	const ownerExists = new Map<string, Promise<boolean>>();
+	const ownerIsGone = async (tool: (typeof existingTools)[number]) => {
+		const config = (tool.config as Record<string, unknown> | null) ?? {};
+		const owner = config.mcpServerId;
+		if (
+			config.transport !== "mcp" ||
+			typeof owner !== "string" ||
+			typeof config.mcpServerUrl !== "string" ||
+			URL.parse(config.mcpServerUrl)?.href !== URL.parse(mcpServerUrl)?.href
+		)
+			return false;
+		let exists = ownerExists.get(owner);
+		if (!exists) {
+			exists = getCatalogAppById(db, owner).then(Boolean);
+			ownerExists.set(owner, exists);
+		}
+		return !(await exists);
+	};
 
 	const catalogToolNames = new Set(catalogTools.map((t) => t.toolName));
 	const results: SyncCatalogToolsToAppResultItem[] = [];
@@ -407,7 +428,11 @@ export async function syncCatalogToolsToApp(
 			...(authConfig ? { auth: authConfig } : {}),
 		};
 
-		if (existing && !ownsCatalogMcpTool(existing, catalogAppId)) {
+		if (
+			existing &&
+			!ownsCatalogMcpTool(existing, catalogAppId) &&
+			!(await ownerIsGone(existing))
+		) {
 			const reason = `Tool id conflict: "${ct.toolName}" already exists on ${targetApp.name} but is not owned by catalog app ${catalogAppId}`;
 			reject(reason);
 			continue;

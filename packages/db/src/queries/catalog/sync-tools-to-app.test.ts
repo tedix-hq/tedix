@@ -354,6 +354,80 @@ describe("buildCatalogMcpConnectionAuth", () => {
 		expect(escalated?.reviewPending ?? null).toBeNull();
 		expect(await getEnabledToolIdsForApp(db, "app-review")).toEqual([]);
 	});
+
+	it("takes over rows of a deleted catalog entry but not of a live one", async () => {
+		const { db } = setup();
+		const url = "https://cms.example/mcp";
+		for (const id of ["catalog-new", "catalog-live"]) {
+			await db.insert(appCatalog).values({
+				id,
+				name: id,
+				slug: id,
+				toolSource: "upstream_mcp",
+				connectorType: "MCP",
+				lastSyncedAt: "2026-12-03T00:00:00.000Z",
+			});
+		}
+		await db.insert(apps).values({
+			id: "app-cms",
+			organizationId: "platform-org",
+			name: "CMS",
+			slug: "cms",
+		});
+		for (const [toolName, owner] of [
+			["list_sites", "catalog-deleted"],
+			["get_site", "catalog-live"],
+		] as const) {
+			await db.insert(appCatalogMcpTools).values({
+				id: `catalog-tool-${toolName}`,
+				catalogAppId: "catalog-new",
+				toolName,
+				inputSchema: { type: "object", properties: {} },
+				annotations: { readOnlyHint: true },
+				detectedAt: "2026-12-03T00:00:00.000Z",
+				lastSeenAt: "2026-12-03T00:00:00.000Z",
+			});
+			await db.insert(appTools).values({
+				id: `tool-${toolName}`,
+				appId: "app-cms",
+				toolTypeId: "mcp",
+				toolId: toolName,
+				title: toolName,
+				inputSchema: { type: "object", properties: {} },
+				config: {
+					transport: "mcp",
+					mcpServerUrl: url,
+					mcpToolName: toolName,
+					mcpServerId: owner,
+				},
+				writeCapability: "read",
+				reviewState: "live",
+				enabled: true,
+			});
+		}
+
+		const sync = await syncCatalogToolsToApp(db, {
+			catalogAppId: "catalog-new",
+			appId: "app-cms",
+			mcpServerUrl: url,
+			dryRun: false,
+		});
+		expect(sync.errors).toEqual([
+			expect.stringContaining('Tool id conflict: "get_site"'),
+		]);
+		// Without a first-party release the takeover waits for owner review.
+		const rows = await db
+			.select({ toolId: appTools.toolId, pending: appTools.reviewPending })
+			.from(appTools)
+			.where(eq(appTools.appId, "app-cms"));
+		const pendingOwners = Object.fromEntries(
+			rows.map((row) => [row.toolId, row.pending?.config?.mcpServerId]),
+		);
+		expect(pendingOwners).toEqual({
+			list_sites: "catalog-new",
+			get_site: undefined,
+		});
+	});
 });
 
 describe("syncCatalogToolsToApp write capability", () => {
