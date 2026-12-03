@@ -819,6 +819,42 @@ process.stdout.write("Tedi turn complete.");`,
 	}
 });
 
+it("accepts a single executable override after -- for native lanes", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "native-override-test-"));
+	const brief = join(dir, "brief.txt");
+	writeFileSync(brief, "Run tests");
+	try {
+		for (const executor of ["codex", "claude-code"]) {
+			const run = (...command: string[]) =>
+				runLaneProcess(
+					[
+						"run",
+						"--executor",
+						executor,
+						"--project",
+						"00000000-0000-4000-8000-000000000001",
+						"--brief",
+						brief,
+						"--",
+						...command,
+					],
+					{ cwd: dir, report: async () => ({}) },
+				);
+			await expect(run("/nonexistent/agent", "--extra")).rejects.toThrow(
+				"takes only an executable after --",
+			);
+			// A valid override passes validation; any later failure is from the adapter.
+			await run("/nonexistent/agent").then(
+				() => undefined,
+				(error: unknown) =>
+					expect(String(error)).not.toContain("takes only an executable"),
+			);
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 it("uses a 120-second cadence and coalesces overlapping heartbeat ticks", async () => {
 	const { args } = fixture();
 	let tick!: () => void;

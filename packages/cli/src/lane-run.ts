@@ -414,6 +414,10 @@ async function runLaneProcessWithReporter(
 			});
 	const traits = agentTraits(executor);
 	const acpRow = acpAgentRow(executor);
+	// A native agent always runs behind its adapter; `--` may name only the executable.
+	// Validate the caller's override before runner-generated flags join `command`.
+	if (laneAgentExecutable(executor) && command.length > 1)
+		throw new Error(`The ${executor} lane takes only an executable after --`);
 	const flagInsertIndex = traits.flagInsertIndex;
 	if (command.length && flagInsertIndex !== undefined)
 		command.splice(flagInsertIndex, 0, ...executionFlags(executor, settings));
@@ -448,10 +452,7 @@ async function runLaneProcessWithReporter(
 	// Only native agents reach the stream readers and notification hooks below.
 	const nativeName = executor as Parameters<typeof laneAgentSteps>[0] &
 		Parameters<typeof recordExecutorUsageSignal>[0];
-	// A native agent always runs behind its adapter; `--` may name only the executable.
 	const adapterOnly = Boolean(binary);
-	if (adapterOnly && command.length > 1)
-		throw new Error(`The ${executor} lane takes only an executable after --`);
 	const standaloneAgent =
 		args[0] === "run" &&
 		options.has("--brief") &&
