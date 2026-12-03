@@ -35,51 +35,62 @@ function fixture(maxRuns = 2) {
 	return { directory, options, guard: machineAdmission(options) };
 }
 
-it("isolates default test calls and rejects the live store before touching it", () => {
-	const { directory } = fixture();
-	const home = join(directory, "home");
-	const live = join(home, ".tedix", "machine-admission");
-	const lock = join(live, "lock");
-	const state = join(live, "state.json");
-	const alias = join(directory, "alias");
-	mkdirSync(lock, { recursive: true });
-	writeFileSync(state, "live state");
-	writeFileSync(join(lock, "live-claim.json"), "live claim");
-	symlinkSync(live, alias, "junction");
+it.each(["directory", "symlink"])(
+	"isolates tests from a live store configured as a %s",
+	(kind) => {
+		const { directory } = fixture();
+		const home = join(directory, "home");
+		const live = join(home, ".tedix", "machine-admission");
+		const destination =
+			kind === "symlink" ? join(directory, "live-target") : live;
+		const lock = join(destination, "lock");
+		const state = join(destination, "state.json");
+		const alias = join(directory, "alias");
+		mkdirSync(lock, { recursive: true });
+		writeFileSync(state, "live state");
+		writeFileSync(join(lock, "live-claim.json"), "live claim");
+		if (kind === "symlink") {
+			mkdirSync(join(home, ".tedix"), { recursive: true });
+			symlinkSync(destination, live, "junction");
+		}
+		symlinkSync(live, alias, "junction");
 
-	const child = spawnSync(
-		process.execPath,
-		[
-			"-e",
-			`
+		const child = spawnSync(
+			process.execPath,
+			[
+				"-e",
+				`
 		import assert from "node:assert/strict";
 		import { machineAdmission } from ${JSON.stringify(new URL("./lane-machine-admission.ts", import.meta.url).pathname)};
 		const memory = () => ({ availableBytes: 32 * 1024 ** 3, pressure: "normal" });
 		assert.equal(machineAdmission({ memory }).status().cap, 2);
 		assert.throws(() => machineAdmission({ directory: ${JSON.stringify(live)} }), /cannot use the live store/);
 		assert.throws(() => machineAdmission({ directory: ${JSON.stringify(join(alias, "new"))} }), /cannot use the live store/);
+		process.env.TEDIX_TEST_MACHINE_ADMISSION_DIR = ${JSON.stringify(destination)};
+		assert.throws(() => machineAdmission(), /cannot use the live store/);
 		delete process.env.TEDIX_TEST_MACHINE_ADMISSION_DIR;
 		assert.throws(() => machineAdmission(), /require an isolated store/);
 	`,
-		],
-		{
-			env: {
-				...process.env,
-				HOME: home,
-				USERPROFILE: home,
-				NODE_ENV: "test",
-				TEDIX_TEST_MACHINE_ADMISSION_DIR: directory,
+			],
+			{
+				env: {
+					...process.env,
+					HOME: home,
+					USERPROFILE: home,
+					NODE_ENV: "test",
+					TEDIX_TEST_MACHINE_ADMISSION_DIR: directory,
+				},
+				encoding: "utf8",
+				timeout: 5000,
 			},
-			encoding: "utf8",
-			timeout: 5000,
-		},
-	);
-	expect(child.error).toBeUndefined();
-	expect(child.stderr).toBe("");
-	expect(child.status).toBe(0);
-	expect(readFileSync(state, "utf8")).toBe("live state");
-	expect(readdirSync(lock)).toEqual(["live-claim.json"]);
-});
+		);
+		expect(child.error).toBeUndefined();
+		expect(child.stderr).toBe("");
+		expect(child.status).toBe(0);
+		expect(readFileSync(state, "utf8")).toBe("live state");
+		expect(readdirSync(lock)).toEqual(["live-claim.json"]);
+	},
+);
 
 it("atomically caps racing runner processes and reclaims crashed preparations", async () => {
 	const { directory, options, guard } = fixture();

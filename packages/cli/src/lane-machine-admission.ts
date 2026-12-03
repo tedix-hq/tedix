@@ -148,7 +148,7 @@ export function machineAdmission(
 		const accountRoot = join(userInfo().homedir, ".tedix");
 		for (const root of new Set([home, accountRoot])) {
 			const path = relative(
-				join(canonicalPath(root), "machine-admission"),
+				canonicalPath(join(root, "machine-admission")),
 				target,
 			);
 			if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path))
