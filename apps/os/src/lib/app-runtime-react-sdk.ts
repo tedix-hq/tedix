@@ -119,6 +119,24 @@ export function useContext(ctx) {
 	return ctx._currentValue;
 }
 
+/** True while a component renders, so hook-based helpers can fall back when called directly. */
+export function __isRendering() {
+	return activeInstance !== null;
+}
+
+/** Run fn outside the current component so nested direct calls cannot claim its hook slots. */
+export function __untracked(fn) {
+	const prevInst = activeInstance;
+	const prevIdx = activeHookIndex;
+	activeInstance = null;
+	try {
+		return fn();
+	} finally {
+		activeInstance = prevInst;
+		activeHookIndex = prevIdx;
+	}
+}
+
 function flattenChildren(raw, out = []) {
 	if (raw == null || typeof raw === "boolean") return out;
 	if (Array.isArray(raw)) {
@@ -133,13 +151,18 @@ function flattenChildren(raw, out = []) {
 	return out;
 }
 
+function eventName(dom, key) {
+	const ev = key.slice(2).toLowerCase();
+	return ev === "change" && (dom.tagName === "INPUT" || dom.tagName === "TEXTAREA") && dom.type !== "checkbox" && dom.type !== "radio" && dom.type !== "date" && dom.type !== "month" && dom.type !== "week" ? "input" : ev;
+}
+
 function applyProps(dom, nextProps, prevProps, isSvg) {
 	const prev = prevProps || {};
 	const next = nextProps || {};
 	for (const k of Object.keys(prev)) {
 		if (k === "children" || k === "key" || k === "ref" || k in next) continue;
 		if (k.startsWith("on") && typeof prev[k] === "function") {
-			dom.removeEventListener(k.slice(2).toLowerCase(), prev[k]);
+			dom.removeEventListener(eventName(dom, k), prev[k]);
 		} else if (k === "className" || k === "class") {
 			dom.removeAttribute("class");
 		} else if (k === "style") {
@@ -155,12 +178,11 @@ function applyProps(dom, nextProps, prevProps, isSvg) {
 			else if (v && typeof v === "object") v.current = dom;
 			continue;
 		}
-		if (k.startsWith("on") && typeof v === "function") {
-			const ev = k.slice(2).toLowerCase();
-			const mapped = ev === "change" && (dom.tagName === "INPUT" || dom.tagName === "TEXTAREA") && dom.type !== "checkbox" && dom.type !== "radio" && dom.type !== "date" && dom.type !== "month" && dom.type !== "week" ? "input" : ev;
+		if (k.startsWith("on") && (typeof v === "function" || typeof prev[k] === "function")) {
 			if (prev[k] !== v) {
-				if (typeof prev[k] === "function") dom.removeEventListener(mapped, prev[k]);
-				dom.addEventListener(mapped, v);
+				const ev = eventName(dom, k);
+				if (typeof prev[k] === "function") dom.removeEventListener(ev, prev[k]);
+				if (typeof v === "function") dom.addEventListener(ev, v);
 			}
 			continue;
 		}
@@ -337,15 +359,18 @@ function reconcileChildren(root, parentDom, rawItems, basePath, parentSvg) {
 		nextNodes.push(elNode);
 	});
 
+	// Place nextNodes in order, then trim: parentDom must end with exactly nextNodes.
+	// A displaced child that is not reused later is replaced, never left behind.
+	const keep = new Set(nextNodes);
+	nextNodes.forEach((node, idx) => {
+		const currentAtIdx = parentDom.childNodes[idx];
+		if (currentAtIdx === node) return;
+		if (currentAtIdx && !keep.has(currentAtIdx)) parentDom.replaceChild(node, currentAtIdx);
+		else parentDom.insertBefore(node, currentAtIdx || null);
+	});
 	while (parentDom.childNodes.length > nextNodes.length) {
 		parentDom.removeChild(parentDom.lastChild);
 	}
-	nextNodes.forEach((node, idx) => {
-		const currentAtIdx = parentDom.childNodes[idx];
-		if (currentAtIdx !== node) {
-			parentDom.insertBefore(node, currentAtIdx || null);
-		}
-	});
 }
 
 export default {
@@ -383,10 +408,10 @@ export function createRoot(container) {
 export default { createRoot };
 `;
 
-export const TEDIX_GADGET_UI_MODULE_SOURCE = `import { __createRoot, useEffect, useState } from "react";
+export const TEDIX_GADGET_UI_MODULE_SOURCE = `import { __createRoot, __isRendering, __untracked, useEffect, useRef, useState } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 import { ui } from "tedix:ui";
-import { icon as buildIcon } from "tedix:icons";
+import { ICONS } from "tedix:icons";
 
 function toDomIfVnode(val) {
 	if (val && typeof val === "object" && val.$$vnode) {
@@ -396,6 +421,126 @@ function toDomIfVnode(val) {
 		return holder;
 	}
 	return val;
+}
+
+function isPlain(value) {
+	if (!value || typeof value !== "object") return false;
+	const proto = Object.getPrototypeOf(value);
+	return Array.isArray(value) || proto === Object.prototype || proto === null;
+}
+
+// Structural equality for kit props. Functions always match because kit nodes reach
+// the latest ones through liveFunctions; DOM nodes compare by identity.
+function sameData(a, b, depth = 0) {
+	if (Object.is(a, b)) return true;
+	if (typeof a === "function" && typeof b === "function") return true;
+	if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+	if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+	// A VNode may hold handlers that liveFunctions cannot reach, so only the same one matches.
+	if (a.$$vnode || b.$$vnode) return false;
+	if (!isPlain(a) || !isPlain(b) || Array.isArray(a) !== Array.isArray(b) || depth > 8) return false;
+	const ka = Object.keys(a);
+	if (ka.length !== Object.keys(b).length) return false;
+	for (const k of ka) {
+		if (!Object.hasOwn(b, k) || !sameData(a[k], b[k], depth + 1)) return false;
+	}
+	return true;
+}
+
+// Replace each function in props with one that calls the function at the same
+// path in the latest props, so a kept DOM node never runs a stale closure.
+function liveFunctions(value, live, path, depth = 0) {
+	if (typeof value === "function") {
+		return (...args) => {
+			let fn = live.current;
+			for (const part of path) fn = fn == null ? undefined : fn[part];
+			return typeof fn === "function" ? fn(...args) : undefined;
+		};
+	}
+	if (depth > 4 || !isPlain(value) || value.$$vnode) return value;
+	let changed = false;
+	const out = Array.isArray(value) ? [] : {};
+	for (const k of Object.keys(value)) {
+		const next = liveFunctions(value[k], live, path.concat(k), depth + 1);
+		if (next !== value[k]) changed = true;
+		out[k] = next;
+	}
+	return changed ? out : value;
+}
+
+function captureFocus(root) {
+	const active = document.activeElement;
+	if (!active || active === root || !root.contains(active)) return null;
+	const path = [];
+	for (let n = active; n && n !== root; n = n.parentNode) {
+		path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
+	}
+	let selection = null;
+	try {
+		if (typeof active.selectionStart === "number") selection = [active.selectionStart, active.selectionEnd];
+	} catch {}
+	return { path, selection };
+}
+
+function restoreFocus(root, saved) {
+	let target = root;
+	for (const idx of saved.path) target = target?.childNodes[idx];
+	if (!target || typeof target.focus !== "function" || document.activeElement === target) return;
+	target.focus();
+	if (saved.selection) {
+		try { target.setSelectionRange(saved.selection[0], saved.selection[1]); } catch {}
+	}
+}
+
+const kitUpdate = (node, props) => typeof node.txUpdate === "function" && node.txUpdate(props) !== false;
+
+/**
+ * Keep one kit DOM node per component instance. Re-renders with equal data reuse it,
+ * patch() may update it in place, and otherwise it is rebuilt with focus restored.
+ */
+function useKitNode(build, props, patch) {
+	if (!__isRendering()) return build(props);
+	const live = useRef(props);
+	live.current = props;
+	const box = useRef(null);
+	const prev = box.current;
+	let refocus = null;
+	if (!prev || !sameData(prev.props, props)) {
+		const current = liveFunctions(props, live, []);
+		if (prev && patch && __untracked(() => patch(prev.node, current, prev.props))) {
+			prev.props = props;
+		} else {
+			refocus = prev ? captureFocus(prev.node) : null;
+			box.current = { node: __untracked(() => build(current)), props };
+		}
+	}
+	const node = box.current.node;
+	useEffect(() => {
+		if (refocus) restoreFocus(node, refocus);
+	}, [node]);
+	return node;
+}
+
+function patchControl(selector) {
+	return (node, next, prev) => {
+		const { value: nextValue, ...nextRest } = next;
+		const { value: prevValue, ...prevRest } = prev;
+		if (!sameData(nextRest, prevRest)) return false;
+		const control = node.querySelector(selector);
+		const str = nextValue == null ? "" : String(nextValue);
+		if (control && control.value !== str) control.value = str;
+		return Boolean(control);
+	};
+}
+
+function withVnodeColumns(props) {
+	if (!props.columns) return props;
+	const columns = props.columns.map((col) =>
+		col.render
+			? { ...col, render: (row) => toDomIfVnode(col.render(row)) }
+			: col
+	);
+	return { ...props, columns };
 }
 
 // Ensure extra layout utility styles exist once in document.head.
@@ -479,63 +624,64 @@ export function Badge({ tone = "", children }) {
 }
 
 export function Metric(props) {
-	return ui.tile(props);
+	return useKitNode(ui.tile, props);
 }
 
 export function Tabs(props) {
-	return ui.tabs(props);
+	return useKitNode(ui.tabs, props);
 }
 
 export function SegmentedControl(props) {
-	return ui.segmented(props);
+	return useKitNode(ui.segmented, props);
 }
 
 export function DateRangeFilter(props) {
-	return ui.dateFilter(props);
+	return useKitNode(ui.dateFilter, props, kitUpdate);
 }
 
 export function Select(props) {
-	return ui.select(props);
+	return useKitNode(ui.select, props, patchControl("select"));
 }
 
 export function Input(props) {
-	return ui.input(props);
+	return useKitNode(ui.input, props, patchControl("input"));
 }
 
 export function DataTable(props) {
-	const columns = (props.columns || []).map((col) =>
-		col.render
-			? { ...col, render: (row) => toDomIfVnode(col.render(row)) }
-			: col
+	return useKitNode(
+		(p) => ui.dataTable(withVnodeColumns(p)),
+		props,
+		(node, p) => kitUpdate(node, withVnodeColumns(p)),
 	);
-	return ui.dataTable({ ...props, columns });
 }
 
 export function Chart(props) {
-	return ui.chart(props);
+	return useKitNode(ui.chart, props);
 }
 
 export function HorizontalBars(props) {
-	return ui.bars(props);
+	return useKitNode(ui.bars, props);
 }
 
 export function Popover(props) {
-	const content = typeof props.content === "function"
-		? (ctx) => toDomIfVnode(props.content(ctx))
-		: toDomIfVnode(props.content);
-	return ui.popover({ ...props, content });
+	return useKitNode((p) => {
+		const content = typeof p.content === "function"
+			? (ctx) => toDomIfVnode(p.content(ctx))
+			: toDomIfVnode(p.content);
+		return ui.popover({ ...p, content });
+	}, props);
 }
 
 export function Confirm(props) {
-	return ui.confirm(props);
+	return useKitNode(ui.confirm, props);
 }
 
 export function Skeleton(props) {
-	return ui.skeleton(props);
+	return useKitNode(ui.skeleton, props);
 }
 
 export function EmptyState(props) {
-	return ui.empty({ ...props, action: toDomIfVnode(props.action) });
+	return useKitNode((p) => ui.empty({ ...p, action: toDomIfVnode(p.action) }), props);
 }
 
 export function Alert({ children }) {
@@ -547,7 +693,21 @@ export function Status({ children }) {
 }
 
 export function Icon({ name, size = 16, label = "" }) {
-	return buildIcon(name, { size, label });
+	const paths = ICONS[name] ?? ICONS.info;
+	return jsx("svg", {
+		viewBox: "0 0 24 24",
+		width: String(size),
+		height: String(size),
+		fill: "none",
+		stroke: "currentColor",
+		"stroke-width": "1.75",
+		"stroke-linecap": "round",
+		"stroke-linejoin": "round",
+		role: label ? "img" : null,
+		"aria-label": label || null,
+		"aria-hidden": label ? null : "true",
+		children: paths.map((d) => jsx("path", { d })),
+	});
 }
 
 export function useTedixContext() {

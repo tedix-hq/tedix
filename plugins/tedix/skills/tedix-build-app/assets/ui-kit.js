@@ -66,7 +66,17 @@ button.tx-bar:hover{background:color-mix(in srgb,var(--tx-fg) 4%,transparent)}
 .tx-n{text-align:end;font-variant-numeric:tabular-nums;color:var(--tx-muted);font-weight:500}
 .tx-popover-wrap{position:relative;display:inline-block}
 .tx-popover-panel{position:absolute;inset-block-start:calc(100% + 6px);inset-inline-start:0;z-index:40;min-width:240px;max-width:min(360px,92vw);padding:12px;border:1px solid var(--tx-line);border-radius:var(--tx-radius);background:var(--tx-elevated);color:var(--tx-fg)}
-.tx-date-filter{display:flex;flex-wrap:wrap;gap:8px;align-items:end;padding:8px 10px;border:1px solid var(--tx-line);border-radius:var(--tx-radius);background:var(--tx-subtle)}
+.tx-popover-panel[hidden]{display:none}
+.tx-date-filter{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tx-date-trigger{gap:8px;font-variant-numeric:tabular-nums;color:var(--tx-muted)}
+.tx-date-trigger svg{flex:none}
+.tx-date-trigger.tx-active{color:var(--tx-fg);border-color:color-mix(in srgb,var(--tx-accent) 55%,var(--tx-line));background:color-mix(in srgb,var(--tx-accent) 8%,var(--tx-surface))}
+.tx-date-trigger[aria-expanded=true]{border-color:var(--tx-accent)}
+.tx-date-panel{display:grid;gap:12px;min-width:280px}
+.tx-date-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tx-date-panel .tx-input{display:flex}
+.tx-date-panel .tx-input input{width:100%;box-sizing:border-box}
+.tx-date-actions{display:flex;justify-content:flex-end}
 .tx-chart{position:relative;display:flex;flex-direction:column;gap:8px}
 .tx-chart-svg{width:100%;display:block;overflow:visible}
 .tx-chart-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:.75rem;color:var(--tx-muted)}
@@ -263,19 +273,8 @@ button.tx-bar:hover{background:color-mix(in srgb,var(--tx-fg) 4%,transparent)}
 		);
 	}
 
-	/** Accessible disclosure popover that closes on Escape or outside click. */
-	function popover({
-		label,
-		triggerLabel,
-		variant = "",
-		disabled = false,
-		content,
-	}) {
-		const wrap = el("div", { class: "tx-popover-wrap" });
-		const panel = el("div", {
-			class: "tx-popover-panel",
-			attrs: { role: "dialog", "aria-label": label, hidden: true },
-		});
+	// Opens panel from trigger; closes on a second click, Escape or outside click.
+	function disclosure({ wrap, trigger, panel, onOpen }) {
 		let isOpen = false;
 		const close = () => {
 			if (!isOpen) return;
@@ -294,32 +293,63 @@ button.tx-bar:hover{background:color-mix(in srgb,var(--tx-fg) 4%,transparent)}
 				trigger.focus();
 			}
 		};
-		const toggle = () => {
+		trigger.addEventListener("click", () => {
 			if (isOpen) {
 				close();
 				return;
 			}
 			isOpen = true;
-			panel.replaceChildren(
-				typeof content === "function" ? content({ close }) : content,
-			);
+			onOpen?.({ close });
 			panel.hidden = false;
 			trigger.setAttribute("aria-expanded", "true");
 			document.addEventListener("mousedown", onOutside);
 			document.addEventListener("keydown", onKey);
-		};
-		const trigger = button(triggerLabel, toggle, {
+		});
+		return close;
+	}
+
+	/** Accessible disclosure popover that closes on Escape or outside click. */
+	function popover({
+		label,
+		triggerLabel,
+		variant = "",
+		disabled = false,
+		content,
+	}) {
+		const panel = el("div", {
+			class: "tx-popover-panel",
+			attrs: { role: "dialog", "aria-label": label, hidden: true },
+		});
+		const trigger = button(triggerLabel, null, {
 			variant,
 			disabled,
 			attrs: { "aria-haspopup": "dialog", "aria-expanded": "false" },
 		});
-		wrap.append(trigger, panel);
+		const wrap = el("div", { class: "tx-popover-wrap" }, trigger, panel);
+		disclosure({
+			wrap,
+			trigger,
+			panel,
+			onOpen: ({ close }) =>
+				panel.replaceChildren(
+					typeof content === "function" ? content({ close }) : content,
+				),
+		});
 		return wrap;
 	}
 
+	const CUSTOM_PRESETS = ["range", "month", "week"];
+
+	function parseDay(iso) {
+		const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
+		return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+	}
+
 	/**
-	 * Unified date filter bar: segmented presets plus optional month, week or
-	 * custom from–to date pickers. `value` is `{preset, from?, to?, month?, week?}`.
+	 * Date filter: segmented presets plus a compact button that shows the chosen
+	 * custom range and opens a popover with week, month or from–to pickers.
+	 * value is {preset, from?, to?, month?, week?}; onChange gets the whole value.
+	 * labels: {from, to, month, week, custom, done, locale}.
 	 */
 	function dateFilter({
 		label,
@@ -332,63 +362,201 @@ button.tx-bar:hover{background:color-mix(in srgb,var(--tx-fg) 4%,transparent)}
 		labels = {},
 		disabled = false,
 	}) {
-		const current =
-			typeof value === "string" ? { preset: value } : (value ?? {});
+		const read = (next) =>
+			typeof next === "string" ? { preset: next } : { ...(next ?? {}) };
+		let current = read(value);
+		const shape = (opts) =>
+			JSON.stringify([
+				opts.label,
+				opts.presets ?? [],
+				Boolean(opts.allowRange),
+				Boolean(opts.allowMonth),
+				Boolean(opts.allowWeek),
+				opts.labels ?? {},
+			]);
+		const builtShape = shape({
+			label,
+			presets,
+			allowRange,
+			allowMonth,
+			allowWeek,
+			labels,
+		});
+		const emit = (patch) => onChange({ ...current, ...patch });
 		const bar = el("div", {
 			class: "tx-date-filter",
 			attrs: { role: "group", "aria-label": label },
 		});
-		if (presets.length) {
-			bar.append(
-				segmented({
+		const presetBar = presets.length
+			? segmented({
 					label,
 					items: presets,
-					value: current.preset ?? presets[0]?.[0] ?? "",
+					value: "",
 					disabled,
-					onChange: (preset) => onChange({ ...current, preset }),
-				}),
+					onChange: (preset) => emit({ preset }),
+				})
+			: null;
+		if (presetBar) bar.append(presetBar);
+
+		const field = (key, type, patch) => {
+			const wrap = input({
+				label: labels[key] ?? "",
+				type,
+				value: "",
+				disabled,
+				onChange: (next) => emit(patch(next)),
+			});
+			return { wrap, control: wrap.querySelector("input"), key };
+		};
+		const fields = [];
+		if (allowWeek)
+			fields.push(field("week", "week", (week) => ({ preset: "week", week })));
+		if (allowMonth)
+			fields.push(
+				field("month", "month", (month) => ({ preset: "month", month })),
 			);
-		}
-		if (allowWeek) {
-			bar.append(
-				input({
-					label: labels.week ?? "",
-					type: "week",
-					value: current.week ?? "",
-					disabled,
-					onChange: (week) => onChange({ ...current, preset: "week", week }),
-				}),
+		const from = allowRange
+			? field("from", "date", (next) => ({ preset: "range", from: next }))
+			: null;
+		const to = allowRange
+			? field("to", "date", (next) => ({ preset: "range", to: next }))
+			: null;
+
+		let trigger = null;
+		let triggerText = null;
+		if (fields.length || allowRange) {
+			const panel = el("div", {
+				class: "tx-popover-panel tx-date-panel",
+				attrs: {
+					role: "dialog",
+					"aria-label": labels.custom ?? label,
+					hidden: true,
+				},
+			});
+			triggerText = el("span");
+			trigger = el(
+				"button",
+				{
+					class: "tx-button tx-date-trigger",
+					attrs: {
+						type: "button",
+						"aria-haspopup": "dialog",
+						"aria-expanded": "false",
+					},
+				},
+				svgEl(
+					"svg",
+					{
+						viewBox: "0 0 24 24",
+						width: 15,
+						height: 15,
+						fill: "none",
+						stroke: "currentColor",
+						"stroke-width": 1.75,
+						"stroke-linecap": "round",
+						"aria-hidden": "true",
+					},
+					svgEl("path", { d: "M8 2v3M16 2v3M3.5 9h17" }),
+					svgEl("path", {
+						d: "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
+					}),
+				),
+				triggerText,
 			);
-		}
-		if (allowMonth) {
-			bar.append(
-				input({
-					label: labels.month ?? "",
-					type: "month",
-					value: current.month ?? "",
-					disabled,
-					onChange: (month) => onChange({ ...current, preset: "month", month }),
-				}),
+			const wrap = el("div", { class: "tx-popover-wrap" }, trigger, panel);
+			const close = disclosure({
+				wrap,
+				trigger,
+				panel,
+				onOpen: () =>
+					queueMicrotask(() => panel.querySelector("input")?.focus()),
+			});
+			for (const f of fields) panel.append(f.wrap);
+			if (from && to)
+				panel.append(
+					el("div", { class: "tx-date-fields" }, from.wrap, to.wrap),
+				);
+			panel.append(
+				el(
+					"div",
+					{ class: "tx-date-actions" },
+					button(labels.done ?? "Done", close, { variant: "quiet" }),
+				),
 			);
+			bar.append(wrap);
 		}
-		if (allowRange) {
-			bar.append(
-				input({
-					label: labels.from ?? "",
-					type: "date",
-					value: current.from ?? "",
-					disabled,
-					onChange: (from) => onChange({ ...current, preset: "range", from }),
-				}),
-				input({
-					label: labels.to ?? "",
-					type: "date",
-					value: current.to ?? "",
-					disabled,
-					onChange: (to) => onChange({ ...current, preset: "range", to }),
-				}),
-			);
+
+		const format = (date, withYear) =>
+			new Intl.DateTimeFormat(labels.locale, {
+				day: "numeric",
+				month: "short",
+				year: withYear ? "numeric" : undefined,
+			}).format(date);
+		function describe() {
+			const { preset } = current;
+			const month = /^(\d{4})-(\d{2})$/.exec(current.month ?? "");
+			if (preset === "month" && month)
+				return new Intl.DateTimeFormat(labels.locale, {
+					month: "long",
+					year: "numeric",
+				}).format(new Date(Number(month[1]), Number(month[2]) - 1, 1));
+			const week = /^(\d{4})-W(\d{1,2})$/.exec(current.week ?? "");
+			if (preset === "week" && week)
+				return `${labels.week || "Week"} ${Number(week[2])}, ${week[1]}`;
+			if (preset === "range") {
+				const a = parseDay(current.from);
+				const b = parseDay(current.to);
+				if (a && b)
+					return `${format(a, a.getFullYear() !== b.getFullYear())} – ${format(b, true)}`;
+				if (a) return `${labels.from || "From"} ${format(a, true)}`;
+				if (b) return `${labels.to || "To"} ${format(b, true)}`;
+			}
+			return labels.custom ?? "Custom";
 		}
+
+		const setValue = (control, next) => {
+			const str = next ?? "";
+			if (control.value !== str) control.value = str;
+		};
+		function sync() {
+			const active = current.preset ?? presets[0]?.[0] ?? "";
+			if (presetBar)
+				[...presetBar.children].forEach((b, i) => {
+					b.setAttribute("aria-pressed", String(presets[i]?.[0] === active));
+					b.disabled = disabled;
+				});
+			for (const f of fields) {
+				setValue(f.control, current[f.key]);
+				f.control.disabled = disabled;
+			}
+			if (from && to) {
+				setValue(from.control, current.from);
+				setValue(to.control, current.to);
+				for (const f of [from, to]) f.control.disabled = disabled;
+				if (current.to) from.control.max = current.to;
+				else from.control.removeAttribute("max");
+				if (current.from) to.control.min = current.from;
+				else to.control.removeAttribute("min");
+			}
+			if (trigger) {
+				triggerText.textContent = describe();
+				trigger.classList.toggle(
+					"tx-active",
+					CUSTOM_PRESETS.includes(current.preset),
+				);
+				trigger.disabled = disabled;
+			}
+		}
+		sync();
+		/** Update value, disabled and onChange in place; false when the layout changed. */
+		bar.txUpdate = (next) => {
+			if (shape(next) !== builtShape) return false;
+			current = read(next.value);
+			disabled = Boolean(next.disabled);
+			onChange = next.onChange;
+			sync();
+			return true;
+		};
 		return bar;
 	}
 
@@ -669,6 +837,23 @@ button.tx-bar:hover{background:color-mix(in srgb,var(--tx-fg) 4%,transparent)}
 			content.replaceChildren(...nodes);
 		}
 		draw();
+		/** New rows, columns, caption or labels keep search, sort and page; false when the toolbar changed. */
+		root.txUpdate = (next) => {
+			if (
+				Boolean(next.searchable) !== Boolean(searchable) ||
+				(next.searchLabel ?? "") !== searchLabel ||
+				(next.searchPlaceholder ?? "") !== searchPlaceholder ||
+				(next.pageSize ?? 10) !== pageSize
+			)
+				return false;
+			caption = next.caption;
+			columns = next.columns;
+			rows = next.rows;
+			empty = next.empty ?? "";
+			labels = next.labels ?? {};
+			draw();
+			return true;
+		};
 		return root;
 	}
 
