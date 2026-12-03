@@ -73,6 +73,7 @@ import {
 	runningTaskSummary,
 	sessionTools,
 	setupDetails,
+	summarizeRunnerProblem,
 	tasksStopped,
 	tasksToggleCommand,
 	tedixAccountSummary,
@@ -1766,6 +1767,158 @@ function AgentsBody({
 /* ------------------------------------------------------------------ */
 /* The sections Settings shows only inside the Tedix desktop app.       */
 
+function ThreadHostSetupChecklist({
+	api,
+	state,
+}: {
+	api: DesktopShellApi;
+	state: PanelState;
+}) {
+	const name = state.setup.threadHostName ?? "Thread host";
+	const tool = state.setup.tools.find((entry) => entry.id === "thread-host");
+	const installed = Boolean(
+		state.setup.desktopApps["thread-host"] || tool?.found === "found",
+	);
+	const connection =
+		tool?.found === "found" ? toolView(state, tool, "connection") : undefined;
+	const runner = tool && runnerFor(state, tool);
+	const enrollment = tool && state.setup.steps[`run:${tool.executor}`];
+	const tasks = tool && runner?.enabled ? toolView(state, tool) : undefined;
+	const enableTasks = tool && tasksToggleCommand(state, tool, true);
+	const active = Boolean(
+		tool &&
+		state.status.activeTasks.some((task) => task.executor === tool.executor),
+	);
+	const taskReady = tasks?.ready && !state.app.paused && !runner?.problem;
+	let taskSummary = connection?.ready
+		? `Allow Tedix to send tasks to ${name} on this Mac.`
+		: `Connect ${name} first.`;
+	let taskAction: PanelActionDesc | undefined;
+	if (enrollment?.approval) {
+		taskSummary = "Waiting for approval.";
+		if (tool && enrollment.address?.startsWith("https://")) {
+			taskAction = {
+				label: "Open approval",
+				kind: "plain",
+				command: {
+					type: "setup",
+					action: "open-sign-in",
+					id: `run:${tool.executor}`,
+				},
+				key: "approve-thread-host",
+			};
+		}
+	} else if (enrollment?.working) {
+		taskSummary = enrollment.working;
+	} else if (runner?.enabled && state.app.paused) {
+		taskSummary = "Tasks are paused on this Mac.";
+	} else if (runner?.enabled && runner.problem) {
+		taskSummary = summarizeRunnerProblem(runner.problem);
+	} else if (taskReady) {
+		taskSummary = active ? "Working on a task." : "Ready to receive tasks.";
+	} else if (runner?.enabled) {
+		taskSummary = tasks?.sub || "Checking the connection…";
+	} else if (!enrollment?.error && connection?.ready && enableTasks) {
+		taskAction = {
+			label: "Enable tasks",
+			kind: "plain",
+			command: enableTasks,
+			pending: "Enabling tasks…",
+			key: "enable-thread-host",
+		};
+	}
+	return (
+		<PanelGroup title={`Set up ${name} on this Mac`}>
+			<SettingsRow
+				title={`Install ${name}`}
+				description={
+					installed
+						? undefined
+						: "Open the downloaded installer, then drag the app to Applications."
+				}
+			>
+				{installed ? (
+					<ReadyMark label="Installed" />
+				) : state.setup.looking ? (
+					<Text role="label" tone="secondary">
+						Checking…
+					</Text>
+				) : (
+					<PanelButton
+						api={api}
+						desc={{
+							label: `Download ${name}`,
+							kind: "primary",
+							command: { type: "open", link: "install-thread-host" },
+							key: "download-thread-host",
+						}}
+					/>
+				)}
+			</SettingsRow>
+			<SettingsRow
+				title={`Connect ${name} to Tedix`}
+				description={
+					<>
+						<div>
+							{connection?.working ||
+								connection?.sub ||
+								(connection?.ready
+									? `Use this connection with the agents you open in ${name}.`
+									: `Open ${name} and set up at least one provider, such as Claude or Codex.`)}
+						</div>
+						<FailNote
+							api={api}
+							error={connection?.error}
+							retry={connection?.retry}
+							details={connection?.details}
+						/>
+					</>
+				}
+			>
+				{connection?.ready ? (
+					<ReadyMark label="Connected" />
+				) : connection?.action ? (
+					<PanelButton api={api} desc={connection.action} />
+				) : installed &&
+				  !connection?.working &&
+				  state.setup.desktopApps["thread-host"] ? (
+					<PanelButton
+						api={api}
+						desc={{
+							label: `Open ${name}`,
+							kind: "plain",
+							command: { type: "open", link: "thread-host-app" },
+							key: "open-thread-host",
+						}}
+					/>
+				) : null}
+			</SettingsRow>
+			<SettingsRow
+				title="Run tasks on this Mac"
+				description={
+					<>
+						<div>{taskSummary}</div>
+						{!enrollment?.approval && (
+							<FailNote
+								api={api}
+								error={enrollment?.error}
+								retry={enableTasks}
+								details={enrollment?.details}
+							/>
+						)}
+					</>
+				}
+			>
+				{taskAction ? (
+					<PanelButton api={api} desc={taskAction} />
+				) : taskReady && !enrollment?.approval && !enrollment?.working ? (
+					<ReadyMark label={active ? "Working" : "Ready"} />
+				) : null}
+			</SettingsRow>
+		</PanelGroup>
+	);
+}
+
 /** Local settings are available only through the Desktop bridge. */
 export function DesktopSettingsSections({
 	section,
@@ -1803,6 +1956,7 @@ export function DesktopSettingsSections({
 					</Button>
 				</SectionActions>
 			</SectionHeader>
+			<ThreadHostSetupChecklist api={api} state={state} />
 			<AgentsBody api={api} state={state} />
 		</PageSection>
 	);

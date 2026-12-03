@@ -1,7 +1,5 @@
 import {
 	ArrowSquareOut,
-	Check,
-	CheckCircle,
 	Desktop,
 	DownloadSimple,
 	TerminalWindow,
@@ -12,8 +10,6 @@ import { Link } from "@/components/kumo/link";
 import {
 	DESKTOP_SETUP_LINK,
 	latestMacDownload,
-	MAC_FIRST_OPEN_NOTE,
-	MAC_SETUP_LINES,
 	type MacDownload,
 	thisComputer,
 } from "@/lib/this-computer";
@@ -352,20 +348,6 @@ function SetupHero({
 				<Text tone="secondary">{lead}</Text>
 			</div>
 			{children}
-			<ul className="m-0 grid list-none gap-2 border-t border-kumo-line p-0 pt-5">
-				{MAC_SETUP_LINES.map((line) => (
-					<li className="flex items-start gap-2" key={line}>
-						<Check
-							aria-hidden="true"
-							className="mt-0.5 shrink-0 text-kumo-success"
-							size={16}
-						/>
-						<Text as="span" role="label" tone="secondary">
-							{line}
-						</Text>
-					</li>
-				))}
-			</ul>
 		</Surface>
 	);
 }
@@ -444,29 +426,15 @@ function MacDownloadHero() {
 				)}
 			</div>
 			<ActionState>
-				{failed ? (
-					"The download is not available right now. Check your connection and try again."
-				) : started ? (
-					<>
-						<CheckCircle
-							aria-hidden="true"
-							className="mt-0.5 shrink-0 text-kumo-success"
-							size={16}
-							weight="fill"
-						/>
-						<span>
-							Download started. Open the file, move Tedix to Applications and
-							open it. {MAC_FIRST_OPEN_NOTE} Then sign in and choose Set up this
-							Mac.
-						</span>
-					</>
-				) : download === null ? (
-					"Finding the latest version…"
-				) : download.forThisMac ? (
-					`Version ${download.version}. ${MAC_FIRST_OPEN_NOTE}`
-				) : (
-					`Version ${download.version}. Not sure which Mac you have? Open the Apple menu and choose About This Mac. “Chip: Apple” means Apple silicon.`
-				)}
+				{failed
+					? "The download is not available right now. Check your connection and try again."
+					: started
+						? "Open the downloaded file, drag Tedix to Applications, then open Tedix and sign in."
+						: download === null
+							? "Finding the latest version…"
+							: download.forThisMac
+								? `Version ${download.version}.`
+								: `Version ${download.version}. To check your chip, open the Apple menu and choose About This Mac.`}
 			</ActionState>
 		</SetupHero>
 	);
@@ -476,11 +444,11 @@ function DesktopAppHero() {
 	return (
 		<SetupHero
 			title="Set up this Mac"
-			lead="Choose your coding tools in the Tedix app's settings."
+			lead="See which apps are connected and what still needs your attention."
 		>
 			<div>
 				<Button render={<a href={DESKTOP_SETUP_LINK} />} size="lg">
-					Set up this Mac
+					Open setup checklist
 				</Button>
 			</div>
 		</SetupHero>
@@ -495,9 +463,9 @@ export function AgentInstallPage() {
 				<PageHeading>
 					<PageTitle>Set up this computer</PageTitle>
 					<PageDescription>
-						Let Tedix work with the coding agents on this computer, such as
-						Claude Code and Codex. They then see the same projects, tasks and
-						results you see here.
+						{computer === "other"
+							? "Connect Tedix to your coding tools from a terminal."
+							: "Use Tedix Desktop to connect apps and run tasks on your Mac."}
 					</PageDescription>
 				</PageHeading>
 			</PageHeader>

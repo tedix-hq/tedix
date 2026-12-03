@@ -70,7 +70,7 @@ import {
 	setupState,
 } from "./setup";
 import { desktopAppPath } from "./harness-target";
-import { THREAD_HOST_DESKTOP_SPEC } from "./thread-host-target";
+import { threadHostDownloadUrl } from "./thread-host-target";
 import {
 	pluginAccounts,
 	preferredAccount,
@@ -139,13 +139,12 @@ const APP_LINKS = {
 	"opencode-app": "opencode",
 } as const;
 const PANEL_LINKS: Record<
-	Exclude<PanelLink, keyof typeof APP_LINKS>,
+	Exclude<PanelLink, keyof typeof APP_LINKS | "install-thread-host">,
 	string
 > = {
 	"chatgpt-plugins": "https://chatgpt.com/plugins",
 	"install-chatgpt": "https://openai.com/chatgpt/desktop/",
 	"install-claude": "https://claude.com/download",
-	"install-thread-host": THREAD_HOST_DESKTOP_SPEC.downloadUrl,
 	"install-opencode": "https://opencode.ai",
 	"claude-connectors": "https://claude.ai/customize/connectors",
 	// Claude's own add-custom-connector dialog, filled in for Tedix.
@@ -1456,6 +1455,15 @@ function createMainWindow(): void {
 		`${view.webContents.getUserAgent()} TedixDesktop/${app.getVersion()}`,
 	);
 	configureOsNavigation(view.webContents);
+	// The main OS view has no desktop bridge. Use the existing settings view
+	// to show the live checklist when someone opens the computer setup page.
+	const openSetupChecklist = (url: string) => {
+		if (isOsPage(url) && URL.parse(url)?.pathname === "/install")
+			openSettings("coding-tools");
+	};
+	view.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+		if (isMainFrame) openSetupChecklist(url);
+	});
 	// Page addresses without anything after `?` or `#`, to trace a sign-in.
 	view.webContents.on("did-navigate", (_event, url, status) => {
 		const page = URL.parse(url);
@@ -1466,6 +1474,7 @@ function createMainWindow(): void {
 		if (page?.protocol === "https:" && isOsHost(page.host) && status < 400)
 			if (settings().host !== page.host) saveSettings({ host: page.host });
 		void readAppSignIn();
+		if (status < 400) openSetupChecklist(url);
 	});
 	// After an update, the page that was open, behind "Restarting Tedix…"
 	// until it has loaded.
@@ -2679,6 +2688,12 @@ else if (process.argv.includes("--local-model")) {
 						message: "Could not open the app",
 						detail: failure,
 					});
+				return;
+			}
+			if (link === "install-thread-host") {
+				const chip = app.runningUnderARM64Translation ? "arm64" : process.arch;
+				const url = await threadHostDownloadUrl(chip);
+				if (url) await shell.openExternal(url);
 				return;
 			}
 			if (Object.hasOwn(PANEL_LINKS, link))

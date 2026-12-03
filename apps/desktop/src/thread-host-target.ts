@@ -12,6 +12,7 @@ export interface ThreadHostDesktopConfig {
 	homeCommands: readonly string[];
 	pathCommands: readonly string[];
 	downloadUrl: string;
+	installerReleaseRepo?: string;
 	say: string;
 	signInSay: string;
 }
@@ -74,3 +75,35 @@ export function resolveThreadHostDesktopSpec(
 
 export const THREAD_HOST_DESKTOP_SPEC: ThreadHostDesktopSpec =
 	resolveThreadHostDesktopSpec();
+
+/** Resolve the official stable installer without asking the user to find an asset. */
+export async function threadHostDownloadUrl(chip: string): Promise<string> {
+	const { downloadUrl, installerReleaseRepo } = THREAD_HOST_DESKTOP_SPEC;
+	if (!installerReleaseRepo || (chip !== "arm64" && chip !== "x64"))
+		return downloadUrl;
+	try {
+		const response = await fetch(
+			`https://api.github.com/repos/${installerReleaseRepo}/releases/latest`,
+			{ signal: AbortSignal.timeout(5000) },
+		);
+		if (!response.ok) return downloadUrl;
+		const release = (await response.json()) as {
+			tag_name?: unknown;
+			assets?: Array<{ name?: unknown }>;
+		};
+		const tag = release.tag_name;
+		if (typeof tag !== "string" || !/^v?[0-9]+\.[0-9]+\.[0-9]+$/.test(tag))
+			return downloadUrl;
+		const asset = release.assets?.find(
+			({ name }) =>
+				typeof name === "string" &&
+				/^[\w.-]+$/.test(name) &&
+				name.endsWith(`-${chip}.dmg`),
+		)?.name;
+		if (typeof asset === "string")
+			return `https://github.com/${installerReleaseRepo}/releases/download/${tag}/${asset}`;
+	} catch {
+		// The official release page still works if the API is unavailable.
+	}
+	return downloadUrl;
+}

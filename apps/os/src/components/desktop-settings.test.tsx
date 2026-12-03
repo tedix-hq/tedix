@@ -139,6 +139,73 @@ describe("DesktopSettingsSections", () => {
 		expect(shell.onState).toHaveBeenCalledTimes(1);
 	});
 
+	it("advances the thread-host checklist from download through approval to ready", async () => {
+		const state = panelState();
+		state.setup.threadHostName = "Example Host";
+		const shell = fakeShell(state);
+		let publish!: (state: PanelState) => void;
+		shell.onState = (listener) => {
+			publish = listener;
+		};
+		window.tedixShell = shell;
+		const container = render("coding-tools");
+		await flush();
+		const button = (label: string) =>
+			[...container.querySelectorAll("button")].find(
+				(item) => item.textContent?.trim() === label,
+			);
+		expect(button("Download Example Host")).toBeDefined();
+		await act(async () => button("Download Example Host")?.click());
+		expect(shell.open).toHaveBeenCalledWith("install-thread-host");
+
+		state.setup.desktopApps["thread-host"] = true;
+		state.setup.tools.push({
+			id: "thread-host",
+			name: "Example Host",
+			executor: "thread-host",
+			found: "found",
+			tedix: "added",
+			version: "0.1.13",
+			enabled: true,
+			connection: "signed-in",
+			account: "signed-in",
+			desktop: true,
+			bothInstalled: false,
+			readVerified: true,
+			hookTrust: "none",
+			canAdd: false,
+			canSignIn: true,
+			canSignInAccount: false,
+			note: "",
+		});
+		act(() => publish({ ...state }));
+		expect(button("Enable tasks")).toBeDefined();
+		await act(async () => button("Enable tasks")?.click());
+		expect(shell.setup).toHaveBeenCalledWith("run-tasks", "thread-host");
+
+		state.setup.steps["run:thread-host"] = {
+			approval: true,
+			address: "https://example.com/approval",
+		};
+		act(() => publish({ ...state }));
+		expect(container.textContent).toContain("Waiting for approval.");
+		expect(container.textContent).not.toContain("Ready to receive tasks.");
+		expect(button("Open approval")).toBeDefined();
+
+		delete state.setup.steps["run:thread-host"];
+		state.status.runners.push({
+			index: 0,
+			executor: "thread-host",
+			organization: state.setup.organization,
+			enabled: true,
+			running: true,
+			online: true,
+		});
+		act(() => publish({ ...state }));
+		expect(container.textContent).toContain("Ready to receive tasks.");
+		expect(button("Open approval")).toBeUndefined();
+	});
+
 	it("offers host sign-in even when an older desktop reports chat grants and a task setup failed", async () => {
 		const state = panelState();
 		Object.assign(state.setup, {
