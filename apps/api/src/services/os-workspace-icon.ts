@@ -34,6 +34,7 @@ const SVG_ELEMENTS = new Set([
 	"title",
 	"desc",
 	"defs",
+	"pattern",
 	"lineargradient",
 	"radialgradient",
 	"stop",

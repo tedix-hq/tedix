@@ -1626,7 +1626,8 @@ const outputsExport = authorOs.outputs.export.handler(
 			// until an Office export is actually asked for.
 			const { buildOsOutputOfficeExport } =
 				await import("../../lib/os-output-office");
-			const { prepareOsPptxImages } = await import("../../lib/os-pptx-images");
+			const { prepareOsPptxImages, rasterizeOsPptxImage } =
+				await import("../../lib/os-pptx-images");
 			bytes = await buildOsOutputOfficeExport(
 				input.format,
 				input.format === "pptx"
@@ -1638,6 +1639,10 @@ const outputsExport = authorOs.outputs.export.handler(
 					: await inlineOsOutputAssets(revision.content, readAsset),
 				output.title,
 				organization,
+				input.format === "pptx" && context.env.BROWSER
+					? (source, width, height) =>
+							rasterizeOsPptxImage(context.env.BROWSER, source, width, height)
+					: undefined,
 			);
 		} else {
 			throw createError(

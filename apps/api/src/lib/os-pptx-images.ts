@@ -12,6 +12,27 @@ import {
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
 import { OS_EXPORT_RESOURCE_WAIT } from "./os-output-html";
 
+export async function rasterizeOsPptxImage(
+	browser: unknown,
+	source: string,
+	width: number,
+	height: number,
+	fit: "contain" | "cover" = "contain",
+	objectPosition?: string,
+): Promise<Uint8Array> {
+	const response = await runBrowserQuickAction(browser, "screenshot", {
+		html: `<!doctype html><html><head><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:${fit}${objectPosition ? `;object-position:${escapeHtml(objectPosition)}` : ""}}</style></head><body><img alt="" src="${escapeHtml(source)}"></body></html>`,
+		viewport: { width, height, deviceScaleFactor: 1 },
+		screenshotOptions: { type: "png", omitBackground: true, fullPage: false },
+		...OS_EXPORT_RESOURCE_WAIT,
+	});
+	const bytes = new Uint8Array(await response.arrayBuffer());
+	const type = response.headers.get("content-type") ?? "";
+	if (!type.startsWith("image/png") || !isUsableScreenshot(bytes, type))
+		throw new Error("PPTX image conversion returned an invalid PNG");
+	return bytes;
+}
+
 /** Keep CDN-negotiated WebP images readable by the native Office writer. */
 export async function prepareOsPptxImages(
 	content: OsOutputContent,
@@ -34,16 +55,14 @@ export async function prepareOsPptxImages(
 		const key = `${width}:${height}:${fit}:${objectPosition ?? ""}:${source}`;
 		const cached = converted.get(key);
 		if (cached) return cached;
-		const response = await runBrowserQuickAction(browser, "screenshot", {
-			html: `<!doctype html><html><head><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:${fit}${objectPosition ? `;object-position:${escapeHtml(objectPosition)}` : ""}}</style></head><body><img alt="" src="${escapeHtml(source)}"></body></html>`,
-			viewport: { width, height, deviceScaleFactor: 1 },
-			screenshotOptions: { type: "png", omitBackground: true, fullPage: false },
-			...OS_EXPORT_RESOURCE_WAIT,
-		});
-		const bytes = new Uint8Array(await response.arrayBuffer());
-		const type = response.headers.get("content-type") ?? "";
-		if (!type.startsWith("image/png") || !isUsableScreenshot(bytes, type))
-			throw new Error("PPTX image conversion returned an invalid PNG");
+		const bytes = await rasterizeOsPptxImage(
+			browser,
+			source,
+			width,
+			height,
+			fit,
+			objectPosition,
+		);
 		const result = `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
 		converted.set(key, result);
 		return result;

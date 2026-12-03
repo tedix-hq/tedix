@@ -30,7 +30,12 @@ import {
 	type PresentationAppearance,
 } from "@tedix/api-contract/utils/presentation-style";
 import { pptxSlideParts } from "./presentation-parts";
-import { collectPptxImages, pptxPicture, type PptxImage } from "./pptx-images";
+import {
+	collectPptxImages,
+	pptxPicture,
+	type PptxImage,
+	type PptxSvgRasterizer,
+} from "./pptx-images";
 
 type PresentationContent = Extract<OsOutputContent, { kind: "presentation" }>;
 
@@ -422,6 +427,7 @@ const NOTES_MASTER_XML =
 export async function buildPptx(
 	content: PresentationContent,
 	organization: PresentationAppearance = {},
+	rasterizeSvg?: PptxSvgRasterizer,
 ): Promise<Uint8Array> {
 	const theme = content.deck?.theme;
 	const canvasSlides: OsPresentationCanvasSlide[] =
@@ -443,12 +449,19 @@ export async function buildPptx(
 			slideDeckLogo(content.deck, index),
 		),
 	}));
-	const images = await collectPptxImages(slides);
+	const images = await collectPptxImages(slides, rasterizeSvg);
 	const parts: ZipEntry[] = [
-		...Array.from(images.values(), (image) => ({
-			name: `ppt/media/${image.name}`,
-			data: image.data,
-		})),
+		...Array.from(images.values()).flatMap((image) => [
+			{ name: `ppt/media/${image.name}`, data: image.data },
+			...(image.svg
+				? [
+						{
+							name: `ppt/media/${image.name.replace(/\.png$/, ".svg")}`,
+							data: image.svg,
+						},
+					]
+				: []),
+		]),
 		xmlPart(
 			"_rels/.rels",
 			relationships([
@@ -509,6 +522,12 @@ export async function buildPptx(
 					id: `image${elementIndex}`,
 					type: `${REL_NS}/image`,
 					target: `../media/${image.name}`,
+				});
+			if (image?.svg)
+				slideRels.push({
+					id: `image${elementIndex}Svg`,
+					type: `${REL_NS}/image`,
+					target: `../media/${image.name.replace(/\.png$/, ".svg")}`,
 				});
 		}
 		parts.push(
@@ -627,7 +646,9 @@ export async function buildPptx(
 
 	if (
 		slides.some((slide) =>
-			slide.elements.some((element) => element.type === "svg"),
+			slide.elements.some(
+				(element) => element.type === "svg" && !images.has(element.src ?? ""),
+			),
 		)
 	)
 		parts.push({

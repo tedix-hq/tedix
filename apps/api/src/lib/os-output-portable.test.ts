@@ -344,19 +344,72 @@ describe("PPTX images", () => {
 			'ContentType="image/jpeg"',
 		);
 	});
-	it("adds an explicit omission note for SVG artwork", async () => {
+	it("packages slide SVG artwork with a PNG fallback", async () => {
+		const artwork =
+			'<svg viewBox="0 0 200 100"><rect width="200" height="100" fill="red"/></svg>';
+		const source = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(artwork)}`;
+		const fallback = Uint8Array.from(atob(png), (character) =>
+			character.charCodeAt(0),
+		);
+		const rasterize = vi.fn(async () => fallback);
 		const files = unzipSync(
-			await buildPptx(deck(["data:image/svg+xml;base64,PHN2Zy8+"])),
+			await buildPptx(deck([source, source]), {}, rasterize),
 		);
-		expect(strFromU8(files["export-notes.txt"]!)).toContain(
-			"SVG elements were omitted",
+		expect(rasterize).toHaveBeenCalledTimes(1);
+		expect(files["ppt/media/image1.png"]).toEqual(fallback);
+		expect(strFromU8(files["ppt/media/image1.svg"]!)).toContain(
+			'xmlns="http://www.w3.org/2000/svg"',
 		);
+		const slide = strFromU8(files["ppt/slides/slide1.xml"]!);
+		expect(slide).toContain('<a:blip r:embed="image0">');
+		expect(slide).toContain('r:embed="image0Svg"');
+		const rels = strFromU8(files["ppt/slides/_rels/slide1.xml.rels"]!);
+		expect(rels).toContain('Target="../media/image1.png"');
+		expect(rels).toContain('Target="../media/image1.svg"');
+		expect(files["export-notes.txt"]).toBeUndefined();
+	});
+	it("preserves the built-in dot grid in PPTX with no browser binding", async () => {
+		const content = deck([]);
+		content.deck!.slides[0]!.dotGridOpacity = 0.3;
+		const files = unzipSync(await buildPptx(content));
+		expect(strFromU8(files["ppt/media/image1.svg"]!)).toContain(
+			'<pattern id="dots"',
+		);
+		expect(files["ppt/media/image1.png"]).toBeDefined();
 	});
 	it("rejects invalid raster bytes instead of silently dropping images", async () => {
 		await expect(
 			buildPptx(deck(["data:image/png;base64,YmFk"])),
 		).rejects.toThrow("Invalid PPTX image bytes");
 	});
+});
+
+it("exports checklist items as native Word controls with distinct IDs", async () => {
+	const file = await buildDocx(
+		{
+			kind: "document",
+			blocks: [
+				{
+					type: "checklist",
+					items: [
+						{ text: "Finish draft", checked: true },
+						{ text: "Publish", checked: false },
+					],
+				},
+			],
+		},
+		"Checklist",
+	);
+	const xml = strFromU8(unzipSync(file)["word/document.xml"]!);
+	expect(xml).toContain('mc:Ignorable="w14"');
+	expect(xml).toContain(
+		'<w:id w:val="1"/><w14:checkbox><w14:checked w14:val="1"/>',
+	);
+	expect(xml).toContain(
+		'<w:id w:val="2"/><w14:checkbox><w14:checked w14:val="0"/>',
+	);
+	expect(xml).toContain("Finish draft");
+	expect(xml).toContain("Publish");
 });
 
 describe("PPTX bullet parity", () => {

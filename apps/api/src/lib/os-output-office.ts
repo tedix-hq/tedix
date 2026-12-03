@@ -17,6 +17,7 @@ import type {
 import { buildDocx } from "./ooxml/docx";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import { buildPptx } from "./ooxml/pptx";
+import type { PptxSvgRasterizer } from "./ooxml/pptx-images";
 import { buildXlsx } from "./ooxml/xlsx";
 
 export type OsOfficeExportFormat = Extract<
@@ -36,6 +37,7 @@ export async function buildOsOutputOfficeExport(
 	content: OsOutputContent,
 	title: string,
 	organization: PresentationAppearance = {},
+	rasterizeSvg?: PptxSvgRasterizer,
 ): Promise<Uint8Array> {
 	if (format === "xlsx") {
 		if (content.kind !== "sheet") {
@@ -54,5 +56,5 @@ export async function buildOsOutputOfficeExport(
 			`pptx export needs a presentation body, got ${content.kind}`,
 		);
 	}
-	return buildPptx(content, organization);
+	return buildPptx(content, organization, rasterizeSvg);
 }

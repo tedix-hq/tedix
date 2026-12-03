@@ -102,6 +102,7 @@ function headingStyle(level: number): string {
 
 /** Collect the inline runs of a Tiptap node's children. */
 interface DocumentAssets {
+	checkboxCount: number;
 	links: Array<{ id: string; type: string; target: string; mode?: string }>;
 	images: Array<{ name: string; data: Uint8Array }>;
 }
@@ -266,8 +267,10 @@ function richTextParagraphs(
 					child.type === "paragraph" && index === 0
 						? [
 								paragraphXml(
-									runXml(item.attrs?.checked === true ? "☑ " : "☐ ") +
-										inlineRuns(child.content, assets),
+									checkboxXml(
+										++assets.checkboxCount,
+										item.attrs?.checked === true,
+									) + inlineRuns(child.content, assets),
 									inherited,
 								),
 							]
@@ -455,18 +458,28 @@ const NUMBERING_XML =
 	`<w:num w:numId="${ORDERED_NUM_ID}"><w:abstractNumId w:val="1"/></w:num>` +
 	"</w:numbering>";
 
+// Word stores interactive checkboxes as inline content controls with distinct IDs.
+function checkboxXml(id: number, checked: boolean): string {
+	return (
+		`<w:sdt><w:sdtPr><w:id w:val="${id}"/><w14:checkbox><w14:checked w14:val="${checked ? 1 : 0}"/>` +
+		'<w14:checkedState w14:val="2611" w14:font="Segoe UI Symbol"/><w14:uncheckedState w14:val="2610" w14:font="Segoe UI Symbol"/>' +
+		`</w14:checkbox></w:sdtPr><w:sdtContent>${runXml(checked ? "☑" : "☐", { fontFamily: "Segoe UI Symbol" })}</w:sdtContent></w:sdt>` +
+		runXml(" ")
+	);
+}
+
 /** Build the `.docx` bytes for a document output's current revision. */
 export async function buildDocx(
 	content: DocumentContent,
 	title: string,
 ): Promise<Uint8Array> {
-	const assets: DocumentAssets = { links: [], images: [] };
+	const assets: DocumentAssets = { checkboxCount: 0, links: [], images: [] };
 	const rich = (content.richText ?? richTextFromBlocks(content.blocks)).content;
 	const body = rich.flatMap((node) => richTextParagraphs(node, assets));
 	const heading = paragraphXml(runXml(title), { style: "Heading1" });
 	const wide = content.appearance?.wide === true;
 	const document =
-		`<w:document xmlns:w="${WORD_NS}" xmlns:r="${REL_NS}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>` +
+		`<w:document xmlns:w="${WORD_NS}" xmlns:r="${REL_NS}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>` +
 		heading +
 		(body.length > 0 ? body.join("") : paragraphXml("")) +
 		`<w:sectPr><w:pgSz w:w="${wide ? 15840 : 12240}" w:h="${wide ? 12240 : 15840}"${wide ? ' w:orient="landscape"' : ""}/>` +
