@@ -1,3 +1,4 @@
+import { RunnerPlanUsageSchema } from "@tedix/api-contract/schemas/runner-plan-usage";
 import {
 	LaneTelemetryInputSchema,
 	RunnerSubscriptionUsageSchema,
@@ -133,6 +134,9 @@ export async function attemptRunnerMetrics(
 		estimatedCostUsd,
 		rateVersionIds,
 		subscription: subscription ?? null,
+		planUsageAtStart:
+			RunnerPlanUsageSchema.safeParse(metadata.runnerPlanUsageAtStart).data ??
+			null,
 		changes: metadata.runnerChanges ?? null,
 	};
 }

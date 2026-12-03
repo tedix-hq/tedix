@@ -3,6 +3,7 @@ import * as z from "zod";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
 import type { ThreadHostStatus } from "./thread-host";
 import {
 	BuiltInLocalExecutorSchema,
@@ -229,6 +230,7 @@ export interface UsageWindow {
 export interface BudgetSnapshot {
 	observedAt: number;
 	source: "native" | "error" | "unknown";
+	readingSource?: RunnerPlanUsage["source"];
 	remainingPercent?: number;
 	/** True for measured window totals, false for a status-only aggregate. */
 	remainingFromWindows?: boolean;
@@ -634,19 +636,17 @@ function usageWindows(
 				: undefined;
 	for (const key of ["primary", "secondary"]) {
 		const window = record(limits[key]);
-		const used = window.used_percent;
+		const used = window.used_percent ?? window.usedPercent;
 		if (typeof used !== "number" || !Number.isFinite(used)) continue;
-		const minutes =
-			typeof window.window_minutes === "number"
-				? window.window_minutes
-				: undefined;
+		const duration = window.window_minutes ?? window.windowDurationMins;
+		const minutes = typeof duration === "number" ? duration : undefined;
 		const span = minutes
 			? (CODEX_WINDOW_NAMES[minutes] ?? `${minutes} minutes`)
 			: key;
 		const entry: UsageWindow = {
 			name: limitName ? `${limitName} ${span}` : span,
 			usedPercent: Math.min(100, Math.max(0, used)),
-			resetAt: epochMs(window.resets_at ?? window.resetAt),
+			resetAt: epochMs(window.resets_at ?? window.resetsAt ?? window.resetAt),
 			...(minutes ? { durationMinutes: minutes } : {}),
 		};
 		windows.push(entry);
@@ -658,7 +658,7 @@ function usageWindows(
 		windows.push({
 			name: CLAUDE_WINDOW_NAMES[key]!,
 			usedPercent: Math.min(100, Math.max(0, used)),
-			resetAt: epochMs(window.resets_at ?? window.resetAt),
+			resetAt: epochMs(window.resets_at ?? window.resetsAt ?? window.resetAt),
 		});
 	}
 	const unified = record(limits.unifiedWindows);

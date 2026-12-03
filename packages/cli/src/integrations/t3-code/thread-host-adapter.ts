@@ -8,6 +8,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import { quotaSnapshot } from "../../native-plan-limits";
 import { laneChildEnv } from "../../lane-child-env";
 import { agentProcess } from "../../agent-process";
 import { AgentEvents } from "../../agent-runtime";
@@ -310,6 +311,7 @@ const usageWindow = z.object({
 	label: z.string().optional(),
 	name: z.string().optional(),
 	resetsAt: z.string().nullish(),
+	windowDurationMins: z.number().int().positive().optional(),
 	modelIds: z.array(z.string()).optional(),
 	providerIds: z.array(z.string()).optional(),
 });
@@ -321,11 +323,14 @@ const configSchema = z.object({
 	providers: z.array(
 		z.object({
 			instanceId: providerId,
+			driver: z.string().optional(),
 			displayName: z.string().optional(),
 			installed: z.boolean(),
 			enabled: z.boolean(),
 			status: z.string(),
-			auth: z.object({ status: z.string() }).optional(),
+			auth: z
+				.object({ status: z.string(), label: z.string().optional() })
+				.optional(),
 			models: z
 				.array(z.object({ slug: z.string(), name: z.string().optional() }))
 				.optional(),
@@ -999,6 +1004,29 @@ function t3Liveness(state: T3ThreadState, runId: string) {
 	};
 }
 
+function t3Quota(provider: T3Config["providers"][number], model: string) {
+	const usage = provider.usageLimits;
+	if (!usage) return undefined;
+	return quotaSnapshot(
+		"t3",
+		Date.parse(usage.checkedAt),
+		usage.windows
+			.filter(
+				(window) =>
+					(!window.modelIds || window.modelIds.includes(model)) &&
+					(!window.providerIds ||
+						window.providerIds.includes(provider.instanceId)),
+			)
+			.map((window) => ({
+				name: window.label ?? window.name ?? "Usage",
+				usedPercent: window.usedPercent,
+				resetAt: window.resetsAt ? Date.parse(window.resetsAt) : undefined,
+				durationMinutes: window.windowDurationMins,
+			})),
+		provider.auth?.label,
+	);
+}
+
 const adapter: ThreadHostAdapter = {
 	capabilities: () => ({
 		resume: "native",
@@ -1072,6 +1100,7 @@ const adapter: ThreadHostAdapter = {
 				: [],
 			providers: providers.map((provider) => ({
 				id: provider.instanceId,
+				driver: provider.driver,
 				...(provider.displayName ? { name: provider.displayName } : {}),
 				available:
 					provider.enabled &&
@@ -1096,25 +1125,17 @@ const adapter: ThreadHostAdapter = {
 					: {}),
 				headroom: (model, now, maxAgeMs) =>
 					t3Headroom(provider, model, now, maxAgeMs),
-				quota(model) {
-					const usage = provider.usageLimits;
-					if (!usage) return undefined;
-					return {
-						source: "native",
-						observedAt: Date.parse(usage.checkedAt),
-						windows: usage.windows
-							.filter(
-								(window) =>
-									(!window.modelIds || window.modelIds.includes(model)) &&
-									(!window.providerIds ||
-										window.providerIds.includes(provider.instanceId)),
-							)
-							.map((window) => ({
-								name: window.label ?? window.name ?? "Usage",
-								usedPercent: window.usedPercent,
-								resetAt: Date.parse(window.resetsAt ?? ""),
-							})),
-					};
+				quota: (model) => t3Quota(provider, model),
+				async refreshQuota(model) {
+					const endpoint = await t3Endpoint();
+					await t3Rpc(endpoint, "server.refreshProviders", {
+						instanceId: provider.instanceId,
+						limitsOnly: true,
+					});
+					const refreshed = (await probeT3()).providers.find(
+						(row) => row.instanceId === provider.instanceId,
+					);
+					return refreshed && t3Quota(refreshed, model);
 				},
 			})),
 		};

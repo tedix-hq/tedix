@@ -1,3 +1,7 @@
+import { RunnerPlanUsageSchema } from "@tedix/api-contract/schemas/runner-plan-usage";
+import { agentTraits } from "./agent-traits";
+import { readNativePlanLimits } from "./native-plan-limits";
+import type { ThreadHostStatus } from "./thread-host";
 import { laneCommand } from "./lane-command";
 import {
 	closeSync,
@@ -63,17 +67,16 @@ const USAGE_EXPOSURE: Partial<
 	Record<LocalExecutor, (policy: RoutingPolicy) => string>
 > = {
 	codex: () =>
-		"Codex reports plan and window usage in its own session records.",
+		"Codex plan usage is unavailable from app-server and session records.",
 	"claude-code": () =>
-		"Claude Code reports window usage during a run; Tedix records it after each run.",
+		"Claude Code plan usage is unavailable from the Agent SDK and session records.",
 	"thread-host": () =>
 		"thread-host reports quota per provider instance through its local server.",
 	opencode: (policy) => {
 		const provider = policy.opencodeModel?.split("/")[0];
-		return `OpenCode exposes no plan quota${provider ? `; the configured model runs on ${provider}` : ""} — cost comes from opencode stats.`;
+		return `OpenCode plan usage is unavailable${provider ? `; the configured model runs on ${provider}` : ""} — cost comes from opencode stats.`;
 	},
-	antigravity: () =>
-		"Antigravity exposes no scriptable account quota; remaining budget is unknown.",
+	antigravity: () => "Antigravity plan usage is unavailable from agy.",
 	cursor: () =>
 		"Cursor agent exposes no plan quota; usage is billed to the Cursor account.",
 	devin: () =>
@@ -110,136 +113,223 @@ function recentFiles(root: string, depth: number): string[] {
 		return [];
 	}
 }
-/** Read usage records, never credential/configuration stores or arbitrary stdout. */
+export function freshPlanReading(
+	snapshot: BudgetSnapshot | undefined,
+	at: number,
+	maxAgeMs: number,
+): snapshot is BudgetSnapshot & {
+	readingSource: NonNullable<BudgetSnapshot["readingSource"]>;
+} {
+	return (
+		!!snapshot?.readingSource &&
+		Number.isFinite(snapshot.observedAt) &&
+		Math.abs(at - snapshot.observedAt) <= maxAgeMs
+	);
+}
+
+/** Strip routing state, account identifiers and provider-specific payloads. */
+export function runnerPlanUsage(snapshot: BudgetSnapshot | undefined) {
+	if (!snapshot?.readingSource) return undefined;
+	return RunnerPlanUsageSchema.safeParse({
+		source: snapshot.readingSource,
+		observedAt: Math.trunc(snapshot.observedAt),
+		plan: snapshot.plan?.slice(0, 100),
+		windows: (snapshot.windows ?? []).slice(0, 32).map((window) => ({
+			name: window.name.slice(0, 150),
+			usedPercent: window.usedPercent,
+			resetAt:
+				window.resetAt && Number.isFinite(window.resetAt)
+					? Math.trunc(window.resetAt)
+					: undefined,
+			durationMinutes: window.durationMinutes,
+		})),
+		credits: snapshot.credits,
+	}).data;
+}
+
+/** Prefer a fresh host reading, then the provider's own read-only API. */
 export async function readExecutorBudgets(
 	policy: RoutingPolicy,
 	env = process.env,
 	executors = policyExecutors(policy),
+	probeHost?: () => Promise<ThreadHostStatus>,
 ): Promise<ExecutorBudgets> {
-	const result: ExecutorBudgets = {};
-	for (const executor of executors) {
-		let best: BudgetSnapshot = { source: "unknown", observedAt: Date.now() };
-		let credits: BudgetSnapshot["credits"];
-		const automatic =
-			executor === "codex"
-				? recentFiles(
-						join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions"),
-						3,
-					)
-				: executor === "claude-code"
-					? recentFiles(
-							join(
-								env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
-								"projects",
-							),
-							1,
-						)
-					: [];
-		for (const path of [
-			...automatic,
-			...(policy.budgetFiles[executor] ?? []),
-		]) {
-			try {
-				const text = tail(path);
-				const observedAt = statSync(path).mtimeMs;
-				let records: string[];
-				try {
-					JSON.parse(text);
-					records = [text];
-				} catch {
-					records = text.trim().split("\n");
-				}
-				for (const line of records) {
-					try {
-						const event = JSON.parse(line);
-						const timestamp =
-							typeof event.timestamp === "string"
-								? Date.parse(event.timestamp)
-								: observedAt;
-						const snapshot = parseBudgetSignal(
-							event.payload?.rate_limits ??
-								event.rate_limit_info ??
-								event.apiErrorParams?.rate_limit_info ??
-								event.quotaLimits ??
-								event,
-							Number.isFinite(timestamp) ? timestamp : observedAt,
-						);
-						if (
-							snapshot.credits &&
-							(!credits || snapshot.credits.observedAt >= credits.observedAt)
-						)
-							credits = snapshot.credits;
-						if (
-							snapshot.source !== "unknown" &&
-							(best.source === "unknown" ||
-								snapshot.observedAt >= best.observedAt)
-						)
-							best = snapshot;
-					} catch {
-						/* A partial first/last transcript line is not a usage signal. */
-					}
-				}
-			} catch {
-				/* Missing native usage is unknown, never an inferred allowance. */
-			}
-		}
-		if (executor === "opencode") {
-			const stats = await laneCommand("opencode", ["stats", "--days", "1"], {
-				env: { ...laneChildEnv(env), OPENCODE_DISABLE_AUTOUPDATE: "true" },
-				encoding: "utf8",
-				timeout: 5000,
-				killSignal: "SIGKILL",
-				maxBuffer: 128 * 1024,
-			});
+	const host = executors.some((executor) => agentTraits(executor).planLimits)
+		? await probeHost?.().catch(() => undefined)
+		: undefined;
+	const entries = await Promise.all(
+		executors.map(async (executor) => {
+			const reader = agentTraits(executor).planLimits;
 			const cost =
-				stats.status === 0
-					? stats.stdout.match(/Total Cost\s*[^\d]*\$([\d.]+)/i)
+				reader?.probe === "opencode-server"
+					? openCodeDailyCost(env)
 					: undefined;
-			if (cost)
-				best = { ...best, estimatedCostUsd: Number(cost[1]), source: "native" };
-		}
-		try {
-			const saved = JSON.parse(
-				readFileSync(usageSignalPath(env, executor), "utf8"),
-			) as BudgetSnapshot;
-			if (
-				saved?.credits &&
-				(!credits || saved.credits.observedAt >= credits.observedAt)
-			)
-				credits = saved.credits;
-			if (
-				saved &&
-				saved.source !== "unknown" &&
-				(best.source === "unknown" ||
-					(saved.observedAt ?? 0) >= best.observedAt)
-			)
-				best = saved;
-		} catch {
-			/* No recorded run signal yet. */
-		}
-		if (credits) best.credits = credits;
-		if (!best.plan && !best.windows?.length && !best.credits)
-			best.note =
-				USAGE_EXPOSURE[executor]?.(policy) ??
-				"No usage reading is available for this tool.";
-		result[executor] = best;
-	}
-	return result;
+			if (reader) {
+				const providers = host?.providers.filter(
+					(provider) =>
+						provider.available &&
+						(provider.driver ?? provider.id) === reader.driver,
+				);
+				// Several thread host profiles can use the same driver. A standalone lane cannot
+				// infer which of those accounts pays for its turns.
+				const provider = providers?.length === 1 ? providers[0] : undefined;
+				const fresh = (reading: BudgetSnapshot | undefined) => {
+					const now = Date.now();
+					return (
+						freshPlanReading(reading, now, policy.signalMaxAgeMs) &&
+						reading.observedAt <= now
+					);
+				};
+				let quota = provider?.quota?.("");
+				if (quota && !fresh(quota))
+					quota = await provider?.refreshQuota?.("").catch(() => undefined);
+				if (quota && fresh(quota))
+					return [
+						executor,
+						{ ...quota, estimatedCostUsd: await cost },
+					] as const;
+				const native = await readNativePlanLimits(reader.probe, env);
+				if (native)
+					return [
+						executor,
+						{ ...native, estimatedCostUsd: await cost },
+					] as const;
+			}
+			let best: BudgetSnapshot = { source: "unknown", observedAt: Date.now() };
+			let credits: BudgetSnapshot["credits"];
+			const automatic =
+				reader?.probe === "app-server"
+					? recentFiles(
+							join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions"),
+							3,
+						)
+					: reader?.probe === "sdk"
+						? recentFiles(
+								join(
+									env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
+									"projects",
+								),
+								1,
+							)
+						: [];
+			for (const path of [
+				...automatic,
+				...(policy.budgetFiles[executor] ?? []),
+			]) {
+				try {
+					const text = tail(path);
+					const observedAt = statSync(path).mtimeMs;
+					let records: string[];
+					try {
+						JSON.parse(text);
+						records = [text];
+					} catch {
+						records = text.trim().split("\n");
+					}
+					for (const line of records) {
+						try {
+							const event = JSON.parse(line);
+							const timestamp =
+								typeof event.timestamp === "string"
+									? Date.parse(event.timestamp)
+									: observedAt;
+							const snapshot = parseBudgetSignal(
+								event.payload?.rate_limits ??
+									event.rate_limit_info ??
+									event.apiErrorParams?.rate_limit_info ??
+									event.quotaLimits ??
+									event,
+								Number.isFinite(timestamp) ? timestamp : observedAt,
+							);
+							if (
+								snapshot.credits &&
+								(!credits || snapshot.credits.observedAt >= credits.observedAt)
+							)
+								credits = snapshot.credits;
+							if (
+								snapshot.source !== "unknown" &&
+								(best.source === "unknown" ||
+									snapshot.observedAt >= best.observedAt)
+							)
+								best = snapshot;
+						} catch {
+							/* A partial first/last transcript line is not a usage signal. */
+						}
+					}
+				} catch {
+					/* Missing native usage is unknown, never an inferred allowance. */
+				}
+			}
+
+			try {
+				const saved = JSON.parse(
+					readFileSync(usageSignalPath(env, executor), "utf8"),
+				) as BudgetSnapshot;
+				if (
+					saved?.credits &&
+					(!credits || saved.credits.observedAt >= credits.observedAt)
+				)
+					credits = saved.credits;
+				if (
+					saved &&
+					saved.source !== "unknown" &&
+					(best.source === "unknown" ||
+						(saved.observedAt ?? 0) >= best.observedAt)
+				)
+					best = saved;
+			} catch {
+				/* No recorded run signal yet. */
+			}
+			if (credits) best.credits = credits;
+			const estimatedCostUsd = await cost;
+			if (estimatedCostUsd !== undefined)
+				best = { ...best, estimatedCostUsd, source: "native" };
+			if (!best.plan && !best.windows?.length && !best.credits)
+				best.note =
+					USAGE_EXPOSURE[executor]?.(policy) ??
+					"No usage reading is available for this tool.";
+			return [executor, best] as const;
+		}),
+	);
+	return Object.fromEntries(entries);
 }
 
-/** Budget sampling need not spawn OpenCode more than once per minute. */
+async function openCodeDailyCost(env: NodeJS.ProcessEnv) {
+	const stats = await laneCommand("opencode", ["stats", "--days", "1"], {
+		env: { ...laneChildEnv(env), OPENCODE_DISABLE_AUTOUPDATE: "true" },
+		timeout: 5000,
+		killSignal: "SIGKILL",
+		maxBuffer: 128 * 1024,
+	});
+	const cost =
+		stats.status === 0
+			? stats.stdout.match(/Total Cost\s*[^\d]*\$([\d.]+)/i)
+			: undefined;
+	return cost ? Number(cost[1]) : undefined;
+}
+
+/** Share machine budget probes between dispatch passes for one minute. */
 export function cachedExecutorBudgets(
 	read = readExecutorBudgets,
 	now = Date.now,
 ) {
 	let cached:
-		| { policy: RoutingPolicy; at: number; result: Promise<ExecutorBudgets> }
+		| {
+				policy: RoutingPolicy;
+				env: NodeJS.ProcessEnv | undefined;
+				at: number;
+				result: Promise<ExecutorBudgets>;
+		  }
 		| undefined;
-	return (policy: RoutingPolicy) => {
-		if (cached?.policy === policy && now() - cached.at < 60_000)
+	return (policy: RoutingPolicy, env?: NodeJS.ProcessEnv) => {
+		if (
+			cached?.policy === policy &&
+			cached.env === env &&
+			now() - cached.at < 60_000
+		)
 			return cached.result;
-		const result = read(policy);
-		cached = { policy, at: now(), result };
+		const result = read(policy, env);
+		cached = { policy, env, at: now(), result };
 		result.catch(() => {
 			if (cached?.result === result) cached = undefined;
 		});

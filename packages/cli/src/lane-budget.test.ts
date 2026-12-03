@@ -11,6 +11,7 @@ import {
 	estimateSubscriptionShare,
 	measureSubscriptionUsage,
 } from "./lane-attempt-pricing";
+import { claudeQuota, codexQuota } from "./native-plan-limits";
 import * as laneSubprocess from "./lane-command";
 import {
 	defaultRoutingPolicy,
@@ -325,7 +326,7 @@ it("keeps the freshest run signal and says plainly what a tool does not expose",
 		expect(budgets["claude-code"]?.windows?.[0]?.usedPercent).toBeCloseTo(96);
 		expect(budgets["claude-code"]?.note).toBeUndefined();
 		expect(budgets.devin?.note).toContain("no scriptable account read");
-		expect(budgets.opencode?.note).toContain("exposes no plan quota");
+		expect(budgets.opencode?.note).toContain("plan usage is unavailable");
 		expect(budgets.codex?.note).toContain("session records");
 	} finally {
 		command.mockRestore();
@@ -439,4 +440,93 @@ it("shares budget probes until the cache expires and retries rejected reads", as
 	failed = false;
 	await read(defaultRoutingPolicy);
 	expect(calls).toBe(3);
+});
+
+it("prefers an eligible thread host account and falls back when its sample is stale", async () => {
+	const now = Date.now();
+	const reset = Math.floor(now / 1000) + 3600;
+	const local = codexQuota({
+		rateLimitsByLimitId: {
+			codex: {
+				planType: "pro",
+				primary: { usedPercent: 17, resetsAt: reset, windowDurationMins: 300 },
+			},
+		},
+	})!;
+	expect(local).toMatchObject({
+		readingSource: "app-server",
+		plan: "pro",
+		windows: [
+			{
+				name: "5-hour",
+				usedPercent: 17,
+				resetAt: reset * 1000,
+				durationMinutes: 300,
+			},
+		],
+	});
+	let observedAt = now;
+	let refreshSucceeds = true;
+	const probe = async () => ({
+		environmentId: "test",
+		capabilities: [],
+		providers: [
+			{
+				id: "custom-codex-profile",
+				driver: "codex",
+				available: true,
+				headroom: () => undefined,
+				quota: () => ({ ...local, observedAt, readingSource: "fixture-host" }),
+				refreshQuota: async () =>
+					refreshSucceeds
+						? { ...local, observedAt: now, readingSource: "fixture-host" }
+						: undefined,
+			},
+		],
+	});
+	const read = () =>
+		readExecutorBudgets(
+			defaultRoutingPolicy,
+			{ PATH: "/missing" },
+			["codex"],
+			probe,
+		);
+	expect((await read()).codex).toMatchObject({
+		readingSource: "fixture-host",
+		observedAt: now,
+	});
+	observedAt -= 301_000;
+	expect((await read()).codex).toMatchObject({
+		readingSource: "fixture-host",
+		observedAt: now,
+	});
+	refreshSucceeds = false;
+	expect((await read()).codex?.readingSource).toBeUndefined();
+});
+
+it("keeps the Claude Max weekly percentage on the SDK's 0–100 scale", () => {
+	expect(
+		claudeQuota(
+			{
+				rate_limits_available: true,
+				rate_limits: {
+					five_hour: { utilization: 2 },
+					seven_day: { utilization: 48.75, resets_at: "2026-12-10T00:00:00Z" },
+				},
+			},
+			"max",
+		),
+	).toMatchObject({
+		readingSource: "sdk",
+		plan: "max",
+		windows: [
+			{ name: "5-hour", usedPercent: 2 },
+			{
+				name: "Weekly",
+				usedPercent: 48.75,
+				resetAt: Date.parse("2026-12-10T00:00:00Z"),
+				durationMinutes: 10080,
+			},
+		],
+	});
 });

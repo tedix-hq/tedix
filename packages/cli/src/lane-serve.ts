@@ -119,7 +119,12 @@ import {
 	serveDispatchRequests,
 } from "./lane-dispatch-wake";
 import { laneReservedActions, userPresenceStep } from "./lane-reserved-actions";
-import { cachedExecutorBudgets, readExecutorBudgets } from "./lane-budget";
+import {
+	cachedExecutorBudgets,
+	freshPlanReading,
+	readExecutorBudgets,
+	runnerPlanUsage,
+} from "./lane-budget";
 import {
 	attemptPricing,
 	estimateSubscriptionShare,
@@ -1553,6 +1558,7 @@ interface Receipt {
 	subscriptionShareUsd?: number;
 	pricing?: ReturnType<typeof attemptPricing>;
 	quotaBefore?: BudgetSnapshot;
+	planUsageAtStart?: ReturnType<typeof runnerPlanUsage>;
 	quotaStartedAt?: number;
 	inheritedProviderSession?: boolean;
 	subscriptionUsage?: SubscriptionUsage;
@@ -4199,7 +4205,9 @@ interface DispatcherDeps {
 	}>;
 	budgets: (
 		policy: RoutingPolicy,
+		env?: NodeJS.ProcessEnv,
 	) => ExecutorBudgets | Promise<ExecutorBudgets>;
+	readBudgets: typeof readExecutorBudgets;
 	thread: (
 		cwd: string,
 		executor: LocalExecutor,
@@ -4312,7 +4320,10 @@ const defaultDeps: DispatcherDeps = {
 		};
 	},
 	available: cachedExecutorProbe(),
-	budgets: cachedExecutorBudgets(),
+	readBudgets: readExecutorBudgets,
+	budgets: cachedExecutorBudgets((policy, env) =>
+		readExecutorBudgets(policy, env, undefined, defaultDeps.threadHostProbe),
+	),
 	thread: (cwd, executor, model, resume, env, settings, wait, agentSetup) => {
 		const binary = laneAgentExecutable(executor);
 		if (binary)
@@ -5268,7 +5279,7 @@ export class LaneDispatcher {
 				policyExecutors(this.policy),
 			);
 		}
-		const observed = await this.deps.budgets(this.policy);
+		const observed = await this.deps.budgets(this.policy, this.ownerEnv);
 		await Promise.all(
 			policyExecutors(this.policy).map(async (executor) => {
 				const definition = configuredExecutor(this.policy, executor);
@@ -8595,6 +8606,7 @@ export class LaneDispatcher {
 						stepSeq: adopted.stepSeq,
 						pricing: adopted.pricing,
 						quotaBefore: adopted.quotaBefore,
+						planUsageAtStart: adopted.planUsageAtStart,
 						quotaStartedAt: adopted.quotaStartedAt,
 						inheritedProviderSession: adopted.inheritedProviderSession,
 						subscriptionUsage: adopted.subscriptionUsage,
@@ -9497,9 +9509,14 @@ export class LaneDispatcher {
 							.find((provider) => provider.id === thread.modelProvider)
 							?.quota?.(thread.model);
 					}
-					return (await readExecutorBudgets(policy, this.ownerEnv, [executor]))[
-						executor
-					];
+					return (
+						await this.deps.readBudgets(
+							policy,
+							this.ownerEnv,
+							[executor],
+							this.deps.threadHostProbe,
+						)
+					)[executor];
 				} catch {
 					// The estimate is optional when the native usage reading is unavailable.
 					return undefined;
@@ -10321,6 +10338,17 @@ ${message.body}`,
 					{},
 			);
 			receipt.limitState ??= { startedAt: Date.now(), turns: 0, tokens: 0 };
+			if (!adopted && (hosted || executorTraits.planLimits)) {
+				const startedAt = receipt.limitState.startedAt;
+				const maxAgeMs = Math.min(policy.signalMaxAgeMs, 300_000);
+				const quota = hosted
+					? await readQuota()
+					: freshPlanReading(this.budgets[executor], startedAt, maxAgeMs)
+						? this.budgets[executor]
+						: (await this.deps.budgets(policy, this.ownerEnv))[executor];
+				if (freshPlanReading(quota, startedAt, maxAgeMs))
+					receipt.planUsageAtStart = runnerPlanUsage(quota);
+			}
 			if (!adopted && receipt.pricing?.basis === "subscription_share") {
 				if (!executorTraits.subscriptionUsageLedger)
 					receipt.quotaBefore = await readQuota();
@@ -12886,6 +12914,9 @@ ${message.body}`,
 					usage: receipt.telemetry?.usage ?? null,
 					...(receipt.pricing
 						? { runnerCostBasis: receipt.pricing.basis }
+						: {}),
+					...(receipt.planUsageAtStart
+						? { runnerPlanUsageAtStart: receipt.planUsageAtStart }
 						: {}),
 					...(receipt.subscriptionUsage
 						? { runnerSubscription: receipt.subscriptionUsage }

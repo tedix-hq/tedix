@@ -9,6 +9,11 @@
 export interface AgentTraits {
 	/** Model provider recorded in telemetry when the route names none. */
 	provider?: string;
+	/** Corresponding thread host driver and standalone read-only plan-usage protocol. */
+	planLimits?: {
+		driver: string;
+		probe: "app-server" | "sdk" | "agy" | "opencode-server";
+	};
 	/** Clean stop for the local command; omit when none is confirmed. */
 	interruptSignal?: NodeJS.Signals;
 	/** Where per-run execution flags go in the command line. */
@@ -184,6 +189,7 @@ const DEFAULTS: AgentTraits = {
 
 const TRAITS: Record<string, Partial<AgentTraits>> = {
 	codex: {
+		planLimits: { driver: "codex", probe: "app-server" },
 		provider: "openai",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 2,
@@ -193,6 +199,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		usageLimits: true,
 	},
 	"claude-code": {
+		planLimits: { driver: "claudeAgent", probe: "sdk" },
 		provider: "anthropic",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 1,
@@ -219,6 +226,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		legacyTurnCommand: "sandbox-acp",
 	},
 	antigravity: {
+		planLimits: { driver: "antigravity", probe: "agy" },
 		provider: "google",
 		usageLimits: true,
 		precreatesAcpThread: true,
@@ -235,6 +243,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		streamsAdapterEvents: true,
 	},
 	opencode: {
+		planLimits: { driver: "opencode", probe: "opencode-server" },
 		usageLimits: true,
 		stripModelVariant: true,
 		providerFromModelPrefix: true,

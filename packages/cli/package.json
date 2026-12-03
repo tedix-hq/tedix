@@ -24,6 +24,7 @@
 		"test:tui": "bun test src/interactive-ink.test.ts src/ink-render.test.tsx src/message-queue.test.ts src/question-prompt.test.ts src/live-panel.test.ts src/activity.test.ts src/composer-editor.test.ts src/composer-input.test.ts src/composer-viewport.test.ts src/tui-accessibility.test.tsx src/tui-interaction.test.ts src/banner.test.ts"
 	},
 	"dependencies": {
+		"@anthropic-ai/claude-agent-sdk": "0.3.321",
 		"@modelcontextprotocol/client": "catalog:",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/auth": "workspace:*",

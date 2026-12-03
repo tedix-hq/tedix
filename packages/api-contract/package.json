@@ -65,6 +65,7 @@
 		"./utils/tenant-policy-predicate": "./src/utils/tenant-policy-predicate.ts",
 		"./schemas/organization-domains": "./src/schemas/organization-domains.ts",
 		"./schemas/runner-policy": "./src/schemas/runner-policy.ts",
+		"./schemas/runner-plan-usage": "./src/schemas/runner-plan-usage.ts",
 		"./schemas/routing-mode": "./src/schemas/routing-mode.ts",
 		"./schemas/lane-execution": "./src/schemas/lane-execution.ts",
 		"./schemas/agent-requests": "./src/schemas/agent-requests.ts",

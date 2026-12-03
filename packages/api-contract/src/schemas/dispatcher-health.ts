@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { RunnerPlanUsageSchema } from "./runner-plan-usage";
 import { WorkItemPrioritySchema } from "./work-items";
 import { MachineNameSchema, ReportedMachineToolsSchema } from "./machines";
 
@@ -202,6 +203,9 @@ export const SupervisorDutyHealthSchema = z.object({
 	idle: DispatcherIdleSchema.optional(),
 	skips: DispatcherSkipsSchema.optional(),
 	providers: z.array(ReportedProviderStatusSchema).max(32).optional(),
+	planUsage: z
+		.record(z.string().min(1).max(64), RunnerPlanUsageSchema)
+		.optional(),
 });
 export type SupervisorDutyHealth = z.infer<typeof SupervisorDutyHealthSchema>;
 

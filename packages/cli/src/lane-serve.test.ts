@@ -1,3 +1,4 @@
+import { readExecutorBudgets } from "./lane-budget";
 import { AgentUnavailable } from "./agent-unavailable";
 import {
 	afterAll,
@@ -362,6 +363,8 @@ function fixture({
 		available: () => ({ available: true }),
 		preflight: async () => undefined,
 		budgets: () => ({}),
+		readBudgets: (policy, env, executors) =>
+			readExecutorBudgets(policy, { ...env, PATH: "/missing" }, executors),
 		devinAvailability: () =>
 			devinReady
 				? { available: true }
@@ -17084,6 +17087,16 @@ describe("watching and steering a run", () => {
 	it("settles a Codex subscription share in micros without a quota delta", async () => {
 		const f = fixture();
 		f.items.splice(1);
+		const observedAt = Date.now();
+		const windows = [{ name: "5-hour", usedPercent: 20 }];
+		f.deps.budgets = () => ({
+			codex: {
+				source: "native",
+				readingSource: "app-server",
+				observedAt,
+				windows,
+			},
+		});
 		f.config.routingConfig = join(f.dir, "routing.json");
 		writeFileSync(
 			f.config.routingConfig,
@@ -17141,6 +17154,7 @@ describe("watching and steering a run", () => {
 		expect(metadata).toMatchObject({
 			runnerCostBasis: "subscription_share",
 			runnerCostMicros: 200_000,
+			runnerPlanUsageAtStart: { source: "app-server", observedAt, windows },
 		});
 		expect(metadata).not.toHaveProperty("runnerSubscription");
 	});

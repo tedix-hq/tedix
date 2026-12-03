@@ -25,6 +25,8 @@ import {
 	type DispatcherReliability,
 	type DispatcherIdle,
 } from "@tedix/api-contract/schemas/dispatcher-health";
+import { runnerPlanUsage } from "./lane-budget";
+import type { ExecutorBudgets } from "./lane-routing";
 import { CLI_VERSION } from "./shared";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { UUID_RE } from "./work-identity";
@@ -810,6 +812,10 @@ export function collectDispatcherHealth(
 	const idle = new Map<string, DispatcherIdle>();
 	const skips = new Map<string, DispatcherSkips>();
 	const providersByLane = new Map<string, ReportedProviderStatus[]>();
+	const planUsageByLane = new Map<
+		string,
+		NonNullable<SupervisorDutyHealth["planUsage"]>
+	>();
 	const problemStarts = new Map<string, string>();
 	for (const name of existsSync(root) ? readdirSync(root) : []) {
 		const directory = join(root, name);
@@ -817,6 +823,23 @@ export function collectDispatcherHealth(
 			const source = readSource(join(directory, SOURCE_FILE));
 			if (!source) continue;
 			const running = processAlive(source.pid);
+			if (running) {
+				try {
+					const budgets = JSON.parse(
+						readFileSync(join(directory, "budgets.state"), "utf8"),
+					) as ExecutorBudgets;
+					const planUsage = Object.fromEntries(
+						Object.entries(budgets).flatMap(([executor, budget]) => {
+							const reading = runnerPlanUsage(budget);
+							return reading ? [[executor, reading] as const] : [];
+						}),
+					);
+					if (Object.keys(planUsage).length)
+						planUsageByLane.set(name, planUsage);
+				} catch {
+					/* The dispatcher may not have sampled usage yet. */
+				}
+			}
 			if (source.admissionPass?.since)
 				problemStarts.set(name, source.admissionPass.since);
 			const log = logHealth(directory, now, source.lastAdmissionAt);
@@ -885,6 +908,7 @@ export function collectDispatcherHealth(
 						reliability: reliability.get(row.id),
 						idle: idle.get(row.id),
 						skips: skips.get(row.id),
+						planUsage: planUsageByLane.get(row.id),
 						...(providersByLane.has(row.id)
 							? { providers: providersByLane.get(row.id) }
 							: {}),
