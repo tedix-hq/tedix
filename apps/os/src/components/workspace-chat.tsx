@@ -1077,6 +1077,25 @@ function Thread({
 		reports.set(id, [...(reports.get(id) ?? []), turn]);
 		return false;
 	});
+	const repeatedPrompts = visibleTurns.map((turn, index) => {
+		const previous = visibleTurns[index - 1];
+		return (
+			previous !== undefined &&
+			turn.retryOfTurnId === previous.turnId &&
+			previous.authorId === turn.authorId &&
+			previous.authorKind === turn.authorKind &&
+			previous.text === turn.text &&
+			(previous.attachments ?? []).length === (turn.attachments ?? []).length &&
+			(previous.attachments ?? []).every(
+				(file, i) =>
+					file.revisionId === turn.attachments?.[i]?.revisionId &&
+					file.chatOnly === turn.attachments?.[i]?.chatOnly &&
+					file.outputId === turn.attachments?.[i]?.outputId,
+			)
+		);
+	});
+	const latestTurn = visibleTurns.at(-1);
+	const latestPromptIndex = repeatedPrompts.lastIndexOf(false);
 	// Before paint, so a thread never shows its top and then jumps down. It
 	// follows new output only while the person is already at the bottom.
 	useLayoutEffect(() => {
@@ -1230,28 +1249,13 @@ function Thread({
 					</Empty>
 				) : null}
 				{visibleTurns.map((turn, index) => {
-					const previous = visibleTurns[index - 1];
-					const repeatedPrompt =
-						previous &&
-						turn.retryOfTurnId === previous.turnId &&
-						previous.authorId === turn.authorId &&
-						previous.authorKind === turn.authorKind &&
-						previous.text === turn.text &&
-						(previous.attachments ?? []).length ===
-							(turn.attachments ?? []).length &&
-						(previous.attachments ?? []).every(
-							(file, i) =>
-								file.revisionId === turn.attachments?.[i]?.revisionId &&
-								file.chatOnly === turn.attachments?.[i]?.chatOnly &&
-								file.outputId === turn.attachments?.[i]?.outputId,
-						);
 					const last = index === visibleTurns.length - 1;
 					const stopped =
 						turn.status === "cancelled" || turn.status === "error";
 					return (
 						<TurnView
 							reports={reports}
-							showPrompt={!repeatedPrompt}
+							showPrompt={!repeatedPrompts[index]}
 							key={turn.turnId}
 							workspaceId={workspaceId}
 							canSaveFiles={canSaveFiles}
@@ -1266,7 +1270,11 @@ function Thread({
 							appDraftsInReview={review !== null && review.appDrafts.length > 0}
 							onContinue={last && stopped ? onContinue : null}
 							onRetry={last ? onRetry : null}
-							onEdit={last ? onEdit : null}
+							onEdit={
+								onEdit && latestTurn && index === latestPromptIndex
+									? () => onEdit(latestTurn)
+									: null
+							}
 							turn={turn}
 							tediNames={tediNames}
 						/>
@@ -1433,24 +1441,21 @@ function TurnView({
 	onContinue: (() => void) | null;
 	/** Sends this turn's message again; only on the newest turn, `null` while busy. */
 	onRetry: RetryTurn | null;
-	/** Puts this turn's message back in the composer; only the newest turn. */
-	onEdit: RetryTurn | null;
+	/** Edits the latest turn from its visible prompt. */
+	onEdit: (() => void) | null;
 }) {
 	const running = turn.status === "running";
-	// A polite status line says once when a reply finishes, never per token
-	// and never for turns that were already finished when they appeared.
-	const wasRunning = useRef(running);
+	const stopped = turn.status === "cancelled" || turn.status === "error";
+	const settled = turn.status === "done" || stopped;
+	// Historical replies should stay quiet when they first appear.
+	const wasSettled = useRef(settled);
 	const [announcement, setAnnouncement] = useState("");
 	useEffect(() => {
-		if (wasRunning.current && !running)
-			setAnnouncement(
-				turn.status === "cancelled" || turn.status === "error"
-					? "Reply stopped"
-					: "Reply finished",
-			);
-		wasRunning.current = running;
-	}, [running, turn.status]);
-	const stopped = turn.status === "cancelled" || turn.status === "error";
+		if (!settled) setAnnouncement("");
+		else if (!wasSettled.current)
+			setAnnouncement(stopped ? "Reply stopped" : "Reply finished");
+		wasSettled.current = settled;
+	}, [settled, stopped]);
 	const startedAt = Date.parse(turn.startedAt);
 	const waiting = turn.approvals.find((approval) => approval.decision === null);
 	const agentRuns = launchedRuns(turn);
@@ -1466,10 +1471,6 @@ function TurnView({
 	const sendAgain =
 		onRetry && turn.text && !turn.handedFrom && !turn.runReport
 			? () => onRetry(turn)
-			: null;
-	const editMessage =
-		onEdit && own && turn.text && !turn.handedFrom && !turn.runReport
-			? () => onEdit(turn)
 			: null;
 	return (
 		<article
@@ -1503,7 +1504,7 @@ function TurnView({
 					<UserBubble
 						text={turn.text}
 						sentAt={own ? startedAt : undefined}
-						onEdit={editMessage}
+						onEdit={own ? onEdit : null}
 					/>
 					{turn.fromAppId ? (
 						<AskedFromApp workspaceId={workspaceId} appId={turn.fromAppId} />

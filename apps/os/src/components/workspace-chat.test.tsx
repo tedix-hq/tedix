@@ -1116,7 +1116,7 @@ describe("WorkspaceChat", () => {
 		);
 	});
 
-	it("keeps one prompt on retry and replay, and shows deliberate repeat messages", () => {
+	it("keeps one editable prompt through identical retries and shows deliberate repeat messages", async () => {
 		const fake = fakeClient("c1");
 		const file = {
 			outputId: "00000000-0000-4000-8000-000000000101",
@@ -1125,7 +1125,7 @@ describe("WorkspaceChat", () => {
 			revisionId: "00000000-0000-4000-8000-000000000101",
 			chatOnly: true as const,
 		};
-		const original = { ...started, attachments: [file] };
+		const original = { ...started, authorId: "", attachments: [file] };
 		mount(fake);
 		act(() =>
 			fake.feed([
@@ -1166,7 +1166,61 @@ describe("WorkspaceChat", () => {
 		expect(host.querySelectorAll('[aria-label="Message files"]')).toHaveLength(
 			1,
 		);
-		act(() => fake.feed([{ ...started, seq: 4, turnId: "t3" }]));
+		const finished = {
+			type: "turn.finished",
+			seq: 4,
+			at,
+			conversationId: "c1",
+			turnId: "t2",
+			status: "done",
+			durationMs: 1000,
+		} satisfies WorkspaceChatLedgerEvent;
+		act(() =>
+			fake.feed([
+				finished,
+				{ ...retried, seq: 5, turnId: "t-latest", retryOfTurnId: "t2" },
+				{ ...finished, seq: 6, turnId: "t-latest" },
+			]),
+		);
+		const edit = host.querySelectorAll<HTMLButtonElement>(
+			'.workspace-chat-user button[aria-label="Edit message"]',
+		);
+		expect(edit).toHaveLength(1);
+		act(() => edit[0]?.click());
+		const composer = host.querySelector("textarea")!;
+		expect(composer.value).toBe(started.text);
+		const edited = {
+			text: "How many challenges closed?",
+			retryOfTurnId: "t-latest",
+		};
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(composer, edited.text);
+			composer.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => {
+			for (const repeat of [false, true]) {
+				composer.dispatchEvent(
+					new KeyboardEvent("keydown", {
+						key: "Enter",
+						repeat,
+						bubbles: true,
+						cancelable: true,
+					}),
+				);
+			}
+		});
+		expect(
+			fake.calls.filter(
+				(call) => Array.isArray(call) && call[0] === "sendTurn",
+			),
+		).toEqual([
+			["sendTurn", expect.objectContaining({ retryOfTurnId: started.turnId })],
+			["sendTurn", expect.objectContaining(edited)],
+		]);
+		act(() => fake.feed([{ ...started, seq: 7, turnId: "t4" }]));
 		expect(host.querySelectorAll(".workspace-chat-user")).toHaveLength(2);
 	});
 
@@ -1459,12 +1513,16 @@ describe("WorkspaceChat", () => {
 		expect(fake.calls).toContainEqual(["retry"]);
 	});
 
-	it("shows an imported approval hold with its Home link and no running clock", () => {
+	it("announces completion after an imported approval hold", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
+		act(() => fake.feed([started]));
+		const status = host.querySelector(
+			'[data-testid="workspace-chat-reply-status"][aria-live="polite"]',
+		);
+		expect(status?.textContent).toBe("");
 		act(() =>
 			fake.feed([
-				started,
 				{
 					seq: 2,
 					at,
@@ -1484,6 +1542,21 @@ describe("WorkspaceChat", () => {
 		);
 		expect(host.querySelector('button[aria-label="Stop"]')).toBeNull();
 		expect(host.textContent).not.toContain("Working");
+		expect(status?.textContent).toBe("");
+		act(() =>
+			fake.feed([
+				{
+					type: "turn.finished",
+					seq: 3,
+					at,
+					conversationId: "c1",
+					turnId: "t1",
+					status: "done",
+					durationMs: 1000,
+				},
+			]),
+		);
+		expect(status?.textContent).toBe("Reply finished");
 	});
 
 	it("renders an approval inline, keeps the composer open and posts the decision", () => {
