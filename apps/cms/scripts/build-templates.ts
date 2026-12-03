@@ -24,8 +24,23 @@ if (!installOnly) {
 	]);
 }
 
+const templateDirectory = (slug: string) =>
+	fileURLToPath(new URL(`../templates/${slug}/`, import.meta.url));
+
+// A standalone marketing build resolves shared locked plugins from the Tedix
+// starter (sharedLockedSource in its astro.config.mjs), so their imports need
+// the Tedix starter's dependencies installed too.
+if (templates.includes("marketing") && !templates.includes("tedix")) {
+	const code = await Bun.spawn(["bun", "install", "--frozen-lockfile"], {
+		cwd: templateDirectory("tedix"),
+		stdout: "inherit",
+		stderr: "inherit",
+	}).exited;
+	if (code !== 0) process.exit(code);
+}
+
 for (const slug of templates) {
-	const cwd = fileURLToPath(new URL(`../templates/${slug}/`, import.meta.url));
+	const cwd = templateDirectory(slug);
 	for (const command of commands) {
 		const code = await Bun.spawn(command, {
 			cwd,
