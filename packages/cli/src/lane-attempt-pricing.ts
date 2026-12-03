@@ -76,6 +76,18 @@ function pricingWindows(price: SubscriptionPricing, reading: BudgetSnapshot) {
 		(window) => window.durationMinutes === price.windowMinutes,
 	);
 	if (exact.length === 1) return exact;
+	// The thread host reports the account-wide allowance alongside model-specific windows.
+	if (price.windowMinutes === 10_080) {
+		const weekly = exact.filter((window) => window.name === "Weekly");
+		if (
+			weekly.length === 1 &&
+			exact.every(
+				(window) =>
+					window.name === "Weekly" || window.name.startsWith("Weekly · "),
+			)
+		)
+			return weekly;
+	}
 	const preferredPattern =
 		price.windowMinutes >= 1440
 			? /(?:week|7d|secondary)/i

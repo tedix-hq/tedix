@@ -163,6 +163,53 @@ it("prices Codex usage from window tokens without a quota change", async () => {
 	expect(await estimate(Date.parse("2026-11-29T23:59:00Z"))).toBeUndefined();
 });
 
+it("prices thread host tokens against the account-wide weekly allowance", async () => {
+	const startedAt = Date.parse("2026-12-03T22:00:00Z");
+	const finishedAt = startedAt + 60_000;
+	const resetAt = Date.parse("2026-12-07T04:00:00Z");
+	const windowMinutes = 10_080;
+	const pricing = {
+		basis: "subscription_share" as const,
+		monthlyPriceUsd: 200,
+		windowMinutes,
+	};
+	const reading = {
+		source: "native" as const,
+		observedAt: finishedAt,
+		windows: [
+			{
+				name: "Weekly · Fable",
+				usedPercent: 7,
+				resetAt,
+				durationMinutes: windowMinutes,
+			},
+			{
+				name: "Weekly",
+				usedPercent: 58,
+				resetAt,
+				durationMinutes: windowMinutes,
+			},
+		],
+	};
+	const usage = { input: 276_770, output: 1_541 };
+	const estimate = (policy: typeof pricing & { window?: string }) =>
+		estimateSubscriptionShare(
+			policy,
+			reading,
+			startedAt,
+			finishedAt,
+			300_000,
+			usage,
+			async () => 2 * (usage.input + usage.output),
+		);
+
+	expect(await estimate(pricing)).toBeCloseTo((0.58 * 200 * (7 / 30)) / 2, 8);
+	expect(await estimate({ ...pricing, window: "Weekly · Fable" })).toBeCloseTo(
+		(0.07 * 200 * (7 / 30)) / 2,
+		8,
+	);
+});
+
 it("counts streamed Claude messages once across project logs", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "lane-subscription-test-"));
 	dirs.push(dir);
