@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { quotaSnapshot } from "../../native-plan-limits";
+import { withPreviousUsage, type BudgetSnapshot } from "../../lane-routing";
 import { laneChildEnv } from "../../lane-child-env";
 import { agentProcess } from "../../agent-process";
 import { AgentEvents } from "../../agent-runtime";
@@ -1004,10 +1005,12 @@ function t3Liveness(state: T3ThreadState, runId: string) {
 	};
 }
 
+const quotaHistory = new Map<string, BudgetSnapshot>();
+
 function t3Quota(provider: T3Config["providers"][number], model: string) {
 	const usage = provider.usageLimits;
 	if (!usage) return undefined;
-	return quotaSnapshot(
+	const reading = quotaSnapshot(
 		"t3",
 		Date.parse(usage.checkedAt),
 		usage.windows
@@ -1025,6 +1028,16 @@ function t3Quota(provider: T3Config["providers"][number], model: string) {
 			})),
 		provider.auth?.label,
 	);
+	if (!reading) return undefined;
+	const key = JSON.stringify([provider.instanceId, model]);
+	const prior = quotaHistory.get(key);
+	if (prior && prior.observedAt >= reading.observedAt) return prior;
+	const snapshot = withPreviousUsage(reading, prior);
+	quotaHistory.delete(key);
+	if (quotaHistory.size >= 256)
+		quotaHistory.delete(quotaHistory.keys().next().value!);
+	quotaHistory.set(key, snapshot);
+	return snapshot;
 }
 
 const adapter: ThreadHostAdapter = {

@@ -753,7 +753,15 @@ async function decideTool(
 							.filter((part) => part !== undefined)
 							.join(".")
 					: tool.executor;
-				return [key, { tool, settings, provider }] as const;
+				return [
+					key,
+					{
+						tool,
+						settings,
+						provider,
+						pacePressure: tool.load?.pacePressure?.[index],
+					},
+				] as const;
 			}),
 		),
 	);
@@ -770,82 +778,87 @@ async function decideTool(
 		);
 	}
 	const choiceEntries = await Promise.all(
-		Array.from(choices, async ([key, { tool, settings, provider }]) => {
-			let unitCost: number | null | undefined = settings?.unitCost;
-			if (unitCost === undefined) {
-				const inferredProvider =
-					provider ??
-					(tool.executor === "tedi" || tool.executor === "thread-host"
-						? undefined
-						: tool.executor);
-				const orgPricing = await resolveOrganizationAttemptPricing(
-					context,
-					organizationId,
-					[tool.executor],
-					inferredProvider,
-				);
-				if (orgPricing?.basis === "subscription_share") {
-					unitCost = subscriptionAttemptUnitCostUsd(orgPricing, {
-						recentAttempts14d: tool.load?.recent?.total ?? null,
-						outcomes30d: outcomesByTool.get(tool.executor) ?? null,
-					});
-				} else if (inferredProvider) {
-					const choiceModel = settings?.model ?? null;
-					const bareChoiceModel =
-						tool.executor === "thread-host" && choiceModel?.includes("/")
-							? choiceModel.slice(choiceModel.indexOf("/") + 1)
-							: choiceModel;
-					const choiceEffort = settings
-						? (runnerChoiceEffort(settings) ?? null)
-						: null;
-					const matchingTokens = allOutcomeRows.find(
-						(row) =>
-							row.tool === tool.executor &&
-							(choiceModel === null ||
-								row.model === choiceModel ||
-								row.model === bareChoiceModel) &&
-							(choiceModel === null || (row.effort ?? null) === choiceEffort) &&
-							row.pricedAttempts === 0 &&
-							row.attempts > 0 &&
-							(row.tokensIn > 0 || row.tokensOut > 0) &&
-							Boolean(row.model),
+		Array.from(
+			choices,
+			async ([key, { tool, settings, provider, pacePressure }]) => {
+				let unitCost: number | null | undefined = settings?.unitCost;
+				if (unitCost === undefined) {
+					const inferredProvider =
+						provider ??
+						(tool.executor === "tedi" || tool.executor === "thread-host"
+							? undefined
+							: tool.executor);
+					const orgPricing = await resolveOrganizationAttemptPricing(
+						context,
+						organizationId,
+						[tool.executor],
+						inferredProvider,
 					);
-					if (matchingTokens?.model) {
-						const priced = await priceLaneTelemetryUsage(context, {
-							organizationId,
-							telemetry: {
-								model: matchingTokens.model,
-								provider: inferredProvider,
-								usage: {
-									input: Math.round(
-										matchingTokens.tokensIn / matchingTokens.attempts,
-									),
-									cached: 0,
-									output: Math.round(
-										matchingTokens.tokensOut / matchingTokens.attempts,
-									),
-									reasoning: 0,
-								},
-							},
-							executors: [tool.executor],
-							occurredAt: until,
-							costBasisHint: "metered_rate",
-							allowBaseTierFallback: true,
+					if (orgPricing?.basis === "subscription_share") {
+						unitCost = subscriptionAttemptUnitCostUsd(orgPricing, {
+							recentAttempts14d: tool.load?.recent?.total ?? null,
+							outcomes30d: outcomesByTool.get(tool.executor) ?? null,
 						});
-						if (priced.costUsd !== null) unitCost = priced.costUsd;
+					} else if (inferredProvider) {
+						const choiceModel = settings?.model ?? null;
+						const bareChoiceModel =
+							tool.executor === "thread-host" && choiceModel?.includes("/")
+								? choiceModel.slice(choiceModel.indexOf("/") + 1)
+								: choiceModel;
+						const choiceEffort = settings
+							? (runnerChoiceEffort(settings) ?? null)
+							: null;
+						const matchingTokens = allOutcomeRows.find(
+							(row) =>
+								row.tool === tool.executor &&
+								(choiceModel === null ||
+									row.model === choiceModel ||
+									row.model === bareChoiceModel) &&
+								(choiceModel === null ||
+									(row.effort ?? null) === choiceEffort) &&
+								row.pricedAttempts === 0 &&
+								row.attempts > 0 &&
+								(row.tokensIn > 0 || row.tokensOut > 0) &&
+								Boolean(row.model),
+						);
+						if (matchingTokens?.model) {
+							const priced = await priceLaneTelemetryUsage(context, {
+								organizationId,
+								telemetry: {
+									model: matchingTokens.model,
+									provider: inferredProvider,
+									usage: {
+										input: Math.round(
+											matchingTokens.tokensIn / matchingTokens.attempts,
+										),
+										cached: 0,
+										output: Math.round(
+											matchingTokens.tokensOut / matchingTokens.attempts,
+										),
+										reasoning: 0,
+									},
+								},
+								executors: [tool.executor],
+								occurredAt: until,
+								costBasisHint: "metered_rate",
+								allowBaseTierFallback: true,
+							});
+							if (priced.costUsd !== null) unitCost = priced.costUsd;
+						}
 					}
 				}
-			}
-			return {
-				key,
-				tool: tool.executor,
-				model: settings?.model ?? null,
-				effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
-				frontier: isFrontierChoice(settings, menuMarksFrontier),
-				difficulty: settings?.difficulty,
-				...(unitCost !== undefined ? { unitCost } : {}),
-			};
-		}),
+				return {
+					key,
+					tool: tool.executor,
+					model: settings?.model ?? null,
+					effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
+					frontier: isFrontierChoice(settings, menuMarksFrontier),
+					difficulty: settings?.difficulty,
+					pacePressure,
+					...(unitCost !== undefined ? { unitCost } : {}),
+				};
+			},
+		),
 	);
 	const scoring = scoreRoutingChoices({
 		choices: choiceEntries,

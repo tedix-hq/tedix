@@ -617,11 +617,17 @@ function ProvidersSection({
 													}
 												>
 													{provider.pace.ahead
-														? "Ahead of weekly pace, skipped"
+														? "Weekly allowance under pressure"
 														: "On track for the week"}
 													: {provider.pace.usedPercent}% used, pace allows{" "}
 													{provider.pace.allowedPercent}% by now (keeps{" "}
 													{provider.pace.reservePercent}% in reserve)
+													{provider.pace.burnPercentPerHour !== undefined &&
+														` · ${provider.pace.burnPercentPerHour.toFixed(2)} percentage points/hour`}
+													{provider.pace.floorAt &&
+														` · floor forecast ${relativeTime(provider.pace.floorAt)}`}
+													{provider.pace.resetsAt &&
+														` · weekly reset ${absoluteTime(provider.pace.resetsAt)}`}
 												</Text>
 											)}
 										</div>

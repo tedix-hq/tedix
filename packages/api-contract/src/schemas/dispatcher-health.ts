@@ -176,6 +176,9 @@ export const ReportedProviderStatusSchema = z.object({
 			usedPercent: z.number().min(0).max(100),
 			allowedPercent: z.number().min(0).max(100),
 			reservePercent: z.number().min(0).max(100),
+			burnPercentPerHour: z.number().nonnegative().optional(),
+			floorAt: z.iso.datetime().optional(),
+			resetsAt: z.iso.datetime().optional(),
 		})
 		.nullable()
 		.optional(),

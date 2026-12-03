@@ -885,6 +885,10 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 					.strictObject({
 						running: z.number().int().nonnegative(),
 						waiting: z.number().int().nonnegative(),
+						pacePressure: z
+							.array(z.number().min(0).max(1))
+							.max(RUNNER_MENU_MAX_CHOICES)
+							.optional(),
 						allowanceLeftPercent: z.number().min(0).max(100).nullable(),
 						resetsAt: z.iso.datetime().nullable(),
 						recent: z

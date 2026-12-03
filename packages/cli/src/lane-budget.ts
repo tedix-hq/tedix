@@ -20,6 +20,7 @@ import { laneChildEnv } from "./lane-child-env";
 import {
 	policyExecutors,
 	parseBudgetSignal,
+	withPreviousUsage,
 	type BudgetSnapshot,
 	type ExecutorBudgets,
 	type LocalExecutor,
@@ -39,7 +40,7 @@ export function recordExecutorUsageSignal(
 	env = process.env,
 ) {
 	try {
-		const snapshot = parseBudgetSignal(signal);
+		let snapshot = parseBudgetSignal(signal);
 		if (snapshot.source === "unknown") return;
 		snapshot.observedAt = Date.now();
 		const path = usageSignalPath(env, executor);
@@ -52,6 +53,7 @@ export function recordExecutorUsageSignal(
 			)
 				return;
 			if (!snapshot.credits && prior.credits) snapshot.credits = prior.credits;
+			snapshot = withPreviousUsage(snapshot, prior);
 		} catch {
 			/* No earlier signal or an unreadable one; the new one wins. */
 		}
@@ -253,7 +255,7 @@ export async function readExecutorBudgets(
 								(best.source === "unknown" ||
 									snapshot.observedAt >= best.observedAt)
 							)
-								best = snapshot;
+								best = withPreviousUsage(snapshot, best);
 						} catch {
 							/* A partial first/last transcript line is not a usage signal. */
 						}
@@ -278,7 +280,7 @@ export async function readExecutorBudgets(
 					(best.source === "unknown" ||
 						(saved.observedAt ?? 0) >= best.observedAt)
 				)
-					best = saved;
+					best = saved.previousUsage ? saved : withPreviousUsage(saved, best);
 			} catch {
 				/* No recorded run signal yet. */
 			}

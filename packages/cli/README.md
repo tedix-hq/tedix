@@ -754,18 +754,28 @@ a `description` in your own words. `tedix lane routing` shows the policy source,
 revision, and execution settings. Use the same workspace and organization selectors
 as the lane.
 
-Weekly allowances are paced instead of used up early. With a reserve of R
-percent, an agent may have used at most (100 - R) percent of its weekly
-allowance times the share of the week that has passed. Halfway through the
-week with a 45% reserve, that is 27.5%. An agent ahead of its pace is skipped
-until the week catches up, and the skip reason appears in the lane log and the
-routing note. Codex, Claude Code and the thread host's `claudeAgent` provider
-keep 45% by default. Set `paceReservePercent` to change a reserve, keyed by
-executor or thread host provider, or set it to `0` to turn pacing off:
+Weekly pacing starts with a 10 percentage point lead. It adds that lead to
+the elapsed share of the week's usable allowance and caps the result at
+the budget left after the reserve. Codex, Claude Code, and the thread host's
+`claudeAgent` provider start at a 15% reserve. Over the final 30 hours
+the reserve tapers toward 10%, subject to the provider's near-limit floor.
 
-```json
-{ "paceReservePercent": { "codex": 40, "claudeAgent": 50, "claude-code": 0 } }
-```
+- `paceReservePercent` sets the starting reserve by executor or thread host
+  provider ID. Use `0` to disable weekly pacing for that ID.
+- `paceLeadPercent` sets the opening allowance in percentage points.
+- `paceTaperHours` sets the duration of the final taper. Use `0` to keep the
+  configured reserve until reset.
+- `nearLimitPercentByExecutor` overrides the global `nearLimitPercent` floor.
+  For thread host routes, a provider ID setting takes precedence over the
+  thread host executor setting.
+
+When same-window readings show the provider is likely to reach its floor
+before reset, or a recent model’s typical settled Attempt would use up its
+remaining headroom, routing can try a configured alternative, reduce effort, or step
+down to a lower tier configured for that provider. Exact Work model requirements
+and provider backoffs still apply. The lane log and routing note explain the
+decision. Agents & models shows the burn rate and forecast when readings support
+them.
 
 An organization owner can edit the shared policy with these CLI commands:
 

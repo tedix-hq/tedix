@@ -665,85 +665,115 @@ describe("local capability routing", () => {
 			"assignments and capability requirements retained",
 		);
 	});
-	it("skips an agent ahead of its weekly pace and says why", () => {
-		const now = 1_000_000_000;
-		const day = 24 * 60 * 60 * 1000;
-		// Half the week is gone, so a 45% reserve allows 27.5% used by now.
-		const weekly = (usedPercent: number) => ({
-			observedAt: now,
-			source: "native" as const,
-			windows: [
-				{ name: "5-hour", usedPercent: 1, resetAt: now + 3_600_000 },
-				{ name: "Weekly", usedPercent, resetAt: now + 3.5 * day },
-			],
-		});
-		const budgets = { codex: weekly(60), "claude-code": weekly(20) };
-		const routed = routeLocalWork(
-			{ executor: "codex" },
-			testRoutingPolicy,
-			available,
-			budgets,
-			now,
-		);
-		expect(routed.executor).toBe("claude-code");
-		expect(routed.pace).toMatchObject({ allowedPercent: 27.5, ahead: false });
-		expect(routed.skipped).toEqual([
-			`codex: ahead of weekly pace; Weekly 60% used, pace allows 27.5% by now, 45% reserve, resets ${new Date(now + 3.5 * day).toISOString()}`,
-		]);
-		const unpaced = structuredClone(testRoutingPolicy);
-		unpaced.paceReservePercent = { codex: 0 };
-		expect(
-			routeLocalWork({ executor: "codex" }, unpaced, available, budgets, now)
-				.executor,
-		).toBe("codex");
-	});
-	it("paces to the reserve instead of the flat near-limit, through the final day", () => {
-		const now = 1_000_000_000;
-		const hour = 60 * 60 * 1000;
-		const policy = structuredClone(testRoutingPolicy);
-		policy.nearLimitPercent = 45;
-		policy.paceReservePercent = { "claude-code": 40 };
-		// 12h left: a 40% reserve allows 55.7% used, so 55% used is on pace.
-		const onPace = routeLocalWork(
-			{ executor: "claude-code" },
-			policy,
-			available,
+	it("gives a fresh Codex week a lead without requiring a second window", () => {
+		const now = Date.parse("2026-12-03T16:41:00Z");
+		const budget = parseBudgetSignal(
 			{
-				"claude-code": {
-					observedAt: now,
-					source: "native",
-					remainingPercent: 45,
-					resetAt: now + 12 * hour,
-					windows: [
-						{ name: "5-hour", usedPercent: 10, resetAt: now + hour },
-						{ name: "Weekly", usedPercent: 55, resetAt: now + 12 * hour },
-					],
+				primary: {
+					used_percent: 3,
+					window_minutes: 10080,
+					resets_at: Date.parse("2026-12-10T07:41:00Z") / 1000,
 				},
 			},
 			now,
 		);
-		expect(onPace.executor).toBe("claude-code");
-		expect(onPace.pace).toMatchObject({ allowedPercent: 55.7, ahead: false });
-		// A receipt without named windows stays paced in the last 24 hours.
-		const legacy = (left: number) => ({
-			codex: {
-				observedAt: now,
-				source: "native" as const,
-				remainingPercent: 49,
-				resetAt: now + left,
-			},
-		});
-		for (const left of [25 * hour, 24 * hour, 23 * hour]) {
-			const routed = routeLocalWork(
+		expect(
+			routeLocalWork(
 				{ executor: "codex" },
 				testRoutingPolicy,
 				available,
-				legacy(left),
+				{ codex: budget },
 				now,
-			);
-			expect(routed.executor).not.toBe("codex");
-			expect(routed.skipped[0]).toContain("codex: ahead of weekly pace");
-		}
+			),
+		).toMatchObject({
+			executor: "codex",
+			pace: { ahead: false, allowedPercent: 14.6 },
+		});
+	});
+	it("reduces effort when a weekly window is forecast to hit the floor, then skips at the floor", () => {
+		const now = Date.parse("2026-12-03T03:02:00Z");
+		const resetAt = Date.parse("2026-12-07T04:00:00Z");
+		const weekly = (observedAt: number, usedPercent: number) => ({
+			observedAt,
+			source: "native" as const,
+			windows: [{ name: "Weekly", usedPercent, resetAt }],
+		});
+		const policy = structuredClone(testRoutingPolicy);
+		policy.paceReservePercent = { "claude-code": 30 };
+		const prior = weekly(now - 8 * 3_600_000, 45);
+		const work = { executor: "claude-code" as const, keepsTool: false };
+		const routed = routeLocalWork(
+			work,
+			policy,
+			{
+				"claude-code": available["claude-code"],
+			},
+			{ "claude-code": { ...weekly(now, 53), previousUsage: prior } },
+			now,
+		);
+		expect(routed).toMatchObject({
+			executor: "claude-code",
+			effort: "low",
+			pace: {
+				ahead: true,
+				burnPercentPerHour: 1,
+				hoursToFloor: 37,
+				forecastAhead: true,
+			},
+		});
+		const atFloor = routeLocalWork(
+			work,
+			policy,
+			available,
+			{
+				"claude-code": { ...weekly(now, 90), previousUsage: prior },
+			},
+			now,
+		);
+		expect(atFloor.executor).toBe("codex");
+		expect(atFloor.skipped[0]).toContain("at the weekly allowance floor");
+		const otherWindow = {
+			...prior,
+			windows: [{ ...prior.windows[0]!, resetAt: resetAt - 168 * 3_600_000 }],
+		};
+		expect(
+			weeklyPace(
+				policy,
+				"claude-code",
+				{ ...weekly(now, 53), previousUsage: otherWindow },
+				now,
+			)?.burnPercentPerHour,
+		).toBeUndefined();
+	});
+	it("releases the weekly reserve through the final day while enforcing each executor floor", () => {
+		const now = 1_000_000_000;
+		const hour = 3_600_000;
+		const policy = structuredClone(testRoutingPolicy);
+		policy.nearLimitPercentByExecutor = { "claude-code": 10, codex: 20 };
+		policy.paceReservePercent = { "claude-code": 40 };
+		const budget = {
+			observedAt: now,
+			source: "native" as const,
+			windows: [{ name: "Weekly", usedPercent: 87, resetAt: now + hour }],
+		};
+		const routed = routeLocalWork(
+			{ executor: "claude-code" },
+			policy,
+			available,
+			{ "claude-code": budget, codex: budget },
+			now,
+		);
+		expect(routed).toMatchObject({
+			executor: "claude-code",
+			pace: { allowedPercent: 89, ahead: false },
+		});
+		expect(weeklyPace(policy, "codex", budget, now)).toMatchObject({
+			floorReached: true,
+			allowedPercent: 80,
+		});
+		expect(
+			weeklyPace(policy, "claude-code", budget, now - 30 * hour),
+		).toMatchObject({ ahead: true });
 	});
 	it("does not pace short or status-only readings as weekly allowances", () => {
 		const now = 1_800_000_000_000;
@@ -799,15 +829,7 @@ describe("local capability routing", () => {
 			},
 		]) {
 			for (const now of [observedAt, resetAt - 1]) {
-				expect(
-					routeLocalWork(
-						{ executor: "codex" },
-						testRoutingPolicy,
-						available,
-						{ codex: receipt },
-						now,
-					).skipped[0],
-				).toContain("ahead of weekly pace");
+				expect(weeklyPace({}, "codex", receipt, now)?.resetAt).toBe(resetAt);
 			}
 			expect(weeklyPace({}, "codex", receipt, resetAt)).toBeUndefined();
 		}
@@ -827,8 +849,8 @@ describe("local capability routing", () => {
 				now,
 			);
 		expect(
-			weeklyPace({}, "codex", signal("Monthly plan", 10080), now)?.ahead,
-		).toBe(true);
+			weeklyPace({}, "codex", signal("Monthly plan", 10080), now),
+		).toMatchObject({ window: "Monthly plan Weekly" });
 		expect(
 			weeklyPace({}, "codex", signal("Weekly plan", 300), now),
 		).toBeUndefined();
@@ -847,14 +869,14 @@ describe("local capability routing", () => {
 		};
 		expect(weeklyPace({}, "claudeAgent", quota, now)).toMatchObject({
 			window: "Usage",
-			allowedPercent: 51.1,
-			ahead: true,
+			allowedPercent: 88,
+			ahead: false,
 		});
 		quota.windows[1]!.resetAt = now + hour;
 		expect(weeklyPace({}, "claudeAgent", quota, now)).toMatchObject({
 			window: "Usage",
-			allowedPercent: 54.7,
-			ahead: true,
+			allowedPercent: 89.8,
+			ahead: false,
 		});
 	});
 	it("ages measured native quota without discarding a hard rejection", () => {

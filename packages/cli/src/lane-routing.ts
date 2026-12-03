@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
 import type { ThreadHostStatus } from "./thread-host";
+import { agentTraits } from "./agent-traits";
 import {
 	BuiltInLocalExecutorSchema,
 	ConfiguredLocalExecutorSchema,
@@ -13,6 +14,7 @@ import {
 import {
 	configuredExecutor,
 	executionSettings,
+	effortSchema,
 	localExecutors,
 	parseThreadHostModel,
 	routingPolicySchema,
@@ -201,7 +203,7 @@ export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
 	}).filter(([id, percent]) => percent > 0 && routed.has(id));
 	if (reserves.length)
 		lines.push(
-			`Weekly allowances are paced so each keeps its reserve until the week ends: ${reserves.map(([id, percent]) => `${executorName(id, policy)} ${percent}%`).join(", ")}. An agent ahead of its pace is skipped.`,
+			`Weekly allowances are paced so each keeps its reserve until the week ends: ${reserves.map(([id, percent]) => `${executorName(id, policy)} ${percent}%`).join(", ")}. The reserve tapers before reset. A provider burning its allowance too quickly may get less work.`,
 		);
 	if (
 		Object.values(policy.budgetFiles).some((files) => (files?.length ?? 0) > 0)
@@ -247,6 +249,8 @@ export interface BudgetSnapshot {
 	plan?: string;
 	/** Each limit the tool itself reports, with its reset time. */
 	windows?: UsageWindow[];
+	previousUsage?: UsageSample;
+	usageAnchor?: UsageSample;
 	/** Plain words on what the tool does or does not expose. */
 	note?: string;
 }
@@ -254,11 +258,12 @@ export type ExecutorBudgets = Partial<Record<LocalExecutor, BudgetSnapshot>>;
 
 /** Weekly allowances kept in reserve unless the policy sets its own share. */
 export const defaultPaceReservePercent: Readonly<Record<string, number>> = {
-	codex: 45,
-	"claude-code": 45,
-	claudeAgent: 45,
+	codex: 15,
+	"claude-code": 15,
+	claudeAgent: 15,
 };
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
@@ -271,54 +276,202 @@ export interface WeeklyPace {
 	reservePercent: number;
 	resetAt: number;
 	ahead: boolean;
+	burnPercentPerHour?: number;
+	hoursToFloor?: number;
+	forecastAhead: boolean;
+	attemptExceedsReserve: boolean;
+	floorReached: boolean;
+	canReduce: boolean;
 }
 
-/**
- * Pace of a weekly allowance: by elapsed share t of the window, at most
- * (100 - reserve) x t percent may be used, so the week ends near its reserve
- * rather than reaching it early. Use only grows within a window, so an older
- * reading for the same window still proves a provider is ahead. Returns the
- * most-ahead weekly window, or undefined when pacing is off or no weekly
- * reading is known. Pacing holds until the reset itself, including the last
- * day of the week.
- */
+type PacePolicy = Partial<
+	Pick<
+		RoutingPolicy,
+		| "paceReservePercent"
+		| "paceLeadPercent"
+		| "paceTaperHours"
+		| "nearLimitPercent"
+		| "nearLimitPercentByExecutor"
+	>
+>;
+
+export function nearLimitFor(policy: PacePolicy, id: string, executor = id) {
+	return (
+		policy.nearLimitPercentByExecutor?.[id] ??
+		policy.nearLimitPercentByExecutor?.[executor] ??
+		policy.nearLimitPercent ??
+		defaultRoutingPolicy.nearLimitPercent
+	);
+}
+
+type UsageSample = Pick<
+	BudgetSnapshot,
+	| "observedAt"
+	| "source"
+	| "windows"
+	| "remainingPercent"
+	| "remainingFromWindows"
+	| "resetAt"
+	| "plan"
+>;
+
+/** Keep a rolling baseline even when probes are more frequent than an hour. */
+export function withPreviousUsage(
+	reading: BudgetSnapshot,
+	prior: BudgetSnapshot | undefined,
+): BudgetSnapshot {
+	if (
+		reading.source !== "native" ||
+		prior?.source !== "native" ||
+		prior.observedAt > reading.observedAt ||
+		prior.plan !== reading.plan
+	)
+		return reading;
+	const {
+		observedAt,
+		source,
+		windows,
+		remainingPercent,
+		remainingFromWindows,
+		resetAt,
+		plan,
+	} = prior;
+	const anchor = prior.usageAnchor ?? {
+		observedAt,
+		source,
+		windows,
+		remainingPercent,
+		remainingFromWindows,
+		resetAt,
+		plan,
+	};
+	const age = reading.observedAt - anchor.observedAt;
+	if (age < 6 * HOUR_MS)
+		return {
+			...reading,
+			previousUsage: age >= HOUR_MS ? anchor : prior.previousUsage,
+			usageAnchor: anchor,
+		};
+	return {
+		...reading,
+		previousUsage: age <= DAY_MS ? anchor : reading.previousUsage,
+		usageAnchor: undefined,
+	};
+}
+
+export interface AttemptQuotaSample {
+	window?: string;
+	resetAt?: number;
+	percent: number;
+}
+
 export function weeklyPace(
-	policy: Pick<RoutingPolicy, "paceReservePercent">,
+	policy: PacePolicy,
 	id: string,
 	budget: BudgetSnapshot | undefined,
 	now = Date.now(),
+	executor = id,
+	attemptSamples: readonly AttemptQuotaSample[] = [],
 ): WeeklyPace | undefined {
 	const { reserve, windows } = pacedWindows(policy, id, budget, now);
-	return paceOf(windows, reserve, now);
+	if (!budget || !windows.length) return undefined;
+	const previous = budget.previousUsage;
+	const elapsedHours = previous
+		? (budget.observedAt - previous.observedAt) / HOUR_MS
+		: 0;
+	const comparable =
+		previous?.plan === budget.plan &&
+		previous &&
+		elapsedHours >= 1 &&
+		elapsedHours <= 24 &&
+		now >= budget.observedAt &&
+		now - budget.observedAt <= DAY_MS
+			? weeklyWindows(previous, now)
+			: [];
+	const taperHours = policy.paceTaperHours ?? 30;
+	const floor = nearLimitFor(policy, id, executor);
+	const resetReserve = Math.max(
+		floor,
+		taperHours ? Math.min(reserve, 10) : reserve,
+	);
+	let worst: WeeklyPace | undefined;
+	let worstPressure = -Infinity;
+	for (const reading of windows) {
+		const hoursLeft = (reading.resetAt - now) / HOUR_MS;
+		const elapsed = Math.max(0, 1 - hoursLeft / (WEEK_MS / HOUR_MS));
+		const reserveNow = Math.max(
+			floor,
+			taperHours
+				? Math.min(reserve, 10) +
+						Math.max(0, reserve - 10) * Math.min(1, hoursLeft / taperHours)
+				: reserve,
+		);
+		const allowed = Math.min(
+			100 - reserveNow,
+			(100 - reserveNow) * elapsed + (policy.paceLeadPercent ?? 10),
+		);
+		const prior = comparable.find(
+			(window) =>
+				window.name === reading.name && window.resetAt === reading.resetAt,
+		);
+		const delta = prior ? reading.usedPercent - prior.usedPercent : -1;
+		const rate = delta >= 0 ? delta / elapsedHours : undefined;
+		const hoursToFloor =
+			rate && rate > 0
+				? Math.max(
+						0,
+						(100 - resetReserve - reading.usedPercent) / rate -
+							(now - budget.observedAt) / HOUR_MS,
+					)
+				: undefined;
+		const forecastAhead =
+			hoursToFloor !== undefined && hoursToFloor < hoursLeft;
+		const samples = attemptSamples.filter(
+			(sample) =>
+				(!sample.window || sample.window === reading.name) &&
+				(!sample.resetAt || sample.resetAt === reading.resetAt),
+		);
+		const attemptPercent = samples.length
+			? samples.reduce((sum, sample) => sum + sample.percent, 0) /
+				samples.length
+			: 0;
+		const usable = 100 - reserveNow - reading.usedPercent;
+		const floorReached = 100 - reading.usedPercent <= floor;
+		const attemptExceedsReserve =
+			attemptPercent > 0 && attemptPercent >= usable;
+		const pressure =
+			floorReached || attemptExceedsReserve
+				? Infinity
+				: reading.usedPercent > allowed
+					? 200 + reading.usedPercent - allowed
+					: forecastAhead
+						? 100 - hoursToFloor! / hoursLeft
+						: reading.usedPercent - allowed;
+		if (worst && pressure <= worstPressure) continue;
+		worstPressure = pressure;
+		worst = {
+			window: reading.name,
+			resetAt: reading.resetAt,
+			usedPercent: Math.round(reading.usedPercent * 10) / 10,
+			allowedPercent: Math.round(allowed * 10) / 10,
+			reservePercent: Math.round(reserveNow * 10) / 10,
+			ahead: reading.usedPercent > allowed || attemptExceedsReserve,
+			burnPercentPerHour: rate,
+			hoursToFloor,
+			forecastAhead,
+			attemptExceedsReserve,
+			floorReached,
+			canReduce:
+				rate !== undefined &&
+				(hoursToFloor ?? Infinity) >= 1 &&
+				usable > attemptPercent,
+		};
+	}
+	return worst;
 }
 
 type MeasuredWindow = UsageWindow & { usedPercent: number };
 type ResetWindow = MeasuredWindow & { resetAt: number };
-
-function paceOf(readings: ResetWindow[], reservePercent: number, now: number) {
-	let worst: WeeklyPace | undefined;
-	for (const reading of readings) {
-		const elapsed = 1 - (reading.resetAt - now) / WEEK_MS;
-		const allowedPercent =
-			Math.round((100 - reservePercent) * elapsed * 10) / 10;
-		const usedPercent = Math.round(reading.usedPercent * 10) / 10;
-		const pace: WeeklyPace = {
-			window: reading.name,
-			resetAt: reading.resetAt,
-			usedPercent,
-			allowedPercent,
-			reservePercent,
-			ahead: usedPercent > allowedPercent,
-		};
-		if (
-			!worst ||
-			pace.usedPercent - pace.allowedPercent >
-				worst.usedPercent - worst.allowedPercent
-		)
-			worst = pace;
-	}
-	return worst;
-}
 
 const shortWindow = /\b(?:hours?|minutes?|daily|sessions?|\d+h|1[- ]?day)\b/i;
 const weeklyWindow = /\b(?:week(?:ly)?|7[- ]?days?|seven[- ]days?)\b/i;
@@ -389,7 +542,7 @@ function weeklyWindows(budget: BudgetSnapshot, now: number): ResetWindow[] {
 }
 
 function pacedWindows(
-	policy: Pick<RoutingPolicy, "paceReservePercent">,
+	policy: PacePolicy,
 	id: string,
 	budget: BudgetSnapshot | undefined,
 	now: number,
@@ -403,12 +556,14 @@ function pacedWindows(
 }
 
 /** Weekly pace and the independent allowance still subject to the flat limit. */
-function allowanceForRouting(
-	policy: Pick<RoutingPolicy, "paceReservePercent" | "signalMaxAgeMs">,
+export function allowanceForRouting(
+	policy: PacePolicy & Pick<RoutingPolicy, "signalMaxAgeMs">,
 	id: string,
 	budget: BudgetSnapshot | undefined,
 	now: number,
 	headroom?: number,
+	executor = id,
+	attemptSamples?: readonly AttemptQuotaSample[],
 ) {
 	if (!budget) return { nearLimitLeft: headroom };
 	const fresh = now - budget.observedAt <= policy.signalMaxAgeMs;
@@ -420,8 +575,8 @@ function allowanceForRouting(
 	const active = measured.filter((window) =>
 		Number.isFinite(window.resetAt) ? window.resetAt! > now : fresh,
 	);
-	const { reserve, windows: weekly } = pacedWindows(policy, id, budget, now);
-	const pace = paceOf(weekly, reserve, now);
+	const { windows: weekly } = pacedWindows(policy, id, budget, now);
+	const pace = weeklyPace(policy, id, budget, now, executor, attemptSamples);
 	const paced = new Set<UsageWindow>(weekly);
 	const activeLeft = Math.min(
 		...active.map((window) => 100 - window.usedPercent),
@@ -461,7 +616,15 @@ function allowanceForRouting(
 
 /** "Weekly 62% used, pace allows 41% by now, 45% reserve, resets …". */
 export function describePace(pace: WeeklyPace): string {
-	return `${pace.window} ${pace.usedPercent}% used, pace allows ${pace.allowedPercent}% by now, ${pace.reservePercent}% reserve, resets ${new Date(pace.resetAt).toISOString()}`;
+	const burn =
+		pace.burnPercentPerHour === undefined
+			? ""
+			: `, burn ${pace.burnPercentPerHour.toFixed(2)} points/hour`;
+	const forecast =
+		pace.hoursToFloor === undefined
+			? ""
+			: `, floor in ${pace.hoursToFloor.toFixed(1)} hours`;
+	return `${pace.window} ${pace.usedPercent}% used, pace allows ${pace.allowedPercent}% by now, ${pace.reservePercent}% reserve, resets ${new Date(pace.resetAt).toISOString()}${burn}${forecast}`;
 }
 export function parseBudgetSignal(
 	signal: unknown,
@@ -1126,6 +1289,10 @@ export function routeLocalWork(
 		explore?: boolean;
 		modelChoice?: RunnerModelChoice;
 		picks?: Partial<Record<LocalExecutor, number>>;
+		attemptSamples?: (
+			executor: string,
+			model: string | undefined,
+		) => readonly AttemptQuotaSample[];
 		providerPicks?: Record<string, number>;
 		retry?: { tier: RoutingTier; provider?: string; capacityRefused?: boolean };
 	},
@@ -1222,8 +1389,15 @@ export function routeLocalWork(
 		headroom?: number;
 		provider?: string;
 		pace?: WeeklyPace;
+		reduced?: boolean;
 	}[] = [];
-	const consider = (route: (typeof primary)[number], isPrimary: boolean) => {
+	const reduced: typeof candidates = [];
+	const paceBlockedProviders = new Set<string>();
+	const consider = (
+		route: (typeof primary)[number],
+		isPrimary: boolean,
+		lowerTier = false,
+	) => {
 		if (work.excludedExecutors?.includes(route.executor)) {
 			rejected.push(
 				`${route.executor}: reported the current capability blocker`,
@@ -1311,19 +1485,24 @@ export function routeLocalWork(
 			route.executor,
 			budget,
 			now,
+			undefined,
+			route.executor,
+			options?.attemptSamples?.(route.executor, model),
 		);
-		// Codex's included allowance excludes backup credits; actual refusals use backoff.
+		// Backup credits can absorb a spent included window unless the operator set a floor.
 		const nearLimitLeft =
-			route.executor !== "codex" && fresh
+			(!agentTraits(route.executor).planLimits?.backupCredits ||
+				policy.nearLimitPercentByExecutor?.[route.executor] !== undefined) &&
+			fresh
 				? executorAllowance.nearLimitLeft
 				: undefined;
 		if (
 			nearLimitLeft !== undefined &&
-			nearLimitLeft <= policy.nearLimitPercent
+			nearLimitLeft <= nearLimitFor(policy, route.executor)
 		) {
 			capacityPaused = true;
 			rejected.push(
-				`${route.executor}: ${nearLimitLeft}% remaining is at or below the ${policy.nearLimitPercent}% near-limit` +
+				`${route.executor}: ${nearLimitLeft}% remaining is at or below the ${nearLimitFor(policy, route.executor)}% near-limit` +
 					(budget?.resetAt !== undefined
 						? ` until ${new Date(budget.resetAt).toISOString()}`
 						: ""),
@@ -1332,13 +1511,6 @@ export function routeLocalWork(
 		}
 		// Thread-host providers are paced below, from their own quota.
 		let pace = executorAllowance.pace;
-		if (pace?.ahead) {
-			capacityPaused = true;
-			rejected.push(
-				`${route.executor}: ahead of weekly pace; ${describePace(pace)}`,
-			);
-			return;
-		}
 		const capabilities = new Set(route.capabilities ?? []);
 		if (work.machine) capabilities.add(`machine:${work.machine}`);
 		if (route.executor === "thread-host" && probe.threadHost) {
@@ -1404,12 +1576,14 @@ export function routeLocalWork(
 				quota,
 				now,
 				headroom,
+				route.executor,
+				options?.attemptSamples?.(route.executor, model),
 			);
 			pace = allowance.pace;
 			const nearLimitLeft = allowance.nearLimitLeft;
 			if (
 				nearLimitLeft !== undefined &&
-				nearLimitLeft <= policy.nearLimitPercent
+				nearLimitLeft <= nearLimitFor(policy, selected.provider, route.executor)
 			) {
 				capacityPaused = true;
 				rejected.push(
@@ -1417,19 +1591,85 @@ export function routeLocalWork(
 				);
 				return;
 			}
-			if (pace?.ahead) {
+		}
+		let steppedDown = false;
+		if (pace?.ahead || pace?.forecastAhead || pace?.floorReached) {
+			if (
+				!work.required &&
+				!modelChoice &&
+				!pins.length &&
+				!pace.floorReached &&
+				pace.canReduce
+			) {
+				const effortOrder = ["low", "medium", "high", "xhigh", "max"];
+				if (lowerTier) {
+					steppedDown = true;
+				} else if (providerId) {
+					const key = route.options?.reasoningEffort
+						? "reasoningEffort"
+						: "effort";
+					const current = effortOrder.indexOf(String(route.options?.[key]));
+					const lower = rule.routes.find(
+						(option) =>
+							option.executor === route.executor &&
+							option.model === model &&
+							effortOrder.indexOf(String(option.options?.[key])) ===
+								current - 1,
+					);
+					if (current > 0 && lower?.options) {
+						route = {
+							...route,
+							options: { ...route.options, [key]: lower.options[key]! },
+						};
+						steppedDown = true;
+					}
+				} else if (
+					!definition &&
+					agentTraits(route.executor).supportsReasoningEffort &&
+					!route.options?.effort &&
+					!route.options?.reasoningEffort
+				) {
+					const { effort } = executionSettings(route.executor, route);
+					const current = effortOrder.indexOf(effort ?? "");
+					if (current > 0) {
+						route = {
+							...route,
+							effort: effortSchema.parse(effortOrder[current - 1]),
+						};
+						steppedDown = true;
+					}
+				}
+			}
+			if (
+				pace.floorReached ||
+				((pace.ahead || pace.forecastAhead) && !steppedDown)
+			) {
+				if (
+					providerId &&
+					!pace.floorReached &&
+					(pace.canReduce || pace.attemptExceedsReserve)
+				)
+					paceBlockedProviders.add(providerId);
 				capacityPaused = true;
+				const reason = pace.floorReached
+					? "at the weekly allowance floor"
+					: pace.attemptExceedsReserve
+						? "estimated Attempt use exceeds weekly headroom"
+						: pace.ahead
+							? "ahead of weekly pace"
+							: "forecast to hit the weekly floor before reset";
 				rejected.push(
-					`thread-host/${selected.provider}: ahead of weekly pace; ${describePace(pace)}`,
+					`${providerId ? `thread-host/${providerId}` : route.executor}: ${reason}; ${describePace(pace)}`,
 				);
 				return;
 			}
 		}
-		candidates.push({
+		(steppedDown ? reduced : candidates).push({
 			route,
 			headroom,
 			pace,
 			provider: providerId,
+			reduced: steppedDown || lowerTier,
 			skipped: [...rejected],
 			model,
 		});
@@ -1467,9 +1707,34 @@ export function routeLocalWork(
 						.map((tier) => eligible.filter((route) => route.tier === tier)),
 					eligible.filter((route) => !route.tier),
 				];
-		for (const group of groups) {
+		for (const [index, group] of groups.entries()) {
+			paceBlockedProviders.clear();
 			for (const route of group) consider(route, false);
-			if (candidates.length) break;
+			if (candidates.length || reduced.length) break;
+			// A lower tier must be explicitly configured for the same provider.
+			if (
+				!exact &&
+				!hardRoute &&
+				!options?.retry &&
+				difficulty !== "hard" &&
+				paceBlockedProviders.size
+			) {
+				const lower = routingTiers.slice(0, startAt + index).reverse();
+				for (const tier of lower) {
+					for (const route of eligible) {
+						if (
+							route.tier === tier &&
+							agentTraits(route.executor).hostedMultiProvider &&
+							paceBlockedProviders.has(
+								parseThreadHostModel(route.model).provider,
+							)
+						)
+							consider(route, false, true);
+					}
+					if (candidates.length || reduced.length) break;
+				}
+			}
+			if (candidates.length || reduced.length) break;
 		}
 		if (!options?.retry) {
 			preference = candidates.find(({ route, model }) =>
@@ -1485,6 +1750,7 @@ export function routeLocalWork(
 		if (!candidates.length && spares.length && !stayOnTool)
 			for (const route of spares) consider(route, false);
 	}
+	if (!candidates.length) candidates.push(...reduced);
 	if (!candidates.length) {
 		const message =
 			`No eligible local executor for ${rule.name}` +
@@ -1576,6 +1842,10 @@ export function routeLocalWork(
 					]!
 				: candidates[0]!);
 	const { route, skipped, model, headroom, pace } = pick;
+	const pacingReason =
+		pick.reduced && pace
+			? ` Selected a lower tier or effort because of weekly pace. ${describePace(pace)}.`
+			: "";
 	return {
 		...route,
 		tiered,
@@ -1590,7 +1860,7 @@ export function routeLocalWork(
 		rule: rule.name,
 		difficulty,
 		balance,
-		reason: `${route.tier ?? difficulty} task; ${preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}`,
+		reason: `${route.tier ?? difficulty} task; ${preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}${pacingReason}`,
 		...(explored
 			? {
 					exploration: {

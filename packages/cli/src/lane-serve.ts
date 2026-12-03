@@ -147,6 +147,9 @@ import {
 	executorBackoff,
 	backoffEta,
 	describePace,
+	allowanceForRouting,
+	nearLimitFor,
+	withPreviousUsage,
 	weeklyPace,
 	explorationBucket,
 	openCodeProviderFailureNote,
@@ -160,6 +163,7 @@ import {
 	type LocalExecutor,
 	type ExecutorAvailability,
 	type BudgetSnapshot,
+	type AttemptQuotaSample,
 	type ExecutorBudgets,
 	type RoutingPolicy,
 } from "./lane-routing";
@@ -4484,6 +4488,7 @@ export class LaneDispatcher {
 	}
 	private lastPolicyError?: string;
 	private budgets: ExecutorBudgets = {};
+	private attemptQuota = new Map<string, AttemptQuotaSample[]>();
 	private configuredProbes = cachedExecutorProbe<string>(probeExecutorVersion);
 	private availability = Object.fromEntries(
 		localExecutors.map((key) => [key, { available: true }]),
@@ -5317,7 +5322,13 @@ export class LaneDispatcher {
 				}
 				this.availability[executor] = probe;
 				const prior = this.budgets[executor];
-				const reading = observed[executor];
+				const observedUsage = observed[executor];
+				const reading =
+					observedUsage &&
+					(observedUsage.previousUsage
+						? observedUsage
+						: withPreviousUsage(observedUsage, prior));
+				const nearLimit = nearLimitFor(this.policy, executor);
 				// A fresh native reading still above the near-limit disproves a
 				// recorded limit backoff: the window was not spent after all.
 				// Setup and sign-in waits are not quota findings and stay.
@@ -5326,7 +5337,7 @@ export class LaneDispatcher {
 					prior.backoffKind === undefined &&
 					reading?.source === "native" &&
 					Date.now() - reading.observedAt <= this.policy.signalMaxAgeMs &&
-					(reading.remainingPercent ?? 0) > this.policy.nearLimitPercent;
+					(reading.remainingPercent ?? 0) > nearLimit;
 				this.budgets[executor] = {
 					...reading!,
 					...(prior?.providerBackoffs
@@ -5344,11 +5355,12 @@ export class LaneDispatcher {
 					this.log(
 						"executor-backoff-cleared",
 						undefined,
-						`${executor}: fresh reading shows ${reading!.remainingPercent}% remaining, above the ${this.policy.nearLimitPercent}% near-limit; recorded limit backoff cleared`,
+						`${executor}: fresh reading shows ${reading!.remainingPercent}% remaining, above the ${nearLimit}% near-limit; recorded limit backoff cleared`,
 					);
 			}),
 		);
 		this.saveBudgets();
+		this.recordProviderAllowances();
 		// A sibling's failed native setup must also exclude idle takeover and Auto.
 		const shared = toolAvailability(
 			this.ownerEnv,
@@ -5390,6 +5402,46 @@ export class LaneDispatcher {
 			if (!(error instanceof LaneReceiptReadError)) throw error;
 			this.log("skipped-or-failed", undefined, error.message);
 			return;
+		}
+		this.attemptQuota.clear();
+		const recent = Date.now() - 7 * 86_400_000;
+		for (const row of retained) {
+			const model = row.routing?.configuredModel;
+			const executor = row.routing?.executor;
+			const usage = row.subscriptionUsage;
+			const price = row.pricing;
+			if (
+				row.phase !== "settled" ||
+				!row.attemptId ||
+				!(Date.parse(row.telemetry?.finishedAt ?? "") >= recent) ||
+				typeof model !== "string" ||
+				typeof executor !== "string" ||
+				price?.basis !== "subscription_share" ||
+				price.windowMinutes !== 7 * 24 * 60
+			)
+				continue;
+			const measured = usage && usage.after - usage.before;
+			const windowUsd =
+				(price.monthlyPriceUsd * price.windowMinutes) / (30 * 24 * 60);
+			const percent =
+				row.subscriptionShareUsd !== undefined
+					? (100 * row.subscriptionShareUsd) / windowUsd
+					: measured;
+			if (
+				percent === undefined ||
+				!Number.isFinite(percent) ||
+				percent <= 0 ||
+				percent > 100
+			)
+				continue;
+			const key = JSON.stringify([executor, model]);
+			const samples = this.attemptQuota.get(key) ?? [];
+			samples.push({
+				percent,
+				window: usage?.window ?? price.window,
+				resetAt: usage?.resetAt,
+			});
+			this.attemptQuota.set(key, samples);
 		}
 		for (const row of retained) {
 			if (hasSettledOutcome(row)) continue;
@@ -7541,6 +7593,8 @@ export class LaneDispatcher {
 				explore: options?.explore !== false && !keepsItsTool(item),
 				modelChoice: options?.modelChoice,
 				retry: options?.retry,
+				attemptSamples: (executor, model) =>
+					this.attemptQuota.get(JSON.stringify([executor, model])) ?? [],
 				providerPicks: load?.["thread-host"]?.providerPicks,
 				picks:
 					load && executor === "any-local"
@@ -7567,67 +7621,6 @@ export class LaneDispatcher {
 		try {
 			const threadHost = await this.deps.threadHostProbe();
 			recordThreadHostProblem(this.directory);
-			const now = Date.now();
-			const backoffs = this.budgets[executor]?.providerBackoffs;
-			recordDispatcherProviders(
-				this.directory,
-				threadHost.providers.map((provider) => {
-					const quota = provider.quota?.("");
-					const activeWindows = (quota?.windows ?? []).filter(
-						(w) =>
-							typeof w.usedPercent === "number" &&
-							(!Number.isFinite(w.resetAt) || (w.resetAt ?? 0) > now),
-					);
-					const allowanceLeftPercent =
-						activeWindows.length > 0
-							? Math.max(
-									0,
-									Math.min(
-										100,
-										Math.min(
-											...activeWindows.map((w) =>
-												Math.round(100 - (w.usedPercent ?? 0)),
-											),
-										),
-									),
-								)
-							: null;
-					const nextReset = activeWindows
-						.map((w) => w.resetAt)
-						.filter(
-							(t): t is number =>
-								typeof t === "number" && Number.isFinite(t) && t > now,
-						)
-						.sort((a, b) => a - b)[0];
-					const backoff = backoffs?.[provider.id];
-					const backoffActive =
-						backoff?.backoffUntil && backoff.backoffUntil > now;
-					const pace = weeklyPace(this.policy, provider.id, quota, now);
-					return {
-						id: provider.id,
-						name: provider.name ?? provider.id,
-						connected: provider.available,
-						...(provider.status ? { status: provider.status } : {}),
-						allowanceLeftPercent,
-						resetsAt: nextReset ? new Date(nextReset).toISOString() : null,
-						backoffUntil: backoffActive
-							? new Date(backoff.backoffUntil!).toISOString()
-							: null,
-						backoffKind: backoffActive
-							? (backoff.backoffKind ?? "budget")
-							: null,
-						pace: pace
-							? {
-									ahead: pace.ahead,
-									usedPercent: Math.min(100, Math.max(0, pace.usedPercent)),
-									allowedPercent: pace.allowedPercent,
-									reservePercent: pace.reservePercent,
-								}
-							: null,
-						...(provider.models ? { models: provider.models } : {}),
-					};
-				}),
-			);
 			return { available: true, threadHost };
 		} catch (error) {
 			const reason = String(error);
@@ -7639,6 +7632,114 @@ export class LaneDispatcher {
 			return { available: false, preflightFailed: true, reason };
 		}
 	}
+	private recordProviderAllowances() {
+		const now = Date.now();
+		const reportPace = (pace: ReturnType<typeof weeklyPace>) =>
+			pace
+				? {
+						ahead: pace.ahead || pace.forecastAhead || pace.floorReached,
+						usedPercent: Math.min(100, Math.max(0, pace.usedPercent)),
+						allowedPercent: pace.allowedPercent,
+						reservePercent: pace.reservePercent,
+						burnPercentPerHour: pace.burnPercentPerHour,
+						floorAt:
+							pace.forecastAhead && pace.hoursToFloor !== undefined
+								? new Date(now + pace.hoursToFloor * 3_600_000).toISOString()
+								: undefined,
+						resetsAt: new Date(pace.resetAt).toISOString(),
+					}
+				: null;
+		const host = policyExecutors(this.policy).find(
+			(executor) => agentTraits(executor).hostedMultiProvider,
+		);
+		const backoffs = host ? this.budgets[host]?.providerBackoffs : undefined;
+		const hosted = host
+			? (this.availability[host]?.threadHost?.providers ?? [])
+			: [];
+		const direct = policyExecutors(this.policy).flatMap((executor) => {
+			const availability = this.availability[executor];
+			const id = agentTraits(executor).planLimits?.driver ?? executor;
+			if (
+				!availability?.available ||
+				hosted.some((provider) => provider.id === id)
+			)
+				return [];
+			const pace = weeklyPace(
+				this.policy,
+				executor,
+				this.budgets[executor],
+				now,
+			);
+			return pace
+				? [
+						{
+							id,
+							name: executorName(executor, this.policy),
+							connected: true,
+							allowanceLeftPercent: Math.min(
+								100,
+								Math.max(0, 100 - pace.usedPercent),
+							),
+							resetsAt: new Date(pace.resetAt).toISOString(),
+							pace: reportPace(pace),
+						},
+					]
+				: [];
+		});
+		recordDispatcherProviders(this.directory, [
+			...hosted.map((provider) => {
+				const quota = provider.quota?.("");
+				const activeWindows = (quota?.windows ?? []).filter(
+					(w) =>
+						typeof w.usedPercent === "number" &&
+						(!Number.isFinite(w.resetAt) || (w.resetAt ?? 0) > now),
+				);
+				const allowanceLeftPercent =
+					activeWindows.length > 0
+						? Math.max(
+								0,
+								Math.min(
+									100,
+									Math.min(
+										...activeWindows.map((w) =>
+											Math.round(100 - (w.usedPercent ?? 0)),
+										),
+									),
+								),
+							)
+						: null;
+				const nextReset = activeWindows
+					.map((w) => w.resetAt)
+					.filter(
+						(t): t is number =>
+							typeof t === "number" && Number.isFinite(t) && t > now,
+					)
+					.sort((a, b) => a - b)[0];
+				const backoff = backoffs?.[provider.id];
+				const backoffActive =
+					backoff?.backoffUntil && backoff.backoffUntil > now;
+				const pace = weeklyPace(this.policy, provider.id, quota, now, host);
+				return {
+					id: provider.id,
+					name: provider.name ?? provider.id,
+					connected: provider.available,
+					...(provider.status ? { status: provider.status } : {}),
+					allowanceLeftPercent,
+					resetsAt: nextReset ? new Date(nextReset).toISOString() : null,
+					backoffUntil: backoffActive
+						? new Date(backoff.backoffUntil!).toISOString()
+						: null,
+					backoffKind: backoffActive
+						? (backoff.backoffKind ?? ("budget" as const))
+						: null,
+					pace: reportPace(pace),
+					...(provider.models ? { models: provider.models } : {}),
+				};
+			}),
+			...direct,
+		]);
+	}
+
 	private async stopExpiredThreadHost(row: Receipt): Promise<boolean> {
 		const threadId = row.session?.startsWith("thread-host:")
 			? row.session.slice("thread-host:".length)
@@ -7744,6 +7845,7 @@ export class LaneDispatcher {
 	): boolean {
 		const tool = this.policy.tools?.[executor];
 		const budget = this.budgets[executor];
+		const allowance = allowanceForRouting(this.policy, executor, budget, now);
 		return (
 			this.availability[executor]?.available === true &&
 			(budget?.backoffUntil ?? 0) <= now &&
@@ -7751,14 +7853,12 @@ export class LaneDispatcher {
 			(agentTraits(executor).unboundedConcurrency ||
 				tool?.maxRunning === undefined ||
 				(load[executor]?.running ?? 0) < tool.maxRunning) &&
-			// Nearly spent: the decision model weighs load only weakly, so a
-			// tool at the routing file's near-limit is not offered at all. A
-			// reading older than signalMaxAgeMs is stale and counts as unknown.
+			!allowance.pace?.floorReached &&
 			!(
-				budget !== undefined &&
+				budget &&
 				now - budget.observedAt <= this.policy.signalMaxAgeMs &&
-				(budget.remainingPercent ?? 100) <= this.policy.nearLimitPercent &&
-				(budget.resetAt ?? Infinity) > now
+				(allowance.nearLimitLeft ?? Infinity) <=
+					nearLimitFor(this.policy, executor)
 			)
 		);
 	}
@@ -7909,6 +8009,14 @@ export class LaneDispatcher {
 			LocalExecutor,
 			readonly (RunnerModelChoice | undefined)[]
 		>();
+		const pacePressure = new Map<LocalExecutor, number[]>();
+		const pressure = (pace: ReturnType<typeof weeklyPace>) =>
+			pace && pace.allowedPercent > 0
+				? Math.min(
+						1,
+						Math.max(0, (pace.usedPercent / pace.allowedPercent - 0.7) / 0.3),
+					)
+				: 0;
 		for (const executor of new Set(eligible)) {
 			const traits = agentTraits(executor);
 			if (tieredHost && !traits.hostedMultiProvider) continue;
@@ -7919,18 +8027,35 @@ export class LaneDispatcher {
 						isFrontierChoice(settings, menuMarksFrontier),
 					)
 				: tool.menu;
-			const menu = floorMenu?.filter((settings) =>
-				this.routeMenuChoice(item, executor, settings, this.policy),
-			);
-			if (menu?.length) menus.set(executor, menu);
-			else if (
-				!frontierFloor &&
-				!tool.menu &&
-				!traits.hostedMultiProvider &&
-				(!item.metadata?.runnerCapabilities ||
-					this.routeMenuChoice(item, executor, undefined, this.policy))
-			)
+			const pressures: number[] = [];
+
+			const menu = floorMenu?.filter((settings) => {
+				const route = this.routeMenuChoice(
+					item,
+					executor,
+					settings,
+					this.policy,
+				);
+				if (!route) return false;
+				pressures.push(pressure(route.pace));
+				return true;
+			});
+			if (menu?.length) {
+				menus.set(executor, menu);
+				if (pressures.some((value) => value > 0))
+					pacePressure.set(executor, pressures);
+			} else if (!frontierFloor && !tool.menu && !traits.hostedMultiProvider) {
+				const route = this.routeMenuChoice(
+					item,
+					executor,
+					undefined,
+					this.policy,
+				);
+				if (!route) continue;
 				menus.set(executor, [undefined]);
+				const value = pressure(route.pace);
+				if (value > 0) pacePressure.set(executor, [value]);
+			}
 		}
 		const offered = [...menus.keys()];
 		const candidates = [...menus].flatMap(([executor, menu]) =>
@@ -7988,6 +8113,9 @@ export class LaneDispatcher {
 									budget?.resetAt && budget.resetAt > now
 										? new Date(budget.resetAt).toISOString()
 										: null,
+								...(pacePressure.has(executor)
+									? { pacePressure: pacePressure.get(executor) }
+									: {}),
 								recent: toolLoad?.recent.total ? toolLoad.recent : null,
 							},
 						};

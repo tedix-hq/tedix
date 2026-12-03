@@ -140,6 +140,21 @@ describe("scoreRoutingChoices", () => {
 		expect(score.escalatedFrom).toBe("devin swe (model-default)");
 	});
 
+	it("prices weekly pacing pressure even for prepaid choices with zero measured cost", () => {
+		const cheaper = { ...cheap, pacePressure: 1 };
+		const other = { ...strong, difficulty: cheap.difficulty };
+		const scoring = scoreRoutingChoices({
+			choices: [cheaper, other],
+			similar: [outcome(cheaper, 20, 20, 0), outcome(other, 20, 20, 0)],
+			sameKind: null,
+			mode: adaptive,
+		});
+		expect(scoring.chosen).toBe(other.key);
+		expect(scoring.choices.map((choice) => choice.expectedCostUsd)).toEqual([
+			0, 0,
+		]);
+	});
+
 	it("matches unprefixed thread-host outcomes and weighs unitCost when outcomes lack settled spend", () => {
 		const codexThread: ScoringChoice = {
 			key: "thread-host.codex.0",

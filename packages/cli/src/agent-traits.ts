@@ -14,6 +14,7 @@ export interface AgentTraits {
 		driver: string;
 		probe?: "app-server" | "agy" | "opencode-server";
 		transcript?: "sessions" | "projects";
+		backupCredits?: boolean;
 	};
 	/** Clean stop for the local command; omit when none is confirmed. */
 	interruptSignal?: NodeJS.Signals;
@@ -194,6 +195,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 			driver: "codex",
 			probe: "app-server",
 			transcript: "sessions",
+			backupCredits: true,
 		},
 		provider: "openai",
 		interruptSignal: "SIGINT",
