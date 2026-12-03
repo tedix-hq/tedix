@@ -1,4 +1,8 @@
 import { env } from "cloudflare:workers";
+import {
+	createExecutionContext,
+	waitOnExecutionContext,
+} from "cloudflare:test";
 import { beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import {
@@ -12,7 +16,7 @@ import {
 	runScheduledTenantWithPermit as runScheduledTenant,
 	withScheduledCmsRestorePermit as withScheduledPermit,
 } from "./scheduled-restore-permits";
-import { tenantRuntimeEntrypointModule } from "./index";
+import cmsRuntime, { tenantRuntimeEntrypointModule } from "./index";
 import { sweepCmsRestorePermitLeases } from "./cms-restore-permit-leases";
 import { PublicRestorePermits } from "./public-restore-permits";
 import { runScheduledFanout } from "./scheduled-fanout";
@@ -61,6 +65,7 @@ CREATE TABLE IF NOT EXISTS cms_restore_permits (id TEXT PRIMARY KEY, site_id TEX
 CREATE TABLE IF NOT EXISTS cms_restore_fences (site_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS cms_deprovision_operations (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'queued');
 CREATE TABLE IF NOT EXISTS cms_capture_cron_pauses (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL, expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER);
+CREATE TABLE IF NOT EXISTS tenant_bundles (id TEXT PRIMARY KEY, slug TEXT, version INTEGER, r2_prefix TEXT, main_module TEXT, etag TEXT, modules_json TEXT, source_revision TEXT, is_active INTEGER, created_at TEXT, deployed_at TEXT, deployed_by TEXT, summary TEXT);
 `);
 });
 
@@ -90,6 +95,41 @@ function loseCompletionResponse() {
 }
 
 describe("scheduled restore permit ownership", () => {
+	test("sweeps expired bundle retention permits on the hourly production tick", async () => {
+		const { siteId, slug } = await site();
+		const permitId = `bundle-retention:${crypto.randomUUID()}`;
+		await bindings.PLATFORM_DB.prepare(
+			"INSERT INTO cms_restore_permits (id, site_id, slug, kind, entered_at) VALUES (?, ?, ?, 'scheduled', datetime('now', '-2 hours'))",
+		)
+			.bind(permitId, siteId, slug)
+			.run();
+		const permit = bindings.PLATFORM_DB.prepare(
+			"SELECT id FROM cms_restore_permits WHERE id = ?",
+		).bind(permitId);
+		const runtimeEnv = {
+			...(env as Parameters<typeof cmsRuntime.scheduled>[1]),
+			CF_ACCOUNT_ID: "test-account",
+			CLOUDFLARE_R2_API_TOKEN: "test-token",
+		};
+
+		for (const [minute, expected] of [
+			[5, permitId],
+			[10, null],
+		] as const) {
+			const ctx = createExecutionContext();
+			await cmsRuntime.scheduled(
+				{
+					cron: "*/5 * * * *",
+					scheduledTime: Date.UTC(2026, 11, 3, 12, minute),
+				} as ScheduledController,
+				runtimeEnv,
+				ctx,
+			);
+			await waitOnExecutionContext(ctx);
+			expect(await permit.first("id")).toBe(expected);
+		}
+	});
+
 	test("reclaims a lost idle cleanup through the next automatic lease sweep", async () => {
 		const identity = await site();
 		const pool = new PublicRestorePermits(undefined, {

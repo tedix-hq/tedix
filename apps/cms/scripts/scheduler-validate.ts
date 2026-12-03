@@ -86,17 +86,17 @@ const checks: Check[] = [
 			runtimeSource.includes(
 				"TenantRuntimeEntrypoint extends WorkerEntrypoint",
 			) &&
-			runtimeSource.includes("tenantEntrypoint.scheduled("),
+			/tenantEntrypoint\.scheduled!?\(/.test(runtimeSource),
 		detail:
 			"apps/cms-runtime/src/index.ts should wrap tenant bundles and fan out scheduled events.",
 	},
 	{
 		name: "runtime cron triggers",
 		ok:
-			JSON.stringify(cronSchedules(runtimeProduction)) === '["* * * * *"]' &&
+			JSON.stringify(cronSchedules(runtimeProduction)) === '["*/5 * * * *"]' &&
 			cronSchedules(runtimeDevelopment).length === 0,
 		detail:
-			"apps/cms-runtime/cloudflare.config.ts should define exactly one one-minute cron in production mode and none in development to avoid duplicate scheduled jobs.",
+			"apps/cms-runtime/cloudflare.config.ts should define exactly one five-minute cron in production mode and none in development to avoid duplicate scheduled jobs.",
 	},
 	{
 		name: "retired staging workers",

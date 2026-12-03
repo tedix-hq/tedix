@@ -2609,7 +2609,8 @@ const runtime = {
 			console.error("[cms-runtime] restore lease sweep failed:", error);
 		}
 		// Only retention runs have a platform-bounded lifetime.
-		if (new Date(controller.scheduledTime).getUTCMinutes() === 7) {
+		// The production cron reaches :10 UTC once per hour.
+		if (new Date(controller.scheduledTime).getUTCMinutes() === 10) {
 			ctx.waitUntil(
 				deleteExpiredCmsBundleRetentionPermits(cmsQueryDb(env), {
 					limit: 1_000,
