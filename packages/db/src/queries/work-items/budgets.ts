@@ -2,6 +2,7 @@ import { and, asc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
+import { listRunnerPolicyRevisions } from "../runner-policy";
 import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
 import {
 	workAttempts as d1WorkAttempts,
@@ -56,6 +57,91 @@ async function validateScope(
 			);
 	} else await requireWorkItem(db, p.orgId, p.scopeId);
 }
+/**
+ * An accounting envelope does not change the Work's admission specification.
+ * The first available estimate sets the Work's baseline, including across retries.
+ */
+export async function ensureWorkCostAlertEnvelope(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workItemId: string;
+		expectedCostUsd: number | null;
+		now: string;
+	},
+) {
+	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
+	const existing = (
+		await db
+			.select({
+				reservationMicros: envelopes.reservationMicros,
+				limitMicros: envelopes.limitMicros,
+				automatic: envelopes.automatic,
+				mode: envelopes.mode,
+				currency: envelopes.currency,
+			})
+			.from(envelopes)
+			.where(
+				and(
+					eq(envelopes.orgId, p.orgId),
+					eq(envelopes.scopeType, "work_item"),
+					eq(envelopes.scopeId, p.workItemId),
+				),
+			)
+			.limit(1)
+	)[0];
+	const reservationMicros = Math.round((p.expectedCostUsd ?? 0) * 1_000_000);
+	if (
+		existing &&
+		(!reservationMicros ||
+			!existing.automatic ||
+			existing.mode !== "alert" ||
+			existing.currency !== "USD" ||
+			existing.limitMicros !== 0 ||
+			existing.reservationMicros !== 0)
+	)
+		return;
+
+	const [revision] =
+		reservationMicros && coreStore(db) === "postgres"
+			? await listRunnerPolicyRevisions(db, p.orgId, 1)
+			: [];
+	const limitMicros = Math.round(
+		reservationMicros * (revision?.policy.workCostAlertHeadroom ?? 2),
+	);
+	await db
+		.insert(envelopes)
+		.values({
+			id: crypto.randomUUID(),
+			orgId: p.orgId,
+			scopeType: "work_item",
+			scopeId: p.workItemId,
+			currency: "USD",
+			mode: "alert",
+			automatic: true,
+			limitMicros,
+			reservationMicros,
+			createdAt: p.now,
+		})
+		.onConflictDoUpdate({
+			target: [envelopes.orgId, envelopes.scopeType, envelopes.scopeId],
+			set: {
+				limitMicros,
+				reservationMicros,
+				version: sql`${envelopes.version}+1`,
+				updatedAt: p.now,
+			},
+			setWhere: and(
+				eq(envelopes.currency, "USD"),
+				eq(envelopes.mode, "alert"),
+				eq(envelopes.automatic, true),
+				eq(envelopes.limitMicros, 0),
+				eq(envelopes.reservationMicros, 0),
+				reservationMicros === 0 ? sql`false` : undefined,
+			),
+		});
+}
+
 export interface CreateWorkBudgetEnvelopeParams {
 	id: string;
 	orgId: string;
@@ -326,6 +412,15 @@ export async function listWorkBudgetEnvelopes(
 			createdAt: workBudgetEnvelopes.createdAt,
 			updatedAt: workBudgetEnvelopes.updatedAt,
 			version: workBudgetEnvelopes.version,
+			actualCostMicros: sql<
+				number | null
+			>`CASE WHEN ${workBudgetEnvelopes.scopeType}='work_item'
+				AND ${workBudgetEnvelopes.mode}='alert' AND ${workBudgetEnvelopes.currency}='USD' THEN
+				(SELECT SUM(r.consumed_micros) FROM work_budget_reservations r
+				WHERE r.org_id="work_budget_envelopes"."org_id" AND r.envelope_id="work_budget_envelopes"."id"
+					AND r.work_item_id="work_budget_envelopes"."scope_id" AND r.state='consumed') END`
+				.mapWith(Number)
+				.as("actual_cost_micros"),
 			committedMicros:
 				sql<number>`COALESCE((SELECT SUM(CASE WHEN r.state='consumed' THEN COALESCE(r.consumed_micros,r.amount_micros) ELSE r.amount_micros END) FROM work_budget_reservations r WHERE r.org_id="work_budget_envelopes"."org_id" AND r.envelope_id="work_budget_envelopes"."id" AND (r.state='consumed' OR (r.state='active' AND r.expires_at>${p.at}))),0)`
 					.mapWith(Number)

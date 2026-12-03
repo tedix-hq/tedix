@@ -43,6 +43,7 @@ import { getOrganizationWorkCheckMode } from "../organizations";
 import { workAttemptFailureReason } from "./attempt-failure";
 import {
 	buildAttemptOutcomeInsert,
+	buildWorkCostAlertComment,
 	buildMarkAttemptOutcomesReworked,
 } from "./attempt-outcomes";
 import {
@@ -73,6 +74,7 @@ import {
 } from "../../schema/work-items";
 import {
 	workAdmissions as d1WorkAdmissions,
+	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
 	workBudgetReservations as d1WorkBudgetReservations,
 	workResourceReservations as d1WorkResourceReservations,
 } from "../../schema/work-factory";
@@ -246,17 +248,15 @@ async function findTimedOutAttempt(
  * spend committed so far (recorded by heartbeat or settle); the row itself
  * still counts at its full reserved amount until it settles.
  *
- * - A committed amount above zero consumes exactly that amount, capped at the
- *   reserved amount.
- * - No committed spend releases the reservation, unless `fullOnUnknown` asks
- *   for the reserved amount: a run that finished without ever reporting cost is
- *   charged its reservation, while an expired or cancelled run with nothing
- *   committed gives the budget back.
+ * Alert budgets record priced spend in full and release unpriced reservations.
+ * Stop budgets cap spend at the reserved amount. With `fullOnUnknown`, a stop
+ * budget charges the reserve when no spend was reported.
  */
 function budgetSettlementValues(
 	db: DbQueryClient,
 	p: {
 		committedMicros: number | null | undefined;
+		alertActualMicros?: number | null;
 		fullOnUnknown: boolean;
 	},
 ) {
@@ -268,16 +268,15 @@ function budgetSettlementValues(
 		p.committedMicros === undefined || p.committedMicros === null
 			? sql`CASE WHEN ${workBudgetReservations.consumedMicros} IS NOT NULL THEN ${workBudgetReservations.consumedMicros} ELSE ${fallback} END`
 			: sql`${Math.max(0, Math.trunc(p.committedMicros))}`;
-	// `work_budget_reservation_update_guard` rejects consumption above the
-	// reserved amount; spend beyond the reservation is capped, not refused.
-	const finalMicros = sql`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(${committed}, ${workBudgetReservations.amountMicros})`;
+	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
+	const alert = sql`EXISTS (SELECT 1 FROM ${envelopes} e WHERE e.org_id=${workBudgetReservations.orgId} AND e.id=${workBudgetReservations.envelopeId} AND e.mode='alert')`;
+	const capped = sql`${coreStore(db) === "postgres" ? sql`LEAST` : sql`MIN`}(${committed}, ${workBudgetReservations.amountMicros})`;
+	const finalMicros = sql`CASE WHEN ${alert} THEN ${p.alertActualMicros ?? null} ELSE NULLIF(${capped}, 0) END`;
 	return {
 		state: sql<
 			"consumed" | "released"
-		>`CASE WHEN ${finalMicros} > 0 THEN 'consumed' ELSE 'released' END`,
-		consumedMicros: sql<
-			number | null
-		>`CASE WHEN ${finalMicros} > 0 THEN ${finalMicros} ELSE NULL END`,
+		>`CASE WHEN ${finalMicros} IS NOT NULL THEN 'consumed' ELSE 'released' END`,
+		consumedMicros: sql<number | null>`${finalMicros}`,
 	};
 }
 
@@ -1542,6 +1541,23 @@ export async function settleWorkItemAttempt(
 						  runnerCostMicros >= 0
 						? Math.round(runnerCostMicros)
 						: undefined;
+		const { costBasis } = settlementMetadata.runnerMetrics;
+		const actualCostMicros =
+			costBasis === "subscription_share" || costBasis === "metered_rate"
+				? typeof runnerCostMicros === "number" &&
+					Number.isSafeInteger(runnerCostMicros) &&
+					runnerCostMicros >= 0
+					? runnerCostMicros
+					: (resolvedCostMicros ?? null)
+				: null;
+		const expectedCostUsd = prior.metadata.expectedCostUsd;
+		settlementMetadata.actualCostMicros = actualCostMicros;
+		settlementMetadata.costVariance =
+			actualCostMicros !== null &&
+			typeof expectedCostUsd === "number" &&
+			expectedCostUsd > 0
+				? actualCostMicros / (expectedCostUsd * 1_000_000)
+				: null;
 		if (params.costMicros !== undefined && params.costMicros !== null) {
 			settlementMetadata.runnerMetrics.reportedCostUsd =
 				params.costMicros / 1_000_000;
@@ -1850,6 +1866,7 @@ export async function settleWorkItemAttempt(
 			.set({
 				...budgetSettlementValues(db, {
 					committedMicros: resolvedCostMicros,
+					alertActualMicros: actualCostMicros,
 					fullOnUnknown:
 						params.outcome === "succeeded" ||
 						params.outcome === "landed_unverified" ||
@@ -1928,6 +1945,18 @@ export async function settleWorkItemAttempt(
 			...verificationRepairs,
 			releaseResources,
 			consumeBudgets,
+			...(actualCostMicros !== null && actualCostMicros > 0
+				? [
+						buildWorkCostAlertComment(db, {
+							orgId: params.orgId,
+							workItemId: params.workItemId,
+							attemptId: params.attemptId,
+							settleEventId,
+							actualCostMicros,
+							settledAt,
+						}),
+					]
+				: []),
 			...childReports,
 			refuseLateFollowUps,
 			// The outcome row reads the attempt and budget state settled above.
@@ -1939,7 +1968,11 @@ export async function settleWorkItemAttempt(
 				runtimeState,
 				outcome: params.outcome,
 				finishedAt: settledAt,
-				costMicros: resolvedCostMicros,
+				costMicros:
+					actualCostMicros ??
+					(prior.metadata.expectedCostSource === undefined
+						? resolvedCostMicros
+						: null),
 			}),
 		]);
 		const settledRows = results[0] as Awaited<typeof settleMutation>;
@@ -2034,6 +2067,8 @@ export function buildWorkAttemptSettlementMetadata(params: {
 	const {
 		repository: _ignoredRepository,
 		repositoryLifecycle: _ignoredLifecycle,
+		expectedCostUsd: _ignoredExpectedCostUsd,
+		expectedCostSource: _ignoredExpectedCostSource,
 		...callerMetadata
 	} = workAttemptCallerMetadata(params.metadata);
 	if (params.repositoryLifecycle) {

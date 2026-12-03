@@ -18,10 +18,12 @@ import {
 import {
 	workAdmissions,
 	workApprovalProposals,
+	workBudgetReservations,
 } from "../../schema/work-factory";
 import {
 	workAttemptSteps,
 	workAttempts,
+	workItemComments,
 	workItems,
 } from "../../schema/work-items";
 import { getWorkApprovalProposal } from "./approvals";
@@ -36,11 +38,13 @@ import {
 	heartbeatWorkItemAttempt,
 	listLiveWorkAttemptHolders,
 	listWorkItemAttempts,
+	settleWorkItemAttempt,
 	startWorkItemAttempt,
 } from "./attempts";
 import {
 	createWorkBudgetEnvelope,
 	getWorkBudgetEnvelopeByScope,
+	ensureWorkCostAlertEnvelope,
 	listWorkBudgetEnvelopes,
 	markCreditBudgetAlerted,
 	updateWorkBudgetEnvelope,
@@ -54,6 +58,7 @@ import {
 } from "./resources";
 import { readWorkWaitPage } from "./wait";
 import { getScopedWorkItem } from "./factory-state";
+import { summarizeWorkCostVariance } from "./attempt-outcomes";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";
@@ -608,5 +613,127 @@ for (const store of ["d1", "postgres"] as const)
 				leaseTtlMs: 600_000,
 			});
 			expect(beat.expiresAt).toBe("2026-11-25T12:40:00.000Z");
+		});
+
+		it("tracks priced failures through an alert envelope and admits a retry above the limit", async () => {
+			const scope = { orgId: "orchard", workItemId: "cost-work" };
+			const NOW = "2026-10-01T12:00:00.000Z";
+			await db.insert(coreTable(db, workItems)).values({
+				id: scope.workItemId,
+				orgId: scope.orgId,
+				title: "Metered work",
+				workKind: "coding",
+				disposition: "accepted",
+				admissionSpecRevision: "test-revision",
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: expires,
+				createdAt: NOW,
+			});
+			await ensureWorkCostAlertEnvelope(db, {
+				...scope,
+				expectedCostUsd: 2,
+				now: NOW,
+			});
+			for (const [index, actual] of [5_000_000, null].entries()) {
+				const now = `2026-10-01T1${index + 2}:00:00.000Z`;
+				const admission = await prepareWorkAdmission(db, {
+					...scope,
+					id: `cost-admission-${index}`,
+					expectedWorkItemVersion: 1,
+					expectedAdmissionSpecRevision: "test-revision",
+					executorType: executor.type,
+					executorId: executor.id,
+					leaseTtlMs: 300_000,
+					now,
+				});
+				const { attempt } = await startWorkItemAttempt(db, {
+					...scope,
+					admission,
+					admissionId: admission.id,
+					executor,
+					startedAt: now,
+					expiresAt: admission.expiresAt,
+					metadata: { expectedCostUsd: 2, expectedCostSource: "measured" },
+				});
+				const result = await settleWorkItemAttempt(db, {
+					...scope,
+					attemptId: attempt.id,
+					executor,
+					outcome: "failed",
+					settledAt: `2026-10-01T1${index + 2}:01:00.000Z`,
+					metadata: {
+						runnerCostMicros: actual,
+						runnerMetrics: {
+							harness: "codex",
+							modelId: "m",
+							costBasis: actual === null ? "unknown" : "metered_rate",
+							estimatedCostUsd: 1,
+						},
+					},
+				});
+				expect(result.attempt.metadata.costVariance).toBe(
+					actual === null ? null : 2.5,
+				);
+			}
+			const { data } = await listWorkBudgetEnvelopes(db, {
+				orgId: scope.orgId,
+				scopeType: "work_item",
+				scopeId: scope.workItemId,
+				at: "2026-10-02T00:00:00.000Z",
+			});
+			expect(data).toMatchObject([
+				{
+					mode: "alert",
+					reservationMicros: 2_000_000,
+					limitMicros: 4_000_000,
+					actualCostMicros: 5_000_000,
+				},
+			]);
+			const reservations = coreTable(db, workBudgetReservations);
+			expect(
+				await db
+					.select({
+						cost: reservations.consumedMicros,
+						state: reservations.state,
+					})
+					.from(reservations)
+					.where(eq(reservations.envelopeId, data[0]!.id))
+					.orderBy(reservations.reservedAt),
+			).toEqual([
+				{ cost: 5_000_000, state: "consumed" },
+				{ cost: null, state: "released" },
+			]);
+			const comments = coreTable(db, workItemComments);
+			expect(
+				await db
+					.select({ body: comments.body })
+					.from(comments)
+					.where(eq(comments.workItemId, scope.workItemId)),
+			).toEqual([
+				{ body: expect.stringContaining("Work cost exceeded its alert limit") },
+			]);
+			const report = await summarizeWorkCostVariance(db, {
+				orgId: scope.orgId,
+				since: NOW,
+				until: "2026-10-08T12:00:00.000Z",
+			});
+			expect(report.byAgentAndModel).toEqual([
+				{
+					workKind: "coding",
+					agent: "codex",
+					model: "m",
+					attempts: 2,
+					unpricedAttempts: 1,
+					actualCostMicros: 5_000_000,
+					expectedCostMicros: 4_000_000,
+					variance: 2.5,
+				},
+			]);
+			expect(report.worstWorkItems).toMatchObject([
+				{ workItemId: "cost-work", overAlertMicros: 1_000_000 },
+			]);
+			expect(report.unpricedAttempts).toMatchObject([
+				{ workItemId: "cost-work", model: "m" },
+			]);
 		});
 	});

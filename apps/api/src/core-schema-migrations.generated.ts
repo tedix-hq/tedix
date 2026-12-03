@@ -69,4 +69,6 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261202232950_call_cost_retention_seek",
 	"20261203023609_allow_closed_epic_updates",
 	"20261203170110_capability_slug_matching",
+	"20261203172007_work_cost_alerts",
+	"20261203172221_automatic_work_cost_envelope",
 ];

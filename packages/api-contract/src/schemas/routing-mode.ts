@@ -173,6 +173,7 @@ export const ScoredRoutingChoiceSchema = z.object({
 	weightedAttempts: z.number().nonnegative(),
 	expectedSuccess: z.number().min(0).max(1),
 	expectedCostUsd: z.number().nonnegative().nullable(),
+	costSource: z.enum(["measured", "similar", "none"]).optional(),
 	score: z.number(),
 	measured: z.boolean(),
 	source: z.enum(["similar", "kind", "none"]),

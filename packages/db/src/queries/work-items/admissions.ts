@@ -222,6 +222,7 @@ function buildApplicableEnvelopesStatement(
 			version: workBudgetEnvelopes.version,
 			scopeType: workBudgetEnvelopes.scopeType,
 			scopeId: workBudgetEnvelopes.scopeId,
+			mode: workBudgetEnvelopes.mode,
 			limitMicros: workBudgetEnvelopes.limitMicros,
 			reservationMicros: workBudgetEnvelopes.reservationMicros,
 			committed:
@@ -952,7 +953,8 @@ async function evaluate(
 			return reject("Configured lane executor lacks a required capability");
 	}
 	const blockedBudget = envelopes.find(
-		(x) => x.committed + x.reservationMicros > x.limitMicros,
+		(x) =>
+			x.mode === "stop" && x.committed + x.reservationMicros > x.limitMicros,
 	);
 	if (blockedBudget)
 		return {
@@ -1456,6 +1458,7 @@ export async function getWorkAdmissionSpecifications(
 					eq(workBudgetEnvelopes.orgId, workItems.orgId),
 					eq(workBudgetEnvelopes.scopeType, "work_item"),
 					eq(workBudgetEnvelopes.scopeId, workItems.id),
+					eq(workBudgetEnvelopes.automatic, false),
 				),
 			)
 			.where(and(eq(workItems.orgId, p.orgId), anyIds(db, workItems.id, ids)))
@@ -1517,6 +1520,7 @@ export async function getWorkAdmissionSpecification(
 					eq(workBudgetEnvelopes.orgId, p.orgId),
 					eq(workBudgetEnvelopes.scopeType, "work_item"),
 					eq(workBudgetEnvelopes.scopeId, p.workItemId),
+					eq(workBudgetEnvelopes.automatic, false),
 				),
 			)
 			.limit(1),
@@ -1656,6 +1660,9 @@ export async function replaceWorkAdmissionSpecification(
 						limitMicros: p.specification.budget.limitMicros,
 						reservationMicros: p.specification.budget.reservationMicros,
 						enabled: true,
+						mode:
+							existingBudget.currency === "USD" ? "alert" : existingBudget.mode,
+						automatic: false,
 						updatedAt: p.now,
 						version: sql`${workBudgetEnvelopes.version}+1`,
 					})
@@ -1682,6 +1689,7 @@ export async function replaceWorkAdmissionSpecification(
 									"reservation_micros",
 								),
 							currency: sql<"USD">`'USD'`.as("currency"),
+							mode: sql<"alert">`'alert'`.as("mode"),
 							enabled: booleanValue(db, true).as("enabled"),
 							createdAt: sql<string>`${p.now}`.as("created_at"),
 							updatedAt: sql<null>`NULL`.as("updated_at"),
@@ -1705,6 +1713,7 @@ export async function replaceWorkAdmissionSpecification(
 			.delete(workBudgetEnvelopes)
 			.where(
 				and(
+					eq(workBudgetEnvelopes.automatic, false),
 					eq(workBudgetEnvelopes.orgId, p.orgId),
 					eq(workBudgetEnvelopes.scopeType, "work_item"),
 					eq(workBudgetEnvelopes.scopeId, p.workItemId),

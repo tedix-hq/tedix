@@ -655,6 +655,8 @@ export const organizationRunnerPolicySchema = z.strictObject({
 		),
 	/** When true, enrolled runners on connected machines share `any-local` tasks selected by routing. */
 	coordinated: z.boolean().optional(),
+	/** Work cost alert limit as a multiple of the first estimate. Defaults to 2. */
+	workCostAlertHeadroom: z.number().min(1).max(100).optional(),
 	/** Organization supervision rules skill ID or slug loaded by runners unless overridden locally. */
 	rules: z.string().trim().min(1).max(120).optional(),
 	/** Non-secret OpenCode provider catalog and vault secret references synced onto connected machines. */

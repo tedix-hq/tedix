@@ -898,6 +898,10 @@ export const workBudgetEnvelopes = sqliteTable(
 		mode: text("mode", { enum: WORK_BUDGET_MODE_VALUES })
 			.notNull()
 			.default("stop"),
+		/** Created by Work cost accounting instead of the admission specification. */
+		automatic: integer("automatic", { mode: "boolean" })
+			.notNull()
+			.default(false),
 		/** Highest alert percent already announced for the current limit; 0 after a limit change. */
 		alertedPercent: integer("alerted_percent").notNull().default(0),
 		enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),

@@ -12745,6 +12745,7 @@ export const workBudgetEnvelopes = pgTable(
 		}).notNull(),
 		currency: text("currency").notNull().default("USD"),
 		mode: text("mode").notNull().default("stop"),
+		automatic: boolean("automatic").notNull().default(false),
 		alertedPercent: bigint("alerted_percent", { mode: "number" })
 			.notNull()
 			.default(0),

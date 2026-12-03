@@ -5,6 +5,7 @@ import {
 	previewWorkAdmission,
 } from "@tedix/db/queries/work-items/admissions";
 import { getWorkAdmissionSpecification } from "@tedix/db/queries/work-items/admissions";
+import { ensureWorkCostAlertEnvelope } from "@tedix/db/queries/work-items/budgets";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import {
@@ -123,10 +124,16 @@ export async function previewWorkAttempt(
 /** Prepare one atomic start from the current Work and credential-derived executor. */
 export async function admitWorkAttempt(
 	db: BaseContext["db"],
-	params: AttemptAdmissionParams,
+	params: AttemptAdmissionParams & { expectedCostUsd?: number | null },
 ) {
 	await assertWorkAttemptPolicy(db, params);
 	try {
+		await ensureWorkCostAlertEnvelope(db, {
+			orgId: params.workItem.orgId,
+			workItemId: params.workItem.id,
+			expectedCostUsd: params.expectedCostUsd ?? null,
+			now: params.now,
+		});
 		return await prepareWorkAdmission(db, {
 			id: crypto.randomUUID(),
 			orgId: params.workItem.orgId,

@@ -1,0 +1,1 @@
+ALTER TABLE "work_budget_envelopes" ADD COLUMN "automatic" boolean DEFAULT false NOT NULL;

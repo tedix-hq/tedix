@@ -3,6 +3,8 @@ import {
 	createCommitResolver,
 } from "@tedix/db/queries/git-commit-aliases";
 import { CREDIT_BUDGET_CURRENCY } from "@tedix/db/schema/work-factory";
+import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/attempt-outcomes";
+import { ScoredRoutingChoiceSchema } from "@tedix/api-contract/schemas/routing-mode";
 import { walletRpc } from "../../../lib/wallet-rpc";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { grantLaneAttempt } from "@tedix/db/queries/work-items/lane-attempt-grants";
@@ -1040,6 +1042,54 @@ function executorReadiness(
 	};
 }
 
+function runnerCostForecast(metadata: Record<string, unknown> | undefined) {
+	const routing = metadata?.routing;
+	if (!routing || typeof routing !== "object" || !("clef" in routing)) return;
+	const clef = routing.clef;
+	if (!clef || typeof clef !== "object" || !("scoring" in clef)) return;
+	const scoring = clef.scoring;
+	if (
+		!scoring ||
+		typeof scoring !== "object" ||
+		!("choices" in scoring) ||
+		!Array.isArray(scoring.choices) ||
+		!("executor" in routing)
+	)
+		return;
+	const model = "model" in routing ? routing.model : null;
+	const effort = "effort" in routing ? routing.effort : null;
+	for (const entry of scoring.choices.slice(0, 64)) {
+		const choice = ScoredRoutingChoiceSchema.safeParse(entry);
+		if (!choice.success) continue;
+		const scored = choice.data;
+		if (
+			scored.tool !== routing.executor ||
+			(scored.model !== model &&
+				!(
+					typeof model === "string" && scored.model === model.split("/").at(-1)
+				) &&
+				!(scored.model?.split("/").at(-1) === model)) ||
+			scored.effort !== effort
+		)
+			continue;
+		if (
+			scored.expectedCostUsd === null ||
+			scored.expectedCostUsd > Number.MAX_SAFE_INTEGER / 100_000_000
+		)
+			return;
+		return {
+			expectedCostUsd: scored.expectedCostUsd,
+			expectedCostSource:
+				scored.costSource ??
+				(scored.source === "similar"
+					? "similar"
+					: scored.source === "kind"
+						? "measured"
+						: "none"),
+		};
+	}
+}
+
 export const startAttemptProcedure = factoryOs.startAttempt.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
@@ -1091,12 +1141,33 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 			}
 		}
 		try {
+			const routedForecast = external
+				? runnerCostForecast(input.metadata)
+				: undefined;
+			const measured =
+				!routedForecast && external?.modelId
+					? await estimateObservedWorkCost(context.db, {
+							orgId: workItem.orgId,
+							workKind: workItem.workKind,
+							tool: external.harness,
+							model: external.modelId,
+							since: new Date(
+								Date.parse(startedAt) - 30 * 86_400_000,
+							).toISOString(),
+						})
+					: null;
+			const forecast =
+				routedForecast ??
+				(measured !== null && measured <= Number.MAX_SAFE_INTEGER / 100_000_000
+					? { expectedCostUsd: measured, expectedCostSource: "measured" }
+					: { expectedCostUsd: null, expectedCostSource: "none" });
 			const admission =
 				executor.type === "external_agent"
 					? await admitWorkAttempt(context.db, {
 							workItem,
 							executor,
 							externalSessionKey: external!.externalSessionKey,
+							expectedCostUsd: forecast.expectedCostUsd,
 							leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 							now: startedAt,
 						})
@@ -1118,7 +1189,12 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 				runId: input.runId,
 				expiresAt: admission.expiresAt,
 				metadata: external
-					? toJsonRecord(stampExternalAgentMetadata(external, input.metadata))
+					? toJsonRecord(
+							stampExternalAgentMetadata(external, {
+								...input.metadata,
+								...forecast,
+							}),
+						)
 					: input.metadata
 						? toJsonRecord(input.metadata)
 						: undefined,
@@ -1296,11 +1372,6 @@ export const putBudgetEnvelopeProcedure = factoryOs.putBudgetEnvelope.handler(
 				ErrorCodes.BAD_REQUEST,
 				"An objective budget is a credit budget: set currency to credits",
 			);
-		if (input.mode === "alert" && input.currency === "USD")
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"Only a credit budget can be alert-only",
-			);
 		const now = new Date().toISOString();
 		try {
 			const current = await getWorkBudgetEnvelopeByScope(context.db, {
@@ -1321,11 +1392,6 @@ export const putBudgetEnvelopeProcedure = factoryOs.putBudgetEnvelope.handler(
 						ErrorCodes.CONFLICT,
 						"A budget envelope keeps its currency; disable it and create a new one",
 					);
-				if (input.mode && current.currency !== CREDIT_BUDGET_CURRENCY)
-					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"Only a credit budget can be alert-only",
-					);
 				return budgetEnvelopeOutput(
 					await updateWorkBudgetEnvelope(context.db, {
 						orgId,
@@ -1333,7 +1399,10 @@ export const putBudgetEnvelopeProcedure = factoryOs.putBudgetEnvelope.handler(
 						expectedVersion: input.expectedVersion,
 						limitMicros: input.limitMicros,
 						reservationMicros: input.reservationMicros,
-						mode: input.mode,
+						mode:
+							input.scopeType === "work_item" && current.currency === "USD"
+								? "alert"
+								: input.mode,
 						enabled: input.enabled,
 						now,
 					}),
@@ -1360,7 +1429,10 @@ export const putBudgetEnvelopeProcedure = factoryOs.putBudgetEnvelope.handler(
 					reservationMicros:
 						input.currency === "credits" ? 0 : input.reservationMicros,
 					currency: input.currency ?? "USD",
-					mode: input.mode,
+					mode:
+						input.scopeType === "work_item" && input.currency !== "credits"
+							? "alert"
+							: input.mode,
 					now,
 				}),
 			);
@@ -1447,8 +1519,25 @@ export const listBudgetEnvelopesProcedure =
 					row.currency === CREDIT_BUDGET_CURRENCY
 						? (walletSpend[row.id] ?? 0)
 						: row.committedMicros;
+				const expectedMicros =
+					row.reservationMicros > 0 ? row.reservationMicros : null;
+				const actualMicros = row.actualCostMicros;
 				return WorkBudgetEnvelopeProjectionSchema.parse({
 					envelope: budgetEnvelopeOutput(row),
+					...(row.scopeType === "work_item" &&
+					row.mode === "alert" &&
+					row.currency === "USD"
+						? {
+								workCost: {
+									expectedMicros,
+									actualMicros,
+									variance:
+										expectedMicros !== null && actualMicros !== null
+											? actualMicros / expectedMicros
+											: null,
+								},
+							}
+						: {}),
 					committedMicros,
 					availableMicros: Math.max(0, row.limitMicros - committedMicros),
 				});

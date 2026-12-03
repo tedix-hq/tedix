@@ -48,9 +48,12 @@ import {
 	type WorkItemKind,
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
 	workAttempts as d1WorkAttempts,
+	workEvents as d1WorkEvents,
+	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import {
+	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
 	workBudgetReservations as d1WorkBudgetReservations,
 	workInteractions as d1WorkInteractions,
 } from "../../schema/work-factory";
@@ -86,6 +89,7 @@ export function buildAttemptOutcomeInsert(
 	const attempts = coreTable(db, d1WorkAttempts);
 	const items = coreTable(db, d1WorkItems);
 	const budgets = coreTable(db, d1WorkBudgetReservations);
+	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
 	const committed =
 		params.costMicros === undefined || params.costMicros === null
 			? sql`NULL`
@@ -99,6 +103,10 @@ export function buildAttemptOutcomeInsert(
 		'cacheWriteTokens', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "cacheWriteTokens"], "number")},
 		'tools', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "tools"], "json")},
 		'subscription', ${jsonRead(db, attempts.metadata, ["runnerMetrics", "subscription"], "json")},
+		'expectedCostUsd', ${jsonRead(db, attempts.metadata, ["expectedCostUsd"], "number")},
+		'expectedCostSource', ${jsonRead(db, attempts.metadata, ["expectedCostSource"])},
+		'actualCostMicros', ${jsonRead(db, attempts.metadata, ["actualCostMicros"], "number")},
+		'costVariance', ${jsonRead(db, attempts.metadata, ["costVariance"], "number")},
 		'workLabels', ${jsonRead(db, attempts.metadata, ["workLabels"], "json")}`;
 	return db
 		.insert(outcomes)
@@ -157,7 +165,7 @@ export function buildAttemptOutcomeInsert(
 					),
 					costMicros: sql<
 						number | null
-					>`COALESCE(${committed}, (SELECT SUM(committed_budget.consumed_micros) FROM ${budgets} AS committed_budget WHERE committed_budget.org_id=${attempts.orgId} AND committed_budget.work_item_id=${attempts.workItemId} AND committed_budget.admission_id=${attempts.admissionId}))`.as(
+					>`COALESCE(${committed}, (SELECT SUM(committed_budget.consumed_micros) FROM ${budgets} AS committed_budget JOIN ${envelopes} e ON e.org_id=committed_budget.org_id AND e.id=committed_budget.envelope_id AND e.mode='stop' WHERE committed_budget.org_id=${attempts.orgId} AND committed_budget.work_item_id=${attempts.workItemId} AND committed_budget.admission_id=${attempts.admissionId}))`.as(
 						"wao_cost_micros",
 					),
 					estimatedCostUsd: sql<
@@ -201,6 +209,243 @@ export function buildAttemptOutcomeInsert(
 				),
 		)
 		.onConflictDoNothing();
+}
+
+/** Post once when this settlement takes cumulative Work spend over the limit. */
+export function buildWorkCostAlertComment(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workItemId: string;
+		attemptId: string;
+		settleEventId: string;
+		actualCostMicros: number;
+		settledAt: string;
+	},
+) {
+	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
+	const reservations = coreTable(db, d1WorkBudgetReservations);
+	const events = coreTable(db, d1WorkEvents);
+	const comments = coreTable(db, d1WorkItemComments);
+	const total = sql`(SELECT SUM(r.consumed_micros) FROM ${reservations} r
+		WHERE r.org_id=${p.orgId} AND r.envelope_id="work_budget_envelopes"."id"
+		AND r.work_item_id=${p.workItemId} AND r.state='consumed')`;
+	return db.insert(comments).select(
+		db
+			.select({
+				id: sql<string>`${crypto.randomUUID()}`.as("comment_id"),
+				orgId: envelopes.orgId,
+				workItemId: envelopes.scopeId,
+				authorType: sql<"system">`'system'`.as("author_type"),
+				body: sql<string>`'Work cost exceeded its alert limit. Settled spend is $'
+			|| ROUND(1.0 * ${total} / 1000000, 6)
+			|| ' against a limit of $' || ROUND(1.0 * ${envelopes.limitMicros} / 1000000, 6)
+			|| ' USD.'`.as("body"),
+				createdAt: sql<string>`${p.settledAt}`.as("created_at"),
+			})
+			.from(envelopes)
+			.where(
+				and(
+					eq(envelopes.orgId, p.orgId),
+					eq(envelopes.scopeType, "work_item"),
+					eq(envelopes.scopeId, p.workItemId),
+					eq(envelopes.currency, "USD"),
+					eq(envelopes.mode, "alert"),
+					eq(envelopes.enabled, true),
+					sql`${envelopes.limitMicros} > 0`,
+					sql`${total} > ${envelopes.limitMicros} AND ${total} - ${p.actualCostMicros} <= ${envelopes.limitMicros}`,
+					sql`EXISTS (SELECT 1 FROM ${events} e WHERE e.id=${p.settleEventId}
+			AND e.org_id=${p.orgId} AND e.work_item_id=${p.workItemId}
+			AND e.attempt_id=${p.attemptId})`,
+				),
+			),
+	);
+}
+
+function observedCostMicros(
+	db: DbQueryClient,
+	outcomes: typeof d1WorkAttemptOutcomes,
+) {
+	const costBasis = jsonRead(db, outcomes.metadata, ["costBasis"]);
+	const actual = jsonRead(
+		db,
+		outcomes.metadata,
+		["actualCostMicros"],
+		"number",
+	);
+	return sql`CASE WHEN ${costBasis} IN ('metered_rate', 'subscription_share')
+		THEN COALESCE(${actual}, ${outcomes.costMicros}, ROUND(${outcomes.estimatedCostUsd} * 1000000)) END`;
+}
+
+export async function estimateObservedWorkCost(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workKind: WorkItemKind;
+		tool: string;
+		model: string;
+		since: string;
+	},
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const [row] = await db
+		.select({
+			expectedCostUsd: sql<
+				number | null
+			>`AVG(${observedCostMicros(db, outcomes)}) / 1000000.0`
+				.mapWith(Number)
+				.as("expected_cost_usd"),
+		})
+		.from(outcomes)
+		.where(
+			and(
+				eq(outcomes.orgId, p.orgId),
+				eq(outcomes.workKind, p.workKind),
+				eq(outcomes.tool, p.tool),
+				eq(outcomes.model, p.model),
+				gte(outcomes.finishedAt, p.since),
+			),
+		);
+	return row?.expectedCostUsd ?? null;
+}
+
+export async function summarizeWorkCostVariance(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		projectId?: string;
+		workKind?: WorkItemKind;
+		since: string;
+		until: string;
+		limit?: number;
+	},
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
+	const actual = observedCostMicros(db, outcomes);
+	const expected = jsonRead(
+		db,
+		outcomes.metadata,
+		["expectedCostUsd"],
+		"number",
+	);
+	const cohort = db.$with("cost_variance_attempts").as(
+		db
+			.select({
+				workItemId: outcomes.workItemId,
+				attemptId: outcomes.attemptId,
+				workKind: outcomes.workKind,
+				tool: outcomes.tool,
+				model: outcomes.model,
+				finishedAt: outcomes.finishedAt,
+				actual: sql<number | null>`${actual}`.as("actual_micros"),
+				expected: sql<number | null>`ROUND(${expected} * 1000000)`.as(
+					"expected_micros",
+				),
+			})
+			.from(outcomes)
+			.where(
+				and(
+					eq(outcomes.orgId, p.orgId),
+					gte(outcomes.finishedAt, p.since),
+					lte(outcomes.finishedAt, p.until),
+					p.projectId ? eq(outcomes.projectId, p.projectId) : undefined,
+					p.workKind ? eq(outcomes.workKind, p.workKind) : undefined,
+				),
+			),
+	);
+	const paired = sql`${cohort.actual} IS NOT NULL AND ${cohort.expected} > 0`;
+	const totalActual = sql`SUM(${cohort.actual})`;
+	const totals = {
+		attempts: sql<number>`COUNT(*)`.mapWith(Number).as("cost_attempts"),
+		unpricedAttempts: sql<number>`COUNT(*) - COUNT(${cohort.actual})`
+			.mapWith(Number)
+			.as("cost_unpriced"),
+		actualCostMicros: sql<number | null>`${totalActual}`
+			.mapWith(Number)
+			.as("cost_actual"),
+		expectedCostMicros: sql<number | null>`SUM(${cohort.expected})`
+			.mapWith(Number)
+			.as("cost_expected"),
+		variance: sql<
+			number | null
+		>`1.0 * SUM(CASE WHEN ${paired} THEN ${cohort.actual} END)
+			/ NULLIF(SUM(CASE WHEN ${paired} THEN ${cohort.expected} END), 0)`
+			.mapWith(Number)
+			.as("cost_variance"),
+	};
+	const [byAgentAndModel, worstWorkItems, unpricedAttempts] = await db.batch([
+		db
+			.with(cohort)
+			.select({
+				workKind: cohort.workKind,
+				agent: cohort.tool,
+				model: cohort.model,
+				...totals,
+			})
+			.from(cohort)
+			.groupBy(cohort.workKind, cohort.tool, cohort.model)
+			.orderBy(
+				desc(totals.attempts),
+				cohort.workKind,
+				cohort.tool,
+				cohort.model,
+			)
+			.limit(p.limit ?? 500),
+		db
+			.with(cohort)
+			.select({
+				workItemId: cohort.workItemId,
+				...totals,
+				alertLimitMicros: sql<number>`${envelopes.limitMicros}`
+					.mapWith(Number)
+					.as("cost_alert_limit"),
+				overAlertMicros: sql<number>`${totalActual} - ${envelopes.limitMicros}`
+					.mapWith(Number)
+					.as("cost_over_limit"),
+			})
+			.from(cohort)
+			.innerJoin(
+				envelopes,
+				and(
+					eq(envelopes.orgId, p.orgId),
+					eq(envelopes.scopeType, "work_item"),
+					eq(envelopes.scopeId, cohort.workItemId),
+					eq(envelopes.currency, "USD"),
+					eq(envelopes.mode, "alert"),
+					eq(envelopes.enabled, true),
+					sql`${envelopes.limitMicros} > 0`,
+				),
+			)
+			.groupBy(cohort.workItemId, envelopes.limitMicros)
+			.having(sql`${totalActual} > ${envelopes.limitMicros}`)
+			.orderBy(
+				desc(sql`${totalActual} - ${envelopes.limitMicros}`),
+				cohort.workItemId,
+			)
+			.limit(10),
+		db
+			.with(cohort)
+			.select({
+				workItemId: cohort.workItemId,
+				attemptId: cohort.attemptId,
+				workKind: cohort.workKind,
+				agent: cohort.tool,
+				model: cohort.model,
+			})
+			.from(cohort)
+			.where(isNull(cohort.actual))
+			.orderBy(desc(cohort.finishedAt), cohort.attemptId)
+			.limit(51),
+	]);
+	return {
+		since: p.since,
+		until: p.until,
+		byAgentAndModel,
+		worstWorkItems,
+		unpricedAttempts: unpricedAttempts.slice(0, 50),
+		unpricedAttemptsTruncated: unpricedAttempts.length > 50,
+	};
 }
 
 /**
@@ -321,6 +566,7 @@ export async function summarizeWorkAttemptOutcomes(
 		olderWeight?: number;
 		limit?: number;
 		includeReportMetrics?: boolean;
+		actualCostsOnly?: boolean;
 	},
 ): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
@@ -328,7 +574,9 @@ export async function summarizeWorkAttemptOutcomes(
 	const attempts = coreTable(db, d1WorkAttempts);
 	const interactions = coreTable(db, d1WorkInteractions);
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
-	const reportedCostMicros = sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
+	const reportedCostMicros = params.actualCostsOnly
+		? observedCostMicros(db, outcomes)
+		: sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
 	const headroom = jsonRead(
 		db,
 		outcomes.metadata,

@@ -513,6 +513,7 @@ export async function listReadyWork(
 				and(
 					eq(workBudgetEnvelopes.orgId, p.orgId),
 					eq(workBudgetEnvelopes.enabled, true),
+					eq(workBudgetEnvelopes.mode, "stop"),
 					// Credit budgets are enforced by the organization wallet as credits are spent.
 					ne(workBudgetEnvelopes.currency, CREDIT_BUDGET_CURRENCY),
 				),

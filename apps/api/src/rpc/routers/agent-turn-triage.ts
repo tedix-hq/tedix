@@ -705,6 +705,7 @@ async function decideTool(
 		until,
 		recentSince,
 		olderWeight: OLDER_OUTCOME_WEIGHT,
+		actualCostsOnly: true,
 		limit: 200,
 	};
 	const workKind = input.workKind as WorkItemKind | undefined;

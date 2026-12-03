@@ -289,6 +289,12 @@ export function scoreRoutingChoices(input: {
 			weightedAttempts: Math.round(n * 100) / 100,
 			expectedSuccess: Math.round(expectedSuccess * 1000) / 1000,
 			expectedCostUsd,
+			costSource:
+				row && row.pricedAttempts > 0
+					? source === "similar"
+						? ("similar" as const)
+						: ("measured" as const)
+					: ("none" as const),
 			measured: source !== "none",
 			source,
 			eligible,

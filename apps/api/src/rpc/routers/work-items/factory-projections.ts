@@ -9,7 +9,10 @@ import {
 	listOrgWorkAttempts,
 	listOrgWorkRecovery,
 } from "@tedix/db/queries/work-items/projections";
-import { summarizeWorkAttemptOutcomes } from "@tedix/db/queries/work-items/attempt-outcomes";
+import {
+	summarizeWorkAttemptOutcomes,
+	summarizeWorkCostVariance,
+} from "@tedix/db/queries/work-items/attempt-outcomes";
 import { summarizeWorkVerificationOutcomes } from "@tedix/db/queries/work-items/verification-outcomes";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness";
 import { requireOrgId } from "../../org-scope";
@@ -114,17 +117,32 @@ export const listAttemptProjectionProcedure =
 
 export const getAttemptOutcomeSummaryProcedure =
 	projectionOs.getAttemptOutcomeSummary.handler(async ({ input, context }) => {
-		const summary = await summarizeWorkAttemptOutcomes(context.db, {
+		const filters = {
 			orgId: requireOrgId(context),
 			projectId: input.projectId,
 			workKind: input.workKind,
-			since: input.since,
-			until: input.until,
 			limit: input.limit,
-			includeReportMetrics: true,
-		});
+		};
+		const until = input.until ?? new Date().toISOString();
+		const since =
+			input.since ??
+			(input.includeCostVariance
+				? new Date(Date.parse(until) - 7 * 86_400_000).toISOString()
+				: undefined);
+		const [summary, costVariance] = await Promise.all([
+			summarizeWorkAttemptOutcomes(context.db, {
+				...filters,
+				since,
+				until: input.includeCostVariance ? until : input.until,
+				includeReportMetrics: true,
+			}),
+			input.includeCostVariance && since
+				? summarizeWorkCostVariance(context.db, { ...filters, since, until })
+				: undefined,
+		]);
 		return {
 			...summary,
+			costVariance,
 			rows: summary.rows.map(
 				({ costMicros, costPerSuccessMicros, ...row }) => ({
 					...row,

@@ -759,7 +759,7 @@ async function loadReadinessCapacities(
 				)`}`.as("has_resource_requirement"),
 				hasBudgetEnvelope: sql<boolean>`${sql`EXISTS (
 					SELECT 1 FROM ${workBudgetEnvelopes} e
-					WHERE e.org_id=${params.orgId} AND ${enabledPredicate} AND e.currency<>${CREDIT_BUDGET_CURRENCY}
+					WHERE e.org_id=${params.orgId} AND ${enabledPredicate} AND e.mode='stop' AND e.currency<>${CREDIT_BUDGET_CURRENCY}
 						AND (
 							(e.scope_type='organization' AND e.scope_id=${params.orgId})
 							OR (e.scope_type='work_item' AND e.scope_id=${workItems.id})
@@ -1039,6 +1039,8 @@ export async function listWorkItemReadinessProjection(
 							SELECT 1 FROM ${workBudgetEnvelopes} envelope
 							WHERE envelope.org_id=${params.orgId}
 								AND ${enabledPredicate}
+								AND envelope.mode='stop'
+								AND envelope.currency<>${CREDIT_BUDGET_CURRENCY}
 								AND (
 									(envelope.scope_type='organization' AND envelope.scope_id=${params.orgId})
 									OR (envelope.scope_type='work_item' AND envelope.scope_id=${workItems.id})

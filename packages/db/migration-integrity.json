@@ -2276,6 +2276,14 @@
 		{
 			"name": "20261203170100_capability_slug_matching/migration.sql",
 			"sha256": "90c39b30d9e79292314c26707e2a1b30276d8d7775dc15d0463653d982196e82"
+		},
+		{
+			"name": "20261203171941_work_cost_alerts/migration.sql",
+			"sha256": "91062f206aabc81aa55e6a82c0c4a18836df5fa22db11a8e7b126bf04840159f"
+		},
+		{
+			"name": "20261203172220_automatic_work_cost_envelope/migration.sql",
+			"sha256": "263abbc4795a01f3c4efda799e0c3abc6f0f62a040082a3c44f7231aeeefb78a"
 		}
 	]
 }

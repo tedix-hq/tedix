@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "20f74dd7-994a-4852-a4d0-ad00d114b6d8",
+	"prevIds": ["b1b6092a-2bdd-4399-bdf0-5c1f3fc8add5"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_budget_envelopes",
+				"automatic"
+			],
+			"writes": [
+				"s|col|public.work_budget_envelopes.automatic",
+				"n|col|public.work_budget_envelopes.automatic",
+				"e|col|public.work_budget_envelopes.automatic"
+			],
+			"reads": ["n|tbl|public.work_budget_envelopes", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_budget_envelopes",
+				"name": "automatic",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "false",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

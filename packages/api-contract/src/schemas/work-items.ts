@@ -319,7 +319,7 @@ export const WorkBudgetEnvelopeSchema = z.object({
 	mode: z
 		.enum(["stop", "alert"])
 		.describe(
-			"Credit budgets only. stop: spend past the limit is refused and new Attempts wait until the limit is raised. alert: spend continues; owners are only told.",
+			"stop: enforce the limit. alert: continue spending and notify when the limit is exceeded.",
 		),
 	alertedPercent: z
 		.number()
@@ -365,6 +365,13 @@ export const WorkBudgetEnvelopeProjectionSchema = z.object({
 	envelope: WorkBudgetEnvelopeSchema,
 	committedMicros: z.number().int().nonnegative(),
 	availableMicros: z.number().int().nonnegative(),
+	workCost: z
+		.object({
+			expectedMicros: z.number().int().nonnegative().nullable(),
+			actualMicros: z.number().int().nonnegative().nullable(),
+			variance: z.number().nonnegative().nullable(),
+		})
+		.optional(),
 });
 
 export const WorkAttemptStatusSchema = z.enum([
@@ -3257,11 +3264,61 @@ export const GetAttemptOutcomeSummaryInputSchema = z
 		since: z.iso.datetime().optional(),
 		until: z.iso.datetime().optional(),
 		limit: z.number().int().min(1).max(1000).optional(),
+		includeCostVariance: z
+			.boolean()
+			.optional()
+			.describe(
+				"Include the preceding seven days of Work cost variance if no start is provided.",
+			),
 	})
 	.strict();
+
+const WorkCostVarianceDimensionsSchema = z.object({
+	workKind: WorkItemKindSchema,
+	agent: z.string().nullable(),
+	model: z.string().nullable(),
+});
+const WorkCostVarianceTotalsSchema = z.object({
+	attempts: z.number().int().nonnegative(),
+	unpricedAttempts: z.number().int().nonnegative(),
+	actualCostMicros: z.number().int().nonnegative().nullable(),
+	expectedCostMicros: z.number().int().nonnegative().nullable(),
+	variance: z
+		.number()
+		.nonnegative()
+		.nullable()
+		.describe(
+			"Ratio of actual to expected cost for Attempts that have both an actual cost and a positive estimate.",
+		),
+});
 export const GetAttemptOutcomeSummaryResultSchema = z.object({
 	observedAt: z.iso.datetime(),
 	rows: z.array(AttemptOutcomeSummaryRowSchema),
+	costVariance: z
+		.object({
+			since: z.iso.datetime(),
+			until: z.iso.datetime(),
+			byAgentAndModel: z.array(
+				WorkCostVarianceDimensionsSchema.extend(
+					WorkCostVarianceTotalsSchema.shape,
+				),
+			),
+			worstWorkItems: z.array(
+				WorkCostVarianceTotalsSchema.extend({
+					workItemId: z.uuid(),
+					alertLimitMicros: z.number().int().nonnegative(),
+					overAlertMicros: z.number().int().positive(),
+				}),
+			),
+			unpricedAttempts: z.array(
+				WorkCostVarianceDimensionsSchema.extend({
+					workItemId: z.uuid(),
+					attemptId: z.uuid(),
+				}),
+			),
+			unpricedAttemptsTruncated: z.boolean(),
+		})
+		.optional(),
 });
 
 export const SetWorkItemParentInputSchema = z.object({

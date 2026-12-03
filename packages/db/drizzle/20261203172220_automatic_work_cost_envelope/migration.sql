@@ -1,0 +1,1 @@
+ALTER TABLE `work_budget_envelopes` ADD `automatic` integer DEFAULT false NOT NULL;

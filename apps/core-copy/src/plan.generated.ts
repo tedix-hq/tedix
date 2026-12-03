@@ -3053,6 +3053,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"reservation_micros": "value",
 			"currency": "value",
 			"mode": "value",
+			"automatic": "boolean",
 			"alerted_percent": "value",
 			"enabled": "boolean",
 			"created_at": "value",
