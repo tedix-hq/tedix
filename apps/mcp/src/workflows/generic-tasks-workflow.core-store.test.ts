@@ -112,20 +112,20 @@ it.each(["postgres", "d1"] as const)(
 						});
 				});
 			}
-			// A repeated public handle across orgs: a legacy handle-only run
-			// cannot resolve a unique row and fails closed — no dispatch, no
-			// writes. A row-bound run dispatches and terminates only its row.
-			const sharedId = `generic-${crypto.randomUUID()}`;
+			// D1 permits duplicate handles. Postgres enforces uniqueness, so
+			// exercise a mismatched handle and row ID there instead.
+			const taskId = `generic-${crypto.randomUUID()}`;
 			const boundRowId = crypto.randomUUID();
-			for (const [rowId, orgId] of [
-				[boundRowId, "org-a"],
-				[crypto.randomUUID(), "org-b"],
+			const foreignRowId = crypto.randomUUID();
+			for (const [rowId, orgId, handle] of [
+				[boundRowId, "org-a", taskId],
+				[foreignRowId, "org-b", pg ? `generic-${crypto.randomUUID()}` : taskId],
 			] as const) {
 				await withCoreStore(env, async () => {
 					const db = coreDb(env);
 					await db.insert(coreTable(db, mcpTasks)).values({
 						id: rowId,
-						taskId: sharedId,
+						taskId: handle,
 						orgId,
 						appId: "app-example",
 						toolName: "example_read",
@@ -140,11 +140,14 @@ it.each(["postgres", "d1"] as const)(
 				});
 			}
 			await workflow.run(
-				{ payload: { taskId: sharedId } } as never,
+				{
+					payload: { taskId, taskRowId: pg ? foreignRowId : undefined },
+				} as never,
 				step as never,
 			);
+			expect(fetch).toHaveBeenCalledTimes(1);
 			await workflow.run(
-				{ payload: { taskId: sharedId, taskRowId: boundRowId } } as never,
+				{ payload: { taskId, taskRowId: boundRowId } } as never,
 				step as never,
 			);
 			await withCoreStore(env, async () => {

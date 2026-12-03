@@ -21,6 +21,14 @@ vi.mock("cloudflare:workers", () => ({
 	WorkflowEntrypoint: class {},
 }));
 
+vi.mock("../services/organization-storage-write", () => ({
+	organizationStorageWrite: (
+		_organizationId: string,
+		_source: string,
+		write: () => Promise<unknown>,
+	) => write(),
+}));
+
 import type { WorkflowStep } from "cloudflare:workers";
 import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 
