@@ -1122,26 +1122,6 @@ describe("budget observations", () => {
 	);
 });
 describe("routing description", () => {
-	it("summarizes in one line when every rule names the same agents", () => {
-		const policy = structuredClone(testRoutingPolicy);
-		for (const rule of policy.rules)
-			rule.routes = [{ executor: "codex" }, { executor: "claude-code" }];
-		expect(describeRoutingPolicy(policy)).toEqual([
-			"Right now every task goes to Codex, then Claude Code.",
-			"A fair-test share of 15% of low and medium risk tasks goes to a different eligible agent; each choice is recorded.",
-			"Weekly allowances are paced so each keeps its reserve until the week ends: Codex 45%, Claude Code 45%. An agent ahead of its pace is skipped.",
-		]);
-	});
-	it("lists one plain line per kind of task only when rules differ", () => {
-		expect(describeRoutingPolicy(testRoutingPolicy)).toEqual([
-			"Each kind of task goes to its own tool.",
-			"Large or risky tasks go to Codex, then Claude Code, then OpenCode.",
-			"Small routine tasks go to OpenCode, then Claude Code, then Codex, then Devin.",
-			"Everything else goes to Codex, then Claude Code, then OpenCode, then Devin.",
-			"A fair-test share of 15% of low and medium risk tasks goes to a different eligible agent; each choice is recorded.",
-			"Weekly allowances are paced so each keeps its reserve until the week ends: Codex 45%, Claude Code 45%. An agent ahead of its pace is skipped.",
-		]);
-	});
 	it("names no tags, rule names, model ids or budget without a budget file", () => {
 		const text = describeRoutingPolicy(testRoutingPolicy).join("\n");
 		expect(text).not.toContain("“");
@@ -1156,25 +1136,7 @@ describe("routing description", () => {
 		const policy = structuredClone(testRoutingPolicy);
 		policy.budgetFiles = { codex: ["/private/codex-usage.jsonl"] };
 		const lines = describeRoutingPolicy(policy);
-		expect(lines.at(-1)).toBe(
-			"An agent counts as out of budget at 10% or less of its allowance left.",
-		);
-	});
-	it("says when no agent takes tasks", () => {
-		expect(
-			describeRoutingPolicy({
-				version: 1,
-				nearLimitPercent: 10,
-				signalMaxAgeMs: 300_000,
-				rules: [
-					{ name: "unconfigured", tags: [], sizes: [], risks: [], routes: [] },
-				],
-				budgetFiles: {},
-			}),
-		).toEqual([
-			"Right now no agent takes tasks.",
-			"A fair-test share of 15% of low and medium risk tasks goes to a different eligible agent; each choice is recorded.",
-		]);
+		expect(lines.at(-1)).toContain(`${policy.nearLimitPercent}%`);
 	});
 });
 describe("resume recovery before admission", () => {

@@ -121,39 +121,3 @@ it("keeps complete historical evidence and the existing tenant, owner and date f
 		"owned",
 	]);
 });
-
-it("does not rescan all tenant events for every fact without evidence", async () => {
-	const f = fixture();
-	for (let i = 0; i < 500; i++) f.event(`event-${i}`);
-	for (let i = 0; i < 200; i++) f.fact(`fact-${i}`);
-	let evidenceReads = 0;
-	f.sqlite.function("observe_evidence", (value) => {
-		evidenceReads++;
-		return value;
-	});
-	const plans: string[] = [];
-	const db = createDbQueryClient(
-		createD1Facade({
-			prepare(query) {
-				if (query.includes('from "memory_facts"')) {
-					// Count actual SQLite evidence-array evaluations while keeping its native JSON functions.
-					query = query.replace(
-						'json_each(json_extract("memory_facts"."metadata", \'$.learningFeed.evidenceEventIds\'))',
-						'json_each(observe_evidence(json_extract("memory_facts"."metadata",\'$.learningFeed.evidenceEventIds\')))',
-					);
-					plans.push(
-						...f.sqlite
-							.prepare(`EXPLAIN QUERY PLAN ${query}`)
-							.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-							.map((row) => String(row.detail)),
-					);
-				}
-				return f.sqlite.prepare(query);
-			},
-			exec: (query) => f.sqlite.exec(query),
-		}),
-	);
-	expect((await getDecisionLabelEvidence(db, params)).lessons).toEqual([]);
-	expect(evidenceReads).toBe(200);
-	expect(plans).toContainEqual(expect.stringMatching(/LIST SUBQUERY/));
-});

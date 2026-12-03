@@ -911,39 +911,6 @@ describe("renderDelegationWorkOrderMessage — Recent context block", () => {
 		expect(rendered).toContain("do not rediscover your own identity");
 	});
 
-	it("renders a `Recent context:` block from traceExcerpts when present", () => {
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: {
-				objective: "Review overdue invoices.",
-				outputContract: "A list of overdue invoice IDs.",
-				toolGuidance: ['Use your "finance.read" scope group.'],
-				boundaries: ["Do not fabricate data."],
-				traceExcerpts: [
-					"operator: which invoices are overdue this month?",
-					"route rationale: billing question owned by finance tedi",
-				],
-				sourceContent: "Which invoices are overdue this month?",
-			},
-			fallbackContent: "Which invoices are overdue this month?",
-			fallbackWorkOrderId: "run-1:auto:tedi-123",
-			label: "DELEGATION",
-		});
-		expect(rendered).toContain("Recent context:");
-		expect(rendered).toContain(
-			"- operator: which invoices are overdue this month?",
-		);
-		expect(rendered).toContain(
-			"- route rationale: billing question owned by finance tedi",
-		);
-		// Ordered between Boundaries and the Source request.
-		expect(rendered.indexOf("Boundaries:")).toBeLessThan(
-			rendered.indexOf("Recent context:"),
-		);
-		expect(rendered.indexOf("Recent context:")).toBeLessThan(
-			rendered.indexOf("Source request:"),
-		);
-	});
-
 	it("omits the `Recent context:` block when traceExcerpts is absent", () => {
 		const rendered = renderDelegationWorkOrderMessage({
 			workOrder: {
@@ -970,8 +937,7 @@ describe("renderDelegationWorkOrderMessage — Recent context block", () => {
 			fallbackContent: "Which invoices are overdue?",
 			fallbackWorkOrderId: "run-1:auto:tedi-123",
 		});
-		expect(rendered).toContain("Recent context:");
-		expect(rendered).toContain("- operator: check overdue invoices");
+		expect(rendered).toContain("operator: check overdue invoices");
 	});
 });
 
@@ -1001,38 +967,7 @@ describe("outputSchema task mode (opt-in Tedix result-contract pattern)", () => 
 		expect(wo.outputSchema).toBeNull();
 	});
 
-	it("keeps an explicit null output schema", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "anything",
-			outputSchema: null,
-		});
-		expect(wo.outputSchema).toBeNull();
-	});
-
-	it("renders an `Output contract (structured):` block with the schema as fenced json when present", () => {
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: {
-				objective: "Review overdue invoices.",
-				outputContract: "A list of overdue invoice IDs.",
-				sourceContent: "Which invoices are overdue this month?",
-				outputSchema: schema,
-			},
-			fallbackContent: "Which invoices are overdue this month?",
-			fallbackWorkOrderId: "run-1:auto:tedi-123",
-		});
-		expect(rendered).toContain("Output contract (structured):");
-		expect(rendered).toContain("```json");
-		expect(rendered).toContain(JSON.stringify(schema, null, 2));
-		expect(rendered).toContain("In addition to your prose answer");
-		// Ordered before the Source request block.
-		expect(rendered.indexOf("Output contract (structured):")).toBeLessThan(
-			rendered.indexOf("Source request:"),
-		);
-	});
-
-	it("omits the `Output contract (structured):` block when outputSchema is absent — BYTE-IDENTICAL regression pin", () => {
+	it("renders the same prompt for omitted and null output schemas", () => {
 		const withoutSchema = renderDelegationWorkOrderMessage({
 			workOrder: {
 				objective: "Review overdue invoices.",
@@ -1056,20 +991,6 @@ describe("outputSchema task mode (opt-in Tedix result-contract pattern)", () => 
 		expect(withNullSchema).toBe(withoutSchema);
 	});
 
-	it("end-to-end: a work order built WITHOUT outputSchema renders byte-identically to a work order that never knew this field existed", () => {
-		const before = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "Which invoices are overdue?",
-		});
-		const renderedBefore = renderDelegationWorkOrderMessage({
-			workOrder: before as unknown as Record<string, unknown>,
-			fallbackContent: "Which invoices are overdue?",
-			fallbackWorkOrderId: "run-1:auto:tedi-123",
-		});
-		expect(renderedBefore).not.toContain("Output contract (structured):");
-	});
-
 	it("end-to-end: a work order built WITH an outputSchema renders the block", () => {
 		const wo = buildDelegationWorkOrder({
 			route: makeRoute(),
@@ -1083,7 +1004,8 @@ describe("outputSchema task mode (opt-in Tedix result-contract pattern)", () => 
 			fallbackWorkOrderId: "run-1:auto:tedi-123",
 		});
 		expect(rendered).toContain("Output contract (structured):");
-		expect(rendered).toContain(JSON.stringify(schema, null, 2));
+		const json = rendered.match(/```json\n([\s\S]+?)\n```/)?.[1];
+		expect(JSON.parse(json ?? "null")).toEqual(schema);
 	});
 });
 

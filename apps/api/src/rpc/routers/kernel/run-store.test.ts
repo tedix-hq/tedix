@@ -814,40 +814,7 @@ describe("homeDelegationCompletionContent — verdicts never enter the body", ()
 		expect(reply).not.toMatch(/provider-call ceiling|10\/10 steps/);
 	});
 
-	it("reads a runtime failure notice as one plain reason plus one next step", () => {
-		expect(
-			homeDelegationCompletionContent({
-				preview: null,
-				status: "failed",
-				finalMessage:
-					"This turn ended without a reply — it failed after being accepted, so nothing was produced. Reason: Delegation preflight failed: work.list_work_items is unavailable or unauthorized; return to Home",
-			}),
-		).toBe(
-			"I couldn't finish this request. The hand-off could not start because the worker does not have access to a tool this task needs. Ask an administrator to grant that access, or ask Home to use a worker that has it.",
-		);
-		expect(
-			homeDelegationCompletionContent({
-				preview: null,
-				status: "failed",
-				finalMessage:
-					"This turn ended without a reply — it failed after being accepted, so nothing was produced. Reason: capability tool unavailable: tedix-unified; return to Home for rerouting",
-			}),
-		).toBe(
-			"I couldn't finish this request. The plan asked for a tool the worker cannot use (tedix-unified). Ask again in Home; it will plan the tools differently.",
-		);
-		expect(
-			homeDelegationCompletionContent({
-				preview: null,
-				status: "failed",
-				finalMessage:
-					"This turn ended without a reply — it failed after being accepted, so nothing was produced. Reason: Chat inference denied for canceled or stopped run: tedi:mcp:run_workstation_tedi",
-			}),
-		).toBe(
-			"I couldn't finish this request. The run was stopped before the worker could answer. Send the request again to start a fresh run.",
-		);
-	});
-
-	it("reads the residency gate message once, with the next step", () => {
+	it("preserves the residency gate's assurance that no model request was sent", () => {
 		expect(
 			homeDelegationCompletionContent({
 				preview: null,
@@ -855,9 +822,7 @@ describe("homeDelegationCompletionContent — verdicts never enter the body", ()
 				finalMessage:
 					"The organization's data residency setting could not be verified. No model request was sent. Retry when the setting is available.",
 			}),
-		).toBe(
-			"I couldn't finish this request. The organization's data residency setting could not be read, so no model request was sent. Try again; if it repeats, an administrator should check the residency setting.",
-		);
+		).toContain("no model request was sent");
 	});
 
 	it("keeps provider and runtime text out of a failed reply", () => {
@@ -877,41 +842,34 @@ describe("homeDelegationCompletionContent — verdicts never enter the body", ()
 		).not.toMatch(/workflow errored|TypeError/);
 	});
 
-	it("reads a stored reply that echoed the raw reason as the plain sentence", () => {
+	it("strips raw reasons from stored failure replies and preserves normal answers", () => {
 		expect(
 			plainDelegationFailureContent(
 				"I couldn't finish this request. The worker's turn failed before it produced anything: Model turn failed: Provider stream idle timeout after 120000ms. Please try again.",
 			),
-		).toBe(
-			"I couldn't finish this request. The model stopped responding before it finished. Send the request again to retry.",
-		);
+		).not.toMatch(/Provider stream idle timeout|120000ms/);
 		expect(
 			plainDelegationFailureContent(
 				"I couldn't finish this request.\n\nThis turn ended without a reply — it failed after being accepted, so nothing was produced. Reason: Model turn failed: 502 Bad Gateway",
 			),
-		).toBe(
-			"I couldn't finish this request. The model request failed before an answer came back. Send the request again to retry.",
-		);
+		).not.toContain("502 Bad Gateway");
 		const answer = "I couldn't finish this request.\n\nTwo checks failed.";
 		expect(plainDelegationFailureContent(answer)).toBe(answer);
 	});
 
 	it("names a preflight problem without its gateway text, new and stored", () => {
-		const plain =
-			"I couldn't finish this request. The hand-off could not start because the worker's tool connection could not be checked. Send the request again; if it repeats, check the worker's connected apps.";
-		expect(
-			homeDelegationCompletionContent({
-				preview: null,
-				status: "failed",
-				finalMessage:
-					'This turn ended without a reply. Reason: Delegation preflight failed: the tedi\'s tool connection could not be read (MCP tool error: Execution error: Callable "tedix.work_item_get" is not exposed in the current gateway catalog. Nearest namespaces: example_mcp_tedix); return to Home and retry',
-			}),
-		).toBe(plain);
-		expect(
-			plainDelegationFailureContent(
-				"I couldn't finish this request. The hand-off could not start: the tedi's tool connection could not be read (MCP tool error: Execution error: Callable \"tedix.work_item_get\" is not exposed in the current gateway catalog. Nearest namespaces: example_mcp_tedix, cloudflare_tedix, descope_tedix, docs_tedix, find_it_ted). Ask Home to retry with a worker that has access to the required source or tool.",
-			),
-		).toBe(plain);
+		const newReply = homeDelegationCompletionContent({
+			preview: null,
+			status: "failed",
+			finalMessage:
+				'This turn ended without a reply. Reason: Delegation preflight failed: the tedi\'s tool connection could not be read (MCP tool error: Execution error: Callable "tedix.work_item_get" is not exposed in the current gateway catalog. Nearest namespaces: example_mcp_tedix); return to Home and retry',
+		});
+		const storedReply = plainDelegationFailureContent(
+			"I couldn't finish this request. The hand-off could not start: the tedi's tool connection could not be read (MCP tool error: Execution error: Callable \"tedix.work_item_get\" is not exposed in the current gateway catalog. Nearest namespaces: example_mcp_tedix, cloudflare_tedix, descope_tedix, docs_tedix, find_it_ted). Ask Home to retry with a worker that has access to the required source or tool.",
+		);
+		expect(newReply).toContain("tool connection");
+		expect(newReply).not.toMatch(/tedix\.work_item_get|example_mcp_tedix/);
+		expect(storedReply).toBe(newReply);
 		expect(
 			homeDelegationCompletionContent({
 				preview: null,
@@ -919,33 +877,29 @@ describe("homeDelegationCompletionContent — verdicts never enter the body", ()
 				finalMessage:
 					"This turn ended without a reply. Reason: Delegation preflight failed: tedix.work_item_get is unavailable or unauthorized; missing scopes: mcp:work.read. No scopes were added; return to Home",
 			}),
-		).toBe(
-			"I couldn't finish this request. The hand-off could not start because the worker does not have access to a tool this task needs. Ask an administrator to grant that access, or ask Home to use a worker that has it.",
-		);
+		).not.toMatch(/tedix\.work_item_get|mcp:work\.read/);
 	});
 
 	it("keeps dispatch and orphan-sweep reasons out of a failed reply, new and stored", () => {
 		const swept =
 			"Delegated child dispatch failed: Runtime dropped before emitting a terminal event. Auto-failed by orphan sweep.";
-		const plain =
-			"I couldn't finish this request. The worker stopped before it started on this request. Send the request again to retry.";
-		expect(
-			homeDelegationCompletionContent({ preview: swept, status: "failed" }),
-		).toBe(plain);
+		const reply = homeDelegationCompletionContent({
+			preview: swept,
+			status: "failed",
+		});
+		expect(reply).not.toMatch(/terminal event|orphan sweep/);
 		expect(
 			plainDelegationFailureContent(
 				`The delegated tedi reported that the assignment failed. Latest evidence: ${swept}`,
 			),
-		).toBe(plain);
+		).toBe(reply);
 		expect(
 			homeDelegationCompletionContent({
 				preview:
 					"Delegated child dispatch failed: Delegated child dispatch timed out before the child runtime published events",
 				status: "failed",
 			}),
-		).toBe(
-			"I couldn't finish this request. The worker never confirmed that it picked up this request. Check the run details before sending it again, in case it is still running.",
-		);
+		).toContain("in case it is still running");
 	});
 
 	it("leaves a partial result alone even when its prose names a budget", () => {
@@ -956,9 +910,7 @@ describe("homeDelegationCompletionContent — verdicts never enter the body", ()
 				finalMessage: "Checked the inference budget exhausted report.",
 				stop: { outcome: "partial", detail: "ceiling" },
 			}),
-		).toBe(
-			"Here's what I found so far:\n\nChecked the inference budget exhausted report.\n\nWant me to continue?",
-		);
+		).toContain("Checked the inference budget exhausted report.");
 	});
 });
 

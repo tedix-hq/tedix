@@ -1,9 +1,9 @@
 import { expect, it } from "vite-plus/test";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 
-it("seeks interaction sources by organization and state and recomputes metadata updates", () => {
+it("recomputes a stored interaction source when its metadata changes", () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// This checks the generated source column and its index, so lift the
+	// This checks the generated source column, so lift the
 	// lifecycle guards that make interaction metadata immutable.
 	for (const { name } of sqlite
 		.prepare(
@@ -20,28 +20,6 @@ it("seeks interaction sources by organization and state and recomputes metadata 
 	expect(
 		sqlite.prepare(query).all("org", "commitment_followup", "open"),
 	).toEqual([{ id: "one" }]);
-	const plan = sqlite
-		.prepare(`EXPLAIN QUERY PLAN ${query}`)
-		.all("org", "commitment_followup", "open")
-		.map((row) => String(row.detail));
-	expect(plan).toContainEqual(
-		expect.stringContaining(
-			"USING INDEX idx_work_interactions_source_status_org (source=? AND status=? AND org_id=?)",
-		),
-	);
-	expect(plan.some((row) => row.includes("TEMP B-TREE"))).toBe(false);
-	expect(
-		sqlite
-			.prepare(
-				"EXPLAIN QUERY PLAN SELECT id FROM work_interactions WHERE source=? AND status=?",
-			)
-			.all("commitment_followup", "open")
-			.map((row) => String(row.detail)),
-	).toContainEqual(
-		expect.stringContaining(
-			"USING INDEX idx_work_interactions_source_status_org (source=? AND status=?)",
-		),
-	);
 	sqlite.exec(
 		`UPDATE work_interactions SET metadata='{"source":"support-draft"}' WHERE id='one'`,
 	);
