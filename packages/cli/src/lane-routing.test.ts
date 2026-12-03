@@ -782,6 +782,57 @@ describe("local capability routing", () => {
 			),
 		).toBeUndefined();
 	});
+	it("keeps inferred cadence tied to the same receipt through its reset", () => {
+		const observedAt = 1_800_000_000_000;
+		const resetAt = observedAt + 12 * 3_600_000;
+		const aggregate = {
+			source: "native" as const,
+			observedAt,
+			remainingPercent: 44,
+			resetAt,
+		};
+		for (const receipt of [
+			aggregate,
+			{
+				...aggregate,
+				windows: [{ name: "Usage", usedPercent: 56, resetAt }],
+			},
+		]) {
+			for (const now of [observedAt, resetAt - 1]) {
+				expect(
+					routeLocalWork(
+						{ executor: "codex" },
+						testRoutingPolicy,
+						available,
+						{ codex: receipt },
+						now,
+					).skipped[0],
+				).toContain("ahead of weekly pace");
+			}
+			expect(weeklyPace({}, "codex", receipt, resetAt)).toBeUndefined();
+		}
+	});
+	it("uses reported cadence instead of inferring it from the display name", () => {
+		const now = 1_800_000_000_000;
+		const signal = (limit_name: string, window_minutes: number) =>
+			parseBudgetSignal(
+				{
+					limit_name,
+					primary: {
+						used_percent: 60,
+						window_minutes,
+						resets_at: now / 1000 + 3600,
+					},
+				},
+				now,
+			);
+		expect(
+			weeklyPace({}, "codex", signal("Monthly plan", 10080), now)?.ahead,
+		).toBe(true);
+		expect(
+			weeklyPace({}, "codex", signal("Weekly plan", 300), now),
+		).toBeUndefined();
+	});
 	it("paces an unnamed weekly allowance on its final day alongside monthly usage", () => {
 		const now = 1_800_000_000_000;
 		const hour = 3_600_000;
@@ -814,16 +865,22 @@ describe("local capability routing", () => {
 				seven_day_opus: { utilization: 1, resetsAt: now / 1000 },
 			},
 		};
-		const route = (status: string) =>
+		const route = (status: string, resetsAt?: number) =>
 			routeLocalWork(
 				{ executor: "claude-code", keepsTool: true },
 				testRoutingPolicy,
 				available,
-				{ "claude-code": parseBudgetSignal({ ...signal, status }, now - 1000) },
+				{
+					"claude-code": parseBudgetSignal(
+						{ ...signal, status, resetsAt },
+						now - 1000,
+					),
+				},
 				now,
 			);
 		expect(route("allowed").executor).toBe("claude-code");
 		expect(() => route("rejected")).toThrow("0% remaining");
+		expect(route("rejected", now / 1000).executor).toBe("claude-code");
 	});
 	it("names the probe cause when a pinned executor is unavailable", () => {
 		expect(() =>
@@ -1068,6 +1125,7 @@ describe("budget observations", () => {
 				name: "codex Weekly",
 				usedPercent: 96,
 				resetAt: 1_800_000_000_000,
+				durationMinutes: 10080,
 			},
 		]);
 		expect(snapshot.remainingPercent).toBe(4);

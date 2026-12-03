@@ -221,6 +221,8 @@ export interface UsageWindow {
 	remainingPercent?: number;
 	/** When the window resets, epoch ms. */
 	resetAt?: number;
+	/** Provider-reported window length, when available. */
+	durationMinutes?: number;
 	/** Extra plain detail, e.g. "79.85 left" or "9 of 10 sessions". */
 	detail?: string;
 }
@@ -230,6 +232,8 @@ export interface BudgetSnapshot {
 	remainingPercent?: number;
 	/** True for measured window totals, false for a status-only aggregate. */
 	remainingFromWindows?: boolean;
+	/** Reset of a status reading; null means it has no reset of its own. */
+	remainingResetAt?: number | null;
 	resetAt?: number;
 	estimatedCostUsd?: number;
 	credits?: { balance: number; total?: number; observedAt: number };
@@ -282,44 +286,23 @@ export function weeklyPace(
 	budget: BudgetSnapshot | undefined,
 	now = Date.now(),
 ): WeeklyPace | undefined {
-	const reservePercent =
-		policy.paceReservePercent?.[id] ?? defaultPaceReservePercent[id] ?? 0;
-	if (!budget || reservePercent <= 0) return undefined;
-	const readings = weeklyWindows(budget, now).flatMap((window) =>
-		window.usedPercent !== undefined && window.resetAt !== undefined
-			? [
-					{
-						window: window.name,
-						usedPercent: window.usedPercent,
-						resetAt: window.resetAt,
-					},
-				]
-			: [],
-	);
-	if (
-		!budget.windows?.length &&
-		budget.remainingFromWindows === undefined &&
-		budget.remainingPercent !== undefined &&
-		budget.resetAt !== undefined &&
-		budget.resetAt - budget.observedAt > FIVE_HOURS_MS &&
-		budget.resetAt - budget.observedAt <= WEEK_MS
-	)
-		// Older receipts store only the last reset. Infer weekly only when
-		// the original reading outlasts the five-hour allowance.
-		readings.push({
-			window: "Weekly",
-			usedPercent: 100 - budget.remainingPercent,
-			resetAt: budget.resetAt,
-		});
+	const { reserve, windows } = pacedWindows(policy, id, budget, now);
+	return paceOf(windows, reserve, now);
+}
+
+type MeasuredWindow = UsageWindow & { usedPercent: number };
+type ResetWindow = MeasuredWindow & { resetAt: number };
+
+function paceOf(readings: ResetWindow[], reservePercent: number, now: number) {
 	let worst: WeeklyPace | undefined;
 	for (const reading of readings) {
-		if (reading.resetAt <= now || reading.resetAt - now > WEEK_MS) continue;
 		const elapsed = 1 - (reading.resetAt - now) / WEEK_MS;
 		const allowedPercent =
 			Math.round((100 - reservePercent) * elapsed * 10) / 10;
 		const usedPercent = Math.round(reading.usedPercent * 10) / 10;
 		const pace: WeeklyPace = {
-			...reading,
+			window: reading.name,
+			resetAt: reading.resetAt,
 			usedPercent,
 			allowedPercent,
 			reservePercent,
@@ -335,78 +318,143 @@ export function weeklyPace(
 	return worst;
 }
 
-/** Infer unnamed weekly windows only when the receipt gives a reason to. */
-function weeklyWindows(budget: BudgetSnapshot, now: number): UsageWindow[] {
-	const windows = (budget.windows ?? []).filter(
-		(window): window is UsageWindow & { resetAt: number } =>
-			window.resetAt !== undefined &&
-			Number.isFinite(window.resetAt) &&
-			window.usedPercent !== undefined,
-	);
-	const short = /\bhours?\b|\bminutes?\b|\bdaily\b|\bsessions?\b|\b\d+h\b/i;
-	const candidates = windows.filter(
-		(window) =>
-			window.resetAt > now &&
-			window.resetAt - now <= WEEK_MS &&
-			!/extra|month|credit/i.test(window.name) &&
-			!short.test(window.name),
-	);
-	const latest = Math.max(...candidates.map((window) => window.resetAt));
-	return candidates.filter((window) => {
-		if (/week|7[- _]?day|seven[- _]day/i.test(window.name)) return true;
-		const originallyLeft = window.resetAt - budget.observedAt;
-		if (originallyLeft > WEEK_MS) return false;
-		if (originallyLeft > DAY_MS) return true;
-		if (window.resetAt !== latest) return false;
-		// A lone unnamed reset could be a short window. Look for an earlier
-		// labeled short window, or a distinct reset and more than five hours.
-		return windows.some(
-			(other) =>
-				other.resetAt !== window.resetAt &&
-				(originallyLeft > FIVE_HOURS_MS ||
-					(short.test(other.name) &&
-						other.resetAt > budget.observedAt &&
-						other.resetAt < window.resetAt)),
-		);
-	});
+const shortWindow = /\b(?:hours?|minutes?|daily|sessions?|\d+h|1[- ]?day)\b/i;
+const weeklyWindow = /\b(?:week(?:ly)?|7[- ]?days?|seven[- ]days?)\b/i;
+
+function windowCadence(window: UsageWindow) {
+	const name = window.name.replaceAll("_", " ");
+	if (/\b(?:extra|overage|credits?)\b/i.test(name)) return "other";
+	if (window.durationMinutes !== undefined) {
+		if (window.durationMinutes === WEEK_MS / 60_000) return "weekly";
+		return window.durationMinutes <= FIVE_HOURS_MS / 60_000 ? "short" : "other";
+	}
+	if (/\b(?:months?|monthly)\b/i.test(name)) return "other";
+	if (weeklyWindow.test(name)) return "weekly";
+	if (shortWindow.test(name)) return "short";
+	return "unknown";
 }
 
-/**
- * Share left that the flat near-limit judges. An on-pace provider's weekly
- * allowance is left to weeklyPace, so only its other windows, or a refusal
- * below every window, count; undefined means nothing is left to judge.
- */
-export function nearLimitRemaining(
-	policy: Pick<RoutingPolicy, "paceReservePercent"> &
-		Partial<Pick<RoutingPolicy, "signalMaxAgeMs">>,
+function weeklyWindows(budget: BudgetSnapshot, now: number): ResetWindow[] {
+	// Old receipts may have only a percentage and a reset. Treat them as
+	// unnamed readings, but never infer a cadence from a status warning.
+	const reported = budget.windows ?? [];
+	const legacy =
+		!reported.length &&
+		budget.source === "native" &&
+		budget.remainingFromWindows === undefined &&
+		budget.remainingPercent !== undefined
+			? {
+					name: "",
+					usedPercent: 100 - budget.remainingPercent,
+					resetAt: budget.resetAt,
+				}
+			: undefined;
+	const windows = (legacy ? [legacy] : reported).filter(
+		(window): window is ResetWindow =>
+			typeof window.resetAt === "number" &&
+			window.resetAt > budget.observedAt &&
+			window.resetAt <= now + WEEK_MS &&
+			typeof window.usedPercent === "number" &&
+			Number.isFinite(window.usedPercent),
+	);
+	const named = windows.filter(
+		(window) => window.resetAt > now && windowCadence(window) === "weekly",
+	);
+	if (named.length) return named;
+	const unknown = windows.filter(
+		(window) =>
+			windowCadence(window) === "unknown" &&
+			window.resetAt - budget.observedAt <= WEEK_MS,
+	);
+	// Use the receipt's observation time, not today's time-to-reset, to
+	// distinguish a weekly reading from a five-hour reading. When both
+	// fit, only infer the regular long window from a labeled shorter peer.
+	const latest = Math.max(...unknown.map(({ resetAt }) => resetAt));
+	const inferred = unknown.filter(
+		(window) =>
+			window.resetAt - budget.observedAt > FIVE_HOURS_MS ||
+			(window.resetAt === latest &&
+				windows.some(
+					(other) =>
+						windowCadence(other) === "short" && other.resetAt < window.resetAt,
+				)),
+	);
+	return inferred
+		.filter((window) => window.resetAt > now)
+		.map((window) =>
+			window === legacy ? { ...window, name: "Weekly" } : window,
+		);
+}
+
+function pacedWindows(
+	policy: Pick<RoutingPolicy, "paceReservePercent">,
 	id: string,
 	budget: BudgetSnapshot | undefined,
-	now = Date.now(),
-): number | undefined {
-	if (!budget) return undefined;
-	const undatedFresh =
-		now - budget.observedAt <= (policy.signalMaxAgeMs ?? Infinity);
-	const windows = (budget.windows ?? []).filter(
-		(window): window is UsageWindow & { usedPercent: number } =>
-			window.usedPercent !== undefined &&
-			(window.resetAt === undefined || !Number.isFinite(window.resetAt)
-				? undatedFresh
-				: window.resetAt > now),
+	now: number,
+) {
+	const reserve =
+		policy.paceReservePercent?.[id] ?? defaultPaceReservePercent[id] ?? 0;
+	return {
+		reserve,
+		windows: budget && reserve > 0 ? weeklyWindows(budget, now) : [],
+	};
+}
+
+/** Weekly pace and the independent allowance still subject to the flat limit. */
+function allowanceForRouting(
+	policy: Pick<RoutingPolicy, "paceReservePercent" | "signalMaxAgeMs">,
+	id: string,
+	budget: BudgetSnapshot | undefined,
+	now: number,
+	headroom?: number,
+) {
+	if (!budget) return { nearLimitLeft: headroom };
+	const fresh = now - budget.observedAt <= policy.signalMaxAgeMs;
+	const measured = (budget.windows ?? []).filter(
+		(window): window is MeasuredWindow =>
+			typeof window.usedPercent === "number" &&
+			Number.isFinite(window.usedPercent),
 	);
-	const left = (list: typeof windows) =>
-		list.length
-			? Math.min(...list.map((window) => 100 - window.usedPercent))
+	const active = measured.filter((window) =>
+		Number.isFinite(window.resetAt) ? window.resetAt! > now : fresh,
+	);
+	const { reserve, windows: weekly } = pacedWindows(policy, id, budget, now);
+	const pace = paceOf(weekly, reserve, now);
+	const paced = new Set<UsageWindow>(weekly);
+	const activeLeft = Math.min(
+		...active.map((window) => 100 - window.usedPercent),
+	);
+	// A native aggregate can be a legacy window total or a separate status.
+	// Only compare the old total to the original windows to identify its
+	// source; never include expired windows in today's allowance.
+	const fromWindows =
+		budget.remainingFromWindows ??
+		(measured.length > 0 &&
+			budget.remainingPercent ===
+				Math.min(...measured.map((window) => 100 - window.usedPercent)));
+	const remainingReset =
+		budget.remainingResetAt === null
+			? undefined
+			: (budget.remainingResetAt ?? budget.resetAt);
+	const summary =
+		fresh &&
+		(remainingReset === undefined || remainingReset > now) &&
+		!fromWindows &&
+		(measured.length > 0 || weekly.length === 0)
+			? budget.remainingPercent
 			: undefined;
-	const activeRemaining = left(windows);
-	const remaining = budget.remainingFromWindows
-		? activeRemaining
-		: budget.remainingPercent;
-	const pace = weeklyPace(policy, id, budget, now);
-	if (remaining === undefined || !pace || pace.ahead) return remaining;
-	if (activeRemaining !== undefined && remaining < activeRemaining)
-		return remaining;
-	const weekly = new Set(weeklyWindows(budget, now));
-	return left(windows.filter((window) => !weekly.has(window)));
+	const nearLimitLeft = Math.min(
+		...active
+			.filter((window) => !paced.has(window))
+			.map((window) => 100 - window.usedPercent),
+		summary ?? Infinity,
+		// Thread-host headroom below all active windows can reflect a hard cap.
+		headroom !== undefined && headroom < activeLeft ? headroom : Infinity,
+	);
+	return {
+		pace,
+		nearLimitLeft: nearLimitLeft === Infinity ? undefined : nearLimitLeft,
+	};
 }
 
 /** "Weekly 62% used, pace allows 41% by now, 45% reserve, resets …". */
@@ -482,8 +530,9 @@ export function parseBudgetSignal(
 		snapshot.remainingPercent = root.status === "rejected" ? 0 : 10;
 		snapshot.remainingFromWindows = false;
 		snapshot.source = "native";
-		if (typeof root.resetsAt === "number")
-			snapshot.resetAt = root.resetsAt * 1000;
+		snapshot.remainingResetAt = epochMs(root.resetsAt ?? root.reset_at) ?? null;
+		if (snapshot.remainingResetAt !== null)
+			snapshot.resetAt = snapshot.remainingResetAt;
 	}
 	const used = root.sessions_used,
 		cap = root.session_limit;
@@ -523,7 +572,10 @@ export function parseBudgetSignal(
 			root.status === "rejected"
 				? Math.min(snapshot.remainingPercent ?? 100, floor)
 				: floor;
-		if (root.status !== "rejected") snapshot.remainingFromWindows = true;
+		if (root.status !== "rejected") {
+			snapshot.remainingFromWindows = true;
+			delete snapshot.remainingResetAt;
+		}
 		snapshot.source = "native";
 		const resets = usage.windows
 			.map((window) => window.resetAt)
@@ -595,6 +647,7 @@ function usageWindows(
 			name: limitName ? `${limitName} ${span}` : span,
 			usedPercent: Math.min(100, Math.max(0, used)),
 			resetAt: epochMs(window.resets_at ?? window.resetAt),
+			...(minutes ? { durationMinutes: minutes } : {}),
 		};
 		windows.push(entry);
 	}
@@ -1209,9 +1262,7 @@ export function routeLocalWork(
 			return;
 		}
 		const budget = budgets[route.executor];
-		// Only a reading observed within signalMaxAgeMs counts: an older
-		// quota reading is stale and treated as unknown, however far ahead
-		// its saved window reset lies.
+		// The direct executor's flat near-limit requires a recent reading.
 		const fresh =
 			budget !== undefined && now - budget.observedAt <= policy.signalMaxAgeMs;
 		const model =
@@ -1255,29 +1306,32 @@ export function routeLocalWork(
 			);
 			return;
 		}
+		const executorAllowance = allowanceForRouting(
+			policy,
+			route.executor,
+			budget,
+			now,
+		);
 		// Codex's included allowance excludes backup credits; actual refusals use backoff.
-		// A paced weekly allowance answers to its reserve, not the flat near-limit.
 		const nearLimitLeft =
 			route.executor !== "codex" && fresh
-				? nearLimitRemaining(policy, route.executor, budget, now)
+				? executorAllowance.nearLimitLeft
 				: undefined;
 		if (
-			fresh &&
-			(budget.resetAt === undefined || budget.resetAt > now) &&
 			nearLimitLeft !== undefined &&
 			nearLimitLeft <= policy.nearLimitPercent
 		) {
 			capacityPaused = true;
 			rejected.push(
 				`${route.executor}: ${nearLimitLeft}% remaining is at or below the ${policy.nearLimitPercent}% near-limit` +
-					(budget.resetAt !== undefined
+					(budget?.resetAt !== undefined
 						? ` until ${new Date(budget.resetAt).toISOString()}`
 						: ""),
 			);
 			return;
 		}
 		// Thread-host providers are paced below, from their own quota.
-		let pace = weeklyPace(policy, route.executor, budget, now);
+		let pace = executorAllowance.pace;
 		if (pace?.ahead) {
 			capacityPaused = true;
 			rejected.push(
@@ -1344,17 +1398,15 @@ export function routeLocalWork(
 			}
 			headroom = provider.headroom(selected.model, now, policy.signalMaxAgeMs);
 			const quota = provider.quota?.(selected.model);
-			pace = weeklyPace(policy, selected.provider, quota, now);
-			// A paced weekly allowance answers to its reserve, not the flat near-limit.
-			const nearLimitLeft =
-				pace && headroom !== undefined && quota
-					? nearLimitRemaining(
-							policy,
-							selected.provider,
-							{ ...quota, remainingPercent: headroom },
-							now,
-						)
-					: headroom;
+			const allowance = allowanceForRouting(
+				policy,
+				selected.provider,
+				quota,
+				now,
+				headroom,
+			);
+			pace = allowance.pace;
+			const nearLimitLeft = allowance.nearLimitLeft;
 			if (
 				nearLimitLeft !== undefined &&
 				nearLimitLeft <= policy.nearLimitPercent
