@@ -25,6 +25,7 @@ import {
 	gte,
 	inArray,
 	isNull,
+	lt,
 	lte,
 	ne,
 	notExists,
@@ -275,6 +276,122 @@ function observedCostMicros(
 	);
 	return sql`CASE WHEN ${costBasis} IN ('metered_rate', 'subscription_share')
 		THEN COALESCE(${actual}, ${outcomes.costMicros}, ROUND(${outcomes.estimatedCostUsd} * 1000000)) END`;
+}
+
+/** Settled runner Attempts grouped by their UTC start bucket. */
+export async function readRunnerUsage(
+	db: DbQueryClient,
+	input: { orgId: string; from: string; to: string; hourly: boolean },
+) {
+	const attempts = coreTable(db, d1WorkAttempts);
+	const metric = (key: string) =>
+		jsonRead(db, attempts.metadata, ["runnerMetrics", key]);
+	const numeric = (...path: string[]) =>
+		jsonRead(db, attempts.metadata, ["runnerMetrics", ...path], "number");
+	const basis = metric("costBasis");
+	const cost = sql`CASE WHEN ${basis} IN ('metered_rate', 'subscription_share')
+		AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END`;
+	const inputTokens = sql`coalesce(${numeric("usage", "input")}, ${numeric("tokensIn")})`;
+	const outputTokens = sql`coalesce(${numeric("usage", "output")}, ${numeric("tokensOut")})`;
+	const cachedTokens = sql`coalesce(${numeric("usage", "cached")}, ${numeric("cachedTokens")})`;
+	const bucket = sql<string>`substr(${attempts.startedAt}, 1, ${input.hourly ? sql`13` : sql`10`})`;
+	const harness = sql<string>`coalesce(${metric("harness")}, ${metric("tool")}, ${attempts.executorType})`;
+	const model = sql<string | null>`${metric("modelId")}`;
+	const scope = and(
+		eq(attempts.orgId, input.orgId),
+		gte(attempts.startedAt, input.from),
+		lt(attempts.startedAt, input.to),
+		lte(attempts.finishedAt, input.to),
+		or(
+			eq(attempts.executorType, "external_agent"),
+			eq(attempts.executorType, "tedi"),
+		),
+	);
+	const [groups, unpriced] = await db.batch([
+		db
+			.select({
+				bucket: bucket.as("usage_bucket"),
+				harness: harness.as("usage_harness"),
+				model: model.as("usage_model"),
+				basis: sql<
+					string | null
+				>`CASE WHEN ${cost} IS NOT NULL THEN ${basis} END`.as("usage_basis"),
+				runs: sql<number>`count(*)`.mapWith(Number).as("usage_runs"),
+				costUsd: sql<number | null>`sum(${cost})`
+					.mapWith(Number)
+					.as("usage_cost_usd"),
+				input: sql<number | null>`sum(${inputTokens})`
+					.mapWith(Number)
+					.as("usage_input"),
+				output: sql<number | null>`sum(${outputTokens})`
+					.mapWith(Number)
+					.as("usage_output"),
+				cached: sql<number | null>`sum(${cachedTokens})`
+					.mapWith(Number)
+					.as("usage_cached"),
+				cacheEligibleInput: sql<
+					number | null
+				>`sum(CASE WHEN ${cachedTokens} IS NOT NULL THEN ${inputTokens} END)`
+					.mapWith(Number)
+					.as("usage_cache_eligible_input"),
+			})
+			.from(attempts)
+			.where(scope)
+			.groupBy(
+				sql.raw("usage_bucket"),
+				sql.raw("usage_harness"),
+				sql.raw("usage_model"),
+				sql.raw("usage_basis"),
+			),
+		db
+			.select({
+				attemptId: attempts.id,
+				workItemId: attempts.workItemId,
+				startedAt: attempts.startedAt,
+				harness: harness.as("unpriced_harness"),
+				model: model.as("unpriced_model"),
+			})
+			.from(attempts)
+			.where(and(scope, sql`${cost} IS NULL`))
+			.orderBy(desc(attempts.startedAt), desc(attempts.id))
+			.limit(50),
+	]);
+	return { groups, unpriced };
+}
+
+export async function listWorkOverEstimate(
+	db: DbQueryClient,
+	input: { orgId: string; from: string; to: string },
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const actual = observedCostMicros(db, outcomes);
+	const expected = jsonRead(
+		db,
+		outcomes.metadata,
+		["expectedCostUsd"],
+		"number",
+	);
+	const actualUsd = sql<number>`SUM(${actual}) / 1000000.0`;
+	const expectedUsd = sql<number>`SUM(${expected})`;
+	return db
+		.select({
+			workItemId: outcomes.workItemId,
+			actualUsd: actualUsd.mapWith(Number).as("over_actual_usd"),
+			expectedUsd: expectedUsd.mapWith(Number).as("over_expected_usd"),
+		})
+		.from(outcomes)
+		.where(
+			and(
+				eq(outcomes.orgId, input.orgId),
+				gte(outcomes.finishedAt, input.from),
+				lt(outcomes.finishedAt, input.to),
+				sql`${actual} IS NOT NULL AND ${expected} > 0`,
+			),
+		)
+		.groupBy(outcomes.workItemId)
+		.having(sql`${actualUsd} > ${expectedUsd}`)
+		.orderBy(desc(sql`${actualUsd} - ${expectedUsd}`), outcomes.workItemId)
+		.limit(10);
 }
 
 export async function estimateObservedWorkCost(

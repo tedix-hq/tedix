@@ -10,7 +10,10 @@ import {
 	startWorkItemAttempt,
 	sweepElapsedWorkAttempts,
 } from "./attempts";
-import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
+import {
+	readRunnerUsage,
+	summarizeWorkAttemptOutcomes,
+} from "./attempt-outcomes";
 
 const NOW = "2026-10-01T12:00:00.000Z";
 const CONTRACT = JSON.stringify({
@@ -21,7 +24,7 @@ const CONTRACT = JSON.stringify({
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
-		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'); INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('approver','org','approver','approver','approver@example.test','admin')",
+		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('other-worker','other','Other worker','other-worker'); INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('approver','org','approver','approver','approver@example.test','admin')",
 	);
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
@@ -31,6 +34,7 @@ function seed(
 	id: string,
 	options: {
 		orgId?: string;
+		executorId?: string;
 		workKind?: string;
 		riskLevel?: string;
 		projectId?: string;
@@ -73,12 +77,13 @@ function seed(
 	for (const admission of options.admissions ?? ["a1"]) {
 		sqlite
 			.prepare(
-				`INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) VALUES (?, ?, ?, 1, 'test-revision', 'tedi', 'worker', 'admitted', ?, ?, ?)`,
+				`INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) VALUES (?, ?, ?, 1, 'test-revision', 'tedi', ?, 'admitted', ?, ?, ?)`,
 			)
 			.run(
 				`admission-${id}-${admission}`,
 				orgId,
 				id,
+				options.executorId ?? "worker",
 				options.admissionWindow?.decidedAt ?? NOW,
 				options.admissionWindow?.expiresAt ?? "2099-01-01T00:00:00.000Z",
 				NOW,
@@ -103,6 +108,69 @@ function start(
 }
 
 describe("attempt outcome records", () => {
+	it("groups settled Attempt metrics without turning unpriced runs into free runs or reading another tenant", async () => {
+		const { sqlite, db } = fixture();
+		for (const [id, orgId, costBasis, estimatedCostUsd] of [
+			["priced", "org", "metered_rate", 0],
+			["unpriced", "org", "unknown", 40],
+			["foreign", "other", "metered_rate", 12],
+		] as const) {
+			const executorId = orgId === "org" ? "worker" : "other-worker";
+			seed(sqlite, id, { orgId, executorId });
+			const started = await startWorkItemAttempt(db, {
+				orgId,
+				workItemId: id,
+				admissionId: `admission-${id}-a1`,
+				executor: { type: "tedi", id: executorId },
+				startedAt: NOW,
+				expiresAt: "2099-01-01T00:00:00.000Z",
+			});
+			await settleWorkItemAttempt(db, {
+				orgId,
+				workItemId: id,
+				attemptId: started.attempt.id,
+				executor: { type: "tedi", id: executorId },
+				outcome: "succeeded",
+				settledAt: "2026-10-01T12:15:00.000Z",
+				metadata: {
+					runnerMetrics: {
+						harness: "codex",
+						modelId: "test-model",
+						costBasis,
+						estimatedCostUsd,
+						usage: { input: 8, cached: 3, output: 2, reasoning: 1 },
+					},
+				},
+			});
+		}
+		const read = await readRunnerUsage(db, {
+			orgId: "org",
+			from: NOW,
+			to: "2026-10-01T13:00:00.000Z",
+			hourly: true,
+		});
+		expect(read.groups).toHaveLength(2);
+		expect(read.groups).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					bucket: "2026-10-01T12",
+					costUsd: 0,
+					input: 8,
+					output: 2,
+					cached: 3,
+					runs: 1,
+				}),
+				expect.objectContaining({
+					bucket: "2026-10-01T12",
+					costUsd: null,
+					basis: null,
+					runs: 1,
+				}),
+			]),
+		);
+		expect(read.unpriced.map((row) => row.workItemId)).toEqual(["unpriced"]);
+	});
+
 	it("settle writes one row with task features, settings, usage and result", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work", {

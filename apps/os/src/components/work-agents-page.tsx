@@ -824,6 +824,7 @@ export function AgentsApp({
 						See which sessions are working, waiting or need your help.
 					</PageDescription>
 				</PageHeading>
+				<Link href="/usage">View usage</Link>
 			</PageHeader>
 			<PageToolbar appearance="inline">
 				<Toolbar

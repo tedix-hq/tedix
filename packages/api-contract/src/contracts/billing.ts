@@ -28,6 +28,8 @@ import {
 	HistoricalFreshDecisionInputSchema,
 	HistoricalFreshRevocationInputSchema,
 	HistoricalFreshDecisionSchema,
+	AgentUsagePeriodSchema,
+	AgentUsageSchema,
 	BillingDailyUsageSchema,
 	BillingInvoicePageSchema,
 	BillingPaymentDetailsSchema,
@@ -250,6 +252,15 @@ export const billingContract = oc
 			})
 			.input(z.object({ window: BillingUsageWindowSchema }))
 			.output(BillingDailyUsageSchema),
+
+		getAgentUsage: oc
+			.route({
+				method: "GET",
+				path: "/agent-usage",
+				summary: "Get agent run costs, tokens, plan readings and budget alerts",
+			})
+			.input(z.object({ period: AgentUsagePeriodSchema }))
+			.output(AgentUsageSchema),
 
 		listTopUpPurchases: oc
 			.route({

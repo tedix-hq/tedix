@@ -5,6 +5,7 @@
 
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
+import { RunnerPlanUsageSchema } from "./runner-plan-usage";
 import { CutoverInspectionHopSchema, type CutoverInspectionHop } from "./tedi";
 
 // =============================================================================
@@ -318,6 +319,50 @@ export const BillingDailyUsageSchema = z.array(
 		toolPercent: z.number().nonnegative(),
 	}),
 );
+
+export const AGENT_USAGE_ENTRY = "tedix:app/usage";
+export const AgentUsagePeriodSchema = z.enum(["24h", "7d", "30d", "90d"]);
+export type AgentUsagePeriod = z.infer<typeof AgentUsagePeriodSchema>;
+const AgentUsageModelSchema = z.object({
+	harness: z.string(),
+	model: z.string().nullable(),
+});
+export const AgentUsageSchema = z.object({
+	from: z.iso.datetime(),
+	to: z.iso.datetime(),
+	groups: z.array(
+		AgentUsageModelSchema.extend({
+			bucket: z.string(),
+			basis: z.string().nullable(),
+			runs: z.number().int().positive(),
+			costUsd: z.number().nonnegative().nullable(),
+			input: z.number().nonnegative().nullable(),
+			output: z.number().nonnegative().nullable(),
+			cached: z.number().nonnegative().nullable(),
+			cacheEligibleInput: z.number().nonnegative().nullable(),
+		}),
+	),
+	unpriced: z.array(
+		AgentUsageModelSchema.extend({
+			attemptId: z.string(),
+			workItemId: z.string(),
+			startedAt: z.string(),
+		}),
+	),
+	credits: z.array(
+		z.object({ bucket: z.string(), credits: z.number().nonnegative() }),
+	),
+	creditFx: CreditFxRateSchema.nullable(),
+	limits: z.record(z.string(), RunnerPlanUsageSchema),
+	overEstimate: z.array(
+		z.object({
+			workItemId: z.string(),
+			actualUsd: z.number().nonnegative(),
+			expectedUsd: z.number().positive(),
+		}),
+	),
+});
+export type AgentUsage = z.infer<typeof AgentUsageSchema>;
 
 export const BillingTopUpPurchaseSchema = z.object({
 	id: z.string(),

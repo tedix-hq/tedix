@@ -1,8 +1,11 @@
-import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
+import type {
+	AgentUsage,
+	BillingOverview,
+} from "@tedix/api-contract/schemas/billing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { billingOverviewQueryOptions } from "@/lib/os-query-options";
+import { billingOverviewQueryOptions, osQuery } from "@/lib/os-query-options";
 import { handleLocalRpc } from "../../dev/local-fixtures";
 import { AdminBillingPage } from "./admin-billing-page";
 import { ComputePage } from "./compute-page";
@@ -12,21 +15,61 @@ vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({ data: { authority } }),
 }));
 
-const overview = () =>
-	structuredClone(
-		(
-			handleLocalRpc("/api/rpc/billing/getOverview", "POST", { json: {} })!
-				.body as { json: BillingOverview }
-		).json,
-	);
+const usage: AgentUsage = {
+	from: "2026-10-01T12:00:00.000Z",
+	to: "2026-10-08T12:00:00.000Z",
+	groups: [
+		{
+			bucket: "2026-10-01",
+			harness: "codex",
+			model: "test-model",
+			basis: "metered_rate",
+			runs: 1,
+			costUsd: 2,
+			input: 20,
+			output: 5,
+			cached: 10,
+			cacheEligibleInput: 20,
+		},
+		{
+			bucket: "2026-10-01",
+			harness: "codex",
+			model: "test-model",
+			basis: null,
+			runs: 1,
+			costUsd: null,
+			input: 30,
+			output: 5,
+			cached: null,
+			cacheEligibleInput: null,
+		},
+	],
+	unpriced: [],
+	credits: [{ bucket: "2026-10-01", credits: 100 }],
+	creditFx: {
+		microUsdPerEur: 1_200_000,
+		source: "https://example.test",
+		asOf: "2026-10-01",
+	},
+	limits: {},
+	overEstimate: [],
+};
 
-function render(permissions: string[], value = overview()) {
+function render(permissions: string[]) {
 	const client = new QueryClient();
 	authority.permissions = permissions;
-	client.setQueryData(billingOverviewQueryOptions().queryKey, value);
+	const billing = handleLocalRpc("/api/rpc/billing/getOverview", "POST", {
+		json: {},
+	})!.body as { json: BillingOverview };
+	client.setQueryData(billingOverviewQueryOptions().queryKey, billing.json);
+	client.setQueryData(
+		osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
+			.queryKey,
+		usage,
+	);
 	const html = renderToStaticMarkup(
 		<QueryClientProvider client={client}>
-			<ComputePage tab="members" onTabChange={() => {}} />
+			<ComputePage />
 			<AdminBillingPage
 				section="overview"
 				onSectionChange={() => {}}
@@ -49,35 +92,22 @@ describe("Usage and Billing access", () => {
 		expect(body.querySelector("table")).toBeNull();
 	});
 
-	it("shows shares and short identity labels to billing readers, withholding exact figures and the Billing link", () => {
-		const value = overview();
-		const userId = "abcdef01-0000-4000-8000-000000000001";
-		value.credits.members = [
-			{
-				userId,
-				name: userId,
-				usedCredits: 1234,
-				monthlyCapCredits: 1000,
-				usesDefaultCap: true,
-				topUpCredits: 1000,
-				topUps: [],
-			},
-			{
-				userId: "unused-fixture",
-				name: "Unused member",
-				usedCredits: 0,
-				monthlyCapCredits: null,
-				usesDefaultCap: false,
-				topUpCredits: 0,
-				topUps: [],
-			},
-		];
-		const body = render(["billing:read"], value);
-		expect(body.textContent).toContain("Agent identity · abcdef01");
-		expect(body.textContent).toContain("38% of cap left");
-		expect(body.textContent).not.toContain(userId);
-		expect(body.textContent).not.toContain("1,234");
-		expect(body.textContent).not.toContain("Unused member");
+	it("shows the seven-day credit and agent total and excludes unpriced runs from the per-run cost", () => {
+		const body = render(["billing:read"]);
+		expect(body.textContent).toContain("$3.20");
+		expect(body.textContent).toContain("50% of runs unpriced");
+		expect(
+			body.querySelector(
+				'[aria-label="Usage period"] button[aria-pressed=true]',
+			)?.textContent,
+		).toBe("7d");
+		expect(
+			Array.from(
+				body.querySelectorAll("tbody tr:first-child td"),
+				(cell) => cell.textContent,
+			),
+		).toEqual(["2", "60", "50%", "$2.00", "$2.00"]);
+		expect(body.querySelectorAll("figure")).toHaveLength(1);
 		expect(body.querySelector('a[href="/admin/billing"]')).toBeNull();
 	});
 });

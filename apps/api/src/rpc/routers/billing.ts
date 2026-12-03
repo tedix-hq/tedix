@@ -1,8 +1,15 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import {
+	listCreditUsageBuckets,
 	listDailyCreditUsage,
 	listPurchasedCreditPacks,
 } from "@tedix/db/queries/billing/dashboard";
+import {
+	listWorkOverEstimate,
+	readRunnerUsage,
+} from "@tedix/db/queries/work-items/attempt-outcomes";
+import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health";
+import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
 import { getWorkstationCostCoverage } from "@tedix/db/queries/billing/provider-usage";
 /**
  * Billing Router
@@ -94,6 +101,7 @@ import {
 	resolveStripeEnvironment,
 } from "../../lib/stripe-environment";
 import { recordVoiceProviderUsage } from "../../lib/voice-provider-usage";
+import { requireOrgId } from "../org-scope";
 import {
 	AUTHZ,
 	type BaseContext,
@@ -776,6 +784,83 @@ const getDailyUsageContract = os.getDailyUsage
 			day[key] = (row.credits * 100) / allowance;
 		}
 		return [...days.values()];
+	});
+
+const agentUsageDays = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 };
+
+const getAgentUsageContract = os.getAgentUsage
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withAuthorization("billing:read", "billing:read"))
+	.handler(async ({ context, input }) => {
+		const orgId = requireOrgId(context);
+		const now = Date.now();
+		const to = new Date(now).toISOString();
+		const from = new Date(
+			now - agentUsageDays[input.period] * DAY_MS,
+		).toISOString();
+		const hourly = input.period === "24h";
+		const managed = resolveBillingSettlementMode(context.env) === "managed";
+		const [runner, reports, overEstimate, credits, pool] = await Promise.all([
+			readRunnerUsage(context.db, { orgId, from, to, hourly }),
+			listDispatcherHealthReports(context.db, orgId),
+			listWorkOverEstimate(context.db, { orgId, from, to }),
+			managed
+				? listCreditUsageBuckets(context.db, {
+						organizationId: orgId,
+						from,
+						to,
+						hourly,
+					})
+				: [],
+			managed
+				? getCreditPoolSnapshot(context.db, { organizationId: orgId, now: to })
+				: null,
+		]);
+		const limits = new Map<string, RunnerPlanUsage>();
+		for (const report of reports) {
+			for (const [provider, reading] of Object.entries(
+				report.duty?.planUsage ?? {},
+			)) {
+				const latest = limits.get(provider);
+				if (
+					reading.observedAt <= now &&
+					(!latest || reading.observedAt > latest.observedAt)
+				) {
+					limits.set(provider, reading);
+				}
+			}
+		}
+		if (pool) {
+			const allowance = monthlyAllowanceCredits(pool);
+			const durationMinutes =
+				(Date.parse(pool.periodEnd) - Date.parse(pool.periodStart)) / 60_000;
+			limits.set("tedix-credits", {
+				source: "billing",
+				observedAt: now,
+				windows: [
+					{
+						name: "Monthly allowance",
+						usedPercent:
+							allowance > 0
+								? Math.min(100, (pool.usedCredits * 100) / allowance)
+								: undefined,
+						resetAt: Date.parse(pool.periodEnd),
+						durationMinutes:
+							durationMinutes > 0 ? Math.round(durationMinutes) : undefined,
+					},
+				],
+			});
+		}
+		return {
+			from,
+			to,
+			...runner,
+			credits,
+			overEstimate,
+			creditFx: pool?.creditFx ?? null,
+			limits: Object.fromEntries(limits),
+		};
 	});
 
 const listTopUpPurchasesContract = os.listTopUpPurchases
@@ -1495,6 +1580,7 @@ export const billingContractRouter = os.router({
 	createPortal: createPortalContract,
 	getOverview: getOverviewContract,
 	getDailyUsage: getDailyUsageContract,
+	getAgentUsage: getAgentUsageContract,
 	listTopUpPurchases: listTopUpPurchasesContract,
 	getPaymentDetails: getPaymentDetailsContract,
 	listInvoices: listInvoicesContract,

@@ -1,4 +1,8 @@
 import {
+	AGENT_USAGE_ENTRY,
+	AgentUsagePeriodSchema,
+} from "@tedix/api-contract/schemas/billing";
+import {
 	WORKSPACE_ACTIVITY_ENTRY,
 	WorkspaceActivityConfigSchema,
 } from "@tedix/api-contract/schemas/workspace-feed";
@@ -70,6 +74,9 @@ const OfficeApp = lazy(() =>
 );
 const AgentsApp = lazy(() =>
 	import("./work-agents-page").then((m) => ({ default: m.AgentsApp })),
+);
+const UsageApp = lazy(() =>
+	import("./compute-page").then((m) => ({ default: m.ComputePage })),
 );
 const AgentScorecardApp = lazy(() =>
 	import("./agent-scorecard-app").then((m) => ({
@@ -190,6 +197,14 @@ function InstalledApp({
 	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
+	if (entry === AGENT_USAGE_ENTRY)
+		return (
+			<UsageApp
+				defaultPeriod={
+					AgentUsagePeriodSchema.safeParse(manifest.config?.period).data
+				}
+			/>
+		);
 	if (
 		entry === "tedix:app/delegated-approval-settings" &&
 		typeof manifest.config?.organizationId === "string"

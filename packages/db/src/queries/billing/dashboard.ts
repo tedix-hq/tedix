@@ -50,6 +50,32 @@ export async function listDailyCreditUsage(
 		.orderBy(day);
 }
 
+export async function listCreditUsageBuckets(
+	db: DbQueryClient,
+	input: { organizationId: string; from: string; to: string; hourly: boolean },
+) {
+	const consumption = coreTable(db, schemaConsumptions);
+	const bucket = sql<string>`substr(${consumption.createdAt}, 1, ${input.hourly ? sql`13` : sql`10`})`;
+	return db
+		.select({
+			bucket: bucket.as("credit_bucket"),
+			credits: sql<number>`sum(${consumption.credits})`
+				.mapWith(Number)
+				.as("credits_used"),
+		})
+		.from(consumption)
+		.where(
+			and(
+				eq(consumption.organizationId, input.organizationId),
+				gt(consumption.periodEnd, input.from),
+				lt(consumption.periodStart, input.to),
+				gte(consumption.createdAt, input.from),
+				lt(consumption.createdAt, input.to),
+			),
+		)
+		.groupBy(sql.raw("credit_bucket"));
+}
+
 export async function listPurchasedCreditPacks(
 	db: DbQueryClient,
 	organizationId: string,
