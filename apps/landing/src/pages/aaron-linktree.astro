@@ -1,5 +1,5 @@
 ---
-import { ArrowRight, Bot, BrainCircuit, Building2, Code2, Megaphone, UsersRound } from "lucide-react";
+import { ArrowRight, Bot, BrainCircuit, BriefcaseBusiness, Code2, Megaphone, UsersRound } from "lucide-react";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
 export const prerender = true;
@@ -10,52 +10,21 @@ const profileLinks = [
 
 const sections = [
 	{
-		title: "AI And Thought Leadership",
+		title: "AI And Development Experience",
 		icon: BrainCircuit,
 		items: [
 			{
 				title: "Skills over MCP",
 				description: "Aaron's core technical thesis: connecting AI to tools is easy, but teaching AI how a company works requires durable skills, memory and operating patterns.",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQFhfbsWEnbsZQ/feedshare-shrink_800/B4DZ5ayZzBJUAk-/0/1779639623705?e=2147483647&v=beta&t=imuPeFAoMAJRqkQPLiTWF-0m4Emg_VviQgV0LcXaClI",
-			},
-			{
-				title: "MediaMarktSaturn x Masumi hackathon",
-				description: "Field notes from testing AI commerce and MCP assumptions with corporate operators, hackathon builders and enterprise stakeholders.",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D5622AQE5garVSH2otQ/feedshare-shrink_800/B56ZskWT_zJoAg-/0/1765841392838?e=2147483647&v=beta&t=9FaI3ZdzxlaT0yZW290CzRXSnbdYA3nY6KgOYihMKgk",
-			},
-			{
-				title: "Agentic product protocol",
-				description: "Technical reflection after MCPconference and ContainerDays on agentic products, ChatGPT Apps, OpenClaw and the MCP builder ecosystem.",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQHlPQ5FCFLwPg/feedshare-shrink_800/B4DZxq37tMGUAg-/0/1771319574647?e=2147483647&v=beta&t=N-BquEwK86gibu1_lcrBPx1QAAdlJhO-AM4XKaeyotY",
-			},
-			{
-				title: "From idea to production: MCP is no longer theoretical",
-				description: "Adriana's implementation recap connecting Tedix, MCP, production readiness and the shift from AI demos to working systems.",
-				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_from-idea-to-production-mcp-is-no-longer-activity-7420019676790992896-nftx?utm_source=share&utm_medium=member_desktop&rcm=ACoAABeB9LsB50fFwoXwrUu2TZMgqAChnGPOdZI",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQGRGx5drSECrQ/feedshare-shrink_1280/B4DZvk0lEpG8Ak-/0/1769070547601?e=2147483647&v=beta&t=F95jf2vY3Z3kCeGMHgEvRdgKpEwxD2cUPa8prXVDZNg",
-			},
-			{
-				title: "Corporate innovation and startup collaboration",
-				description: "Lessons from corporate innovation work with MediaMarktSaturn, Masumi and Tedix around AI commerce and real enterprise constraints.",
-				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_corporateinnovation-startupcollaboration-activity-7403697415842816000-5rAj?utm_source=share&utm_medium=member_desktop&rcm=ACoAABeB9LsB50fFwoXwrUu2TZMgqAChnGPOdZI",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQFZInlA01vOUg/feedshare-image-high-res/B4DZr6aK76JEAo-/0/1765137765121?e=2147483647&v=beta&t=INHJN8qIPmcntV5BmBFUlTUlk2GxdkIQDT-JfhsNTBM",
-			},
-			{
-				title: "hubraum: AI workers that compound knowledge",
-				description: "External ecosystem validation describing Tedix as AI workers that get more useful over time as company knowledge compounds.",
-				href: "https://www.linkedin.com/posts/startups-ai-berlin-share-7447568362018377729-_L9a/?utm_source=share&utm_medium=member_desktop&rcm=ACoAABeB9LsB50fFwoXwrUu2TZMgqAChnGPOdZI",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQGJ96uWo1GCGA/feedshare-shrink_800/B4DZ1sT9UpHUAc-/0/1775638665791?e=2147483647&v=beta&t=cgOdEFMwOkI2kOYfRM00gjKmLtZLZRYSwN-iPtThYNw",
 			},
 			{
 				title: "Agentic AI, MCP and autonomous systems",
 				description: "Thought leadership on AI that acts: memory, autonomous tool/API calls, reasoning over outcomes, adjustment loops and explainable decisions.",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQH65uA3Ga5_dA/feedshare-shrink_800/B4DZz2dH7BIkAk-/0/1773661356290?e=2147483647&v=beta&t=Hh4_3eaJOST5W3yMi2reUpyFhZNo-mw8iYhHrQL6Y4s",
 			},
 			{
 				title: "Tedix Skills over MCP slides",
 				description: "Public talk slides explaining Skills over MCP, progressive discovery, skill workflows and live tedi demos.",
 				href: "https://tedix.dev/skills-over-mcp/",
-				thumbnail: "/images/linktree/ai-context-series.svg",
 			},
 			{
 				title: "Devpost software portfolio",
@@ -69,68 +38,19 @@ const sections = [
 		icon: Megaphone,
 		items: [
 			{
-				title: "MCP recap by Adriana — N26 Berlin",
-				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_mcp-activity-7466054924943048704-ipch?utm_source=share&utm_medium=member_desktop&rcm=ACoAABT_TM4BFNJvBeOoMogxDOA6wN8vd1Urne0",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQGKHhOz0qbwUA/feedshare-image-high-res/B4DZ5zBYD9GYAY-/0/1780046201385?e=2147483647&v=beta&t=aZ10JMIZ3k_vsGT9kXV4HD57aq48y13PN8-DwkuQIZQ",
-			},
-			{
-				href: "https://luma.com/o5gpj57z?tk=2tBEle",
-			},
-			{
-				title: "MCP Conference London 2027",
-				description: "Conference page for the global Model Context Protocol developer summit and future London edition.",
-				href: "https://www.mcp-conference.com/london-2027",
-				thumbnail: "https://storage.googleapis.com/gpt-engineer-file-uploads/FcIff9hv4XgLI44w2ImDaDCfxtA3/social-images/social-1769185757141-LINKEDIN BANNER (60).png",
-			},
-			{
-				title: "AI Lowlands — Speakers",
-				href: "https://ailowlands.com/speakers/",
-				thumbnail: "https://ailowlands.com/media/5llegexr/logo_temp3.png",
-			},
-			{
-				title: "AI Context Series — Past editions",
-				description: "Enterprise AI event series focused on deploying agentic AI, MCP, multi-agent orchestration and governance at scale.",
-				href: "https://www.aicontextseries.com/",
-				thumbnail: "/images/linktree/ai-context-series.svg",
-			},
-			{
-				title: "MCP London 2026 (Luma)",
-				description: "Luma event page for MCPconference London + ContainerDays London, focused on MCP builders and production agentic systems.",
-				href: "https://luma.com/mcplondon2026?tk=B4uiO6",
-				thumbnail: "https://og.luma.com/cdn-cgi/image/format=auto,fit=cover,dpr=1,anim=false,background=white,quality=75,width=800,height=420/event?calendar_avatar=https%3A%2F%2Fcdn.lu.ma%2Favatars-default%2Fcommunity_avatar_8.png&color0=%235326a8&color1=%23fefeff&color2=%23c6b6e2&color3=%238565c1&host_avatar=https%3A%2F%2Fimages.lumacdn.com%2Favatars%2F08%2Fc0666745-a8cd-4106-bcec-a5e19d563d62.jpg&host_name=Dockland%20Media%20Group&img=https%3A%2F%2Fimages.lumacdn.com%2Fevent-covers%2Fk4%2F48fd6ea0-1746-413e-9771-375d5fc7051d.png&name=MCPconference%20London%20%2B%20ContainerDays%20London&palette_neutral=%23fefdfd%3A10.2&palette_vibrant=%235326a7%3A87.57",
-			},
-			{
-				title: "LinkedIn post — N26 MCP meetup",
-				href: "https://www.linkedin.com/feed/update/urn:li:ugcPost:7465680082196590593/",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQEfewOGGti_7A/feedshare-shrink_800/B4DZ5tsc0kKIAc-/0/1779956829837?e=2147483647&v=beta&t=OmIRrpAhbiTWZA0oVAknGc4GFysItZxdQ8q4BLVa3Bc",
-			},
-			{
-				title: "Agentic AI / MCP / AI engineering",
-				description: "Aaron's post on AI that acts: memory, tools, protocol-level integration, reasoning loops and explainability.",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQH65uA3Ga5_dA/feedshare-shrink_800/B4DZz2dH7BIkAk-/0/1773661356290?e=2147483647&v=beta&t=Hh4_3eaJOST5W3yMi2reUpyFhZNo-mw8iYhHrQL6Y4s",
-			},
-			{
-				title: "MCP / ChatGPT apps / AI apps — AI Lowlands",
-				description: "Adriana's recap of Aaron's AI Lowlands session explaining MCP as the hands of AI for apps, commerce and action.",
-				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_mcp-chatgptapps-aiapps-activity-7401885419547852801-6H97?utm_source=share&utm_medium=member_desktop&rcm=ACoAABT_TM4BFNJvBeOoMogxDOA6wN8vd1Urne0",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D5622AQG540x4uA_gfw/feedshare-image-high-res/B56ZrhEqHALAAo-/0/1764712698505?e=2147483647&v=beta&t=64CAR9ZFo29NAKcMHh8mVGvi_RZUQgKs0UgGCT4NfNc",
-			},
-			{
-				title: "Berlin AI Show & Tell",
-				description: "Community announcement for Berlin AI Show & Tell, listing Aaron's MCP talk alongside Microsoft, Neo4j and AI ecosystem speakers.",
-				href: "https://www.linkedin.com/posts/alexabaran_berlin-aishowandtell-globalaicommunity-activity-7383596131324227584-U5pH?utm_source=share&utm_medium=member_desktop&rcm=ACoAABeB9LsB50fFwoXwrUu2TZMgqAChnGPOdZI",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4E22AQG6H0A3a5biGw/feedshare-shrink_800/B4EZnfNjZHK0Ak-/0/1760386496810?e=2147483647&v=beta&t=Db9HpGexg1wdczpgrkMSvYkNaIbQ6tTIJbMIwzmlrkQ",
-			},
-			{
-				title: "Startups & AI Berlin — hubraum welcome",
-				description: "hubraum's welcome post for Adriana and Aaron, positioning Tedix as AI workers that compound knowledge over time.",
-				href: "https://www.linkedin.com/posts/startups-ai-berlin-share-7447568362018377729-_L9a/?utm_source=share&utm_medium=member_desktop&rcm=ACoAABeB9LsB50fFwoXwrUu2TZMgqAChnGPOdZI",
-				thumbnail: "https://media.licdn.com/dms/image/v2/D4D22AQGJ96uWo1GCGA/feedshare-shrink_800/B4DZ1sT9UpHUAc-/0/1775638665791?e=2147483647&v=beta&t=cgOdEFMwOkI2kOYfRM00gjKmLtZLZRYSwN-iPtThYNw",
-			},
-			{
 				title: "Sessionize speaker profile",
-				description: "Aaron's public speaker profile as Tedix co-founder and CTO building AI workers that operate, learn and create apps.",
-				thumbnail: "https://sessionize.com/image/9dd0-400o400o2-VMyhwFnJULGUdSwx4dw5iY.jpg",
+			},
+			{
+				title: "MCPconference London + ContainerDays",
+				href: "https://luma.com/mcplondon2026?tk=B4uiO6",
+			},
+			{
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_from-idea-to-production-mcp-is-no-longer-activity-7420019676790992896-nftx",
+			},
+			{
+				title: "AI Lowlands speakers",
+				description: "External speaker page from AI Lowlands, supporting Aaron's visibility in the AI and MCP community.",
+				href: "https://ailowlands.com/speakers/",
 			},
 		],
 	},
@@ -161,49 +81,20 @@ const sections = [
 	},
 	{
 		title: "Entrepreneurial And Corporate Innovation",
-		icon: Building2,
+		icon: BriefcaseBusiness,
 		items: [
 			{
 				title: "hubraum: Tedix gets better and cheaper with use",
-				description: "External validation from hubraum describing Tedix as AI workers that compound knowledge over time and shift companies from renting intelligence to owning it.",
+				description: "External validation from hubraum describing Tedix as AI workers that compound knowledge and reduce cost over time.",
 				href: "https://www.linkedin.com/posts/startups-ai-berlin-share-7447568362018377729-_L9a/",
-				thumbnailLabel: "hubraum",
 			},
 			{
 				title: "MediaMarktSaturn x Masumi hackathon",
-				description: "Corporate innovation evidence: Tedix tested assumptions and learned from operators around AI commerce and enterprise workflows.",
-				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_corporateinnovation-startupcollaboration-activity-7403697415842816000-5rAj",
-				thumbnailLabel: "MediaMarktSaturn",
 			},
 			{
-				title: "Customer never visits your website again",
-				description: "A commerce thesis from Agentiq World / Chatbot Summit Berlin: e-commerce is being redefined as AI interfaces become storefronts.",
-				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_what-happens-when-your-customer-never-visits-activity-7442884325781446656-8b3-",
-				thumbnailLabel: "AI Commerce",
-			},
-			{
-				description: "Adriana's previous company: a vertical SaaS platform for automotive service centers, showing hands-on experience building software for traditional SME operations.",
-			},
-			{
-				description: "Automotive community and brand experience around classic cars, enthusiast networks and the broader mobility ecosystem.",
-			},
-			{
-				thumbnailLabel: "YLAI",
-			},
-			{
-				thumbnailLabel: "Software Advice",
-			},
-			{
-				description: "Product education and community content for automotive workshops, including webinars and operational guidance.",
-			},
-			{
-				description: "Hackathon and builder track record, including public projects and technical experimentation relevant to Tedix's applied AI work.",
-				href: "https://devpost.com/koikar",
-				thumbnailLabel: "Devpost",
-			},
-			{
-				href: "https://www.youtube.com/watch?v=oLeWPdJWmHk",
-				thumbnail: "https://img.youtube.com/vi/oLeWPdJWmHk/hqdefault.jpg",
+				title: "AI commerce and MCP introduction",
+				description: "Adriana explains MCP as the hands of AI after Aaron's AI Lowlands session, making Aaron's technical work accessible to business audiences.",
+				href: "https://www.linkedin.com/posts/adriana-carmona-beltran_mcp-chatgptapps-aiapps-activity-7401885419547852801-6H97",
 			},
 		],
 	},
@@ -234,9 +125,9 @@ const sections = [
 
 const sectionOrder = [
 	"Public Speaking",
-	"AI And Thought Leadership",
-	"Entrepreneurial And Corporate Innovation",
 	"Community Development And Ecosystem",
+	"AI And Development Experience",
+	"Entrepreneurial And Corporate Innovation",
 	"Talks And Technical Media",
 ];
 
@@ -270,26 +161,15 @@ const orderedSections = [...sections].sort(
 				return (
 					<section class="rounded-[2rem] border border-border/80 bg-white/82 p-6 shadow-[0_18px_60px_rgba(15,23,42,0.08)] backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.045]">
 						<div class="mb-5 flex items-center gap-3">
-							<h2 class="inline-flex max-w-full items-center gap-3 rounded-full border border-orange-300/80 bg-orange-50/70 px-5 py-3 text-left text-sm font-bold uppercase tracking-[0.18em] text-orange-700 shadow-[0_12px_34px_rgba(251,146,60,0.14)] dark:border-orange-300/35 dark:bg-orange-400/10 dark:text-orange-200 sm:tracking-[0.22em]">
-								<Icon className="h-5 w-5 shrink-0" />
-								<span class="min-w-0 leading-snug">{section.title}</span>
-							</h2>
+							<span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 text-white shadow-lg shadow-violet-500/20"><Icon className="h-5 w-5" /></span>
+							<h2 class="font-display text-2xl font-bold text-foreground dark:text-white/95">{section.title}</h2>
 						</div>
 						<div class="grid gap-4 md:grid-cols-2">
 							{section.items.map((item) => (
-								<a href={item.href} target="_blank" rel="noreferrer" class="group flex items-start gap-4 rounded-2xl border border-border/75 bg-background/72 p-4 transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.035]">
-									{item.thumbnail ? (
-										<img src={item.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" class="h-20 w-20 shrink-0 rounded-xl border border-border/70 object-cover shadow-sm transition-transform group-hover:scale-[1.02] dark:border-white/10 sm:h-24 sm:w-24" />
-									) : item.thumbnailLabel ? (
-										<div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-violet-200/80 bg-gradient-to-br from-violet-50 via-fuchsia-50 to-orange-50 px-3 text-center shadow-sm dark:border-white/10 dark:from-violet-500/15 dark:via-fuchsia-500/10 dark:to-orange-500/10 sm:h-24 sm:w-24">
-											<span class="font-display text-[0.72rem] font-bold leading-tight text-violet-700 dark:text-violet-100">{item.thumbnailLabel}</span>
-										</div>
-									) : null}
-									<div class="min-w-0 flex-1">
-										<h3 class="font-display text-lg font-bold text-foreground dark:text-white/95">{item.title}</h3>
-										<p class="mt-2 text-sm leading-relaxed text-muted-foreground dark:text-white/60">{item.description}</p>
-										<span class="mt-4 inline-flex items-center text-sm font-semibold text-violet-600 dark:text-violet-300">Open link <ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-0.5" /></span>
-									</div>
+								<a href={item.href} target="_blank" rel="noreferrer" class="group rounded-2xl border border-border/75 bg-background/72 p-4 transition-all hover:-translate-y-0.5 hover:border-violet-400/45 dark:border-white/10 dark:bg-white/[0.035]">
+									<h3 class="font-display text-lg font-bold text-foreground dark:text-white/95">{item.title}</h3>
+									<p class="mt-2 text-sm leading-relaxed text-muted-foreground dark:text-white/60">{item.description}</p>
+									<span class="mt-4 inline-flex items-center text-sm font-semibold text-violet-600 dark:text-violet-300">Open link <ArrowRight className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-0.5" /></span>
 								</a>
 							))}
 						</div>
