@@ -177,6 +177,65 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 	expect(sourceReads).toBe(2);
 });
 
+test.each([
+	["retention rowid endpoints", "42-18", "cost-a", false, true],
+	["reversed rowid endpoints", "18-42", "cost-a", false, false],
+	["paced export with rowid endpoints", "42-18", "cost-a", true, false],
+	["retention key over the R2 limit", "sha256", "x".repeat(1024), false, true],
+	["digest-only key below the R2 limit", "sha256", "cost-a", false, false],
+] as const)(
+	"archive lake validates %s",
+	async (_label, endpoints, id, paced, valid) => {
+		const owner = "org-fixture";
+		const day = "2026-01-02";
+		const rows = [
+			{ id, __rowid: 42, org_id: owner, created_at: `${day}T08:00:00Z` },
+			{
+				id: "cost-b",
+				__rowid: 18,
+				org_id: owner,
+				created_at: `${day}T09:00:00Z`,
+			},
+		];
+		const input = gzipSync(rows.map((row) => JSON.stringify(row)).join("\n"));
+		const prefix = paced
+			? "d1-export/v1/tedi_call_costs/LOGS_DB"
+			: "d1-archive/v1/tedi_call_costs";
+		const key = `${prefix}/${owner}/${day}/${endpoints}-${sha256(input)}.ndjson.gz`;
+		const list =
+			(hasInput: boolean) =>
+			async ({ prefix }: { prefix: string }) => ({
+				contents: hasInput && key.startsWith(prefix) ? [{ key }] : [],
+			});
+		const stored = new Map<string, Uint8Array>();
+		const result = exportArchiveLake(
+			{ list: list(!paced), get: async () => input },
+			{
+				list: list(paced),
+				get: async (name) => (name === key ? input : stored.get(name)!),
+				put: async (name, value) => {
+					stored.set(name, value);
+				},
+				readJson: async () => null,
+			},
+		);
+		if (valid) {
+			const [costs] = await result;
+			expect(costs).toMatchObject({
+				table: "tedi_call_costs",
+				sourceObjects: 1,
+			});
+			const file = decodeParquet(stored.get(costs!.files[0]!.key)!);
+			expect(file.rows.map((row) => row.id)).toEqual([id, "cost-b"]);
+		} else {
+			await expect(result).rejects.toThrow(
+				"Invalid archive chunk key or endpoint IDs",
+			);
+			expect(stored.size).toBe(0);
+		}
+	},
+);
+
 test("paced D1 export resumes from its cursor and its chunks convert with per-store day counts", async () => {
 	const workEvents = Array.from({ length: 501 }, (_, i) => ({
 		__rowid: i + 1,

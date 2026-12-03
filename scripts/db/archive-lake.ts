@@ -132,12 +132,19 @@ async function convertChunk(
 	const rows = decodeArchiveRows(input);
 	const first = rows[0];
 	const last = rows.at(-1);
+	if (!first || !last || !owner)
+		throw new Error(`Invalid archive chunk key or endpoint IDs: ${sourceKey}`);
+	const keyPrefix = `${prefix}/${encodeURIComponent(owner)}/${chunkDay}/`;
+	const suffix = `-${sourceSha256}.ndjson.gz`;
+	const idKey = `${keyPrefix}${encodeURIComponent(String(first.id))}-${encodeURIComponent(String(last.id))}${suffix}`;
+	// Retention originally used rowids, and now omits oversized ID endpoints.
 	if (
-		!first ||
-		!last ||
-		!owner ||
-		sourceKey !==
-			`${prefix}/${encodeURIComponent(owner)}/${chunkDay}/${encodeURIComponent(String(first.id))}-${encodeURIComponent(String(last.id))}-${sourceSha256}.ndjson.gz`
+		sourceKey !== idKey &&
+		!(
+			store === "d1-archive" &&
+			(sourceKey === `${keyPrefix}${rowId(first)}-${rowId(last)}${suffix}` ||
+				(idKey.length > 1_024 && sourceKey === `${keyPrefix}sha256${suffix}`))
+		)
 	)
 		throw new Error(`Invalid archive chunk key or endpoint IDs: ${sourceKey}`);
 
