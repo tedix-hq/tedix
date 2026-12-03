@@ -285,11 +285,9 @@ function SystemPairRow({ pair, index }: { pair: SystemPair; index: number }) {
 
 function LayerIcon() {
 	return (
-		<motion.div
-			className="relative mx-auto mb-6 flex h-[118px] w-[158px] items-center justify-center"
+		<div
+			className="relative mx-auto mb-3 flex h-[120px] w-[150px] items-center justify-center"
 			aria-hidden="true"
-			animate={{ y: [0, -4, 0] }}
-			transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}
 		>
 			<img
 				src="/images/tedix-database-violet-scan.svg"
@@ -297,13 +295,13 @@ function LayerIcon() {
 				className="h-full w-full object-contain"
 				loading="eager"
 			/>
-		</motion.div>
+		</div>
 	);
 }
 
 function CapabilityRail() {
 	return (
-		<div className="absolute top-[410px] left-[425px] flex gap-5">
+		<div className="absolute top-[442px] left-[425px] flex gap-5">
 			<div className="relative mt-[22px] h-[224px] w-8">
 				<div className="absolute left-1/2 top-0 h-full -translate-x-1/2 border-violet-300/55 border-l-2 border-dotted" />
 				{[0, 1, 2, 3, 4].map((index) => (
@@ -405,20 +403,20 @@ function DesktopWorkflow() {
 				<DepartmentCard key={item.label} item={item} index={index} />
 			))}
 
-			<motion.div className="absolute top-[8px] left-[358px] flex items-center gap-5">
+			<motion.div className="absolute top-[8px] left-[358px] flex items-center gap-3">
 				<img
 					src="/images/tedi-astronaut-waving.png"
 					alt=""
-					className="h-[112px] w-[112px] object-contain drop-shadow-[0_16px_22px_rgba(60,30,130,0.24)]"
+					className="h-[56px] w-[56px] object-contain drop-shadow-[0_16px_22px_rgba(60,30,130,0.24)]"
 					loading="lazy"
 				/>
-				<span className="font-display text-[76px] leading-none tracking-tight text-[#161616]">
+				<span className="font-display text-[38px] leading-none tracking-tight text-[#161616]">
 					tedix
 				</span>
 			</motion.div>
 
 			<motion.div
-				className="group absolute top-[158px] left-[412px] h-[254px] w-[280px] rounded-[28px] border border-violet-300/70 bg-white/96 px-8 pt-8 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)]"
+				className="group absolute top-[158px] left-[412px] h-[286px] w-[280px] rounded-[28px] border border-violet-300/70 bg-white/96 px-8 pt-8 pb-8 text-center shadow-[0_22px_60px_rgba(124,58,237,0.22),0_0_34px_rgba(236,72,153,0.36)]"
 				whileHover={{ scale: 1.015 }}
 				transition={{ duration: 0.2, ease: "easeOut" }}
 			>
@@ -440,7 +438,7 @@ function DesktopWorkflow() {
 				<div className="relative z-10">
 					<LayerIcon />
 				</div>
-				<h3 className="relative z-10 font-black text-[#111827] text-2xl leading-tight tracking-tight">
+				<h3 className="relative z-10 font-medium uppercase tracking-[0.2em] text-violet-600 text-lg leading-tight">
 					AI INTEGRATION
 					<br />
 					LAYER
@@ -476,7 +474,7 @@ function CompactWorkflow() {
 				<div className="relative z-10">
 					<LayerIcon />
 				</div>
-				<h3 className="relative z-10 font-black text-[#111827] text-2xl leading-tight tracking-tight">
+				<h3 className="relative z-10 font-medium uppercase tracking-[0.2em] text-violet-600 text-lg leading-tight">
 					AI INTEGRATION
 					<br />
 					LAYER
@@ -546,3 +544,5 @@ export function IntegrationWorkflow() {
 		</div>
 	);
 }
+
+
