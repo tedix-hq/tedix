@@ -150,22 +150,35 @@ describe("CMS external-agent site tools", () => {
 	const sessionId = "bbbbbbbb-0000-4000-8000-000000000003";
 	const audience = "https://example.test/mcp";
 	const readScope = "mcp:content.read";
+	const writeScope = "mcp:content.write";
 	const adminScope = "mcp:content.admin";
+	const headCommit = "a".repeat(40);
 	let liveScopes: string[] = [readScope];
 	const dispatch = vi.fn(async (_request: Request) =>
 		Response.json({ success: true, data: { id: "home" } }),
 	);
+	const artifactsGet = vi.fn(async () => ({
+		[Symbol.dispose]: vi.fn(),
+		log: vi.fn(async () => [{ hash: headCommit }]),
+		readCommit: vi.fn(async (hash: string) => ({
+			hash,
+			treeHash: "b".repeat(40),
+		})),
+	}));
 	const apiFetch = vi.fn<(request: Request) => Promise<Response>>();
 	const cmsEnv = {
 		DB: {},
 		API_SERVICE: { fetch: apiFetch },
 		CMS_DISPATCH: { fetch: dispatch },
+		ARTIFACTS: { get: artifactsGet },
+		BUNDLES_BUCKET: { get: vi.fn(async () => null) },
 		PLATFORM_SERVICE_TOKEN: "service-secret",
 		CMS_INTERNAL_AUTH_TOKEN: "cms-internal-secret",
 	} as never;
 
 	beforeEach(() => {
 		dispatch.mockClear();
+		artifactsGet.mockClear();
 		liveScopes = [readScope];
 		jwt.validateToken.mockReset().mockRejectedValue(new Error("Invalid token"));
 		vi.mocked(getCmsTemplateSelection).mockImplementation(
@@ -411,6 +424,112 @@ describe("CMS external-agent site tools", () => {
 			]),
 		);
 		expect(bodies).toHaveLength(2);
+	});
+
+	it("exposes sandbox-free Artifacts theme tools by read, write and admin scope while keeping container and hot-theme writes denied", async () => {
+		bundles.listTenantBundleVersions.mockResolvedValue([
+			{
+				version: 7,
+				isActive: true,
+				deployedAt: "2026-12-02T20:00:00.000Z",
+				summary: "Active bundle",
+				sourceRevision: { kind: "artifacts_commit", value: headCommit },
+			},
+		]);
+
+		const { token: readToken } = await issue();
+		expect(
+			await (
+				await call(readToken, { tool: "read_theme_artifact_head", args: {} })
+			).json(),
+		).toMatchObject({
+			result: {
+				structuredContent: { branch: "main", sourceCommit: headCommit },
+			},
+		});
+		expect(artifactsGet).toHaveBeenCalledWith("cms-theme-landing");
+		expect(
+			await (
+				await call(readToken, { tool: "theme_list_versions", args: {} })
+			).json(),
+		).toMatchObject({
+			result: {
+				structuredContent: {
+					versions: [expect.objectContaining({ version: 7, active: true })],
+				},
+			},
+		});
+		for (const deniedTool of [
+			"commit_theme_artifact_files",
+			"stage_theme",
+			"theme_deploy",
+		]) {
+			expect(
+				await (await call(readToken, { tool: deniedTool, args: {} })).json(),
+			).toHaveProperty("error");
+		}
+
+		// Revoked write scope on the live session still blocks write tools.
+		liveScopes = [readScope];
+		const { token: staleWriteToken } = await issue("service-secret", [
+			readScope,
+			writeScope,
+		]);
+		expect(
+			await (
+				await call(staleWriteToken, {
+					tool: "commit_theme_artifact_files",
+					args: { expectedHead: headCommit, message: "No-op", files: [] },
+				})
+			).json(),
+		).toHaveProperty("error");
+
+		// Active write scope reaches commit_theme_artifact_files validation,
+		// while theme_deploy (admin) and sandbox/hot-theme writes stay absent.
+		liveScopes = [readScope, writeScope];
+		const { token: writeToken } = await issue("service-secret", [
+			readScope,
+			writeScope,
+		]);
+		expect(
+			await (
+				await call(writeToken, {
+					tool: "commit_theme_artifact_files",
+					args: { expectedHead: headCommit, message: "No-op", files: [] },
+				})
+			).json(),
+		).toMatchObject({
+			result: {
+				isError: true,
+				content: [
+					{
+						text: expect.stringContaining(
+							"Provide between 1 and 20 theme file changes",
+						),
+					},
+				],
+			},
+		});
+		expect(
+			await (await call(writeToken, { tool: "theme_deploy", args: {} })).json(),
+		).toHaveProperty("error");
+
+		liveScopes = [readScope, writeScope, adminScope];
+		const { token: allToken } = await issue("service-secret", [
+			readScope,
+			writeScope,
+			adminScope,
+		]);
+		for (const forbiddenTool of [
+			"write_hot_theme",
+			"checkout_theme_artifact_source",
+			"theme_write_file",
+			"theme_build",
+		]) {
+			expect(
+				await (await call(allToken, { tool: forbiddenTool, args: {} })).json(),
+			).toHaveProperty("error");
+		}
 	});
 
 	it("denies cross-tenant, unsigned hop, invalid token, revoked session, and requests outside the authorized read", async () => {

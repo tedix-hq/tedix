@@ -8,6 +8,7 @@ import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 
 export const CMS_AGENT_SCOPES = [
 	"mcp:content.read",
+	"mcp:content.write",
 	"mcp:content.admin",
 ] as const;
 export type CmsAgentScope = (typeof CMS_AGENT_SCOPES)[number];

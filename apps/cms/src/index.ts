@@ -634,6 +634,10 @@ async function buildSiteBuilderContext(
 	auth: AuthenticatedRequest,
 	humanAuth: CmsHumanAuthResolution,
 	recordMcpAuditEvent?: SiteBuilderToolContext["recordMcpAuditEvent"],
+	options?: {
+		knownSelection?: Awaited<ReturnType<typeof getCmsTemplateSelection>>;
+		skipServiceKey?: boolean;
+	},
 ): Promise<SiteBuilderToolContext> {
 	// Discovery must not start SDK configuration that outlives its request.
 	let sandbox: ReturnType<typeof getSiteBuilderSandbox> | undefined;
@@ -658,12 +662,16 @@ async function buildSiteBuilderContext(
 
 	const humanAuthRequired = requiresCmsHumanAuth(auth.forwardedAuth, auth.user);
 	const [serviceApiKey, templateSelection] = await Promise.all([
-		loadServiceKey(
-			env.SITE_BUILDER_STORAGE,
-			orgSlug,
-			parseCmsServiceKeys(env.CMS_SERVICE_KEYS),
-		),
-		getCmsTemplateSelection(coreQueryDb(env), orgSlug),
+		options?.skipServiceKey || !env.SITE_BUILDER_STORAGE
+			? Promise.resolve(undefined)
+			: loadServiceKey(
+					env.SITE_BUILDER_STORAGE,
+					orgSlug,
+					parseCmsServiceKeys(env.CMS_SERVICE_KEYS),
+				),
+		options?.knownSelection !== undefined
+			? Promise.resolve(options.knownSelection)
+			: getCmsTemplateSelection(coreQueryDb(env), orgSlug),
 	]);
 	const templateSlug = normalizeCmsTemplateSlug(
 		templateSelection?.blogTemplateSlug ?? templateSelection?.metaTemplateSlug,
@@ -1085,10 +1093,26 @@ async function handleMcpRequest(c: {
 			{ name: "cms", version: "0.1.0" },
 			{ instructions },
 		);
-		const { registerCmsExternalAgentTools } =
-			await import("./agent/cms-external-agent-tools");
+		const [siteBuilderCtx, { registerCmsExternalAgentTools }] =
+			await Promise.all([
+				buildSiteBuilderContext(
+					orgSlug,
+					c.env,
+					auth,
+					humanAuth,
+					auditRecorder,
+					{ knownSelection: cmsSelection, skipServiceKey: true },
+				),
+				import("./agent/cms-external-agent-tools"),
+			]);
 		installCmsToolAudit(server, auditRecorder);
-		registerCmsExternalAgentTools(server, c.env, orgSlug, externalAgent.scopes);
+		registerCmsExternalAgentTools(
+			server,
+			c.env,
+			orgSlug,
+			externalAgent.scopes,
+			siteBuilderCtx,
+		);
 		return mountMcp(server, c.req.raw, {
 			route: "/mcp",
 			cors: { origin },
