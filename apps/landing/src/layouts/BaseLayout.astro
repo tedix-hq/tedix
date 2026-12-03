@@ -1,0 +1,127 @@
+---
+import "../styles/globals.css";
+import { Font } from "astro:assets";
+import { ClientRouter } from "astro:transitions";
+import Navbar from "../components/Navbar.astro";
+import Footer from "../components/Footer.astro";
+
+interface Props {
+	title: string;
+	description?: string;
+	image?: string;
+}
+
+const {
+	title,
+	description = "Your tedi learns how your business works, builds what you need, and gets smarter every day. You focus on what matters.",
+	image = "/og-image.png"
+} = Astro.props;
+
+// Generate canonical URL for current page
+const canonicalURL = new URL(Astro.url.pathname, Astro.site);
+
+import { env } from 'cloudflare:workers';
+
+// Get app context from middleware
+const appSlug = Astro.locals.appSlug || "tedix";
+const promptwatchProjectId = env.PROMPTWATCH_PROJECT_ID;
+const deploymentEnv = env.ENVIRONMENT;
+const shouldLoadPromptwatch =
+	(deploymentEnv === "production" || deploymentEnv === "staging") && Boolean(promptwatchProjectId);
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="description" content={description} />
+		<link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+		<link rel="canonical" href={canonicalURL} />
+		<link rel="sitemap" href="/sitemap-index.xml" />
+		<meta name="generator" content={Astro.generator} />
+
+		<!-- Fonts (via Astro experimental Fonts API) -->
+		<Font cssVariable="--font-raleway" preload />
+		<Font cssVariable="--font-comfortaa" preload />
+
+		<!-- Open Graph -->
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content={canonicalURL} />
+		<meta property="og:site_name" content="Tedix" />
+		<meta property="og:locale" content="en_US" />
+		<meta property="og:image" content={new URL(image, Astro.site)} />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content={title} />
+
+		<!-- Twitter -->
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content={title} />
+		<meta name="twitter:description" content={description} />
+		<meta name="twitter:creator" content="@tedix_ai" />
+		<meta name="twitter:image" content={new URL(image, Astro.site)} />
+
+		<!-- Named slot for page-specific head content -->
+		<slot name="head" />
+
+		<!-- JSON-LD Organization (sitewide) -->
+		<script type="application/ld+json" set:html={JSON.stringify({
+			"@context": "https://schema.org",
+			"@type": "Organization",
+			"name": "Tedix",
+			"url": "https://tedix.dev",
+			"logo": "https://tedix.dev/favicon.ico",
+			"description": "AI that learns your business — your tedi builds, monitors, and grows smarter every day.",
+			"sameAs": [
+				"https://x.com/tedix_ai",
+				"https://www.linkedin.com/company/tedix-ai"
+			]
+		})} />
+
+		<title>{title}</title>
+
+		<!-- View Transitions for smooth page navigation -->
+		<ClientRouter />
+
+		{shouldLoadPromptwatch && (
+			<script
+				src="https://ingest.promptwatch.com/js/client.min.js"
+				data-project-id={promptwatchProjectId}
+				defer
+			/>
+		)}
+
+		<!-- Theme Script (runs before render to prevent flash) -->
+		<script is:inline>
+			const getTheme = () => {
+				if (typeof localStorage !== "undefined" && localStorage.getItem("theme")) {
+					return localStorage.getItem("theme");
+				}
+				if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+					return "dark";
+				}
+				return "light";
+			};
+			const theme = getTheme();
+			if (theme === "dark") {
+				document.documentElement.classList.add("dark");
+			}
+		</script>
+	</head>
+	<body class="font-sans antialiased min-h-screen flex flex-col">
+		<a
+			href="#main-content"
+			class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-4 focus:left-4 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-md focus:outline-none focus:ring-2 focus:ring-ring"
+		>
+			Skip to content
+		</a>
+		<Navbar />
+		<main id="main-content" class="flex-grow" role="main">
+			<slot />
+		</main>
+		<Footer appSlug={appSlug} />
+	</body>
+</html>
