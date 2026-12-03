@@ -240,7 +240,7 @@ describe("cleanupAttemptWorktrees", () => {
 			expect(existsSync(`${tree.path}.tedix.json`)).toBe(true);
 		});
 	}
-	test("refreshes remote main before removing a pushed custom-root worktree", () => {
+	test("removes a pushed custom-root worktree while the shared origin/main ref is locked", () => {
 		const { repo, root } = fixture();
 		const tree = provisionAttemptWorktree({ ...ownership, cwd: repo, root });
 		writeFileSync(join(tree.path, "README.md"), "pushed\n");
@@ -249,9 +249,19 @@ describe("cleanupAttemptWorktrees", () => {
 		const old = git(repo, ["rev-parse", "origin/main"]);
 		git(tree.path, ["push", "origin", "HEAD:main"]);
 		git(repo, ["update-ref", "refs/remotes/origin/main", old]);
+		const refLock = join(
+			repo,
+			".git",
+			"refs",
+			"remotes",
+			"origin",
+			"main.lock",
+		);
+		writeFileSync(refLock, "");
 		expect(cleanupAttemptWorktrees({ ...ownership, cwd: tree.path })).toEqual([
 			{ path: tree.path, removed: true },
 		]);
+		expect(git(repo, ["rev-parse", "origin/main"])).toBe(old);
 		expect(existsSync(`${tree.path}.tedix.json`)).toBe(false);
 	});
 });

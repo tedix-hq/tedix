@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
@@ -24,7 +25,7 @@ import {
 	workItems,
 } from "../../schema/work-items";
 import { getWorkApprovalProposal } from "./approvals";
-import { previewWorkAdmission } from "./admissions";
+import { prepareWorkAdmission, previewWorkAdmission } from "./admissions";
 import { deriveWorkItemReadiness } from "./readiness";
 import {
 	appendWorkAttemptSteps,
@@ -35,6 +36,7 @@ import {
 	heartbeatWorkItemAttempt,
 	listLiveWorkAttemptHolders,
 	listWorkItemAttempts,
+	startWorkItemAttempt,
 } from "./attempts";
 import {
 	createWorkBudgetEnvelope,
@@ -484,6 +486,102 @@ for (const store of ["d1", "postgres"] as const)
 			expect(
 				(await preview("plain", "spec-plain", "old-session")).rejection,
 			).toBeUndefined();
+		});
+
+		it("refuses a mismatched lane harness and fences reassignment before start", async () => {
+			const principalId = "assignment-runner";
+			const workItemId = "assigned-lane";
+			await db.insert(coreTable(db, externalAgentPrincipals)).values({
+				id: principalId,
+				organizationId: "orchard",
+				key: principalId,
+				displayName: "Runner",
+				credentialBindingType: "api_key",
+				credentialBindingId: "assignment-binding",
+				createdByType: "user",
+				createdById: "person",
+			});
+			await db.insert(coreTable(db, externalAgentSessions)).values(
+				["claude-code", "codex"].map((harness) => ({
+					id: `${harness}-assignment`,
+					organizationId: "orchard",
+					principalId,
+					externalSessionKey: `${harness}:assignment`,
+					harness,
+					harnessVersion: "1.0.0",
+					modelProvider: "fixture",
+					modelId: "fixture",
+					modelVersion: "1.0.0",
+					identitySource: "explicit" as const,
+					startedAt: at,
+					lastSeenAt: at,
+				})),
+			);
+			await db.insert(coreTable(db, workItems)).values({
+				id: workItemId,
+				orgId: "orchard",
+				projectId: "trees",
+				title: "Assigned lane",
+				disposition: "accepted",
+				admissionSpecRevision: "assigned-to-codex",
+				executorType: "external_agent",
+				executorId: "codex",
+				dispatchState: "ready",
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: expires,
+				createdAt: at,
+			});
+			const prepare = (
+				harness: string,
+				expectedAdmissionSpecRevision: string,
+			) =>
+				prepareWorkAdmission(db, {
+					id: crypto.randomUUID(),
+					orgId: "orchard",
+					workItemId,
+					expectedWorkItemVersion: 1,
+					expectedAdmissionSpecRevision,
+					executorType: "external_agent",
+					executorId: principalId,
+					executorSessionId: `${harness}-assignment`,
+					externalSessionKey: `${harness}:assignment`,
+					now: at,
+					leaseTtlMs: 300_000,
+				});
+			const start = (
+				harness: string,
+				admission: Awaited<ReturnType<typeof prepare>>,
+			) =>
+				startWorkItemAttempt(db, {
+					orgId: "orchard",
+					workItemId,
+					admissionId: admission.id,
+					admission,
+					executor: { type: "external_agent", id: principalId },
+					sessionId: `${harness}-assignment`,
+					externalSessionKey: `${harness}:assignment`,
+					startedAt: at,
+					expiresAt: admission.expiresAt,
+				});
+			await expect(prepare("claude-code", "assigned-to-codex")).rejects.toThrow(
+				"Work is assigned to codex; the verified session reports claude-code",
+			);
+			const stale = await prepare("codex", "assigned-to-codex");
+			const items = coreTable(db, workItems);
+			await db
+				.update(items)
+				.set({
+					executorId: "claude-code",
+					admissionSpecRevision: "assigned-to-claude-code",
+				})
+				.where(eq(items.id, workItemId));
+			await expect(start("codex", stale)).rejects.toThrow();
+			const started = await start(
+				"claude-code",
+				await prepare("claude-code", "assigned-to-claude-code"),
+			);
+			expect(started.attempt.attemptNumber).toBe(1);
+			expect(started.attempt.executorSessionId).toBe("claude-code-assignment");
 		});
 
 		it("holds dispatch when queuing a stop but lets the runner renew its lease", async () => {

@@ -208,7 +208,7 @@ export function cleanupAttemptWorktrees(
 		.split("\0\0")
 		.map((block) => block.split("\0"));
 	const results: WorktreeCleanupResult[] = [];
-	let fetched = false;
+	let remoteMain: string | undefined;
 	for (const entry of entries) {
 		const path = entry.find((line) => line.startsWith("worktree "))?.slice(9);
 		if (!path || path === primaryRepo) continue;
@@ -232,19 +232,24 @@ export function cleanupAttemptWorktrees(
 			if (git(path, ["status", "--porcelain", "--untracked-files=all"])) {
 				throw new Error("worktree has local changes");
 			}
-			if (!fetched) {
-				git(primaryRepo, [
+			if (!remoteMain) {
+				// Only this worktree's FETCH_HEAD changes. In particular, ignore
+				// origin's configured refmap so this cannot race a runner fetch.
+				git(path, [
 					"fetch",
+					"--no-tags",
+					"--no-prune",
+					"--refmap=",
 					"origin",
-					"+refs/heads/main:refs/remotes/origin/main",
+					"refs/heads/main",
 				]);
-				fetched = true;
+				remoteMain = git(path, ["rev-parse", "--verify", "FETCH_HEAD"]);
 			}
 			git(primaryRepo, [
 				"merge-base",
 				"--is-ancestor",
 				git(path, ["rev-parse", "HEAD"]),
-				"origin/main",
+				remoteMain,
 			]);
 			// Keep this CLI process in an existing directory when settling from the worktree.
 			const current = relative(path, process.cwd());

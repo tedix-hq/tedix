@@ -29,6 +29,7 @@ import {
 	rootAttemptBudgetAvailable,
 } from "./child-delegation";
 import { capApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
+import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-items";
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
 import {
@@ -625,15 +626,18 @@ async function evaluate(
 					"The session that handed in the result cannot check it; start a fresh session",
 			},
 		};
-	// An owner-pinned Work admits only the exact executor session and model its
-	// dispatch plan names, checked against the enrolled external Agent-Session's
-	// verified identity. A local workModels file cannot hold this on a mixed
-	// fleet, so the check runs here before any Attempt exists; Work without a
-	// pin costs and changes nothing.
+	// Reassignment changes the admission spec revision even when the Work
+	// version stays the same. The Attempt insert fences that revision.
+	const assignedHarness =
+		item.executorType == null || item.executorType === "external_agent"
+			? LocalExecutorSchema.safeParse(
+					item.executorId ?? item.metadata?.executor,
+				).data
+			: undefined;
 	const modelRequirement = laneDispatchModelRequirement(
 		item.metadata?.laneDispatch,
 	);
-	if (modelRequirement) {
+	if (assignedHarness || modelRequirement) {
 		const session =
 			p.executorType === "external_agent"
 				? (
@@ -645,15 +649,24 @@ async function evaluate(
 						})
 					)[0]
 				: undefined;
+		if (assignedHarness && session?.harness !== assignedHarness)
+			return {
+				...empty,
+				rejection: {
+					code: "capability_blocked",
+					reason: `Work is assigned to ${assignedHarness}; ${session ? `the verified session reports ${session.harness}` : `the ${p.executorType} executor has no matching external Agent-Session`}`,
+				},
+			};
 		const reported = session
 			? `${session.modelProvider}/${session.modelId}`
 			: undefined;
 		if (
-			!session ||
-			session.harness !== modelRequirement.executor ||
-			!modelRequirement.model ||
-			(session.modelId !== modelRequirement.model &&
-				reported !== modelRequirement.model)
+			modelRequirement &&
+			(!session ||
+				session.harness !== modelRequirement.executor ||
+				!modelRequirement.model ||
+				(session.modelId !== modelRequirement.model &&
+					reported !== modelRequirement.model))
 		)
 			return {
 				...empty,
