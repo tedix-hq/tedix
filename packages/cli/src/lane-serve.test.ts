@@ -16175,7 +16175,7 @@ describe("watching and steering a run", () => {
 		).toHaveLength(1);
 	});
 
-	it("replays a finished native turn instead of sending it again when the runner stops before its result is used", async () => {
+	it("replays a finished native turn after restart at the subscription accounting save", async () => {
 		const f = fixture();
 		f.items.splice(1);
 		f.control.terminateNative = true;
@@ -16183,20 +16183,51 @@ describe("watching and steering a run", () => {
 			mkdirSync(destination, { recursive: true });
 			return destination;
 		};
-		await f.dispatcher.tick();
+		f.config.routingConfig = join(f.dir, "routing.json");
+		writeFileSync(
+			f.config.routingConfig,
+			JSON.stringify({
+				...testRoutingPolicy,
+				attemptPricing: {
+					codex: {
+						basis: "subscription_share",
+						monthlyPriceUsd: 144,
+						windowMinutes: 300,
+					},
+				},
+			}),
+		);
+		const first = f.restart();
+		const internal = first as unknown as {
+			save: (path: string, receipt: Record<string, unknown>) => void;
+		};
+		const save = internal.save.bind(first);
+		let accountingReceipt: string | undefined;
+		internal.save = (path, receipt) => {
+			save(path, receipt);
+			if (
+				!accountingReceipt &&
+				receipt.phase === "running" &&
+				"subscriptionShareUsd" in receipt
+			)
+				accountingReceipt = readFileSync(path, "utf8");
+		};
+		await first.tick();
 		await until(() => f.releases.length === 1);
 		f.releases[0]!();
-		await f.dispatcher.drain();
-		// The terminal record replaced the marker before the result was used.
-		const atTerminal = JSON.parse(f.control.receiptsAtTerminal[0]!);
+		await first.drain();
+		// Capture the actual accounting save, not just the earlier terminal hook.
+		expect(accountingReceipt).toBeDefined();
+		const atTerminal = JSON.parse(accountingReceipt!);
 		expect(atTerminal.nativeAgentTurn).toMatchObject({
 			marker: "marker-1",
 			terminal: { event: { status: "completed" } },
 		});
 		expect(atTerminal.pendingTurnEnd).toBeUndefined();
-		// The runner stopped right there with the Attempt and checkout still live.
+		expect(atTerminal.outcome).toBeUndefined();
+		// Restart from precisely that saved boundary with the Attempt still live.
 		const path = join(f.dir, `${item().id}-2.json`);
-		writeFileSync(path, f.control.receiptsAtTerminal[0]!);
+		writeFileSync(path, accountingReceipt!);
 		mkdirSync(atTerminal.repo, { recursive: true });
 		f.control.history.data = [
 			{

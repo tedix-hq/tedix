@@ -10294,9 +10294,9 @@ ${message.body}`,
 					receipt.quotaBefore = await readQuota();
 				receipt.quotaStartedAt = Date.now();
 			}
-			// A pending turn-end read means that native turn already ended; its
-			// marker must not stand in for the next follow-up's brief.
-			if (pendingTurnEnd) delete receipt.nativeAgentTurn;
+			// Keep the terminal result across the pending read as well: after the
+			// read succeeds, a restart must still replay it until settlement or a
+			// new follow-up checkpoint durably replaces it.
 			this.save(path, receipt);
 			let resumeThreadHostTurn = adopted?.threadHostTurn;
 			let resumeNativeTurn = pendingTurnEnd
@@ -10727,9 +10727,8 @@ ${message.body}`,
 					return true;
 				} catch (error) {
 					if (!(error instanceof TurnEndFollowUpReadError)) throw error;
-					// The pending read, or the failed run, now carries this turn's
-					// end; its marker must not stand in for the next follow-up's brief.
-					if (receipt.nativeAgentTurn?.terminal) delete receipt.nativeAgentTurn;
+					// Retain the terminal result until the pending read or settlement
+					// is durable; retry exhaustion can also pass through async cleanup.
 					const retries = (activePendingTurnEnd?.retries ?? 0) + 1;
 					if (retries > MAX_TURN_END_READ_RETRIES) throw error;
 					const delayMs = this.turnEndRetryDelayMs(retries);
@@ -10878,8 +10877,8 @@ ${message.body}`,
 				run.launching = undefined;
 				if (!(await finishTurnStepRead("follow_up"))) return;
 			}
-			// No further turn follows; the finished turn needs no replay.
-			if (receipt.nativeAgentTurn?.terminal) delete receipt.nativeAgentTurn;
+			// Retain the terminal result through cleanup and accounting: either
+			// can save a receipt before the settlement continuation is durable.
 			providerRequests?.close("attempt_ended");
 			providerRequests = undefined;
 			await nativeAgent?.close();
@@ -11266,6 +11265,8 @@ ${message.body}`,
 						"Run ended without a terminal outcome; local work retained";
 				}
 				receipt.phase = "settling";
+				// The same atomic receipt save now carries the terminal outcome.
+				if (receipt.nativeAgentTurn?.terminal) delete receipt.nativeAgentTurn;
 				this.save(path, receipt);
 				await this.settle(receipt);
 			} else if (
@@ -11282,6 +11283,9 @@ ${message.body}`,
 					delete receipt.pendingCommitProof;
 					delete receipt.failure;
 				}
+				// A paused provider failure intentionally starts a fresh turn once
+				// its route recovers; the pause and removal are saved together.
+				if (providerFaultPaused) delete receipt.nativeAgentTurn;
 				this.save(path, receipt);
 			} else if (
 				receipt.phase !== "settled" &&
