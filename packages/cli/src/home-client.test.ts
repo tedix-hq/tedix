@@ -654,6 +654,47 @@ describe("@tedix/cli home client helpers", () => {
 		});
 	});
 
+	test("rawRequest keeps caller clientCapabilities and defaults the rest", async () => {
+		const sent: Record<string, unknown>[] = [];
+		const client = new TedixHomeClient({
+			fetch: async (_input, init) => {
+				const body = JSON.parse(String(init?.body)) as {
+					id: string;
+					method: string;
+					params: Record<string, unknown>;
+				};
+				sent.push(body.params._meta as Record<string, unknown>);
+				return Response.json({
+					jsonrpc: "2.0",
+					id: body.id,
+					result:
+						body.method === "server/discover"
+							? { supportedVersions: ["2026-07-28"], capabilities: {} }
+							: { resultType: "complete", tools: [] },
+				});
+			},
+			headers: {},
+			timeoutMs: 1_000,
+			url: "https://example.com/mcp",
+		});
+		const key = "io.modelcontextprotocol/clientCapabilities";
+
+		await client.rawRequest("tools/list", { _meta: { [key]: {} } });
+		await client.rawRequest("tools/list", {
+			_meta: { [key]: { elicitation: { url: {} } } },
+		});
+		await client.rawRequest("tools/list", {});
+
+		expect(sent.slice(1).map((meta) => meta[key])).toEqual([
+			{},
+			{ elicitation: { url: {} } },
+			{
+				elicitation: { form: {} },
+				extensions: { "io.modelcontextprotocol/tasks": {} },
+			},
+		]);
+	});
+
 	test("rejects a Task result when the server did not advertise the Tasks extension", async () => {
 		const client = new TedixHomeClient({
 			fetch: async (_input, init) => {

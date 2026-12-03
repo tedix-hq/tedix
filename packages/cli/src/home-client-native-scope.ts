@@ -261,7 +261,14 @@ export async function rawModernRequest(
 				...trace.meta,
 				[MCP_PROTOCOL_VERSION_META_KEY]: MCP_MODERN_PROTOCOL_VERSION,
 				[MCP_CLIENT_INFO_META_KEY]: CLI_CLIENT_INFO,
-				[MCP_CLIENT_CAPABILITIES_META_KEY]: CLI_CLIENT_CAPABILITIES,
+				// `tedix mcp call` callers may declare their own capabilities, for
+				// example URL-only or empty elicitation, to exercise the server.
+				[MCP_CLIENT_CAPABILITIES_META_KEY]: Object.hasOwn(
+					trace.meta,
+					MCP_CLIENT_CAPABILITIES_META_KEY,
+				)
+					? trace.meta[MCP_CLIENT_CAPABILITIES_META_KEY]
+					: CLI_CLIENT_CAPABILITIES,
 			},
 		},
 	};
