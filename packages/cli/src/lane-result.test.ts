@@ -140,6 +140,44 @@ describe("structured lane results", () => {
 			expect(parseCodexLaneResult(JSON.stringify(output))).toEqual(result);
 		}
 	});
+	it("requires every property of every object, as Codex structured output does", () => {
+		// OpenAI rejected the whole schema (invalid_json_schema) when a blocked
+		// capability's optional note was missing from required, failing every Codex run.
+		const loose: string[] = [];
+		const walk = (node: unknown, path: string) => {
+			if (typeof node !== "object" || node === null) return;
+			const object = node as {
+				type?: unknown;
+				properties?: object;
+				required?: string[];
+			};
+			if (object.type === "object" && object.properties)
+				for (const key of Object.keys(object.properties))
+					if (!object.required?.includes(key)) loose.push(`${path}.${key}`);
+			for (const [key, value] of Object.entries(node))
+				walk(value, `${path}.${key}`);
+		};
+		walk(CodexLaneResultJsonSchema, "$");
+		expect(loose).toEqual([]);
+		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
+		const output = {
+			...Object.fromEntries(
+				CodexLaneResultJsonSchema.required.map((key) => [key, null]),
+			),
+			...base,
+			outcome: "blocked",
+			blocked: {
+				kind: "capability",
+				capability: "production read",
+				note: null,
+			},
+		};
+		expect(parseCodexLaneResult(JSON.stringify(output))).toEqual({
+			...base,
+			outcome: "blocked",
+			blocked: { kind: "capability", capability: "production read" },
+		});
+	});
 	it("drops a field that belongs to another outcome in Codex files", () => {
 		const deferred = {
 			workItemId: wait.workItemId,

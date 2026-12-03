@@ -130,14 +130,55 @@ export type LaneResult = z.infer<typeof LaneResultSchema>;
 // Structured Outputs requires an object root and every property to be required.
 // Fields absent from an outcome use null; the strict outcome schema still decides
 // which non-null fields are allowed and required when the dispatcher reads them.
-const codexResultVariants = LaneResultSchema.options.map((option) =>
-	z.toJSONSchema(option, {
+// Nested objects (such as a blocked capability's optional note) follow the
+// same rule: every property is required, and an optional one accepts null.
+// The flat Codex parser drops those nulls again before the strict schema reads them.
+const codexNullableNestedKeys = new Set<string>();
+function requireNestedProperties(schema: unknown): void {
+	if (Array.isArray(schema)) {
+		for (const item of schema) requireNestedProperties(item);
+		return;
+	}
+	if (typeof schema !== "object" || schema === null) return;
+	const node = schema as {
+		type?: unknown;
+		properties?: Record<string, object>;
+		required?: string[];
+	};
+	if (node.type === "object" && node.properties) {
+		const required = new Set(node.required ?? []);
+		for (const [key, property] of Object.entries(node.properties)) {
+			if (required.has(key)) continue;
+			node.properties[key] = { anyOf: [property, { type: "null" }] };
+			codexNullableNestedKeys.add(key);
+		}
+		node.required = Object.keys(node.properties);
+	}
+	for (const [key, value] of Object.entries(node))
+		if (key !== "required") requireNestedProperties(value);
+}
+const codexResultVariants = LaneResultSchema.options.map((option) => {
+	const variant = z.toJSONSchema(option, {
 		target: "draft-7",
 		override: ({ jsonSchema }) => {
 			delete jsonSchema.default;
 		},
-	}),
-);
+	});
+	for (const property of Object.values(variant.properties ?? {}))
+		requireNestedProperties(property);
+	return variant;
+});
+function dropNestedNulls(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(dropNestedNulls);
+	if (typeof value !== "object" || value === null) return value;
+	return Object.fromEntries(
+		Object.entries(value)
+			.filter(
+				([key, field]) => !(field === null && codexNullableNestedKeys.has(key)),
+			)
+			.map(([key, field]) => [key, dropNestedNulls(field)]),
+	);
+}
 const codexResultKeys = [
 	...new Set(
 		codexResultVariants.flatMap((variant) => Object.keys(variant.properties!)),
@@ -181,12 +222,14 @@ function parseResult(
 	)?.properties;
 	if (!own) return LaneResultSchema.parse(value);
 	const ignored: string[] = [];
-	const fields = Object.entries(value).filter(([key, field]) => {
-		if (flat && field === null && codexResultKeys.includes(key)) return false;
-		if (Object.hasOwn(own, key)) return true;
-		ignored.push(key);
-		return false;
-	});
+	const fields = Object.entries(value)
+		.filter(([key, field]) => {
+			if (flat && field === null && codexResultKeys.includes(key)) return false;
+			if (Object.hasOwn(own, key)) return true;
+			ignored.push(key);
+			return false;
+		})
+		.map(([key, field]) => [key, flat ? dropNestedNulls(field) : field]);
 	const result = LaneResultSchema.parse(Object.fromEntries(fields));
 	if (ignored.length)
 		warn(
