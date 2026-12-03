@@ -262,6 +262,49 @@ export function parseLaneResult(
 	);
 }
 
+export class LaneResultWorkMismatchError extends Error {}
+
+/**
+ * Checks the echoed fence against the admitted Work revision. A different
+ * workItemId is a cross-item mistake and throws. Drift in workVersion,
+ * contractVersion or outcomeText is an echo error, not a different contract:
+ * the agent was briefed with the admitted values, and settlement compares the
+ * admitted revision with the live Work before it writes, so a real contract
+ * change still stops settlement there. The admitted values replace the echo
+ * and `warn` names each drifted field.
+ */
+export function reconcileLaneResultFence(
+	result: LaneResult,
+	admitted: Pick<LaneResult, "workItemId" | "workVersion" | "outcomeText"> & {
+		contractVersion: number | undefined;
+	},
+	warn: (message: string) => void,
+): LaneResult {
+	const show = (value: unknown) => JSON.stringify(value).slice(0, 120);
+	const mismatches = (
+		["workItemId", "workVersion", "contractVersion", "outcomeText"] as const
+	)
+		.filter((field) => result[field] !== admitted[field])
+		.map(
+			(field) =>
+				`${field} expected ${show(admitted[field])}, got ${show(result[field])}`,
+		);
+	if (result.workItemId !== admitted.workItemId)
+		throw new LaneResultWorkMismatchError(
+			`Structured lane result names another Work Item: ${mismatches.join("; ")}`,
+		);
+	const { contractVersion } = admitted;
+	if (contractVersion === undefined)
+		throw new LaneResultWorkMismatchError(
+			"The admitted Work has no acceptance contract to settle a result against",
+		);
+	if (!mismatches.length) return result;
+	warn(
+		`Structured lane result echo drifted from the admitted Work contract; settling with the admitted values: ${mismatches.join("; ")}`,
+	);
+	return { ...result, ...admitted, contractVersion };
+}
+
 /** A closed card, a missing inbox row, or an agent's reply is not human consent. */
 export function laneWaitResponse(
 	wait: LaneWait,

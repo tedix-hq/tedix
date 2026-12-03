@@ -20,6 +20,8 @@ import {
 	laneWaitResponse,
 	laneWaitTerminal,
 	parseLaneResult,
+	reconcileLaneResultFence,
+	LaneResultWorkMismatchError,
 	verifyExistingLaneResult,
 	verifyRepositoryLaneResult,
 	type ExistingLaneResult,
@@ -310,6 +312,39 @@ describe("structured lane results", () => {
 				outcome: "verified",
 			}),
 		).toContain('Invalid "outcome" discriminator; expected');
+	});
+	it("settles a verdict whose echo drifted but fails one naming another Work Item", () => {
+		const admitted = {
+			workItemId: wait.workItemId,
+			workVersion: 3,
+			contractVersion: 1,
+			outcomeText: wait.outcomeText,
+		};
+		const verdict: LaneResult = {
+			...admitted,
+			workVersion: 4,
+			outcomeText: "Owner controls confirmed",
+			outcome: "review_verdict",
+			verdict: "pass",
+			evidence: "Checked the live owner controls",
+		};
+		const warnings: string[] = [];
+		expect(
+			reconcileLaneResultFence(verdict, admitted, (m) => warnings.push(m)),
+		).toEqual({ ...verdict, ...admitted });
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain("workVersion expected 3, got 4");
+		expect(warnings[0]).toContain(
+			'outcomeText expected "Confirm owner controls", got "Owner controls confirmed"',
+		);
+		expect(warnings[0]).not.toContain("contractVersion");
+		expect(() =>
+			reconcileLaneResultFence(
+				{ ...verdict, workItemId: wait.orgId },
+				admitted,
+				() => {},
+			),
+		).toThrow(LaneResultWorkMismatchError);
 	});
 	it("releases only a complete resolving response from the exact human", () => {
 		expect(laneWaitResponse(wait, interaction())).toBe(responseId);
