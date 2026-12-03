@@ -36,10 +36,12 @@ Then:
 agent names from `BuiltInLocalExecutorSchema`, `acp-agents.ts`, `agent-traits.ts`,
 and `*-agent-adapter.ts` (plus `local-*` configured ids) and walks the runner's
 local import graph inside `packages/cli/src/`. It fails when any runner file or
-helper compares a value to a registered agent name. Adapters, `acp-agents.ts`,
+helper compares a value to a registered agent name, directly or through a
+statically resolved constant. Adapters, `acp-agents.ts`,
 `agent-traits.ts`, host-integration/hook code and tests are exempt. Remaining
-legacy comparisons are tracked individually per file in
-`scripts/agent-names-baseline.json`, so replacing an old comparison with a new
-one fails the gate. After removing legacy comparisons, run
-`bun scripts/lint-agent-names.ts --update-baseline`. Never add an entry to make
-a new comparison pass: add a capability or a trait instead.
+legacy comparisons are tracked by expression and AST position in
+`scripts/agent-names-baseline.json`, so moving a comparison to a different
+branch fails the gate. Run `bun scripts/lint-agent-names.ts --update-baseline`
+to prune removed sites; it refuses new signatures. Edits that shift the AST
+position of a surviving site require reviewing that baseline entry. Use a
+capability or trait for new behavior.

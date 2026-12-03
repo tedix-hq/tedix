@@ -91,6 +91,86 @@ describe("lint-agent-names", () => {
 		);
 	});
 
+	test("resolves constant operands through lexical scopes and local imports", () => {
+		const runner = "packages/cli/src/lane-check.ts";
+		withTempRepo(
+			{
+				"packages/api-contract/src/schemas/local-executor.ts":
+					'export const BuiltInLocalExecutorSchema = z.enum(["codex"]);',
+				"packages/cli/src/agent-traits.ts": `
+					const TRAITS = {};
+					export const AGENT = "codex" as const;
+					export default { preferred: AGENT } as const;
+				`,
+				"packages/cli/src/settings.ts":
+					'export { AGENT as PREFERRED } from "./agent-traits";',
+				[runner]: `
+					import { PREFERRED } from "./settings";
+					import * as settings from "./settings";
+					import names from "./agent-traits";
+					const DEFAULT_AGENT = PREFERRED;
+					export function check(executor: string) {
+						if (executor === DEFAULT_AGENT) return 1;
+						if (names.preferred === executor) return 2;
+						switch (executor) { case settings.PREFERRED: return 3; }
+						function shadow(DEFAULT_AGENT: string) {
+							return executor === DEFAULT_AGENT;
+						}
+						{ const PREFERRED = "other"; if (executor === PREFERRED) return 4; }
+						return shadow(executor);
+					}
+				`,
+			},
+			(root) => {
+				expect(
+					scan(root)[runner]?.map((finding) => finding.split(" @ ")[0]),
+				).toEqual([
+					'check > executor === DEFAULT_AGENT ["codex"]',
+					'check > names.preferred ["codex"] === executor',
+					'check > switch (executor) > case settings.PREFERRED ["codex"]',
+				]);
+			},
+		);
+	});
+
+	test("rejects moving an unchanged comparison from preview to the normal path", () => {
+		const runner = "packages/cli/src/lane-check.ts";
+		const source = (preview: string, normal: string) => `
+			export function run(executor: string, preview: boolean) {
+				if (preview) {
+					return ${preview};
+				}
+				return ${normal};
+			}
+		`;
+		const comparison = 'executor === "codex"';
+		withTempRepo(
+			{
+				"packages/api-contract/src/schemas/local-executor.ts":
+					'export const BuiltInLocalExecutorSchema = z.enum(["codex"]);',
+				[runner]: source(comparison, "false"),
+			},
+			(root) => {
+				const baseline = scan(root);
+				expect(baseline[runner]).toHaveLength(1);
+				writeFixture(root, {
+					[runner]: `// Different line numbers\n${source(comparison, "false")}`,
+				});
+				expect(checkAgainstBaseline(scan(root), baseline)).toEqual([]);
+				writeFixture(root, { [runner]: source("false", comparison) });
+				expect(checkAgainstBaseline(scan(root), baseline)).toEqual([
+					expect.stringContaining(`disallowed agent-name comparison`),
+					expect.stringContaining(`stale baseline entry`),
+				]);
+				expect(
+					checkAgainstBaseline(scan(root), baseline, { allowRemovals: true }),
+				).toEqual([
+					expect.stringContaining(`disallowed agent-name comparison`),
+				]);
+			},
+		);
+	});
+
 	test("derives registered agent names dynamically from schemas, ACP rows, traits, adapters and local-* ids", () => {
 		withTempRepo(
 			{
@@ -121,7 +201,11 @@ describe("lint-agent-names", () => {
 					"gamma",
 				]);
 				const actual = scan(root);
-				expect(actual["packages/cli/src/lane-check.ts"]).toEqual([
+				expect(
+					actual["packages/cli/src/lane-check.ts"]?.map(
+						(finding) => finding.split(" @ ")[0],
+					),
+				).toEqual([
 					'f > "beta" !== x',
 					'f > switch (x) > case "local-custom"',
 					'f > x == "gamma"',

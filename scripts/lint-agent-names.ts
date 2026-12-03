@@ -21,6 +21,7 @@ import {
 	childNodes,
 	moduleSpecifier,
 	parseModule,
+	type Program,
 	propertyKeyName,
 	stringValue,
 	walk,
@@ -150,14 +151,278 @@ export function discoverAgentNames(repoRoot = REPO_ROOT): string[] {
 
 const EQUALITY_OPERATORS = new Set(["==", "===", "!=", "!=="]);
 
+type Reference = { node: AstNode; module: SourceModule };
+type SourceModule = {
+	path: string;
+	source: string;
+	program: Program;
+	scopes: WeakMap<AstNode, Scope>;
+};
+type Scope = { parent?: Scope; bindings: Map<string, AstNode | null> };
+
+function isAstNode(value: unknown): value is AstNode {
+	return typeof value === "object" && value !== null && "type" in value;
+}
+
+function identifier(node: unknown): string | undefined {
+	const ast = node as AstNode | undefined | null;
+	return ast?.type === "Identifier" ? (ast.name as string) : undefined;
+}
+
+function indexScopes(program: Program): SourceModule["scopes"] {
+	const scopes: SourceModule["scopes"] = new WeakMap();
+	const root: Scope = { bindings: new Map() };
+
+	function bindPattern(pattern: AstNode, scope: Scope): void {
+		const name = identifier(pattern);
+		if (name) scope.bindings.set(name, null);
+		switch (pattern.type) {
+			case "ArrayPattern":
+			case "ObjectPattern":
+				for (const child of childNodes(pattern)) bindPattern(child, scope);
+				break;
+			case "Property":
+				bindPattern(pattern.value as AstNode, scope);
+				break;
+			case "AssignmentPattern":
+				bindPattern(pattern.left as AstNode, scope);
+				break;
+			case "RestElement":
+				bindPattern(pattern.argument as AstNode, scope);
+				break;
+		}
+	}
+
+	function visit(node: AstNode, scope: Scope, functionScope: Scope): void {
+		const name = identifier(node.id);
+		if (
+			name &&
+			(node.type === "FunctionDeclaration" || node.type === "ClassDeclaration")
+		) {
+			scope.bindings.set(name, null);
+		}
+		switch (node.type) {
+			case "FunctionDeclaration":
+			case "FunctionExpression":
+			case "ArrowFunctionExpression":
+				scope = functionScope = { parent: scope, bindings: new Map() };
+				if (name) scope.bindings.set(name, null);
+				for (const parameter of node.params as AstNode[]) {
+					bindPattern(parameter, scope);
+				}
+				break;
+			case "BlockStatement":
+			case "SwitchStatement":
+			case "ForStatement":
+			case "ForOfStatement":
+			case "ForInStatement":
+				scope = { parent: scope, bindings: new Map() };
+				break;
+			case "CatchClause":
+				scope = { parent: scope, bindings: new Map() };
+				if (node.param) bindPattern(node.param as AstNode, scope);
+				break;
+			case "VariableDeclaration":
+				for (const declaration of node.declarations as AstNode[]) {
+					const target = node.kind === "var" ? functionScope : scope;
+					const name = identifier(declaration.id);
+					if (name && node.kind === "const") {
+						target.bindings.set(name, (declaration.init as AstNode) ?? null);
+					} else {
+						bindPattern(declaration.id as AstNode, target);
+					}
+				}
+				break;
+			case "ImportDeclaration":
+				if (node.importKind === "type") break;
+				for (const specifier of node.specifiers as AstNode[]) {
+					const local = identifier(specifier.local);
+					if (local && specifier.importKind !== "type") {
+						scope.bindings.set(local, specifier);
+					}
+				}
+				break;
+		}
+		scopes.set(node, scope);
+		for (const child of childNodes(node)) visit(child, scope, functionScope);
+	}
+
+	visit(program, root, root);
+	return scopes;
+}
+
+function createSourceReader() {
+	const modules = new Map<string, SourceModule>();
+	return (path: string): SourceModule => {
+		const cached = modules.get(path);
+		if (cached) return cached;
+		const source = readFileSync(path, "utf8");
+		const program = parseModule(path, source);
+		const module = { path, source, program, scopes: indexScopes(program) };
+		modules.set(path, module);
+		return module;
+	};
+}
+
+function staticValues(readModule: ReturnType<typeof createSourceReader>) {
+	function importedModule(
+		module: SourceModule,
+		source: AstNode,
+	): SourceModule | undefined {
+		const specifier = moduleSpecifier(source);
+		const target = specifier && resolveLocalImport(module.path, specifier);
+		return target ? readModule(target) : undefined;
+	}
+
+	function exportedValue(
+		module: SourceModule,
+		name: string,
+		seen: Set<AstNode>,
+	): Reference | undefined {
+		for (const statement of module.program.body) {
+			if (seen.has(statement) || statement.exportKind === "type") continue;
+			if (statement.type === "ExportDefaultDeclaration" && name === "default") {
+				return resolveValue(
+					{ node: statement.declaration as AstNode, module },
+					seen,
+				);
+			}
+			if (
+				statement.type !== "ExportNamedDeclaration" &&
+				statement.type !== "ExportAllDeclaration"
+			)
+				continue;
+
+			const next = new Set(seen).add(statement);
+			if (statement.type === "ExportAllDeclaration" && !statement.exported) {
+				const target = importedModule(module, statement);
+				const value = target && exportedValue(target, name, next);
+				if (value) return value;
+			}
+			const declaration = statement.declaration as AstNode | null;
+			if (
+				declaration?.type === "VariableDeclaration" &&
+				declaration.kind === "const"
+			) {
+				for (const binding of declaration.declarations as AstNode[]) {
+					if (identifier(binding.id) === name && binding.init) {
+						return resolveValue(
+							{ node: binding.init as AstNode, module },
+							next,
+						);
+					}
+				}
+			}
+			for (const specifier of (statement.specifiers ?? []) as AstNode[]) {
+				if (
+					specifier.exportKind === "type" ||
+					identifier(specifier.exported) !== name
+				)
+					continue;
+				const local = specifier.local as AstNode;
+				const localName = identifier(local) ?? stringValue(local);
+				if (!statement.source)
+					return resolveValue({ node: local, module }, next);
+				const target = importedModule(module, statement);
+				return target && localName
+					? exportedValue(target, localName, next)
+					: undefined;
+			}
+		}
+	}
+
+	function importTarget(
+		module: SourceModule,
+		binding: AstNode,
+	): SourceModule | undefined {
+		const statement = module.program.body.find(
+			(entry) =>
+				entry.type === "ImportDeclaration" &&
+				(entry.specifiers as AstNode[]).includes(binding),
+		);
+		return statement && importedModule(module, statement);
+	}
+
+	function resolveValue(
+		{ node, module }: Reference,
+		seen: Set<AstNode>,
+	): Reference | undefined {
+		node = unwrapExpression(node);
+		if (seen.has(node)) return undefined;
+		seen.add(node);
+		const name = identifier(node);
+		if (name) {
+			let scope = module.scopes.get(node);
+			while (scope && !scope.bindings.has(name)) scope = scope.parent;
+			const binding = scope?.bindings.get(name);
+			if (!binding) return undefined;
+			if (
+				binding.type === "ImportSpecifier" ||
+				binding.type === "ImportDefaultSpecifier"
+			) {
+				const imported = binding.imported as AstNode;
+				const importName =
+					binding.type === "ImportDefaultSpecifier"
+						? "default"
+						: (identifier(imported) ?? stringValue(imported));
+				const target = importTarget(module, binding);
+				return target && importName
+					? exportedValue(target, importName, seen)
+					: undefined;
+			}
+			return resolveValue({ node: binding, module }, seen);
+		}
+		if (node.type === "MemberExpression") {
+			const object = resolveValue(
+				{ node: node.object as AstNode, module },
+				seen,
+			);
+			const property = node.property as AstNode;
+			const key = node.computed ? stringValue(property) : identifier(property);
+			if (!object || key === undefined) return undefined;
+			if (object.node.type === "ImportNamespaceSpecifier") {
+				const target = importTarget(object.module, object.node);
+				return target && exportedValue(target, key, seen);
+			}
+			if (object.node.type !== "ObjectExpression") return undefined;
+			for (const entry of [
+				...(object.node.properties as AstNode[]),
+			].reverse()) {
+				const name = propertyKeyName(entry);
+				if (name === undefined) return undefined; // A spread or computed property can override the key.
+				if (name === key && entry.kind === "init") {
+					return resolveValue(
+						{ node: entry.value as AstNode, module: object.module },
+						seen,
+					);
+				}
+			}
+		}
+		return { node, module };
+	}
+
+	return (module: SourceModule, node: AstNode) =>
+		stringValue(resolveValue({ node, module }, new Set())?.node);
+}
+
+function topLevelSlot(node: AstNode, index: number): string {
+	const declaration = (node.declaration as AstNode | undefined) ?? node;
+	const named =
+		declaration.type === "VariableDeclaration"
+			? (declaration.declarations as AstNode[])[0]
+			: declaration;
+	return identifier(named?.id) ?? String(index);
+}
+
 function comparisonSignatures(
-	program: AstNode,
-	source: string,
+	module: SourceModule,
 	agentNames: ReadonlySet<string>,
+	staticString: ReturnType<typeof staticValues>,
 ): string[] {
+	const { program, source } = module;
 	const signatures: string[] = [];
 	function agentName(node: AstNode): string | undefined {
-		const value = stringValue(unwrapExpression(node));
+		const value = staticString(module, node);
 		return value &&
 			(agentNames.has(value) || CONFIGURED_EXECUTOR_RE.test(value))
 			? value
@@ -169,7 +434,26 @@ function comparisonSignatures(
 		return source.slice(expression.start, expression.end).replace(/\s+/g, " ");
 	}
 
-	function visit(node: AstNode, scope: string): void {
+	function operandText(node: AstNode, name: string | undefined): string {
+		const text = expressionText(node);
+		if (!name) return text;
+		return stringValue(unwrapExpression(node)) !== undefined
+			? JSON.stringify(name)
+			: `${text} [${JSON.stringify(name)}]`;
+	}
+
+	function controlContext(node: AstNode, field: string): string {
+		if (node.type === "LogicalExpression" && field === "right") {
+			return `(${expressionText(node.left as AstNode)} ${node.operator})`;
+		}
+		if (field === "consequent" || field === "alternate" || field === "body") {
+			const test = node.test as AstNode | undefined;
+			if (test) return `(${expressionText(test)})`;
+		}
+		return "";
+	}
+
+	function visit(node: AstNode, scope: string, slot: string): void {
 		if (
 			node.type === "FunctionDeclaration" ||
 			node.type === "FunctionExpression" ||
@@ -192,19 +476,35 @@ function comparisonSignatures(
 			const rightName = agentName(right);
 			if (leftName || rightName) {
 				signatures.push(
-					`${scope}${leftName ? JSON.stringify(leftName) : expressionText(left)} ${node.operator} ${rightName ? JSON.stringify(rightName) : expressionText(right)}`,
+					`${scope}${operandText(left, leftName)} ${node.operator} ${operandText(right, rightName)} @ ${slot}`,
 				);
 			}
 		}
 		if (node.type === "SwitchCase" && node.test) {
-			const name = agentName(node.test as AstNode);
-			if (name) signatures.push(`${scope}case ${JSON.stringify(name)}`);
+			const test = node.test as AstNode;
+			const name = agentName(test);
+			if (name)
+				signatures.push(`${scope}case ${operandText(test, name)} @ ${slot}`);
 		}
 
-		for (const child of childNodes(node)) visit(child, scope);
+		// The field and array slot distinguish sibling sites, including opposite
+		// arms of the same conditional. Trivia and line offsets are irrelevant.
+		for (const [field, value] of Object.entries(node)) {
+			if (Array.isArray(value)) {
+				value.forEach((child, index) => {
+					if (!isAstNode(child)) return;
+					const key = node === program ? topLevelSlot(child, index) : index;
+					const guard = controlContext(node, field);
+					visit(child, scope, `${slot}/${node.type}.${field}[${key}]${guard}`);
+				});
+			} else if (isAstNode(value)) {
+				const guard = controlContext(node, field);
+				visit(value, scope, `${slot}/${node.type}.${field}${guard}`);
+			}
+		}
 	}
 
-	visit(program, "");
+	visit(program, "", "");
 	return signatures.sort();
 }
 
@@ -254,6 +554,8 @@ export function scan(repoRoot = REPO_ROOT): AgentNameBaseline {
 	if (!existsSync(src)) return {};
 
 	const names = new Set(discoverAgentNames(repoRoot));
+	const readModule = createSourceReader();
+	const staticString = staticValues(readModule);
 	const queue = readdirSync(src, { withFileTypes: true })
 		.filter((entry) => entry.isFile() && RUNNER_SEED_RE.test(entry.name))
 		.map((entry) => join(src, entry.name));
@@ -275,11 +577,10 @@ export function scan(repoRoot = REPO_ROOT): AgentNameBaseline {
 			continue;
 
 		const rel = `${CLI_SRC}/${file}`;
-		const source = readFileSync(path, "utf8");
-		const program = parseModule(rel, source);
-		const comparisons = comparisonSignatures(program, source, names);
+		const module = readModule(path);
+		const comparisons = comparisonSignatures(module, names, staticString);
 		if (comparisons.length) findings[rel] = comparisons;
-		for (const specifier of localImports(program)) {
+		for (const specifier of localImports(module.program)) {
 			const target = resolveLocalImport(path, specifier);
 			if (target) queue.push(target);
 		}
@@ -301,6 +602,7 @@ function multisetCounts(items: readonly string[]): Map<string, number> {
 export function checkAgainstBaseline(
 	actual: AgentNameBaseline,
 	baseline: AgentNameBaseline,
+	{ allowRemovals = false } = {},
 ): string[] {
 	const failures: string[] = [];
 	const files = new Set([...Object.keys(actual), ...Object.keys(baseline)]);
@@ -315,6 +617,7 @@ export function checkAgainstBaseline(
 				);
 			}
 		}
+		if (allowRemovals) continue;
 		for (const [sig, allowed] of baselineCounts) {
 			const count = actualCounts.get(sig) ?? 0;
 			if (count < allowed) {
@@ -330,7 +633,18 @@ export function checkAgainstBaseline(
 if (import.meta.main) {
 	const baselinePath = join(REPO_ROOT, BASELINE_REL);
 	const actual = scan(REPO_ROOT);
-	if (process.argv.includes("--update-baseline")) {
+	const baseline: AgentNameBaseline = JSON.parse(
+		readFileSync(baselinePath, "utf8"),
+	);
+	const update = process.argv.includes("--update-baseline");
+	const failures = checkAgainstBaseline(actual, baseline, {
+		allowRemovals: update,
+	});
+	if (failures.length) {
+		console.error(failures.join("\n"));
+		process.exit(1);
+	}
+	if (update) {
 		writeFileSync(baselinePath, `${JSON.stringify(actual, null, "\t")}\n`);
 		const total = Object.values(actual).reduce(
 			(sum, list) => sum + list.length,
@@ -340,14 +654,6 @@ if (import.meta.main) {
 			`agent-names baseline written (${Object.keys(actual).length} files, ${total} comparisons)`,
 		);
 		process.exit(0);
-	}
-	const baseline: AgentNameBaseline = JSON.parse(
-		readFileSync(baselinePath, "utf8"),
-	);
-	const failures = checkAgainstBaseline(actual, baseline);
-	if (failures.length) {
-		console.error(failures.join("\n"));
-		process.exit(1);
 	}
 	console.log("lint-agent-names: ok");
 }

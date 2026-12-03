@@ -1,144 +1,146 @@
 {
 	"packages/cli/src/external-agent.ts": [
-		"resolveSessionTuple > harnessVersion > harness === \"codex\""
+		"resolveSessionTuple > harnessVersion > harness === \"codex\" @ /Program.body[resolveSessionTuple]/FunctionDeclaration.body/BlockStatement.body[11]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.right(input.harnessVersion?.trim() || process.env.TEDIX_AGENT_HARNESS_VERSION?.trim() ||)/ParenthesizedExpression.expression/ConditionalExpression.test"
 	],
 	"packages/cli/src/lane-agent.ts": [
-		"laneAgentExecutable > switch (executor) > case \"claude-code\"",
-		"laneAgentExecutable > switch (executor) > case \"codex\"",
-		"laneAgentExecutable > switch (executor) > case \"cursor\"",
-		"laneAgentExecutable > switch (executor) > case \"opencode\"",
-		"prepareLaneAgent > adapter > executor === \"claude-code\"",
-		"prepareLaneAgent > adapter > executor === \"codex\"",
-		"prepareLaneAgent > adapter > executor === \"cursor\"",
-		"prepareLaneAgent > adapter > executor === \"opencode\""
+		"laneAgentExecutable > switch (executor) > case \"claude-code\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[1]",
+		"laneAgentExecutable > switch (executor) > case \"codex\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[0]",
+		"laneAgentExecutable > switch (executor) > case \"cursor\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[3]",
+		"laneAgentExecutable > switch (executor) > case \"opencode\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[2]",
+		"prepareLaneAgent > adapter > executor === \"claude-code\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[6]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.test",
+		"prepareLaneAgent > adapter > executor === \"codex\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[6]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.test",
+		"prepareLaneAgent > adapter > executor === \"cursor\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[6]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.alternate(executor === \"claude-code\")/ConditionalExpression.alternate(executor === \"opencode\")/ConditionalExpression.test",
+		"prepareLaneAgent > adapter > executor === \"opencode\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[6]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.alternate(executor === \"claude-code\")/ConditionalExpression.test"
 	],
 	"packages/cli/src/lane-budget.ts": [
-		"readExecutorBudgets > automatic > executor === \"claude-code\"",
-		"readExecutorBudgets > automatic > executor === \"codex\"",
-		"readExecutorBudgets > executor === \"opencode\""
+		"readExecutorBudgets > automatic > executor === \"claude-code\" @ /Program.body[readExecutorBudgets]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/ForOfStatement.body/BlockStatement.body[2]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.test",
+		"readExecutorBudgets > automatic > executor === \"codex\" @ /Program.body[readExecutorBudgets]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/ForOfStatement.body/BlockStatement.body[2]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.test",
+		"readExecutorBudgets > executor === \"opencode\" @ /Program.body[readExecutorBudgets]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/ForOfStatement.body/BlockStatement.body[4]/IfStatement.test"
 	],
 	"packages/cli/src/lane-execution-settings.ts": [
-		"executionFlags > executor === \"antigravity\"",
-		"executionFlags > executor === \"claude-code\"",
-		"executionFlags > executor === \"codex\"",
-		"executionFlags > executor === \"cursor\"",
-		"executionFlags > executor === \"devin\"",
-		"executionFlags > executor === \"opencode\""
+		"executionFlags > executor === \"antigravity\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/IfStatement.test",
+		"executionFlags > executor === \"claude-code\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[2]/IfStatement.test",
+		"executionFlags > executor === \"codex\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/IfStatement.test",
+		"executionFlags > executor === \"cursor\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[5]/IfStatement.test",
+		"executionFlags > executor === \"devin\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[3]/IfStatement.test",
+		"executionFlags > executor === \"opencode\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[6]/IfStatement.test"
 	],
 	"packages/cli/src/lane-executor-preflight.ts": [
-		"cachedExecutorPreflight > executor !== \"claude-code\"",
-		"cachedExecutorPreflight > executor !== \"codex\"",
-		"cachedExecutorPreflight > executor !== \"opencode\"",
-		"cachedExecutorPreflight > executor === \"codex\"",
-		"cachedExecutorPreflight > executor === \"opencode\"",
-		"cachedExecutorPreflight > key > executor === \"opencode\""
+		"cachedExecutorPreflight > executor !== \"claude-code\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[2]/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body[0]/IfStatement.test/LogicalExpression.left/LogicalExpression.right(executor !== \"codex\" &&)",
+		"cachedExecutorPreflight > executor !== \"codex\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[2]/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body[0]/IfStatement.test/LogicalExpression.left/LogicalExpression.left",
+		"cachedExecutorPreflight > executor !== \"opencode\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[2]/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body[0]/IfStatement.test/LogicalExpression.right(executor !== \"codex\" && executor !== \"claude-code\" &&)",
+		"cachedExecutorPreflight > executor === \"codex\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.params[2]/AssignmentPattern.right/ArrowFunctionExpression.body/ConditionalExpression.test",
+		"cachedExecutorPreflight > executor === \"opencode\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.params[2]/AssignmentPattern.right/ArrowFunctionExpression.body/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.test",
+		"cachedExecutorPreflight > key > executor === \"opencode\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[2]/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body[1]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.test"
 	],
 	"packages/cli/src/lane-executor-probe.ts": [
-		"executorBinary > executor === \"antigravity\"",
-		"executorBinary > executor === \"cursor\""
+		"executorBinary > executor === \"antigravity\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[0]/IfStatement.test",
+		"executorBinary > executor === \"cursor\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/IfStatement.test"
 	],
 	"packages/cli/src/lane-machine-tools.ts": [
-		"machineToolsIdentity > duty > entry.executor === \"codex\""
+		"machineToolsIdentity > duty > entry.executor === \"codex\" @ /Program.body[machineToolsIdentity]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[3]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.left/CallExpression.arguments[0]/ArrowFunctionExpression.body"
 	],
 	"packages/cli/src/lane-routing-command.ts": [
-		"runLaneRouting > settings > route.executor !== \"tedi\"",
-		"runLaneRouting > settings > route.executor === \"thread-host\"",
-		"runLaneRouting > tools > selections > route.executor === \"thread-host\"",
-		"runLaneRouting > tools > tool.executor !== \"tedi\"",
-		"runLaneRouting > tools > tool.executor === \"thread-host\""
+		"runLaneRouting > settings > route.executor !== \"tedi\" @ /Program.body[runLaneRouting]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[19]/VariableDeclaration.declarations[0]/VariableDeclarator.init/CallExpression.arguments[0]/ArrowFunctionExpression.body/CallExpression.callee/MemberExpression.object/CallExpression.arguments[0]/ArrowFunctionExpression.body",
+		"runLaneRouting > settings > route.executor === \"thread-host\" @ /Program.body[runLaneRouting]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[19]/VariableDeclaration.declarations[0]/VariableDeclarator.init/CallExpression.arguments[0]/ArrowFunctionExpression.body/CallExpression.arguments[0]/ArrowFunctionExpression.body/ParenthesizedExpression.expression/ObjectExpression.properties[3]/SpreadElement.argument/ParenthesizedExpression.expression/LogicalExpression.left",
+		"runLaneRouting > tools > selections > route.executor === \"thread-host\" @ /Program.body[runLaneRouting]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[20]/VariableDeclaration.declarations[0]/VariableDeclarator.init/AwaitExpression.argument/CallExpression.arguments[0]/CallExpression.arguments[0]/ArrowFunctionExpression.body/BlockStatement.body[2]/IfStatement.consequent(tool.executor === \"thread-host\")/BlockStatement.body[0]/TryStatement.block/BlockStatement.body[1]/VariableDeclaration.declarations[0]/VariableDeclarator.init/NewExpression.arguments[0]/CallExpression.arguments[0]/ArrowFunctionExpression.body/CallExpression.callee/MemberExpression.object/CallExpression.arguments[0]/ArrowFunctionExpression.body",
+		"runLaneRouting > tools > tool.executor !== \"tedi\" @ /Program.body[runLaneRouting]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[20]/VariableDeclaration.declarations[0]/VariableDeclarator.init/AwaitExpression.argument/CallExpression.arguments[0]/CallExpression.arguments[0]/ArrowFunctionExpression.body/BlockStatement.body[3]/IfStatement.test",
+		"runLaneRouting > tools > tool.executor === \"thread-host\" @ /Program.body[runLaneRouting]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[20]/VariableDeclaration.declarations[0]/VariableDeclarator.init/AwaitExpression.argument/CallExpression.arguments[0]/CallExpression.arguments[0]/ArrowFunctionExpression.body/BlockStatement.body[2]/IfStatement.test"
 	],
 	"packages/cli/src/lane-routing.ts": [
-		"agentChain > names > route.executor === \"thread-host\"",
-		"routeLocalWork > chosenRoute > route.executor === \"thread-host\"",
-		"routeLocalWork > consider > model > r.executor === \"opencode\"",
-		"routeLocalWork > consider > model > route.executor === \"antigravity\"",
-		"routeLocalWork > consider > model > route.executor === \"devin\"",
-		"routeLocalWork > consider > model > route.executor === \"opencode\"",
-		"routeLocalWork > consider > model > route.executor === \"tedi\"",
-		"routeLocalWork > consider > model > route.executor === \"thread-host\"",
-		"routeLocalWork > consider > nearLimitLeft > route.executor !== \"codex\"",
-		"routeLocalWork > consider > route.executor === \"thread-host\"",
-		"routeLocalWork > consider > route.executor === \"thread-host\"",
-		"routeLocalWork > eligible > route.executor !== \"thread-host\"",
-		"routeLocalWork > primary > executorKind === \"thread-host\"",
-		"routeLocalWork > route.executor === \"thread-host\"",
-		"routeLocalWork > tiered > executorKind === \"thread-host\"",
-		"routeMatchesModel > route.executor === \"thread-host\""
+		"agentChain > names > route.executor === \"thread-host\" @ /Program.body[agentChain]/FunctionDeclaration.body/BlockStatement.body[0]/VariableDeclaration.declarations[0]/VariableDeclarator.init/CallExpression.arguments[0]/ArrowFunctionExpression.body/ConditionalExpression.test/LogicalExpression.left",
+		"routeLocalWork > chosenRoute > route.executor === \"thread-host\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[15]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.right(modelChoice &&)/CallExpression.arguments[0]/ArrowFunctionExpression.body/LogicalExpression.left/LogicalExpression.right(route.executor === executorKind &&)",
+		"routeLocalWork > consider > model > r.executor === \"opencode\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[23]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ArrowFunctionExpression.body/BlockStatement.body[9]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.right(modelChoice?.model ?? tier?.model ?? (route.executor === \"thread-host\" && route.model ? route.model : pinned) ??)/ParenthesizedExpression.expression/ConditionalExpression.alternate(route.executor === \"tedi\")/ConditionalExpression.consequent(route.executor === \"opencode\")/ParenthesizedExpression.expression/LogicalExpression.right(policy.opencodeModel ?? route.model ??)/ChainExpression.expression/MemberExpression.object/CallExpression.arguments[0]/ArrowFunctionExpression.body",
+		"routeLocalWork > consider > model > route.executor === \"antigravity\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[23]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ArrowFunctionExpression.body/BlockStatement.body[9]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.right(modelChoice?.model ?? tier?.model ?? (route.executor === \"thread-host\" && route.model ? route.model : pinned) ??)/ParenthesizedExpression.expression/ConditionalExpression.alternate(route.executor === \"tedi\")/ConditionalExpression.alternate(route.executor === \"opencode\")/ParenthesizedExpression.expression/LogicalExpression.right(route.model ?? definition?.model ??)/ParenthesizedExpression.expression/ConditionalExpression.alternate(route.executor === \"devin\")/ConditionalExpression.test",
+		"routeLocalWork > consider > model > route.executor === \"devin\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[23]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ArrowFunctionExpression.body/BlockStatement.body[9]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.right(modelChoice?.model ?? tier?.model ?? (route.executor === \"thread-host\" && route.model ? route.model : pinned) ??)/ParenthesizedExpression.expression/ConditionalExpression.alternate(route.executor === \"tedi\")/ConditionalExpression.alternate(route.executor === \"opencode\")/ParenthesizedExpression.expression/LogicalExpression.right(route.model ?? definition?.model ??)/ParenthesizedExpression.expression/ConditionalExpression.test",
+		"routeLocalWork > consider > model > route.executor === \"opencode\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[23]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ArrowFunctionExpression.body/BlockStatement.body[9]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.right(modelChoice?.model ?? tier?.model ?? (route.executor === \"thread-host\" && route.model ? route.model : pinned) ??)/ParenthesizedExpression.expression/ConditionalExpression.alternate(route.executor === \"tedi\")/ConditionalExpression.test",
+		"routeLocalWork > consider > model > route.executor === \"tedi\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[23]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ArrowFunctionExpression.body/BlockStatement.body[9]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.right(modelChoice?.model ?? tier?.model ?? (route.executor === \"thread-host\" && route.model ? route.model : pinned) ??)/ParenthesizedExpression.expression/ConditionalExpression.test",
+		"routeLocalWork > consider > model > route.executor === \"thread-host\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[23]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ArrowFunctionExpression.body/BlockStatement.body[9]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.left/LogicalExpression.right(modelChoice?.model ?? tier?.model ??)/ParenthesizedExpression.expression/ConditionalExpression.test/LogicalExpression.left",
+		"routeLocalWork > consider > nearLimitLeft > route.executor !== \"codex\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[23]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ArrowFunctionExpression.body/BlockStatement.body[16]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.test/LogicalExpression.left",
+		"routeLocalWork > consider > route.executor === \"thread-host\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[23]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ArrowFunctionExpression.body/BlockStatement.body[22]/IfStatement.test/LogicalExpression.left",
+		"routeLocalWork > consider > route.executor === \"thread-host\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[23]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ArrowFunctionExpression.body/BlockStatement.body[26]/IfStatement.test",
+		"routeLocalWork > eligible > route.executor !== \"thread-host\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[25]/IfStatement.consequent(tiered)/BlockStatement.body[2]/VariableDeclaration.declarations[0]/VariableDeclarator.init/CallExpression.arguments[0]/ArrowFunctionExpression.body/BlockStatement.body[2]/ReturnStatement.argument/ParenthesizedExpression.expression/LogicalExpression.left/LogicalExpression.right(!retryProvider ||)",
+		"routeLocalWork > primary > executorKind === \"thread-host\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[8]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.alternate(executorKind === \"any-local\")/ConditionalExpression.test/LogicalExpression.left",
+		"routeLocalWork > route.executor === \"thread-host\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[34]/ReturnStatement.argument/ObjectExpression.properties[5]/SpreadElement.argument/ParenthesizedExpression.expression/ConditionalExpression.test",
+		"routeLocalWork > tiered > executorKind === \"thread-host\" @ /Program.body[routeLocalWork]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/VariableDeclaration.declarations[0]/VariableDeclarator.init/LogicalExpression.right(configuredTiers &&)/ParenthesizedExpression.expression/LogicalExpression.left",
+		"routeMatchesModel > route.executor === \"thread-host\" @ /Program.body[routeMatchesModel]/FunctionDeclaration.body/BlockStatement.body[0]/ReturnStatement.argument/ParenthesizedExpression.expression/LogicalExpression.right(route.model === model ||)/ParenthesizedExpression.expression/LogicalExpression.left/LogicalExpression.left"
 	],
 	"packages/cli/src/lane-steps.ts": [
-		"laneAgentSteps > executor === \"antigravity\"",
-		"laneAgentSteps > executor === \"claude-code\"",
-		"laneAgentSteps > executor === \"codex\"",
-		"laneAgentSteps > executor === \"cursor\"",
-		"laneAgentSteps > executor === \"devin\"",
-		"laneAgentSteps > executor === \"opencode\"",
-		"laneAgentSteps > executor === \"tedi\""
+		"laneAgentSteps > executor === \"antigravity\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[8]/IfStatement.test",
+		"laneAgentSteps > executor === \"claude-code\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/IfStatement.test",
+		"laneAgentSteps > executor === \"codex\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[3]/IfStatement.test",
+		"laneAgentSteps > executor === \"cursor\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[9]/IfStatement.test",
+		"laneAgentSteps > executor === \"devin\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[6]/IfStatement.test",
+		"laneAgentSteps > executor === \"opencode\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[5]/IfStatement.test",
+		"laneAgentSteps > executor === \"tedi\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[7]/IfStatement.test"
 	],
 	"packages/cli/src/lane-telemetry.ts": [
-		"parseLaneTranscript > brainMatch > executor === \"antigravity\"",
-		"parseLaneTranscript > executor === \"antigravity\"",
-		"parseLaneTranscript > executor === \"antigravity\"",
-		"parseLaneTranscript > executor === \"antigravity\"",
-		"parseLaneTranscript > executor === \"antigravity\"",
-		"parseLaneTranscript > executor === \"claude-code\"",
-		"parseLaneTranscript > executor === \"claude-code\"",
-		"parseLaneTranscript > executor === \"claude-code\"",
-		"parseLaneTranscript > executor === \"claude-code\"",
-		"parseLaneTranscript > executor === \"codex\"",
-		"parseLaneTranscript > telemetry > executor === \"antigravity\"",
-		"parseLaneTranscript > telemetry > executor === \"codex\""
+		"parseLaneTranscript > brainMatch > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.test",
+		"parseLaneTranscript > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[10]/ForOfStatement.body/BlockStatement.body[13]/IfStatement.test",
+		"parseLaneTranscript > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[13]/IfStatement.test/LogicalExpression.left/ParenthesizedExpression.expression/LogicalExpression.right(executor === \"claude-code\" ||)",
+		"parseLaneTranscript > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[14]/IfStatement.test/LogicalExpression.right(executor === \"claude-code\" ||)",
+		"parseLaneTranscript > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[22]/ReturnStatement.argument/ObjectExpression.properties[4]/Property.value/ConditionalExpression.test/LogicalExpression.right(executor === \"claude-code\" ||)",
+		"parseLaneTranscript > executor === \"claude-code\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[10]/ForOfStatement.body/BlockStatement.body[12]/IfStatement.test",
+		"parseLaneTranscript > executor === \"claude-code\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[13]/IfStatement.test/LogicalExpression.left/ParenthesizedExpression.expression/LogicalExpression.left",
+		"parseLaneTranscript > executor === \"claude-code\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[14]/IfStatement.test/LogicalExpression.left",
+		"parseLaneTranscript > executor === \"claude-code\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[22]/ReturnStatement.argument/ObjectExpression.properties[4]/Property.value/ConditionalExpression.test/LogicalExpression.left",
+		"parseLaneTranscript > executor === \"codex\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[10]/ForOfStatement.body/BlockStatement.body[8]/IfStatement.test/LogicalExpression.left/LogicalExpression.left/LogicalExpression.left",
+		"parseLaneTranscript > telemetry > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[0]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ObjectExpression.properties[2]/Property.value/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.test",
+		"parseLaneTranscript > telemetry > executor === \"codex\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[0]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ObjectExpression.properties[2]/Property.value/ConditionalExpression.test"
 	],
 	"packages/cli/src/lane-tool-load.ts": [
-		"readToolLoad > pick.executor === \"thread-host\""
+		"readToolLoad > pick.executor === \"thread-host\" @ /Program.body[readToolLoad]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[6]/ForOfStatement.body/BlockStatement.body[2]/IfStatement.test/LogicalExpression.left"
 	],
-	"packages/cli/src/lane.ts": ["runLane > result > host === \"claude\""],
+	"packages/cli/src/lane.ts": [
+		"runLane > result > host === \"claude\" @ /Program.body[runLane]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[17]/IfStatement.consequent(positional[0] === \"brief\")/BlockStatement.body[4]/VariableDeclaration.declarations[0]/VariableDeclarator.init/AwaitExpression.argument/CallExpression.arguments[2]/ConditionalExpression.test"
+	],
 	"packages/cli/src/supervise-drivers.ts": [
-		"resumeCommand > switch (host) > case \"antigravity\"",
-		"resumeCommand > switch (host) > case \"claude-code\"",
-		"resumeCommand > switch (host) > case \"codex\"",
-		"resumeCommand > switch (host) > case \"cursor\"",
-		"resumeCommand > switch (host) > case \"devin\"",
-		"resumeCommand > switch (host) > case \"opencode\""
+		"resumeCommand > switch (host) > case \"antigravity\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[4]",
+		"resumeCommand > switch (host) > case \"claude-code\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[1]",
+		"resumeCommand > switch (host) > case \"codex\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[0]",
+		"resumeCommand > switch (host) > case \"cursor\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[5]",
+		"resumeCommand > switch (host) > case \"devin\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[2]",
+		"resumeCommand > switch (host) > case \"opencode\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body[0]/SwitchStatement.cases[3]"
 	],
 	"packages/cli/src/supervise-lead.ts": [
-		"leadCommand > switch (executor.executor) > case \"antigravity\"",
-		"leadCommand > switch (executor.executor) > case \"claude-code\"",
-		"leadCommand > switch (executor.executor) > case \"codex\"",
-		"leadCommand > switch (executor.executor) > case \"cursor\"",
-		"leadCommand > switch (executor.executor) > case \"devin\"",
-		"leadCommand > switch (executor.executor) > case \"opencode\"",
-		"leadCommand > switch (executor.executor) > case \"thread-host\"",
-		"leadRunner > executor.executor === \"devin\""
+		"leadCommand > switch (executor.executor) > case \"antigravity\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/SwitchStatement.cases[5]",
+		"leadCommand > switch (executor.executor) > case \"claude-code\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/SwitchStatement.cases[2]",
+		"leadCommand > switch (executor.executor) > case \"codex\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/SwitchStatement.cases[1]",
+		"leadCommand > switch (executor.executor) > case \"cursor\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/SwitchStatement.cases[6]",
+		"leadCommand > switch (executor.executor) > case \"devin\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/SwitchStatement.cases[0]",
+		"leadCommand > switch (executor.executor) > case \"opencode\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/SwitchStatement.cases[3]",
+		"leadCommand > switch (executor.executor) > case \"thread-host\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/SwitchStatement.cases[4]",
+		"leadRunner > executor.executor === \"devin\" @ /Program.body[leadRunner]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[0]/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body[1]/IfStatement.test"
 	],
 	"packages/cli/src/supervise-questions.ts": [
-		"answerAction > input.host === \"codex\"",
-		"answerAction > input.host === \"devin\"",
-		"answerAction > input.host === \"opencode\"",
-		"localSessions > host !== \"claude-code\"",
-		"localSessions > host !== \"codex\"",
-		"localSessions > host !== \"devin\"",
-		"localSessions > host !== \"opencode\"",
-		"localSessions > host === \"opencode\"",
-		"waitingQuestions > host > question.host === \"codex\"",
-		"waitingQuestions > question.host === \"devin\""
+		"answerAction > input.host === \"codex\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[2]/IfStatement.test",
+		"answerAction > input.host === \"devin\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/IfStatement.test/LogicalExpression.left",
+		"answerAction > input.host === \"opencode\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[1]/IfStatement.test/LogicalExpression.right(input.host === \"devin\" ||)",
+		"localSessions > host !== \"claude-code\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/ForOfStatement.body/BlockStatement.body[7]/IfStatement.test/LogicalExpression.left/LogicalExpression.left/LogicalExpression.right(host !== \"codex\" &&)",
+		"localSessions > host !== \"codex\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/ForOfStatement.body/BlockStatement.body[7]/IfStatement.test/LogicalExpression.left/LogicalExpression.left/LogicalExpression.left",
+		"localSessions > host !== \"devin\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/ForOfStatement.body/BlockStatement.body[7]/IfStatement.test/LogicalExpression.left/LogicalExpression.right(host !== \"codex\" && host !== \"claude-code\" &&)",
+		"localSessions > host !== \"opencode\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/ForOfStatement.body/BlockStatement.body[7]/IfStatement.test/LogicalExpression.right(host !== \"codex\" && host !== \"claude-code\" && host !== \"devin\" &&)",
+		"localSessions > host === \"opencode\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/ForOfStatement.body/BlockStatement.body[10]/IfStatement.test/LogicalExpression.left",
+		"waitingQuestions > host > question.host === \"codex\" @ /Program.body[waitingQuestions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/ForOfStatement.body/BlockStatement.body[12]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.test",
+		"waitingQuestions > question.host === \"devin\" @ /Program.body[waitingQuestions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[4]/ForOfStatement.body/BlockStatement.body[11]/IfStatement.test"
 	],
 	"packages/cli/src/supervise-runners.ts": [
-		"laneScope > runner.executor === \"thread-host\""
+		"laneScope > runner.executor === \"thread-host\" @ /Program.body[laneScope]/FunctionDeclaration.body/BlockStatement.body[0]/IfStatement.test/LogicalExpression.left"
 	],
 	"packages/cli/src/supervise.ts": [
-		"candidate.host !== \"codex\"",
-		"drafts > due > candidate.host === \"codex\"",
-		"local > entry.host === \"codex\""
+		"candidate.host !== \"codex\" @ /Program.body[Supervisor]/ExportNamedDeclaration.declaration/ClassDeclaration.body/ClassBody.body[18]/MethodDefinition.value/FunctionExpression.body/BlockStatement.body[13]/IfStatement.test",
+		"drafts > due > candidate.host === \"codex\" @ /Program.body[Supervisor]/ExportNamedDeclaration.declaration/ClassDeclaration.body/ClassBody.body[12]/MethodDefinition.value/FunctionExpression.body/BlockStatement.body[6]/VariableDeclaration.declarations[0]/VariableDeclarator.init/CallExpression.arguments[0]/CallExpression.arguments[0]/ArrowFunctionExpression.body/BlockStatement.body[0]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.test",
+		"local > entry.host === \"codex\" @ /Program.body[Supervisor]/ExportNamedDeclaration.declaration/ClassDeclaration.body/ClassBody.body[16]/MethodDefinition.value/FunctionExpression.body/BlockStatement.body[1]/ForOfStatement.body/BlockStatement.body[0]/VariableDeclaration.declarations[0]/VariableDeclarator.init/CallExpression.arguments[0]/ArrowFunctionExpression.body/LogicalExpression.left/LogicalExpression.left"
 	],
 	"packages/cli/src/work-collaboration.ts": [
-		"workHandoff > args > host === \"codex\"",
-		"workHandoff > command > host === \"codex\"",
-		"workHandoff > host !== \"claude\"",
-		"workHandoff > host !== \"codex\"",
-		"workHandoff > host !== \"codex\"",
-		"workHandoff > recalled > host === \"claude\""
+		"workHandoff > args > host === \"codex\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[21]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.test",
+		"workHandoff > command > host === \"codex\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[22]/VariableDeclaration.declarations[0]/VariableDeclarator.init/CallExpression.callee/MemberExpression.object/ArrayExpression.elements[6]/SpreadElement.argument/ParenthesizedExpression.expression/ConditionalExpression.test",
+		"workHandoff > host !== \"claude\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[3]/IfStatement.test/LogicalExpression.right(host !== \"codex\" &&)",
+		"workHandoff > host !== \"codex\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[3]/IfStatement.test/LogicalExpression.left",
+		"workHandoff > host !== \"codex\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[6]/IfStatement.test/LogicalExpression.right(ctx.work.to !== undefined &&)/ParenthesizedExpression.expression/LogicalExpression.left/LogicalExpression.left",
+		"workHandoff > recalled > host === \"claude\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[18]/VariableDeclaration.declarations[0]/VariableDeclarator.init/AwaitExpression.argument/CallExpression.arguments[2]/ConditionalExpression.test"
 	],
 	"packages/cli/src/work-factory.ts": [
-		"workStructuredFactory > embedded > embeddedExecutor?.type === \"tedi\""
+		"workStructuredFactory > embedded > embeddedExecutor?.type === \"tedi\" @ /Program.body[workStructuredFactory]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body[6]/IfStatement.consequent(verb === \"clusters\")/BlockStatement.body[1]/VariableDeclaration.declarations[0]/VariableDeclarator.init/ConditionalExpression.test/LogicalExpression.left"
 	]
 }
