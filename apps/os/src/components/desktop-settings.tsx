@@ -61,6 +61,7 @@ import {
 	checkAgainDesc,
 	checkItem,
 	claudeCoworkView,
+	claudeWeeklyUsage,
 	foundTools,
 	namedAgentTool,
 	otherRunners,
@@ -940,7 +941,9 @@ function ThisMacBody({
 									: state.app.paused
 										? "Paused"
 										: runner.online === true
-											? "Online"
+											? ["Online", claudeWeeklyUsage(runner)]
+													.filter(Boolean)
+													.join(" · ")
 											: runner.running
 												? "Waiting for organization heartbeat"
 												: "Offline"

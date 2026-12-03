@@ -135,6 +135,26 @@ export const runnerFor = (state: PanelState, tool: ToolRow) =>
 			runner.executor === tool.executor,
 	);
 
+export function claudeWeeklyUsage(runner: RunnerRow): string | undefined {
+	if (runner.executor !== "claude-code" || !runner.planUsage) return;
+	const { plan, windows } = runner.planUsage;
+	const weekly = windows.find(
+		(window) =>
+			window.durationMinutes === 7 * 24 * 60 ||
+			(window.durationMinutes === undefined &&
+				window.name.toLowerCase() === "weekly"),
+	);
+	if (weekly?.usedPercent === undefined) return;
+	const name = /^(claude[ _-])?max$/i.test(plan ?? "")
+		? "Claude Max"
+		: "Claude";
+	const used = new Intl.NumberFormat(undefined, {
+		style: "percent",
+		maximumFractionDigits: 2,
+	}).format(weekly.usedPercent / 100);
+	return `${name} weekly usage · ${used} used`;
+}
+
 /** Runner entries for no known tool, such as one for any coding tool. */
 export const otherRunners = (state: PanelState): RunnerRow[] =>
 	state.status.runners.filter(

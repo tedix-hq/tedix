@@ -139,6 +139,34 @@ describe("DesktopSettingsSections", () => {
 		expect(shell.onState).toHaveBeenCalledTimes(1);
 	});
 
+	it("shows the Claude Max weekly percentage on the desktop runner row", async () => {
+		const state = panelState();
+		state.setup.organizationProfiles = [{ id: "org_acme", name: "Acme" }];
+		state.status.runners.push({
+			index: 0,
+			executor: "claude-code",
+			organization: "org_acme",
+			enabled: true,
+			running: true,
+			online: true,
+			planUsage: {
+				source: "sdk",
+				observedAt: Date.now(),
+				plan: "max",
+				windows: [
+					{ name: "5-hour", usedPercent: 2, durationMinutes: 300 },
+					{ name: "Weekly", usedPercent: 48.75, durationMinutes: 10080 },
+				],
+			},
+		});
+		window.tedixShell = fakeShell(state);
+		const container = render();
+		await flush();
+		expect(container.textContent).toContain(
+			"Acme · Claude CodeOnline · Claude Max weekly usage · 48.75% used",
+		);
+	});
+
 	it("advances the thread-host checklist from download through approval to ready", async () => {
 		const state = panelState();
 		state.setup.threadHostName = "Example Host";

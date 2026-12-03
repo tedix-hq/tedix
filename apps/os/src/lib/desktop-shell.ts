@@ -8,6 +8,8 @@
  * crosses IPC as plain JSON.
  */
 
+import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
+
 export type Appearance = "system" | "light" | "dark";
 
 export interface CliState {
@@ -153,6 +155,7 @@ export interface RunnerRow {
 	enabled: boolean;
 	running: boolean;
 	online?: boolean;
+	planUsage?: RunnerPlanUsage;
 	key?: string;
 	version?: string;
 	problem?: string;

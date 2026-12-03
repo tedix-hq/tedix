@@ -240,6 +240,48 @@ test("resolveRunnerOnlineStatus selects freshest eligible identity-matched heart
 	);
 });
 
+test("resolveRunnerOnlineStatus carries plan usage only from the selected online heartbeat", () => {
+	const now = Date.parse("2026-11-28T23:16:45.000Z");
+	const reading = {
+		source: "sdk",
+		observedAt: now - 60_000,
+		plan: "max",
+		windows: [{ name: "Weekly", usedPercent: 48.75, durationMinutes: 10080 }],
+	};
+	const local: DispatcherHealthReport = {
+		reporterId: "this-mac",
+		lane: "runner",
+		executor: "claude-code",
+		running: true,
+		observedAt: new Date(now - 10_000).toISOString(),
+		reportedAt: new Date(now - 8_000).toISOString(),
+		duty: { planUsage: { "claude-code": reading } },
+	};
+	const otherMac = {
+		...local,
+		reporterId: "other-mac",
+		observedAt: new Date(now).toISOString(),
+		reportedAt: new Date(now).toISOString(),
+		duty: { planUsage: { "claude-code": { ...reading, plan: "pro" } } },
+	};
+	const resolve = (reports: DispatcherHealthReport[]) =>
+		resolveRunnerOnlineStatus(
+			reports,
+			{ key: "runner", executor: "claude-code" },
+			{ reporterId: "this-mac", now },
+		);
+	assert.deepEqual(resolve([otherMac, local]).planUsage, reading);
+	assert.equal(
+		resolve([otherMac, { ...local, stale: true }]).planUsage,
+		undefined,
+	);
+	assert.equal(
+		resolve([local, { ...otherMac, reporterId: "this-mac", duty: undefined }])
+			.planUsage,
+		undefined,
+	);
+});
+
 test("resolveRunnerOnlineStatus rejects cross-host, different-enrollment, and mismatched-identity fresh reports", () => {
 	const now = Date.parse("2026-11-28T23:16:45.000Z");
 	const localId = localReporterId(

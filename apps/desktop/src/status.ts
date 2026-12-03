@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
+import type { SupervisorDutyHealth } from "@tedix/api-contract/schemas/dispatcher-health";
+import {
+	type RunnerPlanUsage,
+	RunnerPlanUsageSchema,
+} from "@tedix/api-contract/schemas/runner-plan-usage";
 import {
 	type CliAuthStatus,
 	type CliProfile,
@@ -36,6 +41,7 @@ export interface RunnerRow {
 	healthObservedAt?: number;
 	/** The organization has a fresh running report for this runner since it started. */
 	online?: boolean;
+	planUsage?: RunnerPlanUsage;
 }
 
 export type RunningTaskPhase =
@@ -259,12 +265,14 @@ export interface DispatcherHealthReport {
 	reportedAt?: unknown;
 	stale?: unknown;
 	staleAfterSeconds?: unknown;
+	duty?: Pick<SupervisorDutyHealth, "planUsage"> | null;
 }
 
 export interface RunnerOnlineStatus {
 	online: boolean;
 	healthObservedAt?: number;
 	reportedAt?: number;
+	planUsage?: RunnerPlanUsage;
 }
 
 /** Matches the CLI's `dispatcherReporterId` so status only accepts heartbeats from this host and config folder. */
@@ -283,6 +291,7 @@ interface HealthCandidate {
 	reportedAt?: number;
 	hasTimestamps: boolean;
 	online: boolean;
+	planUsage: unknown;
 }
 
 function isFresherHealthCandidate(
@@ -344,14 +353,19 @@ export function resolveRunnerOnlineStatus(
 			reportedAt,
 			hasTimestamps: observedAt !== undefined && reportedAt !== undefined,
 			online,
+			planUsage: report.duty?.planUsage?.[runner.executor],
 		};
 		if (!best || isFresherHealthCandidate(candidate, best)) best = candidate;
 	}
 	if (!best) return { online: false };
+	const planUsage = best.online
+		? RunnerPlanUsageSchema.safeParse(best.planUsage).data
+		: undefined;
 	return {
 		online: best.online,
 		healthObservedAt: best.observedAt,
 		reportedAt: best.reportedAt,
+		...(planUsage && { planUsage }),
 	};
 }
 
@@ -540,9 +554,7 @@ export async function loadStatus(): Promise<Status> {
 				reporterId,
 				now,
 			});
-			row.healthObservedAt = resolved.healthObservedAt;
-			row.reportedAt = resolved.reportedAt;
-			row.online = resolved.online;
+			Object.assign(row, resolved);
 		}),
 	);
 	return status;
