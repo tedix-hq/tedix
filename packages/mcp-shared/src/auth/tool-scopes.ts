@@ -84,8 +84,8 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"workInteractions/listCliInboxProjection": "mcp:messaging.read",
 
 	// Reviewed platform-only endpoints (service-binding-only, platform guards,
-	// credential minting) tighten every namespace. Their tenant-tier siblings
-	// apply only as the last fallback in resolveNamespaceFallbackScope.
+	// credential minting) tighten every namespace. Reviewed tenant scopes
+	// participate in namespace fallback resolution below.
 	...Object.fromEntries(
 		Object.entries(REVIEWED_RPC_ENDPOINT_SCOPES).filter(
 			([, scope]) => scope === "platform:admin",
@@ -872,8 +872,15 @@ function resolveNamespaceFallbackScope(
 		return resolveCapabilityFamilyScope(knownToolScope, tool);
 	}
 
+	const reviewedScope = rpcEndpoint
+		? REVIEWED_RPC_ENDPOINT_SCOPES[rpcEndpoint]
+		: undefined;
 	const normalizedNamespace = normalizeNamespaceForScope(namespace);
 	const namespaceScope = NAMESPACE_SCOPE_FALLBACKS[normalizedNamespace];
+	// Mixed routers reserve platform authority for unresolved endpoints.
+	if (namespaceScope === "platform:admin" && reviewedScope) {
+		return resolveCapabilityFamilyScope(reviewedScope, tool);
+	}
 	if (namespaceScope) return resolveCapabilityFamilyScope(namespaceScope, tool);
 
 	if (TEDI_MESSAGING_TOOL_NAMES.has(rawName)) {
@@ -903,11 +910,6 @@ function resolveNamespaceFallbackScope(
 		// namespace that could not be mapped.
 		throw new Error(`Missing MCP capability mapping for tool: ${tool.toolId}`);
 	}
-	// A reviewed endpoint resolves only where nothing above did, so it never
-	// changes a namespace that already maps (e.g. Home's messaging aliases).
-	const reviewedScope = rpcEndpoint
-		? REVIEWED_RPC_ENDPOINT_SCOPES[rpcEndpoint]
-		: undefined;
 	if (reviewedScope) return resolveCapabilityFamilyScope(reviewedScope, tool);
 	return resolveCapabilityFamilyScope(toolToCapabilityScope(rawName), tool);
 }

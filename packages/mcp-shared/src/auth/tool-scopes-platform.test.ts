@@ -1,10 +1,64 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	isMcpToolVisibleToCaller,
+	resolveMcpToolNamespace,
 	resolveMcpToolRequiredScopes,
 } from "./tool-scopes";
 
 describe("platform control-plane tool scopes", () => {
+	it.each([
+		["get_data_residency", "getDataResidency", "mcp:apps.read"],
+		["set_data_residency", "setDataResidency", "mcp:apps.write"],
+		[
+			"list_residency_provider_catalog",
+			"listResidencyProviderCatalog",
+			"platform:admin",
+		],
+	])(
+		"uses the reviewed scope for %s in both namespaces",
+		(toolId, procedure, scope) => {
+			const tool = {
+				toolId,
+				toolTypeId: "rpc",
+				config: { endpoint: `organizations/${procedure}` },
+				authRequired: true,
+			};
+			const aggregateTool = {
+				...tool,
+				toolId: `example_org__${toolId}`,
+				config: { ...tool.config, _aggregateNamespace: "example_org" },
+			};
+			const codeModeNamespace = resolveMcpToolNamespace(tool);
+			expect(codeModeNamespace).toBe("organizations");
+			expect(
+				resolveMcpToolRequiredScopes(tool, codeModeNamespace, undefined),
+			).toEqual([scope]);
+			expect(
+				resolveMcpToolRequiredScopes(
+					aggregateTool,
+					resolveMcpToolNamespace(aggregateTool),
+					undefined,
+				),
+			).toEqual([scope]);
+		},
+	);
+
+	it("keeps an unreviewed organization RPC behind platform authority", () => {
+		const tool = {
+			toolId: "get_unmapped_org_setting",
+			toolTypeId: "rpc",
+			config: { endpoint: "organizations/getUnmappedOrgSetting" },
+			authRequired: true,
+		};
+		expect(
+			resolveMcpToolRequiredScopes(
+				tool,
+				resolveMcpToolNamespace(tool),
+				undefined,
+			),
+		).toEqual(["platform:admin"]);
+	});
+
 	it.each(["preview", "check", "run"])(
 		"keeps catalog schema %s behind explicit platform authority",
 		(operation) => {
