@@ -790,6 +790,32 @@ describe("BlueprintsPage list", () => {
 		expect(container.textContent).not.toContain("No templates yet");
 	});
 
+	it("hides archived templates until Show archived is turned on", async () => {
+		blueprintsApi.list.mockResolvedValue({
+			items: [
+				blueprintFixture(),
+				blueprintFixture({
+					id: OTHER_BLUEPRINT_ID,
+					name: "Old proof fixture",
+					status: "archived",
+				}),
+			],
+			truncated: false,
+		});
+		const container = renderPage();
+		await flush();
+		const list = container.querySelector('[data-slot="blueprint-owned-list"]');
+		expect(list?.textContent).toContain("Reporting workspace");
+		expect(list?.textContent).not.toContain("Old proof fixture");
+		expect(container.textContent).toContain("Showing 1 of 1 templates");
+
+		const toggle = container.querySelector<HTMLElement>('[role="switch"]');
+		expect(container.textContent).toContain("Show archived (1)");
+		click(toggle!);
+		expect(list?.textContent).toContain("Old proof fixture");
+		expect(container.textContent).toContain("Showing 2 of 2 templates");
+	});
+
 	it("shows the empty state when no blueprints exist", async () => {
 		blueprintsApi.list.mockResolvedValue({ items: [], truncated: false });
 		const container = renderPage();

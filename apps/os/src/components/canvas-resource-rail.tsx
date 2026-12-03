@@ -491,7 +491,7 @@ export function CanvasResourceRail({
 					<Empty
 						appearance="quiet"
 						title="No files or apps yet"
-						description="Create a document, a sheet, or a slide deck to get started."
+						description="Create a document, a sheet, a slide deck, or an app to get started."
 					>
 						<div className="flex flex-wrap justify-center gap-2">
 							<NewResourceMenu

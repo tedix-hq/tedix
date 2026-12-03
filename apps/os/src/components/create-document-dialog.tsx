@@ -1,3 +1,4 @@
+import { CreateAppDialog } from "./create-app-dialog";
 import { CreateOutputAppDialog } from "./create-doc-app-dialog";
 import {
 	DropdownMenu,
@@ -58,6 +59,14 @@ type CreationKind = "document" | "sheet" | "presentation";
 export function NewResourceMenu(props: Props) {
 	const [kind, setKind] = useState<CreationKind | null>(null);
 	const [appKind, setAppKind] = useState<CreationKind | null>(null);
+	const [starting, setStarting] = useState(false);
+	const openApp = (gadget: OsGadget) => {
+		if (props.onAppCreated) props.onAppCreated(gadget);
+		else
+			window.location.assign(
+				`/workspace/${encodeURIComponent(gadget.workspaceId)}?${new URLSearchParams({ workpiece: `gadget:${gadget.id}`, pane: "workpiece" })}`,
+			);
+	};
 	return (
 		<>
 			<DropdownMenu>
@@ -78,6 +87,11 @@ export function NewResourceMenu(props: Props) {
 					<DropdownMenuItem onClick={() => setAppKind("presentation")}>
 						Slides
 					</DropdownMenuItem>
+					{props.workspaceId && (
+						<DropdownMenuItem onClick={() => setStarting(true)}>
+							App
+						</DropdownMenuItem>
+					)}
 					{props.onUpload && (
 						<DropdownMenuItem onClick={props.onUpload}>Upload</DropdownMenuItem>
 					)}
@@ -95,15 +109,16 @@ export function NewResourceMenu(props: Props) {
 					createImmediately
 					workspaceId={props.workspaceId}
 					kind={appKind}
-					onCreated={(gadget) => {
-						if (props.onAppCreated) props.onAppCreated(gadget);
-						else
-							window.location.assign(
-								`/workspace/${encodeURIComponent(gadget.workspaceId)}?${new URLSearchParams({ workpiece: `gadget:${gadget.id}`, pane: "workpiece" })}`,
-							);
-					}}
+					onCreated={openApp}
 					onOpenOutput={props.onCreated}
 					onClose={() => setAppKind(null)}
+				/>
+			)}
+			{starting && props.workspaceId && (
+				<CreateAppDialog
+					workspaceId={props.workspaceId}
+					onCreated={openApp}
+					onClose={() => setStarting(false)}
 				/>
 			)}
 			{kind && (

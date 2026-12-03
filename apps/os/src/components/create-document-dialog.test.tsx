@@ -369,7 +369,7 @@ describe("document creation", () => {
 			JSON.stringify(documentFromTemplate("monthly-close", "September")),
 		).toContain("Status: not assessed");
 	});
-	it("offers the Doc, Sheet and Slides gadgets and a document template", async () => {
+	it("offers the Doc, Sheet, Slides and App starters and a document template", async () => {
 		renderButton(WORKSPACE_ID);
 		click("New");
 		await flush();
@@ -381,6 +381,7 @@ describe("document creation", () => {
 			"Doc",
 			"Sheet",
 			"Slides",
+			"App",
 			"Browse templates",
 			"Document from a template",
 		]);

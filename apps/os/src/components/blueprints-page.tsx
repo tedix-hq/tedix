@@ -73,6 +73,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
+import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { ListQueryBoundary } from "@/components/list-query-boundary";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -1749,6 +1750,7 @@ function MyBlueprints({
 }) {
 	useOsFormattingPreferences();
 	const [query, setQuery] = useState("");
+	const [showArchived, setShowArchived] = useState(false);
 	const [visibleLimit, setVisibleLimit] = useState(
 		BLUEPRINTS_VISIBLE_PAGE_SIZE,
 	);
@@ -1760,7 +1762,14 @@ function MyBlueprints({
 		(blueprint) => blueprint.id === selectedId,
 	);
 	const normalizedQuery = query.trim().toLocaleLowerCase();
-	const visibleItems = (blueprints.data?.items ?? []).filter((blueprint) =>
+	const archivedCount = (blueprints.data?.items ?? []).filter(
+		(blueprint) => blueprint.status === "archived",
+	).length;
+	// Archived templates stay out of the way until someone asks for them.
+	const listedItems = (blueprints.data?.items ?? []).filter(
+		(blueprint) => showArchived || blueprint.status !== "archived",
+	);
+	const visibleItems = listedItems.filter((blueprint) =>
 		[blueprint.name, blueprint.description ?? "", blueprint.status]
 			.join(" ")
 			.toLocaleLowerCase()
@@ -1834,6 +1843,17 @@ function MyBlueprints({
 					placeholder="Search templates"
 					value={query}
 				/>
+				{archivedCount > 0 && (
+					<Switch
+						size="sm"
+						label={`Show archived (${formatCount(archivedCount)})`}
+						checked={showArchived}
+						onCheckedChange={(checked) => {
+							setVisibleLimit(BLUEPRINTS_VISIBLE_PAGE_SIZE);
+							setShowArchived(checked);
+						}}
+					/>
+				)}
 				{blueprints.data && (
 					<Text
 						role="label"
@@ -1859,7 +1879,9 @@ function MyBlueprints({
 				visibleItems.length === 0 && (
 					<Empty appearance="quiet">
 						<EmptyDescription>
-							No templates match “{query.trim()}”.
+							{listedItems.length === 0
+								? "Every template here is archived. Turn on Show archived to see them."
+								: `No templates match “${query.trim()}”.`}
 						</EmptyDescription>
 					</Empty>
 				)}
