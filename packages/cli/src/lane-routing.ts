@@ -19,6 +19,7 @@ import {
 	parseThreadHostModel,
 	routingPolicySchema,
 	routingTierSchema,
+	runnerChoiceEffort,
 	type LocalExecutor,
 	type RunnerModelChoice,
 	type RoutingPolicy,
@@ -1288,6 +1289,7 @@ export function routeLocalWork(
 	options?: {
 		explore?: boolean;
 		modelChoice?: RunnerModelChoice;
+		paceFallbackMenu?: readonly RunnerModelChoice[];
 		picks?: Partial<Record<LocalExecutor, number>>;
 		attemptSamples?: (
 			executor: string,
@@ -1390,6 +1392,7 @@ export function routeLocalWork(
 		provider?: string;
 		pace?: WeeklyPace;
 		reduced?: boolean;
+		paceFallbackChoice?: RunnerModelChoice;
 	}[] = [];
 	const reduced: typeof candidates = [];
 	const paceBlockedProviders = new Set<string>();
@@ -1397,6 +1400,7 @@ export function routeLocalWork(
 		route: (typeof primary)[number],
 		isPrimary: boolean,
 		lowerTier = false,
+		paceFallbackChoice?: RunnerModelChoice,
 	) => {
 		if (work.excludedExecutors?.includes(route.executor)) {
 			rejected.push(
@@ -1440,7 +1444,7 @@ export function routeLocalWork(
 		const fresh =
 			budget !== undefined && now - budget.observedAt <= policy.signalMaxAgeMs;
 		const model =
-			modelChoice?.model ??
+			(lowerTier ? route.model : modelChoice?.model) ??
 			tier?.model ??
 			(route.executor === "thread-host" && route.model
 				? route.model
@@ -1596,7 +1600,7 @@ export function routeLocalWork(
 		if (pace?.ahead || pace?.forecastAhead || pace?.floorReached) {
 			if (
 				!work.required &&
-				!modelChoice &&
+				(!modelChoice || lowerTier) &&
 				!pins.length &&
 				!pace.floorReached &&
 				pace.canReduce
@@ -1670,6 +1674,7 @@ export function routeLocalWork(
 			pace,
 			provider: providerId,
 			reduced: steppedDown || lowerTier,
+			paceFallbackChoice,
 			skipped: [...rejected],
 			model,
 		});
@@ -1682,14 +1687,6 @@ export function routeLocalWork(
 				? undefined
 				: options?.retry?.provider;
 		const eligible = routes.filter((route) => {
-			// A menu choice's own tier wins over the label tier: Clef may move
-			// a task up or down. Undifferentiated choices keep the label tier.
-			if (
-				modelChoice &&
-				(route.tier !== (modelChoice.difficulty ?? routingTiers[startAt]) ||
-					route.model !== modelChoice.model)
-			)
-				return false;
 			if (work.required && !routeMatchesModel(route, work.required.model))
 				return false;
 			return (
@@ -1698,9 +1695,18 @@ export function routeLocalWork(
 				parseThreadHostModel(route.model).provider !== retryProvider
 			);
 		});
+		// A menu choice's own tier wins over the label tier.
+		const choiceTier = modelChoice?.difficulty ?? routingTiers[startAt]!;
+		const paceFallbackMenu = modelChoice && options?.paceFallbackMenu;
 		const exact = work.required || modelChoice || pins.length;
+		const startingRoutes = modelChoice
+			? eligible.filter(
+					(route) =>
+						route.tier === choiceTier && route.model === modelChoice.model,
+				)
+			: eligible;
 		const groups = exact
-			? [eligible]
+			? [startingRoutes]
 			: [
 					...routingTiers
 						.slice(startAt)
@@ -1713,23 +1719,38 @@ export function routeLocalWork(
 			if (candidates.length || reduced.length) break;
 			// A lower tier must be explicitly configured for the same provider.
 			if (
-				!exact &&
-				!hardRoute &&
+				((!exact && !hardRoute) || paceFallbackMenu) &&
 				!options?.retry &&
 				difficulty !== "hard" &&
 				paceBlockedProviders.size
 			) {
-				const lower = routingTiers.slice(0, startAt + index).reverse();
+				const lower = routingTiers
+					.slice(
+						0,
+						modelChoice ? routingTiers.indexOf(choiceTier) : startAt + index,
+					)
+					.reverse();
 				for (const tier of lower) {
 					for (const route of eligible) {
 						if (
-							route.tier === tier &&
-							agentTraits(route.executor).hostedMultiProvider &&
-							paceBlockedProviders.has(
+							route.tier !== tier ||
+							!agentTraits(route.executor).hostedMultiProvider ||
+							!paceBlockedProviders.has(
 								parseThreadHostModel(route.model).provider,
 							)
 						)
-							consider(route, false, true);
+							continue;
+						const fallbackChoice = paceFallbackMenu
+							? paceFallbackMenu.find(
+									(choice) =>
+										(choice.difficulty ?? routingTiers[startAt]) === tier &&
+										choice.model === route.model &&
+										runnerChoiceEffort(choice) ===
+											runnerChoiceEffort({ ...route, model: choice.model }),
+								)
+							: undefined;
+						if (!paceFallbackMenu || fallbackChoice)
+							consider(route, false, true, fallbackChoice);
 					}
 					if (candidates.length || reduced.length) break;
 				}
@@ -1855,6 +1876,9 @@ export function routeLocalWork(
 		/** Earlier tools in the rule that could not take it, and why. */
 		skipped: tiered ? rejected : skipped,
 		model,
+		...(pick.paceFallbackChoice
+			? { paceFallbackChoice: pick.paceFallbackChoice }
+			: {}),
 		...(route.executor === "thread-host" ? { headroom: headroom ?? null } : {}),
 		pace,
 		rule: rule.name,

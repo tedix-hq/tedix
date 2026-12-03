@@ -7516,6 +7516,7 @@ export class LaneDispatcher {
 			explore?: boolean;
 			stick?: boolean;
 			modelChoice?: RunnerModelChoice;
+			paceFallbackMenu?: readonly RunnerModelChoice[];
 			retry?: ReturnType<typeof failedRoute>;
 		},
 	) {
@@ -7592,6 +7593,7 @@ export class LaneDispatcher {
 			{
 				explore: options?.explore !== false && !keepsItsTool(item),
 				modelChoice: options?.modelChoice,
+				paceFallbackMenu: options?.paceFallbackMenu,
 				retry: options?.retry,
 				attemptSamples: (executor, model) =>
 					this.attemptQuota.get(JSON.stringify([executor, model])) ?? [],
@@ -7881,6 +7883,7 @@ export class LaneDispatcher {
 		executor: LocalExecutor,
 		modelChoice: RunnerModelChoice | undefined,
 		policy: RoutingPolicy,
+		paceFallbackMenu?: readonly RunnerModelChoice[],
 	) {
 		if (
 			agentTraits(executor).requiresPolicyWorkspaceModel &&
@@ -7893,10 +7896,24 @@ export class LaneDispatcher {
 				explore: false,
 				stick: true,
 				modelChoice,
+				paceFallbackMenu,
 			});
 		} catch {
 			return undefined;
 		}
+	}
+
+	private clefMenu(
+		policy: RoutingPolicy,
+		executor: LocalExecutor,
+		frontierFloor: boolean,
+	) {
+		const menu = policy.tools?.[executor]?.menu;
+		if (!menu || !frontierFloor) return menu;
+		const menuMarksFrontier = Object.values(policy.tools ?? {}).some((tool) =>
+			tool?.menu?.some((choice) => choice.frontier !== undefined),
+		);
+		return menu.filter((choice) => isFrontierChoice(choice, menuMarksFrontier));
 	}
 
 	private routeWithPick(item: DispatchItem, policy: RoutingPolicy) {
@@ -7914,13 +7931,35 @@ export class LaneDispatcher {
 		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
 			return {};
 		const pick = parsed.data;
-		const settings = policy.tools?.[pick.executor]?.menu?.find(
+		const menu = this.clefMenu(
+			policy,
+			pick.executor,
+			needsFrontier(routingImportance(routingLabels(item))),
+		);
+		const settings = menu?.find(
 			(choice) =>
 				choice.model === pick.model &&
 				(runnerChoiceEffort(choice) ?? null) === pick.effort,
 		);
-		const route =
+		let route =
 			settings && this.routeMenuChoice(item, pick.executor, settings, policy);
+		if (!route && settings && agentTraits(pick.executor).hostedMultiProvider) {
+			// A picked lower tier can still be eligible through its higher tier.
+			for (const choice of menu ?? []) {
+				if (choice === settings) continue;
+				const fallback = this.routeMenuChoice(
+					item,
+					pick.executor,
+					choice,
+					policy,
+					menu,
+				);
+				if (fallback?.paceFallbackChoice === settings) {
+					route = fallback;
+					break;
+				}
+			}
+		}
 		return route
 			? { route, pick }
 			: {
@@ -8002,9 +8041,6 @@ export class LaneDispatcher {
 		// only; a tool without a menu has no known model and is not offered
 		// for it.
 		const frontierFloor = needsFrontier(routingImportance(routingLabels(item)));
-		const menuMarksFrontier = Object.values(this.policy.tools ?? {}).some(
-			(tool) => tool?.menu?.some((settings) => settings.frontier !== undefined),
-		);
 		const menus = new Map<
 			LocalExecutor,
 			readonly (RunnerModelChoice | undefined)[]
@@ -8022,26 +8058,25 @@ export class LaneDispatcher {
 			if (tieredHost && !traits.hostedMultiProvider) continue;
 			const tool = this.policy.tools?.[executor];
 			if (!tool || !this.hasToolCapacity(executor, load, now)) continue;
-			const floorMenu = frontierFloor
-				? tool.menu?.filter((settings) =>
-						isFrontierChoice(settings, menuMarksFrontier),
-					)
-				: tool.menu;
-			const pressures: number[] = [];
-
-			const menu = floorMenu?.filter((settings) => {
+			const floorMenu = this.clefMenu(this.policy, executor, frontierFloor);
+			const choices = new Map<RunnerModelChoice, number>();
+			for (const settings of floorMenu ?? []) {
 				const route = this.routeMenuChoice(
 					item,
 					executor,
 					settings,
 					this.policy,
+					floorMenu,
 				);
-				if (!route) return false;
-				pressures.push(pressure(route.pace));
-				return true;
-			});
-			if (menu?.length) {
-				menus.set(executor, menu);
+				if (route)
+					choices.set(
+						route.paceFallbackChoice ?? settings,
+						pressure(route.pace),
+					);
+			}
+			if (choices.size) {
+				menus.set(executor, [...choices.keys()]);
+				const pressures = [...choices.values()];
 				if (pressures.some((value) => value > 0))
 					pacePressure.set(executor, pressures);
 			} else if (!frontierFloor && !tool.menu && !traits.hostedMultiProvider) {

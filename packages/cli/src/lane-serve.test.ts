@@ -6808,6 +6808,118 @@ describe("dispatcher admission", () => {
 		releases[0]!();
 		await dispatcher.drain();
 	});
+	it("offers and revalidates the lower Clef tier when a provider will hit its weekly floor", async () => {
+		const f = fixture({ executor: "thread-host" });
+		const work = f.items[0]!;
+		const pinned = f.items[1]!;
+		const highPriority = f.items[2]!;
+		const general = {
+			model: "claudeAgent/standard",
+			difficulty: "general",
+			frontier: true,
+		} as const;
+		const mechanical = {
+			model: "claudeAgent/light",
+			difficulty: "mechanical",
+		} as const;
+		const backup = {
+			model: "backup/standard",
+			difficulty: "general",
+			frontier: true,
+		} as const;
+		const menu = [general, mechanical, backup];
+		const policy = structuredClone(testRoutingPolicy);
+		policy.explorationShare = 0;
+		policy.tools = { "thread-host": { strengths: "Coding", menu } };
+		for (const rule of policy.rules)
+			rule.routes = menu.map(({ model, difficulty }) => ({
+				executor: "thread-host",
+				model,
+				tier: difficulty,
+			}));
+		const offered: unknown[] = [];
+		const cli = f.deps.cli!;
+		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			if (args[5] !== "choose-tool") return cli<T>(args, env);
+			offered.push(JSON.parse(args.at(-1)!).tools[0].menu);
+			return {
+				status: "ok",
+				executor: "thread-host",
+				model: "clef",
+				selectedModel: mechanical.model,
+				effort: null,
+				selectionConfidence: 0.9,
+				latencyMs: 1,
+			} as T;
+		};
+		const dispatcher = f.restart();
+		dispatcher["policy"] = policy;
+		const now = Date.now();
+		const hour = 3_600_000;
+		const resetAt = now + 96 * hour;
+		const weekly = (observedAt: number, usedPercent: number) => ({
+			source: "native" as const,
+			observedAt,
+			windows: [{ name: "Weekly", usedPercent, resetAt }],
+		});
+		let used = 35;
+		dispatcher["availability"]["thread-host"] = {
+			available: true,
+			threadHost: {
+				environmentId: "example",
+				capabilities: [],
+				providers: [
+					{
+						id: "claudeAgent",
+						available: true,
+						headroom: () => 100 - used,
+						quota: () => ({
+							...weekly(now, used),
+							previousUsage: weekly(now - 8 * hour, used - 8),
+						}),
+					},
+					{ id: "backup", available: true, headroom: () => 90 },
+				],
+			},
+		};
+		const clock = spyOn(Date, "now").mockReturnValue(now);
+		try {
+			await dispatcher["chooseTool"](work);
+			expect(offered).toEqual([[mechanical, backup]]);
+			expect(dispatcher["routeWithPick"](work, policy)).toMatchObject({
+				pick: { model: mechanical.model, decider: "Clef" },
+				route: {
+					model: mechanical.model,
+					tier: "mechanical",
+					pace: {
+						burnPercentPerHour: 1,
+						hoursToFloor: 55,
+						forecastAhead: true,
+					},
+				},
+			});
+
+			pinned.metadata = {
+				...pinned.metadata,
+				laneDispatch: { executor: "thread-host", model: general.model },
+			};
+			await dispatcher["chooseTool"](pinned);
+			expect(() => dispatcher["route"](pinned)).toThrow(
+				"forecast to hit the weekly floor before reset",
+			);
+			highPriority.priority = "high";
+			await dispatcher["chooseTool"](highPriority);
+			expect(offered).toHaveLength(1);
+
+			used = 90;
+			expect(dispatcher["routeWithPick"](work, policy)).toHaveProperty(
+				"fallbackReason",
+			);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it.each([
 		["picks another tool", true, 0.82, "82", "35"],
 		["is unavailable", false, 0, "0", "35"],
