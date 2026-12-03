@@ -26,6 +26,7 @@ import {
 import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
+import { readWorkItemReadiness } from "./readiness";
 import {
 	getWorkRunBlockWait,
 	listOpenWorkDeployBlockCommits,
@@ -36,6 +37,7 @@ import {
 	blockingWorkItem,
 	changePendingWorkReviewPolicy,
 	isReviewExcludedSession,
+	openHistoricalWorkCheck,
 	recordOverdueWorkReviews,
 	workReviewWaitDetail,
 } from "./hand-in";
@@ -513,6 +515,69 @@ describe("Work review on hand-in", () => {
 			reviewRound: 0,
 		});
 		expect(await children()).toHaveLength(1);
+	});
+
+	it("offers one historical Check for a closed delivery and its cancelled legacy Check", async () => {
+		const { db, checkId, original, children } = await handedInCheck();
+		await db
+			.update(workItems)
+			.set({
+				disposition: "completed",
+				reviewPolicy: "none",
+				reviewWorkItemId: null,
+			})
+			.where(eq(workItems.id, "work"));
+		await db
+			.update(workItems)
+			.set({ disposition: "cancelled" })
+			.where(eq(workItems.id, checkId));
+		const parent = await original();
+		const cancelled = (await children()).find((child) => child.id === checkId)!;
+
+		const check = await openHistoricalWorkCheck(db, cancelled, "owner", at);
+		expect(check).toMatchObject({
+			parentWorkItemId: parent.id,
+			reviewOfWorkItemId: parent.id,
+			disposition: "accepted",
+			dispatchState: "ready",
+			executorId: "any-local",
+			metadata: {
+				reviewStep: "check",
+				reviewMode: "observe",
+				reviewVersion: "attempt attempt",
+				reviewExcludedSessionKey: "codex:session",
+			},
+		});
+		expect(
+			await openHistoricalWorkCheck(db, parent, "owner", at),
+		).toMatchObject({ id: check.id });
+		expect(
+			await readWorkItemReadiness(db, {
+				orgId: parent.orgId,
+				workItemId: check.id,
+				derivedAt: at,
+			}),
+		).toMatchObject({ readiness: { ready: true } });
+		expect(await original()).toEqual(parent);
+		expect(await children()).toHaveLength(2);
+		const events = await db
+			.select()
+			.from(workEvents)
+			.where(
+				and(
+					eq(workEvents.workItemId, parent.id),
+					eq(workEvents.eventType, "work.historical_check_opened"),
+				),
+			);
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({
+			actorId: "owner",
+			payload: {
+				checkWorkItemId: check.id,
+				sourceWorkItemId: checkId,
+				deliveryAttemptId: "attempt",
+			},
+		});
 	});
 
 	it("opens the next Check when a Fix lands without deployment proof", async () => {

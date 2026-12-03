@@ -7,6 +7,7 @@ import {
 	asc,
 	desc,
 	eq,
+	getColumns,
 	inArray,
 	isNotNull,
 	isNull,
@@ -771,6 +772,117 @@ function createReviewStep(
 					),
 				),
 		);
+}
+
+/** Offer a fresh observation of a closed delivery, keeping its closeout intact. */
+export async function openHistoricalWorkCheck(
+	db: DbQueryClient,
+	source: WorkItem,
+	actorId: string,
+	at: string,
+) {
+	const items = coreTable(db, d1WorkItems);
+	if (source.disposition !== "completed" && source.disposition !== "cancelled")
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Historical Checks require closed Work",
+		);
+	const parent =
+		source.reviewOfWorkItemId && source.metadata?.reviewStep === "check"
+			? await getScopedWorkItem(db, source.orgId, source.reviewOfWorkItemId)
+			: source;
+	if (
+		parent.disposition !== "completed" ||
+		parent.reviewOfWorkItemId ||
+		parent.metadata?.reviewStep ||
+		!parent.handedInAttemptId
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Historical Checks require a completed delivery",
+		);
+
+	const attempts = coreTable(db, d1WorkAttempts);
+	// Drive the lookup from the delivery IDs so D1 seeks each Attempt by ID.
+	const [delivery] = await db
+		.select(getColumns(attempts))
+		.from(sql`(
+			SELECT ${parent.handedInAttemptId} AS attempt_id
+			UNION ALL
+			SELECT fix.handed_in_attempt_id FROM ${items} fix
+			WHERE fix.parent_work_item_id = ${parent.id}
+			AND fix.org_id = ${parent.orgId}
+			AND fix.review_of_work_item_id = ${parent.id}
+			AND fix.disposition = 'completed'
+			AND ${jsonRead(db, sql`fix.metadata`, ["reviewStep"])} = 'fix'
+		) deliveries`)
+		.crossJoin(attempts)
+		.where(
+			and(
+				eq(attempts.id, sql`deliveries.attempt_id`),
+				eq(attempts.orgId, parent.orgId),
+				inArray(attempts.outcome, ["succeeded", "landed_unverified"]),
+			),
+		)
+		.orderBy(desc(attempts.finishedAt), desc(attempts.id))
+		.limit(1);
+	if (!delivery)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"The completed delivery Attempt could not be found",
+		);
+
+	const id = crypto.randomUUID();
+	const [opened] = await db.batch([
+		createReviewStep(db, parent, {
+			id,
+			step: "check",
+			at,
+			after: sql`${items.version} = ${parent.version} AND ${items.disposition} = 'completed'`,
+			observe: true,
+			version: resultVersionOf(delivery),
+			evidence: originalEvidence(delivery),
+			excludedSession: sessionOf(delivery),
+			posted: postedReviewFindings(parent),
+		}).returning({ id: items.id }),
+		reviewEvent(db, {
+			item: parent,
+			actorId,
+			event: "work.historical_check_opened",
+			at,
+			changesItem: false,
+			after: sql`EXISTS (SELECT 1 FROM ${items} check_item WHERE check_item.id = ${id} AND check_item.org_id = ${parent.orgId})`,
+			payload: {
+				checkWorkItemId: id,
+				sourceWorkItemId: source.id,
+				deliveryAttemptId: delivery.id,
+			},
+		}),
+	]);
+	if (opened.length) {
+		announceCommittedWorkItemChange(parent.orgId, parent.id);
+		announceCommittedWorkItemChange(parent.orgId, id);
+		return getScopedWorkItem(db, parent.orgId, id);
+	}
+
+	const [existing] = await db
+		.select({ id: items.id })
+		.from(items)
+		.where(
+			and(
+				eq(items.orgId, parent.orgId),
+				eq(items.parentWorkItemId, parent.id),
+				eq(items.reviewOfWorkItemId, parent.id),
+				eq(items.disposition, "accepted"),
+				sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
+			),
+		)
+		.limit(1);
+	if (existing) return getScopedWorkItem(db, parent.orgId, existing.id);
+	throw new WorkFactoryError(
+		"NOT_READY",
+		"The delivery changed or already has an open Check",
+	);
 }
 
 /** A check run that ended without a verdict. Two of them ask the owner's lead agent, once. */

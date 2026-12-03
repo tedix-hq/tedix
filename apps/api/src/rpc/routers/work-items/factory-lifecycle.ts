@@ -68,7 +68,10 @@ import {
 	WorkAdmissionSpecificationError,
 	type WorkAdmissionRejectionCode,
 } from "@tedix/db/queries/work-items/admissions";
-import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/hand-in";
+import {
+	changePendingWorkReviewPolicy,
+	openHistoricalWorkCheck,
+} from "@tedix/db/queries/work-items/hand-in";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import {
 	createWorkResourcePool,
@@ -756,6 +759,35 @@ export const updateSpecificationProcedure =
 		} catch (error) {
 			if (error instanceof WorkItemPurposeError)
 				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+			rethrowWorkItemWriteError(error);
+		}
+	});
+
+export const openHistoricalCheckProcedure = authOs.openHistoricalCheck
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only an organization owner or admin may request a Check of closed Work",
+			},
+			"mcp:work.write",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const actorId = await requireOwnerAdminWorkItemAuthor(
+			context,
+			item.orgId,
+			"Opening a Check for closed Work",
+		);
+		try {
+			return await openHistoricalWorkCheck(
+				context.db,
+				item,
+				actorId,
+				new Date().toISOString(),
+			);
+		} catch (error) {
 			rethrowWorkItemWriteError(error);
 		}
 	});

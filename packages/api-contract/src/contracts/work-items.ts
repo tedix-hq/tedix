@@ -870,6 +870,17 @@ export const workItemsContract = oc
 			.input(ListWorkRecoveryProjectionInputSchema)
 			.output(ListWorkRecoveryProjectionResultSchema),
 
+		openHistoricalCheck: oc
+			.route({
+				method: "POST",
+				path: "/{id}/historical-check",
+				summary: "Open an independent Check for a closed delivery",
+				description:
+					"An organization owner or admin can request a Check of a completed delivery, or replace a terminal legacy Check of that delivery. The Check records its findings without changing the existing closeout. Returns the existing Check if one is already open.",
+			})
+			.input(z.strictObject({ id: z.uuid() }))
+			.output(WorkItemSchema),
+
 		restoreFiling: oc
 			.route({
 				method: "POST",
