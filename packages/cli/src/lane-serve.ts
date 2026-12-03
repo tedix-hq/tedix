@@ -129,6 +129,7 @@ import {
 	attemptPricing,
 	estimateSubscriptionShare,
 	measureSubscriptionUsage,
+	subscriptionWindowTokens,
 	type SubscriptionUsage,
 } from "./lane-attempt-pricing";
 import {
@@ -9501,20 +9502,23 @@ export class LaneDispatcher {
 				executor,
 				thread.modelProvider,
 			);
-			const readQuota = async () => {
+			const readQuota = async (refresh = false) => {
 				try {
 					if (hosted) {
 						const host = await this.deps.threadHostProbe();
-						return host.providers
-							.find((provider) => provider.id === thread.modelProvider)
-							?.quota?.(thread.model);
+						const provider = host.providers.find(
+							(provider) => provider.id === thread.modelProvider,
+						);
+						return refresh && provider?.refreshQuota
+							? await provider.refreshQuota(thread.model)
+							: provider?.quota?.(thread.model);
 					}
 					return (
 						await this.deps.readBudgets(
 							policy,
 							this.ownerEnv,
 							[executor],
-							this.deps.threadHostProbe,
+							refresh ? undefined : this.deps.threadHostProbe,
 						)
 					)[executor];
 				} catch {
@@ -10961,27 +10965,61 @@ ${message.body}`,
 				receipt.quotaStartedAt
 			) {
 				const finishedAt = Date.now();
-				const quota = await readQuota();
-				if (executorTraits.subscriptionUsageLedger) {
-					receipt.subscriptionUsage = undefined;
+				const quota = await readQuota(true);
+				const ledger = executorTraits.subscriptionUsageLedger;
+				receipt.subscriptionUsage = ledger
+					? undefined
+					: measureSubscriptionUsage(
+							receipt.pricing,
+							receipt.quotaBefore,
+							quota,
+							receipt.quotaStartedAt,
+							finishedAt,
+							policy.signalMaxAgeMs,
+						);
+				const subscription = receipt.subscriptionUsage;
+				if (
+					ledger ||
+					(hosted &&
+						!(subscription && subscription.after > subscription.before))
+				) {
+					const currentUsage = receipt.telemetry?.usage;
 					receipt.subscriptionShareUsd = await estimateSubscriptionShare(
 						receipt.pricing,
 						quota,
 						receipt.quotaStartedAt,
 						finishedAt,
 						policy.signalMaxAgeMs,
-						receipt.telemetry?.usage,
-						executorTraits.subscriptionUsageLedger,
-						this.ownerEnv,
-					);
-				} else {
-					receipt.subscriptionUsage = measureSubscriptionUsage(
-						receipt.pricing,
-						receipt.quotaBefore,
-						quota,
-						receipt.quotaStartedAt,
-						finishedAt,
-						policy.signalMaxAgeMs,
+						currentUsage,
+						async (since, until) => {
+							if (ledger)
+								return subscriptionWindowTokens(
+									ledger,
+									this.ownerEnv,
+									since,
+									until,
+								);
+							let total =
+								(currentUsage?.input ?? 0) + (currentUsage?.output ?? 0);
+							for (const row of readLaneReceipts(
+								this.directory,
+								this.receipts,
+							)) {
+								if (
+									row.attemptId === receipt.attemptId ||
+									row.routing?.executor !== executor ||
+									row.routing.modelProvider !== thread.modelProvider ||
+									row.quotaStartedAt === undefined ||
+									row.quotaStartedAt < since ||
+									!row.telemetry?.finishedAt ||
+									Date.parse(row.telemetry.finishedAt) > until
+								)
+									continue;
+								const usage = row.telemetry.usage;
+								total += (usage?.input ?? 0) + (usage?.output ?? 0);
+							}
+							return total;
+						},
 					);
 				}
 				syncLeaseCost();

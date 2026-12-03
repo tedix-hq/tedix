@@ -96,8 +96,7 @@ export async function estimateSubscriptionShare(
 	finishedAt: number,
 	maxAgeMs: number,
 	attemptUsage: { input: number; output: number } | null | undefined,
-	transcripts: "cumulative" | "messages",
-	env: NodeJS.ProcessEnv,
+	windowTokensSince: (since: number, until: number) => Promise<number>,
 ): Promise<number | undefined> {
 	if (
 		reading?.source !== "native" ||
@@ -114,12 +113,7 @@ export async function estimateSubscriptionShare(
 	const windowStart = window.resetAt - price.windowMinutes * 60_000;
 	if (startedAt < windowStart || finishedAt >= window.resetAt) return;
 	try {
-		const windowTokens = await subscriptionWindowTokens(
-			transcripts,
-			env,
-			windowStart,
-			finishedAt,
-		);
+		const windowTokens = await windowTokensSince(windowStart, finishedAt);
 		if (windowTokens < attemptTokens) return;
 		const usedWindowUsd =
 			(window.usedPercent / 100) *
@@ -145,7 +139,7 @@ function tokenTotal(
 	return Number.isSafeInteger(total) && total >= 0 ? total : undefined;
 }
 
-async function subscriptionWindowTokens(
+export async function subscriptionWindowTokens(
 	transcripts: "cumulative" | "messages",
 	env: NodeJS.ProcessEnv,
 	since: number,
@@ -161,20 +155,35 @@ async function subscriptionWindowTokens(
 	for await (const path of files.scan({ cwd: root, absolute: true })) {
 		if ((await stat(path)).mtimeMs < since) continue;
 		let prior = 0;
+		let legacyTokens = 0;
+		const codexRequests = new Map<string, number>();
 		for await (const line of createInterface({
 			input: createReadStream(path),
 			crlfDelay: Infinity,
 		})) {
-			if (!line.includes(codex ? '"token_count"' : '"usage"')) continue;
+			if (
+				codex
+					? !line.includes('"token_count"') &&
+						!line.includes('"token_usage_record"')
+					: !line.includes('"usage"')
+			)
+				continue;
 			let row;
 			try {
 				row = JSON.parse(line);
 			} catch {
 				continue;
 			}
-			const at = Date.parse(row?.timestamp);
+			const at = Date.parse(row?.timestamp ?? row?.created_at);
 			if (!Number.isFinite(at) || at > until) continue;
 			if (codex) {
+				if (row.type === "token_usage_record" && at >= since) {
+					const request = row.payload;
+					const total = tokenTotal(request?.usage);
+					if (typeof request?.response_id === "string" && total !== undefined)
+						codexRequests.set(request.response_id, total);
+					continue;
+				}
 				if (row.type !== "event_msg" || row.payload?.type !== "token_count")
 					continue;
 				const info = row.payload.info;
@@ -186,7 +195,7 @@ async function subscriptionWindowTokens(
 						? total - prior
 						: (tokenTotal(info?.last_token_usage) ?? total);
 				prior = total;
-				if (at >= since) tokens += delta;
+				if (at >= since) legacyTokens += delta;
 			} else if (at >= since && row.type === "assistant") {
 				const id = row.message?.id;
 				const usage = row.message?.usage;
@@ -203,6 +212,11 @@ async function subscriptionWindowTokens(
 					);
 			}
 		}
+		// Codex can persist both forms for the same request.
+		tokens += Math.max(
+			legacyTokens,
+			[...codexRequests.values()].reduce((sum, amount) => sum + amount, 0),
+		);
 	}
 	for (const total of claudeMessages.values()) tokens += total;
 	return tokens;

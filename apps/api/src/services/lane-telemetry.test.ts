@@ -78,15 +78,27 @@ it("allocates subscription cost from the raw change in the quota window", async 
 	expect(metrics.estimatedCostUsd).toBeCloseTo(0.1);
 });
 
-it("retains a subscription estimate reported in micros without a quota delta", async () => {
+it("retains a subscription estimate reported in micros when the quota did not move", async () => {
+	const resetAt = Date.parse("2026-11-30T05:00:00Z");
+	const subscription = {
+		window: "primary",
+		windowMinutes: 300,
+		monthlyPriceUsd: 144,
+		resetAt,
+		before: 20,
+		after: 20,
+		beforeAt: resetAt - 60_000,
+		afterAt: resetAt - 30_000,
+	};
 	const metrics = await attemptRunnerMetrics({} as BaseContext, null, {
 		runnerCostBasis: "subscription_share",
 		runnerCostMicros: 60_000,
+		runnerSubscription: subscription,
 	});
 	expect(metrics).toMatchObject({
 		costBasis: "subscription_share",
 		estimatedCostUsd: 0.06,
-		subscription: null,
+		subscription,
 	});
 	expect(
 		await attemptRunnerMetrics({} as BaseContext, null, {
@@ -205,6 +217,19 @@ describe("lane list-price estimates", () => {
 				deploymentScope: "platform",
 				inputMicrousdPerMillion: 2_000_000,
 			});
+			for (const [id, inputTokenMin, inputTokenMax] of [
+				["azure-short", 0, 100],
+				["azure-long", 100, null],
+			] as const)
+				await publishProviderModelRate(db, {
+					...baseRate,
+					id,
+					inputTokenMin,
+					inputTokenMax,
+					provider: "azure-openai",
+					deploymentScope: "platform",
+					inputMicrousdPerMillion: 2_000_000,
+				});
 			await appendRunnerPolicyRevision(db, {
 				organizationId: "org-priced",
 				expectedRevision: 0,
@@ -323,6 +348,38 @@ describe("lane list-price estimates", () => {
 				costBasis: "metered_rate",
 				rateVersionIds: ["rate-platform"],
 				estimatedCostUsd: 0.000448,
+			});
+			expect(
+				await attemptRunnerMetrics(
+					context,
+					null,
+					{
+						runnerTelemetry: {
+							...runnerTelemetry,
+							executor: "opencode",
+							provider: "azure",
+							model: "azure/fictional-model",
+						},
+					},
+					"org-platform",
+				),
+			).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["azure-long"],
+			});
+			expect(
+				await attemptRunnerMetrics(
+					context,
+					null,
+					{
+						runnerCostBasis: "subscription_share",
+						runnerTelemetry: { ...runnerTelemetry, usageSamples: undefined },
+					},
+					"org-platform",
+				),
+			).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["rate-platform"],
 			});
 			expect(
 				subscriptionAttemptUnitCostUsd(

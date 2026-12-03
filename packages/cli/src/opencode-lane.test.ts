@@ -1,5 +1,11 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -118,6 +124,64 @@ it("fails pre-flight only when the config names a gateway token that nothing sup
 	expect(
 		openCodePreflight(env, () => ({ CF_AI_GATEWAY_TOKEN: "fictional-token" })),
 	).toBeUndefined();
+});
+
+it("prices OpenCode request usage from the current ACP turn export", async () => {
+	const dir = fixture();
+	const agent = openCodeAgent(
+		dir,
+		`
+writeFileSync(file('export'), JSON.stringify({
+ info: { id: ${JSON.stringify(id)} },
+ messages: [
+   { info: { role: 'assistant', modelID: 'model' }, parts: [
+     { type: 'step-finish', tokens: { input: 9999, output: 9999 } }
+   ] },
+   { info: { role: 'user' }, parts: [{ type: 'text', text }] },
+   { info: { role: 'assistant', modelID: 'model' }, parts: [
+     { type: 'step-finish', tokens: { input: 10, output: 5, reasoning: 2, cache: { read: 90, write: 4 } } },
+     { type: 'step-finish', tokens: { input: 8, output: 3, cache: { read: 20 } } }
+   ] }
+ ]
+}));
+reply({ stopReason: 'end_turn', usage: { inputTokens: 18, outputTokens: 8 } });`,
+	);
+	const script = readFileSync(agent.executable, "utf8");
+	const firstLineEnd = script.indexOf("\n") + 1;
+	writeFileSync(
+		agent.executable,
+		script.slice(0, firstLineEnd) +
+			`if (process.argv[2] === 'session') process.exit(1);
+if (process.argv[2] === 'export') {
+  process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(join(dir, "export"))}));
+  process.exit(0);
+}
+` +
+			script.slice(firstLineEnd),
+	);
+	const { code, telemetry } = await runOpenCodeLane(dir, agent.executable);
+	expect(code).toBe(0);
+	expect(telemetry).toMatchObject({
+		usage: { input: 132, output: 10, cached: 110, reasoning: 2 },
+		usageSamples: [
+			{
+				model: "model",
+				input: 104,
+				output: 7,
+				cached: 90,
+				reasoning: 2,
+				cacheWrite: 4,
+			},
+			{
+				model: "model",
+				input: 28,
+				output: 3,
+				cached: 20,
+				reasoning: 0,
+				cacheWrite: 0,
+			},
+		],
+	});
 });
 
 it("runs a lane turn on `opencode acp` and reports its answer, tools and usage", async () => {

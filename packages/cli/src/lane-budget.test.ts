@@ -10,6 +10,7 @@ import {
 import {
 	estimateSubscriptionShare,
 	measureSubscriptionUsage,
+	subscriptionWindowTokens,
 } from "./lane-attempt-pricing";
 import { codexQuota } from "./native-plan-limits";
 import * as laneSubprocess from "./lane-command";
@@ -119,9 +120,17 @@ it("prices Codex usage from window tokens without a quota change", async () => {
 			record("2026-11-30T00:02:00Z", 160, 50),
 		].join("\n"),
 	);
+	const request = JSON.stringify({
+		timestamp: "2026-11-30T04:30:30Z",
+		type: "token_usage_record",
+		payload: {
+			response_id: "request-1",
+			usage: { input_tokens: 25, output_tokens: 5 },
+		},
+	});
 	writeFileSync(
 		join(sessions, "attempt.jsonl"),
-		record("2026-11-30T04:30:30Z", 25, 5),
+		[request, request, record("2026-11-30T04:30:30Z", 5, 1)].join("\n"),
 	);
 	const pricing = {
 		basis: "subscription_share" as const,
@@ -141,8 +150,13 @@ it("prices Codex usage from window tokens without a quota change", async () => {
 			finishedAt,
 			300_000,
 			usage,
-			"cumulative",
-			{ CODEX_HOME: dir },
+			(since, until) =>
+				subscriptionWindowTokens(
+					"cumulative",
+					{ CODEX_HOME: dir },
+					since,
+					until,
+				),
 		);
 	expect(await estimate(startedAt)).toBeCloseTo(0.06);
 	expect(await estimate(startedAt, { input: 100, output: 1 })).toBeUndefined();
@@ -197,8 +211,13 @@ it("counts streamed Claude messages once across project logs", async () => {
 		finishedAt,
 		300_000,
 		{ input: 20, output: 2 },
-		"messages",
-		{ CLAUDE_CONFIG_DIR: dir },
+		(since, until) =>
+			subscriptionWindowTokens(
+				"messages",
+				{ CLAUDE_CONFIG_DIR: dir },
+				since,
+				until,
+			),
 	);
 	expect(usd).toBeCloseTo(0.2 * (22 / 102), 8);
 });

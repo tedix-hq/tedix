@@ -126,6 +126,7 @@ const KNOWN_HARNESS_MODEL_PREFIXES = [
 	"opencode/",
 	"antigravity/",
 	"azure/",
+	"azure-openai/",
 	"openai/",
 	"anthropic/",
 	"google-vertex/",
@@ -156,14 +157,17 @@ export function candidateRateProviders(
 	const candidates: string[] = [trimmed];
 	if (trimmed === "codex" || trimmed === "openai")
 		candidates.push("openai", "azure-openai");
-	else if (trimmed === "azure-openai")
+	else if (trimmed === "azure" || trimmed === "azure-openai")
 		candidates.push("azure-openai", "openai");
 	else if (trimmed === "claudeAgent" || trimmed === "claude-code")
 		candidates.push("anthropic");
 	else if (trimmed === "antigravity")
 		candidates.push("google", "google-vertex");
 	else if (trimmed === "opencode") {
-		if (withoutThreadHost.startsWith("azure/"))
+		if (
+			withoutThreadHost.startsWith("azure/") ||
+			withoutThreadHost.startsWith("azure-openai/")
+		)
 			candidates.push("azure-openai", "openai");
 		else if (withoutThreadHost.startsWith("anthropic/"))
 			candidates.push("anthropic");

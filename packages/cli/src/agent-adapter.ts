@@ -92,6 +92,9 @@ export type AgentEvent =
 			inputTokens: number;
 			outputTokens: number;
 			cachedInputTokens?: number;
+			reasoningTokens?: number;
+			cacheWriteTokens?: number;
+			model?: string;
 	  }
 	| {
 			type: "turn_terminal";

@@ -78,18 +78,13 @@ export async function attemptRunnerMetrics(
 		costBasis = "subscription_share";
 	} else if (
 		metadata.runnerCostBasis === "subscription_share" &&
-		metadata.runnerSubscription === undefined &&
 		typeof metadata.runnerCostMicros === "number" &&
 		Number.isSafeInteger(metadata.runnerCostMicros) &&
 		metadata.runnerCostMicros >= 0
 	) {
 		estimatedCostUsd = metadata.runnerCostMicros / 1_000_000;
 		costBasis = "subscription_share";
-	} else if (
-		metadata.runnerCostBasis !== "subscription_share" &&
-		usage &&
-		provider
-	) {
+	} else if (usage && usage.input + usage.output > 0 && provider) {
 		const priced = await priceLaneTelemetryUsage(context, {
 			organizationId,
 			telemetry: {
@@ -101,6 +96,7 @@ export async function attemptRunnerMetrics(
 					telemetry?.rateScope ?? text(rawTelemetry.rateScope) ?? undefined,
 			},
 			executors,
+			allowBaseTierFallback: true,
 			occurredAt:
 				telemetry?.finishedAt ??
 				text(rawTelemetry.finishedAt) ??

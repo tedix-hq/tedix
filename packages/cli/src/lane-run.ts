@@ -1240,7 +1240,7 @@ async function runLaneProcessWithReporter(
 					input: event.inputTokens,
 					output: event.outputTokens,
 					cached: event.cachedInputTokens ?? 0,
-					reasoning: 0,
+					reasoning: event.reasoningTokens ?? 0,
 				};
 				telemetry.usage = {
 					input: (telemetry.usage?.input ?? 0) + usage.input,
@@ -1248,13 +1248,15 @@ async function runLaneProcessWithReporter(
 					cached: (telemetry.usage?.cached ?? 0) + usage.cached,
 					reasoning: (telemetry.usage?.reasoning ?? 0) + usage.reasoning,
 				};
-				limitState.tokens = initialTokens + usage.input + usage.output;
+				limitState.tokens =
+					initialTokens + telemetry.usage.input + telemetry.usage.output;
 				limitState.turns = initialTurns + 1;
 				checkLimit();
-				if (telemetry.model)
+				const model = event.model ?? telemetry.model;
+				if (model)
 					telemetry.usageSamples = [
 						...(telemetry.usageSamples ?? []),
-						{ model: telemetry.model, ...usage, cacheWrite: 0 },
+						{ model, ...usage, cacheWrite: event.cacheWriteTokens ?? 0 },
 					];
 			}
 		};

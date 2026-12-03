@@ -1,5 +1,6 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { AgentAdapter } from "./agent-adapter";
+import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
+import type { AgentAdapter, AgentTurnTelemetry } from "./agent-adapter";
 import { agentProcess } from "./agent-process";
 import { acpLaneAdapter, type AcpLaneAdapterOptions } from "./acp-lane-adapter";
 import { openCodeLaneEnv } from "./opencode-lane-env";
@@ -109,10 +110,10 @@ const exportCommands = (sessionId: string) => [
 	["export", sessionId, "--pure"],
 ];
 
-async function exportStallState(
+async function exportSession(
 	executable: string,
-	turn: { sessionId: string; cwd: string; marker: string },
-): Promise<OpenCodeStallState> {
+	turn: { sessionId: string; cwd: string },
+): Promise<unknown> {
 	for (const args of exportCommands(turn.sessionId)) {
 		const result = await agentProcess(executable, args, {
 			env: { ...openCodeLaneEnv(), OPENCODE_DISABLE_AUTOUPDATE: "true" },
@@ -122,16 +123,72 @@ async function exportStallState(
 		});
 		if (result.error || result.status !== 0) continue;
 		try {
-			return openCodeExportStallState(
-				JSON.parse(result.stdout),
-				turn.sessionId,
-				turn.marker,
-			);
+			return JSON.parse(result.stdout);
 		} catch {
-			return "unknown";
+			continue;
 		}
 	}
-	return "unknown";
+}
+
+export function openCodeExportUsage(
+	value: unknown,
+	sessionId: string,
+	marker: string,
+): AgentTurnTelemetry["usageSamples"] {
+	if (
+		!isRecord(value) ||
+		!isRecord(value.info) ||
+		value.info.id !== sessionId ||
+		!Array.isArray(value.messages)
+	)
+		return;
+	const tag = `<!-- tedix-turn:${Buffer.from(marker).toString("base64url")} -->`;
+	const samples: NonNullable<AgentTurnTelemetry["usageSamples"]> = [];
+	for (const message of [...value.messages].reverse()) {
+		if (!isRecord(message)) return;
+		const info = isRecord(message.info) ? message.info : message;
+		const parts = message.parts ?? message.content;
+		if (!Array.isArray(parts)) return;
+		const role = info.role ?? message.type;
+		if (role === "user")
+			return parts.some(
+				(part) =>
+					isRecord(part) &&
+					part.type === "text" &&
+					typeof part.text === "string" &&
+					part.text.includes(tag),
+			)
+				? samples.reverse()
+				: undefined;
+		if (role !== "assistant") return;
+		for (const part of [...parts].reverse()) {
+			if (!isRecord(part) || part.type !== "step-finish") continue;
+			if (
+				!isRecord(part.tokens) ||
+				typeof part.tokens.input !== "number" ||
+				typeof part.tokens.output !== "number"
+			)
+				return;
+			const tokens = part.tokens;
+			const cache = isRecord(tokens.cache) ? tokens.cache : {};
+			const cached = typeof cache.read === "number" ? cache.read : 0;
+			const cacheWrite = typeof cache.write === "number" ? cache.write : 0;
+			const reasoning =
+				typeof tokens.reasoning === "number" ? tokens.reasoning : 0;
+			const sample = LaneTelemetryInputSchema.shape.usageSamples
+				.unwrap()
+				.element.safeParse({
+					model: info.modelID,
+					input: part.tokens.input + cached + cacheWrite,
+					output: part.tokens.output + reasoning,
+					cached,
+					cacheWrite,
+					reasoning,
+				});
+			if (!sample.success || samples.length === 10_000) return;
+			samples.push(sample.data);
+		}
+	}
 }
 
 export interface OpenCodeAdapterOptions extends Omit<
@@ -190,6 +247,13 @@ export function openCodeAdapter(
 		},
 		{
 			...options,
+			async readUsage(turn) {
+				return openCodeExportUsage(
+					await exportSession(executable, turn),
+					turn.sessionId,
+					turn.marker,
+				);
+			},
 			async stallProof(turn) {
 				const proof = options.inspectStall
 					? await options.inspectStall({
@@ -197,7 +261,11 @@ export function openCodeAdapter(
 							sessionKey: turn.sessionId,
 							marker: turn.marker,
 						})
-					: await exportStallState(executable, turn);
+					: openCodeExportStallState(
+							await exportSession(executable, turn),
+							turn.sessionId,
+							turn.marker,
+						);
 				options.onStallCheck?.(proof);
 				return proof !== "unknown";
 			},

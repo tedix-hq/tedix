@@ -6,6 +6,7 @@ import type {
 	AgentOpenSession,
 	AgentSession,
 	AgentSessionSnapshot,
+	AgentTurnTelemetry,
 } from "./agent-adapter";
 import { AgentEvents } from "./agent-runtime";
 import { agentFailure } from "./agent-failure";
@@ -42,11 +43,16 @@ export interface AcpAgentRow {
 }
 
 /** True only when the provider's own record proves the active turn has no open work. */
-export type AcpStallProof = (turn: {
+type AcpTurn = {
 	sessionId: string;
 	cwd: string;
 	marker: string;
-}) => Promise<boolean>;
+};
+
+export type AcpStallProof = (turn: AcpTurn) => Promise<boolean>;
+export type AcpReadUsage = (
+	turn: AcpTurn,
+) => Promise<AgentTurnTelemetry["usageSamples"]>;
 
 interface Opened {
 	connection: AcpConnection;
@@ -92,6 +98,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 			setupTimeoutMs?: number;
 			connect?: (cwd: string, env: NodeJS.ProcessEnv) => AcpConnection;
 			stallProof?: AcpStallProof;
+			readUsage?: AcpReadUsage;
 		} = {},
 	) {}
 
@@ -470,6 +477,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 		opened: Opened,
 		result?: Record<string, unknown>,
 		error?: unknown,
+		samples?: AgentTurnTelemetry["usageSamples"],
 	) {
 		if (!opened.active) return;
 		opened.active = false;
@@ -479,7 +487,19 @@ export class AcpAgentAdapter implements AgentAdapter {
 		opened.reported.add(opened.snapshot.pending!.marker);
 		const turnId = opened.snapshot.pending!.turnId!;
 		const usage = record(result?.usage);
+		for (const sample of samples ?? [])
+			opened.events.push({
+				type: "usage",
+				turnId,
+				inputTokens: sample.input,
+				outputTokens: sample.output,
+				cachedInputTokens: sample.cached,
+				reasoningTokens: sample.reasoning,
+				cacheWriteTokens: sample.cacheWrite,
+				model: sample.model,
+			});
 		if (
+			!samples?.length &&
 			typeof usage.inputTokens === "number" &&
 			typeof usage.outputTokens === "number"
 		)
@@ -578,7 +598,16 @@ export class AcpAgentAdapter implements AgentAdapter {
 						],
 					})
 					.then(
-						(result) => this.finish(opened, result),
+						async (result) => {
+							const samples = await this.config
+								.readUsage?.({
+									sessionId: opened.snapshot.sessionId,
+									cwd: opened.snapshot.cwd,
+									marker: turn.marker,
+								})
+								.catch(() => undefined);
+							this.finish(opened, result, undefined, samples);
+						},
 						(error) => this.finish(opened, undefined, error),
 					);
 			},

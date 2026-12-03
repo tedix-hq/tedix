@@ -8,6 +8,7 @@ import type {
 import {
 	AcpAgentAdapter,
 	type AcpAgentRow,
+	type AcpReadUsage,
 	type AcpStallProof,
 } from "./acp-agent-adapter";
 import type { AcpConnection } from "./acp-process";
@@ -37,6 +38,7 @@ export interface AcpLaneAdapterOptions {
 	onSpawn?: (pid: number) => void;
 	onStderr?: (chunk: Buffer) => void;
 	stallProof?: AcpStallProof;
+	readUsage?: AcpReadUsage;
 	setupTimeoutMs?: number;
 	connect?: (cwd: string, env: NodeJS.ProcessEnv) => AcpConnection;
 }
@@ -96,6 +98,7 @@ export function acpLaneAdapter(
 		(turns ??= new AcpAgentAdapter(profile.row, {
 			env: { ...profile.env(), ...options.turnEnv?.() },
 			stallProof: options.stallProof,
+			readUsage: options.readUsage,
 			connect: options.connect,
 		}));
 	const resetTurns = async () => {
