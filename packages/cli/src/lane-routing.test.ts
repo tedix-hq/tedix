@@ -10,6 +10,7 @@ import {
 	isProviderAuthFailure,
 	statedResetAt,
 	parseBudgetSignal,
+	weeklyPace,
 	resumeThenFresh,
 	LocalExecutorCapacityError,
 	balanceTools,
@@ -744,6 +745,86 @@ describe("local capability routing", () => {
 			expect(routed.skipped[0]).toContain("codex: ahead of weekly pace");
 		}
 	});
+	it("does not pace short or status-only readings as weekly allowances", () => {
+		const now = 1_800_000_000_000;
+		const resetAt = now + 3_600_000;
+		const primary = parseBudgetSignal(
+			{ primary: { used_percent: 60, resets_at: resetAt / 1000 } },
+			now,
+		);
+		expect(
+			routeLocalWork(
+				{ executor: "codex" },
+				testRoutingPolicy,
+				available,
+				{ codex: primary },
+				now,
+			),
+		).toMatchObject({ executor: "codex" });
+		for (const hours of [1, 12]) {
+			const warning = parseBudgetSignal(
+				{ status: "allowed_warning", resetsAt: now / 1000 + hours * 3600 },
+				now,
+			);
+			expect(weeklyPace({}, "claude-code", warning, now)).toBeUndefined();
+			expect(warning.remainingPercent).toBe(10);
+		}
+		expect(
+			weeklyPace(
+				{},
+				"claudeAgent",
+				{
+					source: "native",
+					observedAt: now,
+					windows: [{ name: "Usage", usedPercent: 60, resetAt }],
+				},
+				now,
+			),
+		).toBeUndefined();
+	});
+	it("paces an unnamed weekly allowance on its final day alongside monthly usage", () => {
+		const now = 1_800_000_000_000;
+		const hour = 3_600_000;
+		const quota = {
+			source: "native" as const,
+			observedAt: now,
+			windows: [
+				{ name: "5-hour", usedPercent: 10, resetAt: now + hour / 2 },
+				{ name: "Usage", usedPercent: 60, resetAt: now + 12 * hour },
+				{ name: "Monthly", usedPercent: 10, resetAt: now + 48 * hour },
+			],
+		};
+		expect(weeklyPace({}, "claudeAgent", quota, now)).toMatchObject({
+			window: "Usage",
+			allowedPercent: 51.1,
+			ahead: true,
+		});
+		quota.windows[1]!.resetAt = now + hour;
+		expect(weeklyPace({}, "claudeAgent", quota, now)).toMatchObject({
+			window: "Usage",
+			allowedPercent: 54.7,
+			ahead: true,
+		});
+	});
+	it("ages measured native quota without discarding a hard rejection", () => {
+		const now = 1_800_000_000_000;
+		const signal = {
+			unifiedWindows: {
+				seven_day: { utilization: 0.5, resetsAt: now / 1000 + 3600 },
+				seven_day_opus: { utilization: 1, resetsAt: now / 1000 },
+			},
+		};
+		const route = (status: string) =>
+			routeLocalWork(
+				{ executor: "claude-code", keepsTool: true },
+				testRoutingPolicy,
+				available,
+				{ "claude-code": parseBudgetSignal({ ...signal, status }, now - 1000) },
+				now,
+			);
+		expect(route("allowed").executor).toBe("claude-code");
+		expect(() => route("rejected")).toThrow("0% remaining");
+	});
 	it("names the probe cause when a pinned executor is unavailable", () => {
 		expect(() =>
 			routeLocalWork(
@@ -1288,6 +1369,59 @@ describe("each tool's stated reset time", () => {
 			"2026-11-29T16:44:00.000Z",
 		);
 	});
+});
+
+it("ignores expired thread-host windows without hiding a zero-spend cap", () => {
+	const now = 1_800_000_000_000;
+	const policy = structuredClone(testRoutingPolicy);
+	policy.rules = [
+		{
+			name: "Claude",
+			tags: [],
+			sizes: [],
+			risks: [],
+			routes: [{ executor: "thread-host", model: "claudeAgent/frontier" }],
+		},
+	];
+	const route = (expiredName: string, headroom: number) => {
+		const windows = [
+			{ name: expiredName, usedPercent: 100, resetAt: now },
+			{ name: "Weekly", usedPercent: 50, resetAt: now + 3_600_000 },
+		];
+		return routeLocalWork(
+			{ executor: "thread-host", keepsTool: true },
+			policy,
+			{
+				"thread-host": {
+					available: true,
+					threadHost: {
+						environmentId: "build-mac",
+						capabilities: [],
+						providers: [
+							{
+								id: "claudeAgent",
+								available: true,
+								headroom: () => headroom,
+								quota: () => ({
+									source: "native",
+									observedAt: now - 1000,
+									windows,
+								}),
+							},
+						],
+					},
+				},
+			},
+			{},
+			now,
+		);
+	};
+	expect(route("5-hour", 50)).toMatchObject({
+		model: "claudeAgent/frontier",
+		headroom: 50,
+		pace: { ahead: false },
+	});
+	expect(() => route("Weekly Opus", 0)).toThrow("0% remaining");
 });
 
 it("routes around exhausted thread-host providers while honoring model-specific quota and machine needs", () => {

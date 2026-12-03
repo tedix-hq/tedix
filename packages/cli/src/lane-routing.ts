@@ -228,6 +228,8 @@ export interface BudgetSnapshot {
 	observedAt: number;
 	source: "native" | "error" | "unknown";
 	remainingPercent?: number;
+	/** True for measured window totals, false for a status-only aggregate. */
+	remainingFromWindows?: boolean;
 	resetAt?: number;
 	estimatedCostUsd?: number;
 	credits?: { balance: number; total?: number; observedAt: number };
@@ -251,6 +253,7 @@ export const defaultPaceReservePercent: Readonly<Record<string, number>> = {
 	claudeAgent: 45,
 };
 const DAY_MS = 24 * 60 * 60 * 1000;
+const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
 export interface WeeklyPace {
@@ -295,11 +298,14 @@ export function weeklyPace(
 	);
 	if (
 		!budget.windows?.length &&
+		budget.remainingFromWindows === undefined &&
 		budget.remainingPercent !== undefined &&
-		budget.resetAt !== undefined
+		budget.resetAt !== undefined &&
+		budget.resetAt - budget.observedAt > FIVE_HOURS_MS &&
+		budget.resetAt - budget.observedAt <= WEEK_MS
 	)
-		// Without named windows the snapshot keeps the latest reset of all its
-		// windows, which is the weekly one; it stays weekly in the final day.
+		// Older receipts store only the last reset. Infer weekly only when
+		// the original reading outlasts the five-hour allowance.
 		readings.push({
 			window: "Weekly",
 			usedPercent: 100 - budget.remainingPercent,
@@ -329,28 +335,40 @@ export function weeklyPace(
 	return worst;
 }
 
-/**
- * Windows a weekly pace reads: named weekly, or an unnamed one that resets
- * more than a day out or last of all the snapshot's windows.
- */
+/** Infer unnamed weekly windows only when the receipt gives a reason to. */
 function weeklyWindows(budget: BudgetSnapshot, now: number): UsageWindow[] {
-	const windows = budget.windows ?? [];
-	const latest = Math.max(
-		...windows.map((window) =>
-			window.resetAt !== undefined && Number.isFinite(window.resetAt)
-				? window.resetAt
-				: 0,
-		),
-	);
-	return windows.filter(
-		(window) =>
+	const windows = (budget.windows ?? []).filter(
+		(window): window is UsageWindow & { resetAt: number } =>
 			window.resetAt !== undefined &&
 			Number.isFinite(window.resetAt) &&
-			!/extra|month|credit/i.test(window.name) &&
-			(/week|7[- _]?day|seven[ _]day/i.test(window.name) ||
-				(!/hour|daily|session/i.test(window.name) &&
-					(window.resetAt - now > DAY_MS || window.resetAt === latest))),
+			window.usedPercent !== undefined,
 	);
+	const short = /\bhours?\b|\bminutes?\b|\bdaily\b|\bsessions?\b|\b\d+h\b/i;
+	const candidates = windows.filter(
+		(window) =>
+			window.resetAt > now &&
+			window.resetAt - now <= WEEK_MS &&
+			!/extra|month|credit/i.test(window.name) &&
+			!short.test(window.name),
+	);
+	const latest = Math.max(...candidates.map((window) => window.resetAt));
+	return candidates.filter((window) => {
+		if (/week|7[- _]?day|seven[- _]day/i.test(window.name)) return true;
+		const originallyLeft = window.resetAt - budget.observedAt;
+		if (originallyLeft > WEEK_MS) return false;
+		if (originallyLeft > DAY_MS) return true;
+		if (window.resetAt !== latest) return false;
+		// A lone unnamed reset could be a short window. Look for an earlier
+		// labeled short window, or a distinct reset and more than five hours.
+		return windows.some(
+			(other) =>
+				other.resetAt !== window.resetAt &&
+				(originallyLeft > FIVE_HOURS_MS ||
+					(short.test(other.name) &&
+						other.resetAt > budget.observedAt &&
+						other.resetAt < window.resetAt)),
+		);
+	});
 }
 
 /**
@@ -359,24 +377,36 @@ function weeklyWindows(budget: BudgetSnapshot, now: number): UsageWindow[] {
  * below every window, count; undefined means nothing is left to judge.
  */
 export function nearLimitRemaining(
-	policy: Pick<RoutingPolicy, "paceReservePercent">,
+	policy: Pick<RoutingPolicy, "paceReservePercent"> &
+		Partial<Pick<RoutingPolicy, "signalMaxAgeMs">>,
 	id: string,
 	budget: BudgetSnapshot | undefined,
 	now = Date.now(),
 ): number | undefined {
-	const remaining = budget?.remainingPercent;
+	if (!budget) return undefined;
+	const undatedFresh =
+		now - budget.observedAt <= (policy.signalMaxAgeMs ?? Infinity);
+	const windows = (budget.windows ?? []).filter(
+		(window): window is UsageWindow & { usedPercent: number } =>
+			window.usedPercent !== undefined &&
+			(window.resetAt === undefined || !Number.isFinite(window.resetAt)
+				? undatedFresh
+				: window.resetAt > now),
+	);
+	const left = (list: typeof windows) =>
+		list.length
+			? Math.min(...list.map((window) => 100 - window.usedPercent))
+			: undefined;
+	const activeRemaining = left(windows);
+	const remaining = budget.remainingFromWindows
+		? activeRemaining
+		: budget.remainingPercent;
 	const pace = weeklyPace(policy, id, budget, now);
 	if (remaining === undefined || !pace || pace.ahead) return remaining;
-	const windows = (budget!.windows ?? []).filter(
-		(window) => window.usedPercent !== undefined,
-	);
-	if (!windows.length) return undefined;
-	const weekly = new Set(weeklyWindows(budget!, now));
-	const left = (list: UsageWindow[]) =>
-		Math.min(...list.map((window) => 100 - window.usedPercent!));
-	if (remaining < left(windows)) return remaining;
-	const others = windows.filter((window) => !weekly.has(window));
-	return others.length ? left(others) : undefined;
+	if (activeRemaining !== undefined && remaining < activeRemaining)
+		return remaining;
+	const weekly = new Set(weeklyWindows(budget, now));
+	return left(windows.filter((window) => !weekly.has(window)));
 }
 
 /** "Weekly 62% used, pace allows 41% by now, 45% reserve, resets …". */
@@ -450,6 +480,7 @@ export function parseBudgetSignal(
 	}
 	if (root.status === "rejected" || root.status === "allowed_warning") {
 		snapshot.remainingPercent = root.status === "rejected" ? 0 : 10;
+		snapshot.remainingFromWindows = false;
 		snapshot.source = "native";
 		if (typeof root.resetsAt === "number")
 			snapshot.resetAt = root.resetsAt * 1000;
@@ -492,6 +523,7 @@ export function parseBudgetSignal(
 			root.status === "rejected"
 				? Math.min(snapshot.remainingPercent ?? 100, floor)
 				: floor;
+		if (root.status !== "rejected") snapshot.remainingFromWindows = true;
 		snapshot.source = "native";
 		const resets = usage.windows
 			.map((window) => window.resetAt)
@@ -565,6 +597,16 @@ function usageWindows(
 			resetAt: epochMs(window.resets_at ?? window.resetAt),
 		};
 		windows.push(entry);
+	}
+	for (const key of ["five_hour", "seven_day"]) {
+		const window = record(limits[key]);
+		const used = window.used_percent ?? window.utilization;
+		if (typeof used !== "number" || !Number.isFinite(used)) continue;
+		windows.push({
+			name: CLAUDE_WINDOW_NAMES[key]!,
+			usedPercent: Math.min(100, Math.max(0, used)),
+			resetAt: epochMs(window.resets_at ?? window.resetAt),
+		});
 	}
 	const unified = record(limits.unifiedWindows);
 	for (const [key, name] of Object.entries(CLAUDE_WINDOW_NAMES)) {
