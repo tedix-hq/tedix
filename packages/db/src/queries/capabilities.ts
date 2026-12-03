@@ -312,6 +312,35 @@ export async function getCapabilityBySlug(
 	return rows[0];
 }
 
+export async function hasActiveCapabilityLink(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		slug: string;
+		entityKind: CapabilityLinkKind;
+		entityId: string;
+	},
+): Promise<boolean> {
+	const links = coreTable(db, d1CapabilityLinks);
+	const capabilities = coreTable(db, d1OrgCapabilities);
+	const [link] = await db
+		.select({ capabilityId: links.capabilityId })
+		.from(links)
+		.innerJoin(capabilities, eq(capabilities.id, links.capabilityId))
+		.where(
+			and(
+				eq(links.organizationId, params.organizationId),
+				eq(links.entityKind, params.entityKind),
+				eq(links.entityId, params.entityId),
+				eq(capabilities.organizationId, params.organizationId),
+				eq(capabilities.slug, params.slug),
+				eq(capabilities.status, "active"),
+			),
+		)
+		.limit(1);
+	return Boolean(link);
+}
+
 export async function listCapabilities(
 	db: DbQueryClient,
 	options: ListCapabilitiesOptions,

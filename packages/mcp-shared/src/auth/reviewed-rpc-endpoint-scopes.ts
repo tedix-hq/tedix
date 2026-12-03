@@ -263,6 +263,9 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"connections/preparePersonalConnection": "mcp:settings.write",
 	"connections/redeemConnectTicket": "mcp:settings.write",
 	"connections/renameConnectionInstance": "mcp:settings.write",
+	// Fixed production read for a configured Check; the procedure also requires
+	// the production_read capability and the runner's admitted Attempt.
+	"connections/readD1MigrationEvidence": "connections.execute",
 	// Releases a vault credential to the MCP-edge service binding under a pinned revision.
 	"connections/resolveToolGatewaySecret": "platform:admin",
 	// Saves to the caller's own drive; the procedure refuses anyone but a signed-in person.

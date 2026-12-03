@@ -52,6 +52,7 @@ import { saveExportToDrive } from "./connections/drive-export";
 import { connectionsOs } from "./connections/policy-resolution";
 import { fetchPoppyToken } from "./connections/poppy-credentials";
 import { resolveToolGatewaySecret } from "./connections/tool-gateway";
+import { readD1MigrationEvidence } from "./connections/d1-migration-evidence";
 
 // =============================================================================
 // ROUTER
@@ -85,6 +86,7 @@ export const connectionsContractRouter = connectionsOs.router({
 	fetchOrgToken,
 	fetchPoppyToken,
 	resolveToolGatewaySecret,
+	readD1MigrationEvidence,
 	getTediConnections,
 	storeApiKey,
 	createProvider,

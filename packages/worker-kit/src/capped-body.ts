@@ -1,17 +1,17 @@
 /**
- * Read a request body as text, stopping once it passes `maxBytes`. Returns
+ * Read a request or response body, stopping once it passes `maxBytes`. Returns
  * null for an oversized body: a declared Content-Length is refused before any
  * read, and an undeclared or understated one is cut off mid-stream instead of
  * being buffered whole.
  */
-export async function readTextCapped(
-	request: Request,
+export async function readBytesCapped(
+	message: Request | Response,
 	maxBytes: number,
-): Promise<string | null> {
-	const declared = Number(request.headers.get("content-length") ?? "");
+): Promise<Uint8Array<ArrayBuffer> | null> {
+	const declared = Number(message.headers.get("content-length") ?? "");
 	if (Number.isFinite(declared) && declared > maxBytes) return null;
-	if (!request.body) return "";
-	const reader = request.body.getReader();
+	if (!message.body) return new Uint8Array();
+	const reader = message.body.getReader();
 	const chunks: Uint8Array[] = [];
 	let total = 0;
 	for (;;) {
@@ -30,5 +30,13 @@ export async function readTextCapped(
 		bytes.set(chunk, offset);
 		offset += chunk.byteLength;
 	}
-	return new TextDecoder().decode(bytes);
+	return bytes;
+}
+
+export async function readTextCapped(
+	request: Request,
+	maxBytes: number,
+): Promise<string | null> {
+	const bytes = await readBytesCapped(request, maxBytes);
+	return bytes && new TextDecoder().decode(bytes);
 }

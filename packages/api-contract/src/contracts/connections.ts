@@ -41,6 +41,10 @@ import {
 	ResolveToolGatewaySecretResponseSchema,
 } from "../schemas/mcp-governance";
 import {
+	D1MigrationEvidenceInputSchema,
+	D1MigrationEvidenceOutputSchema,
+} from "../schemas/d1-migration-evidence";
+import {
 	destructiveAuditReason,
 	StatelessDestructiveConfirmationShape,
 } from "./cognitive";
@@ -599,6 +603,17 @@ export const connectionsContract = oc
 			})
 			.input(ResolveToolGatewaySecretInputSchema)
 			.output(ResolveToolGatewaySecretResponseSchema),
+
+		readD1MigrationEvidence: oc
+			.route({
+				method: "POST",
+				path: "/d1-migration-evidence",
+				tags: ["internal"],
+				summary:
+					"Read the migration ledgers and pinned EU archive for an admitted Check",
+			})
+			.input(D1MigrationEvidenceInputSchema)
+			.output(D1MigrationEvidenceOutputSchema),
 
 		/**
 		 * List connections available to a tedi
