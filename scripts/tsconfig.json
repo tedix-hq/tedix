@@ -95,6 +95,8 @@
 		"local-restart-smoke.ts",
 		"generate-worker-types.test.ts",
 		"generate-worker-types.ts",
+		"lint-agent-names.ts",
+		"lint-agent-names.test.ts",
 		"lint-authz.ts",
 		"lint-authz.test.ts",
 		"lint-contracts.ts",

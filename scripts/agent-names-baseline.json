@@ -1,144 +1,144 @@
 {
 	"packages/cli/src/external-agent.ts": [
-		"(harness === \"codex\" ? process.env.CODEX_VERSION?.trim() : undefined);"
+		"resolveSessionTuple > harnessVersion > harness === \"codex\""
 	],
 	"packages/cli/src/lane-agent.ts": [
-		": executor === \"claude-code\"",
-		": executor === \"cursor\"",
-		": executor === \"opencode\"",
-		"case \"claude-code\":",
-		"case \"codex\":",
-		"case \"cursor\":",
-		"case \"opencode\":",
-		"executor === \"codex\""
+		"laneAgentExecutable > switch (executor) > case \"claude-code\"",
+		"laneAgentExecutable > switch (executor) > case \"codex\"",
+		"laneAgentExecutable > switch (executor) > case \"cursor\"",
+		"laneAgentExecutable > switch (executor) > case \"opencode\"",
+		"prepareLaneAgent > adapter > executor === \"claude-code\"",
+		"prepareLaneAgent > adapter > executor === \"codex\"",
+		"prepareLaneAgent > adapter > executor === \"cursor\"",
+		"prepareLaneAgent > adapter > executor === \"opencode\""
 	],
 	"packages/cli/src/lane-budget.ts": [
-		": executor === \"claude-code\"",
-		"executor === \"codex\"",
-		"if (executor === \"opencode\") {"
+		"readExecutorBudgets > automatic > executor === \"claude-code\"",
+		"readExecutorBudgets > automatic > executor === \"codex\"",
+		"readExecutorBudgets > executor === \"opencode\""
 	],
 	"packages/cli/src/lane-execution-settings.ts": [
-		"if (executor === \"antigravity\")",
-		"if (executor === \"claude-code\")",
-		"if (executor === \"codex\")",
-		"if (executor === \"cursor\")",
-		"if (executor === \"devin\")",
-		"if (executor === \"opencode\")"
+		"executionFlags > executor === \"antigravity\"",
+		"executionFlags > executor === \"claude-code\"",
+		"executionFlags > executor === \"codex\"",
+		"executionFlags > executor === \"cursor\"",
+		"executionFlags > executor === \"devin\"",
+		"executionFlags > executor === \"opencode\""
 	],
 	"packages/cli/src/lane-executor-preflight.ts": [
-		": executor === \"opencode\"",
-		"executor !== \"claude-code\" &&",
-		"executor !== \"codex\" &&",
-		"executor !== \"opencode\"",
-		"executor === \"codex\"",
-		"executor === \"opencode\" ? executor + \"/\" + (model ?? \"\") : executor;"
+		"cachedExecutorPreflight > executor !== \"claude-code\"",
+		"cachedExecutorPreflight > executor !== \"codex\"",
+		"cachedExecutorPreflight > executor !== \"opencode\"",
+		"cachedExecutorPreflight > executor === \"codex\"",
+		"cachedExecutorPreflight > executor === \"opencode\"",
+		"cachedExecutorPreflight > key > executor === \"opencode\""
 	],
 	"packages/cli/src/lane-executor-probe.ts": [
-		"if (executor === \"antigravity\") return antigravityCommand() ?? \"agy\";",
-		"if (executor === \"cursor\") return cursorCommand() ?? \"agent\";"
+		"executorBinary > executor === \"antigravity\"",
+		"executorBinary > executor === \"cursor\""
 	],
 	"packages/cli/src/lane-machine-tools.ts": [
-		"enabled.find((entry) => entry.executor === \"codex\") ?? enabled[0];"
+		"machineToolsIdentity > duty > entry.executor === \"codex\""
 	],
 	"packages/cli/src/lane-routing-command.ts": [
-		"...(route.executor === \"thread-host\" && {",
-		".filter((route) => route.executor !== \"tedi\")",
-		".filter((route) => route.executor === \"thread-host\")",
-		"if (tool.executor !== \"tedi\") return tool;",
-		"if (tool.executor === \"thread-host\") {"
+		"runLaneRouting > settings > route.executor !== \"tedi\"",
+		"runLaneRouting > settings > route.executor === \"thread-host\"",
+		"runLaneRouting > tools > selections > route.executor === \"thread-host\"",
+		"runLaneRouting > tools > tool.executor !== \"tedi\"",
+		"runLaneRouting > tools > tool.executor === \"thread-host\""
 	],
 	"packages/cli/src/lane-routing.ts": [
-		"(executorKind === \"thread-host\" || executorKind === \"any-local\");",
-		"(route.executor === \"devin\"",
-		"(route.executor === \"tedi\"",
-		"(route.executor === \"thread-host\" &&",
-		"(route.executor === \"thread-host\" && route.model",
-		"...(route.executor === \"thread-host\" ? { headroom: headroom ?? null } : {}),",
-		": executorKind === \"thread-host\" && assigned.length",
-		": route.executor === \"antigravity\"",
-		": route.executor === \"opencode\"",
-		"if (route.executor === \"thread-host\" && probe.threadHost) {",
-		"if (route.executor === \"thread-host\") {",
-		"route.executor !== \"codex\" && fresh",
-		"route.executor !== \"thread-host\" ||",
-		"route.executor === \"thread-host\" &&",
-		"route.executor === \"thread-host\" && route.model",
-		"rule.routes.find((r) => r.executor === \"opencode\")?.model)"
+		"agentChain > names > route.executor === \"thread-host\"",
+		"routeLocalWork > chosenRoute > route.executor === \"thread-host\"",
+		"routeLocalWork > consider > model > r.executor === \"opencode\"",
+		"routeLocalWork > consider > model > route.executor === \"antigravity\"",
+		"routeLocalWork > consider > model > route.executor === \"devin\"",
+		"routeLocalWork > consider > model > route.executor === \"opencode\"",
+		"routeLocalWork > consider > model > route.executor === \"tedi\"",
+		"routeLocalWork > consider > model > route.executor === \"thread-host\"",
+		"routeLocalWork > consider > nearLimitLeft > route.executor !== \"codex\"",
+		"routeLocalWork > consider > route.executor === \"thread-host\"",
+		"routeLocalWork > consider > route.executor === \"thread-host\"",
+		"routeLocalWork > eligible > route.executor !== \"thread-host\"",
+		"routeLocalWork > primary > executorKind === \"thread-host\"",
+		"routeLocalWork > route.executor === \"thread-host\"",
+		"routeLocalWork > tiered > executorKind === \"thread-host\"",
+		"routeMatchesModel > route.executor === \"thread-host\""
 	],
 	"packages/cli/src/lane-steps.ts": [
-		"if (executor === \"antigravity\") {",
-		"if (executor === \"claude-code\") {",
-		"if (executor === \"codex\") {",
-		"if (executor === \"cursor\") {",
-		"if (executor === \"devin\") {",
-		"if (executor === \"opencode\") {",
-		"if (executor === \"tedi\") {"
+		"laneAgentSteps > executor === \"antigravity\"",
+		"laneAgentSteps > executor === \"claude-code\"",
+		"laneAgentSteps > executor === \"codex\"",
+		"laneAgentSteps > executor === \"cursor\"",
+		"laneAgentSteps > executor === \"devin\"",
+		"laneAgentSteps > executor === \"opencode\"",
+		"laneAgentSteps > executor === \"tedi\""
 	],
 	"packages/cli/src/lane-telemetry.ts": [
-		"(executor === \"claude-code\" || executor === \"antigravity\") &&",
-		"(executor === \"claude-code\" || executor === \"antigravity\") &&",
-		": executor === \"antigravity\"",
-		"executor === \"antigravity\"",
-		"executor === \"claude-code\" || executor === \"antigravity\"",
-		"executor === \"claude-code\" || executor === \"antigravity\"",
-		"executor === \"codex\"",
-		"executor === \"codex\" &&",
-		"if (executor === \"antigravity\") {",
-		"if (executor === \"claude-code\" || executor === \"antigravity\") {",
-		"if (executor === \"claude-code\" || executor === \"antigravity\") {",
-		"if (executor === \"claude-code\") {"
+		"parseLaneTranscript > brainMatch > executor === \"antigravity\"",
+		"parseLaneTranscript > executor === \"antigravity\"",
+		"parseLaneTranscript > executor === \"antigravity\"",
+		"parseLaneTranscript > executor === \"antigravity\"",
+		"parseLaneTranscript > executor === \"antigravity\"",
+		"parseLaneTranscript > executor === \"claude-code\"",
+		"parseLaneTranscript > executor === \"claude-code\"",
+		"parseLaneTranscript > executor === \"claude-code\"",
+		"parseLaneTranscript > executor === \"claude-code\"",
+		"parseLaneTranscript > executor === \"codex\"",
+		"parseLaneTranscript > telemetry > executor === \"antigravity\"",
+		"parseLaneTranscript > telemetry > executor === \"codex\""
 	],
 	"packages/cli/src/lane-tool-load.ts": [
-		"if (pick.executor === \"thread-host\" && typeof pick.provider === \"string\") {"
+		"readToolLoad > pick.executor === \"thread-host\""
 	],
-	"packages/cli/src/lane.ts": [
-		"host === \"claude\" ? \"claude-code\" : \"codex\","
-	],
+	"packages/cli/src/lane.ts": ["runLane > result > host === \"claude\""],
 	"packages/cli/src/supervise-drivers.ts": [
-		"case \"antigravity\":",
-		"case \"claude-code\":",
-		"case \"codex\":",
-		"case \"cursor\":",
-		"case \"devin\":",
-		"case \"opencode\":"
+		"resumeCommand > switch (host) > case \"antigravity\"",
+		"resumeCommand > switch (host) > case \"claude-code\"",
+		"resumeCommand > switch (host) > case \"codex\"",
+		"resumeCommand > switch (host) > case \"cursor\"",
+		"resumeCommand > switch (host) > case \"devin\"",
+		"resumeCommand > switch (host) > case \"opencode\""
 	],
 	"packages/cli/src/supervise-lead.ts": [
-		"case \"antigravity\":",
-		"case \"claude-code\":",
-		"case \"codex\":",
-		"case \"cursor\":",
-		"case \"devin\":",
-		"case \"opencode\":",
-		"case \"thread-host\":",
-		"if (executor.executor === \"devin\")"
+		"leadCommand > switch (executor.executor) > case \"antigravity\"",
+		"leadCommand > switch (executor.executor) > case \"claude-code\"",
+		"leadCommand > switch (executor.executor) > case \"codex\"",
+		"leadCommand > switch (executor.executor) > case \"cursor\"",
+		"leadCommand > switch (executor.executor) > case \"devin\"",
+		"leadCommand > switch (executor.executor) > case \"opencode\"",
+		"leadCommand > switch (executor.executor) > case \"thread-host\"",
+		"leadRunner > executor.executor === \"devin\""
 	],
 	"packages/cli/src/supervise-questions.ts": [
-		"const host = question.host === \"codex\" ? \"codex\" : \"claude-code\";",
-		"host !== \"claude-code\" &&",
-		"host !== \"codex\" &&",
-		"host !== \"devin\" &&",
-		"host !== \"opencode\"",
-		"if (host === \"opencode\" && !record?.nativeSession) continue;",
-		"if (input.host === \"codex\") return { kind: \"codex\" };",
-		"if (input.host === \"devin\" || input.host === \"opencode\")",
-		"if (input.host === \"devin\" || input.host === \"opencode\")",
-		"if (question.host === \"devin\") continue;"
+		"answerAction > input.host === \"codex\"",
+		"answerAction > input.host === \"devin\"",
+		"answerAction > input.host === \"opencode\"",
+		"localSessions > host !== \"claude-code\"",
+		"localSessions > host !== \"codex\"",
+		"localSessions > host !== \"devin\"",
+		"localSessions > host !== \"opencode\"",
+		"localSessions > host === \"opencode\"",
+		"waitingQuestions > host > question.host === \"codex\"",
+		"waitingQuestions > question.host === \"devin\""
 	],
 	"packages/cli/src/supervise-runners.ts": [
-		"if (runner.executor === \"thread-host\" && runner.project)"
+		"laneScope > runner.executor === \"thread-host\""
 	],
 	"packages/cli/src/supervise.ts": [
-		"candidate.host === \"codex\"",
-		"entry.host === \"codex\" &&",
-		"if (candidate.host !== \"codex\") {"
+		"candidate.host !== \"codex\"",
+		"drafts > due > candidate.host === \"codex\"",
+		"local > entry.host === \"codex\""
 	],
 	"packages/cli/src/work-collaboration.ts": [
-		"(host !== \"codex\" || !targetChat || !UUID_RE.test(targetChat))",
-		"...(host === \"codex\"",
-		"host === \"claude\" ? \"claude-code\" : \"codex\",",
-		"host === \"codex\" ? [\"--no-daemon\", \"-C\", process.cwd(), prompt] : [prompt];",
-		"if (host !== \"codex\" && host !== \"claude\")",
-		"if (host !== \"codex\" && host !== \"claude\")"
+		"workHandoff > args > host === \"codex\"",
+		"workHandoff > command > host === \"codex\"",
+		"workHandoff > host !== \"claude\"",
+		"workHandoff > host !== \"codex\"",
+		"workHandoff > host !== \"codex\"",
+		"workHandoff > recalled > host === \"claude\""
 	],
-	"packages/cli/src/work-factory.ts": ["embeddedExecutor?.type === \"tedi\" &&"]
+	"packages/cli/src/work-factory.ts": [
+		"workStructuredFactory > embedded > embeddedExecutor?.type === \"tedi\""
+	]
 }

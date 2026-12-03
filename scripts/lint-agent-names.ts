@@ -1,25 +1,10 @@
 #!/usr/bin/env bun
 
 /**
- * Agent-name boundary (`bun run lint:agent-names`): the CLI runner does not
- * branch on which agent it is driving. Behaviour that differs between agents is
- * a capability on the adapter (`AgentCapabilities`) or a trait in
- * `packages/cli/src/agent-traits.ts`. Comparing a value to a registered agent
- * name is allowed only in adapters, the ACP agent table, the traits file, and
- * non-runner host-integration/hook code.
- *
- * Coverage is derived dynamically:
- * - Registered agent names come from `BuiltInLocalExecutorSchema`,
- *   `acp-agents.ts`, `agent-traits.ts`, `*-agent-adapter.ts` filenames, and
- *   configured `local-*` executor ids.
- * - Runner files are discovered by walking local imports from runner
- *   entrypoints (`lane*.ts`, `supervise*.ts`, `agent-runtime.ts`, etc.),
- *   stopping at adapter/host-integration boundaries.
- * - Legacy comparisons are tracked individually per file in
- *   `scripts/agent-names-baseline.json` (not by count), so replacing an old
- *   comparison with a new one fails the gate.
- *
- * `--update-baseline` rewrites the baseline after removing legacy comparisons.
+ * The CLI runner must use adapter capabilities and traits instead of branching
+ * on agent names. Scan the local import graph from runner entrypoints up to
+ * adapter and host-integration boundaries. Compare findings individually to
+ * the legacy baseline; regenerate it only when removing legacy findings.
  */
 
 import {
@@ -29,302 +14,282 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+	type AstNode,
+	childNodes,
+	moduleSpecifier,
+	parseModule,
+	propertyKeyName,
+	stringValue,
+	walk,
+} from "./oxc-ast";
 
 const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
+const CLI_SRC = "packages/cli/src";
 const BASELINE_REL = "scripts/agent-names-baseline.json";
 
 const RUNNER_SEED_RE =
 	/^(?:lane|supervise|agent-(?:runtime|adapter|process|options|failure|unavailable)|runner-|dispatch|lease-renewer).*\.tsx?$/;
+const ADAPTER_RE = /^([a-z0-9-]+)-agent-adapter\.ts$/;
+const CONFIGURED_EXECUTOR_RE = /^local-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const TEST_SOURCE_RE = /\.(?:test|spec|test-support|fixture)\.tsx?$/;
 
-const EXEMPT_RE =
-	/(?:-agent-adapter|-adapter|-lane-thread|-lane-turn|-lane-env|-lane-security|-work-bridge|-work-result|-config|-stream|-thread)\.ts$|(?:^|\/)(?:acp-agents|acp-lane-session|acp-process|acp-model|agent-traits|thread-host|agent-host-(?:setup|grant|remove)|host-ancestry)\.ts$|(?:^|\/)(?:hooks|integrations|fixtures)\/|\.(?:test|spec)\.tsx?$|\.(?:test-support|fixture)\.ts$/;
+// Provider-specific implementation files outside the generic runner. An
+// ordinary runner helper does not become exempt by ending in "-config", etc.
+const HOST_BOUNDARIES = new Set([
+	"acp-agents.ts",
+	"acp-lane-adapter.ts",
+	"acp-lane-session.ts",
+	"acp-model.ts",
+	"acp-process.ts",
+	"agent-host-grant.ts",
+	"agent-host-remove.ts",
+	"agent-host-setup.ts",
+	"agent-traits.ts",
+	"antigravity-config.ts",
+	"antigravity-lane-thread.ts",
+	"antigravity-stream.ts",
+	"claude-lane-thread.ts",
+	"codex-lane-thread.ts",
+	"codex-thread.ts",
+	"cursor-config.ts",
+	"devin-config.ts",
+	"devin-lane-security.ts",
+	"devin-lane-thread.ts",
+	"devin-work-bridge.ts",
+	"devin-work-result.ts",
+	"host-ancestry.ts",
+	"opencode-config.ts",
+	"opencode-lane-env.ts",
+	"tedi-lane-turn.ts",
+	"thread-host.ts",
+]);
 
-const CONFIGURED_EXECUTOR_PATTERN = "local-[a-z0-9]+(?:-[a-z0-9]+)*";
-
-function escapeRegExp(value: string): string {
-	return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function stripCommentsPreserveLines(text: string): string {
-	return text.replace(
-		/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
-		(match) => {
-			if (match.startsWith("/*")) return match.replace(/[^\n]/g, " ");
-			if (match.startsWith("//")) return " ".repeat(match.length);
-			return match;
-		},
-	);
-}
-
-function extractBalancedBlock(text: string, startIndex: number): string {
-	let depth = 0;
-	let inQuote: string | null = null;
-	let escaped = false;
-	for (let i = startIndex; i < text.length; i++) {
-		const ch = text[i]!;
-		if (inQuote) {
-			if (escaped) {
-				escaped = false;
-				continue;
-			}
-			if (ch === "\\") {
-				escaped = true;
-				continue;
-			}
-			if (ch === inQuote) inQuote = null;
-			continue;
-		}
-		if (ch === '"' || ch === "'" || ch === "`") {
-			inQuote = ch;
-			continue;
-		}
-		if (ch === "{") depth++;
-		else if (ch === "}") {
-			depth--;
-			if (depth === 0) return text.slice(startIndex, i + 1);
-		}
+function unwrapExpression(node: AstNode): AstNode {
+	switch (node.type) {
+		case "ParenthesizedExpression":
+		case "TSAsExpression":
+		case "TSNonNullExpression":
+		case "TSSatisfiesExpression":
+		case "TSTypeAssertion":
+			return unwrapExpression(node.expression as AstNode);
+		default:
+			return node;
 	}
-	return text.slice(startIndex);
 }
 
-function extractTopLevelObjectKeys(objectLiteral: string): string[] {
-	const keys: string[] = [];
-	let depth = 0;
-	let inQuote: string | null = null;
-	let escaped = false;
-	for (let i = 0; i < objectLiteral.length; i++) {
-		const ch = objectLiteral[i]!;
-		if (inQuote) {
-			if (escaped) {
-				escaped = false;
-				continue;
-			}
-			if (ch === "\\") {
-				escaped = true;
-				continue;
-			}
-			if (ch === inQuote) inQuote = null;
-			continue;
+function declarationInitializer(
+	path: string,
+	name: string,
+): AstNode | undefined {
+	if (!existsSync(path)) return undefined;
+	let initializer: AstNode | undefined;
+	walk(parseModule(path, readFileSync(path, "utf8")), (node) => {
+		if (
+			node.type === "VariableDeclarator" &&
+			(node.id as AstNode).name === name &&
+			node.init
+		) {
+			initializer = unwrapExpression(node.init as AstNode);
 		}
-		if (ch === '"' || ch === "'" || ch === "`") {
-			inQuote = ch;
-			continue;
-		}
-		if (ch === "{") {
-			depth++;
-			if (depth === 1) {
-				const rest = objectLiteral.slice(i + 1);
-				const first = /^\s*(?:["']([^"']+)["']|([a-zA-Z_$][\w$-]*))\s*:/.exec(
-					rest,
-				);
-				if (first) keys.push((first[1] ?? first[2])!);
-			}
-		} else if (ch === "}") {
-			depth--;
-		} else if (ch === "," && depth === 1) {
-			const rest = objectLiteral.slice(i + 1);
-			const next = /^\s*(?:["']([^"']+)["']|([a-zA-Z_$][\w$-]*))\s*:/.exec(
-				rest,
-			);
-			if (next) keys.push((next[1] ?? next[2])!);
-		}
-	}
-	return keys;
+	});
+	if (!initializer) throw new Error(`${path}: cannot find ${name}`);
+	return initializer;
 }
 
-/**
- * Derive registered agent names from the repository's canonical declarations:
- * - BuiltInLocalExecutorSchema in packages/api-contract/src/schemas/local-executor.ts
- * - acpAgents keys in packages/cli/src/acp-agents.ts
- * - TRAITS keys in packages/cli/src/agent-traits.ts
- * - `<name>-agent-adapter.ts` filenames in packages/cli/src/
- */
 export function discoverAgentNames(repoRoot = REPO_ROOT): string[] {
 	const names = new Set<string>();
-
-	const localExecutorPath = join(
-		repoRoot,
-		"packages/api-contract/src/schemas/local-executor.ts",
+	const schema = declarationInitializer(
+		join(repoRoot, "packages/api-contract/src/schemas/local-executor.ts"),
+		"BuiltInLocalExecutorSchema",
 	);
-	if (existsSync(localExecutorPath)) {
-		const text = stripCommentsPreserveLines(
-			readFileSync(localExecutorPath, "utf8"),
-		);
-		const enumMatch =
-			/BuiltInLocalExecutorSchema\s*=\s*z\.enum\s*\(\s*\[([\s\S]*?)\]\s*\)/.exec(
-				text,
-			);
-		if (enumMatch) {
-			for (const lit of enumMatch[1]!.matchAll(/["']([^"']+)["']/g)) {
-				if (lit[1]) names.add(lit[1]);
-			}
+	if (schema) {
+		const argument = (schema.arguments as AstNode[] | undefined)?.[0];
+		const entries = argument && unwrapExpression(argument);
+		if (entries?.type !== "ArrayExpression") {
+			throw new Error("Expected a literal array in BuiltInLocalExecutorSchema");
+		}
+		for (const entry of entries.elements as Array<AstNode | null>) {
+			const name = entry && stringValue(unwrapExpression(entry));
+			if (!name)
+				throw new Error(
+					"Expected a literal agent name in BuiltInLocalExecutorSchema",
+				);
+			names.add(name);
 		}
 	}
 
-	const acpAgentsPath = join(repoRoot, "packages/cli/src/acp-agents.ts");
-	if (existsSync(acpAgentsPath)) {
-		const text = stripCommentsPreserveLines(
-			readFileSync(acpAgentsPath, "utf8"),
-		);
-		const match = /\bacpAgents\s*=\s*\{/.exec(text);
-		if (match) {
-			const block = extractBalancedBlock(
-				text,
-				match.index + match[0].length - 1,
-			);
-			for (const key of extractTopLevelObjectKeys(block)) names.add(key);
+	const src = join(repoRoot, CLI_SRC);
+	for (const [file, variable] of [
+		["acp-agents.ts", "acpAgents"],
+		["agent-traits.ts", "TRAITS"],
+	] as const) {
+		const registry = declarationInitializer(join(src, file), variable);
+		if (!registry) continue;
+		if (registry.type !== "ObjectExpression") {
+			throw new Error(`${file}: expected a literal agent registry`);
+		}
+		for (const property of registry.properties as AstNode[]) {
+			const name = propertyKeyName(property);
+			if (!name) throw new Error(`${file}: expected a literal agent key`);
+			names.add(name);
 		}
 	}
 
-	const traitsPath = join(repoRoot, "packages/cli/src/agent-traits.ts");
-	if (existsSync(traitsPath)) {
-		const text = stripCommentsPreserveLines(readFileSync(traitsPath, "utf8"));
-		const match = /\bTRAITS\b[^=]*=\s*\{/.exec(text);
-		if (match) {
-			const block = extractBalancedBlock(
-				text,
-				match.index + match[0].length - 1,
-			);
-			for (const key of extractTopLevelObjectKeys(block)) names.add(key);
-		}
-	}
-
-	const cliSrc = join(repoRoot, "packages/cli/src");
-	if (existsSync(cliSrc)) {
-		for (const entry of readdirSync(cliSrc, { withFileTypes: true })) {
+	if (existsSync(src)) {
+		for (const entry of readdirSync(src, { withFileTypes: true })) {
 			if (!entry.isFile()) continue;
-			const match = /^([a-z0-9-]+)-agent-adapter\.ts$/.exec(entry.name);
-			if (match?.[1] && match[1] !== "acp") names.add(match[1]);
+			const name = ADAPTER_RE.exec(entry.name)?.[1];
+			if (name && name !== "acp") names.add(name);
 		}
 	}
-
 	return [...names].sort();
 }
 
-export function buildComparisonRegex(agentNames: readonly string[]): RegExp {
-	const nameAlternation = [
-		...agentNames.map(escapeRegExp),
-		CONFIGURED_EXECUTOR_PATTERN,
-	].join("|");
-	return new RegExp(
-		`(?:[!=]==?\\s*["'](?:${nameAlternation})["'])|(?:["'](?:${nameAlternation})["']\\s*[!=]==?)|(?:\\bcase\\s+["'](?:${nameAlternation})["']\\s*:)`,
-		"g",
-	);
-}
+const EQUALITY_OPERATORS = new Set(["==", "===", "!=", "!=="]);
 
-/**
- * Extract normalized signatures for each agent-name comparison in a source file.
- * Each comparison produces one normalized line signature so replacing an old
- * comparison with a new one changes the signature multiset and fails the gate.
- */
-export function findAgentNameComparisons(
-	text: string,
-	agentNames: readonly string[] = discoverAgentNames(),
+function comparisonSignatures(
+	program: AstNode,
+	source: string,
+	agentNames: ReadonlySet<string>,
 ): string[] {
-	const cleaned = stripCommentsPreserveLines(text);
-	const regex = buildComparisonRegex(agentNames);
 	const signatures: string[] = [];
-	for (const match of cleaned.matchAll(regex)) {
-		const start = match.index ?? 0;
-		const end = start + match[0].length;
-		const lineStart = cleaned.lastIndexOf("\n", start - 1) + 1;
-		const nextNewline = cleaned.indexOf("\n", end);
-		const lineEnd = nextNewline === -1 ? cleaned.length : nextNewline;
-		const normalized = cleaned
-			.slice(lineStart, lineEnd)
-			.replace(/\s+/g, " ")
-			.trim();
-		signatures.push(normalized);
+	function agentName(node: AstNode): string | undefined {
+		const value = stringValue(unwrapExpression(node));
+		return value &&
+			(agentNames.has(value) || CONFIGURED_EXECUTOR_RE.test(value))
+			? value
+			: undefined;
 	}
-	return signatures.sort();
-}
 
-export function countAgentNameComparisons(
-	text: string,
-	agentNames: readonly string[] = discoverAgentNames(),
-): number {
-	return findAgentNameComparisons(text, agentNames).length;
+	function expressionText(node: AstNode): string {
+		const expression = unwrapExpression(node);
+		return source.slice(expression.start, expression.end).replace(/\s+/g, " ");
+	}
+
+	function visit(node: AstNode, scope: string): void {
+		if (
+			node.type === "FunctionDeclaration" ||
+			node.type === "FunctionExpression" ||
+			node.type === "VariableDeclarator"
+		) {
+			const name = (node.id as AstNode | null)?.name;
+			if (typeof name === "string") scope += `${name} > `;
+		}
+		if (node.type === "SwitchStatement") {
+			scope += `switch (${expressionText(node.discriminant as AstNode)}) > `;
+		}
+
+		if (
+			node.type === "BinaryExpression" &&
+			EQUALITY_OPERATORS.has(node.operator as string)
+		) {
+			const left = node.left as AstNode;
+			const right = node.right as AstNode;
+			const leftName = agentName(left);
+			const rightName = agentName(right);
+			if (leftName || rightName) {
+				signatures.push(
+					`${scope}${leftName ? JSON.stringify(leftName) : expressionText(left)} ${node.operator} ${rightName ? JSON.stringify(rightName) : expressionText(right)}`,
+				);
+			}
+		}
+		if (node.type === "SwitchCase" && node.test) {
+			const name = agentName(node.test as AstNode);
+			if (name) signatures.push(`${scope}case ${JSON.stringify(name)}`);
+		}
+
+		for (const child of childNodes(node)) visit(child, scope);
+	}
+
+	visit(program, "");
+	return signatures.sort();
 }
 
 function resolveLocalImport(
 	fromFile: string,
 	specifier: string,
-): string | null {
-	if (!specifier.startsWith(".")) return null;
+): string | undefined {
+	if (!specifier.startsWith("./") && !specifier.startsWith("../"))
+		return undefined;
 	const base = resolve(dirname(fromFile), specifier);
-	for (const candidate of [
+	const stem = base.replace(/\.jsx?$/, "");
+	return [
 		base,
-		`${base}.ts`,
-		`${base}.tsx`,
+		`${stem}.ts`,
+		`${stem}.tsx`,
 		join(base, "index.ts"),
 		join(base, "index.tsx"),
-	]) {
-		if (
+	].find(
+		(candidate) =>
+			/\.tsx?$/.test(candidate) &&
 			existsSync(candidate) &&
-			statSync(candidate).isFile() &&
-			/\.tsx?$/.test(candidate)
-		)
-			return candidate;
-	}
-	return null;
+			statSync(candidate).isFile(),
+	);
 }
 
-/**
- * Discover all runner source files by walking local imports from runner
- * entrypoints inside `packages/cli/src`, stopping at exempt adapter and
- * host-integration boundaries.
- */
-export function discoverRunnerFiles(repoRoot = REPO_ROOT): string[] {
-	const src = join(repoRoot, "packages/cli/src");
-	if (!existsSync(src)) return [];
-
-	const queue: string[] = [];
-	for (const entry of readdirSync(src, { withFileTypes: true })) {
-		if (!entry.isFile()) continue;
-		if (RUNNER_SEED_RE.test(entry.name)) {
-			queue.push(join(src, entry.name));
-		}
-	}
-
-	const visited = new Set<string>();
-	const importRe =
-		/(?:(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?|import\s*\(\s*)["'](\.[^"']+)["']/g;
-
-	while (queue.length > 0) {
-		const file = queue.shift()!;
-		const rel = relative(repoRoot, file).replace(/\\/g, "/");
-		if (visited.has(file) || EXEMPT_RE.test(rel)) continue;
-		visited.add(file);
-		const text = stripCommentsPreserveLines(readFileSync(file, "utf8"));
-		for (const match of text.matchAll(importRe)) {
-			const spec = match[1];
-			if (!spec) continue;
-			const target = resolveLocalImport(file, spec);
-			if (target && target.startsWith(src) && !visited.has(target)) {
-				queue.push(target);
+function localImports(program: AstNode): string[] {
+	const imports: string[] = [];
+	walk(program, (node) => {
+		switch (node.type) {
+			case "ImportDeclaration":
+			case "ImportExpression":
+			case "ExportNamedDeclaration":
+			case "ExportAllDeclaration": {
+				const specifier = moduleSpecifier(node);
+				if (specifier) imports.push(specifier);
+				break;
 			}
 		}
-	}
-
-	return [...visited].sort();
+	});
+	return imports;
 }
 
 export type AgentNameBaseline = Record<string, string[]>;
 
 export function scan(repoRoot = REPO_ROOT): AgentNameBaseline {
-	const agentNames = discoverAgentNames(repoRoot);
+	const src = join(repoRoot, CLI_SRC);
+	if (!existsSync(src)) return {};
+
+	const names = new Set(discoverAgentNames(repoRoot));
+	const queue = readdirSync(src, { withFileTypes: true })
+		.filter((entry) => entry.isFile() && RUNNER_SEED_RE.test(entry.name))
+		.map((entry) => join(src, entry.name));
+	const visited = new Set<string>();
 	const findings: AgentNameBaseline = {};
-	for (const path of discoverRunnerFiles(repoRoot)) {
-		const rel = relative(repoRoot, path).replace(/\\/g, "/");
-		const comparisons = findAgentNameComparisons(
-			readFileSync(path, "utf8"),
-			agentNames,
-		);
+
+	for (const path of queue) {
+		if (visited.has(path)) continue;
+		visited.add(path);
+		const file = relative(src, path).replace(/\\/g, "/");
+		if (
+			file.startsWith("../") ||
+			isAbsolute(file) ||
+			HOST_BOUNDARIES.has(file) ||
+			ADAPTER_RE.test(file) ||
+			/^(?:hooks|integrations|fixtures)\//.test(file) ||
+			TEST_SOURCE_RE.test(file)
+		)
+			continue;
+
+		const rel = `${CLI_SRC}/${file}`;
+		const source = readFileSync(path, "utf8");
+		const program = parseModule(rel, source);
+		const comparisons = comparisonSignatures(program, source, names);
 		if (comparisons.length) findings[rel] = comparisons;
+		for (const specifier of localImports(program)) {
+			const target = resolveLocalImport(path, specifier);
+			if (target) queue.push(target);
+		}
 	}
-	return findings;
+
+	return Object.fromEntries(
+		Object.entries(findings).sort(([left], [right]) =>
+			left.localeCompare(right),
+		),
+	);
 }
 
 function multisetCounts(items: readonly string[]): Map<string, number> {

@@ -38,27 +38,25 @@ function withTempRepo(
 
 describe("lint-agent-names", () => {
 	test("fails when a new comparison replaces an existing baselined comparison in the same file", () => {
-		const baseline: AgentNameBaseline = {
-			"packages/cli/src/lane-foo.ts": ['if (executor === "codex") return 1;'],
-		};
+		const runner = "packages/cli/src/lane-foo.ts";
+		const comparison = '\n\treturn executor === "codex";\n}\n';
 		withTempRepo(
 			{
 				"packages/api-contract/src/schemas/local-executor.ts":
-					'export const BuiltInLocalExecutorSchema = z.enum(["codex", "devin"]);',
-				"packages/cli/src/lane-foo.ts":
-					'export function run(executor: string) {\n\tif (executor === "devin") return 1;\n\treturn 0;\n}\n',
+					'export const BuiltInLocalExecutorSchema = z.enum(["codex"]);',
+				[runner]: `export function run(executor: string) {${comparison}`,
 			},
 			(root) => {
-				const actual = scan(root);
-				const failures = checkAgainstBaseline(actual, baseline);
-				expect(
-					failures.some((line) =>
-						line.includes("disallowed agent-name comparison"),
-					),
-				).toBe(true);
-				expect(
-					failures.some((line) => line.includes("stale baseline entry")),
-				).toBe(true);
+				const baseline = scan(root);
+				expect(baseline[runner]).toHaveLength(1);
+				writeFixture(root, {
+					[runner]: `export function retry(executor: string) {${comparison}`,
+				});
+				const failures = checkAgainstBaseline(scan(root), baseline);
+				expect(failures).toEqual([
+					expect.stringContaining('retry > executor === "codex"'),
+					expect.stringContaining('run > executor === "codex"'),
+				]);
 			},
 		);
 	});
@@ -69,20 +67,26 @@ describe("lint-agent-names", () => {
 				"packages/api-contract/src/schemas/local-executor.ts":
 					'export const BuiltInLocalExecutorSchema = z.enum(["codex"]);',
 				"packages/cli/src/lane-serve.ts":
-					'import { helper } from "./custom-helper";\nexport const x = helper;\n',
-				"packages/cli/src/custom-helper.ts":
+					'export { loadHelper } from "./loader";\nexport { adapter } from "./codex-agent-adapter";\n',
+				"packages/cli/src/loader.ts":
+					"export const loadHelper = () => import(`./helpers/runner-config.js`);\n",
+				"packages/cli/src/helpers/runner-config.ts":
 					'export function helper(executor: string) { return executor === "codex"; }\n',
+				"packages/cli/src/codex-agent-adapter.ts":
+					'export function adapter(executor: string) { return executor === "codex"; }\n',
 				"packages/cli/src/unrelated-command.ts":
 					'export function cmd(executor: string) { return executor === "codex"; }\n',
 			},
 			(root) => {
 				const actual = scan(root);
 				expect(Object.keys(actual)).toEqual([
-					"packages/cli/src/custom-helper.ts",
+					"packages/cli/src/helpers/runner-config.ts",
 				]);
 				const failures = checkAgainstBaseline(actual, {});
 				expect(failures).toHaveLength(1);
-				expect(failures[0]).toContain("packages/cli/src/custom-helper.ts");
+				expect(failures[0]).toContain(
+					"packages/cli/src/helpers/runner-config.ts",
+				);
 			},
 		);
 	});
@@ -99,11 +103,12 @@ describe("lint-agent-names", () => {
 				"packages/cli/src/delta-agent-adapter.ts": "export const delta = 1;\n",
 				"packages/cli/src/lane-check.ts": [
 					"export function f(x: string) {",
-					'	if (x === "alpha") return 1;',
-					'	if (x === "beta") return 2;',
-					'	if (x === "gamma") return 3;',
+					'	if (x === (("alpha"))) return 1;',
+					"	if (`beta` !== x) return 2;",
+					'	if (x == ("gamma" as const)) return 3;',
 					'	if (x === "delta") return 4;',
-					'	if (x === "local-custom") return 5;',
+					"	switch (x) { case (`local-custom`): return 5; }",
+					'	const example = \'x === "alpha"\'; // x === "delta"',
 					"	return 0;",
 					"}",
 				].join("\n"),
@@ -116,7 +121,13 @@ describe("lint-agent-names", () => {
 					"gamma",
 				]);
 				const actual = scan(root);
-				expect(actual["packages/cli/src/lane-check.ts"]).toHaveLength(5);
+				expect(actual["packages/cli/src/lane-check.ts"]).toEqual([
+					'f > "beta" !== x',
+					'f > switch (x) > case "local-custom"',
+					'f > x == "gamma"',
+					'f > x === "alpha"',
+					'f > x === "delta"',
+				]);
 				expect(checkAgainstBaseline(actual, {})).toHaveLength(5);
 			},
 		);
