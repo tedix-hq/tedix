@@ -17008,6 +17008,70 @@ describe("watching and steering a run", () => {
 		}
 	});
 
+	it("settles a Codex subscription share in micros without a quota delta", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.config.routingConfig = join(f.dir, "routing.json");
+		writeFileSync(
+			f.config.routingConfig,
+			JSON.stringify({
+				...testRoutingPolicy,
+				attemptPricing: {
+					codex: {
+						basis: "subscription_share",
+						monthlyPriceUsd: 144,
+						windowMinutes: 300,
+					},
+				},
+			}),
+		);
+		const sessions = join(f.dir, "sessions", "2026", "11", "30");
+		mkdirSync(sessions, { recursive: true });
+		const oldHome = process.env.CODEX_HOME;
+		process.env.CODEX_HOME = f.dir;
+		let dispatcher: LaneDispatcher;
+		try {
+			dispatcher = f.restart();
+		} finally {
+			if (oldHome === undefined) delete process.env.CODEX_HOME;
+			else process.env.CODEX_HOME = oldHome;
+		}
+		f.control.duringTurn = () => {
+			const now = Date.now();
+			writeFileSync(
+				join(sessions, "attempt.jsonl"),
+				JSON.stringify({
+					timestamp: new Date(now).toISOString(),
+					type: "event_msg",
+					payload: {
+						type: "token_count",
+						info: {
+							total_token_usage: { input_tokens: 100, output_tokens: 30 },
+						},
+						rate_limits: {
+							primary: {
+								used_percent: 20,
+								window_minutes: 300,
+								resets_at: Math.floor(now / 1000) + 3600,
+							},
+						},
+					},
+				}),
+			);
+		};
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		const metadata = f.events.find((event) => event.verb === "settle")?.input
+			?.metadata;
+		expect(metadata).toMatchObject({
+			runnerCostBasis: "subscription_share",
+			runnerCostMicros: 200_000,
+		});
+		expect(metadata).not.toHaveProperty("runnerSubscription");
+	});
+
 	it("runs to its result against a server that has no step tool", async () => {
 		const f = fixture();
 		f.items.splice(1);

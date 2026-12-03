@@ -1,3 +1,8 @@
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
 import type { z } from "zod";
 import { RunnerSubscriptionUsageSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { BudgetSnapshot, RoutingPolicy } from "./lane-routing";
@@ -38,28 +43,8 @@ export function measureSubscriptionUsage(
 		Math.abs(after.observedAt - finishedAt) > maxAgeMs
 	)
 		return undefined;
-	const windows = (reading: BudgetSnapshot) => {
-		const eligible =
-			reading.windows?.filter((window) =>
-				price.window
-					? window.name === price.window
-					: window.resetAt && window.usedPercent !== undefined,
-			) ?? [];
-		if (price.window || eligible.length <= 1) return eligible;
-		const preferredPattern =
-			price.windowMinutes >= 1440
-				? /(?:week|7d|secondary)/i
-				: price.windowMinutes <= 360
-					? /(?:5h|hour|primary)/i
-					: null;
-		if (!preferredPattern) return eligible;
-		const narrowed = eligible.filter((window) =>
-			preferredPattern.test(window.name),
-		);
-		return narrowed.length === 1 ? narrowed : eligible;
-	};
-	const initial = windows(before);
-	const final = windows(after);
+	const initial = pricingWindows(price, before);
+	const final = pricingWindows(price, after);
 	if (initial.length !== 1 || final.length !== 1) return undefined;
 	const [from] = initial;
 	const [to] = final;
@@ -75,4 +60,150 @@ export function measureSubscriptionUsage(
 		beforeAt: before.observedAt,
 		afterAt: after.observedAt,
 	}).data;
+}
+
+function pricingWindows(price: SubscriptionPricing, reading: BudgetSnapshot) {
+	const eligible = (reading.windows ?? []).filter(
+		(window) =>
+			(!price.window || window.name === price.window) &&
+			window.resetAt !== undefined &&
+			window.usedPercent !== undefined &&
+			(window.durationMinutes === undefined ||
+				window.durationMinutes === price.windowMinutes),
+	);
+	if (price.window || eligible.length <= 1) return eligible;
+	const exact = eligible.filter(
+		(window) => window.durationMinutes === price.windowMinutes,
+	);
+	if (exact.length === 1) return exact;
+	const preferredPattern =
+		price.windowMinutes >= 1440
+			? /(?:week|7d|secondary)/i
+			: price.windowMinutes <= 360
+				? /(?:5h|hour|primary)/i
+				: null;
+	if (!preferredPattern) return eligible;
+	const narrowed = eligible.filter((window) =>
+		preferredPattern.test(window.name),
+	);
+	return narrowed.length === 1 ? narrowed : eligible;
+}
+
+export async function estimateSubscriptionShare(
+	price: SubscriptionPricing,
+	reading: BudgetSnapshot | undefined,
+	startedAt: number,
+	finishedAt: number,
+	maxAgeMs: number,
+	attemptUsage: { input: number; output: number } | null | undefined,
+	transcripts: "cumulative" | "messages",
+	env: NodeJS.ProcessEnv,
+): Promise<number | undefined> {
+	if (
+		reading?.source !== "native" ||
+		reading.observedAt < startedAt ||
+		Math.abs(finishedAt - reading.observedAt) > maxAgeMs ||
+		!attemptUsage
+	)
+		return undefined;
+	const attemptTokens = attemptUsage.input + attemptUsage.output;
+	if (!Number.isSafeInteger(attemptTokens) || attemptTokens <= 0) return;
+	const windows = pricingWindows(price, reading);
+	const window = windows[0];
+	if (windows.length !== 1 || !window?.resetAt || !window.usedPercent) return;
+	const windowStart = window.resetAt - price.windowMinutes * 60_000;
+	if (startedAt < windowStart || finishedAt >= window.resetAt) return;
+	try {
+		const windowTokens = await subscriptionWindowTokens(
+			transcripts,
+			env,
+			windowStart,
+			finishedAt,
+		);
+		if (windowTokens < attemptTokens) return;
+		const usedWindowUsd =
+			(window.usedPercent / 100) *
+			price.monthlyPriceUsd *
+			(price.windowMinutes / (30 * 24 * 60));
+		const usd = (attemptTokens / windowTokens) * usedWindowUsd;
+		if (Number.isSafeInteger(Math.round(usd * 1_000_000)) && usd > 0)
+			return usd;
+	} catch {
+		// Inaccessible local history leaves the estimate unknown.
+	}
+}
+
+function tokenTotal(
+	usage: { input_tokens?: number; output_tokens?: number } | undefined,
+) {
+	if (
+		typeof usage?.input_tokens !== "number" ||
+		typeof usage.output_tokens !== "number"
+	)
+		return undefined;
+	const total = usage.input_tokens + usage.output_tokens;
+	return Number.isSafeInteger(total) && total >= 0 ? total : undefined;
+}
+
+async function subscriptionWindowTokens(
+	transcripts: "cumulative" | "messages",
+	env: NodeJS.ProcessEnv,
+	since: number,
+	until: number,
+) {
+	const codex = transcripts === "cumulative";
+	const root = codex
+		? join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions")
+		: join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
+	const files = new Bun.Glob(codex ? "*/*/*/*.jsonl" : "**/*.jsonl");
+	let tokens = 0;
+	const claudeMessages = new Map<string, number>();
+	for await (const path of files.scan({ cwd: root, absolute: true })) {
+		if ((await stat(path)).mtimeMs < since) continue;
+		let prior = 0;
+		for await (const line of createInterface({
+			input: createReadStream(path),
+			crlfDelay: Infinity,
+		})) {
+			if (!line.includes(codex ? '"token_count"' : '"usage"')) continue;
+			let row;
+			try {
+				row = JSON.parse(line);
+			} catch {
+				continue;
+			}
+			const at = Date.parse(row?.timestamp);
+			if (!Number.isFinite(at) || at > until) continue;
+			if (codex) {
+				if (row.type !== "event_msg" || row.payload?.type !== "token_count")
+					continue;
+				const info = row.payload.info;
+				const total = tokenTotal(info?.total_token_usage);
+				if (total === undefined || total === prior) continue;
+				// The first reading of a resumed or forked log can include older usage.
+				const delta =
+					prior && total > prior
+						? total - prior
+						: (tokenTotal(info?.last_token_usage) ?? total);
+				prior = total;
+				if (at >= since) tokens += delta;
+			} else if (at >= since && row.type === "assistant") {
+				const id = row.message?.id;
+				const usage = row.message?.usage;
+				const total = tokenTotal(usage);
+				if (typeof id !== "string" || total === undefined) continue;
+				const includingCache =
+					total +
+					(usage.cache_read_input_tokens ?? 0) +
+					(usage.cache_creation_input_tokens ?? 0);
+				if (Number.isSafeInteger(includingCache) && includingCache >= total)
+					claudeMessages.set(
+						id,
+						Math.max(claudeMessages.get(id) ?? 0, includingCache),
+					);
+			}
+		}
+	}
+	for (const total of claudeMessages.values()) tokens += total;
+	return tokens;
 }

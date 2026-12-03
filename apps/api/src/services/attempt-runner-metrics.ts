@@ -76,6 +76,15 @@ export async function attemptRunnerMetrics(
 			(windowMinutes / (30 * 24 * 60));
 		costBasis = "subscription_share";
 	} else if (
+		metadata.runnerCostBasis === "subscription_share" &&
+		metadata.runnerSubscription === undefined &&
+		typeof metadata.runnerCostMicros === "number" &&
+		Number.isSafeInteger(metadata.runnerCostMicros) &&
+		metadata.runnerCostMicros >= 0
+	) {
+		estimatedCostUsd = metadata.runnerCostMicros / 1_000_000;
+		costBasis = "subscription_share";
+	} else if (
 		metadata.runnerCostBasis !== "subscription_share" &&
 		usage &&
 		provider

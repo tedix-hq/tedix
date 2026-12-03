@@ -122,6 +122,7 @@ import { laneReservedActions, userPresenceStep } from "./lane-reserved-actions";
 import { cachedExecutorBudgets, readExecutorBudgets } from "./lane-budget";
 import {
 	attemptPricing,
+	estimateSubscriptionShare,
 	measureSubscriptionUsage,
 	type SubscriptionUsage,
 } from "./lane-attempt-pricing";
@@ -1538,6 +1539,7 @@ interface Receipt {
 	note?: string;
 	telemetry?: LaneObservation;
 	estimatedCostUsd?: number;
+	subscriptionShareUsd?: number;
 	pricing?: ReturnType<typeof attemptPricing>;
 	quotaBefore?: BudgetSnapshot;
 	quotaStartedAt?: number;
@@ -1926,20 +1928,24 @@ function boundedTelemetryTools(
 }
 
 function receiptCostMicros(receipt: Receipt): number | undefined {
+	if (receipt.pricing?.basis === "subscription_share") {
+		if (receipt.subscriptionShareUsd !== undefined)
+			return Math.round(receipt.subscriptionShareUsd * 1_000_000);
+		const sub = receipt.subscriptionUsage;
+		if (!sub || sub.after <= sub.before) return undefined;
+		const usd =
+			((sub.after - sub.before) / 100) *
+			sub.monthlyPriceUsd *
+			(sub.windowMinutes / (30 * 24 * 60));
+		if (Number.isFinite(usd) && usd >= 0) return Math.round(usd * 1_000_000);
+		return undefined;
+	}
 	if (
 		typeof receipt.estimatedCostUsd === "number" &&
 		Number.isFinite(receipt.estimatedCostUsd) &&
 		receipt.estimatedCostUsd >= 0
 	)
 		return Math.round(receipt.estimatedCostUsd * 1_000_000);
-	const sub = receipt.subscriptionUsage;
-	if (sub && sub.after > sub.before) {
-		const usd =
-			((sub.after - sub.before) / 100) *
-			sub.monthlyPriceUsd *
-			(sub.windowMinutes / (30 * 24 * 60));
-		if (Number.isFinite(usd) && usd >= 0) return Math.round(usd * 1_000_000);
-	}
 	const rate = receipt.limits?.usdPerMillionTokens;
 	const tokens = receipt.limitState?.tokens;
 	if (
@@ -8581,6 +8587,7 @@ export class LaneDispatcher {
 						quotaStartedAt: adopted.quotaStartedAt,
 						inheritedProviderSession: adopted.inheritedProviderSession,
 						subscriptionUsage: adopted.subscriptionUsage,
+						subscriptionShareUsd: adopted.subscriptionShareUsd,
 						...(adopted.estimatedCostUsd !== undefined
 							? { estimatedCostUsd: adopted.estimatedCostUsd }
 							: {}),
@@ -10283,7 +10290,8 @@ ${message.body}`,
 			);
 			receipt.limitState ??= { startedAt: Date.now(), turns: 0, tokens: 0 };
 			if (!adopted && receipt.pricing?.basis === "subscription_share") {
-				receipt.quotaBefore = await readQuota();
+				if (!executorTraits.subscriptionUsageLedger)
+					receipt.quotaBefore = await readQuota();
 				receipt.quotaStartedAt = Date.now();
 			}
 			// A pending turn-end read means that native turn already ended; its
@@ -10894,14 +10902,29 @@ ${message.body}`,
 				receipt.quotaStartedAt
 			) {
 				const finishedAt = Date.now();
-				receipt.subscriptionUsage = measureSubscriptionUsage(
-					receipt.pricing,
-					receipt.quotaBefore,
-					await readQuota(),
-					receipt.quotaStartedAt,
-					finishedAt,
-					policy.signalMaxAgeMs,
-				);
+				const quota = await readQuota();
+				if (executorTraits.subscriptionUsageLedger) {
+					receipt.subscriptionUsage = undefined;
+					receipt.subscriptionShareUsd = await estimateSubscriptionShare(
+						receipt.pricing,
+						quota,
+						receipt.quotaStartedAt,
+						finishedAt,
+						policy.signalMaxAgeMs,
+						receipt.telemetry?.usage,
+						executorTraits.subscriptionUsageLedger,
+						this.ownerEnv,
+					);
+				} else {
+					receipt.subscriptionUsage = measureSubscriptionUsage(
+						receipt.pricing,
+						receipt.quotaBefore,
+						quota,
+						receipt.quotaStartedAt,
+						finishedAt,
+						policy.signalMaxAgeMs,
+					);
+				}
 				syncLeaseCost();
 				this.save(path, receipt);
 			}

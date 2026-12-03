@@ -7,7 +7,10 @@ import {
 	readExecutorBudgets,
 	recordExecutorUsageSignal,
 } from "./lane-budget";
-import { measureSubscriptionUsage } from "./lane-attempt-pricing";
+import {
+	estimateSubscriptionShare,
+	measureSubscriptionUsage,
+} from "./lane-attempt-pricing";
 import * as laneSubprocess from "./lane-command";
 import {
 	defaultRoutingPolicy,
@@ -87,6 +90,118 @@ it("measures a fresh, matching quota window and rejects a reset", () => {
 		after: 32,
 	});
 });
+it("prices Codex usage from window tokens without a quota change", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-subscription-test-"));
+	dirs.push(dir);
+	const sessions = join(dir, "sessions", "2026", "11", "30");
+	mkdirSync(sessions, { recursive: true });
+
+	const startedAt = Date.parse("2026-11-30T04:30:00Z");
+	const finishedAt = startedAt + 60_000;
+	const resetAt = Date.parse("2026-11-30T05:00:00Z");
+	const record = (at: string, input: number, output: number) =>
+		JSON.stringify({
+			timestamp: at,
+			type: "event_msg",
+			payload: {
+				type: "token_count",
+				info: {
+					total_token_usage: { input_tokens: input, output_tokens: output },
+				},
+			},
+		});
+	writeFileSync(
+		join(sessions, "older.jsonl"),
+		[
+			record("2026-11-29T23:59:00Z", 100, 40),
+			record("2026-11-30T00:01:00Z", 160, 50),
+			record("2026-11-30T00:02:00Z", 160, 50),
+		].join("\n"),
+	);
+	writeFileSync(
+		join(sessions, "attempt.jsonl"),
+		record("2026-11-30T04:30:30Z", 25, 5),
+	);
+	const pricing = {
+		basis: "subscription_share" as const,
+		monthlyPriceUsd: 144,
+		windowMinutes: 300,
+	};
+	const reading = {
+		source: "native" as const,
+		observedAt: finishedAt,
+		windows: [{ name: "primary", usedPercent: 20, resetAt }],
+	};
+	const estimate = (started: number, usage = { input: 25, output: 5 }) =>
+		estimateSubscriptionShare(
+			pricing,
+			reading,
+			started,
+			finishedAt,
+			300_000,
+			usage,
+			"cumulative",
+			{ CODEX_HOME: dir },
+		);
+	expect(await estimate(startedAt)).toBeCloseTo(0.06);
+	expect(await estimate(startedAt, { input: 100, output: 1 })).toBeUndefined();
+	expect(await estimate(Date.parse("2026-11-29T23:59:00Z"))).toBeUndefined();
+});
+
+it("counts streamed Claude messages once across project logs", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-subscription-test-"));
+	dirs.push(dir);
+	const project = join(dir, "projects", "test");
+	mkdirSync(project, { recursive: true });
+	const startedAt = Date.parse("2026-11-30T04:30:00Z");
+	const finishedAt = startedAt + 60_000;
+	const message = (id: string, at: number, output: number) =>
+		JSON.stringify({
+			type: "assistant",
+			timestamp: new Date(at).toISOString(),
+			message: {
+				id,
+				usage: {
+					input_tokens: 5,
+					cache_read_input_tokens: 10,
+					cache_creation_input_tokens: 5,
+					output_tokens: output,
+				},
+			},
+		});
+	const earlier = message("earlier", startedAt - 1000, 60);
+	writeFileSync(join(project, "earlier.jsonl"), earlier);
+	writeFileSync(
+		join(project, "attempt.jsonl"),
+		[
+			earlier,
+			message("current", startedAt, 2),
+			message("current", startedAt + 10, 0),
+		].join("\n"),
+	);
+	const usd = await estimateSubscriptionShare(
+		{ basis: "subscription_share", monthlyPriceUsd: 144, windowMinutes: 300 },
+		{
+			source: "native",
+			observedAt: finishedAt,
+			windows: [
+				{
+					name: "5-hour",
+					usedPercent: 20,
+					resetAt: Date.parse("2026-11-30T05:00:00Z"),
+				},
+			],
+		},
+		startedAt,
+		finishedAt,
+		300_000,
+		{ input: 20, output: 2 },
+		"messages",
+		{ CLAUDE_CONFIG_DIR: dir },
+	);
+	expect(usd).toBeCloseTo(0.2 * (22 / 102), 8);
+});
+
 afterEach(() => {
 	for (const dir of dirs.splice(0))
 		rmSync(dir, { recursive: true, force: true });

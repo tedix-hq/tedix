@@ -78,6 +78,27 @@ it("allocates subscription cost from the raw change in the quota window", async 
 	expect(metrics.estimatedCostUsd).toBeCloseTo(0.1);
 });
 
+it("retains a subscription estimate reported in micros without a quota delta", async () => {
+	const metrics = await attemptRunnerMetrics({} as BaseContext, null, {
+		runnerCostBasis: "subscription_share",
+		runnerCostMicros: 60_000,
+	});
+	expect(metrics).toMatchObject({
+		costBasis: "subscription_share",
+		estimatedCostUsd: 0.06,
+		subscription: null,
+	});
+	expect(
+		await attemptRunnerMetrics({} as BaseContext, null, {
+			runnerCostBasis: "subscription_share",
+			runnerCostMicros: -1,
+		}),
+	).toMatchObject({
+		costBasis: "unknown",
+		estimatedCostUsd: null,
+	});
+});
+
 describe("lane list-price estimates", () => {
 	it("tiers each request and counts cached/reasoning subsets exactly once", () => {
 		expect(estimateLaneUsage(input, rates)).toEqual({

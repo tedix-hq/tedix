@@ -21,6 +21,8 @@ export interface AgentTraits {
 	ownsWorkspace: boolean;
 	/** Its transcript files can be read for telemetry and usage. */
 	transcripts: boolean;
+	/** Local usage ledger used to price a share of the native quota. */
+	subscriptionUsageLedger?: "cumulative" | "messages";
 	/** Turn and cost limits are enforced from its native usage. */
 	usageLimits: boolean;
 	/** Its adapter forwards Claude Code stream-json lines to the runner. */
@@ -187,6 +189,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		flagInsertIndex: 2,
 		schemaResult: true,
 		transcripts: true,
+		subscriptionUsageLedger: "cumulative",
 		usageLimits: true,
 	},
 	"claude-code": {
@@ -196,6 +199,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		transcripts: true,
 		usageLimits: true,
 		claudeStream: true,
+		subscriptionUsageLedger: "messages",
 	},
 	devin: {
 		provider: "devin",
