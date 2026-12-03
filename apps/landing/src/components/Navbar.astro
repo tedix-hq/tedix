@@ -3,9 +3,10 @@
 // All interactivity handled via <script> tag (no React, no useState/useEffect)
 
 const NAV_LINKS = [
-  { href: "/#what-a-tedi-does", label: "How It Works" },
-  { href: "/#why-tedix", label: "Why Tedix" },
+  { href: "/#what-a-tedi-does", label: "Product" },
+  { href: "/#use-cases", label: "Use Cases" },
   { href: "/apps", label: "Apps" },
+  { href: "/blog", label: "Blog" },
 ];
 
 // Shared SVG attributes
@@ -41,7 +42,8 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
     class="relative flex items-center justify-between rounded-full px-6 py-3 transition-all duration-300 ease-in-out border border-border bg-background/80 shadow-md backdrop-blur-xl w-full max-w-4xl [&[data-scrolled='true']]:max-w-5xl [&[data-scrolled='true']]:border-primary/20 [&[data-scrolled='true']]:shadow-lg"
   >
     {/* Logo */}
-    <a href="/" class="group flex items-center">
+    <a href="/" class="group flex items-center gap-2">
+      <img src="/images/tedi-astronaut-waving.png" alt="" class="h-7 w-7 object-contain" />
       <span class="font-bold font-display text-xl tracking-tight">Tedix</span>
     </a>
 
@@ -118,12 +120,12 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
         Login
       </a>
 
-      {/* Get Access */}
+      {/* Request Access */}
       <a
-        href="/contact"
+        href="/waitlist"
         class={`${defaultSm} hidden rounded-full shadow-sm hover:opacity-90 sm:inline-flex`}
       >
-        Get Access
+        Request Access
       </a>
     </div>
   </nav>
@@ -151,10 +153,10 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
         Login
       </a>
       <a
-        href="/contact"
+        href="/waitlist"
         class={`${defaultLg} mt-1 rounded-xl text-center font-semibold shadow-sm`}
       >
-        Get Access
+        Request Access
       </a>
     </div>
   </div>
