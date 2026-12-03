@@ -1,0 +1,221 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { Particles } from "../components/magicui/Particles";
+
+const title = "Private Intelligence Labs for European Industry | Tedix";
+const description =
+	"Tedix EuroLabs researches Private Intelligence: self-distilling AI workforces that help European companies compound organization-owned knowledge, explain decisions, and reduce frontier-model dependency over time.";
+
+const pillars = [
+	{
+		title: "Agent Operating System",
+		body: "A durable runtime for AI workers: identity, memory, tools, sessions, scheduled work, permissions, and multi-agent coordination.",
+	},
+	{
+		title: "Explainable Autonomy",
+		body: "Rationale timelines connect objectives, evidence, confidence, actions, outcomes, approvals, and feedback.",
+	},
+	{
+		title: "Self-Distilling Workers",
+		body: "Routine orchestration can shift from frontier models into smaller private kernels trained on successful work traces.",
+	},
+	{
+		title: "Economic Cognition",
+		body: "AI workers learn when to use memory, skills, frontier models, paid tools, or human approval based on cost and value.",
+	},
+];
+
+const researchTracks = [
+	"Private worker memory and rationale traces",
+	"System 1 / System 2 model routing",
+	"Trajectory-aware agent evaluation",
+	"XAI for autonomous decision chains",
+	"Cost-aware tool and model selection",
+	"European enterprise governance",
+];
+---
+
+<BaseLayout title={title} description={description}>
+	<main class="relative flex min-h-screen flex-col overflow-hidden bg-background">
+		<section class="relative overflow-hidden bg-gradient-to-b from-violet-50 via-background to-background pt-28 pb-24 md:pt-32 md:pb-32 lg:min-h-[90vh] lg:pt-36 lg:pb-40 dark:from-[#080016] dark:via-[#080016] dark:to-[#0a0012]">
+			<div class="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-violet-100/50 via-transparent to-transparent dark:from-[#0c0020] dark:via-[#080016] dark:to-[#0a0012]"></div>
+			<div class="pointer-events-none absolute inset-0 -z-10 opacity-[0.04] dark:opacity-[0.06]" style="background-image: linear-gradient(rgba(139,92,246,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(139,92,246,0.5) 1px, transparent 1px); background-size: 48px 48px;"></div>
+			<Particles client:only="react" quantity={50} color="#a78bfa" size={0.5} staticity={40} ease={60} className="pointer-events-none absolute inset-0 -z-[5]" />
+			<div class="pointer-events-none absolute inset-x-0 top-0 z-[1] h-px bg-gradient-to-r from-transparent via-violet-500/20 to-transparent dark:via-violet-500/40" style="animation: scanLine 8s ease-in-out infinite;"></div>
+
+			<div class="hero-composition-frame pointer-events-none absolute inset-y-0 left-1/2 z-10 hidden -translate-x-1/2 lg:block">
+				<div class="absolute top-1/2 right-[-4%] h-[520px] w-[620px] -translate-y-1/2 overflow-hidden">
+					<div class="absolute inset-[-18%] rounded-full bg-gradient-to-br from-violet-300/20 via-fuchsia-300/10 to-orange-300/10 blur-[80px] dark:from-violet-500/25 dark:via-fuchsia-500/15 dark:to-orange-500/15"></div>
+					<img
+						src="/images/hero-brain-light.jpg"
+						alt=""
+						class="absolute top-1/2 left-0 h-auto w-[900px] max-w-none -translate-y-1/2 opacity-75 mix-blend-multiply drop-shadow-[0_0_40px_rgba(139,92,246,0.15)] dark:hidden"
+						style="mask-image: radial-gradient(ellipse at 62% 52%, black 0%, black 42%, transparent 76%); -webkit-mask-image: radial-gradient(ellipse at 62% 52%, black 0%, black 42%, transparent 76%);"
+					/>
+					<img
+						src="/images/hero-brain.jpg"
+						alt=""
+						class="absolute top-1/2 left-0 hidden h-auto w-[900px] max-w-none -translate-y-1/2 opacity-90 drop-shadow-[0_0_60px_rgba(139,92,246,0.35)] dark:block"
+						style="mask-image: radial-gradient(ellipse at 62% 52%, black 0%, black 42%, transparent 76%); -webkit-mask-image: radial-gradient(ellipse at 62% 52%, black 0%, black 42%, transparent 76%);"
+					/>
+				</div>
+			</div>
+
+			<div class="hero-composition-frame relative z-20 mx-auto px-4 sm:px-6 lg:px-8">
+				<div class="pointer-events-none relative -mx-4 mb-6 h-[220px] overflow-hidden sm:mx-0 lg:hidden">
+					<img
+						src="/images/hero-brain-light.jpg"
+						alt=""
+						class="absolute top-1/2 left-1/2 h-auto w-[620px] max-w-none -translate-x-[42%] -translate-y-1/2 opacity-90 mix-blend-multiply dark:hidden"
+						style="mask-image: linear-gradient(to right, transparent 0%, black 10%, black 72%, transparent 78%), linear-gradient(to bottom, transparent 0%, black 10%, black 86%, transparent 100%); mask-composite: intersect; -webkit-mask-image: linear-gradient(to right, transparent 0%, black 10%, black 72%, transparent 78%), linear-gradient(to bottom, transparent 0%, black 10%, black 86%, transparent 100%); -webkit-mask-composite: source-in;"
+					/>
+					<img
+						src="/images/hero-brain.jpg"
+						alt=""
+						class="absolute top-1/2 left-1/2 hidden h-auto w-[620px] max-w-none -translate-x-[42%] -translate-y-1/2 opacity-95 dark:block"
+						style="mask-image: linear-gradient(to right, transparent 0%, black 10%, black 72%, transparent 78%), linear-gradient(to bottom, transparent 0%, black 10%, black 86%, transparent 100%); mask-composite: intersect; -webkit-mask-image: linear-gradient(to right, transparent 0%, black 10%, black 72%, transparent 78%), linear-gradient(to bottom, transparent 0%, black 10%, black 86%, transparent 100%); -webkit-mask-composite: source-in;"
+					/>
+				</div>
+
+				<div class="max-w-xl lg:max-w-2xl">
+					<p class="mb-5 inline-flex rounded-full border border-violet-300/60 bg-white/70 px-4 py-2 text-xs font-bold uppercase tracking-[0.22em] text-violet-700 shadow-sm backdrop-blur dark:border-violet-400/25 dark:bg-white/5 dark:text-violet-200">
+						Tedix EuroLabs
+					</p>
+					<h1 class="font-bold font-display text-4xl leading-[1.05] tracking-tight sm:text-5xl md:text-6xl lg:text-7xl">
+						<span class="text-foreground dark:text-white">Private Intelligence Labs:</span>
+						<br />
+						<span class="bg-gradient-to-r from-violet-600 via-fuchsia-500 to-orange-500 bg-clip-text text-transparent dark:from-violet-400 dark:via-fuchsia-400 dark:to-orange-400">
+							for European Industry.
+						</span>
+					</h1>
+
+					<p class="mt-8 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl dark:text-white/68">
+						The next frontier is not only larger general models. It is an operating system for long-lived AI workers that learn from work, preserve organization-owned intelligence, explain decisions, and become cheaper and more capable over time.
+					</p>
+					<div class="mt-10 flex flex-col gap-4 sm:flex-row">
+						<a href="#research" class="inline-flex items-center justify-center rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600 to-orange-500 px-7 py-3 font-bold text-white shadow-lg shadow-violet-500/20 transition hover:scale-[1.01]">
+							Explore The Research
+						</a>
+						<a href="https://app.tedix.dev/login" class="inline-flex items-center justify-center rounded-full border border-border bg-background/70 px-7 py-3 font-bold text-foreground shadow-sm backdrop-blur transition hover:bg-muted dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
+							Talk To Tedix
+						</a>
+					</div>
+				</div>
+			</div>
+
+			<div class="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-background to-transparent"></div>
+		</section>
+
+		<section class="relative py-20 md:py-28" id="research">
+			<div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+				<div class="mx-auto max-w-3xl text-center">
+					<p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">The Thesis</p>
+					<h2 class="font-bold font-display text-3xl tracking-tight md:text-5xl">
+						Companies should own their intelligence.
+					</h2>
+					<p class="mt-5 text-muted-foreground text-lg leading-relaxed">
+						Today, company intelligence is fragmented across people, SaaS tools, documents, tickets, meetings, and chats. Tedix turns this into an evolving cognitive infrastructure: memory, decisions, rationales, workflows, skills, and economic judgment that compound as the company works.
+					</p>
+				</div>
+
+				<div class="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+					{pillars.map((pillar, index) => (
+						<div class="group relative min-h-[230px] overflow-hidden rounded-2xl border border-violet-200/60 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-xl hover:shadow-violet-200/50 dark:border-white/[0.08] dark:bg-white/[0.035] dark:hover:shadow-violet-900/20">
+							<div class="mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-500 font-bold text-white shadow-md shadow-violet-500/20">
+								{index + 1}
+							</div>
+							<h3 class="font-bold font-display text-xl">{pillar.title}</h3>
+							<p class="mt-3 text-muted-foreground text-sm leading-relaxed dark:text-white/58">{pillar.body}</p>
+						</div>
+					))}
+				</div>
+			</div>
+		</section>
+
+		<section class="relative overflow-hidden bg-[#080016] py-20 text-white md:py-28">
+			<div class="pointer-events-none absolute inset-0 opacity-[0.05]" style="background-image: linear-gradient(rgba(192,132,252,0.55) 1px, transparent 1px), linear-gradient(90deg, rgba(192,132,252,0.55) 1px, transparent 1px); background-size: 56px 56px;"></div>
+			<div class="pointer-events-none absolute top-1/2 left-1/2 h-[600px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-fuchsia-500/15 blur-[160px]"></div>
+
+			<div class="relative z-10 mx-auto grid max-w-7xl gap-12 px-4 sm:px-6 lg:grid-cols-[0.95fr_1.05fr] lg:px-8">
+				<div>
+					<p class="mb-4 font-medium text-fuchsia-300 text-sm uppercase tracking-[0.2em]">Research Program</p>
+					<h2 class="font-bold font-display text-3xl leading-tight tracking-tight md:text-5xl">
+						Self-distilling AI workforces for sovereign European industry.
+					</h2>
+					<p class="mt-6 text-lg leading-relaxed text-white/62">
+						Our research question is simple and hard: can an AI worker use its own memory, rationale records, tool-use traces, payment decisions, and human feedback to become more reliable while reducing dependence on frontier-model calls?
+					</p>
+				</div>
+
+				<div class="grid gap-3 sm:grid-cols-2">
+					{researchTracks.map((track) => (
+						<div class="rounded-2xl border border-white/10 bg-white/[0.055] p-5 shadow-sm backdrop-blur">
+							<div class="mb-3 h-1 w-12 rounded-full bg-gradient-to-r from-violet-400 to-orange-400"></div>
+							<p class="font-semibold leading-snug text-white/90">{track}</p>
+						</div>
+					))}
+				</div>
+			</div>
+		</section>
+
+		<section class="py-20 md:py-28">
+			<div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+				<div class="grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
+					<div>
+						<p class="mb-4 font-medium text-orange-500 text-sm uppercase tracking-[0.2em]">Why Europe</p>
+						<h2 class="font-bold font-display text-3xl tracking-tight md:text-5xl">
+							Compliance should be native to the intelligence layer.
+						</h2>
+						<p class="mt-5 text-muted-foreground text-lg leading-relaxed">
+							European companies need AI that can operate in production without becoming an opaque dependency. Tedix is designed around customer-owned cognitive state, explainable rationale timelines, approval gates, audit trails, scoped tools, and model flexibility.
+						</p>
+					</div>
+
+					<div class="rounded-3xl border border-border bg-muted/40 p-6 shadow-sm dark:border-white/[0.08] dark:bg-white/[0.035]">
+						<div class="grid gap-4 md:grid-cols-2">
+							<div class="rounded-2xl bg-background p-5 shadow-sm dark:bg-black/20">
+								<p class="font-bold font-display text-lg">Company-owned cognition</p>
+								<p class="mt-2 text-muted-foreground text-sm leading-relaxed">The memory, skills, rationales, and decision traces developed by a Tedi belong to the organization.</p>
+							</div>
+							<div class="rounded-2xl bg-background p-5 shadow-sm dark:bg-black/20">
+								<p class="font-bold font-display text-lg">Model-independent</p>
+								<p class="mt-2 text-muted-foreground text-sm leading-relaxed">Foundation models become energy providers; the durable advantage is the private operating layer above them.</p>
+							</div>
+							<div class="rounded-2xl bg-background p-5 shadow-sm dark:bg-black/20">
+								<p class="font-bold font-display text-lg">Explainable by design</p>
+								<p class="mt-2 text-muted-foreground text-sm leading-relaxed">Every meaningful worker action can be tied to objective, evidence, confidence, outcome, and feedback.</p>
+							</div>
+							<div class="rounded-2xl bg-background p-5 shadow-sm dark:bg-black/20">
+								<p class="font-bold font-display text-lg">Cheaper with use</p>
+								<p class="mt-2 text-muted-foreground text-sm leading-relaxed">Routine work can move from frontier calls into memory, skills, and smaller private System 1 kernels.</p>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</section>
+
+		<section class="relative overflow-hidden bg-muted/45 py-20 md:py-24 dark:bg-[#0c0a09]">
+			<div class="mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
+				<p class="mb-4 font-medium text-violet-600 text-sm uppercase tracking-[0.2em] dark:text-violet-400">The Edge</p>
+				<h2 class="font-bold font-display text-3xl leading-tight tracking-tight md:text-5xl">
+					The most valuable asset a company will have is its intelligence.
+				</h2>
+				<p class="mx-auto mt-6 max-w-2xl text-muted-foreground text-lg leading-relaxed">
+					The winners will be the organizations that can compound their own. Tedix EuroLabs exists to make that possible for European industry.
+				</p>
+				<div class="mt-10">
+					<a href="https://app.tedix.dev/login" class="inline-flex items-center justify-center rounded-full bg-primary px-8 py-3 font-bold text-primary-foreground shadow-lg shadow-violet-500/20 transition hover:bg-primary/85">
+						Request Access
+					</a>
+				</div>
+			</div>
+		</section>
+	</main>
+</BaseLayout>
+
+<style is:global>
+	.hero-composition-frame {
+		width: min(calc(100vw - 32px), 1500px);
+	}
+</style>
