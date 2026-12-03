@@ -1,13 +1,11 @@
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { getColumns } from "drizzle-orm";
 import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing";
-import { tediCallCosts, tedis } from "../../schema/tedis";
+import { tediCallCosts } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workItems, workAttempts } from "../../schema/work-items";
 import {
 	workAdmissions,
@@ -21,10 +19,7 @@ import {
 	externalAgentSessions,
 	externalAgentMcpCredentials,
 } from "../../schema/external-agent-identity";
-import { providerExecutionAttempts } from "../../schema/provider-executions";
 import {
-	billingProviderUsage,
-	billingUsageReservations,
 	billingUsageQuarantines,
 	billingUsageCharges,
 	billingProviderReconciliations,
@@ -119,16 +114,7 @@ function row(
 	};
 }
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../../drizzle/20261007112224_provider_cost_evidence/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
 }
 describe("generated immutable evidence constraints", () => {
@@ -211,17 +197,8 @@ describe("generated immutable evidence constraints", () => {
 			await getProviderCostEvidenceCurrent(db, "other", "call"),
 		).toBeNull();
 	});
-	it("pins a reviewed source even when evidence appears after the retention copy", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec("PRAGMA foreign_keys=OFF");
-		sqlite.exec(
-			schemaDdl(
-				tediCallCosts,
-				billingUsageCharges,
-				billingUsageQuarantines,
-				billingProviderUsage,
-			),
-		);
+	it("keeps a tenant source in primary storage before and after evidence is recorded", async () => {
+		const { db } = fixture();
 		await db.insert(tediCallCosts).values({
 			id: "call",
 			orgId: "org",
@@ -234,10 +211,11 @@ describe("generated immutable evidence constraints", () => {
 		});
 		const spec = getD1RetentionTableSpec("tedi_call_costs")!;
 		const page = await readD1RetentionPage(db, spec, null);
+		expect(page).toHaveLength(1);
 		expect(
 			(await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"))
-				.rows,
-		).toHaveLength(1);
+				.referencedRows,
+		).toBe(1);
 		await db.insert(evidence).values(row());
 		expect(
 			(await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"))
@@ -249,8 +227,7 @@ describe("generated immutable evidence constraints", () => {
 		).not.toBeNull();
 	});
 	it("retains one exact original source snapshot after source retirement", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(schemaDdl(tediCallCosts));
+		const { db } = fixture();
 		await db.insert(evidence).values(row());
 		const result = await getCallCosts(db, "tedi");
 		expect(result).toHaveLength(1);
@@ -293,26 +270,24 @@ describe("generated immutable evidence constraints", () => {
 /** Seed the actual schema objects; authority mutations exercise the production INSERT. */
 async function authorityFixture() {
 	const { db, sqlite } = fixture();
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	const tables = [
-		tediCallCosts,
-		workItems,
-		workAttempts,
-		workAdmissions,
-		workApprovalProposals,
-		workApprovalDecisions,
-		workResourceRequirements,
-		workResourceReservations,
-		externalAgentPrincipals,
-		externalAgentSessions,
-		externalAgentMcpCredentials,
-		providerExecutionAttempts,
-		billingUsageReservations,
-		billingUsageQuarantines,
-		billingUsageCharges,
-		billingProviderReconciliations,
-	];
-	sqlite.exec(schemaDdl(...tables));
+	// Seed resolved authority directly and force otherwise forbidden mutations
+	// to exercise the evidence INSERT's own fences against intervening changes.
+	sqlite.exec(`
+		DROP TRIGGER work_approval_proposal_insert_guard;
+		DROP TRIGGER work_approval_proposal_update_guard;
+		DROP TRIGGER work_approval_decision_insert_guard;
+		DROP TRIGGER work_admission_decision_freshness_guard;
+		DROP TRIGGER work_approval_decision_apply;
+		DROP TRIGGER work_approval_decision_immutable_update;
+		DROP TRIGGER work_attempt_admission_insert_guard;
+		DROP TRIGGER work_attempt_admission_update_guard;
+		DROP TRIGGER work_admission_scope_insert_guard;
+		DROP TRIGGER work_admission_insert_guard;
+		DROP TRIGGER work_admission_immutable_update;
+		DROP TRIGGER work_resource_reservation_insert_guard;
+		DROP TRIGGER work_resource_reservation_update_guard;
+		DROP TRIGGER work_items_admission_revision_update_guard;
+	`);
 	const future = new Date(Date.now() + 3600000).toISOString();
 	function seed(table: SQLiteTable, overrides: Record<string, unknown>) {
 		const columns = getColumns(table);
@@ -407,6 +382,7 @@ async function authorityFixture() {
 		executorSessionId: "session",
 		externalSessionKey: "session-key",
 		expiresAt: future,
+		metadata: {},
 	});
 	seed(workAdmissions, {
 		id: "admission",

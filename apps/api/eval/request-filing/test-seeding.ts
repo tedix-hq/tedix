@@ -1,22 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	agentSessionEvents,
-	agentSessionRequests,
-	type AgentSessionRequestRow,
-} from "@tedix/db/schema/agent-session-requests";
+import { getMigratedSqliteTemplate } from "@tedix/db/test/migrated-sqlite-template";
+import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";
 import { projects } from "@tedix/db/schema/projects";
-import { organizations } from "@tedix/db/schema/organizations";
 import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import { workEvents, workItems } from "@tedix/db/schema/work-items";
+import { workItems } from "@tedix/db/schema/work-items";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
-import {
-	osWorkspaces,
-	osWorkspaceProjects,
-} from "@tedix/db/schema/os-workspaces";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { recordAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import {
 	FILING_HARNESS,
@@ -30,21 +20,8 @@ import {
 
 export async function seedFilingCase(test: FilingCase) {
 	const sqlite = new DatabaseSync(":memory:");
+	sqlite.deserialize(getMigratedSqliteTemplate({ foreignKeys: false }));
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	for (const table of [
-		organizations,
-		agentSessionEvents,
-		agentSessionRequests,
-		projects,
-		tediObjectives,
-		workItems,
-		workEvents,
-		workAgentSessions,
-		osWorkspaces,
-		osWorkspaceProjects,
-		learningInteractionEvents,
-	])
-		sqlite.exec(schemaDdl(table));
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	for (let i = 0; i < (test.extraProjects ?? 0); i++)
 		await db.insert(projects).values({
@@ -79,6 +56,7 @@ export async function seedFilingCase(test: FilingCase) {
 			title: work.title,
 			projectId: work.projectId,
 			disposition: work.disposition ?? "accepted",
+			admissionSpecRevision: "filing-eval",
 			createdAt: FILING_NOW,
 		});
 	if (test.session)

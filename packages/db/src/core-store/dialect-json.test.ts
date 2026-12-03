@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
 import { eq, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { workItemComments } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { coreTable, createCoreStore } from "./client";
 import { jsonParameter, jsonWrite } from "./dialect";
@@ -17,7 +17,12 @@ for (const store of ["d1", "pglite", "postgres"] as const) {
 			let db: DbQueryClient;
 			let close: () => void | Promise<void>;
 			if (store === "d1") {
-				const sqlite = new DatabaseSync(":memory:");
+				const sqlite = createMigratedSqlite();
+				sqlite.exec(`
+					INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example');
+					INSERT INTO work_items (id, org_id, title, admission_spec_revision, created_at)
+					VALUES ('work', 'org', 'Example', 'test-spec', '2026-01-01T00:00:00Z');
+				`);
 				db = createDbQueryClient(createD1Facade(sqlite));
 				close = () => sqlite.close();
 			} else if (store === "pglite") {
@@ -52,13 +57,12 @@ for (const store of ["d1", "pglite", "postgres"] as const) {
 				};
 			}
 			try {
-				// Only these columns are needed to exercise the shared helpers and driver.
-				await db.run(
-					sql.raw(
-						`CREATE TABLE work_item_comments (id TEXT PRIMARY KEY, metadata ${store === "d1" ? "TEXT" : "JSONB"})`,
-					),
-				);
 				const table = coreTable(db, workItemComments);
+				if (store !== "d1")
+					await db.run(sql`CREATE TABLE ${table} (
+						id TEXT PRIMARY KEY, metadata JSONB, work_item_id TEXT, org_id TEXT,
+						author_type TEXT, body TEXT, created_at TEXT
+					)`);
 				const values = [
 					null,
 					'quote"\\; -- $1 雪',
@@ -75,8 +79,8 @@ for (const store of ["d1", "pglite", "postgres"] as const) {
 							? sql`json_type(${table.metadata})`
 							: sql`jsonb_typeof(${table.metadata})`;
 					const [, roots] = await db.batch([
-						db.run(sql`INSERT INTO ${table} (id, metadata)
-							SELECT ${id}, ${jsonParameter(db, value)}`),
+						db.run(sql`INSERT INTO ${table} (id, metadata, work_item_id, org_id, author_type, body, created_at)
+							SELECT ${id}, ${jsonParameter(db, value)}, 'work', 'org', 'user', 'Example', '2026-01-01T00:00:00Z'`),
 						db
 							.select({ metadata: table.metadata })
 							.from(table)
