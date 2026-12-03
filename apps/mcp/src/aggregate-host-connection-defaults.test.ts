@@ -1766,6 +1766,7 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 				?.config,
 		).toMatchObject({
 			_aggregateConnectionInstanceId: slot,
+			_aggregateAccountSelectable: true,
 			auth: { connectionId: "named-provider", credentialScope: "tenant" },
 		});
 	});

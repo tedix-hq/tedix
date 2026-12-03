@@ -47,7 +47,7 @@ import { filterAggregateAppsForCodeNamespaces } from "./codemode-targeting";
 
 const log = createMcpLogger("mcp.router");
 
-const DISCOVERY_SHARD_FORMAT = "discovery-shard-v3";
+const DISCOVERY_SHARD_FORMAT = "discovery-shard-v4";
 /** Past this age a shard is served and one organization is refreshed. */
 export const DISCOVERY_SHARD_STALE_AFTER_MS = 3_600_000;
 const DISCOVERY_SHARD_L1_TTL_MS = 120_000;

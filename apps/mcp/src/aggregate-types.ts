@@ -21,6 +21,8 @@ export type AggregateAppEntry = {
 	 */
 	hostOrganizationId?: string;
 	connectionInstanceId?: string;
+	/** Runtime provenance for a saved app default inherited by this mount. */
+	inheritedAccountDefault?: boolean;
 	/** Present only on a server-verified multi-organization selection. */
 	organizationId?: string;
 	/** The selected organization's own gateway, mounted by a Connect selection. */

@@ -616,6 +616,9 @@ async function aggregateAndPrefixToolsUncached(
 						undefined,
 					connectionInstanceId:
 						entry.connectionInstanceId ?? subAccount ?? appAccount,
+					inheritedAccountDefault: entry.connectionInstanceId
+						? entry.inheritedAccountDefault
+						: !subAccount && Boolean(appAccount),
 					connectionScope: entry.connectionInstanceId
 						? entry.connectionScope
 						: subAccount
@@ -779,7 +782,9 @@ async function aggregateAndPrefixToolsUncached(
 								? {
 										_aggregateConnectionInstanceId:
 											effectiveConnectionInstanceId,
-										_aggregateAccountSelectable: !entry.connectionInstanceId,
+										_aggregateAccountSelectable:
+											!entry.connectionInstanceId ||
+											entry.inheritedAccountDefault === true,
 									}
 								: {}),
 							...(forwardedQueryParams

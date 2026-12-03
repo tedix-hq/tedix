@@ -141,7 +141,7 @@ export function serializeAggregateSnapshot(
 
 // Bump when aggregation changes the meaning or shape of a serialized surface.
 // D1 tool-contract changes are fenced separately by the activation epoch.
-const AGGREGATE_SNAPSHOT_FORMAT = "aggregate-surface-v3";
+const AGGREGATE_SNAPSHOT_FORMAT = "aggregate-surface-v4";
 
 export function aggregateSurfaceCacheKey(
 	entries: AggregateAppEntry[],
@@ -167,6 +167,7 @@ export function aggregateSurfaceCacheKey(
 			inheritedRoutingLabel: entry.inheritedRoutingLabel ?? null,
 			connectionProviderId: entry.connectionProviderId ?? null,
 			connectionInstanceId: entry.connectionInstanceId ?? null,
+			inheritedAccountDefault: entry.inheritedAccountDefault ?? false,
 			connectionScope: entry.connectionScope ?? null,
 			connectionScopes: entry.connectionScopes ?? null,
 			endpointPrefixes: entry.endpointPrefixes ?? null,

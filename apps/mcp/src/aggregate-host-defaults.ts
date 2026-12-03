@@ -151,11 +151,13 @@ export function applyHostConnectionDefaultsToAggregateEntries(
 			connectionProviderId:
 				entry.connectionProviderId ?? hostConnectionProviderId,
 			connectionLabel: entry.connectionLabel ?? hostConnectionLabel,
-			connectionInstanceId:
-				entry.connectionInstanceId ??
-				(typeof hostMcpConfig?.connectionInstanceId === "string"
-					? hostMcpConfig.connectionInstanceId
-					: undefined),
+			...(!entry.connectionInstanceId &&
+			typeof hostMcpConfig?.connectionInstanceId === "string"
+				? {
+						connectionInstanceId: hostMcpConfig.connectionInstanceId,
+						inheritedAccountDefault: true,
+					}
+				: {}),
 			connectionScope: entry.connectionInstanceId
 				? (entry.connectionScope ?? hostConnectionScope)
 				: typeof hostMcpConfig?.connectionInstanceId === "string"
