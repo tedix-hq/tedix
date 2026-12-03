@@ -46,8 +46,7 @@ import type { DevinWorkBridge } from "./devin-work-bridge";
 import { AcpLaneSession, type AcpLaneState } from "./acp-lane-session";
 import { AgentRuntime, AgentStallMonitor } from "./agent-runtime";
 import { turnProcessBusy } from "./process-facts";
-import { acpAgents } from "./acp-agents";
-import { antigravityCommand } from "./antigravity-config";
+import { acpAgentRow } from "./acp-agents";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { laneChildEnv } from "./lane-child-env";
 import { openCodeLaneEnv } from "./opencode-lane-env";
@@ -413,22 +412,16 @@ async function runLaneProcessWithReporter(
 					? permissionSchema.parse(JSON.parse(options.get("--permission")!))
 					: undefined,
 			});
-	const flagInsertIndex = agentTraits(executor).flagInsertIndex;
+	const traits = agentTraits(executor);
+	const acpRow = acpAgentRow(executor);
+	const flagInsertIndex = traits.flagInsertIndex;
 	if (command.length && flagInsertIndex !== undefined)
 		command.splice(flagInsertIndex, 0, ...executionFlags(executor, settings));
 
 	const projectId = options.get("--project");
 	if (!projectId) throw new Error("--project is required");
-	const devin = executor === "devin";
-	const opencode = executor === "opencode";
-	const cursor = executor === "cursor";
-	const antigravity = executor === "antigravity";
-	const tedi = executor === "tedi";
 	const limits = laneLimitsSchema.parse(deps.limits ?? {});
-	if (
-		(limits.maxTurns || limits.maxCostUsd) &&
-		!agentTraits(executor!).usageLimits
-	)
+	if ((limits.maxTurns || limits.maxCostUsd) && !traits.usageLimits)
 		throw new Error(
 			`Turn and cost limits require an agent with native usage; ${executor} supports timeoutSec`,
 		);
@@ -437,15 +430,15 @@ async function runLaneProcessWithReporter(
 		turns: 0,
 		tokens: 0,
 	};
-	if (devin) {
+	if (traits.sandboxedWorkBridge) {
 		const { assertDevinProjectHooks } = await import("./devin-lane-security");
 		await assertDevinProjectHooks(deps.cwd ?? process.cwd());
 	}
-	const devinThreadModule = devin
+	const devinThreadModule = traits.sandboxedWorkBridge
 		? await import("./devin-lane-thread")
 		: undefined;
 	const antigravityThread =
-		antigravity && !deps.sessionKey
+		traits.precreatesAcpThread && !deps.sessionKey
 			? await createAntigravityLaneThread(
 					deps.cwd ?? process.cwd(),
 					options.get("--model"),
@@ -469,7 +462,7 @@ async function runLaneProcessWithReporter(
 					executor,
 					deps.cwd ?? process.cwd(),
 					command[0] ?? binary,
-					opencode
+					traits.stripModelVariant
 						? options.get("--model")?.split("#")[0]
 						: options.get("--model"),
 					adapterOnly ? deps.sessionKey : undefined,
@@ -496,10 +489,10 @@ async function runLaneProcessWithReporter(
 	const nativeThread =
 		standaloneAgent ??
 		antigravityThread ??
-		(devin && !deps.sessionKey
+		(traits.sandboxedWorkBridge && !deps.sessionKey
 			? await devinThreadModule!.createDevinLaneThread(
 					deps.cwd ?? process.cwd(),
-					command[0] ?? "devin",
+					command[0] ?? acpRow?.command ?? executor,
 					options.get("--model"),
 				)
 			: undefined);
@@ -508,21 +501,21 @@ async function runLaneProcessWithReporter(
 	let claudeResultUsage: LaneObservation["usage"] = null;
 	let codexStreamUsage: LaneObservation["usage"] = null;
 	const codexStreamSamples: NonNullable<LaneObservation["usageSamples"]> = [];
+	const defaultLocalModel = traits.usesDefaultLocalModel
+		? ((localExecutorModels as Record<string, string>)[executor] ?? null)
+		: null;
 	let telemetry: LaneObservation = {
 		executor: executor as LaneObservation["executor"],
-		model:
-			nativeThread?.model ??
-			options.get("--model") ??
-			(antigravity ? localExecutorModels.antigravity : null),
+		model: nativeThread?.model ?? options.get("--model") ?? defaultLocalModel,
 		provider:
 			deps.configured?.provider ??
-			(opencode
+			(traits.providerFromModelPrefix
 				? (nativeThread?.modelProvider ??
 					options.get("--model")?.split("/")[0] ??
 					null)
-				: (agentTraits(executor).provider ?? null)),
+				: (traits.provider ?? null)),
 		reasoningEffort:
-			opencode || settings.effort === "model-default"
+			!traits.supportsReasoningEffort || settings.effort === "model-default"
 				? null
 				: (settings.effort ?? null),
 		brief: options.has("--brief")
@@ -596,16 +589,13 @@ async function runLaneProcessWithReporter(
 		);
 		return 0;
 	}
-	if (
-		(!command.length && !nativeAgent && !devin && !antigravity) ||
-		!options.has("--brief")
-	)
+	if ((!command.length && !nativeAgent && !acpRow) || !options.has("--brief"))
 		throw new Error(laneRunUsage);
 	LaneTelemetryInputSchema.parse(telemetry);
 	// An admitted Attempt already records the running Work. Optional telemetry
 	// must not delay its child; heartbeats and the final report carry it later.
 	if (!deps.admitted) await report(sessionKey, telemetry);
-	const acpState = devin || antigravity ? deps.acp : undefined;
+	const acpState = acpRow ? deps.acp : undefined;
 	const acpKey = JSON.stringify({
 		executor,
 		sessionKey,
@@ -635,24 +625,25 @@ async function runLaneProcessWithReporter(
 	const outputDirectory = deps.detachedOutputDirectory ?? dir;
 	const receipt = join(dir, "telemetry.json");
 	const stepLogPath =
-		deps.onAgentStep && (devin || tedi) ? join(dir, "steps.jsonl") : undefined;
+		deps.onAgentStep && traits.stepLog ? join(dir, "steps.jsonl") : undefined;
 	const sandboxTemp = join(
 		deps.cwd ?? process.cwd(),
 		"node_modules/.cache/tedix-devin",
 	);
-	if (devin) mkdirSync(sandboxTemp, { recursive: true, mode: 0o700 });
-	const bridge = devin ? deps.devinWorkBridge : undefined;
+	if (traits.sandboxedWorkBridge)
+		mkdirSync(sandboxTemp, { recursive: true, mode: 0o700 });
+	const bridge = traits.sandboxedWorkBridge ? deps.devinWorkBridge : undefined;
 	if (
 		bridge &&
 		(!deps.admitted ||
 			bridge.binding.workItemId !== options.get("--work-item") ||
-			bridge.binding.externalSessionKey !== `devin:${sessionKey}`)
+			bridge.binding.externalSessionKey !== `${executor}:${sessionKey}`)
 	)
 		throw new Error("Devin Work bridge differs from the admitted lane");
 	let laneAgent:
 		| { workspace: string; sessionKey: string; storeDir: string }
 		| undefined;
-	if (devin) {
+	if (traits.sandboxedWorkBridge) {
 		const [
 			{ writeDevinGitIdentity },
 			{ devinScopedWorkInstruction },
@@ -671,7 +662,7 @@ async function runLaneProcessWithReporter(
 				join(dir, "gitconfig"),
 				deps.cwd ?? process.cwd(),
 			);
-		const config = join(dir, "devin", "config.json");
+		const config = join(dir, executor, "config.json");
 		const prompt = join(dir, "devin-brief.txt");
 		writeFileSync(
 			prompt,
@@ -688,7 +679,7 @@ async function runLaneProcessWithReporter(
 				id: sessionKey,
 				principalKey: workspace
 					? readExternalAgentProfile(
-							externalAgentProfileSlot(workspace, `devin:${sessionKey}`),
+							externalAgentProfileSlot(workspace, `${executor}:${sessionKey}`),
 						)?.key
 					: undefined,
 			});
@@ -696,7 +687,7 @@ async function runLaneProcessWithReporter(
 		if (bridge && workspace)
 			laneAgent = {
 				workspace,
-				sessionKey: `devin:${sessionKey}`,
+				sessionKey: `${executor}:${sessionKey}`,
 				storeDir: join(dir, "tedix-agent"),
 			};
 	}
@@ -713,9 +704,9 @@ async function runLaneProcessWithReporter(
 		? structuredClone(otlpServer.snapshot())
 		: undefined;
 	const env = {
-		...(opencode ? openCodeLaneEnv() : laneChildEnv()),
+		...(traits.gatewayChildEnv ? openCodeLaneEnv() : laneChildEnv()),
 		...(otlpServer ? otlpServer.env : {}),
-		...(deps.admitted && deps.agentIdentity && !devin
+		...(deps.admitted && deps.agentIdentity && !traits.sandboxedWorkBridge
 			? {
 					TEDIX_AGENT_SESSION: deps.agentIdentity.session,
 					TEDIX_EXTERNAL_AGENT: deps.agentIdentity.principal,
@@ -724,7 +715,7 @@ async function runLaneProcessWithReporter(
 		...(configured
 			? { TEDIX_LANE_AGENT_STORE: deps.configured!.storeDir }
 			: {}),
-		...(devin
+		...(traits.sandboxedWorkBridge
 			? {
 					TEDIX_DEVIN_LANE_ROOT: deps.cwd ?? process.cwd(),
 					TEDIX_DEVIN_HEADLESS: "1",
@@ -736,7 +727,7 @@ async function runLaneProcessWithReporter(
 					XDG_CONFIG_HOME: dir,
 					GIT_CONFIG_GLOBAL: join(dir, "gitconfig"),
 					GIT_CONFIG_NOSYSTEM: "1",
-					TEDIX_AGENT_SESSION: `devin:${sessionKey}`,
+					TEDIX_AGENT_SESSION: `${executor}:${sessionKey}`,
 					// The store alone is not enough: auth only reads it in external-agent mode.
 					...(laneAgent
 						? {
@@ -757,7 +748,7 @@ async function runLaneProcessWithReporter(
 			process.env.TEDIX_ORGANIZATION,
 		TEDIX_LANE_ID: sessionKey,
 		TEDIX_LANE_LABEL: label,
-		...(opencode ? { OPENCODE_DISABLE_AUTOUPDATE: "true" } : {}),
+		...(traits.gatewayChildEnv ? { OPENCODE_DISABLE_AUTOUPDATE: "true" } : {}),
 		...(stepLogPath ? { TEDIX_LANE_STEP_LOG: stepLogPath } : {}),
 		TEDIX_LANE_TELEMETRY_PATH: receipt,
 		TEDIX_LANE_RATE_SCOPE: telemetry.rateScope ?? "",
@@ -791,7 +782,7 @@ async function runLaneProcessWithReporter(
 		};
 		deps.onNativeActivity?.(activity);
 	};
-	const claudeJson = !!nativeAgent && agentTraits(executor!).claudeStream;
+	const claudeJson = !!nativeAgent && traits.claudeStream;
 	const renewLaneAgent = async () => {
 		try {
 			if (deps.configured) await deps.configured.renewCredential();
@@ -815,7 +806,7 @@ async function runLaneProcessWithReporter(
 		if (!path || !existsSync(path)) return;
 		const { parseLaneTranscript } = await import("./lane-telemetry");
 		const parsed = await parseLaneTranscript(path, transcriptReader.harness);
-		const expectedSession = antigravity
+		const expectedSession = traits.transcriptMatchesNativeId
 			? (nativeId ?? deps.sessionKey)
 			: deps.sessionKey;
 		if (expectedSession && parsed.sessionKey !== expectedSession) return;
@@ -846,12 +837,11 @@ async function runLaneProcessWithReporter(
 	deps.onLimitState?.(limitState);
 	const acp =
 		acpState?.session ??
-		(devin || antigravity
+		(acpRow
 			? new AcpLaneSession(
 					{
-						...acpAgents[devin ? "devin" : "antigravity"],
-						command:
-							command[0] ?? (devin ? "devin" : (antigravityCommand() ?? "agy")),
+						...acpRow,
+						command: command[0] ?? acpRow.command,
 					},
 					{
 						cwd: deps.cwd ?? process.cwd(),
@@ -913,7 +903,10 @@ async function runLaneProcessWithReporter(
 					stdio: [
 						"pipe",
 						stdout?.fd ??
-							(claudeJson || antigravity || devin || tedi || configured
+							(claudeJson ||
+							traits.streamsStepJson ||
+							traits.plainTextStdout ||
+							configured
 								? "pipe"
 								: "inherit"),
 						stderr?.fd ?? "pipe",
@@ -927,14 +920,12 @@ async function runLaneProcessWithReporter(
 				worker.stdout?.on("data", receiveStdout);
 				if (configured) worker.stdin?.on("error", () => {});
 				worker.stdin?.end(
-					devin || antigravity
-						? undefined
-						: readFileSync(options.get("--brief")!),
+					acpRow ? undefined : readFileSync(options.get("--brief")!),
 				);
 			});
 		function receiveStdout(chunk: Buffer) {
 			process.stdout.write(chunk);
-			if (devin || tedi || configured) {
+			if (traits.plainTextStdout || configured) {
 				stall.progress();
 				deps.onAgentEvent?.(Date.now());
 				telemetry.finalMessage = (
@@ -995,11 +986,11 @@ async function runLaneProcessWithReporter(
 							stall.setOpen(`subagent:${event.task_id}`, false);
 					}
 					if (claudeJson && event.type === "result") stall.close();
-					if (deps.onAgentStep && (claudeJson || antigravity))
+					if (deps.onAgentStep && (claudeJson || traits.streamsStepJson))
 						try {
 							let emitStep = true;
 							if (
-								antigravity &&
+								traits.streamsStepJson &&
 								event?.event === "step" &&
 								event.step?.step_type === "tool" &&
 								event.step?.step_index !== undefined
@@ -1009,10 +1000,7 @@ async function runLaneProcessWithReporter(
 								else emittedAntigravitySteps.add(stepKey);
 							}
 							if (emitStep) {
-								for (const step of laneAgentSteps(
-									claudeJson ? nativeName : "antigravity",
-									event,
-								))
+								for (const step of laneAgentSteps(nativeName, event))
 									deps.onAgentStep(step);
 							}
 						} catch {
@@ -1145,12 +1133,9 @@ async function runLaneProcessWithReporter(
 					if (!line.trim()) continue;
 					try {
 						const parsed = JSON.parse(line);
-						if (tedi) stall.progress();
+						if (traits.stepLogAdvancesStall) stall.progress();
 						deps.onAgentEvent?.(Date.now());
-						for (const step of laneAgentSteps(
-							devin ? "devin" : "tedi",
-							parsed,
-						)) {
+						for (const step of laneAgentSteps(nativeName, parsed)) {
 							turnLiveSteps++;
 							if (step.kind === "message") turnEmittedMessage = true;
 							deps.onAgentStep(step);
@@ -1182,8 +1167,8 @@ async function runLaneProcessWithReporter(
 		const stall = new AgentStallMonitor({
 			...reportStall,
 			busy: () => (turnClosed || identityMismatch ? undefined : childBusy()),
-			// A local tedi wrapper cannot cancel the remote turn.
-			onStall: tedi
+			// A local remote-turn wrapper cannot cancel the remote turn.
+			onStall: traits.remoteTurn
 				? undefined
 				: () => {
 						reportStall.onStall();
@@ -1291,7 +1276,7 @@ async function runLaneProcessWithReporter(
 								deps.onSpawn?.(pid, true);
 							},
 							onLine: (line) => receiveStdout(Buffer.from(line + "\n")),
-							...((opencode || cursor) && { onEvent: receiveAcpEvent }),
+							...(traits.streamsAdapterEvents && { onEvent: receiveAcpEvent }),
 							onStderr: receiveStderr,
 							stateDirectory: outputDirectory,
 							onRequest: deps.nativeAgent?.onProviderRequest,
@@ -1373,7 +1358,7 @@ async function runLaneProcessWithReporter(
 				}
 				if (nativeTurn.event.status === "failed") {
 					streamFailureMessage = nativeTurn.event.failure.message;
-					if (opencode)
+					if (traits.providerFailureDiagnostics)
 						providerFailure =
 							openCodeProviderFailureNote(streamFailureMessage) ??
 							providerFailure;
@@ -1382,7 +1367,9 @@ async function runLaneProcessWithReporter(
 			} else if (acp && canStart()) {
 				const result = await acp.turn(
 					readFileSync(
-						devin ? join(dir, "devin-brief.txt") : options.get("--brief")!,
+						traits.sandboxedWorkBridge
+							? join(dir, "devin-brief.txt")
+							: options.get("--brief")!,
 						"utf8",
 					),
 					receiveAcpEvent,
@@ -1397,7 +1384,7 @@ async function runLaneProcessWithReporter(
 									throw new Error(
 										"ACP fallback requires a dispatcher session binding",
 									);
-								if (devin) {
+								if (traits.sandboxedWorkBridge) {
 									const { devinSessionIds } =
 										await import("./devin-lane-thread");
 									if (
@@ -1464,24 +1451,24 @@ async function runLaneProcessWithReporter(
 		}
 		if (
 			identityMismatch ||
-			(antigravity && !antigravityResult) ||
+			(traits.requiresAcpResult && !antigravityResult) ||
 			streamError ||
 			// A tool call refused in headless mode fails a turn that then reports
 			// nothing; one that still declares success keeps its result, which
 			// delivery and settlement check (on 22 Nov a landed commit was lost).
-			(devin &&
+			(traits.sandboxedWorkBridge &&
 				devinStderr.includes(
 					"rejected a tool call that requires confirmation",
 				) &&
 				!devinDeclaredSuccess(telemetry.finalMessage)) ||
 			(deps.sessionKey &&
-				(claudeJson || opencode) &&
+				(claudeJson || traits.strictSessionId) &&
 				nativeId !== deps.sessionKey)
 		)
 			exitCode = 1;
 		if (exitCode !== 0 && !telemetry.finalMessage)
 			telemetry.finalMessage =
-				antigravity &&
+				traits.requiresAcpResult &&
 				/please sign in|unauthenticated|authentication required/i.test(
 					devinStderr,
 				)
@@ -1495,13 +1482,13 @@ async function runLaneProcessWithReporter(
 		}
 		try {
 			if (
-				tedi &&
+				traits.emitFinalMessageStep &&
 				deps.onAgentStep &&
 				!turnEmittedMessage &&
 				telemetry.finalMessage
 			) {
 				try {
-					for (const step of laneAgentSteps("tedi", {
+					for (const step of laneAgentSteps(nativeName, {
 						type: "message",
 						text: telemetry.finalMessage,
 					}))
@@ -1510,7 +1497,7 @@ async function runLaneProcessWithReporter(
 					/* The run's log never affects the run. */
 				}
 			}
-			if (devin) {
+			if (traits.sandboxedWorkBridge) {
 				const { devinSessionIds } = await import("./devin-lane-thread");
 				if (
 					!(
@@ -1562,7 +1549,7 @@ async function runLaneProcessWithReporter(
 				} catch {}
 			}
 		} catch (error) {
-			if (deps.sessionKey || devin) {
+			if (deps.sessionKey || traits.sandboxedWorkBridge) {
 				deps.onFailure?.(error, "result_validation");
 				exitCode = 1;
 				turnChecksFailed = true;
@@ -1584,7 +1571,7 @@ async function runLaneProcessWithReporter(
 		// reported result is still delivered. The transcript and session checks
 		// above stay fatal: they prove the turns ran in the admitted session.
 		if (
-			devin &&
+			traits.sandboxedWorkBridge &&
 			!bridge &&
 			!signal &&
 			options.has("--work-item") &&

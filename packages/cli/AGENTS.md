@@ -32,10 +32,14 @@ Then:
 
 ## The agent-name gate
 
-`bun run lint:agent-names` (part of `bun run lint:repo`) fails when a runner
-file (`lane*.ts`, `supervise*.ts`) compares a value to an agent name such as
-`"codex"` or `"devin"`. Adapters, `acp-agents.ts`, `agent-traits.ts` and tests
-are exempt. Existing comparisons are counted per file in
-`scripts/agent-names-baseline.json`; a count may only fall. After removing
-some, run `bun scripts/lint-agent-names.ts --update-baseline`. Never raise a
-number to make a new comparison pass: add a capability or a trait instead.
+`bun run lint:agent-names` (part of `bun run lint:repo`) derives the registered
+agent names from `BuiltInLocalExecutorSchema`, `acp-agents.ts`, `agent-traits.ts`,
+and `*-agent-adapter.ts` (plus `local-*` configured ids) and walks the runner's
+local import graph inside `packages/cli/src/`. It fails when any runner file or
+helper compares a value to a registered agent name. Adapters, `acp-agents.ts`,
+`agent-traits.ts`, host-integration/hook code and tests are exempt. Remaining
+legacy comparisons are tracked individually per file in
+`scripts/agent-names-baseline.json`, so replacing an old comparison with a new
+one fails the gate. After removing legacy comparisons, run
+`bun scripts/lint-agent-names.ts --update-baseline`. Never add an entry to make
+a new comparison pass: add a capability or a trait instead.

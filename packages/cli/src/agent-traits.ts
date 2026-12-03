@@ -25,6 +25,104 @@ export interface AgentTraits {
 	usageLimits: boolean;
 	/** Its adapter forwards Claude Code stream-json lines to the runner. */
 	claudeStream: boolean;
+	/** Runs through the sandboxed headless Work bridge and project hooks. */
+	sandboxedWorkBridge: boolean;
+	/** Strips `#variant` from the model flag before passing it to the adapter. */
+	stripModelVariant: boolean;
+	/** Derives telemetry provider from the `provider/model` prefix when unset. */
+	providerFromModelPrefix: boolean;
+	/** Passes `provider/model` as the `--model` flag to `lane run`. */
+	providerPrefixedModel: boolean;
+	/** Supports passing a reasoning effort setting to the agent. */
+	supportsReasoningEffort: boolean;
+	/** Loads AI Gateway credentials and disables auto-update in its child env. */
+	gatewayChildEnv: boolean;
+	/** Adapter delivers structured telemetry via `onEvent` instead of stdout lines. */
+	streamsAdapterEvents: boolean;
+	/** Requires the native session ID to match the admitted session key. */
+	strictSessionId: boolean;
+	/** Parses provider auth/route failure diagnostics from stream errors. */
+	providerFailureDiagnostics: boolean;
+	/** Pauses the executor on provider auth/route fault and keeps the Attempt. */
+	pausesOnProviderFault: boolean;
+	/** Pre-creates its ACP conversation thread before launching a turn. */
+	precreatesAcpThread: boolean;
+	/** Uses the default model from localExecutorModels when no --model is passed. */
+	usesDefaultLocalModel: boolean;
+	/** Matches transcript session IDs against the runtime nativeId first. */
+	transcriptMatchesNativeId: boolean;
+	/** Fails the run if the ACP turn did not produce a completed result. */
+	requiresAcpResult: boolean;
+	/** Emits deduplicated step-JSON events from stdout lines. */
+	streamsStepJson: boolean;
+	/** Emits live steps via a JSONL step log file. */
+	stepLog: boolean;
+	/** Step-log entries count as stall-monitor progress. */
+	stepLogAdvancesStall: boolean;
+	/** Captures plain-text stdout as the final message rather than JSON lines. */
+	plainTextStdout: boolean;
+	/** Runs the turn remotely so the local wrapper cannot cancel it on stall. */
+	remoteTurn: boolean;
+	/** Emits the final message as a fallback step when no message step was logged. */
+	emitFinalMessageStep: boolean;
+	/** Assignment only matches local lanes when executorType is external_agent. */
+	requiresExternalAgentAssignment: boolean;
+	/** How the dispatcher probes availability for this executor. */
+	probeKind: "local" | "hosted" | "remote-workspace";
+	/** Requires an extra sandbox/headless availability check before dispatch. */
+	requiresSandboxStatusCheck: boolean;
+	/** Re-checks cached availability right before skipping/dispatching. */
+	requiresPreDispatchAvailabilityCheck: boolean;
+	/** Tracks per-provider pick load for multi-provider routing. */
+	tracksProviderLoad: boolean;
+	/** Skips local binary preflight (handled by its host probe). */
+	skipsLocalPreflight: boolean;
+	/** Runs preflight once per configured/routed model. */
+	preflightPerModel: boolean;
+	/** Concurrency is managed by the host rather than a single maxRunning cap. */
+	unboundedConcurrency: boolean;
+	/** Hosted multi-provider executor supporting tiered provider routes. */
+	hostedMultiProvider: boolean;
+	/** Supports structured per-provider model options instead of a single effort value. */
+	supportsModelOptions: boolean;
+	/** Must run in a registered repository (never repo-free). */
+	requiresRepository: boolean;
+	/** Reuses a previously allocated session that never started a turn. */
+	reusesUnstartedSession: boolean;
+	/** Starts a fresh session per Attempt unless adopting a live run. */
+	freshSessionPerAttempt: boolean;
+	/** Forces a fresh session after a safe-to-retry provider stall. */
+	freshSessionAfterProviderStall: boolean;
+	/** Requires the selected model to appear in the configured tool menu. */
+	requiresConfiguredModelMenu: boolean;
+	/** Requires the selected model to match policy.tedi. */
+	requiresPolicyWorkspaceModel: boolean;
+	/** Skips resuming the provider session when adopting a pending turn end. */
+	skipsResumeOnPendingTurnEnd: boolean;
+	/** Retries once when the provider session lock is briefly held by a stopping process. */
+	retriesBusySessionLock: boolean;
+	/** Backs off per model provider instead of marking the whole executor unavailable. */
+	perProviderBackoff: boolean;
+	/** Does not resume interrupted work in the same provider session. */
+	skipsInterruptedWorkResume: boolean;
+	/** Allocates a fresh session on immutable_session_conflict before admission. */
+	retriesImmutableSessionConflict: boolean;
+	/** Records threadHostThreadId in Attempt admission metadata. */
+	recordsHostThreadId: boolean;
+	/** Follow-ups wait for the current turn to end before starting another turn. */
+	waitsForTurnBeforeFollowUp: boolean;
+	/** Uses the dispatcher's machine workspace instructions in the brief. */
+	machineWorkspace: boolean;
+	/** Uses an isolated per-Attempt agent credential store directory. */
+	isolatedAttemptStore: boolean;
+	/** Extra commit attribution instruction appended to the brief for repo tasks. */
+	commitAttributionNote?: string;
+	/** Ignores transport-disconnect patterns in finalMessage text. */
+	ignoresTransportDisconnectText: boolean;
+	/** Non-adapter session preparation strategy for defaultDeps.thread. */
+	legacySessionKind?: "sandbox-acp" | "remote-workspace" | "precreated-acp";
+	/** Non-adapter turn launch command strategy in lane-serve.ts. */
+	legacyTurnCommand?: "sandbox-acp" | "stream-json-acp";
 }
 
 const DEFAULTS: AgentTraits = {
@@ -34,6 +132,52 @@ const DEFAULTS: AgentTraits = {
 	transcripts: false,
 	usageLimits: false,
 	claudeStream: false,
+	sandboxedWorkBridge: false,
+	stripModelVariant: false,
+	providerFromModelPrefix: false,
+	providerPrefixedModel: false,
+	supportsReasoningEffort: true,
+	gatewayChildEnv: false,
+	streamsAdapterEvents: false,
+	strictSessionId: false,
+	providerFailureDiagnostics: false,
+	pausesOnProviderFault: false,
+	precreatesAcpThread: false,
+	usesDefaultLocalModel: false,
+	transcriptMatchesNativeId: false,
+	requiresAcpResult: false,
+	streamsStepJson: false,
+	stepLog: false,
+	stepLogAdvancesStall: false,
+	plainTextStdout: false,
+	remoteTurn: false,
+	emitFinalMessageStep: false,
+	requiresExternalAgentAssignment: false,
+	probeKind: "local",
+	requiresSandboxStatusCheck: false,
+	requiresPreDispatchAvailabilityCheck: false,
+	tracksProviderLoad: false,
+	skipsLocalPreflight: false,
+	preflightPerModel: false,
+	unboundedConcurrency: false,
+	hostedMultiProvider: false,
+	supportsModelOptions: false,
+	requiresRepository: false,
+	reusesUnstartedSession: false,
+	freshSessionPerAttempt: false,
+	freshSessionAfterProviderStall: false,
+	requiresConfiguredModelMenu: false,
+	requiresPolicyWorkspaceModel: false,
+	skipsResumeOnPendingTurnEnd: false,
+	retriesBusySessionLock: false,
+	perProviderBackoff: false,
+	skipsInterruptedWorkResume: false,
+	retriesImmutableSessionConflict: false,
+	recordsHostThreadId: false,
+	waitsForTurnBeforeFollowUp: false,
+	machineWorkspace: false,
+	isolatedAttemptStore: false,
+	ignoresTransportDisconnectText: false,
 };
 
 const TRAITS: Record<string, Partial<AgentTraits>> = {
@@ -53,11 +197,88 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		usageLimits: true,
 		claudeStream: true,
 	},
-	devin: { provider: "devin", followUps: false, ownsWorkspace: true },
-	antigravity: { provider: "google", usageLimits: true },
-	cursor: { provider: "cursor", usageLimits: true },
-	opencode: { usageLimits: true },
-	tedi: { provider: "tedix", ownsWorkspace: true },
+	devin: {
+		provider: "devin",
+		followUps: false,
+		ownsWorkspace: true,
+		sandboxedWorkBridge: true,
+		stepLog: true,
+		plainTextStdout: true,
+		requiresSandboxStatusCheck: true,
+		skipsResumeOnPendingTurnEnd: true,
+		retriesBusySessionLock: true,
+		skipsInterruptedWorkResume: true,
+		retriesImmutableSessionConflict: true,
+		commitAttributionNote:
+			"Disable automatic Devin attribution and add Co-Authored-By: Devin <noreply@devin.ai> to that trailer paragraph. Return every resulting full commit SHA.",
+		ignoresTransportDisconnectText: true,
+		legacySessionKind: "sandbox-acp",
+		legacyTurnCommand: "sandbox-acp",
+	},
+	antigravity: {
+		provider: "google",
+		usageLimits: true,
+		precreatesAcpThread: true,
+		usesDefaultLocalModel: true,
+		transcriptMatchesNativeId: true,
+		requiresAcpResult: true,
+		streamsStepJson: true,
+		legacySessionKind: "precreated-acp",
+		legacyTurnCommand: "stream-json-acp",
+	},
+	cursor: {
+		provider: "cursor",
+		usageLimits: true,
+		streamsAdapterEvents: true,
+	},
+	opencode: {
+		usageLimits: true,
+		stripModelVariant: true,
+		providerFromModelPrefix: true,
+		providerPrefixedModel: true,
+		supportsReasoningEffort: false,
+		gatewayChildEnv: true,
+		streamsAdapterEvents: true,
+		strictSessionId: true,
+		providerFailureDiagnostics: true,
+		pausesOnProviderFault: true,
+		preflightPerModel: true,
+		freshSessionAfterProviderStall: true,
+		requiresConfiguredModelMenu: true,
+		retriesImmutableSessionConflict: true,
+	},
+	tedi: {
+		provider: "tedix",
+		ownsWorkspace: true,
+		stepLog: true,
+		stepLogAdvancesStall: true,
+		plainTextStdout: true,
+		remoteTurn: true,
+		emitFinalMessageStep: true,
+		requiresExternalAgentAssignment: true,
+		probeKind: "remote-workspace",
+		requiresPreDispatchAvailabilityCheck: true,
+		requiresPolicyWorkspaceModel: true,
+		retriesImmutableSessionConflict: true,
+		waitsForTurnBeforeFollowUp: true,
+		machineWorkspace: true,
+		legacySessionKind: "remote-workspace",
+	},
+	"thread-host": {
+		probeKind: "hosted",
+		tracksProviderLoad: true,
+		skipsLocalPreflight: true,
+		unboundedConcurrency: true,
+		hostedMultiProvider: true,
+		supportsModelOptions: true,
+		requiresRepository: true,
+		reusesUnstartedSession: true,
+		freshSessionPerAttempt: true,
+		perProviderBackoff: true,
+		recordsHostThreadId: true,
+		waitsForTurnBeforeFollowUp: true,
+		isolatedAttemptStore: true,
+	},
 };
 
 export function agentTraits(executor: string): AgentTraits {

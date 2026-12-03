@@ -1,4 +1,5 @@
 import type { AcpAgentRow } from "./acp-agent-adapter";
+import { antigravityCommand } from "./antigravity-config";
 
 export const acpAgents = {
 	antigravity: {
@@ -34,3 +35,12 @@ export const acpAgents = {
 		cancelGraceMs: 5000,
 	},
 } satisfies Record<string, AcpAgentRow>;
+
+export function acpAgentRow(executor: string): AcpAgentRow | undefined {
+	if (!(executor in acpAgents)) return undefined;
+	const row = acpAgents[executor as keyof typeof acpAgents];
+	if (executor === "antigravity") {
+		return { ...row, command: antigravityCommand() ?? row.command };
+	}
+	return row;
+}
