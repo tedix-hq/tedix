@@ -69,7 +69,7 @@ const USAGE_EXPOSURE: Partial<
 	codex: () =>
 		"Codex plan usage is unavailable from app-server and session records.",
 	"claude-code": () =>
-		"Claude Code plan usage is unavailable from the Agent SDK and session records.",
+		"Claude Code plan usage is unavailable from recent session records.",
 	"thread-host": () =>
 		"thread-host reports quota per provider instance through its local server.",
 	opencode: (policy) => {
@@ -188,7 +188,9 @@ export async function readExecutorBudgets(
 						executor,
 						{ ...quota, estimatedCostUsd: await cost },
 					] as const;
-				const native = await readNativePlanLimits(reader.probe, env);
+				const native = reader.probe
+					? await readNativePlanLimits(reader.probe, env)
+					: undefined;
 				if (native)
 					return [
 						executor,
@@ -198,12 +200,12 @@ export async function readExecutorBudgets(
 			let best: BudgetSnapshot = { source: "unknown", observedAt: Date.now() };
 			let credits: BudgetSnapshot["credits"];
 			const automatic =
-				reader?.probe === "app-server"
+				reader?.transcript === "sessions"
 					? recentFiles(
 							join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions"),
 							3,
 						)
-					: reader?.probe === "sdk"
+					: reader?.transcript === "projects"
 						? recentFiles(
 								join(
 									env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),

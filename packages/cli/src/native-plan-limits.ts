@@ -105,95 +105,6 @@ function usageWindow(
 	];
 }
 
-export function claudeQuota(usage: unknown, plan?: string) {
-	if (
-		!isRecord(usage) ||
-		usage.rate_limits_available !== true ||
-		!isRecord(usage.rate_limits)
-	)
-		return undefined;
-	const limits = usage.rate_limits;
-	const windows = [
-		...usageWindow(
-			"5-hour",
-			isRecord(limits.five_hour) ? limits.five_hour.utilization : undefined,
-			isRecord(limits.five_hour) ? limits.five_hour.resets_at : undefined,
-			300,
-		),
-		...usageWindow(
-			"Weekly",
-			isRecord(limits.seven_day) ? limits.seven_day.utilization : undefined,
-			isRecord(limits.seven_day) ? limits.seven_day.resets_at : undefined,
-			10080,
-		),
-	];
-	if (Array.isArray(limits.model_scoped))
-		for (const entry of limits.model_scoped)
-			if (isRecord(entry) && typeof entry.display_name === "string")
-				windows.push(
-					...usageWindow(
-						entry.display_name,
-						entry.utilization,
-						entry.resets_at,
-					),
-				);
-	const extra = limits.extra_usage;
-	if (isRecord(extra) && extra.is_enabled === true) {
-		const percent =
-			typeof extra.used_credits === "number" &&
-			typeof extra.monthly_limit === "number" &&
-			extra.monthly_limit > 0
-				? (100 * extra.used_credits) / extra.monthly_limit
-				: extra.utilization;
-		windows.push(...usageWindow("Monthly spend", percent, undefined, 43200));
-	}
-	return quotaSnapshot("sdk", Date.now(), windows, plan);
-}
-
-async function claudeLimits(executable: string, env: NodeJS.ProcessEnv) {
-	const { query } = await import("@anthropic-ai/claude-agent-sdk");
-	const abortController = new AbortController();
-	const deadline = setTimeout(() => abortController.abort(), 12_000);
-	try {
-		const q = query({
-			// Initialization and get_usage run over the local control channel without a turn.
-			// oxlint-disable-next-line require-yield
-			prompt: (async function* () {
-				await new Promise<void>((resolve) =>
-					abortController.signal.addEventListener("abort", () => resolve(), {
-						once: true,
-					}),
-				);
-			})(),
-			options: {
-				pathToClaudeCodeExecutable: executable,
-				abortController,
-				persistSession: false,
-				cwd: homedir(),
-				env: {
-					...env,
-					ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-					CLAUDE_CODE_AUTO_CONNECT_IDE: "0",
-				},
-				settings: { disableAllHooks: true },
-				settingSources: ["user"],
-				strictMcpConfig: true,
-				mcpServers: {},
-				allowedTools: [],
-			},
-		});
-		const init = await q.initializationResult();
-		const usage =
-			await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
-				skipBehaviors: true,
-			});
-		return claudeQuota(usage, init.account?.subscriptionType);
-	} finally {
-		clearTimeout(deadline);
-		abortController.abort();
-	}
-}
-
 const agyOutput = z.object({
 	status: z.literal("SUCCESS"),
 	command: z.object({
@@ -363,7 +274,6 @@ async function openCodeLimits(executable: string, env: NodeJS.ProcessEnv) {
 
 const readers = {
 	"app-server": ["codex", codexLimits],
-	sdk: ["claude", claudeLimits],
 	agy: ["agy", antigravityLimits],
 	"opencode-server": ["opencode", openCodeLimits],
 } as const;

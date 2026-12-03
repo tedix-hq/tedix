@@ -11,7 +11,7 @@ import {
 	estimateSubscriptionShare,
 	measureSubscriptionUsage,
 } from "./lane-attempt-pricing";
-import { claudeQuota, codexQuota } from "./native-plan-limits";
+import { codexQuota } from "./native-plan-limits";
 import * as laneSubprocess from "./lane-command";
 import {
 	defaultRoutingPolicy,
@@ -504,29 +504,31 @@ it("prefers an eligible thread host account and falls back when its sample is st
 	expect((await read()).codex?.readingSource).toBeUndefined();
 });
 
-it("keeps the Claude Max weekly percentage on the SDK's 0–100 scale", () => {
-	expect(
-		claudeQuota(
-			{
-				rate_limits_available: true,
-				rate_limits: {
-					five_hour: { utilization: 2 },
-					seven_day: { utilization: 48.75, resets_at: "2026-12-10T00:00:00Z" },
+it("reads Claude weekly usage from a project transcript without a usage probe", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-claude-usage-test-"));
+	dirs.push(dir);
+	const project = join(dir, "projects", "test");
+	mkdirSync(project, { recursive: true });
+	const reset = Math.floor(Date.now() / 1000) + 3600;
+	writeFileSync(
+		join(project, "session.jsonl"),
+		JSON.stringify({
+			type: "rate_limit_event",
+			timestamp: new Date().toISOString(),
+			rate_limit_info: {
+				unifiedWindows: {
+					seven_day: { utilization: 0.4875, resetsAt: reset },
 				},
 			},
-			"max",
-		),
-	).toMatchObject({
-		readingSource: "sdk",
-		plan: "max",
-		windows: [
-			{ name: "5-hour", usedPercent: 2 },
-			{
-				name: "Weekly",
-				usedPercent: 48.75,
-				resetAt: Date.parse("2026-12-10T00:00:00Z"),
-				durationMinutes: 10080,
-			},
-		],
+		}),
+	);
+	const budgets = await readExecutorBudgets(
+		defaultRoutingPolicy,
+		{ PATH: "/missing", CLAUDE_CONFIG_DIR: dir, TEDIX_CONFIG_DIR: dir },
+		["claude-code"],
+	);
+	expect(budgets["claude-code"]).toMatchObject({
+		source: "native",
+		windows: [{ name: "Weekly", usedPercent: 48.75, resetAt: reset * 1000 }],
 	});
 });

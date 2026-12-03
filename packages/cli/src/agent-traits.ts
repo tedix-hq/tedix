@@ -12,7 +12,8 @@ export interface AgentTraits {
 	/** Corresponding thread host driver and standalone read-only plan-usage protocol. */
 	planLimits?: {
 		driver: string;
-		probe: "app-server" | "sdk" | "agy" | "opencode-server";
+		probe?: "app-server" | "agy" | "opencode-server";
+		transcript?: "sessions" | "projects";
 	};
 	/** Clean stop for the local command; omit when none is confirmed. */
 	interruptSignal?: NodeJS.Signals;
@@ -189,7 +190,11 @@ const DEFAULTS: AgentTraits = {
 
 const TRAITS: Record<string, Partial<AgentTraits>> = {
 	codex: {
-		planLimits: { driver: "codex", probe: "app-server" },
+		planLimits: {
+			driver: "codex",
+			probe: "app-server",
+			transcript: "sessions",
+		},
 		provider: "openai",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 2,
@@ -199,7 +204,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		usageLimits: true,
 	},
 	"claude-code": {
-		planLimits: { driver: "claudeAgent", probe: "sdk" },
+		planLimits: { driver: "claudeAgent", transcript: "projects" },
 		provider: "anthropic",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 1,
