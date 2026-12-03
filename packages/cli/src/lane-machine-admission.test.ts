@@ -3,6 +3,7 @@ import { fork, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -35,25 +36,30 @@ function fixture(maxRuns = 2) {
 	return { directory, options, guard: machineAdmission(options) };
 }
 
-it.each(["directory", "symlink"])(
+it.each(["directory", "symlink", "dangling symlink"])(
 	"isolates tests from a live store configured as a %s",
 	(kind) => {
 		const { directory } = fixture();
 		const home = join(directory, "home");
 		const live = join(home, ".tedix", "machine-admission");
 		const destination =
-			kind === "symlink" ? join(directory, "live-target") : live;
+			kind === "directory" ? live : join(directory, "live-target");
 		const lock = join(destination, "lock");
 		const state = join(destination, "state.json");
 		const alias = join(directory, "alias");
-		mkdirSync(lock, { recursive: true });
-		writeFileSync(state, "live state");
-		writeFileSync(join(lock, "live-claim.json"), "live claim");
-		if (kind === "symlink") {
+		if (kind !== "dangling symlink") {
+			mkdirSync(lock, { recursive: true });
+			writeFileSync(state, "live state");
+			writeFileSync(join(lock, "live-claim.json"), "live claim");
+		}
+		if (kind !== "directory") {
 			mkdirSync(join(home, ".tedix"), { recursive: true });
-			symlinkSync(destination, live, "junction");
+			symlinkSync("../../live-target", live, "dir");
 		}
 		symlinkSync(live, alias, "junction");
+		const fixtureStore = join(directory, "linked-fixture");
+		mkdirSync(fixtureStore);
+		symlinkSync(lock, join(fixtureStore, "lock"), "junction");
 
 		const child = spawnSync(
 			process.execPath,
@@ -66,6 +72,7 @@ it.each(["directory", "symlink"])(
 		assert.equal(machineAdmission({ memory }).status().cap, 2);
 		assert.throws(() => machineAdmission({ directory: ${JSON.stringify(live)} }), /cannot use the live store/);
 		assert.throws(() => machineAdmission({ directory: ${JSON.stringify(join(alias, "new"))} }), /cannot use the live store/);
+		assert.throws(() => machineAdmission({ directory: ${JSON.stringify(fixtureStore)} }), /cannot use the live store/);
 		process.env.TEDIX_TEST_MACHINE_ADMISSION_DIR = ${JSON.stringify(destination)};
 		assert.throws(() => machineAdmission(), /cannot use the live store/);
 		delete process.env.TEDIX_TEST_MACHINE_ADMISSION_DIR;
@@ -87,8 +94,12 @@ it.each(["directory", "symlink"])(
 		expect(child.error).toBeUndefined();
 		expect(child.stderr).toBe("");
 		expect(child.status).toBe(0);
-		expect(readFileSync(state, "utf8")).toBe("live state");
-		expect(readdirSync(lock)).toEqual(["live-claim.json"]);
+		if (kind === "dangling symlink") {
+			expect(existsSync(destination)).toBe(false);
+		} else {
+			expect(readFileSync(state, "utf8")).toBe("live state");
+			expect(readdirSync(lock)).toEqual(["live-claim.json"]);
+		}
 	},
 );
 

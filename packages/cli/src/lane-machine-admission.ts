@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	readdirSync,
+	readlinkSync,
 	realpathSync,
 	renameSync,
 	writeFileSync,
@@ -113,13 +114,55 @@ function names(path: string, directoriesOnly = false) {
 	}
 }
 
-function canonicalPath(path: string): string {
+function canonicalPath(path: string, links = 0): string {
 	try {
-		return realpathSync(path);
+		return realpathSync.native(path);
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-		return join(canonicalPath(dirname(path)), basename(path));
+		if (dirname(path) === path) throw error;
 	}
+
+	const parent = canonicalPath(dirname(path), links);
+	const entry = join(parent, basename(path));
+	let link: string;
+	try {
+		link = readlinkSync(entry);
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "EINVAL" || code === "ENOENT") return entry;
+		throw error;
+	}
+	// realpath reports ENOENT for a dangling link as well as a missing entry.
+	// Resolve the link itself so the check also covers paths created later.
+	if (links >= 40) throw new Error("Too many machine admission symlinks");
+	return canonicalPath(
+		isAbsolute(link) ? link : `${parent}${sep}${link}`,
+		links + 1,
+	);
+}
+
+function isolatedTestPath(liveDirectory: string) {
+	const stores = [
+		...new Set([
+			liveDirectory,
+			join(userInfo().homedir, ".tedix", "machine-admission"),
+		]),
+	].map((path) => canonicalPath(path));
+	return (path: string) => {
+		const target = canonicalPath(
+			isAbsolute(path) ? path : `${process.cwd()}${sep}${path}`,
+		);
+		for (const store of stores) {
+			const distance = relative(store, target);
+			if (
+				distance !== ".." &&
+				!distance.startsWith(`..${sep}`) &&
+				!isAbsolute(distance)
+			)
+				throw new Error("Machine admission tests cannot use the live store");
+		}
+		return target;
+	};
 }
 
 /** One store per OS account outside tests, independent of workspace, repo and TEDIX_CONFIG_DIR. */
@@ -139,41 +182,45 @@ export function machineAdmission(
 		testDirectory !== undefined ||
 		process.env.NODE_ENV === "test" ||
 		/[._](?:test|spec)\.[cm]?[jt]sx?$/.test(process.argv[1] ?? "");
-	const directory =
+	const requestedDirectory =
 		options.directory ?? (testing ? testDirectory : liveDirectory);
-	if (!directory)
+	if (!requestedDirectory)
 		throw new Error("Machine admission tests require an isolated store");
-	if (testing) {
-		const target = canonicalPath(resolve(directory));
-		const accountRoot = join(userInfo().homedir, ".tedix");
-		for (const root of new Set([home, accountRoot])) {
-			const path = relative(
-				canonicalPath(join(root, "machine-admission")),
-				target,
-			);
-			if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path))
-				throw new Error("Machine admission tests cannot use the live store");
-		}
-	}
+	const checkPath = testing
+		? isolatedTestPath(liveDirectory)
+		: (path: string) => path;
+	const directory = checkPath(requestedDirectory);
 	const configRoot =
 		options.configRoot ??
 		process.env.TEDIX_CONFIG_DIR ??
 		(testing ? join(directory, "config") : home);
 	const memory = options.memory ?? readMachineMemory;
-	mkdirSync(directory, { recursive: true, mode: 0o700 });
+	const lockPath = join(directory, "lock");
+	const settingsPath = join(directory, "settings.json");
 	const statePath = join(directory, "state.json");
+	const tempStatePath = `${statePath}.tmp`;
+	const checkStore = () => {
+		if (!testing) return;
+		const lockDirectory = checkPath(lockPath);
+		checkPath(settingsPath);
+		checkPath(statePath);
+		checkPath(tempStatePath);
+		for (const claim of names(lockDirectory)) {
+			if (claim.endsWith(".json")) checkPath(join(lockDirectory, claim));
+		}
+	};
+	checkStore();
+	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	const lock = <T>(operation: () => T) =>
-		withFileLockSync(join(directory, "lock"), operation, "machine admission");
+		withFileLockSync(lockPath, operation, "machine admission");
 	/** Reservations this process released but could not yet remove from the store. */
 	const letGo = new Set<string>();
 	const save = (state: z.infer<typeof State>) => {
-		writeFileSync(`${statePath}.tmp`, JSON.stringify(state), { mode: 0o600 });
-		renameSync(`${statePath}.tmp`, statePath);
+		writeFileSync(tempStatePath, JSON.stringify(state), { mode: 0o600 });
+		renameSync(tempStatePath, statePath);
 	};
 	const inspect = (reservedReceipt?: string) => {
-		const settings = Settings.parse(
-			readJson(join(directory, "settings.json"), {}),
-		);
+		const settings = Settings.parse(readJson(settingsPath, {}));
 		const state = State.parse(
 			readJson(statePath, { roots: [], reservations: {} }),
 		);
@@ -185,9 +232,9 @@ export function machineAdmission(
 		if (rootChanged || Date.now() - state.scannedAt >= 30_000) {
 			for (const root of state.roots) {
 				const dispatchers = join(root, "dispatchers");
-				for (const lane of names(dispatchers, true)) {
+				for (const lane of names(checkPath(dispatchers), true)) {
 					const folder = join(dispatchers, lane);
-					for (const name of names(folder)) {
+					for (const name of names(checkPath(folder))) {
 						if (/^[\da-f-]{36}-\d+\.json$/i.test(name))
 							candidates.add(join(folder, name));
 					}
@@ -204,7 +251,7 @@ export function machineAdmission(
 		for (const path of reservations.keys()) candidates.add(path);
 		const active = new Set<string>();
 		for (const path of candidates) {
-			const row = readJson(path, null) as {
+			const row = readJson(checkPath(path), null) as {
 				phase?: string;
 				attemptId?: string;
 				pid?: number;
@@ -267,6 +314,7 @@ export function machineAdmission(
 	});
 	return {
 		status(reservedReceipt?: string): MachineAdmissionStatus {
+			checkStore();
 			try {
 				return lock(() => {
 					const result = inspect(reservedReceipt);
@@ -283,6 +331,8 @@ export function machineAdmission(
 		):
 			| { status: MachineAdmissionStatus; token: string; release: () => void }
 			| { status: MachineAdmissionStatus; token?: never; release?: never } {
+			checkStore();
+			checkPath(receipt);
 			try {
 				return lock(() => {
 					receipt = resolve(receipt);
@@ -319,6 +369,7 @@ export function machineAdmission(
 						release: () => {
 							letGo.add(token);
 							const remove = (tries: number) => {
+								checkStore();
 								try {
 									lock(() => {
 										const current = State.parse(
