@@ -30,11 +30,10 @@ describe("connection tool summary", () => {
 
 			expect(html).toContain("What Tedix can do with it");
 			expect(html).toContain("Read:");
-			expect(html).toContain("Automatic.");
+			expect(html).toContain("Requires account access.");
 			expect(html).toContain("Create and edit:");
-			expect(html).toContain("Automatic, logged.");
-			expect(html).toContain("Protected effects:");
-			expect(html).toContain("Asks a person first.");
+			expect(html).toContain("Approval required:");
+			expect(html).toContain("even for read requests they can handle.");
 			expect(html).toContain(
 				`Tedix keeps your ${providerName} key; your tedis and AI tools never see it. Anything risky waits for a person to approve. Every action is logged.`,
 			);

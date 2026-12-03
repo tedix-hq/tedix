@@ -31,6 +31,14 @@ import {
 	DropdownMenuLabel,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
 import { Link } from "@/components/kumo/link";
 import { Collection, PageSection } from "@/components/kumo/page";
 import {
@@ -714,8 +722,128 @@ function AccountDetails({
 					/>
 				))}
 			</ul>
+			<AccountAppSelection accounts={accounts} props={props} />
+			<ConnectionToolSummary
+				providerName={name}
+				capabilities={accounts.flatMap((row) => row.toolCapabilities ?? [])}
+			/>
 			<MoreDetails group={group} props={props} />
 		</div>
+	);
+}
+
+function AccountAppSelection({
+	accounts,
+	props,
+}: {
+	accounts: ConnectionInventoryRow[];
+	props: AccountListProps;
+}) {
+	const [selection, setSelection] = useState<{
+		row: ConnectionInventoryRow;
+		app: Reference;
+	} | null>(null);
+	if (!props.canBind) return null;
+	const eligibleAccounts = accounts.filter(
+		(row) => row.connectionInstanceId && row.bindingTargets?.length,
+	);
+	const apps = new Map(
+		eligibleAccounts
+			.flatMap((row) => row.bindingTargets ?? [])
+			.map((app) => [app.appId, app] as const),
+	);
+	if (!apps.size) return null;
+	const referencesComplete = accounts.every((row) => row.referencesComplete);
+	return (
+		<section
+			className="grid gap-2 py-2"
+			aria-label="Which account each app uses"
+		>
+			<Text weight="medium">Which account each app uses</Text>
+			<Text role="body" tone="secondary">
+				Choose the account an app should use. To change who can use the account,
+				open Details.
+			</Text>
+			{[...apps.values()].map((app) => {
+				const name = appNames([app])[0];
+				const current = accounts.find((row) =>
+					row.references.some((reference) => reference.appId === app.appId),
+				);
+				return (
+					<div
+						key={app.appId}
+						data-app-account={app.appSlug}
+						className="grid gap-1"
+					>
+						<Text role="body">
+							{current
+								? `${name} uses ${accountLabel(current)}`
+								: referencesComplete
+									? `${name} uses no account yet`
+									: `Couldn't check which account ${name} uses`}
+						</Text>
+						<div className="flex flex-wrap gap-2">
+							{eligibleAccounts
+								.filter(
+									(row) =>
+										row !== current &&
+										row.bindingTargets?.some(
+											(target) => target.appId === app.appId,
+										),
+								)
+								.map((row) => (
+									<Button
+										key={row.connectionInstanceId}
+										size="sm"
+										variant="outline"
+										multiline
+										className="max-w-full whitespace-normal [overflow-wrap:anywhere]"
+										disabled={props.isBinding || row.accountState !== "present"}
+										onClick={() => setSelection({ row, app })}
+									>
+										Use {accountLabel(row)} for {name}
+									</Button>
+								))}
+						</div>
+					</div>
+				);
+			})}
+			<Dialog
+				open={selection !== null}
+				onOpenChange={(open) => {
+					if (!open) setSelection(null);
+				}}
+			>
+				{selection && (
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>
+								Change the account for {appNames([selection.app])[0]}?
+							</DialogTitle>
+							<DialogDescription>
+								{appNames([selection.app])[0]} will use{" "}
+								{accountLabel(selection.row)}. This changes the account for
+								future calls to that app.
+							</DialogDescription>
+						</DialogHeader>
+						<DialogFooter>
+							<Button variant="outline" onClick={() => setSelection(null)}>
+								Cancel
+							</Button>
+							<Button
+								disabled={props.isBinding}
+								onClick={() => {
+									props.onBind(selection.row, selection.app);
+									setSelection(null);
+								}}
+							>
+								Use this account
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				)}
+			</Dialog>
+		</section>
 	);
 }
 
@@ -819,19 +947,6 @@ function MoreDetails({
 	const names = appNames(accounts.flatMap((row) => row.references));
 	const allowed = props.canManage(single);
 	const checked = formatChecked(props.checkedAt);
-	const bindable = props.canBind
-		? accounts.filter(
-				(row) => row.connectionInstanceId && row.bindingTargets?.length,
-			)
-		: [];
-	// Each app that can pin an account, once, whichever account offers it.
-	const bindingApps = [
-		...new Map(
-			bindable
-				.flatMap((row) => row.bindingTargets ?? [])
-				.map((target) => [target.appId, target] as const),
-		).values(),
-	];
 	const renamable = accounts.filter((row) => row.connectionInstanceId);
 	const accessChecked = accounts.filter((row) => row.accessCheck);
 	const renderConsumerGrants = props.renderConsumerGrants;
@@ -869,10 +984,6 @@ function MoreDetails({
 			</div>
 			<CollapsibleDefaultContent>
 				<div className="grid gap-4 pt-2">
-					<ConnectionToolSummary
-						providerName={name}
-						capabilities={accounts.flatMap((row) => row.toolCapabilities ?? [])}
-					/>
 					<dl className="m-0 grid gap-3">
 						{renderConsumerGrants
 							? accounts.map((row) => {
@@ -1007,58 +1118,6 @@ function MoreDetails({
 														Use default
 													</Button>
 												)}
-											</div>
-										);
-									})}
-								</div>
-							</DetailRow>
-						)}
-						{bindingApps.length > 0 && (
-							<DetailRow term="Which account each app uses">
-								<div className="grid gap-3">
-									{bindingApps.map((app) => {
-										const current = accounts.find((row) =>
-											row.references.some((bound) => bound.appId === app.appId),
-										);
-										const appName = appNames([app])[0];
-										return (
-											<div
-												key={app.appId}
-												data-app-account={app.appSlug}
-												className="grid gap-1.5"
-											>
-												<span>
-													{appName} uses{" "}
-													<span className="font-medium">
-														{current ? accountLabel(current) : "no account yet"}
-													</span>
-												</span>
-												<div className="flex flex-wrap gap-2">
-													{bindable
-														.filter(
-															(row) =>
-																row !== current &&
-																row.bindingTargets?.some(
-																	(target) => target.appId === app.appId,
-																),
-														)
-														.map((row) => (
-															<Button
-																key={row.connectionInstanceId}
-																size="sm"
-																variant="outline"
-																className="max-w-full whitespace-normal [overflow-wrap:anywhere]"
-																multiline
-																disabled={
-																	props.isBinding ||
-																	row.accountState !== "present"
-																}
-																onClick={() => props.onBind(row, app)}
-															>
-																Use {accountLabel(row)} for {appName}
-															</Button>
-														))}
-												</div>
 											</div>
 										);
 									})}

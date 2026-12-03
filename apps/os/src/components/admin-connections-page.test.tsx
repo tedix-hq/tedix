@@ -207,12 +207,14 @@ describe("Account-first personal integration", () => {
 			const review = document.querySelector('[role="dialog"]');
 			expect(review?.textContent).toContain("Connect Outlook Calendar");
 			expect(review?.textContent).toContain("What Tedix can do with it");
-			expect(review?.textContent).toContain("Read: Read events. Automatic.");
 			expect(review?.textContent).toContain(
-				"Create and edit: Create events. Automatic, logged.",
+				"Read: Read events. Requires account access.",
 			);
 			expect(review?.textContent).toContain(
-				"Protected effects: Send invitations. Asks a person first.",
+				"Create and edit: Create events. Requires account access.",
+			);
+			expect(review?.textContent).toContain(
+				"Approval required: Send invitations. Tedix asks before running these tools, even for read requests they can handle.",
 			);
 			expect(review?.textContent).not.toContain("calendar.write");
 			const details = [...(review?.querySelectorAll("button") ?? [])].find(

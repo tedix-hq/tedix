@@ -313,7 +313,6 @@ describe("account list rows", () => {
 		expect(host.textContent).toContain("Used by Microsoft graph calendar");
 		expect(button("Add account")).toBeDefined();
 		for (const hidden of [
-			"What Tedix can do with it",
 			"Last checked",
 			"Tedix keeps your",
 			"Access",
@@ -322,16 +321,18 @@ describe("account list rows", () => {
 			"microsoft-graph-calendar-f9ab445d",
 		])
 			expect(host.textContent).not.toContain(hidden);
-		await details();
 		expect(host.textContent).toContain("What Tedix can do with it");
-		expect(host.textContent).toContain("Read: Read events. Automatic.");
 		expect(host.textContent).toContain(
-			"Create and edit: Create events. Automatic, logged.",
+			"Read: Read events. Requires account access.",
 		);
 		expect(host.textContent).toContain(
-			"Protected effects: Send invitations. Asks a person first.",
+			"Create and edit: Create events. Requires account access.",
+		);
+		expect(host.textContent).toContain(
+			"Approval required: Send invitations. Tedix asks before running these tools, even for read requests they can handle.",
 		);
 		expect(host.textContent).not.toContain("Tedix keeps your");
+		await details();
 		expect(host.textContent).toContain(
 			"You can sign in with more than one account",
 		);
@@ -543,13 +544,14 @@ describe("account list rows", () => {
 		const row = { ...named, bindingTargets: [target] };
 		const props = await render([row]);
 		await expand();
-		await details();
 		expect(
 			host.querySelector('[data-app-account="second-calendar"]')?.textContent,
 		).toContain("Second calendar uses no account yet");
 		await act(async () =>
 			button("Use Work account for Second calendar")!.click(),
 		);
+		expect(props.onBind).not.toHaveBeenCalled();
+		await act(async () => button("Use this account", document.body)!.click());
 		expect(props.onBind).toHaveBeenCalledWith(row, target);
 	});
 
@@ -615,7 +617,6 @@ describe("account list rows", () => {
 		expect(other).toContain("sam@example.com");
 		expect(other).toContain("Account · Used by Google Gmail Tedix");
 		expect(other).toContain("Connected · Limited access");
-		await details();
 		expect(
 			host.querySelector('[data-app-account="google-gmail"]')?.textContent,
 		).toContain("Google Gmail uses owner@example.com");
@@ -626,7 +627,13 @@ describe("account list rows", () => {
 		await act(async () =>
 			button("Use sam@example.com for Google Gmail")!.click(),
 		);
-		expect(props.onBind).toHaveBeenCalledWith(second, gmailApp);
+		const dialog = document.querySelector('[role="dialog"]')!;
+		expect(dialog.textContent).toContain(
+			"Google Gmail will use sam@example.com",
+		);
+		expect(props.onBind).not.toHaveBeenCalled();
+		await act(async () => button("Use this account", dialog)!.click());
+		expect(props.onBind).toHaveBeenCalledExactlyOnceWith(second, gmailApp);
 	});
 
 	it("lets an org admin turn an account's access check off and back to default", async () => {

@@ -8,16 +8,17 @@ type CapabilityGroup = {
 };
 
 const groups: CapabilityGroup[] = [
-	{ key: "read", label: "Read", suffix: "Automatic." },
+	{ key: "read", label: "Read", suffix: "Requires account access." },
 	{
 		key: "write",
 		label: "Create and edit",
-		suffix: "Automatic, logged.",
+		suffix: "Requires account access.",
 	},
 	{
 		key: "protected",
-		label: "Protected effects",
-		suffix: "Asks a person first.",
+		label: "Approval required",
+		suffix:
+			"Tedix asks before running these tools, even for read requests they can handle.",
 	},
 ];
 
