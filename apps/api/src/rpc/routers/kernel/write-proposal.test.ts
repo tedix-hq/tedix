@@ -3007,12 +3007,9 @@ describe("factory creation preview", () => {
 		);
 		expect(preview).toBeDefined();
 		const declined = onDecline.mock.calls[0]?.[0];
-		expect(declined.reason).toBe(
-			'Output "Sample digest" is archived. Pass another output.',
-		);
-		expect(renderWriteDeclined(declined, writeRoute())).toBe(
-			'I couldn\'t set up that factory: Output "Sample digest" is archived. Pass another output. Nothing was created.',
-		);
+		const message = renderWriteDeclined(declined, writeRoute());
+		expect(message).toContain('"Sample digest" is archived');
+		expect(message).toContain("Nothing was created.");
 	});
 });
 

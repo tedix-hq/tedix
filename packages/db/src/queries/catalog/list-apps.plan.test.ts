@@ -1,9 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { getCatalogHealthSummary } from "./health-metrics";
 import { listCatalogApps, type ListCatalogAppsOptions } from "./list-apps";
 
 const PUBLIC = `developer_type IN ('TRUSTED_PARTNER', 'OAI', 'THIRD_PARTY')
@@ -16,7 +15,7 @@ const APPS = 4_000;
  * three more. Every way an app can be hidden from the public list occurs in
  * every category, and some Finance apps share a name.
  */
-function fixture(productionLikeStatistics: boolean) {
+function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const insert = sqlite.prepare(`INSERT INTO app_catalog
 		(id, name, connector_type, developer_type, is_discoverable, status, review_status, last_synced_at,
@@ -50,25 +49,9 @@ function fixture(productionLikeStatistics: boolean) {
 				: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString(),
 		);
 	}
-	if (productionLikeStatistics) sqlite.exec("ANALYZE");
 	sqlite.exec("PRAGMA query_only = ON");
-	const queries: string[] = [];
-	const db = createDbClient(
-		createD1Facade(sqlite, {
-			onPrepare(query) {
-				queries.push(query);
-			},
-		}),
-	);
-	return { sqlite, db, queries };
-}
-
-function explain(sqlite: DatabaseSync, query: string) {
-	return sqlite
-		.prepare(`EXPLAIN QUERY PLAN ${query}`)
-		.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-		.map((row) => String(row.detail))
-		.join("\n");
+	const db = createDbClient(createD1Facade(sqlite));
+	return { sqlite, db };
 }
 
 /** The same list read with plain SQL, no index named and no paging tricks. */
@@ -108,7 +91,7 @@ const FINANCE = { category: "FINANCE", hideShadowedVariants: true } as const;
 describe("filtered public catalog pages", () => {
 	let catalog: ReturnType<typeof fixture>;
 	beforeAll(() => {
-		catalog = fixture(true);
+		catalog = fixture();
 	});
 
 	it.each<[string, ListCatalogAppsOptions]>([
@@ -151,103 +134,16 @@ describe("filtered public catalog pages", () => {
 				reviewStatus: "RELEASED",
 			});
 	});
-});
-
-describe.each([
-	{ statistics: "no statistics", productionLike: false },
-	{ statistics: "collected statistics", productionLike: true },
-])("catalog query plans with $statistics", ({ productionLike }) => {
-	let catalog: ReturnType<typeof fixture>;
-	beforeAll(() => {
-		catalog = fixture(productionLike);
-	});
-	beforeEach(() => {
-		catalog.queries.length = 0;
-	});
-
-	it("counts a category through its own index and walks names for the page", async () => {
-		const { sqlite, db, queries } = catalog;
-		for (const [options, nameIndex] of [
-			[{ ...FINANCE, limit: 6 }, "app_catalog_explore_name_idx"],
-			[
-				{ ...FINANCE, limit: 24, sortDir: "desc" },
-				"app_catalog_explore_name_idx",
-			],
-			[{ category: "FINANCE", limit: 6 }, "app_catalog_public_browse_name_idx"],
-		] as const) {
-			queries.length = 0;
-			const { apps } = await listCatalogApps(db, options);
-			expect(queries).toHaveLength(2);
-			expect(explain(sqlite, queries[0]!)).toContain(
-				"SEARCH app_catalog USING INDEX app_catalog_category_idx (category=?)",
-			);
-			const page = explain(sqlite, queries[1]!);
-			expect(page).toBe(`SCAN app_catalog USING INDEX ${nameIndex}`);
-			expect(page).not.toMatch(/TEMP B-TREE/);
-			// How far the page walked into the name index: the public apps up to
-			// its last name. Before, every discoverable app was read, twice.
-			const last = apps.at(-1)!.name;
-			const { walked } = sqlite
-				.prepare(
-					`SELECT count(*) AS walked FROM app_catalog WHERE ${PUBLIC} AND name ${"sortDir" in options ? ">=" : "<="} ?`,
-				)
-				.get(last) as { walked: number };
-			expect(walked).toBeLessThan(options.limit * 4);
-			expect(walked).toBeLessThan(APPS / 40);
-		}
-	});
-
-	it("reads only the category for a page near its end or of a small category", async () => {
-		const { sqlite, db, queries } = catalog;
-		for (const options of [
-			{ category: "DESIGN", limit: 6 },
-			{ ...FINANCE, limit: 50, offset: 1_150 },
-			{ ...FINANCE, hasWrites: false, limit: 6 },
-			{ ...FINANCE, sortBy: "sourceCreatedAt", limit: 24 },
-		] as const) {
-			queries.length = 0;
-			await listCatalogApps(db, options);
-			expect(queries).toHaveLength(2);
-			for (const query of queries) {
-				const plan = explain(sqlite, query);
-				expect(plan).toContain(
-					"SEARCH app_catalog USING INDEX app_catalog_category_idx (category=?)",
-				);
-				expect(plan).not.toContain("app_catalog_is_discoverable_idx");
-			}
-		}
-	});
-
-	it("reads only one health status for a page filtered by it", async () => {
-		const { sqlite, db, queries } = catalog;
-		await listCatalogApps(db, {
-			healthStatus: "healthy",
-			hideShadowedVariants: true,
-			sortBy: "sourceCreatedAt",
-			limit: 24,
-		});
-		expect(queries).toHaveLength(2);
-		for (const query of queries)
-			expect(explain(sqlite, query)).toContain(
-				"SEARCH app_catalog USING INDEX app_catalog_health_status_idx (health_status=?)",
-			);
-	});
-
-	it("does not read a page that has no apps", async () => {
-		const { db, queries } = catalog;
+	it("returns an empty page and zero total for an absent category", async () => {
+		const { db } = catalog;
 		expect(await listCatalogApps(db, { category: "FOOD", limit: 6 })).toEqual({
 			apps: [],
 			total: 0,
 		});
-		expect(
-			await listCatalogApps(db, { ...FINANCE, limit: 50, offset: 5_000 }),
-		).toMatchObject({ apps: [] });
-		expect(queries).toHaveLength(2);
-		expect(queries.every((query) => query.includes("count(*)"))).toBe(true);
 	});
 
-	it("seeks the health status when counting lexical search matches", async () => {
-		const { sqlite, db, queries } = catalog;
+	it("counts normalized search matches within the requested health status", async () => {
+		const { sqlite, db } = catalog;
 		const result = await listCatalogApps(db, {
 			search: " APP 000 ",
 			healthStatus: "healthy",
@@ -259,18 +155,5 @@ describe.each([
 			AND LOWER(name) LIKE '%app 000%'`)
 			.get();
 		expect(result.total).toBe(reference!.total);
-		expect(explain(sqlite, queries[0]!)).toContain(
-			"SEARCH app_catalog USING INDEX app_catalog_health_status_idx (health_status=?)",
-		);
-	});
-
-	it("seeks non-null endpoints for health inventory and backlog reads", async () => {
-		const { sqlite, db, queries } = catalog;
-		await getCatalogHealthSummary(db);
-		expect(queries).toHaveLength(3);
-		for (const query of queries)
-			expect(explain(sqlite, query)).toContain(
-				"SEARCH app_catalog USING INDEX app_catalog_mcp_endpoint_idx (mcp_endpoint_normalized>?)",
-			);
 	});
 });

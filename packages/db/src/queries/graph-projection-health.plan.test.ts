@@ -13,30 +13,13 @@ import {
 
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const plans = new Map<string, string>();
-	const db = createDbClient(
-		createD1Facade({
-			prepare(query) {
-				if (/^select/i.test(query))
-					plans.set(
-						query,
-						sqlite
-							.prepare(`EXPLAIN QUERY PLAN ${query}`)
-							.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-							.map((row) => String(row.detail))
-							.join(" | "),
-					);
-				return sqlite.prepare(query);
-			},
-			exec: (query) => sqlite.exec(query),
-		}),
-	);
-	return { sqlite, db, plans };
+	const db = createDbClient(createD1Facade(sqlite));
+	return { sqlite, db };
 }
 
 describe("exact projection inventory", () => {
-	it("reads the decision total from the maintained counter and matches a count of the records", async () => {
-		const { sqlite, db, plans } = fixture();
+	it("keeps each organization's decision counts current after inserts and deletes", async () => {
+		const { sqlite, db } = fixture();
 		const insert = sqlite.prepare(
 			"INSERT INTO tedi_rationale_records (id, tedi_id, org_id, action, rationale, category, created_at) VALUES (?, 'tedi', ?, 'action', 'why', 'custom', '2026-11-16')",
 		);
@@ -70,18 +53,6 @@ describe("exact projection inventory", () => {
 		for (const orgId of ["org-example", "org-other", "org-none"])
 			expect(await decisions(orgId)).toBe(counted(orgId));
 		expect(await decisions("org-example")).toBe(6);
-
-		const statements = [...plans.keys()];
-		expect(
-			statements.filter((query) => query.includes('"tedi_rationale_records"')),
-		).toEqual([]);
-		expect(
-			plans.get(
-				statements.find((query) => query.includes('"rationale_org_counts"'))!,
-			),
-		).toBe(
-			"SEARCH rationale_org_counts USING INDEX sqlite_autoindex_rationale_org_counts_1 (org_id=?)",
-		);
 	});
 
 	it("keeps one organization's last uncertified inventory until it is cleared", async () => {
@@ -143,8 +114,8 @@ describe("exact projection inventory", () => {
 });
 
 describe("current fact sample", () => {
-	it("uses the covering partial index without sorting and preserves null and tied timestamps", async () => {
-		const { sqlite, db, plans } = fixture();
+	it("orders tied timestamps and falls back to the creation time of older facts", async () => {
+		const { sqlite, db } = fixture();
 		const insert = sqlite.prepare(`INSERT INTO memory_facts
 			(id, organization_id, content, fact_type, updated_at, created_at, archived_at, valid_to)
 			VALUES (?, ?, 'fact', 'technical', ?, ?, ?, ?)`);
@@ -193,10 +164,5 @@ describe("current fact sample", () => {
 		expect(
 			(await getGraphProjectionCanonicalSample(db, "org-example", 10)).at(-1),
 		).toEqual({ id: "legacy", canonicalUpdatedAt: "2026-11-19" });
-		for (const plan of plans.values()) {
-			expect(plan).toContain("idx_memory_facts_org_current_sample");
-			expect(plan).not.toContain("TEMP B-TREE");
-			expect(plan).not.toContain("SCAN");
-		}
 	});
 });

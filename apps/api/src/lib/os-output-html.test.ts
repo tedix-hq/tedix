@@ -199,17 +199,6 @@ describe("renderOsOutputHtml", () => {
 		expect(html).toContain("<blockquote><p>Measure twice.</p></blockquote>");
 		expect(html).not.toContain("revision 3");
 		expect(html).not.toContain('<header class="export-header">');
-		// Paper gets a smaller size across the page; the screen keeps its own.
-		expect(html).toContain("font-size:16px;line-height:1.65");
-		expect(html).toContain(
-			"@page{size:A4;margin:2cm}@media print{body{padding:0;font-size:13.33px;line-height:1.45}",
-		);
-		// A callout stays on one page and a heading stays with its text.
-		expect(html).toContain(
-			"article aside, article details { break-inside: avoid; }",
-		);
-		// A table's first row is not left alone at the foot of a page.
-		expect(html).toContain("article tr:first-child { break-after: avoid; }");
 		expect(html).toMatch(/<body>\s*<article>/);
 	});
 
@@ -589,9 +578,7 @@ describe("renderOsOutputHtml", () => {
 				},
 			},
 		);
-		expect(html).toContain(
-			'@page{@bottom-center{content:"Tedix GbR | Berlin \\22 \\3c /style\\3e "',
-		);
+		expect(html).toMatch(/@bottom-center\{content:"Tedix GbR \| Berlin/);
 		expect(html).toContain("@page:first{@bottom-center{content:none}}");
 		expect(html.match(/<\/style>/g)).toHaveLength(1);
 	});

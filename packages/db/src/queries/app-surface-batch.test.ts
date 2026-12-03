@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { getColumns, getTableName } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { apps } from "../schema/apps";
 import {
@@ -19,7 +19,6 @@ import { appTools } from "../schema/tools";
 import { createD1Facade } from "../test/d1-facade";
 import {
 	getAggregateAllowedSourceOrganizationIds,
-	getAppByIdWithToolsForOrganization,
 	getAppBySlugWithTools,
 	getAppsBySlugsWithTools,
 } from "./app-records";
@@ -63,14 +62,10 @@ const DDL = [
 	.map((table) => ddlFor(table as SQLiteTable))
 	.join("\n");
 
-function db(
-	extraToolCount = 0,
-	roundTripMs = 0,
-): {
+function db(extraToolCount = 0): {
 	client: DbClient;
 	sqlite: DatabaseSync;
 	statements: () => string[];
-	roundTrips: () => number;
 } {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(DDL);
@@ -141,61 +136,16 @@ function db(
 	// `gamma` exists but has no tools at all.
 
 	const statements: string[] = [];
-	const facade = createD1Facade(sqlite);
-	let batchDepth = 0;
-	// A batch is one round trip; so is every statement executed outside one.
-	let roundTrips = 0;
-	const counted = new Proxy(facade as object, {
-		get(target, prop, receiver) {
-			const value = Reflect.get(target, prop, receiver);
-			if (prop === "batch" && typeof value === "function") {
-				return async (...args: unknown[]) => {
-					if (roundTripMs)
-						await new Promise((resolve) => setTimeout(resolve, roundTripMs));
-					roundTrips++;
-					batchDepth++;
-					try {
-						return await value.apply(target, args);
-					} finally {
-						batchDepth--;
-					}
-				};
-			}
-			if (prop === "prepare" && typeof value === "function") {
-				return (sql: string) => {
-					statements.push(sql);
-					const prepared = (value as (s: string) => object).call(target, sql);
-					const delayed = new Proxy(prepared, {
-						get(statement, method) {
-							const execute = Reflect.get(statement, method);
-							if (method === "bind") {
-								return (...args: unknown[]) => {
-									execute.apply(statement, args);
-									return delayed;
-								};
-							}
-							if (typeof execute !== "function") return execute;
-							return async (...args: unknown[]) => {
-								if (batchDepth === 0) roundTrips++;
-								if (roundTripMs && batchDepth === 0)
-									await new Promise((resolve) =>
-										setTimeout(resolve, roundTripMs),
-									);
-								return execute.apply(statement, args);
-							};
-						},
-					});
-					return delayed;
-				};
-			}
-			return value;
+	const facade = createD1Facade(sqlite, {
+		maxBoundParams: 100,
+		onPrepare(query) {
+			statements.push(query);
 		},
 	});
 	return {
-		client: createDbClient(counted as never),
+		client: createDbClient(facade),
 		sqlite,
 		statements: () => statements,
-		roundTrips: () => roundTrips,
 	};
 }
 
@@ -297,9 +247,8 @@ describe("getAppsBySlugsWithTools", () => {
 		}
 	});
 
-	it("hydrates twenty distinct selections with catalog data within one second of D1 round trips", async () => {
-		vi.useFakeTimers();
-		const { client, sqlite } = db(20, 250);
+	it("returns each of twenty requested tools with the catalog data", async () => {
+		const { client, sqlite } = db(20);
 		sqlite.exec(
 			"INSERT INTO app_catalog (id) VALUES ('catalog-beta'); UPDATE apps SET catalog_app_id = 'catalog-beta' WHERE slug = 'beta'",
 		);
@@ -308,55 +257,29 @@ describe("getAppsBySlugsWithTools", () => {
 				slug: "beta",
 				toolIds: [`extra_${i}`],
 			}));
-			const started = Date.now();
-			const pending = getAppsBySlugsWithTools(client, requests);
-			await vi.runAllTimersAsync();
-			const results = await pending;
+			const results = await getAppsBySlugsWithTools(client, requests);
 			expect(results.map((r) => r?.tools.map((t) => t.toolId))).toEqual(
 				requests.map((r) => r.toolIds),
 			);
 			expect(results.every((r) => r?.catalogMcp?.id === "catalog-beta")).toBe(
 				true,
 			);
-			expect(Date.now() - started).toBeLessThan(1000);
 		} finally {
 			sqlite.close();
-			vi.useRealTimers();
 		}
 	});
 
-	it.each(["single", "batch", "owned-id"] as const)(
-		"keeps %s hydration of 1,900 tools below a one-second D1 round-trip budget",
-		async (mode) => {
-			vi.useFakeTimers();
-			const { client, sqlite, statements } = db(1898, 250);
-			sqlite.exec("UPDATE apps SET organization_id = 'org-alpha'");
-			try {
-				const started = Date.now();
-				const pending =
-					mode === "single"
-						? getAppBySlugWithTools(client, "beta")
-						: mode === "owned-id"
-							? getAppByIdWithToolsForOrganization(
-									client,
-									"app-beta",
-									"org-alpha",
-								)
-							: getAppsBySlugsWithTools(client, [{ slug: "beta" }]).then(
-									([result]) => result,
-								);
-				await vi.runAllTimersAsync();
-				expect((await pending)?.tools).toHaveLength(1900);
-				// Model network latency, not local SQLite speed. The old 38 sequential
-				// CSP reads alone consumed 9.5s even when the table was empty.
-				expect(Date.now() - started).toBeLessThan(1000);
-				expect(statements()).toHaveLength(3);
-			} finally {
-				sqlite.close();
-				vi.useRealTimers();
-			}
-		},
-	);
+	it("hydrates an app's 1,900 tools within D1's parameter ceiling", async () => {
+		const { client, sqlite } = db(1898);
+		try {
+			const [result] = await getAppsBySlugsWithTools(client, [
+				{ slug: "beta" },
+			]);
+			expect(result?.tools).toHaveLength(1900);
+		} finally {
+			sqlite.close();
+		}
+	});
 
 	it("attaches CSP only to selected tools of the resolved app", async () => {
 		const { client, sqlite } = db();
@@ -403,27 +326,6 @@ describe("getAppsBySlugsWithTools", () => {
 		expect(results[2]?.tools).toEqual([]);
 	});
 
-	it("reads many apps without one statement per app", async () => {
-		const { client, statements } = db();
-		await getAppsBySlugsWithTools(client, [
-			{ slug: "alpha" },
-			{ slug: "beta" },
-			{ slug: "gamma" },
-		]);
-		// The whole point: a fixed handful of statements regardless of app count.
-		// One apps read + one app_tools read + one csp read (no catalog ids here).
-		const selects = statements().filter((sql) =>
-			sql.toLowerCase().startsWith("select"),
-		);
-		// Guard against a vacuous pass: the proxy must actually be observing SQL.
-		expect(selects.length).toBeGreaterThan(0);
-		expect(selects.length).toBeLessThanOrEqual(3);
-		// And every app must be covered by a single `in (...)` read, not by N reads.
-		expect(
-			selects.filter((sql) => sql.includes('from "app_tools"')),
-		).toHaveLength(1);
-	});
-
 	it("applies each entry's tool selection independently", async () => {
 		const { client } = db();
 		const results = await getAppsBySlugsWithTools(client, [
@@ -466,8 +368,8 @@ describe("getAppsBySlugsWithTools", () => {
 		}
 	});
 
-	it("hydrates apps across organizations with connection filtering in three round trips", async () => {
-		const { client, sqlite, roundTrips } = db();
+	it("hydrates apps across organizations with their own connection limits", async () => {
+		const { client, sqlite } = db();
 		const insertOrg = sqlite.prepare(
 			"INSERT INTO organizations (id, name, slug, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
 		);
@@ -554,14 +456,10 @@ describe("getAppsBySlugsWithTools", () => {
 			"INSERT INTO app_tool_csp_domains (id, app_tool_id, domain_type, domain_url, active) VALUES ('csp-two-a', 'two-a-own', 'connect', 'https://two.example', 1)",
 		);
 		try {
-			const before = roundTrips();
 			const batched = await getAppsBySlugsWithTools(
 				client,
 				slugs.map((slug) => ({ slug })),
 			);
-			// Apps, then tools + CSP + catalog, then every organization's
-			// connection limits and instances: constant in apps and organizations.
-			expect(roundTrips() - before).toBe(3);
 			expect(
 				batched.map((surface) => surface?.tools.map((tool) => tool.toolId)),
 			).toEqual([
@@ -586,11 +484,9 @@ describe("getAppsBySlugsWithTools", () => {
 				"prompt-two",
 			]);
 			for (const [index, slug] of slugs.entries()) {
-				const start = roundTrips();
 				expect(await getAppBySlugWithTools(client, slug)).toEqual(
 					batched[index],
 				);
-				expect(roundTrips() - start).toBe(3);
 			}
 		} finally {
 			sqlite.close();

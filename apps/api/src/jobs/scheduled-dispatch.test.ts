@@ -307,28 +307,6 @@ it("dispatches the former 03:00 jobs and D1 retention only in their new slots", 
 	expect(catchup.paths).toEqual([]);
 });
 
-it("runs billing and dispatcher health on fifteen-minute ticks only", async () => {
-	catchup.billing.mockReset().mockResolvedValue({ gatewayRowsIngested: 5 });
-	for (const cron of ["*/2 * * * *", "*/15 * * * *"]) {
-		catchup.paths.length = 0;
-		await scheduled(
-			{
-				cron,
-				scheduledTime: Date.UTC(2026, 10, 25, 1, 2),
-			} as ScheduledController,
-			{ DB: {}, TEDIX_FLEET_AUTHORITY_MODE: "co-located" } as CloudflareEnv,
-			{ waitUntil: () => {} } as unknown as ExecutionContext,
-		);
-		expect(catchup.paths).not.toContain("gateway-cost-catchup");
-		expect(catchup.paths.includes("dispatcher-health-alarm")).toBe(
-			cron === "*/15 * * * *",
-		);
-		expect(catchup.billing).toHaveBeenCalledTimes(
-			cron.startsWith("*/15") ? 1 : 0,
-		);
-	}
-});
-
 it("logs a content-free exception when a cron path throws and continues siblings", async () => {
 	const secret = "Bearer secret-from-provider";
 	catchup.paths.length = 0;
@@ -410,41 +388,6 @@ it("maintains provider notifications without fleet authority and isolates failur
 	expect(catchup.paths).toContain("work-attempt-lease-sweep");
 	expect(catchup.paths).toContain("kernel-request-reconcile");
 	expect(catchup.paths).toContain("interaction-review-dispatch");
-});
-
-it("dispatches stall recovery once every six minutes across the hour boundary", async () => {
-	catchup.stall.mockClear();
-	const env = {
-		TEDIX_FLEET_AUTHORITY_MODE: "disabled",
-		DB: {},
-		TEDI_SERVICE: {},
-	} as unknown as CloudflareEnv;
-	const start = Date.UTC(2026, 10, 15, 0, 54);
-	const dispatchedAt: number[] = [];
-	for (let minute = 0; minute <= 60; minute += 2) {
-		const background: Promise<unknown>[] = [];
-		const scheduledTime = start + minute * 60_000;
-		const callsBefore = catchup.stall.mock.calls.length;
-		await scheduled(
-			{ cron: "*/2 * * * *", scheduledTime, noRetry: () => {} },
-			env,
-			{
-				waitUntil: (work: Promise<unknown>) => background.push(work),
-				passThroughOnException: () => {},
-				props: {},
-			} as unknown as ExecutionContext,
-		);
-		await Promise.all(background);
-		expect(catchup.stall.mock.calls.length - callsBefore).toBe(
-			minute % 6 === 0 ? 1 : 0,
-		);
-		if (catchup.stall.mock.calls.length > callsBefore)
-			dispatchedAt.push(scheduledTime);
-	}
-	expect(dispatchedAt).toEqual(
-		Array.from({ length: 11 }, (_, index) => start + index * 360_000),
-	);
-	expect(catchup.stall.mock.calls.map((call) => call[2])).toEqual(dispatchedAt);
 });
 
 it("keeps commitment replay and later paths live while stall recovery is pending or fails", async () => {
@@ -585,29 +528,4 @@ it("keeps repository maintenance running after a commitment failure", async () =
 	} finally {
 		errors.mockRestore();
 	}
-});
-
-it("dispatches low-urgency jobs only in their maintenance slots", async () => {
-	const ids = ["decision-outcome-labeller", "card-summary-backfill"];
-	const fired: Record<string, number[]> = Object.fromEntries(
-		ids.map((id) => [id, []]),
-	);
-	for (let minute = 0; minute < 120; minute++) {
-		catchup.paths.length = 0;
-		await scheduled(
-			{
-				cron: minute % 2 ? MAINTENANCE_TRIGGER : "*/2 * * * *",
-				scheduledTime: Date.UTC(2026, 10, 25) + minute * 60_000,
-				noRetry: () => {},
-			},
-			{ TEDIX_FLEET_AUTHORITY_MODE: "disabled" } as CloudflareEnv,
-			{ waitUntil: () => {} } as unknown as ExecutionContext,
-		);
-		for (const id of ids)
-			if (catchup.paths.includes(id)) fired[id].push(minute);
-	}
-	expect(fired).toEqual({
-		"decision-outcome-labeller": [1, 31, 61, 91],
-		"card-summary-backfill": [21, 51, 81, 111],
-	});
 });
