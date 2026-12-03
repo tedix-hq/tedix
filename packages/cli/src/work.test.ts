@@ -4769,6 +4769,10 @@ describe("native dispatcher coverage", () => {
 			},
 			heartbeat: {},
 			settle: { work: { outcome: "succeeded" } },
+			"decide-review": {
+				args: `${ITEM} close`,
+				work: { reason: "Fictional reason" },
+			},
 			"submit-evidence": {
 				work: {
 					claimKey: "example",

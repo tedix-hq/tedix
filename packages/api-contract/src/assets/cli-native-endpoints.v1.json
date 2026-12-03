@@ -47,6 +47,7 @@
 		"workItems/complete",
 		"workItems/create",
 		"workItems/createCase",
+		"workItems/decideEscalatedReview",
 		"workItems/detachCaseWorkItem",
 		"workItems/getAdmissionSpecification",
 		"workItems/getById",

@@ -3,6 +3,14 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.4 (2026-12-03)
+
+0.43.3 was tagged but not published on its own; everything listed under it ships in this release.
+
+### Patch Changes
+
+- `tedix work decide-review` now reaches the server instead of being refused as an unreviewed endpoint.
+
 ## 0.43.3 (2026-12-03)
 
 ### Patch Changes
