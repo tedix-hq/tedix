@@ -4,6 +4,9 @@
  * stops the run.
  */
 
+import { isPlatformPrincipal } from "@tedix/auth/types";
+import { getLogStores } from "@tedix/db/client";
+import { copySettledWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-archive";
 import {
 	appendWorkAttemptSteps,
 	listWorkAttemptSteps,
@@ -16,7 +19,9 @@ import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-s
 import { describeWorkAttemptRun } from "@tedix/api-contract/utils/work-attempt-run";
 import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-items";
 import { writeRunSteeringRecord } from "../../../services/machine-change-records";
+import { requireOrgId } from "../../org-scope";
 import {
+	AUTHZ,
 	type BaseContext,
 	createError,
 	ErrorCodes,
@@ -157,6 +162,34 @@ export const appendAttemptStepsProcedure = runnerOs.appendAttemptSteps.handler(
 		}
 	},
 );
+
+export const copySettledAttemptStepsProcedure = authOs.copySettledAttemptSteps
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ input, context }) => {
+		// A trusted transport alone does not confer operator authority.
+		if (!isPlatformPrincipal(context))
+			throw createError(ErrorCodes.FORBIDDEN, "Platform operator required");
+		const orgId = requireOrgId(context);
+		// The Worker request is inside withCoreStore; context.db also registers
+		// the same LOGS_DB writer and read partitions used by the merged reader.
+		const core = context.db;
+		const logs = getLogStores(core)?.logs;
+		if (!logs)
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"The LOGS_DB writer is not configured",
+			);
+		try {
+			return await copySettledWorkAttemptSteps(core, logs, {
+				orgId,
+				workItemId: input.id,
+				attemptId: input.attemptId,
+				afterSeq: input.afterSeq,
+			});
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	});
 
 export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 	async ({ input, context }) => {

@@ -1509,16 +1509,19 @@ describe("oRPC tool projection sync", () => {
 		}
 	});
 
-	it("never projects Home-bound native closeout, including explicit repair", () => {
-		for (const options of [
-			{},
-			{ router: "workItems" },
-			{ endpoints: ["workItems/closeoutDelegated"] },
-		]) {
-			const plan = planToolSchemaSyncProjection(options, TEST_ADMIN_APP_ID);
-			expect(plan.endpoints).not.toContain("workItems/closeoutDelegated");
-		}
-	});
+	it.each(["workItems/closeoutDelegated", "workItems/copySettledAttemptSteps"])(
+		"never projects RPC-only endpoint %s, including explicit repair",
+		(endpoint) => {
+			for (const options of [
+				{},
+				{ router: "workItems" },
+				{ endpoints: [endpoint], includeInternal: true },
+			]) {
+				const plan = planToolSchemaSyncProjection(options, TEST_ADMIN_APP_ID);
+				expect(plan.endpoints).not.toContain(endpoint);
+			}
+		},
+	);
 
 	it("never projects tedi console credentials or grants as tools", async () => {
 		const { db } = makeDb([]);

@@ -48,6 +48,7 @@ import {
 } from "./work-items/agent-runs";
 import {
 	appendAttemptStepsProcedure,
+	copySettledAttemptStepsProcedure,
 	listAttemptStepsProcedure,
 	sendAttemptMessageProcedure,
 	stopAttemptProcedure,
@@ -190,6 +191,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	heartbeatAttempt: heartbeatAttemptProcedure,
 	appendAttemptSteps: appendAttemptStepsProcedure,
 	listAttemptSteps: listAttemptStepsProcedure,
+	copySettledAttemptSteps: copySettledAttemptStepsProcedure,
 	sendAttemptMessage: sendAttemptMessageProcedure,
 	stopAttempt: stopAttemptProcedure,
 	listAgentRuns: listAgentRunsProcedure,

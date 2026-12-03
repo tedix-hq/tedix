@@ -115,12 +115,15 @@ no scheduled retention policy for this class.
    API. Verify the table, organization purge fences, and indexed query plans
    on production D1 before deploying the merged readers. Keep any partition
    holding copied steps bound for reads, including after rotation.
-3. Use `copySettledWorkAttemptSteps(core, logs, scope)` from the database
-   package in the approved operator harness. Pass the selected organization,
-   Work Item and Attempt IDs as `orgId`, `workItemId`, and `attemptId`. Start
-   with no `afterSeq`; advance it only to a successful `nextAfterSeq`, and
-   stop at null. A retry of the same page verifies existing copies. Stop on
-   a mismatch and retain the original core history.
+3. Call the internal oRPC procedure `workItems.copySettledAttemptSteps`
+   (`POST /rpc/workItems/copySettledAttemptSteps`, using the oRPC serializer)
+   with a platform-admin credential scoped to the selected organization.
+   Pass the Work Item and Attempt IDs as `id` and `attemptId`. The Worker uses
+   the authenticated organization and its current `LOGS_DB` writer; neither is
+   selectable in the body. Start with no `afterSeq`. Save the `verifiedRows`
+   and `nextAfterSeq` receipt, then replay the same input and compare the
+   receipt. Advance only to a successful `nextAfterSeq`, and stop at null.
+   Stop on a mismatch or writer rotation and retain the original core history.
 4. Record the migration and deployed build separately from the pilot. Compare
    the tenant-scoped history before copying, after copying, and after replaying
    a page. Check step IDs and contents, earliest and latest sequence, and

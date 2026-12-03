@@ -157,6 +157,17 @@ export const AppendWorkAttemptStepsResultSchema = z.object({
 export const WorkAttemptReplayModeSchema = z.enum(["incremental", "snapshot"]);
 export type WorkAttemptReplayMode = z.infer<typeof WorkAttemptReplayModeSchema>;
 
+export const CopySettledWorkAttemptStepsInputSchema = z.strictObject({
+	id: z.uuid(),
+	attemptId: z.uuid(),
+	afterSeq: z.number().int().nonnegative().optional(),
+});
+
+export const CopySettledWorkAttemptStepsResultSchema = z.object({
+	verifiedRows: z.number().int().nonnegative(),
+	nextAfterSeq: z.number().int().nonnegative().nullable(),
+});
+
 export const ListWorkAttemptStepsInputSchema = z.strictObject({
 	id: z.uuid(),
 	attemptId: z

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
+import { createRouterClient } from "@orpc/server";
 import { configureLogStore, createDbClient } from "@tedix/db/client";
-import { copySettledWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-archive";
 import { listWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-steps";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { workAttemptSteps } from "@tedix/db/schema/work-items";
@@ -12,6 +12,7 @@ import type { BaseContext } from "../../orpc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	appendAttemptStepsProcedure,
+	copySettledAttemptStepsProcedure,
 	listAttemptStepsProcedure,
 	sendAttemptMessageProcedure,
 	stopAttemptProcedure,
@@ -687,12 +688,30 @@ describe("run log and steering", () => {
 		archive.exec(schemaDdl(workAttemptSteps));
 		const binding = createD1Facade(archive);
 		const logs = createDbClient(binding);
-		configureLogStore(owner.db, { LOGS_DB: binding });
-
 		const scope = { orgId: org, workItemId: work, attemptId: attempt };
-		await expect(
-			copySettledWorkAttemptSteps(owner.db, logs, scope),
-		).rejects.toMatchObject({ code: "NOT_READY" });
+		const operatorClient = (organizationId: string, tediScopes?: string[]) =>
+			createRouterClient(
+				{ copySettledAttemptSteps: copySettledAttemptStepsProcedure },
+				{
+					context: {
+						db: owner.db,
+						env: {} as CloudflareEnv,
+						headers: new Headers({ "X-Service-Binding": "true" }),
+						organizationId,
+						tediScopes,
+					},
+				},
+			);
+		const target = { id: work, attemptId: attempt };
+		const operator = operatorClient(org, ["platform:admin"]);
+		const copy = (afterSeq?: number) =>
+			operator.copySettledAttemptSteps({ ...target, afterSeq });
+
+		// An old partition alone must never be used as a write target.
+		configureLogStore(owner.db, { LOGS_DB_1: binding });
+		await expect(copy()).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		configureLogStore(owner.db, { LOGS_DB: binding });
+		await expect(copy()).rejects.toMatchObject({ code: "CONFLICT" });
 		await expect(
 			call(appendAttemptStepsProcedure, tedi("runner"), {
 				id: work,
@@ -748,14 +767,25 @@ describe("run log and steering", () => {
 		expect(baseline[1]).toMatchObject({ latestSeq: 101, hasMore: true });
 		expect(baseline[3]).toMatchObject({ cursorReset: true });
 		expect(baseline[0]?.steps).toHaveLength(102);
-		const firstPage = await copySettledWorkAttemptSteps(owner.db, logs, scope);
+		await expect(
+			operatorClient(org).copySettledAttemptSteps(target),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			operatorClient(otherOrg, ["platform:admin"]).copySettledAttemptSteps(
+				target,
+			),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(await logs.select().from(workAttemptSteps)).toEqual([]);
+
+		const firstPage = await copy();
 		expect(firstPage).toEqual({ verifiedRows: 100, nextAfterSeq: 99 });
-		await expect(
-			copySettledWorkAttemptSteps(owner.db, logs, scope),
-		).resolves.toEqual(firstPage);
-		await expect(
-			copySettledWorkAttemptSteps(owner.db, logs, { ...scope, afterSeq: 99 }),
-		).resolves.toEqual({ verifiedRows: 2, nextAfterSeq: null });
+		expect(await readHistory()).toEqual(baseline);
+		await expect(copy()).resolves.toEqual(firstPage);
+		expect(await readHistory()).toEqual(baseline);
+		await expect(copy(99)).resolves.toEqual({
+			verifiedRows: 2,
+			nextAfterSeq: null,
+		});
 		expect(await readHistory()).toEqual(baseline);
 		expect(await owner.db.select().from(workAttemptSteps)).toHaveLength(102);
 		expect(baseline[0]?.steps[100]?.choices).toEqual(["Keep", "Rotate"]);
@@ -773,18 +803,10 @@ describe("run log and steering", () => {
 				attemptId: attempt,
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			copySettledWorkAttemptSteps(owner.db, logs, {
-				...scope,
-				orgId: otherOrg,
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		archive.exec(
 			"UPDATE work_attempt_steps SET text = 'divergent' WHERE seq = 101",
 		);
-		await expect(
-			copySettledWorkAttemptSteps(owner.db, logs, { ...scope, afterSeq: 100 }),
-		).rejects.toThrow("differ from the core page");
+		await expect(copy(100)).rejects.toThrow("differ from the core page");
 	});
 
 	it("keeps another organization out of the log and the controls", async () => {

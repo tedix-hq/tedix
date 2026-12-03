@@ -53,6 +53,8 @@ import {
 import {
 	AppendWorkAttemptStepsInputSchema,
 	AppendWorkAttemptStepsResultSchema,
+	CopySettledWorkAttemptStepsInputSchema,
+	CopySettledWorkAttemptStepsResultSchema,
 	ListWorkAttemptStepsInputSchema,
 	ListWorkAttemptStepsResultSchema,
 	ReportWorkAttemptRepositoryInspectionInputSchema,
@@ -1635,6 +1637,16 @@ export const workItemsContract = oc
 			})
 			.input(ListWorkAttemptStepsInputSchema)
 			.output(ListWorkAttemptStepsResultSchema),
+
+		copySettledAttemptSteps: oc
+			.route({
+				method: "POST",
+				path: "/{id}/attempts/{attemptId}/copy-settled-steps",
+				tags: ["internal"],
+				summary: "Copy and verify one page of a settled Attempt's steps",
+			})
+			.input(CopySettledWorkAttemptStepsInputSchema)
+			.output(CopySettledWorkAttemptStepsResultSchema),
 
 		sendAttemptMessage: oc
 			.route({
