@@ -6748,27 +6748,21 @@ describe("dispatcher admission", () => {
 		expect(settle.input?.metadata).toMatchObject({ laneResult: result });
 		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
-	it.each([
-		{ workItemId: item(2).id },
-		{ workVersion: 3 },
-		{ contractVersion: 2 },
-		{ outcomeText: "An earlier accepted outcome" },
-	])(
-		"rejects a stale or foreign completion declaration: %j",
-		async (mismatch) => {
-			const f = fixture();
-			f.items.splice(1);
-			f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), ...mismatch })}`;
-			await f.dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			f.releases[0]!();
-			await f.dispatcher.drain();
-			expect(f.events.some(requestsCompletion)).toBe(false);
-			expect(f.events.find((event) => event.verb === "settle")!.args).toContain(
-				"failed",
-			);
-		},
-	);
+	// Version and outcome-text drift settle with a warning (lane-result.test.ts);
+	// only a declaration for another Work Item still fails.
+	it("rejects a completion declaration for another Work Item", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), workItemId: item(2).id })}`;
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await f.dispatcher.drain();
+		expect(f.events.some(requestsCompletion)).toBe(false);
+		expect(f.events.find((event) => event.verb === "settle")!.args).toContain(
+			"failed",
+		);
+	});
 	it("settles result notes starting with a bullet through the real option parser", async () => {
 		const { dispatcher, items, control, events, releases } = fixture();
 		items.splice(1);
@@ -7435,7 +7429,15 @@ describe("dispatcher admission", () => {
 			executor: "codex",
 		});
 		const routing = join(dir, "routing.json");
-		writeFileSync(routing, JSON.stringify(testRoutingPolicy));
+		// Weekly pacing (codex reserve 45%) would hold this 22% reading on its
+		// own; this case is only about the stale error backoff.
+		writeFileSync(
+			routing,
+			JSON.stringify({
+				...testRoutingPolicy,
+				paceReservePercent: { codex: 0 },
+			}),
+		);
 		config.routingConfig = routing;
 		items.splice(1);
 		items[0]!.metadata = { ...items[0]!.metadata, onlyExecutor: true };
