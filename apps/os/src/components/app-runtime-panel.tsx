@@ -1015,7 +1015,11 @@ export function AppRuntimeSandbox({
 	};
 	const workView = catalogSurface ? (
 		<Suspense fallback={<AppLoading />}>
-			<CatalogSurfaceApp config={catalogSurface} workspaceId={workspaceId} />
+			<CatalogSurfaceApp
+				config={catalogSurface}
+				workspaceId={workspaceId}
+				colorMode={effectiveColorMode}
+			/>
 		</Suspense>
 	) : dashboard ? (
 		workOptions && (

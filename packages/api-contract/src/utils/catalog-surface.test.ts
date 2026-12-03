@@ -4,6 +4,7 @@ import {
 	CatalogSurfaceConfigSchema,
 } from "../schemas/os-catalog-surface";
 import { OsGadgetManifestWriteSchema } from "../schemas/os-workspaces";
+import { validateAppSource } from "./app-source-validation";
 import {
 	exportCatalogSurfaceToTsx,
 	normalizeA2uiToCatalogSurface,
@@ -220,7 +221,7 @@ describe("catalog surface schema and resolvers", () => {
 		).toBe(131);
 	});
 
-	it("normalizes Google A2UI adjacency payloads and exports TSX code", () => {
+	it("normalizes Google A2UI adjacency payloads and exports TSX code", async () => {
 		const normalized = normalizeA2uiToCatalogSurface({
 			beginRendering: { root: "rootCard" },
 			dataModelUpdate: {
@@ -267,9 +268,22 @@ describe("catalog surface schema and resolvers", () => {
 		).toBe("Weekly Summary");
 
 		const tsx = exportCatalogSurfaceToTsx(dashboardConfig);
-		expect(tsx).toContain('from "@tedix/gadget-ui"');
-		expect(tsx).toContain("<DateRangeFilter");
-		expect(tsx).toContain("<Chart");
-		expect(tsx).toContain("<DataTable");
+		// The export is a runnable client.tsx: it compiles in the app runtime and
+		// keeps sheet bindings live instead of passing raw `$sheet` specs to UI.
+		await validateAppSource(
+			async () => new Response(JSON.stringify({ valid: true })),
+			{ "server.ts": "export class App {}", "client.tsx": tsx },
+		);
+		expect(tsx).toContain('call("outputs.read", { slot: source.slot })');
+		expect(tsx).toContain('"slot": "signals_sheet"');
+		expect(tsx).toContain(
+			'value={readPath(state, "/window") ?? { preset: "all" }}',
+		);
+		expect(tsx).toContain("allowRange");
+		expect(tsx).toContain("values: toNumbers([118,125,131])");
+		expect(tsx).toContain(
+			'rows={toRows(resolve({"$sheet":{"source":"signals","op":"rows","dateFilterPath":"/window"}}))}',
+		);
+		expect(tsx).toContain('{ key: "Upvotes", label: "Upvotes", end: true');
 	});
 });

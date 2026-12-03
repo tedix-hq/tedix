@@ -1,3 +1,10 @@
+import {
+	CalendarBlankIcon,
+	CheckIcon,
+	CodeIcon,
+	CopyIcon,
+	DownloadSimpleIcon,
+} from "@phosphor-icons/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
@@ -6,6 +13,7 @@ import type {
 	CatalogSurfaceConfig,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
 import {
+	exportCatalogSurfaceToTsx,
 	type ProjectedSheetRow,
 	projectWorkbookSheetRows,
 	readStatePath,
@@ -13,8 +21,15 @@ import {
 	writeStatePath,
 } from "@tedix/api-contract/utils/catalog-surface";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useState,
+	type ReactNode,
+} from "react";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
+import { AppThemeButton } from "@/components/app-theme-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -26,9 +41,25 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/kumo/card";
+import { CodeBlock } from "@/components/kumo/code";
+import { DatePicker } from "@/components/kumo/date-picker";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@/components/kumo/dialog";
 import { Empty } from "@/components/kumo/empty";
-import { Input } from "@/components/kumo/input";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@/components/kumo/popover";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import {
@@ -54,6 +85,7 @@ import {
 	TabsTrigger,
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import {
 	buildAppRuntimeDocument,
 	outputIdForSlot,
@@ -62,6 +94,12 @@ import {
 	outputDetailQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/os-query-options";
+import { osLocale, useOsFormattingPreferences } from "@/lib/format";
+import {
+	type OsThemeMode,
+	useOsTheme,
+	useWorkspaceGadgetTheme,
+} from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { offerWorkspaceChatDraft } from "@/lib/workspace-chat-draft-handoff";
 
@@ -92,6 +130,68 @@ function openSafeExternalUrl(raw: string) {
 	}
 }
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Widest bar in chart units, so a few days across a wide card stay crisp. */
+const MAX_BAR_WIDTH = 20;
+const BAR_GAP = 3;
+
+/** `2026-11-28` as a short day label (`Nov 28`); other categories pass through. */
+function formatCategoryLabel(raw: string, long = false): string {
+	if (!ISO_DAY.test(raw)) return raw;
+	const date = new Date(`${raw}T00:00:00Z`);
+	if (Number.isNaN(date.getTime())) return raw;
+	return new Intl.DateTimeFormat(
+		osLocale(),
+		long
+			? {
+					weekday: "short",
+					month: "short",
+					day: "numeric",
+					year: "numeric",
+					timeZone: "UTC",
+				}
+			: { month: "short", day: "numeric", timeZone: "UTC" },
+	).format(date);
+}
+
+function niceStep(raw: number): number {
+	const magnitude = 10 ** Math.floor(Math.log10(raw));
+	const normalized = raw / magnitude;
+	const nice =
+		normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+	return nice * magnitude;
+}
+
+/**
+ * Y-axis ticks on round steps (1, 2, 5, 10, …). Whole-number series never get
+ * fractional ticks: a max of 4 or less counts up by one.
+ */
+function axisTicks(min: number, max: number, integers: boolean): number[] {
+	const low = min;
+	const high = max === min ? min + 1 : max;
+	if (integers && high - low <= 4) {
+		const ticks: number[] = [];
+		for (let v = Math.floor(low); v <= Math.ceil(high); v++) ticks.push(v);
+		return ticks;
+	}
+	let step = niceStep((high - low) / 4);
+	if (integers) step = Math.max(1, step);
+	const decimals = Math.max(0, -Math.floor(Math.log10(step)));
+	const start = Math.floor(low / step) * step;
+	const end = Math.ceil(high / step) * step;
+	const ticks: number[] = [];
+	for (let v = start; v <= end + step / 2; v += step)
+		ticks.push(Number(v.toFixed(decimals)));
+	return ticks;
+}
+
+function formatChartNumber(value: number): string {
+	return value.toLocaleString(osLocale(), {
+		maximumFractionDigits: 2,
+		notation: Math.abs(value) >= 10_000 ? "compact" : "standard",
+	});
+}
+
 function CatalogSvgChart({
 	label,
 	chartType = "line",
@@ -110,6 +210,7 @@ function CatalogSvgChart({
 		values: readonly number[];
 	}>;
 }) {
+	useOsFormattingPreferences();
 	const [activeIndex, setActiveIndex] = useState<number | null>(null);
 	const count = Math.max(
 		categories.length,
@@ -119,45 +220,74 @@ function CatalogSvgChart({
 	if (count === 0 || series.length === 0) {
 		return <Empty appearance="quiet" title="No chart data" />;
 	}
-	const W = 640;
-	const H = Math.max(140, height);
-	const pad = { top: 16, right: 16, bottom: 28, left: 48 };
-	const plotW = W - pad.left - pad.right;
-	const plotH = H - pad.top - pad.bottom;
 	const nums = series.flatMap((s) =>
 		s.values.filter((v) => Number.isFinite(v)),
 	);
-	const rawMax = nums.length ? Math.max(0, ...nums) : 1;
-	const rawMin = nums.length ? Math.min(0, ...nums) : 0;
-	const span = rawMax - rawMin || 1;
-	const yOf = (v: number) => pad.top + plotH - ((v - rawMin) / span) * plotH;
-	const xOf = (i: number) =>
-		count === 1 ? pad.left + plotW / 2 : pad.left + (i / (count - 1)) * plotW;
+	const ticks = axisTicks(
+		nums.length ? Math.min(0, ...nums) : 0,
+		nums.length ? Math.max(0, ...nums) : 1,
+		nums.every((v) => Number.isInteger(v)),
+	);
+	const yMin = ticks[0]!;
+	const yMax = ticks.at(-1)!;
+	const tickLabels = ticks.map(formatChartNumber);
+	const W = 640;
+	const H = Math.max(140, height);
+	const pad = {
+		top: 12,
+		right: 12,
+		bottom: 28,
+		left: Math.max(28, 12 + 7 * Math.max(...tickLabels.map((t) => t.length))),
+	};
+	const plotW = W - pad.left - pad.right;
+	const plotH = H - pad.top - pad.bottom;
+	const yOf = (v: number) =>
+		pad.top + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
 	const bandW = plotW / count;
+	const colorOf = (s: (typeof series)[number], idx: number) =>
+		CHART_PALETTE[((s.tone ?? idx + 1) - 1) % CHART_PALETTE.length]!;
 	const barSeries = series.filter((s) => (s.type ?? chartType) === "bar");
-	const xStep = Math.max(1, Math.ceil(count / 7));
+	// Any bars put every point in the middle of its day's band.
+	const banded = barSeries.length > 0;
+	const xOf = (i: number) =>
+		banded
+			? pad.left + bandW * (i + 0.5)
+			: count === 1
+				? pad.left + plotW / 2
+				: pad.left + (i / (count - 1)) * plotW;
+	const barW = Math.max(
+		2,
+		Math.min(
+			MAX_BAR_WIDTH,
+			(bandW * 0.7 - (barSeries.length - 1) * BAR_GAP) / barSeries.length,
+		),
+	);
+	const groupW = barSeries.length * barW + (barSeries.length - 1) * BAR_GAP;
+	const zeroY = yOf(Math.max(yMin, Math.min(0, yMax)));
+	const labelStep = Math.max(1, Math.ceil(count / 7));
+	const activeX = activeIndex === null ? 0 : xOf(activeIndex);
+	const activePct = (activeX / W) * 100;
 
 	return (
 		<div
 			className="relative flex min-w-0 flex-col gap-2"
 			role="region"
 			aria-label={label}
+			onMouseLeave={() => setActiveIndex(null)}
 		>
 			<svg viewBox={`0 0 ${W} ${H}`} className="block w-full overflow-visible">
 				<g aria-hidden="true">
-					{[0, 1, 2, 3].map((step) => {
-						const ratio = step / 3;
-						const val = Math.round((rawMin + span * ratio) * 10) / 10;
-						const y = pad.top + plotH - plotH * ratio;
+					{ticks.map((tick, step) => {
+						const y = yOf(tick);
 						return (
-							<g key={step}>
+							<g key={tick}>
 								<line
 									x1={pad.left}
 									x2={W - pad.right}
 									y1={y}
 									y2={y}
 									stroke="var(--border)"
-									strokeDasharray={step === 0 ? undefined : "3 3"}
+									strokeDasharray={tick === 0 ? undefined : "3 3"}
 								/>
 								<text
 									x={pad.left - 8}
@@ -165,61 +295,89 @@ function CatalogSvgChart({
 									textAnchor="end"
 									fill="var(--muted-foreground)"
 									fontSize="11"
+									className="tabular-nums"
 								>
-									{val.toLocaleString("en-US")}
+									{tickLabels[step]}
 								</text>
 							</g>
 						);
 					})}
 					{Array.from({ length: count }, (_, i) =>
-						i % xStep === 0 && categories[i] ? (
+						i % labelStep === 0 && categories[i] ? (
 							<text
 								key={i}
-								x={chartType === "bar" ? pad.left + bandW * (i + 0.5) : xOf(i)}
-								y={H - 6}
-								textAnchor="middle"
+								x={xOf(i)}
+								y={H - 8}
+								textAnchor={
+									banded || count === 1
+										? "middle"
+										: i === 0
+											? "start"
+											: i === count - 1
+												? "end"
+												: "middle"
+								}
 								fill="var(--muted-foreground)"
 								fontSize="11"
 							>
-								{categories[i]}
+								{formatCategoryLabel(categories[i]!)}
 							</text>
 						) : null,
 					)}
 				</g>
 
+				{activeIndex !== null ? (
+					banded ? (
+						<rect
+							aria-hidden="true"
+							x={pad.left + bandW * activeIndex}
+							y={pad.top}
+							width={bandW}
+							height={plotH}
+							rx={4}
+							fill="var(--muted-foreground)"
+							opacity={0.08}
+						/>
+					) : (
+						<line
+							aria-hidden="true"
+							x1={activeX}
+							x2={activeX}
+							y1={pad.top}
+							y2={pad.top + plotH}
+							stroke="var(--muted-foreground)"
+							strokeOpacity={0.6}
+							strokeDasharray="3 3"
+						/>
+					)
+				) : null}
+
 				<g aria-hidden="true">
 					{series.map((s, idx) => {
 						const kind = s.type ?? chartType;
-						const color =
-							CHART_PALETTE[((s.tone ?? idx + 1) - 1) % CHART_PALETTE.length]!;
+						const color = colorOf(s, idx);
 						if (kind === "bar") {
 							const bIdx = barSeries.indexOf(s);
-							const groupW = Math.min(36, bandW * 0.72);
-							const singleW = Math.max(
-								3,
-								groupW / Math.max(1, barSeries.length) - 2,
-							);
-							const zeroY = yOf(0);
+							const baseOpacity = barSeries.length < series.length ? 0.5 : 0.9;
 							return (
 								<g key={s.name}>
 									{s.values.map((v, i) => {
-										if (!Number.isFinite(v)) return null;
-										const center =
-											chartType === "bar"
-												? pad.left + bandW * (i + 0.5)
-												: xOf(i);
-										const x = center - groupW / 2 + bIdx * (singleW + 2);
+										if (!Number.isFinite(v) || v === 0) return null;
 										const vy = yOf(v);
 										return (
 											<rect
 												key={i}
-												x={x}
+												x={xOf(i) - groupW / 2 + bIdx * (barW + BAR_GAP)}
 												y={Math.min(vy, zeroY)}
-												width={singleW}
-												height={Math.max(2, Math.abs(zeroY - vy))}
-												rx={2}
+												width={barW}
+												height={Math.max(1.5, Math.abs(zeroY - vy))}
+												rx={Math.min(3, barW / 3)}
 												fill={color}
-												opacity={barSeries.length < series.length ? 0.45 : 0.9}
+												opacity={
+													activeIndex === null || activeIndex === i
+														? baseOpacity
+														: baseOpacity * 0.55
+												}
 											/>
 										);
 									})}
@@ -228,16 +386,18 @@ function CatalogSvgChart({
 						}
 						const pts = s.values
 							.map((v, i) =>
-								Number.isFinite(v) ? ([xOf(i), yOf(v)] as const) : null,
+								Number.isFinite(v) ? ([i, xOf(i), yOf(v)] as const) : null,
 							)
-							.filter((p): p is readonly [number, number] => p !== null);
+							.filter(
+								(p): p is readonly [number, number, number] => p !== null,
+							);
 						if (!pts.length) return null;
 						const areaD =
 							kind === "area" && pts.length > 1
 								? [
-										`M ${pts[0]![0]} ${yOf(rawMin)}`,
-										...pts.map(([x, y]) => `L ${x} ${y}`),
-										`L ${pts.at(-1)![0]} ${yOf(rawMin)} Z`,
+										`M ${pts[0]![1]} ${zeroY}`,
+										...pts.map(([, x, y]) => `L ${x} ${y}`),
+										`L ${pts.at(-1)![1]} ${zeroY} Z`,
 									].join(" ")
 								: null;
 						return (
@@ -250,53 +410,43 @@ function CatalogSvgChart({
 										strokeWidth={2.25}
 										strokeLinecap="round"
 										strokeLinejoin="round"
-										points={pts.map(([x, y]) => `${x},${y}`).join(" ")}
+										points={pts.map(([, x, y]) => `${x},${y}`).join(" ")}
 									/>
 								) : null}
-								{count <= 24 || pts.length === 1
-									? pts.map(([x, y], pIdx) => (
-											<circle key={pIdx} cx={x} cy={y} r={3} fill={color} />
-										))
-									: null}
+								{pts.map(([i, x, y]) =>
+									i === activeIndex ? (
+										<circle
+											key={i}
+											cx={x}
+											cy={y}
+											r={4.5}
+											fill={color}
+											stroke="var(--card)"
+											strokeWidth={2}
+										/>
+									) : count <= 24 || pts.length === 1 ? (
+										<circle key={i} cx={x} cy={y} r={2.75} fill={color} />
+									) : null,
+								)}
 							</g>
 						);
 					})}
 				</g>
 
-				{activeIndex !== null ? (
-					<line
-						x1={
-							chartType === "bar"
-								? pad.left + bandW * (activeIndex + 0.5)
-								: xOf(activeIndex)
-						}
-						x2={
-							chartType === "bar"
-								? pad.left + bandW * (activeIndex + 0.5)
-								: xOf(activeIndex)
-						}
-						y1={pad.top}
-						y2={pad.top + plotH}
-						stroke="var(--muted-foreground)"
-						strokeDasharray="2 2"
-					/>
-				) : null}
-
 				<g>
 					{Array.from({ length: count }, (_, i) => (
 						<rect
 							key={i}
-							x={pad.left + (i / count) * plotW}
+							x={pad.left + bandW * i}
 							y={pad.top}
 							width={bandW}
 							height={plotH}
 							fill="transparent"
 							tabIndex={0}
 							role="graphics-symbol"
-							aria-label={`${categories[i] ?? i + 1}: ${series.map((s) => `${s.name} ${s.values[i] ?? "–"}`).join(", ")}`}
+							aria-label={`${categories[i] ? formatCategoryLabel(categories[i]!, true) : i + 1}: ${series.map((s) => `${s.name} ${s.values[i] !== undefined ? formatChartNumber(s.values[i]!) : "–"}`).join(", ")}`}
 							onMouseEnter={() => setActiveIndex(i)}
 							onFocus={() => setActiveIndex(i)}
-							onMouseLeave={() => setActiveIndex(null)}
 							onBlur={() => setActiveIndex(null)}
 						/>
 					))}
@@ -304,25 +454,46 @@ function CatalogSvgChart({
 			</svg>
 
 			{activeIndex !== null ? (
-				<div className="pointer-events-none absolute end-2 top-2 grid gap-0.5 rounded-lg border border-kumo-line bg-kumo-elevated px-2.5 py-1.5 shadow-tedix-raised">
+				<div
+					data-chart-tooltip
+					className="pointer-events-none absolute top-1 z-10 grid min-w-36 gap-1 rounded-lg bg-kumo-control px-2.5 py-2 shadow-tedix-floating ring ring-kumo-line"
+					style={{
+						left: `${activePct}%`,
+						transform:
+							activePct > 60
+								? "translateX(calc(-100% - 12px))"
+								: "translateX(12px)",
+					}}
+				>
 					{categories[activeIndex] ? (
 						<Text as="span" role="caption" weight="semibold">
-							{categories[activeIndex]}
+							{formatCategoryLabel(categories[activeIndex]!, true)}
 						</Text>
 					) : null}
-					{series.map((s) => (
-						<Text
+					{series.map((s, idx) => (
+						<span
 							key={s.name}
-							as="span"
-							role="caption"
-							tone="secondary"
-							className="tabular-nums"
+							className="grid grid-cols-[auto_1fr_auto] items-center gap-2"
 						>
-							{s.name}:{" "}
-							{s.values[activeIndex] !== undefined
-								? s.values[activeIndex]!.toLocaleString("en-US")
-								: "–"}
-						</Text>
+							<span
+								aria-hidden="true"
+								className="inline-block size-2 rounded-xs"
+								style={{ backgroundColor: colorOf(s, idx) }}
+							/>
+							<Text as="span" role="caption" tone="secondary">
+								{s.name}
+							</Text>
+							<Text
+								as="span"
+								role="caption"
+								weight="medium"
+								className="tabular-nums"
+							>
+								{s.values[activeIndex] !== undefined
+									? formatChartNumber(s.values[activeIndex]!)
+									: "–"}
+							</Text>
+						</span>
 					))}
 				</div>
 			) : null}
@@ -333,12 +504,7 @@ function CatalogSvgChart({
 						<span key={s.name} className="inline-flex items-center gap-1.5">
 							<span
 								className="inline-block size-2.5 rounded-xs"
-								style={{
-									backgroundColor:
-										CHART_PALETTE[
-											((s.tone ?? idx + 1) - 1) % CHART_PALETTE.length
-										],
-								}}
+								style={{ backgroundColor: colorOf(s, idx) }}
 							/>
 							<Text as="span" role="caption" tone="secondary">
 								{s.name}
@@ -348,6 +514,223 @@ function CatalogSvgChart({
 				</div>
 			) : null}
 		</div>
+	);
+}
+
+type CatalogDateFilterState = { preset?: string; from?: string; to?: string };
+/** The range Kumo's DatePicker selects in `range` mode. */
+type DayRange = { from: Date | undefined; to?: Date | undefined };
+
+function isoDayToDate(day: string | undefined): Date | undefined {
+	return day && ISO_DAY.test(day) ? new Date(`${day}T00:00:00Z`) : undefined;
+}
+
+function dateToIsoDay(date: Date | undefined): string | undefined {
+	return date ? date.toISOString().slice(0, 10) : undefined;
+}
+
+function customRangeLabel(from?: string, to?: string): string | null {
+	if (from && to)
+		return from === to
+			? formatCategoryLabel(from)
+			: `${formatCategoryLabel(from)} – ${formatCategoryLabel(to)}`;
+	if (from) return `From ${formatCategoryLabel(from)}`;
+	if (to) return `Until ${formatCategoryLabel(to)}`;
+	return null;
+}
+
+/** Preset pills plus a Kumo popover for a custom From–To range. */
+function CatalogDateRangeFilter({
+	label,
+	presets,
+	value,
+	allowCustomRange,
+	container,
+	onChange,
+}: {
+	label: string;
+	presets: ReadonlyArray<{ value: string; label: string }>;
+	value: CatalogDateFilterState;
+	allowCustomRange?: boolean;
+	container?: HTMLElement | null;
+	onChange: (next: CatalogDateFilterState) => void;
+}) {
+	useOsFormattingPreferences();
+	const [open, setOpen] = useState(false);
+	const [draft, setDraft] = useState<DayRange | undefined>();
+	const isRange = value.preset === "range";
+	const activeRange = isRange ? customRangeLabel(value.from, value.to) : null;
+	const draftLabel = customRangeLabel(
+		dateToIsoDay(draft?.from),
+		dateToIsoDay(draft?.to),
+	);
+	return (
+		<div
+			role="group"
+			aria-label={label}
+			className="flex flex-wrap items-center gap-2"
+		>
+			<SegmentedControl
+				ariaLabel={label}
+				value={isRange ? "" : (value.preset ?? presets[0]!.value)}
+				options={presets.map((p) => ({ value: p.value, label: p.label }))}
+				onValueChange={(preset) => onChange({ ...value, preset })}
+			/>
+			{allowCustomRange ? (
+				<Popover
+					open={open}
+					onOpenChange={(next) => {
+						if (next)
+							setDraft({
+								from: isoDayToDate(value.from),
+								to: isoDayToDate(value.to),
+							});
+						setOpen(next);
+					}}
+				>
+					<PopoverTrigger
+						render={
+							<Button
+								variant={isRange ? "secondary" : "outline"}
+								size="sm"
+								aria-label={
+									activeRange ? `Custom range, ${activeRange}` : "Custom range"
+								}
+								data-active={isRange || undefined}
+							/>
+						}
+					>
+						<CalendarBlankIcon aria-hidden size={14} />
+						<span className="tabular-nums">
+							{activeRange ?? "Custom range"}
+						</span>
+					</PopoverTrigger>
+					<PopoverContent
+						align="end"
+						className="w-auto p-0"
+						container={container}
+					>
+						<PopoverTitle className="sr-only">Custom range</PopoverTitle>
+						<DatePicker
+							mode="range"
+							timeZone="UTC"
+							selected={draft}
+							defaultMonth={draft?.from ?? draft?.to}
+							onChange={(range) => setDraft(range)}
+						/>
+						<div className="flex items-center justify-between gap-3 border-t border-kumo-hairline p-2">
+							<Text
+								as="span"
+								role="caption"
+								tone="secondary"
+								className="tabular-nums"
+							>
+								{draftLabel ?? "Pick a start and end day"}
+							</Text>
+							<div className="flex items-center gap-1.5">
+								<Button
+									variant="ghost"
+									size="sm"
+									onClick={() => {
+										onChange({ preset: presets[0]!.value });
+										setOpen(false);
+									}}
+								>
+									Clear
+								</Button>
+								<Button
+									size="sm"
+									disabled={!draft?.from}
+									onClick={() => {
+										const from = dateToIsoDay(draft?.from);
+										onChange({
+											preset: "range",
+											from,
+											to: dateToIsoDay(draft?.to) ?? from,
+										});
+										setOpen(false);
+									}}
+								>
+									Apply
+								</Button>
+							</div>
+						</div>
+					</PopoverContent>
+				</Popover>
+			) : null}
+		</div>
+	);
+}
+
+/** Shows the surface as a runtime-app `client.tsx` to copy or download. */
+function CatalogTsxExport({ config }: { config: CatalogSurfaceConfig }) {
+	const [open, setOpen] = useState(false);
+	const [copied, setCopied] = useState(false);
+	const source = useMemo(
+		() => (open ? exportCatalogSurfaceToTsx(config) : ""),
+		[open, config],
+	);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => setCopied(false), 2_000);
+		return () => clearTimeout(timer);
+	}, [copied]);
+	const copy = async () => {
+		try {
+			await navigator.clipboard.writeText(source);
+			setCopied(true);
+		} catch {
+			toast.error("Could not copy. Select the code and copy it instead.");
+		}
+	};
+	const download = () => {
+		const url = URL.createObjectURL(
+			new Blob([source], { type: "text/plain;charset=utf-8" }),
+		);
+		const link = document.createElement("a");
+		link.href = url;
+		link.download = "client.tsx";
+		document.body.append(link);
+		link.click();
+		link.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1_000);
+	};
+	return (
+		<Dialog open={open} onOpenChange={setOpen}>
+			<DialogTrigger render={<Button variant="ghost" size="sm" />}>
+				<CodeIcon aria-hidden size={16} />
+				<span className="sr-only sm:not-sr-only">Export TSX</span>
+			</DialogTrigger>
+			<DialogContent size="xl">
+				<DialogHeader>
+					<DialogTitle>Export as client.tsx</DialogTitle>
+					<DialogDescription>
+						This dashboard as an editable runtime app. Paste it into an app's
+						client.tsx to change how it looks or works. The app needs
+						outputs.read on the same sheets.
+					</DialogDescription>
+				</DialogHeader>
+				<CodeBlock
+					lang="tsx"
+					code={source}
+					className="max-h-[60vh] min-w-0 overflow-auto"
+				/>
+				<DialogFooter>
+					<Button variant="outline" onClick={download}>
+						<DownloadSimpleIcon aria-hidden size={16} />
+						Download
+					</Button>
+					<Button onClick={() => void copy()}>
+						{copied ? (
+							<CheckIcon aria-hidden size={16} />
+						) : (
+							<CopyIcon aria-hidden size={16} />
+						)}
+						<span role="status">{copied ? "Copied" : "Copy code"}</span>
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -550,10 +933,25 @@ function CatalogDataTable({
 export function CatalogSurfaceApp({
 	config,
 	workspaceId,
+	colorMode,
 }: {
 	config: CatalogSurfaceConfig;
 	workspaceId?: string;
+	/**
+	 * Light or dark preview chosen by a host that shows its own toggle. When
+	 * absent, the surface header shows the workspace's app Light/Dark toggle.
+	 */
+	colorMode?: OsThemeMode;
 }) {
+	const shellMode = useOsTheme().mode;
+	const workspaceTheme = useWorkspaceGadgetTheme(workspaceId ?? "");
+	const [localMode, setLocalMode] = useState<OsThemeMode | null>(null);
+	const mode =
+		colorMode ?? (workspaceId ? workspaceTheme.mode : (localMode ?? shellMode));
+	// Restate the theme only when the preview differs from the Tedix OS shell,
+	// so the organization's palette still applies in the matching mode.
+	const scopedMode = mode === shellMode ? undefined : mode;
+	const [surfaceRoot, setSurfaceRoot] = useState<HTMLElement | null>(null);
 	const [state, setState] = useState<Record<string, JsonValue>>(
 		() => config.state ?? {},
 	);
@@ -724,64 +1122,29 @@ export function CatalogSurfaceApp({
 				return <Separator key={id} />;
 			case "DateRangeFilter": {
 				const raw = readStatePath(state, el.statePath);
-				const current = isRecord(raw)
-					? (raw as { preset?: string; from?: string; to?: string })
+				const current: CatalogDateFilterState = isRecord(raw)
+					? (raw as CatalogDateFilterState)
 					: { preset: typeof raw === "string" ? raw : "all" };
-				const presets = el.presets ?? DEFAULT_DATE_PRESETS;
 				return (
-					<div
+					<CatalogDateRangeFilter
 						key={id}
-						role="group"
-						aria-label={el.label}
-						className="flex flex-wrap items-center gap-2 rounded-lg border border-kumo-hairline bg-kumo-recessed/50 p-1.5"
-					>
-						<SegmentedControl
-							ariaLabel={el.label}
-							value={current.preset ?? presets[0]!.value}
-							options={presets.map((p) => ({ value: p.value, label: p.label }))}
-							onValueChange={(preset) =>
-								setState((prev) =>
-									writeStatePath(prev, el.statePath, { ...current, preset }),
-								)
-							}
-						/>
-						{el.allowCustomRange ? (
-							<div className="flex flex-wrap items-center gap-2">
-								<Input
-									type="date"
-									size="sm"
-									aria-label="From date"
-									value={current.from ?? ""}
-									onChange={(ev) =>
-										setState((prev) =>
-											writeStatePath(prev, el.statePath, {
-												...current,
-												preset: "range",
-												from: ev.currentTarget.value,
-											}),
-										)
-									}
-									className="w-36"
-								/>
-								<Input
-									type="date"
-									size="sm"
-									aria-label="To date"
-									value={current.to ?? ""}
-									onChange={(ev) =>
-										setState((prev) =>
-											writeStatePath(prev, el.statePath, {
-												...current,
-												preset: "range",
-												to: ev.currentTarget.value,
-											}),
-										)
-									}
-									className="w-36"
-								/>
-							</div>
-						) : null}
-					</div>
+						label={el.label}
+						presets={el.presets ?? DEFAULT_DATE_PRESETS}
+						value={current}
+						allowCustomRange={el.allowCustomRange}
+						container={scopedMode ? surfaceRoot : undefined}
+						onChange={(next) =>
+							setState((prev) =>
+								writeStatePath(
+									prev,
+									el.statePath,
+									Object.fromEntries(
+										Object.entries(next).filter(([, v]) => v !== undefined),
+									) as Record<string, string>,
+								),
+							)
+						}
+					/>
 				);
 			}
 			case "SegmentedControl": {
@@ -1065,22 +1428,47 @@ export function CatalogSurfaceApp({
 	};
 
 	return (
-		<section className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 p-4 sm:p-6">
-			{config.title || config.subtitle ? (
-				<header className="flex flex-col gap-1">
-					{config.title ? (
-						<Text as="h1" role="title" weight="semibold">
-							{config.title}
-						</Text>
-					) : null}
-					{config.subtitle ? (
-						<Text as="p" role="body" tone="secondary">
-							{config.subtitle}
-						</Text>
-					) : null}
+		<section
+			ref={setSurfaceRoot}
+			data-catalog-surface
+			data-theme={scopedMode ? "tedix" : undefined}
+			data-mode={scopedMode}
+			className={cn(
+				"min-w-0",
+				scopedMode && "min-h-full bg-kumo-canvas text-kumo-default",
+			)}
+		>
+			<div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 p-4 sm:p-6">
+				<header className="flex flex-wrap items-start justify-between gap-3">
+					<div className="flex min-w-0 flex-col gap-1">
+						{config.title ? (
+							<Text as="h1" role="title" weight="semibold">
+								{config.title}
+							</Text>
+						) : null}
+						{config.subtitle ? (
+							<Text as="p" role="body" tone="secondary">
+								{config.subtitle}
+							</Text>
+						) : null}
+					</div>
+					<div className="ms-auto flex shrink-0 items-center gap-1">
+						{colorMode === undefined ? (
+							<AppThemeButton
+								mode={mode}
+								compact
+								onToggle={() =>
+									workspaceId
+										? workspaceTheme.toggle()
+										: setLocalMode(mode === "dark" ? "light" : "dark")
+								}
+							/>
+						) : null}
+						<CatalogTsxExport config={config} />
+					</div>
 				</header>
-			) : null}
-			{renderElement(config.root)}
+				{renderElement(config.root)}
+			</div>
 		</section>
 	);
 }
