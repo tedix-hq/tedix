@@ -803,6 +803,7 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 			objectiveId: input.objectiveId,
 			workClass: input.workClass,
 			executor: input.executor,
+			executorType: input.executorType,
 			idPrefix: input.idPrefix,
 			titleContains: input.titleContains,
 			customerVisiblePreFilter: input.customerVisibleOnly,

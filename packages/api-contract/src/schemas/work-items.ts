@@ -2879,6 +2879,11 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 	objectiveId: z.uuid().optional(),
 	workClass: WorkItemClassSchema.optional(),
 	executor: WorkExecutorSchema.optional(),
+	executorType: WorkExecutorReferenceSchema.shape.type
+		.optional()
+		.describe(
+			"Match this executor type. When provided, executor names match exact IDs within the type.",
+		),
 	idPrefix: z
 		.string()
 		.regex(/^[0-9a-f-]{6,36}$/)

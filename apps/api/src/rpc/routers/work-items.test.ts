@@ -1470,6 +1470,39 @@ describe("bounded CLI projections using owning D1 reads", () => {
 			disposition: "proposed",
 		});
 	});
+	it("filters local tedi board rows by executor type and ID within the caller's organization", async () => {
+		const localId = "00000000-0000-4000-8000-000000000001";
+		const cloudId = "00000000-0000-4000-8000-000000000002";
+		const otherOrgId = "00000000-0000-4000-8000-000000000003";
+		const codexId = "00000000-0000-4000-8000-000000000004";
+		seed({ id: localId });
+		seed({ id: cloudId });
+		seed({ id: otherOrgId, orgId: "00000000-0000-4000-8000-000000000099" });
+		seed({ id: codexId });
+		const assign = sqlite.prepare(
+			"UPDATE work_items SET executor_type = ?, executor_id = ? WHERE id = ?",
+		);
+		assign.run("external_agent", "tedi", localId);
+		assign.run("tedi", "cloud-agent", cloudId);
+		assign.run("external_agent", "tedi", otherOrgId);
+		assign.run("external_agent", "codex", codexId);
+
+		const c = projectionClient();
+		const local = await c.listCliProjection({
+			view: "board",
+			executor: "tedi",
+			executorType: "external_agent",
+			limit: 1,
+		});
+		expect(local.data.map((row) => row.id)).toEqual([localId]);
+		expect(local.pagination).toMatchObject({ total: 1, hasMore: false });
+
+		const cloud = await c.listCliProjection({
+			view: "board",
+			executor: "tedi",
+		});
+		expect(cloud.data.map((row) => row.id)).toEqual([cloudId]);
+	});
 	it("retains org and scope refusals instead of returning empty data", async () => {
 		const id = "00000000-0000-4000-8000-000000000009";
 		seed({ id, orgId: "00000000-0000-4000-8000-000000000099" });
