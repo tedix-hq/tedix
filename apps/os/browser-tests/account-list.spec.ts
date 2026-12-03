@@ -186,19 +186,12 @@ try {
 						has: page.getByRole("button", { name: `${app} details` }),
 					});
 					await page.getByRole("button", { name: `${app} details` }).click();
-					assert.ok(
-						!(await appRow.innerText()).includes("What Tedix can do"),
-						`${label}: ${app} actions wait behind Details`,
-					);
-					await appRow
-						.getByRole("button", { name: "Details", exact: true })
-						.click();
 					const appDetails = await appRow.innerText();
 					for (const copy of [
 						"What Tedix can do with it",
 						"Read:",
 						"Create and edit:",
-						"Protected effects:",
+						"Approval required:",
 					])
 						assert.ok(
 							appDetails.includes(copy),
@@ -216,7 +209,7 @@ try {
 					"What Tedix can do with it",
 					"Read:",
 					"Create and edit:",
-					"Protected effects:",
+					"Approval required:",
 					"Tedix keeps your Gmail key",
 				])
 					assert.ok(

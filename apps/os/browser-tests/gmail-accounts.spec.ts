@@ -278,7 +278,6 @@ try {
 			path: `${evidence}sheets-permissions-${width}-${theme}.png`,
 			animations: "disabled",
 		});
-		await gmail.getByRole("button", { name: "Details", exact: true }).click();
 		for (const [slug, text] of [
 			["google-gmail", "Google Gmail uses owner@solstice.example"],
 			["google-gmail-tedix", "Google Gmail Tedix uses sam@solstice.example"],
@@ -289,13 +288,27 @@ try {
 				).includes(text),
 				`${label}: ${text}`,
 			);
+		await gmail
+			.getByRole("button", {
+				name: "Use sam@solstice.example for Google Gmail",
+			})
+			.click();
+		const switchAccount = page.getByRole("dialog", {
+			name: "Change the account for Google Gmail?",
+		});
 		assert.ok(
-			await gmail
-				.getByRole("button", {
-					name: "Use sam@solstice.example for Google Gmail",
-				})
-				.isVisible(),
-			`${label}: switching names the account and the app`,
+			(await switchAccount.innerText()).includes(
+				"Google Gmail will use sam@solstice.example",
+			),
+			`${label}: switching confirms the account and the app`,
+		);
+		await switchAccount.getByRole("button", { name: "Cancel" }).click();
+		await switchAccount.waitFor({ state: "hidden" });
+		assert.ok(
+			(
+				await gmail.locator('[data-app-account="google-gmail"]').innerText()
+			).includes("Google Gmail uses owner@solstice.example"),
+			`${label}: cancelling keeps the app on its original mailbox`,
 		);
 
 		const overflow = await page.evaluate(
