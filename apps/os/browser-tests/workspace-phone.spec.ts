@@ -91,6 +91,60 @@ try {
 	assert.doesNotMatch(page.url(), /workpiece=/);
 	await noSidewaysScroll("chat");
 
+	// On a phone, Return adds a line; the Send button sends.
+	const composer = page.locator(".workspace-chat-composer textarea");
+	await composer.click();
+	await composer.pressSequentially("first line");
+	await composer.press("Enter");
+	await composer.pressSequentially("second line");
+	assert.equal(
+		await composer.inputValue(),
+		"first line\nsecond line",
+		"Return on a phone keyboard adds a line instead of sending",
+	);
+
+	// The iOS keyboard keeps the page as tall as it was and slides the visible
+	// part down over it, so the composer must follow the visible part.
+	const visible = await page.evaluate(() => {
+		const viewport = window.visualViewport!;
+		const height = Math.round(innerHeight * 0.55);
+		const offsetTop = innerHeight - height;
+		Object.defineProperty(viewport, "height", {
+			configurable: true,
+			get: () => height,
+		});
+		Object.defineProperty(viewport, "offsetTop", {
+			configurable: true,
+			get: () => offsetTop,
+		});
+		viewport.dispatchEvent(new Event("resize"));
+		viewport.dispatchEvent(new Event("scroll"));
+		return { top: offsetTop, bottom: offsetTop + height };
+	});
+	// The chat fits the visible part once the shell has followed it.
+	await page.waitForFunction(
+		(height) =>
+			Math.round(
+				document.querySelector(".canvas-route-shell")!.getBoundingClientRect()
+					.height,
+			) === height,
+		visible.bottom - visible.top,
+	);
+	const typing = await composer.boundingBox();
+	assert(typing, "the composer is on the page");
+	assert(
+		typing.y >= visible.top && typing.y + typing.height <= visible.bottom,
+		`the composer (${typing.y}-${typing.y + typing.height}) stays in the part above the keyboard (${visible.top}-${visible.bottom})`,
+	);
+	await page.evaluate(() => {
+		const viewport = window.visualViewport!;
+		delete (viewport as { height?: number }).height;
+		delete (viewport as { offsetTop?: number }).offsetTop;
+		viewport.dispatchEvent(new Event("resize"));
+	});
+	await composer.fill("");
+	await composer.blur();
+
 	// The browser offers to install: one notice, with an Install button.
 	const offerInstall = () =>
 		page.evaluate(() => {

@@ -124,7 +124,7 @@ import {
 	WorkspaceChatComposerFiles,
 	WorkspaceChatDropZone,
 } from "@/components/workspace-chat-attach";
-import { isImeComposing } from "@/lib/keyboard";
+import { enterAddsLine, isImeComposing } from "@/lib/keyboard";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
@@ -3014,7 +3014,12 @@ function Composer({
 				}
 			}
 		}
-		if (event.key === "Enter" && !event.shiftKey && !isImeComposing(event)) {
+		if (
+			event.key === "Enter" &&
+			!event.shiftKey &&
+			!isImeComposing(event) &&
+			!enterAddsLine(event)
+		) {
 			event.preventDefault();
 			submit();
 		}

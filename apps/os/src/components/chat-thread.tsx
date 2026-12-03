@@ -45,7 +45,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { isImeComposing } from "@/lib/keyboard";
+import { enterAddsLine, isImeComposing } from "@/lib/keyboard";
 import {
 	appendVoiceTranscript,
 	useComposerDictation,
@@ -2662,7 +2662,11 @@ export function ChatThread({
 							// never to the composer.
 							if (isImeComposing(event)) return;
 							if (handleSkillPickerKey(event)) return;
-							if (event.key === "Enter" && !event.shiftKey) {
+							if (
+								event.key === "Enter" &&
+								!event.shiftKey &&
+								!enterAddsLine(event)
+							) {
 								event.preventDefault();
 								submit();
 							}

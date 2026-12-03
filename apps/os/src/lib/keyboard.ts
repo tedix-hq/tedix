@@ -35,3 +35,26 @@ export function isTypingEvent(
 			)
 	);
 }
+
+/**
+ * True on a phone or tablet whose only keyboard is on screen. There Return
+ * adds a line and the Send button sends, as in other AI chats: an on-screen
+ * keyboard has no Shift+Return, and iOS reports Shift on Return whenever it
+ * is about to capitalise, which would flip Return between sending and a new
+ * line. Cmd or Ctrl+Return still sends from an iPad's hardware keyboard.
+ * The desktop app is excluded: Chromium reports a coarse pointer on some
+ * 2-in-1 laptops that have a mouse attached.
+ */
+export function enterAddsLine(event: {
+	key: string;
+	metaKey: boolean;
+	ctrlKey: boolean;
+}): boolean {
+	if (event.key !== "Enter" || event.metaKey || event.ctrlKey) return false;
+	if (document.documentElement.dataset.desktopApp !== undefined) return false;
+	const media = globalThis.matchMedia;
+	return (
+		typeof media === "function" &&
+		media("(hover: none) and (pointer: coarse)").matches
+	);
+}

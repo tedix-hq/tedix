@@ -5,7 +5,10 @@ import type {
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ChatImagePreview } from "@/components/chat-image-preview";
+import {
+	ChatImageOpen,
+	ChatImagePreview,
+} from "@/components/chat-image-preview";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -50,23 +53,48 @@ export function WorkspaceChatMessageFiles({
 							file.title
 						)
 					) : (
-						<>
-							<ChatImagePreview
-								workspaceId={workspaceId}
-								outputId={file.outputId}
-								title={file.title}
-							/>
-							<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
-								{file.title}
-							</Link>{" "}
-							<Text as="span" role="caption">
-								· Revision {file.revision}
-							</Text>
-						</>
+						<WorkspaceFile workspaceId={workspaceId} file={file} />
 					)}
 				</li>
 			))}
 		</ul>
+	);
+}
+
+function WorkspaceFile({
+	workspaceId,
+	file,
+}: {
+	workspaceId: string;
+	file: WorkspaceChatAttachment;
+}) {
+	const [previewing, setPreviewing] = useState(false);
+	return (
+		<>
+			<ChatImagePreview
+				workspaceId={workspaceId}
+				outputId={file.outputId}
+				title={file.title}
+				onOpen={() => setPreviewing(true)}
+			/>
+			<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
+				{file.title}
+			</Link>{" "}
+			<Text as="span" role="caption">
+				· Revision {file.revision}
+			</Text>
+			<Dialog open={previewing} onOpenChange={setPreviewing}>
+				<DialogContent size="xl">
+					<DialogHeader>
+						<DialogTitle>{file.title}</DialogTitle>
+					</DialogHeader>
+					<WorkspaceFilePreview
+						workspaceId={workspaceId}
+						resourceId={file.outputId}
+					/>
+				</DialogContent>
+			</Dialog>
+		</>
 	);
 }
 
@@ -108,14 +136,16 @@ function ChatUpload({
 	return (
 		<>
 			{metadata && IMAGE_MIME_TYPES.includes(metadata.mimeType) ? (
-				<img
-					src={imageRenditionUrl(metadata.url, 640)}
-					srcSet={`${imageRenditionUrl(metadata.url, 640)} 1x, ${imageRenditionUrl(metadata.url, 1280)} 2x`}
-					alt={file.title}
-					className="workspace-chat-image-preview"
-					data-size="message"
-					data-testid="chat-image-preview"
-				/>
+				<ChatImageOpen title={file.title} onOpen={() => setPreviewing(true)}>
+					<img
+						src={imageRenditionUrl(metadata.url, 640)}
+						srcSet={`${imageRenditionUrl(metadata.url, 640)} 1x, ${imageRenditionUrl(metadata.url, 1280)} 2x`}
+						alt={file.title}
+						className="workspace-chat-image-preview"
+						data-size="message"
+						data-testid="chat-image-preview"
+					/>
+				</ChatImageOpen>
 			) : null}
 			<div className="flex flex-wrap items-center gap-2">
 				<Button variant="ghost" size="sm" onClick={() => setPreviewing(true)}>

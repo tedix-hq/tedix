@@ -661,6 +661,20 @@
 	object-fit: contain;
 }
 
+/* A sent picture opens larger when tapped. */
+.workspace-chat-image-open {
+	display: block;
+	padding: 0;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	cursor: zoom-in;
+}
+.workspace-chat-image-open:focus-visible {
+	outline: 2px solid var(--color-kumo-focus);
+	outline-offset: 2px;
+}
+
 .workspace-chat-image-preview[data-size="chip"] {
 	width: 20px;
 	height: 20px;

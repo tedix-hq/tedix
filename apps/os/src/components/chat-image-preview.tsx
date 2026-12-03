@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { osQuery } from "@/lib/os-query-options";
@@ -14,12 +15,15 @@ export function ChatImagePreview({
 	outputId,
 	title,
 	size = "message",
+	onOpen,
 }: {
 	workspaceId: string;
 	outputId: string;
 	title: string;
 	/** A chip in the composer shows a thumbnail; a sent message shows more. */
 	size?: "chip" | "message";
+	/** Tapping the picture opens it larger. */
+	onOpen?: () => void;
 }) {
 	// Read the one resource: a workspace's file list is capped, so a new
 	// upload in a busy workspace may not be on it.
@@ -46,7 +50,7 @@ export function ChatImagePreview({
 	// Preset-width renditions: a 96px chip, a 640px message preview (1280 for
 	// dense screens). The API serves the original when renditions are off.
 	const url = file.data.url;
-	return (
+	const image = (
 		<img
 			alt={title}
 			className="workspace-chat-image-preview"
@@ -59,5 +63,34 @@ export function ChatImagePreview({
 					: `${imageRenditionUrl(url, 640)} 1x, ${imageRenditionUrl(url, 1280)} 2x`
 			}
 		/>
+	);
+	return onOpen ? (
+		<ChatImageOpen title={title} onOpen={onOpen}>
+			{image}
+		</ChatImageOpen>
+	) : (
+		image
+	);
+}
+
+/** Makes a chat picture a button that opens it larger, as other AI chats do. */
+export function ChatImageOpen({
+	title,
+	onOpen,
+	children,
+}: {
+	title: string;
+	onOpen: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			className="workspace-chat-image-open"
+			aria-label={`Open ${title}`}
+			onClick={onOpen}
+		>
+			{children}
+		</button>
 	);
 }

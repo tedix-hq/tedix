@@ -414,6 +414,27 @@ a {
 .os-shell:has(.fd-work-shell) {
 	--viewport-tedix-height: 100dvh;
 }
+
+/*
+ * iOS does not shorten the page for its keyboard: it slides the visible part
+ * of the page down by `--viewport-tedix-top` instead. A shell that shrinks to
+ * the visible height but stays at the top of the page then moves up twice,
+ * and the composer at its bottom leaves the screen. Pinning the shell to the
+ * visible part keeps the header and the composer on screen together, and the
+ * page behind it does not scroll. Work keeps the whole page (above), so its
+ * shell stays in the page.
+ */
+.os-shell:not(:has(.fd-work-shell)),
+.canvas-route-shell {
+	position: fixed;
+	inset-inline: 0;
+	top: var(--viewport-tedix-top);
+}
+html:has(.os-shell:not(:has(.fd-work-shell))),
+html:has(.canvas-route-shell) {
+	overflow: hidden;
+	overscroll-behavior: none;
+}
 @media (max-width: 639px) {
 	.os-main:has(.fd-work-shell) {
 		padding-bottom: 0;
