@@ -101,7 +101,9 @@ async function readAgentWorkspace(
 			"tools/call",
 			{ name: "code", arguments: { code } },
 			{ Authorization: authorization },
-			(input, init) => fetchGateway(input, { ...init, redirect: "error" }),
+			// This Worker's compatibility settings support "manual", and
+			// mcpCall rejects non-2xx responses without following redirects.
+			(input, init) => fetchGateway(input, { ...init, redirect: "manual" }),
 		);
 		const result = checkResult.safeParse(raw);
 		if (!result.success) {

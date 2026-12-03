@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { exchangeToken } from "@tedix/auth/token-exchange";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -156,7 +155,7 @@ describe("agent Workspace checks", () => {
 		const service = {
 			fetch: vi.fn(async (request: Request) => {
 				expect(request.url).toBe(audience);
-				expect(request.redirect).toBe("error");
+				expect(request.redirect).toBe("manual");
 				expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
 				expect(request.headers.get("Cookie")).toBeNull();
 				expect(request.headers.get("X-Service-Binding")).toBeNull();
@@ -242,5 +241,26 @@ describe("agent Workspace checks", () => {
 		);
 		expect(response.status).toBe(401);
 		expect(await response.text()).not.toContain(workspaceId);
+	});
+
+	it("does not forward credentials to a redirect target", async () => {
+		const service = {
+			fetch: vi.fn(async (request: Request) => {
+				expect(request.url).toBe(audience);
+				expect(request.redirect).toBe("manual");
+				return Response.redirect("https://other.example/mcp", 307);
+			}),
+		};
+		const response = await handleTediConsole(
+			new Request(viewUrl, {
+				headers: { Authorization: `Bearer ${await agentToken()}` },
+			}),
+			api(),
+			"tenant-acme",
+			{ service, tenantSlug: "acme", organizationId: "acme-org" },
+		);
+		expect(service.fetch).toHaveBeenCalledOnce();
+		expect(response.status).toBe(503);
+		expect(response.headers.get("Location")).toBeNull();
 	});
 });
