@@ -13,6 +13,7 @@
 		"./schemas/commit-alias-counts": "./src/schemas/commit-alias-counts.ts",
 		"./schemas/d1-retention-archive": "./src/schemas/d1-retention-archive.ts",
 		"./schemas/d1-retention-row-trace": "./src/schemas/d1-retention-row-trace.ts",
+		"./schemas/platform-call-cost-parity": "./src/schemas/platform-call-cost-parity.ts",
 		"./schemas/deletion-inventory": "./src/schemas/deletion-inventory.ts",
 		"./schemas/hook-context": "./src/schemas/hook-context.ts",
 		"./contracts/rules": "./src/contracts/rules.ts",

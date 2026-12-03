@@ -179,6 +179,38 @@ export async function getBillingSettlementHealth(
 	};
 }
 
+export async function readBillingProviderReconciliation(
+	db: DbClient,
+	input: {
+		provider: string;
+		providerResource: string;
+		periodStart: string;
+		periodEnd: string;
+	},
+) {
+	const receipts = coreTable(db, schemaBillingProviderReconciliations);
+	const [receipt] = await db
+		.select({
+			status: receipts.status,
+			ledgerCostMicros: receipts.ledgerCostMicros,
+			providerCostMicros: receipts.providerCostMicros,
+			varianceMicros: receipts.varianceMicros,
+			usageRowCount: receipts.usageRowCount,
+			reconciledAt: receipts.reconciledAt,
+		})
+		.from(receipts)
+		.where(
+			and(
+				eq(receipts.provider, input.provider),
+				eq(receipts.providerResource, input.providerResource),
+				eq(receipts.periodStart, input.periodStart),
+				eq(receipts.periodEnd, input.periodEnd),
+			),
+		)
+		.limit(1);
+	return receipt ?? null;
+}
+
 export async function recordBillingProviderReconciliation(
 	db: DbClient,
 	input: {

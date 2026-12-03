@@ -13,7 +13,18 @@ import {
 	reviewedProviderCostSummary as costSummary,
 	type ReviewedProviderCostSummary as CostSummary,
 } from "@tedix/api-contract/schemas/cost-provenance";
-import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNull,
+	lt,
+	lte,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { DbClient } from "../client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
@@ -229,7 +240,11 @@ export interface ProviderSpendWindowTotals {
 
 export async function getProviderSpendWindowTotals(
 	db: DbClient | DbQueryClient | D1Database,
-	params: { provider: string; since: string },
+	params: {
+		provider: string;
+		since: string;
+		platformWindow?: { until: string };
+	},
 ): Promise<ProviderSpendWindowTotals> {
 	const query = "prepare" in db ? createDbQueryClient(db) : db;
 	const tediCallCosts = coreTable(query, schemaTediCallCosts);
@@ -245,6 +260,15 @@ export async function getProviderSpendWindowTotals(
 			and(
 				eq(tediCallCosts.provider, params.provider),
 				gte(tediCallCosts.snapshotAt, params.since),
+				// Bound the platform read by snapshot time and exclude tenant spend.
+				params.platformWindow
+					? and(
+							lt(tediCallCosts.snapshotAt, params.platformWindow.until),
+							isNull(tediCallCosts.orgId),
+							isNull(tediCallCosts.tediId),
+							eq(tediCallCosts.sessionType, "unattributed"),
+						)
+					: undefined,
 			),
 		);
 	const row = rows[0];
@@ -254,6 +278,22 @@ export async function getProviderSpendWindowTotals(
 		knownCostUsd: Number(row?.knownCostUsd ?? 0),
 		quarantinedCalls: Number(row?.quarantinedCalls ?? 0),
 	};
+}
+
+/** Observe the core replay identity without attempting a duplicate insert. */
+export async function readCallCostGatewayIdentity(
+	db: DbQueryClient,
+	rowId: string,
+	gatewayLogId: string,
+): Promise<"same_row" | "missing" | "conflict"> {
+	const costs = coreTable(db, schemaTediCallCosts);
+	const rows = await db
+		.select({ id: costs.id })
+		.from(costs)
+		.where(eq(costs.gatewayLogId, gatewayLogId))
+		.limit(2);
+	if (rows.length === 0) return "missing";
+	return rows.length === 1 && rows[0]?.id === rowId ? "same_row" : "conflict";
 }
 
 /** Attribution and usage evidence for one dispatched direct-Vertex call. */

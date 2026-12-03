@@ -45,6 +45,7 @@ import {
 } from "./d1-retention-archive-receipts";
 import { runD1Retention, withOverloadBackoff } from "./d1-retention-archive";
 import { traceD1RetentionRow } from "./d1-retention-row-trace";
+import { readPlatformCallCostParitySnapshot } from "./platform-call-cost-parity";
 
 const NOW = new Date("2026-10-21T12:00:00.000Z");
 const DAY = 86_400;
@@ -101,6 +102,7 @@ class MemoryBucket {
 		return (
 			value && {
 				size: value.byteLength,
+				customMetadata: this.metadata.get(key),
 				arrayBuffer: () => new Response(Uint8Array.from(value)).arrayBuffer(),
 			}
 		);
@@ -2062,6 +2064,57 @@ it("moves Postgres pages with stable timestamp ties and copies only finalized pl
 			.map((line) => JSON.parse(line).id)
 			.sort();
 		expect(archivedIds).toEqual(["platform-final", "platform-zero"]);
+
+		const input = {
+			workItemId: crypto.randomUUID(),
+			attemptId: crypto.randomUUID(),
+			archiveDay: "2024-01-01",
+			row: {
+				id: "platform-zero",
+				archiveKey: copies.find(([key]) => key.includes("/platform-zero-"))![0],
+			},
+			billing: {
+				periodStart: "2024-01-01",
+				periodEnd: "2024-02-01",
+				providerResource: "",
+			},
+		};
+		const inspect = (row = input.row) =>
+			readPlatformCallCostParitySnapshot({
+				db,
+				logs: logs.db,
+				bucket: bucket as unknown as R2Bucket,
+				input: { ...input, row },
+			});
+		const puts = bucket.puts;
+		expect(await inspect()).toMatchObject({
+			policy: { mode: "copy_to_logs_db", deletedRowsTotal: 0 },
+			archive: { keys: [expect.stringContaining("/_platform/2024-01-01/")] },
+			row: {
+				core: { gatewayLogId: "platform-zero", gatewayIdentity: "same_row" },
+				logs: { status: "match", divergentColumns: [] },
+				archive: {
+					status: "match",
+					sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+				},
+			},
+			billing: {
+				spend: spendBefore,
+				reconciliation: { ledgerCostMicros: 125_000, varianceMicros: 0 },
+			},
+		});
+		expect(
+			await inspect({ id: "pending-token", archiveKey: input.row.archiveKey }),
+		).toMatchObject({
+			row: {
+				core: null,
+				logs: { status: "missing" },
+				archive: { status: "missing" },
+			},
+		});
+		expect(bucket.puts).toBe(puts);
+		bucket.objects.set(input.row.archiveKey, new Uint8Array([0, 1]));
+		await expect(inspect()).rejects.toThrow("checksum mismatch");
 	} finally {
 		logs.sqlite.close();
 		await pg.close();

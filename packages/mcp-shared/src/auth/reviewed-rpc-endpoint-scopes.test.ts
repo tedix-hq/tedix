@@ -11,7 +11,7 @@ import {
 } from "./tool-scopes";
 
 const VALID =
-	/^(platform:admin|connections\.execute|mcp:(tedis|apps|memory|skills|content|catalog|observe|messaging|settings|work)\.(read|write|admin))$/;
+	/^(platform:admin|connections\.(read|execute)|mcp:(tedis|apps|memory|skills|content|catalog|observe|messaging|settings|work)\.(read|write|admin))$/;
 
 function resolve(
 	endpoint: string,

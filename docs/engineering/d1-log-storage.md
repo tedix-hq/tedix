@@ -394,6 +394,48 @@ confirmed in both destinations and `deletedRows` must stay zero. A divergent
 LOGS_DB copy stops the pilot's table pass. Check historical call-cost rows
 already moved under the former policy separately when measuring parity.
 
+### Read-only pilot checks
+
+Register `read_platform_call_cost_parity` as a read-only RPC tool for the
+checker's Connect organization, backed by
+`connections/readPlatformCallCostParity` and scoped to `connections.read`.
+Platform operators publish an active, ownerless **system** policy pack with
+slug `platform-call-cost-parity` and a definition of this shape:
+
+```json
+{
+	"platform-call-cost-parity": {
+		"organizationId": "<checker organization ID>",
+		"checkWorkItemIds": ["<independent Check Work Item ID>"]
+	}
+}
+```
+
+The runner needs an active `production_read` capability link and its own active
+admitted Attempt on a listed Check. Pass `workItemId` and `attemptId` to read
+policy state, including `off`, the effective keep window, and archive and
+deletion totals. Optional arguments:
+
+- `archiveDay` (`YYYY-MM-DD`) lists up to 20 objects under that day's
+  `_platform` prefix. A truncated list is a sample.
+- `row: { id, archiveKey? }` checks that one unattributed platform row is still
+  in core, compares all its columns with the active `LOGS_DB` copy and, if a
+  key is supplied, the checksum-verified R2 object. Use the core fingerprint
+  and `gatewayIdentity: "same_row"` before and after a separately authorized
+  replay. The read neither originates a replay nor proves that one occurred.
+- `billing: { periodStart, periodEnd, providerResource? }` reads exact core
+  spend for unattributed Workers AI calls over a UTC date window of at most
+  31 days, start inclusive and end exclusive. It also reads the stored Workers
+  AI reconciliation receipt for the exact date window and provider resource
+  (default empty). The receipt can cover a broader ledger than the
+  unattributed spend total. A missing receipt is reported as `null`.
+
+An unavailable binding, a missing row, and divergent values are distinct.
+Read observations are not an atomic snapshot across stores. Compare the
+same row and window over repeated reads, and attach the results to the Check
+as Work evidence. The tool does not change retention, replay ingestion,
+reconcile billing, or write Work evidence.
+
 Source retirement requires Database-owner authorization, same-row and exact
 reader parity across core and all relevant logs partitions, and a tested
 restore from the verified R2 copy. Before considering settled organization

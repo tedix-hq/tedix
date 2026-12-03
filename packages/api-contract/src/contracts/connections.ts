@@ -45,6 +45,10 @@ import {
 	D1MigrationEvidenceOutputSchema,
 } from "../schemas/d1-migration-evidence";
 import {
+	PlatformCallCostParityInputSchema,
+	PlatformCallCostParityOutputSchema,
+} from "../schemas/platform-call-cost-parity";
+import {
 	destructiveAuditReason,
 	StatelessDestructiveConfirmationShape,
 } from "./cognitive";
@@ -614,6 +618,17 @@ export const connectionsContract = oc
 			})
 			.input(D1MigrationEvidenceInputSchema)
 			.output(D1MigrationEvidenceOutputSchema),
+
+		readPlatformCallCostParity: oc
+			.route({
+				method: "POST",
+				path: "/platform-call-cost-parity",
+				tags: ["internal"],
+				summary:
+					"Read platform call-cost retention and billing parity for an admitted Check",
+			})
+			.input(PlatformCallCostParityInputSchema)
+			.output(PlatformCallCostParityOutputSchema),
 
 		/**
 		 * List connections available to a tedi

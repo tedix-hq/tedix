@@ -399,6 +399,16 @@ export async function listActiveD1RetentionPolicies(
 	return rows.filter((row) => row.mode !== "off");
 }
 
+export async function readCallCostRetentionPolicy(db: DbQueryClient) {
+	const policies = coreTable(db, d1RetentionPolicies);
+	const [policy] = await db
+		.select()
+		.from(policies)
+		.where(eq(policies.tableName, "tedi_call_costs"))
+		.limit(1);
+	return policy ?? null;
+}
+
 /**
  * A row in LOGS_DB representation plus its native source fingerprint and
  * exact timestamp cursor. D1 rows also retain rowid in archive receipts.
@@ -522,6 +532,20 @@ export async function readD1RetentionRow(
 		undefined,
 		id,
 	);
+	return row ?? null;
+}
+
+export async function readPlatformCallCostRetentionRow(
+	db: DbQueryClient,
+	id: string,
+): Promise<D1RetentionRow | null> {
+	const table = D1_RETENTION_TABLES.tedi_call_costs!;
+	const [row] = await db.all<D1RetentionRow>(sql`
+		SELECT ${retentionRowColumns(db, table)} FROM ${table.table}
+		WHERE id = ${id} AND org_id IS NULL AND tedi_id IS NULL
+		AND session_type = 'unattributed' AND run_id IS NULL AND work_item_id IS NULL
+		AND billing_reservation_id IS NULL AND provider_execution_id IS NULL
+		LIMIT 1`);
 	return row ?? null;
 }
 
@@ -886,7 +910,7 @@ function attributionIsMovable(): SQL {
 }
 
 /** Workers AI's reported charge is present, including a reported zero charge. */
-function platformCallCostCanBeCopied(row: D1RetentionRow): boolean {
+export function platformCallCostCanBeCopied(row: D1RetentionRow): boolean {
 	return (
 		row.org_id === null &&
 		row.tedi_id === null &&
