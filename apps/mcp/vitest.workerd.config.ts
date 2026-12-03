@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig, runnerImport } from "vite-plus";
-import { compatibilityDate } from "./cloudflare.config";
+import { compatibilityDate, compatibilityFlags } from "./cloudflare.config";
 
 type UpstreamFixture = typeof import("./test/fixtures/upstream-mcp");
 let upstreamFixture: Promise<UpstreamFixture> | undefined;
@@ -30,7 +30,7 @@ export default defineConfig({
 			main: "./src/index.ts",
 			miniflare: {
 				compatibilityDate,
-				compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+				compatibilityFlags,
 				workerLoaders: { LOADER: {} },
 				durableObjects: {
 					MCP_SUBSCRIPTIONS: {
@@ -59,6 +59,7 @@ export default defineConfig({
 							new URL("./test/fixtures/api-service.mjs", import.meta.url),
 						),
 						compatibilityDate,
+						compatibilityFlags: ["enable_request_signal"],
 					},
 				],
 			},

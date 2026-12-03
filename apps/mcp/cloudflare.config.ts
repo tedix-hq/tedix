@@ -18,6 +18,13 @@ const aggregateEpochKvId = runtimeEnv?.MCP_AGGREGATE_EPOCH_KV_ID?.trim();
 const remoteDev =
 	runtimeEnv?.TEDIX_DEV_REMOTE_TARGET === "shared-production-data";
 export const compatibilityDate = "2026-05-14";
+// `enable_request_signal` opts pre-2026-11-17 compatibility dates into
+// aborting `request.signal` when a client disconnects before SSE starts.
+export const compatibilityFlags = [
+	"nodejs_compat",
+	"global_fetch_strictly_public",
+	"enable_request_signal",
+];
 // Shown wherever production takes a value from the private deploy values.
 const PLACEHOLDER = "configured-via-private-overlay";
 export const productionIngress = {
@@ -52,7 +59,7 @@ export default defineConfig(({ mode }) => {
 			// screens the URL before DNS, so a public-looking hostname that resolves
 			// to a private address passes it; the flag makes every global `fetch()`
 			// leave as public Internet traffic instead of reaching a zone origin.
-			compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+			compatibilityFlags,
 			workersDev: productionIngress.workersDev,
 			previewUrls: productionIngress.previewUrls,
 			...(live.active

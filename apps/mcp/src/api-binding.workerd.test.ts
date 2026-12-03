@@ -21,4 +21,61 @@ describe("real MCP Worker to API service binding", () => {
 			error: "Upstream unavailable",
 		});
 	});
+
+	it("aborts an in-flight handler subrequest when the client disconnects before SSE starts", async () => {
+		const service = (env as unknown as CloudflareEnv).API_SERVICE;
+		const runId = "before-first-notification";
+		const disconnect = new AbortController();
+		const call = SELF.fetch("https://cancel-fixture.mcp.tedix.dev/mcp", {
+			method: "POST",
+			headers: {
+				Accept: "application/json, text/event-stream",
+				"Content-Type": "application/json",
+				"MCP-Protocol-Version": "2026-07-28",
+				"Mcp-Method": "tools/call",
+				"Mcp-Name": "read_slow_upstream",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: {
+					name: "read_slow_upstream",
+					arguments: { runId },
+					_meta: {
+						"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+						"io.modelcontextprotocol/clientCapabilities": {},
+					},
+				},
+			}),
+			signal: disconnect.signal,
+		}).catch((error: unknown) => error);
+
+		await expect
+			.poll(
+				async () => {
+					const probe = await service.fetch(
+						`https://api/fixture-hang-state?runId=${runId}`,
+					);
+					return (await probe.json()) as {
+						started: boolean;
+						aborted: boolean;
+					};
+				},
+				{ timeout: 5_000 },
+			)
+			.toEqual({ started: true, aborted: false });
+
+		disconnect.abort();
+		await call;
+
+		await expect
+			.poll(async () => {
+				const probe = await service.fetch(
+					`https://api/fixture-hang-state?runId=${runId}`,
+				);
+				return (await probe.json()) as { started: boolean; aborted: boolean };
+			})
+			.toEqual({ started: true, aborted: true });
+	});
 });

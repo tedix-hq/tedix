@@ -74,5 +74,5 @@ export function organizationScopedRequest(
 	// different selected organization. The authenticated human/scopes survive.
 	headers.delete("x-tedix-auth-tedi-id");
 	headers.delete("X-Tedix-Organization");
-	return new Request(request, { headers });
+	return new Request(request, { headers, signal: request.signal });
 }

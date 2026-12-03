@@ -82,6 +82,7 @@ describe("Connect organization targeting", () => {
 		).toThrow();
 	});
 	it("replaces authenticated organization context without modifying the original request", async () => {
+		const disconnect = new AbortController();
 		const request = new Request("https://connect.mcp.tedix.dev/mcp", {
 			method: "POST",
 			headers: {
@@ -93,6 +94,7 @@ describe("Connect organization targeting", () => {
 				"x-tedix-auth-scopes": "mcp:work.read",
 			},
 			body: "{}",
+			signal: disconnect.signal,
 		});
 		const scoped = organizationScopedRequest(request, tedix.organizationId);
 		expect(scoped.headers.get("x-tedix-auth-org-id")).toBe(
@@ -107,7 +109,10 @@ describe("Connect organization targeting", () => {
 		);
 		expect(scoped.headers.get("x-tedix-auth-scopes")).toBe("mcp:work.read");
 		expect(request.headers.get("x-tedix-auth-org-id")).toBe("wrong");
+		expect(scoped.signal.aborted).toBe(false);
 		expect(await scoped.text()).toBe("{}");
+		disconnect.abort();
+		expect(scoped.signal.aborted).toBe(true);
 	});
 	it("only replaces active-tenant matching for the verified gateway on the Connect host", async () => {
 		const resolvedApp = {

@@ -1685,5 +1685,5 @@ export function stripRedundantApiKeyHeader(request: Request): Request {
 		return request;
 	const headers = new Headers(request.headers);
 	headers.delete("X-API-Key");
-	return new Request(request, { headers });
+	return new Request(request, { headers, signal: request.signal });
 }

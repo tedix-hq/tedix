@@ -1801,6 +1801,7 @@ const worker = {
 						method: "POST",
 						headers,
 						body: await request.text(),
+						signal: request.signal,
 					}),
 				);
 			}

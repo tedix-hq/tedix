@@ -175,6 +175,8 @@ export async function registerDynamicTool(
 		registeredResourceUris,
 		securitySchemes: widgetSecSchemes,
 		handler: async (args, ctx) => {
+			const signal = ctx.mcpReq?.signal;
+			signal?.throwIfAborted();
 			const extra = {
 				_meta: resolveToolRequestMeta(ctx.mcpReq?._meta, agent.requestMeta),
 			};
@@ -198,9 +200,11 @@ export async function registerDynamicTool(
 					executionArgs,
 					verifiedHomeAgentPrincipalId,
 					verifiedOwnerToolUserId,
-				) =>
-					projectNativeOutputEvidence(
+				) => {
+					signal?.throwIfAborted();
+					return projectNativeOutputEvidence(
 						await executeTool(agent, tool, executionArgs, {
+							signal,
 							adapterScope,
 							homeApprovedCall: isApprovedReplayCall(agent, { extra }),
 							verifiedHomeAgentPrincipalId,
@@ -210,7 +214,8 @@ export async function registerDynamicTool(
 								(tool.resultStrategy as ResultStrategy) ?? "merge",
 						}),
 						tool.outputSchema,
-					),
+					);
+				},
 			);
 			return guarded.failure ?? guarded.result!;
 		},
