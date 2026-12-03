@@ -805,6 +805,27 @@ it("loads memberships for the explicit target only, whatever the selection size"
 			},
 		});
 	}
+	await db.insert(apps).values([
+		{
+			id: "unrelated-app",
+			organizationId: "org-1",
+			name: "Unrelated app",
+			slug: "example-0",
+		},
+		{
+			id: "non-default-gateway",
+			organizationId: "org-2",
+			name: "Non-default gateway",
+			slug: "example-0",
+			metadata: {
+				mcpConfig: {
+					authMode: "authenticated",
+					codeMode: true,
+					aggregateApps: [{ slug: "some-app" }],
+				},
+			},
+		},
+	]);
 	for (const selectedTenantIds of [tenants.slice(0, 1), tenants]) {
 		const base = { ...key, selectedTenantIds };
 		expect(

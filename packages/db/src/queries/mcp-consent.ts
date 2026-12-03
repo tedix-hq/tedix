@@ -356,12 +356,39 @@ export async function getMcpConsentVerificationState(
 	const owner = alias(apps, "audience_owner");
 	const targetGateway = alias(apps, "target_gateway");
 	const target = input.targetOrganization;
+	const isMultiOrg = appMultiOrgConsent(db, apps);
+	const isPostgres = coreStore(db) === "postgres";
+	const unifiedSlug = isPostgres
+		? sql`right(${gateway.slug}, 8) = '-unified'`
+		: sql`substr(${gateway.slug}, -8) = '-unified'`;
+	const gatewayEligibility = isPostgres
+		? sql`${gateway.metadata} #>> '{mcpConfig,authMode}' = 'authenticated'
+			AND ${gateway.metadata} #> '{mcpConfig,codeMode}' = 'true'::jsonb
+			AND ((jsonb_typeof(${gateway.metadata} #> '{mcpConfig,aggregateApps}') = 'array'
+					AND ${gateway.metadata} #> '{mcpConfig,aggregateApps}' <> '[]'::jsonb)
+				OR (jsonb_typeof(${gateway.metadata} #> '{mcpConfig,aggregateTedis}') = 'array'
+					AND ${gateway.metadata} #> '{mcpConfig,aggregateTedis}' <> '[]'::jsonb)
+				OR ${unifiedSlug})`
+		: sql`json_extract(${gateway.metadata}, '$.mcpConfig.authMode') = 'authenticated'
+			AND json_type(${gateway.metadata}, '$.mcpConfig.codeMode') = 'true'
+			AND (json_array_length(${gateway.metadata}, '$.mcpConfig.aggregateApps') > 0
+				OR json_array_length(${gateway.metadata}, '$.mcpConfig.aggregateTedis') > 0
+				OR ${unifiedSlug})`;
+	const gatewaySlug = sql`(SELECT ${gateway.slug} FROM ${apps} AS "gateway"
+		WHERE ${gateway.organizationId} = ${memberOrg.id} AND ${gatewayEligibility}
+		ORDER BY (${unifiedSlug}) DESC LIMIT 1)`;
+	// The indexed slug lookup finds candidates. Only the chosen gateway's
+	// slug can match an alias, and ID targets still require a routable gateway.
 	const targetCondition =
 		target === undefined
 			? sql`1 = 1`
-			: sql`(${memberOrg.descopeTenantId} = ${target} OR ${memberOrg.id} = ${target}
-		OR ${memberOrg.id} IN (SELECT ${targetGateway.organizationId} FROM ${apps} AS "target_gateway"
-			WHERE ${targetGateway.slug} IN (${target}, ${`${target}-unified`})))`;
+			: sql`(CASE WHEN ${memberOrg.descopeTenantId} = ${target} OR ${memberOrg.id} = ${target}
+				THEN CASE WHEN ${isMultiOrg} THEN ${gatewaySlug} IS NOT NULL ELSE true END
+			WHEN ${isMultiOrg} THEN CASE WHEN ${memberOrg.id} IN (
+				SELECT ${targetGateway.organizationId} FROM ${apps} AS "target_gateway"
+				WHERE ${targetGateway.slug} IN (${target}, ${`${target}-unified`})
+			) THEN ${gatewaySlug} IN (${target}, ${`${target}-unified`}) ELSE false END
+			ELSE ${apps.slug} IN (${target}, ${`${target}-unified`}) END)`;
 	type Membership = {
 		organizationId: string;
 		descopeTenantId: string;
@@ -373,23 +400,14 @@ export async function getMcpConsentVerificationState(
 		gatewaySlug: string | null;
 	};
 	const memberships = (
-		coreStore(db) === "postgres"
+		isPostgres
 			? // #>> yields SQL NULL for absent and JSON null, and unquoted text
 				// for a string, like json_extract on D1.
 				sql<string>`(SELECT COALESCE(json_agg(json_build_object(
 		'organizationId', ${memberOrg.id}, 'descopeTenantId', ${memberOrg.descopeTenantId},
 		'status', ${organizationMembers.status},
 		'inboundClientPolicyJson', (${memberOrg.metadata} #>> '{mcpInboundClientPolicy}'),
-		'gatewaySlug', (CASE WHEN ${appMultiOrgConsent(db, apps)} THEN (SELECT ${gateway.slug} FROM ${apps} AS "gateway"
-			WHERE ${gateway.organizationId} = ${memberOrg.id}
-			AND ${gateway.metadata} #>> '{mcpConfig,authMode}' = 'authenticated'
-			AND ${gateway.metadata} #> '{mcpConfig,codeMode}' = 'true'::jsonb
-			AND ((jsonb_typeof(${gateway.metadata} #> '{mcpConfig,aggregateApps}') = 'array'
-					AND ${gateway.metadata} #> '{mcpConfig,aggregateApps}' <> '[]'::jsonb)
-				OR (jsonb_typeof(${gateway.metadata} #> '{mcpConfig,aggregateTedis}') = 'array'
-					AND ${gateway.metadata} #> '{mcpConfig,aggregateTedis}' <> '[]'::jsonb)
-				OR right(${gateway.slug}, 8) = '-unified')
-			ORDER BY (right(${gateway.slug}, 8) = '-unified') DESC LIMIT 1) END)
+		'gatewaySlug', (CASE WHEN ${isMultiOrg} THEN ${gatewaySlug} END)
 	)), '[]'::json)::text FROM ${organizations} AS "member_org" INNER JOIN ${organizationMembers}
 		ON ${organizationMembers.organizationId} = ${memberOrg.id}
 		AND ${organizationMembers.descopeUserId} = ${input.descopeUserId}
@@ -399,14 +417,7 @@ export async function getMcpConsentVerificationState(
 		'organizationId', ${memberOrg.id}, 'descopeTenantId', ${memberOrg.descopeTenantId},
 		'status', ${organizationMembers.status},
 		'inboundClientPolicyJson', (json_extract(${memberOrg.metadata}, '$.mcpInboundClientPolicy') || ''),
-		'gatewaySlug', (CASE WHEN ${appMultiOrgConsent(db, apps)} THEN (SELECT ${gateway.slug} FROM ${apps} AS "gateway"
-			WHERE ${gateway.organizationId} = ${memberOrg.id}
-			AND json_extract(${gateway.metadata}, '$.mcpConfig.authMode') = 'authenticated'
-			AND json_type(${gateway.metadata}, '$.mcpConfig.codeMode') = 'true'
-			AND (json_array_length(${gateway.metadata}, '$.mcpConfig.aggregateApps') > 0
-				OR json_array_length(${gateway.metadata}, '$.mcpConfig.aggregateTedis') > 0
-				OR substr(${gateway.slug}, -8) = '-unified')
-			ORDER BY (substr(${gateway.slug}, -8) = '-unified') DESC LIMIT 1) END)
+		'gatewaySlug', (CASE WHEN ${isMultiOrg} THEN ${gatewaySlug} END)
 	)) FROM ${organizations} AS "member_org" INNER JOIN ${organizationMembers}
 		ON ${organizationMembers.organizationId} = ${memberOrg.id}
 		AND ${organizationMembers.descopeUserId} = ${input.descopeUserId}

@@ -499,6 +499,14 @@ describe("MCP consent verification plan (postgres)", () => {
 		const multiOrg = await plan({ ...install, selectedTenantIds: ["tenant"] });
 		expect(multiOrg).toMatch(/Index Scan using uniq_app_org_slug/);
 		expect(multiOrg).not.toMatch(/uniq_app_org_slug[^\n]*never executed/);
+		const targeted = await getMcpConsentVerificationState(db, {
+			...install,
+			selectedTenantIds: ["tenant"],
+			targetOrganization: "example",
+		});
+		expect(targeted?.memberships.map((member) => member.gatewaySlug)).toEqual([
+			"example-unified",
+		]);
 		const singleTenant = await plan({
 			...install,
 			mcpServerId: "single-resource",
