@@ -78,7 +78,9 @@ describe("request filing atomic audit", () => {
 		expect(
 			(await getAgentSessionRequest(db, { ...owner, id: row.id }))?.projectId,
 		).toBeNull();
-		expect(await listRequestFilings(db, owner)).toHaveLength(2);
+		expect(
+			(await listRequestFilings(db, owner)).map((event) => event.id),
+		).toEqual([corrected?.event.id, filed?.event.id]);
 	});
 	it("rejects foreign owners, tenants and destinations without writing audit events", async () => {
 		const { db, row, project } = await fixture();
@@ -142,6 +144,9 @@ it("shares only explicitly chosen correction examples inside the same organizati
 	expect(await listSharedFilingExamples(db, "org-other")).toEqual([]);
 	expect(
 		await listRequestFilings(db, { ...owner, userId: "user-grace" }),
+	).toEqual([]);
+	expect(
+		await listRequestFilings(db, { ...owner, organizationId: "org-other" }),
 	).toEqual([]);
 	expect(await listRequestFilings(db, owner)).toHaveLength(1);
 });

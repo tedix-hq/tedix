@@ -3,10 +3,12 @@ import { createDbQueryClient } from "../query-client";
 import { projects } from "../schema/projects";
 import { organizations } from "../schema/organizations";
 import { getOrganizationSessionProjectBindings } from "./organizations";
+import { tediCallCosts } from "../schema/tedis";
 import { workAttempts, workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
+	listTediLaneSources,
 	listWorkAgentSessions,
 	listWorkProjectContributorSources,
 	reportWorkAgentSessionStatus,
@@ -20,6 +22,52 @@ const OTHER_USER = "user-grace";
 const T0 = "2026-10-06T10:00:00.000Z";
 const T1 = "2026-10-06T10:05:00.000Z";
 const T2 = "2026-10-06T10:10:00.000Z";
+
+it("lists tedi lane costs only for the organization's selected runs", async () => {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	try {
+		// Admission is not under test; only the admitted run's costs are read.
+		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		await db.insert(workItems).values({
+			id: "work",
+			orgId: ORG,
+			title: "Example",
+			admissionSpecRevision: "test",
+			createdAt: T0,
+		});
+		await db.insert(workAttempts).values({
+			id: "attempt",
+			orgId: ORG,
+			workItemId: "work",
+			attemptNumber: 1,
+			executorType: "tedi",
+			executorId: "tedi-example",
+			runId: "run",
+			startedAt: T1,
+			heartbeatAt: T1,
+			expiresAt: T2,
+		});
+		await db.insert(tediCallCosts).values(
+			[
+				{ id: "selected", orgId: ORG, runId: "run" },
+				{ id: "unrelated", orgId: ORG, runId: "another-run" },
+				{ id: "foreign", orgId: OTHER_ORG, runId: "run" },
+			].map((cost) => ({
+				...cost,
+				tediId: "tedi-example",
+				gatewayLogId: cost.id,
+				gatewayId: "gateway",
+				model: "model",
+				snapshotAt: T1,
+			})),
+		);
+		const { costs } = await listTediLaneSources(db, ORG, T0);
+		expect(costs.map((cost) => cost.id)).toEqual(["selected"]);
+	} finally {
+		sqlite.close();
+	}
+});
 
 it("validates a full prefix configuration inside the organization and below D1's parameter ceiling", async () => {
 	const db = createDbQueryClient(

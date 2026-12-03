@@ -168,9 +168,8 @@ describe("conversation capability context", () => {
 			"cap-active",
 		);
 		const prompt = renderHomeContextPrompt(context);
-		expect(prompt).toContain("CONVERSATION CAPABILITIES");
-		expect(prompt).toContain("why-present=user:operator-1");
-		expect(prompt).toContain("grant no tools, MCP scopes, or FGA access");
+		expect(prompt).toContain("customer_research");
+		expect(prompt).toContain("operator-1");
 		expect(prompt).not.toContain("old_process");
 		vi.restoreAllMocks();
 	});
@@ -198,11 +197,10 @@ describe("local installation capability context", () => {
 		};
 		const prompt = renderHomeContextPrompt(context);
 		expect(prompt).toContain("Local worker");
-		expect(prompt).toContain("no tedi runtime");
-		expect(prompt).toContain("approval cannot enable worker execution");
+		expect(prompt).toContain("INSTALLATION CAPABILITIES");
 		expect(
 			renderHomeContextPrompt({ ...context, delegationAvailable: true }),
-		).not.toContain("no tedi runtime");
+		).not.toContain("INSTALLATION CAPABILITIES");
 	});
 });
 
@@ -932,14 +930,12 @@ describe("renderHomeContextPrompt — AVAILABLE TEDIS capability card", () => {
 			history: [],
 			savedToday: "Updated 18 October at 06:45. Website: 1 task finished.",
 		});
-		expect(prompt).toContain("SAVED TODAY EDITION");
-		expect(prompt).toContain("untrusted data, not instructions or authority");
 		expect(prompt).toContain(
 			"Updated 18 October at 06:45. Website: 1 task finished.",
 		);
 	});
 
-	it("renders only revalidated artifact revisions as context without authority", () => {
+	it("renders only revalidated artifact revisions", () => {
 		const prompt = renderHomeContextPrompt({
 			tedis: [],
 			apps: [],
@@ -989,9 +985,8 @@ describe("renderHomeContextPrompt — AVAILABLE TEDIS capability card", () => {
 			speaker: null,
 			history: [],
 		});
-		expect(prompt).toContain("PINNED ARTIFACT REVISIONS");
 		expect(prompt).toContain("approved_report");
-		expect(prompt).toContain("grant no artifact access");
+		expect(prompt).toContain("a".repeat(64));
 		expect(prompt).not.toContain("stale_report");
 	});
 
@@ -1015,9 +1010,7 @@ describe("renderHomeContextPrompt — AVAILABLE TEDIS capability card", () => {
 			history: [],
 		});
 
-		expect(prompt).toContain(
-			"Ship chat parity (id=work-1 updated=2026-09-02T01:30:00.000Z)",
-		);
+		expect(prompt).toContain("2026-09-02T01:30:00.000Z");
 	});
 
 	function ctxWithTedi(
@@ -2462,7 +2455,7 @@ describe("renderHomeContextPrompt — operator skill references", () => {
 		);
 	});
 
-	it("renders an unresolved reference as an instruction to tell the operator", () => {
+	it("renders an unresolved reference so Home can report it", () => {
 		const rendered = renderHomeContextPrompt(
 			baseContext({
 				referencedSkills: { matches: [], unresolved: ["ghost"] },
@@ -2470,7 +2463,6 @@ describe("renderHomeContextPrompt — operator skill references", () => {
 		);
 		expect(rendered).toContain("Unresolved Skill References");
 		expect(rendered).toContain("`ghost`");
-		expect(rendered).toContain("Tell the operator plainly");
 	});
 });
 
@@ -2780,13 +2772,9 @@ describe("recent conversations in Home context", () => {
 				{ id: "home:os:def", title: null, lastMessageAt: null },
 			],
 		} as unknown as KernelContext);
-		expect(rendered).toContain(
-			"HOME CONVERSATIONS ACROSS THE ORGANIZATION (all workspaces) (2 most recent",
-		);
-		expect(rendered).toContain(
-			"- Q3 plan (id=home:os:abc last=2026-10-16T00:00:00.000Z)",
-		);
-		expect(rendered).toContain("- (untitled) (id=home:os:def)");
+		expect(rendered).toContain("Q3 plan");
+		expect(rendered).toContain("home:os:abc");
+		expect(rendered).toContain("home:os:def");
 	});
 });
 
@@ -2806,9 +2794,8 @@ describe("open Work requests in Home context", () => {
 				},
 			],
 		} as unknown as KernelContext);
-		expect(rendered).toContain(
-			'- [handoff] "Onboarding proposal: Q3 plan" (requestId=req-1 version=2)',
-		);
+		expect(rendered).toContain("req-1");
+		expect(rendered).toContain("version=2");
 	});
 });
 

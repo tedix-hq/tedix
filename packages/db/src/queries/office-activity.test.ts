@@ -331,130 +331,142 @@ describe.each(["d1", "postgres"] as const)(
 				await close();
 			}
 		});
-		it.skipIf(store !== "postgres")(
-			"reads legacy and prefixed Attempt sessions without accepting another harness",
-			async () => {
-				const { db, close } = await fixture(store);
-				const at = "2026-11-25T00:00:00.000Z";
-				const expiresAt = "2026-11-25T01:00:00.000Z";
-				try {
-					await db
-						.insert(coreTable(db, organizations))
-						.values({ id: "example", name: "Example", slug: "example" });
-					await db.insert(coreTable(db, workAgentSessions)).values({
-						id: "session",
+		it("reads recent canonical events for legacy and prefixed Attempt sessions", async () => {
+			const { db, close } = await fixture(store);
+			const at = "2026-11-25T00:00:00.000Z";
+			const expiresAt = "2026-11-25T01:00:00.000Z";
+			try {
+				await db
+					.insert(coreTable(db, organizations))
+					.values({ id: "example", name: "Example", slug: "example" });
+				await db.insert(coreTable(db, workAgentSessions)).values({
+					id: "session",
+					organizationId: "example",
+					userId: "ada",
+					harness: "codex",
+					sessionKey: "session",
+					state: "working",
+					stateSince: at,
+					lastEventAt: at,
+				});
+				await db.insert(coreTable(db, externalAgentPrincipals)).values({
+					id: "agent",
+					organizationId: "example",
+					key: "agent",
+					displayName: "Agent",
+					credentialBindingType: "owner_user",
+					credentialBindingId: "ada",
+					createdByType: "user",
+					createdById: "ada",
+				});
+				for (const [id, externalSessionKey] of [
+					["bare", "session"],
+					["prefixed", "codex:session"],
+					["wrong", "claude-code:session"],
+				] as const) {
+					await db.insert(coreTable(db, workItems)).values({
+						id,
+						orgId: "example",
+						title: id,
+						disposition: "accepted",
+						admissionSpecRevision: `spec-${id}`,
+						createdAt: at,
+						updatedAt: at,
+					});
+					await db.insert(coreTable(db, externalAgentSessions)).values({
+						id: `executor-session-${id}`,
+						organizationId: "example",
+						principalId: "agent",
+						externalSessionKey,
+						harness: id === "wrong" ? "claude-code" : "codex",
+						harnessVersion: "1",
+						modelProvider: "test",
+						modelId: "test",
+						modelVersion: "1",
+						identitySource: "explicit",
+						startedAt: at,
+						lastSeenAt: at,
+					});
+					await db.insert(coreTable(db, workAdmissions)).values({
+						id: `admission-${id}`,
+						orgId: "example",
+						workItemId: id,
+						workItemVersion: 1,
+						admissionSpecRevision: `spec-${id}`,
+						executorType: "external_agent",
+						executorId: "agent",
+						executorSessionId: `executor-session-${id}`,
+						externalSessionKey,
+						decision: "admitted",
+						decidedAt: at,
+						expiresAt,
+						createdAt: at,
+					});
+					await db.insert(coreTable(db, workAttempts)).values({
+						id: `attempt-${id}`,
+						admissionId: `admission-${id}`,
+						expiresAt,
+						orgId: "example",
+						workItemId: id,
+						executorType: "external_agent",
+						executorId: "agent",
+						executorSessionId: `executor-session-${id}`,
+						externalSessionKey,
+						attemptNumber: 1,
+						runtimeState: "finished",
+						outcome: "succeeded",
+						startedAt: at,
+						heartbeatAt: at,
+						finishedAt: at,
+						summary: "done",
+					});
+					await db.insert(coreTable(db, workEvents)).values({
+						id: `event-${id}`,
+						orgId: "example",
+						workItemId: id,
+						eventType: "work.completed",
+						actorType: "system",
+						actorId: "tedix",
+						occurredAt: at,
+					});
+				}
+				await db.insert(coreTable(db, workEvents)).values(
+					[
+						{ id: "settled", occurredAt: at },
+						{ id: "old", occurredAt: "2026-11-24T23:59:59.000Z" },
+					].map((event) => ({
+						...event,
+						orgId: "example",
+						workItemId: "prefixed",
+						attemptId: "attempt-prefixed",
+						eventType: "attempt.settled" as const,
+						actorType: "system" as const,
+						actorId: "tedix",
+					})),
+				);
+				const sources = await readOfficeCanonicalSources(
+					db,
+					{
 						organizationId: "example",
 						userId: "ada",
-						harness: "codex",
-						sessionKey: "session",
-						state: "working",
-						stateSince: at,
-						lastEventAt: at,
-					});
-					await db.insert(coreTable(db, externalAgentPrincipals)).values({
-						id: "agent",
-						organizationId: "example",
-						key: "agent",
-						displayName: "Agent",
-						credentialBindingType: "owner_user",
-						credentialBindingId: "ada",
-						createdByType: "user",
-						createdById: "ada",
-					});
-					for (const [id, externalSessionKey] of [
-						["bare", "session"],
-						["prefixed", "codex:session"],
-						["wrong", "claude-code:session"],
-					] as const) {
-						await db.insert(coreTable(db, workItems)).values({
-							id,
-							orgId: "example",
-							title: id,
-							disposition: "accepted",
-							admissionSpecRevision: `spec-${id}`,
-							createdAt: at,
-							updatedAt: at,
-						});
-						await db.insert(coreTable(db, externalAgentSessions)).values({
-							id: `executor-session-${id}`,
-							organizationId: "example",
-							principalId: "agent",
-							externalSessionKey,
-							harness: id === "wrong" ? "claude-code" : "codex",
-							harnessVersion: "1",
-							modelProvider: "test",
-							modelId: "test",
-							modelVersion: "1",
-							identitySource: "explicit",
-							startedAt: at,
-							lastSeenAt: at,
-						});
-						await db.insert(coreTable(db, workAdmissions)).values({
-							id: `admission-${id}`,
-							orgId: "example",
-							workItemId: id,
-							workItemVersion: 1,
-							admissionSpecRevision: `spec-${id}`,
-							executorType: "external_agent",
-							executorId: "agent",
-							executorSessionId: `executor-session-${id}`,
-							externalSessionKey,
-							decision: "admitted",
-							decidedAt: at,
-							expiresAt,
-							createdAt: at,
-						});
-						await db.insert(coreTable(db, workAttempts)).values({
-							id: `attempt-${id}`,
-							admissionId: `admission-${id}`,
-							expiresAt,
-							orgId: "example",
-							workItemId: id,
-							executorType: "external_agent",
-							executorId: "agent",
-							executorSessionId: `executor-session-${id}`,
-							externalSessionKey,
-							attemptNumber: 1,
-							runtimeState: "finished",
-							outcome: "succeeded",
-							startedAt: at,
-							heartbeatAt: at,
-							finishedAt: at,
-							summary: "done",
-						});
-						await db.insert(coreTable(db, workEvents)).values({
-							id: `event-${id}`,
-							orgId: "example",
-							workItemId: id,
-							eventType: "work.completed",
-							actorType: "system",
-							actorId: "tedix",
-							occurredAt: at,
-						});
-					}
-					const sources = await readOfficeCanonicalSources(
-						db,
-						{
-							organizationId: "example",
-							userId: "ada",
-							descopeUserId: "descope-ada",
-						},
-						at,
-					);
-					expect(
-						sources.events.map((row) => [
-							row.workItemId,
-							row.attemptId,
-							row.resultRecorded,
-						]),
-					).toEqual([
-						["prefixed", "attempt-prefixed", true],
-						["bare", "attempt-bare", true],
-					]);
-				} finally {
-					await close();
-				}
-			},
-		);
+						descopeUserId: "descope-ada",
+					},
+					at,
+				);
+				expect(
+					sources.events.map((row) => [
+						row.id,
+						row.attemptId,
+						row.resultRecorded,
+					]),
+				).toEqual([
+					["settled", "attempt-prefixed", true],
+					["event-prefixed", "attempt-prefixed", true],
+					["event-bare", "attempt-bare", true],
+				]);
+			} finally {
+				await close();
+			}
+		});
 	},
 );

@@ -17,6 +17,38 @@ import {
 } from "./learning-feedback";
 import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
 
+it("limits learning history after filtering by tenant, personal scope and surface", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	try {
+		sqlite.exec(schemaDdl({ foreignKeys: false }, learningInteractionEvents));
+		const db = createDbClient(createD1Facade(sqlite));
+		const insert = sqlite.prepare(`INSERT INTO learning_interaction_events
+			(id, organization_id, actor_type, client_event_id, event_kind, scope_kind, scope_id, surface, occurred_at, created_at)
+			VALUES (?, ?, 'user', ?, 'accepted', ?, ?, ?, ?, ?)`);
+		for (const [id, org, scope, scopeId, surface, day] of [
+			["old", "org", "project", "project", "decision_capture", "01"],
+			["shared", "org", "project", "project", "decision_capture", "02"],
+			["own", "org", "personal", "ada", "decision_capture", "03"],
+			["other-surface", "org", "personal", "ada", "other", "04"],
+			["private", "org", "personal", "grace", "decision_capture", "05"],
+			["foreign", "foreign", "personal", "ada", "decision_capture", "06"],
+		]) {
+			const at = `2026-11-${day}T00:00:00.000Z`;
+			insert.run(id!, org!, id!, scope!, scopeId!, surface!, at, at);
+		}
+		const input = { organizationId: "org", personalScopeId: "ada", limit: 2 };
+		const unfiltered = await listLearningInteractions(db, input);
+		expect(unfiltered.map((row) => row.id)).toEqual(["other-surface", "own"]);
+		const filtered = await listLearningInteractions(db, {
+			...input,
+			surfaces: ["decision_capture"],
+		});
+		expect(filtered.map((row) => row.id)).toEqual(["own", "shared"]);
+	} finally {
+		sqlite.close();
+	}
+});
+
 it("persists one tenant's policy without overwriting unrelated metadata or changing another tenant", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(schemaDdl(organizations));

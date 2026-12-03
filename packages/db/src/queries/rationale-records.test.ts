@@ -15,6 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { tediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRationaleRecords } from "../schema/rationale-records";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
@@ -23,10 +24,32 @@ import {
 	countRationaleRunToolEvents,
 	createRationaleRecord,
 	createRationaleRecordIdempotent,
+	getRecentCompletedByCategory,
 	resolveOutcomeStatusForProof,
 	skillWorkflowDispatchOutcome,
 	skillWorkflowToolCallRefs,
 } from "./rationale-records";
+
+it("selects the latest non-pending rationale for the requested tedi and category", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	try {
+		sqlite.exec(schemaDdl({ foreignKeys: false }, tediRationaleRecords));
+		const db = createDbClient(createD1Facade(sqlite));
+		const insert = sqlite.prepare(`INSERT INTO tedi_rationale_records
+			(id, tedi_id, org_id, action, rationale, category, outcome_status, created_at)
+			VALUES (?, ?, 'org', 'Review', 'Example', ?, ?, ?)`);
+		insert.run("old", "tedi", "review", "success", "2026-11-01");
+		insert.run("failure", "tedi", "review", "failure", "2026-11-02");
+		insert.run("unverified", "tedi", "review", "unverified", "2026-11-03");
+		insert.run("pending", "tedi", "review", "pending", "2026-11-04");
+		insert.run("other-tedi", "other", "review", "success", "2026-11-04");
+		insert.run("other-category", "tedi", "other", "success", "2026-11-04");
+		const rows = await getRecentCompletedByCategory(db, "tedi", "review", 2);
+		expect(rows.map((row) => row.id)).toEqual(["unverified", "failure"]);
+	} finally {
+		sqlite.close();
+	}
+});
 
 describe("rationale runtime-event count", () => {
 	it("counts terminal tool events for the run", async () => {
