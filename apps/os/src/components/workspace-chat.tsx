@@ -45,6 +45,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
+import { observeScrollResize } from "@tedix/chat-transport/composer-semantics";
 import { ChatSkillPills } from "@/components/chat-skill-picker";
 import {
 	composerReachableSkills,
@@ -1082,6 +1083,36 @@ function Thread({
 		}
 		if (stick.current) node.scrollTop = node.scrollHeight;
 	});
+	// Pictures loading and markdown reflowing change the height after render;
+	// keep a thread that was at the bottom there.
+	useEffect(() => {
+		const node = scroller.current;
+		if (!node) return;
+		const stopResize = observeScrollResize(node, () => stick.current);
+		let observer: ResizeObserver | undefined;
+		let mutations: MutationObserver | undefined;
+		if (typeof ResizeObserver !== "undefined") {
+			const watched = new Set<Element>();
+			observer = new ResizeObserver(() => {
+				if (stick.current) node.scrollTop = node.scrollHeight;
+			});
+			const watch = () => {
+				for (const child of Array.from(node.children)) {
+					if (watched.has(child)) continue;
+					watched.add(child);
+					observer?.observe(child);
+				}
+			};
+			watch();
+			mutations = new MutationObserver(watch);
+			mutations.observe(node, { childList: true });
+		}
+		return () => {
+			stopResize();
+			observer?.disconnect();
+			mutations?.disconnect();
+		};
+	}, [threadKey]);
 	return (
 		<div className="workspace-chat-thread-frame">
 			<div
@@ -1232,12 +1263,20 @@ function Thread({
 				<Button
 					className="workspace-chat-jump"
 					icon={<ArrowDown aria-hidden />}
-					onClick={() => {
+					onClick={(event) => {
 						stick.current = true;
 						threadPositions.delete(threadKey);
 						setAtLatest(true);
 						const node = scroller.current;
-						if (node) node.scrollTop = node.scrollHeight;
+						if (node)
+							node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+						// Enter or Space (no pointer) puts the cursor back in the composer.
+						if (event.detail === 0)
+							document
+								.querySelector<HTMLTextAreaElement>(
+									"[data-workspace-chat-input]",
+								)
+								?.focus({ preventScroll: true });
 					}}
 					size="sm"
 					variant="secondary"
@@ -2847,6 +2886,11 @@ function Composer({
 		historyPosition.current = null;
 		setDraft("");
 		setSelected(() => []);
+		// A mouse click on Send moved focus to the button; keep typing here. On
+		// a phone, drop the keyboard instead.
+		if (window.matchMedia?.("(pointer: coarse)").matches)
+			textarea.current?.blur();
+		else textarea.current?.focus({ preventScroll: true });
 	};
 	const caret = selection.draft === draft ? selection.caret : draft.length;
 	const command =
@@ -3074,6 +3118,7 @@ function Composer({
 					<DictationCapture dictation={dictation} className="px-0" />
 				) : null}
 				<Textarea
+					data-workspace-chat-input=""
 					aria-label={label}
 					aria-autocomplete="list"
 					aria-controls={
