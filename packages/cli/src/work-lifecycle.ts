@@ -688,6 +688,37 @@ export async function workComplete(
 	return terminalWorkResult(ctx, id, call.value, `Completed ${id}.`);
 }
 
+export async function workDecideReview(
+	ctx: WorkContext,
+	id: string,
+	action: string,
+): Promise<number> {
+	const reason = ctx.work.reason?.trim();
+	if (!id || (action !== "close" && action !== "recheck") || !reason)
+		throw new Error(
+			'Usage: tedix work decide-review <id> close|recheck --reason "<reason>"',
+		);
+	const callable = mutationCallable(
+		ctx.work.as?.trim(),
+		"work.decide_escalated_work_review",
+	);
+	id = await resolveWorkItemId(ctx, id);
+	const call = await boardCall(ctx, callable, { id, action, reason });
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			`Could not decide review for ${id}: ${call.error.message}`,
+		);
+	return ok(ctx, call.value, () =>
+		console.log(
+			action === "close"
+				? `Closed ${id} by owner decision.`
+				: `Queued another independent Check for ${id}.`,
+		),
+	);
+}
+
 export async function workTrailers(
 	ctx: WorkContext,
 	id: string,

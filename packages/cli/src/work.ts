@@ -54,6 +54,7 @@ import {
 	workSettle,
 	workSubmitEvidence,
 	workComplete,
+	workDecideReview,
 	workTrailers,
 	workCancel,
 	workMove,
@@ -276,6 +277,7 @@ Lifecycle:
               [--review-policy none|check|review|approval]
               [--commit <sha> ...]
   complete <id>
+  decide-review <id> close|recheck --reason "<reason>" (accountable owner, after an escalated Check failure)
   cancel <id> [--reason <summary>]
   parent <id> <parent|none>
   unrelate <id> <related> --kind <kind>
@@ -425,6 +427,7 @@ const VERBS: Record<string, VerbHandler> = {
 	settle: (ctx, id) => workSettle(ctx, id),
 	"submit-evidence": (ctx, id) => workSubmitEvidence(ctx, id),
 	complete: (ctx, id) => workComplete(ctx, id),
+	"decide-review": (ctx, id, action) => workDecideReview(ctx, id, action),
 	cancel: (ctx, id) => workCancel(ctx, id),
 	move: (ctx, id) => workMove(ctx, id),
 	parent: (ctx, id, text) => workParent(ctx, id, text),

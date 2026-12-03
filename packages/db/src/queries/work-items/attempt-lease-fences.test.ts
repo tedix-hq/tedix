@@ -36,6 +36,7 @@ import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
 import {
 	blockingWorkItem,
 	changePendingWorkReviewPolicy,
+	decideEscalatedWorkReview,
 	isReviewExcludedSession,
 	openHistoricalWorkCheck,
 	recordOverdueWorkReviews,
@@ -503,6 +504,136 @@ describe("Work review on hand-in", () => {
 			db.select().from(workItems).where(eq(workItems.parentWorkItemId, "work"));
 		return { db, sqlite, checkId, settleCheck, original, children };
 	}
+
+	it.each(["close", "recheck"] as const)(
+		"lets the accountable owner %s after the check following a rethink fails",
+		async (action) => {
+			const { db, settleCheck, original, children } = await handedInCheck();
+			await db
+				.update(workItems)
+				.set({ reviewRound: 3 })
+				.where(eq(workItems.id, "work"));
+			await settleCheck(
+				"succeeded",
+				verdictMetadata({ verdict: "fail", findings: ["Still broken"] }),
+			);
+			const fix = (await children()).find(
+				(child) => child.metadata?.reviewStep === "fix",
+			)!;
+			expect(fix.dispatchState).toBe("held");
+			const overdue = "2026-10-03T00:00:00.000Z";
+			await recordOverdueWorkReviews(db, "org", overdue);
+			expect(
+				(await children()).find((child) => child.id === fix.id)?.dispatchState,
+			).toBe("held");
+
+			const sha = "d".repeat(40);
+			if (action === "recheck") {
+				// Reproduce a landed escalated fix with no new Check queued.
+				await db
+					.update(workItems)
+					.set({ dispatchState: "ready" })
+					.where(eq(workItems.id, fix.id));
+				await db.insert(workAttempts).values({
+					id: "fix-attempt",
+					orgId: "org",
+					workItemId: fix.id,
+					executorType: "external_agent",
+					executorId: "maker",
+					executorSessionId: "fix-session",
+					externalSessionKey: "codex:fix-session",
+					runtimeState: "running",
+					attemptNumber: 1,
+					startedAt: at,
+					heartbeatAt: at,
+					expiresAt: expiry,
+				});
+				await settleWorkItemAttempt(db, {
+					orgId: "org",
+					workItemId: fix.id,
+					attemptId: "fix-attempt",
+					executor: { type: "external_agent", id: "maker" },
+					sessionId: "fix-session",
+					externalSessionKey: "codex:fix-session",
+					outcome: "succeeded",
+					settledAt: "2026-10-01T00:04:00.000Z",
+					metadata: { laneResult: { commitSha: sha } },
+				});
+				expect((await original()).reviewWorkItemId).toBeNull();
+			}
+
+			const item = await original();
+			const readiness = await readWorkItemReadiness(db, {
+				orgId: "org",
+				workItemId: item.id,
+				derivedAt: overdue,
+			});
+			expect(
+				readiness?.readiness.reasons.map((reason) => reason.detail).join(" "),
+			).toContain("tedix work decide-review work");
+			const decision = { action, reason: "Reviewed the independent evidence." };
+			await expect(
+				decideEscalatedWorkReview(db, item, "other-user", decision, overdue),
+			).rejects.toThrow("accountable owner");
+			const result = await decideEscalatedWorkReview(
+				db,
+				item,
+				"owner",
+				decision,
+				overdue,
+			);
+			await expect(
+				decideEscalatedWorkReview(db, item, "owner", decision, overdue),
+			).rejects.toThrow("Work changed");
+			const events = await db
+				.select()
+				.from(workEvents)
+				.where(eq(workEvents.workItemId, item.id));
+			expect(events.filter((event) => event.actorId === "owner")).toMatchObject(
+				[
+					{
+						eventType:
+							action === "close" ? "work.completed" : "work.review_queued",
+						actorType: "user",
+						payload: { ownerDecision: action, reason: decision.reason },
+					},
+				],
+			);
+			if (action === "close") {
+				expect(result).toMatchObject({
+					disposition: "completed",
+					completedAt: overdue,
+					reviewWorkItemId: null,
+					reviewPolicy: "check",
+				});
+				expect(
+					(await children()).find((child) => child.id === fix.id)?.disposition,
+				).toBe("cancelled");
+			} else {
+				expect(result).toMatchObject({
+					disposition: "accepted",
+					reviewRound: 4,
+					reviewPolicy: "check",
+				});
+				expect(
+					(await children()).find(
+						(child) => child.id === result.reviewWorkItemId,
+					),
+				).toMatchObject({
+					disposition: "accepted",
+					dispatchState: "ready",
+					metadata: {
+						reviewStep: "check",
+						reviewVersion: `commits ${sha}`,
+						reviewExcludedSessionId: "fix-session",
+					},
+				});
+				expect(workReviewWaitDetail(result)).toContain(
+					`for Work ${result.reviewWorkItemId}`,
+				);
+			}
+		},
+	);
 
 	it("completes the original when the check passes", async () => {
 		const { settleCheck, original, children } = await handedInCheck();

@@ -182,6 +182,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	cancel_work_interaction: "workInteractions/cancel",
 	cancel_work_items: "workItems/cancel",
 	complete_work_item: "workItems/complete",
+	decide_escalated_work_review: "workItems/decideEscalatedReview",
 	create_work_case: "workItems/createCase",
 	ack_work_interaction_delivery: "workInteractions/ackDelivery",
 	record_reply_draft_delivery: "workInteractions/recordDraftDelivery",

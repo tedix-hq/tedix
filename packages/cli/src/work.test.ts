@@ -119,6 +119,7 @@ const TEST_ENDPOINTS: Record<string, string> = {
 	cancel_work_interaction: "workInteractions/cancel",
 	cancel_work_items: "workItems/cancel",
 	complete_work_item: "workItems/complete",
+	decide_escalated_work_review: "workItems/decideEscalatedReview",
 	create_work_case: "workItems/createCase",
 	ack_work_interaction_delivery: "workInteractions/ackDelivery",
 	record_reply_draft_delivery: "workInteractions/recordDraftDelivery",
@@ -1416,6 +1417,19 @@ describe("canonical work lifecycle", () => {
 		expect(sources).toHaveLength(1);
 		expect(sources[0]).toContain("work.complete_work_item");
 		expect(sources[0]).not.toContain("review_work_item_evidence");
+	});
+
+	test("sends the owner decision and reason for an escalated review", async () => {
+		const { ctx, sources } = makeContext({
+			reason: "Independent check confirmed the fix.",
+		});
+		expect(await runWork(`decide-review ${ITEM} close`, ctx)).toBe(0);
+		expect(sources).toHaveLength(1);
+		expect(sources[0]).toContain("work.decide_escalated_work_review");
+		expect(sources[0]).toContain('"action":"close"');
+		expect(sources[0]).toContain(
+			'"reason":"Independent check confirmed the fix."',
+		);
 	});
 
 	test("refuses a review-evidence invocation instead of quietly ignoring it", async () => {

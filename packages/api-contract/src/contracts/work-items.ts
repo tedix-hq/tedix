@@ -872,6 +872,29 @@ export const workItemsContract = oc
 			.input(ListWorkRecoveryProjectionInputSchema)
 			.output(ListWorkRecoveryProjectionResultSchema),
 
+		decideEscalatedReview: oc
+			.route({
+				method: "POST",
+				path: "/{id}/escalated-review-decision",
+				summary:
+					"Close an escalated hand-in or request one more independent Check",
+				description:
+					"The accountable owner records a reason and chooses what to do after an independent Check following a rethink fails.",
+			})
+			.input(
+				z
+					.strictObject({
+						id: z.uuid(),
+						action: z.enum(["close", "recheck"]),
+						reason: z.string().trim().min(1).max(4000),
+					})
+					.refine(
+						({ reason }) => !containsCardSecret(reason),
+						CARD_SECRET_MESSAGE,
+					),
+			)
+			.output(WorkItemSchema),
+
 		openHistoricalCheck: oc
 			.route({
 				method: "POST",

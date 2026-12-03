@@ -824,6 +824,7 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/addCaseComment": "add_work_case_comment",
 	"workItems/detachCaseWorkItem": "detach_work_case_item",
 	"workItems/restoreFiling": "restore_work_filing",
+	"workItems/decideEscalatedReview": "decide_escalated_work_review",
 	"workItems/openHistoricalCheck": "open_historical_work_check",
 	"workItems/replaceAdmissionSpecification":
 		"replace_work_admission_specification",
@@ -989,6 +990,7 @@ export const WORK_HIERARCHY_KIND_OVERRIDES: Record<
 	"workItems/addCaseComment": "write",
 	"workItems/detachCaseWorkItem": "write",
 	"workItems/restoreFiling": "write",
+	"workItems/decideEscalatedReview": "write",
 	"workItems/openHistoricalCheck": "write",
 	"workItems/replaceAdmissionSpecification": "write",
 	"workItems/getAdmissionSpecification": "read",

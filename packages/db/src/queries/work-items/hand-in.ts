@@ -40,7 +40,11 @@ import {
 	workItemRelations as d1WorkItemRelations,
 	workItemComments as d1WorkItemComments,
 } from "../../schema/work-items";
-import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
+import {
+	ACTIVE_ATTEMPT_STATES,
+	WorkFactoryError,
+	getScopedWorkItem,
+} from "./factory-state";
 import { getOrganizationWorkCheckMode } from "../organizations";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { HandInReview } from "./review-level";
@@ -775,6 +779,231 @@ function createReviewStep(
 		);
 }
 
+async function latestReviewDelivery(db: DbQueryClient, parent: WorkItem) {
+	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
+	// Drive the lookup from the delivery IDs so D1 seeks each Attempt by ID.
+	const [delivery] = await db
+		.select(getColumns(attempts))
+		.from(sql`(
+			SELECT ${parent.handedInAttemptId} AS attempt_id
+			UNION ALL
+			SELECT fix.handed_in_attempt_id FROM ${items} fix
+			WHERE fix.parent_work_item_id = ${parent.id}
+			AND fix.org_id = ${parent.orgId}
+			AND fix.review_of_work_item_id = ${parent.id}
+			AND fix.disposition = 'completed'
+			AND ${jsonRead(db, sql`fix.metadata`, ["reviewStep"])} = 'fix'
+		) deliveries`)
+		.crossJoin(attempts)
+		.where(
+			and(
+				eq(attempts.id, sql`deliveries.attempt_id`),
+				eq(attempts.orgId, parent.orgId),
+				inArray(attempts.outcome, ["succeeded", "landed_unverified"]),
+			),
+		)
+		.orderBy(desc(attempts.finishedAt), desc(attempts.id))
+		.limit(1);
+	return delivery;
+}
+
+function awaitsEscalatedReviewDecision(item: WorkItem) {
+	const policy = workReviewPolicy(item);
+	return (
+		item.disposition === "accepted" &&
+		item.handedInAt &&
+		!item.reviewOfWorkItemId &&
+		!item.metadata?.reviewStep &&
+		(policy === "check" || policy === "review") &&
+		item.reviewRound > CHECK_ROUND_CAP &&
+		(!item.reviewWorkItemId ||
+			item.reviewWorkItemId !== item.metadata?.reviewExtraCheckId)
+	);
+}
+
+export async function decideEscalatedWorkReview(
+	db: DbQueryClient,
+	item: WorkItem,
+	actorId: string,
+	decision: { action: "close" | "recheck"; reason: string },
+	at: string,
+) {
+	if (
+		item.accountableOwnerType !== "user" ||
+		item.accountableOwnerId !== actorId
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Only the accountable owner can decide",
+		);
+	if (!awaitsEscalatedReviewDecision(item))
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Work is not waiting for an escalated review decision",
+		);
+
+	const pending = item.reviewWorkItemId
+		? await getScopedWorkItem(db, item.orgId, item.reviewWorkItemId)
+		: undefined;
+	if (
+		pending &&
+		(pending.reviewOfWorkItemId !== item.id ||
+			pending.metadata?.reviewStep !== "fix" ||
+			(pending.disposition !== "completed" &&
+				pending.disposition !== "cancelled" &&
+				(pending.disposition !== "accepted" ||
+					pending.dispatchState !== "held")))
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Wait for the current review or fix to finish",
+		);
+	const heldFix = pending?.disposition === "accepted" ? pending : undefined;
+
+	const recheck = decision.action === "recheck";
+	const delivery = recheck ? await latestReviewDelivery(db, item) : undefined;
+	if (recheck && !delivery)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"The delivery Attempt could not be found",
+		);
+
+	const version = delivery ? resultVersionOf(delivery) : undefined;
+	const lastVerdict = item.metadata?.reviewLastVerdict;
+	const priorVersion = isRecord(lastVerdict)
+		? textOf(lastVerdict.version, 1000)
+		: undefined;
+	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
+	const decisionId = crypto.randomUUID();
+	const checkId = recheck ? decisionId : null;
+	const noActiveAttempt = (workItemId: string) => sql`NOT EXISTS (
+		SELECT 1 FROM ${attempts}
+		WHERE ${and(
+			eq(attempts.orgId, item.orgId),
+			eq(attempts.workItemId, workItemId),
+			inArray(attempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+			sql`(${attempts.expiresAt} IS NULL OR ${attempts.expiresAt} > ${at})`,
+		)}
+	)`;
+	const changed = sql`${jsonRead(db, items.metadata, ["reviewOwnerDecisionId"])} = ${decisionId}`;
+	const [updated] = await db.batch([
+		db
+			.update(items)
+			.set({
+				disposition: recheck ? "accepted" : "completed",
+				completedAt: recheck ? null : at,
+				reviewWorkItemId: checkId,
+				reviewDueAt: recheck ? reviewDue(at) : null,
+				metadata: {
+					...item.metadata,
+					reviewWaiter: null,
+					reviewOwnerDecisionId: decisionId,
+					reviewExtraCheckId: checkId,
+				},
+				updatedAt: at,
+				version: item.version + 1,
+			})
+			.where(
+				and(
+					eq(items.orgId, item.orgId),
+					eq(items.id, item.id),
+					eq(items.version, item.version),
+					noOpenCheck(db, item),
+					noActiveAttempt(item.id),
+					heldFix
+						? sql`EXISTS (
+				SELECT 1 FROM ${items} fix
+				WHERE fix.org_id = ${item.orgId} AND fix.id = ${heldFix.id}
+				AND fix.version = ${heldFix.version} AND fix.dispatch_state = 'held'
+				AND ${noActiveAttempt(heldFix.id)}
+			)`
+						: undefined,
+				),
+			)
+			.returning({ id: items.id }),
+		reviewEvent(db, {
+			item,
+			actorId,
+			at,
+			after: changed,
+			event: recheck ? "work.review_queued" : "work.completed",
+			payload: {
+				ownerDecision: decision.action,
+				reason: decision.reason,
+				reviewRound: item.reviewRound,
+				reviewWorkItemId: checkId,
+				deliveryAttemptId: delivery?.id ?? null,
+				cancelledFixWorkItemId: heldFix?.id ?? null,
+			},
+		}),
+		...(checkId && delivery
+			? [
+					createReviewStep(db, item, {
+						id: checkId,
+						step: "check",
+						at,
+						after: changed,
+						excludedSession: sessionOf(delivery),
+						excludedLane:
+							delivery.executorType === "external_agent"
+								? (delivery.executorId ?? undefined)
+								: undefined,
+						version,
+						priorVersion: priorVersion === version ? undefined : priorVersion,
+						posted: postedReviewFindings(item),
+						evidence: originalEvidence(delivery),
+					}),
+				]
+			: []),
+		...(heldFix
+			? [
+					db
+						.update(items)
+						.set({
+							disposition: "cancelled",
+							cancelledAt: at,
+							updatedAt: at,
+							version: heldFix.version + 1,
+							metadata: jsonWrite(
+								db,
+								items.metadata,
+								["reviewOwnerDecisionId"],
+								decisionId,
+							),
+						})
+						.where(
+							and(
+								eq(items.orgId, item.orgId),
+								eq(items.id, heldFix.id),
+								eq(items.version, heldFix.version),
+								sql`EXISTS (SELECT 1 FROM ${items} WHERE ${items.orgId} = ${item.orgId}
+					AND ${items.id} = ${item.id} AND ${changed})`,
+							),
+						),
+					reviewEvent(db, {
+						item: heldFix,
+						actorId,
+						at,
+						after: changed,
+						event: "work.cancelled",
+						payload: { reason: decision.reason, sourceWorkItemId: item.id },
+					}),
+				]
+			: []),
+	]);
+	if (!updated.length)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Work changed or has an active Attempt or Check",
+		);
+	announceCommittedWorkItemChange(item.orgId, item.id);
+	if (checkId) announceCommittedWorkItemChange(item.orgId, checkId);
+	if (heldFix) announceCommittedWorkItemChange(item.orgId, heldFix.id);
+	return getScopedWorkItem(db, item.orgId, item.id);
+}
+
 /** Offer a fresh observation of a closed delivery, keeping its closeout intact. */
 export async function openHistoricalWorkCheck(
 	db: DbQueryClient,
@@ -803,30 +1032,7 @@ export async function openHistoricalWorkCheck(
 			"Historical Checks require a completed delivery",
 		);
 
-	const attempts = coreTable(db, d1WorkAttempts);
-	// Drive the lookup from the delivery IDs so D1 seeks each Attempt by ID.
-	const [delivery] = await db
-		.select(getColumns(attempts))
-		.from(sql`(
-			SELECT ${parent.handedInAttemptId} AS attempt_id
-			UNION ALL
-			SELECT fix.handed_in_attempt_id FROM ${items} fix
-			WHERE fix.parent_work_item_id = ${parent.id}
-			AND fix.org_id = ${parent.orgId}
-			AND fix.review_of_work_item_id = ${parent.id}
-			AND fix.disposition = 'completed'
-			AND ${jsonRead(db, sql`fix.metadata`, ["reviewStep"])} = 'fix'
-		) deliveries`)
-		.crossJoin(attempts)
-		.where(
-			and(
-				eq(attempts.id, sql`deliveries.attempt_id`),
-				eq(attempts.orgId, parent.orgId),
-				inArray(attempts.outcome, ["succeeded", "landed_unverified"]),
-			),
-		)
-		.orderBy(desc(attempts.finishedAt), desc(attempts.id))
-		.limit(1);
+	const delivery = await latestReviewDelivery(db, parent);
 	if (!delivery)
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -2111,8 +2317,8 @@ export function workReviewWaitDetail(
 	const waiter = item.metadata?.reviewWaiter;
 	if (isRecord(waiter) && typeof waiter.on === "string")
 		return `Handed in. The independent check could not judge. Waiting on ${waiter.on} by ${String(waiter.dueAt ?? item.reviewDueAt)}: ${String(waiter.what ?? "see the Work comments")}`;
-	if (item.reviewRound > CHECK_ROUND_CAP)
-		return `Handed in. The check after a rethink failed too. Waiting on ${item.accountableOwnerId} to decide by ${item.reviewDueAt}.`;
+	if (awaitsEscalatedReviewDecision(item))
+		return `Handed in. The check after a rethink failed. The accountable owner can run tedix work decide-review ${item.id} close --reason "<reason>" or use recheck in place of close.`;
 	return checkExecutorId
 		? `Handed in. Waiting on ${checkExecutorId} for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`
 		: `Handed in. Waiting on an independent executor for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`;
@@ -2139,6 +2345,10 @@ export async function recordOverdueWorkReviews(
 				eq(items.orgId, orgId),
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
+				// An escalated fix is held for an explicit owner decision.
+				sql`(${items.reviewRound} <= ${CHECK_ROUND_CAP}
+					OR ${items.reviewPolicy} = 'approval'
+					OR ${items.reviewWorkItemId} = ${jsonRead(db, items.metadata, ["reviewExtraCheckId"])})`,
 				sql`(
 					(${items.reviewPolicy} IN ('check', 'review') AND EXISTS (
 						SELECT 1 FROM ${items} finished_review
@@ -2250,6 +2460,16 @@ export async function recordOverdueWorkReviews(
 					.update(items)
 					.set({
 						reviewWorkItemId: id,
+						...(item.reviewRound > CHECK_ROUND_CAP
+							? {
+									metadata: jsonWrite(
+										db,
+										items.metadata,
+										["reviewExtraCheckId"],
+										id,
+									),
+								}
+							: {}),
 						reviewDueAt: reviewDue(at),
 						updatedAt: at,
 						version: sql`${items.version} + 1`,

@@ -70,6 +70,7 @@ import {
 } from "@tedix/db/queries/work-items/admissions";
 import {
 	changePendingWorkReviewPolicy,
+	decideEscalatedWorkReview,
 	openHistoricalWorkCheck,
 } from "@tedix/db/queries/work-items/hand-in";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
@@ -105,6 +106,7 @@ import {
 	stampExternalAgentMetadata,
 	verifiedExternalAgent,
 	verifiedActiveUserMembership,
+	verifiedActiveWorkActor,
 } from "../work-items-principal";
 import {
 	assertActiveWorkItemOwner,
@@ -759,6 +761,41 @@ export const updateSpecificationProcedure =
 		} catch (error) {
 			if (error instanceof WorkItemPurposeError)
 				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+			rethrowWorkItemWriteError(error);
+		}
+	});
+
+export const decideEscalatedReviewProcedure = authOs.decideEscalatedReview
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only the accountable human owner can decide an escalated hand-in",
+			},
+			"mcp:work.write",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const actor = await verifiedActiveWorkActor(context, item.orgId);
+		if (
+			actor.type !== "user" ||
+			item.accountableOwnerType !== "user" ||
+			item.accountableOwnerId !== actor.id
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the accountable owner can decide",
+			);
+		try {
+			return await decideEscalatedWorkReview(
+				context.db,
+				item,
+				actor.id,
+				input,
+				new Date().toISOString(),
+			);
+		} catch (error) {
 			rethrowWorkItemWriteError(error);
 		}
 	});
