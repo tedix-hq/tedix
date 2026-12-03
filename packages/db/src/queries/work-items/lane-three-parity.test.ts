@@ -19,6 +19,7 @@ import {
 	linkWorkItemToCase,
 	detachWorkItemFromCase,
 	listWorkItemEpicMemberships,
+	reopenWorkCase,
 	updateWorkCase,
 } from "./cases";
 import { listActiveWorkItemBlockers } from "./relations";
@@ -496,6 +497,35 @@ for (const store of ["d1", "postgres"] as const)
 					discoveredAt: at,
 				}),
 			).rejects.toThrow();
+			const edit = {
+				orgId: "orchard",
+				caseId: "first",
+				now: "2026-11-26T12:00:00.000Z",
+			};
+			expect(
+				await updateWorkCase(db, {
+					...edit,
+					expectedVersion: 2,
+					proofRef: "Signed handover",
+				}),
+			).toMatchObject({
+				stage: "closed",
+				closedAt: at,
+				proofRef: "Signed handover",
+				version: 3,
+			});
+			expect(
+				await reopenWorkCase(db, {
+					...edit,
+					expectedVersion: 3,
+					stage: "executing",
+				}),
+			).toMatchObject({
+				stage: "executing",
+				closedAt: null,
+				proofRef: "Signed handover",
+				version: 4,
+			});
 		});
 		it("continues bounded recovery pages without losing scopes or reusing a stale checkpoint", async () => {
 			await db.insert(coreTable(db, projects)).values(

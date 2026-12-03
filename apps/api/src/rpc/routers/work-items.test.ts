@@ -1791,18 +1791,16 @@ it("reopens a recent epic for an owner, preserves proof, and enforces version an
 		.run(ORG_ID);
 	const caseId = "55555555-5555-4555-8555-555555555555";
 	const closedAt = new Date(Date.now() - 86_400_000).toISOString();
-	// Seed an already-closed case directly; reopening is what this case tests.
-	// The migrated update guard still treats a closed case as terminal, which
-	// conflicts with reopenCase; it is lifted here until that is reconciled.
-	sqlite.exec(
-		"DROP TRIGGER work_case_owner_insert_guard; DROP TRIGGER work_case_owner_update_guard",
-	);
 	sqlite
 		.prepare(
-			"INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at,closed_at,proof_ref) VALUES (?,?,'Orchard delivery','delivery','closed','user','owner-1',?,?,?,'Signed handover')",
+			"INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at,proof_ref) VALUES (?,?,'Orchard delivery','delivery','executing','user','owner-1',?,?,'Signed handover')",
 		)
-		.run(caseId, ORG_ID, closedAt, closedAt, closedAt);
-	const input = { caseId, expectedVersion: 1, stage: "executing" as const };
+		.run(caseId, ORG_ID, closedAt, closedAt);
+	const closeCase = sqlite.prepare(
+		"UPDATE work_cases SET stage='closed', closed_at=?, version=version+1 WHERE id=?",
+	);
+	closeCase.run(closedAt, caseId);
+	const input = { caseId, expectedVersion: 2, stage: "executing" as const };
 	await expect(client("api").reopenCase(input)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
@@ -1812,7 +1810,7 @@ it("reopens a recent epic for an owner, preserves proof, and enforces version an
 	});
 	sqlite.exec("UPDATE organization_members SET role='owner' WHERE id='m1'");
 	await expect(
-		client("owner").reopenCase({ ...input, expectedVersion: 2 }),
+		client("owner").reopenCase({ ...input, expectedVersion: 1 }),
 	).rejects.toMatchObject({ code: "CONFLICT" });
 	const reopened = await client("owner").reopenCase(input);
 	expect(reopened).toMatchObject({
@@ -1820,14 +1818,12 @@ it("reopens a recent epic for an owner, preserves proof, and enforces version an
 		stage: "executing",
 		closedAt: null,
 		proofRef: "Signed handover",
-		version: 2,
+		version: 3,
 	});
 	const expired = new Date(Date.now() - 31 * 86_400_000).toISOString();
-	sqlite
-		.prepare("UPDATE work_cases SET stage='closed', closed_at=? WHERE id=?")
-		.run(expired, caseId);
+	closeCase.run(expired, caseId);
 	await expect(
-		client("owner").reopenCase({ ...input, expectedVersion: 2 }),
+		client("owner").reopenCase({ ...input, expectedVersion: 4 }),
 	).rejects.toMatchObject({ code: "CONFLICT" });
 });
 

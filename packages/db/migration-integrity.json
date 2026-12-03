@@ -2268,6 +2268,10 @@
 		{
 			"name": "20261202232943_call_cost_retention_seek/migration.sql",
 			"sha256": "19dfc29aff65b7fa2d93664d0bbc7a2df2ddd6be950802f3489235d251804cd7"
+		},
+		{
+			"name": "20261203023602_allow_closed_epic_updates/migration.sql",
+			"sha256": "f52826043d64f3217ae735d19af6bbef5fb0d257d8816bb5798cc59e37c83308"
 		}
 	]
 }
