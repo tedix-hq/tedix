@@ -1,15 +1,19 @@
-import { COMPRESSED_CMS_BUNDLE_KEY } from "@tedix/provisioning/cms-bundle";
+import {
+	COMPRESSED_CMS_BUNDLE_KEY,
+	compressCmsBundle,
+} from "@tedix/provisioning/cms-bundle";
 import {
 	THEME_CANDIDATE_TTL_MS,
 	signThemePreview,
 	THEME_PREVIEW_PATH,
 	themeCandidateKey,
-	themeCandidateEtag,
+	themeCandidateEtagFromDigests,
 	type CmsThemeCandidate,
 } from "@tedix/provisioning/cms-theme-candidate";
 import { stagingPrefix, stagingManifestKey } from "./deploy-staging";
 import type { AppBindings } from "../types";
 import type { CmsDeployWorkflowParams } from "./deploy-admission";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function readThemeCandidate(
 	bucket: R2Bucket,
@@ -59,14 +63,23 @@ export async function stageThemeCandidate(
 		manifest.sourceRevision.value !== params.sourceCommit
 	)
 		throw new Error("Candidate source does not match staged manifest");
-	const modules: Record<string, { js: string }> = {};
-	for (const path of manifest.files) {
-		const object = await env.SITE_BUILDER_STORAGE.get(`${prefix}files/${path}`);
-		if (!object) throw new Error("Candidate module missing");
-		modules[path] = { js: await object.text() };
-	}
-	if (!modules[manifest.mainModule])
+	const modulePaths = [...new Set(manifest.files)];
+	if (!modulePaths.includes(manifest.mainModule))
 		throw new Error("Candidate entry module missing");
+	const digests = new Map<string, string>();
+	const compressed = await compressCmsBundle(
+		manifest.mainModule,
+		modulePaths,
+		async (path) => {
+			const object = await env.SITE_BUILDER_STORAGE.get(
+				`${prefix}files/${path}`,
+			);
+			if (!object) throw new Error("Candidate module missing");
+			const source = await object.text();
+			digests.set(path, await sha256Hex(source));
+			return source;
+		},
+	);
 	const now = Date.now();
 	const candidate: CmsThemeCandidate = {
 		ready: false,
@@ -79,7 +92,7 @@ export async function stageThemeCandidate(
 		expectedActiveVersion: params.expectedActiveVersion,
 		stagingAttemptId,
 		r2Prefix: prefix,
-		etag: await themeCandidateEtag(modules),
+		etag: await themeCandidateEtagFromDigests(digests),
 		createdAt: new Date(now).toISOString(),
 		expiresAt: new Date(now + THEME_CANDIDATE_TTL_MS).toISOString(),
 		summary: params.summary,
@@ -93,7 +106,7 @@ export async function stageThemeCandidate(
 	const keys = [
 		stagingManifestKey(params.orgSlug, stagingAttemptId),
 		staticKey,
-		...manifest.files.map((path) => `${prefix}files/${path}`),
+		...modulePaths.map((path) => `${prefix}files/${path}`),
 		...filenames.map((name) => `${prefix}static/${name}`),
 	];
 	for (const sourceKey of keys) {
@@ -101,11 +114,6 @@ export async function stageThemeCandidate(
 		if (!object) throw new Error("Candidate input disappeared");
 		await env.BUNDLES_BUCKET.put(sourceKey, await object.arrayBuffer());
 	}
-	const compressed = await new Response(
-		new Blob([JSON.stringify({ mainModule: manifest.mainModule, modules })])
-			.stream()
-			.pipeThrough(new CompressionStream("gzip")),
-	).arrayBuffer();
 	await env.BUNDLES_BUCKET.put(
 		`${prefix}${COMPRESSED_CMS_BUNDLE_KEY}`,
 		compressed,

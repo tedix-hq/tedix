@@ -6,6 +6,8 @@ import type { Env } from "./env";
 import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
 import { CF_API } from "./tenant-media";
 import { r2RestHeaders } from "./r2-rest";
+import { isMarketingHost, marketingResponse } from "./marketing";
+import { withCmsCoreStore } from "./core-store";
 
 export interface ThemePreviewProps {
 	siteId: string;
@@ -72,6 +74,40 @@ export class ThemePreviewMedia extends WorkerEntrypoint<
 				},
 			};
 		});
+	}
+}
+
+/** Serve the marketing theme's public catalog reads in-process. */
+export class ThemePreviewOutbound extends WorkerEntrypoint<
+	Env,
+	ThemePreviewProps
+> {
+	async fetch(request: Request): Promise<Response> {
+		const url = new URL(request.url);
+		if (
+			Date.parse(this.ctx.props.expiresAt) > Date.now() &&
+			(request.method === "GET" || request.method === "HEAD") &&
+			this.ctx.props.slug === this.env.MARKETING_SITE_SLUG &&
+			url.protocol === "https:" &&
+			!url.port &&
+			isMarketingHost(url.hostname, this.env) &&
+			url.pathname.startsWith("/api/catalog/")
+		) {
+			// Forward only the URL and method, without tenant-supplied headers.
+			const read = new Request(url, { method: request.method });
+			const response = await withSharedCmsRestorePermit(
+				this.env,
+				this.ctx.props,
+				() =>
+					withCmsCoreStore(
+						this.env,
+						() => marketingResponse(read, this.env),
+						(promise) => this.ctx.waitUntil(promise),
+					),
+			);
+			if (response) return response;
+		}
+		return new Response("Theme preview has no network access", { status: 403 });
 	}
 }
 

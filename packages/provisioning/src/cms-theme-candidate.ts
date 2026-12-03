@@ -99,8 +99,17 @@ export async function verifyThemePreview(
 export async function themeCandidateEtag(
 	modules: Record<string, { js: string }>,
 ) {
-	const parts: string[] = [];
-	for (const path of Object.keys(modules).sort())
-		parts.push(`${path}:${await sha256Hex(modules[path]!.js)}`);
+	const digests = new Map<string, string>();
+	for (const [path, module] of Object.entries(modules))
+		digests.set(path, await sha256Hex(module.js));
+	return themeCandidateEtagFromDigests(digests);
+}
+
+export function themeCandidateEtagFromDigests(
+	digests: ReadonlyMap<string, string>,
+) {
+	const parts = [...digests.keys()]
+		.sort()
+		.map((path) => `${path}:${digests.get(path)}`);
 	return sha256Hex(parts.join("\n"));
 }

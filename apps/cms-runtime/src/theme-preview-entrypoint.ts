@@ -59,6 +59,9 @@ export function themePreviewEntrypoint(
 							props: ThemePreviewProps & { databaseName: string };
 						}): Fetcher;
 						ThemePreviewMedia(options: { props: ThemePreviewProps }): Fetcher;
+						ThemePreviewOutbound(options: {
+							props: ThemePreviewProps;
+						}): Fetcher;
 						ThemePreviewSession(options: {
 							props: Record<string, never>;
 						}): Fetcher;
@@ -77,7 +80,7 @@ export function themePreviewEntrypoint(
 							"nodejs_compat",
 							"global_fetch_strictly_public",
 						],
-						globalOutbound: null,
+						globalOutbound: previewExports.ThemePreviewOutbound({ props }),
 						mainModule: wrapper,
 						modules: {
 							...bundle.modules,

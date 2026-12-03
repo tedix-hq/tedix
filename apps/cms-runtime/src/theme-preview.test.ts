@@ -306,7 +306,8 @@ describe("private built theme preview", () => {
    const byline = await env.DB_DO.query('SELECT upper_author, hex(body) AS body FROM byline');
    if (byline.rows[0].body !== '0102' || byline.rows[0].upper_author !== 'PUBLISHED AUTHOR') throw new Error('byline copy changed');
    const search = await env.DB_DO.query("SELECT body FROM search WHERE search MATCH 'Published' AND rowid = 42");
-   return new Response(rows[0].name + ':' + rows[0].last_login_at + ':' + search.rows[0].body, {headers: {'Content-Type': 'text/html'}});
+   const egress = (await fetch('https://example.com/')).status;
+   return new Response(rows[0].name + ':' + rows[0].last_login_at + ':' + search.rows[0].body + ':' + egress, {headers: {'Content-Type': 'text/html'}});
   }};`;
 		const modules = { "entry.mjs": { js: source } };
 		candidate.etag = await themeCandidateEtag(modules);
@@ -357,7 +358,7 @@ describe("private built theme preview", () => {
 			);
 			expect(response.status).toBe(200);
 			expect(await response.text()).toBe(
-				"Published author:null:Published author",
+				"Published author:null:Published author:403",
 			);
 		}
 		expect(copies).toHaveLength(1);

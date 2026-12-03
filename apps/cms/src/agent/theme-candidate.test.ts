@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { readCmsBundle } from "@tedix/provisioning/cms-bundle";
+import { themeCandidateEtag } from "@tedix/provisioning/cms-theme-candidate";
 import {
 	listThemeCandidatePreviews,
 	readThemeCandidate,
@@ -47,13 +48,17 @@ describe("CMS theme candidate staging", () => {
 			`${prefix}manifest.json`,
 			JSON.stringify({
 				mainModule: "entry.mjs",
-				files: ["entry.mjs"],
+				files: ["entry.mjs", "dependency.mjs"],
 				sourceRevision: { kind: "artifacts_commit", value: sourceCommit },
 			}),
 		);
 		await staging.put(
 			`${prefix}files/entry.mjs`,
 			"export default { fetch() { return new Response('candidate'); } }",
+		);
+		await staging.put(
+			`${prefix}files/dependency.mjs`,
+			"export const value = 'ä';",
 		);
 		await staging.put(
 			`${prefix}static-manifest.json`,
@@ -110,10 +115,12 @@ describe("CMS theme candidate staging", () => {
 			),
 		).toEqual(candidate);
 		expect(bundles.delete).not.toHaveBeenCalled();
-		expect(
-			(await readCmsBundle(bundles, candidate.r2Prefix)).modules["entry.mjs"]
-				?.js,
-		).toBe(expectedModule);
+		const { modules } = await readCmsBundle(bundles, candidate.r2Prefix);
+		expect(modules).toEqual({
+			"entry.mjs": { js: expectedModule },
+			"dependency.mjs": { js: "export const value = 'ä';" },
+		});
+		expect(candidate.etag).toBe(await themeCandidateEtag(modules));
 		expect(
 			new TextDecoder().decode(bundles.objects.get(`${prefix}static/app.css`)),
 		).toBe("body { color: green }");

@@ -22,6 +22,7 @@ import { themePreviewEntrypoint } from "./theme-preview-entrypoint";
 export {
 	ThemePreviewDatabase,
 	ThemePreviewMedia,
+	ThemePreviewOutbound,
 	ThemePreviewSession,
 } from "./theme-preview-bindings";
 import { readCmsBundle, type CmsBundle } from "@tedix/provisioning/cms-bundle";
