@@ -12950,6 +12950,14 @@ ${message.body}`,
 					? Date.now() + 60_000
 					: laneDeferralAt(receipt.laneResult);
 			else delete receipt.recheckAt;
+			// A failed run's cause otherwise reaches only the Work note; keep it
+			// in the dispatcher log too, between admitted and settled.
+			if (receipt.outcome === "failed")
+				this.log(
+					"run-failed",
+					receipt.itemId,
+					`${receipt.failure ? `${receipt.failure.category} at ${receipt.failure.step}: ` : ""}${(receipt.note ?? "no note").slice(0, 600)}`,
+				);
 			this.log("settled", receipt.itemId, receipt.outcome);
 			if (
 				!sentComplete &&
