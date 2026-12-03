@@ -204,7 +204,13 @@ update({ sessionUpdate: 'tool_call', toolCallId: 'one', title: 'shell', status: 
 it("proves a stall safe only from the persisted turn that carries the marker", () => {
 	const tag = `<!-- tedix-turn:${Buffer.from("marker").toString("base64url")} -->`;
 	// The `opencode export` shape from OpenCode 1.19.
-	const state = (parts: unknown[], prompt = `brief\n${tag}`) =>
+	const finished = { time: { created: 1, completed: 2 }, finish: "stop" };
+	const state = (
+		parts: unknown[],
+		prompt = `brief\n${tag}`,
+		answer: Record<string, unknown> = finished,
+		close: unknown[] = [{ type: "step-finish" }],
+	) =>
 		openCodeExportStallState(
 			{
 				info: { id },
@@ -214,8 +220,8 @@ it("proves a stall safe only from the persisted turn that carries the marker", (
 						parts: [{ type: "text", text: prompt }],
 					},
 					{
-						info: { role: "assistant" },
-						parts: [{ type: "step-start" }, ...parts, { type: "step-finish" }],
+						info: { role: "assistant", ...answer },
+						parts: [{ type: "step-start" }, ...parts, ...close],
 					},
 				],
 			},
@@ -231,6 +237,17 @@ it("proves a stall safe only from the persisted turn that carries the marker", (
 	);
 	expect(state([{ type: "subtask" }])).toBe("unknown");
 	expect(state([{ type: "reasoning" }], "an earlier brief")).toBe("unknown");
+	// A held model stream: step-start and text, no step-finish or completion.
+	expect(
+		state([{ type: "text" }], undefined, { time: { created: 1 } }, []),
+	).toBe("unknown");
+	expect(state([{ type: "text" }], undefined, finished, [])).toBe("unknown");
+	expect(
+		state([{ type: "tool", state: { status: "completed" } }], undefined, {
+			...finished,
+			finish: "tool-calls",
+		}),
+	).toBe("unknown");
 	// The OpenCode 2 `session export` shape.
 	expect(
 		openCodeExportStallState(

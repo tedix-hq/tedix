@@ -9,13 +9,42 @@ const opencodeSessionId = /^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
 
 export type OpenCodeStallState = "clean" | "settled" | "unknown";
 
-/** Part types that record a finished step and never hold open work. */
+/** Part types that never hold open work once their message is finished. */
 const STEP_PARTS = new Set(["text", "reasoning", "step-start", "step-finish"]);
+
+/**
+ * OpenCode 1 marks a finished assistant message with `time.completed` and a
+ * `finish` reason, and closes every `step-start` with a `step-finish`. A held
+ * or interrupted model stream has neither. The newest message must also have
+ * ended the turn: `tool-calls` means OpenCode was about to run another step.
+ */
+function openCode1MessageFinished(
+	info: Record<string, unknown>,
+	parts: unknown[],
+	newest: boolean,
+): boolean {
+	if (
+		!isRecord(info.time) ||
+		typeof info.time.completed !== "number" ||
+		typeof info.finish !== "string" ||
+		info.error !== undefined ||
+		(newest && info.finish === "tool-calls")
+	)
+		return false;
+	let open = 0;
+	for (const part of parts) {
+		if (!isRecord(part)) return false;
+		if (part.type === "step-start") open++;
+		else if (part.type === "step-finish" && --open < 0) return false;
+	}
+	return open === 0;
+}
 
 /**
  * Reads an OpenCode session export to prove the turn that carries this marker
  * has no open work: "clean" used no tool, "settled" finished every tool. Any
- * other part, or a tool that is not completed or errored, leaves it "unknown".
+ * other part, a tool that is not completed or errored, or an OpenCode 1
+ * assistant message that has not finished leaves it "unknown".
  * OpenCode 1 exports `{ info: { role }, parts }`; OpenCode 2 `{ type, content }`.
  */
 export function openCodeExportStallState(
@@ -53,6 +82,11 @@ export function openCodeExportStallState(
 					: "clean"
 				: "unknown";
 		if (role !== "assistant") return "unknown";
+		if (
+			isRecord(message.info) &&
+			!openCode1MessageFinished(message.info, parts, !answered)
+		)
+			return "unknown";
 		answered = true;
 		for (const part of parts) {
 			if (!isRecord(part)) return "unknown";
