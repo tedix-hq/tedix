@@ -1,17 +1,11 @@
 ---
-import type { App } from "@tedix/db/schema";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import HomePage from "../components/HomePage.astro";
-import RecentBlogPosts from "../components/RecentBlogPosts.astro";
 
-const app = Astro.locals.app as App | null;
-const company = (app?.metadata as Record<string, unknown>)?.company as Record<string, string> | undefined;
-const tagline = company?.tagline || "AI That Learns Your Business";
-const pageTitle = `${app?.name || "Tedix"} — ${tagline}`;
+
+const pageTitle = "Tedix — AI That Learns Your Business";
 ---
 
 <BaseLayout title={pageTitle}>
-	<HomePage>
-		<RecentBlogPosts server:defer />
-	</HomePage>
+	<HomePage />
 </BaseLayout>

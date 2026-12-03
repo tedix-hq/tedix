@@ -5,9 +5,11 @@
 const NAV_LINKS = [
   { href: "/#what-a-tedi-does", label: "Product" },
   { href: "/#use-cases", label: "Use Cases" },
-  { href: "/apps", label: "Apps" },
-  { href: "/blog", label: "Blog" },
+  { href: "/apps/", label: "Apps" },
+  { href: "https://blog.tedix.dev/posts/", label: "Blog" },
 ];
+
+const appAuthUrl = "https://app.tedix.dev/login";
 
 // Shared SVG attributes
 const svgAttrs = {
@@ -43,9 +45,7 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
   >
     {/* Logo */}
     <a href="/" class="group flex items-center gap-2">
-      <div class="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 via-fuchsia-500 to-orange-500 shadow-sm">
-        <span class="font-bold font-display text-sm text-white leading-none">t</span>
-      </div>
+      <img src="/images/tedi-astronaut-waving.png" alt="Tedix" class="h-8 w-8 object-contain" />
       <span class="font-bold font-display text-xl tracking-tight">Tedix</span>
     </a>
 
@@ -116,7 +116,7 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
 
       {/* Login */}
       <a
-        href="https://app.tedix.dev"
+        href={appAuthUrl}
         class={`${ghostSm} hidden rounded-full sm:inline-flex`}
       >
         Login
@@ -124,7 +124,7 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
 
       {/* Request Access */}
       <a
-        href="/waitlist"
+        href={appAuthUrl}
         class={`${defaultSm} hidden rounded-full shadow-sm hover:opacity-90 sm:inline-flex`}
       >
         Request Access
@@ -149,13 +149,13 @@ const defaultLg = `${btnBase} bg-primary text-primary-foreground hover:bg-primar
       ))}
       <hr class="my-2 border-border" />
       <a
-        href="https://app.tedix.dev"
+        href={appAuthUrl}
         class="rounded-xl px-4 py-3 font-medium text-foreground transition-colors hover:bg-amber-500/10 hover:text-amber-600 dark:hover:bg-amber-400/10 dark:hover:text-amber-400"
       >
         Login
       </a>
       <a
-        href="/waitlist"
+        href={appAuthUrl}
         class={`${defaultLg} mt-1 rounded-xl text-center font-semibold shadow-sm`}
       >
         Request Access

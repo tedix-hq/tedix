@@ -4,18 +4,24 @@ import { Font } from "astro:assets";
 import { ClientRouter } from "astro:transitions";
 import Navbar from "../components/Navbar.astro";
 import Footer from "../components/Footer.astro";
-import type { App } from "@tedix/db/schema";
+import ConsentBanner from "../components/ConsentBanner.astro";
 
 interface Props {
 	title: string;
 	description?: string;
 	image?: string;
+	showConsentBanner?: boolean;
+	showNavigation?: boolean;
+	showFooter?: boolean;
 }
 
 const {
 	title,
-	description = "Your tedi learns how your business works, builds what you need, and gets smarter every day. You focus on what matters.",
-	image = "/og-image.png"
+	description = "Automate your company with the power of AI. Give each teammate an AI assistant that learns your business, automates workflows, and connects all your systems — giving your whole team superpowers.",
+	image = "/og-image.png",
+	showConsentBanner = true,
+	showNavigation = true,
+	showFooter = true,
 } = Astro.props;
 
 // Generate canonical URL for current page
@@ -23,19 +29,16 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 
 import { env } from 'cloudflare:workers';
 
-// Get app context from middleware (config-driven from D1)
-const app = Astro.locals.app as App | null;
-const appSlug = app?.slug || "tedix";
-const socialLinks = app?.metadata?.socialLinks || {};
-const company = (app?.metadata as Record<string, unknown>)?.company as Record<string, string> | undefined;
-
-// Derive config values from D1 app metadata
-const siteName = app?.name || "Tedix";
-const siteUrl = app?.primaryDomain ? `https://${app.primaryDomain}` : "https://tedix.dev";
-const logoUrl = app?.logoUrl || "/favicon.ico";
-const twitterHandle = socialLinks.twitter ? `@${socialLinks.twitter.split('/').pop()}` : undefined;
-const sameAs = [socialLinks.twitter, socialLinks.linkedin, socialLinks.github].filter(Boolean);
-
+const siteName = "Tedix";
+const siteUrl = "https://tedix.dev";
+const logoUrl = "/favicon.ico";
+const canonicalUrlString = canonicalURL.toString();
+const imageUrl = new URL(image, Astro.site).toString();
+const organizationId = `${siteUrl}/#organization`;
+const webSiteId = `${siteUrl}/#website`;
+const googleVerification = undefined;
+const twitterHandle = undefined;
+const sameAs: string[] = [];
 const promptwatchProjectId = env.PROMPTWATCH_PROJECT_ID;
 const deploymentEnv = env.ENVIRONMENT;
 const shouldLoadPromptwatch =
@@ -64,7 +67,7 @@ const shouldLoadPromptwatch =
 		<meta property="og:url" content={canonicalURL} />
 		<meta property="og:site_name" content={siteName} />
 		<meta property="og:locale" content="en_US" />
-		<meta property="og:image" content={new URL(image, Astro.site)} />
+		<meta property="og:image" content={imageUrl} />
 		<meta property="og:image:width" content="1200" />
 		<meta property="og:image:height" content="630" />
 		<meta property="og:image:alt" content={title} />
@@ -74,23 +77,72 @@ const shouldLoadPromptwatch =
 		<meta name="twitter:title" content={title} />
 		<meta name="twitter:description" content={description} />
 		{twitterHandle && <meta name="twitter:creator" content={twitterHandle} />}
-		<meta name="twitter:image" content={new URL(image, Astro.site)} />
+		<meta name="twitter:image" content={imageUrl} />
 
 		<!-- Content Signals — declare AI usage permissions (web4agents.org framework) -->
 		<meta name="content-signal" content="ai-train=no, search=yes, ai-input=yes" />
 
+		{googleVerification && (
+			Array.isArray(googleVerification)
+				? googleVerification.map((v: string) => <meta name="google-site-verification" content={v} />)
+				: <meta name="google-site-verification" content={googleVerification} />
+		)}
+
 		<!-- Named slot for page-specific head content -->
 		<slot name="head" />
 
-		<!-- JSON-LD Organization (config-driven from D1 app metadata) -->
+		<!-- JSON-LD: Organization + WebSite (config-driven from D1 app metadata) -->
 		<script type="application/ld+json" set:html={JSON.stringify({
 			"@context": "https://schema.org",
 			"@type": "Organization",
+			"@id": organizationId,
 			name: siteName,
 			url: siteUrl,
-			logo: logoUrl.startsWith("http") ? logoUrl : `${siteUrl}${logoUrl}`,
-			description: app?.description || "AI that learns your business.",
+			logo: {
+				"@type": "ImageObject",
+				url: logoUrl.startsWith("http") ? logoUrl : `${siteUrl}${logoUrl}`,
+			},
+			description: description || "AI that learns your business.",
 			...(sameAs.length > 0 ? { sameAs } : {}),
+		})} />
+		<script type="application/ld+json" set:html={JSON.stringify({
+			"@context": "https://schema.org",
+			"@type": "WebSite",
+			"@id": webSiteId,
+			name: siteName,
+			url: siteUrl,
+			description: description || "AI that learns your business.",
+			publisher: { "@id": organizationId },
+			potentialAction: {
+				"@type": "SearchAction",
+				target: { "@type": "EntryPoint", urlTemplate: `${siteUrl}/apps?q={search_term_string}` },
+				"query-input": "required name=search_term_string",
+			},
+		})} />
+		<script type="application/ld+json" set:html={JSON.stringify({
+			"@context": "https://schema.org",
+			"@type": "SoftwareApplication",
+			name: siteName,
+			url: siteUrl,
+			description,
+			applicationCategory: "BusinessApplication",
+			operatingSystem: "Web",
+			publisher: { "@id": organizationId },
+			provider: { "@id": organizationId },
+		})} />
+		<script type="application/ld+json" set:html={JSON.stringify({
+			"@context": "https://schema.org",
+			"@type": "WebPage",
+			"@id": `${canonicalUrlString}#webpage`,
+			url: canonicalUrlString,
+			name: title,
+			description,
+			isPartOf: { "@id": webSiteId },
+			about: { "@id": organizationId },
+			primaryImageOfPage: {
+				"@type": "ImageObject",
+				url: imageUrl,
+			},
 		})} />
 
 		<title>{title}</title>
@@ -99,11 +151,45 @@ const shouldLoadPromptwatch =
 		<ClientRouter />
 
 		{shouldLoadPromptwatch && (
-			<script
-				src="https://ingest.promptwatch.com/js/client.min.js"
-				data-project-id={promptwatchProjectId}
-				defer
-			/>
+			<script is:inline define:vars={{ promptwatchProjectId }}>
+				(() => {
+					const CONSENT_KEY = "tedix.cookieConsent.v1";
+					const CONSENT_VERSION = 1;
+					let loaded = false;
+
+					const readConsent = () => {
+						try {
+							const value = window.localStorage.getItem(CONSENT_KEY);
+							if (!value) return null;
+							const parsed = JSON.parse(value);
+							if (parsed?.version !== CONSENT_VERSION) return null;
+							return parsed;
+						} catch {
+							return null;
+						}
+					};
+
+					const loadPromptwatch = () => {
+						if (loaded || document.getElementById("promptwatch-client")) return;
+						loaded = true;
+						const script = document.createElement("script");
+						script.id = "promptwatch-client";
+						script.src = "https://ingest.promptwatch.com/js/client.min.js";
+						script.dataset.projectId = promptwatchProjectId;
+						script.defer = true;
+						document.head.appendChild(script);
+					};
+
+					const maybeLoad = (consent) => {
+						if (consent?.analytics === true) loadPromptwatch();
+					};
+
+					maybeLoad(readConsent());
+					window.addEventListener("tedix:consentchange", (event) => {
+						maybeLoad(event.detail);
+					});
+				})();
+			</script>
 		)}
 
 		<!-- Theme Script (runs before render to prevent flash) -->
@@ -130,10 +216,11 @@ const shouldLoadPromptwatch =
 		>
 			Skip to content
 		</a>
-		<Navbar />
+		{showNavigation && <Navbar />}
 		<main id="main-content" class="flex-grow" role="main">
 			<slot />
 		</main>
-		<Footer app={app} />
+		{showFooter && <Footer />}
+		{showConsentBanner && <ConsentBanner />}
 	</body>
 </html>

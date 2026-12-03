@@ -1,18 +1,8 @@
 ---
-import type { App } from "@tedix/db/schema";
-
-interface Props {
-	app?: App | null;
-}
-
-const { app } = Astro.props;
-
-// Config-driven from D1 app metadata (falls back to defaults for safety)
-const siteName = app?.name || "Tedix";
-const socialLinks = app?.metadata?.socialLinks || {};
-const company = (app?.metadata as Record<string, unknown>)?.company as Record<string, string> | undefined;
-const tagline = company?.shortDescription || "Helping brands thrive in the age of AI Commerce.";
-const legalName = company?.legalName || "Tedix GbR";
+const siteName = "Tedix";
+const socialLinks: Record<string, string> = {};
+const tagline = "Helping brands thrive in the age of AI Commerce.";
+const legalName = "Tedix GbR";
 
 // Social link SVG icon class
 const iconClass = "text-muted-foreground transition-colors hover:text-foreground";
@@ -23,7 +13,10 @@ const svgClass = "h-5 w-5";
 	<div class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
 		<div class="grid grid-cols-1 gap-8 md:grid-cols-4">
 			<div class="space-y-4">
-				<h3 class="font-bold font-display text-lg">{siteName}</h3>
+				<div class="flex items-center gap-2">
+					<img src="/images/tedi-astronaut-waving.png" alt="Tedix" class="h-8 w-8 object-contain" />
+					<h3 class="font-bold font-display text-lg">{siteName}</h3>
+				</div>
 				<p class="text-muted-foreground text-sm">{tagline}</p>
 				<div class="flex space-x-4">
 					{socialLinks.github && (
@@ -64,7 +57,7 @@ const svgClass = "h-5 w-5";
 			<div>
 				<h4 class="mb-4 font-semibold">Product</h4>
 				<ul class="space-y-2 text-muted-foreground text-sm">
-					<li><a href="/apps" class="transition-colors hover:text-foreground">App Store</a></li>
+					<li><a href="/apps/" class="transition-colors hover:text-foreground">App Store</a></li>
 					<li><a href="/#how-it-works" class="transition-colors hover:text-foreground">How It Works</a></li>
 					<li><a href="/#why-tedix" class="transition-colors hover:text-foreground">Why Tedix</a></li>
 				</ul>
@@ -73,7 +66,7 @@ const svgClass = "h-5 w-5";
 			<div>
 				<h4 class="mb-4 font-semibold">Company</h4>
 				<ul class="space-y-2 text-muted-foreground text-sm">
-					<li><a href="/blog" class="transition-colors hover:text-foreground">Blog</a></li>
+					<li><a href="https://blog.tedix.dev/posts/" class="transition-colors hover:text-foreground">Blog</a></li>
 					<li><a href="/contact" class="transition-colors hover:text-foreground">Contact</a></li>
 				</ul>
 			</div>
@@ -85,6 +78,11 @@ const svgClass = "h-5 w-5";
 					<li><a href="/terms" class="transition-colors hover:text-foreground">Terms of Service</a></li>
 					<li><a href="/privacy" class="transition-colors hover:text-foreground">Privacy Policy</a></li>
 					<li><a href="/cookies" class="transition-colors hover:text-foreground">Cookie Policy</a></li>
+					<li>
+						<button type="button" class="text-left transition-colors hover:text-foreground" data-consent-settings>
+							Cookie Settings
+						</button>
+					</li>
 				</ul>
 			</div>
 		</div>

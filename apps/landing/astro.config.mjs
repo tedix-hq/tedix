@@ -1,6 +1,7 @@
 import cloudflare from "@astrojs/cloudflare";
 import react from "@astrojs/react";
-import sitemap from "@astrojs/sitemap";
+// @astrojs/sitemap removed — replaced by custom dynamic sitemaps:
+// sitemap-index.xml.ts, sitemap-blog.xml.ts, sitemap-apps.xml.ts
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, fontProviders } from "astro/config";
 
@@ -8,6 +9,7 @@ import { defineConfig, fontProviders } from "astro/config";
 export default defineConfig({
 	site: "https://tedix.dev",
 	output: "server",
+	trailingSlash: "always",
 	prefetch: {
 		defaultStrategy: "viewport",
 	},
@@ -17,16 +19,11 @@ export default defineConfig({
 	},
 	adapter: cloudflare({
 		sessions: { enabled: false },
+		imageService: "passthrough",
+		inspectorPort: 9233,
 	}),
 	integrations: [
 		react(),
-		sitemap({
-			// Exclude unused namespaces to reduce XML bloat
-			namespaces: {
-				news: false,
-				video: false,
-			},
-		}),
 	],
 	fonts: [
 		{
