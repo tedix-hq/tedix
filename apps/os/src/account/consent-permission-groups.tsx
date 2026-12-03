@@ -21,11 +21,13 @@ export function ConsentPermissionGroups({
 	selectedScopes,
 	onSelectionChange,
 	expandHighRisk = true,
+	showTotal = true,
 }: {
 	permissions: readonly ConsentPermission[];
 	selectedScopes?: readonly string[];
 	onSelectionChange?: (scopes: string[]) => void;
 	expandHighRisk?: boolean;
+	showTotal?: boolean;
 }) {
 	const [search, setSearch] = useState("");
 	const selected = new Set(selectedScopes);
@@ -54,7 +56,7 @@ export function ConsentPermissionGroups({
 					onChange={(event) => setSearch(event.target.value)}
 				/>
 			) : null}
-			{(!onSelectionChange || term) && permissionCount > 0 ? (
+			{(term || (showTotal && !onSelectionChange)) && permissionCount > 0 ? (
 				<Text role="label" tone="secondary">
 					{`${permissionCount}${term ? " matching" : ""} permission${permissionCount === 1 ? "" : "s"}`}
 				</Text>
@@ -74,7 +76,7 @@ export function ConsentPermissionGroups({
 				{groups.map((group) => (
 					<Surface
 						key={`${group.name}:${(expandHighRisk && group.highRisk) || Boolean(term)}`}
-						className="overflow-hidden bg-kumo-tint"
+						className="min-w-0 overflow-hidden bg-kumo-tint"
 						render={
 							<Collapsible
 								defaultOpen={
@@ -83,7 +85,7 @@ export function ConsentPermissionGroups({
 							/>
 						}
 					>
-						<CollapsibleTrigger className="group/disclosure w-full justify-between gap-3 px-4 py-3.5">
+						<CollapsibleTrigger className="group/disclosure w-full justify-between gap-2 px-3 py-3">
 							<CaretRight
 								size={14}
 								aria-hidden
@@ -103,7 +105,7 @@ export function ConsentPermissionGroups({
 									}
 								</Text>
 							</span>
-							<span className="ml-auto inline-flex items-center gap-1.5">
+							<span className="ml-auto inline-flex shrink-0 items-center">
 								<Badge variant="secondary">
 									{onSelectionChange
 										? `${group.permissions.filter((permission) => selected.has(permission.name)).length} selected`
@@ -116,7 +118,7 @@ export function ConsentPermissionGroups({
 								{group.permissions.map((permission) => (
 									<li
 										key={permission.name}
-										className="flex items-start gap-3 px-4 py-3 [&>div:first-child]:min-w-0 [&>div:first-child]:flex-1"
+										className="flex flex-wrap items-start gap-2 px-3 py-3 [&>div:first-child]:min-w-0 [&>div:first-child]:flex-1"
 									>
 										{onSelectionChange ? (
 											<Checkbox
@@ -146,9 +148,7 @@ export function ConsentPermissionGroups({
 										{permission.required ? (
 											<Badge variant="secondary">Required</Badge>
 										) : null}
-										{permission.admin ? (
-											<Badge variant="error">Manage</Badge>
-										) : null}
+										<PermissionAuthority permission={permission} />
 									</li>
 								))}
 							</ul>
@@ -181,4 +181,17 @@ export function ConsentPermissionGroups({
 			) : null}
 		</div>
 	);
+}
+
+function PermissionAuthority({
+	permission,
+}: {
+	permission: ConsentPermission;
+}) {
+	if (permission.admin) return <Badge variant="error">Admin</Badge>;
+	if (permission.authority === "read")
+		return <Badge variant="secondary">Read</Badge>;
+	if (permission.authority === "write" || permission.authority === "execute")
+		return <Badge variant="secondary">Write</Badge>;
+	return null;
 }

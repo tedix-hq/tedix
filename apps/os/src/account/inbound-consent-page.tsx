@@ -3,7 +3,6 @@ import { LoadingArea } from "@/components/loading-area";
 import { Loader } from "@/components/kumo/loader";
 import {
 	type HumanConsentPreset,
-	isReadOnlyConsentSelection,
 	selectConsentPreset,
 } from "@tedix/mcp-shared/auth/consent-scopes";
 import {
@@ -14,9 +13,8 @@ import {
 } from "@descope/react-sdk/flows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TedixDescopeProvider } from "@/shared/descope-provider";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Input } from "@/components/kumo/input";
 import { Checkbox } from "@/components/kumo/checkbox";
 import {
 	PopoverContent,
@@ -43,6 +41,16 @@ import { TedixBrandLogo } from "@/shared/tedix-brand";
 import { IdentityJourneyFrame } from "@/account/identity-journey";
 import { ConsentPermissionGroups } from "@/account/consent-permission-groups";
 import {
+	CONSENT_STEPS,
+	ConsentOrganizationChips,
+	ConsentPresets,
+	ConsentProgress,
+	ConsentReviewPermissions,
+	ConsentSelectionSummary,
+	PlatformAdministrationWarning,
+	type ConsentStep,
+} from "@/account/consent-controls";
+import {
 	isTedixByosLoginScreen,
 	TedixByosLoginScreen,
 } from "@/account/descope-byos-login-screen";
@@ -62,24 +70,6 @@ import {
 	type ConsentPermission,
 	normalizeConsentPermissions,
 } from "@/shared/consent-permissions";
-
-const CONSENT_STEPS = [
-	{ id: "permissions", label: "Permissions", title: "Choose permissions" },
-	{
-		id: "organizations",
-		label: "Organizations",
-		title: "Choose organizations",
-	},
-	{ id: "review", label: "Review", title: "Review access" },
-] as const;
-
-const PERMISSION_PRESET_DESCRIPTIONS: Record<HumanConsentPreset, string> = {
-	minimal: "Sign in and find your organizations and workspaces.",
-	read: "View data in the organizations you select.",
-	tasks: "View data, save changes, and use connected tools.",
-	all: "Select every available organization permission.",
-	custom: "Choose individual permissions for this request.",
-};
 
 export const INBOUND_CONSENT_FLOW_ID = "inbound-apps-multi-org-consent";
 export const INBOUND_CONSENT_SCREEN_NAMES = new Set([
@@ -582,18 +572,14 @@ function GroupedConsentScreen({
 	const platformEligible =
 		platformRole.email === consentEmail && platformRole.status === "eligible";
 	const [roleReload, setRoleReload] = useState(0);
-	const [platformChoice, setPlatformChoice] = useState<boolean | null>(null);
+	const [platformAdministration, setPlatformAdministration] = useState(false);
 	const canSelectPlatformAdministration =
 		platformEligible && resourceOffersPlatformAdministration;
-	const platformAdministration =
-		platformChoice ??
-		consentOptions?.existingScopes.includes("platform:admin") ??
-		false;
 	const clientUrl = clientId ? URL.parse(clientId) : null;
 	const clientHost = clientUrl?.protocol === "https:" ? clientUrl.host : null;
 	useEffect(() => {
 		let active = true;
-		setPlatformChoice(null);
+		setPlatformAdministration(false);
 		setPlatformRole({ email: consentEmail, status: "checking" });
 		void descope.me().then(
 			(result) => {
@@ -620,8 +606,7 @@ function GroupedConsentScreen({
 			active = false;
 		};
 	}, [consentEmail, descope, roleReload]);
-	const [step, setStep] =
-		useState<(typeof CONSENT_STEPS)[number]["id"]>("permissions");
+	const [step, setStep] = useState<ConsentStep>("permissions");
 	const stepIndex = CONSENT_STEPS.findIndex(({ id }) => id === step);
 	const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
 	const approvedPermissions = selectedConsentPermissions(
@@ -632,12 +617,13 @@ function GroupedConsentScreen({
 	);
 	const [scopePreset, setScopePreset] = useState<HumanConsentPreset>("minimal");
 	const [permissionsExpanded, setPermissionsExpanded] = useState(false);
+	const [organizationSearch, setOrganizationSearch] = useState("");
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
 		let active = true;
 		setConsentOptions(null);
 		setOptionsError(false);
-		setPlatformChoice(null);
+		setPlatformAdministration(false);
 		if (!clientId || !resourceUrl) {
 			setOptionsError(true);
 			return;
@@ -652,6 +638,7 @@ function GroupedConsentScreen({
 				]).filter((scope) => scope.name !== "platform:admin");
 				const stepUp = options.existingScopes.length > 0;
 				setScopePreset(stepUp ? "custom" : "minimal");
+				setPermissionsExpanded(stepUp);
 				setSelectedScopes(
 					stepUp
 						? offered
@@ -743,9 +730,13 @@ function GroupedConsentScreen({
 		eligibleTenants.has(organization.id),
 	);
 	const bulkOrganizationIds = firstConsentOrganizationIds(visibleOrganizations);
-	const selectedOrganizationNames = visibleOrganizations
-		.filter((organization) => selectedTenantIds.includes(organization.id))
-		.map((organization) => organization.name);
+	const selectedOrganizations = visibleOrganizations.filter((organization) =>
+		selectedTenantIds.includes(organization.id),
+	);
+	const searchTerm = organizationSearch.trim().toLowerCase();
+	const matchingOrganizations = visibleOrganizations.filter((organization) =>
+		organization.name.toLowerCase().includes(searchTerm),
+	);
 	const selectedOrganizationsValid = selectedTenantIds.every((id) =>
 		visibleOrganizations.some((organization) => organization.id === id),
 	);
@@ -935,25 +926,7 @@ function GroupedConsentScreen({
 							</PopoverRoot>
 						) : null}
 					</div>
-					<div role="group" aria-label="Consent progress">
-						<Text role="label" tone="secondary">
-							Step {stepIndex + 1} of {CONSENT_STEPS.length}
-						</Text>
-						<ol role="list" className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-							{CONSENT_STEPS.map(({ id, label }) => (
-								<li key={id} aria-current={id === step ? "step" : undefined}>
-									<Text
-										as="span"
-										role="label"
-										tone={id === step ? "default" : "secondary"}
-										weight={id === step ? "semibold" : undefined}
-									>
-										{label}
-									</Text>
-								</li>
-							))}
-						</ol>
-					</div>
+					<ConsentProgress step={step} />
 					<CardTitle
 						ref={headingRef}
 						tabIndex={-1}
@@ -1010,160 +983,102 @@ function GroupedConsentScreen({
 									</Button>
 								</>
 							) : null}
-							{consentOptions ? (
-								<Surface className="flex flex-wrap items-center justify-between gap-3 p-3">
-									<div className="grid min-w-0 flex-1 basis-52 gap-0.5">
-										<Text as="h3" role="body" weight="semibold">
-											Organization access
-										</Text>
-										<Text
-											role="body"
-											tone="secondary"
-											className="wrap-anywhere"
-										>
-											{organizationsLoading || directoryLoading
-												? "Loading organizations…"
-												: organizationsError || directoryError
-													? "Could not load organizations."
-													: selectedOrganizationNames.join(", ") ||
-														"Select at least one organization."}
-										</Text>
-									</div>
-									<Button
-										variant="secondary"
-										disabled={Boolean(submitting)}
-										onClick={() => setStep("organizations")}
-									>
-										Choose organizations
-									</Button>
-								</Surface>
-							) : null}
 							{selectableScopes.length > 0 ? (
 								<div className="grid gap-2">
-									<Text as="h3" role="body" weight="semibold">
-										Access level
-									</Text>
-									<SegmentedControl
-										ariaLabel="Permission preset"
-										fill
+									<ConsentPresets
+										options={["minimal", "read", "tasks", "all", "custom"]}
 										value={scopePreset}
-										options={[
-											{ value: "minimal", label: "Minimal" },
-											{ value: "read", label: "Read only" },
-											{ value: "tasks", label: "Run tasks" },
-											{ value: "all", label: "All" },
-											{ value: "custom", label: "Custom" },
-										]}
-										onValueChange={(preset) => {
+										disabled={Boolean(submitting)}
+										onChange={(preset) => {
 											setScopePreset(preset);
-											if (preset === "custom") {
-												setPermissionsExpanded(true);
-											} else {
+											setPermissionsExpanded(preset === "custom");
+											if (preset !== "custom")
 												setSelectedScopes(
 													selectConsentPreset(selectableScopes, preset),
 												);
-											}
 										}}
 									/>
-									<Text role="body" tone="secondary">
-										{PERMISSION_PRESET_DESCRIPTIONS[scopePreset]}
-									</Text>
-									{consentOptions?.existingScopes.length ? (
-										<Text role="label" tone="secondary">
-											These choices apply to this sign-in.
-										</Text>
-									) : null}
-									{selectableScopes.some(
-										(permission) =>
-											permission.admin &&
-											selectedScopes.includes(permission.name),
-									) ? (
-										<Text role="body" weight="medium">
-											Includes management permissions.
-										</Text>
-									) : null}
-									<Collapsible
-										open={permissionsExpanded}
-										onOpenChange={setPermissionsExpanded}
-									>
-										<CollapsibleDefaultTrigger className="w-full">
-											Individual permissions · {selectedScopes.length} of{" "}
-											{selectableScopes.length} selected
-										</CollapsibleDefaultTrigger>
-										<CollapsibleDefaultContent className="[&>div]:grid [&>div]:gap-2">
-											{[false, true].map((alreadyAllowed) => {
-												const permissions = selectableScopes.filter(
-													(scope) =>
-														consentOptions?.existingScopes.includes(
-															scope.name,
-														) === alreadyAllowed,
-												);
-												if (!permissions.length) return null;
-												return (
-													<section
-														key={String(alreadyAllowed)}
-														aria-label={
-															alreadyAllowed
-																? "Already allowed"
-																: "New permissions"
-														}
-													>
-														{consentOptions?.existingScopes.length ? (
-															<Text as="h4" role="body" weight="semibold">
-																{alreadyAllowed
-																	? "Already allowed"
-																	: "New permissions"}
-															</Text>
-														) : null}
-														<ConsentPermissionGroups
-															permissions={permissions}
-															selectedScopes={selectedScopes}
-															onSelectionChange={(scopes) => {
-																setScopePreset("custom");
-																setSelectedScopes((selected) => [
-																	...selected.filter(
-																		(name) =>
-																			!permissions.some(
-																				(permission) =>
-																					permission.name === name,
-																			),
-																	),
-																	...scopes,
-																]);
-															}}
-														/>
-													</section>
-												);
-											})}
-											<Button
-												variant="ghost"
-												className="justify-self-start"
-												disabled={selectedScopes.length === 0}
-												onClick={() => {
-													setScopePreset("custom");
-													setSelectedScopes([]);
-												}}
-											>
-												Deselect all
-											</Button>
-										</CollapsibleDefaultContent>
-									</Collapsible>
+									<ConsentSelectionSummary
+										selected={selectableScopes.filter(({ name }) =>
+											selectedScopes.includes(name),
+										)}
+										total={selectableScopes.length}
+									/>
 								</div>
 							) : null}
 							{canSelectPlatformAdministration ? (
-								<div className="grid gap-2">
-									<Checkbox
-										label="Platform administration"
-										checked={platformAdministration}
-										onCheckedChange={(checked) =>
-											setPlatformChoice(checked === true)
-										}
-									/>
-									<Text role="body" tone="secondary">
-										Allow this application to administer the Tedix platform
-										across organizations.
-									</Text>
-								</div>
+								<PlatformAdministrationWarning
+									checked={platformAdministration}
+									disabled={Boolean(submitting)}
+									onChange={setPlatformAdministration}
+								/>
+							) : null}
+							{selectableScopes.length > 0 ? (
+								<Collapsible
+									open={permissionsExpanded}
+									onOpenChange={setPermissionsExpanded}
+								>
+									<CollapsibleDefaultTrigger className="w-full">
+										Individual permissions
+									</CollapsibleDefaultTrigger>
+									<CollapsibleDefaultContent className="[&>div]:grid [&>div]:gap-2">
+										{[false, true].map((alreadyAllowed) => {
+											const permissions = selectableScopes.filter(
+												(scope) =>
+													consentOptions?.existingScopes.includes(
+														scope.name,
+													) === alreadyAllowed,
+											);
+											if (!permissions.length) return null;
+											return (
+												<section
+													key={String(alreadyAllowed)}
+													aria-label={
+														alreadyAllowed
+															? "Already allowed"
+															: "New permissions"
+													}
+												>
+													{consentOptions?.existingScopes.length ? (
+														<Text as="h4" role="body" weight="semibold">
+															{alreadyAllowed
+																? "Already allowed"
+																: "New permissions"}
+														</Text>
+													) : null}
+													<ConsentPermissionGroups
+														permissions={permissions}
+														expandHighRisk={false}
+														selectedScopes={selectedScopes}
+														onSelectionChange={(scopes) => {
+															setScopePreset("custom");
+															setSelectedScopes((selected) => [
+																...selected.filter(
+																	(name) =>
+																		!permissions.some(
+																			(permission) => permission.name === name,
+																		),
+																),
+																...scopes,
+															]);
+														}}
+													/>
+												</section>
+											);
+										})}
+										<Button
+											variant="ghost"
+											className="justify-self-start"
+											disabled={selectedScopes.length === 0}
+											onClick={() => {
+												setScopePreset("custom");
+												setSelectedScopes([]);
+											}}
+										>
+											Clear organization permissions
+										</Button>
+									</CollapsibleDefaultContent>
+								</Collapsible>
 							) : null}
 							<div className="flex flex-wrap justify-end gap-2 border-kumo-line border-t pt-3">
 								<Button
@@ -1180,16 +1095,10 @@ function GroupedConsentScreen({
 									Cancel
 								</Button>
 								<Button
-									disabled={Boolean(submitting) || !canAuthorize}
-									loading={submitting === "authorize"}
-									onClick={() =>
-										void continueFlow(
-											"authorize",
-											INBOUND_CONSENT_AUTHORIZE_INTERACTION,
-										)
-									}
+									disabled={Boolean(submitting) || !consentOptions}
+									onClick={() => setStep("organizations")}
 								>
-									{submitting === "authorize" ? "Authorizing…" : "Authorize"}
+									Choose organizations
 								</Button>
 							</div>
 						</>
@@ -1198,30 +1107,44 @@ function GroupedConsentScreen({
 							<Text role="label" tone="secondary">
 								{selectedTenantIds.length} selected · Up to 10
 							</Text>
-							<div className="flex flex-wrap gap-2">
-								<Button
-									variant="outline"
-									disabled={
-										bulkOrganizationIds.length === 0 ||
-										JSON.stringify(bulkOrganizationIds).length > 500 ||
-										Boolean(submitting)
+							<ConsentOrganizationChips organizations={selectedOrganizations} />
+							{visibleOrganizations.length > 0 ? (
+								<Input
+									type="search"
+									aria-label="Search organizations"
+									placeholder="Search organizations…"
+									value={organizationSearch}
+									onChange={(event) =>
+										setOrganizationSearch(event.target.value)
 									}
-									onClick={() => setSelectedTenantIds(bulkOrganizationIds)}
-								>
-									{visibleOrganizations.length > 10
-										? "Select first 10"
-										: "Select all current"}
-								</Button>
-								<Button
-									variant="ghost"
-									disabled={
-										selectedTenantIds.length === 0 || Boolean(submitting)
-									}
-									onClick={() => setSelectedTenantIds([])}
-								>
-									Clear selection
-								</Button>
-							</div>
+								/>
+							) : null}
+							{!searchTerm ? (
+								<div className="flex flex-wrap gap-2">
+									<Button
+										variant="outline"
+										disabled={
+											bulkOrganizationIds.length === 0 ||
+											JSON.stringify(bulkOrganizationIds).length > 500 ||
+											Boolean(submitting)
+										}
+										onClick={() => setSelectedTenantIds(bulkOrganizationIds)}
+									>
+										{visibleOrganizations.length > 10
+											? "Select first 10"
+											: "Select all current"}
+									</Button>
+									<Button
+										variant="ghost"
+										disabled={
+											selectedTenantIds.length === 0 || Boolean(submitting)
+										}
+										onClick={() => setSelectedTenantIds([])}
+									>
+										Clear selection
+									</Button>
+								</div>
+							) : null}
 							<Text role="body" tone="secondary">
 								Organizations you join later are not included.
 							</Text>
@@ -1248,9 +1171,9 @@ function GroupedConsentScreen({
 									Retry
 								</Button>
 							) : null}
-							{visibleOrganizations.length > 0 ? (
-								<Surface className="grid gap-3 p-3">
-									{visibleOrganizations.map((organization) => (
+							{matchingOrganizations.length > 0 ? (
+								<Surface className="grid max-h-80 gap-3 overflow-y-auto p-3">
+									{matchingOrganizations.map((organization) => (
 										<Checkbox
 											key={organization.id}
 											checked={selectedTenantIds.includes(organization.id)}
@@ -1268,10 +1191,20 @@ function GroupedConsentScreen({
 														: current.filter((id) => id !== organization.id),
 												)
 											}
-											label={organization.name}
+											label={
+												<span className="min-w-0 wrap-anywhere">
+													{organization.name}
+												</span>
+											}
 										/>
 									))}
 								</Surface>
+							) : null}
+							{visibleOrganizations.length > 0 &&
+							matchingOrganizations.length === 0 ? (
+								<Text role="body" tone="secondary">
+									No organizations match your search.
+								</Text>
 							) : null}
 							{!organizationsLoading &&
 							!directoryLoading &&
@@ -1304,19 +1237,10 @@ function GroupedConsentScreen({
 						</>
 					) : (
 						<>
-							<div className="flex flex-wrap items-start justify-between gap-2">
-								<Text role="body" tone="secondary">
-									Authorizing gives this application the access shown below,
-									which you can manage later in Connected applications.
-								</Text>
-								<Badge className="shrink-0" variant="secondary">
-									{isReadOnlyConsentSelection(
-										approvedPermissions.map((scope) => scope.name),
-									)
-										? "Read only"
-										: "Selected access"}
-								</Badge>
-							</div>
+							<Text role="body" tone="secondary">
+								Authorizing gives this application the access shown below. You
+								can manage it later in Connected applications.
+							</Text>
 							<Surface className="grid gap-1 p-3">
 								<div className="flex items-center justify-between gap-2">
 									<Text as="h3" role="body" weight="semibold">
@@ -1332,9 +1256,9 @@ function GroupedConsentScreen({
 										Edit
 									</Button>
 								</div>
-								<Text role="body" className="wrap-anywhere">
-									{selectedOrganizationNames.join(", ")}
-								</Text>
+								<ConsentOrganizationChips
+									organizations={selectedOrganizations}
+								/>
 							</Surface>
 							<div className="flex items-center justify-between gap-2">
 								<Text as="h3" role="body" weight="semibold">
@@ -1353,7 +1277,13 @@ function GroupedConsentScreen({
 									Edit
 								</Button>
 							</div>
-							<ConsentPermissionGroups permissions={approvedPermissions} />
+							{approvedPermissions.length > 0 ? (
+								<ConsentReviewPermissions permissions={approvedPermissions} />
+							) : (
+								<Text role="body" tone="error">
+									Choose at least one permission to authorize this application.
+								</Text>
+							)}
 							<div className="flex flex-wrap justify-end gap-2 border-kumo-line border-t pt-3">
 								<Button
 									variant="ghost"

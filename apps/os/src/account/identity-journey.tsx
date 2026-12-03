@@ -1,6 +1,6 @@
 import { Loader } from "@/components/kumo/loader";
 import { PageTitle } from "@/components/kumo/page";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode, type Ref } from "react";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { TedixBrandLogo, TedixBrandMark } from "@/shared/tedix-brand";
@@ -28,6 +28,7 @@ export function IdentityJourneyFrame({
 	kind = "login",
 	status,
 	title,
+	titleRef,
 }: {
 	children: ReactNode;
 	description: string;
@@ -38,6 +39,7 @@ export function IdentityJourneyFrame({
 	kind?: IdentityJourneyKind;
 	status?: string | null;
 	title: string;
+	titleRef?: Ref<HTMLHeadingElement>;
 }) {
 	if (kind === "cli") {
 		return (
@@ -51,7 +53,9 @@ export function IdentityJourneyFrame({
 						<TedixBrandMark />
 					</div>
 					{eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-					<PageTitle>{title}</PageTitle>
+					<PageTitle ref={titleRef} tabIndex={titleRef ? -1 : undefined}>
+						{title}
+					</PageTitle>
 					<Text role="body" tone="secondary" className="mt-2">
 						{description}
 					</Text>

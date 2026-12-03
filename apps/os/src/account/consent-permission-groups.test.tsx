@@ -10,7 +10,7 @@ describe("ConsentPermissionGroups", () => {
 			name: "tedix.read",
 			description: "Read your workspace",
 			group: "Workspace",
-			authority: "Member",
+			authority: "read",
 			admin: false,
 			required: false,
 		},
@@ -18,7 +18,7 @@ describe("ConsentPermissionGroups", () => {
 			name: "tedix.admin",
 			description: "Administer your workspace",
 			group: "Administration",
-			authority: "Admin",
+			authority: "admin",
 			admin: true,
 			required: false,
 		},
@@ -35,7 +35,7 @@ describe("ConsentPermissionGroups", () => {
 		const triggers = container.querySelectorAll("button[aria-expanded]");
 		expect(triggers[0]?.getAttribute("aria-expanded")).toBe("false");
 		expect(triggers[1]?.getAttribute("aria-expanded")).toBe("true");
-		expect(html).toContain(">Manage</");
+		expect(html).toContain(">Admin</");
 	});
 
 	it("shows selected reads without implying that offered management access is granted", () => {
@@ -53,11 +53,10 @@ describe("ConsentPermissionGroups", () => {
 		const summary = container.querySelector("button[aria-expanded]");
 		expect(summary?.textContent).toContain("1 selected");
 		expect(summary?.textContent).not.toContain("Admin");
-		expect(summary?.textContent).not.toContain("Manage");
 		const rows = container.querySelectorAll("li");
-		expect(rows[0]?.textContent).toContain("Read your workspace");
+		expect(rows[0]?.textContent).toBe("Read your workspaceRead");
 		expect(rows[1]?.textContent).toContain("Administer your workspace");
-		expect(rows[1]?.textContent).toContain("Manage");
+		expect(rows[1]?.textContent).toContain("Admin");
 		expect(
 			rows[0]?.querySelector('[role="checkbox"]')?.getAttribute("aria-checked"),
 		).toBe("true");

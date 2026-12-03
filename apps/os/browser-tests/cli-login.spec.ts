@@ -48,6 +48,18 @@ try {
 			(await page.getByRole("heading", { level: 1 }).boundingBox())!.y >= 0,
 			"tall content starts inside the window instead of above it",
 		);
+		const platform = page.getByRole("checkbox", {
+			name: "Platform administration",
+		});
+		assert.equal(await platform.isChecked(), false);
+		await page.getByRole("button", { name: "All", exact: true }).click();
+		assert.equal(await platform.isChecked(), false);
+		await page.getByRole("button", { name: "Custom", exact: true }).click();
+		const selection = page.getByText(/^\d+ of \d+ selected$/);
+		await selection.waitFor();
+		const [selected, offered] = (await selection.textContent())!.match(/\d+/g)!;
+		assert.equal(selected, offered);
+		await page.getByRole("button", { name: "Read only", exact: true }).click();
 		await choose.click();
 		const edit = page.getByRole("button", {
 			name: "Edit permissions",
@@ -106,6 +118,38 @@ try {
 		assert.equal(
 			await review.textContent(),
 			"Review access for 2 organizations",
+		);
+		const organizationSearch = page.getByRole("searchbox", {
+			name: "Search organizations",
+		});
+		await organizationSearch.fill("not a match");
+		await page.getByText("No organizations match your search.").waitFor();
+		assert.equal(await page.getByRole("checkbox").count(), 0);
+		const selectionChips = page.getByRole("list", {
+			name: "Selected organizations",
+		});
+		assert.deepEqual(
+			await selectionChips.getByRole("listitem").allTextContents(),
+			["Acme", "Globex"],
+		);
+		await review.click();
+		await page.getByRole("heading", { name: "Review CLI access" }).waitFor();
+		assert.deepEqual(
+			await selectionChips.getByRole("listitem").allTextContents(),
+			["Acme", "Globex"],
+		);
+		assert(
+			await page.getByRole("button", { name: "Continue sign-in" }).isEnabled(),
+		);
+		assert.match(page.url(), /\/browser-tests\/cli-login.html/);
+		await page.getByRole("button", { name: "Edit organizations" }).click();
+		assert.equal(await organizationSearch.inputValue(), "not a match");
+		await organizationSearch.clear();
+		assert.equal(
+			await page
+				.getByRole("checkbox", { name: "Acme", exact: true })
+				.isChecked(),
+			true,
 		);
 		await page.setViewportSize({ width, height: 900 });
 		await page.screenshot({

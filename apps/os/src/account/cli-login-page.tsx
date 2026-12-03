@@ -2,9 +2,17 @@ import { LoadingArea } from "@/components/loading-area";
 import { OrganizationMark } from "@/shared/organization-mark";
 import { buildBrokerStartPath } from "@/shared/session-status";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { HumanConsentPreset } from "@tedix/mcp-shared/auth/consent-scopes";
+import {
+	ConsentOrganizationChips,
+	ConsentProgress,
+	ConsentReviewPermissions,
+	type ConsentStep,
+} from "@/account/consent-controls";
 import {
 	CliLoginPermissions,
+	cliLoginSelectedPermissions,
 	defaultCliLoginScopes,
 } from "@/account/cli-login-permissions";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -89,9 +97,12 @@ export function CliLoginPage() {
 	);
 
 	const [redirectingSlug, setRedirectingSlug] = useState<string | null>(null);
-	const [step, setStep] = useState<"permissions" | "organizations">(
-		"permissions",
-	);
+	const [step, setStep] = useState<ConsentStep>("permissions");
+	const [preset, setPreset] = useState<HumanConsentPreset>("read");
+	const headingRef = useRef<HTMLHeadingElement>(null);
+	useEffect(() => {
+		headingRef.current?.focus();
+	}, [step]);
 	const [scopes, setScopes] = useState(defaultCliLoginScopes);
 	const [selectedSlugs, setSelectedSlugs] = useState<string[]>([]);
 	const [organizationSearch, setOrganizationSearch] = useState("");
@@ -337,12 +348,17 @@ export function CliLoginPage() {
 	const selectableItems = items.filter(
 		(item) => item.org.provisionComplete && item.org.descopeTenantId,
 	);
+	const selectedOrganizations = selectedSlugs.flatMap((slug) => {
+		const item = selectableItems.find(({ org }) => org.slug === slug);
+		return item ? [{ id: slug, name: item.org.name }] : [];
+	});
+	const searchTerm = organizationSearch.trim().toLowerCase();
 	const visibleItems =
-		selectingMultiple && organizationSearch.trim()
+		selectingMultiple && searchTerm
 			? items.filter((item) =>
 					`${item.org.name} ${item.org.slug}`
 						.toLowerCase()
-						.includes(organizationSearch.trim().toLowerCase()),
+						.includes(searchTerm),
 				)
 			: items;
 
@@ -355,14 +371,22 @@ export function CliLoginPage() {
 					? IDENTITY_JOURNEY_COPY.workspaceSelection.title
 					: step === "permissions"
 						? "Choose CLI permissions"
-						: "Choose organizations"
+						: step === "organizations"
+							? "Choose organizations"
+							: "Review CLI access"
 			}
+			titleRef={selectingMultiple ? headingRef : undefined}
 			description={
-				selectingMultiple
-					? "Review the access the CLI will request, then choose the organizations that may grant it."
-					: IDENTITY_JOURNEY_COPY.workspaceSelection.description
+				!selectingMultiple
+					? IDENTITY_JOURNEY_COPY.workspaceSelection.description
+					: step === "permissions"
+						? "Choose what the CLI can request in each selected organization."
+						: step === "organizations"
+							? "Choose where the CLI will request access."
+							: "The CLI will request these permissions in the organizations below."
 			}
 		>
+			{selectingMultiple ? <ConsentProgress step={step} /> : null}
 			{identity.email ? (
 				<Surface className="mt-3.5 px-3 py-2.5">
 					<Text role="control" tone="secondary">
@@ -398,6 +422,8 @@ export function CliLoginPage() {
 					<CliLoginPermissions
 						value={scopes}
 						onChange={setScopes}
+						preset={preset}
+						onPresetChange={setPreset}
 						disabled={redirecting}
 					/>
 					<Button
@@ -406,6 +432,41 @@ export function CliLoginPage() {
 					>
 						Choose organizations
 					</Button>
+				</div>
+			) : selectingMultiple && step === "review" ? (
+				<div className="mt-4 grid gap-3">
+					<Surface className="grid gap-2 p-3">
+						<Text as="h2" role="body" weight="semibold">
+							Organizations
+						</Text>
+						<ConsentOrganizationChips organizations={selectedOrganizations} />
+					</Surface>
+					<Text as="h2" role="body" weight="semibold">
+						Permissions
+					</Text>
+					<ConsentReviewPermissions
+						permissions={cliLoginSelectedPermissions(scopes)}
+					/>
+					<div className="flex flex-col gap-2 border-kumo-line border-t pt-3 sm:flex-row sm:justify-between">
+						<Button
+							variant="outline"
+							onClick={() => setStep("organizations")}
+							disabled={redirecting}
+						>
+							Edit organizations
+						</Button>
+						<Button
+							onClick={chooseSelected}
+							disabled={
+								redirecting ||
+								selectedOrganizations.length !== selectedSlugs.length ||
+								selectedOrganizations.length === 0 ||
+								scopes.length === 0
+							}
+						>
+							Continue sign-in
+						</Button>
+					</div>
 				</div>
 			) : organizations.isLoading ? (
 				<ListSkeleton />
@@ -420,6 +481,10 @@ export function CliLoginPage() {
 				<div className="mt-5 grid gap-3">
 					{selectingMultiple ? (
 						<div className="grid gap-2">
+							<Text role="label" tone="secondary">
+								{selectedOrganizations.length} selected
+							</Text>
+							<ConsentOrganizationChips organizations={selectedOrganizations} />
 							<Input
 								type="search"
 								aria-label="Search organizations"
@@ -427,109 +492,120 @@ export function CliLoginPage() {
 								value={organizationSearch}
 								onChange={(event) => setOrganizationSearch(event.target.value)}
 							/>
-							<Button
-								variant="ghost"
-								disabled={redirecting || selectableItems.length === 0}
-								onClick={() =>
-									setSelectedSlugs(
-										selectedSlugs.length === selectableItems.length
-											? []
-											: selectableItems.map((item) => item.org.slug),
-									)
-								}
-							>
-								{selectedSlugs.length === selectableItems.length
-									? "Deselect all"
-									: "Select all current organizations"}
-							</Button>
+							{!searchTerm ? (
+								<Button
+									variant="ghost"
+									disabled={redirecting || selectableItems.length === 0}
+									onClick={() =>
+										setSelectedSlugs(
+											selectedSlugs.length === selectableItems.length
+												? []
+												: selectableItems.map((item) => item.org.slug),
+										)
+									}
+								>
+									{selectedSlugs.length === selectableItems.length
+										? "Deselect all"
+										: "Select all current organizations"}
+								</Button>
+							) : null}
 						</div>
 					) : null}
-					<Card
-						className="max-h-96 gap-0 divide-y divide-kumo-hairline overflow-y-auto p-0"
-						render={<ul />}
-					>
-						{visibleItems.map((workspace) => {
-							const org = workspace.org;
-							const isRedirecting = redirectingSlug === org.slug;
-							return (
-								<li key={org.organizationId}>
-									{selectingMultiple ? (
-										<div className="px-3.5 py-3">
-											<Checkbox
-												checked={selectedSlugs.includes(org.slug)}
-												disabled={
-													redirecting ||
-													!org.provisionComplete ||
-													!org.descopeTenantId
-												}
-												onCheckedChange={(checked) =>
-													setSelectedSlugs((current) =>
-														checked
-															? [...current, org.slug]
-															: current.filter((slug) => slug !== org.slug),
-													)
-												}
-												label={
-													<span className="flex min-w-0 items-center gap-3">
-														<OrganizationMark
-															name={org.name}
-															logoUrl={org.logoUrl}
-														/>
-														<Text
-															as="span"
-															role="body"
-															weight="medium"
-															className="min-w-0 wrap-anywhere"
-														>
-															{org.name}
-														</Text>
-													</span>
-												}
-											/>
-										</div>
-									) : (
-										<Button
-											className="w-full justify-start gap-3 rounded-none px-3.5 py-3 font-normal!"
-											disabled={redirecting || !org.provisionComplete}
-											multiline
-											onClick={() => {
-												if (org.descopeTenantId)
-													choose(org.slug, org.descopeTenantId);
-											}}
-											variant="ghost"
-										>
-											<OrganizationMark name={org.name} logoUrl={org.logoUrl} />
-											{/* Wrap rather than truncate: similar organization names
+					{visibleItems.length === 0 ? (
+						<Text role="body" tone="secondary">
+							No organizations match your search.
+						</Text>
+					) : (
+						<Card
+							className="max-h-96 gap-0 divide-y divide-kumo-hairline overflow-y-auto p-0"
+							render={<ul />}
+						>
+							{visibleItems.map((workspace) => {
+								const org = workspace.org;
+								const isRedirecting = redirectingSlug === org.slug;
+								return (
+									<li key={org.organizationId}>
+										{selectingMultiple ? (
+											<div className="px-3.5 py-3">
+												<Checkbox
+													checked={selectedSlugs.includes(org.slug)}
+													disabled={
+														redirecting ||
+														!org.provisionComplete ||
+														!org.descopeTenantId
+													}
+													onCheckedChange={(checked) =>
+														setSelectedSlugs((current) =>
+															checked
+																? [...current, org.slug]
+																: current.filter((slug) => slug !== org.slug),
+														)
+													}
+													label={
+														<span className="flex min-w-0 items-center gap-3">
+															<OrganizationMark
+																name={org.name}
+																logoUrl={org.logoUrl}
+															/>
+															<Text
+																as="span"
+																role="body"
+																weight="medium"
+																className="min-w-0 wrap-anywhere"
+															>
+																{org.name}
+															</Text>
+														</span>
+													}
+												/>
+											</div>
+										) : (
+											<Button
+												className="w-full justify-start gap-3 rounded-none px-3.5 py-3 font-normal!"
+												disabled={redirecting || !org.provisionComplete}
+												multiline
+												onClick={() => {
+													if (org.descopeTenantId)
+														choose(org.slug, org.descopeTenantId);
+												}}
+												variant="ghost"
+											>
+												<OrganizationMark
+													name={org.name}
+													logoUrl={org.logoUrl}
+												/>
+												{/* Wrap rather than truncate: similar organization names
 											    differ at the end, and touch screens have no hover. */}
-											<Text
-												as="span"
-												role="body"
-												weight="medium"
-												className="min-w-0 flex-1 text-left wrap-anywhere"
-											>
-												{org.name}
-											</Text>
-											<Text
-												as="span"
-												role="label"
-												tone="secondary"
-												weight="semibold"
-												className="shrink-0"
-											>
-												{isRedirecting
-													? IDENTITY_JOURNEY_COPY.workspaceSelection
-															.preparingLabel
-													: org.provisionComplete
+												<Text
+													as="span"
+													role="body"
+													weight="medium"
+													className="min-w-0 flex-1 text-left wrap-anywhere"
+												>
+													{org.name}
+												</Text>
+												<Text
+													as="span"
+													role="label"
+													tone="secondary"
+													weight="semibold"
+													className="shrink-0"
+												>
+													{isRedirecting
 														? IDENTITY_JOURNEY_COPY.workspaceSelection
-																.continueLabel
-														: "Provisioning"}
-											</Text>
-										</Button>
-									)}
-								</li>
-							);
-						})}
-					</Card>
+																.preparingLabel
+														: org.provisionComplete
+															? IDENTITY_JOURNEY_COPY.workspaceSelection
+																	.continueLabel
+															: "Provisioning"}
+												</Text>
+											</Button>
+										)}
+									</li>
+								);
+							})}
+						</Card>
+					)}
 				</div>
 			)}
 			{selectingMultiple && step === "organizations" ? (
@@ -546,8 +622,12 @@ export function CliLoginPage() {
 					<Button
 						className="w-full min-w-0 whitespace-normal sm:w-auto sm:shrink"
 						multiline
-						onClick={chooseSelected}
-						disabled={redirecting || selectedSlugs.length === 0}
+						onClick={() => setStep("review")}
+						disabled={
+							redirecting ||
+							selectedOrganizations.length !== selectedSlugs.length ||
+							selectedOrganizations.length === 0
+						}
 					>
 						Review access for {selectedSlugs.length}{" "}
 						{selectedSlugs.length === 1 ? "organization" : "organizations"}
@@ -555,9 +635,11 @@ export function CliLoginPage() {
 				</div>
 			) : null}
 
-			<Text role="label" tone="secondary" className="mt-5">
-				{IDENTITY_JOURNEY_COPY.workspaceSelection.footnote}
-			</Text>
+			{!selectingMultiple ? (
+				<Text role="label" tone="secondary" className="mt-5">
+					{IDENTITY_JOURNEY_COPY.workspaceSelection.footnote}
+				</Text>
+			) : null}
 		</IdentityJourneyFrame>
 	);
 }

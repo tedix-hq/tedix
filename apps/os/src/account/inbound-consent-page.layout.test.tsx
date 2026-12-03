@@ -221,6 +221,13 @@ describe("InboundConsentPage layout", () => {
 		},
 		{
 			cached: ["platform-admin"],
+			fresh: ["platform-admin"],
+			email: "member@example.test",
+			visible: true,
+			previouslyAllowed: true,
+		},
+		{
+			cached: ["platform-admin"],
 			fresh: [],
 			email: "member@example.test",
 			visible: false,
@@ -239,7 +246,7 @@ describe("InboundConsentPage layout", () => {
 		},
 	])(
 		"uses current matching global roles for platform consent ($visible)",
-		async ({ cached, fresh, email, visible }) => {
+		async ({ cached, fresh, email, visible, previouslyAllowed }) => {
 			descopeMock.roleNames = cached;
 			descopeMock.me.mockResolvedValue({
 				ok: true,
@@ -249,7 +256,7 @@ describe("InboundConsentPage layout", () => {
 					roleTenants: { org_fixture: { roleNames: ["platform-admin"] } },
 				},
 			});
-			if (!visible) {
+			if (!visible || previouslyAllowed) {
 				apiMock.getMcpConsentOptions.mockResolvedValue({
 					supportedScopes: ["mcp:apps.read", "platform:admin"],
 					existingScopes: ["mcp:apps.read", "platform:admin"],
@@ -283,16 +290,19 @@ describe("InboundConsentPage layout", () => {
 			await clickButton("All");
 			if (visible) {
 				expect(checkbox?.getAttribute("aria-checked")).toBe("false");
-				await act(async () => checkbox?.closest("label")?.click());
+				if (!previouslyAllowed)
+					await act(async () => checkbox?.closest("label")?.click());
 			} else {
 				expect(container.textContent).not.toMatch(
 					/platform administration|platform:admin/i,
 				);
 			}
+			await clickButton("Choose organizations");
+			await clickButton("Review access");
 			await clickButton("Authorize");
 			const [submission] = apiMock.stageMultiOrgMcpConsent.mock.calls[0]!;
 			expect(submission.approvedScopes.includes("platform:admin")).toBe(
-				visible,
+				visible && !previouslyAllowed,
 			);
 		},
 	);
@@ -338,7 +348,11 @@ describe("InboundConsentPage layout", () => {
 					.find((button) => button.textContent === "Run tasks")
 					?.getAttribute("aria-pressed"),
 			).toBe("false");
-			expect(container.textContent).toContain("Tedix");
+			expect(
+				[...container.querySelectorAll("button")].some(
+					(button) => button.textContent === "Authorize",
+				),
+			).toBe(false);
 			expect(apiMock.stageMultiOrgMcpConsent).not.toHaveBeenCalled();
 			expect(next).not.toHaveBeenCalled();
 			if (preset === "Run tasks") await clickButton("Run tasks");
@@ -346,6 +360,13 @@ describe("InboundConsentPage layout", () => {
 				preset === "Minimal"
 					? ["email", "profile"]
 					: ["mcp:apps.read", "mcp:apps.write", "email", "profile"];
+			await clickButton("Choose organizations");
+			await clickButton("Review access");
+			expect(
+				container.querySelector('[aria-label="Selected organizations"]')
+					?.textContent,
+			).toBe("Tedix");
+			expect(apiMock.stageMultiOrgMcpConsent).not.toHaveBeenCalled();
 			await clickButton("Authorize");
 			await clickButton("Authorizing…");
 			expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledTimes(1);
@@ -418,10 +439,12 @@ describe("InboundConsentPage layout", () => {
 					next,
 				),
 			);
-			const authorize = [...container.querySelectorAll("button")].find(
-				(button) => button.textContent === "Authorize",
+			await clickButton("Choose organizations");
+			const review = [...container.querySelectorAll("button")].find(
+				(button) => button.textContent === "Review access",
 			)!;
-			expect(authorize.disabled).toBe(selected.length === 0);
+			expect(review.disabled).toBe(selected.length === 0);
+			await clickButton("Review access");
 			await clickButton("Authorize");
 			if (selected.length) {
 				expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledWith(
@@ -785,9 +808,9 @@ describe("InboundConsentPage layout", () => {
 				1 + protocolScopes.length,
 			);
 			const protocolCount = protocolScopes.length;
-			expect(individualPermissions?.textContent).toContain(
-				`${4 + protocolCount} of ${5 + protocolCount} selected`,
-			);
+			expect(
+				container.querySelector('[aria-live="polite"]')?.textContent,
+			).toContain(`${4 + protocolCount} of ${5 + protocolCount} selected`);
 			const permissionLabel = [...container.querySelectorAll("label")].find(
 				(label) => label.textContent === "Create and update MCP apps and tools",
 			);
@@ -797,9 +820,9 @@ describe("InboundConsentPage layout", () => {
 					?.getAttribute("aria-checked"),
 			).toBe("true");
 			await act(async () => permissionLabel?.click());
-			expect(individualPermissions?.textContent).toContain(
-				`${3 + protocolCount} of ${5 + protocolCount} selected`,
-			);
+			expect(
+				container.querySelector('[aria-live="polite"]')?.textContent,
+			).toContain(`${3 + protocolCount} of ${5 + protocolCount} selected`);
 			await clickButton("Choose organizations");
 			await clickButton("Review access");
 			await clickButton("Authorize");
@@ -912,6 +935,8 @@ describe("InboundConsentPage layout", () => {
 		).toBe("true");
 		await act(async () => profileLabel?.click());
 		expect(container.textContent).toContain("1 of 3 selected");
+		await clickButton("Choose organizations");
+		await clickButton("Review access");
 		await clickButton("Authorize");
 		expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledWith(
 			expect.objectContaining({
