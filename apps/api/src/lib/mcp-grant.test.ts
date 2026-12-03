@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	setAttribute: vi.fn(),
+	verificationReads: vi.fn(),
 	getOrganizationByDescopeId: vi.fn(),
 	getMemberByUserId: vi.fn(),
 	getOrganizationAggregatorGateways: vi.fn(),
@@ -65,6 +66,7 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 			mcpServerId: string;
 			descopeUserId: string;
 			selectedTenantIds: string[];
+			targetOrganization?: string;
 		},
 	) => {
 		const resource = await mocks.getMcpConsentResource(db, {
@@ -72,9 +74,12 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 		});
 		if (!resource) return null;
 		const members = await import("@tedix/db/queries/organization-members");
+		mocks.verificationReads(key.targetOrganization);
 		const memberships = await members.getMembershipsByDescopeTenants(
 			db as never,
-			key.selectedTenantIds,
+			key.targetOrganization === undefined
+				? key.selectedTenantIds
+				: key.selectedTenantIds.filter((id) => id === key.targetOrganization),
 			key.descopeUserId,
 		);
 		return {
@@ -377,6 +382,47 @@ describe("verifyHumanMcpGrant", () => {
 				supportsConsentScopeCeiling: true,
 			}),
 		).toMatchObject({ allowed: true, effectiveScopes: ["profile", "email"] });
+	});
+
+	it("judges only the explicit target's membership, and reads the whole selection when the target matches nothing", async () => {
+		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		expect(
+			await verifyHumanMcpGrant({} as never, env, {
+				...input,
+				targetOrganization: tenantIds[1],
+			}),
+		).toMatchObject({
+			allowed: true,
+			organizations: [{ organizationId: orgIds[1] }],
+		});
+		expect(mocks.verificationReads.mock.calls).toEqual([[tenantIds[1]]]);
+		// The other organization's membership is not consulted, but the target's
+		// own live membership still decides.
+		mocks.getMemberByUserId.mockResolvedValue({ status: "suspended" });
+		expect(
+			await verifyHumanMcpGrant({} as never, env, {
+				...input,
+				targetOrganization: tenantIds[1],
+			}),
+		).toMatchObject({ allowed: false, reason: "membership_missing" });
+		mocks.verificationReads.mockClear();
+		mocks.getMemberByUserId.mockResolvedValue({ status: "active" });
+		expect(
+			await verifyHumanMcpGrant({} as never, env, {
+				...input,
+				targetOrganization: "unknown",
+			}),
+		).toMatchObject({
+			allowed: true,
+			organizations: [
+				{ organizationId: orgIds[0] },
+				{ organizationId: orgIds[1] },
+			],
+		});
+		expect(mocks.verificationReads.mock.calls).toEqual([
+			["unknown"],
+			[undefined],
+		]);
 	});
 
 	it("keeps the same grant usable after deleting one organization's gateway", async () => {

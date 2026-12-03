@@ -64,6 +64,12 @@ export const VerifyHumanMcpGrantInputSchema = z.strictObject({
 	consentRevision: z.uuid(),
 	tokenScopes: SelectedScopesSchema,
 	supportsConsentScopeCeiling: z.literal(true).optional(),
+	/**
+	 * The organization the request explicitly routes to (organization ID,
+	 * tenant ID or gateway slug). Narrows only which memberships are loaded;
+	 * the signed selection and consent revision are still checked in full.
+	 */
+	targetOrganization: z.string().min(1).max(256).optional(),
 });
 
 export type VerifyHumanMcpGrantInput = z.infer<

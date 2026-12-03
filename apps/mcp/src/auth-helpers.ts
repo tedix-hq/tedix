@@ -138,6 +138,8 @@ type HumanMcpSelectionConfig = {
 	mcpServerId: string;
 	tenantId?: string;
 	multiOrganization?: boolean;
+	/** Explicit organization routing target; loads that membership only. */
+	targetOrganization?: string;
 };
 
 /**
@@ -300,6 +302,12 @@ export async function resolveHumanMcpSelection(
 		consentRevision: payload.tedixConsentRevision,
 		tokenScopes: scopes,
 		supportsConsentScopeCeiling: true as const,
+		...(config.multiOrganization &&
+		config.targetOrganization &&
+		config.targetOrganization !== "auto" &&
+		config.targetOrganization.length <= 256
+			? { targetOrganization: config.targetOrganization }
+			: {}),
 	};
 	const started = Date.now();
 	const deadline = started + HUMAN_MCP_GRANT_BUDGET_MS;

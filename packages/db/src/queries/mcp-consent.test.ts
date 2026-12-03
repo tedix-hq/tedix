@@ -766,3 +766,93 @@ it("reads live grant, membership and gateway state in two statements, including 
 	expect(await finalizeMcpConsentGrant(measured, key, false)).toBeNull();
 	expect(statements).toHaveLength(2);
 });
+
+it("loads memberships for the explicit target only, whatever the selection size", async () => {
+	const { sqlite, db } = fixture();
+	const key = {
+		descopeUserId: "person",
+		mcpServerId: "resource",
+		clientId: "agent",
+		revision: "install",
+	};
+	const tenants = Array.from({ length: 10 }, (_, i) => `tenant-${i}`);
+	for (const [i, tenant] of tenants.entries()) {
+		await db.insert(organizations).values({
+			id: `org-${i}`,
+			name: `Example ${i}`,
+			slug: `example-${i}`,
+			descopeTenantId: tenant,
+		});
+		await db.insert(organizationMembers).values({
+			id: `member-${i}`,
+			organizationId: `org-${i}`,
+			descopeUserId: key.descopeUserId,
+			email: "person@example.test",
+			status: "active",
+		});
+		await db.insert(apps).values({
+			id: `app-${i}`,
+			organizationId: `org-${i}`,
+			name: `Example ${i}`,
+			slug: `example-${i}-unified`,
+			metadata: {
+				mcpConfig: {
+					descopeResourceId: i === 0 ? key.mcpServerId : `other-${i}`,
+					authMode: "authenticated",
+					codeMode: true,
+					multiOrgConsent: true,
+				},
+			},
+		});
+	}
+	for (const selectedTenantIds of [tenants.slice(0, 1), tenants]) {
+		const base = { ...key, selectedTenantIds };
+		expect(
+			(await getMcpConsentVerificationState(db, base))?.memberships,
+		).toHaveLength(selectedTenantIds.length);
+		for (const targetOrganization of [
+			"tenant-0",
+			"org-0",
+			"example-0",
+			"example-0-unified",
+		]) {
+			const state = await getMcpConsentVerificationState(db, {
+				...base,
+				targetOrganization,
+			});
+			expect(state?.memberships.map((m) => m.organizationId)).toEqual([
+				"org-0",
+			]);
+			expect(state?.gateways.get("org-0")?.slug).toBe("example-0-unified");
+		}
+	}
+	const statements: string[] = [];
+	await getMcpConsentVerificationState(
+		createDbQueryClient(
+			createD1Facade(sqlite, {
+				maxBoundParams: 100,
+				onPrepare: (query) => statements.push(query),
+			}),
+		),
+		{ ...key, selectedTenantIds: tenants, targetOrganization: "example-0" },
+	);
+	expect(statements).toHaveLength(1);
+	const plan = (
+		sqlite.prepare(`EXPLAIN QUERY PLAN ${statements[0]}`).all() as {
+			detail: string;
+		}[]
+	)
+		.map((row) => row.detail)
+		.join("\n");
+	expect(plan).not.toMatch(/SCAN (apps|target_gateway)/);
+	// A target outside the selection loads nothing; the caller decides.
+	expect(
+		(
+			await getMcpConsentVerificationState(db, {
+				...key,
+				selectedTenantIds: tenants.slice(0, 1),
+				targetOrganization: "org-5",
+			})
+		)?.memberships,
+	).toEqual([]);
+});

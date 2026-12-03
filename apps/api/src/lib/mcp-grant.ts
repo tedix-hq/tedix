@@ -599,16 +599,29 @@ async function verifyHumanMcpGrantStages(
 	route: { replica: boolean },
 ): Promise<HumanMcpGrantDecision> {
 	if (!env.DESCOPE_MANAGEMENT_KEY) return deny("provider_unavailable");
-	const readLedger = (from: DbClient, label: string) =>
-		readGrantState(label, () =>
-			getMcpConsentVerificationState(from, {
-				descopeUserId: input.descopeUserId,
-				mcpServerId: input.mcpServerId,
-				clientId: input.clientId,
-				revision: input.consentRevision,
-				selectedTenantIds: input.selectedTenantIds,
-			}),
-		).catch(() => undefined);
+	// An explicit routing target loads memberships for that organization only.
+	// No match (or an ambiguous one) reads the whole selection once more, so
+	// every refusal stays what it was.
+	let narrowed = input.targetOrganization !== undefined;
+	const readLedger = async (from: DbClient, label: string) => {
+		const read = (targetOrganization: string | undefined) =>
+			readGrantState(label, () =>
+				getMcpConsentVerificationState(from, {
+					descopeUserId: input.descopeUserId,
+					mcpServerId: input.mcpServerId,
+					clientId: input.clientId,
+					revision: input.consentRevision,
+					selectedTenantIds: input.selectedTenantIds,
+					...(targetOrganization === undefined ? {} : { targetOrganization }),
+				}),
+			).catch(() => undefined);
+		const state = await read(input.targetOrganization);
+		if (state && narrowed && state.memberships.length !== 1) {
+			narrowed = false;
+			return read(undefined);
+		}
+		return state;
+	};
 	// The primary answers first, so a revoke is seen on the next request.
 	// When the primary cannot answer at all, a replica (well under a second
 	// behind) keeps existing installations working instead of refusing every
@@ -703,6 +716,7 @@ async function verifyHumanMcpGrantStages(
 		mark,
 		defer,
 		route.replica,
+		narrowed,
 	);
 }
 
@@ -882,6 +896,7 @@ async function judgeLedger(
 	mark: (stage: string) => void,
 	defer: ((promise: Promise<unknown>) => void) | undefined,
 	fromReplica: boolean,
+	narrowed: boolean,
 ): Promise<HumanMcpGrantDecision> {
 	const key = {
 		descopeUserId: input.descopeUserId,
@@ -925,7 +940,12 @@ async function judgeLedger(
 	}
 
 	const organizations: SelectedMcpOrganization[] = [];
-	for (const descopeTenantId of input.selectedTenantIds) {
+	// A narrowed read holds the explicit target's membership alone; the whole
+	// selection was still matched to the signed consent above.
+	const judgedTenants = narrowed
+		? ledger.memberships.map((membership) => membership.descopeTenantId)
+		: input.selectedTenantIds;
+	for (const descopeTenantId of judgedTenants) {
 		const row = ledger.memberships.find(
 			(membership) => membership.descopeTenantId === descopeTenantId,
 		);

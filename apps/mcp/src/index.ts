@@ -1243,6 +1243,8 @@ const worker = {
 								audience: expectedAudience,
 								mcpServerId,
 								multiOrganization: config?.multiOrgConsent === true,
+								targetOrganization:
+									request.headers.get("X-Tedix-Organization") ?? undefined,
 							},
 						);
 						markAuth("grant");

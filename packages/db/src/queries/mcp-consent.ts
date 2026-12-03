@@ -338,6 +338,12 @@ export async function getMcpConsentVerificationState(
 	input: McpConsentSelectionKey & {
 		revision: string;
 		selectedTenantIds: string[];
+		/**
+		 * Load memberships only for selected organizations matching this
+		 * organization ID, tenant ID or gateway slug. The grant and selection
+		 * checks still use the full `selectedTenantIds`.
+		 */
+		targetOrganization?: string;
 	},
 ) {
 	const apps = coreTable(db, d1Apps);
@@ -348,6 +354,14 @@ export async function getMcpConsentVerificationState(
 	const memberOrg = alias(organizations, "member_org");
 	const gateway = alias(apps, "gateway");
 	const owner = alias(apps, "audience_owner");
+	const targetGateway = alias(apps, "target_gateway");
+	const target = input.targetOrganization;
+	const targetCondition =
+		target === undefined
+			? sql`1 = 1`
+			: sql`(${memberOrg.descopeTenantId} = ${target} OR ${memberOrg.id} = ${target}
+		OR ${memberOrg.id} IN (SELECT ${targetGateway.organizationId} FROM ${apps} AS "target_gateway"
+			WHERE ${targetGateway.slug} IN (${target}, ${`${target}-unified`})))`;
 	type Membership = {
 		organizationId: string;
 		descopeTenantId: string;
@@ -380,7 +394,7 @@ export async function getMcpConsentVerificationState(
 		ON ${organizationMembers.organizationId} = ${memberOrg.id}
 		AND ${organizationMembers.descopeUserId} = ${input.descopeUserId}
 		WHERE ${anyIds(db, memberOrg.descopeTenantId, input.selectedTenantIds)}
-		AND ${memberOrg.metadata} #>> '{retiredAt}' IS NULL)`
+		AND ${memberOrg.metadata} #>> '{retiredAt}' IS NULL AND ${targetCondition})`
 			: sql<string>`(SELECT json_group_array(json_object(
 		'organizationId', ${memberOrg.id}, 'descopeTenantId', ${memberOrg.descopeTenantId},
 		'status', ${organizationMembers.status},
@@ -397,7 +411,7 @@ export async function getMcpConsentVerificationState(
 		ON ${organizationMembers.organizationId} = ${memberOrg.id}
 		AND ${organizationMembers.descopeUserId} = ${input.descopeUserId}
 		WHERE ${memberOrg.descopeTenantId} IN (SELECT value FROM json_each(${JSON.stringify(input.selectedTenantIds)}))
-		AND json_extract(${memberOrg.metadata}, '$.retiredAt') IS NULL)`
+		AND json_extract(${memberOrg.metadata}, '$.retiredAt') IS NULL AND ${targetCondition})`
 	).mapWith((value): Membership[] => JSON.parse(value));
 	const pending = alias(coreTable(db, d1McpConsentPending), "pending_grant");
 	const rows = await db
