@@ -234,6 +234,26 @@ export const verifyCustomDomain = authed.verifyCustomDomain
 			}
 			assertProvider(claim, provider, env.customOriginServer);
 			providerId = provider.id;
+			// Cloudflare generates certificate TXT records asynchronously after creation.
+			if (
+				createRequested &&
+				provider.ssl?.status !== "active" &&
+				!provider.ssl?.validation_records?.some(
+					(record) => record.txt_name && record.txt_value,
+				)
+			) {
+				const details = await getCmsCustomHostname(env, providerId).catch(
+					() => null,
+				);
+				if (details) {
+					assertProvider(
+						{ ...claim, providerHostnameId: providerId },
+						details,
+						env.customOriginServer,
+					);
+					provider = details;
+				}
+			}
 			active =
 				claim.expiresAt > new Date().toISOString() &&
 				isCmsCustomHostnameReady(provider) &&

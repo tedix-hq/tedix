@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
+import type { OrganizationDomainSchema } from "@tedix/api-contract/schemas/organization-domains";
 import { chromium } from "playwright";
+import type { infer as Infer } from "zod";
 import { startFixtureServer } from "./fixture-server";
 
 const evidence =
@@ -20,8 +22,10 @@ try {
 	});
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
-	let domain: Record<string, unknown> | null = null;
+	let domain: Infer<typeof OrganizationDomainSchema> | null = null;
 	let failVerification = true;
+	const certificateName = "_acme-challenge.share.example.com";
+	const certificateValues = ["first-token", "second-token"];
 	await page.route("**/api/rpc/organizations/*CustomDomain*", async (route) => {
 		const method = new URL(route.request().url()).pathname.split("/").at(-1);
 		if (method === "beginCustomDomain")
@@ -51,7 +55,17 @@ try {
 					}),
 				});
 			}
-			domain = { ...domain!, status: "active" };
+			assert(domain);
+			domain = domain.validationRecords.length
+				? { ...domain, status: "active", validationRecords: [] }
+				: {
+						...domain,
+						validationRecords: certificateValues.map((value) => ({
+							type: "TXT",
+							name: certificateName,
+							value,
+						})),
+					};
 		}
 		if (method === "removeCustomDomain") domain = null;
 		return route.fulfill({
@@ -85,6 +99,13 @@ try {
 			});
 			throw error;
 		});
+	await app.getByRole("button", { name: "Verify domain" }).click();
+	for (const value of certificateValues)
+		await app.getByText(value, { exact: true }).waitFor();
+	assert.equal(
+		await app.getByText(`TXT · ${certificateName}`, { exact: true }).count(),
+		2,
+	);
 	await app.getByRole("button", { name: "Verify domain" }).click();
 	await app.getByText("Verified. Share links can use this hostname.").waitFor();
 	const overflow = await page.evaluate(

@@ -108,8 +108,10 @@ export function OrganizationDomainApp({
 							<p role="status">Verified. Share links can use this hostname.</p>
 						) : (
 							<p>
-								DNS changes and certificate checks can take time. Keep these
-								records and verify again when they have propagated.
+								Add the TXT and CNAME records below, then select Verify domain.
+								After the ownership check, additional DNS records may appear for
+								the certificate. If they aren’t ready yet, wait a moment and
+								select Verify domain again.
 							</p>
 						)}
 						<dl className="space-y-2 break-all">
@@ -127,17 +129,30 @@ export function OrganizationDomainApp({
 									{domain.data.hostname} → {domain.data.cnameTarget}
 								</code>
 							</dd>
-							{domain.data.validationRecords.map((record) => (
-								<div key={`${record.type}:${record.name}`}>
-									<dt>
-										{record.type} · {record.name}
-									</dt>
-									<dd>
-										<code>{record.value}</code>
-									</dd>
-								</div>
-							))}
 						</dl>
+						{domain.data.status !== "active" &&
+							domain.data.validationRecords.length > 0 && (
+								<div className="grid gap-2">
+									<p>
+										Add each validation record below, even if two records have
+										the same name. Then verify again once DNS has updated.
+									</p>
+									<dl className="space-y-2 break-all">
+										{domain.data.validationRecords.map((record) => (
+											<div
+												key={`${record.type}:${record.name}:${record.value}`}
+											>
+												<dt>
+													{record.type} · {record.name}
+												</dt>
+												<dd>
+													<code>{record.value}</code>
+												</dd>
+											</div>
+										))}
+									</dl>
+								</div>
+							)}
 						<p>
 							Removing this domain stops links on it. Links on your Tedix
 							hostname remain available.

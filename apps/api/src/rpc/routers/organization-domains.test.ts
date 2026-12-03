@@ -141,11 +141,34 @@ describe("owner organization domains", () => {
 			custom_origin_server: options?.customOriginServer,
 			ssl: { status: "pending" },
 		}));
+		const txtName = "_acme-challenge.share.example.com";
+		mocks.get.mockResolvedValue({
+			id: "provider-a",
+			hostname: claim.hostname,
+			status: "active",
+			custom_origin_server: "os-origin.tedix.dev",
+			ssl: {
+				status: "pending_validation",
+				validation_records: [
+					{ txt_name: txtName, txt_value: "first-token" },
+					{ txt_name: txtName, txt_value: "second-token" },
+				],
+			},
+		});
+		const validationRecords = [
+			{ type: "TXT", name: txtName, value: "first-token" },
+			{ type: "TXT", name: txtName, value: "second-token" },
+		];
 		expect(
 			await api.verifyCustomDomain({ claimId: claim.claimId }),
 		).toMatchObject({
 			status: "pending",
 			cnameTarget: "domains.tedix.dev",
+			validationRecords,
+		});
+		expect(await api.getCustomDomain({})).toMatchObject({
+			status: "pending",
+			validationRecords,
 		});
 		expect(mocks.create).toHaveBeenCalledWith(
 			expect.objectContaining({ CF_CMS_SAAS_ZONE_ID: "a".repeat(32) }),
