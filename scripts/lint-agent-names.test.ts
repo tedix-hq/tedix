@@ -57,6 +57,12 @@ describe("lint-agent-names", () => {
 					expect.stringContaining('retry > executor === "codex"'),
 					expect.stringContaining('run > executor === "codex"'),
 				]);
+				writeFixture(root, {
+					[runner]: `export function run(executor: string) {${comparison.replace("===", "!==")}`,
+				});
+				expect(
+					checkAgainstBaseline(scan(root), baseline, { allowRemovals: true }),
+				).toEqual([expect.stringContaining('run > executor !== "codex"')]);
 			},
 		);
 	});
@@ -133,11 +139,12 @@ describe("lint-agent-names", () => {
 		);
 	});
 
-	test("rejects moving an unchanged comparison from preview to the normal path", () => {
+	test("keeps a legacy comparison after sibling insertions but rejects moving it out of preview", () => {
 		const runner = "packages/cli/src/lane-check.ts";
-		const source = (preview: string, normal: string) => `
+		const source = (preview: string, normal: string, beforeReturn = "") => `
 			export function run(executor: string, preview: boolean) {
 				if (preview) {
+					${beforeReturn}
 					return ${preview};
 				}
 				return ${normal};
@@ -154,9 +161,21 @@ describe("lint-agent-names", () => {
 				const baseline = scan(root);
 				expect(baseline[runner]).toHaveLength(1);
 				writeFixture(root, {
-					[runner]: `// Different line numbers\n${source(comparison, "false")}`,
+					[runner]: source(comparison, "false", 'console.log("preview");'),
 				});
 				expect(checkAgainstBaseline(scan(root), baseline)).toEqual([]);
+				expect(
+					checkAgainstBaseline(scan(root), baseline, { allowRemovals: true }),
+				).toEqual([]);
+				writeFixture(root, {
+					[runner]: source(comparison, "false").replace(
+						"if (preview) {",
+						`if (preview) { return ${comparison}; }\nif (preview) {`,
+					),
+				});
+				expect(checkAgainstBaseline(scan(root), baseline)).toEqual([
+					expect.stringContaining("(2 found, 1 baselined)"),
+				]);
 				writeFixture(root, { [runner]: source("false", comparison) });
 				expect(checkAgainstBaseline(scan(root), baseline)).toEqual([
 					expect.stringContaining(`disallowed agent-name comparison`),

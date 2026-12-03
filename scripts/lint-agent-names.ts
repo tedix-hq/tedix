@@ -405,15 +405,6 @@ function staticValues(readModule: ReturnType<typeof createSourceReader>) {
 		stringValue(resolveValue({ node, module }, new Set())?.node);
 }
 
-function topLevelSlot(node: AstNode, index: number): string {
-	const declaration = (node.declaration as AstNode | undefined) ?? node;
-	const named =
-		declaration.type === "VariableDeclaration"
-			? (declaration.declarations as AstNode[])[0]
-			: declaration;
-	return identifier(named?.id) ?? String(index);
-}
-
 function comparisonSignatures(
 	module: SourceModule,
 	agentNames: ReadonlySet<string>,
@@ -487,20 +478,39 @@ function comparisonSignatures(
 				signatures.push(`${scope}case ${operandText(test, name)} @ ${slot}`);
 		}
 
-		// The field and array slot distinguish sibling sites, including opposite
-		// arms of the same conditional. Trivia and line offsets are irrelevant.
 		for (const [field, value] of Object.entries(node)) {
-			if (Array.isArray(value)) {
-				value.forEach((child, index) => {
-					if (!isAstNode(child)) return;
-					const key = node === program ? topLevelSlot(child, index) : index;
-					const guard = controlContext(node, field);
-					visit(child, scope, `${slot}/${node.type}.${field}[${key}]${guard}`);
-				});
-			} else if (isAstNode(value)) {
-				const guard = controlContext(node, field);
-				visit(value, scope, `${slot}/${node.type}.${field}${guard}`);
-			}
+			const path = `${slot}/${node.type}.${field}${controlContext(node, field)}`;
+			if (isAstNode(value)) visit(value, scope, path);
+			if (!Array.isArray(value)) continue;
+			value.forEach((child, index) => {
+				if (!isAstNode(child)) return;
+				// Statement lists can grow without moving a comparison into a
+				// different branch. Identical signatures still count separately.
+				if (
+					node.type === "Program" ||
+					node.type === "BlockStatement" ||
+					node.type === "StaticBlock" ||
+					node.type === "SwitchStatement" ||
+					node.type === "SwitchCase" ||
+					node.type === "VariableDeclaration"
+				) {
+					const declaration =
+						(child.declaration as AstNode | undefined) ?? child;
+					const name = identifier(declaration.id);
+					visit(child, scope, name ? `${path}[${name}]` : path);
+				} else if (
+					node.type === "ClassBody" &&
+					propertyKeyName(child) !== undefined
+				) {
+					visit(
+						child,
+						scope,
+						`${path}[${child.static ? "static " : ""}${child.kind ?? child.type} ${propertyKeyName(child)}]`,
+					);
+				} else {
+					visit(child, scope, `${path}[${index}]`);
+				}
+			});
 		}
 	}
 

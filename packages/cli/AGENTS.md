@@ -39,9 +39,8 @@ local import graph inside `packages/cli/src/`. It fails when any runner file or
 helper compares a value to a registered agent name, directly or through a
 statically resolved constant. Adapters, `acp-agents.ts`,
 `agent-traits.ts`, host-integration/hook code and tests are exempt. Remaining
-legacy comparisons are tracked by expression and AST position in
-`scripts/agent-names-baseline.json`, so moving a comparison to a different
-branch fails the gate. Run `bun scripts/lint-agent-names.ts --update-baseline`
-to prune removed sites; it refuses new signatures. Edits that shift the AST
-position of a surviving site require reviewing that baseline entry. Use a
-capability or trait for new behavior.
+legacy comparisons are tracked by expression, enclosing code and occurrence
+count in `scripts/agent-names-baseline.json`. Adding an unrelated statement
+does not change the identity of a comparison. Moving it to a different branch
+fails the gate. Run `bun scripts/lint-agent-names.ts --update-baseline` to prune
+removed sites. Use a capability or trait for new behavior.
