@@ -28,7 +28,7 @@ export const readPlatformCallCostParity = mcpOrAuthOs.readPlatformCallCostParity
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Requires a Connect runner with production_read and an admitted Attempt on a Check named by system policy.",
+					"Requires a Connect runner with production-read and an admitted Attempt on a Check named by system policy.",
 			},
 			"connections.read",
 		),
@@ -53,14 +53,14 @@ export const readPlatformCallCostParity = mcpOrAuthOs.readPlatformCallCostParity
 			agent.ownerBound ||
 			!(await hasActiveCapabilityLink(db, {
 				organizationId,
-				slug: "production_read",
+				slug: "production-read",
 				entityKind: agent.executor.type,
 				entityId: agent.executor.id,
 			}))
 		)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"The runner requires the production_read capability",
+				"The runner requires the production-read capability",
 			);
 
 		// Organization-authored policies cannot grant access to the fleet ledger.

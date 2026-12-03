@@ -85,7 +85,9 @@ function client(scopes = "connections.read") {
 beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.actor.mockResolvedValue({ executor, externalSessionKey: "test-fence" });
-	mocks.grant.mockResolvedValue(true);
+	mocks.grant.mockImplementation(
+		async (_db, { slug }) => slug === "production-read",
+	);
 	mocks.attempt.mockResolvedValue({ admissionId: "test-admission" });
 	mocks.policy.mockResolvedValue({
 		status: "active",
@@ -163,7 +165,7 @@ it("reads only the pinned targets and posts an attributed receipt with a byte ch
 		{},
 		{
 			organizationId: ids.org,
-			slug: "production_read",
+			slug: "production-read",
 			entityId: ids.actor,
 			entityKind: "external_agent",
 		},

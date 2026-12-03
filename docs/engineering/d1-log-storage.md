@@ -436,7 +436,7 @@ slug `platform-call-cost-parity` and a definition of this shape:
 }
 ```
 
-The runner needs an active `production_read` capability link and its own active
+The runner needs an active `production-read` capability link and its own active
 admitted Attempt on a listed Check. Pass `workItemId` and `attemptId` to read
 policy state, including `off`, the effective keep window, and archive and
 deletion totals. Optional arguments:

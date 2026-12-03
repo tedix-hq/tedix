@@ -51,14 +51,14 @@ export const readD1MigrationEvidence = mcpOrAuthOs.readD1MigrationEvidence
 			agent.ownerBound ||
 			!(await hasActiveCapabilityLink(db, {
 				organizationId,
-				slug: "production_read",
+				slug: "production-read",
 				entityKind: agent.executor.type,
 				entityId: agent.executor.id,
 			}))
 		)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"The runner requires the production_read capability",
+				"The runner requires the production-read capability",
 			);
 
 		const revision = await getPolicyPackBySlugForOrganization(

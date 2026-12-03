@@ -79,7 +79,9 @@ beforeEach(() => {
 		executor,
 		externalSessionKey: "attempt-fence",
 	});
-	mocks.capability.mockResolvedValue(true);
+	mocks.capability.mockImplementation(
+		async (_db, { slug }) => slug === "production-read",
+	);
 	mocks.policy.mockResolvedValue(systemPolicy);
 	mocks.attempt.mockResolvedValue({ admissionId: "admission" });
 	mocks.read.mockResolvedValue({
