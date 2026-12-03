@@ -84,10 +84,11 @@ export async function collectPptxImages(
 				);
 				const vector = new TextEncoder().encode(svg);
 				const embedded = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-				const { width, height } =
-					presentationImageDimensions(
-						`data:image/svg+xml;base64,${bytes.toString("base64")}`,
-					) ?? element;
+				const dimensions = presentationImageDimensions(
+					`data:image/svg+xml;base64,${bytes.toString("base64")}`,
+				);
+				if (!dimensions) throw new Error("Invalid PPTX image dimensions");
+				const { width, height } = dimensions;
 				const scale = Math.min(1, 1600 / Math.max(width, height));
 				const data = rasterizeSvg
 					? await rasterizeSvg(

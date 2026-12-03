@@ -186,9 +186,15 @@ describe("slide parity exports", () => {
 		const theme = strFromU8(file["ppt/theme/theme1.xml"]!);
 		expect(theme).toContain('<a:majorFont><a:latin typeface="Space Grotesk"/>');
 		expect(theme).toContain('<a:minorFont><a:latin typeface="Inter"/>');
+		// The dot-grid SVG ships with its PNG fallback.
 		expect(
 			Object.keys(file).filter((name) => name.startsWith("ppt/media/")),
-		).toHaveLength(3);
+		).toEqual([
+			"ppt/media/image1.png",
+			"ppt/media/image2.png",
+			"ppt/media/image2.svg",
+			"ppt/media/image3.png",
+		]);
 		const relations = strFromU8(file["ppt/slides/_rels/slide1.xml.rels"]!);
 		expect(relations).toContain('/image"');
 		for (const match of relations.matchAll(/Target="\.\.\/media\/([^"]+)"/g))
