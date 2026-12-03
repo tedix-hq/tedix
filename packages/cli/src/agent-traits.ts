@@ -203,7 +203,6 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 	},
 	devin: {
 		provider: "devin",
-		followUps: false,
 		ownsWorkspace: true,
 		sandboxedWorkBridge: true,
 		stepLog: true,

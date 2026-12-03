@@ -1795,6 +1795,144 @@ test.each([
 	} else expect(last).toMatchObject({ outcome: "failed" });
 });
 
+test("a host follow-up reaches the same admitted Devin process and ACP session", async () => {
+	const dir = temporary();
+	const binary = fakeDevin(dir);
+	const binding = {
+		orgId: "11111111-1111-4111-8111-111111111111",
+		workItemId: "22222222-2222-4222-8222-222222222222",
+		workVersion: 2,
+		attemptId: "33333333-3333-4333-8333-333333333333",
+		executorId: "local-example",
+		externalSessionKey: "devin:quiet-river",
+	};
+	const workItem = {
+		id: binding.workItemId,
+		orgId: binding.orgId,
+		version: 2,
+		disposition: "accepted",
+		title: "Read the guide",
+		description: "Read README.",
+		projectId: "44444444-4444-4444-8444-444444444444",
+		acceptanceContract: { version: 1, doneLooksLike: "A note is recorded." },
+	};
+	const attempt = {
+		id: binding.attemptId,
+		orgId: binding.orgId,
+		workItemId: binding.workItemId,
+		executorType: "external_agent",
+		executorId: binding.executorId,
+		externalSessionKey: binding.externalSessionKey,
+		runtimeState: "running",
+		outcome: null,
+		expiresAt: new Date(Date.now() + 300000).toISOString(),
+		metadata: { dispatchVersion: 2 },
+	};
+	const comments: Array<{ body: string }> = [];
+	// The dispatcher builds a fresh bridge for every host turn of the Attempt.
+	const bridge = () =>
+		createDevinWorkBridge(binding, {
+			read: async () => ({ workItem, attempt, comments }),
+			post: async (body) => {
+				const comment = {
+					id: `note-${comments.length + 1}`,
+					orgId: binding.orgId,
+					workItemId: binding.workItemId,
+					authorType: "external_agent",
+					authorId: binding.executorId,
+					body,
+					metadata: { agentSession: binding.externalSessionKey },
+					createdAt: new Date().toISOString(),
+				};
+				comments.push(comment);
+				return comment;
+			},
+		});
+	writeFileSync(
+		binary,
+		readFileSync(binary, "utf8").replace(
+			"console.log('Fake Devin completed the brief.');",
+			`
+ fs.appendFileSync('turns.jsonl', JSON.stringify({prompt,pid:process.pid,session:m.params.sessionId})+'\\n');
+ if (prompt.includes('Saved result:')) {
+  const saved = JSON.parse(prompt.split('Saved result:\\n')[1]);
+  console.log('TEDIX_WORK_VERIFIED '+JSON.stringify({binding:saved.binding,commentId:saved.commentId,sha256:saved.sha256}));
+ } else {
+  const followUp = prompt.includes('Follow-up from the owner');
+  console.log('TEDIX_WORK_RESULT '+JSON.stringify({binding:${JSON.stringify(binding)},outcome:'succeeded',note:followUp ? 'Follow-up applied.' : 'Guide read.'}));
+ }
+`,
+		),
+	);
+	process.env.TEDIX_CONFIG_DIR = join(dir, "config");
+	const acp: AcpLaneState = {};
+	const spawned: number[] = [];
+	const launch = (brief: string, identity = "devin:quiet-river") =>
+		runLaneProcess(
+			[
+				"run",
+				"--executor",
+				"devin",
+				"--project",
+				workItem.projectId,
+				"--work-item",
+				binding.workItemId,
+				"--workspace",
+				"connect",
+				"--brief",
+				brief,
+				"--",
+				binary,
+			],
+			{
+				cwd: dir,
+				sessionKey: "quiet-river",
+				admitted: true,
+				agentIdentity: { session: identity, principal: "local-example" },
+				acp,
+				devinWorkBridge: bridge(),
+				writeLaneAgentCredential: async () => {},
+				onSpawn: (pid) => {
+					spawned.push(pid);
+				},
+				report: async () => ({}),
+			},
+		);
+	const first = join(dir, "brief.txt");
+	writeFileSync(first, "Read the guide.");
+	const followUp = join(dir, "follow-up-1.txt");
+	writeFileSync(followUp, "Follow-up from the owner: also read CONTRIBUTING.");
+	try {
+		expect(await launch(first)).toBe(0);
+		expect(await launch(followUp)).toBe(0);
+		const turns = readFileSync(join(dir, "turns.jsonl"), "utf8")
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		// Delivery and readback for each host turn, all in one process and session.
+		expect(turns).toHaveLength(4);
+		for (const turn of turns) {
+			expect(turn.pid).toBe(turns[0].pid);
+			expect(turn.session).toBe("quiet-river");
+		}
+		expect(spawned).toHaveLength(4);
+		expect(new Set(spawned).size).toBe(1);
+		expect(turns[2].prompt).toContain("also read CONTRIBUTING");
+		expect(turns[2].prompt).toContain(binding.attemptId);
+		expect(comments.map((comment) => comment.body)).toEqual([
+			"Guide read.",
+			"Follow-up applied.",
+		]);
+		// A host turn under another identity cannot reuse the admitted session.
+		await expect(launch(followUp, "devin:other-river")).rejects.toThrow(
+			"ACP session cannot change its admitted identity",
+		);
+		expect(comments).toHaveLength(2);
+	} finally {
+		await closeAcpLaneState(acp);
+	}
+});
+
 test("private config keeps only the selected Devin org and refuses onboarding", async () => {
 	const dir = temporary();
 	fakeDevin(dir);
