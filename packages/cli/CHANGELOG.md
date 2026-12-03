@@ -3,6 +3,13 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.1 (2026-12-03)
+
+### Patch Changes
+
+- c0e8459: Fix every Codex runner failing at the start of a turn on 0.43.0 with "Invalid schema for response_format 'codex_output_schema'". A blocked capability's optional note is now listed as required and nullable in the Codex output schema, as OpenAI structured output demands, and a null note is dropped before the result is read.
+- fb2334a (already in the 0.43.0 build; its note landed after that cut): `lane serve` no longer relaunches a run whose result Tedix refuses. Before, when the server refused a declared result (`NOT_READY`), or the live Work contract differed from the result at the same Work version, the runner kept the result until the Attempt's lease ran out. The expired Attempt then relaunched the same session, which returned the same result again. Now the Attempt settles failed with the refusal in its note and the `settlement-refused` log event, and a contract mismatch names each differing field.
+
 ## 0.43.0 (2026-12-03)
 
 ### Minor Changes
