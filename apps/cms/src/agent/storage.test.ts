@@ -2016,6 +2016,9 @@ it.each(["d1", "postgres"] as const)(
 						sourceRevision,
 					}),
 				).toMatchObject({ version: 1 });
+				expect(
+					(await listCmsFleetBundles(db, "acme")).map((row) => row.slug),
+				).toEqual(["acme"]);
 				// Failure after releasing the predecessor must roll back activation and marker together.
 				await exec(
 					pg

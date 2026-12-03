@@ -506,6 +506,7 @@ export async function updateCmsHotThemeMetadata(
 
 export async function listCmsFleetBundles(
 	db: CmsDatabase,
+	slug?: string,
 ): Promise<CmsFleetBundleRow[]> {
-	return readCmsFleetBundles(cmsQueryDb(db));
+	return readCmsFleetBundles(cmsQueryDb(db), slug);
 }

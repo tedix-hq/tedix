@@ -9,6 +9,7 @@ import type { ToolResult } from "./cms-proxy-runtime";
 import { registerDeployTools } from "./tools-deploy";
 import { registerHotThemeTools } from "./tools-hot-theme";
 import type { SiteBuilderToolContext } from "./tools-shared";
+import { registerThemeFleetStatusTool } from "./tools-template-sync";
 
 type CmsAgentEnv = Parameters<typeof callCmsAgentRoute>[0];
 
@@ -22,6 +23,7 @@ const EXTERNAL_AGENT_THEME_TOOL_SCOPES: Readonly<
 	read_theme_artifact_head: "mcp:content.read",
 	read_theme_artifact_file: "mcp:content.read",
 	theme_list_versions: "mcp:content.read",
+	theme_fleet_status: "mcp:content.read",
 	get_theme_candidate: "mcp:content.read",
 	theme_deploy_status: "mcp:content.read",
 	theme_verify_public_routes: "mcp:content.read",
@@ -160,5 +162,6 @@ export function registerCmsExternalAgentTools(
 		const scoped = scopedToolServer(server, scopes);
 		registerHotThemeTools(scoped, siteBuilderCtx);
 		registerDeployTools(scoped, siteBuilderCtx);
+		registerThemeFleetStatusTool(scoped, siteBuilderCtx, { tenantOnly: true });
 	}
 }

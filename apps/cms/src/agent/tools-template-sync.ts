@@ -4,9 +4,9 @@ import { normalizeCmsTemplateSlug } from "../template-policy";
 import { listCmsFleetBundles } from "./storage";
 import { diffTemplate, resyncTemplate } from "./template-sync";
 import {
+	forbidden,
 	schema,
 	withSandboxTimeout,
-	requirePlatformAdminForOrg,
 	type SiteBuilderToolContext,
 } from "./tools-shared";
 
@@ -136,21 +136,33 @@ export function registerTemplateSyncTools(
 		},
 	);
 
+	registerThemeFleetStatusTool(server, ctx);
+}
+
+export function registerThemeFleetStatusTool(
+	server: McpServer,
+	ctx: SiteBuilderToolContext,
+	{ tenantOnly = false } = {},
+): void {
+	const canScanFleet = !tenantOnly && ctx.isPlatformAdmin;
 	server.registerTool(
 		"theme_fleet_status",
 		{
 			title: "Inspect CMS Fleet Status",
-			description:
-				"Report active bundle versions, stale-version drift, routing metadata, and optional " +
-				"locked-template drift for the CMS tenant fleet. Platform admins can omit orgs to scan " +
-				"all active tenants; non-admin callers scan only their current org unless orgs contains only that org.",
+			description: tenantOnly
+				? "Report the connected site's active and latest bundle versions, version drift, and routing metadata without opening its sandbox."
+				: "Report active bundle versions, stale-version drift, routing metadata, and optional " +
+					"locked-template drift for the CMS tenant fleet. Platform admins can omit orgs to scan " +
+					"all active tenants; other callers can scan only their current org.",
 			inputSchema: schema(
 				z.object({
 					orgs: z
 						.array(z.string())
 						.optional()
 						.describe(
-							"Org slugs to inspect. Omit for all active orgs when platform admin, otherwise current org only.",
+							tenantOnly
+								? "Omit or specify the connected site's slug."
+								: "Org slugs to inspect. Omit for all active orgs when platform admin, otherwise current org only.",
 						),
 					scope: z
 						.enum(["locked", "all"])
@@ -160,7 +172,9 @@ export function registerTemplateSyncTools(
 						.boolean()
 						.optional()
 						.describe(
-							"Whether to diff each sandbox against its selected template snapshot. Default true.",
+							tenantOnly
+								? "Leave unset or use false. Template diffs are unavailable on this connection."
+								: "Whether to diff each sandbox against its selected template snapshot. Default true.",
 						),
 				}),
 			),
@@ -219,25 +233,23 @@ export function registerTemplateSyncTools(
 			includeTemplateDiff?: boolean;
 		}) => {
 			const scope = args.scope ?? "locked";
-			const includeTemplateDiff = args.includeTemplateDiff !== false;
-			const allRows = await listCmsFleetBundles(ctx.db);
-			const targetSlugs =
-				args.orgs && args.orgs.length > 0
-					? Array.from(new Set(args.orgs))
-					: ctx.isPlatformAdmin
-						? allRows.map((row) => row.slug)
-						: [ctx.orgSlug];
+			const includeTemplateDiff =
+				!tenantOnly && args.includeTemplateDiff !== false;
+			const crossOrgSlug = args.orgs?.find((slug) => slug !== ctx.orgSlug);
+			if (!canScanFleet && crossOrgSlug !== undefined)
+				return forbidden("Fleet status is limited to the connected CMS site.");
+			if (tenantOnly && args.includeTemplateDiff)
+				return forbidden("Template diffs are unavailable on this connection.");
 
-			const crossOrgSlug = targetSlugs.find((slug) => slug !== ctx.orgSlug);
-			if (crossOrgSlug) {
-				const guard = requirePlatformAdminForOrg(
-					ctx,
-					crossOrgSlug,
-					"inspect CMS fleet status for",
-				);
-				if (guard) return guard;
-			}
-
+			const allRows = await listCmsFleetBundles(
+				ctx.db,
+				canScanFleet ? undefined : ctx.orgSlug,
+			);
+			const targetSlugs = args.orgs?.length
+				? Array.from(new Set(args.orgs))
+				: canScanFleet
+					? allRows.map((row) => row.slug)
+					: [ctx.orgSlug];
 			const rowBySlug = new Map(allRows.map((row) => [row.slug, row]));
 			const missingOrInactive = targetSlugs.filter(
 				(slug) => !rowBySlug.has(slug),

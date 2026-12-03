@@ -500,7 +500,7 @@ export async function activateCmsBundle(
 	return { activated: activated.length === 1, carried: carried.length === 1 };
 }
 
-export async function readCmsFleetBundles(db: DbQueryClient) {
+export async function readCmsFleetBundles(db: DbQueryClient, slug?: string) {
 	const sites = coreTable(db, sitesSchema);
 	const bundles = coreTable(db, bundlesSchema);
 	return db
@@ -522,7 +522,12 @@ export async function readCmsFleetBundles(db: DbQueryClient) {
 		})
 		.from(bundles)
 		.innerJoin(sites, eq(sites.slug, bundles.slug))
-		.where(eq(bundles.isActive, true))
+		.where(
+			and(
+				eq(bundles.isActive, true),
+				slug === undefined ? undefined : eq(bundles.slug, slug),
+			),
+		)
 		.orderBy(bundles.slug);
 }
 

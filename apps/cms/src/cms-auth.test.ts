@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { exchangeToken } from "@tedix/auth/token-exchange";
-import { getCmsTemplateSelection } from "./agent/storage";
+import { getCmsTemplateSelection, listCmsFleetBundles } from "./agent/storage";
+import { getSiteBuilderSandbox } from "./sandbox";
 vi.mock("@cloudflare/sandbox", () => ({ DirectoryBackupGateway: class {} }));
 vi.mock("@tedix/container-runtime/sandbox", () => ({
 	NativeContainerSandbox: class {},
 }));
 
-vi.mock("./agent/storage", () => ({ getCmsTemplateSelection: vi.fn() }));
+vi.mock("./agent/storage", () => ({
+	getCmsTemplateSelection: vi.fn(),
+	listCmsFleetBundles: vi.fn(),
+}));
 vi.mock("cloudflare:workers", () => ({
 	DurableObject: class {},
 	WorkerEntrypoint: class {},
@@ -424,6 +428,53 @@ describe("CMS external-agent site tools", () => {
 			]),
 		);
 		expect(bodies).toHaveLength(2);
+	});
+
+	it("reads fleet status for the connected site without opening a sandbox", async () => {
+		const listFleet = vi.mocked(listCmsFleetBundles);
+		listFleet.mockReset().mockResolvedValue([
+			{
+				slug: "landing",
+				activeVersion: 7,
+				latestVersion: 8,
+				deployedAt: null,
+				promptSummary: null,
+				defaultLocale: "en",
+				cmsDomain: null,
+				publicSiteUrl: null,
+				templateSlug: null,
+			},
+		]);
+		vi.mocked(getSiteBuilderSandbox).mockClear();
+
+		const { token } = await issue();
+		const fleetStatus = (agentToken: string, args: Record<string, unknown>) =>
+			call(agentToken, { tool: "theme_fleet_status", args });
+		expect(await (await fleetStatus(token, {})).json()).toMatchObject({
+			result: {
+				structuredContent: {
+					includeTemplateDiff: false,
+					tenants: [{ slug: "landing", activeVersion: 7, staleActive: true }],
+				},
+			},
+		});
+		expect(listFleet).toHaveBeenCalledWith(expect.anything(), "landing");
+
+		for (const args of [
+			{ orgs: ["landing", "foreign"] },
+			{ includeTemplateDiff: true },
+		]) {
+			expect(await (await fleetStatus(token, args)).json()).toMatchObject({
+				result: { isError: true },
+			});
+		}
+		liveScopes = [adminScope];
+		const admin = await issue("service-secret", [adminScope]);
+		expect(await (await fleetStatus(admin.token, {})).json()).toHaveProperty(
+			"error",
+		);
+		expect(listFleet).toHaveBeenCalledTimes(1);
+		expect(getSiteBuilderSandbox).not.toHaveBeenCalled();
 	});
 
 	it("exposes sandbox-free Artifacts theme tools by read, write and admin scope while keeping container and hot-theme writes denied", async () => {
