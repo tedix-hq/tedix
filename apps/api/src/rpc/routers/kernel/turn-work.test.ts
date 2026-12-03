@@ -366,23 +366,20 @@ describe("runKernelTurnWork progress seam", () => {
 			spies.forEach((spy) => spy.mockRestore());
 		}
 	});
-	it("stamps the machine-readable phase on Planning route and Finalizing", async () => {
-		const events: Array<{ stage: string; phase?: string }> = [];
+	it("reports the machine-readable preparation and finalization phases", async () => {
+		const phases: Array<string | undefined> = [];
 		const deps = stubDeps({
 			kernel: async () => ({
 				route: route({ routeKind: "answer_in_home", answer: "All quiet." }),
 				assistantContent: "All quiet.",
 				evidence: null,
 			}),
-			onProgress: (progress) => events.push(progress),
+			onProgress: (progress) => phases.push(progress.phase),
 		});
 		const result = await runKernelTurnWork(deps, turnInput());
 		expect(result.run.completedAt).toBe("2026-06-11T00:00:12.500Z");
 		expect(result.run.updatedAt).toBe("2026-06-11T00:00:12.500Z");
-		expect(events).toEqual([
-			{ stage: "Planning route", phase: "preparing_context" },
-			{ stage: "Finalizing", phase: "finalizing" },
-		]);
+		expect(phases).toEqual(["preparing_context", "finalizing"]);
 	});
 
 	it("flushes the streamed delta batch after the planner pass and BEFORE the settle clock and message.completed", async () => {

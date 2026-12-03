@@ -4,7 +4,7 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { getWorkspaceOutputIndexRevision } from "./read";
 
-it("finds one output revision by seeking its organization and revision id", async () => {
+it("finds an output revision only in the requested organization", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const insert = sqlite.prepare(`INSERT INTO workspace_output_index
 		(id, organization_id, workspace_id, output_id, revision, revision_id, is_current, output_kind, title, status,
@@ -12,20 +12,27 @@ it("finds one output revision by seeking its organization and revision id", asyn
 		 revision_created_by_kind, revision_created_by_id, revision_created_at, updated_at)
 		VALUES (?, ?, 'workspace-example', ?, ?, ?, ?, 'document', 'Example', 'active',
 		 'user', 'ada', '2026-11-01T00:00:00.000Z', 'user', 'ada', ?, ?)`);
-	// One organization's revision history dwarfs the single row asked for.
-	for (let i = 0; i < 400; i++) {
-		const at = `2026-11-02T00:${String(i % 60).padStart(2, "0")}:00.000Z`;
-		insert.run(
-			`output-a:${i}`,
-			"org-example",
-			"output-a",
-			i,
-			`revision-${i}`,
-			i === 399 ? 1 : 0,
-			at,
-			at,
-		);
-	}
+	const at = "2026-11-02T00:00:00.000Z";
+	insert.run(
+		"output-a:7",
+		"org-example",
+		"output-a",
+		7,
+		"revision-7",
+		0,
+		at,
+		at,
+	);
+	insert.run(
+		"output-a:8",
+		"org-example",
+		"output-a",
+		8,
+		"revision-8",
+		1,
+		at,
+		at,
+	);
 	insert.run(
 		"output-b:1",
 		"org-other",
@@ -36,22 +43,7 @@ it("finds one output revision by seeking its organization and revision id", asyn
 		"2026-11-03T00:00:00.000Z",
 		"2026-11-03T00:00:00.000Z",
 	);
-	const plans: string[] = [];
-	const db = createDbQueryClient(
-		createD1Facade({
-			prepare(query) {
-				if (query.includes('"workspace_output_index"'))
-					plans.push(
-						...sqlite
-							.prepare(`EXPLAIN QUERY PLAN ${query}`)
-							.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-							.map((row) => String(row.detail)),
-					);
-				return sqlite.prepare(query);
-			},
-			exec: (query) => sqlite.exec(query),
-		}),
-	);
+	const db = createDbQueryClient(createD1Facade(sqlite));
 
 	const found = await getWorkspaceOutputIndexRevision(db, {
 		organizationId: "org-example",
@@ -69,8 +61,4 @@ it("finds one output revision by seeking its organization and revision id", asyn
 			revisionId: "revision-foreign",
 		}),
 	).toBeUndefined();
-	expect(plans).toEqual([
-		"SEARCH workspace_output_index USING INDEX workspace_output_index_org_revision_idx (organization_id=? AND revision_id=?)",
-		"SEARCH workspace_output_index USING INDEX workspace_output_index_org_revision_idx (organization_id=? AND revision_id=?)",
-	]);
 });

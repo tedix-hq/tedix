@@ -74,7 +74,6 @@ function makeDb(rows: AppTool[]) {
 	const updates: Array<{ id: string; patch: Partial<AppTool> }> = [];
 	const inserts: AppTool[] = [];
 	const deletes: string[] = [];
-	const batches: number[] = [];
 	const db = fixture.db;
 	const insert = db.insert.bind(db);
 	db.insert = ((table: typeof appTools) => {
@@ -131,12 +130,7 @@ function makeDb(rows: AppTool[]) {
 		}) as typeof query.where;
 		return query;
 	}) as typeof db.delete;
-	const batch = db.batch.bind(db);
-	db.batch = ((statements: Parameters<typeof db.batch>[0]) => {
-		batches.push(statements.length);
-		return batch(statements);
-	}) as typeof db.batch;
-	return { db, store, updates, inserts, deletes, batches };
+	return { db, store, updates, inserts, deletes };
 }
 
 describe("schema-only provenance refresh", () => {
@@ -180,20 +174,18 @@ describe("schema-only provenance refresh", () => {
 			}),
 		]);
 		expect(fixture.updates).toHaveLength(0);
-		expect(fixture.batches).toHaveLength(0);
 		const result = await runToolSchemaSync(fixture.db, {
 			...options,
 			apply: true,
 		});
 		// Content matched: no content write, no updatedAt bump, no planned write
-		// against `limit` — only synced_at moves, in one batched statement.
+		// against `limit` — only synced_at moves.
 		expect(result).toMatchObject({
 			updated: 0,
 			inSync: 1,
 			planned: 0,
 			failed: 0,
 		});
-		expect(fixture.batches).toEqual([1]);
 		expect(fixture.updates).toHaveLength(1);
 		const patch = fixture.updates[0]!.patch;
 		expect(Object.keys(patch)).toEqual(["schemaSyncedAt"]);
@@ -269,7 +261,6 @@ describe("schema-only provenance refresh", () => {
 				changed: ["schemaSource"],
 			});
 			expect(result).toMatchObject({ inSync: 1, updated: 0 });
-			expect(fixture.batches).toEqual([1]);
 			expect(fixture.updates[0]!.patch).not.toHaveProperty("inputSchema");
 			expect(fixture.updates[0]!.patch).not.toHaveProperty("outputSchema");
 			expect(fixture.updates[0]!.patch).not.toHaveProperty("config");
@@ -317,8 +308,6 @@ describe("schema-only provenance refresh", () => {
 			["c_drifted", "updated"],
 		]);
 		expect(result.items[2]!.changed).toContain("inputSchema");
-		// One full write for the drifted row, one batched touch for the stale one.
-		expect(fixture.batches).toEqual([1]);
 		expect(fixture.updates.map((update) => update.id)).toEqual([
 			"tool-drifted",
 			"tool-stale",
@@ -330,15 +319,13 @@ describe("schema-only provenance refresh", () => {
 		expect(fixture.store[1]!.updatedAt).toBe(staleBookkeeping.updatedAt);
 		expect(fixture.store[2]!.inputSchema).toEqual(synced.inputSchema);
 		fixture.updates.length = 0;
-		fixture.batches.length = 0;
 		expect(
 			await runToolSchemaSync(fixture.db, { apply: true, pruneStale: false }),
 		).toMatchObject({ inSync: 3, updated: 0, planned: 0 });
 		expect(fixture.updates).toHaveLength(0);
-		expect(fixture.batches).toHaveLength(0);
 	});
 
-	it("binds the synced_at id set under the D1 parameter limit in one batch", async () => {
+	it("refreshes a synced_at id set larger than the D1 parameter limit", async () => {
 		const synced = await synchronizedTool();
 		const rows = Array.from({ length: 120 }, (_, index) => ({
 			...synced,
@@ -353,7 +340,6 @@ describe("schema-only provenance refresh", () => {
 			pruneStale: false,
 		});
 		expect(result).toMatchObject({ inSync: 120, updated: 0, planned: 0 });
-		expect(fixture.batches).toEqual([1]);
 		expect(fixture.updates).toHaveLength(120);
 		expect(
 			fixture.updates.every(

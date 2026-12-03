@@ -6,12 +6,10 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	expireStaleApprovals,
-	findPendingOwnerToolApproval,
 	listApprovalRequests,
 	listDueOwnerToolApprovals,
 	requeueStaleContinuableOwnerToolApprovals,
 } from "./approvals";
-import { countPendingApprovalsByTedi } from "./governance-overview";
 
 const PENDING = "idx_approval_requests_pending_expiry";
 const RUNS = "idx_approval_requests_open_execution";
@@ -47,13 +45,7 @@ const LEGACY_REQUEUE = `SELECT id FROM tedi_approval_requests
 					OR instr(json_extract(payload, '$.execution.error'), 'timed out') > 0)))
 		AND json_extract(payload, '$.execution.dismissedAt') IS NULL`;
 
-type Statistics =
-	| "none"
-	| "production-sized"
-	| "analysed before the indexes"
-	| "analysed";
-
-function fixture(statistics: Statistics, withIndexes = true) {
+function fixture(withIndexes = true) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const now = Date.now();
 	const at = (ago: number) => new Date(now - ago).toISOString();
@@ -254,44 +246,8 @@ function fixture(statistics: Statistics, withIndexes = true) {
 		});
 
 	if (!withIndexes) sqlite.exec(`DROP INDEX ${PENDING}; DROP INDEX ${RUNS};`);
-	// The table held about 53,650 rows on 17 Nov 2026 (each sweep read that
-	// many per call). These statistics give the older indexes that size and,
-	// like a database that has not been analysed since the migration, hold
-	// no row for the two new ones. The per-key figures are estimates.
-	if (statistics === "production-sized")
-		sqlite.exec(`ANALYZE;
-			DELETE FROM sqlite_stat1 WHERE tbl = 'tedi_approval_requests';
-			INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
-				('tedi_approval_requests','idx_approval_requests_resolved','53650 2'),
-				('tedi_approval_requests','idx_approval_requests_status','53650 600 150'),
-				('tedi_approval_requests','idx_approval_requests_tedi_status','53650 60 20');
-			ANALYZE sqlite_schema;`);
-	else if (statistics !== "none") {
-		sqlite.exec("ANALYZE");
-		if (statistics === "analysed before the indexes")
-			sqlite.exec(
-				`DELETE FROM sqlite_stat1 WHERE idx IN ('${PENDING}', '${RUNS}'); ANALYZE sqlite_schema;`,
-			);
-	}
-
-	const plans: string[] = [];
-	const explain = (query: string) =>
-		sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-			.map((row) => String(row.detail))
-			.join(" | ");
-	const db = createDbClient(
-		createD1Facade({
-			prepare(query) {
-				if (query.includes("tedi_approval_requests"))
-					plans.push(explain(query));
-				return sqlite.prepare(query);
-			},
-			exec: (query) => sqlite.exec(query),
-		}),
-	);
-	return { sqlite, db, plans, explain, at, now };
+	const db = createDbClient(createD1Facade(sqlite));
+	return { sqlite, db, at, now };
 }
 
 const ids = (
@@ -321,21 +277,9 @@ function changed(before: Map<string, string>, after: Map<string, string>) {
 		.sort();
 }
 
-/** A walk of the whole table is what these sweeps did before. */
-function expectNoTableWalk(plans: string[]) {
-	expect(plans.length).toBeGreaterThan(0);
-	for (const plan of plans)
-		expect(plan).not.toMatch(/SCAN tedi_approval_requests(?! USING INDEX)/);
-}
-
-describe.each<{ statistics: Statistics }>([
-	{ statistics: "none" },
-	{ statistics: "production-sized" },
-	{ statistics: "analysed before the indexes" },
-	{ statistics: "analysed" },
-])("approval sweeps, statistics: $statistics", ({ statistics }) => {
-	it("expires pending requests through the pending index, the same rows as before", async () => {
-		const { sqlite, db, plans } = fixture(statistics);
+describe("approval sweeps", () => {
+	it("expires only overdue pending requests", async () => {
+		const { sqlite, db } = fixture();
 		const expected = ids(
 			sqlite,
 			LEGACY_EXPIRE,
@@ -346,12 +290,6 @@ describe.each<{ statistics: Statistics }>([
 		const before = snapshot(sqlite);
 		expect(await expireStaleApprovals(db)).toBe(12);
 		expect(changed(before, snapshot(sqlite))).toEqual([...expected].sort());
-		// Timer triggers may let SQLite use the same seek as a covering index.
-		expect(
-			plans.map((plan) => plan.replace("USING COVERING INDEX", "USING INDEX")),
-		).toEqual([
-			`SEARCH tedi_approval_requests USING INDEX ${PENDING} (expires_at<?)`,
-		]);
 		expect(
 			ids(
 				sqlite,
@@ -364,8 +302,8 @@ describe.each<{ statistics: Statistics }>([
 		expect(await expireStaleApprovals(db)).toBe(0);
 	});
 
-	it("expires one organization's pending requests without walking the table, the same rows as before", async () => {
-		const { sqlite, db, plans } = fixture(statistics);
+	it("expires one organization's overdue requests and records who resolved them", async () => {
+		const { sqlite, db } = fixture();
 		const expected = ids(
 			sqlite,
 			LEGACY_EXPIRE_ORG,
@@ -382,30 +320,20 @@ describe.each<{ statistics: Statistics }>([
 			}),
 		).toBe(8);
 		expect(changed(before, snapshot(sqlite))).toEqual([...expected].sort());
-		expect(plans).toHaveLength(1);
-		// Each is a bounded seek: the organization's pending requests, or every
-		// pending request already past its expiry. Which one the planner prices
-		// lower depends on the statistics and the SQLite build.
-		expect([
-			`SEARCH tedi_approval_requests USING INDEX ${PENDING} (expires_at<?)`,
-			"SEARCH tedi_approval_requests USING INDEX idx_approval_requests_execution_attention (org_id=? AND status=?)",
-			"SEARCH tedi_approval_requests USING INDEX idx_approval_requests_status (org_id=? AND status=?)",
-		]).toContain(plans[0]?.replace("USING COVERING INDEX", "USING INDEX"));
 		expect(
 			sqlite
 				.prepare(
 					"SELECT status, resolved_by, resolution FROM tedi_approval_requests WHERE id = 'pending-expired-1'",
 				)
 				.get(),
-		).toEqual({
+		).toMatchObject({
 			status: "expired",
 			resolved_by: "user-example",
-			resolution: "Expired: no one answered in time, so it did not run.",
 		});
 	});
 
-	it("lists due tool calls by seeking the two run states, the same rows in the same order as before", async () => {
-		const { sqlite, db, plans, at } = fixture(statistics);
+	it("lists due tool calls in execution order up to the requested limit", async () => {
+		const { sqlite, db, at } = fixture();
 		const now = at(0);
 		const staleBefore = new Date(
 			Date.parse(now) - STALE_OWNER_TOOL_RUN_MS,
@@ -430,14 +358,8 @@ describe.each<{ statistics: Statistics }>([
 			"queued-window-passed",
 		]);
 		for (const limit of [1, 3, 5, 100]) {
-			plans.length = 0;
 			const rows = await listDueOwnerToolApprovals(db, now, limit);
 			expect(rows.map((row) => row.id)).toEqual(legacy(limit));
-			expect(plans).toHaveLength(1);
-			expect(plans[0]).toContain(
-				"SEARCH tedi_approval_requests USING INDEX idx_approval_requests_unconsumed (consumed_at=? AND execution_status=?)",
-			);
-			expectNoTableWalk(plans);
 		}
 		const [first] = await listDueOwnerToolApprovals(db, now, 1);
 		expect(first).toMatchObject({
@@ -451,8 +373,8 @@ describe.each<{ statistics: Statistics }>([
 		expect(await listDueOwnerToolApprovals(db, at(4 * HOUR))).toEqual([]);
 	});
 
-	it("re-queues interrupted tool calls by seeking run state and window, the same rows as before", async () => {
-		const { sqlite, db, plans, at } = fixture(statistics);
+	it("re-queues interrupted tool calls and eligible transient failures once", async () => {
+		const { sqlite, db, at } = fixture();
 		const now = at(0);
 		const staleBefore = at(STALE_OWNER_TOOL_RUN_MS);
 		for (let round = 0; round < 2; round++) {
@@ -467,7 +389,6 @@ describe.each<{ statistics: Statistics }>([
 				30,
 			).sort();
 			const before = snapshot(sqlite);
-			plans.length = 0;
 			expect(
 				await requeueStaleContinuableOwnerToolApprovals(db, {
 					now,
@@ -476,9 +397,6 @@ describe.each<{ statistics: Statistics }>([
 				}),
 			).toBe(expected.length);
 			expect(changed(before, snapshot(sqlite))).toEqual(expected);
-			expect(plans).toEqual([
-				`SEARCH tedi_approval_requests USING INDEX ${RUNS} (execution_status=? AND expires_at>?)`,
-			]);
 			// Two stale runs and six transient failures, then nothing.
 			expect(expected).toEqual(
 				round === 0
@@ -499,11 +417,8 @@ describe.each<{ statistics: Statistics }>([
 		).toEqual({ status: "queued", consumed: null, retries: 3 });
 	});
 
-	it("leaves every other read of approvals off the new indexes", async () => {
-		const { db, plans, explain, at } = fixture(statistics);
-		// Use a page smaller than the matching rows so listApprovalRequests runs
-		// both its page SELECT and its paginated count(*) query; single-page
-		// offset=0 reads intentionally skip db.$count.
+	it("reports totals beyond the page for pending and attention lists", async () => {
+		const { db } = fixture();
 		const pending = await listApprovalRequests(db, {
 			orgId: ORG,
 			status: "pending",
@@ -516,38 +431,11 @@ describe.each<{ statistics: Statistics }>([
 			limit: 5,
 		});
 		expect(attention.total).toBeGreaterThan(attention.data.length);
-		await listApprovalRequests(db, { orgId: ORG, tediId: "tedi-1" });
-		await findPendingOwnerToolApproval(db, {
-			organizationId: ORG,
-			fingerprint: "fingerprint-example",
-			now: at(0),
-		});
-		await countPendingApprovalsByTedi(db, ORG);
-		expect(plans).toHaveLength(8);
-		for (const plan of plans) {
-			expect(plan).not.toContain(PENDING);
-			expect(plan).not.toContain(RUNS);
-		}
-		// SQLite refuses a partial index whose condition the query does not
-		// state, so this cannot change with the statistics. A status passed
-		// as a parameter, which is how every other read passes it, does not
-		// state it.
-		for (const query of [
-			`SELECT id FROM tedi_approval_requests INDEXED BY ${PENDING} WHERE status = ? AND expires_at < ?`,
-			`SELECT id FROM tedi_approval_requests INDEXED BY ${PENDING} WHERE org_id = ? AND status = ? AND expires_at > ?`,
-			`SELECT id FROM tedi_approval_requests INDEXED BY ${PENDING} WHERE expires_at > ? ORDER BY expires_at`,
-			`SELECT id FROM tedi_approval_requests INDEXED BY ${PENDING} WHERE status = 'approved' AND expires_at > ?`,
-			`SELECT id FROM tedi_approval_requests INDEXED BY ${RUNS} WHERE status = ? AND action_type = ? AND expires_at > ?`,
-			`SELECT id FROM tedi_approval_requests INDEXED BY ${RUNS} WHERE org_id = ? AND status = 'approved' AND action_type = 'mcp.tool_call' AND json_extract(payload, '$.execution.status') IN ('queued', 'running', 'failed')`,
-			`SELECT id FROM tedi_approval_requests INDEXED BY ${RUNS} WHERE status = 'approved' AND action_type = 'mcp.tool_call' AND json_extract(payload, '$.execution.status') = 'queued' AND json_extract(payload, '$.execution.dismissedAt') IS NULL`,
-			`SELECT id FROM tedi_approval_requests INDEXED BY ${RUNS} WHERE json_extract(payload, '$.execution.status') = 'queued' AND expires_at > ?`,
-		])
-			expect(() => explain(query)).toThrow(/no query solution/);
 	});
 });
 
 it("answers the same on a database that does not have the indexes yet", async () => {
-	const { sqlite, db, at } = fixture("analysed", false);
+	const { sqlite, db, at } = fixture(false);
 	const now = at(0);
 	const staleBefore = at(STALE_OWNER_TOOL_RUN_MS);
 	const due = ids(

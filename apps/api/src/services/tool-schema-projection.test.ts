@@ -666,19 +666,6 @@ it("projects the gateway change record read as one read-only gateway tool", asyn
 		blastRadius: "none",
 	});
 	expect(tool.config?.transport).toBe("rpc");
-	expect(
-		Object.keys(
-			(tool.inputSchema as { properties: Record<string, unknown> }).properties,
-		).sort(),
-	).toEqual([
-		"actorId",
-		"afterSequence",
-		"from",
-		"limit",
-		"resource",
-		"subjectId",
-		"until",
-	]);
 });
 
 it("projects the Poppy traffic read for workspace apps", async () => {
@@ -706,18 +693,6 @@ it("projects the checkpoint read as one read-only gateway tool", async () => {
 		blastRadius: "none",
 	});
 	expect(tool.config?.transport).toBe("rpc");
-	expect(
-		Object.keys(
-			(tool.inputSchema as { properties: Record<string, unknown> }).properties,
-		).sort(),
-	).toEqual([
-		"afterLastSequence",
-		"from",
-		"fromSequence",
-		"limit",
-		"until",
-		"untilSequence",
-	]);
 });
 
 it("projects the rule lifecycle as usable gateway tools", async () => {

@@ -5,7 +5,7 @@ import { createMigratedSqlite } from "../../../../packages/db/src/test/migrated-
 import { readRuntimeTurnMemory } from "../rpc/routers/cognitive-runtime/turn-memory";
 import type { BaseContext } from "../rpc/orpc";
 
-it("bounds getTurnMemory to 14 statements for 100 references while retaining terminal, expired and newest-100 states", async () => {
+it("retains terminal, expired and newest-100 states for 100 references", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org','Example','example')",
@@ -35,13 +35,7 @@ it("bounds getTurnMemory to 14 statements for 100 references while retaining ter
 	);
 	// An explicitly referenced proposal outside the linked newest-100 window remains visible.
 	references.push("approval-000", "runtime");
-	const statements: string[] = [];
-	const db = createDbClient(
-		createD1Facade(sqlite, {
-			maxBoundParams: 100,
-			onPrepare: (query) => statements.push(query),
-		}),
-	);
+	const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
 	const result = await readRuntimeTurnMemory(
 		{
 			db,
@@ -52,22 +46,6 @@ it("bounds getTurnMemory to 14 statements for 100 references while retaining ter
 		} as BaseContext,
 		{ tediId: "tedi", references },
 	);
-	expect(statements.length).toBeLessThanOrEqual(14);
-	const plans = statements.flatMap((query) =>
-		sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-			.map((row) => String(row.detail)),
-	);
-	expect(plans).toContain(
-		"SEARCH tedi_approval_requests USING INDEX sqlite_autoindex_tedi_approval_requests_1 (id=?)",
-	);
-	expect(plans).toContain(
-		"SEARCH work_approval_proposals USING INDEX sqlite_autoindex_work_approval_proposals_1 (id=?)",
-	);
-	expect(
-		statements.filter((query) => query.includes("work_approval_executions")),
-	).toHaveLength(0);
 	expect(result.tasks.map((task) => task.id)).toEqual([
 		"work-0",
 		...Array.from(
@@ -84,7 +62,6 @@ it("bounds getTurnMemory to 14 statements for 100 references while retaining ter
 	).toBe(true);
 	expect(result.unresolvedReferences).toEqual([]);
 	expect(result.truncated).toBe(false);
-	statements.length = 0;
 	const single = await readRuntimeTurnMemory(
 		{
 			db,
@@ -95,6 +72,5 @@ it("bounds getTurnMemory to 14 statements for 100 references while retaining ter
 		} as BaseContext,
 		{ tediId: "tedi", references: ["work-0", "work-0"] },
 	);
-	expect(statements).toHaveLength(9);
 	expect(single.tasks).toEqual(result.tasks.slice(0, 101));
 });

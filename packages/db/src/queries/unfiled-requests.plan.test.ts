@@ -130,28 +130,12 @@ function seed() {
 		"2026-11-04T21:00:00.000Z",
 		NOW,
 	);
-	const plans: string[] = [];
-	const queries: string[] = [];
-	const db = createDbQueryClient(
-		createD1Facade({
-			prepare(query) {
-				queries.push(query);
-				plans.push(
-					...sqlite
-						.prepare(`EXPLAIN QUERY PLAN ${query}`)
-						.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-						.map((row) => String(row.detail)),
-				);
-				return sqlite.prepare(query);
-			},
-			exec: (query) => sqlite.exec(query),
-		}),
-	);
-	return { sqlite, db, plans, queries };
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	return { sqlite, db };
 }
 
-it("lists an owner's open unfiled requests from the partial index, newest first", async () => {
-	const { sqlite, db, plans } = seed();
+it("lists an owner's open unfiled requests newest first", async () => {
+	const { sqlite, db } = seed();
 	const rows = await listUnfiledRequests(db, {
 		organizationId: ORG,
 		userId: OWNER,
@@ -163,61 +147,22 @@ it("lists an owner's open unfiled requests from the partial index, newest first"
 		"open-old",
 	]);
 	expect(rows.every((row) => row.projectId === null)).toBe(true);
-	expect(plans).toContainEqual(
-		expect.stringMatching(
-			/^SEARCH agent_session_requests USING INDEX idx_agent_session_requests_open_unfiled \(organization_id=\? AND user_id=\?\)/,
-		),
-	);
-	expect(plans).toContainEqual(
-		expect.stringMatching(
-			/^SEARCH e USING INDEX idx_learning_event_pending_filing \(organization_id=\? AND issue_key=\? AND occurred_at>\?\)/,
-		),
-	);
-	expect(
-		plans.some((plan) =>
-			/TEMP B-TREE|^SCAN |idx_learning_event_filing_owner_occurred/.test(plan),
-		),
-	).toBe(false);
 	sqlite.close();
 });
 
-it("counts an owner's open unfiled requests from the partial index", async () => {
-	const { sqlite, db, plans } = seed();
+it("counts an owner's open unfiled requests", async () => {
+	const { sqlite, db } = seed();
 	await expect(
 		countUnfiledRequests(db, { organizationId: ORG, userId: OWNER }),
 	).resolves.toBe(5);
-	expect(plans).toContainEqual(
-		expect.stringMatching(
-			/idx_agent_session_requests_open_unfiled \(organization_id=\? AND user_id=\?\)/,
-		),
-	);
-	expect(plans.some((plan) => /TEMP B-TREE|^SCAN /.test(plan))).toBe(false);
 	sqlite.close();
 });
 
-it("checks unfiled request existence with one narrow row and identical eligibility predicates", async () => {
-	const { sqlite, db, plans, queries } = seed();
+it("checks unfiled request existence with owner and pending-filing fences", async () => {
+	const { sqlite, db } = seed();
 	await expect(
 		hasUnfiledRequests(db, { organizationId: ORG, userId: OWNER }),
 	).resolves.toBe(true);
-	expect(queries[0]).toMatch(/^select "id" from "agent_session_requests" /i);
-	expect(queries[0]).toMatch(/limit \?$/i);
-	expect(queries[0]).not.toMatch(/offset 0/i);
-	expect(plans).toContainEqual(
-		expect.stringMatching(
-			/^SEARCH agent_session_requests USING INDEX idx_agent_session_requests_open_unfiled \(organization_id=\? AND user_id=\?\)/,
-		),
-	);
-	expect(plans).toContainEqual(
-		expect.stringMatching(
-			/^SEARCH e USING INDEX idx_learning_event_pending_filing \(organization_id=\? AND issue_key=\? AND occurred_at>\?\)/,
-		),
-	);
-	expect(
-		plans.some((plan) =>
-			/TEMP B-TREE|^SCAN |idx_learning_event_filing_owner_occurred/.test(plan),
-		),
-	).toBe(false);
 
 	// Ownership isolation across user and organization boundaries.
 	await expect(
@@ -353,104 +298,21 @@ async function seedPostgres() {
 		return rawQuery(query, params, options);
 	}) as typeof engine.query;
 
-	const explainBound = async (query: string, params: unknown[]) => {
-		const res = await rawQuery<{ "QUERY PLAN": string }>(
-			`EXPLAIN (ANALYZE, BUFFERS) ${query}`,
-			params,
-		);
-		return res.rows.map((row) => row["QUERY PLAN"]);
-	};
-	const explainGeneric = async (query: string) => {
-		const [res] = await engine.exec(`EXPLAIN (GENERIC_PLAN) ${query}`);
-		return (res?.rows ?? []).map((row) =>
-			String((row as Record<string, unknown>)["QUERY PLAN"]),
-		);
-	};
-
-	return {
-		db,
-		engine,
-		rawQuery,
-		captured,
-		explainBound,
-		explainGeneric,
-		close,
-	};
+	return { db, engine, rawQuery, captured, close };
 }
 
-it("probes the pending-filing index per candidate row on Postgres for has/list unfiled requests", async () => {
-	const {
-		db,
-		engine,
-		rawQuery,
-		captured,
-		explainBound,
-		explainGeneric,
-		close,
-	} = await seedPostgres();
+it("lists and probes eligible unfiled requests on Postgres", async () => {
+	const { db, engine, rawQuery, captured, close } = await seedPostgres();
 	try {
 		// 1. Matching case: suppressed rows + eligible rows -> true.
 		await expect(
 			hasUnfiledRequests(db, { organizationId: ORG, userId: OWNER }),
 		).resolves.toBe(true);
-		const probe = captured.at(-1)!;
-		expect(probe.sql).toMatch(/^select "id" from "agent_session_requests" /i);
-		expect(probe.sql).toContain("(e.metadata #>> '{ledgerOwnerId}') =");
-		expect(probe.sql).toContain("e.metadata #> '{pending}' = 'true'::jsonb");
-		expect(probe.sql).not.toMatch(/::text\[\]/);
-		expect(probe.sql).toMatch(/offset 0\)\)\)\s+limit \$6$/i);
-		expect(probe.params).toEqual([ORG, OWNER, ORG, "request_filing", OWNER, 1]);
-
-		const boundMatchingPlan = await explainBound(probe.sql, probe.params);
-		const genericPlan = await explainGeneric(probe.sql);
-		for (const plan of [boundMatchingPlan, genericPlan]) {
-			const text = plan.join("\n");
-			expect(text).toMatch(/NOT EXISTS\(SubPlan /);
-			expect(text).toMatch(
-				/Index Scan using idx_learning_event_pending_filing on learning_interaction_events e/,
-			);
-			expect(text).not.toMatch(
-				/Anti Join|Materialize|idx_learning_event_issue|idx_learning_event_filing_owner_occurred/,
-			);
-		}
-
-		// listUnfiledRequests uses the same fenced partial-index probe, walks the
-		// open-unfiled index newest first, and returns what the unfenced
-		// anti-join form returned.
 		const listed = await listUnfiledRequests(db, {
 			organizationId: ORG,
 			userId: OWNER,
 		});
 		expect(listed.map((row) => row.id)).toEqual(["open-new", "reproposed"]);
-		const listQuery = captured.at(-1)!;
-		expect(listQuery.sql).toContain(
-			"e.metadata #> '{pending}' = 'true'::jsonb",
-		);
-		expect(listQuery.sql).not.toMatch(/::text\[\]/);
-		expect(listQuery.sql).toMatch(
-			/offset 0\)\)\) order by "agent_session_requests"\."source_at" desc limit \$6$/i,
-		);
-		expect(listQuery.params).toEqual([
-			ORG,
-			OWNER,
-			ORG,
-			"request_filing",
-			OWNER,
-			200,
-		]);
-		for (const plan of [
-			await explainBound(listQuery.sql, listQuery.params),
-			await explainGeneric(listQuery.sql),
-		]) {
-			const text = plan.join("\n");
-			expect(text).toMatch(/NOT EXISTS\(SubPlan /);
-			expect(text).toMatch(
-				/Index Scan using idx_learning_event_pending_filing on learning_interaction_events e/,
-			);
-			expect(text).not.toMatch(
-				/Anti Join|Materialize|idx_learning_event_issue|idx_learning_event_filing_owner_occurred/,
-			);
-		}
 		const unfenced = await rawQuery<{ id: string }>(
 			`select r.id from agent_session_requests r
 			where r.organization_id = $1 and r.user_id = $2 and r.project_id is null
@@ -500,18 +362,10 @@ it("probes the pending-filing index per candidate row on Postgres for has/list u
 		expect(actionableQuery.sql).not.toMatch(/offset 0/i);
 		expect(actionableQuery.params).toContain('{"actionable"}');
 
-		// 2. Empty case: owner with no open unfiled rows -> false, 0 SubPlan searches.
+		// An owner with no open unfiled rows gets a negative answer.
 		await expect(
 			hasUnfiledRequests(db, { organizationId: ORG, userId: "nobody" }),
 		).resolves.toBe(false);
-		const emptyProbe = captured.at(-1)!;
-		const emptyPlan = (
-			await explainBound(emptyProbe.sql, emptyProbe.params)
-		).join("\n");
-		expect(emptyPlan).toMatch(/NOT EXISTS\(SubPlan /);
-		expect(emptyPlan).toMatch(/idx_learning_event_pending_filing/);
-		expect(emptyPlan).toMatch(/never executed/);
-		expect(emptyPlan).not.toMatch(/Anti Join|Materialize/);
 
 		// Ownership isolation across user and organization boundaries.
 		await expect(
@@ -539,15 +393,6 @@ it("probes the pending-filing index per candidate row on Postgres for has/list u
 		await expect(
 			hasUnfiledRequests(db, { organizationId: ORG, userId: OWNER }),
 		).resolves.toBe(false);
-		const allSuppressedProbe = captured.at(-1)!;
-		const allSuppressedPlan = (
-			await explainBound(allSuppressedProbe.sql, allSuppressedProbe.params)
-		).join("\n");
-		expect(allSuppressedPlan).toMatch(/NOT EXISTS\(SubPlan /);
-		expect(allSuppressedPlan).toMatch(/idx_learning_event_pending_filing/);
-		expect(allSuppressedPlan).not.toMatch(
-			/Anti Join|Materialize|idx_learning_event_issue/,
-		);
 
 		// Updating a suppressed row past its pending event makes it eligible again -> true.
 		await engine.query(

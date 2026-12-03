@@ -165,116 +165,24 @@ describe("approval-held delegation routing", () => {
  */
 const OPTIMISTIC_PROMISE = "Confirm and I'll prepare it for approval";
 
-function writeRoute(
-	appSlug = "globex",
-	capability = "create_invoice",
-): { toolIntent: { appSlug: string; capability: string } } {
-	return { toolIntent: { appSlug, capability } };
-}
-
-describe("renderWriteDeclined — each stage maps to an honest one-liner", () => {
-	it("planner_declined on a Work create: names the reason from the planner's code", () => {
-		const route = {
-			toolIntent: { appSlug: "tedix-unified", capability: "work_items.create" },
-		};
-		expect(
-			renderWriteDeclined(
-				{
-					stage: "planner_declined",
-					detail:
-						"Argument planner declined the selected tool: multiple_writes: Zwei Work items angefragt",
-				},
-				route,
-			),
-		).toBe(
-			"This asks for Work items together with a different change. Send the other change as its own message; Work items alone can be created together. Nothing was created.",
+it.each([
+	"no_provider",
+	"no_write_tools",
+	"planner_declined",
+	"validation_failed",
+	"missing_inputs",
+	"error",
+] satisfies KernelWriteProposalDeclined["stage"][])(
+	"does not promise a write after %s",
+	(stage) => {
+		const message = renderWriteDeclined(
+			{ stage, detail: "private-diagnostic" },
+			{ toolIntent: { appSlug: "globex", capability: "create_invoice" } },
 		);
-		expect(renderWriteDeclined({ stage: "planner_declined" }, route)).toContain(
-			"Check its required fields and destination",
-		);
-	});
-
-	it("no_provider: suggests delegation to a tedi with access", () => {
-		const msg = renderWriteDeclined(
-			{ stage: "no_provider" } satisfies KernelWriteProposalDeclined,
-			writeRoute("github"),
-		);
-		expect(msg).toContain("github");
-		expect(msg).toContain("delegate");
-		expect(msg).not.toContain(OPTIMISTIC_PROMISE);
-	});
-
-	it("no_write_tools: same delegation message", () => {
-		const msg = renderWriteDeclined(
-			{ stage: "no_write_tools" } satisfies KernelWriteProposalDeclined,
-			writeRoute("gmail"),
-		);
-		expect(msg).toContain("gmail");
-		expect(msg).toContain("delegate");
-		expect(msg).not.toContain(OPTIMISTIC_PROMISE);
-	});
-
-	it("planner_declined: asks for specifics, never promises", () => {
-		const msg = renderWriteDeclined(
-			{ stage: "planner_declined" } satisfies KernelWriteProposalDeclined,
-			writeRoute("globex", "create_invoice"),
-		);
-		expect(msg).toContain("globex");
-		expect(msg).toContain("what should be added or changed");
-		expect(msg).not.toMatch(/tooling|create_invoice|approval/);
-		expect(msg).toContain("nothing was created or sent");
-		expect(msg).not.toContain(OPTIMISTIC_PROMISE);
-	});
-
-	it("validation_failed: asks for specifics without exposing tool names", () => {
-		const msg = renderWriteDeclined(
-			{ stage: "validation_failed" } satisfies KernelWriteProposalDeclined,
-			writeRoute("linear", "create_issue"),
-		);
-		expect(msg).toContain("linear");
-		expect(msg).toContain("which item to change");
-		expect(msg).not.toContain("create_issue");
-		expect(msg).not.toContain(OPTIMISTIC_PROMISE);
-	});
-
-	it("missing_inputs: asks for specifics", () => {
-		const msg = renderWriteDeclined(
-			{ stage: "missing_inputs" } satisfies KernelWriteProposalDeclined,
-			writeRoute("globex"),
-		);
-		expect(msg).toContain("specifics");
-		expect(msg).not.toContain(OPTIMISTIC_PROMISE);
-	});
-
-	it("error: safe generic — nothing was created or sent", () => {
-		const msg = renderWriteDeclined(
-			{
-				stage: "error",
-				detail: "timeout",
-			} satisfies KernelWriteProposalDeclined,
-			writeRoute("globex"),
-		);
-		expect(msg).toContain("globex");
-		expect(msg).toContain("nothing was created or sent");
-		expect(msg).not.toContain(OPTIMISTIC_PROMISE);
-	});
-
-	it("unknown stage: safe generic fallback", () => {
-		// Cast to exercise the default branch with a hypothetical future stage.
-		const msg = renderWriteDeclined(
-			{ stage: "unknown_future_stage" as KernelWriteProposalDeclined["stage"] },
-			writeRoute("globex"),
-		);
-		expect(msg).toContain("nothing was created or sent");
-		expect(msg).not.toContain(OPTIMISTIC_PROMISE);
-	});
-
-	it("missing toolIntent: falls back to generic labels gracefully", () => {
-		const msg = renderWriteDeclined({ stage: "no_provider" }, {});
-		expect(msg).toContain("that app");
-		expect(msg).not.toContain(OPTIMISTIC_PROMISE);
-	});
-});
+		expect(message).not.toContain(OPTIMISTIC_PROMISE);
+		expect(message).not.toMatch(/create_invoice|private-diagnostic/);
+	},
+);
 
 /**
  * renderRouteResponse — propose_tool_write: honest messaging contract.

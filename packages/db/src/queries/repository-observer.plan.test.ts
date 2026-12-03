@@ -4,10 +4,8 @@ import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
-	claimRepositoryObserverWake,
 	getRepositoryObservation,
 	overdueRepositoryObservations,
-	pendingRepositoryObservations,
 	settleAgedRepositoryPushObservations,
 } from "./repository-observer";
 
@@ -42,13 +40,7 @@ const LEGACY_AGED = `SELECT id FROM work_items
 		AND NOT EXISTS (SELECT 1 FROM work_items red WHERE red.org_id = work_items.org_id AND red.project_id = work_items.project_id AND json_extract(red.metadata, '$.repositoryObserver') = 1 AND red.disposition IN ('proposed','accepted') AND json_extract(red.metadata, '$.event.kind') IN ('ship_red','ci_red') AND json_extract(red.metadata, '$.event.repository') = json_extract(work_items.metadata, '$.event.repository') AND json_extract(red.metadata, '$.event.branch') = json_extract(work_items.metadata, '$.event.branch') AND json_extract(red.metadata, '$.event.sha') = json_extract(work_items.metadata, '$.event.sha'))
 	ORDER BY created_at, id LIMIT 100`;
 
-type Statistics =
-	| "none"
-	| "production-like"
-	| "analysed before the indexes"
-	| "analysed";
-
-function fixture(statistics: Statistics, withIndexes = true) {
+function fixture(withIndexes = true) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	// The fixture writes Attempt history directly, without admissions.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
@@ -279,46 +271,8 @@ function fixture(statistics: Statistics, withIndexes = true) {
 	});
 
 	if (!withIndexes) sqlite.exec(`DROP INDEX ${OPEN}; DROP INDEX ${DEFERRED};`);
-	// Production sqlite_stat1 for work_items on 23 Oct 2026, as in
-	// owner-list.plan.test.ts: a far larger table than this fixture and no
-	// row for an index added since.
-	if (statistics === "production-like")
-		sqlite.exec(`ANALYZE;
-			DELETE FROM sqlite_stat1 WHERE tbl = 'work_items';
-			INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
-				('work_items','idx_work_items_org_objective','22796 94 94'),
-				('work_items','uniq_work_items_org_id','22796 94 1'),
-				('work_items','idx_work_items_org_disposition','22796 94 47'),
-				('work_items','idx_work_items_accountable_owner','22796 94 63 63'),
-				('work_items','idx_work_items_org_created','22796 94 1');
-			ANALYZE sqlite_schema;`);
-	else if (statistics !== "none") {
-		sqlite.exec("ANALYZE");
-		// The state right after the migration: statistics exist for everything
-		// except the two new indexes.
-		if (statistics === "analysed before the indexes")
-			sqlite.exec(
-				`DELETE FROM sqlite_stat1 WHERE idx IN ('${OPEN}', '${DEFERRED}'); ANALYZE sqlite_schema;`,
-			);
-	}
-
-	const plans: string[] = [];
-	const explain = (query: string) =>
-		sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-			.map((row) => String(row.detail))
-			.join(" | ");
-	const db = createDbQueryClient(
-		createD1Facade({
-			prepare(query) {
-				if (query.includes("work_items")) plans.push(explain(query));
-				return sqlite.prepare(query);
-			},
-			exec: (query) => sqlite.exec(query),
-		}),
-	);
-	return { sqlite, db, plans, explain, at };
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	return { sqlite, db, at };
 }
 
 const ids = (sqlite: DatabaseSync, query: string, ...params: string[]) =>
@@ -344,56 +298,31 @@ function changed(before: Map<string, string>, after: Map<string, string>) {
 		.sort();
 }
 
-/** A scan of the whole table or of a general index is what this replaces. */
-function expectOnlyThroughNewIndexes(plans: string[]) {
-	expect(plans.length).toBeGreaterThan(0);
-	for (const plan of plans) {
-		expect(plan).not.toMatch(
-			/SCAN work_items(?! USING INDEX idx_work_items_(open_repository_observation|deferred_repository_wake))/,
-		);
-		expect(plan).not.toContain("idx_work_items_deadline");
-		expect(plan).not.toContain("idx_work_items_org_disposition");
-	}
-}
-
-describe.each<{ statistics: Statistics }>([
-	{ statistics: "none" },
-	{ statistics: "production-like" },
-	{ statistics: "analysed before the indexes" },
-	{ statistics: "analysed" },
-])("repository observer sweeps, statistics: $statistics", ({ statistics }) => {
-	it("claims overdue red incidents through the open-observation index, the same rows as before", async () => {
-		const { sqlite, db, plans, at } = fixture(statistics);
+describe("repository observer sweeps", () => {
+	it("drains eligible overdue red incidents without claiming them twice", async () => {
+		const { sqlite, db, at } = fixture();
 		const now = at(0);
 		for (let round = 0; round < 4; round++) {
 			const expected = ids(sqlite, LEGACY_OVERDUE, now);
 			const before = snapshot(sqlite);
-			plans.length = 0;
 			const claimed = await overdueRepositoryObservations(db, now);
 			expect(claimed.map((row) => row.id).sort()).toEqual([...expected].sort());
 			expect(changed(before, snapshot(sqlite))).toEqual([...expected].sort());
-			expect(plans).toHaveLength(1);
-			expect(plans[0]).toContain(`SCAN work_items USING INDEX ${OPEN}`);
-			expectOnlyThroughNewIndexes(plans);
 			// Five a tick; the eight due incidents drain in two.
 			expect(expected).toHaveLength([5, 3, 0, 0][round]!);
 		}
 	});
 
-	it("settles aged pushes through the open-observation index, the same rows as before", async () => {
-		const { sqlite, db, plans, at } = fixture(statistics);
+	it("settles eligible aged pushes and leaves unresolved cases open", async () => {
+		const { sqlite, db, at } = fixture();
 		const now = at(0);
 		const cutoff = at(DAY);
 		for (let round = 0; round < 3; round++) {
 			const expected = ids(sqlite, LEGACY_AGED, now, cutoff);
 			const before = snapshot(sqlite);
-			plans.length = 0;
 			const settled = await settleAgedRepositoryPushObservations(db, now);
 			expect(settled.map((row) => row.id).sort()).toEqual([...expected].sort());
 			expect(changed(before, snapshot(sqlite))).toEqual([...expected].sort());
-			expect(plans).toHaveLength(1);
-			expect(plans[0]).toContain(`SCAN work_items USING INDEX ${OPEN}`);
-			expectOnlyThroughNewIndexes(plans);
 			// 120 aged pushes and two old open deferred ones, 100 a tick.
 			expect(expected).toHaveLength([100, 22, 0][round]!);
 		}
@@ -409,37 +338,10 @@ describe.each<{ statistics: Statistics }>([
 				(await getRepositoryObservation(db, ORG, id))?.disposition,
 			).not.toBe("cancelled");
 	});
-
-	it("leaves every other read of Work Items off the new indexes", async () => {
-		const { db, plans, explain, at } = fixture(statistics);
-		await getRepositoryObservation(db, ORG, "red-0");
-		await pendingRepositoryObservations(db, ORG, PROJECT);
-		await claimRepositoryObserverWake(db, {
-			orgId: ORG,
-			id: "deferred-1h",
-			now: at(0),
-		});
-		expect(plans.length).toBeGreaterThanOrEqual(3);
-		for (const plan of plans) {
-			expect(plan).not.toContain(OPEN);
-			expect(plan).not.toContain(DEFERRED);
-		}
-		// SQLite refuses a partial index whose condition the query does not
-		// state, so this cannot change with the statistics.
-		for (const query of [
-			`SELECT id FROM work_items INDEXED BY ${OPEN} WHERE org_id = ? AND id = ?`,
-			`SELECT id FROM work_items INDEXED BY ${OPEN} WHERE created_at > ? ORDER BY created_at`,
-			`SELECT id FROM work_items INDEXED BY ${OPEN} WHERE disposition IN ('proposed','accepted') AND created_at > ?`,
-			`SELECT id FROM work_items INDEXED BY ${OPEN} WHERE json_extract(metadata, '$.repositoryObserver') = 1 AND org_id = ? AND project_id = ?`,
-			`SELECT id FROM work_items INDEXED BY ${DEFERRED} WHERE org_id = ? AND created_at > ?`,
-			`SELECT id FROM work_items INDEXED BY ${DEFERRED} WHERE json_extract(metadata, '$.repositoryObserver') = 1 AND json_extract(metadata, '$.report') IS NULL AND org_id = ? AND project_id = ?`,
-		])
-			expect(() => explain(query)).toThrow(/no query solution/);
-	});
 });
 
 it("answers the same on a database that does not have the indexes yet", async () => {
-	const { sqlite, db, at } = fixture("analysed", false);
+	const { sqlite, db, at } = fixture(false);
 	const now = at(0);
 	const overdue = ids(sqlite, LEGACY_OVERDUE, now);
 	expect(

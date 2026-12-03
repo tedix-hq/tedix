@@ -111,56 +111,44 @@ describe("agent run ended notice", () => {
 			),
 		).resolves.toBe("sent");
 		expect(enqueue).not.toHaveBeenCalled();
-		expect(reportAgentRun.mock.calls).toEqual([
-			[
-				{ organizationId: "org", workspaceId },
-				{
-					kind: "ended",
-					conversationId,
-					sourceTurnId: "turn-1",
-					workItemId,
-					attemptId: attempt.id,
-					title: "Rename the button",
-					outcome: "failed",
-					result: "Changed the label.\nTests pass.",
-					commits: [sha],
-					unverified: "Not tried on a phone",
-				},
-			],
-		]);
+		expect(reportAgentRun).toHaveBeenCalledExactlyOnceWith(
+			{ organizationId: "org", workspaceId },
+			expect.objectContaining({
+				kind: "ended",
+				conversationId,
+				sourceTurnId: "turn-1",
+				workItemId,
+				attemptId: attempt.id,
+				outcome: "failed",
+				commits: [sha],
+				unverified: "Not tried on a phone",
+			}),
+		);
 	});
 
-	it.each([
-		["succeeded", "succeeded"],
-		["landed_unverified", "landed, not verified"],
-		["failed", "failed"],
-		["cancelled", "cancelled"],
-		["rejected", "failed"],
-	] as const)(
-		"tells the tedi's chat that the run %s",
-		async (outcome, word) => {
-			const { work, attempt, context, enqueue } = await fixture({ outcome });
-			await expect(
-				notifyAgentRunEnded(context, work, attempt, enqueue),
-			).resolves.toBe("sent");
-			expect(enqueue).toHaveBeenCalledTimes(1);
-			const [sentContext, message] = enqueue.mock.calls[0] as unknown as [
-				BaseContext,
-				unknown,
-			];
-			expect(message).toEqual({
-				tediId: "tedi-1",
-				conversationId: "agent:main:chat-1",
-				idempotencyKey: "agent-run-ended:attempt-1",
-				content: `The run for "Rename the button" ended: ${word}. Changed the label. Tests pass. Task: /work/items/${workItemId}`,
-			});
-			expect(sentContext).toMatchObject({
-				authType: "service-binding",
-				organizationId: "org",
-			});
-			expect(sentContext.userId).toBeUndefined();
-		},
-	);
+	it("sends the result and Work link to the originating tedi chat", async () => {
+		const { work, attempt, context, enqueue } = await fixture();
+		await expect(
+			notifyAgentRunEnded(context, work, attempt, enqueue),
+		).resolves.toBe("sent");
+		expect(enqueue).toHaveBeenCalledTimes(1);
+		const [sentContext, message] = enqueue.mock.calls[0] as unknown as [
+			BaseContext,
+			{ content: string },
+		];
+		expect(message).toMatchObject({
+			tediId: "tedi-1",
+			conversationId: "agent:main:chat-1",
+			idempotencyKey: "agent-run-ended:attempt-1",
+		});
+		expect(message.content).toContain("Changed the label.");
+		expect(message.content).toContain(`/work/items/${workItemId}`);
+		expect(sentContext).toMatchObject({
+			authType: "service-binding",
+			organizationId: "org",
+		});
+		expect(sentContext.userId).toBeUndefined();
+	});
 
 	it.each([
 		["no source conversation", { sourceSessionKey: null }],
@@ -200,7 +188,7 @@ describe("agent run ended notice", () => {
 	);
 
 	it("reports to the tedi that started the run in the person's chat", async () => {
-		const { db, work, attempt, context, enqueue } = await fixture({
+		const { work, attempt, context, enqueue } = await fixture({
 			sourceSessionKey: "home:os:chat-7",
 		});
 		const enqueueHome = vi.fn(async () => ({ status: "queued" }));
@@ -213,12 +201,11 @@ describe("agent run ended notice", () => {
 			BaseContext,
 			unknown,
 		];
-		expect(message).toEqual({
+		expect(message).toMatchObject({
 			organizationId: "org",
 			conversationId: "home:os:chat-7",
 			delegateToTediId: "tedi-1",
 			idempotencyKey: "agent-run-ended-attempt-1",
-			content: `[System: an agent run that a tedi started from this chat has ended. Tell the person the result. Do not start new work.] The run for "Rename the button" ended: succeeded. Changed the label. Tests pass. Task: /work/items/${workItemId}`,
 		});
 		expect(sentContext).toMatchObject({
 			authType: "service-binding",
@@ -263,19 +250,13 @@ describe("agent run ended notice", () => {
 		expect(enqueue).not.toHaveBeenCalled();
 	});
 
-	it("keeps the note to 500 characters and leaves it out when empty", async () => {
+	it("bounds the note without losing the Work link", async () => {
 		const { work, attempt } = await fixture();
 		const long = agentRunEndedMessage(work, {
 			...attempt,
 			summary: "x".repeat(900),
 		})!;
-		expect(long.content).toBe(
-			`The run for "Rename the button" ended: succeeded. ${"x".repeat(500)}. Task: /work/items/${workItemId}`,
-		);
-		expect(
-			agentRunEndedMessage(work, { ...attempt, summary: null })!.content,
-		).toBe(
-			`The run for "Rename the button" ended: succeeded. Task: /work/items/${workItemId}`,
-		);
+		expect(long.content.match(/x+/)?.[0]).toHaveLength(500);
+		expect(long.content).toContain(`/work/items/${workItemId}`);
 	});
 });

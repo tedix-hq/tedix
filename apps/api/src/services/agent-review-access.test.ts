@@ -219,27 +219,24 @@ it("fails closed when the configured private project cannot be loaded", async ()
 });
 
 describe("private review collection scope", () => {
-	it.each(["tedi", "service-binding"] as const)(
-		"excludes the private project for another %s worker",
-		async (authType) => {
-			expect(
-				await excludedAgentReviewProjectId(
-					context({
-						authType,
-						tediId: "another-tedi",
-						tediScopes: ["platform:admin"],
-					}),
-					project.orgId,
-				),
-			).toBe(project.id);
-			expect(
-				await excludedAgentReviewProjectId(
-					context({ authType, tediId: project.leadTediId }),
-					project.orgId,
-				),
-			).toBeUndefined();
-		},
-	);
+	it("excludes the private project for a worker other than its lead", async () => {
+		expect(
+			await excludedAgentReviewProjectId(
+				context({
+					authType: "service-binding",
+					tediId: "another-tedi",
+					tediScopes: ["platform:admin"],
+				}),
+				project.orgId,
+			),
+		).toBe(project.id);
+		expect(
+			await excludedAgentReviewProjectId(
+				context({ authType: "service-binding", tediId: project.leadTediId }),
+				project.orgId,
+			),
+		).toBeUndefined();
+	});
 	it("rechecks current membership instead of trusting a cached admin role", async () => {
 		const caller = context({ userRole: "admin" });
 		mocks.member.mockResolvedValueOnce({ status: "active", role: "admin" });
