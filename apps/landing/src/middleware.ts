@@ -1,171 +1,75 @@
 import { defineMiddleware, sequence } from "astro:middleware";
 import { env } from "cloudflare:workers";
-import { createDbClient } from "@tedix/db/client";
-import type { App } from "@tedix/db/queries/apps";
-import { getAppByLandingHostname } from "@tedix/db/queries/apps";
-import { getBlogPostBySlug } from "@tedix/db/queries";
-
-// In-memory cache for hostname → app resolution (5 min TTL)
-const hostnameCache = new Map<string, { app: App | null; expiry: number }>();
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 /**
- * Resolve hostname to app context
- * Supports subdomain patterns and custom domains
+ * Add Content-Signal HTTP header to all HTML responses.
+ *
+ * Complements the <meta name="content-signal"> tag for AI crawlers that
+ * inspect HTTP headers before parsing the HTML body.
+ *
+ * @see docs/GEO.md — Content Signals framework (web4agents.org)
  */
-const hostnameResolver = defineMiddleware(async (context, next) => {
-	const { pathname } = context.url;
-
-	// Skip DB queries for static assets and API routes
-	// Allow /_server-islands/ through so server:defer components get app context
-	if (
-		(pathname.startsWith("/_") && !pathname.startsWith("/_server-islands/")) ||
-		pathname.startsWith("/api/") ||
-		pathname.match(/\.(js|css|png|jpg|jpeg|gif|svg|woff|woff2|ttf|ico|webp)$/)
-	) {
-		return next();
-	}
-
-	// Priority: X-Original-Host > X-Forwarded-Host > Host
-	const hostname = (
-		context.request.headers.get("x-original-host") ??
-		context.request.headers.get("x-forwarded-host") ??
-		context.request.headers.get("host") ??
-		context.url.hostname
-	)
-		.split(":")[0]
-		.toLowerCase();
-
-	// Get D1 binding
-	const d1 = env.DB;
-	if (!d1) {
-		console.error("[Middleware] No DB binding available");
-		return next();
-	}
-
-	// Check cache first
-	const cached = hostnameCache.get(hostname);
-	const now = Date.now();
-
-	let app: App | null;
-
-	if (cached && cached.expiry > now) {
-		// Use cached app
-		app = cached.app;
-		console.log(`[Middleware] Cache hit: ${hostname} → ${app?.slug || "null"}`);
-	} else {
-		// Query D1 and cache result
-		const db = createDbClient(d1);
-		app = await getAppByLandingHostname(db, hostname);
-
-		// Cache for 5 minutes
-		hostnameCache.set(hostname, { app, expiry: now + CACHE_TTL });
-
-		console.log(`[Middleware] DB query: ${hostname} → ${app?.slug || "null"}`);
-	}
-
-	// Store in locals for pages to access
-	context.locals.app = app;
-	context.locals.appSlug = app?.slug;
-	context.locals.hostname = hostname;
-
-	return next();
-});
-
-/**
- * Handle blog custom domain rewrites
- * Maps custom domains to app-scoped routes
- */
-const blogRewriter = defineMiddleware(async (context, next) => {
-	const { pathname } = context.url;
-	const hostname = context.locals.hostname;
-	const app = context.locals.app;
-
-	// CMS subdomains and custom domains redirect / → /blog/
-	// *.cms.tedix.dev is blog-only (no homepage), so always redirect root
-	const isCmsSubdomain = hostname?.match(/\.cms\.(?:tedix\.dev|tedi\.club|tedi\.studio)$/);
-	const isCustomDomain = hostname && !hostname.match(/(^|\.)(?:tedix\.dev|tedi\.club|tedi\.studio)$/);
-	if (pathname === "/" && app && (isCmsSubdomain || isCustomDomain)) {
-		return context.redirect("/blog/", 302);
-	}
-
-	// Only handle /blog routes for custom domains
-	if (pathname.startsWith("/blog") && app) {
-		const appSlug = app.slug;
-
-		// Redirect /blog to /blog/ for proper relative link resolution
-		// Without trailing slash, relative links like "./slug" resolve incorrectly
-		if (pathname === "/blog") {
-			console.log(`[Middleware] Redirecting /blog → /blog/`);
-			return context.redirect("/blog/", 301);
+const contentSignalHeader = defineMiddleware(async (_context, next) => {
+	const response = await next();
+	const contentType = response.headers.get("content-type") || "";
+	if (contentType.includes("text/html") || contentType.includes("text/markdown") || contentType.includes("application/xml")) {
+		if (!response.headers.has("Content-Signal")) {
+			response.headers.set("Content-Signal", "ai-train=no, search=yes, ai-input=yes");
 		}
-
-		const rewriteTarget = `/${appSlug}${pathname}${context.url.search}`;
-		console.log(`[Middleware] Rewriting ${pathname} → ${rewriteTarget}`);
-
-		// Rewrite /blog/* → /[app]/blog/* (preserves URL in browser)
-		return context.rewrite(rewriteTarget);
 	}
-
-	return next();
+	return response;
 });
 
 /**
- * Markdown for Agents — serve source markdown to AI crawlers for blog posts.
- *
- * When Accept header includes text/markdown and the request is for a blog post,
- * return the source markdown from D1 with YAML frontmatter instead of rendered HTML.
- *
- * Blog posts are the GEO/AEO-critical content. Non-blog pages (landing, about,
- * pricing) will get markdown support when we upgrade to Cloudflare Pro and enable
- * their native Markdown for Agents feature zone-wide.
+ * PromptWatch Crawler Logs — stream HTTP request metadata to PromptWatch
+ * for AI/search crawler visit tracking.
+ * @see https://promptwatch.com/docs/crawler-logs/cloudflare-workers
  */
-const markdownForAgents = defineMiddleware(async (context, next) => {
-	const accept = context.request.headers.get("accept") || "";
-	if (!accept.includes("text/markdown")) return next();
+const PROMPTWATCH_LOG_ENDPOINT = "https://logs.promptwatch.com/event";
+const PROMPTWATCH_CRAWLER_UA =
+	/(GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-User|PerplexityBot|Perplexity-User|Google-Extended|GoogleOther|Googlebot|Bingbot|BingPreview|Applebot|Cloudflare-AI-Search|CloudflareBrowserRenderingCrawler|DuckDuckBot)/i;
 
-	const { pathname } = context.url;
-	const app = context.locals.app;
+const crawlerLog = defineMiddleware(async (context, next) => {
+	const apiKey = env.PROMPTWATCH_API_KEY;
+	if (!apiKey) return next();
 
-	const blogPostMatch = pathname.match(/^\/blog\/([a-z0-9][a-z0-9-]+)$/);
-	if (!blogPostMatch || !app) return next();
+	const userAgent = context.request.headers.get("User-Agent");
+	if (!userAgent || !PROMPTWATCH_CRAWLER_UA.test(userAgent)) {
+		return next();
+	}
 
-	const postSlug = blogPostMatch[1];
-	const d1 = env.DB;
-	if (!d1) return next();
+	const { pathname, search } = context.url;
 
-	const db = createDbClient(d1);
-	const post = await getBlogPostBySlug(db, app.id, postSlug!);
-	if (!post || post.status !== "published") return next();
+	const response = await next();
 
-	const tokenEstimate = Math.ceil(post.content.length / 4);
-	const frontmatter = [
-		"---",
-		`title: ${post.title}`,
-		post.metaDescription
-			? `description: ${post.metaDescription}`
-			: post.excerpt
-				? `description: ${post.excerpt}`
-				: null,
-		post.ogImage ? `image: ${post.ogImage}` : null,
-		post.authorName ? `author: ${post.authorName}` : null,
-		post.publishedAt ? `published: ${post.publishedAt}` : null,
-		post.updatedAt ? `modified: ${post.updatedAt}` : null,
-		"---",
-		"",
-	]
-		.filter(Boolean)
-		.join("\n");
+	const contentType = response.headers.get("content-type")?.split(";")[0] ?? null;
+	const queryString = search.length > 1 ? search.slice(1) : null;
 
-	return new Response(frontmatter + post.content, {
-		headers: {
-			"Content-Type": "text/markdown; charset=utf-8",
-			"X-Markdown-Tokens": String(tokenEstimate),
-			"Content-Signal": "ai-train=no, search=yes, ai-input=yes",
-			"Vary": "Accept",
-		},
-	});
+	const log = {
+		timestamp: new Date().toISOString(),
+		status_code: response.status,
+		request_method: context.request.method,
+		request_path: pathname,
+		query_string: queryString,
+		content_type: contentType,
+		client_ip: context.request.headers.get("CF-Connecting-IP") ?? null,
+		hostname: context.request.headers.get("Host") ?? null,
+		user_agent: userAgent,
+		referrer: context.request.headers.get("Referer") ?? null,
+	};
+
+	context.locals.cfContext?.waitUntil(
+		fetch(PROMPTWATCH_LOG_ENDPOINT, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"X-API-Key": apiKey,
+			},
+			body: JSON.stringify(log),
+		}).catch(() => {}),
+	);
+
+	return response;
 });
 
-export const onRequest = sequence(hostnameResolver, markdownForAgents, blogRewriter);
-
+export const onRequest = sequence(crawlerLog, contentSignalHeader);
