@@ -3,6 +3,7 @@ import { MCP_LIST_MAX_PAGES } from "@tedix/mcp-shared/bounded-list";
 import {
 	callMcpTool,
 	connectMcpServer,
+	requestMcpMethod,
 	resetMcpEraCache,
 	serviceBindingFetchFn,
 } from "./mcp-client";
@@ -16,6 +17,51 @@ const MODERN_LIST_PAGE = {
 	ttlMs: 0,
 	cacheScope: "private",
 } as const;
+
+it("routes a modern events/poll request with its event name", async () => {
+	const requests: Array<{ method: string; name: string | null }> = [];
+	const fetchFn = async (_url: string, init?: RequestInit) => {
+		const { id, method, params } = JSON.parse(String(init?.body));
+		const name = new Headers(init?.headers).get("Mcp-Name");
+		requests.push({ method, name });
+		const discovery = {
+			...MODERN_COMPLETE,
+			supportedVersions: ["2026-07-28"],
+			capabilities: { extensions: { "io.modelcontextprotocol/events": {} } },
+		};
+		if (method === "events/poll" && name !== params.name) {
+			return Response.json(
+				{
+					jsonrpc: "2.0",
+					id,
+					error: { code: -32020, message: "Mcp-Name mismatch" },
+				},
+				{ status: 400 },
+			);
+		}
+		return Response.json({
+			jsonrpc: "2.0",
+			id,
+			result:
+				method === "server/discover"
+					? discovery
+					: { ...MODERN_COMPLETE, events: [], cursor: "head" },
+		});
+	};
+	const name = "thread.run_settled";
+	await expect(
+		requestMcpMethod(
+			"https://events.example.invalid/mcp",
+			"events/poll",
+			{ name, cursor: null },
+			{ fetchFn },
+		),
+	).resolves.toMatchObject({ events: [], cursor: "head" });
+	expect(requests).toEqual([
+		{ method: "server/discover", name: null },
+		{ method: "events/poll", name },
+	]);
+});
 
 describe("connectMcpServer", () => {
 	beforeEach(() => resetMcpEraCache());

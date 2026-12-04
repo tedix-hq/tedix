@@ -33,8 +33,12 @@ import {
 	type BoundedMcpList,
 	collectBoundedMcpList,
 } from "@tedix/mcp-shared/bounded-list";
+import { encodeMcpHeaderValue } from "@tedix/mcp-shared/mcp-param-headers";
 import {
+	MCP_METHOD_HEADER,
 	MCP_MODERN_PROTOCOL_VERSION,
+	MCP_NAME_HEADER,
+	MCP_PROTOCOL_VERSION_HEADER,
 	MCP_RESULT_TYPE_INPUT_REQUIRED,
 	readInputRequiredResult,
 } from "@tedix/mcp-shared/protocol";
@@ -1094,8 +1098,26 @@ export async function requestMcpMethod(
 	},
 ): Promise<Record<string, unknown>> {
 	const timeout = options.timeout ?? 15_000;
+	// The SDK's routing table does not include the Events extension.
+	const eventName =
+		method === "events/poll" && typeof params.name === "string"
+			? encodeMcpHeaderValue(params.name)
+			: undefined;
+	const fetchFn: FetchFn = eventName
+		? (url, init) => {
+				const headers = new Headers(init?.headers);
+				if (
+					headers.get(MCP_PROTOCOL_VERSION_HEADER) !==
+						MCP_MODERN_PROTOCOL_VERSION ||
+					headers.get(MCP_METHOD_HEADER) !== method
+				)
+					return options.fetchFn(url, init);
+				headers.set(MCP_NAME_HEADER, eventName);
+				return options.fetchFn(url, { ...init, headers });
+			}
+		: options.fetchFn;
 	const session = await createMcpSession(endpoint, {
-		fetchFn: options.fetchFn,
+		fetchFn,
 		headers: options.headers,
 		clientCapabilities: options.clientCapabilities,
 	});
