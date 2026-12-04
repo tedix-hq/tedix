@@ -3,6 +3,15 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.6 (2026-12-04)
+
+### Patch Changes
+
+- 452b052: Runners no longer keep picking Work that cannot start yet, such as finished Work waiting for its check or Work out of retries. They recheck a missing capability before opening a new session, so ready Work starts instead of waiting behind refusals.
+- 77f4d2c: If the supervisor's status file is damaged, the supervisor sets it aside, logs why once, and writes a fresh one.
+- 99bd974: The Attempt summary shows the independent Check's actual verdict and any evidence it was missing.
+- c839786: Cost estimates for hosted Claude runs use the plan's token usage, and hosted OpenCode runs use the configured Azure rates.
+
 ## 0.43.5 (2026-12-04)
 
 ### Patch Changes
