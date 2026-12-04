@@ -49,13 +49,8 @@ function quotaProvider(run: SubscriptionRun) {
 }
 
 /** Allocate each observed increase once and use a single token rate per quota window and UTC day. */
-export function allocateSubscriptionCosts(
-	runs: SubscriptionRun[],
-	from: string,
-	to: string,
-) {
+export function allocateSubscriptionCosts(runs: SubscriptionRun[], to: string) {
 	const until = Date.parse(to);
-	const since = Date.parse(from);
 	const windows = new Map<string, QuotaWindow>();
 	for (const run of runs) {
 		const provider = quotaProvider(run);
@@ -112,12 +107,7 @@ export function allocateSubscriptionCosts(
 		const finishedAt = Number.isFinite(turnFinishedAt)
 			? turnFinishedAt
 			: (reading?.afterAt ?? Date.parse(run.finishedAt ?? ""));
-		if (
-			tokens > 0 &&
-			finishedAt >= since &&
-			finishedAt < resetAt &&
-			finishedAt <= until
-		)
+		if (tokens > 0 && finishedAt < resetAt && finishedAt <= until)
 			window.runs.push({ id: run.attemptId, finishedAt, tokens });
 	}
 
@@ -145,7 +135,6 @@ export function allocateSubscriptionCosts(
 			if (nextPercent <= percent) continue;
 			const movement = nextPercent - percent;
 			percent = nextPercent;
-			if (at < since) continue;
 			const day = Math.floor(at / 86_400_000);
 			let pool = days.get(day);
 			if (!pool) {

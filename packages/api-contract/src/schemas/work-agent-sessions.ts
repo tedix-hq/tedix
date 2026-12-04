@@ -33,6 +33,8 @@ const SummarySchema = z
 	.max(200)
 	.describe("One plain-text line describing the session's latest outcome.");
 
+export const MAX_SUBSCRIPTION_WINDOW_MINUTES = 31 * 24 * 60;
+
 export const RunnerSubscriptionUsageSchema = z
 	.strictObject({
 		window: z.string().min(1).max(200),
@@ -40,7 +42,7 @@ export const RunnerSubscriptionUsageSchema = z
 			.number()
 			.int()
 			.positive()
-			.max(31 * 24 * 60),
+			.max(MAX_SUBSCRIPTION_WINDOW_MINUTES),
 		monthlyPriceUsd: z.number().positive().max(100_000),
 		resetAt: z.number().int().positive(),
 		before: z.number().min(0).max(100),

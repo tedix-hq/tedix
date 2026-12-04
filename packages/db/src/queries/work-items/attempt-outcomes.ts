@@ -18,6 +18,7 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { MAX_SUBSCRIPTION_WINDOW_MINUTES } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	and,
 	desc,
@@ -279,7 +280,7 @@ function observedCostMicros(
 		THEN COALESCE(${actual}, ${outcomes.costMicros}, ROUND(${outcomes.estimatedCostUsd} * 1000000)) END`;
 }
 
-/** Settled runner Attempts grouped by their UTC start bucket. */
+/** Settled runner usage grouped by UTC charge time for subscription costs and start time for other usage. */
 export async function readRunnerUsage(
 	db: DbQueryClient,
 	input: { orgId: string; from: string; to: string; hourly: boolean },
@@ -305,12 +306,12 @@ export async function readRunnerUsage(
 	const inputTokens = sql`coalesce(${numeric("usage", "input")}, ${numeric("tokensIn")})`;
 	const outputTokens = sql`coalesce(${numeric("usage", "output")}, ${numeric("tokensOut")})`;
 	const cachedTokens = sql`coalesce(${numeric("usage", "cached")}, ${numeric("cachedTokens")})`;
-	const bucket = sql<string>`substr(${attempts.startedAt}, 1, ${input.hourly ? sql`13` : sql`10`})`;
+	const bucketLength = input.hourly ? 13 : 10;
+	const bucket = sql<string>`substr(${attempts.startedAt}, 1, ${bucketLength})`;
 	const harness = sql<string>`coalesce(${metric("harness")}, ${metric("tool")}, ${attempts.executorType})`;
 	const model = sql<string | null>`${metric("modelId")}`;
-	const scope = and(
+	const settledScope = and(
 		eq(attempts.orgId, input.orgId),
-		gte(attempts.startedAt, input.from),
 		lt(attempts.startedAt, input.to),
 		lte(attempts.finishedAt, input.to),
 		or(
@@ -318,6 +319,15 @@ export async function readRunnerUsage(
 			eq(attempts.executorType, "tedi"),
 		),
 	);
+	const startedInReport = and(
+		settledScope,
+		gte(attempts.startedAt, input.from),
+	);
+	const reportStart = Date.parse(input.from);
+	// A quota step can use readings and tokens from the beginning of its cycle.
+	const quotaHistoryStart = new Date(
+		reportStart - MAX_SUBSCRIPTION_WINDOW_MINUTES * 60_000,
+	).toISOString();
 	const [groups, unpriced, subscriptionRuns] = await db.batch([
 		db
 			.select({
@@ -347,7 +357,7 @@ export async function readRunnerUsage(
 					.as("usage_cache_eligible_input"),
 			})
 			.from(attempts)
-			.where(and(scope, other))
+			.where(and(startedInReport, other))
 			.groupBy(
 				sql.raw("usage_bucket"),
 				sql.raw("usage_harness"),
@@ -363,7 +373,7 @@ export async function readRunnerUsage(
 				model: model.as("unpriced_model"),
 			})
 			.from(attempts)
-			.where(and(scope, other, sql`${cost} IS NULL`))
+			.where(and(startedInReport, other, sql`${cost} IS NULL`))
 			.orderBy(desc(attempts.startedAt), desc(attempts.id))
 			.limit(50),
 		db
@@ -376,7 +386,6 @@ export async function readRunnerUsage(
 					"runnerTelemetry",
 					"finishedAt",
 				]).as("subscription_turn_finished"),
-				bucket: bucket.as("subscription_bucket"),
 				harness: harness.as("subscription_harness"),
 				model: model.as("subscription_model"),
 				provider: provider.as("subscription_provider"),
@@ -403,13 +412,15 @@ export async function readRunnerUsage(
 				).as("subscription_launch"),
 			})
 			.from(attempts)
-			.where(and(scope, subscription)),
+			.where(
+				and(
+					settledScope,
+					subscription,
+					gte(attempts.finishedAt, quotaHistoryStart),
+				),
+			),
 	]);
-	const costs = allocateSubscriptionCosts(
-		subscriptionRuns,
-		input.from,
-		input.to,
-	);
+	const costs = allocateSubscriptionCosts(subscriptionRuns, input.to);
 	const key = (
 		row: Pick<
 			(typeof groups)[number],
@@ -423,33 +434,29 @@ export async function readRunnerUsage(
 		attemptId,
 		workItemId,
 		startedAt,
-		bucket: startBucket,
 		harness,
 		model,
-		input,
+		input: tokensIn,
 		output,
 		cached,
 	} of subscriptionRuns) {
 		const allocation = costs.get(attemptId);
+		if (
+			allocation ? allocation.chargedAt < reportStart : startedAt < input.from
+		)
+			continue;
 		const costUsd = allocation?.usd ?? null;
-		// A step across midnight belongs to the UTC day the provider reported it.
-		const chargeBucket = allocation
-			? new Date(allocation.chargedAt)
-					.toISOString()
-					.slice(0, startBucket.length)
-			: startBucket;
-		const bucket =
-			chargeBucket.slice(0, 10) === startBucket.slice(0, 10)
-				? startBucket
-				: chargeBucket;
+		const bucket = (
+			allocation ? new Date(allocation.chargedAt).toISOString() : startedAt
+		).slice(0, bucketLength);
 		const basis = costUsd === null ? null : "subscription_share";
-		const cacheEligibleInput = cached === null ? null : input;
+		const cacheEligibleInput = cached === null ? null : tokensIn;
 		const groupKey = key({ bucket, harness, model, basis });
 		const group = byGroup.get(groupKey);
 		if (group) {
 			group.runs++;
 			group.costUsd = add(group.costUsd, costUsd);
-			group.input = add(group.input, input);
+			group.input = add(group.input, tokensIn);
 			group.output = add(group.output, output);
 			group.cached = add(group.cached, cached);
 			group.cacheEligibleInput = add(
@@ -464,7 +471,7 @@ export async function readRunnerUsage(
 				basis,
 				runs: 1,
 				costUsd,
-				input,
+				input: tokensIn,
 				output,
 				cached,
 				cacheEligibleInput,

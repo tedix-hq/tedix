@@ -279,6 +279,81 @@ describe("attempt outcome records", () => {
 		}
 	});
 
+	it.each([
+		["Codex only", false],
+		["native and hosted runs", true],
+	] as const)(
+		"keeps the previous quota reading and charges only the in-report movement for %s",
+		async (_label, includeHosted) => {
+			const { sqlite, db } = fixture();
+			const midnight = Date.parse("2026-10-02T00:00:00.000Z");
+			const at = (minute: number) => midnight + minute * 60_000;
+			const iso = (minute: number) => new Date(at(minute)).toISOString();
+			const beforeMidnight = {
+				before: 7,
+				after: 12,
+				beforeAt: -15,
+				afterAt: -5,
+			};
+			const afterMidnight = { before: 27, after: 27, beforeAt: 3, afterAt: 4 };
+			for (const [harness, begin, end, reading] of [
+				["previous", -15, -6, beforeMidnight],
+				["codex", -2, 1, afterMidnight],
+				["thread-host", 0, 2, afterMidnight],
+			] as const) {
+				if (harness === "thread-host" && !includeHosted) continue;
+				seed(sqlite, harness);
+				const { attempt } = await start(db, harness, "a1", iso(begin));
+				await settleWorkItemAttempt(db, {
+					orgId: "org",
+					workItemId: harness,
+					attemptId: attempt.id,
+					executor: { type: "tedi", id: "worker" },
+					outcome: "succeeded",
+					settledAt: iso(reading.afterAt + 1),
+					metadata: {
+						routing: {
+							modelProvider: harness === "thread-host" ? "codex" : "openai",
+						},
+						runnerTelemetry: { finishedAt: iso(end) },
+						runnerMetrics: {
+							harness,
+							costBasis: "subscription_share",
+							usage: { input: 100, output: 0 },
+							subscription: {
+								window: "Weekly",
+								windowMinutes: 10_080,
+								monthlyPriceUsd: 200,
+								resetAt: at(24 * 60),
+								...reading,
+								beforeAt: at(reading.beforeAt),
+								afterAt: at(reading.afterAt),
+							},
+						},
+					},
+				});
+			}
+
+			const { groups, unpriced } = await readRunnerUsage(db, {
+				orgId: "org",
+				from: iso(0),
+				to: iso(60),
+				hourly: false,
+			});
+			const harnesses = includeHosted ? ["codex", "thread-host"] : ["codex"];
+			expect(groups.map(({ harness }) => harness).sort()).toEqual(harnesses);
+			for (const group of groups) {
+				expect(group).toMatchObject({
+					bucket: "2026-10-02",
+					basis: "subscription_share",
+					input: 100,
+				});
+				expect(group.costUsd).toBeCloseTo(7 / harnesses.length);
+			}
+			expect(unpriced).toEqual([]);
+		},
+	);
+
 	it("settle writes one row with task features, settings, usage and result", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work", {
