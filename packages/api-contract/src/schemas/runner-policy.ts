@@ -660,7 +660,30 @@ export const runnerExecutorSchema = z.union([
 	executorSchema,
 	z.literal("any-local"),
 ]);
+export const defaultRunnerChecks = {
+	required: true,
+	deadlineHours: 24,
+	maxRounds: 3,
+	waitForDeploy: true,
+	differentModel: true,
+} as const;
+
+const runnerChecksSchema = z.strictObject({
+	required: z.boolean().optional(),
+	deadlineHours: z
+		.number()
+		.positive()
+		.max(24 * 365)
+		.optional(),
+	maxRounds: z.number().int().positive().optional(),
+	waitForDeploy: z.boolean().optional(),
+	differentModel: z.boolean().optional(),
+});
+
+export type RunnerChecks = Required<z.infer<typeof runnerChecksSchema>>;
+
 export const organizationRunnerPolicySchema = z.strictObject({
+	checks: runnerChecksSchema.optional(),
 	// Executable commands are installed by the machine owner in a local routing file.
 	routing: routingPolicyFields
 		.omit({

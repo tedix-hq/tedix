@@ -1,4 +1,7 @@
 import { fileURLToPath } from "node:url";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import { appendRunnerPolicyRevision } from "../runner-policy";
+import { completeCheckedWork } from "./hand-in";
 import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -7,7 +10,7 @@ import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { organizations } from "../../schema/organizations";
-import { workAttempts, workItems } from "../../schema/work-items";
+import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
@@ -194,6 +197,85 @@ describe("Work completion attempt fence on postgres", () => {
 			disposition: "completed",
 			workKind: "coding",
 			version: 2,
+		});
+	});
+	it("uses an organization policy revision at hand-in and records manual closeout in Postgres", async () => {
+		const id = "configured-check";
+		const attemptId = await seed(id);
+		const items = coreTable(db, workItems);
+		const attempts = coreTable(db, workAttempts);
+		await appendRunnerPolicyRevision(db, {
+			organizationId: "org",
+			expectedRevision: 0,
+			policy: {
+				...platformRunnerPolicy,
+				checks: {
+					required: false,
+					deadlineHours: 6,
+					maxRounds: 2,
+					differentModel: false,
+					waitForDeploy: false,
+				},
+			},
+			updatedAt: at,
+			updatedBy: "owner",
+		});
+		await db
+			.update(items)
+			.set({ reviewPolicy: "check", executorId: "codex" })
+			.where(eq(items.id, id));
+		await db
+			.update(attempts)
+			.set({ runtimeState: "running", outcome: null, finishedAt: null })
+			.where(eq(attempts.id, attemptId));
+		const result = await settleWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: id,
+			attemptId,
+			executor: { type: "external_agent", id: actor.id },
+			sessionId: actor.sessionId,
+			externalSessionKey: `codex:${id}`,
+			outcome: "succeeded",
+			settledAt: finishedAt,
+		});
+		expect(result.workItem).toMatchObject({
+			disposition: "accepted",
+			reviewDueAt: "2026-11-28T06:30:00.000Z",
+			metadata: { reviewMaxRounds: 2 },
+		});
+		const [check] = await db
+			.select()
+			.from(items)
+			.where(eq(items.id, result.workItem.reviewWorkItemId!));
+		expect(check).toMatchObject({ metadata: { reviewExcludedLane: null } });
+		expect(check?.description).toContain(
+			"does not automatically wait for Ship",
+		);
+		await expect(
+			completeCheckedWork(
+				db,
+				result.workItem,
+				"owner",
+				"Verified directly.",
+				completedAt,
+			),
+		).resolves.toMatchObject({ disposition: "completed" });
+		const [closed] = await db
+			.select()
+			.from(items)
+			.where(eq(items.id, check!.id));
+		expect(closed).toMatchObject({ disposition: "completed" });
+		const events = coreTable(db, workEvents);
+		const history = await db
+			.select({ payload: events.payload })
+			.from(events)
+			.where(eq(events.workItemId, id));
+		expect(history).toContainEqual({
+			payload: expect.objectContaining({
+				reason: "Verified directly.",
+				completion: "review_override",
+				workItemVersion: result.workItem.version + 1,
+			}),
 		});
 	});
 });

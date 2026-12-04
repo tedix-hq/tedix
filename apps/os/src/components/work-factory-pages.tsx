@@ -8,14 +8,16 @@ import {
 } from "@/components/work-surface-primitives";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import { Pagination } from "@/components/kumo/pagination";
+import { Textarea } from "@/components/kumo/textarea";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { WorkActorAvatar } from "@/components/work-actor-avatar";
 import { workActorReference } from "@/lib/work-actor";
 import { WorkExecutorChoice } from "@/components/work-dispatch-app";
-import type {
-	GetWorkItemResult,
-	WorkItem,
-	WorkItemRelationEdge,
+import {
+	type GetWorkItemResult,
+	type WorkItem,
+	type WorkItemRelationEdge,
+	workCompletionNeedsCheckNote,
 } from "@tedix/api-contract/schemas/work-items";
 import type { Project } from "@tedix/api-contract/contracts/projects";
 import {
@@ -725,15 +727,22 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 function WorkItemCompletion({
 	itemId,
 	approval,
+	requiresNote,
 }: {
 	itemId: string;
 	approval: boolean;
+	requiresNote: boolean;
 }) {
 	const label = approval ? "Approve hand-in" : OS_COPY.work.complete;
 	const [open, setOpen] = useState(false);
+	const [note, setNote] = useState("");
 	const client = useQueryClient();
 	const complete = useMutation({
-		mutationFn: () => osApi.workItems.complete({ id: itemId }),
+		mutationFn: () =>
+			osApi.workItems.complete({
+				id: itemId,
+				...(requiresNote ? { note: note.trim() } : {}),
+			}),
 		onSuccess: (workItem) => {
 			setOpen(false);
 			client.setQueryData<GetWorkItemResult>(
@@ -768,14 +777,28 @@ function WorkItemCompletion({
 				description={
 					approval
 						? "Approval completes this Work and releases dependent items."
-						: OS_COPY.work.completeDescription
+						: requiresNote
+							? "Complete the Work and any linked pending Check. Your note will be recorded in Work history."
+							: OS_COPY.work.completeDescription
 				}
 				confirmLabel={label}
 				pendingLabel={OS_COPY.work.completing}
 				isPending={complete.isPending}
 				error={complete.error}
+				confirmDisabled={requiresNote && !note.trim()}
 				onConfirm={() => complete.mutate()}
-			/>
+			>
+				{requiresNote ? (
+					<Textarea
+						aria-label="Completion note"
+						placeholder="Why are you completing this Work?"
+						value={note}
+						maxLength={4000}
+						disabled={complete.isPending}
+						onChange={(event) => setNote(event.target.value)}
+					/>
+				) : null}
+			</ConfirmDialog>
 		</div>
 	);
 }
@@ -1570,10 +1593,12 @@ export function WorkItemPage({
 				}
 				acceptAction={<WorkItemAcceptance item={item} />}
 				completeAction={
-					canComplete && !hasActiveAttempt ? (
+					canComplete &&
+					(!hasActiveAttempt || workCompletionNeedsCheckNote(item)) ? (
 						<WorkItemCompletion
 							key={item.id}
 							itemId={item.id}
+							requiresNote={workCompletionNeedsCheckNote(item)}
 							approval={
 								item.handedInAt !== null && item.reviewPolicy === "approval"
 							}

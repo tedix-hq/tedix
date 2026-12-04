@@ -276,7 +276,7 @@ Lifecycle:
   settle <id> --outcome succeeded|landed_unverified|waiting_on_user|failed|cancelled|expired [--note <summary>]
               [--review-policy none|check|review|approval]
               [--commit <sha> ...]
-  complete <id>
+  complete <id> [--note "<reason for completing checked Work>"]
   decide-review <id> close|recheck --reason "<reason>" (accountable owner, after an escalated Check failure)
   cancel <id> [--reason <summary>]
   parent <id> <parent|none>

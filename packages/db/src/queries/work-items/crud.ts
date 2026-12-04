@@ -283,6 +283,11 @@ export async function createWorkItem(
 		}
 	}
 	const { createdBy, approvalReviewerId, ...values } = params;
+	// Unspecified review keeps the normal escalation rules; only a human can opt out.
+	const storedMetadata = { ...params.metadata };
+	delete storedMetadata.reviewSkippedByUser;
+	if (createdBy?.type === "user" && params.reviewPolicy === "none")
+		storedMetadata.reviewSkippedByUser = true;
 	const insert = db
 		.insert(storeWorkItems)
 		.values({
@@ -300,7 +305,7 @@ export async function createWorkItem(
 			admissionSpecRevision: crypto.randomUUID(),
 			priority: params.priority ?? "normal",
 			provenance: params.provenance ?? {},
-			metadata: params.metadata ?? {},
+			metadata: storedMetadata,
 		})
 		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
 	const rows = createdBy
@@ -1046,6 +1051,12 @@ export async function acceptWorkItem(
 			metadata: {
 				...prior.metadata,
 				...workAcceptanceLabels(prior, params.acceptanceContract.doneLooksLike),
+				...(params.actor.type === "user" &&
+				params.reviewPolicy !== undefined &&
+				!prior.handedInAt &&
+				!prior.reviewOfWorkItemId
+					? { reviewSkippedByUser: params.reviewPolicy === "none" }
+					: {}),
 				...(dispatch ? { laneDispatchReceiptId: receiptId } : {}),
 			},
 			acceptanceContract: params.acceptanceContract,
@@ -1753,6 +1764,12 @@ export async function updateWorkItemSpecification(
 		.set({
 			metadata: {
 				...(clearNeedsProject ? sortedMetadata : prior.metadata),
+				...(params.actor.type === "user" &&
+				params.reviewPolicy !== undefined &&
+				!prior.handedInAt &&
+				!prior.reviewOfWorkItemId
+					? { reviewSkippedByUser: params.reviewPolicy === "none" }
+					: {}),
 				...planningLabels,
 				...(params.runtimeAppProof
 					? {

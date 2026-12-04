@@ -36,6 +36,7 @@ import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
 import {
 	blockingWorkItem,
 	changePendingWorkReviewPolicy,
+	completeCheckedWork,
 	decideEscalatedWorkReview,
 	isReviewExcludedSession,
 	openHistoricalWorkCheck,
@@ -104,6 +105,7 @@ async function fixture() {
 		projectId: "area",
 		title: "Lease fixture",
 		disposition: "accepted",
+		reviewPolicy: "none",
 		admissionSpecRevision: "original",
 		createdAt: start,
 	});
@@ -1426,54 +1428,36 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
-	it.each(["off", "observe"] as const)(
-		"switches a pending approval to a nonblocking check in %s mode",
-		async (mode) => {
-			const { db } = await fixture();
-			await db.update(organizations).set({ metadata: { workCheckMode: mode } });
-			await db.update(projects).set({ metadata: {} });
-			await db.update(workItems).set({
-				reviewPolicy: "approval",
-				accountableOwnerType: "user",
-				accountableOwnerId: "owner",
-			});
-			const handedIn = await settleWorkItemAttempt(db, {
-				...caller,
-				outcome: "succeeded",
-				settledAt: at,
-			});
-			const changed = await changePendingWorkReviewPolicy(
-				db,
-				handedIn.workItem,
-				"check",
-				{ type: "user", id: "owner" },
-				"2026-10-01T00:02:00.000Z",
-			);
-			expect(changed).toMatchObject({
-				disposition: "completed",
-				reviewWorkItemId: null,
-			});
-			// The original no longer holds its dependents.
-			expect(
-				await db
-					.select({ id: workItems.id })
-					.from(workItems)
-					.where(
-						and(eq(workItems.id, "work"), blockingWorkItem(sql`${workItems}`)),
-					),
-			).toEqual([]);
-			const checks = await db
-				.select({ metadata: workItems.metadata })
-				.from(workItems)
-				.where(eq(workItems.reviewOfWorkItemId, "work"));
-			expect(checks.map(({ metadata }) => metadata?.reviewMode)).toEqual(
-				mode === "observe" ? ["observe"] : [],
-			);
-		},
-	);
-
-	it("settles verified Work with no check even when check was set at acceptance", async () => {
+	it("honors a person's change from approval to Check even when automatic checks are off", async () => {
 		const { db } = await fixture();
+		await db.update(organizations).set({ metadata: { workCheckMode: "off" } });
+		await db.update(workItems).set({
+			reviewPolicy: "approval",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+		});
+		const handedIn = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: at,
+		});
+		const changed = await changePendingWorkReviewPolicy(
+			db,
+			handedIn.workItem,
+			"check",
+			{ type: "user", id: "owner" },
+			"2026-10-01T00:02:00.000Z",
+		);
+		expect(changed).toMatchObject({
+			disposition: "accepted",
+			reviewPolicy: "check",
+			reviewWorkItemId: expect.any(String),
+		});
+	});
+
+	it("honors an explicit Check after self-verification and records a lead's closeout on both items", async () => {
+		const { db } = await fixture();
+		await db.update(organizations).set({ metadata: { workCheckMode: "off" } });
 		await db.update(projects).set({ metadata: {} });
 		await db.update(workItems).set({ reviewPolicy: "check" });
 		await db.insert(workEvidence).values({
@@ -1494,20 +1478,75 @@ describe("Work review on hand-in", () => {
 			settledAt: at,
 		});
 		expect(result.workItem).toMatchObject({
+			disposition: "accepted",
+			reviewPolicy: "check",
+			reviewWorkItemId: expect.any(String),
+			reviewDueAt: new Date(Date.parse(at) + 86_400_000).toISOString(),
+		});
+		const checkId = result.workItem.reviewWorkItemId!;
+		const [check] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, checkId));
+		const closedAt = "2026-10-01T00:02:00.000Z";
+		const note = "I verified the delivered result.";
+		await expect(
+			completeCheckedWork(db, check!, "owner", "  ", closedAt),
+		).rejects.toThrow("Add a note");
+		await expect(
+			completeCheckedWork(db, check!, "owner", note, closedAt),
+		).resolves.toMatchObject({ disposition: "completed" });
+		const [parent] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, "work"));
+		expect(parent).toMatchObject({
+			disposition: "completed",
+			reviewWorkItemId: null,
+			reviewDueAt: null,
+		});
+		const events = await db
+			.select()
+			.from(workEvents)
+			.where(eq(workEvents.eventType, "work.completed"));
+		expect(
+			events
+				.map((event) => [event.workItemId, event.payload.reason, event.actorId])
+				.sort(),
+		).toEqual(
+			[
+				[checkId, note, "owner"],
+				["work", note, "owner"],
+			].sort(),
+		);
+		const comments = await db
+			.select()
+			.from(workItemComments)
+			.where(eq(workItemComments.body, note));
+		expect(
+			comments.map((comment) => [comment.workItemId, comment.authorId]).sort(),
+		).toEqual(
+			[
+				[checkId, "owner"],
+				["work", "owner"],
+			].sort(),
+		);
+	});
+
+	it("respects a person's explicit none policy in an area that normally checks", async () => {
+		const { db } = await fixture();
+		await db.update(workItems).set({ metadata: { reviewSkippedByUser: true } });
+		const settled = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: at,
+		});
+		expect(settled.workItem).toMatchObject({
 			disposition: "completed",
 			reviewPolicy: "none",
 			reviewWorkItemId: null,
 		});
-		const [event] = await db
-			.select({ payload: workEvents.payload })
-			.from(workEvents)
-			.where(eq(workEvents.eventType, "work.completed"));
-		expect(event?.payload).toMatchObject({
-			reviewEvidence: true,
-			verification: { method: "self", evidenceRefs: ["proof"] },
-		});
 	});
-
 	it("sends Work in an always-check area to a check with the area's reason on the item", async () => {
 		const { db } = await fixture();
 		await db.insert(workEvidence).values({
@@ -1823,7 +1862,6 @@ describe("Attempt lease write fences", () => {
 			await db
 				.update(organizations)
 				.set({ metadata: mode === "off" ? { workCheckMode: "off" } : {} });
-			await db.update(workItems).set({ reviewPolicy: "check" });
 			const settledAt = "2026-10-01T00:01:00.000Z";
 			const checkedAt = "2026-10-01T00:02:00.000Z";
 			const result = await settleWorkItemAttempt(db, {

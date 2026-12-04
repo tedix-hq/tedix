@@ -1,6 +1,11 @@
 import { and, desc, eq, lt } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	defaultRunnerChecks,
+	type OrganizationRunnerPolicy,
+	type RunnerChecks,
+} from "@tedix/api-contract/schemas/runner-policy";
+import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { runnerPolicyRevisions as revisions } from "../schema-pg/runner-policy";
 
@@ -40,6 +45,23 @@ export function listRunnerPolicyRevisions(
 		)
 		.orderBy(desc(revisions.revision))
 		.limit(limit);
+}
+
+export async function getRunnerChecks(
+	db: DbQueryClient,
+	orgId: string,
+): Promise<RunnerChecks & { requiredOverride?: boolean }> {
+	// Organization runner policy revisions are stored in the Postgres core.
+	const [current] =
+		coreStore(db) === "postgres"
+			? await listRunnerPolicyRevisions(db, orgId, 1)
+			: [];
+	const checks = current?.policy.checks;
+	return {
+		...defaultRunnerChecks,
+		...checks,
+		requiredOverride: checks?.required,
+	};
 }
 
 export async function appendRunnerPolicyRevision(

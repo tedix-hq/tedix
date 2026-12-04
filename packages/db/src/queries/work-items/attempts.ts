@@ -40,6 +40,7 @@ import {
 	jsonWrite,
 } from "../../core-store/dialect";
 import { getOrganizationWorkCheckMode } from "../organizations";
+import { getRunnerChecks } from "../runner-policy";
 import { workAttemptFailureReason } from "./attempt-failure";
 import {
 	buildAttemptOutcomeInsert,
@@ -1647,9 +1648,11 @@ export async function settleWorkItemAttempt(
 			!currentWork.reviewOfWorkItemId &&
 			currentWork.metadata?.reviewStep !== "check" &&
 			currentWork.disposition === "accepted";
+		const checks = await getRunnerChecks(db, params.orgId);
 		const review = handsIn
 			? await chooseHandInReview(db, {
 					item: currentWork,
+					checks,
 					attempt: prior,
 					outcome: params.outcome,
 					requested: params.reviewPolicy,
@@ -1662,9 +1665,13 @@ export async function settleWorkItemAttempt(
 				review?.policy ?? params.reviewPolicy ?? currentWork.reviewPolicy,
 		};
 		const policy = workReviewPolicy(handInItem);
-		// A landed but unverified result still needs its verifier.
 		const checkMode =
-			handsIn && policy === "check" && params.outcome === "succeeded"
+			handsIn &&
+			policy === "check" &&
+			params.outcome === "succeeded" &&
+			currentWork.reviewPolicy === "none" &&
+			params.reviewPolicy !== "check" &&
+			checks.requiredOverride === undefined
 				? await getOrganizationWorkCheckMode(db, params.orgId)
 				: "enforce";
 		const ownerCompletionAuthorized = completion?.actor.type === "user";
@@ -1681,6 +1688,7 @@ export async function settleWorkItemAttempt(
 			summary,
 			review,
 			checkMode,
+			checks,
 			ownerCompletionAuthorized,
 			laneResult: settlementMetadata.laneResult,
 			winner: sql`EXISTS (

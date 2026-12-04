@@ -16,16 +16,31 @@ import {
 	type SQL,
 } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import {
+	defaultRunnerChecks,
+	type RunnerChecks,
+} from "@tedix/api-contract/schemas/runner-policy";
+import { getRunnerChecks } from "../runner-policy";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
+import {
+	containsCardSecret,
+	CARD_SECRET_MESSAGE,
+} from "@tedix/api-contract/utils/card-secrets";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
+	workCompletionNeedsCheckNote,
 } from "@tedix/api-contract/schemas/work-items";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { coreTable } from "../../core-store/client";
-import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/dialect";
+import {
+	coreStore,
+	jsonParameter,
+	jsonRead,
+	jsonWrite,
+} from "../../core-store/dialect";
 import { carryWorkRunBlock, getWorkRunBlockWait } from "./run-block";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -45,7 +60,6 @@ import {
 	WorkFactoryError,
 	getScopedWorkItem,
 } from "./factory-state";
-import { getOrganizationWorkCheckMode } from "../organizations";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { HandInReview } from "./review-level";
 
@@ -128,8 +142,8 @@ export function assertWorkReviewPolicyChange(
 		);
 }
 
-const reviewDue = (at: string) =>
-	new Date(Date.parse(at) + 86_400_000).toISOString();
+const reviewDue = (at: string, checks: RunnerChecks) =>
+	new Date(Date.parse(at) + checks.deadlineHours * 3_600_000).toISOString();
 
 type ReviewStep = "check" | "fix";
 
@@ -151,8 +165,10 @@ export type ReviewVerdict = {
 	coversVersion?: string;
 };
 
-/** Failed checks before the maker is asked to rethink instead of fixing again. */
-export const CHECK_ROUND_CAP = 3;
+function reviewRoundCap(item: WorkItem) {
+	const cap = item.metadata?.reviewMaxRounds;
+	return typeof cap === "number" ? cap : defaultRunnerChecks.maxRounds;
+}
 
 /** A finding posted on the original Work. Its id is how later checks refer to it. */
 type ReviewFinding = {
@@ -471,12 +487,24 @@ function reviewEvent(
 		at: string;
 		after: SQL;
 		payload: Record<string, JsonValue>;
-		changesItem?: false;
+		changesItem?: false | "matched";
 	},
 ) {
 	const items = coreTable(db, d1WorkItems);
 	const events = coreTable(db, d1WorkEvents);
 	const { item, attempt, event, at, after, payload } = params;
+	const payloadJson = jsonParameter(db, {
+		...payload,
+		projectId: item.projectId,
+		sourceAttemptId: attempt?.id ?? null,
+		workItemVersion: item.version + (params.changesItem === false ? 0 : 1),
+	});
+	const eventPayload =
+		params.changesItem !== "matched"
+			? payloadJson
+			: coreStore(db) === "postgres"
+				? sql`(${payloadJson} || jsonb_build_object('workItemVersion', ${items.version}))`
+				: sql`json_set(${payloadJson}, '$.workItemVersion', ${items.version})`;
 	const executor = attempt?.executorType;
 	const actorType =
 		executor === "human" || !executor
@@ -512,20 +540,16 @@ function reviewEvent(
 					>`${attempt?.executorSessionId ?? null}`.as("actor_session_id"),
 					eventType: sql<string>`${event}`.as("event_type"),
 					occurredAt: sql<string>`${at}`.as("occurred_at"),
-					payload: sql<Record<string, JsonValue>>`${jsonParameter(db, {
-						...payload,
-						projectId: item.projectId,
-						sourceAttemptId: attempt?.id ?? null,
-						workItemVersion:
-							item.version + (params.changesItem === false ? 0 : 1),
-					})}`.as("payload"),
+					payload: sql<Record<string, JsonValue>>`${eventPayload}`.as(
+						"payload",
+					),
 				})
 				.from(items)
 				.where(
 					and(
 						eq(items.orgId, item.orgId),
 						eq(items.id, item.id),
-						params.changesItem === false
+						params.changesItem !== undefined
 							? undefined
 							: eq(items.version, item.version + 1),
 						after,
@@ -553,6 +577,7 @@ const CHECK_FINDING_RULES = `How to report:
 function checkBrief(
 	parent: WorkItem,
 	params: {
+		waitForDeploy: boolean;
 		version?: string;
 		priorVersion?: string;
 		posted?: readonly ReviewFinding[];
@@ -562,7 +587,9 @@ function checkBrief(
 	const round = parent.reviewRound + 1;
 	const lines = [
 		`Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence or access is missing, or recheckAt when only time is missing).`,
-		`Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":null}. This check then waits, with no runs, until Ship reports a deploy that contains that commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`,
+		params.waitForDeploy
+			? `Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":null}. This check then waits, with no runs, until Ship reports a deploy that contains that commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`
+			: "If deployment is the only missing evidence, return cannot_judge and explain what is missing. This organization does not automatically wait for Ship.",
 	];
 	if (params.version)
 		lines.push(
@@ -593,6 +620,7 @@ function createReviewStep(
 	parent: WorkItem,
 	params: {
 		id: string;
+		checks: RunnerChecks;
 		step: ReviewStep;
 		at: string;
 		after: SQL;
@@ -626,6 +654,7 @@ function createReviewStep(
 			"A review step cannot have its own review",
 		);
 	const items = coreTable(db, d1WorkItems);
+	const { checks } = params;
 	const check = params.step === "check";
 	const verb = check
 		? parent.reviewPolicy === "review"
@@ -635,9 +664,9 @@ function createReviewStep(
 			? "Rethink"
 			: "Fix";
 	const description = check
-		? checkBrief(parent, params)
+		? checkBrief(parent, { ...params, waitForDeploy: checks.waitForDeploy })
 		: params.rethink
-			? `Rethink the approach for Work ${parent.id}. ${CHECK_ROUND_CAP} independent checks failed, so another patch of the same approach is unlikely to pass. Re-read the accepted outcome, work out why the earlier fixes did not hold, and choose an approach that settles each finding below as a class, not one instance at a time. Then deliver it; it is checked once more.\n\n${params.failure ?? "See the findings posted on the original Work."}`
+			? `Rethink the approach for Work ${parent.id}. ${reviewRoundCap(parent)} independent checks failed, so another patch of the same approach is unlikely to pass. Re-read the accepted outcome, work out why the earlier fixes did not hold, and choose an approach that settles each finding below as a class, not one instance at a time. Then deliver it; it is checked once more.\n\n${params.failure ?? "See the findings posted on the original Work."}`
 			: `Correct the discrepancy reported for Work ${parent.id}.\n\n${params.failure ?? "See the original Work and its check Attempt."}`;
 	const doneLooksLike = check
 		? "Independent evidence confirms that the original Work meets its accepted outcome, and the evidence is recorded."
@@ -744,7 +773,7 @@ function createReviewStep(
 					reviewOfWorkItemId: params.detachedFromCheck
 						? sql<null>`NULL`.as("review_of_work_item_id")
 						: items.id,
-					deadline: sql<string>`${reviewDue(params.at)}`.as("deadline"),
+					deadline: sql<string>`${reviewDue(params.at, checks)}`.as("deadline"),
 					metadata: sql<Record<string, JsonValue>>`${jsonParameter(db, {
 						...labels,
 						reviewStep: params.step,
@@ -755,7 +784,9 @@ function createReviewStep(
 						reviewExcludedSessionId: params.excludedSession?.sessionId ?? null,
 						reviewExcludedSessionKey:
 							params.excludedSession?.sessionKey ?? null,
-						reviewExcludedLane: params.excludedLane ?? null,
+						reviewExcludedLane: checks.differentModel
+							? (params.excludedLane ?? null)
+							: null,
 						...(check && params.version
 							? { reviewVersion: params.version }
 							: {}),
@@ -808,6 +839,136 @@ async function latestReviewDelivery(db: DbQueryClient, parent: WorkItem) {
 	return delivery;
 }
 
+/** Complete a pending Check and its linked delivery as a human decision. */
+export async function completeCheckedWork(
+	db: DbQueryClient,
+	item: WorkItem,
+	actorId: string,
+	note: string,
+	at: string,
+): Promise<WorkItem> {
+	note = note.trim();
+	if (!note)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Add a note to complete checked Work",
+		);
+	if (containsCardSecret(note)) throw new Error(CARD_SECRET_MESSAGE);
+	if (item.disposition === "completed" && item.metadata?.reviewCompletionId)
+		return item;
+	if (item.disposition !== "accepted" || !workCompletionNeedsCheckNote(item))
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Work is not waiting for an independent Check",
+		);
+
+	const check = item.metadata?.reviewStep === "check";
+	const originalId = check
+		? (item.reviewOfWorkItemId ?? item.parentWorkItemId)
+		: null;
+	const original = originalId
+		? await getScopedWorkItem(db, item.orgId, originalId)
+		: undefined;
+	const primary =
+		original?.disposition === "accepted" &&
+		original.reviewWorkItemId === item.id &&
+		workCompletionNeedsCheckNote(original)
+			? original
+			: item;
+	const relatedId = primary.id !== item.id ? item.id : primary.reviewWorkItemId;
+	const related = relatedId
+		? await getScopedWorkItem(db, item.orgId, relatedId)
+		: undefined;
+	const step =
+		related?.disposition === "accepted" &&
+		related.reviewOfWorkItemId === primary.id
+			? related
+			: undefined;
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	const completionId = crypto.randomUUID();
+	const after = sql`${jsonRead(db, items.metadata, ["reviewCompletionId"])} = ${completionId}`;
+	const inOrg = (target: WorkItem) =>
+		and(eq(items.orgId, item.orgId), eq(items.id, target.id));
+	const cancelsFix = (target: WorkItem) =>
+		target.metadata?.reviewStep === "fix";
+	const update = (target: WorkItem, fence: SQL | undefined) =>
+		db
+			.update(items)
+			.set({
+				...(cancelsFix(target)
+					? { disposition: "cancelled" as const, cancelledAt: at }
+					: { disposition: "completed" as const, completedAt: at }),
+				dispatchState: "held",
+				reviewDueAt: null,
+				reviewWorkItemId: null,
+				metadata: jsonWrite(
+					db,
+					items.metadata,
+					["reviewCompletionId"],
+					completionId,
+				),
+				updatedAt: at,
+				version: sql`${items.version} + 1`,
+			})
+			.where(and(inOrg(target), eq(items.disposition, "accepted"), fence))
+			.returning({ id: items.id });
+	const record = (target: WorkItem) =>
+		[
+			reviewEvent(db, {
+				item: target,
+				actorId,
+				at,
+				after,
+				changesItem: "matched",
+				event: cancelsFix(target) ? "work.cancelled" : "work.completed",
+				payload: {
+					reason: note,
+					completion: "review_override",
+					requestedWorkItemId: item.id,
+					...settlementVerification(undefined),
+				},
+			}),
+			db.insert(comments).select(
+				db
+					.select({
+						id: sql<string>`${crypto.randomUUID()}`.as("id"),
+						orgId: items.orgId,
+						workItemId: items.id,
+						authorType: sql<"user">`'user'`.as("author_type"),
+						authorId: sql<string>`${actorId}`.as("author_id"),
+						body: sql<string>`${note}`.as("body"),
+						createdAt: sql<string>`${at}`.as("created_at"),
+					})
+					.from(items)
+					.where(and(inOrg(target), after)),
+			),
+		] as const;
+	const [completed] = await db.batch([
+		update(primary, eq(items.version, primary.version)),
+		...record(primary),
+		...(step
+			? [
+					update(
+						step,
+						sql`EXISTS (
+						SELECT 1 FROM ${items} WHERE ${inOrg(primary)} AND ${after}
+					)`,
+					),
+					...record(step),
+				]
+			: []),
+	]);
+	if (!completed.length)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Work changed while completion was evaluated",
+		);
+	announceCommittedWorkItemChange(item.orgId, primary.id);
+	if (step) announceCommittedWorkItemChange(item.orgId, step.id);
+	return getScopedWorkItem(db, item.orgId, item.id);
+}
+
 function awaitsEscalatedReviewDecision(item: WorkItem) {
 	const policy = workReviewPolicy(item);
 	return (
@@ -816,7 +977,7 @@ function awaitsEscalatedReviewDecision(item: WorkItem) {
 		!item.reviewOfWorkItemId &&
 		!item.metadata?.reviewStep &&
 		(policy === "check" || policy === "review") &&
-		item.reviewRound > CHECK_ROUND_CAP &&
+		item.reviewRound > reviewRoundCap(item) &&
 		(!item.reviewWorkItemId ||
 			item.reviewWorkItemId !== item.metadata?.reviewExtraCheckId)
 	);
@@ -843,6 +1004,7 @@ export async function decideEscalatedWorkReview(
 			"Work is not waiting for an escalated review decision",
 		);
 
+	const checks = await getRunnerChecks(db, item.orgId);
 	const pending = item.reviewWorkItemId
 		? await getScopedWorkItem(db, item.orgId, item.reviewWorkItemId)
 		: undefined;
@@ -895,7 +1057,7 @@ export async function decideEscalatedWorkReview(
 				disposition: recheck ? "accepted" : "completed",
 				completedAt: recheck ? null : at,
 				reviewWorkItemId: checkId,
-				reviewDueAt: recheck ? reviewDue(at) : null,
+				reviewDueAt: recheck ? reviewDue(at, checks) : null,
 				metadata: {
 					...item.metadata,
 					reviewWaiter: null,
@@ -941,6 +1103,7 @@ export async function decideEscalatedWorkReview(
 		...(checkId && delivery
 			? [
 					createReviewStep(db, item, {
+						checks,
 						id: checkId,
 						step: "check",
 						at,
@@ -1011,6 +1174,7 @@ export async function openHistoricalWorkCheck(
 	actorId: string,
 	at: string,
 ) {
+	const checks = await getRunnerChecks(db, source.orgId);
 	const items = coreTable(db, d1WorkItems);
 	if (source.disposition !== "completed" && source.disposition !== "cancelled")
 		throw new WorkFactoryError(
@@ -1042,6 +1206,7 @@ export async function openHistoricalWorkCheck(
 	const id = crypto.randomUUID();
 	const [opened] = await db.batch([
 		createReviewStep(db, parent, {
+			checks,
 			id,
 			step: "check",
 			at,
@@ -1170,19 +1335,20 @@ function cannotJudgeStatements(
 		at: string;
 		winner: SQL;
 		verdict: ReviewVerdict;
+		checks: RunnerChecks;
 	},
 ): BatchItem<"sqlite">[] {
-	const { check, parent, attempt, at, winner, verdict } = params;
+	const { check, parent, attempt, at, winner, verdict, checks } = params;
 	const items = coreTable(db, d1WorkItems);
 	const comments = coreTable(db, d1WorkItemComments);
-	if (verdict.deploy) {
+	if (verdict.deploy && checks.waitForDeploy) {
 		// Only a deploy is missing. The check is parked on the deploy event
 		// (the same run blocker the dispatcher honors) and runs again once
 		// Ship reports a deploy containing the commit. Nothing is failed and
 		// no Fix is opened: a fix cannot deploy.
 		const { commitSha, surface } = verdict.deploy;
 		const detail = `Waiting for Ship to report ${commitSha} live${surface ? ` on ${surface}` : ""}`;
-		const dueAt = reviewDue(at);
+		const dueAt = reviewDue(at, checks);
 		const note = `The independent check found the result landed but not live. It waits for Ship to deploy ${commitSha} and runs again then; no Fix is opened.${verdict.missing ? ` ${verdict.missing}` : ""}`;
 		return [
 			db
@@ -1308,7 +1474,7 @@ function cannotJudgeStatements(
 			db
 				.update(items)
 				.set({
-					reviewDueAt: reviewDue(recheckAt),
+					reviewDueAt: reviewDue(recheckAt, checks),
 					updatedAt: at,
 					version: sql`${items.version} + 1`,
 				})
@@ -1362,8 +1528,12 @@ function cannotJudgeStatements(
 		!capabilityKeys(check.requiredCapabilities).has(
 			capabilityMatchKey(capability),
 		);
-	const missing = verdict.missing ?? "the evidence or access needed";
-	const dueAt = reviewDue(at);
+	const missing =
+		verdict.missing ??
+		(verdict.deploy
+			? `deployment evidence for ${verdict.deploy.commitSha}`
+			: "the evidence or access needed");
+	const dueAt = reviewDue(at, checks);
 	const waiter = offerAgain
 		? undefined
 		: {
@@ -1519,10 +1689,14 @@ export async function buildHandInStatements(
 		/** The level chosen from the result, with its one-line reason. */
 		review?: HandInReview;
 		checkMode: "off" | "observe" | "enforce";
+		checks: RunnerChecks;
 		ownerCompletionAuthorized?: boolean;
 	},
 ) {
-	const { item, attempt, outcome, at, winner, checkMode } = params;
+	const { item, attempt, outcome, at, checkMode, checks } = params;
+	if (item.disposition !== "accepted" && item.metadata?.reviewCompletionId)
+		return [];
+	const winner = params.winner;
 	const items = coreTable(db, d1WorkItems);
 	const succeeded = outcome === "succeeded" || outcome === "landed_unverified";
 	const check = item.metadata?.reviewStep === "check";
@@ -1624,14 +1798,21 @@ export async function buildHandInStatements(
 					handedInAt: ownerCloseout ? null : at,
 					handedInAttemptId: ownerCloseout ? null : attempt.id,
 					reviewWorkItemId: completes ? null : stepId,
-					reviewDueAt: completes || ownerCloseout ? null : reviewDue(at),
+					reviewDueAt:
+						completes || ownerCloseout ? null : reviewDue(at, checks),
 					reviewerType: reviewerId ? "user" : null,
 					reviewerId,
 					disposition: completes ? "completed" : "accepted",
 					completedAt: completes ? at : null,
 					dispatchState: "held",
-					...(verdict
-						? { metadata: { ...item.metadata, reviewVerdict: verdict } }
+					...(verdict || needsCheck
+						? {
+								metadata: {
+									...item.metadata,
+									...(verdict ? { reviewVerdict: verdict } : {}),
+									...(needsCheck ? { reviewMaxRounds: checks.maxRounds } : {}),
+								},
+							}
 						: {}),
 					version: sql`${items.version} + 1`,
 					updatedAt: at,
@@ -1689,6 +1870,7 @@ export async function buildHandInStatements(
 		if (stepId)
 			statements.push(
 				createReviewStep(db, item, {
+					checks,
 					id: stepId,
 					step: "check",
 					at,
@@ -1759,11 +1941,13 @@ export async function buildHandInStatements(
 	if (check && reviewFailed)
 		statements.push(
 			createReviewStep(db, parent, {
+				checks,
 				id: crypto.randomUUID(),
 				step: "fix",
 				at,
 				detachedFromCheck: item.id,
 				after: sql`${winner}
+				AND (${items.disposition} = 'accepted' OR ${jsonRead(db, items.metadata, ["reviewCompletionId"])} IS NULL)
 				AND (${items.disposition} <> 'accepted' OR ${items.reviewWorkItemId} IS NULL OR ${items.reviewWorkItemId} <> ${item.id})`,
 				failure:
 					[
@@ -1786,6 +1970,7 @@ export async function buildHandInStatements(
 				at,
 				winner,
 				verdict,
+				checks,
 			}),
 		];
 
@@ -1796,8 +1981,9 @@ export async function buildHandInStatements(
 	const round = parent.reviewRound + (check && reviewFailed ? 1 : 0);
 	// The last allowed failed check asks the maker to rethink instead of
 	// patching again; a failed check after that rethink waits on the owner.
-	const rethink = check && reviewFailed && round === CHECK_ROUND_CAP;
-	const escalated = round > CHECK_ROUND_CAP;
+	const maxRounds = reviewRoundCap(parent);
+	const rethink = check && reviewFailed && round === maxRounds;
+	const escalated = round > maxRounds;
 	const stepId = finished || (!check && escalated) ? null : crypto.randomUUID();
 	const followUp = check ? "fix" : "check";
 	const comments = coreTable(db, d1WorkItemComments);
@@ -1835,7 +2021,7 @@ export async function buildHandInStatements(
 				? `Pre-existing, filed as their own Work and not blocking this one:\n${listed(preExisting)}`
 				: "",
 			rethink
-				? `That is ${CHECK_ROUND_CAP} failed checks. Instead of another fix round, the maker is asked to rethink the approach in Work ${stepId}.`
+				? `That is ${maxRounds} failed checks. Instead of another fix round, the maker is asked to rethink the approach in Work ${stepId}.`
 				: "",
 		]
 			.filter(Boolean)
@@ -2020,7 +2206,7 @@ export async function buildHandInStatements(
 			.set({
 				reviewRound: round,
 				reviewWorkItemId: stepId,
-				reviewDueAt: finished ? null : reviewDue(at),
+				reviewDueAt: finished ? null : reviewDue(at, checks),
 				disposition: finished && !ownerCloseout ? "completed" : "accepted",
 				completedAt: finished && !ownerCloseout ? at : null,
 				...(ownerCloseout ? { handedInAt: null, handedInAttemptId: null } : {}),
@@ -2029,6 +2215,7 @@ export async function buildHandInStatements(
 							metadata: {
 								...parent.metadata,
 								reviewFindings: findings,
+								reviewMaxRounds: maxRounds,
 								reviewLastVerdict: lastVerdict,
 								// A verdict ends any earlier wait (a deploy, missing access).
 								reviewWaiter: null,
@@ -2101,6 +2288,7 @@ export async function buildHandInStatements(
 	if (stepId)
 		statements.push(
 			createReviewStep(db, parent, {
+				checks,
 				id: stepId,
 				step: followUp,
 				at,
@@ -2111,7 +2299,7 @@ export async function buildHandInStatements(
 						? (item.executorId ?? undefined)
 						: undefined,
 				failure: rethink
-					? `Findings from the ${CHECK_ROUND_CAP} checks (open now: ${blocking.map((f) => f.id).join(", ") || "none named"}):\n${listed(findings.filter((f) => !f.preExisting))}${verdict?.evidence ? `\n\nEvidence from the last check: ${verdict.evidence}` : ""}`
+					? `Findings from the ${maxRounds} checks (open now: ${blocking.map((f) => f.id).join(", ") || "none named"}):\n${listed(findings.filter((f) => !f.preExisting))}${verdict?.evidence ? `\n\nEvidence from the last check: ${verdict.evidence}` : ""}`
 					: blocking.length
 						? `The independent check found these unmet parts of the accepted outcome:\n${listed(blocking)}${verdict?.evidence ? `\n\nEvidence: ${verdict.evidence}` : ""}`
 						: (verdict?.evidence ?? params.summary),
@@ -2150,19 +2338,14 @@ export async function changePendingWorkReviewPolicy(
 			"Destructive Work requires approval",
 		);
 
+	const checks = await getRunnerChecks(db, item.orgId);
 	const items = coreTable(db, d1WorkItems);
 	const attempts = coreTable(db, d1WorkAttempts);
 	const switchToCheck =
 		item.reviewPolicy === "approval" &&
 		(policy === "check" || policy === "review");
-	// A new check follows the organization's rollout mode, as at hand-in.
-	const checkMode =
-		switchToCheck && policy === "check"
-			? await getOrganizationWorkCheckMode(db, item.orgId)
-			: "enforce";
-	const completes = policy === "none" || checkMode !== "enforce";
-	const replacementId =
-		switchToCheck && checkMode !== "off" ? crypto.randomUUID() : null;
+	const completes = policy === "none";
+	const replacementId = switchToCheck ? crypto.randomUUID() : null;
 	const verification =
 		policy === "none" || !item.handedInAttemptId
 			? settlementVerification(undefined)
@@ -2216,7 +2399,10 @@ export async function changePendingWorkReviewPolicy(
 			reviewerType: reviewerId ? "user" : null,
 			reviewerId,
 			reviewWorkItemId,
-			reviewDueAt: completes ? null : reviewDue(at),
+			...(switchToCheck
+				? { metadata: { ...item.metadata, reviewMaxRounds: checks.maxRounds } }
+				: {}),
+			reviewDueAt: completes ? null : reviewDue(at, checks),
 			disposition: completes ? "completed" : "accepted",
 			completedAt: completes ? at : null,
 			updatedAt: at,
@@ -2245,7 +2431,6 @@ export async function changePendingWorkReviewPolicy(
 			payload: {
 				priorReviewPolicy: item.reviewPolicy,
 				reviewPolicy: policy,
-				...(switchToCheck && policy === "check" ? { checkMode } : {}),
 				...(completes ? verification : {}),
 				...(completes && replacementId
 					? { reviewWorkItemId: replacementId }
@@ -2259,9 +2444,9 @@ export async function changePendingWorkReviewPolicy(
 						{ ...item, reviewPolicy: policy },
 						{
 							id: replacementId,
+							checks,
 							step: "check",
 							at,
-							observe: checkMode === "observe",
 							after: changed,
 							excludedSession: delivery,
 							excludedLane:
@@ -2335,6 +2520,7 @@ export async function recordOverdueWorkReviews(
 	orgId: string,
 	at: string,
 ) {
+	const checks = await getRunnerChecks(db, orgId);
 	const items = coreTable(db, d1WorkItems);
 	const comments = coreTable(db, d1WorkItemComments);
 	const overdue = await db
@@ -2346,7 +2532,7 @@ export async function recordOverdueWorkReviews(
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
 				// An escalated fix is held for an explicit owner decision.
-				sql`(${items.reviewRound} <= ${CHECK_ROUND_CAP}
+				sql`(${items.reviewRound} <= coalesce(${jsonRead(db, items.metadata, ["reviewMaxRounds"], "number")}, ${defaultRunnerChecks.maxRounds})
 					OR ${items.reviewPolicy} = 'approval'
 					OR ${items.reviewWorkItemId} = ${jsonRead(db, items.metadata, ["reviewExtraCheckId"])})`,
 				sql`(
@@ -2460,7 +2646,7 @@ export async function recordOverdueWorkReviews(
 					.update(items)
 					.set({
 						reviewWorkItemId: id,
-						...(item.reviewRound > CHECK_ROUND_CAP
+						...(item.reviewRound > reviewRoundCap(item)
 							? {
 									metadata: jsonWrite(
 										db,
@@ -2470,7 +2656,7 @@ export async function recordOverdueWorkReviews(
 									),
 								}
 							: {}),
-						reviewDueAt: reviewDue(at),
+						reviewDueAt: reviewDue(at, checks),
 						updatedAt: at,
 						version: sql`${items.version} + 1`,
 					})
@@ -2486,6 +2672,7 @@ export async function recordOverdueWorkReviews(
 					)
 					.returning({ id: items.id }),
 				createReviewStep(db, item, {
+					checks,
 					id,
 					step: "check",
 					at,
@@ -2578,7 +2765,7 @@ export async function recordOverdueWorkReviews(
 					db
 						.update(items)
 						.set({
-							reviewDueAt: reviewDue(at),
+							reviewDueAt: reviewDue(at, checks),
 							updatedAt: at,
 							version: sql`${items.version} + 1`,
 						})
@@ -2600,7 +2787,7 @@ export async function recordOverdueWorkReviews(
 				await db
 					.update(items)
 					.set({
-						reviewDueAt: reviewDue(at),
+						reviewDueAt: reviewDue(at, checks),
 						updatedAt: at,
 						version: sql`${items.version} + 1`,
 					})

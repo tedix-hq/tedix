@@ -3062,8 +3062,33 @@ export const ListWorkItemAttemptsInputSchema = z.union([
 	}),
 	NativeStewardCloseoutInputSchema,
 ]);
+/** Human closeout of an independent Check or Work waiting for one. */
+export function workCompletionNeedsCheckNote(
+	item: Pick<
+		WorkItem,
+		| "metadata"
+		| "handedInAt"
+		| "reviewPolicy"
+		| "reviewOfWorkItemId"
+		| "riskLevel"
+	>,
+): boolean {
+	return (
+		item.metadata?.reviewStep === "check" ||
+		(!item.reviewOfWorkItemId &&
+			item.riskLevel !== "critical" &&
+			item.metadata?.destructive !== true &&
+			!!item.handedInAt &&
+			(item.reviewPolicy === "check" || item.reviewPolicy === "review"))
+	);
+}
+
 export const CompleteWorkItemInputSchema = z.union([
-	z.object({ id: z.uuid(), nativeStewardCloseout: z.never().optional() }),
+	z.object({
+		id: z.uuid(),
+		nativeStewardCloseout: z.never().optional(),
+		note: z.string().trim().min(1).max(4000).optional(),
+	}),
 	NativeStewardCloseoutInputSchema,
 ]);
 

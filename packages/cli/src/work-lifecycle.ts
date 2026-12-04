@@ -678,7 +678,10 @@ export async function workComplete(
 	if (!id) throw new Error("work complete requires a work item id");
 	mutationCallable(ctx.work.as?.trim(), "work.complete_work_item");
 	id = await resolveWorkItemId(ctx, id);
-	const call = await boardCall(ctx, "work.complete_work_item", { id });
+	const call = await boardCall(ctx, "work.complete_work_item", {
+		id,
+		...(ctx.work.note !== undefined ? { note: ctx.work.note } : {}),
+	});
 	if (call.error)
 		return fail(
 			ctx,

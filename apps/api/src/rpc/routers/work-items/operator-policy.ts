@@ -1,3 +1,4 @@
+import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-items";
 import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
 import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attention";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
@@ -63,8 +64,15 @@ export async function canShowWorkItemCompletion(
 		context.externalAgentClientRecordId
 	)
 		return false;
-	if (item.reviewOfWorkItemId) return false;
 	try {
+		if (workCompletionNeedsCheckNote(item)) {
+			const membership = await verifiedActiveUserMembership(
+				context,
+				item.orgId,
+			);
+			return membership.role === "owner" || membership.role === "admin";
+		}
+		if (item.reviewOfWorkItemId) return false;
 		if (item.handedInAt) {
 			if (item.reviewPolicy !== "approval") return false;
 			const membership = await verifiedActiveUserMembership(

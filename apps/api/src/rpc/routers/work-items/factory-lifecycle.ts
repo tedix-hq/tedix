@@ -71,6 +71,7 @@ import {
 	type WorkAdmissionRejectionCode,
 } from "@tedix/db/queries/work-items/admissions";
 import {
+	completeCheckedWork,
 	changePendingWorkReviewPolicy,
 	decideEscalatedWorkReview,
 	openHistoricalWorkCheck,
@@ -1937,6 +1938,33 @@ async function recordWorkCompletedLearning(
 
 export const completeProcedure = factoryOs.complete.handler(
 	async ({ input, context }) => {
+		if ("note" in input && input.note !== undefined) {
+			const item = await assertWorkItemAccess(context, input.id);
+			const actor = await verifiedActiveWorkActor(context, item.orgId);
+			if (actor.type !== "user")
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only an organization owner or admin can complete checked Work with a note",
+				);
+			const actorId = await requireOwnerAdminWorkItemAuthor(
+				context,
+				item.orgId,
+				"Completion of checked Work",
+			);
+			try {
+				const completed = await completeCheckedWork(
+					context.db,
+					item,
+					actorId,
+					input.note,
+					new Date().toISOString(),
+				);
+				await recordWorkCompletedLearning(context, completed);
+				return completed;
+			} catch (error) {
+				rethrowWorkItemWriteError(error);
+			}
+		}
 		const request =
 			input.nativeStewardCloseout !== undefined
 				? normalizeNativeStewardCloseoutInput({

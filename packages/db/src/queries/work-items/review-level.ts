@@ -1,5 +1,6 @@
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attention";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { coreTable } from "../../core-store/client";
@@ -13,9 +14,6 @@ import {
 	workAttempts as d1WorkAttempts,
 	workEvidence as d1WorkEvidence,
 } from "../../schema/work-items";
-
-/** Hand-ins in a row without passing self-verification before a check is pulled in. */
-export const SELF_VERIFICATION_ROUNDS = 3;
 
 export type HandInReview = {
 	policy: WorkItemReviewPolicy;
@@ -39,6 +37,7 @@ export async function chooseHandInReview(
 		item: WorkItem;
 		attempt: WorkAttempt;
 		outcome: WorkAttemptOutcome;
+		checks: RunnerChecks;
 		/** The maker's own second judgement: a level raised at settle. */
 		requested?: WorkItemReviewPolicy;
 		laneResult?: JsonValue;
@@ -98,6 +97,7 @@ export async function chooseHandInReview(
 	const lane = params.laneResult;
 	return decideHandInReview({
 		item,
+		checks: params.checks,
 		requested: params.requested,
 		landedUnverified: params.outcome === "landed_unverified",
 		unverified:
@@ -115,6 +115,7 @@ export async function chooseHandInReview(
 
 function decideHandInReview(input: {
 	item: Pick<WorkItem, "riskLevel" | "reviewPolicy" | "metadata">;
+	checks: RunnerChecks;
 	requested?: WorkItemReviewPolicy;
 	/** The maker landed the result but could not confirm it works. */
 	landedUnverified?: boolean;
@@ -141,18 +142,36 @@ function decideHandInReview(input: {
 		return result("approval", "A person asked to approve this Work.");
 	if (input.requested === "approval")
 		return result("approval", "The maker asked for a person's approval.");
+	if (item.reviewPolicy === "check" || item.reviewPolicy === "review")
+		return result(
+			item.reviewPolicy,
+			"This Work asks for an independent check.",
+		);
+	if (input.requested === "check" || input.requested === "review")
+		return result(input.requested, "The maker asked for an independent check.");
+	if (
+		item.reviewPolicy === "none" &&
+		item.metadata?.reviewSkippedByUser === true
+	)
+		return result(
+			"none",
+			"A person set this Work to complete without an independent check.",
+		);
+	if (!input.checks.required)
+		return result(
+			"none",
+			"Organization policy does not require automatic checks.",
+		);
 	if (area)
 		return result(
 			"check",
 			`${area.name} always gets an independent check${area.reason ? `: ${area.reason}` : "."}`,
 		);
-	if (unverifiedRounds >= SELF_VERIFICATION_ROUNDS)
+	if (unverifiedRounds >= input.checks.maxRounds)
 		return result(
 			"check",
 			`Handed in ${unverifiedRounds} times without passing its own verification.`,
 		);
-	if (input.requested === "check" || input.requested === "review")
-		return result("check", "The maker asked for an independent check.");
 	if (input.landedUnverified) {
 		const what =
 			typeof input.unverified === "string"

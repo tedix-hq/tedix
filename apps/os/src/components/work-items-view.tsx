@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import type { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import {
 	FAILED_LIVE_VERIFICATION_REASON,
@@ -171,7 +172,12 @@ function nextWorkAction(
 					? "Handed in · Awaiting approval"
 					: "Handed in · Awaiting review",
 			who:
-				(item.reviewRound ?? 0) > 3
+				(item.reviewRound ?? 0) >
+					(typeof item.metadata?.reviewMaxRounds === "number"
+						? item.metadata.reviewMaxRounds
+						: defaultRunnerChecks.maxRounds) &&
+				(!item.reviewWorkItemId ||
+					item.reviewWorkItemId !== item.metadata?.reviewExtraCheckId)
 					? owner
 					: item.reviewWorkItemId
 						? item.reviewExecutorId

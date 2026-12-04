@@ -183,6 +183,36 @@ describe("project member Work operators", () => {
 		sqlite.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(canComplete()).resolves.toBe(false);
 	});
+	it("reserves checked Work closeout with a note for a directly signed-in owner or admin", async () => {
+		const { context, sqlite, setGrant } = await fixture();
+		sqlite.exec(
+			"UPDATE work_items SET disposition='accepted', review_policy='check', handed_in_at='2026-10-19'",
+		);
+		setGrant();
+		const complete = (input: { id: string; note?: string }, caller = context) =>
+			completeProcedure["~orpc"].handler!({
+				context: caller,
+				input,
+				path: [],
+				procedure: completeProcedure,
+				signal: undefined,
+				lastEventId: undefined,
+			});
+		await expect(
+			complete({ id, note: "I verified the result." }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		sqlite.exec("UPDATE organization_members SET role='admin'");
+		await expect(complete({ id })).rejects.toThrow("assigned reviewer");
+		await expect(
+			complete(
+				{ id, note: "I verified the result." },
+				{ ...context, authType: "apikey" },
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			complete({ id, note: "I verified the result." }),
+		).resolves.toMatchObject({ disposition: "completed" });
+	});
 	it("does not delegate specification governance, factory mutation or grant management", async () => {
 		const { context, item, setGrant } = await fixture();
 		setGrant();
