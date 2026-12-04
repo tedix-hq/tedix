@@ -1679,13 +1679,13 @@ export async function settleWorkItemAttempt(
 			completion &&
 			(ownerCompletionAuthorized || !ownerOnlyCompletionProblem(currentWork)) &&
 			(policy === "none" || (policy === "check" && checkMode !== "enforce"));
-		const handIn = await buildHandInStatements(db, {
+		const { statements: handIn, passParent } = await buildHandInStatements(db, {
 			item: handInItem,
 			// The check brief and result version read what this settlement reports.
 			attempt: { ...prior, metadata: settlementMetadata },
 			outcome: params.outcome,
 			at: settledAt,
-			summary,
+			summary: params.summary ?? summary,
 			review,
 			checkMode,
 			checks,
@@ -1788,6 +1788,14 @@ export async function settleWorkItemAttempt(
 							WHERE id = ${params.workItemId} AND org_id = ${params.orgId}
 								AND version = ${currentWork.version}
 								AND admission_spec_revision = ${currentWork.admissionSpecRevision})`
+						: undefined,
+					// Keep the Attempt live so the next iteration can reevaluate
+					// the linked parent and its completion permissions.
+					passParent
+						? sql`EXISTS (SELECT 1 FROM ${workItems}
+								WHERE id = ${passParent.id} AND org_id = ${params.orgId}
+									AND version = ${passParent.version}
+									AND review_work_item_id = ${params.workItemId})`
 						: undefined,
 					completionFence
 						? sql`EXISTS (

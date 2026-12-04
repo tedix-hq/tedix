@@ -374,7 +374,7 @@ export function reviewVerdictOf(
 	if (
 		coversVersion &&
 		typeof expectedVersion === "string" &&
-		findingKey(coversVersion) !== findingKey(expectedVersion)
+		coversVersion !== expectedVersion
 	)
 		return;
 	// Runners on CLI 0.40.0 and older report a passed check as a completed run.
@@ -1257,66 +1257,132 @@ export async function openHistoricalWorkCheck(
 	);
 }
 
-/** A check run that ended without a verdict. Two of them ask the owner's lead agent, once. */
+function checkRunComment(
+	db: DbQueryClient,
+	params: {
+		check: WorkItem;
+		parentId?: string;
+		attempt: WorkAttempt;
+		at: string;
+		after: SQL;
+		body: string;
+	},
+) {
+	const { check, parentId, attempt, at, after, body } = params;
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	return db
+		.insert(
+			comments,
+			"id",
+			"orgId",
+			"workItemId",
+			"authorType",
+			"body",
+			"createdAt",
+		)
+		.select(
+			db
+				.select({
+					id: sql<string>`${attempt.id + ":check-run:"} || ${items.id}`.as(
+						"id",
+					),
+					orgId: items.orgId,
+					workItemId: items.id,
+					authorType: sql<"system">`'system'`.as("author_type"),
+					body: sql<string>`${body.slice(0, 4000)}`.as("body"),
+					createdAt: sql<string>`${at}`.as("created_at"),
+				})
+				.from(items)
+				.where(
+					and(
+						eq(items.orgId, check.orgId),
+						parentId
+							? inArray(items.id, [check.id, parentId])
+							: eq(items.id, check.id),
+						after,
+					),
+				),
+		)
+		.onConflictDoNothing();
+}
+
 async function failedCheckRunStatements(
 	db: DbQueryClient,
 	params: {
 		check: WorkItem;
+		parent?: WorkItem;
 		attempt: WorkAttempt;
 		at: string;
 		winner: SQL;
+		summary?: string;
 	},
 ): Promise<BatchItem<"sqlite">[]> {
-	const { check, attempt, at, winner } = params;
+	const { check, parent, attempt, at, winner } = params;
 	const attempts = coreTable(db, d1WorkAttempts);
 	const [prior] = await db
-		.select({ n: sql<number>`count(*)` })
+		.select({ outcome: attempts.outcome })
 		.from(attempts)
 		.where(
 			and(
 				eq(attempts.orgId, check.orgId),
 				eq(attempts.workItemId, check.id),
-				sql`${attempts.id} <> ${attempt.id}`,
-				sql`${attempts.outcome} IN ('failed', 'rejected', 'expired')`,
+				sql`${attempts.attemptNumber} < ${attempt.attemptNumber}`,
 			),
-		);
-	if (Number(prior?.n ?? 0) + 1 < 2) return [];
+		)
+		.orderBy(desc(attempts.attemptNumber))
+		.limit(1);
+	const retry =
+		!prior?.outcome ||
+		!["failed", "rejected", "expired"].includes(prior.outcome);
+	const reason = (
+		params.summary?.replace(/^Result:\s*/, "").trim() ||
+		"The run ended before returning a verdict."
+	).slice(0, 1200);
+	const body = `The independent Check ${check.id} ended without a usable verdict. ${reason} ${retry ? "The Check will retry once." : "Automatic retry used. The owner's lead agent can review the result or requeue the Check."}`;
 	const items = coreTable(db, d1WorkItems);
-	const comments = coreTable(db, d1WorkItemComments);
 	return [
-		db
-			.insert(
-				comments,
-				"id",
-				"orgId",
-				"workItemId",
-				"authorType",
-				"body",
-				"createdAt",
-			)
-			.select(
-				db
-					.select({
-						id: sql<string>`${`${check.id}:failed-runs`}`.as("id"),
-						orgId: items.orgId,
-						workItemId: items.id,
-						authorType: sql<"system">`'system'`.as("author_type"),
-						body: sql<string>`${`The independent check ${check.id} ended without a verdict in 2 runs (a crash, timeout or missing result is not a verdict). No Fix was opened. Request to the owner's lead agent: check Work ${check.reviewOfWorkItemId} yourself or re-run the check.`}`.as(
-							"body",
+		checkRunComment(db, {
+			check,
+			parentId: parent?.id,
+			attempt,
+			at,
+			after: winner,
+			body,
+		}),
+		...(parent
+			? [
+					reviewEvent(db, {
+						item: parent,
+						attempt,
+						at,
+						event: "work.check_run_failed",
+						changesItem: false,
+						after: winner,
+						payload: { checkWorkItemId: check.id, reason, retry },
+					}),
+				]
+			: []),
+		...(!retry
+			? [
+					db
+						.update(items)
+						.set({
+							dispatchState: "held",
+							updatedAt: at,
+							version: sql`${items.version} + 1`,
+						})
+						.where(
+							and(
+								eq(items.orgId, check.orgId),
+								eq(items.id, check.id),
+								eq(items.version, check.version),
+								eq(items.disposition, "accepted"),
+								winner,
+							),
 						),
-						createdAt: sql<string>`${at}`.as("created_at"),
-					})
-					.from(items)
-					.where(
-						and(
-							eq(items.orgId, check.orgId),
-							eq(items.id, check.reviewOfWorkItemId!),
-							eq(items.reviewWorkItemId, check.id),
-							sql`EXISTS (SELECT 1 FROM work_attempts WHERE id = ${attempt.id} AND outcome = ${attempt.outcome ?? "failed"} AND finished_at IS NOT NULL)`,
-						),
-					),
-			)
-			.onConflictDoNothing(),
+				]
+			: []),
 	];
 }
 
@@ -1692,11 +1758,10 @@ export async function buildHandInStatements(
 		checks: RunnerChecks;
 		ownerCompletionAuthorized?: boolean;
 	},
-) {
-	const { item, attempt, outcome, at, checkMode, checks } = params;
+): Promise<{ statements: BatchItem<"sqlite">[]; passParent?: WorkItem }> {
+	const { item, attempt, outcome, at, winner, checkMode, checks } = params;
 	if (item.disposition !== "accepted" && item.metadata?.reviewCompletionId)
-		return [];
-	const winner = params.winner;
+		return { statements: [] };
 	const items = coreTable(db, d1WorkItems);
 	const succeeded = outcome === "succeeded" || outcome === "landed_unverified";
 	const check = item.metadata?.reviewStep === "check";
@@ -1710,7 +1775,7 @@ export async function buildHandInStatements(
 			: undefined;
 	// Findings are judged against what is already posted on the original.
 	const original =
-		rawVerdict && reviewOf
+		check && reviewOf
 			? await getScopedWorkItem(db, item.orgId, reviewOf).catch(
 					(error: unknown) => {
 						if (error instanceof WorkFactoryError && error.code === "NOT_FOUND")
@@ -1892,11 +1957,24 @@ export async function buildHandInStatements(
 			);
 	}
 
-	if (!reviewOf) return statements;
+	if (check && !verdict) {
+		if (["failed", "rejected", "expired"].includes(outcome))
+			statements.push(
+				...(await failedCheckRunStatements(db, {
+					check: item,
+					parent: original,
+					attempt,
+					at,
+					winner,
+					summary: params.summary,
+				})),
+			);
+		return { statements };
+	}
+	if (!reviewOf) return { statements };
 	if (observe) {
-		if (!verdict || !original) return statements;
-		return [
-			...statements,
+		if (!verdict || !original) return { statements };
+		statements.push(
 			reviewEvent(db, {
 				item: original,
 				attempt,
@@ -1912,32 +1990,14 @@ export async function buildHandInStatements(
 					findings: verdict.findings,
 				},
 			}),
-		];
+		);
+		return { statements };
 	}
-	if (check && !verdict) {
-		// A failed run is not a verdict: the check stays open, no Fix is opened
-		// and no review round is counted. Two failed runs ask the lead agent.
-		if (
-			!item.reviewOfWorkItemId ||
-			outcome === "succeeded" ||
-			outcome === "landed_unverified"
-		)
-			return statements;
-		return [
-			...statements,
-			...(await failedCheckRunStatements(db, {
-				check: item,
-				attempt,
-				at,
-				winner,
-			})),
-		];
-	}
-	if (!check && !fixSucceeded) return statements;
+	if (!check && !fixSucceeded) return { statements };
 	const parent = check
 		? original
 		: await getScopedWorkItem(db, item.orgId, reviewOf);
-	if (!parent) return statements;
+	if (!parent) return { statements };
 	if (check && reviewFailed)
 		statements.push(
 			createReviewStep(db, parent, {
@@ -1959,10 +2019,9 @@ export async function buildHandInStatements(
 			}),
 		);
 	if (parent.disposition !== "accepted" || parent.reviewWorkItemId !== item.id)
-		return statements;
-	if (verdict?.verdict === "cannot_judge")
-		return [
-			...statements,
+		return { statements };
+	if (verdict?.verdict === "cannot_judge") {
+		statements.push(
 			...cannotJudgeStatements(db, {
 				check: item,
 				parent,
@@ -1972,7 +2031,9 @@ export async function buildHandInStatements(
 				verdict,
 				checks,
 			}),
-		];
+		);
+		return { statements };
+	}
 
 	const finished = check && reviewPassed;
 	const ownerCloseout = finished
@@ -2052,6 +2113,7 @@ export async function buildHandInStatements(
 							and(
 								eq(items.orgId, parent.orgId),
 								eq(items.id, parent.id),
+								finished ? eq(items.version, parent.version) : undefined,
 								winner,
 							),
 						),
@@ -2250,7 +2312,9 @@ export async function buildHandInStatements(
 					: check
 						? "work.review_failed"
 						: "work.review_queued",
-			after: winner,
+			after: finished
+				? sql`${winner} AND ${items.reviewWorkItemId} IS NULL`
+				: winner,
 			payload: {
 				...(ownerCloseout ? { reason: ownerCloseout } : {}),
 				reviewWorkItemId: stepId,
@@ -2311,7 +2375,24 @@ export async function buildHandInStatements(
 				hold: escalated,
 			}),
 		);
-	return statements;
+	// D1 checks the parent fence before this batch writes. If the parent
+	// changes between statements on Postgres, leave a visible recovery note.
+	if (finished)
+		statements.push(
+			checkRunComment(db, {
+				check: item,
+				parentId: parent.id,
+				attempt,
+				at,
+				after: sql`${winner} AND EXISTS (
+				SELECT 1 FROM ${items} pending_parent
+				WHERE pending_parent.id = ${parent.id} AND pending_parent.org_id = ${parent.orgId}
+					AND pending_parent.disposition = 'accepted' AND pending_parent.review_work_item_id = ${item.id}
+			)`,
+				body: `Check ${item.id} passed. The checked Work changed during closeout and still needs review settlement.`,
+			}),
+		);
+	return { statements, passParent: finished ? parent : undefined };
 }
 
 export async function changePendingWorkReviewPolicy(

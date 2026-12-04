@@ -87,32 +87,37 @@ export const LaneResultSchema = z.discriminatedUnion("outcome", [
 		notBefore: z.iso.datetime().optional(),
 	}),
 	// A review step's result is a verdict on the original Work, not a run outcome.
-	z.strictObject({
-		...fence,
-		outcome: z.literal("review_verdict"),
-		verdict: z.enum(["pass", "fail", "cannot_judge"]),
-		// pass: what was checked. fail: the unmet parts of the contract.
-		// cannot_judge: what evidence or access is missing.
-		evidence: z.string().trim().min(1).max(1800).optional(),
-		findings: z
-			.array(z.string().trim().min(1).max(600))
-			.min(1)
-			.max(20)
-			.optional(),
-		missing: z.string().trim().min(1).max(1800).optional(),
-		missingCapability: z.string().trim().min(1).max(200).optional(),
-		// cannot_judge when only time is missing: the check runs again at this time.
-		recheckAt: z.iso.datetime().optional(),
-		// cannot_judge when the result is landed but not live: the check waits,
-		// without runs, for a Ship deploy containing this commit.
-		blocked: WorkRunBlockSchema.optional(),
-		// The result version the brief names; a verdict on another version is none.
-		coversVersion: z.string().trim().min(1).max(1000).optional(),
-		evidenceRefs: z
-			.array(z.string().trim().min(1).max(2000))
-			.max(30)
-			.optional(),
-	}),
+	z
+		.strictObject({
+			...fence,
+			outcome: z.literal("review_verdict"),
+			verdict: z.enum(["pass", "fail", "cannot_judge"]),
+			// pass: what was checked. fail: the unmet parts of the contract.
+			// cannot_judge: what evidence or access is missing.
+			evidence: z.string().trim().min(1).max(1800).optional(),
+			findings: z.array(z.string().trim().min(1).max(600)).max(20).optional(),
+			missing: z.string().trim().min(1).max(1800).optional(),
+			missingCapability: z.string().trim().min(1).max(200).optional(),
+			// cannot_judge when only time is missing: the check runs again at this time.
+			recheckAt: z.iso.datetime().optional(),
+			// cannot_judge when the result is landed but not live: the check waits,
+			// without runs, for a Ship deploy containing this commit.
+			blocked: WorkRunBlockSchema.optional(),
+			// The result version the brief names; a verdict on another version is none.
+			coversVersion: z.string().trim().min(1).max(1000).optional(),
+			evidenceRefs: z
+				.array(z.string().trim().min(1).max(2000))
+				.max(30)
+				.optional(),
+		})
+		.refine(
+			(result) => result.verdict === "pass" || result.findings?.length !== 0,
+			{
+				path: ["findings"],
+				message:
+					"Omit findings or provide at least one finding for this verdict",
+			},
+		),
 	z.strictObject({
 		...fence,
 		outcome: z.literal("already_satisfied"),

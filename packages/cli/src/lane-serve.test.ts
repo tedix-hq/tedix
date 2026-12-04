@@ -5791,6 +5791,42 @@ describe("dispatcher admission", () => {
 		);
 		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
+	it("keeps a Check retryable when settlement rejects the result version", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		const check = f.items[0]!;
+		check.metadata = { ...check.metadata, reviewStep: "check" };
+		const reason = "The verdict covers a different delivery version.";
+		f.control.codexResultFile = JSON.stringify({
+			...completedResult(check),
+			outcome: "review_verdict",
+			verdict: "pass",
+			coversVersion: "attempt earlier",
+		});
+		const cli = f.deps.cli!;
+		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			const result = await cli<T>(args, env);
+			return args[5] === "settle"
+				? ({
+						workItem: check,
+						attempt: { outcome: "failed", summary: reason },
+					} as T)
+				: result;
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		const receipt = JSON.parse(
+			readFileSync(join(f.dir, `${check.id}-${check.version}.json`), "utf8"),
+		);
+		expect(receipt).toMatchObject({
+			phase: "deferred",
+			outcome: "failed",
+			note: reason,
+		});
+	});
 	it("does not infer completion from a successful process exit", async () => {
 		const f = fixture();
 		f.items.splice(1);

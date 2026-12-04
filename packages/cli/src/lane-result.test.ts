@@ -351,6 +351,24 @@ describe("structured lane results", () => {
 			}),
 		).toContain('Invalid "outcome" discriminator; expected');
 	});
+	it("accepts an empty findings array on a passing Check", () => {
+		const result: LaneResult = {
+			workItemId: wait.workItemId,
+			workVersion: wait.workVersion,
+			contractVersion: wait.contractVersion,
+			outcomeText: wait.outcomeText,
+			outcome: "review_verdict",
+			verdict: "pass",
+			findings: [],
+		};
+		expect(
+			parseLaneResult(`TEDIX_LANE_RESULT ${JSON.stringify(result)}`),
+		).toEqual(result);
+		expect(parseCodexLaneResult(JSON.stringify(result))).toEqual(result);
+		expect(() =>
+			parseCodexLaneResult(JSON.stringify({ ...result, verdict: "fail" })),
+		).toThrow();
+	});
 	it("settles a verdict whose echo drifted but fails one naming another Work Item", () => {
 		const admitted = {
 			workItemId: wait.workItemId,

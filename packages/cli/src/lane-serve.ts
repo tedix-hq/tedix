@@ -11376,7 +11376,7 @@ ${message.body}`,
 						receipt.pendingCommitProof = `${finalMessage}\n${JSON.stringify(result)}`;
 					} catch (error) {
 						throw new Error(
-							`Codex lane result file is invalid: ${String(error).slice(0, 1000)}`,
+							`Codex lane result file is invalid: ${formatLaneResultValidationError(error).slice(0, 1000)}`,
 						);
 					}
 				} else {
@@ -11387,8 +11387,9 @@ ${message.body}`,
 					} catch (error) {
 						const formatted = formatLaneResultValidationError(error);
 						if (
-							error instanceof z.ZodError &&
-							error.issues.some((issue) => issue.path[0] === "outcome")
+							checkResultInstruction ||
+							(error instanceof z.ZodError &&
+								error.issues.some((issue) => issue.path[0] === "outcome"))
 						)
 							throw new Error(formatted, { cause: error });
 						// An unreadable declaration is still no declaration: settlement
@@ -11398,6 +11399,10 @@ ${message.body}`,
 					if (!result)
 						receipt.note = `The final answer carried no valid result declaration; Attempt evidence decides settlement. ${receipt.note}`;
 				}
+				if (checkResultInstruction && result?.outcome !== "review_verdict")
+					throw new Error(
+						"Check result is missing a review_verdict declaration.",
+					);
 				if (result)
 					result = reconcileLaneResultFence(
 						result,
@@ -12591,6 +12596,7 @@ ${message.body}`,
 			"{}",
 		]);
 		const item = detail.workItem;
+		const isCheck = item?.metadata?.reviewStep === "check";
 		receipt.outcome = "succeeded";
 		receipt.note = activityOutcomeText(evidence.finalMessage).slice(0, 1800);
 		receipt.pendingCommitProof = evidence.finalMessage;
@@ -12599,11 +12605,16 @@ ${message.body}`,
 			result = parseLaneResult(evidence.finalMessage, (warning) =>
 				this.log("lane-result-warning", receipt.itemId, warning),
 			);
+			if (isCheck && result?.outcome !== "review_verdict")
+				throw new Error(
+					"Check result is missing a review_verdict declaration.",
+				);
 		} catch (error) {
 			const formatted = formatLaneResultValidationError(error);
 			if (
-				error instanceof z.ZodError &&
-				error.issues.some((issue) => issue.path[0] === "outcome")
+				isCheck ||
+				(error instanceof z.ZodError &&
+					error.issues.some((issue) => issue.path[0] === "outcome"))
 			) {
 				receipt.outcome = "failed";
 				receipt.failure = runnerFailure(error, "result_validation");
@@ -12681,7 +12692,7 @@ ${message.body}`,
 					step: "settlement_refused",
 				};
 				receipt.note =
-					`Tedix refused this run's ${declared} result (${error.message}). The Attempt settles failed so the run is not relaunched against the same refusal. ${receipt.note ?? ""}`.slice(
+					`Tedix refused this run's ${declared} result (${error.message}). The Attempt settles failed. ${receipt.note ?? ""}`.slice(
 						0,
 						1800,
 					);
@@ -13278,6 +13289,15 @@ ${message.body}`,
 				}
 			}
 			settled = true;
+			// A refused verdict can settle as a failed Attempt while leaving
+			// the Check open. Keep the receipt retryable at the same revision.
+			if (
+				receipt.laneResult?.outcome === "review_verdict" &&
+				result?.attempt?.outcome === "failed"
+			) {
+				receipt.outcome = "failed";
+				receipt.note = result.attempt.summary ?? note;
+			}
 			const work = result?.workItem;
 			const handedInForReview =
 				work?.id === receipt.itemId &&

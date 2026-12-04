@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema/organization-members";
 import { organizations } from "../../schema/organizations";
@@ -475,36 +475,44 @@ describe("Work review on hand-in", () => {
 			settledAt: at,
 		});
 		const checkId = workItem.reviewWorkItemId!;
-		await db.insert(workAttempts).values({
-			id: "check-attempt",
-			orgId: "org",
-			workItemId: checkId,
-			executorType: "tedi",
-			executorId: "checker",
-			runtimeState: "running",
-			attemptNumber: 1,
-			startedAt: at,
-			heartbeatAt: at,
-			expiresAt: expiry,
-		});
+		const startCheck = (number: number) =>
+			db.insert(workAttempts).values({
+				id: number === 1 ? "check-attempt" : `check-attempt-${number}`,
+				orgId: "org",
+				workItemId: checkId,
+				executorType: "tedi",
+				executorId: "checker",
+				runtimeState: "running",
+				attemptNumber: number,
+				startedAt: at,
+				heartbeatAt: at,
+				expiresAt: expiry,
+			});
+		await startCheck(1);
 		const settleCheck = (
 			outcome: "succeeded" | "failed" | "landed_unverified",
 			metadata?: Record<string, JsonValue>,
+			options: { number?: number; summary?: string } = {},
 		) =>
 			settleWorkItemAttempt(db, {
 				orgId: "org",
 				workItemId: checkId,
-				attemptId: "check-attempt",
+				attemptId: options.number
+					? `check-attempt-${options.number}`
+					: "check-attempt",
 				executor: { type: "tedi", id: "checker" },
 				outcome,
-				settledAt: "2026-10-01T00:02:00.000Z",
+				settledAt: options.number
+					? "2026-10-01T00:03:00.000Z"
+					: "2026-10-01T00:02:00.000Z",
 				metadata,
+				summary: options.summary,
 			});
 		const original = async () =>
 			(await db.select().from(workItems).where(eq(workItems.id, "work")))[0]!;
 		const children = async () =>
 			db.select().from(workItems).where(eq(workItems.parentWorkItemId, "work"));
-		return { db, sqlite, checkId, settleCheck, original, children };
+		return { db, sqlite, checkId, startCheck, settleCheck, original, children };
 	}
 
 	it.each(["close", "recheck"] as const)(
@@ -897,14 +905,66 @@ describe("Work review on hand-in", () => {
 		});
 	});
 
-	it("opens no Fix when the check run crashes or returns no verdict", async () => {
-		const { settleCheck, original, children } = await handedInCheck();
-		await settleCheck("failed");
+	it("reports malformed and refused verdicts on both items and gives the Check one retry", async () => {
+		const { db, checkId, startCheck, settleCheck, original, children } =
+			await handedInCheck();
+		const malformed = await settleCheck(
+			"succeeded",
+			verdictMetadata({ verdict: "maybe" }),
+		);
+		expect(malformed.attempt.outcome).toBe("failed");
+		expect(malformed.workItem.dispatchState).toBe("ready");
+		await startCheck(2);
+		const refused = await settleCheck("failed", undefined, {
+			number: 2,
+			summary:
+				"Tedix refused the verdict (NOT_READY: owner update needs acknowledgment).",
+		});
+		expect(refused.workItem.dispatchState).toBe("held");
 		expect(await original()).toMatchObject({
 			disposition: "accepted",
 			reviewRound: 0,
 		});
 		expect(await children()).toHaveLength(1);
+		const comments = await db.select().from(workItemComments);
+		for (const id of [checkId, "work"]) {
+			const notes = comments
+				.filter((row) => row.workItemId === id)
+				.map((row) => row.body);
+			expect(notes).toContainEqual(
+				expect.stringContaining("A check must return a verdict"),
+			);
+			expect(notes).toContainEqual(
+				expect.stringContaining("The Check will retry once"),
+			);
+			expect(notes).toContainEqual(
+				expect.stringContaining("owner update needs acknowledgment"),
+			);
+			expect(notes).toContainEqual(
+				expect.stringContaining("Automatic retry used"),
+			);
+		}
+	});
+
+	it("retries a passing Check against the revised checked item before settling", async () => {
+		const { db, sqlite, settleCheck, original } = await handedInCheck();
+		const batch = db.batch.bind(db);
+		vi.spyOn(db, "batch").mockImplementationOnce((queries) => {
+			sqlite.exec(
+				"UPDATE work_items SET version = version + 1, title = 'Edited during closeout' WHERE id = 'work'",
+			);
+			return batch(queries);
+		});
+		const result = await settleCheck(
+			"succeeded",
+			verdictMetadata({ verdict: "pass", findings: [] }),
+		);
+		expect(result.workItem.disposition).toBe("completed");
+		expect(await original()).toMatchObject({
+			title: "Edited during closeout",
+			disposition: "completed",
+			reviewWorkItemId: null,
+		});
 	});
 
 	it("treats landed_unverified on a check as a failed run, not a verdict", async () => {
@@ -1179,6 +1239,7 @@ describe("Work review on hand-in", () => {
 			},
 		});
 		expect(await original()).toMatchObject({ disposition: "accepted" });
+		expect((await notes()).at(-1)).toContain("this one named another version");
 		await run(last.id, "succeeded", {
 			laneResult: {
 				outcome: "review_verdict",
