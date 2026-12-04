@@ -51,6 +51,7 @@ try {
 			hasTouch: width < 1280,
 			permissions: ["clipboard-read", "clipboard-write"],
 			colorScheme: theme,
+			locale: "en-US",
 		});
 		const page = await context.newPage();
 		await page.goto(`${origin}${chat}`);
@@ -139,7 +140,10 @@ try {
 		assert.equal(url.pathname, "/chat");
 		assert.equal(url.searchParams.get("details"), runId);
 		assert.equal(url.searchParams.get("conversation"), conversation);
-		assert.match(await dialog.innerText(), /\$0.0179/);
+		await dialog
+			.getByLabel("Response summary")
+			.getByText("$0.02 (Home only)", { exact: true })
+			.waitFor({ state: "visible" });
 		assert.equal(
 			await dialog.getByLabel("Execution summary").isVisible(),
 			false,
