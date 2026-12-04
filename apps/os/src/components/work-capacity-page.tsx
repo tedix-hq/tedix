@@ -55,7 +55,6 @@ import {
 	workResourcePoolsQueryOptions,
 	workSchedulerQueryOptions,
 } from "@/lib/os-query-options";
-import { workPrincipalLabel } from "@/lib/work-display";
 import {
 	namedWorkPrincipal,
 	useWorkPrincipalNames,
@@ -107,9 +106,11 @@ const budgetEnvelopeSchema = z
 export function BudgetScopeLink({
 	scopeType,
 	scopeId,
+	scopeName,
 }: {
 	scopeType: string;
 	scopeId: string;
+	scopeName?: string;
 }) {
 	const work = useQuery({
 		...workItemDetailQueryOptions(scopeId),
@@ -119,7 +120,7 @@ export function BudgetScopeLink({
 	if (scopeType === "work_item")
 		return (
 			<Link variant="record" href={`/work/items/${scopeId}`}>
-				{work.data?.workItem.title ?? `Work ${workPrincipalLabel(scopeId)}`}
+				{work.data?.workItem.title || "Work item"}
 			</Link>
 		);
 	const href =
@@ -128,7 +129,13 @@ export function BudgetScopeLink({
 			: scopeType === "case"
 				? `/work/cases/${scopeId}`
 				: undefined;
-	const label = `${sentenceCase(scopeType)} · ${workPrincipalLabel(scopeId)}`;
+	const label =
+		scopeName ||
+		(scopeType === "project"
+			? "Unknown project"
+			: scopeType === "case"
+				? "Unknown epic"
+				: sentenceCase(scopeType));
 	return href ? (
 		<Link variant="record" href={href}>
 			{label}
@@ -209,7 +216,7 @@ export function ResourceHolders({
 							className="[overflow-wrap:anywhere]"
 						>
 							{" "}
-							· {holder.externalSessionKey}
+							· Agent session
 						</Text>
 					) : null}
 				</Text>
@@ -347,6 +354,13 @@ export function WorkCapacityPage({
 	const workItemPicker = useWorkItemOptions();
 	const epicOptions = useEpicOptions();
 	const projectOptions = useProjectOptions();
+	const budgetScopeName = (type: string, id: string) =>
+		(type === "project"
+			? projectOptions
+			: type === "case"
+				? epicOptions
+				: []
+		).find((option) => option.value === id)?.label;
 	return (
 		<Page width="full">
 			<WorkPageHeader
@@ -482,6 +496,10 @@ export function WorkCapacityPage({
 												<BudgetScopeLink
 													scopeType={budgetScopeType}
 													scopeId={field.state.value as string}
+													scopeName={budgetScopeName(
+														budgetScopeType,
+														field.state.value as string,
+													)}
 												/>
 											) : (
 												<FormPicker
@@ -678,6 +696,10 @@ export function WorkCapacityPage({
 															<BudgetScopeLink
 																scopeType={envelope.scopeType}
 																scopeId={envelope.scopeId}
+																scopeName={budgetScopeName(
+																	envelope.scopeType,
+																	envelope.scopeId,
+																)}
 															/>
 														</strong>
 														<br />

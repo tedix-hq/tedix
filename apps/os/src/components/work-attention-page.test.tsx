@@ -1,6 +1,8 @@
 import { DEFAULT_ATTENTION_LAYOUT } from "@tedix/api-contract/schemas/attention-layout";
 import { expect, it, vi } from "vite-plus/test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 
 const attentionQuery = vi.hoisted(() => ({
 	data: undefined as unknown,
@@ -45,6 +47,50 @@ vi.mock("@/lib/webmcp/use-app-webmcp-tools", () => ({
 }));
 import { AttentionBoard } from "./attention-live-view";
 import { AttentionApp } from "./work-attention-page";
+
+it("shows the focused project's name or a neutral fallback in the saved view", async () => {
+	const id = "5eed0046-0000-4000-8000-000000000046";
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const render = (available: boolean) => (
+		<AttentionBoard
+			data={{
+				cards: [],
+				projects: available
+					? [
+							{
+								id,
+								name: "Customer exports",
+								status: "active",
+								active: 0,
+								recent: 0,
+							},
+						]
+					: [],
+				unfiled: [],
+				truncated: false,
+			}}
+			layout={{ ...DEFAULT_ATTENTION_LAYOUT, focusProjectId: id }}
+			file={() => {}}
+			saveLayout={() => {}}
+		/>
+	);
+	try {
+		await act(async () => root.render(render(true)));
+		const arrange = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Arrange view",
+		);
+		await act(async () => arrange?.click());
+		const selector = () => host.querySelector('[aria-label="Focus project"]');
+		expect(selector()?.textContent).toBe("Only Customer exports");
+		await act(async () => root.render(render(false)));
+		expect(selector()?.textContent).toBe("Project unavailable");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
 
 it("keeps loading, cold-error, and stale-data states mutually exclusive", () => {
 	attentionQuery.data = undefined;

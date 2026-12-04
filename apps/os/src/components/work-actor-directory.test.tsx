@@ -26,7 +26,7 @@ it.each([
 	},
 	{
 		metadata: { personalAgent: { version: 1, representedUserId: "absent" } },
-		label: "Renamed device for User absent",
+		label: "Renamed device for team member",
 	},
 ])(
 	"resolves governed identity and represented owner instead of the viewer ($label)",
@@ -94,7 +94,7 @@ it.each([
 				label,
 			);
 			expect(host.querySelector(".work-actor-badge")?.textContent).toBe(
-				label.endsWith("User absent") ? "UA" : "MO",
+				label.endsWith("team member") ? "TM" : "MO",
 			);
 			expect(host.textContent).not.toContain("Pine Viewer");
 		} finally {

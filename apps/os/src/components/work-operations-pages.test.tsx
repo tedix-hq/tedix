@@ -19,6 +19,7 @@ import { workInteractionDetailQueryOptions } from "@/lib/os-query-options";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	membersListQueryOptions,
+	projectPortfolioQueryOptions,
 	tediRosterQueryOptions,
 	workExternalPrincipalsQueryOptions,
 	workApprovalsQueryOptions,
@@ -193,13 +194,11 @@ describe("Needs you now", () => {
 			}),
 		).toEqual({
 			reasons: ["Blocked", "Needs you to act", "Risky action", "New label"],
-			origin: ["acme-app", "codex", "session 0f3b9c2e"],
-			sessionId: "0f3b9c2e-1111-4222-8333-444455556666",
+			origin: ["acme-app", "codex"],
 		});
 		expect(urgentInteractionSummary({ triage: "bad" })).toEqual({
 			reasons: [],
 			origin: [],
-			sessionId: undefined,
 		});
 	});
 
@@ -282,7 +281,8 @@ describe("Needs you now", () => {
 		expect(text).toContain("claude-code waiting: deploy failed");
 		expect(text).not.toContain("**");
 		expect(text).toContain("Blocked");
-		expect(text).toContain("acme-app · claude-code · session abcdef12");
+		expect(text).toContain("acme-app · claude-code");
+		expect(text).not.toContain("abcdef12");
 		expect(text.indexOf("Needs you now")).toBeLessThan(
 			text.indexOf("Nothing assigned to you"),
 		);
@@ -642,6 +642,13 @@ describe("Session question grouping", () => {
 	});
 
 	it("collapses a session's earlier turns in the inbox behind a disclosure", async () => {
+		const projectId = "33333333-3333-4333-8333-333333333333";
+		const epicId = "5eed0046-0000-4000-8000-000000000046";
+		const other = row(
+			"33333333-0000-4000-8000-000000000004",
+			"2026-10-03T14:00:00Z",
+			{},
+		);
 		const page = {
 			data: [
 				row(
@@ -659,7 +666,7 @@ describe("Session question grouping", () => {
 					"2026-10-03T14:01:00Z",
 					capture("session-a"),
 				),
-				row("33333333-0000-4000-8000-000000000004", "2026-10-03T14:00:00Z", {}),
+				{ ...other, request: { ...other.request, caseId: epicId } },
 			],
 			hasMore: false,
 			nextCursor: null,
@@ -669,6 +676,12 @@ describe("Session question grouping", () => {
 			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 		});
 		client.setQueryData<unknown>(workInteractionsQueryOptions().queryKey, page);
+		client.setQueryData<unknown>(projectPortfolioQueryOptions().queryKey, {
+			data: [{ project: { id: projectId, name: "Customer exports" } }],
+		});
+		client.setQueryData<unknown>(workCaseListQueryOptions().queryKey, {
+			data: [{ id: epicId, title: "Export reliability" }],
+		});
 		for (const empty of [
 			workUrgentInteractionsQueryOptions().queryKey,
 			workInteractionsQueryOptions(undefined, "outbox").queryKey,
@@ -717,6 +730,15 @@ describe("Session question grouping", () => {
 			].map((link) => link.getAttribute("href")?.slice(-1));
 		expect(links("table")).toEqual(["3", "4"]);
 		expect(links("[data-mobile-interaction-row]")).toEqual(["3", "4"]);
+		for (const scope of ["table", "[data-mobile-interaction-row]"]) {
+			const text = [...container.querySelectorAll(scope)]
+				.map((node) => node.textContent)
+				.join(" ");
+			expect(text).toContain("Customer exports");
+			expect(text).toContain("Export reliability");
+			expect(text).not.toContain("Project 33333333");
+			expect(text).not.toContain("5eed0046");
+		}
 		const toggle = [
 			...container.querySelectorAll<HTMLButtonElement>("table button"),
 		].find((button) => button.textContent === "2 earlier turns");
@@ -1081,13 +1103,39 @@ describe("Work request and capacity navigation", () => {
 		expect(html).toContain("Restore workspace access");
 	});
 
-	it("keeps identity names type-scoped and unknown IDs available as a fallback", () => {
+	it.each([
+		["project", "/work/projects/", "Customer exports", "Unknown project"],
+		["case", "/work/cases/", "Export reliability", "Unknown epic"],
+	])(
+		"links %s budgets by name or neutral fallback",
+		(type, route, name, fallback) => {
+			const id = "5eed0046-0000-4000-8000-000000000046";
+			const client = new QueryClient();
+			const html = renderToStaticMarkup(
+				<QueryClientProvider client={client}>
+					<BudgetScopeLink scopeType={type} scopeId={id} scopeName={name} />
+					<BudgetScopeLink scopeType={type} scopeId={id} />
+				</QueryClientProvider>,
+			);
+			const links = new DOMParser()
+				.parseFromString(html, "text/html")
+				.querySelectorAll("a");
+			expect([...links].map((link) => link.getAttribute("href"))).toEqual([
+				`${route}${id}`,
+				`${route}${id}`,
+			]);
+			expect([...links].map((link) => link.textContent)).toEqual([
+				name,
+				fallback,
+			]);
+		},
+	);
+
+	it("keeps identity names type-scoped and shows only the kind for unknown IDs", () => {
 		const id = "9b3cbf40-9b22-46c9-8913-c9643bf9a7be";
 		const names = new Map([[`tedi:${id}`, "CTO"]]);
 		expect(namedWorkPrincipal("tedi", id, names)).toBe("CTO");
-		expect(namedWorkPrincipal("external_agent", id, names)).toContain(
-			"9b3cbf40",
-		);
+		expect(namedWorkPrincipal("external_agent", id, names)).toBe("Agent");
 	});
 
 	it("labels interaction paging distinctly from other collections", () => {
@@ -1133,6 +1181,7 @@ describe("Work request and capacity navigation", () => {
 		expect(html).toContain('href="/work/items/work-1"');
 		expect(html).toContain("Ship exact scope");
 		expect(html).toContain("Codex implementation");
+		expect(html).not.toContain("codex:chat-1");
 		expect(html).toContain(
 			"More Work Items are using this than are listed here",
 		);

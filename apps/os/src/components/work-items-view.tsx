@@ -124,9 +124,8 @@ export function sortWorkItems<T extends WorkItemRow>(items: readonly T[]): T[] {
 function executorLabel(item: WorkItemRow): string {
 	if (item.executorType === "human") return "Human";
 	if (item.executorType === "tedi") return "Tedi";
-	if (item.executorType === "team") return `Team · ${item.executorId}`;
-	if (item.executorType === "organization")
-		return `Organization · ${item.executorId}`;
+	if (item.executorType === "team") return "Team";
+	if (item.executorType === "organization") return "Organization";
 	const executor = WorkExecutorSchema.safeParse(item.executorId);
 	return executor.success ? workExecutorLabel(executor.data) : "Not set";
 }
@@ -181,7 +180,7 @@ function nextWorkAction(
 					? owner
 					: item.reviewWorkItemId
 						? item.reviewExecutorId
-							? (names?.get(item.reviewExecutorId) ?? item.reviewExecutorId)
+							? workOwnerName(null, item.reviewExecutorId, names)
 							: "Independent executor"
 						: reviewer,
 			since: item.handedInAt,

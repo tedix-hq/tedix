@@ -81,6 +81,29 @@ describe("All work list", () => {
 			expect(html).toContain(label);
 	});
 
+	it.each(["Mira Verifier", undefined])(
+		"uses a name or a neutral fallback for the independent reviewer (%s)",
+		(name) => {
+			const id = "5eed0046-0000-4000-8000-000000000046";
+			const html = renderToStaticMarkup(
+				<AllWorkTable
+					items={[
+						item("reviewed", {
+							handedInAt: "2026-11-01T10:00:00Z",
+							reviewWorkItemId: "review-work",
+							reviewExecutorId: id,
+						}),
+					]}
+					projectNames={new Map()}
+					principalNames={new Map(name ? [[`external_agent:${id}`, name]] : [])}
+				/>,
+			);
+			expect(html).toContain("Awaiting review");
+			expect(html).toContain(name ?? "Owner name unavailable");
+			expect(html).not.toContain("5eed0046");
+		},
+	);
+
 	it("sorts by priority, then the nearest due date, undated last", () => {
 		const sorted = sortWorkItems([
 			item("low-soon", { priority: "low", dueDate: "2026-11-02" }),
@@ -161,7 +184,7 @@ describe("All work list", () => {
 			"Robin Example",
 			"Claude Code",
 			"Urgent",
-			"Fri 20 Nov",
+			'dateTime="2026-11-20"',
 			"Cancelled",
 			"No project",
 			"Not set",
@@ -169,7 +192,6 @@ describe("All work list", () => {
 			"No epic",
 			'href="/work/items/cedar"',
 			"target",
-			"Fri 20 Nov",
 		])
 			expect(html).toContain(text);
 		expect(html).not.toMatch(/sprint|milestone/i);

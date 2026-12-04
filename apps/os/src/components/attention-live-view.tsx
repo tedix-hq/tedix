@@ -383,6 +383,7 @@ export function AttentionBoard({
 			c.factoryName === contributor,
 	);
 	const names = new Map(data.projects.map((p) => [p.id, p.name]));
+	const focusProjectName = names.get(layout.focusProjectId ?? "");
 	const total = data.cards.reduce(
 		(sum, c) => sum + activityDuration(c, now),
 		0,
@@ -654,12 +655,9 @@ export function AttentionBoard({
 							<SelectTrigger aria-label={ATTENTION_COPY.focusProject}>
 								<SelectValue>
 									{layout.focusProjectId
-										? attentionCopy("onlyProject", {
-												name:
-													allData.projects.find(
-														(p) => p.id === layout.focusProjectId,
-													)?.name ?? layout.focusProjectId,
-											})
+										? focusProjectName
+											? attentionCopy("onlyProject", { name: focusProjectName })
+											: "Project unavailable"
 										: ATTENTION_COPY.allProjects}
 								</SelectValue>
 							</SelectTrigger>

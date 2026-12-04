@@ -79,7 +79,7 @@ export function WorkActorDirectory({ children }: { children: ReactNode }) {
 				personalAgent: identity.success,
 				for: identity.success
 					? (rows.get(`user:${identity.data.representedUserId}`) ?? {
-							name: `User ${identity.data.representedUserId}`,
+							name: "team member",
 						})
 					: principal.credentialBindingType === "owner_user"
 						? rows.get(`user:${principal.credentialBindingId}`)

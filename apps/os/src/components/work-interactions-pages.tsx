@@ -194,7 +194,7 @@ export function NeedsYouNowSection() {
 			<div className="grid min-w-0 gap-1 break-words">
 				<OperationActor type={request.creatorType} id={request.creatorId} />
 				{summary.origin.length ? (
-					<Text as="p" role="label" tone="secondary" title={summary.sessionId}>
+					<Text as="p" role="label" tone="secondary">
 						{summary.origin.join(" · ")}
 					</Text>
 				) : workItem ? (
@@ -216,13 +216,8 @@ export function NeedsYouNowSection() {
 						Linked project
 					</Link>
 				) : request.creatorSessionId ? (
-					<Text
-						as="p"
-						role="label"
-						tone="secondary"
-						title={request.creatorSessionId}
-					>
-						Requesting session {request.creatorSessionId.slice(0, 8)}
+					<Text as="p" role="label" tone="secondary">
+						Requesting session
 					</Text>
 				) : (
 					<Text as="p" role="label" tone="secondary">
@@ -414,8 +409,16 @@ export function WorkInteractionsPage() {
 	) => {
 		const context = (
 			<Text as="p" role="label" tone="secondary" className="break-words">
-				{interactionContextLabel(request, workItem?.title)} ·{" "}
-				{sentenceCase(request.kind)}
+				{interactionContextLabel(request, {
+					workItemTitle: workItem?.title,
+					epicTitle: epicOptions.find(
+						(option) => option.value === request.caseId,
+					)?.label,
+					projectName: projectOptions.find(
+						(option) => option.value === request.projectId,
+					)?.label,
+				})}{" "}
+				· {sentenceCase(request.kind)}
 			</Text>
 		);
 		const toggle = earlier ? (

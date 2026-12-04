@@ -39,17 +39,14 @@ import {
 	workExternalPrincipalsQueryOptions,
 	workReadinessProjectionQueryOptions,
 } from "@/lib/os-query-options";
-import { workPrincipalLabel } from "@/lib/work-display";
+import { workPrincipalTooltip } from "@/lib/work-display";
 
 export function namedWorkPrincipal(
 	type: string | undefined,
 	id: string | null | undefined,
 	names: ReadonlyMap<string, string>,
 ) {
-	return (
-		names.get(`${type}:${id}`) ??
-		workPrincipalLabel(id ?? null, type ? sentenceCase(type) : "Recipient")
-	);
+	return workPrincipalTooltip(type ?? "recipient", id, names);
 }
 
 export function useWorkPrincipalNames(organizationId?: string) {
@@ -377,7 +374,6 @@ export function PageControls({
 
 const urgentInteractionMetadataSchema = z.object({
 	host: z.string().optional(),
-	sessionId: z.string().optional(),
 	repository: z.string().optional(),
 	triage: z.object({ urgentLabels: z.array(z.string()).optional() }).optional(),
 });
@@ -440,12 +436,9 @@ export function urgentInteractionSummary(metadata: unknown) {
 	const value = parsed.success ? parsed.data : {};
 	return {
 		reasons: urgentReasons(value.triage?.urgentLabels),
-		origin: [
-			value.repository,
-			value.host,
-			value.sessionId ? `session ${value.sessionId.slice(0, 8)}` : undefined,
-		].filter((part): part is string => Boolean(part)),
-		sessionId: value.sessionId,
+		origin: [value.repository, value.host].filter((part): part is string =>
+			Boolean(part),
+		),
 	};
 }
 

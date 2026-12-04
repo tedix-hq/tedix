@@ -34,10 +34,8 @@ import {
 	WorkItemsTable,
 	workOwnerName,
 	workOwnerTitle,
-	workEventActorLabel,
 	evidenceTrustLabel,
 } from "./work-factory-pages";
-import { workPrincipalLabel } from "@/lib/work-display";
 
 /** Seeds the accountable-name reads so a mounted page never reaches the network. */
 function seedPrincipalNames(client: QueryClient, orgId: string) {
@@ -240,20 +238,6 @@ describe("Work factory queue", () => {
 		expect(doc.body.textContent).not.toContain(ITEM_ID.slice(0, 8));
 		expect(html).not.toContain("data-row-id");
 		expect(doc.body.textContent).not.toContain("owner-1");
-	});
-
-	it("shortens opaque accountable UUIDs without abbreviating human labels", () => {
-		expect(workPrincipalLabel("5eed0028-0000-4000-8000-000000000028")).toBe(
-			"5eed0028…",
-		);
-		expect(workPrincipalLabel("owner-1")).toBe("owner-1");
-		expect(workPrincipalLabel(null)).toBe("Unassigned");
-		expect(
-			workPrincipalLabel(
-				"5eed0046-0000-4000-8000-000000000046",
-				"external_agent",
-			),
-		).toBe("external_agent:5eed0046…");
 	});
 
 	it("renders business disposition independently from derived readiness", () => {
@@ -632,7 +616,7 @@ describe("Work item read-only ledgers", () => {
 					{
 						id: "44444444-4444-4444-8444-444444444444",
 						runtimeState: "finished",
-						executorType: "external_agent",
+						executorType: "tedi",
 						executorId: "executor-1",
 						attemptNumber: 1,
 					},
@@ -671,6 +655,8 @@ describe("Work item read-only ledgers", () => {
 		expect(html).toContain('aria-label="Copy to clipboard"');
 		expect(html).toContain("Readback");
 		expect(html).toContain("Attempt settled");
+		expect(html).toContain("Tedi");
+		expect(html).not.toContain("executor-1");
 		expect(html).not.toContain('data-slot="card"');
 	});
 
@@ -688,13 +674,6 @@ describe("Work item read-only ledgers", () => {
 		expect(html).toContain("The expected result has not been described yet.");
 		expect(html).toContain("No attempts on this page.");
 		expect(html).toContain("No lifecycle events recorded.");
-	});
-
-	it("quiets long event principals while preserving short human labels", () => {
-		expect(workEventActorLabel("owner-1", "user")).toBe("user:owner-1");
-		expect(workEventActorLabel("U000000000000000000000000000", "user")).toBe(
-			"user:U0000000…",
-		);
 	});
 });
 
@@ -769,11 +748,11 @@ describe("Recorded Work outcomes and activity", () => {
 				}}
 			/>,
 		);
-		expect(html).toContain("Codex chat 01a0fd32… · os-ux");
-		expect(html).toContain(`title="${key}"`);
+		expect(html).toContain("Codex chat · os-ux");
+		expect(html).not.toContain("01a0fd32");
 		expect(html).not.toContain("99999999");
 		expect(workAttemptSessionLabel("codex:customer-export-chat")).toBe(
-			"Session codex:customer-export-chat",
+			"Codex chat",
 		);
 	});
 	it("shows recorded result, finish time and commits without converting them into live verification", () => {
@@ -812,7 +791,8 @@ describe("Recorded Work outcomes and activity", () => {
 				}}
 			/>,
 		);
-		expect(html).toContain("Session claude:bound-session");
+		expect(html).toContain("Agent session");
+		expect(html).not.toContain("bound-session");
 		expect(html).toContain("Last update");
 		expect(html).not.toContain("Online");
 	});
@@ -1086,6 +1066,6 @@ describe("Attempt telemetry on Work Item pages", () => {
 				}}
 			/>,
 		);
-		expect(subCentHtml).toContain("Est. &lt;$0.01");
+		expect(subCentHtml).toContain("Est. $0.0034");
 	});
 });

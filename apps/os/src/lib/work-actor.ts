@@ -20,7 +20,7 @@ export function resolveWorkContributor(
 	const contributor = ref.contributor;
 	const represented = directory.get(
 		`user:${contributor.representedUserId}`,
-	) ?? { name: `User ${contributor.representedUserId}` };
+	) ?? { name: "team member" };
 	return {
 		name: contributor.displayName,
 		image: contributor.imageUrl,

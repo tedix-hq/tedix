@@ -99,8 +99,7 @@ export function interactionSubject(request: {
 }
 
 /**
- * What a request is about: the linked Work item's title, else the kind of
- * record with a short id. A full UUID wrapped into five lines on phones.
+ * What a request is about: the most specific context and its name when known.
  */
 export function interactionContextLabel(
 	request: {
@@ -108,12 +107,16 @@ export function interactionContextLabel(
 		caseId?: string | null;
 		projectId?: string | null;
 	},
-	workItemTitle?: string | null,
+	labels: {
+		workItemTitle?: string | null;
+		epicTitle?: string;
+		projectName?: string;
+	},
 ): string {
-	if (workItemTitle) return workItemTitle;
-	if (request.workItemId) return `Work item ${request.workItemId.slice(0, 8)}`;
-	if (request.caseId) return `Case ${request.caseId.slice(0, 8)}`;
-	if (request.projectId) return `Project ${request.projectId.slice(0, 8)}`;
+	if (labels.workItemTitle) return labels.workItemTitle;
+	if (request.workItemId) return "Work item";
+	if (request.caseId) return labels.epicTitle || "Unknown epic";
+	if (request.projectId) return labels.projectName || "Unknown project";
 	return "Context unavailable";
 }
 

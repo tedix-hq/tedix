@@ -4,10 +4,12 @@ import type {
 	SkillWorkflowStep,
 } from "@tedix/api-contract/contracts/cognitive";
 import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import { formatDurationMs } from "@/lib/time";
+import { workItemDetailQueryOptions } from "@/lib/os-query-options";
 import { RunStatusChip } from "./activity-runs";
 import {
 	RunArtifactRow,
@@ -18,7 +20,33 @@ import {
 	RunRationaleRow,
 	RunStepRow,
 } from "./run-detail-sections";
-import { ConnectionRecoveryNotice, extractGateField } from "./run-detail";
+import {
+	ConnectionRecoveryNotice,
+	extractGateField,
+	RunWorkItemLink,
+} from "./run-detail";
+
+it.each(["Restore workspace access", undefined])(
+	"links the run's Work item without showing its ID (%s)",
+	(title) => {
+		const id = "5eed0046-0000-4000-8000-000000000046";
+		const client = new QueryClient();
+		if (title)
+			client.setQueryData<unknown>(workItemDetailQueryOptions(id).queryKey, {
+				workItem: { title },
+			});
+		const html = renderToStaticMarkup(
+			<QueryClientProvider client={client}>
+				<RunWorkItemLink workItemId={id} />
+			</QueryClientProvider>,
+		);
+		const link = new DOMParser()
+			.parseFromString(html, "text/html")
+			.querySelector("a");
+		expect(link?.getAttribute("href")).toBe(`/work/items/${id}`);
+		expect(link?.textContent).toBe(title ?? "Work item");
+	},
+);
 
 describe("run sections", () => {
 	const inspection = {

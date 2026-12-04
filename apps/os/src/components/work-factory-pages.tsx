@@ -115,10 +115,9 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
-import { workPrincipalLabel, workPrincipalTooltip } from "@/lib/work-display";
+import { workPrincipalTooltip } from "@/lib/work-display";
 import {
 	PageControls,
-	namedWorkPrincipal,
 	useCursorPaging,
 	useWorkPrincipalNames,
 } from "./work-operations-shared";
@@ -211,9 +210,7 @@ export function WorkItemReadOnlyLedgers({
 }) {
 	useOsFormattingPreferences();
 	const eventActorName = (type: string, id: string) =>
-		principalNames?.has(`${type}:${id}`)
-			? namedWorkPrincipal(type, id, principalNames)
-			: workEventActorLabel(id, type);
+		workPrincipalTooltip(type, id, principalNames);
 	return (
 		<>
 			<SectionCollection
@@ -255,25 +252,12 @@ export function WorkItemReadOnlyLedgers({
 							>
 								<div className="min-w-0">
 									<Text weight="medium">Attempt {attempt.attemptNumber}</Text>
-									<Text
-										role="label"
-										tone="mono-secondary"
-										title={workPrincipalTooltip(
+									<Text role="label" tone="mono-secondary">
+										{workPrincipalTooltip(
 											attempt.executorType,
 											attempt.executorId,
 											principalNames,
 										)}
-									>
-										{principalNames
-											? namedWorkPrincipal(
-													attempt.executorType,
-													attempt.executorId,
-													principalNames,
-												)
-											: workPrincipalLabel(
-													attempt.executorId,
-													attempt.executorType,
-												)}
 									</Text>
 									<WorkAttemptActivity attempt={attempt} />
 								</div>
@@ -376,16 +360,7 @@ export function WorkItemReadOnlyLedgers({
 									</Text>
 								) : null}
 								<Text role="label" tone="secondary">
-									<span
-										title={workPrincipalTooltip(
-											event.actorType,
-											event.actorId,
-											principalNames,
-										)}
-									>
-										{eventActorName(event.actorType, event.actorId)}
-									</span>{" "}
-									·{" "}
+									{eventActorName(event.actorType, event.actorId)} ·{" "}
 									<time
 										dateTime={event.occurredAt}
 										title={absoluteTime(event.occurredAt)}
@@ -570,7 +545,9 @@ export function workOwnerName(
 	if (!id) return OS_COPY.work.unassigned;
 	const named = type
 		? names.get(`${type}:${id}`)
-		: (names.get(`user:${id}`) ?? names.get(`tedi:${id}`));
+		: (names.get(`user:${id}`) ??
+			names.get(`tedi:${id}`) ??
+			names.get(`external_agent:${id}`));
 	return named ?? OS_COPY.work.ownerUnavailable;
 }
 
@@ -1272,15 +1249,6 @@ export function compactEvidenceUri(uri: string): string {
 	return `${uri.slice(0, 35)}…${uri.slice(-14)}`;
 }
 
-export function workEventActorLabel(
-	actorId: string,
-	actorType: string,
-): string {
-	const label = workPrincipalLabel(actorId, actorType);
-	if (label.length <= 28) return label;
-	return `${actorType}:${actorId.slice(0, 8)}…`;
-}
-
 type WorkAttemptActivityFields = {
 	executorSessionId?: string | null;
 	externalSessionKey?: string | null;
@@ -1293,12 +1261,12 @@ type WorkAttemptActivityFields = {
 };
 
 export function workAttemptSessionLabel(session: string): string {
-	const codex =
-		/^codex:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(?:[-:](.+))?$/i.exec(
+	if (!session.startsWith("codex:")) return "Agent session";
+	const slug =
+		/^codex:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}[-:]([a-z][a-z0-9-]*)$/i.exec(
 			session,
-		);
-	if (!codex?.[1]) return `Session ${compactEvidenceUri(session)}`;
-	return `Codex chat ${codex[1].slice(0, 8)}…${codex[2] ? ` · ${compactEvidenceUri(codex[2])}` : ""}`;
+		)?.[1];
+	return slug ? `Codex chat · ${slug}` : "Codex chat";
 }
 
 export function WorkAttemptActivity({
@@ -1346,13 +1314,7 @@ export function WorkAttemptActivity({
 			) : null}
 			<CollapsibleDefaultTrigger>Session details</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent keepMounted>
-				<Text
-					as="span"
-					role="label"
-					tone="secondary"
-					title={session ?? undefined}
-					className="break-all"
-				>
+				<Text as="span" role="label" tone="secondary" className="break-all">
 					{session ? workAttemptSessionLabel(session) : "Session not recorded"}
 				</Text>
 			</CollapsibleDefaultContent>
