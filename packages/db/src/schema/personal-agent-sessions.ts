@@ -1,4 +1,5 @@
 import {
+	index,
 	integer,
 	primaryKey,
 	sqliteTable,
@@ -40,4 +41,23 @@ export const personalAgentClientRates = sqliteTable(
 		requests: integer("requests").notNull(),
 	},
 	(t) => [primaryKey({ columns: [t.organizationId, t.clientId] })],
+);
+
+/** Expiring, atomic replay claims for OAuth assertions and authorization codes. */
+export const personalAgentOAuthClaims = sqliteTable(
+	"personal_agent_oauth_claims",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		digest: text("digest").notNull(),
+		expiresAt: integer("expires_at").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.organizationId, t.digest] }),
+		index("personal_agent_oauth_claims_expiry").on(
+			t.organizationId,
+			t.expiresAt,
+		),
+	],
 );

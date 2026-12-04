@@ -7,7 +7,6 @@ import type { PersonalAgentSessionRequestSchema } from "@tedix/api-contract/sche
 import type * as z from "zod";
 import type { DbClient } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb } from "@tedix/db/core-store/scope";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import {
 	getOrganizationById,
@@ -17,7 +16,7 @@ import {
 	consumePersonalAgentClientRate,
 	continuePersonalAgentSession,
 } from "@tedix/db/queries/personal-agent-sessions";
-import { loadPoppyAgentPublicDocument } from "./poppy-agent-identity";
+import { poppyAgentIdentityDocuments } from "./poppy-agent-identity";
 
 type IdentityHostEnv = Pick<CloudflareEnv, "API_URL" | "SECRETS_MASTER_KEY"> &
 	CoreStoreEnv;
@@ -25,36 +24,12 @@ type IdentityHostEnv = Pick<CloudflareEnv, "API_URL" | "SECRETS_MASTER_KEY"> &
 /** Rate bucket shared by every unidentified visitor of one organization. */
 const UNIDENTIFIED_RATE_BUCKET = "poppy:unidentified";
 
-const TEDIX_IDENTITY_PATH =
-	/^\/poppy-agent\/([a-z0-9][a-z0-9-]{0,127})\/(client|jwks)\.json$/;
-
-/**
- * A tedi's Poppy identity documents live on this Worker's own origin. The
- * verifier's public-URL guard refuses that origin, and a Worker's fetch to
- * its own hostname never reaches its route, so documents there are rendered
- * with the loader the public route uses. Every other client_id keeps the
- * guarded network fetch.
- */
-function loadOwnIdentityDocument(env: IdentityHostEnv) {
-	return async (url: string): Promise<Record<string, unknown> | null> => {
-		const match = TEDIX_IDENTITY_PATH.exec(new URL(url).pathname);
-		if (!match) return null;
-		return loadPoppyAgentPublicDocument(
-			env,
-			coreDb(env),
-			match[1]!,
-			match[2] as "client" | "jwks",
-		);
-	};
-}
-
 // One verifier per isolate, like its caches; the Worker env is fixed there.
 let verifier: ReturnType<typeof createPersonalAgentSessionVerifier> | undefined;
 function verifierFor(env: IdentityHostEnv) {
-	verifier ??= createPersonalAgentSessionVerifier({
-		ownOrigin: new URL(env.API_URL).origin,
-		loadOwnDocument: loadOwnIdentityDocument(env),
-	});
+	verifier ??= createPersonalAgentSessionVerifier(
+		poppyAgentIdentityDocuments(env),
+	);
 	return verifier;
 }
 

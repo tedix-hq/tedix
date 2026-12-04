@@ -7,7 +7,8 @@ export interface PersonalAgentClientPolicy {
 	blockedClientIds?: readonly string[];
 }
 
-interface ClientKeys {
+interface ClientIdentity {
+	metadata: { clientId: string; jwksUri: string };
 	keys: JSONWebKeySet;
 	expiresAt: number;
 }
@@ -50,12 +51,12 @@ export interface PersonalAgentKeyResolverOptions {
 }
 
 /** One instance per isolate, with bounded caches and in-flight fetches. */
-export function createPersonalAgentKeyResolver(
+export function createPersonalAgentIdentityResolver(
 	options: PersonalAgentKeyResolverOptions,
 ) {
 	const now = options.now ?? Date.now;
-	const cache = new Map<string, ClientKeys>();
-	const pending = new Map<string, Promise<ClientKeys>>();
+	const cache = new Map<string, ClientIdentity>();
+	const pending = new Map<string, Promise<ClientIdentity>>();
 	// Failed lookups and unknown kids also consume the refresh budget.
 	const attempts = new Map<string, number>();
 	const ownOrigin = options.loadOwnDocument ? options.ownOrigin : undefined;
@@ -116,7 +117,7 @@ export function createPersonalAgentKeyResolver(
 		return value as Record<string, unknown>;
 	}
 
-	async function clientKeys(clientId: string, force = false) {
+	async function clientIdentity(clientId: string, force = false) {
 		const existing = cache.get(clientId);
 		if (existing && !force && existing.expiresAt > now()) return existing;
 		const inflight = pending.get(clientId);
@@ -134,20 +135,18 @@ export function createPersonalAgentKeyResolver(
 		attempts.delete(clientId);
 		attempts.set(clientId, now());
 		const load = (async () => {
-			const metadata = await document(clientId);
-			requireValue(metadata.client_id === clientId);
-			requireValue(typeof metadata.jwks_uri === "string");
-			requireValue(
-				agentUrl(metadata.jwks_uri).host === agentUrl(clientId).host,
-			);
-			const jwks = await document(metadata.jwks_uri);
+			const { client_id, jwks_uri } = await document(clientId);
+			requireValue(client_id === clientId && typeof jwks_uri === "string");
+			requireValue(agentUrl(jwks_uri).host === agentUrl(clientId).host);
+			const metadata = { clientId: client_id, jwksUri: jwks_uri };
+			const jwks = await document(metadata.jwksUri);
 			requireValue(
 				Array.isArray(jwks.keys) &&
 					jwks.keys.length > 0 &&
 					jwks.keys.length <= 32,
 			);
 			const keys = { keys: jwks.keys.map(publicPersonalAgentKey) };
-			const result = { keys, expiresAt: now() + CACHE_MS };
+			const result = { metadata, keys, expiresAt: now() + CACHE_MS };
 			if (cache.size >= MAX_CLIENTS) cache.delete(cache.keys().next().value!);
 			cache.set(clientId, result);
 			return result;
@@ -170,13 +169,16 @@ export function createPersonalAgentKeyResolver(
 		requireValue(
 			!policy?.allowedClientIds || policy.allowedClientIds.includes(clientId),
 		);
-		let material = await clientKeys(clientId);
+		let material = await clientIdentity(clientId);
 		if (
 			kid !== undefined &&
 			!material.keys.keys.some((key) => key.kid === kid)
 		) {
-			material = await clientKeys(clientId, true);
+			material = await clientIdentity(clientId, true);
 		}
-		return createLocalJWKSet(material.keys);
+		return {
+			metadata: material.metadata,
+			keys: createLocalJWKSet(material.keys),
+		};
 	};
 }

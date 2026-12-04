@@ -9,6 +9,8 @@ import {
 	type PoppyAgentIdentityView,
 } from "@tedix/api-contract/schemas/poppy-agent";
 import type { DbClient } from "@tedix/db/client";
+import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { getTediByGlobalSlug } from "@tedix/db/queries/tedis";
 import {
 	deleteTediSecret,
@@ -35,6 +37,26 @@ type PoppyAgentEnv = Pick<CloudflareEnv, "API_URL" | "SECRETS_MASTER_KEY">;
 
 function apiOrigin(env: PoppyAgentEnv): string {
 	return new URL(env.API_URL).origin;
+}
+
+const TEDIX_IDENTITY_PATH =
+	/^\/poppy-agent\/([a-z0-9][a-z0-9-]{0,127})\/(client|jwks)\.json$/;
+
+/** Same-Worker identity requests use the public document loader directly. */
+export function poppyAgentIdentityDocuments(env: PoppyAgentEnv & CoreStoreEnv) {
+	return {
+		ownOrigin: apiOrigin(env),
+		async loadOwnDocument(url: string) {
+			const match = TEDIX_IDENTITY_PATH.exec(new URL(url).pathname);
+			if (!match) return null;
+			return loadPoppyAgentPublicDocument(
+				env,
+				coreDb(env),
+				match[1]!,
+				match[2] as "client" | "jwks",
+			);
+		},
+	};
 }
 
 function identityUrls(

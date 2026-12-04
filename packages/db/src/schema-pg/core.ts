@@ -15940,6 +15940,28 @@ export const personalAgentClientRates = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const personalAgentOAuthClaims = pgTable(
+	"personal_agent_oauth_claims",
+	{
+		organizationId: text("organization_id").notNull(),
+		digest: text("digest").notNull(),
+		expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t["organizationId"], t["digest"]] }),
+		index("personal_agent_oauth_claims_expiry").on(
+			t["organizationId"],
+			t["expiresAt"],
+		),
+		foreignKey({
+			name: "personal_agent_oauth_claims_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const personalAgentSessions = pgTable(
 	"personal_agent_sessions",
 	{
@@ -16423,6 +16445,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(supportTickets), supportTickets],
 	[getTableName(oidcSessions), oidcSessions],
 	[getTableName(personalAgentClientRates), personalAgentClientRates],
+	[getTableName(personalAgentOAuthClaims), personalAgentOAuthClaims],
 	[getTableName(personalAgentSessions), personalAgentSessions],
 ]);
 function referencedColumn(tableName: string, columnName: string): AnyPgColumn {

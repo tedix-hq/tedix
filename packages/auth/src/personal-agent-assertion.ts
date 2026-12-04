@@ -1,12 +1,12 @@
 import { decodeJwt, decodeProtectedHeader, jwtVerify } from "jose";
 import {
-	createPersonalAgentKeyResolver,
+	createPersonalAgentIdentityResolver,
 	type PersonalAgentClientPolicy,
 	type PersonalAgentKeyResolverOptions,
 } from "./personal-agent-identity";
 
 const ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
-const ALGORITHMS = ["ES256", "PS384"];
+export const PERSONAL_AGENT_ASSERTION_ALGORITHMS = ["ES256", "PS384"];
 const MAX_ASSERTION_LENGTH = 16 * 1024;
 const MAX_LIFETIME_SECONDS = 300;
 
@@ -22,24 +22,25 @@ function requireAssertion(condition: unknown): asserts condition {
 	if (!condition) throw new PersonalAgentAssertionFailure();
 }
 
+interface AssertionClaim {
+	issuer: string;
+	clientId: string;
+	jti: string;
+	/** Unix time in seconds. */
+	expiresAt: number;
+}
+
 export function createPersonalAgentAssertionVerifier(
-	options: PersonalAgentKeyResolverOptions & {
-		/** The exact RFC 8414 issuer for this tenant, from trusted server configuration. */
-		issuer: string;
-		/** Atomically claim (issuer, clientId, jti) across all issuer instances until expiresAt. */
-		claimAssertion: (claim: {
-			issuer: string;
-			clientId: string;
-			jti: string;
-			/** Unix time in seconds. */
-			expiresAt: number;
-		}) => Promise<boolean>;
-	},
+	options: PersonalAgentKeyResolverOptions,
 ) {
-	const resolveKeys = createPersonalAgentKeyResolver(options);
+	const resolveIdentity = createPersonalAgentIdentityResolver(options);
 	const now = options.now ?? Date.now;
 
 	return async function verify(input: {
+		/** The exact RFC 8414 issuer from trusted tenant configuration. */
+		issuer: string;
+		/** Atomically claim (issuer, clientId, jti) across all issuer instances. */
+		claimAssertion: (claim: AssertionClaim) => Promise<boolean>;
 		assertion: string;
 		assertionType: string;
 		clientId?: string;
@@ -53,7 +54,7 @@ export function createPersonalAgentAssertionVerifier(
 			const header = decodeProtectedHeader(input.assertion);
 			requireAssertion(
 				typeof header.alg === "string" &&
-					ALGORITHMS.includes(header.alg) &&
+					PERSONAL_AGENT_ASSERTION_ALGORITHMS.includes(header.alg) &&
 					(header.kid === undefined ||
 						(typeof header.kid === "string" &&
 							header.kid.length > 0 &&
@@ -73,7 +74,7 @@ export function createPersonalAgentAssertionVerifier(
 					clientId.length > 0 &&
 					iss === clientId &&
 					(input.clientId === undefined || input.clientId === clientId) &&
-					aud === options.issuer &&
+					aud === input.issuer &&
 					typeof jti === "string" &&
 					jti.length > 0 &&
 					jti.length <= 512 &&
@@ -84,14 +85,19 @@ export function createPersonalAgentAssertionVerifier(
 					exp > currentSeconds &&
 					exp - iat <= MAX_LIFETIME_SECONDS,
 			);
-			const keys = await resolveKeys(clientId, header.kid, input.policy);
+			const { keys, metadata } = await resolveIdentity(
+				clientId,
+				header.kid,
+				input.policy,
+			);
 			await jwtVerify(input.assertion, keys, {
-				algorithms: ALGORITHMS,
+				algorithms: PERSONAL_AGENT_ASSERTION_ALGORITHMS,
+				issuer: metadata.clientId,
 				currentDate: new Date(now()),
 			});
 			requireAssertion(
-				await options.claimAssertion({
-					issuer: options.issuer,
+				await input.claimAssertion({
+					issuer: input.issuer,
 					clientId,
 					jti,
 					expiresAt: exp,

@@ -26,12 +26,17 @@ async function fixture(alg = "ES256") {
 		claims.add(claim.jti);
 		return true;
 	});
-	const verify = createPersonalAgentAssertionVerifier({
-		issuer,
+	const verifyAssertion = createPersonalAgentAssertionVerifier({
 		fetchFn,
-		claimAssertion,
 		now: () => now * 1000,
 	});
+
+	const verify = (
+		input: Omit<
+			Parameters<typeof verifyAssertion>[0],
+			"issuer" | "claimAssertion"
+		>,
+	) => verifyAssertion({ ...input, issuer, claimAssertion });
 
 	function sign(overrides: JWTPayload = {}, key = privateKey) {
 		return new SignJWT({

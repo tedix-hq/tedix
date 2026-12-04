@@ -10,9 +10,11 @@ import { schemaDdl } from "../test/schema-ddl";
 import { organizations } from "../schema/organizations";
 import {
 	personalAgentClientRates,
+	personalAgentOAuthClaims,
 	personalAgentSessions,
 } from "../schema/personal-agent-sessions";
 import {
+	claimPersonalAgentOAuthProof,
 	consumePersonalAgentClientRate,
 	continuePersonalAgentSession,
 	endPersonalAgentSession,
@@ -43,7 +45,12 @@ async function fixture(store: "d1" | "postgres") {
 	const sqlite = new DatabaseSync(":memory:");
 	close = () => sqlite.close();
 	sqlite.exec(
-		schemaDdl(organizations, personalAgentSessions, personalAgentClientRates),
+		schemaDdl(
+			organizations,
+			personalAgentSessions,
+			personalAgentClientRates,
+			personalAgentOAuthClaims,
+		),
 	);
 	sqlite
 		.prepare("INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)")
@@ -64,6 +71,35 @@ const session = {
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`personal agent sessions (${store})`, () => {
+		it("claims each OAuth proof once until expiry, within its organization", async () => {
+			const { db } = await fixture(store);
+			const claim = {
+				organizationId: "org-example",
+				digest: "proof",
+				now: 100,
+				expiresAt: 200,
+			};
+			expect(await claimPersonalAgentOAuthProof(db, claim)).toBe(true);
+			expect(
+				await claimPersonalAgentOAuthProof(db, { ...claim, expiresAt: 300 }),
+			).toBe(false);
+			expect(
+				await claimPersonalAgentOAuthProof(db, {
+					...claim,
+					organizationId: "other-org",
+				}),
+			).toBe(true);
+			expect(
+				await claimPersonalAgentOAuthProof(db, { ...claim, now: 200 }),
+			).toBe(false);
+			expect(
+				await claimPersonalAgentOAuthProof(db, {
+					...claim,
+					now: 200,
+					expiresAt: 300,
+				}),
+			).toBe(true);
+		});
 		it("starts once, continues, and permits multiple Sessions per user", async () => {
 			const { db } = await fixture(store);
 			expect(await continuePersonalAgentSession(db, session)).toBe("started");

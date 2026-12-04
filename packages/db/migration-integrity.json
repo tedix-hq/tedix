@@ -2296,6 +2296,10 @@
 		{
 			"name": "20261204101051_graph-retrieval-evidence-archives/migration.sql",
 			"sha256": "5a33b96f57646169986cbe68539be3b72a6db7d387b2e21c8761373977a85567"
+		},
+		{
+			"name": "20261204170653_personal-agent-oauth-claims/migration.sql",
+			"sha256": "9cc9ac57714aef803c6c2b0b0ad30f904924f84f9dc3d62de3dedb1ac7ba04bc"
 		}
 	]
 }

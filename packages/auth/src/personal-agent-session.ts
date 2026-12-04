@@ -7,7 +7,7 @@ import {
 	jwtVerify,
 } from "jose";
 import {
-	createPersonalAgentKeyResolver,
+	createPersonalAgentIdentityResolver,
 	publicPersonalAgentKey,
 	type PersonalAgentClientPolicy,
 	type PersonalAgentKeyResolverOptions,
@@ -47,7 +47,7 @@ export function createPersonalAgentSessionVerifier(
 	options: PersonalAgentKeyResolverOptions = {},
 ) {
 	const now = options.now ?? Date.now;
-	const resolveKeys = createPersonalAgentKeyResolver(options);
+	const resolveIdentity = createPersonalAgentIdentityResolver(options);
 
 	return async function verify(input: {
 		request: Request;
@@ -79,7 +79,7 @@ export function createPersonalAgentSessionVerifier(
 				["ES256", "PS384"].includes(delegationHeader.alg!) &&
 					identifier(delegationHeader.kid),
 			);
-			const keys = await resolveKeys(
+			const { keys } = await resolveIdentity(
 				clientId,
 				delegationHeader.kid,
 				input.policy,

@@ -1,8 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import {
 	personalAgentClientRates as schemaPersonalAgentClientRates,
+	personalAgentOAuthClaims as schemaPersonalAgentOAuthClaims,
 	personalAgentSessions as schemaPersonalAgentSessions,
 } from "../schema/personal-agent-sessions";
 
@@ -105,4 +106,37 @@ export async function endPersonalAgentSession(
 		.update(personalAgentSessions)
 		.set({ endedAt: p.now })
 		.where(sessionWhere(db, p));
+}
+
+export async function claimPersonalAgentOAuthProof(
+	db: DbQueryClient,
+	input: {
+		organizationId: string;
+		digest: string;
+		expiresAt: number;
+		now: number;
+	},
+): Promise<boolean> {
+	if (input.expiresAt <= input.now) return false;
+	const claims = coreTable(db, schemaPersonalAgentOAuthClaims);
+	const [, inserted] = await db.batch([
+		db
+			.delete(claims)
+			.where(
+				and(
+					eq(claims.organizationId, input.organizationId),
+					lte(claims.expiresAt, input.now),
+				),
+			),
+		db
+			.insert(claims)
+			.values({
+				organizationId: input.organizationId,
+				digest: input.digest,
+				expiresAt: input.expiresAt,
+			})
+			.onConflictDoNothing()
+			.returning({ digest: claims.digest }),
+	]);
+	return inserted.length === 1;
 }
