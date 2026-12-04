@@ -1,4 +1,9 @@
-import { formatNumber, formatPercent, formatPercentPoints } from "@/lib/format";
+import {
+	formatNumber,
+	formatPercent,
+	formatPercentPoints,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import {
 	ArrowCounterClockwise,
 	ArrowDown,
@@ -112,12 +117,7 @@ const EFFORT_LABELS: Record<string, string> = {
 	max: "Max",
 };
 
-const EXPLORATION_OPTIONS = [
-	{ value: "0", label: "Off (0%)" },
-	{ value: "0.15", label: "15%" },
-	{ value: "0.3", label: "30%" },
-	{ value: "0.5", label: "50%" },
-] as const;
+const EXPLORATION_SHARES = ["0", "0.15", "0.3", "0.5"];
 
 interface CellEditorTarget {
 	provider: ProviderSummary;
@@ -1119,6 +1119,7 @@ function ClefAndFallbackSection({
 	}) => void;
 	onMoveRoute: (tier: RoutingTier, fromIndex: number, toIndex: number) => void;
 }) {
+	useOsFormattingPreferences();
 	const decide = policy.routing.decide ?? "clef";
 	const exploration = String(policy.routing.explorationShare ?? 0.15);
 	const [selectedTier, setSelectedTier] = useState<RoutingTier>("general");
@@ -1172,11 +1173,17 @@ function ClefAndFallbackSection({
 								ariaLabel="Exploration share"
 								compact
 								value={
-									EXPLORATION_OPTIONS.some((o) => o.value === exploration)
+									EXPLORATION_SHARES.includes(exploration)
 										? exploration
 										: "0.15"
 								}
-								options={[...EXPLORATION_OPTIONS]}
+								options={EXPLORATION_SHARES.map((value) => {
+									const percent = formatPercent(Number(value));
+									return {
+										value,
+										label: value === "0" ? `Off (${percent})` : percent,
+									};
+								})}
 								onValueChange={(next) =>
 									!busy && onUpdateClef({ explorationShare: Number(next) })
 								}
