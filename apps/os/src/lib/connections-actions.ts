@@ -230,7 +230,7 @@ export function continueDesktopOauth(target: Window): boolean {
 		if (
 			!isBrokerAuthorizeUrl(authorize) ||
 			!appId ||
-			!connectionInstanceId ||
+			connectionInstanceId === "" ||
 			!nonce ||
 			!ticket ||
 			!returnPath.startsWith("/") ||
@@ -245,7 +245,7 @@ export function continueDesktopOauth(target: Window): boolean {
 		if (
 			!keepConnectionFlow(target, {
 				appId,
-				connectionInstanceId,
+				...(connectionInstanceId ? { connectionInstanceId } : {}),
 				nonce,
 				ticket,
 				effectiveScope: "user",
@@ -422,7 +422,6 @@ export async function startOauthConnect(input: {
 	};
 	if (
 		input.effectiveScope === "user" &&
-		input.connectionInstanceId &&
 		input.registrationMode !== "cimd" &&
 		navigator.userAgent.split(" ").includes("TedixDesktopOAuth/1")
 	) {
@@ -435,7 +434,9 @@ export async function startOauthConnect(input: {
 		const parameters = new URLSearchParams({
 			authorize,
 			appId: flow.appId,
-			connectionInstanceId: input.connectionInstanceId,
+			...(flow.connectionInstanceId
+				? { connectionInstanceId: flow.connectionInstanceId }
+				: {}),
 			nonce: flow.nonce,
 			ticket: flow.ticket,
 			returnTo: `${pathname}${search}${hash}`,
