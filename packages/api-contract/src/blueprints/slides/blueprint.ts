@@ -80,7 +80,11 @@ export function buildSlidesBlueprint(
 					capabilities: [],
 					config: {
 						version: 1,
-						settings: { slot, blueprintVersion: SLIDES_BLUEPRINT_VERSION },
+						settings: {
+							slot,
+							blueprintVersion: SLIDES_BLUEPRINT_VERSION,
+							readySignal: true,
+						},
 					},
 					resourceGrants: [
 						{

@@ -120,14 +120,6 @@ try {
 						);
 						if (editor?.getAttribute("data-content-ready") === "true")
 							markPaint("editor-first-paint");
-						const saved = editor?.querySelector(
-							'[aria-label="Saved version while editor opens"]',
-						);
-						if (
-							saved?.querySelector("td") ||
-							saved?.textContent?.includes("Saved text for editor timing.")
-						)
-							markPaint("editor-saved-paint");
 					}).observe(document, {
 						subtree: true,
 						childList: true,
@@ -197,40 +189,39 @@ try {
 					await page.waitForFunction(
 						() => performance.getEntriesByName("editor-read-held").length > 0,
 					);
-					const snapshot = page.getByRole("region", {
-						name: "Saved version while editor opens",
-					});
-					await snapshot
-						.getByText(
-							kind === "sheet" ? "First" : "Saved text for editor timing.",
-							{ exact: true },
-						)
+					// While the editor waits, its space shows the editor's own
+					// background and a loading note, never a separate saved copy.
+					const editor = page.locator("[data-app-runtime-frame]");
+					await editor
+						.getByRole("status", { name: "Opening editor" })
 						.waitFor();
-					if (kind === "sheet")
-						for (const text of ["First", "Second", "Third", "Fourth"])
-							assert(
-								await snapshot.getByText(text, { exact: true }).isVisible(),
-							);
+					assert.equal(
+						await page.getByText("Showing the saved version").count(),
+						0,
+						"No separate saved copy is drawn before the editor",
+					);
 					assert(
 						!(await page
 							.locator('[data-app-runtime-frame][data-content-ready="true"]')
 							.count()),
-						"The saved version must stay readable before the held editor read returns",
+						"The editor stays hidden until its held read returns",
 					);
-					await page.waitForFunction(
-						() => performance.getEntriesByName("editor-saved-paint").length > 0,
-					);
-					const savedPaintMs = await page.evaluate(
-						() =>
-							performance.getEntriesByName("editor-saved-paint")[0]!.startTime -
-							performance.getEntriesByName("editor-open-click")[0]!.startTime,
-					);
-					console.log(
-						JSON.stringify({ kind, mode, savedPaintMs, heldReads: reads - 1 }),
-					);
-					assert(
-						savedPaintMs < 2000,
-						`${kind} saved version must paint within 2000ms while editor reads are held`,
+					const backgrounds = await editor.evaluate((node) => {
+						const placeholder = node.querySelector(
+							'[role="status"][aria-label="Opening editor"]',
+						)!.parentElement!;
+						return {
+							placeholder: getComputedStyle(placeholder).backgroundColor,
+							white: placeholder
+								.closest("[data-mode]")
+								?.getAttribute("data-mode"),
+						};
+					});
+					console.log(JSON.stringify({ kind, mode, backgrounds }));
+					assert.notEqual(
+						backgrounds.placeholder,
+						"rgba(0, 0, 0, 0)",
+						"The placeholder paints the editor's background colour",
 					);
 				} finally {
 					release.resolve();

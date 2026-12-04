@@ -140,9 +140,6 @@ const CatalogSurfaceApp = lazy(() =>
 const FileOutputView = lazy(async () => ({
 	default: (await import("./output-content")).FileOutputView,
 }));
-const SavedOutputContentView = lazy(async () => ({
-	default: (await import("./output-content")).SavedOutputContentView,
-}));
 
 /**
  * A runtime app in the workspace panel: loads the current revision's files
@@ -975,23 +972,19 @@ export function AppRuntimeSandbox({
 				)
 			}
 			loadingContent={
-				context.settings.readySignal === true &&
-				legacyResource &&
-				boundContent ? (
-					<section
-						aria-label="Saved version while editor opens"
-						aria-busy="true"
+				// One view: until the editor is ready the space it will fill
+				// shows its own background colour, so opening or switching
+				// files does not flash a separate white saved copy first.
+				context.settings.readySignal === true ? (
+					<div
+						data-mode={effectiveColorMode}
+						className="flex min-h-0 flex-1 bg-(--background)"
 					>
-						<p className="px-4 py-2 text-kumo-subtle">
-							Opening editor… Showing the saved version.
-						</p>
-						<Suspense fallback={<AppLoading />}>
-							<SavedOutputContentView
-								outputId={legacyResource.providerResourceId}
-								content={boundContent}
-							/>
-						</Suspense>
-					</section>
+						<AppLoading
+							className="app-loading-late min-h-40 flex-1"
+							label="Opening editor"
+						/>
+					</div>
 				) : undefined
 			}
 			translation={translation}

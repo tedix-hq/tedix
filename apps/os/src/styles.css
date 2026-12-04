@@ -1341,3 +1341,21 @@ html:has(.canvas-route-shell) {
 	padding-left: var(--spacing-tedix-gutter);
 	-webkit-app-region: no-drag;
 }
+
+/*
+ * A loading note that only appears when loading is slow: a quick open shows
+ * nothing but the background it will be replaced by.
+ */
+.app-loading-late {
+	animation: app-loading-late 200ms 300ms ease-out backwards;
+}
+@keyframes app-loading-late {
+	from {
+		opacity: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.app-loading-late {
+		animation-duration: 1ms;
+	}
+}
