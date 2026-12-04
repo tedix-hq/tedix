@@ -177,6 +177,9 @@ try {
 			await page
 				.getByRole("button", { name: "Choose organizations", exact: true })
 				.click();
+		await page
+			.getByRole("heading", { name: "Choose an organization", exact: true })
+			.waitFor();
 		for (const name of longNames) {
 			const label = page.getByText(name, { exact: true });
 			await label.waitFor();

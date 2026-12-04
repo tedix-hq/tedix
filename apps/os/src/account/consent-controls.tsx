@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import type { ConsentPermission } from "@/shared/consent-permissions";
+import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
 import { ConsentPermissionGroups } from "@/account/consent-permission-groups";
 
 export const CONSENT_STEPS = [
@@ -14,7 +15,7 @@ export const CONSENT_STEPS = [
 	{
 		id: "organizations",
 		label: "Organizations",
-		title: "Choose organizations",
+		title: IDENTITY_JOURNEY_COPY.workspaceSelection.title,
 	},
 	{ id: "review", label: "Review", title: "Review access" },
 ] as const;

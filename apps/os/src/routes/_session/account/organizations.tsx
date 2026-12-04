@@ -24,6 +24,7 @@ import {
 import { Button } from "@/components/kumo/button";
 import { Loader } from "@/components/kumo/loader";
 import { myWorkspacesDirectoryQueryOptions } from "@/lib/os-query-options";
+import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
 import { TedixBrandLogo, TedixBrandMark } from "@/shared/tedix-brand";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsIdentity } from "@/lib/use-os-identity";
@@ -37,7 +38,7 @@ export const Route = createFileRoute("/_session/account/organizations")({
 });
 
 function AccountOrganizationsRoute() {
-	useDocumentTitle("Choose an organization");
+	useDocumentTitle(IDENTITY_JOURNEY_COPY.workspaceSelection.title);
 	const tenant = resolveOsTenant(window.location.hostname);
 	const osPlatformDomain = resolveOsPlatformDomain(window.location.hostname);
 	const localEvaluation = tenant.kind === "local";

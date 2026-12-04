@@ -372,7 +372,7 @@ export function CliLoginPage() {
 					: step === "permissions"
 						? "Choose CLI permissions"
 						: step === "organizations"
-							? "Choose organizations"
+							? IDENTITY_JOURNEY_COPY.workspaceSelection.title
 							: "Review CLI access"
 			}
 			titleRef={selectingMultiple ? headingRef : undefined}

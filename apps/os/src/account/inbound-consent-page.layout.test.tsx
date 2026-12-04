@@ -361,6 +361,9 @@ describe("InboundConsentPage layout", () => {
 					? ["email", "profile"]
 					: ["mcp:apps.read", "mcp:apps.write", "email", "profile"];
 			await clickButton("Choose organizations");
+			expect(container.querySelector("h2")?.textContent).toBe(
+				"Choose an organization",
+			);
 			await clickButton("Review access");
 			expect(
 				container.querySelector('[aria-label="Selected organizations"]')
