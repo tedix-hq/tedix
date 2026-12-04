@@ -55,6 +55,31 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 	expect(
 		t3TurnResult({ ...state, messages: state.messages.slice(0, 1) }, "run-2"),
 	).toMatchObject({ exit: 0 });
+	// T3 answers the send before its thread lists the new run: keep waiting.
+	const sent = "run:thread:thread-1:ordinal:3";
+	for (const latestRunId of [null, "run:thread:thread-1:ordinal:2"])
+		expect(
+			t3TurnResult(
+				{
+					...state,
+					thread: { ...state.thread, status: "running", latestRunId },
+				},
+				sent,
+			),
+		).toBeUndefined();
+	// A later run means another turn took the thread.
+	expect(() =>
+		t3TurnResult(
+			{
+				...state,
+				thread: {
+					...state.thread,
+					latestRunId: "run:thread:thread-1:ordinal:4",
+				},
+			},
+			sent,
+		),
+	).toThrow("different latest run");
 	expect(isCompatibleT3Version("t3 v0.1.13")).toBe(true);
 	expect(isCompatibleT3Version("0.1.13")).toBe(true);
 	expect(isCompatibleT3Version("t3 v0.1.14")).toBe(true);

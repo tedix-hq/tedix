@@ -58,6 +58,8 @@ const t3SilenceLimit = 10 * 60_000;
 const resumeReadBudget = 2 * 60_000;
 /** While the pushed status is unchanged, still read the full thread this often. */
 const fullReadInterval = 60_000;
+/** How long a sent run may take to show up as the thread's latest run. */
+const runRecordGrace = 60_000;
 /** One bearer per runner process; T3 closes the socket when it expires. */
 const sessionTtl = "12h";
 /** How long a read waits for the shared connection before using the T3 CLI. */
@@ -826,8 +828,30 @@ export function extractT3RunTelemetry(
 	};
 }
 
+const runOrdinal = (runId: string) => {
+	const match = /:ordinal:(\d+)$/.exec(runId);
+	return match ? Number(match[1]) : undefined;
+};
+
+/**
+ * T3 returns a run id before its thread projection lists that run as latest.
+ * Until then the thread shows no run or an earlier one; only a later run
+ * means another turn took the thread.
+ */
+export function t3RunNotRecorded(
+	thread: T3ThreadState["thread"],
+	runId: string,
+) {
+	if (thread.latestRunId === runId) return false;
+	if (thread.latestRunId === null) return true;
+	const latest = runOrdinal(thread.latestRunId);
+	const sent = runOrdinal(runId);
+	return latest !== undefined && sent !== undefined && latest < sent;
+}
+
 export function t3TurnResult(state: T3ThreadState, runId: string) {
 	const { thread } = state;
+	if (t3RunNotRecorded(thread, runId)) return undefined;
 	if (thread.latestRunId !== runId)
 		throw new Error(
 			"T3 thread has a different latest run; its result cannot settle this Attempt",
@@ -875,6 +899,7 @@ function watchT3Turn(
 			// A slow or unreachable T3 is not a lost run: keep the Attempt and
 			// back off. Only a long silence or a definite answer ends the watch.
 			let lastAnswer = Date.now();
+			const watchedSince = lastAnswer;
 			let nextReadAt = 0;
 			let nextFullReadAt = 0;
 			let backoff = readInterval;
@@ -921,6 +946,13 @@ function watchT3Turn(
 						backoff = readInterval;
 						nextFullReadAt = Date.now() + fullReadInterval;
 						onRead(state);
+						if (
+							t3RunNotRecorded(state.thread, runId) &&
+							Date.now() - watchedSince > runRecordGrace
+						)
+							throw new Error(
+								`T3 has not recorded run ${runId} on its thread after ${runRecordGrace / 1000} seconds`,
+							);
 						const result = t3TurnResult(state, runId);
 						if (result && result.exit !== 2) {
 							stop();
