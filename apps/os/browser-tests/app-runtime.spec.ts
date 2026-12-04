@@ -12,6 +12,8 @@ try {
 		const width = 375;
 		const page = await browser.newPage({
 			viewport: { width, height: 812 },
+			isMobile: true,
+			hasTouch: true,
 			colorScheme: "light",
 		});
 		const values = new Map<string, unknown>([["unrelated", "keep"]]);
