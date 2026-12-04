@@ -420,7 +420,7 @@ describe("Website actions", () => {
 		).not.toContain("Settings");
 		expect(host.textContent).toContain("2026");
 		act(() => button(host, "Versions").click());
-		expect(host.textContent).toContain("Version bbbbbbb");
+		expect(host.textContent).toContain("Unpublished version");
 		expect(host.textContent).not.toContain(buildId);
 	});
 	it("explains an in-flight domain provisioning attempt and offers retry", () => {
