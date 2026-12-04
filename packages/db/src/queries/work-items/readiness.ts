@@ -35,11 +35,11 @@ import {
 	buildWorkRiskApprovalsStatement,
 } from "./approvals";
 import { findSpentCreditBudget } from "./budgets";
-import { dependencyBlocks, landedAndUnverified } from "./dependency-readiness";
+import { dependencyBlocks } from "./dependency-readiness";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore } from "../../core-store/dialect";
+import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
 import {
 	type WorkItemReadiness,
 	type WorkItem,
@@ -138,8 +138,8 @@ interface ReadinessFacts {
 	derivedAt: string;
 	activeAttemptId?: string;
 	reviewExecutorId?: string;
-	verificationHolder?: string;
-	landedUnverified: boolean;
+	/** The open independent Check of this Work and what its run blocker waits for. */
+	openCheck?: { id: string; wait?: string };
 	blockingDependencyId?: string;
 	hasResourceRequirement: boolean;
 	hasBudgetEnvelope: boolean;
@@ -409,7 +409,11 @@ function evaluateWorkItemReadiness(
 						: "No start date")),
 		},
 	];
-	const reviewWait = workReviewWaitDetail(item, facts.reviewExecutorId);
+	const reviewWait = workReviewWaitDetail(
+		item,
+		facts.reviewExecutorId,
+		facts.openCheck?.wait,
+	);
 	let state: WorkItemReadiness = "ready",
 		detail: string | undefined;
 	if (terminal) {
@@ -442,13 +446,18 @@ function evaluateWorkItemReadiness(
 	}
 	const reasons: WorkItemReadinessReason[] =
 		state === "ready" ? [] : [{ code: state, detail: detail! }];
-	if (accepted && facts.landedUnverified) {
-		const holder = facts.verificationHolder ?? facts.reviewExecutorId;
+	// The open Check is the one source of truth for verifying: the Work itself
+	// is never run again to verify it.
+	const check = accepted && item.handedInAt ? facts.openCheck : undefined;
+	if (check) {
+		const holder = facts.reviewExecutorId;
 		reasons.unshift({
 			code: "landed_verifying",
 			detail: holder
-				? `Landed, verifying. Held by ${holder}.`
-				: "Landed, verifying. Waiting for its independent Check.",
+				? `Landed, verifying. Held by ${holder} on Check ${check.id}.`
+				: check.wait
+					? `Landed, verifying. Check ${check.id}: ${check.wait}.`
+					: `Landed, verifying. Waiting for its independent Check ${check.id}.`,
 		});
 		return {
 			workItemId: item.id,
@@ -491,6 +500,37 @@ async function currentReviewExecutor(
 	return active?.executorId;
 }
 
+async function openWorkCheck(
+	db: DbQueryClient,
+	item: WorkItem,
+	at: string,
+): Promise<ReadinessFacts["openCheck"]> {
+	if (
+		!item.reviewWorkItemId ||
+		!item.handedInAt ||
+		item.disposition !== "accepted"
+	)
+		return;
+	const items = coreTable(db, d1WorkItems);
+	const [check] = await db
+		.select({
+			id: items.id,
+			wait: workRunBlockWait(db, at).as("run_block_wait"),
+		})
+		.from(items)
+		.where(
+			and(
+				eq(items.orgId, item.orgId),
+				eq(items.id, item.reviewWorkItemId),
+				eq(items.reviewOfWorkItemId, item.id),
+				eq(items.disposition, "accepted"),
+				sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
+			),
+		)
+		.limit(1);
+	return check ? { id: check.id, wait: check.wait ?? undefined } : undefined;
+}
+
 async function readinessInheritedAuthority(
 	db: DbQueryClient,
 	item: WorkItem,
@@ -514,8 +554,6 @@ interface ReadinessCapacity {
 	attemptLimitAvailable: boolean;
 	blockingDependencyId: string | null;
 	activeAttemptId: string | null;
-	verificationHolder: string | null;
-	landedUnverified: boolean;
 	hasResourceRequirement: boolean;
 	hasBudgetEnvelope: boolean;
 	hasSpentCreditBudget: boolean;
@@ -736,16 +774,6 @@ async function loadReadinessCapacities(
 						)}
 					LIMIT 1
 				)`}`.as("blocking_dependency_id"),
-				landedUnverified:
-					sql<boolean>`${landedAndUnverified(db, workItems.orgId, workItems.id)}`.as(
-						"landed_unverified",
-					),
-				verificationHolder: sql<string | null>`${sql`(
-					SELECT COALESCE(a.external_session_key, a.executor_id) FROM ${workAttempts} a
-					WHERE a.org_id=${params.orgId} AND a.work_item_id=${workItems.id}
-						AND a.runtime_state IN ('queued','running','waiting','retrying')
-						AND a.expires_at>${derivedAt} LIMIT 1
-				)`}`.as("verification_holder"),
 				// Nested SQL preserves outer-column qualification in SELECT projections.
 				activeAttemptId: sql<string | null>`${sql`(
 					SELECT a.id FROM ${workAttempts} a
@@ -867,8 +895,7 @@ async function deriveReadiness(
 		derivedAt,
 		activeAttemptId: capacity.activeAttemptId ?? undefined,
 		reviewExecutorId: await currentReviewExecutor(db, item, derivedAt),
-		landedUnverified: Boolean(capacity.landedUnverified),
-		verificationHolder: capacity.verificationHolder ?? undefined,
+		openCheck: await openWorkCheck(db, item, derivedAt),
 		blockingDependencyId: capacity.blockingDependencyId ?? undefined,
 		hasResourceRequirement: Boolean(capacity.hasResourceRequirement),
 		hasBudgetEnvelope: Boolean(capacity.hasBudgetEnvelope),
@@ -914,10 +941,6 @@ export async function listWorkItemReadinessProjection(
 	const rows = await db
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
-			landedUnverified:
-				sql<boolean>`${landedAndUnverified(db, workItems.orgId, workItems.id)}`.as(
-					"landed_unverified",
-				),
 			runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
 			humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
 				"human_wait",
@@ -967,10 +990,6 @@ export async function listWorkItemReadinessProjection(
 				.select({
 					workItemId: workAttempts.workItemId,
 					id: workAttempts.id,
-					holder:
-						sql<string>`COALESCE(${workAttempts.externalSessionKey}, ${workAttempts.executorId})`.as(
-							"active_holder",
-						),
 				})
 				.from(workAttempts)
 				.where(
@@ -1138,8 +1157,7 @@ export async function listWorkItemReadinessProjection(
 				derivedAt: observedAt,
 				activeAttemptId: activeAttempts.get(item.id)?.id,
 				reviewExecutorId: await currentReviewExecutor(db, item, observedAt),
-				verificationHolder: activeAttempts.get(item.id)?.holder,
-				landedUnverified: Boolean(rows[index]?.landedUnverified),
+				openCheck: await openWorkCheck(db, item, observedAt),
 				blockingDependencyId: blockers.get(item.id),
 				hasResourceRequirement: requirements.has(item.id),
 				hasBudgetEnvelope: budgets.has(item.id),

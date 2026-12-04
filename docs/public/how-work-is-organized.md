@@ -214,9 +214,16 @@ verdict:
   (three by default) asks the Fix to rethink the approach. If the check after
   that still fails, the accountable owner decides with
   `tedix work decide-review <id> close --reason "<reason>"` or `recheck`.
-- **Cannot judge**: the check waits, for example for a deploy, for a person to
-  answer, or until a set time when the data it needs exists. It then runs
-  again.
+- **Cannot judge**: if the change is on the main branch but not deployed yet,
+  the check waits for Ship to report the deploy and then runs again. If
+  something else is missing, such as access or time for data to build up, the
+  Work's owner gets a question in the app. Answering it runs the check again.
+  A check still waiting for a deploy after its deadline also becomes a
+  question for the owner.
+
+An organization owner or admin can always close the Work with a note instead,
+for example
+`tedix work complete <id> --note "Verified the live invoice totals myself"`.
 
 A run that ends without a verdict never counts as a pass. The check stays
 open, retries once, and then waits for the owner's lead agent. The

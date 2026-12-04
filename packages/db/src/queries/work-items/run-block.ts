@@ -352,12 +352,13 @@ export async function buildWorkRunBlockStatements(
 	return statements;
 }
 
-function buildBlockInteraction(
+export function buildBlockInteraction(
 	db: DbQueryClient,
 	input: {
 		id: string;
 		target: { type: "user" | "tedi" | "external_agent"; id: string };
 		prompt: string;
+		subject?: string;
 		at: string;
 		kind: "question" | "handoff";
 		expiresAt: string | null;
@@ -375,7 +376,7 @@ function buildBlockInteraction(
 				projectId: items.projectId,
 				kind: sql<string>`${input.kind}`.as("kind"),
 				subject:
-					sql<string>`${input.kind === "question" ? "Answer needed for Work" : "Review a Work blocker"}`.as(
+					sql<string>`${input.subject ?? (input.kind === "question" ? "Answer needed for Work" : "Review a Work blocker")}`.as(
 						"subject",
 					),
 				prompt: sql<string>`${input.prompt}`.as("prompt"),

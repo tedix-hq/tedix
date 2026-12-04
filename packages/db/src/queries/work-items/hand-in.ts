@@ -1,4 +1,3 @@
-import { capabilityKeys, capabilityMatchKey } from "./capability-match";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -41,7 +40,7 @@ import {
 	jsonRead,
 	jsonWrite,
 } from "../../core-store/dialect";
-import { carryWorkRunBlock, getWorkRunBlockWait } from "./run-block";
+import { buildBlockInteraction, getWorkRunBlockWait } from "./run-block";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
@@ -153,10 +152,8 @@ export type ReviewVerdict = {
 	findings: string[];
 	missing?: string;
 	missingCapability?: string;
-	/** cannot_judge only: the done-when needs time; run this check again then. */
-	recheckAt?: string;
 	/**
-	 * cannot_judge only: the result is landed but not live. The check is parked
+	 * cannot_judge only: the result is landed but not live. The check waits
 	 * until Ship reports a deploy containing this commit, then runs again. It is
 	 * not a failed check, so no Fix or rethink is opened for it.
 	 */
@@ -357,7 +354,7 @@ export const CHECK_PLAYBOOK = `How to verify (you have the same tools, access an
 - Production data: read-only queries through the Tedix CLI or MCP Code Mode with \`-w connect\`; read Work, comments and evidence the same way.
 - UI: drive a browser against the Tedix OS web app of the organization (headless Playwright for proof; close what you open).
 - Code: \`bun install\` if packages are missing, then the focused type-check and test for the change.
-Never end with "someone else should check". If time must pass (24 h of data, 2 days of growth), return cannot_judge with recheckAt (ISO time) and this check runs again then. If an ability is truly missing, file it as a Work Item, name it in missing and missingCapability, and return cannot_judge.`;
+Never end with "someone else should check". If something other than a deploy is missing (access, an ability, or time for data to build up), return cannot_judge and say in missing exactly what is missing and from when it can be judged; the owner decides and can run this check again. If an ability is truly missing, file it as a Work Item and name it in missingCapability.`;
 
 /**
  * A check's result is the verdict in its lane result. The run outcome never
@@ -381,15 +378,23 @@ export function reviewVerdictOf(
 	const verdict = laneResult.verdict;
 	if (verdict !== "pass" && verdict !== "fail" && verdict !== "cannot_judge")
 		return;
+	// Older check prompts asked for recheckAt; the owner now decides when to
+	// run the check again, so the time is kept as part of what is missing.
+	const recheckAt = futureTime(laneResult.recheckAt);
+	const missing = [
+		textOf(laneResult.missing, 1700),
+		recheckAt ? `It can be judged from ${recheckAt}.` : undefined,
+	]
+		.filter(Boolean)
+		.join(" ");
 	return {
 		verdict,
 		evidence: textOf(laneResult.evidence, 1800),
 		findings: Array.isArray(laneResult.findings)
 			? laneResult.findings.flatMap((f) => textOf(f, 600) ?? [])
 			: [],
-		missing: textOf(laneResult.missing, 1800),
+		missing: missing || undefined,
 		missingCapability: textOf(laneResult.missingCapability, 200),
-		recheckAt: futureTime(laneResult.recheckAt),
 		...(verdict === "cannot_judge" ? deployWaitOf(laneResult.blocked) : {}),
 		...(coversVersion ? { coversVersion } : {}),
 	};
@@ -472,6 +477,8 @@ function reviewEvent(
 		item: WorkItem;
 		attempt?: WorkAttempt;
 		actorId?: string;
+		/** Recorded by Tedix itself, not by a person or an Attempt. */
+		system?: true;
 		event: string;
 		at: string;
 		after: SQL;
@@ -495,8 +502,9 @@ function reviewEvent(
 				? sql`(${payloadJson} || jsonb_build_object('workItemVersion', ${items.version}))`
 				: sql`json_set(${payloadJson}, '$.workItemVersion', ${items.version})`;
 	const executor = attempt?.executorType;
-	const actorType =
-		executor === "human" || !executor
+	const actorType = params.system
+		? "system"
+		: executor === "human" || !executor
 			? "user"
 			: executor === "organization"
 				? "system"
@@ -575,10 +583,10 @@ function checkBrief(
 ) {
 	const round = parent.reviewRound + 1;
 	const lines = [
-		`Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence or access is missing, or recheckAt when only time is missing).`,
+		`Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence, access or time is missing).`,
 		params.waitForDeploy
 			? `Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":null}. This check then waits, with no runs, until Ship reports a deploy that contains that commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`
-			: "If deployment is the only missing evidence, return cannot_judge and explain what is missing. This organization does not automatically wait for Ship.",
+			: "If deployment is the only missing evidence, return cannot_judge and explain what is missing. This organization does not automatically wait for Ship, so the owner decides.",
 	];
 	if (params.version)
 		lines.push(
@@ -1049,7 +1057,6 @@ export async function decideEscalatedWorkReview(
 				reviewDueAt: recheck ? reviewDue(at, checks) : null,
 				metadata: {
 					...item.metadata,
-					reviewWaiter: null,
 					reviewOwnerDecisionId: decisionId,
 					reviewExtraCheckId: checkId,
 				},
@@ -1375,11 +1382,109 @@ async function failedCheckRunStatements(
 	];
 }
 
+type CheckWait =
+	| { kind: "deploy"; commitSha: string; surface: string | null }
+	| { kind: "person"; question: string };
+
 /**
- * The reviewer could not judge. The check records what is missing and is
- * offered to executors that have that capability; if the reviewer named none,
- * or a second reviewer also could not judge, the owner's lead agent is asked
- * once and the original's readiness shows that waiter and its due date.
+ * A Check has one way to wait: a run blocker on the Check itself. A deploy
+ * blocker is released when Ship reports the commit live. Anything else is the
+ * owner's decision, asked as an Interaction on the Check: answering it runs
+ * the Check again, and an owner or admin can instead close the Work with a
+ * note. Returns the statements (the Check update first) and whether a run
+ * blocker was set; without an owner to ask, the Check is only held.
+ */
+function waitCheckStatements(
+	db: DbQueryClient,
+	params: {
+		check: WorkItem;
+		wait: CheckWait;
+		startedAt: string;
+		at: string;
+		fence: SQL;
+	},
+) {
+	const { check, wait, startedAt, at, fence } = params;
+	const items = coreTable(db, d1WorkItems);
+	const owner =
+		check.accountableOwnerId &&
+		(check.accountableOwnerType === "user" ||
+			check.accountableOwnerType === "tedi")
+			? { type: check.accountableOwnerType, id: check.accountableOwnerId }
+			: undefined;
+	const blocks = wait.kind === "deploy" || !!owner;
+	const interactionId =
+		wait.kind === "person" && owner ? crypto.randomUUID() : null;
+	const question = wait.kind === "person" ? wait.question.slice(0, 900) : "";
+	const detail =
+		wait.kind === "deploy"
+			? `Waiting for Ship to report ${wait.commitSha} live${wait.surface ? ` on ${wait.surface}` : ""}`
+			: `Waiting for the owner's answer: ${question}`;
+	const update = db
+		.update(items)
+		.set({
+			dispatchState: blocks ? "ready" : "held",
+			metadata: {
+				...check.metadata,
+				runBlock: blocks
+					? {
+							...(wait.kind === "deploy" ? wait : { kind: "person", question }),
+							detail,
+							version: check.version + 1,
+							interactionId,
+							startedAt,
+							settledAt: at,
+						}
+					: null,
+			},
+			updatedAt: at,
+			version: sql`${items.version} + 1`,
+		})
+		.where(
+			and(
+				eq(items.orgId, check.orgId),
+				eq(items.id, check.id),
+				eq(items.version, check.version),
+				eq(items.disposition, "accepted"),
+				fence,
+			),
+		)
+		.returning({ id: items.id });
+	return {
+		blocks,
+		statements: [
+			update,
+			...(interactionId && owner
+				? [
+						buildBlockInteraction(db, {
+							id: interactionId,
+							target: owner,
+							subject: "Decide on an independent Check",
+							prompt: question,
+							at,
+							kind: "question",
+							expiresAt: new Date(
+								Date.parse(at) + 7 * 86_400_000,
+							).toISOString(),
+							fence: and(
+								eq(items.orgId, check.orgId),
+								eq(items.id, check.id),
+								sql`${jsonRead(db, items.metadata, ["runBlock", "interactionId"])} = ${interactionId}`,
+							),
+						}),
+					]
+				: []),
+		] as [typeof update, ...BatchItem<"sqlite">[]],
+	};
+}
+
+const checkDecisionQuestion = (parent: WorkItem, why: string) =>
+	`${why} Reply here once that is in place and the Check of “${parent.title}” runs again, or close Work ${parent.id} with a note if you have verified it yourself.`;
+
+/**
+ * The reviewer could not judge. When only a deploy is missing, the Check
+ * waits for Ship; anything else (access, an ability, time for data to build
+ * up) goes to the owner as a decision. Nothing is failed and no Fix is opened.
  */
 function cannotJudgeStatements(
 	db: DbQueryClient,
@@ -1396,244 +1501,37 @@ function cannotJudgeStatements(
 	const { check, parent, attempt, at, winner, verdict, checks } = params;
 	const items = coreTable(db, d1WorkItems);
 	const comments = coreTable(db, d1WorkItemComments);
-	if (verdict.deploy && checks.waitForDeploy) {
-		// Only a deploy is missing. The check is parked on the deploy event
-		// (the same run blocker the dispatcher honors) and runs again once
-		// Ship reports a deploy containing the commit. Nothing is failed and
-		// no Fix is opened: a fix cannot deploy.
-		const { commitSha, surface } = verdict.deploy;
-		const detail = `Waiting for Ship to report ${commitSha} live${surface ? ` on ${surface}` : ""}`;
-		const dueAt = reviewDue(at, checks);
-		const note = `The independent check found the result landed but not live. It waits for Ship to deploy ${commitSha} and runs again then; no Fix is opened.${verdict.missing ? ` ${verdict.missing}` : ""}`;
-		return [
-			db
-				.update(items)
-				.set({
-					dispatchState: "ready",
-					metadata: {
-						...check.metadata,
-						runBlock: {
-							kind: "deploy",
-							commitSha,
-							surface,
-							detail,
-							version: check.version + 1,
-							interactionId: null,
-							startedAt: attempt.startedAt,
-							settledAt: at,
-						},
-					},
-					updatedAt: at,
-					version: sql`${items.version} + 1`,
-				})
-				.where(
-					and(
-						eq(items.orgId, check.orgId),
-						eq(items.id, check.id),
-						eq(items.version, check.version),
-						eq(items.disposition, "accepted"),
-						winner,
-					),
-				),
-			db
-				.update(items)
-				.set({
-					metadata: {
-						...parent.metadata,
-						reviewWaiter: {
-							on: `Ship deploy of ${commitSha}`,
-							what: `The check runs again on the live result once the deploy is reported.`,
-							dueAt,
-						},
-					},
-					reviewDueAt: dueAt,
-					updatedAt: at,
-					version: sql`${items.version} + 1`,
-				})
-				.where(
-					and(
-						eq(items.orgId, parent.orgId),
-						eq(items.id, parent.id),
-						eq(items.reviewWorkItemId, check.id),
-						eq(items.disposition, "accepted"),
-						winner,
-					),
-				),
-			reviewEvent(db, {
-				item: parent,
-				attempt,
-				at,
-				event: "work.review_cannot_judge",
-				after: winner,
-				payload: {
-					reviewWorkItemId: check.id,
-					missing: detail,
-					deployCommitSha: commitSha,
-				},
-			}),
-			db
-				.insert(
-					comments,
-					"id",
-					"orgId",
-					"workItemId",
-					"authorType",
-					"body",
-					"createdAt",
-				)
-				.select(
-					db
-						.select({
-							id: sql<string>`${attempt.id + ":deploy-wait"}`.as("id"),
-							orgId: items.orgId,
-							workItemId: items.id,
-							authorType: sql<"system">`'system'`.as("author_type"),
-							body: sql<string>`${note.slice(0, 4000)}`.as("body"),
-							createdAt: sql<string>`${at}`.as("created_at"),
-						})
-						.from(items)
-						.where(
-							and(
-								eq(items.orgId, parent.orgId),
-								eq(items.id, parent.id),
-								winner,
-							),
-						),
-				)
-				.onConflictDoNothing(),
-		];
-	}
-	if (verdict.recheckAt && Date.parse(verdict.recheckAt) > Date.parse(at)) {
-		// Only time is missing: the check runs again then, nobody is asked,
-		// and the original's due date moves past the re-check.
-		const recheckAt = verdict.recheckAt;
-		const note = `The independent check needs time to pass (${verdict.missing ?? "waiting for data"}). It runs again at ${recheckAt}.`;
-		return [
-			db
-				.update(items)
-				.set({
-					startAt: recheckAt,
-					dispatchState: "ready",
-					metadata: { ...check.metadata, reviewRecheckAt: recheckAt },
-					updatedAt: at,
-					version: sql`${items.version} + 1`,
-				})
-				.where(
-					and(
-						eq(items.orgId, check.orgId),
-						eq(items.id, check.id),
-						eq(items.disposition, "accepted"),
-						winner,
-					),
-				),
-			db
-				.update(items)
-				.set({
-					reviewDueAt: reviewDue(recheckAt, checks),
-					updatedAt: at,
-					version: sql`${items.version} + 1`,
-				})
-				.where(
-					and(
-						eq(items.orgId, parent.orgId),
-						eq(items.id, parent.id),
-						eq(items.reviewWorkItemId, check.id),
-						eq(items.disposition, "accepted"),
-						winner,
-					),
-				),
-			db
-				.insert(
-					comments,
-					"id",
-					"orgId",
-					"workItemId",
-					"authorType",
-					"body",
-					"createdAt",
-				)
-				.select(
-					db
-						.select({
-							id: sql<string>`${attempt.id + ":recheck"}`.as("id"),
-							orgId: items.orgId,
-							workItemId: items.id,
-							authorType: sql<"system">`'system'`.as("author_type"),
-							body: sql<string>`${note.slice(0, 4000)}`.as("body"),
-							createdAt: sql<string>`${at}`.as("created_at"),
-						})
-						.from(items)
-						.where(
-							and(
-								eq(items.orgId, parent.orgId),
-								eq(items.id, parent.id),
-								winner,
-							),
-						),
-				)
-				.onConflictDoNothing(),
-		];
-	}
-	const prior = Number(check.metadata?.reviewCannotJudgeCount ?? 0);
-	const count = prior + 1;
+	const deploy = checks.waitForDeploy ? verdict.deploy : undefined;
 	const capability = verdict.missingCapability;
-	const offerAgain =
-		!!capability &&
-		count < 2 &&
-		!capabilityKeys(check.requiredCapabilities).has(
-			capabilityMatchKey(capability),
-		);
 	const missing =
 		verdict.missing ??
 		(verdict.deploy
 			? `deployment evidence for ${verdict.deploy.commitSha}`
 			: "the evidence or access needed");
-	const dueAt = reviewDue(at, checks);
-	const waiter = offerAgain
-		? undefined
-		: {
-				on: `lead agent of ${parent.accountableOwnerId}`,
-				what: `Check ${missing}${capability ? ` (needs ${capability})` : ""} for Work ${parent.id}: ${parent.acceptanceContract?.doneLooksLike ?? parent.title}`.slice(
-					0,
-					1800,
-				),
-				dueAt,
-			};
-	const statements: BatchItem<"sqlite">[] = [
+	const { blocks, statements } = waitCheckStatements(db, {
+		check,
+		wait: deploy
+			? { kind: "deploy", ...deploy }
+			: {
+					kind: "person",
+					question: checkDecisionQuestion(
+						parent,
+						`The independent check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}.`,
+					),
+				},
+		startedAt: attempt.startedAt,
+		at,
+		fence: winner,
+	});
+	const note = deploy
+		? `The independent check found the result landed but not live. It waits for Ship to deploy ${deploy.commitSha} and runs again then; no Fix is opened.${verdict.missing ? ` ${verdict.missing}` : ""}`
+		: `The independent check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}. ${blocks ? `The owner is asked to decide on Check ${check.id}: answering runs it again` : `Check ${check.id} is held`}; an owner or admin can close this Work with a note.`;
+	return [
+		...statements,
 		db
 			.update(items)
 			.set({
-				metadata: {
-					...check.metadata,
-					reviewCannotJudgeCount: count,
-					reviewMissing: missing,
-					reviewMissingCapability: capability ?? null,
-				},
-				requiredCapabilities: offerAgain
-					? [...check.requiredCapabilities, capability!]
-					: check.requiredCapabilities,
-				// A new required capability changes what admission must check.
-				...(offerAgain ? { admissionSpecRevision: crypto.randomUUID() } : {}),
-				dispatchState: offerAgain ? "ready" : "held",
-				updatedAt: at,
-				version: sql`${items.version} + 1`,
-			})
-			.where(
-				and(
-					eq(items.orgId, check.orgId),
-					eq(items.id, check.id),
-					eq(items.disposition, "accepted"),
-					winner,
-				),
-			),
-		db
-			.update(items)
-			.set({
-				metadata: {
-					...parent.metadata,
-					reviewWaiter: waiter ?? null,
-				},
-				reviewDueAt: dueAt,
+				reviewDueAt: reviewDue(at, checks),
 				updatedAt: at,
 				version: sql`${items.version} + 1`,
 			})
@@ -1656,6 +1554,8 @@ function cannotJudgeStatements(
 				reviewWorkItemId: check.id,
 				missing,
 				missingCapability: capability ?? null,
+				wait: deploy ? "deploy" : blocks ? "owner_decision" : "held",
+				...(deploy ? { deployCommitSha: deploy.commitSha } : {}),
 			},
 		}),
 		db
@@ -1675,9 +1575,7 @@ function cannotJudgeStatements(
 						orgId: items.orgId,
 						workItemId: items.id,
 						authorType: sql<"system">`'system'`.as("author_type"),
-						body: sql<string>`${(waiter ? `The independent check could not judge: ${missing}. Waiting on ${waiter.on} by ${dueAt}: ${waiter.what}` : `The independent check could not judge: ${missing}. It is offered to executors with ${capability}.`).slice(0, 4000)}`.as(
-							"body",
-						),
+						body: sql<string>`${note.slice(0, 4000)}`.as("body"),
 						createdAt: sql<string>`${at}`.as("created_at"),
 					})
 					.from(items)
@@ -1687,7 +1585,6 @@ function cannotJudgeStatements(
 			)
 			.onConflictDoNothing(),
 	];
-	return statements;
 }
 
 /** The one-line reason an escalated hand-in shows on its item. */
@@ -2268,8 +2165,6 @@ export async function buildHandInStatements(
 								reviewFindings: findings,
 								reviewMaxRounds: maxRounds,
 								reviewLastVerdict: lastVerdict,
-								// A verdict ends any earlier wait (a deploy, missing access).
-								reviewWaiter: null,
 								...(finished ? { reviewRoundsToPass: checkRound } : {}),
 							},
 						}
@@ -2565,15 +2460,16 @@ export function blockingWorkItem(item: SQL) {
 export function workReviewWaitDetail(
 	item: WorkItem,
 	checkExecutorId?: string,
+	/** What the open Check's run blocker waits for: a deploy or the owner. */
+	checkWait?: string,
 ): string | undefined {
 	if (!item.handedInAt || item.disposition !== "accepted") return;
 	if (workReviewPolicy(item) === "approval")
 		return `Handed in. Waiting on ${item.reviewerId} for approval by ${item.reviewDueAt}.`;
-	const waiter = item.metadata?.reviewWaiter;
-	if (isRecord(waiter) && typeof waiter.on === "string")
-		return `Handed in. The independent check could not judge. Waiting on ${waiter.on} by ${String(waiter.dueAt ?? item.reviewDueAt)}: ${String(waiter.what ?? "see the Work comments")}`;
 	if (awaitsEscalatedReviewDecision(item))
 		return `Handed in. The check after a rethink failed. The accountable owner can run tedix work decide-review ${item.id} close --reason "<reason>" or use recheck in place of close.`;
+	if (checkWait && !checkExecutorId)
+		return `Handed in. Check ${item.reviewWorkItemId}: ${checkWait}.`;
 	return checkExecutorId
 		? `Handed in. Waiting on ${checkExecutorId} for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`
 		: `Handed in. Waiting on an independent executor for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`;
@@ -2583,7 +2479,9 @@ export function workReviewWaitDetail(
  * Act on overdue reviews. The first deadline opens the review to any executor
  * in a fresh session (dropping the different-model preference) and gives it
  * one more day. If it is still unreviewed after that, the accountable person
- * gets a decision card with the evidence. Either way the Work shows a comment.
+ * gets a decision card with the evidence. A Check still waiting for Ship past
+ * its deadline becomes the owner's decision instead. Either way the Work
+ * shows a comment.
  */
 export async function recordOverdueWorkReviews(
 	db: DbQueryClient,
@@ -2736,12 +2634,75 @@ export async function recordOverdueWorkReviews(
 		}
 		let action = "";
 		if (review && review.disposition === "accepted") {
-			// A check parked on its named event (usually Ship deploying the
-			// result) is not unchecked: nobody can run it until that event.
-			const parked = review.metadata?.reviewOpenedAt
-				? await getWorkRunBlockWait(db, orgId, review.id, at)
-				: null;
-			if (!review.metadata?.reviewOpenedAt) {
+			// A Check waits only on its run blocker: Ship deploying the result or
+			// the owner's decision. Nobody can run it until that ends.
+			const parked = await getWorkRunBlockWait(db, orgId, review.id, at);
+			const block = review.metadata?.runBlock;
+			const restartClock = (after?: SQL) =>
+				db
+					.update(items)
+					.set({
+						reviewDueAt: reviewDue(at, checks),
+						updatedAt: at,
+						version: sql`${items.version} + 1`,
+					})
+					.where(
+						and(
+							eq(items.orgId, orgId),
+							eq(items.id, item.id),
+							eq(items.version, item.version),
+							after,
+						),
+					);
+			if (parked && isRecord(block) && block.kind === "deploy") {
+				// Past the deadline, a Check still waiting for Ship becomes the
+				// owner's decision: run it again on what is live, or close the
+				// Work with a note.
+				const asked = waitCheckStatements(db, {
+					check: review,
+					wait: {
+						kind: "person",
+						question: checkDecisionQuestion(
+							item,
+							`Ship has not reported ${String(block.commitSha)} live by ${item.reviewDueAt}, so the independent check cannot judge the live result yet.`,
+						),
+					},
+					startedAt: at,
+					at,
+					fence: sql`1 = 1`,
+				});
+				const askedNow = sql`EXISTS (SELECT 1 FROM ${items} asked
+					WHERE asked.org_id = ${orgId} AND asked.id = ${review.id}
+					AND asked.version = ${review.version + 1} AND asked.updated_at = ${at})`;
+				const [changed] = await db.batch([
+					...asked.statements,
+					restartClock(askedNow),
+					reviewEvent(db, {
+						item,
+						actorId: "tedix",
+						system: true,
+						at,
+						event: "work.review_decision_requested",
+						after: askedNow,
+						payload: {
+							reviewWorkItemId: review.id,
+							reason: "deploy_overdue",
+							deployCommitSha: String(block.commitSha),
+						},
+					}),
+				]);
+				if (changed.length) {
+					announceCommittedWorkItemChange(orgId, review.id);
+					action = asked.blocks
+						? ` The check ${review.id} was still waiting for Ship; the owner is asked to decide.`
+						: ` The check ${review.id} was still waiting for Ship and is now held for an owner or admin to close with a note.`;
+				}
+			} else if (parked) {
+				// Keep the owner's card for a check that could run and did not;
+				// restart its clock so it still comes once the wait ends.
+				await restartClock();
+				action = ` The check ${review.id} is parked: ${parked}.`;
+			} else if (!review.metadata?.reviewOpenedAt) {
 				const [opened] = await db.batch([
 					db
 						.update(items)
@@ -2749,16 +2710,11 @@ export async function recordOverdueWorkReviews(
 							executorType: "external_agent",
 							executorId: "any-local",
 							dispatchState: "ready",
-							// SQL writes keep a concurrent Ship release (runBlock.liveAt).
-							metadata: carryWorkRunBlock(
+							metadata: jsonWrite(
 								db,
-								jsonWrite(
-									db,
-									jsonWrite(db, items.metadata, ["reviewExcludedLane"], null),
-									["reviewOpenedAt"],
-									at,
-								),
-								review,
+								jsonWrite(db, items.metadata, ["reviewExcludedLane"], null),
+								["reviewOpenedAt"],
+								at,
 							),
 							updatedAt: at,
 							version: sql`${items.version} + 1`,
@@ -2790,24 +2746,6 @@ export async function recordOverdueWorkReviews(
 					announceCommittedWorkItemChange(orgId, review.id);
 					action = ` The check ${review.id} is now open to any executor in a fresh session.`;
 				}
-			} else if (parked) {
-				// Keep the owner's card for a check that could run and did not;
-				// restart its clock so it still comes once the wait ends.
-				await db
-					.update(items)
-					.set({
-						reviewDueAt: reviewDue(at, checks),
-						updatedAt: at,
-						version: sql`${items.version} + 1`,
-					})
-					.where(
-						and(
-							eq(items.orgId, orgId),
-							eq(items.id, item.id),
-							eq(items.version, item.version),
-						),
-					);
-				action = ` The check ${review.id} is parked: ${parked}.`;
 			} else if (item.accountableOwnerType === "user") {
 				const { createWorkInteraction, getWorkInteraction } =
 					await import("./interactions");
