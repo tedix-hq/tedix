@@ -28,10 +28,11 @@ import { Text } from "@/components/kumo/text";
 import { Link } from "@/components/kumo/link";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
-	useOsFormattingPreferences,
 	formatCount,
 	humanize,
 	sentenceCase,
+	formatPercent,
+	useOsFormattingPreferences,
 } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import {
@@ -245,7 +246,7 @@ export function layoutKnowledgeGraph(
 			from: edge.source,
 			to: edge.target,
 			type: edge.type,
-			path: `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} L ${to.x.toFixed(1)} ${to.y.toFixed(1)}`,
+			path: `M ${Math.round(from.x * 10) / 10} ${Math.round(from.y * 10) / 10} L ${Math.round(to.x * 10) / 10} ${Math.round(to.y * 10) / 10}`,
 		});
 	}
 	// Stable keys: the read promises no edge order, and reshuffling keys between
@@ -617,7 +618,7 @@ export function MemoryExplorer({ tediId }: { tediId: string }) {
 										</Badge>
 										<Text as="span" role="label" tone="secondary">
 											{humanize(record.category)} ·{" "}
-											{Math.round(record.confidence * 100)}% confident
+											{formatPercent(record.confidence)} confident
 										</Text>
 									</span>
 									<Text

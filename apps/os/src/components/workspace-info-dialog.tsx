@@ -1,3 +1,4 @@
+import { formatCount } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import type { ReactNode } from "react";
@@ -36,7 +37,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function count(value: number, one: string, many: string): string {
-	return `${value.toLocaleString("en")} ${value === 1 ? one : many}`;
+	return `${formatCount(value)} ${value === 1 ? one : many}`;
 }
 
 /**

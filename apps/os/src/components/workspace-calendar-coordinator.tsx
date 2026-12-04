@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -1173,7 +1174,7 @@ export function WorkspaceCalendarCoordinator({
 				{status.data?.lastSuccessfulReconcileAt && (
 					<Text as="p" tone="secondary">
 						Last successful calendar check:{" "}
-						{new Date(status.data.lastSuccessfulReconcileAt).toLocaleString()}
+						{formatDateTime(new Date(status.data.lastSuccessfulReconcileAt))}
 					</Text>
 				)}
 				{status.data?.lastReceipt && (

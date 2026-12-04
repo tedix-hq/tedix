@@ -1,3 +1,4 @@
+import { formatPercent } from "@/lib/format";
 import { DecisionOutputSources } from "./cited-output";
 import { useRef, useState } from "react";
 import { renderCardDateText } from "@tedix/api-contract/utils/decision-card-copy";
@@ -158,7 +159,7 @@ export function DecisionEnvelopeCard({
 						</Text>
 						<Text>
 							{decision.confidence !== null &&
-								`${decisionText("Confidence:")} ${Math.round(decision.confidence * 100)}% · `}
+								`${decisionText("Confidence:")} ${formatPercent(decision.confidence)} · `}
 							{decisionText("Waiting:")}{" "}
 							{renderCardDateText(decision.costOfWaiting)}
 						</Text>

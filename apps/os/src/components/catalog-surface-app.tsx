@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import {
 	CalendarBlankIcon,
 	CheckIcon,
@@ -94,7 +95,11 @@ import {
 	outputDetailQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/os-query-options";
-import { osLocale, useOsFormattingPreferences } from "@/lib/format";
+import {
+	formatNumber,
+	formatCount,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import {
 	type OsThemeMode,
 	useOsTheme,
@@ -140,8 +145,8 @@ function formatCategoryLabel(raw: string, long = false): string {
 	if (!ISO_DAY.test(raw)) return raw;
 	const date = new Date(`${raw}T00:00:00Z`);
 	if (Number.isNaN(date.getTime())) return raw;
-	return new Intl.DateTimeFormat(
-		osLocale(),
+	return formatDateTime(
+		date,
 		long
 			? {
 					weekday: "short",
@@ -151,7 +156,7 @@ function formatCategoryLabel(raw: string, long = false): string {
 					timeZone: "UTC",
 				}
 			: { month: "short", day: "numeric", timeZone: "UTC" },
-	).format(date);
+	);
 }
 
 function niceStep(raw: number): number {
@@ -181,12 +186,12 @@ function axisTicks(min: number, max: number, integers: boolean): number[] {
 	const end = Math.ceil(high / step) * step;
 	const ticks: number[] = [];
 	for (let v = start; v <= end + step / 2; v += step)
-		ticks.push(Number(v.toFixed(decimals)));
+		ticks.push(Math.round(v * 10 ** decimals) / 10 ** decimals);
 	return ticks;
 }
 
 function formatChartNumber(value: number): string {
-	return value.toLocaleString(osLocale(), {
+	return formatNumber(value, {
 		maximumFractionDigits: 2,
 		notation: Math.abs(value) >= 10_000 ? "compact" : "standard",
 	});
@@ -882,7 +887,7 @@ function CatalogDataTable({
 														</Button>
 													) : col.format === "number" &&
 													  typeof raw === "number" ? (
-														raw.toLocaleString("en-US")
+														formatCount(raw)
 													) : (
 														text
 													)}
@@ -1234,9 +1239,7 @@ export function CatalogSurfaceApp({
 							const badgeText =
 								metric.badge !== undefined ? resolve(metric.badge) : undefined;
 							const formatted =
-								typeof val === "number"
-									? val.toLocaleString("en-US")
-									: String(val ?? "–");
+								typeof val === "number" ? formatCount(val) : String(val ?? "–");
 							return (
 								<MetricItem
 									key={`${metric.label}-${mIdx}`}
@@ -1338,7 +1341,7 @@ export function CatalogSurfaceApp({
 									tone="secondary"
 									className="tabular-nums"
 								>
-									{n.toLocaleString("en-US")}
+									{formatCount(n)}
 								</Text>
 							</div>
 						))}

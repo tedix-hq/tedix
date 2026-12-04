@@ -26,7 +26,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { OfficeReadError } from "@/components/office-read-error";
 import { officeOperationsQueryOptions } from "@/lib/os-query-options";
-import { normalizeD1Timestamp } from "@/lib/time";
+import { normalizeD1Timestamp, formatDateTime } from "@/lib/time";
 
 const REASONS = {
 	reported: "Status hook observed; Work completion is separate",
@@ -133,7 +133,7 @@ function hookLine(row: OfficeActivityRow) {
 function hookEvidence(row: OfficeActivityRow) {
 	const combined =
 		row.occurrences > 1
-			? ` · ${row.occurrences} matching reports combined${row.firstAt ? ` since ${new Date(row.firstAt).toLocaleString()}` : ""}`
+			? ` · ${row.occurrences} matching reports combined${row.firstAt ? ` since ${formatDateTime(new Date(row.firstAt))}` : ""}`
 			: "";
 	return `Reported by CLI ${row.reporterVersion}${combined}`;
 }
@@ -235,9 +235,10 @@ export function OfficeActivityTimeline() {
 		],
 		pages[0]?.canonical ?? [],
 	);
-	const lastRead = new Date(
-		pages[0]?.observedAt ?? Date.now(),
-	).toLocaleTimeString();
+	const lastRead = formatDateTime(
+		new Date(pages[0]?.observedAt ?? Date.now()),
+		{ timeStyle: "medium" },
+	);
 	const stale = (at: string) =>
 		Date.now() - Date.parse(normalizeD1Timestamp(at)) > 15 * 60_000;
 	const filtered = rows.filter(
@@ -314,7 +315,7 @@ export function OfficeActivityTimeline() {
 										dateTime={row.at}
 										className="type-tedix-label text-kumo-subtle"
 									>
-										{new Date(normalizeD1Timestamp(row.at)).toLocaleString()}
+										{formatDateTime(new Date(normalizeD1Timestamp(row.at)))}
 									</time>
 									<div className="grid min-w-0 gap-2">
 										<div className="flex flex-wrap gap-2">

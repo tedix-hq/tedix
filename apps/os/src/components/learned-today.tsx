@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { Link } from "@/components/kumo/link";
@@ -10,12 +11,16 @@ export function feedbackToday(
 	timeZone?: string,
 ) {
 	const day = (date: Date) =>
-		new Intl.DateTimeFormat("en-CA", {
-			timeZone,
-			year: "numeric",
-			month: "2-digit",
-			day: "2-digit",
-		}).format(date);
+		formatDateTime(
+			date,
+			{
+				timeZone,
+				year: "numeric",
+				month: "2-digit",
+				day: "2-digit",
+			},
+			"en-CA",
+		);
 	return lessons.filter(
 		(lesson) =>
 			lesson.fromCallerFeedback &&

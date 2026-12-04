@@ -1,3 +1,4 @@
+import { formatPercent } from "@/lib/format";
 import { RequestFilingReview } from "@/components/request-filing-review";
 import {
 	ATTENTION_COPY,
@@ -448,7 +449,7 @@ export function AttentionBoard({
 											<span className="inline-flex items-center gap-1">
 												<SourceIcon source={id} />
 												{source.label} ·{" "}
-												{total ? Math.round((time / total) * 100) : 0}%
+												{formatPercent(total ? time / total : 0)}
 											</span>
 										}
 									/>

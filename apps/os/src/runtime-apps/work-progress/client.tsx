@@ -1,3 +1,4 @@
+import type { AppRuntimeFormatters } from "../../lib/app-runtime-formatting";
 import { CustomChart } from "echarts/charts";
 import { GridComponent } from "echarts/components";
 import { graphic, init, use } from "echarts/core";
@@ -67,6 +68,7 @@ type Settings = {
 };
 
 declare const tedix: {
+	format: AppRuntimeFormatters;
 	call(method: "context"): Promise<{ settings: Settings }>;
 	call(method: "app.call", args: { method: "progress" }): Promise<Area[]>;
 	call(method: "app.openLink", args: { url: string }): Promise<unknown>;
@@ -101,7 +103,12 @@ function WaveChart({ data, label }: { data: Progress; label: string }) {
 				grid: { left: 70, right: 24, top: 8, bottom: 36 },
 				xAxis: {
 					type: "time",
-					axisLabel: { color: fg, hideOverlap: true },
+					axisLabel: {
+						color: fg,
+						hideOverlap: true,
+						formatter: (value: number) =>
+							tedix.format.date(value, { dateStyle: "medium" }),
+					},
 					splitLine: { lineStyle: { color: border } },
 				},
 				yAxis: {
@@ -152,10 +159,12 @@ function WaveChart({ data, label }: { data: Progress; label: string }) {
 		const resize = new ResizeObserver(() => chart.resize());
 		resize.observe(container);
 		const theme = new MutationObserver(draw);
+		window.addEventListener("tedix/formatting", draw);
 		theme.observe(document.documentElement, { attributes: true });
 		return () => {
 			resize.disconnect();
 			theme.disconnect();
+			window.removeEventListener("tedix/formatting", draw);
 			chart.dispose();
 		};
 	}, [data]);
@@ -170,15 +179,19 @@ function WaveChart({ data, label }: { data: Progress; label: string }) {
 }
 
 function Dashboard({ settings }: { settings: Settings }) {
-	const { labels, locale, signals } = settings;
+	const { labels, signals } = settings;
 	const [rows, setRows] = useState<Area[]>([]);
 	const [busy, setBusy] = useState(true);
 	const [error, setError] = useState("");
-	const date = new Intl.DateTimeFormat(locale, {
-		dateStyle: "medium",
-		timeZone: "UTC",
-	});
-	const number = new Intl.NumberFormat(locale);
+	const [, setFormattingRevision] = useState(0);
+	useEffect(() => {
+		const refresh = () => setFormattingRevision((revision) => revision + 1);
+		window.addEventListener("tedix/formatting", refresh);
+		return () => window.removeEventListener("tedix/formatting", refresh);
+	}, []);
+	const number = tedix.format.count;
+	const date = (value: string) =>
+		tedix.format.date(value, { dateStyle: "medium" });
 
 	async function load() {
 		setBusy(true);
@@ -230,7 +243,7 @@ function Dashboard({ settings }: { settings: Settings }) {
 	}
 
 	function countValue(data: Progress, key: Metric) {
-		const value = number.format(data.counts[key]);
+		const value = number(data.counts[key]);
 		return data.signalCoverage < data.counts.open &&
 			(key === "stuck" || key === "waitingOnPerson")
 			? value + "+"
@@ -356,7 +369,7 @@ function Dashboard({ settings }: { settings: Settings }) {
 														<td>
 															{wave.startedAt ? (
 																<time dateTime={wave.startedAt}>
-																	{date.format(new Date(wave.startedAt))}
+																	{date(wave.startedAt)}
 																</time>
 															) : (
 																labels.unrecorded
@@ -365,7 +378,7 @@ function Dashboard({ settings }: { settings: Settings }) {
 														<td>
 															{wave.endedAt ? (
 																<time dateTime={wave.endedAt}>
-																	{date.format(new Date(wave.endedAt))}
+																	{date(wave.endedAt)}
 																</time>
 															) : wave.startedAt &&
 															  wave.disposition === "accepted" ? (

@@ -1,3 +1,4 @@
+import { formatPercentPoints } from "@/lib/format";
 import {
 	CaretDown,
 	CaretRight,
@@ -277,7 +278,7 @@ function RunnerDetailsPanel({
 								<div className="flex flex-wrap items-center justify-between gap-2 text-kumo-subtle type-tedix-caption">
 									{window.usedPercent !== null ? (
 										<span className="tabular-nums">
-											{window.usedPercent}% used
+											{formatPercentPoints(window.usedPercent)} used
 											{window.detail ? ` · ${window.detail}` : ""}
 										</span>
 									) : window.detail ? (

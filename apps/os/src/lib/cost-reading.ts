@@ -1,3 +1,4 @@
+import { formatCount, formatUsd } from "@/lib/format";
 import type { KernelPricingEvidence } from "@tedix/api-contract/schemas/cost-provenance";
 /**
  * What a cost chip is allowed to say.
@@ -162,24 +163,6 @@ export const PROVENANCE_LABEL: Readonly<Record<CostProvenance, string>> = {
 	quarantined: "quarantined",
 };
 
-/**
- * The one USD formatter for the OS.
- *
- * Four decimals below ten cents because per-call model spend is routinely
- * $0.0007, and a two-decimal render of that is "$0.00" — a fabricated zero in a
- * module whose whole purpose is to not fabricate zeros.
- *
- * Four decimals is still one decade short of real data: a single cheap call
- * lands at $0.00004, which `toFixed(4)` renders as "$0.0000" — the same
- * fabricated zero, one decade down. Anything nonzero that would round to
- * nothing is reported as a bound instead, because "less than a hundredth of a
- * cent" is true and "$0.0000" is not.
- */
-export function formatUsd(usd: number): string {
-	if (usd > 0 && usd < 0.0001) return "<$0.0001";
-	return `$${usd.toFixed(usd < 0.1 ? 4 : 2)}`;
-}
-
 /** Chip face text. Never returns a bare number without a qualifier when one applies. */
 export function readingLabel(reading: CostReading): string {
 	switch (reading.kind) {
@@ -192,14 +175,14 @@ export function readingLabel(reading: CostReading): string {
 		case "absent":
 			return ABSENT_LABEL[reading.reason];
 		case "unpriced":
-			return `${reading.tokens.toLocaleString()} tokens · price unknown`;
+			return `${formatCount(reading.tokens)} tokens · price unknown`;
 		case "quarantined":
 			// Null is unavailable; an explicitly recorded zero remains a known amount.
 			return reading.costUsd !== null
 				? `${formatUsd(reading.costUsd)} quarantined`
-				: `${reading.tokens.toLocaleString()} tokens quarantined · amount unknown`;
+				: `${formatCount(reading.tokens)} tokens quarantined · amount unknown`;
 		case "zero":
-			return "$0.00";
+			return formatUsd(0);
 		case "priced":
 			return reading.partial !== null
 				? `${formatUsd(reading.costUsd)}+`
@@ -219,11 +202,11 @@ export function readingDetail(reading: CostReading): string {
 		case "absent":
 			return ABSENT_DETAIL[reading.reason];
 		case "unpriced":
-			return `${reading.tokens.toLocaleString()} tokens were recorded with no resolvable price. The spend is real and its amount is unknown — it is not zero.`;
+			return `${formatCount(reading.tokens)} tokens were recorded with no resolvable price. The spend is real and its amount is unknown — it is not zero.`;
 		case "quarantined":
 			return reading.costUsd !== null
-				? `${formatUsd(reading.costUsd)} across ${reading.tokens.toLocaleString()} tokens was held out of spend totals. ${COST_PROVENANCE_DETAIL.quarantined}`
-				: `${reading.tokens.toLocaleString()} tokens were held out of spend totals with no resolvable amount. The held-out value is unknown, not zero. ${COST_PROVENANCE_DETAIL.quarantined}`;
+				? `${formatUsd(reading.costUsd)} across ${formatCount(reading.tokens)} tokens was held out of spend totals. ${COST_PROVENANCE_DETAIL.quarantined}`
+				: `${formatCount(reading.tokens)} tokens were held out of spend totals with no resolvable amount. The held-out value is unknown, not zero. ${COST_PROVENANCE_DETAIL.quarantined}`;
 		case "zero":
 			return `Rows exist for this window and total nothing. ${COST_PROVENANCE_DETAIL[reading.provenance]}`;
 		case "priced": {

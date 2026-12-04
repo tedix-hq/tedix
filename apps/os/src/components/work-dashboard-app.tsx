@@ -1,3 +1,5 @@
+import { formatPercentPoints } from "@/lib/format";
+import { formatDateTime } from "@/lib/time";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import type { WorkDashboardConfig } from "@tedix/api-contract/schemas/os-work-dashboard";
@@ -377,11 +379,11 @@ export function WorkDashboardApp({
 									/>
 									<Text role="caption" tone="secondary">
 										{total
-											? `${done} of ${total} closed (${percent}%)`
+											? `${done} of ${total} closed (${formatPercentPoints(percent)})`
 											: "No Work linked yet"}
 										{" · "}
 										{target
-											? `Target ${new Date(target).toLocaleDateString()}`
+											? `Target ${formatDateTime(new Date(target), { dateStyle: "medium" })}`
 											: "No target date"}
 									</Text>
 								</Surface>

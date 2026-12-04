@@ -1,5 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { formatCount, osLocale } from "@/lib/format";
+import { formatCount, formatUsd } from "@/lib/format";
 
 export type WorkAttemptTelemetrySource = {
 	metadata?: Record<string, unknown> | null;
@@ -50,14 +50,7 @@ export function formatAttemptCostUsd(
 	costUsd: number | null | undefined,
 ): string | null {
 	if (costUsd == null || !Number.isFinite(costUsd) || costUsd < 0) return null;
-	if (costUsd === 0) return "$0.00";
-	if (costUsd < 0.01) return "<$0.01";
-	return new Intl.NumberFormat(osLocale(), {
-		style: "currency",
-		currency: "USD",
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	}).format(costUsd);
+	return formatUsd(costUsd);
 }
 
 export function formatAttemptUsageBreakdown(

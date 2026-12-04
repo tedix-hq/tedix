@@ -28,12 +28,8 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import {
-	type CreditUsage,
-	formatCredits,
-	parseCreditCap,
-} from "@/lib/billing-credits";
-import { formatCount } from "@/lib/format";
+import { type CreditUsage, parseCreditCap } from "@/lib/billing-credits";
+import { formatCount, formatCredits } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { billingOverviewQueryOptions } from "@/lib/os-query-options";
 

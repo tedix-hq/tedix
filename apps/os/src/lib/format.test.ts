@@ -3,6 +3,9 @@ import {
 	formatCardPresentationDates,
 	formatCardTextDates,
 	formatCount,
+	formatNumber,
+	formatPercentPoints,
+	formatUsd,
 	formatRatioPercent,
 	humanize,
 	sentenceCase,
@@ -94,6 +97,21 @@ describe("formatRatioPercent", () => {
 		expect(formatRatioPercent(0)).toBe("0%");
 		expect(formatRatioPercent(1)).toBe("100%");
 	});
+});
+
+it("switches between German and US formats and keeps unpriced amounts distinct from zero", () => {
+	setOsFormattingPreferences({ locale: "de-DE", timezone: "Europe/Berlin" });
+	expect(formatNumber(1234.5)).toBe("1.234,5");
+	expect(formatPercentPoints(12.3)).toBe("12,3\u00a0%");
+	expect(formatUsd(0.78)).toBe("0,78\u00a0$");
+	expect(formatUsd(null)).toBe("—");
+	expect(formatUsd(0)).toBe("0,00\u00a0$");
+
+	setOsFormattingPreferences({ locale: "en-US", timezone: "America/New_York" });
+	expect(formatNumber(1234.5)).toBe("1,234.5");
+	expect(formatPercentPoints(12.3)).toBe("12.3%");
+	expect(formatUsd(0.78)).toBe("$0.78");
+	expect(formatUsd(0.0009)).toBe("$0.0009");
 });
 
 describe("humanize", () => {

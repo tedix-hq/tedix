@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
 import { LoadError } from "@/components/kumo/alert";
@@ -236,7 +237,7 @@ export function SetupChecklist({ setup }: { setup: TediSetup }) {
 			<Text role="label" tone="secondary">
 				Checked{" "}
 				<time dateTime={setup.observedAt}>
-					{new Date(setup.observedAt).toLocaleString()}
+					{formatDateTime(new Date(setup.observedAt))}
 				</time>
 				. Setup readiness does not grant execution permission or confirm service
 				health.

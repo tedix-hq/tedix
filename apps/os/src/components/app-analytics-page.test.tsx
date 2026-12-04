@@ -29,6 +29,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { z } from "zod";
+import { setOsFormattingPreferences } from "@/lib/format";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tanstack/react-router")>()),
@@ -637,7 +638,7 @@ describe("AppAnalyticsPage", () => {
 
 		// Row content from each lane.
 		expect(text).toContain("list_invoices");
-		expect(text).toContain("10-18");
+		expect(text).toContain("Oct 18");
 		expect(text).toContain("acme.list_invoices");
 		expect(text).toContain("List invoices session");
 		expect(text).toContain("Sam Example");
@@ -648,6 +649,21 @@ describe("AppAnalyticsPage", () => {
 			),
 		).not.toBeNull();
 		expect(text).not.toContain("could not be loaded");
+
+		try {
+			await act(async () =>
+				setOsFormattingPreferences({
+					locale: "de-DE",
+					timezone: "Europe/Berlin",
+				}),
+			);
+			expect(container.textContent).toContain("97,2\u00a0%");
+			expect(container.textContent).toContain("18. Okt.");
+		} finally {
+			await act(async () =>
+				setOsFormattingPreferences({ locale: null, timezone: null }),
+			);
+		}
 	});
 
 	it("exposes full tool names in truncated recent execution summaries", async () => {

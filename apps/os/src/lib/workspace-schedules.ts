@@ -1,6 +1,11 @@
 import type { OsWorkspaceSchedule } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { osLocale, osTimeZone } from "@/lib/format";
-import { normalizeD1Timestamp } from "@/lib/time";
+import {
+	normalizeD1Timestamp,
+	formatDateTime,
+	dateTimeParts,
+	dayKey,
+} from "@/lib/time";
 
 /**
  * Plain-language lines for a scheduled skill in a workspace's Resources:
@@ -23,22 +28,30 @@ function clockParts(options: ClockOptions) {
 /** "8:17" or "8:17 AM", following the viewer's locale and time zone. */
 export function clockTime(iso: string, options: ClockOptions = {}): string {
 	const { locale, zone } = clockParts(options);
-	return new Date(normalizeD1Timestamp(iso)).toLocaleTimeString(locale, {
-		hour: "numeric",
-		minute: "2-digit",
-		...zone,
-	});
+	return formatDateTime(
+		new Date(normalizeD1Timestamp(iso)),
+		{
+			hour: "numeric",
+			minute: "2-digit",
+			...zone,
+		},
+		locale,
+	);
 }
 
 /** Minutes past local midnight, to order daily times by the viewer's clock. */
 function minuteOfDay(iso: string, options: ClockOptions): number {
 	const { locale, zone } = clockParts(options);
-	const parts = new Intl.DateTimeFormat(locale, {
-		hour: "2-digit",
-		minute: "2-digit",
-		hourCycle: "h23",
-		...zone,
-	}).formatToParts(new Date(iso));
+	const parts = dateTimeParts(
+		new Date(iso),
+		{
+			hour: "2-digit",
+			minute: "2-digit",
+			hourCycle: "h23",
+			...zone,
+		},
+		locale,
+	);
 	const value = (type: string) =>
 		Number(parts.find((part) => part.type === type)?.value ?? 0);
 	return value("hour") * 60 + value("minute");
@@ -80,19 +93,22 @@ export function dayAndTime(
 ): string {
 	const { locale, zone } = clockParts(options);
 	const at = new Date(normalizeD1Timestamp(iso));
-	const day = (date: Date) =>
-		date.toLocaleDateString("en-CA", { ...zone, dateStyle: "short" });
+	const day = (date: Date) => dayKey(date.toISOString(), zone.timeZone);
 	const time = clockTime(at.toISOString(), options);
 	if (day(at) === day(now)) return time;
 	const tomorrow = new Date(now.getTime() + DAY_MS);
 	if (day(at) === day(tomorrow)) return `tomorrow ${time}`;
 	const yesterday = new Date(now.getTime() - DAY_MS);
 	if (day(at) === day(yesterday)) return `yesterday ${time}`;
-	const date = at.toLocaleDateString(locale, {
-		month: "short",
-		day: "numeric",
-		...zone,
-	});
+	const date = formatDateTime(
+		at,
+		{
+			month: "short",
+			day: "numeric",
+			...zone,
+		},
+		locale,
+	);
 	return `${date}, ${time}`;
 }
 

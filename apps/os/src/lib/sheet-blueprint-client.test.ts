@@ -1,3 +1,5 @@
+import { createNumberFormatters } from "@/lib/format";
+import { createDateFormatter } from "@/lib/time";
 import {
 	applyOutputPatch,
 	diffOutputContent,
@@ -190,6 +192,13 @@ async function editor(role = "owner", transform?: (sheet: Sheet) => Sheet) {
 		throw new Error("Unknown host operation");
 	};
 	let mounted = await mountSheetClient(document.getElementById("app")!, {
+		format: {
+			...createNumberFormatters(() => "en-US"),
+			date: createDateFormatter(
+				() => "en-US",
+				() => "UTC",
+			).format,
+		},
 		call,
 	} as SheetClientBridge);
 	cleanups.push(() => mounted.dispose());
@@ -214,6 +223,13 @@ async function editor(role = "owner", transform?: (sheet: Sheet) => Sheet) {
 			await mounted.dispose();
 			document.body.innerHTML = '<div id="app"></div>';
 			mounted = await mountSheetClient(document.getElementById("app")!, {
+				format: {
+					...createNumberFormatters(() => "en-US"),
+					date: createDateFormatter(
+						() => "en-US",
+						() => "UTC",
+					).format,
+				},
 				call,
 			} as SheetClientBridge);
 		},

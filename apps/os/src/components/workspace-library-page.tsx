@@ -56,7 +56,7 @@ import {
 	osQueryKeys,
 	workspacePreferencesQueryOptions,
 } from "@/lib/os-query-options";
-import { absoluteTime } from "@/lib/time";
+import { absoluteTime, formatDateTime } from "@/lib/time";
 import { useSetWorkspaceFavorite } from "@/lib/workspace-favorite";
 import {
 	formatWorkspaceLastUsed,
@@ -583,7 +583,7 @@ function ArchivedWorkspaces({
 							<WorkspaceListRow key={workspace.id}>
 								<WorkspaceIdentity
 									workspace={workspace}
-									description={`Archived ${new Date(workspace.updatedAt).toLocaleDateString()}`}
+									description={`Archived ${formatDateTime(new Date(workspace.updatedAt), { dateStyle: "medium" })}`}
 								/>
 								<Button
 									aria-label={`Delete ${workspace.name} permanently`}

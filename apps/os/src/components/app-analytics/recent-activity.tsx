@@ -1,3 +1,4 @@
+import { formatDurationMs } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
 import type { ActivityItem } from "@tedix/api-contract/schemas/analytics";
 import { Info, Users } from "@phosphor-icons/react";
@@ -21,7 +22,7 @@ import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { traceActivityQueryOptions } from "@/lib/os-query-options";
 import { PrincipalName } from "./activity-review";
-import { coverageTitle, formatActivityTime, formatDuration } from "./format";
+import { coverageTitle, formatActivityTime } from "./format";
 
 export const RECENT_ACTIVITY_PREVIEW_ROWS = 12;
 
@@ -141,7 +142,7 @@ function ActivityRow({ item }: { item: ActivityItem }) {
 						tone="secondary"
 						className="shrink-0 tabular-nums"
 					>
-						{formatDuration(item.durationMs)}
+						{formatDurationMs(item.durationMs)}
 					</Text>
 				)}
 				{item.traceId && (
@@ -227,7 +228,7 @@ function TraceActivityPanel({ traceId }: { traceId: string }) {
 							tone="secondary"
 							className="ml-auto tabular-nums"
 						>
-							{formatDuration(event.durationMs)}
+							{formatDurationMs(event.durationMs)}
 						</Text>
 					)}
 				</div>

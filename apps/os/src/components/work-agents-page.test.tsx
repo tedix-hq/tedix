@@ -449,7 +449,7 @@ it("shows measured lane facts, estimates and a daily roll-up", async () => {
 	const doc = await render([lane]);
 	expect(doc.body.textContent).toContain("fictional-model");
 	expect(doc.body.textContent).toContain("110 tokens");
-	expect(doc.body.textContent).toContain("$0.0123 estimated");
+	expect(doc.body.textContent).toContain("$0.01 estimated");
 	expect(doc.body.textContent).toContain("100% executor success");
 	expect(doc.body.textContent).toContain(
 		"What we learned: Read the owning query",

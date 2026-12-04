@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BrowserSignInConfig } from "@tedix/api-contract/schemas/os-browser-sign-in";
 import { LoadError } from "@/components/kumo/alert";
@@ -17,7 +18,7 @@ import { useTediName } from "@/lib/use-tedi-names";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 const formatTime = (iso: string) =>
-	new Date(iso).toLocaleString(undefined, {
+	formatDateTime(new Date(iso), {
 		dateStyle: "medium",
 		timeStyle: "short",
 	});

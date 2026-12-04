@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import * as z from "zod";
@@ -51,7 +52,7 @@ const LEVEL_LABELS: Record<(typeof LEVELS)[number], string> = {
 
 function clockTime(timestamp: number | null | undefined): string {
 	if (timestamp == null) return "";
-	return new Date(timestamp).toLocaleTimeString([], {
+	return formatDateTime(new Date(timestamp), {
 		hour: "2-digit",
 		minute: "2-digit",
 		second: "2-digit",

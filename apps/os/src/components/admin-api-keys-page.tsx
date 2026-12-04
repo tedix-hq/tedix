@@ -1,3 +1,4 @@
+import { useOsFormattingPreferences } from "@/lib/format";
 /**
  * Admin › API keys
  *
@@ -115,8 +116,7 @@ import {
 	osQueryKeys,
 } from "@/lib/os-query-options";
 import { useStepUpAuth, useStepUpResume } from "@/lib/step-up-auth";
-import { useOsFormattingPreferences } from "@/lib/format";
-import { normalizeD1Timestamp, relativeTime } from "@/lib/time";
+import { normalizeD1Timestamp, relativeTime, formatDateTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 // ---------------------------------------------------------------------------
@@ -182,7 +182,7 @@ export function apiKeyExpirationDateLabel(
 	value: Date,
 	locale?: Intl.LocalesArgument,
 ): string {
-	return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(value);
+	return formatDateTime(value, { dateStyle: "medium" }, locale);
 }
 
 // ---------------------------------------------------------------------------

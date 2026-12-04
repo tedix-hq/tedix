@@ -1,3 +1,4 @@
+import type { AppRuntimeFormatters } from "@/lib/app-runtime-formatting";
 import type {
 	OsPresentationCanvasSlide,
 	OsPresentationDeck,
@@ -84,6 +85,7 @@ import {
 } from "@tedix/api-contract/utils/output-merge";
 
 export interface SlidesClientBridge {
+	format: AppRuntimeFormatters;
 	call<T = unknown>(method: string, args?: unknown): Promise<T>;
 	/** Tells the page a slide show started or ended, so it can fill the screen. */
 	present?(active: boolean): void;
@@ -2237,7 +2239,7 @@ export async function mountSlidesClient(
 		const scale = zoom ?? fitted;
 		stage.style.width = `${Math.floor(1200 * scale)}px`;
 		main.toggleAttribute("data-zoomed", zoom !== undefined);
-		const label = zoom === undefined ? "Fit" : `${Math.round(zoom * 100)}%`;
+		const label = zoom === undefined ? "Fit" : bridge.format.percent(zoom);
 		button("zoom-fit").textContent = label;
 		button("zoom-out").disabled = zoom === undefined;
 		button("zoom-in").disabled = scale >= MAX_ZOOM;

@@ -1,3 +1,4 @@
+import { formatCount, formatPercentPoints } from "@/lib/format";
 /**
  * Overview of the organization's gateway app: the one address people add to
  * their AI tool to reach every installed app.
@@ -523,7 +524,7 @@ export function gatewayHealthSentence(state: HealthState | null): string {
 		case "checking":
 			return "Checking…";
 		case "healthy":
-			return `Working. AI tools can reach ${state.toolCount.toLocaleString()} ${state.toolCount === 1 ? "tool" : "tools"}.`;
+			return `Working. AI tools can reach ${formatCount(state.toolCount)} ${state.toolCount === 1 ? "tool" : "tools"}.`;
 		case "issue":
 			return `Not fully working: ${state.failed} of ${state.total} checks failed.`;
 		case "error":
@@ -537,10 +538,10 @@ export function gatewayUsageSentence(
 ): string | null {
 	if (sessions == null) return null;
 	if (sessions === 0) return "Nobody has used it in the last 30 days.";
-	const used = `Used in ${sessions.toLocaleString()} ${sessions === 1 ? "session" : "sessions"} in the last 30 days`;
+	const used = `Used in ${formatCount(sessions)} ${sessions === 1 ? "session" : "sessions"} in the last 30 days`;
 	return successRate == null
 		? `${used}.`
-		: `${used}; ${Math.round(successRate)}% finished without errors.`;
+		: `${used}; ${formatPercentPoints(successRate)} finished without errors.`;
 }
 
 function HealthSection({ app }: { app: App }) {

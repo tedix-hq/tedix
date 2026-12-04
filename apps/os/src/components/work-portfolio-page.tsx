@@ -53,7 +53,7 @@ import {
 	WorkActorOwnerContext,
 } from "@/components/work-actor-avatar";
 import { WorkEmpty } from "@/components/work-surface-primitives";
-import { sentenceCase } from "@/lib/format";
+import { sentenceCase, formatPercentPoints } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
 import { plainWorkText } from "@/lib/work-detail";
 import {
@@ -664,7 +664,7 @@ function ProjectProgress({ open, done }: { open: number; done: number }) {
 			</Text>
 			<Meter
 				value={percent}
-				label={`${percent}% of tasks done`}
+				label={`${formatPercentPoints(percent)} of tasks done`}
 				hideLabel
 				className="w-full max-w-40"
 				trackClassName="h-1"

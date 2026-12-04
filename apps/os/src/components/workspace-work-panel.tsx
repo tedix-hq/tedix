@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { LinkSimple } from "@phosphor-icons/react";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import {
@@ -74,7 +75,7 @@ const timelineDay = (date: string | null | undefined) => {
 const label = (value: string) =>
 	value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 const dateLabel = (value: string | number) =>
-	new Date(value).toLocaleDateString(undefined, {
+	formatDateTime(new Date(value), {
 		month: "short",
 		day: "numeric",
 		timeZone: "UTC",

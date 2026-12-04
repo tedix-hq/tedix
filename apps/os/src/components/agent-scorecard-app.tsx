@@ -1,3 +1,10 @@
+import {
+	formatPercent,
+	formatCompact,
+	formatUsd,
+	formatTokens,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import type { AgentScorecardConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import { osQuery } from "@/lib/os-query-options";
@@ -20,16 +27,10 @@ import {
 } from "@/components/kumo/page";
 import { ListSkeleton } from "@/components/list-skeleton";
 
-const compact = new Intl.NumberFormat("en", {
-	notation: "compact",
-	maximumFractionDigits: 2,
-});
 const percent = (rate: number | null) =>
-	rate === null ? "—" : `${Math.round(rate * 100)}%`;
+	rate === null ? "—" : formatPercent(rate);
 const minutes = (ms: number | null) =>
-	ms === null ? "—" : `${compact.format(ms / 60_000)}m`;
-const cost = (usd: number | null) =>
-	usd === null ? "—" : `$${compact.format(usd)}`;
+	ms === null ? "—" : `${formatCompact(ms / 60_000)}m`;
 const names: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
@@ -58,6 +59,7 @@ export function AgentScorecardApp({
 }: {
 	config: AgentScorecardConfig;
 }) {
+	useOsFormattingPreferences();
 	const query = useQuery({
 		...osQuery.workItems.getAgentScorecard.queryOptions({
 			input: config.projectId ? { projectId: config.projectId } : {},
@@ -155,10 +157,10 @@ export function AgentScorecardApp({
 								<TableCell label="Tokens / landed">
 									{row.tokensPerLanded === null
 										? "—"
-										: compact.format(row.tokensPerLanded)}
+										: formatTokens(row.tokensPerLanded)}
 								</TableCell>
 								<TableCell label="Cost / landed">
-									{cost(row.costPerLandedUsd)}
+									{formatUsd(row.costPerLandedUsd)}
 								</TableCell>
 								<TableCell label="Human asks">
 									{row.humanInterventions}

@@ -1,3 +1,5 @@
+import { osLocale } from "@/lib/format";
+import { dateTimeParts, formatDateTime } from "@/lib/time";
 /*
  * A skill's schedule is stored as a five-field expression in UTC. People read
  * and set it in their own time zone, so this module turns the stored
@@ -31,7 +33,7 @@ const DAY_ALIASES: Record<string, number> = {
 /** Minutes a time zone is ahead of UTC at one instant. */
 export function zoneOffsetMinutes(instant: Date, timeZone: string): number {
 	try {
-		const parts = new Intl.DateTimeFormat("en-US", {
+		const parts = dateTimeParts(instant, {
 			timeZone,
 			hourCycle: "h23",
 			year: "numeric",
@@ -39,7 +41,7 @@ export function zoneOffsetMinutes(instant: Date, timeZone: string): number {
 			day: "numeric",
 			hour: "numeric",
 			minute: "numeric",
-		}).formatToParts(instant);
+		});
 		const part = (type: string) =>
 			Number(parts.find((item) => item.type === type)?.value ?? Number.NaN);
 		const local = Date.UTC(
@@ -124,11 +126,15 @@ function toLocal(utcMinutes: number, offset: number) {
 }
 
 function clockLabel(minutes: number, locale: string): string {
-	return new Intl.DateTimeFormat(locale, {
-		hour: "numeric",
-		minute: "2-digit",
-		timeZone: "UTC",
-	}).format(new Date(Date.UTC(2000, 0, 1, 0, minutes)));
+	return formatDateTime(
+		new Date(Date.UTC(2000, 0, 1, 0, minutes)),
+		{
+			hour: "numeric",
+			minute: "2-digit",
+			timeZone: "UTC",
+		},
+		locale,
+	);
 }
 
 function ordinal(day: number): string {
@@ -165,7 +171,7 @@ export function scheduleInWords(
 	timeZone: string,
 	options: { reference?: Date; locale?: string } = {},
 ): ScheduleWords {
-	const locale = options.locale ?? "en-US";
+	const locale = options.locale ?? osLocale();
 	const offset = zoneOffsetMinutes(options.reference ?? new Date(), timeZone);
 	const fields = cron.trim().split(/\s+/);
 	if (fields.length !== 5 || fields[3] !== "*")

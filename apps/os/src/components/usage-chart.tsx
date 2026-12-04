@@ -6,7 +6,8 @@ import {
 } from "@/components/kumo/event-chart";
 import { useTheme } from "@/hooks/use-theme";
 import { formatChartShare, USAGE_ACTIVITIES } from "@/lib/billing-credits";
-import { osLocale } from "@/lib/format";
+import { formatPercentPoints, useOsFormattingPreferences } from "@/lib/format";
+import { formatDateTime } from "@/lib/time";
 
 type UsageDay = {
 	day: string;
@@ -22,13 +23,15 @@ export function UsageChart({
 	days: readonly UsageDay[];
 	loading?: boolean;
 }) {
+	useOsFormattingPreferences();
 	const { theme } = useTheme();
 	const isDarkMode = theme === "dark";
-	const date = new Intl.DateTimeFormat(osLocale(), {
-		month: "short",
-		day: "numeric",
-		timeZone: "UTC",
-	});
+	const date = (timestamp: number) =>
+		formatDateTime(timestamp, {
+			month: "short",
+			day: "numeric",
+			timeZone: "UTC",
+		});
 	const data = USAGE_ACTIVITIES.map(({ name, dailyKey }, index) => ({
 		name,
 		color: ChartPalette.categorical(index, isDarkMode),
@@ -45,11 +48,11 @@ export function UsageChart({
 			isDarkMode={isDarkMode}
 			loading={loading}
 			xAxisName="Day (UTC)"
-			xAxisTickFormat={(timestamp) => date.format(timestamp)}
+			xAxisTickFormat={date}
 			yAxisName="Share of monthly credits"
-			yAxisTickFormat={(value) => `${value}%`}
+			yAxisTickFormat={(value) => formatPercentPoints(value)}
 			tooltipValueFormat={formatChartShare}
-			tooltipTimestampFormat={(timestamp) => date.format(timestamp)}
+			tooltipTimestampFormat={date}
 			ariaDescription="Daily share of monthly credits used, by activity"
 			enableLegendSelection
 		/>
@@ -61,6 +64,7 @@ export function UsageBreakdownChart({
 }: {
 	series: { name: string; value: number; color: string }[];
 }) {
+	useOsFormattingPreferences();
 	const { theme } = useTheme();
 	return (
 		<Chart

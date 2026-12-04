@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 import {
 	Collapsible,
@@ -101,7 +102,7 @@ export function ApprovalManifestActions({
 								Execution: {action.execution.state}
 							</Badge>
 							<Text as="span" role="label" tone="secondary">
-								Expires {new Date(request.expiresAt).toLocaleString()}
+								Expires {formatDateTime(new Date(request.expiresAt))}
 							</Text>
 						</div>
 						<Collapsible>

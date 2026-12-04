@@ -1,3 +1,4 @@
+import { formatDurationMs } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
 import type { RecentExecutionsSchema } from "@tedix/api-contract/contracts/analytics";
 import { CaretRight, Code } from "@phosphor-icons/react";
@@ -23,12 +24,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { executionDrilldownQueryOptions } from "@/lib/os-query-options";
-import {
-	coverageLabel,
-	coverageTitle,
-	formatDuration,
-	formatTimestamp,
-} from "./format";
+import { coverageLabel, coverageTitle, formatTimestamp } from "./format";
 import { ToolCallPayloadRow } from "./payloads";
 
 type RecentExecutions = z.infer<typeof RecentExecutionsSchema>;
@@ -139,7 +135,7 @@ function ExecutionRow({
 					{execution.toolCount}
 				</TableCell>
 				<TableCell className="text-right tabular-nums">
-					{formatDuration(execution.durationMs)}
+					{formatDurationMs(execution.durationMs)}
 				</TableCell>
 				<TableCell className="text-right text-kumo-subtle">
 					{formatTimestamp(execution.timestamp)}
@@ -271,7 +267,7 @@ function ExecutionDrilldownPanel({ executionId }: { executionId: string }) {
 						tone="secondary"
 						className="shrink-0 tabular-nums"
 					>
-						{formatDuration(data.execution.durationMs)}
+						{formatDurationMs(data.execution.durationMs)}
 					</Text>
 				</div>
 			)}

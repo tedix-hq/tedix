@@ -1,3 +1,4 @@
+import { dateTimeParts, formatDateTime } from "@/lib/time";
 import { ArrowsClockwise } from "@phosphor-icons/react";
 import { LearnedToday } from "@/components/learned-today";
 import { WeeklyCardContext } from "@/components/weekly-card-context";
@@ -33,12 +34,16 @@ import type { FeedSourceState } from "@/components/activity-feed-sources";
 const TODAY_REFRESH_WAIT_MS = 10 * 60_000;
 
 function calendarDay(value: Date, timeZone: string) {
-	const parts = new Intl.DateTimeFormat("en", {
-		timeZone,
-		year: "numeric",
-		month: "numeric",
-		day: "numeric",
-	}).formatToParts(value);
+	const parts = dateTimeParts(
+		value,
+		{
+			timeZone,
+			year: "numeric",
+			month: "numeric",
+			day: "numeric",
+		},
+		"en",
+	);
 	return ["year", "month", "day"]
 		.map((type) => parts.find((part) => part.type === type)?.value)
 		.join("-");
@@ -222,14 +227,14 @@ export function TodayPost({
 							data-today-stale={stale || undefined}
 						>
 							{stale
-								? `Summary refresh is late. Showing the summary saved ${new Intl.DateTimeFormat(
-										undefined,
+								? `Summary refresh is late. Showing the summary saved ${formatDateTime(
+										new Date(revisionCreatedAt),
 										{
 											timeZone: config.timeZone,
 											dateStyle: "medium",
 											timeStyle: "short",
 										},
-									).format(new Date(revisionCreatedAt))}. Try Refresh.`
+									)}. Try Refresh.`
 								: digest.updated}
 						</Text>
 						{(compact && !expanded ? digest.rows.slice(0, 1) : digest.rows).map(

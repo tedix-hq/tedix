@@ -1,3 +1,4 @@
+import { formatCredits } from "@/lib/format";
 /**
  * Credit packs: one-time purchases that add credits on top of the plan.
  * Unused pack credits last 12 months and are used after the plan's included
@@ -17,7 +18,7 @@ import { Empty } from "@/components/kumo/empty";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { type CreditTopUpPack, formatCredits } from "@/lib/billing-credits";
+import { type CreditTopUpPack } from "@/lib/billing-credits";
 import { formatBillingAmount } from "@/lib/billing-price";
 import { errorMessage } from "@/lib/orpc-error";
 import { billingTopUpPacksQueryOptions, osQuery } from "@/lib/os-query-options";

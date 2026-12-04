@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { Text } from "@/components/kumo/text";
 import {
 	ArrowLeft,
@@ -692,8 +693,10 @@ function CardDetail({
 	const upToDate = !dirty && saved.revision > 0;
 	const justSaved = draft.save === "saved" && !dirty;
 	const savedAt = saved.updatedAt ? new Date(saved.updatedAt) : null;
-	const savedTime = savedAt ? savedAt.toLocaleTimeString() : "just now";
-	const savedDate = savedAt ? savedAt.toLocaleString() : "earlier";
+	const savedTime = savedAt
+		? formatDateTime(savedAt, { timeStyle: "medium" })
+		: "just now";
+	const savedDate = savedAt ? formatDateTime(savedAt) : "earlier";
 	const replyChanged = draft.reply !== card.draft;
 	return (
 		<Surface

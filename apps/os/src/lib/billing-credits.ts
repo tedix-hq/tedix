@@ -16,7 +16,7 @@ import type {
 	SetPayAsYouGoInput,
 } from "@tedix/api-contract/schemas/billing";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
-import { formatCount, osLocale } from "@/lib/format";
+import { formatPercentPoints, formatCredits } from "@/lib/format";
 
 export const CREDIT_VALUE_MICROS = 10_000;
 
@@ -36,17 +36,8 @@ export const USAGE_ACTIVITIES = [
 ] as const;
 
 export function formatChartShare(percent: number): string {
-	if (percent > 0 && percent < 0.1) return "<0.1%";
-	return new Intl.NumberFormat(osLocale(), {
-		style: "percent",
-		maximumFractionDigits: 1,
-	}).format(percent / 100);
-}
-
-/** "1,234 credits"; "1 credit". Credits are whole numbers. */
-export function formatCredits(credits: number): string {
-	const whole = Math.round(credits);
-	return `${formatCount(whole)} ${whole === 1 ? "credit" : "credits"}`;
+	if (percent > 0 && percent < 0.1) return `<${formatPercentPoints(0.1)}`;
+	return formatPercentPoints(percent);
 }
 
 /** Credits a euro amount buys, rounded down: €0.50 in micros → 50. */
@@ -79,8 +70,9 @@ export function usagePercent(used: number, limit: number): number {
 
 /** "23%", "<1%" for small non-zero usage, "100%" once the limit is reached. */
 export function formatUsagePercent(used: number, limit: number): string {
-	if (used > 0 && limit > 0 && used * 100 < limit) return "<1%";
-	return `${usagePercent(used, limit)}%`;
+	if (used > 0 && limit > 0 && used * 100 < limit)
+		return `<${formatPercentPoints(1)}`;
+	return formatPercentPoints(usagePercent(used, limit));
 }
 
 export type AllowanceUsage = {
@@ -107,7 +99,8 @@ export function allowanceShare(
  * out of credits this reads 100%, whatever the counts say.
  */
 export function allowanceUsage(credits: CreditUsage): AllowanceUsage {
-	if (creditsPaused(credits)) return { percent: 100, label: "100%" };
+	if (creditsPaused(credits))
+		return { percent: 100, label: formatPercentPoints(100) };
 	return allowanceShare(credits, credits.usedCredits);
 }
 

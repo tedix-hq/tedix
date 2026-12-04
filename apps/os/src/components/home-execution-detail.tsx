@@ -51,7 +51,12 @@ import {
 	isActiveRunStatus,
 	traceSummary,
 } from "@/lib/execution-detail-copy";
-import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
+import {
+	sentenceCase,
+	formatCount,
+	formatUsd,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import {
 	homeChildRunEvidenceQueryOptions,
 	homeRunQueryOptions,
@@ -227,7 +232,7 @@ export function DelegatedResultView({
 			<Text role="body" tone="secondary">
 				{result.message}
 				{result.truncatedChars != null
-					? ` Only the first part of its ${result.truncatedChars.toLocaleString()} characters was kept.`
+					? ` Only the first part of its ${formatCount(result.truncatedChars)} characters was kept.`
 					: ""}
 			</Text>
 			<Disclosure label="Show raw">
@@ -554,7 +559,7 @@ export function HomeExecutionDetailView({
 								) : null}
 								{run.usage?.costUsd != null ? (
 									<li>
-										Kernel cost <strong>${run.usage.costUsd.toFixed(4)}</strong>
+										Kernel cost <strong>{formatUsd(run.usage.costUsd)}</strong>
 									</li>
 								) : null}
 							</PageMeta>
@@ -598,7 +603,7 @@ export function HomeExecutionDetailView({
 								? `${chargeShare.label} of this month's credits, settled for the delegated run`
 								: "Settled for the delegated run"
 							: run.usage?.costUsd != null
-								? `$${run.usage.costUsd.toFixed(4)} (Home only)`
+								? `${formatUsd(run.usage.costUsd)} (Home only)`
 								: isActiveRunStatus(run.status)
 									? "Counted when it finishes"
 									: "Not recorded"}

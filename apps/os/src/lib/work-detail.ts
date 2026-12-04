@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
 
 const UUID =
@@ -14,22 +15,21 @@ export function plainWorkText(text: string): string {
 }
 
 export function workDate(value: string, withTime = false): string {
-	const date = new Date(value.length === 10 ? `${value}T12:00:00` : value);
+	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return "Date unavailable";
-	return new Intl.DateTimeFormat("en-GB", {
+	return formatDateTime(date, {
+		...(value.length === 10 ? { timeZone: "UTC" } : {}),
 		weekday: "short",
 		day: "numeric",
 		month: "short",
 		...(withTime
 			? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const }
 			: {}),
-	})
-		.format(date)
-		.replaceAll(",", "");
+	}).replaceAll(",", "");
 }
 
 export function workDue(value: string, now = new Date()): string {
-	const date = new Date(value.length === 10 ? `${value}T12:00:00` : value);
+	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return OS_COPY.work.noDue;
 	const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
 	const days = Math.round((day(date) - day(now)) / 86_400_000);

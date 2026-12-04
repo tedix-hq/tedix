@@ -35,10 +35,11 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
-	useOsFormattingPreferences,
 	formatCount,
 	humanize,
 	sentenceCase,
+	formatCurrencyMinorUnits,
+	useOsFormattingPreferences,
 } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import { earnedDelegationProfileQueryOptions } from "@/lib/os-query-options";
@@ -152,13 +153,7 @@ export function standingVariant(
  */
 export function formatMinorUnits(amount: number, currency: string): string {
 	try {
-		const formatter = new Intl.NumberFormat("en-US", {
-			style: "currency",
-			currency,
-			currencyDisplay: "narrowSymbol",
-		});
-		const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
-		return formatter.format(amount / 10 ** digits);
+		return formatCurrencyMinorUnits(amount, currency);
 	} catch {
 		return `${formatCount(amount)} ${currency} minor units`;
 	}

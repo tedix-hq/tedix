@@ -1,17 +1,14 @@
 import type { BillingMeter } from "@tedix/api-contract/schemas/billing";
-import { STORAGE_GB_BYTES } from "@tedix/api-contract/utils/billing-meters";
 import { BillingCard } from "@/components/billing-card";
 import { Meter } from "@/components/kumo/meter";
 import { Text } from "@/components/kumo/text";
-import { formatCredits, usagePercent } from "@/lib/billing-credits";
-import { formatCount } from "@/lib/format";
+import { usagePercent } from "@/lib/billing-credits";
+import { formatCount, formatBytes, formatCredits } from "@/lib/format";
 
 /** "12.3 GB" for storage meters; counts stay in their own units. */
 function formatMeterUnits(meter: BillingMeter, units: number): string {
 	if (meter.unit === "bytes") {
-		return `${new Intl.NumberFormat(undefined, {
-			maximumFractionDigits: 1,
-		}).format(units / STORAGE_GB_BYTES)} GB`;
+		return formatBytes(units);
 	}
 	return formatCount(units);
 }

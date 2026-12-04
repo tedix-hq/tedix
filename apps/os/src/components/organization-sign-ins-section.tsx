@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 /**
  * Admin › Organization › Tedix sign-ins.
  *
@@ -35,7 +36,7 @@ function formatDate(value: string | null) {
 	const date = new Date(value);
 	return Number.isNaN(date.getTime())
 		? value
-		: date.toLocaleDateString(undefined, {
+		: formatDateTime(date, {
 				year: "numeric",
 				month: "short",
 				day: "numeric",

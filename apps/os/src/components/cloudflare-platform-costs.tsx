@@ -1,3 +1,4 @@
+import { formatCount, formatUsdMicros } from "@/lib/format";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
@@ -18,14 +19,6 @@ import {
 	TableHead,
 	TableCell,
 } from "@/components/kumo/table";
-
-const usd = (micros: number) =>
-	new Intl.NumberFormat("en-US", {
-		style: "currency",
-		currency: "USD",
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 4,
-	}).format(micros / 1_000_000);
 
 export function CloudflarePlatformCosts() {
 	const authority = useOsOperationalContext();
@@ -94,9 +87,11 @@ export function CloudflarePlatformCosts() {
 								.map((total) => (
 									<TableRow key={total.service}>
 										<TableCell>{total.service}</TableCell>
-										<TableCell>{usd(total.month)}</TableCell>
+										<TableCell>{formatUsdMicros(total.month)}</TableCell>
 										<TableCell>
-											{total.day === null ? "Unavailable" : usd(total.day)}
+											{total.day === null
+												? "Unavailable"
+												: formatUsdMicros(total.day)}
 										</TableCell>
 									</TableRow>
 								))}
@@ -128,11 +123,11 @@ export function CloudflarePlatformCosts() {
 										>
 											<TableCell>{row.day}</TableCell>
 											<TableCell>{row.service}</TableCell>
-											<TableCell>{usd(row.costMicros)}</TableCell>
+											<TableCell>{formatUsdMicros(row.costMicros)}</TableCell>
 											<TableCell>
 												{row.consumedQuantity === null
 													? "Unavailable"
-													: `${row.consumedQuantity.toLocaleString()} ${row.consumedUnit ?? ""}`}
+													: `${formatCount(row.consumedQuantity)} ${row.consumedUnit ?? ""}`}
 											</TableCell>
 											<TableCell>{row.fetchedAt}</TableCell>
 										</TableRow>

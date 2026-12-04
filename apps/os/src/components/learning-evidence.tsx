@@ -26,9 +26,11 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
-	useOsFormattingPreferences,
 	formatCount,
 	sentenceCase,
+	formatNumber,
+	formatPercent,
+	useOsFormattingPreferences,
 } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import {
@@ -130,18 +132,28 @@ export function growthMetricRows(snapshot: GrowthSnapshot): GrowthMetricRow[] {
 		row(
 			"avg-confidence",
 			"Avg confidence",
-			`${Math.round(metrics.avgConfidence * 100)}%`,
+			formatPercent(metrics.avgConfidence),
 		),
 		row("domains", "Domains", formatCount(metrics.domains)),
 		row("skills", "Skills", formatCount(metrics.skills)),
-		row("avg-revision", "Avg skill revision", metrics.avgRevision.toFixed(1)),
-		row("muscles", "Muscle memories", formatCount(metrics.muscles)),
-		row("avg-usage", "Avg muscle usage", metrics.avgUsage.toFixed(1)),
 		row(
-			"autonomy-rate",
-			"Autonomy rate",
-			`${Math.round(metrics.autonomyRate * 100)}%`,
+			"avg-revision",
+			"Avg skill revision",
+			formatNumber(metrics.avgRevision, {
+				minimumFractionDigits: 1,
+				maximumFractionDigits: 1,
+			}),
 		),
+		row("muscles", "Muscle memories", formatCount(metrics.muscles)),
+		row(
+			"avg-usage",
+			"Avg muscle usage",
+			formatNumber(metrics.avgUsage, {
+				minimumFractionDigits: 1,
+				maximumFractionDigits: 1,
+			}),
+		),
+		row("autonomy-rate", "Autonomy rate", formatPercent(metrics.autonomyRate)),
 	];
 }
 
@@ -209,9 +221,9 @@ export function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 				}
 			/>
 			<Text as="span" role="label" tone="secondary" className="tabular-nums">
-				competence {Math.round(row.competenceScore * 100)}% ·{" "}
+				competence {formatPercent(row.competenceScore)} ·{" "}
 				{formatCount(row.factCount)} {row.factCount === 1 ? "fact" : "facts"} ·{" "}
-				{Math.round(row.avgConfidence * 100)}% avg confidence
+				{formatPercent(row.avgConfidence)} avg confidence
 				{row.lastActivityAt ? (
 					<>
 						{" · active "}

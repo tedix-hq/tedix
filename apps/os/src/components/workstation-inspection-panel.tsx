@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 import {
 	Collapsible,
@@ -256,7 +257,7 @@ export function WorkstationInspectionPanel({
 						<div className="mt-2 grid gap-1">
 							<Text role="label" tone="secondary">
 								Inventory observed{" "}
-								{new Date(status.data.observedAt).toLocaleString()} · baseline{" "}
+								{formatDateTime(new Date(status.data.observedAt))} · baseline{" "}
 								{status.data.baselineSha.slice(0, 12)} · current{" "}
 								{status.data.currentSha.slice(0, 12)} · generation{" "}
 								{status.data.generationId} · non-atomic snapshot
@@ -296,7 +297,7 @@ export function WorkstationInspectionPanel({
 								{selected.path}
 							</Text>
 							<Text role="label" tone="secondary">
-								Observed {new Date(selected.data.observedAt).toLocaleString()} ·
+								Observed {formatDateTime(new Date(selected.data.observedAt))} ·
 								baseline {selected.data.baselineSha.slice(0, 12)} · current{" "}
 								{selected.data.currentSha.slice(0, 12)} · generation{" "}
 								{selected.data.generationId} · non-atomic snapshot

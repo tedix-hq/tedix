@@ -2,7 +2,7 @@ import type {
 	SkillEntry,
 	SkillWorkflowRevision,
 } from "@tedix/api-contract/schemas/cognitive";
-import { formatCount } from "@/lib/format";
+import { formatCount, formatPercent } from "@/lib/format";
 
 const ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 /** Notes the system writes when it tidies up unused drafts or pins files. */
@@ -194,7 +194,7 @@ export function skillVersionRunLine(
 	const finished = completed + failed + (observed.canceledCount ?? 0);
 	const count = `${formatCount(runs)} ${runs === 1 ? "run" : "runs"}`;
 	if (finished === 0) return `${count} · none finished yet`;
-	return `${count} · ${Math.round((completed / finished) * 100)}% completed${
+	return `${count} · ${formatPercent(completed / finished)} completed${
 		failed > 0 ? ` · ${formatCount(failed)} failed` : ""
 	}`;
 }

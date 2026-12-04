@@ -1,3 +1,4 @@
+import { formatPercent } from "@/lib/format";
 import type {
 	DispatcherHealthReport,
 	ReportedProviderModel,
@@ -823,7 +824,7 @@ export function diffRunnerPolicies(
 	const nextExplore = next.routing.explorationShare ?? 0.15;
 	if (Math.abs(prevExplore - nextExplore) > 0.0001) {
 		lines.push(
-			`Exploration share: ${Math.round(prevExplore * 100)}% → ${Math.round(nextExplore * 100)}%`,
+			`Exploration share: ${formatPercent(prevExplore)} → ${formatPercent(nextExplore)}`,
 		);
 	}
 

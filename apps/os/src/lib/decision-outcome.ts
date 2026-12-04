@@ -1,5 +1,6 @@
+import { dayKey, formatDateTime } from "@/lib/time";
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
-import { osLocale, osTimeZone } from "@/lib/format";
+import { osTimeZone } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
 
 type NotUseful = NonNullable<
@@ -20,16 +21,15 @@ export function answerTime(iso: string, now = new Date()): string {
 	const at = new Date(iso);
 	if (Number.isNaN(at.getTime())) return "";
 	const timeZone = osTimeZone();
-	const day = (date: Date) =>
-		date.toLocaleDateString("en-CA", { timeZone, dateStyle: "short" });
-	const time = at.toLocaleTimeString(osLocale(), {
+	const day = (date: Date) => dayKey(date.toISOString(), timeZone);
+	const time = formatDateTime(at, {
 		timeZone,
 		hour: "2-digit",
 		minute: "2-digit",
 	});
 	return day(at) === day(now)
 		? time
-		: `${at.toLocaleDateString(osLocale(), { timeZone, day: "numeric", month: "short" })}, ${time}`;
+		: `${formatDateTime(at, { timeZone, day: "numeric", month: "short" })}, ${time}`;
 }
 
 /**

@@ -2,7 +2,7 @@
 
 /**
  * Tedix OS source contracts (`bun scripts/lint-os.ts`, part of `lint:repo`): the query-key namespace and
- * the WebMCP tool-module rules below. Either gate's finding exits 1.
+ * the shared formatting boundary and the WebMCP tool-module rules below. Findings exit 1.
  */
 
 /**
@@ -64,12 +64,12 @@ const SKIP = [
 	/routeTree\.gen\.ts$/,
 ];
 
-export function sourceFiles(directory: string): string[] {
+export function sourceFiles(directory: string, includeJs = false): string[] {
 	return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
 		const path = join(directory, entry.name);
 		if (SKIP.some((pattern) => pattern.test(path))) return [];
-		if (entry.isDirectory()) return sourceFiles(path);
-		return /\.tsx?$/.test(path) ? [path] : [];
+		if (entry.isDirectory()) return sourceFiles(path, includeJs);
+		return (includeJs ? /\.[jt]sx?$/ : /\.tsx?$/).test(path) ? [path] : [];
 	});
 }
 
@@ -507,8 +507,80 @@ function webMcpMain(): number {
 	return 1;
 }
 
+const FORMAT_METHODS = new Set([
+	"toLocaleString",
+	"toLocaleDateString",
+	"toLocaleTimeString",
+	"toFixed",
+]);
+const FORMAT_CONSTRUCTORS = new Set(["NumberFormat", "DateTimeFormat"]);
+
+export function scanFormattingSource(file: string, source: string): number[] {
+	if (
+		file === "apps/os/src/lib/format.ts" ||
+		file === "apps/os/src/lib/time.ts"
+	) {
+		return [];
+	}
+	const lines: number[] = [];
+	walk(parseModule(file, source), (node) => {
+		if (node.type !== "CallExpression" && node.type !== "NewExpression") return;
+		if (!isAstNode(node.callee)) return;
+		const member = unwrap(node.callee);
+		if (member.type !== "MemberExpression" || !isAstNode(member.property))
+			return;
+		const name = member.computed
+			? stringValue(member.property)
+			: member.property.name;
+		if (typeof name !== "string") return;
+		if (
+			(node.type === "CallExpression" && FORMAT_METHODS.has(name)) ||
+			(node.type === "NewExpression" &&
+				FORMAT_CONSTRUCTORS.has(name) &&
+				isAstNode(member.object) &&
+				member.object.type === "Identifier" &&
+				member.object.name === "Intl")
+		) {
+			lines.push(lineAt(source, node.start));
+		}
+	});
+	return lines;
+}
+
+function formattingMain(): number {
+	try {
+		statSync(OS_SRC);
+	} catch {
+		console.log("os formatting: SKIP — apps/os/src absent");
+		return 0;
+	}
+	const findings = sourceFiles(OS_SRC, true)
+		.sort()
+		.flatMap((path) => {
+			const file = relative(REPO_ROOT, path);
+			const source = readFileSync(path, "utf8");
+			if (
+				!/toLocale(?:Date|Time)?String|toFixed|NumberFormat|DateTimeFormat/.test(
+					source,
+				)
+			)
+				return [];
+			return scanFormattingSource(file, source).map(
+				(line) => `${file}:${line}`,
+			);
+		});
+	if (findings.length === 0) {
+		console.log("os formatting: OK — no ad-hoc number or date formatters");
+		return 0;
+	}
+	console.error("FAIL os formatting: use lib/format.ts or lib/time.ts:");
+	for (const finding of findings) console.error(`  ${finding}`);
+	return 1;
+}
+
 if (import.meta.main) {
 	const queryKeys = queryKeysMain();
 	const webMcp = webMcpMain();
-	process.exit(queryKeys || webMcp);
+	const formatting = formattingMain();
+	process.exit(queryKeys || webMcp || formatting);
 }

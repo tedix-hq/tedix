@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { CodeSyntaxProvider } from "@/components/kumo/code";
+import { OsLocaleProvider } from "@/components/kumo/locale-provider";
 import { KumoLinkProvider } from "@/components/kumo/link-provider";
 import { Toaster } from "@/components/kumo/toast";
 import { installOsVersionNotice } from "@/components/os-version-notice";
@@ -53,14 +54,16 @@ applyTedixOsTheme();
 createRoot(root).render(
 	<StrictMode>
 		<QueryClientProvider client={osQueryClient}>
-			<KumoLinkProvider>
-				<TooltipProvider>
-					<CodeSyntaxProvider>
-						<RouterProvider router={osRouter} />
-						<Toaster />
-					</CodeSyntaxProvider>
-				</TooltipProvider>
-			</KumoLinkProvider>
+			<OsLocaleProvider>
+				<KumoLinkProvider>
+					<TooltipProvider>
+						<CodeSyntaxProvider>
+							<RouterProvider router={osRouter} />
+							<Toaster />
+						</CodeSyntaxProvider>
+					</TooltipProvider>
+				</KumoLinkProvider>
+			</OsLocaleProvider>
 		</QueryClientProvider>
 	</StrictMode>,
 );

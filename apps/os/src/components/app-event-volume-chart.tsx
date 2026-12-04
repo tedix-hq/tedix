@@ -2,7 +2,8 @@ import * as echarts from "echarts";
 import { useMemo } from "react";
 import { ChartPalette, TimeseriesChart } from "@/components/kumo/event-chart";
 import { useTheme } from "@/hooks/use-theme";
-import { osLocale } from "@/lib/format";
+import { formatNumber, useOsFormattingPreferences } from "@/lib/format";
+import { formatDateTime } from "@/lib/time";
 
 type EventVolumeBucket = {
 	bucket: string;
@@ -22,6 +23,7 @@ export function EventVolumeChart({
 	buckets: readonly EventVolumeBucket[];
 	loading?: boolean;
 }) {
+	useOsFormattingPreferences();
 	const { theme } = useTheme();
 	const isDarkMode = theme === "dark";
 	const data = useMemo(() => {
@@ -50,11 +52,12 @@ export function EventVolumeChart({
 			),
 		];
 	}, [buckets, isDarkMode]);
-	const date = new Intl.DateTimeFormat(osLocale(), {
-		month: "short",
-		day: "numeric",
-		timeZone: "UTC",
-	});
+	const date = (timestamp: number) =>
+		formatDateTime(timestamp, {
+			month: "short",
+			day: "numeric",
+			timeZone: "UTC",
+		});
 
 	return (
 		<TimeseriesChart
@@ -66,8 +69,10 @@ export function EventVolumeChart({
 			isDarkMode={isDarkMode}
 			loading={loading}
 			yAxisMinInterval={1}
-			xAxisTickFormat={(timestamp) => date.format(timestamp)}
-			tooltipTimestampFormat={(timestamp) => date.format(timestamp)}
+			yAxisTickFormat={(value) => formatNumber(value)}
+			tooltipValueFormat={(value) => formatNumber(value)}
+			xAxisTickFormat={date}
+			tooltipTimestampFormat={date}
 			ariaDescription="Daily successful and failed event volume"
 		/>
 	);

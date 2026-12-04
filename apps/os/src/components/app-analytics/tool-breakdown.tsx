@@ -1,3 +1,5 @@
+import { formatDurationMs } from "@/lib/time";
+import { formatCount, formatPercentPoints, formatBytes } from "@/lib/format";
 import type { AppToolBreakdownSchema } from "@tedix/api-contract/contracts/analytics";
 import type { z } from "zod";
 import { Meter } from "@/components/kumo/meter";
@@ -17,7 +19,6 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
-import { formatBytes, formatDuration } from "./format";
 
 type AppToolBreakdown = z.infer<typeof AppToolBreakdownSchema>;
 
@@ -80,7 +81,7 @@ function ToolRecord({ tool }: { tool: AppToolBreakdown["tools"][number] }) {
 					tone="secondary"
 					className="shrink-0 tabular-nums"
 				>
-					{tool.totalCalls.toLocaleString()} calls
+					{formatCount(tool.totalCalls)} calls
 				</Text>
 			</div>
 			<div className="mt-3 flex items-center gap-3">
@@ -95,27 +96,27 @@ function ToolRecord({ tool }: { tool: AppToolBreakdown["tools"][number] }) {
 					role="label"
 					className="w-12 shrink-0 text-right tabular-nums"
 				>
-					{tool.successRate}%
+					{formatPercentPoints(tool.successRate)}
 				</Text>
 			</div>
 			<dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
 				<ToolRecordMetric
 					label="Succeeded"
-					value={tool.successCalls.toLocaleString()}
+					value={formatCount(tool.successCalls)}
 					valueClassName="text-kumo-success"
 				/>
 				<ToolRecordMetric
 					label="Failed"
-					value={tool.failedCalls.toLocaleString()}
+					value={formatCount(tool.failedCalls)}
 					valueClassName={tool.failedCalls > 0 ? "text-kumo-danger" : undefined}
 				/>
 				<ToolRecordMetric
 					label="Avg latency"
-					value={formatDuration(tool.avgDurationMs)}
+					value={formatDurationMs(tool.avgDurationMs) ?? "—"}
 				/>
 				<ToolRecordMetric
 					label="Max latency"
-					value={formatDuration(tool.maxDurationMs)}
+					value={formatDurationMs(tool.maxDurationMs) ?? "—"}
 					valueClassName={
 						tool.maxDurationMs > 5000 ? "text-kumo-warning" : undefined
 					}
@@ -183,18 +184,16 @@ function ToolRow({
 							style={{ width: `${(tool.totalCalls / maxCalls) * 100}%` }}
 						/>
 					</div>
-					<span className="tabular-nums">
-						{tool.totalCalls.toLocaleString()}
-					</span>
+					<span className="tabular-nums">{formatCount(tool.totalCalls)}</span>
 				</div>
 			</TableCell>
 			<TableCell className="text-right text-kumo-success tabular-nums">
-				{tool.successCalls.toLocaleString()}
+				{formatCount(tool.successCalls)}
 			</TableCell>
 			<TableCell className="text-right tabular-nums">
 				{tool.failedCalls > 0 ? (
 					<Text as="span" role="body" tone="error">
-						{tool.failedCalls.toLocaleString()}
+						{formatCount(tool.failedCalls)}
 					</Text>
 				) : (
 					<Text as="span" role="body" tone="secondary">
@@ -218,7 +217,7 @@ function ToolRow({
 									role="label"
 									className="w-12 text-right tabular-nums"
 								>
-									{tool.successRate}%
+									{formatPercentPoints(tool.successRate)}
 								</Text>
 							</div>
 						}
@@ -233,7 +232,7 @@ function ToolRow({
 					<TooltipTrigger
 						render={
 							<span className="tabular-nums">
-								{formatDuration(tool.avgDurationMs)}
+								{formatDurationMs(tool.avgDurationMs)}
 							</span>
 						}
 					/>
@@ -250,7 +249,7 @@ function ToolRow({
 								tone={tool.maxDurationMs > 5000 ? "warning" : "default"}
 								className="tabular-nums"
 							>
-								{formatDuration(tool.maxDurationMs)}
+								{formatDurationMs(tool.maxDurationMs)}
 							</Text>
 						}
 					/>

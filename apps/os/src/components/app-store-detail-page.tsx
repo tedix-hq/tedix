@@ -1,3 +1,4 @@
+import { formatPercent, formatPercentPoints } from "@/lib/format";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
@@ -107,7 +108,7 @@ export function CatalogToolList({
 												: "error"
 									}
 								>
-									{Math.round(tool.testSuccessRate * 100)}% success
+									{formatPercent(tool.testSuccessRate)} success
 								</Badge>
 							) : null}
 						</div>
@@ -198,7 +199,7 @@ export function CatalogAppMetadata({ app }: { app: CatalogAppDetail }) {
 				{app.healthUptimePercent != null ? (
 					<InfoRow
 						label="Uptime (30d)"
-						value={`${app.healthUptimePercent.toFixed(1)}%`}
+						value={formatPercentPoints(app.healthUptimePercent)}
 					/>
 				) : null}
 				{app.healthConnectTimeMs != null ? (

@@ -7,7 +7,7 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
-import { useOsFormattingPreferences } from "@/lib/format";
+import { formatPercent, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 
 export function ObservationEvidence({ fact }: { fact: Fact }) {
@@ -28,7 +28,7 @@ export function ObservationEvidence({ fact }: { fact: Fact }) {
 				<Badge>{meta.state}</Badge>
 				<Text role="caption">
 					Version {meta.revision} · {meta.evidence.supportCount} sources ·{" "}
-					{Math.round(fact.confidence * 100)}% confidence
+					{formatPercent(fact.confidence)} confidence
 				</Text>
 			</div>
 			<Text className="whitespace-pre-wrap wrap-anywhere">{fact.content}</Text>

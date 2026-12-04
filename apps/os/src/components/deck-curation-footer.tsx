@@ -6,7 +6,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
-import { useOsFormattingPreferences } from "@/lib/format";
+import { formatPercent, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
 import { Button } from "./kumo/button";
@@ -31,7 +31,7 @@ export function DeckCurationFooter() {
 	const metrics = data.metrics;
 	const share =
 		metrics && metrics.settled > 0
-			? `${Math.round((metrics.notUseful / metrics.settled) * 100)}%`
+			? formatPercent(metrics.notUseful / metrics.settled)
 			: null;
 	return (
 		<footer className="grid gap-2" data-deck-curation>

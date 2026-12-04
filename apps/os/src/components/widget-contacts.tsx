@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
@@ -58,7 +59,7 @@ function attributeLabel(key: string) {
 }
 
 const time = (value: string | null | undefined) =>
-	value ? new Date(value).toLocaleString() : "Not available";
+	value ? formatDateTime(new Date(value)) : "Not available";
 
 export function WidgetContacts({
 	onAudience,

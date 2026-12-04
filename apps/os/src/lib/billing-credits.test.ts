@@ -1,3 +1,4 @@
+import { formatCredits } from "@/lib/format";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -7,7 +8,6 @@ import {
 	creditLevel,
 	creditsPaused,
 	type CreditUsage,
-	formatCredits,
 	formatUsagePercent,
 	latestCreditNotice,
 	parseCreditCap,

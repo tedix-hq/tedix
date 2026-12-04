@@ -1,3 +1,5 @@
+import { createNumberFormatters } from "@/lib/format";
+import { createDateFormatter } from "@/lib/time";
 import { appendFileSync } from "node:fs";
 import {
 	applyOutputPatch,
@@ -215,6 +217,13 @@ describe.runIf(results)("Sheet editor capacity", () => {
 			document.body.innerHTML = '<div id="app"></div>';
 			let start = performance.now();
 			const mounted = await mountSheetClient(q("#app"), {
+				format: {
+					...createNumberFormatters(() => "en-US"),
+					date: createDateFormatter(
+						() => "en-US",
+						() => "UTC",
+					).format,
+				},
 				call,
 			} as SheetClientBridge);
 			dispose = () => mounted.dispose();

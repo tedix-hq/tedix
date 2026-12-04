@@ -1,3 +1,4 @@
+import { formatNameList } from "@/lib/format";
 import {
 	DotsThree,
 	Globe,
@@ -146,14 +147,6 @@ export function inviteFailureText(email: string, error: unknown): string {
 	return message.includes("that email")
 		? message.replace("that email", email)
 		: `${email}: ${message}`;
-}
-
-/** "Ana", "Ana and Ben", "Ana, Ben, and Cy". */
-function nameList(names: readonly string[]): string {
-	return new Intl.ListFormat("en", {
-		style: "long",
-		type: "conjunction",
-	}).format(names);
 }
 
 type InviteResult = {
@@ -1022,7 +1015,7 @@ function WorkspaceAccess(props: {
 		? ["use", "build"]
 		: ["use"];
 	const added = invited?.added ?? [];
-	const addedNames = nameList(added.map(personLabel));
+	const addedNames = formatNameList(added.map(personLabel));
 	const addedTedis = added.filter(
 		(person) => person.principalKind === "tedi",
 	).length;

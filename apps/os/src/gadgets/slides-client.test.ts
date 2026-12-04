@@ -1,3 +1,5 @@
+import { createNumberFormatters } from "@/lib/format";
+import { createDateFormatter } from "@/lib/time";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { mountSlidesClient, type SlidesClientBridge } from "./slides-client";
@@ -291,7 +293,16 @@ function fixture(role = "owner", write = true) {
 		},
 	);
 	return {
-		bridge: { call } as SlidesClientBridge,
+		bridge: {
+			call,
+			format: {
+				...createNumberFormatters(() => "en-US"),
+				date: createDateFormatter(
+					() => "en-US",
+					() => "UTC",
+				).format,
+			},
+		} as SlidesClientBridge,
 		call,
 		result,
 		draft: () => draft,

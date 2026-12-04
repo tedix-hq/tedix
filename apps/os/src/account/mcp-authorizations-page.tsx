@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 import { CaretRight } from "@phosphor-icons/react";
 import {
@@ -47,7 +48,7 @@ function formatSignInDate(value: string | null) {
 	const date = new Date(value);
 	return Number.isNaN(date.getTime())
 		? value
-		: date.toLocaleDateString(undefined, {
+		: formatDateTime(date, {
 				year: "numeric",
 				month: "short",
 				day: "numeric",

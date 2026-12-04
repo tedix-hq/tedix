@@ -31,7 +31,11 @@ import {
 } from "@/components/kumo/popover";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { useOsFormattingPreferences, formatCount } from "@/lib/format";
+import {
+	formatCount,
+	formatPercent,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { memoryHealthFindingsQueryOptions } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
 
@@ -161,7 +165,7 @@ export function ProvenanceDetails({
 				</Text>
 			)}
 			<Text role="label" tone="secondary" className="m-0">
-				Confidence {Math.round(sample.confidence * 100)}%
+				Confidence {formatPercent(sample.confidence)}
 				{sample.reviewStatus ? ` · review: ${sample.reviewStatus}` : ""}
 			</Text>
 			<Text role="label" tone="secondary" className="m-0">

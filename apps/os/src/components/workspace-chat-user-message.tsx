@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { PencilSimple } from "@phosphor-icons/react";
 import {
 	useId,
@@ -89,7 +90,7 @@ export function UserBubble({
 								{time}
 							</TooltipTrigger>
 							<TooltipContent align="end" side="bottom">
-								{new Date(sentAt).toLocaleString(undefined, {
+								{formatDateTime(new Date(sentAt), {
 									dateStyle: "full",
 									timeStyle: "short",
 								})}

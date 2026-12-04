@@ -30,7 +30,11 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillRunChart } from "@/components/skill-run-chart";
 import { SkillConnectionsList } from "@/components/skill-settings-page";
 import { SkillRunDiagnostics } from "@/components/skill-run-diagnostics";
-import { formatCount, useOsFormattingPreferences } from "@/lib/format";
+import {
+	formatCount,
+	formatPercent,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import {
 	installedAppEligibilityQueryOptions,
 	skillDetailQueryOptions,
@@ -143,7 +147,7 @@ function SkillMetricsSection({ skillId }: { skillId: string }) {
 							value={
 								metrics.successRate == null
 									? "—"
-									: `${Math.round(metrics.successRate * 100)}%`
+									: formatPercent(metrics.successRate)
 							}
 							description={
 								none

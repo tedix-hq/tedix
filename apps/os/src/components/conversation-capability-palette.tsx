@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -54,7 +55,7 @@ function provenanceLabel(capability: ConversationCapability): string {
 	const attachedAt = new Date(capability.whyPresent.attachedAt);
 	const when = Number.isNaN(attachedAt.getTime())
 		? capability.whyPresent.attachedAt
-		: attachedAt.toLocaleString();
+		: formatDateTime(attachedAt);
 	return `Attached by ${capability.whyPresent.type} ${capability.whyPresent.actorId} on ${when}`;
 }
 

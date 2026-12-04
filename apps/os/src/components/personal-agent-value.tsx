@@ -11,7 +11,11 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SettingsRow, SettingsRows } from "@/components/settings-row";
-import { formatCount, useOsFormattingPreferences } from "@/lib/format";
+import {
+	formatCount,
+	formatPercentPoints,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
 
@@ -72,7 +76,7 @@ export function PersonalAgentValue() {
 										{formatCount(row.decisionCards)} (
 										{row.decidedFromCardPercent === null
 											? "no decision cards"
-											: `${Math.round(row.decidedFromCardPercent)}%`}
+											: formatPercentPoints(row.decidedFromCardPercent)}
 										).
 									</Text>
 									<Text role="label">

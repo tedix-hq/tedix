@@ -1,3 +1,4 @@
+import { formatCredits } from "@/lib/format";
 import {
 	type BillingCatalogPlan,
 	type BillingOverview,
@@ -20,7 +21,7 @@ import { Pagination } from "@/components/kumo/pagination";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { formatCredits, type CreditPlan } from "@/lib/billing-credits";
+import { type CreditPlan } from "@/lib/billing-credits";
 import { formatBillingAmount, formatCurrencyAmount } from "@/lib/billing-price";
 import { errorMessage } from "@/lib/orpc-error";
 import { billingPlansQueryOptions, osQuery } from "@/lib/os-query-options";

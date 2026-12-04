@@ -1,3 +1,9 @@
+import { useOsFormattingPreferences } from "@/lib/format";
+import {
+	APP_RUNTIME_FORMATTING_METHOD,
+	appRuntimeFormattingPreferences,
+	withAppRuntimeFormatting,
+} from "@/lib/app-runtime-formatting";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -95,6 +101,7 @@ export function AppRuntimeFrame({
 	onError,
 	onFocusChange,
 }: AppRuntimeFrameProps) {
+	const preferences = useOsFormattingPreferences();
 	const container = useRef<HTMLDivElement>(null);
 	const latest = useRef({
 		html,
@@ -172,7 +179,7 @@ export function AppRuntimeFrame({
 					method: RESOURCE_READY,
 					params: {
 						html: withAppRuntimeTheme(
-							latest.current.html,
+							withAppRuntimeFormatting(latest.current.html),
 							readAppRuntimeTheme(
 								document.documentElement,
 								latest.current.colorMode,
@@ -418,6 +425,18 @@ export function AppRuntimeFrame({
 		);
 	}, [outputRevisionKey, state]);
 
+	useEffect(() => {
+		if (state !== "ready") return;
+		container.current?.querySelector("iframe")?.contentWindow?.postMessage(
+			{
+				jsonrpc: "2.0",
+				method: APP_RUNTIME_FORMATTING_METHOD,
+				params: appRuntimeFormattingPreferences(),
+			},
+			window.location.origin,
+		);
+	}, [preferences, state]);
+
 	// A change of light/dark, organization colors or the motion setting
 	// restyles the running app without reloading it.
 	useEffect(() => {
@@ -448,7 +467,7 @@ export function AppRuntimeFrame({
 				method: RESOURCE_READY,
 				params: {
 					html: withAppRuntimeTheme(
-						html,
+						withAppRuntimeFormatting(html),
 						readAppRuntimeTheme(
 							document.documentElement,
 							latest.current.colorMode,

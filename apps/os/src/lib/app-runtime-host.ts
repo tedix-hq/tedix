@@ -34,6 +34,7 @@ import {
 	OsOutputContentPatchSchema,
 	type OsOutputContentPatch,
 } from "@tedix/api-contract/schemas/os-output-patch";
+import { appRuntimeFormattingBootstrap } from "./app-runtime-formatting";
 import { evaluateWorkbook } from "./workbook-formulas";
 import {
 	canonicalizeOutputContent,
@@ -1234,7 +1235,9 @@ ${importMapTag}</head>
 		if(data.error)entry.reject(Object.assign(new Error(data.error.message||data.error.code),{code:data.error.code,detail:data.error.data}));
 		else entry.resolve(data.result);
 	});
+	${escapeScript(appRuntimeFormattingBootstrap())}
 	window.tedix={
+		format:formatters,
 		call:function(method,args){
 			var id=++seq;
 			return new Promise(function(resolve,reject){

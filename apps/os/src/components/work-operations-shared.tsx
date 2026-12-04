@@ -32,7 +32,7 @@ import { Collection } from "@/components/kumo/page";
 import { Pagination } from "@/components/kumo/pagination";
 import { Text } from "@/components/kumo/text";
 import { sentenceCase } from "@/lib/format";
-import { normalizeD1Timestamp } from "@/lib/time";
+import { normalizeD1Timestamp, formatDateTime } from "@/lib/time";
 import {
 	membersListQueryOptions,
 	tediRosterQueryOptions,
@@ -387,7 +387,7 @@ function clockTime(iso: string) {
 	const at = new Date(normalizeD1Timestamp(iso));
 	return Number.isNaN(at.getTime())
 		? ""
-		: at.toLocaleTimeString([], {
+		: formatDateTime(at, {
 				hour: "2-digit",
 				minute: "2-digit",
 				hour12: false,

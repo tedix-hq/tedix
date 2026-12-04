@@ -24,7 +24,11 @@ import {
 import { KumoTabs } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { useOsFormattingPreferences, formatCount } from "@/lib/format";
+import {
+	formatCount,
+	formatPercent,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import { runtimeEventsQueryOptions } from "@/lib/os-query-options";
 import { absoluteTime, formatDurationMs, relativeTime } from "@/lib/time";
@@ -60,7 +64,7 @@ export const EVENT_ROWS_LIMIT = 40;
 
 /** 0.9333 → "93%". Null renders as an em dash by the caller. */
 export function ratePercent(rate: number): string {
-	return `${Math.round(rate * 100)}%`;
+	return formatPercent(rate);
 }
 
 /**

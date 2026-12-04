@@ -1,3 +1,9 @@
+import {
+	formatCount,
+	formatNumber,
+	formatPercentPoints,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 /**
  * /apps/$appId/analytics — MCP usage analytics.
  *
@@ -102,6 +108,7 @@ function AnalyticsSection<T>({
 }
 
 export function AppAnalyticsPage() {
+	useOsFormattingPreferences();
 	const params = useParams({ from: "/_session/_tenant/apps_/$appId" });
 	const appId = params.appId ?? "";
 	const range = useMemo(() => appAnalyticsRange(), []);
@@ -264,7 +271,7 @@ export function AppAnalyticsPage() {
 					label="Total sessions"
 					value={
 						<span className="flex flex-wrap items-baseline gap-2">
-							{metrics.totalSessions.toLocaleString()}
+							{formatCount(metrics.totalSessions)}
 							<PeriodChange change={metrics.sessionsChange} />
 						</span>
 					}
@@ -275,7 +282,10 @@ export function AppAnalyticsPage() {
 					label="Avg messages"
 					value={
 						<span className="flex flex-wrap items-baseline gap-2">
-							{metrics.avgMessages.toFixed(1)}
+							{formatNumber(metrics.avgMessages, {
+								minimumFractionDigits: 1,
+								maximumFractionDigits: 1,
+							})}
 							<PeriodChange change={metrics.avgMessagesChange} />
 						</span>
 					}
@@ -286,7 +296,7 @@ export function AppAnalyticsPage() {
 					label="Success rate"
 					value={
 						<span className="flex flex-wrap items-baseline gap-2">
-							{`${Math.round(metrics.successRate)}%`}
+							{formatPercentPoints(metrics.successRate)}
 							<PeriodChange change={metrics.successRateChange} />
 						</span>
 					}
@@ -299,27 +309,27 @@ export function AppAnalyticsPage() {
 				<MetricItem
 					emphasis="metric"
 					label="Total events"
-					value={summary.totalEvents.toLocaleString()}
+					value={formatCount(summary.totalEvents)}
 				/>
 				<MetricItem
 					emphasis="metric"
 					label="Tool calls"
-					value={summary.toolCalls.toLocaleString()}
+					value={formatCount(summary.toolCalls)}
 				/>
 				<MetricItem
 					emphasis="metric"
 					label="Prompt calls"
-					value={summary.promptCalls.toLocaleString()}
+					value={formatCount(summary.promptCalls)}
 				/>
 				<MetricItem
 					emphasis="metric"
 					label="Code executions"
-					value={summary.codeExecs.toLocaleString()}
+					value={formatCount(summary.codeExecs)}
 				/>
 				<MetricItem
 					emphasis="metric"
 					label="Unique users"
-					value={summary.uniqueUsers.toLocaleString()}
+					value={formatCount(summary.uniqueUsers)}
 				/>
 			</MetricGrid>
 

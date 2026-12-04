@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { ArrowRight, ShieldCheck } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
@@ -217,9 +218,12 @@ function ArchivedWorkspaceNotice({
 				<Alert data-workspace-archived>
 					<AlertTitle>{workspace.name} is archived</AlertTitle>
 					<AlertDescription>
-						Archived on {new Date(workspace.updatedAt).toLocaleDateString()}.
-						Nothing was deleted. Restore it to open it again with its documents
-						and apps.
+						Archived on{" "}
+						{formatDateTime(new Date(workspace.updatedAt), {
+							dateStyle: "medium",
+						})}
+						. Nothing was deleted. Restore it to open it again with its
+						documents and apps.
 					</AlertDescription>
 				</Alert>
 				{restore.isError ? (

@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 /**
  * Admin › Organization › Outside apps.
  *
@@ -59,7 +60,7 @@ function formatDate(value: string) {
 	const date = new Date(value);
 	return Number.isNaN(date.getTime())
 		? value
-		: date.toLocaleDateString(undefined, {
+		: formatDateTime(date, {
 				year: "numeric",
 				month: "short",
 				day: "numeric",

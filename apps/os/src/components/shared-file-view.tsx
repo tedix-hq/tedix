@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/format";
 import type { OsSharedFile } from "@tedix/api-contract/contracts/os-shares";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { useEffect, useState } from "react";
@@ -15,12 +16,6 @@ const IMAGE_MIME_TYPES = [
 	"image/avif",
 ];
 const VIDEO_MIME_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
-
-function fileSize(bytes: number): string {
-	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
 
 /** A shared file by type: a player, an image, a PDF viewer, or a download. */
 export function SharedFileBody({ file }: { file: OsSharedFile }) {
@@ -42,7 +37,7 @@ export function SharedFileBody({ file }: { file: OsSharedFile }) {
 			tone="secondary"
 			className="min-w-0 wrap-anywhere"
 		>
-			{file.filename} · {fileSize(file.size)}
+			{file.filename} · {formatBytes(file.size)}
 		</Text>
 	);
 	let body = null;

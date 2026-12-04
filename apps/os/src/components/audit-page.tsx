@@ -717,8 +717,8 @@ export function AuditExportButton({ search }: { search: AuditSearch }) {
 					className="min-w-0 max-w-full text-sm text-kumo-subtle [overflow-wrap:anywhere]"
 					role="status"
 				>
-					Exported the newest {Number(truncatedAt).toLocaleString()} events;
-					narrow the filters to export the rest.
+					Exported the newest {formatCount(Number(truncatedAt))} events; narrow
+					the filters to export the rest.
 				</span>
 			) : null}
 			{exportEvents.isError ? (

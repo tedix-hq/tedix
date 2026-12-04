@@ -1,3 +1,4 @@
+import { formatNumber, formatPercent, formatPercentPoints } from "@/lib/format";
 import {
 	ArrowCounterClockwise,
 	ArrowDown,
@@ -594,7 +595,8 @@ function ProvidersSection({
 													role="caption"
 													className={allowanceTone}
 												>
-													{provider.allowanceLeftPercent}% allowance left
+													{formatPercentPoints(provider.allowanceLeftPercent)}{" "}
+													allowance left
 												</Text>
 												{provider.resetsAt && (
 													<Text as="span" role="caption" tone="secondary">
@@ -619,11 +621,14 @@ function ProvidersSection({
 													{provider.pace.ahead
 														? "Weekly allowance under pressure"
 														: "On track for the week"}
-													: {provider.pace.usedPercent}% used, pace allows{" "}
-													{provider.pace.allowedPercent}% by now (keeps{" "}
-													{provider.pace.reservePercent}% in reserve)
+													: {formatPercentPoints(provider.pace.usedPercent)}{" "}
+													used, pace allows{" "}
+													{formatPercentPoints(provider.pace.allowedPercent)} by
+													now (keeps{" "}
+													{formatPercentPoints(provider.pace.reservePercent)} in
+													reserve)
 													{provider.pace.burnPercentPerHour !== undefined &&
-														` · ${provider.pace.burnPercentPerHour.toFixed(2)} percentage points/hour`}
+														` · ${formatNumber(provider.pace.burnPercentPerHour, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} percentage points/hour`}
 													{provider.pace.floorAt &&
 														` · floor forecast ${relativeTime(provider.pace.floorAt)}`}
 													{provider.pace.resetsAt &&
@@ -1142,7 +1147,7 @@ function ClefAndFallbackSection({
 							/>
 						) : (
 							<Text as="span" role="body">
-								{Math.round((policy.routing.explorationShare ?? 0.15) * 100)}%
+								{formatPercent(policy.routing.explorationShare ?? 0.15)}
 							</Text>
 						)}
 					</div>

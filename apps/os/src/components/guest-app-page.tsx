@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { ArrowLeft, ShieldCheck } from "@phosphor-icons/react";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
@@ -217,11 +218,15 @@ function sharedOn(iso: string, locale: string): string {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return iso;
 	try {
-		return date.toLocaleDateString(locale, { dateStyle: "medium" });
+		return formatDateTime(date, { dateStyle: "medium" }, locale);
 	} catch {
-		return date.toLocaleDateString(WIDGET_SOURCE_LOCALE, {
-			dateStyle: "medium",
-		});
+		return formatDateTime(
+			date,
+			{
+				dateStyle: "medium",
+			},
+			WIDGET_SOURCE_LOCALE,
+		);
 	}
 }
 

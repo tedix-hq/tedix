@@ -1,3 +1,5 @@
+import { formatCount } from "@/lib/format";
+import { formatDateTime } from "@/lib/time";
 import type {
 	ConnectionInventoryRow,
 	ConnectionProvider,
@@ -261,22 +263,22 @@ export function connectionServiceSummary(
 	if (!serviceHealth) return "MCP service not checked";
 	if (serviceHealth.status === "checking") return "Checking MCP service…";
 	if (serviceHealth.status === "error") {
-		return `MCP check unavailable${serviceHealth.checkedAt ? ` · Checked ${new Date(serviceHealth.checkedAt).toLocaleString()}` : ""}`;
+		return `MCP check unavailable${serviceHealth.checkedAt ? ` · Checked ${formatDateTime(new Date(serviceHealth.checkedAt))}` : ""}`;
 	}
 	const status =
 		serviceHealth.status === "healthy" ? "MCP healthy" : "MCP service issue";
 	const inventory =
 		serviceHealth.toolCount == null
 			? "tool inventory unavailable"
-			: `${serviceHealth.toolCount.toLocaleString()} live ${serviceHealth.toolCount === 1 ? "tool" : "tools"}`;
-	return `${status} · ${inventory}${serviceHealth.checkedAt ? ` · Checked ${new Date(serviceHealth.checkedAt).toLocaleString()}` : ""}`;
+			: `${formatCount(serviceHealth.toolCount)} live ${serviceHealth.toolCount === 1 ? "tool" : "tools"}`;
+	return `${status} · ${inventory}${serviceHealth.checkedAt ? ` · Checked ${formatDateTime(new Date(serviceHealth.checkedAt))}` : ""}`;
 }
 
 function formatChecked(iso: string | undefined): string | null {
 	if (!iso) return null;
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return null;
-	return date.toLocaleString(undefined, {
+	return formatDateTime(date, {
 		dateStyle: "medium",
 		timeStyle: "short",
 	});

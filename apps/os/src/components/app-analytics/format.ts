@@ -1,3 +1,5 @@
+import { formatCount } from "@/lib/format";
+import { formatDateTime, relativeTime } from "@/lib/time";
 /**
  * Pure formatting helpers shared by the app analytics sections.
  */
@@ -8,12 +10,6 @@ import type { z } from "zod";
 
 type AppActivityFreshness = z.infer<typeof AppActivityFreshnessSchema>;
 
-export function formatDuration(ms: number): string {
-	if (ms < 1000) return `${ms}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-	return `${(ms / 60_000).toFixed(1)}m`;
-}
-
 export function prettyJson(body: string): string {
 	if (!body) return "—";
 	try {
@@ -23,25 +19,10 @@ export function prettyJson(body: string): string {
 	}
 }
 
-export function formatBytes(bytes: number): string {
-	if (!bytes || bytes < 1) return "—";
-	if (bytes < 1024) return `${Math.round(bytes)} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 export function formatTimestamp(ts: string, now: number = Date.now()): string {
 	const d = new Date(ts);
 	if (Number.isNaN(d.getTime())) return ts;
-	const diffMs = now - d.getTime();
-	if (diffMs < 3_600_000) return `${Math.round(diffMs / 60_000)}m ago`;
-	if (diffMs < 86_400_000) return `${Math.round(diffMs / 3_600_000)}h ago`;
-	return d.toLocaleDateString(undefined, {
-		month: "short",
-		day: "numeric",
-		hour: "2-digit",
-		minute: "2-digit",
-	});
+	return relativeTime(d.toISOString(), new Date(now));
 }
 
 export function formatAuditAction(action: string): string {
@@ -58,7 +39,7 @@ export function formatBucketLabel(bucket: string): string {
 		.replace(/(\d{2}:\d{2}:\d{2})$/, "$1Z");
 	const d = new Date(normalized);
 	if (Number.isNaN(d.getTime())) return bucket;
-	return `${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+	return formatDateTime(d, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 const CALLER_TYPE_LABELS: Record<string, string> = {
@@ -96,11 +77,11 @@ export function formatCurrentWindow(
 ): string {
 	if (window.totalEvents === 0) return "no events yet";
 	const parts = [
-		`${window.codeExecutions.toLocaleString()} code`,
-		`${window.toolExecutions.toLocaleString()} tools`,
+		`${formatCount(window.codeExecutions)} code`,
+		`${formatCount(window.toolExecutions)} tools`,
 	];
 	if (window.toolErrors > 0) {
-		parts.push(`${window.toolErrors.toLocaleString()} errors`);
+		parts.push(`${formatCount(window.toolErrors)} errors`);
 	}
 	return parts.join(" · ");
 }
@@ -152,7 +133,7 @@ export function formatActivityTime(iso: string): string {
 	const d = new Date(iso);
 	return Number.isNaN(d.getTime())
 		? iso
-		: d.toLocaleString(undefined, {
+		: formatDateTime(d, {
 				month: "short",
 				day: "numeric",
 				hour: "2-digit",

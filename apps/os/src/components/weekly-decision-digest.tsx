@@ -1,3 +1,4 @@
+import { formatPercent } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { classReadiness } from "@/lib/decision-deck";
@@ -54,7 +55,7 @@ export function WeeklyDecisionDigest() {
 					Median decision time {Math.round(metrics.medianMs / 1000)} s;{" "}
 					{metrics.withoutDetailsRate === null
 						? "details use not measured yet"
-						: `${Math.round(metrics.withoutDetailsRate * 100)}% decided without opening details`}
+						: `${formatPercent(metrics.withoutDetailsRate)} decided without opening details`}
 					.
 				</Text>
 			)}

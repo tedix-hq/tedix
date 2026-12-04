@@ -1,3 +1,4 @@
+import { formatCount } from "@/lib/format";
 import { LoadingArea } from "@/components/loading-area";
 import {
 	CapabilityNavigation,
@@ -448,8 +449,7 @@ function CloudAppStorePage({
 					) : (
 						<>
 							Showing {apps.length ? search.offset + 1 : 0}–
-							{search.offset + apps.length} of{" "}
-							{(data?.total ?? 0).toLocaleString()}{" "}
+							{search.offset + apps.length} of {formatCount(data?.total ?? 0)}{" "}
 							{data?.total === 1 ? "app" : "apps"}
 						</>
 					)}
@@ -543,7 +543,7 @@ function CatalogDiagnostics() {
 				</SectionHeading>
 				{health.scanBacklog ? (
 					<Badge variant="outline">
-						{health.scanBacklog.dueNow.toLocaleString()} scans due
+						{formatCount(health.scanBacklog.dueNow)} scans due
 					</Badge>
 				) : null}
 			</SectionHeader>
@@ -571,7 +571,7 @@ function CatalogDiagnostics() {
 							tone="strong"
 							className="m-0 mt-1"
 						>
-							{Number(value).toLocaleString()}
+							{formatCount(Number(value))}
 						</Text>
 					</div>
 				))}

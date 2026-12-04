@@ -1,3 +1,4 @@
+import { formatUsd } from "@/lib/format";
 /**
  * The point of these tests is a single assertion repeated in many shapes: the
  * only input that produces "$0.00" is rows that exist and really do total
@@ -17,7 +18,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	callCostRunReading,
 	type CostReading,
-	formatUsd,
 	gadgetCostReading,
 	kernelUsageReading,
 	queryReading,
@@ -44,7 +44,7 @@ function ledgerRow(overrides: Partial<LedgerRow> = {}): LedgerRow {
 describe("formatUsd", () => {
 	it("keeps four decimals under a dime so a real cost never renders as $0.00", () => {
 		expect(formatUsd(0.0007)).toBe("$0.0007");
-		expect(formatUsd(0)).toBe("$0.0000");
+		expect(formatUsd(0)).toBe("$0.00");
 		expect(formatUsd(12.5)).toBe("$12.50");
 	});
 
@@ -451,7 +451,7 @@ describe("nullable cost evidence", () => {
 			}),
 		]);
 		expect(known).toEqual({ kind: "quarantined", tokens: 1000, costUsd: 0 });
-		expect(readingLabel(known)).toContain("$0.0000");
+		expect(readingLabel(known)).toBe("$0.00 quarantined");
 		expect(historical).toEqual({
 			kind: "quarantined",
 			tokens: 1000,

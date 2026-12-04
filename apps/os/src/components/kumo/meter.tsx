@@ -1,6 +1,11 @@
 import { Meter as KumoMeter } from "@cloudflare/kumo/components/meter";
 import type { ComponentProps } from "react";
 
+import {
+	formatPercent,
+	osLocale,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type MeterProps = ComponentProps<typeof KumoMeter> & {
@@ -15,10 +20,22 @@ function Meter({
 	indicatorClassName,
 	label,
 	showValue = !hideLabel,
+	value,
+	min = 0,
+	max = 100,
+	customValue,
 	...props
 }: MeterProps) {
+	useOsFormattingPreferences();
+	const share = max > min ? (value - min) / (max - min) : 0;
 	return (
 		<KumoMeter
+			value={value}
+			min={min}
+			max={max}
+			locale={osLocale()}
+			customValue={customValue ?? formatPercent(share)}
+			getAriaValueText={() => customValue ?? formatPercent(share)}
 			aria-label={ariaLabel ?? label}
 			data-slot="meter"
 			label={label}

@@ -64,8 +64,13 @@ import {
 	projectListQueryOptions,
 	workAgentSessionsQueryOptions,
 } from "@/lib/os-query-options";
-import { formatCount, useOsFormattingPreferences } from "@/lib/format";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import {
+	formatCount,
+	formatPercent,
+	formatUsd,
+	useOsFormattingPreferences,
+} from "@/lib/format";
+import { absoluteTime, relativeTime, dayKey } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { ChatSessionRun } from "@/components/chat-session-run";
 
@@ -235,7 +240,7 @@ export function groupAgentSessions(
 }
 
 export function laneDailyTotals(sessions: readonly AgentSession[], now: Date) {
-	const day = (at: string) => new Date(at).toLocaleDateString("en-CA");
+	const day = (at: string) => dayKey(new Date(at).toISOString());
 	const lanes = sessions.flatMap((s) =>
 		s.telemetry && day(s.telemetry.startedAt) === day(now.toISOString())
 			? [s.telemetry]
@@ -258,13 +263,6 @@ export function laneDailyTotals(sessions: readonly AgentSession[], now: Date) {
 	};
 }
 
-const cost = (value: number) =>
-	new Intl.NumberFormat(undefined, {
-		style: "currency",
-		currency: "USD",
-		maximumFractionDigits: 4,
-	}).format(value);
-
 function formatMeasuredTotals(
 	totals: ReturnType<typeof laneDailyTotals>,
 ): string | null {
@@ -283,10 +281,10 @@ function formatMeasuredTotals(
 		parts.push(`${formatCount(totals.tokens)} measured tokens`);
 	}
 	if (totals.pricedLanes > 0) {
-		parts.push(`${cost(totals.cost)} estimated`);
+		parts.push(`${formatUsd(totals.cost)} estimated`);
 	}
 	if (totals.successRate !== null) {
-		parts.push(`${Math.round(totals.successRate * 100)}% executor success`);
+		parts.push(`${formatPercent(totals.successRate)} executor success`);
 	}
 	return `Today: ${parts.join(" · ")}`;
 }
@@ -340,7 +338,7 @@ function AgentSessionRow({
 					? `${formatCount(lane.usage.input + lane.usage.output)} tokens`
 					: null,
 				lane.estimatedCostUsd !== null
-					? `${cost(lane.estimatedCostUsd)} estimated`
+					? `${formatUsd(lane.estimatedCostUsd)} estimated`
 					: null,
 			].filter((part): part is string => Boolean(part))
 		: [];

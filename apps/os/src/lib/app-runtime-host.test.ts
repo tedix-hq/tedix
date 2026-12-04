@@ -1,3 +1,8 @@
+import {
+	appRuntimeFormattingBootstrap,
+	withAppRuntimeFormatting,
+} from "./app-runtime-formatting";
+import { setOsFormattingPreferences } from "./format";
 import { QueryClient } from "@tanstack/react-query";
 import { osQueryKeys, outputDetailQueryOptions } from "./os-query-options";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspaces";
@@ -1424,4 +1429,22 @@ describe("private platform costs capability", () => {
 			handleAppRuntimeCall(host, "billing.platformCosts", input),
 		).resolves.toMatchObject({ ok: false, error: "host_unavailable" });
 	});
+});
+
+it("gives a sandbox the current number formats and wall clock before it starts", () => {
+	try {
+		setOsFormattingPreferences({ locale: "de-DE", timezone: "Europe/Berlin" });
+		const source = withAppRuntimeFormatting(appRuntimeFormattingBootstrap());
+		const window = new EventTarget();
+		const format = new Function("window", source + ";return formatters;")(
+			window,
+		);
+		expect(format.number(1234.5)).toBe("1.234,5");
+		expect(format.usd(null)).toBe("—");
+		expect(format.date("2026-12-04T20:30:00Z", { timeStyle: "short" })).toBe(
+			"21:30",
+		);
+	} finally {
+		setOsFormattingPreferences({ locale: null, timezone: null });
+	}
 });

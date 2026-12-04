@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import type { WorkItemKind } from "@tedix/api-contract/schemas/work-items";
 import { ATTENTION_COPY } from "@tedix/api-contract/utils/attention-copy";
 import { readOsLocale as osLocale } from "@/shared/os-locale";
@@ -245,7 +246,7 @@ const ENGLISH_COPY = {
 					? `Expires in ${minutes} min`
 					: minutes <= 48 * 60
 						? `Expires in ${Math.round(minutes / 60)} h`
-						: `Expires ${new Date(Date.now() + minutes * 60_000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`,
+						: `Expires ${formatDateTime(new Date(Date.now() + minutes * 60_000), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`,
 		metrics: {
 			title: "Decision attention",
 			loaded: "Recent recorded activity for you. Totals may be incomplete.",

@@ -1,4 +1,8 @@
-import { DatePicker as KumoDatePicker } from "@cloudflare/kumo/components/date-picker";
+import { useOsFormattingPreferences } from "@/lib/format";
+import {
+	DatePicker as KumoDatePicker,
+	type DatePickerProps,
+} from "@cloudflare/kumo/components/date-picker";
 import { CalendarBlankIcon, XIcon } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 
@@ -9,11 +13,30 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/kumo/popover";
-import { useOsFormattingPreferences } from "@/lib/format";
-import { absoluteDate, absoluteTime } from "@/lib/time";
+import { absoluteDate, absoluteTime, formatDateTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
-const DatePicker = KumoDatePicker;
+function DatePicker(props: DatePickerProps) {
+	useOsFormattingPreferences();
+	const timeZone = props.timeZone;
+	return (
+		<KumoDatePicker
+			{...props}
+			formatters={{
+				formatCaption: (date) =>
+					formatDateTime(date, { month: "long", year: "numeric", timeZone }),
+				formatDay: (date) => formatDateTime(date, { day: "numeric", timeZone }),
+				formatMonthDropdown: (date) =>
+					formatDateTime(date, { month: "long", timeZone }),
+				formatWeekdayName: (date) =>
+					formatDateTime(date, { weekday: "short", timeZone }),
+				formatYearDropdown: (date) =>
+					formatDateTime(date, { year: "numeric", timeZone }),
+				...props.formatters,
+			}}
+		/>
+	);
+}
 
 const dateTriggerClassName =
 	"inline-flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg bg-kumo-base px-3 text-left font-normal type-tedix-body text-kumo-default shadow-none ring ring-kumo-line max-sm:min-h-11 coarse:min-h-11 focus:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus disabled:cursor-not-allowed disabled:opacity-50";

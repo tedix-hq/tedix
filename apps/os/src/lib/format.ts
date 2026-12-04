@@ -112,20 +112,138 @@ export function formatCardPresentationDates(
 	};
 }
 
-/** Thousands-separated count for eyebrows and totals: 13490 → "13,490". */
-export function formatCount(count: number): string {
-	return count.toLocaleString(resolvedLocale);
+/** Kept self-contained so the sandbox SDK can use the same formatters. */
+export function createNumberFormatters(locale: () => string) {
+	const cache = new Map<string, Intl.NumberFormat>();
+	const number = (
+		value: number | null | undefined,
+		options?: Intl.NumberFormatOptions,
+		language = locale(),
+	): string => {
+		if (value == null || !Number.isFinite(value)) return "—";
+		const key = JSON.stringify([language, options]);
+		let formatter = cache.get(key);
+		if (!formatter) {
+			formatter = new Intl.NumberFormat(language, options);
+			cache.set(key, formatter);
+		}
+		return formatter.format(value);
+	};
+	const count = (value: number | null | undefined) => number(value);
+	const compact = (value: number | null | undefined) =>
+		number(value, { notation: "compact", maximumFractionDigits: 1 });
+	const currency = (
+		value: number | null | undefined,
+		code: string,
+		options?: Intl.NumberFormatOptions,
+	) => number(value, { style: "currency", currency: code, ...options });
+	const usd = (value: number | null | undefined): string => {
+		if (value != null && value > 0 && value < 0.0001) return `<${usd(0.0001)}`;
+		const digits = value && Math.abs(value) < 0.01 ? 4 : 2;
+		return currency(value, "USD", {
+			minimumFractionDigits: digits,
+			maximumFractionDigits: digits,
+		});
+	};
+	const percent = (
+		value: number | null | undefined,
+		maximumFractionDigits = 1,
+	) => number(value, { style: "percent", maximumFractionDigits });
+	const percentPoints = (
+		value: number | null | undefined,
+		maximumFractionDigits = 1,
+	) => percent(value == null ? value : value / 100, maximumFractionDigits);
+	const tokens = (value: number | null | undefined) =>
+		value == null
+			? "—"
+			: `${compact(value)} ${value === 1 ? "token" : "tokens"}`;
+	const credits = (value: number | null | undefined) => {
+		if (value == null) return "—";
+		const whole = Math.round(value);
+		return `${count(whole)} ${whole === 1 ? "credit" : "credits"}`;
+	};
+	const bytes = (value: number | null | undefined) => {
+		if (value == null || !Number.isFinite(value)) return "—";
+		const units = ["B", "KB", "MB", "GB", "TB"] as const;
+		const magnitude = Math.abs(value);
+		const index =
+			magnitude < 1024
+				? 0
+				: Math.min(
+						units.length - 1,
+						Math.floor(Math.log(magnitude) / Math.log(1024)),
+					);
+		const amount = number(value / 1024 ** index, {
+			maximumFractionDigits: index === 0 ? 0 : 1,
+		});
+		return `${amount} ${units[index]}`;
+	};
+	return {
+		number,
+		count,
+		compact,
+		currency,
+		usd,
+		percent,
+		percentPoints,
+		tokens,
+		credits,
+		bytes,
+	};
 }
 
-/**
- * Format a canonical 0..1 ratio as a percentage without exposing its storage
- * representation: 0.532258... → "53.2%".
- */
-export function formatRatioPercent(ratio: number): string {
-	return new Intl.NumberFormat(resolvedLocale, {
-		style: "percent",
-		maximumFractionDigits: 1,
-	}).format(ratio);
+export const {
+	number: formatNumber,
+	count: formatCount,
+	compact: formatCompact,
+	currency: formatCurrency,
+	usd: formatUsd,
+	percent: formatPercent,
+	percentPoints: formatPercentPoints,
+	tokens: formatTokens,
+	credits: formatCredits,
+	bytes: formatBytes,
+} = createNumberFormatters(osLocale);
+
+export const formatRatioPercent = formatPercent;
+
+export function formatCurrencyMinorUnits(
+	amount: number,
+	currency: string,
+): string {
+	const options = {
+		style: "currency",
+		currency,
+		currencyDisplay: "narrowSymbol",
+	} as const;
+	const digits =
+		new Intl.NumberFormat(osLocale(), options).resolvedOptions()
+			.maximumFractionDigits ?? 2;
+	return formatNumber(amount / 10 ** digits, options);
+}
+
+export function formatUsdMicros(value: number | null | undefined): string {
+	return formatUsd(value == null ? value : value / 1_000_000);
+}
+
+export function formatLanguageName(
+	code: string,
+	language = osLocale(),
+): string {
+	try {
+		return (
+			new Intl.DisplayNames(language, {
+				type: "language",
+				languageDisplay: "standard",
+			}).of(code) ?? code
+		);
+	} catch {
+		return code;
+	}
+}
+
+export function formatNameList(names: readonly string[]): string {
+	return new Intl.ListFormat(osLocale(), { type: "conjunction" }).format(names);
 }
 
 /** "requires_approval" → "requires approval" (inline metadata casing). */

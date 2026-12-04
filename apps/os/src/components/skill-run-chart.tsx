@@ -1,11 +1,11 @@
-import { useOsFormattingPreferences } from "@/lib/format";
+import { formatDateTime } from "@/lib/time";
 import type { MetricBucket, MetricRange } from "@/lib/skill-run-metrics";
-import { osLocale, osTimeZone } from "@/lib/format";
+import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 
 function bucketLabel(start: string, range: MetricRange): string {
 	const timeZone = osTimeZone();
-	return new Date(start).toLocaleString(
-		osLocale(),
+	return formatDateTime(
+		new Date(start),
 		range === "24h"
 			? { hour: "numeric", ...(timeZone ? { timeZone } : {}) }
 			: { month: "short", day: "numeric", ...(timeZone ? { timeZone } : {}) },

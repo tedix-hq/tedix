@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
 import { Warning } from "@phosphor-icons/react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -10,25 +11,24 @@ import {
 	type CreditUsage,
 	allowanceUsage,
 	creditsPaused,
-	formatCredits,
 	latestCreditNotice,
 } from "@/lib/billing-credits";
 import { formatBillingAmount } from "@/lib/billing-price";
 import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
-import { formatCount, osLocale } from "@/lib/format";
+import { formatCount, formatCredits } from "@/lib/format";
 
 export function formatCreditPeriod(start: string, end: string): string {
 	const from = new Date(start);
 	// The period end is exclusive; show the last day that still counts.
 	const to = new Date(Date.parse(end) - 1);
 	const sameYear = from.getUTCFullYear() === to.getUTCFullYear();
-	const formatter = new Intl.DateTimeFormat(osLocale(), {
+	const options = {
 		month: "short",
 		day: "numeric",
 		...(sameYear ? {} : { year: "numeric" }),
 		timeZone: "UTC",
-	});
-	return `${formatter.format(from)} – ${formatter.format(to)}`;
+	} satisfies Intl.DateTimeFormatOptions;
+	return `${formatDateTime(from, options)} – ${formatDateTime(to, options)}`;
 }
 
 /** The plain-English notice for the highest threshold reached this month. */
@@ -71,12 +71,12 @@ function CreditNoticeAlert({ credits }: { credits: CreditUsage }) {
 }
 
 export function formatResetDate(periodEnd: string, year = false): string {
-	return new Intl.DateTimeFormat(osLocale(), {
+	return formatDateTime(new Date(periodEnd), {
 		month: "long",
 		...(year ? { year: "numeric" } : {}),
 		day: "numeric",
 		timeZone: "UTC",
-	}).format(new Date(periodEnd));
+	});
 }
 
 const BILLING_STATUS = {

@@ -15,7 +15,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { osLocale, osTimeZone } from "@/lib/format";
+import { osTimeZone } from "@/lib/format";
 import {
 	osQuery,
 	userProfileQueryOptions,
@@ -23,7 +23,7 @@ import {
 	workItemRunStepsQueryOptions,
 } from "@/lib/os-query-options";
 import { pollingBackoff } from "@/lib/polling-backoff";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import { absoluteTime, relativeTime, formatDateTime } from "@/lib/time";
 
 /**
  * What the task page's Run section and the chat's run card share: how a run
@@ -103,12 +103,12 @@ export function workRunEntries(
 
 function clockTime(at: number): string {
 	const timeZone = osTimeZone();
-	return new Intl.DateTimeFormat(osLocale(), {
+	return formatDateTime(new Date(at), {
 		hour: "2-digit",
 		minute: "2-digit",
 		hourCycle: "h23",
 		...(timeZone ? { timeZone } : {}),
-	}).format(new Date(at));
+	});
 }
 
 function senderLabel(

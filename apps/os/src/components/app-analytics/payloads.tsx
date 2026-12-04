@@ -1,3 +1,5 @@
+import { formatDurationMs } from "@/lib/time";
+import { formatBytes } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import type { ToolCallPayload } from "@tedix/api-contract/schemas/analytics";
 import { CaretDown, CaretRight } from "@phosphor-icons/react";
@@ -14,7 +16,7 @@ import {
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { toolCallPayloadsQueryOptions } from "@/lib/os-query-options";
-import { formatBytes, formatDuration, prettyJson } from "./format";
+import { prettyJson } from "./format";
 
 // =============================================================================
 // Tool Call Payload Drill-Down
@@ -81,7 +83,7 @@ export function ToolCallPayloadRow({
 					tone="secondary"
 					className="shrink-0 tabular-nums"
 				>
-					{formatDuration(durationMs)}
+					{formatDurationMs(durationMs)}
 				</Text>
 			</CollapsibleTrigger>
 			<CollapsibleContent>

@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { WidgetTediSelection } from "@/components/widget-tedi-selection";
 import { WidgetAudiencePicker } from "@/components/widget-audience-picker";
 import { evaluateEmbeddedWidgetAccess } from "@tedix/api-contract/schemas/embedded-widget-access";
@@ -414,7 +415,7 @@ function InstallationAccess({
 				<p className="text-sm text-kumo-subtle">
 					{row.revision
 						? row.updatedAt
-							? `Saved · ${new Date(row.updatedAt).toLocaleString()}`
+							? `Saved · ${formatDateTime(new Date(row.updatedAt))}`
 							: "Saved"
 						: "No audience restrictions saved"}
 				</p>

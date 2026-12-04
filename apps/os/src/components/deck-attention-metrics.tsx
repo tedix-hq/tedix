@@ -5,7 +5,11 @@ import { attentionMetrics } from "@/lib/deck-attention";
 import { MetricGrid } from "@/components/kumo/metric-grid";
 import { MetricTile } from "@/components/metric-tile";
 import { Text } from "@/components/kumo/text";
-import { useOsFormattingPreferences, formatCount } from "@/lib/format";
+import {
+	formatCount,
+	formatPercent,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
 
 const DECK_EVENTS = "Decisions events";
@@ -31,7 +35,7 @@ function cardClassLabel(classId: string): string {
 }
 
 function percent(value: number): string {
-	return `${Math.round(value * 100)}%`;
+	return formatPercent(value);
 }
 
 export function DeckAttentionMetrics() {

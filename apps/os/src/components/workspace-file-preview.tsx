@@ -6,7 +6,7 @@ import {
 	type WorkspaceChatFileLocation,
 } from "@tedix/api-contract/schemas/workspace-files";
 import { LoadingArea } from "@/components/loading-area";
-import { formatBytes } from "@/components/run-detail-sections";
+import { formatBytes } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { buttonVariants } from "@/components/kumo/button";

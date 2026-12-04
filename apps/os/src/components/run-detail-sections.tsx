@@ -47,15 +47,9 @@ import {
 } from "@/components/run-trace";
 import type { osApi } from "@/lib/api";
 import { callCostRunReading, queryReading } from "@/lib/cost-reading";
-import { formatCount } from "@/lib/format";
+import { formatCount, formatPercent, formatBytes } from "@/lib/format";
 import { formatDurationMs } from "@/lib/time";
 import { cn } from "@/lib/utils";
-
-export function formatBytes(bytes: number): string {
-	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${Math.round((bytes / 1024) * 10) / 10} KB`;
-	return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
-}
 
 export function RunStepRow({ step }: { step: SkillWorkflowStep }) {
 	const detail: string[] = [step.kind.replace(/_/g, " ")];
@@ -123,7 +117,7 @@ export function RunArtifactRow({
 export function RunRationaleRow({ record }: { record: RationaleRecord }) {
 	const detail = [
 		record.category,
-		`confidence ${Math.round(record.confidence * 100)}%`,
+		`confidence ${formatPercent(record.confidence)}`,
 		record.outcomeStatus,
 	];
 	if (record.workItemId) detail.push(`work item ${record.workItemId}`);

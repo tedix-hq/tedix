@@ -1,3 +1,9 @@
+import {
+	formatNumber,
+	formatPercent,
+	formatUsd,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type {
@@ -35,7 +41,7 @@ import { LoadingArea } from "@/components/loading-area";
 import { RunnerPolicyPanel } from "@/components/runner-policy-panel";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
-import { absoluteTime } from "@/lib/time";
+import { absoluteTime, formatDurationMs } from "@/lib/time";
 
 const MODES = (["adaptive", "quality", "economy"] as const).map((value) => ({
 	value,
@@ -69,11 +75,6 @@ const SUCCESS_TRENDS: Record<string, string> = {
 	unknown: "not enough data",
 };
 
-const percent = (value: number | null) =>
-	value === null ? "Unknown" : `${Math.round(value * 100)}%`;
-const usd = (value: number | null) =>
-	value === null ? "Unknown" : `$${value.toFixed(2)}`;
-
 /**
  * Routing mode for the organization: how Clef and the nightly retune trade
  * quality against cost, project and Work Item pins, Clef's recent picks with
@@ -81,6 +82,7 @@ const usd = (value: number | null) =>
  * members read.
  */
 export function RoutingModeApp() {
+	useOsFormattingPreferences();
 	const cache = useQueryClient();
 	const state = useQuery(osQuery.routingMode.get.queryOptions({ input: {} }));
 	const change = useMutation({
@@ -207,7 +209,7 @@ function ModeSection({
 						</form>
 					) : (
 						<Text as="p">
-							Lowest success rate: {percent(economySuccessFloor)}.
+							Lowest success rate: {formatPercent(economySuccessFloor)}.
 						</Text>
 					))}
 			</SettingsSectionContent>
@@ -362,21 +364,21 @@ function OutcomesSection({
 				<MetricGrid columns={4} appearance="bounded">
 					<MetricItem
 						label="Cost per success, 7 days"
-						value={usd(week?.costPerSuccessUsd ?? null)}
+						value={formatUsd(week?.costPerSuccessUsd ?? null)}
 						description={`Trend: ${COST_TRENDS[outcomes.trend.costPerSuccess]}`}
 					/>
 					<MetricItem
 						label="Cost per success, 30 days"
-						value={usd(month?.costPerSuccessUsd ?? null)}
+						value={formatUsd(month?.costPerSuccessUsd ?? null)}
 					/>
 					<MetricItem
 						label="Success rate, 7 days"
-						value={percent(week?.successRate ?? null)}
+						value={formatPercent(week?.successRate ?? null)}
 						description={`Trend: ${SUCCESS_TRENDS[outcomes.trend.successRate]}`}
 					/>
 					<MetricItem
 						label="Success rate, 30 days"
-						value={percent(month?.successRate ?? null)}
+						value={formatPercent(month?.successRate ?? null)}
 						description={`${month?.succeeded ?? 0} of ${month?.attempts ?? 0} Attempts`}
 					/>
 				</MetricGrid>
@@ -398,8 +400,8 @@ function OutcomesSection({
 										{agent.model ? ` · ${agent.model}` : ""}
 									</TableCell>
 									<TableCell>{agent.attempts}</TableCell>
-									<TableCell>{percent(agent.successRate)}</TableCell>
-									<TableCell>{usd(agent.costPerSuccessUsd)}</TableCell>
+									<TableCell>{formatPercent(agent.successRate)}</TableCell>
+									<TableCell>{formatUsd(agent.costPerSuccessUsd)}</TableCell>
 								</TableRow>
 							))}
 						</TableBody>
@@ -415,13 +417,6 @@ const weekCompare = (
 	previous: string,
 	previousAttempts: number,
 ) => (previousAttempts ? `${current} (was ${previous})` : current);
-
-const hours = (ms: number | null) =>
-	ms === null
-		? "Unknown"
-		: ms >= 3_600_000
-			? `${(ms / 3_600_000).toFixed(1)} h`
-			: `${Math.round(ms / 60_000)} min`;
 
 function KindOutcomesSection({
 	rows,
@@ -485,25 +480,30 @@ function KindOutcomesSection({
 										</TableCell>
 										<TableCell>
 											{weekCompare(
-												percent(now.verifiedRate),
-												percent(before.verifiedRate),
+												formatPercent(now.verifiedRate),
+												formatPercent(before.verifiedRate),
 												before.attempts,
 											)}
 										</TableCell>
 										<TableCell>
 											{weekCompare(
-												usd(now.costPerSuccessUsd),
-												usd(before.costPerSuccessUsd),
+												formatUsd(now.costPerSuccessUsd),
+												formatUsd(before.costPerSuccessUsd),
 												before.attempts,
 											)}
 										</TableCell>
 										<TableCell>
 											{now.roundsPerSuccess === null
 												? "Unknown"
-												: now.roundsPerSuccess.toFixed(1)}
+												: formatNumber(now.roundsPerSuccess, {
+														minimumFractionDigits: 1,
+														maximumFractionDigits: 1,
+													})}
 										</TableCell>
-										<TableCell>{hours(now.timePerSuccessMs)}</TableCell>
-										<TableCell>{percent(now.personAskRate)}</TableCell>
+										<TableCell>
+											{formatDurationMs(now.timePerSuccessMs)}
+										</TableCell>
+										<TableCell>{formatPercent(now.personAskRate)}</TableCell>
 									</TableRow>
 								);
 							})}
@@ -561,7 +561,7 @@ function PicksSection({
 									</TableCell>
 									<TableCell>
 										{pick.status === "ok" && pick.executor
-											? `${AGENTS[pick.executor] ?? pick.executor} (${percent(pick.likelihood)} expected success)`
+											? `${AGENTS[pick.executor] ?? pick.executor} (${formatPercent(pick.likelihood)} expected success)`
 											: "No answer"}
 									</TableCell>
 									<TableCell className="whitespace-normal">

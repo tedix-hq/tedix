@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 /**
  * The desktop-only settings pages: "This Mac" and "Coding tools". They render only
  * when the Tedix desktop app's `tedixShell` bridge is present — the preload
@@ -1157,7 +1158,7 @@ function agentRows(
 			!identity.mismatch && named.grant?.lastSuccessfulCallAt ? (
 				<div key="call">
 					Last successful call:{" "}
-					{new Date(named.grant.lastSuccessfulCallAt).toLocaleString()}
+					{formatDateTime(new Date(named.grant.lastSuccessfulCallAt))}
 				</div>
 			) : null,
 			<div key="state">

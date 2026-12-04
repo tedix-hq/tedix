@@ -1,3 +1,4 @@
+import { formatPercentPoints } from "@/lib/format";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import {
@@ -334,7 +335,7 @@ export function WorkspaceChatComposerFiles({
 								<Text as="span" role="caption" aria-live="polite">
 									{upload.progress >= 100
 										? "Saving file…"
-										: `Uploading ${upload.progress}%`}
+										: `Uploading ${formatPercentPoints(upload.progress)}`}
 								</Text>
 							)}
 							<WithTooltip label="Remove">

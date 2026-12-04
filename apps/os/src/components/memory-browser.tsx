@@ -10,7 +10,7 @@ import { RunLinkChip, type CardRunLinkProps } from "./chat-cards";
 import type { Fact } from "@tedix/api-contract/schemas/memory-graph";
 import { MemoryConsolidationSchema } from "@tedix/api-contract/schemas/memory-observations";
 import { osQuery } from "@/lib/os-query-options";
-import { useOsFormattingPreferences } from "@/lib/format";
+import { formatPercent, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import {
 	MEMORY_PAGE_SIZE,
@@ -583,7 +583,7 @@ export function MemoryBrowser({
 														·{" "}
 														{row.confidence === null
 															? "Confidence not recorded"
-															: `${Math.round(row.confidence * 100)}%`}
+															: formatPercent(row.confidence)}
 													</span>
 												</span>
 											</Button>
@@ -606,7 +606,7 @@ export function MemoryBrowser({
 										<TableCell className="hidden text-right tabular-nums sm:table-cell">
 											{row.confidence === null
 												? "—"
-												: `${Math.round(row.confidence * 100)}%`}
+												: formatPercent(row.confidence)}
 										</TableCell>
 									</TableRow>
 								))}
@@ -653,7 +653,7 @@ export function MemoryBrowser({
 											? absoluteTime(selected.updated)
 											: "Date not recorded"}
 										{selected.confidence !== null
-											? ` · ${Math.round(selected.confidence * 100)}% confidence`
+											? ` · ${formatPercent(selected.confidence)} confidence`
 											: ""}
 									</Text>
 								)}

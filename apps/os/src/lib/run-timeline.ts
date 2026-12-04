@@ -1,3 +1,4 @@
+import { formatCount } from "@/lib/format";
 import type {
 	SkillWorkflowRunTimeline,
 	SkillWorkflowTimelineEvent,
@@ -75,7 +76,7 @@ export function outputSample(value: unknown): string | null {
 	const text =
 		typeof value === "string" ? value : JSON.stringify(value, null, 2);
 	return text.length > RUN_OUTPUT_SAMPLE_LIMIT
-		? `${text.slice(0, RUN_OUTPUT_SAMPLE_LIMIT)}\n… Sample truncated at ${RUN_OUTPUT_SAMPLE_LIMIT.toLocaleString()} characters.`
+		? `${text.slice(0, RUN_OUTPUT_SAMPLE_LIMIT)}\n… Sample truncated at ${formatCount(RUN_OUTPUT_SAMPLE_LIMIT)} characters.`
 		: text;
 }
 

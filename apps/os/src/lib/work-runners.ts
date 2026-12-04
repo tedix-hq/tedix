@@ -5,7 +5,7 @@ import type {
 import type { WorkAttemptProjectionSchema } from "@tedix/api-contract/schemas/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";
-import { sentenceCase } from "@/lib/format";
+import { sentenceCase, formatPercentPoints } from "@/lib/format";
 import { workActorReference } from "@/lib/work-actor";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 
@@ -1055,7 +1055,7 @@ export function quotaBadgeVariant(
 
 export function formatQuotaWindowBadge(window: RunnerQuotaWindow): string {
 	if (window.remainingPercent !== null) {
-		return `${window.name}: ${window.remainingPercent}% left`;
+		return `${window.name}: ${formatPercentPoints(window.remainingPercent)} left`;
 	}
 	if (window.detail) {
 		return `${window.name}: ${window.detail}`;

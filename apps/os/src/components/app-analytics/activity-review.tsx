@@ -1,3 +1,5 @@
+import { formatDurationMs } from "@/lib/time";
+import { formatPercent } from "@/lib/format";
 import type { HumanActivityReviewSchema } from "@tedix/api-contract/contracts/analytics";
 import type {
 	ActivityReviewGroup,
@@ -60,19 +62,6 @@ export function PrincipalName({
 	);
 }
 
-function formatPercent(value: number): string {
-	return `${Math.round(value * 100)}%`;
-}
-
-function formatDurationOrNa(value: number | null): string {
-	if (value == null) return "n/a";
-	if (value < 1000) return `${Math.round(value)}ms`;
-	const minutes = Math.floor(value / 60000);
-	const seconds = Math.round((value % 60000) / 1000);
-	if (minutes === 0) return `${seconds}s`;
-	return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
-}
-
 export function HumanActivityReviewSection({
 	review,
 }: {
@@ -95,13 +84,13 @@ export function HumanActivityReviewSection({
 		.filter(Boolean)
 		.join(" · ");
 	const traceFreshnessTitle = [
-		`${traceFreshness.freshGroups}/${traceFreshness.proofGroups} proof-linked episodes arrived within ${formatDurationOrNa(traceFreshness.targetMaxLagMs)}`,
+		`${traceFreshness.freshGroups}/${traceFreshness.proofGroups} proof-linked episodes arrived within ${formatDurationMs(traceFreshness.targetMaxLagMs) ?? "—"}`,
 		traceFreshness.staleGroups ? `${traceFreshness.staleGroups} stale` : null,
 		traceFreshness.missingProofTimestampGroups
 			? `${traceFreshness.missingProofTimestampGroups} missing proof timestamp`
 			: null,
 		traceFreshness.maxLagMs != null
-			? `max lag ${formatDurationOrNa(traceFreshness.maxLagMs)}`
+			? `max lag ${formatDurationMs(traceFreshness.maxLagMs) ?? "—"}`
 			: null,
 		traceFreshness.warnings.length
 			? `warnings: ${traceFreshness.warnings.join(", ")}`
@@ -176,7 +165,7 @@ export function HumanActivityReviewSection({
 						<div className="mb-2 flex items-center justify-between gap-3 text-xs">
 							<Text as="span" role="label" tone="secondary">
 								Trace proof freshness target {"<= "}
-								{formatDurationOrNa(traceFreshness.targetMaxLagMs)}
+								{formatDurationMs(traceFreshness.targetMaxLagMs) ?? "—"}
 							</Text>
 							<Text
 								as="span"
@@ -430,10 +419,10 @@ function retrievalEvidenceTitle(
 				: "vector off",
 		retrieval.vectorMs == null
 			? null
-			: `vector ${formatDurationOrNa(retrieval.vectorMs)}`,
+			: `vector ${formatDurationMs(retrieval.vectorMs) ?? "—"}`,
 		retrieval.hydrateFactsMs == null
 			? null
-			: `hydrate ${formatDurationOrNa(retrieval.hydrateFactsMs)}`,
+			: `hydrate ${formatDurationMs(retrieval.hydrateFactsMs) ?? "—"}`,
 	].filter(Boolean);
 	return parts.length ? `Retrieval: ${parts.join(" · ")}` : "Retrieval: none";
 }

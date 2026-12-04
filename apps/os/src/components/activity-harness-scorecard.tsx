@@ -1,3 +1,9 @@
+import {
+	formatPercent,
+	formatCompact,
+	useOsFormattingPreferences,
+} from "@/lib/format";
+import { formatDateTime } from "@/lib/time";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -14,13 +20,9 @@ import {
 } from "./kumo/table";
 import { Text } from "./kumo/text";
 
-const compact = new Intl.NumberFormat("en", {
-	notation: "compact",
-	maximumFractionDigits: 2,
-});
-const value = (n: number | null) => (n === null ? "—" : compact.format(n));
+const value = (n: number | null) => (n === null ? "—" : formatCompact(n));
 const time = (ms: number | null) =>
-	ms === null ? "—" : `${compact.format(ms / 60_000)}m`;
+	ms === null ? "—" : `${formatCompact(ms / 60_000)}m`;
 const names: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
@@ -37,6 +39,7 @@ export function ActivityHarnessScorecard({
 	scopes: (string | undefined)[];
 	now: number;
 }) {
+	useOsFormattingPreferences();
 	const [days, setDays] = useState<7 | 30>(7);
 	const query = useQuery({
 		...osQuery.workItems.getAgentScorecard.queryOptions({
@@ -132,7 +135,7 @@ export function ActivityHarnessScorecard({
 											Success{" "}
 											{row.successRate === null
 												? "—"
-												: `${Math.round(row.successRate * 100)}%`}
+												: formatPercent(row.successRate)}
 										</div>
 									</div>
 								</TableCell>
@@ -176,7 +179,7 @@ export function ActivityHarnessScorecard({
 			</Text>
 			{history && (
 				<Text tone="secondary">
-					Observed {new Date(history.observedAt).toLocaleString()}
+					Observed {formatDateTime(new Date(history.observedAt))}
 				</Text>
 			)}
 		</section>

@@ -31,24 +31,9 @@ document.head.append(style);
 
 async function start() {
 	const {
-		settings: { copy, locale },
+		settings: { copy },
 	} = await tedix.call("context");
-	const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-	const percent = new Intl.NumberFormat(locale, {
-		style: "percent",
-		maximumFractionDigits: 1,
-	});
-	const currency = new Intl.NumberFormat(locale, {
-		style: "currency",
-		currency: "USD",
-		maximumFractionDigits: 6,
-	});
-	const minutes = new Intl.NumberFormat(locale, {
-		style: "unit",
-		unit: "minute",
-		unitDisplay: "short",
-		maximumFractionDigits: 1,
-	});
+	const { number, percent, usd } = tedix.format;
 	const main = element("main");
 	const header = element("header");
 	const title = element("h1", copy.title);
@@ -83,8 +68,7 @@ async function start() {
 			headings.append(cell);
 		}
 		const body = table.createTBody();
-		const coverage = (samples, total) =>
-			`${number.format(samples)}/${number.format(total)}`;
+		const coverage = (samples, total) => `${number(samples)}/${number(total)}`;
 		for (const record of rows) {
 			const row = body.insertRow();
 			const model = element("th", record.model ?? copy.unknown);
@@ -100,28 +84,30 @@ async function start() {
 				if (sample !== undefined) cell.append(element("small", sample));
 			};
 			metric(
-				percent.format(record.successRate),
+				percent(record.successRate),
 				coverage(record.succeeded, record.attempts),
 			);
 			metric(
 				record.roundsPerSuccess === null
 					? null
-					: number.format(record.roundsPerSuccess),
+					: number(record.roundsPerSuccess, { maximumFractionDigits: 1 }),
 			);
 			metric(
 				record.averagePersonWaitSeconds === null
 					? null
-					: minutes.format(record.averagePersonWaitSeconds / 60),
-				record.personWaitSamples
-					? number.format(record.personWaitSamples)
-					: undefined,
+					: number(record.averagePersonWaitSeconds / 60, {
+							style: "unit",
+							unit: "minute",
+							maximumFractionDigits: 1,
+						}),
+				record.personWaitSamples ? number(record.personWaitSamples) : undefined,
 			);
 			metric(
-				record.pricedAttempts ? currency.format(record.costUsd) : null,
+				usd(record.pricedAttempts ? record.costUsd : null),
 				coverage(record.pricedAttempts, record.attempts),
 			);
-			metric(number.format(record.attempts));
-			metric(number.format(record.decidedByClef));
+			metric(number(record.attempts));
+			metric(number(record.decidedByClef));
 		}
 		const scroll = element("div");
 		scroll.className = "scroll";
@@ -132,13 +118,19 @@ async function start() {
 		results.replaceChildren(scroll);
 	}
 
+	let currentRows = [];
+	window.addEventListener("tedix/formatting", () => {
+		if (currentRows.length) showTable(currentRows);
+	});
 	async function read() {
+		currentRows = [];
 		reload.disabled = true;
 		status.hidden = false;
 		status.textContent = copy.loading;
 		results.replaceChildren();
 		try {
 			const { rows } = await tedix.call("app.call", { method: "summary" });
+			currentRows = rows;
 			if (rows.length) showTable(rows);
 			status.hidden = rows.length > 0 && rows.length < 1000;
 			status.textContent = rows.length ? copy.partial : copy.empty;

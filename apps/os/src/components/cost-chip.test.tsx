@@ -73,7 +73,7 @@ describe("CostChip", () => {
 			provenance: "pricing_table_estimate",
 			partial: null,
 		});
-		expect(html).toContain("$0.0421");
+		expect(html).toContain("$0.04");
 		expect(html).toContain("estimate");
 		expect(html).toContain('data-cost-provenance="pricing_table_estimate"');
 		expect(html).not.toContain("provider-reported");

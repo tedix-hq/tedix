@@ -1,3 +1,4 @@
+import type { AppRuntimeFormatters } from "@/lib/app-runtime-formatting";
 import type {
 	OsOutputContent,
 	OsWorkbook,
@@ -83,6 +84,7 @@ type Saved = {
 };
 type RetainedDraft = { revision: number; content: Content };
 export interface SheetClientBridge {
+	format: AppRuntimeFormatters;
 	call<T = unknown>(method: string, args?: unknown): Promise<T>;
 }
 
@@ -96,8 +98,7 @@ const ROW = 24,
 const COLUMN_WINDOW_MIN = 64,
 	COLUMN_WINDOW_MARGIN = 12;
 const MAX_ROWS = OS_SHEET_MAX_ROWS,
-	MAX_COLUMNS = OS_SHEET_MAX_COLUMNS,
-	ROWS_TEXT = MAX_ROWS.toLocaleString("en-US");
+	MAX_COLUMNS = OS_SHEET_MAX_COLUMNS;
 // A save sends only the changed cells, so it follows a short pause in editing
 // and never waits long while someone keeps editing. A failed save that may
 // pass is tried again quickly at first, then less and less often.
@@ -1555,12 +1556,12 @@ export async function mountSheetClient(
 				return;
 			}
 			const stats = selectionStats(sheet(), b),
-				show = (value: number) =>
-					value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+				show = (value: number | null) =>
+					bridge.format.number(value, { maximumFractionDigits: 2 });
 			statsBox.textContent = stats.numbers
-				? `Sum ${show(stats.sum)} · Average ${show(stats.average ?? 0)} · Count ${stats.count}`
+				? `Sum ${show(stats.sum)} · Average ${show(stats.average)} · Count ${bridge.format.count(stats.count)}`
 				: stats.count
-					? `Count ${stats.count}`
+					? `Count ${bridge.format.count(stats.count)}`
 					: "";
 		});
 	}
@@ -2551,7 +2552,10 @@ export async function mountSheetClient(
 			}
 			case "insert-row":
 				if (s.rows.length + countRows > MAX_ROWS) {
-					note(`A sheet can hold up to ${ROWS_TEXT} rows.`, true);
+					note(
+						`A sheet can hold up to ${bridge.format.count(MAX_ROWS)} rows.`,
+						true,
+					);
 					return;
 				}
 				apply((w) =>
@@ -2639,7 +2643,7 @@ export async function mountSheetClient(
 			origin.column + width > MAX_COLUMNS
 		) {
 			note(
-				`Paste exceeds the ${ROWS_TEXT} row × ${MAX_COLUMNS} column sheet limit.`,
+				`Paste exceeds the ${bridge.format.count(MAX_ROWS)} row × ${bridge.format.count(MAX_COLUMNS)} column sheet limit.`,
 				true,
 			);
 			return;
@@ -3601,7 +3605,10 @@ export async function mountSheetClient(
 	q("#add-row").onclick = () => {
 		if (!editable()) return;
 		if (sheet().rows.length >= MAX_ROWS) {
-			note(`A sheet can hold up to ${ROWS_TEXT} rows.`, true);
+			note(
+				`A sheet can hold up to ${bridge.format.count(MAX_ROWS)} rows.`,
+				true,
+			);
 			return;
 		}
 		workbook((w) => insertRows(w, sheet().id, sheet().rows.length, 1));

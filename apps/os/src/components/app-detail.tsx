@@ -54,7 +54,7 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { WidgetFrame } from "@/components/widget-frame";
-import { sentenceCase } from "@/lib/format";
+import { sentenceCase, formatCount, formatPercentPoints } from "@/lib/format";
 import {
 	appAdaptersListQueryOptions,
 	appAnalyticsRange,
@@ -596,7 +596,7 @@ export function AppOverviewSummary({
 				sub={
 					successRate == null
 						? undefined
-						: `${Math.round(successRate)}% success`
+						: `${formatPercentPoints(successRate)} success`
 				}
 				to="/apps/$appId/analytics"
 				appId={appId}
@@ -869,7 +869,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 							value={
 								serviceCheck?.toolCount == null
 									? "Live inventory not checked"
-									: `${serviceCheck.toolCount.toLocaleString()} live ${serviceCheck.toolCount === 1 ? "tool" : "tools"}`
+									: `${formatCount(serviceCheck.toolCount)} live ${serviceCheck.toolCount === 1 ? "tool" : "tools"}`
 							}
 							className="border-kumo-hairline border-t"
 						/>

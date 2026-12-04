@@ -1,3 +1,5 @@
+import { formatDateTime } from "@/lib/time";
+import { formatNumber, formatPercentPoints } from "@/lib/format";
 /**
  * The desktop settings pages' view logic, ported from
  * `apps/desktop/src/{ui-parts,settings,this-mac-view,tool-connection}.ts`.
@@ -148,10 +150,10 @@ export function claudeWeeklyUsage(runner: RunnerRow): string | undefined {
 	const name = /^(claude[ _-])?max$/i.test(plan ?? "")
 		? "Claude Max"
 		: "Claude";
-	const used = new Intl.NumberFormat(undefined, {
+	const used = formatNumber(weekly.usedPercent / 100, {
 		style: "percent",
 		maximumFractionDigits: 2,
-	}).format(weekly.usedPercent / 100);
+	});
 	return `${name} weekly usage · ${used} used`;
 }
 
@@ -902,7 +904,7 @@ export function whenChecked(at: number | undefined): string {
 	const minutes = Math.floor((Date.now() - at) / 60_000);
 	if (minutes < 1) return "checked just now";
 	if (minutes < 60) return `checked ${minutes} min ago`;
-	return `checked at ${new Date(at).toLocaleTimeString(undefined, {
+	return `checked at ${formatDateTime(new Date(at), {
 		hour: "2-digit",
 		minute: "2-digit",
 	})}`;
@@ -1072,7 +1074,7 @@ export function plainUsage(text: string, toolName: string): string {
 		const label = /^\d+h$/.test(period)
 			? `${period.slice(0, -1)}-hour`
 			: period;
-		return `${used}% of ${label} limit used${reset ? ` · resets ${reset}` : ""}`;
+		return `${formatPercentPoints(Number(used))} of ${label} limit used${reset ? ` · resets ${reset}` : ""}`;
 	});
 	return windows.slice(0, 2).join(" · ");
 }
@@ -1124,7 +1126,7 @@ export function routingItems(routing: Routing): RoutingItem[] {
 		(rule) => toolNames(rule.tools) === toolNames(routing.rules[0]!.tools),
 	);
 	const changed = routing.changedAt
-		? new Date(routing.changedAt).toLocaleDateString(undefined, {
+		? formatDateTime(new Date(routing.changedAt), {
 				day: "numeric",
 				month: "short",
 			})

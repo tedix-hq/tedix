@@ -1,3 +1,4 @@
+import { formatPercentPoints } from "@/lib/format";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { UploadSimple } from "@phosphor-icons/react";
@@ -40,7 +41,7 @@ type FileUpload = {
 	id: number;
 	workspaceId: string;
 	name: string;
-	status: "Queued" | "Saving…" | `Uploading ${number}%`;
+	status: "Queued" | "Saving…" | `Uploading ${string}`;
 	cancel: () => void;
 };
 
@@ -82,12 +83,12 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 			};
 			queue.current = queue.current.then(async () => {
 				if (signal.aborted) return;
-				update("Uploading 0%");
+				update(`Uploading ${formatPercentPoints(0)}`);
 				try {
 					const result = await uploadWorkspaceFile(
 						workspaceId,
 						file,
-						(percent) => update(`Uploading ${percent}%`),
+						(percent) => update(`Uploading ${formatPercentPoints(percent)}`),
 						{
 							document: true,
 							signal,
@@ -289,7 +290,8 @@ export function WorkspaceFileUpload({
 			if (input.current) input.current.value = "";
 		}
 	}
-	const buttonLabel = progress === null ? label : `Uploading ${progress}%`;
+	const buttonLabel =
+		progress === null ? label : `Uploading ${formatPercentPoints(progress)}`;
 	const picker = (
 		<input
 			ref={input}
@@ -342,7 +344,9 @@ export function WorkspaceFileUpload({
 			</Button>
 			{progress !== null ? (
 				<Text as="p" role="label" aria-live="polite">
-					{progress === 100 ? "Saving file…" : `Uploading ${progress}%`}
+					{progress === 100
+						? "Saving file…"
+						: `Uploading ${formatPercentPoints(progress)}`}
 				</Text>
 			) : null}
 		</div>

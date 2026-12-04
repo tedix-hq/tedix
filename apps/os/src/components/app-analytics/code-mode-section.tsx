@@ -1,3 +1,5 @@
+import { formatDurationMs } from "@/lib/time";
+import { formatCount, formatNumber, formatPercentPoints } from "@/lib/format";
 import type { CodemodeAnalyticsSummarySchema } from "@tedix/api-contract/schemas/analytics";
 import { Code } from "@phosphor-icons/react";
 import type { z } from "zod";
@@ -24,7 +26,6 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
-import { formatDuration } from "./format";
 
 type CodemodeSummary = z.infer<typeof CodemodeAnalyticsSummarySchema>;
 type CodeModeRow =
@@ -101,7 +102,7 @@ function CodeModeBreakdownTable({
 											/>
 										</div>
 										<span className="tabular-nums">
-											{row.totalCalls.toLocaleString()}
+											{formatCount(row.totalCalls)}
 										</span>
 									</div>
 								</TableCell>
@@ -121,7 +122,7 @@ function CodeModeBreakdownTable({
 														role="label"
 														className="w-12 text-right tabular-nums"
 													>
-														{row.successRate}%
+														{formatPercentPoints(row.successRate)}
 													</Text>
 												</div>
 											}
@@ -132,11 +133,11 @@ function CodeModeBreakdownTable({
 									</Tooltip>
 								</TableCell>
 								<TableCell className="text-right tabular-nums">
-									{formatDuration(row.avgDurationMs)}
+									{formatDurationMs(row.avgDurationMs)}
 								</TableCell>
 								{kind === "tool" && "p50DurationMs" in row && (
 									<TableCell className="text-right tabular-nums">
-										{formatDuration(row.p50DurationMs)}
+										{formatDurationMs(row.p50DurationMs)}
 									</TableCell>
 								)}
 							</TableRow>
@@ -161,7 +162,7 @@ export function CodeModeAnalyticsSection({
 					<Code size={16} aria-hidden />
 					Code Mode
 					<Badge variant="outline" className="ml-1 font-normal">
-						{ex.totalExecs.toLocaleString()} execs
+						{formatCount(ex.totalExecs)} execs
 					</Badge>
 				</CardTitle>
 			</CardHeader>
@@ -169,19 +170,25 @@ export function CodeModeAnalyticsSection({
 				<div className="grid grid-cols-2 gap-4 px-4 sm:grid-cols-4">
 					<CodeModeStatTile
 						label="Executions"
-						value={ex.totalExecs.toLocaleString()}
+						value={formatCount(ex.totalExecs)}
 					/>
 					<CodeModeStatTile
 						label="Exec Success"
-						value={`${ex.successRate.toFixed(1)}%`}
+						value={formatPercentPoints(ex.successRate)}
 					/>
 					<CodeModeStatTile
 						label="Avg Tools/Exec"
-						value={ex.avgToolCount.toFixed(1)}
+						value={formatNumber(ex.avgToolCount, {
+							minimumFractionDigits: 1,
+							maximumFractionDigits: 1,
+						})}
 					/>
 					<CodeModeStatTile
 						label="Avg Namespaces"
-						value={ex.avgNamespaceCount.toFixed(1)}
+						value={formatNumber(ex.avgNamespaceCount, {
+							minimumFractionDigits: 1,
+							maximumFractionDigits: 1,
+						})}
 					/>
 				</div>
 				{byNamespace.length > 0 && (

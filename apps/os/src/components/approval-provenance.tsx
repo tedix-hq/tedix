@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 import {
 	Collapsible,
@@ -206,7 +207,7 @@ function ApprovalProvenanceDetails({
 							Observed execution: {record.outcome}
 						</Badge>
 						<Text as="p" role="body">
-							Executed {new Date(record.executedAt).toLocaleString()} · Baseline
+							Executed {formatDateTime(new Date(record.executedAt))} · Baseline
 							fence: {record.baselineFenceOutcome}
 						</Text>
 						<CodeBlock

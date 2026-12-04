@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import type { ActivityFeedItem } from "@tedix/api-contract/schemas/os-activity-feed";
 import { focusDay } from "@tedix/api-contract/utils/focus-feed";
 import {
@@ -225,12 +226,16 @@ export function activityDays<T extends ActivityFeedItem>(
 				? OS_COPY.feed.timeline.today
 				: day === yesterday
 					? OS_COPY.feed.timeline.yesterday
-					: new Intl.DateTimeFormat(locale, {
-							weekday: "short",
-							month: "short",
-							day: "numeric",
-							timeZone: "UTC",
-						}).format(new Date(`${day}T12:00:00Z`)),
+					: formatDateTime(
+							new Date(`${day}T12:00:00Z`),
+							{
+								weekday: "short",
+								month: "short",
+								day: "numeric",
+								timeZone: "UTC",
+							},
+							locale,
+						),
 		items: dayItems,
 	}));
 }

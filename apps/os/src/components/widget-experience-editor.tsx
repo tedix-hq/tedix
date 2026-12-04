@@ -1,3 +1,4 @@
+import { formatLanguageName } from "@/lib/format";
 import { WidgetTediSelection } from "@/components/widget-tedi-selection";
 import {
 	useEffect,
@@ -132,19 +133,6 @@ function withStarters(
 			},
 		} as TediWidgetConfig;
 	return { ...config, conversationStarters: questions };
-}
-
-function languageName(locale: string): string {
-	try {
-		return (
-			new Intl.DisplayNames(["en"], {
-				type: "language",
-				languageDisplay: "standard",
-			}).of(locale) ?? locale
-		);
-	} catch {
-		return locale;
-	}
 }
 
 export function draftIssueMessage(issue: {
@@ -360,10 +348,10 @@ export function ExperienceEditor({
 	const catalog = resolveWidgetCatalog(locale);
 	const t = buildTranslate(copy, catalog.catalog);
 	const languages: Array<[string, string]> = Object.keys(WIDGET_CATALOGS).map(
-		(code) => [code, languageName(code)],
+		(code) => [code, formatLanguageName(code)],
 	);
 	if (!languages.some(([code]) => code === locale))
-		languages.push([locale, languageName(locale)]);
+		languages.push([locale, formatLanguageName(locale)]);
 	const field = (
 		key:
 			| "title"
@@ -834,8 +822,8 @@ export function WidgetAppearancePreview({
 				</Button>
 			</div>
 			<p className="font-normal text-kumo-subtle type-tedix-label">
-				{languageName(locale)} · {dark ? "Dark" : "Light"}. Example content;
-				this preview does not start a chat.
+				{formatLanguageName(locale)} · {dark ? "Dark" : "Light"}. Example
+				content; this preview does not start a chat.
 			</p>
 			<div
 				data-theme="tedix"

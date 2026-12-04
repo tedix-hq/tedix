@@ -12,12 +12,79 @@
  * dates, not on localization.
  */
 
-import { osLocale, osTimeZone } from "@/lib/format";
+import { formatNumber, osLocale, osTimeZone } from "@/lib/format";
+
+/** Kept self-contained so the sandbox SDK can use the same date formatter. */
+export function createDateFormatter(
+	locale: () => string,
+	timeZone: () => string | undefined,
+) {
+	const cache = new Map<string, Intl.DateTimeFormat>();
+	function formatter(
+		options: Intl.DateTimeFormatOptions,
+		language: Intl.LocalesArgument,
+	) {
+		const resolved = { timeZone: timeZone(), ...options };
+		const key = JSON.stringify([
+			Array.isArray(language) ? language.map(String) : String(language),
+			resolved,
+		]);
+		let value = cache.get(key);
+		if (!value) {
+			value = new Intl.DateTimeFormat(language, resolved);
+			cache.set(key, value);
+		}
+		return value;
+	}
+	return {
+		format(
+			value: Date | number | string,
+			options: Intl.DateTimeFormatOptions = {
+				dateStyle: "medium",
+				timeStyle: "short",
+			},
+			language: Intl.LocalesArgument = locale(),
+		) {
+			const instant =
+				typeof value === "string" ? Date.parse(value) : Number(value);
+			return Number.isFinite(instant)
+				? formatter(options, language).format(instant)
+				: "—";
+		},
+		parts(
+			value: Date | number,
+			options: Intl.DateTimeFormatOptions,
+			language: Intl.LocalesArgument = locale(),
+		) {
+			return formatter(options, language).formatToParts(value);
+		},
+	};
+}
+
+export const { format: formatDateTime, parts: dateTimeParts } =
+	createDateFormatter(osLocale, osTimeZone);
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
+const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
+
+function relativeLabel(
+	value: number,
+	unit: Intl.RelativeTimeFormatUnit,
+): string {
+	const locale = osLocale();
+	let formatter = relativeFormatters.get(locale);
+	if (!formatter) {
+		formatter = new Intl.RelativeTimeFormat(locale, {
+			numeric: "auto",
+			style: "short",
+		});
+		relativeFormatters.set(locale, formatter);
+	}
+	return formatter.format(value, unit);
+}
 
 /** D1 CURRENT_TIMESTAMP has no Z suffix; without it Date.parse reads local time. */
 export function normalizeD1Timestamp(iso: string): string {
@@ -34,7 +101,7 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
 	const then = Date.parse(iso);
 	if (Number.isNaN(then)) return "";
 	const delta = now.getTime() - then;
-	if (osLocale().startsWith("es") && Math.abs(delta) < WEEK_MS) {
+	if (!osLocale().startsWith("en") && Math.abs(delta) < WEEK_MS) {
 		const elapsed = Math.abs(delta);
 		const unit =
 			elapsed < 45_000
@@ -52,10 +119,10 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
 					: unit === "hour"
 						? HOUR_MS
 						: DAY_MS;
-		return new Intl.RelativeTimeFormat(osLocale(), {
-			numeric: "auto",
-			style: "short",
-		}).format(elapsed < 45_000 ? 0 : -Math.round(delta / divisor), unit);
+		return relativeLabel(
+			elapsed < 45_000 ? 0 : -Math.round(delta / divisor),
+			unit,
+		);
 	}
 	// A schedule's next fire is in the future: "in 5m", "in 17h", "in 3d".
 	if (delta <= -45_000 && -delta < WEEK_MS) {
@@ -78,10 +145,12 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
 		month: "short",
 		day: "numeric",
 	};
-	if (date.getFullYear() !== now.getFullYear()) options.year = "numeric";
-	const timeZone = osTimeZone();
-	if (timeZone) options.timeZone = timeZone;
-	return date.toLocaleDateString(osLocale(), options);
+	if (
+		dayKey(date.toISOString()).slice(0, 4) !==
+		dayKey(now.toISOString()).slice(0, 4)
+	)
+		options.year = "numeric";
+	return formatDateTime(date, options);
 }
 
 /** Full instant for detail rows and `title` attributes: "Aug 2, 2026, 10:47 PM". */
@@ -89,7 +158,7 @@ export function absoluteTime(iso: string): string {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return iso;
 	const timeZone = osTimeZone();
-	return date.toLocaleString(osLocale(), {
+	return formatDateTime(date, {
 		month: "short",
 		day: "numeric",
 		year: "numeric",
@@ -115,8 +184,12 @@ export function shortDeadline(iso: string, now: Date = new Date()): string {
 		...(dateOnly ? {} : { hour: "numeric", minute: "2-digit" }),
 		...(timeZone ? { timeZone } : {}),
 	};
-	if (date.getFullYear() !== now.getFullYear()) options.year = "numeric";
-	return date.toLocaleString(osLocale(), options);
+	if (
+		dayKey(date.toISOString(), timeZone).slice(0, 4) !==
+		dayKey(now.toISOString()).slice(0, 4)
+	)
+		options.year = "numeric";
+	return formatDateTime(date, options);
 }
 
 /**
@@ -132,7 +205,7 @@ export function absoluteDate(iso: string): string {
 	if (Number.isNaN(date.getTime())) return iso;
 	// Stays UTC and locale-following for month names only: a date-only value has
 	// no instant, so the operator's ZONE must not shift it a day either way.
-	return date.toLocaleDateString(osLocale(), {
+	return formatDateTime(date, {
 		month: "short",
 		day: "numeric",
 		year: "numeric",
@@ -146,10 +219,10 @@ export function absoluteDate(iso: string): string {
  * row entirely.
  */
 export function formatDurationMs(ms: number | null | undefined): string | null {
-	if (ms == null || Number.isNaN(ms)) return null;
-	if (ms < 1000) return `${Math.round(ms)}ms`;
+	if (ms == null || !Number.isFinite(ms)) return null;
+	if (ms < 1000) return `${formatNumber(Math.round(ms))}ms`;
 	const tenths = Math.round(ms / 100) / 10;
-	if (tenths < 60) return `${tenths}s`;
+	if (tenths < 60) return `${formatNumber(tenths)}s`;
 	let minutes = Math.floor(ms / MINUTE_MS);
 	if (minutes < 60) {
 		let rest = Math.round((ms % MINUTE_MS) / 1000);
@@ -158,12 +231,14 @@ export function formatDurationMs(ms: number | null | undefined): string | null {
 			rest = 0;
 		}
 		return rest === 0
-			? `${minutes}m`
-			: `${minutes}m ${String(rest).padStart(2, "0")}s`;
+			? `${formatNumber(minutes)}m`
+			: `${formatNumber(minutes)}m ${formatNumber(rest, { minimumIntegerDigits: 2 })}s`;
 	}
 	const hours = Math.floor(minutes / 60);
 	const restMinutes = minutes % 60;
-	return restMinutes === 0 ? `${hours}h` : `${hours}h ${restMinutes}m`;
+	return restMinutes === 0
+		? `${formatNumber(hours)}h`
+		: `${formatNumber(hours)}h ${formatNumber(restMinutes)}m`;
 }
 
 /** Duration between two instants; null unless both parse and the range is sane. */
@@ -186,16 +261,22 @@ export function startOfToday(now = new Date()): string {
 }
 
 /** The calendar day of an instant on the operator's wall clock, as `YYYY-MM-DD`. */
-export function dayKey(iso: string): string {
+export function dayKey(iso: string, timeZone = osTimeZone()): string {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return "";
-	const timeZone = osTimeZone();
-	return new Intl.DateTimeFormat("en-CA", {
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-		...(timeZone ? { timeZone } : {}),
-	}).format(date);
+	const parts = dateTimeParts(
+		date,
+		{
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			timeZone,
+		},
+		"en-CA",
+	);
+	const part = (type: Intl.DateTimeFormatPartTypes) =>
+		parts.find((item) => item.type === type)?.value;
+	return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 /**
@@ -211,7 +292,7 @@ export function dayHeading(iso: string, now: Date = new Date()): string {
 		return "Yesterday";
 	const timeZone = osTimeZone();
 	const sameYear = key.slice(0, 4) === dayKey(now.toISOString()).slice(0, 4);
-	return date.toLocaleDateString(osLocale(), {
+	return formatDateTime(date, {
 		month: "short",
 		day: "numeric",
 		...(sameYear ? { weekday: "short" } : { year: "numeric" }),

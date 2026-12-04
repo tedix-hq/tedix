@@ -1,3 +1,4 @@
+import { formatNameList, useOsFormattingPreferences } from "@/lib/format";
 import {
 	Buildings,
 	CaretRight,
@@ -60,8 +61,7 @@ import {
 	shareInviteesQueryOptions,
 } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { useOsFormattingPreferences } from "@/lib/format";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import { absoluteTime, relativeTime, formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 import type { CopyState } from "@/hooks/use-copy-text";
 
@@ -164,10 +164,7 @@ function audienceText(
 		audience.anyoneWithLink ? "anyone with the link" : null,
 	].filter((part): part is string => part !== null);
 	if (parts.length === 0) return null;
-	const text = new Intl.ListFormat("en", {
-		style: "long",
-		type: "conjunction",
-	}).format(parts);
+	const text = formatNameList(parts);
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -1034,7 +1031,7 @@ function InviteList(props: {
 						>
 							{open.email} ·{" "}
 							<time dateTime={open.openedAt}>
-								{new Date(open.openedAt).toLocaleString()}
+								{formatDateTime(new Date(open.openedAt))}
 							</time>
 						</Text>
 					))}

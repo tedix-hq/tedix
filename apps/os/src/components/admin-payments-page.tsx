@@ -1,3 +1,5 @@
+import { formatDateTime as formatOsDateTime } from "@/lib/time";
+import { formatNumber } from "@/lib/format";
 /**
  * Admin › Payments
  *
@@ -1036,20 +1038,20 @@ function asText(value: unknown): string {
 function formatMoney(amount: number | string, currency: string | null) {
 	const numeric = typeof amount === "number" ? amount : Number(amount);
 	const unit = currency ?? "USDC";
-	if (!Number.isFinite(numeric)) return `0 ${unit}`;
-	return `${numeric.toLocaleString(undefined, {
+	if (!Number.isFinite(numeric)) return "—";
+	return `${formatNumber(numeric, {
 		minimumFractionDigits: numeric < 1 ? 2 : 0,
 		maximumFractionDigits: 6,
 	})} ${unit}`;
 }
 
 function formatDateTime(value: string) {
-	return new Intl.DateTimeFormat(undefined, {
+	return formatOsDateTime(new Date(value.replace(" ", "T")), {
 		month: "short",
 		day: "numeric",
 		hour: "2-digit",
 		minute: "2-digit",
-	}).format(new Date(value.replace(" ", "T")));
+	});
 }
 
 function formatDuration(seconds: number) {

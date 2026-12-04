@@ -1420,10 +1420,10 @@ export async function handleOsRequest(
 		headers.append(
 			"Server-Timing",
 			[
-				`os-tenant;dur=${(tenantResolvedAt - startedAt).toFixed(1)}`,
-				`os-session;dur=${(proxyStartedAt - tenantResolvedAt).toFixed(1)}`,
-				`os-api;dur=${(finishedAt - proxyStartedAt).toFixed(1)}`,
-				`os-total;dur=${(finishedAt - startedAt).toFixed(1)}`,
+				`os-tenant;dur=${Math.round((tenantResolvedAt - startedAt) * 10) / 10}`,
+				`os-session;dur=${Math.round((proxyStartedAt - tenantResolvedAt) * 10) / 10}`,
+				`os-api;dur=${Math.round((finishedAt - proxyStartedAt) * 10) / 10}`,
+				`os-total;dur=${Math.round((finishedAt - startedAt) * 10) / 10}`,
 			].join(", "),
 		);
 		return new Response(response.body, {

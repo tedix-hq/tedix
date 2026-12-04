@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/format";
 import type {
 	SkillWorkflowArtifactSummary,
 	SkillWorkflowStep,
@@ -9,7 +10,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { formatDurationMs } from "@/lib/time";
 import { RunStatusChip } from "./activity-runs";
 import {
-	formatBytes,
 	RunArtifactRow,
 	RunCostsSection,
 	RunErrorAlert,

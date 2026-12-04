@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 /**
  * Muting a workspace for a while: the choices offered, when each one ends,
  * and how a mute is described. Whether a workspace is muted is decided by
@@ -39,6 +40,6 @@ export function workspaceMuteLabel(until: string | null, now: Date): string {
 	const end = new Date(until);
 	const time = `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}`;
 	if (end.toDateString() === now.toDateString()) return `Muted until ${time}`;
-	const day = end.toLocaleDateString(undefined, { weekday: "short" });
+	const day = formatDateTime(end, { weekday: "short" });
 	return `Muted until ${day} ${time}`;
 }

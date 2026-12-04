@@ -1,3 +1,5 @@
+import { formatDurationMs } from "@/lib/time";
+import { formatCount, formatPercentPoints } from "@/lib/format";
 /**
  * Shared building blocks of the app analytics page: query-state cards,
  * freshness strip, metric cards, caller types and the event-volume table
@@ -37,7 +39,6 @@ import {
 	formatAuditAction,
 	formatBucketLabel,
 	formatCurrentWindow,
-	formatDuration,
 	formatTimestamp,
 	getCallerTypeDisplay,
 } from "./format";
@@ -203,12 +204,12 @@ export function EventVolumeTable({
 										</div>
 									</TableCell>
 									<TableCell className="text-right text-kumo-success tabular-nums">
-										{bucket.successEvents.toLocaleString()}
+										{formatCount(bucket.successEvents)}
 									</TableCell>
 									<TableCell className="text-right tabular-nums">
 										{bucket.failedEvents > 0 ? (
 											<Text as="span" role="body" tone="error">
-												{bucket.failedEvents.toLocaleString()}
+												{formatCount(bucket.failedEvents)}
 											</Text>
 										) : (
 											<Text as="span" role="body" tone="secondary">
@@ -217,7 +218,7 @@ export function EventVolumeTable({
 										)}
 									</TableCell>
 									<TableCell className="text-right tabular-nums">
-										{total.toLocaleString()}
+										{formatCount(total)}
 									</TableCell>
 								</TableRow>
 							);
@@ -271,19 +272,19 @@ export function ActivityFreshnessStrip({
 					>
 						<MetricItem
 							label="Events"
-							value={current.totalEvents.toLocaleString()}
+							value={formatCount(current.totalEvents)}
 						/>
 						<MetricItem
 							label="Code execs"
-							value={current.codeExecutions.toLocaleString()}
+							value={formatCount(current.codeExecutions)}
 						/>
 						<MetricItem
 							label="Tool calls"
-							value={current.toolExecutions.toLocaleString()}
+							value={formatCount(current.toolExecutions)}
 						/>
 						<MetricItem
 							label="Errors"
-							value={current.toolErrors.toLocaleString()}
+							value={formatCount(current.toolErrors)}
 						/>
 					</MetricGrid>
 				</div>
@@ -314,13 +315,13 @@ export function ActivityFreshnessStrip({
 							</span>
 						)}
 						{latest.durationMs != null && (
-							<span>{formatDuration(latest.durationMs)}</span>
+							<span>{formatDurationMs(latest.durationMs)}</span>
 						)}
 						{latest.toolCount != null && (
-							<span>{latest.toolCount.toLocaleString()} tools</span>
+							<span>{formatCount(latest.toolCount)} tools</span>
 						)}
 						{latest.namespaceCount != null && (
-							<span>{latest.namespaceCount.toLocaleString()} namespaces</span>
+							<span>{formatCount(latest.namespaceCount)} namespaces</span>
 						)}
 					</div>
 				)}
@@ -342,7 +343,7 @@ export function PeriodChange({ change }: { change?: number }) {
 			) : (
 				<ArrowDown size={12} aria-hidden />
 			)}
-			{Math.abs(Math.round(change))}% vs prior
+			{formatPercentPoints(Math.abs(Math.round(change)))} vs prior
 		</Badge>
 	);
 }

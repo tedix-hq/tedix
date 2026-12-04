@@ -40,7 +40,12 @@ import { Collection, Page } from "@/components/kumo/page";
 import { SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
+import {
+	sentenceCase,
+	formatNumber,
+	formatUsdMicros,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import {
 	workBudgetEnvelopesQueryOptions,
@@ -74,11 +79,8 @@ const usdToMicros = z
 
 const microsToUsd = (micros: number) => String(micros / 1_000_000);
 
-const usd = (micros: number) =>
-	`$${(micros / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-
 const creditAmount = (micros: number) =>
-	(micros / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 });
+	formatNumber(micros / 1_000_000, { maximumFractionDigits: 1 });
 
 const resourcePoolSchema = z.object({
 	resourceKey: z.string().trim().min(1, "Enter a resource key."),
@@ -706,7 +708,7 @@ export function WorkCapacityPage({
 																		? envelope.mode === "alert"
 																			? "Alert only: owners are told at 80% and 100%, and spending continues past the limit · version "
 																			: "Tool runs and model calls stop at the limit; owners are told at 80% and asked to raise it at 100% · version "
-																		: `${usd(committedMicros)} committed · ${usd(availableMicros)} available · version `}
+																		: `${formatUsdMicros(committedMicros)} committed · ${formatUsdMicros(availableMicros)} available · version `}
 																	{envelope.version}
 																</Text>
 															</CollapsibleDefaultContent>

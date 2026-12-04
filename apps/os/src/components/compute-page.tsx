@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/time";
 import {
 	AgentUsagePeriodSchema,
 	type AgentUsage,
@@ -26,7 +27,14 @@ import {
 } from "@/components/kumo/page";
 import { RestrictedNotice } from "@/components/restricted-notice";
 import { useTheme } from "@/hooks/use-theme";
-import { formatCount } from "@/lib/format";
+import {
+	formatCount,
+	formatUsd,
+	formatPercent,
+	formatPercentPoints,
+	formatCompact,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -52,31 +60,6 @@ const plans = [
 	["Cloudflare credits", "cloudflare", "workers-ai"],
 	[creditsName, "tedix-credits"],
 ];
-const usd = new Intl.NumberFormat(undefined, {
-	style: "currency",
-	currency: "USD",
-	maximumFractionDigits: 6,
-});
-const dateTime = new Intl.DateTimeFormat(undefined, {
-	dateStyle: "medium",
-	timeStyle: "short",
-});
-const dateLabel = new Intl.DateTimeFormat(undefined, {
-	month: "short",
-	day: "numeric",
-	timeZone: "UTC",
-});
-const hourLabel = new Intl.DateTimeFormat(undefined, {
-	hour: "numeric",
-	timeZone: "UTC",
-});
-const money = (cost: number | null) => (cost === null ? "—" : usd.format(cost));
-const percent = (share: number) =>
-	new Intl.NumberFormat(undefined, {
-		style: "percent",
-		maximumFractionDigits: 1,
-	}).format(share);
-
 function totals(groups: AgentUsage["groups"]) {
 	let runs = 0;
 	let priced = 0;
@@ -135,6 +118,7 @@ export function ComputePage({
 }: {
 	defaultPeriod?: AgentUsagePeriod;
 }) {
+	useOsFormattingPreferences();
 	const [mode, setMode] = useState<Mode>("Cost");
 	const [period, setPeriod] = useState(defaultPeriod);
 	const context = useOsOperationalContext();
@@ -311,11 +295,15 @@ function UsageMetrics({
 	const max = Math.max(0, ...bars.map((bar) => bar.sum));
 	const total = bars.reduce((sum, bar) => sum + bar.sum, 0);
 	const describeValue = (value: number) =>
-		showCost ? usd.format(value) : formatCount(value);
+		showCost ? formatUsd(value) : formatCount(value);
 	const label = (bucket: string) =>
 		hourly
-			? hourLabel.format(new Date(bucket + ":00:00Z"))
-			: dateLabel.format(new Date(bucket + "T00:00:00Z"));
+			? formatDateTime(bucket + ":00:00Z", { hour: "numeric", timeZone: "UTC" })
+			: formatDateTime(bucket + "T00:00:00Z", {
+					month: "short",
+					day: "numeric",
+					timeZone: "UTC",
+				});
 	const unpriced = summary.runs - summary.priced;
 	return (
 		<>
@@ -325,11 +313,7 @@ function UsageMetrics({
 			>
 				<div className="flex flex-wrap items-baseline gap-x-3">
 					<p className="text-4xl font-semibold tabular-nums">
-						{showCost
-							? money(totalCost)
-							: summary.tokens === null
-								? "—"
-								: formatCount(summary.tokens)}
+						{showCost ? formatUsd(totalCost) : formatCompact(summary.tokens)}
 					</p>
 					<span className="text-sm text-kumo-subtle">
 						{showCost ? "estimate" : "measured tokens"}
@@ -341,20 +325,20 @@ function UsageMetrics({
 							disabled={unpriced === 0}
 							onClick={() => setDetail("unpriced")}
 						>
-							{percent(unpriced / summary.runs)} of runs unpriced
+							{formatPercent(unpriced / summary.runs)} of runs unpriced
 						</Button>
 					)}
 				</div>
 				{showCost && (
 					<p className="text-sm text-kumo-subtle">
-						Agent runs {money(summary.cost)}
+						Agent runs {formatUsd(summary.cost)}
 						{creditCount > 0 && (
 							<>
 								{" "}
 								· {creditsName} {formatCount(creditCount)}{" "}
 								{creditCost === null
 									? "(USD estimate unavailable)"
-									: `(${money(creditCost)} estimated)`}
+									: `(${formatUsd(creditCost)} estimated)`}
 							</>
 						)}
 					</p>
@@ -443,7 +427,7 @@ function UsageMetrics({
 									/>
 									{name}{" "}
 									<span className="text-kumo-subtle">
-										{percent((shares.get(name) ?? 0) / total)}
+										{formatPercent((shares.get(name) ?? 0) / total)}
 									</span>
 								</li>
 							))}
@@ -502,11 +486,15 @@ function UsageMetrics({
 										{row.tokens === null ? "—" : formatCount(row.tokens)}
 									</td>
 									<td className="px-2 text-right">
-										{row.cachedShare === null ? "—" : percent(row.cachedShare)}
+										{row.cachedShare === null
+											? "—"
+											: formatPercent(row.cachedShare)}
 									</td>
-									<td className="px-2 text-right">{money(row.cost)}</td>
+									<td className="px-2 text-right">{formatUsd(row.cost)}</td>
 									<td className="px-2 text-right">
-										{money(row.cost === null ? null : row.cost / row.priced)}
+										{formatUsd(
+											row.cost === null ? null : row.cost / row.priced,
+										)}
 									</td>
 								</tr>
 							))}
@@ -525,7 +513,7 @@ function UsageMetrics({
 							>
 								<WorkLink id={row.workItemId} />
 								<span>
-									{money(row.actualUsd)} used · {money(row.expectedUsd)}{" "}
+									{formatUsd(row.actualUsd)} used · {formatUsd(row.expectedUsd)}{" "}
 									estimated
 								</span>
 							</li>
@@ -546,8 +534,8 @@ function UsageMetrics({
 						</DialogTitle>
 						<DialogDescription>
 							{model
-								? `${formatCount(model.runs)} runs · ${model.runs - model.priced} unpriced`
-								: `Showing ${usage.unpriced.length} of ${formatCount(unpriced)} unpriced runs.`}
+								? `${formatCount(model.runs)} runs · ${formatCount(model.runs - model.priced)} unpriced`
+								: `Showing ${formatCount(usage.unpriced.length)} of ${formatCount(unpriced)} unpriced runs.`}
 						</DialogDescription>
 					</DialogHeader>
 					<div className="min-h-0 overflow-y-auto">
@@ -562,7 +550,7 @@ function UsageMetrics({
 											{row.model ?? "Unknown model"}
 										</span>
 										<span className="text-kumo-subtle">
-											{dateTime.format(new Date(row.startedAt))} ·{" "}
+											{formatDateTime(new Date(row.startedAt))} ·{" "}
 											<WorkLink id={row.workItemId} />
 										</span>
 									</li>
@@ -599,7 +587,7 @@ function ModelBreakdown({ rows }: { rows: AgentUsage["groups"] }) {
 						<li key={provider} className="grid gap-1 py-3">
 							<strong>{provider}</strong>
 							<span>
-								{formatCount(model.runs)} runs · {money(model.cost)}
+								{formatCount(model.runs)} runs · {formatUsd(model.cost)}
 							</span>
 							{model.tokens !== null && (
 								<span>
@@ -613,7 +601,7 @@ function ModelBreakdown({ rows }: { rows: AgentUsage["groups"] }) {
 									<span key={String(basis)} className="text-kumo-subtle">
 										{basis ? (basisLabels[basis] ?? basis) : "Unpriced"} ·{" "}
 										{formatCount(totals(group).runs)} runs{" "}
-										{basis && `· ${money(totals(group).cost)}`}
+										{basis && `· ${formatUsd(totals(group).cost)}`}
 									</span>
 								),
 							)}
@@ -662,11 +650,11 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 														{window.name} ·{" "}
 														{usedPercent === undefined
 															? "Usage unavailable"
-															: `${percent(usedPercent / 100)} used`}
+															: `${formatPercentPoints(usedPercent)} used`}
 													</span>
 													<span className="text-kumo-subtle">
 														{resetAt
-															? `${resetAt >= Date.parse(usage.to) ? "Resets" : "Reset"} ${dateTime.format(resetAt)}`
+															? `${resetAt >= Date.parse(usage.to) ? "Resets" : "Reset"} ${formatDateTime(resetAt)}`
 															: "Reset time unavailable"}
 													</span>
 												</div>
@@ -674,7 +662,7 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 													<div
 														className="relative my-1 h-2 rounded-full bg-kumo-recessed"
 														role="img"
-														aria-label={`${percent(usedPercent / 100)} used${pace === null ? "" : `, even pace ${percent(pace)}`}`}
+														aria-label={`${formatPercentPoints(usedPercent)} used${pace === null ? "" : `, even pace ${formatPercent(pace)}`}`}
 													>
 														<div
 															className="h-full rounded-full bg-kumo-brand"
@@ -682,7 +670,7 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 														/>
 														{pace !== null && (
 															<span
-																title={`Even pace ${percent(pace)}`}
+																title={`Even pace ${formatPercent(pace)}`}
 																className="absolute -inset-y-1 border-l-2 border-dotted border-current text-kumo-strong"
 																style={{ left: `${pace * 100}%` }}
 															/>
@@ -698,7 +686,7 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 										</span>
 									)}
 									<span className="text-xs text-kumo-subtle">
-										Read {dateTime.format(reading.observedAt)}
+										Read {formatDateTime(reading.observedAt)}
 									</span>
 								</>
 							) : (

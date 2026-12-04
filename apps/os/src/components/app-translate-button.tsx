@@ -1,14 +1,12 @@
+import { formatLanguageName } from "@/lib/format";
+import { formatPercent } from "@/lib/format";
 import { Translate } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import type { AppRuntimeTranslation } from "@/lib/app-runtime-translation";
 
 /** A language's own name for itself ("Deutsch", "English"), or its code. */
 export function languageName(code: string): string {
-	try {
-		return new Intl.DisplayNames([code], { type: "language" }).of(code) ?? code;
-	} catch {
-		return code;
-	}
+	return formatLanguageName(code, code);
 }
 
 /**
@@ -29,9 +27,7 @@ export function AppTranslateButton({
 	const on = status.state !== "original" && status.state !== "unavailable";
 	const label = languageName(on ? source : target);
 	const progress =
-		status.state === "downloading"
-			? ` ${Math.round(status.progress * 100)} %`
-			: "";
+		status.state === "downloading" ? ` ${formatPercent(status.progress)}` : "";
 	return (
 		<Button
 			variant="ghost"
