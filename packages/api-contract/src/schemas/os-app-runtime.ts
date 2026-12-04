@@ -438,6 +438,12 @@ export const AppRuntimeWorkReadSchema = z.union([
 	z.strictObject({
 		view: z.literal("attemptOutcomes"),
 	}),
+	/** Recent pushes observed on the project's repository, with Ship results. */
+	z.strictObject({
+		view: z.literal("ship"),
+		projectId: z.uuid(),
+		limit: z.number().int().min(1).max(50).default(20),
+	}),
 ]);
 
 /** Hex SHA-256 of an app revision's stored files; equal files share it. */

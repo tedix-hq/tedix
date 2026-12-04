@@ -657,10 +657,35 @@ export async function settleRecoveredRepositoryShipObservations(
 		shipRepository?: string;
 		green?: boolean;
 		recoveredSteps?: string[];
+		/** The push record of `sha`; it keeps the latest Ship result per surface. */
+		pushObservationId?: string;
 		now: string;
 	},
 ) {
 	const workItems = coreTable(db, d1WorkItems);
+	if (p.pushObservationId && p.green !== undefined)
+		await db
+			.update(workItems)
+			.set({
+				metadata: jsonWrite(
+					db,
+					workItems.metadata,
+					["shipResults", p.surface],
+					{
+						green: p.green,
+						occurredAt: p.occurredAt ?? p.now,
+						evidenceUrl: p.evidenceUrl ?? null,
+					},
+				),
+			})
+			.where(
+				and(
+					eq(workItems.orgId, p.orgId),
+					eq(workItems.projectId, p.projectId),
+					eq(workItems.id, p.pushObservationId),
+					sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'push'`,
+				),
+			);
 	if (
 		p.evidenceUrl &&
 		p.shipRepository &&
@@ -800,6 +825,32 @@ export interface RepositoryPushRecord {
 	beforeSha: string | null;
 	commitShas: string[];
 	evidenceUrl: string | null;
+	/** Latest Ship result per surface for this head, when Ship reported one. */
+	shipResults: Record<string, ShipResult>;
+}
+
+export interface ShipResult {
+	green: boolean;
+	occurredAt: string;
+	evidenceUrl: string | null;
+}
+
+function shipResultsOf(value: unknown): Record<string, ShipResult> {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+	const results: Record<string, ShipResult> = {};
+	for (const [surface, result] of Object.entries(value)) {
+		const { green, occurredAt, evidenceUrl } = (result ?? {}) as Record<
+			string,
+			unknown
+		>;
+		if (typeof green === "boolean" && typeof occurredAt === "string")
+			results[surface] = {
+				green,
+				occurredAt,
+				evidenceUrl: typeof evidenceUrl === "string" ? evidenceUrl : null,
+			};
+	}
+	return results;
 }
 
 /**
@@ -917,6 +968,7 @@ async function canonicalPushRecords(
 					: [],
 				evidenceUrl:
 					typeof event.evidenceUrl === "string" ? event.evidenceUrl : null,
+				shipResults: shipResultsOf(row.metadata?.shipResults),
 			},
 		];
 	});

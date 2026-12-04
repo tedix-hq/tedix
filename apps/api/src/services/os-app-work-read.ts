@@ -4,11 +4,14 @@ import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import type { WorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { listRepositoryPushObservations } from "@tedix/db/queries/repository-observer";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { readWorkspaceWorkProgress } from "./os-app-work-progress";
+
+const SHIP_LOOKBACK_MS = 7 * 86_400_000;
 
 function workReadForbidden() {
 	return createError(
@@ -98,7 +101,33 @@ async function readWorkData(
 	const projectSummary = { id: project.id, name: project.name };
 	let result;
 	let receipt;
-	if ("view" in args) {
+	if ("view" in args && args.view === "ship") {
+		const readAt = new Date().toISOString();
+		const pushes = await listRepositoryPushObservations(context.db, {
+			orgId: resource.organizationId,
+			projectId: project.id,
+			since: new Date(Date.now() - SHIP_LOOKBACK_MS).toISOString(),
+			limit: args.limit,
+		});
+		result = {
+			project: projectSummary,
+			readAt,
+			pushes: pushes.map(
+				({ id, createdAt, sha, evidenceUrl, shipResults }) => ({
+					workItemId: id,
+					pushedAt: createdAt,
+					sha,
+					evidenceUrl,
+					shipResults,
+				}),
+			),
+		};
+		receipt = {
+			toolId: "list_repository_ship_results",
+			epicId: undefined,
+			output: { pushes: pushes.length },
+		};
+	} else if ("view" in args) {
 		const progress = await readWorkspaceWorkProgress(
 			context,
 			project.id,

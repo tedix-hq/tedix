@@ -3255,6 +3255,83 @@ describe("workspace app live Work board reads", () => {
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
+
+	it("reads Ship results stamped on the deployed push, only within the granted project", async () => {
+		const f = await boardFixture();
+		const head = "a".repeat(40);
+		const pushId = crypto.randomUUID();
+		const pushedAt = new Date(Date.now() - 60_000).toISOString();
+		await f.db.insert(workItems).values({
+			id: pushId,
+			orgId: "org-1",
+			projectId,
+			title: `Commit watch ${head.slice(0, 9)}`,
+			disposition: "cancelled",
+			workKind: "operations",
+			admissionSpecRevision: "test",
+			metadata: {
+				repositoryObserver: 1,
+				event: {
+					kind: "push",
+					sha: head,
+					evidenceUrl: "https://example.com/push",
+				},
+			},
+			createdAt: pushedAt,
+			updatedAt: pushedAt,
+		} as never);
+		const { settleRecoveredRepositoryShipObservations } =
+			await import("@tedix/db/queries/repository-observer");
+		const ship = {
+			orgId: "org-1",
+			projectId,
+			repository: "example/repo",
+			branch: "main",
+			sha: head,
+			pushObservationId: pushId,
+			evidenceUrl: "https://example.com/ship",
+			now: pushedAt,
+		};
+		await settleRecoveredRepositoryShipObservations(f.db, {
+			...ship,
+			surface: "os",
+			green: false,
+			occurredAt: "2026-12-04T10:00:00.000Z",
+		});
+		await settleRecoveredRepositoryShipObservations(f.db, {
+			...ship,
+			surface: "all",
+			green: true,
+			occurredAt: "2026-12-04T10:05:00.000Z",
+		});
+
+		const { session } = await f.reader.open(scope);
+		const args = { view: "ship", projectId };
+		expect(
+			await f.internal.capability(request(session, "board", args)),
+		).toMatchObject({
+			project: { id: projectId },
+			pushes: [
+				{
+					workItemId: pushId,
+					sha: head,
+					shipResults: {
+						os: { green: false, occurredAt: "2026-12-04T10:00:00.000Z" },
+						all: {
+							green: true,
+							occurredAt: "2026-12-04T10:05:00.000Z",
+							evidenceUrl: "https://example.com/ship",
+						},
+					},
+				},
+			],
+		});
+		await expect(
+			f.internal.capability(
+				request(session, "board", { ...args, projectId: otherProjectId }),
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
 });
 
 describe("workspace chat app draft publication", () => {

@@ -50,6 +50,12 @@ export async function readWorkspaceWorkProgress(
 		stalledAfterHours: 12,
 	});
 	const byId = new Map(map.items.map((row) => [row.id, row]));
+	// The dispatcher marks an item blocked once its automatic retry also failed.
+	const retryFailedIds = new Set(
+		snapshot.items
+			.filter((row) => row.laneState === "blocked")
+			.map((row) => row.id),
+	);
 	const blockedIds = new Set(progress.blockers.map((edge) => edge.blockedId));
 	const counts = {
 		total: progress.totals.reduce((total, row) => total + row.count, 0),
@@ -58,6 +64,7 @@ export async function readWorkspaceWorkProgress(
 		stuck: 0,
 		landedUnverified: 0,
 		waitingOnPerson: 0,
+		retryFailed: 0,
 	};
 	let signalCoverage = 0;
 	const exceptions = [];
@@ -66,13 +73,15 @@ export async function readWorkspaceWorkProgress(
 		if (mapped) signalCoverage++;
 		const signalKinds = mapped?.signals.map((signal) => signal.kind) ?? [];
 		const waitingOnPerson = signalKinds.includes("waiting_on_person");
+		const retryFailed = retryFailedIds.has(item.id);
 		const stuck =
 			blockedIds.has(item.id) || signalKinds.some((kind) => STUCK.has(kind));
 		if (active.has(item.id)) counts.moving++;
 		if (stuck) counts.stuck++;
 		if (item.landedUnverified) counts.landedUnverified++;
 		if (waitingOnPerson) counts.waitingOnPerson++;
-		if (waitingOnPerson || stuck || item.landedUnverified)
+		if (retryFailed) counts.retryFailed++;
+		if (waitingOnPerson || stuck || retryFailed || item.landedUnverified)
 			exceptions.push({
 				id: item.id,
 				title: item.title,
@@ -84,6 +93,12 @@ export async function readWorkspaceWorkProgress(
 					),
 				],
 				landedUnverified: Boolean(item.landedUnverified),
+				retryFailed,
+				interactionId:
+					mapped?.signals.find(
+						(signal) =>
+							signal.kind === "waiting_on_person" && signal.interactionId,
+					)?.interactionId ?? null,
 			});
 	}
 

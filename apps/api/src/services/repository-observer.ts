@@ -399,6 +399,11 @@ async function recordRepositoryEvent(
 					? await deployedBlockerCommits(context, orgId, event)
 					: [],
 			recoveredSteps,
+			pushObservationId: event.sha
+				? await observerId(
+						`${orgId}:${event.projectId}:${event.repository}:${event.sha}:push:all`,
+					)
+				: undefined,
 			now: new Date().toISOString(),
 		});
 	}

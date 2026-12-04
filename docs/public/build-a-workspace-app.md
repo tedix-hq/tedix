@@ -1159,6 +1159,20 @@ working on it, or `null`). `limit` is 1 to 50; `pagination.hasMore` says
 whether another page exists. Rows come only from the bound project. Passing a
 different `projectId` is refused.
 
+Two other views read the same bound project:
+
+- `{ view: "progress", projectId }` returns counts and the open items that
+  need attention. Each listed item says whether it is waiting on a person
+  (with the `interactionId` to answer at `/work/interactions/<id>`), held,
+  blocked, landed but unverified, or stopped after its automatic retry also
+  failed (`retryFailed`).
+- `{ view: "ship", projectId, limit }` returns the newest pushes the
+  project's repository watch recorded in the last 7 days, newest first. Each
+  has `sha`, `pushedAt`, `evidenceUrl` and `shipResults`: the latest Ship
+  result per surface for that commit (`green`, `occurredAt`, `evidenceUrl`).
+  The first push is the branch head; the newest push with a green result is
+  what Ship last reported live.
+
 Each read checks that the person using the app is still an active member of
 the organization and records a read on the app's Runs tab. Read when the app
 opens and when someone clicks Reload; the rows are not pushed to the browser.
