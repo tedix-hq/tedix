@@ -66,6 +66,7 @@ export async function sumCloudflareWorkersAiCredits(
 			and(
 				// The foreign key covers all charges. Drive this account-wide read
 				// through the organization and occurrence-time index.
+				// bound-params: SQL subquery; organization rows add no bound parameters.
 				inArray(charges.organizationId, db.select({ id: orgs.id }).from(orgs)),
 				eq(charges.provider, "workers-ai"),
 				gte(charges.occurredAt, from),
