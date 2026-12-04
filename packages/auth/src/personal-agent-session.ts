@@ -1,15 +1,17 @@
-import { guardedFetch, validateUrl } from "@tedix/ssrf-guard";
 import {
 	base64url,
 	calculateJwkThumbprint,
-	createLocalJWKSet,
 	decodeJwt,
 	decodeProtectedHeader,
 	importJWK,
 	jwtVerify,
-	type JWK,
-	type JSONWebKeySet,
 } from "jose";
+import {
+	createPersonalAgentKeyResolver,
+	publicPersonalAgentKey,
+	type PersonalAgentClientPolicy,
+	type PersonalAgentKeyResolverOptions,
+} from "./personal-agent-identity";
 
 export type PersonalAgentSessionError =
 	| "invalid_session"
@@ -31,167 +33,21 @@ export interface VerifiedPersonalAgentSession {
 	version: string;
 }
 
-export interface PersonalAgentClientPolicy {
-	/** Absent means any public HTTPS client; an empty list admits none. */
-	allowedClientIds?: readonly string[];
-	blockedClientIds?: readonly string[];
-}
-
-interface ClientKeys {
-	keys: JSONWebKeySet;
-	expiresAt: number;
-}
-
-const MAX_DOCUMENT_BYTES = 64 * 1024;
-const MAX_CLIENTS = 200;
-const CACHE_MS = 5 * 60_000;
-const REFRESH_MS = 30_000;
 const MAX_TOKEN_BYTES = 16 * 1024;
-const PRIVATE_MEMBERS = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"];
 
 function requireValue(condition: unknown): asserts condition {
 	if (!condition) throw new PersonalAgentSessionFailure();
-}
-
-function publicHttps(raw: string) {
-	requireValue(raw.length <= 2048 && !validateUrl(raw));
-	const url = new URL(raw);
-	requireValue(!url.username && !url.password && !url.hash);
-	return url;
-}
-
-function publicKey(value: unknown): JWK {
-	requireValue(value && typeof value === "object" && !Array.isArray(value));
-	const key = value as JWK;
-	requireValue(PRIVATE_MEMBERS.every((name) => !(name in key)));
-	requireValue(key.kty === "EC" || key.kty === "RSA");
-	return key;
 }
 
 function identifier(value: unknown): value is string {
 	return typeof value === "string" && value.length > 0 && value.length <= 512;
 }
 
-/** One instance per isolate; bounded caches and in-flight fetches, no Session state. */
 export function createPersonalAgentSessionVerifier(
-	options: {
-		fetchFn?: (url: string, init?: RequestInit) => Promise<Response>;
-		now?: () => number;
-		/**
-		 * The verifying host's own HTTPS origin, which hosts its agents'
-		 * identity documents. The public-URL guard refuses that origin, so
-		 * documents there come from `loadOwnDocument` instead of the network.
-		 */
-		ownOrigin?: string;
-		loadOwnDocument?: (url: string) => Promise<Record<string, unknown> | null>;
-	} = {},
+	options: PersonalAgentKeyResolverOptions = {},
 ) {
 	const now = options.now ?? Date.now;
-	const cache = new Map<string, ClientKeys>();
-	const pending = new Map<string, Promise<ClientKeys>>();
-	// Failed lookups and unknown kids also consume the refresh budget.
-	const attempts = new Map<string, number>();
-	const ownOrigin = options.loadOwnDocument ? options.ownOrigin : undefined;
-
-	function isOwn(raw: string): boolean {
-		if (!ownOrigin || raw.length > 2048 || !URL.canParse(raw)) return false;
-		const url = new URL(raw);
-		return url.protocol === "https:" && url.origin === ownOrigin;
-	}
-
-	/** An agent URL: on this host's own origin, or a guarded public one. */
-	function agentUrl(raw: string) {
-		if (!isOwn(raw)) return publicHttps(raw);
-		const url = new URL(raw);
-		requireValue(!url.username && !url.password && !url.hash);
-		return url;
-	}
-
-	async function document(url: string): Promise<Record<string, unknown>> {
-		if (isOwn(url)) {
-			agentUrl(url);
-			const own = await options.loadOwnDocument!(url);
-			requireValue(own);
-			return own;
-		}
-		publicHttps(url);
-		const response = await guardedFetch(
-			url,
-			{
-				headers: { Accept: "application/json" },
-				signal: AbortSignal.timeout(5000),
-			},
-			{ maxRedirects: 0, fetchFn: options.fetchFn },
-		);
-		requireValue(response.ok && response.body);
-		const reader = response.body.getReader();
-		const chunks: Uint8Array[] = [];
-		let size = 0;
-		try {
-			for (;;) {
-				const { done, value } = await reader.read();
-				if (done) break;
-				size += value.byteLength;
-				requireValue(size <= MAX_DOCUMENT_BYTES);
-				chunks.push(value);
-			}
-		} finally {
-			await reader.cancel();
-		}
-		const bytes = new Uint8Array(size);
-		let offset = 0;
-		for (const chunk of chunks) {
-			bytes.set(chunk, offset);
-			offset += chunk.length;
-		}
-		const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
-		requireValue(value && typeof value === "object" && !Array.isArray(value));
-		return value as Record<string, unknown>;
-	}
-
-	async function clientKeys(clientId: string, force = false) {
-		const existing = cache.get(clientId);
-		if (existing && !force && existing.expiresAt > now()) return existing;
-		const inflight = pending.get(clientId);
-		if (inflight) return inflight;
-		const last = attempts.get(clientId);
-		requireValue(last === undefined || now() - last >= REFRESH_MS);
-		requireValue(pending.size < MAX_CLIENTS);
-		if (attempts.size >= MAX_CLIENTS && !attempts.has(clientId)) {
-			// Fail closed while the oldest cooldown is active; don't let an attacker
-			// churn identities to erase another client's refresh limit.
-			const oldest = attempts.entries().next().value;
-			requireValue(oldest && now() - oldest[1] >= REFRESH_MS);
-			attempts.delete(oldest[0]);
-		}
-		attempts.delete(clientId);
-		attempts.set(clientId, now());
-		const load = (async () => {
-			const metadata = await document(clientId);
-			requireValue(metadata.client_id === clientId);
-			requireValue(typeof metadata.jwks_uri === "string");
-			requireValue(
-				agentUrl(metadata.jwks_uri).host === agentUrl(clientId).host,
-			);
-			const jwks = await document(metadata.jwks_uri);
-			requireValue(
-				Array.isArray(jwks.keys) &&
-					jwks.keys.length > 0 &&
-					jwks.keys.length <= 32,
-			);
-			const keys = { keys: jwks.keys.map(publicKey) };
-			const result = { keys, expiresAt: now() + CACHE_MS };
-			if (cache.size >= MAX_CLIENTS) cache.delete(cache.keys().next().value!);
-			cache.set(clientId, result);
-			return result;
-		})();
-		pending.set(clientId, load);
-		try {
-			return await load;
-		} finally {
-			pending.delete(clientId);
-		}
-	}
+	const resolveKeys = createPersonalAgentKeyResolver(options);
 
 	return async function verify(input: {
 		request: Request;
@@ -216,12 +72,6 @@ export function createPersonalAgentSessionVerifier(
 				typeof header.poppy_dlg === "string" && identifier(unverified.iss),
 			);
 			const clientId = unverified.iss;
-			agentUrl(clientId);
-			requireValue(!input.policy?.blockedClientIds?.includes(clientId));
-			requireValue(
-				!input.policy?.allowedClientIds ||
-					input.policy.allowedClientIds.includes(clientId),
-			);
 			const delegation = header.poppy_dlg;
 			const delegationHeader = decodeProtectedHeader(delegation);
 			requireValue(delegationHeader.typ === "poppy-delegation+jwt");
@@ -229,22 +79,19 @@ export function createPersonalAgentSessionVerifier(
 				["ES256", "PS384"].includes(delegationHeader.alg!) &&
 					identifier(delegationHeader.kid),
 			);
-			let material = await clientKeys(clientId);
-			if (!material.keys.keys.some((key) => key.kid === delegationHeader.kid)) {
-				material = await clientKeys(clientId, true);
-			}
-			const currentDate = new Date(now());
-			const { payload: grant } = await jwtVerify(
-				delegation,
-				createLocalJWKSet(material.keys),
-				{
-					algorithms: ["ES256", "PS384"],
-					issuer: clientId,
-					typ: "poppy-delegation+jwt",
-					requiredClaims: ["iss", "iat", "exp", "jti", "cnf"],
-					currentDate,
-				},
+			const keys = await resolveKeys(
+				clientId,
+				delegationHeader.kid,
+				input.policy,
 			);
+			const currentDate = new Date(now());
+			const { payload: grant } = await jwtVerify(delegation, keys, {
+				algorithms: ["ES256", "PS384"],
+				issuer: clientId,
+				typ: "poppy-delegation+jwt",
+				requiredClaims: ["iss", "iat", "exp", "jti", "cnf"],
+				currentDate,
+			});
 			requireValue(Number.isInteger(grant.iat) && Number.isInteger(grant.exp));
 			requireValue(
 				grant.iat! <= now() / 1000 &&
@@ -253,7 +100,7 @@ export function createPersonalAgentSessionVerifier(
 			);
 			requireValue(identifier(grant.jti));
 			const confirmation = grant.cnf as { jwk?: unknown } | undefined;
-			const delegated = publicKey(confirmation?.jwk);
+			const delegated = publicPersonalAgentKey(confirmation?.jwk);
 			requireValue(delegated.kty === "EC" && delegated.crv === "P-256");
 			requireValue(header.kid === (await calculateJwkThumbprint(delegated)));
 			const { payload } = await jwtVerify(
