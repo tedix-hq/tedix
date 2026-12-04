@@ -112,17 +112,20 @@ try {
 		});
 
 		// Apps and Skills are keyboard reachable via Tab + Enter and Back returns.
+		// The URL can change before the account navigation renders its new selection.
+		const currentView = subnav.locator('[aria-current="page"]');
+		const organizationSelected = currentView.and(
+			subnav.getByRole("link", { name: "Organization", exact: true }),
+		);
+		const personalSelected = currentView.and(
+			subnav.getByRole("link", { name: "Only you", exact: true }),
+		);
 		await tabToHref(page, "/apps");
 		await page.keyboard.press("Enter");
 		await page.waitForURL((url) => url.pathname === "/apps");
 		await page.goBack();
 		await page.waitForURL((url) => url.pathname === "/admin/connections");
-		await subnav.waitFor();
-		assert.equal(
-			(await subnav.locator('[aria-current="page"]').innerText()).trim(),
-			"Organization",
-			`/admin/connections ${width}: owner indication after Back from Apps`,
-		);
+		await organizationSelected.waitFor();
 
 		await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
 		await tabToHref(page, "/skills");
@@ -130,27 +133,16 @@ try {
 		await page.waitForURL((url) => url.pathname === "/skills");
 		await page.goBack();
 		await page.waitForURL((url) => url.pathname === "/admin/connections");
-		await subnav.waitFor();
-		assert.equal(
-			(await subnav.locator('[aria-current="page"]').innerText()).trim(),
-			"Organization",
-			`/admin/connections ${width}: owner indication after Back from Skills`,
-		);
+		await organizationSelected.waitFor();
 
 		// Personal route keeps capability nav, owner indication, no overflow, and Back.
 		await subnav.locator('a[href="/account/connections"]').click();
 		await page.waitForURL((url) => url.pathname === "/account/connections");
-		await rail.waitFor();
-		await subnav.waitFor();
+		await personalSelected.waitFor();
 		assert.deepEqual(
 			(await rail.locator("a").allInnerTexts()).map((text) => text.trim()),
 			["Apps", "Accounts", "Skills"],
 			`/account/connections ${width}: capability nav links`,
-		);
-		assert.equal(
-			(await subnav.locator('[aria-current="page"]').innerText()).trim(),
-			"Only you",
-			`/account/connections ${width}: account owner indication`,
 		);
 		assert.equal(
 			await page.evaluate(
@@ -165,12 +157,7 @@ try {
 
 		await page.goBack();
 		await page.waitForURL((url) => url.pathname === "/admin/connections");
-		await subnav.waitFor();
-		assert.equal(
-			(await subnav.locator('[aria-current="page"]').innerText()).trim(),
-			"Organization",
-			`/admin/connections ${width}: owner indication after Back from personal`,
-		);
+		await organizationSelected.waitFor();
 		checks += 2;
 		await page.close();
 	}

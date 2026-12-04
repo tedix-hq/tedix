@@ -138,12 +138,13 @@ try {
 			const disconnect = page.getByRole("menuitem", { name: "Disconnect" });
 			await disconnect.waitFor();
 			await page.keyboard.press("Escape");
+			await disconnect.waitFor({ state: "hidden" });
 			await page.waitForFunction(
 				(name) => document.activeElement?.getAttribute("aria-label") === name,
 				await actions.getAttribute("aria-label"),
 			);
 			await actions.press("Enter");
-			await disconnect.press("Enter");
+			await disconnect.click();
 			const confirmation = page.getByRole("alertdialog", {
 				name: new RegExp(`^Disconnect ${target}`),
 			});
