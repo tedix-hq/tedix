@@ -263,16 +263,13 @@ for (const [before, after, error] of [
 
 test.each([
 	[
-		"args[0] === '--version'",
-		"if (args[0] === '--version') { setInterval(() => {}, 1000); return; } if (false)",
+		"console.log('devin 3000.11.92 (7f4e64980e22)'); process.exit(0);",
+		"Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000); process.exit(0);",
 	],
+	["const metadata = m => {", "const metadata = m => { return;"],
 	[
-		"const metadata = m => {",
-		"const metadata = () => { setInterval(() => {}, 1000); }; const unusedMetadata = m => {",
-	],
-	[
-		"args[0] === 'list'",
-		"if (args[0] === 'list') { setInterval(() => {}, 1000); return; } if (false)",
+		"console.log(JSON.stringify(fs.existsSync('persisted') ? [{id:'quiet-river'}] : [])); process.exit(0);",
+		"Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000); process.exit(0);",
 	],
 ])(
 	"reports AgentUnavailable when Devin setup times out at %s",
