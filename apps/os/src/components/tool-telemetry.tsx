@@ -64,7 +64,7 @@ export const EVENT_ROWS_LIMIT = 40;
 
 /** 0.9333 → "93%". Null renders as an em dash by the caller. */
 export function ratePercent(rate: number): string {
-	return formatPercent(rate);
+	return formatPercent(rate, 0);
 }
 
 /**

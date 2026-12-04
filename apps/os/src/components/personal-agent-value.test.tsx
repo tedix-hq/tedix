@@ -68,7 +68,7 @@ describe("personal-agent summary", () => {
 		];
 		const html = renderToStaticMarkup(<PersonalAgentValue />);
 		expect(html).toContain("Cedar Scout");
-		expect(html).toContain("2 / 4 (50%)");
+		expect(html).toContain("2 / 4 (50\u00a0%)");
 		expect(html).toContain("31. Dez. 2029, 16:00");
 		expect(html).toContain("7. Jan. 2030, 16:00");
 		expect(html).not.toContain("2030-01-01T00:00:00.000Z");
