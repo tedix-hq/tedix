@@ -7301,6 +7301,20 @@
 														}
 													]
 												},
+												"subscriptionUse": {
+													"type": "object",
+													"properties": {
+														"interactivePercent": {
+															"type": "number",
+															"minimum": 0
+														},
+														"runnerPercent": {
+															"type": "number",
+															"minimum": 0
+														}
+													},
+													"required": ["interactivePercent", "runnerPercent"]
+												},
 												"pace": {
 													"anyOf": [
 														{

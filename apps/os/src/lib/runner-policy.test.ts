@@ -180,6 +180,8 @@ describe("runner-policy helpers", () => {
 						resetsAt: "2026-12-05T00:00:00.000Z",
 						backoffUntil: null,
 						backoffKind: null,
+						pace: null,
+						subscriptionUse: { interactivePercent: 12, runnerPercent: 28 },
 						models: [{ id: "gpt-6.1-terra", label: "GPT-6.1 Terra" }],
 					},
 					{
@@ -210,6 +212,8 @@ describe("runner-policy helpers", () => {
 			allowanceLeftPercent: 64,
 			resetsAt: "2026-12-05T00:00:00.000Z",
 			backoffUntil: null,
+			pace: null,
+			subscriptionUse: { interactivePercent: 12, runnerPercent: 28 },
 			hasLiveModels: true,
 		});
 		expect(devin).toMatchObject({

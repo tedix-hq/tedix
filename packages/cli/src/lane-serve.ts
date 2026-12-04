@@ -152,6 +152,7 @@ import {
 	nearLimitFor,
 	withPreviousUsage,
 	weeklyPace,
+	freshWeeklySubscriptionUse,
 	startupCreditKey,
 	explorationBucket,
 	openCodeProviderFailureNote,
@@ -7831,6 +7832,11 @@ export class LaneDispatcher {
 
 	private recordProviderAllowances() {
 		const now = Date.now();
+		const reportSubscriptionUse = (use: BudgetSnapshot["subscriptionUse"]) =>
+			use && {
+				interactivePercent: use.interactivePercent,
+				runnerPercent: use.runnerPercent,
+			};
 		const reportPace = (pace: ReturnType<typeof weeklyPace>) =>
 			pace
 				? {
@@ -7838,10 +7844,7 @@ export class LaneDispatcher {
 						usedPercent: Math.min(100, Math.max(0, pace.usedPercent)),
 						allowedPercent: pace.allowedPercent,
 						reservePercent: pace.reservePercent,
-						subscriptionUse: pace.subscriptionUse && {
-							interactivePercent: pace.subscriptionUse.interactivePercent,
-							runnerPercent: pace.subscriptionUse.runnerPercent,
-						},
+						subscriptionUse: reportSubscriptionUse(pace.subscriptionUse),
 						burnPercentPerHour: pace.burnPercentPerHour,
 						floorAt:
 							pace.forecastAhead && pace.hoursToFloor !== undefined
@@ -7865,27 +7868,25 @@ export class LaneDispatcher {
 				hosted.some((provider) => provider.id === id)
 			)
 				return [];
-			const pace = weeklyPace(
-				this.policy,
-				executor,
-				this.budgets[executor],
-				now,
+			const budget = this.budgets[executor];
+			const pace = weeklyPace(this.policy, executor, budget, now);
+			const subscriptionUse = reportSubscriptionUse(
+				freshWeeklySubscriptionUse(budget, now),
 			);
-			return pace
-				? [
-						{
-							id,
-							name: executorName(executor, this.policy),
-							connected: true,
-							allowanceLeftPercent: Math.min(
-								100,
-								Math.max(0, 100 - pace.usedPercent),
-							),
-							resetsAt: new Date(pace.resetAt).toISOString(),
-							pace: reportPace(pace),
-						},
-					]
-				: [];
+			if (!pace && !subscriptionUse) return [];
+			return [
+				{
+					id,
+					name: executorName(executor, this.policy),
+					connected: true,
+					allowanceLeftPercent: pace
+						? Math.min(100, Math.max(0, 100 - pace.usedPercent))
+						: null,
+					resetsAt: pace ? new Date(pace.resetAt).toISOString() : null,
+					subscriptionUse,
+					pace: reportPace(pace),
+				},
+			];
 		});
 		recordDispatcherProviders(this.directory, [
 			...hosted.map((provider) => {
@@ -7933,6 +7934,9 @@ export class LaneDispatcher {
 					backoffKind: backoffActive
 						? (backoff.backoffKind ?? ("budget" as const))
 						: null,
+					subscriptionUse: reportSubscriptionUse(
+						freshWeeklySubscriptionUse(quota, now),
+					),
 					pace: reportPace(pace),
 					...(provider.models ? { models: provider.models } : {}),
 				};

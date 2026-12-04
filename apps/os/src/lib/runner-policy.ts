@@ -231,6 +231,7 @@ export interface ProviderSummary {
 	resetsAt: string | null;
 	backoffUntil: string | null;
 	backoffKind: "budget" | "auth" | "preparation" | null;
+	subscriptionUse?: ReportedProviderStatus["subscriptionUse"];
 	pace: ReportedProviderStatus["pace"] | null;
 	liveModels: ReportedProviderModel[];
 	hasLiveModels: boolean;
@@ -414,6 +415,7 @@ export function resolveProviderSummaries(
 			resetsAt: live?.resetsAt ?? null,
 			backoffUntil: live?.backoffUntil ?? null,
 			backoffKind: live?.backoffKind ?? null,
+			subscriptionUse: live?.subscriptionUse ?? live?.pace?.subscriptionUse,
 			pace: live?.pace ?? null,
 			liveModels: [...modelMap.values()],
 			hasLiveModels: (live?.models?.length ?? 0) > 0,

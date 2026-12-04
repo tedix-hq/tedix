@@ -160,6 +160,11 @@ export const ReportedProviderModelSchema = z.object({
 });
 export type ReportedProviderModel = z.infer<typeof ReportedProviderModelSchema>;
 
+const ReportedSubscriptionUseSchema = z.object({
+	interactivePercent: z.number().nonnegative(),
+	runnerPercent: z.number().nonnegative(),
+});
+
 export const ReportedProviderStatusSchema = z.object({
 	id: z.string().trim().min(1).max(80),
 	name: z.string().trim().min(1).max(100),
@@ -169,6 +174,8 @@ export const ReportedProviderStatusSchema = z.object({
 	resetsAt: z.iso.datetime().nullable().optional(),
 	backoffUntil: z.iso.datetime().nullable().optional(),
 	backoffKind: z.enum(["budget", "auth", "preparation"]).nullable().optional(),
+	/** Estimated share of subscription allowance used over the past seven days. */
+	subscriptionUse: ReportedSubscriptionUseSchema.optional(),
 	/** Weekly pace: whether use runs ahead of what the reserve allows by now. */
 	pace: z
 		.object({
@@ -176,12 +183,7 @@ export const ReportedProviderStatusSchema = z.object({
 			usedPercent: z.number().min(0).max(100),
 			allowedPercent: z.number().min(0).max(100),
 			reservePercent: z.number().min(0).max(100),
-			subscriptionUse: z
-				.object({
-					interactivePercent: z.number().nonnegative(),
-					runnerPercent: z.number().nonnegative(),
-				})
-				.optional(),
+			subscriptionUse: ReportedSubscriptionUseSchema.optional(),
 			burnPercentPerHour: z.number().nonnegative().optional(),
 			floorAt: z.iso.datetime().optional(),
 			resetsAt: z.iso.datetime().optional(),

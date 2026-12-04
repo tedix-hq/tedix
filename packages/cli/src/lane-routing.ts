@@ -583,6 +583,18 @@ function weeklyWindows(budget: BudgetSnapshot, now: number): ResetWindow[] {
 		);
 }
 
+export function freshWeeklySubscriptionUse(
+	budget: BudgetSnapshot | undefined,
+	now: number,
+) {
+	const estimate = budget?.subscriptionUse;
+	return estimate &&
+		estimate.asOf <= now &&
+		now - estimate.asOf <= subscriptionUseMaxAgeMs
+		? estimate
+		: undefined;
+}
+
 function pacedWindows(
 	policy: PacePolicy,
 	id: string,
@@ -591,13 +603,7 @@ function pacedWindows(
 ) {
 	const configured =
 		policy.paceReservePercent?.[id] ?? defaultPaceReservePercent[id] ?? 0;
-	const estimate = budget?.subscriptionUse;
-	const subscriptionUse =
-		estimate &&
-		estimate.asOf <= now &&
-		now - estimate.asOf <= subscriptionUseMaxAgeMs
-			? estimate
-			: undefined;
+	const subscriptionUse = freshWeeklySubscriptionUse(budget, now);
 	const reserve =
 		configured > 0 && subscriptionUse
 			? Math.min(15, Math.max(10, subscriptionUse.interactivePercent))

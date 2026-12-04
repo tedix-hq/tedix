@@ -1,5 +1,6 @@
 import { readExecutorBudgets } from "./lane-budget";
 import { AgentUnavailable } from "./agent-unavailable";
+import { ReportedProviderStatusSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import {
 	afterAll,
 	afterEach,
@@ -1569,6 +1570,60 @@ describe("dispatcher admission", () => {
 		f.releases[0]!();
 		await f.dispatcher.drain();
 	});
+
+	it.each(["direct", "thread-host"] as const)(
+		"reports fresh %s subscription use with a zero weekly reserve",
+		(kind) => {
+			const f = fixture();
+			writeDispatcherHealthSource(f.dir, f.config);
+			f.dispatcher["policy"] = {
+				...testRoutingPolicy,
+				paceReservePercent: { codex: 0 },
+			};
+			const now = Date.now();
+			const use = { interactivePercent: 12, runnerPercent: 28 };
+			const budget = {
+				source: "native" as const,
+				observedAt: now,
+				windows: [
+					{ name: "Weekly", usedPercent: 40, resetAt: now + 86_400_000 },
+				],
+				subscriptionUse: { ...use, asOf: now },
+			};
+			if (kind === "direct") {
+				f.dispatcher["availability"].codex = { available: true };
+				f.dispatcher["budgets"].codex = budget;
+			} else {
+				f.dispatcher["availability"]["thread-host"] = {
+					available: true,
+					threadHost: {
+						environmentId: "example",
+						capabilities: [],
+						providers: [
+							{
+								id: "codex",
+								available: true,
+								headroom: () => 60,
+								quota: () => budget,
+							},
+						],
+					},
+				};
+			}
+			const reportCodex = () => {
+				f.dispatcher["recordProviderAllowances"]();
+				const source = JSON.parse(
+					readFileSync(join(f.dir, "health-source.json"), "utf8"),
+				);
+				return ReportedProviderStatusSchema.array()
+					.parse(source.providers)
+					.find((provider) => provider.id === "codex");
+			};
+			expect(reportCodex()).toMatchObject({ pace: null, subscriptionUse: use });
+			budget.subscriptionUse.asOf -= 46 * 60_000;
+			expect(reportCodex()?.subscriptionUse).toBeUndefined();
+		},
+	);
 
 	it("retains the configured thread-host model when a check is assigned its previous lane", () => {
 		const f = fixture();

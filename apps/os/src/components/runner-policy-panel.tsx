@@ -665,8 +665,6 @@ function ProvidersSection({
 													reserve)
 													{provider.pace.burnPercentPerHour !== undefined &&
 														` · ${formatNumber(provider.pace.burnPercentPerHour, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} percentage points/hour`}
-													{provider.pace.subscriptionUse &&
-														` · Past 7 days (estimated): ${formatPercentPoints(provider.pace.subscriptionUse.interactivePercent)} interactive, ${formatPercentPoints(provider.pace.subscriptionUse.runnerPercent)} runner`}
 													{provider.pace.floorAt &&
 														` · floor forecast ${relativeTime(provider.pace.floorAt)}`}
 													{provider.pace.resetsAt &&
@@ -687,6 +685,20 @@ function ProvidersSection({
 												</Text>
 											)}
 										</div>
+									)}
+
+									{provider.subscriptionUse && (
+										<Text as="p" role="caption" tone="secondary">
+											Past 7 days (estimated):{" "}
+											{formatPercentPoints(
+												provider.subscriptionUse.interactivePercent,
+											)}{" "}
+											interactive,{" "}
+											{formatPercentPoints(
+												provider.subscriptionUse.runnerPercent,
+											)}{" "}
+											runner
+										</Text>
 									)}
 
 									{provider.kind === "direct" && canEdit && (
