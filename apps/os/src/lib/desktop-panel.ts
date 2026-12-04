@@ -646,7 +646,7 @@ export function toolView(
 		return {
 			...base,
 			ready: false,
-			sub: `Waiting for ${orgName(runner.organization)} to see the ${tool.name} runner online…`,
+			sub: `Waiting for ${state.setup.organizationProfiles.find((org) => org.id === runner.organization)?.name ?? orgName(runner.organization)} to see the ${tool.name} runner online…`,
 		};
 	return { ...base, ready: true, sub: "Running tasks" };
 }

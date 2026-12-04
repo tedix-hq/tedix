@@ -19,7 +19,8 @@ import {
 	ShieldCheck,
 	Terminal,
 } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -45,6 +46,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { myWorkspacesDirectoryQueryOptions } from "@/lib/os-query-options";
 import { SettingsRow, SettingsRows } from "@/components/settings-row";
 import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
@@ -125,7 +127,56 @@ export function usePanelState(): {
 			listeners.delete(setState);
 		};
 	}, [api]);
-	return { api, state };
+	// The desktop app knows each organization only by its sign-in id. Show
+	// the name the person knows it by, from their own organization list.
+	const directory = useQuery({
+		...myWorkspacesDirectoryQueryOptions({ limit: 100, offset: 0 }),
+		enabled: Boolean(api),
+	}).data?.data;
+	const named = useMemo(
+		() => (state ? withOrganizationNames(state, directory ?? []) : state),
+		[state, directory],
+	);
+	return { api, state: named };
+}
+
+/** Replaces sign-in ids with organization names wherever the state lists them. */
+export function withOrganizationNames(
+	state: PanelState,
+	directory: readonly {
+		org: {
+			organizationId: string;
+			slug: string;
+			name: string;
+			descopeTenantId: string | null;
+		};
+	}[],
+): PanelState {
+	const profiles = state.setup.organizationProfiles;
+	if (!profiles) return state;
+	const nameOf = ({ id, name }: { id: string; name: string }) => {
+		const bare = id.replace(/^org_/, "");
+		const match = directory.find(
+			({ org }) =>
+				org.descopeTenantId === id ||
+				org.organizationId === id ||
+				org.slug === bare,
+		);
+		if (match) return match.org.name;
+		// A profile the CLI named itself already carries a readable name.
+		if (name !== id && name !== bare) return name;
+		return id.startsWith("personal_") ? "Personal" : bare;
+	};
+	return {
+		...state,
+		setup: {
+			...state.setup,
+			organizationProfiles: profiles.map((profile) => ({
+				...profile,
+				name: nameOf(profile),
+			})),
+		},
+	};
 }
 
 export async function runPanelCommand(
@@ -417,7 +468,11 @@ function AccountFoot({
 		<SettingsRow
 			description={[
 				app.email !== name && app.email,
-				state.setup.organization && orgName(state.setup.organization),
+				state.setup.organization &&
+					(state.setup.organizationProfiles?.find(
+						(org) => org.id === state.setup.organization,
+					)?.name ??
+						orgName(state.setup.organization)),
 			]
 				.filter(Boolean)
 				.join(" · ")}

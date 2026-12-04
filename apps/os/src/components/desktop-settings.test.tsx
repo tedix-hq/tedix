@@ -1,8 +1,25 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { DesktopSettingsSections } from "./desktop-settings";
+
+/** The person's organization list, as the directory returns it. */
+let directory: {
+	org: {
+		organizationId: string;
+		slug: string;
+		name: string;
+		descopeTenantId: string | null;
+	};
+}[] = [];
+vi.mock("@/lib/os-query-options", () => ({
+	myWorkspacesDirectoryQueryOptions: () => ({
+		queryKey: ["directory"],
+		queryFn: async () => ({ data: directory }),
+	}),
+}));
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -96,7 +113,11 @@ function render(
 	document.body.appendChild(container);
 	const root = createRoot(container);
 	act(() => {
-		root.render(<DesktopSettingsSections section={section} />);
+		root.render(
+			<QueryClientProvider client={new QueryClient()}>
+				<DesktopSettingsSections section={section} />
+			</QueryClientProvider>,
+		);
 	});
 	cleanups.push(() => {
 		act(() => root.unmount());
@@ -125,6 +146,7 @@ async function flush() {
 afterEach(() => {
 	while (cleanups.length) cleanups.pop()?.();
 	delete window.tedixShell;
+	directory = [];
 });
 
 describe("DesktopSettingsSections", () => {
@@ -307,6 +329,37 @@ describe("DesktopSettingsSections", () => {
 		expect(button).toBeDefined();
 		await act(async () => button?.click());
 		expect(shell.setup).toHaveBeenCalledWith("sign-in", undefined);
+	});
+
+	it("names organizations the desktop app knows only by sign-in id", async () => {
+		const state = panelState();
+		state.setup.organization = "1c63de68-1513-44e9-bba9-749a48ba4d09";
+		state.setup.organizationProfiles = [
+			{ id: state.setup.organization, name: state.setup.organization },
+			{ id: "personal_U39z24M4F456", name: "personal_U39z24M4F456" },
+		];
+		directory = [
+			{
+				org: {
+					organizationId: "o-1",
+					slug: "acme",
+					name: "Acme Robotics",
+					descopeTenantId: state.setup.organization,
+				},
+			},
+		];
+		window.tedixShell = fakeShell(state);
+		const tools = render("coding-tools");
+		await flush();
+		const picker = tools.querySelector<HTMLElement>(
+			'[aria-label="Organization for tasks"]',
+		)!;
+		expect(picker.textContent).toContain("Acme Robotics");
+		await act(async () => picker.click());
+		const options = [...document.querySelectorAll('[role="option"]')].map(
+			(option) => option.textContent,
+		);
+		expect(options).toEqual(["Acme Robotics", "Personal"]);
 	});
 
 	it("adds organizations in This Mac and selects which organization's runners to edit", async () => {
