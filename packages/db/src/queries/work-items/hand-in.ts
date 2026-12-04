@@ -2409,7 +2409,10 @@ export async function recordOverdueWorkReviews(
 					)
 				: null;
 		let action = "";
-		if (check?.disposition === "accepted") {
+		if (
+			check?.disposition === "accepted" &&
+			check.metadata?.reviewStep === "check"
+		) {
 			const parked = await getWorkRunBlockWait(db, orgId, check.id, at);
 			const block = check.metadata?.runBlock;
 			const deploy = isRecord(block) && block.kind === "deploy";

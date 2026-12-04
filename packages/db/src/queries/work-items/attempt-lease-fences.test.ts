@@ -1037,6 +1037,32 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
+	it("leaves a linked Fix runnable after the original review deadline", async () => {
+		const { db, settleCheck, original, children } = await handedInCheck();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({ verdict: "fail", findings: ["Still broken"] }),
+		);
+		const parent = await original();
+		const fix = (await children()).find(
+			(child) => child.id === parent.reviewWorkItemId,
+		);
+		expect(fix).toMatchObject({
+			disposition: "accepted",
+			dispatchState: "ready",
+			metadata: { reviewStep: "fix" },
+		});
+
+		const afterDeadline = new Date(Date.parse(parent.reviewDueAt!) + 1000);
+		expect(
+			await recordOverdueWorkReviews(db, "org", afterDeadline.toISOString()),
+		).toBe(1);
+		expect((await children()).find((child) => child.id === fix!.id)).toEqual(
+			fix,
+		);
+		expect(await db.select().from(workInteractions)).toEqual([]);
+	});
+
 	it("converges: posts findings once, re-checks the change, asks for a rethink after three failures", async () => {
 		const { db, checkId, settleCheck, original } = await handedInCheck();
 		let n = 0;
