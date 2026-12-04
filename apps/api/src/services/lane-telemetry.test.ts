@@ -232,6 +232,13 @@ describe("lane list-price estimates", () => {
 				});
 			await publishProviderModelRate(db, {
 				...baseRate,
+				id: "azure-configured",
+				provider: "azure-openai",
+				deploymentScope: "fictional-azure-deployment",
+				inputMicrousdPerMillion: 3_000_000,
+			});
+			await publishProviderModelRate(db, {
+				...baseRate,
 				id: "rate-other-org",
 				modelId: "other-org-only-model",
 				deploymentScope: "org_other",
@@ -249,6 +256,15 @@ describe("lane list-price estimates", () => {
 						nearLimitPercent: 10,
 						signalMaxAgeMs: 300_000,
 						attemptPricing: {
+							"thread-host": {
+								basis: "subscription_share",
+								monthlyPriceUsd: 200,
+								windowMinutes: 10_080,
+							},
+							"thread-host/opencode/azure/fictional-model": {
+								basis: "metered_rate",
+								rateScope: "fictional-azure-deployment",
+							},
 							"codex/openai": {
 								basis: "metered_rate",
 								rateScope: "org-negotiated-scope",
@@ -387,6 +403,44 @@ describe("lane list-price estimates", () => {
 			).toMatchObject({
 				costBasis: "metered_rate",
 				rateVersionIds: ["rate-platform"],
+			});
+			const hostedAzure = {
+				...runnerTelemetry,
+				executor: "thread-host",
+				provider: "opencode",
+				model: "azure/fictional-model",
+				usageSamples: runnerTelemetry.usageSamples.map((sample) => ({
+					...sample,
+					model: "azure/fictional-model",
+				})),
+			};
+			expect(
+				await attemptRunnerMetrics(
+					context,
+					null,
+					{
+						runnerCostBasis: "subscription_share",
+						runnerCostMicros: 300_000,
+						runnerTelemetry: hostedAzure,
+					},
+					"org-priced",
+				),
+			).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["azure-configured"],
+				estimatedCostUsd: 0.000558,
+			});
+			expect(
+				await attemptRunnerMetrics(
+					context,
+					null,
+					{ runnerTelemetry: hostedAzure },
+					"org-platform",
+				),
+			).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["azure-long"],
+				estimatedCostUsd: 0.000458,
 			});
 			// A rate scoped to another organization never prices this one.
 			expect(

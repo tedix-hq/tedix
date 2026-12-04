@@ -343,6 +343,9 @@ async function runLaneProcessWithReporter(
 			workItems: workItemId ? [workItemId] : [],
 			corrections: [],
 			source: "wrapper",
+			...(options.has("--rate-scope")
+				? { rateScope: options.get("--rate-scope")! }
+				: {}),
 		};
 		const label = (deps.label ?? "Local thread")
 			.replace(/\s+/g, " ")

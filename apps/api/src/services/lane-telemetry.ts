@@ -1,6 +1,7 @@
 import { organizationModelEnv } from "./unrouted-model-egress";
 import type { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
+	isMeteredThreadHostProvider,
 	platformRunnerPolicy,
 	resolveAttemptPricing,
 	type AttemptPricing,
@@ -36,6 +37,7 @@ export async function resolveOrganizationAttemptPricing(
 	organizationId: string | null | undefined,
 	executors: readonly (string | null | undefined)[],
 	provider: string | null | undefined,
+	model?: string | null,
 ): Promise<AttemptPricing | undefined> {
 	if (!organizationId || !context.db || isD1CoreStore(context.env))
 		return undefined;
@@ -47,7 +49,7 @@ export async function resolveOrganizationAttemptPricing(
 		);
 		const routing = (current?.policy ?? platformRunnerPolicy).routing;
 		for (const executor of executors) {
-			const match = resolveAttemptPricing(routing, executor, provider);
+			const match = resolveAttemptPricing(routing, executor, provider, model);
 			if (match) return match;
 		}
 	} catch {
@@ -211,6 +213,7 @@ export async function priceLaneTelemetryUsage(
 		params.organizationId,
 		params.executors ?? [],
 		telemetry.provider,
+		telemetry.model,
 	);
 	const effectiveBasis =
 		params.costBasisHint === "subscription_share" ||
@@ -220,7 +223,14 @@ export async function priceLaneTelemetryUsage(
 	const explicitScope =
 		telemetry.rateScope?.trim() ||
 		(orgPricing?.basis === "metered_rate" ? orgPricing.rateScope : undefined);
-	if (effectiveBasis === "subscription_share" && !explicitScope) return unknown;
+	if (
+		effectiveBasis === "subscription_share" &&
+		!explicitScope &&
+		!params.executors?.some((executor) =>
+			isMeteredThreadHostProvider(executor, telemetry.provider),
+		)
+	)
+		return unknown;
 	try {
 		const db = rateAuthorityDb(context);
 		for (const providerCandidate of candidateRateProviders(

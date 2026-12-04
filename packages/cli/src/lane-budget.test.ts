@@ -1,3 +1,4 @@
+import { resolveAttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -192,6 +193,33 @@ it("prices thread host tokens against the account-wide weekly allowance", async 
 		],
 	};
 	const usage = { input: 276_770, output: 1_541 };
+	const dir = mkdtempSync(join(tmpdir(), "lane-subscription-test-"));
+	dirs.push(dir);
+	const project = join(dir, "projects", "test");
+	mkdirSync(project, { recursive: true });
+	writeFileSync(
+		join(project, "claude.jsonl"),
+		JSON.stringify({
+			type: "assistant",
+			timestamp: new Date(finishedAt).toISOString(),
+			message: {
+				id: "message",
+				usage: {
+					input_tokens: 2 * usage.input,
+					output_tokens: 2 * usage.output,
+				},
+			},
+		}),
+	);
+	const terms = resolveAttemptPricing(
+		{ attemptPricing: { "claude-code": pricing } },
+		"thread-host",
+		"claudeAgent",
+		"claude-sonnet-5-5",
+	);
+	expect(terms).toEqual(pricing);
+	if (terms?.basis !== "subscription_share")
+		throw new Error("Missing Claude plan");
 	const estimate = (policy: typeof pricing & { window?: string }) =>
 		estimateSubscriptionShare(
 			policy,
@@ -200,11 +228,17 @@ it("prices thread host tokens against the account-wide weekly allowance", async 
 			finishedAt,
 			300_000,
 			usage,
-			async () => 2 * (usage.input + usage.output),
+			(since, until) =>
+				subscriptionWindowTokens(
+					"messages",
+					{ CLAUDE_CONFIG_DIR: dir },
+					since,
+					until,
+				),
 		);
 
-	expect(await estimate(pricing)).toBeCloseTo((0.58 * 200 * (7 / 30)) / 2, 8);
-	expect(await estimate({ ...pricing, window: "Weekly · Fable" })).toBeCloseTo(
+	expect(await estimate(terms)).toBeCloseTo((0.58 * 200 * (7 / 30)) / 2, 8);
+	expect(await estimate({ ...terms, window: "Weekly · Fable" })).toBeCloseTo(
 		(0.07 * 200 * (7 / 30)) / 2,
 		8,
 	);

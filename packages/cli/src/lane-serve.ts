@@ -14,6 +14,7 @@ import {
 	runnerRoutingPickSchema,
 	routingTierSchema,
 	parseThreadHostModel,
+	resolveAttemptPricing,
 } from "@tedix/api-contract/schemas/runner-policy";
 import type { ChooseWorkToolResult } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { ResolvedRoutingModeSchema } from "@tedix/api-contract/schemas/routing-mode";
@@ -126,7 +127,6 @@ import {
 	runnerPlanUsage,
 } from "./lane-budget";
 import {
-	attemptPricing,
 	estimateSubscriptionShare,
 	measureSubscriptionUsage,
 	subscriptionWindowTokens,
@@ -1561,7 +1561,7 @@ interface Receipt {
 	telemetry?: LaneObservation;
 	estimatedCostUsd?: number;
 	subscriptionShareUsd?: number;
-	pricing?: ReturnType<typeof attemptPricing>;
+	pricing?: ReturnType<typeof resolveAttemptPricing>;
 	quotaBefore?: BudgetSnapshot;
 	planUsageAtStart?: ReturnType<typeof runnerPlanUsage>;
 	quotaStartedAt?: number;
@@ -9714,21 +9714,29 @@ export class LaneDispatcher {
 				this.recordPick(item, executor, selectedProvider, selection.tier);
 			if (!adopted && previousSession && previousSession !== heldThread)
 				receipt.inheritedProviderSession = thread.thread.id === previousSession;
-			receipt.pricing ??= attemptPricing(
+			receipt.pricing ??= resolveAttemptPricing(
 				policy,
 				executor,
 				thread.modelProvider,
+				thread.model,
 			);
-			const readQuota = async (refresh = false) => {
+			const hostedClaude = Boolean(
+				hosted && thread.modelProvider === "claudeAgent",
+			);
+			const subscriptionLedger = hostedClaude
+				? agentTraits("claude-code").subscriptionUsageLedger
+				: executorTraits.subscriptionUsageLedger;
+			const readQuota = async (refresh = false, accountWide = false) => {
 				try {
 					if (hosted) {
 						const host = await this.deps.threadHostProbe();
 						const provider = host.providers.find(
 							(provider) => provider.id === thread.modelProvider,
 						);
+						const model = accountWide ? "" : thread.model;
 						return refresh && provider?.refreshQuota
-							? await provider.refreshQuota(thread.model)
-							: provider?.quota?.(thread.model);
+							? await provider.refreshQuota(model)
+							: provider?.quota?.(model);
 					}
 					return (
 						await this.deps.readBudgets(
@@ -10571,8 +10579,7 @@ ${message.body}`,
 					receipt.planUsageAtStart = runnerPlanUsage(quota);
 			}
 			if (!adopted && receipt.pricing?.basis === "subscription_share") {
-				if (!executorTraits.subscriptionUsageLedger)
-					receipt.quotaBefore = await readQuota();
+				if (!subscriptionLedger) receipt.quotaBefore = await readQuota();
 				receipt.quotaStartedAt = Date.now();
 			}
 			// Keep the terminal result across the pending read as well: after the
@@ -11182,8 +11189,8 @@ ${message.body}`,
 				receipt.quotaStartedAt
 			) {
 				const finishedAt = Date.now();
-				const quota = await readQuota(true);
-				const ledger = executorTraits.subscriptionUsageLedger;
+				const quota = await readQuota(true, hostedClaude);
+				const ledger = subscriptionLedger;
 				receipt.subscriptionUsage = ledger
 					? undefined
 					: measureSubscriptionUsage(

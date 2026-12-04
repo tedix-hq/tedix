@@ -1,3 +1,4 @@
+import { isMeteredThreadHostProvider } from "@tedix/api-contract/schemas/runner-policy";
 import { RunnerPlanUsageSchema } from "@tedix/api-contract/schemas/runner-plan-usage";
 import {
 	LaneTelemetryInputSchema,
@@ -50,17 +51,21 @@ export async function attemptRunnerMetrics(
 	const subscriptionCandidate = RunnerSubscriptionUsageSchema.safeParse(
 		metadata.runnerSubscription,
 	).data;
-	let costBasisHint =
-		metadata.runnerCostBasis === "subscription_share" ||
-		metadata.runnerCostBasis === "metered_rate"
-			? metadata.runnerCostBasis
-			: undefined;
+	const meteredHost = executors.some((executor) =>
+		isMeteredThreadHostProvider(executor, provider),
+	);
+	let costBasisHint: "metered_rate" | "subscription_share" | undefined;
+	if (meteredHost || metadata.runnerCostBasis === "metered_rate")
+		costBasisHint = "metered_rate";
+	else if (metadata.runnerCostBasis === "subscription_share")
+		costBasisHint = "subscription_share";
 	if (!costBasisHint && subscriptionCandidate && provider) {
 		const orgPricing = await resolveOrganizationAttemptPricing(
 			context,
 			organizationId,
 			executors,
 			provider,
+			modelId,
 		);
 		costBasisHint = orgPricing?.basis;
 	}
@@ -77,6 +82,7 @@ export async function attemptRunnerMetrics(
 			(windowMinutes / (30 * 24 * 60));
 		costBasis = "subscription_share";
 	} else if (
+		!meteredHost &&
 		metadata.runnerCostBasis === "subscription_share" &&
 		typeof metadata.runnerCostMicros === "number" &&
 		Number.isSafeInteger(metadata.runnerCostMicros) &&

@@ -5,25 +5,14 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { z } from "zod";
 import { RunnerSubscriptionUsageSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
-import type { BudgetSnapshot, RoutingPolicy } from "./lane-routing";
+import type { AttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
+import type { BudgetSnapshot } from "./lane-routing";
 
-type AttemptPricing = NonNullable<RoutingPolicy["attemptPricing"]>[string];
 type SubscriptionPricing = Extract<
 	AttemptPricing,
 	{ basis: "subscription_share" }
 >;
 export type SubscriptionUsage = z.infer<typeof RunnerSubscriptionUsageSchema>;
-
-export function attemptPricing(
-	policy: RoutingPolicy,
-	executor: string,
-	provider: string,
-): AttemptPricing | undefined {
-	return (
-		policy.attemptPricing?.[`${executor}/${provider}`] ??
-		policy.attemptPricing?.[executor]
-	);
-}
 
 export function measureSubscriptionUsage(
 	price: SubscriptionPricing,

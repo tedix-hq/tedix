@@ -326,7 +326,7 @@ const routingPolicyFields = z.strictObject({
 		)
 		.min(1),
 	budgetFiles: z.partialRecord(executorSchema, z.array(z.string())),
-	/** Billing terms for runner attempts, keyed by executor or executor/provider instance. */
+	/** Billing terms keyed by executor, executor/provider, or executor/provider/model. */
 	attemptPricing: z
 		.record(
 			z.string().min(1).max(200),
@@ -538,16 +538,38 @@ export type AttemptPricing = NonNullable<
 	RoutingPolicy["attemptPricing"]
 >[string];
 
+export function isMeteredThreadHostProvider(
+	executor: string | null | undefined,
+	provider: string | null | undefined,
+): boolean {
+	return (
+		executor === "thread-host" &&
+		(provider === "opencode" ||
+			provider === "azure" ||
+			provider === "azure-openai")
+	);
+}
+
 export function resolveAttemptPricing(
 	policy: Pick<RoutingPolicy, "attemptPricing"> | null | undefined,
 	executor: string | null | undefined,
 	provider?: string | null,
+	model?: string | null,
 ): AttemptPricing | undefined {
 	if (!policy?.attemptPricing || !executor) return undefined;
-	return (
-		(provider ? policy.attemptPricing[`${executor}/${provider}`] : undefined) ??
-		policy.attemptPricing[executor]
-	);
+	const terms = policy.attemptPricing;
+	const providerTerms = provider ? terms[`${executor}/${provider}`] : undefined;
+	const modelTerms =
+		provider && model ? terms[`${executor}/${provider}/${model}`] : undefined;
+	if (isMeteredThreadHostProvider(executor, provider)) {
+		const pricing = modelTerms ?? providerTerms ?? terms[executor];
+		return pricing?.basis === "metered_rate" ? pricing : undefined;
+	}
+	if (executor === "thread-host" && provider === "claudeAgent")
+		return (
+			modelTerms ?? providerTerms ?? terms["claude-code"] ?? terms[executor]
+		);
+	return modelTerms ?? providerTerms ?? terms[executor];
 }
 
 export const vaultSecretReferenceSchema = z
