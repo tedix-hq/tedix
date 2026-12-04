@@ -73,7 +73,7 @@ it("shows the tedi's browser sign-in from its per-org config and ends it", async
 				</QueryClientProvider>,
 			),
 		);
-		for (let i = 0; i < 50 && !host.textContent?.includes("Expires"); i++)
+		for (let i = 0; i < 50 && !host.textContent?.includes("Person"); i++)
 			await flush();
 		expect(osApi.tediApprovals.getBrowserLoginSession).toHaveBeenCalledWith(
 			{ tediId },

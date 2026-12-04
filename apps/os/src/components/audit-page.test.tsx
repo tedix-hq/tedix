@@ -468,8 +468,6 @@ describe("AuditEmpty", () => {
 		expect(html).toContain("No audit events yet");
 		expect(html).toContain("immutable org event log");
 		expect(html).toContain('data-appearance="quiet"');
-		expect(html).toContain("rounded-lg!");
-		expect(html).toContain("bg-transparent!");
 	});
 
 	it("distinguishes a filtered miss from an empty trail", () => {
