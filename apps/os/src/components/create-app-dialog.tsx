@@ -5,7 +5,10 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import type { OsBlueprintWithVisibility } from "@tedix/api-contract/contracts/os-workspaces";
+import type {
+	OsBlueprintGalleryStarter,
+	OsBlueprintWithVisibility,
+} from "@tedix/api-contract/contracts/os-workspaces";
 import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type {
 	OsBlueprintDefinition,
@@ -13,6 +16,10 @@ import type {
 	OsGadgetManifest,
 	OsWorkspaceResource,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import {
+	type OsAppStarterApp,
+	singleAppStarter,
+} from "@tedix/api-contract/utils/os-app-starter";
 import {
 	Alert,
 	AlertDescription,
@@ -38,6 +45,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import {
 	blueprintDetailQueryOptions,
+	blueprintGalleryQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 	osQuery,
@@ -45,16 +53,18 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/os-query-options";
 
-/** Published templates read for their app definition when the dialog opens. */
+/** Templates read for their app definition when the dialog opens, per source. */
 const STARTER_SCAN_LIMIT = 25;
 /** The slot choice that leaves a sheet to be connected later. */
 const CONNECT_LATER = "later";
 
-type StarterApp = OsBlueprintDefinition["gadgets"][number];
 type SheetSlot = { slot: string; label: string };
 export type AppStarter = {
-	blueprint: OsBlueprintWithVisibility;
-	app: StarterApp;
+	/** The template's blueprint id, in this organization or in the shared gallery. */
+	id: string;
+	name: string;
+	description: string | null;
+	app: OsAppStarterApp;
 	slots: SheetSlot[];
 };
 
@@ -63,35 +73,60 @@ const isSheetResource = (resource: {
 	resourceType: string;
 }) => resource.providerId === "tedix" && resource.resourceType === "output";
 
+function starterWithSlots(
+	template: { id: string; name: string; description: string | null },
+	app: OsAppStarterApp,
+	declared: SheetSlot[],
+): AppStarter {
+	const slots = declared.map(({ slot, label }) => ({ slot, label }));
+	for (const grant of app.manifest.resourceGrants ?? [])
+		if (!slots.some(({ slot }) => slot === grant.slot))
+			slots.push({ slot: grant.slot, label: sentence(grant.slot) });
+	return {
+		id: template.id,
+		name: template.name,
+		description: template.description,
+		app,
+		slots,
+	};
+}
+
 /**
  * A template can start an app inside an existing workspace when it holds
- * exactly one app whose only outside needs are workspace sheets. Anything
- * that brings skills, connections, policies or provisioning still goes
- * through Templates, which creates a whole workspace for it.
+ * exactly one ordinary app whose only outside needs are workspace sheets.
+ * Output editors, Work views, and anything that brings skills, connections,
+ * policies or provisioning stay out of this list.
  */
 export function appStarterFrom(
 	blueprint: OsBlueprintWithVisibility,
 	definition: OsBlueprintDefinition | undefined,
 ): AppStarter | null {
-	if (!definition || definition.gadgets.length !== 1) return null;
-	if (definition.provisioning || definition.factory) return null;
-	const requirements = definition.requirements;
-	if (
-		requirements &&
-		(requirements.skills.length > 0 ||
-			requirements.connections.length > 0 ||
-			requirements.policies.length > 0 ||
-			!(requirements.resources ?? []).every(isSheetResource))
-	)
-		return null;
-	const app = definition.gadgets[0]!;
-	const slots: SheetSlot[] = (requirements?.resources ?? []).map(
-		({ slot, label }) => ({ slot, label }),
+	const app = definition ? singleAppStarter(definition) : null;
+	if (!definition || !app) return null;
+	return starterWithSlots(
+		blueprint,
+		app,
+		definition.requirements?.resources ?? [],
 	);
-	for (const grant of app.manifest.resourceGrants ?? [])
-		if (!slots.some(({ slot }) => slot === grant.slot))
-			slots.push({ slot: grant.slot, label: sentence(grant.slot) });
-	return { blueprint, app, slots };
+}
+
+/** A shared gallery template, already checked by the server as a starter. */
+function galleryAppStarter(starter: OsBlueprintGalleryStarter): AppStarter {
+	return starterWithSlots(starter, starter.app, starter.resources);
+}
+
+/**
+ * Gallery templates this organization already has: its own published ones
+ * and the ones they were copied from. Those show once, as the local copy.
+ */
+function ownTemplateIds(blueprints: OsBlueprintWithVisibility[]) {
+	const ids = new Set<string>();
+	for (const blueprint of blueprints) {
+		ids.add(blueprint.id);
+		for (const ancestor of blueprint.lineage?.chain ?? [])
+			ids.add(ancestor.blueprintId);
+	}
+	return ids;
 }
 
 function sentence(slot: string) {
@@ -103,10 +138,7 @@ function sentence(slot: string) {
 function starterOrder(left: AppStarter, right: AppStarter) {
 	const rank = (starter: AppStarter) =>
 		starter.app.manifest.entry === CATALOG_SURFACE_ENTRY ? 0 : 1;
-	return (
-		rank(left) - rank(right) ||
-		left.blueprint.name.localeCompare(right.blueprint.name)
-	);
+	return rank(left) - rank(right) || left.name.localeCompare(right.name);
 }
 
 /**
@@ -182,7 +214,26 @@ export function CreateAppDialog({
 				retry: false,
 			})),
 	});
-	const detailsPending = details.some((detail) => detail.isPending);
+	const gallery = useQuery({
+		...blueprintGalleryQueryOptions(STARTER_SCAN_LIMIT),
+		retry: false,
+	});
+	// Wait for this organization's own templates so a copy never shows twice.
+	// A template with more apps sets up a whole workspace; skip reading it.
+	const ownIds = published.data ? ownTemplateIds(published.data.items) : null;
+	const sharedStarters = useQueries({
+		queries: (ownIds ? (gallery.data?.items ?? []) : [])
+			.filter((item) => item.gadgetCount === 1 && !ownIds?.has(item.id))
+			.map((item) => ({
+				...osQuery.osWorkspaces.blueprints.galleryStarter.queryOptions({
+					input: { blueprintId: item.id },
+				}),
+				retry: false,
+			})),
+	});
+	const detailsPending =
+		details.some((detail) => detail.isPending) ||
+		sharedStarters.some((detail) => detail.isPending);
 	const starters = details
 		.flatMap((detail) =>
 			detail.data
@@ -195,6 +246,11 @@ export function CreateAppDialog({
 				: [],
 		)
 		.filter((starter): starter is AppStarter => starter !== null)
+		.concat(
+			sharedStarters.flatMap((detail) =>
+				detail.data ? [galleryAppStarter(detail.data.starter)] : [],
+			),
+		)
 		.sort(starterOrder);
 	const outputs = useQuery(canvasOutputsQueryOptions(workspaceId));
 	const sheets = (outputs.data?.items ?? []).filter(
@@ -202,8 +258,7 @@ export function CreateAppDialog({
 	);
 
 	const [pickedId, setPickedId] = useState<string>();
-	const starter =
-		starters.find(({ blueprint }) => blueprint.id === pickedId) ?? starters[0];
+	const starter = starters.find(({ id }) => id === pickedId) ?? starters[0];
 	const [title, setTitle] = useState("");
 	const [bindings, setBindings] = useState<Record<string, string>>({});
 	const created = useRef<OsGadget | null>(null);
@@ -221,7 +276,7 @@ export function CreateAppDialog({
 			);
 			const slotMap = new Map<string, string>();
 			for (const { slot } of chosen.slots) {
-				const outputId = bindings[`${chosen.blueprint.id}:${slot}`];
+				const outputId = bindings[`${chosen.id}:${slot}`];
 				const sheet =
 					outputId && outputId !== CONNECT_LATER
 						? sheets.find((row) => row.id === outputId)
@@ -281,7 +336,7 @@ export function CreateAppDialog({
 								name,
 								description:
 									chosen.app.manifest.description ??
-									chosen.blueprint.description ??
+									chosen.description ??
 									undefined,
 							})
 						).gadget;
@@ -318,7 +373,8 @@ export function CreateAppDialog({
 		},
 	});
 
-	const loading = published.isPending || detailsPending;
+	const loading = published.isPending || gallery.isPending || detailsPending;
+	const loadFailed = published.isError || gallery.isError;
 	const pending = create.isPending;
 	return (
 		<Dialog
@@ -342,18 +398,21 @@ export function CreateAppDialog({
 						if (starter && !pending) create.mutate(starter);
 					}}
 				>
-					{published.isError && (
+					{loadFailed && (
 						<LoadError
 							title="Templates could not be loaded"
-							error={published.error}
-							onRetry={() => void published.refetch()}
-							retrying={published.isFetching}
+							error={published.error ?? gallery.error}
+							onRetry={() => {
+								if (published.isError) void published.refetch();
+								if (gallery.isError) void gallery.refetch();
+							}}
+							retrying={published.isFetching || gallery.isFetching}
 						/>
 					)}
-					{loading && !published.isError && <ListSkeleton rows={3} />}
-					{!loading && !published.isError && starters.length === 0 && (
+					{loading && !loadFailed && <ListSkeleton rows={3} />}
+					{!loading && !loadFailed && starters.length === 0 && (
 						<Text as="p" role="body" tone="secondary" className="m-0">
-							Your organization has no published app templates yet.{" "}
+							No app templates are available yet.{" "}
 							<Link href="/blueprints">Open Templates</Link> to publish one.
 						</Text>
 					)}
@@ -375,18 +434,18 @@ export function CreateAppDialog({
 							<Radio.Group
 								legend="Template"
 								appearance="card"
-								value={starter.blueprint.id}
+								value={starter.id}
 								onValueChange={(id) => setPickedId(String(id))}
 								disabled={pending}
 							>
 								{starters.map((option) => (
 									<Radio.Item
-										key={option.blueprint.id}
-										value={option.blueprint.id}
-										label={option.blueprint.name}
+										key={option.id}
+										value={option.id}
+										label={option.name}
 										description={
 											option.app.manifest.description ??
-											option.blueprint.description ??
+											option.description ??
 											undefined
 										}
 									/>
@@ -395,7 +454,7 @@ export function CreateAppDialog({
 							{starter.slots.length > 0 && (
 								<div className="grid gap-3">
 									{starter.slots.map(({ slot, label }) => {
-										const key = `${starter.blueprint.id}:${slot}`;
+										const key = `${starter.id}:${slot}`;
 										return (
 											<KumoSelect
 												key={key}

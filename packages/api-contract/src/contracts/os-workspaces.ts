@@ -50,6 +50,7 @@ import {
 import {
 	OsCreatedByKindSchema,
 	OsBlueprintDefinitionSchema,
+	OsBlueprintGadgetSchema,
 	OsBlueprintResourceBindingSchema,
 	OsBlueprintPreflightSchema,
 	OsBlueprintExportSchema,
@@ -312,6 +313,30 @@ export const OsBlueprintGalleryPageSchema = OsBlueprintPublicPageSchema.extend({
 });
 export type OsBlueprintGalleryPage = z.infer<
 	typeof OsBlueprintGalleryPageSchema
+>;
+
+/**
+ * A catalog blueprint that adds one app to an existing workspace: the gallery
+ * item fields plus the app's manifest and source and the sheet slots it reads.
+ * Served only for single-app, sheet-only templates, so no skill, connection,
+ * policy, provisioning or factory detail crosses the organization boundary.
+ */
+export const OsBlueprintGalleryStarterSchema = z.object({
+	id: z.string().uuid(),
+	name: z.string(),
+	description: z.string().nullable(),
+	organizationName: z
+		.string()
+		.describe("Display name of the organization that published the blueprint"),
+	featured: z.boolean(),
+	publishedAt: z.string().nullable(),
+	app: OsBlueprintGadgetSchema,
+	resources: z
+		.array(z.object({ slot: z.string(), label: z.string() }).strict())
+		.describe("Workspace sheet slots the app reads, in declared order"),
+});
+export type OsBlueprintGalleryStarter = z.infer<
+	typeof OsBlueprintGalleryStarterSchema
 >;
 
 const workspaceIdInput = z.object({ workspaceId: z.string().uuid() });
@@ -2746,6 +2771,16 @@ export const osWorkspacesContract = oc
 				})
 				.input(blueprintIdInput)
 				.output(z.object({ blueprint: OsBlueprintGalleryPageSchema })),
+			galleryStarter: oc
+				.route({
+					method: "GET",
+					path: "/blueprint-gallery/{blueprintId}/starter",
+					summary: "Read one gallery blueprint as an app starter",
+					description:
+						"The app a catalog-visible published blueprint adds to an existing workspace: its manifest, runtime source files and the workspace sheet slots it reads, plus the gallery item fields. Only single-app templates whose outside needs are workspace sheets qualify; a template with skills, connections, policies, provisioning or a factory, or one whose app is a built-in output editor or Work view, fails UNPROCESSABLE_CONTENT and still installs through blueprints.instantiateFromGallery. A private, unpublished or missing id fails NOT_FOUND identically.",
+				})
+				.input(blueprintIdInput)
+				.output(z.object({ starter: OsBlueprintGalleryStarterSchema })),
 			setFeatured: oc
 				.route({
 					method: "POST",

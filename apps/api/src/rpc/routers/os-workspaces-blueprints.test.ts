@@ -1212,6 +1212,123 @@ describe("blueprint gallery", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
+	it("serves only a catalog single-app sheet template as an app starter to another organization", async () => {
+		const sheetApp = {
+			name: "Dashboard",
+			manifest: {
+				entry: "tedix:runtime/v1",
+				capabilities: [],
+				resourceGrants: [{ slot: "rows", operations: ["outputs.read"] }],
+			},
+			files: {
+				"client.js": "export {};",
+				"server.js": "export default {};",
+			},
+		};
+		const requirements = (extra: Record<string, unknown> = {}) => ({
+			version: 1,
+			skills: [],
+			connections: [],
+			resources: [
+				{
+					slot: "rows",
+					providerId: "tedix",
+					tokenScope: "tenant",
+					scopes: [],
+					resourceType: "output",
+					label: "Rows sheet",
+				},
+			],
+			policies: [],
+			runtime: null,
+			layout: null,
+			outputs: [],
+			...extra,
+		});
+		async function publish(
+			name: string,
+			definition: Record<string, unknown>,
+			visibility: "org" | "catalog" = "catalog",
+		) {
+			const { blueprint } = await c.org2.blueprints.create({ name });
+			await c.org2.blueprints.revise({
+				blueprintId: blueprint.id,
+				definition: definition as never,
+			});
+			await c.org2.blueprints.publish({ blueprintId: blueprint.id });
+			if (visibility === "catalog")
+				await c.org2.blueprints.setVisibility({
+					blueprintId: blueprint.id,
+					visibility,
+				});
+			return blueprint.id;
+		}
+
+		const starterId = await publish("Sheet Dashboard", {
+			gadgets: [sheetApp],
+			requirements: requirements(),
+		});
+		const { starter } = await c.org1.blueprints.galleryStarter({
+			blueprintId: starterId,
+		});
+		expect(starter).toEqual({
+			id: starterId,
+			name: "Sheet Dashboard",
+			description: null,
+			organizationName: "Second Org",
+			featured: false,
+			publishedAt: expect.any(String),
+			app: sheetApp,
+			resources: [{ slot: "rows", label: "Rows sheet" }],
+		});
+		expect(JSON.stringify(starter)).not.toContain("org-2");
+
+		const privateId = await publish(
+			"Private Dashboard",
+			{ gadgets: [sheetApp], requirements: requirements() },
+			"org",
+		);
+		await expect(
+			c.org1.blueprints.galleryStarter({ blueprintId: privateId }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+		const workspaceTemplates = [
+			{ gadgets: [sheetApp, { ...sheetApp, name: "Second" }] },
+			{
+				gadgets: [sheetApp],
+				requirements: requirements({
+					skills: [
+						{
+							role: "skill",
+							skillId: crypto.randomUUID(),
+							slug: "lead-triage",
+							revision: 1,
+							workflowSha256: null,
+						},
+					],
+				}),
+			},
+			{
+				gadgets: [
+					{
+						name: "Doc editor",
+						manifest: {
+							entry: "tedix:runtime/v1",
+							capabilities: [],
+							config: { version: 1, settings: { editor: "document-v4" } },
+						},
+					},
+				],
+			},
+		];
+		for (const [index, definition] of workspaceTemplates.entries()) {
+			const blueprintId = await publish(`Workspace ${index}`, definition);
+			await expect(
+				c.org1.blueprints.galleryStarter({ blueprintId }),
+			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
+		}
+	});
+
 	it("lets only a platform admin curate the Featured set", async () => {
 		const blueprintId = await publishGalleryBlueprint();
 		// The owning organization, another tenant and an ordinary key cannot.

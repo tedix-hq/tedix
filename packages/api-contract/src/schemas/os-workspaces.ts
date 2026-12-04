@@ -2774,32 +2774,29 @@ export type OsBlueprintRequirements = z.infer<
  * existed parse to `null`, which preflight reports as `not_configured` rather
  * than inventing satisfied dependencies for them.
  */
+/** One app a blueprint installs: its name, manifest and, for runtime apps, source files. */
+export const OsBlueprintGadgetSchema = z
+	.object({
+		name: z.string().min(1).max(120),
+		manifest: OsGadgetManifestSchema,
+		files: AppRuntimeFilesSchema.optional().describe(
+			"Revision-pinned runtime source files; excludes app storage and workspace content",
+		),
+	})
+	.refine(
+		(app) => !app.files || app.manifest.entry.trim() === APP_RUNTIME_ENTRY,
+		{
+			path: ["files"],
+			message: "Only runtime apps carry source files",
+		},
+	);
+
 export const OsBlueprintDefinitionSchema = z.object({
 	provisioning: BlueprintProvisioningSchema.optional(),
 	factory: FactoryBlueprintSchema.optional().describe(
 		"Optional portable factory operating contract; installation never accepts Work, enables schedules, or grants authority",
 	),
-	gadgets: z
-		.array(
-			z
-				.object({
-					name: z.string().min(1).max(120),
-					manifest: OsGadgetManifestSchema,
-					files: AppRuntimeFilesSchema.optional().describe(
-						"Revision-pinned runtime source files; excludes app storage and workspace content",
-					),
-				})
-				.refine(
-					(app) =>
-						!app.files || app.manifest.entry.trim() === APP_RUNTIME_ENTRY,
-					{
-						path: ["files"],
-						message: "Only runtime apps carry source files",
-					},
-				),
-		)
-		.max(100)
-		.default([]),
+	gadgets: z.array(OsBlueprintGadgetSchema).max(100).default([]),
 	requirements: OsBlueprintRequirementsSchema.nullable()
 		.default(null)
 		.describe(

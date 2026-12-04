@@ -164,6 +164,7 @@ export const OS_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"osWorkspaces/blueprints/setVisibility": "set_os_blueprint_visibility",
 	"osWorkspaces/blueprints/gallery": "list_os_blueprint_gallery",
 	"osWorkspaces/blueprints/galleryPage": "get_os_gallery_blueprint",
+	"osWorkspaces/blueprints/galleryStarter": "get_os_gallery_app_starter",
 	"osWorkspaces/blueprints/setFeatured": "set_os_gallery_blueprint_featured",
 	"osWorkspaces/blueprints/instantiateFromGallery":
 		"instantiate_os_gallery_blueprint",
@@ -335,6 +336,7 @@ export const OS_KIND_OVERRIDES: Record<
 	"osWorkspaces/blueprints/setVisibility": "write",
 	"osWorkspaces/blueprints/gallery": "read",
 	"osWorkspaces/blueprints/galleryPage": "read",
+	"osWorkspaces/blueprints/galleryStarter": "read",
 	"osWorkspaces/blueprints/setFeatured": "write",
 	"osWorkspaces/blueprints/instantiateFromGallery": "write",
 	"runtimeEntitlements/get": "read",

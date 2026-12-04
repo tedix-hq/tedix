@@ -3,6 +3,7 @@ import { readWorkApps } from "../../services/work-apps";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { singleAppStarter } from "@tedix/api-contract/utils/os-app-starter";
 import { verifiedExternalAgent } from "./work-items-principal";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { readGadgetExecutionBody } from "../../services/os-gadget-execution-body-store";
@@ -2264,6 +2265,53 @@ const blueprintsGalleryPage = readOs.blueprints.galleryPage.handler(
 	},
 );
 
+const blueprintsGalleryStarter = readOs.blueprints.galleryStarter.handler(
+	async ({ input, context }) => {
+		// Cross-organization like the gallery page: the catalog predicate in
+		// getCatalogOsBlueprint is the boundary. Only the single app of a
+		// sheet-only template leaves, parsed so no unvalidated key crosses.
+		const db = queryDb(context);
+		const source = await getCatalogOsBlueprint(db, input.blueprintId);
+		if (!source || !source.blueprint.currentRevisionId) {
+			throw createError(ErrorCodes.NOT_FOUND, "OS blueprint not found");
+		}
+		const sourceRevision = await getOsBlueprintRevision(db, {
+			organizationId: source.blueprint.organizationId,
+			revisionId: source.blueprint.currentRevisionId,
+		});
+		if (!sourceRevision) {
+			throw createError(
+				ErrorCodes.INTERNAL_SERVER_ERROR,
+				"Gallery blueprint revision was not readable",
+			);
+		}
+		const definition = parseStoredOsBlueprintDefinition(
+			sourceRevision.definition,
+		);
+		const app = singleAppStarter(definition);
+		if (!app) {
+			throw createError(
+				ErrorCodes.UNPROCESSABLE_CONTENT,
+				"This template sets up a whole workspace; install it from Templates",
+			);
+		}
+		return {
+			starter: {
+				id: source.blueprint.id,
+				name: source.blueprint.name,
+				description: source.blueprint.description,
+				organizationName: source.organizationName,
+				featured: source.blueprint.featuredAt !== null,
+				publishedAt: sourceRevision.publishedAt,
+				app,
+				resources: (definition.requirements?.resources ?? []).map(
+					({ slot, label }) => ({ slot, label }),
+				),
+			},
+		};
+	},
+);
+
 // Featured is platform curation across every organization's catalog
 // blueprints, so it takes the platform-admin guard rather than an os:* verb.
 const blueprintsSetFeatured = authed
@@ -2992,6 +3040,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		setVisibility: blueprintsSetVisibility,
 		gallery: blueprintsGallery,
 		galleryPage: blueprintsGalleryPage,
+		galleryStarter: blueprintsGalleryStarter,
 		setFeatured: blueprintsSetFeatured,
 		instantiateFromGallery: blueprintsInstantiateFromGallery,
 	},

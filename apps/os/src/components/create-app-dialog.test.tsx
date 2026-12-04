@@ -13,6 +13,8 @@ import {
 const api = vi.hoisted(() => ({
 	blueprintsList: vi.fn(),
 	blueprintsGet: vi.fn(),
+	blueprintsGallery: vi.fn(),
+	blueprintsGalleryStarter: vi.fn(),
 	outputsList: vi.fn(),
 	resourcesList: vi.fn(),
 	resourcesCreate: vi.fn(),
@@ -24,7 +26,12 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: {
-			blueprints: { list: api.blueprintsList, get: api.blueprintsGet },
+			blueprints: {
+				list: api.blueprintsList,
+				get: api.blueprintsGet,
+				gallery: api.blueprintsGallery,
+				galleryStarter: api.blueprintsGalleryStarter,
+			},
 			outputs: { list: api.outputsList },
 			resources: {
 				list: api.resourcesList,
@@ -39,7 +46,7 @@ vi.mock("@/lib/api", () => ({
 		},
 	},
 }));
-import { CreateAppDialog } from "./create-app-dialog";
+import { appStarterFrom, CreateAppDialog } from "./create-app-dialog";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -51,6 +58,9 @@ const DIRECTORY_ID = "22222222-2222-4222-8222-222222222222";
 const CONNECTED_ID = "33333333-3333-4333-8333-333333333333";
 const SHEET_WITH_SLOT = "44444444-4444-4444-8444-444444444444";
 const SHEET_WITHOUT_SLOT = "55555555-5555-4555-8555-555555555555";
+const SHARED_ID = "88888888-8888-4888-8888-888888888888";
+const FORK_SOURCE_ID = "99999999-9999-4999-8999-999999999999";
+const WORKSPACE_TEMPLATE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 const sheetRequirement = (slot: string, label: string) => ({
 	slot,
@@ -226,6 +236,7 @@ beforeEach(() => {
 		],
 		truncated: false,
 	});
+	api.blueprintsGallery.mockResolvedValue({ items: [] });
 	api.blueprintsGet.mockImplementation(
 		async ({ blueprintId }: { blueprintId: string }) => ({
 			blueprint: blueprint(
@@ -275,6 +286,52 @@ beforeEach(() => {
 });
 afterEach(() => {
 	while (cleanups.length) cleanups.pop()?.();
+});
+
+describe("appStarterFrom", () => {
+	const single = (manifest: Record<string, unknown>) =>
+		({
+			gadgets: [{ name: "App", manifest: { capabilities: [], ...manifest } }],
+			requirements: null,
+		}) as never;
+
+	it("keeps ordinary sheet apps and drops output editors and Work views", () => {
+		for (const id of [DASHBOARD_ID, DIRECTORY_ID])
+			expect(
+				appStarterFrom(
+					blueprint(id, "Template") as never,
+					definitions[id] as never,
+				),
+			).not.toBeNull();
+		expect(
+			appStarterFrom(
+				blueprint(SHARED_ID, "Sheet Analytics Dashboard") as never,
+				single({
+					entry: "tedix:runtime/v1",
+					config: { settings: { slot: "rows" } },
+				}),
+			),
+		).not.toBeNull();
+		for (const manifest of [
+			{
+				entry: "tedix:runtime/v1",
+				config: { settings: { editor: "document-v4" } },
+			},
+			{ entry: "tedix:app/sheet" },
+			{ entry: "tedix:app/activity-feed", navigation: { board: true } },
+			{ entry: "tedix:app/work", navigation: { work: "feed" } },
+			{
+				entry: "tedix:runtime/v1",
+				config: { settings: { workView: "dashboard" } },
+			},
+		])
+			expect(
+				appStarterFrom(
+					blueprint(SHARED_ID, "Built-in") as never,
+					single(manifest),
+				),
+			).toBeNull();
+	});
 });
 
 describe("CreateAppDialog", () => {
@@ -373,5 +430,91 @@ describe("CreateAppDialog", () => {
 		expect(api.gadgetsCreate.mock.calls[0]![0].name).toBe(
 			"Operations Directory",
 		);
+	});
+	it("adds shared gallery starters once, skipping templates this organization already has", async () => {
+		api.blueprintsList.mockResolvedValue({
+			items: [
+				blueprint(DIRECTORY_ID, "Operations Directory"),
+				{
+					...blueprint(DASHBOARD_ID, "Declarative Dashboard"),
+					lineage: {
+						version: 1,
+						truncated: false,
+						chain: [{ blueprintId: FORK_SOURCE_ID }],
+					},
+				},
+			],
+			truncated: false,
+		});
+		const galleryItem = (id: string, name: string, gadgetCount = 1) => ({
+			id,
+			name,
+			description: null,
+			gadgetCount,
+			previewApps: [],
+			organizationName: "Tedix",
+			publishedAt: "2026-12-01T00:00:00.000Z",
+			featured: true,
+		});
+		api.blueprintsGallery.mockResolvedValue({
+			items: [
+				galleryItem(DIRECTORY_ID, "Operations Directory"),
+				galleryItem(FORK_SOURCE_ID, "Declarative Dashboard"),
+				galleryItem(WORKSPACE_TEMPLATE_ID, "Sales pod", 3),
+				galleryItem(SHARED_ID, "Sheet Analytics Dashboard"),
+			],
+		});
+		const sharedApp = {
+			name: "Sheet Analytics",
+			manifest: {
+				capabilities: [],
+				entry: "tedix:runtime/v1",
+				description: "Charts over one sheet",
+				resourceGrants: [{ slot: "rows", operations: ["outputs.read"] }],
+				config: { version: 1, settings: { slot: "rows" } },
+			},
+			files: { "client.js": "export {};" },
+		};
+		api.blueprintsGalleryStarter.mockResolvedValue({
+			starter: {
+				...galleryItem(SHARED_ID, "Sheet Analytics Dashboard"),
+				app: sharedApp,
+				resources: [{ slot: "rows", label: "Data sheet" }],
+			},
+		});
+		renderDialog();
+		await flush();
+
+		expect(api.blueprintsGalleryStarter).toHaveBeenCalledTimes(1);
+		expect(api.blueprintsGalleryStarter.mock.calls[0]![0]).toEqual({
+			blueprintId: SHARED_ID,
+		});
+		const radios = [
+			...document.querySelectorAll<HTMLElement>(
+				'[role="dialog"] [role="radio"]',
+			),
+		];
+		expect(
+			radios.map((node) => node.closest("label")?.textContent ?? ""),
+		).toEqual([
+			expect.stringContaining("Declarative Dashboard"),
+			expect.stringContaining("Operations Directory"),
+			expect.stringContaining("Sheet Analytics Dashboard"),
+		]);
+
+		await act(async () => radios[2]!.click());
+		await flush();
+		await choose("rows", "Queue");
+		submit();
+		await flush();
+
+		expect(api.resourcesCreate.mock.calls[0]![0]).toMatchObject({
+			slot: "rows",
+			selection: { providerResourceId: SHEET_WITHOUT_SLOT },
+		});
+		const revision = api.gadgetsRevise.mock.calls[0]![0];
+		expect(revision.files).toEqual(sharedApp.files);
+		expect(revision.manifest.entry).toBe("tedix:runtime/v1");
+		expect(api.gadgetsCreate.mock.calls[0]![0].name).toBe("Sheet Analytics");
 	});
 });

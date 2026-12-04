@@ -28,6 +28,8 @@ body{background:var(--tx-bg);color:var(--tx-fg)}
 .tx-select,.tx-input{display:inline-flex;flex-direction:column;gap:4px;font-size:.75rem;font-weight:500;color:var(--tx-muted)}
 .tx-select select,.tx-input input{min-height:34px;padding:5px 10px;border:1px solid var(--tx-line);border-radius:calc(var(--tx-radius) * .8);background:var(--tx-surface);color:var(--tx-fg);font:400 .875rem/1.3 var(--tedix-font,inherit)}
 .tx-table-toolbar{display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.tx-table-toolbar .tx-input{flex:1 1 240px;max-width:360px}
+.tx-table-toolbar .tx-input input{width:100%;box-sizing:border-box}
 .tx-table{overflow-x:auto;border:1px solid var(--tx-line);border-radius:var(--tx-radius);background:var(--tx-surface)}
 .tx-table table{border-collapse:collapse;width:100%;font-size:.875rem}
 .tx-table caption{text-align:start;padding:10px 14px;font-weight:600;border-bottom:1px solid var(--tx-line)}

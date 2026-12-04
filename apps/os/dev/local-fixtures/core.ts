@@ -147,13 +147,19 @@ export const nextId = (): string => fid("9e", ++seq);
 // Error envelope
 // ---------------------------------------------------------------------------
 
-type RpcErrorCode = "BAD_REQUEST" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT";
+type RpcErrorCode =
+	| "BAD_REQUEST"
+	| "FORBIDDEN"
+	| "NOT_FOUND"
+	| "CONFLICT"
+	| "UNPROCESSABLE_CONTENT";
 
 export const RPC_ERROR_STATUS: Record<RpcErrorCode, number> = {
 	BAD_REQUEST: 400,
 	FORBIDDEN: 403,
 	NOT_FOUND: 404,
 	CONFLICT: 409,
+	UNPROCESSABLE_CONTENT: 422,
 };
 
 export class RpcError extends Error {

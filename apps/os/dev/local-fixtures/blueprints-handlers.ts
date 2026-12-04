@@ -10,6 +10,7 @@ import type {
 	OsWorkspace,
 	OsWorkspaceResource,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { singleAppStarter } from "@tedix/api-contract/utils/os-app-starter";
 import {
 	APP_RUNTIME_ENTRY,
 	nextId,
@@ -64,6 +65,36 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 	"osWorkspaces/blueprints/galleryPage": (input: { blueprintId: string }) => ({
 		blueprint: localGalleryPage(input.blueprintId),
 	}),
+	"osWorkspaces/blueprints/galleryStarter": (input: {
+		blueprintId: string;
+	}) => {
+		const page = localGalleryPage(input.blueprintId);
+		const definition = latestRevision(
+			state.blueprintRevisions.filter(
+				(row) => row.blueprintId === input.blueprintId,
+			),
+		)?.definition;
+		const app = definition ? singleAppStarter(definition) : null;
+		if (!definition || !app)
+			throw new RpcError(
+				"UNPROCESSABLE_CONTENT",
+				"This template sets up a whole workspace; install it from Templates",
+			);
+		return {
+			starter: {
+				id: page.id,
+				name: page.name,
+				description: page.description,
+				organizationName: page.organizationName,
+				featured: page.featured,
+				publishedAt: page.publishedAt,
+				app,
+				resources: (definition.requirements?.resources ?? []).map(
+					({ slot, label }) => ({ slot, label }),
+				),
+			},
+		};
+	},
 	"osWorkspaces/blueprints/setFeatured": (input: {
 		blueprintId: string;
 		featured: boolean;
