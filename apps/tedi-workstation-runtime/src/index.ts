@@ -42,6 +42,8 @@ export interface TediRuntimeEnv {
 	ENVIRONMENT?: string;
 	GIT_SHA?: string;
 	RUNTIME_ANALYTICS?: AnalyticsEngineDataset;
+	/** Ops secret: private customer scan rules for repo_commit's exact-tree check. */
+	TEDIX_PRIVATE_SCAN_RULES_JSON?: string;
 	WORKSTATION_EGRESS_PROXY?: Fetcher;
 }
 interface LaunchRequest {
@@ -115,6 +117,15 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 			image: this.container.images.workstation,
 			instance: "standard-1",
 			enableInternet: false,
+			// Without the rules, a tedi commit to tedix-hq/tedix fails its scan closed.
+			...(this.env.TEDIX_PRIVATE_SCAN_RULES_JSON?.trim()
+				? {
+						env: {
+							TEDIX_PRIVATE_SCAN_RULES_JSON:
+								this.env.TEDIX_PRIVATE_SCAN_RULES_JSON,
+						},
+					}
+				: {}),
 			labels: {
 				platform: "tedix",
 				env: this.env.ENVIRONMENT ?? "production",

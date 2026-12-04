@@ -213,6 +213,25 @@ if (args.includes("--remote-url") &&
 	},
 );
 
+// The workstation's ops-secret rules must reach the scan as a file outside the checkout.
+await fixture(
+	`import fs from "node:fs";
+const rules = process.env.TEDIX_PRIVATE_SCAN_RULES;
+if (!rules || rules.startsWith(process.cwd()) || fs.readFileSync(rules, "utf8") !== '{"rules":[]}' ||
+    process.env.TEDIX_PRIVATE_SCAN_RULES_JSON !== undefined) process.exit(1);`,
+	async (f) => {
+		f.write("selected.txt", "new");
+		const result = await gate(
+			f,
+			[{ path: "selected.txt", content: "new" }],
+			REPO_SNAPSHOT_SCRIPT,
+			{ TEDIX_PRIVATE_SCAN_RULES_JSON: '{"rules":[]}' },
+		);
+		assert.equal(result.status, 0, result.stderr);
+		assert.notEqual(result.parsed, null);
+	},
+);
+
 await fixture("", async (f) => {
 	f.write("selected.txt", "actual");
 	const r = await gate(f, [{ path: "selected.txt", content: "different" }]);
