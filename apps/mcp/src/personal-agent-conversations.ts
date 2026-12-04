@@ -1,6 +1,8 @@
+import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session";
 import { getApiClient } from "./lib/api-client";
+import { poppyAccessError, poppyAccessToken } from "./personal-agent-session";
 
-/** Signed-out protocol entry; never forwards cookies, OAuth tokens, or caller headers. */
+/** The API checks Poppy credentials before forwarding verified identity to runtime. */
 export async function handlePersonalAgentConversations(input: {
 	request: Request;
 	appId: string;
@@ -58,6 +60,7 @@ export async function handlePersonalAgentConversations(input: {
 	}
 	const token = request.headers.get("Poppy-Session");
 	const version = request.headers.get("Poppy-Version");
+	const accessToken = poppyAccessToken(request.headers);
 	try {
 		const client = getApiClient({
 			serviceFetch: env.API_SERVICE,
@@ -70,9 +73,28 @@ export async function handlePersonalAgentConversations(input: {
 			method: request.method,
 			sessionToken: token && token.length <= 16384 ? token : null,
 			version: version && version.length <= 32 ? version : null,
+			...(accessToken !== undefined ? { accessToken } : {}),
 			...(body !== undefined ? { body } : {}),
 		});
 		if (result.identity) input.onVerifiedClientId?.(result.identity.clientId);
+		if (
+			result.body &&
+			typeof result.body === "object" &&
+			"error" in result.body
+		) {
+			if (result.httpStatus === 401 && result.body.error === "invalid_token")
+				return poppyAccessError("invalid_token");
+			if (
+				result.httpStatus === 403 &&
+				result.body.error === "insufficient_scope"
+			)
+				return poppyAccessError(
+					"insufficient_scope",
+					request.method === "GET"
+						? POPPY_SCOPES.readConversation
+						: POPPY_SCOPES.writeConversation,
+				);
+		}
 		return Response.json(result.body, {
 			status: result.httpStatus,
 			headers: {

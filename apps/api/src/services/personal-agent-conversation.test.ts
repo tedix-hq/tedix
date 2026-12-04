@@ -9,6 +9,7 @@ import {
 } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
 import { PoppyConversations } from "../../../tedi-runtime/src/poppy-conversations";
 import { handlePoppyRuntime } from "../../../tedi-runtime/src/poppy-runtime";
@@ -138,6 +139,7 @@ describe("signed-out Company Agent service", () => {
 			db,
 			expect.objectContaining({ sessionToken: "fictional-proof" }),
 			env,
+			POPPY_SCOPES.writeConversation,
 		);
 		expect(mocks.tedi).toHaveBeenCalledWith(
 			db,

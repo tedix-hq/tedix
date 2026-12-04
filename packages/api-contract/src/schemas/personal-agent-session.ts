@@ -1,6 +1,15 @@
 import * as z from "zod";
 import { PersonalAgentExcludedTaskSchema } from "./organization";
 
+export const POPPY_SCOPES = {
+	mcp: "poppy:mcp",
+	tasks: "poppy:tasks:read",
+	feedback: "poppy:feedback:write",
+	readConversation: "poppy:conversations:read",
+	writeConversation: "poppy:conversations:write",
+} as const;
+export type PoppyScope = (typeof POPPY_SCOPES)[keyof typeof POPPY_SCOPES];
+
 /** Signed-out resource verification, reachable only over a service binding. */
 export const PersonalAgentSessionRequestSchema = z.object({
 	organizationId: z.string().min(1),
@@ -9,11 +18,14 @@ export const PersonalAgentSessionRequestSchema = z.object({
 	method: z.string().min(1).max(32),
 	sessionToken: z.string().max(16384).nullable(),
 	version: z.string().max(32).nullable(),
+	accessToken: z.string().max(16384).optional(),
 });
 
 const sessionFailureStatus = z.enum([
 	"not_configured",
 	"invalid_session",
+	"invalid_token",
+	"insufficient_scope",
 	"session_ended",
 	"version_unsupported",
 	"rate_limited",

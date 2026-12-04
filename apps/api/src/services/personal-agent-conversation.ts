@@ -17,7 +17,10 @@ import {
 	listWorkInteractionResponses,
 	cancelWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
-import { PersonalAgentAttributionSchema } from "@tedix/api-contract/schemas/personal-agent-session";
+import {
+	PersonalAgentAttributionSchema,
+	POPPY_SCOPES,
+} from "@tedix/api-contract/schemas/personal-agent-session";
 import { verifySignedOutPersonalAgentSession } from "./personal-agent-session";
 
 function visitorTranscript(body: JsonValue) {
@@ -81,7 +84,14 @@ export async function personalAgentConversation(
 	const cursor = url.searchParams.get("cursor");
 	if (cursor !== null && !/^[A-Za-z0-9_-]{1,256}$/.test(cursor))
 		return error(400, "invalid_cursor");
-	const verified = await verifySignedOutPersonalAgentSession(db, input, env);
+	const verified = await verifySignedOutPersonalAgentSession(
+		db,
+		input,
+		env,
+		input.method === "GET"
+			? POPPY_SCOPES.readConversation
+			: POPPY_SCOPES.writeConversation,
+	);
 	// The Company Agent talks only to identified agents.
 	const session =
 		verified.status === "unidentified"
@@ -93,7 +103,11 @@ export async function personalAgentConversation(
 				? 404
 				: session.status === "rate_limited"
 					? 429
-					: 400,
+					: session.status === "invalid_token"
+						? 401
+						: session.status === "insufficient_scope"
+							? 403
+							: 400,
 			session.status,
 		);
 	const tedi = await getTediByIdForOrganization(

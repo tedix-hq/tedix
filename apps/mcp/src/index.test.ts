@@ -58,16 +58,20 @@ it("records identified, unidentified and refused Poppy door requests", async () 
 			"accepted",
 			"unidentified",
 			"invalid_session",
+			"insufficient_scope",
 			"version_unsupported",
 			"rate_limited",
 			"edge_rate_limited",
 		]) {
 			const allowed = status === "accepted" || status === "unidentified";
+			const accessToken = `${btoa(JSON.stringify({ typ: "tedix-poppy-access+jwt" }))}.fixture.signature`;
 			const recorded: unknown[] = [];
 			const pending: Promise<unknown>[] = [];
 			const fetch = vi.fn(async (request: Request) => {
 				const { json } = (await request.json()) as { json: unknown };
-				if (request.url.includes("osTenant/personalAgentSession"))
+				if (request.url.includes("osTenant/personalAgentSession")) {
+					if (status === "insufficient_scope")
+						expect(json).toMatchObject({ accessToken });
 					return Response.json({
 						json: {
 							status,
@@ -86,6 +90,7 @@ it("records identified, unidentified and refused Poppy door requests", async () 
 								: {}),
 						},
 					});
+				}
 				if (request.url.includes("audit/recordPoppyDoorRequest")) {
 					expect(request.headers.get("X-Tedix-Org-Id")).toBe("fixture-org");
 					recorded.push(json);
@@ -99,6 +104,9 @@ it("records identified, unidentified and refused Poppy door requests", async () 
 						"Content-Type": "application/json",
 						"Poppy-Session": "private-token",
 						"Poppy-Version": "1.0",
+						...(status === "insufficient_scope"
+							? { Authorization: `Bearer ${accessToken}` }
+							: {}),
 					},
 					body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
 				}),
@@ -116,8 +124,18 @@ it("records identified, unidentified and refused Poppy door requests", async () 
 			);
 			await Promise.all(pending);
 			expect(response.status).toBe(
-				allowed ? 200 : status.includes("rate_limited") ? 429 : 400,
+				allowed
+					? 200
+					: status.includes("rate_limited")
+						? 429
+						: status === "insufficient_scope"
+							? 403
+							: 400,
 			);
+			if (status === "insufficient_scope")
+				expect(response.headers.get("WWW-Authenticate")).toBe(
+					'Bearer error="insufficient_scope", scope="poppy:mcp"',
+				);
 			expect(recorded).toEqual([
 				expect.objectContaining({
 					appId: "fixture-door",
@@ -130,7 +148,9 @@ it("records identified, unidentified and refused Poppy door requests", async () 
 						? null
 						: status === "edge_rate_limited"
 							? "rate_limited"
-							: status,
+							: status === "insufficient_scope"
+								? "access_denied"
+								: status,
 					outcome: allowed ? "success" : "refused",
 				}),
 			]);

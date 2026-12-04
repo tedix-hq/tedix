@@ -61,6 +61,10 @@ describe("organization Personal Agent Protocol discovery", () => {
 			auth: {
 				disabled: true,
 				issuer: "https://api.example.test/poppy/issuer/org-alpha",
+				scopes: { "poppy:mcp": expect.any(String) },
+				scope_hints: {
+					"poppy:mcp": { changes: "irreversible", personal_data: true },
+				},
 			},
 			apis: [
 				{ type: "mcp", url: config.mcpUrl, description: config.description },

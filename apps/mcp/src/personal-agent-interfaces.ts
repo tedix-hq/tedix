@@ -1,5 +1,9 @@
-import { PersonalAgentFeedbackSchema } from "@tedix/api-contract/schemas/personal-agent-session";
+import {
+	PersonalAgentFeedbackSchema,
+	POPPY_SCOPES,
+} from "@tedix/api-contract/schemas/personal-agent-session";
 import { getApiClient } from "./lib/api-client";
+import { poppyAccessError, poppyAccessToken } from "./personal-agent-session";
 import { handlePublicSkillIndex } from "./well-known";
 
 export async function handlePersonalAgentInterfaces(input: {
@@ -56,6 +60,7 @@ export async function handlePersonalAgentInterfaces(input: {
 	}
 	const sessionToken = request.headers.get("Poppy-Session");
 	const version = request.headers.get("Poppy-Version");
+	const accessToken = poppyAccessToken(request.headers);
 	const client = getApiClient({
 		serviceFetch: env.API_SERVICE,
 		orgId: organizationId,
@@ -68,9 +73,16 @@ export async function handlePersonalAgentInterfaces(input: {
 		sessionToken:
 			sessionToken && sessionToken.length <= 16384 ? sessionToken : null,
 		version: version && version.length <= 32 ? version : null,
+		...(accessToken !== undefined ? { accessToken } : {}),
 		...(report ? { report } : {}),
 	});
 	if (result.identity) input.onVerifiedClientId?.(result.identity.clientId);
+	if (result.status === "invalid_token") return poppyAccessError(result.status);
+	if (result.status === "insufficient_scope")
+		return poppyAccessError(
+			result.status,
+			feedback ? POPPY_SCOPES.feedback : POPPY_SCOPES.tasks,
+		);
 	if (result.status !== "accepted") {
 		const status =
 			result.status === "not_configured"

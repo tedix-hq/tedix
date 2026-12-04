@@ -2,6 +2,7 @@ import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/
 import {
 	PersonalAgentAttributionSchema,
 	PersonalAgentFeedbackSchema,
+	POPPY_SCOPES,
 	type PersonalAgentInterfacesRequestSchema,
 } from "@tedix/api-contract/schemas/personal-agent-session";
 import type { DbClient } from "@tedix/db/client";
@@ -32,7 +33,12 @@ export async function personalAgentInterfaces(
 		target.href === `${base}/poppy/feedback` && input.method === "POST";
 	if (!tasks && !(feedback && interfaces.feedback))
 		return { status: "not_configured" as const };
-	const session = await verifySignedOutPersonalAgentSession(db, input, env);
+	const session = await verifySignedOutPersonalAgentSession(
+		db,
+		input,
+		env,
+		tasks ? POPPY_SCOPES.tasks : POPPY_SCOPES.feedback,
+	);
 	// Tasks and feedback are offered only to identified agents.
 	if (session.status === "unidentified")
 		return { status: "version_unsupported" as const };

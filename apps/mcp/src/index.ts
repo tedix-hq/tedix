@@ -5,7 +5,11 @@ import { gatewayReadBinding } from "./lib/gateway-read-cache";
 import { requestPhaseTimings } from "./mcp/phase-timings";
 import { toolCallCountStub } from "./tool-call-counts";
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
-import { checkSignedOutPersonalAgentSession } from "./personal-agent-session";
+import {
+	checkSignedOutPersonalAgentSession,
+	poppyAccessError,
+	poppyAccessToken,
+} from "./personal-agent-session";
 import { handlePersonalAgentInterfaces } from "./personal-agent-interfaces";
 import { handlePersonalAgentConversations } from "./personal-agent-conversations";
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
@@ -772,10 +776,23 @@ const worker = {
 		const hasApiKeyHeader =
 			request.headers.get("X-API-Key") || request.headers.get("x-api-key");
 		const hasServiceBinding = isServiceBinding(request.headers);
-		const hasAnyAuth = hasAuthHeader || hasApiKeyHeader || hasServiceBinding;
-
 		const isMcpPath =
 			url.pathname === "/mcp" || url.pathname.startsWith("/mcp/");
+		const mcpEndpoint = url.pathname === "/mcp" || url.pathname === "/mcp/";
+		const poppyInterface =
+			/^\/mcp\/poppy\/(tasks|feedback|conversations(?:\/.*)?)$/.test(
+				url.pathname,
+			);
+		const hasPoppyAccessToken =
+			isMcpPath && poppyAccessToken(request.headers) !== undefined;
+		if (
+			hasPoppyAccessToken &&
+			(hasApiKeyHeader || hasServiceBinding || !(poppyInterface || mcpEndpoint))
+		)
+			return poppyAccessError("invalid_token");
+		const hasAnyAuth =
+			!hasPoppyAccessToken &&
+			(hasAuthHeader || hasApiKeyHeader || hasServiceBinding);
 		// Skill-run provenance the skill-runtime bridge asserts. Captured before the
 		// strip below and re-set only for validated service-binding callers, so an
 		// external caller cannot spoof it — memory_learn trusts x-tedix-skill-run-id
@@ -865,6 +882,12 @@ const worker = {
 
 		// Extract app information from hostname (needed for early app resolution below)
 		const hostnameInfo = extractAppFromHostname(hostname, env);
+		if (
+			hasPoppyAccessToken &&
+			hostnameInfo.type !== "subdomain" &&
+			hostnameInfo.type !== "custom"
+		)
+			return poppyAccessError("invalid_token");
 
 		// Resolve app early (Worker-level cache hit ~0ms) so proxy targets can
 		// validate against the exact resource audience recorded on their app row.
@@ -1528,10 +1551,12 @@ const worker = {
 			const { app } = resolvedApp;
 			if (app.organizationId) setD1LedgerOrganization(app.organizationId);
 			if (
-				(url.pathname === "/mcp" ||
-					/^\/mcp\/poppy\/(tasks|feedback|conversations(?:\/.*)?)$/.test(
-						url.pathname,
-					)) &&
+				hasPoppyAccessToken &&
+				(!app.organizationId || app.metadata?.mcpConfig?.authMode !== "public")
+			)
+				return poppyAccessError("invalid_token");
+			if (
+				(mcpEndpoint || poppyInterface) &&
 				!hasAnyAuth &&
 				app.organizationId &&
 				app.metadata?.mcpConfig?.authMode === "public"
@@ -1576,12 +1601,8 @@ const worker = {
 				return mcpRateLimitResponse(rateLimit);
 			}
 
-			// authz: verified signed-out Session; never supplies account authority.
-			if (
-				/^\/mcp\/poppy\/(tasks|feedback|conversations(?:\/.*)?)$/.test(
-					url.pathname,
-				)
-			) {
+			// authz: API verifies the Poppy Session and any issuer scope before dispatch.
+			if (poppyInterface) {
 				if (
 					!app.organizationId ||
 					app.metadata?.mcpConfig?.authMode !== "public"
@@ -1617,6 +1638,12 @@ const worker = {
 					env,
 				});
 				if (sessionError) return sessionError;
+				if (hasPoppyAccessToken) {
+					const headers = new Headers(request.headers);
+					headers.delete("Authorization");
+					headers.delete("Poppy-Session");
+					request = new Request(request, { headers, signal: request.signal });
+				}
 			}
 
 			if (url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) {

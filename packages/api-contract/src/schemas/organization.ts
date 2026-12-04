@@ -495,6 +495,16 @@ export const PersonalAgentDiscoverySchema = z.object({
 	auth: z.object({
 		disabled: z.literal(true),
 		issuer: DiscoveryHttpsUrlSchema.optional(),
+		scopes: z.record(z.string(), z.string()).optional(),
+		scope_hints: z
+			.record(
+				z.string(),
+				z.object({
+					changes: z.enum(["none", "reversible", "irreversible"]),
+					personal_data: z.boolean(),
+				}),
+			)
+			.optional(),
 	}),
 	tasks: z.object({ endpoint: DiscoveryHttpsUrlSchema }).optional(),
 	agent: z

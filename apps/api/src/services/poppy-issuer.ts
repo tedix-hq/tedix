@@ -1,4 +1,5 @@
 import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization";
+import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session";
 import {
 	createPersonalAgentAssertionVerifier,
 	PERSONAL_AGENT_ASSERTION_ALGORITHMS,
@@ -55,10 +56,66 @@ export async function loadPoppyIssuer(
 	return { issuer, db, organizationId: organization.id, policy: config.data };
 }
 
-export function poppyIssuerMetadata(issuer: PersonalAgentIssuer) {
+const scopeDescriptions = {
+	[POPPY_SCOPES.mcp]: [
+		"Use the company's public MCP tools. A tool can send information or make a change.",
+		"irreversible",
+		true,
+	],
+	[POPPY_SCOPES.tasks]: [
+		"See which tasks the company offers to personal agents.",
+		"none",
+		false,
+	],
+	[POPPY_SCOPES.feedback]: [
+		"Send the company a report about a task. The company can receive information included in the report.",
+		"irreversible",
+		true,
+	],
+	[POPPY_SCOPES.readConversation]: [
+		"Read messages and events in your agent's conversation with the company.",
+		"none",
+		true,
+	],
+	[POPPY_SCOPES.writeConversation]: [
+		"Start or update a conversation, send messages, and ask to speak with a person.",
+		"irreversible",
+		true,
+	],
+} as const;
+
+export function poppyResourceScopes(
+	policy: NonNullable<Awaited<ReturnType<typeof loadPoppyIssuer>>>["policy"],
+) {
+	const available = [
+		POPPY_SCOPES.mcp,
+		...(policy.interfaces ? [POPPY_SCOPES.tasks] : []),
+		...(policy.interfaces?.feedback ? [POPPY_SCOPES.feedback] : []),
+		...(policy.companyAgent
+			? [POPPY_SCOPES.readConversation, POPPY_SCOPES.writeConversation]
+			: []),
+	];
+	return {
+		scopes: Object.fromEntries(
+			available.map((scope) => [scope, scopeDescriptions[scope][0]]),
+		),
+		scope_hints: Object.fromEntries(
+			available.map((scope) => {
+				const [, changes, personal_data] = scopeDescriptions[scope];
+				return [scope, { changes, personal_data }];
+			}),
+		),
+	};
+}
+
+export function poppyIssuerMetadata({
+	issuer,
+	policy,
+}: NonNullable<Awaited<ReturnType<typeof loadPoppyIssuer>>>) {
 	return {
 		issuer: issuer.issuer,
 		protected_resources: issuer.resources,
+		scopes_supported: Object.keys(poppyResourceScopes(policy).scopes),
 		token_endpoint: `${issuer.issuer}/token`,
 		client_id_metadata_document_supported: true,
 		token_endpoint_auth_methods_supported: ["private_key_jwt"],

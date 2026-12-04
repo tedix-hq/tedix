@@ -1,6 +1,7 @@
 import { guardedFetch } from "@tedix/ssrf-guard";
 import {
 	calculateJwkThumbprint,
+	decodeJwt,
 	exportJWK,
 	generateKeyPair,
 	importJWK,
@@ -115,6 +116,7 @@ export interface PoppyCompanyDiscovery {
 	organization: { name?: string; domain: string };
 	/** Session `aud`: `https://` + the serving domain, lowercased. */
 	audience: string;
+	issuer?: string;
 	discoveryUrl: string;
 	/** First `apis` entry of type `mcp`, when listed. */
 	mcpUrl?: string;
@@ -182,6 +184,7 @@ export interface PersonalAgentClient {
 		audience: string;
 		sessionId?: string;
 		signed?: boolean;
+		accessToken?: string;
 	}): Promise<Response>;
 }
 
@@ -370,6 +373,8 @@ export function createPersonalAgentClient(
 					)
 				: undefined;
 			const tasks = document.tasks as { endpoint?: unknown } | undefined;
+			const issuer = (document.auth as { issuer?: unknown } | undefined)
+				?.issuer;
 			return {
 				protocolVersion: version,
 				organization: {
@@ -379,6 +384,7 @@ export function createPersonalAgentClient(
 						: {}),
 				},
 				audience: `https://${domain}`,
+				...(typeof issuer === "string" ? { issuer } : {}),
 				discoveryUrl,
 				...(mcp ? { mcpUrl: mcp.url } : {}),
 				...(agent ? { agentUrl: agent.endpoint } : {}),
@@ -396,6 +402,33 @@ export function createPersonalAgentClient(
 		async call(input) {
 			const method = (input.method ?? "GET").toUpperCase();
 			const headers: Record<string, string> = { ...(input.headers ?? {}) };
+			if (input.accessToken !== undefined) {
+				if (input.signed === false || new Headers(headers).has("Authorization"))
+					fail("invalid_request");
+				// Claims only limit where the credential is sent. The server verifies
+				// the signature, audience, session binding and grant before dispatch.
+				let claims: ReturnType<typeof decodeJwt>;
+				try {
+					claims = decodeJwt(input.accessToken);
+				} catch {
+					fail("invalid_request");
+				}
+				if (claims.iss !== input.audience || typeof claims.aud !== "string")
+					fail("invalid_request");
+				const resource = httpsUrl(claims.aud);
+				const target = httpsUrl(input.url);
+				if (
+					target.origin !== resource.origin ||
+					!(
+						target.pathname === resource.pathname ||
+						target.pathname.startsWith(
+							`${resource.pathname.replace(/\/$/, "")}/`,
+						)
+					)
+				)
+					fail("invalid_request");
+				headers.Authorization = `Bearer ${input.accessToken}`;
+			}
 			if (input.body !== undefined)
 				headers["Content-Type"] ??= "application/json";
 			// Streamable HTTP MCP servers answer 406 unless the client accepts
@@ -409,6 +442,7 @@ export function createPersonalAgentClient(
 					method,
 					identity: input.identity,
 					sessionId: input.sessionId,
+					accessToken: input.accessToken,
 				});
 				Object.assign(headers, session);
 			}
@@ -422,10 +456,13 @@ export function createPersonalAgentClient(
 						: {}),
 				},
 				{
-					allowHttp: options.allowInternalHosts ?? false,
+					allowHttp:
+						input.accessToken === undefined &&
+						(options.allowInternalHosts ?? false),
 					allowInternalHosts: options.allowInternalHosts ?? false,
 					allowTedixHosts: true,
 					fetchFn: options.fetchFn,
+					...(input.accessToken !== undefined ? { maxRedirects: 0 } : {}),
 				},
 			);
 		},

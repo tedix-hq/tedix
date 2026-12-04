@@ -29,7 +29,7 @@ export function registerPoppyIssuerRoutes(
 			await import("../services/poppy-issuer");
 		const context = await loadPoppyIssuer(c.env, c.req.param("organizationId"));
 		if (!context) return c.notFound();
-		return c.json(poppyIssuerMetadata(context.issuer));
+		return c.json(poppyIssuerMetadata(context));
 	});
 	for (const endpoint of ["token", "revoke"] as const) {
 		app.post(

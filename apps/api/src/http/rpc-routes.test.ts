@@ -104,6 +104,7 @@ it.each(
 					json: {
 						organizationId: "org-example",
 						sessionToken: "private-session-proof",
+						accessToken: "private-access-token",
 						url: "https://public.example/mcp/poppy/conversations?private-query",
 						body: {
 							id: "request",
@@ -129,6 +130,7 @@ it.each(
 		expect(response.status).toBe(200);
 		const logged = JSON.stringify(log.mock.calls);
 		expect(logged).not.toContain("private-session-proof");
+		expect(logged).not.toContain("private-access-token");
 		expect(logged).not.toContain("private-query");
 		expect(logged).not.toContain("private-conversation-text");
 		expect(logged).not.toContain("private-feedback-task");

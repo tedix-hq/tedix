@@ -3,7 +3,12 @@ import {
 	PersonalAgentSessionFailure,
 } from "@tedix/auth/personal-agent-session";
 import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization";
-import type { PersonalAgentSessionRequestSchema } from "@tedix/api-contract/schemas/personal-agent-session";
+import {
+	POPPY_SCOPES,
+	type PersonalAgentSessionRequestSchema,
+	type PoppyScope,
+} from "@tedix/api-contract/schemas/personal-agent-session";
+import { verifyPersonalAgentAccessToken } from "@tedix/auth/personal-agent-issuer";
 import type * as z from "zod";
 import type { DbClient } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
@@ -94,11 +99,12 @@ function logRefusal(
 	);
 }
 
-/** Verifies identity, then persists continuity; never mints account authority. */
+/** Verifies the request before persisting continuity. */
 export async function verifySignedOutPersonalAgentSession(
 	db: DbClient,
 	input: z.infer<typeof PersonalAgentSessionRequestSchema>,
 	env: IdentityHostEnv,
+	requiredScope: PoppyScope = POPPY_SCOPES.mcp,
 ) {
 	const app = await getAppByIdForOrganization(
 		db,
@@ -137,6 +143,7 @@ export async function verifySignedOutPersonalAgentSession(
 	if (
 		input.sessionToken === null &&
 		input.version === null &&
+		input.accessToken === undefined &&
 		config.data.unidentifiedVisitors === "allow"
 	) {
 		const allowed = await consumePersonalAgentClientRate(db, {
@@ -153,16 +160,44 @@ export async function verifySignedOutPersonalAgentSession(
 	const issuer = poppyIssuerUrl(env.API_URL, input.organizationId);
 	// Existing signed-out agents use the company domain as their audience.
 	const audiences = issuer ? [issuer, domain] : [domain];
+	let accessToken: { value: string; clientId: string } | undefined;
+	let grantedScope: string | undefined;
+	if (input.accessToken !== undefined) {
+		if (!issuer || !input.accessToken || !env.SECRETS_MASTER_KEY)
+			return { status: "invalid_token" as const };
+		try {
+			const token = await verifyPersonalAgentAccessToken(
+				env.SECRETS_MASTER_KEY,
+				{ issuer, resources: [config.data.mcpUrl] },
+				{ token: input.accessToken, resource: config.data.mcpUrl },
+			);
+			accessToken = { value: input.accessToken, clientId: token.clientId };
+			grantedScope = token.scope;
+		} catch {
+			return { status: "invalid_token" as const };
+		}
+	}
 	try {
 		const headers = new Headers();
 		if (input.sessionToken !== null)
 			headers.set("Poppy-Session", input.sessionToken);
 		if (input.version !== null) headers.set("Poppy-Version", input.version);
+		if (accessToken)
+			headers.set("Authorization", `Bearer ${accessToken.value}`);
 		const session = await verifierFor(env)({
 			request: new Request(input.url, { method: input.method, headers }),
-			audience: audiences,
+			audience: accessToken && issuer ? issuer : audiences,
 			policy: config.data,
+			...(accessToken ? { accessToken } : {}),
 		});
+		if (
+			grantedScope !== undefined &&
+			!grantedScope.split(" ").includes(requiredScope)
+		)
+			return {
+				status: "insufficient_scope" as const,
+				verifiedClientId: session.clientId,
+			};
 		const now = Date.now();
 		if (
 			!(await consumePersonalAgentClientRate(db, {

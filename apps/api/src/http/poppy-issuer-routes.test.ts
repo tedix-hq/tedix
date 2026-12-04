@@ -1,14 +1,23 @@
-import { generatePersonalAgentSigningKey } from "@tedix/auth/personal-agent-client";
+import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session";
+import {
+	createPersonalAgentClient,
+	generatePersonalAgentSigningKey,
+	SIMULATED_PERSONAL_AGENT_IDENTITIES,
+} from "@tedix/auth/personal-agent-client";
 import { derivePkceS256Challenge } from "@tedix/auth/oauth-cimd-state";
 import {
 	mintPersonalAgentAuthorizationCode,
 	verifyPersonalAgentAccessToken,
 } from "@tedix/auth/personal-agent-issuer";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { Hono } from "hono";
 import { expect, it, vi } from "vite-plus/test";
 import { registerPoppyIssuerRoutes } from "./poppy-issuer-routes";
+import { personalAgentConversation } from "../services/personal-agent-conversation";
+import { personalAgentInterfaces } from "../services/personal-agent-interfaces";
+import { verifySignedOutPersonalAgentSession } from "../services/personal-agent-session";
 
 const origin = "https://api.example.test";
 const company = "https://company.example";
@@ -27,7 +36,7 @@ function base64Url(input: Uint8Array): string {
 		.replace(/=+$/, "");
 }
 
-it("exchanges a URL client's code once, rotates its refresh grant and detects reuse", async () => {
+it("exchanges a code once, enforces resource, tenant and scope boundaries, and rotates and revokes refresh grants", async () => {
 	const sqlite = createMigratedSqlite();
 	try {
 		const insert = sqlite.prepare(
@@ -47,6 +56,12 @@ it("exchanges a URL client's code once, rotates its refresh grant and detects re
 						domain,
 						mcpUrl,
 						description: "Test services",
+						interfaces: { excludedTasks: [], feedback: true },
+						companyAgent: {
+							tediId: "00000000-0000-4000-8000-000000000001",
+							description: "Example agent",
+							publicInstructions: "Help visitors.",
+						},
 					},
 				}),
 			);
@@ -73,6 +88,7 @@ it("exchanges a URL client's code once, rotates its refresh grant and detects re
 			token_endpoint: `${issuer}/token`,
 			grant_types_supported: ["authorization_code", "refresh_token"],
 			revocation_endpoint: `${issuer}/revoke`,
+			scopes_supported: Object.values(POPPY_SCOPES),
 			code_challenge_methods_supported: ["S256"],
 			response_types_supported: [],
 			token_endpoint_auth_signing_alg_values_supported: ["ES256", "PS384"],
@@ -92,6 +108,11 @@ it("exchanges a URL client's code once, rotates its refresh grant and detects re
 		);
 
 		const { d, ...publishedKey } = await generatePersonalAgentSigningKey();
+		const client = createPersonalAgentClient({
+			clientId,
+			jwksUri,
+			signingKey: { ...publishedKey, d },
+		});
 		const privateKey = await crypto.subtle.importKey(
 			"jwk",
 			{ ...publishedKey, d },
@@ -103,7 +124,7 @@ it("exchanges a URL client's code once, rotates its refresh grant and detects re
 			expect(init?.redirect).toBe("manual");
 			if (url === clientId)
 				return Response.json({ client_id: clientId, jwks_uri: jwksUri });
-			if (url === jwksUri) return Response.json({ keys: [publishedKey] });
+			if (url === jwksUri) return Response.json(await client.jwks());
 			throw new Error(`Unexpected document URL: ${url}`);
 		});
 		vi.stubGlobal("fetch", fetch);
@@ -115,7 +136,7 @@ it("exchanges a URL client's code once, rotates its refresh grant and detects re
 				clientId,
 				redirectUri,
 				codeChallenge: await derivePkceS256Challenge(verifier),
-				scope: "orders:read",
+				scope: POPPY_SCOPES.mcp,
 				resources: [resource],
 			});
 		const code = await makeCode();
@@ -206,7 +227,11 @@ it("exchanges a URL client's code once, rotates its refresh grant and detects re
 				clientId,
 				resource,
 			}),
-		).resolves.toEqual({ subject: "fictional-member", scope: "orders:read" });
+		).resolves.toEqual({
+			subject: "fictional-member",
+			clientId,
+			scope: POPPY_SCOPES.mcp,
+		});
 		await expect(
 			verifyPersonalAgentAccessToken(secret, config, {
 				token: access_token,
@@ -235,7 +260,9 @@ it("exchanges a URL client's code once, rotates its refresh grant and detects re
 		).toEqual({ error: "invalid_target" });
 		expect(
 			await (
-				await refresh(refresh_token, "escalate", { scope: "orders:write" })
+				await refresh(refresh_token, "escalate", {
+					scope: POPPY_SCOPES.writeConversation,
+				})
 			).json(),
 		).toEqual({ error: "invalid_scope" });
 		const otherIssuer = `${origin}/poppy/issuer/org-other`;
@@ -258,7 +285,11 @@ it("exchanges a URL client's code once, rotates its refresh grant and detects re
 				clientId,
 				resource,
 			}),
-		).resolves.toEqual({ subject: "fictional-member", scope: "orders:read" });
+		).resolves.toEqual({
+			subject: "fictional-member",
+			clientId,
+			scope: POPPY_SCOPES.mcp,
+		});
 		expect(
 			await (await refresh(replacement.refresh_token, "family-revoked")).json(),
 		).toEqual({ error: "invalid_grant" });
@@ -282,6 +313,80 @@ it("exchanges a URL client's code once, rotates its refresh grant and detects re
 			).json(),
 		).toEqual({ error: "invalid_grant" });
 		expect(fetch).toHaveBeenCalledTimes(2);
+
+		// Configure the same resource in both tenants so only the issuer boundary
+		// can reject the second call. The same client is valid in both tenants.
+		sqlite
+			.prepare(
+				"UPDATE organizations SET metadata = json_set(metadata, '$.personalAgentProtocol.mcpUrl', ?) WHERE id = 'org-other'",
+			)
+			.run(resource);
+		const insertApp = sqlite.prepare(
+			"INSERT INTO apps (id, organization_id, name, slug, visibility, metadata) VALUES (?, ?, ?, ?, 'public', ?)",
+		);
+		for (const organization of ["company", "other"])
+			insertApp.run(
+				`app-${organization}`,
+				`org-${organization}`,
+				organization,
+				organization,
+				JSON.stringify({ mcpConfig: { authMode: "public" } }),
+			);
+		const db = coreDb(env);
+		async function signedRequest(
+			path: string,
+			method: "GET" | "POST",
+			organization = "company",
+		) {
+			const url = `${resource}${path}`;
+			const proof = await client.sessionHeaders({
+				url,
+				method,
+				accessToken: access_token,
+				audience: `${origin}/poppy/issuer/org-${organization}`,
+				identity: SIMULATED_PERSONAL_AGENT_IDENTITIES[0]!,
+			});
+			return {
+				url,
+				method,
+				accessToken: access_token,
+				organizationId: `org-${organization}`,
+				appId: `app-${organization}`,
+				sessionToken: proof["Poppy-Session"]!,
+				version: proof["Poppy-Version"]!,
+			};
+		}
+		expect(
+			await verifySignedOutPersonalAgentSession(
+				db,
+				await signedRequest("", "POST"),
+				env,
+			),
+		).toMatchObject({ status: "accepted" });
+		expect(
+			await verifySignedOutPersonalAgentSession(
+				db,
+				await signedRequest("", "POST", "other"),
+				env,
+			),
+		).toEqual({ status: "invalid_token" });
+		const tasks = await signedRequest("/poppy/tasks", "GET");
+		expect(await personalAgentInterfaces(db, env, tasks)).toMatchObject({
+			status: "insufficient_scope",
+		});
+		expect(
+			await personalAgentInterfaces(db, env, {
+				...(await signedRequest("/poppy/feedback", "POST")),
+				report: { task: "Example", description: "Test feedback" },
+			}),
+		).toMatchObject({ status: "insufficient_scope" });
+		expect(
+			await personalAgentConversation(
+				db,
+				env,
+				await signedRequest("/poppy/conversations", "POST"),
+			),
+		).toEqual({ httpStatus: 403, body: { error: "insufficient_scope" } });
 	} finally {
 		vi.unstubAllGlobals();
 		sqlite.close();

@@ -42,6 +42,7 @@ secret on this machine.
       listed Poppy agent endpoint (conversations), then its MCP, then tasks.
       --unsigned sends the same request without Poppy headers, which the company
       answers as unidentified. Pass the same --session id to continue a session.
+      Set TEDIX_POPPY_ACCESS_TOKEN to use an issuer token for a signed request.
 
 Key material is read from --key-file, TEDIX_POPPY_AGENT_KEY_FILE (a path), or
 TEDIX_POPPY_AGENT_JWK (inline JWK JSON). It is never printed or committed.`;
@@ -189,11 +190,18 @@ export async function runPoppyCommand(
 				const company = poppy.company?.trim();
 				const identityId = poppy.identity?.trim();
 				if (!company || !identityId) fail(poppyUsage());
+				const accessToken =
+					process.env.TEDIX_POPPY_ACCESS_TOKEN?.trim() || undefined;
+				if (accessToken && poppy.unsigned)
+					fail("An issuer access token needs a signed request.");
 				if (!poppy.unsigned && !poppy.clientId?.trim())
 					fail("A signed call needs --client-id <url>.");
 				const identity = identityById(identityId);
 				const client = await makeClient(poppy, !poppy.unsigned);
 				const discovery = await client.discoverCompany(company);
+				const audience = accessToken ? discovery.issuer : discovery.audience;
+				if (!audience)
+					fail("The company discovery document does not list a Poppy issuer.");
 				const surface = poppy.surface ?? "auto";
 				if (!["auto", "conversations", "mcp", "tasks"].includes(surface))
 					fail(`Unknown surface "${surface}".`);
@@ -238,7 +246,8 @@ export async function runPoppyCommand(
 					method,
 					...(body !== undefined ? { body } : {}),
 					identity,
-					audience: discovery.audience,
+					audience,
+					accessToken,
 					sessionId: poppy.sessionId,
 					signed: !poppy.unsigned,
 				});

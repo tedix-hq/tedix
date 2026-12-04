@@ -3,13 +3,28 @@ import {
 	hmacSha256,
 	timingSafeEqual,
 } from "@tedix/worker-kit/crypto";
-import { EncryptJWT, jwtDecrypt, jwtVerify, SignJWT } from "jose";
+import {
+	decodeProtectedHeader,
+	EncryptJWT,
+	jwtDecrypt,
+	jwtVerify,
+	SignJWT,
+} from "jose";
 import { derivePkceS256Challenge } from "./oauth-cimd-state";
 
 const CODE_LIFETIME = 120;
 const ACCESS_LIFETIME = 300;
 const REFRESH_LIFETIME = 30 * 24 * 60 * 60;
 const ACCESS_TYPE = "tedix-poppy-access+jwt";
+
+/** Dispatch hint only. The resource must still verify the complete token. */
+export function isPersonalAgentAccessToken(token: string): boolean {
+	try {
+		return decodeProtectedHeader(token).typ === ACCESS_TYPE;
+	} catch {
+		return false;
+	}
+}
 
 export interface PersonalAgentIssuer {
 	issuer: string;
@@ -284,7 +299,7 @@ export async function exchangePersonalAgentRefreshToken(
 export async function verifyPersonalAgentAccessToken(
 	secret: string,
 	issuer: PersonalAgentIssuer,
-	expected: { token: string; resource: string; clientId: string },
+	expected: { token: string; resource: string; clientId?: string },
 ) {
 	checkTargets(issuer, [expected.resource]);
 	const { payload } = await jwtVerify(
@@ -300,9 +315,15 @@ export async function verifyPersonalAgentAccessToken(
 	);
 	requireGrant(
 		payload.aud === expected.resource &&
-			payload.client_id === expected.clientId &&
+			typeof payload.client_id === "string" &&
+			(expected.clientId === undefined ||
+				payload.client_id === expected.clientId) &&
 			typeof payload.sub === "string" &&
 			typeof payload.scope === "string",
 	);
-	return { subject: payload.sub, scope: payload.scope };
+	return {
+		subject: payload.sub,
+		clientId: payload.client_id,
+		scope: payload.scope,
+	};
 }
