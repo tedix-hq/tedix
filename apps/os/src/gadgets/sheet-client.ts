@@ -3,6 +3,8 @@ import type {
 	OsOutputContent,
 	OsWorkbook,
 	OsWorkbookCellFormat,
+	OsWorkbookChart,
+	OsWorkbookPivot,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
@@ -76,6 +78,15 @@ import {
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
+import {
+	chartData,
+	chartSvg,
+	refreshPivotSheet,
+} from "../lib/workbook-visuals";
+import {
+	osWorkbookPivotFields,
+	workbookRangeText,
+} from "@tedix/api-contract/utils/os-workbook-pivot";
 
 type Content = Extract<OsOutputContent, { kind: "sheet" }>;
 type Saved = {
@@ -156,6 +167,7 @@ const css = [
 	// The grid is the only part that grows and scrolls.
 	`.stage{flex:1;min-height:0;position:relative;display:flex}`,
 	`.grid{flex:1;min-width:0;overflow:auto;outline:none;position:relative;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 24%,transparent) transparent;overscroll-behavior:contain}`,
+	`.chart-layer{position:absolute;inset:0;pointer-events:none;z-index:5;overflow:visible}.sheet-chart{position:absolute;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 8px 24px color-mix(in srgb,#000 18%,transparent);pointer-events:auto;overflow:hidden}.sheet-chart header{display:flex;align-items:center;gap:6px;min-height:24px}.sheet-chart header strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.sheet-chart button,.sheet-chart select{height:24px;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:11px}.sheet-chart button{padding:0 6px;cursor:pointer}.sheet-chart select{max-width:100px;padding:0 4px}.sheet-chart svg{display:block;width:100%;height:calc(100% - 28px);overflow:visible}.sheet-chart .chart-empty{margin:auto;color:var(--muted-fg);text-align:center;font-size:12px}`,
 	`table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:max-content}`,
 	`th,td{padding:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);height:${ROW}px;overflow:hidden;position:relative}`,
 	`th{font-size:11.5px;font-weight:500;color:var(--muted-fg);background:var(--muted);user-select:none;transition:background-color .1s var(--ease),color .1s var(--ease)}`,
@@ -265,13 +277,14 @@ export async function mountSheetClient(
 	) =>
 		`<label class="icon" title="${label}">${glyph(name)}<i class="swatch" aria-hidden="true"></i><input id="${id}" aria-label="${label}" type="color" value="${value}"></label>`;
 	root.innerHTML = `<h1 class="sr">Sheet</h1>
-<div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1">${iconButton('id="undo"', "Undo (Ctrl/⌘ Z)", "undo")}${iconButton('id="redo"', "Redo (Ctrl/⌘ Shift Z)", "redo")}</span><span class="group" data-priority="1">${formatButtons}</span><span class="group" data-priority="3"><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down (Ctrl/⌘ D)", "fillDown")}${iconButton('id="fill-right"', "Fill right (Ctrl/⌘ R)", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Filter" aria-label="Filter" aria-pressed="false">Filter</button></span><span class="group" data-priority="6">${iconButton('id="add-row"', "Add row", "addRow")}${iconButton('id="add-column"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span><span class="group" data-priority="1">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}</span></div><div class="bar-end">${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
+<div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1">${iconButton('id="undo"', "Undo (Ctrl/⌘ Z)", "undo")}${iconButton('id="redo"', "Redo (Ctrl/⌘ Shift Z)", "redo")}</span><span class="group" data-priority="1">${formatButtons}</span><span class="group" data-priority="3"><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down (Ctrl/⌘ D)", "fillDown")}${iconButton('id="fill-right"', "Fill right (Ctrl/⌘ R)", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Filter" aria-label="Filter" aria-pressed="false">Filter</button><button type="button" id="add-chart" class="icon text" title="Add a chart for the selection" aria-label="Add chart">Chart</button><button type="button" id="add-pivot" class="icon text" title="Summarize the selection in a pivot table" aria-label="Add pivot table">Pivot</button></span><span class="group" data-priority="6">${iconButton('id="add-row"', "Add row", "addRow")}${iconButton('id="add-column"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span><span class="group" data-priority="1">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}</span></div><div class="bar-end">${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
 <div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false"></div>
-<div class="stage"><div class="grid" tabindex="0" aria-label="Spreadsheet keyboard navigation"><table role="grid" aria-label="Sheet cells" aria-multiselectable="true"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div class="overlay"><div class="find" role="search" hidden><input id="find-value" type="search" placeholder="Find in sheet" aria-label="Find in sheet" autocomplete="off"><span id="find-count" role="status" aria-live="polite"></span><button type="button" id="find-previous" aria-label="Previous match" title="Previous match (⇧↵)">↑</button><button type="button" id="find-next" aria-label="Next match" title="Next match (↵)">↓</button><button type="button" id="find-options" aria-label="Search options" title="Search options" aria-haspopup="menu">…</button><button type="button" id="find-close" aria-label="Close" title="Close (Esc)">✕</button></div><div id="updates" role="status" aria-live="polite"></div><div class="command" hidden><label id="command-label" for="command-value"></label><input id="command-value"><button type="button" id="command-apply" class="primary">Apply</button><button type="button" id="command-cancel">Cancel</button></div></div></div>
+ <div class="stage"><div class="grid" tabindex="0" aria-label="Spreadsheet keyboard navigation"><table role="grid" aria-label="Sheet cells" aria-multiselectable="true"><colgroup></colgroup><thead></thead><tbody></tbody></table><div class="chart-layer" aria-label="Charts"></div></div><div class="overlay"><div class="find" role="search" hidden><input id="find-value" type="search" placeholder="Find in sheet" aria-label="Find in sheet" autocomplete="off"><span id="find-count" role="status" aria-live="polite"></span><button type="button" id="find-previous" aria-label="Previous match" title="Previous match (⇧↵)">↑</button><button type="button" id="find-next" aria-label="Next match" title="Next match (↵)">↓</button><button type="button" id="find-options" aria-label="Search options" title="Search options" aria-haspopup="menu">…</button><button type="button" id="find-close" aria-label="Close" title="Close (Esc)">✕</button></div><div id="updates" role="status" aria-live="polite"></div><div class="command" hidden><label id="command-label" for="command-value"></label><input id="command-value"><button type="button" id="command-apply" class="primary">Apply</button><button type="button" id="command-cancel">Cancel</button></div></div></div>
 <div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div></div>`;
 	const q = <T extends HTMLElement = HTMLElement>(selector: string) =>
 		root.querySelector<T>(selector)!;
 	const grid = q(".grid"),
+		chartLayer = q(".chart-layer"),
 		table = q<HTMLTableElement>("table"),
 		colgroup = q("colgroup"),
 		thead = q("thead"),
@@ -435,8 +448,14 @@ export async function mountSheetClient(
 		typeof requestAnimationFrame === "function"
 			? requestAnimationFrame(run)
 			: setTimeout(run, 16);
-	const editable = () =>
+	const activeIsPivot = () => {
+		const workbook = draft?.workbook;
+		return !!workbook?.sheets.find((item) => item.id === workbook.activeSheetId)
+			?.pivot;
+	};
+	const canSave = () =>
 		canEdit && available && !busy && !destroyed && !retainedConflict && !!draft;
+	const editable = () => canSave() && !activeIsPivot();
 	const unsaved = () => dirty || formulaDirty || !!editing;
 
 	// ---- Status -------------------------------------------------------------
@@ -474,6 +493,8 @@ export async function mountSheetClient(
 			);
 		else if (busy) setStatus("loading", "Loading…");
 		else if (available && !canEdit) setStatus("readonly", "View only");
+		else if (available && activeIsPivot())
+			setStatus("readonly", "Pivot table. Edit source data to refresh it.");
 		else setStatus("idle");
 	}
 	/** A short message about what just happened; it clears on its own. */
@@ -512,7 +533,7 @@ export async function mountSheetClient(
 		tabs.disabled = busy || !available;
 		q<HTMLButtonElement>("#download").disabled = busy || !available;
 		grid.hidden = !available;
-		table.setAttribute("aria-readonly", String(!canEdit));
+		table.setAttribute("aria-readonly", String(!on));
 	}
 
 	// ---- Draft kept by the host as a safety net -------------------------------
@@ -747,6 +768,7 @@ export async function mountSheetClient(
 			adopt(content);
 			paintWindow();
 			syncChrome();
+			renderCharts();
 		} catch (error) {
 			if (!destroyed) note(text(error), true);
 		}
@@ -1569,6 +1591,84 @@ export async function mountSheetClient(
 		paintSelection();
 		syncChrome();
 	}
+	function renderCharts() {
+		chartLayer.replaceChildren();
+		if (!draft) return;
+		const current = sheet();
+		for (const chart of current.charts ?? []) {
+			const card = document.createElement("section");
+			card.className = "sheet-chart";
+			card.dataset.chart = chart.id;
+			card.style.left = `${chart.x}px`;
+			card.style.top = `${chart.y}px`;
+			card.style.width = `${chart.width}px`;
+			card.style.height = `${chart.height}px`;
+			card.setAttribute("aria-label", chart.title || "Spreadsheet chart");
+			for (const event of ["mousedown", "click", "dblclick", "contextmenu"])
+				card.addEventListener(event, (e) => e.stopPropagation());
+
+			const header = document.createElement("header");
+			const title = document.createElement("strong");
+			title.textContent = chart.title || chart.range;
+			header.append(title);
+			const type = document.createElement("select");
+			type.setAttribute("aria-label", "Chart type");
+			for (const [value, label] of [
+				["line", "Line"],
+				["area", "Area"],
+				["pie", "Pie"],
+				["stackedBar", "Stacked bar"],
+			] as const) {
+				const option = document.createElement("option");
+				option.value = value;
+				option.textContent = label;
+				option.selected = value === chart.type;
+				type.append(option);
+			}
+			type.onchange = () =>
+				workbook((value) => ({
+					...value,
+					sheets: value.sheets.map((item) =>
+						item.id === current.id
+							? {
+									...item,
+									charts: (item.charts ?? []).map((saved) =>
+										saved.id === chart.id
+											? {
+													...saved,
+													type: type.value as OsWorkbookChart["type"],
+												}
+											: saved,
+									),
+								}
+							: item,
+					),
+				}));
+			const remove = document.createElement("button");
+			remove.type = "button";
+			remove.textContent = "Remove";
+			remove.setAttribute("aria-label", "Remove chart");
+			remove.onclick = () =>
+				workbook((value) => ({
+					...value,
+					sheets: value.sheets.map((item) =>
+						item.id === current.id
+							? {
+									...item,
+									charts: (item.charts ?? []).filter(
+										(saved) => saved.id !== chart.id,
+									),
+								}
+							: item,
+					),
+				}));
+			header.append(type, remove);
+			const graphic = document.createElement("div");
+			graphic.innerHTML = chartSvg(chart, chartData(current, chart));
+			card.append(header, graphic);
+			chartLayer.append(card);
+		}
+	}
 	/** Redraw after the sheet itself changed. Scroll and selection stay put. */
 	function syncGrid() {
 		if (!draft) return;
@@ -1587,6 +1687,8 @@ export async function mountSheetClient(
 		paintSelection(true);
 		syncChrome();
 		historyButtons();
+		controls();
+		renderCharts();
 	}
 	/** Let the grid cover the pane, and grow it when the pane does. */
 	function measure() {
@@ -3622,6 +3724,96 @@ export async function mountSheetClient(
 		workbook((w) => insertColumns(w, sheet().id, sheet().columns.length, 1));
 	};
 	q("#add-sheet").onclick = () => structure("add-sheet");
+	q("#add-chart").onclick = () => {
+		if (!editable()) return;
+		const current = sheet();
+		if ((current.charts?.length ?? 0) >= 100) {
+			note("A sheet can hold up to 100 charts.", true);
+			return;
+		}
+		const selected = bounds();
+		ensure(selected.rowEnd, selected.columnEnd);
+		const id = `chart-${crypto.randomUUID()}`;
+		const chart: OsWorkbookChart = {
+			id,
+			type: "line",
+			range: workbookRangeText(selected),
+			title: `Chart ${current.charts?.length ? current.charts.length + 1 : 1}`,
+			xAxisTitle: "",
+			yAxisTitle: "",
+			legend: true,
+			firstRowHeaders: false,
+			firstColLabels: selected.columnStart < selected.columnEnd,
+			smooth: false,
+			x:
+				INDEX +
+				current.columns
+					.slice(0, selected.columnEnd + 1)
+					.reduce((sum, column) => sum + column.width, 0) +
+				16,
+			y: HEAD + (offsets[selected.rowStart] ?? selected.rowStart * ROW),
+			width: 520,
+			height: 320,
+		};
+		workbook((value) => ({
+			...value,
+			sheets: value.sheets.map((item) =>
+				item.id === current.id
+					? { ...item, charts: [...(item.charts ?? []), chart] }
+					: item,
+			),
+		}));
+	};
+	q("#add-pivot").onclick = () => {
+		if (!editable()) return;
+		const current = sheet(),
+			selected = bounds();
+		ensure(selected.rowEnd, selected.columnEnd);
+		const fields = osWorkbookPivotFields(current, selected);
+		if (fields.length < 2) {
+			note("Select a row label and at least one value column.", true);
+			return;
+		}
+		if (draft!.workbook!.sheets.length >= 32) {
+			note("A workbook can hold up to 32 sheets.", true);
+			return;
+		}
+		const pivot: OsWorkbookPivot = {
+			sourceSheetId: current.id,
+			sourceRange: workbookRangeText(selected),
+			rowField: fields[0]!.name,
+			columnField: fields.length >= 3 ? fields[1]!.name : "",
+			valueField: fields.length >= 3 ? fields[2]!.name : fields[1]!.name,
+			aggregate: "sum",
+			showRowTotals: true,
+			showColumnTotals: true,
+			filterField: "",
+			filterValues: [],
+		};
+		let name = "Pivot",
+			suffix = 2;
+		while (
+			draft!.workbook!.sheets.some(
+				(item) => item.name.toLowerCase() === name.toLowerCase(),
+			)
+		)
+			name = `Pivot ${suffix++}`;
+		const next = refreshPivotSheet(
+			current,
+			pivot,
+			`pivot-${crypto.randomUUID()}`,
+			name,
+		);
+		if (!next) {
+			note("This selection is too large or does not fit a pivot table.", true);
+			return;
+		}
+		workbook((value) => ({
+			...value,
+			activeSheetId: next.id,
+			sheets: [...value.sheets, next],
+		}));
+	};
 	tabs.onchange = () => switchTab(tabs.value);
 	q("#sum").onclick = () => workbook((w) => autoSum(w, sheet().id, bounds()));
 	q("#fill-down").onclick = () =>
@@ -4143,7 +4335,7 @@ export async function mountSheetClient(
 			saveQueued = true;
 			return saving;
 		}
-		if (!editable() || reviewing || !dirty || choice > basis || merging) {
+		if (!canSave() || reviewing || !dirty || choice > basis || merging) {
 			if (!dirty) flash = false;
 			return Promise.resolve();
 		}

@@ -9,6 +9,7 @@
  */
 
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import { XMLParser } from "fast-xml-parser";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
@@ -241,6 +242,63 @@ describe("xlsx export", () => {
 		expect(second.worksheet.sheetData.row[1]!.c[1]!.f).toBe(
 			'IF(Pipeline!$B$2>1000,"A1 big",LOG10(Pipeline!B2:B3))',
 		);
+	});
+
+	it("exports in-sheet charts as native Excel chart parts with cached values", async () => {
+		const content = structuredClone(workbookContent);
+		content.workbook!.sheets[0]!.charts = (
+			["line", "area", "pie", "stackedBar"] as const
+		).map((type, index) => ({
+			id: `revenue-${type}`,
+			type,
+			range: "A1:B2",
+			title: `Pipeline revenue ${type}`,
+			xAxisTitle: "Deal",
+			yAxisTitle: "Amount",
+			legend: true,
+			firstRowHeaders: false,
+			firstColLabels: true,
+			smooth: false,
+			x: 44 + 210 + 16,
+			y: 22 + index * 340,
+			width: 520,
+			height: 320,
+		}));
+		const file = await buildOsOutputOfficeExport("xlsx", content, "Pipeline");
+		expect(partNames(file)).toContain("xl/drawings/drawing1.xml");
+		expect(partNames(file)).toContain("xl/drawings/_rels/drawing1.xml.rels");
+		expect(partNames(file)).toContain("xl/charts/chart1.xml");
+		expect(partNames(file)).toContain("xl/charts/chart4.xml");
+		expect(partNames(file)).toContain("xl/worksheets/_rels/sheet1.xml.rels");
+		expectDeclaredPartsExist(file);
+		expectRelationshipsResolve(file);
+
+		const sheet = readPart(file, "xl/worksheets/sheet1.xml");
+		expect(sheet.worksheet.drawing["@r:id"]).toBe("rId1");
+		const chartBytes = unzipSync(file)["xl/charts/chart1.xml"]!;
+		const chartXml = new TextDecoder().decode(chartBytes);
+		expect(chartXml).toContain("<c:lineChart>");
+		expect(chartXml).toContain("&apos;Pipeline&apos;!$A$2:$A$3");
+		expect(chartXml).toContain("&apos;Pipeline&apos;!$B$2:$B$3");
+		expect(chartXml).toContain("<c:v>1200</c:v>");
+		expect(chartXml).toContain("<c:v>800</c:v>");
+		const imported = await readOfficeFile(file, "xlsx");
+		if (imported.kind !== "sheet") throw new Error("Expected an XLSX workbook");
+		expect(imported.sheets[0]!.charts?.map((chart) => chart.type)).toEqual([
+			"line",
+			"area",
+			"pie",
+			"stackedBar",
+		]);
+		expect(imported.sheets[0]!.charts?.[0]).toMatchObject({
+			type: "line",
+			range: "A1:B2",
+			title: "Pipeline revenue line",
+			xAxisTitle: "Deal",
+			yAxisTitle: "Amount",
+			firstColLabels: true,
+			firstRowHeaders: false,
+		});
 	});
 
 	it("keeps formats addressable and the style table well-formed", async () => {

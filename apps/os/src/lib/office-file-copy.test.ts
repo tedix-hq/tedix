@@ -21,6 +21,23 @@ describe("editableCopyContent", () => {
 						[null, 13.5, true],
 					],
 					formulas: [{ row: 3, column: 1, formula: "SUM(B2:B3)" }],
+					charts: [
+						{
+							type: "line",
+							range: "A1:B2",
+							title: "Prices",
+							xAxisTitle: "Item",
+							yAxisTitle: "Price",
+							legend: true,
+							firstRowHeaders: false,
+							firstColLabels: true,
+							smooth: false,
+							x: 380,
+							y: 22,
+							width: 520,
+							height: 320,
+						},
+					],
 				},
 				{ name: "Budget", rows: [], formulas: [] },
 			],
@@ -42,6 +59,9 @@ describe("editableCopyContent", () => {
 		});
 		expect(budget!.rows[2]![2]!.format).toEqual({ numberFormat: "text" });
 		expect(budget!.rows[0]![0]).toEqual({ input: "Item", value: "Item" });
+		expect(budget!.charts).toMatchObject([
+			{ id: "chart-1", type: "line", range: "A1:B2", title: "Prices" },
+		]);
 	});
 
 	it("keeps the formulas working in the sheet editor's calculator", async () => {

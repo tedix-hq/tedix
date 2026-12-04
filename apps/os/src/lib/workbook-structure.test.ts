@@ -86,6 +86,47 @@ describe("workbook structure", () => {
 			"=Data!A3+SUM(Data!$B$1:B5)+A2",
 		);
 	});
+	it("rewrites chart and pivot source ranges with row insertions and deletions", () => {
+		const value = book();
+		value.sheets[0]!.charts = [
+			{
+				id: "chart",
+				type: "line",
+				range: "A1:B4",
+				title: "",
+				xAxisTitle: "",
+				yAxisTitle: "",
+				legend: true,
+				firstRowHeaders: false,
+				firstColLabels: true,
+				smooth: false,
+				x: 200,
+				y: 22,
+				width: 520,
+				height: 320,
+			},
+		];
+		value.sheets[1]!.pivot = {
+			sourceSheetId: "data",
+			sourceRange: "A2:C5",
+			rowField: "A",
+			columnField: "B",
+			valueField: "C",
+			aggregate: "sum",
+			showRowTotals: true,
+			showColumnTotals: true,
+			filterField: "",
+			filterValues: [],
+		};
+
+		const inserted = insertRows(value, "data", 2);
+		expect(inserted.sheets[0]!.charts?.[0]!.range).toBe("A1:B5");
+		expect(inserted.sheets[1]!.pivot?.sourceRange).toBe("A2:C6");
+
+		const deleted = deleteRows(inserted, "data", 2);
+		expect(deleted.sheets[0]!.charts?.[0]!.range).toBe("A1:B4");
+		expect(deleted.sheets[1]!.pivot?.sourceRange).toBe("A2:C5");
+	});
 	it("invalidates deleted cells and fully deleted ranges, shrinking partial overlaps", () => {
 		const value = book();
 		value.sheets[1]!.rows[0]![0] = {

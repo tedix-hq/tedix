@@ -1,0 +1,333 @@
+import type {
+	OsWorkbook,
+	OsWorkbookCell,
+	OsWorkbookPivot,
+	OsWorkbookSheet,
+} from "../schemas/os-workspaces";
+import {
+	OS_SHEET_MAX_COLUMNS,
+	OS_SHEET_MAX_ROWS,
+} from "@tedix/api-contract/utils/os-output-limits";
+
+const MAX_PIVOT_SOURCE_CELLS = 200_000;
+const MAX_PIVOT_OUTPUT_CELLS = 100_000;
+
+export interface OsWorkbookCellRange {
+	rowStart: number;
+	rowEnd: number;
+	columnStart: number;
+	columnEnd: number;
+}
+
+const columnNumber = (label: string) => {
+	let value = 0;
+	for (const character of label.toUpperCase())
+		value = value * 26 + character.charCodeAt(0) - 64;
+	return value - 1;
+};
+
+const columnName = (index: number) => {
+	let value = "";
+	for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26))
+		value = String.fromCharCode(65 + ((n - 1) % 26)) + value;
+	return value;
+};
+
+export function workbookRangeText(range: OsWorkbookCellRange): string {
+	const first = `${columnName(range.columnStart)}${range.rowStart + 1}`;
+	const last = `${columnName(range.columnEnd)}${range.rowEnd + 1}`;
+	return first === last ? first : `${first}:${last}`;
+}
+
+export function parseWorkbookRange(input: string): OsWorkbookCellRange | null {
+	const match =
+		/^\$?([A-Z]{1,3})\$?([1-9]\d*)(?::\$?([A-Z]{1,3})\$?([1-9]\d*))?$/i.exec(
+			input.trim(),
+		);
+	if (!match) return null;
+	const firstColumn = columnNumber(match[1]!);
+	const firstRow = Number(match[2]) - 1;
+	const secondColumn = columnNumber(match[3] ?? match[1]!);
+	const secondRow = Number(match[4] ?? match[2]) - 1;
+	if (
+		firstColumn < 0 ||
+		secondColumn < 0 ||
+		firstColumn >= 702 ||
+		secondColumn >= 702 ||
+		firstRow >= 50_000 ||
+		secondRow >= 50_000
+	)
+		return null;
+	return {
+		rowStart: Math.min(firstRow, secondRow),
+		rowEnd: Math.max(firstRow, secondRow),
+		columnStart: Math.min(firstColumn, secondColumn),
+		columnEnd: Math.max(firstColumn, secondColumn),
+	};
+}
+
+const display = (cell: OsWorkbookCell | null | undefined): string => {
+	if (!cell || cell.value == null || cell.value === "") return "";
+	if (typeof cell.value === "boolean") return cell.value ? "TRUE" : "FALSE";
+	return String(cell.value);
+};
+
+function numericValue(cell: OsWorkbookCell | null | undefined): number | null {
+	const value = cell?.value;
+	return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function safeTextCell(value: string): OsWorkbookCell {
+	return {
+		input: value,
+		value,
+		format: { numberFormat: "text" },
+	};
+}
+
+function pivotCell(value: string | number | null): OsWorkbookCell {
+	if (typeof value === "number" && Number.isFinite(value))
+		return { input: String(value), value };
+	return safeTextCell(String(value ?? ""));
+}
+
+export function osWorkbookPivotFields(
+	sheet: OsWorkbookSheet,
+	range: OsWorkbookCellRange,
+) {
+	const seen = new Map<string, number>();
+	return sheet.columns
+		.slice(range.columnStart, range.columnEnd + 1)
+		.map((column, i) => {
+			const base = column.label.trim() || `Column ${range.columnStart + i + 1}`;
+			const occurrence = (seen.get(base.toLowerCase()) ?? 0) + 1;
+			seen.set(base.toLowerCase(), occurrence);
+			return {
+				name: occurrence === 1 ? base : `${base} (${occurrence})`,
+				column: range.columnStart + i,
+			};
+		});
+}
+
+interface PivotAggregate {
+	count: number;
+	numericCount: number;
+	sum: number;
+	min: number;
+	max: number;
+}
+
+function emptyAggregate(): PivotAggregate {
+	return { count: 0, numericCount: 0, sum: 0, min: Infinity, max: -Infinity };
+}
+
+function addAggregate(
+	state: PivotAggregate,
+	cell: OsWorkbookCell | null | undefined,
+	mode: OsWorkbookPivot["aggregate"],
+): void {
+	if (mode === "count") {
+		if (display(cell) !== "") state.count += 1;
+		return;
+	}
+	const value = numericValue(cell);
+	if (value === null) return;
+	state.numericCount += 1;
+	state.sum += value;
+	state.min = Math.min(state.min, value);
+	state.max = Math.max(state.max, value);
+}
+
+function aggregateValue(
+	state: PivotAggregate | undefined,
+	mode: OsWorkbookPivot["aggregate"],
+): number {
+	if (!state) return 0;
+	if (mode === "count") return state.count;
+	if (!state.numericCount) return 0;
+	switch (mode) {
+		case "average":
+			return state.sum / state.numericCount;
+		case "min":
+			return state.min;
+		case "max":
+			return state.max;
+		default:
+			return state.sum;
+	}
+}
+
+export function buildOsWorkbookPivotRows(
+	workbook: OsWorkbook,
+	pivot: OsWorkbookPivot,
+): { columns: string[]; rows: Array<Array<OsWorkbookCell | null>> } | null {
+	const source = workbook.sheets.find(
+		(sheet) => sheet.id === pivot.sourceSheetId,
+	);
+	const range = parseWorkbookRange(pivot.sourceRange);
+	if (
+		!source ||
+		!range ||
+		(range.rowEnd - range.rowStart + 1) *
+			(range.columnEnd - range.columnStart + 1) >
+			MAX_PIVOT_SOURCE_CELLS
+	)
+		return null;
+	const fields = osWorkbookPivotFields(source, range);
+	const rowField = fields.find((field) => field.name === pivot.rowField);
+	const columnField = pivot.columnField
+		? fields.find((field) => field.name === pivot.columnField)
+		: undefined;
+	const valueField = fields.find((field) => field.name === pivot.valueField);
+	const filterField = fields.find((field) => field.name === pivot.filterField);
+	if (
+		!rowField ||
+		!valueField ||
+		(pivot.columnField && !columnField) ||
+		(pivot.filterField && !filterField)
+	)
+		return null;
+	const rowKeys = new Set<string>();
+	const columnKeys = new Set<string>();
+	const cellAggregates = new Map<string, PivotAggregate>();
+	const rowTotals = new Map<string, PivotAggregate>();
+	const columnTotals = new Map<string, PivotAggregate>();
+	const grandTotal = emptyAggregate();
+	for (let rowIndex = range.rowStart; rowIndex <= range.rowEnd; rowIndex++) {
+		const row = source.rows[rowIndex] ?? [];
+		const rowKey = display(row[rowField.column]) || "(Blank)";
+		const columnKey = columnField
+			? display(row[columnField.column]) || "(Blank)"
+			: "";
+		const filterValue = filterField
+			? display(row[filterField.column]) || "(Blank)"
+			: "";
+		if (
+			filterField &&
+			pivot.filterValues.length > 0 &&
+			!pivot.filterValues.includes(filterValue)
+		)
+			continue;
+		rowKeys.add(rowKey);
+		if (columnField) columnKeys.add(columnKey);
+		const key = JSON.stringify([rowKey, columnKey]);
+		let cell = cellAggregates.get(key);
+		if (!cell) cellAggregates.set(key, (cell = emptyAggregate()));
+		addAggregate(cell, row[valueField.column], pivot.aggregate);
+		if (pivot.showRowTotals && columnField) {
+			let total = rowTotals.get(rowKey);
+			if (!total) rowTotals.set(rowKey, (total = emptyAggregate()));
+			addAggregate(total, row[valueField.column], pivot.aggregate);
+		}
+		if (pivot.showColumnTotals) {
+			if (columnField) {
+				let total = columnTotals.get(columnKey);
+				if (!total) columnTotals.set(columnKey, (total = emptyAggregate()));
+				addAggregate(total, row[valueField.column], pivot.aggregate);
+			}
+			addAggregate(grandTotal, row[valueField.column], pivot.aggregate);
+		}
+	}
+	const sortedRows = [...rowKeys].sort((a, b) =>
+		a.localeCompare(b, undefined, { numeric: true }),
+	);
+	const sortedColumns = columnField
+		? [...columnKeys].sort((a, b) =>
+				a.localeCompare(b, undefined, { numeric: true }),
+			)
+		: [pivot.aggregate[0]!.toUpperCase() + pivot.aggregate.slice(1)];
+	const columns = [
+		pivot.rowField,
+		...sortedColumns,
+		...(columnField && pivot.showRowTotals ? ["Grand Total"] : []),
+	];
+	const outputRows = sortedRows.length + Number(pivot.showColumnTotals);
+	if (
+		columns.length > OS_SHEET_MAX_COLUMNS ||
+		outputRows > OS_SHEET_MAX_ROWS ||
+		outputRows * columns.length > MAX_PIVOT_OUTPUT_CELLS
+	)
+		return null;
+	const rows = sortedRows.map((rowKey) => {
+		const rowCells = [pivotCell(rowKey)];
+		for (const columnKey of sortedColumns)
+			rowCells.push(
+				pivotCell(
+					aggregateValue(
+						columnField
+							? cellAggregates.get(JSON.stringify([rowKey, columnKey]))
+							: cellAggregates.get(JSON.stringify([rowKey, ""])),
+						pivot.aggregate,
+					),
+				),
+			);
+		if (columnField && pivot.showRowTotals)
+			rowCells.push(
+				pivotCell(aggregateValue(rowTotals.get(rowKey), pivot.aggregate)),
+			);
+		return rowCells;
+	});
+	if (pivot.showColumnTotals) {
+		const totals = [
+			pivotCell("Grand Total"),
+			...sortedColumns.map((columnKey) =>
+				pivotCell(
+					aggregateValue(
+						columnField ? columnTotals.get(columnKey) : grandTotal,
+						pivot.aggregate,
+					),
+				),
+			),
+		];
+		if (columnField && pivot.showRowTotals)
+			totals.push(pivotCell(aggregateValue(grandTotal, pivot.aggregate)));
+		rows.push(totals);
+	}
+	return { columns, rows };
+}
+
+export function refreshOsWorkbookPivots(workbook: OsWorkbook): OsWorkbook {
+	let changed = false;
+	const sheets = workbook.sheets.map((sheet) => {
+		if (!sheet.pivot) return sheet;
+		const result = buildOsWorkbookPivotRows(workbook, sheet.pivot);
+		if (!result) return sheet;
+		const columns = result.columns.map((label, index) => ({
+			id: `pivot-${index}`,
+			label,
+			width: sheet.columns[index]?.width ?? 120,
+		}));
+		const sameColumns =
+			sheet.columns.length === columns.length &&
+			sheet.columns.every(
+				(column, index) =>
+					column.id === columns[index]?.id &&
+					column.label === columns[index]?.label &&
+					column.width === columns[index]?.width,
+			);
+		const sameRows =
+			sheet.rows.length === result.rows.length &&
+			sheet.rows.every((row, rowIndex) => {
+				const next = result.rows[rowIndex];
+				return (
+					!!next &&
+					row.length === next.length &&
+					row.every(
+						(cell, columnIndex) =>
+							cell?.input === next[columnIndex]?.input &&
+							cell?.value === next[columnIndex]?.value &&
+							JSON.stringify(cell?.format) ===
+								JSON.stringify(next[columnIndex]?.format),
+					)
+				);
+			});
+		if (sameColumns && sameRows) return sheet;
+		changed = true;
+		return {
+			...sheet,
+			columns,
+			rows: result.rows,
+		};
+	});
+	return changed ? { ...workbook, sheets } : workbook;
+}

@@ -70,6 +70,12 @@ same filtered rows because the filter is saved with the sheet. A workbook can
 have up to 32 tabs. Each tab can have 50,000 rows and 702 columns, from A to
 ZZ.
 
+Select cells and choose Chart to add a line, area, pie, or stacked bar chart
+beside the grid. Choose Pivot to create a read-only summary tab from the
+selected columns. Pivot results refresh when their source cells change. Charts
+and pivot summaries are saved with the workbook; Excel downloads keep charts as
+native chart objects and pivots as editable summary cells.
+
 Sheet saves shortly after you stop editing. Ctrl/⌘ S saves immediately. Before
 each save, the host calculates formulas with the existing spreadsheet engine.
 Only cells, formats, and tab properties changed since the loaded revision are

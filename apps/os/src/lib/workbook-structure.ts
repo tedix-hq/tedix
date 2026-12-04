@@ -8,6 +8,10 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import {
+	parseWorkbookRange,
+	workbookRangeText,
+} from "@tedix/api-contract/utils/os-workbook-pivot";
 
 export interface WorkbookRange {
 	rowStart: number;
@@ -126,6 +130,53 @@ function rewriteFormula(
 	);
 }
 
+function rewriteWorkbookRange(
+	input: string,
+	axis: "row" | "column",
+	at: number,
+	count: number,
+	remove: boolean,
+): string | null {
+	const range = parseWorkbookRange(input);
+	if (!range) return input;
+	const start = axis === "row" ? range.rowStart : range.columnStart;
+	const end = axis === "row" ? range.rowEnd : range.columnEnd;
+	const shift = (coordinate: number) =>
+		coordinate < at
+			? coordinate
+			: remove
+				? coordinate >= at + count
+					? coordinate - count
+					: null
+				: coordinate + count;
+	if (start === end) {
+		const next = shift(start);
+		if (next === null) return null;
+		return workbookRangeText({
+			...range,
+			...(axis === "row"
+				? { rowStart: next, rowEnd: next }
+				: { columnStart: next, columnEnd: next }),
+		});
+	}
+	const low = Math.min(start, end);
+	const high = Math.max(start, end);
+	const remainingLow =
+		remove && low >= at && low < at + count ? at + count : low;
+	const remainingHigh =
+		remove && high >= at && high < at + count ? at - 1 : high;
+	if (remainingLow > remainingHigh) return null;
+	const nextLow = shift(remainingLow);
+	const nextHigh = shift(remainingHigh);
+	if (nextLow === null || nextHigh === null) return null;
+	return workbookRangeText({
+		...range,
+		...(axis === "row"
+			? { rowStart: nextLow, rowEnd: nextHigh }
+			: { columnStart: nextLow, columnEnd: nextHigh }),
+	});
+}
+
 function structure(
 	workbook: OsWorkbook,
 	sheetId: string,
@@ -195,27 +246,56 @@ function structure(
 	);
 	return {
 		...next,
-		sheets: next.sheets.map((owner) => ({
-			...owner,
-			rows: owner.rows.map((row) =>
-				row.map((cell) =>
-					cell
-						? {
-								...cell,
-								input: rewriteFormula(
-									cell.input,
-									owner,
-									sheet,
-									axis,
-									at,
-									count,
-									remove,
-								),
-							}
-						: null,
+		sheets: next.sheets.map((owner) => {
+			const charts = owner.charts?.flatMap((chart) => {
+				if (owner.id !== sheetId) return [chart];
+				const range = rewriteWorkbookRange(
+					chart.range,
+					axis,
+					at,
+					count,
+					remove,
+				);
+				return range ? [{ ...chart, range }] : [];
+			});
+			const pivotRange =
+				owner.pivot?.sourceSheetId === sheetId
+					? rewriteWorkbookRange(
+							owner.pivot.sourceRange,
+							axis,
+							at,
+							count,
+							remove,
+						)
+					: owner.pivot?.sourceRange;
+			return {
+				...owner,
+				...(charts ? { charts } : {}),
+				...(owner.pivot && pivotRange
+					? { pivot: { ...owner.pivot, sourceRange: pivotRange } }
+					: owner.pivot
+						? { pivot: undefined }
+						: {}),
+				rows: owner.rows.map((row) =>
+					row.map((cell) =>
+						cell
+							? {
+									...cell,
+									input: rewriteFormula(
+										cell.input,
+										owner,
+										sheet,
+										axis,
+										at,
+										count,
+										remove,
+									),
+								}
+							: null,
+					),
 				),
-			),
-		})),
+			};
+		}),
 	};
 }
 export function insertRows(
@@ -841,25 +921,31 @@ export function deleteSheet(workbook: OsWorkbook, sheetId: string): OsWorkbook {
 	if (!sheet || workbook.sheets.length <= 1) return workbook;
 	const sheets = workbook.sheets
 		.filter((item) => item.id !== sheetId)
-		.map((owner) => ({
-			...owner,
-			rows: owner.rows.map((row) =>
-				row.map((cell) =>
-					cell?.input.startsWith("=")
-						? {
-								...cell,
-								input: cell.input.replace(REFERENCE, (whole, literal, prefix) =>
-									!literal &&
-									prefix &&
-									sheetName(prefix).toLowerCase() === sheet.name.toLowerCase()
-										? "#REF!"
-										: whole,
-								),
-							}
-						: cell,
+		.map((owner) => {
+			const { pivot: _pivot, ...withoutPivot } = owner;
+			return {
+				...(owner.pivot?.sourceSheetId === sheetId ? withoutPivot : owner),
+				rows: owner.rows.map((row) =>
+					row.map((cell) =>
+						cell?.input.startsWith("=")
+							? {
+									...cell,
+									input: cell.input.replace(
+										REFERENCE,
+										(whole, literal, prefix) =>
+											!literal &&
+											prefix &&
+											sheetName(prefix).toLowerCase() ===
+												sheet.name.toLowerCase()
+												? "#REF!"
+												: whole,
+									),
+								}
+							: cell,
+					),
 				),
-			),
-		}));
+			};
+		});
 	return {
 		...workbook,
 		sheets,

@@ -9,6 +9,7 @@ import {
 	mergeOutputContent as mergeWith,
 	type OutputMergePreference,
 } from "./output-merge";
+import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
 import { projectPresentationDeck } from "./presentation-patch";
 
 const mergeOutputContent = (
@@ -163,6 +164,109 @@ describe("mergeOutputContent: sheets", () => {
 			"left",
 			"right",
 			null,
+		]);
+	});
+	it("merges chart and pivot metadata with another revision's cell edit", () => {
+		const base = grid();
+		base.workbook!.sheets[0]!.charts = [
+			{
+				id: "chart-1",
+				type: "line",
+				range: "A1:B5",
+				title: "Sales",
+				xAxisTitle: "",
+				yAxisTitle: "",
+				legend: true,
+				firstRowHeaders: false,
+				firstColLabels: true,
+				smooth: false,
+				x: 400,
+				y: 22,
+				width: 520,
+				height: 320,
+			},
+		];
+		const mine = structuredClone(base);
+		mine.workbook!.sheets[0]!.charts!.push({
+			...mine.workbook!.sheets[0]!.charts![0]!,
+			id: "chart-2",
+			type: "area",
+		});
+		mine.workbook!.sheets[1]!.pivot = {
+			sourceSheetId: "s1",
+			sourceRange: "A1:C5",
+			rowField: "A",
+			columnField: "B",
+			valueField: "C",
+			aggregate: "sum",
+			showRowTotals: true,
+			showColumnTotals: true,
+			filterField: "",
+			filterValues: [],
+		};
+		const theirs = setCell(base, 4, 2, "theirs");
+		const result = merged(mergeOutputContent(base, mine, theirs)) as Sheet;
+		expect(result.workbook!.sheets[0]!.charts?.map((item) => item.id)).toEqual([
+			"chart-1",
+			"chart-2",
+		]);
+		expect(result.workbook!.sheets[1]!.pivot?.sourceSheetId).toBe("s1");
+		expect(result.workbook!.sheets[0]!.rows[4]![2]!.input).toBe("theirs");
+	});
+	it("rebuilds pivot results from two non-overlapping source edits", () => {
+		const base = sheet([
+			["North", "1", null],
+			["South", "2", null],
+			[null, null, null],
+			[null, null, null],
+			[null, null, null],
+		]);
+		base.workbook!.sheets[0]!.columns[0]!.label = "Region";
+		base.workbook!.sheets[0]!.columns[1]!.label = "Amount";
+		base.workbook!.sheets[0]!.rows[0]![1] = {
+			input: "1",
+			value: 1,
+		};
+		base.workbook!.sheets[0]!.rows[1]![1] = {
+			input: "2",
+			value: 2,
+		};
+		base.workbook!.sheets[1]!.pivot = {
+			sourceSheetId: "s1",
+			sourceRange: "A1:B2",
+			rowField: "Region",
+			columnField: "",
+			valueField: "Amount",
+			aggregate: "sum",
+			showRowTotals: true,
+			showColumnTotals: true,
+			filterField: "",
+			filterValues: [],
+		};
+		const withPivot = refreshOsWorkbookPivots(base.workbook!);
+		base.workbook = withPivot;
+		const mine = structuredClone(base);
+		mine.workbook!.sheets[0]!.rows[0]![1] = {
+			input: "10",
+			value: 10,
+		};
+		const theirs = structuredClone(base);
+		theirs.workbook!.sheets[0]!.rows[1]![1] = {
+			input: "20",
+			value: 20,
+		};
+		mine.workbook = refreshOsWorkbookPivots(mine.workbook!);
+		theirs.workbook = refreshOsWorkbookPivots(theirs.workbook!);
+
+		const result = merged(mergeOutputContent(base, mine, theirs)) as Sheet;
+		expect(
+			result.workbook!.sheets[1]!.rows.map((row) =>
+				row.map((cell) => cell?.value),
+			),
+		).toEqual([
+			["North", 10],
+			["South", 20],
+			["Grand Total", 30],
 		]);
 	});
 

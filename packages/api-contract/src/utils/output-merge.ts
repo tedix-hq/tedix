@@ -7,6 +7,7 @@ import type {
 	OsRichTextDocument,
 	OsWorkbook,
 } from "../schemas/os-workspaces";
+import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
 
 /**
  * Three-way merge of two saves made from the same output revision.
@@ -81,9 +82,17 @@ export function mergeOutputContent(
 	const [from, left, right] = alignGrids(base, mine, theirs);
 	const merged = merge(strip(from), strip(left), strip(right), "", conflicts);
 	if (conflicts.length > 0 && !prefer) return { ok: false, conflicts };
+	const mergedContent = merged as OsOutputContent;
+	const refreshedContent =
+		mergedContent.kind === "sheet" && mergedContent.workbook
+			? {
+					...mergedContent,
+					workbook: refreshOsWorkbookPivots(mergedContent.workbook),
+				}
+			: mergedContent;
 	return {
 		ok: true,
-		content: project(merged as OsOutputContent, options),
+		content: project(refreshedContent, options),
 		conflicts: [...conflicts],
 	};
 }
@@ -120,6 +129,16 @@ function alignGrids(
 	for (const from of base.workbook.sheets) {
 		const left = mine.workbook.sheets.find((sheet) => sheet.id === from.id);
 		const right = theirs.workbook.sheets.find((sheet) => sheet.id === from.id);
+		if (left && right && (from.pivot || left.pivot || right.pivot)) {
+			// Pivot rows and dynamic columns are calculated from the merged source;
+			// they are not independent edits to conflict over.
+			aligned.set(from.id, [
+				from,
+				{ ...left, columns: from.columns, rows: from.rows },
+				{ ...right, columns: from.columns, rows: from.rows },
+			]);
+			continue;
+		}
 		const grids = left && right && alignGrid(from, left, right);
 		if (grids) aligned.set(from.id, grids);
 	}

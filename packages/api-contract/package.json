@@ -79,6 +79,7 @@
 		"./utils/app-source-validation": "./src/utils/app-source-validation.ts",
 		"./utils/app-draft-merge": "./src/utils/app-draft-merge.ts",
 		"./utils/output-merge": "./src/utils/output-merge.ts",
+		"./utils/os-workbook-pivot": "./src/utils/os-workbook-pivot.ts",
 		"./utils/output-patch": "./src/utils/output-patch.ts",
 		"./utils/os-output-content": "./src/utils/os-output-content.ts",
 		"./utils/os-output-input": "./src/utils/os-output-input.ts",

@@ -401,6 +401,42 @@ describe("Portable Sheet grid", () => {
 			}),
 		);
 	});
+	it("adds an in-sheet chart and saves its native workbook definition", async () => {
+		const app = await editor();
+		click("#add-chart");
+		expect(q(".sheet-chart svg").getAttribute("role")).toBe("img");
+		await saved();
+		const current = app.saved().workbook!.sheets[0]!;
+		expect(current.charts).toHaveLength(1);
+		expect(current.charts![0]).toMatchObject({
+			type: "line",
+			range: "A1",
+			firstColLabels: false,
+		});
+		change(".sheet-chart select", "area");
+		await saved();
+		expect(app.saved().workbook!.sheets[0]!.charts![0]!.type).toBe("area");
+	});
+	it("creates a pivot sheet that refreshes from the source and stays read-only", async () => {
+		const app = await editor();
+		range("A1:C1");
+		click("#add-pivot");
+		await saved();
+		const workbook = app.saved().workbook!;
+		const pivot = workbook.sheets.find((item) => item.pivot);
+		expect(pivot?.pivot).toMatchObject({
+			sourceSheetId: workbook.sheets[0]!.id,
+			rowField: "Amount",
+			columnField: "Rate",
+			valueField: "Total",
+			aggregate: "sum",
+		});
+		expect(pivot?.rows.map((row) => row.map((cell) => cell?.value))).toEqual([
+			["1", 3, 3],
+			["Grand Total", 3, 3],
+		]);
+		expect(q("table").getAttribute("aria-readonly")).toBe("true");
+	});
 	it("saves pending edits before exporting plain or titled PDF", async () => {
 		const app = await editor();
 		for (const [kind, value, revisionHeader] of [

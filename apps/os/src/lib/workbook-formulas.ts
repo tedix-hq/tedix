@@ -22,6 +22,7 @@ import {
 	registerWorkbookFunctions,
 	parseWorkbookExpression,
 } from "./workbook-custom-functions";
+import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
 
 const WORKBOOK_SUPPORTED_FORMULAS = [
 	...new Set([
@@ -44,6 +45,22 @@ function literalValue(input: string): OsSheetCell {
 	if (trimmed.toLowerCase() === "false") return false;
 	const numeric = Number(trimmed);
 	return Number.isFinite(numeric) ? numeric : input;
+}
+
+function formulaLiteralValue(input: string): OsSheetCell {
+	const trimmed = input.trim();
+	if (!trimmed) return null;
+	if (trimmed.toLowerCase() === "true") return true;
+	if (trimmed.toLowerCase() === "false") return false;
+	if (
+		!/^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?$/i.test(
+			trimmed,
+		)
+	)
+		return input;
+	const percent = trimmed.endsWith("%");
+	const numeric = Number(trimmed.replaceAll(",", "").replace(/%$/, ""));
+	return Number.isFinite(numeric) ? numeric / (percent ? 100 : 1) : input;
 }
 
 function scalarResult(value: unknown): OsSheetCell {
@@ -124,7 +141,7 @@ const CROSS_SHEET_CELL =
  * function inventory; hooks resolve A1/range references recursively and a
  * small preprocessor maps cross-sheet references to parser variables.
  */
-export function evaluateWorkbook(workbook: OsWorkbook): OsWorkbook {
+function evaluateWorkbookPass(workbook: OsWorkbook): OsWorkbook {
 	const memo = new Map<string, FormulaValue>();
 	const evaluating = new Set<string>();
 
@@ -142,7 +159,9 @@ export function evaluateWorkbook(workbook: OsWorkbook): OsWorkbook {
 		const input = cell?.input ?? "";
 		if (!input.startsWith("=") || cell?.format?.numberFormat === "text") {
 			const value =
-				cell?.format?.numberFormat === "text" ? input : literalValue(input);
+				cell?.format?.numberFormat === "text"
+					? input
+					: formulaLiteralValue(input);
 			memo.set(key, value);
 			evaluating.delete(key);
 			return value;
@@ -242,6 +261,18 @@ export function evaluateWorkbook(workbook: OsWorkbook): OsWorkbook {
 			),
 		})),
 	};
+}
+
+export function evaluateWorkbook(workbook: OsWorkbook): OsWorkbook {
+	let current = workbook;
+	const pivotCount = workbook.sheets.filter((sheet) => sheet.pivot).length;
+	for (let pass = 0; pass <= pivotCount; pass += 1) {
+		const evaluated = evaluateWorkbookPass(current);
+		const refreshed = refreshOsWorkbookPivots(evaluated);
+		if (refreshed === evaluated) return evaluated;
+		current = refreshed;
+	}
+	return evaluateWorkbookPass(current);
 }
 
 export function formatWorkbookValue(

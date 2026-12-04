@@ -1411,6 +1411,36 @@ export const OsWorkbookColumnSchema = z.object({
 	width: z.number().int().min(36).max(640).default(120),
 });
 
+export const OsWorkbookChartSchema = z.object({
+	id: z.string().min(1).max(80),
+	type: z.enum(["line", "area", "pie", "stackedBar"]),
+	range: z.string().min(1).max(8_192),
+	title: z.string().max(200).default(""),
+	xAxisTitle: z.string().max(100).default(""),
+	yAxisTitle: z.string().max(100).default(""),
+	legend: z.boolean().default(true),
+	firstRowHeaders: z.boolean().default(false),
+	firstColLabels: z.boolean().default(true),
+	smooth: z.boolean().default(false),
+	x: z.number().int().min(0).max(2_000_000).default(0),
+	y: z.number().int().min(0).max(2_000_000).default(0),
+	width: z.number().int().min(240).max(1_600).default(520),
+	height: z.number().int().min(160).max(1_200).default(320),
+});
+
+export const OsWorkbookPivotSchema = z.object({
+	sourceSheetId: z.string().min(1).max(80),
+	sourceRange: z.string().min(1).max(8_192),
+	rowField: z.string().min(1).max(200),
+	columnField: z.string().max(200).default(""),
+	valueField: z.string().min(1).max(200),
+	aggregate: z.enum(["sum", "count", "average", "min", "max"]).default("sum"),
+	showRowTotals: z.boolean().default(true),
+	showColumnTotals: z.boolean().default(true),
+	filterField: z.string().max(200).default(""),
+	filterValues: z.array(z.string().max(200)).max(500).default([]),
+});
+
 export const OsWorkbookSheetSchema = z.object({
 	id: z.string().min(1).max(80),
 	name: z.string().min(1).max(120),
@@ -1418,6 +1448,8 @@ export const OsWorkbookSheetSchema = z.object({
 	rows: z
 		.array(z.array(OsWorkbookCellSchema.nullable()).max(OS_SHEET_MAX_COLUMNS))
 		.max(OS_SHEET_MAX_ROWS),
+	charts: z.array(OsWorkbookChartSchema).max(100).optional(),
+	pivot: OsWorkbookPivotSchema.optional(),
 	rowHeights: z
 		.array(z.number().int().min(20).max(600))
 		.max(OS_SHEET_MAX_ROWS)
@@ -3213,6 +3245,8 @@ export type OsSheetCell = z.infer<typeof OsSheetCellSchema>;
 export type OsWorkbookCellFormat = z.infer<typeof OsWorkbookCellFormatSchema>;
 export type OsWorkbookCell = z.infer<typeof OsWorkbookCellSchema>;
 export type OsWorkbookColumn = z.infer<typeof OsWorkbookColumnSchema>;
+export type OsWorkbookChart = z.infer<typeof OsWorkbookChartSchema>;
+export type OsWorkbookPivot = z.infer<typeof OsWorkbookPivotSchema>;
 export type OsWorkbookSheet = z.infer<typeof OsWorkbookSheetSchema>;
 export type OsWorkbook = z.infer<typeof OsWorkbookSchema>;
 export type OsPresentationSlide = z.infer<typeof OsPresentationSlideSchema>;

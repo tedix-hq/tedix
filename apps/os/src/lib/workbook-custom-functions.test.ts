@@ -121,6 +121,11 @@ describe("Excel-compatible sheet functions", () => {
 		expect(evaluate('TEXTJOIN("-",FALSE,A1:A3)', [["a"], [null], ["c"]])).toBe(
 			"a--c",
 		);
+		expect(evaluate('COUNTIF(A1:A2,"~*")', [["*"], ["?"]])).toBe(1);
+	});
+	it("matches wildcard criteria without regular-expression backtracking", () => {
+		const text = "a".repeat(5_000);
+		expect(evaluate('COUNTIF(A1,"*a*a*a*a*a*a*a*b")', [[text]])).toBe(0);
 	});
 	it("catches errors read from dependent cells", () => {
 		expect(evaluate("IFERROR(A1,7)", [["=1/0"]])).toBe(7);

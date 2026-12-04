@@ -1,5 +1,5 @@
 export const DOC_BLUEPRINT_VERSION = 44;
-export const SHEET_BLUEPRINT_VERSION = 36;
+export const SHEET_BLUEPRINT_VERSION = 37;
 export const SLIDES_BLUEPRINT_VERSION = 34;
 
 export const OFFICE_EDITOR_VERSIONS = {

@@ -145,6 +145,14 @@ export function editableCopyContent(
 						),
 					),
 				),
+				...(sheet.charts?.length
+					? {
+							charts: sheet.charts.map((chart, chartIndex) => ({
+								...chart,
+								id: `chart-${chartIndex + 1}`,
+							})),
+						}
+					: {}),
 				frozenRows: 0,
 				frozenColumns: 0,
 			};
