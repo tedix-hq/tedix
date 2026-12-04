@@ -168,11 +168,11 @@ The reader audit found these other dependencies on core:
    path on the writer and all bound historical logs partitions before
    deploying the timeline reader. Verify the migration ledger, query plans
    and organization purge triggers on each target.
-3. Before copying, Database must confirm an approved operator harness with
-   access to the Worker-bound core store and active logs writer. The database
-   helper `copyCompletedAgentSessionEvents(core, logs, scope)` has no production
-   caller in this change. Supply `organizationId`,
-   `userId`, `harness`, `sessionKey`, and the UTC `before` cutoff. Start
+3. A platform admin calls `workAgentSessions.copyCompletedSessionEvents`
+   over direct RPC scoped to the selected organization. The procedure uses
+   the Worker-bound core store and current `LOGS_DB` writer. Supply `userId`,
+   `harness`, `sessionKey`, and the UTC `before` cutoff with millisecond
+   precision (for example, `2026-12-01T00:00:00.000Z`). Start
    without `afterSequence`. Reuse the cutoff on retries and advance only to
    a verified `nextAfterSequence`. Stop at null or on a parity error. The
    pilot has no scheduled copy or source deletion.

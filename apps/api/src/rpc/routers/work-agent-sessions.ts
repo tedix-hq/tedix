@@ -39,7 +39,11 @@ import { getSkillRun } from "@tedix/db/queries/skill-runs";
 import { authorizePersonalResourceDelegation } from "../../services/personal-resource-delegation-authority";
 import { implement } from "@orpc/server";
 import { workAgentSessionsContract } from "@tedix/api-contract/contracts/work-agent-sessions";
+import { isPlatformPrincipal } from "@tedix/auth/types";
+import { getLogStores } from "@tedix/db/client";
 import {
+	AgentSessionArchiveScopeError,
+	copyCompletedAgentSessionEvents,
 	getAgentSessionActivitySnapshot,
 	listAgentSessionActivity,
 	listAgentSessionActivityCoverage,
@@ -78,6 +82,36 @@ import {
 
 const sessionsOs = implement(workAgentSessionsContract).$context<BaseContext>();
 const authenticatedOs = sessionsOs.use(withAuth);
+const copyCompletedSessionEventsProcedure =
+	authenticatedOs.copyCompletedSessionEvents
+		.use(AUTHZ.platformAdmin)
+		.handler(async ({ input, context }) => {
+			if (!isPlatformPrincipal(context))
+				throw createError(ErrorCodes.FORBIDDEN, "Platform operator required");
+			const organizationId = requireOrgId(context);
+			const core = context.db;
+			const logs = getLogStores(core)?.logs;
+			if (!logs)
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"The LOGS_DB writer is not configured",
+				);
+			try {
+				return await copyCompletedAgentSessionEvents(core, logs, {
+					...input,
+					organizationId,
+				});
+			} catch (error) {
+				if (error instanceof AgentSessionArchiveScopeError)
+					throw createError(
+						error.reason === "missing"
+							? ErrorCodes.NOT_FOUND
+							: ErrorCodes.CONFLICT,
+						error.message,
+					);
+				throw error;
+			}
+		});
 const evaluateLedgerModelProcedure = authenticatedOs.evaluateLedgerModel
 	.use(AUTHZ.platformAdmin)
 	.use(createScopeMiddleware("mcp:work.write"))
@@ -1324,6 +1358,7 @@ export const workAgentSessionsContractRouter = sessionsOs.router({
 		return { request: requestOutput(row) };
 	}),
 	report: reportProcedure,
+	copyCompletedSessionEvents: copyCompletedSessionEventsProcedure,
 	evaluateLedgerModel: evaluateLedgerModelProcedure,
 	list: listProcedure,
 	contributors: contributorsProcedure,

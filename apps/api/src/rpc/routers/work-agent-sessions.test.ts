@@ -15,10 +15,7 @@ import {
 	agentSessionEvents,
 	agentSessionRequests,
 } from "@tedix/db/schema/agent-session-requests";
-import {
-	copyCompletedAgentSessionEvents,
-	recordAgentSessionEvents,
-} from "@tedix/db/queries/agent-session-requests";
+import { recordAgentSessionEvents } from "@tedix/db/queries/agent-session-requests";
 import { archivedAgentSessionEvents } from "@tedix/db/schema/logs-db";
 import { and, eq } from "drizzle-orm";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
@@ -96,6 +93,15 @@ function fixture() {
 				},
 			} as BaseContext,
 		});
+	const operatorClient = (organizationId: string) =>
+		createRouterClient(workAgentSessionsContractRouter, {
+			context: {
+				...baseContext,
+				organizationId,
+				headers: new Headers({ "X-Service-Binding": "true" }),
+				tediScopes: ["platform:admin"],
+			},
+		});
 	const tediClient = createRouterClient(workAgentSessionsContractRouter, {
 		context: {
 			...baseContext,
@@ -117,6 +123,7 @@ function fixture() {
 		otherTenant: userClient("ada", "member", OTHER_ORG_ID),
 		db: baseContext.db,
 		tediClient,
+		operatorClient,
 	};
 }
 
@@ -325,7 +332,8 @@ describe("workAgentSessions router", () => {
 
 describe("stored session event owner read", () => {
 	it("returns exact owner events, pagination and explicit missing UTC dates", async () => {
-		const { ada, grace, otherTenant, db, tediClient } = fixture();
+		const { ada, grace, otherTenant, db, tediClient, operatorClient } =
+			fixture();
 		for (const [organizationId, userId, sourceAt, sourceKey, activity] of [
 			[ORG_ID, "ada", "2026-10-25T12:00:00.000Z", "ada-old", null],
 			[
@@ -383,7 +391,6 @@ describe("stored session event owner read", () => {
 		const logsBinding = createD1Facade(logsSqlite);
 		const logs = createDbClient(logsBinding);
 		const scope = {
-			organizationId: ORG_ID,
 			userId: "ada",
 			harness: "opencode" as const,
 			sessionKey: "session-1",
@@ -391,7 +398,7 @@ describe("stored session event owner read", () => {
 		};
 		await db.insert(workAgentSessions).values({
 			id: "ended-session",
-			organizationId: scope.organizationId,
+			organizationId: ORG_ID,
 			userId: scope.userId,
 			harness: scope.harness,
 			sessionKey: scope.sessionKey,
@@ -400,38 +407,40 @@ describe("stored session event owner read", () => {
 			stateSince: scope.before,
 		});
 		const ownerEvents = and(
-			eq(agentSessionEvents.organizationId, scope.organizationId),
+			eq(agentSessionEvents.organizationId, ORG_ID),
 			eq(agentSessionEvents.userId, scope.userId),
 		);
 		await db
 			.update(agentSessionEvents)
 			.set({ status: "processed", processedAt: first.data[0]!.sourceAt })
 			.where(ownerEvents);
-		await expect(
-			copyCompletedAgentSessionEvents(db, logs, scope),
-		).rejects.toThrow("An ended session is required");
+		const copy = operatorClient(ORG_ID).copyCompletedSessionEvents;
+		configureLogStore(db, { LOGS_DB_1: logsBinding });
+		await expect(copy(scope)).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
+		configureLogStore(db, { LOGS_DB: logsBinding });
+		await expect(copy(scope)).rejects.toMatchObject({ code: "CONFLICT" });
 		await db
 			.update(workAgentSessions)
 			.set({ state: "ended" })
 			.where(eq(workAgentSessions.id, "ended-session"));
+		await expect(ada.copyCompletedSessionEvents(scope)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		await expect(
-			copyCompletedAgentSessionEvents(db, logs, {
-				...scope,
-				organizationId: OTHER_ORG_ID,
-			}),
-		).rejects.toThrow("An ended session is required");
-		for (let retry = 0; retry < 2; retry++) {
-			expect(await copyCompletedAgentSessionEvents(db, logs, scope)).toEqual({
-				verifiedRows: 2,
-				nextAfterSequence: null,
-			});
-		}
-		expect(
-			await logs
+			operatorClient(OTHER_ORG_ID).copyCompletedSessionEvents(scope),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const readArchive = () =>
+			logs
 				.select()
 				.from(archivedAgentSessionEvents)
-				.orderBy(archivedAgentSessionEvents.sequence),
-		).toMatchObject([
+				.orderBy(archivedAgentSessionEvents.sequence);
+		expect(await readArchive()).toEqual([]);
+		const copied = await copy(scope);
+		expect(copied).toEqual({ verifiedRows: 2, nextAfterSequence: null });
+		const archive = await readArchive();
+		expect(archive).toMatchObject([
 			{ body: "ada-old", activity: null },
 			{
 				id: first.data[0]!.id,
@@ -439,7 +448,11 @@ describe("stored session event owner read", () => {
 				activity: "tool failure digest",
 			},
 		]);
-		configureLogStore(db, { LOGS_DB: logsBinding });
+		await expect(copy(scope)).resolves.toEqual(copied);
+		await expect(
+			copy({ ...scope, afterSequence: archive[0]!.sequence }),
+		).resolves.toEqual({ verifiedRows: 1, nextAfterSequence: null });
+		expect(await readArchive()).toEqual(archive);
 		const range = { since: first.coverage.from, until: first.coverage.through };
 		expect(await ada.listEvents({ ...range, limit: 1 })).toEqual(first);
 		const nextPage = { ...range, cursor: first.nextCursor!, limit: 1 };

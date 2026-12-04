@@ -1553,6 +1553,16 @@ function timelineFields(
 	};
 }
 
+export class AgentSessionArchiveScopeError extends Error {
+	constructor(readonly reason: "missing" | "not_ended") {
+		super(
+			reason === "missing"
+				? "The reported session was not found"
+				: "An ended session is required for this archive scope",
+		);
+	}
+}
+
 /** Copy one verified page of an ended session. The source rows stay in core. */
 export async function copyCompletedAgentSessionEvents(
 	core: DbQueryClient,
@@ -1577,8 +1587,9 @@ export async function copyCompletedAgentSessionEvents(
 			),
 		)
 		.limit(1);
-	if (session?.state !== "ended")
-		throw new Error("An ended session is required for this archive scope");
+	if (!session) throw new AgentSessionArchiveScopeError("missing");
+	if (session.state !== "ended")
+		throw new AgentSessionArchiveScopeError("not_ended");
 
 	const events = coreTable(core, d1AgentSessionEvents);
 	const sequence = insertionSequence(core, events);

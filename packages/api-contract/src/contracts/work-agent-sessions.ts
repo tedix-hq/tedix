@@ -36,6 +36,8 @@ import {
 	UpdateAgentSessionRequestResultSchema,
 } from "../schemas/agent-session-requests";
 import {
+	CopyCompletedAgentSessionEventsInputSchema,
+	CopyCompletedAgentSessionEventsResultSchema,
 	ListWorkAgentSessionsInputSchema,
 	ListWorkAgentSessionsResultSchema,
 	ListWorkProjectContributorsInputSchema,
@@ -65,6 +67,15 @@ export const workAgentSessionsContract = oc
 			})
 			.input(ListOfficeActivityInputSchema)
 			.output(ListOfficeActivityResultSchema),
+		copyCompletedSessionEvents: oc
+			.route({
+				method: "POST",
+				path: "/copy-completed-session-events",
+				tags: ["internal"],
+				summary: "Copy and verify one page of an ended agent session's events",
+			})
+			.input(CopyCompletedAgentSessionEventsInputSchema)
+			.output(CopyCompletedAgentSessionEventsResultSchema),
 		evaluateLedgerModel: oc
 			.route({
 				method: "POST",

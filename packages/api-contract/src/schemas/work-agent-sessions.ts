@@ -161,6 +161,19 @@ export const ReportWorkAgentSessionStatusInputSchema = z.strictObject({
 		),
 });
 
+export const CopyCompletedAgentSessionEventsInputSchema = z.strictObject({
+	userId: z.string().min(1),
+	harness: WorkAgentSessionHarnessSchema,
+	sessionKey: ReportWorkAgentSessionStatusInputSchema.shape.sessionKey,
+	before: z.iso.datetime({ precision: 3 }),
+	afterSequence: z.int().nonnegative().optional(),
+});
+
+export const CopyCompletedAgentSessionEventsResultSchema = z.strictObject({
+	verifiedRows: z.int().nonnegative(),
+	nextAfterSequence: z.int().positive().nullable(),
+});
+
 export const WorkAgentSessionStatusSchema = z.strictObject({
 	id: z.uuid(),
 	telemetry: LaneTelemetrySchema.nullable().optional(),
