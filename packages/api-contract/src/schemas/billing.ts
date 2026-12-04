@@ -366,8 +366,15 @@ export const AgentUsageSchema = z.object({
 				.object({
 					remainingCents: z.number().int().nonnegative(),
 					originalCents: z.number().int().positive(),
+					estimatedRemainingCents: z
+						.number()
+						.int()
+						.nonnegative()
+						.nullable()
+						.optional(),
 				})
 				.nullable(),
+			incompleteDays: z.array(z.iso.date()).optional(),
 			recentDailyCostMicros: z.number().nullable(),
 			workersAi: z
 				.object({

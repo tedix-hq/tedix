@@ -108,6 +108,53 @@ function toMicros(cost: number): number {
 	return Math.round(cost * 1_000_000);
 }
 
+export function parseDailyBillableUsage(row: BillableUsageRow) {
+	const cost = row.BilledCost ?? row.ContractedCost;
+	if (typeof cost !== "number" || !Number.isFinite(cost))
+		return "non-numeric-cost";
+	const currency = (row.BillingCurrency ?? "USD").toUpperCase();
+	if (currency !== "USD") return `non-usd-currency:${currency}`;
+
+	const service = row.ServiceName?.trim();
+	const start = new Date(row.ChargePeriodStart ?? "");
+	const end = new Date(row.ChargePeriodEnd ?? "");
+	if (
+		!service ||
+		!Number.isFinite(start.getTime()) ||
+		!Number.isFinite(end.getTime()) ||
+		end <= start ||
+		end.getTime() - start.getTime() > 86_400_000
+	)
+		return "invalid-service-or-daily-period";
+
+	const family = (row.ServiceFamilyName ?? "").trim().toLowerCase();
+	const unit = row.ConsumedUnit ?? null;
+	const quantity =
+		typeof row.ConsumedQuantity === "number" &&
+		Number.isFinite(row.ConsumedQuantity)
+			? row.ConsumedQuantity
+			: null;
+	const isRtn = service.toLowerCase() === "regular twitch neurons (rtn)";
+	const neurons =
+		family === WORKERS_AI_FAMILY &&
+		quantity !== null &&
+		quantity >= 0 &&
+		(/\bneurons?\b/i.test(unit ?? "") || (isRtn && !unit?.trim()))
+			? quantity
+			: null;
+	return {
+		day: start.toISOString().slice(0, 10),
+		start,
+		end,
+		service,
+		family,
+		costMicros: toMicros(cost),
+		unit,
+		quantity,
+		neurons,
+	};
+}
+
 function bump(counter: Record<string, number>, key: string): void {
 	counter[key] = (counter[key] ?? 0) + 1;
 }
@@ -122,11 +169,12 @@ function bump(counter: Record<string, number>, key: string): void {
 export async function fetchBillableUsage(
 	env: { CF_ACCOUNT_ID: string; CF_BILLING_TOKEN: string },
 	window: { from: string; to: string },
+	signal?: AbortSignal,
 ): Promise<BillableUsageRow[]> {
-	const query = new URLSearchParams({ from: window.from, to: window.to });
+	const query = new URLSearchParams(window);
 	const res = await fetch(
-		`${CF_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/billable-usage?${query.toString()}`,
-		{ headers: { Authorization: `Bearer ${env.CF_BILLING_TOKEN}` } },
+		`${CF_API_BASE}/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/billable-usage?${query}`,
+		{ headers: { Authorization: `Bearer ${env.CF_BILLING_TOKEN}` }, signal },
 	);
 	if (!res.ok) {
 		// Name the status: a 403 here means the token lacks Billing Read, which
@@ -234,45 +282,23 @@ export async function ingestCloudflareBillableUsage(
 	>();
 
 	for (const row of rows) {
-		const cost = row.BilledCost ?? row.ContractedCost;
-		if (typeof cost !== "number" || !Number.isFinite(cost)) {
-			bump(skipped, "non-numeric-cost");
+		const parsed = parseDailyBillableUsage(row);
+		if (typeof parsed === "string") {
+			bump(skipped, parsed);
 			continue;
 		}
-		// Never convert. Our ledger is USD micros; applying an FX rate here
-		// would fabricate provider-reported evidence.
-		const currency = (row.BillingCurrency ?? "USD").toUpperCase();
-		if (currency !== "USD") {
-			bump(skipped, `non-usd-currency:${currency}`);
-			continue;
-		}
-		const micros = toMicros(cost);
-		const family = (row.ServiceFamilyName ?? "").trim().toLowerCase();
-		const service = row.ServiceName?.trim();
-		const start = row.ChargePeriodStart
-			? new Date(row.ChargePeriodStart)
-			: null;
-		const end = row.ChargePeriodEnd ? new Date(row.ChargePeriodEnd) : null;
-		if (
-			!service ||
-			!start ||
-			!end ||
-			!Number.isFinite(start.getTime()) ||
-			!Number.isFinite(end.getTime()) ||
-			end <= start ||
-			end.getTime() - start.getTime() > 86_400_000
-		) {
-			bump(skipped, "invalid-service-or-daily-period");
-			continue;
-		}
-		const day = start.toISOString().slice(0, 10);
+		const {
+			day,
+			start,
+			end,
+			service,
+			family,
+			costMicros: micros,
+			unit,
+			quantity,
+			neurons,
+		} = parsed;
 		const dailyKey = JSON.stringify([service, day]);
-		const unit = row.ConsumedUnit ?? null;
-		const quantity =
-			typeof row.ConsumedQuantity === "number" &&
-			Number.isFinite(row.ConsumedQuantity)
-				? row.ConsumedQuantity
-				: null;
 		const daily = dailyCosts.get(dailyKey);
 		if (daily) {
 			daily.costMicros += micros;
@@ -346,17 +372,13 @@ export async function ingestCloudflareBillableUsage(
 			continue;
 		}
 		workersAiCostMicros += micros;
-		const neurons =
-			/\bneurons?\b/i.test(unit ?? "") && quantity !== null && quantity >= 0
-				? quantity
-				: null;
 		const key = `${periodStart}..${periodEnd}`;
 		const existing = workersAiByPeriod.get(key);
 		if (existing) {
 			// Cloudflare can split one family across several ServiceName rows
 			// in the same period; the reconciliation compares family totals.
 			existing.costMicros += micros;
-			existing.consumedQuantity += row.ConsumedQuantity ?? 0;
+			existing.consumedQuantity += quantity ?? 0;
 			if (neurons !== null)
 				existing.neurons = (existing.neurons ?? 0) + neurons;
 		} else {
@@ -364,7 +386,7 @@ export async function ingestCloudflareBillableUsage(
 				periodStart,
 				periodEnd,
 				costMicros: micros,
-				consumedQuantity: row.ConsumedQuantity ?? 0,
+				consumedQuantity: quantity ?? 0,
 				neurons,
 			});
 		}

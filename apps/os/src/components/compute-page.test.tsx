@@ -3,6 +3,8 @@ import type {
 	BillingOverview,
 } from "@tedix/api-contract/schemas/billing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { billingOverviewQueryOptions, osQuery } from "@/lib/os-query-options";
@@ -142,5 +144,57 @@ describe("Usage and Billing access", () => {
 		);
 		expect(cloudflare?.querySelector("tfoot")?.textContent).toContain("$42.50");
 		expect(cloudflare?.textContent).toContain("Difference exceeds 10% (16%)");
+	});
+	it("shows pending billing days and separate confirmed and estimated startup-credit drawdown", () => {
+		const client = new QueryClient({
+			defaultOptions: { queries: { staleTime: Infinity } },
+		});
+		authority.permissions = ["billing:read"];
+		const cloudflare: AgentUsage["cloudflare"] = {
+			rows: [],
+			incompleteDays: ["2026-10-07"],
+			balance: {
+				originalCents: 1_000_000,
+				remainingCents: 1_000_000,
+				estimatedRemainingCents: 840_369,
+			},
+			recentDailyCostMicros: null,
+			workersAi: null,
+		};
+		client.setQueryData(
+			osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
+				.queryKey,
+			{ ...usage, cloudflare },
+		);
+		const host = document.createElement("div");
+		const root = createRoot(host);
+		try {
+			act(() =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<ComputePage />
+					</QueryClientProvider>,
+				),
+			);
+			expect(host.textContent).toContain(
+				"Cloudflare billing pending for 2026-10-07 (UTC)",
+			);
+			const limits = [...host.querySelectorAll("button")].find(
+				(button) => button.textContent === "Limits",
+			);
+			act(() => limits!.click());
+			expect(host.textContent).toContain(
+				"Confirmed: $10,000.00 of $10,000.00 remaining · $0.00 used",
+			);
+			expect(host.textContent).toContain(
+				"Estimated: $8,403.69 remaining · $1,596.31 used",
+			);
+			expect(host.textContent).toContain(
+				"Seven-day billing average unavailable",
+			);
+		} finally {
+			act(() => root.unmount());
+			client.clear();
+		}
 	});
 });

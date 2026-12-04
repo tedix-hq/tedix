@@ -335,10 +335,13 @@ describe("cloudflare billable usage ingestion", () => {
 		expect(result.workersAiCostMicros).toBe(0);
 		const call = recordBillingProviderReconciliation.mock.calls[0]?.[1] as {
 			providerCostMicros: number;
-			metadata: { consumedQuantity: number };
+			metadata: { consumedQuantity: number; neurons: number };
 		};
 		expect(call.providerCostMicros).toBe(0);
-		expect(call.metadata.consumedQuantity).toBe(23941);
+		expect(call.metadata).toMatchObject({
+			consumedQuantity: 23941,
+			neurons: 23941,
+		});
 	});
 
 	it("treats an empty window as a broken window, not as zero spend", async () => {

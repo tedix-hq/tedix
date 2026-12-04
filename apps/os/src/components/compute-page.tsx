@@ -227,7 +227,9 @@ function UsageMetrics({
 	const summary = totals(usage.groups);
 	const showCost = mode === "Cost";
 	const cloudflare = showCost ? usage.cloudflare : undefined;
-	const chartHourly = hourly && !cloudflare?.rows.length;
+	const incompleteCloudflareDays = new Set(cloudflare?.incompleteDays);
+	const chartHourly =
+		hourly && !cloudflare?.rows.length && incompleteCloudflareDays.size === 0;
 	const bucketKey = (bucket: string) => bucket.slice(0, chartHourly ? 13 : 10);
 	const models = byModel(usage.groups).sort(
 		(a, b) =>
@@ -381,6 +383,9 @@ function UsageMetrics({
 									className="relative min-w-0 flex-1"
 									title={[
 										label(bucket),
+										...(incompleteCloudflareDays.has(bucket)
+											? ["Cloudflare billing pending"]
+											: []),
 										...Array.from(
 											values,
 											([name, value]) => `${name} ${describeValue(value)}`,
@@ -388,6 +393,9 @@ function UsageMetrics({
 									].join(" · ")}
 									aria-label={[
 										label(bucket),
+										...(incompleteCloudflareDays.has(bucket)
+											? ["Cloudflare billing pending"]
+											: []),
 										...Array.from(
 											values,
 											([name, value]) => `${name} ${describeValue(value)}`,
@@ -680,6 +688,12 @@ function CloudflareCostTable({
 	return (
 		<section className="grid gap-2" aria-label="Cloudflare billed usage">
 			<h2 className="font-semibold">Cloudflare billed usage</h2>
+			{!!usage.incompleteDays?.length && (
+				<p className="text-sm text-kumo-subtle">
+					Cloudflare billing pending for {usage.incompleteDays.join(", ")}{" "}
+					(UTC).
+				</p>
+			)}
 			{products.length ? (
 				<table className="w-full border-collapse text-sm tabular-nums">
 					<thead className="text-kumo-subtle">
@@ -705,7 +719,9 @@ function CloudflareCostTable({
 					<tfoot className="border-t border-kumo-hairline">
 						<tr>
 							<th scope="row" className="py-2 text-left">
-								Cloudflare total
+								{usage.incompleteDays?.length
+									? "Total for available days"
+									: "Cloudflare total"}
 							</th>
 							<td className="text-right font-semibold">
 								{formatUsdMicros(billedMicros)}
@@ -750,6 +766,7 @@ function CloudflareCostTable({
 function PlanLimits({ usage }: { usage: AgentUsage }) {
 	const cloudflare = usage.cloudflare;
 	const creditBalance = cloudflare?.balance;
+	const estimatedRemaining = creditBalance?.estimatedRemainingCents;
 	return (
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
 			{cloudflare && (
@@ -759,17 +776,19 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 						{creditBalance ? (
 							<>
 								<span>
-									{formatUsd(creditBalance.remainingCents / 100)} of{" "}
-									{formatUsd(creditBalance.originalCents / 100)} remaining
-									(confirmed)
-								</span>
-								<span>
+									Confirmed: {formatUsd(creditBalance.remainingCents / 100)} of{" "}
+									{formatUsd(creditBalance.originalCents / 100)} remaining ·{" "}
 									{formatUsd(
 										(creditBalance.originalCents -
 											creditBalance.remainingCents) /
 											100,
 									)}{" "}
 									used
+								</span>
+								<span>
+									{estimatedRemaining == null
+										? "Estimated credit drawdown unavailable"
+										: `Estimated: ${formatUsd(estimatedRemaining / 100)} remaining · ${formatUsd((creditBalance.originalCents - estimatedRemaining) / 100)} used`}
 								</span>
 							</>
 						) : (
@@ -780,7 +799,7 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 						<span>
 							{cloudflare.recentDailyCostMicros === null
 								? "Seven-day billing average unavailable"
-								: `${formatUsdMicros(cloudflare.recentDailyCostMicros)} per day billed over the last 7 complete UTC days`}
+								: `${formatUsdMicros(cloudflare.recentDailyCostMicros)} per day in gross billed usage over the last 7 complete UTC days`}
 						</span>
 					</div>
 				</div>

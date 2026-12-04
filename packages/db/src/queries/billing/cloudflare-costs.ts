@@ -1,11 +1,13 @@
-import { and, asc, eq, gte, lt, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import {
 	billingCloudflareDailyCosts as schemaCosts,
 	billingProviderReconciliations as schemaReconciliations,
+	billingUsageCharges as schemaCharges,
 } from "../../schema/billing";
+import { organizations as schemaOrganizations } from "../../schema/organizations";
 
 export type CloudflareDailyCost = typeof schemaCosts.$inferSelect;
 
@@ -48,6 +50,31 @@ export async function listCloudflareDailyCosts(
 		.orderBy(asc(costs.day), asc(costs.service));
 }
 
+export async function sumCloudflareWorkersAiCredits(
+	db: DbQueryClient,
+	from: string,
+	until: string,
+) {
+	const charges = coreTable(db, schemaCharges);
+	const orgs = coreTable(db, schemaOrganizations);
+	const [total] = await db
+		.select({
+			credits: sql`COALESCE(SUM(${charges.credits}), 0)`.mapWith(Number),
+		})
+		.from(charges)
+		.where(
+			and(
+				// The foreign key covers all charges. Drive this account-wide read
+				// through the organization and occurrence-time index.
+				inArray(charges.organizationId, db.select({ id: orgs.id }).from(orgs)),
+				eq(charges.provider, "workers-ai"),
+				gte(charges.occurredAt, from),
+				lt(charges.occurredAt, until),
+			),
+		);
+	return total?.credits ?? 0;
+}
+
 export async function listCloudflareWorkersAiReconciliations(
 	db: DbQueryClient,
 	input: { accountId: string; from: string; until: string },
@@ -55,6 +82,7 @@ export async function listCloudflareWorkersAiReconciliations(
 	const receipts = coreTable(db, schemaReconciliations);
 	return db
 		.select({
+			periodStart: receipts.periodStart,
 			providerCostMicros: receipts.providerCostMicros,
 			metadata: receipts.metadata,
 		})

@@ -3,7 +3,13 @@ import { aiCreditsForProviderCost } from "@tedix/api-contract/utils/credit-prici
 import {
 	listCloudflareDailyCosts,
 	listCloudflareWorkersAiReconciliations,
+	sumCloudflareWorkersAiCredits,
 } from "@tedix/db/queries/billing/cloudflare-costs";
+import {
+	billableUsageWindow,
+	fetchBillableUsage,
+	parseDailyBillableUsage,
+} from "../jobs/cloudflare-billable-usage";
 import { latestCreditFx } from "@tedix/db/queries/billing/platform-cost-margin";
 import {
 	resolveFleetAuthorityDb,
@@ -17,11 +23,84 @@ type BillingEnv = FleetAuthorityEnv & {
 };
 
 const DAY_MS = 86_400_000;
+// Cloudflare Startup Program terms: https://www.cloudflare.com/startups/
+const WORKERS_AI_CREDIT_COVERAGE_END = "2026-12-01";
+
+type CreditBalance = NonNullable<CloudflareUsage["balance"]> & {
+	validFrom: string | undefined;
+};
+type ProviderRow = Exclude<
+	ReturnType<typeof parseDailyBillableUsage>,
+	string
+> & {
+	cycleStart: string | undefined;
+};
+
+function estimateCreditBalance(
+	balance: CreditBalance,
+	rows: ProviderRow[],
+	until: string,
+) {
+	const cycleStart = rows.reduce<string | undefined>((latest, row) => {
+		const start = row.cycleStart;
+		return start && start <= until && (!latest || start > latest)
+			? start
+			: latest;
+	}, undefined);
+	if (!cycleStart) return null;
+	const validFrom = balance.validFrom;
+	const eligibleMicros = rows
+		.filter(
+			(row) =>
+				row.cycleStart === cycleStart &&
+				row.day <= until &&
+				(!validFrom || row.day >= validFrom) &&
+				row.family !== "ai gateway" &&
+				(row.family !== "workers ai" ||
+					row.day < WORKERS_AI_CREDIT_COVERAGE_END),
+		)
+		.reduce((sum, row) => sum + row.costMicros, 0);
+	return Math.max(
+		0,
+		balance.remainingCents - Math.max(0, Math.round(eligibleMicros / 10_000)),
+	);
+}
+
+async function readFreshUsage(
+	accountId: string,
+	token: string | undefined,
+	now: Date,
+) {
+	if (!token?.trim()) return [];
+	try {
+		const rows = await fetchBillableUsage(
+			{ CF_ACCOUNT_ID: accountId, CF_BILLING_TOKEN: token },
+			billableUsageWindow(now),
+			AbortSignal.timeout(3000),
+		);
+		return rows.flatMap((row): ProviderRow[] => {
+			const parsed = parseDailyBillableUsage(row);
+			if (typeof parsed === "string") return [];
+			const cycle = Date.parse(row.BillingPeriodStart ?? "");
+			return [
+				{
+					...parsed,
+					cycleStart: Number.isFinite(cycle)
+						? new Date(cycle).toISOString().slice(0, 10)
+						: undefined,
+				},
+			];
+		});
+	} catch {
+		console.warn("Cloudflare usage refresh failed");
+		return [];
+	}
+}
 
 async function readCreditBalance(
 	accountId: string,
 	token: string | undefined,
-): Promise<CloudflareUsage["balance"]> {
+): Promise<CreditBalance | null> {
 	if (!token?.trim()) return null;
 	try {
 		const response = await fetch(
@@ -44,6 +123,7 @@ async function readCreditBalance(
 				has_record?: boolean;
 				confirmed_balance_cents?: number;
 				original_amount_cents?: number;
+				valid_from?: string;
 			};
 		}>();
 		const balance = body?.result;
@@ -62,7 +142,11 @@ async function readCreditBalance(
 			remainingCents > originalCents
 		)
 			return null;
-		return { remainingCents, originalCents };
+		return {
+			remainingCents,
+			originalCents,
+			validFrom: balance?.valid_from?.slice(0, 10),
+		};
 	} catch {
 		console.warn("Cloudflare credit balance request failed");
 		return null;
@@ -81,41 +165,88 @@ export async function readCloudflareUsageReport(
 	const midnight = Date.parse(until);
 	const yesterday = new Date(midnight - DAY_MS).toISOString().slice(0, 10);
 	const pastWeek = new Date(midnight - 7 * DAY_MS).toISOString().slice(0, 10);
-	const [costs, receipts, balance, fx] = await Promise.all([
-		listCloudflareDailyCosts(
-			db,
-			from < pastWeek ? from : pastWeek,
-			yesterday,
-			accountId,
-		),
-		listCloudflareWorkersAiReconciliations(db, { accountId, from, until }),
-		readCreditBalance(accountId, env.CF_BILLING_TOKEN),
-		latestCreditFx(db),
-	]);
-	const recent = costs.filter((row) => row.day >= pastWeek);
-	const recentDailyCostMicros =
-		new Set(recent.map((row) => row.day)).size === 7
-			? recent.reduce((sum, row) => sum + row.costMicros, 0) / 7
-			: null;
+	const readFrom = from < pastWeek ? from : pastWeek;
+	const [stored, receipts, balance, fx, fresh, liveCredits] = await Promise.all(
+		[
+			listCloudflareDailyCosts(db, readFrom, yesterday, accountId),
+			listCloudflareWorkersAiReconciliations(db, { accountId, from, until }),
+			readCreditBalance(accountId, env.CF_BILLING_TOKEN),
+			latestCreditFx(db),
+			readFreshUsage(accountId, env.CF_BILLING_TOKEN, new Date(window.to)),
+			sumCloudflareWorkersAiCredits(
+				db,
+				`${from}T00:00:00.000Z`,
+				`${until}T00:00:00.000Z`,
+			),
+		],
+	);
+
+	const freshDays = Map.groupBy(fresh, (row) => row.day);
+	const storedDays = Map.groupBy(stored, (row) => row.day);
+	const requestedAt = Date.parse(window.to);
+
+	const rows: CloudflareUsage["rows"] = [];
+	const incompleteDays: string[] = [];
+	let recentCost = 0;
+	let recentComplete = true;
+	for (let start = Date.parse(readFrom); start < midnight; start += DAY_MS) {
+		const day = new Date(start).toISOString().slice(0, 10);
+		const live = freshDays.get(day);
+		const snapshot = storedDays.get(day) ?? [];
+		const costs = live ?? snapshot;
+		const total = costs.reduce((sum, row) => sum + row.costMicros, 0);
+		const fetchedAt = live
+			? requestedAt
+			: Math.min(...snapshot.map((row) => Date.parse(row.fetchedAt)));
+		// Cloudflare can publish zero before the prior day's charges arrive.
+		// A zero-only snapshot needs a refresh at least one full day after close.
+		const complete =
+			costs.length > 0 &&
+			fetchedAt >= start + DAY_MS &&
+			(costs.some((row) => row.costMicros !== 0) ||
+				fetchedAt >= start + 2 * DAY_MS);
+		if (day >= pastWeek) {
+			recentComplete &&= complete;
+			if (complete) recentCost += total;
+		}
+		if (day < from) continue;
+		if (complete) {
+			rows.push(
+				...costs.map(({ day, service, costMicros }) => ({
+					day,
+					service,
+					costMicros,
+				})),
+			);
+		} else {
+			incompleteDays.push(day);
+		}
+	}
 
 	let workersAi: CloudflareUsage["workersAi"] = null;
-	if (receipts.length > 0) {
-		let billedMicros = 0;
-		let chargedCredits = 0;
-		let neurons: number | null = null;
-		let hasCharges = true;
-		for (const { providerCostMicros, metadata } of receipts) {
-			billedMicros += providerCostMicros;
-			if (typeof metadata.ledgerCredits === "number")
-				chargedCredits += metadata.ledgerCredits;
-			else hasCharges = false;
-			if (typeof metadata.neurons === "number")
-				neurons = (neurons ?? 0) + metadata.neurons;
-		}
-		if (hasCharges) {
+	const aiRows = [
+		...fresh.filter(
+			(row) =>
+				row.day >= from && row.day < until && row.family === "workers ai",
+		),
+		...receipts
+			.filter((row) => !freshDays.has(row.periodStart.slice(0, 10)))
+			.map(({ providerCostMicros, metadata }) => ({
+				costMicros: providerCostMicros,
+				neurons: typeof metadata.neurons === "number" ? metadata.neurons : null,
+			})),
+	];
+
+	if (incompleteDays.length === 0 && aiRows.length > 0) {
+		const billedMicros = aiRows.reduce((sum, row) => sum + row.costMicros, 0);
+		const neurons = aiRows.reduce<number | null>(
+			(sum, row) => (row.neurons === null ? sum : (sum ?? 0) + row.neurons),
+			null,
+		);
+		if (billedMicros >= 0) {
 			workersAi = {
 				billedMicros,
-				chargedCredits,
+				chargedCredits: liveCredits,
 				neurons,
 				expectedCredits: fx
 					? aiCreditsForProviderCost(billedMicros, fx.microUsdPerEur)
@@ -125,11 +256,16 @@ export async function readCloudflareUsageReport(
 	}
 
 	return {
-		rows: costs
-			.filter((row) => row.day >= from)
-			.map(({ day, service, costMicros }) => ({ day, service, costMicros })),
-		balance,
-		recentDailyCostMicros,
+		rows,
+		incompleteDays,
+		balance: balance
+			? {
+					remainingCents: balance.remainingCents,
+					originalCents: balance.originalCents,
+					estimatedRemainingCents: estimateCreditBalance(balance, fresh, until),
+				}
+			: null,
+		recentDailyCostMicros: recentComplete ? recentCost / 7 : null,
 		workersAi,
 	};
 }
