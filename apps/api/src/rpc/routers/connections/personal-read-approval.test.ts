@@ -100,13 +100,13 @@ it("parks a private read and consumes approval only for the same mailbox, argume
 	await expect(resolvePersonalReadApproval(context(), request)).rejects.toThrow(
 		/must approve this read/,
 	);
+	const approval = [...fixture.approvals.values()][0]!;
 	await expect(resolvePersonalReadApproval(context(), request)).rejects.toThrow(
-		/must approve this read/,
+		`https://example.os.tedix.tech/work/approvals#${approval.id}`,
 	);
 	expect(fixture.created).toHaveBeenCalledOnce();
 	expect(fixture.created.mock.calls[0]?.[0].payload).not.toHaveProperty("args");
 	expect(fixture.fetch).not.toHaveBeenCalled();
-	const approval = [...fixture.approvals.values()][0]!;
 	Object.assign(approval, { status: "approved", resolvedBy: "user:owner" });
 	for (const [ctx, call] of [
 		[context("another-agent"), request],
@@ -133,6 +133,16 @@ it("parks a private read and consumes approval only for the same mailbox, argume
 	await expect(resolvePersonalReadApproval(context(), request)).rejects.toThrow(
 		/already been used/,
 	);
+});
+
+it("does not create an approval request without an organization URL", async () => {
+	await expect(
+		resolvePersonalReadApproval(context(), {
+			...request,
+			organizationSlug: "",
+		}),
+	).resolves.toBeNull();
+	expect(fixture.created).not.toHaveBeenCalled();
 });
 
 it("does not offer consent for an unowned account, a write or an unverified endpoint", async () => {

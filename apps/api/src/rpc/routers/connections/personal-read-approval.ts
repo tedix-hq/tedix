@@ -194,6 +194,7 @@ export async function resolvePersonalReadApproval(
 	const origin = buildSurfaceUrl("os", input.organizationSlug, {
 		platformDomain: platformDomain(context.env),
 	});
+	if (!origin) return null;
 	const id = approval?.id ?? crypto.randomUUID();
 	if (!approval) {
 		const anchor = await getApprovalAnchor(context.db, organizationId, userId);
