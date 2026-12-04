@@ -101,6 +101,69 @@ describe("workspaces", () => {
 		c = clients();
 	});
 
+	it("requires write access to the destination and confirmation before sharing a private chat", async () => {
+		const { workspace: source } = await c.org1.workspaces.create({
+			name: "Private research",
+			visibility: "private",
+		});
+		const { workspace: target } = await c.org1.workspaces.create({
+			name: "Engineering",
+		});
+		const { workspace: readOnly } = await c.org1.workspaces.create({
+			name: "Someone else's private workspace",
+			visibility: "private",
+		});
+		await c.env.DB.prepare(
+			"UPDATE os_workspaces SET owner_user_id = 'user-2' WHERE id = ?",
+		)
+			.bind(readOnly.id)
+			.run();
+		const destination = {
+			workspaceId: target.id,
+			conversationId: "moved-chat",
+		};
+		const runtime = c.env.WORKSPACE_RUNTIME as unknown as {
+			moveConversation?: ReturnType<typeof vi.fn>;
+		};
+		runtime.moveConversation = vi
+			.fn()
+			.mockResolvedValue({ ok: true, destination });
+		const input = {
+			workspaceId: source.id,
+			conversationId: "original-chat",
+			targetWorkspaceId: target.id,
+		};
+		await expect(
+			c.org1.conversations.move({
+				...input,
+				targetWorkspaceId: readOnly.id,
+				confirmVisibility: true,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const targets = await c.org1.conversations.moveTargets({
+			workspaceId: source.id,
+		});
+		expect(targets.items).toEqual([
+			{
+				id: target.id,
+				name: "Engineering",
+				visibilityNotice: expect.stringContaining(
+					"Members of the destination workspace",
+				),
+			},
+		]);
+		await expect(c.org1.conversations.move(input)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+		expect(runtime.moveConversation).not.toHaveBeenCalled();
+		await expect(
+			c.org1.conversations.move({ ...input, confirmVisibility: true }),
+		).resolves.toEqual({
+			destination,
+			visibilityNotice: targets.items[0]?.visibilityNotice,
+		});
+	});
+
 	it("saves a chat as a workspace with the outputs it made, once", async () => {
 		const db = createDbClient(c.env.DB);
 		const { workspace: general } = await c.org1.workspaces.create({

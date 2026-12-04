@@ -432,6 +432,20 @@ export class InternalEntrypoint
 	hasConversation(scope: WorkspaceScope, conversationId: string) {
 		return stubFor(this.env, scope).hasConversation(scope, conversationId);
 	}
+	conversationRedirect(scope: WorkspaceScope, conversationId: string) {
+		return stubFor(this.env, scope).conversationRedirect(scope, conversationId);
+	}
+	moveConversation(
+		scope: WorkspaceScope,
+		conversationId: string,
+		targetWorkspaceId: string,
+	) {
+		return stubFor(this.env, scope).moveConversation(
+			scope,
+			conversationId,
+			targetWorkspaceId,
+		);
+	}
 	listConversationTurnIds(scope: WorkspaceScope, conversationId: string) {
 		return stubFor(this.env, scope).listConversationTurnIds(
 			scope,

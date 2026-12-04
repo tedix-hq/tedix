@@ -8071,6 +8071,152 @@ test("retains each metadata operation while publication is unavailable", async (
 	expect((await ws.reconcileActivity(metadataScope, source)).checked).toBe(3);
 });
 
+test("moves a workspace chat with its history, tedi and created outputs after a lost transfer reply", async () => {
+	await seedCore();
+	const source = { ...scope, workspaceId: crypto.randomUUID() };
+	const target = { ...scope, workspaceId: crypto.randomUUID() };
+	await seedWorkspaceRows([source, target]);
+	const from = workspace(source);
+	const to = workspace(target);
+	const resourceId = crypto.randomUUID();
+	const sourceFile = workspaceFileKey(
+		source.organizationId,
+		source.workspaceId,
+		resourceId,
+	);
+	const fileText = "Chat-only reference";
+	const now = new Date().toISOString();
+	await testEnv.SKILL_ARTIFACTS.put(sourceFile, fileText);
+	await testEnv.SKILL_ARTIFACTS.put(
+		`${sourceFile}.json`,
+		JSON.stringify({
+			...source,
+			resourceId,
+			uploadId: "fixture",
+			filename: "reference.txt",
+			mimeType: "text/plain",
+			mimeValidated: true,
+			chatOnly: true,
+			chatReady: true,
+			size: fileText.length,
+			createdByKind: "user",
+			createdById: "u1",
+			createdAt: now,
+			expiresAt: now,
+		}),
+	);
+	await from.scriptModel(source, [{ text: "The draft is ready." }]);
+	const { turnId, conversationId } = await from.sendTurn(source, {
+		actorKind: "user",
+		actorId: "u1",
+		tediId: "tedi1",
+		text: "Prepare the draft.",
+		attachments: [{ outputId: resourceId, chatOnly: true }],
+	});
+	expect(await from.awaitTurn(source, turnId, 20_000)).toMatchObject({
+		status: "finished",
+	});
+	const messages = await from.readMessages(source, conversationId);
+	const events = await from.readEvents(source, { conversationId, after: 0 });
+	const outputId = crypto.randomUUID();
+	const revisionId = crypto.randomUUID();
+	const contents = JSON.stringify({
+		kind: "document",
+		blocks: [{ type: "paragraph", text: "Draft" }],
+	});
+	const body = await storeOutputBody(
+		testEnv.R2_BUCKET,
+		source.organizationId,
+		contents,
+	);
+	await from.outputQuery(source, {
+		op: "create",
+		output: {
+			id: outputId,
+			...source,
+			title: "Draft",
+			kind: "document",
+			status: "active",
+			currentRevisionId: revisionId,
+			createdByKind: "user",
+			createdById: "u1",
+		},
+		revision: {
+			id: revisionId,
+			organizationId: source.organizationId,
+			outputId,
+			revision: 1,
+			content: "",
+			...body,
+			agentTurnId: turnId,
+			createdByKind: "user",
+			createdById: "u1",
+		},
+	});
+	await to.failTransferReply(target);
+	expect(
+		await from.moveConversation(source, conversationId, target.workspaceId),
+	).toEqual({ ok: false, reason: "interrupted" });
+	expect(await from.hasConversation(source, conversationId)).toBe(true);
+	expect(await from.conversationRedirect(source, conversationId)).toBeNull();
+	const moved = await from.moveConversation(
+		source,
+		conversationId,
+		target.workspaceId,
+	);
+	if (!moved.ok) throw new Error(moved.reason);
+	const movedId = moved.destination.conversationId;
+	expect(await from.hasConversation(source, conversationId)).toBe(false);
+	expect(await from.conversationRedirect(source, conversationId)).toEqual(
+		moved.destination,
+	);
+	expect(
+		await from.moveConversation(source, conversationId, target.workspaceId),
+	).toEqual(moved);
+	expect(await to.listConversations(target)).toEqual([
+		expect.objectContaining({ id: movedId, tediId: "tedi1" }),
+	]);
+	expect(await to.readMessages(target, movedId)).toEqual(messages);
+	expect(
+		await to.readEvents(target, { conversationId: movedId, after: 0 }),
+	).toEqual([
+		...events.map((event) => ({
+			...event,
+			conversationId: movedId,
+			seq: expect.any(Number),
+		})),
+		expect.objectContaining({
+			type: "conversation.updated",
+			conversationId: movedId,
+		}),
+	]);
+	expect(
+		await to.outputQuery(target, { op: "current", outputId }),
+	).toMatchObject({
+		output: { id: outputId, workspaceId: target.workspaceId },
+		revision: {
+			id: revisionId,
+			agentTurnId: turnId,
+			bodyR2Key: body.bodyR2Key,
+		},
+	});
+	const targetFile = workspaceFileKey(
+		target.organizationId,
+		target.workspaceId,
+		resourceId,
+	);
+	expect(await (await testEnv.SKILL_ARTIFACTS.get(targetFile))?.text()).toBe(
+		fileText,
+	);
+	expect(
+		await (await testEnv.SKILL_ARTIFACTS.get(`${targetFile}.json`))?.json(),
+	).toMatchObject({
+		workspaceId: target.workspaceId,
+		chatOnly: true,
+		chatReady: true,
+	});
+});
+
 test("moves object-owned outputs with every revision, resumes lost replies, and permits moving back", async () => {
 	await seedCore();
 	const source = { ...scope, workspaceId: crypto.randomUUID() };

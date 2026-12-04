@@ -34,6 +34,11 @@ export const PLATFORM_OPERATOR_TOOL_DEFINITIONS = [
 	// Tedix OS workspace domain (osWorkspaces, D1-canonical). The OS domain
 	// owns the `os` namespace outright.
 	{
+		toolId: "move_os_conversation",
+		endpoint: "osWorkspaces/conversations/move",
+		kind: "write",
+	},
+	{
 		toolId: "list_os_workspaces",
 		endpoint: "osWorkspaces/workspaces/list",
 		kind: "read",

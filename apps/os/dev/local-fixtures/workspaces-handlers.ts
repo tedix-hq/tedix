@@ -56,6 +56,9 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	"workspaceUnread/markAllRead": () => ({ ok: true }),
 	"workspaceUnread/notifyChat": () => ({ status: "none", notified: 0 }),
 
+	// The static fixtures have no moved-chat links.
+	"osWorkspaces/conversations/redirect": () => ({ destination: null }),
+
 	// --- Tedix OS workspaces ---
 	"osWorkspaces/workspaces/activity": (input: {
 		workspaceId?: string;

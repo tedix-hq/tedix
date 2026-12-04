@@ -88,7 +88,7 @@ export function ChatTediThread({
 					<>
 						<ChatWorkspacePicker
 							workspaceId={workspaceId}
-							isNewChat={conversationId === null}
+							conversationId={conversationId}
 						/>
 						{tediId ? (
 							<DropdownMenu>

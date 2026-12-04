@@ -2,6 +2,13 @@ import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
+import { ChatMoveDialog } from "./chat-move-dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-card";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
@@ -22,6 +29,7 @@ import {
 	CheckCircle,
 	Code,
 	Eye,
+	DotsThree,
 	Lightbulb,
 	Microphone,
 	PaperPlaneRight,
@@ -616,6 +624,7 @@ export function WorkspaceChat({
 		[client, connected, viewOnly],
 	);
 	// The open conversation was deleted, here or by someone else.
+	const [movingChat, setMovingChat] = useState(false);
 	const deleted = state.lastError?.code === "conversation_deleted";
 	const leftDeleted = useRef<WorkspaceChatClient | null>(null);
 	useEffect(() => {
@@ -721,6 +730,26 @@ export function WorkspaceChat({
 					title={title}
 				/>
 				<ConnectionChip client={client} connection={connection} />
+				{!embedded && conversationId && changeConversation ? (
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={
+								<Button
+									aria-label="Conversation actions"
+									size="icon-sm"
+									variant="ghost"
+								>
+									<DotsThree aria-hidden />
+								</Button>
+							}
+						/>
+						<DropdownMenuContent>
+							<DropdownMenuItem onClick={() => setMovingChat(true)}>
+								Move to…
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				) : null}
 				{conversationId && changeConversation ? (
 					<WithTooltip label="Delete conversation">
 						<Button
@@ -734,6 +763,14 @@ export function WorkspaceChat({
 					</WithTooltip>
 				) : null}
 			</div>
+			{movingChat && conversationId ? (
+				<ChatMoveDialog
+					key={conversationId}
+					workspaceId={workspaceId}
+					conversationId={conversationId}
+					onClose={() => setMovingChat(false)}
+				/>
+			) : null}
 			<ConfirmDialog
 				confirmLabel="Delete"
 				description={`“${title ?? "Conversation"}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.`}

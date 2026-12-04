@@ -1,0 +1,131 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import { Radio } from "@/components/kumo/radio";
+import { LoadingArea } from "@/components/loading-area";
+import { osApi } from "@/lib/api";
+import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
+import { errorMessage } from "@/lib/orpc-error";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+
+export function ChatMoveDialog({
+	workspaceId,
+	conversationId,
+	onClose,
+}: {
+	workspaceId: string;
+	conversationId: string;
+	onClose: () => void;
+}) {
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	const [targetId, setTargetId] = useState("");
+	const targets = useQuery(
+		osQuery.osWorkspaces.conversations.moveTargets.queryOptions({
+			input: { workspaceId },
+		}),
+	);
+	const target = targets.data?.items.find(({ id }) => id === targetId);
+	const move = useMutation({
+		mutationFn: ({ id, visibilityNotice }: NonNullable<typeof target>) =>
+			osApi.osWorkspaces.conversations.move({
+				workspaceId,
+				conversationId,
+				targetWorkspaceId: id,
+				confirmVisibility: Boolean(visibilityNotice),
+			}),
+		onSuccess: ({ destination }) => {
+			void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
+			void queryClient.invalidateQueries({
+				queryKey: osQuery.workspaceUnread.recentChats.key(),
+			});
+			onClose();
+			void navigate({
+				to: "/chat",
+				search: {
+					conversation: tediChatConversationId(
+						destination.workspaceId,
+						destination.conversationId,
+					),
+				},
+				replace: true,
+			});
+		},
+	});
+	return (
+		<Dialog open onOpenChange={(open) => !open && !move.isPending && onClose()}>
+			<DialogContent size="sm" showCloseButton={!move.isPending}>
+				<DialogHeader>
+					<DialogTitle>Move chat to workspace</DialogTitle>
+					<DialogDescription>
+						The conversation, its history and the outputs it created will move
+						together.
+					</DialogDescription>
+				</DialogHeader>
+				{targets.isPending ? (
+					<LoadingArea label="Loading workspaces" />
+				) : targets.isError ? (
+					<Alert variant="destructive">
+						<AlertDescription>
+							{errorMessage(
+								targets.error,
+								"Could not load writable workspaces",
+							)}
+						</AlertDescription>
+					</Alert>
+				) : targets.data.items.length ? (
+					<Radio.Group
+						legend="Destination workspace"
+						value={targetId}
+						onValueChange={(id) => {
+							setTargetId(id);
+							move.reset();
+						}}
+						disabled={move.isPending}
+						className="[&_[data-kumo-part=items]]:max-h-64 [&_[data-kumo-part=items]]:overflow-y-auto"
+					>
+						{targets.data.items.map(({ id, name }) => (
+							<Radio.Item key={id} value={id} label={name} />
+						))}
+					</Radio.Group>
+				) : (
+					<p>No other writable workspaces.</p>
+				)}
+				{target?.visibilityNotice ? (
+					<Alert>
+						<AlertDescription>{target.visibilityNotice}</AlertDescription>
+					</Alert>
+				) : null}
+				{move.isError ? (
+					<Alert variant="destructive">
+						<AlertDescription>
+							{errorMessage(move.error, "Could not move the chat")}
+						</AlertDescription>
+					</Alert>
+				) : null}
+				<DialogFooter>
+					<Button variant="outline" disabled={move.isPending} onClick={onClose}>
+						Cancel
+					</Button>
+					<Button
+						loading={move.isPending}
+						disabled={!target || move.isPending}
+						onClick={() => target && move.mutate(target)}
+					>
+						{target ? `Move to ${target.name}` : "Move"}
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	);
+}

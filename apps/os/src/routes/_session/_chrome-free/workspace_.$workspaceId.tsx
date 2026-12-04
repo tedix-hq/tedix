@@ -11,6 +11,11 @@ import {
 	requireUuidRouteParam,
 } from "@/lib/os-route-loaders";
 import { CanvasPending } from "@/routes/-pending";
+import { osApi } from "@/lib/api";
+import {
+	parseTediChatConversationId,
+	tediChatConversationId,
+} from "@/lib/chat-tedi-conversations";
 
 declare const __LOCAL_FIRST_RUN_ENABLED__: boolean;
 
@@ -28,10 +33,25 @@ export const Route = createFileRoute(
 			search.workpiece === undefined &&
 			window.matchMedia("(max-width: 959px)").matches,
 	}),
-	beforeLoad: () => {
+	beforeLoad: async ({ params, search }) => {
 		const tenant = resolveOsTenant(window.location.hostname);
 		if (shouldRenderOrganizationLauncher(tenant, __LOCAL_FIRST_RUN_ENABLED__)) {
 			throw redirect({ to: "/account/organizations" });
+		}
+		if (!search.conversation) return;
+		const address = parseTediChatConversationId(
+			tediChatConversationId(params.workspaceId, search.conversation),
+		);
+		if (!address) return;
+		const { destination } =
+			await osApi.osWorkspaces.conversations.redirect(address);
+		if (destination) {
+			throw redirect({
+				to: "/workspace/$workspaceId",
+				params: { workspaceId: destination.workspaceId },
+				search: { pane: "chat", conversation: destination.conversationId },
+				replace: true,
+			});
 		}
 	},
 	loader: async ({ context, deps, params }) => {

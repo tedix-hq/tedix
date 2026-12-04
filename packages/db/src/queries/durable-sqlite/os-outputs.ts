@@ -36,6 +36,41 @@ export function initializeWorkspaceDirectory(
 	db.insert(osWorkspaces).values(workspace).onConflictDoNothing().run();
 }
 
+/** Only the creating revision counts. A chat may also edit existing files. */
+export function listOutputIdsCreatedByWorkspaceConversation(
+	db: TenantStoreDb,
+	scope: { organizationId: string; workspaceId: string },
+	conversationId: string,
+): string[] {
+	const createdHere = db
+		.select({ outputId: osOutputRevisions.outputId })
+		.from(osOutputRevisions)
+		.where(
+			and(
+				eq(osOutputRevisions.outputId, osOutputs.id),
+				eq(osOutputRevisions.revision, 1),
+				// bound-params: The SQLite subquery binds only the conversation ID.
+				inArray(
+					osOutputRevisions.agentTurnId,
+					sql`(select turn_id from turns where conversation_id = ${conversationId})`,
+				),
+			),
+		);
+	return db
+		.select({ outputId: osOutputs.id })
+		.from(osOutputs)
+		.where(
+			and(
+				eq(osOutputs.organizationId, scope.organizationId),
+				eq(osOutputs.workspaceId, scope.workspaceId),
+				sql`exists ${createdHere}`,
+			),
+		)
+		.orderBy(osOutputs.id)
+		.all()
+		.map(({ outputId }) => outputId);
+}
+
 export interface OsOutputScopeParams {
 	organizationId: string;
 	outputId: string;

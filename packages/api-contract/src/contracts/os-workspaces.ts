@@ -111,6 +111,10 @@ import {
 	WorkspaceRecoveryDrillInputSchema,
 	WorkspaceRecoveryDrillResultSchema,
 	OsWorkspaceVisibilitySchema,
+	OsConversationAddressSchema,
+	MoveOsConversationInputSchema,
+	MoveOsConversationResultSchema,
+	OsConversationMoveTargetsSchema,
 	OS_WORKSPACE_ICON_CONTENT_TYPES,
 	OS_WORKSPACE_ICON_MAX_BYTES,
 } from "../schemas/os-workspaces";
@@ -1592,6 +1596,37 @@ export const osWorkspacesContract = oc
 					}),
 				)
 				.output(z.object({ deleted: z.literal(true) })),
+		}),
+		conversations: oc.router({
+			move: oc
+				.route({
+					method: "POST",
+					path: "/conversations/move",
+					summary:
+						"Move a started chat with its history and outputs to another workspace",
+					description:
+						"Requires write access to both workspaces. Confirm the visibility change before moving a private chat into a shared workspace.",
+				})
+				.input(MoveOsConversationInputSchema)
+				.output(MoveOsConversationResultSchema),
+			moveTargets: oc
+				.route({
+					method: "GET",
+					path: "/conversations/move-targets",
+					summary: "List writable chat destinations",
+				})
+				.input(OsConversationAddressSchema.pick({ workspaceId: true }))
+				.output(OsConversationMoveTargetsSchema),
+			redirect: oc
+				.route({
+					method: "GET",
+					path: "/conversations/redirect",
+					summary: "Find where a workspace chat moved",
+				})
+				.input(OsConversationAddressSchema)
+				.output(
+					z.object({ destination: OsConversationAddressSchema.nullable() }),
+				),
 		}),
 		outputs: oc.router({
 			list: oc

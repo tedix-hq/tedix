@@ -76,16 +76,49 @@ export async function listWorkspaceTediBuildIds(
 	return [...access].flatMap(([id, row]) => (row.role === "build" ? [id] : []));
 }
 
+export async function listWritableWorkspaceChatDestinations(
+	database: DbQueryClient,
+	organizationId: string,
+	actorId: string,
+	actorKind: "user" | "tedi",
+) {
+	const access = await readWorkspaceAccessMany(
+		database,
+		organizationId,
+		actorId,
+		undefined,
+		actorKind,
+	);
+	return [...access].flatMap(([id, workspace]) =>
+		workspace.role === "build"
+			? [{ id, name: workspace.name, visibility: workspace.visibility }]
+			: [],
+	);
+}
+
 async function readWorkspaceAccessMany(
 	database: DbQueryClient,
 	organizationId: string,
 	userId: string,
 	workspaceIds?: readonly string[],
 	actorKind: "user" | "tedi" = "user",
-): Promise<Map<string, { name: string; role: OsCollaboratorRole | null }>> {
+): Promise<
+	Map<
+		string,
+		{
+			name: string;
+			visibility: OsWorkspaceRow["visibility"];
+			role: OsCollaboratorRole | null;
+		}
+	>
+> {
 	const result = new Map<
 		string,
-		{ name: string; role: OsCollaboratorRole | null }
+		{
+			name: string;
+			visibility: OsWorkspaceRow["visibility"];
+			role: OsCollaboratorRole | null;
+		}
 	>();
 	if (workspaceIds?.length === 0) return result;
 	const tedi =
@@ -194,6 +227,7 @@ async function readWorkspaceAccessMany(
 		}
 		result.set(workspace.id, {
 			name: workspace.name,
+			visibility: workspace.visibility,
 			role: roles.get(userId) ?? null,
 		});
 	}

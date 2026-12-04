@@ -173,6 +173,7 @@ export const OS_TOOL_ID_OVERRIDES: Record<string, string> = {
 	// `list_model_catalogs`, which the bare-verb rule would emit against the
 	// router name) — verb-first, and the noun callers actually ask for.
 	"modelCatalog/list": "list_models",
+	"osWorkspaces/conversations/move": "move_os_conversation",
 	"osWorkspaces/workspaces/list": "list_os_workspaces",
 	"osWorkspaces/workspaces/create": "create_os_workspace",
 	"osWorkspaces/workspaces/get": "get_os_workspace",

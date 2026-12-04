@@ -147,6 +147,38 @@ export const OsWorkspaceStatusSchema = z.enum(["active", "archived"]);
 export const OsWorkspaceVisibilitySchema = z.enum(["org", "private"]);
 export type OsWorkspaceVisibility = z.infer<typeof OsWorkspaceVisibilitySchema>;
 
+export const OsConversationAddressSchema = z.object({
+	workspaceId: z.string().uuid(),
+	conversationId: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/),
+});
+
+export const MoveOsConversationInputSchema = OsConversationAddressSchema.extend(
+	{
+		targetWorkspaceId: z.string().uuid(),
+		confirmVisibility: z
+			.boolean()
+			.optional()
+			.describe(
+				"Confirm that members of the destination workspace will be able to see the private chat, its history and its outputs.",
+			),
+	},
+);
+
+export const MoveOsConversationResultSchema = z.object({
+	destination: OsConversationAddressSchema,
+	visibilityNotice: z.string().nullable(),
+});
+
+export const OsConversationMoveTargetsSchema = z.object({
+	items: z.array(
+		z.object({
+			id: z.string().uuid(),
+			name: z.string(),
+			visibilityNotice: z.string().nullable(),
+		}),
+	),
+});
+
 export const OsWorkspaceProjectStatusSchema = z.enum(["active", "removed"]);
 
 /** A Workspace-scoped reference to one canonical Work project. */

@@ -55,6 +55,15 @@ describe("platform operator tool definitions", () => {
 			"mcp:apps.write",
 		);
 	});
+	it("registers chat moves with the app write scope", () => {
+		expect(definition("move_os_conversation")).toMatchObject({
+			endpoint: "osWorkspaces/conversations/move",
+			kind: "write",
+		});
+		expect(toolToGranularCapabilityScope("move_os_conversation")).toBe(
+			"mcp:apps.write",
+		);
+	});
 	it("curates the Tedix admin oRPC surface that is persisted in D1", () => {
 		const toolIds = PLATFORM_OPERATOR_TOOL_DEFINITIONS.map(
 			(tool) => tool.toolId,
