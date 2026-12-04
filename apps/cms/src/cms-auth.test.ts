@@ -338,7 +338,7 @@ describe("CMS external-agent site tools", () => {
 		);
 	});
 
-	it("reads settings, collection schema and redirects on fixed routes with content read", async () => {
+	it("reads settings, collection schema, redirects and the 404 log on fixed routes with content read", async () => {
 		const { token } = await issue();
 		await call(token, { tool: "settings_get", args: {} });
 		await call(token, {
@@ -349,6 +349,15 @@ describe("CMS external-agent site tools", () => {
 			tool: "list_redirects",
 			args: { enabled: true, limit: 20 },
 		});
+		await call(token, { tool: "get_redirect", args: { id: "rule-1" } });
+		const log = await call(token, {
+			tool: "list_404_log",
+			args: { search: "/old", limit: 1, cursor: "c1" },
+		});
+		expect(await log.json()).toMatchObject({
+			result: { structuredContent: { success: true } },
+		});
+		await call(token, { tool: "get_404_summary", args: { limit: 1 } });
 		expect(dispatched()).toEqual([
 			{
 				method: "GET",
@@ -362,6 +371,18 @@ describe("CMS external-agent site tools", () => {
 				method: "GET",
 				url: "https://landing.cms.tedix.dev/_emdash/api/redirects?enabled=true&limit=20",
 			},
+			{
+				method: "GET",
+				url: "https://landing.cms.tedix.dev/_emdash/api/redirects/rule-1",
+			},
+			{
+				method: "GET",
+				url: "https://landing.cms.tedix.dev/_emdash/api/redirects/404s?search=%2Fold&limit=1&cursor=c1",
+			},
+			{
+				method: "GET",
+				url: "https://landing.cms.tedix.dev/_emdash/api/redirects/404s/summary?limit=1",
+			},
 		]);
 		expect(
 			await (
@@ -371,10 +392,10 @@ describe("CMS external-agent site tools", () => {
 				})
 			).json(),
 		).toMatchObject({ result: { isError: true } });
-		expect(dispatch).toHaveBeenCalledTimes(3);
+		expect(dispatch).toHaveBeenCalledTimes(6);
 	});
 
-	it("changes settings and creates redirects only when the token and live session both hold content admin", async () => {
+	it("changes settings and edits redirects only when the token and live session both hold content admin", async () => {
 		const settings = {
 			url: "https://tedix.dev",
 			seo: { additionalSitemaps: ["/sitemap-docs.xml"] },
@@ -384,6 +405,11 @@ describe("CMS external-agent site tools", () => {
 			Promise.all([
 				call(token, { tool: "settings_update", args: settings }),
 				call(token, { tool: "create_redirect", args: redirect }),
+				call(token, {
+					tool: "update_redirect",
+					args: { id: "rule-1", enabled: false },
+				}),
+				call(token, { tool: "delete_redirect", args: { id: "rule-2" } }),
 			]);
 
 		const read = await issue();
@@ -406,11 +432,18 @@ describe("CMS external-agent site tools", () => {
 				})
 			).json(),
 		).toMatchObject({ result: { isError: true } });
+		const reservedId = await call(token, {
+			tool: "delete_redirect",
+			args: { id: "404s" },
+		});
+		expect(await reservedId.json()).toMatchObject({
+			result: { isError: true },
+		});
 		const bodies = await Promise.all(
 			dispatch.mock.calls.map(async ([request]) => ({
 				method: request.method,
 				url: request.url,
-				body: await request.json(),
+				body: request.body ? await request.json() : null,
 			})),
 		);
 		expect(bodies).toEqual(
@@ -425,9 +458,19 @@ describe("CMS external-agent site tools", () => {
 					url: "https://landing.cms.tedix.dev/_emdash/api/redirects",
 					body: { ...redirect, type: 301, enabled: true },
 				},
+				{
+					method: "PUT",
+					url: "https://landing.cms.tedix.dev/_emdash/api/redirects/rule-1",
+					body: { enabled: false },
+				},
+				{
+					method: "DELETE",
+					url: "https://landing.cms.tedix.dev/_emdash/api/redirects/rule-2",
+					body: null,
+				},
 			]),
 		);
-		expect(bodies).toHaveLength(2);
+		expect(bodies).toHaveLength(4);
 	});
 
 	it("reads fleet status for the connected site without opening a sandbox", async () => {

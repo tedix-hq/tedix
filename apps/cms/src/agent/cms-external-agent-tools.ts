@@ -1,4 +1,4 @@
-import { createRedirectBody } from "emdash/api/schemas";
+import { createRedirectBody, updateRedirectBody } from "emdash/api/schemas";
 import type { McpServer } from "@tedix/mcp-shared/server";
 import type { CmsAgentScope } from "./cms-external-agent-auth";
 import { callCmsAgentRoute, isCmsPathSegment } from "./cms-proxy-rest";
@@ -56,6 +56,11 @@ function scopedToolServer(
 
 function invalid(message: string): Promise<ToolResult> {
 	return Promise.resolve(tenantMcpError("INVALID_ARGUMENT", message));
+}
+
+function isRedirectId(id: unknown): id is string {
+	// The literal 404s route lists or clears the log, rather than editing a rule.
+	return isCmsPathSegment(id) && id.toLowerCase() !== "404s";
 }
 
 /**
@@ -129,6 +134,53 @@ export function registerCmsExternalAgentTools(
 					query: REST_ROUTES.list_redirects!.query!(args),
 				}),
 		);
+		server.registerTool(
+			"get_redirect",
+			{
+				description: "Read one native redirect rule.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.get_redirect.input,
+				annotations: { readOnlyHint: true },
+			},
+			({ id }) =>
+				isRedirectId(id)
+					? call({
+							method: "GET",
+							path: REST_ROUTES.get_redirect!.path({ id }),
+						})
+					: invalid("A valid redirect rule ID is required"),
+		);
+		server.registerTool(
+			"list_404_log",
+			{
+				description: "List recent 404 requests for this site.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.list_404_log.input,
+				annotations: { readOnlyHint: true },
+			},
+			(args) => {
+				const route = REST_ROUTES.list_404_log!;
+				return call({
+					method: route.method,
+					path: route.path(args),
+					query: route.query!(args),
+				});
+			},
+		);
+		server.registerTool(
+			"get_404_summary",
+			{
+				description: "Summarize this site's 404 requests by path.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.get_404_summary.input,
+				annotations: { readOnlyHint: true },
+			},
+			(args) => {
+				const route = REST_ROUTES.get_404_summary!;
+				return call({
+					method: route.method,
+					path: route.path(args),
+					query: route.query!(args),
+				});
+			},
+		);
 	}
 
 	if (scopes.includes("mcp:content.admin")) {
@@ -155,6 +207,41 @@ export function registerCmsExternalAgentTools(
 					? call({ method: "POST", path: "/redirects", body: body.data })
 					: invalid(body.error.issues.map((issue) => issue.message).join("; "));
 			},
+		);
+		server.registerTool(
+			"update_redirect",
+			{
+				description: "Update a native redirect rule.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.update_redirect.input,
+				annotations: { destructiveHint: true, idempotentHint: true },
+			},
+			({ id, ...changes }) => {
+				if (!isRedirectId(id))
+					return invalid("A valid redirect rule ID is required");
+				const body = updateRedirectBody.safeParse(changes);
+				return body.success
+					? call({
+							method: "PUT",
+							path: REST_ROUTES.update_redirect!.path({ id }),
+							body: body.data,
+						})
+					: invalid(body.error.issues.map((issue) => issue.message).join("; "));
+			},
+		);
+		server.registerTool(
+			"delete_redirect",
+			{
+				description: "Delete a native redirect rule.",
+				inputSchema: CMS_PROXY_TOOL_SCHEMAS.delete_redirect.input,
+				annotations: { destructiveHint: true },
+			},
+			({ id }) =>
+				isRedirectId(id)
+					? call({
+							method: "DELETE",
+							path: REST_ROUTES.delete_redirect!.path({ id }),
+						})
+					: invalid("A valid redirect rule ID is required"),
 		);
 	}
 
