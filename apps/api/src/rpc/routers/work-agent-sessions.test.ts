@@ -11,18 +11,29 @@ import {
 	workEvents,
 } from "@tedix/db/schema/work-items";
 import { tedis } from "@tedix/db/schema/tedis";
-import { agentSessionRequests } from "@tedix/db/schema/agent-session-requests";
-import { recordAgentSessionEvents } from "@tedix/db/queries/agent-session-requests";
+import {
+	agentSessionEvents,
+	agentSessionRequests,
+} from "@tedix/db/schema/agent-session-requests";
+import {
+	copyCompletedAgentSessionEvents,
+	recordAgentSessionEvents,
+} from "@tedix/db/queries/agent-session-requests";
+import { archivedAgentSessionEvents } from "@tedix/db/schema/logs-db";
+import { and, eq } from "drizzle-orm";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	osWorkspaces,
 	osWorkspaceProjects,
 } from "@tedix/db/schema/os-workspaces";
 import { DEFAULT_ATTENTION_LAYOUT } from "@tedix/api-contract/schemas/attention-layout";
+import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workAgentSessionsContractRouter } from "./work-agent-sessions";
@@ -38,6 +49,7 @@ vi.mock("../../lib/stall-attention", () => ({
 }));
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
+const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000002";
 
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -102,11 +114,7 @@ function fixture() {
 		owner: userClient("owner", "owner"),
 		queued,
 		grace: userClient("grace"),
-		otherTenant: userClient(
-			"ada",
-			"member",
-			"00000000-0000-4000-8000-000000000002",
-		),
+		otherTenant: userClient("ada", "member", OTHER_ORG_ID),
 		db: baseContext.db,
 		tediClient,
 	};
@@ -317,7 +325,7 @@ describe("workAgentSessions router", () => {
 
 describe("stored session event owner read", () => {
 	it("returns exact owner events, pagination and explicit missing UTC dates", async () => {
-		const { ada, grace, db, tediClient } = fixture();
+		const { ada, grace, otherTenant, db, tediClient } = fixture();
 		for (const [organizationId, userId, sourceAt, sourceKey, activity] of [
 			[ORG_ID, "ada", "2026-10-25T12:00:00.000Z", "ada-old", null],
 			[
@@ -328,7 +336,7 @@ describe("stored session event owner read", () => {
 				"tool failure digest",
 			],
 			[ORG_ID, "grace", "2026-10-26T12:00:00.000Z", "grace", null],
-			["other-org", "ada", "2026-10-26T12:00:00.000Z", "other-org", null],
+			[OTHER_ORG_ID, "ada", "2026-10-26T12:00:00.000Z", "other-org", null],
 		] as const)
 			await recordAgentSessionEvents(db, {
 				organizationId,
@@ -370,12 +378,81 @@ describe("stored session event owner read", () => {
 			],
 			missingDates: ["2026-10-24", "2026-10-27"],
 		});
-		const second = await ada.listEvents({
-			since: first.coverage.from,
-			until: first.coverage.through,
-			cursor: first.nextCursor!,
-			limit: 1,
+		using logsSqlite = new DatabaseSync(":memory:");
+		logsSqlite.exec(schemaDdl(archivedAgentSessionEvents));
+		const logsBinding = createD1Facade(logsSqlite);
+		const logs = createDbClient(logsBinding);
+		const scope = {
+			organizationId: ORG_ID,
+			userId: "ada",
+			harness: "opencode" as const,
+			sessionKey: "session-1",
+			before: first.coverage.through,
+		};
+		await db.insert(workAgentSessions).values({
+			id: "ended-session",
+			organizationId: scope.organizationId,
+			userId: scope.userId,
+			harness: scope.harness,
+			sessionKey: scope.sessionKey,
+			state: "done",
+			lastEventAt: scope.before,
+			stateSince: scope.before,
 		});
+		const ownerEvents = and(
+			eq(agentSessionEvents.organizationId, scope.organizationId),
+			eq(agentSessionEvents.userId, scope.userId),
+		);
+		await db
+			.update(agentSessionEvents)
+			.set({ status: "processed", processedAt: first.data[0]!.sourceAt })
+			.where(ownerEvents);
+		await expect(
+			copyCompletedAgentSessionEvents(db, logs, scope),
+		).rejects.toThrow("An ended session is required");
+		await db
+			.update(workAgentSessions)
+			.set({ state: "ended" })
+			.where(eq(workAgentSessions.id, "ended-session"));
+		await expect(
+			copyCompletedAgentSessionEvents(db, logs, {
+				...scope,
+				organizationId: OTHER_ORG_ID,
+			}),
+		).rejects.toThrow("An ended session is required");
+		for (let retry = 0; retry < 2; retry++) {
+			expect(await copyCompletedAgentSessionEvents(db, logs, scope)).toEqual({
+				verifiedRows: 2,
+				nextAfterSequence: null,
+			});
+		}
+		expect(
+			await logs
+				.select()
+				.from(archivedAgentSessionEvents)
+				.orderBy(archivedAgentSessionEvents.sequence),
+		).toMatchObject([
+			{ body: "ada-old", activity: null },
+			{
+				id: first.data[0]!.id,
+				body: "ada-new",
+				activity: "tool failure digest",
+			},
+		]);
+		configureLogStore(db, { LOGS_DB: logsBinding });
+		const range = { since: first.coverage.from, until: first.coverage.through };
+		expect(await ada.listEvents({ ...range, limit: 1 })).toEqual(first);
+		const nextPage = { ...range, cursor: first.nextCursor!, limit: 1 };
+		const secondBeforeRetirement = await ada.listEvents(nextPage);
+		// Exercise an archive-only row in the fixture; the pilot retains core rows.
+		await db
+			.delete(agentSessionEvents)
+			.where(and(ownerEvents, eq(agentSessionEvents.sourceKey, "ada-old")));
+		expect(
+			(await otherTenant.listEvents(range)).data.map(({ text }) => text),
+		).toEqual(["other-org"]);
+		const second = await ada.listEvents(nextPage);
+		expect(second.data).toEqual(secondBeforeRetirement.data);
 		expect(second.data.map((event) => event.text)).toEqual(["ada-old"]);
 		expect(second.nextCursor).toBeNull();
 		expect(

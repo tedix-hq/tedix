@@ -45,6 +45,7 @@
 
 import {
 	sqliteTable,
+	integer,
 	text,
 	index,
 	primaryKey,
@@ -65,6 +66,7 @@ import { tediCallCosts, tediUsageEvents } from "./tedis";
 import { widgetEvents } from "./analytics";
 import { workflowRunLedger } from "./workflow-runs";
 import { workAttemptSteps } from "./work-items";
+import type { AgentSessionEventRow } from "./agent-session-requests";
 
 /**
  * Logs-local directory, never part of the main migration chain. Apply the logs
@@ -111,6 +113,33 @@ export const logCoreMcpAttributionKeys = sqliteTable(
 	],
 );
 
+/** Timeline payload and original cursor coordinates. Core owns processing and replay. */
+export const archivedAgentSessionEvents = sqliteTable(
+	"agent_session_events",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		userId: text("user_id").notNull(),
+		harness: text("harness").$type<AgentSessionEventRow["harness"]>().notNull(),
+		sessionKey: text("session_key").notNull(),
+		repository: text("repository"),
+		kind: text("kind").$type<AgentSessionEventRow["kind"]>().notNull(),
+		sourceAt: text("source_at").notNull(),
+		sequence: integer("sequence").notNull(),
+		body: text("body").notNull(),
+		bodyR2Key: text("body_r2_key"),
+		activity: text("activity"),
+	},
+	(table) => [
+		index("idx_agent_session_events_org_user_source_at").on(
+			table.organizationId,
+			table.userId,
+			table.sourceAt,
+			table.id,
+		),
+	],
+);
+
 export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	auditEvents,
 	auditMetadataRefs,
@@ -128,6 +157,7 @@ export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	billingUsageQuarantines,
 	siteReconciliationRuns,
 	workAttemptSteps,
+	archivedAgentSessionEvents,
 	logPartition,
 	logDeletionFences,
 	logDeletedSkillRuns,

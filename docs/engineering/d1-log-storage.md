@@ -135,6 +135,55 @@ no scheduled retention policy for this class.
    deletion path. Before approving retirement, verify that the restore
    reproduces original IDs, sequences and history after a partition outage.
 
+## Completed agent-session timeline pilot
+
+The pilot copies timeline fields and original insertion sequences for
+processed events from one explicitly selected ended session. The exact
+organization, user, harness and session key must match the core session
+report. A turn reported as `done` can still continue. Both the event time
+and processing time must precede the approved cutoff.
+
+The user timeline and delegated activity read use the same tenant-scoped
+page and cursor. During overlap, the core row wins by event ID. The core
+ledger still supplies the insertion watermark and daily coverage. The logs
+projection preserves the inline body or its private R2 reference and the
+activity digest. Hydration uses the existing owner-scoped R2 reader.
+
+The reader audit found these other dependencies on core:
+
+- Event ingestion uses the source key for replay protection. Pending heads,
+  processing leases, settlement, failed retries and manual rebuilds need the
+  original rows.
+- Prompt lookup for open requests, previous and recent turns, lesson
+  reflection and coverage, and body retention need the original ledger.
+- Session identity, membership and delegations stay on their existing
+  authorization paths. Organization deletion fences and purges the copy
+  on each logs partition along with the other organization-scoped logs.
+- Core-to-Postgres copy and capacity inventory still read the core table.
+
+1. Database selects the pilot organization, user, ended session, cutoff and
+   active writer. Confirm Wave 2A1's independent check has passed and logs have
+   headroom, capture the recovery point, and record the application build.
+2. Apply `0026_agent_session_events.sql` through the guarded logs migration
+   path on the writer and all bound historical logs partitions before
+   deploying the timeline reader. Verify the migration ledger, query plans
+   and organization purge triggers on each target.
+3. Before copying, Database must confirm an approved operator harness with
+   access to the Worker-bound core store and active logs writer. The database
+   helper `copyCompletedAgentSessionEvents(core, logs, scope)` has no production
+   caller in this change. Supply `organizationId`,
+   `userId`, `harness`, `sessionKey`, and the UTC `before` cutoff. Start
+   without `afterSequence`. Reuse the cutoff on retries and advance only to
+   a verified `nextAfterSequence`. Stop at null or on a parity error. The
+   pilot has no scheduled copy or source deletion.
+4. Record migration and deployed build separately. Compare the authenticated
+   timeline before copy, after copy and after replay, including equal-time
+   events, page cursors, coverage, R2 payloads and a wrong-tenant read. Record
+   the receipts on the Work Item without publishing private event text.
+5. Before considering source retirement, obtain Database-owner approval,
+   prove parity for every affected reader and replay guard, and rehearse
+   restore with the original IDs, sequences and private body references.
+
 ## Reads
 
 Readers that can see moved rows run the same statement against both stores

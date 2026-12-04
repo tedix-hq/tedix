@@ -25,6 +25,7 @@ import {
 } from "drizzle-orm";
 import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias } from "drizzle-orm/pg-core";
+import { getLogStores } from "../client";
 import { coreTable } from "../core-store/client";
 import {
 	anyIds,
@@ -37,6 +38,7 @@ import {
 } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { chunkForBoundParams } from "../utils/batch";
+import { mergeLogStoreRows } from "../utils/log-store";
 import {
 	AGENT_SESSION_EVENT_STATUS_VALUES,
 	type AgentSessionEventKind,
@@ -48,7 +50,11 @@ import {
 	type AgentSessionRequestStatus,
 	agentSessionRequests as d1AgentSessionRequests,
 } from "../schema/agent-session-requests";
-import type { WorkAgentSessionHarness } from "../schema/work-agent-sessions";
+import { archivedAgentSessionEvents } from "../schema/logs-db";
+import {
+	workAgentSessions as d1WorkAgentSessions,
+	type WorkAgentSessionHarness,
+} from "../schema/work-agent-sessions";
 
 /** Hard ceiling on rows one read returns. */
 export const AGENT_SESSION_REQUEST_LIST_LIMIT = 200;
@@ -1531,6 +1537,107 @@ export async function updateAgentSessionRequests(
 	await db.batch([first!, ...rest]);
 }
 
+function timelineFields(
+	events: typeof d1AgentSessionEvents | typeof archivedAgentSessionEvents,
+) {
+	return {
+		id: events.id,
+		harness: events.harness,
+		sessionKey: events.sessionKey,
+		repository: events.repository,
+		kind: events.kind,
+		sourceAt: events.sourceAt,
+		body: events.body,
+		bodyR2Key: events.bodyR2Key,
+		activity: events.activity,
+	};
+}
+
+/** Copy one verified page of an ended session. The source rows stay in core. */
+export async function copyCompletedAgentSessionEvents(
+	core: DbQueryClient,
+	logs: DbQueryClient,
+	scope: Pick<AgentSessionRequestOwner, "organizationId" | "userId"> & {
+		harness: WorkAgentSessionHarness;
+		sessionKey: string;
+		before: string;
+		afterSequence?: number;
+	},
+) {
+	const sessions = coreTable(core, d1WorkAgentSessions);
+	const [session] = await core
+		.select({ state: sessions.state })
+		.from(sessions)
+		.where(
+			and(
+				eq(sessions.organizationId, scope.organizationId),
+				eq(sessions.userId, scope.userId),
+				eq(sessions.harness, scope.harness),
+				eq(sessions.sessionKey, scope.sessionKey),
+			),
+		)
+		.limit(1);
+	if (session?.state !== "ended")
+		throw new Error("An ended session is required for this archive scope");
+
+	const events = coreTable(core, d1AgentSessionEvents);
+	const sequence = insertionSequence(core, events);
+	const rows = await core
+		.select({
+			...timelineFields(events),
+			organizationId: events.organizationId,
+			userId: events.userId,
+			sequence,
+		})
+		.from(events)
+		.where(
+			and(
+				eq(events.organizationId, scope.organizationId),
+				eq(events.userId, scope.userId),
+				eq(events.harness, scope.harness),
+				eq(events.sessionKey, scope.sessionKey),
+				eq(events.status, "processed"),
+				lt(events.processedAt, scope.before),
+				lt(events.sourceAt, scope.before),
+				gt(sequence, scope.afterSequence ?? 0),
+			),
+		)
+		.orderBy(asc(sequence))
+		.limit(101);
+	const page = rows.slice(0, 100);
+	const archive = archivedAgentSessionEvents;
+	for (const batch of chunkForBoundParams(page, 8)) {
+		await logs.insert(archive).values(batch).onConflictDoNothing();
+		const copied = await logs
+			.select({
+				...timelineFields(archive),
+				organizationId: archive.organizationId,
+				userId: archive.userId,
+				sequence: archive.sequence,
+			})
+			.from(archive)
+			.where(
+				and(
+					eq(archive.organizationId, scope.organizationId),
+					eq(archive.userId, scope.userId),
+					eq(archive.harness, scope.harness),
+					eq(archive.sessionKey, scope.sessionKey),
+					inArray(
+						archive.id,
+						batch.map(({ id }) => id),
+					),
+				),
+			)
+			.orderBy(asc(archive.sequence));
+		if (JSON.stringify(copied) !== JSON.stringify(batch))
+			throw new Error("Archived session events differ from the core page");
+	}
+	return {
+		verifiedRows: page.length,
+		nextAfterSequence: rows.length > page.length ? page.at(-1)!.sequence : null,
+	};
+}
+
 /** Bounded newest-first activity for exactly one ledger owner and tenant. */
 export async function listAgentSessionActivity(
 	db: DbQueryClient,
@@ -1542,41 +1649,54 @@ export async function listAgentSessionActivity(
 		limit?: number;
 	},
 ) {
-	const events = coreTable(db, d1AgentSessionEvents);
 	const limit = Math.min(100, Math.max(1, input.limit ?? 50));
-	const data = await db
-		.select({
-			id: events.id,
-			harness: events.harness,
-			sessionKey: events.sessionKey,
-			repository: events.repository,
-			kind: events.kind,
-			sourceAt: events.sourceAt,
-			body: events.body,
-			bodyR2Key: events.bodyR2Key,
-			activity: events.activity,
-		})
-		.from(events)
-		.where(
-			and(
-				eq(events.organizationId, input.organizationId),
-				eq(events.userId, input.userId),
-				gt(events.sourceAt, input.since),
-				lte(events.sourceAt, input.until),
-				lte(insertionSequence(db, events), input.snapshotId),
-				input.cursor
-					? or(
-							lt(events.sourceAt, input.cursor.sourceAt),
-							and(
-								eq(events.sourceAt, input.cursor.sourceAt),
-								lt(events.id, input.cursor.id),
-							),
-						)
-					: undefined,
-			),
-		)
-		.orderBy(desc(events.sourceAt), desc(events.id))
-		.limit(limit + 1);
+	const read = (
+		store: DbQueryClient,
+		events: typeof d1AgentSessionEvents | typeof archivedAgentSessionEvents,
+		sequence: SQLWrapper,
+	) =>
+		store
+			.select(timelineFields(events))
+			.from(events)
+			.where(
+				and(
+					eq(events.organizationId, input.organizationId),
+					eq(events.userId, input.userId),
+					gt(events.sourceAt, input.since),
+					lte(events.sourceAt, input.until),
+					lte(sequence, input.snapshotId),
+					input.cursor
+						? or(
+								lt(events.sourceAt, input.cursor.sourceAt),
+								and(
+									eq(events.sourceAt, input.cursor.sourceAt),
+									lt(events.id, input.cursor.id),
+								),
+							)
+						: undefined,
+				),
+			)
+			.orderBy(desc(events.sourceAt), desc(events.id))
+			.limit(limit + 1);
+	const events = coreTable(db, d1AgentSessionEvents);
+	const archive = archivedAgentSessionEvents;
+	const partitions = getLogStores(db)?.partitions ?? [];
+	const [main, ...archived] = await Promise.all([
+		read(db, events, insertionSequence(db, events)),
+		...partitions.map(({ db: logs }) => read(logs, archive, archive.sequence)),
+	]);
+	const data = archived.length
+		? mergeLogStoreRows([main, ...archived], {
+				// Canonical UTC timestamps and UUIDs use the same order as SQLite.
+				compare: (a, b) => {
+					if (a.sourceAt !== b.sourceAt)
+						return a.sourceAt > b.sourceAt ? -1 : 1;
+					if (a.id === b.id) return 0;
+					return a.id > b.id ? -1 : 1;
+				},
+				limit: limit + 1,
+			})
+		: main;
 	const hasMore = data.length > limit;
 	const rows = hasMore ? data.slice(0, limit) : data;
 	const last = rows.at(-1);

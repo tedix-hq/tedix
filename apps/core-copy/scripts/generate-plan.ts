@@ -103,7 +103,13 @@ export async function buildCoreCopyPlan(): Promise<BuiltPlan> {
 		ReturnType<typeof getSqliteTableConfig>
 	>();
 	for (const file of readdirSync(SQLITE_SCHEMA_DIR)) {
-		if (!file.endsWith(".ts") || file.includes(".test.")) continue;
+		// Logs projections can share SQL names with their core source tables.
+		if (
+			!file.endsWith(".ts") ||
+			file.includes(".test.") ||
+			file === "logs-db.ts"
+		)
+			continue;
 		const module = (await import(
 			pathToFileURL(`${SQLITE_SCHEMA_DIR}${file}`).href
 		)) as Record<string, unknown>;
