@@ -317,6 +317,14 @@ describe("appStarterFrom", () => {
 				entry: "tedix:runtime/v1",
 				config: { settings: { editor: "document-v4" } },
 			},
+			{
+				entry: "tedix:runtime/v1",
+				config: { settings: { slot: "sheet", blueprintVersion: 35 } },
+			},
+			{
+				entry: "tedix:runtime/v1",
+				config: { settings: { slot: "presentation", blueprintVersion: 32 } },
+			},
 			{ entry: "tedix:app/sheet" },
 			{ entry: "tedix:app/activity-feed", navigation: { board: true } },
 			{ entry: "tedix:app/work", navigation: { work: "feed" } },

@@ -31,7 +31,8 @@ export function isBuiltInAppSurface(manifest: OsGadgetManifest): boolean {
 		OUTPUT_EDITOR_ENTRY_PREFIXES.some((prefix) =>
 			manifest.entry.startsWith(prefix),
 		) ||
-		typeof settings.editor === "string"
+		typeof settings.editor === "string" ||
+		typeof settings.blueprintVersion === "number"
 	)
 		return true;
 	return Boolean(
