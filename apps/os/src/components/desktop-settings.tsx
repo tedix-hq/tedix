@@ -15,7 +15,6 @@ import {
 	Copy,
 	Cursor,
 	Cube,
-	FolderOpen,
 	PlugsConnected,
 	ShieldCheck,
 	Terminal,
@@ -24,11 +23,15 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Input } from "@/components/kumo/input";
 import { Loader } from "@/components/kumo/loader";
 import {
 	PageSection,
-	SectionActions,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
@@ -307,6 +310,25 @@ function PanelGroup({
 			) : null}
 			<SettingsRows>{children}</SettingsRows>
 		</div>
+	);
+}
+
+function SettingsDisclosure({
+	label,
+	children,
+}: {
+	label: string;
+	children: React.ReactNode;
+}) {
+	return (
+		<Collapsible>
+			<CollapsibleDefaultTrigger className="w-full">
+				{label}
+			</CollapsibleDefaultTrigger>
+			<CollapsibleContent>
+				<div className="grid gap-5 pt-3">{children}</div>
+			</CollapsibleContent>
+		</Collapsible>
 	);
 }
 
@@ -1060,35 +1082,39 @@ function ThisMacBody({
 						Open
 					</Button>
 				</SettingsRow>
-				<SettingsRow
-					description="Chat with a model that runs on this Mac."
-					title="Chat with a model on this Mac"
-				>
-					<Button
-						onClick={() => void api.action("local-model")}
-						size="sm"
-						variant="outline"
-					>
-						Open
-					</Button>
-				</SettingsRow>
-				<SettingsRow
-					description="A self-contained sample organization to try, stored on this Mac."
-					title="Try a sample organization"
-				>
-					<Button
-						onClick={() => void api.action("local-workspace")}
-						size="sm"
-						variant="outline"
-					>
-						Open
-					</Button>
-				</SettingsRow>
 			</PanelGroup>
 
-			<PanelGroup title="Sessions">
-				<SessionsPanel api={api} state={state} />
-			</PanelGroup>
+			<SettingsDisclosure label="Local models, sample organization and sessions">
+				<PanelGroup>
+					<SettingsRow
+						description="Chat with a model that runs on this Mac."
+						title="Chat with a model on this Mac"
+					>
+						<Button
+							onClick={() => void api.action("local-model")}
+							size="sm"
+							variant="outline"
+						>
+							Open
+						</Button>
+					</SettingsRow>
+					<SettingsRow
+						description="A self-contained sample organization to try, stored on this Mac."
+						title="Try a sample organization"
+					>
+						<Button
+							onClick={() => void api.action("local-workspace")}
+							size="sm"
+							variant="outline"
+						>
+							Open
+						</Button>
+					</SettingsRow>
+				</PanelGroup>
+				<PanelGroup title="Sessions">
+					<SessionsPanel api={api} state={state} />
+				</PanelGroup>
+			</SettingsDisclosure>
 		</>
 	);
 }
@@ -1384,19 +1410,14 @@ function AgentsBody({
 	state: PanelState;
 	api: DesktopShellApi;
 }) {
-	const [advanced, setAdvanced] = useState(false);
 	const { groups, loose } = agentRows(state, api);
 	const help = setupDetails(state);
-	const open = advanced;
 	const organizations = state.setup.organizationProfiles;
 	return (
 		<>
 			{Boolean(organizations?.length) && (
-				<PanelGroup title="Organization">
-					<SettingsRow
-						title="Tasks for"
-						description="Choose which organization's runner settings to edit."
-					>
+				<PanelGroup>
+					<SettingsRow title="Organization for tasks">
 						<Select
 							disabled={
 								state.busy ||
@@ -1431,37 +1452,58 @@ function AgentsBody({
 					</SettingsRow>
 				</PanelGroup>
 			)}
-			{AGENT_APPS.map(([app, title]) => {
-				const items = groups.get(app) ?? [];
-				if (!items.length) return null;
-				const groupTitle =
-					app === "thread-host" ? (state.setup.threadHostName ?? title) : title;
-				return (
-					<PanelGroup key={app} title={groupTitle}>
-						{items.map((row) => (
+			<ThreadHostSetupChecklist api={api} state={state} />
+			<SettingsDisclosure label="App connections and credentials">
+				{AGENT_APPS.map(([app, title]) => {
+					const items = groups.get(app) ?? [];
+					if (!items.length) return null;
+					const groupTitle =
+						app === "thread-host"
+							? (state.setup.threadHostName ?? title)
+							: title;
+					return (
+						<PanelGroup key={app} title={groupTitle}>
+							{items.map((row) => (
+								<SettingsRow
+									className={cn(
+										"sm:items-start",
+										(row.image || row.icon) &&
+											"sm:grid-cols-[2.25rem_minmax(12rem,1fr)_minmax(0,auto)]",
+									)}
+									description={
+										<div className={toneClass(row.tone)}>
+											{row.lines}
+											{row.below}
+										</div>
+									}
+									icon={
+										row.image ? (
+											<img
+												alt=""
+												className="size-5 rounded-md object-contain"
+												src={row.image}
+											/>
+										) : row.icon ? (
+											<row.icon size={18} />
+										) : undefined
+									}
+									title={row.title}
+								>
+									<span className="flex flex-wrap items-center justify-end gap-1.5">
+										{row.controls}
+									</span>
+								</SettingsRow>
+							))}
+						</PanelGroup>
+					);
+				})}
+				{loose.length ? (
+					<PanelGroup title="Other runners">
+						{loose.map((row) => (
 							<SettingsRow
-								className={cn(
-									"sm:items-start",
-									(row.image || row.icon) &&
-										"sm:grid-cols-[2.25rem_minmax(12rem,1fr)_minmax(0,auto)]",
-								)}
-								description={
-									<div className={toneClass(row.tone)}>
-										{row.lines}
-										{row.below}
-									</div>
-								}
-								icon={
-									row.image ? (
-										<img
-											alt=""
-											className="size-5 rounded-md object-contain"
-											src={row.image}
-										/>
-									) : row.icon ? (
-										<row.icon size={18} />
-									) : undefined
-								}
+								className="items-start sm:items-start"
+								description={row.lines}
+								icon={row.icon ? <row.icon size={18} /> : undefined}
 								title={row.title}
 							>
 								<span className="flex flex-wrap items-center justify-end gap-1.5">
@@ -1470,151 +1512,103 @@ function AgentsBody({
 							</SettingsRow>
 						))}
 					</PanelGroup>
-				);
-			})}
-			{loose.length ? (
-				<PanelGroup title="Other runners">
-					{loose.map((row) => (
-						<SettingsRow
-							className="items-start sm:items-start"
-							description={row.lines}
-							icon={row.icon ? <row.icon size={18} /> : undefined}
-							title={row.title}
-						>
-							<span className="flex flex-wrap items-center justify-end gap-1.5">
-								{row.controls}
-							</span>
-						</SettingsRow>
-					))}
-				</PanelGroup>
-			) : null}
-			{(state.setup.vaults ?? []).some((vault) => vault.found) ? (
-				<PanelGroup title="Credentials and vaults">
-					{(state.setup.vaults ?? [])
-						.filter((vault) => vault.found)
-						.map((vault) => {
-							const stepKey = `vault:${vault.id}`;
-							const ran = state.setup.steps[stepKey];
-							return (
-								<SettingsRow
-									className="items-start sm:items-start"
-									description={
-										<div>
+				) : null}
+				{(state.setup.vaults ?? []).some((vault) => vault.found) ? (
+					<PanelGroup title="Credentials and vaults">
+						{(state.setup.vaults ?? [])
+							.filter((vault) => vault.found)
+							.map((vault) => {
+								const stepKey = `vault:${vault.id}`;
+								const ran = state.setup.steps[stepKey];
+								return (
+									<SettingsRow
+										className="items-start sm:items-start"
+										description={
 											<div>
-												{ran?.working ? (
-													<span className="inline-flex items-center gap-1.5">
-														<Loader size="sm" />
-														{ran.working}
-													</span>
-												) : vault.signedIn ? (
-													`Signed in${vault.account ? ` as ${vault.account}` : ""}. Shared team credentials are ready.`
-												) : (
-													"Sign in through your browser so Tedix can load shared team credentials."
-												)}
-											</div>
-											<FailNote
-												api={api}
-												details={ran?.details}
-												error={ran?.error}
-												retry={{
-													type: "setup",
-													action: "vault-sign-in",
-													id: vault.id,
-												}}
-											/>
-										</div>
-									}
-									icon={<ShieldCheck size={18} />}
-									key={vault.id}
-									title={vault.name}
-								>
-									<span className="flex flex-wrap items-center justify-end gap-1.5">
-										{ran?.working ? (
-											<>
-												{ran.address?.startsWith("https://") ? (
-													<PanelButton
-														api={api}
-														desc={{
-															label: "Open sign-in again",
-															kind: "plain",
-															command: {
-																type: "setup",
-																action: "open-sign-in",
-																id: stepKey,
-															},
-															key: `${stepKey}:open`,
-														}}
-													/>
-												) : null}
-												<CancelButton
+												<div>
+													{ran?.working ? (
+														<span className="inline-flex items-center gap-1.5">
+															<Loader size="sm" />
+															{ran.working}
+														</span>
+													) : vault.signedIn ? (
+														`Signed in${vault.account ? ` as ${vault.account}` : ""}. Shared team credentials are ready.`
+													) : (
+														"Sign in through your browser so Tedix can load shared team credentials."
+													)}
+												</div>
+												<FailNote
 													api={api}
-													command={{
-														type: "setup",
-														action: "cancel",
-														id: stepKey,
-													}}
-												/>
-											</>
-										) : vault.signedIn ? (
-											<ReadyMark label="Connected" />
-										) : (
-											<PanelButton
-												api={api}
-												desc={{
-													label: "Sign in",
-													kind: "plain",
-													command: {
+													details={ran?.details}
+													error={ran?.error}
+													retry={{
 														type: "setup",
 														action: "vault-sign-in",
 														id: vault.id,
-													},
-													pending: "Signing in…",
-													key: `${stepKey}:signin`,
-												}}
-											/>
-										)}
-									</span>
-								</SettingsRow>
-							);
-						})}
-				</PanelGroup>
-			) : null}
-			{(groups.size > 0 || loose.length > 0) &&
-			(
-				[
-					["thread-host", "thread-host"],
-					["opencode", "opencode"],
-				] as const
-			).some(
-				([appId, toolId]) =>
-					!state.setup.desktopApps[appId] &&
-					!state.setup.tools.some(
-						(tool) => tool.id === toolId && tool.found !== "absent",
-					),
-			) ? (
-				<PanelGroup title="Add more apps">
-					{!state.setup.desktopApps["thread-host"] &&
-					!state.setup.tools.some(
-						(tool) => tool.id === "thread-host" && tool.found !== "absent",
-					) ? (
-						<SettingsRow
-							description="Run Claude, ChatGPT, OpenCode, Devin and Antigravity together in one desktop app."
-							icon={<Terminal size={18} />}
-							title={state.setup.threadHostName ?? "Thread host"}
-						>
-							<Button
-								onClick={() => void api.open("install-thread-host")}
-								size="sm"
-								variant="outline"
-							>
-								Get {state.setup.threadHostName ?? "Thread host"}
-							</Button>
-						</SettingsRow>
-					) : null}
-					{!state.setup.desktopApps.opencode &&
-					!state.setup.tools.some(
-						(tool) => tool.id === "opencode" && tool.found !== "absent",
-					) ? (
+													}}
+												/>
+											</div>
+										}
+										icon={<ShieldCheck size={18} />}
+										key={vault.id}
+										title={vault.name}
+									>
+										<span className="flex flex-wrap items-center justify-end gap-1.5">
+											{ran?.working ? (
+												<>
+													{ran.address?.startsWith("https://") ? (
+														<PanelButton
+															api={api}
+															desc={{
+																label: "Open sign-in again",
+																kind: "plain",
+																command: {
+																	type: "setup",
+																	action: "open-sign-in",
+																	id: stepKey,
+																},
+																key: `${stepKey}:open`,
+															}}
+														/>
+													) : null}
+													<CancelButton
+														api={api}
+														command={{
+															type: "setup",
+															action: "cancel",
+															id: stepKey,
+														}}
+													/>
+												</>
+											) : vault.signedIn ? (
+												<ReadyMark label="Connected" />
+											) : (
+												<PanelButton
+													api={api}
+													desc={{
+														label: "Sign in",
+														kind: "plain",
+														command: {
+															type: "setup",
+															action: "vault-sign-in",
+															id: vault.id,
+														},
+														pending: "Signing in…",
+														key: `${stepKey}:signin`,
+													}}
+												/>
+											)}
+										</span>
+									</SettingsRow>
+								);
+							})}
+					</PanelGroup>
+				) : null}
+				{!state.setup.desktopApps.opencode &&
+				!state.setup.tools.some(
+					(tool) => tool.id === "opencode" && tool.found !== "absent",
+				) ? (
+					<PanelGroup title="Add apps">
 						<SettingsRow
 							description="Coding agent with shared organization models and credentials."
 							icon={<Code size={18} />}
@@ -1628,75 +1622,64 @@ function AgentsBody({
 								Get OpenCode
 							</Button>
 						</SettingsRow>
-					) : null}
-				</PanelGroup>
-			) : null}
-			{!groups.size && !loose.length ? (
-				<PanelGroup title="Agents">
+					</PanelGroup>
+				) : null}
+				{!groups.size && !loose.length ? (
+					<PanelGroup title="Agents">
+						<SettingsRow
+							description="An agent is a coding tool on this Mac that Tedix can hand code tasks to. Tedix works for everything else without one. Install Claude Code or Codex and it shows up here."
+							icon={<Terminal size={18} />}
+							title="None found"
+						>
+							<span className="flex flex-wrap justify-end gap-1.5">
+								<Button
+									onClick={() => void api.open("install-claude-code")}
+									size="sm"
+									variant="outline"
+								>
+									Get Claude Code
+								</Button>
+								<Button
+									onClick={() => void api.open("install-codex")}
+									size="sm"
+									variant="outline"
+								>
+									Get Codex
+								</Button>
+							</span>
+						</SettingsRow>
+					</PanelGroup>
+				) : null}
+			</SettingsDisclosure>
+			<SettingsDisclosure label="Task routing and help">
+				<PanelGroup title="Help">
+					<SettingsRow title="Installed tools">
+						<Button
+							icon={<ArrowClockwise size={16} />}
+							onClick={() => void api.setup("check").catch(() => {})}
+							size="sm"
+							variant="outline"
+						>
+							Check for tools
+						</Button>
+					</SettingsRow>
 					<SettingsRow
-						description="An agent is a coding tool on this Mac that Tedix can hand code tasks to. Tedix works for everything else without one. Install Claude Code or Codex and it shows up here."
-						icon={<Terminal size={18} />}
-						title="None found"
+						description={help.sub}
+						icon={<PlugsConnected size={18} />}
+						title={help.title}
 					>
 						<span className="flex flex-wrap justify-end gap-1.5">
-							<Button
-								onClick={() => void api.open("install-thread-host")}
-								size="sm"
-								variant="outline"
-							>
-								Get {state.setup.threadHostName ?? "Thread host"}
-							</Button>
-							<Button
-								onClick={() => void api.open("install-claude-code")}
-								size="sm"
-								variant="outline"
-							>
-								Get Claude Code
-							</Button>
-							<Button
-								onClick={() => void api.open("install-codex")}
-								size="sm"
-								variant="outline"
-							>
-								Get Codex
-							</Button>
+							{help.controls.map((desc, index) => (
+								<PanelButton
+									api={api}
+									desc={desc}
+									key={desc.key ?? `${desc.label}:${index}`}
+								/>
+							))}
 						</span>
 					</SettingsRow>
 				</PanelGroup>
-			) : null}
-			<PanelGroup title="Help">
-				<SettingsRow
-					description={help.sub}
-					icon={<PlugsConnected size={18} />}
-					title={help.title}
-				>
-					<span className="flex flex-wrap justify-end gap-1.5">
-						{help.controls.map((desc, index) => (
-							<PanelButton
-								api={api}
-								desc={desc}
-								key={desc.key ?? `${desc.label}:${index}`}
-							/>
-						))}
-					</span>
-				</SettingsRow>
-			</PanelGroup>
-			<PanelGroup title="Advanced">
-				<SettingsRow
-					description={
-						open ? undefined : "Task routing rules and the project folder."
-					}
-					title="Advanced"
-				>
-					<Button
-						onClick={() => setAdvanced((value) => !value)}
-						size="sm"
-						variant="ghost"
-					>
-						{open ? "Hide" : "Show"}
-					</Button>
-				</SettingsRow>
-				{open ? (
+				<PanelGroup title="Routing">
 					<SettingsRow
 						description="View providers, change models per tier, unpin items, and review policy history."
 						title="Organization runner routing"
@@ -1711,59 +1694,26 @@ function AgentsBody({
 							Edit in Settings
 						</Button>
 					</SettingsRow>
-				) : null}
-				{open
-					? (state.setup.routing ? routingItems(state.setup.routing) : []).map(
-							(item, index) => (
-								<SettingsRow
-									className="items-start sm:items-start"
-									description={item.sub}
-									key={index}
-									title={
-										<span className={item.plain ? "font-normal" : undefined}>
-											{item.title}
-										</span>
-									}
-								>
-									{item.action ? (
-										<PanelButton api={api} desc={item.action} />
-									) : null}
-								</SettingsRow>
-							),
-						)
-					: null}
-				{open ? (
-					<SettingsRow
-						description="Only for code tasks. Other tasks need no folder."
-						icon={<FolderOpen size={18} />}
-						title={state.setup.repo.split("/").at(-1) || "Project folder"}
-					>
-						<span className="flex flex-wrap justify-end gap-1.5">
-							<Button
-								onClick={() => void api.setup("choose-folder").catch(() => {})}
-								size="sm"
-								variant="outline"
+					{(state.setup.routing ? routingItems(state.setup.routing) : []).map(
+						(item, index) => (
+							<SettingsRow
+								className="items-start sm:items-start"
+								description={item.sub}
+								key={index}
+								title={
+									<span className={item.plain ? "font-normal" : undefined}>
+										{item.title}
+									</span>
+								}
 							>
-								Choose…
-							</Button>
-							{state.setup.repo || state.setup.steps.folder?.error ? (
-								<Button
-									onClick={() => void api.setup("clear-folder").catch(() => {})}
-									size="sm"
-									variant="ghost"
-								>
-									Use without a folder
-								</Button>
-							) : null}
-						</span>
-						<FailNote
-							api={api}
-							details={state.setup.steps.folder?.details}
-							error={state.setup.steps.folder?.error}
-						/>
-					</SettingsRow>
-				) : null}
-			</PanelGroup>
+								{item.action ? (
+									<PanelButton api={api} desc={item.action} />
+								) : null}
+							</SettingsRow>
+						),
+					)}
+				</PanelGroup>
+			</SettingsDisclosure>
 		</>
 	);
 }
@@ -1848,15 +1798,18 @@ function ThreadHostSetupChecklist({
 						Checking…
 					</Text>
 				) : (
-					<PanelButton
-						api={api}
-						desc={{
-							label: `Download ${name}`,
-							kind: "primary",
-							command: { type: "open", link: "install-thread-host" },
-							key: "download-thread-host",
-						}}
-					/>
+					<span className="flex flex-wrap justify-end gap-1.5">
+						<PanelButton api={api} desc={checkAgainDesc("Check again")} />
+						<PanelButton
+							api={api}
+							desc={{
+								label: `Download ${name}`,
+								kind: "primary",
+								command: { type: "open", link: "install-thread-host" },
+								key: "download-thread-host",
+							}}
+						/>
+					</span>
 				)}
 			</SettingsRow>
 			<SettingsRow
@@ -1945,22 +1898,6 @@ export function DesktopSettingsSections({
 		);
 	return (
 		<PageSection>
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle>Agents on this Mac</SectionTitle>
-				</SectionHeading>
-				<SectionActions>
-					<Button
-						icon={<ArrowClockwise size={16} />}
-						onClick={() => void api.setup("check").catch(() => {})}
-						size="sm"
-						variant="outline"
-					>
-						Check for tools
-					</Button>
-				</SectionActions>
-			</SectionHeader>
-			<ThreadHostSetupChecklist api={api} state={state} />
 			<AgentsBody api={api} state={state} />
 		</PageSection>
 	);

@@ -105,6 +105,15 @@ function render(
 	return container;
 }
 
+async function openDisclosure(container: HTMLElement, label: string) {
+	const disclosure = [...container.querySelectorAll("button")].find(
+		(button) => button.textContent?.trim() === label,
+	);
+	expect(disclosure?.getAttribute("aria-expanded")).toBe("false");
+	await act(async () => disclosure?.click());
+	expect(disclosure?.getAttribute("aria-expanded")).toBe("true");
+}
+
 async function flush() {
 	await act(async () => {
 		for (let tick = 0; tick < 6; tick += 1) {
@@ -133,8 +142,14 @@ describe("DesktopSettingsSections", () => {
 		await flush();
 		expect(mac.textContent).toContain("Machine settings");
 		expect(mac.textContent).toContain("Check for updates");
+		expect(tools.textContent).toContain("Set up Thread host on this Mac");
+		expect(tools.textContent).not.toContain("Check for tools");
+		expect(mac.textContent).not.toContain("Try a sample organization");
+		await openDisclosure(tools, "Task routing and help");
 		expect(tools.textContent).toContain("Check for tools");
 		expect(tools.textContent).toContain("Get help");
+		await openDisclosure(mac, "Local models, sample organization and sessions");
+		expect(mac.textContent).toContain("Try a sample organization");
 		expect(tools.textContent).not.toContain("Change Tedix access");
 		expect(shell.onState).toHaveBeenCalledTimes(1);
 	});
@@ -268,6 +283,8 @@ describe("DesktopSettingsSections", () => {
 		const container = render("coding-tools");
 		await flush();
 		expect(container.textContent).not.toContain("Connected. You can use Tedix");
+		expect(container.textContent).not.toContain("Open Plugins");
+		await openDisclosure(container, "App connections and credentials");
 		const buttons = [...container.querySelectorAll("button")];
 		for (const label of ["Sign in", "Open Connectors", "Open Plugins"]) {
 			const button = buttons.find((item) => item.textContent?.trim() === label);
@@ -417,6 +434,7 @@ describe("DesktopSettingsSections", () => {
 		window.tedixShell = shell;
 		const container = render("coding-tools");
 		await flush();
+		await openDisclosure(container, "App connections and credentials");
 		const button = (label: string) => {
 			const found = [...container.querySelectorAll("button")].find(
 				(button) => button.textContent?.trim() === label,
