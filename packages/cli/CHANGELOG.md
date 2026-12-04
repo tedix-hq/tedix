@@ -3,6 +3,14 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.5 (2026-12-04)
+
+### Patch Changes
+
+- c408778: Runners give each subscription a starting weekly allowance, shrink the owner's reserve as the weekly reset approaches, and use recent usage to pick a lower effort or another provider. Runner policy can set a different minimum remaining allowance for each runner.
+- e08a018: When a provider's weekly allowance is forecast to run low, Clef can be offered that provider's configured lower tier. Model requirements set on Work and allowance floors still apply.
+- 54f8063: Runner cost estimates use the account-wide weekly allowance when the thread host also reports weekly limits for specific models.
+
 ## 0.43.4 (2026-12-03)
 
 0.43.3 was tagged but not published on its own; everything listed under it ships in this release.
