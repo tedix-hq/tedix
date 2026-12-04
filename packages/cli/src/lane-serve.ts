@@ -10587,7 +10587,8 @@ ${message.body}`,
 					receipt.planUsageAtStart = runnerPlanUsage(quota);
 			}
 			if (!adopted && receipt.pricing?.basis === "subscription_share") {
-				if (!subscriptionLedger) receipt.quotaBefore = await readQuota();
+				if (!subscriptionLedger || hostedClaude)
+					receipt.quotaBefore = await readQuota(false, hostedClaude);
 				receipt.quotaStartedAt = Date.now();
 			}
 			// Keep the terminal result across the pending read as well: after the
@@ -11252,6 +11253,7 @@ ${message.body}`,
 							}
 							return total;
 						},
+						hostedClaude ? receipt.quotaBefore : undefined,
 					);
 				}
 				syncLeaseCost();

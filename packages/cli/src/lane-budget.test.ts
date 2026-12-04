@@ -1,5 +1,5 @@
 import { resolveAttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
-import { afterEach, expect, it, spyOn } from "bun:test";
+import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -242,6 +242,64 @@ it("prices thread host tokens against the account-wide weekly allowance", async 
 		(0.07 * 200 * (7 / 30)) / 2,
 		8,
 	);
+});
+
+it("prices hosted Claude from a recent launch quota when the final quota is stale", async () => {
+	const minute = 60_000;
+	const windowMinutes = 10_080;
+	const startedAt = Date.parse("2026-12-04T10:17:30Z");
+	const finishedAt = startedAt + 30_000;
+	const resetAt = startedAt + 60 * minute;
+	const priorReading = {
+		source: "native" as const,
+		observedAt: startedAt - 2 * minute,
+		windows: [
+			{
+				name: "Weekly",
+				usedPercent: 60,
+				resetAt,
+				durationMinutes: windowMinutes,
+			},
+		],
+	};
+	const history = mock(async (_since: number, until: number) =>
+		until === priorReading.observedAt ? 1_000 : 2_000,
+	);
+	const estimate = (
+		reading: typeof priorReading | undefined,
+		before: typeof priorReading,
+	) =>
+		estimateSubscriptionShare(
+			{ basis: "subscription_share", monthlyPriceUsd: 200, windowMinutes },
+			reading,
+			startedAt,
+			finishedAt,
+			5 * minute,
+			{ input: 240, output: 10 },
+			history,
+			before,
+		);
+
+	expect(await estimate(priorReading, priorReading)).toBeCloseTo(7);
+	expect(history).toHaveBeenLastCalledWith(
+		resetAt - windowMinutes * minute,
+		priorReading.observedAt,
+	);
+	expect(
+		await estimate({ ...priorReading, observedAt: finishedAt }, priorReading),
+	).toBeCloseTo(3.5);
+	expect(
+		await estimate(undefined, {
+			...priorReading,
+			observedAt: startedAt - 6 * minute,
+		}),
+	).toBeUndefined();
+	expect(
+		await estimate(undefined, {
+			...priorReading,
+			windows: [{ ...priorReading.windows[0]!, resetAt: finishedAt }],
+		}),
+	).toBeUndefined();
 });
 
 it("counts streamed Claude messages once across project logs", async () => {

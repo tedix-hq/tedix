@@ -98,23 +98,39 @@ export async function estimateSubscriptionShare(
 	maxAgeMs: number,
 	attemptUsage: { input: number; output: number } | null | undefined,
 	windowTokensSince: (since: number, until: number) => Promise<number>,
+	priorReading?: BudgetSnapshot,
 ): Promise<number | undefined> {
+	const recent = (
+		snapshot: BudgetSnapshot | undefined,
+	): snapshot is BudgetSnapshot =>
+		snapshot?.source === "native" &&
+		Math.abs(finishedAt - snapshot.observedAt) <= maxAgeMs;
+	const hasFinalReading = recent(reading) && reading.observedAt >= startedAt;
+	const snapshot = hasFinalReading ? reading : priorReading;
 	if (
-		reading?.source !== "native" ||
-		reading.observedAt < startedAt ||
-		Math.abs(finishedAt - reading.observedAt) > maxAgeMs ||
+		!recent(snapshot) ||
+		(!hasFinalReading && snapshot.observedAt > startedAt) ||
 		!attemptUsage
 	)
 		return undefined;
 	const attemptTokens = attemptUsage.input + attemptUsage.output;
 	if (!Number.isSafeInteger(attemptTokens) || attemptTokens <= 0) return;
-	const windows = pricingWindows(price, reading);
+	const windows = pricingWindows(price, snapshot);
 	const window = windows[0];
 	if (windows.length !== 1 || !window?.resetAt || !window.usedPercent) return;
 	const windowStart = window.resetAt - price.windowMinutes * 60_000;
-	if (startedAt < windowStart || finishedAt >= window.resetAt) return;
+	if (
+		startedAt < windowStart ||
+		snapshot.observedAt < windowStart ||
+		finishedAt >= window.resetAt
+	)
+		return;
 	try {
-		const windowTokens = await windowTokensSince(windowStart, finishedAt);
+		// Pair a pre-run quota snapshot with usage through the same instant.
+		const windowTokens = await windowTokensSince(
+			windowStart,
+			hasFinalReading ? finishedAt : snapshot.observedAt,
+		);
 		if (windowTokens < attemptTokens) return;
 		const usedWindowUsd =
 			(window.usedPercent / 100) *
