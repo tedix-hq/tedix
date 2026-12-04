@@ -387,6 +387,48 @@ test("certification history is paginated and only a main ancestor with a success
 	).rejects.toThrow("unavailable");
 });
 
+test("certification stops reading run history at the first page with a green ancestor", async () => {
+	const head = "a".repeat(40),
+		parent = "b".repeat(40),
+		older = "c".repeat(40);
+	const run = (id: number, head_sha: string) => ({
+		id,
+		head_sha,
+		conclusion: "success",
+		status: "completed",
+		head_branch: "main",
+		head_repository: { full_name: "example/product" },
+		run_attempt: 1,
+	});
+	const paths: string[] = [];
+	const files = await certificationFiles({
+		repository: "example/product",
+		sha: head,
+		runId: "9",
+		request: async (path: string) => {
+			paths.push(path);
+			if (path.includes("/jobs?"))
+				return { jobs: [{ name: "Main CI", conclusion: "success" }] };
+			// A full first page holding the parent's green run.
+			return {
+				workflow_runs: path.endsWith("page=1")
+					? [
+							run(8, parent),
+							...Array.from({ length: 99 }, (_, i) => run(100 + i, older)),
+						]
+					: [run(1, older)],
+			};
+		},
+		git: (args: string[]) =>
+			args[0] === "rev-list"
+				? `${head}\n${parent}\n${older}\n`
+				: "apps/api/src/next.ts\0",
+	});
+	expect(files).toEqual(["apps/api/src/next.ts"]);
+	expect(paths.filter((path) => path.includes("/runs?"))).toHaveLength(1);
+	expect(paths.some((path) => path.includes("/runs/8/"))).toBe(true);
+});
+
 test("a failed certification lookup certifies the full suite rather than failing the plan job", async () => {
 	const head = "a".repeat(40),
 		base = "c".repeat(40);

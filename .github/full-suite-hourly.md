@@ -7,7 +7,9 @@ code only after proving it contains freshly fetched main; rebase before using it
 Normal pushes always load the fetched main version.
 
 `full-suite-hourly.yml` runs on main pushes and manual dispatch. Pushes use
-its policy gate and `Main CI` aggregate. `main-verify.yml` checks affected
+its policy gate and `Main CI` aggregate. On a push the office editor check
+runs beside the plan, and the plan adds the policy check only when global
+inputs changed. `main-verify.yml` checks affected
 workspace types after pushes with the separate `Main verify` aggregate.
 Manual dispatch of `full-suite-hourly.yml` runs unit, integration, browser
 and repository tests.

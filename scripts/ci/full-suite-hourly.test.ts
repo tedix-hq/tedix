@@ -364,7 +364,7 @@ test("slow workspaces publish complete non-overlapping shard sets on the real ma
 	).toBe(true);
 }, 20_000);
 
-test("lanes: push gates check office editors and policy while verify checks types", () => {
+test("lanes: push gates check policy for global inputs while verify checks types", () => {
 	const plan = {
 		matrix: {
 			include: [
@@ -387,13 +387,13 @@ test("lanes: push gates check office editors and policy while verify checks type
 	const gate = laneSelection(plan, "gate");
 	expect(gate.matrix.include).toEqual([]);
 	expect(gate).toMatchObject({
-		repository: true,
-		checks: ["office-editors"],
+		repository: false,
+		checks: [],
 		lane: "gate",
 	});
 	expect(laneSelection({ ...plan, scope: "full" }, "gate")).toMatchObject({
 		repository: true,
-		checks: ["office-editors", "policy"],
+		checks: ["policy"],
 		matrix: { include: [] },
 	});
 	const verify = laneSelection(plan, "verify");

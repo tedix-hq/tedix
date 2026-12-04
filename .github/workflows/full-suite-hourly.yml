@@ -172,15 +172,7 @@ jobs:
           key: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-
       - run: bun install --frozen-lockfile --ignore-scripts
-      - name: Check office editor clients
-        if: matrix.check == 'office-editors'
-        shell: bash
-        run: |
-          bun run --cwd apps/os doc:check
-          bun run --cwd apps/os sheet:check
-          bun run --cwd apps/os slides:check
       - name: Provide the Vite+ package manager
-        if: matrix.check != 'office-editors'
         uses: ./.github/actions/vite-plus-package-manager
       - name: Local onboarding smoke
         if: matrix.check == 'onboarding'
@@ -203,6 +195,17 @@ jobs:
           path: ${{ runner.temp }}/tedix-d1-chain-cache
           key: d1-chain-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
           restore-keys: d1-chain-${{ runner.os }}-${{ runner.arch }}-
+      # lint-demo-identities.ts remembers the contents it already found clean
+      # under the git common dir. Without it the policy check rescans about
+      # 400 MB, the slowest part of lint:repo. The cache file is named for the
+      # scanner and its denylist, so a file from an older scanner goes unused.
+      - name: Reuse the clean-content lint cache
+        if: ${{ !cancelled() && matrix.check == 'policy' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lint-cache
+          key: lint-cache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: lint-cache-${{ runner.os }}-
       # The gate checks only the files the push changed since the last green
       # main (the plan already diffed them); every other lane keeps --all.
       - if: ${{ !cancelled() && matrix.check == 'policy' }}
@@ -233,9 +236,42 @@ jobs:
         if: matrix.check == 'policy'
         uses: ./.github/actions/actionlint
 
+  # Push gates check the office editor bundles that Ship builds. The check
+  # needs nothing from the plan, so it runs beside the plan, not after it.
+  office-editors:
+    name: repository (office-editors)
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ${{ fromJSON(vars.FULL_SUITE_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Share the frozen dependency cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check office editor clients
+        shell: bash
+        run: |
+          bun run --cwd apps/os doc:check
+          bun run --cwd apps/os sheet:check
+          bun run --cwd apps/os slides:check
+
   aggregate:
     name: Main CI
-    needs: [plan, workspace, repository]
+    needs: [plan, workspace, repository, office-editors]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -247,8 +283,15 @@ jobs:
           REPOSITORY_REQUIRED: ${{ needs.plan.outputs.repository }}
           WORKSPACE: ${{ needs.workspace.result }}
           REPOSITORY: ${{ needs.repository.result }}
+          EVENT: ${{ github.event_name }}
+          OFFICE_EDITORS: ${{ needs.office-editors.result }}
         run: |
           test "$PLAN" = success
+          if [ "$EVENT" = push ]; then
+            test "$OFFICE_EDITORS" = success
+          else
+            test "$OFFICE_EDITORS" = skipped
+          fi
           for lane in WORKSPACE REPOSITORY; do
             required="${lane}_REQUIRED"
             if [ "${!required}" = true ]; then

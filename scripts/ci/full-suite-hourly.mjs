@@ -385,9 +385,9 @@ export function suiteSelection(root, { eventName, files }) {
 	};
 }
 
-// The push gate checks the office editor bundles that Ship builds and runs
-// migration policy when global inputs change. Verify checks workspace types.
-// Manual full runs include the test matrices.
+// The push gate runs migration policy when global inputs change; its office
+// editor check is a workflow job that does not wait for this plan. Verify
+// checks workspace types. Manual full runs include the test matrices.
 export const SUITE_LANES = ["full", "gate", "verify"];
 export const REPOSITORY_CHECKS = ["onboarding", "scripts", "policy"];
 export function laneSelection(plan, lane = "full") {
@@ -404,8 +404,8 @@ export function laneSelection(plan, lane = "full") {
 			...plan,
 			lane,
 			matrix: { include: [] },
-			repository: true,
-			checks: policy ? ["office-editors", "policy"] : ["office-editors"],
+			repository: policy,
+			checks: policy ? ["policy"] : [],
 		};
 	}
 	return {
@@ -423,6 +423,12 @@ export function laneSelection(plan, lane = "full") {
 
 // Compare against a green ancestor, rather than the push parent: a docs push
 // must not certify code from an earlier red or still-running push.
+//
+// Run history is read one page at a time, newest first, and the search stops
+// at the first page that yields a green ancestor. The nearest green ancestor
+// is almost always on page 1; reading all ten pages cost the push gate about
+// 20 seconds. Stopping early can only pick a farther green ancestor, which
+// widens the certified range, never narrows it.
 export async function certificationFiles({
 	repository,
 	sha,
@@ -435,11 +441,18 @@ export async function certificationFiles({
 			maxBuffer: 16 * 1024 * 1024,
 		}),
 }) {
+	const workflow =
+		lane === "verify" ? "main-verify.yml" : "full-suite-hourly.yml";
+	const aggregateName = lane === "verify" ? "Main verify" : "Main CI";
+	const ancestors = git(["rev-list", "--first-parent", "--max-count=1000", sha])
+		.trim()
+		.split("\n");
 	const seen = new Set();
 	const green = new Map();
+	const rejected = new Set();
 	for (let page = 1; page <= 10; page++) {
 		const result = await request(
-			`/repos/${repository}/actions/workflows/${lane === "verify" ? "main-verify.yml" : "full-suite-hourly.yml"}/runs?branch=main&per_page=100&page=${page}`,
+			`/repos/${repository}/actions/workflows/${workflow}/runs?branch=main&per_page=100&page=${page}`,
 		);
 		for (const run of result.workflow_runs) {
 			if (String(run.id) === String(runId) || seen.has(run.head_sha)) continue;
@@ -452,42 +465,35 @@ export async function certificationFiles({
 			)
 				green.set(run.head_sha, run);
 		}
-		if (result.workflow_runs.length < 100) break;
-	}
-	for (const ancestor of git([
-		"rev-list",
-		"--first-parent",
-		"--max-count=1000",
-		sha,
-	])
-		.trim()
-		.split("\n")) {
-		const run = green.get(ancestor);
-		if (!run) continue;
-		const jobs = [];
-		for (let page = 1; ; page++) {
-			const result = await request(
-				`/repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100&page=${page}`,
-			);
-			jobs.push(...result.jobs);
-			if (result.jobs.length < 100) break;
+		for (const ancestor of ancestors) {
+			const run = green.get(ancestor);
+			if (!run || rejected.has(ancestor)) continue;
+			const jobs = [];
+			for (let jobPage = 1; ; jobPage++) {
+				const result = await request(
+					`/repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100&page=${jobPage}`,
+				);
+				jobs.push(...result.jobs);
+				if (result.jobs.length < 100) break;
+			}
+			const aggregate = jobs.filter((job) => job.name === aggregateName);
+			if (aggregate.length !== 1 || aggregate[0].conclusion !== "success") {
+				rejected.add(ancestor);
+				continue;
+			}
+			return git([
+				"diff",
+				"--name-only",
+				"--no-renames",
+				"-z",
+				ancestor,
+				sha,
+				"--",
+			])
+				.split("\0")
+				.filter(Boolean);
 		}
-		const aggregate = jobs.filter(
-			(job) => job.name === (lane === "verify" ? "Main verify" : "Main CI"),
-		);
-		if (aggregate.length !== 1 || aggregate[0].conclusion !== "success")
-			continue;
-		return git([
-			"diff",
-			"--name-only",
-			"--no-renames",
-			"-z",
-			ancestor,
-			sha,
-			"--",
-		])
-			.split("\0")
-			.filter(Boolean);
+		if (result.workflow_runs.length < 100) break;
 	}
 	return null;
 }
