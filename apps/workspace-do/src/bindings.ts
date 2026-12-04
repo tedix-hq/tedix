@@ -37,6 +37,7 @@ import type {
 	AllowAppReadInput,
 	RegisterAppScheduleInput,
 } from "@tedix/api-contract/schemas/os-app-runtime";
+import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { BindingName } from "./declarations";
 import { buildMemoryBinding } from "./memory-binding";
 import type { SqlMemoryAdapter } from "./memory-adapter";
@@ -89,6 +90,8 @@ export interface BindingDeps {
 		filename: string;
 	} | null>;
 	runs?: WorkspaceRunPort;
+	linkWork?: (workItemId: string) => Promise<{ workItemId: string }>;
+	offerWork?: (draft: TrackWorkDraft) => { offerId: string };
 	compliance: ComplianceAdapter;
 	accountability: AccountabilityAdapter;
 	memory?: SqlMemoryAdapter;
@@ -686,6 +689,16 @@ export function buildWorkspaceBindings(
 				query: options?.query,
 			}),
 		get: (workItemId: string) => runPort().getWork(workItemId),
+		link: (workItemId: string) => {
+			if (!deps.linkWork)
+				throw new Error("Work links are available in workspace chat");
+			return deps.linkWork(workItemId);
+		},
+		offer: (draft: TrackWorkDraft) => {
+			if (!deps.offerWork)
+				throw new Error("Work offers are available in workspace chat");
+			return deps.offerWork(draft);
+		},
 		comment: (input: { workItemId: string; body: string }) =>
 			runPort().commentOnWork(input),
 		accept: (input: { workItemId: string; doneWhen: string }) =>
@@ -1066,6 +1079,8 @@ export function buildWorkspaceBindings(
 				list: { riskTier: "read", blastRadius: "none" },
 				listOpen: { riskTier: "read", blastRadius: "none" },
 				get: { riskTier: "read", blastRadius: "none" },
+				link: { riskTier: "read", blastRadius: "none" },
+				offer: { riskTier: "read", blastRadius: "none" },
 				runs: { riskTier: "read", blastRadius: "none" },
 				comment: { riskTier: "bounded_write", blastRadius: "single_resource" },
 				accept: { riskTier: "bounded_write", blastRadius: "single_resource" },

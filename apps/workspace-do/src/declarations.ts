@@ -371,6 +371,10 @@ interface Work {
   }>;
   /** The projects a run can be started in for the person who sent this message: the ones linked to this workspace and, in a workspace only they can open, every project of the organization where that person may accept work. */
   listProjects(): Promise<Array<{ id: string; key: string; name: string }>>;
+  /** Add a live Work card to this conversation for an existing item. */
+  link(workItemId: string): Promise<{ workItemId: string }>;
+  /** Offer to track a long-running request. A person reviews and edits the done-when before filing it. */
+  offer(draft: { title: string; brief: string; doneWhen: string; projectId?: string }): Promise<{ offerId: string }>;
   /**
    * Start a task for an agent on the person's machine when a person with build access asks.
    * projectId: the project the person names; find its id with listProjects(). Left out, it is used only when exactly one project is possible (one linked project, or the one active project the answering tedi leads); otherwise the call is refused with candidates. If you cannot tell which project is meant, ask the person.

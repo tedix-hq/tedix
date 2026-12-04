@@ -16,6 +16,7 @@
  * round only when a call or an answer arrives.
  */
 
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { DurableObject } from "cloudflare:workers";
 import type {
 	MachineConnectionIdentity,
@@ -96,6 +97,47 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			} catch {
 				// The waiter left; its close cleans up.
 			}
+		}
+		if (this.#state.storage.kv.get("work-chat-subscribers"))
+			await this.#state.storage.setAlarm(Date.now());
+	}
+
+	async subscribeConversationToWork(link: ConversationWorkLink): Promise<void> {
+		const storage = this.#state.storage;
+		await storage.transaction(async (txn) => {
+			const key = "work-chat-subscribers";
+			const subscribers =
+				(await txn.get<Record<string, ConversationWorkLink>>(key)) ?? {};
+			subscribers[link.workspaceId + ":" + link.conversationId] = link;
+			await txn.put(key, subscribers);
+			// Catch changes committed between capturing the cursor and subscribing.
+			await txn.setAlarm(Date.now());
+		});
+	}
+
+	override async alarm(): Promise<void> {
+		const storage = this.#state.storage;
+		const key = "work-chat-subscribers";
+		const subscribers =
+			storage.kv.get<Record<string, ConversationWorkLink>>(key);
+		if (!subscribers) return;
+		const runtime = this.#bindings.WORKSPACE_RUNTIME as unknown as {
+			deliverConversationWorkChanges(
+				link: ConversationWorkLink,
+			): Promise<"linked" | "more" | "gone">;
+		};
+		for (const [id, link] of Object.entries(subscribers)) {
+			const outcome = await runtime.deliverConversationWorkChanges(link);
+			if (outcome === "more") await storage.setAlarm(Date.now());
+			if (outcome !== "gone") continue;
+			await storage.transaction(async (txn) => {
+				const current =
+					await txn.get<Record<string, ConversationWorkLink>>(key);
+				if (!current) return;
+				delete current[id];
+				if (Object.keys(current).length) await txn.put(key, current);
+				else await txn.delete(key);
+			});
 		}
 	}
 

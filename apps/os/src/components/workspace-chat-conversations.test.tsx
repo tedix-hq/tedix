@@ -481,6 +481,7 @@ describe("WorkspaceChat conversation management", () => {
 			decideApprovals() {},
 			cancelTurn() {},
 			changeQueuedMessage: () => false,
+			trackWork: () => false,
 			changeConversation: (change) => changes.push(change),
 			loadEarlier() {},
 			forceDrop() {},

@@ -71,6 +71,9 @@ function fakeClient(conversationId: string, viewerId: string | null = null) {
 			calls.push(["changeQueuedMessage", change]);
 			return true;
 		},
+		trackWork() {
+			return true;
+		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},

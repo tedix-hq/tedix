@@ -44,6 +44,7 @@ function harness() {
 			decideApprovals() {},
 			cancelTurn() {},
 			changeQueuedMessage: () => false,
+			trackWork: () => false,
 			changeConversation() {},
 			loadEarlier() {},
 			forceDrop() {},

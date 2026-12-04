@@ -10,6 +10,7 @@ import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace
  * Test worker: the real WorkspaceDO with a scripted model instead of the AI
  * Gateway, plus a stand-in for the tedi object a guest turn asks for.
  */
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceUsage } from "../src/do";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -57,6 +58,12 @@ export type ScriptStep =
 	| { text: string; tokensPerSecond?: number; expectedImage?: string };
 
 export class WorkspaceDO extends ProductionWorkspaceDO {
+	protected override async subscribeConversationToWork(
+		link: ConversationWorkLink,
+	) {
+		await this.ctx.storage.put("test:workSubscription", link);
+	}
+
 	protected override async pushActivity(scope: WorkspaceScope) {
 		if (await this.ctx.storage.get("test:pushFailure"))
 			throw new Error("Injected push outage");

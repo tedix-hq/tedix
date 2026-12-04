@@ -65,6 +65,7 @@ import type {
 	InteractionHistoryPage,
 	OrganizationInteractionRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AgentRunReport } from "./run-report";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 
@@ -389,6 +390,10 @@ export class InternalEntrypoint
 	sendTurn(scope: WorkspaceScope, input: TurnRequest) {
 		return stubFor(this.env, scope).sendTurn(scope, input);
 	}
+	deliverConversationWorkChanges(link: ConversationWorkLink) {
+		return stubFor(this.env, link).deliverConversationWorkChanges(link);
+	}
+
 	reportAgentRun(scope: WorkspaceScope, report: AgentRunReport) {
 		return stubFor(this.env, scope).reportAgentRun(scope, report);
 	}

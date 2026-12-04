@@ -1,3 +1,5 @@
+import type { z } from "zod";
+import type { PollWorkStateChangesResultSchema } from "@tedix/api-contract/schemas/mcp-events";
 import {
 	and,
 	asc,
@@ -43,14 +45,26 @@ export async function listWorkItemEvents(
 }
 
 /** Ledger rows projected as the `work.item.state_changed` MCP event. */
-export const WORK_STATE_CHANGE_EVENT_TYPES = [
-	"work.accepted",
-	"work.completed",
-	"work.cancelled",
-	"attempt.settled",
-	"attempt.expired",
-	"lane.stale",
-] as const;
+const CHANGE_BY_EVENT_TYPE = {
+	"work.accepted": { change: "accepted", disposition: "accepted" },
+	"work.completed": { change: "completed", disposition: "completed" },
+	"work.cancelled": { change: "cancelled", disposition: "cancelled" },
+	"attempt.started": { change: "attempt_started", disposition: null },
+	"attempt.settled": { change: "attempt_settled", disposition: null },
+	"attempt.expired": { change: "attempt_expired", disposition: null },
+	"lane.stale": { change: "lane_stale", disposition: null },
+	"work.handed_in": { change: "handed_in", disposition: null },
+	"work.review_failed": { change: "check_failed", disposition: null },
+	"work.check_run_failed": { change: "check_failed", disposition: null },
+	"work.review_cannot_judge": {
+		change: "check_cannot_judge",
+		disposition: null,
+	},
+	"work.check_observed": { change: "check_observed", disposition: null },
+	"work.review_queued": { change: "check_queued", disposition: null },
+} as const;
+
+export const WORK_STATE_CHANGE_EVENT_TYPES = Object.keys(CHANGE_BY_EVENT_TYPE);
 
 export type WorkStateChangeEventRow = Pick<
 	WorkEvent,
@@ -97,6 +111,58 @@ export async function listWorkStateChangeEvents(
 		)
 		.orderBy(asc(workEvents.sequence))
 		.limit(params.limit);
+}
+
+/** Shared MCP state feed for pulls, webhooks and in-product subscribers. */
+export async function readWorkStateChanges(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		afterSequence?: number | null;
+		workItemId?: string;
+		limit: number;
+	},
+): Promise<z.infer<typeof PollWorkStateChangesResultSchema>> {
+	const { orgId, afterSequence, workItemId, limit } = input;
+	if (afterSequence == null)
+		return {
+			events: [],
+			afterSequence: await getWorkEventHeadSequence(db, orgId),
+			hasMore: false,
+		};
+	const rows = await listWorkStateChangeEvents(db, {
+		orgId,
+		afterSequence,
+		workItemId,
+		limit: limit + 1,
+	});
+	const page = rows.slice(0, limit);
+	return {
+		events: page.map((row) => {
+			const mapped =
+				CHANGE_BY_EVENT_TYPE[
+					row.eventType as keyof typeof CHANGE_BY_EVENT_TYPE
+				];
+			return {
+				eventId: `evt_work_${row.id}`,
+				timestamp: row.occurredAt,
+				data: {
+					organization_id: orgId,
+					work_item_id: row.workItemId,
+					change: mapped.change,
+					disposition: mapped.disposition,
+					attempt_id: row.attemptId,
+					attempt_outcome:
+						mapped.change === "attempt_settled" ||
+						mapped.change === "attempt_expired"
+							? row.outcome
+							: null,
+				},
+			};
+		}),
+		afterSequence: page.at(-1)?.sequence ?? afterSequence,
+		hasMore: rows.length > limit,
+	};
 }
 
 /** Work Item lifecycle MCP events projected from the Work ledger. */

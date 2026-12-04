@@ -136,6 +136,7 @@ export type WorkspaceChatClient = {
 	dismissApprovalNotice(): void;
 	cancelTurn(turnId: string): void;
 	changeQueuedMessage(change: QueuedMessageChange): boolean;
+	trackWork(offerId: string, doneWhen: string): boolean;
 	/** Rename, archive, restore or delete a conversation of this workspace. */
 	changeConversation(change: ConversationChange): void;
 	loadEarlier(): void;
@@ -740,6 +741,12 @@ export function createWorkspaceChatClient(
 			return (
 				conversationId !== null &&
 				send({ type: "change_queued_message", conversationId, ...change })
+			);
+		},
+		trackWork(offerId, doneWhen) {
+			return (
+				conversationId !== null &&
+				send({ type: "track_work", conversationId, offerId, doneWhen })
 			);
 		},
 		changeConversation(change) {

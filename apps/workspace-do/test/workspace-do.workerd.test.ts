@@ -93,6 +93,8 @@ import {
 } from "@tedix/db/schema/os-shares";
 import { osCollaborationProposals } from "@tedix/db/schema/os-workspaces";
 import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
+import { workInteractions } from "@tedix/db/schema/work-factory";
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { workEvidence } from "@tedix/db/schema/work-items";
 import {
 	workAttemptMessages,
@@ -328,6 +330,8 @@ async function seedCore() {
 		tedis,
 		projects,
 		workItems,
+		workAttempts,
+		workInteractions,
 		workEvents,
 		osShareLinks,
 		osReviewBatches,
@@ -4562,6 +4566,161 @@ describe("WorkspaceDO", () => {
 		expect(unmatched.allUnknown).toBe(true);
 	});
 
+	test("MCP Work changes reach the linked card and tedi once, and skip unlinked items", async () => {
+		await seedCore();
+		await testEnv.DB.prepare(
+			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+		).run();
+		const ws = workspace();
+		await ws.scriptModel(scope, [
+			{ code: 'export default async (env) => env.work.link("w1")' },
+			{ text: "Linked." },
+		]);
+		const started = await ws.sendTurn(scope, {
+			actorId: "u1",
+			actorKind: "user",
+			tediId: "tedi1",
+			text: "Link Open one",
+		});
+		await ws.awaitTurn(scope, started.turnId, 20_000);
+		const { conversationId } = started;
+		await runDurableObjectAlarm(ws);
+		const link = await runInDurableObject(ws, (_instance, state) =>
+			state.storage.get<ConversationWorkLink>("test:workSubscription"),
+		);
+		expect(link).toEqual({ ...scope, conversationId, workItemId: "w1" });
+		const now = new Date().toISOString();
+		for (const id of ["w1", "w2"]) {
+			await testEnv.DB.batch([
+				testEnv.DB.prepare(
+					"UPDATE work_items SET disposition = 'completed' WHERE org_id = ? AND id = ?",
+				).bind(scope.organizationId, id),
+				testEnv.DB.prepare(
+					"INSERT INTO work_events (sequence, id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at) VALUES (?, ?, ?, ?, 'work.completed', 'user', 'u1', ?)",
+				).bind(
+					id === "w1" ? 1 : 2,
+					"completed-" + id,
+					scope.organizationId,
+					id,
+					now,
+				),
+			]);
+		}
+		expect(
+			await ws.deliverConversationWorkChanges({ ...link!, workItemId: "w2" }),
+		).toBe("gone");
+		await ws.scriptModel(scope, [{ text: "Open one is done." }]);
+		expect(await ws.deliverConversationWorkChanges(link!)).toBe("linked");
+		expect(await ws.deliverConversationWorkChanges(link!)).toBe("linked");
+		await runDurableObjectAlarm(ws);
+		const events = await ws.readEvents(scope, { conversationId });
+		const cards = events.filter((event) => event.type === "work.card");
+		expect(
+			cards.map(({ card }) => [card.workItemId, card.disposition]),
+		).toEqual([
+			["w1", "accepted"],
+			["w1", "completed"],
+		]);
+		const reports = events.filter(
+			(event) => event.type === "turn.started" && event.runReport,
+		);
+		expect(reports).toHaveLength(1);
+		expect(reports[0]).toMatchObject({
+			text: expect.stringContaining("evt_work_completed-w1"),
+			respondingTediId: "tedi1",
+		});
+		expect(JSON.stringify(reports)).not.toContain("evt_work_completed-w2");
+		expect(
+			await ws.awaitTurn(scope, reports[0]!.turnId!, 20_000),
+		).toMatchObject({ status: "finished" });
+		expect(JSON.stringify(await ws.readModelCalls(scope))).toContain(
+			"evt_work_completed-w1",
+		);
+	});
+
+	test("a person tracks the tedi's offer with an edited done-when", async () => {
+		await seedCore();
+		await testEnv.DB.prepare(
+			"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
+		)
+			.bind(scope.organizationId)
+			.run();
+		const ws = workspace();
+		await ws.scriptModel(scope, [
+			{
+				code: 'export default async (env) => env.work.offer({ title: "Document paging", brief: "Capture how page tokens work.", doneWhen: "Write notes" })',
+			},
+			{ text: "I can delegate that." },
+		]);
+		const started = await ws.sendTurn(scope, {
+			actorId: "u1",
+			actorKind: "user",
+			text: "Can you find someone to document paging?",
+		});
+		await ws.awaitTurn(scope, started.turnId, 20_000);
+		const { conversationId } = started;
+		const offer = (await ws.readEvents(scope, { conversationId })).find(
+			(event) => event.type === "work.offer",
+		);
+		if (!offer) throw new Error("No Work offer");
+		const response = await ws.fetch(
+			new Request("https://workspace.test/subscribe", {
+				headers: {
+					Upgrade: "websocket",
+					"X-Workspace-Org": scope.organizationId,
+					"X-Workspace-Id": scope.workspaceId,
+					"X-Workspace-Actor-Id": "u1",
+				},
+			}),
+		);
+		const socket = response.webSocket;
+		if (!socket) throw new Error("No workspace socket");
+		const frames: unknown[] = [];
+		socket.addEventListener("message", (event) => {
+			frames.push(JSON.parse(String(event.data)));
+		});
+		socket.accept();
+		try {
+			socket.send(
+				JSON.stringify({ type: "subscribe", conversationId, cursor: null }),
+			);
+			await vi.waitFor(() =>
+				expect(frames).toContainEqual(
+					expect.objectContaining({ type: "caught_up" }),
+				),
+			);
+			const frame = JSON.stringify({
+				type: "track_work",
+				conversationId,
+				offerId: offer.offerId,
+				doneWhen: "Publish examples for first and last pages",
+			});
+			socket.send(frame);
+			socket.send(frame);
+			await vi.waitFor(() =>
+				expect(frames).toContainEqual(
+					expect.objectContaining({
+						type: "work.card",
+						card: expect.objectContaining({
+							workItemId: offer.offerId,
+							disposition: "accepted",
+						}),
+					}),
+				),
+			);
+			const item = await testEnv.DB.prepare(
+				"SELECT acceptance_contract FROM work_items WHERE org_id = ? AND id = ?",
+			)
+				.bind(scope.organizationId, offer.offerId)
+				.first<{ acceptance_contract: string }>();
+			expect(JSON.parse(item!.acceptance_contract)).toMatchObject({
+				doneLooksLike: "Publish examples for first and last pages",
+			});
+		} finally {
+			socket.close();
+		}
+	});
+
 	test("a builder starts and steers a run in the linked project, and the chat stores one result notice", async () => {
 		await seedCore();
 		await testEnv.DB.batch(
@@ -4770,6 +4929,10 @@ describe("WorkspaceDO", () => {
 			commits: [],
 			unverified: null,
 		};
+		// Older conversations lack the durable link and still use run notices.
+		await runInDurableObject(ws, (_instance, state) => {
+			state.storage.kv.delete(`work-link:${conversationId}:${workItemId}`);
+		});
 		const overload =
 			"D1 DB is overloaded. Too many resources consumed within a 10 second window.";
 		await ws.failNextModelCall(scope, overload);

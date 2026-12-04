@@ -1,3 +1,7 @@
+import type {
+	ConversationWorkCard,
+	TrackWorkDraft,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
 import { isWorkspaceFileAction } from "./file-actions";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type {
@@ -134,6 +138,13 @@ export type WireEventBody =
 			workItemId: string;
 			title: string;
 			executor: string;
+	  }
+	| { type: "work.card"; turnId: string; card: ConversationWorkCard }
+	| {
+			type: "work.offer";
+			turnId: string;
+			offerId: string;
+			draft: TrackWorkDraft;
 	  }
 	| { type: "turn.model"; turnId: string; model: string }
 	| { type: "turn.usage"; turnId: string; usage: TurnUsage }
@@ -551,6 +562,12 @@ export type ClientFrame =
 			/** Echoed in the `approvals.decided` answer. */
 			runId?: string;
 	  }
+	| {
+			type: "track_work";
+			conversationId: string;
+			offerId: string;
+			doneWhen: string;
+	  }
 	| { type: "cancel_turn"; turnId: string }
 	| (QueuedMessageChange & {
 			type: "change_queued_message";
@@ -780,6 +797,8 @@ export function stepLabel(
 		work: {
 			list: "Reading Work items",
 			listOpen: "Reading open Work items",
+			link: "Linking a Work Item",
+			offer: "Offering to track this as Work",
 			get: "Reading a Work item",
 			runs: "Reading what is running",
 			comment: "Commenting on a Work item",

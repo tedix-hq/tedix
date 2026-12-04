@@ -31,7 +31,7 @@ import {
 import {
 	getWorkEventHeadSequence,
 	listWorkLifecycleEvents,
-	listWorkStateChangeEvents,
+	readWorkStateChanges,
 } from "@tedix/db/queries/work-items/events";
 import {
 	getLatestWorkInteractionResponsePosition,
@@ -78,61 +78,12 @@ const skillReadOs = authenticatedOs.use(AUTHZ.tedisRead);
 
 const EMPTY_POSITION = { at: "", id: "" };
 
-const CHANGE_BY_EVENT_TYPE = {
-	"work.accepted": { change: "accepted", disposition: "accepted" },
-	"work.completed": { change: "completed", disposition: "completed" },
-	"work.cancelled": { change: "cancelled", disposition: "cancelled" },
-	"attempt.settled": { change: "attempt_settled", disposition: null },
-	"attempt.expired": { change: "attempt_expired", disposition: null },
-	"lane.stale": { change: "lane_stale", disposition: null },
-} as const;
-
 const pollWorkStateChangesProcedure = workReadOs.pollWorkStateChanges.handler(
-	async ({ input, context }) => {
-		const orgId = requireOrgId(context, "MCP events");
-		if (input.afterSequence == null)
-			return {
-				events: [],
-				afterSequence: await getWorkEventHeadSequence(context.db, orgId),
-				hasMore: false,
-			};
-		const rows = await listWorkStateChangeEvents(context.db, {
-			orgId,
-			afterSequence: input.afterSequence,
-			workItemId: input.workItemId,
-			limit: input.limit + 1,
-		});
-		const page = rows.slice(0, input.limit);
-		return {
-			events: page.flatMap((row) => {
-				const mapped =
-					CHANGE_BY_EVENT_TYPE[
-						row.eventType as keyof typeof CHANGE_BY_EVENT_TYPE
-					];
-				if (!mapped) return [];
-				return [
-					{
-						eventId: `evt_work_${row.id}`,
-						timestamp: row.occurredAt,
-						data: {
-							organization_id: orgId,
-							work_item_id: row.workItemId,
-							change: mapped.change,
-							disposition: mapped.disposition,
-							attempt_id: row.attemptId,
-							attempt_outcome:
-								mapped.change === "attempt_settled" ||
-								mapped.change === "attempt_expired"
-									? row.outcome
-									: null,
-						},
-					},
-				];
-			}),
-			afterSequence: page.at(-1)?.sequence ?? input.afterSequence,
-			hasMore: rows.length > input.limit,
-		};
-	},
+	({ input, context }) =>
+		readWorkStateChanges(context.db, {
+			...input,
+			orgId: requireOrgId(context, "MCP events"),
+		}),
 );
 
 const pollWorkLifecycleEventsProcedure =

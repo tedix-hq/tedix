@@ -93,6 +93,7 @@ function fakeClient(conversationId: string | null) {
 			calls.push(["cancelTurn", turnId]);
 		},
 		changeQueuedMessage: () => false,
+		trackWork: () => false,
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},

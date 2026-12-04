@@ -43,7 +43,10 @@ import {
 	installCoreChangeSink,
 	type CoreChange,
 } from "@tedix/db/core-store/work-change";
-import { announceCoreChanges } from "./services/work-change-signal";
+import {
+	announceCoreChanges,
+	subscribeConversationToWork,
+} from "./services/work-change-signal";
 
 // Writes throughout this Worker wake Work Item and workspace waiters.
 installCoreChangeSink((changes) =>
@@ -303,6 +306,12 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		announceCoreChanges(this.env, changes, (promise) =>
 			this.ctx.waitUntil(promise),
 		);
+	}
+
+	subscribeConversationToWork(
+		link: import("@tedix/api-contract/schemas/workspace-work-chat").ConversationWorkLink,
+	): Promise<void> {
+		return subscribeConversationToWork(this.env, link);
 	}
 
 	private withStore<T>(fn: () => T | Promise<T>): Promise<T> {

@@ -1,3 +1,7 @@
+import {
+	WORK_STATE_CHANGED_EVENT,
+	WorkStateChangeSchema,
+} from "@tedix/api-contract/schemas/mcp-events";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	authorizeEventCaller,
@@ -17,7 +21,7 @@ import {
  * tools. Events are hints; consumers re-read state before acting.
  */
 
-export const WORK_STATE_CHANGED_EVENT = "work.item.state_changed";
+export { WORK_STATE_CHANGED_EVENT };
 export const WORK_ITEM_CREATED_EVENT = "work.item.created";
 export const WORK_ITEM_ASSIGNED_EVENT = "work.item.assigned";
 export const WORK_ITEM_CLOSED_EVENT = "work.item.closed";
@@ -76,14 +80,7 @@ export const workStateChangedEventDefinition = {
 			work_item_id: idProperty,
 			change: {
 				type: "string",
-				enum: [
-					"accepted",
-					"completed",
-					"cancelled",
-					"attempt_settled",
-					"attempt_expired",
-					"lane_stale",
-				],
+				enum: WorkStateChangeSchema.options,
 			},
 			disposition: {
 				type: ["string", "null"],

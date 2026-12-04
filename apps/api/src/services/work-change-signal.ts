@@ -4,6 +4,7 @@
  * carry no data. Names under MACHINE_CONNECTIONS are separate from machines
  * and the Work Item names retain their original organization scope.
  */
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { CoreChange } from "@tedix/db/core-store/work-change";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { MachineConnectionDO } from "./machine-connection-do";
@@ -26,6 +27,18 @@ function signalStub(env: unknown, change: CoreChange) {
 			? `workspace-change:${change.workspaceId}`
 			: `work-change:${change.orgId}:${change.workItemId}`,
 	);
+}
+
+export async function subscribeConversationToWork(
+	env: unknown,
+	link: ConversationWorkLink,
+): Promise<void> {
+	const stub = signalStub(env, {
+		orgId: link.organizationId,
+		workItemId: link.workItemId,
+	});
+	if (!stub) throw new Error("Work event subscriptions are unavailable");
+	await stub.subscribeConversationToWork(link);
 }
 
 /** Announce settled writes; a failed announcement only delays a waiter. */

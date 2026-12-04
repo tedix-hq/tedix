@@ -1,3 +1,7 @@
+import type {
+	ConversationWorkCard,
+	TrackWorkDraft,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
 import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-card";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
@@ -771,6 +775,16 @@ export function WorkspaceChat({
 							}
 						: undefined
 				}
+				onTrackWork={
+					!viewOnly && !chatOff && client && connection.phase === "open"
+						? (offerId, doneWhen) => {
+								if (!client.trackWork(offerId, doneWhen))
+									toast.error(
+										"Chat disconnected before the Work Item could be tracked.",
+									);
+							}
+						: undefined
+				}
 				pendingSend={state.pendingSend}
 				sendConnectionOpen={connection.phase === "open"}
 				catchingUp={catchingUp && conversationId !== null}
@@ -1011,6 +1025,7 @@ function Thread({
 	viewerId,
 	models,
 	queued,
+	onTrackWork,
 	onChangeQueuedMessage,
 	pendingSend,
 	sendConnectionOpen,
@@ -1040,6 +1055,7 @@ function Thread({
 	/** Sent while the agent works; it has not read them yet. */
 	queued: WorkspaceChatState["queued"];
 	onChangeQueuedMessage?: WorkspaceChatClient["changeQueuedMessage"];
+	onTrackWork?: (offerId: string, doneWhen: string) => void;
 	pendingSend: WorkspaceChatState["pendingSend"];
 	sendConnectionOpen: boolean;
 	catchingUp: boolean;
@@ -1072,7 +1088,10 @@ function Thread({
 	const holding = catchingUp && shownKey !== threadKey;
 	const loading = holding || (catchingUp && turns.length === 0);
 	const launches = new Set(
-		turns.flatMap((turn) => [...launchedRuns(turn).keys()]),
+		turns.flatMap((turn) => [
+			...launchedRuns(turn).keys(),
+			...Object.keys(turn.workCards ?? {}),
+		]),
 	);
 	const reports = new Map<string, ChatTurn[]>();
 	const review = stagedReview(turns);
@@ -1262,6 +1281,7 @@ function Thread({
 					return (
 						<TurnView
 							reports={reports}
+							onTrackWork={onTrackWork}
 							showPrompt={!repeatedPrompts[index]}
 							key={turn.turnId}
 							workspaceId={workspaceId}
@@ -1408,8 +1428,117 @@ function launchedRuns(turn: ChatTurn) {
 	);
 }
 
+function LinkedWorkCard({
+	card,
+	children,
+}: {
+	card: ConversationWorkCard;
+	children?: React.ReactNode;
+}) {
+	const state =
+		card.disposition === "completed"
+			? "Done"
+			: card.disposition === "cancelled"
+				? "Cancelled"
+				: card.disposition === "accepted"
+					? "Accepted"
+					: "Proposed";
+	const checkLabels: Record<string, string> = {
+		pending: "Pending",
+		pass: "Passed",
+		fail: "Failed",
+		cannot_judge: "Could not judge",
+	};
+	const attemptState = card.attempt?.outcome ?? card.attempt?.state;
+	return (
+		<ChatCard
+			title={
+				<a href={`/work/items/${encodeURIComponent(card.workItemId)}`}>
+					{card.title}
+				</a>
+			}
+			status={state}
+			attention={!!card.waiting}
+			aria-label="Linked Work Item"
+		>
+			<div className="grid gap-1">
+				{card.attempt ? (
+					<Text role="caption" tone="secondary">
+						Attempt {card.attempt.id.slice(0, 8)} ·{" "}
+						{attemptState?.replaceAll("_", " ")}
+					</Text>
+				) : null}
+				{card.landed ? <Text role="caption">Landed</Text> : null}
+				{card.check ? (
+					<Text role="caption">
+						Check · {checkLabels[card.check] ?? card.check}
+					</Text>
+				) : null}
+				{card.waiting ? (
+					<>
+						<Text role="label">Waiting on a person</Text>
+						{card.waiting.prompt ? <Text>{card.waiting.prompt}</Text> : null}
+					</>
+				) : null}
+				{children}
+			</div>
+		</ChatCard>
+	);
+}
+
+function WorkOfferCard({
+	draft,
+	onTrack,
+}: {
+	draft: TrackWorkDraft;
+	onTrack?: (doneWhen: string) => void;
+}) {
+	const [editing, setEditing] = useState(false);
+	const [doneWhen, setDoneWhen] = useState(draft.doneWhen);
+	return (
+		<ChatCard title={draft.title}>
+			{editing ? (
+				<form
+					className="grid gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						onTrack?.(doneWhen);
+					}}
+				>
+					<label className="grid gap-1">
+						Done when
+						<Textarea
+							value={doneWhen}
+							onChange={(event) => setDoneWhen(event.target.value)}
+							maxLength={2000}
+							required
+						/>
+					</label>
+					<Button
+						type="submit"
+						size="sm"
+						disabled={!onTrack || !doneWhen.trim()}
+					>
+						Create Work Item
+					</Button>
+				</form>
+			) : (
+				<Button
+					type="button"
+					size="sm"
+					onClick={() => setEditing(true)}
+					disabled={!onTrack}
+				>
+					Track this as Work
+				</Button>
+			)}
+		</ChatCard>
+	);
+}
+
 function TurnView({
 	showPrompt,
+	onTrackWork,
 	reports,
 	workspaceId,
 	canSaveFiles,
@@ -1426,6 +1555,7 @@ function TurnView({
 	onEdit,
 }: {
 	showPrompt: boolean;
+	onTrackWork?: (offerId: string, doneWhen: string) => void;
 	reports: ReadonlyMap<string, ChatTurn[]>;
 	workspaceId: string;
 	canSaveFiles: boolean;
@@ -1462,6 +1592,8 @@ function TurnView({
 	const startedAt = Date.parse(turn.startedAt);
 	const waiting = turn.approvals.find((approval) => approval.decision === null);
 	const agentRuns = launchedRuns(turn);
+	for (const id of Object.keys(turn.workCards ?? {})) agentRuns.delete(id);
+
 	// A coding run's card says where it runs; only a direct call names the Mac.
 	const ranOn = agentRuns.size ? null : machineLabel(turn.steps);
 	const [approvingAll, setApprovingAll] = useState<readonly string[]>([]);
@@ -1618,6 +1750,28 @@ function TurnView({
 						)}
 					</div>
 				) : null}
+				{Object.values(turn.workCards ?? {}).map(({ card }) => (
+					<LinkedWorkCard key={card.workItemId} card={card}>
+						{reports.get(card.workItemId)?.map((report) => (
+							<div className="workspace-chat-prose" key={report.turnId}>
+								<ChatMarkdown content={report.reply} />
+							</div>
+						))}
+					</LinkedWorkCard>
+				))}
+				{Object.entries(turn.workOffers ?? {}).map(([offerId, draft]) =>
+					turn.workCards?.[offerId] ? null : (
+						<WorkOfferCard
+							key={offerId}
+							draft={draft}
+							onTrack={
+								viewerId === turn.authorId && onTrackWork
+									? (doneWhen) => onTrackWork(offerId, doneWhen)
+									: undefined
+							}
+						/>
+					),
+				)}
 				{turn.agentRunAsk ? (
 					<ul
 						className="m-0 grid list-none gap-2 p-0"

@@ -52,6 +52,9 @@ export function fakeWorkspaceChatClient(conversationId: string | null) {
 			calls.push(["changeQueuedMessage", change]);
 			return true;
 		},
+		trackWork() {
+			return true;
+		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},

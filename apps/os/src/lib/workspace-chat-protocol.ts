@@ -1,3 +1,7 @@
+import type {
+	ConversationWorkCard,
+	TrackWorkDraft,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 
 /** What the review card shows for one staged change. */
@@ -123,6 +127,12 @@ export type WorkspaceChatClientMessage =
 			decision: ApprovalDecision;
 			/** Echoed in the `approvals.decided` answer. */
 			runId?: string;
+	  }
+	| {
+			type: "track_work";
+			conversationId: string;
+			offerId: string;
+			doneWhen: string;
 	  }
 	| { type: "cancel_turn"; turnId: string }
 	| (QueuedMessageChange & {
@@ -309,6 +319,17 @@ export type WorkspaceChatLedgerEvent =
 			title?: string;
 			turnId: string;
 			text: string;
+	  })
+	| (Stamped & {
+			type: "work.card";
+			turnId: string;
+			card: ConversationWorkCard;
+	  })
+	| (Stamped & {
+			type: "work.offer";
+			turnId: string;
+			offerId: string;
+			draft: TrackWorkDraft;
 	  })
 	/** A run started here asks the person a question; its card takes the answer. */
 	| (Stamped & {
@@ -575,6 +596,8 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"assistant.delta",
 	"assistant.done",
 	"agent_run.ended",
+	"work.card",
+	"work.offer",
 	"agent_run.question",
 	"step.started",
 	"step.finished",

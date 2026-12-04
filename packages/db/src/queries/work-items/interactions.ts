@@ -51,6 +51,7 @@ import {
 	desc,
 	eq,
 	exists,
+	gt,
 	inArray,
 	isNull,
 	notExists,
@@ -423,6 +424,7 @@ export async function createWorkInteraction(
 		// A retry must preserve answers, revisions, delegation and notification state.
 		return existing;
 	}
+	noteWorkItemChange(created.orgId, created.workItemId);
 	await recordCardCreationEdges(db, created, work);
 	return created;
 }
@@ -2724,6 +2726,44 @@ export async function snoozeWorkInteraction(
 			"The card changed or is not addressed to you",
 		);
 	return row;
+}
+
+/** The latest visible request for a person on a Work card. */
+export async function readWorkChatQuestion(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		workItemId: string;
+		privateUserId: string | null;
+		now: string;
+	},
+) {
+	const interactions = coreTable(db, d1WorkInteractions);
+	const [request] = await db
+		.select({
+			id: interactions.id,
+			prompt: sql<
+				string | null
+			>`case when ${interactions.targetId} = ${input.privateUserId}
+			then ${interactions.prompt} else null end`.as("chat_question"),
+		})
+		.from(interactions)
+		.where(
+			and(
+				eq(interactions.orgId, input.orgId),
+				eq(interactions.workItemId, input.workItemId),
+				eq(interactions.targetType, "user"),
+				eq(interactions.status, "open"),
+				or(
+					isNull(interactions.expiresAt),
+					gt(interactions.expiresAt, input.now),
+				),
+				sql`coalesce(${jsonRead(db, interactions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed')`,
+			),
+		)
+		.orderBy(desc(interactions.createdAt), desc(interactions.id))
+		.limit(1);
+	return request ?? null;
 }
 
 export type WorkInteractionUrgency = "now" | "later";

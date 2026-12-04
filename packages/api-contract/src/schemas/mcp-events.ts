@@ -45,10 +45,18 @@ export const WorkStateChangeSchema = z.enum([
 	"accepted",
 	"completed",
 	"cancelled",
+	"attempt_started",
 	"attempt_settled",
 	"attempt_expired",
 	"lane_stale",
+	"handed_in",
+	"check_failed",
+	"check_cannot_judge",
+	"check_observed",
+	"check_queued",
 ]);
+
+export const WORK_STATE_CHANGED_EVENT = "work.item.state_changed";
 
 export const WorkStateChangedEventSchema = z.object({
 	eventId: z.string(),

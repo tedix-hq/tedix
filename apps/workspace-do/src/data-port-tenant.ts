@@ -133,6 +133,7 @@ import {
 	listOpenWorkItemsAcrossProjects,
 	listWorkItemsPage,
 } from "@tedix/db/queries/work-items/crud";
+import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import {
 	WORK_ITEM_DISPOSITION_VALUES,
@@ -1642,8 +1643,8 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		};
 	}
 
-	/** A Work Item this turn's Work reaches; the same refusal when it is not. */
-	async #reachableWork(workItemId: string) {
+	/** A Work Item reachable with this conversation's current project scope. */
+	async workForChat(workItemId: string) {
 		const [item, projectIds] = await Promise.all([
 			getWorkItemById(this.deps.core, workItemId, this.deps.organizationId),
 			this.#workProjectIds(),
@@ -1652,6 +1653,13 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 			!item ||
 			(projectIds && (!item.projectId || !projectIds.includes(item.projectId)))
 		)
+			return null;
+		return item;
+	}
+
+	async #reachableWork(workItemId: string) {
+		const item = await this.workForChat(workItemId);
+		if (!item)
 			throw new Error("No Work Item with this id is reachable from this chat");
 		return item;
 	}
@@ -1893,6 +1901,7 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async createWork(
 		input: CreateWorkInput & { actorId: string },
+		tracking?: { id: string; doneWhen: string },
 	): Promise<WorkItemSummary> {
 		const title = input.title?.trim();
 		if (!title) throw new Error("A Work Item needs a title");
@@ -1902,12 +1911,17 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		const priority = input.priority ?? "normal";
 		if (!(WORK_ITEM_PRIORITY_VALUES as readonly string[]).includes(priority))
 			throw new Error(`Unknown Work priority ${priority}`);
-		const project = await this.#workProject(input.projectId);
+		const actor = tracking ? (await this.#runActor()).actor : null;
+		const project = actor
+			? await this.#runProject(actor.id, input.projectId)
+			: await this.#workProject(input.projectId);
+		if (actor && !(await this.#operatesIn(actor.id, "acceptance"))(project))
+			throw new Error(OPERATOR_REFUSAL);
 		const now = new Date();
 		const actorType =
 			this.deps.actorKind === "service" ? "system" : this.deps.actorKind;
-		const item = await createWorkItem(this.deps.core, {
-			id: crypto.randomUUID(),
+		let item = await createWorkItem(this.deps.core, {
+			id: tracking?.id ?? crypto.randomUUID(),
 			orgId: this.deps.organizationId,
 			createdBy: { type: actorType, id: input.actorId },
 			title,
@@ -1917,6 +1931,9 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 			workKind: workKind as WorkItemKind,
 			priority: priority as WorkItemPriority,
 			projectId: project.id,
+			...(actor
+				? { accountableOwnerType: actor.type, accountableOwnerId: actor.id }
+				: {}),
 			...(this.deps.actorKind === "user"
 				? { stewardType: "user" as const, stewardId: input.actorId }
 				: {}),
@@ -1925,14 +1942,50 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 				workClass: "maintenance",
 				now,
 			}),
-			sourceSessionKey: this.deps.workspaceId,
+			sourceSessionKey:
+				tracking && this.deps.conversationId
+					? `workspace:${this.deps.workspaceId}:${this.deps.conversationId}`
+					: this.deps.workspaceId,
 			provenance: {
 				source: "os.workspace.chat",
 				workspaceId: this.deps.workspaceId,
 			},
 			createdAt: now.toISOString(),
+		}).catch(async (error: unknown) => {
+			if (!tracking || !actor) throw error;
+			const existing = await getWorkItemById(
+				this.deps.core,
+				tracking.id,
+				this.deps.organizationId,
+			);
+			if (
+				!existing ||
+				existing.stewardId !== actor.id ||
+				existing.title !== title
+			)
+				throw error;
+			return existing;
 		});
+		if (tracking && actor && item.disposition === "proposed")
+			item = await acceptWorkItem(this.deps.core, {
+				orgId: item.orgId,
+				workItemId: item.id,
+				acceptanceContract: { version: 1, doneLooksLike: tracking.doneWhen },
+				actor,
+			});
 		return workSummary(item);
+	}
+
+	trackWork(id: string, draft: TrackWorkDraft, actorId: string) {
+		return this.createWork(
+			{
+				title: draft.title,
+				description: draft.brief,
+				projectId: draft.projectId,
+				actorId,
+			},
+			{ id, doneWhen: draft.doneWhen },
+		);
 	}
 
 	async #workProject(requestedProjectId?: string) {

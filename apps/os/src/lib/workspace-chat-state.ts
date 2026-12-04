@@ -1,3 +1,7 @@
+import type {
+	ConversationWorkCard,
+	TrackWorkDraft,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { WorkspaceChatStagedCard } from "./workspace-chat-protocol";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
@@ -155,6 +159,8 @@ export type ChatTurn = {
 	plainNotice?: true;
 	/** A run started here asks a question: its card, to answer it here. */
 	agentRunAsk?: { workItemId: string; title: string; executor: string };
+	workCards?: Record<string, { card: ConversationWorkCard; seq: number }>;
+	workOffers?: Record<string, TrackWorkDraft>;
 	replyDone: boolean;
 	steps: ChatStep[];
 	approvals: ChatApproval[];
@@ -671,6 +677,25 @@ export function applyWorkspaceChatEvent(
 							: event.at,
 				};
 			});
+			break;
+		case "work.card":
+			turns = place(event.turnId)((turn) => {
+				const id = event.card.workItemId;
+				if ((turn.workCards?.[id]?.seq ?? -1) >= event.seq) return turn;
+				return {
+					...turn,
+					workCards: {
+						...turn.workCards,
+						[id]: { card: event.card, seq: event.seq },
+					},
+				};
+			});
+			break;
+		case "work.offer":
+			turns = place(event.turnId)((turn) => ({
+				...turn,
+				workOffers: { ...turn.workOffers, [event.offerId]: event.draft },
+			}));
 			break;
 		case "agent_run.ended":
 			turns = place(event.turnId)((turn) => ({
