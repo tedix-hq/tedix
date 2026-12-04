@@ -158,8 +158,9 @@ describe("preferences", () => {
 		).toBeUndefined();
 	});
 
-	it("returns a person's chat model to any of their sessions and to nobody else", async () => {
+	it("returns a person's chat picks to any of their sessions and to nobody else", async () => {
 		const ref = "azure-openai/gpt-5.6-terra";
+		const tediId = crypto.randomUUID();
 		await client(
 			userContext({ env, organizationId: ORG_1, userId: "pine" }),
 		).updatePreferences({
@@ -167,6 +168,7 @@ describe("preferences", () => {
 			preferences: {
 				...DEFAULT_OS_USER_PREFERENCES,
 				conversationModelRef: ref,
+				conversationTediId: tediId,
 			},
 		});
 		// A second session for the same person shares nothing but the store.
@@ -175,15 +177,13 @@ describe("preferences", () => {
 				await client(
 					userContext({ env, organizationId: ORG_1, userId: "pine" }),
 				).getPreferences({})
-			).preferences.conversationModelRef,
-		).toBe(ref);
-		expect(
-			(
-				await client(
-					userContext({ env, organizationId: ORG_1, userId: "birch" }),
-				).getPreferences({})
-			).preferences.conversationModelRef,
-		).toBeNull();
+			).preferences,
+		).toMatchObject({ conversationModelRef: ref, conversationTediId: tediId });
+		const other = await client(
+			userContext({ env, organizationId: ORG_1, userId: "birch" }),
+		).getPreferences({});
+		expect(other.preferences.conversationModelRef).toBeNull();
+		expect(other.preferences.conversationTediId).toBeUndefined();
 	});
 
 	it("reports defaults as `default` at revision 0 before anything is stored", async () => {

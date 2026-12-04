@@ -46,75 +46,96 @@ export function workspaceChatModelId(input: {
 
 // Saves run one at a time and only the newest pick is written, so two quick
 // picks end on the second one however long the server takes over each.
-let saveQueue: Promise<void> = Promise.resolve();
-let newestPick = 0;
+type ChatPreferenceField = "conversationModelRef" | "conversationTediId";
+const saves = new WeakMap<
+	ReturnType<typeof useQueryClient>,
+	{
+		queue: Promise<void>;
+		pending: Partial<Record<ChatPreferenceField, { value: string | null }>>;
+	}
+>();
 
-export function useChatModelPreference() {
+function useChatPreference(field: ChatPreferenceField) {
 	const queryClient = useQueryClient();
 	const query = useQuery(userPreferencesQueryOptions());
 
-	const write = useCallback(
-		async (modelRef: string, pick: number) => {
-			if (pick !== newestPick) return;
-			// Other surfaces write the same row, so re-read and retry a lost write.
-			for (let attempt = 0; attempt < 3; attempt++) {
-				const fresh = await osApi.userSettings.getPreferences({});
-				if (fresh.preferences.conversationModelRef === modelRef) return;
-				try {
-					const saved = await osApi.userSettings.updatePreferences({
-						expectedRevision: fresh.revision,
-						preferences: {
-							...fresh.preferences,
-							conversationModelRef: modelRef,
-						},
-					});
-					queryClient.setQueryData(
-						userPreferencesQueryOptions().queryKey,
-						saved,
-					);
-					return;
-				} catch (error) {
-					if (attempt === 2 || !isRevisionConflict(error)) throw error;
-				}
-			}
-		},
-		[queryClient],
-	);
 	const save = useCallback(
-		(modelRef: string) => {
-			if (!parseModelRef(modelRef)) return Promise.resolve();
-			const pick = ++newestPick;
-			// Shown at once on this page, so a chat opened before the save lands
-			// already starts on it; a failed save leaves it on this page only.
+		(value: string | null) => {
+			const state = saves.get(queryClient) ?? {
+				queue: Promise.resolve(),
+				pending: {},
+			};
+			saves.set(queryClient, state);
+			const pick = { value };
+			state.pending[field] = pick;
+			const key = userPreferencesQueryOptions().queryKey;
 			queryClient.setQueryData(
-				userPreferencesQueryOptions().queryKey,
+				key,
 				(current) =>
 					current && {
 						...current,
-						preferences: {
-							...current.preferences,
-							conversationModelRef: modelRef,
-						},
+						preferences: { ...current.preferences, [field]: value },
 					},
 			);
-			const run = () => write(modelRef, pick);
-			const result = saveQueue.then(run, run);
-			saveQueue = result.catch(() => {});
-			return result;
+			state.queue = state.queue
+				.then(async () => {
+					if (state.pending[field] !== pick) return;
+					for (let attempt = 0; attempt < 3; attempt++) {
+						const fresh = await osApi.userSettings.getPreferences({});
+						try {
+							const saved =
+								fresh.preferences[field] === value
+									? fresh
+									: await osApi.userSettings.updatePreferences({
+											expectedRevision: fresh.revision,
+											preferences: { ...fresh.preferences, [field]: value },
+										});
+							if (state.pending[field] === pick) delete state.pending[field];
+							const preferences = { ...saved.preferences };
+							for (const key of [
+								"conversationModelRef",
+								"conversationTediId",
+							] as const) {
+								const latest = state.pending[key];
+								if (latest) preferences[key] = latest.value;
+							}
+							queryClient.setQueryData(key, { ...saved, preferences });
+							return;
+						} catch (error) {
+							if (attempt === 2 || !isRevisionConflict(error)) throw error;
+						}
+					}
+				})
+				.catch(() => {
+					if (state.pending[field] === pick) delete state.pending[field];
+				});
 		},
-		[queryClient, write],
+		[field, queryClient],
 	);
 
 	return {
-		modelRef: query.data?.preferences.conversationModelRef ?? null,
+		value: query.data?.preferences[field],
 		/** The stored choice is known, or known to be unreadable. */
 		settled: !query.isPending,
 		/** A failed save leaves the choice applied to this page only. */
+		save,
+	};
+}
+
+export function useChatModelPreference() {
+	const { value, settled, save } = useChatPreference("conversationModelRef");
+	return {
+		modelRef: value ?? null,
+		settled,
 		save: useCallback(
 			(modelRef: string) => {
-				save(modelRef).catch(() => {});
+				if (parseModelRef(modelRef)) save(modelRef);
 			},
 			[save],
 		),
 	};
+}
+
+export function useChatTediPreference() {
+	return useChatPreference("conversationTediId");
 }

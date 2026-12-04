@@ -494,6 +494,19 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** List the sender's open Work requests or apply their approved answer. */
+	async workspaceWorkInbox(
+		input: import("@tedix/api-contract/schemas/workspace-work-inbox").WorkspaceWorkInboxInput,
+	) {
+		return this.withStore(async () => {
+			const { workspaceWorkInbox } =
+				await import("./rpc/routers/work-interactions");
+			return workspaceWorkInbox(this.env, input, (promise) =>
+				this.ctx.waitUntil(promise),
+			);
+		});
+	}
+
 	/** Read personal memory only in a workspace nobody but the sender can open. */
 	async readPersonMemory(
 		input: import("@tedix/api-contract/schemas/workspace-person-memory").WorkspacePersonMemoryInput,

@@ -331,7 +331,7 @@ export type TurnErrorKind =
 
 const TURN_ERROR_TEXT: Record<TurnErrorKind, string> = {
 	interrupted: "This reply was cut off before it finished.",
-	no_answer: "The model returned no answer. Try again, or pick another model.",
+	no_answer: "The model couldn't finish this reply after retrying. Try again.",
 	service:
 		"Something went wrong on our side, so this reply stopped. Try again.",
 	model_unavailable:
@@ -796,6 +796,8 @@ export function stepLabel(
 		},
 		work: {
 			list: "Reading Work items",
+			listInteractions: "Reading your Work requests",
+			respondInteraction: "Answering a Work request",
 			listOpen: "Reading open Work items",
 			link: "Linking a Work Item",
 			offer: "Offering to track this as Work",
@@ -824,9 +826,14 @@ export function stepLabel(
 				"run",
 			].includes(method)) ||
 		(binding === "work" &&
-			["startRun", "sendRunMessage", "stopRun", "comment", "accept"].includes(
-				method,
-			)) ||
+			[
+				"startRun",
+				"sendRunMessage",
+				"stopRun",
+				"comment",
+				"accept",
+				"respondInteraction",
+			].includes(method)) ||
 		method === "create" ||
 		method === "revise" ||
 		(["documents", "sheets", "presentations"].includes(binding) &&

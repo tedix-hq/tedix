@@ -273,6 +273,8 @@ export type WorkspaceChatProps = {
 	 * model.
 	 */
 	tediId?: string | null;
+	/** The host's picker is set explicitly to the workspace agent. */
+	useWorkspaceAgent?: boolean;
 	/**
 	 * `personChat`: this is the person's own private workspace, so a new chat
 	 * starts on the administrator's default for a person's chat, as a chat
@@ -332,7 +334,8 @@ export function WorkspaceChat({
 	viewOnly = false,
 	onConversations,
 	onOpenAgents,
-	tediId: pinnedTediId = null,
+	tediId = null,
+	useWorkspaceAgent = false,
 	modelDefault,
 	composerSlot,
 	embedded = false,
@@ -368,7 +371,8 @@ export function WorkspaceChat({
 	const modelPreference = useChatModelPreference();
 	// A chat with a tedi, or in the person's own private workspace, starts on
 	// the administrator's default model for a person's chat.
-	const personChat = Boolean(pinnedTediId) || modelDefault === "personChat";
+	const pinnedTediId = useWorkspaceAgent ? WORKSPACE_AGENT : tediId;
+	const personChat = Boolean(tediId) || modelDefault === "personChat";
 	const modelCatalog = useQuery({
 		...modelCatalogQueryOptions(),
 		staleTime: 60_000,
@@ -666,7 +670,7 @@ export function WorkspaceChat({
 					modelControl={modelControl}
 					workspaceId={workspaceId}
 					onBrowseResources={onBrowseResources}
-					pinnedTediId={pinnedTediId}
+					pinnedTediId={pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null)}
 					slot={composerSlot}
 					placeholder={placeholder}
 					label={composerLabel}
@@ -916,7 +920,7 @@ export function WorkspaceChat({
 				modelControl={modelControl}
 				workspaceId={workspaceId}
 				onBrowseResources={onBrowseResources}
-				pinnedTediId={pinnedTediId}
+				pinnedTediId={pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null)}
 				slot={composerSlot}
 				placeholder={placeholder}
 				label={composerLabel}
@@ -2349,6 +2353,12 @@ function blockPreview(value: unknown): string {
 
 function approvalPreview(input: Record<string, unknown> | null): string {
 	if (!input) return "";
+	if (
+		typeof input.requestId === "string" &&
+		typeof input.expectedRequestVersion === "number" &&
+		typeof input.body === "string"
+	)
+		return input.body;
 	if (Array.isArray(input.cells))
 		return `Edit cells at row ${Number(input.startRow ?? 0) + 1}, column ${Number(input.startColumn ?? 0) + 1}:\n${input.cells
 			.slice(0, 6)

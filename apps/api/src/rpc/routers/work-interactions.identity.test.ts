@@ -1,11 +1,16 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { createOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import * as workCrud from "@tedix/db/queries/work-items/crud";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { workInteractionsContractRouter } from "./work-interactions";
+import {
+	workInteractionsContractRouter,
+	workspaceWorkInbox,
+} from "./work-interactions";
 import type { OrganizationInteractionRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import {
 	getWorkInteraction,
@@ -138,6 +143,82 @@ async function createTargetedInteraction(
 }
 
 describe("Work interaction canonical actor projections", () => {
+	it("lets a private workspace answer only its owner's current, ordinary requests", async () => {
+		const { sqlite, owner } = fixture();
+		const db = createD1Facade(sqlite);
+		const env = {
+			DB: db,
+			CORE_STORE: "d1",
+			ENVIRONMENT: "test",
+		} as CloudflareEnv;
+		const workspaceId = crypto.randomUUID();
+		const sender = {
+			organizationId: ORG_ID,
+			workspaceId,
+			senderSubject: "target-sub",
+		};
+		const inbox = (input: Record<string, unknown>) =>
+			withCoreStore(env, () =>
+				workspaceWorkInbox(env, { ...sender, ...input }, () => {}),
+			);
+		try {
+			await createOsWorkspace(createDbClient(db), {
+				id: workspaceId,
+				organizationId: ORG_ID,
+				name: "Personal desk",
+				visibility: "private",
+				ownerUserId: sender.senderSubject,
+				createdById: sender.senderSubject,
+				createdByKind: "user",
+			});
+			const request = await createTargetedInteraction(owner);
+			const other = await owner.create({
+				workItemId: WORK_ITEM_ID,
+				kind: "question",
+				reason: "Ask the other team member.",
+				subject: "Another question",
+				prompt: "What should we do next?",
+				requestedFrom: { type: "user", id: "other-id" },
+			});
+			expect(await inbox({ action: "list", page: {} })).toMatchObject({
+				requests: [
+					{ id: request.id, version: request.version, canAnswer: true },
+				],
+			});
+			await expect(
+				inbox({ senderSubject: "other-sub", action: "list", page: {} }),
+			).rejects.toThrow("own private workspace");
+			const answer = {
+				body: "The evidence is ready.",
+				expectedRequestVersion: request.version,
+			};
+			await expect(
+				inbox({ action: "answer", answer: { ...answer, requestId: other.id } }),
+			).rejects.toThrow("cannot be answered");
+			await expect(
+				inbox({
+					action: "answer",
+					answer: {
+						...answer,
+						requestId: request.id,
+						expectedRequestVersion: request.version + 1,
+					},
+				}),
+			).rejects.toThrow();
+			expect(
+				await inbox({
+					action: "answer",
+					answer: { ...answer, requestId: request.id },
+				}),
+			).toMatchObject({ requestId: request.id });
+			expect(await inbox({ action: "list", page: {} })).toMatchObject({
+				requests: [],
+			});
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("lists cards without writing when a blocker condition has cleared", async () => {
 		const { sqlite, owner, target } = fixture();
 		try {

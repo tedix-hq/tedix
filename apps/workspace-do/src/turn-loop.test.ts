@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import {
 	createFauxCore,
 	fauxAssistantMessage,
@@ -297,12 +297,19 @@ describe("runTurn", () => {
 				},
 				runCode: async () => ({ ok: true, logs: [], durationMs: 0 }),
 				emit: () => {},
-				summarize: async () => {
+				summarize: async (_messages, priorSummary) => {
 					summarized += 1;
+					expect(priorSummary).toBe("previous summary");
 					return { summary: "summary", usage: tokenUsage(17, 3, 4, 1) };
 				},
 			},
-			{ turnId: "t3", systemPrompt: "sys", history, userText: "hi" },
+			{
+				turnId: "t3",
+				systemPrompt: "sys",
+				priorSummary: "previous summary",
+				history,
+				userText: "hi",
+			},
 		);
 		expect(summarized).toBe(1);
 		expect(result.compaction?.summary).toBe("summary");
@@ -500,7 +507,7 @@ test("turn totals include every model step and compaction without double-countin
 			runCode: async () => ({ ok: true, logs: [], result: 1, durationMs: 0 }),
 			emit: (event) => events.push(event),
 			summarize: async () => ({
-				text: "Earlier context",
+				summary: "Earlier context",
 				usage: measuredMessage("summary", 50, 5, 10).usage,
 			}),
 		},
@@ -628,19 +635,18 @@ test("a refused credit admission ends the turn with the refusal, not the SDK err
 
 test("a reply that spent its output budget reasoning fails the turn instead of finishing it empty", async () => {
 	const saved: TurnProgress[] = [];
+	const empty = {
+		...measuredMessage(
+			[fauxThinking("Let me plan the app...")],
+			6_849,
+			16_000,
+			0,
+		),
+		stopReason: "length" as const,
+	};
 	const turn = runTurn(
 		{
-			model: measuredModel([
-				{
-					...measuredMessage(
-						[fauxThinking("Let me plan the app...")],
-						6_849,
-						16_000,
-						0,
-					),
-					stopReason: "length",
-				},
-			]),
+			model: measuredModel([empty, empty]),
 			runCode: async () => ({ ok: true, logs: [], durationMs: 0 }),
 			emit: () => {},
 			save: async (progress) => {
@@ -655,6 +661,71 @@ test("a reply that spent its output budget reasoning fails the turn instead of f
 	);
 	// Only the person's message is kept; the empty reply joins no later prompt.
 	expect(saved.flatMap((progress) => progress.messages)).toHaveLength(1);
+});
+
+test("an empty answer after compaction and a held tool call retries with less history without repeating the call", async () => {
+	const model = measuredModel([
+		measuredMessage(
+			fauxToolCall(RUN_CODE_TOOL, { code: "export default () => 1" }),
+			10,
+			2,
+			0,
+		),
+		{
+			...measuredMessage([fauxThinking("Thinking")], 10, 16_000, 0),
+			stopReason: "length",
+		},
+		measuredMessage(
+			[{ type: "text", text: "The change is waiting for approval." }],
+			10,
+			8,
+			0,
+		),
+	]);
+	model.contextWindow = 1000;
+	model.maxOutputTokens = 100;
+	const prompts: Message[][] = [];
+	const stream = model.stream;
+	model.stream = (context, options) => {
+		prompts.push([...context.messages]);
+		return stream(context, options);
+	};
+	const code = mock(async () => ({
+		ok: false as const,
+		error: "Approval required",
+		logs: [],
+		durationMs: 0,
+	}));
+	const result = await runTurn(
+		{
+			model,
+			runCode: code,
+			emit: () => {},
+			summarize: async () => ({
+				summary: "Previously discussed a change.",
+				usage: null,
+			}),
+		},
+		{
+			turnId: "long",
+			systemPrompt: "sys",
+			history: Array.from({ length: 16 }, (_, timestamp) => ({
+				role: "user",
+				content: "history ".repeat(40),
+				timestamp,
+			})),
+			userText: "Please make the change.",
+		},
+	);
+	expect(result.compaction?.droppedMessages).toBeGreaterThan(0);
+	expect(result.text).toBe("The change is waiting for approval.");
+	expect(code).toHaveBeenCalledTimes(1);
+	expect(prompts[2]!.length).toBeLessThan(prompts[1]!.length);
+	expect(prompts[2]!.slice(-3).map((message) => message.role)).toEqual([
+		"user",
+		"assistant",
+		"toolResult",
+	]);
 });
 
 test("model transparency preserves the tool-step and output-token limits", async () => {

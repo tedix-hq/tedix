@@ -38,6 +38,11 @@ import type {
 	RegisterAppScheduleInput,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
+import {
+	WorkspaceWorkAnswerSchema,
+	WorkspaceWorkInboxPageSchema,
+	type WorkspaceWorkInboxInput,
+} from "@tedix/api-contract/schemas/workspace-work-inbox";
 import type { BindingName } from "./declarations";
 import { buildMemoryBinding } from "./memory-binding";
 import type { SqlMemoryAdapter } from "./memory-adapter";
@@ -138,6 +143,11 @@ export interface BindingDeps {
 	readOnly?: boolean;
 	/** Absent unless a signed-in person sent the turn themself. */
 	person?: ReturnType<typeof workspacePerson>;
+	workInbox?: (request: WorkspaceWorkInboxInput) => Promise<unknown>;
+	workInboxSender?: Pick<
+		WorkspaceWorkInboxInput,
+		"organizationId" | "workspaceId" | "senderSubject"
+	>;
 	/** Absent unless a signed-in person sent the turn to a guest tedi. */
 	tedi?: ReturnType<typeof workspaceTedi>;
 	/** Absent unless a signed-in person sent the turn and it was not handed over. */
@@ -676,6 +686,28 @@ export function buildWorkspaceBindings(
 		return deps.runs;
 	};
 	const work = {
+		listInteractions: (page?: unknown) => {
+			if (!deps.workInbox || !deps.workInboxSender)
+				throw new Error(
+					"Work requests are available only in your own private workspace.",
+				);
+			return deps.workInbox({
+				...deps.workInboxSender,
+				action: "list",
+				page: WorkspaceWorkInboxPageSchema.parse(page ?? {}),
+			});
+		},
+		respondInteraction: (answer: unknown) => {
+			if (!deps.workInbox || !deps.workInboxSender)
+				throw new Error(
+					"Work requests are available only in your own private workspace.",
+				);
+			return deps.workInbox({
+				...deps.workInboxSender,
+				action: "answer",
+				answer: WorkspaceWorkAnswerSchema.parse(answer),
+			});
+		},
 		list: (options?: WorkListOptions) =>
 			data.listWork({
 				disposition: options?.disposition,
@@ -1076,6 +1108,11 @@ export function buildWorkspaceBindings(
 			...common,
 			resource: "work",
 			methods: {
+				listInteractions: { riskTier: "read", blastRadius: "none" },
+				respondInteraction: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
 				list: { riskTier: "read", blastRadius: "none" },
 				listOpen: { riskTier: "read", blastRadius: "none" },
 				get: { riskTier: "read", blastRadius: "none" },

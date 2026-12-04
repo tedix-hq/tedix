@@ -14,7 +14,7 @@ import type { ActionClass } from "@tedix/api-contract/utils/approval-holds";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 
 /** Steps only a person takes, by gate resource and method. */
-const HUMAN_ONLY = new Set(["memory.review"]);
+const HUMAN_ONLY = new Set(["memory.review", "work.respondInteraction"]);
 
 /**
  * A command on the sender's own computer whose whole line only reads, in a

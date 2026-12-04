@@ -25,6 +25,7 @@ import {
 	type ListWorkInteractionInboxInputSchema,
 	LastRelatedDecisionSchema,
 	OwnershipDeliverySchema,
+	type RespondToWorkInteractionInputSchema,
 	WORK_PROPOSAL_SCHEMA,
 	WorkProposalMetadataSchema,
 } from "@tedix/api-contract/schemas/work-interactions";
@@ -70,7 +71,15 @@ import {
 } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { workInteractionsContract } from "@tedix/api-contract/contracts/work-interactions";
 import { dismissCommitmentReminders } from "@tedix/db/queries/work-items/commitment-reminders";
-import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
+import {
+	containsCardSecret,
+	credentialCard,
+} from "@tedix/api-contract/utils/card-secrets";
+import { WorkspaceWorkInboxInputSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
+import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
+import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
+import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { resolveDecisionSteward } from "@tedix/db/queries/work-items/stewardship";
 import {
 	buildTediContextWakeRequest,
@@ -124,7 +133,9 @@ import {
 	ErrorCodes,
 	withAuth,
 	withAuthorization,
+	userHoldsPermission,
 } from "../orpc";
+import { createContext } from "../context";
 import {
 	type VerifiedActiveWorkActor,
 	verifiedActiveUserMembership,
@@ -801,7 +812,14 @@ async function materializeWorkProposal(
 	return ids;
 }
 
-const respondProcedure = writeOs.respond.handler(async ({ input, context }) => {
+const respondProcedure = writeOs.respond.handler(({ input, context }) =>
+	saveInteractionResponse(input, context),
+);
+
+async function saveInteractionResponse(
+	input: z.infer<typeof RespondToWorkInteractionInputSchema>,
+	context: BaseContext,
+) {
 	const orgId = requireOrgId(context);
 	const actor = await verifiedActiveWorkActor(context, orgId);
 	// Only the approved kernel execution forwards this authority on the trusted
@@ -1132,7 +1150,7 @@ const respondProcedure = writeOs.respond.handler(async ({ input, context }) => {
 	} catch (error) {
 		rethrowInteractionError(error);
 	}
-});
+}
 
 /**
  * A decision-capture answer that has been stored feeds the learning ledger:
@@ -1227,7 +1245,9 @@ const delegateProcedure = writeOs.delegate.handler(
 );
 
 /** Asks only the person can settle: consent, credentials and connector approvals. */
-function stewardMayDecide(request: InteractionRow) {
+function stewardMayDecide(
+	request: Pick<InteractionRow, "subject" | "prompt" | "metadata">,
+) {
 	const m = request.metadata;
 	const decision = DecisionEnvelopeSchema.safeParse(m.decisionDeck).data;
 	return !(
@@ -1236,6 +1256,119 @@ function stewardMayDecide(request: InteractionRow) {
 		decision?.protectedEffects.includes("consent") ||
 		credentialCard(`${request.subject} ${request.prompt}`, m)
 	);
+}
+
+function workspaceMayAnswer(
+	request: Pick<InteractionRow, "kind" | "subject" | "prompt" | "metadata">,
+) {
+	return (
+		(request.kind === "question" || request.kind === "input") &&
+		request.metadata.decisionDeck === undefined &&
+		request.metadata.nativeProviderApproval === undefined &&
+		stewardMayDecide(request)
+	);
+}
+
+/** Trusted workspace entrypoint. The workspace store gates answers on the
+ * sender's approval of the exact request version and body. */
+export async function workspaceWorkInbox(
+	env: CloudflareEnv,
+	input: unknown,
+	waitUntil: NonNullable<BaseContext["waitUntil"]>,
+) {
+	const request = WorkspaceWorkInboxInputSchema.parse(input);
+	const { organizationId, senderSubject } = request;
+	const db = coreDb(env);
+	const [workspace, permissions, member] = await Promise.all([
+		getOsWorkspace(db, request),
+		loadOsWorkspacePermissionRows(db, { ...request, collaborators: false }),
+		getMemberByUserId(db, organizationId, senderSubject),
+	]);
+	if (
+		workspace?.status !== "active" ||
+		!workspaceOnlyOpenableBy({
+			userId: senderSubject,
+			workspace,
+			edges: permissions.edges,
+			links: permissions.links,
+		}) ||
+		member?.status !== "active" ||
+		member.kind !== "human" ||
+		!member.userId
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Work requests are available only in your own private workspace.",
+		);
+
+	const userId = member.userId;
+	const context: BaseContext = {
+		...createContext(
+			new Request("https://workspace.internal/work-inbox"),
+			env,
+			waitUntil,
+		),
+		db,
+		organizationId,
+		authType: "user",
+		user: { sub: member.descopeUserId } as NonNullable<BaseContext["user"]>,
+		userId,
+		userRole: member.role,
+		userPermissionOverrides: member.customPermissions ?? [],
+		organizationMembership: { ...member, subject: member.descopeUserId },
+	};
+	if (!userHoldsPermission(context, "tedis:read"))
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"You don't have access to the Work requests inbox.",
+		);
+
+	if (request.action === "list") {
+		const page = await readInteractionInbox(
+			context,
+			{ ...request.page, states: ["open"] },
+			{ type: "user", id: userId },
+			new Date().toISOString(),
+		);
+		return {
+			requests: page.data.map(({ request: row, canRespond }) => ({
+				id: row.id,
+				version: row.version,
+				kind: row.kind,
+				workItemId: row.workItemId,
+				subject: row.subject,
+				prompt: row.prompt,
+				canAnswer: canRespond && workspaceMayAnswer(row),
+			})),
+			nextCursor: page.nextCursor,
+		};
+	}
+
+	const row = await getWorkInteraction(db, {
+		orgId: organizationId,
+		interactionId: request.answer.requestId,
+	});
+	if (
+		!row ||
+		row.targetType !== "user" ||
+		row.targetId !== userId ||
+		!workspaceMayAnswer(row) ||
+		containsCardSecret(request.answer.body)
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"This Work request cannot be answered from chat.",
+		);
+	const saved = await saveInteractionResponse(
+		{
+			...request.answer,
+			responseKind: row.kind === "input" ? "input_provided" : "answer",
+			resolvesRequest: true,
+			metadata: {},
+		},
+		context,
+	);
+	return { requestId: saved.request.id, responseId: saved.response.id };
 }
 
 const delegateToStewardProcedure = writeOs.delegateToSteward.handler(

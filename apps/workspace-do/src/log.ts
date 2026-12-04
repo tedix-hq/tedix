@@ -9,6 +9,8 @@ export type WorkspaceLogFields = {
 	/** The Durable Object id, which Cloudflare's own logs also carry. */
 	objectId: string;
 	workspaceId: string;
+	/** The reference shown under Details in chat. */
+	traceId: string;
 	/** The code path that wrote the line. */
 	where: string;
 	/** A closed reason class, never free text from a person or a model. */

@@ -10,6 +10,7 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { ChatWorkspacePicker } from "@/components/chat-workspace-picker";
 import { WorkspaceChat } from "@/components/workspace-chat";
+import { useChatTediPreference } from "@/lib/use-chat-model-preference";
 import { usePickableTedis, useTediName } from "@/lib/use-tedi-names";
 import { useWorkspaceChat } from "@/lib/use-workspace-chat";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -45,19 +46,29 @@ export function ChatTediThread({
 	onConversations: (conversations: readonly ConversationSummary[]) => void;
 }) {
 	const tedis = usePickableTedis();
+	const preference = useChatTediPreference();
 	// What the person picked here; until then an opened chat keeps the tedi
 	// that answered it last, as its list row says.
 	const [picked, setPicked] = useState<{ tediId: string | null } | null>(null);
-	const [answeredLast, setAnsweredLast] = useState<string | null>(null);
-	const tediId = picked ? picked.tediId : answeredLast;
+	const [conversations, setConversations] = useState<
+		readonly ConversationSummary[]
+	>([]);
+	const remembered = tedis.find(({ id }) => id === preference.value);
+	const tediId = picked
+		? picked.tediId
+		: conversationId
+			? (conversations.find((row) => row.id === conversationId)?.tediId ?? null)
+			: (remembered?.id ?? null);
+	const pick = (id: string | null) => {
+		setPicked({ tediId: id });
+		preference.save(id);
+	};
 	const reportConversations = useCallback(
 		(conversations: readonly ConversationSummary[]) => {
-			setAnsweredLast(
-				conversations.find((row) => row.id === conversationId)?.tediId ?? null,
-			);
+			setConversations(conversations);
 			onConversations(conversations);
 		},
-		[conversationId, onConversations],
+		[onConversations],
 	);
 	// A tedi answers: never label it as the workspace agent, also while its
 	// name is still being read.
@@ -75,6 +86,10 @@ export function ChatTediThread({
 				autoFocusComposer
 				embedded
 				tediId={tediId}
+				useWorkspaceAgent={
+					picked?.tediId === null ||
+					(!conversationId && preference.value === null && !tediId)
+				}
 				// The person's own private workspace: their chat default model.
 				modelDefault="personChat"
 				placeholder={chatComposerPlaceholder(conversationId !== null)}
@@ -82,46 +97,39 @@ export function ChatTediThread({
 				// Outside a workspace: nothing here is "this workspace".
 				starters={CHAT_STARTERS}
 				composerLabel="Message Tedix"
-				// Where the chat runs; with no tedi pinned, the workspace chat
-				// offers its own choice of who replies to each message.
 				composerSlot={
 					<>
 						<ChatWorkspacePicker
 							workspaceId={workspaceId}
 							conversationId={conversationId}
 						/>
-						{tediId ? (
-							<DropdownMenu>
-								<DropdownMenuTrigger
-									render={
-										<Button
-											type="button"
-											size="sm"
-											variant="ghost"
-											className="workspace-chat-meta-button"
-											aria-label={`Send to ${name ?? "the workspace agent"}`}
-										>
-											<span className="truncate">
-												{name ?? "Workspace agent"}
-											</span>
-										</Button>
-									}
-								/>
-								<DropdownMenuContent>
-									<DropdownMenuItem onClick={() => setPicked({ tediId: null })}>
-										Workspace agent
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button
+										type="button"
+										size="sm"
+										variant="ghost"
+										className="workspace-chat-meta-button"
+										aria-label={`Send to ${name ?? "the workspace agent"}`}
+									>
+										<span className="truncate">
+											{name ?? "Workspace agent"}
+										</span>
+									</Button>
+								}
+							/>
+							<DropdownMenuContent>
+								<DropdownMenuItem onClick={() => pick(null)}>
+									Workspace agent
+								</DropdownMenuItem>
+								{tedis.map((tedi) => (
+									<DropdownMenuItem key={tedi.id} onClick={() => pick(tedi.id)}>
+										{tedi.name}
 									</DropdownMenuItem>
-									{tedis.map((tedi) => (
-										<DropdownMenuItem
-											key={tedi.id}
-											onClick={() => setPicked({ tediId: tedi.id })}
-										>
-											{tedi.name}
-										</DropdownMenuItem>
-									))}
-								</DropdownMenuContent>
-							</DropdownMenu>
-						) : null}
+								))}
+							</DropdownMenuContent>
+						</DropdownMenu>
 					</>
 				}
 			/>

@@ -243,6 +243,10 @@ import {
 } from "./accounts";
 import { type MachineService, workspaceMachine } from "./machine";
 import { type PersonService, workspacePerson } from "./person";
+import {
+	WorkspaceWorkAnswerSchema,
+	type WorkspaceWorkInboxInput,
+} from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { workspaceChat } from "./chat";
 import {
 	renderTediCatalog,
@@ -307,6 +311,7 @@ import {
 import {
 	buildSystemPrompt,
 	markOtherReplies,
+	priorConversation,
 	type PendingApproval,
 	type ReferencedSkill,
 	RUN_CODE_TOOL,
@@ -781,6 +786,7 @@ export interface TurnPlan {
 	 */
 	memberId?: string;
 	systemPrompt: string;
+	priorSummary?: string | null;
 	history: Message[];
 	userText: string;
 	imageAttachments?: WorkspaceImageAttachment[];
@@ -960,6 +966,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			"SELECT * FROM turns WHERE status = 'running'",
 		)) {
 			interrupted += 1;
+			workspaceLog.warn(`Workspace turn was interrupted (${row.turn_id})`, {
+				event: "workspace.turn_failed",
+				traceId: row.turn_id,
+				reason: "interrupted",
+				...this.#diagnostics(),
+			});
 			this.#store.run(
 				"UPDATE turns SET status = 'failed', error = 'interrupted', finished_at = ? WHERE turn_id = ?",
 				now,
@@ -2167,6 +2179,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			for (const message of this.#queuedMessages(turn.conversation_id))
 				this.#returnQueuedMessage(message);
 		this.#showOpenAppDrafts(turn.conversation_id, turn.turn_id);
+		if (status === "failed") {
+			workspaceLog.warn(`Workspace turn was stopped (${turn.turn_id})`, {
+				event: "workspace.turn_failed",
+				traceId: turn.turn_id,
+				reason: turnFailure(reason).errorKind,
+				...this.#diagnostics(),
+			});
+		}
 		this.#events.append(turn.conversation_id, {
 			type: "turn.finished",
 			turnId: turn.turn_id,
@@ -4339,6 +4359,17 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		outcome?: { ok: true; value: unknown } | { ok: false; error: string };
 	} | null> {
 		const approvalId = approval.approval_id;
+		if (
+			approval.binding === "work" &&
+			approval.method === "respondInteraction" &&
+			(input.automatic || this.#turn(approval.turn_id)?.actor_id !== input.by)
+		)
+			return {
+				applied: false,
+				summary: "",
+				refusal:
+					"Only the person this Work request is waiting for can decide its answer.",
+			};
 		while (this.#deciding.has(approvalId)) await this.#deciding.get(approvalId);
 		const [current] = this.#store.exec<{ status: ApprovalRow["status"] }>(
 			"SELECT status FROM approvals WHERE approval_id = ?",
@@ -6896,6 +6927,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				? { readOnlyCommands: policy.readOnlyCommands }
 				: {}),
 			readOnly: policy.mode === "read_only",
+			...(accountActor && policy.personSent && !policy.shared
+				? {
+						workInboxSender: { ...scope, senderSubject: accountActor.id },
+						workInbox: (request: WorkspaceWorkInboxInput) => {
+							const api = this.env.API_SERVICE as unknown as {
+								workspaceWorkInbox(
+									input: WorkspaceWorkInboxInput,
+								): Promise<unknown>;
+							};
+							return api.workspaceWorkInbox(request);
+						},
+					}
+				: {}),
 			person:
 				accountActor &&
 				workspacePerson({
@@ -7016,6 +7060,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
 		if (!(BINDING_NAMES as readonly string[]).includes(binding))
 			return { ok: false, error: `Unknown binding ${binding}` };
+		if (binding === "work" && method === "respondInteraction") {
+			const answer = WorkspaceWorkAnswerSchema.safeParse(args[0]);
+			if (!answer.success || boundedEventInput(answer.data) !== answer.data)
+				return {
+					ok: false,
+					error:
+						"Give the request ID, its current version and an answer short enough to show on the review card.",
+				};
+			args = [answer.data];
+		}
 		const policy = await this.#turnPolicy(scope, turn.turnId);
 		if (!decided) this.#expireStaged(turn.conversationId);
 		const target = this.#bindings(
@@ -8125,8 +8179,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				? `${guest.systemPrompt}\n\n${guest.addenda}`.trim()
 				: null,
 			nowIso: new Date().toISOString(),
-			priorSummary:
-				this.#store.get<string>(`compaction:${conversationId}`) ?? null,
 			referencedSkills,
 			pendingApprovals,
 			linkedAccounts,
@@ -8164,6 +8216,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				resolveModelImageInput(input.modelId, this.#modelCatalog?.entries) ===
 					"supported",
 			systemPrompt,
+			priorSummary: this.#store.get<string>(`compaction:${conversationId}`),
 			history,
 			imageAttachments: input.imageAttachments,
 			userText:
@@ -8472,22 +8525,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					const turn = this.#turn(turnId);
 					if (turn?.status !== "running") return;
 					const cancelled = controller.signal.aborted;
-					// The message stays on the turn; a model error can quote the chat.
-					workspaceLog.warn("Workspace turn did not finish", {
-						event: "workspace.turn_failed",
-						reason: cancelled
-							? "cancelled"
-							: error instanceof Error
-								? error.name
-								: "error",
-						durationMs: Date.now() - startedAt,
-						...this.#diagnostics(),
-					});
 					const message = cancelled
 						? "cancelled by user"
 						: error instanceof Error
 							? error.message
 							: String(error);
+					// The message stays on the turn; a model error can quote the chat.
+					workspaceLog.warn(`Workspace turn did not finish (${turnId})`, {
+						event: "workspace.turn_failed",
+						traceId: turnId,
+						reason: cancelled ? "cancelled" : turnFailure(message).errorKind,
+						durationMs: Date.now() - startedAt,
+						...this.#diagnostics(),
+					});
 					this.#store.run(
 						"UPDATE turns SET status = ?, error = ?, finished_at = ? WHERE turn_id = ?",
 						cancelled ? "cancelled" : "failed",
@@ -8964,11 +9014,12 @@ export async function executeTurn(
 			save: host.save,
 			takeAdded: host.takeAdded,
 			signal: host.signal,
-			summarize: async (messages) => {
+			summarize: async (messages, priorSummary) => {
 				const stream = host.model.stream(
 					{
 						systemPrompt:
-							"Summarise this conversation for an agent that continues it: goal, constraints, progress, decisions, open items. Be concrete. Do not continue the conversation.",
+							"Summarise this conversation for an agent that continues it: goal, constraints, progress, decisions, open items. Carry forward relevant facts from the previous summary. Be concise and concrete. Do not continue the conversation." +
+							priorConversation(priorSummary),
 						messages: [
 							...(await prepareMessages(messages)),
 							{
@@ -8996,6 +9047,7 @@ export async function executeTurn(
 		{
 			turnId: plan.turnId,
 			systemPrompt: plan.systemPrompt,
+			priorSummary: plan.priorSummary,
 			history: plan.history,
 			userText: plan.userText,
 			imageAttachments: plan.imageAttachments,
@@ -9137,6 +9189,12 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	}
 	listOpen(...args: unknown[]) {
 		return this.#call("listOpen", args);
+	}
+	listInteractions(...args: unknown[]) {
+		return this.#call("listInteractions", args);
+	}
+	respondInteraction(...args: unknown[]) {
+		return this.#call("respondInteraction", args);
 	}
 	listProjects(...args: unknown[]) {
 		return this.#call("listProjects", args);
