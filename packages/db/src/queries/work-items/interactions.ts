@@ -1555,6 +1555,7 @@ export async function cancelWorkInteraction(
 		originalId: row.id,
 		now: p.now,
 	});
+	noteWorkItemChange(p.orgId, row.workItemId);
 	return row;
 }
 export interface SetWorkInteractionAttentionParams {

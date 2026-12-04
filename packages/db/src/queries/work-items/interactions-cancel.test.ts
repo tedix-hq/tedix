@@ -2,6 +2,10 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import {
+	collectWorkItemChanges,
+	installCoreChangeSink,
+} from "../../core-store/work-change";
 import { cancelWorkInteraction } from "./interactions";
 
 const now = "2026-11-03T17:00:00.000Z";
@@ -72,6 +76,21 @@ it("says when the question changed or is already closed", async () => {
 		).rejects.toMatchObject({
 			message: "CONFLICT: Interaction is already cancelled",
 		});
+	} finally {
+		sqlite.close();
+	}
+});
+
+it("announces the linked Work Item so chat cards drop the cancelled ask", async () => {
+	const { sqlite, cancel } = fixture();
+	try {
+		const { result, flush } = collectWorkItemChanges(() => cancel("person"));
+		await result;
+		const seen: unknown[] = [];
+		installCoreChangeSink((changes) => seen.push(...changes));
+		flush();
+		installCoreChangeSink();
+		expect(seen).toEqual([{ orgId: "org", workItemId: "work" }]);
 	} finally {
 		sqlite.close();
 	}
