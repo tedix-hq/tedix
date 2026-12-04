@@ -2,13 +2,8 @@ import assert from "node:assert/strict";
 import { devices, webkit, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/*
- * The Deck's "Confirm decision" sheet in WebKit. Live report: tapping Confirm
- * on a protected card did nothing visible. The save failed, but its error was
- * written into the card behind the modal and into a toast that Kumo's z-1
- * viewport painted under the sheet. The sheet must show progress at once,
- * keep a failure on screen with a way forward, and close on success.
- */
+// Journey: a person confirms a protected Deck card in Safari (WebKit) on an iPhone and on a desktop; the Confirm sheet shows progress at once, keeps a refused save on screen with what to do and a retry, and closes with a "Decision saved" toast that is not hidden under the sheet.
+// Live report: tapping Confirm did nothing visible, because the error went into the card behind the sheet and into a toast painted underneath it. WebKit is the engine of that report; the two widths keep their own footer layouts (stacked full-width buttons on the phone, a right-aligned row on the desktop).
 const server = await startFixtureServer("/work?view=deck", {
 	stdout: "ignore",
 });

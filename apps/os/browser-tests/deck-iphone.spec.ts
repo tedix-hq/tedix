@@ -3,11 +3,11 @@ import { settleAnimations } from "./deck-controls";
 import assert from "node:assert/strict";
 import { devices, webkit, type Browser, type Page } from "playwright";
 
-/*
- * The Work Deck on iPhone Safari (WebKit). A software keyboard shrinks only the
- * visual viewport there; the Deck once followed it, collapsed the card to 42px,
- * spilled its footer and lifted the Feed/Deck bar into mid-screen.
- */
+// Journey: a person opens the Work Deck on an iPhone (Safari) and reviews a
+// yes/no card; the lean card keeps one meta line and one action row, and when
+// the software keyboard opens the card keeps its size and the Feed/Deck bar
+// stays at the bottom. WebKit only: iOS shrinks just the visual viewport for
+// its keyboard, which once collapsed the card to 42px and lifted the bar.
 const server = await startFixtureServer("/work?view=deck");
 const { origin } = server;
 const shots = process.env.TEDIX_SCREENSHOT_DIR;
@@ -361,24 +361,22 @@ try {
 			LAYOUT_ROUNDING_TOLERANCE,
 		`${label}: measured an unfinished card animation ${loaded.cardHeight} -> ${animated.cardHeight}`,
 	);
-	const lean = !process.env.TEDIX_DECK_LEAN_SKIP;
-	if (lean) {
-		assert.deepEqual(await leanDeck(page), [], `${label}: lean Deck`);
-		if (shots) {
-			await page
-				.locator(".fd-deck-current .fd-card")
-				.getByRole("button", { name: "More actions" })
-				.click();
-			await page.getByRole("menu").waitFor();
-			await page.screenshot({
-				path: `${shots}/deck-menu-${size}-${colorScheme}.png`,
-			});
-			await page.keyboard.press("Escape");
-			await page.getByRole("menu").waitFor({ state: "hidden" });
-		}
-		await page.locator(".fd-decision").first().blur();
-		await settleAnimations(page, ".fd-deck");
+	// Lean phone card: one meta line, one date, one action row, ⋯ overflow.
+	assert.deepEqual(await leanDeck(page), [], `${label}: lean Deck`);
+	if (shots) {
+		await page
+			.locator(".fd-deck-current .fd-card")
+			.getByRole("button", { name: "More actions" })
+			.click();
+		await page.getByRole("menu").waitFor();
+		await page.screenshot({
+			path: `${shots}/deck-menu-${size}-${colorScheme}.png`,
+		});
+		await page.keyboard.press("Escape");
+		await page.getByRole("menu").waitFor({ state: "hidden" });
 	}
+	await page.locator(".fd-decision").first().blur();
+	await settleAnimations(page, ".fd-deck");
 	// "More" may have opened the consequence; the keyboard compares against this.
 	const reference = await measure(page);
 

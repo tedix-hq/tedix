@@ -7,6 +7,7 @@ import {
 	GITHUB_DECISION_CONTEXT,
 } from "../dev/decision-graph-fixture";
 
+// Journey: a person on a dark-mode phone opens "Why am I seeing this" on a card and expands the decision chain; it loads with one request only when opened and shows five linked steps (earlier decision, evidence, involved app) with 44px touch targets and no overflow.
 const server = await startFixtureServer("/browser-tests/deck-why-chain.html");
 const { origin } = server;
 const screenshotDirectory = process.env.DECK_WHY_SCREENSHOT_DIR;

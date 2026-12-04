@@ -4,6 +4,8 @@ import { createServer } from "node:net";
 import { chromium, webkit, devices, type Page, type Browser } from "playwright";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DECISION_DECK_EXAMPLES } from "../dev/decision-deck-fixture";
+
+// Journey: a person decides a Deck card on a slowed phone and the next card appears; this on-demand measurement (`test:browser:deck-speed`, not CI) records next-card latency and idle API traffic on /work. See deck-speed-performance.md.
 const baseline = process.env.DECK_SPEED_BASELINE === "1";
 const cwd =
 	process.env.DECK_SPEED_CWD ?? new URL("../", import.meta.url).pathname;

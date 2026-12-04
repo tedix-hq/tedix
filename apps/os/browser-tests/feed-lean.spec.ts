@@ -1,6 +1,8 @@
 import { startFixtureServer } from "./fixture-server";
 import { webkit, type Browser } from "playwright";
 
+// Journey: a person reads Work > Activity in Safari (WebKit) on a phone and a desktop; each row keeps a small unclipped byline, a one-line body, a focus ring that does not move the row, its source behind More, two inline actions only on the desktop, readable handled updates and compact attachment previews, with nothing overflowing.
+// Two widths because the inline actions and wrapping differ; the row's full "More actions" menu is checked in feed-deck-polish.spec.ts.
 const server = await startFixtureServer();
 const { origin } = server;
 let browser: Browser | undefined;
@@ -90,13 +92,6 @@ try {
 			);
 		if (inlineActions !== (width > 640 ? 2 : 0))
 			throw new Error("Feed exposed too many inline actions");
-		await row
-			.getByRole("button", { name: "More actions", exact: true })
-			.click();
-		await page
-			.getByRole("menuitem", { name: "Private note", exact: true })
-			.waitFor();
-		await page.keyboard.press("Escape");
 		await page.getByRole("button", { name: /finished without you/ }).click();
 		const handled = page.locator(".focus-handled .ft-sentence").first();
 		await handled.evaluate((node) => {

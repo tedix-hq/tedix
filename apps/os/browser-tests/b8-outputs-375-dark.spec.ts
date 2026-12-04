@@ -1,3 +1,511 @@
-import { runB8OutputsChecks } from "./b8-outputs-checks";
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	devices,
+	webkit,
+	type Browser,
+	type Locator,
+	type Page,
+} from "playwright";
+import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
+import { startFixtureServer } from "./fixture-server";
 
-await runB8OutputsChecks("375x667", "dark");
+// Journey: on a phone (iPhone 8, 375x667, WebKit, dark), a reader browses
+// Files: filters scroll and filter by type, a revoked file's row stays inert,
+// a document opens with its text; while the library read is slow, fails and is
+// retried, the page shows a loading or error state and never claims "No files
+// yet"; a 200-file library shows 20 at a time with search. Browsing sends no
+// write, export or share request, and every target is at least 44x44.
+const theme = "dark";
+const device = {
+	...devices["iPhone 8"],
+	viewport: { width: 375, height: 667 },
+};
+const label = `375x667-${theme}`;
+const failures: string[] = [];
+const measurements: unknown[] = [];
+const evidence = join(
+	process.env.TEDIX_SCREENSHOT_DIR ??
+		join(tmpdir(), "tedix-b8-outputs-readonly"),
+	label,
+);
+
+async function visible(locator: Locator) {
+	await locator.waitFor({ state: "visible", timeout: 15_000 });
+}
+
+async function inspect(page: Page, label: string, targets: Locator[] = []) {
+	await page.evaluate(() => document.fonts.ready);
+	const geometry = await page.evaluate(() => ({
+		width: innerWidth,
+		height: innerHeight,
+		visualWidth: visualViewport?.width,
+		visualHeight: visualViewport?.height,
+		clientWidth: document.documentElement.clientWidth,
+		scrollWidth: Math.max(
+			document.documentElement.scrollWidth,
+			document.body.scrollWidth,
+		),
+		theme: document.documentElement.dataset.theme,
+		mode: document.documentElement.dataset.mode,
+		dark: document.documentElement.dataset.mode === "dark",
+		coarse: matchMedia("(pointer: coarse)").matches,
+		focus:
+			document.activeElement instanceof HTMLElement
+				? {
+						label: document.activeElement.getAttribute("aria-label"),
+						visible: document.activeElement.matches(":focus-visible"),
+						shadow: getComputedStyle(document.activeElement).boxShadow,
+						outline: getComputedStyle(document.activeElement).outline,
+					}
+				: null,
+	}));
+	const boxes = [];
+	for (const target of targets) {
+		await target.scrollIntoViewIfNeeded();
+		const box = await target.boundingBox();
+		const name =
+			(await target.getAttribute("aria-label")) ?? (await target.innerText());
+		boxes.push({ name, box });
+		if (!box || box.width < 43.5 || box.height < 43.5)
+			failures.push(
+				`${label}: target ${name} is ${JSON.stringify(box)}; requires 44x44`,
+			);
+		if (box && (box.x < -1 || box.x + box.width > geometry.clientWidth + 1))
+			failures.push(`${label}: target ${name} is horizontally clipped`);
+		if (
+			!(await target.evaluate((node) => {
+				const box = node.getBoundingClientRect();
+				const hit = document.elementFromPoint(
+					box.x + box.width / 2,
+					box.y + box.height / 2,
+				);
+				return hit !== null && node.contains(hit);
+			}))
+		)
+			failures.push(`${label}: target ${name} is covered at its center`);
+	}
+	if (geometry.scrollWidth > geometry.clientWidth + 1)
+		failures.push(
+			`${label}: page overflow ${geometry.scrollWidth} > ${geometry.clientWidth}`,
+		);
+	measurements.push({ label, geometry, targets: boxes });
+	await page.screenshot({ path: `${evidence}/${label}.png`, fullPage: true });
+	return geometry;
+}
+
+async function keyboardFocus(page: Page, target: Locator) {
+	await target.focus();
+	await page.keyboard.press("Tab");
+	await page.keyboard.press("Shift+Tab");
+	assert(
+		await target.evaluate((node) => node === document.activeElement),
+		"Tab/Shift+Tab must return focus",
+	);
+	assert(
+		await target.evaluate((node) => {
+			const style = getComputedStyle(node);
+			return (
+				node.matches(":focus-visible") &&
+				(style.boxShadow !== "none" ||
+					(style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0))
+			);
+		}),
+		"Keyboard focus must have a visible outline or ring",
+	);
+}
+
+await mkdir(evidence, { recursive: true });
+const server = await startFixtureServer("/health", {
+	stdout: Bun.file(`${evidence}/server.log`),
+	stderr: Bun.file(`${evidence}/server-error.log`),
+});
+const { origin } = server;
+let browser: Browser | undefined;
+try {
+	browser = await webkit.launch({ headless: true });
+	const context = await browser.newContext({
+		...device,
+		colorScheme: theme,
+		reducedMotion: "reduce",
+	});
+	await context.addInitScript(
+		(mode) => localStorage.setItem("tedix-os-theme", mode),
+		theme,
+	);
+	let page = await context.newPage();
+	const consoleEntries: unknown[] = [];
+	const forbidden: string[] = [];
+	function observePage() {
+		page.setDefaultTimeout(15_000);
+		page.on("console", (entry) =>
+			consoleEntries.push({ type: entry.type(), text: entry.text() }),
+		);
+		page.on("pageerror", (error) => {
+			consoleEntries.push({ type: "pageerror", text: error.message });
+			failures.push(`${label}: pageerror ${error.message}`);
+		});
+	}
+	observePage();
+	const response = await context.request.get(
+		`${origin}/api/rpc/osWorkspaces/outputs/library?data=${encodeURIComponent(JSON.stringify({ json: { status: "active", limit: 200 } }))}`,
+	);
+	assert(response.ok(), "Actual fixture library must be readable");
+	const original = (await response.json()).json as {
+		items: OsOutputLibraryItem[];
+		truncated: boolean;
+	};
+	const readable = original.items.find(
+		(item) =>
+			item.output.kind === "document" && item.preview.kind === "document",
+	);
+	assert(readable, "Fixture must contain an existing readable document");
+	const revoked: OsOutputLibraryItem = {
+		...readable,
+		output: {
+			...readable.output,
+			id: crypto.randomUUID(),
+			title: "Revoked source regression",
+		},
+		preview: { kind: "unavailable", reason: "source_access_unavailable" },
+	};
+	const long: OsOutputLibraryItem = {
+		...readable,
+		output: {
+			...readable.output,
+			id: crypto.randomUUID(),
+			title: `Long title ${"unbroken".repeat(24)}`,
+		},
+	};
+	const video: OsOutputLibraryItem = {
+		...readable,
+		output: {
+			...readable.output,
+			id: crypto.randomUUID(),
+			kind: "video",
+			title: "Regression video",
+		},
+		preview: { kind: "video", mimeType: "video/mp4" },
+	};
+	let library = {
+		items: [readable, revoked, long, video],
+		truncated: false,
+	};
+	let mode: "ready" | "pending" | "error" = "ready";
+	let release = () => {};
+	let gate = Promise.resolve();
+	let reads = 0;
+	await context.route("**/*", async (route) => {
+		const url = new URL(route.request().url());
+		if (url.origin !== origin) {
+			await route.abort();
+			return;
+		}
+		if (
+			/\/api\/rpc\/.+\/(create|rename|archive|revise|save|export|send|share|setSheetRange|commit|publish)$/.test(
+				url.pathname,
+			)
+		) {
+			forbidden.push(url.pathname);
+			await route.abort();
+			return;
+		}
+		// Browse as a reader: an author's open attaches the file's editor
+		// app, and this check reads the file without changing the workspace.
+		if (url.pathname === "/api/rpc/userSettings/getContext") {
+			const response = await route.fetch();
+			const body = await response.json();
+			body.json.authority.permissions = body.json.authority.permissions.filter(
+				(permission: string) =>
+					permission !== "os:author" && permission !== "settings:manage",
+			);
+			await route.fulfill({ response, json: body });
+			return;
+		}
+		// Keep this native-output fixture independent of sample workspace apps.
+		if (url.pathname === "/api/rpc/osWorkspaces/gadgets/list") {
+			await route.fulfill({
+				json: { json: { items: [], truncated: false } },
+			});
+			return;
+		}
+		if (url.pathname === "/api/rpc/osWorkspaces/outputs/library") {
+			reads++;
+			if (mode === "pending") await gate;
+			if (mode === "error") {
+				await route.fulfill({
+					status: 503,
+					json: {
+						json: {
+							defined: false,
+							code: "INTERNAL_SERVER_ERROR",
+							message: "Regression library read failed",
+						},
+					},
+				});
+			} else await route.fulfill({ json: { json: library } });
+			return;
+		}
+		await route.continue();
+	});
+	async function scenario(name: string, run: () => Promise<void>) {
+		try {
+			// A fresh document isolates loader/cache state and in-flight
+			// workspace navigation from the next library-read scenario.
+			if (name !== "browsing") {
+				await page.close();
+				page = await context.newPage();
+				observePage();
+				search = page.getByRole("searchbox", { name: "Search files" });
+			}
+			await run();
+			console.log(`PASS ${label} ${name}`);
+		} catch (error) {
+			const message = `${label} ${name}: ${String(error)}`;
+			failures.push(message);
+			console.error(message);
+			await page.screenshot({
+				path: `${evidence}/${label}-${name}-failure.png`,
+				fullPage: true,
+			});
+		}
+	}
+	let search = page.getByRole("searchbox", { name: "Search files" });
+	const cards = () => page.locator('li[aria-label^="Open "]');
+	const ready = async () => {
+		await visible(search);
+		await visible(cards().first());
+	};
+	await scenario("browsing", async () => {
+		await page.goto(`${origin}/outputs`);
+		await ready();
+		assert(
+			(await page.locator('[data-slot="output-grid-preview"]').count()) > 0,
+		);
+		const right = page.getByRole("button", {
+			name: "Scroll Filter by type right",
+			exact: true,
+		});
+		await visible(right);
+		await inspect(page, `${label}-scroll-right`, [right]);
+		await right.click();
+		const left = page.getByRole("button", {
+			name: "Scroll Filter by type left",
+			exact: true,
+		});
+		await visible(left);
+		await inspect(page, `${label}-scroll-left`, [left]);
+		await left.click();
+		const tabs = page
+			.getByRole("tablist", { name: "Filter by type" })
+			.getByRole("tab");
+		const targets = [
+			search,
+			page.getByRole("button", { name: "List view" }),
+			page.getByRole("button", { name: "Grid view" }),
+			page.getByRole("button", {
+				name: "All sharing",
+				exact: true,
+			}),
+			...(await tabs.all()),
+			cards().first().locator(".output-card-open"),
+			page.getByRole("button", {
+				name: `More actions for ${readable.output.title}`,
+				exact: true,
+			}),
+		];
+		const actual = await inspect(page, `${label}-grid`, targets);
+		assert.equal(actual.width, device.viewport.width);
+		assert.equal(actual.height, device.viewport.height);
+		assert.equal(actual.theme, "tedix");
+		assert.equal(actual.mode, theme);
+		assert.equal(actual.dark, theme === "dark");
+		assert.equal(actual.coarse, true, "a phone has a coarse pointer");
+		await keyboardFocus(page, search);
+		const videos = tabs.filter({ hasText: "Videos" });
+		await videos.click();
+		await visible(cards().filter({ hasText: video.output.title }));
+		assert.equal(await videos.getAttribute("aria-selected"), "true");
+		assert.equal(await cards().count(), 1);
+		await tabs.filter({ hasText: /^All/ }).click();
+		await page.getByRole("button", { name: "List view" }).click();
+		const inert = page.locator('.output-list-row[aria-disabled="true"]', {
+			hasText: "Revoked source regression",
+		});
+		await visible(inert);
+		await inspect(page, `${label}-list`, [
+			search,
+			cards().first().locator(".output-card-open"),
+		]);
+		assert.equal(await inert.getAttribute("tabindex"), null);
+		assert.equal(await inert.getAttribute("role"), null);
+		const before = page.url();
+		await inert.click({ position: { x: 25, y: 25 } });
+		assert.equal(page.url(), before);
+		await inert.dispatchEvent("keydown", { key: "Enter" });
+		assert.equal(page.url(), before);
+		await cards().first().locator(".output-card-open").press("Enter");
+		await page.waitForURL((url) =>
+			readable.workspace?.status === "active"
+				? url.pathname === `/workspace/${readable.workspace.id}` &&
+					url.searchParams.get("workpiece") === `output:${readable.output.id}`
+				: url.pathname === `/outputs/${readable.output.id}`,
+		);
+		await visible(
+			page.getByText(readable.output.title, { exact: true }).first(),
+		);
+		await search.waitFor({ state: "hidden" });
+		assert.equal(readable.preview.kind, "document");
+		if (readable.preview.kind === "document") {
+			const content = readable.preview.lines.find(
+				(line) => line.trim() && line !== readable.output.title,
+			);
+			assert(content, "Readable fixture must have document body text");
+			await visible(page.getByText(content, { exact: true }).last());
+		}
+		await inspect(page, `${label}-opened`);
+	});
+	await scenario("pending", async () => {
+		mode = "pending";
+		gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const pendingRequest = page.waitForRequest(
+			(request) =>
+				new URL(request.url()).pathname ===
+				"/api/rpc/osWorkspaces/outputs/library",
+		);
+		await page.goto(`${origin}/outputs`);
+		await pendingRequest;
+		await visible(
+			page.locator(
+				'section[data-slot="page"][aria-busy="true"], main[aria-busy="true"]',
+			),
+		);
+		assert.equal(
+			await page.getByText("No files yet", { exact: true }).count(),
+			0,
+		);
+		assert.equal(
+			await page.getByText("No matching files", { exact: true }).count(),
+			0,
+		);
+		await inspect(page, `${label}-pending`);
+		mode = "ready";
+		release();
+		await ready();
+	});
+	mode = "ready";
+	release();
+	await scenario("retry", async () => {
+		mode = "error";
+		await page.goto(`${origin}/outputs`);
+		await visible(page.getByText("Files are unavailable", { exact: true }));
+		assert.equal(
+			await page.getByText("No files yet", { exact: true }).count(),
+			0,
+		);
+		await inspect(page, `${label}-error`, [
+			page.getByRole("button", { name: "Retry", exact: true }),
+		]);
+		const previousReads = reads;
+		mode = "pending";
+		gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const retryRequest = page.waitForRequest(
+			(request) =>
+				new URL(request.url()).pathname ===
+				"/api/rpc/osWorkspaces/outputs/library",
+		);
+		await page.getByRole("button", { name: "Retry", exact: true }).click();
+		await retryRequest;
+		// Query may reset its error while retrying; either pending treatment
+		// must remain honest, with no empty-library claim during the read.
+		await visible(
+			page
+				.locator('[data-slot="skeleton"]')
+				.first()
+				.or(page.getByRole("button", { name: "Trying again…", exact: true }))
+				.first(),
+		);
+		assert.equal(
+			await page.getByText("No files yet", { exact: true }).count(),
+			0,
+		);
+		assert.equal(
+			await page.getByText("No matching files", { exact: true }).count(),
+			0,
+		);
+		await inspect(page, `${label}-retry-pending`);
+		mode = "ready";
+		release();
+		await ready();
+		assert(reads > previousReads);
+		assert.equal(
+			await page.getByText("Files are unavailable", { exact: true }).count(),
+			0,
+		);
+	});
+	mode = "ready";
+	release();
+	await scenario("bounded", async () => {
+		library = {
+			items: Array.from({ length: 200 }, (_, index) => ({
+				...readable,
+				output: {
+					...readable.output,
+					id: crypto.randomUUID(),
+					title: `Bounded output ${index + 1} ${"long".repeat(20)}`,
+				},
+			})),
+			truncated: true,
+		};
+		await page.goto(`${origin}/outputs`);
+		await ready();
+		assert.equal(await cards().count(), 20);
+		await visible(page.getByText("Showing 20 of 200 items", { exact: true }));
+		await visible(
+			page.getByText("Showing the 200 most recently updated files.", {
+				exact: true,
+			}),
+		);
+		await inspect(page, `${label}-bounded`, [
+			page.getByRole("button", { name: "Show more", exact: true }),
+		]);
+		await page.getByRole("button", { name: "Show more", exact: true }).click();
+		assert.equal(await cards().count(), 40);
+		await search.fill("no-such-output-b8");
+		await visible(page.getByText("No matching files", { exact: true }));
+		assert.equal(await cards().count(), 0);
+		await search.fill("Bounded output 200 ");
+		await visible(cards().first());
+		assert.equal(await cards().count(), 1);
+		await search.fill("");
+		await visible(page.getByText("Showing 20 of 200 items", { exact: true }));
+	});
+	assert.deepEqual(
+		forbidden,
+		[],
+		"Browsing must not invoke write/export/provider actions",
+	);
+	await writeFile(
+		`${evidence}/${label}-console.json`,
+		JSON.stringify(consoleEntries, null, 2),
+	);
+	await context.close();
+} finally {
+	await writeFile(
+		`${evidence}/measurements.json`,
+		JSON.stringify({ origin, measurements, failures }, null, 2),
+	);
+	await browser?.close();
+	await server.stop();
+}
+assert.deepEqual(
+	failures,
+	[],
+	`Documents browser regressions; evidence: ${evidence}`,
+);

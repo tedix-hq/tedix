@@ -3,6 +3,7 @@ import { chromium } from "playwright";
 import type { WebMcpSpecTool } from "@tedix/webmcp-core/model-context";
 import { createDeckSourceFixture, chooseSource } from "./deck-source-fixture";
 
+// Journey: a person opens the Deck with a scored factory sheet installed; the queue a page-connected agent reads puts critical Work first and then factory cards by descending score (not sheet order), and choosing the Scores source shows the highest-scored card.
 const { origin, fixture, title, close } = await createDeckSourceFixture(true);
 const browser = await chromium.launch({ headless: true });
 try {

@@ -2,11 +2,8 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * Stalled work shows one row per cause. Three pauses of one Work Item are one
- * row that names the Work Item, says why it stalled and how often, and offers
- * one next step; the three records open on request.
- */
+// Journey: a person on a phone opens the Stalled view of Work > Activity and sees one row per repeated cause instead of day sections; opening a cause shows its records in the list and closing it folds them away, with nothing overflowing.
+// The row's wording, count, project link and next step are unit-tested in src/components/stalled-cause-row.test.tsx; the grouping in src/lib/feed-timeline.test.ts.
 const server = await startFixtureServer("/browser-tests/feed-deck-polish.html");
 const { origin } = server;
 let browser: Browser | undefined;
@@ -36,38 +33,6 @@ try {
 		name: "Workspace file: Paused, 3 times",
 	});
 	await paused.waitFor();
-	assert.equal(
-		await paused.locator(".ft-sentence").textContent(),
-		"Workspace file",
-	);
-	const why = await paused.locator(".ft-stalled-why").textContent();
-	assert.match(why ?? "", /Paused · 3 times/);
-	assert.match(
-		why ?? "",
-		/The Attempt stopped reporting before it delivered a result\./,
-	);
-	assert.equal(
-		await paused
-			.getByRole("link", { name: "Pine Studio", exact: true })
-			.count(),
-		1,
-		"the row names its Project",
-	);
-	const next = paused.getByRole("link", {
-		name: "Open Work Item: Workspace file",
-	});
-	assert.equal(
-		await next.getAttribute("href"),
-		"/work/items/33333333-3333-4333-8333-333333333333",
-	);
-
-	const failed = page.getByRole("article", {
-		name: "March ledger: Didn't finish, 2 times",
-	});
-	assert.match(
-		(await failed.locator(".ft-stalled-why").textContent()) ?? "",
-		/Last report: The bank export was empty, so nothing could be matched\./,
-	);
 	// A stall that happened once keeps its own record row.
 	await page
 		.getByRole("article", {
@@ -99,7 +64,7 @@ try {
 		});
 	await page.close();
 	console.log(
-		`Stalled work ${width}x${height} ${theme}: one row per cause, reason, count, next step and expand passed`,
+		`Stalled work ${width}x${height} ${theme}: one row per cause, expand and collapse passed`,
 	);
 } finally {
 	await browser?.close();

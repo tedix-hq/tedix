@@ -1,12 +1,9 @@
 import { startFixtureServer } from "./fixture-server";
-/**
- * A page-connected browser agent sees the Decision Deck's WebMCP tools and
- * drives the card on screen through the card's own controls: it fills,
- * prepares, refuses other cards, and submits only on explicit confirmation.
- */
 import { openExamples } from "./deck-controls";
 import assert from "node:assert/strict";
 import { chromium, type Browser, type Page } from "playwright";
+
+// Journey: a browser agent connected to the page through WebMCP finds the Deck's tools and drives the card on screen through the card's own controls; it prepares and fills answers, is refused for any other card, and submits only when the person confirmed.
 
 const server = await startFixtureServer("/browser-tests/deck.html");
 const { origin } = server;

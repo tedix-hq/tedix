@@ -5,6 +5,9 @@ import { chromium, type Browser, type Page } from "playwright";
 import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
 import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
 
+// Journey: a person works through Work > Activity and the Deck in a real browser: filters and the Decision context sheet by keyboard, practice and real cards by key, mouse and touch, a typed approval read in Details and submitted once, a partial source failure retried, and reduced motion honoured; each step keeps its layout at the phone and desktop widths where that layout differs.
+// Feed row byline, focus ring, handled-update text and attachment previews are covered in WebKit by feed-lean.spec.ts.
+
 /** Phones keep Why this in the Deck action row's "⋯" menu. */
 async function openWhy(page: Page) {
 	const why = page.getByRole("button", {
@@ -35,6 +38,7 @@ const { origin } = server;
 let browser: Browser | undefined;
 try {
 	browser = await chromium.launch({ headless: true });
+	// Step: the project filter searches a long list and says when nothing matches.
 	{
 		const width = 1280;
 		const page = await browser.newPage({ viewport: { width, height: 844 } });
@@ -63,6 +67,9 @@ try {
 		await page.keyboard.press("Escape");
 		await page.close();
 	}
+	// Step: on a phone, the Deck filters work from the keyboard; on both widths the
+	// Decision context sheet opens without moving the main column, traps and
+	// returns focus, reopens with i and after a reload.
 	for (const [width, theme, surface, palette] of [
 		[390, "dark", "question", "default"],
 		[1280, "dark", "feed", "blue"],
@@ -262,6 +269,9 @@ try {
 		}
 		await page.close();
 	}
+	// Step: a practice card keeps its type, colours and actions; a mouse drag
+	// selects text instead of moving it; a typed approval is read in Details and
+	// submitted once; the Activity rows keep their actions, menu and rhythm.
 	for (const [width, theme] of [
 		[390, "dark"],
 		[1440, "light"],
@@ -496,24 +506,6 @@ try {
 		const forYouCount = await page.locator("[data-focus-row]").count();
 		if (forYouCount > 5)
 			throw new Error("For you exceeded its first-screen item limit");
-		const handled = page.getByRole("button", {
-			name: /finished without you/,
-		});
-		if (await handled.count()) {
-			await handled.click();
-			const readable = await page
-				.locator(".focus-handled .ft-sentence")
-				.evaluateAll((nodes) =>
-					nodes.every(
-						(node) =>
-							node.scrollWidth <= node.clientWidth + 1 &&
-							node.scrollHeight <= node.clientHeight + 1,
-					),
-				);
-			if (!readable)
-				throw new Error("Handled outcomes must expand without clipped text");
-			await handled.click();
-		}
 		await page.locator('[data-workspace-app-entry="activity-feed"]').focus();
 		await page.keyboard.press("j");
 		if (
@@ -526,15 +518,6 @@ try {
 		await page.keyboard.press("j");
 		await page.keyboard.press("k");
 		const story = page.locator("article").first();
-		await story.getByRole("button", { name: "More", exact: true }).click();
-		await story.getByRole("region", { name: "Receipt" }).waitFor();
-		await story.locator(".fd-preview").first().waitFor();
-		const preview = await story
-			.locator(".fd-preview")
-			.first()
-			.evaluate((el) => el.getBoundingClientRect().height);
-		if (preview > 64)
-			throw new Error(`Activity preview is not compact: ${preview}px`);
 		const actions = story.locator("..").locator(".focus-actions");
 		const row = story.locator("..");
 		await row.hover();
@@ -554,7 +537,8 @@ try {
 			geometry.padding !== "10px 14px" ||
 			geometry.inline !== width > 640 ||
 			geometry.count !== 7 ||
-			geometry.target < (width === 390 ? 44 : 32)
+			// Allow sub-pixel rounding (43.99997px) of the 44px/32px targets.
+			geometry.target < (width === 390 ? 43.5 : 31.5)
 		)
 			throw new Error(
 				`Feed row ${width}/${theme}: ${JSON.stringify(geometry)}`,
@@ -637,6 +621,9 @@ try {
 		await page.close();
 	}
 
+	// Step: a question card fits under the toolbar, its answer field adds lines
+	// on Enter and grows to a limit, and Why this keeps stats folded in a
+	// narrow panel at both widths.
 	for (const [width, theme] of [
 		[390, "dark"],
 		[1440, "light"],
@@ -774,6 +761,8 @@ try {
 		await page.close();
 	}
 
+	// Step: Approve is the only primary action, Details offers Decide for me,
+	// and skipping a card keeps the progress total.
 	{
 		const theme = "dark";
 		const preferred = await browser.newPage();
@@ -820,6 +809,7 @@ try {
 			throw new Error("Skipping a card lost the stable progress total");
 		await preferred.close();
 	}
+	// Step: an Activity decision row links to its Deck card.
 	// One left edge: row text, row disclosures and the Today card share an inset,
 	// and the Deck card keeps its field, actions and curation inside it.
 	{
@@ -934,6 +924,8 @@ try {
 			throw new Error(`Deck card ${width}/${theme}: ${JSON.stringify(deck)}`);
 		await page.close();
 	}
+	// Step: when some sources fail, a notice in the card column retries each
+	// failed source and stays until every one has loaded.
 	const retry = await browser.newPage({
 		viewport: { width: 2000, height: 1000 },
 	});
@@ -1086,6 +1078,7 @@ try {
 			path: `${process.env.TEDIX_SCREENSHOT_DIR}/work-rail-error-after-retry.png`,
 		});
 	await retry.close();
+	// Step: a touch swipe moves the card and finishes the practice choice.
 	const touch = await browser.newPage({
 		viewport: { width: 390, height: 844 },
 		isMobile: true,
@@ -1127,6 +1120,8 @@ try {
 		});
 	await waitForClosure(touch, "Touch practice");
 	await touch.close();
+	// Step: system and in-app reduced motion show closure at once and keep the
+	// card still under mouse and touch drags.
 	const reduced = await browser.newPage({ reducedMotion: "reduce" });
 	await reduced.goto(`${origin}/browser-tests/feed-deck-polish.html`);
 	await waitForClosure(reduced, "System reduced motion");
@@ -1213,6 +1208,8 @@ try {
 		.getByText("1 practice choices in this preview.", { exact: true })
 		.waitFor();
 	await explicitReduced.close();
+	// Step: a session card names its harness without opaque IDs, and a failed
+	// save leaves the card visible with an alert.
 	const failed = await browser.newPage({
 		viewport: { width: 390, height: 844 },
 	});

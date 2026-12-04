@@ -8,6 +8,9 @@ import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
 
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: with Inbox and Social factory sheets installed, a person on a phone browses the read-only card review without recording anything, decides and reopens a Social card, and finds the card in Activity's Apps timeline and the Deck; then a Deck verdict is saved into the factory sheet's own row, leaves Feed's needs-you links, and a failed verdict leaves the card and its cells unchanged.
+// One phone pass: nothing in this journey depends on the theme, and the phone is where the review, Feed and Deck could overflow.
+
 // The Activity overview shows posts only. Factory cards are app activity: the
 // Apps chip behind the closed Feed options disclosure shows their timeline.
 async function openAppActivity(page: Page) {
@@ -337,228 +340,227 @@ try {
 			return route.continue();
 		});
 	}
-	for (const width of [1280, 390])
-		for (const theme of ["light", "dark"] as const) {
-			const page = await browser.newPage({
-				viewport: { width, height: 900 },
-				colorScheme: theme,
-			});
-			await page.addInitScript((mode) => {
-				localStorage.setItem("tedix-os-theme", mode);
-			}, theme);
-			await fixture(page);
-			const screenshots = process.env.SOCIAL_CARDS_SCREENSHOTS;
-			if (screenshots) await mkdir(screenshots, { recursive: true });
-			// Earlier passes decide and reopen a card, which adds revisions.
-			const revisions = await Promise.all(
-				sheets.map(
-					async (sheet) =>
-						(
-							await rpc("osWorkspaces/outputs/get", {
-								outputId: sheet.output.id,
-							})
-						).currentRevision.revision,
-				),
-			);
-			const decisionWrites: string[] = [];
-			page.on("request", (request) => {
-				if (
-					/\/(?:osWorkspaces\/outputs\/setSheetRange|learningFeedback\/(?:recordInteraction|correct)|attention\/decideDeckCard|skills\/run)/.test(
-						request.url(),
-					)
+	// Step: browse read-only, decide and reopen a card, then find it in Activity and the Deck.
+	{
+		const width = 390;
+		const theme = "light";
+		const page = await browser.newPage({
+			viewport: { width, height: 900 },
+			colorScheme: theme,
+		});
+		await page.addInitScript((mode) => {
+			localStorage.setItem("tedix-os-theme", mode);
+		}, theme);
+		await fixture(page);
+		const screenshots = process.env.SOCIAL_CARDS_SCREENSHOTS;
+		if (screenshots) await mkdir(screenshots, { recursive: true });
+		// Baseline revisions: browsing must not add any.
+		const revisions = await Promise.all(
+			sheets.map(
+				async (sheet) =>
+					(
+						await rpc("osWorkspaces/outputs/get", {
+							outputId: sheet.output.id,
+						})
+					).currentRevision.revision,
+			),
+		);
+		const decisionWrites: string[] = [];
+		page.on("request", (request) => {
+			if (
+				/\/(?:osWorkspaces\/outputs\/setSheetRange|learningFeedback\/(?:recordInteraction|correct)|attention\/decideDeckCard|skills\/run)/.test(
+					request.url(),
 				)
-					decisionWrites.push(request.url());
+			)
+				decisionWrites.push(request.url());
+		});
+		await page.goto(
+			`${origin}/workspace/${workspaceId}?workpiece=${encodeURIComponent(`gadget:${browseGadget.id}`)}&pane=workpiece`,
+		);
+		const review = page.locator("[data-card-review]");
+		const overview = review.getByRole("button", {
+			name: /See every open card:/,
+		});
+		await overview.waitFor();
+		assert.equal(
+			await overview.textContent(),
+			"2 waiting · 0 decided · 2 total",
+		);
+		await overview.click();
+		const waiting = review.locator("[data-card-review-waiting]");
+		await waiting.waitFor();
+		assert.equal(
+			await waiting.getByRole("button").count(),
+			4,
+			"Back, read-only inspector and both open cards",
+		);
+		for (const shortcut of [
+			"ArrowRight",
+			"ArrowLeft",
+			"u",
+			"n",
+			"d",
+			"s",
+			"k",
+			"1",
+			"z",
+		])
+			await review.press(shortcut);
+		assert(
+			await waiting.isVisible(),
+			"decision shortcuts leave the overview open",
+		);
+		assert(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= innerWidth,
+			),
+			"read-only overview fits the phone",
+		);
+		if (screenshots)
+			await page.screenshot({
+				path: `${screenshots}/card-review-waiting-${width}-${theme}.png`,
+				fullPage: true,
 			});
-			await page.goto(
-				`${origin}/workspace/${workspaceId}?workpiece=${encodeURIComponent(`gadget:${browseGadget.id}`)}&pane=workpiece`,
-			);
-			const review = page.locator("[data-card-review]");
-			const overview = review.getByRole("button", {
-				name: /See every open card:/,
+		await waiting
+			.getByRole("button", { name: "Inspect all cards", exact: true })
+			.click();
+		const inspector = review.getByRole("region", {
+			name: "Inspect all cards",
+			exact: true,
+		});
+		await inspector
+			.getByRole("button")
+			.filter({ hasText: /Social/ })
+			.click();
+		await inspector.getByRole("definition").first().waitFor();
+		assert(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= innerWidth,
+			),
+			"read-only details fit the viewport",
+		);
+		if (screenshots)
+			await page.screenshot({
+				path: `${screenshots}/card-review-details-${width}-${theme}.png`,
+				fullPage: true,
 			});
-			await overview.waitFor();
-			assert.equal(
-				await overview.textContent(),
-				"2 waiting · 0 decided · 2 total",
-			);
-			await overview.click();
-			const waiting = review.locator("[data-card-review-waiting]");
-			await waiting.waitFor();
-			assert.equal(
-				await waiting.getByRole("button").count(),
-				4,
-				"Back, read-only inspector and both open cards",
-			);
-			for (const shortcut of [
-				"ArrowRight",
-				"ArrowLeft",
-				"u",
-				"n",
-				"d",
-				"s",
-				"k",
-				"1",
-				"z",
-			])
-				await review.press(shortcut);
-			assert(
-				await waiting.isVisible(),
-				"decision shortcuts leave the overview open",
-			);
-			assert(
-				await page.evaluate(
-					() => document.documentElement.scrollWidth <= innerWidth,
-				),
-				"read-only overview fits phone and desktop",
-			);
-			if (screenshots)
-				await page.screenshot({
-					path: `${screenshots}/card-review-waiting-${width}-${theme}.png`,
-					fullPage: true,
-				});
-			await waiting
-				.getByRole("button", { name: "Inspect all cards", exact: true })
-				.click();
-			const inspector = review.getByRole("region", {
-				name: "Inspect all cards",
-				exact: true,
+		for (const shortcut of [
+			"ArrowRight",
+			"ArrowLeft",
+			"u",
+			"n",
+			"d",
+			"s",
+			"k",
+			"1",
+			"z",
+		])
+			await review.press(shortcut);
+		assert.equal(
+			await inspector.getByRole("button").count(),
+			1,
+			"details expose only local Back navigation",
+		);
+		await inspector
+			.getByRole("button", { name: "Back to all cards", exact: true })
+			.click();
+		await inspector
+			.getByRole("button", { name: "Back to waiting", exact: true })
+			.click();
+		await waiting
+			.getByRole("button")
+			.filter({ hasText: /Social/ })
+			.click();
+		await review.locator("[data-card-review-card]").waitFor();
+		assert.equal(
+			decisionWrites.length,
+			0,
+			"surveying and opening a card records no decision, skip, action or sheet write",
+		);
+		for (const [index, sheet] of sheets.entries()) {
+			const unchanged = await rpc("osWorkspaces/outputs/get", {
+				outputId: sheet.output.id,
 			});
-			await inspector
-				.getByRole("button")
-				.filter({ hasText: /Social/ })
-				.click();
-			await inspector.getByRole("definition").first().waitFor();
-			assert(
-				await page.evaluate(
-					() => document.documentElement.scrollWidth <= innerWidth,
-				),
-				"read-only details fit the viewport",
-			);
-			if (screenshots)
-				await page.screenshot({
-					path: `${screenshots}/card-review-details-${width}-${theme}.png`,
-					fullPage: true,
-				});
-			for (const shortcut of [
-				"ArrowRight",
-				"ArrowLeft",
-				"u",
-				"n",
-				"d",
-				"s",
-				"k",
-				"1",
-				"z",
-			])
-				await review.press(shortcut);
 			assert.equal(
-				await inspector.getByRole("button").count(),
-				1,
-				"details expose only local Back navigation",
+				unchanged.currentRevision.revision,
+				revisions[index],
+				"browsing preserves source revision",
 			);
-			await inspector
-				.getByRole("button", { name: "Back to all cards", exact: true })
-				.click();
-			await inspector
-				.getByRole("button", { name: "Back to waiting", exact: true })
-				.click();
-			await waiting
-				.getByRole("button")
-				.filter({ hasText: /Social/ })
-				.click();
-			await review.locator("[data-card-review-card]").waitFor();
-			assert.equal(
-				decisionWrites.length,
-				0,
-				"surveying and opening a card records no decision, skip, action or sheet write",
-			);
-			for (const [index, sheet] of sheets.entries()) {
-				const unchanged = await rpc("osWorkspaces/outputs/get", {
-					outputId: sheet.output.id,
-				});
-				assert.equal(
-					unchanged.currentRevision.revision,
-					revisions[index],
-					"browsing preserves source revision",
-				);
-			}
-			// Filter to Social, decide its only card, then reopen it from the
-			// caught-up history so the later steps still find it open.
-			await review.getByRole("button", { name: "Social", exact: true }).click();
-			await review.getByRole("button", { name: "Useful", exact: true }).click();
-			const decided = review.locator("[data-card-review-decided]");
-			await decided.waitFor();
-			assert.match(
-				(await review.locator("[data-card-review-filtered]").textContent()) ??
-					"",
-				/Showing only Social cards\. 1 more open card is filtered out\./,
-			);
-			assert(
-				await page.evaluate(
-					() => document.documentElement.scrollWidth <= innerWidth,
-				),
-				"caught-up history fits phone and desktop",
-			);
-			if (screenshots)
-				await page.screenshot({
-					path: `${screenshots}/card-review-caught-up-${width}-${theme}.png`,
-					fullPage: true,
-				});
-			const reopened = page.waitForResponse((response) =>
-				response.url().includes("/osWorkspaces/outputs/setSheetRange"),
-			);
-			await decided.getByRole("button", { name: /^Reopen:/ }).click();
-			await reopened;
-			await review.locator("[data-card-review-card]").waitFor();
-			await openAppActivity(page);
-			await page
-				.getByRole("link", {
-					name: /Review the fictional social opportunity/,
-				})
-				.waitFor();
-			const factoryRow = page.getByRole("article").filter({
-				has: page.getByRole("link", {
-					name: /Review the fictional social opportunity/,
-				}),
-			});
-			assert(
-				await factoryRow
-					.locator(".ft-byline")
-					.getByText("Opportunities", { exact: true })
-					.isVisible(),
-				"factory Activity names its project on the meta line",
-			);
-			assert(
-				await page.evaluate(
-					() => document.documentElement.scrollWidth <= innerWidth,
-				),
-				"Feed fits phone and desktop",
-			);
-			if (screenshots) {
-				await mkdir(screenshots, { recursive: true });
-				await page.screenshot({
-					path: `${screenshots}/social-cards-feed-${width}-${theme}.png`,
-					fullPage: true,
-				});
-			}
-			// Open the ordinary batch, without a factory deep link.
-			await openDeckCard(
-				page,
-				/Review the fictional (inbox|social) opportunity/,
-			);
-			assert(
-				await page.evaluate(
-					() => document.documentElement.scrollWidth <= innerWidth,
-				),
-				"Deck fits phone and desktop",
-			);
-			if (screenshots)
-				await page.screenshot({
-					path: `${screenshots}/social-cards-deck-${width}-${theme}.png`,
-					fullPage: true,
-				});
-			await page.close();
 		}
+		// Filter to Social, decide its only card, then reopen it from the
+		// caught-up history so the later steps still find it open.
+		await review.getByRole("button", { name: "Social", exact: true }).click();
+		await review.getByRole("button", { name: "Useful", exact: true }).click();
+		const decided = review.locator("[data-card-review-decided]");
+		await decided.waitFor();
+		assert.match(
+			(await review.locator("[data-card-review-filtered]").textContent()) ?? "",
+			/Showing only Social cards\. 1 more open card is filtered out\./,
+		);
+		assert(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= innerWidth,
+			),
+			"caught-up history fits the phone",
+		);
+		if (screenshots)
+			await page.screenshot({
+				path: `${screenshots}/card-review-caught-up-${width}-${theme}.png`,
+				fullPage: true,
+			});
+		const reopened = page.waitForResponse((response) =>
+			response.url().includes("/osWorkspaces/outputs/setSheetRange"),
+		);
+		await decided.getByRole("button", { name: /^Reopen:/ }).click();
+		await reopened;
+		await review.locator("[data-card-review-card]").waitFor();
+		await openAppActivity(page);
+		await page
+			.getByRole("link", {
+				name: /Review the fictional social opportunity/,
+			})
+			.waitFor();
+		const factoryRow = page.getByRole("article").filter({
+			has: page.getByRole("link", {
+				name: /Review the fictional social opportunity/,
+			}),
+		});
+		assert(
+			await factoryRow
+				.locator(".ft-byline")
+				.getByText("Opportunities", { exact: true })
+				.isVisible(),
+			"factory Activity names its project on the meta line",
+		);
+		assert(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= innerWidth,
+			),
+			"Feed fits the phone",
+		);
+		if (screenshots) {
+			await mkdir(screenshots, { recursive: true });
+			await page.screenshot({
+				path: `${screenshots}/social-cards-feed-${width}-${theme}.png`,
+				fullPage: true,
+			});
+		}
+		// Open the ordinary batch, without a factory deep link.
+		await openDeckCard(page, /Review the fictional (inbox|social) opportunity/);
+		assert(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= innerWidth,
+			),
+			"Deck fits the phone",
+		);
+		if (screenshots)
+			await page.screenshot({
+				path: `${screenshots}/social-cards-deck-${width}-${theme}.png`,
+				fullPage: true,
+			});
+		await page.close();
+	}
+	// Step: a Deck verdict persists in the sheet; a failed one changes nothing.
 	const page = await browser.newPage();
 	await fixture(page);
 	await openAppActivity(page);
@@ -641,7 +643,7 @@ try {
 
 	await page.close();
 	console.log(
-		"Social/Inbox Feed, ordinary Deck batch, deep link, verdict readback and 390px light/dark checks passed.",
+		"Social/Inbox card review, Feed, ordinary Deck batch, deep link and verdict readback passed.",
 	);
 } finally {
 	try {

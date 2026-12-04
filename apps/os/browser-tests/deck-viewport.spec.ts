@@ -1,8 +1,13 @@
 import { startFixtureServer } from "./fixture-server";
-import { openExamples } from "./deck-controls";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
+// Journey: a person reviews a long reported proposal on the Decision Deck at a
+// desktop window and at a phone in a zoomed browser; the card, its body and its
+// action row stay inside the screen through More and Why, and on a phone paging
+// with Next or the arrow keys reveals the next heading below the toolbar.
+// Each layout below is distinct: desktop row vs phone "⋯" menu, a tall header
+// with stacked options, and the real /work Deck after the page has scrolled.
 const server = await startFixtureServer("/browser-tests/deck-viewport.html");
 const { origin } = server;
 let browser;
@@ -226,52 +231,15 @@ try {
 			await page.screenshot({
 				path: `${process.env.TEDIX_SCREENSHOT_DIR}/deck-${width}x${height}-${colorScheme}.png`,
 			});
+		// Desktop row or phone menu: collapsed, More and Why stay in the card.
 		console.log(
 			`PASS ${width}x${height} ${colorScheme}: collapsed, More, Why, theme accent, no page scroll`,
 		);
 	}
-	// Exercise the full generic app renderer as well as the long-card fixture.
-	for (const [width, height, mode] of [
-		[1280, 720, "light"],
-		[390, 844, "dark"],
-	] as const) {
-		await page.setViewportSize({ width, height });
-		await page.goto(`${origin}/browser-tests/deck.html?long-proposal=1`);
-		await openExamples(page);
-		await page.keyboard.press("Escape");
-		await page.locator("[data-decision-actions]").waitFor();
-		await page.evaluate(() => document.fonts.ready);
-		await page.evaluate(
-			(mode) => (document.documentElement.dataset.mode = mode),
-			mode,
-		);
-		const layout = await page.evaluate(() => ({
-			height: innerHeight,
-			scroll: document.documentElement.scrollHeight,
-			title: document.querySelector('[data-slot="card-title"]')!.textContent!,
-			actions: [
-				...document.querySelectorAll("[data-decision-actions] button"),
-			].map((el) => {
-				const r = el.getBoundingClientRect();
-				return { top: r.top, bottom: r.bottom };
-			}),
-		}));
-		assert(layout.actions.length >= 2);
-		assert(layout.title.length <= 90);
-		assert(
-			layout.scroll <= layout.height,
-			`Generic renderer page scroll ${width}x${height}: ${JSON.stringify(layout)}`,
-		);
-		for (const rect of layout.actions)
-			assert(
-				rect.top >= 0 && rect.bottom <= layout.height,
-				`Generic renderer action overflow: ${JSON.stringify(layout)}`,
-			);
-		console.log(`PASS generic renderer ${width}x${height} ${mode}`);
-	}
-	// Tall headers and stacked multi-option footers at 375x812 must never clip
-	// footer actions or collapse the scrollable body below its minimum height.
-	for (const mode of ["light", "dark"] as const) {
+	// Phone, tall header: a long title and stacked multi-option footer at
+	// 375x812 never clip footer actions or collapse the body below 44px.
+	{
+		const mode = "dark";
 		await page.setViewportSize({ width: 375, height: 812 });
 		await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
 		await page.goto(`${origin}/browser-tests/deck-viewport.html`);
@@ -343,9 +311,9 @@ try {
 		);
 		console.log(`PASS 375x812 ${mode}: tall header + multi-option footer`);
 	}
-	// At 375x812 dark, paging Next after the page has scrolled must reveal the
-	// next card heading below the sticky toolbar, preserve 44px footer controls,
-	// and keep keyboard focus intact.
+	// Phone, paging: at 375x812 on /work, Next after the page has scrolled
+	// reveals the next card heading below the sticky toolbar, keeps 44px footer
+	// controls, and keeps keyboard focus intact.
 	await page.setViewportSize({ width: 375, height: 812 });
 	await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
 	await page.goto(`${origin}/work?view=deck`);

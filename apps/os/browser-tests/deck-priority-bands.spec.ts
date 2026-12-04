@@ -5,6 +5,7 @@ import { DeckCardSchema } from "@tedix/api-contract/schemas/attention";
 import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: a person on a narrow phone opens Priority on the Deck from the keyboard, sees Today / This week / Whenever bands and a 14-day deadline strip with the overdue ask first, picks a band, closes it with Escape, and hands the blocking ask to the CTO tedi from the card's "⋯" menu so it leaves their queue.
 const { origin, stop } = await startFixtureServer("/", { stdout: "ignore" });
 const installed = (["feed", "deck"] as const).map((role, index) => ({
 	gadget: {

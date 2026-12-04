@@ -3,6 +3,11 @@ import { openExamples, settleAnimations } from "./deck-controls";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
+// Journey: a person opens the Decision Deck app, whose first card has a long
+// proposal, on a phone, a tablet and a desktop beside the sidebar, then opens
+// the decision context; the text never squeezes into fragments, nothing scrolls
+// sideways or down the page, and the actions stay above the fold.
+// The three widths are the Deck's phone, tablet and sidebar layouts.
 const server = await startFixtureServer("/browser-tests/deck.html");
 const { origin } = server;
 let browser;
@@ -11,7 +16,6 @@ try {
 	browser = launched;
 	const shots = process.env.TEDIX_SCREENSHOT_DIR;
 	const page = await launched.newPage();
-	// Exercise the phone, tablet, and a desktop shell with and without the sidebar.
 	for (const [width, height, colorScheme, sidebar] of [
 		[390, 844, "dark", false],
 		[768, 1024, "light", false],
@@ -19,7 +23,7 @@ try {
 	] as const) {
 		await page.setViewportSize({ width, height });
 		await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-		await page.goto(`${origin}/browser-tests/deck.html`);
+		await page.goto(`${origin}/browser-tests/deck.html?long-proposal=1`);
 		await openExamples(page);
 		await page.keyboard.press("Escape");
 		await page.locator("[data-decision-actions]").waitFor();
@@ -76,6 +80,8 @@ try {
 					fragments,
 					overflowing,
 					docOverflow: document.documentElement.scrollWidth - innerWidth,
+					pageScroll: document.documentElement.scrollHeight - innerHeight,
+					title: card.querySelector('[data-slot="card-title"]')!.textContent!,
 					cardWidth: card.getBoundingClientRect().width,
 					cardBottom: card.getBoundingClientRect().bottom,
 					actions: [
@@ -88,6 +94,11 @@ try {
 			assert.deepEqual(result.fragments, [], `${label}: fragmented text`);
 			assert.deepEqual(result.overflowing, [], `${label}: overflow`);
 			assert(result.docOverflow <= 0, `${label}: horizontal page scroll`);
+			assert(result.pageScroll <= 0, `${label}: vertical page scroll`);
+			assert(
+				result.title.length <= 90,
+				`${label}: long proposal title not shortened: ${result.title}`,
+			);
 			assert(
 				result.cardWidth >= Math.min(320, width - 32),
 				`${label}: card squeezed to ${result.cardWidth}`,

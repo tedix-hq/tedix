@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright";
 import { createDeckSourceFixture, chooseSource } from "./deck-source-fixture";
 
+// Journey: a person on a phone filters the Deck and then the Feed by factory source; the choice is kept in the URL, survives a reload, and Back and Forward restore the previous source.
 const { origin, fixture, workspaceName, title, close } =
 	await createDeckSourceFixture();
 const shots = process.env.TEDIX_SCREENSHOT_DIR;

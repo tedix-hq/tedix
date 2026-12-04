@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: someone presents a read-only deck and jumps between slides: the
+// Jump to slide list picks a slide, Space advances, Tab past the last option
+// closes the list and keeps focus in the presenter, Escape first closes only
+// the list and returns focus to its button, then a second Escape exits.
 const fixture = "/browser-tests/deck-read-presenter.html";
 const server = await startFixtureServer(fixture);
 

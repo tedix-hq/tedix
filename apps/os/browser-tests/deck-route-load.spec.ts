@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/*
- * The supported Work > Decisions link, /work?view=deck, must render the
- * decisions body for an admin, not "Tedix couldn't load this view". The Deck
- * shows that notice when any of these reads fails, so each must succeed.
- */
+// Journey: an admin on a phone opens the supported Work > Decisions link (/work?view=deck) and sees a decision card, not "Tedix couldn't load this view"; every read the Deck depends on succeeds against the real fixture API.
 const DECK_READS = new Set([
 	"/api/rpc/workInteractions/listInbox",
 	"/api/rpc/workApprovals/listInbox",
