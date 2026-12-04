@@ -144,6 +144,20 @@ function seedTedi(db: DatabaseSync) {
 		"INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org','Tedi','tedi')",
 	);
 }
+function seedCodexSession(db: DatabaseSync) {
+	db.exec(`
+		INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+		VALUES('runner','org','runner','Runner','api_key','fixture-key','system','fixture');
+		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+		VALUES('session','org','runner','codex:fixture','codex','1','fixture','fixture','1','verified','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z');
+	`);
+	return {
+		executorType: "external_agent" as const,
+		executorId: "runner",
+		executorSessionId: "session",
+		externalSessionKey: "codex:fixture",
+	};
+}
 function admitWithCapacity(
 	db: DatabaseSync,
 	{
@@ -374,6 +388,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 				`UPDATE organizations SET metadata='{"defaultApprovalMode":"ask_every_time"}' WHERE id='org'`,
 			);
 			seedTedi(sqlite);
+			const executor = seedCodexSession(sqlite);
 			const db = createDbQueryClient(createD1Facade(sqlite));
 			const owner = { type: "user" as const, id: "user" };
 			const agent = { type: "tedi" as const, id: "tedi" };
@@ -436,8 +451,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 					workItemId: source,
 					expectedWorkItemVersion: item.version,
 					expectedAdmissionSpecRevision: item.admissionSpecRevision,
-					executorType: "tedi",
-					executorId: "tedi",
+					...executor,
 					leaseTtlMs: 60_000,
 					now,
 				});
@@ -450,8 +464,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 			const queued = await listReadyWork(db, {
 				orgId: "org",
 				now,
-				executorType: "tedi",
-				executorId: "tedi",
+				...executor,
 			});
 			expect(queued.data.map((row) => row.workItem.id).sort()).toEqual([
 				"accepted",
@@ -512,8 +525,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 					workItemId: id,
 					expectedWorkItemVersion: item.version,
 					expectedAdmissionSpecRevision: item.admissionSpecRevision,
-					executorType: "tedi",
-					executorId: "tedi",
+					...executor,
 					leaseTtlMs: 60_000,
 					now,
 				});
@@ -3438,7 +3450,7 @@ it("urgent priority preserves a dispatch hold and cannot satisfy admission appro
 	const sqlite = migrated();
 	try {
 		seedCore(sqlite);
-		seedTedi(sqlite);
+		const executor = seedCodexSession(sqlite);
 		sqlite.exec(
 			`UPDATE work_items SET disposition='accepted', executor_type='external_agent', executor_id='codex', dispatch_state='held', metadata='{"laneDispatch":{"reason":"review_required"}}', required_authorities='["human:consent"]', admission_spec_revision='priority-test', version=2 WHERE id='work'`,
 		);
@@ -3467,8 +3479,7 @@ it("urgent priority preserves a dispatch hold and cannot satisfy admission appro
 			(
 				await listReadyWork(db, {
 					orgId: "org",
-					executorType: "tedi",
-					executorId: "tedi",
+					...executor,
 					now,
 				})
 			).data,
@@ -3479,8 +3490,7 @@ it("urgent priority preserves a dispatch hold and cannot satisfy admission appro
 			workItemId: item.id,
 			expectedWorkItemVersion: item.version,
 			expectedAdmissionSpecRevision: item.admissionSpecRevision,
-			executorType: "tedi",
-			executorId: "tedi",
+			...executor,
 			leaseTtlMs: 60_000,
 			now,
 		});

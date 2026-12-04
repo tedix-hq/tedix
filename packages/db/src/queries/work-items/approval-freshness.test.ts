@@ -18,6 +18,16 @@ import { decideWorkApproval } from "./approvals";
 const ORG = "org-fictional";
 const ITEM = "work-fictional";
 const LATER = "2099-01-01T00:00:00.000Z";
+const EXECUTOR = { type: "external_agent", id: "fictional-executor" } as const;
+
+function executorSession(harness: "codex" | "claude-code" = "codex") {
+	return {
+		executorType: EXECUTOR.type,
+		executorId: EXECUTOR.id,
+		executorSessionId: `${harness}-session`,
+		externalSessionKey: `${harness}:fixture`,
+	};
+}
 
 function fixture({ approve = true, expiresAt = LATER } = {}) {
 	const sqlite = createMigratedSqlite();
@@ -74,9 +84,22 @@ function fixture({ approve = true, expiresAt = LATER } = {}) {
 
 	sqlite
 		.prepare(
-			"INSERT INTO tedis(id,organization_id,name,slug) VALUES('fictional-executor',?,'Executor','executor')",
+			"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES(?,?,'executor','Executor','api_key','fixture-key','system','fixture')",
 		)
-		.run(ORG);
+		.run(EXECUTOR.id, ORG);
+	const insertSession = sqlite.prepare(
+		"INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES(?,?,?,?,?,'1','fixture','fixture','1','verified','2026-11-16T00:00:00.000Z','2026-11-16T00:00:00.000Z')",
+	);
+	for (const harness of ["codex", "claude-code"] as const) {
+		const session = executorSession(harness);
+		insertSession.run(
+			session.executorSessionId,
+			ORG,
+			session.executorId,
+			session.externalSessionKey,
+			harness,
+		);
+	}
 	const facade = createD1Facade(sqlite);
 	const race: { beforeBatch?: () => void } = {};
 	const db = createDbQueryClient(
@@ -119,7 +142,7 @@ function fixture({ approve = true, expiresAt = LATER } = {}) {
 				"SELECT work_item_version AS v FROM work_approval_proposals WHERE id='proposal'",
 			)
 			.get()?.v;
-	const admit = async () => {
+	const admit = async (session = executorSession()) => {
 		const item = (await getWorkItemById(db, ITEM, ORG))!;
 		return evaluateAndRecordWorkAdmission(db, {
 			id: crypto.randomUUID(),
@@ -127,8 +150,7 @@ function fixture({ approve = true, expiresAt = LATER } = {}) {
 			workItemId: ITEM,
 			expectedWorkItemVersion: item.version,
 			expectedAdmissionSpecRevision: item.admissionSpecRevision,
-			executorType: "tedi",
-			executorId: "fictional-executor",
+			...session,
 			leaseTtlMs: 60000,
 			now: "2026-11-16T12:00:00.000Z",
 		});
@@ -177,10 +199,10 @@ describe("approval freshness through lane planning", () => {
 			observedAt: "2026-11-16T12:00:00.000Z",
 		});
 		expect(projection.data[0]?.readiness.state).toBe("ready");
+		const session = executorSession();
 		const scheduled = await listReadyWork(db, {
 			orgId: ORG,
-			executorType: "tedi",
-			executorId: "fictional-executor",
+			...session,
 			now: "2026-11-16T12:00:00.000Z",
 		});
 		expect(scheduled.data.map((row) => row.workItem.id)).toContain(ITEM);
@@ -190,7 +212,9 @@ describe("approval freshness through lane planning", () => {
 			orgId: ORG,
 			workItemId: ITEM,
 			admissionId: admission.id,
-			executor: { type: "tedi", id: "fictional-executor" },
+			executor: EXECUTOR,
+			sessionId: session.executorSessionId,
+			externalSessionKey: session.externalSessionKey,
 			expiresAt: admission.expiresAt,
 			startedAt: "2026-11-16T12:00:00.000Z",
 		});
@@ -230,17 +254,28 @@ describe("approval freshness through lane planning", () => {
 				.run(ORG);
 			sqlite
 				.prepare(
-					"INSERT INTO capability_links(id,organization_id,entity_kind,entity_id,capability_id,created_at) VALUES('link',?,'tedi','fictional-executor','deploy','2026-11-16T00:00:00.000Z')",
+					"INSERT INTO capability_links(id,organization_id,entity_kind,entity_id,capability_id,created_at) VALUES('link',?,'external_agent',?,'deploy','2026-11-16T00:00:00.000Z')",
 				)
-				.run(ORG);
+				.run(ORG, EXECUTOR.id);
 		}
-		const admission = await admit();
+		const session = executorSession(
+			"executorReference" in change ? "claude-code" : "codex",
+		);
+		const admission = await admit(session);
 		expect(admission.decision).toBe("rejected");
 		expect(admission.rejectionCode).toBe("approval_blocked");
 		expect(() =>
-			sqlite.exec(
-				`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'raw-stale',org_id,id,version,admission_spec_revision,'tedi','fictional-executor','admitted','2026-11-16T12:00:00.000Z','2026-11-16T12:01:00.000Z','2026-11-16T12:00:00.000Z' FROM work_items WHERE id='work-fictional'`,
-			),
+			sqlite
+				.prepare(
+					"INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) SELECT 'raw-stale',org_id,id,version,admission_spec_revision,?,?,?,?,'admitted','2026-11-16T12:00:00.000Z','2026-11-16T12:01:00.000Z','2026-11-16T12:00:00.000Z' FROM work_items WHERE id=?",
+				)
+				.run(
+					session.executorType,
+					session.executorId,
+					session.executorSessionId,
+					session.externalSessionKey,
+					ITEM,
+				),
 		).toThrow("admission approval missing");
 		sqlite.close();
 	});
