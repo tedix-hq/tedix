@@ -55,6 +55,25 @@ vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
 vi.mock("../../../services/learning-interaction-recorder", () => ({
 	recordObservedLearningInteraction: vi.fn(),
 }));
+vi.mock("@tedix/db/queries/runner-policy", async (importOriginal) => {
+	const { defaultRunnerChecks } =
+		await import("@tedix/api-contract/schemas/runner-policy");
+	return {
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/runner-policy")
+		>()),
+		getRunnerChecks: async () => ({
+			...defaultRunnerChecks,
+			ownerOnly: [
+				"credentials",
+				"billing",
+				"payments",
+				"customer-email",
+				"oauth-consent",
+			],
+		}),
+	};
+});
 
 import { completeProcedure } from "./factory-lifecycle";
 import {
@@ -80,6 +99,7 @@ function item(overrides: Partial<WorkItem> = {}): WorkItem {
 		title: "Fence the provider registration cache",
 		description: "Keep stale loads from refilling scopes.",
 		acceptanceContract: { version: 1, doneLooksLike: DONE },
+		requiredAuthorities: [],
 		...overrides,
 	} as WorkItem;
 }
@@ -433,12 +453,12 @@ describe("canCompleteOwnSucceededAttempt", () => {
 	);
 
 	it.each([
-		"Rotate the provider API key",
-		"Pay the supplier invoice",
-		"Send a customer email",
+		["Rotate the provider API key", "credentials"],
+		["Pay the supplier invoice", "payments"],
+		["Send a customer email", "customer-email"],
 	])(
 		"keeps accepted reserved actions owner-only: %s",
-		async (doneLooksLike) => {
+		async (doneLooksLike, authority) => {
 			attempts.list.mockResolvedValue({
 				data: [attempt({ metadata: {} })],
 				nextCursor: null,
@@ -450,17 +470,19 @@ describe("canCompleteOwnSucceededAttempt", () => {
 						title: "Verify provider recovery",
 						description: "Read-only checks only.",
 						acceptanceContract: { version: 1, doneLooksLike },
+						requiredAuthorities: [authority],
 					}),
 				),
 			).resolves.toBe(false);
 		},
 	);
 
-	it("retains reserved title and description checks when the outcome is harmless or empty", async () => {
+	it("keeps declared authorities owner-only when the outcome is harmless or empty", async () => {
 		await expect(
 			allowed(
 				item({
 					title: "Rotate the provider API key",
+					requiredAuthorities: ["credentials"],
 					acceptanceContract: {
 						version: 1,
 						doneLooksLike: "Record the result.",
@@ -472,13 +494,14 @@ describe("canCompleteOwnSucceededAttempt", () => {
 			allowed(
 				item({
 					description: "Pay the supplier invoice.",
+					requiredAuthorities: ["payments"],
 					acceptanceContract: { version: 1, doneLooksLike: "  " },
 				}),
 			),
 		).resolves.toBe(false);
 	});
 
-	it("does not turn a research prohibition into a reserved action", async () => {
+	it("allows research that does not require an owner-only authority", async () => {
 		attempts.list.mockResolvedValue({
 			data: [attempt()],
 			nextCursor: null,
@@ -488,6 +511,7 @@ describe("canCompleteOwnSucceededAttempt", () => {
 				item({
 					workKind: "research",
 					title: "Verify recovery pickup",
+					requiredAuthorities: ["work-read"],
 					description:
 						"Read the assigned Work and post a timestamped comment. No code edits, deployment, sign-in or consent.",
 				}),
@@ -496,18 +520,29 @@ describe("canCompleteOwnSucceededAttempt", () => {
 	});
 
 	it.each([
-		"Do not wait — rotate the provider API key",
-		"No need to ask, send a customer email",
-		"No credential changes. Pay the supplier invoice.",
-		"Rotate the provider API key and paste the new credentials",
-		"Complete OAuth for the production account",
-		"Approve the OAuth consent screen",
-		"Simplify the Tedix OAuth consent screen with Kumo, then complete OAuth for the production account",
-		"Pay the supplier invoice by bank transfer",
-		"Send the weekly summary email to every customer",
-	])("keeps owner completion for reserved work: %s", async (title) => {
-		await expect(allowed(item({ title }))).resolves.toBe(false);
-	});
+		["Do not wait — rotate the provider API key", "credentials"],
+		["No need to ask, send a customer email", "customer-email"],
+		["No credential changes. Pay the supplier invoice.", "payments"],
+		[
+			"Rotate the provider API key and paste the new credentials",
+			"credentials",
+		],
+		["Complete OAuth for the production account", "oauth-consent"],
+		["Approve the OAuth consent screen", "oauth-consent"],
+		[
+			"Simplify the Tedix OAuth consent screen with Kumo, then complete OAuth for the production account",
+			"oauth-consent",
+		],
+		["Pay the supplier invoice by bank transfer", "payments"],
+		["Send the weekly summary email to every customer", "customer-email"],
+	])(
+		"keeps owner completion for reserved work: %s",
+		async (title, authority) => {
+			await expect(
+				allowed(item({ title, requiredAuthorities: [authority] })),
+			).resolves.toBe(false);
+		},
+	);
 });
 
 describe("leadAgentCompletion", () => {
@@ -689,11 +724,11 @@ describe("leadAgentCompletion", () => {
 	);
 
 	it.each([
-		"Rotate the provider API key",
-		"Change billing settings",
-		"Send a payment",
-		"Send an email to the customer",
-	])("keeps %s owner-only without a commit", async (title) => {
+		["Rotate the provider API key", "credentials"],
+		["Change billing settings", "billing"],
+		["Send a payment", "payments"],
+		["Send an email to the customer", "customer-email"],
+	])("keeps %s owner-only without a commit", async (title, authority) => {
 		attempts.list.mockResolvedValue({
 			data: [settledAttempt({ metadata: {} })],
 			nextCursor: null,
@@ -702,6 +737,7 @@ describe("leadAgentCompletion", () => {
 			lead(
 				owned({
 					title,
+					requiredAuthorities: [authority],
 					acceptanceContract: { version: 1, doneLooksLike: DONE },
 				}),
 			),
