@@ -8,8 +8,8 @@ import type {
 	Model,
 	SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { streamSimple } from "@earendil-works/pi-ai/api/azure-openai-responses";
-import { streamSimple as streamCompletions } from "@earendil-works/pi-ai/api/openai-completions";
+import { azureOpenAIResponsesApi } from "@earendil-works/pi-ai/api/azure-openai-responses.lazy";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import {
 	resolveAiGatewayTransport,
 	type AiGatewayTransportEnv,
@@ -129,6 +129,11 @@ export function turnPricingIdentity(
 		]),
 	};
 }
+
+// The lazy providers return the stream synchronously and load the OpenAI SDK
+// on the first model call, keeping it out of Worker startup (Cloudflare 10021).
+const azureResponses = azureOpenAIResponsesApi();
+const completions = openAICompletionsApi();
 
 const AZURE_PREFIX = "azure-openai/";
 
@@ -407,7 +412,11 @@ export function createAzureGatewayModel(
 				azureDeploymentName: deployment,
 				azureApiVersion: configured(env.AZURE_OPENAI_API_VERSION) ?? "v1",
 			} as SimpleStreamOptions;
-			return streamSimple(model, requestContext(context), streamOptions);
+			return azureResponses.streamSimple(
+				model,
+				requestContext(context),
+				streamOptions,
+			);
 		},
 	};
 }
@@ -552,7 +561,7 @@ function createWorkersAiModel(
 			responseMetadata = { usageReported: false };
 			refusal = null;
 			const maxTokens = options?.maxTokens ?? model.maxTokens;
-			return streamCompletions(model, requestContext(context), {
+			return completions.streamSimple(model, requestContext(context), {
 				apiKey: "cloudflare-ai-gateway-byok",
 				maxRetries: local ? 0 : undefined,
 				signal: options?.signal,
