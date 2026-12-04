@@ -255,6 +255,7 @@ import {
 	serveLeaseWatches,
 } from "./lane-leases";
 import { machineToolsIdentity, serveMachineTools } from "./lane-machine-tools";
+import { RunnerThroughput, startRunnerThroughput } from "./runner-throughput";
 import {
 	adoptMachineWorkspace,
 	releaseMachineWorkspace,
@@ -4810,7 +4811,31 @@ export class LaneDispatcher {
 			rulesRevision: summary.revision,
 		};
 	}
-	private log(event: string, itemId?: string, reason?: string) {
+	private throughput?: RunnerThroughput;
+
+	reportThroughput(signal: AbortSignal) {
+		this.throughput = new RunnerThroughput();
+		startRunnerThroughput(
+			this.throughput,
+			machineToolsIdentity(this.ownerEnv).machineName,
+			this.options.scope,
+			this.deps.darkWake,
+			signal,
+			() =>
+				this.log(
+					"throughput-report-failed",
+					undefined,
+					"Runner throughput reporting unavailable",
+				),
+		);
+	}
+
+	private log(
+		event: string,
+		itemId?: string,
+		reason?: string,
+		admission?: Parameters<RunnerThroughput["record"]>[3],
+	) {
 		const now = Date.now();
 		const at = new Date(now).toISOString();
 		if (
@@ -4844,6 +4869,8 @@ export class LaneDispatcher {
 						this.loggedStates.delete(state);
 			this.loggedStates.set(key, { reason, at: now });
 		}
+		if (event !== "admitted" || admission)
+			this.throughput?.record(now, event, reason, admission);
 		const line = JSON.stringify({
 			at,
 			event,
@@ -10657,6 +10684,14 @@ ${message.body}`,
 				"admitted",
 				item.id,
 				`Attempt ${receipt.attemptId}, ${receipt.session}, ${rules.label}`,
+				adopted
+					? undefined
+					: {
+							title: item.title,
+							reviewStep: item.metadata?.reviewStep,
+							tier: receipt.routing.tier ?? receipt.routing.difficulty,
+							provider: thread.modelProvider,
+						},
 			);
 			if (pickNote)
 				await this.call(
@@ -14305,6 +14340,7 @@ export async function runLaneServe(
 		const lane = new LaneDispatcher(options, directory);
 		dispatcher = lane;
 		if (!options.once) {
+			lane.reportThroughput(stopWaiting.signal);
 			const requests = dispatchRequestsDirectory(directory);
 			mkdirSync(requests, { recursive: true, mode: 0o700 });
 			// Requests are read all the time, not between passes: a pass over a

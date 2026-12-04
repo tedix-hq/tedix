@@ -37,8 +37,8 @@
 		{
 			"id": "dispatcher_health",
 			"label": "Dispatcher health reports",
-			"pattern": "^report_dispatcher_health$",
-			"endpointPattern": "^dispatcherHealth/report$",
+			"pattern": "^report_(?:dispatcher_health|runner_throughput)$",
+			"endpointPattern": "^dispatcherHealth/(?:report|reportRunnerThroughput)$",
 			"callablePattern": "^$"
 		}
 	]

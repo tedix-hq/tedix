@@ -7589,6 +7589,36 @@
 			"includeTediIdParam": false
 		},
 		{
+			"name": "list_runner_throughput",
+			"remoteName": "list_runner_throughput",
+			"description": "List a machine's recent hourly lane throughput and observed awake time for this organization.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"machineName": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 100,
+						"pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+						"description": "Machine name as shown in dispatcher health"
+					},
+					"hours": {
+						"default": 12,
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 48
+					}
+				},
+				"required": ["machineName"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "dispatcherHealth/listRunnerThroughput",
+			"includeTediIdParam": false
+		},
+		{
 			"name": "get_runner_policy",
 			"remoteName": "get_runner_policy",
 			"description": "Read the organization's current runner policy.",

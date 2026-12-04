@@ -343,6 +343,7 @@
 		"./schemas/descope-webhook": "./src/schemas/descope-webhook.ts",
 		"./schemas/derived-events": "./src/schemas/derived-events.ts",
 		"./schemas/dispatcher-health": "./src/schemas/dispatcher-health.ts",
+		"./schemas/runner-throughput": "./src/schemas/runner-throughput.ts",
 		"./schemas/machines": "./src/schemas/machines.ts",
 		"./schemas/earned-delegation": "./src/schemas/earned-delegation.ts",
 		"./schemas/evaluation-context": "./src/schemas/evaluation-context.ts",

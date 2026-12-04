@@ -2304,6 +2304,10 @@
 		{
 			"name": "20261204204700_personal-agent-refresh-grants/migration.sql",
 			"sha256": "59b05dcf858106992982aa32b6899df9b1c35e134851e4239a0314d2ec608d1d"
+		},
+		{
+			"name": "20261204214415_runner-throughput/migration.sql",
+			"sha256": "2e698abd67b9177e212a71b175bd97cf6c0424003931da77b21aa8ba2004a9af"
 		}
 	]
 }

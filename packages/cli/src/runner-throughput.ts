@@ -1,0 +1,236 @@
+import {
+	EMPTY_RUNNER_AWAKE_MASK,
+	RUNNER_AWAKE_MASK_LENGTH,
+	RUNNER_AWAKE_SLOT_MS,
+	RUNNER_HOUR_MS,
+	RunnerEventSchema,
+	RunnerOutcomeSchema,
+	type RunnerHoldReasonSchema,
+	type RunnerThroughputSnapshot,
+} from "@tedix/api-contract/schemas/runner-throughput";
+import { routingTierSchema } from "@tedix/api-contract/schemas/runner-policy";
+import type { z } from "zod";
+import { laneCommand } from "./lane-command";
+import { createLaneReporter } from "./lane-reporter";
+
+const REPORT_MS = 3 * 60_000;
+const MAX_PENDING_HOURS = 8;
+type Admission = {
+	title: string;
+	reviewStep: unknown;
+	tier: unknown;
+	provider: string;
+};
+type HoldReason = z.infer<typeof RunnerHoldReasonSchema>;
+
+const holdReasons: [HoldReason, RegExp][] = [
+	["gateway_limit", /gateway rate limit/i],
+	["authentication", /sign.in|authenticat|credential/i],
+	["machine_resources", /memory|disk|machine.admission/i],
+	["live_attempt", /live attempt|already running/i],
+	["coordinator", /coordinator/i],
+	["dependencies", /dependenc|blocked by/i],
+	["repository", /repository|checkout/i],
+	["scheduled", /scheduled|not.before/i],
+	["waiting_on_person", /human|person|interaction|delegation|consent|mfa/i],
+	["routing", /assigned|routing|model pin|requires .* on model/i],
+	["capacity", /capacity|quota|limit|paused|unavailable|busy/i],
+];
+
+function increment(counts: Record<string, number>, key: string) {
+	counts[key] = (counts[key] ?? 0) + 1;
+}
+
+export class RunnerThroughput {
+	private hours = new Map<number, RunnerThroughputSnapshot>();
+	private sent = new Map<number, number>();
+	private awake?: { wake: string; at: number; nextSlot: number };
+
+	private bucket(at: number) {
+		const hour = Math.floor(at / RUNNER_HOUR_MS) * RUNNER_HOUR_MS;
+		let bucket = this.hours.get(hour);
+		if (!bucket) {
+			bucket = {
+				hour,
+				revision: 0,
+				awakeMask: EMPTY_RUNNER_AWAKE_MASK,
+				events: {},
+				outcomes: {},
+				workTypes: {},
+				skipReasons: {},
+				deferralReasons: {},
+				routes: {},
+			};
+			this.hours.set(hour, bucket);
+			const oldest = Math.min(...this.hours.keys());
+			if (this.hours.size > MAX_PENDING_HOURS) {
+				this.hours.delete(oldest);
+				this.sent.delete(oldest);
+			}
+		}
+		bucket.revision++;
+		return bucket;
+	}
+
+	record(at: number, event: string, reason?: string, admission?: Admission) {
+		const kind = RunnerEventSchema.safeParse(
+			event === "request-skipped"
+				? "skipped"
+				: /^(?:request|not-before|auto-selection|preparation|admission-recovery|settlement(?:-proof)?)-deferred$/.test(
+							event,
+					  )
+					? "deferred"
+					: event,
+		);
+		if (!kind.success || /macOS dark wake/i.test(reason ?? "")) return;
+		const bucket = this.bucket(at);
+		increment(bucket.events, kind.data);
+		if (kind.data === "settled")
+			increment(
+				bucket.outcomes,
+				RunnerOutcomeSchema.safeParse(reason).data ?? "other",
+			);
+		if (kind.data === "skipped" || kind.data === "deferred") {
+			const code =
+				holdReasons.find(([, match]) => match.test(reason ?? ""))?.[0] ??
+				"other";
+			increment(
+				kind.data === "skipped" ? bucket.skipReasons : bucket.deferralReasons,
+				code,
+			);
+		}
+		if (kind.data === "admitted" && admission) {
+			const prefix = /^(check|fix|follow[ -]?up)\s*[:—–-]/i
+				.exec(admission.title.trim())?.[1]
+				?.toLowerCase();
+			const reviewStep = admission.reviewStep;
+			const workType =
+				reviewStep === "check" || reviewStep === "fix"
+					? reviewStep
+					: prefix === "check" || prefix === "fix"
+						? prefix
+						: prefix
+							? "follow_up"
+							: "new";
+			increment(bucket.workTypes, workType);
+			const tier =
+				routingTierSchema.safeParse(admission.tier).data ?? "unknown";
+			const provider = /^[\w.-]{1,80}$/.test(admission.provider)
+				? admission.provider
+				: "unknown";
+			const route = `${tier}/${provider}`;
+			increment(
+				bucket.routes,
+				Object.hasOwn(bucket.routes, route) ||
+					Object.keys(bucket.routes).length < 31
+					? route
+					: "unknown/other",
+			);
+		}
+	}
+
+	observePower(at: number, wake: string | null) {
+		if (wake === null) {
+			this.awake = undefined;
+			return;
+		}
+		const prior = this.awake;
+		if (
+			prior?.wake !== wake ||
+			at <= prior.at ||
+			at - prior.at > 2 * RUNNER_AWAKE_SLOT_MS
+		) {
+			this.awake = { wake, at, nextSlot: Math.ceil(at / RUNNER_AWAKE_SLOT_MS) };
+			return;
+		}
+		// Record only whole slots bracketed by awake samples in one wake period.
+		// Every lane uses the same UTC slots so overlapping lanes can be unioned.
+		const end = Math.floor(at / RUNNER_AWAKE_SLOT_MS);
+		for (let slot = prior.nextSlot; slot < end; slot++) {
+			const bucket = this.bucket(slot * RUNNER_AWAKE_SLOT_MS);
+			const bit = BigInt(slot % (RUNNER_HOUR_MS / RUNNER_AWAKE_SLOT_MS));
+			bucket.awakeMask = (BigInt(`0x${bucket.awakeMask}`) | (1n << bit))
+				.toString(16)
+				.padStart(RUNNER_AWAKE_MASK_LENGTH, "0");
+		}
+		prior.at = at;
+		prior.nextSlot = Math.max(prior.nextSlot, end);
+	}
+
+	pending(at: number) {
+		return [...this.hours.values()]
+			.filter(
+				({ hour, revision }) =>
+					at - hour < 48 * RUNNER_HOUR_MS &&
+					revision > (this.sent.get(hour) ?? 0),
+			)
+			.map((bucket) => structuredClone(bucket));
+	}
+
+	acknowledge(hours: RunnerThroughputSnapshot[]) {
+		for (const { hour, revision } of hours)
+			if (this.hours.has(hour)) this.sent.set(hour, revision);
+	}
+}
+
+async function wakePeriod(darkWake: () => boolean | Promise<boolean>) {
+	if (process.platform !== "darwin") return "running";
+	// Sleep between samples (even if both were fully awake) changes kern.waketime.
+	const result = await laneCommand(
+		"/usr/sbin/sysctl",
+		["-n", "kern.waketime"],
+		{ timeout: 2_000 },
+	);
+	const wake = /^\{ sec = \d+, usec = \d+ \}/.exec(result.stdout)?.[0];
+	return result.status === 0 && wake && !(await darkWake()) ? wake : null;
+}
+
+export function startRunnerThroughput(
+	data: RunnerThroughput,
+	machineName: string,
+	scope: string[],
+	darkWake: () => boolean | Promise<boolean>,
+	signal: AbortSignal,
+	reportError: () => void,
+) {
+	const reporter = createLaneReporter("dispatcher.report_runner_throughput");
+	const sourceId = crypto.randomUUID();
+	let sampling = false;
+	let reporting = false;
+	let lastReport = Date.now();
+	const sample = async () => {
+		if (sampling || signal.aborted) return;
+		sampling = true;
+		try {
+			const wake = await wakePeriod(darkWake);
+			const now = Date.now();
+			if (signal.aborted) return;
+			data.observePower(now, wake);
+			if (wake === null || reporting || now - lastReport < REPORT_MS) return;
+			lastReport = now;
+			const hours = data.pending(now);
+			if (!hours.length) return;
+			reporting = true;
+			void reporter
+				.report({ machineName, sourceId, hours }, scope)
+				.then(() => data.acknowledge(hours), reportError)
+				.finally(() => {
+					reporting = false;
+				});
+		} finally {
+			sampling = false;
+		}
+	};
+	const tick = () => void sample().catch(reportError);
+	const timer = setInterval(tick, RUNNER_AWAKE_SLOT_MS);
+	timer.unref();
+	signal.addEventListener(
+		"abort",
+		() => {
+			clearInterval(timer);
+			void reporter.close().catch(reportError);
+		},
+		{ once: true },
+	);
+	tick();
+}

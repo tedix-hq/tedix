@@ -13,6 +13,12 @@ import {
 	runnerPolicyRevisionSchema,
 	setRunnerPolicyInputSchema,
 } from "../schemas/runner-policy";
+import * as z from "zod";
+import {
+	ListRunnerThroughputInputSchema,
+	ListRunnerThroughputResultSchema,
+	ReportRunnerThroughputInputSchema,
+} from "../schemas/runner-throughput";
 import { RunnerRulesResultSchema } from "../schemas/runner-rules";
 
 export const dispatcherHealthContract = oc
@@ -34,6 +40,24 @@ export const dispatcherHealthContract = oc
 				summary: "List current dispatcher lane health",
 			})
 			.output(ListDispatcherHealthResultSchema),
+		reportRunnerThroughput: oc
+			.route({
+				method: "POST",
+				path: "/runner-throughput",
+				summary: "Report hourly runner throughput snapshots for a machine",
+			})
+			.input(ReportRunnerThroughputInputSchema)
+			.output(z.strictObject({ recorded: z.literal(true) })),
+		listRunnerThroughput: oc
+			.route({
+				method: "GET",
+				path: "/runner-throughput",
+				summary: "List recent hourly runner throughput for a machine",
+				description:
+					"Read UTC hours with recorded runner activity or awake time. Awake seconds are an observed lower bound across the machine's lanes. Work types and routes count admissions. Skip and deferral counts show the five most frequent categories of each per hour.",
+			})
+			.input(ListRunnerThroughputInputSchema)
+			.output(ListRunnerThroughputResultSchema),
 		getRunnerPolicy: oc
 			.route({
 				method: "GET",

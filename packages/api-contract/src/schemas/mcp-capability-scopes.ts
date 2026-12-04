@@ -183,6 +183,8 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 
 	// The canonical approval inbox uses a plural name outside WORK_TOOL_RE.
 	list_work_approvals: "mcp:work",
+	list_runner_throughput: "mcp:work",
+	report_runner_throughput: "mcp:work",
 	// The local agent session board names its own resource, outside WORK_TOOL_RE.
 	report_work_agent_session_status: "mcp:work",
 	list_work_agent_sessions: "mcp:work",

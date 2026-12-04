@@ -74,6 +74,9 @@ const LIST_EVENTS_SCHEMA = zodToToolInputJsonSchema(
 const REPORT_DISPATCHER_HEALTH_SCHEMA = zodToToolInputJsonSchema(
 	procedureInputSchema(dispatcherHealthContract.report),
 );
+const LIST_RUNNER_THROUGHPUT_SCHEMA = zodToToolInputJsonSchema(
+	procedureInputSchema(dispatcherHealthContract.listRunnerThroughput),
+);
 const LIST_DISPATCHER_HEALTH_SCHEMA = zodToToolInputJsonSchema(
 	procedureInputSchema(dispatcherHealthContract.list),
 );
@@ -142,6 +145,16 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		inputSchema: LIST_DISPATCHER_HEALTH_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "dispatcherHealth/list",
+		includeTediIdParam: false,
+	},
+	{
+		name: "list_runner_throughput",
+		remoteName: "list_runner_throughput",
+		description:
+			"List a machine's recent hourly lane throughput and observed awake time for this organization.",
+		inputSchema: LIST_RUNNER_THROUGHPUT_SCHEMA,
+		annotations: READ_ONLY,
+		rpcEndpoint: "dispatcherHealth/listRunnerThroughput",
 		includeTediIdParam: false,
 	},
 	{

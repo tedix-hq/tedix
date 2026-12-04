@@ -9,7 +9,9 @@ import { callConfiguredNativeTool } from "./work-native";
 import type { NativeToolContext } from "./work";
 
 /** The wrapper observes as the owner; it never borrows a child's executor identity. */
-export function createLaneReporter() {
+export function createLaneReporter(
+	callable = "work.report_work_agent_session_status",
+) {
 	let context: NativeToolContext | undefined;
 	let client: TedixHomeClient | undefined;
 	let selectedScope: string | undefined;
@@ -60,11 +62,7 @@ export function createLaneReporter() {
 				};
 				selectedScope = JSON.stringify(scope);
 			}
-			return callConfiguredNativeTool(
-				context,
-				"work.report_work_agent_session_status",
-				input,
-			);
+			return callConfiguredNativeTool(context, callable, input);
 		},
 		async close() {
 			await client?.close();

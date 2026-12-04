@@ -164,6 +164,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	request_agent_reply_draft: "agentTurnTriage/requestReplyDraft",
 	report_work_agent_session_status: "workAgentSessions/report",
 	report_dispatcher_health: "dispatcherHealth/report",
+	report_runner_throughput: "dispatcherHealth/reportRunnerThroughput",
 	list_dispatcher_health: "dispatcherHealth/list",
 	get_runner_rules: "dispatcherHealth/getRunnerRules",
 	get_runner_policy: "dispatcherHealth/getRunnerPolicy",

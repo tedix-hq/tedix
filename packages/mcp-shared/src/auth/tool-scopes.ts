@@ -213,6 +213,8 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"agentTurnTriage/importSessionDecisions": "mcp:messaging.write",
 	// The local agent session board is the caller's own Work status. Keep the
 	// Work authority when an organization alias hides the `work` namespace.
+	"dispatcherHealth/listRunnerThroughput": "mcp:work.read",
+	"dispatcherHealth/reportRunnerThroughput": "mcp:work.write",
 	"workAgentSessions/report": "mcp:work.write",
 	"workAgentSessions/recordOperation": "mcp:work.write",
 	"workAgentSessions/list": "mcp:work.read",

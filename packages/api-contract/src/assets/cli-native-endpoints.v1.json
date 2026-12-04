@@ -14,6 +14,7 @@
 		"decisionGraph/recordAgentDecisionOutcome",
 		"dispatcherHealth/list",
 		"dispatcherHealth/report",
+		"dispatcherHealth/reportRunnerThroughput",
 		"dispatcherHealth/getRunnerRules",
 		"dispatcherHealth/getRunnerPolicy",
 		"dispatcherHealth/listRunnerPolicyRevisions",

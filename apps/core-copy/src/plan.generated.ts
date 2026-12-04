@@ -2859,6 +2859,23 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "runner_throughput",
+		"keys": [
+			"hour",
+			"machine_name",
+			"organization_id",
+			"source_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"machine_name": "value",
+			"hour": "epoch",
+			"source_id": "value",
+			"revision": "value",
+			"snapshot": "json"
+		}
+	},
+	{
 		"table": "runtime_approval_policy_decisions",
 		"keys": [
 			"id"

@@ -3,6 +3,16 @@ import { implement } from "@orpc/server";
 import { dispatcherHealthContract } from "@tedix/api-contract/contracts/dispatcher-health";
 import { SupervisorActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	RUNNER_AWAKE_SLOT_MS,
+	RUNNER_HOUR_MS,
+	type ListRunnerThroughputResultSchema,
+} from "@tedix/api-contract/schemas/runner-throughput";
+import {
+	readRunnerThroughput,
+	saveRunnerThroughput,
+} from "@tedix/db/queries/runner-throughput";
+import type { z } from "zod";
 import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-health";
 import {
 	getDispatcherHealthSettings,
@@ -273,7 +283,99 @@ const listProcedure = os.list
 		};
 	});
 
+const reportRunnerThroughput = os.reportRunnerThroughput
+	.use(withAuthorization("tedis:update", "work:write"))
+	.handler(async ({ context, input }) => {
+		const organizationId = requireOrgId(context);
+		const now = Date.now();
+		if (
+			input.hours.some(
+				({ hour }) =>
+					hour < now - 7 * 24 * RUNNER_HOUR_MS || hour > now + 5 * 60_000,
+			)
+		)
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: "Throughput hours must be recent",
+			});
+		await saveRunnerThroughput(context.db, organizationId, input);
+		return { recorded: true as const };
+	});
+
+type ThroughputHour = z.infer<
+	typeof ListRunnerThroughputResultSchema
+>["hours"][number];
+const counterKeys = [
+	"events",
+	"outcomes",
+	"workTypes",
+	"skipReasons",
+	"deferralReasons",
+	"routes",
+] as const;
+
+function topRunnerReasons(counts: ThroughputHour["skipReasons"]) {
+	return Object.fromEntries(
+		Object.entries(counts)
+			.sort(([a, first], [b, second]) => second - first || a.localeCompare(b))
+			.slice(0, 5),
+	);
+}
+
+const listRunnerThroughput = os.listRunnerThroughput
+	.use(withAuthorization("tedis:read", "mcp:work.read"))
+	.handler(async ({ context, input }) => {
+		const organizationId = requireOrgId(context);
+		const end = (Math.floor(Date.now() / RUNNER_HOUR_MS) + 1) * RUNNER_HOUR_MS;
+		const rows = await readRunnerThroughput(
+			context.db,
+			organizationId,
+			input.machineName,
+			new Date(end - input.hours * RUNNER_HOUR_MS),
+			new Date(end),
+		);
+		const byHour = new Map<number, { mask: bigint; result: ThroughputHour }>();
+		for (const { hour, snapshot } of rows) {
+			const time = hour.getTime();
+			let bucket = byHour.get(time);
+			if (!bucket) {
+				bucket = {
+					mask: 0n,
+					result: {
+						hourStartedAt: hour.toISOString(),
+						awakeSeconds: 0,
+						events: {},
+						outcomes: {},
+						workTypes: {},
+						skipReasons: {},
+						deferralReasons: {},
+						routes: {},
+					},
+				};
+				byHour.set(time, bucket);
+			}
+			bucket.mask |= BigInt(`0x${snapshot.awakeMask}`);
+			for (const key of counterKeys) {
+				const target: Record<string, number> = bucket.result[key];
+				for (const [label, count] of Object.entries(snapshot[key]))
+					target[label] = (target[label] ?? 0) + count;
+			}
+		}
+		return {
+			machineName: input.machineName,
+			hours: [...byHour.values()].map(({ result, mask }) => ({
+				...result,
+				skipReasons: topRunnerReasons(result.skipReasons),
+				deferralReasons: topRunnerReasons(result.deferralReasons),
+				awakeSeconds:
+					(mask.toString(2).match(/1/g)?.length ?? 0) *
+					(RUNNER_AWAKE_SLOT_MS / 1000),
+			})),
+		};
+	});
+
 export const dispatcherHealthContractRouter = os.router({
+	reportRunnerThroughput,
+	listRunnerThroughput,
 	report: reportProcedure,
 	list: listProcedure,
 	getRunnerRules: rulesProcedure,

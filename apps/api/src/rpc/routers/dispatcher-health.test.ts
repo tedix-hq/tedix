@@ -1,4 +1,8 @@
 import { createRouterClient } from "@orpc/server";
+import { EMPTY_RUNNER_AWAKE_MASK } from "@tedix/api-contract/schemas/runner-throughput";
+import { createDbClient } from "@tedix/db/client";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	afterEach,
 	beforeEach,
@@ -81,6 +85,89 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("dispatcher health router", () => {
+	it("lists recent machine hours with deduplicated writes and unioned awake time within the caller's organization", async () => {
+		const db = createDbClient(
+			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+		);
+		const client = (org: string) =>
+			createRouterClient(dispatcherHealthContractRouter, {
+				context: { ...context(org), db },
+			});
+		const runner = client("org-1");
+		const anotherOrg = client("org-2");
+		const tedi = createRouterClient(dispatcherHealthContractRouter, {
+			context: {
+				...context("org-1"),
+				db,
+				user: undefined,
+				organizationId: undefined,
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Org-Id": "org-1",
+					"X-Tedix-Tedi-Id": "00000000-0000-4000-8000-000000000003",
+					"X-Tedix-Tedi-Scopes": "mcp:work.read",
+				}),
+			},
+		});
+		const hour = Date.parse("2026-10-30T10:00:00Z");
+		const snapshot = {
+			hour,
+			revision: 1,
+			awakeMask: "3".padStart(EMPTY_RUNNER_AWAKE_MASK.length, "0"),
+			events: { admitted: 1 },
+			outcomes: {},
+			workTypes: { check: 1 },
+			skipReasons: {},
+			deferralReasons: {},
+			routes: { "hard/provider": 1 },
+		};
+		const first = {
+			machineName: "Example Mac",
+			sourceId: "00000000-0000-4000-8000-000000000001",
+			hours: [snapshot],
+		};
+		await runner.reportRunnerThroughput(first);
+		await runner.reportRunnerThroughput({
+			...first,
+			hours: [{ ...snapshot, revision: 2, events: { admitted: 2 } }],
+		});
+		await runner.reportRunnerThroughput(first);
+		await runner.reportRunnerThroughput({
+			...first,
+			sourceId: "00000000-0000-4000-8000-000000000002",
+			hours: [
+				{
+					...snapshot,
+					awakeMask: "6".padStart(EMPTY_RUNNER_AWAKE_MASK.length, "0"),
+				},
+			],
+		});
+		await runner.reportRunnerThroughput({
+			...first,
+			machineName: "Other Mac",
+		});
+		await runner.reportRunnerThroughput({
+			...first,
+			hours: [{ ...snapshot, hour: hour - 3_600_000 }],
+		});
+		const input = { machineName: first.machineName, hours: 1 };
+		await expect(anotherOrg.listRunnerThroughput(input)).resolves.toMatchObject(
+			{ hours: [] },
+		);
+		await expect(tedi.listRunnerThroughput(input)).resolves.toMatchObject({
+			machineName: first.machineName,
+			hours: [
+				{
+					hourStartedAt: "2026-10-30T10:00:00.000Z",
+					awakeSeconds: 30,
+					events: { admitted: 3 },
+					workTypes: { check: 2 },
+					routes: { "hard/provider": 2 },
+				},
+			],
+		});
+	});
+
 	it("inherits the platform policy until the authenticated owner saves revision one", async () => {
 		const base = context("org-1");
 		const ownerContext = {

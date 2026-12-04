@@ -8866,6 +8866,34 @@ export const roleTemplates = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const runnerThroughput = pgTable(
+	"runner_throughput",
+	{
+		organizationId: text("organization_id").notNull(),
+		machineName: text("machine_name").notNull(),
+		hour: timestamp("hour", { withTimezone: true, mode: "date" }).notNull(),
+		sourceId: text("source_id").notNull(),
+		revision: bigint("revision", { mode: "number" }).notNull(),
+		snapshot: jsonb("snapshot").notNull(),
+	},
+	(t) => [
+		primaryKey({
+			columns: [
+				t["organizationId"],
+				t["machineName"],
+				t["hour"],
+				t["sourceId"],
+			],
+		}),
+		foreignKey({
+			name: "runner_throughput_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const runtimeApprovalPolicyDecisions = pgTable(
 	"runtime_approval_policy_decisions",
 	{
@@ -16259,6 +16287,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(readMarks), readMarks],
 	[getTableName(releaseLocks), releaseLocks],
 	[getTableName(roleTemplates), roleTemplates],
+	[getTableName(runnerThroughput), runnerThroughput],
 	[
 		getTableName(runtimeApprovalPolicyDecisions),
 		runtimeApprovalPolicyDecisions,
