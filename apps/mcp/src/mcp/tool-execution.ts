@@ -1,3 +1,4 @@
+import { GMAIL_PRIVATE_READ_ENDPOINT } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { readTurnContext, readWorkBoundary } from "./hook-context-projection";
 import { verifiedPersonalAgent } from "@tedix/api-contract/utils/personal-agent-attribution";
 import {
@@ -342,6 +343,12 @@ export async function executeTool(
 			},
 		};
 	}
+	if (
+		agent.callerIdentity?.ownerHostSessionId &&
+		typeof args._tedixAccount === "string" &&
+		tool.config?.mcpServerUrl === GMAIL_PRIVATE_READ_ENDPOINT
+	)
+		tool = { ...tool, sensitiveData: true };
 	if (isToolDeniedForConnection(agent, tool)) {
 		throw new Error(CONNECT_PAYMENT_DENIED);
 	}

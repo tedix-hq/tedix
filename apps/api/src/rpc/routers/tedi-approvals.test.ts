@@ -152,6 +152,31 @@ describe("approval workflow signaling", () => {
 	});
 });
 
+it("requires the mailbox owner in OS to decide a one-time Gmail read", () => {
+	const request = {
+		actionType: "connection.personal_read",
+		payload: { kind: "personal_connector_read", approverUserId: "owner" },
+	};
+	expect(
+		resolveApprovalPrincipal(
+			{ authType: "user", user: { sub: "owner" } },
+			request,
+		),
+	).toBe("user:owner");
+	for (const context of [
+		{ authType: "user" as const, user: { sub: "other" } },
+		{
+			authType: "user" as const,
+			user: { sub: "owner" },
+			ownerHostSessionId: "agent",
+		},
+		{ authType: "service-binding" as const, gatewayEndUserId: "owner" },
+	])
+		expect(() => resolveApprovalPrincipal(context, request)).toThrow(
+			/signed-in mailbox owner/,
+		);
+});
+
 describe("agent exact call approval principal", () => {
 	const request = {
 		payload: {

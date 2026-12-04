@@ -1,3 +1,5 @@
+import { ORPCError } from "@orpc/server";
+import { resolvePersonalReadApproval } from "./personal-read-approval";
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import { disableProviderEventSubscriptionsByConnection } from "@tedix/db/queries/provider-events";
 import { filterAppConnectionResourceTools } from "@tedix/db/queries/app-records";
@@ -1428,19 +1430,39 @@ export const fetchOrgToken = mcpOrAuthOs.fetchOrgToken
 					"Organization does not have a Descope tenant configured",
 				);
 			}
-			return resolveCredentialChain(context, {
-				organizationId: org.id,
-				descopeTenantId: org.descopeTenantId,
-				providerId: input.providerId,
-				scopes: input.scopes,
-				connectionInstanceId: input.connectionInstanceId,
-				requireExactAccount: input.requireExactAccount,
-				delegatedToolUse: input.delegatedToolUse,
-				scope: input.scope,
-				preference: input.preference,
-				callerUserId: input.userId,
-				label: input.label,
-				// no ownerUserId — this endpoint skips the tedi-owner step by design
-			});
+			try {
+				return await resolveCredentialChain(context, {
+					organizationId: org.id,
+					descopeTenantId: org.descopeTenantId,
+					providerId: input.providerId,
+					scopes: input.scopes,
+					connectionInstanceId: input.connectionInstanceId,
+					requireExactAccount: input.requireExactAccount,
+					delegatedToolUse: input.delegatedToolUse,
+					scope: input.scope,
+					preference: input.preference,
+					callerUserId: input.userId,
+					label: input.label,
+					// no ownerUserId — this endpoint skips the tedi-owner step by design
+				});
+			} catch (error) {
+				if (
+					error instanceof ORPCError &&
+					error.code === ErrorCodes.FORBIDDEN &&
+					error.message.startsWith("Not granted for this connection.") &&
+					input.scope === "user" &&
+					input.requireExactAccount &&
+					input.connectionInstanceId
+				) {
+					const approved = await resolvePersonalReadApproval(context, {
+						...input,
+						organizationId: org.id,
+						organizationSlug: org.slug,
+						connectionInstanceId: input.connectionInstanceId,
+					});
+					if (approved) return approved;
+				}
+				throw error;
+			}
 		},
 	);

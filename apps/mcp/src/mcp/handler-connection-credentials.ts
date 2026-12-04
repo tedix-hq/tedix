@@ -1,3 +1,5 @@
+import { GMAIL_PRIVATE_READ_ENDPOINT } from "@tedix/api-contract/utils/personal-resource-tool-binding";
+import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import { summarizeRpcErrorResponse } from "./handler-log-redaction";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
@@ -781,6 +783,18 @@ export async function fetchOrgConnectionToken(
 			"X-Tedix-Org-Id": organizationId,
 		};
 		if (callerUserId) orgHeaders["X-Tedix-Acting-User"] = callerUserId;
+		if (
+			ctx.requestedConnectionInstanceId &&
+			ctx.callerIdentity?.ownerHostSessionId &&
+			ctx.config.transport === "mcp" &&
+			ctx.config.mcpServerUrl === GMAIL_PRIVATE_READ_ENDPOINT &&
+			ctx.config.mcpToolName &&
+			!ctx.config.auth?.clientCredentials
+		) {
+			orgHeaders[OWNER_HOST_SESSION_HEADER] =
+				ctx.callerIdentity.ownerHostSessionId;
+			orgHeaders["X-Tedix-Gmail-Read-Tool"] = ctx.config.mcpToolName;
+		}
 		const { data, status } = await callApiRpc(
 			ctx.env,
 			"connections/fetchOrgToken",

@@ -246,15 +246,18 @@ export function runtimeApprovalItem(
 		ifRejected: decision.ifRejected,
 		recommendation: decision.recommendation,
 		recommendationReason: decision.reason,
-		afterApprove: enrollment
-			? "The runner will finish enrollment when it retries on the same machine."
-			: payload.kind === "mcp_machine_tool_call"
-				? "The same machine session must retry this call."
-				: toolCall
-					? "It runs once now."
-					: payload.kind === "home_tool_write"
-						? "The change runs now."
-						: "The tedi continues.",
+		afterApprove:
+			payload.kind === "personal_connector_read"
+				? "The same agent can retry this read once."
+				: enrollment
+					? "The runner will finish enrollment when it retries on the same machine."
+					: payload.kind === "mcp_machine_tool_call"
+						? "The same machine session must retry this call."
+						: toolCall
+							? "It runs once now."
+							: payload.kind === "home_tool_write"
+								? "The change runs now."
+								: "The tedi continues.",
 		technical: approval.description,
 		raw: {
 			description: approval.description,

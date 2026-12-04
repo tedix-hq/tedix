@@ -179,6 +179,10 @@ export function effectivePersonalResourceBinding(
 		? reviewed
 		: undefined;
 }
+/** Google’s first-party Gmail MCP resource allowed for request-scoped consent. */
+export const GMAIL_PRIVATE_READ_ENDPOINT =
+	"https://gmailmcp.googleapis.com/mcp/v1";
+
 /** App-wide OAuth scopes can include writes that a reviewed read tool never needs. */
 export function reviewedPersonalResourceReadScopes(
 	providerId: string,

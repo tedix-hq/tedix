@@ -1562,6 +1562,33 @@ export async function findPendingOwnerToolApproval(
 	return row;
 }
 
+export async function findPersonalConnectionReadApproval(
+	db: DbClient,
+	input: { organizationId: string; fingerprint: string; now: string },
+) {
+	const table = coreTable(db, d1TediApprovalRequests);
+	const [row] = await db
+		.select({
+			id: table.id,
+			status: table.status,
+			resolvedBy: table.resolvedBy,
+		})
+		.from(table)
+		.where(
+			and(
+				eq(table.orgId, input.organizationId),
+				eq(table.actionType, "connection.personal_read"),
+				inArray(table.status, ["pending", "approved", "rejected"]),
+				gt(table.expiresAt, input.now),
+				isNull(table.consumedAt),
+				sql`${jsonRead(db, table.payload, ["fingerprint"])} = ${input.fingerprint}`,
+			),
+		)
+		.orderBy(desc(table.createdAt))
+		.limit(1);
+	return row;
+}
+
 /** A single approved gateway call can be claimed once, before dispatch. */
 export async function consumeOwnerToolApproval(
 	db: DbClient,
@@ -1569,6 +1596,7 @@ export async function consumeOwnerToolApproval(
 		id: string;
 		organizationId: string;
 		fingerprint: string;
+		actionType?: "connection.personal_read";
 		now: string;
 		work?: { id: string; version: number };
 	},
@@ -1586,7 +1614,10 @@ export async function consumeOwnerToolApproval(
 				eq(tediApprovalRequests.orgId, input.organizationId),
 				eq(tediApprovalRequests.status, "approved"),
 				runtimeReceiptPolicyFence(db),
-				eq(tediApprovalRequests.actionType, "mcp.tool_call"),
+				eq(
+					tediApprovalRequests.actionType,
+					input.actionType ?? "mcp.tool_call",
+				),
 				gt(tediApprovalRequests.expiresAt, input.now),
 				sql`${jsonRead(db, tediApprovalRequests.payload, ["fingerprint"])} = ${input.fingerprint}`,
 				isNull(tediApprovalRequests.consumedAt),

@@ -1055,6 +1055,21 @@ export function resolveApprovalPrincipal(
 	request: Pick<DbApprovalRequest, "payload"> &
 		Partial<Pick<DbApprovalRequest, "actionType" | "tediId">>,
 ): string {
+	if (request.actionType === "connection.personal_read") {
+		if (
+			context.authType !== "user" ||
+			context.tediId ||
+			context.ownerHostSessionId ||
+			context.externalAgentPrincipalId ||
+			!context.user?.sub ||
+			context.user.sub !== request.payload.approverUserId
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the signed-in mailbox owner may decide this read",
+			);
+		return `user:${context.user.sub}`;
+	}
 	if (
 		request.payload.kind === "mcp_tool_call" &&
 		request.payload.requestingAgent

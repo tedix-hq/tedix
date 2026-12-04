@@ -1,3 +1,4 @@
+import { GMAIL_PRIVATE_READ_ENDPOINT } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { isEphemeralSessionKey } from "@tedix/api-contract/utils/runtime-identity";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { matchesTenantPolicyCredential } from "./tenant-policy-credential";
@@ -176,6 +177,22 @@ export async function executeMcpTransport(
 	let fetcher: typeof globalThis.fetch = serviceBinding
 		? serviceBinding.fetch.bind(serviceBinding)
 		: globalThis.fetch.bind(globalThis);
+	if (
+		ctx.requestedConnectionInstanceId &&
+		ctx.callerIdentity?.ownerHostSessionId &&
+		config.mcpServerUrl === GMAIL_PRIVATE_READ_ENDPOINT
+	) {
+		if (mcpServerUrl !== GMAIL_PRIVATE_READ_ENDPOINT)
+			return {
+				status: 403,
+				data: {
+					error:
+						"The selected Gmail account requires the verified Gmail endpoint",
+				},
+			};
+		fetcher = async (target, init) =>
+			globalThis.fetch(target, { ...init, redirect: "error" });
+	}
 	const managedMcpUrl = isTedixManagedMcpUrl(mcpServerUrl);
 	if (
 		(ctx.prepareIdentityProbe || ctx.expectedPolicyProbe) &&
