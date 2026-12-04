@@ -333,7 +333,7 @@ describe("WorkspaceItemMenu", () => {
 		await view.open("Move to workspace");
 		await until(() => document.querySelector('[role="radio"]') !== null);
 		const choice = document.querySelector<HTMLElement>('[role="radio"]')!;
-		expect(choice.textContent).toBe("Launch");
+		expect(choice.closest("label")?.textContent).toBe("Launch");
 		await act(async () => choice.click());
 		const move = [
 			...document.querySelectorAll<HTMLButtonElement>("button"),
