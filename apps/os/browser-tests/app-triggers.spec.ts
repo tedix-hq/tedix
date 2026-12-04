@@ -98,10 +98,13 @@ try {
 	});
 	await page.goto(`${server.origin}${path}`);
 	const switches = page.getByRole("switch");
+	const scheduleOffStatus = page
+		.getByRole("region", { name: "Automatic runs", exact: true })
+		.getByText("Off until you turn it on.", { exact: true });
 	await switches.first().waitFor();
 	assert.equal(await switches.count(), 4);
 	assert.equal(await switches.first().isChecked(), false);
-	assert(await page.getByText("Off until you turn it on.").isVisible());
+	assert(await scheduleOffStatus.isVisible());
 	assert(await page.getByText("When a webhook arrives").isVisible());
 	assert(await page.getByText("When someone uses the app").isVisible());
 	assert(await page.getByText("When the linked skill finishes").isVisible());
@@ -115,7 +118,7 @@ try {
 	);
 	assert.equal(writes.length, 1);
 	await switches.first().click();
-	await page.getByText("Off until you turn it on.").waitFor();
+	await scheduleOffStatus.waitFor();
 	assert.equal(await switches.first().isChecked(), false);
 	assert.equal(writes.length, 2);
 	assert(
@@ -147,7 +150,7 @@ try {
 					?.getAttribute("aria-checked") === "true",
 		);
 		await control.click();
-		await page.getByText("Off until you turn it on.").waitFor();
+		await scheduleOffStatus.waitFor();
 		await page.waitForFunction(
 			() =>
 				document
