@@ -142,7 +142,7 @@ export const getAttemptOutcomeSummaryProcedure =
 		]);
 		return {
 			...summary,
-			costVariance,
+			...(costVariance === undefined ? {} : { costVariance }),
 			rows: summary.rows.map(
 				({ costMicros, costPerSuccessMicros, ...row }) => ({
 					...row,
