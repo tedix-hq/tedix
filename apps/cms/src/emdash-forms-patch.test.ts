@@ -145,7 +145,11 @@ describe.each(starters)(
 					geo: { country: "DE" },
 				},
 				storage: {
-					forms: { get: async () => form, put: async () => undefined },
+					forms: {
+						get: async () => form,
+						put: async () => undefined,
+						updateIf: async () => ({ applied: true, data: form }),
+					},
 					submissions: {
 						put: async (_id: string, submission: unknown) => {
 							stored = submission;
@@ -196,6 +200,7 @@ describe.each(starters)(
 							],
 						}),
 						put: async () => undefined,
+						updateIf: async () => ({ applied: true, data: defaultForm }),
 					},
 					submissions: {
 						query: async ({
@@ -223,7 +228,7 @@ describe.each(starters)(
 	},
 );
 
-it("ships the same Forms patch to both standalone starters", () => {
+it("keeps the Tedix and native-marketing Forms patches identical", () => {
 	const patch = (slug: string) => {
 		const url = (path: string) =>
 			new URL(`../templates/${slug}/${path}`, import.meta.url);
@@ -235,7 +240,7 @@ it("ships the same Forms patch to both standalone starters", () => {
 		)!;
 		return readFileSync(url(path), "utf8");
 	};
-	expect(patch("tedix")).toBe(patch("marketing"));
+	expect(patch("tedix")).toBe(patch("native-marketing"));
 });
 
 import createNativeForms from "../templates/tedix/node_modules/@emdash-cms/plugin-forms/src/index.ts";

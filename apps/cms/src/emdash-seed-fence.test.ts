@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createDialect } from "emdash/db/sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+vi.mock("virtual:emdash/build", () => ({ devServer: false }));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));
 vi.mock("virtual:emdash/seed", () => ({
 	seed: {
@@ -40,7 +41,7 @@ vi.mock("virtual:emdash/seed", () => ({
 // @ts-expect-error Emdash does not publish declarations for its internal chunk.
 import { n as TedixEmDashRuntime } from "../templates/tedix/node_modules/emdash/dist/emdash-runtime-CF6KAut9.mjs";
 // @ts-expect-error Emdash does not publish declarations for its internal chunk.
-import { n as MarketingEmDashRuntime } from "../templates/marketing/node_modules/emdash/dist/emdash-runtime-CF6KAut9.mjs";
+import { n as MarketingEmDashRuntime } from "../templates/marketing/node_modules/emdash/dist/emdash-runtime-DA2MbqSF.mjs";
 
 describe.each([
 	["tedix", TedixEmDashRuntime],
