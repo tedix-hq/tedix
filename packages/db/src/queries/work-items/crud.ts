@@ -86,6 +86,7 @@ import {
 	settlementVerification,
 	workReviewPolicy,
 } from "./hand-in";
+import { getProjectByIdForOrganization } from "../projects";
 import { resolveWorkItemSteward } from "./stewardship";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import {
@@ -952,6 +953,8 @@ export async function acceptWorkItem(
 		 * needing a project. Never set this for work a person or agent proposed.
 		 */
 		allowMissingProject?: boolean;
+		/** Use on acceptance where no caller is already starting an executor. */
+		applyProjectDispatchDefault?: boolean;
 	},
 ): Promise<WorkItem> {
 	const storeWorkItems = coreTable(db, workItems);
@@ -985,14 +988,38 @@ export async function acceptWorkItem(
 			"ACCEPTANCE_REQUIRED",
 			acceptanceRefusal(missing),
 		);
+	const project =
+		params.applyProjectDispatchDefault &&
+		prior.disposition === "proposed" &&
+		prior.workKind === "coding" &&
+		prior.projectId &&
+		!prior.executorType &&
+		!prior.executorId &&
+		!prior.dispatchState
+			? await getProjectByIdForOrganization(db, prior.orgId, prior.projectId)
+			: undefined;
+	const useAuto =
+		project?.status === "active" &&
+		project.metadata?.autoDispatchCoding === true;
+	const stewardship = useAuto
+		? await resolveWorkItemSteward(db, {
+				orgId: prior.orgId,
+				projectId: project.id,
+				workKind: "coding",
+				stewardType: prior.stewardType ?? undefined,
+				stewardId: prior.stewardId ?? undefined,
+			})
+		: {};
 	const executorReference =
 		prior.executorType && prior.executorId
 			? { type: prior.executorType, id: prior.executorId }
-			: prior.workKind === "stewardship"
+			: useAuto || prior.workKind === "stewardship"
 				? ({ type: "external_agent", id: "any-local" } as const)
 				: undefined;
 	const executor = executorReference?.id;
-	const dispatch = isLaneReadyExecutorReference(executorReference);
+	const dispatch =
+		prior.dispatchState !== "held" &&
+		isLaneReadyExecutorReference(executorReference);
 	const receiptId = crypto.randomUUID();
 	const parent =
 		prior.parentWorkItemId && prior.workClass !== "objective"
@@ -1009,6 +1036,7 @@ export async function acceptWorkItem(
 			disposition: "accepted",
 			executorType: executorReference?.type,
 			executorId: executorReference?.id,
+			...stewardship,
 			reviewPolicy: params.reviewPolicy,
 			reviewerId: params.approvalReviewerId,
 			reviewerType: params.approvalReviewerId ? "user" : undefined,

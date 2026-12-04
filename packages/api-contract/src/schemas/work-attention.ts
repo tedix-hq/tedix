@@ -146,6 +146,12 @@ export type ProjectReviewRule = z.infer<typeof ProjectReviewRuleSchema>;
 
 export const ProjectMetadataSchema = z
 	.object({
+		autoDispatchCoding: z
+			.boolean()
+			.optional()
+			.describe(
+				"Send unassigned coding Work to Auto when accepted. Existing admission rules still apply.",
+			),
 		reviewRule: ProjectReviewRuleSchema.nullable()
 			.optional()
 			.describe(

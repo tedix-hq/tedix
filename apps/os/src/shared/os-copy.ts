@@ -482,6 +482,8 @@ const ENGLISH_COPY = {
 		ready: ATTENTION_COPY.readyToPickUp,
 		inProgress: "In progress · an Attempt is running now. No action needed",
 		waitingNextStep: "Waiting for the next step",
+		needsExecutor: "Needs an executor before a runner can pick it up",
+		queuedForRunner: "Queued for a runner",
 		needsApproval: "Accepted · waiting for approval before it can run",
 		openApprovals: "Open approvals",
 		atAGlance: "At a glance",

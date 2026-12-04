@@ -212,8 +212,13 @@ project can turn the rule on. Only a person can turn it off.
 
 ## How an agent finds work
 
-A person or lead accepts work and names who should do it. Runners then take
-accepted work assigned to them, most important first:
+A person or lead accepts work and can name who should do it. An active project
+with `autoDispatchCoding: true` in its metadata sends new coding Work to Auto
+when it is accepted through Work, if it has no executor or dispatch plan. The
+project's stewardship policy can supply a steward when none was named. The owner
+and the gates a runner must pass stay the same.
+
+Runners take accepted work assigned to them, most important first:
 
 1. Priority: critical, then high, medium, low.
 2. Then the nearest due date. Work without a due date comes after dated work.

@@ -5,6 +5,56 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { acceptWorkItem, updateWorkItemSpecification } from "./crud";
 import { hasActivePurposeContext } from "./purpose";
 
+it("acceptance uses Auto only for unassigned, unheld coding Work in an opted-in project", async () => {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite
+		.prepare(
+			"INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('on','org','ON','Opted in',?,'2026-10-18'), ('off','org','OFF','Default','{}','2026-10-18')",
+		)
+		.run(JSON.stringify({ autoDispatchCoding: true }));
+	const insert = sqlite.prepare(
+		"INSERT INTO work_items(id,org_id,title,work_kind,project_id,dispatch_state,executor_type,executor_id,accountable_owner_type,accountable_owner_id,created_at,admission_spec_revision) VALUES(?,'org','Brief','coding',?,?,?,?, 'user','owner','2026-10-18T00:00:00.000Z','test')",
+	);
+	insert.run("auto", "on", null, null, null);
+	insert.run("off", "off", null, null, null);
+	insert.run("held", "on", "held", null, null);
+	insert.run("assigned", "on", null, "human", "owner");
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const accept = (workItemId: string) =>
+		acceptWorkItem(db, {
+			orgId: "org",
+			workItemId,
+			actor: { type: "user", id: "owner" },
+			acceptanceContract: { version: 1, doneLooksLike: "A result is recorded" },
+			applyProjectDispatchDefault: true,
+		});
+	expect(await accept("auto")).toMatchObject({
+		accountableOwnerId: "owner",
+		executorType: "external_agent",
+		executorId: "any-local",
+		dispatchState: "ready",
+	});
+	expect(await accept("off")).toMatchObject({
+		executorId: null,
+		dispatchState: null,
+	});
+	expect(await accept("held")).toMatchObject({
+		executorId: null,
+		dispatchState: "held",
+	});
+	expect(await accept("assigned")).toMatchObject({
+		executorType: "human",
+		executorId: "owner",
+	});
+	expect(
+		sqlite
+			.prepare(
+				"SELECT work_item_id FROM work_item_comments ORDER BY work_item_id",
+			)
+			.all(),
+	).toEqual([{ work_item_id: "assigned" }, { work_item_id: "auto" }]);
+});
+
 it("acceptance and reassignment atomically preserve the brief, ready dispatch, and leave one receipt per successful change", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite

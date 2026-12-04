@@ -607,6 +607,8 @@ export function WorkItemStatusSummary({
 	accountableOwnerId,
 	principalNames,
 	readiness,
+	needsExecutor,
+	readyForRunner,
 	acceptAction,
 	completeAction,
 	attemptState,
@@ -622,6 +624,8 @@ export function WorkItemStatusSummary({
 		ready: boolean;
 		reasons: Array<{ detail: string }>;
 	};
+	needsExecutor?: boolean;
+	readyForRunner?: boolean;
 	acceptAction?: ReactNode;
 	completeAction?: ReactNode;
 }) {
@@ -665,7 +669,13 @@ export function WorkItemStatusSummary({
 				</Text>
 			) : disposition === "accepted" ? (
 				<Text as="p" tone="secondary">
-					{readiness?.ready ? OS_COPY.work.ready : OS_COPY.work.waitingNextStep}
+					{needsExecutor
+						? OS_COPY.work.needsExecutor
+						: readyForRunner && readiness?.ready
+							? OS_COPY.work.queuedForRunner
+							: readiness?.ready
+								? OS_COPY.work.ready
+								: OS_COPY.work.waitingNextStep}
 				</Text>
 			) : null}
 			{completeAction}
@@ -1549,6 +1559,15 @@ export function WorkItemPage({
 				accountableOwnerId={item.accountableOwnerId}
 				principalNames={principalNames}
 				readiness={readiness.data}
+				needsExecutor={
+					item.workKind === "coding" &&
+					!item.executorId &&
+					item.dispatchState !== "held"
+				}
+				readyForRunner={
+					item.executorType === "external_agent" &&
+					item.dispatchState === "ready"
+				}
 				acceptAction={<WorkItemAcceptance item={item} />}
 				completeAction={
 					canComplete && !hasActiveAttempt ? (
