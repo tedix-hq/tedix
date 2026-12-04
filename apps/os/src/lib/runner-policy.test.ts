@@ -1,4 +1,7 @@
-import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
+import {
+	type DispatcherHealthReport,
+	DispatcherHealthReportSchema,
+} from "@tedix/api-contract/schemas/dispatcher-health";
 import {
 	organizationRunnerPolicySchema,
 	platformRunnerPolicy,
@@ -144,10 +147,11 @@ describe("runner-policy helpers", () => {
 		);
 	});
 
-	it("merges live provider telemetry (connected, allowance, reset, backoff, models)", () => {
+	it("keeps hosted telemetry alongside a newer direct subscription estimate", () => {
 		const now = Date.parse("2026-12-02T20:00:00.000Z");
 		const report: DispatcherHealthReport = {
 			reporterId: "mac-1",
+			machineName: "Hosted Mac",
 			executor: "any-local",
 			lane: "primary",
 			running: true,
@@ -181,7 +185,6 @@ describe("runner-policy helpers", () => {
 						backoffUntil: null,
 						backoffKind: null,
 						pace: null,
-						subscriptionUse: { interactivePercent: 12, runnerPercent: 28 },
 						models: [{ id: "gpt-6.1-terra", label: "GPT-6.1 Terra" }],
 					},
 					{
@@ -198,10 +201,31 @@ describe("runner-policy helpers", () => {
 				],
 			},
 		};
+		const direct = DispatcherHealthReportSchema.parse({
+			...report,
+			reporterId: "mac-2",
+			machineName: "Direct Mac",
+			executor: "codex",
+			observedAt: "2026-12-02T19:59:45.000Z",
+			duty: {
+				...report.duty,
+				providers: [
+					{
+						id: "codex",
+						name: "Codex",
+						connected: true,
+						allowanceLeftPercent: null,
+						resetsAt: null,
+						pace: null,
+						subscriptionUse: { interactivePercent: 12, runnerPercent: 28 },
+					},
+				],
+			},
+		});
 
 		const summaries = resolveProviderSummaries(
 			platformRunnerPolicy,
-			[report],
+			[DispatcherHealthReportSchema.parse(report), direct],
 			now,
 		);
 		const codex = summaries.find((p) => p.id === "codex");
@@ -209,18 +233,27 @@ describe("runner-policy helpers", () => {
 		expect(codex).toMatchObject({
 			connected: true,
 			statusLabel: "Connected",
+			statusSource: "Direct Mac (Codex)",
 			allowanceLeftPercent: 64,
 			resetsAt: "2026-12-05T00:00:00.000Z",
 			backoffUntil: null,
 			pace: null,
 			subscriptionUse: { interactivePercent: 12, runnerPercent: 28 },
-			hasLiveModels: true,
+			subscriptionUseSource: "Direct Mac (Codex)",
+			allowanceSource: "Hosted Mac (Any local runner)",
+			liveModelsSource: "Hosted Mac (Any local runner)",
+			liveModelCount: 1,
+		});
+		expect(codex?.liveModels).toContainEqual({
+			id: "gpt-6.1-terra",
+			label: "GPT-6.1 Terra",
 		});
 		expect(devin).toMatchObject({
 			connected: true,
 			allowanceLeftPercent: 0,
 			backoffUntil: "2026-12-03T00:00:00.000Z",
 			backoffKind: "budget",
+			backoffSource: "Hosted Mac (Any local runner)",
 		});
 	});
 

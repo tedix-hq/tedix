@@ -604,7 +604,11 @@ function ProvidersSection({
 												{provider.billing}
 											</Text>
 										</div>
-										<Badge appearance="dot" variant={provider.statusTone}>
+										<Badge
+											appearance="dot"
+											variant={provider.statusTone}
+											title={provider.statusSource}
+										>
 											{provider.statusLabel}
 										</Badge>
 									</div>
@@ -617,6 +621,8 @@ function ProvidersSection({
 											<Text as="span" role="caption">
 												Back-off ({provider.backoffKind ?? "budget"}) until{" "}
 												{absoluteTime(provider.backoffUntil)}
+												{provider.backoffSource &&
+													` · ${provider.backoffSource}`}
 											</Text>
 										</div>
 									)}
@@ -644,6 +650,11 @@ function ProvidersSection({
 												value={provider.allowanceLeftPercent ?? 0}
 												aria-label={`${provider.name} remaining allowance`}
 											/>
+											{provider.allowanceSource && (
+												<Text as="p" role="caption" tone="secondary">
+													Reported by {provider.allowanceSource}
+												</Text>
+											)}
 											{provider.pace && (
 												<Text
 													as="span"
@@ -673,23 +684,16 @@ function ProvidersSection({
 											)}
 										</div>
 									) : (
-										<div className="flex items-center justify-between gap-2">
-											<Text as="span" role="caption" tone="secondary">
-												{provider.kind === "direct"
-													? "Direct Tedix runner"
-													: `${provider.activeTierCount} of 3 tiers active`}
-											</Text>
-											{provider.hasLiveModels && (
-												<Text as="span" role="caption" tone="secondary">
-													{provider.liveModels.length} live models
-												</Text>
-											)}
-										</div>
+										<Text as="p" role="caption" tone="secondary">
+											{provider.kind === "direct"
+												? "Direct Tedix runner"
+												: `${provider.activeTierCount} of 3 tiers active`}
+										</Text>
 									)}
 
 									{provider.subscriptionUse && (
 										<Text as="p" role="caption" tone="secondary">
-											Past 7 days (estimated):{" "}
+											Estimated over the past 7 days{" · "}
 											{formatPercentPoints(
 												provider.subscriptionUse.interactivePercent,
 											)}{" "}
@@ -698,6 +702,17 @@ function ProvidersSection({
 												provider.subscriptionUse.runnerPercent,
 											)}{" "}
 											runner
+											{provider.subscriptionUseSource &&
+												` · ${provider.subscriptionUseSource}`}
+										</Text>
+									)}
+
+									{provider.liveModelCount > 0 && (
+										<Text as="p" role="caption" tone="secondary">
+											{provider.liveModelCount} live{" "}
+											{provider.liveModelCount === 1 ? "model" : "models"}
+											{provider.liveModelsSource &&
+												` · ${provider.liveModelsSource}`}
 										</Text>
 									)}
 
@@ -969,7 +984,7 @@ function CellEditorDialog({
 					>
 						<label className="grid gap-1.5">
 							<Text role="label" weight="medium">
-								Model {provider.hasLiveModels ? "(live list)" : ""}
+								Model {provider.liveModelCount > 0 ? "(live list)" : ""}
 							</Text>
 							<Select
 								value={modelSelection}

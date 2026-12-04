@@ -226,41 +226,45 @@ export interface ProviderSummary {
 	connected: boolean | null;
 	statusLabel: string;
 	statusTone: "success" | "warning" | "error" | "secondary";
+	statusSource?: string;
 	billing: string;
 	allowanceLeftPercent: number | null;
 	resetsAt: string | null;
+	allowanceSource?: string;
 	backoffUntil: string | null;
 	backoffKind: "budget" | "auth" | "preparation" | null;
+	backoffSource?: string;
 	subscriptionUse?: ReportedProviderStatus["subscriptionUse"];
+	subscriptionUseSource?: string;
 	pace: ReportedProviderStatus["pace"] | null;
 	liveModels: ReportedProviderModel[];
-	hasLiveModels: boolean;
+	liveModelCount: number;
+	liveModelsSource?: string;
 	enabledInRunners: boolean;
 	activeTierCount: number;
 }
 
 function collectLiveProvidersFromHealth(
 	reports: readonly DispatcherHealthReport[],
-	now: number,
-): Map<string, ReportedProviderStatus> {
-	const map = new Map<string, ReportedProviderStatus>();
+) {
+	const map = new Map<
+		string,
+		{ provider: ReportedProviderStatus; source: string }[]
+	>();
 	const sorted = [...reports].sort(
 		(a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt),
 	);
 	for (const report of sorted) {
 		if (report.stale || !report.running) continue;
-		const providers = report.duty?.providers;
-		if (!providers) continue;
-		for (const p of providers) {
-			if (!map.has(p.id)) {
-				const backoffActive =
-					p.backoffUntil && Date.parse(p.backoffUntil) > now;
-				map.set(p.id, {
-					...p,
-					backoffUntil: backoffActive ? p.backoffUntil : null,
-					backoffKind: backoffActive ? (p.backoffKind ?? "budget") : null,
-				});
-			}
+		const executor =
+			report.executor === "any-local"
+				? "Any local runner"
+				: formatProviderName(report.executor);
+		const source = `${report.machineName ?? report.reporterId} (${executor})`;
+		for (const provider of report.duty?.providers ?? []) {
+			const readings = map.get(provider.id) ?? [];
+			readings.push({ provider, source });
+			map.set(provider.id, readings);
 		}
 	}
 	return map;
@@ -297,7 +301,7 @@ export function resolveProviderSummaries(
 	healthReports: readonly DispatcherHealthReport[],
 	now = Date.now(),
 ): ProviderSummary[] {
-	const liveMap = collectLiveProvidersFromHealth(healthReports, now);
+	const liveMap = collectLiveProvidersFromHealth(healthReports);
 	const policyModels = collectPolicyModelsByProvider(policy);
 	const menu = policy.routing.tools?.["thread-host"]?.menu ?? [];
 
@@ -321,7 +325,27 @@ export function resolveProviderSummaries(
 
 	return providerIds.map((id) => {
 		const desc = providerDescriptor(id);
-		const live = liveMap.get(id);
+		const readings = liveMap.get(id) ?? [];
+		const latest = readings[0];
+		const live = latest?.provider;
+		const allowance = readings.find(
+			({ provider }) => provider.allowanceLeftPercent != null,
+		);
+		// Keep the allowance, reset, and pace from the same runner report.
+		const quota = allowance?.provider ?? live;
+		const backoff = readings.find(
+			({ provider }) => provider.backoffUntil !== undefined,
+		);
+		const backoffUntil = backoff?.provider.backoffUntil;
+		const backoffActive = backoffUntil && Date.parse(backoffUntil) > now;
+		const usage = readings.find(
+			({ provider }) =>
+				provider.subscriptionUse ?? provider.pace?.subscriptionUse,
+		);
+		const modelReading = readings.find(
+			({ provider }) => provider.models !== undefined,
+		);
+		const models = modelReading?.provider.models ?? [];
 
 		const billingFromMenu = menu.find(
 			(c) => c.model.startsWith(`${id}/`) && c.context,
@@ -348,7 +372,7 @@ export function resolveProviderSummaries(
 
 		// Merge live models and models currently referenced in policy
 		const modelMap = new Map<string, ReportedProviderModel>();
-		for (const m of live?.models ?? []) {
+		for (const m of models) {
 			modelMap.set(m.id, m);
 		}
 		for (const slug of policyModels.get(id) ?? []) {
@@ -410,15 +434,24 @@ export function resolveProviderSummaries(
 			connected,
 			statusLabel,
 			statusTone,
+			statusSource: desc.id === "tedi" ? undefined : latest?.source,
 			billing,
-			allowanceLeftPercent: live?.allowanceLeftPercent ?? null,
-			resetsAt: live?.resetsAt ?? null,
-			backoffUntil: live?.backoffUntil ?? null,
-			backoffKind: live?.backoffKind ?? null,
-			subscriptionUse: live?.subscriptionUse ?? live?.pace?.subscriptionUse,
-			pace: live?.pace ?? null,
+			allowanceLeftPercent: quota?.allowanceLeftPercent ?? null,
+			resetsAt: quota?.resetsAt ?? null,
+			allowanceSource: allowance?.source,
+			backoffUntil: backoffActive ? backoffUntil : null,
+			backoffKind: backoffActive
+				? (backoff?.provider.backoffKind ?? "budget")
+				: null,
+			backoffSource: backoffActive ? backoff?.source : undefined,
+			subscriptionUse:
+				usage?.provider.subscriptionUse ??
+				usage?.provider.pace?.subscriptionUse,
+			subscriptionUseSource: usage?.source,
+			pace: quota?.pace ?? null,
 			liveModels: [...modelMap.values()],
-			hasLiveModels: (live?.models?.length ?? 0) > 0,
+			liveModelCount: models.length,
+			liveModelsSource: modelReading?.source,
 			enabledInRunners,
 			activeTierCount,
 		};
