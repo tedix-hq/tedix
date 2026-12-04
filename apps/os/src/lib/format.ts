@@ -1,5 +1,6 @@
 /** Shared text/number formatting for the Tedix OS surfaces. */
 import { useSyncExternalStore } from "react";
+import { STORAGE_GB_BYTES } from "@tedix/api-contract/utils/billing-meters";
 import { formatIsoCardDates } from "@tedix/api-contract/utils/decision-card-copy";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { setOsLocale } from "@/shared/os-locale";
@@ -206,6 +207,14 @@ export const {
 } = createNumberFormatters(osLocale);
 
 export const formatRatioPercent = formatPercent;
+
+export function formatBillingStorage(bytes: number): string {
+	return formatNumber(bytes / STORAGE_GB_BYTES, {
+		style: "unit",
+		unit: "gigabyte",
+		maximumFractionDigits: 1,
+	});
+}
 
 export function formatCurrencyMinorUnits(
 	amount: number,

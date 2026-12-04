@@ -3,12 +3,12 @@ import { BillingCard } from "@/components/billing-card";
 import { Meter } from "@/components/kumo/meter";
 import { Text } from "@/components/kumo/text";
 import { usagePercent } from "@/lib/billing-credits";
-import { formatCount, formatBytes, formatCredits } from "@/lib/format";
+import { formatBillingStorage, formatCount, formatCredits } from "@/lib/format";
 
 /** "12.3 GB" for storage meters; counts stay in their own units. */
 function formatMeterUnits(meter: BillingMeter, units: number): string {
 	if (meter.unit === "bytes") {
-		return formatBytes(units);
+		return formatBillingStorage(units);
 	}
 	return formatCount(units);
 }

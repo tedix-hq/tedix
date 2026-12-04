@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
+	DEFAULT_BILLING_METERS,
+	STORAGE_GB_BYTES,
+} from "@tedix/api-contract/utils/billing-meters";
+import {
+	formatBillingStorage,
 	formatCardPresentationDates,
 	formatCardTextDates,
 	formatCount,
@@ -113,6 +118,23 @@ it("switches between German and US formats and keeps unpriced amounts distinct f
 	expect(formatUsd(0.78)).toBe("$0.78");
 	expect(formatUsd(0.0009)).toBe("$0.0009");
 });
+
+it.each([
+	["en-US", "5 GB", "1 GB", "0.5 GB"],
+	["de-DE", "5\u00a0GB", "1\u00a0GB", "0,5\u00a0GB"],
+])(
+	"formats billing storage in decimal gigabytes under %s",
+	(locale, base, perAgent, partial) => {
+		setOsFormattingPreferences({ locale, timezone: null });
+		expect(
+			formatBillingStorage(DEFAULT_BILLING_METERS.storage.includedBase),
+		).toBe(base);
+		expect(
+			formatBillingStorage(DEFAULT_BILLING_METERS.storage.includedPerAgent),
+		).toBe(perAgent);
+		expect(formatBillingStorage(STORAGE_GB_BYTES / 2)).toBe(partial);
+	},
+);
 
 describe("humanize", () => {
 	it("replaces underscores with spaces", () => {

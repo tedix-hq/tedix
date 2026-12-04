@@ -28,14 +28,15 @@ function Meter({
 }: MeterProps) {
 	useOsFormattingPreferences();
 	const share = max > min ? (value - min) / (max - min) : 0;
+	const valueText = customValue ?? formatPercent(share);
 	return (
 		<KumoMeter
 			value={value}
 			min={min}
 			max={max}
 			locale={osLocale()}
-			customValue={customValue ?? formatPercent(share)}
-			getAriaValueText={() => customValue ?? formatPercent(share)}
+			customValue={showValue ? valueText : undefined}
+			getAriaValueText={() => valueText}
 			aria-label={ariaLabel ?? label}
 			data-slot="meter"
 			label={label}
