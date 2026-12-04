@@ -116,14 +116,6 @@ export async function getOrganizationSecretEgressMode(
 	return metadata?.secretEgressMode === "warn" ? "warn" : "block";
 }
 
-export async function getOrganizationWorkCheckMode(
-	db: DbQueryClient,
-	id: string,
-) {
-	const mode = (await getOrganizationRoutingMetadata(db, id))?.workCheckMode;
-	return mode === "off" || mode === "enforce" ? mode : "observe";
-}
-
 /**
  * Whether the organization turned personal-data redaction on for tool results.
  * Absent or malformed metadata resolves to off.

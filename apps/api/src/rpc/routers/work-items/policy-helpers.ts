@@ -27,6 +27,7 @@ import {
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempts";
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/hand-in";
+import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { requireOrgId } from "../../org-scope";
 import {
 	type BaseContext,
@@ -204,8 +205,8 @@ export async function leadAgentCompletion(
 	attemptId: string;
 } | null> {
 	if (item.disposition !== "accepted" || !actor.sessionId) return null;
-	const ownerOnly = ownerOnlyCompletionProblem(item);
-	if (ownerOnly) return null;
+	const checks = await getRunnerChecks(context.db, item.orgId);
+	if (ownerOnlyCompletionProblem(item, checks)) return null;
 	const ownerId = await workItemDelegationOwnerId(context, item);
 	if (!ownerId) return null;
 	const receipt = await delegatedApprover(context.db, {
@@ -253,7 +254,10 @@ export async function ownAttemptCompletionProblem(
 	item: WorkItem,
 	attempt: WorkAttempt,
 ): Promise<string | undefined> {
-	const reserved = ownerOnlyCompletionProblem(item);
+	const reserved = ownerOnlyCompletionProblem(
+		item,
+		await getRunnerChecks(context.db, item.orgId),
+	);
 	if (reserved) return reserved;
 	const metadata = attempt.metadata;
 	const settlement = WorkAttemptSettlementSchema.safeParse(

@@ -745,7 +745,8 @@ the Work stays open without a failed Attempt.
 Coding Work without delivery proof settles as failed, even when the
 harness exited normally. After success the dispatcher requests Work completion
 under its original session, retaining any denied or interrupted request for
-bounded retry. Owner-only actions (credentials, money, external messages) remain with the owner. A lane's report and
+bounded retry. Work that needs an authority listed in `checks.ownerOnly` of the
+organization runner policy stays with its owner to complete. A lane's report and
 Work completion do not independently verify the result.
 
 If dispatchable Work waits while no dispatcher has admitted an Attempt for a

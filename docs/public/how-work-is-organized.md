@@ -218,8 +218,9 @@ verdict:
   the check waits for Ship to report the deploy and then runs again. If
   something else is missing, such as access or time for data to build up, the
   Work's owner gets a question in the app. Answering it runs the check again.
-  A check still waiting for a deploy after its deadline also becomes a
-  question for the owner.
+  A check with no verdict by its deadline (`checks.deadlineHours`, 24 hours by
+  default), including one still waiting for a deploy, also becomes a question
+  for the owner. Nothing is reopened or extended automatically.
 
 An organization owner or admin can always close the Work with a note instead,
 for example
@@ -228,14 +229,18 @@ for example
 A run that ends without a verdict never counts as a pass. The check stays
 open, retries once, and then waits for the owner's lead agent. The
 organization's runner policy sets the check defaults in its `checks` block:
-`required`, `deadlineHours`, `maxRounds`, `waitForDeploy` and
-`differentModel`.
+`required`, `deadlineHours`, `maxRounds`, `waitForDeploy`, `differentModel`
+and `ownerOnly`, a list of required authorities whose Work only its accountable
+owner may complete.
 
 A check or approval adds a one-line reason to the Work Item, such as
 "Billing always gets an independent check: Changes invoices". To mark an area,
 set `reviewRule` in the project's metadata, for example
 `{ "alwaysCheck": true, "reason": "Changes invoices" }`. Anyone who can edit the
 project can turn the rule on. Only a person can turn it off.
+
+A check's findings are posted as a comment on the Work. A problem that existed
+before the Work started is noted there and is not a reason to fail it.
 
 ## How an agent finds work
 

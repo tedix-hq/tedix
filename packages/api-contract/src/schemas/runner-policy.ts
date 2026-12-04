@@ -666,6 +666,7 @@ export const defaultRunnerChecks = {
 	maxRounds: 3,
 	waitForDeploy: true,
 	differentModel: true,
+	ownerOnly: [] as string[],
 } as const;
 
 const runnerChecksSchema = z.strictObject({
@@ -678,6 +679,8 @@ const runnerChecksSchema = z.strictObject({
 	maxRounds: z.number().int().positive().optional(),
 	waitForDeploy: z.boolean().optional(),
 	differentModel: z.boolean().optional(),
+	/** Required authorities whose Work only its accountable owner may complete. */
+	ownerOnly: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
 });
 
 export type RunnerChecks = Required<z.infer<typeof runnerChecksSchema>>;

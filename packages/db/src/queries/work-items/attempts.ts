@@ -38,7 +38,6 @@ import {
 	jsonRead,
 	jsonWrite,
 } from "../../core-store/dialect";
-import { getOrganizationWorkCheckMode } from "../organizations";
 import { getRunnerChecks } from "../runner-policy";
 import { workAttemptFailureReason } from "./attempt-failure";
 import {
@@ -1663,21 +1662,12 @@ export async function settleWorkItemAttempt(
 			reviewPolicy:
 				review?.policy ?? params.reviewPolicy ?? currentWork.reviewPolicy,
 		};
-		const policy = workReviewPolicy(handInItem);
-		const checkMode =
-			handsIn &&
-			policy === "check" &&
-			params.outcome === "succeeded" &&
-			currentWork.reviewPolicy === "none" &&
-			params.reviewPolicy !== "check" &&
-			checks.requiredOverride === undefined
-				? await getOrganizationWorkCheckMode(db, params.orgId)
-				: "enforce";
 		const ownerCompletionAuthorized = completion?.actor.type === "user";
 		const closesWork =
 			completion &&
-			(ownerCompletionAuthorized || !ownerOnlyCompletionProblem(currentWork)) &&
-			(policy === "none" || (policy === "check" && checkMode !== "enforce"));
+			(ownerCompletionAuthorized ||
+				!ownerOnlyCompletionProblem(currentWork, checks)) &&
+			workReviewPolicy(handInItem) === "none";
 		const { statements: handIn, passParent } = await buildHandInStatements(db, {
 			item: handInItem,
 			// The check brief and result version read what this settlement reports.
@@ -1686,7 +1676,6 @@ export async function settleWorkItemAttempt(
 			at: settledAt,
 			summary: params.summary ?? summary,
 			review,
-			checkMode,
 			checks,
 			ownerCompletionAuthorized,
 			laneResult: settlementMetadata.laneResult,

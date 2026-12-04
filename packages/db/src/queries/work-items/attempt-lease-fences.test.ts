@@ -88,7 +88,6 @@ async function fixture() {
 		id: "org",
 		slug: "org",
 		name: "Example",
-		metadata: { workCheckMode: "enforce" },
 	});
 	// The area's owners ask for a check on everything handed in under it.
 	await db.insert(projects).values({
@@ -771,91 +770,6 @@ describe("Work review on hand-in", () => {
 		});
 	});
 
-	it("recovers a parent left pointing at a completed landed Fix", async () => {
-		const { db, sqlite, checkId, original, children } = await handedInCheck();
-		await db
-			.update(workItems)
-			.set({ disposition: "completed", metadata: { reviewStep: "fix" } })
-			.where(eq(workItems.id, checkId));
-		// Rewrite the Check's Attempt as a Fix session's landed one; that history
-		// is the starting point, not a fence under test.
-		sqlite.exec("DROP TRIGGER work_attempt_admission_update_guard");
-		await db
-			.update(workAttempts)
-			.set({
-				outcome: "landed_unverified",
-				runtimeState: "finished",
-				finishedAt: at,
-				executorType: "external_agent",
-				executorId: "agent",
-				executorSessionId: "fix-session",
-				externalSessionKey: "codex:fix-session",
-			})
-			.where(eq(workAttempts.id, "check-attempt"));
-		await recordOverdueWorkReviews(db, "org", at);
-		await recordOverdueWorkReviews(db, "org", at);
-		const parent = await original();
-		expect(
-			(await children()).filter((c) => c.disposition === "accepted"),
-		).toHaveLength(1);
-		expect(
-			(await children()).find((c) => c.id === parent.reviewWorkItemId),
-		).toMatchObject({
-			dispatchState: "ready",
-			metadata: {
-				reviewStep: "check",
-				reviewVersion: "attempt check-attempt",
-				reviewExcludedSessionId: "fix-session",
-			},
-		});
-	});
-
-	it.each(["completed", "cancelled"] as const)(
-		"replaces a %s review even before its deadline and after an overdue notice",
-		async (disposition) => {
-			const { db, checkId, original, children } = await handedInCheck();
-			await db
-				.update(workItems)
-				.set({
-					disposition,
-					metadata: {
-						reviewStep: "check",
-						reviewVersion: "commits fixed-version",
-						reviewExcludedSessionId: "fix-session",
-					},
-				})
-				.where(eq(workItems.id, checkId));
-			const parent = await original();
-			await db.insert(workItemComments).values({
-				id: `work:review-overdue:${parent.reviewDueAt}`,
-				orgId: "org",
-				workItemId: "work",
-				authorType: "system",
-				body: "Already noticed",
-				createdAt: at,
-			});
-			await recordOverdueWorkReviews(db, "org", at);
-			await recordOverdueWorkReviews(db, "org", at);
-			const repaired = await original();
-			expect(repaired.reviewWorkItemId).not.toBe(checkId);
-			expect(repaired.reviewRound).toBe(parent.reviewRound);
-			expect(
-				(await children()).filter((c) => c.disposition === "accepted"),
-			).toHaveLength(1);
-			expect(
-				(await children()).find((c) => c.id === repaired.reviewWorkItemId),
-			).toMatchObject({
-				dispatchState: "ready",
-				executorId: "any-local",
-				metadata: {
-					reviewStep: "check",
-					reviewVersion: "commits fixed-version",
-					reviewExcludedSessionId: "fix-session",
-				},
-			});
-		},
-	);
-
 	it("does not read a completed run without a verdict as a passed check", async () => {
 		const { settleCheck, original } = await handedInCheck();
 		await settleCheck("succeeded", {
@@ -1084,6 +998,7 @@ describe("Work review on hand-in", () => {
 			expect(readiness?.readiness.reasons[0]?.detail).toContain(commitSha);
 			expect(await db.select().from(workInteractions)).toEqual([]);
 			const due = "2026-10-03T00:00:00.000Z";
+			const { reviewDueAt } = await original();
 			if (shipped) {
 				await releaseWorkDeployBlocks(db, {
 					orgId: "org",
@@ -1092,12 +1007,8 @@ describe("Work review on hand-in", () => {
 					now: at,
 				});
 				expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toBeNull();
-				// A released Check is runnable, so the deadline only opens it wider.
-				await recordOverdueWorkReviews(db, "org", due);
-				expect(await db.select().from(workInteractions)).toEqual([]);
-				return;
 			}
-			// Past the deadline without a deploy, the wait becomes the owner's decision.
+			// Past the deadline with no verdict, the Check becomes the owner's decision.
 			await recordOverdueWorkReviews(db, "org", due);
 			await recordOverdueWorkReviews(db, "org", due);
 			const [decided] = await children();
@@ -1106,7 +1017,9 @@ describe("Work review on hand-in", () => {
 				version: decided!.version,
 			});
 			expect(await getWorkRunBlockWait(db, "org", decided!.id, due)).toContain(
-				`Ship has not reported ${commitSha} live`,
+				shipped
+					? "had no verdict by its deadline"
+					: `Ship has not reported ${commitSha} live`,
 			);
 			const asked = await db.select().from(workInteractions);
 			expect(asked).toHaveLength(1);
@@ -1119,7 +1032,8 @@ describe("Work review on hand-in", () => {
 			expect(
 				(await db.select().from(workEvents)).map((e) => e.eventType),
 			).toContain("work.review_decision_requested");
-			expect((await original()).reviewDueAt! > due).toBe(true);
+			// The deadline is not extended.
+			expect((await original()).reviewDueAt).toBe(reviewDueAt);
 		},
 	);
 
@@ -1185,19 +1099,15 @@ describe("Work review on hand-in", () => {
 				],
 			}),
 		);
-		const filed = (await original()).metadata?.reviewFindings as {
-			id: string;
-			workItemId?: string;
-		}[];
-		expect(filed.map((f) => f.id)).toEqual(["F1", "F2"]);
-		const [preExisting] = await db
-			.select()
-			.from(workItems)
-			.where(eq(workItems.id, filed[1]!.workItemId!));
-		expect(preExisting).toMatchObject({
-			title: "The login page is slow",
-			disposition: "proposed",
-		});
+		expect((await original()).metadata?.reviewFindings).toEqual([
+			expect.objectContaining({ id: "F1", text: "The endpoint returns 500" }),
+			{
+				id: "F2",
+				text: "The login page is slow",
+				round: 1,
+				preExisting: true,
+			},
+		]);
 
 		await run((await step()).id, "succeeded", {
 			laneResult: { commitSha: "a".repeat(40) },
@@ -1289,7 +1199,7 @@ describe("Work review on hand-in", () => {
 		});
 	});
 
-	it("does not block Work on findings that existed before it", async () => {
+	it("keeps a failed verdict that names only pre-existing findings", async () => {
 		const { settleCheck, original } = await handedInCheck();
 		await settleCheck(
 			"succeeded",
@@ -1299,8 +1209,9 @@ describe("Work review on hand-in", () => {
 			}),
 		);
 		expect(await original()).toMatchObject({
-			disposition: "completed",
-			metadata: { reviewRoundsToPass: 1 },
+			disposition: "accepted",
+			reviewRound: 1,
+			metadata: { reviewLastVerdict: { verdict: "fail" } },
 		});
 	});
 
@@ -1358,71 +1269,21 @@ describe("Work review on hand-in", () => {
 		).toBe(true);
 	});
 
-	it("opens an overdue review to any executor, then asks the owner", async () => {
-		const { db } = await fixture();
-		const id = "6c0f1a52-3d2e-4b7a-8c1d-0e9f2a4b5c61";
-		await db.insert(workItems).values({
-			id,
-			orgId: "org",
-			projectId: "area",
-			title: "Owned work",
-			disposition: "accepted",
-			accountableOwnerType: "user",
-			accountableOwnerId: "owner",
-			admissionSpecRevision: "test",
-			createdAt: start,
-		});
-		await db.insert(workAttempts).values({
-			id: "owned-attempt",
-			orgId: "org",
-			workItemId: id,
-			admissionId: "owned-admission",
-			executorType: "external_agent",
-			executorId: "agent",
-			executorSessionId: "session",
-			externalSessionKey: "codex:session",
-			runtimeState: "running",
-			attemptNumber: 1,
-			startedAt: start,
-			heartbeatAt: start,
-			expiresAt: expiry,
-		});
-		const { workItem } = await settleWorkItemAttempt(db, {
-			...caller,
-			workItemId: id,
-			attemptId: "owned-attempt",
-			outcome: "landed_unverified",
-			settledAt: at,
-		});
-		const check = workItem.reviewWorkItemId!;
+	it("leaves a Check that is running at its deadline to settle on its own", async () => {
+		const { db, sqlite, children } = await handedInCheck();
+		const due = "2026-10-03T00:00:00.000Z";
+		sqlite.exec("DROP TRIGGER work_attempt_admission_update_guard");
 		await db
-			.update(workItems)
-			.set({
-				metadata: { reviewStep: "check", reviewExcludedLane: "codex" },
-			})
-			.where(eq(workItems.id, check));
-		const due1 = "2026-10-03T00:00:00.000Z";
-		await recordOverdueWorkReviews(db, "org", due1);
-		const [opened] = await db
-			.select()
-			.from(workItems)
-			.where(eq(workItems.id, check));
-		expect(opened!.metadata).toMatchObject({
-			reviewExcludedLane: null,
-			reviewOpenedAt: due1,
-		});
+			.update(workAttempts)
+			.set({ expiresAt: "2026-10-04T00:00:00.000Z" })
+			.where(eq(workAttempts.id, "check-attempt"));
+		const before = await children();
+		await recordOverdueWorkReviews(db, "org", due);
+		expect(await children()).toEqual(before);
 		expect(await db.select().from(workInteractions)).toEqual([]);
-		const due2 = "2026-10-05T00:00:00.000Z";
-		await recordOverdueWorkReviews(db, "org", due2);
-		await recordOverdueWorkReviews(db, "org", due2);
-		const cards = await db.select().from(workInteractions);
-		expect(cards).toHaveLength(1);
-		expect(cards[0]).toMatchObject({ targetId: "owner", workItemId: id });
 		expect(
-			(cards[0]!.metadata as any).decisionDeck.options.map(
-				(o: { effect: { kind: string } }) => o.effect.kind,
-			),
-		).toEqual(["complete_work", "cancel_work", "own_work"]);
+			(await db.select().from(workItemComments)).map((c) => c.body).join(),
+		).not.toContain("Review overdue");
 	});
 
 	it("never opens a second check while the original has one open", async () => {
@@ -1515,9 +1376,8 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
-	it("honors a person's change from approval to Check even when automatic checks are off", async () => {
+	it("honors a person's change from approval to Check", async () => {
 		const { db } = await fixture();
-		await db.update(organizations).set({ metadata: { workCheckMode: "off" } });
 		await db.update(workItems).set({
 			reviewPolicy: "approval",
 			accountableOwnerType: "user",
@@ -1544,7 +1404,6 @@ describe("Work review on hand-in", () => {
 
 	it("honors an explicit Check after self-verification and records a lead's closeout on both items", async () => {
 		const { db } = await fixture();
-		await db.update(organizations).set({ metadata: { workCheckMode: "off" } });
 		await db.update(projects).set({ metadata: {} });
 		await db.update(workItems).set({ reviewPolicy: "check" });
 		await db.insert(workEvidence).values({
@@ -1942,96 +1801,6 @@ describe("Attempt lease write fences", () => {
 			).disposition,
 		).toBe("completed");
 	});
-	it.each(["off", "observe"] as const)(
-		"runs new checks in %s mode without holding the original Work",
-		async (mode) => {
-			const { db } = await fixture();
-			await db
-				.update(organizations)
-				.set({ metadata: mode === "off" ? { workCheckMode: "off" } : {} });
-			const settledAt = "2026-10-01T00:01:00.000Z";
-			const checkedAt = "2026-10-01T00:02:00.000Z";
-			const result = await settleWorkItemAttempt(db, {
-				...caller,
-				settledAt,
-				outcome: "succeeded",
-			});
-			expect(result.workItem).toMatchObject({
-				disposition: "completed",
-				reviewWorkItemId: null,
-			});
-			const checks = await db
-				.select()
-				.from(workItems)
-				.where(eq(workItems.reviewOfWorkItemId, "work"));
-			if (mode === "off") {
-				expect(checks).toEqual([]);
-				return;
-			}
-			expect(checks).toHaveLength(1);
-			const [check] = checks;
-			await db.insert(workAttempts).values({
-				id: "check-attempt",
-				orgId: "org",
-				workItemId: check!.id,
-				executorType: "tedi",
-				executorId: "checker",
-				runtimeState: "running",
-				attemptNumber: 1,
-				startedAt: settledAt,
-				heartbeatAt: settledAt,
-				expiresAt: expiry,
-			});
-			await settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId: check!.id,
-				attemptId: "check-attempt",
-				executor: { type: "tedi", id: "checker" },
-				outcome: "succeeded",
-				settledAt: checkedAt,
-				metadata: verdictMetadata({
-					verdict: "fail",
-					findings: ["The result missed its target"],
-				}),
-			});
-			const events = await db
-				.select()
-				.from(workEvents)
-				.where(eq(workEvents.workItemId, "work"));
-			expect(
-				events.find((event) => event.eventType === "work.check_observed")
-					?.payload,
-			).toMatchObject({
-				wouldBlock: true,
-				verdict: "fail",
-				checkWorkItemId: check!.id,
-			});
-			const [parent] = await db
-				.select()
-				.from(workItems)
-				.where(eq(workItems.id, "work"));
-			expect(parent).toMatchObject({
-				disposition: "completed",
-				completedAt: settledAt,
-				reviewWorkItemId: null,
-			});
-			expect(
-				await db
-					.select()
-					.from(workItems)
-					.where(eq(workItems.reviewOfWorkItemId, "work")),
-			).toHaveLength(1);
-			expect(
-				await summarizeWorkVerificationOutcomes(db, {
-					orgId: "org",
-					since: start,
-					until: checkedAt,
-					observedAt: checkedAt,
-				}),
-			).toMatchObject([{ observedChecks: 1, wouldBlock: 1 }]);
-		},
-	);
-
 	it("reports evidence and later outcomes for the original area, without double-counting wait", async () => {
 		const { db } = await fixture();
 		await db.update(projects).set({ metadata: {} });

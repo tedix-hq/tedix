@@ -50,18 +50,13 @@ export function listRunnerPolicyRevisions(
 export async function getRunnerChecks(
 	db: DbQueryClient,
 	orgId: string,
-): Promise<RunnerChecks & { requiredOverride?: boolean }> {
+): Promise<RunnerChecks> {
 	// Organization runner policy revisions are stored in the Postgres core.
 	const [current] =
 		coreStore(db) === "postgres"
 			? await listRunnerPolicyRevisions(db, orgId, 1)
 			: [];
-	const checks = current?.policy.checks;
-	return {
-		...defaultRunnerChecks,
-		...checks,
-		requiredOverride: checks?.required,
-	};
+	return { ...defaultRunnerChecks, ...current?.policy.checks };
 }
 
 export async function appendRunnerPolicyRevision(

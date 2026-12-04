@@ -60,6 +60,18 @@ vi.mock(
 		resolveAuthorizedExternalAgentMcpSession: session,
 	}),
 );
+// The organization's checks keep Work needing the billing authority for its owner.
+vi.mock("@tedix/db/queries/runner-policy", async (original) => {
+	const { defaultRunnerChecks } =
+		await import("@tedix/api-contract/schemas/runner-policy");
+	return {
+		...(await original<typeof import("@tedix/db/queries/runner-policy")>()),
+		getRunnerChecks: async () => ({
+			...defaultRunnerChecks,
+			ownerOnly: ["billing"],
+		}),
+	};
+});
 const id = "11111111-1111-4111-8111-111111111111";
 
 async function fixture({
@@ -422,8 +434,9 @@ describe("verified native artifact completion", () => {
 					"UPDATE work_admissions SET decision='admitted',rejection_code=NULL,rejection_reason=NULL,rejection_key=NULL",
 				],
 				[
-					"UPDATE work_items SET title='Send an email to the customer'",
-					"UPDATE work_items SET title='Repair test failure'",
+					// Edit the authority in place: only the owner-only list may refuse.
+					"DROP TRIGGER work_items_admission_revision_update_guard; UPDATE work_items SET required_authorities='[\"billing\"]'",
+					"UPDATE work_items SET required_authorities='[]'",
 				],
 				[
 					"UPDATE work_items SET disposition='cancelled'",
@@ -647,17 +660,18 @@ describe("owner-granted external-agent Work management", () => {
 					repository: "example/repo",
 				});
 			const ownerOnly = state === "owner-only closeout retry";
-			const contract = {
-				version: 1,
-				doneLooksLike: ownerOnly
-					? "Billing is updated."
-					: "The fix is on main.",
-			};
+			const contract = { version: 1, doneLooksLike: "The fix is on main." };
+			// Set the authority in place, keeping the admitted revision.
+			sqlite.exec("DROP TRIGGER work_items_admission_revision_update_guard");
 			sqlite
 				.prepare(
-					"UPDATE work_items SET disposition='accepted', review_policy='none', work_kind='coding', acceptance_contract=? WHERE id=?",
+					"UPDATE work_items SET disposition='accepted', review_policy='none', work_kind='coding', acceptance_contract=?, required_authorities=? WHERE id=?",
 				)
-				.run(JSON.stringify(contract), id);
+				.run(
+					JSON.stringify(contract),
+					JSON.stringify(ownerOnly ? ["billing"] : []),
+					id,
+				);
 			const base = {
 				orgId: "org",
 				workItemId: id,
@@ -768,7 +782,7 @@ describe("owner-granted external-agent Work management", () => {
 				await expect(settle()).rejects.toMatchObject({
 					code: "FORBIDDEN",
 					message:
-						"The accepted action requires the Work owner to complete it.",
+						"The organization's checks keep Work that needs billing for its owner to complete.",
 				});
 				await expect(settle(null)).resolves.toMatchObject({
 					attempt: { outcome: "succeeded" },

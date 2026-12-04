@@ -1,5 +1,4 @@
 import { settleWorkItemAttempt } from "./attempts";
-import { recordOverdueWorkReviews } from "./hand-in";
 import { deriveWorkItemReadiness } from "./readiness";
 import {
 	createChildWorkItem,
@@ -212,75 +211,6 @@ for (const store of ["d1", "postgres"] as const)
 		}, 30000);
 		afterAll(async () => {
 			await close?.();
-		});
-
-		it("offers a new Check when a finished Fix or Check leaves the review open", async () => {
-			const items = coreTable(db, workItems);
-			for (const step of ["fix", "check"] as const) {
-				const parentId = `recovery-${step}`;
-				const reviewId = `${parentId}-finished`;
-				await db.insert(items).values({
-					id: parentId,
-					orgId: "orchard",
-					projectId: "trees",
-					title: "Recover a finished review",
-					disposition: "accepted",
-					workClass: "maintenance",
-					purposeExceptionExpiresAt: expires,
-					reviewPolicy: "check",
-					handedInAt: at,
-					reviewDueAt: expires,
-					reviewWorkItemId: reviewId,
-					dispatchState: "held",
-					metadata: {},
-					admissionSpecRevision: parentId,
-					createdAt: at,
-				});
-				await db.insert(items).values({
-					id: reviewId,
-					orgId: "orchard",
-					projectId: "trees",
-					title: "Finished review",
-					disposition: step === "fix" ? "completed" : "cancelled",
-					reviewOfWorkItemId: parentId,
-					parentWorkItemId: parentId,
-					metadata: {
-						reviewStep: step === "fix" ? "fix" : "check",
-						reviewVersion: "commits fixed",
-					},
-					admissionSpecRevision: reviewId,
-					createdAt: at,
-				});
-			}
-			await recordOverdueWorkReviews(db, "orchard", at);
-			await recordOverdueWorkReviews(db, "orchard", at);
-			for (const step of ["fix", "check"]) {
-				const parentId = `recovery-${step}`;
-				const parent = await getWorkItemById(db, parentId, "orchard");
-				const checks = await db
-					.select()
-					.from(items)
-					.where(eq(items.reviewOfWorkItemId, parentId));
-				expect(
-					checks.filter((c) => c.disposition === "accepted"),
-				).toMatchObject([
-					{
-						id: parent!.reviewWorkItemId,
-						dispatchState: "ready",
-						executorId: "any-local",
-						metadata: { reviewStep: "check", reviewVersion: "commits fixed" },
-					},
-				]);
-				expect(
-					await deriveWorkItemReadiness(db, {
-						orgId: "orchard",
-						workItemId: parent!.reviewWorkItemId!,
-						derivedAt: at,
-					}),
-				).toMatchObject({ ready: true });
-				await db.delete(items).where(eq(items.reviewOfWorkItemId, parentId));
-				await db.delete(items).where(eq(items.id, parentId));
-			}
 		});
 
 		it("reads exact totals, native JSON and large ID sets without losing tenant filters", async () => {

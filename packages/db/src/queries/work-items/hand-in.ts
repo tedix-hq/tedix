@@ -1,5 +1,3 @@
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
-import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import type { BatchItem } from "drizzle-orm/batch";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import {
@@ -20,7 +18,6 @@ import {
 	type RunnerChecks,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { getRunnerChecks } from "../runner-policy";
-import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {
 	containsCardSecret,
 	CARD_SECRET_MESSAGE,
@@ -62,46 +59,29 @@ import {
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { HandInReview } from "./review-level";
 
-/** Human-reserved classes whose Work only the owner may complete. */
-const OWNER_COMPLETION_CLASSES = new Set([
-	"credentials",
-	"money",
-	"external_message",
-]);
+/** Work needing an authority that the organization's checks keep for its owner. */
+export function ownerOnlyCompletionProblem(
+	item: Pick<WorkItem, "requiredAuthorities">,
+	checks: Pick<RunnerChecks, "ownerOnly">,
+): string | undefined {
+	const kept = item.requiredAuthorities.find((authority) =>
+		checks.ownerOnly.includes(authority),
+	);
+	return kept
+		? `The organization's checks keep Work that needs ${kept} for its owner to complete.`
+		: undefined;
+}
 
-/** Accepted billing, credential, payment or messaging actions stay owner-only. */
-export function ownerOnlyCompletionProblem(item: WorkItem): string | undefined {
-	// The accepted outcome defines the action; descriptions can contain past incidents.
-	const completionScope =
-		item.acceptanceContract?.doneLooksLike?.trim() || item.description || "";
-	const scope = withoutNegatedClauses(`${item.title}\n${completionScope}`);
-	// In coding closeout, a UI edit or description of what users see can name
-	// the consent interface. Leave other clauses for the shared action matcher.
-	const actionScope =
-		item.workKind === "coding"
-			? scope
-					.replace(
-						/^([ \t]*(?:simplify|redesign|restyle|reword)[ \t]+(?:the[ \t]+)?(?:[\w-]+[ \t]+)?OAuth)[ \t]+consent(?=[ \t]+(?:screen|page|UI)(?:[ \t]+with[ \t]+[\w-]+)?[ \t]*$)/gim,
-						"$1",
-					)
-					.replace(
-						/^([ \t]*In[ \t]+(?:[\w-]+[ \t]+){0,4}inbound[ \t]+OAuth)[ \t]+consent(?=,[ \t]+users can\b)/gim,
-						"$1",
-					)
-			: scope;
-	const reserved = humanReservedActionClasses(actionScope);
-	if (
-		/\bbilling\b/i.test(scope) ||
-		reserved.some((id) => OWNER_COMPLETION_CLASSES.has(id))
-	)
-		return "The accepted action requires the Work owner to complete it.";
-	return undefined;
+/** "review" is an older name for "check": both mean one independent check. */
+export function normalizeWorkReviewPolicy<
+	P extends WorkItemReviewPolicy | undefined,
+>(policy: P): P {
+	return (policy === "review" ? "check" : policy) as P;
 }
 
 const policyOrder: readonly WorkItemReviewPolicy[] = [
 	"none",
 	"check",
-	"review",
 	"approval",
 ];
 
@@ -117,7 +97,7 @@ export function defaultWorkReviewPolicy(
 export function workReviewPolicy(item: WorkItem): WorkItemReviewPolicy {
 	return item.riskLevel === "critical" || item.metadata?.destructive === true
 		? "approval"
-		: item.reviewPolicy;
+		: normalizeWorkReviewPolicy(item.reviewPolicy);
 }
 
 export function assertWorkReviewPolicyChange(
@@ -125,7 +105,9 @@ export function assertWorkReviewPolicyChange(
 	policy: WorkItemReviewPolicy | undefined,
 	actor: { type: string },
 ) {
-	if (policy === undefined || policy === item.reviewPolicy) return;
+	policy = normalizeWorkReviewPolicy(policy);
+	const current = normalizeWorkReviewPolicy(item.reviewPolicy);
+	if (policy === undefined || policy === current) return;
 	if (item.handedInAt || item.reviewOfWorkItemId)
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -133,7 +115,7 @@ export function assertWorkReviewPolicyChange(
 		);
 	if (
 		actor.type !== "user" &&
-		policyOrder.indexOf(policy) < policyOrder.indexOf(item.reviewPolicy)
+		policyOrder.indexOf(policy) < policyOrder.indexOf(current)
 	)
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -172,9 +154,8 @@ type ReviewFinding = {
 	id: string;
 	text: string;
 	round: number;
-	/** Existed before this Work: filed as its own Work and never blocks this one. */
+	/** Existed before this Work: noted on it, not a reason to fail it. */
 	preExisting?: boolean;
-	workItemId?: string;
 };
 
 const findingKey = (text: string) =>
@@ -202,9 +183,6 @@ function postedReviewFindings(
 								text: f.text,
 								round: f.round,
 								...(f.preExisting === true ? { preExisting: true } : {}),
-								...(typeof f.workItemId === "string"
-									? { workItemId: f.workItemId }
-									: {}),
 							},
 						]
 					: [],
@@ -215,7 +193,7 @@ function postedReviewFindings(
 /**
  * Sort a check's findings against what is already posted on the original.
  * A finding that names a posted id (F2) or repeats its text points at that
- * finding and is never posted again. "[pre-existing]" findings never block.
+ * finding and is never posted again. "[pre-existing]" findings are only noted.
  */
 function classifyReviewFindings(
 	findings: readonly string[],
@@ -567,7 +545,7 @@ function noOpenCheck(db: DbQueryClient, parent: { orgId: string; id: string }) {
 /** How every check reports, for any kind of Work (code, documents, operations, sales). */
 const CHECK_FINDING_RULES = `How to report:
 - Name a class of problem once ("every place that does X"), not each instance.
-- A problem that already existed before this Work started is pre-existing: begin that finding with "[pre-existing]". It does not block this Work and is filed as its own Work.
+- A problem that already existed before this Work started is pre-existing: begin that finding with "[pre-existing]". It is posted as a comment on the Work and is not a reason to fail it; pass when everything else is met.
 - Never repeat a finding already posted (listed above, if any). If one is still open, give only its id, for example "F2".
 - Judge by the organization's rules as currently published on its main line (for code, the main branch's guides and skills; otherwise its published guides and policies), never by rules that this Work added or changed.`;
 
@@ -603,7 +581,7 @@ function checkBrief(
 				.slice(-30)
 				.map(
 					(f) =>
-						`- ${f.id} (round ${f.round}${f.preExisting ? ", pre-existing, filed separately" : ""}): ${f.text}`,
+						`- ${f.id} (round ${f.round}${f.preExisting ? ", pre-existing" : ""}): ${f.text}`,
 				)
 				.join("\n")}`,
 		);
@@ -640,6 +618,7 @@ function createReviewStep(
 		posted?: readonly ReviewFinding[];
 		/** The fix after the last allowed failed check: rethink, do not patch. */
 		rethink?: boolean;
+		/** A check of closed Work: its verdict is recorded and reopens nothing. */
 		observe?: boolean;
 		detachedFromCheck?: string;
 	},
@@ -653,13 +632,7 @@ function createReviewStep(
 	const items = coreTable(db, d1WorkItems);
 	const { checks } = params;
 	const check = params.step === "check";
-	const verb = check
-		? parent.reviewPolicy === "review"
-			? "Review"
-			: "Check"
-		: params.rethink
-			? "Rethink"
-			: "Fix";
+	const verb = check ? "Check" : params.rethink ? "Rethink" : "Fix";
 	const description = check
 		? checkBrief(parent, { ...params, waitForDeploy: checks.waitForDeploy })
 		: params.rethink
@@ -973,7 +946,7 @@ function awaitsEscalatedReviewDecision(item: WorkItem) {
 		item.handedInAt &&
 		!item.reviewOfWorkItemId &&
 		!item.metadata?.reviewStep &&
-		(policy === "check" || policy === "review") &&
+		policy === "check" &&
 		item.reviewRound > reviewRoundCap(item) &&
 		(!item.reviewWorkItemId ||
 			item.reviewWorkItemId !== item.metadata?.reviewExtraCheckId)
@@ -1640,12 +1613,11 @@ export async function buildHandInStatements(
 		laneResult?: JsonValue;
 		/** The level chosen from the result, with its one-line reason. */
 		review?: HandInReview;
-		checkMode: "off" | "observe" | "enforce";
 		checks: RunnerChecks;
 		ownerCompletionAuthorized?: boolean;
 	},
 ): Promise<{ statements: BatchItem<"sqlite">[]; passParent?: WorkItem }> {
-	const { item, attempt, outcome, at, winner, checkMode, checks } = params;
+	const { item, attempt, outcome, at, winner, checks } = params;
 	if (item.disposition !== "accepted" && item.metadata?.reviewCompletionId)
 		return { statements: [] };
 	const items = coreTable(db, d1WorkItems);
@@ -1655,7 +1627,7 @@ export async function buildHandInStatements(
 		item.reviewOfWorkItemId ?? (check ? item.parentWorkItemId : null);
 	// The verdict, not the run outcome, decides a check. A run that crashed,
 	// timed out or returned no verdict is a failed run only.
-	const rawVerdict =
+	const verdict =
 		check && outcome === "succeeded"
 			? reviewVerdictOf(params.laneResult, item.metadata?.reviewVersion)
 			: undefined;
@@ -1672,26 +1644,18 @@ export async function buildHandInStatements(
 			: undefined;
 	const posted = original ? postedReviewFindings(original) : [];
 	const sorted =
-		original && rawVerdict && rawVerdict.verdict !== "cannot_judge"
+		original && verdict && verdict.verdict !== "cannot_judge"
 			? classifyReviewFindings(
-					rawVerdict.findings,
+					verdict.findings,
 					posted,
 					original.reviewRound + 1,
-					rawVerdict.evidence,
+					verdict.evidence,
 				)
 			: undefined;
-	// A fail that names only pre-existing problems does not block this Work.
-	const verdict: ReviewVerdict | undefined =
-		rawVerdict?.verdict === "fail" &&
-		sorted &&
-		rawVerdict.findings.length > 0 &&
-		!sorted.fresh.length &&
-		!sorted.stillOpen.length
-			? { ...rawVerdict, verdict: "pass" }
-			: rawVerdict;
 	const fixSucceeded = !check && succeeded;
 	const reviewPassed = verdict?.verdict === "pass";
 	const reviewFailed = verdict?.verdict === "fail";
+	// A check of closed Work only records its verdict.
 	const observe = check && item.metadata?.reviewMode === "observe";
 	const detached =
 		!original ||
@@ -1708,15 +1672,14 @@ export async function buildHandInStatements(
 	) {
 		// A review step is never itself reviewed.
 		const policy = check || reviewOf ? "none" : workReviewPolicy(item);
-		const wouldComplete =
-			policy === "none" || (policy === "check" && checkMode !== "enforce");
 		const ownerCloseout =
-			wouldComplete && !check && !reviewOf && !params.ownerCompletionAuthorized
-				? ownerOnlyCompletionProblem(item)
+			policy === "none" &&
+			!check &&
+			!reviewOf &&
+			!params.ownerCompletionAuthorized
+				? ownerOnlyCompletionProblem(item, checks)
 				: undefined;
-		const completes = wouldComplete && !ownerCloseout;
-		const observeCheck =
-			completes && policy === "check" && checkMode === "observe";
+		const completes = policy === "none" && !ownerCloseout;
 		const verification =
 			completes && outcome === "succeeded"
 				? settlementVerification(
@@ -1724,9 +1687,7 @@ export async function buildHandInStatements(
 						await submittedVerificationRefs(db, attempt),
 					)
 				: settlementVerification(undefined);
-		const needsCheck =
-			!ownerCloseout &&
-			((policy === "check" && checkMode !== "off") || policy === "review");
+		const needsCheck = policy === "check";
 		const stepId = needsCheck ? crypto.randomUUID() : null;
 		const reviewerId =
 			policy === "approval"
@@ -1804,7 +1765,6 @@ export async function buildHandInStatements(
 								unverifiedRounds: params.review.unverifiedRounds,
 							}
 						: {}),
-					...(policy === "check" ? { checkMode } : {}),
 					...(completes ? verification : {}),
 				},
 			}),
@@ -1815,7 +1775,7 @@ export async function buildHandInStatements(
 					item,
 					attempt,
 					at,
-					body: `${policy === "approval" ? "Needs approval" : observeCheck ? "Independent check in observe mode" : "Sent to an independent check"}: ${params.review.reason}`,
+					body: `${policy === "approval" ? "Needs approval" : "Sent to an independent check"}: ${params.review.reason}`,
 				}),
 			);
 		if (stepId)
@@ -1825,13 +1785,10 @@ export async function buildHandInStatements(
 					id: stepId,
 					step: "check",
 					at,
-					observe: observeCheck,
 					evidence: originalEvidence(attempt),
 					version: resultVersionOf(attempt),
 					posted: postedReviewFindings(item),
-					after: observeCheck
-						? sql`handed_in_attempt_id = ${attempt.id} AND ${winner}`
-						: sql`review_work_item_id = ${stepId}`,
+					after: sql`review_work_item_id = ${stepId}`,
 					excludedSession: sessionOf(attempt),
 					excludedLane:
 						attempt.executorType === "external_agent"
@@ -1923,7 +1880,7 @@ export async function buildHandInStatements(
 
 	const finished = check && reviewPassed;
 	const ownerCloseout = finished
-		? ownerOnlyCompletionProblem(parent)
+		? ownerOnlyCompletionProblem(parent, checks)
 		: undefined;
 	const round = parent.reviewRound + (check && reviewFailed ? 1 : 0);
 	// The last allowed failed check asks the maker to rethink instead of
@@ -1939,20 +1896,11 @@ export async function buildHandInStatements(
 		textOf(item.metadata?.reviewVersion, 1000) ?? verdict?.coversVersion;
 	const fresh = sorted?.fresh ?? [];
 	const stillOpen = sorted?.stillOpen ?? [];
-	// Pre-existing problems become their own Work (a few per check, the rest
-	// stay listed) and never block this one.
-	const preExisting = (sorted?.preExisting ?? []).map((f, i) =>
-		i < 5 ? { ...f, workItemId: crypto.randomUUID() } : f,
-	);
+	const preExisting = sorted?.preExisting ?? [];
 	const findings = [...posted, ...fresh, ...preExisting].slice(-100);
 	const blocking = [...stillOpen, ...fresh];
 	const listed = (list: readonly ReviewFinding[]) =>
-		list
-			.map(
-				(f) =>
-					`- ${f.id}: ${f.text}${f.workItemId ? ` (Work ${f.workItemId})` : ""}`,
-			)
-			.join("\n");
+		list.map((f) => `- ${f.id}: ${f.text}`).join("\n");
 	if (check && verdict) {
 		const note = [
 			finished
@@ -1965,7 +1913,7 @@ export async function buildHandInStatements(
 				? `Still open: ${stillOpen.map((f) => f.id).join(", ")}.`
 				: "",
 			preExisting.length
-				? `Pre-existing, filed as their own Work and not blocking this one:\n${listed(preExisting)}`
+				? `Pre-existing, noted and not a reason to fail this Work:\n${listed(preExisting)}`
 				: "",
 			rethink
 				? `That is ${maxRounds} failed checks. Instead of another fix round, the maker is asked to rethink the approach in Work ${stepId}.`
@@ -2006,60 +1954,6 @@ export async function buildHandInStatements(
 				)
 				.onConflictDoNothing(),
 		);
-		const filed = preExisting.filter((f) => f.workItemId);
-		if (filed.length) {
-			const { lifecycleEventInsert } = await import("./crud");
-			for (const finding of filed)
-				statements.push(
-					db.insert(items).select(
-						db
-							.select({
-								id: sql<string>`${finding.workItemId!}`.as("id"),
-								orgId: items.orgId,
-								title: sql<string>`${finding.text.slice(0, 500)}`.as("title"),
-								description:
-									sql<string>`${`Found by check round ${checkRound} of Work ${parent.id} as finding ${finding.id}. It existed before that Work started, so it did not block it.\n\n${finding.text}`}`.as(
-										"description",
-									),
-								workKind: items.workKind,
-								disposition: sql<"proposed">`'proposed'`.as("disposition"),
-								priority: items.priority,
-								projectId: items.projectId,
-								accountableOwnerType: items.accountableOwnerType,
-								accountableOwnerId: items.accountableOwnerId,
-								admissionSpecRevision: sql<string>`${finding.workItemId!}`.as(
-									"admission_spec_revision",
-								),
-								metadata: sql<Record<string, JsonValue>>`${jsonParameter(db, {
-									source: "review_pre_existing",
-									foundInWorkItemId: parent.id,
-									reviewFindingId: finding.id,
-									checkWorkItemId: item.id,
-								})}`.as("metadata"),
-								createdAt: sql<string>`${at}`.as("created_at"),
-								updatedAt: sql<string>`${at}`.as("updated_at"),
-							})
-							.from(items)
-							.where(
-								and(
-									eq(items.orgId, parent.orgId),
-									eq(items.id, parent.id),
-									winner,
-								),
-							),
-					),
-					lifecycleEventInsert(db, {
-						orgId: parent.orgId,
-						workItemId: finding.workItemId!,
-						disposition: "proposed",
-						expectedVersion: 1,
-						eventType: "work.created",
-						actor: { type: "system", id: "review" },
-						occurredAt: at,
-						payload: { foundInWorkItemId: parent.id, checkWorkItemId: item.id },
-					}),
-				);
-		}
 	}
 	if (check && reviewFailed) {
 		const relations = coreTable(db, d1WorkItemRelations);
@@ -2218,7 +2112,7 @@ export async function buildHandInStatements(
 				...(finished
 					? {
 							verification: {
-								method: parent.reviewPolicy === "review" ? "review" : "check",
+								method: "check",
 								evidenceRefs: [],
 								reviewWorkItemId: item.id,
 							},
@@ -2296,7 +2190,8 @@ export async function changePendingWorkReviewPolicy(
 			"NOT_READY",
 			"Only a person can change a pending Work review",
 		);
-	if (policy === item.reviewPolicy) return item;
+	policy = normalizeWorkReviewPolicy(policy);
+	if (policy === normalizeWorkReviewPolicy(item.reviewPolicy)) return item;
 	if (workReviewPolicy({ ...item, reviewPolicy: policy }) !== policy)
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -2306,9 +2201,7 @@ export async function changePendingWorkReviewPolicy(
 	const checks = await getRunnerChecks(db, item.orgId);
 	const items = coreTable(db, d1WorkItems);
 	const attempts = coreTable(db, d1WorkAttempts);
-	const switchToCheck =
-		item.reviewPolicy === "approval" &&
-		(policy === "check" || policy === "review");
+	const switchToCheck = item.reviewPolicy === "approval" && policy === "check";
 	const completes = policy === "none";
 	const replacementId = switchToCheck ? crypto.randomUUID() : null;
 	const verification =
@@ -2476,21 +2369,19 @@ export function workReviewWaitDetail(
 }
 
 /**
- * Act on overdue reviews. The first deadline opens the review to any executor
- * in a fresh session (dropping the different-model preference) and gives it
- * one more day. If it is still unreviewed after that, the accountable person
- * gets a decision card with the evidence. A Check still waiting for Ship past
- * its deadline becomes the owner's decision instead. Either way the Work
- * shows a comment.
+ * A review past its deadline gets one comment. A pending Check that has no
+ * verdict by then, including one still waiting for Ship, becomes the owner's
+ * decision on the Check: run it again, or close the Work with a note.
+ * Nothing is reopened, repaired or extended.
  */
 export async function recordOverdueWorkReviews(
 	db: DbQueryClient,
 	orgId: string,
 	at: string,
 ) {
-	const checks = await getRunnerChecks(db, orgId);
 	const items = coreTable(db, d1WorkItems);
 	const comments = coreTable(db, d1WorkItemComments);
+	// Each notice is keyed by its specific review deadline.
 	const overdue = await db
 		.select()
 		.from(items)
@@ -2499,278 +2390,79 @@ export async function recordOverdueWorkReviews(
 				eq(items.orgId, orgId),
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
-				// An escalated fix is held for an explicit owner decision.
-				sql`(${items.reviewRound} <= coalesce(${jsonRead(db, items.metadata, ["reviewMaxRounds"], "number")}, ${defaultRunnerChecks.maxRounds})
-					OR ${items.reviewPolicy} = 'approval'
-					OR ${items.reviewWorkItemId} = ${jsonRead(db, items.metadata, ["reviewExtraCheckId"])})`,
-				sql`(
-					(${items.reviewPolicy} IN ('check', 'review') AND EXISTS (
-						SELECT 1 FROM ${items} finished_review
-						WHERE finished_review.org_id = ${items.orgId}
-						AND finished_review.id = ${items.reviewWorkItemId}
-						AND finished_review.disposition IN ('completed', 'cancelled')
-					)) OR (${items.reviewDueAt} < ${at} AND NOT EXISTS (
-						SELECT 1 FROM work_item_comments c
-						WHERE c.id = ${items.id} || ':review-overdue:' || ${items.reviewDueAt}
-					))
+				sql`${items.reviewDueAt} < ${at}`,
+				sql`NOT EXISTS (
+					SELECT 1 FROM work_item_comments c
+					WHERE c.id = ${items.id} || ':review-overdue:' || ${items.reviewDueAt}
 				)`,
 			),
 		)
 		.orderBy(asc(items.reviewDueAt), asc(items.id))
 		.limit(100);
-	// Each notice is keyed by its specific review deadline.
 	for (const item of overdue) {
-		const review =
-			item.reviewWorkItemId && workReviewPolicy(item) !== "approval"
+		const check =
+			item.reviewWorkItemId &&
+			workReviewPolicy(item) === "check" &&
+			!awaitsEscalatedReviewDecision(item)
 				? await getScopedWorkItem(db, orgId, item.reviewWorkItemId).catch(
 						() => null,
 					)
 				: null;
-		if (
-			review &&
-			(review.disposition === "completed" || review.disposition === "cancelled")
-		) {
-			const attempts = coreTable(db, d1WorkAttempts);
-			const [source] = await db
-				.select()
-				.from(attempts)
-				.where(
-					and(
-						eq(attempts.orgId, orgId),
-						eq(
-							attempts.workItemId,
-							review.metadata?.reviewStep === "fix" ? review.id : item.id,
-						),
-						inArray(attempts.outcome, ["succeeded", "landed_unverified"]),
-					),
-				)
-				.orderBy(desc(attempts.attemptNumber))
-				.limit(1);
-			const id = crypto.randomUUID();
-			const after = sql`review_work_item_id = ${id}`;
-			const [repaired] = await db.batch([
-				db
-					.update(items)
-					.set({
-						reviewWorkItemId: id,
-						...(item.reviewRound > reviewRoundCap(item)
-							? {
-									metadata: jsonWrite(
-										db,
-										items.metadata,
-										["reviewExtraCheckId"],
-										id,
-									),
-								}
-							: {}),
-						reviewDueAt: reviewDue(at, checks),
-						updatedAt: at,
-						version: sql`${items.version} + 1`,
-					})
-					.where(
-						and(
-							eq(items.orgId, orgId),
-							eq(items.id, item.id),
-							eq(items.version, item.version),
-							eq(items.disposition, "accepted"),
-							eq(items.reviewWorkItemId, review.id),
-							noOpenCheck(db, item),
-						),
-					)
-					.returning({ id: items.id }),
-				createReviewStep(db, item, {
-					checks,
-					id,
-					step: "check",
-					at,
-					after,
-					excludedSession:
-						review.metadata?.reviewStep === "check"
-							? {
-									sessionId: textOf(
-										review.metadata.reviewExcludedSessionId,
-										1000,
-									),
-									sessionKey: textOf(
-										review.metadata.reviewExcludedSessionKey,
-										1000,
-									),
-								}
-							: source
-								? sessionOf(source)
-								: undefined,
-					evidence:
-						review.metadata?.reviewStep === "check"
-							? (review.description ?? undefined)
-							: source
-								? originalEvidence(source)
-								: undefined,
-					version:
-						textOf(review.metadata?.reviewVersion, 1000) ??
-						(source ? resultVersionOf(source) : undefined),
-					posted: postedReviewFindings(item),
-				}),
-				db.insert(comments).select(
-					db
-						.select({
-							id: sql<string>`${id + ":recovered"}`.as("id"),
-							orgId: items.orgId,
-							workItemId: items.id,
-							authorType: sql<"system">`'system'`.as("author_type"),
-							body: sql<string>`${`Review Work ${review.id} is ${review.disposition} without resolving this parent. Opened fresh Check ${id}.`}`.as(
-								"body",
-							),
-							createdAt: sql<string>`${at}`.as("created_at"),
-						})
-						.from(items)
-						.where(and(eq(items.orgId, orgId), eq(items.id, item.id), after)),
-				),
-			]);
-			if (repaired.length) {
-				announceCommittedWorkItemChange(orgId, item.id);
-				announceCommittedWorkItemChange(orgId, id);
-			}
-			continue;
-		}
 		let action = "";
-		if (review && review.disposition === "accepted") {
-			// A Check waits only on its run blocker: Ship deploying the result or
-			// the owner's decision. Nobody can run it until that ends.
-			const parked = await getWorkRunBlockWait(db, orgId, review.id, at);
-			const block = review.metadata?.runBlock;
-			const restartClock = (after?: SQL) =>
-				db
-					.update(items)
-					.set({
-						reviewDueAt: reviewDue(at, checks),
-						updatedAt: at,
-						version: sql`${items.version} + 1`,
-					})
-					.where(
-						and(
-							eq(items.orgId, orgId),
-							eq(items.id, item.id),
-							eq(items.version, item.version),
-							after,
-						),
-					);
-			if (parked && isRecord(block) && block.kind === "deploy") {
-				// Past the deadline, a Check still waiting for Ship becomes the
-				// owner's decision: run it again on what is live, or close the
-				// Work with a note.
+		if (check?.disposition === "accepted") {
+			const parked = await getWorkRunBlockWait(db, orgId, check.id, at);
+			const block = check.metadata?.runBlock;
+			const deploy = isRecord(block) && block.kind === "deploy";
+			if (parked && !deploy) {
+				action = ` The check ${check.id} is waiting: ${parked}.`;
+			} else {
 				const asked = waitCheckStatements(db, {
-					check: review,
+					check,
 					wait: {
 						kind: "person",
 						question: checkDecisionQuestion(
 							item,
-							`Ship has not reported ${String(block.commitSha)} live by ${item.reviewDueAt}, so the independent check cannot judge the live result yet.`,
+							parked && deploy
+								? `Ship has not reported ${String(block.commitSha)} live by ${item.reviewDueAt}, so the independent check cannot judge the live result yet.`
+								: `The independent check had no verdict by its deadline (${item.reviewDueAt}); make sure a runner can take it.`,
 						),
 					},
 					startedAt: at,
 					at,
-					fence: sql`1 = 1`,
+					// A Check that is running now settles on its own.
+					fence: sql`NOT EXISTS (SELECT 1 FROM work_attempts a
+						WHERE a.org_id = ${orgId} AND a.work_item_id = ${check.id}
+						AND a.runtime_state IN ('queued', 'running', 'waiting', 'retrying')
+						AND a.expires_at > ${at})`,
 				});
 				const askedNow = sql`EXISTS (SELECT 1 FROM ${items} asked
-					WHERE asked.org_id = ${orgId} AND asked.id = ${review.id}
-					AND asked.version = ${review.version + 1} AND asked.updated_at = ${at})`;
+					WHERE asked.org_id = ${orgId} AND asked.id = ${check.id}
+					AND asked.version = ${check.version + 1} AND asked.updated_at = ${at})`;
 				const [changed] = await db.batch([
 					...asked.statements,
-					restartClock(askedNow),
 					reviewEvent(db, {
 						item,
 						actorId: "tedix",
 						system: true,
 						at,
 						event: "work.review_decision_requested",
+						changesItem: false,
 						after: askedNow,
 						payload: {
-							reviewWorkItemId: review.id,
-							reason: "deploy_overdue",
-							deployCommitSha: String(block.commitSha),
+							reviewWorkItemId: check.id,
+							reason: parked && deploy ? "deploy_overdue" : "check_overdue",
+							...(parked && deploy
+								? { deployCommitSha: String(block.commitSha) }
+								: {}),
 						},
 					}),
 				]);
-				if (changed.length) {
-					announceCommittedWorkItemChange(orgId, review.id);
-					action = asked.blocks
-						? ` The check ${review.id} was still waiting for Ship; the owner is asked to decide.`
-						: ` The check ${review.id} was still waiting for Ship and is now held for an owner or admin to close with a note.`;
-				}
-			} else if (parked) {
-				// Keep the owner's card for a check that could run and did not;
-				// restart its clock so it still comes once the wait ends.
-				await restartClock();
-				action = ` The check ${review.id} is parked: ${parked}.`;
-			} else if (!review.metadata?.reviewOpenedAt) {
-				const [opened] = await db.batch([
-					db
-						.update(items)
-						.set({
-							executorType: "external_agent",
-							executorId: "any-local",
-							dispatchState: "ready",
-							metadata: jsonWrite(
-								db,
-								jsonWrite(db, items.metadata, ["reviewExcludedLane"], null),
-								["reviewOpenedAt"],
-								at,
-							),
-							updatedAt: at,
-							version: sql`${items.version} + 1`,
-						})
-						.where(
-							and(
-								eq(items.orgId, orgId),
-								eq(items.id, review.id),
-								eq(items.version, review.version),
-							),
-						)
-						.returning({ id: items.id }),
-					db
-						.update(items)
-						.set({
-							reviewDueAt: reviewDue(at, checks),
-							updatedAt: at,
-							version: sql`${items.version} + 1`,
-						})
-						.where(
-							and(
-								eq(items.orgId, orgId),
-								eq(items.id, item.id),
-								eq(items.version, item.version),
-							),
-						),
-				]);
-				if (opened.length) {
-					announceCommittedWorkItemChange(orgId, review.id);
-					action = ` The check ${review.id} is now open to any executor in a fresh session.`;
-				}
-			} else if (item.accountableOwnerType === "user") {
-				const { createWorkInteraction, getWorkInteraction } =
-					await import("./interactions");
-				const id = `review-overdue:${item.id}:${item.reviewDueAt}`;
-				if (!(await getWorkInteraction(db, { orgId, interactionId: id })))
-					await createWorkInteraction(db, {
-						id,
-						orgId,
-						workItemId: item.id,
-						kind: "question",
-						subject: `Nobody has checked “${item.title}”`.slice(0, 500),
-						prompt: `${workReviewWaitDetail(item)} It was open to any executor in a fresh session and is still unchecked. Approve it, reject it, or take it over yourself.`,
-						creator: { type: "system", id: "tedix" },
-						targetType: "user",
-						targetId: item.accountableOwnerId!,
-						metadata: {
-							triage: { status: "ok", urgency: "now" },
-							decisionDeck: reviewOverdueDecision(item, review.id),
-						},
-						now: at,
-					}).catch(async (error) => {
-						if (!(await getWorkInteraction(db, { orgId, interactionId: id })))
-							throw error;
-					});
-				action = " A decision card is waiting for the owner.";
+				// The Check changed or is running: the next sweep looks again.
+				if (!changed.length) continue;
+				announceCommittedWorkItemChange(orgId, check.id);
+				action = asked.blocks
+					? ` The check ${check.id} had no verdict; the owner is asked to decide.`
+					: ` The check ${check.id} had no verdict and is held for an owner or admin to close with a note.`;
 			}
 		}
 		await db
@@ -2786,58 +2478,4 @@ export async function recordOverdueWorkReviews(
 			.onConflictDoNothing();
 	}
 	return overdue.length;
-}
-
-function reviewOverdueDecision(item: WorkItem, reviewId: string) {
-	return DecisionEnvelopeSchema.parse({
-		version: 1,
-		kind: "decision",
-		classId: "work.review_overdue",
-		proposal: `Nobody has checked “${item.title}”`.slice(0, 500),
-		whyNow: `Its check (Work ${reviewId}) was due ${item.reviewDueAt} and is still waiting, even after it was opened to any executor in a fresh session.`,
-		recommendation:
-			"Read the evidence on the Work and approve it if it matches the outcome; otherwise reject it or take it over.",
-		reversibility: "two_way",
-		tasteOrStrategy: false,
-		protectedEffects: [],
-		blastRadius: `Work ${item.id} and anything waiting on it`,
-		confidence: null,
-		costOfWaiting:
-			"The Work stays handed in and anything waiting on it stays blocked.",
-		reasoning: "The check was never picked up.",
-		options: [
-			{
-				id: "approve",
-				label: "Approve",
-				intent: "approve",
-				consequence: "Marks the Work completed without a further check.",
-				cost: "None",
-				effect: { kind: "complete_work", workItemId: item.id },
-			},
-			{
-				id: "reject",
-				label: "Reject",
-				intent: "reject",
-				consequence: "Cancels the Work and its pending check.",
-				cost: "The delivered result is not kept as accepted.",
-				effect: {
-					kind: "cancel_work",
-					workItemId: item.id,
-					workVersion: item.version,
-				},
-			},
-			{
-				id: "reassign",
-				label: "I will check it",
-				intent: "delegate",
-				consequence: "Makes you the owner so you can review it yourself.",
-				cost: "Your time",
-				effect: {
-					kind: "own_work",
-					workItemId: item.id,
-					workVersion: item.version,
-				},
-			},
-		],
-	});
 }

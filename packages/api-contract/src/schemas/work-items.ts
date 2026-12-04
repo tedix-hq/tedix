@@ -95,6 +95,7 @@ export const WorkItemRiskLevelSchema = z.enum([
 export const WorkItemReviewPolicySchema = z.enum([
 	"none",
 	"check",
+	// Older name for "check": accepted, then stored and handled as "check".
 	"review",
 	"approval",
 ]);

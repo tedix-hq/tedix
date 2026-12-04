@@ -82,6 +82,7 @@ import { acceptanceRenewedPurposeExpiry } from "./purpose";
 import {
 	defaultWorkReviewPolicy,
 	assertWorkReviewPolicyChange,
+	normalizeWorkReviewPolicy,
 	settlementVerification,
 	workReviewPolicy,
 } from "./hand-in";
@@ -296,7 +297,8 @@ export async function createWorkItem(
 			workKind: params.workKind ?? "other",
 			riskLevel: params.riskLevel ?? "medium",
 			reviewPolicy:
-				params.reviewPolicy ?? defaultWorkReviewPolicy(params.riskLevel),
+				normalizeWorkReviewPolicy(params.reviewPolicy) ??
+				defaultWorkReviewPolicy(params.riskLevel),
 			reviewerId: approvalReviewerId,
 			reviewerType: approvalReviewerId ? "user" : undefined,
 			requiredCapabilities: params.requiredCapabilities ?? [],
@@ -1038,7 +1040,7 @@ export async function acceptWorkItem(
 			executorType: executorReference?.type,
 			executorId: executorReference?.id,
 			...stewardship,
-			reviewPolicy: params.reviewPolicy,
+			reviewPolicy: normalizeWorkReviewPolicy(params.reviewPolicy),
 			reviewerId: params.approvalReviewerId,
 			reviewerType: params.approvalReviewerId ? "user" : undefined,
 			priority: params.priority,
@@ -1833,7 +1835,7 @@ export async function updateWorkItemSpecification(
 			workClass: params.workClass,
 			purposeExceptionExpiresAt: params.purposeExceptionExpiresAt,
 			riskLevel: params.riskLevel,
-			reviewPolicy: params.reviewPolicy,
+			reviewPolicy: normalizeWorkReviewPolicy(params.reviewPolicy),
 			priority: params.priority,
 			accountableOwnerType: params.accountableOwnerType,
 			accountableOwnerId: params.accountableOwnerId,

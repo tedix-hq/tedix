@@ -5,6 +5,7 @@ import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attent
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
+import { normalizeWorkReviewPolicy } from "./hand-in";
 import type { DbQueryClient } from "../../query-client";
 import { projects as d1Projects } from "../../schema/projects";
 import {
@@ -125,6 +126,8 @@ function decideHandInReview(input: {
 	area?: { name: string; reason?: string };
 }): HandInReview {
 	const { item, verified, unverifiedRounds, area } = input;
+	const asked = normalizeWorkReviewPolicy(item.reviewPolicy);
+	const requested = normalizeWorkReviewPolicy(input.requested);
 	const result = (policy: WorkItemReviewPolicy, reason: string) => ({
 		policy,
 		reason,
@@ -140,15 +143,12 @@ function decideHandInReview(input: {
 		);
 	if (item.reviewPolicy === "approval")
 		return result("approval", "A person asked to approve this Work.");
-	if (input.requested === "approval")
+	if (requested === "approval")
 		return result("approval", "The maker asked for a person's approval.");
-	if (item.reviewPolicy === "check" || item.reviewPolicy === "review")
-		return result(
-			item.reviewPolicy,
-			"This Work asks for an independent check.",
-		);
-	if (input.requested === "check" || input.requested === "review")
-		return result(input.requested, "The maker asked for an independent check.");
+	if (asked === "check")
+		return result("check", "This Work asks for an independent check.");
+	if (requested === "check")
+		return result("check", "The maker asked for an independent check.");
 	if (
 		item.reviewPolicy === "none" &&
 		item.metadata?.reviewSkippedByUser === true
