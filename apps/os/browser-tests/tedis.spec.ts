@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { webkit, type Browser } from "playwright";
 
+// Journey: a person opens Team's tedi roster, expands a tedi and opens its
+// details. Search and filter share a row, row actions and long names never wrap
+// or clip, keyboard focus is visible, and activity and technical details stay
+// folded until asked for. Runs in WebKit (Safari is the phone target) at 375px
+// and 1280px, whose roster layouts differ.
+
 const server = await startFixtureServer("/team");
 const { origin } = server;
 const evidenceDir = process.env.TEDIS_EVIDENCE_DIR;

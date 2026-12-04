@@ -8,7 +8,6 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { TypedConfirmDialog } from "../src/components/typed-confirm-dialog";
 import { ConfirmDialog } from "../src/components/confirm-dialog";
-import { CreateDocumentDialog } from "../src/components/create-document-dialog";
 import { Button } from "../src/components/kumo/button";
 import {
 	Sheet,
@@ -39,26 +38,6 @@ const member: Member = {
 	kind: "human",
 	customPermissions: null,
 };
-
-function ConfirmFixture() {
-	const [open, setOpen] = useState(false);
-	return (
-		<>
-			<Button onClick={() => setOpen(true)}>Remove member</Button>
-			<ConfirmDialog
-				open={open}
-				onOpenChange={setOpen}
-				title="Remove team member?"
-				description="Luz Moreno loses access to this organization. Their work stays where it is."
-				confirmLabel="Remove member"
-				pendingLabel="Removing…"
-				destructive
-				isPending={false}
-				onConfirm={() => setOpen(false)}
-			/>
-		</>
-	);
-}
 
 function TypedConfirmFixture() {
 	const [open, setOpen] = useState(false);
@@ -94,22 +73,6 @@ function TypedConfirmFixture() {
 				error={mutation.error}
 				onConfirm={() => mutation.mutate()}
 			/>
-		</>
-	);
-}
-
-function FormFixture() {
-	const [open, setOpen] = useState(false);
-	return (
-		<>
-			<Button onClick={() => setOpen(true)}>New document</Button>
-			{open && (
-				<CreateDocumentDialog
-					workspaceId="11111111-1111-4111-8111-000000000003"
-					onCreated={() => {}}
-					onClose={() => setOpen(false)}
-				/>
-			)}
 		</>
 	);
 }
@@ -167,8 +130,6 @@ function SheetFixture() {
 
 const views = {
 	typed: TypedConfirmFixture,
-	confirm: ConfirmFixture,
-	form: FormFixture,
 	identity: IdentityFixture,
 	sheet: SheetFixture,
 } as const;

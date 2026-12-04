@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: a person uses Quick search against the real fixture API: Escape in Focus mode returns focus to the workspace, a search finds and opens a workspace beyond the first 200, New doc creates a document in the workspace on screen and opens it, and Cmd+P opens an older file and runs workspace commands (rename, toggle chat and files, Focus mode, close tab).
+// Matching, highlighting, recent-first ordering, the New workspace dialog and asking where a new file goes are unit-tested in src/components/os-command-palette.test.tsx.
+
 const server = await startFixtureServer("/", { shared: false });
 const origin = server.origin;
 let browser: Browser | undefined;
@@ -98,70 +101,11 @@ try {
 	const input = page.getByPlaceholder(
 		"Search pages, workspaces, documents, apps, skills…",
 	);
-	for (const query of ["book", "BOOKS reference", "tedix", "reference"]) {
-		await input.fill(query);
-		await page.getByText(target.name, { exact: true }).waitFor();
-		console.log(
-			`${query} finds ${target.name} beyond the first 200 workspaces`,
-		);
-	}
-	await input.fill("book");
-	assert.equal(
-		await page
-			.getByRole("option", { name: target.name })
-			.locator("mark")
-			.first()
-			.textContent(),
-		"Book",
-	);
-	console.log("The matched part of a result is highlighted");
-
-	// Outside a workspace a new file asks where it goes.
-	await input.fill("new sheet");
-	await page.getByRole("option", { name: /New sheet/ }).click();
-	const sheetDialog = page.getByRole("dialog", { name: "New Sheet" });
-	await sheetDialog.getByLabel("Workspace").first().waitFor();
-	await page.keyboard.press("Escape");
-	await sheetDialog.waitFor({ state: "hidden" });
-	console.log("New sheet asks for a workspace outside one");
-
-	await page.getByText("Quick search…", { exact: true }).click();
-	await input.fill("new workspace");
-	await page.getByRole("option", { name: /New workspace/ }).click();
-	const workspaceDialog = page.getByRole("dialog", {
-		name: "Create workspace",
-	});
-	await workspaceDialog.waitFor();
-	await page.keyboard.press("Escape");
-	await workspaceDialog.waitFor({ state: "hidden" });
-	console.log("New workspace opens the create dialog");
-
-	await page.getByText("Quick search…", { exact: true }).click();
-	await input.fill("reference");
+	await input.fill("BOOKS reference");
 	await page.getByText(target.name, { exact: true }).click();
 	await page.waitForURL(`**/workspace/${target.id}`);
-	console.log("Selected workspace opens its Canvas");
-
-	// Before anything is typed the workspace opened last comes first.
-	const preferences = (
-		await (
-			await page.request.post(
-				`${origin}/api/rpc/osWorkspaces/workspacePreferences/list`,
-				{ data: { json: {} } },
-			)
-		).json()
-	).json.items as { workspaceId: string; lastOpenedAt: string | null }[];
-	const latest = preferences
-		.filter((row) => row.lastOpenedAt)
-		.sort((a, b) => b.lastOpenedAt!.localeCompare(a.lastOpenedAt!))[0];
-	assert(latest, "The sample data has a workspace that was opened");
-	await page.goto(origin);
-	await page.getByText("Quick search…", { exact: true }).click();
-	await page.getByText("Recent workspaces", { exact: true }).waitFor();
-	await page.getByRole("option").first().click();
-	await page.waitForURL(`**/workspace/${latest.workspaceId}*`);
 	await page.getByLabel("Search workspace", { exact: true }).first().waitFor();
-	console.log("The workspace opened last leads the empty palette");
+	console.log("A workspace beyond the first 200 is found and opens its Canvas");
 
 	// Inside a workspace a new file is created there without asking where.
 	await page.keyboard.press("ControlOrMeta+k");
@@ -174,7 +118,7 @@ try {
 	await docDialog.getByRole("button", { name: "Create Doc" }).click();
 	await page.waitForURL(
 		(url) =>
-			url.pathname === `/workspace/${latest.workspaceId}` &&
+			url.pathname === `/workspace/${target.id}` &&
 			(url.searchParams.get("workpiece") ?? "").startsWith("gadget:"),
 	);
 	await docDialog.waitFor({ state: "hidden" });

@@ -2,17 +2,16 @@ import assert from "node:assert/strict";
 import { chromium, type Browser, type Page, type Request } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * An archived workspace's address says it is archived and when, restores it,
- * and links to Workspaces → Archived. An address with no workspace behind it
- * keeps the "doesn't exist" message and offers neither.
- *
- * Both are modelled on this page only, the way the API answers them: opening
- * is "not found" for either, and the workspace read still returns the
- * archived workspace. Nothing in the shared fixture state changes.
- */
+// Journey: on a phone, someone opens an archived workspace's address; the
+// page says it is archived, its link goes to Workspaces → Archived and Back
+// returns, and Restore reopens the workspace in place. The missing-workspace
+// message is also covered by
+// src/components/shared-workspace-page.test.tsx.
+//
+// The archive is modelled on this page only, the way the API answers it:
+// opening is "not found", and the workspace read still returns the archived
+// workspace. Nothing in the shared fixture state changes.
 const WORKSPACE_ID = "00000030-0000-4000-8000-000000000002";
-const MISSING_ID = "00000030-0000-4000-8000-00000000dead";
 const ARCHIVED_AT = "2026-11-12T09:30:00.000Z";
 
 const server = await startFixtureServer("/");
@@ -38,10 +37,7 @@ async function archiveOnThisPage(page: Page) {
 			`**/api/rpc/osCollaborators/${procedure}**`,
 			async (route) => {
 				const request = route.request();
-				if (
-					names(request, MISSING_ID) ||
-					(state.archived && names(request, WORKSPACE_ID))
-				)
+				if (state.archived && names(request, WORKSPACE_ID))
 					return route.fulfill(notFound);
 				await route.continue();
 			},
@@ -50,7 +46,6 @@ async function archiveOnThisPage(page: Page) {
 		"**/api/rpc/osWorkspaces/workspaces/get**",
 		async (route) => {
 			const request = route.request();
-			if (names(request, MISSING_ID)) return route.fulfill(notFound);
 			if (!names(request, WORKSPACE_ID)) return route.continue();
 			const response = await route.fetch();
 			const body = await response.json();
@@ -104,11 +99,6 @@ try {
 		const text = await notice.innerText();
 		assert.match(text, /is archived/, `${label}: says it is archived`);
 		assert.match(text, /Archived on Nov 12, 2026\./, `${label}: says when`);
-		assert.equal(
-			await page.getByText("This workspace doesn't exist").count(),
-			0,
-			`${label}: an archived workspace is not called missing`,
-		);
 		assert(
 			await page.evaluate(
 				() => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -138,18 +128,6 @@ try {
 			`${label}: the restored workspace opens`,
 		);
 
-		// No workspace behind the address: today's message, and nothing more.
-		await page.goto(`${server.origin}/workspace/${MISSING_ID}`, {
-			waitUntil: "domcontentloaded",
-		});
-		await page.getByText("This workspace doesn't exist").waitFor();
-		await page.getByText("It may have been deleted.").waitFor();
-		assert.equal(await notice.count(), 0, `${label}: no archived notice`);
-		assert.equal(
-			await page.getByRole("button", { name: "Restore workspace" }).count(),
-			0,
-			`${label}: no Restore for a missing workspace`,
-		);
 		await context.close();
 	}
 	console.log("archived workspace: ok");

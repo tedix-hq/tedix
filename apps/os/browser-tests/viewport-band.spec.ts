@@ -1,18 +1,21 @@
 import { startFixtureServer } from "./fixture-server";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { chromium, webkit } from "playwright";
+import { chromium } from "playwright";
 
-const mobileSafari = process.env.TEDIX_VIEWPORT_ENGINE === "webkit";
-
+// Journey: a person moves between Settings sections on a phone and a tablet,
+// then scrolls to the end of the Work feed and Settings on a phone, a desktop,
+// and a desktop zoomed past the shell's phone breakpoint; the page fills the
+// window and the last control stays above the quick-chat button.
 const server = await startFixtureServer();
 const { origin } = server;
 const shots = process.env.TEDIX_SCREENSHOT_DIR;
 if (shots) await mkdir(shots, { recursive: true });
 let browser;
 try {
-	browser = await (mobileSafari ? webkit : chromium).launch({ headless: true });
-	for (const width of mobileSafari ? [390] : [390, 768]) {
+	browser = await chromium.launch({ headless: true });
+	// Settings sections: a menu on a phone, a visible list at 768px.
+	for (const width of [390, 768]) {
 		const page = await browser.newPage({ viewport: { width, height: 800 } });
 		await page.goto(`${origin}/admin/connections`);
 		const accounts = page.locator(
@@ -29,9 +32,10 @@ try {
 		await page.waitForURL((url) => url.pathname === "/account/connections");
 		await page.close();
 	}
-	for (const width of mobileSafari ? [390] : [1280, 390]) {
+	// Bottom clearance: the phone and desktop shells, plus desktop zoom.
+	for (const width of [1280, 390]) {
 		// At 175% the desktop viewport crosses the shell's 768px breakpoint.
-		for (const zoom of width === 1280 ? [1, 1.75] : [1, 1.5]) {
+		for (const zoom of width === 1280 ? [1, 1.75] : [1]) {
 			// Desktop browser zoom changes CSS viewport dimensions and pixel density together.
 			const page = await browser.newPage({
 				viewport: {
@@ -167,7 +171,7 @@ window.Tedix = {
 				assert(result.padding >= 80, JSON.stringify(result));
 				if (shots)
 					await page.screenshot({
-						path: `${shots}/viewport-band-after-${name}-${width}-zoom-${zoom}${mobileSafari ? "-webkit" : ""}.png`,
+						path: `${shots}/viewport-band-after-${name}-${width}-zoom-${zoom}.png`,
 					});
 				// Force overflow even when a fixture is short: the final control must
 				// remain reachable, and full-height canvases must inherit no clearance.

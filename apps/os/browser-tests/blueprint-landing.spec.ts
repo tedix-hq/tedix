@@ -3,8 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// A signed-out visitor opens a shared blueprint link, reads what it does and
-// needs, and follows "Use this blueprint" to the gallery's install form.
+// Journey: a signed-out visitor on a phone opens a shared blueprint link; the
+// page loads its public summary without sending cookies, fits the screen, and
+// "Use this blueprint" leads to the gallery's install form for that one
+// template. An unknown blueprint says it is not available. The summary's
+// wording is owned by src/components/blueprint-landing-page.test.tsx and the
+// public read by apps/api/src/lib/blueprint-landing.test.ts.
 // Fixture blueprint: the local lane's catalog-visible "Revenue Ops Starter".
 const BLUEPRINT = "00000050-0000-4000-8000-000000000001";
 const MISSING = "00000050-0000-4000-8000-0000000000ff";
@@ -41,14 +45,6 @@ try {
 	await page
 		.getByRole("heading", { name: "Revenue Ops Starter", level: 1 })
 		.waitFor();
-	const text = await page.locator("main").innerText();
-	assert.match(text, /What it sets up/);
-	assert.match(text, /Revenue Dashboard/);
-	assert.match(text, /What it needs/);
-	assert.match(text, /gmail/);
-	assert.match(text, /weekly-revenue-report/);
-	assert.match(text, /Featured/);
-	assert.doesNotMatch(text, /Tedix local/, "no publisher name signed out");
 	// Dev StrictMode may read twice; every read must go without credentials.
 	assert.ok(publicReads.length >= 1, "the page read its public summary");
 	for (const read of publicReads)

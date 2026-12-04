@@ -4,6 +4,11 @@ import { createServer } from "node:net";
 import { mkdir } from "node:fs/promises";
 import { chromium, type Browser } from "playwright";
 
+// Journey: someone reads a finished reply in Chat, copies it and opens its
+// Response details. On a desktop the details open as a drawer that keeps the
+// address, Escape and scroll position; on a phone the reply actions stay
+// visible with 44px touch targets and the details open as a bottom sheet.
+// Each width covers its own layout, so the shared steps run on desktop only.
 const cwd = new URL("../", import.meta.url).pathname;
 const probe = createServer();
 await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
@@ -72,6 +77,7 @@ try {
 			"1",
 			"latest assistant actions stay visible",
 		);
+		// Desktop: Copy puts the reply on the clipboard.
 		if (width === 1280) {
 			const copy = actions.getByRole("button", { name: "Copy", exact: true });
 			await copy.click();
@@ -130,11 +136,14 @@ try {
 			await page.screenshot({
 				path: `${screenshots}/chat-actions-after-details-${width}-${theme}.png`,
 			});
+		// Phone: details open as a bottom sheet.
 		if (width === 390) {
 			assert.equal(await dialog.getAttribute("data-side"), "bottom");
 			await context.close();
 			continue;
 		}
+		// Desktop: a 420-480px drawer with the run in the address; Escape
+		// restores focus and scroll; deep and legacy links reopen it.
 		assert(box.width >= 420 && box.width <= 480, "desktop drawer is 420–480px");
 		const url = new URL(page.url());
 		assert.equal(url.pathname, "/chat");

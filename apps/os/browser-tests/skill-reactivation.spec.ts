@@ -3,6 +3,15 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: an owner turns a draft skill back on from its page with one click
+// and sees it go Active; a refused request shows its real reason and can be
+// retried; a version that never passed a test offers "Run a test first", whose
+// dialog sends a pinned test-run request; once active, the draft notice and
+// test button go away. The notice wording, button order and member view are
+// owned by src/components/skill-detail-migration.test.tsx; this spec proves
+// the real request round trips. One 375px pass: the only layout check is that
+// the notice and error text do not overflow a phone.
+
 const evidence = new URL(
 	"../node_modules/.cache/skill-reactivation/",
 	import.meta.url,
@@ -13,15 +22,11 @@ const server = await startFixtureServer(
 );
 const browser = await chromium.launch({ headless: true });
 try {
-	for (const [width, theme] of [
-		[375, "dark"],
-		[1280, "light"],
-	] as const) {
+	{
+		const width = 375;
 		const page = await browser.newPage({
 			viewport: { width, height: 900 },
-			colorScheme: theme,
 		});
-		let role = "owner";
 		let fail: false | "permission" | "untested" = false;
 		const runs: Array<Record<string, unknown>> = [];
 		let lifecycleState = "draft";
@@ -33,7 +38,10 @@ try {
 			let result: unknown = {};
 			if (endpoint === "userSettings/getContext")
 				result = {
-					authority: { role, permissions: ["tedis:read", "tedis:update"] },
+					authority: {
+						role: "owner",
+						permissions: ["tedis:read", "tedis:update"],
+					},
 					organization: { id: "fictional-org", appearance: null },
 				};
 			if (endpoint === "skills/get")
@@ -143,7 +151,7 @@ try {
 				body: JSON.stringify({ json: result }),
 			});
 		});
-		const url = `${server.origin}/browser-tests/skill-reactivation.html?theme=${theme}`;
+		const url = `${server.origin}/browser-tests/skill-reactivation.html`;
 		await page.goto(url);
 		const button = page.getByRole("button", {
 			name: "Turn back on",
@@ -151,39 +159,13 @@ try {
 		});
 		await button.waitFor();
 		await page.evaluate(() => document.fonts.ready);
-		// A draft says why it is a draft, when, and what to do, test first.
+		// The draft notice, with its last error, fits a phone.
 		const notice = page.getByLabel("Why this skill is a draft");
 		await notice.getByText("Last error: Mailbox token expired").waitFor();
-		const reason = await notice.innerText();
-		assert.match(reason, /Draft after 3 failed runs in a row/);
-		assert.match(reason, /Its last 3 runs failed, most recently on Nov 7/);
-		assert.doesNotMatch(reason, /workflow\.ts/);
-		assert.match(reason, /Its schedule is paused, so no scheduled runs start/);
-		assert.match(
-			reason,
-			/What to do next[\s\S]*Open the failed run[\s\S]*Run a test[\s\S]*Turn it back on[\s\S]*Open the Settings tab/,
-		);
-		assert(
-			await notice
-				.getByRole("link", { name: "Open the failed run", exact: true })
-				.isVisible(),
-		);
 		const testButton = page.getByRole("button", {
 			name: "Test run",
 			exact: true,
 		});
-		assert(
-			await testButton.evaluate(
-				(test, turnOn) =>
-					Boolean(
-						turnOn &&
-						test.compareDocumentPosition(turnOn) &
-							Node.DOCUMENT_POSITION_FOLLOWING,
-					),
-				await button.elementHandle(),
-			),
-			"the test button comes before Turn back on",
-		);
 		assert.equal(
 			await page.evaluate(
 				() => document.documentElement.scrollWidth > innerWidth,
@@ -191,9 +173,10 @@ try {
 			false,
 		);
 		await page.screenshot({
-			path: `${evidence}/${width}-${theme}.png`,
+			path: `${evidence}/${width}.png`,
 			fullPage: true,
 		});
+		// One click turns it on and the refetched skill shows Active.
 		await button.click();
 		await page.getByText("Active", { exact: true }).waitFor();
 		assert.equal(writes.length, 1);
@@ -205,6 +188,7 @@ try {
 				"Owner or admin turned the skill back on from its Tedix OS page.",
 		});
 		assert(await page.getByText("Active", { exact: true }).isVisible());
+		// A refusal names its reason and leaves the button usable.
 		lifecycleState = "draft";
 		fail = "permission";
 		await page.reload();
@@ -216,6 +200,7 @@ try {
 			/Couldn't turn this skill back on: Only an owner or admin can turn this skill back on/,
 			"a refusal names its real reason",
 		);
+		// An untested version offers a test run instead of jargon.
 		fail = "untested";
 		await page.reload();
 		await button.click();
@@ -239,7 +224,7 @@ try {
 			false,
 		);
 		await page.screenshot({
-			path: `${evidence}/${width}-${theme}-untested.png`,
+			path: `${evidence}/${width}-untested.png`,
 			fullPage: true,
 		});
 		await recovery.click();
@@ -269,6 +254,7 @@ try {
 			await page.locator("body").innerText(),
 			/promotion|differentiation|certification|eval/i,
 		);
+		// After a successful retry the recovery UI and notice go away.
 		await dialog.getByRole("button", { name: "Cancel" }).click();
 		fail = false;
 		await button.click();
@@ -276,14 +262,9 @@ try {
 		assert.equal(await recovery.count(), 0);
 		assert.equal(await notice.count(), 0, "an active skill needs no reason");
 		assert.equal(await testButton.count(), 0);
-		lifecycleState = "draft";
-		role = "member";
-		await page.reload();
-		await page.getByRole("heading", { name: "Daily operating loop" }).waitFor();
-		assert.equal(await button.count(), 0, "members have no activation control");
 		await page.close();
 		console.log(
-			`${width}/${theme}: one-click activation, refreshed state, plain refusal, untested recovery, pinned test request and member visibility passed`,
+			`${width}: one-click activation, refreshed state, plain refusal, untested recovery and pinned test request passed`,
 		);
 	}
 } finally {

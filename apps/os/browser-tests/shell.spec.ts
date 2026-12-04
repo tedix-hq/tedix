@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { runShellSpec } from "./shell-harness";
 
+// Journey: a person uses the OS sidebar on desktop: drags and keys it between
+// its width bounds, resets it with a double-click, collapses it to a rail that
+// peeks open only on deliberate hover or focus without shifting the page, keeps
+// those choices across reloads (and survives invalid or blocked storage), and on
+// a 390px phone opens it as a sheet with no resize handle. A direct link also
+// re-renders timestamps in place when slow timezone preferences arrive.
+
 await runShellSpec(
 	async ({
 		origin,
@@ -13,6 +20,7 @@ await runShellSpec(
 		sidebarState,
 		pageErrors,
 	}) => {
+		// Slow timezone preferences re-render a direct link's timestamps in place.
 		const preferencesPage = await newPage({
 			timezoneId: "America/New_York",
 		});
@@ -67,6 +75,8 @@ await runShellSpec(
 		console.log(
 			"PASS: direct-link timestamps update after delayed timezone preferences without remount",
 		);
+		// Desktop sidebar: drag, keyboard bounds, reset, collapse, peek; then the
+		// 390px phone sheet.
 		{
 			const theme = "light";
 			const page = await newPage({
@@ -197,6 +207,7 @@ await runShellSpec(
 			);
 			await page.close();
 		}
+		// A touch screen never peeks the collapsed rail on hover or focus.
 		const coarse = await newPage({
 			viewport: { width: 1280, height: 900 },
 			hasTouch: true,
@@ -215,6 +226,7 @@ await runShellSpec(
 		await coarse.waitForTimeout(350);
 		assert.equal(await rail(coarse).getAttribute("data-state"), "collapsed");
 		await coarse.close();
+		// Invalid, out-of-range or blocked stored widths fall back to the default.
 		for (const storedWidth of ["invalid", "9999", "blocked"]) {
 			const page = await newPage({
 				viewport: { width: 1280, height: 900 },

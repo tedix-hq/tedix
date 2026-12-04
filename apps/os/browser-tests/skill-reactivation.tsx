@@ -11,9 +11,8 @@ import { createRoot } from "react-dom/client";
 import { SkillDetailLayout } from "../src/components/skill-detail-layout";
 import "../src/styles.css";
 
-const dark = new URLSearchParams(location.search).get("theme") === "dark";
-document.documentElement.dataset.mode = dark ? "dark" : "light";
-document.documentElement.style.colorScheme = dark ? "dark" : "light";
+document.documentElement.dataset.mode = "light";
+document.documentElement.style.colorScheme = "light";
 const client = new QueryClient({
 	defaultOptions: {
 		queries: { retry: false, refetchOnWindowFocus: false },

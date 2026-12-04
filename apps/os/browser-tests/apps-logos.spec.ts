@@ -3,10 +3,9 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * Apps → In use shows each app's logo: its own, else the one it inherits from
- * its base app, else a favicon, else letters. Never a blank placeholder.
- */
+// Journey: on a phone, an admin opens Apps and each app shows a square logo:
+// its own, else its base app's, else a favicon, else letters when no image
+// loads, never a blank placeholder.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/apps-logos/", import.meta.url).pathname;

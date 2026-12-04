@@ -3,8 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, someone opens a chat where the agent asks to create a
+// sheet; the request reads as one line, its arguments open as formatted JSON
+// that copies to the clipboard, and nothing pushes the page sideways. The
+// summary wording and the failed-write line are covered by
+// src/components/chat-structured-content.test.tsx.
 const approvalChat = "/chat?conversation=00000060-0000-4000-8000-000000000005";
-const failureChat = "/chat?conversation=00000060-0000-4000-8000-000000000006";
 const screenshots = process.env.CHAT_STRUCTURED_SCREENSHOTS;
 const server = await startFixtureServer();
 let browser: Browser | undefined;
@@ -26,7 +30,6 @@ try {
 		await approval.innerText(),
 		/^Create sheet “Opportunities - final format”/,
 	);
-	assert.doesNotMatch(await approval.innerText(), /\{"kind"/);
 	const trigger = approval.getByRole("button", { name: /Arguments/ });
 	assert.equal(await trigger.getAttribute("aria-expanded"), "false");
 	assert.equal(
@@ -62,22 +65,7 @@ try {
 			path: `${screenshots}/approval-open-375-dark.png`,
 		});
 
-	await page.goto(`${server.origin}${failureChat}`);
-	const failure = page.locator('[data-slot="chat-write-failure"]');
-	await failure.waitFor();
-	await page.evaluate(() => (document.documentElement.dataset.mode = "dark"));
-	const text = await failure.innerText();
-	assert.equal(
-		await failure.locator("p").innerText(),
-		"Couldn't create the output.",
-	);
-	assert.doesNotMatch(text, /tedix__create_os_output/);
-	assert.doesNotMatch(text, /"type"/);
-	if (screenshots)
-		await page.screenshot({
-			path: `${screenshots}/failure-375-dark.png`,
-		});
-	console.log("Structured chat approvals and failures fit on a phone");
+	console.log("Structured chat approval fits on a phone");
 } finally {
 	await browser?.close();
 	await server.stop();

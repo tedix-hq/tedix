@@ -5,8 +5,13 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Translate the demo app in the workspace and through a guest share link.
-// The guest also records a verdict that survives a reload.
+// Journey: a German-speaking person translates the demo app with the browser's
+// Translator API, in the workspace (desktop) and through a guest share link
+// (phone). The guest link's secret leaves the URL, the app fills the screen
+// under a one-row bar, the theme toggle reaches the app frame, and a recorded
+// verdict survives a reload. An English reader sees no Translate button, and an
+// empty link opens nothing.
+
 const workspaceId = "00000030-0000-4000-8000-000000000001";
 const gadgetId = "00000031-0000-4000-8000-00000000000e";
 const appPath = `/workspace/${workspaceId}?workpiece=gadget%3A${gadgetId}&pane=workpiece`;
@@ -111,6 +116,7 @@ async function roundTrip(page: Page, label: string) {
 
 try {
 	browser = await chromium.launch({ headless: true });
+	// Signed in on desktop: translate and switch the app's own theme.
 	{
 		const width = 1280;
 		const { context, page } = await open("de-DE", width, appPath);
@@ -133,6 +139,7 @@ try {
 		assert.equal(await page.locator("html").getAttribute("data-mode"), "light");
 		await context.close();
 	}
+	// Guest link on a phone: redeem, translate, theme, and a verdict that persists.
 	{
 		const width = 375;
 		const { context, page } = await open(
@@ -217,6 +224,7 @@ try {
 		assert.equal(await page.locator("[data-app-theme]").count(), 1);
 		await context.close();
 	}
+	// A guest link without its token opens nothing.
 	{
 		const { context, page } = await open("en-US", 375, "/guest");
 		await page.getByText("This link no longer opens anything").waitFor();

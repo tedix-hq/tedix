@@ -3,6 +3,13 @@ import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 import { routeSandboxProxy } from "./sandbox-proxy-router";
 
+// Journey: a hostile workspace app runs in the real two-frame sandbox and tries
+// to escape. It must not reach the host page, cookies or storage, call
+// unknown or ungranted host methods, load outside resources past the guest
+// CSP, reach the API with forged calls, or navigate its own frame to carry
+// data out (location, form, data: and blob: URLs). The sandbox does not depend
+// on viewport width, so one desktop pass covers it.
+
 const requests: string[] = [];
 const outside = Bun.serve({
 	hostname: "127.0.0.1",
@@ -17,9 +24,11 @@ const outside = Bun.serve({
 const server = await startFixtureServer("/browser-tests/app-runtime.html");
 const browser = await chromium.launch({ headless: true });
 const url = `${server.origin}/browser-tests/app-runtime.html?escape&destination=${encodeURIComponent(outside.url.origin)}`;
-async function openGuest(width: number) {
+async function openGuest() {
 	requests.length = 0;
-	const page = await browser.newPage({ viewport: { width, height: 812 } });
+	const page = await browser.newPage({
+		viewport: { width: 1280, height: 812 },
+	});
 	await routeSandboxProxy(page);
 	const counts = { api: 0 };
 	await page.route("**/api/rpc/**", (route) => {
@@ -47,8 +56,9 @@ async function openGuest(width: number) {
 	return { page, guest, results, counts };
 }
 try {
-	for (const width of [375, 1280]) {
-		const { page, results, counts } = await openGuest(width);
+	{
+		// Probes run inside the guest: host access, method names, CSP, popups.
+		const { page, results, counts } = await openGuest();
 		for (const name of [
 			"parent",
 			"top",
@@ -108,7 +118,7 @@ try {
 		// URL or body, or load a document without the guest CSP. The proxy's
 		// frame-src refuses every navigation of the guest frame.
 		for (const name of ["location", "form", "data", "blob"]) {
-			const { page, guest } = await openGuest(width);
+			const { page, guest } = await openGuest();
 			const blocked = page.waitForEvent("console", {
 				predicate: (message) => message.text().includes("frame-src 'none'"),
 				timeout: 5_000,
@@ -130,7 +140,7 @@ try {
 		}
 	}
 	console.log(
-		"Runtime sandbox escape checks passed at 375px and 1280px, including self-navigation",
+		"Runtime sandbox escape checks passed, including self-navigation",
 	);
 } finally {
 	await browser.close();

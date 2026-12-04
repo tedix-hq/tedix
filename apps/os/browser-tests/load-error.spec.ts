@@ -3,6 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: a person opens Connections (desktop) and Projects (phone) while
+// their read fails. The error says to try again without the raw message, Details
+// opens by keyboard with the message and trace ID, and Retry repeats the read
+// once and clears the error. Retry sits inline on desktop and below the text on
+// a phone.
+
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/load-error/", import.meta.url).pathname;

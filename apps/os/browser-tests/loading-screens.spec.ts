@@ -4,6 +4,11 @@ import { chromium, type Page } from "playwright";
 import { continueProductSessionBroker } from "../../../packages/auth/src/product-session-broker";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: while sign-in, route loading, the session broker redirect, onboarding
+// and the organization picker are pending, a 375px phone shows a centred,
+// unclipped loading screen with hidden sign-in controls out of reach, and a
+// section skeleton stays inside its container.
+
 const server = await startFixtureServer("/browser-tests/loading-screens.html");
 const browser = await chromium.launch();
 const screenshots = "/tmp/tedix-loading-screens";

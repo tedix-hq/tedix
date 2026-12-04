@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: a builder sees an app's automatic runs (schedule, webhook, app use,
+// linked skill) on a phone, turns the schedule on and off with its switch, and
+// gets the same switch in workspace Activity and chat when an agent registers a
+// schedule; every toggle reaches the server and the schedule starts off.
+
 const path = "/browser-tests/app-triggers.html";
 const server = await startFixtureServer(path);
 const browser = await chromium.launch({ headless: true });

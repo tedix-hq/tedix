@@ -3,10 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// App Settings / Connection: an unbroken MCP server name must wrap inside its
-// row instead of widening the page or clipping against .route-content's
-// overflow:hidden edge. The fixture app carries no mcpConfig, so the spec
-// injects one through the same response envelope the page already reads.
+// Journey: a person opens an app's Settings on a phone and a desktop; a long
+// unbroken MCP server name wraps inside its row instead of widening the page,
+// the section links sit above the forms on a phone and beside them on a
+// desktop, where jumping to a section keeps the resource tabs in view, and
+// typed tedi tags become chips. The fixture app carries no mcpConfig, so the
+// spec injects one through the same response envelope the page already reads.
 const APP_SETTINGS = "/apps/00000080-0000-4000-8000-000000000001/settings";
 const SERVER_NAME =
 	"samplewarehousetelemetrymcpserverwithanunreasonablylongunbrokenname0123456789abcdef";
@@ -132,6 +134,7 @@ try {
 		const formBox = await firstSection.boundingBox();
 		assert(railBox && formBox);
 		if (width > 1000) {
+			// Desktop: the rail sits beside the forms and jumps keep tabs in view.
 			assert(
 				railBox.x >= formBox.x + formBox.width,
 				"The section rail sits beside the forms",
@@ -166,12 +169,19 @@ try {
 			await page.screenshot({
 				path: `${shots}/resource-settings-${width}-${theme}.png`,
 			});
-		const tags = page.getByRole("textbox", { name: "Required tedi tags" });
-		await tags.pressSequentially("platform,remote");
-		await tags.press("Enter");
-		await page.getByRole("button", { name: "Remove platform" }).waitFor();
-		await page.getByRole("button", { name: "Remove remote" }).waitFor();
-		assert.equal(await tags.inputValue(), "", `${label}: both tags were added`);
+		// Typing tags is the same at every width; check it once, on the phone.
+		if (width < 1000) {
+			const tags = page.getByRole("textbox", { name: "Required tedi tags" });
+			await tags.pressSequentially("platform,remote");
+			await tags.press("Enter");
+			await page.getByRole("button", { name: "Remove platform" }).waitFor();
+			await page.getByRole("button", { name: "Remove remote" }).waitFor();
+			assert.equal(
+				await tags.inputValue(),
+				"",
+				`${label}: both tags were added`,
+			);
+		}
 		// Drop route handlers first: a request still in flight must not
 		// reach route.fetch() after the context is gone.
 		await page.unrouteAll({ behavior: "ignoreErrors" });

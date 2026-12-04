@@ -14,6 +14,12 @@ import {
 	type Page,
 } from "playwright";
 
+// Journey: someone browses their conversations in Chat with mouse, keyboard and
+// touch; each row is one full-width target whose actions menu opens without
+// selecting the chat, Escape returns focus to the menu button, and Tab order
+// runs row then menu. Desktop Chromium covers hover, keyboard and selected
+// styling; iPhone-size WebKit covers the phone list (44px always-visible
+// actions) and the WebKit focus return that once failed there (33652ceb9b).
 const quarantine = readQuarantine();
 const failures: Error[] = [];
 const cwd = new URL("../", import.meta.url).pathname;
@@ -54,13 +60,6 @@ const cases: Case[] = [
 		width: 1280,
 		height: 900,
 		theme: "light",
-	},
-	{
-		engine: "chromium",
-		type: chromium,
-		width: 390,
-		height: 900,
-		theme: "dark",
 	},
 	{
 		engine: "webkit",

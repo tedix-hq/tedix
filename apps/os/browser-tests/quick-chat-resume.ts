@@ -1,10 +1,10 @@
 /**
  * The real widget runtime with a Home host whose "server" is localStorage,
  * so a turn started before a reload is still there afterwards: running until
- * its due time, then answered; or failed, when the scenario says so.
+ * its due time (or until the test releases it with `?controlled`), then
+ * answered.
  */
 const params = new URLSearchParams(location.search);
-const scenario = params.get("scenario") ?? "running";
 const RUN_MS = Number(params.get("runMs") ?? 4_000);
 const STORE = "quick-chat-resume:runs";
 type StoredRun = {
@@ -12,7 +12,7 @@ type StoredRun = {
 	conversationId: string;
 	text: string;
 	dueAt: number;
-	status: "running" | "failed";
+	status: "running";
 	answered: boolean;
 };
 const readRuns = (): StoredRun[] => {
@@ -44,7 +44,6 @@ const follow = async (run: StoredRun, signal?: AbortSignal) => {
 	} else {
 		await wait(run.dueAt - Date.now(), signal);
 	}
-	if (run.status === "failed") throw new Error("Home could not answer.");
 	writeRuns(
 		readRuns().map((item) =>
 			item.runId === run.runId ? { ...item, answered: true } : item,
@@ -67,7 +66,7 @@ await import("../../widget/src/embed/embed.mjs");
 	branding: false,
 	locale: "en-US",
 	product: "Acme",
-	themeMode: params.get("theme") === "dark" ? "dark" : "light",
+	themeMode: "light",
 	preferenceKey: "person-1",
 	session: async () => {
 		throw Object.assign(new Error("No tedi is available to you here."), {
@@ -86,12 +85,7 @@ await import("../../widget/src/embed/embed.mjs");
 				conversationId: input.conversationId,
 				text: input.text,
 				dueAt: Date.now() + RUN_MS,
-				// A retry after a failure succeeds, so the failed scenario fails
-				// only its first turn.
-				status:
-					scenario === "failed" && !runsOf(input.conversationId).length
-						? "failed"
-						: "running",
+				status: "running",
 				answered: false,
 			};
 			writeRuns([...readRuns(), run]);

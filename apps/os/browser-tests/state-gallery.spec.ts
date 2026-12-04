@@ -3,6 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { chromium, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: every OS surface's empty, loading, error and partial state renders
+// visible text and icons with WCAG contrast, and each error state's Retry
+// responds. Runs a 390px dark pass and a 1280px light pass because contrast
+// failures are theme-specific; negative controls prove the audit catches a blank
+// state and low-contrast text or icons.
+
 const screenshots = process.env.STATE_GALLERY_SCREENSHOTS;
 const path = "/browser-tests/state-gallery.html";
 const server = await startFixtureServer(path);

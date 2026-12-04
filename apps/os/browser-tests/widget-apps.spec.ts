@@ -1,6 +1,12 @@
 import { chromium, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: an MCP Apps widget opens in the real two-frame sandbox: it completes
+// the handshake, receives host context, tool input and result, calls a host
+// tool, expands to fullscreen and back without reloading, and refuses resources
+// injected by sibling or opaque frames; unmounting closes the bridge once. In
+// fill layout the frame fits its pane at two sizes and its content scrolls.
+
 async function expectEvent(page: Page, event: string) {
 	await page.waitForFunction(
 		(event) =>

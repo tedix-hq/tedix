@@ -3,6 +3,11 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: a person scans the skills list; a long tedi name and a scheduled
+// workflow's plain-language cadence wrap on a 390px phone and stay on one compact
+// line at 1280px, never clipped or overflowing. Both widths are kept because the
+// wrapping rule differs.
+
 const evidence = new URL(
 	"../node_modules/.cache/skills-metadata/",
 	import.meta.url,

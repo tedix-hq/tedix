@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Keys typed into the Tedi chat widget (an open Shadow DOM host) must stay
-// text: the Feed, Today and context-rail page shortcuts never see them.
+// Journey: a person on Work > Activity types a message into the quick chat widget (an open Shadow DOM host); every key stays in the message and no Feed, Today or context-rail shortcut fires.
 const typed = "help me with jkoph n it?";
 const server = await startFixtureServer();
 const { origin } = server;

@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import { runShellSpec } from "./shell-harness";
 import { assertLeanTopbar } from "./topbar-checks";
 
+// Journey: a person moves around the OS shell. Resource pages show a breadcrumb
+// whose parent link navigates without a reload (phones keep the last two crumbs
+// and a tooltip for a truncated title); the sidebar lists the nine sections and
+// opens the Inbox; the account menu opens Billing and the settings rail walks
+// each settings page with its title, then Leave settings returns to Team. Runs
+// at 1280px and on a 390px phone (settings rail as a sheet, 44px rows), then
+// checks the lean topbar in WebKit.
+
 await runShellSpec(
 	async ({
 		origin,
@@ -12,6 +20,7 @@ await runShellSpec(
 		capture,
 		pageErrors,
 	}) => {
+		// Breadcrumbs: titles, parent links without reloads, phone truncation.
 		for (const [width, theme] of [
 			[1280, "light"],
 			[390, "dark"],
@@ -232,6 +241,7 @@ await runShellSpec(
 				(value) => localStorage.setItem("tedix-os-theme", value),
 				theme,
 			);
+			// Sidebar sections, account menu and the settings rail.
 			await page.goto(`${origin}/team`);
 			if (width === 390)
 				await capture(page, `sidebar-collapsed-${width}-${theme}`);

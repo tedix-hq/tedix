@@ -5,9 +5,16 @@ import { routeSandboxProxy } from "./sandbox-proxy-router";
 import { App } from "../../../plugins/tedix/skills/tedix-build-app/assets/sheet-review/server.js";
 import manifest from "../../../plugins/tedix/skills/tedix-build-app/assets/sheet-review/manifest.json";
 
+// Journey: a person uses the starter rating app inside the real app sandbox on a
+// phone: cards render with 44px buttons and follow the OS theme live, ratings
+// and reset persist through the app's server, reloads resume, and empty or
+// failed reads show their state. A broken app reports its errors (with the
+// client.js line) to the host bar, which can dismiss them.
+
 const server = await startFixtureServer("/browser-tests/app-runtime.html");
 const browser = await chromium.launch({ headless: true });
 try {
+	// The starter app on a phone: rate, reset, reload and recover.
 	{
 		const width = 375;
 		const page = await browser.newPage({
@@ -134,20 +141,20 @@ try {
 				path: `${process.env.TEDIX_STARTER_SCREENSHOT_DIR}/starter-${width}.png`,
 				fullPage: true,
 			});
-		await guest.getByRole("button", { name: "Useful", exact: true }).click();
+		await guest.getByRole("button", { name: "Useful", exact: true }).tap();
 		await guest.getByRole("heading", { name: "Zweiter Vorschlag" }).waitFor();
 		assert.equal(values.get("review:one"), "useful");
-		await guest.getByRole("tab", { name: "Reviewed" }).click();
+		await guest.getByRole("tab", { name: "Reviewed" }).tap();
 		await guest
 			.getByRole("heading", { name: "Ein hilfreicher Vorschlag" })
 			.waitFor();
 		await page.reload();
 		await guest.getByRole("heading", { name: "Zweiter Vorschlag" }).waitFor();
-		await guest.getByRole("button", { name: "Reset ratings" }).click();
-		await guest.getByRole("button", { name: "Cancel" }).click();
+		await guest.getByRole("button", { name: "Reset ratings" }).tap();
+		await guest.getByRole("button", { name: "Cancel" }).tap();
 		assert.equal(values.get("review:one"), "useful");
-		await guest.getByRole("button", { name: "Reset ratings" }).click();
-		await guest.getByRole("button", { name: "Yes, reset" }).click();
+		await guest.getByRole("button", { name: "Reset ratings" }).tap();
+		await guest.getByRole("button", { name: "Yes, reset" }).tap();
 		await guest
 			.getByRole("heading", { name: "Ein hilfreicher Vorschlag" })
 			.waitFor();
@@ -155,12 +162,12 @@ try {
 		assert.equal(values.get("unrelated"), "keep");
 		assert.equal(sheet.rows.length, 2);
 		sheet.rows = [];
-		await guest.getByRole("button", { name: "Reload" }).click();
+		await guest.getByRole("button", { name: "Reload" }).tap();
 		await guest
 			.getByText("All reviewed. Thank you!", { exact: true })
 			.waitFor();
 		await page.route("**/api/rpc/osAppRuntime/call", (route) => route.abort());
-		await guest.getByRole("button", { name: "Reload" }).click();
+		await guest.getByRole("button", { name: "Reload" }).tap();
 		await guest.getByRole("alert").waitFor();
 		await page.close();
 	}

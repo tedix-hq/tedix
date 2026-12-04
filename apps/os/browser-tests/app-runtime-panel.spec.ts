@@ -11,9 +11,13 @@ import {
 	workpieceViewNames,
 } from "./workpiece-views";
 
-// The runtime app panel on the demo pack's Reddit workspace: the live app,
-// its code, and a chat draft that previews in its own sandbox and is accepted
-// as the next revision.
+// Journey: a builder opens a runtime app in the demo Reddit workspace. A viewer
+// downloads only the app's declared exports; on a phone the live app and its
+// code fill the canvas, the code editor downloads what is on screen, and a chat
+// draft previews in its own sandbox; on desktop accepting the draft publishes
+// it, and a stale Code draft merges with a newer mainline or shows conflict
+// markers that must be resolved before saving.
+
 const workspaceId = "00000030-0000-4000-8000-000000000001";
 const gadgetId = "00000031-0000-4000-8000-00000000000e";
 const appPath = `/workspace/${workspaceId}?workpiece=gadget%3A${gadgetId}&pane=workpiece`;
@@ -64,6 +68,7 @@ function guest(page: Page, title: string) {
 
 try {
 	browser = await chromium.launch({ headless: true });
+	// A view-only person exports only the formats the app declares.
 	{
 		const context = await browser.newContext();
 		const page = await context.newPage();
@@ -167,6 +172,7 @@ try {
 		}
 		await context.close();
 	}
+	// Phone: the live app, its code and a previewed chat draft.
 	{
 		const width = 375;
 		const theme = "dark";

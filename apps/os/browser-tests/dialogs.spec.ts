@@ -8,6 +8,12 @@ import {
 	type Page,
 } from "playwright";
 
+// Journey: someone opens the shared dialogs (Get help, a form dialog, a confirm
+// stacked on a Sheet, a typed confirmation) on a desktop and on a phone; each
+// keeps its actions in view, traps and returns focus, and closes on Escape.
+// Desktop runs in Chromium; the phone runs in WebKit, where Safari's
+// click-without-focus changes how focus returns, and where the bottom drawer
+// and stacked footer layouts apply.
 const server = await startFixtureServer("/browser-tests/dialogs.html");
 const { origin } = server;
 type Case = {
@@ -22,12 +28,6 @@ const cases: Case[] = [
 		type: chromium,
 		viewport: { width: 1280, height: 720 },
 		theme: "light",
-	},
-	{
-		engine: "chromium",
-		type: chromium,
-		viewport: { width: 390, height: 844 },
-		theme: "dark",
 	},
 	{
 		engine: "webkit",
@@ -85,6 +85,8 @@ try {
 				!document.querySelector("[data-starting-style], [data-ending-style]") &&
 				document.getAnimations().every((a) => a.playState !== "running"),
 		);
+	// Get help: a long report grows and scrolls inside the dialog while the
+	// heading and actions stay in view, and focus returns to Get help.
 	for (const c of cases) {
 		const { viewport } = c;
 		const page = await fresh(c);
@@ -349,9 +351,10 @@ try {
 		await finish(nested, c);
 		console.log(`Dialog behaviour passed: ${label(c)}`);
 	}
-	for (const c of cases.filter(
-		(c) => c.viewport.width === 390 || c.viewport.width === 1280,
-	)) {
+	// Typed confirmation: only the exact name submits, a pending request locks
+	// the dialog, a refusal keeps the typed name for a retry, and the footer
+	// stacks on a phone.
+	for (const c of cases) {
 		const page = await fresh(c);
 		let requests = 0;
 		let release: () => void = () => {};

@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, an existing account opens Tedix without the welcome
+// (no extra request or code chunk); a new account walks the welcome steps in
+// its sandboxed frame to Chat, stays done after a reload and in a second tab,
+// and closing the welcome only counts once the save succeeds.
 const server = await startFixtureServer("/work");
 let browser: Browser | undefined;
 try {

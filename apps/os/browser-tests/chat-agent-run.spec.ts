@@ -2,13 +2,11 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * A run a tedi started for an agent shows as a card in the chat, read from
- * the stored events of the tedi's turn: it is there on first load and after a
- * reload, lists the newest eight steps with the rest one click away, links to
- * the task, asks before stopping, and keeps historical questions readable
- * without answer controls. Set TEDIX_SCREENSHOT_DIR to save a phone screenshot.
- */
+// Journey: on a phone, someone opens a Home chat where a tedi started an agent
+// run; the run card is there on first load and after a reload, shows the newest
+// eight steps with the rest one click away, links to the task, asks before
+// stopping, and keeps the agent's past questions readable without answer
+// controls. Set TEDIX_SCREENSHOT_DIR to save a phone screenshot.
 const CHAT = "/chat?conversation=00000060-0000-4000-8000-00000000000a";
 const TASK = "/work/items/00000070-0000-4000-8000-000000000001";
 

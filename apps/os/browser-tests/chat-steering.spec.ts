@@ -5,6 +5,10 @@ import { startFixtureServer } from "./fixture-server";
 import { RpcSession } from "capnweb";
 import { CapnChatSession } from "../src/capnweb/session-root";
 
+// Journey: on an iPhone (WebKit), someone types into a conversation whose run
+// is still working; the message is queued as steering inside the transcript,
+// and pressing Stop cancels the run and puts the unread steering text back in
+// the composer. The real Cap'n Web session runs on the intercepted socket.
 let server: Awaited<ReturnType<typeof startFixtureServer>> | undefined;
 const conversation = "00000060-0000-4000-8000-000000000009";
 const screenshots = process.env.TEDIX_SCREENSHOT_DIR;
@@ -19,7 +23,6 @@ try {
 	const page = await context.newPage();
 	const origin = server.origin;
 	const calls: string[] = [];
-	// Vite serves HTTP fixtures; run the real capability server on the intercepted socket.
 	await page.routeWebSocket("**/capn", (socket) => {
 		const messages: string[] = [];
 		let waiting:

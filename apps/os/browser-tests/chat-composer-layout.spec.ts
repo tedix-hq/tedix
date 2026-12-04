@@ -3,13 +3,13 @@ import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// The composer footer must hold every control on one row at any pane width
-// from 280px up: no control may overlap another, leave the row, or paint its
-// label over its own icon. It sizes from its own width (a container query),
-// so a phone gets the same compact row. The workspace chat pane has its own
-// composer, fed by the workspace object, and is covered by its own tests;
-// a bare /chat opens that workspace chat, so the Home composer is checked on
-// an open Home conversation.
+// Journey: someone writes in an open Home conversation at phone width, at
+// desktop width and in a chat column squeezed or widened beside an editor; the
+// composer keeps every control on one row without overlap or spill, and while
+// a run is going the send slot is a single Stop icon. The footer sizes from its
+// own width (a container query), so this is a layout check across widths. The
+// workspace chat composer (what a bare /chat opens) is covered by
+// workspace-chat.spec.ts.
 const surfaces = [
 	{
 		name: "chat page",

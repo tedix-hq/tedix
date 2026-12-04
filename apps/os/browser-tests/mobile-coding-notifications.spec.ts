@@ -1,20 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile } from "node:fs/promises";
-import { runInNewContext } from "node:vm";
+import { mkdir } from "node:fs/promises";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * Mobile (390x844) end-to-end verification for coding Web Push notifications:
- * 1. Foreground suppression when viewing the exact target, and foreground
- *    navigation when tapping a notification while on another OS screen.
- * 2. Background openWindow reopening the exact approval, question, or changed
- *    file on an Attempt while keeping notification title/body private.
- * 3. Stale notifications (decided approval, answered question, replaced
- *    Attempt, and missing changed file) surface explicit stale status.
- * 4. Destination authorization recheck blocks unauthorized file inspection and
- *    unauthorized interaction reads without leaking private content.
- */
+// Journey: on a phone, someone taps a coding notification and lands on the
+// exact approval, question or changed file of a live run; when that approval
+// was decided, the question answered, the run replaced or the file reverted,
+// the page says the notification is stale, and when they lack access the page
+// shows an error without the private content or a raw file read. The service
+// worker's routing of these links belongs to src/lib/web-push-worker.test.ts.
 const WORK_ITEM_ID = "00000070-0000-4000-8000-000000000001";
 const LIVE_ATTEMPT_ID = "00000047-0000-4000-8000-000000000001";
 const STALE_ATTEMPT_ID = "00000047-0000-4000-8000-000000000099";
@@ -26,74 +20,6 @@ const DENIED_INTERACTION_ID = "00000081-0000-4000-8000-000000000098";
 const CHANGED_FILE = "packages/reports/src/churn-cohort.ts";
 const MISSING_FILE = "packages/reports/src/reverted-file.ts";
 
-async function runSwHarness(
-	origin: string,
-	windows: object[] = [],
-): Promise<{
-	dispatch: (name: string, extra: object) => Promise<void>;
-	shown: Array<{
-		title: string;
-		options: { body: string; data?: { url?: string } };
-	}>;
-	opened: string[];
-}> {
-	const swSource = await readFile(
-		new URL("../public/sw.js", import.meta.url),
-		"utf8",
-	);
-	const handlers: Record<string, (event: unknown) => void> = {};
-	const shown: Array<{
-		title: string;
-		options: { body: string; data?: { url?: string } };
-	}> = [];
-	const opened: string[] = [];
-	const self = {
-		location: { origin },
-		addEventListener: (name: string, handler: (event: unknown) => void) => {
-			handlers[name] = handler;
-		},
-		clients: {
-			matchAll: async () => windows,
-			openWindow: async (url: string) => {
-				opened.push(url);
-			},
-			claim: async () => {},
-		},
-		registration: {
-			showNotification: async (
-				title: string,
-				options: { body: string; data?: { url?: string } },
-			) => {
-				shown.push({ title, options });
-			},
-		},
-		navigator: {},
-	};
-	runInNewContext(swSource, {
-		self,
-		URL,
-		Promise,
-		setTimeout,
-		clearTimeout,
-		MessageChannel,
-		Number,
-	});
-	return {
-		dispatch: async (name: string, extra: object) => {
-			let work: Promise<unknown> | undefined;
-			handlers[name]!({
-				...extra,
-				waitUntil: (promise: Promise<unknown>) => {
-					work = promise;
-				},
-			});
-			await work;
-		},
-		shown,
-		opened,
-	};
-}
-
 const server = await startFixtureServer(undefined, { shared: false });
 const { origin } = server;
 const screenshotDir = process.env.TEDIX_SCREENSHOT_DIR;
@@ -101,96 +27,6 @@ if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 
 let browser: Browser | undefined;
 try {
-	// 1. Service worker foreground suppression, foreground navigate, and background openWindow
-	{
-		// Foreground suppression when viewing matching target
-		const visibleClient = {
-			url: `${origin}/work/items/${WORK_ITEM_ID}`,
-			visibilityState: "visible",
-			focused: true,
-			postMessage: (_msg: object, ports: MessagePort[]) =>
-				ports[0]!.postMessage({ conversationId: `work-item:${WORK_ITEM_ID}` }),
-		};
-		const swFgSuppress = await runSwHarness(origin, [visibleClient]);
-		await swFgSuppress.dispatch("push", {
-			data: {
-				json: () => ({
-					title: "Changes ready to review",
-					body: "Open Tedix to review a changed file on this run.",
-					url: `/work/items/${WORK_ITEM_ID}?attempt=${LIVE_ATTEMPT_ID}&file=${encodeURIComponent(CHANGED_FILE)}`,
-					conversationId: `work-item:${WORK_ITEM_ID}`,
-					tag: `work-attempt-file:${WORK_ITEM_ID}:${LIVE_ATTEMPT_ID}`,
-				}),
-			},
-		});
-		assert.equal(
-			swFgSuppress.shown.length,
-			0,
-			"foreground matching Work Item suppresses push notification",
-		);
-
-		// Foreground navigation when user is on another screen
-		const navigated: string[] = [];
-		let focusedCount = 0;
-		const otherVisibleClient = {
-			url: `${origin}/work?view=deck`,
-			visibilityState: "visible",
-			focused: true,
-			postMessage: (_msg: object, ports: MessagePort[]) =>
-				ports[0]!.postMessage({ conversationId: "other-screen" }),
-			navigate: async (url: string) => {
-				navigated.push(url);
-			},
-			focus: async () => {
-				focusedCount += 1;
-			},
-		};
-		const swFgNav = await runSwHarness(origin, [otherVisibleClient]);
-		const fileUrl = `/work/items/${WORK_ITEM_ID}?attempt=${LIVE_ATTEMPT_ID}&file=${encodeURIComponent(CHANGED_FILE)}`;
-		await swFgNav.dispatch("push", {
-			data: {
-				json: () => ({
-					title: "Changes ready to review",
-					body: "Open Tedix to review a changed file on this run.",
-					url: fileUrl,
-					conversationId: `work-item:${WORK_ITEM_ID}`,
-					tag: `work-attempt-file:${WORK_ITEM_ID}:${LIVE_ATTEMPT_ID}`,
-				}),
-			},
-		});
-		assert.equal(swFgNav.shown.length, 1);
-		assert.equal(swFgNav.shown[0]!.title.includes(CHANGED_FILE), false);
-		assert.equal(swFgNav.shown[0]!.options.body.includes(CHANGED_FILE), false);
-		await swFgNav.dispatch("notificationclick", {
-			notification: {
-				close: () => {},
-				data: swFgNav.shown[0]!.options.data,
-			},
-		});
-		assert.deepEqual(navigated, [`${origin}${fileUrl}`]);
-		assert.equal(focusedCount, 1);
-
-		// Background openWindow for exact approval, question, and changed file
-		const swBg = await runSwHarness(origin, []);
-		const bgUrls = [
-			`/work/approvals?proposal=${PROPOSAL_ID}`,
-			`/work/interactions/${INTERACTION_ID}`,
-			fileUrl,
-		];
-		for (const url of bgUrls) {
-			await swBg.dispatch("notificationclick", {
-				notification: { close: () => {}, data: { url } },
-			});
-		}
-		assert.deepEqual(
-			swBg.opened,
-			bgUrls.map((url) => `${origin}${url}`),
-		);
-		console.log(
-			"PASS SW mobile coding notifications: foreground suppress, foreground navigate, background openWindow, private payloads",
-		);
-	}
-
 	browser = await chromium.launch({ headless: true });
 	const page = await browser.newPage({
 		viewport: { width: 390, height: 844 },
@@ -417,7 +253,7 @@ try {
 		},
 	);
 
-	// 2. Exact Approval (active) + Stale Approval on 390px mobile
+	// 1. Exact approval, then a decided (stale) approval
 	await page.goto(`${origin}/work/approvals?proposal=${PROPOSAL_ID}`);
 	const focusedCard = page.locator('[data-focused-approval="true"]');
 	await focusedCard.waitFor();
@@ -451,7 +287,7 @@ try {
 	}
 	console.log("PASS mobile exact approval + stale approval (390px)");
 
-	// 3. Exact Question (active) + Stale Question + Access Recheck (403)
+	// 2. Exact question, an answered (stale) question, and a 403 that leaks nothing
 	await page.goto(`${origin}/work/interactions/${INTERACTION_ID}`);
 	await page
 		.getByRole("heading", { name: "Keep legacy export column?" })
@@ -490,7 +326,7 @@ try {
 		"PASS mobile exact question + stale question + 403 access recheck (390px)",
 	);
 
-	// 4. Exact Changed File on Live Attempt (authorized)
+	// 3. Exact Changed File on Live Attempt (authorized)
 	await page.goto(
 		`${origin}/work/items/${WORK_ITEM_ID}?attempt=${LIVE_ATTEMPT_ID}&file=${encodeURIComponent(CHANGED_FILE)}`,
 	);
@@ -510,7 +346,7 @@ try {
 		});
 	}
 
-	// 5. Stale Changed File (missing from working tree)
+	// 4. Stale Changed File (missing from working tree)
 	await page.goto(
 		`${origin}/work/items/${WORK_ITEM_ID}?attempt=${LIVE_ATTEMPT_ID}&file=${encodeURIComponent(MISSING_FILE)}`,
 	);
@@ -521,7 +357,7 @@ try {
 		/is no longer in the current working tree changes/,
 	);
 
-	// 6. Stale Attempt (replaced/earlier Attempt)
+	// 5. Stale Attempt (replaced/earlier Attempt)
 	await page.goto(
 		`${origin}/work/items/${WORK_ITEM_ID}?attempt=${STALE_ATTEMPT_ID}&file=${encodeURIComponent(CHANGED_FILE)}`,
 	);
@@ -538,7 +374,7 @@ try {
 		});
 	}
 
-	// 7. Access Recheck: unauthorized user opening exact changed-file notification
+	// 6. Access Recheck: unauthorized user opening exact changed-file notification
 	allowRawRepoAccess = false;
 	const callsBeforeDenied = inspectCalls;
 	await page.goto(

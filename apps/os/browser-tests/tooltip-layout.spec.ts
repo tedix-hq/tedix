@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { webkit } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a 320px WebKit phone, someone focuses or hovers buttons, an
+// icon, a link and a disabled control whose hints are long; each tooltip wraps
+// within the screen, is linked as the control's description, and leaves the
+// control's click and link working.
 const fixture = "/browser-tests/tooltip-layout.html";
 const evidence =
 	process.env.TOOLTIP_LAYOUT_EVIDENCE_DIR ??

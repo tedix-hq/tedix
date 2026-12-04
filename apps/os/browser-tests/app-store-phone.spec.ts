@@ -2,14 +2,10 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/*
- * Catalog cards clamp long descriptions to two lines below and above the
- * provider byline's wrapping breakpoint, so a description cannot fill a
- * phone screen. The card carries a labelled "Read more" affordance and the
- * whole card links to the app detail page — the accessible full-text path.
- * The provider byline keeps its phone behaviour: it wraps below `sm` and
- * truncates to one line at `sm` and up.
- */
+// Journey: a person browses the app catalog on a phone and a tablet; a long
+// description stays clamped to two lines with a "Read more" label and the whole
+// card links to the app, and the provider byline wraps on the phone but
+// truncates to one line from the `sm` breakpoint up, which is why both widths run.
 const server = await startFixtureServer("/explore/apps");
 const LONG_DESCRIPTION =
 	"Indexes every shared drive and answers with citations across policies, " +

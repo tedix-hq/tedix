@@ -10,6 +10,13 @@ import type {
 import { startFixtureServer } from "./fixture-server";
 import { showWorkpieceView } from "./workpiece-views";
 
+// Journey: on a phone, a builder opens a workspace app's History, opens a run
+// and reads its late-arriving logs (filter by level, untrusted text shown as
+// text, pause live updates); an app with no runs offers a manual run that
+// picks the tedi by name; then in Connections they rename the sheet the app
+// uses and remove it after confirming. Run-list wording, the empty-state copy
+// and log polling are owned by src/components/canvas-gadget-executions.test.tsx.
+
 const workspaceId = "00000030-0000-4000-8000-000000000001";
 const gadgetId = "00000031-0000-4000-8000-00000000000e";
 const callId = "11111111-1111-4111-8111-111111111111";
@@ -185,14 +192,11 @@ try {
 	const runs = page.getByRole("list", { name: "Runs" });
 	const row = runs.getByRole("button", { name: /clicked Count/ });
 	await row.waitFor();
-	// The list reads like a deploy log: one run, in plain words, trace rows hidden.
+	// History: one run, trace rows hidden; opening it shows its logs.
 	assert.equal(await runs.getByRole("listitem").count(), 1);
 	assert.match(await row.innerText(), /Done/);
 	assert.match(await row.innerText(), /count: 1/);
 	await page.getByRole("button", { name: "Run manually" }).waitFor();
-	const historyText = (await runs.innerText()).toLowerCase();
-	for (const jargon of ["receipt", "admission", "pinned", "app.call"])
-		assert(!historyText.includes(jargon), `History shows "${jargon}"`);
 	await row.click();
 	const log = page.getByRole("log", { name: "Logs for this run" });
 	await log.getByText("Count loaded", { exact: false }).waitFor();
@@ -224,11 +228,6 @@ try {
 	await page.reload({ waitUntil: "domcontentloaded" });
 	await showWorkpieceView(page, "History");
 	await page.getByText("No runs yet").waitFor();
-	await page
-		.getByText(
-			"Runs appear here when someone uses the app, a schedule runs, or you run it manually.",
-		)
-		.waitFor();
 	await page.getByRole("button", { name: "Run manually" }).click();
 	const form = page.getByRole("form", { name: "Run manually" });
 	const runAs = form.getByRole("combobox", { name: "Run as" });

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { runShellSpec } from "./shell-harness";
 
-// Match the crowded-library story with fictional skills and organizations.
+// Journey: on a phone, a person browses a crowded skills library: folders are
+// evenly spaced and aligned, open and close from the keyboard (a nested folder
+// keeps its state), archived skills appear only behind "Show archived" (kept in
+// the URL across reload), search counts follow that toggle, a linked later page
+// resets to page one, and workflow improvements never appear as skills.
+
 const canonical = Array.from({ length: 48 }, (_, index) => ({
 	id: `10000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
 	organizationId: "fictional-org",

@@ -1,7 +1,7 @@
 /**
  * The real widget runtime with a host that answers the way the OS does:
  * `tedi_unavailable` when this person has no allowed tedi, otherwise a
- * session bound to the first allowed one.
+ * session bound to the chosen or first allowed one. Home is always offered.
  */
 const params = new URLSearchParams(location.search);
 const scenario = params.get("scenario") ?? "home-no-tedi";
@@ -11,13 +11,12 @@ script.dataset.tedixTenant = "demo-target";
 document.head.append(script);
 await import("../../widget/src/embed/embed.mjs");
 const allowed =
-	scenario === "home-no-tedi" || scenario === "no-home-no-tedi"
+	scenario === "home-no-tedi"
 		? []
 		: [
 				{ id: "tedi-a", name: "Support" },
 				{ id: "tedi-b", name: "Sales" },
 			];
-(window as unknown as { sessionRequests: unknown[] }).sessionRequests = [];
 (
 	window as unknown as {
 		Tedix: { init(options: Record<string, unknown>): void };
@@ -30,9 +29,6 @@ const allowed =
 	themeMode: params.get("theme") === "dark" ? "dark" : "light",
 	preferenceKey: "person-1",
 	session: async (request: { selectedTediId?: string }) => {
-		(window as unknown as { sessionRequests: unknown[] }).sessionRequests.push(
-			request,
-		);
 		if (!allowed.length)
 			throw Object.assign(new Error("No tedi is available to you here."), {
 				code: "tedi_unavailable",
@@ -46,7 +42,5 @@ const allowed =
 			tediSelection: { selectedTediId: selected.id, tedis: allowed },
 		};
 	},
-	...(scenario === "no-home-no-tedi"
-		? {}
-		: { home: { label: "Home", turn: async () => ({ text: "Home answer" }) } }),
+	home: { label: "Home", turn: async () => ({ text: "Home answer" }) },
 });
