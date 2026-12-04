@@ -136,11 +136,10 @@ try {
 				railBox.x >= formBox.x + formBox.width,
 				"The section rail sits beside the forms",
 			);
-			await sections.getByRole("link", { name: "MCP & access" }).click();
+			const mcpLink = sections.getByRole("link", { name: "MCP & access" });
+			await mcpLink.click();
 			await page.waitForURL((url) => url.hash === "#app-settings-mcp");
-			await sections
-				.locator('a[aria-current="location"][href="#app-settings-mcp"]')
-				.waitFor();
+			await mcpLink.and(page.locator('[aria-current="true"]')).waitFor();
 			assert.equal(await page.evaluate(() => window.scrollY), 0);
 			await page.mouse.move(0, 0);
 			const selectedTab = page.getByRole("tab", {
