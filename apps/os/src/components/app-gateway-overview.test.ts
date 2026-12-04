@@ -25,7 +25,7 @@ describe("gateway overview copy", () => {
 			"Nobody has used it in the last 30 days.",
 		);
 		expect(gatewayUsageSentence(128, 95.6)).toBe(
-			"Used in 128 sessions in the last 30 days; 96% finished without errors.",
+			"Used in 128 sessions in the last 30 days; 95.6% finished without errors.",
 		);
 	});
 
