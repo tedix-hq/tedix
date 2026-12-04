@@ -69,7 +69,7 @@ function fixture() {
 }
 describe("lane launcher", () => {
 	it.each([
-		{ limits: { timeoutSec: 0.05 }, reason: "wall time", executor: "skill" },
+		{ limits: { timeoutSec: 0.25 }, reason: "wall time", executor: "skill" },
 		{ limits: { maxTurns: 1 }, reason: "turn", executor: "opencode" },
 		{
 			limits: { maxCostUsd: 0.001, usdPerMillionTokens: 10 },
@@ -82,18 +82,25 @@ describe("lane launcher", () => {
 			const { args } = fixture();
 			args[2] = executor;
 			const script = args.at(-1)!;
-			writeFileSync(
-				script,
-				acpCli([], {
-					stopReason: "end_turn",
-					usage: { inputTokens: 100, outputTokens: 10 },
-				}),
-			);
-			chmodSync(script, 0o700);
-			args.splice(-2, 2, script);
-			if (executor === "opencode")
+			if (executor === "skill") {
+				writeFileSync(
+					script,
+					"process.stdin.resume(); setInterval(() => {}, 1000);",
+				);
+			} else {
+				writeFileSync(
+					script,
+					acpCli([], {
+						stopReason: "end_turn",
+						usage: { inputTokens: 100, outputTokens: 10 },
+					}),
+				);
+				chmodSync(script, 0o700);
+				args.splice(-2, 2, script);
 				args.splice(args.indexOf("--"), 0, "--model", "fictional/model");
+			}
 			const reports: Record<string, unknown>[] = [];
+			let spawned = false;
 			const state = {
 				startedAt: Date.now(),
 				turns: 0,
@@ -104,6 +111,9 @@ describe("lane launcher", () => {
 				await runLaneProcess(args, {
 					limits,
 					limitState: state,
+					onSpawn: () => {
+						spawned = true;
+					},
 					sessionKey:
 						executor === "opencode"
 							? "ses_0123456789abABCDEFGHIJKLMN"
@@ -114,13 +124,14 @@ describe("lane launcher", () => {
 					},
 				}),
 			).toBe(1);
+			expect(spawned).toBe(true);
 			expect(state.reason).toContain(`Attempt ${reason} limit reached`);
 			expect(reports.at(-1)!.telemetry).toMatchObject({
 				outcome: "failed",
 				finalMessage: state.reason,
 			});
 			// The same Attempt must not gain a fresh allowance on a resumed launch.
-			let spawned = false;
+			spawned = false;
 			expect(
 				await runLaneProcess(args, {
 					limits,
