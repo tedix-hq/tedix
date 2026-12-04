@@ -53,6 +53,9 @@ interface PendingAppTrace {
 
 export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 	#calls = new Map<string, Promise<unknown>>();
+	/** Running app facets, least recently used first, with their calls in flight. */
+	#running = new Map<string, number>();
+	#roomWaiters: Array<() => void> = [];
 	#flushing: Promise<void> | undefined;
 	#tailVersion = 0;
 	async closeDraft(input: {
@@ -208,6 +211,43 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 		}
 		return { restarted };
 	}
+	/**
+	 * Hold a running slot for one app before calling it. Cloudflare refuses a
+	 * Durable Object more than ten distinct Dynamic Workers in flight, and each
+	 * running app keeps its worker counted until it stops. A workspace with
+	 * more apps than that pauses its least recently used idle app; the paused
+	 * app keeps its storage and starts again on its next call.
+	 */
+	async #enter(name: string) {
+		for (;;) {
+			const calls = this.#running.get(name);
+			if (calls !== undefined) {
+				this.#running.delete(name);
+				this.#running.set(name, calls + 1);
+				return;
+			}
+			if (this.#running.size < MAX_RUNNING_APPS) {
+				this.#running.set(name, 1);
+				return;
+			}
+			const idle = [...this.#running].find(([, n]) => n === 0)?.[0];
+			if (idle !== undefined) {
+				this.#running.delete(idle);
+				try {
+					this.ctx.facets.abort(idle, new Error("App paused to make room"));
+				} catch {
+					// A facet already deleted or stopped holds no worker.
+				}
+				continue;
+			}
+			await new Promise<void>((resolve) => this.#roomWaiters.push(resolve));
+		}
+	}
+	#leave(name: string) {
+		const calls = this.#running.get(name);
+		if (calls !== undefined) this.#running.set(name, calls - 1);
+		for (const wake of this.#roomWaiters.splice(0)) wake();
+	}
 	/** The signed revision's stored code, refused unless it hashes to the session's digest. */
 	async #revisionFiles(session: VerifiedSession) {
 		const { coreDb, withCoreStore } =
@@ -255,10 +295,20 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			input.session,
 		);
 		const key = `${session.gadgetId}:${session.previewId ?? "main"}`;
+		const name = appFacetName(session);
 		// Retained RPC references must be revoked before another caller enters
 		// the same program, including while an earlier call awaits an API reply.
 		const previous = this.#calls.get(key) ?? Promise.resolve();
-		const task = previous.catch(() => {}).then(() => this.#call(input));
+		const task = previous
+			.catch(() => {})
+			.then(async () => {
+				await this.#enter(name);
+				try {
+					return await this.#call(input);
+				} finally {
+					this.#leave(name);
+				}
+			});
 		this.#calls.set(key, task);
 		try {
 			return await task;
@@ -318,7 +368,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			)
 		)
 			throw new Error("App revision changed");
-		const name = `app:${session.gadgetId}${session.previewId ? `:draft:${session.previewId}` : ""}`;
+		const name = appFacetName(session);
 		if (this.ctx.storage.kv.get(`closed:${name}`))
 			throw new Error("App draft closed");
 		// The invocation wrapper is cached alongside user code by Worker Loader.
@@ -465,6 +515,10 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 	}
 }
 
+function appFacetName(session: VerifiedSession) {
+	return `app:${session.gadgetId}${session.previewId ? `:draft:${session.previewId}` : ""}`;
+}
+
 async function signedFiles(files: unknown, session: VerifiedSession) {
 	const parsed = AppRuntimeFilesSchema.parse(files);
 	if (
@@ -475,6 +529,9 @@ async function signedFiles(files: unknown, session: VerifiedSession) {
 		throw new Error("App code does not match the signed revision");
 	return parsed;
 }
+
+/** Below Cloudflare's ten in-flight Dynamic Workers per Durable Object, with headroom. */
+const MAX_RUNNING_APPS = 8;
 
 const CAPABILITY_METHODS = new Set([
 	"outputsRead",

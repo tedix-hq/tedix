@@ -35,6 +35,7 @@ const files = (version: string) => ({
 import { DurableObject } from 'cloudflare:workers';
 let retained;
 let retainedCaller;
+const instances = new WeakMap();
 export class App extends DurableObject {
   caller() { return this.env.CALLER; }
   freezeCaller() {
@@ -54,6 +55,7 @@ export class App extends DurableObject {
   }
   recover() { if (!['owner', 'build'].includes(this.env.CALLER.role)) throw new Error('Builder required'); this.ctx.storage.kv.delete('feedback'); return true; }
   async hold() { console.info('fixture_hold_trace', 'queue_hold_started'); await new Promise(resolve => setTimeout(resolve, 5000)); return true; }
+  instance() { if (!instances.has(this.ctx)) instances.set(this.ctx, crypto.randomUUID()); return instances.get(this.ctx); }
   count() { const n = (this.ctx.storage.kv.get('n') || 0) + 1; this.ctx.storage.kv.put('n', n); return {n, version: '${version}'}; }
   log(value) { console.info('fixture_hold_trace', value); console.warn('warning', value); return value; }
   async logWhileRunning() { console.info('fixture_hold_trace', 'still running'); await new Promise(resolve => setTimeout(resolve, 5000)); return 'finished'; }
@@ -119,6 +121,28 @@ async function mint(
 	});
 }
 describe("workspace app supervisor in workerd", () => {
+	it("pauses the least recently used idle app to stay under the Dynamic Worker limit, keeping its storage", async () => {
+		const stub = createHost();
+		const [first, ...others] = Array.from({ length: 9 }, () =>
+			crypto.randomUUID(),
+		);
+		expect(await call(stub, { gadget: first })).toEqual({
+			n: 1,
+			version: "v1",
+		});
+		const running = await call(stub, { gadget: first, method: "instance" });
+		expect(await call(stub, { gadget: first, method: "instance" })).toBe(
+			running,
+		);
+		for (const gadget of others) await call(stub, { gadget });
+		expect(await call(stub, { gadget: first, method: "instance" })).not.toBe(
+			running,
+		);
+		expect(await call(stub, { gadget: first })).toEqual({
+			n: 2,
+			version: "v1",
+		});
+	});
 	it("applies a signed connection delivery only once across attempt IDs", async () => {
 		const stub = createHost();
 		const delivery = {
