@@ -385,10 +385,9 @@ export function suiteSelection(root, { eventName, files }) {
 	};
 }
 
-// Which jobs a run owes, by lane. A push certifies on the gate, which holds
-// only what cannot be healed after a deploy: the policy check (migration order,
-// D1 schema and destructive DDL), because Ship refuses to roll a schema back.
-// Verify checks workspace types. Manual full runs include the test matrices.
+// The push gate checks the office editor bundles that Ship builds and runs
+// migration policy when global inputs change. Verify checks workspace types.
+// Manual full runs include the test matrices.
 export const SUITE_LANES = ["full", "gate", "verify"];
 export const REPOSITORY_CHECKS = ["onboarding", "scripts", "policy"];
 export function laneSelection(plan, lane = "full") {
@@ -398,16 +397,15 @@ export function laneSelection(plan, lane = "full") {
 	if (lane === "full") return { ...plan, lane, checks };
 	// suiteSelection already widens to a full plan whenever a push touches a
 	// global input (schema, migrations, deploy config, workflows, scripts/ci,
-	// lockfiles). An affected- or docs-scoped push therefore changed nothing
-	// the policy check reads, and its gate is plan + aggregate alone.
+	// lockfiles). Only full plans need the migration policy check.
 	if (lane === "gate") {
 		const policy = plan.scope === "full";
 		return {
 			...plan,
 			lane,
 			matrix: { include: [] },
-			repository: policy,
-			checks: policy ? ["policy"] : [],
+			repository: true,
+			checks: policy ? ["office-editors", "policy"] : ["office-editors"],
 		};
 	}
 	return {

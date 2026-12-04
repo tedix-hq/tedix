@@ -353,7 +353,7 @@ test("slow workspaces publish complete non-overlapping shard sets on the real ma
 	).toEqual([]);
 	expect(
 		scriptBrowsers(join(root, "apps/os"), osManifest.scripts, "test:ci"),
-	).toEqual(["chromium", "webkit"]);
+	).toEqual(["chromium", "firefox", "webkit"]);
 	expect(
 		matrix.some(
 			(job) =>
@@ -364,7 +364,7 @@ test("slow workspaces publish complete non-overlapping shard sets on the real ma
 	).toBe(true);
 }, 20_000);
 
-test("lanes: push lanes run policy and types while manual runs select suites", () => {
+test("lanes: push gates check office editors and policy while verify checks types", () => {
 	const plan = {
 		matrix: {
 			include: [
@@ -384,14 +384,16 @@ test("lanes: push lanes run policy and types while manual runs select suites", (
 		lane: "full",
 		checks: ["onboarding", "scripts", "policy"],
 	});
-	// An affected-scoped push touched no global input: the gate is plan and
-	// aggregate alone. A full-scoped push keeps the policy check.
 	const gate = laneSelection(plan, "gate");
 	expect(gate.matrix.include).toEqual([]);
-	expect(gate).toMatchObject({ repository: false, checks: [], lane: "gate" });
+	expect(gate).toMatchObject({
+		repository: true,
+		checks: ["office-editors"],
+		lane: "gate",
+	});
 	expect(laneSelection({ ...plan, scope: "full" }, "gate")).toMatchObject({
 		repository: true,
-		checks: ["policy"],
+		checks: ["office-editors", "policy"],
 		matrix: { include: [] },
 	});
 	const verify = laneSelection(plan, "verify");

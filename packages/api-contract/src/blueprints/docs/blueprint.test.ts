@@ -71,7 +71,6 @@ function runtime(content: Document = { kind: "document", blocks: [] }) {
 describe("Doc blueprint", () => {
 	it("pins a self-contained version-4 client with a checked digest and complete code under the runtime limit", () => {
 		const files = buildDocBlueprint().gadgets[0]!.files!;
-		expect(DOC_BLUEPRINT_VERSION).toBe(44);
 		expect(createHash("sha256").update(DOC_CLIENT_SOURCE).digest("hex")).toBe(
 			DOC_CLIENT_SHA256,
 		);

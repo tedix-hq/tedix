@@ -172,7 +172,15 @@ jobs:
           key: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-
       - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check office editor clients
+        if: matrix.check == 'office-editors'
+        shell: bash
+        run: |
+          bun run --cwd apps/os doc:check
+          bun run --cwd apps/os sheet:check
+          bun run --cwd apps/os slides:check
       - name: Provide the Vite+ package manager
+        if: matrix.check != 'office-editors'
         uses: ./.github/actions/vite-plus-package-manager
       - name: Local onboarding smoke
         if: matrix.check == 'onboarding'
