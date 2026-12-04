@@ -9629,15 +9629,6 @@ it("launches owner-requested workspace coding runs without classifying their bri
 	expect(dispatchSkip({ ...work, activeAttempt: {} })).toContain(
 		"live Attempt",
 	);
-	expect(
-		dispatchSkip({
-			...work,
-			dispatchState: "ready",
-			metadata: {
-				laneDispatch: { reason: "Agent verification of landed commits" },
-			},
-		}),
-	).toBe("Use an independent Check for landed Work");
 });
 
 it("holds Work for its owner only on explicit fields, released by any-version owner note", () => {

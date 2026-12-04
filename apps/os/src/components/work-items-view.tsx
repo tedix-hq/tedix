@@ -2,8 +2,6 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import type { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import {
-	FAILED_LIVE_VERIFICATION_REASON,
-	LANDED_VERIFICATION_REASON,
 	WorkExecutorSchema,
 	WorkItemDispositionSchema,
 	type WorkExecutor,
@@ -144,7 +142,6 @@ function nextWorkAction(
 			: undefined;
 	const reason = typeof plan?.reason === "string" ? plan.reason : undefined;
 	const note = typeof plan?.note === "string" ? plan.note : undefined;
-	const verifying = reason === LANDED_VERIFICATION_REASON;
 	const runner =
 		item.executorType === "tedi"
 			? workOwnerName("tedi", item.executorId, names)
@@ -199,29 +196,27 @@ function nextWorkAction(
 			holder.agentSession?.split(":", 1)[0],
 		);
 		return {
-			label: verifying ? "Landed, verifying" : "Work in progress",
+			label: "Work in progress",
 			who: harness.success
 				? workExecutorLabel(harness.data)
 				: holder.executorType === "tedi"
 					? workOwnerName("tedi", holder.executorId, names)
 					: runner,
 			since: holder.startedAt,
-			missing: verifying ? "Verification report" : null,
+			missing: null,
 		};
 	}
 	if (item.dispatchState === "held")
 		return {
 			label:
-				reason === FAILED_LIVE_VERIFICATION_REASON
-					? FAILED_LIVE_VERIFICATION_REASON
-					: last?.outcome === "landed_unverified"
-						? "Unblock verification"
-						: "Review the hold",
+				last?.outcome === "landed_unverified"
+					? "Unblock verification"
+					: "Review the hold",
 			who: reviewer,
 			since,
 			missing: note ?? missing ?? reason ?? "Check the hold on the Work item",
 		};
-	if (last?.outcome === "landed_unverified" || verifying)
+	if (last?.outcome === "landed_unverified")
 		return {
 			label: "Landed, verifying",
 			who: "Dispatcher",

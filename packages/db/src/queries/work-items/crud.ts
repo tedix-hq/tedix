@@ -30,7 +30,6 @@ import {
 	type WorkExecutorReference,
 	type WorkPlanningLabels,
 	isLaneReadyExecutorReference,
-	LANDED_VERIFICATION_REASON,
 	laneDispatchModelRequirement,
 	workExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
@@ -665,10 +664,7 @@ export async function listWorkItemsPage(
 					isNull(storeWorkItems.handedInAt),
 					workAttemptLimitAvailable(db),
 					laneDispatchHasNoSettledResult(db),
-					or(
-						sql`NOT ${landedAndUnverified(db, storeWorkItems.orgId, storeWorkItems.id)}`,
-						sql`${jsonRead(db, storeWorkItems.metadata, ["laneDispatch", "reason"])} = ${LANDED_VERIFICATION_REASON}`,
-					),
+					sql`NOT ${landedAndUnverified(db, storeWorkItems.orgId, storeWorkItems.id)}`,
 				)
 			: undefined,
 		options.dispatchReadyOnly

@@ -7,7 +7,6 @@ import {
 	selectOrganizationApprovalPolicyRows,
 } from "../os-approval-rules";
 import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
-import { hasQueuedLandedVerification } from "@tedix/api-contract/schemas/work-items";
 import {
 	workHasUnresolvedHumanInteraction,
 	HUMAN_WAIT_DETAIL,
@@ -173,15 +172,13 @@ function notBeforeDetail(startAt: string) {
  * Why a held Work stays off the runner's dispatch list, in one line. The
  * dispatch column is the same fact `dispatchReadyOnly` and the lane-ready
  * index read, so a held item can never also report `ready`: it answers with
- * the recorded hold reason, the review or repair wait that parked it, or the
- * bare hold otherwise.
+ * the recorded hold reason, the review wait that parked it, or the bare hold
+ * otherwise.
  */
 function workHeldDispatchDetail(
 	item: Pick<WorkItem, "metadata">,
 	reviewWait?: string,
 ): string {
-	if (typeof item.metadata?.verificationRepairId === "string")
-		return `Live verification failed. Fix Work ${item.metadata.verificationRepairId}.`;
 	if (reviewWait) return reviewWait;
 	const plan = item.metadata?.laneDispatch;
 	const reason =
@@ -451,12 +448,12 @@ function evaluateWorkItemReadiness(
 			code: "landed_verifying",
 			detail: holder
 				? `Landed, verifying. Held by ${holder}.`
-				: "Landed, verifying. The dispatcher is waiting for deployment or an available verifier.",
+				: "Landed, verifying. Waiting for its independent Check.",
 		});
 		return {
 			workItemId: item.id,
 			state: "landed_verifying",
-			ready: state === "ready" && hasQueuedLandedVerification(item),
+			ready: false,
 			reasons,
 			derivedAt,
 			gates,

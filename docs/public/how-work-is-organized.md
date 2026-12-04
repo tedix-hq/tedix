@@ -204,6 +204,26 @@ accepted:
 - A person approves critical-risk Work, Work that deletes or overwrites, and
   Work where a person asked to approve it.
 
+An independent check is its own Work Item, linked to the Work it checks. An
+agent in a fresh session picks it up, verifies the live result and returns one
+verdict:
+
+- **Pass**: the check and the checked Work both complete.
+- **Fail**: Tedix opens one linked Fix Work Item that lists what is still
+  missing. When the Fix lands, a new check runs. The last allowed round
+  (three by default) asks the Fix to rethink the approach. If the check after
+  that still fails, the accountable owner decides with
+  `tedix work decide-review <id> close --reason "<reason>"` or `recheck`.
+- **Cannot judge**: the check waits, for example for a deploy, for a person to
+  answer, or until a set time when the data it needs exists. It then runs
+  again.
+
+A run that ends without a verdict never counts as a pass. The check stays
+open, retries once, and then waits for the owner's lead agent. The
+organization's runner policy sets the check defaults in its `checks` block:
+`required`, `deadlineHours`, `maxRounds`, `waitForDeploy` and
+`differentModel`.
+
 A check or approval adds a one-line reason to the Work Item, such as
 "Billing always gets an independent check: Changes invoices". To mark an area,
 set `reviewRule` in the project's metadata, for example

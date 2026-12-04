@@ -32,8 +32,6 @@ function laneSql(db: DbQueryClient) {
 	const meta = workInteractions.metadata;
 	const older = sql`older.metadata`;
 	const newline = coreStore(db) === "postgres" ? sql`chr(10)` : sql`char(10)`;
-	const isCheck = (column: SQLWrapper) =>
-		sql`(coalesce(${blocker(column, "kind")}, '') = 'verification_check')`;
 	/**
 	 * The ask is gone when its Work finished, its Work version moved on, or the
 	 * Work is no longer assigned to the lane that asked. Allow is fenced on the
@@ -46,7 +44,7 @@ function laneSql(db: DbQueryClient) {
 	AND ${workItems.version}=${blocker(meta, "workVersion", "number")}
 	AND coalesce(${workItems.executorId},'')=coalesce(${blocker(meta, "executor")},''))`;
 	/** The owner already posted this version's delegation, for example by hand. */
-	const delegated = sql`(NOT ${isCheck(meta)}) AND EXISTS (SELECT 1 FROM ${workItemComments}
+	const delegated = sql`EXISTS (SELECT 1 FROM ${workItemComments}
 	JOIN ${workItems} ON ${workItems.orgId}=${workItemComments.orgId} AND ${workItems.id}=${workItemComments.workItemId}
 	WHERE ${workItemComments.orgId}=${workInteractions.orgId}
 	AND ${workItemComments.workItemId}=${workInteractions.workItemId}
@@ -60,14 +58,12 @@ function laneSql(db: DbQueryClient) {
 	AND older.status IN ('open','resolved')
 	AND older.source=${LANE_DELEGATION_SOURCE}
 	AND ${same(db, blocker(older, "workVersion", "number"), blocker(meta, "workVersion", "number"))}
-	AND ${isCheck(older)} = ${isCheck(meta)}
 	AND ${same(db, sql`older.target_type`, workInteractions.targetType)}
 	AND ${same(db, sql`older.target_id`, workInteractions.targetId)}
 	AND (older.created_at < ${workInteractions.createdAt} OR (older.created_at = ${workInteractions.createdAt} AND older.id < ${workInteractions.id})))`;
 	return {
 		workInteractions,
 		blocker,
-		isCheck,
 		laneRequest: sql`${workInteractions.source}=${LANE_DELEGATION_SOURCE}`,
 		superseded: sql`(${askMoved} OR ${delegated} OR ${duplicate})`,
 		storedColumns: selectedStoredColumns(
@@ -102,20 +98,13 @@ export async function settleLaneDelegationRequests(
 		orgId: string;
 		workItemId: string;
 		workVersion: number;
-		verificationCheck?: boolean;
 		targetType: string;
 		targetId: string;
 		now: string;
 	},
 ) {
-	const {
-		workInteractions,
-		blocker,
-		isCheck,
-		laneRequest,
-		superseded,
-		storedColumns,
-	} = laneSql(db);
+	const { workInteractions, blocker, laneRequest, superseded, storedColumns } =
+		laneSql(db);
 	const meta = workInteractions.metadata;
 	const sameWork = and(
 		eq(workInteractions.orgId, p.orgId),
@@ -142,7 +131,6 @@ export async function settleLaneDelegationRequests(
 					sameWork,
 					sql`${workInteractions.status} IN ('open','resolved')`,
 					sql`${blocker(meta, "workVersion", "number")}=${p.workVersion}`,
-					p.verificationCheck ? isCheck(meta) : sql`NOT ${isCheck(meta)}`,
 					sql`${workInteractions.targetType}=${p.targetType}`,
 					eq(workInteractions.targetId, p.targetId),
 				),

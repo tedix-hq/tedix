@@ -101,7 +101,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
-	LANDED_VERIFICATION_REASON,
 	LaneDispatchPlanSchema,
 	WorkAttemptOutcomeSchema,
 	laneDispatchModelRequirement,
@@ -475,8 +474,6 @@ export function dispatchSkip(
 	repository?: string,
 ): string | undefined {
 	if (item.disposition !== "accepted") return "Work is not accepted";
-	if (dispatchPlan(item).data?.reason === LANDED_VERIFICATION_REASON)
-		return "Use an independent Check for landed Work";
 	if (
 		!matchesLaneAssignment(item, executor) &&
 		!(coordinated && isLocalAssignment(item, "any-local"))
@@ -8886,8 +8883,6 @@ export class LaneDispatcher {
 			}>(["work", "dispatch-get", candidate.id, "--input", "{}"]);
 			const item = detail.workItem;
 			if (!item) throw new Error("Work read returned no item");
-			if (dispatchPlan(item).data?.reason === LANDED_VERIFICATION_REASON)
-				throw new Error("Use an independent Check for landed Work");
 			const policy = this.reloadRoutingPolicy();
 			if (requestedRun.getStore()?.direct) {
 				await Promise.all(

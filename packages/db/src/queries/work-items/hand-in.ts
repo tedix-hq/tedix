@@ -377,17 +377,6 @@ export function reviewVerdictOf(
 		coversVersion !== expectedVersion
 	)
 		return;
-	// Runners on CLI 0.40.0 and older report a passed check as a completed run.
-	// Read that as a pass until every lane sends review_verdict (CLI 0.41.0).
-	if (
-		laneResult.outcome === "completed" ||
-		laneResult.outcome === "already_satisfied"
-	)
-		return {
-			verdict: "pass",
-			evidence: textOf(laneResult.summary, 1800),
-			findings: [],
-		};
 	if (laneResult.outcome !== "review_verdict") return;
 	const verdict = laneResult.verdict;
 	if (verdict !== "pass" && verdict !== "fail" && verdict !== "cannot_judge")
@@ -2643,67 +2632,6 @@ export async function recordOverdueWorkReviews(
 			review &&
 			(review.disposition === "completed" || review.disposition === "cancelled")
 		) {
-			// Older Checks were themselves handed in for review. Offer the Check
-			// again; creating another child would perpetuate that nested chain.
-			if (item.reviewOfWorkItemId && item.metadata?.reviewStep === "check") {
-				const [reopened] = await db.batch([
-					db
-						.update(items)
-						.set({
-							reviewPolicy: "none",
-							handedInAt: null,
-							handedInAttemptId: null,
-							reviewWorkItemId: null,
-							reviewDueAt: null,
-							executorType: "external_agent",
-							executorId: "any-local",
-							dispatchState: "ready",
-							updatedAt: at,
-							version: sql`${items.version} + 1`,
-						})
-						.where(
-							and(
-								eq(items.orgId, orgId),
-								eq(items.id, item.id),
-								eq(items.version, item.version),
-								eq(items.disposition, "accepted"),
-								eq(items.reviewWorkItemId, review.id),
-								sql`NOT EXISTS (SELECT 1 FROM work_attempts a WHERE a.org_id = ${orgId}
-							AND a.work_item_id = ${item.id} AND a.runtime_state IN ('queued', 'running', 'waiting', 'retrying')
-							AND a.expires_at > ${at})`,
-							),
-						)
-						.returning({ id: items.id }),
-					db.insert(comments).select(
-						db
-							.select({
-								id: sql<string>`${item.id + ":nested-review-recovered:" + review.id}`.as(
-									"id",
-								),
-								orgId: items.orgId,
-								workItemId: items.id,
-								authorType: sql<"system">`'system'`.as("author_type"),
-								body: sql<string>`${`Nested review Work ${review.id} is ${review.disposition}. Reopened this Check for an executor to judge the original Work ${item.reviewOfWorkItemId}; Checks do not need their own review.`}`.as(
-									"body",
-								),
-								createdAt: sql<string>`${at}`.as("created_at"),
-							})
-							.from(items)
-							.where(
-								and(
-									eq(items.orgId, orgId),
-									eq(items.id, item.id),
-									eq(items.version, item.version + 1),
-									eq(items.updatedAt, at),
-									isNull(items.reviewWorkItemId),
-									isNull(items.handedInAt),
-								),
-							),
-					),
-				]);
-				if (reopened.length) announceCommittedWorkItemChange(orgId, item.id);
-				continue;
-			}
 			const attempts = coreTable(db, d1WorkAttempts);
 			const [source] = await db
 				.select()

@@ -191,10 +191,6 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 			`UPDATE work_attempts SET metadata='{"settlement":{"mode":"commit"}}' WHERE id='attempt'`,
 		);
 		expect((await list()).total).toBe(0);
-		sqlite.exec(
-			`UPDATE work_items SET metadata='{"laneDispatch":{"reason":"Agent verification of landed commits"}}' WHERE id='work'`,
-		);
-		expect((await list()).data.map((item) => item.id)).toEqual(["work"]);
 
 		sqlite.exec(`UPDATE work_items SET max_attempts=1 WHERE id='work';
 			UPDATE work_attempts SET outcome='failed', metadata='{"dispatchVersion":2,"failureSource":"agent"}' WHERE id='attempt';`);

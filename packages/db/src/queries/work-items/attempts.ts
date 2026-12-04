@@ -1,5 +1,4 @@
 import { buildWorkRunBlockStatements, workRunBlockWait } from "./run-block";
-import { verificationRepairStatements } from "./verification-repair";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { unacknowledgedOwnerUpdates } from "./owner-updates";
 import {
@@ -1942,23 +1941,12 @@ export async function settleWorkItemAttempt(
 			summary,
 			now: settledAt,
 		});
-		const verificationRepairs =
-			params.outcome === "rejected"
-				? verificationRepairStatements(db, {
-						attempt: prior,
-						settleEventId,
-						now: settledAt,
-						summary: params.summary,
-						metadata: params.metadata,
-					})
-				: [];
 		const results = await db.batch([
 			// On D1 the event checks that the immediately preceding write won.
 			settleMutation,
 			settleEvent,
 			...runBlock,
 			...handIn,
-			...verificationRepairs,
 			releaseResources,
 			consumeBudgets,
 			...(actualCostMicros !== null && actualCostMicros > 0

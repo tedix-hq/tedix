@@ -856,12 +856,12 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
-	it("reads a completed check from an older CLI as a pass", async () => {
+	it("does not read a completed run without a verdict as a passed check", async () => {
 		const { settleCheck, original } = await handedInCheck();
 		await settleCheck("succeeded", {
 			laneResult: { outcome: "completed", summary: "Checked on main" },
 		});
-		expect(await original()).toMatchObject({ disposition: "completed" });
+		expect(await original()).toMatchObject({ disposition: "accepted" });
 	});
 
 	it("closes a detached failed Check and opens a Fix without reopening the original", async () => {

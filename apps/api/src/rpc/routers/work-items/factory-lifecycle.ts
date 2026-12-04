@@ -24,7 +24,6 @@ import {
 	WorkItemPurposeError,
 } from "@tedix/db/queries/work-items/purpose";
 import {
-	hasQueuedLandedVerification,
 	PersonalCliReleaseTargetSchema,
 	WorkAttemptCliRowSchema,
 	WorkAttemptSettlementSchema,
@@ -939,12 +938,10 @@ export const getReadinessProcedure = factoryOs.getReadiness.handler(
 		}
 		const { workItem, readiness } = snapshot;
 		const external = await verifiedExternalAgent(context, workItem.orgId);
-		const verifying = readiness.state === "landed_verifying";
+		// Landed Work waits for its independent Check, not for another run.
 		if (
 			(!external && !context.tediId) ||
-			(verifying && !hasQueuedLandedVerification(workItem)) ||
-			(workItem.dispatchState === "held" &&
-				typeof workItem.metadata?.verificationRepairId === "string")
+			readiness.state === "landed_verifying"
 		)
 			return readiness;
 		if (!external)
@@ -962,14 +959,7 @@ export const getReadinessProcedure = factoryOs.getReadiness.handler(
 						executor: { type: "tedi", id: context.tediId! },
 						now,
 					});
-			const evaluated = executorReadiness(readiness, preview.rejection);
-			if (verifying)
-				return {
-					...evaluated,
-					state: "landed_verifying" as const,
-					reasons: [readiness.reasons[0]!, ...evaluated.reasons],
-				};
-			return evaluated;
+			return executorReadiness(readiness, preview.rejection);
 		} catch (error) {
 			rethrowAttemptWriteError(error);
 		}
