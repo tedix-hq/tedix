@@ -1993,7 +1993,7 @@ describe("Tedix OS origin router", () => {
 					ASSETS: { fetch: async () => new Response("shell") },
 					API_SERVICE: {
 						fetch: async () => {
-							now = 40;
+							now = 40.26;
 							return new Response(body, {
 								status,
 								statusText: "Upstream status",
@@ -2018,7 +2018,7 @@ describe("Tedix OS origin router", () => {
 				"session=updated; HttpOnly; Secure",
 			);
 			expect(response.headers.get("Server-Timing")).toBe(
-				"api-rpc;dur=25.0, auth-identity;dur=20.0, os-tenant;dur=10.0, os-session;dur=0.0, os-api;dur=30.0, os-total;dur=40.0",
+				"api-rpc;dur=25.0, auth-identity;dur=20.0, os-tenant;dur=10, os-session;dur=0, os-api;dur=30.3, os-total;dur=40.3",
 			);
 			controller.enqueue(new TextEncoder().encode("streamed"));
 			controller.close();

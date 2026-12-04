@@ -973,6 +973,7 @@ async function openDoc(label: string): Promise<HTMLElement> {
 }
 
 beforeEach(() => {
+	signedIn.permissions = [];
 	for (const namespace of Object.values(osWorkspacesApi)) {
 		for (const mock of Object.values(namespace)) {
 			mock.mockReset();
@@ -1659,7 +1660,6 @@ describe("CanvasPage listing", () => {
 		});
 		const container = renderPage();
 		await flush();
-		signedIn.permissions = [];
 		await vi.waitFor(() => {
 			expect(routing.navigate).toHaveBeenCalledWith(
 				expect.objectContaining({

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { setOsFormattingPreferences } from "./format";
 import {
 	plainWorkText,
 	workChecklist,
@@ -9,6 +10,11 @@ import {
 } from "./work-detail";
 
 describe("readable Work content", () => {
+	beforeEach(() =>
+		setOsFormattingPreferences({ locale: "en-GB", timezone: null }),
+	);
+	afterEach(() => setOsFormattingPreferences({ locale: null, timezone: null }));
+
 	it("saves checklist updates separately and ignores code examples", () => {
 		const content =
 			"## Steps\n- [ ] Email the team\n  - [x] Prepare notes\n\n```md\n- [ ] Example only\n```";
