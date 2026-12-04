@@ -22,6 +22,9 @@ vi.mock("@tedix/db/queries/work-items/crud", () => ({
 vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 	listWorkItemAttempts: vi.fn(),
 }));
+vi.mock("@tedix/db/queries/work-items/budgets", () => ({
+	ensureWorkCostAlertEnvelope: vi.fn(async () => {}),
+}));
 vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/work-items/admissions")
