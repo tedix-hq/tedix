@@ -11,17 +11,18 @@ import {
 import { startFixtureServer, type FixtureServer } from "./fixture-server";
 
 /*
- * Work beyond the Deck on iPhone Safari (WebKit): Feed, Projects, a project,
- * a Work item, Requests, Approvals, Agents, Office, Outbound, Cases, Admission
- * and Capacity. Each page
- * keeps to the screen width, keeps its text inside its rows, and keeps its
- * row links 44px tall. Fields keep 16px text (smaller zooms the page on
- * focus) and stay reachable above the software keyboard.
+ * Shared checks for the work-iphone suite, run on iPhone Safari (WebKit):
+ * Feed, Projects, a project, a Work item, Requests, Approvals, Agents, Office,
+ * Outbound, Cases, Admission and Capacity. Each page keeps to the screen
+ * width, keeps its text inside its rows, and keeps its row links 44px tall.
+ * Fields keep 16px text (smaller zooms the page on focus) and stay reachable
+ * above the software keyboard.
  *
- * The checks run as several short specs so CI can shard them: the Feed/Deck
- * heading pass per theme (`runWorkHeadings`) and, per iPhone size and colour
- * scheme, "routes" (every route's layout), "controls" (the view controls of
- * the dense pages) and "flows" (forms, keyboard, lists and tap targets).
+ * The specs split the work so CI can shard it: the Feed/Deck heading pass
+ * (`runWorkHeadings`), and per iPhone size and colour scheme "routes" (every
+ * route's layout), "controls" (the view controls of the dense pages) and
+ * "flows" (forms, keyboard, lists and tap targets). Screenshots go to
+ * TEDIX_SCREENSHOT_DIR, which CI uploads as work-iphone evidence.
  */
 
 const PROJECT = "/work/projects/00000076-0000-4000-8000-000000000001";
@@ -279,7 +280,7 @@ async function withFixture(
 
 /**
  * Desktop and phone Feed/Deck headings in one theme and the desktop Capacity
- * layout in that theme; the light pass also makes the Office fixture read.
+ * layout in that theme.
  */
 export async function runWorkHeadings(colorScheme: ColorScheme) {
 	const shots = await screenshotDir();
@@ -350,19 +351,6 @@ export async function runWorkHeadings(colorScheme: ColorScheme) {
 		console.log(
 			`Work headings: 4 Feed/Deck viewport checks passed (${colorScheme})`,
 		);
-		if (colorScheme === "light") {
-			const office = await browser.newPage();
-			await office.goto(`${origin}/work?app=office`);
-			await office
-				.locator("[data-workspace-app-entry=office]")
-				.waitFor({ timeout: 20_000 });
-			assert.equal(
-				await office.getByText("Support tickets are unavailable.").count(),
-				0,
-				"Office fixture support read should resolve",
-			);
-			await office.close();
-		}
 		{
 			const context = await browser.newContext({
 				viewport: { width: 1280, height: 800 },

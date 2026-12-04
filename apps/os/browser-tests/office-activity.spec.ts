@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, a person opens Office while the activity read fails; the
+// timeline says it is unavailable (not that nothing happened), Retry loads it,
+// receipts use plain wording, the Sources filter narrows to the supervisor's
+// entries, and nothing overflows.
+
 const server = await startFixtureServer();
 const browser = await chromium.launch({ headless: true });
 try {

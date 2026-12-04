@@ -3,12 +3,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * Workspace icon on a phone: the Edit
- * workspace control uploads an SVG, the tile switches from initials to the
- * image, Remove brings the initials back, and an unsupported file is refused
- * before any request.
- */
+// Journey: on a phone, a workspace owner uploads an SVG icon; the tile
+// switches from initials to the image, Remove brings the initials back, and
+// an unsupported file is refused before any request.
 const path = "/browser-tests/workspace-icon.html";
 const WORKSPACE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const SVG =

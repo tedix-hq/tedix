@@ -3,10 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { chromium, webkit, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// The sidebar organization switcher with twelve organizations: one compact row
-// each, current first, a search field with a clear button, a short scrolling
-// list over a settings/create footer, and arrow/Enter/Escape. Chromium and
-// WebKit at 375 and 1280 px, light and dark.
+// Journey: someone with twelve organizations opens the sidebar switcher on a
+// desktop (Chromium) and a phone (WebKit); the menu fits the screen with a
+// short scrolling list above a footer that stays in view. On the desktop they
+// search without the field shifting, pick by arrow and Enter, see the no-match
+// status, and Escape returns focus to the trigger. Row contents, clearing and
+// the search filter are owned by src/components/os-workspace-switcher.test.tsx.
 const fixture = "/browser-tests/org-switcher.html";
 const server = await startFixtureServer(fixture);
 const evidenceDir = process.env.ORG_SWITCHER_EVIDENCE_DIR;
@@ -61,43 +63,16 @@ try {
 			await trigger.waitFor();
 			await page.reload();
 
-			// Pointer: one row per org, current first with a check.
+			// Pointer: the menu opens with every organization; one still
+			// setting up is disabled.
 			await trigger.click();
 			const menu = page.getByRole("menu");
 			await menu.waitFor();
 			await settled(page);
-			const rows = await visibleRows(page);
-			assert.equal(rows.length, 12, `${label}: twelve rows`);
-			assert.equal(rows[0], "harbor", `${label}: current org first`);
-			const current = menu.locator('[aria-current="true"]');
-			assert.equal(await current.count(), 1);
-			assert.match((await current.textContent()) ?? "", /Harbor Kitchen/);
 			assert.equal(
-				await current.locator("img").count(),
-				1,
-				`${label}: the org logo renders`,
-			);
-			assert.equal(
-				await current.locator("svg").count(),
-				1,
-				`${label}: the current org has the menu's check`,
-			);
-			assert.match(
-				(await menu
-					.locator('[data-org-row="birch"] [data-entity-kind="workspace"]')
-					.textContent()) ?? "",
-				/BS/,
-				`${label}: no logo means initials`,
-			);
-			assert.equal(
-				await menu.getByText("CMS", { exact: true }).count(),
-				0,
-				`${label}: no CMS entries`,
-			);
-			assert.equal(
-				await menu.getByText("OS", { exact: true }).count(),
-				0,
-				`${label}: no per-product OS rows`,
+				(await visibleRows(page)).length,
+				12,
+				`${label}: twelve rows`,
 			);
 			assert.equal(
 				await menu
@@ -105,34 +80,6 @@ try {
 					.getAttribute("aria-disabled"),
 				"true",
 				`${label}: an org still setting up is disabled`,
-			);
-
-			// A group label above the rows, a footer below, and nothing
-			// popping over the trigger while the menu is open.
-			await menu.getByRole("group", { name: "Organizations" }).waitFor();
-			assert.equal(
-				await menu.locator('a[href="#settings"]').textContent(),
-				"Organization settings",
-				`${label}: settings footer`,
-			);
-			assert.equal(
-				await menu.locator('a[href="#create"]').textContent(),
-				"Create organization",
-				`${label}: create footer`,
-			);
-			assert.equal(
-				await page.locator('[role="tooltip"]').count(),
-				0,
-				`${label}: no tooltip over the open menu`,
-			);
-			assert.equal(
-				await trigger.evaluate(
-					(element) =>
-						element.hasAttribute("title") ||
-						element.querySelector("[title]") !== null,
-				),
-				false,
-				`${label}: no native tooltip on the trigger`,
 			);
 
 			// Fits the viewport, no sideways scroll, and the rows scroll
@@ -177,19 +124,16 @@ try {
 					path: `${evidenceDir}/org-switcher-${engine.name()}-${width}-${theme}.png`,
 				});
 
-			// A row opens that organization's OS. The menu stays open while
-			// the switch navigates away; this fixture never navigates, so
-			// Escape closes it.
-			await menu.getByRole("menuitem", { name: /Birch Studio/ }).click();
-			assert.deepEqual(await switches(page), ["birch:os"]);
-			assert(
-				await menu.isVisible(),
-				`${label}: menu stays open while switching`,
-			);
 			await page.keyboard.press("Escape");
 			await menu.waitFor({ state: "hidden" });
+			if (width !== 1280) {
+				assert.deepEqual(errors, [], `${label}: no page errors`);
+				await context.close();
+				continue;
+			}
 
-			// Keyboard: open, search, arrow, Enter.
+			// Keyboard: open, search, arrow, Enter. The fixture never
+			// navigates, so Escape closes the menu after a switch.
 			await trigger.focus();
 			await page.keyboard.press("Enter");
 			await menu.waitFor();
@@ -219,31 +163,14 @@ try {
 			await page.keyboard.press("ArrowDown");
 			await page.keyboard.press("Enter");
 			assert.deepEqual(
-				(await switches(page)).at(-1),
-				"juniper:os",
+				await switches(page),
+				["juniper:os"],
 				`${label}: Enter opens the highlighted org's OS`,
 			);
 			await page.keyboard.press("Escape");
 			await menu.waitFor({ state: "hidden" });
 
-			// The clear button brings every row back.
-			await trigger.focus();
-			await page.keyboard.press("Enter");
-			await menu.waitFor();
-			await page.waitForFunction(
-				() =>
-					document.activeElement?.getAttribute("aria-label") ===
-					"Search organizations",
-			);
-			await page.keyboard.type("juni");
-			await rowCount(page, 1);
-			await page.locator('[aria-label="Clear organization search"]').click();
-			await rowCount(page, 12);
-			assert.equal(await search.inputValue(), "");
-			await page.keyboard.press("Escape");
-			await menu.waitFor({ state: "hidden" });
-
-			// Arrow keys walk the rows; Escape closes back to the trigger.
+			// No match says so; Escape returns focus to the trigger.
 			await trigger.focus();
 			await page.keyboard.press("Enter");
 			await menu.waitFor();

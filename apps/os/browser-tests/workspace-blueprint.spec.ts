@@ -3,6 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, a workspace owner saves the workspace as a blueprint
+// from its menu; a refused save keeps the name for a retry that succeeds.
+// Then, for a workspace made from an older blueprint version, the update shows
+// as a header marker on a desktop and only in the menu on a phone, and its
+// preview opens within the screen. Preview wording and Apply are owned by
+// src/components/workspace-blueprint-update.test.tsx.
 const path = "/browser-tests/workspace-blueprint.html";
 const server = await startFixtureServer(path);
 const browser = await chromium.launch({ headless: true });
@@ -59,10 +65,6 @@ try {
 	await page.getByRole("menuitem", { name: "Save as blueprint" }).click();
 	const dialog = page.getByRole("dialog");
 	await dialog.waitFor();
-	assert.match(
-		await dialog.innerText(),
-		/App data, documents and chats stay here/,
-	);
 	await page
 		.getByRole("textbox", { name: "Blueprint name" })
 		.fill("Research kit");
@@ -103,10 +105,9 @@ try {
 		`PASS workspace blueprint menu/save/error/retry at ${saveWidth}px`,
 	);
 
-	// A workspace made from version 1 sees version 2, previews it and applies it.
+	// A workspace made from version 1 finds version 2 and previews it.
 	for (const width of [375, 1280]) {
 		const page = await browser.newPage({ viewport: { width, height: 900 } });
-		const decisions: unknown[] = [];
 		await page.route("**/api/**", async (route) => {
 			const pathname = new URL(route.request().url()).pathname;
 			if (pathname === "/api/rpc/webPush/getStatus") return route.fallback();
@@ -150,13 +151,6 @@ try {
 						},
 					},
 				});
-			if (
-				pathname === "/api/rpc/osWorkspaces/workspaces/decideBlueprintUpgrade"
-			) {
-				const raw = route.request().postDataJSON();
-				decisions.push(raw.json ?? raw);
-				return route.fulfill({ json: { json: {} } });
-			}
 			throw new Error(`Unexpected API request: ${route.request().url()}`);
 		});
 		await page.goto(`${server.origin}${path}?fromBlueprint`, {
@@ -171,27 +165,14 @@ try {
 		await page.getByRole("menuitem", { name: "Update available" }).click();
 		const dialog = page.getByRole("dialog");
 		await dialog.getByText("New app: Reading list").waitFor();
-		const text = await dialog.innerText();
-		assert.match(text, /Update to version 2\?/);
-		assert.match(text, /made from Research starter, version 1/);
-		assert.doesNotMatch(text, /Notes/);
 		const bounds = await dialog.boundingBox();
 		assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
 		await page.screenshot({
 			path: `${directory}/blueprint-update-${width}.png`,
 			fullPage: true,
 		});
-		await page.getByRole("button", { name: "Apply update" }).click();
-		await dialog.waitFor({ state: "detached" });
-		assert.deepEqual(decisions, [
-			{
-				workspaceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-				decision: "apply",
-				candidateRevisionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-			},
-		]);
 		await page.close();
-		console.log(`PASS blueprint update preview/apply at ${width}px`);
+		console.log(`PASS blueprint update marker and preview at ${width}px`);
 	}
 } finally {
 	await browser.close();

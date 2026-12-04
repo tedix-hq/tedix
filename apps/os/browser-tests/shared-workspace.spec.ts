@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Signed-out app-first navigation, guest identification, and file reading.
+// Journey: a signed-out guest opens a shared workspace link on a phone and a
+// desktop, gives a name, uses the app, browses the list and reads a file; the
+// phone shows one pane at a time with Back, the desktop keeps the list beside
+// the reader, and the name prompt's button stays readable in each theme.
+// A last pass opens a read-only app straight away without asking for a name.
 const PUBLIC_ID = "PricePilotWorkspace001";
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ?? join(tmpdir(), "tedix-shared-workspace");

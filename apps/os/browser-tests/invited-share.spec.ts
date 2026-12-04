@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, an invited guest opens a share link that needs an
+// email code; a wrong code says so and keeps them on the form, the right code
+// opens the shared app without asking for a name and keeps the session.
 const publicId = "PricePilotOpportunity1";
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ?? join(tmpdir(), "tedix-invited-share");

@@ -2,15 +2,10 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/*
- * A workspace on a phone (375 x 812):
- * - a menu opens as a sheet across the bottom edge with thumb-sized actions,
- *   not as a small box beside its button;
- * - the workspace reopens on the tab (Chat or Files) it was left on;
- * - the browser's install prompt becomes one "Add to Home Screen" notice that
- *   is not shown a second time;
- * - nothing scrolls sideways.
- */
+// Journey: a person uses a workspace on a phone (375 x 812); its menu opens as
+// a bottom sheet with thumb-sized actions, the workspace reopens on the tab
+// (Chat or Files) they left, and the browser's install offer becomes one
+// "Add to Home Screen" notice that is not shown again. Nothing scrolls sideways.
 const workspace = "/workspace/00000030-0000-4000-8000-000000000001";
 
 const server = await startFixtureServer("/");

@@ -5,6 +5,10 @@ import { chromium } from "playwright";
 import type { infer as Infer } from "zod";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, an admin adds a custom domain, sees the TXT record to
+// create, gets a clear message when the first verification fails, verifies on
+// retry, and removes the domain after confirming, with the buttons usable and
+// nothing scrolling sideways.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/organization-domain/", import.meta.url)

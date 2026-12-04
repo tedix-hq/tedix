@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, someone scans Goals where a project has a very long
+// unbroken name; the name starts compact, shows in full while the link has
+// keyboard focus or the pointer, compacts again on blur, and never widens the
+// page.
 const server = await startFixtureServer("/work?app=portfolio");
 const name =
 	"Daily harbor operations digest and outstanding supplier follow-ups " +

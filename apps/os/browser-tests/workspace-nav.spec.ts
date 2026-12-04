@@ -8,13 +8,11 @@ import {
 	workpieceViewTabs,
 } from "./workpiece-views";
 
-/*
- * A workspace page has at most two navigation rows above the canvas: the
- * workspace's top bar, and the open item's tab row. No control appears twice
- * (one chat toggle, one Files toggle, one presence stack, one place for each
- * view) across the phone, tablet and desktop layouts. On a phone
- * the open item's row is a single line: the view tabs fold into a menu there.
- */
+// Journey: a person opens an app in a workspace on a phone, a tablet and a
+// desktop while two collaborators are present; they see at most two rows above
+// the canvas, each control once (chat, Files, presence, Share, every view), and
+// can open who is here and Share. Each width is a distinct workbench layout:
+// one pane with a view menu, one pane with view tabs, or panes side by side.
 const appPath =
 	"/workspace/00000030-0000-4000-8000-000000000001?workpiece=gadget%3A00000031-0000-4000-8000-00000000000a&pane=workpiece";
 
@@ -60,7 +58,7 @@ try {
 			hasTouch: phone,
 		});
 		const page = await context.newPage();
-		// One collaborator in the open app, so the roster renders.
+		// Two collaborators, so the roster renders and its stack can shrink.
 		await page.routeWebSocket("**/collab/*/workspace%3A*", (socket) => {
 			socket.onMessage((data) => {
 				const frame = JSON.parse(String(data));
@@ -95,6 +93,19 @@ try {
 										artifactKind: "gadget",
 										artifactLabel: "Activity",
 									},
+								},
+							],
+							[
+								3,
+								{
+									user: {
+										key: "p_grace",
+										displayName: "Grace Hopper",
+										kind: "human",
+										role: "use",
+										verified: true,
+									},
+									location: { surface: "canvas" },
 								},
 							],
 						],
@@ -162,9 +173,10 @@ try {
 				);
 		}
 
-		// Who is here shows once, in the top bar, as tall as its icon buttons.
+		// Who is here shows once, in the top bar, as tall as its icon buttons;
+		// a phone shows one avatar of the stack so the bar fits.
 		const roster = page.getByRole("button", {
-			name: "1 collaborator here now. Open collaborator details.",
+			name: "2 collaborators here now. Open collaborator details.",
 		});
 		await roster.waitFor();
 		assert.equal(
@@ -178,6 +190,11 @@ try {
 			),
 			`${label}: the presence stack sits in the top bar`,
 		);
+		assert.equal(
+			await roster.locator(".canvas-presence-pop:visible").count(),
+			phone ? 1 : 2,
+			`${label}: the avatar stack fits the top bar`,
+		);
 		const share = page.getByRole("button", { name: "Share", exact: true });
 		assert.equal(
 			(await roster.boundingBox())?.height,
@@ -186,6 +203,12 @@ try {
 		);
 		await roster.click();
 		await page.getByText("In this app", { exact: true }).waitFor();
+		assert(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= innerWidth + 1,
+			),
+			`${label}: collaborator details fit the screen`,
+		);
 		await page.keyboard.press("Escape");
 
 		// The title never collapses to an empty segment.

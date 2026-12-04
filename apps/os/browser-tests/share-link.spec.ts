@@ -5,14 +5,17 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Permanent share links on phone, with desktop guest entry coverage:
-// - `/s/<id>` opens the sample company's shared app without an account,
-//   keeps its session under the link id, and resumes on reload;
+// Journey: on a phone, a guest without an account opens a permanent share
+// link and an owner manages it:
+// - `/s/<id>` opens the sample company's shared app, keeps its session under
+//   the link id, and resumes on reload;
+// - links inside the app open outside pages in a new tab without an opener,
+//   and Tedix share links in the same tab;
 // - an old `/guest#token=` link moves to its `/s/<id>` address;
 // - an unknown id says so and shows nothing;
-// - the Share dialog shows the permanent address with Copy, offers the three
-//   audiences as plain buttons with one explaining line, changes access in
-//   place, adds and removes invited people, and turns the link off.
+// - the Share dialog shows the permanent address with Copy, picks an audience
+//   by keyboard, adds and removes invited people, and turns the link off,
+//   back on, and deletes it, keeping the same address until deleted.
 const PUBLIC_ID = "PricePilotOpportunity1";
 const token = "share-link-token-0123456789abcdefghij";
 const evidence =
@@ -48,13 +51,12 @@ try {
 		headless: true,
 		ignoreDefaultArgs: ["--disable-popup-blocking"],
 	});
-	for (const [width, theme] of [
-		[1280, "light"],
-		[375, "dark"],
-	] as const) {
+	{
+		const width = 375;
+		const theme = "dark";
 		const label = `${width}/${theme}`;
 		const context = await browser.newContext({
-			viewport: { width, height: width < 820 ? 812 : 800 },
+			viewport: { width, height: 812 },
 			colorScheme: theme,
 			reducedMotion: "reduce",
 		});
@@ -68,18 +70,17 @@ try {
 				? route.continue()
 				: route.abort("blockedbyclient"),
 		);
-		if (width === 1280) {
-			await context.route(externalGuide, (route) =>
-				route.fulfill({ contentType: "text/html", body: "<h1>Guide</h1>" }),
-			);
-			await page.route("**/api/os-shared/app/open", async (route) => {
-				const response = await route.fetch();
-				const body = await response.json();
-				body.app.client = `
+		await context.route(externalGuide, (route) =>
+			route.fulfill({ contentType: "text/html", body: "<h1>Guide</h1>" }),
+		);
+		await page.route("**/api/os-shared/app/open", async (route) => {
+			const response = await route.fetch();
+			const body = await response.json();
+			body.app.client = `
 for (const [label, url] of ${JSON.stringify([
-					["Open guide", externalGuide],
-					["Open shared workspace", shareDestination],
-				])}) {
+				["Open guide", externalGuide],
+				["Open shared workspace", shareDestination],
+			])}) {
 	const link = document.createElement("a");
 	link.textContent = label;
 	link.href = url;
@@ -89,9 +90,8 @@ for (const [label, url] of ${JSON.stringify([
 	});
 	document.getElementById("app").append(link, document.createElement("br"));
 }`;
-				await route.fulfill({ response, json: body });
-			});
-		}
+			await route.fulfill({ response, json: body });
+		});
 
 		// The permanent address opens the app for someone with no account.
 		await page.goto(`${server.origin}/s/${PUBLIC_ID}`);
@@ -128,30 +128,28 @@ for (const [label, url] of ${JSON.stringify([
 			.getByRole("heading", { name: "Opportunity cards" })
 			.waitFor();
 
-		if (width === 1280) {
-			const guest = page
-				.frameLocator('iframe[title="Opportunity cards"]')
-				.frameLocator("iframe");
-			const originalUrl = page.url();
-			const [popup] = await Promise.all([
-				context.waitForEvent("page", { timeout: 10_000 }),
-				guest.getByRole("link", { name: "Open guide" }).click(),
-			]);
-			await popup.waitForURL(externalGuide);
-			await popup.getByRole("heading", { name: "Guide" }).waitFor();
-			assert.equal(await popup.evaluate(() => window.opener), null);
-			assert.equal(await popup.evaluate(() => document.referrer), "");
-			assert.equal(page.url(), originalUrl);
-			await popup.close();
+		// Links inside the app: outside pages open in a new tab with no opener,
+		// a Tedix share link opens in the same tab.
+		const guest = page
+			.frameLocator('iframe[title="Opportunity cards"]')
+			.frameLocator("iframe");
+		const originalUrl = page.url();
+		const [popup] = await Promise.all([
+			context.waitForEvent("page", { timeout: 10_000 }),
+			guest.getByRole("link", { name: "Open guide" }).click(),
+		]);
+		await popup.waitForURL(externalGuide);
+		await popup.getByRole("heading", { name: "Guide" }).waitFor();
+		assert.equal(await popup.evaluate(() => window.opener), null);
+		assert.equal(await popup.evaluate(() => document.referrer), "");
+		assert.equal(page.url(), originalUrl);
+		await popup.close();
 
-			await Promise.all([
-				page.waitForURL(shareDestination, { timeout: 10_000 }),
-				guest.getByRole("link", { name: "Open shared workspace" }).click(),
-			]);
-			assert.deepEqual(context.pages(), [page]);
-			await context.close();
-			continue;
-		}
+		await Promise.all([
+			page.waitForURL(shareDestination, { timeout: 10_000 }),
+			guest.getByRole("link", { name: "Open shared workspace" }).click(),
+		]);
+		assert.deepEqual(context.pages(), [page]);
 
 		// An old link redeems once and moves to the permanent address.
 		const old = await context.newPage();
@@ -310,7 +308,7 @@ for (const [label, url] of ${JSON.stringify([
 		await context.close();
 	}
 	console.log(
-		`Share link lifecycle passed on phone dark, with desktop light guest entry; screenshots in ${evidence}`,
+		`Share link guest entry and lifecycle passed on phone; screenshots in ${evidence}`,
 	);
 } finally {
 	await browser?.close();

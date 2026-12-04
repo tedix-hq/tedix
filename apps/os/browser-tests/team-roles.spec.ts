@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: a person opens Team › Roles. On a 375px phone the permission table
+// is replaced by one summary per role whose permission groups open as
+// touch-sized disclosures; at 1280px the table's cells wrap long text instead
+// of widening the page. Neither layout scrolls sideways. Which permissions
+// each role lists is owned by src/components/team-roles.test.tsx.
+
 const server = await startFixtureServer("/team?tab=roles");
 const browser = await chromium.launch();
 try {
@@ -30,6 +36,10 @@ try {
 			);
 			assert(await summaries.isVisible());
 			const permissions = summaries.getByRole("button").first();
+			assert(
+				(await permissions.boundingBox())!.height >= 44,
+				"phone disclosures keep a 44px touch target",
+			);
 			await permissions.click();
 			assert.equal(await permissions.getAttribute("aria-expanded"), "true");
 		} else {

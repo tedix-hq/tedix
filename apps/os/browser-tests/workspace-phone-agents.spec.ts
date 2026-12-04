@@ -2,16 +2,11 @@ import assert from "node:assert/strict";
 import { chromium, type Locator, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/*
- * Agents from the chat page of a workspace on a phone (375 x 812):
- * - the conversation list keeps what people started; a conversation an agent
- *   started is not in it;
- * - Files opens Agents, where that run is listed as needing the person and
- *   Review opens it;
- * - a list that is empty only because agents started every conversation says
- *   the agents' ones are under Agents;
- * - every control on the way is at least 44px, and nothing scrolls sideways.
- */
+// Journey: on a phone (375 x 812), a person goes from a workspace's chat page
+// through Files to Agents, finds an agent's run that needs them and taps Review
+// to open it in the chat; every control on the way is at least 44px and nothing
+// scrolls sideways. Which conversations the list keeps, and its empty-state
+// text, are covered in src/components/workspace-chat-conversations.test.tsx.
 const workspaceId = "00000030-0000-4000-8000-000000000001";
 const workspace = `/workspace/${workspaceId}`;
 const WIDTH = 375;
@@ -131,11 +126,6 @@ try {
 	const list = page.locator(".workspace-chat-list");
 	await list.getByText("Plan the launch").waitFor();
 	assert.equal(
-		await list.getByText("Nightly import").count(),
-		0,
-		"a conversation an agent started is not in the person's list",
-	);
-	assert.equal(
 		await page.locator(".canvas-surface").count(),
 		0,
 		"this is the phone chat page, not the workspace with its panes",
@@ -175,29 +165,10 @@ try {
 		.locator(".workspace-chat-header")
 		.getByText("Nightly import")
 		.waitFor();
-	await page.close();
-
-	// Agents started every conversation: the list says so and offers Agents.
-	const quiet = await context.newPage();
-	quiet.setDefaultTimeout(15_000);
-	await chatWith(quiet, [{ ...agentRun, pendingApprovals: 0 }]);
-	await quiet.goto(`${server.origin}${workspace}?pane=chat`, {
-		waitUntil: "domcontentloaded",
-	});
-	await quiet.getByRole("button", { name: "All conversations" }).tap();
-	await quiet.getByText("No conversations of your own here").waitFor();
-	await quiet.getByText("The ones agents started are under Agents.").waitFor();
-	assert.equal(await quiet.getByText("Nightly import").count(), 0);
-	await noSidewaysScroll(quiet, "empty list");
-	await openAgents(quiet);
-	await quiet
-		.getByRole("region", { name: "Workspace agents" })
-		.locator('[data-workspace-agent="agent:app:import"]')
-		.waitFor();
 
 	await context.close();
 	console.log(
-		"PASS agents from the phone chat page: own list, Agents from Files, Review, empty list",
+		"PASS agents from the phone chat page: Agents from Files, Review",
 	);
 } finally {
 	await browser.close();

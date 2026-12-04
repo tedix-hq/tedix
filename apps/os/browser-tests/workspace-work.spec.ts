@@ -4,14 +4,13 @@ import { waitForFixtureServer } from "../dev/fixture-server-readiness";
 import { chromium, type Page } from "playwright";
 import { withInteractionProfile } from "./interaction-profile";
 
-/*
- * Workspace Work pane in the zero-account fixture lanes. In the classic
- * fixtures the seeded project links populate the list from both linked
- * projects; in the default sample-data pack each workspace's linked project
- * fills it. Either way no sprint filter appears and nothing renders the
- * unsupported-procedure error — at phone and desktop width, light and dark.
- * Removing a linked project opens a confirmation that names its effect.
- */
+// Journey: someone opens a workspace's Work pane in each fixture data pack
+// (classic on a phone in dark mode, the default sample data on a desktop in
+// light mode) and sees the linked projects' work with no sprint filter or load
+// error; removing a linked project asks first and names its effect, keeping it
+// changes nothing, and removing then relinking it shrinks and restores the
+// list. Each pack runs once; together they cover the phone drawer and the
+// desktop dialog.
 const cwd = new URL("../", import.meta.url).pathname;
 const shots =
 	process.env.WORKSPACE_WORK_SCREENSHOTS ??
@@ -25,6 +24,8 @@ const lanes = [
 	{
 		name: "classic",
 		env: { TEDIX_OS_FIXTURE_PACK: "classic" },
+		width: 375,
+		theme: "dark" as const,
 		// The unfiltered list merges both linked projects (OPS and GROWTH).
 		async check(panel: ReturnType<Page["locator"]>) {
 			for (const title of [
@@ -37,6 +38,8 @@ const lanes = [
 	{
 		name: "sample-data",
 		env: {},
+		width: 1280,
+		theme: "light" as const,
 		async check(panel: ReturnType<Page["locator"]>) {
 			await panel.getByRole("link").first().waitFor();
 		},
@@ -98,10 +101,8 @@ for (const lane of lanes) {
 				undefined,
 				{ polling: 100 },
 			);
-		for (const [width, theme] of [
-			[375, "dark"],
-			[1280, "light"],
-		] as const) {
+		{
+			const { width, theme } = lane;
 			const page = await browser.newPage({
 				viewport: { width, height: 900 },
 				colorScheme: theme,

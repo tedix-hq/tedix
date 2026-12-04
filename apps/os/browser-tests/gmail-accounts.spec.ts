@@ -3,7 +3,14 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Gmail and Sheets with an active credential and missing Google permissions.
+// Journey: a person opens their accounts with two Gmail accounts and a Google
+// Sheets account, one missing a Google permission, on a phone (375px) and a
+// desktop (1280px); the account statuses and the disclosure carets line up, the
+// permission list opens from the keyboard with its "Set up Identity" link, and
+// nothing scrolls sideways. Rows reflow at 640px, so both widths stay. Which
+// addresses, defaults and apps each row names belongs to
+// src/components/account-list.test.tsx. On the phone, cancelling a proposed
+// mailbox switch keeps Gmail bound to the original mailbox.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/gmail-accounts/", import.meta.url).pathname;
@@ -140,59 +147,11 @@ try {
 		);
 		await gmail.waitFor();
 		await page.evaluate(() => document.fonts.ready);
-		assert.equal(
-			await page.locator('li[data-account-group="google-gmail"]').count(),
-			1,
-			`${label}: Gmail is one app row`,
-		);
 		await page.getByRole("button", { name: "Gmail details" }).click();
-
-		// One row per account ID, never a "Default account" twin.
 		const accounts = gmail.locator("li[data-account-row]");
-		assert.equal(await accounts.count(), 2, `${label}: two account rows`);
-		assert.deepEqual(
-			await accounts.evaluateAll((items) =>
-				items.map((item) => item.getAttribute("data-account-row")),
-			),
-			[
-				"00000000-0000-4000-8000-0000000000a1",
-				"00000000-0000-4000-8000-0000000000a2",
-			],
-			`${label}: one row per account ID`,
-		);
-		const opened = await gmail.innerText();
-		assert.ok(
-			!opened.includes("Default account"),
-			`${label}: no unnamed default twin`,
-		);
-
+		await accounts.nth(1).waitFor();
 		const [owner, second] = [accounts.nth(0), accounts.nth(1)];
-		const ownerText = await owner.innerText();
-		const secondText = await second.innerText();
-		assert.ok(
-			ownerText.includes("owner@solstice.example"),
-			`${label}: the default account shows its Gmail address`,
-		);
-		assert.equal(await owner.getByText("Default", { exact: true }).count(), 1);
-		assert.ok(
-			ownerText.includes("Used by Google Gmail"),
-			`${label}: the default binding`,
-		);
-		assert.ok(
-			secondText.includes("sam@solstice.example"),
-			`${label}: the second account address`,
-		);
-		assert.ok(
-			secondText.includes("Account · Used by Google Gmail Tedix"),
-			`${label}: the named account binding`,
-		);
-		assert.equal(
-			await page
-				.locator('[data-capability-subnav] [aria-current="page"]')
-				.innerText(),
-			"Only you",
-		);
-		assert.equal(await gmail.locator("[data-account-status]").count(), 2);
+		const opened = await gmail.innerText();
 		// The Badge adapter's display: contents wrapper has no layout box.
 		const statusPill = "[data-account-status] > *";
 		const firstStatus = await owner
@@ -278,38 +237,30 @@ try {
 			path: `${evidence}sheets-permissions-${width}-${theme}.png`,
 			animations: "disabled",
 		});
-		for (const [slug, text] of [
-			["google-gmail", "Google Gmail uses owner@solstice.example"],
-			["google-gmail-tedix", "Google Gmail Tedix uses sam@solstice.example"],
-		] as const)
+		if (width === 375) {
+			await gmail
+				.getByRole("button", {
+					name: "Use sam@solstice.example for Google Gmail",
+				})
+				.click();
+			const switchAccount = page.getByRole("dialog", {
+				name: "Change the account for Google Gmail?",
+			});
+			assert.ok(
+				(await switchAccount.innerText()).includes(
+					"Google Gmail will use sam@solstice.example",
+				),
+				`${label}: switching confirms the account and the app`,
+			);
+			await switchAccount.getByRole("button", { name: "Cancel" }).click();
+			await switchAccount.waitFor({ state: "hidden" });
 			assert.ok(
 				(
-					await gmail.locator(`[data-app-account="${slug}"]`).innerText()
-				).includes(text),
-				`${label}: ${text}`,
+					await gmail.locator('[data-app-account="google-gmail"]').innerText()
+				).includes("Google Gmail uses owner@solstice.example"),
+				`${label}: cancelling keeps the app on its original mailbox`,
 			);
-		await gmail
-			.getByRole("button", {
-				name: "Use sam@solstice.example for Google Gmail",
-			})
-			.click();
-		const switchAccount = page.getByRole("dialog", {
-			name: "Change the account for Google Gmail?",
-		});
-		assert.ok(
-			(await switchAccount.innerText()).includes(
-				"Google Gmail will use sam@solstice.example",
-			),
-			`${label}: switching confirms the account and the app`,
-		);
-		await switchAccount.getByRole("button", { name: "Cancel" }).click();
-		await switchAccount.waitFor({ state: "hidden" });
-		assert.ok(
-			(
-				await gmail.locator('[data-app-account="google-gmail"]').innerText()
-			).includes("Google Gmail uses owner@solstice.example"),
-			`${label}: cancelling keeps the app on its original mailbox`,
-		);
+		}
 
 		const overflow = await page.evaluate(
 			() => document.documentElement.scrollWidth - innerWidth,

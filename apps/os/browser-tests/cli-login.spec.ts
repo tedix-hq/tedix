@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: a person approves a CLI sign-in on a narrow phone and a desktop;
+// the tall permissions form scrolls so every control is reachable, choosing
+// organizations keeps the Edit and Review footer inside the screen (stacked on
+// the phone, side by side on the desktop), and long organization names show in
+// full in both pickers.
 const server = await startFixtureServer("/browser-tests/cli-login.html");
 const browser = await chromium.launch();
 const started = performance.now();
@@ -151,16 +156,16 @@ try {
 				.isChecked(),
 			true,
 		);
-		await page.setViewportSize({ width, height: 900 });
-		await page.screenshot({
-			path: `/tmp/n70-cli-${width}-${theme}.png`,
-			fullPage: true,
-		});
+		if (process.env.TEDIX_SCREENSHOT_DIR)
+			await page.screenshot({
+				path: `${process.env.TEDIX_SCREENSHOT_DIR}/cli-login-${width}-${theme}.png`,
+				fullPage: true,
+			});
 		console.log(`PASS CLI footer ${width}px ${theme}`);
 		await page.close();
 	}
 
-	// Every organization row shows its complete name: long names wrap inside
+	// Full names, phone only: every organization row shows its complete name: long names wrap inside
 	// the row instead of being cut off, in both the multi-select picker and the
 	// single-organization picker shown when the requested one is unavailable.
 	const longNames = [

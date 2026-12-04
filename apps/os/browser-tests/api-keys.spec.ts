@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { chromium, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// The API keys page backed by the local fixture lane's 60-key ledger: the
-// section count is the API's total (25-row page ≠ 60-key organization),
-// Next/Previous walk the URL ?page= state, and a delete refetches the
-// smaller total. Deletion mutates the fixture ledger, so this case owns its server.
+// Journey: an admin manages API keys in an organization with 60 keys. The
+// header counts all keys (not the 25-row page), the desktop table fits, the
+// create dialog fits a short 960x650 screen, the 375px phone list walks pages
+// through the URL's ?page=, and deleting a key refreshes the count. Deletion
+// changes the fixture ledger, so this spec owns its server.
 
 async function atPage(page: Page, n: number) {
 	await page.waitForURL((url) => url.searchParams.get("page") === String(n), {

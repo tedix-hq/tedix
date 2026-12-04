@@ -2,9 +2,13 @@ import { startFixtureServer } from "./fixture-server";
 import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 
-// The Team › Members mobile lane at a 390px phone viewport: rows carry the
-// fixture's longest identities, so any un-clipped identity or fixed-width
-// control shows up as horizontal overflow here.
+// Journey: an admin opens Team › Members with very long member identities. On
+// a 390px phone the rows ellipsize and keep every control on screen; a 700px
+// desktop content lane still shows the list; at 1280px the table fits all
+// columns. The list/table switch is a 42rem container query, so the 700px lane
+// proves it follows the content width, not the viewport. One theme: nothing
+// here depends on colour.
+
 const fixturePath = "/browser-tests/team-members.html";
 const server = await startFixtureServer(fixturePath);
 const fixture = `${server.origin}${fixturePath}`;
@@ -12,18 +16,18 @@ const fixture = `${server.origin}${fixturePath}`;
 let browser: Browser | undefined;
 try {
 	browser = await chromium.launch({ headless: true });
-	for (const theme of ["light", "dark"] as const) {
+	{
+		// Phone: long identities ellipsize and every row keeps its controls.
 		const page = await browser.newPage({
 			viewport: { width: 390, height: 844 },
 			isMobile: true,
 			hasTouch: true,
-			colorScheme: theme,
 		});
-		await page.goto(`${fixture}?theme=${theme}`);
+		await page.goto(fixture);
 		const list = page.locator('ul[aria-label="Organization members"]');
 		await list.locator("li").first().waitFor();
 		const rows = list.locator("li");
-		assert.equal(await rows.count(), 6, `${theme}: all fixture rows render`);
+		assert.equal(await rows.count(), 6, "all fixture rows render");
 
 		const overflow = await page.evaluate(() => ({
 			document: document.documentElement.scrollWidth - innerWidth,
@@ -31,7 +35,7 @@ try {
 		}));
 		assert(
 			overflow.document <= 0 && overflow.body <= 0,
-			`${theme}: no horizontal overflow at 390px ${JSON.stringify(overflow)}`,
+			`no horizontal overflow at 390px ${JSON.stringify(overflow)}`,
 		);
 
 		const geometry = await page.evaluate(() => {
@@ -67,7 +71,7 @@ try {
 			});
 		});
 		geometry.forEach((row, index) => {
-			const label = `${theme} row ${index}`;
+			const label = `row ${index}`;
 			assert(row.rowInViewport, `${label}: row stays inside the viewport`);
 			assert(
 				row.rowOverflow <= 0,
@@ -85,15 +89,16 @@ try {
 		// on all six rows and the role select on the manageable ones (the self
 		// and owner rows show a badge instead).
 		const actions = list.getByRole("button", { name: /^Actions for / });
-		assert.equal(await actions.count(), 6, `${theme}: every row keeps actions`);
+		assert.equal(await actions.count(), 6, "every row keeps actions");
 		const roleControls = list.locator('[aria-label^="Role for "]');
 		assert.equal(
 			await roleControls.count(),
 			4,
-			`${theme}: manageable rows keep the role control`,
+			"manageable rows keep the role control",
 		);
 		await page.close();
 	}
+	// Desktop: a narrow 700px content lane keeps the list; 1280px shows the table.
 	const desktop = await browser.newPage({
 		viewport: { width: 960, height: 850 },
 	});
@@ -122,7 +127,7 @@ try {
 	);
 	await desktop.close();
 	console.log(
-		"PASS: members rows keep long identities and controls inside a 390px viewport, light and dark",
+		"PASS: members rows keep long identities and controls inside a 390px phone, a 700px lane and the 1280px table",
 	);
 } finally {
 	await browser?.close();

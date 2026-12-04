@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, someone opens a workspace's conversation list while it
+// is slow to load; it shows a loading placeholder (never the empty state), then
+// they rename a chat from its row menu with focus in the name field, archive
+// and restore it, find that a working chat cannot be deleted, and delete one
+// after confirming. The empty-workspace state is covered by
+// src/components/workspace-chat-conversations.test.tsx.
 const server = await startFixtureServer(
 	"/browser-tests/workspace-chat-conversations.html",
 );
@@ -200,60 +206,6 @@ try {
 		),
 		"conversation list must fit the phone viewport",
 	);
-
-	// An empty workspace shows the loading placeholder first, then the empty state.
-	const emptyPage = await browser.newPage({
-		viewport: { width: 1280, height: 800 },
-		reducedMotion: "reduce",
-	});
-	emptyPage.setDefaultTimeout(10_000);
-	let releaseEmptyHello: (() => void) | null = null;
-	const emptyHelloGate = new Promise<void>((resolve) => {
-		releaseEmptyHello = resolve;
-	});
-	await emptyPage.routeWebSocket(
-		"**/workspace/fictional-workspace/chat",
-		(socket) => {
-			socket.onMessage((raw) => {
-				const frame = JSON.parse(String(raw));
-				if (frame.type !== "subscribe") return;
-				void emptyHelloGate.then(() => {
-					socket.send(
-						JSON.stringify({
-							type: "hello",
-							waiting: [],
-							serverTime: new Date().toISOString(),
-							cursor: 0,
-							conversations: [],
-							archived: [],
-						}),
-					);
-					socket.send(
-						JSON.stringify({
-							type: "caught_up",
-							conversationId: frame.conversationId,
-						}),
-					);
-				});
-			});
-		},
-	);
-	await emptyPage.goto(
-		`${server.origin}/browser-tests/workspace-chat-conversations.html?theme=dark`,
-	);
-	await emptyPage
-		.getByRole("status", { name: "Loading conversations" })
-		.waitFor();
-	assert.equal(
-		await emptyPage.getByText("No conversations in this workspace yet").count(),
-		0,
-	);
-	releaseEmptyHello?.();
-	await emptyPage.getByText("No conversations in this workspace yet").waitFor();
-	await emptyPage
-		.getByRole("status", { name: "Loading conversations" })
-		.waitFor({ state: "hidden" });
-	await emptyPage.close();
 } finally {
 	await browser.close();
 	await server.stop();

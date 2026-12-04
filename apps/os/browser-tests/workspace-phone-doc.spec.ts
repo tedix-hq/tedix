@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { startEditorTabs } from "./doc-editor-tabs";
 
-/*
- * Editing a document in a workspace on a phone (375 x 812), with the real
- * Doc editor:
- * - the page and the editor are exactly as wide as the phone;
- * - the open file's tab keeps its Close button reachable: no scroll arrow is
- *   left on top of it when there is nothing to scroll to;
- * - every formatting control and menu action is at least 44px tall;
- * - the More menu opens inside the screen;
- * - typed text is saved.
- */
+// Journey: someone edits a Doc in a workspace on a phone (375x812): the page
+// and the editor are exactly as wide as the phone, the open file's tab keeps
+// Close reachable with no scroll arrow over it, every formatting control and
+// More action is at least 44px, More opens inside the screen, and typing does
+// not widen the page. That typing saves is owned by
+// editor-changed-only-saves.spec.ts.
 const tabs = await startEditorTabs({
 	kind: "document",
 	phone: { width: 375, height: 812 },
@@ -96,20 +92,12 @@ try {
 	await toolbar.locator(".doc-more").click();
 	await menu.waitFor({ state: "hidden" });
 
-	// Typing saves.
+	// Typing keeps the page as wide as the phone.
 	await editor.click();
 	await page.keyboard.press("ControlOrMeta+End");
 	await page.keyboard.press("Enter");
-	const savedText = tabs.waitForSave(page, (content) =>
-		JSON.stringify(content).includes("Written on a phone"),
-	);
 	await page.keyboard.type("Written on a phone");
-	await savedText;
-	assert.match(
-		JSON.stringify((await tabs.saved()).content.richText),
-		/Written on a phone/,
-		"the typed line was saved",
-	);
+	await editor.getByText("Written on a phone").waitFor();
 	assert.equal(
 		await page.evaluate(() => document.documentElement.scrollWidth),
 		375,
@@ -117,7 +105,7 @@ try {
 	);
 
 	console.log(
-		"PASS a document on a phone: reachable Close, 44px controls, saved text",
+		"PASS a document on a phone: reachable Close, 44px controls, no sideways growth while typing",
 	);
 } finally {
 	await tabs.stop();

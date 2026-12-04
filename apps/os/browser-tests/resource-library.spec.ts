@@ -3,6 +3,11 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: someone browses Documents at 1280px and a workspace's resources on
+// a 375px phone; apps and native files share one card, an app shows its saved
+// screenshot without running it (and no empty panel when it has none), every
+// card fits, and opening an app from Documents goes to its workspace. The New
+// menu and its dialogs are owned by create-document-dialog.test.tsx.
 const server = await startFixtureServer("/outputs");
 const browser = await chromium.launch({ headless: true });
 const evidence =
@@ -63,58 +68,6 @@ try {
 				),
 				"all document types fit at desktop width with the sidebar open",
 			);
-			await library.getByRole("button", { name: "New", exact: true }).click();
-			await page.getByRole("menuitem", { name: "Doc", exact: true }).waitFor();
-			assert.deepEqual(await page.getByRole("menuitem").allTextContents(), [
-				"Doc",
-				"Sheet",
-				"Slides",
-				"Browse templates",
-				"Document from a template",
-			]);
-			assert.equal(
-				await page
-					.getByRole("menuitem", { name: "Browse templates" })
-					.getAttribute("href"),
-				"/blueprints",
-			);
-			await page.screenshot({
-				path: `${evidence}/${surface}-new-${width}-${theme}.png`,
-				fullPage: true,
-			});
-			await page.keyboard.press("Escape");
-			for (const choice of ["Doc", "Sheet", "Slides"]) {
-				await library.getByRole("button", { name: "New", exact: true }).click();
-				await page.getByRole("menuitem", { name: choice, exact: true }).click();
-				const dialog = page.getByRole("dialog");
-				await dialog
-					.getByRole("heading", { name: `New ${choice}`, exact: true })
-					.waitFor();
-				await dialog
-					.getByRole("button", { name: "Close", exact: true })
-					.click();
-			}
-			await library.getByRole("button", { name: "New", exact: true }).click();
-			await page
-				.getByRole("menuitem", {
-					name: "Document from a template",
-					exact: true,
-				})
-				.click();
-			const templateDialog = page.getByRole("dialog");
-			await templateDialog
-				.getByRole("heading", { name: "New document", exact: true })
-				.waitFor();
-			const template = templateDialog.getByRole("combobox", {
-				name: "Template",
-				exact: true,
-			});
-			await template.click();
-			await page.getByRole("option", { name: "Reconciliation memo" }).click();
-			assert.equal(await template.innerText(), "Reconciliation memo");
-			await templateDialog
-				.getByRole("button", { name: "Cancel", exact: true })
-				.click();
 		}
 		assert(
 			(await library.locator("[data-workspace-app]").count()) > 0,

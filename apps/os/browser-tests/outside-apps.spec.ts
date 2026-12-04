@@ -3,11 +3,9 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * Admin › Organization › Outside apps on a phone: the
- * allowlist switch, allowing a seen app, the warning before enforcing, saving,
- * and no horizontal overflow.
- */
+// Journey: on a phone, an admin allows a recently seen outside app, turns on
+// "Only allow apps on the list", sees which app will be blocked before saving,
+// saves, and then undoes it, with nothing scrolling sideways.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/outside-apps/", import.meta.url).pathname;

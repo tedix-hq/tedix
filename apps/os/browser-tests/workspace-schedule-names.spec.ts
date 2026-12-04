@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone in dark mode, someone opens a workspace's schedules where
+// a schedule has a very long unbroken name; the heading shows the whole name,
+// is not an extra tab stop, and never widens the page.
 const path = "/workspace/00000030-0000-4000-8000-000000000001?pane=resources";
 const name =
 	"Daily harbor operations digest and supplier follow-ups " +

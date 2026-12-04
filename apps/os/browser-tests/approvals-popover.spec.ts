@@ -4,6 +4,12 @@ import { mkdir } from "node:fs/promises";
 import { chromium, webkit, type Browser, type Page } from "playwright";
 import { unreadFixture } from "./approvals-popover-unread";
 
+// Journey: on a narrow phone, someone opens the topbar Activity and approvals
+// panel and works through it: expands a request by keyboard, closes it with
+// focus back on the trigger, reads empty, unread, review, rules and history
+// tabs, turns off and deletes a rule. Every step fits the panel with no
+// sideways scroll. A second pass opens the five-tab workspace panel at 375px.
+
 // A disclosure mounts with data-starting-style and starts its transition a
 // frame later, so "no running animation" alone can pass on the mount frame.
 // Scroll-driven tab fades stay running at rest; only document-timed motion settles.
@@ -70,28 +76,25 @@ async function assertStableTabOverflow(page: Page) {
 	);
 }
 
-// The topbar Approvals panel against the app's real CSS, including
-// overflow on a narrow phone and actions on a desktop.
 const fixturePath = "/browser-tests/approvals-popover.html";
 const server = await startFixtureServer(fixturePath);
 const evidenceDir = process.env.APPROVALS_POPOVER_EVIDENCE_DIR;
 if (evidenceDir) await mkdir(evidenceDir, { recursive: true });
-// The overflow menu once raced its disclosure in WebKit only; cover both engines.
+// The full journey runs in WebKit, where a menu once raced its disclosure;
+// the workspace pass below runs in Chromium.
 const browsers: Browser[] = [];
 let activePage: Page | undefined;
 let scenario = "browser startup";
 let crashed = false;
 try {
-	for (const [engine, width, height, theme] of [
-		[webkit, 320, 812, "dark"],
-		[chromium, 1280, 900, "light"],
-	] as const) {
+	{
+		const [engine, width, height, theme] = [webkit, 320, 812, "dark"] as const;
 		const browser = await engine.launch();
 		browsers.push(browser);
 		const page = await browser.newPage({
 			viewport: { width, height },
 			colorScheme: theme,
-			hasTouch: width < 820,
+			hasTouch: true,
 		});
 		activePage = page;
 		scenario = `${engine.name()} ${width}x${height} ${theme}`;
@@ -295,7 +298,7 @@ try {
 		);
 		await fits(page, width);
 		await capture(page, `activity-review-${width}-${theme}`);
-		if (width === 320) await assertStableTabOverflow(page);
+		await assertStableTabOverflow(page);
 
 		// Automatic rules and their explanation are separate from history.
 		await activity.getByRole("tab", { name: "Automatic rules" }).click();
@@ -452,7 +455,7 @@ try {
 		await page.close();
 	}
 	console.log(
-		"PASS: Approvals panel review groups, plain titles, identical-request rows, unread rows within the panel width, auto-approval policy, history filters, overflow, focus return and empty states; WebKit phone and Chromium desktop",
+		"PASS: Approvals panel review groups, plain titles, identical-request rows, unread rows within the panel width, auto-approval policy, history filters, overflow, focus return and empty states; WebKit 320px and Chromium 375px workspace panel",
 	);
 } catch (error) {
 	// The preload sees an uncaught error only after finally has closed the page.

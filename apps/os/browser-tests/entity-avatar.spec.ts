@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 
+// Journey: a person sees workspace and tedi avatars in light and dark mode and
+// under custom organization colors; every avatar tint keeps 4.5:1 text contrast
+// and a tedi has the same colors in Feed and Team. Both themes run because the
+// contrast bug is theme-specific: the real CSS resolves different tints per mode.
 const cwd = new URL("../", import.meta.url).pathname;
 const probe = Bun.serve({
 	port: 0,

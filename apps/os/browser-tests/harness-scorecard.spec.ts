@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: a person on a phone opens the Agent scorecard from Work > Activity, switches between 30 and 7 days, and reads every model and harness cell without the table or the page scrolling sideways.
 const server = await startFixtureServer();
 const browser = await chromium.launch({ headless: true });
 try {

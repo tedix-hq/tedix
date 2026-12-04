@@ -6,12 +6,10 @@ import { chromium, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 import { workpieceViewMenu } from "./workpiece-views";
 
-/*
- * An open document on a phone sits under two rows: the workspace's top bar and
- * one row for the open item (its tab, Share, the view menu and Close). The
- * view menu stays in that row so the document starts at least 60px higher
- * than it did with three rows.
- */
+// Journey: a person opens a document in a workspace on a phone and switches
+// views from the item's "View" menu; the document sits under just two rows
+// (top bar, one-line item row), starting at least 60px higher than it did with
+// three, and the menu and each view choice are thumb-sized (44px).
 const workspaceId = "00000030-0000-4000-8000-000000000001";
 const outputId = "00000040-0000-4000-8000-000000000001";
 const docPath = `/workspace/${workspaceId}?workpiece=output%3A${outputId}&pane=workpiece`;
@@ -90,6 +88,11 @@ try {
 		await page
 			.getByRole("button", { name: "Share this file", exact: true })
 			.waitFor();
+		const menuBox = await menuButton.boundingBox();
+		assert(
+			menuBox && menuBox.width >= 44 && menuBox.height >= 44,
+			`${label}: the view menu keeps a 44px hit target`,
+		);
 
 		const layout = await chrome(page);
 		assert.equal(
@@ -123,6 +126,13 @@ try {
 				views,
 				`${label}: the menu lists every view`,
 			);
+			for (const item of await items.all()) {
+				const box = await item.boundingBox();
+				assert(
+					box && box.height >= 44,
+					`${label}: every view is a 44px choice`,
+				);
+			}
 			if (view === views.at(-1))
 				await page.screenshot({
 					path: join(evidence, `${width}-${theme}-doc-menu.png`),

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// An epic adds tasks by picking titles, never by typing ids, and lists them
-// by title.
+// Journey: on a phone, someone adds a task to an epic by searching and picking
+// its title, never by typing an id, and the epic lists the task by title with
+// no raw ids and no sideways scrolling.
 const STREAM = "/work/cases/000000b1-0000-4000-8000-000000000001";
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const server = await startFixtureServer(STREAM, { shared: false });

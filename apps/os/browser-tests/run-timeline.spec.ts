@@ -4,6 +4,14 @@ import { chromium, type Browser } from "playwright";
 import { runTimelineFixture } from "../dev/run-timeline-fixture";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, a person opens a failed 251-step workflow run. The
+// timeline draws every step (no read cap, no receipt fetches until a step is
+// opened), opens a step's details from the keyboard and restores focus, shows
+// results, saved conversations and inputs, hides sensitive or unmatched output
+// without fetching it, waits for parent-step verification before showing a
+// tedi's activity, and shows partial and unavailable history honestly with a
+// working Retry.
+
 const runId = "00000021-0000-4000-8000-000000000002";
 const path = `/work/runs/${runId}`;
 const startedAt = "2026-10-27T12:00:00.000Z";

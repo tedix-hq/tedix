@@ -1,163 +1,144 @@
 import { chromium, type Browser } from "playwright";
 import { mkdir } from "node:fs/promises";
-import { waitForFixtureServer } from "../dev/fixture-server-readiness";
+import { startFixtureServer } from "./fixture-server";
 
-const cwd = new URL("../", import.meta.url).pathname;
-const probe = Bun.serve({
-	port: 0,
-	hostname: "127.0.0.1",
-	fetch: () => new Response(),
-});
-const port = probe.port!;
-probe.stop();
-const origin = `http://127.0.0.1:${port}`;
-const server = Bun.spawn(
-	[
-		"../../node_modules/.bin/vp",
-		"dev",
-		"--port",
-		String(port),
-		"--strictPort",
-		"--host",
-		"127.0.0.1",
-	],
-	{ cwd, stdout: "inherit", stderr: "inherit", detached: true },
-);
+// Journey: Luz, a non-admin member, opens Work and lands on the configured
+// decision Deck with her own and shared factory cards, never the owner's
+// private one; "Not now" snoozes a card for her alone, and the Activity feed's
+// Apps filter shows the same sources. A shared card link opens that exact card,
+// and a link to a private card says it is unavailable.
+// Two passes: a 375px phone in Spanish (longer labels, phone card layout) and
+// a 1280px desktop in English; theme does not change this journey.
+
+const server = await startFixtureServer("/browser-tests/members.html");
+const { origin } = server;
 const evidenceDir = process.env.MEMBER_EVIDENCE_DIR;
 let browser: Browser | undefined;
 try {
-	await waitForFixtureServer(`${origin}/browser-tests/members.html`, {
-		server,
-	});
 	if (evidenceDir) await mkdir(evidenceDir, { recursive: true });
 	browser = await chromium.launch({ headless: true });
-	for (const locale of ["en", "es"])
-		for (const [width, height] of [
-			[375, 844],
-			[1280, 794],
-		] as const)
-			for (const theme of ["light", "dark"]) {
-				const page = await browser.newPage({
-					viewport: { width, height },
-					colorScheme: theme as "light" | "dark",
-				});
-				const requests: string[] = [];
-				const resizeErrors: string[] = [];
-				page.on("pageerror", (error) => {
-					if (error.message.includes("ResizeObserver"))
-						resizeErrors.push(error.message);
-				});
-				page.on("request", (request) => {
-					if (request.url().includes("/api/")) requests.push(request.url());
-				});
-				await page.goto(
-					`${origin}/browser-tests/members.html?locale=${locale}&theme=${theme}`,
-				);
-				await page.locator(".fd-decision").waitFor();
-				const text = await page.locator("body").innerText();
-				if (
-					!(await page
-						.getByRole("button", {
-							name: "Decision context",
-							exact: true,
-						})
-						.isVisible())
-				)
-					throw new Error(
-						"Work did not land on the configured Deck in the member's locale",
-					);
-				if (!text.includes("Review Luz's inbox follow-up?"))
-					throw new Error("Member's own factory card is missing");
-				if (text.includes("PRIVATE_OWNER_SENTINEL"))
-					throw new Error("Another person's private card leaked");
-				if (
-					await page.evaluate(
-						() => document.documentElement.scrollWidth > innerWidth,
-					)
-				)
-					throw new Error(`Member Deck overflow at ${width}/${locale}`);
-				await page.locator("[data-decision-actions]").waitFor();
-				await page.evaluate(() =>
-					Promise.all(
-						document
-							.getAnimations()
-							.map((animation) => animation.finished.catch(() => {})),
-					),
-				);
-				const layout = await page.locator(".fd-card").evaluate((card) => {
-					const bounds = card.getBoundingClientRect();
-					const actions = card
-						.querySelector("[data-decision-actions]")!
-						.getBoundingClientRect();
-					const body = card
-						.querySelector('[data-slot="card-content"]')!
-						.getBoundingClientRect();
-					return {
-						bottom: bounds.bottom,
-						actionsBottom: actions.bottom,
-						bodyHeight: body.height,
-						viewportHeight: innerHeight,
-					};
-				});
-				if (
-					layout.bodyHeight < 44 ||
-					layout.actionsBottom >
-						Math.min(layout.bottom, layout.viewportHeight) + 1
-				)
-					throw new Error(
-						`Member factory card is clipped: ${JSON.stringify(layout)}`,
-					);
-				if (evidenceDir)
-					await page.screenshot({
-						path: `${evidenceDir}/member-deck-${locale}-${width}-${theme}.png`,
-						fullPage: true,
-					});
-				const later = locale === "es" ? "Ahora no" : "Not now";
-				// Not now stays in the outcome row at every width.
-				await page.getByRole("button", { name: later, exact: true }).click();
-				await page.waitForFunction(
-					() =>
-						!document
-							.querySelector(".fd-decision")
-							?.textContent?.includes("Review Luz's inbox follow-up?"),
-				);
-				const keys = await page.evaluate(() => Object.keys(localStorage));
-				if (
-					!keys.some((key) => key.endsWith(":fictional-luz")) ||
-					keys.includes("tedix.cardReview.snoozes")
-				)
-					throw new Error("Factory snooze is not scoped to this person");
-				await page.goto(
-					`${origin}/browser-tests/members.html?view=feed&locale=${locale}&theme=${theme}`,
-				);
-				// Factory stories are app activity; the Apps chip shows their full timeline.
-				await page.getByText("Feed options", { exact: true }).click();
-				await page.getByRole("button", { name: "Apps", exact: true }).click();
-				await page.locator("article").first().waitFor();
-				const feed = await page.locator("body").innerText();
-				for (const title of [
-					"Prepare a short reply",
-					"A useful introduction",
-					"Review the opportunity together",
-				])
-					if (!feed.includes(title))
-						throw new Error(`Own/shared factory story missing: ${title}`);
-				if (
-					feed.includes("PRIVATE_OWNER_SENTINEL") ||
-					requests.some((url) =>
-						url.includes("11111111-1111-4111-8111-000000000006"),
-					)
-				)
-					throw new Error("Private factory content was requested or rendered");
-				if (evidenceDir)
-					await page.screenshot({
-						path: `${evidenceDir}/member-feed-${locale}-${width}-${theme}.png`,
-						fullPage: true,
-					});
-				if (resizeErrors.length)
-					throw new Error(`Deck resize loop: ${resizeErrors.join("; ")}`);
-				await page.close();
-			}
+	for (const [locale, width, height] of [
+		["es", 375, 844],
+		["en", 1280, 794],
+	] as const) {
+		const page = await browser.newPage({
+			viewport: { width, height },
+		});
+		const requests: string[] = [];
+		const resizeErrors: string[] = [];
+		page.on("pageerror", (error) => {
+			if (error.message.includes("ResizeObserver"))
+				resizeErrors.push(error.message);
+		});
+		page.on("request", (request) => {
+			if (request.url().includes("/api/")) requests.push(request.url());
+		});
+		await page.goto(`${origin}/browser-tests/members.html?locale=${locale}`);
+		await page.locator(".fd-decision").waitFor();
+		const text = await page.locator("body").innerText();
+		if (
+			!(await page
+				.getByRole("button", {
+					name: "Decision context",
+					exact: true,
+				})
+				.isVisible())
+		)
+			throw new Error(
+				"Work did not land on the configured Deck in the member's locale",
+			);
+		if (!text.includes("Review Luz's inbox follow-up?"))
+			throw new Error("Member's own factory card is missing");
+		if (text.includes("PRIVATE_OWNER_SENTINEL"))
+			throw new Error("Another person's private card leaked");
+		if (
+			await page.evaluate(
+				() => document.documentElement.scrollWidth > innerWidth,
+			)
+		)
+			throw new Error(`Member Deck overflow at ${width}/${locale}`);
+		await page.locator("[data-decision-actions]").waitFor();
+		await page.evaluate(() =>
+			Promise.all(
+				document
+					.getAnimations()
+					.map((animation) => animation.finished.catch(() => {})),
+			),
+		);
+		const layout = await page.locator(".fd-card").evaluate((card) => {
+			const bounds = card.getBoundingClientRect();
+			const actions = card
+				.querySelector("[data-decision-actions]")!
+				.getBoundingClientRect();
+			const body = card
+				.querySelector('[data-slot="card-content"]')!
+				.getBoundingClientRect();
+			return {
+				bottom: bounds.bottom,
+				actionsBottom: actions.bottom,
+				bodyHeight: body.height,
+				viewportHeight: innerHeight,
+			};
+		});
+		if (
+			layout.bodyHeight < 44 ||
+			layout.actionsBottom > Math.min(layout.bottom, layout.viewportHeight) + 1
+		)
+			throw new Error(
+				`Member factory card is clipped: ${JSON.stringify(layout)}`,
+			);
+		if (evidenceDir)
+			await page.screenshot({
+				path: `${evidenceDir}/member-deck-${locale}-${width}.png`,
+				fullPage: true,
+			});
+		const later = locale === "es" ? "Ahora no" : "Not now";
+		// Not now stays in the outcome row at every width.
+		await page.getByRole("button", { name: later, exact: true }).click();
+		await page.waitForFunction(
+			() =>
+				!document
+					.querySelector(".fd-decision")
+					?.textContent?.includes("Review Luz's inbox follow-up?"),
+		);
+		const keys = await page.evaluate(() => Object.keys(localStorage));
+		if (
+			!keys.some((key) => key.endsWith(":fictional-luz")) ||
+			keys.includes("tedix.cardReview.snoozes")
+		)
+			throw new Error("Factory snooze is not scoped to this person");
+		await page.goto(
+			`${origin}/browser-tests/members.html?view=feed&locale=${locale}`,
+		);
+		// Factory stories are app activity; the Apps chip shows their full timeline.
+		await page.getByText("Feed options", { exact: true }).click();
+		await page.getByRole("button", { name: "Apps", exact: true }).click();
+		await page.locator("article").first().waitFor();
+		const feed = await page.locator("body").innerText();
+		for (const title of [
+			"Prepare a short reply",
+			"A useful introduction",
+			"Review the opportunity together",
+		])
+			if (!feed.includes(title))
+				throw new Error(`Own/shared factory story missing: ${title}`);
+		if (
+			feed.includes("PRIVATE_OWNER_SENTINEL") ||
+			requests.some((url) =>
+				url.includes("11111111-1111-4111-8111-000000000006"),
+			)
+		)
+			throw new Error("Private factory content was requested or rendered");
+		if (evidenceDir)
+			await page.screenshot({
+				path: `${evidenceDir}/member-feed-${locale}-${width}.png`,
+				fullPage: true,
+			});
+		if (resizeErrors.length)
+			throw new Error(`Deck resize loop: ${resizeErrors.join("; ")}`);
+		await page.close();
+	}
+	// Card links: a shared card opens exactly; a private one stays hidden.
 	const linked = await browser.newPage();
 	const card = (suffix: string) =>
 		`factory:11111111-1111-4111-8111-${suffix}:0`;
@@ -187,14 +168,9 @@ try {
 		throw new Error("Linked private factory card was exposed");
 	await linked.close();
 	console.log(
-		"PASS: fictional non-admin Work landing, own/shared sources, private-source exclusion, per-person snooze and English/Spanish; phone/desktop × light/dark",
+		"PASS: fictional non-admin Work landing, own/shared sources, private-source exclusion, per-person snooze and card links; Spanish phone and English desktop",
 	);
 } finally {
 	await browser?.close();
-	try {
-		process.kill(-server.pid, "SIGTERM");
-	} catch {
-		server.kill();
-	}
-	await server.exited;
+	await server.stop();
 }

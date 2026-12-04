@@ -3,6 +3,11 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, someone opens a workspace's Work timeline; each row
+// keeps its title above its dates, work that started without a schedule shows a
+// dashed actual bar with its marker, nothing scrolls sideways, and the 44px
+// Schedule button opens a date editor where they change and clear the start
+// date from the keyboard.
 const path = "/browser-tests/workspace-timeline.html";
 const server = await startFixtureServer(path);
 const browser = await chromium.launch({ headless: true });

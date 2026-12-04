@@ -3,11 +3,15 @@ import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * Workspace sharing at phone and desktop widths: the Share dialog (invite,
- * removal impact with keep-user re-rooting, one-time link), the page a
- * collaborator opens, and the access-denied page that reveals nothing.
- */
+// Journey: on a phone, a workspace owner shares a workspace from the Share
+// dialog (invites, role and link changes, removal with re-rooting, sign-in and
+// no-sign-in links) and every step fits the screen; a collaborator then opens
+// the shared page from a key link (the key leaves the address bar), uses its
+// app in the sandboxed runtime at their role, and someone without access sees
+// nothing about the workspace. Dialog wording and live access loss are owned
+// by src/components/workspace-share-dialog.test.tsx,
+// src/components/share-controls.test.tsx and
+// src/components/workspace-access-boundary.test.tsx.
 const path = "/browser-tests/workspace-sharing.html";
 const WORKSPACE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const KEY = "AbCdEfGhIjKlMnOpQrStUv";
@@ -48,16 +52,10 @@ async function mockApi(
 		denied?: boolean;
 		runtime?: "use" | "build";
 		clientDenied?: boolean;
-		recipientAccounts?: string[];
 	} = {},
 ) {
 	const calls: Calls = {};
 	const publicLinks: unknown[] = [];
-	// The workspace event stream: a change to the mocked permissions is the
-	// one thing that happens behind this fixture, so it is the one hint sent.
-	const accessState = () => `${options.runtime}:${options.denied}`;
-	let eventCursor = 0;
-	let eventState = accessState();
 	await page.route("**/api/**", async (route) => {
 		const request = route.request();
 		const pathname = new URL(request.url()).pathname;
@@ -118,15 +116,7 @@ document.querySelector('button').onclick = async () => { const result = await te
 			!pathname.includes("/osWorkspaces/"),
 			`Org-scoped read: ${pathname}`,
 		);
-		if (endpoint === "public:list" && input.resourceType === "gadget")
-			json = {
-				items: [],
-				recipientAccounts: options.recipientAccounts,
-				guestRefusal: options.recipientAccounts?.length
-					? { reason: "connection_grant" }
-					: null,
-			};
-		else if (endpoint === "public:list")
+		if (endpoint === "public:list")
 			json = {
 				items: publicLinks,
 				guestLimits: { hiddenFiles: 1, appsNeedingSignIn: 0 },
@@ -302,49 +292,7 @@ document.querySelector('button').onclick = async () => { const result = await te
 					},
 				],
 			};
-		} else if (endpoint === "events") {
-			// Like the server's long poll: answer at once without `after`, else
-			// hold until access changes or the wait runs out. Losing access
-			// refuses the stream, like every workspace read.
-			const deadline =
-				input.after === undefined
-					? 0
-					: Date.now() + Math.min(Number(input.waitMs ?? 0), 20_000);
-			while (
-				!options.denied &&
-				accessState() === eventState &&
-				Date.now() < deadline &&
-				!page.isClosed()
-			)
-				await new Promise((resolve) => setTimeout(resolve, 50));
-			if (page.isClosed()) return;
-			if (options.denied)
-				return route
-					.fulfill({
-						status: 403,
-						json: { json: { code: "FORBIDDEN", message: "Access changed" } },
-					})
-					.catch(() => {});
-			const kinds: string[] = [];
-			if (input.after !== undefined && accessState() !== eventState) {
-				eventState = accessState();
-				eventCursor += 1;
-				kinds.push("access");
-			}
-			return route
-				.fulfill({
-					contentType: "application/json",
-					body: JSON.stringify({ json: { cursor: eventCursor, kinds } }),
-				})
-				.catch(() => {});
 		} else if (endpoint === "listShared") json = { items: [] };
-		// Only an organization workspace asks which organization this is.
-		else if (endpoint === "getContext")
-			json = {
-				organization: { name: "Fictional Org" },
-				// The app share panel reads the signed-in person's permissions.
-				authority: { role: "member", permissions: ["os:author"] },
-			};
 		// Typing in the invite field looks colleagues up by name; none match here.
 		else if (endpoint === "suggestPeople") json = { people: [] };
 		else throw new Error(`Unexpected request ${endpoint}`);
@@ -383,71 +331,9 @@ async function assertFits(page: Page, width: number, label: string) {
 const started = performance.now();
 let cases = 0;
 try {
-	for (const recipientAccounts of [[], ["Calendar Service", "Mail Service"]]) {
-		const page = await browser.newPage();
-		await mockApi(page, { recipientAccounts });
-		await page.goto(`${server.origin}${path}?view=app-share`);
-		await page.getByRole("button", { name: "Share", exact: true }).click();
-		const accounts = page.getByRole("region", { name: "Connected accounts" });
-		await accounts.waitFor();
-		assert.deepEqual(
-			await accounts.getByRole("listitem").allTextContents(),
-			recipientAccounts,
-		);
-		const create = page.getByRole("button", { name: "Create link" });
-		await accounts
-			.getByText(
-				recipientAccounts.length
-					? "need to connect their own"
-					: "People don't need to connect any accounts of their own.",
-				{ exact: false },
-			)
-			.waitFor();
-		// A colleague can connect their own account, so sharing stays possible.
-		assert(await create.isEnabled());
-		await page.close();
-		cases++;
-	}
 	{
-		const page = await browser.newPage({
-			viewport: { width: 1280, height: 900 },
-		});
-		const permissions: { runtime: "build" | "use"; denied: boolean } = {
-			runtime: "build",
-			denied: false,
-		};
-		const calls = await mockApi(page, permissions);
-		await page.goto(`${server.origin}${path}?view=workspace`);
-		await page.locator("[data-live-workspace]").waitFor();
-		permissions.runtime = "use";
-		const downgradeAt = performance.now();
-		await page
-			.getByText("Can use", { exact: true })
-			.waitFor({ timeout: 6_000 });
-		assert.equal(await page.locator("[data-live-workspace]").count(), 0);
-		await page.locator("[data-app-runtime-frame]").waitFor();
-		const downgradeMs = Math.round(performance.now() - downgradeAt);
-		permissions.denied = true;
-		const removalAt = performance.now();
-		await page.locator("[data-access-denied]").waitFor({ timeout: 6_000 });
-		assert.equal(await page.locator("[data-app-runtime-frame]").count(), 0);
-		assert(!(await page.textContent("body"))?.includes("Reddit research"));
-		assert.equal(calls.open?.length, 1);
-		const removalMs = Math.round(performance.now() - removalAt);
-		await page.screenshot({
-			path: `${directory}/live-access-revoked.png`,
-			fullPage: true,
-		});
-		console.log(
-			`PASS open workspace downgrade ${downgradeMs}ms, removal ${removalMs}ms; no reload`,
-		);
-		await page.close();
-		cases++;
-	}
-	for (const [width, theme] of [
-		[1280, "light"],
-		[375, "dark"],
-	] as const) {
+		const width = 375;
+		const theme = "dark";
 		const viewport = { width, height: 900 };
 		// The Share dialog.
 		{
@@ -458,20 +344,10 @@ try {
 			await dialog
 				.getByRole("heading", { name: "Share “Reddit research”" })
 				.waitFor();
-			await dialog.getByText("Invite people or share a link.").waitFor();
-			// The person looking at the dialog is marked on their own row.
-			await dialog.getByText("Kai Fictional (you)", { exact: true }).waitFor();
-			// What the workspace draws on is named before anyone is invited.
-			const connected = dialog.getByRole("region", {
-				name: "Connected data in this workspace",
-			});
-			await connected
+			// A long connected source name still fits the dialog.
+			await dialog
+				.getByRole("region", { name: "Connected data in this workspace" })
 				.getByText("Community inbox with a rather long source name")
-				.waitFor();
-			await connected
-				.getByText(
-					"Gmail · shared organization account · used by 1 file and 1 app",
-				)
 				.waitFor();
 			await assertFits(page, width, `dialog ${width} ${theme}`);
 
@@ -654,37 +530,6 @@ try {
 				path: `${directory}/dialog-${width}-${theme}.png`,
 				fullPage: true,
 			});
-			await page.close();
-			cases++;
-		}
-		if (width === 1280) continue;
-
-		// An organization workspace: General access agrees with the list of
-		// people, and says what links are for.
-		{
-			const page = await browser.newPage({ viewport, colorScheme: theme });
-			await mockApi(page);
-			await page.goto(`${server.origin}${path}?theme=${theme}&visibility=org`);
-			const dialog = page.getByRole("dialog");
-			await dialog
-				.getByText("Everyone in Fictional Org", { exact: true })
-				.waitFor();
-			await dialog
-				.getByText(
-					"Everyone in Fictional Org can build here without a link. Links and invites are for people outside Fictional Org.",
-				)
-				.waitFor();
-			await dialog.getByRole("combobox", { name: "General access" }).click();
-			await page
-				.getByRole("option", {
-					name: "Everyone in Fictional Org, and people invited",
-				})
-				.waitFor();
-			assert.equal(
-				await page.getByRole("option", { name: "Only people invited" }).count(),
-				0,
-			);
-			await assertFits(page, width, `organization ${width} ${theme}`);
 			await page.close();
 			cases++;
 		}

@@ -3,9 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Runs in `bun run --cwd apps/os test:browser:settings` (part of test:run).
-// The settings sidebar is a contained Kumo sidebar: grouped rows with icons on
-// a desktop rail, and a sheet opened from one menu row on a phone.
+// Journey: an admin finds every settings destination, grouped with icons, in a
+// rail on a desktop and in a sheet behind one menu row on a phone; the current
+// page is marked, keyboard focus is visible, choosing a row navigates (closing
+// the phone sheet), the Mac desktop app's Leave settings button sits below the
+// title bar, and the Website chat preview opens beside its form when there is
+// room. The phone sheet and desktop rail are different layouts, so both stay.
 const shots = process.env.TEDIX_SCREENSHOT_DIR;
 if (shots) await mkdir(shots, { recursive: true });
 const server = await startFixtureServer();

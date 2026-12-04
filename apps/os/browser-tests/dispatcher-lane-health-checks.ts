@@ -5,10 +5,11 @@ import { startFixtureServer } from "./fixture-server";
 
 /*
  * Runners view on /work/capacity?view=runners. The checks run as two specs so CI
- * can shard them: `runLaneStates` (grouped problems, explicit coordinator holds,
- * busy/idle states, runner detail expansion, stale and empty/error reports) and
- * `runLaneActivity` per theme (busy/idle/stopped rows and long titles across
- * phone, medium and desktop widths).
+ * can shard them: `runLaneStates` (the problems region, runner details and
+ * historical runners on a phone, then empty and error reports) and
+ * `runLaneActivity` (busy/idle/stopped rows and long titles at phone and
+ * narrow desktop widths). Row text, grouping and filler-free copy belong to
+ * src/components/work-runners-page.test.tsx.
  */
 
 async function withBrowser(
@@ -31,7 +32,8 @@ async function withBrowser(
 
 export async function runLaneStates() {
 	await withBrowser(async (browser, origin, evidence) => {
-		for (const width of [375, 1280]) {
+		{
+			const width = 375;
 			const page = await browser.newPage({ viewport: { width, height: 900 } });
 			const at = new Date().toISOString();
 			const stepAt = new Date(Date.now() - 45_000).toISOString();
@@ -194,7 +196,7 @@ export async function runLaneStates() {
 				.getByRole("heading", { level: 1, name: "Runners", exact: true })
 				.waitFor();
 
-			// Problems grouped on top with clearing actions, including explicit coordinator hold
+			// The problems region renders on a phone with its clearing links.
 			const problems = page.getByRole("region", {
 				name: "Runner problems",
 				exact: true,
@@ -210,24 +212,9 @@ export async function runLaneStates() {
 				.getByRole("link", { name: "Review held work", exact: true })
 				.waitFor();
 
-			// Busy and idle runners in one machine card, no filler strings
+			// Opening a runner shows its skipped tasks with explicit hold reasons.
 			const busyRow = page.locator('[data-runner-row="lane-opencode"]');
-			const idleRow = page.locator('[data-runner-row="lane-tedi"]');
 			await busyRow.waitFor();
-			await idleRow.waitFor();
-			assert.equal(await busyRow.getAttribute("data-runner-state"), "busy");
-			assert.equal(await idleRow.getAttribute("data-runner-state"), "idle");
-			assert.match(await busyRow.innerText(), /Working · 2/);
-			assert.match(await busyRow.innerText(), /Deliver Runners view/);
-			assert.match(await busyRow.innerText(), /\+1 more running/);
-			assert.match(await idleRow.innerText(), /Idle/);
-			const bodyText = await page.locator("#os-main-content").innerText();
-			assert.doesNotMatch(
-				bodyText,
-				/Not reported|Provider progress not reported|Next check not reported|Not observed/,
-			);
-
-			// Opening a runner shows its skipped tasks with explicit hold reasons
 			const toggle = busyRow.getByRole("button", {
 				name: "Show details for OpenCode",
 				exact: true,
@@ -238,7 +225,7 @@ export async function runLaneStates() {
 			assert.match(await details.innerText(), /Coordinator hold/);
 			assert.match(await details.innerText(), /Waiting for verified parity/);
 
-			// Historical runners stay collapsed by default
+			// Historical runners stay collapsed until asked for.
 			assert.equal(
 				await page.locator('[data-runner-row="lane-old"]').isVisible(),
 				false,
@@ -290,14 +277,16 @@ export async function runLaneStates() {
 			await page.close();
 		}
 		console.log(
-			"PASS: Runners view problems, explicit holds, busy/idle states, historical, empty/error on phone and desktop",
+			"PASS: Runners view problems, runner details, historical runners on a phone; empty and error reports",
 		);
 	});
 }
 
 export async function runLaneActivity(theme: "light" | "dark") {
 	await withBrowser(async (browser, origin, evidence) => {
-		for (const width of [375, 1048, 1280]) {
+		// Below 640px the table drops columns; 1048px is the narrowest two-column
+		// desktop, so a wider desktop adds no new overflow risk.
+		for (const width of [375, 1048]) {
 			const page = await browser.newPage({
 				viewport: { width, height: 900 },
 				colorScheme: theme,

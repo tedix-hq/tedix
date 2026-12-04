@@ -16,10 +16,7 @@ import "../src/styles.css";
 // The delegation card in its three shapes against the app's real CSS: working
 // with a known total and an open activity list, stalled with Stop and retry,
 // and finished, folded to one summary line.
-const params = new URLSearchParams(location.search);
-const dark = params.get("theme") === "dark";
-document.documentElement.dataset.mode = dark ? "dark" : "light";
-document.documentElement.style.colorScheme = dark ? "dark" : "light";
+document.documentElement.dataset.mode = "light";
 
 const now = Date.now();
 const ago = (seconds: number) => new Date(now - seconds * 1_000).toISOString();

@@ -3,6 +3,11 @@ import { mkdir } from "node:fs/promises";
 import { webkit } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a WebKit phone, someone opens the organization list; a saved
+// logo loads, a missing or broken logo falls back to initials at the same
+// size, and an organization still setting up keeps its name readable beside
+// "Provisioning". Links and search are owned by
+// src/account/organization-launcher-page.test.tsx.
 const fixture = "/browser-tests/organization-launcher.html";
 const server = await startFixtureServer(fixture);
 const evidence = process.env.TEDIX_SCREENSHOT_DIR;
@@ -57,11 +62,6 @@ try {
 				`${label}: ${name} fallback`,
 			);
 		}
-		assert.equal(await row("Setting Up").locator("a").count(), 0);
-		assert.equal(
-			await row("Saved Logo").locator("a").getAttribute("href"),
-			"https://saved-logo.os.example.test/",
-		);
 		for (const avatar of await page
 			.locator('[data-entity-kind="workspace"]')
 			.all()) {
@@ -101,18 +101,13 @@ try {
 				path: `${evidence}/chooser-${webkit.name()}-${width}-${theme}.png`,
 				fullPage: true,
 			});
-		await page
-			.getByRole("searchbox", { name: "Search organizations" })
-			.fill("Saved");
-		assert.equal(await page.locator("li").count(), 1);
-		assert.equal(await page.locator('img[src="/fixture-logo.svg"]').count(), 1);
 		assert.deepEqual(errors, [], `${label}: no page errors`);
 		await page.close();
 	} finally {
 		await browser.close();
 	}
 	console.log(
-		"PASS: workspace chooser logos, missing/broken fallback, provisioning, search and fit; WebKit phone",
+		"PASS: organization list logos, missing/broken fallback, provisioning and fit; WebKit phone",
 	);
 } finally {
 	await server.stop();

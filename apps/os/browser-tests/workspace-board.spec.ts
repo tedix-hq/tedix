@@ -3,6 +3,13 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: someone opens a workspace's Work board; on a phone the lanes stack
+// inside the screen and on a desktop they sit side by side, each card action
+// opens and closes its dialog from the keyboard, and empty groups show and
+// hide. On the phone they also group 151 items by epic, filter to one epic with
+// its outside blocker link, and return to the list without sideways scrolling.
+// Lanes reflow at 768px, so both widths stay; theme does not change the layout,
+// so one theme runs.
 const path = "/browser-tests/workspace-timeline.html";
 const server = await startFixtureServer(path);
 const browser = await chromium.launch({ headless: true });
@@ -11,12 +18,8 @@ const directory =
 await mkdir(directory, { recursive: true });
 const started = performance.now();
 try {
-	for (const [width, theme] of [
-		[375, "dark"],
-		[375, "light"],
-		[1280, "dark"],
-		[1280, "light"],
-	] as const) {
+	const theme = "dark";
+	for (const width of [375, 1280]) {
 		const page = await browser.newPage({
 			viewport: { width, height: 900 },
 			colorScheme: theme,
@@ -78,7 +81,13 @@ try {
 		});
 		await page.getByRole("button", { name: "Hide empty groups" }).click();
 		assert.equal(await lanes.count(), 3);
+		if (width >= 768) {
+			await page.close();
+			console.log(`PASS workspace board ${width}px ${theme}`);
+			continue;
+		}
 
+		// Grouping and filtering a large board is not layout-specific: phone only.
 		await page.goto(`${server.origin}${path}?theme=${theme}&large`);
 		const lastItem = page.getByRole("link", {
 			name: "Project work 150",
@@ -137,5 +146,5 @@ try {
 	await server.stop();
 }
 console.log(
-	`4 viewport/theme cases in ${((performance.now() - started) / 1000).toFixed(1)}s`,
+	`2 viewport cases in ${((performance.now() - started) / 1000).toFixed(1)}s`,
 );

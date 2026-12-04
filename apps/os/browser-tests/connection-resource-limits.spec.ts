@@ -3,6 +3,10 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, an admin limits a GitHub account to one repository; a
+// pasted URL cannot be saved, the owner/repo form saves and reads back after
+// the save, and the switch, field and Save button stay usable without sideways
+// scrolling.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/connection-resource-limits/", import.meta.url)

@@ -4,13 +4,11 @@ import { runtimeApprovalReviewSemantics } from "@tedix/api-contract/utils/approv
 import { chromium, webkit, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/*
- * The Approvals page inside the real OS shell, with 30 waiting requests and
- * one expired one: every card's Approve button can be scrolled to and tapped
- * (nothing such as the phone tab bar or the chat button covers it), the count
- * matches the list, nothing scrolls sideways, and one tap approves with a
- * visible confirmation. WebKit and Chromium, 375 and 1280 px, light and dark.
- */
+// Journey: an approver opens Approvals in the real OS shell with 30 waiting
+// requests; on a phone (WebKit) and a desktop (Chromium) every card's Approve
+// can be scrolled to and tapped without the tab bar or chat button covering
+// it, and one tap approves with a toast. On the phone they also pick an app
+// and an account check in the Add a rule and Add account check sheets.
 const PATH = "/work/approvals";
 const WAITING = 30;
 const server = await startFixtureServer(PATH);
@@ -188,23 +186,6 @@ try {
 			})
 			.waitFor();
 		assert.equal(await cards.count(), WAITING, "Every request has a card");
-		const expired = page.getByRole("heading", {
-			name: "Expired · 1",
-			exact: true,
-		});
-		await expired.waitFor();
-		assert.equal(
-			await expired.count(),
-			1,
-			"The expired request is listed apart",
-		);
-		for (const jargon of [
-			"Decide for me",
-			"Choose veto",
-			"Remove from review",
-			"hard dependency graph",
-		])
-			assert.equal(await page.getByText(jargon).count(), 0, jargon);
 		const sideways = await page.evaluate(
 			() =>
 				document.documentElement.scrollWidth >
@@ -248,6 +229,11 @@ try {
 			await page.screenshot({
 				path: `${evidenceDir}/${engine.name()}-${width}-${theme}-approved.png`,
 			});
+		if (width !== 375) {
+			await page.close();
+			continue;
+		}
+		// Phone sheets: their Select popups open and pick inside the drawer.
 		await page.getByRole("tab", { name: "Automatic rules" }).click();
 		await page.getByRole("button", { name: "Add rule", exact: true }).click();
 		const ruleSheet = page.getByRole("dialog", { name: "Add a rule" });

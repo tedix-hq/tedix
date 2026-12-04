@@ -29,12 +29,7 @@ const params = new URLSearchParams(location.search);
 const locale = params.get("locale") ?? "es";
 setOsFormattingPreferences({ locale, timezone: "Europe/Berlin" });
 document.documentElement.lang = locale;
-document.documentElement.classList.toggle(
-	"dark",
-	params.get("theme") === "dark",
-);
-document.documentElement.style.colorScheme =
-	params.get("theme") === "dark" ? "dark" : "light";
+document.documentElement.style.colorScheme = "light";
 const client = new QueryClient({
 	defaultOptions: {
 		queries: { enabled: false, staleTime: Infinity, retry: false },

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Goals lists every project, and a project's target date is set, shown
-// and removed from its page, with no placeholder when there is none.
+// Journey: on a phone, someone finds a project from Goals by search, sets its
+// target date from the project page, sees it shown, and removes it again; a
+// project without a target shows no placeholder.
 const server = await startFixtureServer("/work?app=portfolio", {
 	shared: false,
 });

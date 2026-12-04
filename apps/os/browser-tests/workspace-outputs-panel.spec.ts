@@ -5,8 +5,16 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// The workspace Files panel: a right-side list on desktop, folded by the top
-// bar's one toggle; phones reach the library from the bottom switcher.
+// Journey: in a workspace, the Files panel sits on the right at 1280px: a row
+// opens beside the chat, the pane toolbars move focus with the arrow keys,
+// hiding chat widens the open file and keeps the unsent draft, the one Files
+// toggle folds the panel and survives a reload, and the footer opens
+// Overview, Work and Agents. Connected sources lay out in 3 columns at 1280px
+// and 1 at 375px. On a phone the bottom switcher shows Chat or Files, one at a
+// time. A row's menu duplicates, multi-archives with Undo, and moves a file;
+// a new Doc opens with its title selected for renaming.
+// Agent rows and version history are owned by workspace-agents-panel.test.tsx,
+// output-version-history.test.tsx and workspace-phone-agents.spec.ts.
 const workspacePath = "/workspace/00000030-0000-4000-8000-000000000002";
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
@@ -399,64 +407,6 @@ try {
 		console.log(`outputs panel ${label}: ok`);
 	}
 
-	// Agents in a workspace that links a skill: the tedi that owns the
-	// skill is one row with its counts, and shows its latest runs and the
-	// skill's run list when opened, wide and narrow.
-	for (const [width, height, theme] of [
-		[1280, 800, "light"],
-		[375, 740, "dark"],
-	] as const) {
-		const label = `${width}/${theme}/agents`;
-		const context = await browser.newContext({
-			viewport: { width, height },
-			colorScheme: theme,
-			reducedMotion: "reduce",
-			isMobile: width < 640,
-			hasTouch: width < 640,
-		});
-		const page = await context.newPage();
-		await routeFixture(page, theme);
-		await page.goto(
-			`${server.origin}/workspace/00000030-0000-4000-8000-000000000001?pane=agents`,
-		);
-		const agents = page.getByRole("region", { name: "Workspace agents" });
-		const row = agents.locator(
-			'[data-workspace-agent="tedi:00000010-0000-4000-8000-000000000001"]',
-		);
-		await row.waitFor();
-		assert.match(
-			(await row.textContent()) ?? "",
-			/Reddit Scout/,
-			`${label}: the tedi that owns the linked skill is an agent`,
-		);
-		await row
-			.locator("[data-agent-counts]")
-			.getByText(/today$/)
-			.waitFor();
-		assert.equal(
-			await row.locator("[data-agent-run]").count(),
-			0,
-			`${label}: runs stay folded until asked for`,
-		);
-		await row.getByRole("button", { expanded: false }).click();
-		await row.locator("[data-agent-run]").first().waitFor();
-		await row
-			.getByRole("link", { name: "Weekly revenue report · See all runs" })
-			.waitFor();
-		if (width < 640)
-			await page
-				.getByRole("group", { name: "Workspace pane" })
-				.getByRole("button", { name: "Files", pressed: true })
-				.waitFor();
-		await page.evaluate(() => document.fonts.ready);
-		await noOverflow(page, label);
-		await page.screenshot({
-			path: `${evidence}/${label.replaceAll("/", "-")}.png`,
-		});
-		await context.close();
-		console.log(`outputs panel ${label}: ok`);
-	}
-
 	// The overview's Connected sources, wide and narrow.
 	for (const [width, height, columns, theme] of [
 		[1280, 800, 3, "light"],
@@ -559,7 +509,7 @@ try {
 		await context.close();
 		console.log(`outputs panel ${label}: ok`);
 	}
-	// File housekeeping from a row's menu: versions, restore, a copy, a move.
+	// File housekeeping from a row's menu: a copy, archive with Undo, a move.
 	// Last, because it changes the sample workspace's files.
 	{
 		const label = "1280/light/housekeeping";
@@ -584,33 +534,6 @@ try {
 			"Actions for ",
 			"",
 		);
-		// Give the file a second version, as an editor save would.
-		await page.evaluate(
-			async ({ workspaceId, title }) => {
-				const call = async (path: string, json: unknown) => {
-					const response = await fetch(
-						`/api/rpc/osWorkspaces/outputs/${path}`,
-						{
-							method: "POST",
-							headers: { "content-type": "application/json" },
-							body: JSON.stringify({ json }),
-						},
-					);
-					return (await response.json()).json;
-				};
-				const { items } = await call("list", { workspaceId });
-				const outputId = items.find(
-					(item: { title: string }) => item.title === title,
-				).id;
-				const { currentRevision } = await call("get", { outputId });
-				await call("revise", {
-					outputId,
-					content: currentRevision.content,
-					note: "Second save",
-				});
-			},
-			{ workspaceId: workspacePath.split("/").pop()!, title },
-		);
 		const pick = async (entry: string, row = title) => {
 			const more = files.getByRole("button", {
 				name: `Actions for ${row}`,
@@ -620,38 +543,6 @@ try {
 			await more.click();
 			await page.getByRole("menuitem", { name: entry }).click();
 		};
-
-		await pick("Version history");
-		const history = page
-			.getByRole("dialog")
-			.filter({ hasText: "Version history" });
-		await history.locator('[data-version="2"]').getByText("Current").waitFor();
-		await history
-			.locator('[data-version="2"]')
-			.getByText("Second save")
-			.waitFor();
-		await history.locator('[data-version="1"]').waitFor();
-		await page.screenshot({ path: `${evidence}/housekeeping-history.png` });
-		await history.getByRole("button", { name: "View version 1" }).click();
-		await page.locator("[data-version-content]").waitFor();
-		await page.screenshot({ path: `${evidence}/housekeeping-version.png` });
-		await page.getByRole("button", { name: "All versions" }).click();
-		await history.getByRole("button", { name: "Restore version 1" }).click();
-		const confirm = page.getByRole("alertdialog");
-		await confirm.getByText("Nothing is deleted").waitFor();
-		await confirm.getByRole("button", { name: "Restore", exact: true }).click();
-		await confirm.waitFor({ state: "hidden" });
-		// The restore is a third version; the two before it are still listed.
-		const restored = history.locator('[data-version="3"]');
-		await restored.getByText("Restored version 1").waitFor();
-		await restored.getByText("Current").waitFor();
-		assert.equal(
-			await history.locator("[data-version]").count(),
-			3,
-			`${label}: restoring keeps every earlier version`,
-		);
-		await page.keyboard.press("Escape");
-		await history.waitFor({ state: "hidden" });
 
 		await pick("Duplicate");
 		await files

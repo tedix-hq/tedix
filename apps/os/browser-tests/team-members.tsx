@@ -10,10 +10,8 @@ import {
 } from "../src/lib/os-query-options";
 import "../src/styles.css";
 
-const params = new URLSearchParams(location.search);
-const dark = params.get("theme") === "dark";
-document.documentElement.dataset.mode = dark ? "dark" : "light";
-document.documentElement.style.colorScheme = dark ? "dark" : "light";
+document.documentElement.dataset.mode = "light";
+document.documentElement.style.colorScheme = "light";
 
 const client = new QueryClient({
 	defaultOptions: {

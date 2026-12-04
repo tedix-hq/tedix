@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/*
- * Files on a phone (390 x 844): every active file card has a "…" button with
- * the same actions as the Files list row on a wide screen. A person can rename
- * and archive a file without widening the screen; when the server refuses an
- * action, the file stays as it was and the refusal is shown.
- */
+// Journey: a person renames and archives a file from its "…" menu in Files on
+// a phone (390 x 844), with the same actions as the wide-screen Files row; when
+// the server refuses the archive, the file stays and the refusal is shown, and
+// a retry archives it with Undo.
 const workspace = "/workspace/00000030-0000-4000-8000-000000000001";
 const WIDTH = 390;
 

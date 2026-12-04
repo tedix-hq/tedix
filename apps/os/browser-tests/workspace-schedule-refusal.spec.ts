@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, someone opens a workspace schedule whose last run was
+// refused a tool and reads the plain-words reason; the 44px Technical details
+// button reveals the long raw error without widening the page. The wording and
+// the disclosure state belong to src/components/workspace-schedules.test.tsx.
 const path = "/workspace/00000030-0000-4000-8000-000000000001?pane=resources";
 const refused =
 	"Error: WorkflowToolsRefused: WORKFLOW_TOOLS_REFUSED: " +
@@ -51,17 +55,6 @@ try {
 		name: "Technical details",
 		exact: true,
 	});
-	await details.waitFor();
-	assert.equal(
-		await details.getAttribute("aria-expanded"),
-		"false",
-		`${label}: details start closed`,
-	);
-	assert.equal(
-		await page.getByText(refused, { exact: true }).isVisible(),
-		false,
-		`${label}: raw exception stays hidden until asked for`,
-	);
 	await details.click();
 	await page.getByText(refused, { exact: true }).waitFor({
 		state: "visible",

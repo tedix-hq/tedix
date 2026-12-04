@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import type { Locator } from "playwright";
 import { runShellSpec } from "./shell-harness";
 
+// Journey: a person heads from the collapsed sidebar rail to the Work tabs and
+// clicks Activity; the hover flyout must not open over the tab and swallow the
+// click. Runs at 800px and 900px (either side of the 820px topbar breakpoint)
+// with the rail collapsed and at 1280px expanded, then picks Work in the open
+// flyout and crosses to both tabs, which keep their row as each view loads.
+
 /** The Work header shifts while a view loads; measure once it holds still. */
 async function settledBox(locator: Locator) {
 	let box = await locator.boundingBox();
@@ -14,13 +20,6 @@ async function settledBox(locator: Locator) {
 	return box;
 }
 
-/**
- * The Work Activity tab sits at the left edge of the Work header, next to the
- * collapsed rail. A pointer crossing the rail on its way to the tab used to
- * open the hover flyout over the tab, so the click landed in the sidebar and
- * the view stayed on Decisions. Each width clicks Activity the way a person
- * does: from the rail, across to the tab.
- */
 await runShellSpec(async ({ origin, newPage, rail, capture, pageErrors }) => {
 	for (const [width, collapsed] of [
 		[800, "1"],

@@ -3,11 +3,11 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * The connections area is three tabs (Apps, Accounts, Skills). Apps holds the
- * apps in use and the catalog; Accounts holds the organization's and your own
- * accounts. The gateway is a line on Apps.
- */
+// Journey: an admin moves between Apps (installed and catalog) and Accounts
+// (organization and personal) on a phone and sees the three tabs Apps, Accounts
+// and Skills with the current tab and view marked; on either side of the 768px
+// breakpoint the tabs stay visible, and at 767px they reach Apps and Skills by
+// Tab and Enter, with Back restoring the account owner view.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/connections-area/", import.meta.url).pathname;
@@ -80,7 +80,8 @@ try {
 		throw new Error(`Keyboard Tab did not reach ${href} in capability nav`);
 	}
 
-	for (const width of [390, 767, 768]) {
+	// The settings frame changes at 768px; 767px once hid these tabs.
+	for (const width of [767, 768]) {
 		const page = await browser.newPage({
 			viewport: { width, height: 844 },
 			reducedMotion: "reduce",
@@ -110,6 +111,11 @@ try {
 		await page.screenshot({
 			path: `${evidence}_admin_connections-${width}.png`,
 		});
+		if (width === 768) {
+			checks += 1;
+			await page.close();
+			continue;
+		}
 
 		// Apps and Skills are keyboard reachable via Tab + Enter and Back returns.
 		// The URL can change before the account navigation renders its new selection.

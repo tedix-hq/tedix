@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { runShellSpec } from "./shell-harness";
 
+// Journey: an admin of an out-of-credits organization opens Billing while
+// either the overview or the plan list read is slow; the Billing page shows at
+// once, and the out-of-credits notice appears exactly once with the plan
+// choices when the data arrives.
 await runShellSpec(async ({ origin, newPage, pageErrors }) => {
 	const planUrl = `${origin}/admin/billing?tab=plan`;
 	for (const stalled of ["getOverview", "listPlans"]) {
