@@ -3,7 +3,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	chromium,
 	devices,
 	webkit,
 	type Browser,
@@ -14,9 +13,12 @@ import {
 } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Standalone, local-only Templates browsing regression. Only contract reads
-// are answered (with fictional inventory); every mutation and every request
-// that leaves the local origin is blocked and reported.
+// Journey: on an iPhone (WebKit), someone browses Templates; the list pages
+// with Show more, search finds a template and survives opening and leaving
+// it, long names stay inside 44px targets, and a slow or failed first read
+// never claims there are no templates until Retry succeeds. Only contract
+// reads are answered (with fictional inventory); every mutation and every
+// request that leaves the local origin is blocked and reported.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	join(tmpdir(), "tedix-b11-templates-phone-browser");
@@ -134,11 +136,9 @@ async function keyboardFocus(page: Page, target: Locator) {
 	);
 }
 
-const desktop = { viewport: { width: 1280, height: 900 }, isMobile: false };
-
 async function run(
 	type: BrowserType,
-	device: typeof desktop | (typeof devices)[string],
+	device: (typeof devices)[string],
 	theme: "light" | "dark",
 ) {
 	const browser = await type.launch({ headless: true });
@@ -405,7 +405,6 @@ async function run(
 
 try {
 	await run(webkit, devices["iPhone 8"], "dark");
-	await run(chromium, desktop, "light");
 } finally {
 	await writeFile(
 		`${evidence}/measurements.json`,

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { startEditorTabs } from "./doc-editor-tabs";
 
+// Journey: on a wide screen someone focuses a long Doc; the heading outline is
+// centred within 64vh with one dash width per level, a click scrolls to its
+// heading, and switching to the serif typeface and full width renders those
+// metrics and saves them with the document.
 const headings = [
 	{ level: 1, text: "Plan" },
 	{ level: 2, text: "Work" },

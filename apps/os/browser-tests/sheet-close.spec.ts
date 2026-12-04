@@ -3,6 +3,9 @@ import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: someone opens a long Sheet (from the right on a desktop, from the
+// bottom on a phone) and closes it by click, tap, keyboard or a downward drag
+// on the phone; the Close button stays a 44px target in view while scrolled.
 const server = await startFixtureServer("/browser-tests/dialogs.html");
 const evidence = process.env.TEDIX_SCREENSHOT_DIR;
 if (evidence) await mkdir(evidence, { recursive: true });

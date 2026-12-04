@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { startEditorTabs } from "./doc-editor-tabs";
 
-// On a phone held upright, Present shows only the slide and its controls: the
-// page header, tabs and bottom bar are gone. System Back and the editor's
-// own Exit both return to the editor on the same page.
+// Journey: on an upright phone (375x812), someone presents a deck from the
+// Slides editor; the show covers the whole screen with no page header, tabs or
+// bottom bar, Next advances, and both system Back and the editor's Exit return
+// to the editor on the same page.
 const slide = (id: string, text: string) => ({
 	id,
 	name: id,

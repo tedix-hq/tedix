@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import type { Page, Route } from "playwright";
 import { startEditorTabs } from "./doc-editor-tabs";
 
-// Two people with the same Sheet open edit it at the same time. Different
-// cells: both edits are kept and nobody is asked anything, whether the server
-// or the editor does the merging. The same cell: the later writer is asked
-// which value stays there, and keeps every other change from both.
+// Journey: two people edit the same Sheet in two tabs at once. Different
+// cells, or new rows and columns past the stored edge, are all kept where they
+// were typed, whether the server merges (A's save is held) or A's editor does
+// (A's save fails for a moment); on the same cell A's unsaved value wins
+// quietly. Nobody is asked anything. The Sheet editor has no unit merge tests,
+// so this is the merge proof for Sheets.
 const cell = (value: string | number) => ({ input: String(value), value });
 const rows = Array.from({ length: 6 }, (_, row) => [
 	cell(`Item ${row + 1}`),

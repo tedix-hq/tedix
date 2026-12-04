@@ -3,6 +3,10 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a 375px phone (dark), the file command bar of a standalone file
+// and of a workspace file fits: the long title and status are not clipped, and
+// every button and the title field can be reached by keyboard with its focus
+// ring inside the screen and uncovered.
 const server = await startFixtureServer("/browser-tests/output-workshop.html");
 const browser = await chromium.launch();
 const evidence = process.env.OUTPUTS_EVIDENCE_DIR;

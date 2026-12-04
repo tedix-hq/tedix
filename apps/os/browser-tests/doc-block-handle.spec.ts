@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { startDocTabs } from "./doc-editor-tabs";
 
-// Every block of a Doc shows a handle beside it on hover: dragging the handle
-// moves the block, and clicking it offers Turn into, Duplicate and Delete.
+// Journey: someone hovers a block of a Doc and uses its handle: dragging it
+// with the mouse moves the block above the first one, its menu turns a block
+// into a heading and duplicates it, "+" opens the insert list where there is
+// room, and Esc then Shift+ArrowUp selects two blocks that Backspace deletes.
 const tabs = await startDocTabs();
 try {
 	const { page, frame, editor } = await tabs.open();

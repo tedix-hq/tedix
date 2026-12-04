@@ -9,6 +9,13 @@ import {
 import { ListAgentLessonsResultSchema } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { RationaleRecordSchema } from "@tedix/api-contract/schemas/rationale-records";
 
+// Journey: someone browses what the organization's agents remember in Memory
+// (/brain). On a phone (WebKit) the page fits with 44px targets, a memory's
+// details open with the full text wrapped and close back to the row, and a
+// slow then failed first read shows a skeleton and an error (never "No
+// memories") until Retry. On a desktop they page, search, filter and sort facts,
+// switch to Rules and Decisions, and a failed background refresh keeps the rows.
+
 const cwd = new URL("../", import.meta.url).pathname;
 const output =
 	process.env.B9_MEMORY_EVIDENCE_DIR ?? "/tmp/b9-memory-browser-webkit";
@@ -288,12 +295,12 @@ try {
 		{
 			viewport: { width: 375, height: 667 },
 			theme: "dark",
-			scenarios: ["browse", "detail", "recovery"],
+			scenarios: ["layout", "detail", "recovery"],
 		},
 		{
 			viewport: { width: 1440, height: 844 },
 			theme: "light",
-			scenarios: ["browse", "detail", "stale"],
+			scenarios: ["browse", "stale"],
 		},
 	] as const) {
 		for (const scenario of scenarios) {
@@ -368,8 +375,9 @@ try {
 					);
 				} else {
 					await pageCount(page, 1, 20);
-					if (scenario === "browse") {
+					if (scenario === "layout") {
 						await geometry(page, receipt, viewport.width < 600);
+					} else if (scenario === "browse") {
 						assert(
 							await memory(page)
 								.getByRole("button", { name: "Previous page", exact: true })

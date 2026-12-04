@@ -2,7 +2,10 @@ import { startFixtureServer } from "./fixture-server";
 import assert from "node:assert/strict";
 import { webkit, type Browser, type Page } from "playwright";
 
-// Exercise the shared OS toast adapter on WebKit at phone and desktop widths.
+// Journey: on WebKit, someone raises error, success and loading toasts on a
+// phone and on a desktop; each stays in view with a close target sized for
+// that width (44px on the phone), closes by keyboard, and loading outlives the
+// default timeout. A dark phone toast is checked for its own title colour.
 const fixturePath = "/browser-tests/b9-toast-phone.html";
 const server = await startFixtureServer(fixturePath);
 
@@ -216,7 +219,6 @@ try {
 	let lifetimeChecked = false;
 	for (const [size, theme] of [
 		[{ width: 375, height: 667, phone: true }, "light"],
-		[{ width: 375, height: 667, phone: true }, "dark"],
 		[{ width: 1280, height: 800, phone: false }, "light"],
 	] as const) {
 		const label = `${size.width}x${size.height} ${theme}`;
@@ -301,6 +303,20 @@ try {
 			success: { close: success.close, root: success.root },
 			loading: { close: loading.close, root: loading.root },
 		});
+		await context.close();
+	}
+	// Dark theme: the same phone toast takes the dark title colour.
+	{
+		const context = await browser.newContext({
+			viewport: { width: 375, height: 667 },
+			isMobile: true,
+			hasTouch: true,
+			colorScheme: "dark",
+		});
+		const page = await context.newPage();
+		await page.goto(`${server.origin}${fixturePath}?theme=dark`);
+		await raise(page, "Raise error", 1);
+		titleColors.set("375x667 dark", (await measure(page)).titleColor);
 		await context.close();
 	}
 	assert.notEqual(

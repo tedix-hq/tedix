@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { chromium, webkit, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: someone opens the shared Kumo popover from a corner trigger on a
+// desktop (Chromium) and on a narrow phone (WebKit); in every portal target it
+// fits the viewport, scrolls inside itself, takes focus and returns it on
+// Escape. On the desktop they also check custom and no focus, hover opening,
+// reduced motion, and dismissal by outside click, nested Select and Tab.
 const fixture = "/browser-tests/kumo-popover.html";
 const server = await startFixtureServer(fixture);
 async function settled(page: Page) {
@@ -110,123 +115,139 @@ try {
 					),
 				);
 			}
-			await page.goto(`${server.origin}${fixture}?theme=${theme}&focus=custom`);
-			await page.getByRole("button", { name: "Open popup" }).click();
-			await page.waitForFunction(
-				() =>
-					document.activeElement?.getAttribute("aria-label") === "Chosen field",
-			);
-			await page.keyboard.press("Escape");
-			await page.waitForFunction(
-				() => document.activeElement?.textContent === "After popup",
-			);
-			await page.goto(`${server.origin}${fixture}?theme=${theme}&hover`);
-			await page.getByRole("button", { name: "Open popup" }).hover();
-			const hoverPopup = page.getByRole("dialog", {
-				name: "Adapter popup",
-			});
-			await hoverPopup.waitFor();
-			await settled(page);
-			assert.equal(
-				await hoverPopup.evaluate(
-					(element) => getComputedStyle(element).transitionDuration,
-				),
-				"0.15s",
-			);
-			await page.emulateMedia({ reducedMotion: "reduce" });
-			await page.goto(`${server.origin}${fixture}?theme=${theme}&focus=none`);
-			const trigger = page.getByRole("button", { name: "Open popup" });
-			await trigger.click();
-			const popup = page.getByRole("dialog", { name: "Adapter popup" });
-			await popup.waitFor();
-			await settled(page);
-			assert(
-				await trigger.evaluate((element) => document.activeElement === element),
-			);
-			assert.equal(
-				await popup.evaluate(
-					(element) => getComputedStyle(element).transitionProperty,
-				),
-				"none",
-			);
-			await page.getByRole("textbox", { name: "Chosen field" }).click();
-			await page.keyboard.press("Escape");
-			await popup.waitFor({ state: "hidden" });
-			assert.equal(
-				await trigger.evaluate((element) => document.activeElement === element),
-				false,
-			);
+			// Focus, motion and dismissal do not depend on the layout: desktop only.
+			if (width === 1280) {
+				await page.goto(
+					`${server.origin}${fixture}?theme=${theme}&focus=custom`,
+				);
+				await page.getByRole("button", { name: "Open popup" }).click();
+				await page.waitForFunction(
+					() =>
+						document.activeElement?.getAttribute("aria-label") ===
+						"Chosen field",
+				);
+				await page.keyboard.press("Escape");
+				await page.waitForFunction(
+					() => document.activeElement?.textContent === "After popup",
+				);
+				await page.goto(`${server.origin}${fixture}?theme=${theme}&hover`);
+				await page.getByRole("button", { name: "Open popup" }).hover();
+				const hoverPopup = page.getByRole("dialog", {
+					name: "Adapter popup",
+				});
+				await hoverPopup.waitFor();
+				await settled(page);
+				assert.equal(
+					await hoverPopup.evaluate(
+						(element) => getComputedStyle(element).transitionDuration,
+					),
+					"0.15s",
+				);
+				await page.emulateMedia({ reducedMotion: "reduce" });
+				await page.goto(`${server.origin}${fixture}?theme=${theme}&focus=none`);
+				const trigger = page.getByRole("button", { name: "Open popup" });
+				await trigger.click();
+				const popup = page.getByRole("dialog", { name: "Adapter popup" });
+				await popup.waitFor();
+				await settled(page);
+				assert(
+					await trigger.evaluate(
+						(element) => document.activeElement === element,
+					),
+				);
+				assert.equal(
+					await popup.evaluate(
+						(element) => getComputedStyle(element).transitionProperty,
+					),
+					"none",
+				);
+				await page.getByRole("textbox", { name: "Chosen field" }).click();
+				await page.keyboard.press("Escape");
+				await popup.waitFor({ state: "hidden" });
+				assert.equal(
+					await trigger.evaluate(
+						(element) => document.activeElement === element,
+					),
+					false,
+				);
 
-			// Transient dismissal: inside click, nested portaled Select, outside
-			// clicks (nonfocusable and focusable), and Tab / Shift-Tab focus exit.
-			await page.goto(`${server.origin}${fixture}?theme=${theme}&compact`);
-			const dismissTrigger = page.getByRole("button", { name: "Open popup" });
-			const dismissPopup = page.getByRole("dialog", { name: "Adapter popup" });
-			await dismissTrigger.click();
-			await dismissPopup.waitFor();
-			await settled(page);
+				// Transient dismissal: inside click, nested portaled Select, outside
+				// clicks (nonfocusable and focusable), and Tab / Shift-Tab focus exit.
+				await page.goto(`${server.origin}${fixture}?theme=${theme}&compact`);
+				const dismissTrigger = page.getByRole("button", { name: "Open popup" });
+				const dismissPopup = page.getByRole("dialog", {
+					name: "Adapter popup",
+				});
+				await dismissTrigger.click();
+				await dismissPopup.waitFor();
+				await settled(page);
 
-			// Clicking non-interactive content inside the popup keeps it open.
-			await dismissPopup.getByText("Adapter popup").click();
-			assert.equal(await dismissPopup.isVisible(), true);
+				// Clicking non-interactive content inside the popup keeps it open.
+				await dismissPopup.getByText("Adapter popup").click();
+				assert.equal(await dismissPopup.isVisible(), true);
 
-			// Nested portaled Select: Escape closes only the Select; picking an
-			// option updates the value and keeps the Popover open.
-			const nestedSelect = dismissPopup.getByRole("combobox", {
-				name: "Nested choice",
-			});
-			await nestedSelect.click();
-			const beta = page.getByRole("option", { name: "Beta" });
-			await beta.waitFor();
-			await page.keyboard.press("Escape");
-			await beta.waitFor({ state: "hidden" });
-			assert.equal(await dismissPopup.isVisible(), true);
-			await nestedSelect.click();
-			await beta.waitFor();
-			await beta.click();
-			await beta.waitFor({ state: "hidden" });
-			assert.equal(await dismissPopup.isVisible(), true);
-			assert.match(await nestedSelect.innerText(), /Beta/);
+				// Nested portaled Select: Escape closes only the Select; picking an
+				// option updates the value and keeps the Popover open.
+				const nestedSelect = dismissPopup.getByRole("combobox", {
+					name: "Nested choice",
+				});
+				await nestedSelect.click();
+				const beta = page.getByRole("option", { name: "Beta" });
+				await beta.waitFor();
+				await page.keyboard.press("Escape");
+				await beta.waitFor({ state: "hidden" });
+				assert.equal(await dismissPopup.isVisible(), true);
+				await nestedSelect.click();
+				await beta.waitFor();
+				await beta.click();
+				await beta.waitFor({ state: "hidden" });
+				assert.equal(await dismissPopup.isVisible(), true);
+				assert.match(await nestedSelect.innerText(), /Beta/);
 
-			// Outside click on nonfocusable content dismisses the popup.
-			await page.locator("#outside-nonfocusable").click();
-			await dismissPopup.waitFor({ state: "hidden" });
+				// Outside click on nonfocusable content dismisses the popup.
+				await page.locator("#outside-nonfocusable").click();
+				await dismissPopup.waitFor({ state: "hidden" });
 
-			// Outside click on focusable content dismisses the popup and focuses it.
-			await dismissTrigger.click();
-			await dismissPopup.waitFor();
-			const outsideInput = page.getByRole("textbox", { name: "Before popup" });
-			await outsideInput.click();
-			await dismissPopup.waitFor({ state: "hidden" });
-			assert(
-				await outsideInput.evaluate(
-					(element) => document.activeElement === element,
-				),
-			);
+				// Outside click on focusable content dismisses the popup and focuses it.
+				await dismissTrigger.click();
+				await dismissPopup.waitFor();
+				const outsideInput = page.getByRole("textbox", {
+					name: "Before popup",
+				});
+				await outsideInput.click();
+				await dismissPopup.waitFor({ state: "hidden" });
+				assert(
+					await outsideInput.evaluate(
+						(element) => document.activeElement === element,
+					),
+				);
 
-			// Tab past the last focusable control leaves the popup and dismisses it.
-			await dismissTrigger.click();
-			await dismissPopup.waitFor();
-			await page.waitForFunction(
-				() =>
-					document.activeElement?.getAttribute("aria-label") === "First field",
-			);
-			await nestedSelect.focus();
-			await page.keyboard.press("Tab");
-			await dismissPopup.waitFor({ state: "hidden" });
+				// Tab past the last focusable control leaves the popup and dismisses it.
+				await dismissTrigger.click();
+				await dismissPopup.waitFor();
+				await page.waitForFunction(
+					() =>
+						document.activeElement?.getAttribute("aria-label") ===
+						"First field",
+				);
+				await nestedSelect.focus();
+				await page.keyboard.press("Tab");
+				await dismissPopup.waitFor({ state: "hidden" });
 
-			// Shift-Tab past the first control and trigger leaves and dismisses it.
-			await dismissTrigger.click();
-			await dismissPopup.waitFor();
-			await page.waitForFunction(
-				() =>
-					document.activeElement?.getAttribute("aria-label") === "First field",
-			);
-			await page.keyboard.press("Shift+Tab");
-			if (await dismissPopup.isVisible()) {
+				// Shift-Tab past the first control and trigger leaves and dismisses it.
+				await dismissTrigger.click();
+				await dismissPopup.waitFor();
+				await page.waitForFunction(
+					() =>
+						document.activeElement?.getAttribute("aria-label") ===
+						"First field",
+				);
 				await page.keyboard.press("Shift+Tab");
+				if (await dismissPopup.isVisible()) {
+					await page.keyboard.press("Shift+Tab");
+				}
+				await dismissPopup.waitFor({ state: "hidden" });
 			}
-			await dismissPopup.waitFor({ state: "hidden" });
 
 			assert.deepEqual(errors, []);
 			await context.close();

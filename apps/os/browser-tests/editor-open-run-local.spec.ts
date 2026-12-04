@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
+// Journey: someone opens a Sheet and a Doc from a workspace's Files list
+// with an editor already attached, without one attached, and with a slow file
+// read. The editor shows its loading state during the slow read, shares one
+// file read with its host, and opens quickly without an app server session.
 // Run against an isolated `bun run-local` stack, without model calls.
 const origin = `http://localhost:${process.env.TEDIX_LOCAL_OS_PORT || "3030"}`;
 const rpc = async (method: string, input: unknown) => {

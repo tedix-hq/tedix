@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { webkit, type Browser, type Page, type Locator } from "playwright";
 
+// Journey: on a phone (375x667, WebKit, dark), someone opens the Export menu
+// from the keyboard and exports a PDF from the normal and compact controls;
+// the menu, the busy button and a long failure message (spaced, or one
+// unbroken token) stay inside the screen with 44px targets and visible focus.
+// Menu entries, single-flight requests, retries and the proxied download are
+// owned by src/components/output-export-buttons.test.tsx.
+
 const evidence =
 	process.env.B9_EXPORT_PHONE_EVIDENCE ?? "/tmp/tedix-b9-export-phone-errors";
 await mkdir(evidence, { recursive: true });
@@ -95,58 +102,22 @@ try {
 	page.on("pageerror", (error) =>
 		consoleEntries.push(`pageerror: ${error.message}`),
 	);
-	await page.addInitScript(() => {
-		(window as unknown as { downloads: unknown[] }).downloads = [];
-		HTMLAnchorElement.prototype.click = function () {
-			(window as unknown as { downloads: unknown[] }).downloads.push({
-				href: this.href,
-				download: this.download,
-			});
-		};
-	});
-	let calls = 0;
-	let reply: { message?: string; release: Promise<void> };
+	let reply: { message: string; release: Promise<void> };
 	await context.route(
 		"**/api/rpc/osWorkspaces/outputs/export",
 		async (route) => {
-			assert.equal(
-				new URL(route.request().url()).pathname,
-				"/api/rpc/osWorkspaces/outputs/export",
-			);
-			assert.equal(route.request().method(), "POST");
-			assert.deepEqual(route.request().postDataJSON(), {
-				json: {
-					outputId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-					format: "pdf",
-				},
-			});
-			calls++;
 			const { message, release } = reply;
 			await release;
-			await route.fulfill(
-				message
-					? {
-							status: 500,
-							json: {
-								json: {
-									defined: false,
-									code: "INTERNAL_SERVER_ERROR",
-									message,
-								},
-							},
-						}
-					: {
-							json: {
-								json: {
-									key: "fixture/rev-2.pdf",
-									format: "pdf",
-									revision: 2,
-									sizeBytes: 0,
-									url: "https://api.example.test/os-exports/fixture/rev-2.pdf?fixture=1",
-								},
-							},
-						},
-			);
+			await route.fulfill({
+				status: 500,
+				json: {
+					json: {
+						defined: false,
+						code: "INTERNAL_SERVER_ERROR",
+						message,
+					},
+				},
+			});
 		},
 	);
 	await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) =>
@@ -155,9 +126,9 @@ try {
 	await page.goto(
 		`${origin}/browser-tests/b9-export-phone.html?theme=${theme}`,
 	);
-	for (const [variant, results] of [
-		["compact", [token, undefined]],
-		["normal", [spaced]],
+	for (const [variant, message] of [
+		["compact", token],
+		["normal", spaced],
 	] as const) {
 		const label = `${viewport.width}x${viewport.height}-${theme}-${variant}`;
 		const scope = page.locator(`[data-variant="${variant}"]`);
@@ -169,14 +140,6 @@ try {
 		await page.keyboard.press("ArrowDown");
 		const menu = page.getByRole("menu");
 		await menu.waitFor();
-		assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
-			"PDF",
-			"PNG",
-			"Document (.docx)",
-			"Markdown (.md)",
-			"HTML (.html)",
-			"PDF with title and revision",
-		]);
 		await menu.and(page.locator(":focus-within")).waitFor();
 		for (const item of await menu.getByRole("menuitem").all()) {
 			const box = (await item.boundingBox())!;
@@ -194,77 +157,39 @@ try {
 			),
 			"visible keyboard focus",
 		);
-		for (const message of results) {
-			const before = calls;
-			const held = Promise.withResolvers<void>();
-			reply = { message, release: held.promise };
-			await trigger.click();
-			await Promise.all([
-				page.waitForRequest("**/api/rpc/osWorkspaces/outputs/export"),
-				page.getByRole("menuitem", { name: "PDF", exact: true }).click(),
-			]);
-			const pending = scope.getByRole("button", {
-				name: "Exporting PDF",
-				exact: true,
-			});
-			try {
-				await pending.and(page.locator(":disabled")).waitFor();
-				assert.equal(await pending.getAttribute("aria-busy"), "true");
-				assert.equal(
-					await scope.getByRole("status").textContent(),
-					"Exporting PDF",
-				);
-				assert.equal(await scope.getByRole("alert").count(), 0);
-				await pending.evaluate((el: HTMLButtonElement) => {
-					el.click();
-					el.click();
-				});
-				await measure(scope);
-				await capture(page, `${label}-pending`);
-			} finally {
-				held.resolve();
-			}
-			await trigger.and(page.locator(":enabled")).waitFor();
-			assert.equal(calls, before + 1, "one mutation while pending");
-			if (message) {
-				const alert = scope.getByRole("alert");
-				await alert.waitFor();
-				assert.equal(await alert.textContent(), `Export failed: ${message}`);
-				await alert.scrollIntoViewIfNeeded();
-				await capture(
-					page,
-					`${label}-${message === spaced ? "spaced" : "token"}`,
-				);
-				await measure(scope);
-			} else assert.equal(await scope.getByRole("alert").count(), 0);
+		const held = Promise.withResolvers<void>();
+		reply = { message, release: held.promise };
+		await trigger.click();
+		await Promise.all([
+			page.waitForRequest("**/api/rpc/osWorkspaces/outputs/export"),
+			page.getByRole("menuitem", { name: "PDF", exact: true }).click(),
+		]);
+		const pending = scope.getByRole("button", {
+			name: "Exporting PDF",
+			exact: true,
+		});
+		try {
+			await pending.and(page.locator(":disabled")).waitFor();
+			await measure(scope);
+			await capture(page, `${label}-pending`);
+		} finally {
+			held.resolve();
 		}
+		await trigger.and(page.locator(":enabled")).waitFor();
+		const alert = scope.getByRole("alert");
+		await alert.waitFor();
+		assert.equal(await alert.textContent(), `Export failed: ${message}`);
+		await alert.scrollIntoViewIfNeeded();
+		await capture(page, `${label}-${message === spaced ? "spaced" : "token"}`);
+		await measure(scope);
 	}
-	assert.equal(calls, 3, "one request per explicit attempt");
-	assert.deepEqual(
-		await page.evaluate(
-			() => (window as unknown as { downloads: unknown[] }).downloads,
-		),
-		[
-			{
-				href: `${origin}/api/os-exports/fixture/rev-2.pdf?fixture=1`,
-				download: "rev-2.pdf",
-			},
-		],
-	);
-	receipts.push({
-		viewport,
-		theme,
-		engine: "webkit",
-		calls,
-		consoleEntries,
-	});
 	assert(
 		!consoleEntries.some((line) => line.startsWith("pageerror:")),
 		consoleEntries.join("\n"),
 	);
 	await context.close();
 	console.log(
-		"PASS: real export controls wrap diagnostics, retain focus and 44px phone targets, and allow only explicit retries with one inert proxy download (WebKit phone)",
+		"PASS: export controls keep 44px targets, visible focus and wrapped failure messages inside a WebKit phone screen",
 	);
 } finally {
 	await writeFile(

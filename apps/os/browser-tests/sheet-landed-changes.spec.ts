@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { startEditorTabs } from "./doc-editor-tabs";
 
-// Someone watches a sheet while an agent edits it. The changed cell lights up
-// and, for a watcher who is idle, comes into view. The agent's change can be
-// taken back with the button or the undo shortcut, which saves a new change.
+// Journey: someone watches a 300-row Sheet while an agent edits it; for an
+// idle watcher the changed cell far below lights up and scrolls into view, the
+// undo shortcut and the Undo button take the agent's change back as new saves,
+// the grid stays put for a watcher who just clicked, and a person's change
+// lights up with no undo offer before the lights go out.
 const cell = (value: string | number) => ({ input: String(value), value });
 const rows = Array.from({ length: 300 }, (_, row) => [
 	cell(`Item ${row + 1}`),

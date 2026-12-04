@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
 import { startEditorTabs } from "./doc-editor-tabs";
 
+// Journey: someone selects Sheet data, saves charts, and creates a read-only
+// pivot table with the correct grouped totals.
 const cell = (input: string | number) => ({
 	input: String(input),
 	value: input,

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { startEditorTabs } from "./doc-editor-tabs";
 
+// Journey: someone opens a Doc that only holds an uploaded image; the sandboxed
+// editor shows the decoded image with no editing controls, no error and no
+// retry, and opening it leaves the stored file unchanged.
 const content = {
 	kind: "document",
 	blocks: [],

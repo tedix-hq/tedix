@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { startDocTabs } from "./doc-editor-tabs";
 
-// Someone watches a Doc while an agent edits it. Each change lights up where
-// it happens and comes into view when the watcher is idle; the watcher can
-// take the agent's change back with the button or the undo shortcut, which
-// saves a new change. A person's change lights up too, with no undo offer,
-// and nothing scrolls under someone who is typing.
+// Journey: someone watches a long Doc while an agent edits far below; the
+// change lights up and scrolls into view for the idle watcher, the undo
+// shortcut takes it back as a newer saved revision that the other tab sees,
+// and a person's later change lights up with no undo offer and without
+// scrolling the watcher who is typing. The Undo button and the offer rules
+// are owned by src/gadgets/doc-client.test.ts.
 const tabs = await startDocTabs();
 try {
 	const viewer = await tabs.open();
@@ -109,21 +110,10 @@ try {
 		state: "detached",
 	});
 
-	// 3. The button does the same.
-	await viewer.page.waitForTimeout(1_500);
-	await tabs.writeAsAgent(splice(start + 59, 1, para("Line 60, again")));
-	await offer.click();
-	// The note is up for about a second: look for it first.
-	await viewer.frame.getByText("Agent change undone.").waitFor();
-	await viewer.editor
-		.getByText("Line 60, again")
-		.waitFor({ state: "detached" });
+	// 3. The lights go out by themselves before the next change.
+	await lit.first().waitFor({ state: "detached" });
 
-	// 4. The lights go out by themselves.
-	await viewer.page.waitForTimeout(3_000);
-	assert.equal(await lit.count(), 0, "the lights are out");
-
-	// 5. Nothing moves under someone who is typing; a person's change is lit
+	// 4. Nothing moves under someone who is typing; a person's change is lit
 	// with no offer to undo it.
 	savedBy = "user";
 	await viewer.editor.evaluate(() => window.scrollTo(0, 0));
@@ -137,7 +127,7 @@ try {
 	assert((await lit.count()) >= 1, "the person's change is lit");
 	assert.equal(await offer.count(), 0, "no undo is offered for a person");
 	console.log(
-		"Doc landed changes passed: lit in place, scrolled when idle, undone by shortcut and button as a newer revision",
+		"Doc landed changes passed: lit in place, scrolled when idle, undone by shortcut as a newer revision, still for a typist",
 	);
 } finally {
 	await tabs.stop();

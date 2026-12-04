@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: a person reviews suggested changes on a document; an approved but
+// unapplied suggestion shows its status beside the title on a desktop and
+// wrapped below it on a narrow phone (Safari), never overlapping or widening
+// the page. The two widths are the card header's two layouts (640px line).
 const fixture = "/browser-tests/canvas-proposals.html";
 const server = await startFixtureServer(fixture);
 try {

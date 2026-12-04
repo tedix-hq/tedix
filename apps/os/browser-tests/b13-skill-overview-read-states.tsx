@@ -19,9 +19,8 @@ import { setOsFormattingPreferences } from "../src/lib/format";
 import { skillRunsQueryOptions } from "../src/lib/os-query-options";
 import "../src/styles.css";
 
-const dark = new URLSearchParams(location.search).get("theme") === "dark";
-document.documentElement.dataset.mode = dark ? "dark" : "light";
-document.documentElement.style.colorScheme = dark ? "dark" : "light";
+document.documentElement.dataset.mode = "light";
+document.documentElement.style.colorScheme = "light";
 setOsFormattingPreferences({ locale: "en-US", timezone: "America/New_York" });
 const client = new QueryClient({
 	defaultOptions: { queries: { retry: false, staleTime: Infinity } },

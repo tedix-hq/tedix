@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// The workspace route's loading shell mirrors the workbench geometry: below
-// 960px the chat pane fills the viewport on its own (the loaded canvas shows
-// one pane per `data-mobile-pane`), at 960px and up the 420px chat pane stands
-// beside the stage. A 390px phone must never scroll sideways.
+// Journey: a person opens a workspace and sees its loading shell, which already
+// has the workbench's shape: on a desktop the 420px chat pane stands beside the
+// stage; on a phone (Safari) the chat pane fills the screen alone and nothing
+// scrolls sideways. The two widths are the workbench's two layouts (960px line).
 const fixturePath = "/browser-tests/canvas-pending.html";
 const server = await startFixtureServer(fixturePath);
 

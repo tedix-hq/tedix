@@ -3,13 +3,11 @@ import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-/**
- * A wide, many-tab sheet open read-only in the workspace canvas, because the
- * fixture attaches no editor app. The sheet stays inside its pane: the grid
- * scrolls sideways in its own container, the filter bar and tab strip are as
- * wide as the grid's frame, the tab strip scrolls inside the pane with the row
- * count still visible, and the page itself never scrolls sideways.
- */
+// Journey: a reader opens a wide, 13-tab Sheet read-only in a workspace at
+// 375px and 1280px; the grid and the tab strip scroll inside the sheet's own
+// frame, the filter bar and tab strip match the grid's width, the row count
+// stays visible, and the page never scrolls sideways. Both widths are kept
+// because the phone and desktop layouts differ.
 const WORKSPACE = "00000030-0000-4000-8000-000000000001";
 const SHEET = "00000040-0000-4000-8000-000000000014";
 const path = `/workspace/${WORKSPACE}?workpiece=output%3A${SHEET}&pane=workpiece`;

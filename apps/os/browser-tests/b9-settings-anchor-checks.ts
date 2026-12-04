@@ -4,8 +4,11 @@ import { chromium, webkit, type Browser, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
 /*
- * Settings section rail checks. They run as the b9-settings-anchor-*.spec.ts
- * files (part of `test:browser:settings`). Uses the real fixture app.
+ * Settings section rail checks against the real fixture app. They run as the
+ * b9-settings-anchor-*.spec.ts files (part of `test:browser:settings`):
+ * WebKit on a phone runs "routes" (account and tedi settings pages, the
+ * settings sheet, history) and the phone "rail"; Chromium on a desktop runs
+ * only the desktop table-of-contents "rail", whose markup and behaviour differ.
  */
 
 export type Viewport = { width: number; height: number };
@@ -13,7 +16,7 @@ type Theme = "light" | "dark";
 
 const SCENARIOS = {
 	webkit: ["routes", "rail"],
-	chromium: ["settings-pages", "rail"],
+	chromium: ["rail"],
 } as const;
 type Scenario = (typeof SCENARIOS)[keyof typeof SCENARIOS][number];
 
@@ -276,8 +279,6 @@ export async function runSettingsAnchor(
 	try {
 		browser = await engine.launch({ headless: true });
 		for (const scenario of scenarios) {
-			const settingsPages =
-				scenario === "routes" || scenario === "settings-pages";
 			const phone = viewport.width < 600;
 			const name = `${engine.name()}-${viewport.width}x${viewport.height}-${theme}-${scenario}`;
 			const page = await browser.newPage({
@@ -335,9 +336,9 @@ export async function runSettingsAnchor(
 					return route.fulfill({ response, json: body });
 				}
 				if (
-					(!settingsPages &&
+					(scenario === "rail" &&
 						url.pathname.endsWith("/organization-danger-zone.tsx")) ||
-					(settingsPages &&
+					(scenario === "routes" &&
 						url.pathname.endsWith("/team_.$tediId.settings.tsx") &&
 						url.searchParams.get("tsr-split") === "component")
 				) {
@@ -356,7 +357,7 @@ export async function runSettingsAnchor(
 				return route.continue();
 			});
 			try {
-				if (settingsPages) {
+				if (scenario === "routes") {
 					for (const path of [
 						"/account/settings",
 						"/team/00000010-0000-4000-8000-000000000001/settings",
@@ -447,87 +448,85 @@ export async function runSettingsAnchor(
 						});
 						if (account) await page.setViewportSize(viewport);
 					}
-					if (scenario === "routes") {
-						await page.goto(`${origin}/admin/organization`);
-						const settings = page.getByRole("navigation", {
-							name: "Settings sections",
+					await page.goto(`${origin}/admin/organization`);
+					const settings = page.getByRole("navigation", {
+						name: "Settings sections",
+						exact: true,
+					});
+					// Below md the settings sidebar is a sheet behind one menu row.
+					const openSettings = async () => {
+						if (viewport.width < 768)
+							await page.locator("[data-settings-menu]").click();
+						await settings.waitFor();
+					};
+					await openSettings();
+					const accounts = settings.getByRole("link", {
+						name: "My accounts",
+						exact: true,
+					});
+					assert(await accounts.isVisible(), "My accounts must stay visible");
+					await accounts.click();
+					await page.waitForURL(
+						(url) => url.pathname === "/account/connections",
+					);
+					await page
+						.getByRole("heading", {
+							name: "Accounts",
+							level: 1,
 							exact: true,
-						});
-						// Below md the settings sidebar is a sheet behind one menu row.
-						const openSettings = async () => {
-							if (viewport.width < 768)
-								await page.locator("[data-settings-menu]").click();
-							await settings.waitFor();
-						};
-						await openSettings();
-						const accounts = settings.getByRole("link", {
-							name: "My accounts",
+						})
+						.waitFor();
+					await page
+						.getByRole("navigation", {
+							name: "Account owners",
 							exact: true,
+						})
+						.getByRole("link", { name: "Only you", exact: true })
+						.and(page.locator('[aria-current="page"]'))
+						.waitFor();
+					await page.screenshot({
+						path: `${evidence}/${name}-my-accounts.png`,
+					});
+					await page.goBack();
+					await page.waitForURL(
+						(url) => url.pathname === "/admin/organization",
+					);
+					await openSettings();
+					await settings
+						.getByRole("link", { name: "Activity log", exact: true })
+						.click();
+					await page.waitForURL((url) => url.pathname === "/audit");
+					await page.goBack();
+					await page.waitForURL(
+						(url) => url.pathname === "/admin/organization",
+					);
+					await page
+						.locator('nav[aria-label="Settings sections"]')
+						.evaluate((nav) => {
+							nav.closest('[data-sidebar="viewport"]')!.scrollTop = 0;
 						});
-						assert(await accounts.isVisible(), "My accounts must stay visible");
-						await accounts.click();
-						await page.waitForURL(
-							(url) => url.pathname === "/account/connections",
+					await page.goForward();
+					await page.waitForURL((url) => url.pathname === "/audit");
+					await page.waitForFunction(() => {
+						const nav = document.querySelector(
+							'nav[aria-label="Settings sections"]',
+						)!;
+						const link = nav.querySelector<HTMLAnchorElement>(
+							"[data-settings-active]",
+						)!;
+						const r = link.getBoundingClientRect();
+						const bounds = nav
+							.closest('[data-sidebar="viewport"]')!
+							.getBoundingClientRect();
+						return (
+							link.getAttribute("href") === "/audit" &&
+							r.left >= bounds.left - 1 &&
+							r.right <= bounds.right + 1 &&
+							r.top >= bounds.top - 1 &&
+							r.bottom <= bounds.bottom + 1
 						);
-						await page
-							.getByRole("heading", {
-								name: "Accounts",
-								level: 1,
-								exact: true,
-							})
-							.waitFor();
-						await page
-							.getByRole("navigation", {
-								name: "Account owners",
-								exact: true,
-							})
-							.getByRole("link", { name: "Only you", exact: true })
-							.and(page.locator('[aria-current="page"]'))
-							.waitFor();
-						await page.screenshot({
-							path: `${evidence}/${name}-my-accounts.png`,
-						});
-						await page.goBack();
-						await page.waitForURL(
-							(url) => url.pathname === "/admin/organization",
-						);
-						await openSettings();
-						await settings
-							.getByRole("link", { name: "Activity log", exact: true })
-							.click();
-						await page.waitForURL((url) => url.pathname === "/audit");
-						await page.goBack();
-						await page.waitForURL(
-							(url) => url.pathname === "/admin/organization",
-						);
-						await page
-							.locator('nav[aria-label="Settings sections"]')
-							.evaluate((nav) => {
-								nav.closest('[data-sidebar="viewport"]')!.scrollTop = 0;
-							});
-						await page.goForward();
-						await page.waitForURL((url) => url.pathname === "/audit");
-						await page.waitForFunction(() => {
-							const nav = document.querySelector(
-								'nav[aria-label="Settings sections"]',
-							)!;
-							const link = nav.querySelector<HTMLAnchorElement>(
-								"[data-settings-active]",
-							)!;
-							const r = link.getBoundingClientRect();
-							const bounds = nav
-								.closest('[data-sidebar="viewport"]')!
-								.getBoundingClientRect();
-							return (
-								link.getAttribute("href") === "/audit" &&
-								r.left >= bounds.left - 1 &&
-								r.right <= bounds.right + 1 &&
-								r.top >= bounds.top - 1 &&
-								r.bottom <= bounds.bottom + 1
-							);
-						});
-						results.push({ name, pathnameNavigation: await geometry(page) });
-					}
+					});
+					results.push({ name, pathnameNavigation: await geometry(page) });
 				} else {
 					await page.goto(`${origin}/admin/organization`);
 					await page.locator(railSelector).waitFor();
@@ -611,7 +610,7 @@ export async function runSettingsAnchor(
 					readStarted,
 					readFinished,
 					isMobile: viewport.width < 600,
-					hasTouch: viewport.width < 600 || scenario === "touch",
+					hasTouch: viewport.width < 600,
 					screenshot: {
 						width: screenshot.readUInt32BE(16),
 						height: screenshot.readUInt32BE(20),

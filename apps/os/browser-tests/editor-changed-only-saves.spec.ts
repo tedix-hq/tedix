@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { startDocTabs } from "./doc-editor-tabs";
 
-// A Doc open in a workspace, in a real browser and the real sandbox: typing
-// saves a moment later by sending only the changed block, the saved file then
-// holds the text, and nothing sends or re-reads the whole document.
+// Journey: someone types in a Doc open in two tabs; within 1.2 s the typing
+// tab saves only the changed block, the stored file holds the text, the other
+// tab fetches just the change and shows it, and nobody sends or re-reads the
+// whole document.
 const tabs = await startDocTabs();
 try {
 	const before = await tabs.saved();
