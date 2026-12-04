@@ -234,7 +234,7 @@ export function finishMigrationGeneration(
 	return sync("draft").migrations.map(({ name }) => name);
 }
 
-export function generateMigration(argv: string[]): void {
+export function generateSqliteMigration(argv: string[]): string[] | null {
 	const check = argv.includes("--check");
 	const drizzleArgs = argv.filter((arg) => arg !== "--check");
 	if (
@@ -270,7 +270,7 @@ export function generateMigration(argv: string[]): void {
 			`Generated unrecorded draft ${response.migration_path}; review SQL and snapshot, then run bun scripts/migration-integrity.ts --write`,
 		);
 	}
-	if (!check) generatePostgresCounterpart(drizzleArgs);
+	return check ? null : drizzleArgs;
 }
 
 const dbRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -358,7 +358,10 @@ if (
 		const argv = process.argv.slice(2);
 		if (argv.includes("--check-order")) checkMigrationPushOrder(argv);
 		else if (argv[0] === "--restamp") restampMigration(argv[1] ?? "");
-		else generateMigration(argv);
+		else {
+			const generatedArgs = generateSqliteMigration(argv);
+			if (generatedArgs !== null) generatePostgresCounterpart(generatedArgs);
+		}
 	} catch (error) {
 		exitForDrizzleKitError(error);
 	}

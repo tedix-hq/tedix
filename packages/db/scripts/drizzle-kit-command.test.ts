@@ -276,6 +276,19 @@ describe("installed generator CLI review before recording", () => {
 				path.join(root, "drizzle.config.ts"),
 				`import {defineConfig} from "drizzle-kit"; export default defineConfig({dialect:"sqlite",schema:"./schema.ts",out:"./drizzle"});`,
 			);
+			// This fixture exercises SQLite draft review with the real Drizzle CLI.
+			// The full command also generates Postgres artifacts from the product schema.
+			writeFileSync(
+				path.join(root, "review-sqlite.ts"),
+				`import { generateSqliteMigration } from "./scripts/generate-migration";
+import { exitForDrizzleKitError } from "./scripts/drizzle-kit-command";
+try {
+	generateSqliteMigration(process.argv.slice(2));
+} catch (error) {
+	exitForDrizzleKitError(error);
+}
+`,
+			);
 			writeFileSync(
 				path.join(root, "schema.ts"),
 				`import {sqliteTable,text} from "drizzle-orm/sqlite-core"; export const sample=sqliteTable("sample",{id:text().primaryKey()});`,
@@ -334,10 +347,7 @@ describe("installed generator CLI review before recording", () => {
 				path.join(root, "schema.ts"),
 				`import {sqliteTable,text,integer} from "drizzle-orm/sqlite-core"; export const sample=sqliteTable("sample",{id:text().primaryKey(),count:integer()});`,
 			);
-			out.generated = run("scripts/generate-migration.ts", [
-				"--name",
-				"review",
-			]);
+			out.generated = run("review-sqlite.ts", ["--name", "review"]);
 			const generatedReview = readdirSync(path.join(root, "drizzle")).find(
 				(name) => name !== "meta" && name !== baseline,
 			);
@@ -351,18 +361,18 @@ describe("installed generator CLI review before recording", () => {
 				path.join(root, "migration-integrity.json"),
 				"utf8",
 			);
-			out.unchanged = run("scripts/generate-migration.ts");
+			out.unchanged = run("review-sqlite.ts");
 			out.manifestAfterUnchanged = readFileSync(
 				path.join(root, "migration-integrity.json"),
 				"utf8",
 			);
-			out.check = run("scripts/generate-migration.ts", ["--check"]);
+			out.check = run("review-sqlite.ts", ["--check"]);
 			out.record = run("scripts/migration-integrity.ts", ["--write"]);
 			out.migrationsAfterRecord = JSON.parse(
 				readFileSync(path.join(root, "migration-integrity.json"), "utf8"),
 			).migrations;
-			out.final = run("scripts/generate-migration.ts", ["--check"]);
-			out.custom = run("scripts/generate-migration.ts", [
+			out.final = run("review-sqlite.ts", ["--check"]);
+			out.custom = run("review-sqlite.ts", [
 				"--custom",
 				"--name",
 				"custom_review",
@@ -374,18 +384,10 @@ describe("installed generator CLI review before recording", () => {
 			// Missing/corrupt history refuses before the installed generator can write.
 			writeFileSync(path.join(root, "migration-integrity.json"), "invalid");
 			out.drizzleBeforeDenied = readdirSync(path.join(root, "drizzle"));
-			out.denied = run("scripts/generate-migration.ts", [
-				"--custom",
-				"--name",
-				"denied",
-			]);
+			out.denied = run("review-sqlite.ts", ["--custom", "--name", "denied"]);
 			out.drizzleAfterDenied = readdirSync(path.join(root, "drizzle"));
 			rmSync(path.join(root, "migration-integrity.json"));
-			out.missing = run("scripts/generate-migration.ts", [
-				"--custom",
-				"--name",
-				"missing",
-			]);
+			out.missing = run("review-sqlite.ts", ["--custom", "--name", "missing"]);
 			out.drizzleAfterMissing = readdirSync(path.join(root, "drizzle"));
 		} catch (error) {
 			out.error = error;

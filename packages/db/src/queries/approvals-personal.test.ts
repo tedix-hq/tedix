@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { tediApprovalRequests } from "../schema/approvals";
 import { createD1Facade } from "../test/d1-facade";
@@ -46,6 +46,8 @@ it("keeps another person's runtime approvals out of the personal Deck, even for 
 		);
 	const db = createDbClient(createD1Facade(sqlite));
 	try {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2026-10-18T12:00:00Z"));
 		expect(await getApprovalAnchor(db, "org", "reviewer")).toEqual({
 			id: "shared-tedi",
 		});
@@ -104,6 +106,7 @@ it("keeps another person's runtime approvals out of the personal Deck, even for 
 		).toEqual([]);
 		expect(await inWorkspace({ workspaceId: "luz-space" })).toEqual([]);
 	} finally {
+		vi.useRealTimers();
 		sqlite.close();
 	}
 });
