@@ -672,6 +672,14 @@ export async function listWorkItemsPage(
 		options.dispatchReadyOnly
 			? sql`${workRunBlockWait(db, dispatchNow)} IS NULL`
 			: undefined,
+		// An unexpired Attempt owns the Work; admission answers already_running.
+		options.dispatchReadyOnly
+			? sql`NOT EXISTS (SELECT 1 FROM work_attempts live_attempt
+				WHERE live_attempt.org_id = ${storeWorkItems.orgId}
+				AND live_attempt.work_item_id = ${storeWorkItems.id}
+				AND live_attempt.runtime_state IN ('queued','running','waiting','retrying')
+				AND live_attempt.expires_at > ${dispatchNow})`
+			: undefined,
 		options.dispatchReadyOnly
 			? sql`NOT ${workHasUnresolvedHumanInteraction(db, dispatchNow)}`
 			: undefined,

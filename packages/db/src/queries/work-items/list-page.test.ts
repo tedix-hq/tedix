@@ -197,6 +197,30 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		expect((await list()).total).toBe(0);
 	});
 
+	it("leaves out Work held by an unexpired Attempt until its lease ends", async () => {
+		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+		insert({ id: "work", disposition: "accepted" });
+		sqlite.exec(`
+			UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready' WHERE id='work';
+			INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('tedi','org-1','Runner','runner','active');
+			INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+			VALUES ('admission','org-1','work',1,'test','tedi','tedi','admitted','2026-12-04T00:00:00.000Z','2026-12-05T00:00:00.000Z','2026-12-04T00:00:00.000Z');
+			INSERT INTO work_attempts (id,org_id,work_item_id,admission_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
+			VALUES ('attempt','org-1','work','admission','tedi','tedi','running',1,'2026-12-04T00:00:00.000Z','2026-12-04T00:00:00.000Z','2026-12-04T01:00:00.000Z');
+		`);
+		const list = (now: string) =>
+			listWorkItemsPage(db, {
+				orgId: ORG,
+				executor: "codex",
+				dispatchReadyOnly: true,
+				now,
+			});
+		expect((await list("2026-12-04T00:30:00.000Z")).data).toEqual([]);
+		expect(
+			(await list("2026-12-04T01:30:00.000Z")).data.map((i) => i.id),
+		).toEqual(["work"]);
+	});
+
 	it("counts and matches rows past the old 1,000-row prefetch window", async () => {
 		for (let index = 0; index < SCALE; index += 1) {
 			insert({
