@@ -278,10 +278,44 @@ describe("xlsx export", () => {
 		const chartBytes = unzipSync(file)["xl/charts/chart1.xml"]!;
 		const chartXml = new TextDecoder().decode(chartBytes);
 		expect(chartXml).toContain("<c:lineChart>");
+		expect(chartXml).toContain('<c:marker val="0"/>');
+		expect(chartXml).not.toContain("<c:marker><");
 		expect(chartXml).toContain("&apos;Pipeline&apos;!$A$2:$A$3");
 		expect(chartXml).toContain("&apos;Pipeline&apos;!$B$2:$B$3");
 		expect(chartXml).toContain("<c:v>1200</c:v>");
 		expect(chartXml).toContain("<c:v>800</c:v>");
+		const chartXmlByType = (["line", "area", "pie", "stackedBar"] as const).map(
+			(_, index) =>
+				new TextDecoder().decode(
+					unzipSync(file)[`xl/charts/chart${index + 1}.xml`]!,
+				),
+		);
+		for (const [index, xml] of chartXmlByType.entries()) {
+			expect(() => parser.parse(xml)).not.toThrow();
+			expect(xml).toContain(
+				`<c:${["lineChart", "areaChart", "pieChart", "barChart"][index]}>`,
+			);
+			const valueAxis = xml.match(/<c:valAx>[\s\S]*?<\/c:valAx>/)?.[0];
+			if (valueAxis) {
+				expect(valueAxis.indexOf("<c:majorGridlines/>")).toBeLessThan(
+					valueAxis.indexOf("<c:title>"),
+				);
+				expect(valueAxis.indexOf("<c:title>")).toBeLessThan(
+					valueAxis.indexOf("<c:numFmt "),
+				);
+			}
+		}
+		const pieSeries = chartXmlByType[2]!.match(/<c:ser>[\s\S]*?<\/c:ser>/)![0];
+		expect(pieSeries.indexOf("<c:dPt>")).toBeLessThan(
+			pieSeries.indexOf("<c:cat>"),
+		);
+		expect(pieSeries.indexOf("<c:cat>")).toBeLessThan(
+			pieSeries.indexOf("<c:val>"),
+		);
+		const stackedBar = chartXmlByType[3]!;
+		expect(stackedBar.indexOf("<c:gapWidth ")).toBeLessThan(
+			stackedBar.indexOf("<c:overlap "),
+		);
 		const imported = await readOfficeFile(file, "xlsx");
 		if (imported.kind !== "sheet") throw new Error("Expected an XLSX workbook");
 		expect(imported.sheets[0]!.charts?.map((chart) => chart.type)).toEqual([

@@ -124,22 +124,28 @@ export function chartSvg(
 		const radius = Math.min(plotWidth, plotHeight) * 0.42;
 		const cx = left + plotWidth / 2;
 		const cy = top + plotHeight / 2;
-		let angle = -Math.PI / 2;
-		marks = slices
-			.map((value, index) => {
-				const portion = total > 0 ? Math.max(0, value) / total : 0;
-				const next = angle + portion * Math.PI * 2;
-				const x1 = cx + radius * Math.cos(angle);
-				const y1 = cy + radius * Math.sin(angle);
-				const x2 = cx + radius * Math.cos(next);
-				const y2 = cy + radius * Math.sin(next);
-				const large = portion > 0.5 ? 1 : 0;
-				angle = next;
-				return portion
-					? `<path d="M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2} Z" fill="${colors[index % colors.length]}"/>`
-					: "";
-			})
-			.join("");
+		const positiveSlices = slices.filter((value) => value > 0).length;
+		if (total > 0 && positiveSlices === 1) {
+			const index = slices.findIndex((value) => value > 0);
+			marks = `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${colors[index % colors.length]}"/>`;
+		} else {
+			let angle = -Math.PI / 2;
+			marks = slices
+				.map((value, index) => {
+					const portion = total > 0 ? Math.max(0, value) / total : 0;
+					const next = angle + portion * Math.PI * 2;
+					const x1 = cx + radius * Math.cos(angle);
+					const y1 = cy + radius * Math.sin(angle);
+					const x2 = cx + radius * Math.cos(next);
+					const y2 = cy + radius * Math.sin(next);
+					const large = portion > 0.5 ? 1 : 0;
+					angle = next;
+					return portion
+						? `<path d="M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2} Z" fill="${colors[index % colors.length]}"/>`
+						: "";
+				})
+				.join("");
+		}
 	} else if (chart.type === "stackedBar") {
 		const rowHeight = plotHeight / Math.max(1, data.categories.length);
 		marks = data.categories

@@ -115,6 +115,38 @@ describe("workbook visual data", () => {
 		expect(svg).toContain('text-anchor="end"');
 	});
 
+	it("renders a single positive pie slice as a filled circle", () => {
+		const source = sheet(
+			"sales",
+			"Sales",
+			["Category", "Value"],
+			[
+				["A", 10],
+				["B", 0],
+			],
+		);
+		const chart = {
+			id: "sales-pie",
+			type: "pie" as const,
+			range: "A1:B2",
+			title: "Sales",
+			xAxisTitle: "",
+			yAxisTitle: "",
+			legend: true,
+			firstRowHeaders: false,
+			firstColLabels: true,
+			smooth: false,
+			x: 0,
+			y: 0,
+			width: 520,
+			height: 320,
+		};
+		const svg = chartSvg(chart, chartData(source, chart));
+		expect(svg).toContain("<circle ");
+		expect(svg).toContain('fill="#2563eb"');
+		expect(svg).not.toContain("<path ");
+	});
+
 	it("declines chart ranges that exceed the bounded render area", () => {
 		const source = sheet(
 			"wide",

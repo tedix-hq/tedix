@@ -544,18 +544,19 @@ function chartSeriesXml(
 		sheet.name,
 		`$${columnName(column)}$${firstDataRow + 2}:$${columnName(column)}$${lastDataRow + 2}`,
 	);
-	let xml =
+	const dataPoints =
+		chart.type === "pie"
+			? values
+					.map(
+						(_value, index) =>
+							`<c:dPt><c:idx val="${index}"/><c:spPr><a:solidFill><a:srgbClr val="${CHART_COLORS[index % CHART_COLORS.length]}"/></a:solidFill></c:spPr></c:dPt>`,
+					)
+					.join("")
+			: "";
+	return (
 		`<c:ser><c:idx val="${order}"/><c:order val="${order}"/>${titleCell}` +
-		`${categoryXml}<c:val><c:numRef><c:f>${xmlEscape(formula)}</c:f>${cacheXml("num", values)}</c:numRef></c:val>`;
-	if (chart.type === "pie") {
-		xml += values
-			.map(
-				(_value, index) =>
-					`<c:dPt><c:idx val="${index}"/><c:spPr><a:solidFill><a:srgbClr val="${CHART_COLORS[index % CHART_COLORS.length]}"/></a:solidFill></c:spPr></c:dPt>`,
-			)
-			.join("");
-	}
-	return `${xml}</c:ser>`;
+		`${dataPoints}${categoryXml}<c:val><c:numRef><c:f>${xmlEscape(formula)}</c:f>${cacheXml("num", values)}</c:numRef></c:val></c:ser>`
+	);
 }
 
 function chartAxes(chart: OsWorkbookChart): string {
@@ -564,7 +565,7 @@ function chartAxes(chart: OsWorkbookChart): string {
 	const valueAxis = categoryAxis + 1;
 	return (
 		`<c:catAx><c:axId val="${categoryAxis}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>${axisTitle(chart.xAxisTitle)}<c:tickLblPos val="nextTo"/><c:crossAx val="${valueAxis}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx>` +
-		`<c:valAx><c:axId val="${valueAxis}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/>${axisTitle(chart.yAxisTitle)}<c:majorGridlines/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="${categoryAxis}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>`
+		`<c:valAx><c:axId val="${valueAxis}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/>${axisTitle(chart.yAxisTitle)}<c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="${categoryAxis}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>`
 	);
 }
 
@@ -590,10 +591,10 @@ function chartXml(sheet: NormalizedSheet, chart: OsWorkbookChart): string {
 		chart.type === "pie"
 			? `<c:pieChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/></c:pieChart>`
 			: chart.type === "stackedBar"
-				? `<c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/><c:varyColors val="0"/>${series}<c:overlap val="100"/><c:gapWidth val="150"/><c:axId val="${5_000_000 + chart.id.length * 2}"/><c:axId val="${5_000_001 + chart.id.length * 2}"/></c:barChart>`
+				? `<c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/><c:varyColors val="0"/>${series}<c:gapWidth val="150"/><c:overlap val="100"/><c:axId val="${5_000_000 + chart.id.length * 2}"/><c:axId val="${5_000_001 + chart.id.length * 2}"/></c:barChart>`
 				: chart.type === "area"
 					? `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:axId val="${5_000_000 + chart.id.length * 2}"/><c:axId val="${5_000_001 + chart.id.length * 2}"/></c:areaChart>`
-					: `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker><c:symbol val="none"/></c:marker><c:smooth val="${chart.smooth ? 1 : 0}"/><c:axId val="${5_000_000 + chart.id.length * 2}"/><c:axId val="${5_000_001 + chart.id.length * 2}"/></c:lineChart>`;
+					: `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="0"/><c:smooth val="${chart.smooth ? 1 : 0}"/><c:axId val="${5_000_000 + chart.id.length * 2}"/><c:axId val="${5_000_001 + chart.id.length * 2}"/></c:lineChart>`;
 	const legend = chart.legend
 		? '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>'
 		: "";

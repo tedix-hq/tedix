@@ -11,6 +11,7 @@ const rows = [
 	[cell("North"), cell("Retail"), cell(5)],
 	[cell("South"), cell("Web"), cell(-3)],
 	[cell("South"), cell("Retail"), cell(8)],
+	[cell("South"), cell("Retail"), cell(0)],
 ];
 const tabs = await startEditorTabs({
 	kind: "sheet",
@@ -69,6 +70,24 @@ try {
 		return workbook?.sheets[0]?.charts?.[0]?.type === "stackedBar";
 	});
 
+	await range.fill("A4:C5");
+	await range.press("Enter");
+	await frame.getByRole("button", { name: "More actions" }).click();
+	await frame
+		.getByRole("menuitem", { name: "Add a chart for the selection" })
+		.click();
+	const pieChart = frame.locator(".sheet-chart").last();
+	await pieChart.getByLabel("Chart type").selectOption("pie");
+	await pieChart.locator("svg circle").waitFor();
+	assert.equal(await pieChart.locator("svg path").count(), 0);
+	await tabs.waitForSave(tab.page, (content) => {
+		const workbook = (content as Extract<OsOutputContent, { kind: "sheet" }>)
+			.workbook;
+		return workbook?.sheets[0]?.charts?.[1]?.type === "pie";
+	});
+
+	await range.fill("A1:C4");
+	await range.press("Enter");
 	await frame.getByRole("button", { name: "More actions" }).click();
 	await frame
 		.getByRole("menuitem", {
