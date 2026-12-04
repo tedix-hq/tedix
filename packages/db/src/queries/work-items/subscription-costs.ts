@@ -1,4 +1,8 @@
 import { RunnerPlanUsageSchema } from "@tedix/api-contract/schemas/runner-plan-usage";
+import {
+	resolveAttemptPricing,
+	type RoutingPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { RunnerSubscriptionUsageSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 
 const WEEK_MINUTES = 7 * 24 * 60;
@@ -7,6 +11,7 @@ const MONTH_MINUTES = 30 * 24 * 60;
 type SubscriptionRun = {
 	attemptId: string;
 	harness: string;
+	model: string | null;
 	provider: string | null;
 	finishedAt: string | null;
 	turnFinishedAt: unknown;
@@ -20,6 +25,7 @@ type WeightedRun = { id: string; finishedAt: number; tokens: number };
 type QuotaWindow = {
 	windowMinutes: number;
 	prices: Set<number>;
+	configuredPrices: Set<number>;
 	samples: Map<number, number>;
 	runs: WeightedRun[];
 };
@@ -49,7 +55,11 @@ function quotaProvider(run: SubscriptionRun) {
 }
 
 /** Allocate each observed increase once and use a single token rate per quota window and UTC day. */
-export function allocateSubscriptionCosts(runs: SubscriptionRun[], to: string) {
+export function allocateSubscriptionCosts(
+	runs: SubscriptionRun[],
+	to: string,
+	attemptPricing: RoutingPolicy["attemptPricing"],
+) {
 	const until = Date.parse(to);
 	const windows = new Map<string, QuotaWindow>();
 	for (const run of runs) {
@@ -67,8 +77,8 @@ export function allocateSubscriptionCosts(runs: SubscriptionRun[], to: string) {
 					/^(?:primary|secondary|7d)$/i.test(name),
 		);
 		const launchWindow = weekly?.length === 1 ? weekly[0] : undefined;
-		const resetAt = reading?.resetAt ?? launchWindow?.resetAt;
-		if (!resetAt) continue;
+		const observedResetAt = reading?.resetAt ?? launchWindow?.resetAt;
+		if (!observedResetAt) continue;
 		const windowMinutes = reading?.windowMinutes ?? WEEK_MINUTES;
 		// The provider's cycle reset joins the native and hosted observations, whose
 		// window labels can differ. Keep explicitly named model windows separate.
@@ -77,12 +87,18 @@ export function allocateSubscriptionCosts(runs: SubscriptionRun[], to: string) {
 			(!reading || /^(?:weekly|primary|secondary|7d)$/i.test(reading.window))
 				? "weekly"
 				: reading?.window.toLowerCase();
+		// Claude's weekly reset is reported with sub-second drift around its scheduled minute.
+		const resetAt =
+			provider === "anthropic" && name === "weekly"
+				? Math.round(observedResetAt / 60_000) * 60_000
+				: observedResetAt;
 		const key = JSON.stringify([provider, name, windowMinutes, resetAt]);
 		let window = windows.get(key);
 		if (!window) {
 			window = {
 				windowMinutes,
 				prices: new Set(),
+				configuredPrices: new Set(),
 				samples: new Map(),
 				runs: [],
 			};
@@ -98,6 +114,18 @@ export function allocateSubscriptionCosts(runs: SubscriptionRun[], to: string) {
 			record(reading.afterAt, reading.after);
 		} else if (launch && launchWindow?.usedPercent !== undefined) {
 			record(launch.observedAt, launchWindow.usedPercent);
+			const configured = resolveAttemptPricing(
+				{ attemptPricing },
+				run.harness,
+				run.provider,
+				run.model,
+			);
+			if (
+				configured?.basis === "subscription_share" &&
+				configured.windowMinutes === windowMinutes &&
+				(!configured.window || configured.window === launchWindow.name)
+			)
+				window.configuredPrices.add(configured.monthlyPriceUsd);
 		}
 		const tokens = (run.input ?? 0) + (run.output ?? 0);
 		const turnFinishedAt =
@@ -113,8 +141,9 @@ export function allocateSubscriptionCosts(runs: SubscriptionRun[], to: string) {
 
 	const costs = new Map<string, { usd: number; chargedAt: number }>();
 	for (const window of windows.values()) {
-		const [monthlyPrice] = window.prices;
-		if (monthlyPrice === undefined || window.prices.size !== 1) continue;
+		const prices = window.prices.size ? window.prices : window.configuredPrices;
+		const [monthlyPrice] = prices;
+		if (monthlyPrice === undefined || prices.size !== 1) continue;
 		const samples = [...window.samples.entries()].sort(([a], [b]) => a - b);
 		const baseline = samples[0];
 		if (!baseline) continue;

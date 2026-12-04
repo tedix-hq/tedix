@@ -18,6 +18,7 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { MAX_SUBSCRIPTION_WINDOW_MINUTES } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
 	and,
@@ -283,7 +284,13 @@ function observedCostMicros(
 /** Settled runner usage grouped by UTC charge time for subscription costs and start time for other usage. */
 export async function readRunnerUsage(
 	db: DbQueryClient,
-	input: { orgId: string; from: string; to: string; hourly: boolean },
+	input: {
+		orgId: string;
+		from: string;
+		to: string;
+		hourly: boolean;
+		attemptPricing?: RoutingPolicy["attemptPricing"];
+	},
 ) {
 	const attempts = coreTable(db, d1WorkAttempts);
 	const metric = (key: string) =>
@@ -420,7 +427,11 @@ export async function readRunnerUsage(
 				),
 			),
 	]);
-	const costs = allocateSubscriptionCosts(subscriptionRuns, input.to);
+	const costs = allocateSubscriptionCosts(
+		subscriptionRuns,
+		input.to,
+		input.attemptPricing,
+	);
 	const key = (
 		row: Pick<
 			(typeof groups)[number],

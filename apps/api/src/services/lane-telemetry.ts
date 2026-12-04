@@ -32,13 +32,10 @@ function rateAuthorityDb(context: BaseContext) {
 	return resolveFleetAuthorityDb(context.env);
 }
 
-export async function resolveOrganizationAttemptPricing(
+export async function readOrganizationAttemptPricing(
 	context: BaseContext,
 	organizationId: string | null | undefined,
-	executors: readonly (string | null | undefined)[],
-	provider: string | null | undefined,
-	model?: string | null,
-): Promise<AttemptPricing | undefined> {
+) {
 	if (!organizationId || !context.db || isD1CoreStore(context.env))
 		return undefined;
 	try {
@@ -47,15 +44,34 @@ export async function resolveOrganizationAttemptPricing(
 			organizationId,
 			1,
 		);
-		const routing = (current?.policy ?? platformRunnerPolicy).routing;
-		for (const executor of executors) {
-			const match = resolveAttemptPricing(routing, executor, provider, model);
-			if (match) return match;
-		}
+		return (current?.policy ?? platformRunnerPolicy).routing.attemptPricing;
 	} catch {
 		// Unreachable policy store must not block telemetry or settlement.
 	}
 	return undefined;
+}
+
+export async function resolveOrganizationAttemptPricing(
+	context: BaseContext,
+	organizationId: string | null | undefined,
+	executors: readonly (string | null | undefined)[],
+	provider: string | null | undefined,
+	model?: string | null,
+): Promise<AttemptPricing | undefined> {
+	const attemptPricing = await readOrganizationAttemptPricing(
+		context,
+		organizationId,
+	);
+	if (!attemptPricing) return undefined;
+	for (const executor of executors) {
+		const match = resolveAttemptPricing(
+			{ attemptPricing },
+			executor,
+			provider,
+			model,
+		);
+		if (match) return match;
+	}
 }
 
 function selectScopedProviderModelRates(

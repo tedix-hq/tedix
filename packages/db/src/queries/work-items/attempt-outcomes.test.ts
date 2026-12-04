@@ -279,6 +279,125 @@ describe("attempt outcome records", () => {
 		}
 	});
 
+	it("prices Claude's shared weekly movement from launch readings with drifting resets", async () => {
+		const { sqlite, db } = fixture();
+		const from = "2026-12-04T09:13:00.000Z";
+		const to = "2026-12-04T23:49:00.000Z";
+		const reset = Date.parse("2026-12-07T04:00:00.000Z");
+		const weekly = {
+			basis: "subscription_share",
+			windowMinutes: 10_080,
+			monthlyPriceUsd: 200,
+		} as const;
+		for (const [
+			id,
+			harness,
+			provider,
+			startAt,
+			finishedAt,
+			input,
+			usedPercent,
+			drift,
+		] of [
+			[
+				"native",
+				"claude-code",
+				"anthropic",
+				from,
+				"2026-12-04T11:00:00.000Z",
+				100,
+				58,
+				-401,
+			],
+			[
+				"hosted",
+				"thread-host",
+				"claudeAgent",
+				"2026-12-04T16:00:00.000Z",
+				"2026-12-04T21:59:00.000Z",
+				300,
+				58,
+				57,
+			],
+			[
+				"observer",
+				"thread-host",
+				"claudeAgent",
+				"2026-12-04T22:10:00.000Z",
+				"2026-12-04T22:11:00.000Z",
+				0,
+				65,
+				495,
+			],
+		] as const) {
+			seed(sqlite, id);
+			const { attempt } = await start(db, id, "a1", startAt);
+			await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: id,
+				attemptId: attempt.id,
+				executor: { type: "tedi", id: "worker" },
+				outcome: "succeeded",
+				settledAt: finishedAt,
+				metadata: {
+					routing: { modelProvider: provider },
+					runnerTelemetry: { finishedAt },
+					runnerMetrics: {
+						harness,
+						costBasis: "subscription_share",
+						subscription: null,
+						usage: { input, output: 0 },
+						planUsageAtStart: {
+							source: "fixture",
+							plan: "Example subscription",
+							observedAt: Date.parse(startAt),
+							windows: [
+								{
+									name: "Weekly",
+									durationMinutes: 10_080,
+									resetAt: reset + drift,
+									usedPercent,
+								},
+								{
+									name: "Weekly · Fable",
+									durationMinutes: 10_080,
+									resetAt: reset + drift,
+									usedPercent: 8,
+								},
+							],
+						},
+					},
+				},
+			});
+		}
+
+		const { groups, unpriced } = await readRunnerUsage(db, {
+			orgId: "org",
+			from,
+			to,
+			hourly: false,
+			attemptPricing: {
+				"claude-code": weekly,
+				"thread-host/claudeAgent": weekly,
+			},
+		});
+		const priced = groups.filter(
+			(group) => group.basis === "subscription_share",
+		);
+		expect(priced).toHaveLength(2);
+		for (const group of priced) {
+			expect(group).toMatchObject({
+				bucket: "2026-12-04",
+				runs: 1,
+			});
+			expect(group.costUsd).toBeCloseTo(
+				group.harness === "claude-code" ? 0.816667 : 2.45,
+				6,
+			);
+		}
+		expect(unpriced.map((row) => row.workItemId)).toEqual(["observer"]);
+	});
+
 	it.each([
 		["Codex only", false],
 		["native and hosted runs", true],

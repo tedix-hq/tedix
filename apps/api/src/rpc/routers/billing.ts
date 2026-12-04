@@ -101,6 +101,7 @@ import {
 	resolveStripeEnvironment,
 } from "../../lib/stripe-environment";
 import { recordVoiceProviderUsage } from "../../lib/voice-provider-usage";
+import { readOrganizationAttemptPricing } from "../../services/lane-telemetry";
 import { requireOrgId } from "../org-scope";
 import {
 	AUTHZ,
@@ -805,7 +806,15 @@ const getAgentUsageContract = os.getAgentUsage
 			managed && context.authType !== "tedi" && isPlatformPrincipal(context);
 		const [runner, reports, overEstimate, credits, pool, cloudflare] =
 			await Promise.all([
-				readRunnerUsage(context.db, { orgId, from, to, hourly }),
+				readOrganizationAttemptPricing(context, orgId).then((attemptPricing) =>
+					readRunnerUsage(context.db, {
+						orgId,
+						from,
+						to,
+						hourly,
+						attemptPricing,
+					}),
+				),
 				listDispatcherHealthReports(context.db, orgId),
 				listWorkOverEstimate(context.db, { orgId, from, to }),
 				managed
