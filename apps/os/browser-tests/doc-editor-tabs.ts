@@ -17,6 +17,36 @@ const blueprints = {
 	presentation: buildSlidesBlueprint,
 };
 
+export async function installFixtureEditor(
+	rpc: (method: string, input: unknown) => Promise<unknown>,
+	workspaceId: string,
+	outputId: string,
+	kind: keyof typeof blueprints,
+): Promise<{ id: string; name: string }> {
+	const { gadget } = (await rpc("osWorkspaces/gadgets/installOutputEditor", {
+		workspaceId,
+		outputId,
+		kind,
+	})) as { gadget: { id: string; name: string } };
+	// The fixture installs a placeholder. Give it the real editor client.
+	const installed = (await rpc("osWorkspaces/gadgets/get", {
+		workspaceId,
+		gadgetId: gadget.id,
+	})) as {
+		currentRevision: { manifest: { config: { settings: { slot: string } } } };
+	};
+	const app = blueprints[kind](
+		installed.currentRevision.manifest.config.settings.slot,
+	).gadgets![0]!;
+	await rpc("osWorkspaces/gadgets/revise", {
+		workspaceId,
+		gadgetId: gadget.id,
+		manifest: app.manifest,
+		files: app.files,
+	});
+	return gadget;
+}
+
 /** The Doc editor on a copy of the fixture document. */
 export const startDocTabs = (
 	options: { reducedMotion?: "reduce" | "no-preference" } = {},
@@ -80,26 +110,7 @@ export async function startEditorTabs(options: {
 			content: seed ? seed.currentRevision.content : options.content,
 		});
 		const outputId: string = output.id;
-		const { gadget } = await rpc("osWorkspaces/gadgets/installOutputEditor", {
-			workspaceId,
-			outputId,
-			kind,
-		});
-		// The local lane installs a placeholder editor. Give the app the real
-		// editor, exactly as an organization's workspace runs it.
-		const installed = await rpc("osWorkspaces/gadgets/get", {
-			workspaceId,
-			gadgetId: gadget.id,
-		});
-		const doc = blueprints[kind](
-			installed.currentRevision.manifest.config.settings.slot,
-		).gadgets![0]!;
-		await rpc("osWorkspaces/gadgets/revise", {
-			workspaceId,
-			gadgetId: gadget.id,
-			manifest: doc.manifest,
-			files: doc.files,
-		});
+		await installFixtureEditor(rpc, workspaceId, outputId, kind);
 		// The fixture API has no live room. Deliver each real save's notice to
 		// every tab over the same WebSocket frames as the production room.
 		const rooms = new Set<WebSocketRoute>();

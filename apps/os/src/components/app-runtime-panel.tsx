@@ -682,11 +682,18 @@ export function AppRuntimeSandbox({
 						return detail.currentRevision.content;
 					},
 					readOutputRevision: async (outputId, revision) => {
+						const options = outputDetailQueryOptions(outputId);
+						const cached = queryClient.getQueryData(options.queryKey);
 						const detail = await queryClient.fetchQuery({
-							...outputDetailQueryOptions(outputId),
-							// An earlier revision is read on its own; the file's
-							// name and place come from the copy already held.
-							...(revision === undefined ? { staleTime: 0 } : {}),
+							...options,
+							// Reuse the host's read on open. A local patch invalidates
+							// it; a newer remote notice can also make it out of date.
+							...(revision === undefined &&
+							cached &&
+							(knownRevisions.current[outputId]?.revision ?? 0) >
+								cached.currentRevision.revision
+								? { staleTime: 0 }
+								: {}),
 						});
 						if (detail.output.workspaceId !== workspaceId)
 							throw new Error(

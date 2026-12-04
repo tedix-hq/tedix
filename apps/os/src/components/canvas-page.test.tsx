@@ -1640,11 +1640,23 @@ describe("CanvasPage listing", () => {
 			output: outputFixture(),
 			currentRevision: outputRevisionFixture(),
 		});
-		osWorkspacesApi.gadgets.installOutputEditor.mockResolvedValue({
-			gadget: gadgetFixture(),
+		osWorkspacesApi.gadgets.installOutputEditor.mockImplementation(async () => {
+			const gadget = gadgetFixture();
+			osWorkspacesApi.gadgets.list.mockResolvedValue({
+				items: [gadget],
+				truncated: false,
+			});
+			osWorkspacesApi.gadgets.get.mockResolvedValue({
+				gadget,
+				currentRevision: gadgetRevisionFixture(),
+			});
+			return { gadget };
 		});
 		mockCollab({ initial: docJson(baseContent) });
 		routing.search = { workpiece: `output:${OUTPUT_ID}`, pane: "workpiece" };
+		routing.navigate.mockImplementation(({ search }) => {
+			routing.search = search;
+		});
 		const container = renderPage();
 		await flush();
 		signedIn.permissions = [];

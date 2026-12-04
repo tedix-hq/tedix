@@ -38,6 +38,7 @@ import {
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { getOsSurface } from "@/lib/os-navigation";
 import {
+	type ComponentProps,
 	type CSSProperties,
 	type HTMLAttributes,
 	type PointerEvent,
@@ -188,10 +189,9 @@ import { OS_COPY } from "@/shared/os-copy";
 // ---------------------------------------------------------------------------
 
 /*
- * Every one of these renders ONLY inside `selectedDoc !== null`, i.e. only once
- * an operator has opened a workpiece — but a static import puts them on the
- * route's critical path regardless, because the router cannot render the route
- * until its whole chunk graph has loaded.
+ * These panels mount only after someone opens a workpiece. A static import
+ * would put them on the route's critical path, because the router cannot
+ * render the route until its whole chunk graph has loaded.
  *
  * Eagerly imported, `canvas-doc-panel`'s editor family (output
  * document/sheet/slides, the CodeMirror collab editor, the widget frame) is a
@@ -212,6 +212,22 @@ const OsCommandPalette = lazy(async () => ({
 const CanvasDocPanel = lazy(async () => ({
 	default: (await import("@/components/canvas-doc-panel")).CanvasDocPanel,
 }));
+
+function CanvasGadgetTab(props: ComponentProps<typeof CanvasDocPanel>) {
+	const [opened, setOpened] = useState(props.active);
+	if (props.active && !opened) setOpened(true);
+	// Background tabs load only on first use. File editors then stay in place
+	// until their tabs close so hiding one never moves its iframe.
+	if (!props.active && !(opened && props.sharesFile)) return null;
+	return (
+		<div className={props.active ? "contents" : "hidden"}>
+			<Suspense fallback={<CanvasStagePending />}>
+				<CanvasDocPanel {...props} />
+			</Suspense>
+		</div>
+	);
+}
+
 const CanvasOutputView = lazy(async () => ({
 	default: (await import("@/components/canvas-output-view")).CanvasOutputView,
 }));
@@ -1391,7 +1407,9 @@ export function CanvasPage({
 		)
 			return;
 		// Deep links and file-list selections both load data while the panel loads.
-		void queryClient.prefetchQuery(outputDetailQueryOptions(openingOutputId));
+		const file = outputDetailQueryOptions(openingOutputId);
+		if (!queryClient.getQueryData(file.queryKey))
+			void queryClient.prefetchQuery(file);
 		void queryClient.prefetchQuery(
 			appRuntimeCodeQueryOptions(
 				workspaceId,
@@ -2746,6 +2764,17 @@ export function CanvasPage({
 		workpieceMode === "history" && selectedFileEditorKind
 			? "workpiece"
 			: workpieceMode;
+	const fileEditorIds = new Set(outputEditors.values());
+	// Use a stable DOM order even when the user reorders the tab strip:
+	// a normal DOM move would reload the editor's iframe.
+	const gadgetTabs = openedDocs
+		.filter((doc) => doc.type === "gadget")
+		.sort((a, b) => a.id.localeCompare(b.id));
+	const showSelectedGadget =
+		selectedDoc?.type === "gadget" &&
+		workpieceMode !== "connections" &&
+		workpieceMode !== "activity" &&
+		(!narrow || mobilePane === "workpiece");
 
 	const workpieceViewOptions = selectedDoc
 		? canvasWorkpieceModeOptions(
@@ -3205,9 +3234,6 @@ export function CanvasPage({
 									</Suspense>
 								</div>
 							) : null}
-							{/* Wide screens keep the open item mounted behind the other views. A
-					    phone mounts it only on its visible pane, avoiding editor downloads
-					    while the person is using chat. */}
 							<div
 								aria-labelledby={
 									selectedDoc ? canvasWorkpieceTabId(selectedDoc) : undefined
@@ -3234,6 +3260,53 @@ export function CanvasPage({
 								id={CANVAS_WORKPIECE_PANEL_ID}
 								role="tabpanel"
 							>
+								{workspaceId !== null &&
+									gadgetTabs.map((doc) => {
+										const active =
+											showSelectedGadget && doc.id === selectedDoc?.id;
+										return (
+											<CanvasGadgetTab
+												key={`${workspaceId}:${doc.id}`}
+												active={active}
+												workspaceId={workspaceId}
+												doc={doc}
+												gadgetViewOverride={
+													active && workpieceMode === "edit"
+														? "source"
+														: active && shownWorkpieceMode === "history"
+															? "runs"
+															: "preview"
+												}
+												focusMode={active && focusMode}
+												onAppDraftSaved={() => selectWorkpieceMode("edit")}
+												onOpenDrafts={() => selectWorkpieceMode("edit")}
+												onAppDraftMerged={() =>
+													selectWorkpieceMode("workpiece")
+												}
+												actionsSlot={active ? workpieceActionsSlot : null}
+												onFocusModeChange={(focused) => {
+													setFocusMode(focused);
+													if (focused) {
+														setResourceRailOpen(false);
+														setMobilePane("workpiece");
+													}
+													writeCanvasSearch({
+														...canvasSearch,
+														pane: focused ? "workpiece" : canvasSearch.pane,
+														focus: focused ? true : undefined,
+													});
+												}}
+												onShare={
+													selectedWorkspace
+														? () => setFocusShareOpen(true)
+														: undefined
+												}
+												sharesFile={fileEditorIds.has(doc.id)}
+												onShowResources={showCanvasResources}
+												onWidgetFollowUp={sendWidgetFollowUp}
+											/>
+										);
+									})}
 								{workspaceId !== null &&
 								selectedDoc !== null &&
 								(!narrow || mobilePane === "workpiece") ? (
@@ -3328,47 +3401,7 @@ export function CanvasPage({
 														: undefined
 												}
 											/>
-										) : (
-											<CanvasDocPanel
-												key={canvasDocKey(selectedDoc)}
-												workspaceId={workspaceId}
-												doc={selectedDoc}
-												gadgetViewOverride={
-													workpieceMode === "edit"
-														? "source"
-														: shownWorkpieceMode === "history"
-															? "runs"
-															: "preview"
-												}
-												focusMode={focusMode}
-												onAppDraftSaved={() => selectWorkpieceMode("edit")}
-												onOpenDrafts={() => selectWorkpieceMode("edit")}
-												onAppDraftMerged={() =>
-													selectWorkpieceMode("workpiece")
-												}
-												actionsSlot={workpieceActionsSlot}
-												onFocusModeChange={(focused) => {
-													setFocusMode(focused);
-													if (focused) {
-														setResourceRailOpen(false);
-														setMobilePane("workpiece");
-													}
-													writeCanvasSearch({
-														...canvasSearch,
-														pane: focused ? "workpiece" : canvasSearch.pane,
-														focus: focused ? true : undefined,
-													});
-												}}
-												onShare={
-													selectedWorkspace
-														? () => setFocusShareOpen(true)
-														: undefined
-												}
-												sharesFile={selectedEditedOutputId !== null}
-												onShowResources={showCanvasResources}
-												onWidgetFollowUp={sendWidgetFollowUp}
-											/>
-										)}
+										) : null}
 									</Suspense>
 								) : unresolvedWorkpiece ? (
 									<Empty appearance="quiet" data-canvas-workpiece-missing="">

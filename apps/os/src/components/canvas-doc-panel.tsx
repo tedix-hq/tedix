@@ -225,6 +225,7 @@ export function ConnectionChip({
 // ---------------------------------------------------------------------------
 
 export function CanvasDocPanel({
+	active,
 	workspaceId,
 	doc,
 	gadgetViewOverride,
@@ -239,6 +240,7 @@ export function CanvasDocPanel({
 	onWidgetFollowUp,
 	actionsSlot,
 }: {
+	active: boolean;
 	workspaceId: string;
 	doc: Extract<CanvasDocSelection, { type: "gadget" }>;
 	/**
@@ -308,7 +310,7 @@ export function CanvasDocPanel({
 	} = useCollabDoc({
 		workspaceId,
 		docKey: canvasDocKey(doc),
-		enabled: true,
+		enabled: active,
 		canonical: canonicalDoc,
 		location: {
 			surface: "canvas",
@@ -361,6 +363,11 @@ export function CanvasDocPanel({
 		(gadgetView === "drafts" && appDrafts.length === 0
 			? "preview"
 			: gadgetView);
+	const showRuntimePreview = active && effectiveGadgetView === "preview";
+	const [openedRuntimePreview, setOpenedRuntimePreview] = useState(false);
+	if (sharesFile && showRuntimePreview && !openedRuntimePreview)
+		setOpenedRuntimePreview(true);
+	const RuntimePreviewSlot = sharesFile ? "div" : KeepAliveSlot;
 	const gadgetViewOptions = useMemo(
 		() =>
 			isRuntimeApp && appDrafts.length > 0
@@ -967,18 +974,18 @@ export function CanvasDocPanel({
 							</div>
 						)}
 					{isRuntimeApp &&
-					effectiveGadgetView === "preview" &&
-					gadgetDetail.data?.currentRevision ? (
-						// The app owns its surface: no card, edge to edge in the column.
-						// Kept running while another tab or view is shown, so coming
-						// back does not reload the app. One kept app per gadget: a new
-						// revision replaces the old one instead of leaving it running hidden.
-						<KeepAliveSlot
+					gadgetDetail.data?.currentRevision &&
+					(showRuntimePreview || (sharesFile && openedRuntimePreview)) ? (
+						<RuntimePreviewSlot
 							id={`app:${workspaceId}:${gadgetDetail.data.gadget.id}`}
 							data-canvas-gadget-preview
 							data-canvas-runtime-app
 							className={`canvas-runtime-app ${
-								runtimeAppFills ? "flex min-h-0 flex-1 flex-col" : "grid"
+								!showRuntimePreview
+									? "hidden"
+									: runtimeAppFills
+										? "flex min-h-0 flex-1 flex-col"
+										: "grid"
 							}`}
 						>
 							<AppRuntimePreview
@@ -989,8 +996,11 @@ export function CanvasDocPanel({
 								layout={runtimeAppFills ? "fill" : "content"}
 								translation={translation.channel}
 							/>
-						</KeepAliveSlot>
-					) : isRuntimeApp &&
+						</RuntimePreviewSlot>
+					) : null}
+					{isRuntimeApp &&
+					effectiveGadgetView === "preview" &&
+					gadgetDetail.data?.currentRevision ? null : isRuntimeApp &&
 					  effectiveGadgetView === "drafts" &&
 					  gadgetDetail.data?.currentRevision ? (
 						<AppRuntimeDrafts

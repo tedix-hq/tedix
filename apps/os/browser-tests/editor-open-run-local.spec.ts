@@ -83,7 +83,8 @@ try {
 			const release = Promise.withResolvers<void>();
 			let reads = 0;
 			await page.route("**/osWorkspaces/outputs/get*", async (route) => {
-				if (mode === "delayed" && ++reads > 1) {
+				reads += 1;
+				if (mode === "delayed" && reads === 1) {
 					await page.evaluate(() => performance.mark("editor-read-held"));
 					await release.promise;
 				}
@@ -266,6 +267,7 @@ try {
 			if (mode !== "delayed")
 				timings.push({ kind: `${kind}:${mode}`, firstPaintMs });
 			assert(attached, "A file without an editor must get one attached");
+			assert.equal(reads, 1, "The host and editor share the file read");
 			if (mode === "attach")
 				assert(
 					requests.some((row) =>
