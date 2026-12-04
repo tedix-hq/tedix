@@ -2300,6 +2300,10 @@
 		{
 			"name": "20261204170653_personal-agent-oauth-claims/migration.sql",
 			"sha256": "9cc9ac57714aef803c6c2b0b0ad30f904924f84f9dc3d62de3dedb1ac7ba04bc"
+		},
+		{
+			"name": "20261204204700_personal-agent-refresh-grants/migration.sql",
+			"sha256": "59b05dcf858106992982aa32b6899df9b1c35e134851e4239a0314d2ec608d1d"
 		}
 	]
 }

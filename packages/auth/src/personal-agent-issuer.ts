@@ -8,6 +8,7 @@ import { derivePkceS256Challenge } from "./oauth-cimd-state";
 
 const CODE_LIFETIME = 120;
 const ACCESS_LIFETIME = 300;
+const REFRESH_LIFETIME = 30 * 24 * 60 * 60;
 const ACCESS_TYPE = "tedix-poppy-access+jwt";
 
 export interface PersonalAgentIssuer {
@@ -17,7 +18,9 @@ export interface PersonalAgentIssuer {
 }
 
 export class PersonalAgentGrantError extends Error {
-	constructor(readonly code: "invalid_grant" | "invalid_target") {
+	constructor(
+		readonly code: "invalid_grant" | "invalid_target" | "invalid_scope",
+	) {
 		super(code);
 	}
 }
@@ -38,7 +41,7 @@ function checkTargets(
 async function issuerKey(
 	secret: string,
 	issuer: string,
-	purpose: "code" | "access",
+	purpose: "code" | "access" | "refresh",
 ) {
 	if (!secret) throw new Error("Poppy issuer signing secret is unavailable");
 	const key = await deriveHkdfHmacKey(secret, `tedix:poppy:${purpose}:v1`);
@@ -84,7 +87,11 @@ export async function exchangePersonalAgentAuthorizationCode(
 		redirectUri: string;
 		codeVerifier: string;
 		resources: string[];
-		claimCode: (id: string, expiresAt: number) => Promise<boolean>;
+		claimCode: (
+			id: string,
+			expiresAt: number,
+			refreshExpiresAt: number,
+		) => Promise<boolean>;
 	},
 ) {
 	const audience = input.resources[0] ?? issuer.resources[0];
@@ -130,23 +137,148 @@ export async function exchangePersonalAgentAuthorizationCode(
 		throw new PersonalAgentGrantError("invalid_target");
 	}
 
-	const accessToken = await new SignJWT({ client_id, scope })
+	const refreshExpiresAt = Math.floor(Date.now() / 1000) + REFRESH_LIFETIME;
+	const tokens = await issuePersonalAgentTokens(secret, issuer, {
+		id: jti,
+		subject: sub,
+		clientId: client_id,
+		resource: audience,
+		scope,
+		generation: 0,
+		expiresAt: refreshExpiresAt,
+	});
+	requireGrant(await input.claimCode(jti, exp, refreshExpiresAt));
+	return tokens;
+}
+
+interface RefreshGrant {
+	id: string;
+	subject: string;
+	clientId: string;
+	resource: string;
+	scope: string;
+	generation: number;
+	expiresAt: number;
+}
+
+async function issuePersonalAgentTokens(
+	secret: string,
+	issuer: PersonalAgentIssuer,
+	grant: RefreshGrant,
+) {
+	const accessToken = await new SignJWT({
+		client_id: grant.clientId,
+		scope: grant.scope,
+	})
 		.setProtectedHeader({ alg: "HS256", typ: ACCESS_TYPE })
 		.setIssuer(issuer.issuer)
-		.setSubject(sub)
-		.setAudience(audience)
+		.setSubject(grant.subject)
+		.setAudience(grant.resource)
 		.setJti(crypto.randomUUID())
 		.setIssuedAt()
 		.setExpirationTime(`${ACCESS_LIFETIME}s`)
 		.sign(await issuerKey(secret, issuer.issuer, "access"));
-	requireGrant(await input.claimCode(jti, exp));
+	const refreshToken = await new EncryptJWT({
+		client_id: grant.clientId,
+		scope: grant.scope,
+		generation: grant.generation,
+	})
+		.setProtectedHeader({ alg: "dir", enc: "A256GCM" })
+		.setIssuer(issuer.issuer)
+		.setSubject(grant.subject)
+		.setAudience(grant.resource)
+		.setJti(grant.id)
+		.setExpirationTime(grant.expiresAt)
+		.encrypt(await issuerKey(secret, issuer.issuer, "refresh"));
 
 	return {
 		access_token: accessToken,
+		refresh_token: refreshToken,
 		token_type: "Bearer",
 		expires_in: ACCESS_LIFETIME,
-		scope,
+		scope: grant.scope,
 	};
+}
+
+export async function readPersonalAgentRefreshToken(
+	secret: string,
+	issuer: PersonalAgentIssuer,
+	token: string,
+	clientId: string,
+): Promise<RefreshGrant> {
+	const key = await issuerKey(secret, issuer.issuer, "refresh");
+	const { payload } = await jwtDecrypt(token, key, {
+		issuer: issuer.issuer,
+		keyManagementAlgorithms: ["dir"],
+		contentEncryptionAlgorithms: ["A256GCM"],
+		requiredClaims: [
+			"sub",
+			"aud",
+			"jti",
+			"exp",
+			"client_id",
+			"scope",
+			"generation",
+		],
+	}).catch(() => {
+		throw new PersonalAgentGrantError("invalid_grant");
+	});
+	const { sub, aud, jti, exp, client_id, scope, generation } = payload;
+	requireGrant(
+		client_id === clientId &&
+			typeof sub === "string" &&
+			typeof aud === "string" &&
+			typeof jti === "string" &&
+			typeof exp === "number" &&
+			typeof scope === "string" &&
+			typeof generation === "number" &&
+			Number.isSafeInteger(generation) &&
+			generation >= 0,
+	);
+	return {
+		id: jti,
+		subject: sub,
+		clientId,
+		resource: aud,
+		scope,
+		generation,
+		expiresAt: exp,
+	};
+}
+
+export async function exchangePersonalAgentRefreshToken(
+	secret: string,
+	issuer: PersonalAgentIssuer,
+	input: {
+		token: string;
+		clientId: string;
+		resources: string[];
+		scope?: string;
+		rotate: (id: string, generation: number) => Promise<boolean>;
+	},
+) {
+	const grant = await readPersonalAgentRefreshToken(
+		secret,
+		issuer,
+		input.token,
+		input.clientId,
+	);
+	checkTargets(issuer, [grant.resource]);
+	if (
+		input.resources.length > 1 ||
+		input.resources.some((target) => target !== grant.resource)
+	) {
+		throw new PersonalAgentGrantError("invalid_target");
+	}
+	if (input.scope !== undefined && input.scope !== grant.scope) {
+		throw new PersonalAgentGrantError("invalid_scope");
+	}
+	const tokens = await issuePersonalAgentTokens(secret, issuer, {
+		...grant,
+		generation: grant.generation + 1,
+	});
+	requireGrant(await input.rotate(grant.id, grant.generation));
+	return tokens;
 }
 
 export async function verifyPersonalAgentAccessToken(

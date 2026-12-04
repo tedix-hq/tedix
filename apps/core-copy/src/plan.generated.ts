@@ -2663,6 +2663,20 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "personal_agent_refresh_grants",
+		"keys": [
+			"id",
+			"organization_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"id": "value",
+			"generation": "value",
+			"expires_at": "value",
+			"revoked_at": "value"
+		}
+	},
+	{
 		"table": "personal_agent_sessions",
 		"keys": [
 			"client_id",

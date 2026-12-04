@@ -1,9 +1,10 @@
-import { and, eq, lte, sql } from "drizzle-orm";
+import { and, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import {
 	personalAgentClientRates as schemaPersonalAgentClientRates,
 	personalAgentOAuthClaims as schemaPersonalAgentOAuthClaims,
+	personalAgentRefreshGrants as schemaPersonalAgentRefreshGrants,
 	personalAgentSessions as schemaPersonalAgentSessions,
 } from "../schema/personal-agent-sessions";
 
@@ -115,28 +116,100 @@ export async function claimPersonalAgentOAuthProof(
 		digest: string;
 		expiresAt: number;
 		now: number;
+		refreshGrant?: { id: string; expiresAt: number };
 	},
 ): Promise<boolean> {
 	if (input.expiresAt <= input.now) return false;
 	const claims = coreTable(db, schemaPersonalAgentOAuthClaims);
-	const [, inserted] = await db.batch([
-		db
-			.delete(claims)
-			.where(
-				and(
-					eq(claims.organizationId, input.organizationId),
-					lte(claims.expiresAt, input.now),
-				),
+	const prune = db
+		.delete(claims)
+		.where(
+			and(
+				eq(claims.organizationId, input.organizationId),
+				lte(claims.expiresAt, input.now),
 			),
-		db
-			.insert(claims)
-			.values({
-				organizationId: input.organizationId,
-				digest: input.digest,
-				expiresAt: input.expiresAt,
-			})
-			.onConflictDoNothing()
-			.returning({ digest: claims.digest }),
-	]);
+		);
+	const claim = db
+		.insert(claims)
+		.values({
+			organizationId: input.organizationId,
+			digest: input.digest,
+			expiresAt: input.expiresAt,
+		})
+		.onConflictDoNothing()
+		.returning({ digest: claims.digest });
+	const refresh = input.refreshGrant;
+	if (refresh) {
+		const grants = coreTable(db, schemaPersonalAgentRefreshGrants);
+		// Require both writes before returning tokens. Existing code claims still
+		// prevent redemption after an upgrade from access-only exchanges.
+		const [, inserted, created] = await db.batch([
+			prune,
+			claim,
+			db
+				.insert(grants)
+				.values({ organizationId: input.organizationId, ...refresh })
+				.onConflictDoNothing()
+				.returning({ id: grants.id }),
+			db
+				.delete(grants)
+				.where(
+					and(
+						eq(grants.organizationId, input.organizationId),
+						lte(grants.expiresAt, input.now),
+					),
+				),
+		]);
+		return inserted.length === 1 && created.length === 1;
+	}
+	const [, inserted] = await db.batch([prune, claim]);
 	return inserted.length === 1;
+}
+
+interface PersonalAgentRefreshPosition {
+	organizationId: string;
+	id: string;
+	generation: number;
+	now: number;
+}
+
+function activeRefreshGrant(
+	grants: typeof schemaPersonalAgentRefreshGrants,
+	input: PersonalAgentRefreshPosition,
+) {
+	return and(
+		eq(grants.organizationId, input.organizationId),
+		eq(grants.id, input.id),
+		isNull(grants.revokedAt),
+		gt(grants.expiresAt, input.now),
+		gte(grants.generation, input.generation),
+	);
+}
+
+/** Presenting an older issued generation revokes the family in the same write. */
+export async function rotatePersonalAgentRefreshGrant(
+	db: DbQueryClient,
+	input: PersonalAgentRefreshPosition,
+) {
+	const grants = coreTable(db, schemaPersonalAgentRefreshGrants);
+	const [row] = await db
+		.update(grants)
+		.set({
+			generation: sql`case when ${grants.generation} = ${input.generation} then ${grants.generation} + 1 else ${grants.generation} end`,
+			revokedAt: sql`case when ${grants.generation} > ${input.generation} then ${input.now} else null end`,
+		})
+		.where(activeRefreshGrant(grants, input))
+		.returning({ revokedAt: grants.revokedAt });
+	return row !== undefined && row.revokedAt === null;
+}
+
+export async function revokePersonalAgentRefreshGrant(
+	db: DbQueryClient,
+	input: PersonalAgentRefreshPosition,
+) {
+	const grants = coreTable(db, schemaPersonalAgentRefreshGrants);
+	await db
+		.update(grants)
+		.set({ revokedAt: input.now })
+		.where(activeRefreshGrant(grants, input));
 }

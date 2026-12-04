@@ -61,3 +61,23 @@ export const personalAgentOAuthClaims = sqliteTable(
 		),
 	],
 );
+
+export const personalAgentRefreshGrants = sqliteTable(
+	"personal_agent_refresh_grants",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		id: text("id").notNull(),
+		generation: integer("generation").notNull().default(0),
+		expiresAt: integer("expires_at").notNull(),
+		revokedAt: integer("revoked_at"),
+	},
+	(t) => [
+		primaryKey({ columns: [t.organizationId, t.id] }),
+		index("personal_agent_refresh_grants_expiry").on(
+			t.organizationId,
+			t.expiresAt,
+		),
+	],
+);

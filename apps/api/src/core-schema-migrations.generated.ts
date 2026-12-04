@@ -75,4 +75,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261204100240_tenant-behavioral-eval-run-archive-index",
 	"20261204101053_graph-retrieval-evidence-archives",
 	"20261204170654_personal-agent-oauth-claims",
+	"20261204204702_personal-agent-refresh-grants",
 ];
