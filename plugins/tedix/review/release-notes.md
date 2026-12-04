@@ -1,3 +1,13 @@
+Tedix 0.2.16 — app starters and a richer app toolkit.
+
+The app-building skill now starts from ready-made starters: an analytics
+dashboard, a dashboard described only by its settings, and an operations
+directory, alongside the updated sheet review app. Its toolkit gains compact
+layouts, a date filter, interactive charts, and tables you can sort and search.
+The setup guides cover Claude Code, Codex, ChatGPT and OpenCode connections, and
+Claude Code finds Tedix tools through its active connection. Installing this
+update does not grant additional access.
+
 Tedix 0.2.15 — explicit directory tools.
 
 The public OpenAI package now connects to a focused directory server where each
