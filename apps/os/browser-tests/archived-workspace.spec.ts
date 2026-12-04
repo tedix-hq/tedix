@@ -91,6 +91,7 @@ try {
 			viewport: { width, height: 812 },
 			colorScheme: theme,
 			reducedMotion: "reduce",
+			timezoneId: "UTC",
 		});
 		const page = await context.newPage();
 		const state = await archiveOnThisPage(page);
@@ -102,11 +103,7 @@ try {
 		await notice.waitFor();
 		const text = await notice.innerText();
 		assert.match(text, /is archived/, `${label}: says it is archived`);
-		const archivedOn = await page.evaluate(
-			(at) => new Date(at).toLocaleDateString(),
-			ARCHIVED_AT,
-		);
-		assert(text.includes(`Archived on ${archivedOn}`), `${label}: says when`);
+		assert.match(text, /Archived on Nov 12, 2026\./, `${label}: says when`);
 		assert.equal(
 			await page.getByText("This workspace doesn't exist").count(),
 			0,
