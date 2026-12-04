@@ -1621,6 +1621,90 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 	).toThrow("required runner capability");
 });
 
+describe("startup-credit routing", () => {
+	const now = Date.parse("2026-01-01T00:00:00Z");
+	const policy = routingPolicySchema.parse({
+		...testRoutingPolicy,
+		startupCredits: {
+			"thread-host/azure": { balanceUsd: 100, expiresAt: "2026-01-11" },
+			"thread-host/vertex": { balanceUsd: 100, expiresAt: "2026-01-06" },
+		},
+		rules: [
+			{
+				name: "credit-backed routes",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					{ executor: "thread-host", tier: "general", model: "azure/frontier" },
+					{
+						executor: "thread-host",
+						tier: "general",
+						model: "vertex/frontier",
+					},
+				],
+			},
+		],
+	});
+	const probes = {
+		"thread-host": {
+			available: true,
+			threadHost: {
+				environmentId: "test",
+				capabilities: [],
+				providers: ["azure", "vertex"].map((id) => ({
+					id,
+					available: true,
+					headroom: () => undefined,
+				})),
+			},
+		},
+	};
+	const creditDailySpendUsd = new Map([
+		["thread-host/azure", 15],
+		["thread-host/vertex", 15],
+	]);
+	const work = { executor: "thread-host", complexity: "medium" };
+
+	it("prefers the provider whose daily spend fits its expiry, independent of weekly quotas", () => {
+		expect(
+			routeLocalWork(work, policy, probes, {}, now, { creditDailySpendUsd }),
+		).toMatchObject({
+			model: "vertex/frontier",
+			pace: undefined,
+			creditPace: { dailySpendUsd: 15, targetDailyUsd: 20, ahead: false },
+			reason: expect.stringContaining("within its startup-credit pace"),
+		});
+		const updated = structuredClone(policy);
+		updated.startupCredits!["thread-host/vertex"]!.balanceUsd = 50;
+		expect(
+			routeLocalWork(work, updated, probes, {}, now, { creditDailySpendUsd }),
+		).toMatchObject({ model: "azure/frontier", creditPace: { ahead: true } });
+	});
+
+	it("keeps exact model requirements when spend runs ahead, but skips expired or exhausted credits", () => {
+		const required = {
+			...work,
+			required: { executor: "thread-host", model: "azure/frontier" },
+		};
+		expect(
+			routeLocalWork(required, policy, probes, {}, now, {
+				creditDailySpendUsd,
+			}),
+		).toMatchObject({ model: "azure/frontier" });
+		const expired = structuredClone(policy);
+		expired.startupCredits!["thread-host/azure"]!.expiresAt = "2026-01-01";
+		expect(routeLocalWork(work, expired, probes, {}, now)).toMatchObject({
+			model: "vertex/frontier",
+			skipped: [expect.stringContaining("startup credits expired")],
+		});
+		expired.startupCredits!["thread-host/vertex"]!.balanceUsd = 0;
+		expect(() => routeLocalWork(work, expired, probes, {}, now)).toThrow(
+			"thread-host/vertex: startup credits are exhausted",
+		);
+	});
+});
+
 it("lets a Clef menu pick set the tier of unlabeled tiered Work, with label tiers as the backup", () => {
 	const now = Date.parse("2026-01-01T12:00:00Z");
 	const route = (tier: string, model: string, effort: string) => ({

@@ -271,6 +271,16 @@ const routingPolicyFields = z.strictObject({
 		.optional(),
 	paceLeadPercent: z.number().min(0).max(100).optional(),
 	paceTaperHours: z.number().min(0).max(168).optional(),
+	/** Remaining startup credits by executor/provider (or unqualified executor). */
+	startupCredits: z
+		.record(
+			z.string().trim().min(1).max(200),
+			z.strictObject({
+				balanceUsd: z.number().nonnegative(),
+				expiresAt: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
+			}),
+		)
+		.optional(),
 	signalMaxAgeMs: z.number().positive(),
 	executorDefinitions: z
 		.record(ConfiguredLocalExecutorSchema, configuredExecutorSchema)

@@ -151,6 +151,7 @@ import {
 	nearLimitFor,
 	withPreviousUsage,
 	weeklyPace,
+	startupCreditKey,
 	explorationBucket,
 	openCodeProviderFailureNote,
 	PROVIDER_AUTH_FAILURE_NOTE,
@@ -4507,6 +4508,7 @@ export class LaneDispatcher {
 	private lastPolicyError?: string;
 	private budgets: ExecutorBudgets = {};
 	private attemptQuota = new Map<string, AttemptQuotaSample[]>();
+	private creditDailySpendUsd = new Map<string, number>();
 	private configuredProbes = cachedExecutorProbe<string>(probeExecutorVersion);
 	private availability = Object.fromEntries(
 		localExecutors.map((key) => [key, { available: true }]),
@@ -5192,6 +5194,11 @@ export class LaneDispatcher {
 					return true;
 				}
 				await this.refreshRoutingPolicy();
+				if (this.policy.startupCredits)
+					this.refreshCreditSpend(
+						readLaneReceipts(this.directory, this.receipts),
+						Date.now(),
+					);
 				if (await this.selectAuto(item, record)) return true;
 				this.routeWithPick(item, this.policy).route ?? this.route(item);
 				this.log("requested", item.id, "Started ahead of the pass");
@@ -5422,16 +5429,19 @@ export class LaneDispatcher {
 			return;
 		}
 		this.attemptQuota.clear();
-		const recent = Date.now() - 7 * 86_400_000;
+		const now = Date.now();
+		this.refreshCreditSpend(retained, now);
+		const recent = now - 7 * 86_400_000;
 		for (const row of retained) {
 			const model = row.routing?.configuredModel;
 			const executor = row.routing?.executor;
 			const usage = row.subscriptionUsage;
 			const price = row.pricing;
+			const finishedAt = Date.parse(row.telemetry?.finishedAt ?? "");
 			if (
 				row.phase !== "settled" ||
 				!row.attemptId ||
-				!(Date.parse(row.telemetry?.finishedAt ?? "") >= recent) ||
+				!(finishedAt >= recent) ||
 				typeof model !== "string" ||
 				typeof executor !== "string" ||
 				price?.basis !== "subscription_share" ||
@@ -7464,7 +7474,10 @@ export class LaneDispatcher {
 	private mergeOrganizationRouting(
 		local: Pick<
 			RoutingPolicy,
-			"executorDefinitions" | "budgetFiles" | "attemptPricing"
+			| "executorDefinitions"
+			| "budgetFiles"
+			| "attemptPricing"
+			| "startupCredits"
 		>,
 	): RoutingPolicy {
 		const routing = this.organizationPolicy?.policy.routing;
@@ -7474,11 +7487,16 @@ export class LaneDispatcher {
 				? { ...routing.attemptPricing, ...local.attemptPricing }
 				: undefined
 			: routing.attemptPricing;
+		const startupCredits =
+			this.options.routingConfig && local.startupCredits
+				? { ...routing.startupCredits, ...local.startupCredits }
+				: routing.startupCredits;
 		return {
 			...routing,
 			executorDefinitions: local.executorDefinitions,
 			budgetFiles: local.budgetFiles ?? {},
 			...(attemptPricing ? { attemptPricing } : {}),
+			...(startupCredits ? { startupCredits } : {}),
 			tedi: this.options.tedi ?? routing.tedi,
 		};
 	}
@@ -7565,6 +7583,35 @@ export class LaneDispatcher {
 			this.organizationPolicy?.policy.checks?.differentModel ??
 			defaultRunnerChecks.differentModel;
 		return differentModel ? item.metadata?.reviewExcludedLane : undefined;
+	}
+
+	private refreshCreditSpend(receipts: readonly Receipt[], now: number) {
+		this.creditDailySpendUsd.clear();
+		if (!this.policy.startupCredits) return;
+		const counted = new Set<string>();
+		for (const receipt of receipts) {
+			const executor = receipt.routing?.executor;
+			const model = receipt.routing?.configuredModel;
+			const finishedAt = Date.parse(receipt.telemetry?.finishedAt ?? "");
+			if (
+				receipt.phase !== "settled" ||
+				!receipt.attemptId ||
+				counted.has(receipt.attemptId) ||
+				!(finishedAt > now - 86_400_000 && finishedAt <= now) ||
+				typeof executor !== "string" ||
+				receipt.pricing?.basis === "subscription_share"
+			)
+				continue;
+			const key = startupCreditKey(
+				executor,
+				typeof model === "string" ? model : undefined,
+			);
+			const costMicros = receiptCostMicros(receipt);
+			if (costMicros === undefined) continue;
+			const previous = this.creditDailySpendUsd.get(key) ?? 0;
+			this.creditDailySpendUsd.set(key, previous + costMicros / 1_000_000);
+			counted.add(receipt.attemptId);
+		}
 	}
 
 	private route(
@@ -7656,6 +7703,7 @@ export class LaneDispatcher {
 				retry: options?.retry,
 				attemptSamples: (executor, model) =>
 					this.attemptQuota.get(JSON.stringify([executor, model])) ?? [],
+				creditDailySpendUsd: this.creditDailySpendUsd,
 				providerPicks: load?.["thread-host"]?.providerPicks,
 				picks:
 					load && executor === "any-local"
@@ -8105,13 +8153,18 @@ export class LaneDispatcher {
 			readonly (RunnerModelChoice | undefined)[]
 		>();
 		const pacePressure = new Map<LocalExecutor, number[]>();
-		const pressure = (pace: ReturnType<typeof weeklyPace>) =>
-			pace && pace.allowedPercent > 0
-				? Math.min(
-						1,
-						Math.max(0, (pace.usedPercent / pace.allowedPercent - 0.7) / 0.3),
-					)
-				: 0;
+		const pressure = ({
+			pace,
+			creditPace,
+		}: ReturnType<typeof routeLocalWork>) =>
+			creditPace?.ahead
+				? 1
+				: pace && pace.allowedPercent > 0
+					? Math.min(
+							1,
+							Math.max(0, (pace.usedPercent / pace.allowedPercent - 0.7) / 0.3),
+						)
+					: 0;
 		for (const executor of new Set(eligible)) {
 			const traits = agentTraits(executor);
 			if (tieredHost && !traits.hostedMultiProvider) continue;
@@ -8128,10 +8181,7 @@ export class LaneDispatcher {
 					floorMenu,
 				);
 				if (route)
-					choices.set(
-						route.paceFallbackChoice ?? settings,
-						pressure(route.pace),
-					);
+					choices.set(route.paceFallbackChoice ?? settings, pressure(route));
 			}
 			if (choices.size) {
 				menus.set(executor, [...choices.keys()]);
@@ -8147,7 +8197,7 @@ export class LaneDispatcher {
 				);
 				if (!route) continue;
 				menus.set(executor, [undefined]);
-				const value = pressure(route.pace);
+				const value = pressure(route);
 				if (value > 0) pacePressure.set(executor, [value]);
 			}
 		}

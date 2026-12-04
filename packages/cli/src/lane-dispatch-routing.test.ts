@@ -101,6 +101,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			| undefined,
 		launches: [] as string[][],
 		events: [] as string[],
+		threadHostProviders: ["example"],
 		threadHostAdmissions: [] as Array<{
 			session?: string;
 			threadHostThreadId?: string;
@@ -161,9 +162,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			threadHostProbe: async () => ({
 				environmentId: "build-mac",
 				capabilities: [],
-				providers: [
-					{ id: "example", available: true, headroom: () => undefined },
-				],
+				providers: control.threadHostProviders.map((id) => ({
+					id,
+					available: true,
+					headroom: () => undefined,
+				})),
 			}),
 			prepareHostedSession: async (_executor, { model }) => {
 				control.events.push("native-thread-host");
@@ -173,7 +176,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						cliVersion: "1.2.3",
 					},
 					model: model!.split("/")[1]!,
-					modelProvider: "example",
+					modelProvider: model!.split("/")[0]!,
 					openSession: async () => {
 						throw new Error("Launch is stubbed by this routing test");
 					},
@@ -1234,6 +1237,64 @@ it("runs dispatch-plan pinned Work on its declared executor and model and skips 
 	]);
 	expect(control.threads[0]?.model).toBe("swe-2");
 	expect(control.launches).toHaveLength(1);
+});
+
+it("routes credit-backed Work using recent metered receipts for each provider", async () => {
+	const { control, create, dir, item, options } = fixture();
+	item.metadata = { executor: "thread-host" };
+	control.threadHostProviders = ["azure", "vertex"];
+	const policy = structuredClone(testRoutingPolicy);
+	const now = Date.now();
+	const day = 86_400_000;
+	const expiresAt = new Date(now + 5 * day).toISOString();
+	policy.startupCredits = {
+		"thread-host/azure": { balanceUsd: 50, expiresAt },
+		"thread-host/vertex": { balanceUsd: 100, expiresAt },
+	};
+	policy.rules[2]!.routes = control.threadHostProviders.map((provider) => ({
+		executor: "thread-host",
+		model: `${provider}/test-model`,
+	}));
+	writeFileSync(options.routingConfig!, JSON.stringify(policy));
+	const dispatcher = create({ executor: "thread-host" });
+	const receipts = [
+		{ provider: "azure", cost: 15, age: day / 2 },
+		{ provider: "vertex", cost: 15, age: day / 2 },
+		{ provider: "vertex", cost: 100, age: 2 * day },
+		{ provider: "vertex", cost: 100, age: day / 2, subscription: true },
+	];
+	for (const [
+		index,
+		{ provider, cost, age, subscription },
+	] of receipts.entries()) {
+		const itemId = `22222222-2222-4222-8222-22222222222${index}`;
+		writeFileSync(
+			join(dir, "thread-host", `${itemId}-1.json`),
+			JSON.stringify({
+				itemId,
+				version: 1,
+				phase: "settled",
+				outcome: "succeeded",
+				attemptId: `33333333-3333-4333-8333-33333333333${index}`,
+				routing: {
+					executor: "thread-host",
+					configuredModel: `${provider}/other-model`,
+				},
+				telemetry: { finishedAt: new Date(now - age).toISOString() },
+				estimatedCostUsd: cost,
+				...(subscription ? { pricing: { basis: "subscription_share" } } : {}),
+			}),
+		);
+	}
+	await dispatcher.tick();
+	await dispatcher.drain();
+	const receipt = JSON.parse(
+		readFileSync(join(dir, "thread-host", `${item.id}-1.json`), "utf8"),
+	);
+	expect(receipt.routing).toMatchObject({
+		configuredModel: "vertex/test-model",
+		reason: expect.stringContaining("within its startup-credit pace"),
+	});
 });
 
 it("leaves Auto work to its project duty in another repository", async () => {

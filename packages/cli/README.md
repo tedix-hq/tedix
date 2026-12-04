@@ -72,6 +72,29 @@ Quality 5%, Economy 15%), sends a share of routine low- and medium-risk Work
 to the least measured other combination. The task note and Attempt record the
 result, and exploration is recorded as its own decider.
 
+### Startup credits
+
+Set `startupCredits` in the runner routing policy for routes funded by
+expiring credits. Use the executor and provider instance as the key, for
+example:
+
+```json
+{
+	"thread-host/azure-example": { "balanceUsd": 100, "expiresAt": "2027-01-15" },
+	"thread-host/vertex-example": { "balanceUsd": 200, "expiresAt": "2027-02-01" }
+}
+```
+
+Keep `balanceUsd` up to date with the remaining provider balance. A date expires
+at the start of that day in UTC; use a timestamp with a time zone for an exact
+expiry. The runner divides the balance by the days left and compares that
+daily target with the cost recorded for the provider's settled Attempts on
+this runner in the past 24 hours. With no recorded costs, the route has no
+pace estimate. Rules favor an eligible route within pace over one ahead of
+pace; Clef weighs pace alongside its other scoring inputs. A route with an
+expired or zero balance is unavailable. Weekly subscription limits still apply
+independently.
+
 For Devin, read `devin models` under the account the runner uses and put the
 desired model IDs in `tools.devin.menu`. Use `difficulty` (`mechanical`,
 `general`, or `hard`) to offer different tiers for different tasks. For example,

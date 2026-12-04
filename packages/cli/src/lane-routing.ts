@@ -268,6 +268,31 @@ const DAY_MS = 24 * HOUR_MS;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
+export function startupCreditKey(executor: string, model: string | undefined) {
+	const separator = model?.indexOf("/") ?? -1;
+	return model && separator > 0
+		? `${executor}/${model.slice(0, separator)}`
+		: executor;
+}
+
+function startupCreditPace(
+	credit: NonNullable<RoutingPolicy["startupCredits"]>[string],
+	dailySpendUsd: number | undefined,
+	now: number,
+) {
+	const expiresAt = Date.parse(credit.expiresAt);
+	const daysLeft = (expiresAt - now) / DAY_MS;
+	const targetDailyUsd = daysLeft > 0 ? credit.balanceUsd / daysLeft : 0;
+	return {
+		expiresAt,
+		exhausted: credit.balanceUsd === 0 || daysLeft <= 0,
+		dailySpendUsd,
+		targetDailyUsd,
+		ahead:
+			dailySpendUsd === undefined ? undefined : dailySpendUsd > targetDailyUsd,
+	};
+}
+
 export interface WeeklyPace {
 	/** Window the pace was read from, e.g. "Weekly" or "Weekly Opus". */
 	window: string;
@@ -1295,6 +1320,7 @@ export function routeLocalWork(
 			executor: string,
 			model: string | undefined,
 		) => readonly AttemptQuotaSample[];
+		creditDailySpendUsd?: ReadonlyMap<string, number>;
 		providerPicks?: Record<string, number>;
 		retry?: { tier: RoutingTier; provider?: string; capacityRefused?: boolean };
 	},
@@ -1391,6 +1417,7 @@ export function routeLocalWork(
 		headroom?: number;
 		provider?: string;
 		pace?: WeeklyPace;
+		creditPace?: ReturnType<typeof startupCreditPace>;
 		reduced?: boolean;
 		paceFallbackChoice?: RunnerModelChoice;
 	}[] = [];
@@ -1598,6 +1625,22 @@ export function routeLocalWork(
 				return;
 			}
 		}
+		const creditKey = startupCreditKey(route.executor, model);
+		const credit = policy.startupCredits?.[creditKey];
+		const creditPace = credit
+			? startupCreditPace(
+					credit,
+					options?.creditDailySpendUsd?.get(creditKey),
+					now,
+				)
+			: undefined;
+		if (creditPace?.exhausted) {
+			capacityPaused = true;
+			rejected.push(
+				`${creditKey}: startup credits ${creditPace.expiresAt <= now ? "expired" : "are exhausted"}`,
+			);
+			return;
+		}
 		let steppedDown = false;
 		if (pace?.ahead || pace?.forecastAhead || pace?.floorReached) {
 			if (
@@ -1674,6 +1717,7 @@ export function routeLocalWork(
 			route,
 			headroom,
 			pace,
+			creditPace,
 			provider: providerId,
 			reduced: steppedDown || lowerTier,
 			paceFallbackChoice,
@@ -1784,6 +1828,14 @@ export function routeLocalWork(
 			? new LocalExecutorCapacityError(message)
 			: new Error(message);
 	}
+	const preferCreditPace =
+		!preference &&
+		candidates.some(({ creditPace }) => creditPace?.ahead === true) &&
+		candidates.some(({ creditPace }) => creditPace?.ahead === false);
+	if (preferCreditPace)
+		preference = candidates.find(
+			({ creditPace }) => creditPace?.ahead === false,
+		);
 	// Fair test routing: a configurable share of comparable low and medium
 	// risk tasks goes to a different eligible agent than the rules' top pick,
 	// recorded as an exploration choice. The draw is a stable hash of the Work
@@ -1827,7 +1879,8 @@ export function routeLocalWork(
 					now,
 					true,
 				)
-			: !tiered &&
+			: !preferCreditPace &&
+				  !tiered &&
 				  work.executor === "any-local" &&
 				  !pins.length &&
 				  !work.keepsTool
@@ -1844,6 +1897,7 @@ export function routeLocalWork(
 					)
 				: undefined;
 	const explored =
+		!preferCreditPace &&
 		!balance?.weighted &&
 		explorable &&
 		explorationBucket(work.id!, "explore") < share;
@@ -1864,7 +1918,7 @@ export function routeLocalWork(
 							)
 					]!
 				: candidates[0]!);
-	const { route, skipped, model, headroom, pace } = pick;
+	const { route, skipped, model, headroom, pace, creditPace } = pick;
 	const pacingReason =
 		pick.reduced && pace
 			? ` Selected a lower tier or effort because of weekly pace. ${describePace(pace)}.`
@@ -1880,10 +1934,11 @@ export function routeLocalWork(
 		model,
 		...(route.executor === "thread-host" ? { headroom: headroom ?? null } : {}),
 		pace,
+		...(creditPace ? { creditPace } : {}),
 		rule: rule.name,
 		difficulty,
 		balance,
-		reason: `${route.tier ?? difficulty} task; ${preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}${pacingReason}`,
+		reason: `${route.tier ?? difficulty} task; ${preferCreditPace ? "Selected a route within its startup-credit pace." : preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}${pacingReason}`,
 		...(explored
 			? {
 					exploration: {
