@@ -51,9 +51,7 @@ export type BillableUsageTickEnv = BillingSettlementBindings &
 const CF_API_BASE = "https://api.cloudflare.com/client/v4";
 
 /**
- * Cloudflare's FOCUS-aligned billable-usage row. Only the fields this job
- * relies on are modelled; the payload carries more (cumulative totals, zone
- * attribution) that we keep verbatim in metadata rather than re-typing.
+ * The fields we use from Cloudflare's FOCUS-aligned billable-usage rows.
  */
 export interface BillableUsageRow {
 	BillingCurrency?: string;
@@ -66,6 +64,7 @@ export interface BillableUsageRow {
 	ConsumedUnit?: string;
 	PricingQuantity?: number;
 	ContractedCost?: number;
+	BilledCost?: number;
 }
 
 export interface BillableUsageIngestionResult {
@@ -215,6 +214,7 @@ export async function ingestCloudflareBillableUsage(
 			periodEnd: string;
 			costMicros: number;
 			consumedQuantity: number;
+			neurons: number | null;
 		}
 	>();
 	const dailyCosts = new Map<string, CloudflareDailyCost>();
@@ -234,7 +234,7 @@ export async function ingestCloudflareBillableUsage(
 	>();
 
 	for (const row of rows) {
-		const cost = row.ContractedCost;
+		const cost = row.BilledCost ?? row.ContractedCost;
 		if (typeof cost !== "number" || !Number.isFinite(cost)) {
 			bump(skipped, "non-numeric-cost");
 			continue;
@@ -275,13 +275,14 @@ export async function ingestCloudflareBillableUsage(
 				: null;
 		const daily = dailyCosts.get(dailyKey);
 		if (daily) {
-			if (daily.consumedUnit !== unit)
-				throw new Error(`Mixed consumed units for ${service} on ${day}`);
 			daily.costMicros += micros;
 			daily.consumedQuantity =
-				daily.consumedQuantity === null || quantity === null
+				daily.consumedUnit !== unit ||
+				daily.consumedQuantity === null ||
+				quantity === null
 					? null
 					: daily.consumedQuantity + quantity;
+			if (daily.consumedUnit !== unit) daily.consumedUnit = null;
 		} else {
 			dailyCosts.set(dailyKey, {
 				accountId: env.CF_ACCOUNT_ID,
@@ -345,6 +346,10 @@ export async function ingestCloudflareBillableUsage(
 			continue;
 		}
 		workersAiCostMicros += micros;
+		const neurons =
+			/\bneurons?\b/i.test(unit ?? "") && quantity !== null && quantity >= 0
+				? quantity
+				: null;
 		const key = `${periodStart}..${periodEnd}`;
 		const existing = workersAiByPeriod.get(key);
 		if (existing) {
@@ -352,12 +357,15 @@ export async function ingestCloudflareBillableUsage(
 			// in the same period; the reconciliation compares family totals.
 			existing.costMicros += micros;
 			existing.consumedQuantity += row.ConsumedQuantity ?? 0;
+			if (neurons !== null)
+				existing.neurons = (existing.neurons ?? 0) + neurons;
 		} else {
 			workersAiByPeriod.set(key, {
 				periodStart,
 				periodEnd,
 				costMicros: micros,
 				consumedQuantity: row.ConsumedQuantity ?? 0,
+				neurons,
 			});
 		}
 	}
@@ -379,6 +387,7 @@ export async function ingestCloudflareBillableUsage(
 			providerCostMicros: period.costMicros,
 			evidenceRef: `cloudflare-billable-usage:${env.CF_ACCOUNT_ID}:${key}`,
 			reconciledBy: "job:cloudflare-billable-usage",
+			includeLedgerCredits: true,
 			metadata: {
 				source: "cloudflare-billable-usage-api",
 				accountId: env.CF_ACCOUNT_ID,
@@ -389,6 +398,7 @@ export async function ingestCloudflareBillableUsage(
 				// quantity is the leading indicator of when we start paying, so
 				// keep it beside the cost.
 				consumedQuantity: period.consumedQuantity,
+				neurons: period.neurons,
 			},
 			now: options.now,
 		});

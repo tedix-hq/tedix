@@ -801,22 +801,34 @@ const getAgentUsageContract = os.getAgentUsage
 		).toISOString();
 		const hourly = input.period === "24h";
 		const managed = resolveBillingSettlementMode(context.env) === "managed";
-		const [runner, reports, overEstimate, credits, pool] = await Promise.all([
-			readRunnerUsage(context.db, { orgId, from, to, hourly }),
-			listDispatcherHealthReports(context.db, orgId),
-			listWorkOverEstimate(context.db, { orgId, from, to }),
-			managed
-				? listCreditUsageBuckets(context.db, {
-						organizationId: orgId,
-						from,
-						to,
-						hourly,
-					})
-				: [],
-			managed
-				? getCreditPoolSnapshot(context.db, { organizationId: orgId, now: to })
-				: null,
-		]);
+		const platformUsage =
+			managed && context.authType !== "tedi" && isPlatformPrincipal(context);
+		const [runner, reports, overEstimate, credits, pool, cloudflare] =
+			await Promise.all([
+				readRunnerUsage(context.db, { orgId, from, to, hourly }),
+				listDispatcherHealthReports(context.db, orgId),
+				listWorkOverEstimate(context.db, { orgId, from, to }),
+				managed
+					? listCreditUsageBuckets(context.db, {
+							organizationId: orgId,
+							from,
+							to,
+							hourly,
+						})
+					: [],
+				managed
+					? getCreditPoolSnapshot(context.db, {
+							organizationId: orgId,
+							now: to,
+						})
+					: null,
+				platformUsage
+					? import("../../lib/cloudflare-usage-report").then(
+							({ readCloudflareUsageReport }) =>
+								readCloudflareUsageReport(context.env, { from, to }),
+						)
+					: undefined,
+			]);
 		const limits = new Map<string, RunnerPlanUsage>();
 		for (const report of reports) {
 			for (const [provider, reading] of Object.entries(
@@ -859,6 +871,7 @@ const getAgentUsageContract = os.getAgentUsage
 			credits,
 			overEstimate,
 			creditFx: pool?.creditFx ?? null,
+			cloudflare,
 			limits: Object.fromEntries(limits),
 		};
 	});

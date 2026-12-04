@@ -1,7 +1,11 @@
-import { and, asc, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lt, lte } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { billingCloudflareDailyCosts as schemaCosts } from "../../schema/billing";
+import { jsonRead } from "../../core-store/dialect";
+import {
+	billingCloudflareDailyCosts as schemaCosts,
+	billingProviderReconciliations as schemaReconciliations,
+} from "../../schema/billing";
 
 export type CloudflareDailyCost = typeof schemaCosts.$inferSelect;
 
@@ -28,13 +32,43 @@ export async function listCloudflareDailyCosts(
 	db: DbQueryClient,
 	from: string,
 	to: string,
+	accountId?: string,
 ) {
 	const costs = coreTable(db, schemaCosts);
 	return db
 		.select()
 		.from(costs)
-		.where(and(gte(costs.day, from), lte(costs.day, to)))
+		.where(
+			and(
+				gte(costs.day, from),
+				lte(costs.day, to),
+				accountId === undefined ? undefined : eq(costs.accountId, accountId),
+			),
+		)
 		.orderBy(asc(costs.day), asc(costs.service));
+}
+
+export async function listCloudflareWorkersAiReconciliations(
+	db: DbQueryClient,
+	input: { accountId: string; from: string; until: string },
+) {
+	const receipts = coreTable(db, schemaReconciliations);
+	return db
+		.select({
+			providerCostMicros: receipts.providerCostMicros,
+			metadata: receipts.metadata,
+		})
+		.from(receipts)
+		.where(
+			and(
+				eq(receipts.provider, "workers-ai"),
+				eq(receipts.providerResource, ""),
+				eq(receipts.reconciledBy, "job:cloudflare-billable-usage"),
+				eq(jsonRead(db, receipts.metadata, ["accountId"]), input.accountId),
+				gte(receipts.periodStart, input.from),
+				lt(receipts.periodStart, input.until),
+			),
+		);
 }
 
 /** Compare a closed day with the preceding seven calendar days, excluding itself.

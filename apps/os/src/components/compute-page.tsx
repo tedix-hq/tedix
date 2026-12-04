@@ -30,6 +30,7 @@ import { useTheme } from "@/hooks/use-theme";
 import {
 	formatCount,
 	formatUsd,
+	formatUsdMicros,
 	formatPercent,
 	formatPercentPoints,
 	formatCompact,
@@ -51,6 +52,7 @@ const providerNames: Record<string, string> = {
 };
 const providerName = (harness: string) => providerNames[harness] ?? harness;
 const creditsName = "Tedix credits";
+const cloudflareName = "Cloudflare";
 const plans = [
 	["Codex", "codex"],
 	["Claude Max", "claude-code", "claude"],
@@ -224,6 +226,9 @@ function UsageMetrics({
 	const { theme } = useTheme();
 	const summary = totals(usage.groups);
 	const showCost = mode === "Cost";
+	const cloudflare = showCost ? usage.cloudflare : undefined;
+	const chartHourly = hourly && !cloudflare?.rows.length;
+	const bucketKey = (bucket: string) => bucket.slice(0, chartHourly ? 13 : 10);
 	const models = byModel(usage.groups).sort(
 		(a, b) =>
 			(showCost
@@ -251,6 +256,7 @@ function UsageMetrics({
 		new Set([
 			...usage.groups.map((row) => providerName(row.harness)),
 			...(showCost && creditCost !== null ? [creditsName] : []),
+			...(cloudflare?.rows.length ? [cloudflareName] : []),
 		]),
 	).sort();
 	const colors = new Map(
@@ -260,19 +266,16 @@ function UsageMetrics({
 		]),
 	);
 	const buckets = new Map<string, Map<string, number>>();
-	const step = hourly ? 3_600_000 : 86_400_000;
+	const step = chartHourly ? 3_600_000 : 86_400_000;
 	for (
 		let ms = Math.floor(Date.parse(usage.from) / step) * step;
 		ms < Date.parse(usage.to);
 		ms += step
 	) {
-		buckets.set(
-			new Date(ms).toISOString().slice(0, hourly ? 13 : 10),
-			new Map(),
-		);
+		buckets.set(bucketKey(new Date(ms).toISOString()), new Map());
 	}
 	for (const row of usage.groups) {
-		const bucket = buckets.get(row.bucket);
+		const bucket = buckets.get(bucketKey(row.bucket));
 		if (!bucket) continue;
 		const provider = providerName(row.harness);
 		const value = showCost ? row.costUsd : (row.input ?? 0) + (row.output ?? 0);
@@ -280,24 +283,44 @@ function UsageMetrics({
 			bucket.set(provider, (bucket.get(provider) ?? 0) + value);
 	}
 	if (showCost && usdPerCredit !== null) {
-		for (const row of usage.credits)
-			buckets.get(row.bucket)?.set(creditsName, row.credits * usdPerCredit);
+		for (const row of usage.credits) {
+			const bucket = buckets.get(bucketKey(row.bucket));
+			if (bucket)
+				bucket.set(
+					creditsName,
+					(bucket.get(creditsName) ?? 0) + row.credits * usdPerCredit,
+				);
+		}
 	}
+	const dailyCloudflare = new Map<string, number>();
+	for (const row of cloudflare?.rows ?? [])
+		dailyCloudflare.set(
+			row.day,
+			(dailyCloudflare.get(row.day) ?? 0) + row.costMicros,
+		);
+	for (const [day, costMicros] of dailyCloudflare)
+		buckets.get(day)?.set(cloudflareName, costMicros / 1_000_000);
 	const shares = new Map<string, number>();
 	const bars = Array.from(buckets, ([bucket, values]) => {
-		let sum = 0;
+		let positive = 0;
+		let negative = 0;
 		for (const [provider, value] of values) {
-			shares.set(provider, (shares.get(provider) ?? 0) + value);
-			sum += value;
+			if (value < 0) negative += value;
+			else {
+				shares.set(provider, (shares.get(provider) ?? 0) + value);
+				positive += value;
+			}
 		}
-		return { bucket, values, sum };
+		return { bucket, values, positive, negative };
 	});
-	const max = Math.max(0, ...bars.map((bar) => bar.sum));
-	const total = bars.reduce((sum, bar) => sum + bar.sum, 0);
+	const max = Math.max(0, ...bars.map((bar) => bar.positive));
+	const min = Math.min(0, ...bars.map((bar) => bar.negative));
+	const range = max - min;
+	const total = bars.reduce((sum, bar) => sum + bar.positive, 0);
 	const describeValue = (value: number) =>
 		showCost ? formatUsd(value) : formatCount(value);
 	const label = (bucket: string) =>
-		hourly
+		chartHourly
 			? formatDateTime(bucket + ":00:00Z", { hour: "numeric", timeZone: "UTC" })
 			: formatDateTime(bucket + "T00:00:00Z", {
 					month: "short",
@@ -343,19 +366,19 @@ function UsageMetrics({
 						)}
 					</p>
 				)}
-				{max > 0 ? (
+				{range > 0 ? (
 					<figure
-						aria-label={`${mode} by provider and ${hourly ? "hour" : "day"} (UTC)`}
+						aria-label={`${mode} by provider and ${chartHourly ? "hour" : "day"} (UTC)`}
 					>
 						<div
 							className="flex h-40 items-stretch gap-px border-b border-kumo-hairline pt-1 sm:gap-1"
 							role="list"
 						>
-							{bars.map(({ bucket, values, sum }) => (
+							{bars.map(({ bucket, values, positive, negative }) => (
 								<div
 									key={bucket}
 									role="listitem"
-									className="flex min-w-0 flex-1 items-end"
+									className="relative min-w-0 flex-1"
 									title={[
 										label(bucket),
 										...Array.from(
@@ -363,11 +386,20 @@ function UsageMetrics({
 											([name, value]) => `${name} ${describeValue(value)}`,
 										),
 									].join(" · ")}
-									aria-label={`${label(bucket)}, ${describeValue(sum)}`}
+									aria-label={[
+										label(bucket),
+										...Array.from(
+											values,
+											([name, value]) => `${name} ${describeValue(value)}`,
+										),
+									].join(", ")}
 								>
 									<div
-										className="flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
-										style={{ height: `${(100 * sum) / max}%` }}
+										className="absolute flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
+										style={{
+											bottom: `${(-100 * min) / range}%`,
+											height: `${(100 * positive) / range}%`,
+										}}
 									>
 										{series.map((name) => {
 											const value = values.get(name) ?? 0;
@@ -377,13 +409,23 @@ function UsageMetrics({
 														key={name}
 														style={{
 															backgroundColor: colors.get(name),
-															height: `${(100 * value) / sum}%`,
+															height: `${(100 * value) / positive}%`,
 														}}
 													/>
 												)
 											);
 										})}
 									</div>
+									{negative < 0 && (
+										<div
+											className="absolute w-full rounded-b-sm"
+											style={{
+												top: `${(100 * max) / range}%`,
+												height: `${(-100 * negative) / range}%`,
+												backgroundColor: colors.get(cloudflareName),
+											}}
+										/>
+									)}
 								</div>
 							))}
 						</div>
@@ -502,6 +544,7 @@ function UsageMetrics({
 					</table>
 				</div>
 			)}
+			{cloudflare && <CloudflareCostTable usage={cloudflare} />}
 			{usage.overEstimate.length > 0 && (
 				<section aria-label="Over estimate">
 					<h2 className="font-semibold">Over estimate</h2>
@@ -613,9 +656,135 @@ function ModelBreakdown({ rows }: { rows: AgentUsage["groups"] }) {
 	);
 }
 
+function CloudflareCostTable({
+	usage,
+}: {
+	usage: NonNullable<AgentUsage["cloudflare"]>;
+}) {
+	const products = Array.from(
+		groupBy(usage.rows, (row) => row.service),
+		([name, rows]) => ({
+			name,
+			costMicros: rows.reduce((sum, row) => sum + row.costMicros, 0),
+		}),
+	).sort((a, b) => b.costMicros - a.costMicros || a.name.localeCompare(b.name));
+	const billedMicros = products.reduce((sum, row) => sum + row.costMicros, 0);
+	const ai = usage.workersAi;
+	const variance =
+		ai?.expectedCredits == null || ai.expectedCredits === 0
+			? null
+			: Math.abs(ai.chargedCredits - ai.expectedCredits) / ai.expectedCredits;
+	const outOfRange =
+		(variance !== null && variance > 0.1) ||
+		(ai?.expectedCredits === 0 && ai.chargedCredits > 0);
+	return (
+		<section className="grid gap-2" aria-label="Cloudflare billed usage">
+			<h2 className="font-semibold">Cloudflare billed usage</h2>
+			{products.length ? (
+				<table className="w-full border-collapse text-sm tabular-nums">
+					<thead className="text-kumo-subtle">
+						<tr>
+							<th scope="col" className="py-2 text-left font-medium">
+								Product
+							</th>
+							<th scope="col" className="py-2 text-right font-medium">
+								Billed cost
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{products.map(({ name, costMicros }) => (
+							<tr key={name} className="border-t border-kumo-hairline">
+								<th scope="row" className="py-2 text-left font-medium">
+									{name}
+								</th>
+								<td className="text-right">{formatUsdMicros(costMicros)}</td>
+							</tr>
+						))}
+					</tbody>
+					<tfoot className="border-t border-kumo-hairline">
+						<tr>
+							<th scope="row" className="py-2 text-left">
+								Cloudflare total
+							</th>
+							<td className="text-right font-semibold">
+								{formatUsdMicros(billedMicros)}
+							</td>
+						</tr>
+					</tfoot>
+				</table>
+			) : (
+				<p className="text-sm text-kumo-subtle">
+					No daily Cloudflare billing data is available for this period.
+				</p>
+			)}
+			{ai ? (
+				<p className="text-sm">
+					Workers AI ·{" "}
+					{ai.neurons === null
+						? "Neuron count unavailable"
+						: `${formatCount(ai.neurons)} neurons`}{" "}
+					· {formatUsdMicros(ai.billedMicros)} billed ·{" "}
+					{formatCount(ai.chargedCredits)} Tedix credits charged
+					{ai.expectedCredits !== null &&
+						` · ${formatCount(ai.expectedCredits)} estimated credits at standard AI pricing`}
+					{outOfRange && (
+						<strong className="block text-kumo-warning">
+							{variance === null
+								? "Credits were charged against a zero bill."
+								: `Difference exceeds 10% (${formatPercent(variance)}).`}
+						</strong>
+					)}
+				</p>
+			) : (
+				products.length > 0 && (
+					<p className="text-sm text-kumo-subtle">
+						Workers AI reconciliation is unavailable for this period.
+					</p>
+				)
+			)}
+		</section>
+	);
+}
+
 function PlanLimits({ usage }: { usage: AgentUsage }) {
+	const cloudflare = usage.cloudflare;
+	const creditBalance = cloudflare?.balance;
 	return (
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
+			{cloudflare && (
+				<div className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
+					<h2 className="text-sm font-semibold">Cloudflare startup credits</h2>
+					<div className="grid min-w-0 gap-1 text-sm">
+						{creditBalance ? (
+							<>
+								<span>
+									{formatUsd(creditBalance.remainingCents / 100)} of{" "}
+									{formatUsd(creditBalance.originalCents / 100)} remaining
+									(confirmed)
+								</span>
+								<span>
+									{formatUsd(
+										(creditBalance.originalCents -
+											creditBalance.remainingCents) /
+											100,
+									)}{" "}
+									used
+								</span>
+							</>
+						) : (
+							<span className="text-kumo-subtle">
+								Credit balance unavailable
+							</span>
+						)}
+						<span>
+							{cloudflare.recentDailyCostMicros === null
+								? "Seven-day billing average unavailable"
+								: `${formatUsdMicros(cloudflare.recentDailyCostMicros)} per day billed over the last 7 complete UTC days`}
+						</span>
+					</div>
+				</div>
+			)}
 			{plans.map(([name, ...keys]) => {
 				const reading = keys
 					.flatMap((key) => usage.limits[key] ?? [])

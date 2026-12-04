@@ -92,7 +92,9 @@ function consumptionMeter(row: {
 	return null;
 }
 
-async function latestCreditFx(db: DbQueryClient): Promise<CreditFxRate | null> {
+export async function latestCreditFx(
+	db: DbQueryClient,
+): Promise<CreditFxRate | null> {
 	const planVersions = coreTable(db, schemaPlanVersions);
 	const rows = await db
 		.select({ creditFx: planVersions.creditFx })

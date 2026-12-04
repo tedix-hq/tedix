@@ -353,6 +353,32 @@ export const AgentUsageSchema = z.object({
 		z.object({ bucket: z.string(), credits: z.number().nonnegative() }),
 	),
 	creditFx: CreditFxRateSchema.nullable(),
+	cloudflare: z
+		.object({
+			rows: z.array(
+				z.object({
+					day: z.iso.date(),
+					service: z.string(),
+					costMicros: z.number().int(),
+				}),
+			),
+			balance: z
+				.object({
+					remainingCents: z.number().int().nonnegative(),
+					originalCents: z.number().int().positive(),
+				})
+				.nullable(),
+			recentDailyCostMicros: z.number().nullable(),
+			workersAi: z
+				.object({
+					neurons: z.number().nonnegative().nullable(),
+					billedMicros: z.number().int().nonnegative(),
+					chargedCredits: z.number().int().nonnegative(),
+					expectedCredits: z.number().int().nonnegative().nullable(),
+				})
+				.nullable(),
+		})
+		.optional(),
 	limits: z.record(z.string(), RunnerPlanUsageSchema),
 	overEstimate: z.array(
 		z.object({

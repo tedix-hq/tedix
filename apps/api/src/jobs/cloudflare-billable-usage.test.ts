@@ -175,10 +175,18 @@ describe("cloudflare billable usage ingestion", () => {
 		vi.stubGlobal(
 			"fetch",
 			respondWith([
-				workersAiRow({ ServiceName: "Workers AI", ContractedCost: 1 }),
+				workersAiRow({
+					ServiceName: "Workers AI",
+					ContractedCost: 9,
+					BilledCost: 1,
+					ConsumedUnit: "Neurons",
+					ConsumedQuantity: 400,
+				}),
 				workersAiRow({
 					ServiceName: "Workers AI Embeddings",
 					ContractedCost: 0.25,
+					ConsumedUnit: "Requests",
+					ConsumedQuantity: 100,
 				}),
 			]),
 		);
@@ -190,6 +198,8 @@ describe("cloudflare billable usage ingestion", () => {
 		const call = recordBillingProviderReconciliation.mock
 			.calls[0]?.[1] as Record<string, unknown>;
 		expect(call.providerCostMicros).toBe(1_250_000);
+		expect(call.includeLedgerCredits).toBe(true);
+		expect(call.metadata).toMatchObject({ neurons: 400 });
 	});
 
 	it("stores non-inference daily costs without minting variance rows", async () => {

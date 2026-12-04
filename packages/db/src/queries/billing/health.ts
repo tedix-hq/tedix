@@ -236,6 +236,7 @@ export async function recordBillingProviderReconciliation(
 		ledgerCostMicrosOverride?: number;
 		/** Row count behind an overridden ledger total, for the same reason. */
 		usageRowCountOverride?: number;
+		includeLedgerCredits?: boolean;
 		metadata?: Record<string, JsonValue>;
 		now: string;
 	},
@@ -256,6 +257,9 @@ export async function recordBillingProviderReconciliation(
 		.select({
 			ledgerCostMicros: sql<number>`COALESCE(SUM(${chargesTable.providerCostMicros}), 0)`,
 			usageRowCount: sql<number>`COUNT(*)`,
+			ledgerCredits: sql<number>`COALESCE(SUM(${chargesTable.credits}), 0)`.as(
+				"ledger_credits",
+			),
 		})
 		.from(chargesTable)
 		.where(
@@ -270,6 +274,12 @@ export async function recordBillingProviderReconciliation(
 		input.ledgerCostMicrosOverride ?? Number(totals[0]?.ledgerCostMicros ?? 0);
 	const usageRowCount =
 		input.usageRowCountOverride ?? Number(totals[0]?.usageRowCount ?? 0);
+	const metadata = input.includeLedgerCredits
+		? {
+				...input.metadata,
+				ledgerCredits: Number(totals[0]?.ledgerCredits ?? 0),
+			}
+		: (input.metadata ?? {});
 	const varianceMicros = input.providerCostMicros - ledgerCostMicros;
 	const toleranceMicros = Math.max(
 		1_000,
@@ -297,7 +307,7 @@ export async function recordBillingProviderReconciliation(
 			evidenceRef: input.evidenceRef,
 			reconciledBy: input.reconciledBy,
 			reconciledAt: input.now,
-			metadata: input.metadata ?? {},
+			metadata,
 			createdAt: input.now,
 			updatedAt: input.now,
 		})
@@ -317,7 +327,7 @@ export async function recordBillingProviderReconciliation(
 				evidenceRef: input.evidenceRef,
 				reconciledBy: input.reconciledBy,
 				reconciledAt: input.now,
-				metadata: input.metadata ?? {},
+				metadata,
 				updatedAt: input.now,
 			},
 		})

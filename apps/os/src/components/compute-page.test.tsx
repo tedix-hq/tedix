@@ -55,7 +55,7 @@ const usage: AgentUsage = {
 	overEstimate: [],
 };
 
-function render(permissions: string[]) {
+function render(permissions: string[], cloudflare?: AgentUsage["cloudflare"]) {
 	const client = new QueryClient();
 	authority.permissions = permissions;
 	const billing = handleLocalRpc("/api/rpc/billing/getOverview", "POST", {
@@ -65,7 +65,7 @@ function render(permissions: string[]) {
 	client.setQueryData(
 		osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
 			.queryKey,
-		usage,
+		{ ...usage, cloudflare },
 	);
 	const html = renderToStaticMarkup(
 		<QueryClientProvider client={client}>
@@ -109,5 +109,38 @@ describe("Usage and Billing access", () => {
 		).toEqual(["2", "60", "50%", "$2.00", "$2.00"]);
 		expect(body.querySelectorAll("figure")).toHaveLength(1);
 		expect(body.querySelector('a[href="/admin/billing"]')).toBeNull();
+	});
+
+	it("shows the billed Cloudflare day and products with the Workers AI credit variance", () => {
+		const body = render(["billing:read"], {
+			rows: [
+				{
+					day: "2026-10-02",
+					service: "Dynamic Workers",
+					costMicros: 30_000_000,
+				},
+				{ day: "2026-10-02", service: "Workers AI", costMicros: 12_500_000 },
+			],
+			balance: null,
+			recentDailyCostMicros: null,
+			workersAi: {
+				neurons: 1_000_000,
+				billedMicros: 12_500_000,
+				chargedCredits: 1_450,
+				expectedCredits: 1_250,
+			},
+		});
+		const chart = body.querySelector(
+			'[aria-label="Cost by provider and day (UTC)"]',
+		);
+		expect(chart?.querySelector('[title*="Cloudflare $42.50"]')).not.toBeNull();
+		const cloudflare = body.querySelector(
+			'[aria-label="Cloudflare billed usage"]',
+		);
+		expect(cloudflare?.querySelector("tbody tr")?.textContent).toContain(
+			"Dynamic Workers$30.00",
+		);
+		expect(cloudflare?.querySelector("tfoot")?.textContent).toContain("$42.50");
+		expect(cloudflare?.textContent).toContain("Difference exceeds 10% (16%)");
 	});
 });

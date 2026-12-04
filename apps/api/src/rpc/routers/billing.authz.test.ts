@@ -1,8 +1,15 @@
 import { createRouterClient } from "@orpc/server";
+import * as billingDashboard from "@tedix/db/queries/billing/dashboard";
+import * as runnerUsage from "@tedix/db/queries/work-items/attempt-outcomes";
+import * as dispatcherHealth from "@tedix/db/queries/work-items/dispatcher-health";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const cloudflareCosts = vi.hoisted(() => vi.fn());
+const cloudflareUsageReport = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/cloudflare-usage-report", () => ({
+	readCloudflareUsageReport: cloudflareUsageReport,
+}));
 const platformCostMargin = vi.hoisted(() => vi.fn());
 vi.mock("@tedix/db/queries/billing/platform-cost-margin", () => ({
 	getPlatformCostMargin: platformCostMargin,
@@ -721,6 +728,47 @@ describe("complimentary internal plan authority", () => {
 });
 
 describe("Cloudflare account costs require platform authority", () => {
+	it("starts the account-wide Usage read only for a platform principal", async () => {
+		using runs = vi
+			.spyOn(runnerUsage, "readRunnerUsage")
+			.mockResolvedValue({ groups: [], unpriced: [] });
+		using estimates = vi
+			.spyOn(runnerUsage, "listWorkOverEstimate")
+			.mockResolvedValue([]);
+		using reports = vi
+			.spyOn(dispatcherHealth, "listDispatcherHealthReports")
+			.mockResolvedValue([]);
+		using credits = vi
+			.spyOn(billingDashboard, "listCreditUsageBuckets")
+			.mockResolvedValue([]);
+		creditStorage.getCreditPoolSnapshot
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce(null);
+		const report = {
+			rows: [],
+			balance: null,
+			recentDailyCostMicros: null,
+			workersAi: null,
+		};
+		cloudflareUsageReport.mockReset().mockResolvedValue(report);
+		const tenant = createRouterClient(billingContractRouter, {
+			context: context(["billing:read"], true),
+		});
+		const tenantUsage = await tenant.getAgentUsage({ period: "7d" });
+		expect(tenantUsage.cloudflare).toBeUndefined();
+		expect(cloudflareUsageReport).not.toHaveBeenCalled();
+
+		const platformContext = context(["billing:read"], true);
+		platformContext.user!.scopes = ["platform:admin"];
+		const platform = createRouterClient(billingContractRouter, {
+			context: platformContext,
+		});
+		await expect(
+			platform.getAgentUsage({ period: "7d" }),
+		).resolves.toMatchObject({ cloudflare: report });
+		expect(cloudflareUsageReport).toHaveBeenCalledTimes(1);
+	});
+
 	it.each([false, true])(
 		"denies organization billing readers (human=%s)",
 		async (human) => {

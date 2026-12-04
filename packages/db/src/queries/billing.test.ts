@@ -1073,6 +1073,7 @@ describe("billing admission and settlement", () => {
 			providerCostMicros: 8_000,
 			evidenceRef: "azure-export:test",
 			reconciledBy: "operator-1",
+			includeLedgerCredits: true,
 			now,
 		});
 		expect(reconciliation).toMatchObject({
@@ -1081,6 +1082,7 @@ describe("billing admission and settlement", () => {
 			providerCostMicros: 8_000,
 			varianceMicros: 6_000,
 			usageRowCount: 1,
+			metadata: { ledgerCredits: 1 },
 		});
 		expect(
 			sqlite
