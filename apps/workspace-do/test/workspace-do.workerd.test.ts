@@ -1931,7 +1931,7 @@ describe("WorkspaceDO", () => {
 		).toHaveLength(0);
 		expect(
 			JSON.stringify(await ws.readMessages(scope, missing.conversationId)),
-		).toContain("server.js is required");
+		).toContain("server.js (or server.ts) is required");
 		expect(await appRows()).toEqual([]);
 		const createRecords = async () =>
 			(await ws.readChangeRecords(scope, { resource: "app" })).filter(
