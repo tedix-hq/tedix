@@ -10584,6 +10584,16 @@ ${message.body}`,
 			if (!adopted && receipt.pricing?.basis === "subscription_share") {
 				if (!subscriptionLedger || hostedClaude)
 					receipt.quotaBefore = await readQuota(false, hostedClaude);
+				if (hostedClaude) {
+					const now = Date.now();
+					const cached = receipt.quotaBefore;
+					if (
+						cached?.source !== "native" ||
+						cached.observedAt > now ||
+						now - cached.observedAt > policy.signalMaxAgeMs
+					)
+						receipt.quotaBefore = await readQuota(true, true);
+				}
 				receipt.quotaStartedAt = Date.now();
 			}
 			// Keep the terminal result across the pending read as well: after the

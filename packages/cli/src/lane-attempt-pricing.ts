@@ -98,50 +98,67 @@ export async function estimateSubscriptionShare(
 	maxAgeMs: number,
 	attemptUsage: { input: number; output: number } | null | undefined,
 	windowTokensSince: (since: number, until: number) => Promise<number>,
-	priorReading?: BudgetSnapshot,
+	launchReading?: BudgetSnapshot,
 ): Promise<number | undefined> {
-	const recent = (
-		snapshot: BudgetSnapshot | undefined,
-	): snapshot is BudgetSnapshot =>
-		snapshot?.source === "native" &&
-		Math.abs(finishedAt - snapshot.observedAt) <= maxAgeMs;
-	const hasFinalReading = recent(reading) && reading.observedAt >= startedAt;
-	const snapshot = hasFinalReading ? reading : priorReading;
-	if (
-		!recent(snapshot) ||
-		(!hasFinalReading && snapshot.observedAt > startedAt) ||
-		!attemptUsage
-	)
-		return undefined;
+	if (!attemptUsage) return;
 	const attemptTokens = attemptUsage.input + attemptUsage.output;
 	if (!Number.isSafeInteger(attemptTokens) || attemptTokens <= 0) return;
-	const windows = pricingWindows(price, snapshot);
-	const window = windows[0];
-	if (windows.length !== 1 || !window?.resetAt || !window.usedPercent) return;
-	const windowStart = window.resetAt - price.windowMinutes * 60_000;
+
+	const priceFromWindow = async (
+		snapshot: BudgetSnapshot,
+		asOf: number,
+		includesAttempt: boolean,
+	) => {
+		const windows = pricingWindows(price, snapshot);
+		const window = windows[0];
+		if (windows.length !== 1 || !window?.resetAt || !window.usedPercent) return;
+		const windowStart = window.resetAt - price.windowMinutes * 60_000;
+		if (
+			startedAt < windowStart ||
+			snapshot.observedAt < windowStart ||
+			Math.max(snapshot.observedAt, asOf) >= window.resetAt
+		)
+			return;
+		try {
+			const windowTokens = await windowTokensSince(
+				windowStart,
+				includesAttempt ? finishedAt : snapshot.observedAt,
+			);
+			if (
+				!Number.isSafeInteger(windowTokens) ||
+				windowTokens < (includesAttempt ? attemptTokens : 1)
+			)
+				return;
+			const usedWindowUsd =
+				(window.usedPercent / 100) *
+				price.monthlyPriceUsd *
+				(price.windowMinutes / (30 * 24 * 60));
+			const usdPerToken = usedWindowUsd / windowTokens;
+			const usd = attemptTokens * usdPerToken;
+			if (Number.isSafeInteger(Math.round(usd * 1_000_000)) && usd > 0)
+				return usd;
+		} catch {
+			// A missing ledger prevents pricing from this reading.
+		}
+	};
+
 	if (
-		startedAt < windowStart ||
-		snapshot.observedAt < windowStart ||
-		finishedAt >= window.resetAt
-	)
-		return;
-	try {
-		// Pair a pre-run quota snapshot with usage through the same instant.
-		const windowTokens = await windowTokensSince(
-			windowStart,
-			hasFinalReading ? finishedAt : snapshot.observedAt,
-		);
-		if (windowTokens < attemptTokens) return;
-		const usedWindowUsd =
-			(window.usedPercent / 100) *
-			price.monthlyPriceUsd *
-			(price.windowMinutes / (30 * 24 * 60));
-		const usd = (attemptTokens / windowTokens) * usedWindowUsd;
-		if (Number.isSafeInteger(Math.round(usd * 1_000_000)) && usd > 0)
-			return usd;
-	} catch {
-		// Inaccessible local history leaves the estimate unknown.
+		reading?.source === "native" &&
+		reading.observedAt >= startedAt &&
+		Math.abs(finishedAt - reading.observedAt) <= maxAgeMs
+	) {
+		const estimate = await priceFromWindow(reading, finishedAt, true);
+		if (estimate !== undefined) return estimate;
 	}
+
+	// Launch quota and its ledger describe an earlier price per token.
+	// Neither the end of that quota window nor the size of this run changes that sample.
+	if (
+		launchReading?.source === "native" &&
+		launchReading.observedAt <= startedAt &&
+		startedAt - launchReading.observedAt <= maxAgeMs
+	)
+		return priceFromWindow(launchReading, startedAt, false);
 }
 
 function tokenTotal(

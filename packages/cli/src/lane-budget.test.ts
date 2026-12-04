@@ -244,13 +244,13 @@ it("prices thread host tokens against the account-wide weekly allowance", async 
 	);
 });
 
-it("prices hosted Claude from a recent launch quota when the final quota is stale", async () => {
+it("prices hosted Claude from the launch token rate when final pricing is unavailable", async () => {
 	const minute = 60_000;
 	const windowMinutes = 10_080;
 	const startedAt = Date.parse("2026-12-04T10:17:30Z");
-	const finishedAt = startedAt + 30_000;
+	const finishedAt = startedAt + 6 * minute;
 	const resetAt = startedAt + 60 * minute;
-	const priorReading = {
+	const launchReading = {
 		source: "native" as const,
 		observedAt: startedAt - 2 * minute,
 		windows: [
@@ -262,42 +262,55 @@ it("prices hosted Claude from a recent launch quota when the final quota is stal
 			},
 		],
 	};
-	const history = mock(async (_since: number, until: number) =>
-		until === priorReading.observedAt ? 1_000 : 2_000,
+	const finalReading = { ...launchReading, observedAt: finishedAt };
+	const history = mock(async (_since: number, until: number): Promise<number> =>
+		until === launchReading.observedAt ? 1_000 : 2_000,
 	);
 	const estimate = (
-		reading: typeof priorReading | undefined,
-		before: typeof priorReading,
+		reading: typeof launchReading | undefined,
+		before = launchReading,
+		finish = finishedAt,
 	) =>
 		estimateSubscriptionShare(
 			{ basis: "subscription_share", monthlyPriceUsd: 200, windowMinutes },
 			reading,
 			startedAt,
-			finishedAt,
+			finish,
 			5 * minute,
 			{ input: 240, output: 10 },
 			history,
 			before,
 		);
 
-	expect(await estimate(priorReading, priorReading)).toBeCloseTo(7);
+	expect(
+		await estimate(undefined, launchReading, startedAt + minute),
+	).toBeCloseTo(7);
+	expect(await estimate(undefined)).toBeCloseTo(7);
+	expect(await estimate(launchReading)).toBeCloseTo(7);
+	history.mockImplementationOnce(async () => 200);
+	expect(await estimate(undefined)).toBeCloseTo(35);
+	expect(
+		await estimate(undefined, launchReading, resetAt + minute),
+	).toBeCloseTo(7);
 	expect(history).toHaveBeenLastCalledWith(
 		resetAt - windowMinutes * minute,
-		priorReading.observedAt,
+		launchReading.observedAt,
 	);
-	expect(
-		await estimate({ ...priorReading, observedAt: finishedAt }, priorReading),
-	).toBeCloseTo(3.5);
+	expect(await estimate(finalReading)).toBeCloseTo(3.5);
+	history.mockImplementationOnce(async () => 10);
+	expect(await estimate(finalReading)).toBeCloseTo(7);
 	expect(
 		await estimate(undefined, {
-			...priorReading,
+			...launchReading,
 			observedAt: startedAt - 6 * minute,
 		}),
 	).toBeUndefined();
 	expect(
 		await estimate(undefined, {
-			...priorReading,
-			windows: [{ ...priorReading.windows[0]!, resetAt: finishedAt }],
+			...launchReading,
+			windows: [
+				{ ...launchReading.windows[0]!, resetAt: launchReading.observedAt },
+			],
 		}),
 	).toBeUndefined();
 });
