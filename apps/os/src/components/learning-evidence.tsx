@@ -70,9 +70,8 @@ export interface ExpertiseInput {
 /**
  * Rank domains by weighted competence, strongest first.
  *
- * `domainName` is nullable in the contract; an unnamed domain is labeled by
- * its id rather than dropped, because a hidden domain is a hidden competence
- * claim. Ties break on domain id so the ordering is total and stable.
+ * Keep unnamed domains visible because they still represent competence claims.
+ * Ties break on domain id so the ordering is total and stable.
  */
 export function expertiseRows(
 	expertise: readonly ExpertiseInput[],
@@ -81,7 +80,7 @@ export function expertiseRows(
 		.map((entry) => ({
 			id: entry.id,
 			domainId: entry.domainId,
-			domainName: entry.domainName ?? `domain ${entry.domainId.slice(0, 8)}`,
+			domainName: entry.domainName || "Unknown domain",
 			factCount: entry.factCount,
 			avgConfidence: entry.avgConfidence,
 			competenceScore: entry.competenceScore,

@@ -2403,7 +2403,7 @@ function ApprovalCard({
 					{target}
 					{newTitle ? ` → ${newTitle}` : null}
 					{destinationId
-						? ` → ${destination.data?.workspace.name ?? destinationId}`
+						? ` → ${destination.data?.workspace.name || "Destination workspace"}`
 						: null}
 				</Text>
 			) : null}

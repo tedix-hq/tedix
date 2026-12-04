@@ -356,93 +356,96 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 								</TableRow>
 							</TableHeader>
 							<TableBody>
-								{assignments.map((assignment) => (
-									<TableRow key={assignment.id}>
-										<TableCell className="font-medium">
-											{tediNameMap.get(assignment.tediId) ?? assignment.tediId}
-										</TableCell>
-										<TableCell>
-											<Select
-												value={assignment.role}
-												items={ROLE_LABELS}
-												onValueChange={(role) =>
-													updateRole.mutate({
-														assignmentId: assignment.id,
-														role: parseAssignmentRole(role),
-													})
-												}
-												disabled={
-													assignmentsUnavailable || updateRole.isPending
-												}
-											>
-												<SelectTrigger
-													aria-label={`Role for ${tediNameMap.get(assignment.tediId) ?? assignment.tediId}`}
-													className="w-28"
-													size="sm"
-												>
-													<SelectValue />
-												</SelectTrigger>
-												<SelectContent>
-													<SelectItem value="operator">
-														<Badge variant="primary">Operator</Badge>
-													</SelectItem>
-													<SelectItem value="observer">
-														<Badge variant="secondary">Observer</Badge>
-													</SelectItem>
-												</SelectContent>
-											</Select>
-										</TableCell>
-										<TableCell className="text-kumo-subtle">
-											{absoluteDate(assignment.createdAt)}
-										</TableCell>
-										<TableCell className="text-right">
-											<AlertDialog>
-												<AlertDialogTrigger
-													render={
-														<Button
-															variant="ghost"
-															size="icon-sm"
-															aria-label={`Unassign ${tediNameMap.get(assignment.tediId) ?? assignment.tediId}`}
-															disabled={
-																assignmentsUnavailable ||
-																deleteAssignment.isPending
-															}
-															icon={
-																<Trash size={16} className="text-kumo-danger" />
-															}
-														/>
+								{assignments.map((assignment) => {
+									const tediName =
+										tediNameMap.get(assignment.tediId) || "Unknown tedi";
+									return (
+										<TableRow key={assignment.id}>
+											<TableCell className="font-medium">{tediName}</TableCell>
+											<TableCell>
+												<Select
+													value={assignment.role}
+													items={ROLE_LABELS}
+													onValueChange={(role) =>
+														updateRole.mutate({
+															assignmentId: assignment.id,
+															role: parseAssignmentRole(role),
+														})
 													}
-												/>
-												<AlertDialogContent>
-													<AlertDialogHeader>
-														<AlertDialogTitle>
-															Unassign this tedi?
-														</AlertDialogTitle>
-														<AlertDialogDescription>
-															{tediNameMap.get(assignment.tediId) ??
-																assignment.tediId}{" "}
-															will lose access to this app.
-														</AlertDialogDescription>
-													</AlertDialogHeader>
-													<AlertDialogFooter>
-														<AlertDialogCancel>Cancel</AlertDialogCancel>
-														<AlertDialogAction
-															variant="destructive"
-															disabled={deleteAssignment.isPending}
-															onClick={() =>
-																deleteAssignment.mutate({
-																	assignmentId: assignment.id,
-																})
-															}
-														>
-															Unassign tedi
-														</AlertDialogAction>
-													</AlertDialogFooter>
-												</AlertDialogContent>
-											</AlertDialog>
-										</TableCell>
-									</TableRow>
-								))}
+													disabled={
+														assignmentsUnavailable || updateRole.isPending
+													}
+												>
+													<SelectTrigger
+														aria-label={`Role for ${tediName}`}
+														className="w-28"
+														size="sm"
+													>
+														<SelectValue />
+													</SelectTrigger>
+													<SelectContent>
+														<SelectItem value="operator">
+															<Badge variant="primary">Operator</Badge>
+														</SelectItem>
+														<SelectItem value="observer">
+															<Badge variant="secondary">Observer</Badge>
+														</SelectItem>
+													</SelectContent>
+												</Select>
+											</TableCell>
+											<TableCell className="text-kumo-subtle">
+												{absoluteDate(assignment.createdAt)}
+											</TableCell>
+											<TableCell className="text-right">
+												<AlertDialog>
+													<AlertDialogTrigger
+														render={
+															<Button
+																variant="ghost"
+																size="icon-sm"
+																aria-label={`Unassign ${tediName}`}
+																disabled={
+																	assignmentsUnavailable ||
+																	deleteAssignment.isPending
+																}
+																icon={
+																	<Trash
+																		size={16}
+																		className="text-kumo-danger"
+																	/>
+																}
+															/>
+														}
+													/>
+													<AlertDialogContent>
+														<AlertDialogHeader>
+															<AlertDialogTitle>
+																Unassign this tedi?
+															</AlertDialogTitle>
+															<AlertDialogDescription>
+																{tediName} will lose access to this app.
+															</AlertDialogDescription>
+														</AlertDialogHeader>
+														<AlertDialogFooter>
+															<AlertDialogCancel>Cancel</AlertDialogCancel>
+															<AlertDialogAction
+																variant="destructive"
+																disabled={deleteAssignment.isPending}
+																onClick={() =>
+																	deleteAssignment.mutate({
+																		assignmentId: assignment.id,
+																	})
+																}
+															>
+																Unassign tedi
+															</AlertDialogAction>
+														</AlertDialogFooter>
+													</AlertDialogContent>
+												</AlertDialog>
+											</TableCell>
+										</TableRow>
+									);
+								})}
 							</TableBody>
 						</Table>
 					</div>

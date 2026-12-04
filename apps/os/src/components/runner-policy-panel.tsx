@@ -9,7 +9,12 @@ import {
 	Prohibit,
 	Warning,
 } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQueries,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type {
 	LocalExecutor,
 	OrganizationRunnerPolicy,
@@ -17,7 +22,7 @@ import type {
 	RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { localExecutors } from "@tedix/api-contract/schemas/runner-policy";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -64,8 +69,13 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
+import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { osApi } from "@/lib/api";
-import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import {
+	dispatcherHealthQueryOptions,
+	osQuery,
+	workItemDetailQueryOptions,
+} from "@/lib/os-query-options";
 import {
 	addWorkModelPin,
 	diffRunnerPolicies,
@@ -116,6 +126,7 @@ interface CellEditorTarget {
 
 export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 	const queryClient = useQueryClient();
+	const directory = useContext(WorkActorDirectoryContext);
 	const policyQuery = useQuery(
 		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions(),
 	);
@@ -125,11 +136,28 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 		}),
 	);
 	const healthQuery = useQuery(dispatcherHealthQueryOptions());
+	const currentRevision = policyQuery.data?.current;
+	const activePolicy = currentRevision?.policy ?? policyQuery.data?.inherited;
+	const revisions = historyQuery.data?.revisions ?? [];
+	const pinnedWorkIds = new Set(
+		[
+			...(activePolicy?.routing.workModels ?? []),
+			...revisions.flatMap(({ policy }) => policy.routing.workModels ?? []),
+		].map(({ workItemId }) => workItemId),
+	);
+	const pinnedWork = useQueries({
+		queries: [...pinnedWorkIds].map(workItemDetailQueryOptions),
+	});
+	const workTitles = new Map<string, string>();
+	for (const query of pinnedWork) {
+		if (query.isSuccess) {
+			const { id, title } = query.data.workItem;
+			workTitles.set(id, title);
+		}
+	}
+	const editorName = (userId: string) =>
+		directory.get(`user:${userId}`)?.name || "Unknown member";
 
-	const [confirmation, setConfirmation] = useState<{
-		revision: number;
-		summary: string;
-	} | null>(null);
 	const [editorTarget, setEditorTarget] = useState<CellEditorTarget | null>(
 		null,
 	);
@@ -138,18 +166,22 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 	const saveMutation = useMutation({
 		mutationFn: async (input: {
 			expectedRevision: number;
+			previous: OrganizationRunnerPolicy;
 			policy: OrganizationRunnerPolicy;
 			reason?: string;
-			summary: string;
+			summary?: string;
 		}) => {
-			const saved = await osApi.dispatcherHealth.setRunnerPolicy({
+			// The stored reason is shared with policy readers who may not see the Work.
+			const summary =
+				input.summary ??
+				diffRunnerPolicies(input.previous, input.policy).join("; ");
+			return osApi.dispatcherHealth.setRunnerPolicy({
 				expectedRevision: input.expectedRevision,
 				policy: input.policy,
-				...(input.reason ? { reason: input.reason } : {}),
+				reason: input.reason ?? summary.slice(0, 300),
 			});
-			return { saved, summary: input.summary };
 		},
-		onSuccess: async ({ saved, summary }) => {
+		onSuccess: async (saved) => {
 			queryClient.setQueryData(
 				osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
 				{ current: saved },
@@ -164,7 +196,6 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 					),
 				}),
 			]);
-			setConfirmation({ revision: saved.revision, summary });
 			setEditorOpen(false);
 		},
 		onError: (error) => {
@@ -203,8 +234,6 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 		);
 	}
 
-	const currentRevision = policyQuery.data.current;
-	const activePolicy = currentRevision?.policy ?? policyQuery.data.inherited;
 	if (!activePolicy) {
 		return (
 			<Alert variant="destructive">
@@ -220,20 +249,15 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 	const reports = healthQuery.data?.data ?? [];
 	const providers = resolveProviderSummaries(activePolicy, reports);
 	const gridProviders = providers.filter((p) => p.kind === "thread-host");
-	const revisions = historyQuery.data?.revisions ?? [];
-
 	const commitPolicy = (
 		nextPolicy: OrganizationRunnerPolicy,
 		options?: { reason?: string; summary?: string },
 	) => {
-		const diff = diffRunnerPolicies(activePolicy, nextPolicy);
-		const summary = options?.summary ?? diff.join("; ");
-		setConfirmation(null);
 		saveMutation.mutate({
 			expectedRevision,
+			previous: activePolicy,
 			policy: nextPolicy,
-			reason: options?.reason ?? summary.slice(0, 300),
-			summary,
+			...options,
 		});
 	};
 
@@ -249,7 +273,7 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 					{currentRevision ? (
 						<Text as="span" role="caption" tone="secondary">
 							Updated {absoluteTime(currentRevision.updatedAt)} by{" "}
-							{currentRevision.updatedBy}
+							{editorName(currentRevision.updatedBy)}
 						</Text>
 					) : (
 						<Text as="span" role="caption" tone="secondary">
@@ -264,10 +288,19 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 				)}
 			</div>
 
-			{confirmation && (
+			{saveMutation.isSuccess && (
 				<Alert role="status">
-					<AlertTitle>Saved as revision #{confirmation.revision}</AlertTitle>
-					<AlertDescription>{confirmation.summary}</AlertDescription>
+					<AlertTitle>
+						Saved as revision #{saveMutation.data.revision}
+					</AlertTitle>
+					<AlertDescription>
+						{saveMutation.variables.summary ??
+							diffRunnerPolicies(
+								saveMutation.variables.previous,
+								saveMutation.data.policy,
+								workTitles,
+							).join("; ")}
+					</AlertDescription>
 				</Alert>
 			)}
 
@@ -336,6 +369,7 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 
 			<WorkModelPinsSection
 				policy={activePolicy}
+				workTitles={workTitles}
 				canEdit={canEdit}
 				busy={saveMutation.isPending}
 				onAddPin={(pin) => commitPolicy(addWorkModelPin(activePolicy, pin))}
@@ -346,6 +380,8 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 
 			<PolicyHistorySection
 				revisions={revisions}
+				workTitles={workTitles}
+				editorName={editorName}
 				currentRevisionNumber={currentRevision?.revision ?? null}
 				isPending={historyQuery.isPending}
 				canEdit={canEdit}
@@ -1245,12 +1281,14 @@ function ClefAndFallbackSection({
 
 function WorkModelPinsSection({
 	policy,
+	workTitles,
 	canEdit,
 	busy,
 	onAddPin,
 	onRemovePin,
 }: {
 	policy: OrganizationRunnerPolicy;
+	workTitles: ReadonlyMap<string, string>;
 	canEdit: boolean;
 	busy: boolean;
 	onAddPin: (pin: {
@@ -1298,7 +1336,9 @@ function WorkModelPinsSection({
 						<TableBody>
 							{pins.map((pin) => (
 								<TableRow key={`${pin.workItemId}:${pin.executor}`}>
-									<TableCell className="font-mono">{pin.workItemId}</TableCell>
+									<TableCell>
+										{workTitles.get(pin.workItemId) || "Unknown Work Item"}
+									</TableCell>
 									<TableCell>{formatProviderName(pin.executor)}</TableCell>
 									<TableCell>{pin.model}</TableCell>
 									{canEdit && (
@@ -1386,6 +1426,8 @@ function WorkModelPinsSection({
 
 function PolicyHistorySection({
 	revisions,
+	workTitles,
+	editorName,
 	currentRevisionNumber,
 	isPending,
 	canEdit,
@@ -1393,6 +1435,8 @@ function PolicyHistorySection({
 	onRevert,
 }: {
 	revisions: RunnerPolicyRevision[];
+	workTitles: ReadonlyMap<string, string>;
+	editorName: (userId: string) => string;
 	currentRevisionNumber: number | null;
 	isPending: boolean;
 	canEdit: boolean;
@@ -1421,7 +1465,11 @@ function PolicyHistorySection({
 					<div className="grid gap-2">
 						{revisions.map((rev, index) => {
 							const previous = revisions[index + 1]?.policy ?? null;
-							const diff = diffRunnerPolicies(previous, rev.policy);
+							const diff = diffRunnerPolicies(previous, rev.policy, workTitles);
+							const reason = rev.reason?.replace(
+								/\bWork [\da-f]{8}(?= (?:to|pin on|from) )/gi,
+								"Unknown Work Item",
+							);
 							const isCurrent = rev.revision === currentRevisionNumber;
 							return (
 								<Surface
@@ -1439,7 +1487,8 @@ function PolicyHistorySection({
 													size={13}
 													className="mr-1 inline align-text-bottom"
 												/>
-												{absoluteTime(rev.updatedAt)} · {rev.updatedBy}
+												{absoluteTime(rev.updatedAt)} ·{" "}
+												{editorName(rev.updatedBy)}
 											</Text>
 										</div>
 										{canEdit && !isCurrent && (
@@ -1455,9 +1504,9 @@ function PolicyHistorySection({
 										)}
 									</div>
 
-									{rev.reason && (
+									{reason && (
 										<Text as="p" role="body">
-											{rev.reason}
+											{reason}
 										</Text>
 									)}
 
@@ -1469,8 +1518,8 @@ function PolicyHistorySection({
 										</CollapsibleDefaultTrigger>
 										<CollapsibleDefaultContent>
 											<ul className="mt-2 grid list-disc gap-1 pl-5">
-												{diff.map((line) => (
-													<li key={line}>
+												{diff.map((line, index) => (
+													<li key={`${index}:${line}`}>
 														<Text as="span" role="caption" tone="secondary">
 															{line}
 														</Text>

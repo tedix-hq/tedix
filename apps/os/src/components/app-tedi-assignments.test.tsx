@@ -240,7 +240,10 @@ describe("AppTediAssignments", () => {
 		);
 		const view = mount();
 		await view.render();
-		await settles(() => expect(view.host.textContent).toContain(TEDI_A));
+		await settles(() =>
+			expect(view.host.textContent).toContain("Unknown tedi"),
+		);
+		expect(view.host.textContent).not.toContain(TEDI_A);
 		expect(view.host.textContent).not.toContain("Atlas");
 		expect(button(view.host, "Assign tedi").disabled).toBe(true);
 		await act(async () =>
@@ -249,6 +252,7 @@ describe("AppTediAssignments", () => {
 			),
 		);
 		await settles(() => expect(view.host.textContent).toContain("Atlas"));
+		expect(view.host.textContent).not.toContain("Unknown tedi");
 		expect(button(view.host, "Assign tedi").disabled).toBe(false);
 	});
 
@@ -468,6 +472,29 @@ describe("AppTediAssignments", () => {
 					tediAppAssignmentsByAppQueryOptions(APP_A).queryKey,
 				),
 			).toEqual(serverAssignment),
+		);
+	});
+
+	it("uses a neutral label in assignment rows and controls for missing tedis", async () => {
+		api.listByApp.mockResolvedValue(
+			assignments(assignment(ASSIGNMENT_A, APP_A, TEDI_B)),
+		);
+		const view = mount();
+		await view.render();
+		await settles(() =>
+			expect(view.host.textContent).toContain("Unknown tedi"),
+		);
+		expect(view.host.textContent).not.toContain(TEDI_B);
+		expect(
+			view.host.querySelector('[aria-label="Role for Unknown tedi"]'),
+		).not.toBeNull();
+		await act(async () =>
+			labelledButton(view.host, "Unassign Unknown tedi").click(),
+		);
+		await settles(() =>
+			expect(document.body.textContent).toContain(
+				"Unknown tedi will lose access to this app.",
+			),
 		);
 	});
 

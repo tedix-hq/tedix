@@ -89,7 +89,7 @@ describe("expertiseRows", () => {
 	it("labels an unnamed domain instead of dropping it", () => {
 		const rows = expertiseRows([expertise("a", null, 0.5)]);
 		expect(rows).toHaveLength(1);
-		expect(rows[0]?.domainName).toContain("domain ");
+		expect(rows[0]?.domainName).toBe("Unknown domain");
 	});
 
 	it("breaks ties deterministically so the ordering is total", () => {

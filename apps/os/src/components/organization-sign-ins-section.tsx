@@ -55,14 +55,14 @@ function deviceLabel(device: string | null) {
 }
 
 function personLabel(row: OrganizationMcpSignIn) {
-	return row.memberName ?? row.memberEmail ?? row.descopeUserId;
+	return row.memberName || row.memberEmail || "Unknown member";
 }
 
 function signInDetails(row: OrganizationMcpSignIn) {
 	return [
 		row.clientName ?? "Unnamed agent",
 		deviceLabel(row.device),
-		row.serverSlug ?? row.mcpServerId,
+		row.serverSlug || "Unknown server",
 		`created ${formatDate(row.createdAt)}`,
 		`last used ${formatDate(row.lastUsedAt)}`,
 	].join(" · ");

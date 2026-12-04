@@ -469,7 +469,7 @@ export function groupRunnerProblems(
 		if (!cause) continue;
 		const group = shared.get(cause) ?? { runners: [], since: null };
 		group.runners.push(
-			`${runnerDisplayName(report)} (${report.machineName ?? report.reporterId})`,
+			`${runnerDisplayName(report)} (${report.machineName || "Unknown machine"})`,
 		);
 		const since = report.duty?.problemSince;
 		if (since && (!group.since || Date.parse(since) < Date.parse(group.since)))
@@ -854,7 +854,7 @@ export function groupRunnersByMachine(
 		);
 		const machineName =
 			machineReports.find((report) => report.machineName)?.machineName ??
-			reporterId;
+			"Unknown machine";
 		const cliVersion = machineReports.find(
 			(report) => report.cliVersion,
 		)?.cliVersion;

@@ -771,6 +771,7 @@ export function removeWorkModelPin(
 export function diffRunnerPolicies(
 	previous: OrganizationRunnerPolicy | null,
 	next: OrganizationRunnerPolicy,
+	workTitles?: ReadonlyMap<string, string>,
 ): string[] {
 	if (!previous) {
 		return ["Created initial organization runner policy."];
@@ -870,20 +871,21 @@ export function diffRunnerPolicies(
 	);
 	for (const [key, pin] of nextPins) {
 		const before = prevPins.get(key);
+		const title = workTitles?.get(pin.workItemId) || "Unknown Work Item";
 		if (!before) {
 			lines.push(
-				`Pinned Work ${pin.workItemId.slice(0, 8)} to ${formatProviderName(pin.executor)} (${pin.model})`,
+				`Pinned ${title} to ${formatProviderName(pin.executor)} (${pin.model})`,
 			);
 		} else if (before.model !== pin.model) {
 			lines.push(
-				`Work ${pin.workItemId.slice(0, 8)} pin on ${formatProviderName(pin.executor)}: ${before.model} → ${pin.model}`,
+				`${title} pin on ${formatProviderName(pin.executor)}: ${before.model} → ${pin.model}`,
 			);
 		}
 	}
 	for (const [key, pin] of prevPins) {
 		if (!nextPins.has(key)) {
 			lines.push(
-				`Unpinned Work ${pin.workItemId.slice(0, 8)} from ${formatProviderName(pin.executor)}`,
+				`Unpinned ${workTitles?.get(pin.workItemId) || "Unknown Work Item"} from ${formatProviderName(pin.executor)}`,
 			);
 		}
 	}

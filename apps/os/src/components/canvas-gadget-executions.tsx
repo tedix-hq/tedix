@@ -377,7 +377,7 @@ function ConnectionObservation({
 				],
 				[
 					"Reader",
-					directory.get(`user:${read.actingUserId}`)?.name ?? read.actingUserId,
+					directory.get(`user:${read.actingUserId}`)?.name || "Unknown reader",
 				],
 				[
 					"Own access",

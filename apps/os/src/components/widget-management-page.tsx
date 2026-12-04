@@ -267,7 +267,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 						<Card key={row.installationId}>
 							<CardContent className="py-4">
 								<p className="font-medium text-kumo-strong">
-									{row.businessName ?? `Installation ${row.installationId}`}
+									{row.businessName || "Unnamed installation"}
 								</p>
 								<p className="text-kumo-subtle type-tedix-label">
 									{row.allowedOrigin ?? "Business details unavailable"}
@@ -296,7 +296,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 									{performanceInstallation === "all"
 										? "All customer apps"
 										: selectedPerformanceBusiness
-											? `${selectedPerformanceBusiness.businessName ?? selectedPerformanceBusiness.externalTenantId} · ${new URL(selectedPerformanceBusiness.allowedOrigin).host}`
+											? `${selectedPerformanceBusiness.businessName || "Unnamed installation"} · ${new URL(selectedPerformanceBusiness.allowedOrigin).host}`
 											: "Selected customer app"}
 								</SelectValue>
 							</SelectTrigger>
@@ -307,7 +307,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 										key={row.installationId}
 										value={row.installationId}
 									>
-										{row.businessName ?? row.externalTenantId} ·{" "}
+										{row.businessName || "Unnamed installation"} ·{" "}
 										{new URL(row.allowedOrigin).host}
 									</SelectItem>
 								))}

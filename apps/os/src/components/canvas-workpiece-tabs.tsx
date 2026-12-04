@@ -284,6 +284,7 @@ export function CanvasWorkpieceTabs({
 	selectedKey,
 	gadgets,
 	outputs,
+	repositoryTitles,
 	mediaFiles,
 	participants,
 	rename,
@@ -300,6 +301,7 @@ export function CanvasWorkpieceTabs({
 	participants?: readonly CollabParticipant[];
 	gadgets: readonly { id: string; name: string }[];
 	outputs: readonly { id: string; title: string; kind: string }[];
+	repositoryTitles?: ReadonlyMap<string, string>;
 	mediaFiles?: ReadonlyMap<string, WorkspaceFileMediaKind>;
 	rename?: {
 		workspaceId: string;
@@ -420,7 +422,7 @@ export function CanvasWorkpieceTabs({
 					const gadget = gadgets.find((candidate) => candidate.id === gadgetId);
 					const title =
 						doc.type === "repository"
-							? `Repository · ${doc.id.slice(0, 8)}`
+							? repositoryTitles?.get(doc.id) || "Repository"
 							: (gadget?.name ?? output?.title);
 					const kind =
 						doc.type === "gadget" ? "gadget" : (output?.kind ?? null);
@@ -432,7 +434,10 @@ export function CanvasWorkpieceTabs({
 								: outputWorkshopKindLabel(
 										mediaKind ?? (output?.kind as OsOutputKind | undefined),
 									);
-					const accessibleName = `${title ?? "Workpiece"} (${kindLabel}, ${doc.id}${doc.type === "repository" ? `, session ${doc.attemptId}` : ""})`;
+					const accessibleName =
+						doc.type === "repository"
+							? `${title} (tab ${index + 1})`
+							: `${title ?? "Workpiece"} (${kindLabel}, ${doc.id})`;
 					const selected = key === selectedKey;
 					// An output shown inside a gadget answers to the gadget's key too.
 					const inFile = [

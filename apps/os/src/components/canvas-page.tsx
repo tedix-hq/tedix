@@ -154,6 +154,7 @@ import {
 	canvasOutputsQueryOptions,
 	osQueryKeys,
 	outputDetailQueryOptions,
+	workItemDetailQueryOptions,
 	workspaceResourcesQueryOptions,
 	workspaceOpenQueryOptions,
 } from "@/lib/os-query-options";
@@ -1170,6 +1171,28 @@ export function CanvasPage({
 	);
 	const workspaceId = selectedWorkspace?.id ?? null;
 	const operationalContext = useOsOperationalContext();
+	const authority = operationalContext.data?.authority;
+	const canReviewRepository =
+		workspaceId !== null &&
+		(authority?.role === "owner" || authority?.role === "admin") &&
+		authority.permissions.includes("secrets:manage");
+	const repositoryWorkIds = new Set(
+		openedDocs.filter((doc) => doc.type === "repository").map((doc) => doc.id),
+	);
+	const repositoryWork = useQueries({
+		queries: canReviewRepository
+			? [...repositoryWorkIds].map(workItemDetailQueryOptions)
+			: [],
+	});
+	const repositoryTitles = new Map<string, string>();
+	for (const query of repositoryWork) {
+		if (query.isSuccess) {
+			const work = query.data.workItem;
+			if (work.provenance?.workspaceId === workspaceId) {
+				repositoryTitles.set(work.id, work.title);
+			}
+		}
+	}
 	const canAttachEditor = canEditOutputs(
 		operationalContext.data?.authority.permissions,
 	);
@@ -3102,6 +3125,7 @@ export function CanvasPage({
 											onSelect={selectCanvasTab}
 											opened={openedDocs}
 											outputs={outputs.data?.items ?? []}
+											repositoryTitles={repositoryTitles}
 											rename={
 												workspaceId && canAuthorWorkspace
 													? {

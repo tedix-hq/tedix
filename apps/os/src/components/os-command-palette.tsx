@@ -630,23 +630,25 @@ export function OsCommandPalette({
 					run: () =>
 						void navigate({ to: "/apps/$appId", params: { appId: app.id } }),
 				}));
-		const skillCommands: PaletteCommand[] = (skills.data?.entries ?? []).map(
-			(skill) => ({
-				id: `skill-${skill.id}`,
-				title: skill.title,
-				description: `${skill.slug ?? skill.id.slice(0, 8)} · skill`,
-				icon: Lightning,
-				run: () =>
-					void navigate({
-						to: "/skills/$skillId",
-						params: { skillId: skill.id },
-					}),
-			}),
+		const skillEntries = skills.data?.entries ?? [];
+		const skillTitles = new Map(
+			skillEntries.map((skill) => [skill.id, skill.title]),
 		);
+		const skillCommands: PaletteCommand[] = skillEntries.map((skill) => ({
+			id: `skill-${skill.id}`,
+			title: skill.title,
+			description: skill.slug ? `${skill.slug} · skill` : "Skill",
+			icon: Lightning,
+			run: () =>
+				void navigate({
+					to: "/skills/$skillId",
+					params: { skillId: skill.id },
+				}),
+		}));
 		const runCommands: PaletteCommand[] = (runs.data?.runs ?? []).map(
 			(run) => ({
 				id: `run-${run.id}`,
-				title: run.skillSlug ?? `Skill ${run.skillId.slice(0, 8)}`,
+				title: skillTitles.get(run.skillId) || run.skillSlug || "Unknown skill",
 				description: `${run.status} · automation run`,
 				icon: Pulse,
 				run: () =>

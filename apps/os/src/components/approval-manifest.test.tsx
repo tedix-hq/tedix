@@ -272,7 +272,7 @@ describe("Ordered exact approval review", () => {
 	it("announces unknown outcomes and warns when reconciliation is required", async () => {
 		api.getReviewManifest.mockResolvedValue(manifest);
 		api.resolveReviewManifest.mockResolvedValue({
-			manifest,
+			manifest: { ...manifest, actions: [] },
 			results: [
 				{
 					approvalRequestId: id,
@@ -287,11 +287,10 @@ describe("Ordered exact approval review", () => {
 		await vi.waitFor(() =>
 			expect(host.textContent).toContain("Reconciliation required"),
 		);
-		expect(
-			host
-				.querySelector('[aria-label="Per-request outcomes"]')
-				?.getAttribute("aria-live"),
-		).toBe("polite");
+		const outcomes = host.querySelector('[aria-label="Per-request outcomes"]');
+		expect(outcomes?.getAttribute("aria-live")).toBe("polite");
+		expect(outcomes?.textContent).toContain("Approval request");
+		expect(outcomes?.textContent).not.toContain(id);
 		expect(button("Submit explicit decisions").disabled).toBe(true);
 	});
 	it("keeps an in-flight decision locked across a background snapshot change", async () => {

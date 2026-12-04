@@ -26,6 +26,7 @@ it("groups exchange 502 and memory failures once across affected runners with th
 		}),
 		makeReport({
 			executor: "codex",
+			machineName: undefined,
 			topReason: { reason: "Worker exceeded memory limit", count: 1701 },
 		}),
 	];
@@ -35,7 +36,8 @@ it("groups exchange 502 and memory failures once across affected runners with th
 	expect(groups).toHaveLength(1);
 	expect(groups[0]).toMatchObject({ id: "shared_server", count: 2 });
 	expect(groups[0]!.description).toContain("Devin (Dev MacBook)");
-	expect(groups[0]!.description).toContain("Codex (Dev MacBook)");
+	expect(groups[0]!.description).toContain("Codex (Unknown machine)");
+	expect(groups[0]!.description).not.toContain(reports[1]!.reporterId);
 	expect(groups[0]!.description).toContain("Started 2026-11-28T10:00:00.000Z");
 });
 

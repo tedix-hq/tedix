@@ -458,6 +458,37 @@ describe("mounted palette resource states", () => {
 		);
 	});
 
+	it("labels recent runs by skill title, slug, or a neutral fallback", async () => {
+		const skillId = "3f2a9c1b-8a56-48fb-b275-db6907c21363";
+		const unknownSkillId = "6c702b64-b7da-459c-bfd0-ad01c8fd308b";
+		reads.skills.mockResolvedValue({
+			entries: [{ id: skillId, title: "Weekly digest", slug: null }],
+		});
+		reads.runs.mockResolvedValue({
+			runs: [
+				{ id: "run-1", skillId, status: "completed" },
+				{
+					id: "run-2",
+					skillId: "other",
+					skillSlug: "daily-notes",
+					status: "completed",
+				},
+				{ id: "run-3", skillId: unknownSkillId, status: "completed" },
+			],
+		});
+		await mount();
+		await openPalette();
+		await settled();
+		await search("automation run");
+
+		const runLabels = options().map((row) => row.textContent);
+		expect(runLabels).toHaveLength(3);
+		expect(runLabels.join(" ")).toContain("Weekly digest");
+		expect(runLabels.join(" ")).toContain("daily-notes");
+		expect(runLabels.join(" ")).toContain("Unknown skill");
+		expect(runLabels.join(" ")).not.toContain(unknownSkillId.slice(0, 8));
+	});
+
 	it("lists recently opened workspaces first, newest first, before anything is typed", async () => {
 		reads.workspaces.mockResolvedValue({ items: workspaceRows });
 		reads.preferences.mockResolvedValue({ items: openedRows });

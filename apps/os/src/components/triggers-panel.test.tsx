@@ -207,11 +207,11 @@ describe("dynamicDefinitionsBySkillId", () => {
 
 describe("triggerTitle", () => {
 	it("uses the workflow definition title when the catalog resolved it", () => {
-		expect(triggerTitle(baseSchedule, dynamicDefinition)).toBe("Weekly digest");
+		expect(triggerTitle(dynamicDefinition)).toBe("Weekly digest");
 	});
 
-	it("falls back to the short skill id without a definition", () => {
-		expect(triggerTitle(baseSchedule)).toBe(`skill ${SKILL_ID.slice(0, 8)}`);
+	it("uses a neutral name without a definition", () => {
+		expect(triggerTitle()).toBe("Unknown skill");
 	});
 });
 
@@ -503,7 +503,8 @@ describe("TriggersPanel", () => {
 		workflowsApi.listDefinitionHealth.mockRejectedValue(new Error("down"));
 		const container = renderPanel();
 		await flush();
-		expect(container.textContent).toContain(`skill ${SKILL_ID.slice(0, 8)}`);
+		expect(container.textContent).toContain("Unknown skill");
+		expect(container.textContent).not.toContain(SKILL_ID.slice(0, 8));
 		expect(container.textContent).toContain("Run now");
 	});
 
@@ -531,9 +532,7 @@ describe("TriggersPanel", () => {
 			confirmDestructive: true,
 		});
 		expect(typeof input.idempotencyKey).toBe("string");
-		expect(container.textContent).toContain(
-			`Run ${RUN_ID.slice(0, 8)} dispatched`,
-		);
+		expect(container.textContent).toContain("Run dispatched");
 	});
 
 	it("reports a deduplicated dispatch honestly", async () => {

@@ -58,10 +58,9 @@ const PART_NAMES: Record<string, string> = {
 	hostname: "address",
 };
 
-function docsVersionLabel(id: string, publishedAt?: string | null) {
-	return publishedAt
-		? `Published ${absoluteTime(normalizeD1Timestamp(publishedAt))}`
-		: `Version ${id.slice(0, 7)}`;
+function VersionTime({ date }: { date: string }) {
+	const timestamp = normalizeD1Timestamp(date);
+	return <time dateTime={timestamp}>{absoluteTime(timestamp)}</time>;
 }
 
 function docsBuildFailureReason(error: string) {
@@ -210,7 +209,6 @@ export function SitePage({ siteId }: { siteId: string }) {
 			</Page>
 		);
 	const points = history.data?.recoveryPoints ?? [];
-	const active = points.find((point) => point.active);
 	const changes = [...points].sort((a, b) =>
 		(b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
 	);
@@ -219,7 +217,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 			? docs.data?.releases.find(
 					(release) => release.buildId === site.activeRevisionId,
 				)?.createdAt
-			: active?.createdAt;
+			: points.find((point) => point.id === site.activeRevisionId)?.createdAt;
 	return (
 		<Page width="xl">
 			<PageHeader>
@@ -267,20 +265,15 @@ export function SitePage({ siteId }: { siteId: string }) {
 					{site.activeRevisionId ? (
 						<>
 							{site.status === "active" ? "Live" : "Last live"}:{" "}
-							{site.type === "docs"
-								? docsVersionLabel(
-										site.activeRevisionId,
-										publication,
-									).toLowerCase()
-								: `version ${site.activeRevisionId}`}
-							{publication && site.type === "cms" ? (
+							{publication ? (
 								<>
-									, published{" "}
-									<time dateTime={normalizeD1Timestamp(publication)}>
-										{absoluteTime(normalizeD1Timestamp(publication))}
-									</time>
+									published <VersionTime date={publication} />
 								</>
-							) : null}
+							) : site.type === "cms" && /^\d+$/.test(site.activeRevisionId) ? (
+								`version ${site.activeRevisionId}`
+							) : (
+								"published version"
+							)}
 						</>
 					) : (
 						"Not published yet"
@@ -324,31 +317,33 @@ export function SitePage({ siteId }: { siteId: string }) {
 						) : null}
 						{changes.length ? (
 							<Collection>
-								{changes.slice(0, 5).map((point) => (
-									<li
-										key={point.id}
-										className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-									>
-										<span>
-											{site.type === "docs"
-												? docsVersionLabel(
-														point.id,
-														docs.data?.releases.find(
-															(release) => release.buildId === point.id,
-														)?.createdAt ?? point.createdAt,
-													)
-												: `Version ${point.id}`}
-										</span>
-										{point.createdAt && site.type === "cms" ? (
-											<time
-												className="text-kumo-subtle"
-												dateTime={normalizeD1Timestamp(point.createdAt)}
-											>
-												{absoluteTime(normalizeD1Timestamp(point.createdAt))}
-											</time>
-										) : null}
-									</li>
-								))}
+								{changes.slice(0, 5).map((point) => {
+									const release = docs.data?.releases.find(
+										(release) => release.buildId === point.id,
+									);
+									const date = release?.createdAt ?? point.createdAt;
+									return (
+										<li
+											key={point.id}
+											className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+										>
+											<span>
+												{date ? (
+													<>
+														{site.type === "docs" && !release
+															? "Built"
+															: "Published"}{" "}
+														<VersionTime date={date} />
+													</>
+												) : site.type === "cms" && /^\d+$/.test(point.id) ? (
+													`Version ${point.id}`
+												) : (
+													"Version"
+												)}
+											</span>
+										</li>
+									);
+								})}
 							</Collection>
 						) : history.isSuccess ? (
 							<Text role="body" tone="secondary">
@@ -427,7 +422,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 									<Collection>
 										{docs.data.builds.map((build) => {
 											const live = docs.data.site.activeBuildId === build.id;
-											const rollback = docs.data.releases.some(
+											const release = docs.data.releases.find(
 												(release) => release.buildId === build.id,
 											);
 											return (
@@ -437,11 +432,13 @@ export function SitePage({ siteId }: { siteId: string }) {
 												>
 													<div>
 														<Text role="body" className="break-all">
-															{docsVersionLabel(
-																build.id,
-																docs.data.releases.find(
-																	(release) => release.buildId === build.id,
-																)?.createdAt,
+															{release?.createdAt ? (
+																<>
+																	Published{" "}
+																	<VersionTime date={release.createdAt} />
+																</>
+															) : (
+																"Unpublished version"
 															)}
 														</Text>
 														<Text as="p" role="caption" tone="secondary">
@@ -476,11 +473,11 @@ export function SitePage({ siteId }: { siteId: string }) {
 																onClick={() =>
 																	publish.mutate({
 																		buildId: build.id,
-																		rollback,
+																		rollback: Boolean(release),
 																	})
 																}
 															>
-																{rollback ? "Roll back" : "Make live"}
+																{release ? "Roll back" : "Make live"}
 															</Button>
 														) : null}
 													</div>
@@ -505,7 +502,11 @@ export function SitePage({ siteId }: { siteId: string }) {
 												className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
 											>
 												<div>
-													<Text role="body">Version {point.id}</Text>
+													<Text role="body">
+														{/^\d+$/.test(point.id)
+															? `Version ${point.id}`
+															: "Version"}
+													</Text>
 													{point.createdAt ? (
 														<Text as="p" role="caption" tone="secondary">
 															{absoluteTime(

@@ -494,7 +494,7 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 							key={assignment.id}
 							title={
 								<Text role="body" weight="medium">
-									{appNames.get(assignment.appId) ?? assignment.appId}
+									{appNames.get(assignment.appId) || "Unknown app"}
 								</Text>
 							}
 							trailing={

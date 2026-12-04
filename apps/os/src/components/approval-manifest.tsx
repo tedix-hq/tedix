@@ -341,9 +341,9 @@ export function ApprovalManifestReview({
 									{row.outcome}
 								</Badge>{" "}
 								·{" "}
-								{query.data?.actions.find(
+								{result.manifest.actions.find(
 									(action) => action.approval.id === row.approvalRequestId,
-								)?.approval.description ?? row.approvalRequestId}
+								)?.approval.description || "Approval request"}
 								: {row.reason}
 							</li>
 						))}

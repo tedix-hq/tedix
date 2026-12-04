@@ -46,6 +46,7 @@ describe("workpiece tab accessible names", () => {
 		const opened = [
 			{ type: "repository" as const, id: "work", attemptId: "first" },
 			{ type: "repository" as const, id: "work", attemptId: "second" },
+			{ type: "repository" as const, id: "work-unknown", attemptId: "third" },
 		];
 		const html = renderToStaticMarkup(
 			<CanvasWorkpieceTabs
@@ -53,14 +54,23 @@ describe("workpiece tab accessible names", () => {
 				selectedKey={canvasDocKey(opened[0]!)}
 				gadgets={[]}
 				outputs={[]}
+				repositoryTitles={new Map([["work", "Fix mobile search"]])}
 				onClose={() => {}}
 				onSelect={() => {}}
 			/>,
 		);
 		const doc = new DOMParser().parseFromString(html, "text/html");
 		const tabs = [...doc.querySelectorAll('[role="tab"]')];
-		expect(tabs[0]?.getAttribute("aria-label")).toContain("session first");
-		expect(tabs[1]?.getAttribute("aria-label")).toContain("session second");
+		expect(tabs.map((tab) => tab.textContent)).toEqual([
+			"Fix mobile search",
+			"Fix mobile search",
+			"Repository",
+		]);
+		expect(tabs.map((tab) => tab.getAttribute("aria-label"))).toEqual([
+			"Fix mobile search (tab 1)",
+			"Fix mobile search (tab 2)",
+			"Repository (tab 3)",
+		]);
 		expect(tabs[0]?.id).not.toBe(tabs[1]?.id);
 	});
 

@@ -19,6 +19,28 @@ import {
 } from "./runner-policy";
 
 describe("runner-policy helpers", () => {
+	it("names pinned, updated and unpinned Work in policy diffs", () => {
+		const workItemId = "1ed5e688-86bc-471e-88a0-c904e2192515";
+		const pin = {
+			workItemId,
+			executor: "codex",
+			model: "gpt-6.1-sol",
+		} as const;
+		const pinned = addWorkModelPin(platformRunnerPolicy, pin);
+		const updated = addWorkModelPin(pinned, { ...pin, model: "gpt-6.2-sol" });
+		const titles = new Map([[workItemId, "Fix mobile search"]]);
+
+		expect(diffRunnerPolicies(platformRunnerPolicy, pinned, titles)).toContain(
+			"Pinned Fix mobile search to Codex (gpt-6.1-sol)",
+		);
+		expect(diffRunnerPolicies(pinned, updated, titles)).toContain(
+			"Fix mobile search pin on Codex: gpt-6.1-sol → gpt-6.2-sol",
+		);
+		expect(diffRunnerPolicies(updated, platformRunnerPolicy)).toContain(
+			"Unpinned Unknown Work Item from Codex",
+		);
+	});
+
 	it("applies the 2 Dec changes (OpenCode on Azure, Codex mechanical on 6.1 Terra, unpin items) as a valid policy", () => {
 		const pinnedId = "1ed5e688-86bc-471e-88a0-c904e2192515";
 		let policy = addWorkModelPin(platformRunnerPolicy, {

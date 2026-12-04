@@ -172,17 +172,12 @@ export function dynamicDefinitionsBySkillId(
 	return map;
 }
 
-export function triggerTitle(
-	schedule: Pick<SkillSchedule, "skillId">,
-	definition?: WorkflowDefinition,
-): string {
-	if (definition) {
-		if (definition.kind === "dynamic_skill" && definition.skillSlug) {
-			return definition.title || definition.skillSlug;
-		}
-		return definition.title;
-	}
-	return `skill ${schedule.skillId.slice(0, 8)}`;
+export function triggerTitle(definition?: WorkflowDefinition): string {
+	return (
+		definition?.title ||
+		(definition?.kind === "dynamic_skill" && definition.skillSlug) ||
+		"Unknown skill"
+	);
 }
 
 /** Enabled triggers first, each group by soonest next fire. */
@@ -261,7 +256,7 @@ export function TriggerRow({
 					weight="medium"
 					className="break-words tracking-[-0.2px] sm:truncate"
 				>
-					{triggerTitle(schedule, definition)}
+					{triggerTitle(definition)}
 				</Text>
 				<Text
 					as="span"
@@ -391,7 +386,7 @@ export function TriggersPanel({
 	});
 
 	// Schedule pages need the complete definition inventory to resolve every
-	// skill title; paging this lookup with the schedules exposes raw skill IDs.
+	// skill title; paging this lookup with the schedules leaves names unresolved.
 	const definitions = useQuery(
 		workflowDefinitionsQueryOptions(TRIGGER_DEFINITION_LOOKUP_LIMIT),
 	);
@@ -546,8 +541,8 @@ export function TriggersPanel({
 			{runNow.isSuccess && (
 				<p className="m-0 text-kumo-subtle text-sm" role="status">
 					{runNow.data.deduplicated
-						? `Run ${runNow.data.runId.slice(0, 8)} was already in flight — nothing new was dispatched.`
-						: `Run ${runNow.data.runId.slice(0, 8)} dispatched — track it in Activity.`}
+						? "A run was already in flight — nothing new was dispatched."
+						: "Run dispatched — track it in Activity."}
 				</p>
 			)}
 			{update.isError && (
