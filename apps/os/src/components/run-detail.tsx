@@ -37,7 +37,6 @@ import {
 	CardTitle,
 } from "@/components/kumo/card";
 import { Input } from "@/components/kumo/input";
-import { Link as RecordLink } from "@/components/kumo/link";
 import {
 	Page,
 	PageActions,
@@ -54,6 +53,7 @@ import {
 	RunErrorAlert,
 	RunEvidenceSections,
 	RunTechnicalSection,
+	RunWorkItemLink,
 } from "@/components/run-detail-sections";
 import { useRunWebMcpTools } from "@/components/run-webmcp-tools";
 import { RunTimeline } from "@/components/run-timeline";
@@ -68,7 +68,6 @@ import {
 	runArtifactsQueryOptions,
 	tediCallCostsQueryOptions,
 	tediRationaleQueryOptions,
-	workItemDetailQueryOptions,
 	workflowDefinitionHealthQueryOptions,
 	workflowRetryCandidatesQueryOptions,
 	workflowRunInspectQueryOptions,
@@ -81,18 +80,6 @@ import { useTediNames } from "@/lib/use-tedi-names";
  * therefore part of the generated key — it stays a literal so the read and the
  * post-action invalidation address the same cache entry. */
 const RUN_COST_PERIOD = "30d";
-
-export function RunWorkItemLink({ workItemId }: { workItemId: string }) {
-	const work = useQuery({
-		...workItemDetailQueryOptions(workItemId),
-		retry: false,
-	});
-	return (
-		<RecordLink href={`/work/items/${workItemId}`}>
-			{work.data?.workItem.title || "Work item"}
-		</RecordLink>
-	);
-}
 
 export function extractGateField(
 	step: SkillWorkflowStep,

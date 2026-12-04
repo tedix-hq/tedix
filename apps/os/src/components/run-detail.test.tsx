@@ -16,15 +16,11 @@ import {
 	RunCostsSection,
 	RunErrorAlert,
 	RunEvidenceSections,
-	RunRationaleEmpty,
 	RunRationaleRow,
 	RunStepRow,
-} from "./run-detail-sections";
-import {
-	ConnectionRecoveryNotice,
-	extractGateField,
 	RunWorkItemLink,
-} from "./run-detail";
+} from "./run-detail-sections";
+import { ConnectionRecoveryNotice, extractGateField } from "./run-detail";
 
 it.each(["Restore workspace access", undefined])(
 	"links the run's Work item without showing its ID (%s)",
@@ -74,6 +70,23 @@ describe("run sections", () => {
 		expect(html).toContain("No steps recorded yet");
 		expect(html).not.toContain("This run produced no artifacts");
 		expect(html).not.toContain("No rationale records reference this run");
+		const settled = renderToStaticMarkup(
+			<RunEvidenceSections
+				inspection={inspection}
+				artifacts={pending}
+				rationale={{
+					data: {
+						data: [],
+						pagination: { limit: 10, offset: 0, total: 0, hasMore: false },
+					},
+					isPending: false,
+					isError: false,
+					error: null,
+				}}
+			/>,
+		);
+		expect(settled).toContain("No rationale records reference this run");
+		expect(settled).not.toContain("run-1");
 	});
 
 	it("retains cached artifact rows when a refresh fails", () => {
@@ -327,24 +340,21 @@ describe("RunRationaleRow", () => {
 	};
 
 	it("renders action, rationale, confidence, and links", () => {
-		const html = renderToStaticMarkup(<RunRationaleRow record={record} />);
+		const html = renderToStaticMarkup(
+			<QueryClientProvider client={new QueryClient()}>
+				<RunRationaleRow record={record} />
+			</QueryClientProvider>,
+		);
 		expect(html).toContain("Escalated the invoice");
 		expect(html).toContain("Amount exceeded the autonomous budget.");
 		expect(html).toContain("confidence 85%");
-		expect(html).toContain("work item wi-1");
+		const link = new DOMParser()
+			.parseFromString(html, "text/html")
+			.querySelector("a");
+		expect(link?.getAttribute("href")).toBe("/work/items/wi-1");
+		expect(link?.textContent).toBe("Work item");
 		expect(html).toContain('data-slot="icon-frame"');
 		expect(html).toContain('data-appearance="fill"');
-	});
-});
-
-describe("RunRationaleEmpty", () => {
-	it("aligns the Kumo empty treatment with the section and retains execution context", () => {
-		const html = renderToStaticMarkup(
-			<RunRationaleEmpty runId="run-1" workItemId="work-1" />,
-		);
-		expect(html).toContain('data-appearance="inline"');
-		expect(html).toContain("No rationale records reference this run");
-		expect(html).toContain("run run-1 (work item work-1)");
 	});
 });
 

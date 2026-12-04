@@ -1757,7 +1757,7 @@ export function WorkItemPage({
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
 					<div className="grid gap-4 pt-4">
-						<ClipboardText size="sm" text={item.id} textToCopy={item.id} />
+						<ClipboardText size="sm" text="Work item ID" textToCopy={item.id} />
 						<WorkItemReadOnlyLedgers
 							principalNames={principalNames}
 							workItemId={item.id}

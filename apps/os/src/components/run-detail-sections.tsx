@@ -1,5 +1,5 @@
 import { Brain, Package } from "@phosphor-icons/react";
-import type { UseQueryResult } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type {
 	SkillRun,
 	SkillWorkflowArtifactSummary,
@@ -27,6 +27,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Empty } from "@/components/kumo/empty";
 import { IconFrame } from "@/components/kumo/icon-frame";
+import { Link } from "@/components/kumo/link";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import {
 	Collection,
@@ -48,6 +49,7 @@ import {
 import type { osApi } from "@/lib/api";
 import { callCostRunReading, queryReading } from "@/lib/cost-reading";
 import { formatCount, formatPercent, formatBytes } from "@/lib/format";
+import { workItemDetailQueryOptions } from "@/lib/os-query-options";
 import { formatDurationMs } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -114,13 +116,24 @@ export function RunArtifactRow({
 	);
 }
 
+export function RunWorkItemLink({ workItemId }: { workItemId: string }) {
+	const work = useQuery({
+		...workItemDetailQueryOptions(workItemId),
+		retry: false,
+	});
+	return (
+		<Link href={`/work/items/${workItemId}`}>
+			{work.data?.workItem.title || "Work item"}
+		</Link>
+	);
+}
+
 export function RunRationaleRow({ record }: { record: RationaleRecord }) {
 	const detail = [
 		record.category,
 		`confidence ${formatPercent(record.confidence)}`,
 		record.outcomeStatus,
 	];
-	if (record.workItemId) detail.push(`work item ${record.workItemId}`);
 	return (
 		<li className="flex min-w-0 items-start gap-3 px-3 py-2">
 			<IconFrame appearance="fill">
@@ -135,25 +148,15 @@ export function RunRationaleRow({ record }: { record: RationaleRecord }) {
 				</Text>
 				<Text as="span" role="label" tone="secondary">
 					{detail.join(" · ")}
+					{record.workItemId && (
+						<>
+							{" · "}
+							<RunWorkItemLink workItemId={record.workItemId} />
+						</>
+					)}
 				</Text>
 			</span>
 		</li>
-	);
-}
-
-export function RunRationaleEmpty({
-	runId,
-	workItemId,
-}: {
-	runId: string;
-	workItemId: string | null;
-}) {
-	return (
-		<Empty
-			appearance="inline"
-			title="No rationale records reference this run"
-			description={`No recent decisions link to run ${runId}${workItemId ? ` (work item ${workItemId})` : ""}.`}
-		/>
 	);
 }
 
@@ -272,7 +275,7 @@ export function RunEvidenceSections({
 	inspection: Pick<
 		Awaited<ReturnType<typeof osApi.skills.inspectWorkflowRun>>,
 		"steps" | "toolCalls"
-	> & { run: Pick<SkillRun, "id" | "workItemId"> };
+	> & { run: Pick<SkillRun, "id"> };
 	artifacts: QueryState<
 		Awaited<ReturnType<typeof osApi.skills.listRunArtifacts>>
 	>;
@@ -350,12 +353,7 @@ export function RunEvidenceSections({
 				error={rationale.isError ? rationale.error : null}
 				onRetry={rationale.refetch}
 				retrying={rationale.isFetching}
-				empty={
-					<RunRationaleEmpty
-						runId={run.id}
-						workItemId={run.workItemId ?? null}
-					/>
-				}
+				empty="No rationale records reference this run"
 				renderItem={(record) => (
 					<RunRationaleRow key={record.id} record={record} />
 				)}
