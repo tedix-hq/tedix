@@ -10,6 +10,7 @@ import {
 } from "./lane-budget";
 import {
 	estimateSubscriptionShare,
+	estimateWeeklySubscriptionUse,
 	measureSubscriptionUsage,
 	subscriptionWindowTokens,
 } from "./lane-attempt-pricing";
@@ -19,6 +20,7 @@ import {
 	defaultRoutingPolicy,
 	readRoutingPolicy,
 	routeLocalWork,
+	weeklyPace,
 } from "./lane-routing";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 import { readToolLoad, recordToolPick } from "./lane-tool-load";
@@ -372,6 +374,92 @@ it("counts streamed Claude messages once across project logs", async () => {
 			),
 	);
 	expect(usd).toBeCloseTo(0.2 * (22 / 102), 8);
+});
+
+it("keeps a seven-day interactive reserve only when runner provenance and coverage are known", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-subscription-use-"));
+	dirs.push(dir);
+	const sessions = join(dir, "sessions", "2026", "12", "04");
+	mkdirSync(sessions, { recursive: true });
+	const now = Date.parse("2026-12-04T18:00:00Z");
+	const day = 86_400_000;
+	const reading = {
+		source: "native" as const,
+		observedAt: now,
+		windows: [{ name: "Weekly", usedPercent: 40, resetAt: now + 3 * day }],
+	};
+	const writeSession = (
+		name: string,
+		at: number,
+		count: number,
+		meta: Record<string, string>,
+	) =>
+		writeFileSync(
+			join(sessions, name + ".jsonl"),
+			[
+				{ type: "session_meta", payload: meta },
+				{
+					type: "token_usage_record",
+					timestamp: new Date(at).toISOString(),
+					payload: {
+						response_id: name,
+						usage: { input_tokens: count - 1, output_tokens: 1 },
+					},
+				},
+			]
+				.map((row) => JSON.stringify(row))
+				.join("\n"),
+		);
+	const desktop = { source: "vscode", thread_source: "user" };
+	const launch = { ...desktop, originator: "tedix-lane-dispatcher" };
+	const estimate = () =>
+		estimateWeeklySubscriptionUse("cumulative", { CODEX_HOME: dir }, reading);
+	writeSession("runner", now - 1_000, 28, launch);
+	writeSession("interactive", now - day - 500, 10, desktop);
+	writeSession("previous-window", now - 5 * day - 500, 2, desktop);
+	writeSession("preceding-week", now - 7 * day - 1_000, 100, desktop);
+	expect(await estimate()).toBeUndefined();
+
+	const unattended = { source: "exec", originator: "codex_exec" };
+	for (const offset of [3, 4, 5, 7])
+		writeSession(
+			"day-" + offset,
+			now - (offset - 1) * day - 1_000,
+			1,
+			unattended,
+		);
+	const subscriptionUse = await estimate();
+	expect(subscriptionUse).toEqual({
+		asOf: now,
+		interactivePercent: 12,
+		runnerPercent: 28,
+	});
+	const policy = { paceReservePercent: { codex: 40 } };
+	expect(
+		weeklyPace(policy, "codex", { ...reading, subscriptionUse }, now),
+	).toMatchObject({ reservePercent: 12, subscriptionUse });
+	expect(
+		weeklyPace(
+			policy,
+			"codex",
+			{ ...reading, subscriptionUse },
+			now + 46 * 60_000,
+		),
+	).toMatchObject({ reservePercent: 40 });
+	expect(
+		weeklyPace(
+			{ paceReservePercent: { codex: 0 } },
+			"codex",
+			{ ...reading, subscriptionUse },
+			now,
+		),
+	).toBeUndefined();
+
+	writeSession("ambiguous", now - 1_000, 5, { source: "vscode" });
+	expect(await estimate()).toBeUndefined();
+	expect(weeklyPace(policy, "codex", reading, now)).toMatchObject({
+		reservePercent: 40,
+	});
 });
 
 afterEach(() => {

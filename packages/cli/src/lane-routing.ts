@@ -252,6 +252,7 @@ export interface BudgetSnapshot {
 	windows?: UsageWindow[];
 	previousUsage?: UsageSample;
 	usageAnchor?: UsageSample;
+	subscriptionUse?: WeeklySubscriptionUse;
 	/** Plain words on what the tool does or does not expose. */
 	note?: string;
 }
@@ -293,7 +294,16 @@ function startupCreditPace(
 	};
 }
 
+export interface WeeklySubscriptionUse {
+	asOf: number;
+	interactivePercent: number;
+	runnerPercent: number;
+}
+
+export const subscriptionUseMaxAgeMs = 45 * 60_000;
+
 export interface WeeklyPace {
+	subscriptionUse?: WeeklySubscriptionUse;
 	/** Window the pace was read from, e.g. "Weekly" or "Weekly Opus". */
 	window: string;
 	usedPercent: number;
@@ -399,7 +409,12 @@ export function weeklyPace(
 	executor = id,
 	attemptSamples: readonly AttemptQuotaSample[] = [],
 ): WeeklyPace | undefined {
-	const { reserve, windows } = pacedWindows(policy, id, budget, now);
+	const { reserve, windows, subscriptionUse } = pacedWindows(
+		policy,
+		id,
+		budget,
+		now,
+	);
 	if (!budget || !windows.length) return undefined;
 	const previous = budget.previousUsage;
 	const elapsedHours = previous
@@ -477,6 +492,7 @@ export function weeklyPace(
 		worstPressure = pressure;
 		worst = {
 			window: reading.name,
+			subscriptionUse,
 			resetAt: reading.resetAt,
 			usedPercent: Math.round(reading.usedPercent * 10) / 10,
 			allowedPercent: Math.round(allowed * 10) / 10,
@@ -573,10 +589,22 @@ function pacedWindows(
 	budget: BudgetSnapshot | undefined,
 	now: number,
 ) {
-	const reserve =
+	const configured =
 		policy.paceReservePercent?.[id] ?? defaultPaceReservePercent[id] ?? 0;
+	const estimate = budget?.subscriptionUse;
+	const subscriptionUse =
+		estimate &&
+		estimate.asOf <= now &&
+		now - estimate.asOf <= subscriptionUseMaxAgeMs
+			? estimate
+			: undefined;
+	const reserve =
+		configured > 0 && subscriptionUse
+			? Math.min(15, Math.max(10, subscriptionUse.interactivePercent))
+			: configured;
 	return {
 		reserve,
+		subscriptionUse,
 		windows: budget && reserve > 0 ? weeklyWindows(budget, now) : [],
 	};
 }
@@ -650,7 +678,10 @@ export function describePace(pace: WeeklyPace): string {
 		pace.hoursToFloor === undefined
 			? ""
 			: `, floor in ${pace.hoursToFloor.toFixed(1)} hours`;
-	return `${pace.window} ${pace.usedPercent}% used, pace allows ${pace.allowedPercent}% by now, ${pace.reservePercent}% reserve, resets ${new Date(pace.resetAt).toISOString()}${burn}${forecast}`;
+	const split = pace.subscriptionUse
+		? `, past 7 days estimated: ${pace.subscriptionUse.interactivePercent}% interactive, ${pace.subscriptionUse.runnerPercent}% runner`
+		: "";
+	return `${pace.window} ${pace.usedPercent}% used, pace allows ${pace.allowedPercent}% by now, ${pace.reservePercent}% reserve, resets ${new Date(pace.resetAt).toISOString()}${burn}${forecast}${split}`;
 }
 export function parseBudgetSignal(
 	signal: unknown,

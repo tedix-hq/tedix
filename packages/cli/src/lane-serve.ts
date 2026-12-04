@@ -128,6 +128,7 @@ import {
 } from "./lane-budget";
 import {
 	estimateSubscriptionShare,
+	estimateWeeklySubscriptionUse,
 	measureSubscriptionUsage,
 	subscriptionWindowTokens,
 	type SubscriptionUsage,
@@ -4507,6 +4508,14 @@ export class LaneDispatcher {
 	}
 	private lastPolicyError?: string;
 	private budgets: ExecutorBudgets = {};
+	private weeklySubscriptionReads = new Map<
+		string,
+		{
+			startedAt: number;
+			plan: BudgetSnapshot["plan"];
+			use?: BudgetSnapshot["subscriptionUse"];
+		}
+	>();
 	private attemptQuota = new Map<string, AttemptQuotaSample[]>();
 	private creditDailySpendUsd = new Map<string, number>();
 	private configuredProbes = cachedExecutorProbe<string>(probeExecutorVersion);
@@ -5365,6 +5374,13 @@ export class LaneDispatcher {
 					(reading.remainingPercent ?? 0) > nearLimit;
 				this.budgets[executor] = {
 					...reading!,
+					subscriptionUse: probe.available
+						? this.weeklySubscriptionUse(
+								executor,
+								traits.subscriptionUsageLedger,
+								reading,
+							)
+						: undefined,
 					...(prior?.providerBackoffs
 						? { providerBackoffs: prior.providerBackoffs }
 						: {}),
@@ -7730,7 +7746,52 @@ export class LaneDispatcher {
 		try {
 			const threadHost = await this.deps.threadHostProbe();
 			recordThreadHostProblem(this.directory);
-			return { available: true, threadHost };
+			const ledgers = new Map(
+				policyExecutors(this.policy).flatMap((id) => {
+					const traits = agentTraits(id);
+					return traits.planLimits && traits.subscriptionUsageLedger
+						? [
+								[
+									traits.planLimits.driver,
+									traits.subscriptionUsageLedger,
+								] as const,
+							]
+						: [];
+				}),
+			);
+			return {
+				available: true,
+				threadHost: {
+					...threadHost,
+					providers: threadHost.providers.map((provider) => {
+						const driver = provider.driver ?? provider.id;
+						const ledger = ledgers.get(driver);
+						if (
+							!ledger ||
+							!provider.available ||
+							!provider.quota ||
+							threadHost.providers.some(
+								(other) =>
+									other !== provider && (other.driver ?? other.id) === driver,
+							)
+						)
+							return provider;
+						const use = this.weeklySubscriptionUse(
+							`host:${provider.id}`,
+							ledger,
+							provider.quota(""),
+						);
+						if (!use) return provider;
+						return {
+							...provider,
+							quota: (model: string) => {
+								const quota = provider.quota?.(model);
+								return quota && { ...quota, subscriptionUse: use };
+							},
+						};
+					}),
+				},
+			};
 		} catch (error) {
 			const reason = String(error);
 			if (
@@ -7741,6 +7802,33 @@ export class LaneDispatcher {
 			return { available: false, preflightFailed: true, reason };
 		}
 	}
+	private weeklySubscriptionUse(
+		key: string,
+		ledger: Parameters<typeof estimateWeeklySubscriptionUse>[0] | undefined,
+		reading: BudgetSnapshot | undefined,
+	) {
+		const now = Date.now();
+		if (
+			!ledger ||
+			reading?.source !== "native" ||
+			!reading.readingSource ||
+			reading.observedAt > now ||
+			now - reading.observedAt > this.policy.signalMaxAgeMs
+		)
+			return;
+		const existing = this.weeklySubscriptionReads.get(key);
+		const previous = existing?.plan === reading.plan ? existing : undefined;
+		if (previous && now - previous.startedAt < 30 * 60_000) return previous.use;
+		const sample = { startedAt: now, plan: reading.plan, use: previous?.use };
+		this.weeklySubscriptionReads.set(key, sample);
+		void estimateWeeklySubscriptionUse(ledger, this.ownerEnv, reading).then(
+			(use) => {
+				sample.use = use;
+			},
+		);
+		return sample.use;
+	}
+
 	private recordProviderAllowances() {
 		const now = Date.now();
 		const reportPace = (pace: ReturnType<typeof weeklyPace>) =>
@@ -7750,6 +7838,10 @@ export class LaneDispatcher {
 						usedPercent: Math.min(100, Math.max(0, pace.usedPercent)),
 						allowedPercent: pace.allowedPercent,
 						reservePercent: pace.reservePercent,
+						subscriptionUse: pace.subscriptionUse && {
+							interactivePercent: pace.subscriptionUse.interactivePercent,
+							runnerPercent: pace.subscriptionUse.runnerPercent,
+						},
 						burnPercentPerHour: pace.burnPercentPerHour,
 						floorAt:
 							pace.forecastAhead && pace.hoursToFloor !== undefined

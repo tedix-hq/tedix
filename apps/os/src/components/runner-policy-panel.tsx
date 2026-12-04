@@ -665,6 +665,8 @@ function ProvidersSection({
 													reserve)
 													{provider.pace.burnPercentPerHour !== undefined &&
 														` · ${formatNumber(provider.pace.burnPercentPerHour, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} percentage points/hour`}
+													{provider.pace.subscriptionUse &&
+														` · Past 7 days (estimated): ${formatPercentPoints(provider.pace.subscriptionUse.interactivePercent)} interactive, ${formatPercentPoints(provider.pace.subscriptionUse.runnerPercent)} runner`}
 													{provider.pace.floorAt &&
 														` · floor forecast ${relativeTime(provider.pace.floorAt)}`}
 													{provider.pace.resetsAt &&

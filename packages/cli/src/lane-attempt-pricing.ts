@@ -51,7 +51,10 @@ export function measureSubscriptionUsage(
 	}).data;
 }
 
-function pricingWindows(price: SubscriptionPricing, reading: BudgetSnapshot) {
+function pricingWindows(
+	price: Pick<SubscriptionPricing, "window" | "windowMinutes">,
+	reading: BudgetSnapshot,
+) {
 	const eligible = (reading.windows ?? []).filter(
 		(window) =>
 			(!price.window || window.name === price.window) &&
@@ -173,49 +176,225 @@ function tokenTotal(
 	return Number.isSafeInteger(total) && total >= 0 ? total : undefined;
 }
 
+type Ledger = "cumulative" | "messages";
+type Provenance = "interactive" | "runner" | "other" | "unknown";
+
+function isRunnerDirectory(cwd: unknown) {
+	return (
+		typeof cwd === "string" &&
+		/[/\\]\.tedix[/\\](?:dispatchers|machine-workspaces)[/\\]/.test(cwd)
+	);
+}
+
+function codexProvenance(meta: {
+	cwd?: unknown;
+	originator?: unknown;
+	source?: unknown;
+	thread_source?: unknown;
+}): Provenance {
+	if (
+		meta.originator === "tedix-lane-dispatcher" ||
+		isRunnerDirectory(meta.cwd)
+	)
+		return "runner";
+	if (
+		meta.source === "exec" ||
+		(meta.thread_source != null && meta.thread_source !== "user") ||
+		typeof meta.source === "object"
+	)
+		return "other";
+	if (
+		(meta.thread_source === "user" && meta.source === "vscode") ||
+		(meta.source === "cli" && meta.originator === "codex_cli_rs")
+	)
+		return "interactive";
+	return "unknown";
+}
+
 export async function subscriptionWindowTokens(
-	transcripts: "cumulative" | "messages",
+	transcripts: Ledger,
 	env: NodeJS.ProcessEnv,
 	since: number,
 	until: number,
 ) {
+	const [window] = await readSubscriptionTokens(
+		transcripts,
+		env,
+		[since],
+		until,
+	);
+	return Object.values(window!).reduce((sum, amount) => sum + amount, 0);
+}
+
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
+
+export async function estimateWeeklySubscriptionUse(
+	transcripts: Ledger,
+	env: NodeJS.ProcessEnv,
+	reading: BudgetSnapshot,
+): Promise<BudgetSnapshot["subscriptionUse"]> {
+	// Only the account-wide allowance can calibrate the whole local ledger.
+	const windows = (reading.windows ?? []).filter(({ name, durationMinutes }) =>
+		/^weekly$/i.test(name)
+			? durationMinutes === undefined || durationMinutes === 10_080
+			: durationMinutes === 10_080 && /^(?:primary|secondary|7d)$/i.test(name),
+	);
+	const window = windows[0];
+	if (
+		reading.source !== "native" ||
+		!Number.isFinite(reading.observedAt) ||
+		windows.length !== 1 ||
+		!window?.resetAt ||
+		!Number.isFinite(window.resetAt) ||
+		typeof window.usedPercent !== "number" ||
+		!Number.isFinite(window.usedPercent) ||
+		window.usedPercent <= 0 ||
+		window.usedPercent > 100 ||
+		window.resetAt <= reading.observedAt ||
+		window.resetAt > reading.observedAt + WEEK_MS
+	)
+		return;
+	const weekStart = reading.observedAt - WEEK_MS;
+	const quotaStart = window.resetAt - WEEK_MS;
+	const days = Array.from(
+		{ length: 8 },
+		(_, day) => weekStart + (day - 1) * DAY_MS,
+	);
+	const starts = [...new Set([...days, quotaStart])].sort((a, b) => a - b);
+	try {
+		const buckets = await readSubscriptionTokens(
+			transcripts,
+			env,
+			starts,
+			reading.observedAt,
+		);
+		const observedDays = new Set<number>();
+		let quotaTokens = 0;
+		let interactiveTokens = 0;
+		let runnerTokens = 0;
+		for (const [index, counts] of buckets.entries()) {
+			const start = starts[index]!;
+			const total = Object.values(counts).reduce(
+				(sum, amount) => sum + amount,
+				0,
+			);
+			if (total > 0)
+				observedDays.add(Math.min(6, Math.floor((start - weekStart) / DAY_MS)));
+			if (start < weekStart) continue;
+			if (counts.unknown) return;
+			interactiveTokens += counts.interactive;
+			runnerTokens += counts.runner;
+			if (start >= quotaStart) quotaTokens += total;
+		}
+		// Lack of activity in an interval could mean incomplete local history.
+		if (observedDays.size !== days.length || quotaTokens <= 0) return;
+		const percent = (tokens: number) =>
+			Math.round((tokens / quotaTokens) * window.usedPercent! * 10) / 10;
+		return {
+			asOf: reading.observedAt,
+			interactivePercent: percent(interactiveTokens),
+			runnerPercent: percent(runnerTokens),
+		};
+	} catch {
+		// An unavailable or unreadable local ledger leaves the policy reserve intact.
+		return;
+	}
+}
+
+type CountedMessage = { bucket: number; count: number; origin: Provenance };
+
+async function readSubscriptionTokens(
+	transcripts: Ledger,
+	env: NodeJS.ProcessEnv,
+	starts: number[],
+	until: number,
+) {
 	const codex = transcripts === "cumulative";
+	const attribute = starts.length > 1;
 	const root = codex
 		? join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions")
 		: join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
 	const files = new Bun.Glob(codex ? "*/*/*/*.jsonl" : "**/*.jsonl");
-	let tokens = 0;
-	const claudeMessages = new Map<string, number>();
+	const tokens = starts.map(() => ({
+		interactive: 0,
+		runner: 0,
+		other: 0,
+		unknown: 0,
+	}));
+	const messages = new Map<string, CountedMessage>();
 	for await (const path of files.scan({ cwd: root, absolute: true })) {
-		if ((await stat(path)).mtimeMs < since) continue;
+		if ((await stat(path)).mtimeMs < starts[0]!) continue;
 		let prior = 0;
-		let legacyTokens = 0;
-		const codexRequests = new Map<string, number>();
+		let origin: Provenance = "unknown";
+		let codexMeta = false;
+		let outsideSubscription = false;
+		let claudeInteractive = false;
+		let claudeUnattended = false;
+		const legacyTokens = starts.map(() => 0);
+		const sessionMessages = new Map<string, CountedMessage>();
 		for await (const line of createInterface({
 			input: createReadStream(path),
 			crlfDelay: Infinity,
 		})) {
+			const metadata =
+				attribute &&
+				(codex
+					? line.includes('"session_meta"')
+					: line.includes('"entrypoint"'));
 			if (
-				codex
+				!metadata &&
+				(codex
 					? !line.includes('"token_count"') &&
 						!line.includes('"token_usage_record"')
-					: !line.includes('"usage"')
+					: !line.includes('"usage"'))
 			)
 				continue;
 			let row;
 			try {
 				row = JSON.parse(line);
-			} catch {
+			} catch (error) {
+				if (attribute) throw error;
 				continue;
+			}
+			if (metadata) {
+				if (codex && row?.type === "session_meta" && row.payload) {
+					const next = codexProvenance(row.payload);
+					if (origin !== "runner" && (next === "runner" || !codexMeta))
+						origin = next;
+					codexMeta = true;
+					if (
+						row.payload.model_provider &&
+						row.payload.model_provider !== "openai"
+					)
+						outsideSubscription = true;
+				} else if (!codex && row) {
+					if (isRunnerDirectory(row.cwd)) origin = "runner";
+					if (
+						(typeof row.entrypoint === "string" &&
+							row.entrypoint.startsWith("sdk")) ||
+						row.isSidechain
+					)
+						claudeUnattended = true;
+					if (
+						row.type === "user" &&
+						!row.isMeta &&
+						!row.toolUseResult &&
+						row.origin?.kind === "human"
+					)
+						claudeInteractive = true;
+				}
 			}
 			const at = Date.parse(row?.timestamp ?? row?.created_at);
 			if (!Number.isFinite(at) || at > until) continue;
+			let bucket = starts.length - 1;
+			while (bucket >= 0 && at < starts[bucket]!) bucket--;
 			if (codex) {
-				if (row.type === "token_usage_record" && at >= since) {
+				if (row.type === "token_usage_record" && bucket >= 0) {
 					const request = row.payload;
-					const total = tokenTotal(request?.usage);
-					if (typeof request?.response_id === "string" && total !== undefined)
-						codexRequests.set(request.response_id, total);
+					const count = tokenTotal(request?.usage);
+					if (typeof request?.response_id === "string" && count !== undefined)
+						sessionMessages.set(request.response_id, { bucket, count, origin });
 					continue;
 				}
 				if (row.type !== "event_msg" || row.payload?.type !== "token_count")
@@ -229,29 +408,57 @@ export async function subscriptionWindowTokens(
 						? total - prior
 						: (tokenTotal(info?.last_token_usage) ?? total);
 				prior = total;
-				if (at >= since) legacyTokens += delta;
-			} else if (at >= since && row.type === "assistant") {
+				if (bucket >= 0) legacyTokens[bucket]! += delta;
+			} else if (bucket >= 0 && row.type === "assistant") {
 				const id = row.message?.id;
 				const usage = row.message?.usage;
 				const total = tokenTotal(usage);
 				if (typeof id !== "string" || total === undefined) continue;
-				const includingCache =
+				const count =
 					total +
 					(usage.cache_read_input_tokens ?? 0) +
 					(usage.cache_creation_input_tokens ?? 0);
-				if (Number.isSafeInteger(includingCache) && includingCache >= total)
-					claudeMessages.set(
-						id,
-						Math.max(claudeMessages.get(id) ?? 0, includingCache),
-					);
+				if (Number.isSafeInteger(count) && count >= total)
+					keepMessage(sessionMessages, id, { bucket, count, origin });
 			}
 		}
-		// Codex can persist both forms for the same request.
-		tokens += Math.max(
-			legacyTokens,
-			[...codexRequests.values()].reduce((sum, amount) => sum + amount, 0),
-		);
+		if (codex) {
+			if (outsideSubscription) continue;
+			const requests = starts.map(() => 0);
+			for (const { bucket, count } of sessionMessages.values())
+				requests[bucket]! += count;
+			// A transcript can persist both forms for the same request.
+			for (const [bucket, amount] of legacyTokens.entries())
+				tokens[bucket]![origin] += Math.max(amount, requests[bucket]!);
+		} else {
+			if (origin !== "runner")
+				origin = claudeUnattended
+					? "other"
+					: claudeInteractive
+						? "interactive"
+						: "unknown";
+			for (const [id, message] of sessionMessages)
+				keepMessage(messages, id, { ...message, origin });
+		}
 	}
-	for (const total of claudeMessages.values()) tokens += total;
+	for (const { bucket, count, origin } of messages.values())
+		tokens[bucket]![origin] += count;
 	return tokens;
+}
+
+function keepMessage(
+	messages: Map<string, CountedMessage>,
+	id: string,
+	message: CountedMessage,
+) {
+	const previous = messages.get(id);
+	if (!previous) {
+		messages.set(id, message);
+		return;
+	}
+	messages.set(id, {
+		bucket: Math.min(previous.bucket, message.bucket),
+		count: Math.max(previous.count, message.count),
+		origin: previous.origin === message.origin ? message.origin : "unknown",
+	});
 }
