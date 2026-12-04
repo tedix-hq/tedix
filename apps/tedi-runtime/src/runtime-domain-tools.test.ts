@@ -1,15 +1,26 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import {
+	organizationStorageDeletions,
+	organizationStorageWrites,
+} from "@tedix/db/schema/deletion-inventory";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { tediDo } from "../test/tedi-do";
 
 const options = { toolCallId: "domain-test", messages: [] };
 
 // Exercise the parent tool entry points so extraction must preserve their wiring.
 {
+	const sqlite = new DatabaseSync(":memory:");
+	for (const table of [organizationStorageDeletions, organizationStorageWrites])
+		for (const ddl of tableDdl(table)) sqlite.exec(ddl);
 	const calls: unknown[] = [];
 	const agent = tediDo({
-		state: { tediId: "tedi-example", slug: "example" },
+		state: { orgId: "org-example", tediId: "tedi-example", slug: "example" },
 		ensureIdentity: async () => {},
 		env: {
+			DB: createD1Facade(sqlite),
 			TEDI_STORAGE: {
 				async list(input: unknown) {
 					calls.push(input);
@@ -35,7 +46,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 			},
 		},
 	});
-	const tools = agent.objectStoreAiTools();
+	const tools = agent.objectStoreAiTools(null);
 	const listed = await tools.object_store_list.execute(
 		{ prefix: "report", limit: 10 },
 		options,
@@ -82,6 +93,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 		ok: false,
 		error: "Tedi identity is not resolved",
 	});
+	sqlite.close();
 }
 
 {
