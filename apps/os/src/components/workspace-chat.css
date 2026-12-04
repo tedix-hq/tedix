@@ -691,20 +691,25 @@
 /* Add files on the left, Stop and Send on the right. */
 .workspace-chat-composer-actions {
 	display: flex;
+	flex: none;
 	align-items: center;
 	gap: 4px;
 	margin-left: auto;
 }
 
-/* Who answers, the approval mode and the model: one quiet line under the box. */
+/* Who answers, the approval mode and the model: quiet controls in the box's
+   own button row, so the box needs no line of its own under it. */
 .workspace-chat-meta {
 	display: flex;
-	flex-wrap: wrap;
+	flex: 1 1 auto;
 	align-items: center;
 	justify-content: flex-end;
 	gap: 2px;
 	min-width: 0;
-	padding-top: 4px;
+}
+
+.workspace-chat-meta > * {
+	min-width: 0;
 }
 
 .workspace-chat-meta:empty {
@@ -805,4 +810,38 @@
  */
 body:has(.workspace-chat-composer-input) [data-os-toast-outlet] > div {
 	bottom: 10rem;
+}
+
+/*
+ * Phones give the thread the room: a one-line box that grows as you type,
+ * a tighter edge around it, and message actions only on the latest exchange.
+ * An older message shows its actions when tapped.
+ */
+@media (max-width: 767px) {
+	.workspace-chat-thread {
+		padding: 16px 16px 8px;
+	}
+
+	.workspace-chat-composer {
+		padding: 4px 12px 12px;
+	}
+
+	.workspace-chat-composer-card {
+		padding: 6px;
+	}
+
+	.workspace-chat-composer-input.workspace-chat-composer-input {
+		min-height: 32px;
+	}
+}
+
+@media (hover: none) and (pointer: coarse) {
+	.workspace-chat-turn {
+		cursor: pointer;
+	}
+
+	.workspace-chat-turn:has(~ .workspace-chat-turn):not(:hover, :focus-within)
+		:is(.workspace-chat-reply-hover, .workspace-chat-message-actions) {
+		display: none;
+	}
 }

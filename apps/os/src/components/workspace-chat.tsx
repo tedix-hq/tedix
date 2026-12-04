@@ -3245,7 +3245,7 @@ function Composer({
 						(busy ? "Add to what the agent is working on…" : placeholder)
 					}
 					ref={textarea}
-					rows={2}
+					rows={1}
 					value={draft}
 					hidden={dictation.phase !== "idle"}
 				/>
@@ -3267,6 +3267,103 @@ function Composer({
 							}
 						/>
 					) : null}
+					<div className="workspace-chat-meta">
+						{slot}
+						{localAiRoute ? (
+							<span
+								className="text-xs text-kumo-subtle"
+								title="Model requests are billed to your Cloudflare account"
+							>
+								{localAiRoute}
+							</span>
+						) : null}
+						{modelControl ||
+						(disabledReason === null &&
+							(state.approvalMode ||
+								(!pinnedTediId && recipients.length > 0))) ? (
+							<PopoverRoot>
+								<Tooltip>
+									<TooltipTrigger
+										render={
+											<PopoverTrigger
+												render={
+													<Button
+														aria-label="Chat settings"
+														className="text-kumo-subtle"
+														size="icon-sm"
+														type="button"
+														variant="ghost"
+													/>
+												}
+											/>
+										}
+									>
+										<GearSix aria-hidden size={16} />
+									</TooltipTrigger>
+									<TooltipContent>Chat settings</TooltipContent>
+								</Tooltip>
+								<PopoverContent
+									align="end"
+									side="top"
+									className="grid min-w-48 gap-2 p-3"
+								>
+									<PopoverTitle className="sr-only">Chat settings</PopoverTitle>
+									{!pinnedTediId &&
+									recipients.length > 0 &&
+									disabledReason === null ? (
+										<>
+											<span className="text-xs text-kumo-subtle">Agent</span>
+											<Select
+												value={pickedTedi?.id ?? ""}
+												onValueChange={(id) =>
+													setPickedTediId(id || WORKSPACE_AGENT)
+												}
+												disabled={client === null}
+											>
+												<SelectTrigger
+													aria-label="Replying agent"
+													className="workspace-chat-meta-button"
+													size="sm"
+												>
+													<SelectValue>
+														{pickedTedi ? pickedTedi.name : "Workspace agent"}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="">Workspace agent</SelectItem>
+													{recipients.map((tedi) => (
+														<SelectItem key={tedi.id} value={tedi.id}>
+															{tediLabel(tedi)}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+										</>
+									) : null}
+									{state.approvalMode && disabledReason === null ? (
+										<>
+											<span className="text-xs text-kumo-subtle">
+												Approval mode
+											</span>
+											<ApprovalModePicker
+												state={state.approvalMode}
+												onChange={(mode) => client?.setApprovalMode(mode)}
+												onRaise={raiseApprovalMode}
+												disabled={client === null || raisingMode}
+											/>
+										</>
+									) : null}
+									{modelControl && (
+										<>
+											<span className="text-xs text-kumo-subtle">Model</span>
+											{modelControl}
+										</>
+									)}
+								</PopoverContent>
+							</PopoverRoot>
+						) : null}
+						{usage}
+					</div>
 					<div className="workspace-chat-composer-actions">
 						{canDictate &&
 						dictation.phase === "idle" &&
@@ -3329,103 +3426,6 @@ function Composer({
 						)}
 					</div>
 				</div>
-			</div>
-
-			<div className="workspace-chat-meta">
-				{slot}
-				{localAiRoute ? (
-					<span
-						className="text-xs text-kumo-subtle"
-						title="Model requests are billed to your Cloudflare account"
-					>
-						{localAiRoute}
-					</span>
-				) : null}
-				{modelControl ||
-				(disabledReason === null &&
-					(state.approvalMode || (!pinnedTediId && recipients.length > 0))) ? (
-					<PopoverRoot>
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<PopoverTrigger
-										render={
-											<Button
-												aria-label="Chat settings"
-												className="text-kumo-subtle"
-												size="icon-sm"
-												type="button"
-												variant="ghost"
-											/>
-										}
-									/>
-								}
-							>
-								<GearSix aria-hidden size={16} />
-							</TooltipTrigger>
-							<TooltipContent>Chat settings</TooltipContent>
-						</Tooltip>
-						<PopoverContent
-							align="end"
-							side="top"
-							className="grid min-w-48 gap-2 p-3"
-						>
-							<PopoverTitle className="sr-only">Chat settings</PopoverTitle>
-							{!pinnedTediId &&
-							recipients.length > 0 &&
-							disabledReason === null ? (
-								<>
-									<span className="text-xs text-kumo-subtle">Agent</span>
-									<Select
-										value={pickedTedi?.id ?? ""}
-										onValueChange={(id) =>
-											setPickedTediId(id || WORKSPACE_AGENT)
-										}
-										disabled={client === null}
-									>
-										<SelectTrigger
-											aria-label="Replying agent"
-											className="workspace-chat-meta-button"
-											size="sm"
-										>
-											<SelectValue>
-												{pickedTedi ? pickedTedi.name : "Workspace agent"}
-											</SelectValue>
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="">Workspace agent</SelectItem>
-											{recipients.map((tedi) => (
-												<SelectItem key={tedi.id} value={tedi.id}>
-													{tediLabel(tedi)}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								</>
-							) : null}
-							{state.approvalMode && disabledReason === null ? (
-								<>
-									<span className="text-xs text-kumo-subtle">
-										Approval mode
-									</span>
-									<ApprovalModePicker
-										state={state.approvalMode}
-										onChange={(mode) => client?.setApprovalMode(mode)}
-										onRaise={raiseApprovalMode}
-										disabled={client === null || raisingMode}
-									/>
-								</>
-							) : null}
-							{modelControl && (
-								<>
-									<span className="text-xs text-kumo-subtle">Model</span>
-									{modelControl}
-								</>
-							)}
-						</PopoverContent>
-					</PopoverRoot>
-				) : null}
-				{usage}
 			</div>
 		</form>
 	);

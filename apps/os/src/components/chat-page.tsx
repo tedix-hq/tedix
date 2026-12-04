@@ -318,7 +318,9 @@ function ChatConversations() {
 			<Page
 				fullHeight
 				width="bleed"
-				className="flex min-h-0 flex-1 flex-col gap-0 md:flex-row md:gap-4"
+				// On a phone an open conversation runs edge to edge; the chat keeps
+				// its own 16px inset.
+				className={`flex min-h-0 flex-1 flex-col gap-0 md:flex-row md:gap-4 ${mobileListOpen ? "" : "max-md:p-0"}`}
 			>
 				<h1 className="sr-only">Chat</h1>
 				<aside
