@@ -3332,6 +3332,39 @@ describe("workspace app live Work board reads", () => {
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
+
+	it("reads each surface's deployed commit live and reports a silent one as unknown", async () => {
+		const f = await boardFixture();
+		const [api, os] = ["a".repeat(40), "b".repeat(40)];
+		Object.assign(f.env, {
+			GIT_SHA: api,
+			MCP_URL: "https://mcp.example.test",
+			MCP_SERVICE: { fetch: async () => new Response("down", { status: 503 }) },
+		});
+		const osFetch = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(Response.json({ sha: os }));
+		try {
+			const { session } = await f.reader.open(scope);
+			expect(
+				await f.internal.capability(
+					request(session, "board", { view: "deployment" }),
+				),
+			).toMatchObject({
+				surfaces: [
+					{ surface: "api", sha: api },
+					{
+						surface: "os",
+						url: "https://os.example.test/version.json",
+						sha: os,
+					},
+					{ surface: "mcp", url: "https://mcp.example.test/health", sha: null },
+				],
+			});
+		} finally {
+			osFetch.mockRestore();
+		}
+	});
 });
 
 describe("workspace chat app draft publication", () => {

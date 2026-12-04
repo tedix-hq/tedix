@@ -1173,6 +1173,13 @@ Two other views read the same bound project:
   The first push is the branch head; the newest push with a green result is
   what Ship last reported live.
 
+Any Work slot also accepts `{ view: "deployment" }`. It asks each Tedix
+surface which commit it serves right now and returns `readAt` and
+`surfaces`: one `{ surface, url, sha }` each for `api`, `os` and `mcp`, where
+`url` is the endpoint it read (`/health` or `/version.json`). `sha` is
+`null` when that endpoint did not answer with a commit. Compare it with the
+branch head from the `ship` view to see whether main is live.
+
 Each read checks that the person using the app is still an active member of
 the organization and records a read on the app's Runs tab. Read when the app
 opens and when someone clicks Reload; the rows are not pushed to the browser.

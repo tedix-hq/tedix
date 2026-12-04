@@ -444,6 +444,10 @@ export const AppRuntimeWorkReadSchema = z.union([
 		projectId: z.uuid(),
 		limit: z.number().int().min(1).max(50).default(20),
 	}),
+	/** The commit each Tedix surface (API, OS, MCP) reports as deployed now. */
+	z.strictObject({
+		view: z.literal("deployment"),
+	}),
 ]);
 
 /** Hex SHA-256 of an app revision's stored files; equal files share it. */
