@@ -230,6 +230,13 @@ describe("lane list-price estimates", () => {
 					deploymentScope: "platform",
 					inputMicrousdPerMillion: 2_000_000,
 				});
+			await publishProviderModelRate(db, {
+				...baseRate,
+				id: "rate-other-org",
+				modelId: "other-org-only-model",
+				deploymentScope: "org_other",
+				inputMicrousdPerMillion: 1_000_000,
+			});
 			await appendRunnerPolicyRevision(db, {
 				organizationId: "org-priced",
 				expectedRevision: 0,
@@ -381,6 +388,21 @@ describe("lane list-price estimates", () => {
 				costBasis: "metered_rate",
 				rateVersionIds: ["rate-platform"],
 			});
+			// A rate scoped to another organization never prices this one.
+			expect(
+				await attemptRunnerMetrics(
+					context,
+					null,
+					{
+						runnerTelemetry: {
+							...runnerTelemetry,
+							model: "other-org-only-model",
+							usageSamples: undefined,
+						},
+					},
+					"org-platform",
+				),
+			).toMatchObject({ costBasis: "unknown" });
 			expect(
 				subscriptionAttemptUnitCostUsd(
 					{

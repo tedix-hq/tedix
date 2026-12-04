@@ -92,7 +92,7 @@ function selectScopedProviderModelRates(
 				break;
 			}
 		}
-		selected.push(...(scoped ?? modelRows));
+		if (scoped) selected.push(...scoped);
 	}
 	return selected;
 }
