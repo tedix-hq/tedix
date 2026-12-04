@@ -351,6 +351,7 @@ export class LeadDuty {
 					},
 					update,
 					this.now(),
+					(line) => this.log(line),
 				);
 			} catch {
 				this.log("duty status could not be saved");

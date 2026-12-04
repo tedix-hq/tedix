@@ -529,6 +529,7 @@ export class RunnerDuties {
 				},
 				update,
 				now,
+				(line) => this.log(line),
 			);
 		} catch {
 			this.log(`${runner.executor} duty status could not be saved`);

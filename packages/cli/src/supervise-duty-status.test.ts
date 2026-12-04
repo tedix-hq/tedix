@@ -1,5 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -50,13 +56,39 @@ test("updating one duty retains other duties and expires restart history", () =>
 	});
 });
 
-test("an unreadable history is preserved rather than replaced with fabricated zeros", () => {
+test("the next save quarantines a truncated file and logs the reason once", () => {
 	const f = fixture();
-	writeFileSync(f.path, "{invalid");
-	expect(() =>
-		recordDutyStatus(f.env, identity, { state: "running" }, Date.now()),
-	).toThrow();
-	expect(readFileSync(f.path, "utf8")).toBe("{invalid");
+	const truncated = '{"version":1,"duties":[{"id":"cut off';
+	writeFileSync(f.path, truncated);
+	const logs: string[] = [];
+	const log = (line: string) => logs.push(line);
+
+	const first = recordDutyStatus(
+		f.env,
+		identity,
+		{ state: "running" },
+		1000,
+		log,
+	);
+	expect(readDutyStatuses(f.env)).toEqual([first]);
+	const next = recordDutyStatus(
+		f.env,
+		identity,
+		{ state: "waiting" },
+		2000,
+		log,
+	);
+	expect(readDutyStatuses(f.env)).toEqual([next]);
+
+	const dir = f.env.TEDIX_CONFIG_DIR;
+	const backups = readdirSync(dir).filter((name) =>
+		name.startsWith(`${DUTY_STATUS_FILE}.corrupt-1000`),
+	);
+	expect(backups).toHaveLength(1);
+	expect(readFileSync(join(dir, backups[0]!), "utf8")).toBe(truncated);
+	expect(logs).toHaveLength(1);
+	expect(logs[0]).toContain("invalid JSON");
+	expect(logs[0]).toContain(backups[0]!);
 });
 
 test("a retry waiting to start is not counted as an actual restart", () => {

@@ -6,7 +6,7 @@ import {
 	renameSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { configDir } from "./supervise-drivers";
 
@@ -118,8 +118,20 @@ export function recordDutyStatus(
 	>,
 	update: Partial<Omit<SupervisorDutyStatus, keyof typeof identity>>,
 	now: number,
+	log: (line: string) => void = console.warn,
 ): SupervisorDutyStatus {
-	const duties = readDutyStatuses(env);
+	const dir = configDir(env);
+	const path = join(dir, DUTY_STATUS_FILE);
+	let duties: SupervisorDutyStatus[];
+	try {
+		duties = readDutyStatuses(env);
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+		const backup = `${path}.corrupt-${now}-${randomUUID()}`;
+		renameSync(path, backup);
+		log(`Moved duty status with invalid JSON to ${basename(backup)}`);
+		duties = [];
+	}
 	const index = duties.findIndex((duty) => duty.id === identity.id);
 	const previous = duties[index];
 	const problem =
@@ -158,8 +170,7 @@ export function recordDutyStatus(
 	});
 	if (index < 0) duties.push(duty);
 	else duties[index] = duty;
-	mkdirSync(configDir(env), { recursive: true, mode: 0o700 });
-	const path = join(configDir(env), DUTY_STATUS_FILE);
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
 	writeFileSync(tmp, JSON.stringify({ version: 1, duties }), {
 		mode: 0o600,
