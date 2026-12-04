@@ -2,6 +2,10 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { tracing } from "cloudflare:workers";
 import { createPiTelemetry } from "../../src/pi-telemetry";
 import {
+	handleSessionObjectivePilot,
+	SESSION_OBJECTIVE_PILOT_PATH,
+} from "../../src/session-objective-pilot";
+import {
 	readPrivateInferenceOrigin,
 	requestInferenceOriginGuard,
 	type RuntimeInferenceOrigin,
@@ -87,6 +91,18 @@ interface State {
 	stall: boolean;
 }
 export class PiRuntimeFixture extends Agent<Cloudflare.Env, State> {
+	private pilotInstanceId?: string;
+	override onRequest(request: Request) {
+		if (new URL(request.url).pathname !== SESSION_OBJECTIVE_PILOT_PATH)
+			return super.onRequest(request);
+		return handleSessionObjectivePilot(
+			request,
+			this.ctx,
+			{ ...this.env, SESSION_OBJECTIVE_PILOT: "fixture-org:fixture-tedi" },
+			() => (this.pilotInstanceId ??= crypto.randomUUID()),
+		);
+	}
+
 	initialState: State = {
 		requests: 0,
 		reservations: 0,

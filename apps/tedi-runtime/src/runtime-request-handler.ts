@@ -141,6 +141,10 @@ import {
 } from "./pi-recovery-diagnostic";
 import { RuntimeConfigCache } from "./runtime-config-cache";
 import { RuntimeEventOutbox } from "./runtime-event-outbox";
+import {
+	handleSessionObjectivePilot,
+	SESSION_OBJECTIVE_PILOT_PATH,
+} from "./session-objective-pilot";
 import { repositoryModeForMetadata } from "./runtime-tool-guidance";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { capabilityPlanForMetadata } from "./delegation-capabilities";
@@ -154,6 +158,7 @@ import { type WorkstationTurnContext } from "./workstation-turn-context";
 
 export interface RuntimeRequestHost {
 	handlePoppy: (request: Request) => Promise<Response>;
+	sessionObjectivePilotInstance: () => string;
 	pageToolBroker: PageToolBroker;
 	hintsFromHeaders: (headers: Headers) => {
 		slug?: string;
@@ -470,6 +475,13 @@ export async function handleRuntimeRequest(
 	request: Request,
 ): Promise<Response> {
 	const url = new URL(request.url);
+	if (url.pathname === SESSION_OBJECTIVE_PILOT_PATH)
+		return handleSessionObjectivePilot(
+			request,
+			host.ctx,
+			host.env,
+			host.sessionObjectivePilotInstance,
+		);
 	// `/__internal/*` and `/debug/*` are this DO's privileged control surface. The Worker edge
 	// refuses an untrusted caller before the DO wakes, but the DO's `fetch` is
 	// reachable by anything holding the `TEDI_AGENT` binding and by any later

@@ -72,6 +72,10 @@ import {
 } from "./master-key-fingerprint";
 import { targetsInternalRoute } from "./internal-route";
 import {
+	isSessionObjectivePilotTarget,
+	SESSION_OBJECTIVE_PILOT_PATH,
+} from "./session-objective-pilot";
+import {
 	getTediRuntimeBodyGeneration,
 	getTediRuntimeRouteBySlug,
 	markTediRuntimeBodyGenerationReady,
@@ -2187,6 +2191,12 @@ const worker = {
 		// by `/hooks/chat-stream`. Keeping the gate inside the DO means the
 		// secret never crosses the Worker bundle boundary.
 		if (isAdmin) {
+			if (url.pathname === SESSION_OBJECTIVE_PILOT_PATH) {
+				if (!isServiceBinding(request.headers))
+					return new Response("Forbidden", { status: 403 });
+				if (!isSessionObjectivePilotTarget(env, tedi.orgId, tedi.id))
+					return new Response("Not Found", { status: 404 });
+			}
 			const headersForAdmin = new Headers(request.headers);
 			headersForAdmin.set("X-Tedi-Id", tedi.id);
 			if (tedi.orgId) headersForAdmin.set("X-Tedi-Org-Id", tedi.orgId);

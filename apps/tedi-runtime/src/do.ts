@@ -1367,6 +1367,8 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		const parent = this;
 		return {
 			handlePoppy: (request) => parent.poppy.handle(request),
+			sessionObjectivePilotInstance: () =>
+				(parent.sessionObjectivePilotInstanceId ??= crypto.randomUUID()),
 			hintsFromHeaders: (...args) => parent.hintsFromHeaders(...args),
 			ensureIdentity: (...args) => parent.ensureIdentity(...args),
 			get state() {
@@ -5095,6 +5097,8 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			url,
 		);
 	}
+
+	private sessionObjectivePilotInstanceId?: string;
 
 	override async onRequest(request: Request): Promise<Response> {
 		return withCoreStore(

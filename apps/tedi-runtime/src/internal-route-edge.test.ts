@@ -8,6 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { EDGE_TEDI, edgeFetch, tediRequest } from "../test/tedi-edge";
+import { SESSION_OBJECTIVE_PILOT_PATH } from "./session-objective-pilot";
 
 const INTERNAL_ROUTES = [
 	"/__internal/inject",
@@ -143,6 +144,27 @@ for (const route of ["/debug/daily-log", "/debug/flush-daily-log"]) {
 	);
 	assert.equal(run.forwarded.length, 0);
 	assert.ok(run.response.status === 403 || run.response.status === 404);
+}
+
+// The pilot must reject public requests at the edge even when the tedi is enabled.
+for (const serviceBinding of [false, true]) {
+	const run = await edgeFetch(
+		tediRequest(SESSION_OBJECTIVE_PILOT_PATH, {
+			method: "POST",
+			body: JSON.stringify({ phase: "prepare" }),
+			serviceBinding,
+		}),
+		{
+			env: {
+				SESSION_OBJECTIVE_PILOT: `${EDGE_TEDI.organizationId}:${EDGE_TEDI.id}`,
+			},
+		},
+	);
+	assert.equal(run.response.status, serviceBinding ? 200 : 403);
+	assert.deepEqual(
+		run.doNames,
+		serviceBinding ? [EDGE_TEDI.isolateAgentId] : [],
+	);
 }
 
 // --- trusted service-binding callers keep their raw internal paths ---
