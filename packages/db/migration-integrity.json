@@ -2292,6 +2292,10 @@
 		{
 			"name": "20261204100238_tenant-behavioral-eval-run-archive-index/migration.sql",
 			"sha256": "64dc590ddf077fd1b2e9fb9c6cd0f7312d9f4881bff663c19a3ebc24b4af43ca"
+		},
+		{
+			"name": "20261204101051_graph-retrieval-evidence-archives/migration.sql",
+			"sha256": "5a33b96f57646169986cbe68539be3b72a6db7d387b2e21c8761373977a85567"
 		}
 	]
 }

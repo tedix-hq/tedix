@@ -4,11 +4,10 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import { type AuditActorType, insertAuditEvent } from "@tedix/db/queries/audit";
 import {
 	completeGraphRetrievalBenchmarkRun,
-	getGraphRetrievalBenchmarkRun,
 	getGraphRetrievalBenchmarkSuite,
 	listGraphRetrievalBenchmarkCases,
-	listGraphRetrievalBenchmarkResults,
 } from "@tedix/db/queries/graph-retrieval-benchmarks";
+import { getGraphRetrievalGraduationEvaluation } from "@tedix/db/queries/graph-retrieval-evidence-archive";
 import { getLatestGraphRetrievalPairEvaluation } from "@tedix/db/queries/graph-retrieval-runtime";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { getTediById } from "@tedix/db/queries/tedis";
@@ -28,6 +27,8 @@ const loadGraphBenchmarkServices = () =>
 	import("../../services/graph-retrieval-benchmarks");
 const loadGraphBenchmarkHarness = () =>
 	import("../../services/graph-retrieval-benchmark-harness");
+const loadGraphEvidenceArchive = () =>
+	import("../../services/graph-retrieval-evidence-archive");
 
 type BenchmarkActor = {
 	type: Exclude<AuditActorType, "anonymous" | "kernel" | "m2m">;
@@ -526,7 +527,7 @@ const evaluatePair = authed.evaluatePair
 		try {
 			const { evaluateAndRecordGraphBenchmarkGraduation } =
 				await loadGraphBenchmarkServices();
-			const evaluation = await evaluateAndRecordGraphBenchmarkGraduation(
+			const row = await evaluateAndRecordGraphBenchmarkGraduation(
 				context.db,
 				context.env,
 				{
@@ -534,6 +535,13 @@ const evaluatePair = authed.evaluatePair
 					pairedRunKey: input.pairedRunKey,
 					now: new Date().toISOString(),
 				},
+			);
+			const { resolveGraphGraduationEvaluation } =
+				await loadGraphEvidenceArchive();
+			const evaluation = await resolveGraphGraduationEvaluation(
+				context.db,
+				context.env.TEDI_R2_BUCKET,
+				row,
 			);
 			await recordBenchmarkAudit(context, {
 				organizationId,
@@ -560,20 +568,76 @@ const getRun = authed.getRun
 			context,
 			input.organizationId,
 		);
-		const [run, results] = await Promise.all([
-			getGraphRetrievalBenchmarkRun(context.db, {
+		const { readGraphBenchmarkRun } = await loadGraphEvidenceArchive();
+		const { run, results } = await readGraphBenchmarkRun(
+			context.db,
+			context.env.TEDI_R2_BUCKET,
+			{
 				organizationId,
 				runId: input.runId,
-			}),
-			listGraphRetrievalBenchmarkResults(context.db, {
-				organizationId,
-				runId: input.runId,
-				limit: 2000,
-			}),
-		]);
-		if (!run)
-			throw createError(ErrorCodes.NOT_FOUND, "Benchmark run not found");
+			},
+		);
 		return { run, results };
+	});
+
+const archiveEvidence = authed.archiveEvidence
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ input, context }) => {
+		if (!isPlatformPrincipal(context)) {
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Platform admin authority required",
+			);
+		}
+		const organizationId = resolveGraphBenchmarkOrganizationId(
+			context,
+			input.organizationId,
+		);
+		const actor = resolveGraphBenchmarkActor(context);
+		const { archiveGraphRetrievalEvidence } = await loadGraphEvidenceArchive();
+		const { policy, sourceId, sha256, bytes } =
+			await archiveGraphRetrievalEvidence(
+				context.db,
+				context.env.TEDI_R2_BUCKET,
+				{ ...input, organizationId },
+			);
+		await recordBenchmarkAudit(context, {
+			organizationId,
+			actor,
+			action: "graph_benchmark.evidence.archived",
+			resourceType:
+				policy === "benchmark"
+					? "graph_retrieval_benchmark_run"
+					: "graph_retrieval_graduation_evaluation",
+			resourceId: sourceId,
+			metadata: { policy, sha256, bytes },
+		});
+		return { policy, sourceId, sha256, bytes };
+	});
+
+const getEvaluation = authed.getEvaluation
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ input, context }) => {
+		const organizationId = resolveGraphBenchmarkOrganizationId(
+			context,
+			input.organizationId,
+		);
+		const row = await getGraphRetrievalGraduationEvaluation(context.db, {
+			organizationId,
+			evaluationId: input.evaluationId,
+		});
+		if (!row)
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				"Graduation evaluation not found",
+			);
+		const { resolveGraphGraduationEvaluation } =
+			await loadGraphEvidenceArchive();
+		return resolveGraphGraduationEvaluation(
+			context.db,
+			context.env.TEDI_R2_BUCKET,
+			row,
+		);
 	});
 
 const getGate = authed.getGate
@@ -585,7 +649,7 @@ const getGate = authed.getGate
 		);
 		const { readGraphBenchmarkProjectionSnapshot } =
 			await loadGraphBenchmarkServices();
-		const [currentProjection, evaluation] = await Promise.all([
+		const [currentProjection, row] = await Promise.all([
 			readGraphBenchmarkProjectionSnapshot(
 				context.db,
 				context.env,
@@ -596,6 +660,15 @@ const getGate = authed.getGate
 				pairedRunKey: input.pairedRunKey,
 			}),
 		]);
+		const { resolveGraphGraduationEvaluation } =
+			await loadGraphEvidenceArchive();
+		const evaluation = row
+			? await resolveGraphGraduationEvaluation(
+					context.db,
+					context.env.TEDI_R2_BUCKET,
+					row,
+				)
+			: null;
 		return { currentProjection, evaluation };
 	});
 
@@ -610,5 +683,7 @@ export const graphRetrievalBenchmarksContractRouter = graphBenchmarkOs.router({
 	executePair,
 	evaluatePair,
 	getRun,
+	archiveEvidence,
+	getEvaluation,
 	getGate,
 });

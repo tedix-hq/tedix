@@ -170,7 +170,10 @@ export async function getLatestGraphRetrievalPairEvaluation(
 				eq(graphRetrievalGraduationEvaluations.graphRunId, graphRun.id),
 			),
 		)
-		.orderBy(desc(graphRetrievalGraduationEvaluations.evaluatedAt))
+		.orderBy(
+			desc(graphRetrievalGraduationEvaluations.evaluatedAt),
+			desc(graphRetrievalGraduationEvaluations.id),
+		)
 		.limit(1);
 	return evaluation ?? null;
 }

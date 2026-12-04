@@ -216,6 +216,7 @@
 	"graph_retrieval_benchmark_runs.chk_graph_benchmark_run_lifecycle: check must be ported by its lane",
 	"graph_retrieval_benchmark_suites.chk_graph_benchmark_suite_version: check must be ported by its lane",
 	"graph_retrieval_benchmark_suites.chk_graph_benchmark_suite_lifecycle: check must be ported by its lane",
+	"graph_retrieval_evidence_archives.chk_graph_retrieval_evidence_archive: check must be ported by its lane",
 	"graph_retrieval_graduation_evaluations.chk_graph_benchmark_graduation_distinct_runs: check must be ported by its lane",
 	"memory_entities.chk_memory_entity_name: check must be ported by its lane",
 	"memory_entities.chk_memory_entity_version: check must be ported by its lane",

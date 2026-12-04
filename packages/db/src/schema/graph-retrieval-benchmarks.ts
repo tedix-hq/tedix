@@ -12,6 +12,7 @@ import {
 	check,
 	index,
 	integer,
+	primaryKey,
 	real,
 	sqliteTable,
 	text,
@@ -431,6 +432,29 @@ export const graphRetrievalGraduationEvaluations = sqliteTable(
 		check(
 			"chk_graph_benchmark_graduation_distinct_runs",
 			sql`${table.baselineRunId} != ${table.graphRunId}`,
+		),
+	],
+);
+
+// Keep archive publication separate from the immutable evidence and authority rows.
+export const graphRetrievalEvidenceArchives = sqliteTable(
+	"graph_retrieval_evidence_archives",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		policy: text("policy", { enum: ["benchmark", "graduation"] }).notNull(),
+		sourceId: text("source_id").notNull(),
+		sha256: text("sha256").notNull(),
+		bytes: integer("bytes").notNull(),
+	},
+	(table) => [
+		primaryKey({
+			columns: [table.organizationId, table.policy, table.sourceId],
+		}),
+		check(
+			"chk_graph_retrieval_evidence_archive",
+			sql`${table.policy} IN ('benchmark', 'graduation') AND length(${table.sha256}) = 64 AND ${table.bytes} > 0`,
 		),
 	],
 );

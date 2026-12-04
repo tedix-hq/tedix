@@ -170,6 +170,7 @@
 		"./queries/graph-projection-maintenance": "./src/queries/graph-projection-maintenance.ts",
 		"./queries/graph-retrieval-benchmark-scorer": "./src/queries/graph-retrieval-benchmark-scorer.ts",
 		"./queries/graph-retrieval-benchmarks": "./src/queries/graph-retrieval-benchmarks.ts",
+		"./queries/graph-retrieval-evidence-archive": "./src/queries/graph-retrieval-evidence-archive.ts",
 		"./queries/graph-retrieval-runtime": "./src/queries/graph-retrieval-runtime.ts",
 		"./queries/memory-entities": "./src/queries/memory-entities.ts",
 		"./queries/graph-projection-entities": "./src/queries/graph-projection-entities.ts",

@@ -440,6 +440,42 @@ export const graphRetrievalBenchmarksContract = oc
 				}),
 			),
 
+		archiveEvidence: oc
+			.route({
+				method: "POST",
+				path: "/evidence-archives",
+				summary: "Stage and verify a completed benchmark or graduation archive",
+			})
+			.input(
+				z.object({
+					organizationId: OrganizationIdSchema,
+					policy: z.enum(["benchmark", "graduation"]),
+					sourceId: z.uuid(),
+				}),
+			)
+			.output(
+				z.object({
+					policy: z.enum(["benchmark", "graduation"]),
+					sourceId: z.uuid(),
+					sha256: z.string().regex(/^[a-f0-9]{64}$/),
+					bytes: z.number().int().positive(),
+				}),
+			),
+
+		getEvaluation: oc
+			.route({
+				method: "GET",
+				path: "/graduation-evaluations/{evaluationId}",
+				summary: "Read an immutable graduation evaluation by ID",
+			})
+			.input(
+				z.object({
+					organizationId: OrganizationIdSchema,
+					evaluationId: z.uuid(),
+				}),
+			)
+			.output(GraphRetrievalGraduationEvaluationSchema),
+
 		getGate: oc
 			.route({
 				method: "GET",

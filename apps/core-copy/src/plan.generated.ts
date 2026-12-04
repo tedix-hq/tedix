@@ -1955,6 +1955,21 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "graph_retrieval_evidence_archives",
+		"keys": [
+			"organization_id",
+			"policy",
+			"source_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"policy": "value",
+			"source_id": "value",
+			"sha256": "value",
+			"bytes": "value"
+		}
+	},
+	{
 		"table": "harness_subject_eval_results",
 		"keys": [
 			"id"

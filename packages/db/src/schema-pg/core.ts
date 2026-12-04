@@ -14870,6 +14870,26 @@ export const graphRetrievalBenchmarkSuites = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const graphRetrievalEvidenceArchives = pgTable(
+	"graph_retrieval_evidence_archives",
+	{
+		organizationId: text("organization_id").notNull(),
+		policy: text("policy").notNull(),
+		sourceId: text("source_id").notNull(),
+		sha256: text("sha256").notNull(),
+		bytes: bigint("bytes", { mode: "number" }).notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t["organizationId"], t["policy"], t["sourceId"]] }),
+		foreignKey({
+			name: "graph_retrieval_evidence_archives_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const graphRetrievalGraduationEvaluations = pgTable(
 	"graph_retrieval_graduation_evaluations",
 	{
@@ -16363,6 +16383,10 @@ const tablesByName = new Map<string, PgTable>([
 	],
 	[getTableName(graphRetrievalBenchmarkRuns), graphRetrievalBenchmarkRuns],
 	[getTableName(graphRetrievalBenchmarkSuites), graphRetrievalBenchmarkSuites],
+	[
+		getTableName(graphRetrievalEvidenceArchives),
+		graphRetrievalEvidenceArchives,
+	],
 	[
 		getTableName(graphRetrievalGraduationEvaluations),
 		graphRetrievalGraduationEvaluations,

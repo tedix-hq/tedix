@@ -22,6 +22,7 @@ import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { BaseContext } from "../rpc/orpc";
+import { graphRetrievalEvidenceArchivePrefix } from "./graph-retrieval-evidence-archive";
 import {
 	tediTenantBehavioralEvalRunArchivePrefix,
 	tenantBehavioralEvalRunArchivePrefix,
@@ -381,6 +382,11 @@ export function inventoryOwnerDeletion(
 					kind: "r2-prefix",
 					binding: "TEDI_R2_BUCKET",
 					prefix: tenantBehavioralEvalRunArchivePrefix(organizationId),
+				},
+				{
+					kind: "r2-prefix",
+					binding: "TEDI_R2_BUCKET",
+					prefix: graphRetrievalEvidenceArchivePrefix(organizationId),
 				},
 				...[
 					`os-output-revisions/v1/${organizationId}/`,
