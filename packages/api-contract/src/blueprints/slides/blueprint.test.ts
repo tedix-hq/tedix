@@ -82,6 +82,7 @@ describe("Slides blueprint", () => {
 		expect(gadget.manifest.config?.settings).toEqual({
 			slot: "launch_slides",
 			blueprintVersion: SLIDES_BLUEPRINT_VERSION,
+			readySignal: true,
 		});
 		expect(gadget.files!["client.js"].length).toBeGreaterThan(30_000);
 		expect(gadget.manifest.resourceGrants).toEqual([
