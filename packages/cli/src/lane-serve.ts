@@ -1679,24 +1679,44 @@ function notBeforeRetryAt(detail: string, fallback: number): number {
 	return Number.isFinite(parsed) && parsed > Date.now() ? parsed : fallback;
 }
 
+function savedAdmissionReasons(note: string | undefined): unknown[] {
+	const prefix = "Error: Admission not ready:";
+	if (!note?.startsWith(prefix)) return [];
+	try {
+		const parsed: unknown = JSON.parse(note.slice(prefix.length));
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+}
+
 function isNotBeforeDeferral(
 	receipt: Pick<Receipt, "notBeforeDeferred" | "note"> | undefined,
 ): boolean {
-	if (!receipt) return false;
-	if (receipt.notBeforeDeferred) return true;
-	if (!receipt.note?.startsWith("Error: Admission not ready:")) return false;
-	try {
-		const parsed = JSON.parse(
-			receipt.note.slice("Error: Admission not ready:".length).trim(),
-		) as unknown;
-		return (
-			Array.isArray(parsed) &&
-			parsed.length > 0 &&
-			parsed.every((reason) => isRecord(reason) && reason.code === "not_before")
-		);
-	} catch {
-		return false;
-	}
+	if (receipt?.notBeforeDeferred) return true;
+	const reasons = savedAdmissionReasons(receipt?.note);
+	return (
+		reasons.length > 0 &&
+		reasons.every((reason) => isRecord(reason) && reason.code === "not_before")
+	);
+}
+
+function missingExecutorCapability(reasons: unknown[]): string | undefined {
+	for (const reason of reasons)
+		if (
+			isRecord(reason) &&
+			reason.code === "capability_blocked" &&
+			typeof reason.detail === "string" &&
+			reason.detail.startsWith("Executor lacks capability ")
+		)
+			return reason.detail;
+}
+
+function admissionRetryAt(refusals: number) {
+	return (
+		Date.now() +
+		Math.min(60 * 60_000, 10 * 60_000 * 2 ** Math.min(refusals - 1, 3))
+	);
 }
 
 const FullSha = z.string().regex(/^[0-9a-f]{40}$/);
@@ -6111,14 +6131,17 @@ export class LaneDispatcher {
 				if (await this.chooseTool(item, previous)) continue;
 				// A capacity pause is never held, so it would cost a Work read on
 				// every retry; routing is local and preparation routes again.
-				const paused = (() => {
+				const route = (() => {
 					try {
-						this.routeWithPick(item, this.policy).route ?? this.route(item);
+						return (
+							this.routeWithPick(item, this.policy).route ?? this.route(item)
+						);
 					} catch (error) {
 						if (error instanceof LocalExecutorCapacityError) return error;
 					}
 				})();
-				if (paused) {
+				if (route instanceof LocalExecutorCapacityError) {
+					const paused = route;
 					if (paused instanceof LocalExecutorPreflightError) {
 						observeSkip(item, "The executor preflight check failed");
 					} else {
@@ -6129,6 +6152,37 @@ export class LaneDispatcher {
 						await this.noteAllAtLimits(item);
 					else await this.failOver(item, paused);
 					continue;
+				}
+				if (
+					previous?.session &&
+					previous.executorKey &&
+					route &&
+					route.executor === previous.routing?.executor &&
+					missingExecutorCapability(savedAdmissionReasons(previous.note))
+				) {
+					// The link belongs to the principal. Recheck it without opening
+					// a new thread, after fresh candidates across all pages.
+					const readiness = await this.call<{
+						ready: boolean;
+						reasons: unknown[];
+					}>(
+						["work", "readiness", item.id],
+						previous.session,
+						previous.executorKey,
+					).catch(() => undefined);
+					const missing =
+						readiness?.ready === false &&
+						Array.isArray(readiness.reasons) &&
+						missingExecutorCapability(readiness.reasons);
+					if (missing) {
+						previous.admissionRefusals = (previous.admissionRefusals ?? 0) + 1;
+						previous.admissionRetryAt = admissionRetryAt(
+							previous.admissionRefusals,
+						);
+						this.save(this.path(item), previous);
+						observeSkip(item, missing, previous.admissionRetryAt);
+						continue;
+					}
 				}
 				const task = this.execute(item, previous)
 					.catch((error) => this.log("failed", item.id, String(error)))
@@ -11447,12 +11501,7 @@ ${message.body}`,
 			}
 			if (!admitted && admissionRefusal) {
 				receipt.admissionRefusals = (previous?.admissionRefusals ?? 0) + 1;
-				const backoff =
-					Date.now() +
-					Math.min(
-						60 * 60_000,
-						10 * 60_000 * 2 ** Math.min(receipt.admissionRefusals - 1, 3),
-					);
+				const backoff = admissionRetryAt(receipt.admissionRefusals);
 				receipt.admissionRetryAt = receipt.notBeforeDeferred
 					? notBeforeRetryAt(receipt.note ?? "", backoff)
 					: backoff;

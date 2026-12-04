@@ -1,6 +1,12 @@
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import type { RunnerRoutingPick } from "@tedix/api-contract/schemas/runner-policy";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
+import { capabilityLinks, orgCapabilities } from "../../schema/capabilities";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../../schema/external-agent-identity";
+import { capabilityKeys, findMissingCapability } from "./capability-match";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -24,6 +30,78 @@ import { laneAgentFailures } from "./attempt-limit";
 import { isReviewWork } from "./human-wait";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
+/**
+ * Reassignment names a harness, not a session. Look for an active principal
+ * known to run that harness with all the required links on that one principal.
+ * The actual session and its links are checked again at admission.
+ */
+export async function idleTargetCapabilities(
+	db: DbQueryClient,
+	input: { orgId: string; executor: string; required: string[] },
+): Promise<string[]> {
+	if (!input.required.length) return [];
+	const sessions = coreTable(db, externalAgentSessions);
+	const principals = coreTable(db, externalAgentPrincipals);
+	const capabilities = coreTable(db, orgCapabilities);
+	const links = coreTable(db, capabilityLinks);
+	const rows = await db
+		.select({
+			principal: sql<string>`${principals.id}`.as("capability_principal_id"),
+			id: capabilities.id,
+			slug: capabilities.slug,
+		})
+		.from(
+			coreStore(db) === "postgres"
+				? links
+				: sql`${links} INDEXED BY idx_capability_links_org_entity`,
+		)
+		.innerJoin(
+			principals,
+			and(
+				eq(principals.organizationId, input.orgId),
+				eq(principals.id, links.entityId),
+				eq(principals.status, "active"),
+			),
+		)
+		.innerJoin(
+			capabilities,
+			and(
+				eq(capabilities.organizationId, input.orgId),
+				eq(capabilities.id, links.capabilityId),
+				eq(capabilities.status, "active"),
+			),
+		)
+		.where(
+			and(
+				eq(links.organizationId, input.orgId),
+				eq(links.entityKind, "external_agent"),
+				exists(
+					db
+						.select({ id: sessions.id })
+						.from(sessions)
+						.where(
+							and(
+								eq(sessions.organizationId, input.orgId),
+								eq(sessions.principalId, principals.id),
+								eq(sessions.harness, input.executor),
+								eq(sessions.status, "active"),
+							),
+						),
+				),
+			),
+		);
+	const byPrincipal = new Map<string, string[]>();
+	for (const { principal, id, slug } of rows) {
+		const available = byPrincipal.get(principal) ?? [];
+		available.push(id, slug);
+		byPrincipal.set(principal, available);
+	}
+	for (const available of byPrincipal.values())
+		if (!findMissingCapability(input.required, capabilityKeys(available)))
+			return available;
+	return [];
+}
+
 /** Assignment bookkeeping must never create a fresh revision that clears a hold. */
 export async function reassignIdleWork(
 	db: DbQueryClient,
@@ -39,6 +117,7 @@ export async function reassignIdleWork(
 		/** Why the tool cannot take Work, in plain words, for the item's comment. */
 		detail?: string;
 		routingPick?: RunnerRoutingPick;
+		availableCapabilities?: string[];
 		now?: string;
 	},
 ) {
@@ -81,7 +160,10 @@ export async function reassignIdleWork(
 		item.disposition !== "accepted" ||
 		!item.projectId ||
 		!item.acceptanceContract ||
-		item.requiredCapabilities.length ||
+		findMissingCapability(
+			item.requiredCapabilities,
+			capabilityKeys(input.availableCapabilities ?? []),
+		) !== undefined ||
 		item.requiredAuthorities.length ||
 		// Only fields a person set keep Work on its tool, never its wording.
 		item.metadata?.onlyExecutor === true ||

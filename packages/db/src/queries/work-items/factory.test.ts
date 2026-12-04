@@ -22,6 +22,7 @@ import {
 import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
 import { WorkFactoryError } from "./factory-state";
 import { rethrowWorkAdmissionWriteError } from "./admissions";
+import { idleTargetCapabilities } from "./idle-reassignment";
 import {
 	deriveWorkItemReadiness,
 	listWorkItemReadinessProjection,
@@ -1274,6 +1275,30 @@ describe("artifact-neutral work factory", () => {
 				})
 			).state,
 		).toBe("capability_blocked");
+		sqlite.exec(`
+			INSERT INTO org_capabilities(id,organization_id,name,slug,pace_layer,created_at,updated_at)
+			VALUES ('browser-id','org','Browser','browser','record','${NOW}','${NOW}');
+			INSERT INTO capability_links(id,capability_id,organization_id,entity_kind,entity_id,created_at)
+			VALUES ('browser-link','browser-id','org','external_agent','agent','${NOW}');
+		`);
+		const target = { orgId: "org", required: ["browser"] };
+		expect(
+			await idleTargetCapabilities(db, { ...target, executor: "opencode" }),
+		).toEqual([]);
+		const availableCapabilities = await idleTargetCapabilities(db, {
+			...target,
+			executor: "codex",
+		});
+		expect(
+			(
+				await deriveWorkItemReadiness(db, {
+					orgId: "org",
+					workItemId: "work",
+					availableCapabilities,
+					derivedAt: NOW,
+				})
+			).state,
+		).toBe("ready");
 		sqlite
 			.prepare(
 				"UPDATE work_items SET required_capabilities='[]',required_authorities='[\"deploy\"]',version=3,admission_spec_revision='spec-3' WHERE id='work'",

@@ -10,7 +10,11 @@ import {
 	jsonParameter,
 } from "../../core-store/dialect";
 import { kernelRuntimeRuns } from "../../schema/cognitive-runtime";
-import { laneDispatchHasNoSettledResult } from "./attempt-limit";
+import {
+	laneDispatchHasNoSettledResult,
+	workAttemptLimitAvailable,
+} from "./attempt-limit";
+import { landedAndUnverified } from "./dependency-readiness";
 import { runtimeSubmissions } from "../../schema/runtime-submissions";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
@@ -26,6 +30,7 @@ import {
 	type WorkExecutorReference,
 	type WorkPlanningLabels,
 	isLaneReadyExecutorReference,
+	LANDED_VERIFICATION_REASON,
 	laneDispatchModelRequirement,
 	workExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
@@ -649,7 +654,17 @@ export async function listWorkItemsPage(
 		options.dispatchReadyOnly
 			? sql`${storeWorkItems.dispatchState} = 'ready'`
 			: undefined,
-		options.dispatchReadyOnly ? laneDispatchHasNoSettledResult(db) : undefined,
+		options.dispatchReadyOnly
+			? and(
+					isNull(storeWorkItems.handedInAt),
+					workAttemptLimitAvailable(db),
+					laneDispatchHasNoSettledResult(db),
+					or(
+						sql`NOT ${landedAndUnverified(db, storeWorkItems.orgId, storeWorkItems.id)}`,
+						sql`${jsonRead(db, storeWorkItems.metadata, ["laneDispatch", "reason"])} = ${LANDED_VERIFICATION_REASON}`,
+					),
+				)
+			: undefined,
 		options.dispatchReadyOnly
 			? sql`${workRunBlockWait(db, dispatchNow)} IS NULL`
 			: undefined,

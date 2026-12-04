@@ -1758,13 +1758,13 @@ describe("dispatcher admission", () => {
 		expect(log).toContain(f.items.at(-1)!.id);
 	});
 
-	it("retries unready starts after fresh starts across pages following a restart", async () => {
+	it("rechecks unready starts after fresh starts and skips thread setup for a known missing capability", async () => {
 		const f = fixture();
 		const blocked = f.items.slice();
 		const reasons = [
 			"Missing approval risk:high",
 			"Missing purpose context",
-			"Blocking dependency",
+			"Executor lacks capability live-ui",
 		];
 		const cli = f.deps.cli!;
 		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
@@ -1772,7 +1772,15 @@ describe("dispatcher admission", () => {
 				const index = blocked.findIndex((row) => row.id === args[6]);
 				f.control.readiness = {
 					ready: index < 0,
-					reasons: index < 0 ? [] : [{ detail: reasons[index]! }],
+					reasons:
+						index < 0
+							? []
+							: [
+									{
+										detail: reasons[index]!,
+										...(index === 2 ? { code: "capability_blocked" } : {}),
+									},
+								],
 				};
 			}
 			const result = await cli<T>(args, env);
@@ -1815,7 +1823,7 @@ describe("dispatcher admission", () => {
 			),
 		];
 		expect(prepared).toEqual(
-			[...f.items.slice(3), ...blocked].map((row) => row.id),
+			[...f.items.slice(3), ...blocked.slice(0, 2)].map((row) => row.id),
 		);
 		expect(
 			f.events

@@ -483,21 +483,32 @@ export const updateSpecificationProcedure =
 					ErrorCodes.BAD_REQUEST,
 					"Idle reassignment requires an executor and exact version, without specification edits",
 				);
+			const { idleTargetCapabilities, reassignIdleWork } =
+				await import("@tedix/db/queries/work-items/idle-reassignment");
+			const executor = input.executorReference.id;
+			const availableCapabilities = await idleTargetCapabilities(context.db, {
+				orgId: workItem.orgId,
+				executor,
+				required: workItem.requiredCapabilities,
+			});
 			const readiness = await deriveWorkItemReadiness(context.db, {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
+				availableCapabilities,
 				derivedAt: new Date().toISOString(),
 			});
 			if (!readiness.ready)
-				throw createError(ErrorCodes.CONFLICT, "Work is not startable");
-			const { reassignIdleWork } =
-				await import("@tedix/db/queries/work-items/idle-reassignment");
+				throw createError(
+					ErrorCodes.CONFLICT,
+					`Work is not startable: ${readiness.reasons[0]?.detail ?? readiness.state}`,
+				);
 			try {
 				return await reassignIdleWork(context.db, {
 					orgId: workItem.orgId,
 					workItemId: workItem.id,
 					expectedVersion: input.expectedWorkItemVersion,
-					executor: input.executorReference.id,
+					executor,
+					availableCapabilities,
 					...input.idleReassignment,
 				});
 			} catch (error) {

@@ -3,6 +3,7 @@ import type { BaseContext } from "../../orpc";
 const mocks = vi.hoisted(() => ({
 	access: vi.fn(),
 	owner: vi.fn(),
+	capabilities: vi.fn(),
 	ready: vi.fn(),
 	reassign: vi.fn(),
 }));
@@ -15,6 +16,7 @@ vi.mock("@tedix/db/queries/work-items/readiness", () => ({
 	deriveWorkItemReadiness: mocks.ready,
 }));
 vi.mock("@tedix/db/queries/work-items/idle-reassignment", () => ({
+	idleTargetCapabilities: mocks.capabilities,
 	reassignIdleWork: mocks.reassign,
 }));
 import { updateSpecificationProcedure } from "./factory-lifecycle";
@@ -44,14 +46,30 @@ beforeEach(() => {
 		id: input.id,
 		orgId: "org-acme",
 		version: 3,
+		requiredCapabilities: ["live_ui"],
 	});
 	mocks.owner.mockResolvedValue("example-owner");
+	mocks.capabilities.mockResolvedValue(["live-ui"]);
 	mocks.ready.mockResolvedValue({ ready: true });
 	mocks.reassign.mockResolvedValue({ id: input.id });
 });
 it("requires owner authority and startable Work before the atomic reassignment", async () => {
 	await invoke();
 	expect(mocks.owner).toHaveBeenCalled();
+	expect(mocks.capabilities).toHaveBeenCalledWith(
+		{},
+		{
+			orgId: "org-acme",
+			executor: "opencode",
+			required: ["live_ui"],
+		},
+	);
+	expect(mocks.ready).toHaveBeenCalledWith(
+		{},
+		expect.objectContaining({
+			availableCapabilities: ["live-ui"],
+		}),
+	);
 	expect(mocks.reassign).toHaveBeenCalledWith(
 		{},
 		expect.objectContaining({
@@ -63,8 +81,13 @@ it("requires owner authority and startable Work before the atomic reassignment",
 	);
 });
 it("retains assignment when readiness fails", async () => {
-	mocks.ready.mockResolvedValue({ ready: false });
-	await expect(invoke()).rejects.toThrow("not startable");
+	mocks.ready.mockResolvedValue({
+		ready: false,
+		reasons: [{ detail: "Missing capability live_ui" }],
+	});
+	await expect(invoke()).rejects.toThrow(
+		"Work is not startable: Missing capability live_ui",
+	);
 	expect(mocks.reassign).not.toHaveBeenCalled();
 });
 it("denies a caller without owner/admin authority", async () => {

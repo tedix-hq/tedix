@@ -244,7 +244,10 @@ function evaluateWorkItemReadiness(
 		activeAttemptId: activeAttemptId ?? null,
 		blockingDependencyId: blockingDependencyId ?? null,
 		missingCapability:
-			item.requiredCapabilities.length === 0 ? null : missingCapability,
+			facts.availableCapabilities === undefined &&
+			item.requiredCapabilities.length
+				? undefined
+				: (missingCapability ?? null),
 		approval:
 			needsApproval || elevatedRisk
 				? approvalEvaluation
