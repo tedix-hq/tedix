@@ -53,8 +53,18 @@ export async function loadPoppyIssuer(
 		resources:
 			domain === config.data.mcpUrl ? [domain] : [domain, config.data.mcpUrl],
 	};
-	return { issuer, db, organizationId: organization.id, policy: config.data };
+	return {
+		issuer,
+		db,
+		organizationId: organization.id,
+		organizationName: organization.name,
+		policy: config.data,
+	};
 }
+
+export type PoppyIssuerContext = NonNullable<
+	Awaited<ReturnType<typeof loadPoppyIssuer>>
+>;
 
 const scopeDescriptions = {
 	[POPPY_SCOPES.mcp]: [
@@ -84,9 +94,7 @@ const scopeDescriptions = {
 	],
 } as const;
 
-export function poppyResourceScopes(
-	policy: NonNullable<Awaited<ReturnType<typeof loadPoppyIssuer>>>["policy"],
-) {
+export function poppyResourceScopes(policy: PoppyIssuerContext["policy"]) {
 	const available = [
 		POPPY_SCOPES.mcp,
 		...(policy.interfaces ? [POPPY_SCOPES.tasks] : []),
@@ -108,14 +116,34 @@ export function poppyResourceScopes(
 	};
 }
 
-export function poppyIssuerMetadata({
-	issuer,
-	policy,
-}: NonNullable<Awaited<ReturnType<typeof loadPoppyIssuer>>>) {
+export function poppyDirectSignInScopes(policy: PoppyIssuerContext["policy"]) {
+	const published = poppyResourceScopes(policy);
+	const configured = new Map(Object.entries(policy.directSignIn?.scopes ?? {}));
+	for (const scope of Object.keys(scopeDescriptions)) {
+		if (!configured.has(scope)) continue;
+		const description = published.scopes[scope];
+		if (description === undefined) configured.delete(scope);
+		else configured.set(scope, description);
+	}
+	return {
+		scopes: Object.fromEntries(configured),
+		scope_hints: Object.fromEntries(
+			Object.entries(published.scope_hints).filter(([scope]) =>
+				configured.has(scope),
+			),
+		),
+	};
+}
+
+export function poppyIssuerMetadata({ issuer, policy }: PoppyIssuerContext) {
+	const direct = policy.directSignIn;
 	return {
 		issuer: issuer.issuer,
 		protected_resources: issuer.resources,
-		scopes_supported: Object.keys(poppyResourceScopes(policy).scopes),
+		scopes_supported: Object.keys(
+			(direct ? poppyDirectSignInScopes(policy) : poppyResourceScopes(policy))
+				.scopes,
+		),
 		token_endpoint: `${issuer.issuer}/token`,
 		client_id_metadata_document_supported: true,
 		token_endpoint_auth_methods_supported: ["private_key_jwt"],
@@ -127,8 +155,11 @@ export function poppyIssuerMetadata({
 		revocation_endpoint_auth_signing_alg_values_supported:
 			PERSONAL_AGENT_ASSERTION_ALGORITHMS,
 		code_challenge_methods_supported: ["S256"],
-		// Only the token exchange is served. There is no browser authorization endpoint.
-		response_types_supported: [],
+		response_types_supported: direct ? ["code"] : [],
+		...(direct && {
+			authorization_endpoint: `${issuer.issuer}/authorize`,
+			authorization_response_iss_parameter_supported: true,
+		}),
 	};
 }
 
@@ -136,9 +167,6 @@ let verifyAssertion:
 	| ReturnType<typeof createPersonalAgentAssertionVerifier>
 	| undefined;
 
-type PoppyIssuerContext = NonNullable<
-	Awaited<ReturnType<typeof loadPoppyIssuer>>
->;
 type ClientAssertion = {
 	assertion: string;
 	assertionType: string;
@@ -147,9 +175,10 @@ type ClientAssertion = {
 
 async function authenticatePoppyClient(
 	env: CloudflareEnv,
-	{ issuer, db, organizationId, policy }: PoppyIssuerContext,
+	context: PoppyIssuerContext,
 	input: ClientAssertion,
 ) {
+	const { issuer, policy } = context;
 	verifyAssertion ??= createPersonalAgentAssertionVerifier(
 		poppyAgentIdentityDocuments(env),
 	);
@@ -157,15 +186,23 @@ async function authenticatePoppyClient(
 		...input,
 		issuer: issuer.issuer,
 		policy,
-		claimAssertion: async ({ clientId, jti, expiresAt }) =>
-			claimPersonalAgentOAuthProof(db, {
-				organizationId,
-				digest: await sha256Hex(
-					JSON.stringify([issuer.issuer, "assertion", clientId, jti]),
-				),
-				expiresAt: Math.ceil(expiresAt * 1000),
-				now: Date.now(),
-			}),
+		claimAssertion: ({ clientId, jti, expiresAt }) =>
+			claimPoppyProof(context, ["assertion", clientId, jti], expiresAt),
+	});
+}
+
+export async function claimPoppyProof(
+	{ issuer, db, organizationId }: PoppyIssuerContext,
+	proof: string[],
+	expiresAt: number,
+	refreshGrant?: { id: string; expiresAt: number },
+) {
+	return claimPersonalAgentOAuthProof(db, {
+		organizationId,
+		digest: await sha256Hex(JSON.stringify([issuer.issuer, ...proof])),
+		expiresAt: Math.ceil(expiresAt * 1000),
+		now: Date.now(),
+		refreshGrant,
 	});
 }
 
@@ -179,7 +216,7 @@ export async function exchangePoppyCode(
 		resources: string[];
 	},
 ) {
-	const { issuer, db, organizationId } = context;
+	const { issuer } = context;
 	const clientId = await authenticatePoppyClient(env, context, input);
 	return exchangePersonalAgentAuthorizationCode(
 		env.SECRETS_MASTER_KEY,
@@ -187,13 +224,10 @@ export async function exchangePoppyCode(
 		{
 			...input,
 			clientId,
-			claimCode: async (id, expiresAt, refreshExpiresAt) =>
-				claimPersonalAgentOAuthProof(db, {
-					organizationId,
-					digest: await sha256Hex(JSON.stringify([issuer.issuer, "code", id])),
-					expiresAt: expiresAt * 1000,
-					now: Date.now(),
-					refreshGrant: { id, expiresAt: refreshExpiresAt * 1000 },
+			claimCode: (id, expiresAt, refreshExpiresAt) =>
+				claimPoppyProof(context, ["code", id], expiresAt, {
+					id,
+					expiresAt: refreshExpiresAt * 1000,
 				}),
 		},
 	);

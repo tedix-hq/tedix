@@ -56,6 +56,14 @@ const KNOWN_UNMAPPED = new Set([
 const CONNECT_NAMESPACE = "acme_unified_tedix";
 
 describe("tool-schema-sync scope coverage", () => {
+	it("keeps human Poppy consent out of tool projection", () => {
+		const { endpoints } = planToolSchemaSyncProjection(
+			{ router: "poppyAgent" },
+			ADMIN_APP_ID,
+		);
+		expect(endpoints).toEqual(["poppyAgent/get", "poppyAgent/setEnabled"]);
+	});
+
 	it("maps every projected endpoint to a capability scope", () => {
 		const { endpoints, toolIds } = planToolSchemaSyncProjection(
 			{},

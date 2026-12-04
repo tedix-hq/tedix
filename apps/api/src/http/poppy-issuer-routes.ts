@@ -9,6 +9,7 @@ import {
 
 const ISSUER_PATH = `${POPPY_ISSUER_PATH}/:organizationId`;
 const METADATA_PATH = `/.well-known/oauth-authorization-server${ISSUER_PATH}`;
+const AUTHORIZE_PATH = `${ISSUER_PATH}/authorize`;
 const OAUTH_HEADERS = { "Cache-Control": "no-store", Pragma: "no-cache" };
 
 function oauthError(error: string, status = 400) {
@@ -30,6 +31,34 @@ export function registerPoppyIssuerRoutes(
 		const context = await loadPoppyIssuer(c.env, c.req.param("organizationId"));
 		if (!context) return c.notFound();
 		return c.json(poppyIssuerMetadata(context));
+	});
+	app.use(
+		AUTHORIZE_PATH,
+		rateLimit((env) => env.API_RATE_LIMITER, byIp),
+	);
+	app.get(AUTHORIZE_PATH, async (c) => {
+		const url = new URL(c.req.url);
+		if (url.origin !== new URL(c.env.API_URL).origin) return c.notFound();
+		if (url.search.length > 6000) return oauthError("invalid_request", 414);
+		const { loadPoppyIssuer } = await import("../services/poppy-issuer");
+		const context = await loadPoppyIssuer(c.env, c.req.param("organizationId"));
+		if (!context?.policy.directSignIn) return c.notFound();
+		const { beginPoppyDirectSignIn } =
+			await import("../services/poppy-direct-sign-in");
+		const result = await beginPoppyDirectSignIn(
+			c.env,
+			context,
+			url.searchParams,
+		);
+		if ("error" in result) return oauthError(result.error);
+		return new Response(null, {
+			status: 302,
+			headers: {
+				...OAUTH_HEADERS,
+				Location: result.location,
+				"Referrer-Policy": "no-referrer",
+			},
+		});
 	});
 	for (const endpoint of ["token", "revoke"] as const) {
 		app.post(

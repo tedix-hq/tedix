@@ -454,6 +454,19 @@ export const PersonalAgentDiscoveryConfigSchema = z
 		allowedClientIds: z.array(DiscoveryHttpsUrlSchema).max(200).optional(),
 		blockedClientIds: z.array(DiscoveryHttpsUrlSchema).max(200).optional(),
 		requestsPerMinute: z.number().int().min(1).max(10000).optional(),
+		directSignIn: z
+			.strictObject({
+				scopes: z
+					.record(
+						z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$/),
+						z.string().trim().min(1).max(280),
+					)
+					.refine((scopes) => {
+						const count = Object.keys(scopes).length;
+						return count >= 1 && count <= 20;
+					}, "Configure between 1 and 20 scopes"),
+			})
+			.optional(),
 		/**
 		 * `allow` serves public-app calls that carry no Poppy headers as
 		 * unidentified visitors, labelled in audit and tool-call records.
@@ -488,24 +501,34 @@ export const PersonalAgentDiscoveryConfigSchema = z
 		"Interfaces require a query-free /mcp endpoint",
 	);
 
+const poppyScopeDiscovery = z.object({
+	scopes: z.record(z.string(), z.string()).optional(),
+	scope_hints: z
+		.record(
+			z.string(),
+			z.object({
+				changes: z.enum(["none", "reversible", "irreversible"]),
+				personal_data: z.boolean(),
+			}),
+		)
+		.optional(),
+});
+
 export const PersonalAgentDiscoverySchema = z.object({
 	protocol_version: z.literal("1.0"),
 	organization: z.object({ name: z.string().min(1), domain: z.string() }),
-	// Protocol sign-in is not offered by the signed-out entry.
-	auth: z.object({
-		disabled: z.literal(true),
-		issuer: DiscoveryHttpsUrlSchema.optional(),
-		scopes: z.record(z.string(), z.string()).optional(),
-		scope_hints: z
-			.record(
-				z.string(),
-				z.object({
-					changes: z.enum(["none", "reversible", "irreversible"]),
-					personal_data: z.boolean(),
-				}),
-			)
-			.optional(),
-	}),
+	auth: z.union([
+		z.object({
+			disabled: z.literal(true),
+			issuer: DiscoveryHttpsUrlSchema.optional(),
+			...poppyScopeDiscovery.shape,
+		}),
+		z.object({
+			issuer: DiscoveryHttpsUrlSchema,
+			...poppyScopeDiscovery.shape,
+			scopes: z.record(z.string(), z.string()),
+		}),
+	]),
 	tasks: z.object({ endpoint: DiscoveryHttpsUrlSchema }).optional(),
 	agent: z
 		.object({

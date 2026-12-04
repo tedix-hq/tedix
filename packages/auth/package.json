@@ -8,6 +8,7 @@
 	"exports": {
 		"./mcp-installation-revocation": "./src/mcp-installation-revocation.ts",
 		"./personal-agent-assertion": "./src/personal-agent-assertion.ts",
+		"./personal-agent-identity": "./src/personal-agent-identity.ts",
 		"./personal-agent-issuer": "./src/personal-agent-issuer.ts",
 		"./personal-agent-session": "./src/personal-agent-session.ts",
 		"./personal-agent-client": "./src/personal-agent-client.ts",

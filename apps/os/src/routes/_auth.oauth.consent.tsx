@@ -1,6 +1,20 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { InboundConsentPage } from "@/account/inbound-consent-page";
+import { PoppyConsentPage } from "@/account/poppy-consent-page";
+
+function ConsentPage() {
+	const search = new URLSearchParams(
+		useLocation({ select: (location) => location.searchStr }),
+	);
+	const token = search.get("poppy_request");
+	const organizationId = search.get("poppy_org");
+	return token && organizationId ? (
+		<PoppyConsentPage organizationId={organizationId} token={token} />
+	) : (
+		<InboundConsentPage />
+	);
+}
 
 export const Route = createFileRoute("/_auth/oauth/consent")({
-	component: InboundConsentPage,
+	component: ConsentPage,
 });

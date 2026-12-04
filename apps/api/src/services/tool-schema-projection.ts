@@ -751,6 +751,9 @@ const UNPROJECTABLE_ROUTERS = new Set([
 	"mcpGovernance",
 ]);
 const UNPROJECTABLE_ENDPOINTS = new Set([
+	// Poppy consent belongs to the human organization member in Tedix OS.
+	"poppyAgent/previewConsent",
+	"poppyAgent/decideConsent",
 	// Home-bound native runtime action; an MCP mount cannot carry its authority.
 	"workItems/closeoutDelegated",
 	// The storage migration pilot is run by a platform operator over direct RPC.

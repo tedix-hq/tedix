@@ -8,7 +8,12 @@ export interface PersonalAgentClientPolicy {
 }
 
 interface ClientIdentity {
-	metadata: { clientId: string; jwksUri: string };
+	metadata: {
+		clientId: string;
+		jwksUri: string;
+		clientName?: string;
+		redirectUris: string[];
+	};
 	keys: JSONWebKeySet;
 	expiresAt: number;
 }
@@ -135,10 +140,24 @@ export function createPersonalAgentIdentityResolver(
 		attempts.delete(clientId);
 		attempts.set(clientId, now());
 		const load = (async () => {
-			const { client_id, jwks_uri } = await document(clientId);
+			const { client_id, jwks_uri, client_name, redirect_uris } =
+				await document(clientId);
 			requireValue(client_id === clientId && typeof jwks_uri === "string");
 			requireValue(agentUrl(jwks_uri).host === agentUrl(clientId).host);
-			const metadata = { clientId: client_id, jwksUri: jwks_uri };
+			const metadata = {
+				clientId: client_id,
+				jwksUri: jwks_uri,
+				clientName:
+					typeof client_name === "string"
+						? client_name.trim().slice(0, 100) || undefined
+						: undefined,
+				redirectUris: Array.isArray(redirect_uris)
+					? redirect_uris.filter(
+							(uri): uri is string =>
+								typeof uri === "string" && uri.length <= 2048,
+						)
+					: [],
+			};
 			const jwks = await document(metadata.jwksUri);
 			requireValue(
 				Array.isArray(jwks.keys) &&

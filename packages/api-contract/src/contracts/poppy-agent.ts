@@ -5,12 +5,24 @@ import {
 	PoppyAgentGetInputSchema,
 	PoppyAgentIdentityViewSchema,
 	PoppyAgentSetEnabledInputSchema,
+	PoppyConsentDecisionSchema,
+	PoppyConsentPreviewSchema,
+	PoppyConsentRequestSchema,
+	PoppyConsentResultSchema,
 } from "../schemas/poppy-agent";
 
 export const poppyAgentContract = oc
 	.route({ tags: ["poppy-agent"], prefix: "/poppy-agent" })
 	.errors(baseErrors)
 	.router({
+		previewConsent: oc
+			.route({ tags: ["internal"] })
+			.input(PoppyConsentRequestSchema)
+			.output(PoppyConsentPreviewSchema),
+		decideConsent: oc
+			.route({ tags: ["internal"] })
+			.input(PoppyConsentDecisionSchema)
+			.output(PoppyConsentResultSchema),
 		get: oc
 			.route({
 				method: "POST",

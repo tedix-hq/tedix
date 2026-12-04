@@ -1,3 +1,4 @@
+import { createRouterClient } from "@orpc/server";
 import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session";
 import {
 	createPersonalAgentClient,
@@ -5,23 +6,24 @@ import {
 	SIMULATED_PERSONAL_AGENT_IDENTITIES,
 } from "@tedix/auth/personal-agent-client";
 import { derivePkceS256Challenge } from "@tedix/auth/oauth-cimd-state";
-import {
-	mintPersonalAgentAuthorizationCode,
-	verifyPersonalAgentAccessToken,
-} from "@tedix/auth/personal-agent-issuer";
+import { verifyPersonalAgentAccessToken } from "@tedix/auth/personal-agent-issuer";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { Hono } from "hono";
 import { expect, it, vi } from "vite-plus/test";
+import { apiKeyContext, userContext } from "../rpc/test-context";
+import { poppyAgentContractRouter } from "../rpc/routers/poppy-agent";
 import { registerPoppyIssuerRoutes } from "./poppy-issuer-routes";
 import { personalAgentConversation } from "../services/personal-agent-conversation";
 import { personalAgentInterfaces } from "../services/personal-agent-interfaces";
 import { verifySignedOutPersonalAgentSession } from "../services/personal-agent-session";
 
 const origin = "https://api.example.test";
+const osOrigin = "https://os.example.test";
 const company = "https://company.example";
 const resource = "https://services.company.example/mcp";
+const scope = `${POPPY_SCOPES.mcp} orders:read`;
 const issuer = `${origin}/poppy/issuer/org-company`;
 const clientId = "https://agent.example/client.json";
 const jwksUri = "https://agent.example/jwks.json";
@@ -62,12 +64,21 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 							description: "Example agent",
 							publicInstructions: "Help visitors.",
 						},
+						...(name === "company" && {
+							directSignIn: {
+								scopes: {
+									[POPPY_SCOPES.mcp]: "Use public tools",
+									"orders:read": "Read your orders",
+								},
+							},
+						}),
 					},
 				}),
 			);
 		}
 		const env = {
 			API_URL: origin,
+			OS_URL: osOrigin,
 			API_RATE_LIMITER: { limit: async () => ({ success: true }) },
 			DB: createD1Facade(sqlite),
 			SECRETS_MASTER_KEY: secret,
@@ -78,6 +89,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		const response = await app.request(`${metadata}/org-company`, {}, env);
 		expect(response.status).toBe(200);
 		const issuerMetadata = await response.json<{
+			authorization_endpoint: string;
 			token_endpoint: string;
 			revocation_endpoint: string;
 		}>();
@@ -88,16 +100,18 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			token_endpoint: `${issuer}/token`,
 			grant_types_supported: ["authorization_code", "refresh_token"],
 			revocation_endpoint: `${issuer}/revoke`,
-			scopes_supported: Object.values(POPPY_SCOPES),
 			code_challenge_methods_supported: ["S256"],
-			response_types_supported: [],
+			response_types_supported: ["code"],
+			authorization_endpoint: `${issuer}/authorize`,
+			scopes_supported: scope.split(" "),
+			authorization_response_iss_parameter_supported: true,
 			token_endpoint_auth_signing_alg_values_supported: ["ES256", "PS384"],
 		});
-		expect(issuerMetadata).not.toHaveProperty("authorization_endpoint");
 		expect(
 			await (await app.request(`${metadata}/org-other`, {}, env)).json(),
 		).toMatchObject({
 			issuer: `${origin}/poppy/issuer/org-other`,
+			scopes_supported: Object.values(POPPY_SCOPES),
 			protected_resources: [
 				"https://other.example",
 				"https://services.other.example/mcp",
@@ -120,32 +134,171 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			false,
 			["sign"],
 		);
+		const rsa = await crypto.subtle.generateKey(
+			{
+				name: "RSA-PSS",
+				modulusLength: 2048,
+				publicExponent: new Uint8Array([1, 0, 1]),
+				hash: "SHA-384",
+			},
+			true,
+			["sign", "verify"],
+		);
+		const rsaPublicKey = {
+			...(await crypto.subtle.exportKey("jwk", rsa.publicKey)),
+			alg: "PS384",
+		};
 		const fetch = vi.fn(async (url: string, init?: RequestInit) => {
 			expect(init?.redirect).toBe("manual");
 			if (url === clientId)
-				return Response.json({ client_id: clientId, jwks_uri: jwksUri });
-			if (url === jwksUri) return Response.json(await client.jwks());
+				return Response.json({
+					client_id: clientId,
+					jwks_uri: jwksUri,
+					client_name: "Test Agent",
+					redirect_uris: [redirectUri],
+				});
+			if (url === jwksUri)
+				return Response.json({
+					keys: [...(await client.jwks()).keys, rsaPublicKey],
+				});
 			throw new Error(`Unexpected document URL: ${url}`);
 		});
 		vi.stubGlobal("fetch", fetch);
 
 		const config = { issuer, resources: [company, resource] } as const;
-		const makeCode = async () =>
-			mintPersonalAgentAuthorizationCode(secret, config, {
-				subject: "fictional-member",
-				clientId,
-				redirectUri,
-				codeChallenge: await derivePkceS256Challenge(verifier),
-				scope: POPPY_SCOPES.mcp,
-				resources: [resource],
+		sqlite.exec(`
+			INSERT INTO users (id, email) VALUES
+				('fictional-member', 'member@example.test'),
+				('other-member', 'other@example.test');
+			INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email) VALUES
+				('member-1', 'org-company', 'fictional-member', 'subject-1', 'member@example.test'),
+				('member-2', 'org-company', 'other-member', 'subject-2', 'other@example.test');
+		`);
+		const browser = (
+			userId = "fictional-member",
+			sub = "subject-1",
+			browserOrigin = osOrigin,
+		) =>
+			createRouterClient(poppyAgentContractRouter, {
+				context: userContext({
+					env,
+					organizationId: null,
+					userId,
+					sub,
+					headers: { Origin: browserOrigin },
+				}),
 			});
-		const code = await makeCode();
+		const authorizationUrl = new URL(issuerMetadata.authorization_endpoint);
+		authorizationUrl.search = new URLSearchParams({
+			response_type: "code",
+			client_id: clientId,
+			redirect_uri: redirectUri,
+			code_challenge: await derivePkceS256Challenge(verifier),
+			code_challenge_method: "S256",
+			state: "agent-state",
+			scope,
+			prompt: "consent",
+			resource,
+		}).toString();
+		const invalidCallback = new URL(authorizationUrl);
+		invalidCallback.searchParams.set(
+			"redirect_uri",
+			"https://agent.example/unregistered",
+		);
+		expect((await app.request(invalidCallback.href, {}, env)).status).toBe(400);
+
+		async function openConsent() {
+			const start = await app.request(authorizationUrl.href, {}, env);
+			expect(start.status).toBe(302);
+			const consent = new URL(start.headers.get("location")!);
+			expect(consent.origin + consent.pathname).toBe(
+				`${osOrigin}/oauth/consent`,
+			);
+			return {
+				organizationId: consent.searchParams.get("poppy_org")!,
+				token: consent.searchParams.get("poppy_request")!,
+			};
+		}
+		const request = await openConsent();
+		const machine = createRouterClient(poppyAgentContractRouter, {
+			context: apiKeyContext({
+				env,
+				scopes: ["*"],
+				headers: { Origin: osOrigin },
+			}),
+		});
+		await expect(machine.previewConsent(request)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			browser("unaffiliated").previewConsent(request),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			browser().decideConsent({ ...request, approved: true }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		const preview = await browser().previewConsent(request);
+		expect(preview).toMatchObject({
+			clientName: "Test Agent",
+			clientId,
+			organization: "company",
+			scopes: [
+				"Use the company's public MCP tools. A tool can send information or make a change.",
+				"Read your orders",
+			],
+		});
+		const decision = {
+			...request,
+			token: preview.decisionToken,
+			approved: true,
+		};
+		await expect(
+			browser("other-member", "subject-2").decideConsent(decision),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			browser(
+				"fictional-member",
+				"subject-1",
+				"https://other.example",
+			).decideConsent(decision),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const approved = new URL(
+			(await browser().decideConsent(decision)).redirect,
+		);
+		expect(approved.origin + approved.pathname).toBe(redirectUri);
+		expect(approved.searchParams.get("iss")).toBe(issuer);
+		expect(approved.searchParams.get("state")).toBe("agent-state");
+		await expect(browser().decideConsent(decision)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+
+		const fresh = await openConsent();
+		const freshPreview = await browser().previewConsent(fresh);
+		const denial = await browser().decideConsent({
+			...fresh,
+			token: freshPreview.decisionToken,
+			approved: false,
+		});
+		expect(Object.fromEntries(new URL(denial.redirect).searchParams)).toEqual({
+			iss: issuer,
+			state: "agent-state",
+			error: "access_denied",
+		});
+
+		const second = await openConsent();
+		const secondPreview = await browser().previewConsent(second);
+		const secondApproval = await browser().decideConsent({
+			...second,
+			token: secondPreview.decisionToken,
+			approved: true,
+		});
+
 		async function postOAuth(
 			fields: Record<string, string>,
 			jti: string,
 			subject = clientId,
 			audience = issuer,
 			url = issuerMetadata.token_endpoint,
+			alg = "ES256",
 		) {
 			const second = Math.floor(Date.now() / 1000);
 			const encoder = new TextEncoder();
@@ -157,12 +310,14 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				exp: second + 60,
 				jti,
 			};
-			const jwt = [JSON.stringify({ alg: "ES256" }), JSON.stringify(claims)]
+			const jwt = [JSON.stringify({ alg }), JSON.stringify(claims)]
 				.map((part) => base64Url(encoder.encode(part)))
 				.join(".");
 			const signature = await crypto.subtle.sign(
-				{ name: "ECDSA", hash: "SHA-256" },
-				privateKey,
+				alg === "ES256"
+					? { name: "ECDSA", hash: "SHA-256" }
+					: { name: "RSA-PSS", saltLength: 48 },
+				alg === "ES256" ? privateKey : rsa.privateKey,
 				encoder.encode(jwt),
 			);
 			return app.request(
@@ -184,7 +339,8 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			target: string,
 			jti: string,
 			subject = clientId,
-			authorizationCode = code,
+			authorizationCode = approved.searchParams.get("code")!,
+			alg = "ES256",
 		) =>
 			postOAuth(
 				{
@@ -196,15 +352,19 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				},
 				jti,
 				subject,
+				issuer,
+				issuerMetadata.token_endpoint,
+				alg,
 			);
 
+		const documentFetches = fetch.mock.calls.length;
 		const blocked = await tokenRequest(
 			resource,
 			"blocked",
 			"https://127.0.0.1/client.json",
 		);
 		expect(await blocked.json()).toEqual({ error: "invalid_client" });
-		expect(fetch).not.toHaveBeenCalled();
+		expect(fetch).toHaveBeenCalledTimes(documentFetches);
 		const wrongTarget = await tokenRequest(company, "wrong-resource");
 		expect(await wrongTarget.json()).toEqual({ error: "invalid_target" });
 		const tokens = await Promise.all([
@@ -230,7 +390,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		).resolves.toEqual({
 			subject: "fictional-member",
 			clientId,
-			scope: POPPY_SCOPES.mcp,
+			scope,
 		});
 		await expect(
 			verifyPersonalAgentAccessToken(secret, config, {
@@ -239,7 +399,6 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				resource: company,
 			}),
 		).rejects.toThrow();
-
 		const refresh = (
 			token: string,
 			jti: string,
@@ -288,15 +447,21 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		).resolves.toEqual({
 			subject: "fictional-member",
 			clientId,
-			scope: POPPY_SCOPES.mcp,
+			scope,
 		});
 		expect(
 			await (await refresh(replacement.refresh_token, "family-revoked")).json(),
 		).toEqual({ error: "invalid_grant" });
 
-		const secondGrant = await (
-			await tokenRequest(resource, "fresh-sign-in", clientId, await makeCode())
-		).json<{ refresh_token: string }>();
+		const ps384 = await tokenRequest(
+			resource,
+			"ps384",
+			clientId,
+			new URL(secondApproval.redirect).searchParams.get("code")!,
+			"PS384",
+		);
+		expect(ps384.status).toBe(200);
+		const secondGrant = await ps384.json<{ refresh_token: string }>();
 		const revoke = (jti: string) =>
 			postOAuth(
 				{ token: secondGrant.refresh_token, token_type_hint: "refresh_token" },
@@ -312,7 +477,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 				await refresh(secondGrant.refresh_token, "after-revocation")
 			).json(),
 		).toEqual({ error: "invalid_grant" });
-		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(fetch).toHaveBeenCalledTimes(4);
 
 		// Configure the same resource in both tenants so only the issuer boundary
 		// can reject the second call. The same client is valid in both tenants.

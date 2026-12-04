@@ -8,6 +8,7 @@ import {
 	EncryptJWT,
 	jwtDecrypt,
 	jwtVerify,
+	type JWTPayload,
 	SignJWT,
 } from "jose";
 import { derivePkceS256Challenge } from "./oauth-cimd-state";
@@ -56,11 +57,37 @@ function checkTargets(
 async function issuerKey(
 	secret: string,
 	issuer: string,
-	purpose: "code" | "access" | "refresh",
+	purpose: "code" | "access" | "refresh" | "consent",
 ) {
 	if (!secret) throw new Error("Poppy issuer signing secret is unavailable");
 	const key = await deriveHkdfHmacKey(secret, `tedix:poppy:${purpose}:v1`);
 	return hmacSha256(key, issuer);
+}
+
+export async function sealPersonalAgentConsent(
+	secret: string,
+	issuer: string,
+	claims: JWTPayload,
+) {
+	return new EncryptJWT(claims)
+		.setIssuer(issuer)
+		.setProtectedHeader({ alg: "dir", enc: "A256GCM" })
+		.encrypt(await issuerKey(secret, issuer, "consent"));
+}
+
+export async function openPersonalAgentConsent(
+	secret: string,
+	issuer: string,
+	token: string,
+) {
+	const key = await issuerKey(secret, issuer, "consent");
+	const result = await jwtDecrypt(token, key, {
+		issuer,
+		keyManagementAlgorithms: ["dir"],
+		contentEncryptionAlgorithms: ["A256GCM"],
+		requiredClaims: ["jti", "exp"],
+	}).catch(() => null);
+	return result?.payload ?? null;
 }
 
 /** Called by the sign-in flow after the user approves these exact scopes. */

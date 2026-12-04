@@ -39,6 +39,25 @@ export const PoppyAgentSetEnabledInputSchema = z.object({
 	enabled: z.boolean(),
 });
 
+export const PoppyConsentRequestSchema = z.object({
+	organizationId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/),
+	token: z.string().min(1).max(10_000),
+});
+
+export const PoppyConsentDecisionSchema = PoppyConsentRequestSchema.extend({
+	approved: z.boolean(),
+});
+
+export const PoppyConsentPreviewSchema = z.object({
+	organization: z.string(),
+	clientId: z.string(),
+	clientName: z.string(),
+	scopes: z.array(z.string()),
+	decisionToken: z.string(),
+});
+
+export const PoppyConsentResultSchema = z.object({ redirect: z.string() });
+
 /**
  * Admin-facing view of one tedi's Poppy identity. Never carries key material.
  */

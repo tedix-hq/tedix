@@ -4,9 +4,23 @@ import {
 	getPoppyAgentIdentityView,
 	setPoppyAgentIdentityEnabled,
 } from "../../services/poppy-agent-identity";
+import {
+	decidePoppyConsent,
+	previewPoppyConsent,
+	readPoppyConsent,
+} from "../../services/poppy-direct-sign-in";
+import { loadPoppyIssuer } from "../../services/poppy-issuer";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
+import { getRequestOrganizationMembership } from "../org-membership";
 import { withOrg } from "../org-scope";
-import { AUTHZ, type BaseContext, withAuth } from "../orpc";
+import {
+	AUTHZ,
+	type BaseContext,
+	createError,
+	ErrorCodes,
+	withAuth,
+	withAuthorization,
+} from "../orpc";
 import { type TediAccessPolicy, requireTediAccess } from "../tedi-access";
 
 const poppyAgentOs = implement(poppyAgentContract).$context<BaseContext>();
@@ -67,7 +81,97 @@ const setEnabled = poppyAgentOs.setEnabled
 		return view;
 	});
 
+async function loadHumanConsent(
+	context: BaseContext,
+	{ organizationId, token }: { organizationId: string; token: string },
+) {
+	const subject = context.userId;
+	if (
+		context.authType !== "user" ||
+		!context.user?.sub ||
+		!subject ||
+		context.externalAgentPrincipalId ||
+		context.ownerHostSessionId ||
+		context.browserAgentSeat ||
+		context.tediId ||
+		context.headers.get("Origin") !== new URL(context.env.OS_URL).origin
+	)
+		throw createError(ErrorCodes.FORBIDDEN, "Sign in as a person to continue.");
+	const member = await getRequestOrganizationMembership(
+		context,
+		organizationId,
+		context.user.sub,
+		{ canonicalUserId: subject, fallbackToSubject: false },
+	);
+	if (member?.status !== "active" || member.kind !== "human") {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Sign in as a member of this organization.",
+		);
+	}
+	const issuer = await loadPoppyIssuer(context.env, organizationId);
+	const request =
+		issuer && (await readPoppyConsent(context.env, issuer, token));
+	if (!issuer || !request)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"This sign-in request has expired or changed.",
+		);
+	return { issuer, request, subject };
+}
+
+const previewConsent = poppyAgentOs.previewConsent
+	.use(withAuth)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only an active human member of the issuer organization can review these permissions.",
+			},
+			"apps:read",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const { issuer, request, subject } = await loadHumanConsent(context, input);
+		if (request.sub)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Open the original sign-in request.",
+			);
+		return previewPoppyConsent(context.env, issuer, request, subject);
+	});
+
+const decideConsent = poppyAgentOs.decideConsent
+	.use(withAuth)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only the human member who reviewed the issuer permissions can approve or decline.",
+			},
+			"apps:read",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const { issuer, request, subject } = await loadHumanConsent(context, input);
+		const redirect = await decidePoppyConsent(
+			context.env,
+			issuer,
+			request,
+			subject,
+			input.approved,
+		);
+		if (!redirect)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"This sign-in request was already answered or belongs to another account.",
+			);
+		return { redirect };
+	});
+
 export const poppyAgentContractRouter = poppyAgentOs.router({
 	get,
 	setEnabled,
+	previewConsent,
+	decideConsent,
 });

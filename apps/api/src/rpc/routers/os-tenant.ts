@@ -14,7 +14,10 @@ import { type BaseContext, withServiceAuth } from "../orpc";
 import { verifySignedOutPersonalAgentSession } from "../../services/personal-agent-session";
 import { personalAgentInterfaces } from "../../services/personal-agent-interfaces";
 import { personalAgentConversation } from "../../services/personal-agent-conversation";
-import { poppyResourceScopes } from "../../services/poppy-issuer";
+import {
+	poppyDirectSignInScopes,
+	poppyResourceScopes,
+} from "../../services/poppy-issuer";
 import { poppyIssuerUrl } from "../../services/poppy-issuer-config";
 import { osAudit, OS_TENANT_AUDIT } from "../os-audit";
 
@@ -111,10 +114,15 @@ const personalAgentDiscovery = service.personalAgentDiscovery.handler(
 		return {
 			protocol_version: "1.0" as const,
 			organization: { name: organization.name, domain: config.data.domain },
-			auth: {
-				disabled: true as const,
-				...(issuer ? { issuer, ...poppyResourceScopes(config.data) } : {}),
-			},
+			auth:
+				issuer && config.data.directSignIn
+					? { issuer, ...poppyDirectSignInScopes(config.data) }
+					: {
+							disabled: true as const,
+							...(issuer
+								? { issuer, ...poppyResourceScopes(config.data) }
+								: {}),
+						},
 			...(config.data.companyAgent
 				? {
 						agent: {
