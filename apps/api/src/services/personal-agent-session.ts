@@ -17,6 +17,7 @@ import {
 	continuePersonalAgentSession,
 } from "@tedix/db/queries/personal-agent-sessions";
 import { poppyAgentIdentityDocuments } from "./poppy-agent-identity";
+import { poppyIssuerUrl } from "./poppy-issuer-config";
 
 type IdentityHostEnv = Pick<CloudflareEnv, "API_URL" | "SECRETS_MASTER_KEY"> &
 	CoreStoreEnv;
@@ -54,7 +55,7 @@ function jwtSegment(token: string, index: number): Record<string, unknown> {
 function logRefusal(
 	status: string,
 	input: z.infer<typeof PersonalAgentSessionRequestSchema>,
-	domain: string,
+	audiences: readonly string[],
 	stage: "proof" | "continuity" = "proof",
 ) {
 	const token = input.sessionToken ?? "";
@@ -78,7 +79,8 @@ function logRefusal(
 			hasDelegation: typeof header.poppy_dlg === "string",
 			iss: str(claims.iss),
 			aud: str(claims.aud),
-			expectedAud: `https://${domain.toLowerCase()}`,
+			expectedAud: audiences[0],
+			acceptedAudiences: audiences,
 			htu: str(claims.htu),
 			expectedHtu: target.href,
 			htm: str(claims.htm),
@@ -147,6 +149,10 @@ export async function verifySignedOutPersonalAgentSession(
 			? { status: "unidentified" as const }
 			: { status: "rate_limited" as const };
 	}
+	const domain = `https://${config.data.domain.toLowerCase()}`;
+	const issuer = poppyIssuerUrl(env.API_URL, input.organizationId);
+	// Existing signed-out agents use the company domain as their audience.
+	const audiences = issuer ? [issuer, domain] : [domain];
 	try {
 		const headers = new Headers();
 		if (input.sessionToken !== null)
@@ -154,7 +160,7 @@ export async function verifySignedOutPersonalAgentSession(
 		if (input.version !== null) headers.set("Poppy-Version", input.version);
 		const session = await verifierFor(env)({
 			request: new Request(input.url, { method: input.method, headers }),
-			audience: `https://${config.data.domain.toLowerCase()}`,
+			audience: audiences,
 			policy: config.data,
 		});
 		const now = Date.now();
@@ -176,7 +182,7 @@ export async function verifySignedOutPersonalAgentSession(
 			now,
 		});
 		if (status !== "started" && status !== "accepted") {
-			logRefusal(status, input, config.data.domain, "continuity");
+			logRefusal(status, input, audiences, "continuity");
 			return { status, verifiedClientId: session.clientId };
 		}
 		return {
@@ -186,7 +192,7 @@ export async function verifySignedOutPersonalAgentSession(
 		};
 	} catch (error) {
 		if (error instanceof PersonalAgentSessionFailure) {
-			logRefusal(error.code, input, config.data.domain);
+			logRefusal(error.code, input, audiences);
 			return { status: error.code };
 		}
 		// DB and service failures must remain retryable upstream failures, not a

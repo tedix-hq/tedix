@@ -15,15 +15,14 @@ import {
 import { claimPersonalAgentOAuthProof } from "@tedix/db/queries/personal-agent-sessions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { poppyAgentIdentityDocuments } from "./poppy-agent-identity";
-
-export const POPPY_ISSUER_PATH = "/poppy/issuer";
-const ORGANIZATION_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
+import { POPPY_CODE_GRANT, poppyIssuerUrl } from "./poppy-issuer-config";
 
 export async function loadPoppyIssuer(
 	env: CloudflareEnv,
 	organizationId: string,
 ) {
-	if (!ORGANIZATION_ID.test(organizationId)) return null;
+	const issuerUrl = poppyIssuerUrl(env.API_URL, organizationId);
+	if (!issuerUrl) return null;
 	const db = coreDb(env);
 	const organization = await getOrganizationById(db, organizationId);
 	if (
@@ -36,11 +35,9 @@ export async function loadPoppyIssuer(
 		organization.metadata?.personalAgentProtocol,
 	);
 	if (!config.success) return null;
-	const origin = new URL(env.API_URL).origin;
-	if (!origin.startsWith("https://")) return null;
 	const domain = `https://${config.data.domain.toLowerCase()}`;
 	const issuer: PersonalAgentIssuer = {
-		issuer: `${origin}${POPPY_ISSUER_PATH}/${organization.id}`,
+		issuer: issuerUrl,
 		resources:
 			domain === config.data.mcpUrl ? [domain] : [domain, config.data.mcpUrl],
 	};
@@ -56,9 +53,10 @@ export function poppyIssuerMetadata(issuer: PersonalAgentIssuer) {
 		token_endpoint_auth_methods_supported: ["private_key_jwt"],
 		token_endpoint_auth_signing_alg_values_supported:
 			PERSONAL_AGENT_ASSERTION_ALGORITHMS,
-		// Sign-in discovery is enabled with the browser and refresh flows.
+		grant_types_supported: [POPPY_CODE_GRANT],
+		code_challenge_methods_supported: ["S256"],
+		// Only the token exchange is served. There is no browser authorization endpoint.
 		response_types_supported: [],
-		grant_types_supported: [],
 	};
 }
 

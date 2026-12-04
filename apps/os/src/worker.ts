@@ -1123,8 +1123,10 @@ export async function handleOsRequest(
 
 	const tenantResolvedAt = performance.now();
 
+	const protectedResource =
+		url.pathname === "/.well-known/oauth-protected-resource";
 	// authz: public — only the host organization's explicitly published discovery fields.
-	if (url.pathname === "/.well-known/poppy.json") {
+	if (url.pathname === "/.well-known/poppy.json" || protectedResource) {
 		const headers = { "Cache-Control": "no-store" };
 		if (request.method !== "GET" && request.method !== "HEAD")
 			return new Response(null, {
@@ -1150,16 +1152,22 @@ export async function handleOsRequest(
 			);
 			if (!document)
 				return refuse(404, "No discovery document at this hostname.");
+			const issuer = document.auth.issuer;
+			if (protectedResource && !issuer)
+				return refuse(404, "No protected resource at this hostname.");
+			const body = protectedResource
+				? {
+						resource: `https://${document.organization.domain.toLowerCase()}`,
+						authorization_servers: [issuer],
+					}
+				: document;
 			return withSecurityHeaders(
-				new Response(
-					request.method === "HEAD" ? null : JSON.stringify(document),
-					{
-						headers: {
-							...headers,
-							"Content-Type": "application/json; charset=utf-8",
-						},
+				new Response(request.method === "HEAD" ? null : JSON.stringify(body), {
+					headers: {
+						...headers,
+						"Content-Type": "application/json; charset=utf-8",
 					},
-				),
+				}),
 			);
 		} catch {
 			return tenantResolutionUnavailable(request);

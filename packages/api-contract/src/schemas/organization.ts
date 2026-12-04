@@ -492,7 +492,10 @@ export const PersonalAgentDiscoverySchema = z.object({
 	protocol_version: z.literal("1.0"),
 	organization: z.object({ name: z.string().min(1), domain: z.string() }),
 	// Protocol sign-in is not offered by the signed-out entry.
-	auth: z.object({ disabled: z.literal(true) }),
+	auth: z.object({
+		disabled: z.literal(true),
+		issuer: DiscoveryHttpsUrlSchema.optional(),
+	}),
 	tasks: z.object({ endpoint: DiscoveryHttpsUrlSchema }).optional(),
 	agent: z
 		.object({

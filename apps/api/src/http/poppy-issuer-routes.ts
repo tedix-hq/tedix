@@ -1,8 +1,12 @@
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { byIp, rateLimit } from "../middleware/rate-limit";
+import {
+	POPPY_CODE_GRANT,
+	POPPY_ISSUER_PATH,
+} from "../services/poppy-issuer-config";
 
-const ISSUER_PATH = "/poppy/issuer/:organizationId";
+const ISSUER_PATH = `${POPPY_ISSUER_PATH}/:organizationId`;
 const METADATA_PATH = `/.well-known/oauth-authorization-server${ISSUER_PATH}`;
 const TOKEN_PATH = `${ISSUER_PATH}/token`;
 
@@ -65,7 +69,7 @@ export function registerPoppyIssuerRoutes(
 				if (form.getAll(name).length > 1) return oauthError("invalid_request");
 			}
 			if (form.has("client_secret")) return oauthError("invalid_client");
-			if (form.get("grant_type") !== "authorization_code")
+			if (form.get("grant_type") !== POPPY_CODE_GRANT)
 				return oauthError("unsupported_grant_type");
 			const code = form.get("code");
 			const codeVerifier = form.get("code_verifier");

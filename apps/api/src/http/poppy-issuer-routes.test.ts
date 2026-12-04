@@ -62,13 +62,21 @@ it("serves tenant metadata and exchanges a URL client's code once for its approv
 		const metadata = `${origin}/.well-known/oauth-authorization-server/poppy/issuer`;
 		const response = await app.request(`${metadata}/org-company`, {}, env);
 		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({
+		const issuerMetadata = await response.json<{
+			token_endpoint: string;
+			grant_types_supported: [string];
+		}>();
+		expect(issuerMetadata).toMatchObject({
 			issuer,
 			protected_resources: [company, resource],
 			client_id_metadata_document_supported: true,
 			token_endpoint: `${issuer}/token`,
+			grant_types_supported: ["authorization_code"],
+			code_challenge_methods_supported: ["S256"],
+			response_types_supported: [],
 			token_endpoint_auth_signing_alg_values_supported: ["ES256", "PS384"],
 		});
+		expect(issuerMetadata).not.toHaveProperty("authorization_endpoint");
 		expect(
 			await (await app.request(`${metadata}/org-other`, {}, env)).json(),
 		).toMatchObject({
@@ -132,11 +140,11 @@ it("serves tenant metadata and exchanges a URL client's code once for its approv
 				encoder.encode(jwt),
 			);
 			return app.request(
-				`${issuer}/token`,
+				issuerMetadata.token_endpoint,
 				{
 					method: "POST",
 					body: new URLSearchParams({
-						grant_type: "authorization_code",
+						grant_type: issuerMetadata.grant_types_supported[0],
 						client_id: subject,
 						client_assertion: `${jwt}.${base64Url(new Uint8Array(signature))}`,
 						client_assertion_type:

@@ -14,6 +14,7 @@ import { type BaseContext, withServiceAuth } from "../orpc";
 import { verifySignedOutPersonalAgentSession } from "../../services/personal-agent-session";
 import { personalAgentInterfaces } from "../../services/personal-agent-interfaces";
 import { personalAgentConversation } from "../../services/personal-agent-conversation";
+import { poppyIssuerUrl } from "../../services/poppy-issuer-config";
 import { osAudit, OS_TENANT_AUDIT } from "../os-audit";
 
 /**
@@ -105,10 +106,11 @@ const personalAgentDiscovery = service.personalAgentDiscovery.handler(
 			config.data.domain.toLowerCase() !== input.hostname.toLowerCase()
 		)
 			return null;
+		const issuer = poppyIssuerUrl(context.env.API_URL, organization.id);
 		return {
 			protocol_version: "1.0" as const,
 			organization: { name: organization.name, domain: config.data.domain },
-			auth: { disabled: true as const },
+			auth: { disabled: true as const, ...(issuer ? { issuer } : {}) },
 			...(config.data.companyAgent
 				? {
 						agent: {

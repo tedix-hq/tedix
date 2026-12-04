@@ -42,6 +42,8 @@ function env(result: unknown = document, status = 200): OsRouterEnv {
 	};
 }
 const url = "https://alpha.os.tedix.dev/.well-known/poppy.json";
+const resourceUrl =
+	"https://alpha.os.tedix.dev/.well-known/oauth-protected-resource";
 describe("public organization discovery", () => {
 	it("serves known JSON and returns plain-text 404 for unknown well-known paths", async () => {
 		const response = await handleOsRequest(new Request(url), env(), resolver);
@@ -57,9 +59,7 @@ describe("public organization discovery", () => {
 		expect(head.status).toBe(200);
 		expect(await head.text()).toBe("");
 		const unknown = await handleOsRequest(
-			new Request(
-				"https://alpha.os.tedix.dev/.well-known/oauth-protected-resource",
-			),
+			new Request("https://alpha.os.tedix.dev/.well-known/unknown"),
 			env(),
 			resolver,
 		);
@@ -68,6 +68,28 @@ describe("public organization discovery", () => {
 			"text/plain; charset=utf-8",
 		);
 		expect(await unknown.text()).toBe("No well-known resource at this path.\n");
+	});
+	it("publishes the company resource and exact issuer only when configured", async () => {
+		const issuer = "https://api.example.test/poppy/issuer/org-alpha";
+		const configured = env({
+			...document,
+			organization: { ...document.organization, domain: "Alpha.os.tedix.dev" },
+			auth: { ...document.auth, issuer },
+		});
+		const response = await handleOsRequest(
+			new Request(resourceUrl),
+			configured,
+			resolver,
+		);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Type")).toContain("application/json");
+		expect(await response.json()).toEqual({
+			resource: "https://alpha.os.tedix.dev",
+			authorization_servers: [issuer],
+		});
+		expect(
+			(await handleOsRequest(new Request(resourceUrl), env(), resolver)).status,
+		).toBe(404);
 	});
 	it("returns 404 for missing configuration and 503 for API failure", async () => {
 		expect(

@@ -51,7 +51,7 @@ export function createPersonalAgentSessionVerifier(
 
 	return async function verify(input: {
 		request: Request;
-		audience: string;
+		audience: string | readonly string[];
 		policy?: PersonalAgentClientPolicy;
 		/** Must come from independently validated access-token claims. */
 		accessToken?: { value: string; clientId: string };
@@ -123,7 +123,12 @@ export function createPersonalAgentSessionVerifier(
 					currentDate,
 				},
 			);
-			requireValue(payload.aud === input.audience);
+			requireValue(
+				typeof input.audience === "string"
+					? payload.aud === input.audience
+					: typeof payload.aud === "string" &&
+							input.audience.includes(payload.aud),
+			);
 			requireValue(
 				identifier(payload.sid) && /^[A-Za-z0-9_-]+$/.test(payload.sid),
 			);

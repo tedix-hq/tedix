@@ -90,7 +90,10 @@ describe("signed-out protocol resource boundary", () => {
 			input.organizationId,
 		);
 		const verification = mocks.verify.mock.calls[0]![0];
-		expect(verification.audience).toBe("https://company.example");
+		expect(verification.audience).toEqual([
+			"https://api.example.test/poppy/issuer/org-example",
+			"https://company.example",
+		]);
 		expect(verification.policy.allowedClientIds).toEqual(
 			config.allowedClientIds,
 		);

@@ -105,6 +105,28 @@ async function fixture(algorithm = "ES256") {
 }
 
 describe("personal agent Session verification", () => {
+	it("accepts either company audience and rejects a different issuer", async () => {
+		const f = await fixture();
+		const issuer = "https://api.example/poppy/issuer/org-company";
+		for (const aud of [audience, issuer]) {
+			await expect(
+				f.verify({
+					request: f.request(await f.token({ claims: { aud } })),
+					audience: [issuer, audience],
+				}),
+			).resolves.toMatchObject({ clientId });
+		}
+		await expect(
+			f.verify({
+				request: f.request(
+					await f.token({
+						claims: { aud: "https://api.example/poppy/issuer/org-other" },
+					}),
+				),
+				audience: [issuer, audience],
+			}),
+		).rejects.toMatchObject({ code: "invalid_session" });
+	});
 	it("permits delegated-key replacement without changing Session identity", async () => {
 		const f = await fixture();
 		const first = await f.verify({

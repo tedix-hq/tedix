@@ -20,7 +20,7 @@ function client(service = true) {
 		context: {
 			authType: "none",
 			db: createDbClient(createD1Facade(sqlite)),
-			env: { ENVIRONMENT: "test" },
+			env: { ENVIRONMENT: "test", API_URL: "https://api.example.test" },
 			headers: new Headers(service ? { "X-Service-Binding": "true" } : {}),
 			url: new URL("https://api/rpc/osTenant/personalAgentDiscovery"),
 		} as BaseContext,
@@ -58,7 +58,10 @@ describe("organization Personal Agent Protocol discovery", () => {
 		const expected = {
 			protocol_version: "1.0",
 			organization: { name: "Alpha", domain: config.domain },
-			auth: { disabled: true },
+			auth: {
+				disabled: true,
+				issuer: "https://api.example.test/poppy/issuer/org-alpha",
+			},
 			apis: [
 				{ type: "mcp", url: config.mcpUrl, description: config.description },
 			],
