@@ -635,15 +635,21 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
-	it("completes the original when the check passes", async () => {
+	it("completes the check and the original when the check passes", async () => {
 		const { settleCheck, original, children } = await handedInCheck();
-		await settleCheck(
+		const { workItem: check } = await settleCheck(
 			"succeeded",
-			verdictMetadata({ verdict: "pass", evidence: "CI run 7 is green" }),
+			verdictMetadata({
+				verdict: "pass",
+				evidence: "CI run 7 is green",
+				coversVersion: "attempt attempt",
+			}),
 		);
+		expect(check).toMatchObject({ disposition: "completed" });
 		expect(await original()).toMatchObject({
 			disposition: "completed",
 			reviewRound: 0,
+			reviewWorkItemId: null,
 		});
 		expect(await children()).toHaveLength(1);
 	});

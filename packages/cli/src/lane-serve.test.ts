@@ -5767,6 +5767,30 @@ describe("dispatcher admission", () => {
 		);
 		expect(f.events.some(requestsCompletion)).toBe(true);
 	});
+	it("reports the check verdict and missing access in the settlement note", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		const result = {
+			...completedResult(),
+			outcome: "review_verdict",
+			verdict: "cannot_judge",
+			missing: "Authenticated production chat access is required.",
+			missingCapability: "live_ui",
+		};
+		f.control.codexResultFile = JSON.stringify(result);
+		f.control.finalMessage = f.control.codexResultFile;
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		const settle = f.events.find((event) => event.verb === "settle")!;
+		expect(settle.input?.metadata).toMatchObject({ laneResult: result });
+		expect(settle.args[settle.args.indexOf("--note") + 1]).toBe(
+			"Result:\nCheck could not judge. Authenticated production chat access is required.",
+		);
+		expect(f.events.some(requestsCompletion)).toBe(false);
+	});
 	it("does not infer completion from a successful process exit", async () => {
 		const f = fixture();
 		f.items.splice(1);

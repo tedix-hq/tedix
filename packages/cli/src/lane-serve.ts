@@ -13137,6 +13137,26 @@ ${message.body}`,
 		let sentComplete = complete;
 		let settled = false;
 		const runnerCostMicros = receiptCostMicros(receipt);
+		let note = receipt.note!;
+		const result = receipt.laneResult;
+		if (
+			receipt.outcome === "succeeded" &&
+			result?.outcome === "review_verdict"
+		) {
+			switch (result.verdict) {
+				case "pass":
+					note = ["Check passed.", result.evidence].filter(Boolean).join(" ");
+					break;
+				case "fail":
+					note = ["Check failed.", ...(result.findings ?? [])].join("\n");
+					break;
+				case "cannot_judge":
+					note = ["Check could not judge.", result.missing]
+						.filter(Boolean)
+						.join(" ");
+					break;
+			}
+		}
 		const settleArgs = () => [
 			"work",
 			"settle",
@@ -13152,7 +13172,7 @@ ${message.body}`,
 				? "rejected"
 				: receipt.outcome!,
 			"--note",
-			`Result:\n${unlanded}${receipt.note!}`.slice(0, 2000),
+			`Result:\n${unlanded}${note}`.slice(0, 2000),
 			"--input",
 			JSON.stringify({
 				...(settlement ? { settlement } : {}),
