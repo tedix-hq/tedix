@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
+import type { Editor } from "@tiptap/core";
 import type { Locator, Page, Route } from "playwright";
 import { startDocTabs } from "./doc-editor-tabs";
 
 // Two people with the same Doc open change one paragraph at the same time.
-// Different words: both changes are kept and nobody is asked anything, whether
-// the server or the editor does the merging. The same word: the later writer
-// is asked which version stays there, and keeps everything else from both.
+// The server and editor merge edits to different words. For the same word,
+// the editor keeps the unsaved writer's word and merges the rest.
 const tabs = await startDocTabs();
 try {
 	const a = await tabs.open();
@@ -15,35 +15,17 @@ try {
 	/** Select one word of the document, as a double-click on it would. */
 	const select = (editor: Locator, word: string) =>
 		editor.evaluate((element, wanted) => {
-			const { editor } = element as HTMLElement & {
-				editor: {
-					state: {
-						doc: {
-							descendants(
-								visit: (node: { text?: string }, pos: number) => void,
-							): void;
-						};
-					};
-					chain(): {
-						focus(): {
-							setTextSelection(range: { from: number; to: number }): {
-								run(): boolean;
-							};
-						};
-					};
-				};
-			};
+			const { editor } = element as HTMLElement & { editor: Editor };
 			let from = -1;
 			editor.state.doc.descendants((node, pos) => {
 				const index = node.text?.indexOf(wanted) ?? -1;
 				if (index >= 0 && from < 0) from = pos + index;
 			});
 			if (from < 0) throw new Error(`No "${wanted}" in the document`);
-			editor
-				.chain()
-				.focus()
-				.setTextSelection({ from, to: from + wanted.length })
-				.run();
+			editor.commands.setTextSelection({ from, to: from + wanted.length });
+			// TipTap's focus command waits for an animation frame. The next
+			// Playwright keyboard action needs the editor focused before it runs.
+			editor.view.focus();
 		}, word);
 	const replace = async (tab: typeof a, word: string, next: string) => {
 		await select(tab.editor, word);
