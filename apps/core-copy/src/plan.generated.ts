@@ -6333,6 +6333,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"last_advance_error": "value",
 			"last_advance_error_phase": "value",
 			"last_advance_error_retryable": "boolean",
+			"archive_body_sha256": "value",
+			"archive_body_bytes": "value",
 			"created_at": "value",
 			"updated_at": "value"
 		}

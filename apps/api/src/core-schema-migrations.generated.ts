@@ -72,4 +72,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261203172007_work_cost_alerts",
 	"20261203172221_automatic_work_cost_envelope",
 	"20261204095812_harness-eval-result-archive-index",
+	"20261204100240_tenant-behavioral-eval-run-archive-index",
 ];

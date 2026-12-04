@@ -11752,6 +11752,8 @@ export const tenantBehavioralEvalRuns = pgTable(
 		lastAdvanceError: text("last_advance_error"),
 		lastAdvanceErrorPhase: text("last_advance_error_phase"),
 		lastAdvanceErrorRetryable: boolean("last_advance_error_retryable"),
+		archiveBodySha256: text("archive_body_sha256"),
+		archiveBodyBytes: bigint("archive_body_bytes", { mode: "number" }),
 		createdAt: text("created_at")
 			.notNull()
 			.default(

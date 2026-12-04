@@ -14,6 +14,13 @@ import {
 	TenantBehavioralEvalRunConflictError,
 } from "@tedix/db/queries/tenant-behavioral-evals";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { isPlatformPrincipal } from "@tedix/auth/types";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
+import {
+	archiveTenantBehavioralEvalRunBody,
+	resolveTenantBehavioralEvalRun,
+	resolveTenantBehavioralEvalRunDetail,
+} from "../../services/tenant-behavioral-eval-archive";
 import { advanceTenantBehavioralEvalRun } from "../../services/tenant-behavioral-evals";
 import {
 	AUTHZ,
@@ -26,6 +33,7 @@ import { kernelRuntimeContractRouter } from "./kernel-runtime";
 
 const os = implement(tenantBehavioralEvalsContract).$context<BaseContext>();
 const authed = os.use(withAuth);
+const platformAdmin = os.use(withAuth).use(AUTHZ.platformAdmin);
 function own(context: BaseContext, organizationId: string) {
 	if (context.organizationId !== organizationId)
 		throw createError(ErrorCodes.FORBIDDEN, "Organization access denied");
@@ -127,6 +135,36 @@ export async function mapTenantBehavioralEvalRunConflict<T>(
 	}
 }
 export const tenantBehavioralEvalsContractRouter = os.router({
+	archiveRunBody: platformAdmin.archiveRunBody.handler(
+		async ({ input, context }) => {
+			if (!isPlatformPrincipal(context)) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Platform admin authority required",
+				);
+			}
+			const receipt = await archiveTenantBehavioralEvalRunBody(
+				context.db,
+				context.env.TEDI_R2_BUCKET,
+				input,
+			);
+			const actor = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId: input.organizationId,
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: "tenant_behavioral_eval.run.archived",
+				resourceType: "tenant_behavioral_eval_run",
+				resourceId: receipt.runId,
+				metadata: {
+					...actor.actorMetadata,
+					sha256: receipt.sha256,
+					bytes: receipt.bytes,
+				},
+			});
+			return receipt;
+		},
+	),
 	create: authed.create
 		.use(AUTHZ.tedisWrite)
 		.handler(async ({ input, context }) => {
@@ -259,18 +297,28 @@ export const tenantBehavioralEvalsContractRouter = os.router({
 			);
 			if (!result)
 				throw createError(ErrorCodes.NOT_FOUND, "Evaluation run not found");
-			return tenantBehavioralEvalPublicDetail(result);
+			return tenantBehavioralEvalPublicDetail(
+				await resolveTenantBehavioralEvalRunDetail(
+					context.env.TEDI_R2_BUCKET,
+					result,
+				),
+			);
 		}),
 	listRuns: authed.listRuns
 		.use(AUTHZ.tedisRead)
 		.handler(async ({ input, context }) => {
 			own(context, input.organizationId);
+			const runs = await listTenantBehavioralEvalRuns(
+				context.db,
+				input.organizationId,
+				input.definitionId,
+				input.limit,
+			);
 			return (
-				await listTenantBehavioralEvalRuns(
-					context.db,
-					input.organizationId,
-					input.definitionId,
-					input.limit,
+				await Promise.all(
+					runs.map((run) =>
+						resolveTenantBehavioralEvalRun(context.env.TEDI_R2_BUCKET, run),
+					),
 				)
 			).map(tenantBehavioralEvalPublicRun);
 		}),

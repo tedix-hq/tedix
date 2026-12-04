@@ -1,5 +1,6 @@
 import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
+import { z } from "zod";
 import { baseErrors } from "../errors";
 import {
 	AdvanceTenantBehavioralEvalRunInputSchema,
@@ -87,6 +88,27 @@ export const tenantBehavioralEvalsContract = oc
 			})
 			.input(GetTenantBehavioralEvalRunInputSchema)
 			.output(TenantBehavioralEvalRunDetailSchema),
+		archiveRunBody: oc
+			.route({
+				method: "POST",
+				path: "/platform/runs/{runId}/archive",
+				summary: "Archive one completed evaluation run family body",
+				description:
+					"Platform operators can verify and index an R2 copy of one completed run's manifest, execution receipts and assertion details.",
+			})
+			.input(
+				z.object({
+					organizationId: z.string().min(1),
+					runId: z.string().min(1),
+				}),
+			)
+			.output(
+				z.object({
+					runId: z.string(),
+					sha256: z.string(),
+					bytes: z.number().int().positive(),
+				}),
+			),
 		listRuns: oc
 			.route({
 				method: "GET",

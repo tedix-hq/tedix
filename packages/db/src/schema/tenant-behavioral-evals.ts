@@ -119,6 +119,9 @@ export const tenantBehavioralEvalRuns = sqliteTable(
 		lastAdvanceErrorRetryable: integer("last_advance_error_retryable", {
 			mode: "boolean",
 		}),
+		// Exact index for the verified R2 copy of the completed run family bodies.
+		archiveBodySha256: text("archive_body_sha256"),
+		archiveBodyBytes: integer("archive_body_bytes"),
 		createdAt: createdAt(),
 		updatedAt: updatedAt(),
 	},
