@@ -1286,6 +1286,32 @@ describe("WorkspaceChat", () => {
 		).toBe(false);
 	});
 
+	it("draws a saved thread once its history has arrived, already at the latest message", () => {
+		const fake = fakeClient("c1");
+		fake.set({ catchingUp: true });
+		mount(fake);
+		const thread = host.querySelector<HTMLElement>(".workspace-chat-thread")!;
+		Object.defineProperty(thread, "scrollHeight", {
+			configurable: true,
+			value: 900,
+		});
+		// Saved messages arriving in batches stay off screen, so the thread never
+		// grows and scrolls message by message.
+		act(() => fake.feed([started]));
+		expect(thread.querySelector("[data-chat-turn-id]")).toBeNull();
+		expect(
+			host.querySelector('[aria-label="Loading the conversation"]'),
+		).not.toBeNull();
+
+		act(() => fake.set({ catchingUp: false }));
+		expect(thread.querySelector("[data-chat-turn-id]")).not.toBeNull();
+		expect(thread.scrollTop).toBe(900);
+
+		// A reconnect catches up again without hiding the thread on screen.
+		act(() => fake.set({ catchingUp: true }));
+		expect(thread.querySelector("[data-chat-turn-id]")).not.toBeNull();
+	});
+
 	it("restores a conversation's scroll position and follows a new send", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

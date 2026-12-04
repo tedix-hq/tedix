@@ -1064,7 +1064,13 @@ function Thread({
 	const threadKey = JSON.stringify([workspaceId, conversationId]);
 	const positioned = useRef<HTMLDivElement | null>(null);
 	const lastPendingId = useRef<string | undefined>(undefined);
-	const loading = catchingUp && turns.length === 0;
+	// The thread this pane has drawn. Until a thread's saved messages have all
+	// arrived, it shows one loading state; then it draws them in one go, already
+	// at the latest message, instead of growing and scrolling batch by batch.
+	// A reconnect later keeps the drawn thread on screen.
+	const [shownKey, setShownKey] = useState<string | null>(null);
+	const holding = catchingUp && shownKey !== threadKey;
+	const loading = holding || (catchingUp && turns.length === 0);
 	const launches = new Set(
 		turns.flatMap((turn) => [...launchedRuns(turn).keys()]),
 	);
@@ -1133,6 +1139,7 @@ function Thread({
 			setAtLatest(true);
 		}
 		if (stick.current) node.scrollTop = node.scrollHeight;
+		if (!catchingUp && shownKey !== threadKey) setShownKey(threadKey);
 	});
 	// Pictures loading and markdown reflowing change the height after render;
 	// keep a thread that was at the bottom there.
@@ -1217,14 +1224,14 @@ function Thread({
 				}}
 				ref={scroller}
 			>
-				{hasEarlier ? (
+				{hasEarlier && !holding ? (
 					<Button onClick={onLoadEarlier} size="xs" variant="ghost">
 						Load earlier
 					</Button>
 				) : null}
 				{loading ? (
 					<LoadingArea
-						className="min-h-40 flex-1"
+						className="app-loading-late min-h-40 flex-1"
 						label="Loading the conversation"
 					/>
 				) : null}
@@ -1248,7 +1255,7 @@ function Thread({
 						) : null}
 					</Empty>
 				) : null}
-				{visibleTurns.map((turn, index) => {
+				{(holding ? [] : visibleTurns).map((turn, index) => {
 					const last = index === visibleTurns.length - 1;
 					const stopped =
 						turn.status === "cancelled" || turn.status === "error";
