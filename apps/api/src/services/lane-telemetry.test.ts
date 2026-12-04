@@ -47,7 +47,7 @@ const input = {
 	usageSamples: [sample, sample],
 } as z.output<typeof LaneTelemetryInputSchema>;
 
-it("allocates subscription cost from the raw change in the quota window", async () => {
+it("preserves quota movement for allocation across runs", async () => {
 	const resetAt = Date.parse("2026-11-30T05:00:00Z");
 	const subscription = {
 		window: "primary",
@@ -75,7 +75,7 @@ it("allocates subscription cost from the raw change in the quota window", async 
 		modelId: "example-model",
 		effort: "medium",
 	});
-	expect(metrics.estimatedCostUsd).toBeCloseTo(0.1);
+	expect(metrics.estimatedCostUsd).toBeNull();
 });
 
 it("retains a subscription estimate reported in micros when the quota did not move", async () => {
@@ -106,7 +106,7 @@ it("retains a subscription estimate reported in micros when the quota did not mo
 			runnerCostMicros: -1,
 		}),
 	).toMatchObject({
-		costBasis: "unknown",
+		costBasis: "subscription_share",
 		estimatedCostUsd: null,
 	});
 });
@@ -401,8 +401,9 @@ describe("lane list-price estimates", () => {
 					"org-platform",
 				),
 			).toMatchObject({
-				costBasis: "metered_rate",
-				rateVersionIds: ["rate-platform"],
+				costBasis: "subscription_share",
+				rateVersionIds: [],
+				estimatedCostUsd: null,
 			});
 			const hostedAzure = {
 				...runnerTelemetry,

@@ -17310,17 +17310,29 @@ describe("watching and steering a run", () => {
 		}
 	});
 
-	it("settles a Codex subscription share in micros without a quota delta", async () => {
+	it("reports native Codex quota movement alongside the local token-share estimate", async () => {
 		const f = fixture();
 		f.items.splice(1);
 		const observedAt = Date.now();
-		const windows = [{ name: "5-hour", usedPercent: 20 }];
+		const resetAt = observedAt + 3_600_000;
+		const windows = [
+			{ name: "5-hour", usedPercent: 20, resetAt, durationMinutes: 300 },
+		];
 		f.deps.budgets = () => ({
 			codex: {
 				source: "native",
 				readingSource: "app-server",
 				observedAt,
 				windows,
+			},
+		});
+		let afterAt: number | undefined;
+		f.deps.readBudgets = async () => ({
+			codex: {
+				source: "native",
+				readingSource: "app-server",
+				observedAt: afterAt ?? observedAt,
+				windows: afterAt ? [{ ...windows[0]!, usedPercent: 21 }] : windows,
 			},
 		});
 		f.config.routingConfig = join(f.dir, "routing.json");
@@ -17350,6 +17362,7 @@ describe("watching and steering a run", () => {
 		}
 		f.control.duringTurn = () => {
 			const now = Date.now();
+			afterAt = now;
 			writeFileSync(
 				join(sessions, "attempt.jsonl"),
 				JSON.stringify({
@@ -17379,10 +17392,16 @@ describe("watching and steering a run", () => {
 			?.metadata;
 		expect(metadata).toMatchObject({
 			runnerCostBasis: "subscription_share",
-			runnerCostMicros: 200_000,
+			runnerCostMicros: 210_000,
 			runnerPlanUsageAtStart: { source: "app-server", observedAt, windows },
+			runnerSubscription: {
+				before: 20,
+				after: 21,
+				beforeAt: observedAt,
+				afterAt,
+				resetAt,
+			},
 		});
-		expect(metadata).not.toHaveProperty("runnerSubscription");
 	});
 
 	it("runs to its result against a server that has no step tool", async () => {

@@ -1,0 +1,176 @@
+import { RunnerPlanUsageSchema } from "@tedix/api-contract/schemas/runner-plan-usage";
+import { RunnerSubscriptionUsageSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
+
+const WEEK_MINUTES = 7 * 24 * 60;
+const MONTH_MINUTES = 30 * 24 * 60;
+
+type SubscriptionRun = {
+	attemptId: string;
+	harness: string;
+	provider: string | null;
+	finishedAt: string | null;
+	turnFinishedAt: unknown;
+	input: number | null;
+	output: number | null;
+	reading: unknown;
+	launch: unknown;
+};
+
+type WeightedRun = { id: string; finishedAt: number; tokens: number };
+type QuotaWindow = {
+	windowMinutes: number;
+	prices: Set<number>;
+	samples: Map<number, number>;
+	runs: WeightedRun[];
+};
+
+function decode(value: unknown): unknown {
+	if (typeof value !== "string") return value;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return undefined;
+	}
+}
+
+function quotaProvider(run: SubscriptionRun) {
+	const provider = run.provider ?? run.harness;
+	switch (provider) {
+		case "openai":
+		case "codex":
+			return "openai";
+		case "anthropic":
+		case "claude-code":
+		case "claudeAgent":
+			return "anthropic";
+		default:
+			return provider;
+	}
+}
+
+/** Allocate each observed increase once and use a single token rate per quota window and UTC day. */
+export function allocateSubscriptionCosts(
+	runs: SubscriptionRun[],
+	from: string,
+	to: string,
+) {
+	const until = Date.parse(to);
+	const since = Date.parse(from);
+	const windows = new Map<string, QuotaWindow>();
+	for (const run of runs) {
+		const provider = quotaProvider(run);
+		const reading = RunnerSubscriptionUsageSchema.safeParse(
+			decode(run.reading),
+		).data;
+		const launch = RunnerPlanUsageSchema.safeParse(decode(run.launch)).data;
+		// Older native runners sent only their launch reading. Recover the shared
+		// account-wide window without pulling in the model-specific allowances.
+		const weekly = launch?.windows.filter(({ name, durationMinutes }) =>
+			/^weekly$/i.test(name)
+				? durationMinutes === undefined || durationMinutes === WEEK_MINUTES
+				: durationMinutes === WEEK_MINUTES &&
+					/^(?:primary|secondary|7d)$/i.test(name),
+		);
+		const launchWindow = weekly?.length === 1 ? weekly[0] : undefined;
+		const resetAt = reading?.resetAt ?? launchWindow?.resetAt;
+		if (!resetAt) continue;
+		const windowMinutes = reading?.windowMinutes ?? WEEK_MINUTES;
+		// The provider's cycle reset joins the native and hosted observations, whose
+		// window labels can differ. Keep explicitly named model windows separate.
+		const name =
+			windowMinutes === WEEK_MINUTES &&
+			(!reading || /^(?:weekly|primary|secondary|7d)$/i.test(reading.window))
+				? "weekly"
+				: reading?.window.toLowerCase();
+		const key = JSON.stringify([provider, name, windowMinutes, resetAt]);
+		let window = windows.get(key);
+		if (!window) {
+			window = {
+				windowMinutes,
+				prices: new Set(),
+				samples: new Map(),
+				runs: [],
+			};
+			windows.set(key, window);
+		}
+		const record = (at: number, percent: number) => {
+			if (at >= resetAt - windowMinutes * 60_000 && at < resetAt && at <= until)
+				window.samples.set(at, Math.max(percent, window.samples.get(at) ?? 0));
+		};
+		if (reading) {
+			window.prices.add(reading.monthlyPriceUsd);
+			record(reading.beforeAt, reading.before);
+			record(reading.afterAt, reading.after);
+		} else if (launch && launchWindow?.usedPercent !== undefined) {
+			record(launch.observedAt, launchWindow.usedPercent);
+		}
+		const tokens = (run.input ?? 0) + (run.output ?? 0);
+		const turnFinishedAt =
+			typeof run.turnFinishedAt === "string"
+				? Date.parse(run.turnFinishedAt)
+				: NaN;
+		const finishedAt = Number.isFinite(turnFinishedAt)
+			? turnFinishedAt
+			: (reading?.afterAt ?? Date.parse(run.finishedAt ?? ""));
+		if (
+			tokens > 0 &&
+			finishedAt >= since &&
+			finishedAt < resetAt &&
+			finishedAt <= until
+		)
+			window.runs.push({ id: run.attemptId, finishedAt, tokens });
+	}
+
+	const costs = new Map<string, { usd: number; chargedAt: number }>();
+	for (const window of windows.values()) {
+		const [monthlyPrice] = window.prices;
+		if (monthlyPrice === undefined || window.prices.size !== 1) continue;
+		const samples = [...window.samples.entries()].sort(([a], [b]) => a - b);
+		const baseline = samples[0];
+		if (!baseline) continue;
+		const pending = window.runs
+			.filter(({ finishedAt }) => finishedAt >= baseline[0])
+			.sort((a, b) => a.finishedAt - b.finishedAt);
+		const days = new Map<
+			number,
+			{
+				movement: number;
+				runs: (WeightedRun & { chargedAt: number })[];
+				tokens: number;
+			}
+		>();
+		let percent = baseline[1];
+		let cursor = 0;
+		for (const [at, nextPercent] of samples) {
+			if (nextPercent <= percent) continue;
+			const movement = nextPercent - percent;
+			percent = nextPercent;
+			if (at < since) continue;
+			const day = Math.floor(at / 86_400_000);
+			let pool = days.get(day);
+			if (!pool) {
+				pool = { movement: 0, runs: [], tokens: 0 };
+				days.set(day, pool);
+			}
+			pool.movement += movement;
+			while (cursor < pending.length && pending[cursor]!.finishedAt <= at) {
+				const run = pending[cursor++]!;
+				pool.runs.push({ ...run, chargedAt: at });
+				pool.tokens += run.tokens;
+			}
+		}
+		for (const pool of days.values()) {
+			if (!pool.tokens) continue;
+			const cost =
+				(pool.movement / 100) *
+				monthlyPrice *
+				(window.windowMinutes / MONTH_MINUTES);
+			for (const run of pool.runs)
+				costs.set(run.id, {
+					usd: (cost * run.tokens) / pool.tokens,
+					chargedAt: run.chargedAt,
+				});
+		}
+	}
+	return costs;
+}

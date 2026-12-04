@@ -74,22 +74,15 @@ export async function attemptRunnerMetrics(
 	let estimatedCostUsd: number | null = null;
 	let rateVersionIds: string[] = [];
 	let costBasis: "subscription_share" | "metered_rate" | "unknown" = "unknown";
-	if (subscription && subscription.after > subscription.before) {
-		const { before, after, windowMinutes, monthlyPriceUsd } = subscription;
-		estimatedCostUsd =
-			((after - before) / 100) *
-			monthlyPriceUsd *
-			(windowMinutes / (30 * 24 * 60));
+	if (costBasisHint === "subscription_share") {
 		costBasis = "subscription_share";
-	} else if (
-		!meteredHost &&
-		metadata.runnerCostBasis === "subscription_share" &&
-		typeof metadata.runnerCostMicros === "number" &&
-		Number.isSafeInteger(metadata.runnerCostMicros) &&
-		metadata.runnerCostMicros >= 0
-	) {
-		estimatedCostUsd = metadata.runnerCostMicros / 1_000_000;
-		costBasis = "subscription_share";
+		const reported = metadata.runnerCostMicros;
+		if (
+			typeof reported === "number" &&
+			Number.isSafeInteger(reported) &&
+			reported >= 0
+		)
+			estimatedCostUsd = reported / 1_000_000;
 	} else if (usage && usage.input + usage.output > 0 && provider) {
 		const priced = await priceLaneTelemetryUsage(context, {
 			organizationId,
@@ -107,8 +100,7 @@ export async function attemptRunnerMetrics(
 				telemetry?.finishedAt ??
 				text(rawTelemetry.finishedAt) ??
 				new Date().toISOString(),
-			costBasisHint:
-				costBasisHint === "subscription_share" ? "metered_rate" : costBasisHint,
+			costBasisHint,
 		});
 		estimatedCostUsd = priced.costUsd;
 		rateVersionIds = priced.rateVersionIds;

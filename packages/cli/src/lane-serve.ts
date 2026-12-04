@@ -1972,18 +1972,10 @@ function boundedTelemetryTools(
 }
 
 function receiptCostMicros(receipt: Receipt): number | undefined {
-	if (receipt.pricing?.basis === "subscription_share") {
-		if (receipt.subscriptionShareUsd !== undefined)
-			return Math.round(receipt.subscriptionShareUsd * 1_000_000);
-		const sub = receipt.subscriptionUsage;
-		if (!sub || sub.after <= sub.before) return undefined;
-		const usd =
-			((sub.after - sub.before) / 100) *
-			sub.monthlyPriceUsd *
-			(sub.windowMinutes / (30 * 24 * 60));
-		if (Number.isFinite(usd) && usd >= 0) return Math.round(usd * 1_000_000);
-		return undefined;
-	}
+	if (receipt.pricing?.basis === "subscription_share")
+		return receipt.subscriptionShareUsd === undefined
+			? undefined
+			: Math.round(receipt.subscriptionShareUsd * 1_000_000);
 	if (
 		typeof receipt.estimatedCostUsd === "number" &&
 		Number.isFinite(receipt.estimatedCostUsd) &&
@@ -9919,7 +9911,10 @@ export class LaneDispatcher {
 							policy,
 							this.ownerEnv,
 							[executor],
-							refresh ? undefined : this.deps.threadHostProbe,
+							executorTraits.planLimits?.probe
+								? undefined
+								: this.deps.threadHostProbe,
+							refresh,
 						)
 					)[executor];
 				} catch {
@@ -10763,19 +10758,23 @@ ${message.body}`,
 					receipt.planUsageAtStart = runnerPlanUsage(quota);
 			}
 			if (!adopted && receipt.pricing?.basis === "subscription_share") {
-				if (!subscriptionLedger || hostedClaude)
-					receipt.quotaBefore = await readQuota(false, hostedClaude);
-				if (hostedClaude) {
-					const now = Date.now();
-					const cached = receipt.quotaBefore;
-					if (
-						cached?.source !== "native" ||
-						cached.observedAt > now ||
-						now - cached.observedAt > policy.signalMaxAgeMs
-					)
-						receipt.quotaBefore = await readQuota(true, true);
-				}
+				const cached = await readQuota(false, true);
+				const now = Date.now();
+				receipt.quotaBefore =
+					cached?.source === "native" &&
+					cached.observedAt <= now &&
+					now - cached.observedAt <= policy.signalMaxAgeMs
+						? cached
+						: await readQuota(true, true);
 				receipt.quotaStartedAt = Date.now();
+				if (
+					freshPlanReading(
+						receipt.quotaBefore,
+						receipt.quotaStartedAt,
+						policy.signalMaxAgeMs,
+					)
+				)
+					receipt.planUsageAtStart = runnerPlanUsage(receipt.quotaBefore);
 			}
 			// Keep the terminal result across the pending read as well: after the
 			// read succeeds, a restart must still replay it until settlement or a
@@ -11384,24 +11383,17 @@ ${message.body}`,
 				receipt.quotaStartedAt
 			) {
 				const finishedAt = Date.now();
-				const quota = await readQuota(true, hostedClaude);
+				const quota = await readQuota(true, true);
 				const ledger = subscriptionLedger;
-				receipt.subscriptionUsage = ledger
-					? undefined
-					: measureSubscriptionUsage(
-							receipt.pricing,
-							receipt.quotaBefore,
-							quota,
-							receipt.quotaStartedAt,
-							finishedAt,
-							policy.signalMaxAgeMs,
-						);
-				const subscription = receipt.subscriptionUsage;
-				if (
-					ledger ||
-					(hosted &&
-						!(subscription && subscription.after > subscription.before))
-				) {
+				receipt.subscriptionUsage = measureSubscriptionUsage(
+					receipt.pricing,
+					receipt.quotaBefore,
+					quota,
+					receipt.quotaStartedAt,
+					finishedAt,
+					policy.signalMaxAgeMs,
+				);
+				if (ledger || hosted) {
 					const currentUsage = receipt.telemetry?.usage;
 					receipt.subscriptionShareUsd = await estimateSubscriptionShare(
 						receipt.pricing,

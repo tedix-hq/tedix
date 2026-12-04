@@ -171,6 +171,114 @@ describe("attempt outcome records", () => {
 		expect(read.unpriced.map((row) => row.workItemId)).toEqual(["unpriced"]);
 	});
 
+	it("shares each weekly increase once across native and hosted runs by token count", async () => {
+		const { sqlite, db } = fixture();
+		const midnight = Date.parse("2026-10-02T00:00:00.000Z");
+		const at = (minute: number) => midnight + minute * 60_000;
+		const iso = (minute: number) => new Date(at(minute)).toISOString();
+		const weekly = {
+			window: "Weekly",
+			windowMinutes: 10_080,
+			monthlyPriceUsd: 200,
+			resetAt: at(24 * 60),
+		};
+		const observation = (afterAt: number, after: number) => ({
+			...weekly,
+			before: 11,
+			beforeAt: at(0),
+			after,
+			afterAt: at(afterAt),
+		});
+		for (const [id, harness, provider, end, tokens, subscription] of [
+			["native", "codex", "openai", 2, 100, null],
+			["hosted-first", "thread-host", "codex", 3, 200, observation(4, 12)],
+			["hosted-overlap", "thread-host", "codex", 4, 300, observation(5, 12)],
+			[
+				"hosted-next-step",
+				"thread-host",
+				"codex",
+				66,
+				400,
+				observation(67, 26),
+			],
+			[
+				"hosted-flat-tail",
+				"thread-host",
+				"codex",
+				68,
+				900,
+				observation(69, 26),
+			],
+			["claude", "claude-code", "anthropic", 2, 500, observation(3, 18)],
+		] as const) {
+			seed(sqlite, id);
+			const startMinute = Math.max(-2, end - 5);
+			const { attempt } = await start(db, id, "a1", iso(startMinute));
+			await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: id,
+				attemptId: attempt.id,
+				executor: { type: "tedi", id: "worker" },
+				outcome: "succeeded",
+				settledAt: iso(end + 1),
+				metadata: {
+					routing: { modelProvider: provider },
+					runnerTelemetry: { finishedAt: iso(end) },
+					runnerMetrics: {
+						harness,
+						costBasis: "subscription_share",
+						estimatedCostUsd: 20,
+						subscription,
+						usage: { input: tokens, output: 0 },
+						planUsageAtStart: {
+							source: "app-server",
+							observedAt: at(-3),
+							windows: [
+								{
+									name: "Secondary",
+									durationMinutes: 10_080,
+									resetAt: weekly.resetAt,
+									usedPercent: 11,
+								},
+							],
+						},
+					},
+				},
+			});
+		}
+		for (const hourly of [true, false]) {
+			const { groups, unpriced } = await readRunnerUsage(db, {
+				orgId: "org",
+				from: iso(-3),
+				to: iso(120),
+				hourly,
+			});
+			const priced = groups.filter(
+				(group) => group.basis === "subscription_share",
+			);
+			const native = priced.find((group) => group.harness === "codex")!;
+			const hosted = priced.filter((group) => group.harness === "thread-host");
+			const hostedCost = hosted.reduce((sum, group) => sum + group.costUsd!, 0);
+			const hostedTokens = hosted.reduce((sum, group) => sum + group.input!, 0);
+			expect(native.costUsd! + hostedCost).toBeCloseTo(7);
+			expect(
+				priced.every(({ bucket }) => bucket.startsWith("2026-10-02")),
+			).toBe(true);
+			expect(hostedTokens).toBe(900);
+			expect(hostedCost / hostedTokens).toBeCloseTo(
+				native.costUsd! / native.input!,
+				12,
+			);
+			expect(
+				priced.find((group) => group.harness === "claude-code")?.costUsd,
+			).toBeCloseTo(3.266667);
+			expect(unpriced.map((row) => row.workItemId)).toEqual([
+				"hosted-flat-tail",
+			]);
+			expect(groups.reduce((sum, group) => sum + group.runs, 0)).toBe(6);
+		}
+	});
+
 	it("settle writes one row with task features, settings, usage and result", async () => {
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work", {

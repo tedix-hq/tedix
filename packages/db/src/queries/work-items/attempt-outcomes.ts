@@ -59,6 +59,7 @@ import {
 	workInteractions as d1WorkInteractions,
 } from "../../schema/work-factory";
 import { personalWorkFeedPredicate } from "./personal-feed";
+import { allocateSubscriptionCosts } from "./subscription-costs";
 
 /**
  * The exact terminal write this insert must follow. `version` is the Attempt
@@ -289,8 +290,18 @@ export async function readRunnerUsage(
 	const numeric = (...path: string[]) =>
 		jsonRead(db, attempts.metadata, ["runnerMetrics", ...path], "number");
 	const basis = metric("costBasis");
-	const cost = sql`CASE WHEN ${basis} IN ('metered_rate', 'subscription_share')
+	const cost = sql`CASE WHEN ${basis} = 'metered_rate'
 		AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END`;
+	const provider = sql<string | null>`coalesce(
+		${jsonRead(db, attempts.metadata, ["routing", "modelProvider"])},
+		${jsonRead(db, attempts.metadata, ["runnerTelemetry", "provider"])}
+	)`;
+	// Older settlement code could fall back to API prices on subscription runs.
+	const subscription = sql`(${basis} = 'subscription_share' OR
+		(${jsonRead(db, attempts.metadata, ["runnerCostBasis"])} = 'subscription_share'
+		AND (coalesce(${basis}, 'unknown') = 'unknown' OR
+		${provider} IN ('codex', 'openai', 'claudeAgent', 'anthropic', 'claude-code'))))`;
+	const other = sql`NOT coalesce(${subscription}, false)`;
 	const inputTokens = sql`coalesce(${numeric("usage", "input")}, ${numeric("tokensIn")})`;
 	const outputTokens = sql`coalesce(${numeric("usage", "output")}, ${numeric("tokensOut")})`;
 	const cachedTokens = sql`coalesce(${numeric("usage", "cached")}, ${numeric("cachedTokens")})`;
@@ -307,7 +318,7 @@ export async function readRunnerUsage(
 			eq(attempts.executorType, "tedi"),
 		),
 	);
-	const [groups, unpriced] = await db.batch([
+	const [groups, unpriced, subscriptionRuns] = await db.batch([
 		db
 			.select({
 				bucket: bucket.as("usage_bucket"),
@@ -336,7 +347,7 @@ export async function readRunnerUsage(
 					.as("usage_cache_eligible_input"),
 			})
 			.from(attempts)
-			.where(scope)
+			.where(and(scope, other))
 			.groupBy(
 				sql.raw("usage_bucket"),
 				sql.raw("usage_harness"),
@@ -352,11 +363,122 @@ export async function readRunnerUsage(
 				model: model.as("unpriced_model"),
 			})
 			.from(attempts)
-			.where(and(scope, sql`${cost} IS NULL`))
+			.where(and(scope, other, sql`${cost} IS NULL`))
 			.orderBy(desc(attempts.startedAt), desc(attempts.id))
 			.limit(50),
+		db
+			.select({
+				attemptId: attempts.id,
+				workItemId: attempts.workItemId,
+				startedAt: attempts.startedAt,
+				finishedAt: attempts.finishedAt,
+				turnFinishedAt: jsonRead(db, attempts.metadata, [
+					"runnerTelemetry",
+					"finishedAt",
+				]).as("subscription_turn_finished"),
+				bucket: bucket.as("subscription_bucket"),
+				harness: harness.as("subscription_harness"),
+				model: model.as("subscription_model"),
+				provider: provider.as("subscription_provider"),
+				input: sql<number | null>`${inputTokens}`
+					.mapWith(Number)
+					.as("subscription_input"),
+				output: sql<number | null>`${outputTokens}`
+					.mapWith(Number)
+					.as("subscription_output"),
+				cached: sql<number | null>`${cachedTokens}`
+					.mapWith(Number)
+					.as("subscription_cached"),
+				reading: jsonRead(
+					db,
+					attempts.metadata,
+					["runnerMetrics", "subscription"],
+					"json",
+				).as("subscription_reading"),
+				launch: jsonRead(
+					db,
+					attempts.metadata,
+					["runnerMetrics", "planUsageAtStart"],
+					"json",
+				).as("subscription_launch"),
+			})
+			.from(attempts)
+			.where(and(scope, subscription)),
 	]);
-	return { groups, unpriced };
+	const costs = allocateSubscriptionCosts(
+		subscriptionRuns,
+		input.from,
+		input.to,
+	);
+	const key = (
+		row: Pick<
+			(typeof groups)[number],
+			"bucket" | "harness" | "model" | "basis"
+		>,
+	) => JSON.stringify([row.bucket, row.harness, row.model, row.basis]);
+	const byGroup = new Map(groups.map((group) => [key(group), group]));
+	const add = (a: number | null, b: number | null) =>
+		a === null && b === null ? null : (a ?? 0) + (b ?? 0);
+	for (const {
+		attemptId,
+		workItemId,
+		startedAt,
+		bucket: startBucket,
+		harness,
+		model,
+		input,
+		output,
+		cached,
+	} of subscriptionRuns) {
+		const allocation = costs.get(attemptId);
+		const costUsd = allocation?.usd ?? null;
+		// A step across midnight belongs to the UTC day the provider reported it.
+		const chargeBucket = allocation
+			? new Date(allocation.chargedAt)
+					.toISOString()
+					.slice(0, startBucket.length)
+			: startBucket;
+		const bucket =
+			chargeBucket.slice(0, 10) === startBucket.slice(0, 10)
+				? startBucket
+				: chargeBucket;
+		const basis = costUsd === null ? null : "subscription_share";
+		const cacheEligibleInput = cached === null ? null : input;
+		const groupKey = key({ bucket, harness, model, basis });
+		const group = byGroup.get(groupKey);
+		if (group) {
+			group.runs++;
+			group.costUsd = add(group.costUsd, costUsd);
+			group.input = add(group.input, input);
+			group.output = add(group.output, output);
+			group.cached = add(group.cached, cached);
+			group.cacheEligibleInput = add(
+				group.cacheEligibleInput,
+				cacheEligibleInput,
+			);
+		} else {
+			byGroup.set(groupKey, {
+				bucket,
+				harness,
+				model,
+				basis,
+				runs: 1,
+				costUsd,
+				input,
+				output,
+				cached,
+				cacheEligibleInput,
+			});
+		}
+		if (costUsd === null)
+			unpriced.push({ attemptId, workItemId, startedAt, harness, model });
+	}
+	unpriced.sort(
+		(a, b) =>
+			b.startedAt.localeCompare(a.startedAt) ||
+			b.attemptId.localeCompare(a.attemptId),
+	);
+	return { groups: [...byGroup.values()], unpriced: unpriced.slice(0, 50) };
 }
 
 export async function listWorkOverEstimate(

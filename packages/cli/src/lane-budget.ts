@@ -155,6 +155,7 @@ export async function readExecutorBudgets(
 	env = process.env,
 	executors = policyExecutors(policy),
 	probeHost?: () => Promise<ThreadHostStatus>,
+	refreshHostQuota = false,
 ): Promise<ExecutorBudgets> {
 	const host = executors.some((executor) => agentTraits(executor).planLimits)
 		? await probeHost?.().catch(() => undefined)
@@ -183,8 +184,11 @@ export async function readExecutorBudgets(
 					);
 				};
 				let quota = provider?.quota?.("");
-				if (quota && !fresh(quota))
-					quota = await provider?.refreshQuota?.("").catch(() => undefined);
+				if (
+					(refreshHostQuota || (quota && !fresh(quota))) &&
+					provider?.refreshQuota
+				)
+					quota = await provider.refreshQuota("").catch(() => undefined);
 				if (quota && fresh(quota))
 					return [
 						executor,
