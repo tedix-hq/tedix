@@ -4265,6 +4265,10 @@
 					"metadata": {
 						"type": "object",
 						"properties": {
+							"autoDispatchCoding": {
+								"description": "Send unassigned coding Work to Auto when accepted. Existing admission rules still apply.",
+								"type": "boolean"
+							},
 							"reviewRule": {
 								"description": "Whether this area always needs an independent check. Null removes the rule; omission preserves it. Only a person can turn it off.",
 								"anyOf": [
@@ -4757,6 +4761,10 @@
 					"metadata": {
 						"type": "object",
 						"properties": {
+							"autoDispatchCoding": {
+								"description": "Send unassigned coding Work to Auto when accepted. Existing admission rules still apply.",
+								"type": "boolean"
+							},
 							"reviewRule": {
 								"description": "Whether this area always needs an independent check. Null removes the rule; omission preserves it. Only a person can turn it off.",
 								"anyOf": [
@@ -7600,6 +7608,40 @@
 					"policy": {
 						"type": "object",
 						"properties": {
+							"checks": {
+								"type": "object",
+								"properties": {
+									"required": {
+										"type": "boolean"
+									},
+									"deadlineHours": {
+										"type": "number",
+										"exclusiveMinimum": 0,
+										"maximum": 8760
+									},
+									"maxRounds": {
+										"type": "integer",
+										"exclusiveMinimum": 0,
+										"maximum": 9007199254740991
+									},
+									"waitForDeploy": {
+										"type": "boolean"
+									},
+									"differentModel": {
+										"type": "boolean"
+									},
+									"ownerOnly": {
+										"maxItems": 50,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 200
+										}
+									}
+								},
+								"additionalProperties": false
+							},
 							"routing": {
 								"type": "object",
 								"properties": {
@@ -10488,6 +10530,11 @@
 							},
 							"nativeStewardCloseout": {
 								"not": {}
+							},
+							"note": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 4000
 							}
 						},
 						"required": ["id"]
