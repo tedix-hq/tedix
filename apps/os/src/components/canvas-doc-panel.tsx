@@ -387,8 +387,16 @@ export function CanvasDocPanel({
 	const translation = useAppRuntimeTranslation(runtimeSettings);
 	const gadgetTheme = useWorkspaceGadgetTheme(workspaceId);
 	// A runtime app fills the stage beside the chat; on a phone the panel
-	// scrolls, so the app takes its own content height instead.
-	const runtimeAppFills = useMediaQuery("(min-width: 960px)") && isRuntimeApp;
+	// scrolls, so the app takes its own content height instead. The sheet
+	// editor is the exception: it adds rows until they fill its frame, so a
+	// frame that grew to fit them made room for more, and the sheet scrolled
+	// on without end. It fills the stage on a phone too.
+	const wideStage = useMediaQuery("(min-width: 960px)");
+	const sheetEditor =
+		builtinManifestEarly?.operations?.some(
+			(operation) => operation.name === "readSheet",
+		) ?? false;
+	const runtimeAppFills = isRuntimeApp && (wideStage || sheetEditor);
 	const runtimeCode = useQuery({
 		...appRuntimeCodeQueryOptions(
 			workspaceId,
