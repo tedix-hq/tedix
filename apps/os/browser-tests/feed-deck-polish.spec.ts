@@ -1016,12 +1016,18 @@ try {
 			if (input.decisionKind && approvalFails) await approvalRetry;
 			if ((input.cursor && olderFails) || (input.decisionKind && approvalFails))
 				return route.fulfill({ status: 503, body: "Temporary source failure" });
+			const firstPage = !input.cursor && !input.decisionKind;
 			return route.fulfill({
 				json: {
 					json: {
-						data: input.cursor || input.decisionKind ? [] : [existingQuestion],
-						hasMore: false,
-						nextCursor: null,
+						data: firstPage ? [existingQuestion] : [],
+						hasMore: firstPage,
+						nextCursor: firstPage
+							? {
+									at: existingQuestion.request.requestedAt,
+									id: existingQuestion.request.id,
+								}
+							: null,
 						observedAt: new Date().toISOString(),
 					},
 				},

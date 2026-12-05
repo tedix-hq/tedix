@@ -30,7 +30,7 @@ vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getAppById: gatewayMocks.appById,
 	setAppGatewayMembership: gatewayMocks.write,
-	updateApp: gatewayMocks.update,
+	upsertCmsGatewayMember: gatewayMocks.update,
 }));
 
 vi.mock("@tedix/db/queries/aggregate-app-links", async (original) => ({
@@ -237,6 +237,7 @@ describe("tenant gateway membership", () => {
 				},
 			},
 		};
+		gatewayMocks.update.mockResolvedValue([{ id: gatewayId }]);
 		gatewayMocks.records.mockResolvedValue([gateway, proxy]);
 		gatewayMocks.appBySlug.mockResolvedValue({
 			...gateway,
@@ -247,21 +248,14 @@ describe("tenant gateway membership", () => {
 		).resolves.toEqual({ success: true });
 		expect(gatewayMocks.update).toHaveBeenCalledWith(
 			expect.anything(),
+			"org-1",
 			gatewayId,
-			expect.objectContaining({
-				metadata: expect.objectContaining({
-					mcpConfig: expect.objectContaining({
-						aggregateApps: [
-							{
-								appId: APP_ID,
-								slug: proxy.slug,
-								connectionLabel: "acme",
-								prefix: "cms_acme",
-							},
-						],
-					}),
-				}),
-			}),
+			{
+				appId: APP_ID,
+				slug: proxy.slug,
+				connectionLabel: "acme",
+				prefix: "cms_acme",
+			},
 		);
 		expect(gatewayMocks.purgeAggregate).toHaveBeenCalled();
 	});

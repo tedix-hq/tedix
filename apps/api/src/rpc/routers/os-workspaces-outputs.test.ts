@@ -89,6 +89,11 @@ vi.mock(
 	}),
 );
 
+// Syntax validation runs in the Tedi runtime, which these tests do not bind.
+vi.mock("../../services/os-app-validation", () => ({
+	validateAppSource: async () => {},
+}));
+
 vi.mock("../../services/work-item-execution-preflight", () => ({
 	resolveWorkItemExecutionPreflight: mocks.resolveWorkItemExecutionPreflight,
 }));

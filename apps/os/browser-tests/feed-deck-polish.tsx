@@ -461,57 +461,47 @@ if (["approval", "question"].includes(params.get("surface") ?? "")) {
 			},
 		},
 	};
-	client.setQueryData(
-		osQuery.workInteractions.listInbox.queryOptions({
-			input: {
-				projectId: undefined,
-				limit: 50,
-				states: ["open"],
-				decisionKind: "approval",
+	client.setQueryData(firstDecisionPageOptions().queryKey, {
+		data: [
+			{
+				request,
+				effectiveState: "open",
+				canRespond: true,
+				canCancel: false,
+				workItem: null,
+				responseCount: 0,
+				askedBy: "Codex session",
 			},
-		}).queryKey,
-		{
-			data: [
-				{
-					request,
-					effectiveState: "open",
-					canRespond: true,
-					canCancel: false,
-					workItem: null,
-					responseCount: 0,
-					askedBy: "Codex session",
-				},
-				...(params.has("overdue")
-					? [
-							{
-								request: {
-									...request,
-									id: "00000000-0000-4000-8000-0000000000d1",
-									subject: "Reply to Dana about the revised delivery date",
-									requestedAt: new Date(
-										Date.now() - 30 * 3_600_000,
-									).toISOString(),
-									dueAt: null,
-									metadata: {
-										schema: "tedix.outbound.v1",
-										outboundStatus: "waiting_on_you",
-									},
+			...(params.has("overdue")
+				? [
+						{
+							request: {
+								...request,
+								id: "00000000-0000-4000-8000-0000000000d1",
+								subject: "Reply to Dana about the revised delivery date",
+								requestedAt: new Date(
+									Date.now() - 30 * 3_600_000,
+								).toISOString(),
+								dueAt: null,
+								metadata: {
+									schema: "tedix.outbound.v1",
+									outboundStatus: "waiting_on_you",
 								},
-								effectiveState: "open",
-								canRespond: true,
-								canCancel: false,
-								workItem: null,
-								responseCount: 0,
-								askedBy: "Codex session",
 							},
-						]
-					: []),
-			],
-			hasMore: false,
-			nextCursor: null,
-			observedAt: new Date().toISOString(),
-		},
-	);
+							effectiveState: "open",
+							canRespond: true,
+							canCancel: false,
+							workItem: null,
+							responseCount: 0,
+							askedBy: "Codex session",
+						},
+					]
+				: []),
+		],
+		hasMore: false,
+		nextCursor: null,
+		observedAt: new Date().toISOString(),
+	});
 	client.setQueryData(workInteractionDetailQueryOptions(projectId).queryKey, {
 		request,
 		effectiveState: "open",
@@ -586,11 +576,10 @@ if (params.has("retry")) {
 			decisionKind: "approval",
 		},
 	}).queryKey;
-	const approval = client.getQueryData(approvalKey);
 	const cursor = { at: today.toISOString(), id: projectId };
 	client.setQueryData(inboxKey, {
 		...known,
-		data: [...(known?.data ?? []), ...(approval?.data ?? [])],
+		data: known?.data ?? [],
 		hasMore: true,
 		nextCursor: cursor,
 		observedAt: today.toISOString(),

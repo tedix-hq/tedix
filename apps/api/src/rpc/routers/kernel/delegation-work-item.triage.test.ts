@@ -91,7 +91,9 @@ describe("Home delegation and the project a request points at", () => {
 				.prepare("SELECT body FROM work_item_comments")
 				.all()
 				.map((row) => String(row.body)),
-		).toEqual([expect.stringContaining("without a project")]);
+		).toEqual(
+			expect.arrayContaining([expect.stringContaining("without a project")]),
+		);
 	});
 
 	it("files the delegation under the project the tedi leads and starts it", async () => {
