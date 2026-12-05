@@ -233,6 +233,7 @@ import {
 	OpenChangedFile,
 	OpenCreatedApp,
 	ReplyActions,
+	formatDayAwareTimestamp,
 	StepDetail,
 	stepHasDetail,
 	SummarisedMarker,
@@ -1964,8 +1965,15 @@ function TurnView({
 				{Object.values(turn.workCards ?? {}).map(({ card }) => (
 					<LinkedWorkCard key={card.workItemId} card={card}>
 						{reports.get(card.workItemId)?.map((report) => (
-							<div className="workspace-chat-prose" key={report.turnId}>
-								<ChatMarkdown content={report.reply} />
+							<div key={report.turnId}>
+								<Text as="span" role="caption" tone="secondary">
+									<time dateTime={report.startedAt}>
+										{formatDayAwareTimestamp(Date.parse(report.startedAt))}
+									</time>
+								</Text>
+								<div className="workspace-chat-prose">
+									<ChatMarkdown content={report.reply} />
+								</div>
 							</div>
 						))}
 					</LinkedWorkCard>

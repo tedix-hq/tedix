@@ -17,6 +17,11 @@ export type WorkChange = z.infer<
 	typeof PollWorkStateChangesResultSchema
 >["events"][number];
 
+export type WorkReportDetails = {
+	attemptSummary: string | null;
+	checkFindings: string | null;
+};
+
 export function workLinkKey(conversationId: string, workItemId: string) {
 	return `work-link:${conversationId}:${workItemId}`;
 }
@@ -25,7 +30,7 @@ export async function readConversationWorkCard(
 	db: DbQueryClient,
 	item: WorkItem,
 	privateUserId: string | null,
-): Promise<{ card: ConversationWorkCard; context: string | null }> {
+): Promise<{ card: ConversationWorkCard; details: WorkReportDetails }> {
 	const orgId = item.orgId;
 	const now = new Date().toISOString();
 	const [attempts, ask, checkAsk, review] = await Promise.all([
@@ -92,35 +97,60 @@ export async function readConversationWorkCard(
 				? { prompt: question.prompt?.slice(0, 1000) ?? null }
 				: null,
 		},
-		context:
-			[
-				attempt?.summary,
+		details: {
+			attemptSummary: attempt?.summary?.slice(0, 2_500) || null,
+			checkFindings:
 				Array.isArray(findings) && findings.length
-					? JSON.stringify(findings.slice(0, 3))
+					? JSON.stringify(findings.slice(0, 3)).slice(0, 2_500)
 					: null,
-			]
-				.filter(Boolean)
-				.join("\n")
-				.slice(0, 2_500) || null,
+		},
 	};
 }
 
 export function conversationWorkReport(
 	events: WorkChange[],
-	card: ConversationWorkCard,
-	context: string | null,
+	previous: { card: ConversationWorkCard; details?: WorkReportDetails },
+	current: { card: ConversationWorkCard; details: WorkReportDetails },
 ) {
+	const { workItemId, ...fields } = current.card;
+	const changes = Object.fromEntries(
+		Object.entries(fields).filter(
+			([key, value]) =>
+				JSON.stringify(value) !==
+				JSON.stringify(previous.card[key as keyof typeof fields]),
+		),
+	);
+	const { attemptSummary, checkFindings } = current.details;
+	const settled = events.some(
+		({ data }) =>
+			data.change === "attempt_settled" &&
+			data.attempt_id === current.card.attempt?.id,
+	);
+	const checked = events.some((event) =>
+		["check_observed", "check_failed", "check_cannot_judge"].includes(
+			event.data.change,
+		),
+	);
 	return [
-		"Tell the person briefly what changed for this Work Item. Explain a Check verdict when the saved details give a reason. Relay an open question to the person it needs. Never answer for them, change Work, or start a run.",
-		`Work Item: /work/items/${card.workItemId}`,
+		"Give a brief update about only the new changes listed below. Explain a new Check verdict if new findings give a reason. Relay a newly opened or changed question. Never answer for the person, change Work, or start a run.",
+		`Work Item: /work/items/${workItemId}`,
 		wrapUntrustedInput(
 			JSON.stringify({
 				events: events.map((event) => ({
 					name: WORK_STATE_CHANGED_EVENT,
 					...event,
 				})),
-				card,
-				context,
+				changes,
+				...(attemptSummary &&
+				(changes.attempt || settled) &&
+				attemptSummary !== previous.details?.attemptSummary
+					? { attemptSummary }
+					: {}),
+				...(checkFindings &&
+				checked &&
+				checkFindings !== previous.details?.checkFindings
+					? { checkFindings }
+					: {}),
 			}),
 			"work_events",
 		),

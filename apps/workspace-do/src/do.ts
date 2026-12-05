@@ -17,6 +17,7 @@ import { readWorkStateChanges } from "@tedix/db/queries/work-items/events";
 import {
 	conversationWorkReport,
 	readConversationWorkCard,
+	type WorkReportDetails,
 	workLinkKey,
 } from "./conversation-work";
 import type {
@@ -387,6 +388,7 @@ type StoredWorkLink = ConversationWorkLink & {
 	turnId: string;
 	cursor: number;
 	card: ConversationWorkCard;
+	details?: WorkReportDetails;
 };
 
 type PendingWorkReport = {
@@ -2340,7 +2342,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const item = await port.workForChat(workItemId);
 		if (!item)
 			throw new Error("No Work Item with this id is reachable from this chat");
-		const { card } = await readConversationWorkCard(
+		const { card, details } = await readConversationWorkCard(
 			core,
 			item,
 			privateChat ? source.actor_id : null,
@@ -2353,6 +2355,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					turnId: turn.turnId,
 					cursor,
 					card,
+					details,
 				});
 				this.#store.put(
 					`work-subscribe:${link.conversationId}:${workItemId}`,
@@ -2411,7 +2414,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				afterSequence: stored.cursor,
 				limit: 30,
 			});
-			const { card, context } = await readConversationWorkCard(
+			const { card, details } = await readConversationWorkCard(
 				core,
 				item,
 				privateChat ? source.actor_id : null,
@@ -2430,7 +2433,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				const report: PendingWorkReport = {
 					conversationId: link.conversationId,
 					sourceTurnId: source.turn_id,
-					message: conversationWorkReport(page.events, card, context),
+					message: conversationWorkReport(page.events, current, {
+						card,
+						details,
+					}),
 					card,
 				};
 				this.ctx.storage.transactionSync(() => {
@@ -2438,6 +2444,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						...current,
 						cursor: page.afterSequence,
 						card,
+						details,
 					});
 					this.#store.put(
 						`work-report:${link.conversationId}:${String(this.#events.latestSeq()).padStart(16, "0")}:${id}`,

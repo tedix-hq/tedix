@@ -264,6 +264,74 @@ function mount(
 }
 
 describe("WorkspaceChat", () => {
+	it("shows each linked Work update with its own report time", () => {
+		const fake = fakeClient("c1");
+		const firstTime = "2026-11-07T12:05:00.000Z";
+		const secondTime = "2026-11-07T12:12:00.000Z";
+		const report = (seq: number, turnId: string, at: string, text: string) =>
+			[
+				{
+					...started,
+					seq,
+					turnId,
+					at,
+					text: "Work update",
+					runReport: { workItemId: "w1", title: "Paging guide" },
+				},
+				{
+					type: "assistant.done",
+					seq: seq + 1,
+					at,
+					conversationId: "c1",
+					turnId,
+					messageId: `${turnId}-reply`,
+					text,
+				},
+				{
+					type: "turn.finished",
+					seq: seq + 2,
+					at,
+					conversationId: "c1",
+					turnId,
+					status: "done",
+					durationMs: 0,
+				},
+			] satisfies WorkspaceChatLedgerEvent[];
+		fake.feed([
+			started,
+			{
+				type: "work.card",
+				seq: 2,
+				at,
+				conversationId: "c1",
+				turnId: "t1",
+				card: {
+					workItemId: "w1",
+					title: "Paging guide",
+					disposition: "completed",
+					attempt: null,
+					landed: false,
+					check: null,
+					waiting: null,
+				},
+			},
+			...report(3, "report-1", firstTime, "The examples landed."),
+			...report(6, "report-2", secondTime, "The Check passed."),
+		]);
+		mount(fake);
+		const times = host.querySelectorAll<HTMLTimeElement>(
+			'[aria-label="Linked Work Item"] time',
+		);
+		expect([...times].map((time) => time.dateTime)).toEqual([
+			firstTime,
+			secondTime,
+		]);
+		expect(times[0]?.textContent).not.toBe(times[1]?.textContent);
+		expect(times[1]?.parentElement?.parentElement?.textContent).toContain(
+			"The Check passed.",
+		);
+	});
+
 	it.each([true, false])(
 		"uses the workspace default for a Work offer (linked: %s)",
 		async (hasLinkedProjects) => {

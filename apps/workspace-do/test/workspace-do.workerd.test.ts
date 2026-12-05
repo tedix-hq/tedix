@@ -4684,6 +4684,29 @@ describe("WorkspaceDO", () => {
 		);
 		expect(link).toEqual({ ...scope, conversationId, workItemId: "w1" });
 		const now = new Date().toISOString();
+		const summary = "Published the paging examples.";
+		await testEnv.DB.batch([
+			testEnv.DB.prepare(
+				"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, summary, attempt_number, started_at, heartbeat_at, expires_at) VALUES ('finished-attempt', 'w1', ?, 'external_agent', 'codex', 'settled', 'succeeded', ?, 1, ?, ?, ?)",
+			).bind(scope.organizationId, summary, now, now, now),
+			testEnv.DB.prepare(
+				"INSERT INTO work_events (id, org_id, work_item_id, attempt_id, event_type, actor_type, actor_id, occurred_at, payload) VALUES ('settled-w1', ?, 'w1', 'finished-attempt', 'attempt.settled', 'user', 'u1', ?, ?)",
+			).bind(
+				scope.organizationId,
+				now,
+				JSON.stringify({ outcome: "succeeded" }),
+			),
+		]);
+		await ws.scriptModel(scope, [{ text: summary }]);
+		expect(await ws.deliverConversationWorkChanges(link!)).toBe("linked");
+		await runDurableObjectAlarm(ws);
+		const firstReport = (await ws.readEvents(scope, { conversationId })).find(
+			(event) => event.type === "turn.started" && event.runReport,
+		);
+		expect(firstReport).toBeDefined();
+		expect(
+			await ws.awaitTurn(scope, firstReport!.turnId!, 20_000),
+		).toMatchObject({ status: "finished" });
 		for (const id of ["w1", "w2"]) {
 			await testEnv.DB.batch([
 				testEnv.DB.prepare(
@@ -4707,23 +4730,28 @@ describe("WorkspaceDO", () => {
 			cards.map(({ card }) => [card.workItemId, card.disposition]),
 		).toEqual([
 			["w1", "accepted"],
+			["w1", "accepted"],
 			["w1", "completed"],
 		]);
 		const reports = events.filter(
 			(event) => event.type === "turn.started" && event.runReport,
 		);
-		expect(reports).toHaveLength(1);
-		expect(reports[0]).toMatchObject({
+		expect(reports).toHaveLength(2);
+		expect(reports[1]).toMatchObject({
 			text: expect.stringContaining("evt_work_completed-w1"),
 			respondingTediId: "tedi1",
 		});
 		expect(JSON.stringify(reports)).not.toContain("evt_work_completed-w2");
 		expect(
-			await ws.awaitTurn(scope, reports[0]!.turnId!, 20_000),
+			await ws.awaitTurn(scope, reports[1]!.turnId!, 20_000),
 		).toMatchObject({ status: "finished" });
-		expect(JSON.stringify(await ws.readModelCalls(scope))).toContain(
-			"evt_work_completed-w1",
-		);
+		const [settlementInput, completionInput] = (await ws.readModelCalls(scope))
+			.slice(-2)
+			.map((texts) => texts.join("\n"));
+		expect(settlementInput).toContain(summary);
+		expect(completionInput).toContain('"changes":{"disposition":"completed"}');
+		expect(completionInput).not.toContain(summary);
+		expect(completionInput).not.toContain("evt_work_settled-w1");
 	});
 
 	test.each(["shared", "private"])(
