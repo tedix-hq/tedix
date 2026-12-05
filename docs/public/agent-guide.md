@@ -383,9 +383,22 @@ agent session ID, and gateway execution ID for the Work evidence. The view
 shows the Workspace name, description, and up to 20 document titles and
 kinds. It cannot open documents, run installed apps, or change anything.
 
-This credential does not sign the runner into the regular OS pages, including
-Chat, Work, Inbox, and Decisions. If the check requires the runner's own
-identity on one of those pages, record the missing access on the Work Item.
+### Check Work in headless Playwright
+
+A runner can also open **All work** and a specific Work Item in a fresh
+browser using the same environment. Its unified gateway must grant
+`work.list_work_items` and `work.get_work_items_by_id`.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --work <work-item-id>
+```
+
+The command opens `/work?view=items` and `/work/items/<work-item-id>`, checks
+that a Work write is refused, and prints the agent session ID and the gateway
+execution IDs. The browser does not need a saved profile or sign-in cookie.
+The credential is sent only to the Work reads and the session check, plus the
+explicit write-refusal check. This path does not grant access to Chat, Inbox,
+Decisions, or other Work views.
 
 ### Check Inbox and Decisions with a test account
 

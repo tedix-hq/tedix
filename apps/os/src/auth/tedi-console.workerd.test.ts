@@ -1,6 +1,8 @@
 import { exchangeToken } from "@tedix/auth/token-exchange";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { WORK_ITEMS } from "../../dev/local-fixtures/work";
+import { handleOsRequest } from "../worker";
 import { handleTediConsole } from "./tedi-console";
 const snapshot = {
 	tediId: "atlas",
@@ -262,5 +264,140 @@ describe("agent Workspace checks", () => {
 		expect(service.fetch).toHaveBeenCalledOnce();
 		expect(response.status).toBe(503);
 		expect(response.headers.get("Location")).toBeNull();
+	});
+
+	it("routes only Work reads from a browser agent through the tenant gateway", async () => {
+		const token = await agentToken();
+		const workItem = WORK_ITEMS[0]!;
+		const detail = {
+			workItem,
+			project: null,
+			epics: [],
+			comments: [],
+			evidence: [],
+			evidenceNextCursor: null,
+		};
+		const list = {
+			data: [],
+			pagination: { limit: 10, offset: 0, total: 0, hasMore: false },
+		};
+		let granted = true;
+		const gateway = vi.fn(async (request: Request) => {
+			expect(request.url).toBe(audience);
+			expect(request.redirect).toBe("manual");
+			expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
+			expect(request.headers.get("Cookie")).toBeNull();
+			expect(request.headers.get("X-Tedix-Tenant-Id")).toBeNull();
+			const body = (await request.json()) as {
+				id: number;
+				method: string;
+				params: {
+					arguments: { code: string };
+				};
+			};
+			if (body.method === "server/discover")
+				return Response.json({
+					id: body.id,
+					result: { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] },
+				});
+			const code = body.params.arguments.code;
+			expect(code).toMatch(
+				/^async \(\) => await work\.(list_work_items|get_work_items_by_id)\(/,
+			);
+			const result = code.includes("_fields")
+				? { pagination: { limit: 1 } }
+				: code.includes("get_work_items_by_id")
+					? detail
+					: list;
+			return Response.json({
+				id: body.id,
+				result: granted
+					? { structuredContent: { executionId, result } }
+					: { isError: true },
+			});
+		});
+		const humanApi = vi.fn(async () => Response.json({}));
+		const env = {
+			ASSETS: {
+				fetch: async (request: Request) => {
+					expect(request.headers.get("Authorization")).toBeNull();
+					expect(request.headers.get("Cookie")).toBeNull();
+					return new Response("Work shell");
+				},
+			},
+			API_SERVICE: { fetch: humanApi },
+			MCP_SERVICE: { fetch: gateway },
+		};
+		const resolve = async () => ({
+			provisioned: true,
+			organizationId: "acme-org",
+			descopeTenantId: "tenant-acme",
+		});
+		const call = (path: string, init?: RequestInit, host = "acme") =>
+			handleOsRequest(
+				new Request(`https://${host}.os.tedix.dev${path}`, {
+					...init,
+					headers: {
+						Authorization: `Bearer ${token}`,
+						Cookie: "__Host-tedix-os-session=human",
+						...init?.headers,
+					},
+				}),
+				env,
+				resolve,
+			);
+		const shell = await call("/work?view=items", {
+			headers: { Accept: "text/html" },
+		});
+		expect(shell.status).toBe(200);
+		expect(await shell.text()).toBe("Work shell");
+		const status = await call("/auth/session-broker/status");
+		expect(status.headers.get("X-Tedix-Gateway-Execution-Id")).toBe(
+			executionId,
+		);
+		expect(await status.json()).toMatchObject({
+			authenticated: true,
+			subject: "external-agent-session:agent-session",
+		});
+		const listResponse = await call("/api/rpc/workItems/list", {
+			method: "POST",
+			body: JSON.stringify({ json: { limit: 100 } }),
+		});
+		expect(listResponse.status).toBe(200);
+		expect(await listResponse.json()).toMatchObject({ json: list });
+		const detailInit = {
+			method: "POST",
+			body: JSON.stringify({ json: { id: workItem.id } }),
+		};
+		const detailResponse = await call("/api/rpc/workItems/getById", detailInit);
+		expect(detailResponse.status).toBe(200);
+		expect(await detailResponse.json()).toMatchObject({
+			json: { workItem: { id: workItem.id, title: workItem.title } },
+		});
+		expect(
+			(await call("/api/rpc/workItems/create", { method: "POST" })).status,
+		).toBe(403);
+		expect(
+			(await call("/chat", { headers: { Accept: "text/html" } })).status,
+		).toBe(403);
+		expect(
+			(await call("/auth/session-broker/status", undefined, "other")).status,
+		).toBe(401);
+		expect(
+			(
+				await call("/api/rpc/workItems/getById", {
+					method: "POST",
+					body: JSON.stringify({
+						json: { id: workspaceId, nativeStewardCloseout: {} },
+					}),
+				})
+			).status,
+		).toBe(400);
+		expect(gateway).toHaveBeenCalledTimes(8);
+		granted = false;
+		const denied = await call("/api/rpc/workItems/getById", detailInit);
+		expect(denied.status).toBe(403);
+		expect(await denied.text()).not.toContain(workItem.title);
+		expect(humanApi).not.toHaveBeenCalled();
 	});
 });

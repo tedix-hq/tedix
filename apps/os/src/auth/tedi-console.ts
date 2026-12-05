@@ -4,11 +4,15 @@ import {
 	serviceBindingFetch,
 	type FetcherLike,
 } from "@tedix/api-client/internal";
-import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import { resolveProductSession } from "@tedix/auth/product-session-broker";
-import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import * as z from "zod";
-import { mcpCall, McpProxyError } from "../widgets/proxy";
+import { McpProxyError } from "../widgets/proxy";
+import {
+	agentBrowserClaims,
+	callAgentBrowserGateway,
+	matchesAgentBrowserGateway,
+	type AgentBrowserGateway,
+} from "./agent-browser-gateway";
 
 const cookie = "__Host-tedix-tedi-console";
 const workspaceIdSchema = z.string().uuid();
@@ -32,12 +36,6 @@ const checkResult = z.object({
 	}),
 });
 
-interface AgentWorkspaceCheckGateway {
-	service: FetcherLike;
-	tenantSlug: string;
-	organizationId: string;
-}
-
 type ConsoleSnapshot = {
 	tediId: string;
 	name: string;
@@ -57,22 +55,10 @@ function escape(value: string) {
 async function readAgentWorkspace(
 	authorization: string,
 	workspaceId: string,
-	gateway: AgentWorkspaceCheckGateway,
+	gateway: AgentBrowserGateway,
 	headers: Headers,
 ): Promise<Response> {
-	const appSlug = `${gateway.tenantSlug}-unified`;
-	const audience = buildSurfaceUrl("mcp", appSlug, { path: "endpoint" });
-	const token = /^Bearer ([A-Za-z0-9_.-]{1,8192})$/i.exec(authorization)?.[1];
-	const claims = token ? decodeTokenUnsafe(token) : null;
-	// Classification only. The MCP edge verifies the signature, exact audience,
-	// live agent session and both read grants. Send no cookies or trust headers.
-	if (
-		claims?.iss !== "tedix:token-exchange" ||
-		claims.aud !== audience ||
-		claims.organizationId !== gateway.organizationId ||
-		typeof claims.sub !== "string" ||
-		!claims.sub.startsWith("external-agent-session:")
-	)
+	if (!matchesAgentBrowserGateway(agentBrowserClaims(authorization), gateway))
 		return new Response(
 			"A runner agent session for this organization is required.",
 			{
@@ -95,16 +81,7 @@ async function readAgentWorkspace(
 		};
 	}`;
 	try {
-		const fetchGateway = serviceBindingFetch(gateway.service);
-		const raw = await mcpCall(
-			appSlug,
-			"tools/call",
-			{ name: "code", arguments: { code } },
-			{ Authorization: authorization },
-			// This Worker's compatibility settings support "manual", and
-			// mcpCall rejects non-2xx responses without following redirects.
-			(input, init) => fetchGateway(input, { ...init, redirect: "manual" }),
-		);
+		const raw = await callAgentBrowserGateway(gateway, authorization, code);
 		const result = checkResult.safeParse(raw);
 		if (!result.success) {
 			return new Response("The agent could not read this Workspace.", {
@@ -151,7 +128,7 @@ export async function handleTediConsole(
 	request: Request,
 	api: FetcherLike | undefined,
 	tenantId: string | null,
-	checkGateway?: AgentWorkspaceCheckGateway,
+	checkGateway?: AgentBrowserGateway,
 ): Promise<Response> {
 	const headers = new Headers({
 		"Cache-Control": "private, no-store",

@@ -32,6 +32,14 @@ import { validateToken } from "@tedix/auth/jwt";
 import { releaseManifest } from "@tedix/api-contract/utils/release-manifest";
 import { OS_WORKSPACE_INSPECTION_HEADER } from "@tedix/api-contract/schemas/os-workspace-inspections";
 import { OIDC_SESSION_COOKIE } from "@tedix/auth/oidc-cookies";
+import {
+	agentBrowserClaims,
+	matchesAgentBrowserGateway,
+} from "./auth/agent-browser-gateway";
+import {
+	handleAgentBrowserWork,
+	isAgentWorkDocument,
+} from "./auth/agent-browser-work";
 import { handleTediConsole } from "./auth/tedi-console";
 import {
 	decodeUnverifiedJwtClaims,
@@ -1124,6 +1132,14 @@ export async function handleOsRequest(
 	}
 
 	const tenantResolvedAt = performance.now();
+	const agentGateway =
+		tenant.kind === "tenant" && hostOrganizationId && env.MCP_SERVICE
+			? {
+					service: env.MCP_SERVICE,
+					tenantSlug: tenant.slug,
+					organizationId: hostOrganizationId,
+				}
+			: undefined;
 
 	const protectedResource =
 		url.pathname === "/.well-known/oauth-protected-resource";
@@ -1190,14 +1206,30 @@ export async function handleOsRequest(
 			request,
 			env.API_SERVICE,
 			hostTenantId,
-			tenant.kind === "tenant" && hostOrganizationId && env.MCP_SERVICE
-				? {
-						service: env.MCP_SERVICE,
-						tenantSlug: tenant.slug,
-						organizationId: hostOrganizationId,
-					}
-				: undefined,
+			agentGateway,
 		);
+	// Agent access uses a separate gateway path. Never translate the bearer
+	// into a human cookie or let an agent request fall through to a human RPC.
+	const authorization = request.headers.get("Authorization");
+	const agentClaims = authorization ? agentBrowserClaims(authorization) : null;
+	const agentWorkDocument =
+		agentClaims !== null &&
+		agentGateway !== undefined &&
+		matchesAgentBrowserGateway(agentClaims, agentGateway) &&
+		isAgentWorkDocument(url.pathname) &&
+		isDocumentNavigation(request);
+	if (authorization && agentClaims) {
+		const response = await handleAgentBrowserWork(
+			request,
+			url,
+			authorization,
+			agentClaims,
+			agentGateway,
+			agentWorkDocument,
+		);
+		if (!agentWorkDocument || !response.ok)
+			return withSecurityHeaders(response);
+	}
 	// authz: public — the shared WebMCP bridge script. The
 	// zone-level toggle is off, so this Worker serves the @tedix/webmcp-core
 	// bridge itself; the script is static, identical for every caller, and
@@ -1673,13 +1705,13 @@ export async function handleOsRequest(
 
 	const isSandboxProxy =
 		url.pathname === "/sandbox_proxy" || url.pathname === "/sandbox_proxy.html";
-	// A tenant document mounts only after its hostname has a session JWT minted
-	// for that exact Descope tenant. This is a routing hint, not authorization:
-	// apps/api still verifies signature, membership, and host context per call.
+	// A tenant document needs this host's product session or the verified,
+	// Work-only agent path above. The API and gateway authorize each data call.
 	if (
 		tenant.kind === "tenant" &&
 		hostTenantId &&
 		isDocumentNavigation(request) &&
+		!agentWorkDocument &&
 		// This static relay holds no tenant data. Guest apps need it before any
 		// account session; their data calls still require the share capability.
 		!isSandboxProxy &&
@@ -1752,7 +1784,14 @@ export async function handleOsRequest(
 	if (workRedirect && (request.method === "GET" || request.method === "HEAD"))
 		return withSecurityHeaders(Response.redirect(workRedirect, 307));
 
-	const asset = await env.ASSETS.fetch(request);
+	let assetRequest = request;
+	if (agentWorkDocument) {
+		const headers = new Headers(request.headers);
+		headers.delete("Authorization");
+		headers.delete("Cookie");
+		assetRequest = new Request(request, { headers });
+	}
+	const asset = await env.ASSETS.fetch(assetRequest);
 	// authz: public Static install metadata contains no tenant data; ordinary host gates above still apply.
 	if (
 		url.pathname === "/manifest.webmanifest" &&
