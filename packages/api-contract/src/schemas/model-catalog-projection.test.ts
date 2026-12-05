@@ -306,6 +306,7 @@ describe("model-catalog projection — runtime compatibility", () => {
 		const compat = check(model.checks, "runtime_compatibility");
 		expect(compat?.verdict).toBe("allow");
 		expect(compat?.input.expected).toEqual([
+			"aws-bedrock",
 			"azure-openai",
 			"cloudflare",
 			"workers-ai",
@@ -361,6 +362,7 @@ describe("model-catalog projection — no secret can cross the boundary", () => 
 			...TEST_CATALOG.map((entry) => entry.ref),
 			...TEST_CATALOG.map((entry) => entry.provider),
 			...TEST_CATALOG.map((entry) => entry.tier),
+			"aws-bedrock",
 			"trial",
 			"active",
 			"suspended",

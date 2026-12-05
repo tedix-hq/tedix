@@ -55,7 +55,7 @@
 		"@orpc/server": "catalog:",
 		"@tedix/tsconfig": "workspace:*",
 		"cf": "catalog:",
-		"jose": "^6.2.18",
+		"jose": "^6.3.0",
 		"typescript": "catalog:",
 		"vite": "catalog:",
 		"vite-plus": "catalog:",

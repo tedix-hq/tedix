@@ -22,7 +22,7 @@
 		"@tedix/design-tokens": "workspace:*",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/node": "catalog:",
-		"electron": "45.2.0",
+		"electron": "45.6.1",
 		"electron-builder": "26.18.0",
 		"typescript": "catalog:"
 	},

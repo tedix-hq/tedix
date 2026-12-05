@@ -31,7 +31,7 @@
 	"devDependencies": {
 		"@modelcontextprotocol/client": "catalog:",
 		"@modelcontextprotocol/server": "catalog:",
-		"@modelcontextprotocol/server-memory": "2.2.1",
+		"@modelcontextprotocol/server-memory": "2.2.3",
 		"@tedix/tsconfig": "workspace:*",
 		"typescript": "catalog:",
 		"vite": "catalog:",

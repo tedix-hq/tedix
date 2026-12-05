@@ -23,7 +23,7 @@
 		"type-check": "MCP_UI_INSPECTOR_PORT=0 MCP_UI_TYPE_SYNC=1 astro sync && bun run types && tsc --noEmit"
 	},
 	"dependencies": {
-		"@astrojs/cloudflare": "^14.4.9",
+		"@astrojs/cloudflare": "^14.4.10",
 		"@astrojs/react": "^7.1.9",
 		"@fontsource-variable/comfortaa": "^5.3.0",
 		"@fontsource-variable/raleway": "^5.3.0",
@@ -39,16 +39,16 @@
 		"@tedix/auth": "workspace:*",
 		"@tedix/deploy-values": "workspace:*",
 		"@tedix/widget-ui": "workspace:*",
-		"astro": "^7.4.13",
+		"astro": "^7.4.14",
 		"react": "catalog:",
 		"react-dom": "catalog:",
-		"recharts": "^3.11.0",
+		"recharts": "^3.11.3",
 		"zod": "catalog:"
 	},
 	"devDependencies": {
 		"@tailwindcss/vite": "4.3.5",
 		"@tedix/tsconfig": "workspace:*",
-		"@types/react": "^19.3.0",
+		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
 		"cf": "catalog:",
 		"happy-dom": "^21.0.4",

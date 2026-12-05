@@ -24,6 +24,6 @@
 		"typescript": "catalog:",
 		"vite": "catalog:",
 		"vite-plus": "catalog:",
-		"webmcp-types": "0.1.11"
+		"webmcp-types": "0.2.1"
 	}
 }

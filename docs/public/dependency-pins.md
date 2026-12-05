@@ -35,7 +35,15 @@ read those fields for the complete package list and current versions.
 | `wrangler`, `agents`               | exact                                                       | Deploy and runtime behaviour at the edge.                                                                                                                                                                                                                                                    | [cloudflare/workers-sdk](https://github.com/cloudflare/workers-sdk), [cloudflare/agents](https://github.com/cloudflare/agents) |
 | `emdash`, `@emdash-cms/cloudflare` | exact, matching release line                                | Keep each installation's package pair, local patches, and lockfile aligned. Regenerate the embedded snapshot when starter dependencies change.                                                                                                                                               | [emdash-cms/emdash](https://github.com/emdash-cms/emdash)                                                                      |
 
-The current `@earendil-works/pi-ai` release pins its provider clients exactly:
+Keep `agents` at 0.33.0 until the upgrade can migrate already-scheduled facet
+wakes to the upstream job format and preserve the admission check before
+dispatch. AI Chat 0.12.4 requires Agents 0.35.0, so keep
+`@cloudflare/ai-chat` at 0.12.3. Keep `@earendil-works/chord`,
+`@earendil-works/pi-ai`, `@earendil-works/pi-durable`, and
+`@earendil-works/pi-schema` at 1.5.2 to satisfy the pinned Agents release's
+Pi peer ranges.
+
+The pinned `@earendil-works/pi-ai` release pins its provider clients exactly:
 `@anthropic-ai/sdk` 0.129.0, `@google/genai` 2.21.0, `openai` 7.19.0, and
 `@aws-sdk/client-bedrock-runtime` 3.1127.0. Keep those upstream dependencies
 with Pi rather than overriding them across untested provider API changes.
@@ -61,8 +69,8 @@ Review these pins against upstream security releases when upgrading callers.
 
 ## Patches
 
-The root `patchedDependencies` currently names `agents`, EmDash and its
-Cloudflare adapter; `bun.lock` records the same patch paths:
+The root `patchedDependencies` names the following packages.
+`bun.lock` records the same patch paths.
 
 - `patches/emdash@1.7.0.patch` handles the Worker Loader transaction path,
   guarded collection deletion, registry bundle validation and required plugin
@@ -73,6 +81,8 @@ Cloudflare adapter; `bun.lock` records the same patch paths:
 - `patches/agents@0.33.0.patch` routes facet Lifecycle alarms through registered
   parent-owned native jobs, preserves facet class and path identity, and adds
   a policy hook before facet initialization and alarm dispatch.
+- `patches/@modelcontextprotocol/server-memory@2.2.3.patch` records the
+  packaged upstream license as an SPDX expression in the npm manifest.
 
 The shared runtime and Marketing starter use EmDash 1.7.0. The other starters
 pin 1.6.0. Each starter carries its patches under `apps/cms/templates/*/patches/`.

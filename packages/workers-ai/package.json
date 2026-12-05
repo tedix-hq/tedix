@@ -26,8 +26,8 @@
 		"type-check": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@ai-sdk/amazon-bedrock": "5.0.145",
-		"@ai-sdk/anthropic": "4.0.106",
+		"@ai-sdk/amazon-bedrock": "5.0.155",
+		"@ai-sdk/anthropic": "4.0.115",
 		"@tedix/api-contract": "workspace:*"
 	},
 	"devDependencies": {

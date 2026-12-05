@@ -24,12 +24,12 @@
 		"@tedix/deploy-values": "workspace:*",
 		"@tedix/worker-kit": "workspace:*",
 		"drizzle-orm": "catalog:",
-		"postgres": "^4.1.1"
+		"postgres": "^4.2.0"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "catalog:",
 		"@cloudflare/workers-types": "catalog:",
-		"@electric-sql/pglite": "^0.6.0",
+		"@electric-sql/pglite": "^0.6.1",
 		"@tedix/tsconfig": "workspace:*",
 		"cf": "catalog:",
 		"typescript": "catalog:",

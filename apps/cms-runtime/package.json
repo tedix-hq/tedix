@@ -44,7 +44,7 @@
 		"@cloudflare/vitest-plugin": "catalog:",
 		"@tailwindcss/vite": "4.3.5",
 		"@tedix/tsconfig": "workspace:*",
-		"@types/react": "^19.3.0",
+		"@types/react": "^19.3.3",
 		"@types/react-dom": "^19.3.0",
 		"cf": "catalog:",
 		"tailwindcss": "^4.3.5",

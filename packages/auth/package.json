@@ -81,7 +81,7 @@
 		"@tedix/ssrf-guard": "workspace:*",
 		"@tedix/tenant-directory": "workspace:*",
 		"@tedix/worker-kit": "workspace:*",
-		"jose": "^6.2.18",
+		"jose": "^6.3.0",
 		"zod": "catalog:"
 	},
 	"devDependencies": {
