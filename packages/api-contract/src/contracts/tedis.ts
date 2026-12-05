@@ -224,6 +224,7 @@ export const TediSetupSchema = z.object({
 			id: z.string(),
 			kind: z.enum(["tool", "connection", "human", "build"]),
 			state: z.enum(["ready", "missing", "needs_you"]),
+			actionable: z.boolean().optional(),
 			label: z.string(),
 			detail: z.string(),
 			href: z.string().regex(/^\/(?!\/)/),
@@ -336,6 +337,7 @@ export const tedisContract = oc
 						)
 						.optional(),
 					status: TediStatusSchema.or(z.literal("unknown")).optional(),
+					includePrimaryModel: z.boolean().optional(),
 				}).optional(),
 			)
 			.output(

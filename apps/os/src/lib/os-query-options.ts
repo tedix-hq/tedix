@@ -1394,7 +1394,10 @@ export const mcpPaymentsReceiptQueryOptions = (id: string) =>
 export const tediRosterQueryOptions = (
 	limit: number,
 	options: Partial<
-		Pick<ClientInput<typeof osApi.tedis.list>, "offset" | "search" | "status">
+		Pick<
+			ClientInput<typeof osApi.tedis.list>,
+			"offset" | "search" | "status" | "includePrimaryModel"
+		>
 	> = {},
 ) =>
 	osQuery.tedis.list.queryOptions({

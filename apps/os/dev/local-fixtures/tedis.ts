@@ -52,6 +52,7 @@ const tediRow = (
 	externalRef: null,
 	tags: ["local-fixture"],
 	personality,
+	primaryModel: { ref: "azure-openai/gpt-6.1-terra", label: "GPT-6.1 Terra" },
 	avatar: null,
 	timezone: "America/Mexico_City",
 	language: "en",

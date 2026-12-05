@@ -161,11 +161,13 @@ export const customDomainSchema = z.object({
 
 export function ModelSettingsForm({
 	value,
+	currentLabel,
 	models,
 	disabled,
 	onSave,
 }: {
 	value: string;
+	currentLabel?: string;
 	models: Array<{
 		ref: string;
 		label: string;
@@ -180,10 +182,26 @@ export function ModelSettingsForm({
 		value: model.ref,
 		label: `${model.ref === "cloudflare/auto" ? "Auto" : model.label}${!model.selectable ? " — superseded" : model.allowed ? "" : " — unavailable"}`,
 	}));
+	if (value && !options.some((option) => option.value === value)) {
+		options.unshift({
+			ref: value,
+			value,
+			label: currentLabel ?? value,
+			allowed: false,
+			selectable: false,
+		});
+	}
+	const canSave = (ref: string) =>
+		ref !== value &&
+		options.some(
+			(option) => option.value === ref && option.allowed && option.selectable,
+		);
 	const form = useZodForm({
 		schema: modelSettingsSchema,
 		defaultValues: { model: value },
-		onSubmit: ({ value: next }) => onSave(next),
+		onSubmit: ({ value: next }) => {
+			if (canSave(next.model)) onSave(next);
+		},
 	});
 	useEffect(() => form.reset({ model: value }), [form, value]);
 	return (
@@ -205,6 +223,7 @@ export function ModelSettingsForm({
 						field={field}
 						{...meta}
 						disabled={disabled}
+						placeholder="Choose a model"
 						items={options}
 					>
 						{options.map((model) => (
@@ -219,9 +238,13 @@ export function ModelSettingsForm({
 					</FormSelect>
 				)}
 			</FormField>
-			<Button type="submit" disabled={disabled}>
-				Save model
-			</Button>
+			<form.Subscribe selector={(state) => state.values.model}>
+				{(model) => (
+					<Button type="submit" disabled={disabled || !canSave(model)}>
+						Save model
+					</Button>
+				)}
+			</form.Subscribe>
 		</form>
 	);
 }

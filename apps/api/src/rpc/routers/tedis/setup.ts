@@ -66,7 +66,7 @@ export const getSetupProcedure = authedTedisOs.getSetup
 						if (method === "*" && app) {
 							toolIds.push(
 								...tools
-									.filter((tool) => tool.appId === app.id)
+									.filter((tool) => tool.appId === app.id && tool.enabled)
 									.map((tool) => tool.id),
 							);
 							continue;
@@ -168,7 +168,9 @@ export const getSetupProcedure = authedTedisOs.getSetup
 		const providers = new Set<string>();
 		for (const tool of [
 			...tools.filter(
-				(tool) => assigned.has(tool.appId) || requiredIds.has(tool.id),
+				(tool) =>
+					tool.enabled &&
+					(assigned.has(tool.appId) || requiredIds.has(tool.id)),
 			),
 			...connectionSources,
 		]) {

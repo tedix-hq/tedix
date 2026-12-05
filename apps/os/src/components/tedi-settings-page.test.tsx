@@ -249,7 +249,7 @@ describe("Tedi settings forms", () => {
 		expect(onSave).not.toHaveBeenCalled();
 		expect(container.textContent).toContain("Choose an app.");
 	});
-	it("labels the automatic model Auto and submits its unchanged reference", async () => {
+	it("labels the automatic model Auto without pinning an unchanged choice", async () => {
 		const onSave = vi.fn();
 		const container = await renderForm(
 			<ModelSettingsForm
@@ -268,7 +268,19 @@ describe("Tedi settings forms", () => {
 		);
 		expect(inputFor(container, "Primary model").textContent).toBe("Auto");
 		await submit(container);
-		expect(onSave).toHaveBeenCalledWith({ model: "cloudflare/auto" });
+		expect(onSave).not.toHaveBeenCalled();
+	});
+	it("shows the resolved model before the picker catalog arrives", async () => {
+		const container = await renderForm(
+			<ModelSettingsForm
+				value="example/atlas"
+				currentLabel="Atlas"
+				models={[]}
+				disabled={false}
+				onSave={vi.fn()}
+			/>,
+		);
+		expect(inputFor(container, "Primary model").textContent).toBe("Atlas");
 	});
 	it("keeps record content and actions inside their shared settings row", async () => {
 		const container = await renderForm(

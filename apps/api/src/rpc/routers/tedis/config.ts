@@ -25,9 +25,12 @@ import {
 	updateTediHeartbeat,
 } from "@tedix/db/queries/tedis";
 import { ModelGenerationPolicySchema } from "@tedix/api-contract/schemas/model-generation";
-import type { ModelPolicy } from "@tedix/db/schema/control-plane";
 import { resolveWorkspaceFiles } from "@tedix/context-core/tedi-workspace";
-import { chatModelRefFromRuntimeOverrides } from "../../../lib/tedi-model-overrides";
+import {
+	chatModelRefFromRuntimeOverrides,
+	tediPrimaryModel,
+	tediProfileModelPolicy,
+} from "../../../lib/tedi-model-overrides";
 import {
 	AUTHZ,
 	authedTedisOs,
@@ -139,17 +142,10 @@ export const getModelPolicy = authedTedisOs.getModelPolicy
 		const runtimeProfile = tedi.runtimeProfileId
 			? await getRuntimeProfileById(context.db, tedi.runtimeProfileId)
 			: null;
-		const modelPolicy =
-			runtimeProfile &&
-			(runtimeProfile.organizationId === null ||
-				runtimeProfile.organizationId === tedi.organizationId)
-				? (runtimeProfile.config?.modelPolicy as ModelPolicy | undefined)
-				: undefined;
+		const modelPolicy = tediProfileModelPolicy(tedi, runtimeProfile);
 		return {
 			chatModelRef:
-				overrideRef ??
-				policyRefOrNull(modelPolicy?.chatModelRef, catalog.entries) ??
-				defaultRef,
+				tediPrimaryModel(tedi, runtimeProfile, catalog.entries)?.ref ?? null,
 			cronModelRef:
 				overrideRef ??
 				policyRefOrNull(modelPolicy?.cronModelRef, catalog.entries) ??

@@ -318,6 +318,10 @@ export const TediSchema = z
 		externalRef: z.string().nullable(),
 		tags: z.array(z.string()).nullable(),
 		personality: z.string().nullable(),
+		primaryModel: z
+			.object({ ref: z.string(), label: z.string() })
+			.nullable()
+			.optional(),
 		avatar: z.string().nullable(),
 		timezone: z.string().nullable(),
 		language: z.string().nullable(),

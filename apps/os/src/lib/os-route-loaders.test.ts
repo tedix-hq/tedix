@@ -709,7 +709,8 @@ describe("list-route prefetchers", () => {
 
 		expect(
 			queryClient.getQueryData(
-				tediRosterQueryOptions(TEDI_ROSTER_LIMIT).queryKey,
+				tediRosterQueryOptions(TEDI_ROSTER_LIMIT, { includePrimaryModel: true })
+					.queryKey,
 			),
 		).toBeDefined();
 		expect(api.listTediSummaries).not.toHaveBeenCalled();

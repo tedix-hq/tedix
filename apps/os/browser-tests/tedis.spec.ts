@@ -74,6 +74,14 @@ try {
 			"actions fit inside the row",
 		);
 		const toggle = row.getByRole("button", { name: /^Expand / });
+		await toggle.getByText(/^Role: /).waitFor();
+		await toggle
+			.getByText("Primary model: GPT-6.1 Terra", { exact: true })
+			.waitFor();
+		await toggle
+			.getByText(/^What it may do: Publish the weekly revenue summary/)
+			.waitFor();
+		await toggle.getByText(/^Earned-authority stage: Operator/).waitFor();
 		assert.equal(
 			await row.locator(".tedi-row-meta [data-tone]").innerText(),
 			"Active",
@@ -147,6 +155,13 @@ try {
 			});
 		await row.getByText("Open details", { exact: true }).click();
 		await page.getByRole("heading", { name: "Wiring", exact: true }).waitFor();
+		await page.getByText(/^Role: /).waitFor();
+		await page
+			.getByText("Primary model: GPT-6.1 Terra", { exact: true })
+			.waitFor();
+		await page
+			.getByText(/^What it may do: Publish the weekly revenue summary/)
+			.waitFor();
 		const meta = page.locator(".tedi-header-meta");
 		const metaRows = await meta
 			.locator("li")

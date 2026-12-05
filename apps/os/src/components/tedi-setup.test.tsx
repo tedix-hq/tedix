@@ -29,6 +29,7 @@ const setup: TediSetup = {
 			id: "build",
 			kind: "build",
 			state: "missing",
+			actionable: false,
 			label: "Build still owed: sync_stock",
 			detail: "No registered tool",
 			href: "/skills/stock",
@@ -53,16 +54,14 @@ function markup(element: Parameters<typeof renderToStaticMarkup>[0]) {
 describe("Setup", () => {
 	it("renders a bounded summary and exact review destinations", () => {
 		const root = markup(<SetupChecklist setup={setup} />);
-		expect(root.textContent).toContain(
-			"3 requirements to resolve across 3 setup groups",
-		);
-		for (const item of setup.items.filter((x) => x.state !== "ready")) {
+		expect(root.textContent).toContain("2 setup actions to review.");
+		for (const item of setup.items.slice(0, 2)) {
 			expect(root.querySelector(`a[href="${item.href}"]`)).not.toBeNull();
 		}
 		expect(root.textContent).not.toContain("Build still owed:");
 		expect(root.textContent).toContain("execution permission");
 	});
-	it("groups missing builds by skill and preserves the full inventory in diagnostics", async () => {
+	it("keeps maintainer work in diagnostics without counting it as setup", async () => {
 		const builds = Array.from({ length: 18 }, (_, index) => ({
 			...setup.items[2]!,
 			id: `build:planning:tool-${index}`,
@@ -77,11 +76,7 @@ describe("Setup", () => {
 			await act(async () =>
 				root.render(<SetupChecklist setup={{ ...setup, items: builds }} />),
 			);
-			expect(node.textContent).toContain(
-				"18 requirements to resolve across 1 setup group",
-			);
-			expect(node.textContent).toContain("Release planning");
-			expect(node.textContent).toContain("Review skill");
+			expect(node.textContent).toContain("No setup actions to review.");
 			expect(node.textContent).not.toContain("tool-0");
 			const trigger = [...node.querySelectorAll("button")].find((button) =>
 				button.textContent?.includes("diagnostics"),
@@ -111,18 +106,22 @@ describe("Setup", () => {
 			}),
 		);
 		const root = markup(<SetupChecklist setup={{ ...setup, items }} />);
-		expect(root.textContent).toContain(
-			"4 requirements to resolve across 4 setup groups",
-		);
+		expect(root.textContent).toContain("4 setup actions to review.");
 		expect(root.querySelectorAll("a")).toHaveLength(3);
 		expect(root.textContent).toContain("1 more setup group");
 	});
 	it("links the compact chip to Setup and reflects unresolved items", () => {
-		const root = markup(<SetupChip tediId="worker" setup={setup} />);
+		const duplicate = { ...setup.items[0]!, id: "same-destination" };
+		const root = markup(
+			<SetupChip
+				tediId="worker"
+				setup={{ ...setup, items: [...setup.items, duplicate] }}
+			/>,
+		);
 		expect(root.querySelector("a")?.getAttribute("href")).toBe(
 			"/team/worker#setup",
 		);
-		expect(root.textContent).toContain("Setup · 3 to do");
+		expect(root.textContent).toContain("Setup · 2 to do");
 	});
 	it("distinguishes no configured requirements from verified readiness", () => {
 		expect(

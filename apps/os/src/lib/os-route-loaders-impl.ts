@@ -331,6 +331,7 @@ export async function prefetchTeamRoute(
 			queryClient.ensureQueryData(
 				tediRosterQueryOptions(TEDI_ROSTER_LIMIT, {
 					offset: (deps.page - 1) * TEDI_ROSTER_LIMIT,
+					includePrimaryModel: true,
 				}),
 			),
 		);

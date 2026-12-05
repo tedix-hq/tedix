@@ -24,7 +24,6 @@ import { LoadError } from "@/components/kumo/alert";
 import {
 	Page,
 	PageBack,
-	PageDescription,
 	PageHeader,
 	PageHeading,
 	PageMeta,
@@ -40,8 +39,8 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	type TediOperationsDetail,
 	entrustmentSummary,
-	roleHint,
 	TediAvatar,
+	TediIdentitySummary,
 	tediStatusLabel,
 	tediStatusTone,
 } from "@/components/team-page";
@@ -63,18 +62,13 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 // Pure presentational subcomponents (exported for tests)
 // ---------------------------------------------------------------------------
 
-/**
- * Roster identity for the detail header.
- *
- * The operations summary is the source of the role hint and the entrustment
- * count because it already embeds the full delegation profile — the deep
- * per-tedi reads below re-fetch nothing the header needed.
- */
 export function TediDetailHeader({
 	tedi,
 	summary,
+	lookupPermissions,
 }: {
 	tedi: TediType;
+	lookupPermissions?: boolean;
 	summary?: {
 		delegationProfile: TediOperationsDetail["delegationProfile"];
 		pulse: Pick<
@@ -84,8 +78,6 @@ export function TediDetailHeader({
 	};
 }) {
 	useOsFormattingPreferences();
-	const activeRole = summary?.delegationProfile.activeRole ?? null;
-	const hint = roleHint(tedi, activeRole);
 	const entrustments = summary
 		? entrustmentSummary(summary.delegationProfile.entrustments)
 		: null;
@@ -100,9 +92,11 @@ export function TediDetailHeader({
 					<PageTitle className="break-words">
 						{tedi.displayName ?? tedi.name}
 					</PageTitle>
-					<PageDescription className="break-words">
-						{hint ?? tedi.slug}
-					</PageDescription>
+					<TediIdentitySummary
+						tedi={tedi}
+						profile={summary?.delegationProfile}
+						lookupPermissions={lookupPermissions}
+					/>
 					<PageMeta className="tedi-header-meta gap-x-2">
 						<li>
 							<span
@@ -145,9 +139,7 @@ export function TediDetailHeader({
 								<PageMeta className="mt-0 gap-x-3">
 									<li>
 										Authority{" "}
-										<strong>
-											{entrustments ?? "observe-only — no entrustments"}
-										</strong>
+										<strong>{entrustments ?? "No earned permissions"}</strong>
 									</li>
 									{pulse && (
 										<li>
@@ -235,7 +227,13 @@ export function TediDetailPage() {
 				/>
 			)}
 			<div className="grid min-w-0 gap-4">
-				{tedi && <TediDetailHeader tedi={tedi} summary={summary} />}
+				{tedi && (
+					<TediDetailHeader
+						tedi={tedi}
+						summary={summary}
+						lookupPermissions={!summaries.isPending}
+					/>
+				)}
 
 				<KumoTabs
 					aria-label="Tedi detail sections"

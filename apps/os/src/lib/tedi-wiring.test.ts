@@ -62,7 +62,7 @@ describe("renderTediWiring", () => {
 		]);
 		expect(section(w, "tools").lines).toContain("  - Read invoices");
 		expect(section(w, "schedules").lines[1]).toContain("(paused)");
-		expect(section(w, "setup").lines[0]).toMatch(/^Nothing/);
+		expect(section(w, "setup").lines).toEqual(["No setup actions to review."]);
 	});
 
 	it("handles a tedi with no tools, skills, or schedules", () => {

@@ -56,6 +56,7 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 				id: `build:${skill.id}:${id}`,
 				kind: "build",
 				state: "missing",
+				actionable: false,
 				label: `Build still owed: ${id}`,
 				detail: `Required by ${skill.title}; no tool is registered in this organization.`,
 				href: `/skills/${encodeURIComponent(skill.id)}`,
@@ -76,6 +77,7 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 		}
 	}
 	for (const tool of tools) {
+		if (!tool.enabled && !required.has(tool.id)) continue;
 		add({
 			id: `tool:${tool.id}`,
 			kind: "tool",
@@ -83,11 +85,14 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 			label: tool.title,
 			detail: tool.enabled
 				? "Tool is registered and enabled; execution permissions still apply."
-				: "Configured tool is disabled.",
+				: "A skill requires this disabled tool. Review whether to enable it or update the skill.",
 			href: `/apps/${encodeURIComponent(tool.appId)}/tools`,
 		});
 	}
-	for (const tool of [...tools, ...(config.connectionSources ?? [])]) {
+	for (const tool of [
+		...tools.filter((tool) => tool.enabled),
+		...(config.connectionSources ?? []),
+	]) {
 		const auth =
 			isRecord(tool.config) && isRecord(tool.config.auth)
 				? tool.config.auth
@@ -162,6 +167,9 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 				id: `connection:${providerId}:${scope}:${instanceId ?? "default"}:${[...scopes].sort().join(",")}`,
 				kind: "connection",
 				state,
+				actionable:
+					scope !== "tenant" ||
+					!candidates.some((account) => account.state === "unknown"),
 				label: providerId,
 				detail:
 					scope !== "tenant"
@@ -223,6 +231,7 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 			id: "assignments",
 			kind: "human",
 			state: "needs_you",
+			actionable: false,
 			label: "Verify app assignments",
 			detail:
 				"The assignment inventory could not be fully verified; additional requirements may be missing from this checklist.",

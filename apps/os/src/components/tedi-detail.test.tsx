@@ -78,6 +78,7 @@ const tedi = (overrides: Partial<TediType> = {}): TediType =>
 		displayName: "Miles",
 		avatar: null,
 		personality: "Numbers-first revenue analyst",
+		primaryModel: { ref: "example/atlas", label: "Atlas" },
 		status: "active",
 		scope: "org",
 		runtimeStatus: "running",
@@ -89,8 +90,14 @@ const tedi = (overrides: Partial<TediType> = {}): TediType =>
 const summary = () => ({
 	tediId: TEDI_ID,
 	delegationProfile: {
-		activeRole: { roleName: "Revenue analyst", careerStage: "operator" },
-		entrustments: [{ effectiveStatus: "active" as const }],
+		activeRole: { roleName: "Reply drafter", careerStage: "apprentice" },
+		entrustments: [
+			{
+				effectiveStatus: "active" as const,
+				activity: { name: "Draft replies" },
+				level: "recommend" as const,
+			},
+		],
 	},
 	pulse: { decisionsLast24h: 6, factsLearnedLast24h: 3 },
 });
@@ -132,14 +139,21 @@ describe("TediDetailHeader", () => {
 			<TediDetailHeader tedi={tedi()} summary={summary()} />,
 		);
 		expect(html).toContain("Miles");
-		expect(html).toContain("Revenue analyst · operator");
+		expect(html).toContain("Role: Numbers-first revenue analyst");
+		expect(html).toContain("Primary model: Atlas");
+		expect(html).toContain(
+			"What it may do: Draft replies (make recommendations).",
+		);
+		expect(html).toContain(
+			"Earned-authority stage: Apprentice (Reply drafter)",
+		);
 		expect(html).toContain("1 active entrustment");
 		expect(html).toContain("6 decisions");
 	});
 
 	// A title with no entrustment authorizes nothing, and the header must not
 	// leave that blank where a role name would otherwise imply authority.
-	it("says observe-only when nothing is entrusted", () => {
+	it("shows no active earned permissions when nothing is entrusted", () => {
 		const html = renderToStaticMarkup(
 			<TediDetailHeader
 				tedi={tedi()}
@@ -152,7 +166,7 @@ describe("TediDetailHeader", () => {
 				}}
 			/>,
 		);
-		expect(html).toContain("observe-only — no entrustments");
+		expect(html).toContain("No active earned permissions.");
 	});
 
 	it("makes no authority claim when the roster carries no summary", () => {

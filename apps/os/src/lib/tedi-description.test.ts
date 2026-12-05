@@ -3,6 +3,7 @@ import { tediDescription } from "./tedi-description";
 
 describe("tedi roster description", () => {
 	it.each([
+		["# Identity\n- **Role:** CTO\n\nI maintain engineering.", "CTO"],
 		[
 			"# SOUL.md — Helper\n\nYou are Cedar, a support specialist. You handle tickets.",
 			"Support specialist.",

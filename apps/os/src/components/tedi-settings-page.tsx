@@ -111,12 +111,6 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 	const domains = useQuery(tediDomainsQueryOptions(tediId));
 	const assignments = useQuery(tediAppAssignmentsQueryOptions(tediId));
 	const apps = useQuery(appListQueryOptions(100));
-	const runtimeOverrides = tedi.data?.runtimeOverrides as
-		| { agents?: { defaults?: { model?: { primary?: string } } } }
-		| null
-		| undefined;
-	const selectedModel =
-		runtimeOverrides?.agents?.defaults?.model?.primary ?? "";
 
 	const invalidateTedi = () =>
 		Promise.all([
@@ -368,7 +362,8 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 
 			<TediSettingsSection title="Model & runtime">
 				<ModelSettingsForm
-					value={selectedModel}
+					value={tedi.data.primaryModel?.ref ?? ""}
+					currentLabel={tedi.data.primaryModel?.label}
 					models={models.data?.models ?? []}
 					disabled={!canManage || update.isPending}
 					onSave={(value) =>

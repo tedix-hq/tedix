@@ -28,6 +28,11 @@ const runtimeEntitlementsApi = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
+		earnedDelegation: {
+			getProfile: vi
+				.fn()
+				.mockResolvedValue({ activeRole: null, entrustments: [] }),
+		},
 		runtimeEntitlements: runtimeEntitlementsApi,
 		tedis: tedisApi,
 	},
@@ -40,7 +45,6 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 
 import {
 	entrustmentSummary,
-	roleHint,
 	TeamEmpty,
 	TediAvatar,
 	TediDetailLink,
@@ -69,6 +73,7 @@ const baseTedi: TediType = {
 	externalRef: null,
 	tags: ["engineering"],
 	personality: "Pragmatic engineering lead.\nSecond line never shows.",
+	primaryModel: { ref: "example/atlas", label: "Atlas" },
 	avatar: null,
 	timezone: "Europe/Berlin",
 	language: "en",
@@ -91,9 +96,21 @@ const baseDetail: TediOperationsDetail = {
 	delegationProfile: {
 		activeRole: { roleName: "Engineering Lead", careerStage: "operator" },
 		entrustments: [
-			{ effectiveStatus: "active" },
-			{ effectiveStatus: "active" },
-			{ effectiveStatus: "restricted" },
+			{
+				effectiveStatus: "active",
+				activity: { name: "Review changes" },
+				level: "execute_preapproved",
+			},
+			{
+				effectiveStatus: "active",
+				activity: { name: "Read reports" },
+				level: "observe",
+			},
+			{
+				effectiveStatus: "restricted",
+				activity: { name: "Publish releases" },
+				level: "autonomous",
+			},
 		],
 	},
 	objectives: [{ id: "o1", status: "active" }],
@@ -122,25 +139,6 @@ describe("tediStatusTone", () => {
 	it("labels a null status as unknown instead of hiding it", () => {
 		expect(tediStatusLabel("active")).toBe("active");
 		expect(tediStatusLabel(null)).toBe("unknown");
-	});
-});
-
-describe("roleHint", () => {
-	it("prefers the earned-delegation active role", () => {
-		expect(
-			roleHint(baseTedi, { roleName: "Engineering Lead", careerStage: "lead" }),
-		).toBe("Engineering Lead · lead");
-	});
-
-	it("falls back to the first persona line", () => {
-		expect(roleHint(baseTedi, null)).toBe("Pragmatic engineering lead.");
-		expect(roleHint({ personality: null })).toBeNull();
-	});
-
-	it("truncates a long persona line with an ellipsis", () => {
-		const hint = roleHint({ personality: "x".repeat(200) });
-		expect(hint?.endsWith("…")).toBe(true);
-		expect(hint!.length).toBeLessThanOrEqual(81);
 	});
 });
 
@@ -191,7 +189,7 @@ describe("TediRow", () => {
 		expect(html).toContain('aria-expanded="false"');
 	});
 
-	it("marks personal-scope tedis and honors the delegation role hint", () => {
+	it("shows identity, model, and active permissions on a collapsed row", () => {
 		const html = renderToStaticMarkup(
 			<TediRow
 				tedi={{ ...baseTedi, scope: "personal" }}
@@ -199,7 +197,13 @@ describe("TediRow", () => {
 			/>,
 		);
 		expect(html).toContain("Personal");
-		expect(html).toContain("Engineering Lead · operator");
+		expect(html).toContain("Role: Pragmatic engineering lead.");
+		expect(html).toContain("Primary model: Atlas");
+		expect(html).toContain("Review changes (act with prior approval)");
+		expect(html).not.toContain("Publish releases");
+		expect(html).toContain(
+			"Earned-authority stage: Operator (Engineering Lead)",
+		);
 	});
 
 	it("states missing runtime/activity signals instead of hiding them", () => {
@@ -227,7 +231,9 @@ describe("TediRow", () => {
 			/>,
 		);
 		expect(html).toContain('aria-expanded="true"');
-		expect(html).toContain("Engineering Lead · Operator");
+		expect(html).toContain(
+			"Earned-authority stage: Operator (Engineering Lead)",
+		);
 	});
 
 	it("explains summary exclusion when expanded without one", () => {
@@ -293,7 +299,7 @@ describe("TediDetailLink", () => {
 describe("TediDetailPanel", () => {
 	it("renders delegation, workload, and pulse with honest counts", () => {
 		const html = renderToStaticMarkup(<TediDetailPanel detail={baseDetail} />);
-		expect(html).toContain("Engineering Lead · Operator");
+		expect(html).toContain("Earned authority");
 		expect(html).toContain("2 active · 1 restricted entrustments");
 		expect(html).toContain("1 current objective · 4 completed");
 		expect(html).toContain(
@@ -311,8 +317,7 @@ describe("TediDetailPanel", () => {
 				}}
 			/>,
 		);
-		expect(html).toContain("No active role");
-		expect(html).toContain("No entrustments — observe-only");
+		expect(html).toContain("No earned permissions.");
 	});
 
 	it("surfaces the approval-fatigue signal when present", () => {
@@ -519,7 +524,7 @@ describe("TeamPage", () => {
 		await act(async () => next?.click());
 		await flush();
 		expect(tedisApi.list).toHaveBeenCalledWith(
-			{ limit: 50, offset: 50 },
+			{ limit: 50, offset: 50, includePrimaryModel: true },
 			expect.anything(),
 		);
 		expect(container.textContent).toContain("Showing 51–51 of 51 tedis");
@@ -544,7 +549,7 @@ describe("TeamPage", () => {
 		});
 		await flush();
 		expect(tedisApi.list).toHaveBeenCalledWith(
-			{ limit: 50, offset: 0, search: "finance" },
+			{ limit: 50, offset: 0, search: "finance", includePrimaryModel: true },
 			expect.anything(),
 		);
 		expect(container.textContent).toContain("Showing 1–1 of 1 tedis");

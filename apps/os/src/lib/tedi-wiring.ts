@@ -24,6 +24,7 @@ export type TediWiringInput = Pick<
 	| "name"
 	| "displayName"
 	| "personality"
+	| "primaryModel"
 	| "installedSkills"
 	| "installedPlugins"
 	| "toolPolicy"
@@ -77,7 +78,11 @@ export function renderTediWiring(
 		lines: [tedi.personality?.trim() || "No purpose has been written yet."],
 	});
 
-	const { primary, fallbacks } = modelConfig(tedi.runtimeOverrides);
+	const { primary: storedPrimary, fallbacks } = modelConfig(
+		tedi.runtimeOverrides,
+	);
+	const primary =
+		tedi.primaryModel === undefined ? storedPrimary : tedi.primaryModel?.label;
 	sections.push({
 		id: "model",
 		title: "Model and fallback",
@@ -138,7 +143,9 @@ export function renderTediWiring(
 			: ["Nothing is scheduled."],
 	});
 
-	const outstanding = (setup?.items ?? []).filter((i) => i.state !== "ready");
+	const outstanding = (setup?.items ?? []).filter(
+		(i) => i.state !== "ready" && i.actionable !== false,
+	);
 	sections.push({
 		id: "setup",
 		title: "What needs setup",
@@ -149,7 +156,7 @@ export function renderTediWiring(
 						(item) =>
 							`${item.label} (${setupStateLabel(item.state)}): ${item.detail}`,
 					)
-				: ["Nothing. Every declared requirement is ready."],
+				: ["No setup actions to review."],
 	});
 
 	const markdown = [

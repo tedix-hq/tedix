@@ -1,4 +1,9 @@
 import { listTediRoster } from "@tedix/db/queries/tedis";
+import type { Tedi } from "@tedix/db/schema/tedis";
+import type { DbClient } from "@tedix/db/client";
+import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
+import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
+import { tediPrimaryModel } from "../../../lib/tedi-model-overrides";
 import {
 	AUTHZ,
 	authedTedisOs,
@@ -14,6 +19,29 @@ import {
 // CRUD procedures
 // =============================================================================
 
+async function readPrimaryModels(db: DbClient, tedis: Tedi[]) {
+	const profileIds = new Set(
+		tedis.flatMap((tedi) =>
+			tedi.runtimeProfileId ? [tedi.runtimeProfileId] : [],
+		),
+	);
+	const [catalog, profiles] = await Promise.all([
+		getModelCatalogConfig(db),
+		Promise.all(
+			[...profileIds].map(
+				async (id) => [id, await getRuntimeProfileById(db, id)] as const,
+			),
+		).then((rows) => new Map(rows)),
+	]);
+	return tedis.map((tedi) => {
+		const profile = tedi.runtimeProfileId
+			? profiles.get(tedi.runtimeProfileId)
+			: null;
+		const model = tediPrimaryModel(tedi, profile ?? null, catalog.entries);
+		return model ? { ref: model.ref, label: model.label } : null;
+	});
+}
+
 export const listTedis = authedTedisOs.list
 	.use(AUTHZ.tedisAppsRead)
 	.handler(async ({ input, context }) => {
@@ -24,6 +52,7 @@ export const listTedis = authedTedisOs.list
 			includeRetired = false,
 			search,
 			status,
+			includePrimaryModel = false,
 		} = input || {};
 
 		// Disjoint by design: the default view is the org's operating workers, and
@@ -42,7 +71,18 @@ export const listTedis = authedTedisOs.list
 		// Use D1-cached status columns (written by heartbeat cron) instead of
 		// probing each tedi's live runtime — avoids N sequential HTTP calls that
 		// timeout when containers are sleeping. Live probing is done in getTedi.
-		const enriched = paged.map((t) => toTediDto(t, { env: context.env }));
+		const primaryModels =
+			includePrimaryModel && paged.length > 0
+				? await readPrimaryModels(context.db, paged)
+				: undefined;
+		const enriched = paged.map((t, index) =>
+			toTediDto(t, {
+				env: context.env,
+				overrides: primaryModels
+					? { primaryModel: primaryModels[index] }
+					: undefined,
+			}),
+		);
 
 		return {
 			data: enriched,
@@ -60,10 +100,14 @@ export const getTedi = authedTedisOs.get
 	.handler(async ({ input, context }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
 
-		const liveRuntime = await fetchLiveTediRuntime(tedi, context.env);
+		const [liveRuntime, [primaryModel]] = await Promise.all([
+			fetchLiveTediRuntime(tedi, context.env),
+			readPrimaryModels(context.db, [tedi]),
+		]);
 
 		return toTediDto(tedi, {
 			env: context.env,
+			overrides: { primaryModel },
 			liveRuntime: liveRuntime
 				? {
 						runtimeStatus: liveRuntime.normalizedRuntimeStatus,

@@ -35,6 +35,14 @@ describe("tedi setup derivation", () => {
 			[],
 		);
 	});
+	it("ignores disabled app inventory and its credentials unless a skill names the tool", () => {
+		expect(
+			deriveTediSetup({
+				...config(),
+				tools: [{ ...tool, enabled: false }],
+			}).items,
+		).toEqual([]);
+	});
 	it("only marks the exact account and required scopes ready", () => {
 		const base = {
 			...config(),
@@ -130,9 +138,11 @@ describe("tedi setup derivation", () => {
 			expect.objectContaining({
 				kind: "build",
 				state: "missing",
+				actionable: false,
 				label: "Build still owed: unbuilt",
 			}),
 		);
+		expect(r.items.some((item) => item.kind === "connection")).toBe(false);
 		expect(r.items).toContainEqual(
 			expect.objectContaining({
 				kind: "tool",

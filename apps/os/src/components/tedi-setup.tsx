@@ -23,6 +23,10 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { ConnectionCapabilities } from "@/components/connection-capabilities";
 import { tediSetupQueryOptions } from "@/lib/os-query-options";
 
+function needsSetupAction(item: TediSetup["items"][number]) {
+	return item.state !== "ready" && item.actionable !== false;
+}
+
 export function SetupChip({
 	tediId,
 	setup,
@@ -32,7 +36,9 @@ export function SetupChip({
 	setup?: TediSetup;
 	failed?: boolean;
 }) {
-	const outstanding = setup?.items.filter((i) => i.state !== "ready").length;
+	const outstanding = new Set(
+		setup?.items.filter(needsSetupAction).map((item) => item.href),
+	).size;
 	const label = failed
 		? "unavailable"
 		: !setup
@@ -41,7 +47,7 @@ export function SetupChip({
 				? "not needed"
 				: outstanding
 					? `${outstanding} to do`
-					: "ready";
+					: "no action needed";
 	return (
 		<Button
 			size="sm"
@@ -185,8 +191,8 @@ function SetupGroups({ groups }: { groups: TediSetup["items"][] }) {
 }
 
 export function SetupChecklist({ setup }: { setup: TediSetup }) {
-	const outstanding = setup.items.filter((item) => item.state !== "ready");
-	const ready = setup.items.filter((item) => item.state === "ready");
+	const outstanding = setup.items.filter(needsSetupAction);
+	const diagnostics = setup.items.filter((item) => !needsSetupAction(item));
 	// Keep exact destinations (including credential scope and instance) separate.
 	const byDestination = new Map<string, TediSetup["items"]>();
 	for (const item of outstanding) {
@@ -202,10 +208,8 @@ export function SetupChecklist({ setup }: { setup: TediSetup }) {
 			) : outstanding.length > 0 ? (
 				<>
 					<Text>
-						{outstanding.length}{" "}
-						{outstanding.length === 1 ? "requirement" : "requirements"} to
-						resolve across {groups.length} setup{" "}
-						{groups.length === 1 ? "group" : "groups"}.
+						{groups.length} setup {groups.length === 1 ? "action" : "actions"}{" "}
+						to review.
 					</Text>
 					<SetupGroups groups={groups.slice(0, 3)} />
 					{groups.length > 3 && (
@@ -221,16 +225,15 @@ export function SetupChecklist({ setup }: { setup: TediSetup }) {
 					)}
 				</>
 			) : (
-				<Text>All declared setup requirements are ready.</Text>
+				<Text>No setup actions to review.</Text>
 			)}
-			{ready.length > 0 && (
+			{diagnostics.length > 0 && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
-						{ready.length} ready{" "}
-						{ready.length === 1 ? "requirement" : "requirements"}
+						View setup diagnostics
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>
-						<SetupItems items={ready} />
+						<SetupItems items={diagnostics} />
 					</CollapsibleDefaultContent>
 				</Collapsible>
 			)}

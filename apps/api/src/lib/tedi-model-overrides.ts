@@ -16,6 +16,7 @@ import {
 } from "@tedix/api-contract/schemas/automation-events";
 import {
 	type ModelCatalogEntry,
+	PLATFORM_DEFAULT_MODEL_REF,
 	findCatalogEntry,
 	parseModelRef,
 } from "@tedix/api-contract/schemas/model-catalog";
@@ -23,6 +24,36 @@ import type { DbClient } from "@tedix/db/client";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
 import type { ModelPolicy } from "@tedix/db/schema/control-plane";
 import type { Tedi } from "@tedix/db/schema/tedis";
+import type { RuntimeProfile } from "@tedix/db/schema/control-plane";
+
+export function tediProfileModelPolicy(
+	tedi: Pick<Tedi, "organizationId">,
+	profile: RuntimeProfile | null,
+) {
+	return profile &&
+		(profile.organizationId === null ||
+			profile.organizationId === tedi.organizationId)
+		? (profile.config?.modelPolicy as ModelPolicy | undefined)
+		: undefined;
+}
+
+/** The published model selected by the runtime's primary chat policy. */
+export function tediPrimaryModel(
+	tedi: Pick<Tedi, "organizationId" | "runtimeOverrides">,
+	profile: RuntimeProfile | null,
+	catalog: readonly ModelCatalogEntry[],
+): ModelCatalogEntry | undefined {
+	const override = chatModelRefFromRuntimeOverrides(
+		tedi.runtimeOverrides,
+		catalog,
+	);
+	const inherited = tediProfileModelPolicy(tedi, profile)?.chatModelRef;
+	return (
+		(override ? findCatalogEntry(override, catalog) : undefined) ??
+		(inherited ? findCatalogEntry(inherited, catalog) : undefined) ??
+		findCatalogEntry(PLATFORM_DEFAULT_MODEL_REF, catalog)
+	);
+}
 
 /**
  * Extract + normalize the per-tedi chat model override from
@@ -81,12 +112,7 @@ export async function tediChatTurnModel(
 	const profile = tedi.runtimeProfileId
 		? await getRuntimeProfileById(db, tedi.runtimeProfileId)
 		: null;
-	const policy =
-		profile &&
-		(profile.organizationId === null ||
-			profile.organizationId === tedi.organizationId)
-			? (profile.config?.modelPolicy as ModelPolicy | undefined)
-			: undefined;
+	const policy = tediProfileModelPolicy(tedi, profile);
 	const modelRef =
 		chatModelRefFromRuntimeOverrides(tedi.runtimeOverrides, catalog.entries) ??
 		(typeof policy?.chatModelRef === "string" && policy.chatModelRef

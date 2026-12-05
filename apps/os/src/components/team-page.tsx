@@ -10,6 +10,7 @@ import {
 	UsersThree,
 } from "@phosphor-icons/react";
 import type { TediOperationsSummary } from "@tedix/api-contract/contracts/tedis";
+import type { DelegationProfile } from "@tedix/api-contract/contracts/earned-delegation";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { useQuery } from "@tanstack/react-query";
 import { getOsSurface } from "@/lib/os-navigation";
@@ -71,6 +72,7 @@ import {
 import { TEAM_TABS, type TeamTab } from "@/lib/team-tabs";
 import {
 	TEDI_ROSTER_LIMIT,
+	earnedDelegationProfileQueryOptions,
 	runtimeEntitlementsQueryOptions,
 	tediOperationsSummariesQueryOptions,
 	tediRosterQueryOptions,
@@ -101,21 +103,6 @@ export function tediStatusTone(status: TediType["status"]): ChipTone {
 /** The contract allows a null status; label it honestly instead of hiding it. */
 export function tediStatusLabel(status: TediType["status"]): string {
 	return status ?? "unknown";
-}
-
-/**
- * One-line role hint for the roster row: the earned-delegation active role
- * wins (roleName · careerStage); otherwise a clean sentence from the persona.
- * Titles never imply authority — this is presentation only.
- */
-export function roleHint(
-	tedi: { personality: string | null },
-	activeRole?: { roleName: string; careerStage: string } | null,
-): string | null {
-	if (activeRole) {
-		return `${activeRole.roleName} · ${humanize(activeRole.careerStage)}`;
-	}
-	return tediDescription(tedi.personality);
 }
 
 type TediRosterStatusFilter =
@@ -156,11 +143,16 @@ export function entrustmentSummary(
  * Structural subset of `TediOperationsSummary` the detail panel reads — the
  * full contract row assigns to it, and tests can build small fixtures.
  */
+type TediPermissions = {
+	activeRole: { roleName: string; careerStage: string } | null;
+	entrustments: readonly (Pick<
+		DelegationProfile["entrustments"][number],
+		"effectiveStatus" | "level"
+	> & { activity: { name: string } })[];
+};
+
 export interface TediOperationsDetail {
-	delegationProfile: {
-		activeRole: { roleName: string; careerStage: string } | null;
-		entrustments: readonly { effectiveStatus: EntrustmentEffectiveStatus }[];
-	};
+	delegationProfile: TediPermissions;
 	objectives: readonly { id: string; status: string }[];
 	completedObjectives: number;
 	muscleCount: number;
@@ -173,6 +165,94 @@ export interface TediOperationsDetail {
 		type: string;
 		evidence: readonly string[];
 	} | null;
+}
+
+const PERMISSION_LABELS: Record<
+	TediPermissions["entrustments"][number]["level"],
+	string
+> = {
+	observe: "observe only",
+	recommend: "make recommendations",
+	execute_preapproved: "act with prior approval",
+	execute_reviewed: "act with review",
+	autonomous: "act independently",
+	delegate: "may delegate",
+};
+
+export function TediIdentitySummary({
+	tedi,
+	profile,
+	lookupPermissions = false,
+}: {
+	tedi: TediType;
+	profile?: TediPermissions;
+	lookupPermissions?: boolean;
+}) {
+	return (
+		<span className="grid min-w-0 gap-1">
+			<Text as="span" role="label" tone="secondary" className="break-words">
+				Role:{" "}
+				{tediDescription(tedi.personality) ?? (tedi.displayName || tedi.name)}
+			</Text>
+			<Text as="span" role="label" tone="secondary" className="break-words">
+				Primary model:{" "}
+				{tedi.primaryModel?.label ??
+					(tedi.primaryModel === null ? "Runtime default" : "Unavailable")}
+			</Text>
+			{!profile && lookupPermissions ? (
+				<TediPermissionsLookup tediId={tedi.id} />
+			) : (
+				<TediPermissionSummary profile={profile} />
+			)}
+		</span>
+	);
+}
+
+function TediPermissionsLookup({ tediId }: { tediId: string }) {
+	const query = useQuery(earnedDelegationProfileQueryOptions(tediId));
+	return (
+		<TediPermissionSummary profile={query.data} pending={query.isPending} />
+	);
+}
+
+function TediPermissionSummary({
+	profile,
+	pending,
+}: {
+	profile?: TediPermissions;
+	pending?: boolean;
+}) {
+	const grants = [
+		...new Set(
+			profile?.entrustments
+				.filter((grant) => grant.effectiveStatus === "active")
+				.map(
+					(grant) =>
+						`${grant.activity.name} (${PERMISSION_LABELS[grant.level]})`,
+				),
+		),
+	];
+	const track = profile?.activeRole;
+	return (
+		<>
+			<Text as="span" role="label" tone="secondary" className="break-words">
+				What it may do:{" "}
+				{grants.length > 0
+					? `${grants.slice(0, 3).join("; ")}${grants.length > 3 ? `; ${grants.length - 3} more in Authority` : ""}.`
+					: profile
+						? "No active earned permissions."
+						: pending
+							? "Checking…"
+							: "Earned permissions unavailable."}
+			</Text>
+			{track && (
+				<Text as="span" role="label" tone="secondary" className="break-words">
+					Earned-authority stage: {sentenceCase(track.careerStage)} (
+					{track.roleName})
+				</Text>
+			)}
+		</>
+	);
 }
 
 // ---------------------------------------------------------------------------
@@ -197,7 +277,6 @@ export function TediAvatar({
 
 export function TediDetailPanel({ detail }: { detail: TediOperationsDetail }) {
 	useOsFormattingPreferences();
-	const activeRole = detail.delegationProfile.activeRole;
 	const entrustments = entrustmentSummary(
 		detail.delegationProfile.entrustments,
 	);
@@ -206,16 +285,10 @@ export function TediDetailPanel({ detail }: { detail: TediOperationsDetail }) {
 		<Surface className="grid gap-3 px-4 py-3 sm:ml-12">
 			<div className="grid gap-1">
 				<Text as="span" tone="secondary" role="caption" weight="semibold">
-					Delegation
-				</Text>
-				<Text as="span" role="label" className="text-kumo-default">
-					{activeRole
-						? `${activeRole.roleName} · ${sentenceCase(activeRole.careerStage)}`
-						: "No active role"}
+					Earned authority
 				</Text>
 				<Text as="span" role="label" tone="secondary">
-					{entrustments ??
-						"No entrustments — observe-only; titles never imply authority."}
+					{entrustments ?? "No earned permissions."}
 				</Text>
 			</div>
 
@@ -333,6 +406,7 @@ export function TediRow({
 	onToggle,
 	LinkComponent,
 	setupChip,
+	lookupPermissions,
 }: {
 	tedi: TediType;
 	summary?: TediOperationsDetail;
@@ -342,9 +416,9 @@ export function TediRow({
 	onToggle?: () => void;
 	LinkComponent?: ComponentType<TediDetailLinkProps>;
 	setupChip?: ReactNode;
+	lookupPermissions?: boolean;
 }) {
 	useOsFormattingPreferences();
-	const hint = roleHint(tedi, summary?.delegationProfile.activeRole);
 	const seenAt = tedi.lastActivityAt ?? tedi.lastSeenAt;
 	const runtime =
 		tedi.runtimeStatus && tedi.runtimeStatus !== "unknown"
@@ -374,14 +448,11 @@ export function TediRow({
 								{tedi.displayName ?? tedi.name}
 							</Text>
 						</span>
-						<Text
-							as="span"
-							role="label"
-							tone="secondary"
-							className="break-words"
-						>
-							{hint ?? tedi.slug}
-						</Text>
+						<TediIdentitySummary
+							tedi={tedi}
+							profile={summary?.delegationProfile}
+							lookupPermissions={lookupPermissions}
+						/>
 						<Text
 							as="span"
 							role="label"
@@ -544,6 +615,7 @@ function TediRosterPanel({
 	const tedis = useQuery(
 		tediRosterQueryOptions(TEDI_ROSTER_LIMIT, {
 			offset: (page - 1) * TEDI_ROSTER_LIMIT,
+			includePrimaryModel: true,
 			...(debouncedSearch ? { search: debouncedSearch } : {}),
 			...(status !== "all" ? { status } : {}),
 		}),
@@ -663,6 +735,11 @@ function TediRosterPanel({
 									tedi={tedi}
 									setupChip={<TediSetupChip tediId={tedi.id} />}
 									summary={summariesByTediId[tedi.id]}
+									lookupPermissions={
+										!summaries.isPending ||
+										summaryIds.length === 0 ||
+										!summaryIds.includes(tedi.id)
+									}
 									summaryPending={summaryIds.length > 0 && summaries.isPending}
 									summaryFailed={summaries.isError}
 									expanded={expandedId === tedi.id}
