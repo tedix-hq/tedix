@@ -180,6 +180,7 @@ function DecisionDeckContent({
 		filtersActive,
 		progress,
 		counting,
+		countPartial,
 		selected,
 		focusedFactoryCard,
 		cardSettingsOpen,
@@ -432,6 +433,7 @@ function DecisionDeckContent({
 						(selected || (!decisions.failed && !learningQuery.isError)))) && (
 					<DeckProgress
 						counting={counting}
+						partial={countPartial}
 						total={progress.total}
 						completed={progress.completed}
 						position={Math.min(

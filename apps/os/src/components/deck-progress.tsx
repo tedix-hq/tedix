@@ -18,6 +18,7 @@ export function DeckProgress({
 	leading,
 	paging,
 	counting = false,
+	partial = false,
 }: {
 	total: number;
 	completed: number;
@@ -28,12 +29,14 @@ export function DeckProgress({
 	leading?: ReactNode;
 	/** Some sources are still loading, so the total is not known yet. */
 	counting?: boolean;
+	/** Slower sources are still loading, so the total may grow. */
+	partial?: boolean;
 	/** Previous and Next controls on either side of the position. */
 	paging?: { label: string; previous: ReactNode; next: ReactNode };
 }) {
 	const label = counting
 		? "Counting cards…"
-		: `${position} of ${total}${filtered ? " · filtered" : ""}`;
+		: `${position} of ${total}${partial ? "+" : ""}${filtered ? " · filtered" : ""}`;
 	const [announcement, setAnnouncement] = useState("");
 	useEffect(() => {
 		// Search updates the display immediately, but speaks only after typing pauses.
@@ -50,7 +53,7 @@ export function DeckProgress({
 			600,
 		);
 		return () => clearTimeout(timer);
-	}, [label, completed, total, saving, filtered, counting]);
+	}, [label, completed, total, saving, filtered, counting, partial]);
 	return (
 		<div className="fd-card-progress grid gap-1" data-deck-progress>
 			<div className="fd-deck-meta flex min-w-0 items-center justify-between gap-2">

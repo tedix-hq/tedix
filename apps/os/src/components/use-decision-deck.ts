@@ -275,10 +275,14 @@ export function useDecisionDeck(
 		matchesFilters,
 		filtersActive ? filtered.length : remaining,
 	);
-	// Until every source has answered, a count would climb (1 of 1, then 1 of
-	// 99…), so the counter says it is still counting instead.
+	// Until the inbox and approvals have answered, a count would climb (1 of 1,
+	// then 1 of 99…), so the counter says it is still counting instead. Factory
+	// card sheets load slowly (outputs, then every sheet), so they do not hold
+	// the counter back: it shows "+" until they arrive.
 	const counting =
-		mode === "decide" && (decisions.pending || learningQuery.isPending);
+		mode === "decide" && (decisions.queuePending || learningQuery.isPending);
+	const countPartial =
+		mode === "decide" && !counting && decisions.factoryPending;
 	const selected = waitingMode
 		? undefined
 		: mode === "decide" && focusCard
@@ -698,6 +702,7 @@ export function useDecisionDeck(
 		filtersActive,
 		progress,
 		counting,
+		countPartial,
 		selected,
 		focusedFactoryCard,
 		cardSettingsOpen,
