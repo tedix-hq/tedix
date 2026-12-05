@@ -1417,14 +1417,12 @@ describe("WorkspaceDO", () => {
 				(await ws.outputQuery(workspaceScope, { op: "get", outputId }))
 					?.currentRevisionId,
 			).toBe(saved?.currentRevisionId);
-			await ws.scriptModel(workspaceScope, [{ text: "Thanks" }]);
 			const accepted = await ws.decideApproval(workspaceScope, {
 				approvalId: stagedEvent.approvalId,
 				decision: "approve",
 				by: "u1",
 			});
-			expect(accepted.applied).toBe(true);
-			await ws.awaitTurn(workspaceScope, accepted.turnId!, 20000);
+			expect(accepted).toEqual({ applied: true });
 			expect(
 				(
 					await ws.readEvents(workspaceScope, {
@@ -2288,6 +2286,19 @@ describe("WorkspaceDO", () => {
 		).filter((event) => event.type === "approval.requested");
 		expect(cards).toHaveLength(3);
 		for (const [index, card] of cards.entries()) {
+			await ws.scriptModel(own, [
+				{
+					waitForApprovalId: card.approvalId,
+					reply: "After approval I'll check that the files can be reopened.",
+				},
+			]);
+			const waiting = await ws.sendTurn(own, {
+				conversationId: started.conversationId,
+				actorId: "u1",
+				actorKind: "user",
+				text: "After this approval, check that the files can be reopened.",
+			});
+			await ws.awaitTurn(own, waiting.turnId, 20_000);
 			// Simulate the model repeating every create, including files still
 			// waiting and files already approved. Changed content must not replace them.
 			const repeated = files.map((file) =>
@@ -2305,7 +2316,19 @@ describe("WorkspaceDO", () => {
 				by: "u1",
 			});
 			expect(decided.applied).toBe(true);
+			expect(decided.turnId).toBeTruthy();
 			await ws.awaitTurn(own, decided.turnId!, 20_000);
+			expect(
+				await ws.decideApproval(own, {
+					approvalId: card.approvalId,
+					decision: "approve",
+					by: "u1",
+				}),
+			).toMatchObject({
+				applied: true,
+				alreadyDecided: true,
+				turnId: decided.turnId,
+			});
 			expect(await ws.outputQuery(own, { op: "list" })).toHaveLength(index + 1);
 			expect(
 				(await ws.listConversations(own)).find(
@@ -2455,12 +2478,12 @@ describe("WorkspaceDO", () => {
 					requests.every((event) => event.staged?.kind === "file_action"),
 				).toBe(true);
 				expect(await state()).toEqual(original);
-				await ws.scriptModel(own, [{ text: "Applied." }]);
-				await ws.decideApprovals(own, {
+				const results = await ws.decideApprovals(own, {
 					approvalIds,
 					decision: "approve",
 					by: "u1",
 				});
+				expect(results).toEqual(approvalIds.map(() => ({ applied: true })));
 			}
 			expect(await state()).toEqual(applied);
 			expect(
@@ -2607,14 +2630,31 @@ describe("WorkspaceDO", () => {
 		expect(await current()).toBe("rev-doc");
 
 		// Accepting applies both edits as one revision on the pinned base.
-		await ws.scriptModel(scope, [{ text: "Thanks" }]);
 		const accepted = await ws.decideApproval(scope, {
 			approvalId: approval.approvalId,
 			decision: "approve",
 			by: "u1",
 		});
-		expect(accepted.applied).toBe(true);
-		await ws.awaitTurn(scope, accepted.turnId!, 20000);
+		expect(accepted).toEqual({ applied: true });
+		const afterReview = await ws.readEvents(scope, {
+			conversationId: started.conversationId,
+			after: later.at(-1)!.seq,
+		});
+		expect(afterReview).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					type: "approval.decided",
+					decision: "approve",
+				}),
+				expect.objectContaining({
+					type: "approval.executed",
+					status: "applied",
+				}),
+			]),
+		);
+		expect(afterReview.some((event) => event.type === "turn.started")).toBe(
+			false,
+		);
 		const saved = await current();
 		expect(saved).not.toBe("rev-doc");
 		await ws.scriptModel(scope, [
@@ -4380,13 +4420,12 @@ describe("WorkspaceDO", () => {
 			},
 		});
 		// Rejecting the item rejects the comment with it, flagged.
-		await ws.scriptModel(scope, [{ text: "Dropped." }]);
 		const rejected = await ws.decideApproval(scope, {
 			approvalId: create.approvalId,
 			decision: "deny",
 			by: "u1",
 		});
-		await ws.awaitTurn(scope, rejected.turnId!, 20_000);
+		expect(rejected).toEqual({ applied: false });
 		expect(
 			(await ws.readEvents(scope, { conversationId, after: 0 })).find(
 				(event) =>
@@ -4419,14 +4458,12 @@ describe("WorkspaceDO", () => {
 		);
 		expect(staged).toHaveLength(2);
 		// Accept all: the item first, then the comment lands on the filed item.
-		await ws.scriptModel(scope, [{ text: "Filed." }]);
 		const decided = await ws.decideApprovals(scope, {
 			approvalIds: staged,
 			decision: "approve",
 			by: "u1",
 		});
-		expect(decided.map((result) => result.applied)).toEqual([true, true]);
-		await ws.awaitTurn(scope, decided[0]!.turnId!, 20_000);
+		expect(decided).toEqual([{ applied: true }, { applied: true }]);
 		const rows = (await filed()).results as Array<Record<string, unknown>>;
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({
@@ -5810,13 +5847,12 @@ describe("WorkspaceDO", () => {
 		if (requested?.type !== "approval.requested")
 			throw new Error("The edit was not staged");
 		expect(requested.staged?.kind).toBe("output");
-		await ws.scriptModel(own, [{ text: "Saved." }]);
 		const accepted = await ws.decideApproval(own, {
 			approvalId: requested.approvalId,
 			decision: "approve",
 			by: "u1",
 		});
-		await ws.awaitTurn(own, accepted.turnId!, 20_000);
+		expect(accepted).toEqual({ applied: true });
 		expect(
 			(
 				await ws.readEvents(own, { conversationId: started.conversationId })

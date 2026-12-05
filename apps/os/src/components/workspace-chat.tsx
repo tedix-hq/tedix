@@ -88,7 +88,10 @@ import {
 	PopoverTrigger,
 } from "@/components/kumo/popover";
 import { ChatCard } from "@/components/workspace-chat-card";
-import { StagedChangesCard } from "@/components/workspace-chat-staged-changes";
+import {
+	StagedChangesCard,
+	stagedStatus,
+} from "@/components/workspace-chat-staged-changes";
 import {
 	Select,
 	SelectContent,
@@ -1702,6 +1705,17 @@ function TurnView({
 	const [approvingAll, setApprovingAll] = useState<readonly string[]>([]);
 	// Staged changes are decided on the conversation's review card.
 	const held = turn.approvals.filter((approval) => !approval.staged);
+	const staged = turn.approvals.filter((approval) => approval.staged);
+	const reviewResult =
+		settled &&
+		staged.some(
+			(approval) => approval.execution || approval.decision === "deny",
+		)
+			? staged.map((approval) => ({
+					id: approval.approvalId,
+					text: `${stagedStatus(approval).label}: ${approval.title}`,
+				}))
+			: null;
 	const own =
 		turn.authorKind === "person" &&
 		(turn.authorId === "" || turn.authorId === viewerId);
@@ -1841,7 +1855,23 @@ function TurnView({
 						onApproveAll(approvalIds);
 					}}
 				/>
-				{turn.reply ? (
+				{reviewResult ? (
+					<div className="workspace-chat-prose">
+						{reviewResult.map(({ id, text }) => (
+							<p key={id}>{text}</p>
+						))}
+						{turn.reply ? (
+							<Collapsible>
+								<CollapsibleDefaultTrigger>
+									Reply before review
+								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent>
+									<ChatMarkdown content={turn.reply} />
+								</CollapsibleDefaultContent>
+							</Collapsible>
+						) : null}
+					</div>
+				) : turn.reply ? (
 					<div
 						className="workspace-chat-prose"
 						data-streaming={!turn.replyDone}
@@ -1983,7 +2013,10 @@ function TurnView({
 					<Working label="Working" since={startedAt} />
 				) : (
 					<ReplyActions
-						text={turn.reply && turn.replyDone ? turn.reply : null}
+						text={
+							reviewResult?.map(({ text }) => text).join("\n") ??
+							(turn.reply && turn.replyDone ? turn.reply : null)
+						}
 						startedAt={startedAt}
 						details={turnDetails(turn, modelLabel)}
 						onRetry={stopped ? null : sendAgain}

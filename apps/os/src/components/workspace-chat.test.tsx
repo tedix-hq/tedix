@@ -2015,6 +2015,79 @@ describe("WorkspaceChat", () => {
 		).toBe(false);
 	});
 
+	it("updates a staged reply only when the change is applied", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const original = "Checked the draft; it’s ready for you to accept.";
+		const proposal = heldChange({ outputId: "opaque-document-id" }).find(
+			(event) => event.type === "approval.requested",
+		)!;
+		act(() =>
+			fake.feed([
+				started,
+				{
+					...proposal,
+					title: "Edit document “Drill plan”",
+					reason: "staged_for_review",
+					staged: { kind: "output", expiresAt: at },
+				},
+				{
+					type: "assistant.done",
+					seq: 5,
+					at,
+					conversationId: "c1",
+					turnId: "t1",
+					messageId: "t1",
+					text: original,
+				},
+				{
+					type: "turn.finished",
+					seq: 6,
+					at,
+					conversationId: "c1",
+					turnId: "t1",
+					status: "done",
+					durationMs: 1,
+				},
+				{
+					type: "approval.decided",
+					seq: 7,
+					at,
+					conversationId: "c1",
+					approvalId: "approval",
+					decision: "approve",
+					by: "p",
+				},
+			]),
+		);
+		const reply = () => host.querySelector(".workspace-chat-prose");
+		expect(reply()?.textContent).toContain(original);
+		act(() =>
+			fake.feed([
+				{
+					type: "approval.executed",
+					seq: 8,
+					at,
+					conversationId: "c1",
+					approvalId: "approval",
+					status: "applied",
+				},
+			]),
+		);
+		expect(reply()?.textContent).toContain(
+			"Applied: Edit document “Drill plan”",
+		);
+		expect(reply()?.textContent).not.toContain(original);
+		expect(
+			host.querySelectorAll('[data-testid="workspace-chat-turn"]'),
+		).toHaveLength(1);
+		const historical = [...(reply()?.querySelectorAll("button") ?? [])].find(
+			(button) => button.textContent === "Reply before review",
+		);
+		act(() => historical?.click());
+		expect(reply()?.textContent).toContain(original);
+	});
+
 	it("posts a denial without presenting the held action as applied", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

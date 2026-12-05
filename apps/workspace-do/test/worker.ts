@@ -30,7 +30,7 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
 import type { ModelPort } from "../src/model";
-import { RUN_CODE_TOOL } from "../src/prompt";
+import { CONTINUE_AFTER_REVIEW_TOOL, RUN_CODE_TOOL } from "../src/prompt";
 import type { AccountService } from "../src/accounts";
 import type { MachineService } from "../src/machine";
 import type { PersonService } from "../src/person";
@@ -55,6 +55,7 @@ export { OrganizationInteractionStore } from "../src/organization-interaction-st
 
 export type ScriptStep =
 	| { code: string; tokensPerSecond?: number }
+	| { waitForApprovalId: string; reply: string; tokensPerSecond?: number }
 	| { text: string; tokensPerSecond?: number; expectedImage?: string };
 
 export function workSubscriptionKey(
@@ -526,7 +527,15 @@ function scriptedModel(script: ScriptStep[], modelId?: string): ModelPort {
 								stopReason: "toolUse",
 							},
 						)
-					: fauxAssistantMessage(fauxText(step.text)),
+					: "waitForApprovalId" in step
+						? fauxAssistantMessage(
+								fauxToolCall(CONTINUE_AFTER_REVIEW_TOOL, {
+									approvalId: step.waitForApprovalId,
+									reply: step.reply,
+								}),
+								{ stopReason: "toolUse" },
+							)
+						: fauxAssistantMessage(fauxText(step.text)),
 			),
 		);
 		const model = core.getModel();

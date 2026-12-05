@@ -85,7 +85,11 @@ export function StagedChangesCard({
 					{open.length ? `${open.length} waiting` : "All decided"}
 				</Badge>
 			}
-			meta="Nothing here is applied until you accept it. Only this chat sees staged changes; they expire after 24 hours."
+			meta={
+				open.length
+					? "Nothing here is applied until you accept it. Only this chat sees staged changes; they expire after 24 hours."
+					: undefined
+			}
 			actions={
 				open.length ? (
 					<>

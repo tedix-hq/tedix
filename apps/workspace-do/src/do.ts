@@ -588,6 +588,7 @@ interface ApprovalRow {
 	tedi_id: string | null;
 	/** `expired`: a staged change nobody decided in time. */
 	status: "pending" | "approved" | "denied" | "applied" | "failed" | "expired";
+	decided_by: string | null;
 	/** Set when the gate held it; see `approval-modes.ts`. */
 	action_class: ActionClass | null;
 }
@@ -890,6 +891,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	/** The default tedi's profile, fetched before its turn started. */
 	readonly #guestProfiles = new Map<string, GuestProfile>();
 	readonly #running = new Map<string, AbortController>();
+	/** Applies during a model turn can satisfy a wait it has yet to declare. */
+	readonly #stagedReceipts = new Map<string, Map<string, string>>();
 	readonly #connectionInventories = new Map<
 		string,
 		Promise<AvailableWorkspaceConnection[]>
@@ -3555,9 +3558,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 * they may come from different conversations. The run stops at the first
 	 * change that fails to apply, or at a request someone decided the other
 	 * way, and leaves the rest waiting: a later change may build on the one
-	 * that did not land. Each conversation then continues with one turn that
-	 * carries every result, so approving three proposals starts one answer,
-	 * not three that run side by side.
+	 * that did not land. Held calls and staged changes that unblock the
+	 * agent's plan can continue in one turn per conversation.
 	 */
 	async decideApprovals(
 		scope: WorkspaceScope,
@@ -3593,6 +3595,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					settled: Array<{
 						index: number;
 						approvalId: string;
+						originTurnIds: string[];
 						applied: boolean;
 					}>;
 					summaries: string[];
@@ -3640,18 +3643,29 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					});
 					continue;
 				}
-				const conversation = decided.get(approval.conversation_id) ?? {
-					first: approval,
-					settled: [],
-					summaries: [],
-				};
-				decided.set(approval.conversation_id, conversation);
-				conversation.settled.push({
-					index,
-					approvalId,
-					applied: outcome.applied,
-				});
-				conversation.summaries.push(outcome.summary);
+				const staged = this.#staged.get(approvalId);
+				const waitKey = `approval-wait:${approvalId}`;
+				const waitingTurnId = staged
+					? this.#store.get<string>(waitKey)
+					: undefined;
+				if (waitingTurnId) this.#store.delete(waitKey);
+				if (!staged || (waitingTurnId && outcome.applied)) {
+					const conversation = decided.get(approval.conversation_id) ?? {
+						first: approval,
+						settled: [],
+						summaries: [],
+					};
+					decided.set(approval.conversation_id, conversation);
+					conversation.settled.push({
+						index,
+						approvalId,
+						applied: outcome.applied,
+						originTurnIds: waitingTurnId
+							? [approval.turn_id, waitingTurnId]
+							: [approval.turn_id],
+					});
+					conversation.summaries.push(outcome.summary);
+				}
 				const failed = approve && !outcome.applied;
 				stopped = failed;
 				results.push({
@@ -3674,12 +3688,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					tediId: first.tedi_id,
 					originTurnIds: [
 						...new Set(
-							settled.flatMap((item) => {
-								const approval = rows.find(
-									(row) => row.approval_id === item.approvalId,
-								)!;
-								return this.#createOrigins(approval.turn_id);
-							}),
+							settled.flatMap(({ originTurnIds }) =>
+								originTurnIds.flatMap((id) => this.#createOrigins(id)),
+							),
 						),
 					],
 					text: summaries.join("\n"),
@@ -3720,6 +3731,35 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			"SELECT * FROM turns WHERE conversation_id = ? AND status = 'running' LIMIT 1",
 			conversationId,
 		)[0];
+	}
+
+	/** A finished reply opted in to resuming after a specific staged change. */
+	#waitForStagedApproval(turn: TurnRow, approvalId: string) {
+		const [approval] = this.#store.exec<ApprovalRow>(
+			"SELECT * FROM approvals WHERE approval_id = ? AND conversation_id = ?",
+			approvalId,
+			turn.conversation_id,
+		);
+		if (!approval || !this.#staged.get(approvalId)) return;
+		const origin = this.#turn(approval.turn_id);
+		if (origin?.actor_id !== turn.actor_id || origin.tedi_id !== turn.tedi_id)
+			return;
+		if (approval.status === "pending" || approval.status === "approved") {
+			this.#store.put(`approval-wait:${approvalId}`, turn.turn_id);
+		} else if (approval.status === "applied" && approval.decided_by) {
+			// The person accepted while the model was still writing its reply.
+			const summary = this.#stagedReceipts.get(turn.turn_id)?.get(approvalId);
+			if (!summary) return;
+			this.#queueDecisionNote(turn.conversation_id, {
+				by: approval.decided_by,
+				tediId: turn.tedi_id,
+				originTurnIds: [approval.turn_id, turn.turn_id].flatMap((id) =>
+					this.#createOrigins(id),
+				),
+				text: summary,
+				displayText: "Approved the requested action.",
+			});
+		}
 	}
 
 	/** A message held for a working turn; not one that became a turn itself. */
@@ -4340,8 +4380,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			for (const approval of this.#store.exec<{ approval_id: string }>(
 				"SELECT approval_id FROM approvals WHERE conversation_id = ?",
 				conversationId,
-			))
+			)) {
 				this.#store.delete(`approval-result:${approval.approval_id}`);
+				this.#store.delete(`approval-wait:${approval.approval_id}`);
+			}
 			for (const table of [
 				"approvals",
 				"queued_messages",
@@ -4649,6 +4691,18 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			summary = `Denied by ${input.by}${input.note ? `: ${input.note}` : ""}. Do not retry this action.`;
 		}
 		this.#store.put(`approval-result:${approvalId}`, { applied });
+		if (staged) {
+			if (!applied) this.#store.delete(`approval-wait:${approvalId}`);
+			else if (!this.#store.get<string>(`approval-wait:${approvalId}`)) {
+				const running = this.#runningTurnIn(approval.conversation_id);
+				if (running) {
+					const receipts =
+						this.#stagedReceipts.get(running.turn_id) ?? new Map();
+					receipts.set(approvalId, summary);
+					this.#stagedReceipts.set(running.turn_id, receipts);
+				}
+			}
+		}
 		return { applied, summary, ...(result ? { outcome: result } : {}) };
 	}
 
@@ -4730,8 +4784,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				call.args[0],
 			);
 			const argsHash = await hashArguments(call.args);
-			const repeated = this.#store.exec<{ state: string }>(
-				"SELECT s.state AS state FROM staged_changes s JOIN approvals a ON a.approval_id = s.approval_id WHERE s.conversation_id = ? AND a.status = 'pending' AND a.binding = ? AND a.method = ? AND a.args_hash = ? LIMIT 1",
+			const repeated = this.#store.exec<{ state: string; approval_id: string }>(
+				"SELECT s.state AS state, s.approval_id AS approval_id FROM staged_changes s JOIN approvals a ON a.approval_id = s.approval_id WHERE s.conversation_id = ? AND a.status = 'pending' AND a.binding = ? AND a.method = ? AND a.args_hash = ? LIMIT 1",
 				turn.conversationId,
 				call.binding,
 				call.method,
@@ -4740,7 +4794,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			if (repeated)
 				return {
 					ok: true,
-					value: { item: JSON.parse(repeated.state), staged: STAGED_NOTE },
+					value: {
+						item: JSON.parse(repeated.state),
+						staged: STAGED_NOTE,
+						approvalId: repeated.approval_id,
+					},
 				};
 			const { item } = await this.workspaceFileAction({
 				...scope,
@@ -4791,7 +4849,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				target: { id: item.id, title: item.name },
 				staged: { kind: "file_action", expiresAt },
 			});
-			return { ok: true, value: { item, staged: STAGED_NOTE } };
+			return { ok: true, value: { item, staged: STAGED_NOTE, approvalId } };
 		}
 
 		const capture: StagedCapture = { writes: [] };
@@ -4831,6 +4889,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						value: {
 							...(JSON.parse(prior.state) as StagedOutputState).output,
 							staged: STAGED_NOTE,
+							approvalId: prior.approval_id,
 						},
 					};
 				if (prior.status === "applied" && prior.result_id)
@@ -4931,7 +4990,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				staged: card,
 			});
 		}
-		return { ok: true, value };
+		return {
+			ok: true,
+			value: {
+				...(value as StagedOutputState["output"]),
+				approvalId: existing?.approval_id ?? approvalId,
+			},
+		};
 	}
 
 	async #stageWork(
@@ -5028,8 +5093,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			ok: true,
 			value:
 				method === "create"
-					? { ...stagedWorkSummary(row), staged: STAGED_NOTE }
-					: { workItemId: targetId, change: title, staged: STAGED_NOTE },
+					? { ...stagedWorkSummary(row), staged: STAGED_NOTE, approvalId }
+					: {
+							workItemId: targetId,
+							change: title,
+							staged: STAGED_NOTE,
+							approvalId,
+						},
 		};
 	}
 
@@ -5122,6 +5192,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const now = new Date().toISOString();
 		const expire = (row: StagedRow) => {
 			if (this.#staged.get(row.approval_id)?.status !== "pending") return;
+			this.#store.delete(`approval-wait:${row.approval_id}`);
 			this.#store.run(
 				"UPDATE approvals SET status = 'expired', decided_by = 'expired', decided_at = ? WHERE approval_id = ? AND status = 'pending'",
 				now,
@@ -8696,6 +8767,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						});
 					}
 					this.#persist(conversationId, turnId, result);
+					if (
+						!report &&
+						result.stopReason === "answered" &&
+						result.waitForApprovalId
+					)
+						this.#waitForStagedApproval(
+							this.#turn(turnId)!,
+							result.waitForApprovalId,
+						);
 					this.#events.append(conversationId, {
 						type: "assistant.done",
 						turnId,
@@ -8768,6 +8848,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						});
 				} finally {
 					this.#running.delete(turnId);
+					this.#stagedReceipts.delete(turnId);
 					this.#codeRuns.delete(turnId);
 					this.#forgetTurnConnections(turnId);
 					this.#viewsShown.delete(turnId);

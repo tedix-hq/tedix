@@ -37,6 +37,7 @@ interface WorkspaceFileActionResult {
   item: { id: string; workspaceId: string; name: string; status: "active" | "archived" | "removed"; revisionId?: string | null };
   /** Present while the action is waiting on this chat's review card. */
   staged?: string;
+  approvalId?: string;
 }
 /** Body shapes follow the workspace output content schema. */
 type DocumentBlock = { type: "heading"; level: 1 | 2 | 3 | 4; text: string }

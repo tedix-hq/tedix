@@ -22,6 +22,7 @@ import type {
 } from "./attachments";
 import type { TurnUsage } from "./wire";
 import {
+	CONTINUE_AFTER_REVIEW_TOOL,
 	DESCRIBE_BINDING_TOOL,
 	priorConversation,
 	RUN_CODE_TOOL,
@@ -102,6 +103,8 @@ export interface TurnResult {
 	approvalsRequested: number;
 	/** Messages sent while the turn worked that the model read. */
 	addedMessages: number;
+	/** A staged write that must apply before the requested work can continue. */
+	waitForApprovalId?: string;
 	/** New compaction summary when the loop compacted before answering. */
 	compaction?: { summary: string; droppedMessages: number };
 }
@@ -122,6 +125,19 @@ export const TURN_TOOLS: Tool[] = [
 			name: str({
 				description:
 					"outputs | documents | sheets | presentations | apps | resources | accounts | work | views | web | machine | memory",
+			}),
+		}),
+	},
+	{
+		name: CONTINUE_AFTER_REVIEW_TOOL,
+		description:
+			"End the turn and resume after this staged change applies. Use only when a remaining step the person requested depends on the saved result.",
+		parameters: obj({
+			approvalId: str({
+				description: "The approvalId returned by the staged write.",
+			}),
+			reply: str({
+				description: "The visible reply, including what still needs to happen.",
 			}),
 		}),
 	},
@@ -336,6 +352,7 @@ export async function runTurn(
 	let stopReason: TurnResult["stopReason"] = "answered";
 	let approvalsRequested = 0;
 	let addedMessages = 0;
+	let waitForApprovalId: string | undefined;
 	let recovering = false;
 
 	while (steps < MAX_STEPS) {
@@ -438,6 +455,30 @@ export async function runTurn(
 				await keep(result);
 				continue;
 			}
+			if (call.name === CONTINUE_AFTER_REVIEW_TOOL) {
+				const { approvalId, reply } = call.arguments ?? {};
+				if (
+					calls.length !== 1 ||
+					typeof approvalId !== "string" ||
+					!approvalId.trim() ||
+					typeof reply !== "string" ||
+					!reply.trim()
+				) {
+					await keep(
+						toolResult(
+							call,
+							"Call this tool alone with an approvalId and a reply.",
+							true,
+							now(),
+						),
+					);
+					continue;
+				}
+				waitForApprovalId = approvalId;
+				finalText = reply;
+				await keep(toolResult(call, "End this turn here.", false, now()));
+				break;
+			}
 			if (call.name !== RUN_CODE_TOOL) {
 				const result = toolResult(
 					call,
@@ -498,6 +539,7 @@ export async function runTurn(
 			});
 			await keep(toolResult(call, rendered, !run.ok, now()));
 		}
+		if (waitForApprovalId) break;
 		// What the person sent meanwhile joins this turn before the next model
 		// call. Past the step ceiling nothing would read it, so it stays queued.
 		if (ports.takeAdded && !ports.signal?.aborted && steps < MAX_STEPS) {
@@ -528,6 +570,7 @@ export async function runTurn(
 		stopReason,
 		approvalsRequested,
 		addedMessages,
+		waitForApprovalId,
 		compaction,
 	};
 }
