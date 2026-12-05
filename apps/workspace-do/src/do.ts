@@ -752,6 +752,8 @@ export interface GuestProfile {
 	addenda: string;
 }
 
+class GuestProfileError extends Error {}
+
 /** The one line a reply shows when the workspace agent stands in. */
 function unavailableDefaultNote(name: string): string {
 	return `Answered by the workspace agent: ${name} is not available.`;
@@ -8037,13 +8039,20 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				edges: permissions.edges,
 				links: permissions.links,
 			});
-		const profile = await this.#tediService(tedi.isolateAgentId).guestProfile({
-			tediId,
-			organizationId: scope.organizationId,
-			sessionKey: `workspace:${scope.workspaceId}`,
-			userText,
-			trust: actorKind === "user" && withMemory ? "trusted" : "untrusted",
-		});
+		const profile = await this.#tediService(tedi.isolateAgentId)
+			.guestProfile({
+				tediId,
+				organizationId: scope.organizationId,
+				sessionKey: `workspace:${scope.workspaceId}`,
+				userText,
+				trust: actorKind === "user" && withMemory ? "trusted" : "untrusted",
+			})
+			.catch((error: unknown) => {
+				throw new GuestProfileError(
+					error instanceof Error ? error.message : String(error),
+					{ cause: error },
+				);
+			});
 		// Without memory the tedi answers with its persona alone: its per-turn
 		// addenda carry memory recall, so they are left out too.
 		return withMemory ? profile : { ...profile, addenda: "" };
@@ -8866,11 +8875,22 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						: error instanceof Error
 							? error.message
 							: String(error);
+					const guestProfileFailed = error instanceof GuestProfileError;
+					const failure = guestProfileFailed
+						? {
+								error:
+									"Chat couldn’t load this tedi’s profile. Wait a moment and try again.",
+								errorKind: "service" as const,
+							}
+						: turnFailure(message);
 					// The message stays on the turn; a model error can quote the chat.
 					workspaceLog.warn(`Workspace turn did not finish (${turnId})`, {
 						event: "workspace.turn_failed",
 						traceId: turnId,
-						reason: cancelled ? "cancelled" : turnFailure(message).errorKind,
+						reason: cancelled ? "cancelled" : failure.errorKind,
+						...(guestProfileFailed && !cancelled
+							? { stage: "guest_profile" }
+							: {}),
 						durationMs: Date.now() - startedAt,
 						...this.#diagnostics(),
 					});
@@ -8892,7 +8912,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							type: "turn.finished",
 							turnId,
 							status: cancelled ? "cancelled" : "error",
-							...(cancelled ? { error: message } : turnFailure(message)),
+							...(cancelled ? { error: message } : failure),
 							durationMs: Date.now() - startedAt,
 						});
 				} finally {

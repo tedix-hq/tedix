@@ -6026,6 +6026,32 @@ describe("WorkspaceDO", () => {
 		);
 	});
 
+	test("a guest profile failure explains why the reply did not start", async () => {
+		await seedCore();
+		const ws = workspace();
+		const { turnId, conversationId } = await ws.sendTurn(scope, {
+			actorId: "u1",
+			actorKind: "user",
+			text: "Simulate a tedi profile failure",
+			tediId: "tedi1",
+		});
+		expect(await ws.awaitTurn(scope, turnId, 20_000)).toMatchObject({
+			status: "failed",
+			error: "Durable Object was reset.",
+		});
+		const events = await ws.readEvents(scope, { conversationId });
+		expect(
+			events.find((event) => event.type === "turn.finished"),
+		).toMatchObject({
+			turnId,
+			status: "error",
+			errorKind: "service",
+			error:
+				"Chat couldn’t load this tedi’s profile. Wait a moment and try again.",
+		});
+		expect(events.some((event) => event.type === "turn.model")).toBe(false);
+	});
+
 	test("a message with no pick goes to the default tedi only when the sender may pick it", async () => {
 		const now = "2026-11-20T10:00:00.000Z";
 		const organizationId = "org_default_tedi";
