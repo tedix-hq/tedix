@@ -4,10 +4,9 @@ import { createServer } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
 
 // Journey: someone starts a new chat and opens an existing Home thread; the
-// starters fit on one line at desktop and phone width, the settings gear names
+// welcome and starters fit at desktop and phone width, the agent picker names
 // the replying agent, the options menu works from the keyboard, and the skill
-// picker stays inside a desktop window and a short phone viewport while the
-// composer keeps focus.
+// picker stays in view while the composer keeps focus.
 const probe = createServer();
 await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
 const address = probe.address();
@@ -141,8 +140,47 @@ try {
 		});
 		await fresh.waitFor();
 
+		const welcome = page.locator(".workspace-chat-empty");
+		await welcome
+			.getByRole("heading", {
+				name: "Ask a question, or ask for a doc, sheet or deck.",
+			})
+			.waitFor();
+		const layout = await welcome.evaluate((element) => {
+			const { borderStyle } = getComputedStyle(element);
+			const transcript = element.parentElement!;
+			const thread = transcript.getBoundingClientRect();
+			const { paddingTop, paddingBottom } = getComputedStyle(transcript);
+			const threadCenter =
+				(thread.top +
+					parseFloat(paddingTop) +
+					thread.bottom -
+					parseFloat(paddingBottom)) /
+				2;
+			const heading = element.querySelector("h2")!.getBoundingClientRect();
+			const buttons = Array.from(element.querySelectorAll("button"));
+			const contentBottom = Math.max(
+				...buttons.map((button) => button.getBoundingClientRect().bottom),
+			);
+			return {
+				borderStyle,
+				height: element.getBoundingClientRect().height,
+				threadHeight: thread.height,
+				contentCenterOffset: (heading.top + contentBottom) / 2 - threadCenter,
+			};
+		});
+		assert.equal(
+			layout.borderStyle,
+			"none",
+			`${width}px: ${JSON.stringify(layout)}`,
+		);
+		assert(
+			Math.abs(layout.contentCenterOffset) <= 1,
+			`${width}px: ${JSON.stringify(layout)}`,
+		);
+
 		// Starters: one line each and inside the page at both widths.
-		const starters = page.locator(".workspace-chat-empty button");
+		const starters = welcome.getByRole("button");
 		assert.equal(await starters.count(), 3);
 		for (const starter of await starters.all()) {
 			assert(
@@ -156,9 +194,22 @@ try {
 		}
 		if (shots)
 			await page.screenshot({ path: `${shots}/new-chat-${width}.png` });
+		for (const [label, text] of [
+			["Plan my week", "Plan my week: "],
+			["Draft an email…", "Draft an email to "],
+			["Make a sheet to track…", "Make a sheet to track "],
+		]) {
+			const starter = welcome.getByRole("button", { name: label, exact: true });
+			if (phone) await starter.tap();
+			else await starter.press("Enter");
+			assert.equal(await fresh.inputValue(), text);
+			assert(
+				await fresh.evaluate((element) => element === document.activeElement),
+			);
+		}
 		if (phone) {
 			await page.close();
-			console.log(`PASS chat composer starters ${width}px`);
+			console.log(`PASS new chat welcome and starters ${width}px`);
 			continue;
 		}
 
@@ -180,9 +231,6 @@ try {
 			.waitFor();
 		await page.keyboard.press("Escape");
 		await agents.waitFor({ state: "hidden" });
-		// A starter pick fills the box.
-		await starters.nth(0).click();
-		assert.equal(await fresh.inputValue(), "Plan my week: ");
 
 		// An open Home thread: the options menu opens from the keyboard and
 		// Escape hands focus back without touching the draft. Its command list

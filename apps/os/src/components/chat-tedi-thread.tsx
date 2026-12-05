@@ -80,7 +80,11 @@ export function ChatTediThread({
 	// name is still being read.
 	const name = useTediName(tediId) ?? (tediId ? "Tedi" : undefined);
 	return (
-		<div className="chat-tedi-thread" data-testid="chat-tedi-thread">
+		<div
+			className="chat-tedi-thread"
+			data-new-chat={conversationId === null ? "" : undefined}
+			data-testid="chat-tedi-thread"
+		>
 			<WorkspaceChat
 				workspaceId={workspaceId}
 				conversationId={conversationId}

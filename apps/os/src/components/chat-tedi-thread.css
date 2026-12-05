@@ -22,3 +22,7 @@
 .chat-tedi-thread .workspace-chat-thread > * {
 	max-width: calc(48rem - 32px);
 }
+
+.chat-tedi-thread[data-new-chat] .workspace-chat-empty {
+	border: 0;
+}
