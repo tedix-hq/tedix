@@ -19,13 +19,8 @@ writeFileSync(
 	callerWorker,
 	`export default {
 	async fetch(request, env) {
-		const pathname = new URL(request.url).pathname;
-		if (pathname === "/health") return new Response("ok");
-		if (pathname === "/public") {
-			// Use the public entrypoint with the HTTPS URL required by session verification.
-			return env.MCP_PUBLIC.fetch(new Request("https://pilot.mcp.tedix.dev/mcp", request));
-		}
-		const response = await env.MCP_SERVICE.fetch("https://pilot.mcp.tedix.dev/mcp", {
+		if (new URL(request.url).pathname === "/health") return new Response("ok");
+		const response = await env.MCP_SERVICE.fetch("https://pilot.localhost/mcp", {
 			method: "POST",
 			headers: {
 				"X-Service-Binding": "true",
@@ -53,10 +48,6 @@ writeFileSync(
 		main: callerWorker,
 		compatibility_date: "2026-08-06",
 		services: [
-			{
-				binding: "MCP_PUBLIC",
-				service: "public-installation-mcp",
-			},
 			{
 				binding: "MCP_SERVICE",
 				service: "public-installation-mcp",
@@ -249,9 +240,11 @@ try {
 		"app:00000000-0000-4000-8000-000000000002",
 	);
 	assert.match(api.output(), /\/rpc\/apps\/getBySlugWithTools/);
-	const list = await fetch(`http://127.0.0.1:${callerPort}/public`, {
+	const list = await fetch(`http://127.0.0.1:${mcpPort}/mcp`, {
 		method: "POST",
 		headers: {
+			// Vite translates the public scheme from the loopback reverse proxy.
+			"X-Forwarded-Proto": "https",
 			"X-Tedix-Host": "pilot.localhost",
 			"Content-Type": "application/json",
 			Accept: "application/json, text/event-stream",
@@ -286,12 +279,21 @@ try {
 	const tool = result?.result?.tools?.find(
 		(entry) => entry.name === "get_fixture_status",
 	);
-	assert.deepEqual(tool?.inputSchema, {
-		type: "object",
-		properties: { fixtureId: { type: "string" } },
-		required: ["fixtureId"],
-		additionalProperties: false,
-	});
+	assert.ok(tool?.inputSchema);
+	const { _fields, ...properties } = tool.inputSchema.properties;
+	assert.deepEqual(
+		{ type: _fields?.type, items: _fields?.items },
+		{ type: "array", items: { type: "string", minLength: 1 } },
+	);
+	assert.deepEqual(
+		{ ...tool.inputSchema, properties },
+		{
+			type: "object",
+			properties: { fixtureId: { type: "string" } },
+			required: ["fixtureId"],
+			additionalProperties: false,
+		},
+	);
 	const callRequestBody = JSON.stringify({
 		jsonrpc: "2.0",
 		id: 2,
@@ -305,9 +307,10 @@ try {
 			},
 		},
 	});
-	const anonymousCall = await fetch(`http://127.0.0.1:${callerPort}/public`, {
+	const anonymousCall = await fetch(`http://127.0.0.1:${mcpPort}/mcp`, {
 		method: "POST",
 		headers: {
+			"X-Forwarded-Proto": "https",
 			"X-Tedix-Host": "pilot.localhost",
 			"Content-Type": "application/json",
 			Accept: "application/json, text/event-stream",
