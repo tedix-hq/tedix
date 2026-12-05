@@ -15,9 +15,9 @@ import {
 	Plugs,
 	Pulse,
 } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -80,11 +80,11 @@ import {
 	useDisconnectConnection,
 } from "@/lib/connections-actions";
 import {
-	appListQueryOptions,
 	appGatewayMembershipsQueryOptions,
 	connectionProvidersQueryOptions,
-	connectionsOverviewQueryOptions,
+	installedAppConnectionsQueryOptions,
 	installedAppEligibilityQueryOptions,
+	installedAppsQueryOptions,
 	userConnectionsQueryOptions,
 } from "@/lib/os-query-options";
 import {
@@ -223,7 +223,7 @@ export type AppStatus = { label: string; tone: ChipTone };
 
 function needsAccountSetup(row: ConnectionInventoryRow): boolean {
 	return (
-		["missing", "expired", "restricted"].includes(row.accountState) ||
+		["missing", "expired"].includes(row.accountState) ||
 		row.connection?.status === "expired" ||
 		row.connection?.status === "reconnect_needed" ||
 		row.connection?.status === "revoked"
@@ -232,9 +232,9 @@ function needsAccountSetup(row: ConnectionInventoryRow): boolean {
 
 export function appConnectionStatus(
 	rows: readonly ConnectionInventoryRow[],
-	loaded: boolean,
+	complete: boolean,
+	loading = false,
 ): AppStatus {
-	if (!loaded) return { label: "Status unavailable", tone: "neutral" };
 	if (rows.some(needsAccountSetup))
 		return { label: "Needs setup", tone: "warn" };
 	if (
@@ -246,7 +246,13 @@ export function appConnectionStatus(
 	)
 		return { label: "Connected", tone: "done" };
 	return {
-		label: rows.length > 0 ? "Account not confirmed" : "No account linked",
+		label: rows.length
+			? "Account not confirmed"
+			: complete
+				? "No account linked"
+				: loading
+					? "Checking accounts…"
+					: "Status unavailable",
 		tone: "neutral",
 	};
 }
@@ -552,7 +558,6 @@ export function ConnectionsEmpty() {
 // Page
 // ---------------------------------------------------------------------------
 
-const APPS_LIMIT = 50;
 const APPS_VISIBLE_PAGE_SIZE = 15;
 const CONNECTIONS_LIMIT = 20;
 
@@ -764,6 +769,23 @@ export function ConnectionsPanel({
 	);
 }
 
+function useLoadRemainingPages({
+	hasNextPage,
+	isFetching,
+	isFetchNextPageError,
+	fetchNextPage,
+}: {
+	hasNextPage: boolean;
+	isFetching: boolean;
+	isFetchNextPageError: boolean;
+	fetchNextPage: () => Promise<unknown>;
+}) {
+	useEffect(() => {
+		if (hasNextPage && !isFetching && !isFetchNextPageError)
+			void fetchNextPage();
+	}, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+}
+
 export function AppsPage({
 	search,
 	onSearchChange,
@@ -774,7 +796,8 @@ export function AppsPage({
 	useOsFormattingPreferences();
 	const [visibleLimit, setVisibleLimit] = useState(APPS_VISIBLE_PAGE_SIZE);
 
-	const apps = useQuery(appListQueryOptions(APPS_LIMIT));
+	const apps = useInfiniteQuery(installedAppsQueryOptions());
+	useLoadRemainingPages(apps);
 
 	// One batch read ties every installed app to its required grants
 	// (connectors/scopes/plan/entitlements) and per-tool availability.
@@ -789,29 +812,29 @@ export function AppsPage({
 	});
 	const installedApps = useMemo(
 		() =>
-			(apps.data?.data ?? []).filter(
+			(apps.data?.pages.flatMap((page) => page.data) ?? []).filter(
 				(app) => app.id !== gatewayMemberships.data?.gateway?.id,
 			),
 		[apps.data, gatewayMemberships.data?.gateway?.id],
 	);
-	const organizationConnections = useQuery(
-		connectionsOverviewQueryOptions({
-			scope: "organization",
-			q: "",
-			status: "all",
-			limit: 100,
-			offset: 0,
-		}),
+	const organizationConnections = useInfiniteQuery(
+		installedAppConnectionsQueryOptions("organization"),
 	);
-	const personalConnections = useQuery(
-		connectionsOverviewQueryOptions({
-			scope: "personal",
-			q: "",
-			status: "all",
-			limit: 100,
-			offset: 0,
-		}),
+	const personalConnections = useInfiniteQuery(
+		installedAppConnectionsQueryOptions("personal"),
 	);
+	useLoadRemainingPages(organizationConnections);
+	useLoadRemainingPages(personalConnections);
+	const connectionsComplete = [
+		organizationConnections,
+		personalConnections,
+	].every(
+		(query) =>
+			!query.hasNextPage &&
+			query.data?.pages.every((page) => page.referencesComplete),
+	);
+	const connectionsLoading =
+		organizationConnections.isFetching || personalConnections.isFetching;
 	const [serviceChecks, setServiceChecks] = useState<
 		Record<string, AppServiceCheck>
 	>({});
@@ -875,8 +898,9 @@ export function AppsPage({
 	const connectionRowsByApp = useMemo(() => {
 		const map = new Map<string, ConnectionInventoryRow[]>();
 		for (const row of [
-			...(organizationConnections.data?.rows ?? []),
-			...(personalConnections.data?.rows ?? []),
+			...(organizationConnections.data?.pages.flatMap((page) => page.rows) ??
+				[]),
+			...(personalConnections.data?.pages.flatMap((page) => page.rows) ?? []),
 		]) {
 			for (const reference of row.references) {
 				for (const key of [reference.appId, reference.appSlug]) {
@@ -911,7 +935,8 @@ export function AppsPage({
 			app,
 			connection: appConnectionStatus(
 				connectionRows,
-				Boolean(organizationConnections.data && personalConnections.data),
+				connectionsComplete,
+				connectionsLoading,
 			),
 			gateway: appGatewayStatus(gatewayState),
 			connectQuery:
@@ -956,27 +981,44 @@ export function AppsPage({
 								value={search.q}
 								onChange={(event) => changeSearch(event.target.value)}
 								trailing={
-									<span
-										aria-label={`${filteredApps.length} results`}
-										className="whitespace-nowrap tabular-nums text-kumo-subtle type-tedix-label"
-									>
-										{formatCount(filteredApps.length)}{" "}
-										{filteredApps.length === 1 ? "result" : "results"}
-									</span>
+									apps.hasNextPage ? undefined : (
+										<span
+											aria-label={`${filteredApps.length} results`}
+											className="whitespace-nowrap tabular-nums text-kumo-subtle type-tedix-label"
+										>
+											{formatCount(filteredApps.length)}{" "}
+											{filteredApps.length === 1 ? "result" : "results"}
+										</span>
+									)
 								}
 							/>
 						</PageToolbar>
-						{apps.data.pagination.hasMore ? (
-							<Text as="p" role="label" tone="secondary" className="m-0">
-								Search covers the first {formatCount(installedApps.length)}{" "}
-								loaded apps.
-							</Text>
-						) : null}
 					</>
 				) : null}
-				<ListQueryBoundary query={apps} errorTitle="Apps are unavailable" />
-				{apps.data && installedApps.length === 0 && <AppsEmpty />}
-				{apps.data && installedApps.length > 0 && filteredApps.length === 0 ? (
+				<ListQueryBoundary
+					query={
+						apps.isFetchNextPageError
+							? { ...apps, refetch: apps.fetchNextPage }
+							: apps
+					}
+					errorTitle={
+						apps.isFetchNextPageError
+							? "Some apps could not be loaded"
+							: "Apps are unavailable"
+					}
+				/>
+				{apps.hasNextPage && !apps.isFetchNextPageError && (
+					<Text as="p" role="label" tone="secondary" className="m-0">
+						Loading more apps…
+					</Text>
+				)}
+				{apps.data && !apps.hasNextPage && installedApps.length === 0 && (
+					<AppsEmpty />
+				)}
+				{apps.data &&
+				!apps.hasNextPage &&
+				installedApps.length > 0 &&
+				filteredApps.length === 0 ? (
 					<Empty appearance="quiet">
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
@@ -984,9 +1026,7 @@ export function AppsPage({
 							</EmptyMedia>
 							<EmptyTitle>No installed apps match this search</EmptyTitle>
 							<EmptyDescription>
-								{apps.data.pagination.hasMore
-									? `No match among the first ${formatCount(installedApps.length)} loaded apps.`
-									: "Try another app name, purpose, slug, or domain."}
+								Try another app name, purpose, slug, or domain.
 							</EmptyDescription>
 						</EmptyHeader>
 						<EmptyContent>
@@ -1126,15 +1166,9 @@ export function AppsPage({
 								) : null}
 							</div>
 						) : null}
-						{apps.data.pagination.hasMore && (
-							<Text as="p" role="body" tone="secondary" className="m-0">
-								Showing the first {formatCount(apps.data.data.length)} of{" "}
-								{formatCount(apps.data.pagination.total)} apps.
-							</Text>
-						)}
 					</>
 				)}
-				{eligibility.isError && apps.data && apps.data.data.length > 0 && (
+				{eligibility.isError && installedApps.length > 0 && (
 					<Text role="body" tone="secondary" className="m-0">
 						App permissions could not be checked. The apps are shown without
 						permission badges.

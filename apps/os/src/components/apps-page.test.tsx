@@ -18,12 +18,25 @@ import {
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mcpHealth = vi.hoisted(() => ({ run: vi.fn() }));
+const appsList = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => {
 	const client = (path: string[]): unknown =>
-		new Proxy(() => Promise.resolve({ data: [] }), {
-			get: (_target, name) =>
-				typeof name === "string" ? client([...path, name]) : undefined,
-		});
+		new Proxy(
+			(input: unknown) => {
+				switch (path.join("/")) {
+					case "apps/list":
+						return appsList(input);
+					case "connections/getConnectionsOverview":
+						return Promise.reject(new Error("Account read unavailable"));
+					default:
+						return Promise.resolve({ data: [] });
+				}
+			},
+			{
+				get: (_target, name) =>
+					typeof name === "string" ? client([...path, name]) : undefined,
+			},
+		);
 	return { osApi: client([]), osDirectReadApi: { mcpHealth } };
 });
 vi.mock("@/lib/connections-actions", async (importOriginal) => ({
@@ -40,9 +53,9 @@ vi.mock("@/lib/connections-actions", async (importOriginal) => ({
 import { Collection } from "@/components/kumo/page";
 import {
 	appGatewayMembershipsQueryOptions,
-	appListQueryOptions,
-	connectionsOverviewQueryOptions,
+	installedAppConnectionsQueryOptions,
 	installedAppEligibilityQueryOptions,
+	installedAppsQueryOptions,
 	userConnectionsQueryOptions,
 } from "@/lib/os-query-options";
 import {
@@ -614,43 +627,44 @@ describe("Installed Apps layout", () => {
 		expect(page.host.textContent).not.toContain("Healthy");
 	});
 
-	it("uses the shared Kumo search control with a result count and honest no-match state", async () => {
-		const page = await mountAppsPage({ apps: manyApps(3), hasMore: true });
-		const input = page.host.querySelector<HTMLInputElement>(
-			'input[aria-label="Search installed apps"]',
+	it("finds apps beyond the first page and shows confirmed status without a search", async () => {
+		appsList.mockResolvedValueOnce({
+			data: [{ ...baseApp, id: "last-app", slug: "last-app", name: "Zebra" }],
+			pagination: { limit: 100, offset: 100, hasMore: false, total: 101 },
+		});
+		const page = await mountAppsPage({
+			apps: [baseApp, ...manyApps(99)],
+			hasMore: true,
+			connections: [connectedInventory],
+			personalUnavailable: true,
+		});
+		await vi.waitFor(() =>
+			expect(
+				page.host.querySelector('[aria-label="101 results"]'),
+			).not.toBeNull(),
 		);
-		expect(input).not.toBeNull();
-		expect(input?.closest('[data-slot="page-toolbar"]')).not.toBeNull();
-		expect(
-			page.host.querySelector('[aria-label="3 results"]')?.textContent,
-		).toBe("3 results");
-		expect(page.host.textContent).toContain(
-			"Search covers the first 3 loaded apps.",
-		);
-		expect(
-			page.host.querySelector(
-				'[data-slot="section-header"] [data-slot="badge"]',
-			),
-			"the result count lives in the search control, not a header badge",
-		).toBeNull();
+		expect(appsList).toHaveBeenCalledWith({ limit: 100, offset: 100 });
+		expect(page.rows()[0]?.textContent).toContain("Connected");
 
 		await page.search("zebra");
+		expect(page.rows()).toHaveLength(1);
+		expect(page.rows()[0]?.textContent).toContain("Zebra");
+
+		await page.search("unmatched");
 		expect(page.host.querySelector('[aria-label="0 results"]')).not.toBeNull();
 		expect(page.host.textContent).toContain(
 			"No installed apps match this search",
 		);
-		expect(page.host.textContent).toContain(
-			"No match among the first 3 loaded apps.",
-		);
 		await act(async () => page.button("Clear search").click());
-		expect(page.searches).toEqual(["zebra", ""]);
-		expect(page.rows()).toHaveLength(3);
+		expect(page.searches).toEqual(["zebra", "unmatched", ""]);
+		expect(page.rows()).toHaveLength(15);
 	});
 });
 
 afterEach(() => {
 	for (const cleanup of cleanups.splice(0)) cleanup();
 	mcpHealth.run.mockReset();
+	appsList.mockReset();
 });
 
 const cleanups: Array<() => void> = [];
@@ -701,11 +715,13 @@ async function mountAppsPage({
 	hasMore = false,
 	gateway = null,
 	connections = [],
+	personalUnavailable = false,
 }: {
 	apps: AppListItem[];
 	hasMore?: boolean;
 	gateway?: { id: string; name: string } | null;
 	connections?: ConnectionInventoryRow[];
+	personalUnavailable?: boolean;
 }) {
 	const searches: string[] = [];
 	function Harness() {
@@ -721,26 +737,38 @@ async function mountAppsPage({
 		);
 	}
 	const { host } = await mountInRouter(<Harness />, (client) => {
-		client.setQueryData(appListQueryOptions(50).queryKey, {
-			data: apps,
-			pagination: { hasMore, total: hasMore ? apps.length + 10 : apps.length },
-		} as never);
+		client.setQueryData(installedAppsQueryOptions().queryKey, {
+			pages: [
+				{
+					data: apps,
+					pagination: {
+						hasMore,
+						offset: 0,
+						limit: 100,
+						total: apps.length + Number(hasMore),
+					},
+				},
+			],
+			pageParams: [0],
+		});
 		client.setQueryData(installedAppEligibilityQueryOptions().queryKey, []);
 		client.setQueryData(appGatewayMembershipsQueryOptions().queryKey, {
 			gateway,
 			memberships: [],
 		} as never);
-		for (const scope of ["organization", "personal"] as const)
-			client.setQueryData(
-				connectionsOverviewQueryOptions({
-					scope,
-					q: "",
-					status: "all",
-					limit: 100,
-					offset: 0,
-				}).queryKey,
-				{ rows: scope === "organization" ? connections : [] } as never,
-			);
+		for (const scope of ["organization", "personal"] as const) {
+			if (scope === "personal" && personalUnavailable) continue;
+			client.setQueryData(installedAppConnectionsQueryOptions(scope).queryKey, {
+				pages: [
+					{
+						rows: scope === "organization" ? connections : [],
+						referencesComplete: true,
+						hasMore: false,
+					},
+				],
+				pageParams: [0],
+			} as never);
+		}
 	});
 	const buttonOrNull = (name: string) =>
 		[...host.querySelectorAll<HTMLButtonElement>("button")].find(

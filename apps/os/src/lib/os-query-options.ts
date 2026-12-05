@@ -253,6 +253,23 @@ export const connectionsOverviewQueryOptions = (
 		retry: false,
 	});
 
+export const installedAppConnectionsQueryOptions = (
+	scope: "organization" | "personal",
+) =>
+	osQuery.connections.getConnectionsOverview.infiniteOptions({
+		input: (offset: number) => ({
+			scope,
+			q: "",
+			status: "all",
+			limit: 100,
+			offset,
+		}),
+		initialPageParam: 0,
+		getNextPageParam: (page, _pages, offset) =>
+			page.hasMore ? offset + page.rows.length : undefined,
+		retry: false,
+	});
+
 export const userConnectionsQueryOptions = () =>
 	osQuery.connections.getUserConnections.queryOptions({ input: {} });
 
@@ -1526,6 +1543,14 @@ export const auditSearchQueryOptions = (
 
 export const appListQueryOptions = (limit: number) =>
 	osQuery.apps.list.queryOptions({ input: { limit } });
+
+export const installedAppsQueryOptions = () =>
+	osQuery.apps.list.infiniteOptions({
+		input: (offset: number) => ({ limit: 100, offset }),
+		initialPageParam: 0,
+		getNextPageParam: ({ pagination }) =>
+			pagination.hasMore ? pagination.offset + pagination.limit : undefined,
+	});
 
 export const tediAppAssignmentsQueryOptions = (tediId: string) =>
 	osQuery.tediAppAssignments.listByTedi.queryOptions({ input: { tediId } });
