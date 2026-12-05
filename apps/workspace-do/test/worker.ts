@@ -57,11 +57,21 @@ export type ScriptStep =
 	| { code: string; tokensPerSecond?: number }
 	| { text: string; tokensPerSecond?: number; expectedImage?: string };
 
+export function workSubscriptionKey(
+	conversationId: string,
+	workItemId: string,
+) {
+	return `test:workSubscription:${conversationId}:${workItemId}`;
+}
+
 export class WorkspaceDO extends ProductionWorkspaceDO {
 	protected override async subscribeConversationToWork(
 		link: ConversationWorkLink,
 	) {
-		await this.ctx.storage.put("test:workSubscription", link);
+		await this.ctx.storage.put(
+			workSubscriptionKey(link.conversationId, link.workItemId),
+			link,
+		);
 	}
 
 	protected override async pushActivity(scope: WorkspaceScope) {

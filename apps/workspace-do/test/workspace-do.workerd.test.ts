@@ -152,7 +152,7 @@ import {
 import { COMPATIBILITY_DATE } from "../src/do";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
 import type { WorkspaceDO, WorkspaceRpc } from "../src/do";
-import type { ScriptStep } from "./worker";
+import { type ScriptStep, workSubscriptionKey } from "./worker";
 import { personChatsName } from "../src/person-chats";
 import wranglerConfig from "../wrangler.jsonc?raw";
 
@@ -4586,7 +4586,9 @@ describe("WorkspaceDO", () => {
 		const { conversationId } = started;
 		await runDurableObjectAlarm(ws);
 		const link = await runInDurableObject(ws, (_instance, state) =>
-			state.storage.get<ConversationWorkLink>("test:workSubscription"),
+			state.storage.get<ConversationWorkLink>(
+				workSubscriptionKey(conversationId, "w1"),
+			),
 		);
 		expect(link).toEqual({ ...scope, conversationId, workItemId: "w1" });
 		const now = new Date().toISOString();
