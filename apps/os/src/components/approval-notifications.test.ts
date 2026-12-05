@@ -20,7 +20,7 @@ import {
 	isActionableHomeApproval,
 	isActionableRuntimeApproval,
 } from "./approval-inbox";
-import { ActivityPanel, ApprovalNotifications } from "./approval-notifications";
+import { ActivityPanel } from "./approval-notifications";
 
 describe("approval popover authority", () => {
 	it.each(
@@ -115,15 +115,19 @@ describe("approval popover authority", () => {
 				createElement(
 					QueryClientProvider,
 					{ client },
-					createElement(ApprovalNotifications, {
+					createElement(ActivityPanel, {
 						conversationId,
+						heading: (summary: string) => summary,
+						onClose: () => {},
+						onTabChange: () => {},
+						tab: "review",
 					}),
 				),
 			);
 			expect(html).toContain(
 				count === 0
-					? "Activity and approvals: none waiting"
-					: `Activity and approvals: ${count} waiting`,
+					? "No requests awaiting approval."
+					: `${count} waiting for your decision`,
 			);
 			client.clear();
 		},

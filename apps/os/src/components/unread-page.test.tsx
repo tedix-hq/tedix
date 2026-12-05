@@ -12,6 +12,11 @@ const unreadApi = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({ osApi: { workspaceUnread: unreadApi } }));
 
+vi.mock("@/lib/use-needs-you", () => ({
+	useNeedsYou: () => ({ count: 1, more: false, ready: true }),
+	needsYouLabel: (count: number) => String(count),
+}));
+
 import { unreadRowPreview, unreadRows } from "./unread-list";
 import { UnreadPage } from "./unread-page";
 

@@ -12,7 +12,12 @@ const unreadApi = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({ osApi: { workspaceUnread: unreadApi } }));
 
-import { UnreadList, unreadItemHref, unreadItemLabel } from "./unread-list";
+import {
+	UnreadList,
+	orderUnreadItems,
+	unreadItemHref,
+	unreadItemLabel,
+} from "./unread-list";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -107,16 +112,17 @@ describe("unread list", () => {
 		const host = await render();
 		const section = host.querySelector("section");
 		expect(section?.getAttribute("aria-label")).toBe("Launch: 3 unread");
-		const rows = [...host.querySelectorAll("li")];
-		expect(rows).toHaveLength(2);
+		const rows = [...host.querySelectorAll("section > ul > li")];
 		expect(rows.map((row) => row.textContent)).toEqual([
 			expect.stringMatching(
-				/An agent run stopped before it finished.*Conversation · 2 new.*Agent/,
+				/An agent run stopped before it finished.*Conversation · 1 new.*Agent/,
 			),
-			expect.stringMatching(
-				/Launch plan was changed.*File · changed by an agent.*Agent/,
-			),
+			expect.stringMatching(/New chat message.*Conversation · 1 new/),
+			expect.stringMatching(/1 file change by agents/),
 		]);
+		expect(host.querySelector("details a")?.textContent).toContain(
+			"Launch plan was changed",
+		);
 		unreadApi.list.mockResolvedValue({ total: 0, groups: [] });
 		const button = [...host.querySelectorAll("button")].find(
 			(element) => element.textContent === "Mark all as read",
@@ -139,7 +145,7 @@ describe("unread list", () => {
 					workspaceId: "ws-1",
 					workspaceName: "Quarterly_planning_workspace_for_onboarding",
 					latestAt: file.occurredAt,
-					items: [{ ...file, title }],
+					items: [{ ...file, byAgent: false, title }],
 				},
 			],
 		});
@@ -160,5 +166,17 @@ describe("unread list", () => {
 		const host = await render();
 		expect(host.textContent).toContain("Unread items could not be loaded.");
 		expect(host.textContent).not.toContain("caught up");
+	});
+});
+
+describe("orderUnreadItems", () => {
+	it("puts a waiting decision first and folds agent file changes away", () => {
+		const decision = { ...message, id: "7", kind: "needs_decision" as const };
+		const { rows, agentFiles } = orderUnreadItems([file, message, decision]);
+		expect(rows.map((row) => row.item.kind)).toEqual([
+			"needs_decision",
+			"message",
+		]);
+		expect(agentFiles).toEqual([file]);
 	});
 });

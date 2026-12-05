@@ -1,6 +1,4 @@
-import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { useWorkApps } from "@/lib/use-work-apps";
-import { useDeckCount } from "@/lib/use-deck-count";
+import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
 import {
 	isDecidableWorkApproval,
 	WORK_COUNT_DEFINITIONS,
@@ -110,22 +108,17 @@ export function needsYouSourceCount(sources: {
 
 /** The sidebar badge next to Work. */
 export function WorkNeedsYouCount() {
-	const { apps } = useWorkApps();
-	const deck = apps.find((app) => app.role === "deck");
-	const config = DecisionDeckConfigSchema.safeParse(deck?.manifest.config);
-	const queue = useDeckCount(config.success ? config.data : undefined);
-	const count = queue.count;
-	if (!config.success || queue.pending || queue.failed) return null;
-	if (count === 0) return null;
+	const { count, more, ready } = useNeedsYou();
+	if (!ready || count === 0) return null;
 	return (
 		<span className="ml-auto group-data-[state=collapsed]/sidebar:hidden">
 			<Badge
 				variant="warning"
 				className="tabular-nums"
-				aria-label={`Decisions waiting: ${count}${queue.more ? "+" : ""}`}
+				aria-label={`Decisions waiting: ${count}${more ? "+" : ""}`}
 				title={WORK_COUNT_DEFINITIONS.decisions}
 			>
-				{count > 99 ? "99+" : `${count}${queue.more ? "+" : ""}`}
+				{needsYouLabel(count, more)}
 			</Badge>
 		</span>
 	);

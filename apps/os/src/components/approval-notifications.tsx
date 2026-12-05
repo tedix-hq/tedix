@@ -12,9 +12,10 @@ import { type ReactNode, useState } from "react";
 import { ActivityAutoApproval } from "@/components/activity-auto-approval";
 import { ActivityHistory } from "@/components/activity-history";
 import { WorkspaceActivity } from "@/components/workspace-activity";
-import { UnreadBadge } from "@/components/unread-badge";
+import { UnreadBadge, UnreadDot } from "@/components/unread-badge";
 import { UnreadList } from "@/components/unread-list";
 import { useUnreadTotal } from "@/lib/workspace-unread";
+import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
 import { MachineApprovalReview } from "@/components/machine-approval-review";
 import {
 	type ApprovalChoice,
@@ -81,7 +82,8 @@ export function ApprovalNotifications({
 	workspaceId?: string | null;
 }) {
 	const [open, setOpen] = useState(false);
-	const { count } = useApprovalInbox({ conversationId });
+	const needsYou = useNeedsYou();
+	const count = needsYou.ready ? needsYou.count : 0;
 	const [tab, setTab] = useState<ActivityTab>("review");
 	const unread = useUnreadTotal();
 	// Nothing to decide but something new: open on what is new.
@@ -98,7 +100,7 @@ export function ApprovalNotifications({
 				<PopoverTrigger
 					render={
 						<Button
-							aria-label={`Activity and approvals: ${count === 0 ? "none" : count} waiting${unread > 0 ? `, ${unread} unread` : ""}`}
+							aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} need you${unread > 0 ? `, ${unread} unread notices` : ""}`}
 							className="relative"
 							size="icon-sm"
 							variant={count > 0 ? "secondary" : "ghost"}
@@ -106,15 +108,14 @@ export function ApprovalNotifications({
 							<ShieldCheck size={16} weight={count > 0 ? "bold" : "regular"} />
 							{count > 0 ? (
 								<Badge className="absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full px-1 tabular-nums">
-									{count > 99 ? "99+" : count}
+									{needsYouLabel(count, needsYou.more)}
 								</Badge>
-							) : (
-								<UnreadBadge
-									className="absolute -right-1 -top-1"
-									count={unread}
-									label="unread"
-								/>
-							)}
+							) : unread > 0 ? (
+								// Notices ask nothing of the person: a quiet dot, never a count.
+								<span className="absolute -right-0.5 -top-0.5">
+									<UnreadDot label="Unread notices" />
+								</span>
+							) : null}
 						</Button>
 					}
 				/>
@@ -175,6 +176,8 @@ export function ActivityPanel({
 		workspaceId: here ? workspaceId : null,
 	});
 	const { count } = inbox;
+	const needsYou = useNeedsYou();
+	const waitingInDecisions = needsYou.ready ? needsYou.count : 0;
 	const unread = useUnreadTotal();
 	const shown = inbox.workspace ?? {
 		items: inbox.items,
@@ -202,19 +205,25 @@ export function ActivityPanel({
 											? "Activity in this workspace."
 											: shown.loading
 												? "Checking for approval requests…"
-												: shown.count === 0
-													? here
-														? "No requests awaiting approval in this workspace."
-														: "No requests awaiting approval."
-													: `${shown.count} waiting for your decision${here ? " in this workspace" : ""}`,
+												: waitingInDecisions > 0 && !here
+													? `${needsYouLabel(waitingInDecisions, needsYou.more)} need you`
+													: shown.count === 0
+														? here
+															? "No requests awaiting approval in this workspace."
+															: "No requests awaiting approval."
+														: `${shown.count} waiting for your decision${here ? " in this workspace" : ""}`,
 						)}
 					</div>
 					<TabsList aria-label="Activity and approvals sections" variant="line">
 						<TabsTrigger className="px-2!" value="review">
 							Needs you
-							{shown.count > 0 ? (
+							{(here ? shown.count : waitingInDecisions) > 0 ? (
 								<Badge className="ml-1.5 tabular-nums" variant="secondary">
-									{shown.count > 99 ? "99+" : shown.count}
+									{here
+										? shown.count > 99
+											? "99+"
+											: shown.count
+										: needsYouLabel(waitingInDecisions, needsYou.more)}
 								</Badge>
 							) : null}
 						</TabsTrigger>
@@ -295,7 +304,7 @@ export function ActivityPanel({
 						<Text className="m-0 px-4 py-6" role="label" tone="secondary">
 							Checking for pending decisions…
 						</Text>
-					) : shown.count === 0 ? (
+					) : shown.count === 0 && (here || waitingInDecisions === 0) ? (
 						<Empty
 							appearance="inline"
 							className="px-4! py-6!"
@@ -319,6 +328,16 @@ export function ActivityPanel({
 						/>
 					) : (
 						<div className="grid grid-cols-[minmax(0,1fr)]">
+							{!here && waitingInDecisions > 0 && (
+								<Link
+									href="/work?view=deck"
+									className="px-4 py-3"
+									onClick={onClose}
+								>
+									Open Decisions (
+									{needsYouLabel(waitingInDecisions, needsYou.more)} waiting)
+								</Link>
+							)}
 							{!here && inbox.workStartPending.length > 0 && (
 								<Link
 									href="/work/approvals"

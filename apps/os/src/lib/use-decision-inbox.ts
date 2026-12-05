@@ -271,7 +271,7 @@ export function useDecisionInbox(
 			(earlierEnabled && (earlier.isPending || earlier.hasNextPage)) ||
 			approvalRequests.data?.hasMore ||
 			workApprovals.data?.hasMore ||
-			(!config?.projectId && approvals.data?.pagination.hasMore),
+			(!config?.projectId && approvals.data?.pagination?.hasMore),
 		),
 	};
 }
