@@ -116,13 +116,18 @@ export default defineConfig(({ mode }) => {
 				}),
 				// Core tables stay on D1 while CORE_STORE is "d1"; "postgres" switches
 				// them to this Hyperdrive config. Only production binds it, so local
-				// and development lanes need no Postgres.
+				// and development lanes need no Postgres. An installation can give MCP
+				// its own config (mcpCoreHyperdrive), for example a data-only login;
+				// otherwise it shares the core config.
 				...(production
 					? {
 							CORE_HYPERDRIVE: bindings.hyperdrive({
-								id: live.hyperdrive(
-									"hyperdrive",
-									"00000000000000000000000000000000",
+								id: live.hyperdriveOr(
+									"mcpCoreHyperdrive",
+									live.hyperdrive(
+										"hyperdrive",
+										"00000000000000000000000000000000",
+									),
 								),
 							}),
 						}

@@ -106,6 +106,30 @@ describe("deployValues", () => {
 		expect(live.vars("api", "NOPE", "", { optional: true })).toBe("");
 	});
 
+	it("uses an optional Hyperdrive config only when the values name it", () => {
+		const live = (hyperdrive: object) =>
+			deployValues({
+				mode: "production",
+				env: { TEDIX_DEPLOY_VALUES: JSON.stringify({ ...values, hyperdrive }) },
+			});
+		const shared = { hyperdrive: { id: "shared-example" } };
+		expect(live(shared).hyperdriveOr("mcpCoreHyperdrive", "fallback")).toBe(
+			"fallback",
+		);
+		expect(
+			live({
+				...shared,
+				mcpCoreHyperdrive: { id: "own-example" },
+			}).hyperdriveOr("mcpCoreHyperdrive", "fallback"),
+		).toBe("own-example");
+		expect(() =>
+			live({ ...shared, mcpCoreHyperdrive: {} }).hyperdriveOr(
+				"mcpCoreHyperdrive",
+				"fallback",
+			),
+		).toThrow();
+	});
+
 	it("prefers surface vars over shared vars", () => {
 		const live = deployValues({
 			mode: "production",
