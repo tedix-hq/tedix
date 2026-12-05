@@ -329,7 +329,6 @@ describe("WorkItemRunView", () => {
 			expect(doc.querySelector("pre")?.textContent).toBe(summary);
 			diagnostics?.remove();
 			const text = doc.body.textContent ?? "";
-			expect(text).toContain(`Attempt settlement: ${label}`);
 			expect(text).toContain(`Runner result before settlement: ${runner}`);
 			expect(text).toContain(
 				"The accepted outcome still needs a signed-in check.",

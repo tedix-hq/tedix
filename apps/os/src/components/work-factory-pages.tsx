@@ -591,9 +591,12 @@ export function WorkItemStatusSummary({
 	acceptAction,
 	completeAction,
 	attemptState,
+	latestRunOutcome,
 }: {
 	/** Runtime state of the newest Attempt, when one is known. */
 	attemptState?: string | null;
+	/** How the newest run ended, when it has. */
+	latestRunOutcome?: string | null;
 	disposition: WorkItem["disposition"];
 	accountableOwnerType?: string | null;
 	accountableOwnerId: string | null;
@@ -622,8 +625,10 @@ export function WorkItemStatusSummary({
 			className="grid gap-3 border-kumo-line border-y py-4"
 			aria-label="Work item status"
 		>
-			<Text as="p">
-				<span className="text-kumo-subtle">{OS_COPY.work.status}: </span>
+			<Text as="p" weight="semibold">
+				<span className="font-normal text-kumo-subtle">
+					{OS_COPY.work.status}:{" "}
+				</span>
 				{OS_COPY.work.dispositions[disposition]}
 			</Text>
 			{disposition === "proposed" ? (
@@ -646,6 +651,16 @@ export function WorkItemStatusSummary({
 				<Text as="p" tone="secondary">
 					{OS_COPY.work.inProgress}
 				</Text>
+			) : disposition === "accepted" &&
+			  latestRunOutcome === "waiting_on_user" ? (
+				<div className="flex flex-wrap items-center gap-3">
+					<Text as="p" tone="secondary">
+						The agent asked a question and waits for your answer.
+					</Text>
+					<Button size="sm" render={<Link href="/work?view=deck" />}>
+						Answer in Decisions
+					</Button>
+				</div>
 			) : disposition === "accepted" ? (
 				<Text as="p" tone="secondary">
 					{needsExecutor
@@ -1526,18 +1541,8 @@ export function WorkItemPage({
 				title={plainWorkText(item.title)}
 				description={OS_COPY.work.kinds[item.workKind]}
 			/>
-			<WorkExecutorChoice item={item} />
-			<WorkItemRunSection
-				key={item.id}
-				itemId={item.id}
-				names={principalNames}
-				focusAttemptId={focusAttemptId}
-				focusFilePath={focusFilePath}
-			/>
-			<WorkItemSpecificationEditor
-				key={`${item.id}:${item.version}`}
-				item={item}
-			/>
+			{/* Where the Work stands and what to do next come first; the run,
+			    who carries it out and the specification follow. */}
 			<WorkItemStatusSummary
 				disposition={item.disposition}
 				accountableOwnerType={item.accountableOwnerType}
@@ -1567,12 +1572,25 @@ export function WorkItemPage({
 						/>
 					) : null
 				}
+				latestRunOutcome={attempts.data?.data[0]?.outcome ?? null}
 				attemptState={
 					attempts.data?.data.find(
 						(a) =>
 							a.runtimeState === "running" || a.runtimeState === "retrying",
 					)?.runtimeState
 				}
+			/>
+			<WorkItemRunSection
+				key={item.id}
+				itemId={item.id}
+				names={principalNames}
+				focusAttemptId={focusAttemptId}
+				focusFilePath={focusFilePath}
+			/>
+			<WorkExecutorChoice item={item} />
+			<WorkItemSpecificationEditor
+				key={`${item.id}:${item.version}`}
+				item={item}
 			/>
 			{item.disposition === "completed" ? (
 				<WorkRecordedOutcome

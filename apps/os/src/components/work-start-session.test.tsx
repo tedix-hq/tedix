@@ -229,7 +229,7 @@ describe("Start session", () => {
 			executor: "opencode",
 			active: true,
 		});
-		expect(container.textContent).toContain("Attempt 00000002 · running");
+		expect(container.textContent).toContain("Latest run: Running");
 		expect(container.textContent).not.toContain("Queued for");
 	});
 	it("shows the observed readiness blocker beside queued Work", async () => {
@@ -281,7 +281,7 @@ describe("Start session", () => {
 		expect(button(container, "Start session")?.hasAttribute("disabled")).toBe(
 			true,
 		);
-		expect(container.textContent).toContain("Attempt 00000002 · running");
+		expect(container.textContent).toContain("Latest run: Running");
 		expect(container.textContent).toContain("Last update");
 	});
 	it("shows why Work is not ready and keeps the start disabled", async () => {

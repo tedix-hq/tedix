@@ -480,7 +480,7 @@ const ENGLISH_COPY = {
 		completeDescription: "The task will move out of open work.",
 		completing: "Marking complete…",
 		ready: ATTENTION_COPY.readyToPickUp,
-		inProgress: "In progress · an Attempt is running now. No action needed",
+		inProgress: "In progress: an agent is working on it now. No action needed.",
 		waitingNextStep: "Waiting for the next step",
 		needsExecutor: "Needs an executor before a runner can pick it up",
 		queuedForRunner: "Queued for a runner",

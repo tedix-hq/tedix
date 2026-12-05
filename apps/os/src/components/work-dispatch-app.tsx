@@ -92,6 +92,39 @@ type SessionHost = (typeof sessionHosts)[number];
 const isSessionHost = (value: unknown): value is SessionHost =>
 	sessionHosts.includes(value as SessionHost);
 
+/** A run's state in plain words, never the stored enum names. */
+export function workRunStateLabel(run: {
+	runtimeState: string;
+	outcome?: string | null;
+}): string {
+	switch (run.outcome) {
+		case "succeeded":
+			return "Succeeded";
+		case "landed_unverified":
+			return "Landed, not verified yet";
+		case "waiting_on_user":
+			return "Waiting on your answer";
+		case "failed":
+			return "Failed";
+		case "cancelled":
+			return "Stopped";
+		case "expired":
+			return "Stopped reporting";
+	}
+	switch (run.runtimeState) {
+		case "queued":
+			return "Queued";
+		case "running":
+			return "Running";
+		case "waiting":
+			return "Waiting";
+		case "retrying":
+			return "Retrying";
+		default:
+			return "Finished";
+	}
+}
+
 export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 	const client = useQueryClient();
 	const viewer = useQuery(userProfileQueryOptions());
@@ -272,8 +305,7 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 					) : null}
 					{latest ? (
 						<Text tone="secondary">
-							Attempt {latest.id.slice(0, 8)} · {latest.runtimeState}
-							{latest.outcome ? ` · ${latest.outcome}` : ""}
+							Latest run: {workRunStateLabel(latest)}
 							{latest.heartbeatAt
 								? ` · Last update ${absoluteTime(latest.heartbeatAt)}`
 								: ""}

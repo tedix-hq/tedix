@@ -4,6 +4,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { Label } from "@/components/kumo/label";
+import { Link } from "@/components/kumo/link";
 import {
 	Collection,
 	PageSection,
@@ -142,10 +143,10 @@ function RunHeader({
 		: attempt?.outcome === "landed_unverified"
 			? "Next: verify the accepted Work outcome on the deployed result. Landed source still needs that check."
 			: attempt?.outcome === "waiting_on_user"
-				? "Next: open Decisions to answer the request."
+				? null
 				: attempt?.outcome === "succeeded"
 					? "Review the result and its evidence below."
-					: "Next: review the settlement reason and task activity before starting another run.";
+					: "Next: read the result and the steps below before starting another run.";
 	return (
 		<>
 			<SectionDescription role="status">
@@ -161,13 +162,6 @@ function RunHeader({
 					{state}
 				</Badge>
 			</SectionDescription>
-			{!run.live ? (
-				<p className="m-0 text-kumo-subtle">
-					Attempt settlement: {state}. This assesses the run against the
-					accepted Work outcome. A native session exit or an earlier runner
-					result can differ; review the settlement reason below.
-				</p>
-			) : null}
 			<dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
 				{headerFacts.map(([label, value]) => (
 					<div key={label} className="min-w-0">
@@ -180,6 +174,13 @@ function RunHeader({
 				<WorkRunResult text={attempt.summary} />
 			) : null}
 			{next ? <p className="m-0 text-kumo-subtle">{next}</p> : null}
+			{!run.live && attempt?.outcome === "waiting_on_user" ? (
+				<div>
+					<Button size="sm" render={<Link href="/work?view=deck" />}>
+						Answer in Decisions
+					</Button>
+				</div>
+			) : null}
 		</>
 	);
 }
