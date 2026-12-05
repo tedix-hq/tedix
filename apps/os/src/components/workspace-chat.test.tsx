@@ -2717,6 +2717,90 @@ describe("WorkspaceChat", () => {
 		});
 	});
 
+	it("shows a held reminder cancellation in the chat and counts it only once applied", async () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const step = {
+			at,
+			conversationId: "c1",
+			turnId: "t1",
+			stepId: "s1",
+		};
+		const began = {
+			...step,
+			type: "step.started",
+			label: "Cancelling a reminder",
+			kind: "write",
+			tool: "tedi.call",
+		} as const;
+		const request = {
+			...step,
+			seq: 3,
+			type: "approval.requested",
+			approvalId: "a1",
+			title: began.label,
+			reason: "approval_pending",
+		} as const;
+		act(() =>
+			fake.feed([
+				started,
+				{ ...began, seq: 2 },
+				request,
+				{
+					...step,
+					seq: 4,
+					type: "step.finished",
+					status: "error",
+					durationMs: 1,
+				},
+			]),
+		);
+		const summary = host.querySelector<HTMLButtonElement>(
+			".workspace-chat-activity-summary",
+		);
+		expect(summary?.textContent).toContain("Waiting for approval");
+		expect(summary?.textContent).not.toContain("Made 1 change");
+		expect(
+			host.querySelector('[data-testid="workspace-chat-approval"]')
+				?.textContent,
+		).toContain(began.label);
+		act(() =>
+			fake.feed([
+				{
+					seq: 5,
+					at,
+					conversationId: "c1",
+					type: "approval.decided",
+					approvalId: "a1",
+					decision: "approve",
+					by: "u1",
+				},
+				{ ...began, seq: 6 },
+				{
+					...step,
+					seq: 7,
+					type: "step.finished",
+					status: "ok",
+					durationMs: 1,
+					summary: "Reminder cancelled",
+				},
+				{
+					seq: 8,
+					at,
+					conversationId: "c1",
+					type: "approval.executed",
+					approvalId: "a1",
+					status: "applied",
+				},
+			]),
+		);
+		expect(summary?.textContent).toContain("Made 1 change");
+		await act(async () => summary?.click());
+		const steps = host.querySelectorAll('[data-testid="workspace-chat-step"]');
+		expect(steps).toHaveLength(1);
+		expect(steps[0]?.getAttribute("data-status")).toBe("Applied");
+	});
+
 	describe("changes that apply at once", () => {
 		const applying: WorkspaceChatLedgerEvent = {
 			seq: 2,

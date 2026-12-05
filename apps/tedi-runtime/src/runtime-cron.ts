@@ -449,6 +449,49 @@ async function cronInventory(host: RuntimeCronHost) {
 	return { native, editable };
 }
 
+/** Only the tedi's one-time reminders created for this sender and chat. */
+export async function guestReminderCron(
+	host: RuntimeCronHost,
+	input: CronToolInput,
+	sessionKey: string,
+): Promise<unknown> {
+	const owned = (schedule: ScheduleLike | null | undefined) => {
+		const payload = schedule?.payload as Partial<CronFirePayload> | undefined;
+		return (
+			schedule?.callback === "onCronFire" &&
+			schedule.type === "scheduled" &&
+			payload?.source === "tool" &&
+			payload.sessionKey === sessionKey &&
+			payload.name?.startsWith("chat-reminder-") === true
+		);
+	};
+	switch (input.action) {
+		case "add":
+			return cronTool(host, input, sessionKey);
+		case "list": {
+			const { native, editable } = await cronInventory(host);
+			return {
+				ok: true,
+				jobs: [
+					...native.filter(owned).map(scheduleToCronJob),
+					...editable
+						.filter((job) => owned(editableScheduleRow(job)))
+						.map(editableCronReceipt),
+				],
+			};
+		}
+		case "remove":
+			return serializeCronChange(host.ctx.storage, () =>
+				executeCronTool(host, input, sessionKey, owned),
+			);
+		default:
+			return {
+				ok: false,
+				error: "This chat can only add, list or cancel reminders.",
+			};
+	}
+}
+
 export async function cronTool(
 	host: RuntimeCronHost,
 	input: CronToolInput,
@@ -470,6 +513,7 @@ async function executeCronTool(
 	host: RuntimeCronHost,
 	input: CronToolInput,
 	boundSessionKey?: string,
+	canRemove?: (row: ScheduleLike | null | undefined) => boolean,
 ): Promise<unknown> {
 	switch (input.action) {
 		case "list":
@@ -694,6 +738,11 @@ async function executeCronTool(
 			const row = editable
 				? editableScheduleRow(editable)
 				: await host.getScheduleById(id);
+			if (canRemove && !canRemove(row))
+				return {
+					ok: false,
+					error: "No active reminder with that ID in this chat.",
+				};
 			if (row?.callback !== "onCronFire") {
 				return { ok: false, error: `no cron job with id ${id}` };
 			}
@@ -720,7 +769,14 @@ async function executeCronTool(
 					return { ok: true, removed: true, id };
 				}
 				const removed = await host.cancelSchedule(id);
-				return { ok: removed, removed, id };
+				return {
+					ok: removed,
+					removed,
+					id,
+					...(!removed
+						? { error: "The scheduled job is no longer active." }
+						: {}),
+				};
 			}
 			if (payload.source === "template") {
 				return {

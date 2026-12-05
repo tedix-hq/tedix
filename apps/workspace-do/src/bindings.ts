@@ -75,6 +75,7 @@ import {
 	MACHINE_WRITE_RESOURCE,
 	TEDI_TOOL_RESOURCE,
 	toolAlwaysAsks,
+	tediSchedulerAction,
 } from "./approval-modes";
 import { isReadOnlyCommand } from "./read-only-commands";
 import type { ReadOnlyCommandPattern } from "@tedix/api-contract/schemas/workspace-agent-access";
@@ -947,8 +948,12 @@ export function buildWorkspaceBindings(
 					? tediWriteGate.call(input)
 					: result;
 			}
-			if (name === GUEST_CRON_TOOL || toolAlwaysAsks(name))
+			if (name === GUEST_CRON_TOOL) {
+				if (tediSchedulerAction(input) === "list")
+					return tediPort().call(input);
 				return tediWriteGate.call(input);
+			}
+			if (toolAlwaysAsks(name)) return tediWriteGate.call(input);
 			if (!deps.readOnly) return tediPort().call(input);
 			const tool = await tediPort()
 				.describe(input)

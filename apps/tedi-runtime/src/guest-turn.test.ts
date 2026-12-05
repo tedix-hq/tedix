@@ -193,6 +193,7 @@ const scrape = tool({
 	},
 });
 const reminderAt = new Date(Date.now() + 60_000).toISOString();
+let reminderSession: string | undefined;
 const nativeHost: GuestTurnHost = {
 	...host,
 	getGuestBrowserTools: () => ({
@@ -200,10 +201,16 @@ const nativeHost: GuestTurnHost = {
 		browser_scrape: scrape,
 	}),
 	scheduleGuestReminder: async (input, sessionKey) => {
+		if (input.action === "remove") {
+			assert.equal(sessionKey, reminderSession);
+			assert.equal(input.id, "reminder-1");
+			return { ok: true, removed: true };
+		}
 		assert.equal(input.action, "add");
 		assert.deepEqual(input.job?.schedule, { kind: "at", at: reminderAt });
 		assert.match(input.job?.message ?? "", /Check the agenda/);
 		assert.match(sessionKey, /^workspace-reminder:[0-9a-f]{64}$/);
+		reminderSession = sessionKey;
 		return { ok: true, created: { id: "reminder-1" } };
 	},
 };
@@ -279,15 +286,13 @@ assert.deepEqual(
 	}),
 	{ status: "ok", result: { ok: true, created: { id: "reminder-1" } } },
 );
-assert.equal(
-	(
-		await guestToolRun.call(nativeHost, {
-			...turn,
-			tool: "cron",
-			args: { action: "remove", id: "other-job" },
-		})
-	).status,
-	"refused",
+assert.deepEqual(
+	await guestToolRun.call(nativeHost, {
+		...turn,
+		tool: "cron",
+		args: { action: "remove", id: "reminder-1" },
+	}),
+	{ status: "ok", result: { ok: true, removed: true } },
 );
 
 const poppyRun = await guestToolRun.call(poppyHost, {

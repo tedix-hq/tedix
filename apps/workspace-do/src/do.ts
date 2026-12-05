@@ -226,6 +226,8 @@ import {
 	actionClass,
 	READ_ONLY_REFUSAL,
 	STAGED_REASON,
+	isChatSchedulerChange,
+	TEDI_TOOL_RESOURCE,
 } from "./approval-modes";
 import {
 	contentDiff,
@@ -4739,6 +4741,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				prepared && "error" in prepared
 					? { ok: false as const, error: prepared.error }
 					: null;
+			const schedulerChange = isChatSchedulerChange(
+				approval.resource,
+				approval.method,
+				call.args[0],
+			);
 			const outcome =
 				refused ??
 				(await this.#invokeBinding(
@@ -4755,6 +4762,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					approval.method,
 					call.args,
 					approval.binding === "accounts" ||
+						schedulerChange ||
 						(approval.binding === "tedi" && !input.automatic)
 						? approvalId
 						: undefined,
@@ -4762,6 +4770,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					staged?.kind === "file_action"
 						? (JSON.parse(staged.state) as WorkspaceFileState)
 						: undefined,
+					schedulerChange ? approval.step_id : undefined,
 				).catch((error: unknown) => ({
 					ok: false as const,
 					error: error instanceof Error ? error.message : String(error),
@@ -7594,6 +7603,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						mode: policy.mode,
 						computerReadsHeld: policy.shared,
 						personSent: policy.personSent,
+						approvalRequestId,
 						approvedAll: (resource, cls) =>
 							(
 								this.#store.get<string[]>(`approve-all:${turn.turnId}`) ?? []
@@ -7606,7 +7616,17 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							this.#store.put("activity-scope", scope);
 							const record = await this.#ledger.append(input);
 							await this.#scheduleAlarm(Date.now() + KEEPALIVE_MS);
-							await this.#flushActivity();
+							const projection = this.#flushActivity();
+							// The chat card comes from the local ledger. Publishing
+							// the activity elsewhere must not delay asking the person.
+							if (
+								input.outcome === "needs_approval" &&
+								(input.resource === TEDI_TOOL_RESOURCE ||
+									(input.resource === "chat" &&
+										input.operation === "cancelSchedule"))
+							)
+								trackWorkspaceWaitUntil(this.ctx, projection);
+							else await projection;
 							return record;
 						},
 						list: (query) => this.#ledger.list(query),
@@ -7655,6 +7675,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		/** The person decided this call: it runs or fails, it never stages. */
 		decided = false,
 		fileActionExpected?: WorkspaceFileState,
+		replayStepId?: string,
 	): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
 		if (!(BINDING_NAMES as readonly string[]).includes(binding))
 			return { ok: false, error: `Unknown binding ${binding}` };
@@ -7681,7 +7702,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const fn = target[method];
 		if (typeof fn !== "function")
 			return { ok: false, error: `${binding}.${method} is not a method` };
-		const stepId = crypto.randomUUID();
+		const stepId = replayStepId ?? crypto.randomUUID();
 		// Running an app step that only reads counts as a read, not a change.
 		let appStepEffect: "read" | "write" | undefined;
 		if (binding === "apps" && method === "run") {
@@ -7699,19 +7720,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					.then((app) => app.operations.find((op) => op.name === name)?.effect)
 					.catch(() => undefined);
 		}
-		const { label, kind } = stepLabel(
-			binding,
-			method,
-			undefined,
-			appStepEffect,
-		);
+		const { label, kind } = stepLabel(binding, method, args[0], appStepEffect);
 		const started = Date.now();
 		this.#events.append(turn.conversationId, {
 			type: "step.started",
 			turnId: turn.turnId,
 			stepId,
 			// The chat's step names what is being made; a card keeps `label`.
-			label: stepLabel(binding, method, args[0], appStepEffect).label,
+			label,
 			kind,
 			tool: `${binding}.${method}`,
 			...(args[0] === undefined ? {} : { input: boundedEventInput(args[0]) }),
@@ -7988,7 +8004,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							: null) ??
 						(binding === "tedi" && method === "call"
 							? stepLabel(binding, method, args[0]).label
-							: label),
+							: stepLabel(binding, method, undefined, appStepEffect).label),
 					reason: error.decision.reason,
 					policy: error.decision.gate,
 					input: boundedEventInput(

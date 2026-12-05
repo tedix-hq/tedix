@@ -44,6 +44,82 @@ import {
 	writeConversationalSchedule,
 } from "./cron";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import { guestReminderCron, type RuntimeCronHost } from "./runtime-cron";
+
+{
+	const session = "workspace-reminder:own-chat";
+	const schedules = [
+		{
+			id: "own",
+			callback: "onCronFire",
+			type: "scheduled",
+			time: 2_000_000_000,
+			payload: {
+				source: "tool",
+				name: "chat-reminder-own",
+				sessionKey: session,
+			},
+		},
+		{
+			id: "other-chat",
+			callback: "onCronFire",
+			type: "scheduled",
+			time: 2_000_000_000,
+			payload: {
+				source: "tool",
+				name: "chat-reminder-other",
+				sessionKey: "workspace-reminder:other-chat",
+			},
+		},
+	] satisfies Awaited<ReturnType<RuntimeCronHost["listSchedules"]>>;
+	const host = {
+		ctx: {
+			storage: { get: async () => undefined, list: async () => new Map() },
+		},
+		listSchedules: async () => schedules,
+		getScheduleById: async (id: string) =>
+			schedules.find((row) => row.id === id),
+		cronProtectionError: async () => null,
+		cancelSchedule: async (id: string) => {
+			const index = schedules.findIndex((row) => row.id === id);
+			return index >= 0 && schedules.splice(index, 1).length === 1;
+		},
+	} as unknown as RuntimeCronHost;
+	const listed = (await guestReminderCron(
+		host,
+		{ action: "list" },
+		session,
+	)) as {
+		jobs: Array<{ id: string }>;
+	};
+	assert.deepEqual(
+		listed.jobs.map(({ id }) => id),
+		["own"],
+	);
+	assert.deepEqual(
+		await guestReminderCron(
+			host,
+			{ action: "remove", id: "other-chat" },
+			session,
+		),
+		{
+			ok: false,
+			error: "No active reminder with that ID in this chat.",
+		},
+	);
+	assert.deepEqual(
+		await guestReminderCron(host, { action: "remove", id: "own" }, session),
+		{
+			ok: true,
+			removed: true,
+			id: "own",
+		},
+	);
+	assert.deepEqual(
+		schedules.map(({ id }) => id),
+		["other-chat"],
+	);
+}
 
 // resolveCronSessionKey ------------------------------------------------------
 assert.equal(

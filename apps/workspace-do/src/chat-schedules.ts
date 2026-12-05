@@ -87,7 +87,9 @@ export function chatSchedules(
 				turn.conversationId,
 				turn.actorId,
 			);
-			return { cancelled: Boolean(deleted) };
+			if (!deleted)
+				throw new Error("No active schedule with that ID in this chat.");
+			return { cancelled: true };
 		},
 	};
 }

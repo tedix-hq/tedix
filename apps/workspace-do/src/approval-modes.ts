@@ -1,5 +1,8 @@
 import { isWorkspaceFileOperation } from "./file-actions";
-import { GUEST_BROWSER_TOOLS } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import {
+	GUEST_BROWSER_TOOLS,
+	GUEST_CRON_TOOL,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { namesOtherOrganization } from "@tedix/api-contract/utils/approval-holds";
 /**
  * Which of the agent's actions wait for the person, by approval mode. Every
@@ -47,6 +50,25 @@ export function removesContent(args: unknown[]): boolean {
 
 /** A tedi tool call routed to the workspace approval gate. */
 export const TEDI_TOOL_RESOURCE = "tedi_tool";
+
+export function tediSchedulerAction(input: unknown): unknown {
+	const call = input as { tool?: unknown; args?: { action?: unknown } } | null;
+	return typeof call?.tool === "string" && call.tool.trim() === GUEST_CRON_TOOL
+		? call.args?.action
+		: undefined;
+}
+
+/** Scheduler approvals cover the saved call in the chat that requested them. */
+export function isChatSchedulerChange(
+	resource: string,
+	operation: string,
+	input: unknown,
+): boolean {
+	if (resource === "chat") return operation === "cancelSchedule";
+	if (resource !== TEDI_TOOL_RESOURCE || operation !== "call") return false;
+	const action = tediSchedulerAction(input);
+	return action === "add" || action === "remove";
+}
 
 /** Classes of the shared vocabulary that ask in every mode, by tool name. */
 const ALWAYS_TOOL_CLASSES = new Set([

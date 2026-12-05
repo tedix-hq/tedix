@@ -48,6 +48,7 @@ import {
 	cronProtectionError,
 	cronTool,
 	durableObjectReference,
+	guestReminderCron,
 	isOrphanedIsolateForCron,
 	loadPolicyPackCronTemplates,
 	maybeReconcileCrons,
@@ -2613,7 +2614,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 					true,
 				),
 			scheduleGuestReminder: (input, sessionKey) =>
-				parent.cronTool(input, sessionKey),
+				guestReminderCron(parent.cronHost(), input, sessionKey),
 			getPoppyAgentTools: () =>
 				createPoppyAgentAiTools({
 					enabled: parent.state.poppyAgentEnabled,

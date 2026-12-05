@@ -27,7 +27,12 @@ import {
 	type LedgerQuery,
 } from "@tedix/agent-governance/types";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { actionClass, STAGED_REASON, stagesCall } from "./approval-modes";
+import {
+	actionClass,
+	STAGED_REASON,
+	stagesCall,
+	isChatSchedulerChange,
+} from "./approval-modes";
 import { isWorkspaceFileOperation } from "./file-actions";
 import type { WorkspaceStorage } from "./runtime";
 
@@ -245,6 +250,7 @@ export interface TurnHolds {
 	approvedAll: (resource: string, cls: ActionClass) => boolean;
 	/** A signed-in person sent the turn themself: a held file or Work write stages. */
 	personSent?: boolean;
+	approvalRequestId?: string;
 }
 
 function holdFor(
@@ -314,13 +320,23 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 	 * A receipt covers exactly one call: same resource, operation and
 	 * argument hash as the held call, and not yet consumed by a run.
 	 */
-	private async receiptFor(call: CallDescription) {
+	private async receiptFor(call: CallDescription, holds?: TurnHolds) {
+		// A scheduler receipt belongs to the replay of this chat's saved call,
+		// even if another conversation happened to submit identical arguments.
+		const scoped = isChatSchedulerChange(
+			call.resource,
+			call.operation,
+			Array.isArray(call.args) ? call.args[0] : call.args,
+		);
+		const requestId = scoped ? holds?.approvalRequestId : undefined;
+		if (scoped && !requestId) return undefined;
 		const argsHash = await hashValue(call.args);
 		const [row] = this.storage.exec<{ request_id: string; state: string }>(
-			"SELECT request_id, state FROM approval_receipts WHERE resource = ? AND operation = ? AND args_hash = ? AND consumed = 0 ORDER BY decided_at DESC LIMIT 1",
+			`SELECT request_id, state FROM approval_receipts WHERE resource = ? AND operation = ? AND args_hash = ? AND consumed = 0 ${requestId ? "AND request_id = ?" : ""} ORDER BY decided_at DESC LIMIT 1`,
 			call.resource,
 			call.operation,
 			argsHash,
+			...(requestId ? [requestId] : []),
 		);
 		return row;
 	}
@@ -335,14 +351,14 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 			return { state: "granted", reason: "approved_for_this_turn" };
 		if (hold === "stage") {
 			// Accepting a staged change runs its call once with the receipt.
-			const receipt = await this.receiptFor(call);
+			const receipt = await this.receiptFor(call, holds);
 			if (receipt?.state === "approved") return { state: "granted" };
 			if (receipt?.state === "denied") return { state: "denied" };
 			return { state: "pending", reason: STAGED_REASON };
 		}
 		if (hold === "refuse") {
 			// A decision the person made on a card before still counts.
-			const receipt = await this.receiptFor(call);
+			const receipt = await this.receiptFor(call, holds);
 			return receipt?.state === "approved"
 				? { state: "granted" }
 				: { state: "denied", reason: READ_ONLY_REASON };
@@ -378,7 +394,7 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 			if (!this.policy.writesNeedApproval && !call.destructive)
 				return { state: "not_required" };
 		}
-		const receipt = await this.receiptFor(call);
+		const receipt = await this.receiptFor(call, holds);
 		if (receipt?.state === "approved") return { state: "granted" };
 		if (receipt?.state === "denied") return { state: "denied" };
 		return { state: "pending" };
@@ -388,7 +404,8 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 	under(holds: TurnHolds): ComplianceAdapter {
 		return {
 			check: (call) => this.check(call, holds),
-			record: (call, decision, outcome) => this.record(call, decision, outcome),
+			record: (call, decision, outcome) =>
+				this.record(call, decision, outcome, holds),
 		};
 	}
 
@@ -410,11 +427,12 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 		call: CallDescription,
 		decision: ComplianceDecision,
 		outcome: CallOutcome,
+		holds?: TurnHolds,
 	): Promise<void> {
 		// A granted receipt is spent by the run it covered, applied or not.
 		if (decision.verdict !== "allow" || outcome.status === "not_applied")
 			return;
-		const receipt = await this.receiptFor(call);
+		const receipt = await this.receiptFor(call, holds);
 		if (receipt?.state === "approved") {
 			this.storage.run(
 				"UPDATE approval_receipts SET consumed = 1 WHERE request_id = ?",

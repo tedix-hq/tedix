@@ -3,6 +3,7 @@ import type {
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { isWorkspaceFileAction } from "./file-actions";
+import { tediSchedulerAction } from "./approval-modes";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type {
 	WorkspaceChatAttachment,
@@ -702,8 +703,12 @@ export function stepSummary(
 ): string | undefined {
 	if (binding === "machine" && method === "call")
 		return readOnlyCommandSummary(input, value);
+	if (binding === "chat" && method === "cancelSchedule")
+		return "Chat schedule cancelled";
 	if (binding === "tedi" && method === "call") {
 		const status = (value as { status?: unknown } | null)?.status;
+		if (status === "ok" && tediSchedulerAction(input) === "remove")
+			return "Reminder cancelled";
 		if (status === "ok") return "Returned a result";
 		if (status === "needsApproval") return "Waiting for approval";
 		return undefined;
@@ -874,6 +879,7 @@ export function stepLabel(
 		},
 	};
 	const write =
+		(binding === "chat" && method === "cancelSchedule") ||
 		isWorkspaceFileAction(binding, method) ||
 		(binding === "apps" &&
 			[
@@ -901,6 +907,16 @@ export function stepLabel(
 	const created = method === "create" ? createdThing(binding, input) : null;
 	const tediTool =
 		binding === "tedi" && method === "call" ? tediToolName(input) : null;
+	if (tediTool) {
+		switch (tediSchedulerAction(input)) {
+			case "add":
+				return { label: "Setting a reminder", kind: "write" };
+			case "remove":
+				return { label: "Cancelling a reminder", kind: "write" };
+			case "list":
+				return { label: "Listing reminders in this chat", kind: "read" };
+		}
+	}
 	return {
 		label: created
 			? `Creating ${created}`

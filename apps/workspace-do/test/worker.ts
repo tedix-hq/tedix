@@ -613,9 +613,20 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 	async guestToolRun(input: {
 		tool: string;
 		workspaceId: string;
+		args?: { action?: string; id?: string };
 		browserApprovalId?: string;
 	}) {
 		await this.#record("guestToolRun", input);
+		if (input.tool === "cron" && input.args?.action === "remove")
+			return input.args.id === "reminder"
+				? {
+						status: "ok",
+						result: { ok: true, removed: true, id: input.args.id },
+					}
+				: {
+						status: "error",
+						message: "No active reminder with that ID in this chat.",
+					};
 		if (input.tool === "browser_execute") {
 			if (
 				!input.browserApprovalId &&

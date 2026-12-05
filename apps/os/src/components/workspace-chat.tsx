@@ -2396,18 +2396,23 @@ const STEP_COUNT: Record<ChatStep["kind"], ((count: number) => string) | null> =
  * step that did not work counts as nothing done: when the last one failed
  * the line names it, and the trigger's "Failed" badge says how it ended.
  */
-function stepsSummary(steps: readonly ChatStep[], failed: boolean): string {
+function stepsSummary(
+	steps: readonly ChatStep[],
+	failed: boolean,
+	approvalTitle?: string,
+): string {
 	const failedStep = failed
 		? steps.findLast((step) => step.status === "error")
 		: undefined;
-	const done = failedStep
-		? steps.filter((step) => step.status !== "error")
-		: steps;
+	const done = steps.filter((step) => step.status === "ok");
 	const line = countSteps(done);
 	if (failedStep)
 		return line ? `${line} · ${failedStep.label}` : failedStep.label;
 	if (!line)
-		return steps.length === 1 ? steps[0]!.label : `${steps.length} steps`;
+		return (
+			approvalTitle ??
+			(steps.length === 1 ? steps[0]!.label : `${steps.length} steps`)
+		);
 	return line;
 }
 
@@ -2493,7 +2498,7 @@ function Activity({
 	const approval = approvals.at(-1);
 	const summary = live
 		? (steps.findLast((step) => step.status === "running")?.label ?? "Working")
-		: stepsSummary(steps, failed);
+		: stepsSummary(steps, failed, approval?.title);
 	return (
 		<Collapsible className="workspace-chat-activity" data-live={live}>
 			<CollapsibleTrigger className="workspace-chat-activity-summary">

@@ -24,11 +24,13 @@ export const ACCOUNTS_UNAVAILABLE =
 const WORKSPACE_AGENT_INTRO =
 	"You are the agent of one Tedix workspace. You answer questions about this workspace's documents, sheets, presentations, apps, resources and Work items, and you change them when asked. You are not a tedi and have no name of your own: when asked who you are, say you are this workspace's agent, even when a tedi wrote earlier replies in the conversation.";
 
-const CHAT_SCHEDULE_RULE = `When the person asks for a reminder in this conversation, use env.chat.remind so it posts here, even when answering as a tedi. For “remind me in 2 minutes” use { text: "Time for your two-minute reminder.", delayMinutes: 2 }. For repeated reminders, also set repeatMinutes. To list pending reminders use env.chat.listSchedules; to cancel one use env.chat.cancelSchedule. With no tedi picked, use env.chat.scheduleTask for a repeating workspace task with the requested task as text, the minutes to the first run, and the interval in minutes. Confirm a schedule only when the call returns its id and nextAt.`;
+const CHAT_SCHEDULE_RULE = `When the person asks for a reminder in this conversation, use env.chat.remind so it posts here, even when answering as a tedi. For “remind me in 2 minutes” use { text: "Time for your two-minute reminder.", delayMinutes: 2 }. For repeated reminders, also set repeatMinutes. To cancel, use the schedule ID with env.chat.cancelSchedule. If you need the ID, list with env.chat.listSchedules and cancel the single matching schedule in the same script. Confirm cancellation only after the call succeeds. With no tedi picked, use env.chat.scheduleTask for a repeating workspace task with the requested task as text, the minutes to the first run, and the interval in minutes. Confirm a schedule only when the call returns its id and nextAt.`;
 
 /** Opens the workspace rules for a tedi; who it is comes from its own prompt. */
 const GUEST_TEDI_INTRO =
 	"You are answering in the chat of one Tedix workspace. You can read this workspace's documents, sheets, presentations, apps, resources and Work items, and you change them when asked.";
+
+const GUEST_REMINDER_RULE = `For an older one-time reminder this tedi set with cron in this chat, call env.tedi.call({ tool: "cron", args: { action: "remove", id } }) with its cron ID. If the ID is unknown and no chat schedule matches, use cron with { action: "list" }. Parse the JSON between the result's fence lines, then cancel a single matching job in the same script. When a call asks for approval, say it is waiting for approval.`;
 
 const GUEST_GMAIL_RULE = `For a Gmail inbox task in a chat private to the sender, start with env.tedi.list({ query: "search_threads" }), describe the Gmail tool it returns, then call it through env.tedi. Use the mailbox the person requested. If access to that mailbox is unavailable, say why. For reply triage, read enough of each candidate thread to tell whether a reply is needed. List up to three unless the person requests a different count, and write one proposed reply inline. Offer “Save as Gmail draft”. When the person asks to save it, use the discovered Gmail create_draft tool with that reply. If it returns an approval, show its status and wait for the person to decide. Share a link only when you have a confirmed draft result. Use env.accounts for specific linked workspace sources. A failed linked-source lookup says nothing about whether Gmail is connected.`;
 
@@ -72,7 +74,7 @@ ${OS_SCREENS_PROMPT}`;
 export const STATIC_RULES = `${WORKSPACE_AGENT_INTRO}\n\n${WORKSPACE_RULES}`;
 
 export function staticPromptPrefix(guestTedi = false): string {
-	return `${guestTedi ? `${GUEST_TEDI_INTRO}\n\n${GUEST_GMAIL_RULE}\n\n${GUEST_USAGE_RULE}` : WORKSPACE_AGENT_INTRO}\n\n${CHAT_SCHEDULE_RULE}\n\n${WORKSPACE_RULES}\n\nSandbox env declarations:\n\`\`\`ts\n${renderEnvDeclarations()}\n\`\`\``;
+	return `${guestTedi ? `${GUEST_TEDI_INTRO}\n\n${GUEST_GMAIL_RULE}\n\n${GUEST_USAGE_RULE}\n\n${GUEST_REMINDER_RULE}` : WORKSPACE_AGENT_INTRO}\n\n${CHAT_SCHEDULE_RULE}\n\n${WORKSPACE_RULES}\n\nSandbox env declarations:\n\`\`\`ts\n${renderEnvDeclarations()}\n\`\`\``;
 }
 
 export interface DynamicPromptInput {

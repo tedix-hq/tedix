@@ -4535,28 +4535,155 @@ describe("WorkspaceDO", () => {
 			);
 		});
 
-		test("tedi reminders follow the workspace chat approval mode", async () => {
+		test("approving a chat reminder cancellation updates the original step", async () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
-			const call = (tool: string) =>
-				`export default async ({tedi}) => tedi.call({ tool: ${JSON.stringify(tool)} })`;
-			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
-			const cron = await ask(
+			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			const { conversationId } = await ask(
 				ws,
 				own,
-				call("cron"),
-				"Waiting for approval.",
-				"Set a reminder.",
+				`export default ({chat}) => chat.remind({ text: "Take a break", delayMinutes: 60 })`,
+				"Scheduled.",
+				"Remind me to take a break in an hour.",
+				"tedi1",
+			);
+			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_every_time" });
+			await ws.scriptModel(own, [
+				{
+					code: `export default async ({chat}) => {
+					const [reminder] = await chat.listSchedules();
+					return chat.cancelSchedule({ id: reminder.id });
+				}`,
+				},
+				{ text: "Waiting for approval." },
+			]);
+			const { turnId } = await ws.sendTurn(own, {
+				conversationId,
+				actorKind: "user",
+				actorId: "u1",
+				tediId: "tedi1",
+				text: "Cancel that reminder.",
+			});
+			await ws.awaitTurn(own, turnId, 20_000);
+			const events = await ws.readEvents(own, { conversationId });
+			const card = events.find(
+				(event) =>
+					event.type === "approval.requested" && event.turnId === turnId,
+			);
+			if (!card || card.type !== "approval.requested")
+				throw new Error("Missing chat reminder cancellation card");
+			const listSchedules = () =>
+				runInDurableObject(ws, (_instance, state) =>
+					state.storage.sql.exec("SELECT id FROM chat_schedules").toArray(),
+				);
+			expect(await listSchedules()).toEqual([card.input]);
+			await ws.scriptModel(own, [{ text: "Cancelled." }]);
+			const decided = await ws.decideApproval(own, {
+				approvalId: card.approvalId,
+				decision: "approve",
+				by: "u1",
+			});
+			if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
+			expect(await listSchedules()).toEqual([]);
+			const settled = await ws.readEvents(own, { conversationId });
+			expect(
+				settled.findLast(
+					(event) =>
+						event.type === "step.finished" && event.stepId === card.stepId,
+				),
+			).toMatchObject({ status: "ok", summary: "Chat schedule cancelled" });
+		});
+
+		test("cancelling a tedi reminder runs once or reuses the held step in the same chat", async () => {
+			const { own, ws } = await setup();
+			await privateTo(own, "u1");
+			const cancel = (id: string) => ({
+				tool: "cron",
+				args: { action: "remove", id },
+			});
+			const call = (id: string) =>
+				`export default async ({tedi}) => tedi.call(${JSON.stringify(cancel(id))})`;
+			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			const direct = await ask(
+				ws,
+				own,
+				call("reminder"),
+				"Cancelled.",
+				"Cancel it.",
 				"tedi1",
 			);
 			expect(
-				cron.events.some((event) => event.type === "approval.requested"),
-			).toBe(true);
+				direct.events.some((event) => event.type === "approval.requested"),
+			).toBe(false);
+			expect(direct.events).toContainEqual(
+				expect.objectContaining({
+					type: "step.finished",
+					status: "ok",
+					summary: "Reminder cancelled",
+				}),
+			);
 			expect(
-				(await guestCalls(cron.conversationId)).some(
+				(await guestCalls(direct.conversationId)).filter(
 					(entry) => entry.method === "guestToolRun",
 				),
-			).toBe(false);
+			).toHaveLength(1);
+
+			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
+			for (const [id, expected] of [
+				["reminder", "applied"],
+				["missing", "failed"],
+			] as const) {
+				const held = await ask(
+					ws,
+					own,
+					call(id),
+					"Waiting.",
+					"Cancel it.",
+					"tedi1",
+				);
+				const card = held.events.find(
+					(event) => event.type === "approval.requested",
+				);
+				if (!card || card.type !== "approval.requested")
+					throw new Error("Missing reminder card");
+				expect(card).toMatchObject({
+					turnId: held.turnId,
+					title: "Cancelling a reminder",
+					input: cancel(id),
+				});
+				const runs = async () =>
+					(await guestCalls(held.conversationId)).filter(
+						(entry) => entry.method === "guestToolRun",
+					);
+				expect(await runs()).toHaveLength(0);
+				await ws.scriptModel(own, [{ text: "Done." }]);
+				const decided = await ws.decideApproval(own, {
+					approvalId: card.approvalId,
+					decision: "approve",
+					by: "u1",
+				});
+				if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
+				const events = await ws.readEvents(own, {
+					conversationId: held.conversationId,
+				});
+				expect(events).toContainEqual(
+					expect.objectContaining({
+						type: "approval.executed",
+						approvalId: card.approvalId,
+						status: expected,
+					}),
+				);
+				const step = events.findLast(
+					(event) =>
+						event.type === "step.finished" && event.stepId === card.stepId,
+				);
+				expect(step).toMatchObject(
+					expected === "applied"
+						? { status: "ok", summary: "Reminder cancelled" }
+						: { status: "error" },
+				);
+				expect(await runs()).toHaveLength(1);
+			}
 		});
 
 		test("the finished turn goes to the tedi after the reply", async () => {
