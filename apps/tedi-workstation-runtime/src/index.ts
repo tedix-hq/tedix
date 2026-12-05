@@ -2,6 +2,10 @@ import { NativeContainerSandbox } from "@tedix/container-runtime/sandbox";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { outboundEgressHandler } from "./egress";
 import { WORKSTATION_RUNTIME_EVENT_SHAPE_VERSION } from "./event-shape";
+import {
+	durableObjectNamespace,
+	durableObjectNewUniqueId,
+} from "@tedix/worker-kit/durable-objects";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { workstationHealth } from "./health";
 import {
@@ -17,6 +21,7 @@ import {
 	type WorkstationSnapshotFence,
 } from "./snapshot-resume";
 import { emitSnapshotMetric } from "./snapshot-observability";
+import { EXPORT_WORKSPACE, IMPORT_WORKSPACE } from "./snapshot-migration";
 
 const RESUME_SNAPSHOT_KEY = "native-resume-snapshot";
 const SNAPSHOT_ALARM_DELAY_MS = 9 * 60 * 1000;
@@ -35,6 +40,7 @@ update-ca-certificates --fresh >/dev/null
 `;
 
 export interface TediRuntimeEnv {
+	TediWorkstationRuntimeSandbox: DurableObjectNamespace<TediWorkstationRuntimeSandbox>;
 	API_SERVICE?: Fetcher;
 	CF_ACCOUNT_ID?: string;
 	CLOUDFLARE_API_TOKEN?: string;
@@ -104,6 +110,8 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 	#snapshotFence: WorkstationSnapshotFence | null | undefined;
 	#containerAccesses = 0;
 	#idleSnapshot?: Promise<void>;
+	#access: Promise<void> | undefined;
+	#checkedMigration = false;
 
 	constructor(ctx: TediWorkstationState, env: TediRuntimeEnv) {
 		super(ctx, env);
@@ -143,6 +151,101 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 		return this.#snapshotFence;
 	}
 
+	protected override async ensureContainer(): Promise<void> {
+		if (this.#access) return this.#access;
+		this.#access = this.#ensureReady();
+		try {
+			await this.#access;
+		} catch (error) {
+			this.#checkedMigration = false;
+			throw error;
+		} finally {
+			this.#access = undefined;
+		}
+	}
+
+	async #ensureReady(): Promise<void> {
+		if (!this.#checkedMigration && this.container.running) {
+			const saved =
+				await this.ctx.storage.get<WorkstationResumeSnapshot>(
+					RESUME_SNAPSHOT_KEY,
+				);
+			// A previous isolate may have stopped halfway through extraction.
+			if (saved?.migrationStarted)
+				await this.container.destroy("interrupted workstation image migration");
+		}
+		this.#checkedMigration = true;
+		await super.ensureContainer();
+	}
+
+	async #migrateSnapshot(
+		saved: WorkstationResumeSnapshot,
+		options: ContainerStartupOptions,
+	): Promise<void> {
+		const binding = this.env.TediWorkstationRuntimeSandbox;
+		const source = durableObjectNamespace(binding, this.env).get(
+			durableObjectNewUniqueId(binding, this.env),
+		);
+		await this.ctx.storage.put(RESUME_SNAPSHOT_KEY, {
+			...saved,
+			migrationStarted: true,
+		} satisfies WorkstationResumeSnapshot);
+		try {
+			this.container.start(options);
+			const imported = await this.container.exec(
+				["/bin/sh", "-c", IMPORT_WORKSPACE],
+				{ stdin: "pipe", stdout: "ignore", stderr: "ignore" },
+			);
+			if (!imported.stdin)
+				throw new Error("Workstation image migration input is unavailable");
+			await Promise.all([
+				source.exportResumeArchive(saved.snapshot.id, imported.stdin),
+				imported.exitCode.then((code) => {
+					if (code !== 0)
+						throw new Error(
+							"Workstation image migration could not import its archive",
+						);
+				}),
+			]);
+			const fence = await this.#currentSnapshotFence();
+			if (!fence || !snapshotMatches(saved, { fence, image: saved.image }))
+				throw new Error("Workstation lease changed during image migration");
+			await this.ctx.storage.delete(RESUME_SNAPSHOT_KEY);
+		} catch (error) {
+			if (this.container.running)
+				await this.container.destroy("workstation image migration failed");
+			throw error;
+		} finally {
+			this.ctx.waitUntil(source.destroy().catch(() => undefined));
+		}
+	}
+
+	// Internal RPC on a fresh helper DO, whose ID never leaves this Worker.
+	async exportResumeArchive(
+		snapshotId: string,
+		target: WritableStream,
+	): Promise<void> {
+		if (this.container.running || this.ctx.id.name)
+			throw new Error("Workstation archive requires a disposable container");
+		this.container.start({
+			containerSnapshot: { id: snapshotId },
+			instance: "standard-1",
+			enableInternet: false,
+		});
+		await this.container.setInactivityTimeout(this.inactivityTimeoutMs);
+		const exported = await this.container.exec(
+			["/bin/sh", "-c", EXPORT_WORKSPACE],
+			{ stderr: "ignore" },
+		);
+		if (!exported.stdout)
+			throw new Error("Workstation image migration archive is unavailable");
+		await exported.stdout.pipeTo(target);
+		if ((await exported.exitCode) !== 0)
+			throw new Error(
+				"Workstation image migration could not export its archive",
+			);
+	}
+
 	protected override async startContainer(): Promise<void> {
 		const options = this.startOptions();
 		const image = options.image;
@@ -156,14 +259,36 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 		const ageMs = Number.isFinite(createdAtMs)
 			? Math.max(0, Date.now() - createdAtMs)
 			: 0;
-		let fallbackReason:
-			| "expired"
-			| "image_mismatch"
-			| "fence_mismatch"
-			| "missing_fence"
-			| "provider_rejected"
-			| null = null;
-		if (saved && fence && snapshotMatches(saved, { fence, image })) {
+		const mismatch = saved
+			? snapshotMismatchReason(saved, { fence, image })
+			: null;
+		let fallbackReason: typeof mismatch | "provider_rejected" = null;
+		if (saved && mismatch === "image_mismatch") {
+			const startedAt = Date.now();
+			try {
+				await this.#migrateSnapshot(saved, options);
+				emitSnapshotMetric(this.env.RUNTIME_ANALYTICS, {
+					operation: "migrate",
+					outcome: "success",
+					reason: "image_mismatch",
+					durationMs: Date.now() - startedAt,
+					ageMs,
+					retainedReference: 0,
+				});
+				return;
+			} catch (error) {
+				emitSnapshotMetric(this.env.RUNTIME_ANALYTICS, {
+					operation: "migrate",
+					outcome: "failure",
+					reason: "image_mismatch",
+					durationMs: Date.now() - startedAt,
+					ageMs,
+					retainedReference: 1,
+				});
+				throw error;
+			}
+		}
+		if (saved && mismatch === null) {
 			const startedAt = Date.now();
 			try {
 				const { image: _image, ...restoreOptions } = options;
@@ -198,8 +323,7 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 				});
 			}
 		} else if (saved) {
-			fallbackReason =
-				snapshotMismatchReason(saved, { fence, image }) ?? "fence_mismatch";
+			fallbackReason = mismatch ?? "fence_mismatch";
 			await this.ctx.storage.delete(RESUME_SNAPSHOT_KEY);
 			emitSnapshotMetric(this.env.RUNTIME_ANALYTICS, {
 				operation: "discard",
@@ -310,6 +434,8 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 		| { status: "saved"; snapshotId: string; expiresAt: string }
 		| { status: "not_running" | "missing_fence" }
 	> {
+		// Never snapshot a container that is still importing its workspace.
+		await this.#access?.catch(() => undefined);
 		if (!this.container.running) {
 			emitSnapshotMetric(this.env.RUNTIME_ANALYTICS, {
 				operation: "create",

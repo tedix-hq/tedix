@@ -1,4 +1,9 @@
-export type SnapshotOperation = "create" | "restore" | "discard" | "fallback";
+export type SnapshotOperation =
+	| "create"
+	| "restore"
+	| "migrate"
+	| "discard"
+	| "fallback";
 export type SnapshotOutcome = "success" | "failure" | "skipped";
 export type SnapshotReason =
 	| "none"

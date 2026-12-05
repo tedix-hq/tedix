@@ -14,6 +14,7 @@ export interface WorkstationResumeSnapshot {
 	fence: WorkstationSnapshotFence;
 	image: string;
 	snapshot: ContainerSnapshot;
+	migrationStarted?: true;
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -88,8 +89,13 @@ export function snapshotMismatchReason(
 	const expiresAt = Date.parse(record.expiresAt);
 	if (!Number.isFinite(expiresAt) || expiresAt <= (input.now ?? Date.now()))
 		return "expired";
-	if (record.image !== input.image) return "image_mismatch";
-	return snapshotMatches(record, { ...input, fence: input.fence })
-		? null
-		: "fence_mismatch";
+	if (
+		!snapshotMatches(record, {
+			...input,
+			image: record.image,
+			fence: input.fence,
+		})
+	)
+		return "fence_mismatch";
+	return record.image === input.image ? null : "image_mismatch";
 }

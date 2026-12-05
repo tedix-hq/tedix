@@ -10,11 +10,13 @@ The Durable Object records a logical execution intent before dispatch, then
 persists its native process ID before returning success. Unknown launch outcomes
 are never replayed. After nine idle minutes, the Durable Object saves a native
 image-bound filesystem snapshot and destroys the container. The next access on
-the exact same lease fence restores that snapshot. Process memory is never
-restored. Tedix also owns portable repository checkpoints and retained
-artifacts; those remain the recovery path after snapshot expiry, an image
-change, or a provider restore failure. The Agent runtime keeps tedi cognition
-and lightweight Computer scratch storage separately.
+the exact same lease fence restores that snapshot. When the image changes, the
+runtime starts a fresh container on the new image and streams the old checkout
+and package cache from the saved snapshot. A failed transfer keeps the snapshot
+available for retry until it expires. Portable repository checkpoints and
+retained artifacts remain available for recovery after snapshot expiry. The
+Agent runtime keeps tedi cognition and lightweight Computer scratch storage
+separately.
 
 | Path                                                | Purpose                                      |
 | --------------------------------------------------- | -------------------------------------------- |

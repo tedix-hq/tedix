@@ -14,7 +14,9 @@ const fixture = vi.hoisted(() => {
 				: null,
 		),
 		setInactivityTimeout: vi.fn(async () => undefined),
-		exec: vi.fn(async (_argv: string[]) => ({
+		exec: vi.fn(async (_argv: string[], _options?: ContainerExecOptions) => ({
+			stdin: new WritableStream(),
+			exitCode: Promise.resolve(0),
 			output: async () => ({
 				exitCode: 0,
 				stdout: new ArrayBuffer(0),
@@ -28,7 +30,17 @@ const fixture = vi.hoisted(() => {
 		interceptAllOutboundHttp: vi.fn(async () => undefined),
 		interceptOutboundHttps: vi.fn(async () => undefined),
 	};
-	return { rows, container, alarm: null as number | null };
+	return {
+		rows,
+		container,
+		source: {
+			exportResumeArchive: vi.fn(
+				async (_id: string, _target: WritableStream) => undefined,
+			),
+			destroy: vi.fn(async () => undefined),
+		},
+		alarm: null as number | null,
+	};
 });
 
 vi.mock("cloudflare:workers", () => ({
@@ -61,12 +73,20 @@ const policy = {
 	workstationId: "workstation-1",
 	workItemId: "work-1",
 };
+const savedOnOldImage = () => ({
+	createdAt: "2026-10-01T00:00:00.000Z",
+	expiresAt: "2099-10-01T00:00:00.000Z",
+	fence: policy,
+	image: "registry/workstation@sha256:old",
+	snapshot: { id: "snapshot-1", size: 10 },
+});
 const host = () =>
 	new TediWorkstationRuntimeSandbox(
 		{
 			container: fixture.container,
 			id: { name: "workstation-1", toString: () => "native-id" },
 			blockConcurrencyWhile: (callback: () => Promise<void>) => callback(),
+			waitUntil: (_task: Promise<unknown>) => {},
 			storage: {
 				get: async (key: string) => fixture.rows.get(key),
 				put: async (key: string, value: unknown) =>
@@ -81,7 +101,13 @@ const host = () =>
 				WorkstationOutbound: () => ({}),
 			},
 		} as never,
-		{ ENVIRONMENT: "test" } as never,
+		{
+			ENVIRONMENT: "test",
+			TediWorkstationRuntimeSandbox: {
+				newUniqueId: () => "disposable-id",
+				get: () => fixture.source,
+			},
+		} as never,
 	);
 
 beforeEach(() => {
@@ -95,6 +121,8 @@ beforeEach(() => {
 		fixture.container.exec,
 		fixture.container.snapshotContainer,
 		fixture.container.destroy,
+		fixture.source.exportResumeArchive,
+		fixture.source.destroy,
 	])
 		fn.mockReset();
 });
@@ -114,6 +142,8 @@ describe("workstation HTTPS interception trust", () => {
 
 	it("fails the start when the CA cannot be trusted", async () => {
 		fixture.container.exec.mockImplementationOnce(async () => ({
+			stdin: new WritableStream(),
+			exitCode: Promise.resolve(1),
 			output: async () => ({
 				exitCode: 1,
 				stdout: new ArrayBuffer(0),
@@ -172,6 +202,8 @@ describe("native workstation snapshot resume", () => {
 				buildStartedAt !== undefined &&
 				now - buildStartedAt < 20 * minute;
 			return {
+				stdin: new WritableStream(),
+				exitCode: Promise.resolve(0),
 				output: async () => ({
 					exitCode: 0,
 					stdout: new TextEncoder().encode(active ? "active\n" : "")
@@ -224,14 +256,56 @@ describe("native workstation snapshot resume", () => {
 		}
 	});
 
-	it("deletes a mismatched lease snapshot and cold starts", async () => {
-		fixture.rows.set("native-resume-snapshot", {
-			createdAt: "2026-10-01T00:00:00.000Z",
-			expiresAt: "2099-10-01T00:00:00.000Z",
-			fence: policy,
-			image: fixture.container.images.workstation,
-			snapshot: { id: "snapshot-1", size: 10 },
+	it("imports a saved workspace into the new image before exposing it", async () => {
+		fixture.rows.set("native-resume-snapshot", savedOnOldImage());
+		const resumed = host();
+		await resumed.setOutboundPolicy(policy);
+		await Promise.all([
+			resumed.readFile("/workspace"),
+			resumed.readFile("/workspace/repos"),
+		]);
+		expect(fixture.container.start).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ image: "registry/workstation@sha256:one" }),
+		);
+		expect(fixture.source.exportResumeArchive).toHaveBeenCalledExactlyOnceWith(
+			"snapshot-1",
+			expect.any(WritableStream),
+		);
+		expect(fixture.container.exec).toHaveBeenCalledWith(
+			["/bin/sh", "-c", expect.stringContaining("tar --ignore-zeros")],
+			{ stdin: "pipe", stdout: "ignore", stderr: "ignore" },
+		);
+		expect(fixture.source.destroy).toHaveBeenCalledTimes(1);
+		expect(fixture.rows.has("native-resume-snapshot")).toBe(false);
+	});
+
+	it("retains the snapshot and destroys the partial image if import fails", async () => {
+		fixture.rows.set("native-resume-snapshot", savedOnOldImage());
+		fixture.container.exec.mockResolvedValueOnce({
+			stdin: new WritableStream(),
+			exitCode: Promise.resolve(1),
+			output: async () => ({
+				exitCode: 1,
+				stdout: new ArrayBuffer(0),
+				stderr: new ArrayBuffer(0),
+			}),
 		});
+		const resumed = host();
+		await resumed.setOutboundPolicy(policy);
+		await expect(resumed.readFile("/workspace")).rejects.toThrow(
+			"could not import",
+		);
+		expect(fixture.container.running).toBe(false);
+		expect(fixture.rows.get("native-resume-snapshot")).toMatchObject({
+			migrationStarted: true,
+			snapshot: { id: "snapshot-1" },
+		});
+		await resumed.readFile("/workspace");
+		expect(fixture.rows.has("native-resume-snapshot")).toBe(false);
+	});
+
+	it("deletes a mismatched lease snapshot even when the image changed", async () => {
+		fixture.rows.set("native-resume-snapshot", savedOnOldImage());
 		const instance = host();
 		await instance.setOutboundPolicy({ ...policy, leaseId: "lease-2" });
 		await instance.readFile("/workspace");
@@ -241,6 +315,7 @@ describe("native workstation snapshot resume", () => {
 			}),
 		);
 		expect(fixture.rows.has("native-resume-snapshot")).toBe(false);
+		expect(fixture.source.exportResumeArchive).not.toHaveBeenCalled();
 	});
 
 	it("falls back to the declared image when the provider rejects restore", async () => {
