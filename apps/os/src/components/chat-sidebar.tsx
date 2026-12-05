@@ -50,6 +50,7 @@ import { SidebarLoading } from "@/components/kumo/sidebar";
 import { osApi } from "@/lib/api";
 import { pollingBackoff } from "@/lib/polling-backoff";
 import {
+	parseTediChatConversationId,
 	tediChatConversationId,
 	type TediChatListRow,
 } from "@/lib/chat-tedi-conversations";
@@ -199,11 +200,13 @@ export async function beginOptimisticConversationPatch(
 	workspaceId?: string,
 	includeArchived = false,
 	search?: string,
+	excludeAutomated = false,
 ): Promise<OptimisticConversationContext> {
 	const queryKey = homeConversationsQueryKey(
 		workspaceId,
 		includeArchived,
 		search,
+		excludeAutomated,
 	);
 	await queryClient.cancelQueries({ queryKey });
 	const previous = queryClient.getQueryData<ConversationPages>(queryKey);
@@ -234,17 +237,20 @@ export function conversationListInput({
 	includeArchived = false,
 	search,
 	pageParam,
+	excludeAutomated = false,
 }: {
 	workspaceId?: string;
 	includeArchived?: boolean;
 	search?: string;
 	pageParam?: string;
+	excludeAutomated?: boolean;
 }): ListHomeConversationsInput {
 	return {
 		limit: CONVERSATIONS_PAGE_LIMIT,
 		...(pageParam ? { cursor: pageParam } : {}),
 		workspaceId,
 		includeArchived,
+		...(excludeAutomated ? { excludeAutomated } : {}),
 		search: search?.trim() || undefined,
 	};
 }
@@ -258,6 +264,7 @@ export function conversationListQueryOptions(
 	workspaceId?: string,
 	includeArchived = false,
 	search?: string,
+	excludeAutomated = false,
 ) {
 	const normalizedSearch = search?.trim() || undefined;
 	return {
@@ -265,6 +272,7 @@ export function conversationListQueryOptions(
 			workspaceId,
 			includeArchived,
 			normalizedSearch,
+			excludeAutomated,
 		),
 		queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
 			osApi.kernelRuntime.listConversations(
@@ -273,6 +281,7 @@ export function conversationListQueryOptions(
 					workspaceId,
 					includeArchived,
 					search: normalizedSearch,
+					excludeAutomated,
 				}),
 			),
 		initialPageParam: undefined as string | undefined,
@@ -326,8 +335,39 @@ export function ChatSidebar({
 		return () => window.clearTimeout(timeout);
 	}, [search]);
 	const conversations = useInfiniteQuery(
-		conversationListQueryOptions(workspaceId, showArchived, normalizedSearch),
+		conversationListQueryOptions(
+			workspaceId,
+			showArchived,
+			normalizedSearch,
+			!showAutomated,
+		),
 	);
+	// Keep the open automated chat visible using the Show automated chats cache.
+	const needsActiveAutomated =
+		!showAutomated &&
+		activeConversationId !== null &&
+		!parseTediChatConversationId(activeConversationId) &&
+		conversations.isSuccess &&
+		!conversations.data.pages.some((page) =>
+			page.conversations?.some((row) => row.id === activeConversationId),
+		);
+	const allConversations = useInfiniteQuery({
+		...conversationListQueryOptions(
+			workspaceId,
+			showArchived,
+			normalizedSearch,
+		),
+		enabled: needsActiveAutomated,
+	});
+	const activeAutomated = needsActiveAutomated
+		? allConversations.data?.pages
+				.flatMap((page) => page.conversations ?? [])
+				.find(
+					(row) =>
+						row.id === activeConversationId &&
+						homeConversationOrigin(row) === "agent",
+				)
+		: undefined;
 	const messageSearch = useQuery({
 		queryKey: workspaceChatSearchKey(
 			personalWorkspace?.organizationId,
@@ -360,6 +400,7 @@ export function ChatSidebar({
 				byId.set(conversation.id, conversation);
 			}
 		}
+		if (activeAutomated) byId.set(activeAutomated.id, activeAutomated);
 		const extras = new Map<string, TediChatListRow>();
 		const query = normalizedSearch?.toLowerCase();
 		for (const conversation of extraConversations ?? []) {
@@ -392,6 +433,7 @@ export function ChatSidebar({
 		return { rows: [...byId.values()], extras };
 	}, [
 		conversations.data,
+		activeAutomated,
 		extraConversations,
 		normalizedSearch,
 		messageSearch.data,
@@ -432,6 +474,7 @@ export function ChatSidebar({
 			workspaceId,
 			showArchived,
 			normalizedSearch,
+			!showAutomated && conversationId !== activeAutomated?.id,
 		);
 	const rollbackOptimistic = (context: OptimisticConversationContext) =>
 		rollbackOptimisticConversationPatch(queryClient, context);

@@ -533,6 +533,7 @@ export const ListHomeConversationsInputSchema = z.object({
 	search: z.string().optional(),
 	channel: z.string().optional(),
 	includeArchived: z.boolean().optional(),
+	excludeAutomated: z.boolean().optional(),
 	/** Restrict the conversation projection to one canonical Workspace. */
 	workspaceId: z
 		.string()

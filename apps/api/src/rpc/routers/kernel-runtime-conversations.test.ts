@@ -341,9 +341,19 @@ describe("kernel runtime router: conversations", () => {
 		).toMatchObject({ origin: "human" });
 	});
 
-	it("listConversations reports an unstamped projection row as human", async () => {
+	it("filters automated conversations before the page limit and keeps unstamped rows", async () => {
 		const db = createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
+		for (let i = 0; i < 50; i += 1) {
+			db.conversationIndexRows.push(
+				normalizeKernelConversationInsert({
+					organizationId: ORG_ID,
+					conversationId: `home:automation-${i}`,
+					lastMessageAt: "2026-06-07T08:00:00.000Z",
+					origin: "agent",
+				}),
+			);
+		}
 		db.conversationIndexRows.push(
 			// A pre-stamp row: real history, `origin` never written.
 			normalizeKernelConversationInsert({
@@ -354,11 +364,17 @@ describe("kernel runtime router: conversations", () => {
 				messageCount: 6,
 			}),
 		);
-		const page = await client.listConversations({ limit: 10 });
-		const legacy = page.conversations.find(
-			(conversation) => conversation.id === "home:legacy",
-		);
-		expect(legacy?.origin).toBe("human");
+		const page = await client.listConversations({
+			limit: 50,
+			excludeAutomated: true,
+		});
+		expect(page.conversations).toMatchObject([
+			{ id: "home:legacy", origin: "human" },
+		]);
+		expect(page.nextCursor).toBeNull();
+		const all = await client.listConversations({ limit: 50 });
+		expect(all.conversations).toHaveLength(50);
+		expect(all.conversations.every((row) => row.origin === "agent")).toBe(true);
 	});
 
 	it("deleteConversation purges the runtime ledger and leaves a hidden tombstone", async () => {

@@ -607,6 +607,7 @@ export async function listKernelConversationsFromIndex(
 			search?: string;
 			workspaceId?: string;
 			includeArchived?: boolean;
+			excludeAutomated?: boolean;
 		};
 	},
 ): Promise<{
@@ -643,6 +644,7 @@ export async function listKernelConversationsFromIndex(
 				limit: fetchLimit,
 				workspaceId: input.list.workspaceId,
 				includeArchived: input.list.includeArchived,
+				excludeAutomated: input.list.excludeAutomated,
 			});
 	const authorizedWorkspaceConversations = new Set<string>();
 	for (const row of rows) {
@@ -744,6 +746,7 @@ export async function listKernelConversationsFromIndex(
 			continue;
 		if (row.deletedAt || (row.archivedAt && !input.list.includeArchived))
 			continue;
+		if (input.list.excludeAutomated && row.origin === "agent") continue;
 		// Ephemeral CI-smoke conversations are operational noise — never surface
 		// them in the operator sidebar / CLI list. They keep their event ledger.
 		if (isEphemeralHomeConversation(row.conversationId)) continue;

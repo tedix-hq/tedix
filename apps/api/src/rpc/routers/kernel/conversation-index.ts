@@ -430,6 +430,7 @@ export async function selectKernelConversationIndexPage(
 		limit: number;
 		workspaceId?: string;
 		includeArchived?: boolean;
+		excludeAutomated?: boolean;
 	},
 ): Promise<KernelConversationRow[]> {
 	return listKernelConversationPage(db, {

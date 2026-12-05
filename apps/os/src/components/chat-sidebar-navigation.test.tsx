@@ -69,11 +69,26 @@ function BackNavigationHarness() {
 }
 
 describe("workspace conversation back-navigation", () => {
-	it("keeps one infinite cache shape while switching from the header to the list", async () => {
-		listConversations.mockResolvedValue({
-			conversations: [CONVERSATION],
-			nextCursor: null,
-		});
+	it("loads the personal page after an automated page was cached by the header", async () => {
+		const openAutomated = {
+			...CONVERSATION,
+			title: "Open automated chat",
+			origin: "agent" as const,
+		};
+		const otherAutomated = {
+			...openAutomated,
+			id: "home:os:other-automation",
+			title: "Other automated chat",
+		};
+		const personal = { ...CONVERSATION, id: "home:os:personal" };
+		listConversations.mockImplementation(async ({ excludeAutomated }) =>
+			excludeAutomated
+				? { conversations: [personal], nextCursor: null }
+				: {
+						conversations: [openAutomated, otherAutomated],
+						nextCursor: "older-page",
+					},
+		);
 		const client = new QueryClient({
 			defaultOptions: { queries: { retry: false } },
 		});
@@ -97,12 +112,14 @@ describe("workspace conversation back-navigation", () => {
 		expect(listConversations).toHaveBeenCalledTimes(1);
 		await act(async () => {
 			await vi.waitFor(() => {
-				expect(host.textContent).toContain("Cache-safe navigation");
+				expect(host.textContent).toContain("Open automated chat");
 			});
 		});
 		expect(
 			client.getQueryData(conversationListQueryOptions(WORKSPACE_ID).queryKey),
-		).toMatchObject({ pages: [{ conversations: [CONVERSATION] }] });
+		).toMatchObject({
+			pages: [{ conversations: [openAutomated, otherAutomated] }],
+		});
 
 		await act(async () => {
 			(
@@ -114,14 +131,27 @@ describe("workspace conversation back-navigation", () => {
 
 		expect(host.textContent).toContain("Conversations");
 		expect(listWorkspaces).not.toHaveBeenCalled();
-		expect(host.textContent).toContain("Cache-safe navigation");
+		await act(async () => {
+			await vi.waitFor(() => {
+				expect(host.textContent).toContain(personal.title);
+				expect(host.textContent).toContain("Open automated chat");
+				expect(
+					host.querySelector('[aria-label="Search conversations"]'),
+				).not.toBeNull();
+			});
+		});
+		expect(host.textContent).not.toContain("Other automated chat");
 		expect(
-			client.getQueryData(conversationListQueryOptions(WORKSPACE_ID).queryKey),
-		).toMatchObject({ pages: [{ conversations: [CONVERSATION] }] });
+			client.getQueryData(
+				conversationListQueryOptions(WORKSPACE_ID, false, undefined, true)
+					.queryKey,
+			),
+		).toMatchObject({ pages: [{ conversations: [personal] }] });
 		expect(listConversations).toHaveBeenCalledWith({
 			limit: 50,
 			workspaceId: WORKSPACE_ID,
 			includeArchived: false,
+			excludeAutomated: true,
 		});
 	});
 });

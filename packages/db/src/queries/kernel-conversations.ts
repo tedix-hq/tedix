@@ -10,6 +10,7 @@ import {
 	isNotNull,
 	isNull,
 	lt,
+	ne,
 	notLike,
 	or,
 	sql,
@@ -519,6 +520,7 @@ export async function listKernelConversationPage(
 		limit: number;
 		workspaceId?: string;
 		includeArchived?: boolean;
+		excludeAutomated?: boolean;
 		/**
 		 * Conversation-id prefixes never shown in an operator list (CI marker-per-run
 		 * smoke threads). Filtered in SQL, not after the fact, so pages remain full.
@@ -547,6 +549,9 @@ export async function listKernelConversationPage(
 				eq(table.organizationId, input.organizationId),
 				isNull(table.deletedAt),
 				input.includeArchived ? undefined : isNull(table.archivedAt),
+				input.excludeAutomated
+					? or(isNull(table.origin), ne(table.origin, "agent"))
+					: undefined,
 				input.workspaceId
 					? eq(table.workspaceId, input.workspaceId)
 					: undefined,

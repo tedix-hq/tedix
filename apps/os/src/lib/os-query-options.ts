@@ -314,16 +314,17 @@ export const homeConversationsQueryKey = (
 	workspaceId?: string,
 	includeArchived = false,
 	search?: string,
+	excludeAutomated = false,
 ) =>
-	search
-		? ([
-				...osQuery.kernelRuntime.listConversations.key({ type: "query" }),
-				{ workspaceId: workspaceId ?? null, includeArchived, search },
-			] as const)
-		: ([
-				...osQuery.kernelRuntime.listConversations.key({ type: "query" }),
-				{ workspaceId: workspaceId ?? null, includeArchived },
-			] as const);
+	[
+		...homeConversationsQueryPrefix(),
+		{
+			workspaceId: workspaceId ?? null,
+			includeArchived,
+			...(search ? { search } : {}),
+			...(excludeAutomated ? { excludeAutomated } : {}),
+		},
+	] as const;
 
 /**
  * The provider catalog behind connect affordances, read by /admin/connections

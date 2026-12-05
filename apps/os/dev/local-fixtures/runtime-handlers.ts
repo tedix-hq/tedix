@@ -77,6 +77,7 @@ export const runtimeHandlers: Record<string, (input: never) => unknown> = {
 					(!input.workspaceId || row.workspaceId === input.workspaceId) &&
 					(!input.channel || row.channel === input.channel) &&
 					(input.includeArchived || row.status !== "archived") &&
+					(!input.excludeAutomated || row.origin !== "agent") &&
 					(!input.search ||
 						[row.id, row.title, row.channel].some((value) =>
 							value?.toLowerCase().includes(input.search!.toLowerCase()),
