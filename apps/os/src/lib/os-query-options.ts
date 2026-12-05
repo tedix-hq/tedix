@@ -186,6 +186,11 @@ export const workspaceWorkProjectsQueryOptions = (workspaceId: string) =>
 		input: { workspaceId, status: "active", limit: 100 },
 	});
 
+export const workspaceWorkOfferProjectsQueryOptions = (workspaceId: string) =>
+	osQuery.osWorkspaces.work.listOfferProjects.queryOptions({
+		input: { workspaceId },
+	});
+
 export const workflowRunInspectQueryOptions = (runId: string) =>
 	osQuery.skills.inspectWorkflowRun.queryOptions({ input: { runId } });
 

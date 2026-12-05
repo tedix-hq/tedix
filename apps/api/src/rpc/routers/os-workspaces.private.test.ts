@@ -37,6 +37,7 @@ import {
 	osGadgetRevisions,
 	osGadgets,
 	osWorkspaceResources,
+	osWorkspaceProjects,
 	osWorkspaces,
 	osWorkspaceSummaries,
 } from "@tedix/db/schema/os-workspaces";
@@ -45,6 +46,7 @@ import {
 	osOutputs,
 } from "@tedix/db/tenant-store/outputs-schema";
 import { userConfigs } from "@tedix/db/schema/user-configs";
+import { projects } from "@tedix/db/schema/projects";
 import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
 import {
 	osWorkspaceAccessEdges,
@@ -106,6 +108,8 @@ function createEnv(): CloudflareEnv {
 			auditDeliveryOutbox,
 			organizationMembers,
 			osWorkspaceResources,
+			osWorkspaceProjects,
+			projects,
 			osWorkspaceSummaries,
 			skillRuns,
 			skillWorkflowSources,
@@ -1704,6 +1708,65 @@ describe("workspace change record export", () => {
 });
 
 describe("a member's personal workspace", () => {
+	it("lists current Work offer projects only when linked and the person can accept", async () => {
+		const env = createEnv();
+		const owner = member(env, OWNER);
+		const { workspace } = await owner.workspaces.create({
+			name: "Scratch",
+			visibility: "private",
+		});
+		const list = () =>
+			owner.work.listOfferProjects({ workspaceId: workspace.id });
+		await expect(list()).resolves.toEqual({
+			items: [],
+			hasLinkedProjects: false,
+		});
+
+		const allowed = crypto.randomUUID();
+		const denied = crypto.randomUUID();
+		const unlinked = crypto.randomUUID();
+		const now = "2026-12-01T12:00:00.000Z";
+		const grant = JSON.stringify({
+			workOperators: {
+				version: 1,
+				userIds: ["canonical-robin"],
+				actions: ["acceptance"],
+			},
+		});
+		await env.DB.batch([
+			env.DB.prepare(
+				"UPDATE organization_members SET user_id = 'canonical-robin' WHERE id = 'm-robin'",
+			),
+			...[
+				[allowed, "Allowed", grant],
+				[denied, "Denied", null],
+				[unlinked, "Unlinked", grant],
+			].map(([id, name, metadata]) =>
+				env.DB.prepare(
+					"INSERT INTO projects (id, org_id, key, name, metadata, created_at, updated_at) VALUES (?, 'org-1', ?, ?, ?, ?, ?)",
+				).bind(id, name, name, metadata, now, now),
+			),
+			...[allowed, denied].map((id) =>
+				env.DB.prepare(
+					"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (?, 'org-1', ?, ?, 'user', ?, ?, ?)",
+				).bind(crypto.randomUUID(), workspace.id, id, OWNER, now, now),
+			),
+		]);
+		await expect(list()).resolves.toEqual({
+			hasLinkedProjects: true,
+			items: [{ id: allowed, name: "Allowed" }],
+		});
+		await env.DB.prepare(
+			"UPDATE os_workspace_projects SET status = 'removed' WHERE project_id = ?",
+		)
+			.bind(allowed)
+			.run();
+		await expect(list()).resolves.toEqual({
+			items: [],
+			hasLinkedProjects: true,
+		});
+	});
+
 	it("opens fresh chat in Chats even with an existing personal workspace choice", async () => {
 		const env = createEnv();
 		const owner = member(env, OWNER);

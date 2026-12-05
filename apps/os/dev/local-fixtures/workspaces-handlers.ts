@@ -735,6 +735,19 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	}),
 
 	// --- Workspace Work project links ---
+	"osWorkspaces/work/listOfferProjects": (input: { workspaceId: string }) => {
+		findWorkspace(input.workspaceId);
+		const items = state.workspaceProjects
+			.filter(
+				(row) =>
+					row.workspaceId === input.workspaceId && row.status === "active",
+			)
+			.map(({ projectId }) => {
+				const { id, name } = localProject(projectId);
+				return { id, name };
+			});
+		return { items, hasLinkedProjects: items.length > 0 };
+	},
 	"osWorkspaces/work/listProjects": (input: {
 		workspaceId: string;
 		status?: OsWorkspaceProject["status"];

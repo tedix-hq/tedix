@@ -1,12 +1,17 @@
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import {
 	type OsWorkspaceProject,
 	OsWorkspaceProjectSchema,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import {
 	getOsWorkspaceProject,
+	listOsWorkspaceLinkedWorkProjects,
 	listOsWorkspaceProjects,
 	removeOsWorkspaceProject,
 } from "@tedix/db/queries/os-workspaces/projects";
@@ -38,6 +43,41 @@ const authorWork = authed.use(AUTHZ.osAuthor).use(AUTHZ.objectiveWrite);
 
 const mapLink = (row: OsWorkspaceProjectRow): OsWorkspaceProject =>
 	OsWorkspaceProjectSchema.parse(row);
+
+const listOfferProjects = authed
+	.use(AUTHZ.osRead)
+	.work.listOfferProjects.handler(async ({ input, context }) => {
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		const userId = context.authType === "user" ? context.user?.sub : undefined;
+		if (!userId)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"A person must accept the Work offer",
+			);
+		const db = coreQueryDb(context.env);
+		const scope = {
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
+		};
+		const [links, member, role] = await Promise.all([
+			listOsWorkspaceLinkedWorkProjects(db, scope),
+			getMemberAccessByUserId(db, workspace.organizationId, userId),
+			readWorkspaceRuntimeRole(db, scope, {
+				actorId: userId,
+				actorKind: "user",
+			}),
+		]);
+		return {
+			hasLinkedProjects: links.length > 0,
+			items: operationAllowed(role, "app.chat")
+				? links
+						.filter((project) =>
+							canOperateProjectWork(member, project, "acceptance"),
+						)
+						.map(({ id, name }) => ({ id, name }))
+				: [],
+		};
+	});
 
 const listProjects = readWork.work.listProjects.handler(
 	async ({ input, context }) => {
@@ -132,6 +172,7 @@ const removeProject = authorWork.work.removeProject.handler(
 );
 
 export const osWorkspaceWorkProcedures = {
+	listOfferProjects,
 	listProjects,
 	attachProject,
 	removeProject,

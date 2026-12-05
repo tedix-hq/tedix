@@ -103,6 +103,7 @@ import {
 	OsWorkspaceDriveReadSchema,
 	OsWorkspaceProjectSchema,
 	OsWorkspaceProjectStatusSchema,
+	OsWorkspaceWorkOfferProjectsSchema,
 	OsWorkspaceResourceSchema,
 	OsWorkspaceResourceSelectionSchema,
 	OsWorkspaceResourceSlotSchema,
@@ -1280,6 +1281,15 @@ export const osWorkspacesContract = oc
 				.output(LinkWorkspaceFactorySkillsResultSchema),
 		}),
 		work: oc.router({
+			listOfferProjects: oc
+				.route({
+					method: "GET",
+					path: "/workspaces/{workspaceId}/work/offer-projects",
+					summary:
+						"List linked projects where the person can accept a Work offer",
+				})
+				.input(workspaceIdInput.strict())
+				.output(OsWorkspaceWorkOfferProjectsSchema),
 			listProjects: oc
 				.route({
 					method: "GET",

@@ -20,6 +20,25 @@ export const WorkOperatorsSchema = z.strictObject({
 		.max(3),
 });
 
+export function canOperateProjectWork(
+	member:
+		| { status: string | null; role: string; userId: string | null }
+		| undefined,
+	project: { status: string; metadata: { workOperators?: unknown } | null },
+	action: z.infer<typeof WorkOperatorsSchema>["actions"][number],
+): boolean {
+	if (member?.status !== "active") return false;
+	if (member.role === "owner" || member.role === "admin") return true;
+	if (member.role !== "member" || project.status !== "active" || !member.userId)
+		return false;
+	const grant = WorkOperatorsSchema.safeParse(project.metadata?.workOperators);
+	return (
+		grant.success &&
+		grant.data.userIds.includes(member.userId) &&
+		grant.data.actions.includes(action)
+	);
+}
+
 /** An owner delegates ordinary proposed Work routing for one destination. */
 export const WorkTriageGrantSchema = z.strictObject({
 	version: z.literal(1),

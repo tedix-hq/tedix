@@ -215,6 +215,11 @@ export const OsWorkspaceProjectSchema = z
 	.strict();
 export type OsWorkspaceProject = z.infer<typeof OsWorkspaceProjectSchema>;
 
+export const OsWorkspaceWorkOfferProjectsSchema = z.strictObject({
+	hasLinkedProjects: z.boolean(),
+	items: z.array(z.strictObject({ id: z.uuid(), name: z.string() })),
+});
+
 /** Lifecycle of a non-secret external resource reference attached to a Workspace. */
 export const OsWorkspaceResourceStatusSchema = z.enum(["active", "removed"]);
 

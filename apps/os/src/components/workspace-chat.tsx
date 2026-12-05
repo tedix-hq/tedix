@@ -160,9 +160,8 @@ import {
 	tediRosterQueryOptions,
 	workspaceDetailQueryOptions,
 	workspacePresenceQueryOptions,
-	workspaceWorkProjectsQueryOptions,
+	workspaceWorkOfferProjectsQueryOptions,
 } from "@/lib/os-query-options";
-import { useProjectOptions } from "@/components/work-form-pickers";
 import { OperationPicker } from "@/components/work-operations-shared";
 import { useNow } from "@/lib/use-now";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -1623,37 +1622,76 @@ function WorkOfferCard({
 }: {
 	draft: TrackWorkDraft;
 	workspaceId: string;
-	onTrack?: (doneWhen: string, projectId?: string) => void;
+	onTrack?: (doneWhen: string, projectId: string) => void;
 }) {
 	const [editing, setEditing] = useState(false);
 	const [doneWhen, setDoneWhen] = useState(draft.doneWhen);
 	const [picked, setPicked] = useState<string | null>(null);
-	const projects = useProjectOptions();
 	const linked = useQuery({
-		...workspaceWorkProjectsQueryOptions(workspaceId),
-		enabled: editing && !draft.projectId,
+		...workspaceWorkOfferProjectsQueryOptions(workspaceId),
+		enabled: editing,
 	});
-	// The person's pick, else the tedi's, else the workspace's own project.
+	const projects = (linked.data?.items ?? []).map(({ id, name }) => ({
+		value: id,
+		label: name,
+	}));
 	const projectId =
-		picked ??
-		draft.projectId ??
-		linked.data?.items[0]?.projectId ??
-		(projects.length === 1 ? projects[0]?.value : undefined) ??
-		"";
+		picked === null
+			? projects[0]?.value
+			: projects.find(({ value }) => value === picked)?.value;
 	return (
 		<ChatCard title={draft.title}>
-			{editing ? (
+			{!editing ? (
+				<Button
+					type="button"
+					size="sm"
+					onClick={() => setEditing(true)}
+					disabled={!onTrack}
+				>
+					Track this as Work
+				</Button>
+			) : linked.isPending ? (
+				<Text role="caption" tone="secondary">
+					Loading projects…
+				</Text>
+			) : linked.isError ? (
+				<div className="grid gap-2">
+					<Text role="caption">
+						Could not load projects for this workspace.
+					</Text>
+					<Button
+						size="sm"
+						onClick={() => void linked.refetch()}
+						disabled={linked.isFetching}
+					>
+						Retry
+					</Button>
+				</div>
+			) : !linked.data.hasLinkedProjects ? (
+				<Text role="caption">
+					No projects are linked to this workspace. Open the{" "}
+					<a href={`/workspace/${encodeURIComponent(workspaceId)}?pane=work`}>
+						Work tab
+					</a>{" "}
+					and choose Link a project.
+				</Text>
+			) : projects.length === 0 ? (
+				<Text role="caption">
+					You don’t have permission to create Work Items in this workspace’s
+					linked projects.
+				</Text>
+			) : (
 				<form
 					className="grid gap-2"
 					onSubmit={(event) => {
 						event.preventDefault();
-						onTrack?.(doneWhen, projectId || undefined);
+						if (projectId && doneWhen.trim()) onTrack?.(doneWhen, projectId);
 					}}
 				>
 					<OperationPicker
 						label="Project"
 						options={projects}
-						value={projectId}
+						value={projectId ?? ""}
 						onSelect={setPicked}
 					/>
 					<label className="grid gap-1">
@@ -1673,15 +1711,6 @@ function WorkOfferCard({
 						Create Work Item
 					</Button>
 				</form>
-			) : (
-				<Button
-					type="button"
-					size="sm"
-					onClick={() => setEditing(true)}
-					disabled={!onTrack}
-				>
-					Track this as Work
-				</Button>
 			)}
 		</ChatCard>
 	);

@@ -425,7 +425,7 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 	);
 	const refreshLinks = () =>
 		queryClient.invalidateQueries({
-			queryKey: osQuery.osWorkspaces.work.listProjects.key(),
+			queryKey: osQuery.osWorkspaces.work.key(),
 		});
 	const reconcileLink = async ({
 		link,

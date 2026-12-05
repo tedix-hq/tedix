@@ -735,6 +735,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"osWorkspaces/resources/rename": "mcp:apps.write",
 	"osWorkspaces/resources/startRepositoryWork": "mcp:apps.write",
 	"osWorkspaces/work/attachProject": "mcp:apps.write",
+	"osWorkspaces/work/listOfferProjects": "mcp:apps.read",
 	"osWorkspaces/work/listProjects": "mcp:apps.read",
 	"osWorkspaces/work/removeProject": "mcp:apps.admin",
 	"osWorkspaces/workspacePreferences/list": "mcp:apps.read",

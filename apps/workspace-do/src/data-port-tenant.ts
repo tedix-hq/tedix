@@ -73,7 +73,10 @@ import {
 	getOsAppEditDraft,
 	proposeOsAppFileEdits,
 } from "@tedix/db/queries/os-workspaces/collaboration";
-import { listOsWorkspaceProjects } from "@tedix/db/queries/os-workspaces/projects";
+import {
+	getOsWorkspaceProject,
+	listOsWorkspaceProjects,
+} from "@tedix/db/queries/os-workspaces/projects";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
 import { listConnectedAccounts } from "@tedix/db/queries/connection-instances";
 import { listConnectionProviderNames } from "@tedix/db/queries/connection-providers";
@@ -139,7 +142,7 @@ import {
 import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { WORKSPACE_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
-import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
+import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";
 import {
 	acceptWorkItem,
 	createWorkItem,
@@ -2145,9 +2148,7 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		if (!(WORK_ITEM_PRIORITY_VALUES as readonly string[]).includes(priority))
 			throw new Error(`Unknown Work priority ${priority}`);
 		const actor = tracking ? (await this.#runActor()).actor : null;
-		const project = actor
-			? await this.#runProject(actor.id, input.projectId)
-			: await this.#workProject(input.projectId);
+		const project = await this.#workProject(input.projectId);
 		if (actor && !(await this.#operatesIn(actor.id, "acceptance"))(project))
 			throw new Error(OPERATOR_REFUSAL);
 		const now = new Date();
@@ -2230,25 +2231,33 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 	}
 
 	async #workProject(requestedProjectId?: string) {
-		const { projectIds } = await this.workspace();
-		const projectId =
-			requestedProjectId ??
-			(projectIds.length === 1 ? projectIds[0] : undefined);
-		if (!projectId)
-			throw new Error(
-				projectIds.length === 0
-					? "This workspace is not linked to a project, so it cannot file Work"
-					: whichProject(
-							(
-								await listActiveProjectsForOrganization(
-									this.deps.core,
-									this.deps.organizationId,
-								)
-							).filter((project) => projectIds.includes(project.id)),
-						),
-			);
-		if (!projectIds.includes(projectId))
-			throw new Error("That project is not linked to this workspace");
+		let projectId = requestedProjectId;
+		if (projectId !== undefined) {
+			const link = await getOsWorkspaceProject(this.deps.core, {
+				...this.scope,
+				projectId,
+			});
+			if (link?.status !== "active")
+				throw new Error("That project is not linked to this workspace");
+		} else {
+			const { projectIds } = await this.workspace();
+			if (projectIds.length === 0)
+				throw new Error(
+					"This workspace is not linked to a project, so it cannot file Work",
+				);
+			if (projectIds.length > 1) {
+				const projects = await listActiveProjectsForOrganization(
+					this.deps.core,
+					this.deps.organizationId,
+				);
+				throw new Error(
+					whichProject(
+						projects.filter((project) => projectIds.includes(project.id)),
+					),
+				);
+			}
+			projectId = projectIds[0]!;
+		}
 		const project = await getProjectByIdForOrganization(
 			this.deps.core,
 			this.deps.organizationId,
@@ -2296,23 +2305,7 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 			this.deps.organizationId,
 			userId,
 		);
-		const active = member?.status === "active";
-		const admin = active && ["owner", "admin"].includes(member.role);
-		return (project: Project) => {
-			if (admin) return true;
-			const grant = WorkOperatorsSchema.safeParse(
-				project.metadata?.workOperators,
-			);
-			return (
-				active &&
-				member.role === "member" &&
-				project.status === "active" &&
-				grant.success &&
-				!!member.userId &&
-				grant.data.userIds.includes(member.userId) &&
-				grant.data.actions.includes(action)
-			);
-		};
+		return (project: Project) => canOperateProjectWork(member, project, action);
 	}
 
 	/**

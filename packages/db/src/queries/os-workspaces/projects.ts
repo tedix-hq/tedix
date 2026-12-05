@@ -6,10 +6,42 @@ import {
 	type OsWorkspaceProjectRow,
 	osWorkspaceProjects as d1OsWorkspaceProjects,
 } from "../../schema/os-workspaces";
+import { projects as d1Projects } from "../../schema/projects";
 
 export interface OsWorkspaceProjectScope {
 	organizationId: string;
 	workspaceId: string;
+}
+
+export function listOsWorkspaceLinkedWorkProjects(
+	db: DbQueryClient,
+	params: OsWorkspaceProjectScope,
+) {
+	const links = coreTable(db, d1OsWorkspaceProjects);
+	const projects = coreTable(db, d1Projects);
+	return db
+		.select({
+			id: projects.id,
+			name: projects.name,
+			status: projects.status,
+			metadata: projects.metadata,
+		})
+		.from(links)
+		.innerJoin(
+			projects,
+			and(
+				eq(projects.id, links.projectId),
+				eq(projects.orgId, links.organizationId),
+			),
+		)
+		.where(
+			and(
+				eq(links.organizationId, params.organizationId),
+				eq(links.workspaceId, params.workspaceId),
+				eq(links.status, "active"),
+			),
+		)
+		.orderBy(asc(links.createdAt), asc(links.id));
 }
 
 export async function listOsWorkspaceProjects(

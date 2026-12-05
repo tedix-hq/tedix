@@ -4700,88 +4700,125 @@ describe("WorkspaceDO", () => {
 		);
 	});
 
-	test("a person tracks the tedi's offer with an edited done-when", async () => {
-		await seedCore();
-		await testEnv.DB.prepare(
-			"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
-		)
-			.bind(scope.organizationId)
-			.run();
-		const ws = workspace();
-		await ws.scriptModel(scope, [
-			{
-				code: 'export default async (env) => env.work.offer({ title: "Document paging", brief: "Capture how page tokens work.", doneWhen: "Write notes" })',
-			},
-			{ text: "I can delegate that." },
-		]);
-		const started = await ws.sendTurn(scope, {
-			actorId: "u1",
-			actorKind: "user",
-			text: "Can you find someone to document paging?",
-		});
-		await ws.awaitTurn(scope, started.turnId, 20_000);
-		const { conversationId } = started;
-		const offer = (await ws.readEvents(scope, { conversationId })).find(
-			(event) => event.type === "work.offer",
-		);
-		if (!offer) throw new Error("No Work offer");
-		const response = await ws.fetch(
-			new Request("https://workspace.test/subscribe", {
-				headers: {
-					Upgrade: "websocket",
-					"X-Workspace-Org": scope.organizationId,
-					"X-Workspace-Id": scope.workspaceId,
-					"X-Workspace-Actor-Id": "u1",
-				},
-			}),
-		);
-		const socket = response.webSocket;
-		if (!socket) throw new Error("No workspace socket");
-		const frames: unknown[] = [];
-		socket.addEventListener("message", (event) => {
-			frames.push(JSON.parse(String(event.data)));
-		});
-		socket.accept();
-		try {
-			socket.send(
-				JSON.stringify({ type: "subscribe", conversationId, cursor: null }),
-			);
-			await vi.waitFor(() =>
-				expect(frames).toContainEqual(
-					expect.objectContaining({ type: "caught_up" }),
+	test.each(["shared", "private"])(
+		"a person tracks the tedi's offer only in a linked project (%s)",
+		async (visibility) => {
+			await seedCore();
+			if (visibility === "private") await privateTo(scope, "u1");
+			const unlinked = crypto.randomUUID();
+			const picked = crypto.randomUUID();
+			const now = new Date().toISOString();
+			await testEnv.DB.batch([
+				...[
+					[unlinked, "UNLINKED"],
+					[picked, "PICKED"],
+				].map(([id, key]) =>
+					testEnv.DB.prepare(
+						"INSERT INTO projects (id, org_id, key, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+					).bind(id, scope.organizationId, key, key, now, now),
 				),
-			);
-			const frame = JSON.stringify({
-				type: "track_work",
-				conversationId,
-				offerId: offer.offerId,
-				doneWhen: "Publish examples for first and last pages",
-			});
-			socket.send(frame);
-			socket.send(frame);
-			await vi.waitFor(() =>
-				expect(frames).toContainEqual(
-					expect.objectContaining({
-						type: "work.card",
-						card: expect.objectContaining({
-							workItemId: offer.offerId,
-							disposition: "accepted",
-						}),
-					}),
+				testEnv.DB.prepare(
+					"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id, created_at) VALUES (?, ?, ?, ?, 'active', 'user', 'u1', ?)",
+				).bind(
+					crypto.randomUUID(),
+					scope.organizationId,
+					scope.workspaceId,
+					picked,
+					now,
 				),
-			);
-			const item = await testEnv.DB.prepare(
-				"SELECT acceptance_contract FROM work_items WHERE org_id = ? AND id = ?",
+			]);
+			await testEnv.DB.prepare(
+				"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
 			)
-				.bind(scope.organizationId, offer.offerId)
-				.first<{ acceptance_contract: string }>();
-			expect(JSON.parse(item!.acceptance_contract)).toMatchObject({
-				doneLooksLike: "Publish examples for first and last pages",
+				.bind(scope.organizationId)
+				.run();
+			const ws = workspace();
+			await ws.scriptModel(scope, [
+				{
+					code: 'export default async (env) => env.work.offer({ title: "Document paging", brief: "Capture how page tokens work.", doneWhen: "Write notes" })',
+				},
+				{ text: "I can delegate that." },
+			]);
+			const started = await ws.sendTurn(scope, {
+				actorId: "u1",
+				actorKind: "user",
+				text: "Can you find someone to document paging?",
 			});
-		} finally {
-			socket.close();
-		}
-	});
+			await ws.awaitTurn(scope, started.turnId, 20_000);
+			const { conversationId } = started;
+			const offer = (await ws.readEvents(scope, { conversationId })).find(
+				(event) => event.type === "work.offer",
+			);
+			if (!offer) throw new Error("No Work offer");
+			const response = await ws.fetch(
+				new Request("https://workspace.test/subscribe", {
+					headers: {
+						Upgrade: "websocket",
+						"X-Workspace-Org": scope.organizationId,
+						"X-Workspace-Id": scope.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				}),
+			);
+			const socket = response.webSocket;
+			if (!socket) throw new Error("No workspace socket");
+			const frames: unknown[] = [];
+			socket.addEventListener("message", (event) => {
+				frames.push(JSON.parse(String(event.data)));
+			});
+			socket.accept();
+			try {
+				socket.send(
+					JSON.stringify({ type: "subscribe", conversationId, cursor: null }),
+				);
+				await vi.waitFor(() =>
+					expect(frames).toContainEqual(
+						expect.objectContaining({ type: "caught_up" }),
+					),
+				);
+				const track = {
+					type: "track_work",
+					conversationId,
+					offerId: offer.offerId,
+					doneWhen: "Publish examples for first and last pages",
+				};
+				socket.send(JSON.stringify({ ...track, projectId: unlinked }));
+				await vi.waitFor(() =>
+					expect(frames).toContainEqual(
+						expect.objectContaining({
+							type: "error",
+							message: "That project is not linked to this workspace",
+						}),
+					),
+				);
+				const frame = JSON.stringify({ ...track, projectId: picked });
+				socket.send(frame);
+				socket.send(frame);
+				await vi.waitFor(() =>
+					expect(frames).toContainEqual(
+						expect.objectContaining({
+							type: "work.card",
+							card: expect.objectContaining({
+								workItemId: offer.offerId,
+								disposition: "accepted",
+							}),
+						}),
+					),
+				);
+				const item = await testEnv.DB.prepare(
+					"SELECT project_id, acceptance_contract FROM work_items WHERE org_id = ? AND id = ?",
+				)
+					.bind(scope.organizationId, offer.offerId)
+					.first<{ project_id: string; acceptance_contract: string }>();
+				expect(item?.project_id).toBe(picked);
+				expect(JSON.parse(item!.acceptance_contract)).toMatchObject({
+					doneLooksLike: "Publish examples for first and last pages",
+				});
+			} finally {
+				socket.close();
+			}
+		},
+	);
 
 	test("a builder starts and steers a run in the linked project, and the chat stores one result notice", async () => {
 		await seedCore();

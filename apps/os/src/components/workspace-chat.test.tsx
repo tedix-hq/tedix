@@ -54,6 +54,7 @@ import {
 	tediNamesQueryOptions,
 	tediRosterQueryOptions,
 	workspaceDetailQueryOptions,
+	workspaceWorkOfferProjectsQueryOptions,
 } from "@/lib/os-query-options";
 
 (
@@ -93,7 +94,10 @@ function fakeClient(conversationId: string | null) {
 			calls.push(["cancelTurn", turnId]);
 		},
 		changeQueuedMessage: () => false,
-		trackWork: () => false,
+		trackWork(offerId, doneWhen, projectId) {
+			calls.push(["trackWork", offerId, doneWhen, projectId]);
+			return true;
+		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},
@@ -260,6 +264,66 @@ function mount(
 }
 
 describe("WorkspaceChat", () => {
+	it.each([true, false])(
+		"uses the workspace default for a Work offer (linked: %s)",
+		async (hasLinkedProjects) => {
+			const defaultProject = {
+				id: "linked-default",
+				name: "Workspace default",
+			};
+			queryClient.setQueryData(
+				workspaceWorkOfferProjectsQueryOptions("ws-1").queryKey,
+				{ hasLinkedProjects, items: hasLinkedProjects ? [defaultProject] : [] },
+			);
+			const fake = fakeClient("c1");
+			fake.set({
+				state: { ...initialWorkspaceChatState("c1"), viewerId: "p" },
+			});
+			fake.feed([
+				started,
+				{
+					type: "work.offer",
+					seq: 2,
+					at,
+					conversationId: "c1",
+					turnId: "t1",
+					offerId: "offer-1",
+					draft: {
+						title: "Write the guide",
+						brief: "Explain paging",
+						doneWhen: "Examples are published",
+						projectId: "unlinked-suggestion",
+					},
+				},
+			]);
+			mount(fake);
+			const button = (text: string) =>
+				[...host.querySelectorAll("button")].find(
+					(el) => el.textContent === text,
+				);
+			await act(async () => button("Track this as Work")!.click());
+
+			if (hasLinkedProjects) {
+				expect(host.querySelector('[aria-label="Project"]')?.textContent).toBe(
+					defaultProject.name,
+				);
+				await act(async () => button("Create Work Item")!.click());
+				expect(fake.calls).toContainEqual([
+					"trackWork",
+					"offer-1",
+					"Examples are published",
+					defaultProject.id,
+				]);
+			} else {
+				expect(host.textContent).toContain(
+					"No projects are linked to this workspace.",
+				);
+				expect(host.textContent).toContain("choose Link a project");
+				expect(button("Create Work Item")).toBeUndefined();
+			}
+		},
+	);
+
 	it("turns off demo chat before a request can fail for lack of a model", () => {
 		const unavailable = vi
 			.spyOn(localInference, "isLocalAiUnavailable")

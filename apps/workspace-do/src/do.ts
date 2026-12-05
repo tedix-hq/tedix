@@ -2551,10 +2551,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const turn = { conversationId: frame.conversationId, turnId: offer.turnId };
 		if (this.#store.get(workLinkKey(turn.conversationId, frame.offerId)))
 			return;
-		const privateChat = await this.#onlyOpenableBy(scope, userId);
-		const port = this.#tenantDataPort(scope, "user", turn, {
-			shared: !privateChat,
-		});
+		const port = this.#tenantDataPort(scope, "user", turn);
 		const item = await port.trackWork(frame.offerId, draft, userId);
 		await this.#linkConversationWork(scope, turn, item.id);
 	}
