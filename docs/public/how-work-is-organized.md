@@ -61,11 +61,12 @@ has agreed to it yet. For each one, a person or lead does one of these:
 4. Snoozes it until a date (`snooze_work_item`). It leaves the triage lists and
    comes back on its own at that time.
 
-Tedix accepts a Work Item only when it has a project, a statement of what done
-looks like and an accountable owner. Otherwise the accept is refused and the
-message names what is missing. `list_work_triage` lists what still waits: one
-list per project, and one for the organization with the proposals that have no
-project yet. An agent that files Work names the accountable owner at creation —
+Acceptance requires a statement of what done looks like. When an authorized
+person accepts a proposal, Tedix files it in the organization's Inbox area if
+it has no project, and makes that person the accountable owner if none is
+assigned. `list_work_triage` lists what still waits: one list per project, and
+one for the organization with proposals that have no project yet.
+An agent that files Work names the accountable owner at creation —
 the person it acts for or who registered it — or the create itself is refused,
 because only a person can assign an owner afterwards.
 

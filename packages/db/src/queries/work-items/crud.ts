@@ -87,7 +87,10 @@ import {
 	settlementVerification,
 	workReviewPolicy,
 } from "./hand-in";
-import { getProjectByIdForOrganization } from "../projects";
+import {
+	buildInboxProjectStatements,
+	getProjectByIdForOrganization,
+} from "../projects";
 import { resolveWorkItemSteward } from "./stewardship";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import {
@@ -990,6 +993,8 @@ export async function acceptWorkItem(
 		 * needing a project. Never set this for work a person or agent proposed.
 		 */
 		allowMissingProject?: boolean;
+		/** For direct human acceptance, file unassigned Work and name its owner. */
+		applyHumanAcceptanceDefaults?: boolean;
 		/** Use on acceptance where no caller is already starting an executor. */
 		applyProjectDispatchDefault?: boolean;
 	},
@@ -1014,11 +1019,25 @@ export async function acceptWorkItem(
 		);
 	// Acceptance is the exit from triage: it fixes where the work lives, what
 	// done looks like and who answers for it.
+	const acceptWithDefaults =
+		params.applyHumanAcceptanceDefaults &&
+		prior.disposition === "proposed" &&
+		params.actor.type === "user";
+	const defaultToInbox = acceptWithDefaults && !prior.projectId;
+	const defaultOwnerId =
+		acceptWithDefaults && !prior.accountableOwnerId
+			? params.actor.id
+			: undefined;
 	const missing =
 		prior.disposition === "proposed"
-			? missingForAcceptance(prior, params.acceptanceContract, {
-					allowMissingProject: params.allowMissingProject,
-				})
+			? missingForAcceptance(
+					{
+						projectId: prior.projectId,
+						accountableOwnerId: defaultOwnerId ?? prior.accountableOwnerId,
+					},
+					params.acceptanceContract,
+					{ allowMissingProject: defaultToInbox || params.allowMissingProject },
+				)
 			: [];
 	if (missing.length)
 		throw new WorkFactoryError(
@@ -1067,10 +1086,19 @@ export async function acceptWorkItem(
 		parent,
 		acceptedAt,
 	);
+	const inbox = defaultToInbox
+		? buildInboxProjectStatements(db, prior.orgId, acceptedAt)
+		: undefined;
+	const specificationUpdateId =
+		inbox || defaultOwnerId ? crypto.randomUUID() : undefined;
 	const acceptMutation = db
 		.update(storeWorkItems)
 		.set({
 			disposition: "accepted",
+			projectId: inbox?.projectId,
+			accountableOwnerType: defaultOwnerId ? "user" : undefined,
+			accountableOwnerId: defaultOwnerId,
+			admissionSpecRevision: specificationUpdateId,
 			executorType: executorReference?.type,
 			executorId: executorReference?.id,
 			...stewardship,
@@ -1083,6 +1111,7 @@ export async function acceptWorkItem(
 			metadata: {
 				...prior.metadata,
 				...workAcceptanceLabels(prior, params.acceptanceContract.doneLooksLike),
+				...(specificationUpdateId ? { specificationUpdateId } : {}),
 				...(params.actor.type === "user" &&
 				params.reviewPolicy !== undefined &&
 				!prior.handedInAt &&
@@ -1102,8 +1131,10 @@ export async function acceptWorkItem(
 				eq(storeWorkItems.id, params.workItemId),
 				eq(storeWorkItems.disposition, "proposed"),
 				eq(storeWorkItems.version, prior.version),
-				isNotNull(storeWorkItems.accountableOwnerId),
-				params.allowMissingProject
+				defaultOwnerId
+					? undefined
+					: isNotNull(storeWorkItems.accountableOwnerId),
+				inbox || params.allowMissingProject
 					? undefined
 					: isNotNull(storeWorkItems.projectId),
 			),
@@ -1114,6 +1145,7 @@ export async function acceptWorkItem(
 		workItemId: params.workItemId,
 		disposition: "accepted",
 		expectedVersion: prior.version + 1,
+		specificationUpdateId,
 		eventType: "work.accepted",
 		actor: params.actor,
 		occurredAt: acceptedAt,
@@ -1123,7 +1155,7 @@ export async function acceptWorkItem(
 				: {}),
 		},
 	});
-	const [acceptedRows] = await db.batch([
+	const acceptanceStatements = [
 		acceptMutation,
 		acceptEvent,
 		...ownerWorkApprovalStatements(
@@ -1142,7 +1174,10 @@ export async function acceptWorkItem(
 					),
 				]
 			: []),
-	]);
+	] as const;
+	const acceptedRows = inbox
+		? (await db.batch([inbox.insert, ...acceptanceStatements]))[1]
+		: (await db.batch(acceptanceStatements))[0];
 	const item = acceptedRows[0];
 	if (!item)
 		throw new WorkFactoryError(

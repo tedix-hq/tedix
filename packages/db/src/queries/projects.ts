@@ -155,6 +155,25 @@ export async function createProject(
 	return rows[0]!;
 }
 
+/** Provision the organization's Inbox and resolve its ID in the same batch. */
+export function buildInboxProjectStatements(
+	db: DbQueryClient,
+	orgId: string,
+	createdAt: string,
+) {
+	const projects = coreTable(db, schemaProjects);
+	const key = "INBOX";
+	const insert = db
+		.insert(projects)
+		.values({ id: crypto.randomUUID(), orgId, key, name: "Inbox", createdAt })
+		.onConflictDoNothing({ target: [projects.orgId, projects.key] });
+	const selectId = db
+		.select({ id: projects.id })
+		.from(projects)
+		.where(and(eq(projects.orgId, orgId), eq(projects.key, key)));
+	return { insert, projectId: sql<string>`(${selectId})` };
+}
+
 export async function getProjectById(
 	db: DbClient,
 	id: string,

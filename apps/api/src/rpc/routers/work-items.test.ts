@@ -640,24 +640,53 @@ describe("Work Item router canonical specification reads and writes", () => {
 			}),
 		).rejects.toThrow(/what done looks like/);
 	});
-	// Acceptance is what makes a Work Item executable. An org API key is not an
-	// accountable principal for it, and never was; since acceptance became
-	// principal-typed the refusal comes from the canonical actor resolver rather
-	// than the owner/admin membership check, so the message changed while the
-	// boundary did not. A gateway-verified agent or tedi may accept only with the
-	// explicitly granted work:accept scope — see work-acceptance-scope.test.ts.
-	it("refuses to accept a proposal with no project or no accountable owner", async () => {
-		const unfiled = await client().create({ ...PURPOSE, title: "Unfiled" });
-		await expect(
-			client("owner").accept({
-				id: unfiled.id,
-				acceptanceContract: { version: 1, doneLooksLike: "Shipped" },
-			}),
-		).rejects.toThrow(/Missing: a project, an accountable owner\./);
+	it("files unassigned proposals in the same organization Inbox on acceptance", async () => {
+		sqlite
+			.prepare(
+				"INSERT INTO projects(id,org_id,key,name,created_at) VALUES (?,?,'INBOX','Inbox',?)",
+			)
+			.run(PROJECT_ID, OTHER_ORG_ID, "2026-08-20T00:00:00.000Z");
+		const unassigned = await client().create({ ...PURPOSE, title: "Unfiled" });
+		const assigned = await client().create({
+			...PURPOSE,
+			title: "Unfiled with owner",
+			accountableOwnerType: "tedi",
+			accountableOwnerId: "tedi-nova",
+		});
+		expect(unassigned).toMatchObject({
+			disposition: "proposed",
+			projectId: null,
+			accountableOwnerId: null,
+		});
+		const owner = client("owner");
+		const [accepted, acceptedWithOwner] = await Promise.all(
+			[unassigned, assigned].map(({ id }) =>
+				owner.accept({
+					id,
+					acceptanceContract: { version: 1, doneLooksLike: "Shipped" },
+				}),
+			),
+		);
+		expect(accepted).toMatchObject({
+			disposition: "accepted",
+			objectiveId: OBJECTIVE_ID,
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner-1",
+		});
+		expect(acceptedWithOwner).toMatchObject({
+			disposition: "accepted",
+			projectId: accepted.projectId,
+			accountableOwnerType: "tedi",
+			accountableOwnerId: "tedi-nova",
+		});
 		expect(
-			(await client().getById({ id: unfiled.id })).workItem.disposition,
-		).toBe("proposed");
+			sqlite
+				.prepare("SELECT id, name FROM projects WHERE org_id=?")
+				.all(ORG_ID),
+		).toEqual([{ id: accepted.projectId, name: "Inbox" }]);
 	});
+	// Org keys are not accountable principals. Scoped tedi and external-agent
+	// acceptance is covered separately by work-acceptance-scope.test.ts.
 	it("refuses acceptance from a principal that is not accountable for it", async () => {
 		const created = await client().create({
 			...PURPOSE,
