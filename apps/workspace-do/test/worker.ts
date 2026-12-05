@@ -606,8 +606,24 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 		};
 	}
 
-	async guestToolRun(input: { tool: string }) {
+	async askForBrowserApproval(workspaceId: string) {
+		await this.ctx.storage.put(`browser-asks:${workspaceId}`, true);
+	}
+
+	async guestToolRun(input: {
+		tool: string;
+		workspaceId: string;
+		browserApprovalId?: string;
+	}) {
 		await this.#record("guestToolRun", input);
+		if (input.tool === "browser_execute") {
+			if (
+				!input.browserApprovalId &&
+				(await this.ctx.storage.get(`browser-asks:${input.workspaceId}`))
+			)
+				return { status: "browserApprovalRequired" };
+			return { status: "ok", result: "Browser destination title" };
+		}
 		return input.tool === "mail.send"
 			? {
 					status: "needsApproval",

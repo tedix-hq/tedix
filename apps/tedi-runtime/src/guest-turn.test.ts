@@ -245,19 +245,25 @@ assert.equal(
 		.status,
 	"refused",
 );
-assert.equal(
-	(
-		await guestToolRun.call(
-			{
-				...nativeHost,
-				getGuestBrowserTools: () => ({
-					browser_scrape: { ...scrape, needsApproval: true },
-				}),
-			},
-			scrapeCall,
-		)
-	).status,
-	"refused",
+const askBrowserHost: GuestTurnHost = {
+	...nativeHost,
+	getGuestBrowserTools: () => ({
+		browser_execute: { ...browser, needsApproval: true },
+		browser_scrape: { ...scrape, needsApproval: true },
+	}),
+};
+assert.deepEqual(await guestToolRun.call(askBrowserHost, browserCall), {
+	status: "browserApprovalRequired",
+});
+assert.deepEqual(await guestToolRun.call(askBrowserHost, scrapeCall), {
+	status: "browserApprovalRequired",
+});
+assert.deepEqual(
+	await guestToolRun.call(askBrowserHost, {
+		...browserCall,
+		browserApprovalId: crypto.randomUUID(),
+	}),
+	{ status: "ok", result: { title: "Destination", code: "browser flow" } },
 );
 assert.deepEqual(
 	await guestToolRun.call(nativeHost, {

@@ -4754,7 +4754,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					approval.binding,
 					approval.method,
 					call.args,
-					approval.binding === "accounts" ? approvalId : undefined,
+					approval.binding === "accounts" ||
+						(approval.binding === "tedi" && !input.automatic)
+						? approvalId
+						: undefined,
 					true,
 					staged?.kind === "file_action"
 						? (JSON.parse(staged.state) as WorkspaceFileState)
@@ -7472,6 +7475,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				? { readOnlyCommands: policy.readOnlyCommands }
 				: {}),
 			readOnly: policy.mode === "read_only",
+			browserApprovalId: approvalRequestId,
 			...(accountActor && policy.personSent && !policy.shared
 				? {
 						workInboxSender: { ...scope, senderSubject: accountActor.id },
@@ -7975,11 +7979,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					turnId: turn.turnId,
 					stepId,
 					approvalId,
-					// A web page card names the site; the full address is its input.
+					// Web and tedi cards name the site or tool when the call supplies it.
 					title:
 						(binding === "web" && method === "fetch"
 							? webApprovalTitle(args[0])
-							: null) ?? label,
+							: null) ??
+						(binding === "tedi" && method === "call"
+							? stepLabel(binding, method, args[0]).label
+							: label),
 					reason: error.decision.reason,
 					policy: error.decision.gate,
 					input: boundedEventInput(

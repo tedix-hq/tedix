@@ -4272,16 +4272,18 @@ describe("WorkspaceDO", () => {
 			input: Record<string, unknown>;
 			at: number;
 		};
+		const guest = durableObjectStubByName(
+			testEnv.TEDI_AGENT,
+			testEnv,
+			"tedi-object-1",
+		) as unknown as {
+			guestCalls(): Promise<GuestCall[]>;
+			askForBrowserApproval(workspaceId: string): Promise<void>;
+		};
 		const guestCalls = async (conversationId: string) =>
-			(
-				(await (
-					durableObjectStubByName(
-						testEnv.TEDI_AGENT,
-						testEnv,
-						"tedi-object-1",
-					) as unknown as { guestCalls(): Promise<GuestCall[]> }
-				).guestCalls()) as GuestCall[]
-			).filter((call) => call.input.conversationId === conversationId);
+			(await guest.guestCalls()).filter(
+				(call) => call.input.conversationId === conversationId,
+			);
 		const ask = async (
 			ws: Stub,
 			own: WorkspaceScope,
@@ -4386,11 +4388,83 @@ describe("WorkspaceDO", () => {
 			]);
 		});
 
-		test("native tedi tools follow the workspace chat approval mode", async () => {
+		test("browser calls follow the tedi policy and replay from the same chat card", async () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
-			const call = (tool: string) =>
-				`export default async ({tedi}) => tedi.call({ tool: ${JSON.stringify(tool)} })`;
+			const args = { code: "browser flow" };
+			const code = `export default async ({tedi}) => tedi.call({
+				tool: "browser_execute", args: ${JSON.stringify(args)},
+				browserApprovalId: "11111111-2222-4333-8444-555555555555"
+			})`;
+			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
+			const allowed = await ask(
+				ws,
+				own,
+				code,
+				"Done.",
+				"Open the page.",
+				"tedi1",
+			);
+			expect(
+				allowed.events.some((event) => event.type === "approval.requested"),
+			).toBe(false);
+			expect(JSON.stringify(allowed.events)).toContain(
+				"Browser destination title",
+			);
+
+			await guest.askForBrowserApproval(own.workspaceId);
+			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			const held = await ask(
+				ws,
+				own,
+				code,
+				"Waiting.",
+				"Open the page.",
+				"tedi1",
+			);
+			const card = held.events.find(
+				(event) => event.type === "approval.requested",
+			);
+			if (!card || card.type !== "approval.requested")
+				throw new Error("Missing browser card");
+			expect(card).toMatchObject({
+				turnId: held.turnId,
+				title: "Using browser execute",
+				input: { tool: "browser_execute", args },
+			});
+			expect(JSON.stringify(held.events)).not.toContain(
+				"Browser destination title",
+			);
+			await ws.scriptModel(own, [{ text: "Done." }]);
+			const decided = await ws.decideApproval(own, {
+				approvalId: card.approvalId,
+				decision: "approve",
+				by: "u1",
+			});
+			if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
+			expect(
+				await ws.readEvents(own, { conversationId: held.conversationId }),
+			).toContainEqual(
+				expect.objectContaining({
+					type: "approval.executed",
+					approvalId: card.approvalId,
+					status: "applied",
+				}),
+			);
+			const runs = (await guestCalls(held.conversationId)).filter(
+				(entry) => entry.method === "guestToolRun",
+			);
+			expect(
+				runs.map(({ input }) => [input.args, input.browserApprovalId]),
+			).toEqual([
+				[args, undefined],
+				[args, card.approvalId],
+			]);
+		});
+
+		test("forwards page extraction arguments to the tedi", async () => {
+			const { own, ws } = await setup();
+			await privateTo(own, "u1");
 			const browse = {
 				tool: "browser_scrape",
 				args: {
@@ -4417,6 +4491,13 @@ describe("WorkspaceDO", () => {
 					}),
 				}),
 			);
+		});
+
+		test("tedi reminders follow the workspace chat approval mode", async () => {
+			const { own, ws } = await setup();
+			await privateTo(own, "u1");
+			const call = (tool: string) =>
+				`export default async ({tedi}) => tedi.call({ tool: ${JSON.stringify(tool)} })`;
 			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
 			const cron = await ask(
 				ws,

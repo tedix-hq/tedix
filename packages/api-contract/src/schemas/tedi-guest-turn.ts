@@ -72,11 +72,14 @@ export const GuestToolRunInputSchema = GuestTurnScopeSchema.extend({
 	/** `read_skill`, or one tool name from the catalog. */
 	tool: z.string().min(1).max(200),
 	args: z.record(z.string(), JsonValueSchema).default({}),
+	/** Set by the workspace service when replaying this exact approved call. */
+	browserApprovalId: z.uuid().optional(),
 });
 export type GuestToolRunInput = z.input<typeof GuestToolRunInputSchema>;
 
 export type GuestToolRunResult =
 	| { status: "ok"; result: unknown }
+	| { status: "browserApprovalRequired" }
 	/**
 	 * The call did not run. A person decides it in Tedix's approval list at
 	 * `url`; approving there runs this exact call once. The chat shows the

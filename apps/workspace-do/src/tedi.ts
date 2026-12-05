@@ -1,6 +1,7 @@
 import {
 	GUEST_BROWSER_SCRAPE_TOOL,
 	GUEST_BROWSER_TOOL,
+	GUEST_BROWSER_TOOLS,
 	GUEST_CRON_TOOL,
 	type GuestToolCatalog,
 	type GuestToolCatalogInput,
@@ -146,7 +147,10 @@ export function workspaceTedi(deps: {
 				...(row.destructive ? { destructive: true } : {}),
 			};
 		},
-		async call(input: { tool?: unknown; args?: unknown }) {
+		async call(
+			input: { tool?: unknown; args?: unknown },
+			browserApprovalId?: string,
+		) {
 			const tool = toolName(input?.tool);
 			const args = input?.args ?? {};
 			if (typeof args !== "object" || args === null || Array.isArray(args))
@@ -156,8 +160,13 @@ export function workspaceTedi(deps: {
 				...scope,
 				tool,
 				args: args as GuestToolRunInput["args"],
+				...(browserApprovalId && GUEST_BROWSER_TOOLS.includes(tool)
+					? { browserApprovalId }
+					: {}),
 			});
 			switch (result.status) {
+				case "browserApprovalRequired":
+					return result;
 				case "ok": {
 					const text =
 						typeof result.result === "string"

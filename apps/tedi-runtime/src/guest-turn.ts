@@ -460,12 +460,6 @@ export async function guestToolRun(
 					status: "refused",
 					reason: "This tedi tool is unavailable.",
 				});
-			if (definition.needsApproval)
-				return done({
-					status: "refused",
-					reason:
-						"This tedi's browser requires runtime approval. Use the tedi's own conversation to request it.",
-				});
 			const schema = asSchema(definition.inputSchema);
 			const args = await schema.validate?.(input.args);
 			if (args?.success === false)
@@ -473,6 +467,8 @@ export async function guestToolRun(
 					status: "refused",
 					reason: `${input.tool} arguments do not match its input schema.`,
 				});
+			if (definition.needsApproval && !input.browserApprovalId)
+				return done({ status: "browserApprovalRequired" });
 			const result = await definition.execute(args?.value ?? input.args, {
 				context: {},
 				messages: [],

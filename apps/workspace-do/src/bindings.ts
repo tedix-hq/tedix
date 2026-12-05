@@ -159,6 +159,8 @@ export interface BindingDeps {
 	>;
 	/** Absent unless a signed-in person sent the turn to a guest tedi. */
 	tedi?: ReturnType<typeof workspaceTedi>;
+	/** The exact browser call being replayed after its chat card was approved. */
+	browserApprovalId?: string;
 	/** Absent unless a signed-in person sent the turn and it was not handed over. */
 	chat?: ReturnType<typeof workspaceChat>;
 	/** Absent unless a person sent the turn straight to the workspace agent. */
@@ -913,12 +915,17 @@ export function buildWorkspaceBindings(
 		return deps.tedi;
 	};
 	type TediCall = { tool?: unknown; args?: unknown };
-	// The tedi's own object asks for what it holds. In Read only, a tool not
-	// marked read-only goes through this gate, which the mode refuses; in
-	// every mode, so does a tool that sends, publishes or moves money, which
-	// then asks the person here first.
+	// The workspace gate holds calls that the tedi's browser policy requires
+	// approval for, and still enforces the chat's rules for other tools.
 	const tediWriteGate = wrapBinding(
-		{ call: (input: TediCall) => tediPort().call(input) },
+		{
+			call: async (input: TediCall) => {
+				const result = await tediPort().call(input, deps.browserApprovalId);
+				if (result.status === "browserApprovalRequired")
+					throw new Error("This browser call needs its own chat approval.");
+				return result;
+			},
+		},
 		{
 			...common,
 			resource: TEDI_TOOL_RESOURCE,
@@ -932,11 +939,15 @@ export function buildWorkspaceBindings(
 		describe: (input: { tool?: unknown }) => tediPort().describe(input),
 		call: async (input: TediCall) => {
 			const name = typeof input?.tool === "string" ? input.tool.trim() : "";
-			if (
-				GUEST_BROWSER_TOOLS.includes(name) ||
-				name === GUEST_CRON_TOOL ||
-				toolAlwaysAsks(name)
-			)
+			if (GUEST_BROWSER_TOOLS.includes(name)) {
+				if (deps.browserApprovalId || deps.readOnly)
+					return tediWriteGate.call(input);
+				const result = await tediPort().call(input);
+				return result.status === "browserApprovalRequired"
+					? tediWriteGate.call(input)
+					: result;
+			}
+			if (name === GUEST_CRON_TOOL || toolAlwaysAsks(name))
 				return tediWriteGate.call(input);
 			if (!deps.readOnly) return tediPort().call(input);
 			const tool = await tediPort()

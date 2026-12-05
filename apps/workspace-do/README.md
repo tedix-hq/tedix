@@ -74,8 +74,11 @@ its code runs beside the data.
    signed-in person sent to a tedi they may pick, not from an app, a tedi
    or a schedule. Each call sends who sent the turn and whether anyone else
    can open the workspace, read live; the tedi's object decides from that.
-   Results come back fenced. A call that needs a decision becomes a
-   `tedi_approval.requested` card linking to Tedix's approvals. The Gmail
+   Results come back fenced. Signed-out browser calls in a private chat
+   follow the tedi's browser policy. Always allow runs directly; Ask shows
+   an `approval.requested` card that runs the saved call when approved.
+   Read only blocks these calls. A connected tool that needs a decision
+   becomes a `tedi_approval.requested` card linking to Tedix's approvals. The Gmail
    draft card reads the approved execution receipt to show the draft link
    to an authorized viewer. After the reply,
    the finished turn is handed to the tedi once so it can learn from it.

@@ -1,4 +1,5 @@
 import { isWorkspaceFileOperation } from "./file-actions";
+import { GUEST_BROWSER_TOOLS } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { namesOtherOrganization } from "@tedix/api-contract/utils/approval-holds";
 /**
  * Which of the agent's actions wait for the person, by approval mode. Every
@@ -44,7 +45,7 @@ export function removesContent(args: unknown[]): boolean {
 	);
 }
 
-/** A tedi tool call; the gate holds it when its name sends, publishes or pays. */
+/** A tedi tool call routed to the workspace approval gate. */
 export const TEDI_TOOL_RESOURCE = "tedi_tool";
 
 /** Classes of the shared vocabulary that ask in every mode, by tool name. */
@@ -100,7 +101,11 @@ function alwaysAsks(call: {
 		return true;
 	if (call.resource === TEDI_TOOL_RESOURCE) {
 		const tool = (first as { tool?: unknown } | null | undefined)?.tool;
-		if (typeof tool === "string" && toolAlwaysAsks(tool)) return true;
+		if (
+			typeof tool === "string" &&
+			(GUEST_BROWSER_TOOLS.includes(tool.trim()) || toolAlwaysAsks(tool))
+		)
+			return true;
 	}
 	return Boolean(
 		call.organizationId &&
