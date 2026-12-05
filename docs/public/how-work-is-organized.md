@@ -62,10 +62,12 @@ has agreed to it yet. For each one, a person or lead does one of these:
    comes back on its own at that time.
 
 Acceptance requires a statement of what done looks like. When an authorized
-person accepts a proposal, Tedix files it in the organization's Inbox area if
-it has no project, and makes that person the accountable owner if none is
-assigned. `list_work_triage` lists what still waits: one list per project, and
-one for the organization with proposals that have no project yet.
+person accepts a proposal without a project in Tedix OS, they can choose
+**No project** to keep it unfiled. Other acceptance clients still default
+unassigned proposals to the organization's Inbox area unless they explicitly
+request unfiled acceptance. If nobody owns the proposal, the person accepting
+it becomes its accountable owner. `list_work_triage` lists what still waits:
+one list per project, and one for proposals that have no project yet.
 An agent that files Work names the accountable owner at creation —
 the person it acts for or who registered it — or the create itself is refused,
 because only a person can assign an owner afterwards.
@@ -83,9 +85,9 @@ ticket itself is still sent to Support.
 
 In Tedix OS, open Work, then More views, then Triage. It shows one list at a
 time with the four actions, and how many proposals wait in each project.
-Below it, "Needs a project" lists the running tasks Home started without a
-project. Choose a project next to a task to file it there; the task then
-leaves the list. Moving it any other way does the same.
+Below it, **Unfiled** lists accepted work kept without a project, including
+tasks Home started without one. Choose a project next to an item to file it
+there. It then leaves the Unfiled list.
 
 Triage is an inbox that should be empty, not a backlog.
 

@@ -396,7 +396,7 @@ export const workItemsContract = oc
 							.literal(true)
 							.optional()
 							.describe(
-								"Server-side filter: keep only tasks Home started without a project that still have none. Moving a task into a project removes it from this list.",
+								"Server-side filter: keep work marked as unfiled that still has no project. Moving it into a project removes it from this list.",
 							),
 						changedSince: z.iso
 							.datetime()
@@ -1291,6 +1291,12 @@ export const workItemsContract = oc
 			.input(
 				z.object({
 					id: z.uuid(),
+					keepUnfiled: z
+						.literal(true)
+						.optional()
+						.describe(
+							"Accept an unfiled proposal without assigning a project.",
+						),
 					acceptanceContract: WorkItemAcceptanceContractSchema,
 					approvalReviewerId: z.string().min(1).max(300).optional(),
 					reviewPolicy: WorkItemReviewPolicySchema.optional(),

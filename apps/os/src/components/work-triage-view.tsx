@@ -335,7 +335,7 @@ function TriageDialog({
 	onClose: () => void;
 }) {
 	const client = useQueryClient();
-	const [projectId, setProjectId] = useState(item.projectId ?? "");
+	const [projectId, setProjectId] = useState(item.projectId ?? NO_PROJECT);
 	const [doneWhen, setDoneWhen] = useState(
 		item.acceptanceContract?.doneLooksLike ?? "",
 	);
@@ -354,6 +354,7 @@ function TriageDialog({
 		(match) => match.id !== item.id && match.disposition !== "cancelled",
 	);
 	const ownerMissing = !item.accountableOwnerId;
+	const keepUnfiled = projectId === NO_PROJECT;
 	const ready =
 		exit === "accept"
 			? Boolean(projectId && doneWhen.trim() && (!ownerMissing || viewerId))
@@ -376,8 +377,8 @@ function TriageDialog({
 					id: item.id,
 					until: snoozeUntil(Number(days)),
 				});
-			// Acceptance needs a project and an owner on the Work Item first.
-			if (projectId !== item.projectId || ownerMissing)
+			// File the proposal first only when a project was selected.
+			if (!keepUnfiled && (projectId !== item.projectId || ownerMissing))
 				await osApi.workItems.updateSpecification({
 					id: item.id,
 					expectedWorkItemVersion: item.version,
@@ -391,6 +392,7 @@ function TriageDialog({
 				});
 			return osApi.workItems.accept({
 				id: item.id,
+				...(keepUnfiled ? { keepUnfiled: true as const } : {}),
 				acceptanceContract: { version: 1, doneLooksLike: doneWhen.trim() },
 			});
 		},
@@ -423,7 +425,7 @@ function TriageDialog({
 						</DialogTitle>
 						<DialogDescription>
 							{exit === "accept"
-								? "Accepted work needs a project, a statement of what done looks like and an accountable owner."
+								? "Say what done looks like and who owns the work. Choose a project if you want to file it now."
 								: exit === "decline"
 									? "Declined work is cancelled. Say why, so the person who proposed it can see the reason."
 									: exit === "duplicate"
@@ -437,13 +439,21 @@ function TriageDialog({
 								{(id) => (
 									<Select
 										value={projectId}
-										items={Object.fromEntries(projectNames)}
+										items={{
+											...Object.fromEntries(projectNames),
+											...(!item.projectId
+												? { [NO_PROJECT]: "No project" }
+												: {}),
+										}}
 										onValueChange={(next) => setProjectId(next ?? "")}
 									>
 										<SelectTrigger id={id} className="w-full">
 											<SelectValue placeholder="Choose a project" />
 										</SelectTrigger>
 										<SelectContent>
+											{!item.projectId ? (
+												<SelectItem value={NO_PROJECT}>No project</SelectItem>
+											) : null}
 											{[...projectNames].map(([value, name]) => (
 												<SelectItem key={value} value={value}>
 													{name}
@@ -599,7 +609,7 @@ type NeedsProjectItem = Pick<
 	| "createdAt"
 >;
 
-/** Running tasks with no project, each with a picker that files it at once. */
+/** Accepted work without a project, with optional filing controls. */
 export function NeedsProjectTable({
 	items,
 	projectOptions,
@@ -617,7 +627,7 @@ export function NeedsProjectTable({
 }) {
 	return (
 		<Table
-			scrollLabel="Needs a project"
+			scrollLabel="Unfiled"
 			mobileLayout="stacked"
 			className="table-fixed sm:min-w-[44rem]"
 		>
@@ -630,7 +640,7 @@ export function NeedsProjectTable({
 						{OS_COPY.work.owner}
 					</TableHead>
 					<TableHead scope="col" className="w-[12%]">
-						Started
+						Accepted
 					</TableHead>
 					{onMove ? (
 						<TableHead scope="col" className="w-[30%]">
@@ -646,7 +656,7 @@ export function NeedsProjectTable({
 						item.accountableOwnerId,
 						principalNames,
 					);
-					const started = item.acceptedAt ?? item.createdAt;
+					const accepted = item.acceptedAt ?? item.createdAt;
 					return (
 						<TableRow key={item.id}>
 							<TableCell className="py-2! whitespace-normal">
@@ -667,8 +677,8 @@ export function NeedsProjectTable({
 							>
 								{owner}
 							</TableCell>
-							<TableCell className="py-2!" label="Started">
-								<time dateTime={started}>{workDate(started)}</time>
+							<TableCell className="py-2!" label="Accepted">
+								<time dateTime={accepted}>{workDate(accepted)}</time>
 							</TableCell>
 							{onMove ? (
 								<TableCell
@@ -700,7 +710,7 @@ export function NeedsProjectTable({
 }
 
 /**
- * Tasks Home started without a project. Choosing a project files the task
+ * Accepted work without a project. Choosing a project files the task
  * there; the API then drops it from this list.
  */
 function NeedsProjectSection({
@@ -747,11 +757,10 @@ function NeedsProjectSection({
 		<PageSection aria-labelledby={headingId}>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle id={headingId}>Needs a project</SectionTitle>
+					<SectionTitle id={headingId}>Unfiled</SectionTitle>
 					<SectionDescription>
-						Home started these tasks without a project because the request
-						pointed at none. They are already running. Choose a project to file
-						each one.
+						Accepted work without a project. You can file an item under a
+						project later.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

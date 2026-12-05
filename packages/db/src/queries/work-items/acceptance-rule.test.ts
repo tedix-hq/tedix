@@ -87,6 +87,42 @@ it("lets Home start its own delegation task without a project only when it says 
 	);
 });
 
+it("accepts a person's unfiled proposal without creating an Inbox project", async () => {
+	const { sqlite, db } = seeded([["unfiled", null, null]]);
+	const params = {
+		orgId: "org-acme",
+		workItemId: "unfiled",
+		actor: { type: "user" as const, id: "fictional-owner" },
+		applyHumanAcceptanceDefaults: true,
+		applyProjectDispatchDefault: true,
+		keepUnfiled: true,
+	};
+	await expect(
+		acceptWorkItem(db, {
+			...params,
+			acceptanceContract: { version: 1, doneLooksLike: " " },
+		}),
+	).rejects.toThrow(/Missing: a statement of what done looks like/);
+
+	const accepted = await acceptWorkItem(db, {
+		...params,
+		acceptanceContract: { version: 1, doneLooksLike: "Verified" },
+	});
+	expect(accepted).toMatchObject({
+		disposition: "accepted",
+		projectId: null,
+		accountableOwnerId: "fictional-owner",
+		dispatchState: null,
+	});
+	expect(sqlite.prepare("SELECT count(*) AS n FROM projects").get()?.n).toBe(0);
+	const unfiled = await listWorkItemsPage(db, {
+		orgId: "org-acme",
+		disposition: "accepted",
+		needsProject: true,
+	});
+	expect(unfiled.data.map((item) => item.id)).toEqual(["unfiled"]);
+});
+
 it("lists tasks Home started without a project until one is chosen", async () => {
 	const { sqlite, db } = seeded([
 		["unsorted", null, "fictional-tedi"],

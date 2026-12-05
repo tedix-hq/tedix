@@ -776,7 +776,7 @@ export const workTriageQueryOptions = (projectId?: string) =>
 		input: { ...(projectId ? { projectId } : {}), limit: 100, offset: 0 },
 	});
 
-/** Triage: running tasks Home started without a project. */
+/** Triage: accepted work kept without a project. */
 export const workNeedsProjectQueryOptions = () =>
 	osQuery.workItems.list.queryOptions({
 		input: {

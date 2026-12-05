@@ -556,7 +556,7 @@ export interface ListWorkItemsPageOptions {
 	customerVisiblePreFilter?: boolean;
 	/** Critical or high priority, or own due date or deadline no later than this instant. */
 	mattersThrough?: string;
-	/** Only tasks Home started without a project that still have none. */
+	/** Only work marked as unfiled that still has no project. */
 	needsProject?: boolean;
 	/** Keep rows whose last change (updated_at, else created_at) is at or after this instant. */
 	changedSince?: string;
@@ -995,6 +995,8 @@ export async function acceptWorkItem(
 		allowMissingProject?: boolean;
 		/** For direct human acceptance, file unassigned Work and name its owner. */
 		applyHumanAcceptanceDefaults?: boolean;
+		/** A human explicitly chose to accept without assigning a project. */
+		keepUnfiled?: boolean;
 		/** Use on acceptance where no caller is already starting an executor. */
 		applyProjectDispatchDefault?: boolean;
 	},
@@ -1023,7 +1025,14 @@ export async function acceptWorkItem(
 		params.applyHumanAcceptanceDefaults &&
 		prior.disposition === "proposed" &&
 		params.actor.type === "user";
-	const defaultToInbox = acceptWithDefaults && !prior.projectId;
+	if (params.keepUnfiled && (!acceptWithDefaults || prior.projectId))
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Only a person can accept an unfiled proposal without a project",
+		);
+	const allowMissingProject = params.allowMissingProject || params.keepUnfiled;
+	const defaultToInbox =
+		acceptWithDefaults && !prior.projectId && !params.keepUnfiled;
 	const defaultOwnerId =
 		acceptWithDefaults && !prior.accountableOwnerId
 			? params.actor.id
@@ -1036,7 +1045,7 @@ export async function acceptWorkItem(
 						accountableOwnerId: defaultOwnerId ?? prior.accountableOwnerId,
 					},
 					params.acceptanceContract,
-					{ allowMissingProject: defaultToInbox || params.allowMissingProject },
+					{ allowMissingProject: defaultToInbox || allowMissingProject },
 				)
 			: [];
 	if (missing.length)
@@ -1110,6 +1119,7 @@ export async function acceptWorkItem(
 			...(purposeExceptionExpiresAt ? { purposeExceptionExpiresAt } : {}),
 			metadata: {
 				...prior.metadata,
+				...(params.keepUnfiled ? { needsProject: true } : {}),
 				...workAcceptanceLabels(prior, params.acceptanceContract.doneLooksLike),
 				...(specificationUpdateId ? { specificationUpdateId } : {}),
 				...(params.actor.type === "user" &&
@@ -1134,7 +1144,7 @@ export async function acceptWorkItem(
 				defaultOwnerId
 					? undefined
 					: isNotNull(storeWorkItems.accountableOwnerId),
-				inbox || params.allowMissingProject
+				inbox || allowMissingProject
 					? undefined
 					: isNotNull(storeWorkItems.projectId),
 			),
@@ -1805,7 +1815,7 @@ export async function updateWorkItemSpecification(
 				.limit(1)
 		: [];
 	const specificationUpdateId = crypto.randomUUID();
-	// Home marks a task it started without a project; any move into a project
+	// Work kept unfiled carries a marker; any move into a project
 	// answers that, so the mark goes with it.
 	const { needsProject, ...sortedMetadata } = prior.metadata ?? {};
 	const clearNeedsProject = Boolean(projectMove?.to) && needsProject === true;

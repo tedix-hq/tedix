@@ -915,6 +915,7 @@ export const acceptProcedure = factoryOs.accept.handler(
 				actor,
 				expectedWorkItemVersion: workItem.version,
 				applyHumanAcceptanceDefaults: true,
+				keepUnfiled: input.keepUnfiled,
 				applyProjectDispatchDefault: true,
 				acceptedAt: new Date().toISOString(),
 			});
