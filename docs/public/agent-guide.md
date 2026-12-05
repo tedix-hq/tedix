@@ -383,9 +383,27 @@ agent session ID, and gateway execution ID for the Work evidence. The view
 shows the Workspace name, description, and up to 20 document titles and
 kinds. It cannot open documents, run installed apps, or change anything.
 
-If the check needs an installed app or another surface it cannot open under
-its own identity, report that missing access on the Work Item. Do not use
-someone's browser profile, CLI login, or the desktop sign-in bridge.
+This credential does not sign the runner into the regular OS pages, including
+Chat, Work, Inbox, and Decisions. If the check requires the runner's own
+identity on one of those pages, record the missing access on the Work Item.
+
+### Check Inbox and Decisions with a test account
+
+Use this path when the check permits a separate test account. An organization
+admin can invite a dedicated account and designate it as a **Browser agent
+seat** in Team. The seat has its own member or viewer access. A person signs
+in and completes any consent or MFA in an isolated browser profile reserved
+for that account, then hands that tab back to the checking agent. Keep the
+session in that browser; do not export cookies or sign-in state, use a
+personal profile, or use the CLI or desktop sign-in bridge.
+
+In that tab, open `/inbox` and confirm the notice list or its empty state
+loads. Then open `/work?view=deck` and confirm the Decisions list or its
+empty state loads. Leave notices and decisions unchanged. Record the
+organization, OS deployment SHA from `/health`, and what rendered on each
+page on the Work Item. If the browser cannot use the authorized test tab,
+record that limitation. A test-account check does not establish access
+under a runner's external-agent session.
 
 ### Request budgets
 
