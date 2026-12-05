@@ -73,6 +73,11 @@ import {
 	resolveCreator,
 } from "./os-workspaces-shared";
 import { adoptDefaultPersonalConnection } from "./connections/policy-resolution";
+import {
+	cancelChatSchedule,
+	cancelTediSchedule,
+	listAllSchedules,
+} from "./os-schedule-inventory";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -433,13 +438,11 @@ const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
 					providerId: need.providerId,
 				});
 			} catch (error) {
-				if (
-					!(
-						error instanceof Error &&
-						"code" in error &&
-						error.code === "NOT_FOUND"
-					)
-				)
+				if (!(
+					error instanceof Error &&
+					"code" in error &&
+					error.code === "NOT_FOUND"
+				))
 					throw error;
 			}
 			if (grant) {
@@ -880,6 +883,15 @@ const linkFactorySkills = authorOs.schedules.linkFactorySkills.handler(
 
 export const osWorkspaceScheduleProcedures = {
 	list,
+	listAll: readOs.schedules.listAll.handler(({ context, input }) =>
+		listAllSchedules(context, input.page),
+	),
+	cancelTedi: readOs.schedules.cancelTedi.handler(({ context, input }) =>
+		cancelTediSchedule(context, input),
+	),
+	cancelChat: readOs.schedules.cancelChat.handler(({ context, input }) =>
+		cancelChatSchedule(context, input),
+	),
 	allowPersonalRead,
 	setPersonalAccess,
 	runNow,

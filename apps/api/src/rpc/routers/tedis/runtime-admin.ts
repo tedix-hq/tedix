@@ -24,6 +24,7 @@ export async function agentAdminFetch(
 		| "/__admin/pi-recovery"
 		| "/__admin/dequeue"
 		| "/__admin/schedules"
+		| "/__admin/schedules/cancel"
 		| "/__admin/agent-memory/inspect"
 		| "/__admin/agent-memory/delete-profile"
 		| "/__admin/telegram-secret-pilot",

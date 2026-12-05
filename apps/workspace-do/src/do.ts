@@ -2828,6 +2828,31 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#listConversations(this.#events.usageByConversation());
 	}
 
+	listPersonSchedules(scope: WorkspaceScope, userId: string) {
+		this.bindScope(scope);
+		return this.#store
+			.exec<Pick<ChatScheduleRow, "id" | "kind" | "text" | "due_at">>(
+				"SELECT id, kind, text, due_at FROM chat_schedules WHERE actor_id = ? ORDER BY due_at, id",
+				userId,
+			)
+			.map((row) => ({
+				id: row.id,
+				kind: row.kind,
+				text: row.text,
+				nextRunAt: new Date(row.due_at).toISOString(),
+			}));
+	}
+
+	cancelPersonSchedule(scope: WorkspaceScope, userId: string, id: string) {
+		this.bindScope(scope);
+		const [row] = this.#store.exec<{ id: string }>(
+			"DELETE FROM chat_schedules WHERE id = ? AND actor_id = ? RETURNING id",
+			id,
+			userId,
+		);
+		return { removed: Boolean(row) };
+	}
+
 	/**
 	 * Pilot: bring this workspace's own feed cursor and output index up to the
 	 * retained core ledger, resuming from its own cursor (an empty store after
@@ -9858,6 +9883,22 @@ export interface WorkspaceRpc
 		input?: { before?: number | null; limit?: number },
 	): Promise<WireEvent[]>;
 	listConversations(scope: WorkspaceScope): Promise<ConversationSummary[]>;
+	listPersonSchedules(
+		scope: WorkspaceScope,
+		userId: string,
+	): Promise<
+		Array<{
+			id: string;
+			kind: "reminder" | "task";
+			text: string;
+			nextRunAt: string;
+		}>
+	>;
+	cancelPersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		id: string,
+	): Promise<{ removed: boolean }>;
 	hasConversation(
 		scope: WorkspaceScope,
 		conversationId: string,

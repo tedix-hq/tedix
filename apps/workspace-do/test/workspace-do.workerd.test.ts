@@ -867,7 +867,7 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
-	test("a repeating chat task runs as the workspace service and can be cancelled in chat", async () => {
+	test("a repeating chat task runs as the workspace service and only its owner can cancel it from Schedules", async () => {
 		await seedCore();
 		await privateTo(scope, "u1");
 		const ws = workspace();
@@ -912,27 +912,17 @@ describe("WorkspaceDO", () => {
 		expect(
 			await ws.awaitTurn(scope, `chat-schedule:${id}:${dueAt}`, 20_000),
 		).toMatchObject({ status: "finished", text: "No changes." });
-		await ws.scriptModel(scope, [
-			{
-				code: `export default async (env) => {
-				const [schedule] = await env.chat.listSchedules();
-				return env.chat.cancelSchedule({ id: schedule.id });
-			}`,
-			},
-			{ text: "Cancelled." },
+		expect(await ws.listPersonSchedules(scope, "u2")).toEqual([]);
+		expect(await ws.cancelPersonSchedule(scope, "u2", id)).toEqual({
+			removed: false,
+		});
+		expect(await ws.listPersonSchedules(scope, "u1")).toMatchObject([
+			{ id, text: "Summarize workspace changes." },
 		]);
-		const cancelled = await ws.sendTurn(scope, {
-			conversationId: first.conversationId,
-			actorId: "u1",
-			actorKind: "user",
-			text: "Cancel the repeating task.",
+		expect(await ws.cancelPersonSchedule(scope, "u1", id)).toEqual({
+			removed: true,
 		});
-		await ws.awaitTurn(scope, cancelled.turnId, 20_000);
-		await runInDurableObject(ws, (_instance, state) => {
-			expect(
-				state.storage.sql.exec("SELECT id FROM chat_schedules").toArray(),
-			).toEqual([]);
-		});
+		expect(await ws.listPersonSchedules(scope, "u1")).toEqual([]);
 	});
 
 	test("production keeps workspace objects and their bodies in the EU jurisdiction", () => {

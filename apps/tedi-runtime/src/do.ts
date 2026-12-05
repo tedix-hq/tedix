@@ -2608,8 +2608,8 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 					true,
 					preview,
 				),
-			scheduleGuestReminder: (input, sessionKey) =>
-				guestReminderCron(parent.cronHost(), input, sessionKey),
+			scheduleGuestReminder: (input, sessionKey, reminder) =>
+				guestReminderCron(parent.cronHost(), input, sessionKey, reminder),
 			getPoppyAgentTools: () =>
 				createPoppyAgentAiTools({
 					enabled: parent.state.poppyAgentEnabled,

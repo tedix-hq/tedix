@@ -153,6 +153,12 @@ const BUILTIN_APP_GUIDE: Record<
 		shows: ["How your tedis, skills and connections are wired."],
 		interactions: ["Read only."],
 	},
+	schedules: {
+		shows: ["Reminders and automatic runs you can access."],
+		interactions: [
+			"Pause or resume a skill or app schedule, or delete a reminder you set.",
+		],
+	},
 };
 
 function codeList(values: readonly string[]): string {

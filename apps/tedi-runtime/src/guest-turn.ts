@@ -63,6 +63,7 @@ export interface GuestTurnHost {
 	scheduleGuestReminder(
 		input: CronToolInput,
 		sessionKey: string,
+		reminder?: { userId: string; text: string },
 	): Promise<unknown>;
 	getPoppyAgentTools(): ToolSet;
 	dispatchTurnMemoryEffects(
@@ -121,9 +122,11 @@ function guestNativeTools(
 				z.object({ action: z.literal("remove"), id: z.string().trim().min(1) }),
 			]),
 			execute: async (input) => {
+				const senderUserId = scope.senderUserId;
+				if (!senderUserId) throw new Error(NOT_A_PERSON);
 				const session = await sha256Hex(
 					JSON.stringify([
-						scope.senderUserId,
+						senderUserId,
 						scope.workspaceId,
 						scope.conversationId,
 					]),
@@ -148,6 +151,7 @@ function guestNativeTools(
 						},
 					},
 					sessionKey,
+					{ userId: senderUserId, text: job.message },
 				);
 			},
 		}),

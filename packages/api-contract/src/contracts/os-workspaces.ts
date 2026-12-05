@@ -132,10 +132,14 @@ import {
 } from "../schemas/os-workspaces";
 import {
 	AllowWorkspaceSchedulePersonalReadResultSchema,
+	CancelOsChatScheduleInputSchema,
+	CancelOsTediScheduleInputSchema,
 	LinkWorkspaceFactorySkillsInputSchema,
 	LinkWorkspaceFactorySkillsResultSchema,
 	LinkWorkspaceSkillInputSchema,
 	LinkWorkspaceSkillResultSchema,
+	OsScheduleListInputSchema,
+	OsScheduleListResultSchema,
 	OsWorkspaceScheduleSchema,
 	PersonalAccessLevelSchema,
 	RunWorkspaceSkillNowInputSchema,
@@ -1181,6 +1185,30 @@ export const osWorkspacesContract = oc
 				.output(z.object({ resource: OsWorkspaceResourceSchema })),
 		}),
 		schedules: oc.router({
+			listAll: oc
+				.route({
+					method: "GET",
+					path: "/schedules",
+					summary: "List schedules you can access",
+				})
+				.input(OsScheduleListInputSchema)
+				.output(OsScheduleListResultSchema),
+			cancelTedi: oc
+				.route({
+					method: "DELETE",
+					path: "/schedules/tedis/{tediId}/{id}",
+					summary: "Cancel a scheduled tedi reminder or task",
+				})
+				.input(CancelOsTediScheduleInputSchema)
+				.output(z.strictObject({ removed: z.boolean() })),
+			cancelChat: oc
+				.route({
+					method: "DELETE",
+					path: "/schedules/workspaces/{workspaceId}/{id}",
+					summary: "Cancel your scheduled workspace reminder or task",
+				})
+				.input(CancelOsChatScheduleInputSchema)
+				.output(z.strictObject({ removed: z.boolean() })),
 			list: oc
 				.route({
 					method: "GET",

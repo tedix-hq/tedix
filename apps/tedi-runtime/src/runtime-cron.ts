@@ -454,6 +454,7 @@ export async function guestReminderCron(
 	host: RuntimeCronHost,
 	input: CronToolInput,
 	sessionKey: string,
+	reminder?: CronFirePayload["guestReminder"],
 ): Promise<unknown> {
 	const owned = (schedule: ScheduleLike | null | undefined) => {
 		const payload = schedule?.payload as Partial<CronFirePayload> | undefined;
@@ -467,7 +468,7 @@ export async function guestReminderCron(
 	};
 	switch (input.action) {
 		case "add":
-			return cronTool(host, input, sessionKey);
+			return cronTool(host, input, sessionKey, reminder);
 		case "list": {
 			const { native, editable } = await cronInventory(host);
 			return {
@@ -496,6 +497,7 @@ export async function cronTool(
 	host: RuntimeCronHost,
 	input: CronToolInput,
 	boundSessionKey?: string,
+	guestReminder?: CronFirePayload["guestReminder"],
 ): Promise<unknown> {
 	if (
 		input.action === "run" ||
@@ -505,7 +507,7 @@ export async function cronTool(
 		return executeCronTool(host, input, boundSessionKey);
 	}
 	return serializeCronChange(host.ctx.storage, () =>
-		executeCronTool(host, input, boundSessionKey),
+		executeCronTool(host, input, boundSessionKey, undefined, guestReminder),
 	);
 }
 
@@ -514,6 +516,7 @@ async function executeCronTool(
 	input: CronToolInput,
 	boundSessionKey?: string,
 	canRemove?: (row: ScheduleLike | null | undefined) => boolean,
+	guestReminder?: CronFirePayload["guestReminder"],
 ): Promise<unknown> {
 	switch (input.action) {
 		case "list":
@@ -601,6 +604,7 @@ async function executeCronTool(
 				sessionKey,
 				expiresAtMs: expiry.expiresAtMs,
 				source: "tool",
+				...(guestReminder ? { guestReminder } : {}),
 				pacing:
 					sched.kind === "every" && sched.everyMs
 						? { everyMs: Math.max(1, Math.round(sched.everyMs / 1000)) * 1000 }

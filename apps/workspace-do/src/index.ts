@@ -650,6 +650,12 @@ export class InternalEntrypoint
 	listConversations(scope: WorkspaceScope) {
 		return stubFor(this.env, scope).listConversations(scope);
 	}
+	listPersonSchedules(scope: WorkspaceScope, userId: string) {
+		return stubFor(this.env, scope).listPersonSchedules(scope, userId);
+	}
+	cancelPersonSchedule(scope: WorkspaceScope, userId: string, id: string) {
+		return stubFor(this.env, scope).cancelPersonSchedule(scope, userId, id);
+	}
 	rebuildPersonChats(scope: WorkspaceScope, previousUserIds?: string[]) {
 		return stubFor(this.env, scope).rebuildPersonChats(scope, previousUserIds);
 	}

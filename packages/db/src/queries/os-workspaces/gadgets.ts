@@ -809,7 +809,7 @@ export async function listCardSourceApps(
  */
 export async function listTriggeredRuntimeApps(
 	db: DbQueryClient,
-	params: { limit: number },
+	params: { limit: number; organizationId?: string; offset?: number },
 ) {
 	const osGadgets = coreTable(db, d1OsGadgets);
 	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
@@ -843,8 +843,12 @@ export async function listTriggeredRuntimeApps(
 				eq(osGadgets.status, "active"),
 				eq(osWorkspaces.status, "active"),
 				eq(osGadgets.hasRuntimeTriggers, true),
+				params.organizationId
+					? eq(osGadgets.organizationId, params.organizationId)
+					: undefined,
 			),
 		)
 		.orderBy(asc(osGadgets.createdAt), asc(osGadgets.id))
-		.limit(Math.min(Math.max(params.limit, 1), 500));
+		.limit(Math.min(Math.max(params.limit, 1), 500))
+		.offset(params.offset ?? 0);
 }

@@ -728,6 +728,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"osWorkspaces/resources/saveChatFile": "mcp:apps.write",
 	"osWorkspaces/resources/getFile": "mcp:apps.read",
 	"osWorkspaces/schedules/list": "mcp:apps.read",
+	"osWorkspaces/schedules/listAll": "mcp:apps.read",
 	"osWorkspaces/schedules/allowPersonalRead": "mcp:apps.write",
 	"osWorkspaces/schedules/setPersonalAccess": "mcp:apps.write",
 	"osWorkspaces/schedules/runNow": "mcp:apps.write",
@@ -735,6 +736,9 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"osWorkspaces/schedules/linkFactorySkills": "mcp:apps.write",
 	// Same tier as removing any Workspace resource reference.
 	"osWorkspaces/schedules/unlink": "mcp:apps.admin",
+	// Deletes a reminder or tedi schedule; the API still rejects machine principals.
+	"osWorkspaces/schedules/cancelTedi": "mcp:apps.admin",
+	"osWorkspaces/schedules/cancelChat": "mcp:apps.admin",
 	"osWorkspaces/resources/readPdf": "mcp:apps.read",
 	"osWorkspaces/resources/listDriveFiles": "mcp:apps.read",
 	"osWorkspaces/resources/readDriveFile": "mcp:apps.read",

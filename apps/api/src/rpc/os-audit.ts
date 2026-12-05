@@ -439,6 +439,18 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 			tediId: input.tediId,
 		}),
 	},
+	"schedules.cancelTedi": {
+		action: "os.tedi_schedule.cancelled",
+		resourceType: "tedi",
+		resourceId: ({ input }) => text(input.tediId),
+		metadata: ({ output }) => ({ removed: output.removed === true }),
+	},
+	"schedules.cancelChat": {
+		action: "os.workspace_schedule.cancelled",
+		resourceType: "os_workspace",
+		resourceId: ({ input }) => text(input.workspaceId),
+		metadata: ({ output }) => ({ removed: output.removed === true }),
+	},
 	"schedules.allowPersonalRead": {
 		action: "os.workspace_personal_read.allowed",
 		resourceType: "personal_resource_delegation",

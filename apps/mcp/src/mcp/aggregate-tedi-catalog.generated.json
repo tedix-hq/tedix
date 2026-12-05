@@ -3346,6 +3346,29 @@
 			"rpcEndpoint": "skills/listWorkflowSchedules"
 		},
 		{
+			"name": "list_schedules",
+			"remoteName": "list_schedules",
+			"description": "List your scheduled tasks and skills together with scheduled runs of apps you can build. Use nextPage to continue, even when a page has no visible items.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"page": {
+						"default": 0,
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 100000
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "osWorkspaces/schedules/listAll",
+			"includeTediIdParam": false,
+			"credentialDerivedTediActor": true
+		},
+		{
 			"name": "cancel_skill_workflow",
 			"remoteName": "cancel_skill_workflow",
 			"description": "Cancel an active skill run.",
@@ -16208,6 +16231,29 @@
 			"rpcEndpoint": "skills/listWorkflowSchedules"
 		},
 		{
+			"name": "list_schedules",
+			"remoteName": "list_schedules",
+			"description": "List your scheduled tasks and skills together with scheduled runs of apps you can build. Use nextPage to continue, even when a page has no visible items.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"page": {
+						"default": 0,
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 100000
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "osWorkspaces/schedules/listAll",
+			"includeTediIdParam": false,
+			"credentialDerivedTediActor": true
+		},
+		{
 			"name": "cancel_skill_workflow",
 			"remoteName": "cancel_skill_workflow",
 			"description": "Cancel an active skill run.",
@@ -22806,6 +22852,226 @@
 					]
 				}
 			}
+		},
+		"osWorkspaces/schedules/listAll": {
+			"type": "object",
+			"properties": {
+				"items": {
+					"type": "array",
+					"items": {
+						"oneOf": [
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"source": {
+										"type": "string"
+									},
+									"enabled": {
+										"type": "boolean"
+									},
+									"cron": {
+										"type": ["string", "null"]
+									},
+									"nextRunAt": {
+										"type": ["string", "null"]
+									},
+									"canManage": {
+										"type": "boolean"
+									},
+									"kind": {
+										"type": "string",
+										"const": "tedi"
+									},
+									"tediId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									}
+								},
+								"required": [
+									"id",
+									"name",
+									"source",
+									"enabled",
+									"cron",
+									"nextRunAt",
+									"canManage",
+									"kind",
+									"tediId"
+								],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"source": {
+										"type": "string"
+									},
+									"enabled": {
+										"type": "boolean"
+									},
+									"cron": {
+										"type": ["string", "null"]
+									},
+									"nextRunAt": {
+										"type": ["string", "null"]
+									},
+									"canManage": {
+										"type": "boolean"
+									},
+									"kind": {
+										"type": "string",
+										"const": "skill"
+									}
+								},
+								"required": [
+									"id",
+									"name",
+									"source",
+									"enabled",
+									"cron",
+									"nextRunAt",
+									"canManage",
+									"kind"
+								],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"source": {
+										"type": "string"
+									},
+									"enabled": {
+										"type": "boolean"
+									},
+									"cron": {
+										"type": ["string", "null"]
+									},
+									"nextRunAt": {
+										"type": ["string", "null"]
+									},
+									"canManage": {
+										"type": "boolean"
+									},
+									"kind": {
+										"type": "string",
+										"const": "chat"
+									},
+									"workspaceId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									}
+								},
+								"required": [
+									"id",
+									"name",
+									"source",
+									"enabled",
+									"cron",
+									"nextRunAt",
+									"canManage",
+									"kind",
+									"workspaceId"
+								],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"name": {
+										"type": "string"
+									},
+									"source": {
+										"type": "string"
+									},
+									"enabled": {
+										"type": "boolean"
+									},
+									"cron": {
+										"type": ["string", "null"]
+									},
+									"nextRunAt": {
+										"type": ["string", "null"]
+									},
+									"canManage": {
+										"type": "boolean"
+									},
+									"kind": {
+										"type": "string",
+										"const": "app"
+									},
+									"workspaceId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									"gadgetId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									}
+								},
+								"required": [
+									"id",
+									"name",
+									"source",
+									"enabled",
+									"cron",
+									"nextRunAt",
+									"canManage",
+									"kind",
+									"workspaceId",
+									"gadgetId"
+								],
+								"additionalProperties": false
+							}
+						]
+					}
+				},
+				"nextPage": {
+					"anyOf": [
+						{
+							"type": "integer",
+							"minimum": -9007199254740991,
+							"maximum": 9007199254740991
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
+				"warnings": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				}
+			},
+			"required": ["items", "nextPage", "warnings"],
+			"additionalProperties": false
 		},
 		"skills/runWorkflowCancel": {
 			"type": "object",

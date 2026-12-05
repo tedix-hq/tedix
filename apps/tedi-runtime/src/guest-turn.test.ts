@@ -200,7 +200,7 @@ const nativeHost: GuestTurnHost = {
 		browser_execute: browser,
 		browser_scrape: scrape,
 	}),
-	scheduleGuestReminder: async (input, sessionKey) => {
+	scheduleGuestReminder: async (input, sessionKey, reminder) => {
 		if (input.action === "remove") {
 			assert.equal(sessionKey, reminderSession);
 			assert.equal(input.id, "reminder-1");
@@ -210,6 +210,10 @@ const nativeHost: GuestTurnHost = {
 		assert.deepEqual(input.job?.schedule, { kind: "at", at: reminderAt });
 		assert.match(input.job?.message ?? "", /Check the agenda/);
 		assert.match(sessionKey, /^workspace-reminder:[0-9a-f]{64}$/);
+		assert.deepEqual(reminder, {
+			userId: turn.senderUserId,
+			text: "Check the agenda",
+		});
 		reminderSession = sessionKey;
 		return { ok: true, created: { id: "reminder-1" } };
 	},

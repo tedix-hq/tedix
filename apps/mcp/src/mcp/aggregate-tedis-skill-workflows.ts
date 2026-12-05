@@ -1,6 +1,10 @@
 // Skill, Skill Workshop, and executable skill-workflow tool specs, plus the
 // rpc-endpoint structured-output schema map consumed by buildTediTool.
 import { skillsContract } from "@tedix/api-contract/contracts/cognitive";
+import {
+	OsScheduleListInputSchema,
+	OsScheduleListResultSchema,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { cognitiveRuntimeContract } from "@tedix/api-contract/contracts/cognitive-runtime";
 import { learningFeedbackContract } from "@tedix/api-contract/contracts/learning-feedback";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
@@ -554,6 +558,9 @@ export const SKILL_WORKFLOW_OUTPUT_SCHEMAS: Record<
 	"skills/listWorkflowSchedules": zodToStructuredOutputJsonSchema(
 		procedureOutputSchema(skillsContract.listWorkflowSchedules),
 	),
+	"osWorkspaces/schedules/listAll": zodToStructuredOutputJsonSchema(
+		OsScheduleListResultSchema,
+	),
 	"skills/runWorkflowCancel": zodToStructuredOutputJsonSchema(
 		procedureOutputSchema(skillsContract.runWorkflowCancel),
 	),
@@ -947,6 +954,17 @@ export const SKILL_WORKFLOW_TOOLS: TediToolSpec[] = [
 		inputSchema: SKILL_WORKFLOW_SCHEDULES_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "skills/listWorkflowSchedules",
+	},
+	{
+		name: "list_schedules",
+		remoteName: "list_schedules",
+		description:
+			"List your scheduled tasks and skills together with scheduled runs of apps you can build. Use nextPage to continue, even when a page has no visible items.",
+		inputSchema: zodToToolInputJsonSchema(OsScheduleListInputSchema),
+		annotations: READ_ONLY,
+		rpcEndpoint: "osWorkspaces/schedules/listAll",
+		includeTediIdParam: false,
+		credentialDerivedTediActor: true,
 	},
 	{
 		name: "cancel_skill_workflow",

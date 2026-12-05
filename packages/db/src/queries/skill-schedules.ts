@@ -349,7 +349,7 @@ export async function listSkillSchedulesPage(
 			})
 			.from(skillSchedules)
 			.where(whereClause)
-			.orderBy(asc(skillSchedules.nextFireAt))
+			.orderBy(asc(skillSchedules.nextFireAt), asc(skillSchedules.skillId))
 			.limit(limit)
 			.offset(offset),
 		db.$count(skillSchedules, whereClause),

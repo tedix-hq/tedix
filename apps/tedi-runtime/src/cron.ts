@@ -24,6 +24,8 @@ export interface CronFirePayload {
 	expiresAtMs?: number | null;
 	/** Provenance: in-session `cron` tool add vs policy-pack template reconcile. */
 	source?: "tool" | "template";
+	/** Stamped by the trusted workspace guest turn, never by cron tool input. */
+	guestReminder?: { userId: string; text: string };
 	/** Recurrence survives schedule replacement and lookup outages. */
 	pacing?: CronPacingSchedule;
 }
@@ -120,6 +122,7 @@ export interface AdminScheduleSnapshot {
 	expiresAtMs: number | null;
 	expiresAt: string | null;
 	source: "tool" | "template" | null;
+	guestReminder?: CronFirePayload["guestReminder"];
 }
 
 /**
@@ -160,6 +163,7 @@ export function scheduleToAdminSchedule(
 			payload.source === "tool" || payload.source === "template"
 				? payload.source
 				: null,
+		...(payload.guestReminder ? { guestReminder: payload.guestReminder } : {}),
 	};
 }
 

@@ -2818,6 +2818,7 @@ export async function handleRuntimeRequest(
 	if (
 		url.pathname === "/__admin/agent-diag" ||
 		url.pathname === "/__admin/schedules" ||
+		url.pathname === "/__admin/schedules/cancel" ||
 		url.pathname === "/__admin/dequeue" ||
 		url.pathname === "/__admin/agent-memory/inspect" ||
 		url.pathname === "/__admin/agent-memory/delete-profile"
@@ -2829,6 +2830,43 @@ export async function handleRuntimeRequest(
 			);
 		}
 		await host.ensureIdentity(hints);
+		if (url.pathname === "/__admin/schedules/cancel") {
+			if (request.method !== "POST")
+				return new Response("Method Not Allowed", { status: 405 });
+			const input = host.unknownRecord(await request.json().catch(() => null));
+			if (
+				typeof input?.id !== "string" ||
+				typeof input.userId !== "string" ||
+				typeof input.ownsTedi !== "boolean"
+			)
+				return Response.json(
+					{ error: "Invalid schedule request" },
+					{ status: 400 },
+				);
+			const row = (await host.listSchedules()).find(
+				(item) => item.id === input.id,
+			);
+			const schedule = row ? scheduleToAdminSchedule(row) : null;
+			if (
+				!schedule ||
+				schedule.callback !== "onCronFire" ||
+				schedule.source === "template"
+			)
+				return Response.json({ removed: false }, { status: 404 });
+			const guest = schedule.sessionTarget?.startsWith("workspace-reminder:");
+			const ownsGuest = schedule.guestReminder
+				? schedule.guestReminder.userId === input.userId
+				: Array.isArray(input.legacySessionTargets) &&
+					input.legacySessionTargets.includes(schedule.sessionTarget);
+			if (guest ? !ownsGuest : !input.ownsTedi)
+				return Response.json({ removed: false }, { status: 404 });
+			const result = host.unknownRecord(
+				await host.cronTool({ action: "remove", id: schedule.id }),
+			);
+			if (result?.protected)
+				return Response.json({ removed: false }, { status: 409 });
+			return Response.json({ removed: result?.removed === true });
+		}
 		if (url.pathname === "/__admin/agent-memory/inspect") {
 			return handleAgentMemoryProjectionInspect(request, () =>
 				host.agentMemoryProfile(),

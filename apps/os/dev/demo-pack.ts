@@ -1211,5 +1211,23 @@ export function applyDemoPack(
 			config: { version: 1 },
 		},
 	});
+	list(state, "gadgets").push({
+		...gadgetTemplate,
+		id: uid(49, 30),
+		name: "Schedules",
+		workspaceId: workspaces[0]!.id,
+		currentRevisionId: uid(50, 30),
+	});
+	list(state, "gadgetRevisions").push({
+		...gadgetRevisionTemplate,
+		id: uid(50, 30),
+		gadgetId: uid(49, 30),
+		manifest: {
+			entry: "tedix:app/schedules",
+			description: "See reminders and automatic runs in one place.",
+			capabilities: [],
+			config: { version: 1 },
+		},
+	});
 	return { builtAt };
 }

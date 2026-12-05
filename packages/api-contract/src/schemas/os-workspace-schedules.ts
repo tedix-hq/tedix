@@ -1,6 +1,58 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
 
+export const SCHEDULES_APP_ENTRY = "tedix:app/schedules";
+export const SchedulesAppConfigSchema = z.strictObject({
+	version: z.literal(1),
+});
+
+export const OsScheduleListInputSchema = z.strictObject({
+	page: z.number().int().nonnegative().max(100_000).default(0),
+});
+
+const scheduleRow = {
+	id: z.string(),
+	name: z.string(),
+	source: z.string(),
+	enabled: z.boolean(),
+	cron: z.string().nullable(),
+	nextRunAt: z.string().nullable(),
+	canManage: z.boolean(),
+};
+
+export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
+	z.strictObject({ ...scheduleRow, kind: z.literal("tedi"), tediId: z.uuid() }),
+	z.strictObject({ ...scheduleRow, kind: z.literal("skill") }),
+	z.strictObject({
+		...scheduleRow,
+		kind: z.literal("chat"),
+		workspaceId: z.uuid(),
+	}),
+	z.strictObject({
+		...scheduleRow,
+		kind: z.literal("app"),
+		workspaceId: z.uuid(),
+		gadgetId: z.uuid(),
+	}),
+]);
+export type OsScheduleRow = z.infer<typeof OsScheduleRowSchema>;
+
+export const OsScheduleListResultSchema = z.strictObject({
+	items: z.array(OsScheduleRowSchema),
+	nextPage: z.number().int().nullable(),
+	warnings: z.array(z.string()),
+});
+
+export const CancelOsTediScheduleInputSchema = z.strictObject({
+	tediId: z.uuid(),
+	id: z.string().min(1).max(200),
+});
+
+export const CancelOsChatScheduleInputSchema = z.strictObject({
+	workspaceId: z.uuid(),
+	id: z.uuid(),
+});
+
 /**
  * A Workspace resource with this provider and type says "this skill runs for
  * this Workspace": `providerResourceId` is the skill id and `name` is the name

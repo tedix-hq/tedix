@@ -26,6 +26,10 @@ import {
 } from "@tedix/api-contract/schemas/os-session-apps";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
 import {
+	SCHEDULES_APP_ENTRY,
+	SchedulesAppConfigSchema,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
+import {
 	PERSONAL_READ_CONSENT_ENTRY,
 	PersonalReadConsentConfigSchema,
 } from "@tedix/api-contract/schemas/os-workspaces";
@@ -132,6 +136,9 @@ const BrowserSignInApp = lazy(() =>
 );
 const SystemMapApp = lazy(() =>
 	import("./system-map-app").then((m) => ({ default: m.SystemMapApp })),
+);
+const SchedulesApp = lazy(() =>
+	import("./schedules-app").then((m) => ({ default: m.SchedulesApp })),
 );
 
 const AccountOrganizationsApp = lazy(() =>
@@ -311,6 +318,11 @@ function InstalledApp({
 		const config = SystemMapConfigSchema.safeParse(manifest.config);
 		if (config.success) return <SystemMapApp config={config.data} />;
 	}
+	if (
+		entry === SCHEDULES_APP_ENTRY &&
+		SchedulesAppConfigSchema.safeParse(manifest.config).success
+	)
+		return <SchedulesApp />;
 	if (entry === BROWSER_SIGN_IN_ENTRY) {
 		const config = BrowserSignInConfigSchema.safeParse(manifest.config);
 		if (config.success) return <BrowserSignInApp config={config.data} />;

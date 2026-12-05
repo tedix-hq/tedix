@@ -128,7 +128,7 @@ function utcMillis(value: string): number {
 	return Date.parse(/T/.test(value) ? value : `${value.replace(" ", "T")}Z`);
 }
 
-function triggersOf(manifestText: string): AppRuntimeTrigger[] {
+export function triggersOf(manifestText: string): AppRuntimeTrigger[] {
 	try {
 		const manifest = JSON.parse(manifestText) as { config?: unknown };
 		const config = AppRuntimeConfigSchema.safeParse(manifest.config);

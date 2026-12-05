@@ -539,6 +539,7 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	get_skill_run_artifact: "mcp:skills",
 	get_skill_workflow_reliability: "mcp:skills",
 	list_skill_workflow_schedules: "mcp:skills",
+	list_schedules: "mcp:apps",
 	propose_skill_workflow_improvement: "mcp:skills",
 	inspect_skill_workflow_improvement: "mcp:skills",
 	activate_skill_workflow_improvement: "mcp:skills",
