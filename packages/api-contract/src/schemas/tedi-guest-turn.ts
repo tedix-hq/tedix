@@ -68,6 +68,28 @@ export const GUEST_BROWSER_TOOLS: readonly string[] = [
 ];
 export const GUEST_CRON_TOOL = "cron";
 
+export const GuestBrowserViewSchema = z.object({
+	url: z
+		.url({ protocol: /^https$/, hostname: /^live\.browser\.run$/ })
+		.max(4000)
+		.refine((value) => {
+			const url = new URL(value);
+			return (
+				url.pathname === "/ui/view" &&
+				!url.username &&
+				!url.password &&
+				!url.port
+			);
+		}),
+	host: z.string().max(253),
+});
+export type GuestBrowserView = z.infer<typeof GuestBrowserViewSchema>;
+
+/** Runtime-to-workspace capability. Browser credentials never go through tool results. */
+export interface GuestBrowserViewer {
+	show(view: GuestBrowserView | null): Promise<void>;
+}
+
 export const GuestToolRunInputSchema = GuestTurnScopeSchema.extend({
 	/** `read_skill`, or one tool name from the catalog. */
 	tool: z.string().min(1).max(200),

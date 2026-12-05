@@ -29,6 +29,7 @@ import {
 	type GuestTurnHost,
 } from "./guest-turn";
 import {
+	type GuestBrowserViewer,
 	type GuestToolCatalogInput,
 	type GuestToolRunInput,
 	type GuestTurnLearnInput,
@@ -2597,12 +2598,13 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			ensureIdentity: (hints) => parent.ensureIdentity(hints),
 			getPlatformClient: () => parent.getPlatformClient(),
 			getMcpRuntime: () => parent.getMcpRuntime(),
-			getGuestBrowserTools: () =>
+			getGuestBrowserTools: (preview) =>
 				runtimeToolAuthority.browserAiTools.call(
 					parent.toolAuthorityHost(),
 					null,
 					null,
 					true,
+					preview,
 				),
 			scheduleGuestReminder: (input, sessionKey) =>
 				guestReminderCron(parent.cronHost(), input, sessionKey),
@@ -2626,10 +2628,10 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	async guestToolRun(input: GuestToolRunInput) {
+	async guestToolRun(input: GuestToolRunInput, viewer?: GuestBrowserViewer) {
 		return withCoreStore(
 			this.env,
-			() => guestToolRun.call(this.guestTurnHost(), input),
+			() => guestToolRun.call(this.guestTurnHost(), input, viewer),
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}

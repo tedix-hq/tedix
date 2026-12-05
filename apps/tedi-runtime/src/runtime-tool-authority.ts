@@ -26,6 +26,12 @@ import {
 	decideBrowserTakeoverGate,
 } from "./browser-takeover-gate";
 import { createBrowserTools } from "./browser-tools";
+import { observeChatBrowser } from "./browser-chat-view";
+import {
+	GUEST_BROWSER_TOOL,
+	type GuestBrowserViewer,
+	type GuestTurnScope,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { CmSessionGate } from "./cm-execution-gate";
 import { CmExecutionStore, hashCode } from "./cm-execution-store";
 import { type ComputerCodeBinding } from "./computer-codemode-routing";
@@ -760,6 +766,7 @@ export const runtimeToolAuthority = {
 		scope: ComputerWorkspaceScope | null,
 		binding: ActiveTurnBinding | null,
 		guest = false,
+		preview?: { scope: GuestTurnScope; viewer: GuestBrowserViewer },
 	): ToolSet {
 		const resultFiles = this.computerWorkspace(
 			scope ?? OPERATOR_COMPUTER_SCOPE,
@@ -767,8 +774,27 @@ export const runtimeToolAuthority = {
 		const limit = this.state.budgets?.browserBudgetDaily ?? 50;
 		const approvalRequired =
 			(this.state.toolPolicy?.browser ?? "always-allow") === "always-approve";
-		const session = this.getBrowserSession();
-		return createBrowserTools({
+		const policy = this.state.toolPolicy?.browserSession;
+		const observer =
+			preview && policy?.mode !== "persistent"
+				? observeChatBrowser(this.env.BROWSER, preview.viewer)
+				: undefined;
+		const session =
+			observer && preview
+				? createTediBrowserSession({
+						ctx: this.ctx,
+						browser: observer.binding,
+						loader: this.env.LOADER,
+						policy,
+						dynamicSessionKey: JSON.stringify([
+							"guest-chat",
+							preview.scope.workspaceId,
+							preview.scope.conversationId,
+							preview.scope.senderUserId,
+						]),
+					})
+				: this.getBrowserSession();
+		const tools = createBrowserTools({
 			resultFiles,
 			session,
 			getSession: () => this.getBrowserSession(),
@@ -814,6 +840,20 @@ export const runtimeToolAuthority = {
 			takeoverStatus: (approvalRequestId) =>
 				this.browserTakeoverStatus(approvalRequestId, limit),
 		});
+		const execute = tools[GUEST_BROWSER_TOOL]?.execute;
+		if (observer && execute) {
+			tools[GUEST_BROWSER_TOOL] = {
+				...tools[GUEST_BROWSER_TOOL],
+				execute: async (input, options) => {
+					try {
+						return await execute(input as never, options as never);
+					} finally {
+						await observer.stop();
+					}
+				},
+			} as ToolSet[string];
+		}
+		return tools;
 	},
 	browserHostnamePolicies(this: RuntimeToolAuthorityHost) {
 		return [

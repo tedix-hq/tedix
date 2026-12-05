@@ -15,7 +15,9 @@
  * the same signed-out client as the tedi's own turns.
  */
 import {
+	GUEST_BROWSER_TOOL,
 	GUEST_BROWSER_TOOLS,
+	type GuestBrowserViewer,
 	GUEST_CRON_TOOL,
 	GUEST_READ_SKILL_TOOL,
 	GUEST_TURN_TEXT_CHARS,
@@ -54,7 +56,10 @@ export interface GuestTurnHost {
 		"listSkillsForTedi" | "getSkillForMcp"
 	> | null>;
 	getMcpRuntime(): Promise<Pick<AgentMcpRuntime, "executeTool"> | null>;
-	getGuestBrowserTools(): ToolSet;
+	getGuestBrowserTools(preview?: {
+		scope: GuestTurnScope;
+		viewer: GuestBrowserViewer;
+	}): ToolSet;
 	scheduleGuestReminder(
 		input: CronToolInput,
 		sessionKey: string,
@@ -82,9 +87,15 @@ const MAX_SKILLS = 50;
 const MAX_NAMESPACES = 60;
 const MAX_SEARCH_TOOLS = 10;
 
-function guestNativeTools(host: GuestTurnHost, scope: GuestTurnScope): ToolSet {
+function guestNativeTools(
+	host: GuestTurnHost,
+	scope: GuestTurnScope,
+	viewer?: GuestBrowserViewer,
+): ToolSet {
 	if (scope.othersCanOpen) return {};
-	const available = host.getGuestBrowserTools();
+	const available = host.getGuestBrowserTools(
+		viewer ? { scope, viewer } : undefined,
+	);
 	const browser: ToolSet = {};
 	for (const name of GUEST_BROWSER_TOOLS) {
 		const definition = available[name];
@@ -438,6 +449,7 @@ function approvalNeeded(
 export async function guestToolRun(
 	this: GuestTurnHost,
 	raw: unknown,
+	viewer?: GuestBrowserViewer,
 ): Promise<GuestToolRunResult> {
 	const parsed = GuestToolRunInputSchema.safeParse(raw);
 	if (!parsed.success) return { status: "refused", reason: NOT_A_PERSON };
@@ -462,7 +474,11 @@ export async function guestToolRun(
 					status: "refused",
 					reason: "This tedi tool requires a private chat.",
 				});
-			const definition = guestNativeTools(this, input)[input.tool];
+			const definition = guestNativeTools(
+				this,
+				input,
+				input.tool === GUEST_BROWSER_TOOL ? viewer : undefined,
+			)[input.tool];
 			if (!definition?.execute)
 				return done({
 					status: "refused",

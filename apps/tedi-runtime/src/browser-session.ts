@@ -222,6 +222,7 @@ export interface TediBrowserSessionOptions {
 	namedBrowser?: Browser;
 	/** Defaults to the DO's own storage; ignored when `namedBrowser` is set. */
 	store?: ListableBrowserSessionStore;
+	dynamicSessionKey?: string;
 	/** Defaults to the DO's own storage. */
 	launchMarkers?: BrowserLaunchMarkerStore;
 	/** Persistent mode: every open, reuse, restart and close. */
@@ -287,7 +288,7 @@ export function createTediBrowserSession(
 			loader: options.loader,
 			name: "tedi-native-browser",
 			quickActions: { maxChars: 0 },
-			session: { mode: "dynamic" },
+			session: { mode: "dynamic", key: options.dynamicSessionKey },
 		});
 		return {
 			mode: "dynamic",
