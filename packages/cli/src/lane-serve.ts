@@ -277,11 +277,8 @@ import {
 } from "./lane-steps";
 import type { LaneObservation } from "./lane-telemetry";
 import { CLI_VERSION, selfCommand } from "./shared";
-import {
-	getCurrentWorkspace,
-	readWorkspaceCredentials,
-} from "./credential-store";
-import { resolveWorkspaceName } from "./auth-resolve";
+import { readWorkspaceCredentials } from "./credential-store";
+import { cliTargetError, resolveCliSelectors } from "./organization-target";
 import { parseOptions } from "./options";
 import { resolveCliApiUrl } from "./workspace-resolver";
 import { fileGatewayCooldown } from "./gateway-cooldown";
@@ -1050,16 +1047,6 @@ export function parseServeOptions(
 		throw new Error(
 			"--idle-takeover-minutes must be an integer from 1 to 1440",
 		);
-	if (!result.scope.includes("--workspace")) {
-		const workspace = env.TEDIX_WORKSPACE || getCurrentWorkspace();
-		if (!workspace) throw new Error("Select a workspace");
-		result.scope.push("--workspace", workspace);
-	}
-	if (!result.scope.includes("--organization")) {
-		if (!env.TEDIX_ORGANIZATION)
-			throw new Error("Select --organization explicitly");
-		result.scope.push("--organization", env.TEDIX_ORGANIZATION);
-	}
 	const selectors = new Map<string, string>();
 	for (let i = 0; i < result.scope.length; i += 2) {
 		const key = result.scope[i]!,
@@ -1068,6 +1055,19 @@ export function parseServeOptions(
 			throw new Error(`Conflicting ${key} selectors`);
 		selectors.set(key, value);
 	}
+	const { workspace, organization } = resolveCliSelectors(
+		{
+			workspace: selectors.get("--workspace"),
+			organization: selectors.get("--organization"),
+		},
+		{ env, fallbackWorkspace: "" },
+	);
+	if (!workspace || !organization)
+		throw cliTargetError(
+			"A dispatcher needs an explicit organization and a workspace.",
+		);
+	selectors.set("--workspace", workspace);
+	selectors.set("--organization", organization);
 	result.scope = [...selectors].sort(([a], [b]) => a.localeCompare(b)).flat();
 	if (
 		ConfiguredLocalExecutorSchema.safeParse(result.executor).success &&
@@ -3950,7 +3950,8 @@ export async function landedDeployments(
 		// Dispatcher owner calls use the workspace login and strip agent credentials.
 		const workspaceUrl = options.urlExplicit
 			? undefined
-			: readWorkspaceCredentials(resolveWorkspaceName(options))?.mcpUrl;
+			: readWorkspaceCredentials(resolveCliSelectors(options).workspace)
+					?.mcpUrl;
 		bases = {
 			api: resolveCliApiUrl(),
 			os: process.env.TEDIX_OS_URL || "https://os.tedix.dev",
@@ -11967,8 +11968,10 @@ ${message.body}`,
 	private operatorUserId(item: DispatchItem) {
 		if (item.accountableOwnerType === "user" && item.accountableOwnerId) return;
 		const at = this.options.scope.indexOf("--workspace");
-		const workspace =
-			at < 0 ? getCurrentWorkspace() : this.options.scope[at + 1];
+		const { workspace } = resolveCliSelectors(
+			{ workspace: at < 0 ? undefined : this.options.scope[at + 1] },
+			{ fallbackWorkspace: "" },
+		);
 		return workspace ? readWorkspaceCredentials(workspace)?.loginId : undefined;
 	}
 	/**
@@ -12161,8 +12164,10 @@ ${message.body}`,
 	}
 	private async holdForLogin(): Promise<boolean> {
 		const at = this.options.scope.indexOf("--workspace");
-		const workspace =
-			at < 0 ? getCurrentWorkspace() : this.options.scope[at + 1];
+		const { workspace } = resolveCliSelectors(
+			{ workspace: at < 0 ? undefined : this.options.scope[at + 1] },
+			{ fallbackWorkspace: "" },
+		);
 		if (!workspace) return false;
 		const credential = readWorkspaceCredentials(workspace);
 		const { signInReason } = storedLoginHealth(credential);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { statusSettings } from "./hooks/agent-status";
 import { recordSessionScope } from "./session-scope";
-import { resolveOrganizationTarget } from "./organization-target";
+import { resolveCliTarget } from "./organization-target";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import {
 	changeAgentContext,
@@ -834,7 +834,7 @@ describe("shared Connect context targets", () => {
 			{ organizationId: "fictional-id", organizationAliases: ["org_tedix"] },
 			readWorkspaceCredentials("connect", opts),
 		);
-		const target = resolveOrganizationTarget({
+		const target = resolveCliTarget({
 			url: "https://tedix-unified.mcp.tedix.dev/mcp",
 			command: "work",
 			workspace: "connect",
@@ -860,7 +860,7 @@ describe("shared Connect context targets", () => {
 			workItemId: WORK,
 		});
 		expect(
-			resolveOrganizationTarget({
+			resolveCliTarget({
 				url: "https://tedix-unified.mcp.tedix.dev/mcp",
 				command: "work",
 				workspace: "connect",

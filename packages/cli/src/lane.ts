@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { getCurrentWorkspace } from "./credential-store";
+import { cliTargetError, resolveCliSelectors } from "./organization-target";
 import { selfCommand } from "./shared";
 import { cliRead } from "./hooks/hook-io";
 import { recallForSituation } from "./hooks/situational-recall";
@@ -208,16 +208,19 @@ export async function runLane(
 	}
 	const session = laneSession(process.env);
 	// Include environment selectors in the pointer fence, including calls from hooks.
-	if (!scope.includes("--workspace")) {
-		const workspace = process.env.TEDIX_WORKSPACE || getCurrentWorkspace();
-		if (!workspace) throw new Error("Select a workspace with --workspace");
-		scope.push("--workspace", workspace);
-	}
-	if (!scope.includes("--organization") && process.env.TEDIX_ORGANIZATION)
-		scope.push("--organization", process.env.TEDIX_ORGANIZATION);
 	const selectors = new Map<string, string>();
 	for (let i = 0; i < scope.length; i += 2)
 		selectors.set(scope[i]!, scope[i + 1]!);
+	const { workspace, organization } = resolveCliSelectors(
+		{
+			workspace: selectors.get("--workspace"),
+			organization: selectors.get("--organization"),
+		},
+		{ fallbackWorkspace: "" },
+	);
+	if (!workspace) throw cliTargetError("No workspace is selected.");
+	selectors.set("--workspace", workspace);
+	if (organization) selectors.set("--organization", organization);
 	scope.splice(
 		0,
 		scope.length,

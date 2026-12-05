@@ -27,7 +27,6 @@ import {
 	resolveAuth,
 	resolveLoginWorkspaceName,
 	resolveStoredLoginAuth,
-	resolveWorkspaceName,
 	workspaceNameFromGateway,
 	workspaceNameFromOrg,
 } from "./auth-resolve";
@@ -50,7 +49,6 @@ import {
 import {
 	clearAllCredentials,
 	DEFAULT_WORKSPACE,
-	getCurrentWorkspace,
 	listWorkspaces,
 	readWorkspaceCredentials,
 	setCurrentWorkspace,
@@ -118,7 +116,8 @@ import { runWork } from "./work";
 import { createFileWorkAttemptStore } from "./work-attempt-store";
 import {
 	organizationScopedAttemptStore,
-	resolveOrganizationTarget,
+	resolveCliTarget,
+	resolveCliSelectors,
 } from "./organization-target";
 import { runWorkflowCommand } from "./workflow";
 import { runFactoryCommand } from "./factory";
@@ -276,11 +275,11 @@ export async function main() {
 		// Internal: the detached renewer started by renewStoredSession.
 		if (options.prompt?.trim() === "renew") {
 			if (process.env[RENEWAL_HANDOFF_ENV]) {
-				handOffRenewal(resolveWorkspaceName(options));
+				handOffRenewal(resolveCliSelectors(options).workspace);
 				return;
 			}
 			process.stdout.write(
-				`${await renewStoredLogin(resolveWorkspaceName(options), process.env[RENEWAL_REJECTED_TOKEN_ENV])}\n`,
+				`${await renewStoredLogin(resolveCliSelectors(options).workspace, process.env[RENEWAL_REJECTED_TOKEN_ENV])}\n`,
 			);
 			return;
 		}
@@ -290,7 +289,7 @@ export async function main() {
 		if (authCommand === "app-sign-in") {
 			const { appSignIn } = await import("./app-sign-in");
 			process.stdout.write(
-				`${await appSignIn(resolveWorkspaceName(options), authArgs)}\n`,
+				`${await appSignIn(resolveCliSelectors(options).workspace, authArgs)}\n`,
 			);
 			return;
 		}
@@ -306,14 +305,14 @@ export async function main() {
 		const [subcommand = "status", ...agentArgs] = (options.prompt ?? "status")
 			.trim()
 			.split(/\s+/);
-		const workspace = resolveWorkspaceName(options);
+		const { workspace, organization } = resolveCliSelectors(options);
 		if (subcommand === "migrate-store") {
 			const result = migrateExternalAgentStore();
 			console.log(JSON.stringify(result, null, options.json ? 2 : undefined));
 			return;
 		}
 		if (subcommand === "status") {
-			const status = externalAgentStatus(workspace);
+			const status = externalAgentStatus(workspace, organization);
 			if (options.json) console.log(JSON.stringify(status, null, 2));
 			else if (status.configured !== true) {
 				console.log(
@@ -332,8 +331,6 @@ export async function main() {
 			return;
 		}
 		if (subcommand === "enroll") {
-			const organization =
-				options.organization ?? process.env.TEDIX_ORGANIZATION?.trim();
 			const enrollment = externalAgentEnrollmentStatus(
 				workspace,
 				organization,
@@ -365,7 +362,7 @@ export async function main() {
 			}
 			const enrolled = await enrollExternalAgentPrincipal({
 				workspace,
-				organization: options.organization,
+				organization,
 				workspaceCredential,
 				mcpUrl: workspaceCredential?.mcpUrl ?? options.url,
 				oauthBearer: bearer,
@@ -399,8 +396,6 @@ export async function main() {
 			return;
 		}
 		if (subcommand === "start") {
-			const organization =
-				options.organization ?? process.env.TEDIX_ORGANIZATION?.trim();
 			const status = externalAgentStatus(
 				workspace,
 				organization,
@@ -433,7 +428,7 @@ export async function main() {
 			const started = await startExternalAgentSession({
 				workspace,
 				workspaceCredential,
-				organization: options.organization,
+				organization,
 				mcpUrl: workspaceCredential?.mcpUrl ?? options.url,
 				oauthBearer: bearer,
 				agentKey: options.agentKey,
@@ -558,7 +553,7 @@ export async function main() {
 				workspace,
 				oauthBearer: bearer,
 				mcpUrl: readWorkspaceCredentials(workspace)?.mcpUrl,
-				organization: options.organization,
+				organization,
 				displayName: options.agentDisplayName,
 			});
 			if (options.json) console.log(JSON.stringify(renamed, null, 2));
@@ -650,7 +645,9 @@ export async function main() {
 	if (command === "orgs") {
 		// Any tenant gateway login can enumerate this user's own D1 memberships;
 		// first-run users never need a platform-wide operator grant.
-		const ws = options.workspace?.trim() || getCurrentWorkspace();
+		const { workspace: ws } = resolveCliSelectors(options, {
+			fallbackWorkspace: "",
+		});
 		if (!ws) {
 			throw new Error(
 				"A stored organization login is required. Run `tedix login` first.",
@@ -667,7 +664,7 @@ export async function main() {
 		const accountClient = new TedixHomeClient({
 			headers: {
 				...auth.headers,
-				...resolveOrganizationTarget({
+				...resolveCliTarget({
 					url: stored?.mcpUrl ?? options.url,
 					command: "code",
 					organization: options.organization,
@@ -747,7 +744,9 @@ export async function main() {
 			console.log("Logged out of all workspaces — credentials cleared.");
 			return;
 		}
-		const workspace = options.workspace?.trim() || getCurrentWorkspace();
+		const { workspace } = resolveCliSelectors(options, {
+			fallbackWorkspace: "",
+		});
 		if (!workspace) {
 			console.log("No stored login to clear.");
 			return;
@@ -998,8 +997,9 @@ export async function main() {
 			);
 		return;
 	}
-	const workspaceName = resolveWorkspaceName(options);
-	const auth = await resolveAuth(options);
+	const selectors = resolveCliSelectors(options);
+	const workspaceName = selectors.workspace;
+	const auth = await resolveAuth(options, selectors);
 
 	// `who` runs AFTER the credential and BEFORE any workspace or gateway call.
 	// Both halves are deliberate. It needs an account because the point of
@@ -1071,7 +1071,7 @@ export async function main() {
 	try {
 		// External-agent auth has already checked the exact organization against
 		// its pinned profile before choosing the direct tenant gateway.
-		const organizationContext = resolveOrganizationTarget({
+		const organizationContext = resolveCliTarget({
 			url: options.url,
 			command,
 			organization: options.organization ?? auth.organization,
@@ -1265,7 +1265,7 @@ export async function main() {
 					source,
 					options.codeDestructiveApprovalReason,
 					{
-						workspace: resolveWorkspaceName(options),
+						workspace: workspaceName,
 						organization: options.organization,
 						...(options.urlExplicit ? { url: options.url } : {}),
 						everyOrganization:

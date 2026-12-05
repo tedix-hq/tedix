@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { CLI_VERSION, IS_STANDALONE_BUILD } from "./shared";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { credentialDirectory } from "./credential-store";
+import { resolveCliSelectors } from "./organization-target";
 import { beginFileLock, withFileLockSync } from "./local-file-lock";
 
 export interface ExternalAgentStoreOptions {
@@ -632,9 +633,10 @@ export function externalAgentProfileSlot(
 	options?: ExternalAgentStoreOptions,
 ): string {
 	const store = readStore(options);
-	const organization = (
-		options?.organization ?? process.env.TEDIX_ORGANIZATION
-	)?.trim();
+	const { organization } = resolveCliSelectors({
+		workspace,
+		organization: options?.organization,
+	});
 	const principals = Object.entries(store.workspaces).filter(
 		([slot, profile]) =>
 			slot.startsWith(`${workspace}@principal-`) &&
@@ -675,11 +677,7 @@ export function externalAgentProfileSlot(
 		if (!shared) slot = workspaces[own] ? own : workspace;
 		else if (!principalServesSession(shared.key, sessionKey)) slot = own;
 	}
-	const selected = organizationProfileSlot(
-		slot,
-		workspaces,
-		options?.organization,
-	);
+	const selected = organizationProfileSlot(slot, workspaces, organization);
 	return store.profileAliases?.[selected] ?? selected;
 }
 
@@ -693,9 +691,8 @@ export function externalAgentProfileSlot(
 function organizationProfileSlot(
 	slot: string,
 	workspaces: ExternalAgentStore["workspaces"],
-	organization?: string,
+	target?: string,
 ): string {
-	const target = (organization ?? process.env.TEDIX_ORGANIZATION)?.trim();
 	const profile = workspaces[slot];
 	// Only a profile whose names are known can be told apart from the target;
 	// an older profile without them is checked against the server on start.

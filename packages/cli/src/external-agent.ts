@@ -14,7 +14,6 @@ import {
 	readWorkspaceCredentials,
 	type WorkspaceCredential,
 } from "./credential-store";
-import { decodeJwtPayload } from "./jwt-payload";
 import {
 	clearBootstrapApproval,
 	externalAgentProfileSlot,
@@ -50,7 +49,12 @@ import {
 } from "./work-attempt-store";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isMultiOrganizationMcpUrl } from "./oauth-provider";
-import { resolveOrganizationTarget } from "./organization-target";
+import {
+	cliTargetError,
+	resolveCliSelectors,
+	resolveCliTarget,
+	selectedCliOrganizations,
+} from "./organization-target";
 
 type FetchLike = (
 	url: string | URL | Request,
@@ -493,8 +497,8 @@ async function resolveOrganization(options: {
 		return org.slug === options.workspace || org.gatewayUrl === options.mcpUrl;
 	});
 	if (matches.length !== 1) {
-		throw new Error(
-			`Could not resolve workspace "${options.workspace}" to exactly one organization; run \`tedix orgs\` and re-login to the intended workspace.`,
+		throw cliTargetError(
+			`No organization uniquely matches workspace "${options.workspace}".`,
 		);
 	}
 	const match = matches[0]!;
@@ -547,18 +551,9 @@ export function externalAgentContextOrganization(
 ): string | undefined {
 	if (!credential?.mcpUrl || !isMultiOrganizationMcpUrl(credential.mcpUrl))
 		return undefined;
-	const selected = decodeJwtPayload(
-		credential.oauthTokens?.access_token ?? "",
-	)?.tedixSelectedOrganizations;
-	if (!Array.isArray(selected)) return undefined;
-	const matches = [
-		...new Set(
-			selected.filter(
-				(id): id is string =>
-					typeof id === "string" && profileNamesOrganization(profile, id),
-			),
-		),
-	];
+	const matches = selectedCliOrganizations(
+		credential.oauthTokens?.access_token,
+	).filter((id) => profileNamesOrganization(profile, id));
 	return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -884,18 +879,18 @@ async function startExternalAgentSessionLocked(
 		);
 	if (profile && isMultiOrganizationMcpUrl(options.mcpUrl)) {
 		const target = options.oauthBearer
-			? resolveOrganizationTarget({
+			? resolveCliTarget({
 					url: options.mcpUrl,
 					command: "agent",
 					workspace: options.workspace,
 					organization: options.organization,
 					accessToken: options.oauthBearer,
 				}).organization
-			: (options.organization ?? process.env.TEDIX_ORGANIZATION?.trim());
+			: resolveCliSelectors(options).organization;
 		if (target && !profileNamesOrganization(profile, target)) {
 			if (!options.oauthBearer || !options.workspaceCredential) {
-				throw new Error(
-					`This external-agent profile belongs to organization ${profile.organizationId}. Use --organization ${profile.organizationId}, or choose the profile for your intended organization.`,
+				throw cliTargetError(
+					`This external-agent profile belongs to organization ${profile.organizationId}. Use --organization ${profile.organizationId} to select it.`,
 				);
 			}
 			const ownerClient = createGatewayClient(
@@ -918,8 +913,8 @@ async function startExternalAgentSessionLocked(
 					listWorkspaces: options.listWorkspaces,
 				});
 				if (organization.id !== profile.organizationId) {
-					throw new Error(
-						`This external-agent profile belongs to organization ${profile.organizationId}, not ${organization.id}. Choose the profile for your intended organization.`,
+					throw cliTargetError(
+						`This external-agent profile belongs to organization ${profile.organizationId}. Use --organization ${profile.organizationId} to select it.`,
 					);
 				}
 				// Remember the slug so later worker calls with the same
@@ -987,7 +982,7 @@ async function startExternalAgentSessionLocked(
 			);
 		}
 		const target = isMultiOrganizationMcpUrl(options.mcpUrl)
-			? resolveOrganizationTarget({
+			? resolveCliTarget({
 					url: options.mcpUrl,
 					command: "agent",
 					workspace: options.workspace,
@@ -1022,8 +1017,8 @@ async function startExternalAgentSessionLocked(
 					options.organization,
 				)
 			)
-				throw new Error(
-					`Cannot enroll for organization "${options.organization}" using a workspace for "${organization.id}". Choose the workspace for the runner's organization.`,
+				throw cliTargetError(
+					`This workspace belongs to organization ${organization.id}.`,
 				);
 			if (legacyProfile && organization.id !== legacyProfile.organizationId)
 				throw new Error(
@@ -1407,8 +1402,8 @@ async function resolveExternalAgentCredential(
 		options.organization &&
 		!profileNamesOrganization(profile, options.organization)
 	) {
-		throw new Error(
-			`This external-agent profile belongs to organization ${profile.organizationId}. Use --organization ${profile.organizationId}, or choose the profile for your intended organization.`,
+		throw cliTargetError(
+			`This external-agent profile belongs to organization ${profile.organizationId}. Use --organization ${profile.organizationId} to select it.`,
 		);
 	}
 	const selector = options.selector.trim();
@@ -1760,7 +1755,7 @@ export async function renameExternalAgentPrincipal(options: {
 		localPrincipalDisplayName(profileSlotFamily(slot));
 	const url = options.mcpUrl ?? profile.mcpUrl;
 	const target = isMultiOrganizationMcpUrl(url)
-		? resolveOrganizationTarget({
+		? resolveCliTarget({
 				url,
 				command: "agent",
 				workspace: options.workspace,

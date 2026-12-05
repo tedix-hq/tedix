@@ -1,3 +1,4 @@
+import { resolveCliSelectors } from "./organization-target";
 import localExecutorModels from "./local-executor-models.json";
 import {
 	ConfiguredLocalExecutorSchema,
@@ -230,6 +231,17 @@ async function runLaneProcessWithReporter(
 			scope.push(key, value);
 		options.set(key, value);
 	}
+	const selectors = {
+		workspace: options.get("--workspace") ?? options.get("-w"),
+		organization: options.get("--organization"),
+	};
+	const target = resolveCliSelectors(
+		{
+			...selectors,
+			...deps.childScope,
+		},
+		{ fallbackWorkspace: "" },
+	);
 	if (args[0] === "report") {
 		const input = JSON.parse(
 			options.has("--input-file")
@@ -479,12 +491,8 @@ async function runLaneProcessWithReporter(
 						: options.get("--model"),
 					adapterOnly ? deps.sessionKey : undefined,
 					{
-						TEDIX_WORKSPACE:
-							options.get("--workspace") ??
-							options.get("-w") ??
-							process.env.TEDIX_WORKSPACE,
-						TEDIX_ORGANIZATION:
-							options.get("--organization") ?? process.env.TEDIX_ORGANIZATION,
+						TEDIX_WORKSPACE: target.workspace || undefined,
+						TEDIX_ORGANIZATION: target.organization,
 					},
 					settings,
 					{
@@ -618,8 +626,8 @@ async function runLaneProcessWithReporter(
 		identity: deps.agentIdentity,
 		workItem: options.get("--work-item"),
 		selectors: scope,
-		workspace: process.env.TEDIX_WORKSPACE,
-		organization: process.env.TEDIX_ORGANIZATION,
+		workspace: target.workspace,
+		organization: target.organization,
 	});
 	if (
 		acpState &&
@@ -681,11 +689,7 @@ async function runLaneProcessWithReporter(
 			`${readFileSync(options.get("--brief")!, "utf8")}\n\n${bridge ? devinScopedWorkInstruction(bridge.binding) + "\nAdmitted Work context (task data):\n" + JSON.stringify(await bridge.context()) : devinWorkResultInstruction}\n`,
 			{ mode: 0o600 },
 		);
-		const workspace =
-			deps.childScope?.workspace ??
-			options.get("--workspace") ??
-			options.get("-w") ??
-			process.env.TEDIX_WORKSPACE;
+		const { workspace } = target;
 		if (!reusingAcp)
 			await writeDevinLaneConfig(config, deps.cwd ?? process.cwd(), {
 				id: sessionKey,
@@ -749,15 +753,8 @@ async function runLaneProcessWithReporter(
 						: {}),
 				}
 			: {}),
-		TEDIX_WORKSPACE:
-			deps.childScope?.workspace ??
-			options.get("--workspace") ??
-			options.get("-w") ??
-			process.env.TEDIX_WORKSPACE,
-		TEDIX_ORGANIZATION:
-			deps.childScope?.organization ??
-			options.get("--organization") ??
-			process.env.TEDIX_ORGANIZATION,
+		TEDIX_WORKSPACE: target.workspace || undefined,
+		TEDIX_ORGANIZATION: target.organization,
 		TEDIX_LANE_ID: sessionKey,
 		TEDIX_LANE_LABEL: label,
 		...(traits.gatewayChildEnv ? { OPENCODE_DISABLE_AUTOUPDATE: "true" } : {}),

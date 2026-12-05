@@ -24,7 +24,6 @@ import {
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { resolveStoredLoginAuth } from "./auth-resolve";
-import { getCurrentWorkspace } from "./credential-store";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { dispatcherReporterId } from "./dispatcher-health";
 import { TedixHomeClient } from "./home-client";
@@ -37,7 +36,7 @@ import { machineWorkspaces } from "./lane-machine-workspaces";
 import { beginFileLock } from "./local-file-lock";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import { parseOptions } from "./options";
-import { resolveOrganizationTarget } from "./organization-target";
+import { resolveCliSelectors, resolveCliTarget } from "./organization-target";
 import { transientReadFailure } from "./read-retry";
 import {
 	readRunnerDuties,
@@ -824,7 +823,7 @@ export function createMachineToolClaimer(scope: string[]) {
 	return async (input: MachineToolClaimInput): Promise<unknown> => {
 		if (!context) {
 			const { options } = parseOptions([...scope, "work"]);
-			const workspace = options.workspace || getCurrentWorkspace() || "default";
+			const { workspace } = resolveCliSelectors(options);
 			const stored = await resolveStoredLoginAuth(workspace, {
 				consentPrompt: false,
 			});
@@ -836,7 +835,7 @@ export function createMachineToolClaimer(scope: string[]) {
 			const url = options.urlExplicit
 				? options.url
 				: (auth.mcpUrl ?? options.url);
-			const target = resolveOrganizationTarget({
+			const target = resolveCliTarget({
 				url,
 				command: "work",
 				workspace,

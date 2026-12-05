@@ -1,7 +1,7 @@
 /**
  * Binds an Agent-Session to the workspace it was started in.
  *
- * `resolveWorkspaceName` falls back to `getCurrentWorkspace()` — a single
+ * `resolveCliSelectors` falls back to `getCurrentWorkspace()` — a single
  * mutable selection in `~/.tedix/credentials.json` that EVERY concurrent
  * session shares. One session running `tedix login` or switching workspaces
  * rewrites it for all the others, so a second session's next bare command

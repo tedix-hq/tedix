@@ -3,7 +3,7 @@ import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { TedixHomeClient } from "./home-client";
 import { parseMcpCallRequest, runMcpCall } from "./mcp-call";
 import { parseOptions } from "./options";
-import { resolveOrganizationTarget } from "./organization-target";
+import { resolveCliTarget } from "./organization-target";
 
 describe("tedix mcp call", () => {
 	test("parses method, params and headers from argv", () => {
@@ -61,7 +61,7 @@ describe("tedix mcp call", () => {
 
 	test("keeps the aggregate surface unless an organization is targeted", () => {
 		expect(
-			resolveOrganizationTarget({
+			resolveCliTarget({
 				url: "https://connect.mcp.tedix.dev/mcp",
 				command: "mcp",
 				workspace: "connect",

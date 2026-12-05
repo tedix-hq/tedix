@@ -7,7 +7,7 @@ import { isAuthError, isConnectionError } from "./operator/runtime-errors";
 
 import type { RenderOptions } from "ink";
 import { StatusSpinner } from "./activity";
-import { resolveWorkspaceName } from "./auth-resolve";
+import { resolveCliSelectors } from "./organization-target";
 import { gatewayHost, INTERACTIVE_KEY_HINTS, renderBanner } from "./banner";
 import {
 	type CommandContext,
@@ -23,7 +23,6 @@ import {
 	parseHomeMessagesPayload,
 } from "./conversation-poller";
 import {
-	DEFAULT_WORKSPACE,
 	getCurrentWorkspace,
 	listWorkspaces,
 	setCurrentWorkspace,
@@ -490,9 +489,7 @@ export async function runInteractiveInk(
 
 	const registry = new InFlightRegistry();
 	const muxAbort = new AbortController();
-	const connectedWorkspace = options
-		? resolveWorkspaceName(options)
-		: (getCurrentWorkspace() ?? DEFAULT_WORKSPACE);
+	const { workspace: connectedWorkspace } = resolveCliSelectors(options);
 
 	// Panel as a pure data source: runs the poll loop, accumulates RunState; the
 	// ink layer renders it via getStates(). The panel itself never draws.
@@ -1309,7 +1306,7 @@ export async function runInteractiveInk(
 	const greeting = options
 		? renderBanner({
 				version: CLI_VERSION,
-				workspace: resolveWorkspaceName(options),
+				workspace: connectedWorkspace,
 				gatewayUrl: options.url,
 				cwd: process.cwd(),
 				color: ctx.color,

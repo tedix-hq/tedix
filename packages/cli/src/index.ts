@@ -302,7 +302,12 @@ if (import.meta.main) {
 	const argv = process.argv.slice(2);
 	main().catch(async (error) => {
 		const { errorText } = await import("./format");
-		const message = improveCliErrorMessage(errorText(error));
+		const rawMessage = errorText(error);
+		const message = rawMessage.includes('"organization_target_invalid"')
+			? (await import("./organization-target")).cliTargetError(
+					"The gateway rejected the requested organization.",
+				).message
+			: improveCliErrorMessage(rawMessage);
 		console.error(formatCliError(argv, message, error));
 		process.exit(1);
 	});

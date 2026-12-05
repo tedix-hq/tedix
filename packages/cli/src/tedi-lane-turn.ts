@@ -13,7 +13,11 @@ import { TedixHomeClient } from "./home-client";
 import { machineWriteUnavailable } from "./lane-machine-tools";
 import { machineWorkspaceFolder } from "./lane-machine-workspaces";
 import { parseOptions } from "./options";
-import { resolveOrganizationTarget } from "./organization-target";
+import {
+	cliTargetError,
+	resolveCliSelectors,
+	resolveCliTarget,
+} from "./organization-target";
 import { createTediAgentAdapter } from "./tedi-agent-adapter";
 import { AgentRuntime } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
@@ -113,10 +117,12 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 		brief,
 	].join("\n");
 	const { options } = parseOptions([...scope, "code"]);
-	const { workspace, organization } = options;
+	const { workspace, organization } = resolveCliSelectors(options, {
+		fallbackWorkspace: "",
+	});
 	if (!workspace || !organization)
-		throw new Error(
-			"tedi-turn needs a workspace and one explicitly selected organization",
+		throw cliTargetError(
+			"tedi-turn needs a workspace and an explicit organization.",
 		);
 	// A turn is not sent until the workspace it names answers: the machine
 	// tools must be serving and the adopted checkout must still resolve.
@@ -134,7 +140,7 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 	if (!auth)
 		throw new Error(loginError ?? "tedi-turn needs a stored workspace login");
 	const url = options.urlExplicit ? options.url : (auth.mcpUrl ?? options.url);
-	const target = resolveOrganizationTarget({
+	const target = resolveCliTarget({
 		url,
 		command: "code",
 		workspace,

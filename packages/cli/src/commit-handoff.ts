@@ -11,6 +11,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cliRead, type ReadJson, UUID } from "./hooks/hook-io";
+import { cliTargetError, resolveCliSelectors } from "./organization-target";
 
 const CHUNK_BYTES = 18_000;
 const MAX_BYTES = 3_000_000;
@@ -343,7 +344,7 @@ export async function runCommitHandoff(
 		throw new Error("Expected submit|apply and a Work UUID");
 	const flags: Record<string, string> = {};
 	for (let i = 2; i < args.length; i += 2) {
-		const key = args[i]!;
+		const key = args[i] === "-w" ? "--workspace" : args[i]!;
 		const value = args[i + 1];
 		if (
 			![
@@ -362,18 +363,20 @@ export async function runCommitHandoff(
 			throw new Error(`Invalid handoff option: ${key}`);
 		flags[key] = value;
 	}
-	if (
-		!flags["--workspace"] ||
-		!flags["--organization"] ||
-		!UUID.test(flags["--to"] ?? "")
-	)
-		throw new Error(
-			"Handoff requires explicit workspace, organization and receiver principal",
+	const { workspace, organization } = resolveCliSelectors(
+		{ workspace: flags["--workspace"], organization: flags["--organization"] },
+		{ env: {}, fallbackWorkspace: "" },
+	);
+	if (!flags["--workspace"] || !workspace || !organization)
+		throw cliTargetError(
+			"Handoff needs an explicit workspace and organization.",
 		);
+	if (!UUID.test(flags["--to"] ?? ""))
+		throw new Error("Handoff requires a receiver principal UUID.");
 	const cwd = resolve(flags["--repo"] || process.cwd());
 	const route: HandoffRoute = {
-		workspace: flags["--workspace"]!,
-		organization: flags["--organization"]!,
+		workspace,
+		organization,
 		receiverId: flags["--to"]!,
 		repository: git(cwd, ["remote", "get-url", "origin"]).toString().trim(),
 		projectId: "",

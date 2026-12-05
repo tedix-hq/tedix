@@ -1,10 +1,63 @@
 import type { WorkAttemptStore } from "./work-attempt-store";
 import { decodeJwtPayload } from "./jwt-payload";
 import { isMultiOrganizationMcpUrl } from "./oauth-provider";
-import { savedDefaultOrganization } from "./agent-context";
-import type { CredentialStoreOpts } from "./credential-store";
+import { savedDefaultOrganization } from "./agent-context-store";
+import {
+	DEFAULT_WORKSPACE,
+	getCurrentWorkspace,
+	readWorkspaceCredentials,
+	type CredentialStoreOpts,
+} from "./credential-store";
 
-export function resolveOrganizationTarget(
+/** Resolve selectors before choosing credentials for a command. */
+export function resolveCliSelectors(
+	input: {
+		workspace?: string;
+		organization?: string;
+	} = {},
+	options?: CredentialStoreOpts & {
+		env?: NodeJS.ProcessEnv;
+		preferredWorkspace?: string;
+		fallbackWorkspace?: string;
+	},
+) {
+	const env = options?.env ?? process.env;
+	return {
+		workspace:
+			input.workspace?.trim() ||
+			env.TEDIX_WORKSPACE?.trim() ||
+			options?.preferredWorkspace ||
+			getCurrentWorkspace(options) ||
+			(options?.fallbackWorkspace ?? DEFAULT_WORKSPACE),
+		organization:
+			(input.organization ?? env.TEDIX_ORGANIZATION)?.trim() || undefined,
+	};
+}
+
+export function cliTargetError(detail: string): Error {
+	return new Error(
+		`Could not select a Tedix organization for this workspace. ${detail} Use --workspace <profile> to choose a sign-in or --organization <id-or-slug> (TEDIX_ORGANIZATION) to choose an organization in Connect.`,
+	);
+}
+
+export function selectedCliOrganizations(accessToken?: string): string[] {
+	const selected = decodeJwtPayload(
+		accessToken ?? "",
+	)?.tedixSelectedOrganizations;
+	return Array.isArray(selected) &&
+		selected.length >= 1 &&
+		selected.length <= 10 &&
+		selected.every(
+			(id): id is string =>
+				typeof id === "string" && id.length > 0 && id.length <= 256,
+		) &&
+		new Set(selected).size === selected.length
+		? selected
+		: [];
+}
+
+/** Apply the selected credential's routing rules after choosing the workspace. */
+export function resolveCliTarget(
 	input: {
 		url: string;
 		command: string;
@@ -14,6 +67,9 @@ export function resolveOrganizationTarget(
 		workspace: string;
 		/** Authentication already verified this external agent's pinned organization. */
 		externalAgent?: boolean;
+		/** Persistent local bindings need a selected tenant ID, or a server-verified slug. */
+		localBinding?: "selected" | "routing-hint";
+		tenantOrganization?: string;
 	},
 	options?: CredentialStoreOpts,
 ): {
@@ -21,12 +77,12 @@ export function resolveOrganizationTarget(
 	workspace: string;
 	organization?: string;
 } {
-	const organization =
-		input.organization ??
-		((
-			input.environmentOrganization ?? process.env.TEDIX_ORGANIZATION
-		)?.trim() ||
-			undefined);
+	const { organization } = resolveCliSelectors(input, {
+		env: {
+			TEDIX_ORGANIZATION:
+				input.environmentOrganization ?? process.env.TEDIX_ORGANIZATION,
+		},
+	});
 	if (input.externalAgent)
 		return {
 			headers: {},
@@ -34,40 +90,45 @@ export function resolveOrganizationTarget(
 			...(organization ? { organization } : {}),
 		};
 	if (!isMultiOrganizationMcpUrl(input.url)) {
-		if (input.organization)
-			throw new Error(
-				"--organization requires a Connect workspace. Use -w to choose a direct tenant profile.",
+		if (input.organization?.trim() && organization !== input.tenantOrganization)
+			throw cliTargetError(
+				"The requested organization does not match the direct tenant profile.",
 			);
-		return { headers: {}, workspace: input.workspace };
+		return {
+			headers: {},
+			workspace: input.workspace,
+			...(input.tenantOrganization
+				? { organization: input.tenantOrganization }
+				: {}),
+		};
 	}
 	// Raw Code Mode and raw MCP requests keep the organization-qualified
 	// surface unless targeted.
 	if ((input.command === "code" || input.command === "mcp") && !organization) {
 		return { headers: {}, workspace: input.workspace };
 	}
+	const selected = selectedCliOrganizations(input.accessToken);
 	let target = organization;
-	if (!target) {
-		const selected = decodeJwtPayload(
-			input.accessToken ?? "",
-		)?.tedixSelectedOrganizations;
+	if (target && input.localBinding && !selected.includes(target)) {
 		if (
-			!Array.isArray(selected) ||
-			selected.length < 1 ||
-			selected.length > 10 ||
-			selected.some((id) => typeof id !== "string" || !id || id.length > 256) ||
-			new Set(selected).size !== selected.length
-		) {
-			throw new Error(
-				"Connect has no valid organization selection. Add --organization <id-or-slug> or set TEDIX_ORGANIZATION to target your authorized organization.",
+			!selected.length ||
+			input.localBinding !== "routing-hint" ||
+			!/^[a-z][a-z0-9-]{0,62}$/.test(target)
+		)
+			throw cliTargetError(
+				"The requested organization must match a selected ID from the saved Connect sign-in.",
 			);
-		}
+	}
+	if (!target) {
+		if (!selected.length)
+			throw cliTargetError("Connect has no valid organization selection.");
 		const saved = savedDefaultOrganization(input.workspace, options);
 		target =
 			(saved && selected.includes(saved) ? saved : undefined) ??
-			(selected.length === 1 ? (selected[0] as string) : undefined);
+			(selected.length === 1 ? selected[0] : undefined);
 		if (!target) {
-			throw new Error(
-				`Several organizations are selected. Add one of these flags to your command.\nSelectable organizations:\n${selected.map((id) => `  --organization ${id}`).join("\n")}\nRun tedix orgs -w ${input.workspace} to see organization names, or set TEDIX_ORGANIZATION for this terminal.`,
+			throw cliTargetError(
+				`Several organizations are selected.\nSelectable organizations:\n${selected.map((id) => `  --organization ${id}`).join("\n")}\nRun tedix orgs -w ${input.workspace} to see organization names.`,
 			);
 		}
 	}
@@ -77,6 +138,30 @@ export function resolveOrganizationTarget(
 		workspace: JSON.stringify([input.workspace, target]),
 		organization: target,
 	};
+}
+
+/** Resolve the organization used by commands that read the saved runner policy. */
+export function resolveStoredCliTarget(input: {
+	workspace?: string;
+	organization?: string;
+}) {
+	const { workspace, organization } = resolveCliSelectors(input);
+	const profile = readWorkspaceCredentials(workspace);
+	if (!profile?.mcpUrl) {
+		if (organization) return { workspace, organization };
+		throw cliTargetError("There is no saved organization for the workspace.");
+	}
+	const target = resolveCliTarget({
+		url: profile.mcpUrl,
+		command: "setup",
+		workspace,
+		organization,
+		accessToken: profile.oauthTokens?.access_token,
+		tenantOrganization: profile.org,
+	});
+	if (!target.organization)
+		throw cliTargetError("The saved profile has no organization.");
+	return { workspace, organization: target.organization };
 }
 
 /** Fence only the capability store; profile names still identify auth and handoffs. */

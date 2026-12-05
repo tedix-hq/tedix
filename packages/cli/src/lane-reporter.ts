@@ -1,9 +1,8 @@
 import { resolveStoredLoginAuth } from "./auth-resolve";
-import { getCurrentWorkspace } from "./credential-store";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
-import { resolveOrganizationTarget } from "./organization-target";
+import { resolveCliSelectors, resolveCliTarget } from "./organization-target";
 import { parseOptions } from "./options";
 import { callConfiguredNativeTool } from "./work-native";
 import type { NativeToolContext } from "./work";
@@ -24,8 +23,7 @@ export function createLaneReporter(
 				throw new Error("Lane reporter organization changed");
 			if (!context) {
 				const { options } = parseOptions([...scope, "work"]);
-				const workspace =
-					options.workspace || getCurrentWorkspace() || "default";
+				const { workspace } = resolveCliSelectors(options);
 				const stored = await resolveStoredLoginAuth(workspace, {
 					consentPrompt: false,
 				});
@@ -37,7 +35,7 @@ export function createLaneReporter(
 				const url = options.urlExplicit
 					? options.url
 					: (auth.mcpUrl ?? options.url);
-				const target = resolveOrganizationTarget({
+				const target = resolveCliTarget({
 					url,
 					command: "work",
 					workspace,

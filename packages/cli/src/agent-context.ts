@@ -1,21 +1,24 @@
 import { isHostSessionId } from "@tedix/api-contract/utils/host-session-id";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import {
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	realpathSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { readSessionScopes, type SessionScope } from "./session-scope";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import {
+	pinnedDefault,
+	readStore,
+	WORKSPACE,
+	writeStore,
+	type AgentContextStore as Store,
+	type Binding,
+	type CaptureOptIn,
+	type ChatSelection,
+	type ContextTarget,
+	type DefaultOrganization,
+	type PreferenceSelection,
+} from "./agent-context-store";
+import {
 	credentialDirectory,
-	getCurrentWorkspace,
 	readWorkspaceCredentials,
 	type CredentialStoreOpts,
 } from "./credential-store";
@@ -26,82 +29,14 @@ import {
 import { nearestHostHarness } from "./host-ancestry";
 import { withFileLockSync } from "./local-file-lock";
 import { looksLikeUuid } from "./shared";
-import { decodeJwtPayload } from "./jwt-payload";
+import {
+	cliTargetError,
+	resolveCliSelectors,
+	resolveCliTarget,
+	selectedCliOrganizations,
+} from "./organization-target";
 import { isMultiOrganizationMcpUrl } from "./oauth-provider";
 
-interface Selection {
-	root: string;
-	branch: string;
-	workItemId: string;
-}
-interface OutputSelection {
-	root: string;
-	branch: string;
-	osWorkspaceId: string;
-	contextOutputId: string;
-}
-interface ContextTarget {
-	/** Exact consent-selected tenant ID for the shared Connect gateway. */
-	organization?: string;
-	workspace: string;
-	org: string;
-	mcpUrl: string;
-	projectId: string;
-}
-interface ChatSelection {
-	target?: ContextTarget;
-	root: string;
-	branch: string;
-	sessionId: string;
-	workItemId?: string;
-	osWorkspaceId?: string;
-	contextOutputId?: string;
-}
-interface Binding extends ContextTarget {
-	commonDir: string;
-	origin: string;
-	workspace: string;
-	org: string;
-	mcpUrl: string;
-	projectId: string;
-	selections: Selection[];
-	outputs?: OutputSelection[];
-	chats?: ChatSelection[];
-	scopeRoutingHint?: boolean;
-}
-interface PreferenceSelection {
-	workspace: string;
-	org: string;
-	mcpUrl: string;
-	osWorkspaceId: string;
-	contextOutputId: string;
-}
-interface Store {
-	version: 1;
-	repositories: Binding[];
-	preferences?: PreferenceSelection[];
-	/** Explicit per-organization opt-in for recording turn ends and replies. */
-	decisionCapture?: CaptureOptIn[];
-	/**
-	 * Organization for sessions outside a bound repository when the profile
-	 * serves several. Re-checked against the profile's selection at every use.
-	 */
-	defaultOrganization?: DefaultOrganization;
-}
-interface DefaultOrganization {
-	workspace: string;
-	organization: string;
-}
-interface CaptureOptIn extends Omit<
-	PreferenceSelection,
-	"osWorkspaceId" | "contextOutputId"
-> {
-	/**
-	 * Project inbox for sessions outside a bound repository. Unset: the one
-	 * project this organization's repository bindings share, if exactly one.
-	 */
-	projectId?: string;
-}
 interface Repo {
 	root: string;
 	commonDir: string;
@@ -146,20 +81,6 @@ export interface AgentContextResult {
 	alsoActive?: string[];
 }
 
-const WORKSPACE = /^[a-z0-9][a-z0-9-]{0,62}$/;
-function storePath(options?: AgentContextOptions): string {
-	return join(credentialDirectory(options), "agent-contexts.json");
-}
-function readStore(options?: AgentContextOptions): Store {
-	const path = storePath(options);
-	if (!existsSync(path)) return { version: 1, repositories: [] };
-	const value = JSON.parse(readFileSync(path, "utf8")) as Store;
-	if (value.version !== 1 || !Array.isArray(value.repositories))
-		throw new Error(
-			"Invalid local agent-context store; inspect setup agents context before enabling reads",
-		);
-	return value;
-}
 function git(cwd: string, args: string[]): string {
 	return execFileSync("git", args, {
 		cwd,
@@ -304,6 +225,7 @@ function contextTarget(
 	organization: string | undefined,
 	options?: AgentContextOptions,
 	routingHint = false,
+	allowDefault = false,
 ): Pick<ContextTarget, "org" | "mcpUrl" | "organization"> {
 	const profile = readWorkspaceCredentials(workspace, options);
 	if (!profile?.mcpUrl)
@@ -317,34 +239,31 @@ function contextTarget(
 		url.pathname !== "/mcp"
 	)
 		throw new Error("The profile must name an authenticated HTTPS MCP gateway");
-	if (isMultiOrganizationMcpUrl(profile.mcpUrl)) {
-		const selected = decodeJwtPayload(
-			profile.oauthTokens?.access_token ?? "",
-		)?.tedixSelectedOrganizations;
-		if (
-			!organization ||
-			!Array.isArray(selected) ||
-			selected.length < 1 ||
-			selected.length > 10 ||
-			selected.some((id) => typeof id !== "string" || !id || id.length > 256) ||
-			new Set(selected).size !== selected.length ||
-			(!selected.includes(organization) &&
-				!(routingHint && /^[a-z][a-z0-9-]{0,62}$/.test(organization)))
-		)
-			throw new Error(
-				"Connect context requires --organization <selected ID> from tedix auth status; renew login if the organization is unavailable",
-			);
-		return { org: organization, organization, mcpUrl: profile.mcpUrl };
-	}
-	if (organization)
-		throw new Error(
-			"--organization requires a Connect profile; choose the tenant profile with --workspace",
+	const multi = isMultiOrganizationMcpUrl(profile.mcpUrl);
+	if (multi && !organization && !allowDefault)
+		throw cliTargetError(
+			"A Connect repository binding needs an explicit selected ID.",
 		);
-	if (!profile.org)
-		throw new Error(
-			"Choose a saved organization profile; run tedix auth status first",
-		);
-	return { org: profile.org, mcpUrl: profile.mcpUrl };
+	const target = resolveCliTarget(
+		{
+			url: profile.mcpUrl,
+			command: "context",
+			workspace,
+			organization,
+			environmentOrganization: "",
+			accessToken: profile.oauthTokens?.access_token,
+			localBinding: routingHint ? "routing-hint" : "selected",
+			tenantOrganization: multi ? undefined : profile.org,
+		},
+		options,
+	);
+	if (!target.organization)
+		throw cliTargetError("The saved profile has no organization.");
+	return {
+		org: target.organization,
+		mcpUrl: profile.mcpUrl,
+		...(multi ? { organization: target.organization } : {}),
+	};
 }
 
 function selectedWork(
@@ -515,28 +434,6 @@ function organizationDocument(
 	return matches[0];
 }
 
-function pinnedDefault(store: Store): DefaultOrganization | undefined {
-	const pinned = store.defaultOrganization;
-	return pinned &&
-		typeof pinned === "object" &&
-		typeof pinned.workspace === "string" &&
-		WORKSPACE.test(pinned.workspace) &&
-		typeof pinned.organization === "string" &&
-		pinned.organization.length > 0 &&
-		pinned.organization.length <= 256
-		? pinned
-		: undefined;
-}
-
-/** Read the existing saved choice; callers must check current consent. */
-export function savedDefaultOrganization(
-	workspace: string,
-	options?: CredentialStoreOpts,
-): string | undefined {
-	const pinned = pinnedDefault(readStore(options));
-	return pinned?.workspace === workspace ? pinned.organization : undefined;
-}
-
 /**
  * The profile and organization a session outside any bound repository works
  * in: TEDIX_WORKSPACE, else the saved default's profile, else the current
@@ -548,32 +445,27 @@ export function savedDefaultOrganization(
 function defaultTarget(
 	store: Store,
 	options?: AgentContextOptions,
+	selectors?: { workspace?: string; organization?: string },
 ): Omit<ContextTarget, "projectId"> | undefined {
-	const env = options?.env ?? process.env;
 	const pinned = pinnedDefault(store);
-	const workspace =
-		env.TEDIX_WORKSPACE?.trim() ||
-		pinned?.workspace ||
-		getCurrentWorkspace(options) ||
-		"";
+	const { workspace, organization } = resolveCliSelectors(selectors, {
+		...options,
+		preferredWorkspace: pinned?.workspace,
+		fallbackWorkspace: "",
+	});
 	if (!WORKSPACE.test(workspace)) return undefined;
-	const profile = readWorkspaceCredentials(workspace, options);
-	if (!profile?.mcpUrl) return undefined;
-	const requested =
-		env.TEDIX_ORGANIZATION?.trim() ||
-		(pinned?.workspace === workspace ? pinned.organization : undefined);
-	let organization: string | undefined;
-	if (isMultiOrganizationMcpUrl(profile.mcpUrl)) {
-		const selected = decodeJwtPayload(
-			profile.oauthTokens?.access_token ?? "",
-		)?.tedixSelectedOrganizations;
-		if (!Array.isArray(selected)) return undefined;
-		organization =
-			requested ?? (selected.length === 1 ? String(selected[0]) : undefined);
-		if (!organization) return undefined;
-	} else if (requested && requested !== profile.org) return undefined;
 	try {
-		return { workspace, ...contextTarget(workspace, organization, options) };
+		return {
+			workspace,
+			...contextTarget(
+				workspace,
+				organization ??
+					(pinned?.workspace === workspace ? pinned.organization : undefined),
+				options,
+				false,
+				true,
+			),
+		};
 	} catch {
 		return undefined;
 	}
@@ -672,6 +564,7 @@ function ownerTarget(
 	store: Store,
 	repo: Repo,
 	options?: AgentContextOptions,
+	selectors?: { workspace?: string; organization?: string },
 ): Omit<ContextTarget, "projectId"> | undefined {
 	const owner = repo.origin ? originOwner(repo.origin) : undefined;
 	if (!owner) return undefined;
@@ -721,6 +614,7 @@ export function normalizeGitOrigin(value: string): string {
 /** Default organization outside any bound repository (see `defaultTarget`). */
 export function defaultOrganizationTarget(
 	options?: AgentContextOptions,
+	selectors?: { workspace?: string; organization?: string },
 ): OrganizationTarget | undefined {
 	let store: Store;
 	try {
@@ -728,7 +622,7 @@ export function defaultOrganizationTarget(
 	} catch {
 		return undefined;
 	}
-	return defaultTarget(store, options);
+	return defaultTarget(store, options, selectors);
 }
 
 /**
@@ -1360,20 +1254,6 @@ export function changeAgentContext(
 	return resolveAgentContextWithRepo(options, repo);
 }
 
-function writeStore(store: Store, options?: AgentContextOptions): void {
-	const path = storePath(options);
-	const temp = `${path}.${randomUUID()}.tmp`;
-	try {
-		writeFileSync(temp, `${JSON.stringify(store, null, 2)}\n`, {
-			mode: 0o600,
-			flag: "wx",
-		});
-		renameSync(temp, path);
-	} finally {
-		rmSync(temp, { force: true });
-	}
-}
-
 function insideBoundRepository(
 	repo: Repo,
 	options?: AgentContextOptions,
@@ -1400,9 +1280,7 @@ function changeDefaultCapture(
 ): AgentContextResult {
 	const target = defaultTarget(readStore(options), options);
 	if (!target)
-		throw new Error(
-			"No single organization for this folder: run setup agents context set-default-organization <selected ID>, set TEDIX_ORGANIZATION to a selected organization ID (see tedix auth status), or run in a bound repository",
-		);
+		throw cliTargetError("No single organization is selected for this folder.");
 	if (projectId !== undefined && (!enable || !looksLikeUuid(projectId)))
 		throw new Error("--project takes a project UUID and only when enabling");
 	const directory = credentialDirectory(options);
@@ -1469,25 +1347,22 @@ export function setDefaultOrganization(
 	const directory = credentialDirectory(options);
 	let pinned: DefaultOrganization | undefined;
 	if (value !== undefined) {
-		const env = options?.env ?? process.env;
-		const workspace =
-			workspaceInput ||
-			env.TEDIX_WORKSPACE?.trim() ||
-			getCurrentWorkspace(options) ||
-			"";
+		const { workspace } = resolveCliSelectors(
+			{ workspace: workspaceInput },
+			{
+				...options,
+				fallbackWorkspace: "",
+			},
+		);
 		if (!WORKSPACE.test(workspace))
 			throw new Error("Choose a saved profile with --workspace <profile>");
 		const profile = readWorkspaceCredentials(workspace, options);
 		if (!profile?.mcpUrl)
 			throw new Error("Choose a saved profile; run tedix auth status first");
 		const multi = isMultiOrganizationMcpUrl(profile.mcpUrl);
-		const selected: unknown = multi
-			? decodeJwtPayload(profile.oauthTokens?.access_token ?? "")
-					?.tedixSelectedOrganizations
+		const candidates = multi
+			? selectedCliOrganizations(profile.oauthTokens?.access_token)
 			: [profile.org];
-		const candidates = Array.isArray(selected)
-			? selected.filter((id): id is string => typeof id === "string")
-			: [];
 		// An exact ID, or a slug naming the organization ID org_<slug>.
 		const organization = [value, `org_${value}`].find((id) =>
 			candidates.includes(id),

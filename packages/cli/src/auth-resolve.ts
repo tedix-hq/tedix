@@ -1,4 +1,8 @@
 import { decodeJwtPayload } from "./jwt-payload";
+import {
+	resolveCliSelectors,
+	selectedCliOrganizations,
+} from "./organization-target";
 /**
  * Auth/login/workspace verb group: credential resolution (explicit MCP token →
  * external-agent session → stored OAuth login), `tedix login` OAuth discovery,
@@ -7,7 +11,6 @@ import { decodeJwtPayload } from "./jwt-payload";
 
 import {
 	DEFAULT_WORKSPACE,
-	getCurrentWorkspace,
 	listWorkspaces,
 	readWorkspaceCredentials,
 } from "./credential-store";
@@ -73,17 +76,6 @@ export function readMcpAuthHeaders(): AuthResolution | null {
 			: { "X-API-Key": mcpApiKey as string },
 		source: bearerToken ? "bearer" : "mcp-api-key",
 	};
-}
-
-/**
- * Resolve the active workspace name for this invocation: explicit `--workspace`
- * (or `TEDIX_WORKSPACE`, applied in parseOptions) wins, then the stored current
- * workspace, then the implicit DEFAULT_WORKSPACE.
- */
-export function resolveWorkspaceName(options: CliOptions): string {
-	return (
-		options.workspace?.trim() || getCurrentWorkspace() || DEFAULT_WORKSPACE
-	);
 }
 
 /**
@@ -314,6 +306,7 @@ function assertSessionWorkspaceBinding(
 
 export async function resolveAuth(
 	options: CliOptions,
+	{ workspace, organization } = resolveCliSelectors(options),
 ): Promise<AuthResolution> {
 	// 1. Explicit MCP credential wins.
 	const hasEnvToken =
@@ -328,7 +321,6 @@ export async function resolveAuth(
 	// carrying TEDIX_AGENT_SESSION only for board traceability is never silently
 	// promoted into an external executor. Each invocation mints and later revokes
 	// a short-lived gateway credential bound to the immutable Agent-Session.
-	const workspace = resolveWorkspaceName(options);
 	assertSessionWorkspaceBinding(options, workspace);
 
 	const externalAgentSelector = process.env.TEDIX_EXTERNAL_AGENT?.trim();
@@ -336,7 +328,7 @@ export async function resolveAuth(
 		return resolveExternalAgentAuth({
 			workspace,
 			selector: externalAgentSelector,
-			organization: options.organization ?? process.env.TEDIX_ORGANIZATION,
+			organization,
 		});
 	}
 
@@ -430,17 +422,7 @@ export function jwtSummary(
 		scopes.includes("*");
 	const exp = typeof claims.exp === "number" ? claims.exp : undefined;
 	const tenants = isRecord(claims.tenants) ? Object.keys(claims.tenants) : [];
-	const selection = claims.tedixSelectedOrganizations;
-	const selectedOrganizations =
-		Array.isArray(selection) &&
-		selection.length >= 1 &&
-		selection.length <= 10 &&
-		selection.every(
-			(id) => typeof id === "string" && id.length > 0 && id.length <= 256,
-		) &&
-		new Set(selection).size === selection.length
-			? (selection as string[])
-			: [];
+	const selectedOrganizations = selectedCliOrganizations(token);
 	return {
 		sub: typeof claims.sub === "string" ? claims.sub : undefined,
 		dct: typeof claims.dct === "string" ? claims.dct : undefined,
@@ -459,7 +441,7 @@ export function jwtSummary(
 /** A fresh local snapshot, with the same credential precedence as the CLI. */
 export function readAuthStatus(options: CliOptions) {
 	const direct = readMcpAuthHeaders();
-	const workspace = resolveWorkspaceName(options);
+	const { workspace, organization } = resolveCliSelectors(options);
 	let stored = readWorkspaceCredentials(workspace);
 	let renewalInProgress = false;
 	if (stored?.oauthRefreshPending) {
@@ -474,7 +456,9 @@ export function readAuthStatus(options: CliOptions) {
 	const bearer = process.env.TEDIX_MCP_BEARER_TOKEN?.trim();
 	const mcpApiKey = process.env.TEDIX_MCP_API_KEY?.trim();
 	const externalSelector = process.env.TEDIX_EXTERNAL_AGENT?.trim();
-	const external = externalSelector ? externalAgentStatus(workspace) : null;
+	const external = externalSelector
+		? externalAgentStatus(workspace, organization)
+		: null;
 	const loginHealth = storedLoginHealth(stored);
 	const wouldUse = direct
 		? direct.source

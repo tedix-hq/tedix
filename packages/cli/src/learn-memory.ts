@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { defaultOrganizationTarget, normalizeGitOrigin } from "./agent-context";
+import { cliTargetError } from "./organization-target";
 import { caller } from "./learn-context";
 import { localFeedbackModel } from "./learn-analyze";
 import { cliRead } from "./hooks/hook-io";
@@ -157,28 +158,28 @@ export async function runMemoryImport(
 		);
 		return 0;
 	}
-	const target = deps.defaultTarget ?? defaultOrganizationTarget();
-	if (!target)
-		throw new Error(
-			"No selected organization; select an explicit Tedix context before import",
-		);
 	const workspace = args.includes("--workspace")
 		? value("--workspace")
-		: process.env.TEDIX_WORKSPACE;
+		: undefined;
 	const organization = args.includes("--organization")
 		? value("--organization")
-		: process.env.TEDIX_ORGANIZATION;
+		: undefined;
+	const target =
+		deps.defaultTarget ??
+		defaultOrganizationTarget(undefined, { workspace, organization });
+	if (!target)
+		throw cliTargetError("Memory import needs a selected organization.");
 	if (workspace && target.workspace !== workspace)
-		throw new Error(
-			"The selected memory-import context does not match the explicit workspace",
+		throw cliTargetError(
+			"The selected memory-import context does not match the explicit workspace.",
 		);
 	if (
 		organization &&
 		target.organization !== organization &&
 		target.org !== organization
 	)
-		throw new Error(
-			"The selected memory-import context does not match the explicit organization",
+		throw cliTargetError(
+			"The selected memory-import context does not match the explicit organization.",
 		);
 	const call = caller(deps.read ?? cliRead, target);
 	const results = [];

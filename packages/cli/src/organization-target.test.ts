@@ -4,14 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	organizationScopedAttemptStore,
-	resolveOrganizationTarget as resolveTarget,
+	resolveCliTarget as resolveTarget,
 } from "./organization-target";
 import { createFileWorkAttemptStore } from "./work-attempt-store";
 import { parseOptions } from "./options";
+import { resolveCliSelectors } from "./organization-target";
 
 const configDir = mkdtempSync(join(tmpdir(), "tedix-org-target-"));
 afterAll(() => rmSync(configDir, { recursive: true, force: true }));
-const resolveOrganizationTarget: typeof resolveTarget = (
+const resolveCliTarget: typeof resolveTarget = (
 	input,
 	options = { configDir },
 ) => resolveTarget(input, options);
@@ -28,15 +29,50 @@ const base = {
 };
 
 describe("CLI organization target", () => {
+	test("flags select the same profile and organization before authentication", () => {
+		const env = {
+			TEDIX_WORKSPACE: " env-profile ",
+			TEDIX_ORGANIZATION: " env-org ",
+		};
+		expect(resolveCliSelectors({}, { configDir, env })).toEqual({
+			workspace: "env-profile",
+			organization: "env-org",
+		});
+		expect(
+			resolveCliSelectors(
+				{ workspace: " flag-profile ", organization: " flag-org " },
+				{ configDir, env },
+			),
+		).toEqual({
+			workspace: "flag-profile",
+			organization: "flag-org",
+		});
+	});
+
+	test("a wrong saved organization and a missing selection use the same error", () => {
+		for (const target of [
+			{ ...base, accessToken: undefined },
+			{ ...base, localBinding: "selected" as const, organization: "org_other" },
+			{
+				...base,
+				url: "https://example-unified.mcp.tedix.dev/mcp",
+				organization: "org_other",
+				tenantOrganization: "org_example",
+			},
+		]) {
+			expect(() => resolveCliTarget(target)).toThrow(
+				"Could not select a Tedix organization for this workspace.",
+			);
+		}
+	});
+
 	test("routes explicit organizations without token selection claims", () => {
 		for (const accessToken of [undefined, "opaque-bearer", token(undefined)]) {
 			for (const target of [
 				{ organization: "org_example" },
 				{ environmentOrganization: " org_example " },
 			]) {
-				expect(
-					resolveOrganizationTarget({ ...base, accessToken, ...target }),
-				).toEqual({
+				expect(resolveCliTarget({ ...base, accessToken, ...target })).toEqual({
 					headers: { "X-Tedix-Organization": "org_example" },
 					workspace: JSON.stringify(["connect", "org_example"]),
 					organization: "org_example",
@@ -46,12 +82,12 @@ describe("CLI organization target", () => {
 	});
 	test("missing token selection explains how to supply a routing target", () => {
 		expect(() =>
-			resolveOrganizationTarget({ ...base, accessToken: "opaque-bearer" }),
-		).toThrow("--organization <id-or-slug> or set TEDIX_ORGANIZATION");
+			resolveCliTarget({ ...base, accessToken: "opaque-bearer" }),
+		).toThrow("--organization <id-or-slug> (TEDIX_ORGANIZATION)");
 	});
 	test("ambiguity lists every selected ID and the exact flag to add", () => {
 		expect(() =>
-			resolveOrganizationTarget({
+			resolveCliTarget({
 				...base,
 				accessToken: token(["org_example", "org_customer"]),
 			}),
@@ -77,19 +113,17 @@ describe("CLI organization target", () => {
 				...base,
 				accessToken: token(["org_example", "org_customer"]),
 			};
-			expect(resolveOrganizationTarget(input, { configDir })).toMatchObject({
+			expect(resolveCliTarget(input, { configDir })).toMatchObject({
 				organization: "org_customer",
 				headers: { "X-Tedix-Organization": "org_customer" },
 				workspace: JSON.stringify(["connect", "org_customer"]),
 			});
 			expect(
-				resolveOrganizationTarget(
-					{ ...input, organization: "example" },
-					{ configDir },
-				).organization,
+				resolveCliTarget({ ...input, organization: "example" }, { configDir })
+					.organization,
 			).toBe("example");
 			expect(
-				resolveOrganizationTarget(
+				resolveCliTarget(
 					{ ...input, environmentOrganization: "example" },
 					{ configDir },
 				).organization,
@@ -98,19 +132,17 @@ describe("CLI organization target", () => {
 				{ ...input, workspace: "another" },
 				{ ...input, accessToken: token(["org_example", "org_other"]) },
 			])
-				expect(() => resolveOrganizationTarget(invalid, { configDir })).toThrow(
+				expect(() => resolveCliTarget(invalid, { configDir })).toThrow(
 					"Several organizations",
 				);
 			for (const command of ["code", "mcp"]) {
-				expect(
-					resolveOrganizationTarget({ ...input, command }, { configDir }),
-				).toEqual({ headers: {}, workspace: "connect" });
+				expect(resolveCliTarget({ ...input, command }, { configDir })).toEqual({
+					headers: {},
+					workspace: "connect",
+				});
 			}
 			expect(
-				resolveOrganizationTarget(
-					{ ...input, externalAgent: true },
-					{ configDir },
-				),
+				resolveCliTarget({ ...input, externalAgent: true }, { configDir }),
 			).toEqual({ headers: {}, workspace: "connect" });
 		} finally {
 			rmSync(configDir, { recursive: true, force: true });
@@ -121,11 +153,11 @@ describe("CLI organization target", () => {
 			parseOptions(["work", "list", "--organization", "tedix"]).options
 				.organization,
 		).toBe("tedix");
-		expect(resolveOrganizationTarget(base).headers).toEqual({
+		expect(resolveCliTarget(base).headers).toEqual({
 			"X-Tedix-Organization": "org_tedix",
 		});
 		expect(
-			resolveOrganizationTarget({
+			resolveCliTarget({
 				...base,
 				organization: "sample",
 				accessToken: token(["org_tedix", "org_sample"]),
@@ -141,26 +173,26 @@ describe("CLI organization target", () => {
 			[42],
 		]) {
 			expect(() =>
-				resolveOrganizationTarget({ ...base, accessToken: token(selected) }),
+				resolveCliTarget({ ...base, accessToken: token(selected) }),
 			).toThrow();
 		}
 	});
 	test("preserves raw Code Mode and direct tenant profiles", () => {
 		expect(
-			resolveOrganizationTarget({
+			resolveCliTarget({
 				...base,
 				command: "code",
 				accessToken: undefined,
 			}),
 		).toEqual({ headers: {}, workspace: "connect" });
 		expect(
-			resolveOrganizationTarget({
+			resolveCliTarget({
 				...base,
 				url: "https://tedix-unified.mcp.tedix.dev/mcp",
 			}),
 		).toEqual({ headers: {}, workspace: "connect" });
 		expect(() =>
-			resolveOrganizationTarget({
+			resolveCliTarget({
 				...base,
 				url: "https://tedix-unified.mcp.tedix.dev/mcp",
 				organization: "tedix",
@@ -173,16 +205,15 @@ describe("CLI organization target", () => {
 			accessToken: token(["org_tedix", "org_sample"]),
 			environmentOrganization: " sample ",
 		};
-		expect(resolveOrganizationTarget(defaults).organization).toBe("sample");
+		expect(resolveCliTarget(defaults).organization).toBe("sample");
+		expect(resolveCliTarget({ ...defaults, command: "code" }).headers).toEqual({
+			"X-Tedix-Organization": "sample",
+		});
 		expect(
-			resolveOrganizationTarget({ ...defaults, command: "code" }).headers,
-		).toEqual({ "X-Tedix-Organization": "sample" });
-		expect(
-			resolveOrganizationTarget({ ...defaults, organization: "tedix" })
-				.organization,
+			resolveCliTarget({ ...defaults, organization: "tedix" }).organization,
 		).toBe("tedix");
 		expect(
-			resolveOrganizationTarget({
+			resolveCliTarget({
 				...defaults,
 				url: "https://tedix-unified.mcp.tedix.dev/mcp",
 			}),
@@ -193,7 +224,7 @@ describe("CLI organization target", () => {
 			configDir: mkdtempSync(join(tmpdir(), "tedix-org-fence-")),
 		});
 		const key = {
-			workspace: resolveOrganizationTarget(base).workspace,
+			workspace: resolveCliTarget(base).workspace,
 			actor: "credential",
 			agentSession: "session",
 			workItemId: "work",
@@ -203,7 +234,7 @@ describe("CLI organization target", () => {
 		expect(
 			store.get({
 				...key,
-				workspace: resolveOrganizationTarget({
+				workspace: resolveCliTarget({
 					...base,
 					accessToken: token(["org_sample"]),
 				}).workspace,
