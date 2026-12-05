@@ -6,6 +6,8 @@ import { env } from "cloudflare:workers";
 import { DynamicWorkerExecutor, ToolDispatcher } from "@cloudflare/codemode";
 import { withModelAuthoredCodeIsolation } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import { describe, expect, it } from "vite-plus/test";
+import { namespaceGlobalsPrelude } from "./codemode-execution";
+import { gatewayCodeModeLoader } from "./codemode-worker";
 
 // Exercise the same native SDK executor and hardened Loader used by this surface.
 function executor() {
@@ -136,6 +138,81 @@ async function barrier(promise: Promise<void>) {
 		if (timer !== undefined) clearTimeout(timer);
 	}
 }
+it("reuses the Worker identity while isolating organizations, callers and concurrent dispatch", async () => {
+	const native = (env as unknown as { LOADER: WorkerLoader }).LOADER;
+	const names: Array<string | null> = [];
+	const loader: WorkerLoader = {
+		get(name, factory) {
+			names.push(name);
+			return native.get(name, factory);
+		},
+		load() {
+			throw new Error("expected a named gateway Worker");
+		},
+	};
+	const code = `async () => {
+		const marker = await scope.marker();
+		const previous = globalThis.memo ?? null;
+		globalThis.memo = marker;
+		await scope.hold();
+		console.log(marker);
+		return { previous, dispatched: await globalThis["scope"].marker() };
+	}`;
+	const run = (
+		organizationId: string,
+		userId: string,
+		marker: string,
+		hold = async () => {},
+	) =>
+		new DynamicWorkerExecutor({
+			loader: gatewayCodeModeLoader(loader, {
+				organizationId,
+				appId: "gateway",
+				caller: { authType: "oauth", userId },
+			}),
+			timeout: 5000,
+			globalOutbound: null,
+		}).execute(code, [
+			{
+				name: "scope",
+				prelude: namespaceGlobalsPrelude(["scope"]),
+				fns: { marker: async () => marker, hold },
+			},
+		]);
+
+	const entered = deferred();
+	const release = deferred();
+	const first = run("org-a", "alice", "alpha", async () => {
+		entered.resolve();
+		await release.promise;
+	});
+	try {
+		await barrier(entered.promise);
+		expect(await run("org-a", "alice", "beta")).toMatchObject({
+			result: { previous: "alpha", dispatched: "beta" },
+			logs: ["beta"],
+		});
+		expect(await run("org-b", "alice", "other-org")).toMatchObject({
+			result: { previous: null, dispatched: "other-org" },
+			logs: ["other-org"],
+		});
+		expect(await run("org-a", "bob", "other-user")).toMatchObject({
+			result: { previous: null, dispatched: "other-user" },
+			logs: ["other-user"],
+		});
+	} finally {
+		release.resolve();
+		await first;
+	}
+	expect(await first).toMatchObject({
+		result: { previous: null, dispatched: "alpha" },
+		logs: ["alpha"],
+	});
+	expect(names[0]).toMatch(/^cm:[0-9a-f]{64}$/);
+	expect(names[1]).toBe(names[0]);
+	expect(new Set(names).size).toBe(3);
+});
+
 async function actualManifest() {
 	const native = (env as unknown as { LOADER: WorkerLoader }).LOADER;
 	let captured: WorkerLoaderWorkerCode | undefined;

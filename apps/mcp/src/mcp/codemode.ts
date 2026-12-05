@@ -52,7 +52,7 @@ import {
 	resolveProvider,
 	type ResolvedProvider,
 } from "@cloudflare/codemode";
-import { withModelAuthoredCodeIsolation } from "@tedix/tedi-codemode-core/model-authored-code-loader";
+import { gatewayCodeModeLoader } from "./codemode-worker";
 import { IdenticalFailureBudget } from "@tedix/tedi-codemode-core/failure-budget";
 import {
 	codeModeCollisionOwners,
@@ -819,11 +819,14 @@ export async function registerCodeModeTools(
 											executionRefs.ownerHostSession?.sessionId ?? null,
 										execute: async (onLoad) =>
 											new DynamicWorkerExecutor({
-												loader: withModelAuthoredCodeIsolation(
+												loader: gatewayCodeModeLoader(
 													loader,
 													{
-														surface: "gateway_model_code",
-														reason: "gateway_model_authored_invocation",
+														organizationId,
+														appId: serverCtx.appId,
+														caller: serverCtx.callerIdentity,
+														ownerHostSessionId:
+															executionRefs.ownerHostSession?.sessionId,
 													},
 													(call) => {
 														executionRefs.workerLoads += 1;

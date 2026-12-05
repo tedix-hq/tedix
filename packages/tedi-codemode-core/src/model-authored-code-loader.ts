@@ -231,11 +231,19 @@ export function withModelAuthoredCodeIsolation(
 	loader: WorkerLoader,
 	host?: ModelAuthoredLoaderHost,
 	onLoad?: (call: ModelAuthoredLoaderCall) => void,
+	reuseKey?: (code: WorkerLoaderWorkerCode) => string | undefined,
 ): WorkerLoader {
 	const fixed = capturedHost(host);
-	return {
+	const isolated: WorkerLoader = {
 		load: (code) => {
 			const hardened = hardenWorkerCode(code);
+			const name = reuseKey?.(hardened);
+			if (name !== undefined) {
+				return isolated.get(name, () => {
+					if (fixed) recordDynamicWorkerLoaderFactory(fixed);
+					return hardened;
+				});
+			}
 			emitLoaderCall(fixed, "load", "anonymous", "attempted");
 			try {
 				const stub = loader.load(hardened);
@@ -262,4 +270,5 @@ export function withModelAuthoredCodeIsolation(
 			}
 		},
 	};
+	return isolated;
 }

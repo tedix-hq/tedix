@@ -30,10 +30,7 @@ import {
 	buildCatalogProvider,
 	currentCatalogOrganizationId,
 } from "./codemode-catalog";
-import {
-	buildConnectPlatformGroup,
-	namespaceGlobalsPrelude,
-} from "./codemode-execution";
+import { buildConnectPlatformGroup } from "./codemode-execution";
 import { shapeCodeModeResultForModel } from "./codemode-results";
 import {
 	enrichToolNotFoundError,
@@ -1517,30 +1514,6 @@ describe("enrichToolNotFoundError (did-you-mean suggestions)", () => {
 		);
 		expect(enriched).not.toContain("Closest callables:");
 		expect(enriched).toContain("discover.search");
-	});
-});
-
-describe("namespaceGlobalsPrelude", () => {
-	it("resolves globalThis[ns] to the namespace binding on first access", () => {
-		const prelude = namespaceGlobalsPrelude([
-			"acme_unified_tedix",
-			"discover",
-			"not-an-identifier",
-		]);
-		const binding = { get_os_output: () => "output" };
-		const run = new Function(
-			"binding",
-			`const acme_unified_tedix = binding; const discover = {};
-${prelude}
-const key = "acme_unified_tedix";
-const api = globalThis[key];
-const result = [api === binding, globalThis.discover !== undefined, api.get_os_output()];
-delete globalThis.acme_unified_tedix;
-delete globalThis.discover;
-return result;`,
-		);
-		expect(run(binding)).toEqual([true, true, "output"]);
-		expect(prelude).not.toContain("not-an-identifier");
 	});
 });
 

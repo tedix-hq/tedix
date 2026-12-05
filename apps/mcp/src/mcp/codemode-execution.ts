@@ -1241,11 +1241,7 @@ export function namespaceGlobalsPrelude(names: readonly string[]): string {
 	const getters = identifiers
 		.map((name) => `[${JSON.stringify(name)}, () => ${name}]`)
 		.join(", ");
-	return `    for (const [__tedixName, __tedixGet] of [${getters}]) {
-      try {
-        Object.defineProperty(globalThis, __tedixName, { configurable: true, enumerable: false, get: __tedixGet });
-      } catch {}
-    }`;
+	return `    this.setGatewayNamespaces([${getters}]);`;
 }
 
 /**
