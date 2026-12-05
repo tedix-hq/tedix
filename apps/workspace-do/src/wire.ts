@@ -656,6 +656,21 @@ export interface ConversationSummary {
 	tediId: string | null;
 }
 
+/**
+ * The tool a tedi called in plain words: `mail.search_messages` → "mail search
+ * messages". The name is model-authored, so only letters and digits survive.
+ */
+function tediToolName(input: unknown): string | null {
+	const tool = (input as { tool?: unknown } | null | undefined)?.tool;
+	if (typeof tool !== "string") return null;
+	const words = tool
+		.slice(0, 80)
+		.split(/[^A-Za-z0-9]+/)
+		.filter(Boolean)
+		.map((word) => word.toLowerCase());
+	return words.length ? words.join(" ") : null;
+}
+
 /** What a create call is making, by name: "the sheet Trip budget". */
 function createdThing(binding: string, input: unknown): string | null {
 	if (binding !== "apps" && binding !== "outputs") return null;
@@ -686,6 +701,12 @@ export function stepSummary(
 ): string | undefined {
 	if (binding === "machine" && method === "call")
 		return readOnlyCommandSummary(input, value);
+	if (binding === "tedi" && method === "call") {
+		const status = (value as { status?: unknown } | null)?.status;
+		if (status === "ok") return "Returned a result";
+		if (status === "needsApproval") return "Waiting for approval";
+		return undefined;
+	}
 	if (binding !== "person" || method !== "memory" || !Array.isArray(value))
 		return undefined;
 	const query = (input as { query?: unknown } | null | undefined)?.query;
@@ -873,10 +894,14 @@ export function stepLabel(
 		(["documents", "sheets", "presentations"].includes(binding) &&
 			(method === "replace" || method === "edit"));
 	const created = method === "create" ? createdThing(binding, input) : null;
+	const tediTool =
+		binding === "tedi" && method === "call" ? tediToolName(input) : null;
 	return {
 		label: created
 			? `Creating ${created}`
-			: (table[binding]?.[method] ?? "Using a workspace tool"),
+			: tediTool
+				? `Using ${tediTool}`
+				: (table[binding]?.[method] ?? "Using a workspace tool"),
 		kind: write ? "write" : "read",
 	};
 }

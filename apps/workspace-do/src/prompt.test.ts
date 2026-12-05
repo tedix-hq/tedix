@@ -1,4 +1,4 @@
-import { stepLabel } from "./wire";
+import { stepLabel, stepSummary } from "./wire";
 import { describe, expect, test } from "bun:test";
 import type {
 	MemoryEntry,
@@ -36,6 +36,16 @@ describe("prompt", () => {
 		expect(stepLabel("apps", "run").kind).toBe("write");
 		expect(stepLabel("apps", "run", undefined, "read").kind).toBe("read");
 		expect(stepLabel("work", "factoryHealth").kind).toBe("read");
+	});
+
+	test("a tedi's tool call is named in plain words with a short result", () => {
+		expect(
+			stepLabel("tedi", "call", { tool: "mail.search_messages" }).label,
+		).toBe("Using mail search messages");
+		expect(stepLabel("tedi", "call", {}).label).toBe("Using the tedi's tool");
+		expect(stepSummary("tedi", "call", {}, { status: "ok", result: "x" })).toBe(
+			"Returned a result",
+		);
 	});
 
 	test("building an app is a labeled write the agent is told how to make", () => {
