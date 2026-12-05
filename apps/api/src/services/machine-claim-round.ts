@@ -24,9 +24,28 @@ export async function runMachineClaimRound(
 		reporterId: params.reporterId,
 		calls: storedCalls,
 	});
-	return calls.map((call) => ({
-		callId: call.id,
-		tool: call.tool,
-		input: JSON.parse(call.input) as MachineToolInput,
-	}));
+	return calls.map((call) => {
+		const { input, commandSession } = readStoredMachineToolInput(call.input);
+		// Older runners ignore envelope metadata and still validate the same tool input.
+		return {
+			callId: call.id,
+			tool: call.tool,
+			input,
+			...(commandSession === undefined ? {} : { commandSession }),
+		};
+	});
+}
+
+/**
+ * A stored call keeps the command session next to its arguments. The session
+ * is routing data for the machine, never one of the tool's arguments.
+ */
+export function readStoredMachineToolInput(stored: string): {
+	input: MachineToolInput;
+	commandSession?: string;
+} {
+	const { commandSession, ...input } = JSON.parse(stored) as MachineToolInput;
+	return typeof commandSession === "string"
+		? { input, commandSession }
+		: { input };
 }

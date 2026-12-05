@@ -406,6 +406,14 @@ export const ListMachinesResultSchema = z.object({
 const MachineToolCallIdSchema = z.uuid();
 
 export const RequestMachineToolCallInputSchema = z.object({
+	commandChat: z
+		.string()
+		.min(1)
+		.max(500)
+		.optional()
+		.describe(
+			"A name for this chat or session. run_command calls that share it start in the folder the previous command ended in",
+		),
 	machine: MachineNameSchema.describe(
 		"The machine's name, as `list_machines` returns it",
 	),
@@ -471,6 +479,10 @@ export const ClaimMachineToolCallsResultSchema = z.object({
 			z.object({
 				callId: MachineToolCallIdSchema,
 				tool: MachineToolNameSchema,
+				commandSession: z
+					.string()
+					.regex(/^[a-f0-9]{64}$/)
+					.optional(),
 				input: z.record(
 					z.string(),
 					z.union([z.string(), z.number(), z.boolean()]),

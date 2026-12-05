@@ -36,6 +36,7 @@ export function workspaceMachine(deps: {
 	scope: WorkspaceScope;
 	/** The signed-in person who sent the turn. */
 	userId: string;
+	conversationId?: string;
 	/** The tedi the person addressed; its calls are queued under the tedi. */
 	tediId?: string | null;
 	api: MachineService;
@@ -169,6 +170,9 @@ export function workspaceMachine(deps: {
 				deps.api.useMachine({
 					...acting,
 					op: "call",
+					...(tool === "run_command" && deps.conversationId
+						? { conversationId: deps.conversationId }
+						: {}),
 					call: {
 						machine,
 						tool,

@@ -492,7 +492,10 @@ interface Web {
  *   approval in a private workspace. The machine refuses credential locations and anything outside the home folder. Do not use
  *   run_command for this.
  * - run_command: one shell command. Without a workspace it runs in the
- *   person's home folder. For a dev server, set background: true and run it without shell '&'.
+ *   person's home folder on the first call. Each chat remembers the working folder for the home shell
+ *   and for each workspace. Oversized output includes a local log path. Read it on the machine in
+ *   bounded chunks, for example with tail -c +1 piped into head -c 8000.
+ *   For a dev server, set background: true and run it without shell '&'.
  * - read_command_output and stop_command take the original command's {callId}. These calls read output
  *   while the command is running or stop the command and its process group.
  * - open_workspace, close_workspace, write_file, edit_file: only for changing the connected repository.

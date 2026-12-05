@@ -30,6 +30,7 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 	z.strictObject({
 		...WorkspaceMachineRequestBase,
 		op: z.literal("call"),
+		conversationId: z.string().min(1).optional(),
 		call: RequestMachineToolCallInputSchema,
 	}),
 	z.strictObject({

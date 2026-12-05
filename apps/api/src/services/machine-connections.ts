@@ -37,6 +37,7 @@ export interface PushedMachineToolCall {
 	callId: string;
 	tool: MachineToolName;
 	input: MachineToolInput;
+	commandSession?: string;
 }
 
 type ConnectionEnv = {

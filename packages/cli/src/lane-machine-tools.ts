@@ -1013,7 +1013,14 @@ export function createMachineToolsLoop(options: {
 			options.handlers,
 			String(call.tool),
 			call.input,
-			{ callId, signal: shutdown.signal },
+			{
+				callId,
+				signal: shutdown.signal,
+				commandSession:
+					typeof call.commandSession === "string"
+						? call.commandSession
+						: undefined,
+			},
 		).then((outcome) => {
 			const result = { callId, ...outcome };
 			if (connected && socket) {

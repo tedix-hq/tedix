@@ -142,7 +142,14 @@ export async function useWorkspaceMachine(
 					orgId,
 					requester,
 					tediMayWrite: true,
-					input: request.call,
+					workspaceCommandChat: request.conversationId
+						? JSON.stringify([
+								request.workspaceId,
+								request.userId,
+								request.conversationId,
+							])
+						: undefined,
+					input: { ...request.call, commandChat: undefined },
 				});
 				return {
 					status: "queued",

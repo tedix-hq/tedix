@@ -524,6 +524,57 @@ test("with the write tools on, a tedi edits files and runs commands in its own w
 	expect(existsSync(folder)).toBe(false);
 }, 60_000);
 
+test("commands remember their chat's directory and save a complete long output", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-machine-chat-"));
+	roots.push(root);
+	const folder = join(root, "working folder");
+	mkdirSync(folder);
+	const handlers = machineToolHandlers({
+		checkout: root,
+		configDir: join(root, ".tedix"),
+		home: root,
+		write: true,
+	});
+	const run = (command: string, commandSession = "a".repeat(64)) =>
+		answerMachineToolCall(
+			handlers,
+			"run_command",
+			{ command },
+			{
+				callId: crypto.randomUUID(),
+				commandSession,
+			},
+		);
+	expect(await run('cd "working folder"')).toEqual({
+		ok: true,
+		result: "Exit code 0\n(no output)",
+	});
+	expect(await run("pwd")).toEqual({
+		ok: true,
+		result: `Exit code 0\n${execFileSync("pwd", ["-P"], { cwd: folder, encoding: "utf8" })}`,
+	});
+	expect(
+		await run('test "$PWD" -ef . && test -d "working folder"', "b".repeat(64)),
+	).toMatchObject({
+		ok: true,
+		result: "Exit code 0\n(no output)",
+	});
+	const line = "0123456789".repeat(9) + "abcdefghi\n";
+	const contents = line.repeat(1_000);
+	const result = await run(
+		`awk 'BEGIN { for (i=0;i<1000;i++) print "${line.trimEnd()}" }' >&2`,
+	);
+	expect(result.ok).toBe(true);
+	if (!result.ok) throw new Error(result.error);
+	const path = /^Full output on this machine: (.+)$/m.exec(result.result)?.[1];
+	expect(path).toBeDefined();
+	expect(readFileSync(path!, "utf8")).toBe(contents);
+	expect(await run(`tail -c +50001 "${path}" | head -c 100`)).toEqual({
+		ok: true,
+		result: `Exit code 0\n${line}`,
+	});
+});
+
 test("a running dev server exposes output and stop closes its listener", async () => {
 	const root = mkdtempSync(join(tmpdir(), "tedix-machine-server-"));
 	roots.push(root);

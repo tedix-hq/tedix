@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { closeSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import {
 	lstat,
 	mkdir,
@@ -12,7 +13,8 @@ import {
 	utimes,
 	writeFile,
 } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { dirname, isAbsolute, join, sep } from "node:path";
+import type { Readable } from "node:stream";
 import {
 	MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS,
 	RepositoryPathSchema,
@@ -41,7 +43,11 @@ import {
  */
 
 type WriteToolName = (typeof MACHINE_WRITE_TOOL_NAMES)[number];
-export type MachineCommandContext = { callId: string; signal?: AbortSignal };
+export type MachineCommandContext = {
+	callId: string;
+	signal?: AbortSignal;
+	commandSession?: string;
+};
 type Handler = (
 	input: MachineToolInput,
 	context?: MachineCommandContext,
@@ -52,6 +58,7 @@ const KILL_GRACE_MS = 2_000;
 /** Kept from each end of a long output; together under the stored limit. */
 const OUTPUT_HEAD_CHARS = 9_000;
 const OUTPUT_TAIL_CHARS = 9_000;
+const MAX_COMMAND_SESSIONS = 1_000;
 /** Where the commits of a removed workspace stay reachable. */
 const RESCUE_REF = "refs/tedix/machine-workspaces";
 
@@ -131,6 +138,26 @@ export function machineWorkspaces(options: {
 	env?: NodeJS.ProcessEnv;
 }): MachineWorkspaces {
 	const root = join(options.configDir, "machine-workspaces");
+	const logs = join(options.configDir, "machine-command-output");
+	const workingFolders = new Map<string, string>();
+	let lastLogCleanup = 0;
+	async function removeOldLogs() {
+		const now = Date.now();
+		if (now - lastLogCleanup < 60 * 60_000) return;
+		lastLogCleanup = now;
+		for (const name of await readdir(logs).catch(() => [] as string[])) {
+			if (!/^[a-f0-9]{24}\.log$/.test(name)) continue;
+			const path = join(logs, name);
+			const info = await stat(path).catch(() => undefined);
+			if (info && now - info.mtimeMs > IDLE_MS)
+				await rm(path, { force: true }).catch(() => {});
+		}
+	}
+	function openOutputLog() {
+		mkdirSync(logs, { recursive: true, mode: 0o700 });
+		const path = join(logs, `${randomBytes(12).toString("hex")}.log`);
+		return { path, fd: openSync(path, "wx", 0o600) };
+	}
 	const env = laneChildEnv(options.env ?? process.env);
 	const editing = new Set<string>();
 	const editWorkspace =
@@ -399,19 +426,45 @@ export function machineWorkspaces(options: {
 					: stop.signal;
 				let output = () => "";
 				const finished = (async () => {
-					const cwd =
+					const base =
 						input.workspace === undefined
 							? options.home
 							: await folder(String(input.workspace));
+					const key = context?.commandSession
+						? JSON.stringify([context.commandSession, input.workspace])
+						: undefined;
+					const remembered = key && workingFolders.get(key);
+					const cwd =
+						remembered &&
+						(await stat(remembered).catch(() => undefined))?.isDirectory()
+							? remembered
+							: await realpath(base);
+					await removeOldLogs();
 					const ran = await runShellCommand(command, {
 						cwd,
 						env,
+						trackCwd: key !== undefined,
+						openOutputLog,
 						timeoutMs: seconds * 1_000,
 						signal,
 						onStart: (read) => {
 							output = read;
 						},
 					});
+					if (
+						key &&
+						ran.cwd &&
+						ran.cwd !== cwd &&
+						!ran.cancelled &&
+						!ran.timedOut
+					) {
+						workingFolders.delete(key);
+						workingFolders.set(key, ran.cwd);
+						if (workingFolders.size > MAX_COMMAND_SESSIONS) {
+							const oldest = workingFolders.keys().next().value;
+							if (oldest !== undefined) workingFolders.delete(oldest);
+						}
+					}
 					const status = ran.cancelled
 						? "Stopped"
 						: ran.timedOut
@@ -467,6 +520,8 @@ export function runShellCommand(
 		killGraceMs?: number;
 		signal?: AbortSignal;
 		onStart?: (output: () => string) => void;
+		trackCwd?: boolean;
+		openOutputLog?: () => { path: string; fd: number };
 	},
 ): Promise<{
 	exitCode: number | null;
@@ -474,6 +529,7 @@ export function runShellCommand(
 	timedOut: boolean;
 	cancelled: boolean;
 	output: string;
+	cwd?: string;
 }> {
 	return new Promise((resolve, reject) => {
 		if (options.signal?.aborted) {
@@ -492,28 +548,74 @@ export function runShellCommand(
 			: process.platform === "darwin"
 				? "/bin/zsh"
 				: "/bin/bash";
-		const child = spawn(shell, ["-lc", command], {
+		// Keep the directory out of stdout and stderr. The EXIT trap also runs
+		// after a nonzero exit, as long as the shell had a chance to exit normally.
+		const script = options.trackCwd
+			? `trap 'builtin pwd -P >&3' EXIT
+${command}`
+			: command;
+		const child = spawn(shell, ["-lc", script], {
 			cwd: options.cwd,
 			env: options.env,
 			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
+			stdio: ["ignore", "pipe", "pipe", options.trackCwd ? "pipe" : "ignore"],
+		});
+		// A fourth stdio entry widens spawn's return type; the first three are fixed.
+		const [, stdout, stderr, folderPipe] = child.stdio as [
+			unknown,
+			Readable,
+			Readable,
+			Readable | null | undefined,
+			unknown,
+		];
+		let finalFolder = "";
+		folderPipe?.setEncoding("utf8").on("data", (chunk: string) => {
+			finalFolder = (finalFolder + chunk).slice(0, 16_384);
 		});
 		let head = "";
 		let tail = "";
 		let total = 0;
+		let log: { path: string; fd: number } | undefined;
+		let logFailed = false;
+		let logClosed = false;
+		const closeLog = () => {
+			if (!log || logClosed) return;
+			logClosed = true;
+			closeSync(log.fd);
+		};
 		const collect = (text: string) => {
+			if (options.openOutputLog && !logFailed) {
+				try {
+					if (
+						!log &&
+						total + text.length > OUTPUT_HEAD_CHARS + OUTPUT_TAIL_CHARS
+					) {
+						log = options.openOutputLog();
+						writeFileSync(log.fd, head + tail);
+					}
+					if (log) writeFileSync(log.fd, text);
+				} catch {
+					closeLog();
+					log = undefined;
+					logFailed = true;
+				}
+			}
 			total += text.length;
 			const room = OUTPUT_HEAD_CHARS - head.length;
 			head += text.slice(0, Math.max(room, 0));
 			tail = (tail + text.slice(Math.max(room, 0))).slice(-OUTPUT_TAIL_CHARS);
 		};
-		child.stdout.setEncoding("utf8").on("data", collect);
-		child.stderr.setEncoding("utf8").on("data", collect);
+		stdout.setEncoding("utf8").on("data", collect);
+		stderr.setEncoding("utf8").on("data", collect);
 		const output = () => {
 			const omitted = total - head.length - tail.length;
-			return omitted > 0
-				? `${head}\n[... ${omitted} characters left out ...]\n${tail}`
-				: head + tail;
+			if (omitted <= 0) return head + tail;
+			const location = log
+				? `Full output on this machine: ${log.path}\n`
+				: logFailed
+					? "The full output could not be saved on this machine.\n"
+					: "";
+			return `${location}${head}\n[... ${omitted} characters left out ...]\n${tail}`;
 		};
 		options.onStart?.(output);
 		const signalGroup = (signal: NodeJS.Signals) => {
@@ -545,6 +647,7 @@ export function runShellCommand(
 			stop();
 		}, options.timeoutMs);
 		const cleanup = () => {
+			closeLog();
 			clearTimeout(deadline);
 			clearTimeout(force);
 			options.signal?.removeEventListener("abort", cancel);
@@ -557,12 +660,14 @@ export function runShellCommand(
 			// A descendant may have closed its pipes and ignored SIGTERM.
 			if (force) signalGroup("SIGKILL");
 			cleanup();
+			const cwd = finalFolder.endsWith("\n") ? finalFolder.slice(0, -1) : "";
 			resolve({
 				exitCode,
 				signal,
 				timedOut,
 				cancelled,
 				output: output(),
+				...(isAbsolute(cwd) ? { cwd } : {}),
 			});
 		});
 	});

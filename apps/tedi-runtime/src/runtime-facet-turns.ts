@@ -1277,6 +1277,7 @@ export const runtimeFacetTurns = {
 						}),
 						...machineTools({
 							getPlatform: () => this.getPlatformClient(),
+							commandChat: input.personChatConversationId ?? input.sessionKey,
 							waitUntil: (promise) => this.ctx.waitUntil(promise),
 							// Changing files and running commands on a machine is for a
 							// chat with a person: never a scheduled turn, a turn the

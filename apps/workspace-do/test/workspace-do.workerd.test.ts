@@ -12578,6 +12578,7 @@ describe("approval modes and computer access", () => {
 			expect(await ws.readMachineCalls(own)).toContainEqual(
 				expect.objectContaining({
 					op: "call",
+					conversationId: turn.conversationId,
 					call: expect.objectContaining({ tool: "run_command" }),
 				}),
 			);

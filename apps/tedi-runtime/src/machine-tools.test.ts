@@ -248,6 +248,7 @@ assert.deepEqual(Object.keys(build().tools), NAMES);
 	assert.deepEqual(requests.pop(), {
 		machine: "Studio",
 		tool: "run_command",
+		commandChat: "agent:main:chat-7",
 		input: { workspace: "fix-0a1b2c3d", command: "bun test" },
 	});
 	for (const turn of [

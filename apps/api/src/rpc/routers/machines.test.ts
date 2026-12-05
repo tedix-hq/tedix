@@ -465,6 +465,37 @@ describe("machines", () => {
 		expect((await runner.machines.claimToolCalls(claim)).calls).toEqual([]);
 	});
 
+	it("carries a stable command session outside the runner's command arguments", async () => {
+		const f = fixture();
+		const runner = f.person("member-subject");
+		await f.report(runner, { machineTools: ["run_command"] });
+		const queue = (commandChat: string, tedi = "tedi-1") =>
+			f.runtime(tedi).machines.requestToolCall({
+				machine: "Studio",
+				tool: "run_command",
+				commandChat,
+				input: { command: "pwd" },
+			});
+		const first = await queue("chat-1");
+		const same = await queue("chat-1");
+		const other = await queue("chat-2");
+		const differentTedi = await queue("chat-1", "tedi-2");
+		const { calls } = await runner.machines.claimToolCalls(claim);
+		const session = (id: string) =>
+			calls.find((call) => call.callId === id)?.commandSession;
+		expect(calls.find((call) => call.callId === first.callId)?.input).toEqual({
+			command: "pwd",
+		});
+		expect(session(first.callId)).toMatch(/^[a-f0-9]{64}$/);
+		expect(session(same.callId)).toBe(session(first.callId));
+		expect(session(other.callId)).not.toBe(session(first.callId));
+		expect(session(differentTedi.callId)).not.toBe(session(first.callId));
+		const listed = await f.person("owner-subject").machines.listToolCalls({});
+		expect(listed.calls.map((call) => call.input)).toEqual(
+			calls.map(() => ({ command: "pwd" })),
+		);
+	});
+
 	it("shows a call to the one who queued it and to an admin, and to nobody else", async () => {
 		const f = fixture();
 		await f.report(f.person("member-subject"));

@@ -49,6 +49,7 @@ const workspace = z
 export function machineTools(input: {
 	getPlatform: () => Promise<PlatformClient | null>;
 	write?: boolean;
+	commandChat?: string;
 	wait?: (ms: number) => Promise<void>;
 	now?: () => number;
 	waitUntil?: (promise: Promise<unknown>) => void;
@@ -128,6 +129,9 @@ export function machineTools(input: {
 				const queued = await platform.requestMachineToolCall({
 					machine: machineName,
 					tool: name,
+					...(name === "run_command" && input.commandChat
+						? { commandChat: input.commandChat }
+						: {}),
 					input: Object.fromEntries(
 						Object.entries(toolInput).filter(
 							(entry): entry is [string, string | number | boolean] =>
@@ -256,7 +260,7 @@ export function machineTools(input: {
 			execute: ({ machine, path }) => call(machine, "read_image", { path }),
 		}),
 		run_machine_command: tool({
-			description: `Run a shell command on a machine. For a dev server or other long-lived command, set background: true and run it without shell '&'. The callId lets you read its live output or stop it. A foreground command waits up to 30 seconds for the exit code and output. All commands stop at timeoutSeconds (default 120, maximum 1800).${about}`,
+			description: `Run a shell command on a machine. Each chat remembers the working folder for the home shell and for each workspace. Oversized output includes a local log path. Read it on the machine with bounded commands such as tail -c +1 and head -c 8000 in a pipeline. For a dev server or other long-lived command, set background: true and run it without shell '&'. The callId lets you read its live output or stop it. A foreground command waits up to 30 seconds for the exit code and output. All commands stop at timeoutSeconds (default 120, maximum 1800).${about}`,
 			inputSchema: z.strictObject({
 				machine,
 				workspace: workspace.optional(),

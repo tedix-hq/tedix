@@ -7449,6 +7449,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					? workspaceMachine({
 							scope,
 							userId: accountActor.id,
+							conversationId: turn.conversationId,
 							tediId: started?.tedi_id,
 							api: this.machineService(),
 							signal: this.#running.get(turn.turnId)?.signal,

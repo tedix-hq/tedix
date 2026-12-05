@@ -13,13 +13,15 @@ import {
 	MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS,
 	MACHINES_USE_SCOPE,
 	MACHINES_WRITE_SCOPE,
-	type MachineToolInput,
 } from "@tedix/api-contract/schemas/machines";
 import {
 	isMachineReporter,
 	listMachineToolCallsInRange,
 } from "@tedix/db/queries/machines";
-import { runMachineClaimRound } from "../../services/machine-claim-round";
+import {
+	readStoredMachineToolInput,
+	runMachineClaimRound,
+} from "../../services/machine-claim-round";
 import { mintMachineConnectionTicket } from "../../services/machine-connections";
 import {
 	listOrganizationMachines,
@@ -198,7 +200,7 @@ const listToolCallsProcedure = os.listToolCalls
 				callId: row.id,
 				machine: row.machineName,
 				tool: row.tool,
-				input: JSON.parse(row.input) as MachineToolInput,
+				input: readStoredMachineToolInput(row.input).input,
 				status: row.status,
 				requestedBy: { type: row.requestedByType, id: row.requestedById },
 				createdAt: row.createdAt,

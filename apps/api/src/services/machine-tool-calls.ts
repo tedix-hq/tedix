@@ -19,6 +19,7 @@ import {
 	readMachineToolCall,
 	stopPendingMachineCommand,
 } from "@tedix/db/queries/machines";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import type * as z from "zod";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
@@ -86,6 +87,7 @@ export async function queueMachineToolCall(
 		requester: MachineToolRequester;
 		/** A tedi may use the write tools only in a chat with a signed-in person. */
 		tediMayWrite: boolean;
+		workspaceCommandChat?: string;
 		input: z.infer<typeof RequestMachineToolCallInputSchema>;
 	},
 ) {
@@ -196,12 +198,25 @@ export async function queueMachineToolCall(
 		input: checked.input,
 		requester,
 	});
+	const chat = params.workspaceCommandChat ?? input.commandChat;
+	const commandSession =
+		input.tool === "run_command" && chat
+			? await sha256Hex(
+					JSON.stringify([
+						orgId,
+						requester.type,
+						requester.id,
+						params.workspaceCommandChat ? "workspace" : "direct",
+						chat,
+					]),
+				)
+			: undefined;
 	const call = await createMachineToolCall(deps.db, {
 		id: callId,
 		orgId,
 		machineName: machine.machineName,
 		tool: input.tool,
-		input: JSON.stringify(checked.input),
+		input: JSON.stringify({ ...checked.input, commandSession }),
 		requestedBy: { type: requester.type, id: requester.id },
 	});
 	if (!call)
