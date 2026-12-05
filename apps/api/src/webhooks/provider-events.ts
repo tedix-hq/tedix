@@ -10,10 +10,12 @@ import {
 	constantEqual,
 } from "../services/provider-events/types";
 import { queueReconciliation } from "../services/provider-events/subscriptions";
-async function readNotificationBody(request: Request): Promise<string | null> {
+async function readNotificationBody(
+	request: Request,
+	decoder = new TextDecoder(),
+): Promise<string | null> {
 	const reader = request.body?.getReader();
 	if (!reader) return "";
-	const decoder = new TextDecoder();
 	let size = 0,
 		result = "";
 	for (;;) {
@@ -53,7 +55,16 @@ export async function handleProviderEventWebhook(
 	if (adapter === "mcp_events") {
 		if (Number(c.req.header("content-length") ?? 0) > 256_000)
 			return c.text("Payload too large", 413);
-		const body = await readNotificationBody(c.req.raw);
+		let body: string | null;
+		try {
+			// Preserve the signed bytes when UTF-8 is encoded again for the HMAC.
+			body = await readNotificationBody(
+				c.req.raw,
+				new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }),
+			);
+		} catch {
+			return c.text("Invalid payload", 400);
+		}
 		if (body === null) return c.text("Payload too large", 413);
 		const { receiveMcpEventWebhook } =
 			await import("../services/provider-events/mcp-events");
@@ -63,6 +74,8 @@ export async function handleProviderEventWebhook(
 		});
 		if (result.status >= 400)
 			return c.text("Invalid notification", result.status as 400);
+		if (result.challenge !== undefined)
+			return c.json({ challenge: result.challenge }, 200);
 		if (result.counts)
 			await updateProviderEventSubscription(
 				context.db,

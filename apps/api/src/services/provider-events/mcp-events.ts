@@ -523,7 +523,11 @@ export async function receiveMcpEventWebhook(
 	row: Subscription,
 	channel: ProviderEventChannelRow,
 	request: { headers: Headers; body: string },
-): Promise<{ status: number; counts?: Record<McpEventIngestOutcome, number> }> {
+): Promise<{
+	status: number;
+	counts?: Record<McpEventIngestOutcome, number>;
+	challenge?: string;
+}> {
 	if (channel.status === "stopped" || !channel.signingSecretCiphertext)
 		return { status: 404 };
 	const { decryptSecret } = await import("@tedix/db/utils/secrets-encryption");
@@ -557,6 +561,23 @@ export async function receiveMcpEventWebhook(
 		payload = JSON.parse(request.body);
 	} catch {
 		return { status: 400 };
+	}
+	if (isRecord(payload) && payload.type === "verification") {
+		// Before subscribe returns an ID, the pending callback is bound by its
+		// unique channel URL and signing key. Once stored, the ID must match.
+		if (
+			!upstreamId ||
+			(!channel.providerChannelId && channel.status !== "pending")
+		)
+			return { status: 403 };
+		const { challenge } = payload;
+		if (
+			typeof challenge !== "string" ||
+			!challenge.length ||
+			challenge.length > 4096
+		)
+			return { status: 400 };
+		return { status: 200, challenge };
 	}
 	const occurrences =
 		isRecord(payload) && Array.isArray(payload.events)
