@@ -494,8 +494,26 @@ const learn = authed.learn
 			? `skill://runs/${skillRunId}`
 			: (input.source ?? null);
 
-		// Content-hash dedup: SHA-256 of normalized content catches exact/near-exact duplicates
-		// before D1 insert — prevents the 34x duplicate problem from parallel observation cycles.
+		const { evidence: sourceEvidence, metadata: inputMetadata } =
+			extractMemoryQualityEvidence(input.metadata, input.sourceEvidence);
+		const forwardedTediId =
+			getHeader(context, "x-tedix-auth-tedi-id") ??
+			getHeader(context, "x-tedix-tedi-id");
+		const memoryScope = resolveMemoryScope({
+			memoryScope: input.memoryScope,
+			tediId: input.tediId ?? context.tediId ?? forwardedTediId,
+			metadata: inputMetadata ?? undefined,
+		});
+		const { tediId: factTediId, visibility } = resolveMemoryFactOwnership({
+			memoryScope,
+			inputTediId: input.tediId,
+			contextTediId: context.tediId,
+			forwardedTediId,
+			visibility: input.visibility,
+		});
+
+		// Keep the stored content hash stable so existing facts still deduplicate
+		// when the new fact has the same owner, scope, and visibility.
 		const contentHash = await crypto.subtle
 			.digest(
 				"SHA-256",
@@ -510,6 +528,7 @@ const learn = authed.learn
 			context.db,
 			{ organizationId: orgId },
 			contentHash,
+			{ tediId: factTediId, memoryScope, visibility },
 		);
 		if (existingByHash) {
 			// Exact duplicate — boost existing fact instead of creating a new one
@@ -564,16 +583,6 @@ const learn = authed.learn
 
 		// Create the canonical fact in D1 before any managed projection call.
 		const factId = crypto.randomUUID();
-		const { evidence: sourceEvidence, metadata: inputMetadata } =
-			extractMemoryQualityEvidence(input.metadata, input.sourceEvidence);
-		const forwardedTediId =
-			getHeader(context, "x-tedix-auth-tedi-id") ??
-			getHeader(context, "x-tedix-tedi-id");
-		const memoryScope = resolveMemoryScope({
-			memoryScope: input.memoryScope,
-			tediId: input.tediId ?? context.tediId ?? forwardedTediId,
-			metadata: inputMetadata ?? undefined,
-		});
 		const usePolicy = resolveUsePolicy(
 			{
 				usePolicy: input.usePolicy,
@@ -594,15 +603,6 @@ const learn = authed.learn
 			},
 			orgId,
 		);
-		const ownership = resolveMemoryFactOwnership({
-			memoryScope,
-			inputTediId: input.tediId,
-			contextTediId: context.tediId,
-			forwardedTediId,
-			visibility: input.visibility,
-		});
-		const factTediId = ownership.tediId;
-		const visibility = ownership.visibility;
 		// Only the trusted runtime bridge supplies the turn the Observer saw: the
 		// user turn, the assistant reply and content-free tool receipts. The
 		// observer's generated fact never grounds itself. An absent/oversized

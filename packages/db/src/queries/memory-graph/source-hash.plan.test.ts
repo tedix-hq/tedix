@@ -96,9 +96,13 @@ describe.each([
 		it("seeks the hash instead of walking the organization's live facts", async () => {
 			const { db, plans } = fixture(statistics);
 			await findFactBySourceHash(db, { organizationId: ORG }, "dup");
-			expect(plans).toEqual([
-				`SEARCH memory_facts USING INDEX ${SOURCE_HASH} (organization_id=? AND source_hash=?) | USE TEMP B-TREE FOR ORDER BY`,
-			]);
+			await findFactBySourceHash(db, { organizationId: ORG }, "dup", {
+				tediId: "tedi-example",
+				memoryScope: "tedi",
+				visibility: "private",
+			});
+			const hashPlan = `SEARCH memory_facts USING INDEX ${SOURCE_HASH} (organization_id=? AND source_hash=?) | USE TEMP B-TREE FOR ORDER BY`;
+			expect(plans).toEqual([hashPlan, hashPlan]);
 		});
 
 		it("returns the fact the walk over live facts returned", async () => {

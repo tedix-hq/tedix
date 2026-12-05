@@ -51,6 +51,11 @@ export async function findFactBySourceHash(
 	db: DbClient,
 	tenantScope: TenantScope,
 	sourceHash: string,
+	ownership?: {
+		tediId: string | null;
+		memoryScope: MemoryScope;
+		visibility: FactVisibility;
+	},
 ): Promise<MemoryFact | undefined> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
@@ -66,6 +71,14 @@ export async function findFactBySourceHash(
 			and(
 				eq(memoryFacts.organizationId, orgId),
 				eq(memoryFacts.sourceHash, sourceHash),
+				ownership &&
+					and(
+						ownership.tediId === null
+							? isNull(memoryFacts.tediId)
+							: eq(memoryFacts.tediId, ownership.tediId),
+						eq(memoryFacts.memoryScope, ownership.memoryScope),
+						eq(memoryFacts.visibility, ownership.visibility),
+					),
 				coreStore(db) === "d1"
 					? sql`+${memoryFacts.archivedAt} IS NULL`
 					: isNull(memoryFacts.archivedAt),
