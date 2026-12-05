@@ -7118,6 +7118,37 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				this.#events.hasChatFile(turn.conversationId, resourceId)
 					? workspaceChatUpload(this.env.SKILL_ARTIFACTS, scope, resourceId)
 					: Promise.resolve(null),
+			screenshotLink: async (attachmentId) => {
+				const seq = this.#events.chatFileSequence(
+					turn.conversationId,
+					attachmentId,
+				);
+				const output =
+					seq === undefined ? await data.getOutput(attachmentId) : null;
+				const file =
+					seq !== undefined
+						? { workspaceId: scope.workspaceId, resourceId: attachmentId }
+						: output?.status === "active" && output.content?.kind === "document"
+							? output.content.file
+							: undefined;
+				const image =
+					file &&
+					(await workspaceImageAttachment(
+						this.env.SKILL_ARTIFACTS,
+						scope,
+						file,
+						async () => seq !== undefined || output?.id === file.resourceId,
+					));
+				if (!image) throw new Error("The screenshot attachment is unavailable");
+				if (seq === undefined)
+					return `[Screenshot](/outputs/${encodeURIComponent(attachmentId)})`;
+				const query = new URLSearchParams({
+					pane: "chat",
+					conversation: turn.conversationId,
+					chatFile: `${attachmentId}:${seq}`,
+				});
+				return `[Screenshot](/workspace/${encodeURIComponent(scope.workspaceId)}?${query})`;
+			},
 			linkWork:
 				accountActor && policy.personSent
 					? (workItemId) => this.#linkConversationWork(scope, turn, workItemId)

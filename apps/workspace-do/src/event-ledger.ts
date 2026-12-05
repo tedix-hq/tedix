@@ -229,17 +229,23 @@ export class SqlEventLedger {
 	}
 
 	hasChatFile(conversationId: string, resourceId: string): boolean {
-		return (
-			this.storage.exec<{ present: number }>(
-				`SELECT 1 AS present FROM events, json_each(events.body, '$.attachments') AS file
+		return this.chatFileSequence(conversationId, resourceId) !== undefined;
+	}
+
+	chatFileSequence(
+		conversationId: string,
+		resourceId: string,
+	): number | undefined {
+		return this.storage.exec<{ seq: number }>(
+			`SELECT events.seq FROM events, json_each(events.body, '$.attachments') AS file
 			 WHERE events.conversation_id = ? AND events.type IN ('turn.started', 'message.queued', 'message.read', 'message.returned')
 			   AND json_extract(file.value, '$.chatOnly') = 1
 			   AND json_extract(file.value, '$.outputId') = ?
+			 ORDER BY events.seq
 			 LIMIT 1`,
-				conversationId,
-				resourceId,
-			).length > 0
-		);
+			conversationId,
+			resourceId,
+		)[0]?.seq;
 	}
 
 	latestSeq(): number {

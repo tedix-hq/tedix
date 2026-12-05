@@ -6660,6 +6660,57 @@ describe("WorkspaceDO", () => {
 				status: "finished",
 				text: "I see it.",
 			});
+
+			await testEnv.DB.prepare(
+				"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id, created_at) VALUES (?, ?, ?, 'proj1', 'active', 'user', 'u1', ?)",
+			)
+				.bind(
+					crypto.randomUUID(),
+					fileScope.organizationId,
+					fileScope.workspaceId,
+					new Date().toISOString(),
+				)
+				.run();
+			const title = `Screenshot bug ${resourceId}`;
+			await ws.scriptModel(fileScope, [
+				{
+					code: `export default async (env) => env.work.create(${JSON.stringify({ title, description: "The toolbar overlaps the title.", screenshotIds: [resourceId] })})`,
+				},
+				{ text: "Staged the report." },
+			]);
+			const filing = await ws.sendTurn(fileScope, {
+				...sender,
+				conversationId: first.conversationId,
+				text: "File the bug with the original screenshot.",
+			});
+			await ws.awaitTurn(fileScope, filing.turnId, 20_000);
+			const request = (
+				await ws.readEvents(fileScope, {
+					conversationId: filing.conversationId,
+					after: filing.seq,
+				})
+			).find((event) => event.type === "approval.requested");
+			if (request?.type !== "approval.requested")
+				throw new Error("Work filing was not staged");
+			expect(
+				await ws.decideApproval(fileScope, {
+					approvalId: request.approvalId,
+					decision: "approve",
+					by: sender.actorId,
+				}),
+			).toMatchObject({ applied: true });
+			const url = chatOnly
+				? `/workspace/${fileScope.workspaceId}?pane=chat&conversation=${first.conversationId}&chatFile=${resourceId}%3A${first.seq}`
+				: `/outputs/${resourceId}`;
+			expect(
+				await testEnv.DB.prepare(
+					"SELECT description FROM work_items WHERE title = ?",
+				)
+					.bind(title)
+					.first(),
+			).toEqual({
+				description: `The toolbar overlaps the title.\n\n[Screenshot](${url})`,
+			});
 		},
 	);
 

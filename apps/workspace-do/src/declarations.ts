@@ -387,11 +387,12 @@ interface Work {
   }>;
   /**
    * File a proposed Work Item when the user asks for one. Recorded; needs approval.
+   * Include screenshotIds for the relevant attached images, using their outputId from Selected workspace files.
    * projectId is required only when the workspace links more than one project.
    * workKind: "coding" | "research" | "document" | "design" | "operations" | "other" | ...; default "other".
    * priority: "low" | "medium" | "high" | "critical"; default "medium".
    */
-  create(input: { title: string; description?: string; projectId?: string; workKind?: string; priority?: string }): Promise<{
+  create(input: { title: string; description?: string; screenshotIds?: string[]; projectId?: string; workKind?: string; priority?: string }): Promise<{
     id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; updatedAt: string;
   }>;
   /** The projects a run can be started in for the person who sent this message: the ones linked to this workspace and, in a workspace only they can open, every project of the organization where that person may accept work. */

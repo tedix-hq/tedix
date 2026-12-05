@@ -18,6 +18,20 @@ describe("Canvas URL search", () => {
 	it("accepts the native Work pane", () => {
 		expect(validateWorkspaceSearch({ pane: "work" }).pane).toBe("work");
 	});
+
+	it("keeps a screenshot link only with a valid conversation and message sequence", () => {
+		const chatFile = `${OUTPUT_ID}:42`;
+		expect(
+			validateWorkspaceSearch({ conversation: GADGET_ID, chatFile }).chatFile,
+		).toBe(chatFile);
+		expect(validateWorkspaceSearch({ chatFile }).chatFile).toBeUndefined();
+		expect(
+			validateWorkspaceSearch({
+				conversation: GADGET_ID,
+				chatFile: `${OUTPUT_ID}:0`,
+			}).chatFile,
+		).toBeUndefined();
+	});
 	it("keeps only typed, bounded selections", () => {
 		expect(
 			validateWorkspaceSearch({

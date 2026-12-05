@@ -37,6 +37,8 @@ export type CanvasWorkpieceMode =
 export type CanvasSearch = {
 	/** Durable Home conversation selected in the Workspace chat pane. */
 	conversation?: string;
+	/** Original chat upload and the sequence of the message that attached it. */
+	chatFile?: string;
 	workpiece?: string;
 	/** The open tab set as doc keys, comma-joined; the selected one is `workpiece`. */
 	workpieces?: string;
@@ -208,12 +210,26 @@ export function validateChatSearch(
 export function validateWorkspaceSearch(
 	search: Record<string, unknown>,
 ): CanvasSearch {
+	const conversation = canvasConversationFromSearch(search.conversation);
+	const chatFile =
+		typeof search.chatFile === "string" && search.chatFile.length <= 53
+			? search.chatFile
+			: "";
+	const [resourceId, seq, extra] = chatFile.split(":");
+	const validChatFile =
+		optionalUuidSearchParam(conversation) &&
+		optionalUuidSearchParam(resourceId) &&
+		seq &&
+		/^[1-9]\d*$/.test(seq) &&
+		Number.isSafeInteger(Number(seq)) &&
+		extra === undefined;
 	const workpiece = canvasDocFromSearch(search.workpiece);
 	const workpieces = canvasDocsFromSearch(search.workpieces);
 	const focus =
 		search.focus === true || search.focus === "true" || search.focus === "1";
 	return {
-		conversation: canvasConversationFromSearch(search.conversation),
+		conversation,
+		...(validChatFile ? { chatFile } : {}),
 		workpiece: workpiece ? canvasDocKey(workpiece) : undefined,
 		workpieces: canvasDocsSearchValue(workpieces),
 		view: canvasWorkpieceModeFromSearch(search.view),

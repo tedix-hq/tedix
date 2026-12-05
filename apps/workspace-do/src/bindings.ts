@@ -94,6 +94,7 @@ export interface BindingDeps {
 		workspaceId: string;
 		filename: string;
 	} | null>;
+	screenshotLink?: (attachmentId: string) => Promise<string>;
 	runs?: WorkspaceRunPort;
 	linkWork?: (workItemId: string) => Promise<{ workItemId: string }>;
 	offerWork?: (draft: TrackWorkDraft) => { offerId: string };
@@ -738,8 +739,32 @@ export function buildWorkspaceBindings(
 		runs: () => runPort().listRuns(),
 		factoryHealth: (input?: { factory?: string; runs?: number }) =>
 			runPort().factoryHealth(input ?? {}),
-		create: (input: CreateWorkInput) =>
-			data.createWork({ ...input, actorId: deps.actor.id }),
+		create: async ({
+			screenshotIds,
+			...input
+		}: CreateWorkInput & { screenshotIds?: string[] }) => {
+			if (screenshotIds !== undefined) {
+				if (
+					!Array.isArray(screenshotIds) ||
+					screenshotIds.length > 5 ||
+					screenshotIds.some(
+						(id) => typeof id !== "string" || id.length > 200,
+					) ||
+					!deps.screenshotLink
+				)
+					throw new Error(
+						"Provide up to five screenshot attachment IDs from this chat",
+					);
+				const links = await Promise.all(
+					[...new Set(screenshotIds)].map(deps.screenshotLink),
+				);
+				if (links.length)
+					input.description = [input.description?.trim(), links.join("\n")]
+						.filter(Boolean)
+						.join("\n\n");
+			}
+			return data.createWork({ ...input, actorId: deps.actor.id });
+		},
 		listProjects: () => runPort().listRunProjects(),
 		startRun: async (input: Parameters<WorkspaceRunPort["startRun"]>[0]) => {
 			const { projectId, ...run } = await runPort().startRun(input);

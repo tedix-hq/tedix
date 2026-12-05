@@ -4,6 +4,12 @@ import { resolveOsTenant } from "@/shared/os-tenant";
 import { WorkspaceAccessBoundary } from "@/components/workspace-access-boundary";
 import { WorkActorDirectory } from "@/components/work-actor-directory";
 import { PhoneWorkspaceChat } from "@/components/phone-workspace-chat";
+import {
+	Dialog,
+	DialogContent,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
 import { validateWorkspaceSearch } from "@/lib/canvas-search";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
 import {
@@ -21,6 +27,10 @@ declare const __LOCAL_FIRST_RUN_ENABLED__: boolean;
 
 const CanvasPage = lazy(async () => ({
 	default: (await import("@/components/canvas-page")).CanvasPage,
+}));
+const WorkspaceFilePreview = lazy(async () => ({
+	default: (await import("@/components/workspace-file-preview"))
+		.WorkspaceFilePreview,
 }));
 
 export const Route = createFileRoute(
@@ -67,6 +77,14 @@ function WorkspaceRoute() {
 	const { workspaceId } = Route.useParams();
 	const search = Route.useSearch();
 	const navigate = Route.useNavigate();
+	const [resourceId, seq] = search.chatFile?.split(":") ?? [];
+	const screenshot =
+		resourceId && seq && search.conversation
+			? {
+					resourceId,
+					chat: { conversationId: search.conversation, seq: Number(seq) },
+				}
+			: null;
 	const phoneChat =
 		search.pane === "chat" &&
 		search.workpiece === undefined &&
@@ -76,6 +94,7 @@ function WorkspaceRoute() {
 			search: (previous) => ({
 				...previous,
 				conversation: conversation ?? undefined,
+				chatFile: undefined,
 				pane: "chat",
 			}),
 		});
@@ -113,6 +132,31 @@ function WorkspaceRoute() {
 						</Suspense>
 					)}
 				</WorkActorDirectory>
+				<Dialog
+					open={screenshot !== null}
+					onOpenChange={(open) => {
+						if (!open)
+							void navigate({
+								replace: true,
+								search: (previous) => ({ ...previous, chatFile: undefined }),
+							});
+					}}
+				>
+					<DialogContent size="xl">
+						<DialogHeader>
+							<DialogTitle>Screenshot</DialogTitle>
+						</DialogHeader>
+						{screenshot && (
+							<Suspense fallback={<CanvasPending embedded />}>
+								<WorkspaceFilePreview
+									workspaceId={workspaceId}
+									resourceId={screenshot.resourceId}
+									chat={screenshot.chat}
+								/>
+							</Suspense>
+						)}
+					</DialogContent>
+				</Dialog>
 			</WorkspaceAccessBoundary>
 		</main>
 	);
