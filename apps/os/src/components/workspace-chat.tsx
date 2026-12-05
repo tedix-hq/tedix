@@ -864,7 +864,7 @@ export function WorkspaceChat({
 								})
 				}
 				onRetry={
-					viewOnly || running || state.pendingSend
+					!client || chatOff || viewOnly || running || state.pendingSend
 						? null
 						: (turn) =>
 								void send(
@@ -873,7 +873,9 @@ export function WorkspaceChat({
 										outputId,
 										...(chatOnly ? { chatOnly } : {}),
 									})),
-									undefined,
+									turn.respondingTediId === null
+										? WORKSPACE_AGENT
+										: turn.respondingTediId,
 									turn.turnId,
 								)
 				}
@@ -1405,7 +1407,7 @@ function Thread({
 								onContinue={
 									last && stopped && onContinue ? () => onContinue(turn) : null
 								}
-								onRetry={last ? onRetry : null}
+								onRetry={last || turn.status === "error" ? onRetry : null}
 								onEdit={
 									onEdit && latestTurn && index === latestPromptIndex
 										? () => onEdit(latestTurn)
@@ -2075,9 +2077,7 @@ function partialReply(turn: ChatTurn): boolean {
 }
 
 /**
- * The failure line without advice to try again, for a turn that offers no
- * Retry or Continue: an older turn, or one sent again since. A sentence such
- * as "Pick another model and try again." goes; the rest stays.
+ * Remove retry advice when neither Retry nor Continue is available.
  */
 function withoutRetryAdvice(line: string): string {
 	const kept = (line.match(/[^.!?]+[.!?]+/g) ?? [line])

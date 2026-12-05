@@ -335,7 +335,8 @@ export type TurnErrorKind =
 
 const TURN_ERROR_TEXT: Record<TurnErrorKind, string> = {
 	interrupted: "This reply was cut off before it finished.",
-	no_answer: "The model couldn't finish this reply after retrying. Try again.",
+	no_answer:
+		"The model couldn't finish this reply after retrying. Try again. If it keeps happening, start a new chat and restate what you'd like to continue.",
 	service:
 		"Something went wrong on our side, so this reply stopped. Try again.",
 	model_unavailable:

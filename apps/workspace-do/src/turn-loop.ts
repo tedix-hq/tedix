@@ -71,7 +71,7 @@ export interface AddedMessage {
 
 export interface TurnProgress {
 	messages: Message[];
-	compaction?: { summary: string; droppedMessages: number };
+	compaction?: TurnResult["compaction"];
 }
 
 export interface TurnInput {
@@ -106,7 +106,11 @@ export interface TurnResult {
 	/** A staged write that must apply before the requested work can continue. */
 	waitForApprovalId?: string;
 	/** New compaction summary when the loop compacted before answering. */
-	compaction?: { summary: string; droppedMessages: number };
+	compaction?: {
+		summary: string;
+		droppedMessages: number;
+		retainedMessages: number;
+	};
 }
 
 export const TURN_TOOLS: Tool[] = [
@@ -319,7 +323,11 @@ export async function runTurn(
 		const summary = summarized.summary.trim();
 		if (summary) {
 			history = history.slice(cut);
-			compaction = { summary, droppedMessages: dropped.length };
+			compaction = {
+				summary,
+				droppedMessages: dropped.length,
+				retainedMessages: history.length,
+			};
 			systemPrompt = input.systemPrompt + priorConversation(summary);
 			ports.emit({ type: "compacted", data: { summary } });
 		}
@@ -364,7 +372,13 @@ export async function runTurn(
 		ports.emit({ type: "step_started", data: { step: steps } });
 		// Keep this turn intact: the model must see any tool effects it already
 		// caused, including holds, so it does not repeat them after the retry.
-		let cut = recovering ? Math.ceil(history.length / 2) : 0;
+		const withoutSummary =
+			recovering && Boolean(compaction?.summary ?? input.priorSummary);
+		let cut = withoutSummary
+			? history.length
+			: recovering
+				? Math.ceil(history.length / 2)
+				: 0;
 		while (cut > 0 && messages[cut]?.role === "toolResult") cut += 1;
 		const context = cut > 0 ? messages.slice(cut) : messages;
 		const modelMessages = ports.prepareMessages
@@ -372,9 +386,14 @@ export async function runTurn(
 			: context;
 		const stream = ports.model.stream(
 			{
-				systemPrompt: recovering
-					? `${systemPrompt}\n\nKeep reasoning brief and give a visible answer, including anything that is waiting for approval. Do not repeat a tool action that already ran or is waiting.`
-					: systemPrompt,
+				systemPrompt:
+					(withoutSummary ? input.systemPrompt : systemPrompt) +
+					(recovering
+						? "\n\nKeep reasoning brief and give a visible answer, including anything that is waiting for approval. Do not repeat a tool action that already ran or is waiting."
+						: "") +
+					(withoutSummary
+						? " Earlier chat context is unavailable for this reply. If it is needed, tell the person what context to provide before taking action."
+						: ""),
 				messages: modelMessages,
 				tools: TURN_TOOLS,
 			},

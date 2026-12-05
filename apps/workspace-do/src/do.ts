@@ -8963,10 +8963,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					`compaction:${conversationId}`,
 					progress.compaction.summary,
 				);
+				// The model reads a bounded tail. Keep its exact suffix, so rows outside
+				// that window cannot reappear in the next prompt.
 				this.#store.run(
-					"DELETE FROM messages WHERE seq IN (SELECT seq FROM messages WHERE conversation_id = ? ORDER BY seq ASC LIMIT ?)",
+					"DELETE FROM messages WHERE conversation_id = ? AND seq <= (SELECT seq FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)",
 					conversationId,
-					progress.compaction.droppedMessages,
+					conversationId,
+					progress.compaction.retainedMessages,
 				);
 			}
 			for (const message of progress.messages) {

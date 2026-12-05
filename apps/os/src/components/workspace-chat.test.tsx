@@ -1049,7 +1049,7 @@ describe("WorkspaceChat", () => {
 		expect(host.textContent).not.toContain("Failed query");
 	});
 
-	it("drops the advice to try again from an older failed turn without Retry", () => {
+	it("retries an older turn that got no answer", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
 		act(() =>
@@ -1062,9 +1062,8 @@ describe("WorkspaceChat", () => {
 					type: "turn.finished",
 					turnId: "t1",
 					status: "error",
-					error:
-						"The model is busy or out of credits right now. Wait a moment and try again.",
-					errorKind: "model_busy",
+					error: "The model returned no answer. Try again.",
+					errorKind: "no_answer",
 					durationMs: 1000,
 				},
 				{ ...started, seq: 3, turnId: "t2", text: "And now?" },
@@ -1082,15 +1081,19 @@ describe("WorkspaceChat", () => {
 		const stopped = host.querySelector(
 			'[data-testid="workspace-chat-turn-stopped"]',
 		);
-		expect(stopped?.textContent).toContain(
-			"The model is busy or out of credits right now.",
+		expect(stopped?.textContent).toContain("The model returned no answer.");
+		const retry = Array.from(stopped?.querySelectorAll("button") ?? []).find(
+			(button) => button.textContent === "Retry",
 		);
-		expect(stopped?.textContent?.toLowerCase()).not.toContain("try again");
-		expect(
-			[...(stopped?.querySelectorAll("button") ?? [])].map(
-				(b) => b.textContent,
-			),
-		).toEqual(["Details"]);
+		expect(retry).toBeDefined();
+		act(() => retry?.click());
+		expect(fake.calls).toContainEqual([
+			"sendTurn",
+			expect.objectContaining({
+				text: started.text,
+				retryOfTurnId: started.turnId,
+			}),
+		]);
 	});
 
 	it("never shows a recorded turn error the workspace did not sort", () => {

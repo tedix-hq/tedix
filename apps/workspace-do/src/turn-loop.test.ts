@@ -663,7 +663,7 @@ test("a reply that spent its output budget reasoning fails the turn instead of f
 	expect(saved.flatMap((progress) => progress.messages)).toHaveLength(1);
 });
 
-test("an empty answer after compaction and a held tool call retries with less history without repeating the call", async () => {
+test("an empty answer after compaction retries without the summary and keeps the held tool call", async () => {
 	const model = measuredModel([
 		measuredMessage(
 			fauxToolCall(RUN_CODE_TOOL, { code: "export default () => 1" }),
@@ -684,10 +684,10 @@ test("an empty answer after compaction and a held tool call retries with less hi
 	]);
 	model.contextWindow = 1000;
 	model.maxOutputTokens = 100;
-	const prompts: Message[][] = [];
+	const prompts: Context[] = [];
 	const stream = model.stream;
 	model.stream = (context, options) => {
-		prompts.push([...context.messages]);
+		prompts.push({ ...context, messages: [...context.messages] });
 		return stream(context, options);
 	};
 	const code = mock(async () => ({
@@ -720,11 +720,51 @@ test("an empty answer after compaction and a held tool call retries with less hi
 	expect(result.compaction?.droppedMessages).toBeGreaterThan(0);
 	expect(result.text).toBe("The change is waiting for approval.");
 	expect(code).toHaveBeenCalledTimes(1);
-	expect(prompts[2]!.length).toBeLessThan(prompts[1]!.length);
-	expect(prompts[2]!.slice(-3).map((message) => message.role)).toEqual([
+	expect(prompts[1]!.systemPrompt).toContain("Previously discussed a change.");
+	expect(prompts[2]!.systemPrompt).not.toContain(
+		"Previously discussed a change.",
+	);
+	expect(prompts[2]!.messages.map((message) => message.role)).toEqual([
 		"user",
 		"assistant",
 		"toolResult",
+	]);
+});
+
+test("a saved summary cannot poison the retry of a later turn", async () => {
+	const empty = measuredMessage([fauxThinking("Thinking")], 10, 16_000, 0);
+	const model = measuredModel([
+		{ ...empty, stopReason: "length" },
+		fauxAssistantMessage(fauxText("Here is the current status.")),
+	]);
+	const stream = model.stream;
+	const prompts: Context[] = [];
+	model.stream = (context, options) => {
+		prompts.push(context);
+		return stream(context, options);
+	};
+	const result = await runTurn(
+		{
+			model,
+			runCode: async () => ({ ok: true, logs: [], durationMs: 0 }),
+			emit: () => {},
+			summarize: async () => {
+				throw new Error("Short history needs no compaction");
+			},
+		},
+		{
+			turnId: "after-summary",
+			systemPrompt: "Workspace rules",
+			priorSummary: "Saved summary",
+			history: [{ role: "user", content: "Earlier question", timestamp: 0 }],
+			userText: "What is the current status?",
+		},
+	);
+	expect(result.text).toBe("Here is the current status.");
+	expect(prompts[0]!.systemPrompt).toContain("Saved summary");
+	expect(prompts[1]!.systemPrompt).not.toContain("Saved summary");
+	expect(prompts[1]!.messages).toEqual([
+		expect.objectContaining({ content: "What is the current status?" }),
 	]);
 });
 

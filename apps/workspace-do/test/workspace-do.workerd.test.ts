@@ -7201,6 +7201,69 @@ describe("WorkspaceDO", () => {
 		expect(outcome.status).toBe("finished");
 		expect(outcome.text).toBe("isolated reply");
 	});
+
+	test("compaction keeps the same history for the next three replies", async () => {
+		await seedCore();
+		const ws = workspace();
+		await ws.scriptModel(scope, [{ text: "Ready" }]);
+		const sender = { actorId: "u1", actorKind: "user" as const };
+		const first = await ws.sendTurn(scope, { ...sender, text: "Start" });
+		expect(await ws.awaitTurn(scope, first.turnId, 20_000)).toMatchObject({
+			status: "finished",
+		});
+		const { conversationId } = first;
+		await insertRows(ws, {
+			table: "messages",
+			rows: Array.from({ length: 210 }, (_, index) => ({
+				conversation_id: conversationId,
+				turn_id: first.turnId,
+				at: new Date().toISOString(),
+				message: JSON.stringify({
+					role: "user",
+					content: `History ${index}: ${"project details ".repeat(150)}`,
+					timestamp: index,
+				}),
+			})),
+		});
+		await ws.scriptModel(scope, [
+			{ text: "Earlier project details" },
+			{ code: "export default () => 1" },
+			{ text: "Status checked" },
+		]);
+		const compacted = await ws.sendTurn(scope, {
+			...sender,
+			conversationId,
+			text: "Check status",
+		});
+		expect(await ws.awaitTurn(scope, compacted.turnId, 20_000)).toMatchObject({
+			status: "finished",
+			text: "Status checked",
+		});
+		const retained = await ws.readMessages(scope, conversationId, 200);
+		expect(retained).toHaveLength(64);
+		expect(retained[0]).toMatchObject({
+			role: "user",
+			content: expect.stringMatching(/^History 150:/),
+		});
+
+		for (let followUp = 1; followUp <= 3; followUp++) {
+			const reply = `Follow-up reply ${followUp}`;
+			await ws.scriptModel(scope, [{ text: reply }]);
+			const next = await ws.sendTurn(scope, {
+				...sender,
+				conversationId,
+				text: `Follow-up ${followUp}`,
+			});
+			expect(await ws.awaitTurn(scope, next.turnId, 20_000)).toMatchObject({
+				status: "finished",
+				text: reply,
+			});
+		}
+		const events = await ws.readEvents(scope, { conversationId });
+		expect(
+			events.filter((event) => event.type === "conversation.summarized"),
+		).toHaveLength(1);
+	});
 });
 
 describe("workspace model request to turn", () => {
