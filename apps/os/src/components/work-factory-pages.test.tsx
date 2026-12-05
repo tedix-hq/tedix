@@ -145,6 +145,76 @@ describe("Work factory queue", () => {
 		expect(html).toContain("All work");
 	});
 
+	it.each([
+		{ activeStep: null, verdict: "pass", label: "Passed" },
+		{ activeStep: "fix", verdict: "fail", label: "Failed" },
+		{ activeStep: "check", verdict: "fail", label: "Pending" },
+	] as const)(
+		"shows $label for the Check when the active step is $activeStep",
+		({ activeStep, verdict, label }) => {
+			const checkId = "33333333-3333-4333-8333-333333333333";
+			const nextStepId = "44444444-4444-4444-8444-444444444444";
+			const check = {
+				...item,
+				id: checkId,
+				title: "Check the export",
+				reviewOfWorkItemId: item.id,
+				metadata: { reviewStep: "check" },
+			};
+			const nextTitle =
+				activeStep === "fix" ? "Fix the export" : "Recheck the export";
+			const client = new QueryClient();
+			seedPrincipalNames(client, item.orgId);
+			const detail = {
+				project: null,
+				epics: [],
+				comments: [],
+				evidence: [],
+				evidenceNextCursor: null,
+			};
+			client.setQueryData(workItemDetailQueryOptions(item.id).queryKey, {
+				...detail,
+				workItem: {
+					...item,
+					disposition: activeStep ? "accepted" : "completed",
+					reviewWorkItemId: activeStep ? nextStepId : null,
+					metadata: {
+						reviewLastVerdict: { checkWorkItemId: checkId, verdict },
+					},
+				},
+			});
+			client.setQueryData(workItemDetailQueryOptions(checkId).queryKey, {
+				...detail,
+				workItem: check,
+			});
+			client.setQueryData(workItemDetailQueryOptions(nextStepId).queryKey, {
+				...detail,
+				workItem: {
+					...check,
+					id: nextStepId,
+					title: nextTitle,
+					metadata: { reviewStep: activeStep },
+				},
+			});
+			client.setQueryData(workItemAttemptsQueryOptions(nextStepId).queryKey, {
+				data: [],
+				nextCursor: null,
+			});
+			const html = renderToStaticMarkup(
+				<QueryClientProvider client={client}>
+					<WorkItemPage itemId={item.id} />
+				</QueryClientProvider>,
+			);
+			const doc = new DOMParser().parseFromString(html, "text/html");
+			const expectedId = activeStep === "check" ? nextStepId : checkId;
+			const link = doc.querySelector(`a[href="/work/items/${expectedId}"]`);
+			expect(link?.textContent).toBe(
+				activeStep === "check" ? nextTitle : check.title,
+			);
+			expect(link?.parentElement?.textContent).toContain(` · ${label}`);
+		},
+	);
+
 	it("links every row to the stable item route on one unified stacked Kumo Table", () => {
 		const html = renderToStaticMarkup(<WorkItemsTable items={[item]} />);
 		const doc = new DOMParser().parseFromString(html, "text/html");

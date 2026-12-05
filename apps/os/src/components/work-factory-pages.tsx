@@ -688,19 +688,36 @@ export function WorkItemStatusSummary({
 /** Links a landed item to its Check, and a Check to the Work it checks. */
 function WorkItemCheckLine({ item }: { item: WorkItem }) {
 	const isCheck = item.metadata?.reviewStep === "check";
-	const otherId = isCheck ? item.reviewOfWorkItemId : item.reviewWorkItemId;
+	const activeStepId = isCheck ? null : item.reviewWorkItemId;
+	const activeStep = useQuery({
+		...workItemDetailQueryOptions(activeStepId ?? ""),
+		enabled: Boolean(activeStepId),
+	}).data?.workItem;
+	const activeCheck =
+		activeStep?.metadata?.reviewStep === "check" ? activeStep : null;
+
+	// Settlement clears the active step after a pass and replaces it with a Fix
+	// after a failure. The saved verdict still points to the Check in both cases.
+	const receipt = item.metadata?.reviewLastVerdict;
+	const verdict = isRecord(receipt) ? receipt : null;
+	const lastCheckId =
+		verdict?.verdict === "pass" || verdict?.verdict === "fail"
+			? z.uuid().safeParse(verdict.checkWorkItemId).data
+			: undefined;
+	const otherId = isCheck
+		? item.reviewOfWorkItemId
+		: (activeCheck?.id ?? lastCheckId);
 	const other = useQuery({
 		...workItemDetailQueryOptions(otherId ?? ""),
-		enabled: Boolean(otherId),
+		enabled: Boolean(otherId) && !activeCheck,
 	});
 	const checkAttempts = useQuery({
-		...workItemAttemptsQueryOptions(otherId ?? ""),
-		enabled: Boolean(otherId) && !isCheck,
+		...workItemAttemptsQueryOptions(activeCheck?.id ?? ""),
+		enabled: Boolean(activeCheck),
 	});
 	if (!otherId) return null;
-	const title = other.data?.workItem.title
-		? plainWorkText(other.data.workItem.title)
-		: null;
+	const linkedItem = activeCheck ?? other.data?.workItem;
+	const title = linkedItem?.title ? plainWorkText(linkedItem.title) : null;
 	if (isCheck)
 		return (
 			<Text as="p" tone="secondary">
@@ -710,9 +727,11 @@ function WorkItemCheckLine({ item }: { item: WorkItem }) {
 				</Link>
 			</Text>
 		);
-	const state = checkAttempts.data
-		? workCheckState(checkAttempts.data.data)
-		: null;
+	const state = activeCheck
+		? checkAttempts.data && workCheckState(checkAttempts.data.data)
+		: verdict?.verdict === "pass"
+			? "passed"
+			: "failed";
 	return (
 		<Text as="p" tone="secondary">
 			<span>Check: </span>
