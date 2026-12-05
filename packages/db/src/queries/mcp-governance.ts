@@ -442,9 +442,12 @@ export const AUTO_APPROVAL_ENTRY_KINDS = [
 	"group_off",
 	"tool_on",
 	"tool_off",
+	"agent_delegation_on",
 ] as const;
 export type AutoApprovalEntryKind = (typeof AUTO_APPROVAL_ENTRY_KINDS)[number];
 const AUTO_APPROVAL_SCOPE_PREFIX = "auto_approval:";
+/** Value of the one `agent_delegation_on` row an organization can hold. */
+export const AGENT_DELEGATION_ENTRY_VALUE = "owner_agent";
 
 function autoApprovalScope(kind: AutoApprovalEntryKind, value: string): string {
 	return `${AUTO_APPROVAL_SCOPE_PREFIX}${kind}:${normalizeScopeSegment(value)}`;
@@ -499,6 +502,38 @@ export async function listOrganizationAutoApproval(
 		if (list && !list.includes(value)) list.push(value);
 	}
 	return out;
+}
+
+/**
+ * Is the organization's "verified agent may brief its tedis" policy on?
+ * Off unless an owner or admin switched it on; an unreadable row means off.
+ */
+export async function isOrganizationAgentDelegationEnabled(
+	db: DbClient,
+	args: { organizationId: string; nowIso?: string },
+): Promise<boolean> {
+	const mcpToolApprovalGrants = coreTable(db, d1McpToolApprovalGrants);
+	const [row] = await db
+		.select({ id: mcpToolApprovalGrants.id })
+		.from(mcpToolApprovalGrants)
+		.where(
+			and(
+				activeActionTypeOptIns(
+					db,
+					args.organizationId,
+					args.nowIso ?? new Date().toISOString(),
+				),
+				eq(
+					mcpToolApprovalGrants.toolId,
+					autoApprovalScope(
+						"agent_delegation_on",
+						AGENT_DELEGATION_ENTRY_VALUE,
+					),
+				),
+			),
+		)
+		.limit(1);
+	return Boolean(row);
 }
 
 /**

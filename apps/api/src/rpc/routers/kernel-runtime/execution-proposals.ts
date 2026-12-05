@@ -23,6 +23,10 @@ import {
 } from "../../orpc";
 import { decideAutonomousAction } from "@tedix/api-contract/utils/approval-policy";
 import { directDelegationRisk } from "./direct-delegation-risk";
+import {
+	authorizeVerifiedAgentBrief,
+	recordAgentBriefAudit,
+} from "./agent-brief-policy";
 import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-autonomy";
 import {
 	type ExecutionRequirement,
@@ -499,10 +503,33 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				classId: "delegation:embodied",
 			}).autoApprove
 		) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"This delegation requires a human approval. Submit this task through Home without delegateToTediId so Home can prepare its approval card. Nothing was dispatched.",
+			// An organization can let its owner's verified agent session brief its
+			// own tedis directly (off by default). The brief is audited; the tedi's
+			// writes keep their own approvals.
+			const risk = directDelegationRisk(
+				requestedDelegationWorkItemId,
+				requestedWorkItem?.riskLevel,
 			);
+			const actingUserId = await authorizeVerifiedAgentBrief(context, {
+				organizationId,
+				content: turnContent,
+				risk,
+			});
+			if (!actingUserId)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"This delegation requires a human approval. Submit this task through Home without delegateToTediId so Home can prepare its approval card. Nothing was dispatched.",
+				);
+			await recordAgentBriefAudit(context, {
+				organizationId,
+				runId,
+				actingUserId,
+				tediId: input.delegateToTediId,
+				tediSlug: delegateTarget?.slug,
+				workItemId: requestedDelegationWorkItemId,
+				risk,
+				content: turnContent,
+			});
 		}
 		// Org standing consent can replace the human click for non-critical work.
 		// Certification and runtime dispatch checks remain independent of consent.

@@ -195,5 +195,6 @@ export function localAutoApproval() {
 		})),
 		addedTools: [],
 		removedTools: [],
+		agentDelegation: false,
 	};
 }

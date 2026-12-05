@@ -99,6 +99,34 @@ export function OrganizationAutoApproval({
 							</li>
 						))}
 					</ul>
+					<div className="flex min-w-0 items-center gap-2 border-b border-kumo-hairline py-2">
+						<span className="grid min-w-0 flex-1 gap-0.5">
+							<span className="text-kumo-default type-tedix-control">
+								Agents brief your tedis
+							</span>
+							<span className="text-kumo-subtle type-tedix-caption">
+								A verified agent session working for an owner or admin can hand
+								a planning or read-mostly brief to one of your tedis without a
+								card. The tedi's own approvals still apply to what it writes.
+								Each brief is recorded in the audit log. Off by default.
+							</span>
+						</span>
+						{canChange ? (
+							<Switch
+								size="sm"
+								aria-label="Agents brief your tedis without an approval card"
+								checked={data.agentDelegation}
+								disabled={change.isPending}
+								onCheckedChange={(enabled) =>
+									change.mutate({ kind: "agentDelegation", enabled })
+								}
+							/>
+						) : (
+							<Badge variant={data.agentDelegation ? "success" : "secondary"}>
+								{data.agentDelegation ? "On" : "Off"}
+							</Badge>
+						)}
+					</div>
 					<ToolList
 						title="Also runs without asking"
 						tools={data.addedTools}

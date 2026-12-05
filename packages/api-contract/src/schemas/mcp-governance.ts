@@ -243,6 +243,11 @@ export const OrganizationAutoApprovalSchema = z.object({
 	),
 	addedTools: z.array(z.string()),
 	removedTools: z.array(z.string()),
+	/**
+	 * true lets a verified agent session acting for an owner or admin brief the
+	 * organization's own tedis without an approval card. Off by default.
+	 */
+	agentDelegation: z.boolean(),
 });
 
 export const SetOrganizationAutoApprovalInputSchema = z.discriminatedUnion(
@@ -254,6 +259,14 @@ export const SetOrganizationAutoApprovalInputSchema = z.discriminatedUnion(
 			enabled: z
 				.boolean()
 				.describe("true runs this default group without asking"),
+		}),
+		z.object({
+			kind: z.literal("agentDelegation"),
+			enabled: z
+				.boolean()
+				.describe(
+					"true lets a verified owner or admin agent session brief your tedis without an approval card",
+				),
 		}),
 		z.object({
 			kind: z.literal("tool"),

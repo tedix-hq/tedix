@@ -150,8 +150,10 @@ import {
 } from "@tedix/api-contract/schemas/tool-gateway";
 import { getActivePolicyPackDefinition } from "@tedix/db/queries/kernel-runtime-support";
 import {
+	AGENT_DELEGATION_ENTRY_VALUE,
 	findActionTypeOptIn,
 	listActionTypeOptIns,
+	isOrganizationAgentDelegationEnabled,
 	listOrganizationAutoApproval,
 	resolveToolApprovalGrant,
 	resolveWorkItemAuthorization,
@@ -162,6 +164,7 @@ import { listMachineOwners, listMachines } from "@tedix/db/queries/machines";
 import { listExternalAgentPrincipals } from "@tedix/db/queries/external-agent-identity/principals";
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { emitAuditEvent } from "../audit-helpers";
 import { readDelegationAutonomyLessons } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { requireOrgId } from "../org-scope";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
@@ -2835,13 +2838,14 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 		})),
 	getOrganizationAutoApproval: authOs.getOrganizationAutoApproval
 		.use(AUTHZ.settingsRead)
-		.handler(async ({ context }) =>
-			organizationAutoApprovalView(
-				await listOrganizationAutoApproval(context.db, {
-					organizationId: requireOrgId(context),
-				}),
-			),
-		),
+		.handler(async ({ context }) => {
+			const organizationId = requireOrgId(context);
+			const [entries, agentDelegation] = await Promise.all([
+				listOrganizationAutoApproval(context.db, { organizationId }),
+				isOrganizationAgentDelegationEnabled(context.db, { organizationId }),
+			]);
+			return organizationAutoApprovalView(entries, agentDelegation);
+		}),
 	setOrganizationAutoApproval: authOs.setOrganizationAutoApproval
 		.use(AUTHZ.settingsWrite)
 		.handler(async ({ input, context }) => {
@@ -2858,7 +2862,24 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					"Only an organization owner or admin can change what runs without asking",
 				);
 			const reason = `set by user:${context.userId}`;
-			if (input.kind === "group") {
+			if (input.kind === "agentDelegation") {
+				await setOrganizationAutoApprovalEntry(context.db, {
+					organizationId,
+					kind: "agent_delegation_on",
+					value: AGENT_DELEGATION_ENTRY_VALUE,
+					enabled: input.enabled,
+					reason,
+				});
+				await emitAuditEvent(context.db, {
+					organizationId,
+					actorId: context.userId,
+					actorType: "user",
+					action: "agent_delegation_policy.changed",
+					resourceType: "organization",
+					resourceId: organizationId,
+					metadata: { enabled: input.enabled },
+				});
+			} else if (input.kind === "group") {
 				if (!PLATFORM_AUTO_APPROVAL_GROUPS.some((g) => g.id === input.groupId))
 					throw createError(
 						ErrorCodes.BAD_REQUEST,
@@ -2892,9 +2913,11 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 						reason,
 					});
 			}
-			return organizationAutoApprovalView(
-				await listOrganizationAutoApproval(context.db, { organizationId }),
-			);
+			const [entries, agentDelegation] = await Promise.all([
+				listOrganizationAutoApproval(context.db, { organizationId }),
+				isOrganizationAgentDelegationEnabled(context.db, { organizationId }),
+			]);
+			return organizationAutoApprovalView(entries, agentDelegation);
 		}),
 	listLegacyActionTypeInventory: authOs.listLegacyActionTypeInventory
 		.use(AUTHZ.settingsRead)
@@ -4864,11 +4887,14 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 	),
 });
 
-function organizationAutoApprovalView(entries: {
-	disabledGroups: string[];
-	addedTools: string[];
-	removedTools: string[];
-}) {
+function organizationAutoApprovalView(
+	entries: {
+		disabledGroups: string[];
+		addedTools: string[];
+		removedTools: string[];
+	},
+	agentDelegation: boolean,
+) {
 	return {
 		groups: PLATFORM_AUTO_APPROVAL_GROUPS.map((group) => ({
 			id: group.id,
@@ -4877,5 +4903,6 @@ function organizationAutoApprovalView(entries: {
 		})),
 		addedTools: entries.addedTools,
 		removedTools: entries.removedTools,
+		agentDelegation,
 	};
 }
