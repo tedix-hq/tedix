@@ -1181,12 +1181,16 @@ export function matchesGatewayExecution(
 		return row.model === execution.requestModel;
 	const path = row.path?.split("?")[0];
 	if (execution.provider === "aws-bedrock") {
-		if (!path || normalizeBedrockModel(row.model) !== execution.requestModel)
-			return false;
+		if (!path) return false;
 		const region = bedrockExecutionRegion(execution);
 		const suffix = path.replace(/^\//, "");
 		if (execution.apiKind === "bedrock-messages")
-			return suffix === `bedrock-mantle/${region}/anthropic/v1/messages`;
+			return (
+				normalizeBedrockModel(row.model) === execution.requestModel &&
+				suffix === `bedrock-mantle/${region}/anthropic/v1/messages`
+			);
+		// The Gateway logs its own model name (anthropic/claude-sonnet-4.6), not
+		// the inference profile id; the Converse path carries the exact id.
 		const expected = `bedrock-runtime/${region}/model/${execution.requestModel}/converse`;
 		const canonical = suffix.replace(/%3a/gi, ":");
 		return canonical === expected || canonical === `${expected}-stream`;

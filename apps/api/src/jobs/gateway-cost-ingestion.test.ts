@@ -1615,7 +1615,8 @@ describe("normalized LIST cache creation through ingestion", () => {
 		const log = row({
 			...validLog(),
 			provider: "aws-bedrock",
-			model: `aws-bedrock/${model}`,
+			// What AI Gateway logs: its own model name, not the profile id.
+			model: "anthropic/claude-haiku-5.5",
 			path: `bedrock-runtime/us-east-1/model/${model}/converse-stream`,
 			cost: 10,
 		});
@@ -1652,7 +1653,7 @@ describe("normalized LIST cache creation through ingestion", () => {
 		expect(insertCallCosts).toHaveBeenLastCalledWith(expect.anything(), [
 			expect.objectContaining({
 				provider: "aws-bedrock",
-				model,
+				model: "anthropic/claude-haiku-5.5",
 				orgId: execution.organizationId,
 				executionId: execution.id,
 				inputTokens: 100,
