@@ -3094,7 +3094,11 @@ describe("organization custom hostname routing", () => {
 		const proxied = apiFetch.mock.calls[1]![0];
 		expect(proxied.headers.has("Authorization")).toBe(false);
 		active = false;
-		expect((await handleOsRequest(request(), env)).status).toBe(404);
+		const refused = await handleOsRequest(request(), env);
+		expect(refused.status).toBe(404);
+		expect(await refused.text()).toContain(
+			"No Tedix OS organization at this hostname.",
+		);
 		expect(
 			apiFetch.mock.calls.filter(([req]) =>
 				new URL(req.url).pathname.endsWith("/osTenant/resolveHostname"),

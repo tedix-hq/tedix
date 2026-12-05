@@ -157,7 +157,7 @@ export async function mountCapnChat(
 	// one exception: a loopback origin has no Descope tenant by design, and the
 	// deterministic local identity resolves its own org.
 	if (!hostTenantId && !localDemo) {
-		return refuse(403, "You do not have access to this workspace.");
+		return refuse(403, "You do not have access to this organization.");
 	}
 	const credentialHeaders = buildCredentialHeaders(request, { localDemo });
 	const headers: Record<string, string> = hostTenantId
@@ -185,9 +185,9 @@ export async function mountCapnChat(
 		if (!(error instanceof RpcCallError) || ![401, 403].includes(error.status))
 			return refuse(
 				503,
-				"Workspace access is temporarily unavailable. Try again.",
+				"Organization access is temporarily unavailable. Try again.",
 			);
-		return refuse(403, "You do not have access to this workspace.");
+		return refuse(403, "You do not have access to this organization.");
 	}
 	// Keep the server socket so a revoked idle session can actually be closed.
 	const Pair = (

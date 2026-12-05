@@ -230,7 +230,7 @@ async function handleDescopeOutboundConnect(
 	if (request.method !== "POST" || !hostTenantId) {
 		return refuse(
 			404,
-			"Outbound connections are available on tenant workspaces only.",
+			"Outbound connections are available on organization hosts only.",
 		);
 	}
 	if (!env.DESCOPE_PROJECT_ID) {
@@ -1047,7 +1047,7 @@ export async function handleOsRequest(
 		null;
 	if (tenant.kind === "invalid") {
 		if (!env.API_SERVICE)
-			return refuse(404, "No Tedix OS workspace at this hostname.");
+			return refuse(404, "No Tedix OS organization at this hostname.");
 		try {
 			customResolution = await callRpc<
 				TenantResolution & { slug: string | null }
@@ -1070,7 +1070,7 @@ export async function handleOsRequest(
 			!customResolution.slug ||
 			!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(customResolution.slug)
 		)
-			return refuse(404, "No Tedix OS workspace at this hostname.");
+			return refuse(404, "No Tedix OS organization at this hostname.");
 		tenant = { kind: "tenant", slug: customResolution.slug };
 	}
 	// authz: public — OAuth Client ID Metadata Document (CIMD, currently an
@@ -1118,7 +1118,7 @@ export async function handleOsRequest(
 			return tenantResolutionUnavailable(request);
 		}
 		if (!resolution.provisioned) {
-			return refuse(404, "No Tedix OS workspace at this hostname.");
+			return refuse(404, "No Tedix OS organization at this hostname.");
 		}
 		oidcOrganization = resolution.identityProvider === "oidc";
 		hostOrganizationId = resolution.organizationId ?? null;
@@ -1128,7 +1128,7 @@ export async function handleOsRequest(
 		if (!hostTenantId) {
 			return refuse(
 				503,
-				"This Tedix OS workspace has no authentication tenant.",
+				"This Tedix OS organization has no authentication tenant.",
 			);
 		}
 	}
@@ -1562,7 +1562,7 @@ export async function handleOsRequest(
 	if (url.pathname === CAPN_ROUTE_PATH) {
 		const localDemo = isLocalDemoOrigin(request, env);
 		if (tenant.kind !== "tenant" && !localDemo) {
-			return refuse(404, "No Tedix OS workspace at this hostname.");
+			return refuse(404, "No Tedix OS organization at this hostname.");
 		}
 		const { mountCapnChat } = await import("./capnweb/mount");
 		const authenticated = localDemo
@@ -1668,7 +1668,7 @@ export async function handleOsRequest(
 		// edge stays the authority on every call.
 		if (url.pathname === "/mcp") {
 			if (!authenticated) return refuse(401, "Authentication required.");
-			if (!hostTenantId) return refuse(404, "Workspace is not provisioned.");
+			if (!hostTenantId) return refuse(404, "Organization is not provisioned.");
 			if (!env.API_SERVICE) {
 				return refuse(503, "Browser MCP authorization is unavailable.");
 			}
@@ -1952,10 +1952,7 @@ async function handleWorkspaceChatUpgrade(
 	const changeChat = request.method === "POST";
 	if (changeChat) {
 		if (inspect || request.headers.get("Origin") !== url.origin)
-			return refuse(
-				403,
-				"Conversation actions require the same workspace origin.",
-			);
+			return refuse(403, "Conversation actions must come from this site.");
 		if (
 			request.headers.get("Content-Type")?.split(";")[0] !== "application/json"
 		)
@@ -1992,7 +1989,7 @@ async function handleWorkspaceChatUpgrade(
 		}
 	}
 	if (!organizationId) {
-		return refuse(503, "Workspace organization is unavailable.");
+		return refuse(503, "Organization is unavailable.");
 	}
 	const apiHeaders: Record<string, string> = {};
 	const authorization = request.headers.get("Authorization");

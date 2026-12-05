@@ -330,10 +330,7 @@ export function createOsAppRuntimeRouter() {
 			scope.organizationId,
 		);
 		if (!organization?.slug)
-			throw createError(
-				ErrorCodes.NOT_FOUND,
-				"Workspace organization unavailable",
-			);
+			throw createError(ErrorCodes.NOT_FOUND, "Organization unavailable");
 		return requestAppDraftRoom({
 			rooms: context.env.APP_DRAFT_ROOM,
 			env: context.env,
