@@ -281,6 +281,8 @@ describe("agent Workspace checks", () => {
 			data: [],
 			pagination: { limit: 10, offset: 0, total: 0, hasMore: false },
 		};
+		const detailJson = JSON.stringify(detail);
+		const split = Math.floor(detailJson.length / 2);
 		let granted = true;
 		const gateway = vi.fn(async (request: Request) => {
 			expect(request.url).toBe(audience);
@@ -301,13 +303,46 @@ describe("agent Workspace checks", () => {
 					result: { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] },
 				});
 			const code = body.params.arguments.code;
+			const readPage =
+				/^async \(\) => await discover\.read_result\((.+)\)$/.exec(code);
+			if (readPage) {
+				const { handle, offset } = JSON.parse(readPage[1]!);
+				expect(handle).toBe(executionId);
+				expect([0, split]).toContain(offset);
+				const result =
+					offset === 0
+						? {
+								text: detailJson.slice(0, split),
+								complete: false,
+								nextOffset: split,
+							}
+						: { text: detailJson.slice(split), complete: true };
+				return Response.json({
+					id: body.id,
+					result: {
+						structuredContent: {
+							executionId,
+							result: {
+								handle,
+								offset,
+								total: detailJson.length,
+								...result,
+							},
+						},
+					},
+				});
+			}
 			expect(code).toMatch(
 				/^async \(\) => await work\.(list_work_items|get_work_items_by_id)\(/,
 			);
 			const result = code.includes("_fields")
 				? { pagination: { limit: 1 } }
 				: code.includes("get_work_items_by_id")
-					? detail
+					? {
+							__tedix_result_handle: true,
+							handle: executionId,
+							total: detailJson.length,
+						}
 					: list;
 			return Response.json({
 				id: body.id,
@@ -393,7 +428,7 @@ describe("agent Workspace checks", () => {
 				})
 			).status,
 		).toBe(400);
-		expect(gateway).toHaveBeenCalledTimes(8);
+		expect(gateway).toHaveBeenCalledTimes(12);
 		granted = false;
 		const denied = await call("/api/rpc/workItems/getById", detailInit);
 		expect(denied.status).toBe(403);

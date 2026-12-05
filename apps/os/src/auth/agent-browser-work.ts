@@ -23,6 +23,24 @@ const gatewayResult = z.object({
 		result: z.unknown(),
 	}),
 });
+const retainedResult = z.object({
+	__tedix_result_handle: z.literal(true),
+	handle: uuid,
+	total: z
+		.number()
+		.int()
+		.positive()
+		.max(256 * 1024),
+});
+const retainedPage = z.object({
+	handle: uuid,
+	total: z.number().int().positive(),
+	offset: z.number().int().nonnegative(),
+	complete: z.boolean(),
+	value: z.unknown().optional(),
+	text: z.string().min(1).optional(),
+	nextOffset: z.number().int().positive().optional(),
+});
 const statusOutput = z.object({
 	pagination: z.object({ limit: z.literal(1) }),
 });
@@ -47,6 +65,52 @@ async function readRpcInput(request: Request, url: URL) {
 			: await readTextCapped(request, 8192);
 	if (text === null || text.length > 8192) throw new Error("Invalid RPC input");
 	return rpcEnvelope.parse(JSON.parse(text)).json;
+}
+
+async function readRetainedWorkResult(
+	gateway: AgentBrowserGateway,
+	authorization: string,
+	executionId: string,
+	value: unknown,
+): Promise<unknown> {
+	if (
+		!value ||
+		typeof value !== "object" ||
+		!("__tedix_result_handle" in value)
+	)
+		return value;
+	const { handle, total } = retainedResult.parse(value);
+	// Only read an opaque handle issued for this request, under the same bearer.
+	if (handle !== executionId) throw new Error("Unexpected Work result handle");
+	const parts: string[] = [];
+	let offset = 0;
+	while (parts.length < 64) {
+		const args = JSON.stringify({ handle, offset, limit: 12_000 });
+		const raw = await callAgentBrowserGateway(
+			gateway,
+			authorization,
+			`async () => await discover.read_result(${args})`,
+		);
+		const page = retainedPage.parse(
+			gatewayResult.parse(raw).structuredContent.result,
+		);
+		if (
+			page.handle !== handle ||
+			page.total !== total ||
+			page.offset !== offset
+		)
+			throw new Error("Unexpected Work result page");
+		if (offset === 0 && page.complete && page.value !== undefined)
+			return page.value;
+		const end = offset + (page.text?.length ?? 0);
+		if (!page.text || end > total) throw new Error("Invalid Work result page");
+		parts.push(page.text);
+		if (page.complete && end === total) return JSON.parse(parts.join(""));
+		if (page.complete || page.nextOffset !== end || end === total)
+			throw new Error("Incomplete Work result page");
+		offset = end;
+	}
+	throw new Error("Work result exceeds the browser page budget");
 }
 
 export async function handleAgentBrowserWork(
@@ -92,7 +156,7 @@ export async function handleAgentBrowserWork(
 			);
 			if (validated.issues) throw new Error("Invalid Work list");
 			const input = listArgs.parse(validated.value ?? {});
-			// Keep each browser page inside the Code Mode result budget.
+			// Limit the amount of Work data retrieved for each browser page.
 			code = `async () => await work.list_work_items(${JSON.stringify({
 				...input,
 				limit: Math.min(input.limit ?? 10, 10),
@@ -119,7 +183,9 @@ export async function handleAgentBrowserWork(
 		if (!result.success)
 			return failure(403, "FORBIDDEN", "The agent could not read Work.");
 		const { executionId, result: value } = result.data.structuredContent;
-		const validated = await validateOutput(value);
+		const validated = await validateOutput(
+			await readRetainedWorkResult(gateway, authorization, executionId, value),
+		);
 		if (validated.issues)
 			return failure(
 				503,

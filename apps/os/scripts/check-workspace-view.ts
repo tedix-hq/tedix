@@ -8,9 +8,14 @@ import { plainWorkText } from "../src/lib/work-detail";
 async function fetchWithAgent(route: Route, authorization: string) {
 	// Playwright's request client adds the credential outside the page. Never
 	// send it on redirects or let page code observe it as a request header.
+	const request = route.request();
+	const headers: Record<string, string> = { Authorization: authorization };
+	if (request.isNavigationRequest()) headers.Accept = "text/html";
+	const contentType = request.headers()["content-type"];
+	if (contentType) headers["Content-Type"] = contentType;
 	const response = await route
 		.fetch({
-			headers: { Authorization: authorization },
+			headers,
 			maxRedirects: 0,
 			timeout: 45_000,
 		})
