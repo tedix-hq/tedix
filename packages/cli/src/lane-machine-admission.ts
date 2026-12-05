@@ -204,9 +204,12 @@ export function machineAdmission(
 		process.env.TEDIX_CONFIG_DIR ??
 		(testing ? join(directory, "config") : home);
 	const memory = options.memory ?? readMachineMemory;
+	// Tests must not depend on how busy the machine running them is.
 	const load =
 		options.load ??
-		(() => ({ load1: loadavg()[0] ?? 0, cores: cpus().length }));
+		(testing
+			? () => ({ load1: 0, cores: cpus().length })
+			: () => ({ load1: loadavg()[0] ?? 0, cores: cpus().length }));
 	const lockPath = join(directory, "lock");
 	const settingsPath = join(directory, "settings.json");
 	const statePath = join(directory, "state.json");

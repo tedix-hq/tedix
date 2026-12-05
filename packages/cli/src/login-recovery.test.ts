@@ -361,6 +361,7 @@ test.each([
 		let reads = 0;
 		const deps: NonNullable<ConstructorParameters<typeof LaneDispatcher>[2]> = {
 			machineAdmission: machineAdmission({ directory: join(dir, "admission") }),
+			freeDiskBytes: () => Number.MAX_SAFE_INTEGER,
 			darkWake: () => false,
 			confirmLogin: (workspace, cred) =>
 				confirmStoredAccess(workspace, cred, async () => access),
