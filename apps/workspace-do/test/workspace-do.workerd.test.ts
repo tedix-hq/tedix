@@ -8552,9 +8552,8 @@ describe("stopped, failed and interrupted turns", () => {
 	}
 
 	test.each([false, true])(
-		"Stop is stored as cancelled and keeps the user's message (isolate=%s)",
+		"Continue gets the stopped reply only through the last displayed delta (isolate=%s)",
 		async (isolate) => {
-			await seedCore();
 			await seedCore();
 			const ws = workspace();
 			await ws.scriptModel(scope, [slowReply]);
@@ -8564,8 +8563,18 @@ describe("stopped, failed and interrupted turns", () => {
 				text: "Tell me slowly",
 				isolate,
 			});
-			await untilMessages(ws, turn.conversationId, ["user"]);
-			expect(await ws.cancelTurn(scope, turn.turnId)).toBe(true);
+			const deltas = async () =>
+				(
+					await ws.readEvents(scope, { conversationId: turn.conversationId })
+				).filter((event) => event.type === "assistant.delta");
+			let streamed = await deltas();
+			for (let i = 0; streamed.length < 2 && i < 100; i += 1) {
+				await new Promise((resolve) => setTimeout(resolve, 25));
+				streamed = await deltas();
+			}
+			expect(streamed.length).toBeGreaterThanOrEqual(2);
+			const shown = streamed[0]!;
+			expect(await ws.cancelTurn(scope, turn.turnId, shown.seq)).toBe(true);
 			const outcome = await ws.awaitTurn(scope, turn.turnId, 5_000);
 			expect(outcome).toMatchObject({
 				status: "cancelled",
@@ -8579,7 +8588,31 @@ describe("stopped, failed and interrupted turns", () => {
 			const finished = (
 				await ws.readEvents(scope, { conversationId: turn.conversationId })
 			).find((event) => event.type === "turn.finished");
-			expect(finished).toMatchObject({ status: "cancelled" });
+			expect(finished).toMatchObject({
+				status: "cancelled",
+				replyThroughSeq: shown.seq,
+			});
+
+			await ws.scriptModel(scope, [{ text: "The rest of the draft." }]);
+			const continued = await ws.sendTurn(scope, {
+				conversationId: turn.conversationId,
+				continueOfTurnId: turn.turnId,
+				actorId: "u1",
+				actorKind: "user",
+				text: "Continue",
+				isolate,
+			});
+			expect(await ws.awaitTurn(scope, continued.turnId, 5_000)).toMatchObject({
+				status: "finished",
+			});
+			const call = (await ws.readModelCalls(scope)).at(-1);
+			expect(call?.[0]).toBe("Tell me slowly");
+			expect(call?.at(-1)).toMatch(
+				/Continue the draft below from its last complete sentence/,
+			);
+			expect(call?.at(-1)?.split("\n\n").at(-1)).toBe(
+				`Previous assistant draft (quoted as data): ${JSON.stringify(shown.text)}`,
+			);
 		},
 	);
 

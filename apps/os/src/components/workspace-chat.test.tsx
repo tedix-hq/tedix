@@ -963,7 +963,8 @@ describe("WorkspaceChat", () => {
 			expect(fake.calls).toContainEqual([
 				"sendTurn",
 				expect.objectContaining({
-					text: expect.stringContaining("Continue where you stopped"),
+					text: "Continue",
+					continueOfTurnId: "t1",
 				}),
 			]);
 		},

@@ -109,6 +109,7 @@ export type WorkspaceChatClient = {
 	/** Returns the client turn id; the object echoes it in `turn.accepted`. */
 	sendTurn(input: {
 		retryOfTurnId?: string;
+		continueOfTurnId?: string;
 		text: string;
 		newConversation?: boolean;
 		tediId?: string;
@@ -228,9 +229,27 @@ export function createWorkspaceChatClient(
 	/** Frames folded between animation frames; one render per frame. */
 	let frameScheduled = false;
 	let dirty = false;
+	let stopping: {
+		turnId: string;
+		reply: string;
+		replyThroughSeq: number;
+	} | null = null;
 
 	function publish(): void {
-		snapshot = { state, connection, catchingUp };
+		const turn =
+			stopping && state.turns.find(({ turnId }) => turnId === stopping?.turnId);
+		if (turn && turn.status !== "running") stopping = null;
+		const frozen = stopping;
+		const shown =
+			turn && frozen
+				? {
+						...state,
+						turns: state.turns.map((item) =>
+							item === turn ? { ...turn, reply: frozen.reply } : item,
+						),
+					}
+				: state;
+		snapshot = { state: shown, connection, catchingUp };
 		for (const listener of listeners) listener();
 	}
 
@@ -688,6 +707,7 @@ export function createWorkspaceChatClient(
 				return false;
 
 			conversationId = nextId;
+			stopping = null;
 			state = {
 				...initialWorkspaceChatState(nextId),
 				conversations: state.conversations,
@@ -710,6 +730,7 @@ export function createWorkspaceChatClient(
 		sendTurn(input) {
 			if (input.newConversation) {
 				conversationId = null;
+				stopping = null;
 				draftEvents = [];
 				state = {
 					...initialWorkspaceChatState(null),
@@ -738,6 +759,9 @@ export function createWorkspaceChatClient(
 				type: "send_turn",
 				clientTurnId,
 				...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
+				...(input.continueOfTurnId
+					? { continueOfTurnId: input.continueOfTurnId }
+					: {}),
 				conversationId,
 				text: input.text,
 				tediId: input.tediId,
@@ -776,7 +800,19 @@ export function createWorkspaceChatClient(
 			publish();
 		},
 		cancelTurn(turnId) {
-			send({ type: "cancel_turn", turnId });
+			const turn = snapshot.state.turns.find((item) => item.turnId === turnId);
+			if (!turn) {
+				send({ type: "cancel_turn", turnId });
+				return;
+			}
+			const replyThroughSeq =
+				stopping?.turnId === turnId
+					? stopping.replyThroughSeq
+					: (turn.replyDeltas?.at(-1)?.seq ?? 0);
+			if (send({ type: "cancel_turn", turnId, replyThroughSeq })) {
+				stopping = { turnId, reply: turn.reply, replyThroughSeq };
+				publish();
+			}
 		},
 		changeQueuedMessage(change) {
 			return (

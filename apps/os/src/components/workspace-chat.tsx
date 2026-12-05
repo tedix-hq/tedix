@@ -841,9 +841,20 @@ export function WorkspaceChat({
 					if (!viewOnly) client?.decideApprovals(approvalIds, decision);
 				}}
 				onContinue={
-					viewOnly || running || state.pendingSend
+					!client || chatOff || viewOnly || running || state.pendingSend
 						? null
-						: () => void send(CONTINUE_TEXT)
+						: (turn) =>
+								void client.sendTurn({
+									text: "Continue",
+									continueOfTurnId: turn.turnId,
+									...answererFields(
+										pinnedTediId,
+										turn.respondingTediId === null
+											? WORKSPACE_AGENT
+											: turn.respondingTediId,
+									),
+									...(sentModelId ? { modelId: sentModelId } : {}),
+								})
 				}
 				onRetry={
 					viewOnly || running || state.pendingSend
@@ -1108,7 +1119,7 @@ function Thread({
 	onDecide: DecideApproval;
 	onApproveAll: ApproveAll;
 	/** Resumes after the last turn; `null` while another turn is busy. */
-	onContinue: (() => void) | null;
+	onContinue: ((turn: ChatTurn) => void) | null;
 	/** Sends a failed or stopped turn's own message again; `null` while busy. */
 	onRetry: RetryTurn | null;
 	/** Puts the newest turn's message back in the composer; `null` while busy. */
@@ -1384,7 +1395,9 @@ function Thread({
 								appDraftsInReview={
 									review !== null && review.appDrafts.length > 0
 								}
-								onContinue={last && stopped ? onContinue : null}
+								onContinue={
+									last && stopped && onContinue ? () => onContinue(turn) : null
+								}
 								onRetry={last ? onRetry : null}
 								onEdit={
 									onEdit && latestTurn && index === latestPromptIndex
@@ -1461,10 +1474,6 @@ type ApproveAll = (
 ) => void;
 
 type RetryTurn = (turn: ChatTurn) => void;
-
-/** What Continue sends after a stopped or interrupted turn. */
-const CONTINUE_TEXT =
-	"Continue where you stopped. Check what already happened before repeating any change.";
 
 /**
  * The conversation's one review card: every staged change and app draft,

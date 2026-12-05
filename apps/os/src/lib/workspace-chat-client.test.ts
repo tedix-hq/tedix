@@ -882,6 +882,39 @@ describe("createWorkspaceChatClient", () => {
 		]);
 	});
 
+	it("freezes the last displayed text through in-flight deltas and Stop acknowledgement", () => {
+		const { client, sockets, hello, advance } = harness();
+		const socket = sockets[0]!;
+		socket.open();
+		hello(socket);
+		socket.receive(delta(1, "First sentence."));
+		advance(16);
+		socket.receive(delta(2, " Buffered"));
+		client.cancelTurn("t1");
+		expect(socket.sent.at(-1)).toEqual({
+			type: "cancel_turn",
+			turnId: "t1",
+			replyThroughSeq: 1,
+		});
+		socket.receive(delta(3, " late"));
+		advance(16);
+		expect(client.getSnapshot().state.turns[0]?.reply).toBe("First sentence.");
+		socket.receive({
+			type: "turn.finished",
+			seq: 4,
+			at: "2026-11-07T12:00:00.000Z",
+			conversationId: "c1",
+			turnId: "t1",
+			status: "cancelled",
+			replyThroughSeq: 1,
+			durationMs: 10,
+		});
+		expect(client.getSnapshot().state.turns[0]).toMatchObject({
+			status: "cancelled",
+			reply: "First sentence.",
+		});
+	});
+
 	const waitingRequest = (approvalId: string, conversationId: string) => ({
 		approvalId,
 		conversationId,

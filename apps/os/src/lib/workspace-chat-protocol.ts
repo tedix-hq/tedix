@@ -97,6 +97,7 @@ export type WorkspaceChatClientMessage =
 			type: "send_turn";
 			clientTurnId: string;
 			retryOfTurnId?: string;
+			continueOfTurnId?: string;
 			conversationId: string | null;
 			text: string;
 			tediId?: string;
@@ -134,7 +135,7 @@ export type WorkspaceChatClientMessage =
 			offerId: string;
 			doneWhen: string;
 	  }
-	| { type: "cancel_turn"; turnId: string }
+	| { type: "cancel_turn"; turnId: string; replyThroughSeq?: number }
 	| (QueuedMessageChange & {
 			type: "change_queued_message";
 			conversationId: string;
@@ -484,6 +485,8 @@ export type WorkspaceChatLedgerEvent =
 			type: "turn.finished";
 			turnId: string;
 			status: TurnStatus;
+			/** Last displayed delta when the person pressed Stop; 0 before any text. */
+			replyThroughSeq?: number;
 			approvalUrl?: string;
 			/** Why the reply stopped, in one plain sentence when `errorKind` is set. */
 			error?: string;

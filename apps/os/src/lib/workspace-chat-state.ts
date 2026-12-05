@@ -153,6 +153,7 @@ export type ChatTurn = {
 	/** Assistant prose so far; grows with every delta and settles on done. */
 	reply: string;
 	replyDeltas?: Array<{ seq: number; text: string }>;
+	replyThroughSeq?: number;
 	/** When the first word of the reply arrived. */
 	replyStartedAt?: string;
 	replyMessageId: string | null;
@@ -656,6 +657,7 @@ export function applyWorkspaceChatEvent(
 			break;
 		case "assistant.delta":
 			turns = place(event.turnId)((turn) => {
+				if (event.seq > (turn.replyThroughSeq ?? Infinity)) return turn;
 				if (
 					turn.replyDone &&
 					turn.replyDeltas === undefined &&
@@ -1048,25 +1050,37 @@ export function applyWorkspaceChatEvent(
 			}));
 			break;
 		case "turn.finished":
-			turns = place(event.turnId)((turn) => ({
-				...turn,
-				status: event.status,
-				approvalUrl: event.approvalUrl,
-				error: event.error,
-				errorKind: event.errorKind,
-				finishedAt: event.at,
-				durationMs: event.durationMs,
-				replyDone: true,
-				steps: turn.steps.map((step) =>
-					step.status === "running"
-						? {
-								...step,
-								status: event.status === "done" ? "ok" : "error",
-								finishedAt: event.at,
-							}
-						: step,
-				),
-			}));
+			turns = place(event.turnId)((turn) => {
+				const through = event.replyThroughSeq;
+				const deltas =
+					through === undefined
+						? undefined
+						: (turn.replyDeltas ?? []).filter((delta) => delta.seq <= through);
+				return {
+					...turn,
+					...(deltas && {
+						reply: deltas.map((delta) => delta.text).join(""),
+						replyDeltas: deltas,
+						replyThroughSeq: through,
+					}),
+					status: event.status,
+					approvalUrl: event.approvalUrl,
+					error: event.error,
+					errorKind: event.errorKind,
+					finishedAt: event.at,
+					durationMs: event.durationMs,
+					replyDone: true,
+					steps: turn.steps.map((step) =>
+						step.status === "running"
+							? {
+									...step,
+									status: event.status === "done" ? "ok" : "error",
+									finishedAt: event.at,
+								}
+							: step,
+					),
+				};
+			});
 			break;
 	}
 

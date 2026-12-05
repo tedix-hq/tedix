@@ -81,6 +81,7 @@ export type WireEventBody =
 			type: "turn.started";
 			turnId: string;
 			retryOfTurnId?: string;
+			continueOfTurnId?: string;
 			text: string;
 			displayText?: string;
 			attachments?: WorkspaceChatAttachment[];
@@ -302,6 +303,8 @@ export type WireEventBody =
 			type: "turn.finished";
 			turnId: string;
 			status: "done" | "error" | "cancelled" | "waiting";
+			/** Last displayed delta when the person pressed Stop; 0 before any text. */
+			replyThroughSeq?: number;
 			approvalUrl?: string;
 			/** Why the reply stopped, in one plain sentence; see `turnFailure`. */
 			error?: string;
@@ -531,6 +534,7 @@ export type ClientFrame =
 			type: "send_turn";
 			clientTurnId: string;
 			retryOfTurnId?: string;
+			continueOfTurnId?: string;
 			conversationId: string | null;
 			text: string;
 			tediId?: string;
@@ -568,7 +572,7 @@ export type ClientFrame =
 			offerId: string;
 			doneWhen: string;
 	  }
-	| { type: "cancel_turn"; turnId: string }
+	| { type: "cancel_turn"; turnId: string; replyThroughSeq?: number }
 	| (QueuedMessageChange & {
 			type: "change_queued_message";
 			conversationId: string;

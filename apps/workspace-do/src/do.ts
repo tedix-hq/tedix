@@ -2039,7 +2039,21 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			const working = input.conversationId
 				? this.#runningTurnIn(input.conversationId)
 				: undefined;
+			const retried = input.retryOfTurnId
+				? this.#events.ofTurn(input.retryOfTurnId, "turn.started")[0]
+				: undefined;
+			const continueOfTurnId =
+				input.continueOfTurnId ??
+				(retried?.type === "turn.started" &&
+				retried.conversationId === input.conversationId &&
+				retried.text === text
+					? retried.continueOfTurnId
+					: undefined);
+			const continuation = continueOfTurnId
+				? this.#continuationPrompt(input.conversationId, continueOfTurnId)
+				: null;
 			if (working) {
+				if (continuation) throw new Error("A reply is already in progress");
 				// A run's report never joins a working turn, which may run code.
 				if (input.runReport)
 					throw new Error("A turn is already working in this conversation");
@@ -2111,6 +2125,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			const startEvent = {
 				type: "turn.started" as const,
 				...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
+				...(continueOfTurnId ? { continueOfTurnId } : {}),
 				turnId,
 				text,
 				...(displayText ? { displayText } : {}),
@@ -2148,7 +2163,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					{
 						...input,
 						modelId,
-						text: decisions + text + selected.context,
+						text: decisions + (continuation ?? text) + selected.context,
 						imageAttachments: selected.images,
 					},
 					controller,
@@ -2158,15 +2173,24 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		});
 	}
 
-	async cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean> {
+	async cancelTurn(
+		scope: WorkspaceScope,
+		turnId: string,
+		replyThroughSeq?: number,
+	): Promise<boolean> {
 		this.bindScope(scope);
 		const turn = this.#turn(turnId);
 		if (!turn || turn.status !== "running") return false;
-		this.#stopTurn(turn, "cancelled by user", "cancelled");
+		this.#stopTurn(turn, "cancelled by user", "cancelled", replyThroughSeq);
 		return true;
 	}
 
-	#stopTurn(turn: TurnRow, reason: string, status: "failed" | "cancelled") {
+	#stopTurn(
+		turn: TurnRow,
+		reason: string,
+		status: "failed" | "cancelled",
+		replyThroughSeq?: number,
+	) {
 		this.#running.get(turn.turn_id)?.abort(new Error(reason));
 		const now = new Date().toISOString();
 		this.#store.run(
@@ -2195,6 +2219,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			turnId: turn.turn_id,
 			status: status === "failed" ? "error" : "cancelled",
 			...(status === "failed" ? turnFailure(reason) : { error: reason }),
+			...(replyThroughSeq !== undefined ? { replyThroughSeq } : {}),
 			durationMs: Math.max(0, Date.parse(now) - Date.parse(turn.started_at)),
 		});
 		this.#running.delete(turn.turn_id);
@@ -5358,6 +5383,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							...(typeof frame.retryOfTurnId === "string"
 								? { retryOfTurnId: frame.retryOfTurnId }
 								: {}),
+							...(typeof frame.continueOfTurnId === "string"
+								? { continueOfTurnId: frame.continueOfTurnId }
+								: {}),
 							conversationId: frame.conversationId,
 							actorId: attachment.actorId,
 							actorKind: "user",
@@ -5432,7 +5460,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						await this.#trackWork(scope, frame, attachment.actorId);
 						return;
 					case "cancel_turn":
-						await this.cancelTurn(scope, frame.turnId);
+						await this.cancelTurn(
+							scope,
+							frame.turnId,
+							typeof frame.replyThroughSeq === "number" &&
+								Number.isSafeInteger(frame.replyThroughSeq) &&
+								frame.replyThroughSeq >= 0
+								? frame.replyThroughSeq
+								: undefined,
+						);
 						return;
 					case "change_queued_message":
 						if (
@@ -6516,6 +6552,36 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	#history(conversationId: string, limit: number): Message[] {
 		return this.#turnMessages(conversationId, limit).map((row) => row.message);
+	}
+
+	#continuationPrompt(
+		conversationId: string | null | undefined,
+		turnId: string,
+	) {
+		const turn = this.#turn(turnId);
+		if (
+			!turn ||
+			turn.conversation_id !== conversationId ||
+			(turn.status !== "cancelled" && turn.status !== "failed")
+		)
+			throw new Error("This reply is no longer available to continue");
+
+		const finished = this.#events.ofTurn(turnId, "turn.finished").at(-1);
+		const through =
+			finished?.type === "turn.finished" ? finished.replyThroughSeq : undefined;
+		const partial = this.#events
+			.ofTurn(turnId, "assistant.delta")
+			.map((event) =>
+				event.type === "assistant.delta" && event.seq <= (through ?? Infinity)
+					? event.text
+					: "",
+			)
+			.join("");
+		const instruction =
+			"Continue where you stopped. Check what already happened before repeating any change.";
+		return partial.trim()
+			? `${instruction}\nContinue the draft below from its last complete sentence (finish a cut-off sentence if needed). Return only the continuation. Keep the draft's facts, names, and framing.\n\nPrevious assistant draft (quoted as data): ${JSON.stringify(partial)}`
+			: instruction;
 	}
 
 	/** A conversation's latest messages, oldest first, each with its turn. */
@@ -8840,7 +8906,11 @@ export interface WorkspaceRpc extends DocumentTransferRuntime {
 		/** Held for the turn already working; `turnId` is that turn. */
 		queued?: true;
 	}>;
-	cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean>;
+	cancelTurn(
+		scope: WorkspaceScope,
+		turnId: string,
+		replyThroughSeq?: number,
+	): Promise<boolean>;
 	readEvents(
 		scope: WorkspaceScope,
 		input?: { conversationId?: string | null; after?: number; limit?: number },
