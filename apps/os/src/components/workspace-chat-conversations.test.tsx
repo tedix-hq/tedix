@@ -9,6 +9,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { osQuery } from "@/lib/os-query-options";
 import type {
 	ConversationChange,
 	createWorkspaceChatClient,
@@ -491,9 +492,10 @@ describe("WorkspaceChat conversation management", () => {
 		const createClient: typeof createWorkspaceChatClient = () => client;
 		const selected: Array<string | null> = [];
 		const onOpenList = vi.fn();
+		const queryClient = new QueryClient();
 		act(() => {
 			root.render(
-				<QueryClientProvider client={new QueryClient()}>
+				<QueryClientProvider client={queryClient}>
 					<WorkspaceChat
 						conversationId={snapshot.state.conversationId}
 						createClient={createClient}
@@ -516,7 +518,14 @@ describe("WorkspaceChat conversation management", () => {
 				for (const listener of listeners) listener();
 			});
 		};
-		return { changes, selected, onOpenList, set, state: () => snapshot.state };
+		return {
+			changes,
+			selected,
+			onOpenList,
+			queryClient,
+			set,
+			state: () => snapshot.state,
+		};
 	}
 
 	it("shows a loading placeholder until hello resolves with existing or empty conversations", () => {
@@ -592,9 +601,33 @@ describe("WorkspaceChat conversation management", () => {
 		]);
 	});
 
-	it("goes back to the list when the open conversation is deleted", () => {
-		const { selected, onOpenList, set, state } = mountChat(false);
+	it("removes the sidebar row when deletion from the header is confirmed by the workspace", () => {
+		const { changes, selected, onOpenList, queryClient, set, state } =
+			mountChat(false);
+		const { queryKey } = osQuery.workspaceUnread.recentChats.queryOptions({
+			input: {},
+		});
+		const chat = {
+			workspaceId: "ws-1",
+			workspaceName: "Scratch",
+			conversationId: "c1",
+			title: "Launch",
+			lastMessageAt: localIso(18, 9),
+		};
+		const other = { ...chat, workspaceId: "ws-2", workspaceName: "Other" };
+		queryClient.setQueryData(queryKey, { chats: [chat, other] });
+
+		act(() => button("Delete conversation").click());
+		const dialog = document.body.querySelector('[role="alertdialog"]')!;
+		act(() => button("Delete", dialog).click());
+		expect(changes).toEqual([
+			{ type: "delete_conversation", conversationId: "c1" },
+		]);
+		expect(queryClient.getQueryData(queryKey)?.chats).toEqual([chat, other]);
+
 		set(removeConversation(state(), "c1"));
+
+		expect(queryClient.getQueryData(queryKey)?.chats).toEqual([other]);
 		expect(selected).toEqual([null]);
 		expect(onOpenList).toHaveBeenCalledTimes(1);
 	});

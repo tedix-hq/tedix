@@ -63,6 +63,7 @@ import {
 	osQuery,
 	workspaceChatSearchKey,
 } from "@/lib/os-query-options";
+import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 
 // ---------------------------------------------------------------------------
 // Pure helpers (exported for tests)
@@ -579,21 +580,12 @@ export function ChatSidebar({
 		onSuccess: (_output, variables) => {
 			setDeleteTarget(null);
 			if (variables.conversationId === activeConversationId) onSelect(null);
-			// The cross-workspace index updates a moment after the delete; drop
-			// the row now so a refetch of that index cannot bring it back.
 			const address = parseTediChatConversationId(variables.conversationId);
 			if (address)
-				queryClient.setQueryData(
-					osQuery.workspaceUnread.recentChats.queryKey({ input: {} }),
-					(data) =>
-						data && {
-							...data,
-							chats: data.chats.filter(
-								(chat) =>
-									chat.workspaceId !== address.workspaceId ||
-									chat.conversationId !== address.conversationId,
-							),
-						},
+				removeRecentWorkspaceChat(
+					queryClient,
+					address.workspaceId,
+					address.conversationId,
 				);
 		},
 		onSettled: (output, error, variables) =>

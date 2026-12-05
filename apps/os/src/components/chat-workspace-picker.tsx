@@ -43,7 +43,11 @@ export function ChatWorkspacePicker({
 	});
 	const choices = defaultWorkspace
 		? [
-				{ ...defaultWorkspace, visibilityNotice: null },
+				{
+					id: defaultWorkspace.id,
+					name: isNewChat ? "Chats" : defaultWorkspace.name,
+					visibilityNotice: null,
+				},
 				...(targets.data?.items ?? []),
 			]
 		: [];

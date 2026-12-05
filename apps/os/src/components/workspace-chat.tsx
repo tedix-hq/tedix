@@ -167,6 +167,7 @@ import {
 	workspacePresenceQueryOptions,
 	workspaceWorkOfferProjectsQueryOptions,
 } from "@/lib/os-query-options";
+import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import { OperationPicker } from "@/components/work-operations-shared";
 import { useNow } from "@/lib/use-now";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -656,7 +657,10 @@ export function WorkspaceChat({
 	const leftDeleted = useRef<WorkspaceChatClient | null>(null);
 	useEffect(() => {
 		if (!deleted || leftDeleted.current === client) return;
-		if (conversationId && chatIsMoving(workspaceId, conversationId)) return;
+		if (conversationId) {
+			if (chatIsMoving(workspaceId, conversationId)) return;
+			removeRecentWorkspaceChat(queryClient, workspaceId, conversationId);
+		}
 		leftDeleted.current = client;
 		onSelectConversation(null);
 		onOpenList();
@@ -665,6 +669,7 @@ export function WorkspaceChat({
 		client,
 		conversationId,
 		workspaceId,
+		queryClient,
 		onSelectConversation,
 		onOpenList,
 	]);
