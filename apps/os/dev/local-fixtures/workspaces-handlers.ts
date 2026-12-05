@@ -477,6 +477,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	}),
 	"osWorkspaces/resources/create": (input: {
 		workspaceId: string;
+		slot?: string;
 		selection: Omit<
 			OsWorkspaceResource,
 			| "id"
@@ -498,7 +499,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 			id: nextId(),
 			organizationId: ORG_ID,
 			workspaceId: input.workspaceId,
-			slot: null,
+			slot: input.slot ?? null,
 			status: "active",
 			createdByKind: "user",
 			createdById: "dev-operator",
@@ -524,7 +525,8 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	"osWorkspaces/resources/rename": (input: {
 		workspaceId: string;
 		resourceId: string;
-		name: string;
+		name?: string;
+		slot?: string | null;
 		expectedUpdatedAt: string;
 	}) => {
 		const resource = state.workspaceResources.find(
@@ -536,7 +538,8 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		if (resource.updatedAt !== input.expectedUpdatedAt) {
 			throw new RpcError("CONFLICT", "Workspace resource changed concurrently");
 		}
-		resource.name = input.name;
+		if (input.name !== undefined) resource.name = input.name;
+		if (input.slot !== undefined) resource.slot = input.slot;
 		resource.updatedAt = now();
 		return { resource };
 	},

@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
 	blueprintsGallery: vi.fn(),
 	blueprintsGalleryStarter: vi.fn(),
 	outputsList: vi.fn(),
+	outputsGet: vi.fn(),
 	resourcesList: vi.fn(),
 	resourcesCreate: vi.fn(),
 	resourcesRename: vi.fn(),
@@ -32,7 +33,7 @@ vi.mock("@/lib/api", () => ({
 				gallery: api.blueprintsGallery,
 				galleryStarter: api.blueprintsGalleryStarter,
 			},
-			outputs: { list: api.outputsList },
+			outputs: { list: api.outputsList, get: api.outputsGet },
 			resources: {
 				list: api.resourcesList,
 				create: api.resourcesCreate,
@@ -46,7 +47,11 @@ vi.mock("@/lib/api", () => ({
 		},
 	},
 }));
-import { appStarterFrom, CreateAppDialog } from "./create-app-dialog";
+import {
+	appStarterFrom,
+	CreateAppDialog,
+	suggestedSheets,
+} from "./create-app-dialog";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -205,8 +210,12 @@ async function flush() {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 	});
 }
-async function choose(slot: string, option: string) {
-	const trigger = document.getElementById(`new-app-${slot}`);
+const cardNames = () =>
+	[...document.querySelectorAll('[role="dialog"] li[aria-label]')].map((node) =>
+		node.getAttribute("aria-label"),
+	);
+async function choose(templateId: string, slot: string, option: string) {
+	const trigger = document.getElementById(`new-app-${templateId}-${slot}`);
 	if (!trigger) throw new Error(`Missing ${slot}`);
 	await act(async () => trigger.click());
 	await flush();
@@ -217,13 +226,13 @@ async function choose(slot: string, option: string) {
 	await act(async () => item.click());
 	await flush();
 }
-function submit() {
-	const form = document.querySelector('[role="dialog"] form')!;
-	act(() =>
-		form.dispatchEvent(
-			new Event("submit", { bubbles: true, cancelable: true }),
-		),
+async function add(name: string) {
+	const button = document.querySelector<HTMLElement>(
+		`[role="dialog"] button[aria-label="Add ${name}"]`,
 	);
+	if (!button) throw new Error(`Missing Add ${name}`);
+	await act(async () => button.click());
+	await flush();
 }
 
 beforeEach(() => {
@@ -257,6 +266,15 @@ beforeEach(() => {
 		],
 		truncated: false,
 	});
+	// Neither sheet has a starter's columns, so nothing is chosen beforehand.
+	api.outputsGet.mockImplementation(
+		async ({ outputId }: { outputId: string }) => ({
+			output: { id: outputId },
+			currentRevision: {
+				content: { kind: "sheet", columns: ["Notes"], rows: [], workbook: {} },
+			},
+		}),
+	);
 	api.resourcesList.mockResolvedValue({
 		items: [
 			resource({
@@ -346,31 +364,20 @@ describe("CreateAppDialog", () => {
 	it("offers only single-app sheet templates and binds each slot without taking another sheet's slot", async () => {
 		const { onCreated, onClose } = renderDialog();
 		await flush();
-		const options = [
-			...document.querySelectorAll('[role="dialog"] [role="radio"]'),
-		].map((node) => node.closest("label")?.textContent ?? "");
-		expect(options).toHaveLength(2);
-		expect(options[0]).toContain("Declarative Dashboard");
-		expect(options[1]).toContain("Operations Directory");
+		expect(cardNames()).toEqual([
+			"Declarative Dashboard",
+			"Operations Directory",
+		]);
 		expect(document.body.textContent).not.toContain("Inbox triage");
 
-		const title = document.querySelector<HTMLInputElement>("#new-app-title")!;
-		act(() => {
-			Object.getOwnPropertyDescriptor(
-				HTMLInputElement.prototype,
-				"value",
-			)!.set!.call(title, "Metrics");
-			title.dispatchEvent(new Event("input", { bubbles: true }));
-		});
-		await choose("activity_sheet", "Activity log");
-		submit();
-		await flush();
+		await choose(DASHBOARD_ID, "activity_sheet", "Activity log");
+		await add("Declarative Dashboard");
 
 		// The sheet already has a slot, so nothing new is connected for it.
 		expect(api.resourcesCreate).not.toHaveBeenCalled();
 		expect(api.gadgetsCreate.mock.calls[0]![0]).toMatchObject({
 			workspaceId: WORKSPACE_ID,
-			name: "Metrics",
+			name: "Declarative Dashboard",
 		});
 		const revision = api.gadgetsRevise.mock.calls[0]![0];
 		expect(revision).toMatchObject({ gadgetId: "app-1", expectedRevision: 0 });
@@ -401,18 +408,8 @@ describe("CreateAppDialog", () => {
 		});
 		renderDialog();
 		await flush();
-		const directory = [
-			...document.querySelectorAll<HTMLElement>(
-				'[role="dialog"] [role="radio"]',
-			),
-		].find((node) =>
-			node.closest("label")?.textContent?.includes("Operations Directory"),
-		)!;
-		await act(async () => directory.click());
-		await flush();
-		await choose("items", "Queue");
-		submit();
-		await flush();
+		await choose(DIRECTORY_ID, "items", "Queue");
+		await add("Operations Directory");
 
 		expect(api.resourcesCreate.mock.calls[0]![0]).toMatchObject({
 			workspaceId: WORKSPACE_ID,
@@ -497,24 +494,14 @@ describe("CreateAppDialog", () => {
 		expect(api.blueprintsGalleryStarter.mock.calls[0]![0]).toEqual({
 			blueprintId: SHARED_ID,
 		});
-		const radios = [
-			...document.querySelectorAll<HTMLElement>(
-				'[role="dialog"] [role="radio"]',
-			),
-		];
-		expect(
-			radios.map((node) => node.closest("label")?.textContent ?? ""),
-		).toEqual([
-			expect.stringContaining("Declarative Dashboard"),
-			expect.stringContaining("Operations Directory"),
-			expect.stringContaining("Sheet Analytics Dashboard"),
+		expect(cardNames()).toEqual([
+			"Declarative Dashboard",
+			"Operations Directory",
+			"Sheet Analytics Dashboard",
 		]);
 
-		await act(async () => radios[2]!.click());
-		await flush();
-		await choose("rows", "Queue");
-		submit();
-		await flush();
+		await choose(SHARED_ID, "rows", "Queue");
+		await add("Sheet Analytics Dashboard");
 
 		expect(api.resourcesCreate.mock.calls[0]![0]).toMatchObject({
 			slot: "rows",
@@ -524,5 +511,91 @@ describe("CreateAppDialog", () => {
 		expect(revision.files).toEqual(sharedApp.files);
 		expect(revision.manifest.entry).toBe("tedix:runtime/v1");
 		expect(api.gadgetsCreate.mock.calls[0]![0].name).toBe("Sheet Analytics");
+	});
+
+	it("adds in one click, reading the sheet that has the starter's columns", async () => {
+		api.blueprintsGet.mockImplementation(
+			async ({ blueprintId }: { blueprintId: string }) => {
+				const definition = structuredClone(definitions[blueprintId]) as {
+					gadgets: Array<{ manifest: { config?: { settings?: object } } }>;
+				};
+				if (blueprintId === DIRECTORY_ID)
+					definition.gadgets[0]!.manifest.config!.settings = {
+						slot: "items",
+						columns: { id: "ID", title: "Title", owner: "Owner" },
+					};
+				return {
+					blueprint: blueprint(
+						blueprintId,
+						blueprintId === DIRECTORY_ID
+							? "Operations Directory"
+							: "Declarative Dashboard",
+					),
+					currentRevision: { definition },
+				};
+			},
+		);
+		api.blueprintsList.mockResolvedValue({
+			items: [
+				blueprint(DIRECTORY_ID, "Operations Directory"),
+				blueprint(DASHBOARD_ID, "Declarative Dashboard"),
+			],
+			truncated: false,
+		});
+		api.outputsGet.mockImplementation(
+			async ({ outputId }: { outputId: string }) => ({
+				output: { id: outputId },
+				currentRevision: {
+					content: {
+						kind: "sheet",
+						columns:
+							outputId === SHEET_WITHOUT_SLOT
+								? ["ID", "Title", "Owner", "Priority"]
+								: ["Notes"],
+						rows: [],
+						workbook: {},
+					},
+				},
+			}),
+		);
+		renderDialog();
+		await flush();
+		await add("Operations Directory");
+
+		expect(api.resourcesCreate.mock.calls[0]![0]).toMatchObject({
+			slot: "items",
+			selection: { providerResourceId: SHEET_WITHOUT_SLOT },
+		});
+	});
+});
+
+describe("suggestedSheets", () => {
+	const column = (name: string) => ({ name, kind: "text" as const });
+	it("gives each slot its best sheet once and skips a sheet with too few of the columns", () => {
+		const columns = new Map([
+			["activity", ["Date", "Channel", "Title", "Upvotes"].map(column)],
+			["totals", ["Date", "Total score"].map(column)],
+			["other", ["Region", "Owner", "Stage"].map(column)],
+		]);
+		const sheets = new Map([
+			["a", new Set(["Date", "Channel", "Title", "Upvotes"])],
+			["b", new Set(["Date", "Total score"])],
+			["c", new Set(["Owner"])],
+		]);
+		expect([
+			...suggestedSheets(
+				[
+					{ slot: "activity", label: "Activity" },
+					{ slot: "totals", label: "Totals" },
+					{ slot: "other", label: "Other" },
+					{ slot: "unknown", label: "No known columns" },
+				],
+				columns,
+				sheets,
+			),
+		]).toEqual([
+			["activity", "a"],
+			["totals", "b"],
+		]);
 	});
 });

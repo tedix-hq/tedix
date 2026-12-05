@@ -51,6 +51,27 @@ settings; counts and delegation totals use the same filtered sessions.
 The organization and viewer access checks remain authoritative; app filters
 never grant access. Install and opt these apps into the Activity’s Apps list to make them visible.
 
+## Add a starter app from the gallery
+
+In a workspace, choose **+ New → App** to open the app gallery. It lists the
+starter apps your organization can add: its own published templates and the
+shared ones, when a template holds exactly one ordinary app whose only outside
+needs are workspace sheets. A template that brings skills, connections or
+several apps still sets up a whole workspace from **Templates**.
+
+Each card shows the app drawn on sample rows under its own column headers, so
+you can see its layout before adding it. The preview never reads your sheets.
+A card also names each sheet the app reads. When a sheet in the workspace
+already has the app's columns, that sheet is chosen for you; pick another one
+or **Connect later** before adding. **Add** creates the app and opens it on
+the chosen sheets' current rows.
+
+For a starter with its own code to get a filled preview and a suggested sheet,
+list the column headers it reads under `config.settings.columns` in its
+manifest, as the starters in `plugins/tedix/skills/tedix-build-app/assets/` do.
+A declarative app (`tedix:app/catalog`) needs nothing extra: its queries and
+tables already name their columns.
+
 ## Install and configure an app
 
 From chat or MCP, use the OS app tools in the organization's namespace

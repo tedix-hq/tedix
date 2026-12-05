@@ -939,9 +939,15 @@ export function CatalogSurfaceApp({
 	config,
 	workspaceId,
 	colorMode,
+	sampleRows,
 }: {
 	config: CatalogSurfaceConfig;
 	workspaceId?: string;
+	/**
+	 * Rows per data source to draw instead of reading the workspace's sheets:
+	 * a gallery preview of a surface nobody has added yet.
+	 */
+	sampleRows?: Readonly<Record<string, readonly ProjectedSheetRow[]>>;
 	/**
 	 * Light or dark preview chosen by a host that shows its own toggle. When
 	 * absent, the surface header shows the workspace's app Light/Dark toggle.
@@ -980,20 +986,21 @@ export function CatalogSurfaceApp({
 		[sourceEntries, resourcesQuery.data?.items, workspaceId],
 	);
 	const outputQueries = useQueries({
-		queries: resolvedOutputIds.map(({ outputId }) => ({
+		queries: (sampleRows ? [] : resolvedOutputIds).map(({ outputId }) => ({
 			...outputDetailQueryOptions(outputId ?? ""),
 			enabled: Boolean(outputId),
 		})),
 	});
 
 	const sheetsBySource = useMemo(() => {
+		if (sampleRows) return sampleRows;
 		const map: Record<string, readonly ProjectedSheetRow[]> = {};
 		resolvedOutputIds.forEach(({ sourceKey, source }, idx) => {
 			const content = outputQueries[idx]?.data?.currentRevision.content;
 			map[sourceKey] = projectWorkbookSheetRows(content, source.sheetTitle);
 		});
 		return map;
-	}, [resolvedOutputIds, outputQueries]);
+	}, [resolvedOutputIds, outputQueries, sampleRows]);
 
 	const resolve = useCallback(
 		(val: Parameters<typeof resolveCatalogValue>[0]) =>
@@ -1467,7 +1474,7 @@ export function CatalogSurfaceApp({
 								}
 							/>
 						) : null}
-						<CatalogTsxExport config={config} />
+						{sampleRows ? null : <CatalogTsxExport config={config} />}
 					</div>
 				</header>
 				{renderElement(config.root)}

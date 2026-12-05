@@ -16,6 +16,7 @@ import type {
 	OsGadgetManifest,
 	OsWorkspaceResource,
 } from "@tedix/api-contract/schemas/os-workspaces";
+import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-surface";
 import {
 	type OsAppStarterApp,
 	singleAppStarter,
@@ -26,29 +27,40 @@ import {
 	AlertTitle,
 	LoadError,
 } from "@/components/kumo/alert";
+import { AppStarterPreview } from "@/components/app-starter-preview";
 import { Button } from "@/components/kumo/button";
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "@/components/kumo/card";
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
-	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
-import { Input } from "@/components/kumo/input";
-import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
-import { Radio } from "@/components/kumo/radio";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
+import {
+	sheetColumnMatch,
+	starterSlotColumns,
+	type StarterColumn,
+} from "@/lib/app-starter-columns";
 import {
 	blueprintDetailQueryOptions,
 	blueprintGalleryQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 	osQuery,
+	outputDetailQueryOptions,
 	osQueryKeys,
 	workspaceResourcesQueryOptions,
 } from "@/lib/os-query-options";
@@ -57,6 +69,8 @@ import {
 const STARTER_SCAN_LIMIT = 25;
 /** The slot choice that leaves a sheet to be connected later. */
 const CONNECT_LATER = "later";
+/** Workspace sheets whose column headers are read to suggest a sheet per slot. */
+const SHEET_MATCH_LIMIT = 12;
 
 type SheetSlot = { slot: string; label: string };
 export type AppStarter = {
@@ -181,6 +195,33 @@ export function remapManifestSlots(
 	};
 }
 
+/**
+ * The sheet each slot of a starter reads unless the person picks another: the
+ * workspace sheet that has the most of the columns the starter reads, each
+ * sheet for one slot only. A slot no sheet fits stays unconnected.
+ */
+export function suggestedSheets(
+	slots: readonly SheetSlot[],
+	columns: ReadonlyMap<string, readonly StarterColumn[]>,
+	sheetHeaders: ReadonlyMap<string, ReadonlySet<string>>,
+) {
+	const suggested = new Map<string, string>();
+	const used = new Set<string>();
+	for (const { slot } of slots) {
+		const wanted = columns.get(slot);
+		let best = 0;
+		for (const [sheetId, headers] of wanted ? sheetHeaders : []) {
+			const match = used.has(sheetId) ? 0 : sheetColumnMatch(wanted!, headers);
+			if (match <= best) continue;
+			best = match;
+			suggested.set(slot, sheetId);
+		}
+		const sheetId = suggested.get(slot);
+		if (sheetId) used.add(sheetId);
+	}
+	return suggested;
+}
+
 /** The template's own slot name when it is free, otherwise the next numbered one. */
 export function freeSlot(preferred: string, taken: ReadonlySet<string>) {
 	if (!taken.has(preferred)) return preferred;
@@ -256,12 +297,44 @@ export function CreateAppDialog({
 	const sheets = (outputs.data?.items ?? []).filter(
 		(output) => output.kind === "sheet" && output.status === "active",
 	);
+	// The sheets' headers, read once a starter is known to read a sheet.
+	const matchedSheets = starters.some(({ slots }) => slots.length > 0)
+		? sheets.slice(0, SHEET_MATCH_LIMIT)
+		: [];
+	const sheetReads = useQueries({
+		queries: matchedSheets.map((sheet) => ({
+			...outputDetailQueryOptions(sheet.id),
+			retry: false,
+		})),
+	});
+	const sheetHeaders = new Map<string, ReadonlySet<string>>();
+	matchedSheets.forEach((sheet, index) => {
+		const content = sheetReads[index]?.data?.currentRevision.content;
+		if (content?.kind !== "sheet") return;
+		const first = projectWorkbookSheetRows(content)[0];
+		sheetHeaders.set(
+			sheet.id,
+			new Set(first ? Object.keys(first) : content.columns),
+		);
+	});
+	const matching = sheetReads.some((read) => read.isPending);
 
-	const [pickedId, setPickedId] = useState<string>();
-	const starter = starters.find(({ id }) => id === pickedId) ?? starters[0];
-	const [title, setTitle] = useState("");
 	const [bindings, setBindings] = useState<Record<string, string>>({});
-	const created = useRef<OsGadget | null>(null);
+	const suggestions = new Map(
+		starters.map((starter) => [
+			starter.id,
+			suggestedSheets(
+				starter.slots,
+				starterSlotColumns(starter.app.manifest),
+				sheetHeaders,
+			),
+		]),
+	);
+	const sheetFor = (starter: AppStarter, slot: string) =>
+		bindings[`${starter.id}:${slot}`] ??
+		suggestions.get(starter.id)?.get(slot) ??
+		CONNECT_LATER;
+	const created = useRef(new Map<string, OsGadget>());
 
 	const create = useMutation({
 		mutationFn: async (chosen: AppStarter) => {
@@ -276,9 +349,9 @@ export function CreateAppDialog({
 			);
 			const slotMap = new Map<string, string>();
 			for (const { slot } of chosen.slots) {
-				const outputId = bindings[`${chosen.id}:${slot}`];
+				const outputId = sheetFor(chosen, slot);
 				const sheet =
-					outputId && outputId !== CONNECT_LATER
+					outputId !== CONNECT_LATER
 						? sheets.find((row) => row.id === outputId)
 						: undefined;
 				const target = sheet ? await bindSheet(sheet, slot) : null;
@@ -326,21 +399,20 @@ export function CreateAppDialog({
 				return resource.slot ?? slot;
 			}
 
-			const name = title.trim() || chosen.app.name;
+			// A retry after a failed first revision reuses the app it made.
 			const gadget =
-				created.current?.workspaceId === workspaceId
-					? created.current
-					: (
-							await osApi.osWorkspaces.gadgets.create({
-								workspaceId,
-								name,
-								description:
-									chosen.app.manifest.description ??
-									chosen.description ??
-									undefined,
-							})
-						).gadget;
-			created.current = gadget;
+				created.current.get(chosen.id) ??
+				(
+					await osApi.osWorkspaces.gadgets.create({
+						workspaceId,
+						name: chosen.app.name,
+						description:
+							chosen.app.manifest.description ??
+							chosen.description ??
+							undefined,
+					})
+				).gadget;
+			created.current.set(chosen.id, gadget);
 			const { gadget: revised } = await osApi.osWorkspaces.gadgets.revise({
 				workspaceId,
 				gadgetId: gadget.id,
@@ -383,140 +455,130 @@ export function CreateAppDialog({
 				if (!open && !pending) onClose();
 			}}
 		>
-			<DialogContent showCloseButton={!pending}>
+			<DialogContent size="xl" showCloseButton={!pending}>
 				<DialogHeader>
-					<DialogTitle>New app</DialogTitle>
+					<DialogTitle>App gallery</DialogTitle>
 					<DialogDescription>
-						Start from a published template. The app reads the sheets you
-						connect here, and you can change it afterwards.
+						Add a starter app to this workspace. It reads the sheet shown on its
+						card, and you can change the app afterwards.
 					</DialogDescription>
 				</DialogHeader>
-				<form
-					className="grid gap-4"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (starter && !pending) create.mutate(starter);
-					}}
-				>
-					{loadFailed && (
-						<LoadError
-							title="Templates could not be loaded"
-							error={published.error ?? gallery.error}
-							onRetry={() => {
-								if (published.isError) void published.refetch();
-								if (gallery.isError) void gallery.refetch();
-							}}
-							retrying={published.isFetching || gallery.isFetching}
-						/>
-					)}
-					{loading && !loadFailed && <ListSkeleton rows={3} />}
-					{!loading && !loadFailed && starters.length === 0 && (
-						<Text as="p" role="body" tone="secondary" className="m-0">
-							No app templates are available yet.{" "}
-							<Link href="/blueprints">Open Templates</Link> to publish one.
-						</Text>
-					)}
-					{starter && (
-						<>
-							<div className="grid gap-2">
-								<Label htmlFor="new-app-title">Title</Label>
-								<Input
-									id="new-app-title"
-									aria-label="Title"
-									value={title}
-									onChange={(event) => setTitle(event.target.value)}
-									placeholder={starter.app.name}
-									maxLength={120}
-									disabled={pending}
-									autoFocus
-								/>
-							</div>
-							<Radio.Group
-								legend="Template"
-								appearance="card"
-								value={starter.id}
-								onValueChange={(id) => setPickedId(String(id))}
-								disabled={pending}
+				{loadFailed && (
+					<LoadError
+						title="Starter apps could not be loaded"
+						error={published.error ?? gallery.error}
+						onRetry={() => {
+							if (published.isError) void published.refetch();
+							if (gallery.isError) void gallery.refetch();
+						}}
+						retrying={published.isFetching || gallery.isFetching}
+					/>
+				)}
+				{loading && !loadFailed && <ListSkeleton rows={3} />}
+				{!loading && !loadFailed && starters.length === 0 && (
+					<Text as="p" role="body" tone="secondary" className="m-0">
+						No starter apps are available yet.{" "}
+						<Link href="/blueprints">Open Templates</Link> to publish one.
+					</Text>
+				)}
+				{create.isError && (
+					<Alert variant="destructive">
+						<AlertTitle>App not added</AlertTitle>
+						<AlertDescription>{create.error.message}</AlertDescription>
+					</Alert>
+				)}
+				{outputs.isError && (
+					<LoadError
+						title="Sheets could not be loaded"
+						error={outputs.error}
+						onRetry={() => void outputs.refetch()}
+						retrying={outputs.isFetching}
+					/>
+				)}
+				{starters.length > 0 && (
+					<ul
+						aria-label="Starter apps"
+						className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2"
+					>
+						{starters.map((starter) => (
+							<li
+								key={starter.id}
+								aria-label={starter.name}
+								className="flex min-w-0"
 							>
-								{starters.map((option) => (
-									<Radio.Item
-										key={option.id}
-										value={option.id}
-										label={option.name}
-										description={
-											option.app.manifest.description ??
-											option.description ??
-											undefined
-										}
-									/>
-								))}
-							</Radio.Group>
-							{starter.slots.length > 0 && (
-								<div className="grid gap-3">
-									{starter.slots.map(({ slot, label }) => {
-										const key = `${starter.id}:${slot}`;
-										return (
-											<KumoSelect
-												key={key}
-												id={`new-app-${slot}`}
-												label={label}
-												value={bindings[key] ?? CONNECT_LATER}
-												items={[
-													{ value: CONNECT_LATER, label: "Connect later" },
-													...sheets.map((sheet) => ({
-														value: sheet.id,
-														label: sheet.title,
-													})),
-												]}
-												onValueChange={(value) => {
-													if (value)
-														setBindings((current) => ({
-															...current,
-															[key]: value,
-														}));
-												}}
-												disabled={pending || outputs.isPending}
-											/>
-										);
-									})}
-									{outputs.isSuccess && sheets.length === 0 && (
-										<Text as="p" role="label" tone="secondary" className="m-0">
-											This workspace has no sheets yet. The app opens without
-											data until a sheet is connected to it.
-										</Text>
-									)}
-									{outputs.isError && (
-										<LoadError
-											title="Sheets could not be loaded"
-											error={outputs.error}
-											onRetry={() => void outputs.refetch()}
-											retrying={outputs.isFetching}
+								<Card size="sm">
+									<CardContent>
+										<AppStarterPreview
+											app={starter.app}
+											workspaceId={workspaceId}
 										/>
+									</CardContent>
+									<CardHeader>
+										<CardTitle>{starter.name}</CardTitle>
+										<CardDescription>
+											{starter.app.manifest.description ?? starter.description}
+										</CardDescription>
+									</CardHeader>
+									{starter.slots.length > 0 && (
+										<CardContent className="grid gap-3">
+											{starter.slots.map(({ slot, label }) => (
+												<KumoSelect
+													key={slot}
+													id={`new-app-${starter.id}-${slot}`}
+													label={label}
+													value={sheetFor(starter, slot)}
+													items={[
+														{ value: CONNECT_LATER, label: "Connect later" },
+														...sheets.map((sheet) => ({
+															value: sheet.id,
+															label: sheet.title,
+														})),
+													]}
+													onValueChange={(value) => {
+														if (value)
+															setBindings((current) => ({
+																...current,
+																[`${starter.id}:${slot}`]: value,
+															}));
+													}}
+													disabled={pending || outputs.isPending || matching}
+												/>
+											))}
+											{starter.slots.every(
+												({ slot }) => sheetFor(starter, slot) === CONNECT_LATER,
+											) &&
+												!outputs.isPending &&
+												!matching && (
+													<Text
+														as="p"
+														role="label"
+														tone="secondary"
+														className="m-0"
+													>
+														{sheets.length === 0
+															? "This workspace has no sheets yet. The app opens without data until a sheet is connected to it."
+															: "No sheet here has this app's columns. Pick one, or connect a sheet after adding."}
+													</Text>
+												)}
+										</CardContent>
 									)}
-								</div>
-							)}
-						</>
-					)}
-					{create.isError && (
-						<Alert variant="destructive">
-							<AlertTitle>App not created</AlertTitle>
-							<AlertDescription>{create.error.message}</AlertDescription>
-						</Alert>
-					)}
-					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={pending}
-							onClick={onClose}
-						>
-							Cancel
-						</Button>
-						<Button type="submit" loading={pending} disabled={!starter}>
-							Create app
-						</Button>
-					</DialogFooter>
-				</form>
+									<CardFooter className="mt-auto">
+										<Button
+											type="button"
+											size="sm"
+											aria-label={`Add ${starter.name}`}
+											loading={pending && create.variables?.id === starter.id}
+											disabled={pending || matching}
+											onClick={() => create.mutate(starter)}
+										>
+											Add
+										</Button>
+									</CardFooter>
+								</Card>
+							</li>
+						))}
+					</ul>
+				)}
 			</DialogContent>
 		</Dialog>
 	);
