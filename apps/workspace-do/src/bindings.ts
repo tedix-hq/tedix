@@ -737,6 +737,8 @@ export function buildWorkspaceBindings(
 		accept: (input: { workItemId: string; doneWhen: string }) =>
 			runPort().acceptWork(input),
 		runs: () => runPort().listRuns(),
+		runnerHealth: (input?: { projectId?: string }) =>
+			runPort().runnerHealth(input?.projectId),
 		factoryHealth: (input?: { factory?: string; runs?: number }) =>
 			runPort().factoryHealth(input ?? {}),
 		create: async ({
@@ -1159,6 +1161,7 @@ export function buildWorkspaceBindings(
 				link: { riskTier: "read", blastRadius: "none" },
 				offer: { riskTier: "read", blastRadius: "none" },
 				runs: { riskTier: "read", blastRadius: "none" },
+				runnerHealth: { riskTier: "read", blastRadius: "none" },
 				factoryHealth: { riskTier: "read", blastRadius: "none" },
 				comment: { riskTier: "bounded_write", blastRadius: "single_resource" },
 				accept: { riskTier: "bounded_write", blastRadius: "single_resource" },

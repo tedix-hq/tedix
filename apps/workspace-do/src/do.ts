@@ -9662,6 +9662,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	factoryHealth(...args: unknown[]) {
 		return this.#call("factoryHealth", args);
 	}
+	runnerHealth(...args: unknown[]) {
+		return this.#call("runnerHealth", args);
+	}
 	comment(...args: unknown[]) {
 		return this.#call("comment", args);
 	}

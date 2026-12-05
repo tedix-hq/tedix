@@ -2161,6 +2161,7 @@ export async function listLatestWorkAttemptSummaries(
 		workItemIds: string[];
 		includeDelivery?: boolean;
 		includeFirstStart?: boolean;
+		includeAttemptNumber?: boolean;
 	},
 ) {
 	const summaries = new Map<
@@ -2172,6 +2173,7 @@ export async function listLatestWorkAttemptSummaries(
 			finishedAt: string | null;
 			workItemVersion: number | null;
 			firstAttemptStartedAt?: string | null;
+			attemptNumber?: number;
 			delivery?: {
 				landedAt: string | null;
 				verifiedAt: string | null;
@@ -2230,6 +2232,9 @@ export async function listLatestWorkAttemptSummaries(
 				outcome: workAttempts.outcome,
 				finishedAt: workAttempts.finishedAt,
 				...delivery,
+				...(params.includeAttemptNumber
+					? { attemptNumber: workAttempts.attemptNumber }
+					: {}),
 				...(firstStart
 					? {
 							firstAttemptStartedAt: sql<string | null>`(${firstStart})`.as(

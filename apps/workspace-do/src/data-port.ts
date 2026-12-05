@@ -153,7 +153,26 @@ export interface OpenWorkList {
 	projects: Array<{ id: string; key: string; name: string; open: number }>;
 }
 
-/** A run in progress, from its live Attempt. */
+/** Fresh dispatcher reports and a bounded page of accepted Work. */
+export interface RunnerHealthReport {
+	observedAt: string;
+	projectId: string | null;
+	dispatcher: {
+		runningLanes: number;
+		inFlightJobs: number;
+		lastAdmissionAt: string | null;
+	} | null;
+	hasMoreWork: boolean;
+	work: Array<{
+		id: string;
+		title: string;
+		readiness: string;
+		ready: boolean;
+		reasons: string[];
+		attemptNumber: number;
+	}>;
+}
+
 export interface FactoryHealthReport {
 	checkedAt: string;
 	factories: Array<{
@@ -318,6 +337,7 @@ export interface WorkspaceRunPort {
 		factory?: string;
 		runs?: number;
 	}): Promise<FactoryHealthReport>;
+	runnerHealth(projectId?: string): Promise<RunnerHealthReport>;
 	getWork(workItemId: string): Promise<WorkItemDetail>;
 	commentOnWork(input: { workItemId: string; body: string }): Promise<{
 		id: string;

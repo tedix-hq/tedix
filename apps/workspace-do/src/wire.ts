@@ -832,6 +832,7 @@ export function stepLabel(
 			get: "Reading a Work item",
 			runs: "Reading what is running",
 			factoryHealth: "Reading factory run history",
+			runnerHealth: "Reading dispatcher health and Work readiness",
 			comment: "Commenting on a Work item",
 			accept: "Accepting a Work item",
 			create: "Filing a Work Item",

@@ -109,8 +109,14 @@ import {
 } from "@tedix/db/queries/work-items/attempt-steps";
 import {
 	LIVE_WORK_ATTEMPT_RUNTIME_STATES,
+	listLatestWorkAttemptSummaries,
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempts";
+import {
+	getDispatcherHealthSettings,
+	listDispatcherHealthReports,
+} from "@tedix/db/queries/work-items/dispatcher-health";
+import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import {
@@ -172,6 +178,7 @@ import type {
 	ResourceSummary,
 	CreateWorkInput,
 	FactoryHealthReport,
+	RunnerHealthReport,
 	LiveRunSummary,
 	OpenWorkList,
 	WorkItemDetail,
@@ -1834,6 +1841,67 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 				actor,
 			}),
 		);
+	}
+
+	async runnerHealth(projectId?: string): Promise<RunnerHealthReport> {
+		const projectIds = await this.#workProjectIds();
+		if (projectIds && (!projectId || !projectIds.includes(projectId)))
+			throw new Error("Specify a project linked to this workspace");
+
+		const orgId = this.deps.organizationId;
+		const now = new Date();
+		const observedAt = now.toISOString();
+		const [page, reports, settings] = await Promise.all([
+			listWorkItemReadinessProjection(this.deps.core, {
+				orgId,
+				projectId,
+				observedAt,
+				limit: 50,
+			}),
+			projectIds ? [] : listDispatcherHealthReports(this.deps.core, orgId),
+			projectIds ? null : getDispatcherHealthSettings(this.deps.core, orgId),
+		]);
+		const attempts = await listLatestWorkAttemptSummaries(this.deps.core, {
+			orgId,
+			workItemIds: page.data.map(({ workItem }) => workItem.id),
+			includeAttemptNumber: true,
+		});
+		const lanes = settings
+			? reports.filter(
+					(report) =>
+						report.running &&
+						Math.floor(
+							Math.max(0, now.getTime() - Date.parse(report.reportedAt)) / 1000,
+						) <= settings.reportStaleAfterSeconds,
+				)
+			: null;
+		const admissions = lanes?.flatMap(
+			({ lastAdmissionAt }) => lastAdmissionAt ?? [],
+		);
+
+		return {
+			observedAt,
+			projectId: projectId ?? null,
+			dispatcher: lanes && {
+				runningLanes: lanes.length,
+				inFlightJobs: lanes.reduce(
+					(total, lane) => total + (lane.duty?.activity?.currentCount ?? 0),
+					0,
+				),
+				lastAdmissionAt: admissions?.sort().at(-1) ?? null,
+			},
+			hasMoreWork: page.hasMore,
+			work: page.data.map(({ workItem, readiness }) => ({
+				id: workItem.id,
+				title: wrapUntrustedInput(workItem.title, "work_item"),
+				readiness: readiness.state,
+				ready: readiness.ready,
+				reasons: readiness.reasons.map(({ detail }) =>
+					wrapUntrustedInput(detail, "dispatch_reason"),
+				),
+				attemptNumber: attempts.get(workItem.id)?.attemptNumber ?? 0,
+			})),
+		};
 	}
 
 	async factoryHealth(input: {

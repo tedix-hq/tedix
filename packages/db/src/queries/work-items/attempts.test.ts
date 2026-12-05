@@ -62,6 +62,12 @@ describe("latest Work Attempt summaries", () => {
 			finishedAt: "2026-10-02",
 			workItemVersion: 7,
 		});
+		const numbered = await listLatestWorkAttemptSummaries(db, {
+			orgId: "org",
+			workItemIds: [IDS.workItemId],
+			includeAttemptNumber: true,
+		});
+		expect(numbered.get(IDS.workItemId)?.attemptNumber).toBe(2);
 		expect(
 			(
 				await listLatestWorkAttemptSummaries(db, {

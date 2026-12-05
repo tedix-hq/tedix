@@ -324,6 +324,47 @@ describe("workspace bindings", () => {
 		expect(records[0]?.outcome).toBe("applied");
 	});
 
+	test("runner health forwards a project and records a read", async () => {
+		const adapters = createInMemoryAdapters();
+		const report = {
+			observedAt: "2026-12-05T13:00:00Z",
+			projectId: "p",
+			dispatcher: null,
+			hasMoreWork: false,
+			work: [
+				{
+					id: "1",
+					title: "Held task",
+					readiness: "evaluation_required",
+					ready: false,
+					reasons: ["Awaiting a reply"],
+					attemptNumber: 124,
+				},
+			],
+		};
+		const env = buildWorkspaceBindings({
+			data: fakeData(),
+			runs: {
+				runnerHealth: async (projectId?: string) => {
+					expect(projectId).toBe("p");
+					return report;
+				},
+			} as Parameters<typeof buildWorkspaceBindings>[0]["runs"],
+			compliance: adapters.compliance,
+			accountability: adapters.accountability,
+			actor: { id: "u1", kind: "user", organizationId: "o" },
+			source: { surface: "workspace_object", traceId: "t" },
+		});
+		expect(await env.work.runnerHealth({ projectId: "p" })).toEqual(report);
+		expect(await adapters.accountability.list()).toMatchObject([
+			{
+				operation: "runnerHealth",
+				decision: { riskTier: "read" },
+				outcome: "applied",
+			},
+		]);
+	});
+
 	test("filing a Work Item is a bounded write that holds for approval", async () => {
 		const make = (ask: boolean) => {
 			const adapters = createInMemoryAdapters(
