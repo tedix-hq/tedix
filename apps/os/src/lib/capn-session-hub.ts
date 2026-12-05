@@ -40,3 +40,7 @@ export function resetSharedCapnSessionHub(): void {
 export function probeSharedCapnSessionHub(): Promise<boolean> {
 	return sharedHub?.probe() ?? Promise.resolve(false);
 }
+
+export function refreshSharedCapnSession(): void {
+	sharedHub?.invalidate();
+}

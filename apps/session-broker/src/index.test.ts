@@ -1291,6 +1291,46 @@ describe("public Worker isolation", () => {
 		}
 	});
 
+	it.each([true, false])(
+		"finishes OS frame renewal in the product callback (refresh cookie present: %s)",
+		async (hasRefresh) => {
+			const intentId = crypto.randomUUID().replaceAll("-", "").padEnd(43, "s");
+			const user = "user-renewal";
+			const intent = brokerIntent(intentId, { renewalSubject: user });
+			await env.SESSION_INTENTS.getByName(intentId).initialize(intent);
+			const now = Math.floor(Date.now() / 1000);
+			const refresh = jwt({ exp: now + 2400, iat: now, sub: user });
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () =>
+					selectedSession(
+						jwt({ dct: intent.tenantId, exp: now + 300, sub: user }),
+						"refresh-renewed",
+					),
+				),
+			);
+			const response = await SELF.fetch(
+				`https://auth.tedix.dev/tedix/session/authorize?intent=${intentId}`,
+				{
+					headers: {
+						...(hasRefresh && { Cookie: `TEDIX_DSR=${refresh}` }),
+						"Sec-Fetch-Dest": "iframe",
+						"Sec-Fetch-Site": "same-site",
+					},
+					redirect: "manual",
+				},
+			);
+			expect(response.status).toBe(302);
+			const location = new URL(response.headers.get("Location")!);
+			expect(location.origin).toBe(intent.targetOrigin);
+			expect(location.pathname).toBe(SESSION_BROKER_CALLBACK_PATHS.os);
+			expect(location.searchParams.has("code")).toBe(hasRefresh);
+			expect(location.searchParams.get("error")).toBe(
+				hasRefresh ? null : "reauth_required",
+			);
+		},
+	);
+
 	it("sends one refresh recovery to central login, expires ambiguous cookies, and then fails closed", async () => {
 		const intentId = crypto.randomUUID().replaceAll("-", "").padEnd(43, "b");
 		const intent = brokerIntent(intentId);

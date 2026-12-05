@@ -35,6 +35,7 @@ export interface ProductSessionBrokerOptions {
 }
 
 export interface StartProductSessionBrokerInput extends ProductSessionBrokerOptions {
+	renewalSubject?: string;
 	operation: SessionBrokerOperation;
 	redirectPath: string;
 	request: Request;
@@ -42,6 +43,8 @@ export interface StartProductSessionBrokerInput extends ProductSessionBrokerOpti
 }
 
 export interface FinishProductSessionBrokerInput extends ProductSessionBrokerOptions {
+	preserveSessionOnFailure?: boolean;
+	currentSubject?: string;
 	request: Request;
 }
 
@@ -232,6 +235,7 @@ export async function startProductSessionBroker(
 	const result = await input.broker.createIntent({
 		customHost: input.customHost,
 		operation: input.operation,
+		...(input.renewalSubject && { renewalSubject: input.renewalSubject }),
 		redirectPath,
 		stateHash: await stateHash(state),
 		targetOrigin,
@@ -357,7 +361,7 @@ export function continueProductSessionBroker(input: {
 
 function callbackFailure(
 	correlationCookie: string,
-	productCookie: string,
+	productCookie: string | null,
 	correlation: ProductSessionCorrelation | null,
 	error: string,
 	failureRedirectPath: string | undefined,
@@ -372,9 +376,9 @@ function callbackFailure(
 	location.searchParams.set("error", error);
 	const headers = new Headers();
 	headers.append("Set-Cookie", expireCookie(correlationCookie));
-	// Any failed exchange leaves the browser's prior product session suspect.
-	// Clear it so reload/login recovery cannot loop on a stale credential.
-	headers.append("Set-Cookie", expireCookie(productCookie));
+	// Interactive recovery clears the prior session to avoid a redirect loop.
+	// Background renewal leaves a still-valid product session usable.
+	if (productCookie) headers.append("Set-Cookie", expireCookie(productCookie));
 	return redirectResponse(`${location.pathname}${location.search}`, headers);
 }
 
@@ -388,6 +392,9 @@ export async function finishProductSessionBroker(
 		});
 	}
 	const url = new URL(input.request.url);
+	const failedSessionCookie = input.preserveSessionOnFailure
+		? null
+		: input.productCookie;
 	const correlation = parseCorrelation(
 		input.request.headers.get("Cookie"),
 		input.correlationCookie,
@@ -401,7 +408,7 @@ export async function finishProductSessionBroker(
 	) {
 		return callbackFailure(
 			input.correlationCookie,
-			input.productCookie,
+			failedSessionCookie,
 			correlation,
 			"invalid_request",
 			input.failureRedirectPath,
@@ -422,7 +429,7 @@ export async function finishProductSessionBroker(
 	} catch {
 		return callbackFailure(
 			input.correlationCookie,
-			input.productCookie,
+			failedSessionCookie,
 			null,
 			"invalid_request",
 			input.failureRedirectPath,
@@ -433,7 +440,7 @@ export async function finishProductSessionBroker(
 	if (brokerError) {
 		return callbackFailure(
 			input.correlationCookie,
-			input.productCookie,
+			failedSessionCookie,
 			correlation,
 			brokerError,
 			input.failureRedirectPath,
@@ -445,7 +452,7 @@ export async function finishProductSessionBroker(
 	if (!intentId || !code || intentId !== correlation.intentId) {
 		return callbackFailure(
 			input.correlationCookie,
-			input.productCookie,
+			failedSessionCookie,
 			correlation,
 			"invalid_request",
 			input.failureRedirectPath,
@@ -471,6 +478,12 @@ export async function finishProductSessionBroker(
 			if (result.kind !== "session")
 				throw new Error("Unexpected logout result");
 			if (
+				input.preserveSessionOnFailure &&
+				result.subject !== input.currentSubject
+			) {
+				throw new Error("Renewal session user mismatch");
+			}
+			if (
 				(correlation.operation === "issue_session" || correlation.customHost) &&
 				result.tenantId !== correlation.tenantId
 			) {
@@ -489,7 +502,7 @@ export async function finishProductSessionBroker(
 	} catch {
 		return callbackFailure(
 			input.correlationCookie,
-			input.productCookie,
+			failedSessionCookie,
 			correlation,
 			"session_unavailable",
 			input.failureRedirectPath,

@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { useQuery } from "@tanstack/react-query";
-import { OS_BROKER_RENEWAL_WINDOW_SECONDS } from "@/auth/broker-session.shared";
+import {
+	OS_BROKER_RENEWAL_WINDOW_SECONDS,
+	OS_BROKER_RENEW_PATH,
+} from "@/auth/broker-session.shared";
+import { refreshSharedCapnSession } from "@/lib/capn-session-hub";
 import type { OsIdentity } from "@/lib/os-identity-context";
 import { reportOsIssue } from "@/lib/error-reporting/install";
 
@@ -57,6 +61,7 @@ export interface BrokerStatus {
 	authenticated: boolean;
 	expiresAt?: number | null;
 	renewalRequired?: boolean;
+	subject?: string;
 	user?: OsIdentity;
 }
 
@@ -235,6 +240,26 @@ export function shouldAttemptSilentOsResume(
 	return true;
 }
 
+function loadRenewalFrame(signal: AbortSignal): Promise<void> {
+	return new Promise((resolve) => {
+		const frame = document.createElement("iframe");
+		const finish = () => {
+			window.clearTimeout(timeout);
+			signal.removeEventListener("abort", finish);
+			frame.remove();
+			resolve();
+		};
+		const timeout = window.setTimeout(finish, OS_BROKER_STATUS_TIMEOUT_MS);
+		signal.addEventListener("abort", finish, { once: true });
+		frame.hidden = true;
+		frame.title = "Tedix session renewal";
+		frame.setAttribute("sandbox", "allow-same-origin");
+		frame.addEventListener("load", finish, { once: true });
+		frame.src = OS_BROKER_RENEW_PATH;
+		document.body.append(frame);
+	});
+}
+
 /**
  * Fetch the broker session status, resume through the broker when required, and
  * pre-renew inside the server-owned window. Returns the raw status plus the
@@ -247,13 +272,50 @@ export function useOsBrokerSessionStatus(brokerPrefix: BrokerPrefix): {
 	retryStatus: () => void;
 	resumeThroughBroker: () => void;
 	redirectStarted: boolean;
+	preservedStatus: BrokerStatus | null;
+	renewalFailed: boolean;
+	accountChanged: boolean;
 } {
 	const query = useQuery(brokerStatusQueryOptions(brokerPrefix));
 	const status = query.data ?? null;
 	const unavailable = query.isError && !query.isFetching;
-	const retryStatus = () => {
-		void query.refetch();
-	};
+	const { refetch } = query;
+	const retryStatus = useCallback(() => {
+		void refetch({ cancelRefetch: false });
+	}, [refetch]);
+	const lastAuthenticated = useRef<BrokerStatus | null>(null);
+	const product = brokerPrefix === "/auth/session-broker";
+	const previous = product ? lastAuthenticated.current : null;
+	const accountChanged = Boolean(
+		previous?.subject && status?.subject && previous.subject !== status.subject,
+	);
+	const preservedStatus = status?.authenticated ? status : previous;
+	const expiresAt = preservedStatus?.expiresAt;
+	const [failedExpiry, setFailedExpiry] = useState<number | null>(null);
+	const renewalFailed = Boolean(
+		previous &&
+		((failedExpiry !== null && failedExpiry === expiresAt) ||
+			(!status?.authenticated && !query.isFetching)),
+	);
+
+	useEffect(() => {
+		if (!product || !status?.authenticated) return;
+		if (accountChanged) {
+			window.location.reload();
+			return;
+		}
+		const prior = lastAuthenticated.current;
+		lastAuthenticated.current = status;
+		if (prior?.expiresAt && status.expiresAt !== prior.expiresAt) {
+			refreshSharedCapnSession();
+		}
+	}, [accountChanged, product, status]);
+
+	useEffect(() => {
+		if (!renewalFailed) return;
+		window.addEventListener("focus", retryStatus);
+		return () => window.removeEventListener("focus", retryStatus);
+	}, [renewalFailed, retryStatus]);
 	const redirectStarted = useRef(false);
 	// A flow continuation suppresses the automatic broker bounce exactly like a
 	// broker error: the login surface must mount first so the magic-link
@@ -274,20 +336,62 @@ export function useOsBrokerSessionStatus(brokerPrefix: BrokerPrefix): {
 	}, [brokerPrefix]);
 
 	useEffect(() => {
-		if (!status || !shouldResumeOsBroker(status, hasBrokerError)) return;
+		if (
+			preservedStatus?.authenticated ||
+			!status ||
+			!shouldResumeOsBroker(status, hasBrokerError)
+		)
+			return;
 		resumeThroughBroker();
-	}, [hasBrokerError, resumeThroughBroker, status]);
+	}, [hasBrokerError, preservedStatus, resumeThroughBroker, status]);
 
 	useEffect(() => {
-		if (!status?.authenticated || !status.expiresAt) return;
-		const renewAt =
-			status.expiresAt * 1000 - OS_BROKER_RENEWAL_WINDOW_SECONDS * 1000;
+		if (!expiresAt || accountChanged) return;
+		const renewAt = (expiresAt - OS_BROKER_RENEWAL_WINDOW_SECONDS) * 1000;
+		const controller = new AbortController();
+		const { signal } = controller;
+
+		const renew = async () => {
+			const checkStatus = async () => {
+				const result = await refetch({ cancelRefetch: false });
+				return result.isSuccess ? result.data : undefined;
+			};
+			const current = await checkStatus();
+			if (signal.aborted || (current?.expiresAt ?? 0) > expiresAt) return;
+			if (current?.authenticated) {
+				await loadRenewalFrame(signal);
+				if (signal.aborted) return;
+				const updated = await checkStatus();
+				if ((updated?.expiresAt ?? 0) > expiresAt) return;
+			}
+			if (!signal.aborted) setFailedExpiry(expiresAt);
+		};
+
 		const timer = window.setTimeout(
-			resumeThroughBroker,
+			() => {
+				if (!product) {
+					resumeThroughBroker();
+					return;
+				}
+				// The product cookie and renewal correlation are shared across tabs.
+				const pending = navigator.locks
+					? navigator.locks.request(
+							"tedix-os-session-renewal",
+							{ signal },
+							renew,
+						)
+					: renew();
+				void pending.catch(() => {
+					if (!signal.aborted) setFailedExpiry(expiresAt);
+				});
+			},
 			Math.max(0, renewAt - Date.now()),
 		);
-		return () => window.clearTimeout(timer);
-	}, [resumeThroughBroker, status]);
+		return () => {
+			window.clearTimeout(timer);
+			controller.abort();
+		};
+	}, [accountChanged, expiresAt, product, refetch, resumeThroughBroker]);
 
 	return {
 		status,
@@ -295,5 +399,8 @@ export function useOsBrokerSessionStatus(brokerPrefix: BrokerPrefix): {
 		retryStatus,
 		resumeThroughBroker,
 		redirectStarted: redirectStarted.current,
+		preservedStatus,
+		renewalFailed,
+		accountChanged,
 	};
 }

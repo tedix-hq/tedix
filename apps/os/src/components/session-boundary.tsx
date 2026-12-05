@@ -11,6 +11,7 @@ import {
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import {
 	type BrokerPrefix,
+	buildBrokerStartPath,
 	clearSilentOsResumeAttempt,
 	hasAttemptedSilentOsResume,
 	isDescopeFlowContinuation,
@@ -51,6 +52,9 @@ function BrokerSessionBoundary({
 		retryStatus,
 		redirectStarted,
 		resumeThroughBroker,
+		preservedStatus,
+		renewalFailed,
+		accountChanged,
 	} = useOsBrokerSessionStatus(brokerPrefix);
 	// Silent session resume: a browser holding a valid central Descope refresh
 	// cookie but no host product session gets ONE unattended pass through the
@@ -67,6 +71,7 @@ function BrokerSessionBoundary({
 	// first would strip the parameters and discard the authentication.
 	const flowContinuation = isDescopeFlowContinuation(window.location.href);
 	const silentResume =
+		!preservedStatus?.authenticated &&
 		status !== null &&
 		shouldAttemptSilentOsResume(
 			status,
@@ -90,7 +95,7 @@ function BrokerSessionBoundary({
 	if (flowContinuation && !status?.authenticated) {
 		return renderLogin(brokerPrefix);
 	}
-	if (unavailable) {
+	if (unavailable && !preservedStatus?.authenticated) {
 		return (
 			<main className="centered-state" role="alert">
 				<TedixBrandMark />
@@ -102,7 +107,11 @@ function BrokerSessionBoundary({
 			</main>
 		);
 	}
-	if (!status || status.renewalRequired || redirectStarted || silentResume) {
+	if (
+		accountChanged ||
+		(!preservedStatus?.authenticated &&
+			(!status || status.renewalRequired || redirectStarted || silentResume))
+	) {
 		return (
 			<main className="centered-state" aria-busy="true">
 				<TedixBrandMark />
@@ -111,13 +120,37 @@ function BrokerSessionBoundary({
 			</main>
 		);
 	}
-	if (!status.authenticated) {
+	if (!preservedStatus?.authenticated) {
 		return renderLogin(brokerPrefix);
 	}
 	return (
 		<OsIdentityContext.Provider
-			value={status.user ?? { name: "Tedix member", email: "" }}
+			value={preservedStatus.user ?? { name: "Tedix member", email: "" }}
 		>
+			{renewalFailed && (
+				<div
+					role="alert"
+					className="fixed inset-x-4 top-4 z-50 mx-auto flex w-fit flex-wrap items-center gap-2 rounded-lg border border-kumo-line bg-kumo-base p-3 shadow-lg type-tedix-control"
+				>
+					<p>
+						We couldn't renew your session. Sign in again, then return to this
+						tab.
+					</p>
+					<Button
+						variant="outline"
+						size="sm"
+						render={
+							<a
+								href={buildBrokerStartPath(brokerPrefix)}
+								target="_blank"
+								rel="noopener"
+							/>
+						}
+					>
+						Sign in again
+					</Button>
+				</div>
+			)}
 			{children}
 		</OsIdentityContext.Provider>
 	);

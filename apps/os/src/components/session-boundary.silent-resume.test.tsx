@@ -86,7 +86,7 @@ afterEach(() => {
 	act(() => root.unmount());
 	queryClient.clear();
 	container.remove();
-	replaceSpy.mockRestore();
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	window.sessionStorage.clear();
 	window.history.replaceState({}, "", "/");
@@ -195,6 +195,52 @@ describe("SessionBoundary silent session resume", () => {
 					container.querySelector("[data-authenticated-child]"),
 				).not.toBeNull(),
 			);
+			expect(replaceSpy).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(["renewed", "missing refresh cookie"] as const)(
+		"keeps the mounted chat when background renewal reports %s",
+		async (outcome) => {
+			const frames = document.createDocumentFragment();
+			vi.spyOn(document.body, "append").mockImplementation((...nodes) => {
+				frames.append(...nodes);
+			});
+			const now = Math.floor(Date.now() / 1000);
+			const active = {
+				authenticated: true,
+				subject: "user-1",
+				expiresAt: now + 30,
+			};
+			stubBrokerStatus(active);
+			const fetchStatus = vi.mocked(fetch);
+			await renderBoundary();
+			const chat = container.querySelector("[data-authenticated-child]");
+			expect(chat).not.toBeNull();
+			await vi.waitFor(() =>
+				expect(
+					frames.querySelector('iframe[src="/auth/session-broker/renew"]'),
+				).not.toBeNull(),
+			);
+			const status =
+				outcome === "renewed"
+					? { ...active, expiresAt: now + 300 }
+					: { authenticated: false };
+			fetchStatus.mockResolvedValueOnce(Response.json(status));
+			await act(async () => {
+				frames
+					.querySelector('iframe[src="/auth/session-broker/renew"]')
+					?.dispatchEvent(new Event("load"));
+			});
+			await vi.waitFor(() => {
+				expect(container.querySelector("[data-authenticated-child]")).toBe(
+					chat,
+				);
+				expect(Boolean(container.querySelector('a[target="_blank"]'))).toBe(
+					outcome !== "renewed",
+				);
+			});
+			expect(fetchStatus).toHaveBeenCalledTimes(3);
 			expect(replaceSpy).not.toHaveBeenCalled();
 		},
 	);

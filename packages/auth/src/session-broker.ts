@@ -45,6 +45,8 @@ export interface SessionBrokerIntent {
 	intentId: string;
 	issuedAt: number;
 	operation: SessionBrokerOperation;
+	/** Verified OS user for a background renewal. */
+	renewalSubject?: string;
 	redirectPath: string;
 	stateHash: string;
 	surface: SessionBrokerSurface;
@@ -476,6 +478,17 @@ export function assertSessionBrokerIntent(
 		value.operation !== "outbound_connect"
 	) {
 		fail("INVALID_OPERATION", "Unsupported broker operation");
+	}
+	if (
+		value.renewalSubject !== undefined &&
+		(value.surface !== "os" ||
+			(value.operation !== "issue_session" &&
+				value.operation !== "resume_session") ||
+			typeof value.renewalSubject !== "string" ||
+			!value.renewalSubject ||
+			value.renewalSubject.length > 200)
+	) {
+		fail("INVALID_OPERATION", "Invalid OS renewal intent");
 	}
 	assertOpaqueReference(value.intentId, "INVALID_INTENT_ID");
 	assertSessionBrokerStateHash(value.stateHash);

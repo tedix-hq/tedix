@@ -60,6 +60,7 @@ import { handleCliOAuthRelay } from "./auth/cli-oauth-relay";
 import {
 	CLI_BROKER_SESSION_COOKIE,
 	handleOsSessionBroker,
+	isOsRenewalCallback,
 	OS_BROKER_SESSION_COOKIE,
 	type OsSessionBrokerEnv,
 } from "./auth/session-broker";
@@ -1281,7 +1282,14 @@ export async function handleOsRequest(
 				}
 			: undefined,
 	);
-	if (brokerResponse) return withSecurityHeaders(brokerResponse);
+	if (brokerResponse) {
+		return withSecurityHeaders(
+			brokerResponse,
+			isOsRenewalCallback(request) && brokerResponse.status === 200
+				? "SAMEORIGIN"
+				: "DENY",
+		);
+	}
 	if (url.pathname === DESCOPE_OUTBOUND_BRIDGE_PATH) {
 		const authenticated = withBrokerApiSession(
 			new Request(request.url, { headers: request.headers }),

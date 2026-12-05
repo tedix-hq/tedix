@@ -1,4 +1,5 @@
 export const OS_BROKER_RENEWAL_WINDOW_SECONDS = 60;
+export const OS_BROKER_RENEW_PATH = "/auth/session-broker/renew";
 
 /**
  * Broker-owned product sessions renew before hard expiry through the one

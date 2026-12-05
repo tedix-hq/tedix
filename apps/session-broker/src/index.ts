@@ -833,7 +833,7 @@ async function authorizeThroughCentralLogin(
 	brokerHostname: string,
 	osOrigin?: string,
 ): Promise<Response> {
-	if (!(await intentOwner.beginReauthentication())) {
+	if (intent.renewalSubject || !(await intentOwner.beginReauthentication())) {
 		return authorizeFailure(
 			intentOwner,
 			intent,
@@ -973,7 +973,12 @@ async function authorize(request: Request, env: BrokerEnv): Promise<Response> {
 		}
 		authenticatedSessionToken = submitted;
 	}
-	if (request.headers.get("Sec-Fetch-Dest") !== "document") {
+	const destination = request.headers.get("Sec-Fetch-Dest");
+	const renewalFrame =
+		request.method === "GET" &&
+		destination === "iframe" &&
+		request.headers.get("Sec-Fetch-Site") === "same-site";
+	if (destination !== "document" && !renewalFrame) {
 		return new Response("Top-level navigation required\n", {
 			status: 400,
 			headers: noStoreHeaders({ "Content-Type": "text/plain; charset=utf-8" }),
@@ -996,6 +1001,12 @@ async function authorize(request: Request, env: BrokerEnv): Promise<Response> {
 	const intent = await intentOwner.readPending();
 	if (!intent) {
 		return unavailableIntentResponse(osOrigin ?? SESSION_BROKER_LOGIN_ORIGIN);
+	}
+	if (renewalFrame !== (intent.renewalSubject !== undefined)) {
+		return new Response("Invalid session request\n", {
+			status: 400,
+			headers: noStoreHeaders(),
+		});
 	}
 	try {
 		await assertFreshCustomHost(env.API_SERVICE, intent);
@@ -1037,6 +1048,19 @@ async function authorize(request: Request, env: BrokerEnv): Promise<Response> {
 			intentOwner,
 			intent,
 			refreshValues.length > 1,
+			brokerHostname,
+			osOrigin,
+		);
+	}
+	if (
+		intent.renewalSubject &&
+		decodeUnverifiedJwtClaims(refreshValues[0]!)?.sub !== intent.renewalSubject
+	) {
+		return authorizeFailure(
+			intentOwner,
+			intent,
+			"reauth_required",
+			false,
 			brokerHostname,
 			osOrigin,
 		);
@@ -1162,7 +1186,9 @@ async function authorize(request: Request, env: BrokerEnv): Promise<Response> {
 				})
 			: await rotationOwner.resume({
 					refreshToken: refreshValues[0]!,
-					sessionToken: authenticatedSessionToken ?? descopeSessionValues[0],
+					sessionToken: intent.renewalSubject
+						? undefined
+						: (authenticatedSessionToken ?? descopeSessionValues[0]),
 					traceId,
 				});
 	if (!rotated.ok) {
@@ -1183,6 +1209,8 @@ async function authorize(request: Request, env: BrokerEnv): Promise<Response> {
 				: null;
 	if (
 		!claims?.sub ||
+		(intent.renewalSubject !== undefined &&
+			claims.sub !== intent.renewalSubject) ||
 		(grantedTenantId !== null &&
 			(!TENANT_ID_PATTERN.test(grantedTenantId) ||
 				claims.dct !== grantedTenantId)) ||

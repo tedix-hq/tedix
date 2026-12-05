@@ -57,6 +57,8 @@ export type SessionHub<T extends CapnConnection> = {
 	lease(): SessionLeaseHandle<T>;
 	/** Probe the current socket; false means no live session or a failed proof. */
 	probe(): Promise<boolean>;
+	/** Discard a socket dialed with older browser credentials. */
+	invalidate(): void;
 	/** Live leases. Zero MUST mean zero sockets. */
 	leaseCount(): number;
 	getGeneration(): number;
@@ -209,6 +211,9 @@ export function createSessionHub<T extends CapnConnection>(
 	};
 
 	return {
+		invalidate() {
+			if (root !== null || pending !== null) kill();
+		},
 		async probe() {
 			if (root === null || leases === 0) return false;
 			if (now() - lastProvenAt < CAPN_WAKE_PROBE_MIN_IDLE_MS) return true;

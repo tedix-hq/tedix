@@ -106,9 +106,14 @@ export function mountSessionBroker(
 	options?: {
 		installationOsOrigin?: string;
 		customHost?: SessionBrokerCustomHost;
+		renewal?: boolean;
 	},
 ) {
 	const policy = PRODUCT_SESSION_BROKER_POLICIES[surface];
+	const renewal = surface === "os" && options?.renewal === true;
+	const correlationCookie = renewal
+		? "__Host-tedix-os-renewal"
+		: policy.correlationCookie;
 	return {
 		/**
 		 * Same-origin bounce for a signed-out top-level navigation whose own
@@ -130,13 +135,15 @@ export function mountSessionBroker(
 				surface,
 			});
 		},
-		finish(request: Request) {
+		finish(request: Request, currentSubject?: string) {
 			return finishProductSessionBroker({
 				installationOsOrigin: options?.installationOsOrigin,
 				customHost: options?.customHost,
 				broker,
-				correlationCookie: policy.correlationCookie,
+				correlationCookie,
 				failureRedirectPath: policy.failureRedirectPath,
+				preserveSessionOnFailure: renewal,
+				currentSubject,
 				productCookie: policy.productCookie,
 				request,
 				surface,
@@ -146,10 +153,12 @@ export function mountSessionBroker(
 		start({
 			operation,
 			redirectPath,
+			renewalSubject,
 			request,
 			tenantId,
 		}: {
 			operation: SessionBrokerOperation;
+			renewalSubject?: string;
 			redirectPath: string;
 			request: Request;
 			tenantId: string | null;
@@ -158,15 +167,18 @@ export function mountSessionBroker(
 				installationOsOrigin: options?.installationOsOrigin,
 				customHost: options?.customHost,
 				broker,
-				correlationCookie: policy.correlationCookie,
+				correlationCookie,
 				operation,
 				productCookie: policy.productCookie,
 				redirectPath,
 				request,
-				requireSameOriginStart: !(
-					(surface === "os" && isOsDirectoryHandoff(request)) ||
-					(surface === "cms" && isCmsDirectoryHandoff(request))
-				),
+				renewalSubject,
+				requireSameOriginStart:
+					renewal ||
+					!(
+						(surface === "os" && isOsDirectoryHandoff(request)) ||
+						(surface === "cms" && isCmsDirectoryHandoff(request))
+					),
 				surface,
 				tenantId,
 			});

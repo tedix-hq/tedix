@@ -22,10 +22,12 @@ describe("OS broker status", () => {
 		validate.mockReset();
 	});
 
-	it("requires broker renewal during the final 60 seconds", async () => {
+	it("keeps a valid product session authenticated during the renewal window", async () => {
+		const expiresAt = Math.floor(Date.now() / 1000) + 59;
 		validate.mockResolvedValue({
 			aud: ["project"],
-			exp: Math.floor(Date.now() / 1000) + 59,
+			dct: "T-acme",
+			exp: expiresAt,
 			iat: Math.floor(Date.now() / 1000) - 1,
 			iss: "project",
 			sub: "user-1",
@@ -39,10 +41,10 @@ describe("OS broker status", () => {
 			"T-acme",
 		);
 
-		expect(response?.status).toBe(401);
-		expect(await response?.json()).toEqual({
-			authenticated: false,
-			renewalRequired: true,
+		expect(response?.status).toBe(200);
+		expect(await response?.json()).toMatchObject({
+			authenticated: true,
+			expiresAt,
 		});
 	});
 
@@ -72,6 +74,7 @@ describe("OS broker status", () => {
 			authenticated: true,
 			expiresAt,
 			tenantId: "T-acme",
+			subject: "user-1",
 			user: { email: "member@example.com", name: "Member" },
 		});
 	});
@@ -103,6 +106,86 @@ describe("OS broker status", () => {
 			renewalRequired: true,
 		});
 	});
+
+	it.each(["matching user", "different user", "broker error"] as const)(
+		"completes frame renewal without navigation for %s",
+		async (outcome) => {
+			const now = Math.floor(Date.now() / 1000);
+			validate.mockResolvedValue({
+				aud: ["project"],
+				dct: "T-acme",
+				exp: now + 30,
+				iat: now - 1,
+				iss: "project",
+				sub: "user-1",
+			});
+			const createIntent = vi.fn(async () => ({
+				authorizeUrl: "https://auth.tedix.dev/tedix/session/authorize",
+				intentId: "a".repeat(43),
+				expiresAt: Math.floor(Date.now() / 1000) + 60,
+			}));
+			const brokerEnv = {
+				...env,
+				OS_SESSION_BROKER: {
+					createIntent,
+					exchangeCode: vi.fn(async () => ({
+						kind: "session" as const,
+						sessionJwt: "renewed-jwt",
+						expiresAt: now + 300,
+						subject: outcome === "different user" ? "user-2" : "user-1",
+						tenantId: "T-acme",
+					})),
+				},
+			};
+			const start = await handleOsSessionBroker(
+				new Request("https://acme.os.tedix.dev/auth/session-broker/renew", {
+					headers: {
+						Cookie: `${OS_BROKER_SESSION_COOKIE}=session-jwt`,
+						"Sec-Fetch-Dest": "iframe",
+						"Sec-Fetch-Site": "same-origin",
+					},
+				}),
+				brokerEnv,
+				host,
+				"T-acme",
+			);
+			expect(start?.status).toBe(302);
+			expect(createIntent).toHaveBeenCalledWith(
+				expect.objectContaining({
+					renewalSubject: "user-1",
+					tenantId: "T-acme",
+				}),
+			);
+			const correlation = start!.headers.getSetCookie()[0]!.split(";")[0]!;
+			const callbackQuery =
+				outcome === "broker error"
+					? "error=reauth_required"
+					: `intent=${"a".repeat(43)}&code=code`;
+			const callback = await handleOsSessionBroker(
+				new Request(
+					`https://acme.os.tedix.dev/auth/session-broker/callback?${callbackQuery}`,
+					{
+						headers: {
+							Cookie: `${correlation}; ${OS_BROKER_SESSION_COOKIE}=session-jwt`,
+							"Sec-Fetch-Dest": "iframe",
+						},
+					},
+				),
+				brokerEnv,
+				host,
+				"T-acme",
+			);
+			expect(callback?.status).toBe(200);
+			expect(callback?.headers.get("Location")).toBeNull();
+			const cookies = callback!.headers.getSetCookie();
+			expect(cookies[0]).toMatch(/^__Host-tedix-os-renewal=;/);
+			if (outcome === "matching user") {
+				expect(cookies[1]).toMatch(/^__Host-tedix-os-session=renewed-jwt;/);
+			} else {
+				expect(cookies).toHaveLength(1);
+			}
+		},
+	);
 
 	it("refuses state-changing status requests before token validation", async () => {
 		const response = await handleOsSessionBroker(

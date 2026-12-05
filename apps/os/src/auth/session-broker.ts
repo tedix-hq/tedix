@@ -9,7 +9,10 @@ import type {
 	SessionBrokerRpc,
 } from "@tedix/auth/session-broker";
 import type { resolveOsTenant } from "@/shared/os-tenant";
-import { isOsBrokerSessionRenewalDue } from "./broker-session.shared";
+import {
+	isOsBrokerSessionRenewalDue,
+	OS_BROKER_RENEW_PATH,
+} from "./broker-session.shared";
 
 export const OS_BROKER_SESSION_COOKIE =
 	PRODUCT_SESSION_BROKER_POLICIES.os.productCookie;
@@ -58,6 +61,7 @@ async function status(
 	env: OsSessionBrokerEnv,
 	productCookie: string,
 	requiredTenantId: string | null,
+	cli: boolean,
 ): Promise<Response> {
 	const session = resolveProductSession(
 		request.headers.get("Cookie"),
@@ -91,7 +95,7 @@ async function status(
 				{ status: 401, headers: { "Cache-Control": "no-store" } },
 			);
 		}
-		if (isOsBrokerSessionRenewalDue(payload.exp)) {
+		if (cli && isOsBrokerSessionRenewalDue(payload.exp)) {
 			return Response.json(
 				{ authenticated: false, renewalRequired: true },
 				{ status: 401, headers: { "Cache-Control": "no-store" } },
@@ -100,6 +104,7 @@ async function status(
 		return Response.json(
 			{
 				authenticated: true,
+				...(!cli && { subject: payload.sub }),
 				expiresAt: payload.exp ?? null,
 				tenantId: typeof payload.dct === "string" ? payload.dct : null,
 				user: {
@@ -120,6 +125,14 @@ async function status(
 			{ status: 401, headers: { "Cache-Control": "no-store" } },
 		);
 	}
+}
+
+export function isOsRenewalCallback(request: Request): boolean {
+	return (
+		new URL(request.url).pathname ===
+			PRODUCT_SESSION_BROKER_POLICIES.os.callbackPath &&
+		request.headers.get("Sec-Fetch-Dest") === "iframe"
+	);
 }
 
 export async function handleOsSessionBroker(
@@ -148,8 +161,19 @@ export async function handleOsSessionBroker(
 				headers: { Allow: "GET, HEAD", "Cache-Control": "no-store" },
 			});
 		}
-		return status(request, env, productCookie, cli ? null : hostTenantId);
+		return status(request, env, productCookie, cli ? null : hostTenantId, cli);
 	}
+	const currentSubject = async () => {
+		const verified = await status(
+			request,
+			env,
+			productCookie,
+			hostTenantId,
+			false,
+		);
+		if (!verified.ok) return undefined;
+		return ((await verified.json()) as { subject?: string }).subject;
+	};
 	const broker = cli ? env.CLI_SESSION_BROKER : env.OS_SESSION_BROKER;
 	if (!broker) {
 		return new Response("Session broker unavailable\n", {
@@ -157,13 +181,27 @@ export async function handleOsSessionBroker(
 			headers: { "Cache-Control": "no-store" },
 		});
 	}
+	const renewalCallback = isOsRenewalCallback(request);
+	const renewalStart = url.pathname === OS_BROKER_RENEW_PATH;
 	const mounted = mountSessionBroker(cli ? "cli" : "os", broker, {
 		installationOsOrigin: env.OS_URL,
 		customHost,
+		renewal: renewalStart || renewalCallback,
 	});
 	// authz: public — login-flow callback: the broker verifies the one-time code and correlation cookie itself.
 	if (url.pathname === `${prefix}/callback`) {
-		return mounted.finish(request);
+		const subject =
+			renewalCallback && url.searchParams.has("code")
+				? await currentSubject()
+				: undefined;
+		const response = await mounted.finish(request, subject);
+		if (!renewalCallback || response.status !== 302) return response;
+		// The parent reads its own /status after this inert document loads.
+		response.headers.delete("Location");
+		response.headers.set("Content-Type", "text/plain; charset=utf-8");
+		return new Response("Session renewal finished.\n", {
+			headers: response.headers,
+		});
 	}
 	// authz: public — login-flow bounce: a same-origin document that navigates
 	// itself to `start`, so a signed-out visitor arriving from another site
@@ -175,6 +213,25 @@ export async function handleOsSessionBroker(
 				url.origin,
 			),
 			request,
+		});
+	}
+	// authz: requires a verified product session and genuine same-origin frame navigation.
+	if (renewalStart) {
+		if (
+			request.method !== "GET" ||
+			request.headers.get("Sec-Fetch-Site") !== "same-origin" ||
+			request.headers.get("Sec-Fetch-Dest") !== "iframe"
+		) {
+			return new Response(null, { status: 403 });
+		}
+		const subject = await currentSubject();
+		if (!subject) return new Response(null, { status: 401 });
+		return mounted.start({
+			operation: hostTenantId ? "issue_session" : "resume_session",
+			redirectPath: "/",
+			renewalSubject: subject,
+			request,
+			tenantId: hostTenantId,
 		});
 	}
 	// authz: public — login-flow start: same-origin checked and redirects into the central broker.
