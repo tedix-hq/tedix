@@ -639,6 +639,36 @@ describe("Code Mode inner-tool authorization", () => {
 		}
 	});
 
+	it("allows an organization billing reader to discover and call the Usage RPC", () => {
+		const usage = tool({
+			toolId: "tedix__get_agent_usage",
+			config: { transport: "rpc", endpoint: "billing/getAgentUsage" },
+			annotations: { readOnlyHint: true },
+		});
+		for (const namespace of ["billing", "tedix_unified"]) {
+			for (const [scopes, authorized] of [
+				[["mcp:settings.read"], true],
+				[["mcp:observe.read"], false],
+			] as const) {
+				const context = ctx({}, [...scopes]);
+				const caller = {
+					...context.callerIdentity!,
+					authType: "tedi" as const,
+				};
+				expect(
+					isMcpToolVisibleToCaller(usage, namespace, {}, caller, CODE_MODE),
+				).toBe(authorized);
+				expect(
+					evaluateMcpToolScopeAuthorization(
+						{ ...context, callerIdentity: caller },
+						usage,
+						namespace,
+					).authorized,
+				).toBe(authorized);
+			}
+		}
+	});
+
 	it("resolves own-org governance reads to mcp:settings instead of the unclassified-tool failure", () => {
 		// Code Mode namespaces these by endpoint router root: members/connections
 		// reads that name no exact rule previously fell to platform:admin (platform),

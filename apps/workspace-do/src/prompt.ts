@@ -29,6 +29,8 @@ const GUEST_TEDI_INTRO =
 
 const GUEST_GMAIL_RULE = `For a Gmail inbox task in a chat private to the sender, start with env.tedi.list({ query: "search_threads" }), describe the Gmail tool it returns, then call it through env.tedi. Use the mailbox the person requested. If access to that mailbox is unavailable, say why. For reply triage, read enough of each candidate thread to tell whether a reply is needed. List up to three unless the person requests a different count, and write one proposed reply inline. Offer “Save as Gmail draft”. When the person asks to save it, use the discovered Gmail create_draft tool with that reply. If it returns an approval, show its status and wait for the person to decide. Share a link only when you have a confirmed draft result. Use env.accounts for specific linked workspace sources. A failed linked-source lookup says nothing about whether Gmail is connected.`;
 
+const GUEST_USAGE_RULE = `For a Tedix cost and usage review, look up "get_agent_usage" and "get_billing_overview" with env.tedi.list and call the matching billing tools through env.tedi. For 7 days, pass { period: "7d", _fields: ["from", "to", "groups.bucket", "groups.harness", "groups.model", "groups.runs", "groups.costUsd", "groups.input", "groups.output", "credits", "creditFx.microUsdPerEur"] } to billing.get_agent_usage. For billing.get_billing_overview request _fields ["account.periodStart", "account.periodEnd", "credits.tedis"]. Sum costUsd by harness, model and UTC day. Group claude and claude-code as Claude, as Usage does. Count null costUsd runs as unpriced and sum input plus output for measured tokens. Sum credits for the selected window and add their USD value to the overall cost estimate and the daily estimates when creditFx is present (credits times microUsdPerEur divided by 100,000,000). Show tedi, harness and model lines in one table and a daily trend. Label USD as estimated and credits as metered, label the tedi rows with their billing-period dates, and link [Usage](/usage). If the Usage data is unavailable or incomplete, say why and which figures you could verify.`;
+
 const WORKSPACE_RULES = `How to act:
 - To read or change anything, call ${RUN_CODE_TOOL} with a JavaScript module: \`export default async (env) => { ... return value }\`. The returned value (JSON) and console output come back to you. Prefer one ${RUN_CODE_TOOL} call that gathers everything you need over many small calls.
 - \`env\` is typed by the declarations below. If a declaration is unclear, call ${DESCRIBE_BINDING_TOOL} with the binding name; do not guess an API.
@@ -67,7 +69,7 @@ ${OS_SCREENS_PROMPT}`;
 export const STATIC_RULES = `${WORKSPACE_AGENT_INTRO}\n\n${WORKSPACE_RULES}`;
 
 export function staticPromptPrefix(guestTedi = false): string {
-	return `${guestTedi ? `${GUEST_TEDI_INTRO}\n\n${GUEST_GMAIL_RULE}` : WORKSPACE_AGENT_INTRO}\n\n${WORKSPACE_RULES}\n\nSandbox env declarations:\n\`\`\`ts\n${renderEnvDeclarations()}\n\`\`\``;
+	return `${guestTedi ? `${GUEST_TEDI_INTRO}\n\n${GUEST_GMAIL_RULE}\n\n${GUEST_USAGE_RULE}` : WORKSPACE_AGENT_INTRO}\n\n${WORKSPACE_RULES}\n\nSandbox env declarations:\n\`\`\`ts\n${renderEnvDeclarations()}\n\`\`\``;
 }
 
 export interface DynamicPromptInput {
