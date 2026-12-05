@@ -37,6 +37,8 @@ const workReads: Record<string, { fields: string[]; required: string[] }> = {
 		fields: [
 			...paths("workItem", item),
 			"workItem.acceptanceContract.doneLooksLike",
+			// Runners echo this version in their saved result.
+			"workItem.acceptanceContract.version",
 			"workItem.handedInAt",
 			"workItem.reviewWorkItemId",
 			"workItem.landedAt",
