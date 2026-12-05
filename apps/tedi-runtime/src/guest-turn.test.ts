@@ -27,7 +27,7 @@ const host: GuestTurnHost = {
 		toolCalls++;
 		return null;
 	},
-	getGuestBrowserTool: () => undefined,
+	getGuestBrowserTools: () => ({}),
 	scheduleGuestReminder: async () => {
 		throw new Error("Unexpected reminder");
 	},
@@ -178,10 +178,27 @@ const browser = tool({
 	inputSchema: z.object({ code: z.string() }),
 	execute: async ({ code }) => ({ title: "Destination", code }),
 });
+const scrape = tool({
+	inputSchema: z.object({ url: z.string(), selectors: z.array(z.string()) }),
+	execute: async ({ url, selectors }) => {
+		assert.equal(url, "https://example.com");
+		assert.deepEqual(selectors, [
+			'h1, [role=heading][aria-level="1"]',
+			"title",
+		]);
+		return [
+			{ selector: selectors[0], results: [] },
+			{ selector: "title", results: [{ text: "Example Domain" }] },
+		];
+	},
+});
 const reminderAt = new Date(Date.now() + 60_000).toISOString();
 const nativeHost: GuestTurnHost = {
 	...host,
-	getGuestBrowserTool: () => browser,
+	getGuestBrowserTools: () => ({
+		browser_execute: browser,
+		browser_scrape: scrape,
+	}),
 	scheduleGuestReminder: async (input, sessionKey) => {
 		assert.equal(input.action, "add");
 		assert.deepEqual(input.job?.schedule, { kind: "at", at: reminderAt });
@@ -208,8 +225,23 @@ assert.deepEqual(await guestToolRun.call(nativeHost, browserCall), {
 	status: "ok",
 	result: { title: "Destination", code: "browser flow" },
 });
+const scrapeCall = {
+	...turn,
+	tool: "browser_scrape",
+	args: {
+		url: "https://example.com",
+		selectors: ['h1, [role=heading][aria-level="1"]', "title"],
+	},
+};
+assert.deepEqual(await guestToolRun.call(nativeHost, scrapeCall), {
+	status: "ok",
+	result: [
+		{ selector: 'h1, [role=heading][aria-level="1"]', results: [] },
+		{ selector: "title", results: [{ text: "Example Domain" }] },
+	],
+});
 assert.equal(
-	(await guestToolRun.call(nativeHost, { ...browserCall, othersCanOpen: true }))
+	(await guestToolRun.call(nativeHost, { ...scrapeCall, othersCanOpen: true }))
 		.status,
 	"refused",
 );
@@ -218,9 +250,11 @@ assert.equal(
 		await guestToolRun.call(
 			{
 				...nativeHost,
-				getGuestBrowserTool: () => ({ ...browser, needsApproval: true }),
+				getGuestBrowserTools: () => ({
+					browser_scrape: { ...scrape, needsApproval: true },
+				}),
 			},
-			browserCall,
+			scrapeCall,
 		)
 	).status,
 	"refused",

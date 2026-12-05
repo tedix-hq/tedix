@@ -61,6 +61,11 @@ export interface GuestToolCatalog {
 /** The name `guestToolRun` uses for reading one of the tedi's skills. */
 export const GUEST_READ_SKILL_TOOL = "read_skill";
 export const GUEST_BROWSER_TOOL = "browser_execute";
+export const GUEST_BROWSER_SCRAPE_TOOL = "browser_scrape";
+export const GUEST_BROWSER_TOOLS: readonly string[] = [
+	GUEST_BROWSER_TOOL,
+	GUEST_BROWSER_SCRAPE_TOOL,
+];
 export const GUEST_CRON_TOOL = "cron";
 
 export const GuestToolRunInputSchema = GuestTurnScopeSchema.extend({

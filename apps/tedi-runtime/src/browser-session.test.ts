@@ -433,7 +433,6 @@ assert.equal(
 		'method: "Target.createTarget"',
 		'method: "Page.navigate"',
 		'method: "Runtime.evaluate"',
-		"document.querySelector('nav a[href]')",
 	]) {
 		assert.ok(dynamic.includes(call), call);
 	}

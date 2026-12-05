@@ -37,8 +37,7 @@ export const SDK_RESTARTED_NOTICE = "The browser was restarted";
 /** Heading of the usage note prepended to browser_execute's description. */
 export const BROWSER_EXECUTE_USAGE_HEADING = "## Tedix browser usage";
 
-const PREFER_QUICK_ACTIONS =
-	"- To read a page, prefer the one-shot tools: browser_markdown({ url }) for its text, browser_extract({ url, prompt, schema }) for structured fields, browser_links({ url }) for its links, browser_scrape({ url, selectors }) for elements by CSS selector. Use browser_execute only to click, type, follow a multi-step flow or keep a session.";
+const PREFER_QUICK_ACTIONS = `- To read a page at the requested URL, prefer the one-shot tools: browser_markdown({ url }) for text, browser_extract({ url, prompt, schema }) for structured fields, browser_links({ url }) for links, and browser_scrape({ url, selectors }) for elements. For a main heading, scrape ["h1, [role=heading][aria-level='1']", "title"] together and report the title separately if the heading is missing. Use browser_execute for interaction or session continuity. Follow links only when asked.`;
 
 /**
  * Tedix rules for browser_execute. Persistent mode adds only the Tedix
@@ -63,7 +62,7 @@ export function browserExecuteUsage(mode: TediBrowserSession["mode"]): string {
 		'- For a page behind a sign-in, open its login page with browser_execute and call cdp.startSession() in that run, then call request_browser_takeover({ reason: "login", note }) and continue only after get_browser_takeover_status reports approved. Never type credentials.',
 		"- Call browser_session_close when the task is done.",
 		"",
-		"Example: open a page, click the first navigation link by CSS selector, read the new page's title and text.",
+		"Example: navigate the interactive session and check which page loaded.",
 		"async () => {",
 		'  const { targetId } = await cdp.send({ method: "Target.createTarget", params: { url: "about:blank" } });',
 		"  const { sessionId } = await cdp.attachToTarget({ targetId });",
@@ -72,20 +71,13 @@ export function browserExecuteUsage(mode: TediBrowserSession["mode"]): string {
 		"    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);",
 		"    return r.result.value;",
 		"  };",
-		"  const settle = async (fromUrl) => {",
-		"    for (let i = 0; i < 60; i++) {",
-		'      const s = await js("new Promise(r => setTimeout(() => r({ url: location.href, ready: document.readyState }), 250))").catch(() => null);',
-		'      if (s?.ready === "complete" && (s.url !== fromUrl || i >= 12)) return s.url;',
-		"    }",
-		'    throw new Error("page did not finish loading");',
-		"  };",
 		'  const nav = await cdp.send({ method: "Page.navigate", params: { url: "https://example.com" }, sessionId });',
 		"  if (nav.errorText) throw new Error(nav.errorText);",
-		'  const home = await settle("about:blank");',
-		"  const href = await js(\"(() => { const a = document.querySelector('nav a[href]'); if (!a) return null; a.click(); return a.href; })()\");",
-		'  if (!href) throw new Error("no navigation link");',
-		"  const url = await settle(home);",
-		'  return { href, url, title: await js("document.title"), text: await js("document.body.innerText.slice(0, 2000)") };',
+		"  for (let i = 0; i < 60; i++) {",
+		'    const page = await js("new Promise(r => setTimeout(() => r({ url: location.href, title: document.title, ready: document.readyState }), 250))").catch(() => null);',
+		'    if (page?.ready === "complete" && /^https?:/.test(page.url)) return { url: page.url, title: page.title };',
+		"  }",
+		'  throw new Error("page did not finish loading");',
 		"}",
 	].join("\n");
 }

@@ -3,7 +3,7 @@ import type {
 	WorkspaceFileActionResult,
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import {
-	GUEST_BROWSER_TOOL,
+	GUEST_BROWSER_TOOLS,
 	GUEST_CRON_TOOL,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { fileActionWrite, parseWorkspaceFileAction } from "./file-actions";
@@ -930,7 +930,7 @@ export function buildWorkspaceBindings(
 		call: async (input: TediCall) => {
 			const name = typeof input?.tool === "string" ? input.tool.trim() : "";
 			if (
-				name === GUEST_BROWSER_TOOL ||
+				GUEST_BROWSER_TOOLS.includes(name) ||
 				name === GUEST_CRON_TOOL ||
 				toolAlwaysAsks(name)
 			)

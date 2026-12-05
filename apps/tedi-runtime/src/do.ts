@@ -29,7 +29,6 @@ import {
 	type GuestTurnHost,
 } from "./guest-turn";
 import {
-	GUEST_BROWSER_TOOL,
 	type GuestToolCatalogInput,
 	type GuestToolRunInput,
 	type GuestTurnLearnInput,
@@ -2599,13 +2598,13 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			ensureIdentity: (hints) => parent.ensureIdentity(hints),
 			getPlatformClient: () => parent.getPlatformClient(),
 			getMcpRuntime: () => parent.getMcpRuntime(),
-			getGuestBrowserTool: () =>
+			getGuestBrowserTools: () =>
 				runtimeToolAuthority.browserAiTools.call(
 					parent.toolAuthorityHost(),
 					null,
 					null,
 					true,
-				)[GUEST_BROWSER_TOOL],
+				),
 			scheduleGuestReminder: (input, sessionKey) =>
 				parent.cronTool(input, sessionKey),
 			getPoppyAgentTools: () =>

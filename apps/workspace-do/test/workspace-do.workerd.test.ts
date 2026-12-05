@@ -4246,20 +4246,27 @@ describe("WorkspaceDO", () => {
 			await privateTo(own, "u1");
 			const call = (tool: string) =>
 				`export default async ({tedi}) => tedi.call({ tool: ${JSON.stringify(tool)} })`;
+			const browse = {
+				tool: "browser_scrape",
+				args: {
+					url: "https://example.com",
+					selectors: ['h1, [role=heading][aria-level="1"]', "title"],
+				},
+			};
 			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
 			const browser = await ask(
 				ws,
 				own,
-				call("browser_execute"),
-				"Page title.",
-				"Open the page.",
+				`export default async ({tedi}) => tedi.call(${JSON.stringify(browse)})`,
+				"The page has no main heading. Its title is Example Domain.",
+				"What is the main heading on https://example.com?",
 				"tedi1",
 			);
 			expect(await guestCalls(browser.conversationId)).toContainEqual(
 				expect.objectContaining({
 					method: "guestToolRun",
 					input: expect.objectContaining({
-						tool: "browser_execute",
+						...browse,
 						tediId: "tedi1",
 						othersCanOpen: false,
 					}),

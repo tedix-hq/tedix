@@ -1,4 +1,5 @@
 import {
+	GUEST_BROWSER_SCRAPE_TOOL,
 	GUEST_BROWSER_TOOL,
 	GUEST_CRON_TOOL,
 	type GuestToolCatalog,
@@ -49,9 +50,16 @@ export function renderTediCatalog(catalog: GuestToolCatalog): string | null {
 	if (lines.length === 0 && !catalog.refusal) return null;
 	return [
 		'Your own skills and connected tool groups. Use them through env.tedi: list({ query }) to search, describe({ tool }) for arguments, call({ tool, args }) to run; read a skill with call({ tool: "read_skill", args: { slug } }).',
+		...(catalog.namespaces.some(
+			({ name }) => name === GUEST_BROWSER_SCRAPE_TOOL,
+		)
+			? [
+					`Read elements at the requested public URL with env.tedi.call({ tool: "browser_scrape", args: { url, selectors } }). For a main heading, request ["h1, [role=heading][aria-level='1']", "title"] together. If no main heading matches, say so and report any page title separately. Follow links only when asked.`,
+				]
+			: []),
 		...(catalog.namespaces.some(({ name }) => name === GUEST_BROWSER_TOOL)
 			? [
-					'For a public page, describe "browser_execute" with env.tedi, then call it once to open the page, click and read the destination in your browser. This chat uses signed-out browsing.',
+					'For interactive browsing, describe "browser_execute" with env.tedi, then call it to perform the requested interaction. This chat uses signed-out browsing.',
 				]
 			: []),
 		...(catalog.namespaces.some(({ name }) => name === GUEST_CRON_TOOL)

@@ -15,7 +15,7 @@
  * the same signed-out client as the tedi's own turns.
  */
 import {
-	GUEST_BROWSER_TOOL,
+	GUEST_BROWSER_TOOLS,
 	GUEST_CRON_TOOL,
 	GUEST_READ_SKILL_TOOL,
 	GUEST_TURN_TEXT_CHARS,
@@ -54,7 +54,7 @@ export interface GuestTurnHost {
 		"listSkillsForTedi" | "getSkillForMcp"
 	> | null>;
 	getMcpRuntime(): Promise<Pick<AgentMcpRuntime, "executeTool"> | null>;
-	getGuestBrowserTool(): ToolSet[string] | undefined;
+	getGuestBrowserTools(): ToolSet;
 	scheduleGuestReminder(
 		input: CronToolInput,
 		sessionKey: string,
@@ -84,9 +84,14 @@ const MAX_SEARCH_TOOLS = 10;
 
 function guestNativeTools(host: GuestTurnHost, scope: GuestTurnScope): ToolSet {
 	if (scope.othersCanOpen) return {};
-	const browser = host.getGuestBrowserTool();
+	const available = host.getGuestBrowserTools();
+	const browser: ToolSet = {};
+	for (const name of GUEST_BROWSER_TOOLS) {
+		const definition = available[name];
+		if (definition?.execute) browser[name] = definition;
+	}
 	return {
-		...(browser?.execute ? { [GUEST_BROWSER_TOOL]: browser } : {}),
+		...browser,
 		[GUEST_CRON_TOOL]: tool({
 			description:
 				"Set a one-time reminder with this tedi's scheduler. Give the future time as ISO 8601 with its timezone and the reminder text. Report the scheduled time only after the tedi returns a creation receipt; it runs in the tedi's reminder session.",
@@ -391,12 +396,7 @@ export async function guestToolCatalog(
 	return {
 		skills,
 		namespaces: [
-			...(nativeTools[GUEST_BROWSER_TOOL]
-				? [{ name: GUEST_BROWSER_TOOL, tools: 1 }]
-				: []),
-			...(nativeTools[GUEST_CRON_TOOL]
-				? [{ name: GUEST_CRON_TOOL, tools: 1 }]
-				: []),
+			...Object.keys(nativeTools).map((name) => ({ name, tools: 1 })),
 			...(poppyCount ? [{ name: POPPY_NAMESPACE, tools: poppyCount }] : []),
 			...namespaces,
 		],
@@ -445,7 +445,10 @@ export async function guestToolRun(
 			tediId: input.tediId,
 			orgId: input.organizationId,
 		});
-		if (input.tool === GUEST_BROWSER_TOOL || input.tool === GUEST_CRON_TOOL) {
+		if (
+			GUEST_BROWSER_TOOLS.includes(input.tool) ||
+			input.tool === GUEST_CRON_TOOL
+		) {
 			if (input.othersCanOpen)
 				return done({
 					status: "refused",
