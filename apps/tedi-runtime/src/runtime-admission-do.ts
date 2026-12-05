@@ -555,6 +555,15 @@ export class RuntimeAdmissionDO {
 					.toArray();
 				for (const row of rows) assertStoredAgentToolDisposition(row);
 				facts.push([name, rows]);
+			} else if (name === "cf_agents_jobs") {
+				if (
+					this.storage.sql
+						.exec(
+							"SELECT id FROM cf_agents_jobs WHERE capability LIKE 'cf:facet-wake:%' OR (capability = 'dynamic-agents' AND fn = 'facet-lifecycle-alarm') LIMIT 1",
+						)
+						.toArray().length
+				)
+					fail("pending facet lifecycle wake");
 			} else if (
 				[
 					"cf_agents_fibers",
@@ -584,9 +593,13 @@ export class RuntimeAdmissionDO {
 											String(row.status),
 										)
 									: name === "cf_agents_task_runs"
-										? ["completed", "failed", "cancelled"].includes(
-												String(row.state),
-											)
+										? row.status === undefined
+											? ["completed", "failed", "cancelled"].includes(
+													String(row.state),
+												)
+											: ["completed", "error", "aborted", "skipped"].includes(
+													String(row.status),
+												)
 										: false;
 					if (!terminal) fail("nonterminal or unknown SDK work");
 				}

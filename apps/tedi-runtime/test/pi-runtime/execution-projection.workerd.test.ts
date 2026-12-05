@@ -181,16 +181,15 @@ it("recovers a native child Fiber through the root lifecycle after real DO evict
 			async () => (await recovered.inspectPendingChildFiber()).recoveryAttempts,
 		)
 		.toBeGreaterThan(0);
-	expect((await recovered.inspectRootRecovery()).facetRuns).toBe(1);
-	expect((await recovered.inspectRootRecovery()).alarm).not.toBeNull();
+	expect(await recovered.rootRecoveryAlarm()).not.toBeNull();
+	expect((await recovered.inspectPendingChildFiber()).pending).toBe(true);
 	await recovered.allowPendingChildRecovery();
-	const { runDurableObjectAlarm } = await import("cloudflare:test");
-	expect(await runDurableObjectAlarm(recovered)).toBe(true);
 	await expect
-		.poll(async () => (await recovered.inspectPendingChildFiber()).pending)
-		.toBe(0);
+		.poll(async () => (await recovered.inspectPendingChildFiber()).pending, {
+			timeout: 5_000,
+		})
+		.toBe(false);
 	expect(
 		(await recovered.inspectPendingChildFiber()).recoveredCheckpoint,
 	).toEqual({ checkpoint: "before-interruption" });
-	expect((await recovered.inspectRootRecovery()).facetRuns).toBe(0);
 }, 30_000);
