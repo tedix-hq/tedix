@@ -144,17 +144,6 @@
 	opacity: 0.6;
 }
 
-/* The workspace workbench replaces the whole shell, so it owns the same
-   keyboard-aware height and bottom inset `.os-main` does. */
-.canvas-route-shell {
-	display: flex;
-	width: 100%;
-	height: var(--viewport-tedix-height);
-	min-height: 0;
-	overflow: hidden;
-	padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
 /* The library fills the canvas column, beside the chat and the Files panel. */
 .canvas-resource-rail {
 	width: 100%;
@@ -957,12 +946,11 @@
 
 @media (max-width: 959px) {
 	.canvas-workbench {
-		display: block;
+		flex-direction: column;
 	}
 
 	.canvas-chat-pane {
 		width: 100% !important;
-		height: 100%;
 		min-width: 0;
 		max-width: none;
 	}

@@ -10,6 +10,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { validateWorkspaceSearch } from "@/lib/canvas-search";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
 import {
@@ -85,10 +86,8 @@ function WorkspaceRoute() {
 					chat: { conversationId: search.conversation, seq: Number(seq) },
 				}
 			: null;
-	const phoneChat =
-		search.pane === "chat" &&
-		search.workpiece === undefined &&
-		window.matchMedia("(max-width: 959px)").matches;
+	const narrow = useMediaQuery("(max-width: 959px)");
+	const phoneChat = narrow && search.pane === "chat" && !search.workpiece;
 	const updateConversation = (conversation: string | null) =>
 		void navigate({
 			search: (previous) => ({

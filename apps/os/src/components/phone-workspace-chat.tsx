@@ -27,7 +27,7 @@ export function PhoneWorkspaceChat({
 		persistCanvasPhonePane(window.localStorage, workspaceId, "chat");
 	}, [workspaceId]);
 	return (
-		<div className="flex h-(--viewport-tedix-height) min-h-0 flex-col bg-kumo-base">
+		<div className="flex h-full min-h-0 w-full min-w-0 flex-col bg-kumo-base">
 			<WorkspaceChat
 				autoFocusComposer
 				conversationId={conversationId}

@@ -42,7 +42,7 @@ async function navigationRows(page: Page): Promise<number> {
 
 try {
 	for (const [width, theme] of [
-		[375, "dark"],
+		[390, "dark"],
 		[768, "light"],
 		[1280, "light"],
 	] as const) {
@@ -393,6 +393,66 @@ try {
 			await page
 				.getByRole("button", { name: "Exit focus", exact: true })
 				.click();
+		}
+		if (narrow) {
+			const navigation = page.getByRole("button", { name: "Open navigation" });
+			const drawer = page.getByRole("dialog", { name: "Navigation" });
+			const panes = page.getByRole("group", { name: "Workspace pane" });
+			const checkWidth = async (where: string) => {
+				assert.deepEqual(
+					await page.evaluate(() => [
+						document.documentElement.scrollWidth,
+						document.body.scrollWidth,
+					]),
+					[width, width],
+					`${label}: no horizontal page scroll in ${where}`,
+				);
+			};
+			const checkDrawer = async () => {
+				await navigation.click();
+				await drawer.waitFor();
+				const box = await drawer.boundingBox();
+				assert(
+					box &&
+						Math.abs(box.x) <= 1 &&
+						box.width < width &&
+						box.height === page.viewportSize()!.height,
+					`${label}: navigation is a left drawer`,
+				);
+				await checkWidth("the open drawer");
+			};
+			const stage = page.locator(".canvas-stage");
+			await stage.waitFor();
+			assert.equal((await stage.boundingBox())?.width, width);
+			await checkWidth("the open app");
+			await checkDrawer();
+			await page.keyboard.press("Escape");
+			await drawer.waitFor({ state: "hidden" });
+			await page.waitForFunction(
+				() =>
+					document.activeElement?.getAttribute("aria-label") ===
+					"Open navigation",
+			);
+
+			await panes.getByRole("button", { name: "Chat" }).click();
+			const chat = page.locator(".workspace-chat:visible");
+			await chat.waitFor();
+			assert.equal((await chat.boundingBox())?.width, width);
+			assert.equal(await stage.isVisible(), false);
+			await checkWidth("chat");
+			await panes.getByRole("button", { name: "Files" }).click();
+			await stage.waitFor();
+			assert.equal(await chat.isVisible(), false);
+
+			await page.goto(`${server.origin}${appPath.split("?")[0]}?pane=chat`);
+			await page.locator(".workspace-chat-composer textarea").waitFor();
+			await checkWidth("direct chat");
+			await checkDrawer();
+			await drawer
+				.getByRole("link", { name: "Workspaces", exact: true })
+				.click();
+			await page.waitForURL((url) => url.pathname === "/workspaces");
+			await drawer.waitFor({ state: "hidden" });
 		}
 		// Drop route handlers first: a request still in flight must not
 		// reach route.fetch() after the context is gone.

@@ -430,6 +430,17 @@ a {
 	inset-inline: 0;
 	top: var(--viewport-tedix-top);
 }
+/* The workspace workbench replaces the whole shell, so it owns the same
+   keyboard-aware height and bottom inset `.os-main` does. */
+.canvas-route-shell {
+	display: flex;
+	width: 100%;
+	height: var(--viewport-tedix-height);
+	min-height: 0;
+	overflow: hidden;
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 html:has(.os-shell:not(:has(.fd-work-shell))),
 html:has(.canvas-route-shell) {
 	overflow: hidden;

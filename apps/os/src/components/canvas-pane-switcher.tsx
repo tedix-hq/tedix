@@ -1,6 +1,19 @@
 import "./canvas-pane-switcher.css";
-import { ChatCircle, Folder } from "@phosphor-icons/react";
+import { ChatCircle, Folder, List } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import {
+	Sheet,
+	SheetContent,
+	SheetHeader,
+	SheetTitle,
+} from "@/components/kumo/sheet";
+import {
+	OS_SHELL_NAVIGATION_SECTIONS,
+	OS_SHELL_PRIMARY_NAVIGATION,
+} from "@/lib/os-shell-navigation";
 import { TabBarContent } from "@/components/tab-bar-content";
 import type { CanvasMobilePane } from "@/lib/canvas-search";
 
@@ -26,47 +39,100 @@ export function CanvasPaneSwitcher({
 	unreadChat?: number;
 	unreadFiles?: number;
 }) {
+	const [navigationOpen, setNavigationOpen] = useState(false);
+	const navigationTrigger = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		const wide = window.matchMedia?.("(min-width: 960px)");
+		const closeOnWide = (event: MediaQueryListEvent) => {
+			if (event.matches) setNavigationOpen(false);
+		};
+		wide?.addEventListener("change", closeOnWide);
+		return () => wide?.removeEventListener("change", closeOnWide);
+	}, []);
+
 	return (
-		<SegmentedControl
-			ariaLabel="Workspace pane"
-			className="canvas-pane-switcher tab-bar"
-			compact
-			fill
-			tabBar
-			onValueChange={onChange}
-			options={[
-				{
-					value: "chat",
-					label: (
-						<TabBarContent
-							icon={
-								<ChatCircle
-									size={24}
-									weight={tab === "chat" ? "fill" : "regular"}
-								/>
-							}
-							label="Chat"
-							count={unreadChat || null}
-						/>
-					),
-				},
-				{
-					value: "files",
-					label: (
-						<TabBarContent
-							icon={
-								<Folder
-									size={24}
-									weight={tab === "files" ? "fill" : "regular"}
-								/>
-							}
-							label="Files"
-							count={unreadFiles || null}
-						/>
-					),
-				},
-			]}
-			value={tab}
-		/>
+		<div className="canvas-pane-switcher">
+			<Button
+				ref={navigationTrigger}
+				aria-label="Open navigation"
+				aria-haspopup="dialog"
+				aria-expanded={navigationOpen}
+				className="min-h-11 min-w-11 shrink-0"
+				onClick={() => setNavigationOpen(true)}
+				size="icon"
+				variant="ghost"
+			>
+				<List size={22} aria-hidden />
+			</Button>
+			<Sheet open={navigationOpen} onOpenChange={setNavigationOpen} side="left">
+				<SheetContent
+					className="w-80 max-w-[calc(100%-3rem)] sm:max-w-xs"
+					finalFocus={navigationTrigger}
+				>
+					<SheetHeader className="pe-16">
+						<SheetTitle>Navigation</SheetTitle>
+					</SheetHeader>
+					<nav aria-label="OS navigation" className="flex flex-col px-2 pb-4">
+						{[
+							...OS_SHELL_PRIMARY_NAVIGATION,
+							...OS_SHELL_NAVIGATION_SECTIONS.flatMap(
+								(section) => section.items,
+							),
+						].map((item) => (
+							<Link
+								key={item.id}
+								href={item.path}
+								onClick={() => setNavigationOpen(false)}
+								variant="collection"
+								className="px-3 text-kumo-default type-tedix-control"
+							>
+								{item.label}
+							</Link>
+						))}
+					</nav>
+				</SheetContent>
+			</Sheet>
+			<SegmentedControl
+				ariaLabel="Workspace pane"
+				className="tab-bar min-w-0 flex-1"
+				compact
+				fill
+				tabBar
+				onValueChange={onChange}
+				options={[
+					{
+						value: "chat",
+						label: (
+							<TabBarContent
+								icon={
+									<ChatCircle
+										size={24}
+										weight={tab === "chat" ? "fill" : "regular"}
+									/>
+								}
+								label="Chat"
+								count={unreadChat || null}
+							/>
+						),
+					},
+					{
+						value: "files",
+						label: (
+							<TabBarContent
+								icon={
+									<Folder
+										size={24}
+										weight={tab === "files" ? "fill" : "regular"}
+									/>
+								}
+								label="Files"
+								count={unreadFiles || null}
+							/>
+						),
+					},
+				]}
+				value={tab}
+			/>
+		</div>
 	);
 }
