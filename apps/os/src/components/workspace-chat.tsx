@@ -32,6 +32,7 @@ import {
 	DotsThree,
 	Lightbulb,
 	Microphone,
+	Paperclip,
 	PaperPlaneRight,
 	PencilSimple,
 	GearSix,
@@ -2925,6 +2926,7 @@ function Composer({
 	modelControl: ReactNode;
 }) {
 	const localAiRoute = localWorkersAiRouteLabel();
+	const attachmentPicker = useRef<HTMLInputElement>(null);
 	type Submission = {
 		text: string;
 		files: WorkspaceChatComposerFile[];
@@ -3584,7 +3586,35 @@ function Composer({
 								)
 							}
 						/>
-					) : null}
+					) : (
+						<>
+							<input
+								ref={attachmentPicker}
+								type="file"
+								multiple
+								hidden
+								disabled={disabledReason !== null}
+								onChange={(event) => {
+									const files = Array.from(event.currentTarget.files ?? []);
+									event.currentTarget.value = "";
+									uploads.addFiles(files);
+								}}
+							/>
+							<WithTooltip label="Attach files">
+								<Button
+									aria-label="Attach files"
+									className="text-kumo-subtle"
+									disabled={disabledReason !== null}
+									onClick={() => attachmentPicker.current?.click()}
+									size="icon-sm"
+									type="button"
+									variant="ghost"
+								>
+									<Paperclip aria-hidden size={16} />
+								</Button>
+							</WithTooltip>
+						</>
+					)}
 					<div className="workspace-chat-meta">
 						{slot}
 						{localAiRoute ? (

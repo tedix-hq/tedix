@@ -238,7 +238,7 @@ afterEach(() => {
 
 function mount(
 	fake: ReturnType<typeof fakeClient>,
-	conversationId = "c1",
+	conversationId: string | null = "c1",
 	listOpen = false,
 	onBrowseResources?: () => void,
 ) {
@@ -661,6 +661,59 @@ describe("WorkspaceChat", () => {
 			).toBe(false);
 		},
 	);
+
+	it("opens the local picker and sends a selected image without a Resources browser", async () => {
+		const image = new File(["image"], "screenshot.png", { type: "image/png" });
+		uploadWorkspaceChatFile.mockResolvedValue({
+			resourceId: "image-1",
+			filename: image.name,
+			mimeType: image.type,
+		});
+		const fake = fakeClient(null);
+		mount(fake, null);
+		const picker = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+		const openPicker = vi.fn();
+		picker.addEventListener("click", openPicker);
+		act(() =>
+			host
+				.querySelector<HTMLButtonElement>('button[aria-label="Attach files"]')!
+				.click(),
+		);
+		expect(openPicker).toHaveBeenCalledOnce();
+		Object.defineProperty(picker, "files", { value: [image] });
+		await act(async () =>
+			picker.dispatchEvent(new Event("change", { bubbles: true })),
+		);
+		expect(uploadWorkspaceChatFile).toHaveBeenCalledWith(
+			"ws-1",
+			image,
+			expect.any(Function),
+		);
+		expect(
+			host.querySelector('[aria-label="Files added to this message"]')
+				?.textContent,
+		).toContain(image.name);
+		const textarea = host.querySelector("textarea")!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(textarea, "Describe this screenshot");
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () =>
+			host
+				.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
+				.click(),
+		);
+		expect(fake.calls).toContainEqual([
+			"sendTurn",
+			expect.objectContaining({
+				text: "Describe this screenshot",
+				attachments: [{ outputId: "image-1", chatOnly: true }],
+			}),
+		]);
+	});
 
 	it("returns typing to the message box and keeps attachments with their conversation", async () => {
 		queryClient.setQueryData<unknown>(
