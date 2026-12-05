@@ -3151,7 +3151,15 @@ export function CanvasPage({
 					>
 						<ChatOutputLinkContext.Provider value={stageOutputLinks}>
 							{canvasView !== null ? (
-								<div className="canvas-workpiece-bar" data-focus-ring="inset">
+								<div
+									className="canvas-workpiece-bar"
+									data-file-editor={
+										canvasView === "doc" && selectedFileEditorKind
+											? ""
+											: undefined
+									}
+									data-focus-ring="inset"
+								>
 									{openedDocs.length > 0 ? (
 										<CanvasWorkpieceTabs
 											gadgets={namedApps}
@@ -3185,23 +3193,23 @@ export function CanvasPage({
 										// The view below names itself; Close keeps its place.
 										<span aria-hidden className="canvas-panel-spacer" />
 									)}
-									{/* Actions that come and go with the view (Translate, Save)
-							    sit before the view tabs, so the tabs keep their place. */}
-									<div
-										className="canvas-workpiece-actions"
-										ref={setWorkpieceActionsSlot}
-									/>
-									{canvasView === "doc" ? workpieceViewControls : null}
-									<WithTooltip label="Close (Esc)">
-										<Button
-											aria-label="Close"
-											className="canvas-stage-close"
-											icon={<X size={16} />}
-											onClick={closeStage}
-											size="icon-sm"
-											variant="ghost"
+									<div className="canvas-workpiece-controls">
+										<div
+											className="canvas-workpiece-actions"
+											ref={setWorkpieceActionsSlot}
 										/>
-									</WithTooltip>
+										{canvasView === "doc" ? workpieceViewControls : null}
+										<WithTooltip label="Close (Esc)">
+											<Button
+												aria-label="Close"
+												className="canvas-stage-close"
+												icon={<X size={16} />}
+												onClick={closeStage}
+												size="icon-sm"
+												variant="ghost"
+											/>
+										</WithTooltip>
+									</div>
 								</div>
 							) : null}
 							{canvasView === "library" ? (

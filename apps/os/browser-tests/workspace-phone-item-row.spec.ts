@@ -39,7 +39,9 @@ async function chrome(page: Page) {
 		}).length;
 		// Every control in the item's row shares one line.
 		const controls = [
-			...(document.querySelector(".canvas-workpiece-bar")?.children ?? []),
+			...document.querySelectorAll(
+				".canvas-workpiece-tabs, .canvas-workpiece-controls > *",
+			),
 		]
 			.map((child) => child.getBoundingClientRect())
 			.filter((rect) => rect.width > 0 && rect.height > 0);
@@ -158,7 +160,48 @@ try {
 		await context.close();
 		console.log(`workspace phone item row ${width}/${theme}: ok`);
 	}
-	console.log(`PASS workspace phone item row; screenshots in ${evidence}`);
+	const desktop = await browser.newPage({
+		viewport: { width: 1280, height: 800 },
+		reducedMotion: "reduce",
+	});
+	await desktop.goto(`${server.origin}${docPath}`, {
+		waitUntil: "domcontentloaded",
+	});
+	const actions = desktop.locator(".canvas-workpiece-actions");
+	const share = actions.getByRole("button", { name: "Share this file" });
+	await share.waitFor();
+	assert(
+		await desktop.getByRole("list", { name: "Files", exact: true }).isVisible(),
+	);
+	assert(
+		await desktop
+			.getByRole("complementary", { name: "Workspace chat" })
+			.isVisible(),
+	);
+	await desktop
+		.getByRole("tablist", { name: "Open workpieces" })
+		.getByRole("tab")
+		.press("Shift+F10");
+	await desktop.getByRole("menuitem", { name: "Rename", exact: true }).click();
+	const rename = desktop.getByRole("textbox", { name: /^Rename / });
+	assert(
+		await rename.evaluate((input) => {
+			const { left, right, top, height } = input.getBoundingClientRect();
+			return [left + 4, right - 4].every(
+				(x) => document.elementFromPoint(x, top + height / 2) === input,
+			);
+		}),
+		"Both ends of the rename field are clickable beside the Office controls",
+	);
+	for (const action of await actions.getByRole("button").all())
+		await action.click({ trial: true });
+	await rename.press("Escape");
+	await share.click();
+	await desktop.getByRole("dialog", { name: /^Share / }).waitFor();
+	await desktop.close();
+	console.log(
+		`PASS Office item row at 375px and 1280px; screenshots in ${evidence}`,
+	);
 } finally {
 	await browser.close();
 	await server.stop();

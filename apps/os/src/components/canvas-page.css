@@ -555,6 +555,7 @@
 }
 
 .canvas-workpiece-bar {
+	--canvas-workpiece-tab-max-width: 240px;
 	display: flex;
 	height: 48px;
 	min-width: 0;
@@ -565,6 +566,36 @@
 	padding-inline: 16px;
 	border-bottom: 1px solid var(--border);
 	background: var(--background-lighter);
+}
+
+.canvas-workpiece-controls {
+	display: contents;
+}
+
+@media (min-width: 960px) {
+	/* Give an Office tab room for its title field before fitting the controls. */
+	.canvas-workpiece-bar[data-file-editor] {
+		height: auto;
+		flex: none;
+		flex-wrap: wrap;
+		row-gap: 0;
+	}
+
+	.canvas-workpiece-bar[data-file-editor] .canvas-workpiece-tabs {
+		min-height: 47px;
+		flex-basis: var(--canvas-workpiece-tab-max-width);
+	}
+
+	.canvas-workpiece-bar[data-file-editor] .canvas-workpiece-controls {
+		display: flex;
+		max-width: 100%;
+		min-height: 40px;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 4px 12px;
+		margin-inline-start: auto;
+	}
 }
 
 .canvas-stage-close {
@@ -648,7 +679,7 @@
 .canvas-workpiece-tab {
 	display: flex;
 	min-width: 148px;
-	max-width: 240px;
+	max-width: var(--canvas-workpiece-tab-max-width);
 	align-items: center;
 	flex: none;
 	border-radius: var(--radius-md);

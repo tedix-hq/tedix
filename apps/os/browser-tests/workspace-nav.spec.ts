@@ -261,8 +261,11 @@ try {
 
 		// The open item's bar is at most two rows, on one left edge.
 		const barRows = await page.evaluate(() => {
-			const bar = document.querySelector(".canvas-workpiece-bar");
-			const boxes = [...(bar?.children ?? [])]
+			const boxes = [
+				...document.querySelectorAll(
+					".canvas-workpiece-tabs, .canvas-workpiece-controls > *",
+				),
+			]
 				.map((child) => child.getBoundingClientRect())
 				.filter((box) => box.width > 0 && box.height > 0)
 				.sort((a, b) => a.top - b.top);
