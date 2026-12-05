@@ -143,6 +143,20 @@ export function projectEmbeddedCustomerWorkResult(value: unknown): {
 
 const EMBEDDED_WORK_RAW_PAGE_SIZE = 25;
 const EMBEDDED_WORK_MAX_SCAN = 100;
+const CUSTOMER_WORK_FIELDS = [
+	"id",
+	"title",
+	"description",
+	"disposition",
+	"accountableOwnerId",
+	"stewardId",
+	"priority",
+	"updatedAt",
+	"createdAt",
+	"metadata",
+	"provenance",
+	"sourceSessionKey",
+].map((field) => `data.${field}`);
 
 /** Translate browser paging into a bounded page over visible rows, not raw rows. */
 async function listEmbeddedCustomerWork(input: {
@@ -173,6 +187,7 @@ async function listEmbeddedCustomerWork(input: {
 	) {
 		const raw = await input.execute(EMBEDDED_WORK_CALLABLES.list, {
 			...filters,
+			_fields: CUSTOMER_WORK_FIELDS,
 			limit: EMBEDDED_WORK_RAW_PAGE_SIZE,
 			offset: rawOffset,
 		});
@@ -233,6 +248,7 @@ async function requireEmbeddedCustomerWorkItem(input: {
 	const result = projectEmbeddedCustomerWorkResult(
 		await input.execute(EMBEDDED_WORK_CALLABLES.list, {
 			idPrefix: input.id,
+			_fields: CUSTOMER_WORK_FIELDS,
 			limit: 1,
 		}),
 	);

@@ -12,6 +12,11 @@ import {
 	readResponseFields,
 	selectResponseFields,
 } from "./field-selection";
+import {
+	readWorkDetail,
+	workReadProjection,
+	workReadSourceOutputSchema,
+} from "./work-read-detail";
 import type { OwnerHostSession } from "./owner-host-session";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
 import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
@@ -954,7 +959,27 @@ async function executeWithHandler(
 			);
 		}
 
-		const responseFields = readResponseFields(effectiveArgs);
+		const workRead = workReadProjection(tool);
+		const workDetail = workRead
+			? readWorkDetail(effectiveArgs.detail)
+			: undefined;
+		if (workRead) delete effectiveArgs.detail;
+		// Released CLI operator views and the SessionStart hook consume full records.
+		const cliFullRead =
+			agent.callerIdentity?.cliVersion &&
+			(!executionId ||
+				(toolConfig.endpoint === "hooks/readWorkBoundary" &&
+					agent.callerIdentity.clientComponent === "hook:session-start"));
+		// Older embedded Work clients filter visibility using metadata from the full list.
+		const embeddedWorkList =
+			toolConfig.endpoint === "workItems/list" &&
+			typeof agent.requestMeta?.["tedix/embedded-session"] === "string";
+		const responseFields =
+			readResponseFields(effectiveArgs) ??
+			(workDetail === "full" ||
+			(workDetail === undefined && (cliFullRead || embeddedWorkList))
+				? undefined
+				: workRead?.fields);
 		const saveTimings: Record<string, number> = {};
 		let saveMark = performance.now();
 		const saveLap = (stage: string) => {
@@ -996,7 +1021,10 @@ async function executeWithHandler(
 			if (!reader || reader.annotations?.readOnlyHint !== true)
 				throw new Error("Hook source unavailable");
 			assertCodeModeInnerToolAuthorized(agent, reader, namespace!, input);
-			const result = await executeTool(agent, reader, input, {
+			const args = workReadProjection(reader)
+				? { ...input, detail: "full" }
+				: input;
+			const result = await executeTool(agent, reader, args, {
 				signal,
 				adapterScope: parseAdapterScope(reader.adapterScope),
 				resultStrategy:
@@ -1292,7 +1320,7 @@ async function executeWithHandler(
 
 		if (!isErrorResult) {
 			validateStructuredContentAgainstOutputSchema(
-				tool.outputSchema,
+				workReadSourceOutputSchema(tool),
 				structuredContent,
 				tool.toolId,
 			);

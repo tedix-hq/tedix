@@ -38,6 +38,7 @@ import {
 	filterAggregateTedisForCodeNamespaces,
 } from "./codemode-targeting";
 import { mcpToolsListResultTransform } from "./mcp-result-transform";
+import { withWorkReadDetail } from "./mcp/work-read-detail";
 import { buildBootstrapInfo } from "./mcp/registration/bootstrap";
 import { sidebarAppToolMeta } from "./mcp/sidebar-app";
 /**
@@ -1136,7 +1137,9 @@ export async function handleMcpRequest(
 			: undefined;
 	phaseTimings.add("catalogResolution", catalogStartedAt);
 	const listTransform = mcpToolsListResultTransform(
-		cachedData.tools,
+		requestBody?.method === "tools/list"
+			? cachedData.tools.map(withWorkReadDetail)
+			: cachedData.tools,
 		cachedData.metadata?.mcpConfig as Record<string, unknown> | undefined,
 		request.headers,
 		catalogVersion,

@@ -38,6 +38,7 @@ import {
 } from "./caller-identity";
 import { ToolHandler } from "./handler";
 import { copyCatalogTool } from "./catalog-projection";
+import { withWorkReadDetail } from "./work-read-detail";
 import { resolveToolWidgetRoute } from "./utils/render-widget";
 import { registerResourceTemplates } from "./registration/resource-templates";
 import type {
@@ -706,7 +707,9 @@ export function buildServerContext(
 	const toolHandler = sharedToolHandler;
 
 	const context: ServerContext = {
-		loadDiscoveryTool,
+		loadDiscoveryTool: loadDiscoveryTool
+			? async (tool) => withWorkReadDetail(await loadDiscoveryTool(tool))
+			: undefined,
 		codeModeCatalogComplete,
 		catalogTransport: async (config, input) => {
 			const { executeCatalogOperation } = await import("./codemode-catalog");

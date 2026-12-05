@@ -336,7 +336,7 @@ describe("agent Workspace checks", () => {
 			expect(code).toMatch(
 				/^async \(\) => await work\.(list_work_items|get_work_items_by_id)\(/,
 			);
-			const result = code.includes("_fields")
+			const result = code.includes('"pagination.limit"')
 				? { pagination: { limit: 1 } }
 				: code.includes("get_work_items_by_id")
 					? {

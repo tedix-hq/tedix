@@ -1,4 +1,5 @@
 import { buildHomeSurfaceTools } from "./home-surface-tools";
+import { copyCatalogTool } from "./catalog-projection";
 import {
 	Client,
 	StreamableHTTPClientTransport,
@@ -2108,6 +2109,67 @@ describe("canonical cross-router action read-back", () => {
 });
 
 describe("response field selection dispatch", () => {
+	it.each([undefined, "work-read-execution"])(
+		"uses the Work event summary by default and keeps full detail and its cursor (%s)",
+		async (executionId) => {
+			const event = {
+				id: "event-id",
+				workItemId: "work-id",
+				eventType: "comment",
+				occurredAt: "2026-12-01T10:00:00Z",
+				sequence: 1,
+				attemptId: null,
+				payload: { body: "A private Work comment" },
+			};
+			const data = { events: [event], nextSequence: null };
+			const agent = makeAgent({ status: 200, data });
+			const tool = copyCatalogTool({
+				...makeTool(),
+				config: { transport: "rpc", endpoint: "workItems/listEvents" },
+				outputSchema: {
+					type: "object",
+					required: ["events", "nextSequence"],
+					properties: {
+						events: {
+							type: "array",
+							items: { type: "object", required: ["payload"] },
+						},
+						nextSequence: { type: ["integer", "null"] },
+					},
+				},
+			});
+			const options = {
+				adapterScope: "all" as const,
+				resultStrategy: "first_success" as const,
+				executionId,
+			};
+			const { payload, ...summary } = event;
+			const compact = await executeTool(agent, tool, {}, options);
+			expect(compact.structuredContent).toEqual({
+				events: [summary],
+				nextSequence: null,
+			});
+			expect(compact.content).toEqual([
+				{ type: "text", text: JSON.stringify(compact.structuredContent) },
+			]);
+			const full = await executeTool(agent, tool, { detail: "full" }, options);
+			expect(full.structuredContent).toEqual(data);
+			expect(agent.toolHandler.execute).toHaveBeenLastCalledWith(
+				{},
+				expect.objectContaining({ config: tool.config }),
+			);
+			if (executionId) {
+				const selected = await executeTool(
+					agent,
+					tool,
+					{ _fields: ["events.payload"] },
+					options,
+				);
+				expect(selected.structuredContent).toEqual({ events: [{ payload }] });
+			}
+		},
+	);
+
 	it.each([undefined, "execution-fields"])(
 		"selects fields on native and Code Mode calls (%s)",
 		async (executionId) => {

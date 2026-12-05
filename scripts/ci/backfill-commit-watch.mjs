@@ -43,7 +43,7 @@ export function settlementReason(row, rows, now) {
 }
 
 export function listWorkProgram(projectId, disposition, offset) {
-	return `async () => { const p = await work.list_work_items(${codeModeLiteral({ projectId, disposition, limit: 100, offset })}); return {data:p.data.map(r=>({id:r.id,orgId:r.orgId,projectId:r.projectId,title:r.title,version:r.version,createdAt:r.createdAt,disposition:r.disposition,activeAttempt:r.activeAttempt,metadata:{repositoryObserver:r.metadata?.repositoryObserver,event:r.metadata?.event && {kind:r.metadata.event.kind,repository:r.metadata.event.repository,branch:r.metadata.event.branch,sha:r.metadata.event.sha},report:r.metadata?.report,latestReport:r.metadata?.latestReport}})),hasMore:p.pagination.hasMore}; }`;
+	return `async () => { const p = await work.list_work_items(${codeModeLiteral({ projectId, disposition, limit: 100, offset, _fields: ["data", "pagination"] })}); return {data:p.data.map(r=>({id:r.id,orgId:r.orgId,projectId:r.projectId,title:r.title,version:r.version,createdAt:r.createdAt,disposition:r.disposition,activeAttempt:r.activeAttempt,metadata:{repositoryObserver:r.metadata?.repositoryObserver,event:r.metadata?.event && {kind:r.metadata.event.kind,repository:r.metadata.event.repository,branch:r.metadata.event.branch,sha:r.metadata.event.sha},report:r.metadata?.report,latestReport:r.metadata?.latestReport}})),hasMore:p.pagination.hasMore}; }`;
 }
 
 export function cancelWorkProgram(row) {

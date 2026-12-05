@@ -252,7 +252,7 @@ export function boundedContext(
 /** One boundary-only read of a selected Work Item and its existing purpose path. */
 export function workBoundaryCode(workItemId: string): string {
 	if (!UUID.test(workItemId)) throw new Error("invalid Work Item id");
-	return `async () => await home.read_work_boundary(${codeModeLiteral({ workItemId })})`;
+	return `async () => await home.read_work_boundary(${codeModeLiteral({ workItemId, _fields: ["item", "project", "objective"] })})`;
 }
 
 /** A single focus line for task and purpose changes. */

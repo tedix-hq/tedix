@@ -1229,7 +1229,7 @@ export function syncSource(want: {
 	if (!me || !me.id) return { ok: false, error: "your profile could not be read; a section needs your identity" };
 	const heading = "## " + (String(me.name || "").trim() || "Member") + " (" + String(me.id).slice(0, 8) + ")";
 	const describe = (previous) => spliceSection(previous, want.intro, heading, want.section, ${DESCRIPTION_LIMIT});
-	const page = await work.list_work_items({ titleContains: ${JSON.stringify(TITLE_PREFIX)}, limit: 100 });
+	const page = await work.list_work_items({ titleContains: ${JSON.stringify(TITLE_PREFIX)}, limit: 100, _fields: ["data.id", "data.title", "data.disposition", "data.sourceIntentId", "data.description"] });
 	// A failed read must never fall through to a create.
 	if (page?.ok === false || !Array.isArray(page?.data)) return { ok: false, error: "listing Work Items failed: " + String(page?.error ?? "no data") };
 	const rows = page.data.filter((r) => r.sourceIntentId === want.intent || r.title === want.title);

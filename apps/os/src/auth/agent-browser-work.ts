@@ -165,6 +165,7 @@ export async function handleAgentBrowserWork(
 			// Limit the amount of Work data retrieved for each browser page.
 			code = `async () => await work.list_work_items(${JSON.stringify({
 				...input,
+				_fields: ["data", "pagination"],
 				limit: Math.min(input.limit ?? 10, 10),
 			})})`;
 			validateOutput = procedure.outputSchemas![0]!["~standard"].validate;
@@ -174,7 +175,19 @@ export async function handleAgentBrowserWork(
 			const input = z
 				.strictObject({ id: uuid })
 				.parse(await readRpcInput(request, url));
-			code = `async () => await work.get_work_items_by_id(${JSON.stringify(input)})`;
+			code = `async () => await work.get_work_items_by_id(${JSON.stringify({
+				...input,
+				_fields: [
+					"workItem",
+					"project",
+					"epics",
+					"canComplete",
+					"comments",
+					"ownCommentIds",
+					"evidence",
+					"evidenceNextCursor",
+				],
+			})})`;
 			validateOutput =
 				workItemsContract.getById["~orpc"].outputSchemas![0]!["~standard"]
 					.validate;
