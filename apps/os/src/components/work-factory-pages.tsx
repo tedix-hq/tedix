@@ -35,6 +35,11 @@ import { WorkItemSpecificationEditor } from "@/components/work-item-specificatio
 import { WorkItemOwnerEditor } from "@/components/work-item-owner-editor";
 import { OS_COPY } from "@/shared/os-copy";
 import {
+	isLiveAttempt,
+	WORK_CHECK_STATE_LABEL,
+	workCheckState,
+} from "@/lib/work-check-state";
+import {
 	plainWorkText,
 	workChecklist,
 	workDate,
@@ -590,6 +595,7 @@ export function WorkItemStatusSummary({
 	readyForRunner,
 	acceptAction,
 	completeAction,
+	checkLine,
 	attemptState,
 	latestRunOutcome,
 }: {
@@ -610,6 +616,7 @@ export function WorkItemStatusSummary({
 	readyForRunner?: boolean;
 	acceptAction?: ReactNode;
 	completeAction?: ReactNode;
+	checkLine?: ReactNode;
 }) {
 	const owner = workOwnerName(
 		accountableOwnerType,
@@ -631,6 +638,7 @@ export function WorkItemStatusSummary({
 				</span>
 				{OS_COPY.work.dispositions[disposition]}
 			</Text>
+			{checkLine}
 			{disposition === "proposed" ? (
 				<div className="flex flex-wrap items-center gap-3">
 					<Text as="p" tone="secondary">
@@ -674,6 +682,60 @@ export function WorkItemStatusSummary({
 			) : null}
 			{completeAction}
 		</div>
+	);
+}
+
+/** Links a landed item to its Check, and a Check to the Work it checks. */
+function WorkItemCheckLine({ item }: { item: WorkItem }) {
+	const isCheck = item.metadata?.reviewStep === "check";
+	const otherId = isCheck ? item.reviewOfWorkItemId : item.reviewWorkItemId;
+	const other = useQuery({
+		...workItemDetailQueryOptions(otherId ?? ""),
+		enabled: Boolean(otherId),
+	});
+	const checkAttempts = useQuery({
+		...workItemAttemptsQueryOptions(otherId ?? ""),
+		enabled: Boolean(otherId) && !isCheck,
+	});
+	if (!otherId) return null;
+	const title = other.data?.workItem.title
+		? plainWorkText(other.data.workItem.title)
+		: null;
+	if (isCheck)
+		return (
+			<Text as="p" tone="secondary">
+				<span>Checks Work: </span>
+				<Link variant="record" href={`/work/items/${otherId}`}>
+					{title ?? "Open the Work this Check covers"}
+				</Link>
+			</Text>
+		);
+	const state = checkAttempts.data
+		? workCheckState(checkAttempts.data.data)
+		: null;
+	return (
+		<Text as="p" tone="secondary">
+			<span>Check: </span>
+			<Link variant="record" href={`/work/items/${otherId}`}>
+				{title ?? "Open the Check"}
+			</Link>
+			{state ? (
+				<>
+					{" · "}
+					<Badge
+						variant={
+							state === "passed"
+								? "success"
+								: state === "failed"
+									? "error"
+									: "secondary"
+						}
+					>
+						{WORK_CHECK_STATE_LABEL[state]}
+					</Badge>
+				</>
+			) : null}
+		</Text>
 	);
 }
 
@@ -1493,13 +1555,14 @@ export function WorkItemPage({
 		enabled: item?.disposition === "completed" || canComplete,
 	});
 	const latestAttempt = latestAttempts.data?.data[0];
-	const hasActiveAttempt =
-		latestAttempt &&
-		["queued", "running", "waiting", "retrying"].includes(
-			latestAttempt.runtimeState,
-		) &&
-		(latestAttempt.expiresAt === null ||
-			Date.parse(latestAttempt.expiresAt) > Date.now());
+	const hasActiveAttempt = isLiveAttempt(latestAttempt);
+	const isCheckItem = item?.metadata?.reviewStep === "check";
+	// Agents complete landed Work through its Check; a person completes a Check
+	// only when no run is live.
+	const agentsComplete =
+		!isCheckItem &&
+		(latestAttempt?.outcome === "landed_unverified" ||
+			(item ? workCompletionNeedsCheckNote(item) : false));
 	useDocumentTitle(item ? `${item.title} · Work` : "Work item");
 	useWorkItemWebMcpTools(itemId);
 	// Ledger failures must not prevent the task itself from appearing.
@@ -1526,6 +1589,13 @@ export function WorkItemPage({
 				/>
 			</WorkItemInspectorPage>
 		);
+	// With the checklist done, the next step is whatever the run panel says.
+	const newestAttempt = attempts.data?.data[0];
+	const runNextStep = isLiveAttempt(newestAttempt)
+		? "Wait for the run in progress to finish"
+		: newestAttempt?.outcome === "landed_unverified"
+			? "Verify the accepted Work outcome"
+			: undefined;
 	const hasFocusedSettledRepoAttempt = Boolean(
 		focusAttemptId &&
 		attempts.data?.data.some(
@@ -1559,9 +1629,9 @@ export function WorkItemPage({
 					item.dispatchState === "ready"
 				}
 				acceptAction={<WorkItemAcceptance item={item} />}
+				checkLine={<WorkItemCheckLine item={item} />}
 				completeAction={
-					canComplete &&
-					(!hasActiveAttempt || workCompletionNeedsCheckNote(item)) ? (
+					canComplete && !hasActiveAttempt && !agentsComplete ? (
 						<WorkItemCompletion
 							key={item.id}
 							itemId={item.id}
@@ -1630,7 +1700,9 @@ export function WorkItemPage({
 							OS_COPY.work.nextStep,
 							workChecklist(item.description ?? "", detail.data?.comments).find(
 								(task) => !task.checked,
-							)?.text ?? OS_COPY.work.noNextStep,
+							)?.text ??
+								runNextStep ??
+								OS_COPY.work.noNextStep,
 						],
 						[
 							OS_COPY.work.reminders,
