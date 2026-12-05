@@ -422,6 +422,28 @@ describe("TeamPage", () => {
 		expect(container.textContent).not.toContain("Tedis cannot run");
 	});
 
+	it("shows loading until the card's permissions and setup arrive", async () => {
+		const summaries = Promise.withResolvers<{ data: [] }>();
+		const setup = Promise.withResolvers<{ items: [] }>();
+		tedisApi.listOperationsSummaries.mockReturnValueOnce(summaries.promise);
+		tedisApi.getSetup.mockReturnValueOnce(setup.promise);
+		const container = renderPage();
+		await flush();
+
+		expect(container.textContent).toContain("What it may do: Loading…");
+		expect(container.textContent).toContain("Setup · loading…");
+		expect(container.textContent).not.toContain(
+			"Earned permissions unavailable",
+		);
+
+		summaries.resolve({ data: [] });
+		setup.resolve({ items: [] });
+		await flush();
+
+		expect(container.textContent).toContain("No active earned permissions.");
+		expect(container.textContent).toContain("Setup · not needed");
+	});
+
 	it("shows one actionable notice when inference is blocked", async () => {
 		runtimeEntitlementsApi.get.mockResolvedValue({
 			entitlement: {

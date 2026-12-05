@@ -1,6 +1,6 @@
 import "./tedis.css";
 import { TediSetupChip } from "@/components/tedi-setup";
-import { tediDescription } from "@/lib/tedi-description";
+import { tediRoleLabel } from "@/lib/tedi-description";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import {
 	ArrowRight,
@@ -183,26 +183,27 @@ export function TediIdentitySummary({
 	tedi,
 	profile,
 	lookupPermissions = false,
+	permissionsPending = false,
 }: {
 	tedi: TediType;
 	profile?: TediPermissions;
 	lookupPermissions?: boolean;
+	permissionsPending?: boolean;
 }) {
 	return (
 		<span className="grid min-w-0 gap-1">
 			<Text as="span" role="label" tone="secondary" className="break-words">
-				Role:{" "}
-				{tediDescription(tedi.personality) ?? (tedi.displayName || tedi.name)}
+				Role: {tediRoleLabel(tedi)}
 			</Text>
 			<Text as="span" role="label" tone="secondary" className="break-words">
 				Primary model:{" "}
 				{tedi.primaryModel?.label ??
 					(tedi.primaryModel === null ? "Runtime default" : "Unavailable")}
 			</Text>
-			{!profile && lookupPermissions ? (
+			{!profile && !permissionsPending && lookupPermissions ? (
 				<TediPermissionsLookup tediId={tedi.id} />
 			) : (
-				<TediPermissionSummary profile={profile} />
+				<TediPermissionSummary profile={profile} pending={permissionsPending} />
 			)}
 		</span>
 	);
@@ -242,7 +243,7 @@ function TediPermissionSummary({
 					: profile
 						? "No active earned permissions."
 						: pending
-							? "Checking…"
+							? "Loading…"
 							: "Earned permissions unavailable."}
 			</Text>
 			{track && (
@@ -452,6 +453,7 @@ export function TediRow({
 							tedi={tedi}
 							profile={summary?.delegationProfile}
 							lookupPermissions={lookupPermissions}
+							permissionsPending={summaryPending}
 						/>
 						<Text
 							as="span"
@@ -735,12 +737,10 @@ function TediRosterPanel({
 									tedi={tedi}
 									setupChip={<TediSetupChip tediId={tedi.id} />}
 									summary={summariesByTediId[tedi.id]}
-									lookupPermissions={
-										!summaries.isPending ||
-										summaryIds.length === 0 ||
-										!summaryIds.includes(tedi.id)
+									lookupPermissions
+									summaryPending={
+										summaries.isPending && summaryIds.includes(tedi.id)
 									}
-									summaryPending={summaryIds.length > 0 && summaries.isPending}
 									summaryFailed={summaries.isError}
 									expanded={expandedId === tedi.id}
 									onToggle={() =>

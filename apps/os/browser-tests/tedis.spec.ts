@@ -155,7 +155,7 @@ try {
 			});
 		await row.getByText("Open details", { exact: true }).click();
 		await page.getByRole("heading", { name: "Wiring", exact: true }).waitFor();
-		await page.getByText(/^Role: /).waitFor();
+		const role = await page.getByText(/^Role: /).innerText();
 		await page
 			.getByText("Primary model: GPT-6.1 Terra", { exact: true })
 			.waitFor();
@@ -206,6 +206,11 @@ try {
 			await page.getByText(/^Tedi ID:/).isVisible(),
 			"technical identity remains accessible",
 		);
+		await page.getByRole("tab", { name: "Settings", exact: true }).click();
+		const identity = page.locator('[data-slot="settings-section"]').filter({
+			has: page.getByRole("heading", { name: "Identity & personality" }),
+		});
+		await identity.getByText(role, { exact: true }).waitFor();
 		await page.close();
 		console.log(`PASS WebKit tedis ${width}×${height} ${theme}`);
 	}

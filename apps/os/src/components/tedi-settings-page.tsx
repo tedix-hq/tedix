@@ -41,6 +41,7 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { getAuthenticatedOsApi, osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { tediRoleLabel } from "@/lib/tedi-description";
 import {
 	modelCatalogQueryOptions,
 	appListQueryOptions,
@@ -303,6 +304,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 
 			<TediConsoleAccess tediId={tediId} />
 			<TediSettingsSection title="Identity & personality">
+				<Text as="p" role="body" className="break-words">
+					Role: {tediRoleLabel(tedi.data)}
+				</Text>
 				<IdentitySettingsForm
 					values={{
 						displayName: tedi.data.displayName ?? "",

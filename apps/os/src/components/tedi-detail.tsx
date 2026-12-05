@@ -66,9 +66,11 @@ export function TediDetailHeader({
 	tedi,
 	summary,
 	lookupPermissions,
+	summaryPending,
 }: {
 	tedi: TediType;
 	lookupPermissions?: boolean;
+	summaryPending?: boolean;
 	summary?: {
 		delegationProfile: TediOperationsDetail["delegationProfile"];
 		pulse: Pick<
@@ -96,6 +98,7 @@ export function TediDetailHeader({
 						tedi={tedi}
 						profile={summary?.delegationProfile}
 						lookupPermissions={lookupPermissions}
+						permissionsPending={summaryPending}
 					/>
 					<PageMeta className="tedi-header-meta gap-x-2">
 						<li>
@@ -231,7 +234,8 @@ export function TediDetailPage() {
 					<TediDetailHeader
 						tedi={tedi}
 						summary={summary}
-						lookupPermissions={!summaries.isPending}
+						lookupPermissions
+						summaryPending={summaries.isPending}
 					/>
 				)}
 

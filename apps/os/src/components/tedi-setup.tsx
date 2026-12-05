@@ -42,7 +42,7 @@ export function SetupChip({
 	const label = failed
 		? "unavailable"
 		: !setup
-			? "checking…"
+			? "loading…"
 			: setup.items.length === 0
 				? "not needed"
 				: outstanding

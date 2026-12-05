@@ -1,3 +1,13 @@
+import type { TediType } from "@tedix/api-contract/schemas/tedi";
+
+export function tediRoleLabel({
+	personality,
+	displayName,
+	name,
+}: Pick<TediType, "personality" | "displayName" | "name">): string {
+	return tediDescription(personality) ?? (displayName || name);
+}
+
 /** Persona is a fallback only; file headings are never a useful roster role. */
 export function tediDescription(personality: string | null): string | null {
 	const lines = personality?.split("\n").map((value) => value.trim()) ?? [];
