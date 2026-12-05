@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // The same digest the export path records, so a lineage assertion compares
 // against the real producer rather than a hand-copied constant.
 import { osWorkspacesContractRouter } from "./os-workspaces";
+import { listWorkspaceChatDestinations } from "../../services/workspace-chat-destinations";
 
 import { userContext, clients } from "./__tests__/os-workspaces-env";
 import { providerInstallations } from "@tedix/db/schema/provider-installations";
@@ -154,6 +155,13 @@ describe("workspaces", () => {
 				),
 			},
 		]);
+		await expect(
+			listWorkspaceChatDestinations(c.env, {
+				organizationId: source.organizationId,
+				workspaceId: source.id,
+				userId: "user-1",
+			}),
+		).resolves.toEqual({ status: "destinations", items: targets.items });
 		await expect(c.org1.conversations.move(input)).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 		});

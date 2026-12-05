@@ -5,14 +5,28 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 
 const listConversations = vi.hoisted(() => vi.fn());
 const listWorkspaces = vi.hoisted(() => vi.fn());
+const moveTargets = vi.hoisted(() => vi.fn());
+const move = vi.hoisted(() => vi.fn());
+const navigate = vi.hoisted(() => vi.fn());
+
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tanstack/react-router")>()),
+	useNavigate: () => navigate,
+}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		kernelRuntime: { listConversations },
-		osWorkspaces: { workspaces: { list: listWorkspaces } },
+		workspaceUnread: { recentChats: vi.fn() },
+		osWorkspaces: {
+			outputs: {},
+			workspaces: { list: listWorkspaces },
+			conversations: { moveTargets, move },
+		},
 	},
 }));
 
@@ -47,8 +61,28 @@ let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
 	await cleanup?.();
 	cleanup = undefined;
-	listConversations.mockReset();
+	vi.resetAllMocks();
 });
+
+function mount(ui: React.ReactNode) {
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	cleanup = async () => {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	};
+	act(() =>
+		root.render(
+			<QueryClientProvider client={client}>{ui}</QueryClientProvider>,
+		),
+	);
+	return { client, host };
+}
 
 function BackNavigationHarness() {
 	const [showList, setShowList] = useState(false);
@@ -89,24 +123,8 @@ describe("workspace conversation back-navigation", () => {
 						nextCursor: "older-page",
 					},
 		);
-		const client = new QueryClient({
-			defaultOptions: { queries: { retry: false } },
-		});
-		const host = document.createElement("div");
-		document.body.append(host);
-		const root = createRoot(host);
-		cleanup = async () => {
-			await act(async () => root.unmount());
-			client.clear();
-			host.remove();
-		};
-
+		const { client, host } = mount(<BackNavigationHarness />);
 		await act(async () => {
-			root.render(
-				<QueryClientProvider client={client}>
-					<BackNavigationHarness />
-				</QueryClientProvider>,
-			);
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		});
 		expect(listConversations).toHaveBeenCalledTimes(1);
@@ -153,5 +171,84 @@ describe("workspace conversation back-navigation", () => {
 			includeArchived: false,
 			excludeAutomated: true,
 		});
+	});
+
+	it("moves the chat named by its row action to a shared workspace", async () => {
+		const destination = {
+			workspaceId: "22222222-2222-4222-8222-222222222222",
+			conversationId: "moved-chat",
+		};
+		const selected = vi.fn();
+		const chat = {
+			...CONVERSATION,
+			id: tediChatConversationId(WORKSPACE_ID, "source-chat"),
+			title: "Runner rollout",
+			tedi: { id: null, name: "Workspace agent", avatar: null },
+		};
+		listConversations.mockResolvedValue({ conversations: [] });
+		moveTargets.mockResolvedValue({
+			items: [
+				{
+					id: destination.workspaceId,
+					name: "Engineering",
+					visibilityNotice:
+						"Engineering members will be able to see this chat.",
+				},
+			],
+		});
+		move.mockResolvedValue({ destination });
+		const { host } = mount(
+			<ChatSidebar
+				activeConversationId={null}
+				onSelect={selected}
+				extraConversations={[chat]}
+			/>,
+		);
+		act(() =>
+			host
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Actions for Runner rollout"]',
+				)!
+				.click(),
+		);
+		const action = [
+			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		].find((item) => item.textContent === "Move to…");
+		expect(action).toBeDefined();
+		act(() => action!.click());
+		await act(async () => {
+			await vi.waitFor(() =>
+				expect(document.querySelector('[role="radio"]')).not.toBeNull(),
+			);
+		});
+		expect(moveTargets).toHaveBeenCalledWith(
+			{ workspaceId: WORKSPACE_ID },
+			expect.anything(),
+		);
+		act(() => document.querySelector<HTMLElement>('[role="radio"]')!.click());
+		expect(document.body.textContent).toContain(
+			"Engineering members will be able to see this chat.",
+		);
+		const button = [...document.querySelectorAll("button")].find(
+			(candidate) => candidate.textContent === "Move to Engineering",
+		);
+		await act(async () => button!.click());
+		expect(move).toHaveBeenCalledWith({
+			workspaceId: WORKSPACE_ID,
+			conversationId: "source-chat",
+			targetWorkspaceId: destination.workspaceId,
+			confirmVisibility: true,
+		});
+		expect(navigate).toHaveBeenCalledWith({
+			to: "/chat",
+			search: {
+				conversation: tediChatConversationId(
+					destination.workspaceId,
+					destination.conversationId,
+				),
+			},
+			replace: true,
+		});
+		expect(selected).not.toHaveBeenCalled();
 	});
 });

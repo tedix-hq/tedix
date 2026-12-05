@@ -21,15 +21,22 @@ function chat() {
 }
 
 describe("chat move proposals", () => {
-	it("only shows a card: the agent has no way to move the chat", async () => {
-		const { api, showMoveProposal } = chat();
+	it("finds a named shared destination and proposes a move without moving", async () => {
+		const { api, destinations, showMoveProposal } = chat();
+		destinations.mockResolvedValue([
+			{ ...engineering, id: "ws-notes", name: "Engineering Notes" },
+			engineering,
+		]);
 		expect(Object.keys(api).sort()).toEqual([
 			"destinations",
 			"handTo",
 			"proposeMove",
 		]);
+		const matches = await api.destinations({ name: " engineering " });
+		expect(matches.map(({ id }) => id)).toEqual(["ws-eng"]);
+		expect(showMoveProposal).not.toHaveBeenCalled();
 		const result = await api.proposeMove({
-			workspaceId: "ws-eng",
+			workspaceId: matches[0]!.id,
 			reason: "This looks like Engineering work.",
 		});
 		expect(showMoveProposal).toHaveBeenCalledWith({

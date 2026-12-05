@@ -1981,13 +1981,14 @@ function TurnView({
 						))}
 					</ul>
 				) : null}
-				{turn.moveProposals?.map((proposal) => (
-					<WorkspaceMoveProposalCard
-						key={proposal.requestId}
-						workspaceId={workspaceId}
-						proposal={proposal}
-					/>
-				))}
+				{turn.status === "done" &&
+					turn.moveProposals?.map((proposal) => (
+						<WorkspaceMoveProposalCard
+							key={proposal.requestId}
+							workspaceId={workspaceId}
+							proposal={proposal}
+						/>
+					))}
 				{turn.connectionProposals?.map((request) => (
 					<WorkspaceConnectionLinkCard
 						key={request.requestId}

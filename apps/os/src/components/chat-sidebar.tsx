@@ -1,10 +1,12 @@
 import { SectionTitle } from "@/components/kumo/page";
 import { WithTooltip } from "@/components/kumo/tooltip";
+import { ChatMoveDialog } from "@/components/chat-move-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import {
 	Archive,
 	ArrowCounterClockwise,
+	ArrowsLeftRight,
 	CaretLeft,
 	ChatCircle,
 	Check,
@@ -345,6 +347,11 @@ export function ChatSidebar({
 	const [deleteTarget, setDeleteTarget] = useState<HomeConversation | null>(
 		null,
 	);
+	const [moveTarget, setMoveTarget] = useState<{
+		workspaceId: string;
+		conversationId: string;
+		open: boolean;
+	} | null>(null);
 	const [showArchived, setShowArchived] = useState(false);
 	// Chats an automation started (checks, lanes, MCP callers) stay out of the
 	// list until asked for; the open one always stays.
@@ -613,6 +620,7 @@ export function ChatSidebar({
 		conversation: HomeConversation,
 	): ConversationAction[] => {
 		const actions = conversationMenuActions(conversation);
+		const address = parseTediChatConversationId(conversation.id);
 		return [
 			...(actions.archive
 				? [
@@ -646,6 +654,16 @@ export function ChatSidebar({
 						pinned: actions.pin === "pin",
 					}),
 			},
+			...(address
+				? [
+						{
+							label: "Move to…",
+							icon: <ArrowsLeftRight size={14} />,
+							disabled: merged.extras.get(conversation.id)?.running,
+							onSelect: () => setMoveTarget({ ...address, open: true }),
+						},
+					]
+				: []),
 			...(actions.delete
 				? [
 						{
@@ -844,6 +862,12 @@ export function ChatSidebar({
 								{(archive.error as Error).message}
 							</Text>
 						</div>
+					)}
+					{moveTarget && (
+						<ChatMoveDialog
+							{...moveTarget}
+							onClose={() => setMoveTarget({ ...moveTarget, open: false })}
+						/>
 					)}
 					<ConfirmDialog
 						open={deleteTarget !== null}

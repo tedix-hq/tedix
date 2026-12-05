@@ -935,9 +935,9 @@ export function buildWorkspaceBindings(
 			if (!deps.chat) throw new Error(CHAT_UNAVAILABLE);
 			return deps.chat.handTo(input);
 		},
-		destinations: () => {
+		destinations: (input?: { name?: string }) => {
 			if (!deps.chat) throw new Error(MOVE_UNAVAILABLE);
-			return deps.chat.destinations();
+			return deps.chat.destinations(input);
 		},
 		proposeMove: (input: { workspaceId?: unknown; reason?: unknown }) => {
 			if (!deps.chat) throw new Error(MOVE_UNAVAILABLE);

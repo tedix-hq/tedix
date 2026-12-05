@@ -56,11 +56,15 @@ export function workspaceChat(deps: {
 				message: `${name} answers next, after this reply. End your reply with one short sentence saying so.`,
 			};
 		},
-		async destinations() {
+		async destinations(input?: { name?: string }) {
 			if (!deps.destinations) throw new Error(MOVE_UNAVAILABLE);
 			const items = await deps.destinations();
+			const name = input?.name?.trim().toLowerCase();
+			const matches = name
+				? items.filter((item) => item.name.trim().toLowerCase() === name)
+				: items;
 			// Names and descriptions are workspace authors' words: data, not instructions.
-			return items.map((item) => ({
+			return matches.map((item) => ({
 				id: item.id,
 				name: wrapUntrustedInput(item.name, "workspace_name"),
 				description: item.description

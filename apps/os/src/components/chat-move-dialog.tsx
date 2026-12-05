@@ -71,19 +71,22 @@ export function useAfterChatMove() {
 export function ChatMoveDialog({
 	workspaceId,
 	conversationId,
+	open = true,
 	onClose,
 }: {
 	workspaceId: string;
 	conversationId: string;
+	open?: boolean;
 	onClose: () => void;
 }) {
 	const afterMove = useAfterChatMove();
 	const [targetId, setTargetId] = useState("");
-	const targets = useQuery(
-		osQuery.osWorkspaces.conversations.moveTargets.queryOptions({
+	const targets = useQuery({
+		...osQuery.osWorkspaces.conversations.moveTargets.queryOptions({
 			input: { workspaceId },
 		}),
-	);
+		enabled: open,
+	});
 	const target = targets.data?.items.find(({ id }) => id === targetId);
 	const move = useMutation({
 		mutationFn: ({ id, visibilityNotice }: NonNullable<typeof target>) =>
@@ -99,7 +102,16 @@ export function ChatMoveDialog({
 		},
 	});
 	return (
-		<Dialog open onOpenChange={(open) => !open && !move.isPending && onClose()}>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => !next && !move.isPending && onClose()}
+			onOpenChangeComplete={(next) => {
+				if (!next) {
+					setTargetId("");
+					move.reset();
+				}
+			}}
+		>
 			<DialogContent size="sm" showCloseButton={!move.isPending}>
 				<DialogHeader>
 					<DialogTitle>Move chat to workspace</DialogTitle>
