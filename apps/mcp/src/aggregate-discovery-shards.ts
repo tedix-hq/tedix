@@ -312,6 +312,39 @@ async function readDiscoveryShard(env: CloudflareEnv, key: string) {
 	return discoveryShardCache.get(key)!;
 }
 
+async function readShardWithinBudget(
+	env: CloudflareEnv,
+	key: string,
+	previous = false,
+) {
+	const step = previous
+		? "aggregate_discovery_shard_last_read"
+		: "aggregate_discovery_shard_read";
+	try {
+		return await withStepBudget(
+			step,
+			CACHE_TIER_BUDGET_MS,
+			readDiscoveryShard(env, key),
+		);
+	} catch (error) {
+		if (!(error instanceof StepBudgetExceededError)) {
+			log.warn(
+				previous
+					? "Previous discovery shard read failed"
+					: "Discovery shard read failed",
+				{
+					event: previous
+						? "aggregate.discovery_shard_last_read_failed"
+						: "aggregate.discovery_shard_read_failed",
+					outcome: "unavailable",
+					error: contentFreeMcpException(error),
+				},
+			);
+		}
+		return null;
+	}
+}
+
 /**
  * Splits a Connect selection for a namespace-free discovery program: the
  * organization mounts serving `namespaces` are hydrated in full; every other
@@ -321,10 +354,9 @@ async function readDiscoveryShard(env: CloudflareEnv, key: string) {
  * returned as `refresh`, for the caller to hydrate after the response (one
  * organization per request, one per isolate at a time). A mount without a
  * shard for this epoch serves its last shard and is returned in `rebuild`;
- * only a mount with neither is returned in `hydrate`. Unreadable shards
- * return null. Connect treats `hydrate` and null as a retryable index miss,
- * never permission to load the full catalog. Small catalogs use the same
- * index path.
+ * only a mount with neither readable shard is returned in `hydrate`.
+ * Connect treats that as a retryable index miss, never permission to load
+ * the full catalog. Small catalogs use the same index path.
  */
 export async function loadDiscoveryShards(
 	env: CloudflareEnv,
@@ -347,59 +379,29 @@ export async function loadDiscoveryShards(
 	const sharded = entries.filter((entry) => !hydrate.includes(entry));
 	if (sharded.length === 0 || sharded.some((entry) => !entry.organizationMount))
 		return null;
-	let shards: Array<(DiscoveryShard & { builtAt: number }) | null>;
-	try {
-		shards = await withStepBudget(
-			"aggregate_discovery_shard_read",
-			CACHE_TIER_BUDGET_MS,
-			Promise.all(
-				sharded.map((entry) =>
-					readDiscoveryShard(env, discoveryShardR2Key(entry, activationEpoch)),
-				),
-			),
-		);
-	} catch (error) {
-		if (!(error instanceof StepBudgetExceededError)) {
-			log.warn("Discovery shard read failed", {
-				event: "aggregate.discovery_shard_read_failed",
-				outcome: "unavailable",
-				error: contentFreeMcpException(error),
-			});
-		}
-		if (!hydrateShard) return null;
-		shards = sharded.map(() => null);
-	}
-	const missingCount = shards.filter((shard) => shard === null).length;
-	// Serve each missing mount's previous shard while it rebuilds in the
-	// background. Rows stay discovery-only: dispatch loads current definitions.
-	const rebuilding = new Set<number>();
-	if (missingCount && !hydrateShard) {
-		const missing = shards.flatMap((shard, index) => (shard ? [] : [index]));
-		try {
-			const previous = await withStepBudget(
-				"aggregate_discovery_shard_last_read",
-				CACHE_TIER_BUDGET_MS,
-				Promise.all(
-					missing.map((index) =>
-						readDiscoveryShard(env, discoveryShardLastR2Key(sharded[index]!)),
-					),
-				),
+	// A slow R2 read must not discard another mount's current shard or skip
+	// the previous shard for the affected mount.
+	const reads = await Promise.all(
+		sharded.map(async (entry) => {
+			const current = await readShardWithinBudget(
+				env,
+				discoveryShardR2Key(entry, activationEpoch),
 			);
-			previous.forEach((shard, position) => {
-				if (!shard) return;
-				shards[missing[position]!] = shard;
-				rebuilding.add(missing[position]!);
-			});
-		} catch (error) {
-			if (!(error instanceof StepBudgetExceededError)) {
-				log.warn("Previous discovery shard read failed", {
-					event: "aggregate.discovery_shard_last_read_failed",
-					outcome: "unavailable",
-					error: contentFreeMcpException(error),
-				});
-			}
-		}
-	}
+			const previous =
+				current || hydrateShard
+					? null
+					: await readShardWithinBudget(
+							env,
+							discoveryShardLastR2Key(entry),
+							true,
+						);
+			return { current, previous };
+		}),
+	);
+	const missingCount = reads.filter(({ current }) => current === null).length;
+	const shards: Array<(DiscoveryShard & { builtAt: number }) | null> =
+		reads.map(({ current, previous }) => current ?? previous);
+	const rebuild = sharded.filter((_, index) => reads[index]!.previous);
 	// A cold epoch can miss every shard. Release each full graph before
 	// loading the next instead of retaining all missing graphs in the root.
 	let degraded = false;
@@ -424,7 +426,7 @@ export async function loadDiscoveryShards(
 	const staleBefore = Date.now() - DISCOVERY_SHARD_STALE_AFTER_MS;
 	let refresh: { entry: AggregateAppEntry; builtAt: number } | undefined;
 	shards.forEach((shard, index) => {
-		if (!shard || rebuilding.has(index) || shard.builtAt > staleBefore) return;
+		if (!shard || reads[index]!.previous || shard.builtAt > staleBefore) return;
 		if (refresh && refresh.builtAt <= shard.builtAt) return;
 		const entry = sharded[index]!;
 		if (
@@ -441,7 +443,7 @@ export async function loadDiscoveryShards(
 			event: missingCount ? "discovery_shard_partial" : "discovery_shard_hit",
 			shardCount: shards.length - missingCount,
 			missingCount,
-			previousCount: rebuilding.size,
+			previousCount: rebuild.length,
 			rebuiltCount: hydrateShard ? missingCount : 0,
 			hydratedCount: hydrate.length,
 			toolCount: tools.length,
@@ -453,7 +455,7 @@ export async function loadDiscoveryShards(
 			...hydrate,
 			...sharded.filter((_, index) => shards[index] === null),
 		],
-		rebuild: sharded.filter((_, index) => rebuilding.has(index)),
+		rebuild,
 		...(refresh ? { refresh: refresh.entry } : {}),
 		tools,
 		degraded,

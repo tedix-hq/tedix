@@ -882,6 +882,45 @@ describe("aggregate snapshot memory", () => {
 			).toBe(true);
 		});
 
+		it("falls back to the previous shard when a current shard read times out", async () => {
+			await loadConnect();
+			await settleBackground();
+			const initial = await loadDiscoveryShards(
+				env,
+				mounts,
+				new Set(),
+				activation.value,
+			);
+			const [slowMount, readyMount] = mounts;
+			const slowKey = discoveryShardR2Key(slowMount!, activation.value);
+			const readyLastKey = discoveryShardLastR2Key(readyMount!);
+			const get = r2.bucket.get.getMockImplementation()!;
+			r2.bucket.get.mockImplementation((key) =>
+				key === slowKey ? new Promise(() => {}) : get(key),
+			);
+			// Only the slow mount should need its previous shard.
+			r2.objects.delete(readyLastKey);
+			discoveryShardCache.clear();
+			vi.useRealTimers();
+			vi.useFakeTimers();
+			vi.spyOn(console, "error").mockImplementation(() => {});
+
+			const read = loadDiscoveryShards(
+				env,
+				mounts,
+				new Set(),
+				activation.value,
+			);
+			await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS + 1);
+			const shards = await read;
+			expect(shards?.hydrate).toEqual([]);
+			expect(shards?.rebuild).toEqual([slowMount]);
+			expect(shards?.tools.map((tool) => tool.toolId)).toEqual(
+				initial?.tools.map((tool) => tool.toolId),
+			);
+			expect(r2.bucket.get).not.toHaveBeenCalledWith(readyLastKey);
+		});
+
 		it("compacts missing organization graphs sequentially beside an existing shard", async () => {
 			await aggregateAndPrefixTools(
 				[mounts[0]!],
