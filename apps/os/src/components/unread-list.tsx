@@ -163,7 +163,7 @@ export function UnreadList({
 				appearance="inline"
 				className="px-4! py-6!"
 				icon={<Checks aria-hidden className="text-kumo-subtle" size={24} />}
-				title={page ? "All caught up" : "You're all caught up"}
+				title={page ? "No unread notices" : "You're all caught up"}
 				description="New chat messages, agent results and file changes in workspaces you have opened show up here."
 			/>
 		);

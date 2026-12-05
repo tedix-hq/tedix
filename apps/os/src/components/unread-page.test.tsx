@@ -1,7 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 
 const unreadApi = vi.hoisted(() => ({
 	summary: vi.fn(),
@@ -12,9 +19,12 @@ const unreadApi = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({ osApi: { workspaceUnread: unreadApi } }));
 
-vi.mock("@/lib/use-needs-you", () => ({
-	useNeedsYou: () => ({ count: 1, more: false, ready: true }),
-	needsYouLabel: (count: number) => String(count),
+const useDeckCount = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/use-deck-count", () => ({ useDeckCount }));
+vi.mock("@/lib/use-work-apps", () => ({
+	useWorkApps: () => ({
+		apps: [{ role: "deck", manifest: { config: { version: 1 } } }],
+	}),
 }));
 
 import { unreadRowPreview, unreadRows } from "./unread-list";
@@ -24,6 +34,19 @@ import { UnreadPage } from "./unread-page";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 const cleanups: (() => void)[] = [];
+const emptyQueue = {
+	now: new Date("2026-11-12T11:00:00.000Z"),
+	count: 0,
+	pending: false,
+	failed: false,
+	more: false,
+	requests: [],
+	work: [],
+	approvals: {},
+	factoryCards: [],
+	factoryWaiting: [],
+};
+beforeEach(() => useDeckCount.mockReturnValue(emptyQueue));
 afterEach(() => {
 	for (const cleanup of cleanups.splice(0)) cleanup();
 	for (const mock of Object.values(unreadApi)) mock.mockReset();
@@ -188,23 +211,75 @@ describe("Inbox page", () => {
 		).toEqual(["Ops: 1 unread"]);
 	});
 
-	it("marks everything as read and then says All caught up", async () => {
+	it("lists pending Decisions above file notices and keeps them after marking notices read", async () => {
+		const asks = [
+			{ id: "question-1", subject: "Which date works for you?", metadata: {} },
+			{
+				id: "decision-1",
+				subject: "Choose the venue",
+				metadata: { decisionCard: true },
+			},
+		];
+		useDeckCount.mockReturnValue({
+			...emptyQueue,
+			count: 3,
+			requests: asks.map((request) => ({
+				request: { ...request, kind: "question", prompt: request.subject },
+			})),
+			approvals: {
+				data: {
+					data: [
+						{
+							id: "review-1",
+							description: "Review the proposed connection",
+							payload: {},
+						},
+					],
+				},
+			},
+		});
 		unreadApi.list.mockResolvedValue(twoWorkspaces);
 		unreadApi.markAllRead.mockResolvedValue({ ok: true });
 		const host = await render();
+		const pending = host.querySelector('[aria-label="Needs you"]')!;
+		expect(host.textContent).toContain("3 need you");
+		expect(
+			[...pending.querySelectorAll("a")]
+				.map((link) => link.getAttribute("href"))
+				.sort(),
+		).toEqual([
+			"/work?view=deck#card=approval%3Areview-1",
+			"/work?view=deck#card=decision-1",
+			"/work?view=deck#card=question-1",
+		]);
+		const text = host.textContent ?? "";
+		for (const title of [
+			...asks.map((ask) => ask.subject),
+			"Review the proposed connection",
+		]) {
+			expect(pending.textContent).toContain(title);
+			expect(text.indexOf(title)).toBeLessThan(
+				text.indexOf("Launch plan was changed"),
+			);
+		}
+		expect(host.querySelector("details")?.textContent).toContain(
+			"Runbook was changed",
+		);
+		expect(host.querySelector("details")?.open).toBe(false);
 		expect(host.textContent).toContain("4 unread");
 		unreadApi.list.mockResolvedValue({ total: 0, groups: [] });
 		await act(async () => button(host, "Mark all as read").click());
 		await settle();
 		expect(unreadApi.markAllRead).toHaveBeenCalledTimes(1);
-		expect(host.textContent).toContain("All caught up");
+		expect(host.textContent).toContain("No unread notices");
+		expect(pending.querySelectorAll("li")).toHaveLength(3);
 		expect(host.querySelector("section[aria-label]")).toBeNull();
 	});
 
-	it("says All caught up when nothing is unread", async () => {
+	it("says when there are no unread notices", async () => {
 		unreadApi.list.mockResolvedValue({ total: 0, groups: [] });
 		const host = await render();
-		expect(host.textContent).toContain("All caught up");
+		expect(host.textContent).toContain("No unread notices");
 		expect(
 			[...host.querySelectorAll("button")].map((node) => node.textContent),
 		).not.toContain("Mark all as read");
@@ -217,6 +292,6 @@ describe("Inbox page", () => {
 		unreadApi.list.mockResolvedValue({ total: 0, groups: [] });
 		await act(async () => button(host, "Try again").click());
 		await settle();
-		expect(host.textContent).toContain("All caught up");
+		expect(host.textContent).toContain("No unread notices");
 	});
 });

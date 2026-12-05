@@ -209,7 +209,7 @@ await runShellSpec(
 		);
 		{
 			// The Inbox has its own sidebar item and page; the sample data has
-			// nothing unread, so the page says so.
+			// no unread workspace notices.
 			const page = await newPage({ viewport: { width: 1280, height: 900 } });
 			await page.goto(`${origin}/team`);
 			await rail(page)
@@ -219,7 +219,7 @@ await runShellSpec(
 			await page
 				.getByRole("heading", { name: "Inbox", exact: true, level: 1 })
 				.waitFor();
-			await page.getByText("All caught up", { exact: true }).waitFor();
+			await page.getByText("No unread notices", { exact: true }).waitFor();
 			assert.equal(
 				await rail(page)
 					.locator('a[href="/inbox"]')

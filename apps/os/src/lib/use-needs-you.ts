@@ -7,21 +7,17 @@ import { useWorkApps } from "@/lib/use-work-apps";
  * approvals, counted from the Decisions queue. The sidebar badge, the bell and
  * Inbox all show this one number. File-change notices are never part of it.
  */
-export function useNeedsYou(): {
-	count: number;
-	/** The queue has more than it has loaded: show "N+". */
-	more: boolean;
-	/** The count is known and can be shown. */
-	ready: boolean;
-} {
+export function useNeedsYou() {
 	const { apps } = useWorkApps();
 	const deck = apps.find((app) => app.role === "deck");
-	const config = DecisionDeckConfigSchema.safeParse(deck?.manifest.config);
-	const queue = useDeckCount(config.success ? config.data : undefined);
+	const config = DecisionDeckConfigSchema.safeParse(deck?.manifest.config).data;
+	const queue = useDeckCount(config);
 	return {
+		config,
+		queue,
 		count: queue.count,
 		more: queue.more,
-		ready: config.success && !queue.pending && !queue.failed,
+		ready: !!config && !queue.pending && !queue.failed,
 	};
 }
 

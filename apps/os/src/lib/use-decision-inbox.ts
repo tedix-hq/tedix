@@ -212,6 +212,9 @@ export function useDecisionInbox(
 	);
 	return {
 		inbox,
+		now,
+		timeZone,
+		learningModel: learning.data,
 		reminders: queue.reminders,
 		refetch: () =>
 			Promise.all([
