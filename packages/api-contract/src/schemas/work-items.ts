@@ -3098,6 +3098,12 @@ export const GetWorkItemResultSchema = z.object({
 		.array(WorkCaseSchema)
 		.describe("Epics this Work Item is attached to, newest first."),
 	comments: z.array(WorkItemCommentSchema),
+	ownCommentIds: z
+		.array(WorkItemCommentIdSchema)
+		.optional()
+		.describe(
+			"Ids of the comments above that the caller wrote and may edit or delete.",
+		),
 	evidence: z.array(ResolvedWorkEvidenceSchema),
 	evidenceNextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(
 		"Null when the exact Work Item evidence ledger has no further bounded page.",

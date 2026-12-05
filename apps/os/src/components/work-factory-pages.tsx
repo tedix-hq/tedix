@@ -29,6 +29,10 @@ import {
 import { type ReactNode, type Ref, useState } from "react";
 import * as z from "zod";
 import { WorkItemDescription } from "@/components/work-item-description";
+import {
+	commentEditedAt,
+	WorkItemCommentBody,
+} from "@/components/work-item-comment-body";
 import { WorkItemCommentComposer } from "@/components/work-item-comment-composer";
 import { WorkItemRunSection } from "@/components/work-item-run-section";
 import { WorkItemSpecificationEditor } from "@/components/work-item-specification-editor";
@@ -1841,12 +1845,22 @@ export function WorkItemPage({
 											{workDate(comment.createdAt, true)}
 										</time>
 									</Text>
-									<WorkItemDescription
-										item={item}
-										comments={[]}
-										content={comment.body}
-										interactive={false}
-									/>
+									<WorkItemCommentBody
+										itemId={item.id}
+										commentId={comment.id}
+										body={comment.body}
+										editedAt={commentEditedAt(comment.metadata)}
+										own={
+											detail.data?.ownCommentIds?.includes(comment.id) ?? false
+										}
+									>
+										<WorkItemDescription
+											item={item}
+											comments={[]}
+											content={comment.body}
+											interactive={false}
+										/>
+									</WorkItemCommentBody>
 								</li>
 							))
 					: undefined}

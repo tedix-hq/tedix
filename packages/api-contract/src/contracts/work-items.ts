@@ -157,6 +157,7 @@ import {
 	WorkEvidenceUriSchema,
 	WorkEventSchema,
 	WorkItemClassSchema,
+	WorkItemCommentIdSchema,
 	WorkItemCommentSchema,
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
@@ -1535,6 +1536,35 @@ export const workItemsContract = oc
 					),
 			)
 			.output(WorkItemCommentSchema),
+
+		editComment: oc
+			.route({
+				method: "PATCH",
+				path: "/{id}/comments/{commentId}",
+				summary: "Edit your Work Item comment",
+			})
+			.input(
+				z
+					.object({
+						id: z.uuid(),
+						commentId: WorkItemCommentIdSchema,
+						body: z.string().min(1).max(10000),
+					})
+					.refine(
+						(value) => !containsCardSecret([value.body]),
+						CARD_SECRET_MESSAGE,
+					),
+			)
+			.output(WorkItemCommentSchema),
+
+		deleteComment: oc
+			.route({
+				method: "DELETE",
+				path: "/{id}/comments/{commentId}",
+				summary: "Delete your Work Item comment",
+			})
+			.input(z.object({ id: z.uuid(), commentId: WorkItemCommentIdSchema }))
+			.output(z.object({ deleted: z.literal(true) })),
 
 		setParent: oc
 			.route({

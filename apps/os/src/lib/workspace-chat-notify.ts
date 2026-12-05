@@ -4,38 +4,19 @@
  * told; this only says who the text mentions.
  */
 
+import { mentionedIds } from "@tedix/api-contract/utils/mentioned-people";
 import { noteChatAsked } from "./workspace-toasts";
 
 /** The activity feed trails a post by a moment. */
 const FIRST_ATTEMPT_MS = 1_500;
 const SECOND_ATTEMPT_MS = 5_000;
 
-/**
- * People named with an @ in the text: "@Ada Lovelace" or "@Ada". `people`
- * maps a person's id to their name. At most ten are returned.
- */
+/** People named with an @ in the text; `people` maps a person's id to their name. */
 export function mentionedPeople(
 	text: string,
 	people: Iterable<readonly [id: string, name: string]>,
 ): string[] {
-	const lower = text.toLowerCase();
-	if (!lower.includes("@")) return [];
-	const found = new Set<string>();
-	for (const [id, name] of people) {
-		const full = name.trim().toLowerCase();
-		const first = full.split(/\s+/)[0] ?? "";
-		const named = [full, first].some(
-			(candidate) =>
-				candidate.length >= 2 &&
-				new RegExp(
-					`@${candidate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`,
-					"u",
-				).test(lower),
-		);
-		if (named) found.add(id);
-		if (found.size >= 10) break;
-	}
-	return [...found];
+	return mentionedIds(text, people);
 }
 
 export function notifyChatPosted(input: {

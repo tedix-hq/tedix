@@ -33,7 +33,11 @@ import {
 	runWorkGraphStewardRoute,
 } from "./work-items/coordination-git";
 import { createProcedure } from "./work-items/creation-reads";
-import { addCommentProcedure } from "./work-items/lifecycle-marketing";
+import {
+	addCommentProcedure,
+	deleteCommentProcedure,
+	editCommentProcedure,
+} from "./work-items/lifecycle-marketing";
 import { closeoutDelegatedProcedure } from "./work-items/delegated-closeout";
 import {
 	acceptTriageProcedure,
@@ -185,6 +189,8 @@ export const workItemsContractRouter = workItemsOs.router({
 	complete: completeProcedure,
 	closeoutDelegated: closeoutDelegatedProcedure,
 	addComment: addCommentProcedure,
+	editComment: editCommentProcedure,
+	deleteComment: deleteCommentProcedure,
 	setParent: setParentProcedure,
 	removeRelation: removeRelationProcedure,
 	addRelation: addRelationProcedure,

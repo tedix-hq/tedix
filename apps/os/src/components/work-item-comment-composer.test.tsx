@@ -7,7 +7,21 @@ import { WorkItemCommentComposer } from "./work-item-comment-composer";
 const { add } = vi.hoisted(() => ({ add: vi.fn() }));
 vi.mock("@/lib/api", async (original) => ({
 	...(await original<typeof import("@/lib/api")>()),
-	osApi: { workItems: { addComment: add } },
+	osApi: {
+		workItems: { addComment: add },
+		tedis: {
+			list: vi.fn().mockResolvedValue({
+				data: [
+					{
+						id: "tedi-1",
+						name: "teddy",
+						displayName: "Teddy",
+						status: "active",
+					},
+				],
+			}),
+		},
+	},
 }));
 afterEach(() => add.mockReset());
 
@@ -63,6 +77,46 @@ it("posts one comment, preserves a denied draft and clears it only after success
 		});
 		expect(add).toHaveBeenCalledTimes(2);
 		expect(textarea.value).toBe("");
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});
+
+it("offers tedis after @ and inserts the chosen name", async () => {
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkItemCommentComposer itemId="task" />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		const textarea = host.querySelector("textarea")!;
+		const setter = Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!;
+		await act(async () => {
+			textarea.focus();
+			setter.call(textarea, "Hi @Te");
+			textarea.setSelectionRange(6, 6);
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		const option = document.querySelector('[role="option"]');
+		expect(option?.textContent).toBe("Teddy");
+		await act(async () => {
+			option!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(textarea.value).toBe("Hi @Teddy ");
 	} finally {
 		act(() => root.unmount());
 		host.remove();

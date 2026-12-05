@@ -1,5 +1,8 @@
 import { createChildWorkItem } from "@tedix/db/queries/work-items/child-delegation";
-import { verifiedActiveWorkActor } from "../work-items-principal";
+import {
+	verifiedActiveWorkActor,
+	verifiedWorkItemCommentAuthor,
+} from "../work-items-principal";
 import {
 	assertNativeStewardCloseout,
 	normalizeNativeStewardCloseoutInput,
@@ -572,6 +575,7 @@ export const getByIdProcedure = authOs.getById.handler(
 				WorkCaseSchema.parse(epic),
 			),
 			comments,
+			ownCommentIds: await ownCommentIds(context, workItem.orgId, comments),
 			evidence: await Promise.all(
 				evidencePage.data.map((row) => resolveWorkEvidenceRow(context, row)),
 			),
@@ -584,6 +588,27 @@ export const getByIdProcedure = authOs.getById.handler(
 		};
 	},
 );
+
+/** Comments the caller wrote; a caller with no comment identity owns none. */
+async function ownCommentIds(
+	context: Parameters<typeof verifiedWorkItemCommentAuthor>[0],
+	orgId: string,
+	comments: { id: string; authorType: string; authorId: string | null }[],
+): Promise<string[]> {
+	const author = await verifiedWorkItemCommentAuthor(
+		context,
+		orgId,
+		undefined,
+	).catch(() => null);
+	if (!author?.authorId) return [];
+	return comments
+		.filter(
+			(comment) =>
+				comment.authorType === author.authorType &&
+				comment.authorId === author.authorId,
+		)
+		.map((comment) => comment.id);
+}
 
 export const getWorkGraphHealthProcedure = authOs.getWorkGraphHealth.handler(
 	async ({ input, context }) => {

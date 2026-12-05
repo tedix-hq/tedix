@@ -211,6 +211,109 @@ export async function addWorkItemComment(
 	return rows[0]!;
 }
 
+/**
+ * An author edits their own comment. Rewrites the body, stamps `editedAt` in
+ * the metadata and keeps the matching activity entry's summary in step.
+ * Returns null when no such comment by this author exists on the item.
+ */
+export async function editWorkItemComment(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		commentId: string;
+		authorType: WorkItemCommentAuthorType;
+		authorId: string;
+		body: string;
+		editedAt: string;
+	},
+): Promise<WorkItemComment | null> {
+	if (containsCardSecret([params.body])) throw new Error(CARD_SECRET_MESSAGE);
+	const workEvents = coreTable(db, d1WorkEvents);
+	const workItemComments = coreTable(db, d1WorkItemComments);
+	const [existing] = await db
+		.select()
+		.from(workItemComments)
+		.where(
+			and(
+				eq(workItemComments.id, params.commentId),
+				eq(workItemComments.orgId, params.orgId),
+				eq(workItemComments.workItemId, params.workItemId),
+				eq(workItemComments.authorType, params.authorType),
+				eq(workItemComments.authorId, params.authorId),
+			),
+		)
+		.limit(1);
+	if (!existing) return null;
+	const metadata: Record<string, JsonValue> = {
+		...existing.metadata,
+		editedAt: params.editedAt,
+	};
+	const [rows] = await db.batch([
+		db
+			.update(workItemComments)
+			.set({ body: params.body, metadata })
+			.where(eq(workItemComments.id, params.commentId))
+			.returning(),
+		db
+			.update(workEvents)
+			.set({
+				payload: sql`json_set(${workEvents.payload}, '$.summary', ${params.body}, '$.editedAt', ${params.editedAt})`,
+			})
+			.where(
+				and(
+					eq(workEvents.id, params.commentId),
+					eq(workEvents.eventType, "comment"),
+				),
+			),
+	]);
+	announceCommittedWorkItemChange(params.orgId, params.workItemId);
+	return rows[0] ?? null;
+}
+
+/** An author deletes their own comment and its activity entry. */
+export async function deleteWorkItemComment(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		commentId: string;
+		authorType: WorkItemCommentAuthorType;
+		authorId: string;
+	},
+): Promise<boolean> {
+	const workEvents = coreTable(db, d1WorkEvents);
+	const workItemComments = coreTable(db, d1WorkItemComments);
+	const [deleted] = await db.batch([
+		db
+			.delete(workItemComments)
+			.where(
+				and(
+					eq(workItemComments.id, params.commentId),
+					eq(workItemComments.orgId, params.orgId),
+					eq(workItemComments.workItemId, params.workItemId),
+					eq(workItemComments.authorType, params.authorType),
+					eq(workItemComments.authorId, params.authorId),
+				),
+			)
+			.returning({ id: workItemComments.id }),
+		db
+			.delete(workEvents)
+			.where(
+				and(
+					eq(workEvents.id, params.commentId),
+					eq(workEvents.orgId, params.orgId),
+					eq(workEvents.eventType, "comment"),
+					eq(workEvents.actorType, params.authorType),
+					eq(workEvents.actorId, params.authorId),
+				),
+			),
+	]);
+	if (deleted.length === 0) return false;
+	announceCommittedWorkItemChange(params.orgId, params.workItemId);
+	return true;
+}
+
 export async function addWorkItemCommentIfAbsent(
 	db: DbQueryClient,
 	params: AddWorkItemCommentParams,

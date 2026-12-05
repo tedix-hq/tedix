@@ -992,6 +992,8 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"waitlist/updateWaitlistStatus": "platform:admin",
 	"workFleet/getControlTower": "mcp:work.read",
 	"workItems/addComment": "mcp:work.write",
+	"workItems/editComment": "mcp:work.write",
+	"workItems/deleteComment": "mcp:work.write",
 	"workItems/addRelation": "mcp:work.write",
 	"workItems/removeRelation": "mcp:work.write",
 	"workItems/attachCaseWorkItem": "mcp:work.write",

@@ -1,9 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PaperPlaneTilt } from "@phosphor-icons/react";
-import { useId, useState } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
+import {
+	WorkspaceChatCommandMenu,
+	workspaceChatCommand,
+} from "@/components/workspace-chat-command-menu";
+import { useActiveTedis } from "@/lib/use-tedi-names";
 import { osApi } from "@/lib/api";
 import { osQuery, workItemDetailQueryOptions } from "@/lib/os-query-options";
 
@@ -17,6 +22,56 @@ export function WorkItemCommentComposer({
 	reply?: boolean;
 }) {
 	const [body, setBody] = useState("");
+	const [caret, setCaret] = useState<number | null>(null);
+	const [dismissed, setDismissed] = useState(false);
+	const [index, setIndex] = useState(0);
+	const textarea = useRef<HTMLTextAreaElement>(null);
+	const listId = useId();
+	const tedis = useActiveTedis();
+	// The same @ picker as workspace chat; `/` skills are chat-only.
+	const found = caret === null ? null : workspaceChatCommand(body, caret);
+	const trigger = found?.kind === "mention" ? found : null;
+	const matches = trigger
+		? tedis
+				.filter((tedi) =>
+					tedi.name.toLowerCase().startsWith(trigger.query.toLowerCase()),
+				)
+				.slice(0, 6)
+		: [];
+	const open = trigger !== null && !dismissed && matches.length > 0;
+	const active = Math.min(index, matches.length - 1);
+	const pick = (at: number) => {
+		const tedi = matches[at];
+		if (!trigger || !tedi) return;
+		const before = body.slice(0, trigger.start);
+		const after = body.slice(trigger.end);
+		const space = /^\s/.test(after) ? "" : " ";
+		const inserted = `${before}@${tedi.name}${space}`;
+		setBody(inserted + after);
+		setCaret(inserted.length);
+		setDismissed(true);
+		setIndex(0);
+		const field = textarea.current;
+		if (field)
+			requestAnimationFrame(() => {
+				field.focus();
+				field.setSelectionRange(inserted.length, inserted.length);
+			});
+	};
+	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		if (!open || event.nativeEvent.isComposing) return;
+		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+			event.preventDefault();
+			const step = event.key === "ArrowDown" ? 1 : -1;
+			setIndex((active + step + matches.length) % matches.length);
+		} else if (event.key === "Enter" || event.key === "Tab") {
+			event.preventDefault();
+			pick(active);
+		} else if (event.key === "Escape") {
+			event.preventDefault();
+			setDismissed(true);
+		}
+	};
 	const fieldId = useId();
 	const client = useQueryClient();
 	const comment = useMutation({
@@ -28,6 +83,7 @@ export function WorkItemCommentComposer({
 			}),
 		onSuccess: async () => {
 			setBody("");
+			setCaret(null);
 			await Promise.all([
 				client.invalidateQueries({
 					queryKey: workItemDetailQueryOptions(itemId).queryKey,
@@ -54,10 +110,42 @@ export function WorkItemCommentComposer({
 			<Label htmlFor={fieldId} className={reply ? "sr-only" : undefined}>
 				{onPosted ? "Your update" : "Add a comment"}
 			</Label>
+			{open && textarea.current && caret !== null ? (
+				<WorkspaceChatCommandMenu
+					input={textarea.current}
+					caret={caret}
+					draft={body}
+					scrollTop={0}
+					kind="mention"
+					listId={listId}
+					items={matches.map((tedi) => ({ id: tedi.id, title: tedi.name }))}
+					activeIndex={active}
+					loading={false}
+					error={false}
+					onDismiss={() => setDismissed(true)}
+					onRetry={() => undefined}
+					onHighlight={setIndex}
+					onSelect={pick}
+				/>
+			) : null}
 			<Textarea
 				id={fieldId}
+				ref={textarea}
 				value={body}
-				onChange={(event) => setBody(event.target.value)}
+				aria-autocomplete="list"
+				aria-controls={open ? listId : undefined}
+				onKeyDown={onKeyDown}
+				onSelect={(event) => {
+					setCaret(event.currentTarget.selectionStart);
+					setDismissed(false);
+					setIndex(0);
+				}}
+				onChange={(event) => {
+					setBody(event.target.value);
+					setCaret(event.target.selectionStart);
+					setDismissed(false);
+					setIndex(0);
+				}}
 				maxLength={10000}
 				disabled={comment.isPending}
 				className={
