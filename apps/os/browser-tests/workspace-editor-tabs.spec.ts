@@ -15,12 +15,14 @@ const files = [
 			blocks: [{ type: "paragraph", text: "Open document" }],
 		},
 		ready: ".tiptap",
+		background: "body",
 	},
 	{
 		kind: "sheet",
 		title: "Browser test sheet",
 		content: { kind: "sheet", columns: ["Name"], rows: [["Open sheet"]] },
 		ready: "td[data-row]",
+		background: ".sheet-app",
 	},
 	{
 		kind: "presentation",
@@ -30,6 +32,7 @@ const files = [
 			slides: [{ title: "Open slides", bullets: [] }],
 		},
 		ready: ".slides-stage .slides-element",
+		background: ".slides-app",
 	},
 ] as const;
 
@@ -86,7 +89,47 @@ try {
 		try {
 			const page = await browser.newPage({
 				viewport: { width: 1280, height: 800 },
+				colorScheme: "dark",
 				reducedMotion: "reduce",
+			});
+			await page.addInitScript(() => {
+				if (window !== window.top) return;
+				localStorage.setItem("tedix-os-theme", "dark");
+				// Pause the reveal after the file has loaded. A saved preview
+				// would be able to paint while the host still waits for readiness.
+				window.addEventListener(
+					"message",
+					(event) => {
+						if (
+							!event.isTrusted ||
+							event.data?.method !== "tedix/call" ||
+							event.data?.params?.method !== "app.ready"
+						)
+							return;
+						const stage = document.getElementById("canvas-workpiece-panel");
+						if (
+							!stage ||
+							![...stage.querySelectorAll("iframe")].some(
+								(frame) => frame.contentWindow === event.source,
+							)
+						)
+							return;
+						event.stopImmediatePropagation();
+						stage.setAttribute("data-test-editor-ready-held", "");
+						window.addEventListener(
+							"test-release-editor",
+							() => {
+								stage.removeAttribute("data-test-editor-ready-held");
+								const { data, source, origin } = event;
+								window.dispatchEvent(
+									new MessageEvent("message", { data, source, origin }),
+								);
+							},
+							{ once: true },
+						);
+					},
+					{ capture: true },
+				);
 			});
 			let reads = 0;
 			page.on("request", (request) => {
@@ -97,26 +140,88 @@ try {
 			});
 			await page.goto(`${server.origin}/workspace/${workspace.id}?pane=chat`);
 			const list = page.getByRole("list", { name: "Files", exact: true });
-			const tabs = editors.map(({ title, gadget, ready }) => {
+			const stage = page.locator("#canvas-workpiece-panel");
+			await stage.evaluate((node) => {
+				// Check at paint time so a read-only view that disappears before
+				// the editor is ready still counts as a flash.
+				const sample = () => {
+					const readViews = node.querySelectorAll(
+						'.document-read-page, .sheet-read-page, .deck-read, [aria-label="Saved version while editor opens"]',
+					);
+					for (const view of readViews) {
+						if (
+							view.getClientRects().length > 0 &&
+							getComputedStyle(view).visibility === "visible"
+						) {
+							node.setAttribute("data-test-read-only-flash", view.className);
+							return;
+						}
+					}
+					requestAnimationFrame(sample);
+				};
+				requestAnimationFrame(sample);
+			});
+			const tabs = editors.map(({ title, gadget, ready, background }) => {
 				const iframe = page.locator(
 					`iframe[title=${JSON.stringify(gadget.name)}]`,
 				);
-				const editor = iframe
-					.contentFrame()
-					.frameLocator("iframe")
-					.locator(ready)
-					.first();
-				const readyFrame = page
-					.locator('[data-app-runtime-frame][data-content-ready="true"]')
+				const frame = iframe.contentFrame().frameLocator("iframe");
+				const host = stage
+					.locator("[data-app-runtime-frame]")
 					.filter({ has: iframe });
-				return { title, iframe, editor, readyFrame };
+				return {
+					title,
+					iframe,
+					editor: frame.locator(ready).first(),
+					editorBackground: frame.locator(background),
+					host,
+				};
 			});
-			for (const [index, { title, editor, readyFrame }] of tabs.entries()) {
+			for (const [
+				index,
+				{ title, iframe, editor, editorBackground, host },
+			] of tabs.entries()) {
+				const loading = host.getByRole("status", { name: "Opening editor" });
 				await list
 					.getByRole("button", { name: new RegExp(`^${title}`) })
 					.click();
-				await readyFrame.waitFor({ timeout: 60_000 });
+				await page
+					.locator("#canvas-workpiece-panel[data-test-editor-ready-held]")
+					.waitFor();
+				await loading.waitFor();
+				assert.equal(
+					await iframe.isVisible(),
+					false,
+					`${title}: editor is hidden while loading`,
+				);
+				const previous = tabs[index - 1];
+				if (previous)
+					assert.equal(
+						await previous.iframe.isVisible(),
+						false,
+						`${previous.title}: hidden while ${title} loads`,
+					);
+				const placeholderColor = await loading.evaluate(
+					(node) => getComputedStyle(node.parentElement!).backgroundColor,
+				);
+				await page.evaluate(() =>
+					window.dispatchEvent(new Event("test-release-editor")),
+				);
 				await editor.waitFor({ timeout: 60_000 });
+				await loading.waitFor({ state: "detached" });
+				assert.equal(await host.getAttribute("data-content-ready"), "true");
+				assert.notEqual(
+					placeholderColor,
+					"rgba(0, 0, 0, 0)",
+					`${title}: placeholder paints a background`,
+				);
+				assert.equal(
+					placeholderColor,
+					await editorBackground.evaluate(
+						(node) => getComputedStyle(node).backgroundColor,
+					),
+					`${title}: placeholder matches the editor background`,
+				);
 				assert.equal(
 					reads,
 					index + 1,
@@ -149,13 +254,18 @@ try {
 				tabs.length,
 				"Switching tabs did not reread any file",
 			);
+			assert.equal(
+				await stage.getAttribute("data-test-read-only-flash"),
+				null,
+				"No read-only view appeared while opening or switching files",
+			);
 			const closed = tabs[0]!;
 			await page
 				.getByRole("button", { name: new RegExp(`^Close ${closed.title}`) })
 				.click();
 			await closed.iframe.waitFor({ state: "detached" });
 			console.log(
-				`${engine.name()}: Doc, Sheet and Slides each read once and keep their frame on tab switch`,
+				`${engine.name()}: Doc, Sheet and Slides open on matching backgrounds without a read-only flash and keep their frame on tab switch`,
 			);
 		} finally {
 			await browser.close();
