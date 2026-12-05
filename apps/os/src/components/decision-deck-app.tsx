@@ -516,10 +516,10 @@ function DecisionDeckContent({
 							approvals,
 							decisions.workApprovals,
 							learningQuery,
-						].map((query) => query.error ?? query.failureReason)}
+						].map((query) => query?.error ?? query?.failureReason)}
 						retrying={
 							inbox.isFetching ||
-							decisions.approvalRequests.isFetching ||
+							decisions.approvalRequests?.isFetching ||
 							approvals.isFetching ||
 							decisions.workApprovals.isFetching ||
 							learningQuery.isFetching

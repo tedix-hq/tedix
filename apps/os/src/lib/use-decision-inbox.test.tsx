@@ -114,6 +114,10 @@ it("reads older recipient-scoped pages and releases their reminder on the viewer
 	expect(
 		listInbox.mock.calls.some(([input]) => input.cursor?.id === second),
 	).toBe(true);
+	expect(listInbox).toHaveBeenCalledWith(
+		expect.objectContaining({ decisionKind: "approval" }),
+		expect.anything(),
+	);
 	clock.now = new Date("2026-10-27T23:00:00Z");
 	await act(async () => render());
 	expect(host.textContent).toBe("ready:1:1");
@@ -242,7 +246,8 @@ it("keeps the shell's combined idle inbox reads below one a minute", async () =>
 			),
 		);
 		await act(() => vi.advanceTimersByTimeAsync(100));
-		expect(listInbox).toHaveBeenCalledTimes(2);
+		// A complete first page needs no second approval-only inbox read.
+		expect(listInbox).toHaveBeenCalledOnce();
 		expect(workInbox).toHaveBeenCalledOnce();
 		for (let minute = 0; minute < 60; minute++)
 			await act(() => vi.advanceTimersByTimeAsync(60_000));
@@ -255,7 +260,7 @@ it("keeps the shell's combined idle inbox reads below one a minute", async () =>
 				queryKey: osQuery.workInteractions.listInbox.key(),
 			});
 		});
-		expect(listInbox).toHaveBeenCalledTimes(reads + 2);
+		expect(listInbox).toHaveBeenCalledTimes(reads + 1);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

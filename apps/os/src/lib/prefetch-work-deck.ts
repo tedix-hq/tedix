@@ -11,7 +11,9 @@ import {
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {
 	osQuery,
+	decisionWorkApprovalsOptions,
 	firstDecisionPageOptions,
+	pendingApprovalsQueryOptions,
 	userPreferencesQueryOptions,
 	workAppsQueryOptions,
 } from "@/lib/os-query-options";
@@ -25,8 +27,6 @@ export function prefetchWorkDeck(
 	if (view === "deck") {
 		void import("@/components/decision-deck-app").catch(() => {});
 		void client.prefetchQuery(firstDecisionPageOptions());
-		void client.prefetchQuery(workAppsQueryOptions());
-		return;
 	}
 	void client
 		.fetchQuery(workAppsQueryOptions())
@@ -66,6 +66,11 @@ export function prefetchWorkDeck(
 			void client.prefetchQuery(
 				firstDecisionPageOptions(parsed.data.projectId, parsed.data.limit),
 			);
+			void client.prefetchQuery(
+				decisionWorkApprovalsOptions(parsed.data.projectId, parsed.data.limit),
+			);
+			if (!parsed.data.projectId)
+				void client.prefetchQuery(pendingApprovalsQueryOptions());
 		})
 		.catch(() => {});
 }

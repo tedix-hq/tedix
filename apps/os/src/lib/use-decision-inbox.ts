@@ -10,6 +10,7 @@ import {
 import { useEffect, useMemo } from "react";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
 import {
+	decisionWorkApprovalsOptions,
 	firstDecisionPageOptions,
 	osQuery,
 	pendingApprovalsQueryOptions,
@@ -46,8 +47,8 @@ export function useDecisionInbox(
 		...workRefreshOptions,
 		refetchInterval: (query) => poll(query, query.state.data?.data),
 	});
-	// Let one small inbox read finish before competing database work starts.
-	const loadMore =
+	// Let the first inbox read start before refreshing its producers.
+	const refreshSources =
 		Boolean(config) && (inbox.isFetched || inbox.failureCount > 0);
 	const learning = useQuery({
 		...osQuery.learningFeedback.model.queryOptions({ input: {} }),
@@ -55,8 +56,8 @@ export function useDecisionInbox(
 		...workRefreshOptions,
 	});
 	useEffect(() => {
-		if (loadMore) return subscribeDecisionSourceRefresh(client);
-	}, [loadMore, client]);
+		if (refreshSources) return subscribeDecisionSourceRefresh(client);
+	}, [refreshSources, client]);
 
 	const factories = useFactoryCardCount(
 		config?.factorySources ?? [],
@@ -104,7 +105,11 @@ export function useDecisionInbox(
 	const earlierPending =
 		earlierEnabled && (earlier.isPending || earlier.hasNextPage);
 	const earlierFailed = earlierEnabled && earlier.isError;
-	const approvalRequests = useQuery({
+	// Prioritize older approvals during pagination, or recover them if the
+	// first read fails. A complete inbox page already includes them.
+	const approvalRequestsEnabled =
+		Boolean(config) && (earlierEnabled || inbox.isError);
+	const approvalQuery = useQuery({
 		...osQuery.workInteractions.listInbox.queryOptions({
 			input: {
 				projectId: config?.projectId,
@@ -113,10 +118,11 @@ export function useDecisionInbox(
 				decisionKind: "approval",
 			},
 		}),
-		enabled: loadMore,
+		enabled: approvalRequestsEnabled,
 		...workRefreshOptions,
 		refetchInterval: (query) => poll(query, query.state.data?.data),
 	});
+	const approvalRequests = approvalRequestsEnabled ? approvalQuery : undefined;
 	const approvals = useQuery({
 		...pendingApprovalsQueryOptions(),
 		enabled: Boolean(config) && !config?.projectId,
@@ -124,13 +130,7 @@ export function useDecisionInbox(
 		...(refreshMs ? { refetchInterval: refreshMs } : {}),
 	});
 	const workApprovals = useQuery({
-		...osQuery.workApprovals.listInbox.queryOptions({
-			input: {
-				projectId: config?.projectId,
-				limit: config?.limit ?? 50,
-				statuses: ["pending"],
-			},
-		}),
+		...decisionWorkApprovalsOptions(config?.projectId, config?.limit),
 		enabled: Boolean(config),
 		...workRefreshOptions,
 		refetchInterval: (query) => poll(query, query.state.data?.data),
@@ -153,7 +153,7 @@ export function useDecisionInbox(
 					...(earlierEnabled
 						? (earlier.data?.pages.flatMap((page) => page.data) ?? [])
 						: []),
-					...(approvalRequests.data?.data ?? []),
+					...(approvalRequests?.data?.data ?? []),
 				].map((row) => [row.request.id, row]),
 			).values(),
 		];
@@ -195,7 +195,7 @@ export function useDecisionInbox(
 		inbox.data,
 		earlierEnabled,
 		earlier.data,
-		approvalRequests.data,
+		approvalRequests?.data,
 		workApprovals.data,
 		runtimeApprovals,
 		learning.data,
@@ -210,6 +210,20 @@ export function useDecisionInbox(
 		() => (approvals.data ? { ...approvals.data, data: runtime } : undefined),
 		[approvals.data, runtime],
 	);
+	const queuePending = Boolean(
+		inbox.isPending ||
+		earlierPending ||
+		approvalRequests?.isPending ||
+		workApprovals.isPending ||
+		(!config?.projectId && approvals.isPending),
+	);
+	const queueFailed = Boolean(
+		inbox.isError ||
+		earlierFailed ||
+		approvalRequests?.isError ||
+		workApprovals.isError ||
+		(!config?.projectId && approvals.isError),
+	);
 	return {
 		inbox,
 		now,
@@ -221,7 +235,7 @@ export function useDecisionInbox(
 				learning.refetch(),
 				inbox.refetch(),
 				...(earlierEnabled ? [earlier.refetch()] : []),
-				approvalRequests.refetch(),
+				...(approvalRequests ? [approvalRequests.refetch()] : []),
 				workApprovals.refetch(),
 				...(!config?.projectId ? [approvals.refetch()] : []),
 				factories.refetch(),
@@ -241,38 +255,14 @@ export function useDecisionInbox(
 		factoryWaiting: factories.waiting,
 		factoryCount: factories.count,
 		count: requests.length + work.length + runtime.length + factories.count,
-		queuePending:
-			inbox.isPending ||
-			earlierPending ||
-			approvalRequests.isPending ||
-			workApprovals.isPending ||
-			(!config?.projectId && approvals.isPending),
-		queueFailed:
-			inbox.isError ||
-			earlierFailed ||
-			approvalRequests.isError ||
-			workApprovals.isError ||
-			(!config?.projectId && approvals.isError),
-		pending:
-			factories.pending ||
-			learning.isPending ||
-			inbox.isPending ||
-			earlierPending ||
-			approvalRequests.isPending ||
-			workApprovals.isPending ||
-			(!config?.projectId && approvals.isPending),
-		failed:
-			factories.failed ||
-			learning.isError ||
-			inbox.isError ||
-			earlierFailed ||
-			approvalRequests.isError ||
-			workApprovals.isError ||
-			(!config?.projectId && approvals.isError),
+		queuePending,
+		queueFailed,
+		pending: factories.pending || learning.isPending || queuePending,
+		failed: factories.failed || learning.isError || queueFailed,
 		more: Boolean(
 			factories.more ||
 			(earlierEnabled && (earlier.isPending || earlier.hasNextPage)) ||
-			approvalRequests.data?.hasMore ||
+			approvalRequests?.data?.hasMore ||
 			workApprovals.data?.hasMore ||
 			(!config?.projectId && approvals.data?.pagination?.hasMore),
 		),

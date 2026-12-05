@@ -306,8 +306,7 @@ export function useDecisionDeck(
 	// then 1 of 99…), so the counter says it is still counting instead. Factory
 	// card sheets load slowly (outputs, then every sheet), so they do not hold
 	// the counter back: it shows "+" until they arrive.
-	const counting =
-		mode === "decide" && (decisions.queuePending || learningQuery.isPending);
+	const counting = mode === "decide" && decisions.queuePending;
 	const countPartial =
 		mode === "decide" && !counting && decisions.factoryPending;
 	const selected = waitingMode

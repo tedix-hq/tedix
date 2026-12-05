@@ -1073,6 +1073,11 @@ export const firstDecisionPageOptions = (projectId?: string, limit = 50) =>
 		input: { projectId, limit: Math.min(limit, 5), states: ["open"] },
 	});
 
+export const decisionWorkApprovalsOptions = (projectId?: string, limit = 50) =>
+	osQuery.workApprovals.listInbox.queryOptions({
+		input: { projectId, limit, statuses: ["pending"] },
+	});
+
 /** The open requests addressed to the caller: the Needs you list and its count. */
 export const workNeedsYouInteractionsQueryOptions = () =>
 	osQuery.workInteractions.listInbox.queryOptions({

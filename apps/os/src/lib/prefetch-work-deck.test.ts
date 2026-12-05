@@ -159,6 +159,11 @@ describe("prefetchWorkDeck", () => {
 		prefetchWorkDeck(client);
 		await vi.waitFor(() => expect(reads.interactions).toHaveBeenCalledTimes(1));
 		await settled();
+		expect(reads.workApprovals).toHaveBeenCalledWith(
+			{ projectId: undefined, limit: 50, statuses: ["pending"] },
+			expect.anything(),
+		);
+		expect(reads.approvals).toHaveBeenCalledOnce();
 		for (const read of Object.values(activity)) expect(read).not.toBeCalled();
 		prefetchWorkDeck(client, "feed");
 		await activityWarmed();

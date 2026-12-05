@@ -1004,7 +1004,19 @@ it("keeps a failed-then-successful first read quiet and counts only the full set
 	expect(host.textContent).not.toContain("couldn't load");
 	expect(host.textContent).toContain("Counting cards…");
 	expect(host.textContent).not.toContain("1 of 1");
-	// The retry succeeds.
+	const learningHistory = client.getQueryCache().find(
+		osQuery.learningFeedback.listInteractions.queryOptions({
+			input: { scopeKind: "personal", limit: 200 },
+		}),
+	)!;
+	// The count can publish as soon as approvals recover, even while history loads.
+	await act(async () => {
+		learningHistory.setState({
+			data: undefined,
+			status: "pending",
+			fetchStatus: "fetching",
+		});
+	});
 	await settle(loaded);
 	expect(host.textContent).not.toContain("couldn't load");
 	expect(host.textContent).not.toContain("Counting cards…");
