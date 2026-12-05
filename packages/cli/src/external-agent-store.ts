@@ -677,7 +677,21 @@ export function externalAgentProfileSlot(
 		if (!shared) slot = workspaces[own] ? own : workspace;
 		else if (!principalServesSession(shared.key, sessionKey)) slot = own;
 	}
-	const selected = organizationProfileSlot(slot, workspaces, organization);
+	let selected = organizationProfileSlot(slot, workspaces, organization);
+	if (slot !== workspace && organization && !workspaces[selected]) {
+		// The harness has no profile for this organization. A principal enrolled
+		// for it under the shared slot is used when it serves this session.
+		const serves = (name: string) =>
+			workspaces[name] &&
+			profileNamesOrganization(workspaces[name], organization) &&
+			principalServesSession(workspaces[name].key, sessionKey);
+		const shared = organizationProfileSlot(workspace, workspaces, organization);
+		const own = Object.keys(workspaces).find(
+			(name) => name.startsWith(`${slot}@`) && serves(name),
+		);
+		if (own) selected = own;
+		else if (serves(shared)) selected = shared;
+	}
 	return store.profileAliases?.[selected] ?? selected;
 }
 

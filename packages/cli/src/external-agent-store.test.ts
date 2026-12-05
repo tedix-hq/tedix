@@ -66,6 +66,49 @@ describe("external-agent credential store", () => {
 		expect(slot("org_acme")).toBe("connect@org_acme");
 	});
 
+	test("uses another organization's machine principal from any harness", () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		const profile = {
+			organizationId: "tedix-id",
+			organizationAliases: ["org_tedix"],
+			principalId: "codex-principal",
+			key: "codex-ada",
+			displayName: "Ada Codex",
+			apiKeyId: "api-key-id",
+			rawApiKey: "sk_secret_never_render",
+			scopes: ["mcp:work.read"],
+			mcpUrl: "https://connect.mcp.tedix.dev/mcp",
+			createdAt: "2026-11-26T00:00:00.000Z",
+			sessions: {},
+		};
+		writeExternalAgentProfile("connect", profile, { configDir });
+		const acme = {
+			...profile,
+			organizationId: "acme-id",
+			organizationAliases: ["org_acme"],
+		};
+		writeExternalAgentProfile(
+			"connect@org_acme",
+			{ ...acme, principalId: "machine-principal", key: "local-ada-mac" },
+			{ configDir },
+		);
+		const slot = (organization: string) =>
+			externalAgentProfileSlot("connect", "claude-code:session-1", {
+				configDir,
+				organization,
+			});
+		expect(slot("org_acme")).toBe("connect@org_acme");
+		// No principal for this organization: Claude enrolls its own.
+		expect(slot("org_other")).toBe("connect#claude");
+		writeExternalAgentProfile(
+			"connect#claude@org_acme",
+			{ ...acme, principalId: "claude-principal", key: "claude-code-ada" },
+			{ configDir },
+		);
+		expect(slot("org_acme")).toBe("connect#claude@org_acme");
+	});
+
 	test("round-trips a profile and hardens the secret file to 0600", () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);
