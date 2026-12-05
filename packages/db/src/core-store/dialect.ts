@@ -9,6 +9,13 @@ export function coreStore(db: object): CoreStore {
 	return stores.get(db) ?? "d1";
 }
 
+/** Prefix ranges need byte ordering; D1 text already defaults to BINARY. */
+export function byteOrderedText(db: object, column: SQLWrapper): SQL {
+	return coreStore(db) === "postgres"
+		? sql`${column} COLLATE "C"`
+		: sql`${column}`;
+}
+
 /** Tables using this selector must have an identity sequence on Postgres. */
 export function insertionSequence(db: object, table: Table): SQL<number> {
 	return coreStore(db) === "postgres"

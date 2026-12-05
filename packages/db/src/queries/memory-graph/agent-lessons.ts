@@ -25,6 +25,7 @@ import {
 	jsonParameter,
 	booleanValue,
 	anyIds,
+	byteOrderedText,
 } from "../../core-store/dialect";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
@@ -66,10 +67,11 @@ export interface ApprovedAgentLessonRow {
 	updatedAt: string | null;
 }
 
-/** The first string after every string that starts with `prefix`. */
-function prefixEnd(prefix: string): string {
+function topicStartsWith(db: DbQueryClient, prefix: string) {
+	const topicKey = byteOrderedText(db, coreTable(db, d1MemoryFacts).topicKey);
 	const last = prefix.charCodeAt(prefix.length - 1);
-	return prefix.slice(0, -1) + String.fromCharCode(last + 1);
+	const end = prefix.slice(0, -1) + String.fromCharCode(last + 1);
+	return and(gte(topicKey, prefix), lt(topicKey, end));
 }
 
 export function buildApprovedAgentLessonsStatement(
@@ -107,8 +109,7 @@ export function buildApprovedAgentLessonsStatement(
 		.where(
 			and(
 				eq(memoryFacts.organizationId, orgId),
-				gte(memoryFacts.topicKey, topicPrefix),
-				lt(memoryFacts.topicKey, prefixEnd(topicPrefix)),
+				topicStartsWith(db, topicPrefix),
 				options.personalOnly
 					? and(
 							eq(memoryFacts.visibility, "private"),
@@ -211,8 +212,7 @@ export async function listCurrentLearningFeedLessons(
 				ownerUserId
 					? sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} = ${ownerUserId}`
 					: undefined,
-				gte(memoryFacts.topicKey, topicPrefix),
-				lt(memoryFacts.topicKey, prefixEnd(topicPrefix)),
+				topicStartsWith(db, topicPrefix),
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
 			),
@@ -244,8 +244,7 @@ export async function listStaleLearningFeedLessons(
 		.where(
 			and(
 				eq(memoryFacts.organizationId, orgId),
-				gte(memoryFacts.topicKey, topicPrefix),
-				lt(memoryFacts.topicKey, prefixEnd(topicPrefix)),
+				topicStartsWith(db, topicPrefix),
 				isNull(memoryFacts.archivedAt),
 				isNull(memoryFacts.validTo),
 				sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "lastEventAt"])} < ${before}`,
@@ -311,8 +310,7 @@ export async function listArchivedLearningFeedLessonsForOwner(
 		.where(
 			and(
 				eq(memoryFacts.organizationId, orgId),
-				gte(memoryFacts.topicKey, topicPrefix),
-				lt(memoryFacts.topicKey, prefixEnd(topicPrefix)),
+				topicStartsWith(db, topicPrefix),
 				isNotNull(memoryFacts.archivedAt),
 				sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} = ${ownerUserId}`,
 			),

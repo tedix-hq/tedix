@@ -1,4 +1,4 @@
-import { jsonRead } from "../../core-store/dialect";
+import { byteOrderedText, jsonRead } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import { and, desc, eq, gte, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
@@ -12,10 +12,11 @@ function lessonPredicate(
 ): SQL {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(scope);
+	const topicKey = byteOrderedText(db, memoryFacts.topicKey);
 	return and(
 		eq(memoryFacts.organizationId, organizationId),
-		gte(memoryFacts.topicKey, "learning-feed:"),
-		lt(memoryFacts.topicKey, "learning-feed;"),
+		gte(topicKey, "learning-feed:"),
+		lt(topicKey, "learning-feed;"),
 		isNull(memoryFacts.validTo),
 		or(
 			and(

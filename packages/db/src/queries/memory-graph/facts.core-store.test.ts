@@ -625,10 +625,13 @@ for (const store of ["d1", "postgres"] as const)
 		});
 		it("keeps rule ownership, JSON history and literal search filters across both stores", async () => {
 			const scope = { organizationId: "org" };
+			// PGlite defaults to byte ordering, which masks locale-sensitive prefix ranges.
+			await pgEngine?.exec(
+				`ALTER TABLE memory_facts ALTER COLUMN topic_key TYPE text COLLATE "und-x-icu"`,
+			);
 			for (const [id, owner] of [
 				["rule-river", "river"],
 				["rule-peer", "peer"],
-				["rule-org", null],
 			] as const)
 				await createFact(db, {
 					id,
@@ -644,6 +647,34 @@ for (const store of ["d1", "postgres"] as const)
 						managedRule: { source: "manual" },
 					},
 				});
+			const { fact: written } = await new OrganizationMemoryAdapter(
+				db,
+				scope,
+			).create(
+				{
+					id: "rule-org",
+					...scope,
+					content: "A newly written rule",
+					factType: "preference",
+					topicKey: "learning-feed:written:rule-org",
+					visibility: "org",
+					reviewStatus: "confirmed",
+					usePolicy: "can_use_as_instruction",
+					metadata: {
+						learningFeed: { authored: true },
+						managedRule: { origin: "written" },
+					},
+				},
+				{
+					actor: { id: "fixture", kind: "agent" },
+					source: { surface: "rules" },
+				},
+			);
+			expect(await getRule(db, scope, "river", written.id)).toEqual(written);
+			expect(await getRule(db, scope, "river", "rule-river")).toMatchObject({
+				id: "rule-river",
+				content: "Rule 100%",
+			});
 			expect(
 				(
 					await listRules(db, scope, "river", {
