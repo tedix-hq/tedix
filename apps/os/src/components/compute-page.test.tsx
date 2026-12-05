@@ -55,6 +55,22 @@ const usage: AgentUsage = {
 	},
 	limits: {},
 	overEstimate: [],
+	modelOutcomes: [
+		{
+			model: "test-model",
+			attempts: 4,
+			succeeded: 3,
+			successRate: 0.75,
+			costPerSuccessUsd: 1.5,
+		},
+		{
+			model: null,
+			attempts: 1,
+			succeeded: 0,
+			successRate: 0,
+			costPerSuccessUsd: null,
+		},
+	],
 };
 
 function render(
@@ -109,12 +125,26 @@ describe("Usage and Billing access", () => {
 		).toBe("7d");
 		expect(
 			Array.from(
-				body.querySelectorAll("tbody tr:first-child td"),
+				body.querySelectorAll(
+					'[aria-label="Usage by model"] tbody tr:first-child td',
+				),
 				(cell) => cell.textContent,
 			),
 		).toEqual(["2", "60", "50%", "$2.00", "$2.00", "$80,000.00", "50%"]);
 		expect(body.querySelectorAll("figure")).toHaveLength(1);
 		expect(body.querySelector('a[href="/admin/billing"]')).toBeNull();
+	});
+
+	it("shows attempts, success rate and cost per success for each model", () => {
+		const body = render(["billing:read"]);
+		const rows = Array.from(
+			body.querySelectorAll('[aria-label="Success by model"] tbody tr'),
+			(row) => Array.from(row.children, (cell) => cell.textContent),
+		);
+		expect(rows).toEqual([
+			["test-model", "4", "75% (3)", "$1.50"],
+			["Unknown model", "1", "0% (0)", "—"],
+		]);
 	});
 
 	it("shows the billed Cloudflare day and products with the Workers AI credit variance", () => {

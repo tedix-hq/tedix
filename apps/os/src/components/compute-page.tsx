@@ -571,6 +571,60 @@ function UsageMetrics({
 					</table>
 				</div>
 			)}
+			{usage.modelOutcomes.length > 0 && (
+				<section className="grid min-w-0 gap-2" aria-label="Success by model">
+					<h2 className="font-semibold">Success by model</h2>
+					<div className="min-w-0 overflow-x-auto" tabIndex={0}>
+						<table className="w-full border-collapse text-sm tabular-nums">
+							<thead className="text-kumo-subtle">
+								<tr>
+									{[
+										"Model",
+										"Attempts",
+										"Success rate",
+										"Cost per success",
+									].map((heading) => (
+										<th
+											key={heading}
+											scope="col"
+											className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
+										>
+											{heading}
+										</th>
+									))}
+								</tr>
+							</thead>
+							<tbody>
+								{usage.modelOutcomes.map((row) => (
+									<tr
+										key={JSON.stringify(row.model)}
+										className="border-t border-kumo-hairline"
+									>
+										<th
+											scope="row"
+											className="break-all py-2 text-left font-medium"
+										>
+											{row.model ?? "Unknown model"}
+										</th>
+										<td className="px-2 text-right">
+											{formatCount(row.attempts)}
+										</td>
+										<td className="px-2 text-right">
+											{formatPercent(row.successRate)}{" "}
+											<span className="text-kumo-subtle">
+												({formatCount(row.succeeded)})
+											</span>
+										</td>
+										<td className="px-2 text-right">
+											{formatUsd(row.costPerSuccessUsd)}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			)}
 			{usage.bedrock && (
 				<section className="grid gap-2" aria-label="aws-bedrock usage">
 					<h2 className="font-semibold">aws-bedrock</h2>

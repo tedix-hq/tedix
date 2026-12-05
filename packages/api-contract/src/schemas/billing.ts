@@ -418,6 +418,18 @@ export const AgentUsageSchema = z.object({
 			expectedUsd: z.number().positive(),
 		}),
 	),
+	/** Settled Work Attempts per model in the window, from the routing outcome record. */
+	modelOutcomes: z.array(
+		z.object({
+			model: z.string().nullable(),
+			attempts: z.number().int().positive(),
+			succeeded: z.number().int().nonnegative(),
+			/** `succeeded / attempts`. */
+			successRate: z.number().min(0).max(1),
+			/** Null when there is no success or one of them has no recorded cost. */
+			costPerSuccessUsd: z.number().nonnegative().nullable(),
+		}),
+	),
 });
 export type AgentUsage = z.infer<typeof AgentUsageSchema>;
 

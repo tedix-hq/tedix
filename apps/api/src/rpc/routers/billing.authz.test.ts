@@ -736,6 +736,9 @@ describe("Cloudflare account costs require platform authority", () => {
 		using estimates = vi
 			.spyOn(runnerUsage, "listWorkOverEstimate")
 			.mockResolvedValue([]);
+		using outcomes = vi
+			.spyOn(runnerUsage, "summarizeWorkAttemptOutcomes")
+			.mockResolvedValue({ observedAt: "2026-10-08T12:00:00.000Z", rows: [] });
 		using reports = vi
 			.spyOn(dispatcherHealth, "listDispatcherHealthReports")
 			.mockResolvedValue([]);
