@@ -266,6 +266,7 @@ function createContext(db: ReturnType<typeof createRuntimeDb>): BaseContext {
 		authType: "apikey",
 		db: db as BaseContext["db"],
 		env: {
+			DB: db.$client,
 			API_URL: "https://api.tedix.test",
 			ENVIRONMENT: "test",
 			TEDI_DEV_BASE_URL: "https://runtime.tedix.test",

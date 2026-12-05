@@ -1,4 +1,4 @@
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { requireUnrestrictedModelEgress } from "../../services/unrouted-model-egress";
 import { DataResidencyError } from "../../services/data-residency";
@@ -83,10 +83,9 @@ const checkModelEgress = os.checkModelEgress
 	.handler(async ({ context, input }) => {
 		try {
 			await requireUnrestrictedModelEgress(
-				context.db,
+				coreQueryDb(context.env),
 				input.organizationId,
 				input.operation,
-				isD1CoreStore(context.env) ? context.env.DB : undefined,
 			);
 			return { allowed: true };
 		} catch (error) {

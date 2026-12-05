@@ -1,4 +1,4 @@
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {
@@ -61,10 +61,9 @@ function pdfConverter(
 	if (!ai) return undefined;
 	return async (bytes, name) => {
 		await requireUnrestrictedModelEgress(
-			context.db,
+			coreQueryDb(context.env),
 			organizationId,
 			"PDF text reading",
-			isD1CoreStore(context.env) ? context.env.DB : undefined,
 		);
 		const converted = await ai.toMarkdown({
 			name,

@@ -1,4 +1,4 @@
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { fetchContentSource } from "../../lib/content-source-fetch";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
@@ -419,10 +419,9 @@ export const answerContentProcedure = authedContentOs.answer
 
 			// CF AI Search → return raw sources (no LLM answer generation)
 			await requireUnrestrictedModelEgress(
-				db,
+				coreQueryDb(env),
 				app.organizationId,
 				"Content query embeddings",
-				isD1CoreStore(env) ? env.DB : undefined,
 			);
 			const aiEnv = env as unknown as AiSearchEnv;
 			const result = await aiSearchContent(aiEnv, query, {

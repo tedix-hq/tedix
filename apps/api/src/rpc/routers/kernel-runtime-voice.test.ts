@@ -64,6 +64,7 @@ function createContext(db: ReturnType<typeof createVoiceTestDb>): BaseContext {
 		authType: "apikey",
 		db: db as BaseContext["db"],
 		env: {
+			DB: db.$client,
 			ENVIRONMENT: "test",
 			TEDIX_BILLING_SETTLEMENT_MODE: "external",
 		} as CloudflareEnv,

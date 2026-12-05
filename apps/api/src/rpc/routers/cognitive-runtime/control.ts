@@ -1,4 +1,4 @@
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { actingMemberSubject } from "../../../services/acting-member";
 import { admitPersonalRequest } from "../../../services/personal-request-authority";
@@ -95,10 +95,9 @@ export const enqueueMessageRoute = authed.enqueueMessage
 		const isInboxWakeTurn = dispatchMode === "kernel-inbox-wake";
 		if (input.attachments?.some((a) => a.type === "audio"))
 			await requireUnrestrictedModelEgress(
-				context.db,
+				coreQueryDb(context.env),
 				tedi.organizationId,
 				"Speech transcription",
-				isD1CoreStore(context.env) ? context.env.DB : undefined,
 			);
 		const { content: dispatchContent, voiceTranscript } = isInboxWakeTurn
 			? {

@@ -10,7 +10,6 @@ export async function requireUnrestrictedModelEgress(
 	db: DbQueryClient,
 	organizationId: string,
 	operation: string,
-	binding?: D1Database,
 ): Promise<void> {
 	if (!organizationId.trim())
 		throw new DataResidencyError(
@@ -19,10 +18,7 @@ export async function requireUnrestrictedModelEgress(
 		);
 	let policy;
 	try {
-		policy = await getOrganizationResidencyPolicy(
-			binding ? coreQueryDb({ DB: binding }) : db,
-			organizationId,
-		);
+		policy = await getOrganizationResidencyPolicy(db, organizationId);
 	} catch {
 		throw new DataResidencyError(
 			"RESIDENCY_POLICY_UNAVAILABLE",

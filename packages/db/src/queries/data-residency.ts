@@ -2,7 +2,7 @@ import { coreTable } from "../core-store/client";
 import { coreStore, jsonParameter } from "../core-store/dialect";
 import { getD1BindingKey } from "../slow-query";
 import { and, eq, desc, sql } from "drizzle-orm";
-import { createDbQueryClient, type DbQueryClient } from "../query-client";
+import type { DbQueryClient } from "../query-client";
 import {
 	organizationResidencyPolicies as schemaOrganizationResidencyPolicies,
 	residencyProviderVersions as schemaResidencyProviderVersions,
@@ -22,15 +22,14 @@ const policySnapshots = new WeakMap<
 >();
 
 export async function getOrganizationResidencyPolicy(
-	db: DbQueryClient | D1Database,
+	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const query = "prepare" in db ? createDbQueryClient(db) : db;
 	const organizationResidencyPolicies = coreTable(
-		query,
+		db,
 		schemaOrganizationResidencyPolicies,
 	);
-	const key = getD1BindingKey(query.$client);
+	const key = getD1BindingKey(db.$client);
 	let policies = policySnapshots.get(key);
 	if (!policies) {
 		policies = new Map();
@@ -40,7 +39,7 @@ export async function getOrganizationResidencyPolicy(
 	if (!snapshot || snapshot.expiresAt <= Date.now()) {
 		snapshot = {
 			expiresAt: Date.now() + 60_000,
-			row: query
+			row: db
 				.select()
 				.from(organizationResidencyPolicies)
 				.where(eq(organizationResidencyPolicies.organizationId, organizationId))

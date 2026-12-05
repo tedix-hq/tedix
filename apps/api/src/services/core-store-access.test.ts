@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createCoreStore } from "@tedix/db/core-store/client";
-import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { readAuthContextCacheVersion } from "@tedix/db/queries/auth-context-cache";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
@@ -102,13 +102,11 @@ it.each(["d1", "postgres"] as const)(
 					await expect(scoped.AI.run()).rejects.toThrow(
 						"EU_PROVIDER_ROUTE_REQUIRED",
 					);
-					// Callers still passing a raw D1 binding must use the scoped Postgres client.
 					await expect(
 						requireUnrestrictedModelEgress(
-							{} as never,
+							coreQueryDb(env),
 							"org-example",
 							"PDF conversion",
-							env.DB,
 						),
 					).rejects.toThrow("EU_PROVIDER_ROUTE_REQUIRED");
 					expect(send).not.toHaveBeenCalled();
