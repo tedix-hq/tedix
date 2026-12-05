@@ -6,6 +6,7 @@ import {
 	CaretLeft,
 	CaretRight,
 	ChatCircle,
+	Desktop,
 	FolderOpen,
 	GearSix,
 	Lightning,
@@ -57,8 +58,11 @@ import {
 } from "@/lib/os-query-options";
 import { canvasDocKey } from "@/lib/canvas-search";
 import { clearAppRuntimeCodeStore } from "@/lib/app-runtime-code-store";
+import { desktopShell } from "@/lib/desktop-shell";
+import { SETTINGS_PAGES, settingsPagePath } from "@/lib/os-settings-pages";
 import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { openableWorkViews, WORK_VIEWS, type WorkView } from "@/lib/work-views";
 import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
@@ -89,11 +93,13 @@ type PaletteCommand = {
 	id: string;
 	title: string;
 	description: string;
+	target?: string;
 	icon: ComponentType<{ size?: number; className?: string }>;
 	shortcut?: string;
 	disabled?: boolean;
 	fuzzyTitle?: boolean;
 	searchName?: string;
+	searchContext?: string;
 	serverMatch?: boolean;
 	workspace?: {
 		id: string;
@@ -127,9 +133,10 @@ function workViewCommands(
 function pageCommands(
 	open: (path: string) => void,
 	pathname: string,
+	onMac = false,
 ): PaletteCommand[] {
 	const params = matchOsPage(pathname)?.params ?? {};
-	return OS_PAGES.flatMap((page) => {
+	const commands = OS_PAGES.flatMap((page): PaletteCommand[] => {
 		if (!page.palette) return [];
 		const path = osPagePath(page, params);
 		if (!path) return [];
@@ -140,8 +147,11 @@ function pageCommands(
 				id: `page-${page.id}`,
 				title: `Go to ${page.label}`,
 				searchName: page.label,
+				target: chain.some((parent) => parent.id === "account")
+					? "Account"
+					: undefined,
 				description: [
-					chain.map((parent) => parent.label).join(" · "),
+					...chain.slice(0, -1).map((parent) => parent.label),
 					page.description,
 					page.id === "work" ? "Home" : undefined,
 				]
@@ -152,6 +162,20 @@ function pageCommands(
 			},
 		];
 	});
+	if (onMac) {
+		for (const section of ["this-mac", "coding-tools"] as const) {
+			const { label, description } = SETTINGS_PAGES[section];
+			commands.push({
+				id: `page-${section}`,
+				title: `Go to ${label}`,
+				description,
+				target: SETTINGS_PAGES["this-mac"].label,
+				icon: Desktop,
+				run: () => open(settingsPagePath(section)),
+			});
+		}
+	}
+	return commands;
 }
 
 /**
@@ -160,9 +184,12 @@ function pageCommands(
  */
 function createCommands(
 	start: (kind: PaletteCreateKind) => void,
-	inWorkspace: boolean,
+	workspaceName?: string,
 ): PaletteCommand[] {
-	const where = inWorkspace ? "in this workspace" : "in a workspace you choose";
+	const target = workspaceName ?? "Choose a workspace";
+	const searchContext = workspaceName
+		? "in this workspace"
+		: "in a workspace you choose";
 	return [
 		{
 			id: "create-workspace",
@@ -174,21 +201,27 @@ function createCommands(
 		{
 			id: "create-document",
 			title: "New doc",
-			description: `Create · a document ${where}`,
+			description: "Create · a document",
+			target,
+			searchContext,
 			icon: Plus,
 			run: () => start("document"),
 		},
 		{
 			id: "create-sheet",
 			title: "New sheet",
-			description: `Create · a sheet ${where}`,
+			description: "Create · a sheet",
+			target,
+			searchContext,
 			icon: Plus,
 			run: () => start("sheet"),
 		},
 		{
 			id: "create-presentation",
 			title: "New slides",
-			description: `Create · slides ${where}`,
+			description: "Create · slides",
+			target,
+			searchContext,
 			icon: Plus,
 			run: () => start("presentation"),
 		},
@@ -247,7 +280,8 @@ function commandScore(command: PaletteCommand, query: string): number {
 		// Keep any subsequence below a substring while preserving its rank.
 		if (match) return 1.5 + Math.atan(match.score) / Math.PI;
 	}
-	const haystack = `${command.title} ${command.description}`.toLowerCase();
+	const haystack =
+		`${command.title} ${command.description} ${command.searchContext ?? ""}`.toLowerCase();
 	return command.serverMatch ||
 		tokens.every((token) => haystack.includes(token))
 		? 1
@@ -391,12 +425,17 @@ export function OsCommandPalette({
 	open,
 	onOpenChange,
 	workspaceActions,
+	workspaceName,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	workspaceActions?: WorkspacePaletteActions;
+	workspaceName?: string;
 }) {
 	const locale = useOsLocale();
+	const organizationName =
+		useOsOperationalContext().data?.organization.name ?? "Organization";
+	const onMac = Boolean(desktopShell());
 	const navigate = useNavigate();
 	const pathname = useLocation({ select: (location) => location.pathname });
 	const [query, setQuery] = useState("");
@@ -597,7 +636,11 @@ export function OsCommandPalette({
 	};
 
 	const groups = useMemo<PaletteGroup[]>(() => {
-		const pages = pageCommands((path) => void navigate({ to: path }), pathname);
+		const pages = pageCommands(
+			(path) => void navigate({ to: path }),
+			pathname,
+			onMac,
+		);
 		const openWorkspaceItem = (
 			workspaceId: string,
 			type: "output" | "gadget",
@@ -614,27 +657,36 @@ export function OsCommandPalette({
 				}),
 			});
 
-		const workspaceCommands: PaletteCommand[] = (
-			workspaces.data?.pages.flatMap((page) => page.items) ?? []
-		).map((workspace) => ({
-			id: `workspace-${workspace.id}`,
-			workspace,
-			title: workspace.name,
-			description: "Workspace · open its apps and documents",
-			icon: SquaresFour,
-			run: () => {
-				void navigate({
-					to: "/workspace/$workspaceId",
-					params: { workspaceId: workspace.id },
-				});
-			},
-		}));
+		const workspaceItems =
+			workspaces.data?.pages.flatMap((page) => page.items) ?? [];
+		const currentWorkspaceName = currentWorkspaceId
+			? (workspaceName ??
+				workspaceItems.find((workspace) => workspace.id === currentWorkspaceId)
+					?.name ??
+				"Workspace")
+			: undefined;
+		const workspaceCommands: PaletteCommand[] = workspaceItems.map(
+			(workspace) => ({
+				id: `workspace-${workspace.id}`,
+				workspace,
+				title: workspace.name,
+				description: "Workspace · open its apps and documents",
+				icon: SquaresFour,
+				run: () => {
+					void navigate({
+						to: "/workspace/$workspaceId",
+						params: { workspaceId: workspace.id },
+					});
+				},
+			}),
+		);
 		const outputCommands: PaletteCommand[] = currentWorkspaceId
 			? (workspaceOutputs.data?.pages.flatMap((page) => page.items) ?? []).map(
 					(output) => ({
 						id: `output-${output.id}`,
 						title: output.title,
 						description: output.kind,
+						target: currentWorkspaceName,
 						icon: Stack,
 						fuzzyTitle: true,
 						run: () =>
@@ -646,16 +698,18 @@ export function OsCommandPalette({
 					const activeWorkspaceIds = new Set(
 						item.workspace?.status === "active" ? [item.workspace.id] : [],
 					);
+					const target = primaryOutputNavigationTarget(
+						output,
+						activeWorkspaceIds,
+					);
 					return {
 						id: `output-${output.id}`,
 						title: output.title,
 						description: `${output.kind} · ${output.workspaceId && activeWorkspaceIds.has(output.workspaceId) ? "open collaboratively" : "document"}`,
+						target:
+							target.kind === "workspace" ? item.workspace?.name : undefined,
 						icon: Stack,
 						run: () => {
-							const target = primaryOutputNavigationTarget(
-								output,
-								activeWorkspaceIds,
-							);
 							if (target.kind === "workspace") {
 								void navigate({
 									to: "/workspace/$workspaceId",
@@ -685,6 +739,7 @@ export function OsCommandPalette({
 					.map((app) => ({
 						id: `app-${app.id}`,
 						title: app.name,
+						target: currentWorkspaceName,
 						description: ["Workspace app", app.description]
 							.filter(Boolean)
 							.join(" · "),
@@ -707,7 +762,9 @@ export function OsCommandPalette({
 			.map((app) => ({
 				id: `workspace-app-${app.id}`,
 				title: app.name,
-				description: ["Workspace app", app.workspaceName, app.description]
+				target: app.workspaceName,
+				searchContext: app.workspaceName,
+				description: ["Workspace app", app.description]
 					.filter(Boolean)
 					.join(" · "),
 				icon: AppWindow,
@@ -789,12 +846,13 @@ export function OsCommandPalette({
 			else void navigate({ to: view.to });
 		}, workViews);
 
-		const create = createCommands(setCreating, !!currentWorkspaceId);
+		const create = createCommands(setCreating, currentWorkspaceName);
 		const accountCommands: PaletteCommand[] = [
 			{
 				id: "theme",
 				title: "Theme",
 				description: "Appearance · choose light mode, dark mode, or system",
+				target: "Account",
 				icon: GearSix,
 				run: () => void navigate({ to: "/account/settings" }),
 			},
@@ -802,6 +860,7 @@ export function OsCommandPalette({
 				id: "sign-out",
 				title: OS_COPY.navigation.signOut,
 				description: "Sign out of Tedix",
+				target: "Account",
 				icon: SignOut,
 				run: () => {
 					void clearAppRuntimeCodeStore();
@@ -915,6 +974,7 @@ export function OsCommandPalette({
 				id: "open-settings",
 				title: "Open settings",
 				description: "Open personal settings",
+				target: "Account",
 				icon: GearSix,
 				run: () => void navigate({ to: "/account/settings" }),
 			});
@@ -922,7 +982,14 @@ export function OsCommandPalette({
 			{
 				id: "commands",
 				label: currentWorkspaceId ? "Commands" : "Create",
-				items: [...commands, ...create, ...accountCommands],
+				items: [
+					...commands.map((command) => ({
+						...command,
+						target: currentWorkspaceName,
+					})),
+					...create,
+					...accountCommands,
+				],
 			},
 			{ id: "pages", label: "OS", items: pages },
 			{ id: "work-views", label: "Work views", items: workViewItems },
@@ -957,6 +1024,7 @@ export function OsCommandPalette({
 		isWorkId,
 		lookupReady,
 		navigate,
+		onMac,
 		pathname,
 		locale,
 		outputs.data,
@@ -967,6 +1035,7 @@ export function OsCommandPalette({
 		workIds.data,
 		workTitles.data,
 		workspaceActions,
+		workspaceName,
 		workspaceApps.data,
 		workspaceOutputs.data,
 		workspaceResources.data,
@@ -1154,6 +1223,18 @@ export function OsCommandPalette({
 							<CommandPalette.Items>
 								{(item: PaletteCommand) => {
 									const Icon = item.icon;
+									const target =
+										item.workspace?.name ?? item.target ?? organizationName;
+									const subtitle = [
+										...new Set([target, ...item.description.split(" · ")]),
+									]
+										.filter(
+											(part) =>
+												part &&
+												part !== item.title &&
+												`Go to ${part}` !== item.title,
+										)
+										.join(" · ");
 									return (
 										<CommandPalette.Item
 											key={item.id}
@@ -1186,11 +1267,8 @@ export function OsCommandPalette({
 														fuzzyTitle={item.fuzzyTitle}
 													/>
 												</div>
-												<div className="truncate text-kumo-subtle text-xs">
-													<Highlighted
-														text={item.description}
-														query={searchQuery}
-													/>
+												<div className="type-tedix-caption truncate text-kumo-subtle">
+													<Highlighted text={subtitle} query={searchQuery} />
 												</div>
 											</div>
 											{item.shortcut ? <Kbd>{item.shortcut}</Kbd> : null}

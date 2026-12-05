@@ -147,7 +147,12 @@ try {
 	await page.getByLabel("Appearance", { exact: true }).waitFor();
 
 	await openSearch("Regional Dashboard app");
-	await result(/Regional Dashboard/).click();
+	const dashboardResult = result(/Regional Dashboard/);
+	assert.equal(
+		(await dashboardResult.innerText()).split(appWorkspace.name).length - 1,
+		1,
+	);
+	await dashboardResult.click();
 	await page.waitForURL(
 		(url) =>
 			url.pathname === `/workspace/${appWorkspace.id}` &&
@@ -184,7 +189,10 @@ try {
 	// Inside a workspace a new file is created there without asking where.
 	await page.keyboard.press("ControlOrMeta+k");
 	await paletteDialog.getByRole("combobox").fill("> new doc");
-	await page.getByRole("option", { name: /in this workspace/ }).click();
+	await page
+		.getByRole("option", { name: /New doc/ })
+		.filter({ hasText: target.name })
+		.click();
 	const docDialog = page.getByRole("dialog", { name: "New Doc" });
 	await docDialog.waitFor();
 	assert.equal(await docDialog.getByLabel("Workspace").count(), 0);

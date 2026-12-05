@@ -48,8 +48,17 @@ const reads = vi.hoisted(() => ({
 	installedApps: vi.fn(async (): Promise<unknown> => ({ items: [] })),
 	preferences: vi.fn(async (): Promise<unknown> => ({ items: [] })),
 	activeWorkspaces: vi.fn(async (): Promise<unknown> => ({ items: [] })),
+	organizationContext: vi.fn(async (): Promise<unknown> => ({
+		organization: { name: "Example Studio" },
+	})),
 	navigate: vi.fn(),
 	pathname: "/work",
+	workspaceName: undefined as string | undefined,
+	onMac: false,
+}));
+
+vi.mock("@/lib/desktop-shell", () => ({
+	desktopShell: () => (reads.onMac ? {} : undefined),
 }));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -125,6 +134,10 @@ vi.mock("@/lib/os-query-options", async (importOriginal) => {
 			...original.activeWorkspacesQueryOptions(),
 			queryFn: () => reads.activeWorkspaces(),
 		}),
+		operationalContextQueryOptions: () => ({
+			...original.operationalContextQueryOptions(),
+			queryFn: () => reads.organizationContext(),
+		}),
 	};
 });
 
@@ -162,7 +175,7 @@ describe("OS command palette matching", () => {
 describe("create commands", () => {
 	it("offers a workspace, a doc, a sheet and slides and starts the one chosen", () => {
 		const start = vi.fn();
-		const commands = createCommands(start, false);
+		const commands = createCommands(start);
 		expect(commands.map((item) => item.title)).toEqual([
 			"New workspace",
 			"New doc",
@@ -176,12 +189,8 @@ describe("create commands", () => {
 	});
 
 	it("says where a new file goes", () => {
-		expect(createCommands(() => {}, true)[1]!.description).toContain(
-			"in this workspace",
-		);
-		expect(createCommands(() => {}, false)[1]!.description).toContain(
-			"in a workspace you choose",
-		);
+		expect(createCommands(() => {}, "Finance")[1]!.target).toBe("Finance");
+		expect(createCommands(() => {})[1]!.target).toBe("Choose a workspace");
 	});
 });
 
@@ -372,6 +381,8 @@ describe("mounted palette resource states", () => {
 		reads.activeWorkspaces.mockReset().mockResolvedValue({ items: [] });
 		reads.navigate.mockReset();
 		reads.pathname = "/work";
+		reads.workspaceName = undefined;
+		reads.onMac = false;
 		client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 		host = document.createElement("div");
 		document.body.append(host);
@@ -393,7 +404,11 @@ describe("mounted palette resource states", () => {
 						Open palette
 					</button>
 					{open ? (
-						<OsCommandPalette open={open} onOpenChange={setOpen} />
+						<OsCommandPalette
+							open={open}
+							onOpenChange={setOpen}
+							workspaceName={reads.workspaceName}
+						/>
 					) : null}
 				</QueryClientProvider>
 			);
@@ -475,6 +490,25 @@ describe("mounted palette resource states", () => {
 		expect(labelId && document.getElementById(labelId)?.textContent).toBe(
 			"Quick search",
 		);
+		expect(
+			options().some((row) => row.textContent?.includes("Go to This Mac")),
+		).toBe(false);
+	});
+
+	it("shows the organization and each Mac destination once in its result", async () => {
+		reads.onMac = true;
+		await mount();
+		await openPalette();
+		await settled();
+		expect(option("New workspace").textContent).toContain("Example Studio ·");
+		expect(option("Go to Agents").textContent).toContain("This Mac ·");
+		await search("this mac");
+		const mac = option("Go to This Mac");
+		expect(mac.textContent?.match(/This Mac/g)).toEqual(["This Mac"]);
+		await act(async () => mac.click());
+		expect(reads.navigate).toHaveBeenLastCalledWith({
+			to: "/account/settings/this-mac",
+		});
 	});
 
 	it("labels recent runs by skill title, slug, or a neutral fallback", async () => {
@@ -564,6 +598,7 @@ describe("mounted palette resource states", () => {
 		const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 		const editorId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 		reads.pathname = `/workspace/${workspaceId}`;
+		reads.workspaceName = "Product planning";
 		reads.workspaceApps.mockResolvedValue({
 			items: [
 				{ id: editorId, name: "Doc · Quarterly roadmap" },
@@ -604,7 +639,8 @@ describe("mounted palette resource states", () => {
 		);
 		expect(option("Quarterly roadmap viewer")).toBeDefined();
 		const file = options().find(
-			(row) => row.textContent === "Quarterly roadmapdocument",
+			(row) =>
+				row.textContent === "Quarterly roadmapProduct planning · document",
 		);
 		expect(file).toBeDefined();
 		await act(async () => file!.click());
@@ -637,10 +673,11 @@ describe("mounted palette resource states", () => {
 
 	it("creates a file in the workspace on screen without asking where", async () => {
 		reads.pathname = "/workspace/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+		reads.workspaceName = "Finance";
 		await mount();
 		await openPalette();
 		await settled();
-		expect(option("New sheet").textContent).toContain("in this workspace");
+		expect(option("New sheet").textContent).toContain("Finance ·");
 		await act(async () => option("New sheet").click());
 		await pause();
 		const dialog = document.querySelector("[role=dialog]")!;

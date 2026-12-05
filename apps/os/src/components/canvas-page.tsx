@@ -3530,6 +3530,7 @@ export function CanvasPage({
 					<OsCommandPalette
 						open={paletteOpen}
 						onOpenChange={setPaletteOpen}
+						workspaceName={selectedWorkspace?.name}
 						workspaceActions={{
 							closeTab: selectedDoc
 								? () => closeCanvasDoc(canvasDocKey(selectedDoc))
