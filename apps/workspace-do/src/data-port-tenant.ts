@@ -135,8 +135,8 @@ import type { Project } from "@tedix/db/schema/projects";
 import {
 	factoryTimestampMs,
 	listFactoryHealth,
-	listFactoryRunFailedSteps,
 } from "@tedix/db/queries/factories";
+import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { WORKSPACE_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
 import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
@@ -1968,35 +1968,61 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 					(!!entry.projectId && projectIds.includes(entry.projectId))) &&
 				(!wanted || entry.slug === wanted || entry.skillId === wanted),
 		);
-		const failedSteps = await listFactoryRunFailedSteps(
+		const epochEvidence = await listWorkflowRunEpochEvidence(
 			this.deps.core,
 			this.deps.organizationId,
 			reached.flatMap((entry) =>
 				entry.runs
-					.filter((run) => run.status === "failed")
+					.filter((run) => run.status === "failed" || run.executionEpoch > 0)
 					.map((run) => run.runId),
 			),
+			this.deps.workspaceFiles,
 		);
 		const factories = reached.map((entry) => {
 			// Today's failures first, then the rest newest first.
 			const runs = entry.runs
-				.map((run) => {
-					const failedStep = failedSteps.get(run.runId);
-					return {
+				.flatMap((run) => {
+					const evidence = epochEvidence.get(run.runId);
+					const previous =
+						evidence?.previousEpochs
+							.filter((epoch) => epoch.executionEpoch < run.executionEpoch)
+							.map((epoch) => ({
+								executionEpoch: epoch.executionEpoch,
+								status: epoch.status,
+								firedAt: epoch.startedAt,
+								finishedAt: epoch.completedAt,
+								error: epoch.error,
+								failedStep: epoch.failedStep,
+								delivered: null,
+							})) ?? [];
+					return [
+						{
+							...run,
+							failedStep:
+								evidence?.executionEpoch === run.executionEpoch
+									? evidence.failedStep
+									: null,
+						},
+						...previous,
+					].map((epoch) => ({
 						runId: run.runId,
-						status: run.status,
+						executionEpoch: epoch.executionEpoch,
+						status: epoch.status,
 						trigger: run.trigger,
-						today: isToday(run.firedAt ?? run.finishedAt),
-						firedAt: run.firedAt,
-						finishedAt: run.finishedAt,
-						error: run.error
-							? wrapUntrustedInput(run.error.slice(0, 500), "factory_run_error")
+						today: isToday(epoch.firedAt ?? epoch.finishedAt),
+						firedAt: epoch.firedAt,
+						finishedAt: epoch.finishedAt,
+						error: epoch.error
+							? wrapUntrustedInput(
+									epoch.error.slice(0, 500),
+									"factory_run_error",
+								)
 							: null,
-						failedStep: failedStep
-							? wrapUntrustedInput(failedStep, "factory_run_step")
+						failedStep: epoch.failedStep
+							? wrapUntrustedInput(epoch.failedStep, "factory_run_step")
 							: null,
-						delivered: run.delivered,
-					};
+						delivered: epoch.delivered,
+					}));
 				})
 				.sort(
 					(a, b) =>

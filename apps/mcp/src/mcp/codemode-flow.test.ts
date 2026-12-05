@@ -706,8 +706,6 @@ describe("flow.tools", () => {
 describe("flow.inspect", () => {
 	it("prefers platform skills when a workflow tedi also mounts inspect", async () => {
 		const { groups, calls } = makeGroups();
-		groups.set("tedi_146194", groups.get("cto")!);
-		groups.delete("cto");
 		groups.get("skills")!.fns.inspect_skill_workflow_run = async (args) => {
 			calls.push({ callable: "skills.inspect_skill_workflow_run", args });
 			return { steps: [{ id: "platform-step" }] };
@@ -725,7 +723,7 @@ describe("flow.inspect", () => {
 
 		await tools(groups).inspect!.execute({
 			runId: "run-1",
-			tediSlug: "tedi_146194",
+			tediSlug: "cto",
 		});
 		expect(calls.at(-1)).toEqual({
 			callable: "cto.inspect_skill_workflow_run",

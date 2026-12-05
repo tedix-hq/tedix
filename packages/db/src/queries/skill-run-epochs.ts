@@ -1,0 +1,293 @@
+import { summarizeRunError } from "@tedix/api-contract/utils/run-error";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { coreTable } from "../core-store/client";
+import { anyIds } from "../core-store/dialect";
+import type { DbQueryClient } from "../query-client";
+import { skillRunArtifacts, skillRuns } from "../schema/cognitive";
+
+export interface SkillRunPastEpoch {
+	executionEpoch: number;
+	status: "completed" | "failed";
+	startedAt: string | null;
+	completedAt: string | null;
+	error: string | null;
+	failedStep: string | null;
+}
+
+interface EpochEvidence {
+	startedAt?: string | null;
+	terminal?: {
+		status: SkillRunPastEpoch["status"];
+		at: string | null;
+		fingerprint?: string;
+	};
+	history?: Pick<
+		SkillRunPastEpoch,
+		"status" | "startedAt" | "completedAt" | "error"
+	>;
+	failures: FailureArtifact[];
+}
+
+interface FailureArtifact {
+	step: string;
+	executionEpoch?: number;
+	content: string | null;
+	key: string | null;
+	body?: ArtifactBody;
+}
+
+interface RunEpochHistory {
+	executionEpoch: number;
+	failedStep: string | null;
+	previousEpochs: SkillRunPastEpoch[];
+}
+
+interface RunEvidence {
+	executionEpoch: number;
+	error: string | null;
+	epochs: Map<number, EpochEvidence>;
+}
+
+type ArtifactBody = {
+	executionEpoch?: number;
+	status?: string;
+	startedAt?: string | null;
+	completedAt?: string | null;
+	terminalFingerprint?: string;
+	error?: string | { message?: string } | null;
+};
+
+/** Reconstruct run history from the same immutable epoch fences used by restart. */
+export async function listWorkflowRunEpochEvidence(
+	db: DbQueryClient,
+	orgId: string,
+	runIds: string[],
+	bucket?: Pick<R2Bucket, "get">,
+): Promise<Map<string, RunEpochHistory>> {
+	const result = new Map<string, RunEpochHistory>();
+	if (runIds.length === 0) return result;
+	const runs = coreTable(db, skillRuns);
+	const artifacts = coreTable(db, skillRunArtifacts);
+	const rows = await db
+		.select({
+			runId: artifacts.runId,
+			executionEpoch: runs.executionEpoch,
+			error: sql<string | null>`substr(${runs.error}, 1, 1200)`.as("run_error"),
+			path: artifacts.path,
+			content: artifacts.contentInline,
+			key: artifacts.contentR2Key,
+			size: artifacts.sizeBytes,
+			at: artifacts.createdAt,
+		})
+		.from(artifacts)
+		.crossJoin(runs)
+		.where(
+			and(
+				eq(runs.id, artifacts.runId),
+				eq(runs.organizationId, orgId),
+				sql`coalesce(${runs.error}, '') <> 'REVOKED' AND substr(coalesce(${runs.error}, ''), 1, 8) <> 'REVOKED:'`,
+				anyIds(db, artifacts.runId, runIds),
+				or(
+					and(
+						eq(artifacts.outcome, "success"),
+						or(
+							like(artifacts.path, "epochs/%/started.json"),
+							like(artifacts.path, "epochs/%/completed.json"),
+							like(artifacts.path, "epochs/%/failed.json"),
+							like(artifacts.path, "epochs/%/history.json"),
+						),
+					),
+					and(
+						eq(artifacts.outcome, "failure"),
+						or(
+							like(artifacts.path, "outputs/x:%.error.json"),
+							like(artifacts.path, "epochs/%/steps/x:%/attempts/%.json"),
+						),
+					),
+				),
+			),
+		)
+		.orderBy(desc(artifacts.createdAt), desc(artifacts.path));
+
+	const evidence = new Map<string, RunEvidence>();
+	const finalFailures = new Map<string, FailureArtifact[]>();
+	for (const row of rows) {
+		const marker =
+			/^epochs\/(\d+)\/(started|completed|failed|history)\.json$/.exec(
+				row.path,
+			);
+		const attempt =
+			/^epochs\/(\d+)\/steps\/x:([^/]+)\/\d+\/attempts\/\d+\.json$/.exec(
+				row.path,
+			);
+		const finalStep = /^outputs\/x:([^/]+)\.error\.json$/.exec(row.path);
+		if (!marker && !attempt && !finalStep) continue;
+		try {
+			let run = evidence.get(row.runId);
+			if (!run) {
+				run = {
+					executionEpoch: row.executionEpoch,
+					error: row.error,
+					epochs: new Map(),
+				};
+				evidence.set(row.runId, run);
+			}
+			const key =
+				row.key?.startsWith(`${row.runId}/`) && row.size <= 65_536
+					? row.key
+					: null;
+			if (finalStep) {
+				const failures = finalFailures.get(row.runId) ?? [];
+				failures.push({
+					step: decodeURIComponent(finalStep[1]!),
+					content: row.content,
+					key,
+				});
+				finalFailures.set(row.runId, failures);
+				continue;
+			}
+			const epoch = Number((marker ?? attempt)?.[1]);
+			if (epoch > row.executionEpoch) continue;
+			const entry = run.epochs.get(epoch) ?? { failures: [] };
+			run.epochs.set(epoch, entry);
+			if (attempt) {
+				entry.failures.push({
+					step: decodeURIComponent(attempt[2]!),
+					executionEpoch: epoch,
+					content: row.content,
+					key,
+				});
+				continue;
+			}
+			const body = JSON.parse(row.content ?? "null") as ArtifactBody | null;
+			if (!body) continue;
+			const kind = marker?.[2];
+			if (kind === "started") {
+				entry.startedAt = row.at;
+			} else if (kind === "completed" || kind === "failed") {
+				entry.terminal = {
+					status: kind,
+					at: row.at,
+					fingerprint: body.terminalFingerprint,
+				};
+			} else if (
+				kind === "history" &&
+				(body.status === "completed" || body.status === "failed")
+			) {
+				entry.history = {
+					status: body.status,
+					startedAt: body.startedAt ?? null,
+					completedAt: body.completedAt ?? null,
+					error: typeof body.error === "string" ? body.error : null,
+				};
+			}
+		} catch {
+			// Malformed artifacts carry no readable execution evidence.
+		}
+	}
+
+	for (const [runId, run] of evidence) {
+		const previousEpochs: SkillRunPastEpoch[] = [];
+		let failedStep: string | null = null;
+		// The mutable final-step artifact predates epoch-qualified attempts.
+		// Its payload identifies which epoch still owns it.
+		const hasFailure =
+			run.error ||
+			[...run.epochs.values()].some(
+				(epoch) =>
+					(epoch.history?.status ?? epoch.terminal?.status) === "failed",
+			);
+		const final = await Promise.all(
+			(hasFailure ? (finalFailures.get(runId) ?? []) : []).map(
+				async (artifact) => ({
+					artifact,
+					body: await readFailure(artifact, bucket),
+				}),
+			),
+		);
+		for (const { artifact, body } of final.reverse()) {
+			if (!body) continue;
+			const epoch = body.executionEpoch ?? 0;
+			if (epoch > run.executionEpoch) continue;
+			const entry = run.epochs.get(epoch) ?? { failures: [] };
+			entry.failures.unshift({ ...artifact, body });
+			run.epochs.set(epoch, entry);
+		}
+		for (const [executionEpoch, epoch] of run.epochs) {
+			if (executionEpoch === run.executionEpoch) {
+				if (run.error)
+					failedStep =
+						(await findFailedStep(epoch, run.error, bucket))?.step ?? null;
+				continue;
+			}
+			const status = epoch.history?.status ?? epoch.terminal?.status;
+			if (!status) continue;
+			const storedError = epoch.history?.error ?? null;
+			const failure =
+				status === "failed"
+					? await findFailedStep(epoch, storedError, bucket)
+					: undefined;
+			previousEpochs.push({
+				executionEpoch,
+				status,
+				startedAt: epoch.history?.startedAt ?? epoch.startedAt ?? null,
+				completedAt: epoch.history?.completedAt ?? epoch.terminal?.at ?? null,
+				error: storedError ?? failure?.message ?? null,
+				failedStep: failure?.step ?? null,
+			});
+		}
+		previousEpochs.sort((a, b) => b.executionEpoch - a.executionEpoch);
+		result.set(runId, {
+			executionEpoch: run.executionEpoch,
+			previousEpochs,
+			failedStep,
+		});
+	}
+	return result;
+}
+
+async function readFailure(
+	artifact: FailureArtifact,
+	bucket?: Pick<R2Bucket, "get">,
+) {
+	if (artifact.body) return artifact.body;
+	try {
+		const body =
+			artifact.content ??
+			(artifact.key && bucket
+				? await (await bucket.get(artifact.key))?.text()
+				: null);
+		return body ? (JSON.parse(body) as ArtifactBody | null) : null;
+	} catch {
+		return null;
+	}
+}
+
+async function findFailedStep(
+	epoch: EpochEvidence,
+	error: string | null,
+	bucket?: Pick<R2Bucket, "get">,
+) {
+	const summary = summarizeRunError(error);
+	for (const failure of epoch.failures) {
+		const body = await readFailure(failure, bucket);
+		if (
+			failure.executionEpoch !== undefined &&
+			body?.executionEpoch !== failure.executionEpoch
+		)
+			continue;
+		const message =
+			typeof body?.error === "object" ? body.error?.message : null;
+		if (typeof message !== "string") continue;
+		if (epoch.terminal?.fingerprint) {
+			if ((await sha256Hex(`error:${message}`)) === epoch.terminal.fingerprint)
+				return { step: failure.step, message };
+		} else if (
+			summary &&
+			summarizeRunError(message.slice(0, 1200)) === summary
+		) {
+			return { step: failure.step, message };
+		}
+	}
+}

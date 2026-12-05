@@ -457,6 +457,15 @@ export const SkillRunSchema = z.object({
 });
 export type SkillRun = z.infer<typeof SkillRunSchema>;
 
+export const SkillRunPastEpochSchema = z.object({
+	executionEpoch: z.number().int().min(0),
+	status: z.enum(["completed", "failed"]),
+	startedAt: z.string().nullable(),
+	completedAt: z.string().nullable(),
+	error: z.string().nullable(),
+	failedStep: z.string().nullable(),
+});
+
 export const SkillRunSummarySchema = z.object({
 	id: z.string(),
 	organizationId: z.string(),
@@ -466,6 +475,8 @@ export const SkillRunSummarySchema = z.object({
 	runtimeEnvironment: SkillRunRuntimeEnvironmentSchema,
 	lastReconciledAt: z.string().nullable(),
 	executionEpoch: z.number().int().min(0).default(0),
+	previousEpochs: z.array(SkillRunPastEpochSchema).optional(),
+	failedStep: z.string().optional(),
 	restartRequestedAt: z.string().nullable().optional(),
 	workflowRetiredAt: z.string().nullable().optional(),
 	status: SkillRunStatusSchema,

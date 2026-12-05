@@ -86,10 +86,15 @@ function port(
 }
 
 describe("workspace agent data storage", () => {
-	test("reads an unbound factory through its workspace Output and identifies the failed step", async () => {
+	test("shows a linked factory's failed epoch ahead of the successful restart", async () => {
 		const { DB } = env as unknown as WorkspaceEnv;
 		const now = new Date();
 		const earlier = new Date(now.getTime() - 86_400_000).toISOString();
+		const originalStart = now.toISOString().slice(0, 10) + "T00:00:00.000Z";
+		const message = "Request timed out after 15000ms";
+		const failureKey = "track-restarted/bodies/step-failure";
+		const failure = JSON.stringify({ executionEpoch: 0, error: { message } });
+		await env.R2_BUCKET.put(failureKey, failure);
 		await DB.batch([
 			...[
 				osWorkspaces,
@@ -120,7 +125,7 @@ describe("workspace agent data storage", () => {
 				now.toISOString(),
 			),
 			DB.prepare(
-				"INSERT INTO skill_runs (id, organization_id, skill_id, execution_epoch, status, error, started_at, completed_at, created_by) VALUES ('track-failed', ?, 'tracker', 1, 'failed', 'Error: Request timed out after 15000ms', ?, ?, 'schedule'), ('track-done', ?, 'tracker', 0, 'completed', NULL, ?, ?, 'schedule')",
+				"INSERT INTO skill_runs (id, organization_id, skill_id, execution_epoch, status, error, started_at, completed_at, created_by) VALUES ('track-restarted', ?, 'tracker', 1, 'completed', NULL, ?, ?, 'schedule'), ('track-done', ?, 'tracker', 0, 'completed', NULL, ?, ?, 'schedule')",
 			).bind(
 				scope.organizationId,
 				now.toISOString(),
@@ -133,33 +138,42 @@ describe("workspace agent data storage", () => {
 				"INSERT INTO workspace_output_index (revision_id, organization_id, workspace_id, skill_id, skill_run_id, revision_created_at) VALUES ('track-revision', ?, ?, 'tracker', 'track-done', ?)",
 			).bind(scope.organizationId, scope.workspaceId, earlier),
 			DB.prepare(
-				"INSERT INTO skill_run_artifacts (id, run_id, path, outcome, content_inline, created_at) VALUES ('terminal', 'track-failed', 'outputs/x:write-current-ledger.error.json', 'failure', ?, ?), ('stale', 'track-failed', 'outputs/x:previous-step.error.json', 'failure', ?, ?)",
+				"INSERT INTO skill_run_artifacts (id, run_id, path, outcome, content_inline, content_r2_key, size_bytes, created_at) VALUES ('started', 'track-restarted', 'epochs/0/started.json', 'success', '{}', NULL, 2, ?), ('failed', 'track-restarted', 'epochs/0/failed.json', 'success', ?, NULL, 100, ?), ('step', 'track-restarted', 'epochs/0/steps/x:write-current-ledger/1/attempts/1.json', 'failure', NULL, ?, ?, ?), ('later-recovered', 'track-restarted', 'outputs/x:different-step.error.json', 'failure', ?, NULL, 100, ?)",
 			).bind(
+				originalStart,
 				JSON.stringify({
-					executionEpoch: 1,
-					error: { message: "Request timed out after 15000ms" },
+					terminalFingerprint: await sha256Hex(`error:${message}`),
 				}),
-				earlier,
-				JSON.stringify({
-					executionEpoch: 0,
-					error: { message: "Request timed out after 15000ms" },
-				}),
+				now.toISOString(),
+				failureKey,
+				failure.length,
+				now.toISOString(),
+				JSON.stringify({ executionEpoch: 1, error: { message } }),
 				now.toISOString(),
 			),
 		]);
 		const data = port(new Proxy({} as TenantStoreDb, { get: unused }), true, {
 			actorKind: "tedi",
 			core: createDbQueryClient(DB),
+			workspaceFiles: env.R2_BUCKET,
 		});
 		expect((await data.factoryHealth({})).factories).toEqual([
 			expect.objectContaining({
 				slug: "track",
 				runs: [
 					expect.objectContaining({
-						runId: "track-failed",
+						runId: "track-restarted",
+						executionEpoch: 0,
 						status: "failed",
+						firedAt: originalStart,
 						error: expect.stringContaining("Request timed out after 15000ms"),
 						failedStep: expect.stringContaining("write-current-ledger"),
+					}),
+					expect.objectContaining({
+						runId: "track-restarted",
+						executionEpoch: 1,
+						status: "completed",
+						failedStep: null,
 					}),
 					expect.objectContaining({
 						runId: "track-done",

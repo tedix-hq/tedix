@@ -2709,6 +2709,7 @@
 						"maxLength": 100
 					},
 					"status": {
+						"description": "Match the current status or a terminal status in an earlier execution epoch",
 						"type": "string",
 						"enum": [
 							"queued",
@@ -9550,6 +9551,43 @@
 						"minLength": 1,
 						"maxLength": 10000
 					},
+					"pickedMentions": {
+						"description": "Picker selections, ordered by start. Offsets are UTF-16 indices into body, with end exclusive. Omit tediId for a person. Only text outside these ranges is matched by name.",
+						"maxItems": 5000,
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"start": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"end": {
+									"type": "integer",
+									"exclusiveMinimum": 0,
+									"maximum": 9007199254740991
+								},
+								"tediId": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 200
+								}
+							},
+							"required": ["start", "end"],
+							"additionalProperties": false
+						}
+					},
+					"mentionedTediIds": {
+						"description": "Legacy selection without text ranges. When present, this list replaces name matching; use pickedMentions for mixed drafts.",
+						"maxItems": 3,
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 200
+						}
+					},
 					"observation": {
 						"description": "Explicit credential-derived observation. Ordinary comments and metadata never earn independent credit.",
 						"type": "object",
@@ -15252,6 +15290,7 @@
 						"maxLength": 100
 					},
 					"status": {
+						"description": "Match the current status or a terminal status in an earlier execution epoch",
 						"type": "string",
 						"enum": [
 							"queued",
@@ -18347,6 +18386,47 @@
 								"minimum": 0,
 								"maximum": 9007199254740991
 							},
+							"previousEpochs": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"executionEpoch": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 9007199254740991
+										},
+										"status": {
+											"type": "string",
+											"enum": ["completed", "failed"]
+										},
+										"startedAt": {
+											"type": ["string", "null"]
+										},
+										"completedAt": {
+											"type": ["string", "null"]
+										},
+										"error": {
+											"type": ["string", "null"]
+										},
+										"failedStep": {
+											"type": ["string", "null"]
+										}
+									},
+									"required": [
+										"executionEpoch",
+										"status",
+										"startedAt",
+										"completedAt",
+										"error",
+										"failedStep"
+									],
+									"additionalProperties": false
+								}
+							},
+							"failedStep": {
+								"type": "string"
+							},
 							"restartRequestedAt": {
 								"type": ["string", "null"]
 							},
@@ -19403,6 +19483,47 @@
 						"tenantSubRequests"
 					],
 					"additionalProperties": false
+				},
+				"previousEpochs": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"executionEpoch": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"status": {
+								"type": "string",
+								"enum": ["completed", "failed"]
+							},
+							"startedAt": {
+								"type": ["string", "null"]
+							},
+							"completedAt": {
+								"type": ["string", "null"]
+							},
+							"error": {
+								"type": ["string", "null"]
+							},
+							"failedStep": {
+								"type": ["string", "null"]
+							}
+						},
+						"required": [
+							"executionEpoch",
+							"status",
+							"startedAt",
+							"completedAt",
+							"error",
+							"failedStep"
+						],
+						"additionalProperties": false
+					}
+				},
+				"failedStep": {
+					"type": "string"
 				},
 				"workflowSource": {
 					"type": ["string", "null"]

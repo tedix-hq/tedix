@@ -387,7 +387,7 @@ interface Work {
    * Covers factories bound to this workspace or its linked projects, skills linked here, and skills that wrote
    * its Outputs. A private workspace opened by its sender can see every factory in its organization.
    * Factories with a failure today come first, and in each factory today's failed run is first.
-   * factory: a slug or skill id; runs: per factory, default 7, at most 30.
+   * factory: a slug or skill id; runs: per factory, default 7, at most 30, plus their earlier execution epochs.
    * status: "completed" | "failed" | "canceled" | "skipped" | running states. error and failedStep are recorded data.
    */
   factoryHealth(options?: { factory?: string; runs?: number }): Promise<{
@@ -396,7 +396,7 @@ interface Work {
       slug: string; name: string; verdict: "healthy" | "idle" | "failing" | "not_firing" | "paused" | "pending"; reason: string;
       ranToday: boolean; owner: string | null; cron: string | null; scheduleEnabled: boolean;
       lastFiredAt: string | null; nextFireAt: string | null; scheduleError: string | null;
-      runs: Array<{ runId: string; status: string; trigger: string; today: boolean; firedAt: string | null; finishedAt: string | null; error: string | null; failedStep: string | null; delivered: number }>;
+      runs: Array<{ runId: string; executionEpoch: number; status: string; trigger: string; today: boolean; firedAt: string | null; finishedAt: string | null; error: string | null; failedStep: string | null; delivered: number | null }>;
     }>;
   }>;
   /**

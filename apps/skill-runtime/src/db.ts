@@ -213,12 +213,14 @@ export async function reserveSkillRunExecutionEpoch(
 	runId: string,
 	expectedExecutionEpoch: number,
 	restartCommandId: string,
+	previous?: Parameters<typeof runtimeStore.reserveSkillRunExecutionEpoch>[4],
 ): Promise<number | null> {
 	return runtimeStore.reserveSkillRunExecutionEpoch(
 		skillRuntimeDb(db),
 		runId,
 		expectedExecutionEpoch,
 		restartCommandId,
+		previous,
 	);
 }
 
@@ -627,8 +629,13 @@ export async function listNonTerminalRuns(
 export async function touchSkillRunReconciled(
 	db: D1Database | DbClient,
 	runId: string,
+	executionEpoch: number,
 ): Promise<void> {
-	return runtimeStore.touchSkillRunReconciled(skillRuntimeDb(db), runId);
+	return runtimeStore.touchSkillRunReconciled(
+		skillRuntimeDb(db),
+		runId,
+		executionEpoch,
+	);
 }
 
 export type SkillRunArtifactStorageRow = NonNullable<

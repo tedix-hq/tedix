@@ -198,6 +198,7 @@ export interface FactoryHealthReport {
 		scheduleError: string | null;
 		runs: Array<{
 			runId: string;
+			executionEpoch: number;
 			status: string;
 			trigger: string;
 			today: boolean;
@@ -205,7 +206,7 @@ export interface FactoryHealthReport {
 			finishedAt: string | null;
 			error: string | null;
 			failedStep: string | null;
-			delivered: number;
+			delivered: number | null;
 		}>;
 	}>;
 }

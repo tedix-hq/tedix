@@ -2945,7 +2945,7 @@ assert.equal(productionScan[0]?.startedAt, "2026-07-11T00:00:00.000Z");
 	assert.equal(runIsOlderThan("2026-07-11T12:00:00.000Z", day, now), false);
 	assert.equal(runIsOlderThan(null, day, now), false);
 }
-await touchSkillRunReconciled(reconcileScanDb, "prod-old");
+await touchSkillRunReconciled(reconcileScanDb, "prod-old", 0);
 assert.equal(
 	(await listNonTerminalRuns(reconcileScanDb, "production", 1))[0]?.runId,
 	"prod-run",
@@ -2959,6 +2959,7 @@ lifecycleSqlite.exec(`
 		restart_requested_at TEXT,
 		restart_command_id TEXT,
 		workflow_retired_at TEXT,
+		last_reconciled_at TEXT,
 		status TEXT NOT NULL,
 		result TEXT,
 		error TEXT,

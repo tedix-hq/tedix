@@ -552,13 +552,12 @@ export function buildFlowProvider(
 					const input = recordFrom(rawInput) ?? {};
 					const runId = typeof input.runId === "string" ? input.runId : "";
 					if (!runId) throw new Error("flow.inspect requires `runId`");
-					const tediNs = resolveTediNamespace(
-						input,
-						SKILL_WORKFLOW_SURFACES.inspect.tediTool,
-					);
-					return call(tediNs, SKILL_WORKFLOW_SURFACES.inspect.tediTool, {
-						runId,
-					});
+					const tool = SKILL_WORKFLOW_SURFACES.inspect.tediTool;
+					const tediNs =
+						!input.tediSlug && namespaceGroups.get("skills")?.fns[tool]
+							? "skills"
+							: resolveTediNamespace(input, tool);
+					return call(tediNs, tool, { runId });
 				},
 			},
 			watch: {

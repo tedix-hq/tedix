@@ -30,6 +30,7 @@ import {
 	SkillPreconditionsSchema,
 	SkillPromotionCandidateSchema,
 	SkillRunSchema,
+	SkillRunPastEpochSchema,
 	SkillRunStatusSchema,
 	SkillRunSummarySchema,
 	SkillRunTriggerSchema,
@@ -1914,7 +1915,9 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 					.max(100)
 					.optional()
 					.describe("Filter to runs whose skill carries this exact tag"),
-				status: SkillRunStatusSchema.optional(),
+				status: SkillRunStatusSchema.optional().describe(
+					"Match the current status or a terminal status in an earlier execution epoch",
+				),
 				trigger: SkillRunTriggerSchema.optional().describe(
 					"Filter by what started the run",
 				),
@@ -2014,6 +2017,8 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 			z.object({
 				run: SkillRunSchema,
 				revision: SkillWorkflowRevisionSchema,
+				previousEpochs: z.array(SkillRunPastEpochSchema).optional(),
+				failedStep: z.string().optional(),
 				workflowSource: z.string().nullable().optional(),
 				skillDoc: z.string().nullable().optional(),
 				artifacts: z.array(SkillWorkflowArtifactSummarySchema),

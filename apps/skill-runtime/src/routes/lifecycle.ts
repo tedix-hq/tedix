@@ -664,6 +664,15 @@ export function registerLifecycleRoutes(app: Hono<AppEnv>) {
 				run.runId,
 				run.executionEpoch,
 				parsed.data.restartId,
+				{
+					status: before.status === "errored" ? "failed" : "completed",
+					startedAt: run.createdAt,
+					completedAt: run.completedAt,
+					error:
+						before.status === "errored"
+							? (workflowEngineErrorText(before.error) ?? run.error)
+							: null,
+				},
 			);
 			if (executionEpoch == null) {
 				await finalizeWorkflowRestart({

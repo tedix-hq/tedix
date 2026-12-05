@@ -11,6 +11,7 @@ import {
 	asc,
 	desc,
 	eq,
+	exists,
 	gt,
 	getColumns,
 	inArray,
@@ -42,6 +43,7 @@ import {
 	type SkillRun,
 	type SkillRunStatus,
 	skillEntries as d1SkillEntries,
+	skillRunArtifacts as d1SkillRunArtifacts,
 	skillRunAwaitingReconcile,
 	skillRunReconcileOrder,
 	skillRuns as d1SkillRuns,
@@ -795,6 +797,7 @@ function skillRunSummaryProjection(db: DbClient, metadataOnly?: boolean) {
 /** Filters every run list shares: status, tag, starter, revision, age. */
 interface SkillRunListFilters {
 	status?: SkillRunStatus;
+	matchPreviousEpochs?: boolean;
 	/** Filter runs to skills carrying this exact JSON-array tag. */
 	skillTag?: string;
 	trigger?: SkillRunTrigger;
@@ -815,7 +818,45 @@ function skillRunFilterConditions(
 ): SQL[] {
 	const skillRuns = coreTable(db, d1SkillRuns);
 	const conditions: SQL[] = [];
-	if (options?.status) conditions.push(eq(skillRuns.status, options.status));
+	if (options?.status) {
+		const status = options.status;
+		const current = eq(skillRuns.status, status);
+		if (
+			options.matchPreviousEpochs &&
+			(status === "failed" || status === "completed")
+		) {
+			const artifacts = coreTable(db, d1SkillRunArtifacts);
+			const body = artifacts.contentInline;
+			const receiptStatus =
+				coreStore(db) === "postgres"
+					? sql`CASE WHEN ${body} IS JSON THEN ${jsonRead(db, sql`(${body})::jsonb`, ["status"])} END`
+					: sql`CASE WHEN json_valid(${body}) THEN ${jsonRead(db, body, ["status"])} END`;
+			const currentEpoch = sql`'epochs/' || ${skillRuns.executionEpoch} || '/%'`;
+			const previous = db
+				.select({ id: artifacts.id })
+				.from(artifacts)
+				.where(
+					and(
+						eq(artifacts.runId, skillRuns.id),
+						eq(artifacts.outcome, "success"),
+						sql`${artifacts.path} NOT LIKE ${currentEpoch}`,
+						sql`${artifacts.path} NOT LIKE 'epochs/%/%/%'`,
+						or(
+							likeText(db, artifacts.path, `epochs/%/${status}.json`),
+							and(
+								likeText(db, artifacts.path, "epochs/%/history.json"),
+								sql`${receiptStatus} = ${status}`,
+							),
+						),
+					),
+				);
+			conditions.push(
+				or(current, and(gt(skillRuns.executionEpoch, 0), exists(previous)))!,
+			);
+		} else {
+			conditions.push(current);
+		}
+	}
 	if (options?.skillTag)
 		conditions.push(skillTagCondition(db, options.skillTag));
 	if (options?.trigger)
@@ -922,7 +963,10 @@ export async function listSkillRunsForOrg(
 	const skillRuns = coreTable(db, d1SkillRuns);
 	const conditions = [
 		eq(skillRuns.organizationId, organizationId),
-		skillRunEnvironmentCondition(db, runtimeEnvironment),
+		// In D1, keep the cross-epoch lookup on the organization index.
+		options?.matchPreviousEpochs && coreStore(db) === "d1"
+			? sql`CAST(${skillRuns.runtimeEnvironment} AS TEXT) = ${runtimeEnvironment}`
+			: skillRunEnvironmentCondition(db, runtimeEnvironment),
 	];
 	conditions.push(...skillRunFilterConditions(db, options));
 

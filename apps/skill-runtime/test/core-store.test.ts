@@ -15,6 +15,7 @@ import { createDbClient, type DbClient } from "@tedix/db/client";
 import { coreTable } from "@tedix/db/core-store/client";
 import * as coreStoreClient from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { listSkillRunsForOrg } from "@tedix/db/queries/skill-runs";
 import { and, eq } from "drizzle-orm";
 import { apps } from "@tedix/db/schema/apps";
 import { tedis } from "@tedix/db/schema/tedis";
@@ -333,12 +334,36 @@ for (const store of ["d1", "postgres"] as const) {
 					expectedExecutionEpoch: 0,
 				}),
 			).toBe(true);
-			expect(await reserveSkillRunExecutionEpoch(db, "run", 0, "restart")).toBe(
-				1,
-			);
+			const failedEpoch = {
+				status: "failed" as const,
+				startedAt: "2026-12-05T07:00:00Z",
+				completedAt: "2026-12-05T07:25:00Z",
+				error: "Request timed out after 15000ms",
+			};
 			expect(
-				await reserveSkillRunExecutionEpoch(db, "run", 0, "racing"),
+				await reserveSkillRunExecutionEpoch(
+					db,
+					"run",
+					0,
+					"restart",
+					failedEpoch,
+				),
+			).toBe(1);
+			expect(
+				await reserveSkillRunExecutionEpoch(db, "run", 0, "racing", {
+					...failedEpoch,
+					error: "wrong error",
+				}),
 			).toBeNull();
+			expect(
+				JSON.parse(
+					(await getSkillRunArtifactInlineContent(
+						db,
+						"run",
+						"epochs/0/history.json",
+					))!,
+				),
+			).toEqual(failedEpoch);
 			expect(
 				await updateSkillRunAfterControl(db, "run", "queued", {
 					restart: true,
@@ -373,7 +398,22 @@ for (const store of ["d1", "postgres"] as const) {
 				.from(runs)
 				.where(eq(runs.id, "run"));
 			expect(stored?.result).toEqual({ retained: true });
-			await touchSkillRunReconciled(db, "run");
+			expect(
+				await listSkillRunsForOrg(db, "org", "development", {
+					status: "failed",
+					matchPreviousEpochs: true,
+				}),
+			).toContainEqual(
+				expect.objectContaining({ id: "run", executionEpoch: 1 }),
+			);
+			await touchSkillRunReconciled(db, "run", 0);
+			expect(
+				await db
+					.select({ lastReconciledAt: runs.lastReconciledAt })
+					.from(runs)
+					.where(eq(runs.id, "run")),
+			).toEqual([{ lastReconciledAt: null }]);
+			await touchSkillRunReconciled(db, "run", 1);
 			expect(
 				(await listNonTerminalRuns(db, "development")).map((row) => row.runId),
 			).toEqual(["run"]);

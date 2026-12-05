@@ -197,6 +197,7 @@ export const FactoryVerdictSchema = z.enum([
 
 export const FactoryHealthRunSchema = z.object({
 	runId: z.string(),
+	executionEpoch: z.number().int().min(0).optional(),
 	status: z.string(),
 	trigger: z.enum(["schedule", "manual"]),
 	firedAt: z.string().nullable(),

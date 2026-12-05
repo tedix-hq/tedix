@@ -16,13 +16,20 @@ export async function reserveSkillRunExecutionEpoch(
 	runId: string,
 	expectedExecutionEpoch: number,
 	restartCommandId: string,
+	previous?: {
+		status: "completed" | "failed";
+		startedAt: string | null;
+		completedAt: string | null;
+		error: string | null;
+	},
 ): Promise<number | null> {
 	const t = coreTable(db, skillRuns);
-	const [row] = await db
+	const now = new Date().toISOString();
+	const reserve = db
 		.update(t)
 		.set({
 			executionEpoch: sql`execution_epoch + 1`,
-			restartRequestedAt: new Date().toISOString(),
+			restartRequestedAt: now,
 			restartCommandId,
 		})
 		.where(sql`id = ${runId}
@@ -32,6 +39,44 @@ export async function reserveSkillRunExecutionEpoch(
 			   AND COALESCE(error, '') <> 'REVOKED'
 			   AND substr(COALESCE(error, ''), 1, 8) <> 'REVOKED:'`)
 		.returning({ execution_epoch: t.executionEpoch });
+	if (!previous) return (await reserve)[0]?.execution_epoch ?? null;
+
+	const artifacts = coreTable(db, skillRunArtifacts);
+	const content = JSON.stringify(previous);
+	const size = new TextEncoder().encode(content).byteLength;
+	const archive = db
+		.insert(artifacts)
+		.select(
+			db
+				.select({
+					id: sql<string>`${crypto.randomUUID()}`.as("artifact_id"),
+					runId: t.id,
+					path: sql<string>`${`epochs/${expectedExecutionEpoch}/history.json`}`.as(
+						"artifact_path",
+					),
+					mimeType: sql<string>`'application/json'`.as("artifact_mime"),
+					sizeBytes:
+						coreStore(db) === "postgres"
+							? sql<number>`${size}::bigint`.as("artifact_size")
+							: sql<number>`${size}`.as("artifact_size"),
+					contentInline: sql<string>`${content}`.as("artifact_content"),
+					attempt: sql<number>`1`.as("artifact_attempt"),
+					outcome: sql<"success">`'success'`.as("artifact_outcome"),
+					createdAt: sql<string>`${now}`.as("artifact_created"),
+				})
+				.from(t)
+				.where(
+					and(
+						eq(t.id, runId),
+						eq(t.executionEpoch, expectedExecutionEpoch + 1),
+						eq(t.restartCommandId, restartCommandId),
+						eq(t.restartRequestedAt, now),
+					),
+				),
+		)
+		.onConflictDoNothing({ target: [artifacts.runId, artifacts.path] });
+	// The engine can replace its terminal result as soon as the restart is sent.
+	const [[row]] = await db.batch([reserve, archive]);
 	return row?.execution_epoch ?? null;
 }
 
@@ -61,6 +106,7 @@ export async function updateSkillRunAfterControl(
 			result: options.restart ? null : t.result,
 			error: options.restart ? null : t.error,
 			costSummary: options.restart ? null : t.costSummary,
+			lastReconciledAt: options.restart ? null : t.lastReconciledAt,
 			completedAt: options.restart
 				? null
 				: terminal
@@ -144,12 +190,13 @@ export async function finalizeAbortedSkillRunRestart(
 export async function touchSkillRunReconciled(
 	db: DbClient,
 	runId: string,
+	executionEpoch: number,
 ): Promise<void> {
 	const t = coreTable(db, skillRuns);
 	await db
 		.update(t)
 		.set({ lastReconciledAt: new Date().toISOString() })
-		.where(eq(t.id, runId));
+		.where(and(eq(t.id, runId), eq(t.executionEpoch, executionEpoch)));
 }
 
 export async function getSkillRunArtifactStorageRow(

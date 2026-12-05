@@ -10,6 +10,7 @@ import {
 	parseCapabilityManifest,
 } from "@tedix/api-contract/utils/skill-manifest";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
 import {
 	getSkillRun,
 	listSkillRunsForOrg,
@@ -334,6 +335,9 @@ export const skillsRunWorkflowHistory = authedSkills.runWorkflowHistory
 
 		const filters = {
 			status: input.status,
+			...(input.status === "failed" || input.status === "completed"
+				? { matchPreviousEpochs: true }
+				: {}),
 			skillTag: input.skillTag,
 			trigger: input.trigger,
 			skillRevision: input.skillRevision,
@@ -419,6 +423,9 @@ export const skillsRunWorkflowHistory = authedSkills.runWorkflowHistory
 					row.workflowRetiredAt = refreshed.workflowRetiredAt ?? null;
 					row.completedAt = refreshed.completedAt ?? null;
 					row.pausedAt = refreshed.pausedAt ?? null;
+					row.startedAt = refreshed.startedAt ?? null;
+					row.lastReconciledAt = refreshed.lastReconciledAt ?? null;
+					row.errorPreview = refreshed.error?.slice(0, 400) ?? null;
 					row.hasResult =
 						!refreshed.workflowRetiredAt && refreshed.result != null;
 					row.hasError = refreshed.error != null;
@@ -431,11 +438,42 @@ export const skillsRunWorkflowHistory = authedSkills.runWorkflowHistory
 			}),
 		);
 
-		// A reconciled row may no longer match an explicit status filter.
-		const filtered = input.status
-			? runs.filter((row) => row.status === input.status)
-			: runs;
-		return { runs: filtered.map(compactSkillRun) };
+		const evidence = await listWorkflowRunEpochEvidence(
+			context.db,
+			orgId,
+			runs
+				.filter((run) => run.executionEpoch > 0 || run.status === "failed")
+				.map((run) => run.id),
+			context.env.SKILL_ARTIFACTS,
+		);
+		return {
+			runs: runs.flatMap((run) => {
+				const epochs = evidence.get(run.id);
+				const previousEpochs = epochs?.previousEpochs
+					.filter((epoch) => epoch.executionEpoch < run.executionEpoch)
+					.map((epoch) => ({
+						...epoch,
+						error: epoch.error?.slice(0, 400) ?? null,
+					}));
+				if (
+					input.status &&
+					run.status !== input.status &&
+					!previousEpochs?.some((epoch) => epoch.status === input.status)
+				)
+					return [];
+				const failedStep =
+					epochs?.executionEpoch === run.executionEpoch
+						? epochs.failedStep
+						: null;
+				return [
+					{
+						...compactSkillRun(run),
+						...(previousEpochs?.length ? { previousEpochs } : {}),
+						...(failedStep ? { failedStep } : {}),
+					},
+				];
+			}),
+		};
 	});
 
 export const skillsListWorkflowRetryCandidates =
@@ -527,11 +565,17 @@ export const skillsInspectWorkflowRun = authedSkills.inspectWorkflowRun
 		);
 		const run = reconciled.run;
 
-		const { resolved, warnings } = await resolveSkillRunArtifacts(
-			context,
-			run.id,
-			input.includeArtifactContent,
-		);
+		const [{ resolved, warnings }, evidence] = await Promise.all([
+			resolveSkillRunArtifacts(context, run.id, input.includeArtifactContent),
+			listWorkflowRunEpochEvidence(
+				context.db,
+				orgId,
+				(run.executionEpoch ?? 0) > 0 || run.status === "failed"
+					? [run.id]
+					: [],
+				context.env.SKILL_ARTIFACTS,
+			),
+		]);
 		const parsed = parseSkillWorkflowRecords(resolved, {
 			includeContent: input.includeArtifactContent,
 		});
@@ -573,8 +617,16 @@ export const skillsInspectWorkflowRun = authedSkills.inspectWorkflowRun
 			);
 		}
 
+		const epochs = evidence.get(run.id);
+		const previousEpochs = epochs?.previousEpochs.filter(
+			(epoch) => epoch.executionEpoch < (run.executionEpoch ?? 0),
+		);
+		const failedStep =
+			epochs?.executionEpoch === run.executionEpoch ? epochs?.failedStep : null;
 		return {
 			run: publicSkillRun(run, reconciled.engine),
+			...(previousEpochs?.length ? { previousEpochs } : {}),
+			...(failedStep ? { failedStep } : {}),
 			revision: await skillWorkflowRevision(
 				run,
 				parseSkillWorkflowRuntimeProvenance(

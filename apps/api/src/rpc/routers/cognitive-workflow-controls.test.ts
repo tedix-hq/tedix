@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 	listSkillRunsForOrg: vi.fn(),
 	listSkillRunsForSkill: vi.fn(),
 	listSkillRunsForTedi: vi.fn(),
+	listWorkflowRunEpochEvidence: vi.fn().mockResolvedValue(new Map()),
 	listSkillWorkflowRetryCandidateRuns: vi.fn(),
 	listRunArtifacts: vi.fn(),
 	listRunArtifactsPage: vi.fn(),
@@ -58,6 +59,10 @@ vi.mock("@tedix/db/queries/skill-runs", () => ({
 	retireSkillRunForRevocation: mocks.retireSkillRunForRevocation,
 	setSkillRunCostSummary: vi.fn(),
 	updateSkillRunStatus: vi.fn(),
+}));
+
+vi.mock("@tedix/db/queries/skill-run-epochs", () => ({
+	listWorkflowRunEpochEvidence: mocks.listWorkflowRunEpochEvidence,
 }));
 
 vi.mock("@tedix/db/queries/skill-run-artifacts", async (importOriginal) => ({
@@ -1022,6 +1027,7 @@ describe("skill workflow inspection reconciliation", () => {
 		const inspection = await client.inspectWorkflowRun({ runId: RUN.id });
 
 		expect(inspection.run).toMatchObject({
+			id: RUN.id,
 			status: "completed",
 			result: completed.result,
 			engine: { status: "complete" },
@@ -1522,6 +1528,26 @@ describe("skill workflow history repair", () => {
 			completedAt: null,
 		};
 		mocks.listSkillRunsForOrg.mockResolvedValue([stale]);
+		const failedEpoch = {
+			executionEpoch: 7,
+			status: "failed",
+			startedAt: "2026-07-12T00:00:00.000Z",
+			completedAt: "2026-07-12T00:02:00.000Z",
+			error: "Write timed out",
+			failedStep: "write-ledger",
+		};
+		mocks.listWorkflowRunEpochEvidence.mockResolvedValueOnce(
+			new Map([
+				[
+					RUN.id,
+					{
+						executionEpoch: 8,
+						previousEpochs: [failedEpoch],
+						failedStep: null,
+					},
+				],
+			]),
+		);
 		mocks.getSkillRun
 			.mockResolvedValueOnce(staleFull)
 			.mockResolvedValueOnce(repaired);
@@ -1546,6 +1572,7 @@ describe("skill workflow history repair", () => {
 					restartRequestedAt: null,
 					completedAt: null,
 					hasResult: false,
+					previousEpochs: [failedEpoch],
 				}),
 			],
 		});

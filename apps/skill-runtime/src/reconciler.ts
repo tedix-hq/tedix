@@ -444,7 +444,11 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 				error: "reconciliation_failed",
 			});
 		} finally {
-			await touchSkillRunReconciled(env.DB, row.runId).catch((error) =>
+			await touchSkillRunReconciled(
+				env.DB,
+				row.runId,
+				row.executionEpoch,
+			).catch((error) =>
 				logRuntimeFailure(
 					"workflow.reconciliation_cursor.failed",
 					error,
