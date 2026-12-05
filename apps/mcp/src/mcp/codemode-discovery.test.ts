@@ -17,6 +17,7 @@ import {
 	paginateCatalogEntries,
 	compactCatalogDiscoveryResult,
 	scoreCatalogSearch,
+	searchQueryTerms,
 	suggestedCatalogQueries,
 } from "./codemode-discovery";
 
@@ -251,6 +252,32 @@ describe("Code Mode discovery helpers", () => {
 		)!;
 		expect(moreTerms.matchedTerms).toHaveLength(3);
 		expect(moreTerms.score).toBeGreaterThan(fewerTerms.score);
+	});
+
+	it("ranks the usage tool first for a plain cost question", () => {
+		// A tedi asked for a 7-day cost review once got `byline` and `v7` tools
+		// for "by" and "7" and never saw the usage tool.
+		const tools = [
+			entry("cms", "get_byline_field_usage"),
+			entry("energy", "tsm_v7_data_day_aggregates_create"),
+			entry("apps", "list_tedi_app_assignments_by_app"),
+			entry("billing", "get_agent_usage", {
+				description: "Cost and usage of each tedi per day for 7 or 30 days.",
+			}),
+		];
+		for (const query of ["usage by tedi", "7 day costs"]) {
+			const terms = searchQueryTerms(query);
+			const ranked = tools
+				.map((tool) => ({
+					tool: tool.tool,
+					score:
+						scoreCatalogSearch(terms, tool.namespace, tool.tool, tool)?.score ??
+						0,
+				}))
+				.sort((a, b) => b.score - a.score);
+			expect(ranked[0]!.tool).toBe("get_agent_usage");
+		}
+		expect(searchQueryTerms("by and for")).toEqual(["by", "and", "for"]);
 	});
 
 	it("keeps name bonuses exact when names are tokenized only on a substring hit", () => {

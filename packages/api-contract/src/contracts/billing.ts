@@ -240,7 +240,7 @@ export const billingContract = oc
 				path: "/overview",
 				summary: "Get the billing overview",
 				description:
-					"Return the organization's plan, Tedix credits used and remaining this month, top-up credits, pay-as-you-go state, usage by tedi and member, and the 80% and 100% notices.",
+					"Return the organization's plan, Tedix credits used and remaining this month, top-up credits, pay-as-you-go state, credit spend and consumption by tedi and member (credits.tedis and credits.members, this billing period), and the 80% and 100% notices. The pool balance is what is left, not what was spent. For spend over the last 24 hours, 7, 30 or 90 days by harness and model, call get_agent_usage.",
 			})
 			.output(BillingOverviewSchema),
 
@@ -249,6 +249,8 @@ export const billingContract = oc
 				method: "GET",
 				path: "/daily-usage",
 				summary: "Get daily shares of the monthly credit allowance",
+				description:
+					"Return each day's share of the monthly Tedix credit allowance used by AI, tool runs and tools, for this month or the last 7 or 30 days: a daily credit consumption trend.",
 			})
 			.input(z.object({ window: BillingUsageWindowSchema }))
 			.output(BillingDailyUsageSchema),
@@ -258,6 +260,8 @@ export const billingContract = oc
 				method: "GET",
 				path: "/agent-usage",
 				summary: "Get agent run costs, tokens, plan readings and budget alerts",
+				description:
+					"Cost, spend and usage review for the last 24 hours, 7, 30 or 90 days, the numbers Settings → Usage (/usage) shows. groups has one row per day (per hour for 24h), harness and model with runs, costUsd and tokens; credits has Tedix credits used per day. costUsd is an estimate (basis metered_rate from provider rates, or subscription_share of a plan), never an invoice; rows with costUsd null are unpriced runs, and unpriced lists up to 50 of them. The /usage total is the sum of costUsd plus credits times 0.01 EUR converted with creditFx.microUsdPerEur. Also returns subscription plan readings in limits and Work that cost more than expected in overEstimate. For credits by tedi this billing period, call get_billing_overview.",
 			})
 			.input(z.object({ period: AgentUsagePeriodSchema }))
 			.output(AgentUsageSchema),

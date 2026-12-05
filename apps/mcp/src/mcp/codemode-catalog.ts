@@ -68,6 +68,7 @@ import {
 	nearestCatalogNamespaces,
 	paginateCatalog,
 	normalizeSearchTerms,
+	searchQueryTerms,
 	scoreCatalogSearch,
 	catalogSearchesSchemas,
 	paginateCatalogEntries,
@@ -1026,7 +1027,7 @@ export function buildCatalogProvider(
 									searchCatalog,
 									preferredTediNamespace,
 								);
-					const terms = normalizeSearchTerms(q);
+					const terms = searchQueryTerms(q);
 					const scoreSchema = catalogSearchesSchemas(
 						catalog,
 						Boolean(namespaceFilter),
