@@ -275,6 +275,7 @@ describe("native night coordination", () => {
 		expect((await f.run()).selected).toEqual([]);
 		expect((await f.run()).selected).toEqual([]);
 		expect(f.reason).toHaveBeenCalledTimes(1);
+		expect(f.items.get("human").metadata.executor).toBe("human");
 	});
 	test("accepts only succeeded settlements and then completes canonical Work", async () => {
 		const f = fixture();
@@ -331,7 +332,7 @@ describe("native night coordination", () => {
 		await expect(f.run()).rejects.toThrow("model identity unavailable");
 		expect(f.writes).toHaveLength(0);
 	});
-	test("bounds repeated missing-proof rebriefs even when their Attempts succeeded", async () => {
+	test("holds exhausted retries even when their Attempts succeeded", async () => {
 		const f = fixture();
 		f.item("again");
 		f.setOrder(["again"]);
@@ -344,7 +345,31 @@ describe("native night coordination", () => {
 				metadata: { nightReview: { attemptId: id, decision: "rebrief" } },
 			});
 		expect((await f.run({ maxRetries: 2 })).selected).toEqual([]);
-		expect(f.items.get("again").metadata.executor).toBe("human");
+		expect((await f.run()).selected).toEqual([]);
+		expect(f.items.get("again").metadata.laneDispatch.state).toBe("held");
+		expect(f.items.get("again").metadata.executor).toBe("codex");
+		expect(f.comments.get("again").at(-1).body).toContain(
+			"Automated retry limit reached",
+		);
+	});
+	test("reports missing browser access before retrying verification", async () => {
+		const f = fixture();
+		f.item("proof");
+		f.setOrder(["proof"]);
+		f.setDecision("verify");
+		f.histories.set("proof", [
+			{ id: "latest", outcome: "succeeded", metadata: { lane: true } },
+		]);
+		expect((await f.run()).selected).toEqual([]);
+		expect((await f.run()).selected).toEqual([]);
+		expect(f.items.get("proof").metadata).toMatchObject({
+			executor: "codex",
+			laneDispatch: { state: "held" },
+		});
+		expect(f.comments.get("proof")).toHaveLength(1);
+		expect(f.comments.get("proof")[0].body).toContain(
+			"Verification needs an agent with authorized browser or computer use",
+		);
 	});
 	test("reviews an assigned executor's latest settled result even when a tedi fulfilled it", async () => {
 		for (const executor of ["codex", "claude-code"]) {

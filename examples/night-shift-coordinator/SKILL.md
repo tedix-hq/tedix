@@ -67,8 +67,10 @@ into the next lane. Configure `maxRetries` (default 3) and `maxReviews` (default
 Review receipts retain the actual model identity. Chat keeps its own setting.
 Reviews wait when model identity is unavailable. The server's outcome and
 finished timestamp establish settlement; a child's earlier summary cannot
-override that receipt. Missing outcome evidence still requires a re-brief.
-The retry limit also bounds repeated re-briefs of succeeded Attempts.
+override that receipt. When proof requires browser or computer use, the
+coordinator holds the Work and records the access needed for an agent to
+verify it. Other re-briefs stop at the retry limit and retain their executor.
+Human escalation is reserved for decisions and actions that require a person.
 Explicit executor assignments also review the latest settled result when a tedi
 has already fulfilled the Work. Unsettled Attempts remain held.
 
@@ -83,8 +85,8 @@ is logged as pending without replaying it or failing lane coordination.
 is `ready`, and other Work is `held` until a later coordination cycle. Label
 coordinated projects `night-shift` so new code assignments start held. The
 dispatcher requests `dispatchReadyOnly`; calendar `startAt` remains intact.
-Use this only for Work assigned to this coordinator. Escalations remain excluded until a new Attempt
-or an explicit human revision resolves them. Approval, consent and outbound
+Use this only for Work assigned to this coordinator. Blocked reviews stay
+excluded until a new Attempt can be reviewed. Approval, consent and outbound
 sends retain their existing authority checks.
 
 Each cycle appends to the OS document **Night log YYYY-MM-DD**, using the
