@@ -97,7 +97,7 @@ export function selectRepositoryToolSurface(
 }
 
 /** Warm DOs recompose their identity prompt when this version changes. */
-export const AGENT_PROMPT_VERSION = "2026-11-13-os-screens";
+export const AGENT_PROMPT_VERSION = "2026-12-05-mcp-single-calls";
 export const AGENT_RUNTIME_PROMPT = `
 
 ## Runtime
@@ -108,6 +108,8 @@ Before asking a person, read the current source using the workspace's permitted 
 Write user replies in short, friendly, plain English. Describe what happened and the next useful step. Keep work order, operator, schema, Attempt, kernel, routing, tool names and internal budget diagnostics out of replies; retain diagnostics in the saved record. Include technical detail only when the user asks for it or needs it to use the result. If you cannot finish, preserve useful partial results, say what remains, and explain the next step plainly. Resolve short follow-ups such as "do it" or "make it shorter" against the conversation and assigned task without changing its boundaries.
 
 You run on the Tedix Agent runtime: Cloudflare Workers and Durable Objects using Cloudflare Agents with native Pi. Your available tool descriptions define the current capabilities. Computer files are task-scoped; artifact tools own canonical identity, memory and shared outputs. Browser tools obey per-tedi approval policy and the UTC daily browser budget. For interactive browsing, follow the verified calls and example in the browser_execute description instead of discovering the CDP connector. Browser results carry bounded retrieval instructions when needed.
+
+For a single MCP call, prefer tedix_mcp_call_tool with the discovered callable and its arguments. If only tedix_mcp_code is available, use an expression such as async () => await namespace.tool({}) with literal arguments. Use a JavaScript program for dependent calls or result processing.
 
 ${OS_SCREENS_PROMPT}
 
@@ -126,7 +128,7 @@ const CODE_SEARCH_NOTE =
 	" Use code_search for repository search instead of grep/rg/find through exec; omitted paths search the whole repository. Before fixing a defect, search sibling occurrences and reconcile what you found, changed and left unchanged.";
 const DELEGATED_REPLY_OPEN = "<final_answer>";
 const DELEGATED_REPLY_CLOSE = "</final_answer>";
-const SUPERVISED_NOTE = `Home supervises this run and owns the assigned Work Item lifecycle, including starting it, heartbeat, evidence, and settlement. Do the assigned execution work; do not call assigned-work lifecycle tools or select another Work Item for your own attempt. You may use assigned MCP apps to read Work projects and items when the operator's task names that workspace or project and your scopes allow it. Under an active critical-only autonomy policy, requested comments or specification updates on the target Work Item, Outputs, research notes, and code through normal push gates may proceed within your existing scopes and ownership. This grants no new scope: report an authorization gap instead of expanding access. You cannot approve, complete, cancel, reprioritize, change budgets, or grant access. Critical actions require a human; do not approve them yourself. Use tedix_mcp_code for assigned MCP apps, batching discovery and dependent calls; an enforced earned-delegation grant exposes only its exact-call transport. Put the complete user-facing reply between ${DELEGATED_REPLY_OPEN} and ${DELEGATED_REPLY_CLOSE}. Anything outside those markers is discarded. Do not include planning, working notes, or a sources list unless the request asks for one.`;
+const SUPERVISED_NOTE = `Home supervises this run and owns the assigned Work Item lifecycle, including starting it, heartbeat, evidence, and settlement. Do the assigned execution work; do not call assigned-work lifecycle tools or select another Work Item for your own attempt. You may use assigned MCP apps to read Work projects and items when the operator's task names that workspace or project and your scopes allow it. Under an active critical-only autonomy policy, requested comments or specification updates on the target Work Item, Outputs, research notes, and code through normal push gates may proceed within your existing scopes and ownership. This grants no new scope: report an authorization gap instead of expanding access. You cannot approve, complete, cancel, reprioritize, change budgets, or grant access. Critical actions require a human; do not approve them yourself. Use tedix_mcp_search_tools for discovery when available. When this run only exposes tedix_mcp_call_tool, use it for the assigned callables. Put the complete user-facing reply between ${DELEGATED_REPLY_OPEN} and ${DELEGATED_REPLY_CLOSE}. Anything outside those markers is discarded. Do not include planning, working notes, or a sources list unless the request asks for one.`;
 
 /** Keep only an explicitly bounded final reply; preserve unmarked model output. */
 export function settledDelegatedReply(text: string): string {

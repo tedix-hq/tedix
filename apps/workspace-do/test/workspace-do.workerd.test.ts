@@ -1637,6 +1637,35 @@ describe("WorkspaceDO", () => {
 		).toHaveLength(1);
 	});
 
+	test("app validation reuses the key for identical source and date", async () => {
+		const keys: Array<string | null> = [];
+		const loader: WorkerLoader = {
+			load: (code) => testEnv.LOADER.load(code),
+			get: (key, getCode) => {
+				keys.push(key);
+				return testEnv.LOADER.get(key, getCode);
+			},
+		};
+		const files = {
+			"client.js": "export default () => null;",
+			"server.js": "export class App {}",
+		};
+		await validateWorkspaceAppSource(loader, files);
+		await validateWorkspaceAppSource(loader, {
+			"server.js": files["server.js"],
+			"client.js": files["client.js"],
+		});
+		await validateWorkspaceAppSource(loader, files, "2026-10-02");
+		await validateWorkspaceAppSource(loader, {
+			...files,
+			"server.js": "export class App { value = 2; }",
+		});
+
+		expect(keys[0]).toMatch(/^validate:[a-f0-9]{64}$/);
+		expect(keys[1]).toBe(keys[0]);
+		expect(new Set([keys[0], keys[2], keys[3]]).size).toBe(3);
+	});
+
 	test("chat file edits share one pinned draft, reject without publishing, merge once and preserve revision history", async () => {
 		const { db, files } = await seedEditableApp();
 		const data = new TenantDataPort({

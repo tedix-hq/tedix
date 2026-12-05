@@ -9,6 +9,7 @@ import {
 	withDynamicWorkerLoaderDiagnostics,
 	withModelAuthoredCodeIsolation,
 } from "@tedix/tedi-codemode-core/model-authored-code-loader";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { callFailureText } from "./call-failure";
 import type {
 	SandboxRunInput,
@@ -206,12 +207,15 @@ export async function validateWorkspaceAppSource(
 	await validateAppSource(
 		async (source, date) => {
 			try {
+				const codeHash = await sha256Hex(
+					JSON.stringify([date, Object.entries(source).sort()]),
+				);
 				const worker = loadAppRuntimeWorker(
 					withDynamicWorkerLoaderDiagnostics(loader, {
 						surface: "workspace_app_validation",
 						reason: "workspace_app_validation",
 					}),
-					`validate:${crypto.randomUUID()}`,
+					`validate:${codeHash}`,
 					source,
 					{ compatibilityDate: date, validation: true },
 				);

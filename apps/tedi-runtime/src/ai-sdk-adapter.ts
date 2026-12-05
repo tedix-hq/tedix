@@ -460,12 +460,12 @@ export function tedixMcpAITools(
 			? {
 					tedix_mcp_code: tool({
 						description:
-							"Execute Tedix Unified Code Mode JavaScript as one uninvoked async () => expression. Discover with discover.search({ query, includeParameters: true }); results are metadata, not functions. In a subsequent call, invoke the exact returned namespace.tool(args) directly, or use tedix_mcp_call_tool with its callable string. Namespace bindings are lexical, not properties of globalThis: never resolve callables through globalThis or eval. Do not shadow a namespace with a local variable (use const result = await connections.some_tool(...), never const connections = await connections.some_tool(...)).",
+							'Use an uninvoked async arrow function for dependent calls or JavaScript that processes results. For one known callable, prefer tedix_mcp_call_tool. For a single call through this tool, write only async () => await namespace.tool({ literal: "value" }) so it can run directly. For discovery, prefer tedix_mcp_search_tools, or use async () => await discover.search({ query: "connection status", includeParameters: true }) when this is the only tool available. Discovery returns schemas and callable names. Namespace bindings are lexical, not properties of globalThis: never resolve callables through globalThis or eval. Do not shadow a namespace with a local variable (use const result = await connections.some_tool(...), never const connections = await connections.some_tool(...)).',
 						inputSchema: z.object({
 							code: z
 								.string()
 								.describe(
-									"One complete uninvoked async arrow function. Discovery example: async () => { return await discover.search({ query: 'connection status', includeParameters: true }); }. Inspect the returned schema before calling the exact namespace.tool(args); use result variable names distinct from namespace names.",
+									"One uninvoked async arrow function. Single-call example: async () => await discover.search({ query: 'connection status', includeParameters: true }). Use the returned callable and schema for the next call.",
 								),
 						}),
 						execute: async (args, options) =>
@@ -523,7 +523,7 @@ export function tedixMcpAITools(
 		}),
 		tedix_mcp_call_tool: tool({
 			description:
-				"Convenience wrapper for a single Tedix Unified Code Mode namespace.tool(args) call, for example promptwatch_tedix.list_projects or cms_tedix.search.",
+				"Default for one known MCP tool call. Use the exact callable and JSON arguments from its parameter schema.",
 			inputSchema: z.object({
 				callable: z
 					.string()

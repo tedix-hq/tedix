@@ -11,27 +11,19 @@ const rows = await resolveEmbeddedToolSchemas(
 	["inventory.get_item", "inventory.get_item", "invalid();"],
 	async (program) => {
 		code = program;
-		return [
-			{
-				callable: "inventory.get_item",
-				parameters: schema,
-				description: "unrelated",
-			},
-			{ callable: "other.get_item", parameters: schema },
-			null,
-			{ callable: "inventory.get_item" },
-		];
+		return {
+			callable: "inventory.get_item",
+			parameters: schema,
+			description: "unrelated",
+		};
 	},
 );
 assert.deepEqual(
 	rows.schemas.map((row) => JSON.parse(row)),
 	[{ callable: "inventory.get_item", parameters: schema }],
 );
-// "inventory.get_item" resolved; nothing else in `selected` was admitted, and
-// the row without parameters must not be reported as resolved.
 assert.deepEqual(rows.missing, []);
-assert.match(code, /discover.describe\(callable\)/);
-assert.doesNotMatch(code, /discover.search|invalid|other/);
+assert.equal(code, 'async () => await discover.describe("inventory.get_item")');
 assert.deepEqual(
 	await resolveEmbeddedToolSchemas([], async () => {
 		throw new Error("must not discover");
@@ -73,7 +65,7 @@ const runtime = new TedixMcpRuntime({
 					type: "text",
 					text: JSON.stringify({
 						executionId: "metadata-read",
-						result: [{ callable: "inventory.get_item", parameters: schema }],
+						result: { callable: "inventory.get_item", parameters: schema },
 					}),
 				},
 			],

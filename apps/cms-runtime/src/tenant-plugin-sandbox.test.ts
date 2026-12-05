@@ -611,9 +611,8 @@ describe("tenant plugin Worker Loader transport", () => {
 		);
 		await invokeKv(host, scopeB, "set", "b-only", "private-b");
 		expect((await invokeKv(host, scopeA, "get", "b-only")).value).toBeNull();
-		// A later call starts a fresh isolate, so prior module state and bindings
-		// cannot be reused by the plugin.
-		expect((await invokeKv(host, scopeA, "get", "shared")).invocations).toBe(1);
+		// The same scope and code reuse the Worker while tenant B has its own.
+		expect((await invokeKv(host, scopeA, "get", "shared")).invocations).toBe(4);
 	}, 15_000);
 
 	test("parent bridge denies a capability not granted to the plugin", async () => {
@@ -1625,12 +1624,12 @@ describe("capability-gated content notifications", () => {
 });
 
 describe("CMS plugin production Loader diagnostics", () => {
-	async function assertBridgeClosed(code: WorkerLoaderWorkerCode) {
+	type Bridge = { kvGet(key: string): Promise<unknown> };
+
+	async function assertBridgeClosed(bridge: Bridge) {
 		let refusal: unknown;
 		try {
-			await (
-				code.env!.BRIDGE as { kvGet(key: string): Promise<unknown> }
-			).kvGet("fictional-key");
+			await bridge.kvGet("fictional-key");
 		} catch (error) {
 			refusal = error;
 		}
@@ -1657,12 +1656,13 @@ describe("CMS plugin production Loader diagnostics", () => {
 		phase,
 	});
 	test.each([false, true])(
-		"preserves per-invocation names, manifests, entrypoint and bridge retirement with sink failure %s",
+		"reuses the Worker name and retires each bridge with sink failure %s",
 		async (sinkThrows) => {
 			const log = vi.spyOn(console, "log").mockImplementation(() => {
 				if (sinkThrows) throw Error("fictional-sink");
 			});
 			const names: string[] = [];
+			const bridges: Bridge[] = [];
 			const factories: (() =>
 				| WorkerLoaderWorkerCode
 				| Promise<WorkerLoaderWorkerCode>)[] = [];
@@ -1679,7 +1679,15 @@ describe("CMS plugin production Loader diagnostics", () => {
 					expect(this).toBe(native);
 					names.push(name);
 					factories.push(factory);
-					return { getEntrypoint: () => entrypoint };
+					return {
+						getEntrypoint(
+							_name: undefined,
+							options: { props: { bridge: Bridge } },
+						) {
+							bridges.push(options.props.bridge);
+							return entrypoint;
+						},
+					};
 				},
 			};
 			const host = {
@@ -1697,24 +1705,23 @@ describe("CMS plugin production Loader diagnostics", () => {
 					await invokeTenantPluginTransport(host, scope, pluginSource, invoke),
 				).toBe("fictional-private-result");
 			expect(invoke).toHaveBeenCalledTimes(2);
-			expect(names[0]).not.toBe(names[1]);
-			expect(names[0]!.split(":").slice(0, 3)).toEqual(
-				names[1]!.split(":").slice(0, 3),
-			);
+			expect(names[0]).toMatch(/^cms-plugin:fictional-site:[a-f0-9]{64}$/);
+			expect(names[0]).toBe(names[1]);
 			const codes = await Promise.all(factories.map((factory) => factory()));
 			for (const code of codes) {
 				expect(code).toMatchObject({
 					compatibilityDate: "2026-05-14",
 					compatibilityFlags: ["disallow_importable_env"],
-					mainModule: "plugin.mjs",
+					mainModule: "entrypoint.mjs",
 					modules: { "plugin.mjs": { js: pluginSource } },
 					globalOutbound: null,
 					limits: { cpuMs: 50, subRequests: 10 },
 				});
-				expect(Object.keys(code.env!)).toEqual(["BRIDGE"]);
-				await assertBridgeClosed(code);
+				expect(code.env).toBeUndefined();
 			}
-			expect(codes[0]!.env!.BRIDGE).not.toBe(codes[1]!.env!.BRIDGE);
+			expect(bridges).toHaveLength(2);
+			expect(bridges[0]).not.toBe(bridges[1]);
+			for (const bridge of bridges) await assertBridgeClosed(bridge);
 			const events = log.mock.calls.map(([s]) => JSON.parse(String(s)));
 			expect(events).toEqual([
 				event("attempted"),
@@ -1736,29 +1743,27 @@ describe("CMS plugin production Loader diagnostics", () => {
 		},
 	);
 	test.each(["get", "invoke"])(
-		"preserves original %s error and retires its bridge",
+		"preserves the original %s error and leaves no open bridge",
 		async (failureAt) => {
 			const failure = Error("fictional-native-or-invoke-error");
 			const log = vi.spyOn(console, "log").mockImplementation(() => {});
-			let factory:
-				| (() => WorkerLoaderWorkerCode | Promise<WorkerLoaderWorkerCode>)
-				| undefined;
+			const bridges: Bridge[] = [];
 			const native = {
-				get(
-					_name: string,
-					callback: () =>
-						| WorkerLoaderWorkerCode
-						| Promise<WorkerLoaderWorkerCode>,
-				) {
+				get() {
 					expect(this).toBe(native);
-					factory = callback;
 					if (failureAt === "get") throw failure;
 					return {
-						getEntrypoint: () => ({
-							invoke: async () => {
-								throw failure;
-							},
-						}),
+						getEntrypoint(
+							_name: undefined,
+							options: { props: { bridge: Bridge } },
+						) {
+							bridges.push(options.props.bridge);
+							return {
+								invoke: async () => {
+									throw failure;
+								},
+							};
+						},
 					};
 				},
 			};
@@ -1771,8 +1776,8 @@ describe("CMS plugin production Loader diagnostics", () => {
 					entry.invoke(),
 				),
 			).rejects.toBe(failure);
-			const code = await factory!();
-			await assertBridgeClosed(code);
+			expect(bridges).toHaveLength(failureAt === "get" ? 0 : 1);
+			for (const bridge of bridges) await assertBridgeClosed(bridge);
 			expect(log.mock.calls.map(([s]) => JSON.parse(String(s)))).toEqual([
 				event("attempted"),
 				event(failureAt === "get" ? "threw" : "returned"),

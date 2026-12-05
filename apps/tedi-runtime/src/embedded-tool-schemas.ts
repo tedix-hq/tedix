@@ -17,15 +17,19 @@ export async function resolveEmbeddedToolSchemas(
 	if (!admitted.length) return { schemas: [], missing: [] };
 	// Bound per-turn metadata work independently of profile size.
 	const selected = admitted.slice(0, 16);
+	const singleCallable = selected.length === 1 ? selected[0] : undefined;
 	const result = await execute(
-		`async () => await Promise.all(${JSON.stringify(selected)}.map(async (callable) => { const definition = await discover.describe(callable); return definition ? { callable: definition.callable, parameters: definition.parameters } : null; }))`,
+		singleCallable
+			? `async () => await discover.describe(${JSON.stringify(singleCallable)})`
+			: `async () => await Promise.all(${JSON.stringify(selected)}.map(async (callable) => { const definition = await discover.describe(callable); return definition ? { callable: definition.callable, parameters: definition.parameters } : null; }))`,
 	);
 	// A truncated or failed read resolves nothing; the caller retries rather
 	// than treating an empty answer as "these tools have no parameters".
-	if (!Array.isArray(result)) return { schemas: [], missing: selected };
+	const rows = singleCallable ? [result] : result;
+	if (!Array.isArray(rows)) return { schemas: [], missing: selected };
 	let remainingChars = 32000;
 	const resolved = new Set<string>();
-	const schemas = result.flatMap((value) => {
+	const schemas = rows.flatMap((value) => {
 		if (!value || typeof value !== "object") return [];
 		const row = value as Record<string, unknown>;
 		if (

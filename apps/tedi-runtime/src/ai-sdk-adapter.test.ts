@@ -471,16 +471,14 @@ console.log("ai-sdk-adapter.test.ts: all assertions passed");
 			options: unknown,
 		) => {
 			calls.push({ name, args, options });
-			return [
-				{
-					callable: "inventory.get_item",
-					parameters: {
-						type: "object",
-						properties: { id: { type: "integer" } },
-						required: ["id"],
-					},
+			return {
+				callable: "inventory.get_item",
+				parameters: {
+					type: "object",
+					properties: { id: { type: "integer" } },
+					required: ["id"],
 				},
-			];
+			};
 		},
 	} as never;
 	const tools = await preparedTedixMcpAITools(runtime, binding);
@@ -555,12 +553,10 @@ console.log("ai-sdk-adapter.test.ts: all assertions passed");
 		executeTool: async (name: string) => {
 			if (name !== "tedix_mcp_code") return { ok: true };
 			describes += 1;
-			return [
-				{
-					callable: "acme_staging.orders_list",
-					parameters: { type: "object", properties: {} },
-				},
-			];
+			return {
+				callable: "acme_staging.orders_list",
+				parameters: { type: "object", properties: {} },
+			};
 		},
 	} as never;
 	const binding = {
@@ -680,15 +676,13 @@ console.log("ai-sdk-adapter.test.ts: all assertions passed");
 		executeTool: async (name: string) => {
 			if (name === "tedix_mcp_code") {
 				discoveries += 1;
-				return [
-					{
-						callable: "inventory.get_item",
-						parameters: {
-							type: "object",
-							properties: { id: { type: "integer" } },
-						},
+				return {
+					callable: "inventory.get_item",
+					parameters: {
+						type: "object",
+						properties: { id: { type: "integer" } },
 					},
-				];
+				};
 			}
 			actions += 1;
 			throw new Error(

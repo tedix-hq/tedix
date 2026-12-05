@@ -778,8 +778,8 @@ async function invokeTenantSandboxedPlugin(
 }
 
 /**
- * Parent-side transport primitive. Each invocation creates a fresh bridge and
- * isolate so a cached Worker cannot retain a prior request's BRIDGE binding.
+ * Parent-side transport primitive. The Worker can be reused across invocations
+ * in the same scope. Each entrypoint receives a bridge scoped to its call.
  * The tenant receives only TenantPluginHost RPC. Registry activation stays
  * disabled until the tenant-side Emdash adapter and install fence are shipped.
  */
@@ -800,6 +800,13 @@ export async function invokeTenantPluginTransport<T>(
 	);
 }
 
+const PLUGIN_ENTRYPOINT = `
+import Plugin from "./plugin.mjs";
+export default class extends Plugin {
+  env = { BRIDGE: this.ctx.props.bridge };
+}
+`;
+
 async function invokeTenantPluginModules<T>(
 	env: PluginHostEnv,
 	scope: TenantPluginScope,
@@ -817,6 +824,7 @@ async function invokeTenantPluginModules<T>(
 				scope.pluginId,
 				scope.pluginVersion,
 				scope.grants,
+				PLUGIN_ENTRYPOINT,
 				modules,
 			]),
 		),
@@ -824,6 +832,17 @@ async function invokeTenantPluginModules<T>(
 	const codeHash = Array.from(new Uint8Array(digest), (byte) =>
 		byte.toString(16).padStart(2, "0"),
 	).join("");
+	const worker = withDynamicWorkerLoaderDiagnostics(env.LOADER, {
+		surface: "cms_tenant_plugin",
+		reason: "cms_tenant_plugin_invocation",
+	}).get(`cms-plugin:${scope.siteId}:${codeHash}`, () => ({
+		compatibilityDate: "2026-05-14",
+		compatibilityFlags: ["disallow_importable_env"],
+		mainModule: "entrypoint.mjs",
+		modules: { ...modules, "entrypoint.mjs": { js: PLUGIN_ENTRYPOINT } },
+		globalOutbound: null,
+		limits: { cpuMs: 50, subRequests: 10 },
+	}));
 	const factories = workerExports as unknown as {
 		TenantPluginKvBridge(options: {
 			props: PluginInvocationScope;
@@ -836,20 +855,11 @@ async function invokeTenantPluginModules<T>(
 	await bridge.kvBegin(invocationId);
 	let timeout: ReturnType<typeof setTimeout> | undefined;
 	try {
-		const worker = withDynamicWorkerLoaderDiagnostics(env.LOADER, {
-			surface: "cms_tenant_plugin",
-			reason: "cms_tenant_plugin_invocation",
-		}).get(`cms-plugin:${scope.siteId}:${codeHash}:${invocationId}`, () => ({
-			compatibilityDate: "2026-05-14",
-			compatibilityFlags: ["disallow_importable_env"],
-			mainModule: "plugin.mjs",
-			modules,
-			globalOutbound: null,
-			limits: { cpuMs: 50, subRequests: 10 },
-			env: { BRIDGE: bridge },
-		}));
 		return await Promise.race([
-			invoke(worker.getEntrypoint(), invocationId),
+			invoke(
+				worker.getEntrypoint(undefined, { props: { bridge } }),
+				invocationId,
+			),
 			new Promise<never>((_, reject) => {
 				timeout = setTimeout(
 					() => reject(new Error("Plugin invocation exceeded wall-time limit")),
