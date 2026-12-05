@@ -12,6 +12,8 @@ export const IDENTITY_JOURNEY_COPY = {
 		otpVerify: "We could not verify that code. Try again.",
 		/** Descope's generic flow failure, rewritten for humans. */
 		flowFailed: "We couldn't complete sign-in. Please try again.",
+		/** Descope rejected the emailed link's token (expired, used, or opened elsewhere). */
+		linkExpired: "This sign-in link has expired or was already used.",
 		/** Post-authentication continuation (organization prepare + handoff). */
 		continuation: "We could not finish signing you in. Try the sign-in again.",
 		/** Invitation acceptance: token did not prove the invited identity. */

@@ -98,14 +98,26 @@ export type ByosOtpInteractions = {
 export type DescopeLoginContract =
 	(typeof DESCOPE_LOGIN_INTERACTIONS)[keyof typeof DESCOPE_LOGIN_INTERACTIONS];
 
+function rawFlowErrorText(error: DescopeByosContext["error"]): string | null {
+	if (!error) return null;
+	return typeof error === "string"
+		? error
+		: (error.text ?? error.description ?? error.message ?? null);
+}
+
+/** Descope reports an expired, used or foreign-browser emailed link this way. */
+export function isExpiredLinkError(
+	error: DescopeByosContext["error"],
+): boolean {
+	return rawFlowErrorText(error) === "Failed to verify token";
+}
+
 export function descopeFlowErrorMessage(
 	error: DescopeByosContext["error"],
 ): string | null {
-	if (!error) return null;
-	const message =
-		typeof error === "string"
-			? error
-			: (error.text ?? error.description ?? error.message ?? null);
+	const message = rawFlowErrorText(error);
+	if (isExpiredLinkError(error))
+		return IDENTITY_JOURNEY_COPY.errors.linkExpired;
 	return message === "Failed to sign up or in"
 		? IDENTITY_JOURNEY_COPY.errors.flowFailed
 		: message;
