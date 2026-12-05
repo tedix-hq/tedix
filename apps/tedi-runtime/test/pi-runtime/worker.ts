@@ -12,6 +12,7 @@ import {
 } from "../../src/runtime-inference-origin";
 import { assertProviderDispatchReady } from "@tedix/workers-ai/gateway-transport";
 import { CLOUDFLARE_AUTO_PROVIDER_METADATA_KEY } from "@tedix/workers-ai/model-select";
+import { assertAiRequestSize } from "../../src/ai-request-guard";
 export {
 	DurableCodeRecoveryFixture,
 	RecoveryRuntimeFixture as CodemodeRuntime,
@@ -300,6 +301,7 @@ export interface ConversationStats {
 		| "tool"
 		| "stall"
 		| "overflow"
+		| "request-ceiling"
 		| "empty"
 		| "truncated"
 		| "padded";
@@ -626,6 +628,8 @@ export class PiConversationFixture extends ProductionConversationFacet {
 					],
 					toolChoices: [...stats.toolChoices, options.toolChoice ?? null],
 				});
+				if (stats.mode === "request-ceiling")
+					assertAiRequestSize(JSON.stringify({ messages: options.prompt }));
 				let lastUser = -1;
 				options.prompt.forEach((message, index) => {
 					if (message.role === "user") lastUser = index;
@@ -754,6 +758,7 @@ export class PiConversationFixture extends ProductionConversationFacet {
 		count = 32,
 		offset = 0,
 		crossingToolGroup = false,
+		rowLength = 4000,
 	) {
 		const context = BACKGROUND_CONTEXT;
 		const conversation = await this.nativeConversation();
@@ -772,7 +777,7 @@ export class PiConversationFixture extends ProductionConversationFacet {
 			let model: Message[] = [
 				{
 					role: "user",
-					content: `retained-row-${index}:` + "x".repeat(4000),
+					content: `retained-row-${index}:` + "x".repeat(rowLength),
 					timestamp: index,
 				},
 			];

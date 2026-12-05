@@ -9,6 +9,10 @@ import { getAgentByName } from "agents";
 import { describe, expect, it } from "vite-plus/test";
 import type { SessionMessage } from "agents/sessions";
 import type { PiConversationFixture, ConversationStats } from "./worker";
+import {
+	assertAiRequestSize,
+	AiRequestTooLargeError,
+} from "../../src/ai-request-guard";
 const fixture = (name: string) =>
 	getAgentByName(
 		(
@@ -610,6 +614,39 @@ it("maps Tedix Azure overflow to native compaction rather than transient retries
 		receipts: 3,
 	});
 	expect(await agent.summaryFixture()).toContain("retained-row-");
+});
+
+it("answers a CTO turn after its serialized context hits the request byte ceiling", async () => {
+	const agent = await fixture(crypto.randomUUID());
+	await agent.turn(
+		"CTO scope: review release readiness and preserve the rollout constraints",
+	);
+	await agent.seedCompactionEntries(32, 0, false, 24_000);
+	await agent.setup("request-ceiling");
+	const request =
+		"CTO: summarize release blockers and name the next verification step";
+	const result = await agent.turn(request, {
+		modelRef: "azure-openai/gpt-5.6-sol",
+	});
+
+	expect(result.result.assistantText).toBe("owned answer 3");
+	const { prompts, requests, reservations, receipts } = (await inspect(agent))
+		.stats;
+	expect({ requests, reservations, receipts }).toEqual({
+		requests: 3,
+		reservations: 3,
+		receipts: 3,
+	});
+	expect(() =>
+		assertAiRequestSize(JSON.stringify({ messages: prompts[1] })),
+	).toThrow(AiRequestTooLargeError);
+	const reduced = JSON.stringify({ messages: prompts[2] });
+	expect(() => assertAiRequestSize(reduced)).not.toThrow();
+	expect(reduced).toContain("preserve the rollout constraints");
+	expect(reduced).toContain("Fixture retained summary");
+	expect(reduced).not.toContain("retained-row-5:");
+	expect(reduced).toContain("retained-row-31:");
+	expect(reduced).toContain(request);
 });
 
 describe("Production tool-free facets on native Pi", () => {

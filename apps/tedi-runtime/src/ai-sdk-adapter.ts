@@ -201,6 +201,8 @@ function gatewayFetch(
 			[init?.signal, input instanceof Request ? input.signal : undefined],
 			resolveAiRequestTimeoutMs(env.TEDI_AI_REQUEST_TIMEOUT_MS),
 		);
+		signal.throwIfAborted();
+		assertAiRequestSize(body, env.TEDI_MAX_AI_REQUEST_BYTES);
 		const reservedMetadata = await authorizeInferenceEntitlement(env, {
 			metadata,
 			execution: azureExecutionIdentity({
@@ -231,8 +233,6 @@ function gatewayFetch(
 		applyAiGatewayCustomCost(headers, reservedMetadata.receipt.providerRate);
 		if (reservedMetadata.restricted) init = { ...init, redirect: "manual" };
 		signal.throwIfAborted();
-		// Unrestricted requests keep Gateway BYOK; regional requests use the organization key.
-		assertAiRequestSize(body, env.TEDI_MAX_AI_REQUEST_BYTES);
 		const response = await send(
 			typeof input === "string" || input instanceof URL
 				? providerUrl
