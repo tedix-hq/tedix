@@ -953,6 +953,14 @@ describe("Recorded Work outcomes and activity", () => {
 						outcome: "failed",
 						summary: "Earlier attempt failed",
 						startedAt: "2026-10-02T08:00:00.000Z",
+						metadata: {
+							routing: {
+								executor: "codex",
+								model: "gpt-6.1-sol",
+								rule: "general",
+								reason: "The rules kept the model assigned to this task.",
+							},
+						},
 					},
 				],
 				nextCursor: null,
@@ -1015,7 +1023,16 @@ describe("Recorded Work outcomes and activity", () => {
 			);
 			if (!next) throw new Error("Attempt next-page control missing");
 			await act(async () => next.click());
-			expect(host.textContent).toContain("Attempt 1");
+			const earlierAttempt = host.querySelector(
+				'[id="attempt-66666666-6666-4666-8666-666666666666"]',
+			);
+			expect(earlierAttempt?.textContent).toContain("Attempt 1");
+			expect(earlierAttempt?.textContent).toContain("Runner Codex");
+			expect(earlierAttempt?.textContent).toContain("Model gpt-6.1-sol");
+			expect(earlierAttempt?.textContent).toContain("Routing rule general");
+			expect(earlierAttempt?.textContent).toContain(
+				"The rules kept the model assigned to this task.",
+			);
 			expect(host.textContent).toContain(
 				"Latest Attempt: Finished · Succeeded",
 			);

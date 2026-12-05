@@ -1401,6 +1401,10 @@ export function WorkAttemptActivity({
 					"Activity time not recorded"
 				)}
 			</Text>
+			<Text as="span" role="label" tone="secondary" className="break-words">
+				Runner {telemetry.runner ?? "not recorded"} · Routing rule{" "}
+				{telemetry.routingRule ?? "not recorded"}
+			</Text>
 			{telemetry.summaryLine ? (
 				<Text
 					as="span"
@@ -1412,6 +1416,14 @@ export function WorkAttemptActivity({
 					{telemetry.summaryLine}
 				</Text>
 			) : null}
+			{!telemetry.model ? (
+				<Text as="span" role="label" tone="secondary">
+					Model not recorded
+				</Text>
+			) : null}
+			<Text as="span" role="label" tone="secondary" className="break-words">
+				{telemetry.routingReason ?? "No routing reason was recorded."}
+			</Text>
 			<CollapsibleDefaultTrigger>Session details</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent keepMounted>
 				<Text as="span" role="label" tone="secondary" className="break-all">

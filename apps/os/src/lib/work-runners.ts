@@ -101,13 +101,20 @@ const EXECUTOR_LABELS: Record<string, string> = {
 	"thread-host": "Thread host",
 	devin: "Devin",
 	cursor: "Cursor",
+	antigravity: "Antigravity",
 	tedi: "Tedi",
 	"any-local": "Any local",
 	supervisor: "Supervisor",
 };
 
+export function runnerExecutorName(executor: string): string {
+	return Object.hasOwn(EXECUTOR_LABELS, executor)
+		? EXECUTOR_LABELS[executor]!
+		: executor;
+}
+
 export function runnerDisplayName(lane: DispatcherHealthReport): string {
-	const base = EXECUTOR_LABELS[lane.executor] ?? lane.executor;
+	const base = runnerExecutorName(lane.executor);
 	const isScheduledTask =
 		lane.duty?.kind === "task" ||
 		(!lane.duty && lane.lane === "supervisor-lead");

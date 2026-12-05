@@ -240,7 +240,47 @@ describe("WorkItemRunView", () => {
 		);
 		expect(doc.body.textContent).toContain("Test Mac");
 		expect(doc.body.textContent).toContain("example-model");
+		expect(doc.body.textContent).toContain("RunnerCodex");
+		expect(doc.body.textContent).toContain("No routing reason was recorded.");
 		expect(doc.querySelector("textarea")).toBeNull();
+	});
+
+	it("shows the recorded routing choice even before the runner reports a step", () => {
+		const doc = page(
+			<WorkItemRunView
+				run={run({ steps: [], messages: [] })}
+				attempt={{
+					id: ATTEMPT_ID,
+					executorType: "external_agent",
+					executorId: "agent-1",
+					outcome: null,
+					metadata: {
+						routing: {
+							executor: "thread-host",
+							modelProvider: "codex",
+							rule: "important",
+							configuredModel: "configured-model",
+							model: "actual-model",
+							reason:
+								"This model was the first available choice for high-risk work.",
+						},
+					},
+				}}
+			/>,
+		);
+		const facts = Object.fromEntries(
+			[...doc.querySelectorAll("dt")].map((label) => [
+				label.textContent,
+				label.nextElementSibling?.textContent?.trim(),
+			]),
+		);
+		expect(facts).toMatchObject({
+			Runner: "Thread host (Codex)",
+			Model: "actual-model",
+			"Routing rule": "important",
+			"Why it was chosen":
+				"This model was the first available choice for high-risk work.",
+		});
 	});
 
 	it("keeps an empty failed run's reason and next action visible", () => {

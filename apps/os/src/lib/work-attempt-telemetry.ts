@@ -1,5 +1,6 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { formatCount, formatUsd } from "@/lib/format";
+import { runnerExecutorName } from "@/lib/work-runners";
 
 export type WorkAttemptTelemetrySource = {
 	metadata?: Record<string, unknown> | null;
@@ -14,6 +15,9 @@ export type WorkAttemptUsageBreakdown = {
 };
 
 export type WorkAttemptTelemetrySummary = {
+	runner: string | null;
+	routingRule: string | null;
+	routingReason: string | null;
 	model: string | null;
 	effort: string | null;
 	modelLabel: string | null;
@@ -83,6 +87,20 @@ export function readWorkAttemptTelemetry(
 			? metadata.runnerMetrics
 			: {};
 	const routing = isRecord(metadata.routing) ? metadata.routing : {};
+	const executor = nonEmptyText(routing.executor);
+	const provider =
+		executor === "thread-host" ? nonEmptyText(routing.modelProvider) : null;
+	const runner = executor ? runnerExecutorName(executor) : null;
+	const exploration = isRecord(routing.exploration) ? routing.exploration : {};
+	const usualRunner = nonEmptyText(exploration.topPick);
+	const routingReason = [
+		usualRunner
+			? `This run tested an alternative to the rule’s first choice, ${runnerExecutorName(usualRunner)}.`
+			: null,
+		nonEmptyText(routing.reason),
+	]
+		.filter(Boolean)
+		.join(" ");
 	const runnerTelemetry = isRecord(metadata.runnerTelemetry)
 		? metadata.runnerTelemetry
 		: {};
@@ -96,14 +114,7 @@ export function readWorkAttemptTelemetry(
 		nonEmptyText(runnerMetrics.effort) ??
 		nonEmptyText(runnerTelemetry.reasoningEffort) ??
 		nonEmptyText(routing.effort);
-	const modelLabel =
-		model && effort
-			? `${model} (${effort} effort)`
-			: model
-				? model
-				: effort
-					? `${effort} effort`
-					: null;
+	const modelLabel = model && effort ? `${model} (${effort} effort)` : model;
 
 	const usageRecord = isRecord(metadata.usage)
 		? metadata.usage
@@ -140,12 +151,15 @@ export function readWorkAttemptTelemetry(
 	const costLabel = costValueLabel ? `Est. ${costValueLabel}` : null;
 
 	const summaryParts = [
-		modelLabel ? `Model ${modelLabel}` : null,
+		modelLabel ? `Model ${modelLabel}` : effort ? `${effort} effort` : null,
 		usageLabel,
 		costLabel,
 	].filter((part): part is string => Boolean(part));
 
 	return {
+		runner: provider ? `${runner} (${runnerExecutorName(provider)})` : runner,
+		routingRule: nonEmptyText(routing.rule),
+		routingReason: routingReason || null,
 		model,
 		effort,
 		modelLabel,

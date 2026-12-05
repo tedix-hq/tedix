@@ -34,6 +34,7 @@ import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
+import { runnerExecutorName } from "@/lib/work-runners";
 import {
 	readWorkRunDrafts,
 	reconcileWorkRunDrafts,
@@ -109,13 +110,19 @@ function RunHeader({
 	const agent =
 		attempt && names?.get(`${attempt.executorType}:${attempt.executorId}`);
 	const telemetry = readWorkAttemptTelemetry(attempt);
+	const launchedRunner = launch?.[1];
 	const headerFacts: Array<[string, string]> = [
 		[
 			"Agent",
 			agent ?? (attempt?.executorType === "tedi" ? "Tedi" : "External agent"),
 		],
-		["Runner", launch?.[1] ?? "Not reported"],
+		[
+			"Runner",
+			telemetry.runner ??
+				(launchedRunner ? runnerExecutorName(launchedRunner) : "Not reported"),
+		],
 		["Model", telemetry.modelLabel ?? launch?.[4] ?? "Not reported"],
+		["Routing rule", telemetry.routingRule ?? "Not recorded"],
 		["Machine", launch?.[3] ?? "Not reported"],
 		[
 			"Elapsed",
@@ -169,6 +176,12 @@ function RunHeader({
 						<dd className="m-0 break-words tabular-nums">{value}</dd>
 					</div>
 				))}
+				<div className="col-span-full min-w-0">
+					<dt className="text-kumo-subtle">Why it was chosen</dt>
+					<dd className="m-0 break-words">
+						{telemetry.routingReason ?? "No routing reason was recorded."}
+					</dd>
+				</div>
 			</dl>
 			{!run.live && attempt?.summary ? (
 				<WorkRunResult text={attempt.summary} />
