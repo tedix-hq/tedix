@@ -214,6 +214,11 @@ async function fixture(page: Page, failure = false) {
 			});
 		return route.continue();
 	});
+	return {
+		resolveCard(number: number) {
+			decided.add(requests[number - 1]!.id);
+		},
+	};
 }
 async function open(page: Page) {
 	page.setDefaultTimeout(15_000);
@@ -330,20 +335,26 @@ try {
 	results.workRequestsInWindow = requests;
 	results.requestPaths = { ...requestPaths };
 	if (!baseline) {
-		for (let focus = 0; focus < 2; focus++) {
-			await Promise.all([
-				page.waitForResponse(
-					(response) =>
-						new URL(response.url()).pathname.endsWith(
-							"/workInteractions/listInbox",
-						) && response.ok(),
-				),
-				page.evaluate(() => window.dispatchEvent(new Event("focus"))),
-			]);
-			await page.waitForTimeout(100);
+		// Use a fresh page so an in-flight idle poll cannot satisfy the focus check.
+		const focusPage = await context.newPage();
+		const { resolveCard } = await fixture(focusPage);
+		const start = Date.now();
+		await focusPage.clock.setFixedTime(start);
+		await open(focusPage);
+		for (const currentCard of [1, 2]) {
+			// Age the cached result past the router's 30s stale time without firing polls.
+			await focusPage.clock.setFixedTime(start + currentCard * 31_000);
+			resolveCard(currentCard);
+			await focusPage.evaluate(() => window.dispatchEvent(new Event("focus")));
+			await focusPage
+				.getByRole("region", {
+					name: `Speed card ${currentCard + 1}`,
+					exact: true,
+				})
+				.waitFor();
 		}
 		results.repeatedFocusRefresh =
-			"both window focus events refetched the inbox";
+			"both window focus events refetched the stale inbox and showed the next card";
 		const cdp = await context.newCDPSession(page);
 		results.installability = await cdp.send("Page.getInstallabilityErrors");
 		const response = await page.request.get(`${origin}/manifest.webmanifest`);
