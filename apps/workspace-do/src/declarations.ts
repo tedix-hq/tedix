@@ -101,6 +101,13 @@ interface Tedi {
  *   return places;
  */
 interface Chat {
+  /** Post a reminder in this conversation after the given minutes. Use repeatMinutes only if requested. */
+  remind(input: { text: string; delayMinutes: number; repeatMinutes?: number }): Promise<{ id: string; nextAt: string }>;
+  /** Run a workspace task in this conversation on a fixed interval. Scheduled turns use workspace service permissions. */
+  scheduleTask(input: { text: string; delayMinutes: number; repeatMinutes: number }): Promise<{ id: string; nextAt: string }>;
+  /** List and cancel schedules created by the sender in this conversation. */
+  listSchedules(): Promise<Array<{ id: string; kind: "reminder" | "task"; text: string; nextAt: string; repeatMinutes: number | null }>>;
+  cancelSchedule(input: { id: string }): Promise<{ cancelled: boolean }>;
   handTo(input: { tedi: string; message: string }): Promise<{ handedTo: string; message: string }>;
   destinations(input?: { name?: string }): Promise<Array<{ id: string; name: string; description: string | null; updatedAt: string; visibilityNotice: string | null }>>;
   proposeMove(input: { workspaceId: string; reason: string }): Promise<{ proposed: true; message: string }>;

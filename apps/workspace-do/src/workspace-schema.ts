@@ -8,7 +8,7 @@ import { STAGED_SCHEMA } from "./staged-changes";
 import { WEB_SCHEMA } from "./web";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 4;
+export const WORKSPACE_SCHEMA_VERSION = 5;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -72,6 +72,20 @@ CREATE TABLE IF NOT EXISTS queued_messages (
 	request TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS queued_messages_waiting ON queued_messages(conversation_id, status);
+CREATE TABLE IF NOT EXISTS chat_schedules (
+	id TEXT PRIMARY KEY,
+	conversation_id TEXT NOT NULL,
+	source_turn_id TEXT NOT NULL,
+	actor_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	text TEXT NOT NULL,
+	delay_ms INTEGER NOT NULL,
+	repeat_ms INTEGER NOT NULL,
+	due_at INTEGER NOT NULL,
+	UNIQUE (source_turn_id, kind, text, delay_ms, repeat_ms)
+);
+CREATE INDEX IF NOT EXISTS chat_schedules_due ON chat_schedules(due_at);
+CREATE INDEX IF NOT EXISTS chat_schedules_conversation ON chat_schedules(conversation_id, actor_id);
 `;
 
 export function readWorkspaceSchemaVersion(storage: WorkspaceStorage): {

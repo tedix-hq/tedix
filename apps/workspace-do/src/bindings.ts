@@ -81,6 +81,7 @@ import type { ReadOnlyCommandPattern } from "@tedix/api-contract/schemas/workspa
 import { PERSON_UNAVAILABLE, type workspacePerson } from "./person";
 import { TEDI_UNAVAILABLE, type workspaceTedi } from "./tedi";
 import { CHAT_UNAVAILABLE, MOVE_UNAVAILABLE, type workspaceChat } from "./chat";
+import type { chatSchedules } from "./chat-schedules";
 import type {
 	CreateAppInput,
 	CreateWorkInput,
@@ -160,6 +161,8 @@ export interface BindingDeps {
 	tedi?: ReturnType<typeof workspaceTedi>;
 	/** Absent unless a signed-in person sent the turn and it was not handed over. */
 	chat?: ReturnType<typeof workspaceChat>;
+	/** Absent unless a person sent the turn straight to the workspace agent. */
+	chatSchedules?: ReturnType<typeof chatSchedules>;
 }
 
 /** What the chat needs to show a "Connect" card. It names no person. */
@@ -946,6 +949,10 @@ export function buildWorkspaceBindings(
 	};
 
 	const chat = {
+		remind: (input: unknown) => schedules().remind(input),
+		scheduleTask: (input: unknown) => schedules().scheduleTask(input),
+		listSchedules: () => schedules().listSchedules(),
+		cancelSchedule: (input: unknown) => schedules().cancelSchedule(input),
 		handTo: (input: { tedi?: unknown; message?: unknown }) => {
 			if (!deps.chat) throw new Error(CHAT_UNAVAILABLE);
 			return deps.chat.handTo(input);
@@ -959,6 +966,14 @@ export function buildWorkspaceBindings(
 			return deps.chat.proposeMove(input);
 		},
 	};
+
+	function schedules() {
+		if (!deps.chatSchedules)
+			throw new Error(
+				"Chat schedules need a message sent directly to the workspace agent.",
+			);
+		return deps.chatSchedules;
+	}
 
 	const views = {
 		show: async (input: unknown) => {
@@ -1153,6 +1168,16 @@ export function buildWorkspaceBindings(
 			...common,
 			resource: "chat",
 			methods: {
+				remind: { riskTier: "bounded_write", blastRadius: "single_resource" },
+				scheduleTask: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+				listSchedules: { riskTier: "read", blastRadius: "none" },
+				cancelSchedule: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
 				handTo: { riskTier: "read", blastRadius: "none" },
 				destinations: { riskTier: "read", blastRadius: "none" },
 				// Only puts a card in the chat; the person's click is what moves it.

@@ -73,6 +73,20 @@ When you send a message, the workspace's agent answers in steps:
 4. You watch the steps as they happen, then read the answer. The exchange
    is saved as a turn you can read back later.
 
+## Reminders and repeating tasks
+
+With no tedi picked, ask the workspace agent for a reminder, for example
+“remind me in 2 minutes”. It confirms the time, then posts the reminder in
+the same conversation when it is due. You can ask it to repeat a reminder,
+or to run a workspace task on a fixed interval, such as “summarize workspace
+changes every hour”. A repeating task runs with the workspace's own
+permissions rather than yours and posts its result in the conversation.
+
+Ask the agent to list or cancel the schedules you created in that
+conversation. Read only refuses new schedules and cancellations. Deleting
+or moving the conversation removes its schedules, and a schedule stops when
+you lose access to the workspace.
+
 ## Connect a Drive file or folder
 
 In the workspace's connected resources, choose your Google Drive account,

@@ -738,6 +738,151 @@ describe("WorkspaceDO", () => {
 		});
 	});
 
+	test("a workspace agent reminder survives eviction and posts once over the chat socket", async () => {
+		await seedCore();
+		await privateTo(scope, "u1");
+		const ws = workspace();
+		await ws.setApprovalMode(scope, { userId: "u1", mode: "ask_for_changes" });
+		await ws.scriptModel(scope, [
+			{
+				code: `export default async (env) => {
+					const request = { text: "Time for your two-minute reminder.", delayMinutes: 2 };
+					await env.chat.remind(request);
+					return env.chat.remind(request);
+				}`,
+			},
+			{ text: "I’ll remind you in two minutes." },
+		]);
+		const before = Date.now();
+		const { turnId, conversationId } = await ws.sendTurn(scope, {
+			actorId: "u1",
+			actorKind: "user",
+			text: "remind me in 2 minutes",
+		});
+		await ws.awaitTurn(scope, turnId, 20_000);
+		await runInDurableObject(ws, async (instance, state) => {
+			const row = state.storage.sql
+				.exec<{ due_at: number }>("SELECT due_at FROM chat_schedules")
+				.one();
+			expect(row.due_at).toBeGreaterThanOrEqual(before + 120_000);
+			expect(row.due_at).toBeLessThanOrEqual(Date.now() + 120_000);
+			expect(await state.storage.getAlarm()).toBeLessThanOrEqual(row.due_at);
+			await instance.alarm!();
+		});
+		expect(
+			(await ws.readEvents(scope, { conversationId })).some(
+				(event) => event.type === "reminder.posted",
+			),
+		).toBe(false);
+		await evictDurableObject(ws);
+		const socket = (
+			await ws.fetch(
+				new Request("https://workspace.test/subscribe", {
+					headers: {
+						Upgrade: "websocket",
+						"X-Workspace-Org": scope.organizationId,
+						"X-Workspace-Id": scope.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				}),
+			)
+		).webSocket!;
+		try {
+			const received = socketFramesUntil(
+				socket,
+				(frame) => frame.type === "reminder.posted",
+			);
+			await runInDurableObject(ws, (_instance, state) => {
+				state.storage.sql.exec(
+					"UPDATE chat_schedules SET due_at = ?",
+					Date.now(),
+				);
+			});
+			expect(await runDurableObjectAlarm(ws)).toBe(true);
+			expect((await received).at(-1)).toMatchObject({
+				type: "reminder.posted",
+				conversationId,
+				text: "Time for your two-minute reminder.",
+			});
+			await runInDurableObject(ws, (instance) => instance.alarm!());
+			expect(
+				(await ws.readEvents(scope, { conversationId })).filter(
+					(event) => event.type === "reminder.posted",
+				),
+			).toHaveLength(1);
+		} finally {
+			socket.close(1000, "test complete");
+		}
+	});
+
+	test("a repeating chat task runs as the workspace service and can be cancelled in chat", async () => {
+		await seedCore();
+		await privateTo(scope, "u1");
+		const ws = workspace();
+		await ws.setApprovalMode(scope, { userId: "u1", mode: "auto" });
+		await ws.scriptModel(scope, [
+			{
+				code: `export default (env) => env.chat.scheduleTask({
+				text: "Summarize workspace changes.", delayMinutes: 2, repeatMinutes: 60,
+			})`,
+			},
+			{ text: "Scheduled." },
+		]);
+		const first = await ws.sendTurn(scope, {
+			actorId: "u1",
+			actorKind: "user",
+			text: "Summarize workspace changes every hour, starting in two minutes.",
+		});
+		await ws.awaitTurn(scope, first.turnId, 20_000);
+		await ws.scriptModel(scope, [{ text: "No changes." }]);
+		const dueAt = Date.now();
+		await runInDurableObject(ws, (_instance, state) => {
+			state.storage.sql.exec("UPDATE chat_schedules SET due_at = ?", dueAt);
+		});
+		expect(await runDurableObjectAlarm(ws)).toBe(true);
+		const { id } = await runInDurableObject(ws, (_instance, state) => {
+			const row = state.storage.sql
+				.exec<{ id: string; due_at: number }>(
+					"SELECT id, due_at FROM chat_schedules",
+				)
+				.one();
+			expect(row.due_at).toBe(dueAt + 3_600_000);
+			expect(
+				state.storage.sql
+					.exec<{ actor_kind: string }>(
+						"SELECT actor_kind FROM turns WHERE turn_id = ?",
+						`chat-schedule:${row.id}:${dueAt}`,
+					)
+					.one().actor_kind,
+			).toBe("service");
+			return row;
+		});
+		expect(
+			await ws.awaitTurn(scope, `chat-schedule:${id}:${dueAt}`, 20_000),
+		).toMatchObject({ status: "finished", text: "No changes." });
+		await ws.scriptModel(scope, [
+			{
+				code: `export default async (env) => {
+				const [schedule] = await env.chat.listSchedules();
+				return env.chat.cancelSchedule({ id: schedule.id });
+			}`,
+			},
+			{ text: "Cancelled." },
+		]);
+		const cancelled = await ws.sendTurn(scope, {
+			conversationId: first.conversationId,
+			actorId: "u1",
+			actorKind: "user",
+			text: "Cancel the repeating task.",
+		});
+		await ws.awaitTurn(scope, cancelled.turnId, 20_000);
+		await runInDurableObject(ws, (_instance, state) => {
+			expect(
+				state.storage.sql.exec("SELECT id FROM chat_schedules").toArray(),
+			).toEqual([]);
+		});
+	});
+
 	test("production keeps workspace objects and their bodies in the EU jurisdiction", () => {
 		const production = wranglerConfig.slice(
 			wranglerConfig.indexOf('"production"'),

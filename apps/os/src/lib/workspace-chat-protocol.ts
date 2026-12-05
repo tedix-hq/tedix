@@ -324,6 +324,7 @@ export type WorkspaceChatLedgerEvent =
 			turnId: string;
 			text: string;
 	  })
+	| (Stamped & { type: "reminder.posted"; turnId: string; text: string })
 	| (Stamped & {
 			type: "work.card";
 			turnId: string;
@@ -615,6 +616,7 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"assistant.delta",
 	"assistant.done",
 	"agent_run.ended",
+	"reminder.posted",
 	"work.card",
 	"work.offer",
 	"agent_run.question",

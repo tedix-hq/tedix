@@ -4,7 +4,10 @@ import { expect, test } from "vite-plus/test";
 import type { WorkspaceRpc } from "../src/do";
 import type { WorkspaceEnv } from "../src/env";
 import { sweepWorkspaceSchemaVersions } from "../src/schema-sweep";
-import { migrateWorkspaceSchema } from "../src/workspace-schema";
+import {
+	migrateWorkspaceSchema,
+	WORKSPACE_SCHEMA_VERSION,
+} from "../src/workspace-schema";
 import type { WorkspaceStorage } from "../src/runtime";
 
 const testEnv = env as unknown as WorkspaceEnv;
@@ -51,7 +54,7 @@ test.each([true, false])(
 		await evictDurableObject(ws);
 		const rpc = ws as unknown as WorkspaceRpc;
 		const version = await rpc.readOwnSchemaVersion();
-		expect(version.version).toBe(3);
+		expect(version.version).toBe(WORKSPACE_SCHEMA_VERSION);
 		expect(version.appliedAt).toEqual(expect.any(String));
 		await runInDurableObject(ws, async (_instance, state) => {
 			expect(await state.storage.list()).toEqual(expected);
@@ -88,14 +91,18 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 		fresh.toString(),
 		"invalid",
 	]);
-	expect(result.expectedVersion).toBe(3);
+	expect(result.expectedVersion).toBe(WORKSPACE_SCHEMA_VERSION);
 	expect(result.stores).toEqual([
 		{
 			objectId: existing.id.toString(),
-			version: 3,
+			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
 		},
-		{ objectId: fresh.toString(), version: 3, appliedAt: expect.any(String) },
+		{
+			objectId: fresh.toString(),
+			version: WORKSPACE_SCHEMA_VERSION,
+			appliedAt: expect.any(String),
+		},
 		{ objectId: "invalid", error: "unavailable" },
 	]);
 });

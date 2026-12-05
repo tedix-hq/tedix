@@ -259,6 +259,13 @@ function holdFor(
 	// A plain read never waits; only a gate that holds one does.
 	const plainRead = !call.riskTier || call.riskTier === "read";
 	if (cls === "read" && plainRead) return "run";
+	// Reminders reply in this chat, and someone can stop their own schedule.
+	if (
+		cls === "change" &&
+		call.resource === "chat" &&
+		(call.operation === "remind" || call.operation === "cancelSchedule")
+	)
+		return holds.mode === "read_only" ? "refuse" : HOLDS.read[holds.mode];
 	if (cls === "computer_read" && !holds.computerReadsHeld) return "run";
 	// These writes use an automatic receipt so the reply can offer Undo.
 	if (

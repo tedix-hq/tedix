@@ -132,6 +132,7 @@ export type WireEventBody =
 			workItemId?: string;
 			title?: string;
 	  }
+	| { type: "reminder.posted"; turnId: string; text: string }
 	/** A run started here asks the person a question; its card takes the answer. */
 	| {
 			type: "agent_run.question";
@@ -825,6 +826,10 @@ export function stepLabel(
 		web: { fetch: "Reading a web page" },
 		person: { memory: "Reading your personal memory" },
 		chat: {
+			remind: "Setting a chat reminder",
+			scheduleTask: "Scheduling a chat task",
+			listSchedules: "Checking chat schedules",
+			cancelSchedule: "Cancelling a chat schedule",
 			handTo: "Handing the conversation to a tedi",
 			destinations: "Checking where this chat could move",
 			proposeMove: "Proposing a workspace for this chat",

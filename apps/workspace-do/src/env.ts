@@ -33,6 +33,8 @@ export interface TurnRequest {
 	actorId: string;
 	actorKind: ActorKind;
 	text: string;
+	/** Internal alarm delivery. Wait for a separate turn with service permissions. */
+	scheduledTask?: { id: string; dueAt: number };
 	/** Must name a deployment supported by this runtime. */
 	modelId?: string;
 	attachments?: WorkspaceChatAttachmentInput[];

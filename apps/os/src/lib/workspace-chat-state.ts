@@ -725,10 +725,11 @@ export function applyWorkspaceChatEvent(
 				workOffers: { ...turn.workOffers, [event.offerId]: event.draft },
 			}));
 			break;
+		case "reminder.posted":
 		case "agent_run.ended":
 			turns = place(event.turnId)((turn) => ({
 				...turn,
-				...(event.workItemId && event.title
+				...(event.type === "agent_run.ended" && event.workItemId && event.title
 					? { runReport: { workItemId: event.workItemId, title: event.title } }
 					: {}),
 				reply: event.text,
