@@ -10,6 +10,10 @@ const mocks = vi.hoisted(() => ({
 	dispatch: vi.fn(),
 	failure: vi.fn(),
 	poll: vi.fn(),
+	pollNative: vi.fn(),
+}));
+vi.mock("../services/provider-events/native-poll", () => ({
+	pollNativeProviderEvents: mocks.pollNative,
 }));
 vi.mock("../services/provider-events/mcp-events", () => ({
 	pollMcpEvents: mocks.poll,
@@ -83,6 +87,23 @@ describe("provider notification maintenance", () => {
 		mocks.claim.mockResolvedValue(false);
 		await maintainProviderEvents({} as CloudflareEnv);
 		expect(mocks.renew).not.toHaveBeenCalled();
+		expect(mocks.queue).not.toHaveBeenCalled();
+	});
+	it("runs native inbox polling under the subscription lease without a bare wake", async () => {
+		const inbox = { ...row, adapter: "gmail_inbox", deliveryMode: "poll" };
+		mocks.due.mockResolvedValue([inbox]);
+		mocks.pollNative.mockResolvedValue({ queued: 1, rateLimited: false });
+		expect(await maintainProviderEvents({} as CloudflareEnv)).toMatchObject({
+			polled: 1,
+			reconciled: 0,
+			renewed: 0,
+		});
+		expect(mocks.pollNative).toHaveBeenCalledWith(
+			expect.anything(),
+			inbox,
+			"vault",
+			mocks.claim.mock.lastCall?.[4],
+		);
 		expect(mocks.queue).not.toHaveBeenCalled();
 	});
 	it("does not renew explicit polling and marks failures while still draining outbox", async () => {

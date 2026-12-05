@@ -179,6 +179,43 @@ describe("signed repository webhooks", () => {
 		expect((await delivery(body + " ", {}, body)).status).toBe(403);
 		expect(mocks.ingest).not.toHaveBeenCalled();
 	});
+	it("admits only newly opened pull requests, using the stable pull request ID", async () => {
+		mocks.row.mockResolvedValue({
+			...row,
+			eventArguments: { events: ["pull_request"], pullRequestOpenedOnly: true },
+		});
+		const payload = {
+			repository: { full_name: row.resourceKey },
+			pull_request: { id: 713, number: 42, title: "Untrusted title" },
+		};
+		const headers = { "X-GitHub-Event": "pull_request" };
+		for (const action of ["closed", "synchronize", "reopened"]) {
+			const ignored = await delivery(
+				JSON.stringify({ ...payload, action }),
+				headers,
+			);
+			expect(ignored.status).toBe(204);
+		}
+		expect(mocks.ingest).not.toHaveBeenCalled();
+		const opened = await delivery(
+			JSON.stringify({ ...payload, action: "opened" }),
+			headers,
+		);
+		expect(opened.status).toBe(202);
+		expect(mocks.ingest).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			{
+				eventId: "713",
+				name: row.resourceKey,
+				data: {
+					type: "pull_request_opened",
+					repository: row.resourceKey,
+					number: 42,
+				},
+			},
+		);
+	});
 	it("rejects wrong repositories, unsubscribed events, disabled subscriptions and oversized bodies", async () => {
 		expect(
 			(

@@ -1,7 +1,14 @@
+import { isNativeProviderPoll } from "@tedix/api-contract/schemas/provider-events";
 import { scopesGrantingConsent } from "@tedix/api-contract/utils/provider-capability-profiles";
 import { fetchNamedTenantConnectionToken } from "@tedix/auth/connections";
-import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import {
+	getConnectionInstance,
+	getOrganizationConnectionAllowedResources,
+} from "@tedix/db/queries/connection-instances";
+import {
+	getConnectionConsumerGrants,
+	getOrganizationDescopeTenantId,
+} from "@tedix/db/queries/organizations";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import type { BaseContext } from "../../rpc/orpc";
@@ -73,6 +80,55 @@ export async function resolveProviderEventCredential(
 		throw new Error(
 			"Connected organization-owned account required; personal delegation is not enabled",
 		);
+	if (
+		isNativeProviderPoll(subscription.adapter) ||
+		(subscription.adapter === "github_webhook" &&
+			subscription.eventArguments?.pullRequestOpenedOnly === true)
+	) {
+		const { organizationId, providerId, tediId, skillId, skillRevision } =
+			subscription;
+		if (context.tediId && context.tediId !== tediId)
+			throw new Error("A tedi can only install its own event trigger");
+		const [providerResources, providerGrant, accountGrant] = await Promise.all([
+			getOrganizationConnectionAllowedResources(
+				context.db,
+				organizationId,
+				providerId,
+			),
+			getConnectionConsumerGrants(context.db, organizationId, providerId),
+			getConnectionConsumerGrants(
+				context.db,
+				organizationId,
+				providerId,
+				instance.id,
+			),
+		]);
+		for (const resources of [providerResources, instance.allowedResources]) {
+			if (resources == null) continue;
+			if (
+				!resources.some(
+					(resource) =>
+						subscription.adapter === "github_webhook" &&
+						resource.resourceType === "github_repository" &&
+						resource.resourceId.toLowerCase() ===
+							subscription.resourceKey.toLowerCase(),
+				)
+			)
+				throw new Error(
+					"Trigger is outside the connection's allowed resources",
+				);
+		}
+		for (const grant of [providerGrant, accountGrant]) {
+			if (
+				grant?.mode === "selected" &&
+				!grant.tediIds.includes(tediId) &&
+				!grant.skills.some(
+					(skill) => skill.id === skillId && skill.revision === skillRevision,
+				)
+			)
+				throw new Error("Trigger skill is not allowed to use this connection");
+		}
+	}
 	const token = await fetchNamedTenantConnectionToken(context.env, {
 		appId: subscription.providerId,
 		tenantId,
@@ -94,6 +150,7 @@ export async function resolveProviderEventCredential(
 	const canRead =
 		subscription.adapter === "mcp_events" ||
 		subscription.adapter === "github_webhook" ||
+		isNativeProviderPoll(subscription.adapter) ||
 		scopesGrantingConsent(
 			subscription.adapter === "google_calendar"
 				? "google-calendar-event-read"

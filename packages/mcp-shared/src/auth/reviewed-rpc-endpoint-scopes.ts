@@ -921,6 +921,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"tedis/create": "mcp:tedis.write",
 	"tedis/createEmbeddedProviderSession": "platform:admin",
 	"tedis/createEmbeddedSession": "mcp:tedis.write",
+	"tedis/createEventTrigger": "mcp:tedis.write",
 	"tedis/decommission": "platform:admin",
 	"tedis/delete": "mcp:tedis.admin",
 	"tedis/deleteSession": "mcp:tedis.admin",

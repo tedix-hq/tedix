@@ -5,7 +5,12 @@ export const ProviderEventAdapterSchema = z.enum([
 	"microsoft_calendar",
 	"mcp_events",
 	"github_webhook",
+	"gmail_inbox",
+	"slack_channel",
 ]);
+export function isNativeProviderPoll(adapter: string) {
+	return adapter === "gmail_inbox" || adapter === "slack_channel";
+}
 export const MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR = 12;
 /** Draft SEP-3415 events of one connected upstream MCP app. */
 export const McpEventsSubscriptionSchema = z
@@ -29,6 +34,30 @@ export const McpEventsSubscriptionSchema = z
 export const GithubWebhookResourceKeySchema = z
 	.string()
 	.regex(/^(?!\.{1,2}\/)(?!.*\/\.{1,2}$)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
+const SlackChannelIdSchema = z.string().regex(/^[CG][A-Z0-9]+$/);
+const eventTriggerTarget = {
+	tediId: z.uuid(),
+	skillId: z.uuid(),
+	skillRevision: z.number().int().positive(),
+	connectionInstanceId: z.uuid(),
+};
+export const CreateTediEventTriggerSchema = z.discriminatedUnion("event", [
+	z.strictObject({
+		...eventTriggerTarget,
+		event: z.literal("pull_request_opened"),
+		providerId: z.enum(["github", "github-pat-key"]),
+		repository: GithubWebhookResourceKeySchema.max(1024),
+	}),
+	z.strictObject({
+		...eventTriggerTarget,
+		event: z.literal("new_email"),
+	}),
+	z.strictObject({
+		...eventTriggerTarget,
+		event: z.literal("new_channel_message"),
+		channelId: SlackChannelIdSchema.max(1024),
+	}),
+]);
 export const GithubWebhookSubscriptionSchema = z
 	.object({
 		events: z
@@ -40,6 +69,7 @@ export const GithubWebhookSubscriptionSchema = z
 			)
 			.min(1)
 			.max(30),
+		pullRequestOpenedOnly: z.boolean().optional(),
 		maxWakesPerHour: z.number().int().min(1).max(120).default(12),
 	})
 	.strict();
@@ -122,12 +152,44 @@ export const ProviderEventRegisterSchema = z
 						"GitHub webhooks use push delivery and an organization connection",
 					path: ["deliveryMode"],
 				});
+			if (
+				input.githubWebhook?.pullRequestOpenedOnly &&
+				(input.githubWebhook.events.length !== 1 ||
+					input.githubWebhook.events[0] !== "pull_request" ||
+					!["github", "github-pat-key"].includes(input.providerId))
+			)
+				ctx.addIssue({
+					code: "custom",
+					message:
+						"Use a GitHub connection and only the pull_request event for newly opened pull requests",
+					path: ["githubWebhook", "events"],
+				});
 		} else if (input.githubWebhook) {
 			ctx.addIssue({
 				code: "custom",
 				message: "Only GitHub webhooks take GitHub settings",
 				path: ["githubWebhook"],
 			});
+		}
+
+		if (isNativeProviderPoll(input.adapter)) {
+			const validResource =
+				input.adapter === "gmail_inbox"
+					? input.providerId === "google-gmail" && input.resourceKey === "INBOX"
+					: input.providerId === "slack" &&
+						SlackChannelIdSchema.safeParse(input.resourceKey).success;
+			if (!validResource)
+				ctx.addIssue({
+					code: "custom",
+					message: "Choose the Gmail INBOX or an exact Slack channel ID",
+					path: ["resourceKey"],
+				});
+			if (input.deliveryMode !== "poll" || input.connectionScope !== "tenant")
+				ctx.addIssue({
+					code: "custom",
+					message: "Gmail and Slack triggers poll an organization account",
+					path: ["deliveryMode"],
+				});
 		}
 
 		if (input.connectionScope === "user" && !input.personalDelegation)
@@ -154,6 +216,7 @@ export const ProviderEventStatusSchema = z.object({
 	providerId: z.string(),
 	connectionInstanceId: z.string().nullable(),
 	resourceKey: z.string(),
+	pullRequestOpenedOnly: z.boolean().optional(),
 	mcpAppId: z.string().nullable(),
 	maxWakesPerHour: z.number().int().nullable(),
 	wakeWindowStartedAt: z.string().nullable(),

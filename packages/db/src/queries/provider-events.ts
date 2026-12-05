@@ -77,7 +77,7 @@ export async function getProviderEventSubscription(
 export async function listProviderEventSubscriptions(
 	db: DbQueryClient,
 	organizationId: string,
-	options: { personalOwnerUserId?: string } = {},
+	options: { personalOwnerUserId?: string; tediId?: string } = {},
 ) {
 	const visibleToCaller = options.personalOwnerUserId
 		? or(
@@ -89,8 +89,13 @@ export async function listProviderEventSubscriptions(
 		.select()
 		.from(subscriptions)
 		.where(
-			and(eq(subscriptions.organizationId, organizationId), visibleToCaller),
+			and(
+				eq(subscriptions.organizationId, organizationId),
+				visibleToCaller,
+				options.tediId ? eq(subscriptions.tediId, options.tediId) : undefined,
+			),
 		)
+		.orderBy(desc(subscriptions.createdAt), desc(subscriptions.id))
 		.limit(100);
 }
 export async function updateProviderEventSubscription(

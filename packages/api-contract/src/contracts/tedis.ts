@@ -7,6 +7,10 @@ import {
 	DeletionInventoryResultSchema,
 } from "../schemas/deletion-inventory";
 import { HostDelegationSchema } from "../schemas/host-delegation";
+import {
+	CreateTediEventTriggerSchema,
+	ProviderEventStatusSchema,
+} from "../schemas/provider-events";
 import { ConnectionCapabilitySchema } from "../schemas/connections";
 import {
 	EmbeddedContactProfilePatchSchema,
@@ -533,12 +537,24 @@ export const tedisContract = oc
 			.route({
 				method: "GET",
 				path: "/{tediId}/schedules",
-				summary: "List a tedi's runtime schedules",
+				summary: "List a tedi's schedules and event triggers",
 				description:
-					"Org-scoped read-only view combining manifest-owned skill workflow schedules from D1 with the tedi Durable Object's turn/maintenance scheduler. Runtime reads are fail-soft; skill schedules remain visible when the tedi runtime is unreachable.",
+					"Read recurring schedules and provider event triggers for a tedi. Skill schedules and event triggers remain visible when the tedi runtime is unreachable.",
 			})
 			.input(TediIdParamSchema)
 			.output(TediScheduleListResponseSchema),
+
+		createEventTrigger: oc
+			.route({
+				method: "POST",
+				path: "/{tediId}/event-triggers",
+				summary:
+					"Run a tedi workflow when a pull request, email, or Slack message arrives",
+				description:
+					"Use the exact connected organization account and an active workflow skill owned by the tedi. Choose pull_request_opened for a GitHub repository, new_email for Gmail Inbox, or new_channel_message for a Slack channel ID. The trigger is ready when the returned status is active. Check list_tedi_schedules before creating a trigger that may already exist.",
+			})
+			.input(CreateTediEventTriggerSchema)
+			.output(ProviderEventStatusSchema),
 
 		inspectRuntimeRecovery: oc
 			.route({

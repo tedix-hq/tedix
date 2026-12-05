@@ -1,5 +1,118 @@
-import { describe, expect, test } from "vite-plus/test";
-import { parseRuntimeSchedules, schedulesFromAdminFetch } from "./schedules";
+import { createRouterClient } from "@orpc/server";
+import { describe, expect, test, vi } from "vite-plus/test";
+import type { BaseContext } from "../../orpc";
+import {
+	createEventTriggerProcedure,
+	listSchedulesProcedure,
+	parseRuntimeSchedules,
+	schedulesFromAdminFetch,
+} from "./schedules";
+
+const tediId = "11111111-1111-4111-8111-111111111111";
+const skillId = "22222222-2222-4222-8222-222222222222";
+const connectionInstanceId = "33333333-3333-4333-8333-333333333333";
+const mocks = vi.hoisted(() => ({
+	listSubscriptions: vi.fn(),
+	registerSubscription: vi.fn(),
+}));
+
+vi.mock("@tedix/db/queries/provider-events", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	listProviderEventSubscriptions: mocks.listSubscriptions,
+}));
+vi.mock("@tedix/db/queries/skill-schedules", () => ({
+	listSkillSchedules: async () => [],
+}));
+vi.mock("../../../services/provider-events/subscriptions", () => ({
+	registerSubscription: mocks.registerSubscription,
+}));
+vi.mock("./runtime-admin", () => ({
+	agentAdminFetch: async () => ({ error: "timeout" }),
+}));
+vi.mock("./helpers", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	requireTediAccess: async () => ({ id: tediId, organizationId: "org-test" }),
+}));
+
+function client(contextOverrides: Partial<BaseContext> = {}) {
+	const context = {
+		authType: "user",
+		organizationId: "org-test",
+		userRole: "owner",
+		db: {},
+		env: {},
+		headers: new Headers(),
+		user: { sub: "operator", permissions: [], roles: [] },
+		...contextOverrides,
+	} as unknown as BaseContext;
+	return createRouterClient(
+		{
+			create: createEventTriggerProcedure,
+			list: listSchedulesProcedure,
+		},
+		{ context },
+	);
+}
+
+describe("event triggers", () => {
+	test("lists GitHub and Gmail triggers even when the schedule runtime is unreachable", async () => {
+		mocks.listSubscriptions.mockResolvedValue([
+			{
+				id: "44444444-4444-4444-8444-444444444444",
+				adapter: "github_webhook",
+				providerId: "github",
+				connectionInstanceId,
+				resourceKey: "example/project",
+				skillId,
+				skillRevision: 1,
+				eventArguments: { pullRequestOpenedOnly: true },
+				status: "active",
+				lastDispatchAt: null,
+			},
+			{
+				id: "55555555-5555-4555-8555-555555555555",
+				adapter: "gmail_inbox",
+				providerId: "google-gmail",
+				connectionInstanceId,
+				resourceKey: "INBOX",
+				skillId,
+				skillRevision: 1,
+				status: "active",
+				lastDispatchAt: null,
+			},
+		]);
+		const result = await client().list({ tediId });
+		expect(mocks.listSubscriptions).toHaveBeenCalledWith(
+			expect.anything(),
+			"org-test",
+			{ tediId },
+		);
+		expect(result).toMatchObject({
+			warning: "Runtime unreachable: timeout",
+			eventTriggers: [
+				{ adapter: "github_webhook", pullRequestOpenedOnly: true },
+				{ adapter: "gmail_inbox", resourceKey: "INBOX", connectionInstanceId },
+			],
+		});
+	});
+
+	test("rejects a tedi caller installing a trigger for a different tedi", async () => {
+		await expect(
+			client({
+				authType: "tedi",
+				tediId: "66666666-6666-4666-8666-666666666666",
+				tediScopes: ["tedis:write"],
+			}).create({
+				event: "new_email",
+				tediId,
+				skillId,
+				skillRevision: 1,
+				connectionInstanceId,
+			}),
+		).rejects.toThrow("A tedi can only install its own event trigger");
+		expect(mocks.registerSubscription).not.toHaveBeenCalled();
+	});
+});
 
 describe("runtime schedules", () => {
 	test("maps a successful admin fetch to contract schedules", () => {

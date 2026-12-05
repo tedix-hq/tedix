@@ -1,7 +1,10 @@
 import { githubWebhookAdapter } from "./signed-webhook";
 import { createRouterClient } from "@orpc/server";
 import type { ProviderEventRegister } from "@tedix/api-contract/schemas/provider-events";
-import { ProviderEventStatusSchema } from "@tedix/api-contract/schemas/provider-events";
+import {
+	isNativeProviderPoll,
+	ProviderEventStatusSchema,
+} from "@tedix/api-contract/schemas/provider-events";
 import {
 	createProviderEventSubscription,
 	getProviderEventSubscription,
@@ -27,8 +30,21 @@ import {
 } from "./types";
 export const RECONCILE_INTERVAL_MS = 5 * 60_000;
 export const RENEW_BEFORE_MS = 60 * 60_000;
+function usesEventPayload(row: Subscription) {
+	return (
+		row.adapter === "mcp_events" ||
+		row.adapter === "github_webhook" ||
+		isNativeProviderPoll(row.adapter)
+	);
+}
 export function statusProjection(row: Subscription) {
-	return ProviderEventStatusSchema.parse(row);
+	return ProviderEventStatusSchema.parse({
+		...row,
+		...(row.adapter === "github_webhook" &&
+		row.eventArguments?.pullRequestOpenedOnly === true
+			? { pullRequestOpenedOnly: true }
+			: {}),
+	});
 }
 export function adapterFor(
 	context: BaseContext,
@@ -134,7 +150,14 @@ export async function registerSubscription(
 		mcpAppId: mcpEvents?.appId ?? null,
 		eventArguments:
 			mcpEvents?.arguments ??
-			(githubWebhook ? { events: githubWebhook.events } : null),
+			(githubWebhook
+				? {
+						events: githubWebhook.events,
+						...(githubWebhook.pullRequestOpenedOnly
+							? { pullRequestOpenedOnly: true }
+							: {}),
+					}
+				: null),
 		eventCursor: null,
 		maxWakesPerHour:
 			mcpEvents?.maxWakesPerHour ?? githubWebhook?.maxWakesPerHour ?? null,
@@ -172,7 +195,12 @@ export async function registerSubscription(
 	let token: string;
 	if (!personal) {
 		token = await resolveProviderEventCredential(context, row);
-		await adapterFor(context, row).validateResource(token, row);
+		if (isNativeProviderPoll(row.adapter)) {
+			const { initializeNativeProviderPoll } = await import("./native-poll");
+			row.eventCursor = await initializeNativeProviderPoll(row, token);
+		} else {
+			await adapterFor(context, row).validateResource(token, row);
+		}
 	}
 	await createProviderEventSubscription(context.db, row);
 	try {
@@ -192,7 +220,7 @@ export async function registerSubscription(
 			);
 		}
 		// Event subscriptions dispatch only received events, never a bare signal.
-		if (row.adapter !== "mcp_events" && row.adapter !== "github_webhook")
+		if (!usesEventPayload(row))
 			await queueReconciliation(context, row, `initial:${row.id}`);
 	} catch (error) {
 		await recordSubscriptionFailure(context, row, error);
@@ -403,8 +431,7 @@ export async function queueReconciliation(
 	);
 	if (!current || current.status === "disabled") return false;
 	// Event deliveries carry their event; a bare reconcile signal has none.
-	if (current.adapter === "mcp_events" || current.adapter === "github_webhook")
-		return false;
+	if (usesEventPayload(current)) return false;
 	const id = await callbackTokenHash(`${row.organizationId}:${row.id}:${key}`);
 	const inserted = await addProviderEventDelivery(context.db, {
 		id,
@@ -418,7 +445,7 @@ export async function queueReconciliation(
 export function reconciliationEvent(
 	row: Subscription,
 	deliveryId: string,
-	// mcp_events: the received event, already wrapped as untrusted data.
+	// Provider input is already wrapped as untrusted data.
 	event?: Record<string, unknown> | null,
 ) {
 	return {

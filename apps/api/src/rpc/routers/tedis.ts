@@ -101,7 +101,10 @@ import {
 	triggerCronSyncProcedure,
 	wake,
 } from "./tedis/runtime";
-import { listSchedulesProcedure } from "./tedis/schedules";
+import {
+	createEventTriggerProcedure,
+	listSchedulesProcedure,
+} from "./tedis/schedules";
 import {
 	deleteSessionProcedure,
 	deleteSessionsProcedure,
@@ -145,6 +148,7 @@ export const tedisContractRouter = tedisOs.router({
 	removeCustomDomain: removeCustomDomainProcedure,
 	getStatus,
 	listSchedules: listSchedulesProcedure,
+	createEventTrigger: createEventTriggerProcedure,
 	inspectRuntimeOutbox: inspectRuntimeOutboxProcedure,
 	inspectRuntimeRecovery: inspectRuntimeRecoveryProcedure,
 	inspectAgentMemory: inspectAgentMemoryProcedure,

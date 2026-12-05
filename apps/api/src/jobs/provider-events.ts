@@ -1,5 +1,6 @@
 import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
 import { createContext } from "../rpc/orpc";
+import { isNativeProviderPoll } from "@tedix/api-contract/schemas/provider-events";
 import {
 	pruneProviderEvents,
 	dueProviderEventSubscriptions,
@@ -45,6 +46,32 @@ export async function maintainProviderEvents(
 				row.organizationId,
 			);
 			const token = await resolveProviderEventCredential(internal, row);
+			if (isNativeProviderPoll(row.adapter)) {
+				const { pollNativeProviderEvents } =
+					await import("../services/provider-events/native-poll");
+				const result = await pollNativeProviderEvents(
+					internal,
+					row,
+					token,
+					leaseUntil,
+				);
+				polled += result.queued;
+				await updateProviderEventSubscription(
+					context.db,
+					row.organizationId,
+					row.id,
+					{
+						status: "active",
+						...(!result.rateLimited ? { lastError: null } : {}),
+						nextReconcileAt: new Date(
+							Date.now() + RECONCILE_INTERVAL_MS,
+						).toISOString(),
+						leaseUntil: null,
+					},
+					leaseUntil,
+				);
+				continue;
+			}
 			if (row.adapter === "mcp_events") {
 				const {
 					pollMcpEvents,

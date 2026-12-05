@@ -161,6 +161,30 @@ export async function receiveGithubWebhook(
 		!events.parse(row.eventArguments?.events).includes(event)
 	)
 		return { status: 403 };
+	if (row.eventArguments?.pullRequestOpenedOnly === true) {
+		const pullRequest = z
+			.object({
+				action: z.string(),
+				pull_request: z.object({
+					id: z.number().int().positive(),
+					number: z.number().int().positive(),
+				}),
+			})
+			.safeParse(payload);
+		if (!pullRequest.success) return { status: 400 };
+		if (pullRequest.data.action !== "opened") return { status: 204 };
+		const { id, number } = pullRequest.data.pull_request;
+		await ingestProviderEvent(context, row, {
+			eventId: String(id),
+			name: row.resourceKey,
+			data: {
+				type: "pull_request_opened",
+				repository: row.resourceKey,
+				number,
+			},
+		});
+		return { status: 202, received: true };
+	}
 	// Delivery headers are unsigned; hash the signed body so changing an id cannot replay a wake.
 	await ingestProviderEvent(context, row, {
 		eventId: await callbackTokenHash(request.body),

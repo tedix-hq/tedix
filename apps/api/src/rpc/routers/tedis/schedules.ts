@@ -16,11 +16,13 @@ import type {
 	TediSchedule,
 	TediScheduleListResponse,
 } from "@tedix/api-contract/schemas/tedi";
+import { listProviderEventSubscriptions } from "@tedix/db/queries/provider-events";
 import { listSkillSchedules } from "@tedix/db/queries/skill-schedules";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
+import { registerSubscription } from "../../../services/provider-events/subscriptions";
+import { createError, ErrorCodes, withAuthorization } from "../../orpc";
 import { agentAdminFetch } from "./runtime-admin";
 import {
-	AUTHZ,
 	authedTedisOs,
 	requireTediAccess,
 	sanitizeProvisioningError,
@@ -124,7 +126,7 @@ export function schedulesFromAdminFetch(
  * gated and never publicly reachable.
  */
 export const listSchedulesProcedure = authedTedisOs.listSchedules
-	.use(AUTHZ.tedisAppsRead)
+	.use(withAuthorization("tedis:read", "apps:read", "tedis:read"))
 	.handler(async ({ input, context }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
 		// A schedule whose params name the private review project makes the
@@ -134,7 +136,7 @@ export const listSchedulesProcedure = authedTedisOs.listSchedules
 			context,
 			tedi.organizationId,
 		);
-		const [runtimeResult, skillSchedules] = await Promise.all([
+		const [runtimeResult, skillSchedules, subscriptions] = await Promise.all([
 			agentAdminFetch(context, tedi, "/__admin/schedules", {
 				method: "GET",
 				timeoutMs: SCHEDULES_TIMEOUT_MS,
@@ -144,9 +146,75 @@ export const listSchedulesProcedure = authedTedisOs.listSchedules
 				limit: 200,
 				...(excludeParamsReferenceId ? { excludeParamsReferenceId } : {}),
 			}),
+			listProviderEventSubscriptions(context.db, tedi.organizationId, {
+				tediId: input.tediId,
+			}),
 		]);
 		return {
 			...schedulesFromAdminFetch(runtimeResult),
 			skillSchedules,
+			eventTriggers: subscriptions.map((row) => ({
+				id: row.id,
+				adapter: row.adapter,
+				providerId: row.providerId,
+				connectionInstanceId: row.connectionInstanceId,
+				resourceKey: row.resourceKey,
+				skillId: row.skillId,
+				skillRevision: row.skillRevision,
+				pullRequestOpenedOnly:
+					row.adapter === "github_webhook" &&
+					row.eventArguments?.pullRequestOpenedOnly === true,
+				status: row.status,
+				lastDispatchAt: row.lastDispatchAt,
+			})),
 		};
+	});
+
+export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
+	.use(withAuthorization("integrations:manage", "tedis:write"))
+	.handler(async ({ input, context }) => {
+		if (context.tediId && context.tediId !== input.tediId)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"A tedi can only install its own event trigger",
+			);
+		const tedi = await requireTediAccess(context, input.tediId);
+		const target = {
+			tediId: tedi.id,
+			skillId: input.skillId,
+			skillRevision: input.skillRevision,
+			connectionInstanceId: input.connectionInstanceId,
+			connectionScope: "tenant" as const,
+		};
+		switch (input.event) {
+			case "pull_request_opened":
+				return registerSubscription(context, tedi.organizationId, {
+					...target,
+					adapter: "github_webhook",
+					providerId: input.providerId,
+					resourceKey: input.repository.toLowerCase(),
+					deliveryMode: "push",
+					githubWebhook: {
+						events: ["pull_request"],
+						pullRequestOpenedOnly: true,
+						maxWakesPerHour: 12,
+					},
+				});
+			case "new_email":
+				return registerSubscription(context, tedi.organizationId, {
+					...target,
+					adapter: "gmail_inbox",
+					providerId: "google-gmail",
+					resourceKey: "INBOX",
+					deliveryMode: "poll",
+				});
+			case "new_channel_message":
+				return registerSubscription(context, tedi.organizationId, {
+					...target,
+					adapter: "slack_channel",
+					providerId: "slack",
+					resourceKey: input.channelId,
+					deliveryMode: "poll",
+				});
+		}
 	});

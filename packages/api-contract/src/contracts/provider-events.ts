@@ -15,8 +15,9 @@ export const providerEventsContract = oc
 			.route({
 				method: "POST",
 				path: "/subscriptions",
-				summary:
-					"Register calendar notifications or MCP event delivery for a tedi skill",
+				summary: "Run a tedi skill when an external event happens",
+				description:
+					"Use the exact connected organization account and an active workflow skill owned by the tedi. For a newly opened GitHub pull request, use github_webhook, the owner/repository resource key, events [pull_request] and pullRequestOpenedOnly true. For new Gmail inbox mail, use gmail_inbox with resourceKey INBOX and deliveryMode poll. For new Slack channel messages, use slack_channel with the channel ID and deliveryMode poll. A trigger is ready when the returned status is active.",
 			})
 			.input(ProviderEventRegisterSchema)
 			.output(ProviderEventStatusSchema),

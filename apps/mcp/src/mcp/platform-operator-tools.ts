@@ -1518,6 +1518,16 @@ export const PLATFORM_OPERATOR_TOOL_DEFINITIONS = [
 
 	// Tedi workforce lifecycle and app access.
 	{ toolId: "list_tedis", endpoint: "tedis/list", kind: "read" },
+	{
+		toolId: "list_tedi_schedules",
+		endpoint: "tedis/listSchedules",
+		kind: "read",
+	},
+	{
+		toolId: "create_tedi_event_trigger",
+		endpoint: "tedis/createEventTrigger",
+		kind: "write",
+	},
 	{ toolId: "get_tedi", endpoint: "tedis/get", kind: "read" },
 	{ toolId: "create_tedi", endpoint: "tedis/create", kind: "write" },
 	{ toolId: "update_tedi", endpoint: "tedis/update", kind: "write" },

@@ -8,6 +8,7 @@ import { DataSensitivitySchema } from "./agent-requests";
 import { ModelGenerationPolicySchema } from "./model-generation";
 import { SkillScheduleSchema } from "./cognitive";
 import { JsonValueSchema } from "./common";
+import { ProviderEventStatusSchema } from "./provider-events";
 import { TediWebSearchPolicySchema } from "./web-search";
 
 // =============================================================================
@@ -728,6 +729,22 @@ export const TediScheduleListResponseSchema = z.object({
 	schedules: z.array(TediScheduleSchema),
 	/** Manifest-owned skill workflow schedules projected from canonical D1. */
 	skillSchedules: z.array(SkillScheduleSchema).optional(),
+	eventTriggers: z
+		.array(
+			ProviderEventStatusSchema.pick({
+				id: true,
+				adapter: true,
+				providerId: true,
+				connectionInstanceId: true,
+				resourceKey: true,
+				skillId: true,
+				skillRevision: true,
+				pullRequestOpenedOnly: true,
+				status: true,
+				lastDispatchAt: true,
+			}),
+		)
+		.optional(),
 	/** Set when the runtime was unreachable or returned a partial read (fail-soft). */
 	warning: z.string().optional(),
 });

@@ -144,6 +144,8 @@ export const OS_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"providerEvents/get": "get_provider_event_subscription",
 	"providerEvents/disable": "disable_provider_event_subscription",
 	"providerEvents/reconcile": "reconcile_provider_event_subscription",
+	"tedis/listSchedules": "list_tedi_schedules",
+	"tedis/createEventTrigger": "create_tedi_event_trigger",
 
 	"osShares/shares/create": "create_os_share_link",
 	"osShares/shares/list": "list_os_share_links",
@@ -317,6 +319,8 @@ export const OS_KIND_OVERRIDES: Record<
 	"providerEvents/get": "read",
 	"providerEvents/disable": "destructive",
 	"providerEvents/reconcile": "destructive",
+	"tedis/listSchedules": "read",
+	"tedis/createEventTrigger": "write",
 
 	"osShares/shares/create": "write",
 	"osShares/shares/list": "read",

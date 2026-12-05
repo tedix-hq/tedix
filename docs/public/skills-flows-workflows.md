@@ -206,7 +206,22 @@ unavailable batch and fails visibly if any singleton remains unjudged. Use
 this pattern only for tool-free judgment; an action may still have happened
 when its acknowledgement was lost.
 
-## Start a skill from upstream MCP events
+## Start a skill when something happens
+
+Ask a tedi in chat to run one of its workflow skills when an event happens.
+For example, “Run PR Review when someone opens a pull request in
+example/project, and run Inbox Triage when a new message arrives in the
+Support Gmail inbox.” Name the account or repository so the tedi can find the
+right connection. For Slack, name the channel the connected account can read.
+
+The tedi uses `create_tedi_event_trigger` with its active workflow
+skill revision and the exact organization connection. GitHub sends a signed
+webhook. Gmail and Slack are checked every five minutes during normal service
+operation, starting from the time the trigger is set up. The skill receives
+the event's item ID and can use its own authorized tools to read the item.
+Use `list_tedi_schedules` to see the triggers with the tedi's other schedules.
+
+### Upstream MCP events
 
 A tedi skill can run when a connected MCP app emits an event. Tedix supports
 the draft MCP Events extension (SEP-3415). The extension is experimental, so

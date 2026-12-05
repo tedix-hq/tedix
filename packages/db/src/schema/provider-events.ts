@@ -11,6 +11,8 @@ export const providerEventSubscriptions = sqliteTable(
 				"microsoft_calendar",
 				"mcp_events",
 				"github_webhook",
+				"gmail_inbox",
+				"slack_channel",
 			],
 		}).notNull(),
 		providerId: text("provider_id").notNull(),

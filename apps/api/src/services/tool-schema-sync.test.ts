@@ -2550,6 +2550,8 @@ it("projects background subscription controls and persistent state with explicit
 		"providerEvents/list",
 		"providerEvents/disable",
 		"providerEvents/reconcile",
+		"tedis/createEventTrigger",
+		"tedis/listSchedules",
 	];
 	const { db, inserts } = makeDb([]);
 	const result = await runToolSchemaSync(db, {
