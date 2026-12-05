@@ -4,8 +4,8 @@ sidebar:
 title: "How work is organized"
 topic: "Platform"
 resource_type: guide
-description: "How a goal, project, epic, Work Item, Attempt and request fit together, who owns each, how new work is sorted, and how an agent finds the next Work Item to do."
-summary: "One top-down page: areas and engagements, epics, Work Items and Attempts, triage, who completes Work, how runners pick work, and an example map of areas to code"
+description: "How a goal, project, work group, Work Item, Attempt and request fit together, who owns each, how new work is sorted, and how an agent finds the next Work Item to do."
+summary: "One top-down page: areas and engagements, work groups, Work Items and Attempts, triage, who completes Work, how runners pick work, and an example map of areas to code"
 read_when:
   - Learning which Tedix record to create for a piece of work
   - Looking for the next Work Item an agent should pick up
@@ -21,25 +21,27 @@ this page top to bottom once; the other guides link back here for these terms.
 
 ## The records, top-down
 
-| Record    | What it is                                                                                                                                                                                                                                                             |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Goal      | Why work exists, with a statement of what success looks like. Projects and epics serve a goal. The API and tools call it an objective.                                                                                                                                 |
-| Project   | Either an **area** or an **engagement**. An area is a standing part of the organization's work with no end date, such as Database, API or CLI. An engagement has an end date, such as a customer pilot, and is archived when it ends.                                  |
-| Epic      | A bounded push toward one outcome, with an owner and a target date. Think of it as an agreement about a result. It groups Work Items, and they may sit in several areas. The API and the CLI call it a case.                                                           |
-| Work Item | One piece of work with a "done when", an owner, a priority, a risk level and the person or agent assigned to do it. This is the unit agents pick up.                                                                                                                   |
-| Attempt   | One try at a Work Item by one person or agent, under a time-limited lease. A Work Item can have several Attempts over its life; only one may be live at a time.                                                                                                        |
-| Request   | A question, a request for input, a handoff or a coordination note addressed to a person. The Decisions page shows open requests as cards, one at a time. A request never gives authority to do Work; only an accepted Work Item does. The API calls it an interaction. |
+| Record     | What it is                                                                                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Goal       | Why work exists, with a statement of what success looks like. Projects and work groups serve a goal. The API and tools call it an objective.                                                                                                                           |
+| Project    | Either an **area** or an **engagement**. An area is a standing part of the organization's work with no end date, such as Database, API or CLI. An engagement has an end date, such as a customer pilot, and is archived when it ends.                                  |
+| Work group | Links Work Items around a deliverable, investigation, or incident. It can span projects and has its own owner, stage, target date, and proof. The API calls it a case.                                                                                                 |
+| Work Item  | One piece of work with a "done when", an owner, a priority, a risk level and the person or agent assigned to do it. This is the unit agents pick up.                                                                                                                   |
+| Attempt    | One try at a Work Item by one person or agent, under a time-limited lease. A Work Item can have several Attempts over its life; only one may be live at a time.                                                                                                        |
+| Request    | A question, a request for input, a handoff or a coordination note addressed to a person. The Decisions page shows open requests as cards, one at a time. A request never gives authority to do Work; only an accepted Work Item does. The API calls it an interaction. |
 
 Give every project one owner, a brief that says what it is for, and a goal.
 Tedix stores areas and engagements as the same kind of record. What tells them
 apart is how you use them: give an engagement a target date and archive it when
 it ends; leave an area open.
 
-Tedix has no sprints and no milestones. When a date matters, open an epic and
-give it a target date. Before you close an epic, record on it what was
-delivered, for example a link to the result. Tedix does not check that for you.
-For a feature or another result due by a date, choose the kind Delivery
-(`delivery` in the API and the CLI).
+Add subtasks to a Work Item when its outcome needs several steps. A subtask
+has its own owner and status. Use a work group when you want to bring existing
+items together, even across projects. An item can belong to more than one group.
+
+For a feature or another result due by a date, choose **Deliverable**
+(`delivery` in the API and CLI). Set a target date when it matters. Before you
+close the group, record the result there, for example with a link to what shipped.
 
 An Attempt is the Work-side record of a try. A run is the saved record of one
 tedi turn or skill run. One Attempt can point at several runs.
@@ -124,7 +126,7 @@ An Attempt has its own state, separate from the Work Item: `queued`,
 `cancelled`. An executor settles an Attempt as `succeeded`, `failed` or
 `cancelled`. Settling an Attempt does not complete the Work Item.
 
-Epics move through `investigating`, `planning`, `executing`, `monitoring` and
+Work groups move through `investigating`, `planning`, `executing`, `monitoring` and
 `closed`.
 
 ## Priority and risk

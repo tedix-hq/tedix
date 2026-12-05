@@ -134,7 +134,7 @@ export function BudgetScopeLink({
 		(scopeType === "project"
 			? "Unknown project"
 			: scopeType === "case"
-				? "Unknown epic"
+				? "Unknown work group"
 				: sentenceCase(scopeType));
 	return href ? (
 		<Link variant="record" href={href}>
@@ -474,7 +474,7 @@ export function WorkCapacityPage({
 										>
 											<SelectItem value="organization">Organization</SelectItem>
 											<SelectItem value="project">Project</SelectItem>
-											<SelectItem value="case">Epic</SelectItem>
+											<SelectItem value="case">Work group</SelectItem>
 											<SelectItem value="work_item">Work Item</SelectItem>
 										</FormSelect>
 									)}
@@ -487,7 +487,7 @@ export function WorkCapacityPage({
 											budgetScopeType === "project"
 												? "Project"
 												: budgetScopeType === "case"
-													? "Epic"
+													? "Work group"
 													: "Work Item"
 										}
 									>

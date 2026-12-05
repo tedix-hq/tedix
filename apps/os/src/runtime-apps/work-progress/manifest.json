@@ -1,6 +1,6 @@
 {
 	"entry": "tedix:runtime/v1",
-	"description": "See live Work counts, blockers and epic waves.",
+	"description": "See live Work counts, blockers and work groups.",
 	"capabilities": [],
 	"config": {
 		"version": 1,

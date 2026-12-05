@@ -52,7 +52,7 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
+import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import {
 	membersListQueryOptions,
@@ -119,7 +119,7 @@ function DueDate({ at }: { at: string }) {
 
 /** Plain names for an epic's kind, in the order the create form offers them. */
 const WORK_EPIC_KIND_LABELS = {
-	delivery: "Delivery",
+	delivery: "Deliverable",
 	investigation: "Investigation",
 	incident: "Incident",
 	customer: "Customer",
@@ -134,7 +134,7 @@ const EPIC_KIND_OPTIONS = Object.entries(WORK_EPIC_KIND_LABELS).map(
 );
 
 const caseFormSchema = z.object({
-	title: z.string().trim().min(1, "Give the epic a name."),
+	title: z.string().trim().min(1, "Give the work group a name."),
 });
 
 const deliveryFormSchema = z.object({
@@ -190,7 +190,7 @@ function EpicDelivery({
 				<SectionHeading>
 					<SectionTitle>Delivery</SectionTitle>
 					<SectionDescription>
-						Who answers for this epic, when it is due, and where the result can
+						Who owns this work group, when it is due, and where the result can
 						be checked.
 					</SectionDescription>
 				</SectionHeading>
@@ -429,15 +429,15 @@ export function WorkCasesPage() {
 	const context = (record: (typeof records)[number]) =>
 		[
 			record.projectId ? projects.get(record.projectId) : null,
-			record.kind === "other" ? null : sentenceCase(record.kind),
+			record.kind === "other" ? null : WORK_EPIC_KIND_LABELS[record.kind],
 		]
 			.filter(Boolean)
 			.join(" · ");
 	return (
 		<Page width="xl">
 			<WorkPageHeader
-				title="Epics"
-				description="Bigger pieces of work inside a project, like an incident, an investigation or a feature. An epic groups several Work Items and has one owner."
+				title="Work groups"
+				description="Link related Work Items around a deliverable, investigation, or incident. They can span projects and share an owner and a target date."
 				action={
 					<Button
 						variant={caseFormOpen ? "outline" : "default"}
@@ -445,12 +445,12 @@ export function WorkCasesPage() {
 						aria-expanded={caseFormOpen}
 						aria-controls="open-case-form"
 					>
-						{caseFormOpen ? "Cancel" : "New epic"}
+						{caseFormOpen ? "Cancel" : "New work group"}
 					</Button>
 				}
 			/>
 			{caseFormOpen ? (
-				<PageSection id="open-case-form" aria-label="New epic">
+				<PageSection id="open-case-form" aria-label="New work group">
 					<NewWorkStreamForm
 						projects={projects}
 						onCreated={async () => {
@@ -466,26 +466,26 @@ export function WorkCasesPage() {
 					/>
 				</PageSection>
 			) : null}
-			<PageSection aria-label="Epics">
+			<PageSection aria-label="Work groups">
 				{query.isPending ? (
 					<WorkListSkeleton />
 				) : query.isError ? (
 					<WorkReadFailure
-						title="Epics unavailable"
+						title="Work groups unavailable"
 						error={query.error}
 						onRetry={() => query.refetch({ cancelRefetch: false })}
 						retrying={query.isFetching}
 					/>
 				) : records.length === 0 ? (
 					<WorkEmpty
-						title="No epics yet"
+						title="No work groups yet"
 						description="Start one when a piece of work will need several Work Items, and more will turn up as you go."
 					/>
 				) : (
 					<>
 						<Collection
 							appearance="inline"
-							aria-label="Epics"
+							aria-label="Work groups"
 							className="border-kumo-line border-y sm:hidden"
 						>
 							{records.map((record) => (
@@ -528,10 +528,13 @@ export function WorkCasesPage() {
 								</li>
 							))}
 						</Collection>
-						<Table scrollLabel="Epics" containerClassName="hidden sm:block">
+						<Table
+							scrollLabel="Work groups"
+							containerClassName="hidden sm:block"
+						>
 							<TableHeader>
 								<TableRow>
-									<TableHead>Epic</TableHead>
+									<TableHead>Work group</TableHead>
 									<TableHead>Stage</TableHead>
 									<TableHead>Owner</TableHead>
 									{anyDue ? <TableHead>Due</TableHead> : null}
@@ -654,7 +657,7 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 		]);
 	const update = useMutation({
 		mutationFn: (stage: (typeof CASE_STAGES)[number]) => {
-			if (!query.data) throw new Error("Epic is not loaded");
+			if (!query.data) throw new Error("Work group is not loaded");
 			return osApi.workItems.updateCase({
 				caseId,
 				expectedVersion: query.data.workCase.version,
@@ -668,7 +671,7 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 			targetResolutionAt: string | null;
 			proofRef: string | null;
 		}) => {
-			if (!query.data) throw new Error("Epic is not loaded");
+			if (!query.data) throw new Error("Work group is not loaded");
 			return osApi.workItems.updateCase({
 				caseId,
 				expectedVersion: query.data.workCase.version,
@@ -695,16 +698,20 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 	if (query.isPending)
 		return (
 			<Page width="lg">
-				<PageBack render={<Link href="/work/cases" />}>All epics</PageBack>
+				<PageBack render={<Link href="/work/cases" />}>
+					All work groups
+				</PageBack>
 				<WorkListSkeleton />
 			</Page>
 		);
 	if (query.isError || !query.data)
 		return (
 			<Page width="lg">
-				<PageBack render={<Link href="/work/cases" />}>All epics</PageBack>
+				<PageBack render={<Link href="/work/cases" />}>
+					All work groups
+				</PageBack>
 				<WorkReadFailure
-					title="Epic unavailable"
+					title="Work group unavailable"
 					error={query.error}
 					onRetry={() => query.refetch({ cancelRefetch: false })}
 					retrying={query.isFetching}
@@ -715,12 +722,12 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 
 	return (
 		<Page width="lg">
-			<PageBack render={<Link href="/work/cases" />}>All epics</PageBack>
+			<PageBack render={<Link href="/work/cases" />}>All work groups</PageBack>
 			<WorkPageHeader
 				title={record.title}
 				description={[
 					record.projectId ? projects.get(record.projectId) : null,
-					record.kind === "other" ? null : sentenceCase(record.kind),
+					record.kind === "other" ? null : WORK_EPIC_KIND_LABELS[record.kind],
 					WORK_STREAM_STAGE_LABELS[record.stage],
 				]
 					.filter(Boolean)
@@ -738,7 +745,7 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 					<SectionHeading>
 						<SectionTitle>Stage</SectionTitle>
 						<SectionDescription>
-							Closing an epic does not finish its Work Items.
+							Work Items keep their own status when a group closes.
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
@@ -813,7 +820,7 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 			</div>
 			<SectionCollection
 				title={`Work Items (${query.data.items.data.length})`}
-				description="Work Items in this epic and why each belongs here."
+				description="Work Items in this group and why each belongs here."
 				empty="No Work Items yet."
 				footer={
 					<PageControls

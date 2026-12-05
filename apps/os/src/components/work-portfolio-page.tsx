@@ -853,7 +853,8 @@ export function GoalsOverview({
 						{OS_COPY.work.objectives}
 					</SectionTitle>
 					<SectionDescription>
-						What success means and the projects and epics serving each goal.
+						What success means and the projects and work groups serving each
+						goal.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -869,7 +870,7 @@ export function GoalsOverview({
 			) : goals.length === 0 ? (
 				<WorkEmpty
 					title="No goals yet"
-					description="Goals describe the success that projects and epics serve."
+					description="Goals describe the success that projects and work groups serve."
 				/>
 			) : (
 				<Collection appearance="inline" aria-label={OS_COPY.work.objectives}>
@@ -914,7 +915,7 @@ export function GoalsOverview({
 										<dd className="m-0">{owner}</dd>
 									</div>
 									<GoalLinks label="Projects" items={servingProjects} />
-									<GoalLinks label="Epics" items={servingEpics} />
+									<GoalLinks label="Work groups" items={servingEpics} />
 								</dl>
 							</li>
 						);

@@ -1797,7 +1797,7 @@ export function WorkItemPage({
 						</div>
 						<div className="min-w-0">
 							<Text as="dt" role="label" tone="secondary">
-								Epic
+								Work groups
 							</Text>
 							<dd className="m-0 flex flex-wrap gap-x-3 gap-y-1">
 								{detail.data?.epics?.length
@@ -1810,7 +1810,7 @@ export function WorkItemPage({
 												{epic.title}
 											</Link>
 										))
-									: "No epic"}
+									: "No work group"}
 							</dd>
 						</div>
 					</dl>

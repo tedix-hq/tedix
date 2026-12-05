@@ -479,7 +479,9 @@ export function AllWorkTable({
 													href={`/work/items/${epic.id}`}
 													className="sm:inline-block sm:max-w-full sm:align-bottom sm:truncate"
 												>
-													{epic.title ? plainWorkText(epic.title) : "Open epic"}
+													{epic.title
+														? plainWorkText(epic.title)
+														: "Open parent item"}
 												</TruncatedWorkLink>
 												{epic.due ? (
 													<>
@@ -492,7 +494,7 @@ export function AllWorkTable({
 												) : null}
 											</>
 										) : (
-											"No epic"
+											"No parent item"
 										)}
 									</Text>
 								</div>

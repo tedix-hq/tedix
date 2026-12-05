@@ -99,15 +99,15 @@ try {
 		await page.getByRole("button", { name: "Board", exact: true }).click();
 		assert.equal(await itemLinks.count(), 151);
 		await page.getByLabel("Board grouping").click();
-		await page.getByRole("option", { name: "Group by epic" }).click();
+		await page.getByRole("option", { name: "Group by work group" }).click();
 		assert.equal(
 			await page
-				.getByRole("region", { name: "No epic", exact: true })
+				.getByRole("region", { name: "No work group", exact: true })
 				.locator('a[href^="/work/items/item-"]')
 				.count(),
 			149,
 		);
-		await page.getByLabel("Work epic").click();
+		await page.getByLabel("Work group").click();
 		await page
 			.getByRole("option", { name: "Supplier launch", exact: true })
 			.click();

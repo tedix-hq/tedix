@@ -69,7 +69,7 @@ export const WORK_VIEWS: readonly WorkView[] = [
 		get label() {
 			return OS_COPY.work.objectives;
 		},
-		description: "Every goal and the projects and epics serving it.",
+		description: "Every goal and the projects and work groups serving it.",
 		group: "planning",
 		to: "/work",
 		search: { app: "portfolio" },
@@ -85,7 +85,7 @@ export const WORK_VIEWS: readonly WorkView[] = [
 	},
 	{
 		id: "cases",
-		label: "Epics",
+		label: "Work groups",
 		description:
 			"Bigger pieces of work that group several Work Items under one owner.",
 		group: "planning",

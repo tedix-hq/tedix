@@ -206,7 +206,7 @@ export function NeedsYouNowSection() {
 						href={`/work/cases/${request.caseId}`}
 						className="min-h-11 py-2"
 					>
-						Linked epic
+						Linked work group
 					</Link>
 				) : request.projectId ? (
 					<Link
@@ -596,7 +596,7 @@ export function WorkInteractionsPage() {
 								{(field, meta) => (
 									<FormSelect field={field} {...meta}>
 										<SelectItem value="work_item">Work Item</SelectItem>
-										<SelectItem value="case">Epic</SelectItem>
+										<SelectItem value="case">Work group</SelectItem>
 										<SelectItem value="project">Project</SelectItem>
 									</FormSelect>
 								)}
@@ -632,7 +632,7 @@ export function WorkInteractionsPage() {
 									contextType === "work_item"
 										? "Work Item"
 										: contextType === "case"
-											? "Epic"
+											? "Work group"
 											: "Project"
 								}
 							>
@@ -640,7 +640,7 @@ export function WorkInteractionsPage() {
 									<FormPicker
 										key={contextType}
 										field={field}
-										label={`Choose ${contextType === "work_item" ? "a Work Item" : contextType === "case" ? "an epic" : "a project"}`}
+										label={`Choose ${contextType === "work_item" ? "a Work Item" : contextType === "case" ? "a work group" : "a project"}`}
 										options={
 											contextType === "work_item"
 												? workItemPicker.options

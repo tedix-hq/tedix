@@ -200,7 +200,7 @@ export function WorkDashboardApp({
 				? (map.data?.objectives.find((goal) => goal.id === scope.objectiveId)
 						?.title ?? "Goal")
 				: scope.kind === "epic"
-					? (epics[0]?.title ?? "Epic")
+					? (epics[0]?.title ?? "Work group")
 					: (map.data?.projects.find((project) => project.id === projectId)
 							?.name ?? "Area");
 
@@ -323,7 +323,7 @@ export function WorkDashboardApp({
 				<Tile label="Running now" value={runningRows.length} />
 				<Tile label="Stuck" value={stuckRows.length} tone="warning" />
 				<Tile label="Landed, not checked" value={landedRows.length} />
-				<Tile label="Open epics" value={epics.length} />
+				<Tile label="Open work groups" value={epics.length} />
 			</div>
 
 			<section aria-labelledby="dash-needs-you" className="grid gap-2">
@@ -345,9 +345,9 @@ export function WorkDashboardApp({
 			</section>
 
 			<section aria-labelledby="dash-epics" className="grid gap-2">
-				<SectionTitle id="dash-epics">Epics</SectionTitle>
+				<SectionTitle id="dash-epics">Work groups</SectionTitle>
 				{epics.length === 0 ? (
-					<Text tone="secondary">No open epics here.</Text>
+					<Text tone="secondary">No open work groups here.</Text>
 				) : (
 					<ul className="grid gap-2">
 						{epics.map((epic, index) => {

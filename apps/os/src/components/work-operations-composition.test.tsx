@@ -280,7 +280,7 @@ it("completes an eligible task only after confirmation and keeps a refusal visib
 	expect(complete()).toBeUndefined();
 });
 
-describe("Epics", () => {
+describe("Work groups", () => {
 	const asOwner = (element: ReactNode) => (
 		<WorkActorOwnerContext.Provider value={OWNER}>
 			{element}
@@ -306,10 +306,10 @@ describe("Epics", () => {
 		const page = await mount(asOwner(<WorkCasesPage />));
 		const root = page.host.querySelector('[data-slot="page"]')!;
 		expect(root.className).toBe(pageClass("xl"));
-		expect(page.host.querySelector("h1")?.textContent).toBe("Epics");
-		const list = page.host.querySelector('section[aria-label="Epics"]')!;
+		expect(page.host.querySelector("h1")?.textContent).toBe("Work groups");
+		const list = page.host.querySelector('section[aria-label="Work groups"]')!;
 		const create = [...page.host.querySelectorAll("button")].find(
-			(button) => button.textContent?.trim() === "New epic",
+			(button) => button.textContent?.trim() === "New work group",
 		)!;
 		expect(create.closest('[data-slot="page-actions"]')).not.toBeNull();
 		expect(create.getAttribute("aria-expanded")).toBe("false");
@@ -321,7 +321,7 @@ describe("Epics", () => {
 			form.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 		// A tappable mobile list beside the uncompressed desktop table.
-		const mobile = page.host.querySelector('ul[aria-label="Epics"]')!;
+		const mobile = page.host.querySelector('ul[aria-label="Work groups"]')!;
 		expect(mobile.classList.contains("sm:hidden")).toBe(true);
 		expect(mobile.querySelector("[data-mobile-case-row]")).not.toBeNull();
 		expect(mobile.querySelector("[data-mobile-case-owner]")).not.toBeNull();
@@ -339,11 +339,11 @@ describe("Epics", () => {
 		expect(page.host.textContent).not.toContain("Not committed");
 		expect(
 			[...page.host.querySelectorAll("th")].map((th) => th.textContent),
-		).toEqual(["Epic", "Stage", "Owner"]);
+		).toEqual(["Work group", "Stage", "Owner"]);
 
 		await page.submit("Create");
 		expect(mutations("workItems.createCase")).toEqual([]);
-		expect(page.host.textContent).toContain("Give the epic a name.");
+		expect(page.host.textContent).toContain("Give the work group a name.");
 		await page.type("Name", "  Refund backlog  ");
 		await page.submit("Create");
 		expect(mutations("workItems.createCase")[0]).toMatchObject({
@@ -357,7 +357,7 @@ describe("Epics", () => {
 		viewport(true);
 		const page = await mount(asOwner(<WorkCasesPage />));
 		const create = [...page.host.querySelectorAll("button")].find(
-			(button) => button.textContent?.trim() === "New epic",
+			(button) => button.textContent?.trim() === "New work group",
 		)!;
 		expect(page.host.querySelector("#open-case-form")).toBeNull();
 		await act(async () => create.click());
@@ -367,11 +367,11 @@ describe("Epics", () => {
 		expect(page.host.querySelector("#open-case-form")).toBeNull();
 	});
 
-	it("creates an epic as Other unless a kind such as Delivery is chosen", async () => {
+	it("creates a work group as Other unless a kind such as Deliverable is chosen", async () => {
 		const page = await mount(asOwner(<WorkCasesPage />));
 		const open = () =>
 			[...page.host.querySelectorAll("button")]
-				.find((button) => button.textContent?.trim() === "New epic")!
+				.find((button) => button.textContent?.trim() === "New work group")!
 				.click();
 		await act(async () => open());
 		await page.type("Name", "Supplier audit");
@@ -381,7 +381,7 @@ describe("Epics", () => {
 		});
 		await act(async () => open());
 		await page.type("Name", "Invoice export");
-		await page.pick("Choose kind", "Delivery");
+		await page.pick("Choose kind", "Deliverable");
 		await page.submit("Create");
 		expect(mutations("workItems.createCase")[1]).toMatchObject({
 			title: "Invoice export",

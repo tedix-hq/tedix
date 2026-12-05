@@ -496,7 +496,7 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 						? [
 								{
 									id: "none",
-									title: "No epic",
+									title: "No work group",
 									items: work.filter((item) => !item.epics?.length),
 								},
 							]
@@ -577,11 +577,11 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 						]}
 					/>
 					<Picker
-						name="Work epic"
+						name="Work group"
 						value={effectiveEpicId}
 						onChange={setEpicId}
 						options={[
-							{ value: "all", label: "All epics" },
+							{ value: "all", label: "All work groups" },
 							...epics.map((epic) => ({ value: epic.id, label: epic.title })),
 						]}
 					/>
@@ -618,7 +618,7 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 								onChange={setBoardGrouping}
 								options={[
 									{ value: "status", label: "Group by status" },
-									{ value: "epic", label: "Group by epic" },
+									{ value: "epic", label: "Group by work group" },
 								]}
 							/>
 							<Button

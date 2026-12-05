@@ -381,7 +381,7 @@ function EpicNode({
 							value={Math.round(progress.percentDone * 100)}
 						/>
 						<Link href={`/work/items/${epic.id}`} variant="record">
-							Open epic
+							Open parent item
 						</Link>
 						{subEpics.length ? (
 							<ul className="m-0 grid list-none gap-2 p-0">
@@ -489,7 +489,7 @@ function PurposeTree({ map, now }: { map: WorkMap; now: number }) {
 		<section aria-labelledby="work-map-purpose" className="grid gap-3">
 			<SectionTitle id="work-map-purpose">Purpose and progress</SectionTitle>
 			{roots.length === 0 ? (
-				<Text tone="secondary">No epics yet: no open item has child Work.</Text>
+				<Text tone="secondary">No open Work Items have subtasks.</Text>
 			) : (
 				[...byPurpose].map(([key, epics]) => {
 					const [kind, id] = key.split(":");
@@ -518,7 +518,7 @@ function PurposeTree({ map, now }: { map: WorkMap; now: number }) {
 				})
 			)}
 			<Text role="label" tone="secondary">
-				{loose.length} open items are not part of an epic
+				{loose.length} open items sit outside these task trees
 				{orphans.length ? `; ${orphans.length} have no purpose at all` : ""}.
 			</Text>
 			{orphans.length ? (

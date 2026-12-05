@@ -565,7 +565,9 @@ export async function runWorkIphone(
 			}
 		} else {
 			await check("/work/cases", "[data-mobile-case-row]");
-			await page.getByRole("button", { name: "New epic", exact: true }).click();
+			await page
+				.getByRole("button", { name: "New work group", exact: true })
+				.click();
 			for (const failure of await layoutFailures(page))
 				failures.push(`/work/cases form: ${failure}`);
 			await targets(

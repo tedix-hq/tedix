@@ -115,7 +115,7 @@ export function interactionContextLabel(
 ): string {
 	if (labels.workItemTitle) return labels.workItemTitle;
 	if (request.workItemId) return "Work item";
-	if (request.caseId) return labels.epicTitle || "Unknown epic";
+	if (request.caseId) return labels.epicTitle || "Unknown work group";
 	if (request.projectId) return labels.projectName || "Unknown project";
 	return "Context unavailable";
 }

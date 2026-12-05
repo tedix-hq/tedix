@@ -27,17 +27,19 @@ export function ProjectEpics({ projectId }: { projectId: string }) {
 	if (epics.isError)
 		return (
 			<WorkReadFailure
-				title="Open epics unavailable"
-				fallback="This project's epics could not be loaded. Try again."
+				title="Open work groups unavailable"
+				fallback="This project's work groups could not be loaded. Try again."
 				error={epics.error}
 			/>
 		);
 	return (
 		<SectionCollection
-			title="Open epics"
+			title="Open work groups"
 			description="Bigger pieces of work in this project that are not closed yet."
 			empty={
-				epics.isPending ? "Loading epics…" : "No open epics in this project."
+				epics.isPending
+					? "Loading work groups…"
+					: "No open work groups in this project."
 			}
 		>
 			{(epics.data?.data ?? []).map((epic) => (
