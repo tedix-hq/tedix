@@ -1299,13 +1299,16 @@ describe("external-agent CLI session", () => {
 		).not.toContain("m2m-exchange-bearer");
 	});
 
-	test("starts a stored-key profile with its own M2M binding after enrollment", async () => {
+	test("resumes approved stored-key migration from a new session and saves the M2M binding", async () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);
 		process.env.TEDIX_CONFIG_DIR = configDir;
-		process.env.TEDIX_AGENT_SESSION = "codex:session-1";
+		process.env.TEDIX_AGENT_SESSION = "codex:before-approval";
 		const apiKeyId = "22222222-2222-4222-8222-222222222222";
 		const scopes = ["mcp:work.read"];
+		const approvalId = "45fe93d1-eba1-4f72-bf95-36842a9693b7";
+		let requestedInput: Record<string, unknown> | undefined;
+		let approved = false;
 		writeExternalAgentProfile("tedix", {
 			organizationId: ORG,
 			principalId: PRINCIPAL,
@@ -1318,7 +1321,7 @@ describe("external-agent CLI session", () => {
 			createdAt: "2026-07-22T00:00:00.000Z",
 			sessions: {},
 		});
-		const started = await startExternalAgentSession({
+		const options = {
 			workspace: "tedix",
 			workspaceCredential: { loginId: "owner", org: "org_tedix" },
 			mcpUrl: M2M.resource,
@@ -1330,14 +1333,25 @@ describe("external-agent CLI session", () => {
 			modelVersion: "2026-07-22",
 			createClient: () => ({
 				runCode: async (source) => {
-					const args = JSON.parse(
+					const { _meta, ...args } = JSON.parse(
 						/create_external_agent_principal\((.*)\)$/s.exec(source)![1]!,
-					);
+					) as Record<string, unknown>;
 					expect(args.migrateStoredKey).toEqual({
 						principalId: PRINCIPAL,
 						apiKeyId,
 					});
 					expect(args.scopes).toEqual(scopes);
+					if (!approved) {
+						expect(_meta).toBeUndefined();
+						requestedInput = args;
+						throw new Error(
+							`Human approval required. Request ${approvalId} (pending): https://os.example/work/approvals#${approvalId}. No side effect was executed.`,
+						);
+					}
+					expect(_meta).toEqual({
+						"com.tedix/approvalRequestId": approvalId,
+					});
+					expect(requestedInput).toEqual(args);
 					return principalResult();
 				},
 				close: async () => {},
@@ -1357,10 +1371,20 @@ describe("external-agent CLI session", () => {
 					descopeTenantId: "org_tedix",
 				},
 			],
-		});
+		} satisfies Parameters<typeof startExternalAgentSession>[0];
+		await expect(startExternalAgentSession(options)).rejects.toThrow(
+			`waiting for owner approval ${approvalId}`,
+		);
+		expect(readExternalAgentProfile("tedix")?.aihClient).toBeUndefined();
+
+		approved = true;
+		process.env.TEDIX_AGENT_SESSION = "codex:session-1";
+		const started = await startExternalAgentSession(options);
 		expect(started.profile.principalId).toBe(PRINCIPAL);
-		expect(externalAgentStatus("tedix").credentialKind).toBe("aih_m2m");
+		expect(started.session.externalSessionKey).toBe("codex:session-1");
+		expect(readExternalAgentProfile("tedix")?.aihClient).toEqual(M2M);
 		expect(readExternalAgentProfile("tedix")?.rawApiKey).toBeUndefined();
+		expect(readBootstrapApproval("tedix")).toBeNull();
 	});
 
 	test("retries issuance contention beyond the former fixed ceiling", async () => {

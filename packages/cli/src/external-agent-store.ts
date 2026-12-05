@@ -230,7 +230,7 @@ function pruneCompanionCredentials(
 }
 
 /**
- * A first-time bootstrap whose credential issuance parked on an owner approval.
+ * A bootstrap or stored-key migration parked on an owner approval.
  * The next start of the same slot retries the identical call with this id
  * instead of opening another request.
  */
@@ -402,18 +402,30 @@ function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
 		if (isRecord(parsed.bootstrapApprovals))
 			for (const [slot, value] of Object.entries(parsed.bootstrapApprovals)) {
 				if (
-					!workspaces[slot] &&
-					isRecord(value) &&
-					typeof value.approvalRequestId === "string" &&
-					value.approvalRequestId.length > 0 &&
-					isRecord(value.input) &&
-					typeof value.requestedAt === "string"
+					!isRecord(value) ||
+					typeof value.approvalRequestId !== "string" ||
+					!value.approvalRequestId ||
+					!isRecord(value.input) ||
+					typeof value.requestedAt !== "string"
 				)
-					bootstrapApprovals[slot] = {
-						approvalRequestId: value.approvalRequestId,
-						input: value.input,
-						requestedAt: value.requestedAt,
-					};
+					continue;
+				const profile = workspaces[slot];
+				const migration = value.input.migrateStoredKey;
+				const matchesMigration =
+					profile?.rawApiKey &&
+					!profile.aihClient &&
+					profile.credentialSource !== "proxy" &&
+					isRecord(migration) &&
+					migration.principalId === profile.principalId &&
+					migration.apiKeyId === profile.apiKeyId &&
+					value.input.organizationId === profile.organizationId &&
+					value.input.key === profile.key;
+				if (profile && !matchesMigration) continue;
+				bootstrapApprovals[slot] = {
+					approvalRequestId: value.approvalRequestId,
+					input: value.input,
+					requestedAt: value.requestedAt,
+				};
 			}
 		const profileAliases: Record<string, string> = {};
 		if (isRecord(parsed.profileAliases))

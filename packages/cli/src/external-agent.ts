@@ -1124,7 +1124,6 @@ async function startExternalAgentSessionLocked(
 					throw error;
 				}
 			}
-			clearBootstrapApproval(slot);
 			const credential = isRecord(principal.credential)
 				? principal.credential
 				: null;
@@ -1191,6 +1190,7 @@ async function startExternalAgentSessionLocked(
 				};
 				writeExternalAgentProfile(slot, profile);
 			}
+			clearBootstrapApproval(slot);
 		} finally {
 			await ownerClient.close();
 		}
