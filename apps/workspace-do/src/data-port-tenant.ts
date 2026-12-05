@@ -83,8 +83,11 @@ import {
 	ensureOsWorkspaceResource,
 	findOsWorkspaceTenantResource,
 	getOsWorkspaceResource,
+	listOsWorkspaceResources,
+	listOsWorkspaceSkillLinkCandidates,
 	projectOsWorkspaceResource,
 } from "@tedix/db/queries/os-workspaces/resources";
+import { isWorkspaceSkillResource } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools";
 import {
 	PersonalResourceToolBindingSchema,
@@ -131,6 +134,7 @@ import type { Project } from "@tedix/db/schema/projects";
 import {
 	factoryTimestampMs,
 	listFactoryHealth,
+	listFactoryRunFailedSteps,
 } from "@tedix/db/queries/factories";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { WORKSPACE_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
@@ -1919,34 +1923,65 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 				Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === today
 			);
 		};
-		const reached = (
-			await listFactoryHealth(this.deps.core, {
+		const [health, links, candidates] = await Promise.all([
+			listFactoryHealth(this.deps.core, {
 				orgId: this.deps.organizationId,
 				now,
 				runLimit,
-			})
-		).filter(
+			}),
+			projectIds &&
+				listOsWorkspaceResources(this.deps.core, {
+					...this.scope,
+					status: "active",
+					limit: 500,
+				}),
+			projectIds &&
+				listOsWorkspaceSkillLinkCandidates(this.deps.core, this.scope),
+		]);
+		const workspaceSkills = new Set([
+			...(links ?? [])
+				.filter(isWorkspaceSkillResource)
+				.map((link) => link.providerResourceId),
+			...(candidates ?? []).map((candidate) => candidate.skillId),
+		]);
+		const reached = health.filter(
 			(entry) =>
 				(!projectIds ||
 					entry.workspaceId === this.deps.workspaceId ||
+					workspaceSkills.has(entry.skillId) ||
 					(!!entry.projectId && projectIds.includes(entry.projectId))) &&
 				(!wanted || entry.slug === wanted || entry.skillId === wanted),
+		);
+		const failedSteps = await listFactoryRunFailedSteps(
+			this.deps.core,
+			this.deps.organizationId,
+			reached.flatMap((entry) =>
+				entry.runs
+					.filter((run) => run.status === "failed")
+					.map((run) => run.runId),
+			),
 		);
 		const factories = reached.map((entry) => {
 			// Today's failures first, then the rest newest first.
 			const runs = entry.runs
-				.map((run) => ({
-					runId: run.runId,
-					status: run.status,
-					trigger: run.trigger,
-					today: isToday(run.firedAt ?? run.finishedAt),
-					firedAt: run.firedAt,
-					finishedAt: run.finishedAt,
-					error: run.error
-						? wrapUntrustedInput(run.error.slice(0, 500), "factory_run_error")
-						: null,
-					delivered: run.delivered,
-				}))
+				.map((run) => {
+					const failedStep = failedSteps.get(run.runId);
+					return {
+						runId: run.runId,
+						status: run.status,
+						trigger: run.trigger,
+						today: isToday(run.firedAt ?? run.finishedAt),
+						firedAt: run.firedAt,
+						finishedAt: run.finishedAt,
+						error: run.error
+							? wrapUntrustedInput(run.error.slice(0, 500), "factory_run_error")
+							: null,
+						failedStep: failedStep
+							? wrapUntrustedInput(failedStep, "factory_run_step")
+							: null,
+						delivered: run.delivered,
+					};
+				})
 				.sort(
 					(a, b) =>
 						Number(b.today && b.status === "failed") -

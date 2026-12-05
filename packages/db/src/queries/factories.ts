@@ -22,6 +22,7 @@ import {
 	eq,
 	inArray,
 	isNotNull,
+	like,
 	ne,
 	or,
 	type SQLWrapper,
@@ -30,10 +31,11 @@ import {
 import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias, type PgTable } from "drizzle-orm/pg-core";
 import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead } from "../core-store/dialect";
+import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	skillEntries as d1SkillEntries,
+	skillRunArtifacts as d1SkillRunArtifacts,
 	skillRuns as d1SkillRuns,
 	skillSchedules as d1SkillSchedules,
 } from "../schema/cognitive";
@@ -598,6 +600,63 @@ export interface ListFactoryHealthParams {
 	now: Date;
 	/** Runs returned per factory (newest first). */
 	runLimit: number;
+}
+
+/** Attribute a run failure only when the recorded step error agrees with it. */
+export async function listFactoryRunFailedSteps(
+	db: DbQueryClient,
+	orgId: string,
+	runIds: string[],
+): Promise<Map<string, string>> {
+	const steps = new Map<string, string>();
+	if (runIds.length === 0) return steps;
+	const runs = coreTable(db, d1SkillRuns);
+	const artifacts = coreTable(db, d1SkillRunArtifacts);
+	const rows = await db
+		.select({
+			runId: runs.id,
+			epoch: runs.executionEpoch,
+			runError: sql<string | null>`substr(${runs.error}, 1, 1200)`.as(
+				"run_error",
+			),
+			path: artifacts.path,
+			body: artifacts.contentInline,
+		})
+		.from(artifacts)
+		// Start at the requested run ids instead of all failed runs in the org.
+		.crossJoin(runs)
+		.where(
+			and(
+				eq(runs.id, artifacts.runId),
+				eq(runs.organizationId, orgId),
+				eq(runs.status, "failed"),
+				anyIds(db, artifacts.runId, runIds),
+				eq(artifacts.outcome, "failure"),
+				like(artifacts.path, "outputs/x:%.error.json"),
+			),
+		)
+		.orderBy(desc(artifacts.createdAt), desc(artifacts.path));
+	for (const row of rows) {
+		if (!row.body || steps.has(row.runId)) continue;
+		const match = /^outputs\/x:([^/]+)\.error\.json$/.exec(row.path);
+		if (!match) continue;
+		try {
+			const evidence = JSON.parse(row.body);
+			const message = evidence?.error?.message;
+			const error = summarizeRunError(row.runError);
+			if (
+				(evidence?.executionEpoch ?? 0) === row.epoch &&
+				typeof message === "string" &&
+				error &&
+				summarizeRunError(message.slice(0, 1200)) === error
+			) {
+				steps.set(row.runId, decodeURIComponent(match[1]!));
+			}
+		} catch {
+			// Old or malformed artifacts cannot identify a failing step.
+		}
+	}
+	return steps;
 }
 
 /** Every factory with its verdict, in one D1 round trip. */

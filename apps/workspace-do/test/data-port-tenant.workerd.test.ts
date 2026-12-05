@@ -15,11 +15,25 @@ import {
 	osWorkspaceCollaborators,
 	osWorkspaceShareLinks,
 } from "@tedix/db/schema/os-collaborators";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import {
+	osWorkspaceProjects,
+	osWorkspaceResources,
+	osWorkspaces,
+} from "@tedix/db/schema/os-workspaces";
+import {
+	skillEntries,
+	skillRunArtifacts,
+	skillRuns,
+	skillSchedules,
+} from "@tedix/db/schema/cognitive";
+import { projects } from "@tedix/db/schema/projects";
+import { tedis } from "@tedix/db/schema/tedis";
+import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import {
 	workAttemptMessages,
 	workAttempts,
 	workAttemptSteps,
+	workItemComments,
 	workItems,
 } from "@tedix/db/schema/work-items";
 import { getTableColumns, getTableName } from "drizzle-orm";
@@ -72,6 +86,91 @@ function port(
 }
 
 describe("workspace agent data storage", () => {
+	test("reads an unbound factory through its workspace Output and identifies the failed step", async () => {
+		const { DB } = env as unknown as WorkspaceEnv;
+		const now = new Date();
+		const earlier = new Date(now.getTime() - 86_400_000).toISOString();
+		await DB.batch([
+			...[
+				osWorkspaces,
+				osWorkspaceProjects,
+				osWorkspaceResources,
+				skillEntries,
+				skillRunArtifacts,
+				skillRuns,
+				skillSchedules,
+				projects,
+				tedis,
+				workspaceOutputIndex,
+				workItems,
+				workItemComments,
+			].map((table) => DB.prepare(ddl(table))),
+			DB.prepare(
+				"INSERT INTO os_workspaces (id, organization_id, name) VALUES (?, ?, 'Factory reports')",
+			).bind(scope.workspaceId, scope.organizationId),
+			DB.prepare(
+				"INSERT INTO skill_entries (id, organization_id, title, slug, lifecycle_state) VALUES ('tracker', ?, 'Track replies', 'track', 'active'), ('unrelated', ?, 'Other factory', 'other', 'active')",
+			).bind(scope.organizationId, scope.organizationId),
+			DB.prepare(
+				"INSERT INTO skill_schedules (id, organization_id, skill_id, cron, enabled, next_fire_at) VALUES ('track-schedule', ?, 'tracker', '0 7 * * *', 1, ?), ('other-schedule', ?, 'unrelated', '0 7 * * *', 1, ?)",
+			).bind(
+				scope.organizationId,
+				now.toISOString(),
+				scope.organizationId,
+				now.toISOString(),
+			),
+			DB.prepare(
+				"INSERT INTO skill_runs (id, organization_id, skill_id, execution_epoch, status, error, started_at, completed_at, created_by) VALUES ('track-failed', ?, 'tracker', 1, 'failed', 'Error: Request timed out after 15000ms', ?, ?, 'schedule'), ('track-done', ?, 'tracker', 0, 'completed', NULL, ?, ?, 'schedule')",
+			).bind(
+				scope.organizationId,
+				now.toISOString(),
+				now.toISOString(),
+				scope.organizationId,
+				earlier,
+				earlier,
+			),
+			DB.prepare(
+				"INSERT INTO workspace_output_index (revision_id, organization_id, workspace_id, skill_id, skill_run_id, revision_created_at) VALUES ('track-revision', ?, ?, 'tracker', 'track-done', ?)",
+			).bind(scope.organizationId, scope.workspaceId, earlier),
+			DB.prepare(
+				"INSERT INTO skill_run_artifacts (id, run_id, path, outcome, content_inline, created_at) VALUES ('terminal', 'track-failed', 'outputs/x:write-current-ledger.error.json', 'failure', ?, ?), ('stale', 'track-failed', 'outputs/x:previous-step.error.json', 'failure', ?, ?)",
+			).bind(
+				JSON.stringify({
+					executionEpoch: 1,
+					error: { message: "Request timed out after 15000ms" },
+				}),
+				earlier,
+				JSON.stringify({
+					executionEpoch: 0,
+					error: { message: "Request timed out after 15000ms" },
+				}),
+				now.toISOString(),
+			),
+		]);
+		const data = port(new Proxy({} as TenantStoreDb, { get: unused }), true, {
+			actorKind: "tedi",
+			core: createDbQueryClient(DB),
+		});
+		expect((await data.factoryHealth({})).factories).toEqual([
+			expect.objectContaining({
+				slug: "track",
+				runs: [
+					expect.objectContaining({
+						runId: "track-failed",
+						status: "failed",
+						error: expect.stringContaining("Request timed out after 15000ms"),
+						failedStep: expect.stringContaining("write-current-ledger"),
+					}),
+					expect.objectContaining({
+						runId: "track-done",
+						status: "completed",
+						failedStep: null,
+					}),
+				],
+			}),
+		]);
+	});
+
 	test("rejects revision and sheet-block R2 writes after the organization purge fence", async () => {
 		const organizationId = "org_output_fence_fixture";
 		const first = await storeOutputBody(

@@ -195,6 +195,7 @@ export interface FactoryHealthReport {
 			firedAt: string | null;
 			finishedAt: string | null;
 			error: string | null;
+			failedStep: string | null;
 			delivered: number;
 		}>;
 	}>;
