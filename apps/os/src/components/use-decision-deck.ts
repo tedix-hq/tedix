@@ -26,7 +26,7 @@ import { DeckRemainingContext } from "@/components/deck-presentation-context";
 import { markCardDetails } from "@/lib/card-first-view";
 import { useDeckViewport } from "@/lib/use-deck-viewport";
 import { useDecisionInstrumentation } from "@/lib/use-decision-instrumentation";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	DEFAULT_DECK_ROUTING,
@@ -178,32 +178,59 @@ export function useDecisionDeck(
 	}, [profile.data?.id, client]);
 	const practiceMode = mode === "practice";
 	const waitingMode = mode === "waiting";
-	const { rows, rank, compare } = projectDecisionDeck({
-		config,
-		mode,
-		decisions,
-		history: history.data?.data ?? [],
-		learningModel: learningModel.data,
-		now,
-		timeZone,
-	});
-	// The agent tool answers "what is waiting?" in any mode, so the overview is
-	// projected even while another view is on screen.
-	const waitingRows = (
-		waitingMode
-			? rows
-			: projectDecisionDeck({
-					config,
-					mode: "waiting",
-					decisions,
-					history: [],
-					learningModel: learningModel.data,
-					now,
-					timeZone,
-				}).rows
-	)
-		.sort(compare)
-		.filter((row) => !optimisticIds.includes(row.id));
+	// Answering or paging a card changes none of these, so the queue keeps its
+	// projection across those renders.
+	const { requests, work, factoryCards, factoryWaiting } = decisions;
+	const runtime = decisions.approvals.data;
+	const { rows, rank, compare } = useMemo(
+		() =>
+			projectDecisionDeck({
+				config,
+				mode,
+				decisions: {
+					requests,
+					work,
+					approvals: { data: runtime },
+					factoryCards,
+					factoryWaiting,
+				},
+				history: history.data?.data ?? [],
+				learningModel: learningModel.data,
+				now,
+				timeZone,
+			}),
+		[
+			config,
+			mode,
+			requests,
+			work,
+			runtime,
+			factoryCards,
+			factoryWaiting,
+			history.data,
+			learningModel.data,
+			now,
+			timeZone,
+		],
+	);
+	// The agent tool answers "what is waiting?" in any mode. Outside the waiting
+	// view the overview is projected only when the tool reads it.
+	const settleWaiting = (waiting: typeof rows) =>
+		waiting.sort(compare).filter((row) => !optimisticIds.includes(row.id));
+	const waitingView = waitingMode ? settleWaiting(rows) : null;
+	const waitingRows = () =>
+		waitingView ??
+		settleWaiting(
+			projectDecisionDeck({
+				config,
+				mode: "waiting",
+				decisions,
+				history: [],
+				learningModel: learningModel.data,
+				now,
+				timeZone,
+			}).rows,
+		);
 	type FilterRow = {
 		origin?: CardOrigin;
 		askKind: string;
@@ -582,19 +609,21 @@ export function useDecisionDeck(
 				id: row.id,
 				label: row.label.slice(0, 160),
 			})),
-			waiting: waitingRows.map((row) => ({
-				id: row.id,
-				kind: row.kind,
-				askKind: row.askKind,
-				label: row.label.slice(0, 160),
-				source: row.sourceLabel,
-				project: projectLabel(row.project) ?? row.project,
-				requestedAt: row.requestedAt,
-				deadline: row.deadline,
-				overdue: row.overdue,
-				expired: row.expired ?? false,
-				costOfWaiting: row.costOfWaiting,
-			})),
+			get waiting() {
+				return waitingRows().map((row) => ({
+					id: row.id,
+					kind: row.kind,
+					askKind: row.askKind,
+					label: row.label.slice(0, 160),
+					source: row.sourceLabel,
+					project: projectLabel(row.project) ?? row.project,
+					requestedAt: row.requestedAt,
+					deadline: row.deadline,
+					overdue: row.overdue,
+					expired: row.expired ?? false,
+					costOfWaiting: row.costOfWaiting,
+				}));
+			},
 			agent: agentSlots.card.get,
 			notUseful: agentSlots.notUseful.get,
 			later,
@@ -608,6 +637,9 @@ export function useDecisionDeck(
 		() => {
 			clearFocusCard();
 			setIndex(0);
+		},
+		() => {
+			if (selected) setFocusCard(selected.id);
 		},
 	);
 

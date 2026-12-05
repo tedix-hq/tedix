@@ -5,11 +5,15 @@ import {
 } from "@tanstack/react-query";
 import { createContext } from "react";
 
-/** `errorShownInline`: the caller shows a failure itself, so the Deck adds no toast. */
+/**
+ * `errorShownInline`: the caller shows a failure itself, so the Deck adds no
+ * toast while the card stays on screen. `untilSaved`: keep the card until the
+ * write succeeds, for a confirmation sheet that shows progress and failures.
+ */
 export const OptimisticDeckDecisionContext = createContext<
 	| ((
 			write: () => Promise<unknown>,
-			options?: { errorShownInline?: boolean },
+			options?: { errorShownInline?: boolean; untilSaved?: boolean },
 	  ) => Promise<unknown>)
 	| null
 >(null);

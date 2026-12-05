@@ -15,7 +15,8 @@ export function useMoreBelow<T extends HTMLElement>() {
 				"data-more-below",
 				node.scrollTop + node.clientHeight < node.scrollHeight - 1,
 			);
-		update();
+		// The observer's first report comes after layout and before paint, so
+		// attaching never forces a layout of the new card.
 		const observer = new ResizeObserver(update);
 		observer.observe(node);
 		for (const child of node.children) observer.observe(child);

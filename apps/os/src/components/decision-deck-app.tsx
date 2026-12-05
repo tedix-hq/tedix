@@ -7,10 +7,10 @@ import { respondConfirmed } from "@/lib/respond-confirmed";
 import { DecisionDeckToolbar } from "./decision-deck-toolbar";
 import { DeckWaitingList } from "./decision-deck-waiting";
 import { DeckReminders } from "./decision-deck-reminders";
-import { ALL_CARD_SOURCES } from "@/lib/card-source-filter";
+import { ALL_CARD_SOURCES, cardSourceOptions } from "@/lib/card-source-filter";
 import { CardSnooze } from "@/components/card-snooze";
 import { DeckStewardHandoff } from "@/components/deck-steward-handoff";
-import { DeckPriorityBands } from "@/components/deck-priority-bands";
+import type { DeckBandFilter } from "@/components/deck-priority-bands";
 import { DeckAskStrip } from "@/components/deck-ask-strip";
 import { DeckCurationFooter } from "@/components/deck-curation-footer";
 import { DeckNotUseful } from "@/components/deck-not-useful";
@@ -48,7 +48,9 @@ import {
 import {
 	createElement,
 	lazy,
+	memo,
 	Suspense,
+	useDeferredValue,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -104,6 +106,39 @@ function codingToolMark(metadata: unknown) {
 	const runner = laneRequestHarness(metadata);
 	return runner === "tedi" ? undefined : runner;
 }
+
+/** Paging controls redraw only when their direction changes, not on every card. */
+const DeckPageButton = memo(function DeckPageButton({
+	direction,
+	onPage,
+}: {
+	direction: "previous" | "next";
+	onPage: (direction: "previous" | "next") => void;
+}) {
+	return (
+		<ShortcutTooltip
+			label={decisionText(
+				direction === "next"
+					? "Next card · records nothing"
+					: "Previous card · records nothing",
+			)}
+			shortcut={direction === "next" ? "→" : "←"}
+			keyshortcuts={direction === "next" ? "ArrowRight" : "ArrowLeft"}
+		>
+			<Button
+				variant="ghost"
+				aria-label={decisionText(direction === "next" ? "Next" : "Previous")}
+				onClick={() => onPage(direction)}
+			>
+				{direction === "next" ? (
+					<ArrowRight aria-hidden="true" />
+				) : (
+					<ArrowLeft aria-hidden="true" />
+				)}
+			</Button>
+		</ShortcutTooltip>
+	);
+});
 
 export function DecisionDeckApp(props: {
 	config: DecisionDeckConfig;
@@ -224,6 +259,19 @@ function DecisionDeckContent({
 				queryKey: osQuery.workInteractions.listInbox.key(),
 			});
 	}, [client, peerAnswer]);
+	// The toolbar's band counts follow a decision on the next render, and its
+	// handlers read this render's state, so it can skip redrawing on a decision.
+	const settledIds = useDeferredValue(optimisticIds);
+	const toolbarActions = useRef({ show, clearFocusCard });
+	toolbarActions.current = { show, clearFocusCard };
+	const [onBandChange] = useState(() => (value: DeckBandFilter) => {
+		setBand(value);
+		toolbarActions.current.clearFocusCard();
+		setIndex(0);
+	});
+	const [onOpen] = useState(
+		() => (cardId: string) => void toolbarActions.current.show(cardId),
+	);
 	const keyPaging = useRef({ next, previous, active: false });
 	keyPaging.current = {
 		next,
@@ -279,28 +327,11 @@ function DecisionDeckContent({
 		document.addEventListener("keydown", page);
 		return () => document.removeEventListener("keydown", page);
 	}, []);
+	const [pageTo] = useState(
+		() => (direction: "previous" | "next") => keyPaging.current[direction](),
+	);
 	const pageButton = (direction: "previous" | "next") => (
-		<ShortcutTooltip
-			label={decisionText(
-				direction === "next"
-					? "Next card · records nothing"
-					: "Previous card · records nothing",
-			)}
-			shortcut={direction === "next" ? "→" : "←"}
-			keyshortcuts={direction === "next" ? "ArrowRight" : "ArrowLeft"}
-		>
-			<Button
-				variant="ghost"
-				aria-label={decisionText(direction === "next" ? "Next" : "Previous")}
-				onClick={direction === "next" ? next : previous}
-			>
-				{direction === "next" ? (
-					<ArrowRight aria-hidden="true" />
-				) : (
-					<ArrowLeft aria-hidden="true" />
-				)}
-			</Button>
-		</ShortcutTooltip>
+		<DeckPageButton direction={direction} onPage={pageTo} />
 	);
 	// Deciding pages on the position line, so the card keeps its height.
 	const paging =
@@ -387,30 +418,46 @@ function DecisionDeckContent({
 					setUrgency={setUrgency}
 					setSearch={setSearch}
 					setIndex={setIndex}
-					projectLabel={projectLabel}
-					rows={rows}
-					factories={factories}
-					priorityControls={
-						mode === "decide" &&
-						!decisions.pending &&
-						rows.length > 0 && (
-							<DeckPriorityBands
-								rows={rows.filter(
-									(row) =>
-										matchesOtherFilters(row) && !optimisticIds.includes(row.id),
-								)}
-								band={band}
-								onBandChange={(value) => {
-									setBand(value);
-									clearFocusCard();
-									setIndex(0);
-								}}
-								onOpen={(cardId) => void show(cardId)}
-								now={now}
-								timeZone={timeZone}
-							/>
-						)
+					projects={["all", ...new Set(rows.map((row) => row.project))].map(
+						(value) => ({
+							value,
+							label:
+								value === "all"
+									? decisionText("All projects")
+									: (projectLabel(value) ??
+										decisionText("Project unavailable")),
+						}),
+					)}
+					projectName={
+						projectLabel(project) ?? decisionText("Project unavailable")
 					}
+					sources={
+						mode === "decide"
+							? cardSourceOptions(factories.sources, factories.workspaceName)
+							: []
+					}
+					priority={
+						mode === "decide" && !decisions.pending && rows.length > 0
+							? {
+									rows: rows
+										.filter(
+											(row) =>
+												matchesOtherFilters(row) &&
+												!settledIds.includes(row.id),
+										)
+										.map(({ id, label, priority }) => ({
+											id,
+											label,
+											priority,
+										})),
+									band,
+									now,
+									timeZone,
+								}
+							: undefined
+					}
+					onBandChange={onBandChange}
+					onOpen={onOpen}
 				/>
 				{mode === "decide" && (
 					<DeckReminders reminders={decisions.reminders} now={now} />

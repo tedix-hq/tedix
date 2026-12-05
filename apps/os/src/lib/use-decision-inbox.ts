@@ -7,7 +7,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
 import {
 	firstDecisionPageOptions,
@@ -135,42 +135,84 @@ export function useDecisionInbox(
 		...workRefreshOptions,
 		refetchInterval: (query) => poll(query, query.state.data?.data),
 	});
-	const candidates = [
-		...new Map(
-			[
-				...(inbox.data?.data ?? []),
-				...(earlierEnabled
-					? (earlier.data?.pages.flatMap((page) => page.data) ?? [])
-					: []),
-				...(approvalRequests.data?.data ?? []),
-			].map((row) => [row.request.id, row]),
-		).values(),
-	];
-	const routes: DeckRoutingReceipt[] = [];
-	const projected = projectDeckCards({
-		requests: candidates,
-		work: workApprovals.data?.data ?? [],
-		runtime: config?.projectId ? [] : (approvals.data?.data ?? []),
-		model: learning.data,
+	// The queue is projected again only when one of its reads changes, not on
+	// every render of the screens that share it.
+	const runtimeApprovals = config?.projectId ? undefined : approvals.data?.data;
+	// Callers parse their config on each render, so routing is compared by value.
+	const routingKey = JSON.stringify(config?.routing ?? null);
+	const routing =
+		useMemo(
+			() => JSON.parse(routingKey) as DecisionDeckConfig["routing"] | null,
+			[routingKey],
+		) ?? undefined;
+	const queue = useMemo(() => {
+		const candidates = [
+			...new Map(
+				[
+					...(inbox.data?.data ?? []),
+					...(earlierEnabled
+						? (earlier.data?.pages.flatMap((page) => page.data) ?? [])
+						: []),
+					...(approvalRequests.data?.data ?? []),
+				].map((row) => [row.request.id, row]),
+			).values(),
+		];
+		const routes: DeckRoutingReceipt[] = [];
+		const projected = projectDeckCards({
+			requests: candidates,
+			work: workApprovals.data?.data ?? [],
+			runtime: runtimeApprovals ?? [],
+			model: learning.data,
+			now,
+			timeZone,
+			routing,
+			destination,
+			onRoute: (route) => routes.push(route),
+		});
+		const requests = projected.flatMap((card) =>
+			card.interaction ? [card.interaction] : [],
+		);
+		return {
+			routes,
+			requests,
+			work: projected.flatMap((card) =>
+				card.workApproval ? [card.workApproval] : [],
+			),
+			runtime: projected.flatMap((card) =>
+				card.runtimeApproval ? [card.runtimeApproval] : [],
+			),
+			reminders: openCommitmentReminders(candidates),
+			criticalIds: new Set(
+				routes.filter((row) => row.reason === "critical").map((row) => row.id),
+			),
+			scheduledIds: new Set(
+				requests
+					.filter((row) => cardScheduleDates(row.request).length > 0)
+					.map((row) => row.request.id),
+			),
+		};
+	}, [
+		inbox.data,
+		earlierEnabled,
+		earlier.data,
+		approvalRequests.data,
+		workApprovals.data,
+		runtimeApprovals,
+		learning.data,
 		now,
 		timeZone,
-		routing: config?.routing,
+		routing,
 		destination,
-		onRoute: (route) => routes.push(route),
-	});
-	useDeckRoutingAudit(routes);
-	const requests = projected.flatMap((card) =>
-		card.interaction ? [card.interaction] : [],
-	);
-	const work = projected.flatMap((card) =>
-		card.workApproval ? [card.workApproval] : [],
-	);
-	const runtime = projected.flatMap((card) =>
-		card.runtimeApproval ? [card.runtimeApproval] : [],
+	]);
+	useDeckRoutingAudit(queue.routes);
+	const { requests, work, runtime } = queue;
+	const runtimeData = useMemo(
+		() => (approvals.data ? { ...approvals.data, data: runtime } : undefined),
+		[approvals.data, runtime],
 	);
 	return {
 		inbox,
-		reminders: openCommitmentReminders(candidates),
+		reminders: queue.reminders,
 		refetch: () =>
 			Promise.all([
 				learning.refetch(),
@@ -184,18 +226,12 @@ export function useDecisionInbox(
 		approvalRequests,
 		approvals: {
 			...approvals,
-			data: approvals.data ? { ...approvals.data, data: runtime } : undefined,
+			data: runtimeData,
 		},
 		workApprovals,
 		requests,
-		criticalIds: new Set(
-			routes.filter((row) => row.reason === "critical").map((row) => row.id),
-		),
-		scheduledIds: new Set(
-			requests
-				.filter((row) => cardScheduleDates(row.request).length > 0)
-				.map((row) => row.request.id),
-		),
+		criticalIds: queue.criticalIds,
+		scheduledIds: queue.scheduledIds,
 		work,
 		factoryPending: factories.pending,
 		factoryCards: factories.cards,

@@ -9,8 +9,10 @@ import type {
 	WorkContributionSource,
 } from "@tedix/api-contract/schemas/os-work-actor";
 import {
+	cloneElement,
 	createContext,
 	useContext,
+	useDeferredValue,
 	type ReactElement,
 	type ReactNode,
 } from "react";
@@ -65,6 +67,8 @@ export function FeedDeckDisclosure({
 	onOpenChange?: (open: boolean) => void;
 }) {
 	const rail = useContext(DecisionRailContext);
+	// A new card shows closed disclosures first and fills them in on the next render.
+	const painted = useDeferredValue(true, false);
 	if (rail && !inline)
 		return (
 			<DecisionContextSection
@@ -92,9 +96,11 @@ export function FeedDeckDisclosure({
 			onOpenChange={onOpenChange}
 		>
 			<CollapsibleDefaultTrigger>{title}</CollapsibleDefaultTrigger>
-			<CollapsibleDefaultContent keepMounted={keepMounted}>
-				{children}
-			</CollapsibleDefaultContent>
+			{(painted || open) && (
+				<CollapsibleDefaultContent keepMounted={keepMounted}>
+					{children}
+				</CollapsibleDefaultContent>
+			)}
 		</Collapsible>
 	);
 }
@@ -117,6 +123,13 @@ export function ShortcutTooltip({
 	keyshortcuts?: string;
 	children: ReactElement<{ "aria-keyshortcuts"?: string }>;
 }) {
+	// A new card shows its controls first; their tooltips attach on the next
+	// render, before anyone can hover or focus them.
+	const ready = useDeferredValue(true, false);
+	if (!ready)
+		return cloneElement(children, {
+			"aria-keyshortcuts": keyshortcuts ?? shortcut,
+		});
 	return (
 		<Tooltip>
 			<TooltipTrigger

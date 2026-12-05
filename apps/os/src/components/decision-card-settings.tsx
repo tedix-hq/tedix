@@ -1,5 +1,5 @@
 import type { DecisionCardPreferences } from "@tedix/api-contract/schemas/user-settings";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "./kumo/button";
 import { Textarea } from "./kumo/textarea";
 import {
@@ -49,6 +49,10 @@ export function DecisionCardSettings({
 		if (preferences) save.mutate({ ...preferences, decisionCards: next });
 	};
 	const language = cards.language ?? "en";
+	// Never-opened settings render nothing; once opened the sheet keeps its exit motion.
+	const opened = useRef(false);
+	if (open) opened.current = true;
+	if (!opened.current) return null;
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent size="sm">

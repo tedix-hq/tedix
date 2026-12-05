@@ -8,6 +8,7 @@ import {
 	createContext,
 	Fragment,
 	useContext,
+	useDeferredValue,
 	useEffect,
 	useId,
 	useRef,
@@ -476,6 +477,7 @@ export function DecisionContextSection({
 				? "seen"
 				: generatedId);
 	const slot = RAIL_SECTIONS.some((section) => section === id) ? id : "details";
+	const painted = useDeferredValue(true, false);
 	if (!rail)
 		return (
 			<section>
@@ -486,6 +488,8 @@ export function DecisionContextSection({
 			</section>
 		);
 	const expanded = rail.open && rail.activeSection === id;
+	// A closed rail fills in a new card's sections after the card is on screen.
+	const show = rail.open || painted;
 	return (
 		<>
 			{trigger && (
@@ -499,6 +503,7 @@ export function DecisionContextSection({
 				</Button>
 			)}
 			{rail.target &&
+				show &&
 				createPortal(
 					<section
 						id={`${rail.railId}-${id}`}

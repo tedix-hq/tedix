@@ -31,7 +31,12 @@ export function projectDecisionDeck({
 }: {
 	config: DecisionDeckConfig;
 	mode: string;
-	decisions: ReturnType<typeof useDecisionInbox>;
+	decisions: Pick<
+		ReturnType<typeof useDecisionInbox>,
+		"requests" | "work" | "factoryCards" | "factoryWaiting"
+	> & {
+		approvals: Pick<ReturnType<typeof useDecisionInbox>["approvals"], "data">;
+	};
 	history: ReturnType<typeof useDecisionInbox>["requests"];
 	learningModel: DecisionLearningModel | undefined;
 	now: Date;

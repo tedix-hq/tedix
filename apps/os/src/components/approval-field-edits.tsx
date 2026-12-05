@@ -123,7 +123,10 @@ export function ApprovalFieldEdits({
 					.join(", ")}`,
 			});
 		try {
-			await (optimistic ? optimistic(write) : write());
+			// These field edits have no Deck draft store, so a failure must keep the form.
+			await (optimistic
+				? optimistic(write, { errorShownInline: true, untilSaved: true })
+				: write());
 			toast.success("Approved with your changes");
 			if (!optimistic)
 				await Promise.all([

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import {
 	AlertDialog,
@@ -55,6 +55,11 @@ export function ConfirmDialog({
 	form,
 	children,
 }: ConfirmDialogProps) {
+	// A dialog that was never opened renders nothing, so every card or row that
+	// carries one mounts faster. Once opened it stays mounted for its exit motion.
+	const opened = useRef(false);
+	if (open) opened.current = true;
+	if (!opened.current) return null;
 	return (
 		<AlertDialog
 			open={open}

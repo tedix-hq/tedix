@@ -1,6 +1,6 @@
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Pulse, Stack } from "@phosphor-icons/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, startTransition, Suspense, useEffect, useState } from "react";
 import {
 	DeckRemainingContext,
 	WorkToolbarTargetContext,
@@ -40,6 +40,11 @@ export function WorkShell() {
 		null,
 	);
 	const [remaining, setRemaining] = useState<number | null>(null);
+	// The bar total follows the Deck after paint, so a decision's next card is
+	// never held back by a Work shell render.
+	const [reportRemaining] = useState(
+		() => (count: number) => startTransition(() => setRemaining(count)),
+	);
 	const catalogReady = !pending && !failed && !truncated;
 	const deckApp = apps.find((app) => app.role === "deck");
 	const config = DecisionDeckConfigSchema.safeParse(
@@ -100,7 +105,7 @@ export function WorkShell() {
 				{agentNavigation.active && (
 					<WorkAgentNavigation tabs={agentNavigation.tabs} />
 				)}
-				<DeckRemainingContext.Provider value={setRemaining}>
+				<DeckRemainingContext.Provider value={reportRemaining}>
 					<Outlet />
 				</DeckRemainingContext.Provider>
 				<div className="fd-work-bar">

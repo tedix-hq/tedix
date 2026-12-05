@@ -48,6 +48,7 @@ import {
 import {
 	Fragment,
 	useContext,
+	useDeferredValue,
 	useEffect,
 	useRef,
 	useState,
@@ -502,6 +503,9 @@ export function WorkDecisionCard({
 	const [draft, setDraft] = useState(savedDraft?.draft ?? body);
 	const [revising, setRevising] = useState(false);
 	const [revisionsOpen, setRevisionsOpen] = useState(false);
+	// Closed panels (choice outcomes, the change form) and the More actions
+	// menu join the card on the render after it appears.
+	const painted = useDeferredValue(true, false);
 	useEffect(() => {
 		if (!editing) setDraft(body);
 	}, [body, editing]);
@@ -747,7 +751,7 @@ export function WorkDecisionCard({
 				});
 			};
 			const result = await (optimistic && !revisionEdit
-				? optimistic(write, { errorShownInline: true })
+				? optimistic(write, { errorShownInline: true, untilSaved: confirmed })
 				: write());
 			if (revisionEdit) {
 				setEditing(false);
@@ -1191,38 +1195,43 @@ export function WorkDecisionCard({
 															<CollapsibleDefaultTrigger>
 																{decisionText("What each choice does")}
 															</CollapsibleDefaultTrigger>
-															<CollapsibleDefaultContent keepMounted>
-																<dl
-																	className="fd-outcomes"
-																	aria-label={decisionText("What happens")}
-																>
-																	{outcomes.map(([label, effect, actionId]) => (
-																		<div key={actionId ?? label}>
-																			<dt
-																				data-recommended={
-																					(displayRecommended &&
-																						actionId ===
-																							displayRecommended.id) ||
-																					undefined
-																				}
-																			>
-																				{label}
-																				{displayRecommended &&
-																					actionId ===
-																						displayRecommended.id && (
-																						<span>
-																							{" "}
-																							· {decisionText("Recommended")}
-																						</span>
-																					)}
-																			</dt>
-																			<dd>
-																				<InlineMarkdown text={effect} />
-																			</dd>
-																		</div>
-																	))}
-																</dl>
-															</CollapsibleDefaultContent>
+															{painted && (
+																<CollapsibleDefaultContent keepMounted>
+																	<dl
+																		className="fd-outcomes"
+																		aria-label={decisionText("What happens")}
+																	>
+																		{outcomes.map(
+																			([label, effect, actionId]) => (
+																				<div key={actionId ?? label}>
+																					<dt
+																						data-recommended={
+																							(displayRecommended &&
+																								actionId ===
+																									displayRecommended.id) ||
+																							undefined
+																						}
+																					>
+																						{label}
+																						{displayRecommended &&
+																							actionId ===
+																								displayRecommended.id && (
+																								<span>
+																									{" "}
+																									·{" "}
+																									{decisionText("Recommended")}
+																								</span>
+																							)}
+																					</dt>
+																					<dd>
+																						<InlineMarkdown text={effect} />
+																					</dd>
+																				</div>
+																			),
+																		)}
+																	</dl>
+																</CollapsibleDefaultContent>
+															)}
 														</Collapsible>
 													)}
 													{autoAction && autoId && (
@@ -1301,34 +1310,36 @@ export function WorkDecisionCard({
 												Open connection settings
 											</Button>
 										)}
-										{revision && !secureConnection && (
-											<Collapsible
-												// Closed, it keeps its listeners but takes no row in the card.
-												className={revisionsOpen ? undefined : "contents"}
-												open={revisionsOpen}
-												onOpenChange={setRevisionsOpen}
-											>
-												<CollapsibleDefaultContent keepMounted>
-													<CardRevisionPanel
-														key={revision.requestId}
-														target={revision}
-														contentKind={
-															kind === "proposal"
-																? "plan"
-																: kind === "outbound"
-																	? "email"
-																	: "text"
-														}
-														agentName={asker}
-														disabled={disabled || pending || saving || saved}
-														onRevising={setRevising}
-														cardRef={section}
-														openRequest={changeRequest}
-														onOpen={() => setRevisionsOpen(true)}
-													/>
-												</CollapsibleDefaultContent>
-											</Collapsible>
-										)}
+										{revision &&
+											!secureConnection &&
+											(painted || revisionsOpen) && (
+												<Collapsible
+													// Closed, it keeps its listeners but takes no row in the card.
+													className={revisionsOpen ? undefined : "contents"}
+													open={revisionsOpen}
+													onOpenChange={setRevisionsOpen}
+												>
+													<CollapsibleDefaultContent keepMounted>
+														<CardRevisionPanel
+															key={revision.requestId}
+															target={revision}
+															contentKind={
+																kind === "proposal"
+																	? "plan"
+																	: kind === "outbound"
+																		? "email"
+																		: "text"
+															}
+															agentName={asker}
+															disabled={disabled || pending || saving || saved}
+															onRevising={setRevising}
+															cardRef={section}
+															openRequest={changeRequest}
+															onOpen={() => setRevisionsOpen(true)}
+														/>
+													</CollapsibleDefaultContent>
+												</Collapsible>
+											)}
 										{kind === "question" &&
 										!secureConnection &&
 										!disabled &&
@@ -1809,108 +1820,123 @@ export function WorkDecisionCard({
 												deckCuration ||
 												why ||
 												learnedWhy ||
-												faceState?.onOpenSettings) && (
-												<DropdownMenu
-													onOpenChange={(open) => {
-														if (open)
-															setQuiet({
-																later: Boolean(quietControl("later")),
-																notUseful: Boolean(quietControl("notUseful")),
-																why: Boolean(quietControl("why")),
-																steward: Boolean(quietControl("steward")),
-															});
-													}}
-												>
-													<DropdownMenuTrigger
-														render={
-															<Button
-																variant="ghost"
-																size="icon"
-																className="fd-action-more !min-w-11"
-																aria-label={decisionText("More actions")}
-																disabled={busy}
-															/>
-														}
+												faceState?.onOpenSettings) &&
+												// The menu attaches on the render after the card appears;
+												// until then the same button shows in its place.
+												(!painted ? (
+													<Button
+														variant="ghost"
+														size="icon"
+														className="fd-action-more !min-w-11"
+														aria-label={decisionText("More actions")}
+														disabled={busy}
 													>
 														<DotsThree aria-hidden weight="bold" size={20} />
-													</DropdownMenuTrigger>
-													<DropdownMenuContent align="end">
-														{overflowActions.map((action) => (
-															<DropdownMenuItem
-																key={action.id}
-																disabled={action.disabled}
-																onClick={() => choose(action)}
-															>
-																{actionLabel(action)}
-															</DropdownMenuItem>
-														))}
-														{revision && !secureConnection && (
-															<DropdownMenuItem
-																onClick={() =>
-																	setRevisionsOpen((open) => !open)
-																}
-															>
-																{decisionText(
-																	revisionsOpen
-																		? "Hide versions"
-																		: "Versions and changes",
-																)}
-															</DropdownMenuItem>
-														)}
-														{!disabled &&
-															!secureConnection &&
-															!feedbackOpen && (
+													</Button>
+												) : (
+													<DropdownMenu
+														onOpenChange={(open) => {
+															if (open)
+																setQuiet({
+																	later: Boolean(quietControl("later")),
+																	notUseful: Boolean(quietControl("notUseful")),
+																	why: Boolean(quietControl("why")),
+																	steward: Boolean(quietControl("steward")),
+																});
+														}}
+													>
+														<DropdownMenuTrigger
+															render={
+																<Button
+																	variant="ghost"
+																	size="icon"
+																	className="fd-action-more !min-w-11"
+																	aria-label={decisionText("More actions")}
+																	disabled={busy}
+																/>
+															}
+														>
+															<DotsThree aria-hidden weight="bold" size={20} />
+														</DropdownMenuTrigger>
+														<DropdownMenuContent align="end">
+															{overflowActions.map((action) => (
 																<DropdownMenuItem
-																	onClick={() => setFeedbackOpen(true)}
+																	key={action.id}
+																	disabled={action.disabled}
+																	onClick={() => choose(action)}
 																>
-																	{decisionText("Give feedback")}
+																	{actionLabel(action)}
 																</DropdownMenuItem>
-															)}
-														{quiet.steward && (
-															<DropdownMenuItem
-																onClick={() => quietControl("steward")?.click()}
-															>
-																{decisionText("Let the CTO tedi decide")}
-															</DropdownMenuItem>
-														)}
-														{quiet.later && !outcomeRow && (
-															<DropdownMenuItem
-																onClick={() => quietControl("later")?.click()}
-															>
-																{decisionText("Later")}
-															</DropdownMenuItem>
-														)}
-														{quiet.notUseful &&
-															!overflowActions.some(
-																(action) =>
-																	actionLabel(action) ===
-																	OS_COPY.decisionDeck.notUseful.button,
-															) && (
+															))}
+															{revision && !secureConnection && (
 																<DropdownMenuItem
 																	onClick={() =>
-																		quietControl("notUseful")?.click()
+																		setRevisionsOpen((open) => !open)
 																	}
 																>
-																	{OS_COPY.decisionDeck.notUseful.button}
+																	{decisionText(
+																		revisionsOpen
+																			? "Hide versions"
+																			: "Versions and changes",
+																	)}
 																</DropdownMenuItem>
 															)}
-														{quiet.why && (
-															<DropdownMenuItem
-																onClick={() => quietControl("why")?.click()}
-															>
-																{decisionText("Why am I seeing this")}
-															</DropdownMenuItem>
-														)}
-														{faceState?.onOpenSettings && (
-															<DropdownMenuItem
-																onClick={faceState.onOpenSettings}
-															>
-																{decisionText("Card settings")}
-															</DropdownMenuItem>
-														)}
-													</DropdownMenuContent>
-												</DropdownMenu>
-											)}
+															{!disabled &&
+																!secureConnection &&
+																!feedbackOpen && (
+																	<DropdownMenuItem
+																		onClick={() => setFeedbackOpen(true)}
+																	>
+																		{decisionText("Give feedback")}
+																	</DropdownMenuItem>
+																)}
+															{quiet.steward && (
+																<DropdownMenuItem
+																	onClick={() =>
+																		quietControl("steward")?.click()
+																	}
+																>
+																	{decisionText("Let the CTO tedi decide")}
+																</DropdownMenuItem>
+															)}
+															{quiet.later && !outcomeRow && (
+																<DropdownMenuItem
+																	onClick={() => quietControl("later")?.click()}
+																>
+																	{decisionText("Later")}
+																</DropdownMenuItem>
+															)}
+															{quiet.notUseful &&
+																!overflowActions.some(
+																	(action) =>
+																		actionLabel(action) ===
+																		OS_COPY.decisionDeck.notUseful.button,
+																) && (
+																	<DropdownMenuItem
+																		onClick={() =>
+																			quietControl("notUseful")?.click()
+																		}
+																	>
+																		{OS_COPY.decisionDeck.notUseful.button}
+																	</DropdownMenuItem>
+																)}
+															{quiet.why && (
+																<DropdownMenuItem
+																	onClick={() => quietControl("why")?.click()}
+																>
+																	{decisionText("Why am I seeing this")}
+																</DropdownMenuItem>
+															)}
+															{faceState?.onOpenSettings && (
+																<DropdownMenuItem
+																	onClick={faceState.onOpenSettings}
+																>
+																	{decisionText("Card settings")}
+																</DropdownMenuItem>
+															)}
+														</DropdownMenuContent>
+													</DropdownMenu>
+												))}
 										</div>
 									</CardFooter>
 								)}

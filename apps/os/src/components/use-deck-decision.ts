@@ -13,19 +13,28 @@ export function useDeckDecision() {
 	const [optimisticIds, setOptimisticIds] = useState<string[]>([]);
 	const inFlightDecisions = useRef(0);
 	const [saving, setSaving] = useState(false);
-	const forCard = (id: string | null, onSaved: () => void) => {
+	/**
+	 * The card leaves the queue as soon as the person decides, so the next card
+	 * shows without waiting for the save. A failed save puts back only that card
+	 * (`onFailed`); its unsaved text survives in the Deck draft store. A
+	 * confirmation sheet passes `untilSaved` so it can show progress and failures.
+	 */
+	const forCard = (
+		id: string | null,
+		onSaved: () => void,
+		onFailed: () => void,
+	) => {
 		return id !== null
 			? async (
 					write: () => Promise<unknown>,
-					options?: { errorShownInline?: boolean },
+					options?: { errorShownInline?: boolean; untilSaved?: boolean },
 				) => {
 					inFlightDecisions.current++;
 					setSaving(true);
-					try {
-						const result = await write();
+					const remove = () => {
 						setOptimisticIds((ids) => [...ids, id]);
 						onSaved();
-						removeOptimisticDeckCard(
+						return removeOptimisticDeckCard(
 							client,
 							[
 								osQuery.workInteractions.listInbox.key(),
@@ -34,9 +43,22 @@ export function useDeckDecision() {
 							],
 							id.replace(/^(work-approval:|approval:)/, ""),
 						);
+					};
+					const undo = options?.untilSaved ? undefined : remove();
+					try {
+						const result = await write();
+						if (!undo) remove();
 						return result;
 					} catch (error) {
-						if (!options?.errorShownInline)
+						if (undo) {
+							undo();
+							setOptimisticIds((ids) =>
+								ids.filter((pending) => pending !== id),
+							);
+							onFailed();
+						}
+						// A removed card can no longer show its own error.
+						if (undo || !options?.errorShownInline)
 							toast.error(
 								error instanceof Error
 									? error.message

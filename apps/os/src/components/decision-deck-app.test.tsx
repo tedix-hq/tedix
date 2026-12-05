@@ -6,7 +6,8 @@ import { act, useContext, useState } from "react";
 import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
 import { useDeckCount } from "@/lib/use-deck-count";
 import { useDecisionInbox } from "@/lib/use-decision-inbox";
-import { CardFaceContext } from "./deck-presentation-context";
+import { toast } from "@/components/kumo/toast";
+import { CardFaceContext, DeckDraftContext } from "./deck-presentation-context";
 import { ProposerContext } from "./feed-deck-primitives";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -106,7 +107,10 @@ vi.mock("./work-interaction-decision-card", () => ({
 		const face = useContext(CardFaceContext);
 		const proposer = useContext(ProposerContext);
 		const save = useContext(OptimisticDeckDecisionContext);
-		const [draft, setDraft] = useState("");
+		const store = useContext(DeckDraftContext);
+		const [draft, setDraft] = useState(
+			() => store?.read(store.key)?.draft ?? "",
+		);
 		return (
 			<>
 				<p>Live request {requestId}</p>
@@ -116,7 +120,10 @@ vi.mock("./work-interaction-decision-card", () => ({
 				<textarea
 					aria-label="Fictional draft"
 					value={draft}
-					onChange={(event) => setDraft(event.target.value)}
+					onChange={(event) => {
+						setDraft(event.target.value);
+						store?.write(store.key, { draft: event.target.value });
+					}}
 				/>
 				<button
 					onClick={() => {
@@ -751,15 +758,20 @@ it("omits a missing or inaccessible project instead of labelling the card unavai
 	expect(host.textContent).not.toContain("Project unavailable");
 });
 
-it("keeps edited text and the same editor mounted while a save is pending and after rejection", async () => {
+it("shows the next card while a save is pending and restores the failed card with its edited text", async () => {
 	vi.spyOn(globalThis, "fetch").mockRejectedValue(
 		new Error("Fixture read unavailable"),
 	);
-	const row = linkedRow(
+	const first = linkedRow(
 		"11111111-1111-4111-8111-111111111111",
 		"Fictional supplier review",
 	);
-	await mount({ rows: [row] });
+	const second = linkedRow(
+		"33333333-3333-4333-8333-333333333333",
+		"Fictional invoice review",
+	);
+	await mount({ rows: [first, second] });
+	expect(host.textContent).toContain(`Live request ${first.request.id}`);
 	const editor = host.querySelector<HTMLTextAreaElement>(
 		'[aria-label="Fictional draft"]',
 	)!;
@@ -780,10 +792,15 @@ it("keeps edited text and the same editor mounted while a save is pending and af
 	);
 	await click("Save fictional draft");
 	expect(writes.save).toHaveBeenCalledWith("Keep my supplier changes");
-	expect(host.querySelector('[aria-label="Fictional draft"]')).toBe(editor);
+	expect(host.textContent).toContain(`Live request ${second.request.id}`);
+	expect(host.textContent).not.toContain(`Live request ${first.request.id}`);
 	await act(async () => reject(new Error("Temporary save failure")));
-	expect(host.querySelector('[aria-label="Fictional draft"]')).toBe(editor);
-	expect(editor.value).toBe("Keep my supplier changes");
+	expect(host.textContent).toContain(`Live request ${first.request.id}`);
+	expect(
+		host.querySelector<HTMLTextAreaElement>('[aria-label="Fictional draft"]')
+			?.value,
+	).toBe("Keep my supplier changes");
+	expect(toast.error).toHaveBeenCalledWith("Temporary save failure");
 });
 
 it("keeps an owner question on the Deck and counts it once in the badge and Feed", async () => {

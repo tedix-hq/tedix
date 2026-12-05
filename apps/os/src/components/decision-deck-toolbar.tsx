@@ -5,18 +5,24 @@ import {
 	useDecisionRailPhone,
 } from "./decision-context-rail";
 import { CardSourceFilter } from "./card-source-filter";
+import { DeckPriorityBands, type DeckBandFilter } from "./deck-priority-bands";
 import { SegmentedControl } from "./kumo/segmented-control";
 import { Toolbar } from "./kumo/toolbar";
 import { DECK_ASK_KINDS } from "@tedix/api-contract/utils/deck-ask";
-import { ALL_CARD_SOURCES, cardSourceOptions } from "@/lib/card-source-filter";
+import { ALL_CARD_SOURCES } from "@/lib/card-source-filter";
 import { OS_COPY, decisionText } from "@/shared/os-copy";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
-import type { useVisibleCardSources } from "@/lib/use-visible-card-sources";
-import type { projectDecisionDeck } from "./decision-deck-projection";
-import type { ReactNode } from "react";
+import { memo, type ComponentProps } from "react";
 
+type Option = { value: string; label: string };
 type Props = {
-	priorityControls?: ReactNode;
+	/** Priority bands, or none outside the live queue. */
+	priority?: Omit<
+		ComponentProps<typeof DeckPriorityBands>,
+		"onBandChange" | "onOpen"
+	>;
+	onBandChange: (band: DeckBandFilter) => void;
+	onOpen: (cardId: string) => void;
 	config: DecisionDeckConfig;
 	mode: string;
 	kind: string;
@@ -31,14 +37,30 @@ type Props = {
 	setUrgency: (value: string) => void;
 	setSearch: (value: string) => void;
 	setIndex: (value: number) => void;
-	projectLabel: (id: string) => string | undefined;
-	rows: ReturnType<typeof projectDecisionDeck>["rows"];
-	factories: ReturnType<
-		typeof useVisibleCardSources<DecisionDeckConfig["factorySources"][number]>
-	>;
+	/** "All projects" first, then each project on the queue with its name. */
+	projects: Option[];
+	/** The chosen project's name. */
+	projectName: string;
+	sources: Option[];
 };
-export function DecisionDeckToolbar({
-	priorityControls,
+
+/**
+ * The toolbar redraws only when what it shows changes. Its handlers always
+ * read the Deck's latest state, so answering a card never waits on it.
+ */
+export const DecisionDeckToolbar = memo(DeckToolbar, (before, after) =>
+	(Object.keys(after) as (keyof Props)[]).every(
+		(key) =>
+			typeof after[key] === "function" ||
+			before[key] === after[key] ||
+			(typeof after[key] === "object" &&
+				JSON.stringify(before[key]) === JSON.stringify(after[key])),
+	),
+);
+function DeckToolbar({
+	priority,
+	onBandChange,
+	onOpen,
 	config,
 	mode,
 	kind,
@@ -53,9 +75,9 @@ export function DecisionDeckToolbar({
 	setUrgency,
 	setSearch,
 	setIndex,
-	projectLabel,
-	rows,
-	factories,
+	projects,
+	projectName,
+	sources,
 }: Props) {
 	const KIND_LABELS = OS_COPY.decisionDeck.kinds;
 	const phone = useDecisionRailPhone();
@@ -113,7 +135,13 @@ export function DecisionDeckToolbar({
 							};
 						})}
 					/>
-					{priorityControls}
+					{priority && (
+						<DeckPriorityBands
+							{...priority}
+							onBandChange={onBandChange}
+							onOpen={onOpen}
+						/>
+					)}
 				</>
 			}
 			filters={
@@ -169,23 +197,11 @@ export function DecisionDeckToolbar({
 								setSource(value);
 								setIndex(0);
 							}}
-							options={
-								mode === "decide"
-									? cardSourceOptions(
-											factories.sources,
-											factories.workspaceName,
-										)
-									: []
-							}
+							options={sources}
 						/>
 						<DecisionFilterChip
 							inToolbar
-							label={
-								project === "all"
-									? "Project"
-									: (projectLabel(project) ??
-										decisionText("Project unavailable"))
-							}
+							label={project === "all" ? "Project" : projectName}
 							ariaLabel={decisionText("Decision project")}
 							searchable
 							value={project}
@@ -193,16 +209,7 @@ export function DecisionDeckToolbar({
 								setProject(value);
 								setIndex(0);
 							}}
-							options={["all", ...new Set(rows.map((row) => row.project))].map(
-								(value) => ({
-									value,
-									label:
-										value === "all"
-											? decisionText("All projects")
-											: (projectLabel(value) ??
-												decisionText("Project unavailable")),
-								}),
-							)}
+							options={projects}
 						/>
 						<DecisionFilterChip
 							inToolbar
