@@ -21,6 +21,10 @@ import { browserTool } from "agents/browser/ai-sdk";
 import { type ToolSet, tool } from "ai";
 import { z } from "zod";
 import {
+	browserInteractionTools,
+	isBrowserInteractionTool,
+} from "./browser-interaction-tools";
+import {
 	type BrowserEgressDecision,
 	browserToolEgressDecision,
 	type PersistentBrowserEgress,
@@ -37,7 +41,10 @@ export const SDK_RESTARTED_NOTICE = "The browser was restarted";
 /** Heading of the usage note prepended to browser_execute's description. */
 export const BROWSER_EXECUTE_USAGE_HEADING = "## Tedix browser usage";
 
-const PREFER_QUICK_ACTIONS = `- To read a page at the requested URL, prefer the one-shot tools: browser_markdown({ url }) for text, browser_extract({ url, prompt, schema }) for structured fields, browser_links({ url }) for links, and browser_scrape({ url, selectors }) for elements. For a main heading, scrape ["h1, [role=heading][aria-level='1']", "title"] together and report the title separately if the heading is missing. Use browser_execute for interaction or session continuity. Follow links only when asked.`;
+const PREFER_QUICK_ACTIONS = `- To read a page at the requested URL, prefer the one-shot tools: browser_markdown({ url }) for text, browser_extract({ url, prompt, schema }) for structured fields, browser_links({ url }) for links, and browser_scrape({ url, selectors }) for elements. For a main heading, scrape ["h1, [role=heading][aria-level='1']", "title"] together and report the title separately if the heading is missing. To fill a form or click through a page, use browser_open, browser_click, browser_type and browser_screenshot. Use browser_execute only for actions those tools do not cover. Follow links only when asked.`;
+
+const SIGN_IN_HANDOFF =
+	'- For a page behind a sign-in, open its login page with browser_open, then call request_browser_takeover({ reason: "login", note }) and continue only after get_browser_takeover_status reports approved. Never type credentials.';
 
 /**
  * Tedix rules for browser_execute. Persistent mode adds only the Tedix
@@ -50,7 +57,7 @@ export function browserExecuteUsage(mode: TediBrowserSession["mode"]): string {
 		return [
 			BROWSER_EXECUTE_USAGE_HEADING,
 			PREFER_QUICK_ACTIONS,
-			'- For a page behind a sign-in, open its login page with browser_execute, then call request_browser_takeover({ reason: "login", note }) and continue only after get_browser_takeover_status reports approved. Never type credentials.',
+			SIGN_IN_HANDOFF,
 			"- Call browser_session_close when the task is done.",
 		].join("\n");
 	}
@@ -59,7 +66,7 @@ export function browserExecuteUsage(mode: TediBrowserSession["mode"]): string {
 		PREFER_QUICK_ACTIONS,
 		"- browser_execute runs one async arrow function, async () => { ... }, that returns a small JSON value. Its only browser global is cdp, with exactly these calls: cdp.send({ method, params, sessionId }) and cdp.attachToTarget({ targetId }), which returns { sessionId }. Method names are standard CDP: Target.createTarget, Page.navigate, Runtime.evaluate. There is no cdp.navigate, cdp.click, page or document object: click, type and read inside the page with Runtime.evaluate and params { expression, returnByValue: true, awaitPromise: true }; the value is at result.value.",
 		"- Do a whole flow (open, click, read) in one browser_execute run: the browser closes when the run ends unless that run calls cdp.startSession().",
-		'- For a page behind a sign-in, open its login page with browser_execute and call cdp.startSession() in that run, then call request_browser_takeover({ reason: "login", note }) and continue only after get_browser_takeover_status reports approved. Never type credentials.',
+		`${SIGN_IN_HANDOFF} A page opened with browser_execute instead needs cdp.startSession() in that run.`,
 		"- Call browser_session_close when the task is done.",
 		"",
 		"Example: navigate the interactive session and check which page loaded.",
@@ -298,7 +305,10 @@ export function createTediBrowserSession(
 		return {
 			mode: "dynamic",
 			signature,
-			tools: withBrowserExecuteUsage(runtime.tools, "dynamic"),
+			tools: {
+				...withBrowserExecuteUsage(runtime.tools, "dynamic"),
+				...browserInteractionTools(runtime.tools, "dynamic"),
+			},
 			liveView: () => runtime.connector.liveView({ mode: "tab" }),
 			currentSessionId: async () =>
 				(await runtime.connector.sessionInfo())?.sessionId,
@@ -446,7 +456,10 @@ export function createTediBrowserSession(
 	return {
 		mode: "persistent",
 		signature,
-		tools: withBrowserExecuteUsage(tools, "persistent"),
+		tools: {
+			...withBrowserExecuteUsage(tools, "persistent"),
+			...browserInteractionTools(tools, "persistent"),
+		},
 		executeEgress: egress.enforceable
 			? null
 			: { decision: "deny", hostname: null, reason: egress.reason },
@@ -469,7 +482,7 @@ export interface BrowserToolGates {
 	): Promise<void>;
 	/** Throws once the daily budget is spent. */
 	consumeBudget(): void;
-	/** Applied to every result except browser_execute's. */
+	/** Retains quick action results. Interactive tools project their own results. */
 	retain(result: unknown): Promise<unknown>;
 }
 
@@ -491,14 +504,26 @@ export function governBrowserTools(
 				? {
 						execute: async (input: unknown, options: unknown) => {
 							await gates.enforceTakeover(name);
-							const egress =
-								name === "browser_execute" && gates.executeEgress !== undefined
+							const interactive =
+								name === "browser_execute" || isBrowserInteractionTool(name);
+							// A click or typed Enter can navigate anywhere, so the plain
+							// tools take browser_execute's session verdict.
+							let egress =
+								interactive && gates.executeEgress !== undefined
 									? gates.executeEgress
 									: browserToolEgressDecision(
-											name,
+											interactive ? "browser_execute" : name,
 											input,
 											gates.hostnamePolicies,
 										);
+							// Guardrails would block a disallowed URL; refuse it before
+							// a tab opens.
+							if (!egress && name === "browser_open")
+								egress = browserToolEgressDecision(
+									name,
+									input,
+									gates.hostnamePolicies,
+								);
 							if (egress?.decision === "deny") {
 								await gates.onEgressDenied(name, egress);
 								throw new Error(
@@ -507,7 +532,7 @@ export function governBrowserTools(
 							}
 							gates.consumeBudget();
 							const result = await execute(input as never, options as never);
-							return name === "browser_execute" ? result : gates.retain(result);
+							return interactive ? result : gates.retain(result);
 						},
 					}
 				: {}),

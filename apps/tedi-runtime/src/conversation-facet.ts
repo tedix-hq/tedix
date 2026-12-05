@@ -117,6 +117,7 @@ import { MODEL_TURN_FAILED_PREFIX } from "./runtime-error-settlement";
 import { codeModeToolModelOutput } from "./codemode-model-output";
 import { computerReadToolModelOutput } from "./computer-read-model-output";
 import { computerExecutionModelOutput } from "./computer-execution-model-output";
+import { browserScreenshotModelOutput } from "./browser-interaction-tools";
 import {
 	DelegationBudgetGate,
 	isDelegatedToolCallBudgetStop,
@@ -1162,6 +1163,8 @@ export class ConversationFacet extends PiAgent<
 								projected = codeModeToolModelOutput({ output: result });
 							else if (descriptor.computerExecutionOutput)
 								projected = computerExecutionModelOutput({ output: result });
+							else if (descriptor.browserScreenshotOutput)
+								projected = browserScreenshotModelOutput({ output: result });
 							else if (descriptor.computerReadOutput)
 								projected = await computerReadToolModelOutput({
 									toolCallId: api.callId,

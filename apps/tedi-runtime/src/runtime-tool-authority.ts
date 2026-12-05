@@ -8,6 +8,7 @@ import { traceBundleId } from "@tedix/context-core/harness-version";
 import { getTediRuntimeApproval } from "@tedix/db/queries/tedi-runtime-bootstrap";
 import { withDynamicWorkerLoaderDiagnostics } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import { type ToolSet } from "ai";
+import { isBrowserInteractionTool } from "./browser-interaction-tools";
 import {
 	browserSessionRuntimeEvent,
 	browserSessionSignature,
@@ -809,7 +810,10 @@ export const runtimeToolAuthority = {
 				hostnamePolicies: this.browserHostnamePolicies(),
 				executeEgress: session.executeEgress,
 				enforceTakeover: async (name) => {
-					if (guest && name === "browser_execute") {
+					if (
+						guest &&
+						(name === "browser_execute" || isBrowserInteractionTool(name))
+					) {
 						const privateState = await this.ctx.storage.get([
 							BROWSER_TAKEOVER_GATE_KEY,
 							BROWSER_LOGIN_SESSION_KEY,
@@ -933,7 +937,7 @@ export const runtimeToolAuthority = {
 		const liveView = await this.getBrowserSession().liveView();
 		if (!liveView || liveView.targets.length === 0) {
 			throw new Error(
-				"No durable Browser Run session with an open tab is active. Open the page with browser_execute (and call cdp.startSession() unless the browser is persistent) before requesting operator takeover.",
+				"No browser session with an open tab is active. Use browser_open before requesting operator takeover.",
 			);
 		}
 		const now = Date.now();
@@ -1110,7 +1114,8 @@ export const runtimeToolAuthority = {
 		this: RuntimeToolAuthorityHost,
 		toolName: string,
 	): Promise<void> {
-		if (toolName !== "browser_execute") return;
+		if (toolName !== "browser_execute" && !isBrowserInteractionTool(toolName))
+			return;
 		const gate = await this.ctx.storage.get<BrowserTakeoverGate>(
 			BROWSER_TAKEOVER_GATE_KEY,
 		);

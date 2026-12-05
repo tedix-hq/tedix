@@ -50,7 +50,7 @@ export function createBrowserTools(deps: BrowserToolDependencies): ToolSet {
 	});
 	governed.request_browser_takeover = tool({
 		description:
-			"Request human control of the current promoted Browser Run session for login, MFA, CAPTCHA, consent, or another operator-only step. First open the page with browser_execute; unless the browser is persistent, call cdp.startSession() there so the session is durable. This creates a Tedix OS approval with a short-lived interactive Live View; credentials never enter the model. After the operator completes the step and approves, call get_browser_takeover_status and continue with browser_execute in the same session. Does not consume browser budget.",
+			"Request human control of the current browser session for login, MFA, CAPTCHA, consent, or another operator-only step. Open the page with browser_open first. This creates a Tedix OS approval with a short-lived interactive Live View. After the operator approves, call get_browser_takeover_status and continue in the same tab. Does not consume browser budget.",
 		inputSchema: z.object({
 			reason: z.enum([
 				"login",
@@ -65,7 +65,7 @@ export function createBrowserTools(deps: BrowserToolDependencies): ToolSet {
 	});
 	governed.get_browser_takeover_status = tool({
 		description:
-			"Read a Browser Live View approval status. Continue browser_execute only after status is approved; rejection, cancellation, or expiry closes the continuation. Returns the shared session's tab origins while it still exists — session ids and Live View URLs never reach the model. Does not consume browser budget.",
+			"Read a Browser Live View approval status. Continue browser interaction only after status is approved. Rejection, cancellation, or expiry closes the continuation. Returns the shared session's tab origins while it still exists. Does not consume browser budget.",
 		inputSchema: z.object({ approvalRequestId: z.uuid() }),
 		execute: async ({ approvalRequestId }) =>
 			deps.takeoverStatus(approvalRequestId),

@@ -18,6 +18,7 @@ import {
 	createTediBrowserSession,
 	governBrowserTools,
 } from "./browser-session";
+import { browserInteractionTools } from "./browser-interaction-tools";
 
 /**
  * Durable DO storage stand-in: survives a new session object. Holds both the
@@ -319,6 +320,109 @@ assert.equal(
 				.browser_execute as { needsApproval?: boolean }
 		).needsApproval,
 		true,
+	);
+
+	// A tab handle cannot move a denied session past the egress or takeover gate.
+	const click = (
+		overrides: Partial<Parameters<typeof governBrowserTools>[1]>,
+	) =>
+		governBrowserTools(tools, { ...gates, ...overrides }).browser_click!
+			.execute!({ tabId: "tab-1", selector: "#submit" } as never, {} as never);
+	calls.length = 0;
+	await assert.rejects(
+		click({ hostnamePolicies: allowHttpbin }),
+		/uninspectable_cdp/,
+	);
+	assert.deepEqual(calls, ["takeover", "egress-denied"]);
+	await assert.rejects(
+		click({
+			executeEgress: null,
+			enforceTakeover: async () => {
+				throw new Error("paused for approval");
+			},
+		}),
+		/paused for approval/,
+	);
+	// Guardrails enforce the allowlist; a disallowed URL never opens a tab.
+	await assert.rejects(
+		governBrowserTools(tools, {
+			...gates,
+			hostnamePolicies: allowHttpbin,
+			executeEgress: null,
+		}).browser_open!.execute!(
+			{ url: "https://evil.test/" } as never,
+			{} as never,
+		),
+		/Browser egress denied \(hostname_not_allowed: evil.test\)/,
+	);
+	assert.equal(run.created(), 1);
+}
+
+// The plain tools run through each mode's own connector: `cdp` in a dynamic
+// session, which they must keep alive past the opening run, and `browser` in
+// a persistent one. Page text and errors reach the model fenced.
+for (const mode of ["dynamic", "persistent"] as const) {
+	const sent: string[] = [];
+	const reply = async (input: {
+		method: string;
+		params?: { expression?: string };
+	}) => {
+		sent.push(input.method);
+		if (input.method === "Target.createTarget") return { targetId: "TAB-1" };
+		if (input.method !== "Runtime.evaluate") return {};
+		return {
+			result: {
+				value: input.params?.expression?.includes("summary()")
+					? '{"title":"Form"}'
+					: true,
+			},
+		};
+	};
+	const attachToTarget = async () => ({ sessionId: "page-1" });
+	const connector =
+		mode === "dynamic"
+			? {
+					cdp: {
+						send: reply,
+						attachToTarget,
+						startSession: async () => void sent.push("startSession"),
+					},
+				}
+			: { browser: { cdp: reply, attachToTarget } };
+	let failure: string | undefined;
+	const tools = browserInteractionTools(
+		{
+			browser_execute: {
+				execute: async ({ code }: { code: string }) =>
+					failure
+						? { status: "error", error: failure }
+						: {
+								status: "completed",
+								result: await new Function(
+									...Object.keys(connector),
+									`return (${code})()`,
+								)(...Object.values(connector)),
+							},
+			},
+		} as never,
+		mode,
+	);
+	const open = () =>
+		tools.browser_open!.execute!(
+			{ url: "https://example.com/form" },
+			{} as never,
+		) as Promise<{ tabId: string; page: string }>;
+	const opened = await open();
+	assert.equal(opened.tabId, "TAB-1");
+	assert.equal(
+		opened.page,
+		'<<<external_browser>>>\n{"title":"Form"}\n<<<end_external_browser>>>',
+	);
+	assert.equal(sent.includes("startSession"), mode === "dynamic");
+	failure = "net::ERR_NAME_NOT_RESOLVED";
+	await assert.rejects(
+		open(),
+		/<<<external_browser>>>\nnet::ERR_NAME_NOT_RESOLVED/,
 	);
 }
 

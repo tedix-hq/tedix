@@ -3,6 +3,7 @@ import { computerExecutionModelOutput } from "./computer-execution-model-output"
 import { asSchema, type ToolSet } from "ai";
 import { codeModeToolModelOutput } from "./codemode-model-output";
 import { computerReadToolModelOutput } from "./computer-read-model-output";
+import { browserScreenshotModelOutput } from "./browser-interaction-tools";
 
 export interface FacetToolDescriptor {
 	name: string;
@@ -15,6 +16,7 @@ export interface FacetToolDescriptor {
 	codeModeOutput?: boolean;
 	computerReadOutput?: boolean;
 	computerExecutionOutput?: boolean;
+	browserScreenshotOutput?: boolean;
 }
 
 /** Serialize tools for the facet; an invalid schema is excluded fail-soft. */
@@ -39,6 +41,9 @@ export function describeFacetTools(tools: ToolSet): FacetToolDescriptor[] {
 					: {}),
 				...(definition.toModelOutput === computerReadToolModelOutput
 					? { computerReadOutput: true }
+					: {}),
+				...(definition.toModelOutput === browserScreenshotModelOutput
+					? { browserScreenshotOutput: true }
 					: {}),
 			});
 		} catch (error) {
