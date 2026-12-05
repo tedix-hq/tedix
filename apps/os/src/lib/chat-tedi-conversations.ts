@@ -88,6 +88,7 @@ export function recentWorkspaceChatRows(
 	chats: readonly WorkspaceRecentChat[],
 	organizationId: string,
 	liveWorkspaceId: string | null | undefined,
+	tedis: Readonly<Record<string, { name: string; avatar: string | null }>> = {},
 ): TediChatListRow[] {
 	return chats.flatMap((chat) => {
 		const id = tediChatConversationId(chat.workspaceId, chat.conversationId);
@@ -107,7 +108,13 @@ export function recentWorkspaceChatRows(
 				updatedAt: chat.lastMessageAt,
 				lastMessageAt: chat.lastMessageAt,
 				workspaceId: chat.workspaceId,
-				tedi: { id: null, name: chat.workspaceName, avatar: null },
+				tedi: chat.tediId
+					? {
+							id: chat.tediId,
+							name: tedis[chat.tediId]?.name ?? "Agent",
+							avatar: tedis[chat.tediId]?.avatar ?? null,
+						}
+					: { id: null, name: chat.workspaceName, avatar: null },
 			},
 		];
 	});

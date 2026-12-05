@@ -18,6 +18,20 @@ import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
+const movingChats = new Set<string>();
+
+/**
+ * True while a move of this chat runs. The chat disappears from its old
+ * workspace first; the move then opens it at its new address, so the old
+ * thread must not treat that disappearance as a delete.
+ */
+export function chatIsMoving(
+	workspaceId: string,
+	conversationId: string,
+): boolean {
+	return movingChats.has(`${workspaceId}:${conversationId}`);
+}
+
 export function ChatMoveDialog({
 	workspaceId,
 	conversationId,
@@ -37,13 +51,24 @@ export function ChatMoveDialog({
 	);
 	const target = targets.data?.items.find(({ id }) => id === targetId);
 	const move = useMutation({
-		mutationFn: ({ id, visibilityNotice }: NonNullable<typeof target>) =>
-			osApi.osWorkspaces.conversations.move({
-				workspaceId,
-				conversationId,
-				targetWorkspaceId: id,
-				confirmVisibility: Boolean(visibilityNotice),
-			}),
+		mutationFn: async ({
+			id,
+			visibilityNotice,
+		}: NonNullable<typeof target>) => {
+			const key = `${workspaceId}:${conversationId}`;
+			movingChats.add(key);
+			try {
+				return await osApi.osWorkspaces.conversations.move({
+					workspaceId,
+					conversationId,
+					targetWorkspaceId: id,
+					confirmVisibility: Boolean(visibilityNotice),
+				});
+			} finally {
+				// Outlast the navigation below, which runs in onSuccess.
+				setTimeout(() => movingChats.delete(key), 5000);
+			}
+		},
 		onSuccess: ({ destination }) => {
 			void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
 			void queryClient.invalidateQueries({

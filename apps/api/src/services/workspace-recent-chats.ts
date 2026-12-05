@@ -20,6 +20,8 @@ export interface PersonChatsRuntime {
 			conversationId: string;
 			title: string | null;
 			lastMessageAt: string;
+			pinnedAt?: string;
+			tediId?: string;
 		}>
 	>;
 	forgetPersonChatWorkspace(

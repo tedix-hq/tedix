@@ -3124,7 +3124,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				const applied = await index.recordPersonChats(owner, {
 					workspaceId: identity.workspaceId,
 					seq,
-					chats: personChatsIn(this.#store, userId),
+					chats: personChatsIn(this.#store, userId).map((chat) => {
+						const tediId = this.#conversationTediId(chat.conversationId);
+						return tediId ? { ...chat, tediId } : chat;
+					}),
 				});
 				if (!applied) continue;
 				const left =

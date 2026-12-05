@@ -121,6 +121,8 @@ export const WorkspaceRecentChatSchema = z.object({
 	title: z.string().nullable(),
 	lastMessageAt: z.string(),
 	pinnedAt: z.string().optional(),
+	/** The tedi that answers the chat; absent for the workspace agent. */
+	tediId: z.string().optional(),
 });
 export type WorkspaceRecentChat = z.infer<typeof WorkspaceRecentChatSchema>;
 

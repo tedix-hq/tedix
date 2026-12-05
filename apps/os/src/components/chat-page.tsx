@@ -263,9 +263,10 @@ function ChatConversations() {
 				recentWorkspaceChats.data?.chats ?? [],
 				personalWorkspace?.organizationId ?? "",
 				personalWorkspace?.id,
+				tediProfiles,
 			),
 		],
-		[tediRows, recentWorkspaceChats.data, personalWorkspace],
+		[tediRows, recentWorkspaceChats.data, personalWorkspace, tediProfiles],
 	);
 	const conversationLookup = useQuery({
 		...osQuery.kernelRuntime.listConversations.queryOptions({

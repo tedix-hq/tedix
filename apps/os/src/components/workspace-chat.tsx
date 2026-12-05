@@ -2,7 +2,7 @@ import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
-import { ChatMoveDialog } from "./chat-move-dialog";
+import { ChatMoveDialog, chatIsMoving } from "./chat-move-dialog";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -647,10 +647,18 @@ export function WorkspaceChat({
 	const leftDeleted = useRef<WorkspaceChatClient | null>(null);
 	useEffect(() => {
 		if (!deleted || leftDeleted.current === client) return;
+		if (conversationId && chatIsMoving(workspaceId, conversationId)) return;
 		leftDeleted.current = client;
 		onSelectConversation(null);
 		onOpenList();
-	}, [deleted, client, onSelectConversation, onOpenList]);
+	}, [
+		deleted,
+		client,
+		conversationId,
+		workspaceId,
+		onSelectConversation,
+		onOpenList,
+	]);
 
 	const loadingConversations =
 		!state.conversationsLoaded &&

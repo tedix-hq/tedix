@@ -572,8 +572,27 @@ export function ChatSidebar({
 		onSuccess: (_output, variables) => {
 			setDeleteTarget(null);
 			if (variables.conversationId === activeConversationId) onSelect(null);
+			// The cross-workspace index updates a moment after the delete; drop
+			// the row now so a refetch of that index cannot bring it back.
+			const address = parseTediChatConversationId(variables.conversationId);
+			if (address)
+				queryClient.setQueryData(
+					osQuery.workspaceUnread.recentChats.queryKey({ input: {} }),
+					(data) =>
+						data && {
+							...data,
+							chats: data.chats.filter(
+								(chat) =>
+									chat.workspaceId !== address.workspaceId ||
+									chat.conversationId !== address.conversationId,
+							),
+						},
+				);
 		},
-		onSettled: afterChange,
+		onSettled: (output, error, variables) =>
+			parseTediChatConversationId(variables.conversationId) && !error
+				? undefined
+				: afterChange(output, error, variables),
 	});
 	const archive = useMutation({
 		mutationFn: (input: { conversationId: string; archived: boolean }) =>
@@ -661,32 +680,36 @@ export function ChatSidebar({
 			at: conversationActivityAt(conversation),
 			pinned: isPinned(conversation),
 			archived: conversation.status === "archived",
-			leading: workspace ? (
-				<EntityAvatar
-					id={workspace.id}
-					name={workspace.name}
-					role={privateWorkspace ? "private" : undefined}
-					alt={
-						privateWorkspace
-							? `${workspace.name} (private workspace, only you)`
-							: undefined
-					}
-					image={workspace.iconUrl}
-					imageFit="contain"
-					kind="workspace"
-					className="size-5 shrink-0 rounded-md"
-				/>
-			) : extra?.tedi.id ? (
-				<EntityAvatar
-					id={extra.tedi.id}
-					name={extra.tedi.name}
-					image={extra.tedi.avatar}
-					kind="tedi"
-					className="size-5 shrink-0"
-				/>
-			) : (
-				<ChatCircle aria-hidden className="size-5 shrink-0 text-kumo-subtle" />
-			),
+			leading:
+				workspace && !extra?.tedi.id ? (
+					<EntityAvatar
+						id={workspace.id}
+						name={workspace.name}
+						role={privateWorkspace ? "private" : undefined}
+						alt={
+							privateWorkspace
+								? `${workspace.name} (private workspace, only you)`
+								: undefined
+						}
+						image={workspace.iconUrl}
+						imageFit="contain"
+						kind="workspace"
+						className="size-5 shrink-0 rounded-md"
+					/>
+				) : extra?.tedi.id ? (
+					<EntityAvatar
+						id={extra.tedi.id}
+						name={extra.tedi.name}
+						image={extra.tedi.avatar}
+						kind="tedi"
+						className="size-5 shrink-0"
+					/>
+				) : (
+					<ChatCircle
+						aria-hidden
+						className="size-5 shrink-0 text-kumo-subtle"
+					/>
+				),
 			answeredBy: extra?.tedi.id ? extra.tedi.name : null,
 			automated: isAutomated(conversation),
 			match: conversation.match,
