@@ -105,6 +105,7 @@
 		"./utils/agent-addressed-text": "./src/utils/agent-addressed-text.ts",
 		"./utils/card-secrets": "./src/utils/card-secrets.ts",
 		"./utils/mentioned-people": "./src/utils/mentioned-people.ts",
+		"./utils/workspace-guest-tedi": "./src/utils/workspace-guest-tedi.ts",
 		"./utils/card-priority": "./src/utils/card-priority.ts",
 		"./utils/decision-card-copy": "./src/utils/decision-card-copy.ts",
 		"./utils/card-context": "./src/utils/card-context.ts",

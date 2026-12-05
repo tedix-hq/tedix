@@ -170,7 +170,8 @@ import {
 	readWorkspaceChatDraft,
 	writeWorkspaceChatDraft,
 } from "@/lib/workspace-chat-draft";
-import { mayPickWorkspaceTedi } from "@/lib/workspace-guest-tedi";
+import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
+import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import type { createWorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -199,6 +200,8 @@ import {
 } from "./workspace-chat-queued";
 import {
 	WorkspaceChatCommandMenu,
+	chatMentionMatches,
+	insertChatMention,
 	workspaceChatCommand,
 } from "./workspace-chat-command-menu";
 import {
@@ -3254,17 +3257,21 @@ function Composer({
 				: filterComposerSkills(reachableSkills, skillTrigger),
 		[reachableSkills, skillTrigger],
 	);
+	const mentionPeople = useChatMentionPeople(
+		command?.kind === "mention" && !commandDismissed,
+	);
 	const mentionMatches =
 		command?.kind === "mention"
-			? recipients
-					.filter((tedi) =>
-						tedi.name.toLowerCase().startsWith(command.query.toLowerCase()),
-					)
-					.slice(0, 6)
+			? chatMentionMatches(command.query, recipients, mentionPeople)
 			: [];
 	const commandItems =
 		command?.kind === "mention"
-			? mentionMatches.map((tedi) => ({ id: tedi.id, title: tediLabel(tedi) }))
+			? mentionMatches.map((recipient) => ({
+					id: `${recipient.kind}:${recipient.id}`,
+					title:
+						recipient.kind === "tedi" ? tediLabel(recipient) : recipient.name,
+					detail: recipient.kind === "person" ? "Person" : "Tedi",
+				}))
 			: skillMatches.map((skill) => ({ ...skill, detail: skill.slug }));
 	const commandLoading = command?.kind === "skill" && skillCatalog.isPending;
 	const commandError = command?.kind === "skill" && skillCatalog.isError;
@@ -3287,21 +3294,21 @@ function Composer({
 	}, [draft, reachableSkills]);
 	const confirmCommand = (index: number) => {
 		if (!command) return;
-		const before = draft.slice(0, command.start);
-		const after = draft.slice(command.end);
 		if (command.kind === "mention") {
-			const tedi = mentionMatches[index];
-			if (!tedi) return;
-			const suffixHasSpace = /^\s/.test(after);
-			const needsSpace = !suffixHasSpace && !/^[.,!?;:)]/.test(after);
-			const inserted = `${before}@${tedi.name}${needsSpace ? " " : ""}`;
-			const nextDraft = inserted + after;
-			const nextCaret = inserted.length + (suffixHasSpace ? 1 : 0);
+			const recipient = mentionMatches[index];
+			if (!recipient) return;
+			const { draft: nextDraft, caret: nextCaret } = insertChatMention(
+				draft,
+				command,
+				recipient.name,
+			);
 			historyCaret.current = nextCaret;
 			setSelection({ draft: nextDraft, caret: nextCaret });
 			setDraft(nextDraft);
-			setPickedTediId(tedi.id);
+			if (recipient.kind === "tedi") setPickedTediId(recipient.id);
 		} else {
+			const before = draft.slice(0, command.start);
+			const after = draft.slice(command.end);
 			const skill = skillMatches[index];
 			if (!skill) return;
 			setDraft(insertSkillReference(before + after, skill.slug));

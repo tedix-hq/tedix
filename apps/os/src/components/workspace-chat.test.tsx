@@ -319,7 +319,7 @@ describe("WorkspaceChat", () => {
 			};
 			const highlighted = () =>
 				document.querySelector(
-					'[aria-label="Mention a tedi"] [aria-selected="true"]',
+					'[aria-label="Mention a person or tedi"] [aria-selected="true"] .font-medium',
 				)?.textContent;
 			await type("Ask @C");
 			expect(highlighted()).toBe("CEO");
@@ -455,7 +455,7 @@ describe("WorkspaceChat", () => {
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		const list = document.querySelector(
-			'[role="listbox"][aria-label="Mention a tedi"]',
+			'[role="listbox"][aria-label="Mention a person or tedi"]',
 		);
 		expect(list?.textContent).toContain("Support");
 		expect(list?.id).toBe(textarea.getAttribute("aria-controls"));

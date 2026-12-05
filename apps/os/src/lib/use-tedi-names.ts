@@ -5,7 +5,7 @@ import {
 	tediDetailQueryOptions,
 	tediNamesQueryOptions,
 } from "@/lib/os-query-options";
-import { mayPickWorkspaceTedi } from "@/lib/workspace-guest-tedi";
+import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
 
 /**
  * Shared tedi display-name map (id → name), cached under the one generated

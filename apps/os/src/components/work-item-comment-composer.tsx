@@ -6,11 +6,49 @@ import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
 import {
 	WorkspaceChatCommandMenu,
+	chatMentionMatches,
+	insertChatMention,
 	workspaceChatCommand,
 } from "@/components/workspace-chat-command-menu";
-import { useActiveTedis } from "@/lib/use-tedi-names";
+import { usePickableTedis } from "@/lib/use-tedi-names";
+import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import { osApi } from "@/lib/api";
 import { osQuery, workItemDetailQueryOptions } from "@/lib/os-query-options";
+
+type PickedMention = { start: number; end: number; tediId?: string };
+
+function moveMentions(
+	mentions: PickedMention[],
+	previous: string,
+	next: string,
+) {
+	if (!mentions.length || previous === next) return mentions;
+	// Find the replaced range and keep only selections untouched by the edit.
+	let start = 0;
+	while (start < previous.length && previous[start] === next[start]) start++;
+	let end = previous.length;
+	let nextEnd = next.length;
+	while (
+		end > start &&
+		nextEnd > start &&
+		previous[end - 1] === next[nextEnd - 1]
+	) {
+		end--;
+		nextEnd--;
+	}
+	const shift = nextEnd - end;
+	return mentions.flatMap((mention) => {
+		if (mention.start < end && mention.end > start) return [];
+		const moved =
+			mention.start >= end
+				? { ...mention, start: mention.start + shift, end: mention.end + shift }
+				: mention;
+		return (moved.start === 0 || /\s/u.test(next[moved.start - 1]!)) &&
+			!/^[\p{L}\p{M}\p{N}_-]/u.test(next.slice(moved.end))
+			? [moved]
+			: [];
+	});
+}
 
 export function WorkItemCommentComposer({
 	itemId,
@@ -22,40 +60,44 @@ export function WorkItemCommentComposer({
 	reply?: boolean;
 }) {
 	const [body, setBody] = useState("");
+	const [mentions, setMentions] = useState<PickedMention[]>([]);
 	const [caret, setCaret] = useState<number | null>(null);
 	const [dismissed, setDismissed] = useState(false);
 	const [index, setIndex] = useState(0);
 	const textarea = useRef<HTMLTextAreaElement>(null);
 	const listId = useId();
-	const tedis = useActiveTedis();
-	// The same @ picker as workspace chat; `/` skills are chat-only.
+	const tedis = usePickableTedis();
 	const found = caret === null ? null : workspaceChatCommand(body, caret);
 	const trigger = found?.kind === "mention" ? found : null;
+	const people = useChatMentionPeople(trigger !== null && !dismissed);
 	const matches = trigger
-		? tedis
-				.filter((tedi) =>
-					tedi.name.toLowerCase().startsWith(trigger.query.toLowerCase()),
-				)
-				.slice(0, 6)
+		? chatMentionMatches(trigger.query, tedis, people)
 		: [];
 	const open = trigger !== null && !dismissed && matches.length > 0;
 	const active = Math.min(index, matches.length - 1);
 	const pick = (at: number) => {
-		const tedi = matches[at];
-		if (!trigger || !tedi) return;
-		const before = body.slice(0, trigger.start);
-		const after = body.slice(trigger.end);
-		const space = /^\s/.test(after) ? "" : " ";
-		const inserted = `${before}@${tedi.name}${space}`;
-		setBody(inserted + after);
-		setCaret(inserted.length);
+		const recipient = matches[at];
+		if (!trigger || !recipient) return;
+		const next = insertChatMention(body, trigger, recipient.name);
+		setMentions([
+			...moveMentions(mentions, body, next.draft).filter(
+				(mention) => mention.end <= trigger.start || mention.start >= next.end,
+			),
+			{
+				start: trigger.start,
+				end: next.end,
+				tediId: recipient.kind === "tedi" ? recipient.id : undefined,
+			},
+		]);
+		setBody(next.draft);
+		setCaret(next.caret);
 		setDismissed(true);
 		setIndex(0);
 		const field = textarea.current;
 		if (field)
 			requestAnimationFrame(() => {
 				field.focus();
-				field.setSelectionRange(inserted.length, inserted.length);
+				field.setSelectionRange(next.caret, next.caret);
 			});
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -75,14 +117,16 @@ export function WorkItemCommentComposer({
 	const fieldId = useId();
 	const client = useQueryClient();
 	const comment = useMutation({
-		mutationFn: (text: string) =>
+		mutationFn: ({ text, ids }: { text: string; ids?: string[] }) =>
 			osApi.workItems.addComment({
 				id: itemId,
 				body: text,
+				...(ids ? { mentionedTediIds: ids } : {}),
 				...(reply ? { metadata: { activityKind: "reply" } } : {}),
 			}),
 		onSuccess: async () => {
 			setBody("");
+			setMentions([]);
 			setCaret(null);
 			await Promise.all([
 				client.invalidateQueries({
@@ -104,7 +148,12 @@ export function WorkItemCommentComposer({
 			}
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (body.trim() && !comment.isPending) comment.mutate(body.trim());
+				if (!body.trim() || comment.isPending) return;
+				const ids = mentions.flatMap(({ tediId }) => (tediId ? [tediId] : []));
+				comment.mutate({
+					text: body.trim(),
+					ids: mentions.length ? [...new Set(ids)].slice(0, 3) : undefined,
+				});
 			}}
 		>
 			<Label htmlFor={fieldId} className={reply ? "sr-only" : undefined}>
@@ -118,7 +167,11 @@ export function WorkItemCommentComposer({
 					scrollTop={0}
 					kind="mention"
 					listId={listId}
-					items={matches.map((tedi) => ({ id: tedi.id, title: tedi.name }))}
+					items={matches.map((recipient) => ({
+						id: `${recipient.kind}:${recipient.id}`,
+						title: recipient.name,
+						detail: recipient.kind === "person" ? "Person" : "Tedi",
+					}))}
 					activeIndex={active}
 					loading={false}
 					error={false}
@@ -141,6 +194,7 @@ export function WorkItemCommentComposer({
 					setIndex(0);
 				}}
 				onChange={(event) => {
+					setMentions(moveMentions(mentions, body, event.target.value));
 					setBody(event.target.value);
 					setCaret(event.target.selectionStart);
 					setDismissed(false);

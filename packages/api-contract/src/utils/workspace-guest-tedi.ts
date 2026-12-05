@@ -10,11 +10,13 @@ export function mayPickWorkspaceTedi(
 		status?: string | null;
 		scope?: string | null;
 		ownerUserId?: string | null;
+		retiredAt?: string | null;
 	},
 	userId: string | undefined,
 ): boolean {
 	return (
 		tedi.status === "active" &&
+		!tedi.retiredAt &&
 		(tedi.scope === "organization" ||
 			(userId !== undefined && tedi.ownerUserId === userId))
 	);

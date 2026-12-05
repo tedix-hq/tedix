@@ -10,6 +10,48 @@ type CommandTrigger = {
 	end: number;
 };
 
+export function chatMentionMatches(
+	query: string,
+	tedis: readonly { id: string; name: string }[],
+	people: readonly { id: string; name: string }[],
+) {
+	const prefix = query.toLowerCase();
+	const matchesPrefix = (recipient: { name: string }) =>
+		recipient.name.toLowerCase().startsWith(prefix);
+	const namedTedis = tedis.filter(matchesPrefix).slice(0, 6);
+	const namedPeople = people.filter(matchesPrefix).slice(0, 6);
+	const tediCount = Math.min(
+		namedTedis.length,
+		6 - Math.min(3, namedPeople.length),
+	);
+	return [
+		...namedTedis
+			.slice(0, tediCount)
+			.map((tedi) => ({ ...tedi, kind: "tedi" as const })),
+		...namedPeople
+			.slice(0, 6 - tediCount)
+			.map((person) => ({ ...person, kind: "person" as const })),
+	];
+}
+
+export function insertChatMention(
+	draft: string,
+	trigger: CommandTrigger,
+	name: string,
+) {
+	const mention = `@${name}`;
+	const after = draft.slice(trigger.end);
+	const existingSpace = /^\s/.test(after);
+	const needsSpace = !existingSpace && !/^[.,!?;:)]/.test(after);
+	const end = trigger.start + mention.length;
+	return {
+		draft:
+			draft.slice(0, trigger.start) + mention + (needsSpace ? " " : "") + after,
+		end,
+		caret: end + (existingSpace || needsSpace ? 1 : 0),
+	};
+}
+
 export function workspaceChatCommand(
 	draft: string,
 	caret: number,
@@ -198,7 +240,9 @@ export function WorkspaceChatCommandMenu({
 							id={listId}
 							ref={list}
 							role="listbox"
-							aria-label={kind === "mention" ? "Mention a tedi" : "Skills"}
+							aria-label={
+								kind === "mention" ? "Mention a person or tedi" : "Skills"
+							}
 						>
 							{items.map((item, index) => (
 								<div

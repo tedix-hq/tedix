@@ -13,9 +13,13 @@ import { workObservationPrincipal } from "../work-items-principal";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-items";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/crud";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import {
+	getTediByIdForOrganization,
+	getTedisByOrganization,
+} from "@tedix/db/queries/tedis";
 import { mentionedExecutor } from "../../../services/lane-dispatch-plan";
 import { mentionedIds } from "@tedix/api-contract/utils/mentioned-people";
+import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
 import {
 	buildTediContextWakeRequest,
 	deliverTediContextWake,
@@ -107,8 +111,22 @@ async function mentionedTedisIn(
 	context: CommentContext,
 	orgId: string,
 	body: string,
+	selectedIds: string[] | undefined,
 ) {
-	const tedis = await getTedisByOrganization(context.db, orgId);
+	const eligible = (
+		tedi: NonNullable<Awaited<ReturnType<typeof getTediByIdForOrganization>>>,
+	) => mayPickWorkspaceTedi(tedi, context.user?.sub);
+	if (selectedIds) {
+		const selected = await Promise.all(
+			[...new Set(selectedIds)].map((id) =>
+				getTediByIdForOrganization(context.db, id, orgId),
+			),
+		);
+		return selected.filter((tedi) => tedi !== undefined).filter(eligible);
+	}
+	const tedis = (await getTedisByOrganization(context.db, orgId)).filter(
+		eligible,
+	);
 	const ids = new Set(
 		mentionedIds(
 			body,
@@ -229,9 +247,16 @@ export const addCommentProcedure = authOs.addComment.handler(
 			// two tedis cannot keep answering each other.
 			const mentionedTedis =
 				author.authorType === "user" && input.body.includes("@")
-					? await mentionedTedisIn(context, workItem.orgId, input.body)
+					? await mentionedTedisIn(
+							context,
+							workItem.orgId,
+							input.body,
+							input.mentionedTediIds,
+						)
 					: [];
 			const commentId = crypto.randomUUID();
+			const metadata = { ...author.metadata };
+			delete metadata.mentionedTediIds;
 			const comment = await addWorkItemComment(context.db, {
 				id: commentId,
 				workItemId: input.id,
@@ -241,7 +266,7 @@ export const addCommentProcedure = authOs.addComment.handler(
 				recordActivity: true,
 				body: input.body,
 				metadata: toJsonRecord({
-					...author.metadata,
+					...metadata,
 					...(observation ? { observationId: observation.id } : {}),
 					...(mentionedTedis.length
 						? { mentionedTediIds: mentionedTedis.map((tedi) => tedi.id) }

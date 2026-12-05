@@ -9,14 +9,51 @@ vi.mock("@/lib/api", async (original) => ({
 	...(await original<typeof import("@/lib/api")>()),
 	osApi: {
 		workItems: { addComment: add },
+		userSettings: {
+			getContext: vi.fn().mockResolvedValue({ organization: { id: "harbor" } }),
+		},
+		members: {
+			listMembers: vi.fn().mockResolvedValue({
+				data: [
+					{ descopeUserId: "person", name: "Harbor Quinn", status: "active" },
+				],
+			}),
+		},
+		osWorkspaces: {
+			workspaces: {
+				personal: vi
+					.fn()
+					.mockResolvedValue({ workspace: { ownerUserId: "owner" } }),
+			},
+		},
 		tedis: {
 			list: vi.fn().mockResolvedValue({
 				data: [
 					{
 						id: "tedi-1",
-						name: "teddy",
-						displayName: "Teddy",
+						name: "Harbor Ops",
 						status: "active",
+						scope: "organization",
+					},
+					{
+						id: "tedi-2",
+						name: "Harbor Sales",
+						status: "active",
+						scope: "organization",
+					},
+					{
+						id: "private",
+						name: "Harbor Private",
+						status: "active",
+						scope: "personal",
+						ownerUserId: "someone-else",
+					},
+					{
+						id: "mine",
+						name: "Harbor Mine",
+						status: "active",
+						scope: "personal",
+						ownerUserId: "owner",
 					},
 				],
 			}),
@@ -84,7 +121,7 @@ it("posts one comment, preserves a denied draft and clears it only after success
 	}
 });
 
-it("offers tedis after @ and inserts the chosen name", async () => {
+it("offers people and eligible tedis and posts only the selected tedi ID", async () => {
 	const client = new QueryClient();
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -107,16 +144,44 @@ it("offers tedis after @ and inserts the chosen name", async () => {
 		)!.set!;
 		await act(async () => {
 			textarea.focus();
-			setter.call(textarea, "Hi @Te");
-			textarea.setSelectionRange(6, 6);
+			setter.call(textarea, "Hi @Harbor");
+			textarea.setSelectionRange(10, 10);
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		const option = document.querySelector('[role="option"]');
-		expect(option?.textContent).toBe("Teddy");
 		await act(async () => {
-			option!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+			await new Promise((resolve) => setTimeout(resolve, 20));
 		});
-		expect(textarea.value).toBe("Hi @Teddy ");
+		const options = [...document.querySelectorAll('[role="option"]')];
+		expect(
+			options.map(
+				(option) => option.firstElementChild?.firstElementChild?.textContent,
+			),
+		).toEqual(["Harbor Ops", "Harbor Sales", "Harbor Mine", "Harbor Quinn"]);
+		await act(async () => {
+			options[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(textarea.value).toBe("Hi @Harbor Ops ");
+		await act(async () => {
+			setter.call(textarea, "Quick question: Hi @Harbor Ops ");
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => {
+			setter.call(textarea, "Quick question: Hi @Harbor Ops can you review?");
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => {
+			add.mockRejectedValueOnce(new Error("Access denied"));
+			host
+				.querySelector("form")!
+				.dispatchEvent(
+					new Event("submit", { bubbles: true, cancelable: true }),
+				);
+		});
+		expect(add).toHaveBeenCalledExactlyOnceWith({
+			id: "task",
+			body: "Quick question: Hi @Harbor Ops can you review?",
+			mentionedTediIds: ["tedi-1"],
+		});
 	} finally {
 		act(() => root.unmount());
 		host.remove();

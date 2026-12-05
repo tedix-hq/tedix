@@ -1508,6 +1508,13 @@ export const workItemsContract = oc
 					.object({
 						id: z.uuid(),
 						body: z.string().min(1).max(10000),
+						mentionedTediIds: z
+							.array(z.string().min(1).max(200))
+							.max(3)
+							.optional()
+							.describe(
+								"Tedis explicitly selected in the comment. When present, this list replaces name matching.",
+							),
 						observation: z
 							.object({
 								evidenceRef: z.string().trim().min(1).max(2_000),

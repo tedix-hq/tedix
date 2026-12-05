@@ -3,7 +3,7 @@ import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
-import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, sql, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -231,44 +231,55 @@ export async function editWorkItemComment(
 	if (containsCardSecret([params.body])) throw new Error(CARD_SECRET_MESSAGE);
 	const workEvents = coreTable(db, d1WorkEvents);
 	const workItemComments = coreTable(db, d1WorkItemComments);
-	const [existing] = await db
-		.select()
-		.from(workItemComments)
-		.where(
-			and(
-				eq(workItemComments.id, params.commentId),
-				eq(workItemComments.orgId, params.orgId),
-				eq(workItemComments.workItemId, params.workItemId),
-				eq(workItemComments.authorType, params.authorType),
-				eq(workItemComments.authorId, params.authorId),
-			),
-		)
-		.limit(1);
-	if (!existing) return null;
-	const metadata: Record<string, JsonValue> = {
-		...existing.metadata,
-		editedAt: params.editedAt,
-	};
+	const authorComment = and(
+		eq(workItemComments.id, params.commentId),
+		eq(workItemComments.orgId, params.orgId),
+		eq(workItemComments.workItemId, params.workItemId),
+		eq(workItemComments.authorType, params.authorType),
+		eq(workItemComments.authorId, params.authorId),
+	);
 	const [rows] = await db.batch([
 		db
 			.update(workItemComments)
-			.set({ body: params.body, metadata })
-			.where(eq(workItemComments.id, params.commentId))
+			.set({
+				body: params.body,
+				metadata: jsonWrite(
+					db,
+					workItemComments.metadata,
+					["editedAt"],
+					params.editedAt,
+				),
+			})
+			.where(authorComment)
 			.returning(),
 		db
 			.update(workEvents)
 			.set({
-				payload: sql`json_set(${workEvents.payload}, '$.summary', ${params.body}, '$.editedAt', ${params.editedAt})`,
+				payload: jsonWrite(
+					db,
+					jsonWrite(db, workEvents.payload, ["summary"], params.body),
+					["editedAt"],
+					params.editedAt,
+				),
 			})
 			.where(
 				and(
 					eq(workEvents.id, params.commentId),
+					eq(workEvents.orgId, params.orgId),
+					eq(workEvents.workItemId, params.workItemId),
 					eq(workEvents.eventType, "comment"),
+					exists(
+						db
+							.select({ id: workItemComments.id })
+							.from(workItemComments)
+							.where(authorComment),
+					),
 				),
 			),
 	]);
+	if (!rows.length) return null;
 	announceCommittedWorkItemChange(params.orgId, params.workItemId);
-	return rows[0] ?? null;
+	return rows[0]!;
 }
 
 /** An author deletes their own comment and its activity entry. */

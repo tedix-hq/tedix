@@ -1132,6 +1132,105 @@ describe("Work Item router collaboration ledgers", () => {
 		)!;
 	}
 
+	it("wakes only the selected eligible tedi and accepts its reply", async () => {
+		const id = "5e313537-f308-4839-8699-6cf78d255619";
+		seed({ id });
+		sqlite.exec(
+			"UPDATE tedis SET name='Harbor Ops', scope='organization' WHERE id='tedi-nova'",
+		);
+		const insert = sqlite.prepare(
+			"INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id,retired_at) VALUES (?,?,?,?,?,?,?,?)",
+		);
+		insert.run(
+			"sales",
+			ORG_ID,
+			"Harbor Sales",
+			"sales",
+			"active",
+			"organization",
+			null,
+			null,
+		);
+		insert.run(
+			"private",
+			ORG_ID,
+			"Harbor Private",
+			"private",
+			"active",
+			"personal",
+			"other-person",
+			null,
+		);
+		insert.run(
+			"paused",
+			ORG_ID,
+			"Harbor Paused",
+			"paused",
+			"paused",
+			"organization",
+			null,
+			null,
+		);
+		insert.run(
+			"retired",
+			ORG_ID,
+			"Harbor Retired",
+			"retired",
+			"active",
+			"organization",
+			null,
+			"2026-10-17T10:00:00.000Z",
+		);
+		insert.run(
+			"foreign",
+			OTHER_ORG_ID,
+			"Harbor Foreign",
+			"foreign",
+			"active",
+			"organization",
+			null,
+			null,
+		);
+		const owner = context("owner");
+		const wakes: Promise<unknown>[] = [];
+		owner.waitUntil = (wake) => {
+			wakes.push(wake);
+		};
+		const fetch = vi.fn(async (_request: Request) =>
+			Response.json({ accepted: true, run_id: "wake-run" }, { status: 202 }),
+		);
+		owner.env.TEDI_SERVICE = {
+			fetch,
+		} as unknown as typeof owner.env.TEDI_SERVICE;
+		const author = createRouterClient(workItemsContractRouter, {
+			context: owner,
+		});
+		const comment = await author.addComment({
+			id,
+			body: "@Harbor Ops, can you review?",
+			mentionedTediIds: ["tedi-nova", "tedi-nova", "private"],
+		});
+		expect(comment.metadata?.mentionedTediIds).toEqual(["tedi-nova"]);
+		const other = await author.addComment({
+			id,
+			body: "@Harbor Foreign @Harbor Paused @Harbor Retired",
+			mentionedTediIds: ["foreign", "paused", "retired"],
+		});
+		expect(other.metadata?.mentionedTediIds).toBeUndefined();
+		await Promise.all(wakes);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(await fetch.mock.calls[0]![0].json()).toMatchObject({
+			client_request_id: `work-comment-mention:${comment.id}:tedi-nova`,
+			metadata: { workItemId: id, commentId: comment.id },
+		});
+		expect(
+			await client("tedi").addComment({ id, body: "I reviewed it." }),
+		).toMatchObject({
+			authorType: "tedi",
+			authorId: "tedi-nova",
+		});
+	});
+
 	it("keeps lifecycle events server-authored and comment identity credential-derived", async () => {
 		const created = await client().create({
 			...PURPOSE,
