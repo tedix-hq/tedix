@@ -190,14 +190,16 @@ describe("runDistillModel", () => {
 		).toBeNull();
 		expect(onFailure).toHaveBeenCalledWith("model_binding_unavailable");
 	});
-	it("sends an optional system prompt on the platform AI binding", async () => {
+	it("sends the system prompt and requested reasoning effort to the AI binding", async () => {
 		const run = vi.fn().mockResolvedValue({ response: "ok" });
 		const text = await runDistillModel({ AI: { run } } as never, "summarize", {
 			system: "be brief",
 			surface: "capability-distill",
+			reasoningEffort: "low",
 		});
 		expect(text).toBe("ok");
 		expect(run.mock.calls[0]?.[1]).toMatchObject({
+			reasoning_effort: "low",
 			messages: [
 				{ role: "system", content: "be brief" },
 				{ role: "user", content: "summarize" },

@@ -255,6 +255,7 @@ export async function runDistillModel(
 		onFailure,
 		jsonObject,
 		nonThinking,
+		reasoningEffort,
 		organizationId,
 		tediId,
 	}: {
@@ -266,6 +267,7 @@ export async function runDistillModel(
 		onFailure?: (reason: string) => void;
 		jsonObject?: boolean;
 		nonThinking?: boolean;
+		reasoningEffort?: "low" | "medium" | "high";
 		organizationId?: string;
 		tediId?: string;
 	} = {},
@@ -294,6 +296,7 @@ export async function runDistillModel(
 				],
 				max_tokens: maxTokens,
 				temperature: 0,
+				...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
 				...(jsonObject ? { response_format: { type: "json_object" } } : {}),
 			} as never,
 			{

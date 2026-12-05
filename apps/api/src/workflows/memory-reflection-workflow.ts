@@ -324,7 +324,13 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 				ownerUserId,
 			);
 			if (result.status !== "full") return result;
-			return distillPersonalLessons(steps, db, this.env, organizationId);
+			return distillPersonalLessons(
+				steps,
+				db,
+				this.env,
+				organizationId,
+				ownerUserId,
+			);
 		}
 
 		// Each person's whole decision history -> lessons, one step per chunk

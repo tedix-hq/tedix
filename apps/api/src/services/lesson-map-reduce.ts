@@ -428,6 +428,7 @@ export async function mapChunk(
 	const response = await runDistillModel(env, mapPrompt(replies), {
 		maxTokens: 8000,
 		model: MAP_REDUCE_MODEL,
+		reasoningEffort: "low",
 		timeoutMs: MAP_TIMEOUT_MS,
 		surface: "learning-feed-map",
 		onFailure: (reason) => {
@@ -1190,7 +1191,7 @@ export interface DistillationResult {
 }
 
 /**
- * Distil every person's whole decision history, one Workflow step per chunk
+ * Distil the selected owners' whole decision history, one Workflow step per chunk
  * so the run stays inside Workers limits and resumes where it stopped.
  */
 export async function distillPersonalLessons(
@@ -1198,6 +1199,7 @@ export async function distillPersonalLessons(
 	db: DbClient,
 	env: DistillEnv,
 	orgId: string,
+	ownerUserId?: string,
 ): Promise<DistillationResult> {
 	env = organizationModelEnv(env, db, orgId);
 	const result: DistillationResult = {
@@ -1214,7 +1216,7 @@ export async function distillPersonalLessons(
 	const owners = await step(
 		"lessons-prepare",
 		{ retries: { limit: 2, delay: "5 seconds" }, timeout: "1 minute" },
-		() => prepareOwners(db, orgId),
+		() => prepareOwners(db, orgId, ownerUserId),
 	);
 	for (const owner of owners) {
 		result.owners++;

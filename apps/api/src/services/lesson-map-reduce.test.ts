@@ -881,12 +881,36 @@ describe("distillPersonalLessons", () => {
 			]);
 		});
 
-		it("asks for the whole history when there is nothing to build on", async () => {
+		it("can rebuild only the triggering owner's history when there is nothing to build on", async () => {
 			expect(
 				(await distillOwnerIncrementally(direct, db, env, "org-1", "user-1"))
 					.status,
 			).toBe("full");
 			expect(runDistillModel).not.toHaveBeenCalled();
+			vi.mocked(listLearningOwnersForReflection).mockClear();
+			const rebuilt = await distillPersonalLessons(
+				direct,
+				db,
+				env,
+				"org-1",
+				"user-1",
+			);
+			expect(rebuilt).toMatchObject({ owners: 1, chunks: 3, chunksFailed: 0 });
+			expect(listLearningOwnersForReflection).toHaveBeenCalledExactlyOnceWith(
+				db,
+				expect.objectContaining({
+					organizationId: "org-1",
+					ownerUserId: "user-1",
+				}),
+			);
+			expect(runDistillModel).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.any(String),
+				expect.objectContaining({
+					surface: "learning-feed-map",
+					reasoningEffort: "low",
+				}),
+			);
 		});
 	});
 });
