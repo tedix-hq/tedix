@@ -120,6 +120,12 @@ export function sortWorkItems<T extends WorkItemRow>(items: readonly T[]): T[] {
 }
 
 function executorLabel(item: WorkItemRow): string {
+	if (
+		item.disposition === "accepted" &&
+		item.executorType === null &&
+		item.executorId === null
+	)
+		return "Unroutable · No executor";
 	if (item.executorType === "human") return "Human";
 	if (item.executorType === "tedi") return "Tedi";
 	if (item.executorType === "team") return "Team";

@@ -912,10 +912,11 @@ export async function workPriority(
 	);
 }
 
-/** Change title, description, done-when, risk or priority; the server fences on the current version. */
+/** Edit the Work specification behind the server's version fence. */
 export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 	if (!id) throw new Error("work edit requires a work item id");
 	const { title, desc, descriptionFile, doneWhen, risk, priority } = ctx.work;
+	const executor = workExecutorArg(ctx.work.executor);
 	if (desc !== undefined && descriptionFile !== undefined)
 		throw new Error(
 			"work edit takes --description or --description-file, not both",
@@ -928,6 +929,9 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 		...(title?.trim() ? { title: title.trim() } : {}),
 		...(description === undefined ? {} : { description: description.trim() }),
 		...(doneWhen?.trim() ? { doneLooksLike: doneWhen.trim() } : {}),
+		...(executor
+			? { executorReference: workExecutorReferenceArg(executor) }
+			: {}),
 		...(risk === undefined
 			? {}
 			: { riskLevel: WorkItemRiskLevelSchema.parse(risk) }),
@@ -937,7 +941,7 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 	};
 	if (Object.keys(changes).length === 0)
 		throw new Error(
-			"work edit needs at least one of --title, --description, --description-file, --done-when, --risk, --priority",
+			"work edit needs at least one of --title, --description, --description-file, --done-when, --executor, --risk, --priority",
 		);
 	mutationCallable(ctx.work.as?.trim(), "work.update_work_item_specification");
 	id = await resolveWorkItemId(ctx, id);

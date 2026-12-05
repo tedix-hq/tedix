@@ -14,7 +14,7 @@ import {
 	laneDispatchHasNoSettledResult,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
-import { landedAndUnverified } from "./dependency-readiness";
+import { dependencyBlocks, landedAndUnverified } from "./dependency-readiness";
 import { runtimeSubmissions } from "../../schema/runtime-submissions";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
@@ -671,6 +671,30 @@ export async function listWorkItemsPage(
 			: undefined,
 		options.dispatchReadyOnly
 			? sql`${workRunBlockWait(db, dispatchNow)} IS NULL`
+			: undefined,
+		options.dispatchReadyOnly
+			? sql`NOT EXISTS (
+				SELECT 1 FROM ${coreTable(db, workItemRelations)} relation
+				JOIN ${storeWorkItems} blocker
+					ON blocker.org_id = relation.org_id AND blocker.id = relation.from_work_item_id
+				WHERE relation.org_id = ${storeWorkItems.orgId}
+					AND relation.to_work_item_id = ${storeWorkItems.id}
+					AND relation.relation_type = 'blocks'
+					AND ${dependencyBlocks(
+						db,
+						{
+							orgId: sql`relation.org_id`,
+							fromId: sql`relation.from_work_item_id`,
+							toId: sql`relation.to_work_item_id`,
+							metadata: sql`relation.metadata`,
+						},
+						{
+							disposition: sql`blocker.disposition`,
+							handedInAt: sql`blocker.handed_in_at`,
+							reviewPolicy: sql`blocker.review_policy`,
+						},
+					)}
+			)`
 			: undefined,
 		// An unexpired Attempt owns the Work; admission answers already_running.
 		options.dispatchReadyOnly

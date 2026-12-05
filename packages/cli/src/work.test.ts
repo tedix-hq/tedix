@@ -2356,6 +2356,17 @@ describe("Work executor assignment", () => {
 		);
 	});
 
+	test("edits an accepted Work executor without resubmitting acceptance", async () => {
+		const fixture = makeContext({ executor: "thread-host" }, undefined, () => ({
+			id: ITEM,
+			disposition: "accepted",
+		}));
+		expect((await capture(`edit ${ITEM}`, fixture.ctx)).code).toBe(0);
+		expect(fixture.sources).toEqual([
+			`work.update_work_item_specification(${JSON.stringify({ id: ITEM, executorReference: { type: "external_agent", id: "thread-host" } })})`,
+		]);
+	});
+
 	test.each(["bogus", "", "   "])(
 		"rejects executor %j before requests",
 		async (executor) => {

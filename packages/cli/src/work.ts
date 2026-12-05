@@ -314,9 +314,10 @@ Wait: wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
       Preserve the cursor for the next wait. Maximum timeout: 25000 ms.
 Checkpoint: checkpoint (read selected chat Work and bounded open requests addressed to you; no writes)
 Edit:         edit <id> [--title <t>] [--description <text>|--description-file <path>]
-                [--done-when <text>] [--risk low|medium|high|critical] [--priority <p>]
+                [--done-when <text>] [--executor <exec|local:tedi>] [--risk low|medium|high|critical] [--priority <p>]
               Changes accepted or proposed Work; --done-when is owner/admin only and a
               running Attempt reads the new text. accept cannot change a done-when.
+              Assign an executor to accepted Work with edit <id> --executor <exec>.
 Collaboration: comment <id> [text] [--body|--message|--text <text>]
                comment <id> <text> --evidence <ref> [--contradicts]
                comment <epic-id> <text>  (an epic id posts to the epic's own comment list)

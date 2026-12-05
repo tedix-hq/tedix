@@ -1,9 +1,10 @@
 import type { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { organizations } from "../../schema/organizations";
 import { projects } from "../../schema/projects";
-import { workItems } from "../../schema/work-items";
+import { workItemRelations, workItems } from "../../schema/work-items";
 import {
 	createMigratedStore,
 	type MigratedStoreFixture,
@@ -203,6 +204,65 @@ for (const store of ["d1", "postgres"] as const)
 					open.map((seed) => seed.id).sort(),
 				);
 			}
+		});
+
+		it("excludes dependency-blocked Work before dispatch paging and restores it when the blocker closes", async () => {
+			const { db } = fixture;
+			const items = coreTable(db, workItems);
+			const relations = coreTable(db, workItemRelations);
+			const base = {
+				orgId: "orchard",
+				disposition: "accepted" as const,
+				createdAt: "2026-11-01T00:00:00.000Z",
+				admissionSpecRevision: "dispatch-spec",
+			};
+			const dispatch = {
+				executorId: "codex",
+				executorType: "external_agent" as const,
+				dispatchState: "ready" as const,
+			};
+			await db.insert(items).values([
+				{ ...base, id: "blocker", title: "Blocker" },
+				{
+					...base,
+					...dispatch,
+					id: "dependent",
+					title: "Dependent",
+					priority: "urgent",
+				},
+				{ ...base, ...dispatch, id: "independent", title: "Independent" },
+			]);
+			await db.insert(relations).values({
+				id: "dependency",
+				orgId: base.orgId,
+				fromWorkItemId: "blocker",
+				toWorkItemId: "dependent",
+				relationType: "blocks",
+				createdAt: base.createdAt,
+			});
+			const list = (dispatchReadyOnly: boolean) =>
+				listWorkItemsPage(db, {
+					orgId: base.orgId,
+					executor: "codex",
+					dispatchReadyOnly,
+					limit: 1,
+				});
+			expect(await list(true)).toMatchObject({
+				data: [{ id: "independent" }],
+				total: 1,
+			});
+			expect(await list(false)).toMatchObject({
+				data: [{ id: "dependent" }],
+				total: 2,
+			});
+			await db
+				.update(items)
+				.set({ disposition: "cancelled" })
+				.where(eq(items.id, "blocker"));
+			expect(await list(true)).toMatchObject({
+				data: [{ id: "dependent" }],
+				total: 2,
+			});
 		});
 
 		if (store === "postgres")

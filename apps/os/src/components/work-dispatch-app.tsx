@@ -51,7 +51,7 @@ function ExecutorChoice({
 	disabled,
 	id: providedId,
 }: {
-	value: WorkExecutor;
+	value: WorkExecutor | null;
 	onChange: (value: WorkExecutor) => void;
 	disabled?: boolean;
 	id?: string;
@@ -59,7 +59,7 @@ function ExecutorChoice({
 	const generatedId = useId();
 	const id = providedId ?? generatedId;
 	const choices: WorkExecutor[] = [...BuiltInWorkExecutorSchema.options];
-	if (!choices.includes(value)) choices.push(value);
+	if (value && !choices.includes(value)) choices.push(value);
 	const items = Object.fromEntries(
 		choices.map((executor) => [executor, workExecutorLabel(executor)]),
 	);
@@ -73,7 +73,7 @@ function ExecutorChoice({
 				disabled={disabled}
 			>
 				<SelectTrigger id={id} aria-label="Executor">
-					<SelectValue />
+					<SelectValue placeholder="Choose an executor" />
 				</SelectTrigger>
 				<SelectContent>
 					{choices.map((executor) => (
@@ -133,10 +133,11 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 			? item.executorId
 			: (item.executorType ?? item.executorId),
 	);
-	const executor = parsed.success ? parsed.data : "human";
+	const unassigned = item.executorType === null && item.executorId === null;
+	const executor = parsed.success ? parsed.data : unassigned ? null : "human";
 	const localExecutor = item.executorType
 		? item.executorType === "external_agent"
-		: !["human", "tedi"].includes(executor);
+		: executor !== null && !["human", "tedi"].includes(executor);
 	const editable =
 		item.accountableOwnerType === "user" &&
 		viewer.data?.id === item.accountableOwnerId &&
@@ -205,6 +206,9 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 				onChange={(value) => update.mutate(value)}
 				disabled={!editable || update.isPending}
 			/>
+			{item.disposition === "accepted" && unassigned ? (
+				<Text tone="secondary">Unroutable until an executor is assigned.</Text>
+			) : null}
 			{localExecutor || canStart ? (
 				<>
 					{canStart && !starting ? (
@@ -310,7 +314,7 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 								? ` · Last update ${absoluteTime(latest.heartbeatAt)}`
 								: ""}
 						</Text>
-					) : queued ? (
+					) : queued && executor ? (
 						<div className="grid gap-2">
 							<Text tone="secondary">
 								Queued for {workExecutorLabel(executor)}.
