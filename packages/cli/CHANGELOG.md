@@ -3,6 +3,28 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.7 (2026-12-05)
+
+### Patch Changes
+
+- 18c7d46: Runners no longer reject their own thread-host run while the host is still recording it. A newer run on the same thread still stops the Attempt.
+- 1b4ac92: Runner agents handle test and proof steps themselves through an authorized browser or computer use, instead of asking the Work owner to do them.
+- ae51be4: Organization owners and admins can complete checked Work with `tedix work complete <id> --note`. Runners follow the organization's check routing preference.
+- 9e9db24: The runner policy accepts `checks.ownerOnly`: Work that needs one of the listed authorities stays with its owner to complete.
+- baa4cc7: Settlement reports an invalid independent Check result, and accepts a passing verdict that has no findings.
+- 3839c46: Check agents say in `missing` what they lack, including time for data to build up. The Work owner decides when the check runs again.
+- 3ebad97: `tedix work edit <id> --executor <exec>` assigns an executor to accepted Work.
+- bee1058: Work checkpoints stay readable when the inbox cursor points past a malformed stored request.
+- 53452ec: Sign-in renewal waits during macOS dark wake or while the sign-in server is unreachable. A renewal that never connects keeps the refresh token usable, so it can retry without a new sign-in.
+- c3da897: Runners report hourly lane throughput and awake time to Tedix, so teams can see recent activity per machine.
+- d0be9c5: Hosted Claude run costs are still estimated from the launch token rate when final quota pricing is missing, including runs that outlast the quota reading or cross a reset.
+- c2d6a6f: Hosted Claude run costs can be estimated from a recent launch quota and its token history when the final quota is missing.
+- 90f97f3: Runners report provider quota readings for subscription runs, so Tedix can split the measured plan cost across native and hosted runs.
+- 6db6bf8: Runners estimate interactive and runner subscription use over the past seven days, and use a reliable estimate to set the weekly reserve between 10% and 15%. When the estimate is uncertain, the configured reserve stays.
+- 324b5da: Runners report the seven-day subscription estimates even when the weekly reserve is set to 0%.
+- 2356bee: Routes paid for by startup credits are paced by the remaining balance, expiry date and recent Attempt costs. Routes over pace or with expired or used-up credits are skipped.
+- df4f948: Signed `tedix poppy call` requests can use an issuer access token from `TEDIX_POPPY_ACCESS_TOKEN`. The receiving service checks the granted scope.
+
 ## 0.43.6 (2026-12-04)
 
 ### Patch Changes
