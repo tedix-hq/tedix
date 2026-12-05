@@ -1,12 +1,14 @@
-import { env } from "cloudflare:test";
-import { beforeAll } from "vite-plus/test";
+import { env, reset } from "cloudflare:test";
+import { beforeEach } from "vite-plus/test";
 import {
 	organizationStorageDeletions,
 	organizationStorageWrites,
 } from "@tedix/db/schema/deletion-inventory";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 
-beforeAll(async () => {
+beforeEach(async () => {
+	// Worker Vitest isolates each file; scenarios in a file reuse fixture IDs.
+	await reset();
 	const statements = [
 		organizationStorageDeletions,
 		organizationStorageWrites,

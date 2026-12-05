@@ -20,7 +20,14 @@ import {
 } from "cloudflare:test";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
-import { describe, expect, onTestFinished, test, vi } from "vite-plus/test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vite-plus/test";
 import {
 	osGadgets,
 	osGadgetExecutions,
@@ -391,6 +398,8 @@ async function seedCore() {
 		).bind(scope.organizationId, now, now),
 	]);
 }
+
+beforeEach(seedCore);
 
 /**
  * A store that already took its directory: it owns its files and holds the
