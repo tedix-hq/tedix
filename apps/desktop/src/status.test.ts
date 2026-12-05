@@ -114,6 +114,7 @@ test("readRunnerHealth reads version, activity timestamps, and rules or admissio
 				cliVersion: "0.38.2",
 				startedAt: "2026-11-28T10:00:00.000Z",
 				lastAdmissionAt: "2026-11-28T11:30:00.000Z",
+				lastSuccessfulAdmissionPassAt: "2026-11-28T11:31:00.000Z",
 				admissionPass: {
 					emptyPasses: 4,
 					problem: "No Work admitted for at least 3 consecutive passes",
@@ -124,6 +125,7 @@ test("readRunnerHealth reads version, activity timestamps, and rules or admissio
 			version: "0.38.2",
 			startedAt: Date.parse("2026-11-28T10:00:00.000Z"),
 			lastAdmissionAt: Date.parse("2026-11-28T11:30:00.000Z"),
+			lastSuccessfulAdmissionPassAt: Date.parse("2026-11-28T11:31:00.000Z"),
 			problem: "No Work admitted for at least 3 consecutive passes",
 		});
 

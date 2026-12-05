@@ -394,6 +394,7 @@ export function WorkInteractionDecisionCard({
 			/>
 		);
 	const sourceCopy = manualStep(request.metadata);
+	const loginRecovery = request.metadata?.source === "stored-login-renewal";
 	const secureConnection = credentialCard(
 		`${request.subject} ${request.prompt}`,
 		request.metadata,
@@ -489,12 +490,22 @@ export function WorkInteractionDecisionCard({
 	const handoff = choices.laneHandoff ?? choices.followThrough?.laneHandoff;
 	const lane = request.kind === "question" && Boolean(handoff);
 	const reminder = choices.laneNudge;
+	const recoveryLink = new URL("tedix://reconnect");
+	if (loginRecovery) {
+		for (const key of ["workspace", "machine"] as const) {
+			const value = request.metadata[key];
+			if (typeof value === "string" && value.length <= 256)
+				recoveryLink.searchParams.set(key, value);
+		}
+	}
 	const nextAction = reminder
 		? {
 				label: "Open original request",
 				url: `/work/interactions/${reminder.requestId}`,
 			}
-		: choices.externalAction;
+		: loginRecovery
+			? { label: "Sign in again in Tedix", url: recoveryLink.href }
+			: choices.externalAction;
 	const pastDeadline =
 		effectiveState === "open" && decisionDeadlinePassed(request, new Date());
 	const active =
@@ -643,6 +654,11 @@ export function WorkInteractionDecisionCard({
 							<p>
 								Open the original request to take the next step. This reminder
 								grants no access or approval.
+							</p>
+						) : loginRecovery ? (
+							<p>
+								Open the Tedix app on that Mac and sign in again to keep tasks
+								running.
 							</p>
 						) : lane ? (
 							<>

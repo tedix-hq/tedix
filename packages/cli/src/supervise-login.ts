@@ -28,6 +28,7 @@ export function alertStrandedLogins(
 	env: NodeJS.ProcessEnv,
 	notify = notifyLoginOwner,
 ): number {
+	if (env.TEDIX_DESKTOP_LOGIN_ALERTS === "1") return 0;
 	const directory = configDir(env);
 	let alerted = 0;
 	const workspaces = new Set(
@@ -51,7 +52,8 @@ export function alertStrandedLogins(
 			const key = loginRecoveryKey(workspace, credential);
 			const marker = join(directory, `login-alert-${key}.json`);
 			if (existsSync(marker)) continue;
-			const message = `The shared login for ${workspace} cannot renew safely. Run tedix login --workspace ${workspace} in your terminal before its session expires. Its refresh token will not be replayed.`;
+			const message =
+				"Tedix can’t run tasks until you sign in again. Open Tedix on this Mac to reconnect.";
 			if (!notify(message)) continue;
 			writeFileSync(marker, JSON.stringify({ at: new Date().toISOString() }), {
 				mode: 0o600,

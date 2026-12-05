@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { openLocalTedix, reloadLocalTedix } from "./local-mode";
 import { bundledLocalAvailable, removeOldRuntimes } from "./local-service";
@@ -16,6 +17,7 @@ import {
 	type MenuItemConstructorOptions,
 	nativeImage,
 	nativeTheme,
+	Notification,
 	powerMonitor,
 	type Rectangle,
 	screen,
@@ -59,6 +61,8 @@ import { readRunners, setRunnerField } from "./runners-file";
 import {
 	type AppSignIn,
 	appSignInCode,
+	focusLoginRecovery,
+	loginRecoveryState,
 	onSetupChange,
 	refreshSetup,
 	resumeTaskEnrollments,
@@ -170,6 +174,8 @@ const localPage = {
 
 let mainWindow: BrowserWindow | undefined;
 let os: WebContentsView | undefined;
+let loginBanner: WebContentsView | undefined;
+let loginBadge = false;
 /** Settings, shown over the Tedix OS page inside the main window. */
 let settingsView: WebContentsView | undefined;
 let setupWindow: BrowserWindow | undefined;
@@ -263,8 +269,27 @@ let lastCheckAt: number | undefined;
 async function publish(): Promise<void> {
 	refreshMenu();
 	const current = await state();
-	for (const contents of [settingsView?.webContents, setupWindow?.webContents])
+	for (const contents of [
+		settingsView?.webContents,
+		setupWindow?.webContents,
+		loginBanner?.webContents,
+	])
 		if (contents && !contents.isDestroyed()) contents.send("state", current);
+	const { needsSignIn } = loginRecoveryState();
+	if (needsSignIn !== loginBadge) {
+		loginBadge = needsSignIn;
+		tray?.setTitle(needsSignIn ? "!" : "");
+		tray?.setToolTip(needsSignIn ? "Tedix needs sign-in" : "Tedix");
+		if (needsSignIn && Notification.isSupported()) {
+			const notification = new Notification({
+				title: "Sign in again to Tedix",
+				body: "Tedix can’t run tasks until you sign in again.",
+			});
+			notification.on("click", checkThisMac);
+			notification.show();
+		}
+	}
+	layoutMain();
 	publishUpdate();
 }
 
@@ -1070,7 +1095,7 @@ function openAppLink(value: string | undefined): void {
 	const target = URL.parse(value ?? "");
 	if (
 		target?.protocol !== `${desktopProtocol}:` ||
-		(target.host !== "sign-in" && target.host !== "setup")
+		!["sign-in", "setup", "reconnect"].includes(target.host)
 	)
 		return;
 	if (!os) {
@@ -1078,6 +1103,12 @@ function openAppLink(value: string | undefined): void {
 		return;
 	}
 	showMain();
+	if (target.host === "reconnect") {
+		const machine = target.searchParams.get("machine");
+		const workspace = target.searchParams.get("workspace");
+		if (!machine || machine === hostname()) focusLoginRecovery(workspace ?? "");
+		return checkThisMac();
+	}
 	// `tedix://setup`: the Tedix OS page's "Set up this Mac" button.
 	if (target.host === "setup") {
 		log("link: setup asked for");
@@ -1374,11 +1405,32 @@ function createMainWindow(): void {
 	button.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 	window.contentView.addChildView(button);
 	void button.webContents.loadFile(join(root, "update.html"));
+	const banner = new WebContentsView({ webPreferences: localPage });
+	loginBanner = banner;
+	banner.setVisible(false);
+	banner.webContents.on("will-navigate", (event) => event.preventDefault());
+	banner.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+	window.contentView.addChildView(banner);
+	void banner.webContents.loadFile(join(root, "login-banner.html"));
 	const layout = () => {
 		if (window.isDestroyed()) return;
 		const { width, height } = window.getContentBounds();
-		view.setBounds({ x: 0, y: 0, width, height });
-		settingsView?.setBounds({ x: 0, y: 0, width, height });
+		const { loginRecovery, loginRecovered } = loginRecoveryState();
+		const bannerHeight =
+			loginRecovery ||
+			(loginRecovered && Date.now() - loginRecovered.at < 120_000)
+				? 48
+				: 0;
+		banner.setVisible(bannerHeight > 0 && !restartingView?.getVisible());
+		banner.setBounds({ x: 0, y: 0, width, height: bannerHeight });
+		const page = {
+			x: 0,
+			y: bannerHeight,
+			width,
+			height: height - bannerHeight,
+		};
+		view.setBounds(page);
+		settingsView?.setBounds(page);
 		restartingView?.setBounds({ x: 0, y: 0, width, height });
 		const { kind, place, text } = updateView();
 		// The entry's place comes from the sidebar, or its own width in the
@@ -1399,7 +1451,9 @@ function createMainWindow(): void {
 		const entry = 32;
 		const spot = sidebarSpot;
 		const fits =
-			spot && spot.y + 8 + entry <= height && spot.x + spot.width <= width;
+			spot &&
+			bannerHeight + spot.y + 8 + entry <= height &&
+			spot.x + spot.width <= width;
 		button.setBounds(
 			place === "corner" || !spot || !fits
 				? {
@@ -1411,11 +1465,16 @@ function createMainWindow(): void {
 				: place === "rail"
 					? {
 							x: spot.x + Math.round((spot.width - entry) / 2),
-							y: spot.y + 8,
+							y: bannerHeight + spot.y + 8,
 							width: entry,
 							height: entry,
 						}
-					: { x: spot.x, y: spot.y + 8, width: spot.width, height: entry },
+					: {
+							x: spot.x,
+							y: bannerHeight + spot.y + 8,
+							width: spot.width,
+							height: entry,
+						},
 		);
 	};
 	layoutMain = layout;
@@ -1537,7 +1596,7 @@ function openSettings(section?: "this-mac" | "coding-tools"): void {
 				if (settings().host !== page.host) saveSettings({ host: page.host });
 			void readAppSignIn();
 		});
-		mainWindow.contentView.addChildView(view);
+		mainWindow.contentView.addChildView(view, 1);
 	}
 	const path = section ? `/account/settings/${section}` : "/account/settings";
 	void view.webContents.loadURL(osPageUrl(path));
@@ -2092,7 +2151,8 @@ function trayMenu(): Menu {
 
 function createTray(): void {
 	tray = new Tray(trayImage());
-	tray.setToolTip("Tedix");
+	tray.setTitle(loginBadge ? "!" : "");
+	tray.setToolTip(loginBadge ? "Tedix needs sign-in" : "Tedix");
 	bindTrayMenu(tray, openInputBar, trayMenu);
 	openInputBar(true);
 }
@@ -2548,7 +2608,7 @@ else if (process.argv.includes("--local-model")) {
 			}
 		});
 		ipcMain.handle("state", (event) => {
-			fromLocalPage(event);
+			if (event.sender !== loginBanner?.webContents) fromLocalPage(event);
 			return state();
 		});
 		ipcMain.handle(
@@ -2638,7 +2698,12 @@ else if (process.argv.includes("--local-model")) {
 			}
 		});
 		ipcMain.handle("setup", async (event, action: SetupAction, id: unknown) => {
-			const asking = fromLocalPage(event);
+			const asking =
+				event.sender === loginBanner?.webContents &&
+				action === "sign-in" &&
+				mainWindow
+					? mainWindow
+					: fromLocalPage(event);
 			await setupAction(action, typeof id === "string" ? id : "", {
 				chooseFolder: async () => {
 					const options = {
@@ -2887,7 +2952,8 @@ else if (process.argv.includes("--local-model")) {
 			// While a browser sign-in is waiting, notice when it ends.
 			if (appSignIn.waiting) void readAppSignIn();
 		}, 5000);
-		setInterval(() => void refreshSetup(false), 60_000);
+		setInterval(() => void refreshSetup(false), 25_000);
+		powerMonitor.on("resume", () => void refreshSetup(false));
 		onSetupChange(() => void publish());
 		onCliChange(() => void refreshSetup(false).then(refresh));
 		void refreshSetup(true).then(async () => {

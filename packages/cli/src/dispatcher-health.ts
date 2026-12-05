@@ -90,6 +90,7 @@ export interface DispatcherHealthSource {
 	threadHostProblem?: string;
 	identityApprovals?: Record<string, string>;
 	providers?: ReportedProviderStatus[];
+	lastSuccessfulAdmissionPassAt?: string;
 	admissionPass?: {
 		emptyPasses: number;
 		problem: string | null;
@@ -462,6 +463,14 @@ function updateSource(
 	} catch {
 		// Reporting must not change execution or its recovery decisions.
 	}
+}
+
+export function recordDispatcherAdmissionPoll(directory: string): void {
+	updateSource(
+		directory,
+		{ lastSuccessfulAdmissionPassAt: new Date().toISOString() },
+		process.pid,
+	);
 }
 
 export function recordDispatcherNextCheck(

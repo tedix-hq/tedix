@@ -462,6 +462,12 @@ export interface SetupState {
 	app: AppSignIn;
 	/** The command-line tool on this Mac is signed in. */
 	signedIn: boolean;
+	loginRecovery?: {
+		workspace: string;
+		state: "needs-sign-in" | "expiring";
+		expiresAt?: string;
+	};
+	loginRecovered?: { workspace: string; at: number };
 	/**
 	 * The one live check that the command-line tool reaches Tedix with its
 	 * sign-in. `unavailable`: Tedix was slow or busy, which says nothing about
@@ -537,6 +543,33 @@ let signedIn = false;
 let loginIdentity = "";
 let profiles: CliProfile[] = [];
 let activeProfile: CliProfile | undefined;
+const loginAlerts = new Map<string, NonNullable<SetupState["loginRecovery"]>>();
+let requestedRecovery: string | undefined;
+let loginRecovered: SetupState["loginRecovered"];
+
+function loginRecovery(): SetupState["loginRecovery"] {
+	const alerts = [...loginAlerts.values()];
+	return (
+		(requestedRecovery ? loginAlerts.get(requestedRecovery) : undefined) ??
+		alerts.find((alert) => alert.state === "needs-sign-in") ??
+		alerts[0]
+	);
+}
+
+export function loginRecoveryState() {
+	return {
+		loginRecovery: loginRecovery(),
+		loginRecovered,
+		needsSignIn: [...loginAlerts.values()].some(
+			(alert) => alert.state === "needs-sign-in",
+		),
+	};
+}
+
+export function focusLoginRecovery(workspace: string): void {
+	requestedRecovery = workspace;
+	changed();
+}
 let sessionProjects: SetupState["sessionProjects"] = [];
 let sessionsChosen = false;
 let routing: SetupState["routing"];
@@ -819,30 +852,40 @@ function authStatus(workspace?: string) {
 
 async function readSignIn(workspace?: string, slug?: string): Promise<void> {
 	const status = await authStatus(workspace);
-	const sharedNames = workspace
+	const runners = readRunners().filter((runner) => runner.enabled);
+	const otherNames = workspace
 		? []
-		: (status.workspaces ?? [])
-				.filter(
-					(row): row is { name: string; mcpUrl: string } =>
-						typeof row.name === "string" &&
-						row.name.length > 0 &&
-						typeof row.mcpUrl === "string" &&
-						row.name !== status.workspace &&
-						sharedProfile({ mcpUrl: row.mcpUrl }),
-				)
-				.map((row) => row.name);
-	const sharedStatuses = await Promise.all(
-		sharedNames.map((name) => authStatus(name)),
+		: [
+				...new Set([
+					...(status.workspaces ?? [])
+						.filter(
+							(row): row is { name: string; mcpUrl: string } =>
+								typeof row.name === "string" &&
+								row.name.length > 0 &&
+								typeof row.mcpUrl === "string" &&
+								row.name !== status.workspace &&
+								sharedProfile({ mcpUrl: row.mcpUrl }),
+						)
+						.map((row) => row.name),
+					...runners.flatMap((runner) =>
+						runner.workspace && runner.workspace !== status.workspace
+							? [runner.workspace]
+							: [],
+					),
+				]),
+			];
+	const otherStatuses = await Promise.all(
+		otherNames.map((name) => authStatus(name)),
 	);
 	const statuses = new Map<string, CliAuthStatus>([
 		...(status.workspace ? [[status.workspace, status] as const] : []),
-		...sharedStatuses.flatMap((item) =>
+		...otherStatuses.flatMap((item) =>
 			item.workspace ? [[item.workspace, item] as const] : [],
 		),
 	]);
 	const available = [
 		...savedProfiles(status),
-		...sharedStatuses.flatMap((item) =>
+		...otherStatuses.flatMap((item) =>
 			savedProfiles(item).filter((profile) => sharedProfile(profile)),
 		),
 	];
@@ -907,6 +950,33 @@ async function readSignIn(workspace?: string, slug?: string): Promise<void> {
 		}
 	}
 	const login = selectedStatus.storedLogin;
+	if (!workspace) {
+		if (selectedStatus.workspace)
+			statuses.set(selectedStatus.workspace, selectedStatus);
+		const relevant = new Set([
+			...runners.map((runner) => runner.workspace ?? status.workspace),
+			selected?.name ?? status.workspace,
+		]);
+		for (const name of loginAlerts.keys())
+			if (status.workspace && !relevant.has(name)) loginAlerts.delete(name);
+		for (const [name, item] of statuses) {
+			if (!relevant.has(name)) continue;
+			if (item.renewalInProgress) continue;
+			const state = item.signInState;
+			if (
+				state === "expiring" ||
+				(state === "needs-sign-in" && item.signInReason)
+			) {
+				loginAlerts.set(name, {
+					workspace: name,
+					state,
+					expiresAt: item.signInExpiresAt,
+				});
+			} else if (state) {
+				loginAlerts.delete(name);
+			}
+		}
+	}
 	profiles = [...byOrg.values()];
 	activeProfile = selected;
 	signedIn = selected ? hasStoredProfileLogin(selectedStatus, selected) : false;
@@ -1665,6 +1735,8 @@ export function setupState(): SetupState {
 		cli,
 		app: appSignIn,
 		signedIn,
+		loginRecovery: loginRecovery(),
+		loginRecovered,
 		reach,
 		reachDetail,
 		organization: organization(),
@@ -1843,19 +1915,43 @@ function classifySignIn(output: string): string {
 async function signInOnMac(
 	key: string,
 	say: (line: string) => void,
-	target?: { org?: string; slug?: string },
+	target?: { org?: string; slug?: string; workspace?: string },
 ): Promise<string> {
 	say("Finish authorizing this Mac in your browser…");
-	const result = await tedix(["login"], {
-		env: { TEDIX_DESKTOP_APP: "1" },
-		onLine: say,
-		onStart: (stop) => {
-			stops[key] = stop;
+	const recovering =
+		target?.workspace &&
+		loginAlerts.get(target.workspace)?.state === "needs-sign-in";
+	const result = await tedix(
+		target?.workspace ? ["login", "--workspace", target.workspace] : ["login"],
+		{
+			env: {
+				TEDIX_DESKTOP_APP: "1",
+				TEDIX_DESKTOP_RECONNECT: target?.workspace ? "1" : "",
+			},
+			onLine: say,
+			onStart: (stop) => {
+				stops[key] = stop;
+			},
+			timeoutMs: 15 * 60_000,
 		},
-		timeoutMs: 15 * 60_000,
-	});
+	);
 	if (!result.ok) throw new Error(classifySignIn(result.output));
 	if (cancelled.has(key)) throw new Error("Authorization cancelled.");
+	if (target?.workspace) {
+		const updated = await authStatus(target.workspace);
+		if (
+			updated.wouldUse !== "stored-login" ||
+			updated.signInState === "needs-sign-in"
+		)
+			throw new Error("This Mac could not confirm the new sign-in. Try again.");
+		if (recovering)
+			loginRecovered = { workspace: target.workspace, at: Date.now() };
+		requestedRecovery = undefined;
+		loginAlerts.delete(target.workspace);
+		delete stops[key];
+		delete steps[key]!.address;
+		return "This Mac is signed in again.";
+	}
 	const workspace = / to workspace "([^"\r\n]+)" \(/.exec(result.output)?.[1];
 	if (!workspace)
 		throw new Error(
@@ -2106,9 +2202,12 @@ export async function setupAction(
 	if (action === "sign-in" || action === "add-organization") {
 		if (working()) return;
 		const profile = activeProfile;
+		const recovery = action === "sign-in" ? loginRecovery() : undefined;
 		const target =
 			action === "sign-in"
-				? { org: profile?.org ?? settings().organization }
+				? recovery
+					? { workspace: recovery.workspace }
+					: { org: profile?.org ?? settings().organization }
 				: undefined;
 		await step("sign-in", (say) => signInOnMac("sign-in", say, target));
 		if (profile?.org !== organization())

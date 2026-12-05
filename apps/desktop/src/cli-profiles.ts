@@ -18,6 +18,10 @@ export interface CliAuthStatus {
 	workspace?: string;
 	workspaces?: Array<Partial<CliProfile>>;
 	wouldUse?: string;
+	signInState?: "signed-in" | "needs-sign-in" | "expiring";
+	signInReason?: string;
+	signInExpiresAt?: string;
+	renewalInProgress?: boolean;
 	storedLogin?: {
 		org?: string;
 		loginId?: string;
@@ -45,6 +49,7 @@ function hasValidStoredLogin(status: CliAuthStatus, now = Date.now()): boolean {
 	const login = status.storedLogin;
 	if (
 		status.wouldUse !== "stored-login" ||
+		status.signInState === "needs-sign-in" ||
 		!login ||
 		login.refreshInvalidated === true ||
 		(login.refreshExpiresAt !== undefined &&

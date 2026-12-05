@@ -500,9 +500,12 @@ records the HTTP status and OAuth error code, or up to 120 redacted bytes of
 an unexpected reply. If the server may have received the request but the CLI
 can't confirm and save the result, it blocks reuse of that refresh token
 because the server may already have replaced it. Reads can keep using the
-current session token until it expires. When sign-in is required, the local
-runner raises a “Sign in again on <machine>” Decision with the command to run
-on that machine. Only you complete sign-in and consent.
+current session token until it expires. `tedix auth status` reports the saved
+sign-in as `signed-in`, `expiring`, or `needs-sign-in`. When sign-in is
+required, choose **Sign in again** in the Tedix app on that Mac. A “Sign in
+again on <machine>” Decision also opens that check, with a terminal fallback
+under **Details for agents**. After you finish signing in in the browser, the
+runners pick up work on their next check.
 
 ## Find a command
 

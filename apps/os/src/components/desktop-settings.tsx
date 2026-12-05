@@ -797,10 +797,16 @@ function ThisMacBody({
 					},
 				],
 			}
-		: !state.setup.signedIn
+		: state.setup.loginRecovery || !state.setup.signedIn
 			? {
-					title: "Sign in again to keep running tasks",
-					sub: "This Mac's Tedix sign-in ended. Tasks wait until you sign in again in your browser.",
+					title:
+						state.setup.loginRecovery?.state === "expiring"
+							? "This Mac’s sign-in ends soon"
+							: "Sign in again to keep running tasks",
+					sub:
+						state.setup.loginRecovery?.state === "expiring"
+							? "Renew your sign-in in your browser to keep tasks running."
+							: "Tasks wait until you sign in again in your browser.",
 					tone: "warn" as const,
 					controls: [
 						{
@@ -810,7 +816,10 @@ function ThisMacBody({
 							key: "open-runners",
 						},
 						{
-							label: "Sign in again",
+							label:
+								state.setup.loginRecovery?.state === "expiring"
+									? "Renew sign-in"
+									: "Sign in again",
 							kind: "plain" as const,
 							command: { type: "setup" as const, action: "sign-in" as const },
 							pending: "Signing in…",

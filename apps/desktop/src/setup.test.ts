@@ -22,6 +22,7 @@ let starts = 0;
 let includeSharedWorkspace = false;
 let sharedLoginExpiresAt: string | undefined;
 let sharedLoginInvalidated = false;
+let sharedLoginFenced = false;
 const expiredWorkspaces = new Set<string>();
 const fixtureSignInCode = "a".repeat(90);
 const shell = await import("./shell");
@@ -75,7 +76,16 @@ mock.module("./shell", () => ({
 					output: JSON.stringify({
 						workspace,
 						workspaces,
-						wouldUse: sharedLoginInvalidated ? "none" : "stored-login",
+						wouldUse:
+							sharedLoginInvalidated || sharedLoginFenced
+								? "none"
+								: "stored-login",
+						...(sharedLoginFenced
+							? {
+									signInState: "needs-sign-in",
+									signInReason: "renewal-uncertain",
+								}
+							: { signInState: "signed-in" }),
 						storedLogin: {
 							loginId: "fixture-owner",
 							...(sharedLoginInvalidated ? { refreshInvalidated: true } : {}),
@@ -431,4 +441,43 @@ test("one shared Connect login routes Desktop calls to the selected organization
 	expect(setupState().signedIn).toBe(false);
 	expect(setupState().organizationProfiles).toEqual([]);
 	expect(calls.some((args) => args.includes("login"))).toBe(false);
+});
+
+test("reconnects the fenced Connect profile used by a runner without restarting it", async () => {
+	saved.clear();
+	current = "connect";
+	includeSharedWorkspace = true;
+	sharedLoginInvalidated = false;
+	sharedLoginFenced = true;
+	saveSettings({ organization: "org_example" });
+	writeFileSync(
+		join(folder, "supervisor-runners.json"),
+		JSON.stringify({
+			runners: [
+				{
+					executor: "codex",
+					organization: "org_example",
+					workspace: "connect",
+				},
+			],
+		}),
+	);
+	await refreshSetup(false);
+	expect(setupState().signedIn).toBe(false);
+	expect(setupState().loginRecovery).toMatchObject({
+		workspace: "connect",
+		state: "needs-sign-in",
+	});
+	const startsBefore = starts;
+	waitForLogin();
+	const reconnect = setupAction("sign-in", "", host);
+	await loginStarted;
+	expect(calls).toContainEqual(["login", "--workspace", "connect"]);
+	sharedLoginFenced = false;
+	approve({ ok: true, output: signedInMessage("connect") });
+	await reconnect;
+	expect(setupState().signedIn).toBe(true);
+	expect(setupState().loginRecovery).toBeUndefined();
+	expect(setupState().loginRecovered?.workspace).toBe("connect");
+	expect(starts).toBe(startsBefore);
 });

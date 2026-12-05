@@ -33,6 +33,7 @@ export interface RunnerRow {
 	problem?: string;
 	/** When this runner last picked up a task, in epoch ms. */
 	lastAdmissionAt?: number;
+	lastSuccessfulAdmissionPassAt?: number;
 	/** When this runner process started, in epoch ms. */
 	startedAt?: number;
 	/** When the organization last recorded this runner's health report, in epoch ms. */
@@ -133,6 +134,7 @@ async function fileStartedAt(path: string): Promise<number | undefined> {
 export interface RunnerHealthSnapshot {
 	version?: string;
 	lastAdmissionAt?: number;
+	lastSuccessfulAdmissionPassAt?: number;
 	startedAt?: number;
 	problem?: string;
 }
@@ -157,6 +159,9 @@ export async function readRunnerHealth(
 		version:
 			typeof health.cliVersion === "string" ? health.cliVersion : undefined,
 		lastAdmissionAt: parseTimestamp(health.lastAdmissionAt),
+		lastSuccessfulAdmissionPassAt: parseTimestamp(
+			health.lastSuccessfulAdmissionPassAt,
+		),
 		startedAt: parseTimestamp(health.startedAt),
 		problem:
 			rulesProblem ||
@@ -473,6 +478,7 @@ export async function loadStatus(): Promise<Status> {
 		if (health.version) row.version = health.version;
 		if (health.lastAdmissionAt !== undefined)
 			row.lastAdmissionAt = health.lastAdmissionAt;
+		row.lastSuccessfulAdmissionPassAt = health.lastSuccessfulAdmissionPassAt;
 		if (health.startedAt !== undefined) row.startedAt = health.startedAt;
 		if (!row.enabled) continue;
 		const dutyProblem = duties.find(

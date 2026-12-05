@@ -26,6 +26,7 @@ export interface WorkspaceCredential {
 	loginId: string;
 	accessTokenExpiresAtSeconds?: number;
 	oauthRefreshInvalidated?: boolean;
+	oauthRefreshFailure?: "account-mismatch";
 	/** A refresh may have consumed this token; only its saved replacement clears this. */
 	oauthRefreshPending?: boolean;
 	// Optional per-resource OAuth metadata (used to target + refresh the right
@@ -79,6 +80,8 @@ function coerceWorkspace(value: unknown): WorkspaceCredential | null {
 	if (typeof v.loginId !== "string") return null;
 	const cred: WorkspaceCredential = { loginId: v.loginId };
 	if (v.oauthRefreshInvalidated === true) cred.oauthRefreshInvalidated = true;
+	if (v.oauthRefreshFailure === "account-mismatch")
+		cred.oauthRefreshFailure = v.oauthRefreshFailure;
 	if (v.oauthRefreshPending === true) cred.oauthRefreshPending = true;
 	if (
 		typeof v.accessTokenExpiresAtSeconds === "number" &&

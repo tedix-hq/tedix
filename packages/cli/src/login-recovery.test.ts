@@ -10,7 +10,9 @@ import {
 	saveLoginRecovery,
 	verifyStoredAccess,
 } from "./login-recovery";
-import { resolveStoredLoginAuth } from "./auth-resolve";
+import { readAuthStatus, resolveStoredLoginAuth } from "./auth-resolve";
+import { parseOptions } from "./options";
+import { machineAdmission } from "./lane-machine-admission";
 import {
 	readWorkspaceCredentials,
 	writeWorkspaceCredentials,
@@ -41,6 +43,67 @@ const login = (): WorkspaceCredential => ({
 		token_type: "Bearer",
 	},
 });
+
+test("auth status reports a saved fence even when the refresh token expires years later", () => {
+	const exp = Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60;
+	const refresh = `eyJ.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.sig`;
+	const credential = login();
+	writeWorkspaceCredentials("fixture", {
+		...credential,
+		oauthTokens: { ...credential.oauthTokens!, refresh_token: refresh },
+	});
+	const { options } = parseOptions([
+		"auth",
+		"status",
+		"--workspace",
+		"fixture",
+	]);
+	expect(readAuthStatus(options)).toMatchObject({
+		signInState: "needs-sign-in",
+		signInReason: "renewal-uncertain",
+		signInExpiresAt: new Date(exp * 1000).toISOString(),
+		storedLogin: { hasRefreshToken: true },
+	});
+});
+
+test.each([
+	[-60, {}, "needs-sign-in", "refresh-expired"],
+	[3600, {}, "expiring", undefined],
+	[
+		365 * 24 * 60 * 60,
+		{ oauthRefreshInvalidated: true },
+		"needs-sign-in",
+		"refresh-revoked",
+	],
+	[
+		365 * 24 * 60 * 60,
+		{ oauthRefreshInvalidated: true, oauthRefreshFailure: "account-mismatch" },
+		"needs-sign-in",
+		"account-mismatch",
+	],
+] as const)(
+	"reports the saved sign-in state (%s seconds remaining)",
+	(seconds, flags, state, reason) => {
+		const exp = Math.floor(Date.now() / 1000) + seconds;
+		const refresh = `eyJ.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.sig`;
+		const credential = login();
+		writeWorkspaceCredentials("fixture", {
+			...credential,
+			oauthRefreshPending: undefined,
+			oauthTokens: { ...credential.oauthTokens!, refresh_token: refresh },
+			...flags,
+		});
+		const { options } = parseOptions([
+			"auth",
+			"status",
+			"--workspace",
+			"fixture",
+		]);
+		const status = readAuthStatus(options);
+		expect(status.signInState).toBe(state);
+		expect(status.signInReason).toBe(reason);
+	},
+);
 
 test("an uncertain login uses only a confirmed access token and keeps the refresh fence", async () => {
 	const credential = login();
@@ -297,11 +360,13 @@ test.each([
 		const creates: string[] = [];
 		let reads = 0;
 		const deps: NonNullable<ConstructorParameters<typeof LaneDispatcher>[2]> = {
+			machineAdmission: machineAdmission({ directory: join(dir, "admission") }),
 			darkWake: () => false,
 			confirmLogin: (workspace, cred) =>
 				confirmStoredAccess(workspace, cred, async () => access),
 			budgets: () => ({}),
 			available: () => ({ available: false, reason: "fixture unavailable" }),
+			preflight: async () => undefined,
 			gatewayCooldownUntil: () => 0,
 			cli: async <T>(args: string[], env: NodeJS.ProcessEnv): Promise<T> => {
 				if (args.includes("interaction-create")) {
@@ -319,6 +384,11 @@ test.each([
 					expect(input.subject).toBe(`Sign in again on ${hostname()}`);
 					expect(input.prompt.match(/tedix login/g)).toHaveLength(1);
 					expect(input.prompt).toContain("tedix login --workspace fixture");
+					expect(input.metadata).toMatchObject({
+						source: "stored-login-renewal",
+						workspace: "fixture",
+						machine: hostname(),
+					});
 					expect(input.requestedFrom).toEqual({
 						type: "user",
 						id: "fixture-owner",
@@ -327,7 +397,11 @@ test.each([
 						throw new Error("Decision saved; response lost");
 					return { id: "decision-id" } as T;
 				}
-				reads++;
+				if (
+					args.includes("dispatch-list") ||
+					args.includes("dispatch-idle-list")
+				)
+					reads++;
 				return { data: [], pagination: { hasMore: false } } as T;
 			},
 		};
@@ -339,7 +413,8 @@ test.each([
 			expect(
 				results.filter((result) => result.status === "rejected"),
 			).toHaveLength(1);
-		await new LaneDispatcher(options, dir, deps).tick();
+		const dispatcher = new LaneDispatcher(options, dir, deps);
+		await dispatcher.tick();
 		expect(decisions).toBe(1);
 		if (access === "usable") expect(reads).toBeGreaterThan(0);
 		else expect(reads).toBe(0);
@@ -357,7 +432,9 @@ test.each([
 			oauthRefreshPending: undefined,
 			oauthTokens: { ...credential.oauthTokens!, refresh_token: "new-login" },
 		});
-		await new LaneDispatcher(options, dir, deps).tick();
+		const beforeRecovery = reads;
+		await dispatcher.tick();
+		expect(reads).toBeGreaterThan(beforeRecovery);
 		expect(reads).toBeGreaterThan(0);
 		expect(decisions).toBe(lostReply ? 2 : 1);
 	},

@@ -41,7 +41,7 @@ test("four runners alert once across passes and restart, after the renewer exits
 	let notifications = 0;
 	const notify = (message: string) => {
 		notifications++;
-		expect(message).toContain("tedix login --workspace fixture");
+		expect(message).toContain("Open Tedix on this Mac to reconnect.");
 		expect(message).not.toContain("spent");
 		return true;
 	};
@@ -52,6 +52,9 @@ test("four runners alert once across passes and restart, after the renewer exits
 		lock?.release();
 	}
 	// Notification transport failure must remain retryable.
+	expect(
+		alertStrandedLogins({ ...env, TEDIX_DESKTOP_LOGIN_ALERTS: "1" }, notify),
+	).toBe(0);
 	expect(alertStrandedLogins(env, () => false)).toBe(0);
 	expect(alertStrandedLogins(env, notify)).toBe(1);
 	expect(alertStrandedLogins({ ...env }, notify)).toBe(0);

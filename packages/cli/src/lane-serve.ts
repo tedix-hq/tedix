@@ -290,6 +290,7 @@ import { CliReadError, readJsonChild } from "./hooks/hook-io";
 import { readBudgetMs, retryRead, transientReadFailure } from "./read-retry";
 import { prefixLaneBrief } from "./lane";
 import { acquireCredentialLock } from "./credential-lock";
+import { storedLoginHealth } from "./stored-login-health";
 import {
 	confirmStoredAccess,
 	loginRecoveryKey,
@@ -299,6 +300,7 @@ import {
 import {
 	recordDispatcherAdmission,
 	recordDispatcherAdmissionPass,
+	recordDispatcherAdmissionPoll,
 	recordDispatcherIdle,
 	peerDispatcherIdentityApprovals,
 	readDispatcherIdentityApprovals,
@@ -5826,6 +5828,8 @@ export class LaneDispatcher {
 				if (admissionPause) break;
 				throw new Error("Malformed dispatch page");
 			}
+			if (!admissionPause && offset === 0 && !recheckRound)
+				recordDispatcherAdmissionPoll(this.directory);
 			for (const item of page.data) {
 				if (this.stopping) break;
 				if (!recheckRound && listed.has(item.id)) continue;
@@ -12167,14 +12171,12 @@ ${message.body}`,
 			at < 0 ? getCurrentWorkspace() : this.options.scope[at + 1];
 		if (!workspace) return false;
 		const credential = readWorkspaceCredentials(workspace);
-		if (
-			!credential ||
-			(!credential.oauthRefreshPending && !credential.oauthRefreshInvalidated)
-		)
-			return false;
-		const status = credential.oauthRefreshInvalidated
-			? "rejected"
-			: await this.deps.confirmLogin(workspace, credential);
+		const { signInReason } = storedLoginHealth(credential);
+		if (!credential || !signInReason) return false;
+		const status =
+			signInReason === "renewal-uncertain"
+				? await this.deps.confirmLogin(workspace, credential)
+				: "rejected";
 		const held = status !== "usable";
 		const key = loginRecoveryKey(workspace, credential);
 		const latest = readWorkspaceCredentials(workspace);
@@ -12234,12 +12236,19 @@ ${message.body}`,
 						workItemId: decision.workItemId,
 						kind: "input",
 						subject: `Sign in again on ${hostname()}`,
-						prompt: `The stored login could not be renewed safely. Its current session token can still be used until it expires, but its refresh token will not be sent again. Run tedix login --workspace ${workspace} in your terminal on ${hostname()}.`,
+						prompt: `Terminal fallback on ${hostname()}: tedix login --workspace ${workspace}`,
 						reason:
 							"Only you can complete sign-in and consent to keep this machine connected.",
 						notificationReason: "failure",
 						requestedFrom: { type: "user", id: credential.loginId },
-						metadata: { source: "stored-login-renewal", renewalKey: key },
+						metadata: {
+							source: "stored-login-renewal",
+							cardContent:
+								"Open the Tedix app on that Mac and sign in again to keep tasks running.",
+							renewalKey: key,
+							workspace,
+							machine: hostname(),
+						},
 					}),
 				],
 				decision.session,

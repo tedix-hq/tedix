@@ -121,6 +121,11 @@ export interface SetupState {
 	cli: CliState;
 	app: AppSignIn;
 	signedIn: boolean;
+	loginRecovery?: {
+		workspace: string;
+		state: "needs-sign-in" | "expiring";
+		expiresAt?: string;
+	};
 	reach: Reach;
 	reachDetail: string;
 	organization: string;

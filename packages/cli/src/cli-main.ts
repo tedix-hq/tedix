@@ -760,17 +760,33 @@ export async function main() {
 	}
 	if (command === "login") {
 		requireHumanLogin();
-		const tenant = readOrgFlag(process.argv);
+		const reconnect =
+			process.env.TEDIX_DESKTOP_APP === "1" &&
+			process.env.TEDIX_DESKTOP_RECONNECT === "1";
+		const previous =
+			reconnect && options.workspace
+				? readWorkspaceCredentials(options.workspace)
+				: null;
+		if (reconnect) {
+			if (!previous?.mcpUrl)
+				throw new Error("This Mac no longer has that saved sign-in.");
+			options.url = previous.mcpUrl;
+			options.urlExplicit = true;
+		}
+		const tenant =
+			reconnect && isMultiOrganizationMcpUrl(options.url)
+				? undefined
+				: (previous?.org ?? readOrgFlag(process.argv));
 		// Ordinary first-run login goes directly to the organization's own OAuth
 		// resource. No platform-wide operator grant is required first.
 		let orgSlugArg = options.prompt?.trim();
 		const multiOrganizationLogin =
-			process.env.TEDIX_DESKTOP_APP !== "1" &&
+			(reconnect || process.env.TEDIX_DESKTOP_APP !== "1") &&
 			!tenant &&
 			!orgSlugArg &&
 			(!options.urlExplicit || isMultiOrganizationMcpUrl(options.url));
 		if (multiOrganizationLogin) {
-			options.url = TEDIX_CONNECT_MCP_URL;
+			if (!reconnect) options.url = TEDIX_CONNECT_MCP_URL;
 			options.urlExplicit = true;
 			console.error(
 				"Opening Tedix Connect to choose permissions and organizations…",
@@ -859,7 +875,10 @@ export async function main() {
 						: DEFAULT_WORKSPACE);
 			const provider = new WorkspaceOAuthProvider({
 				loadStored: false,
-				scopeProfile: selectedProfile,
+				scopeProfile:
+					!multiOrganizationLogin && previous?.oauthScopeProfile
+						? previous.oauthScopeProfile
+						: selectedProfile,
 				offerConsentChoices:
 					multiOrganizationLogin &&
 					!options.oauthScopeProfile &&
@@ -906,6 +925,23 @@ export async function main() {
 						// prior, different grant.
 						const existing = readWorkspaceCredentials(workspace);
 						if (
+							reconnect &&
+							(!existing ||
+								existing.loginId !== previous?.loginId ||
+								existing.mcpUrl !== previous.mcpUrl)
+						)
+							throw new Error(
+								"The saved sign-in changed. Open Tedix and try again.",
+							);
+						if (
+							reconnect &&
+							previous?.loginId &&
+							previous.loginId !== credential.loginId
+						)
+							throw new Error(
+								"Use the same Tedix account to sign in again on this Mac.",
+							);
+						if (
 							existing &&
 							tokenTenant &&
 							existing.org &&
@@ -915,10 +951,15 @@ export async function main() {
 								`Warning: workspace "${workspace}" already holds a login for ${existing.org}; replacing it with ${tokenTenant}. Pass --workspace <name> to keep both.`,
 							);
 						}
-						writeWorkspaceCredentials(workspace, {
-							...credential,
-							...(tokenTenant ? { org: tokenTenant } : {}),
-						});
+						writeWorkspaceCredentials(
+							workspace,
+							{
+								...credential,
+								...(tokenTenant ? { org: tokenTenant } : {}),
+							},
+							undefined,
+							reconnect ? (existing ?? undefined) : undefined,
+						);
 						setCurrentWorkspace(workspace);
 					},
 				});

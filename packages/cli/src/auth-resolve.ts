@@ -33,6 +33,9 @@ import type { AuthResolution, CliOptions } from "./shared";
 import { externalAgentSessionWorkspaces } from "./external-agent-store";
 import { resolveAgentSession } from "./work-identity";
 import { sessionWorkspaceDrift } from "./workspace-binding";
+import { storedLoginHealth } from "./stored-login-health";
+import { credentialLockPath } from "./credential-lock";
+import { beginFileLock } from "./local-file-lock";
 import {
 	confirmStoredAccess,
 	loginRecoveryKey,
@@ -113,6 +116,11 @@ export async function resolveStoredLoginAuth(
 	if (!cred) return { auth: null };
 	if (!cred.oauthTokens?.access_token && !cred.oauthTokens?.refresh_token)
 		return { auth: null };
+	if (storedLoginHealth(cred).signInReason === "refresh-expired")
+		return {
+			auth: null,
+			loginError: `Stored login for workspace "${workspace}" has expired. Run \`tedix login --workspace ${workspace}\` to re-authenticate.`,
+		};
 	const mcpUrl = cred.mcpUrl;
 	if (!mcpUrl) {
 		return {
@@ -452,18 +460,27 @@ export function jwtSummary(
 export function readAuthStatus(options: CliOptions) {
 	const direct = readMcpAuthHeaders();
 	const workspace = resolveWorkspaceName(options);
-	const stored = readWorkspaceCredentials(workspace);
+	let stored = readWorkspaceCredentials(workspace);
+	let renewalInProgress = false;
+	if (stored?.oauthRefreshPending) {
+		const lock = beginFileLock(credentialLockPath(workspace));
+		try {
+			renewalInProgress = !lock.ready();
+			stored = readWorkspaceCredentials(workspace);
+		} finally {
+			lock.release();
+		}
+	}
 	const bearer = process.env.TEDIX_MCP_BEARER_TOKEN?.trim();
 	const mcpApiKey = process.env.TEDIX_MCP_API_KEY?.trim();
 	const externalSelector = process.env.TEDIX_EXTERNAL_AGENT?.trim();
 	const external = externalSelector ? externalAgentStatus(workspace) : null;
+	const loginHealth = storedLoginHealth(stored);
 	const wouldUse = direct
 		? direct.source
 		: external?.configured === true
 			? `external-agent:${String(external.key)}`
-			: !stored?.oauthRefreshInvalidated &&
-				  (stored?.oauthTokens?.access_token ||
-						stored?.oauthTokens?.refresh_token)
+			: loginHealth.signInState !== "needs-sign-in"
 				? "stored-login"
 				: "none";
 	// Mirror the runtime URL/credential coupling: a real command targets the
@@ -480,6 +497,10 @@ export function readAuthStatus(options: CliOptions) {
 		workspace,
 		workspaces: listWorkspaces(),
 		wouldUse,
+		...loginHealth,
+		...(stored?.oauthRefreshPending && renewalInProgress
+			? { renewalInProgress: true }
+			: {}),
 		direct: direct
 			? {
 					source: direct.source,
@@ -515,6 +536,11 @@ export async function printAuthStatus(options: CliOptions): Promise<void> {
 	console.log(`  workspace: ${status.workspace}`);
 	console.log(`  MCP URL: ${status.mcpUrl}`);
 	console.log(`  selected source: ${status.wouldUse}`);
+	console.log(
+		`  stored sign-in: ${status.signInState}${status.signInReason ? ` (${status.signInReason})` : ""}`,
+	);
+	if (status.signInExpiresAt)
+		console.log(`  sign-in ends: ${status.signInExpiresAt}`);
 	if (status.workspaces.length > 0) {
 		console.log(
 			`  stored workspaces: ${status.workspaces
@@ -549,5 +575,10 @@ export async function printAuthStatus(options: CliOptions): Promise<void> {
 			console.log(`  selected organizations: ${selected.join(", ")}`);
 		}
 	}
-	if (status.wouldUse === "none") console.log(`  ${AUTH_MESSAGE}`);
+	if (status.wouldUse === "none")
+		console.log(
+			status.signInReason
+				? `  Open Tedix on this computer to sign in again, or run \`tedix login --workspace ${status.workspace}\`.`
+				: `  ${AUTH_MESSAGE}`,
+		);
 }

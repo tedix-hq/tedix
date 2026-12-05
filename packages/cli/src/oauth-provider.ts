@@ -43,6 +43,7 @@ import {
 } from "@tedix/auth/oauth-client-registration";
 import { acquireCredentialLock, type CredentialLock } from "./credential-lock";
 import {
+	CredentialWriteConflictError,
 	credentialDirectory,
 	readWorkspaceCredentials,
 	type WorkspaceCredential,
@@ -1292,6 +1293,21 @@ export async function refreshStoredSession(
 		// stored under this workspace's label.
 		const stored = expectedCredential ?? provider.credential();
 		const renewalResource = resource ?? stored.mcpUrl;
+		const markAccountMismatch = () => {
+			if (workspace && expectedCredential?.oauthRefreshPending)
+				writeWorkspaceCredentials(
+					workspace,
+					{
+						...expectedCredential,
+						oauthRefreshPending: undefined,
+						oauthRefreshInvalidated: true,
+						oauthRefreshFailure: "account-mismatch",
+					},
+					undefined,
+					expectedCredential,
+				);
+			return finish("failed");
+		};
 		try {
 			const tenant = validatedLoginTenant({
 				isTedixHosted: isTedixHostedMcpUrl(renewalResource ?? ""),
@@ -1304,11 +1320,17 @@ export async function refreshStoredSession(
 			});
 			if (stored.org && tenant && tenant !== stored.org)
 				throw new Error("tenant changed");
+			const previousSubject = decodeJwtPayload(tokens?.access_token ?? "")?.sub;
+			if (
+				typeof previousSubject === "string" &&
+				renewedClaims?.sub !== previousSubject
+			)
+				throw new Error("account changed");
 		} catch {
 			console.error(
 				"[tedix] Stored session renewal returned a token for a different resource or organization. Credentials were not updated; run `tedix login` to review access again.",
 			);
-			return finish("failed");
+			return markAccountMismatch();
 		}
 		if (isMultiOrganizationMcpUrl(renewalResource ?? "")) {
 			const before = decodeJwtPayload(
@@ -1325,7 +1347,7 @@ export async function refreshStoredSession(
 				console.error(
 					"[tedix] Stored session renewal changed the selected organizations. Credentials were not updated; run `tedix login` to review access again.",
 				);
-				return finish("failed");
+				return markAccountMismatch();
 			}
 		}
 		await provider.saveRenewedTokens(
@@ -1348,6 +1370,7 @@ export async function refreshStoredSession(
 		return finish("refreshed");
 	} catch (error) {
 		if (deferred) return finish(deferred);
+		if (error instanceof CredentialWriteConflictError) return finish("failed");
 		const detail = error instanceof Error ? error.message : String(error);
 		failure = unconfirmedResponse
 			? "unconfirmed-response"

@@ -773,3 +773,47 @@ it("shows a person the plain ask and keeps agent instructions under Details for 
 		),
 	).toEqual(expect.arrayContaining(["Yes", "Decline"]));
 });
+
+it("opens Desktop for the fenced profile and keeps the terminal fallback in agent details", async () => {
+	client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	const command = "tedix login --workspace connect";
+	const request = {
+		...preview.request,
+		kind: "input" as const,
+		subject: "Sign in again on fixture-mac",
+		prompt: `Terminal fallback on fixture-mac: ${command}`,
+		metadata: {
+			source: "stored-login-renewal",
+			workspace: "connect",
+			machine: "fixture-mac",
+		},
+	};
+	client.setQueryData(workInteractionDetailQueryOptions(request.id).queryKey, {
+		request,
+		effectiveState: "open",
+		canRespond: true,
+		canCancel: false,
+		responses: { data: [], nextCursor: null, hasMore: false },
+	});
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<WorkInteractionDecisionCard requestId={request.id} />
+			</QueryClientProvider>,
+		),
+	);
+	expect(
+		host.querySelector('a[href^="tedix://reconnect"]')?.getAttribute("href"),
+	).toBe("tedix://reconnect?workspace=connect&machine=fixture-mac");
+	expect(
+		host.querySelector("[data-card-feedback-content]")?.textContent,
+	).not.toContain(command);
+	expect(host.querySelector(".fd-agent-details")?.textContent).toContain(
+		command,
+	);
+});

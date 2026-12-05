@@ -185,6 +185,7 @@ function supervisorEnv(): NodeJS.ProcessEnv {
 	env.PATH = harnessPath();
 	// The supervisor stops when this app is gone, also after a crash.
 	env.TEDIX_SUPERVISOR_PARENT = String(process.pid);
+	env.TEDIX_DESKTOP_LOGIN_ALERTS = "1";
 	return env;
 }
 
