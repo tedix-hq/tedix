@@ -431,6 +431,10 @@ const AppRuntimeWorkPageSchema = z.strictObject({
 export const AppRuntimeWorkReadSchema = z.union([
 	AppRuntimeWorkPageSchema,
 	z.strictObject({
+		view: z.literal("areaSummary"),
+		projectId: z.uuid(),
+	}),
+	z.strictObject({
 		view: z.literal("progress"),
 		projectId: z.uuid(),
 		epicId: z.uuid().optional(),

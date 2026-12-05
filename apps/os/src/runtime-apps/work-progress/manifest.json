@@ -16,6 +16,13 @@
 				"total": "Total",
 				"open": "Open",
 				"moving": "Moving",
+				"running": "Running",
+				"ready": "Ready",
+				"blocked": "Blocked",
+				"decisions": "Open decisions for you",
+				"noDecisions": "No open decisions for you.",
+				"moreDecisions": "More open decisions are available in Work.",
+				"moreWork": "Counts cover the newest 250 accepted Work Items.",
 				"stuck": "Stuck",
 				"landedUnverified": "Landed, awaiting check",
 				"waitingOnPerson": "Waiting on a person",
@@ -29,7 +36,7 @@
 				"ongoing": "Still open",
 				"unrecorded": "No date recorded",
 				"empty": "None",
-				"linkFailed": "Could not open the Work Item."
+				"linkFailed": "Could not open the Work link."
 			},
 			"signals": {
 				"stalled": "Stalled",

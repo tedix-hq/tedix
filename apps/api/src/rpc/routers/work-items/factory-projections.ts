@@ -54,6 +54,10 @@ export const listReadinessProjectionProcedure =
 		});
 		return {
 			...page,
+			data: page.data.map(({ workItem, readiness }) => ({
+				workItem,
+				readiness,
+			})),
 			nextCursor: page.nextCursor
 				? { at: page.nextCursor.createdAt, id: page.nextCursor.id }
 				: null,

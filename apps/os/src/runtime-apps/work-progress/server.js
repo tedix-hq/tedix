@@ -12,6 +12,18 @@ export class App {
 		return Promise.all(
 			areas.map(async ({ slot, projectId, name }) => {
 				try {
+					if (settings.areaSummary === true) {
+						const summary = await this.env.TEDIX.workRead(slot, {
+							view: "areaSummary",
+							projectId,
+						});
+						return {
+							projectId,
+							name: name ?? summary.project.name,
+							data: null,
+							summary,
+						};
+					}
 					const data = await this.env.TEDIX.workRead(slot, {
 						view: "progress",
 						projectId,

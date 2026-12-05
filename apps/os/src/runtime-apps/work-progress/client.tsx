@@ -37,9 +37,27 @@ type Progress = {
 		blockerTitle: string | null;
 	}[];
 };
-type Area = { projectId: string; name: string; data: Progress | null };
+const areaMetrics = ["running", "ready", "blocked"] as const;
+type AreaMetric = (typeof areaMetrics)[number];
+type AreaSummary = {
+	counts: Record<AreaMetric, number>;
+	moreWork: boolean;
+	decisions: { id: string; subject: string }[];
+	moreDecisions: boolean;
+};
+type Area = {
+	projectId: string;
+	name: string;
+	data: Progress | null;
+	summary?: AreaSummary;
+};
 type Labels = Record<
 	| Metric
+	| AreaMetric
+	| "decisions"
+	| "noDecisions"
+	| "moreDecisions"
+	| "moreWork"
 	| "title"
 	| "area"
 	| "reload"
@@ -62,6 +80,7 @@ type Labels = Record<
 type Settings = {
 	baseUrl: string;
 	areas?: unknown[];
+	areaSummary?: boolean;
 	locale: string;
 	labels: Labels;
 	signals: Record<string, string>;
@@ -209,9 +228,9 @@ function Dashboard({ settings }: { settings: Settings }) {
 		void load();
 	}, []);
 
-	function workLink(id: string, title: string) {
+	function workLink(id: string, title: string, kind = "items") {
 		const url = new URL(
-			"/work/items/" + encodeURIComponent(id),
+			`/work/${kind}/${encodeURIComponent(id)}`,
 			settings.baseUrl,
 		).href;
 		return (
@@ -252,7 +271,8 @@ function Dashboard({ settings }: { settings: Settings }) {
 
 	const area = rows[0];
 	const data = area?.data;
-	const overview = Boolean(settings.areas);
+	const areaSummary = settings.areaSummary === true;
+	const overview = areaSummary || Boolean(settings.areas);
 	return (
 		<main aria-busy={busy}>
 			<style>{`
@@ -266,6 +286,12 @@ function Dashboard({ settings }: { settings: Settings }) {
 			.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:10px;margin:0}
 			.tiles div,.table{border:1px solid var(--tedix-border,GrayText);border-radius:var(--tedix-radius,10px);background:var(--tedix-surface,Canvas)}
 			.tiles div{padding:10px 12px}.tiles dt{color:var(--tedix-muted-fg,GrayText)}.tiles dd{font-size:1.5rem;font-variant-numeric:tabular-nums;margin:0}
+			.areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:14px;align-items:start}
+			.area-card{min-width:0;padding:16px;border:1px solid var(--tedix-border,GrayText);border-radius:var(--tedix-radius,10px);background:var(--tedix-surface,Canvas);overflow-wrap:anywhere}
+			.area-card h2{margin:0 0 12px}.area-card h3{font-size:1rem;margin:16px 0 0}
+			.area-card .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+			.area-card .tiles div{padding:6px;background:var(--tedix-muted,Canvas)}
+			.area-card ul{margin:0;padding-inline-start:20px}
 			.table{overflow:auto}table{width:100%;border-collapse:collapse;text-align:start}th,td{text-align:start;vertical-align:middle;padding:8px 12px}thead th{background:var(--tedix-muted,Canvas)}
 			tbody tr+tr{border-top:1px solid var(--tedix-border,GrayText)}td ul{margin:0;padding-inline-start:18px}td ul:empty{display:none}
 			td time{white-space:nowrap}p[role=alert]{color:var(--tedix-danger,CanvasText)}
@@ -288,10 +314,51 @@ function Dashboard({ settings }: { settings: Settings }) {
 			</header>
 			{busy && <p role="status">{labels.loading}</p>}
 			{error && <p role="alert">{error}</p>}
+			{areaSummary && (
+				<div className="areas">
+					{rows.map(({ projectId, name, summary }) => (
+						<section className="area-card" key={projectId}>
+							<h2 translate="no">{name}</h2>
+							{summary ? (
+								<>
+									<dl className="tiles">
+										{areaMetrics.map((metric) => (
+											<div key={metric}>
+												<dt>{labels[metric]}</dt>
+												<dd>
+													{number(summary.counts[metric])}
+													{summary.moreWork ? "+" : ""}
+												</dd>
+											</div>
+										))}
+									</dl>
+									{summary.moreWork && <p>{labels.moreWork}</p>}
+									<h3>{labels.decisions}</h3>
+									{summary.decisions.length > 0 && (
+										<ul>
+											{summary.decisions.map(({ id, subject }) => (
+												<li key={id}>
+													{workLink(id, subject, "interactions")}
+												</li>
+											))}
+										</ul>
+									)}
+									{summary.moreDecisions && <p>{labels.moreDecisions}</p>}
+									{!summary.moreDecisions && summary.decisions.length === 0 && (
+										<p>{labels.noDecisions}</p>
+									)}
+								</>
+							) : (
+								<p role="alert">{labels.unavailable}</p>
+							)}
+						</section>
+					))}
+				</div>
+			)}
 			{rows.some(
 				({ data }) => data && data.signalCoverage < data.counts.open,
 			) && <p role="status">{labels.partial}</p>}
-			{overview && rows.length > 0 && (
+			{overview && !areaSummary && rows.length > 0 && (
 				<div className="table">
 					<table>
 						<thead>

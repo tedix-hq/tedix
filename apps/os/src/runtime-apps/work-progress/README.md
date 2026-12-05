@@ -21,7 +21,15 @@ slot used by the copy.
   that project.
 - For the overview, set `settings.areas` to an array of
   `{name, projectId, slot}` entries for the workspace's linked areas. Remove
-  the single-scope settings from that copy.
+  the single-scope settings from that copy. Set `settings.areaSummary: true`
+  to show running, ready and blocked Work and open decisions for the signed-in
+  viewer. The overview reads the same accepted-Work readiness projection used
+  by MCP. Running means an active, unexpired Attempt; blocked includes admission
+  blockers and items awaiting evaluation. Scheduled Work and Work under a
+  landed Check are excluded unless they have a live Attempt. Counts cover at
+  most the latest 250 accepted items in each area and are marked when partial.
+  Decisions show the first page of the viewer's open Work requests in that area,
+  with links to the original requests; other recipients' requests stay private.
 
 Open counts include proposed and accepted Work. Moving uses the live Attempt
 holders from the Work CLI projection. Stuck, moving, waiting and landed

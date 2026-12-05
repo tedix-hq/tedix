@@ -153,6 +153,19 @@ async function readWorkData(
 			epicId: undefined,
 			output: { pushes: pushes.length },
 		};
+	} else if ("view" in args && args.view === "areaSummary") {
+		if (
+			session.principal.kind !== "user" ||
+			session.principal.id !== context.user?.sub
+		)
+			throw workReadForbidden();
+		const { readWorkspaceAreaSummary } = await import("./os-app-area-summary");
+		const summary = await readWorkspaceAreaSummary(context, project.id);
+		result = { project: projectSummary, ...summary };
+		receipt = {
+			toolId: "read_work_area_summary",
+			output: { ...summary.counts, decisions: summary.decisions.length },
+		};
 	} else if ("view" in args) {
 		const progress = await readWorkspaceWorkProgress(
 			context,

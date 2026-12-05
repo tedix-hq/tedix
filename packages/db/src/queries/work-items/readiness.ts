@@ -125,6 +125,7 @@ export type WorkItemReadinessProjectionSummary = Pick<
 export interface WorkItemReadinessProjectionRow {
 	workItem: WorkItemReadinessProjectionSummary;
 	readiness: WorkItemReadinessResult;
+	hasLiveAttempt: boolean;
 }
 
 interface ReadinessFacts {
@@ -920,6 +921,7 @@ export async function listWorkItemReadinessProjection(
 		cursor?: WorkItemReadinessProjectionCursor;
 		limit?: number;
 		observedAt?: string;
+		chronological?: boolean;
 	},
 ): Promise<{
 	data: WorkItemReadinessProjectionRow[];
@@ -978,7 +980,11 @@ export async function listWorkItemReadinessProjection(
 			),
 		)
 		.orderBy(
-			sql`CASE ${workItems.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
+			...(params.chronological
+				? []
+				: [
+						sql`CASE ${workItems.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
+					]),
 			desc(workItems.createdAt),
 			desc(workItems.id),
 		)
@@ -1144,6 +1150,7 @@ export async function listWorkItemReadinessProjection(
 				createdAt: item.createdAt,
 				updatedAt: item.updatedAt,
 			},
+			hasLiveAttempt: activeAttempts.has(item.id),
 			readiness: evaluateWorkItemReadiness({
 				approvalPolicy,
 				humanWait: Boolean(rows[index]?.humanWait),

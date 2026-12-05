@@ -6,6 +6,7 @@ import { storeOutputRevisionBody } from "../../services/os-output-revision-body-
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
 import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadgets";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { createRouterClient } from "@orpc/server";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
@@ -92,7 +93,10 @@ function outputDb(db: object) {
 	return outputStores.get(db)!.tenant;
 }
 
-async function fixture(manifestOverrides: Record<string, unknown> = {}) {
+async function fixture(
+	manifestOverrides: Record<string, unknown> = {},
+	organizationId = "org-1",
+) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade);
@@ -102,11 +106,11 @@ async function fixture(manifestOverrides: Record<string, unknown> = {}) {
 	);
 	await db
 		.insert(organizations)
-		.values({ id: "org-1", name: "Fictional Org", slug: "fictional" });
+		.values({ id: organizationId, name: "Fictional Org", slug: "fictional" });
 	await db.insert(organizationMembers).values([
 		{
 			id: "member-1",
-			organizationId: "org-1",
+			organizationId,
 			descopeUserId: "user-1",
 			email: "one@example.test",
 			name: "One",
@@ -115,7 +119,7 @@ async function fixture(manifestOverrides: Record<string, unknown> = {}) {
 		},
 		{
 			id: "member-2",
-			organizationId: "org-1",
+			organizationId,
 			descopeUserId: "user-2",
 			email: "two@example.test",
 			name: "Two",
@@ -125,14 +129,14 @@ async function fixture(manifestOverrides: Record<string, unknown> = {}) {
 	]);
 	await db.insert(osWorkspaces).values({
 		id: workspaceId,
-		organizationId: "org-1",
+		organizationId,
 		name: "Fictional apps",
 		createdByKind: "user",
 		createdById: "user-1",
 	});
 	await db.insert(osGadgets).values({
 		id: gadgetId,
-		organizationId: "org-1",
+		organizationId,
 		workspaceId,
 		name: "Counter",
 		currentRevisionId: revisionId,
@@ -141,7 +145,7 @@ async function fixture(manifestOverrides: Record<string, unknown> = {}) {
 	});
 	await db.insert(osGadgetRevisions).values({
 		id: revisionId,
-		organizationId: "org-1",
+		organizationId,
 		gadgetId,
 		revision: 1,
 		manifest: JSON.stringify({
@@ -173,7 +177,7 @@ async function fixture(manifestOverrides: Record<string, unknown> = {}) {
 	const files = { "server.js": "export class App {}", "client.js": "" };
 	await insertGadgetCode(db, {
 		revisionId,
-		organizationId: "org-1",
+		organizationId,
 		gadgetId,
 		files: JSON.stringify(files),
 		codeLength: files["server.js"].length,
@@ -181,6 +185,7 @@ async function fixture(manifestOverrides: Record<string, unknown> = {}) {
 	const router = createOsAppRuntimeRouter();
 	const context = userContext({
 		env,
+		organizationId,
 		permissions: ["os:read", "os:author"],
 		sub: "user-1",
 	});
@@ -2986,12 +2991,13 @@ describe("workspace app live Work board reads", () => {
 
 	async function boardFixture(
 		grants = [{ slot: "board", operations: ["work.read"] }],
+		organizationId = "org-1",
 	) {
-		const f = await fixture({ resourceGrants: grants });
+		const f = await fixture({ resourceGrants: grants }, organizationId);
 		for (const id of [projectId, otherProjectId])
 			await f.db.insert(projects).values({
 				id,
-				orgId: "org-1",
+				orgId: organizationId,
 				name: id === projectId ? "Fictional board" : "Other board",
 				key: id.slice(0, 4),
 				createdAt: "2026-10-01T00:00:00.000Z",
@@ -3002,7 +3008,7 @@ describe("workspace app live Work board reads", () => {
 		] as const)
 			await f.db.insert(workItems).values({
 				id,
-				orgId: "org-1",
+				orgId: organizationId,
 				projectId: project,
 				title: `Item in ${project.slice(0, 4)}`,
 				disposition: "accepted",
@@ -3013,7 +3019,7 @@ describe("workspace app live Work board reads", () => {
 			} as never);
 		await f.db.insert(osWorkspaceResources).values({
 			id: crypto.randomUUID(),
-			organizationId: "org-1",
+			organizationId,
 			workspaceId,
 			slot: "board",
 			providerId: "tedix",
@@ -3027,11 +3033,12 @@ describe("workspace app live Work board reads", () => {
 		const internal = createRouterClient(f.router, {
 			context: userContext({
 				env: f.env,
+				organizationId,
 				headers: { "X-Service-Binding": "true" },
 			}),
 		});
 		const reader = createRouterClient(f.router, {
-			context: userContext({ env: f.env, sub: "user-2" }),
+			context: userContext({ env: f.env, organizationId, sub: "user-2" }),
 		});
 		return { ...f, internal, reader };
 	}
@@ -3069,6 +3076,85 @@ describe("workspace app live Work board reads", () => {
 			providerResourceId: projectId,
 			actingUserId: "user-2",
 		});
+	});
+
+	it("counts the bound area's Work and returns only open decisions for the signed-in reader", async () => {
+		const orgId = crypto.randomUUID();
+		const f = await boardFixture(undefined, orgId);
+		for (const suffix of ["1", "2"])
+			await f.db
+				.update(organizationMembers)
+				.set({ userId: `account-${suffix}` })
+				.where(eq(organizationMembers.descopeUserId, `user-${suffix}`));
+		const now = new Date().toISOString();
+		const future = new Date(Date.now() + 60_000).toISOString();
+		const readyItem = crypto.randomUUID();
+		const runningItem = crypto.randomUUID();
+		for (const id of [readyItem, runningItem])
+			await f.db.insert(workItems).values({
+				id,
+				orgId,
+				projectId,
+				title: "Area task",
+				disposition: "accepted",
+				workKind: "coding",
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: future,
+				admissionSpecRevision: "test",
+				createdAt: now,
+			});
+		f.sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+		await f.db.insert(workAttempts).values({
+			id: crypto.randomUUID(),
+			orgId,
+			workItemId: runningItem,
+			executorType: "tedi",
+			executorId: "tedi-1",
+			attemptNumber: 1,
+			runtimeState: "running",
+			startedAt: now,
+			heartbeatAt: now,
+			expiresAt: future,
+		});
+		const decisionId = crypto.randomUUID();
+		for (const [id, workItemId, targetId] of [
+			[decisionId, boardItem, "account-2"],
+			[crypto.randomUUID(), otherItem, "account-2"],
+			[crypto.randomUUID(), boardItem, "account-1"],
+		] as const) {
+			await createWorkInteraction(f.db, {
+				id,
+				orgId,
+				workItemId,
+				kind: "question",
+				subject: "Choose the rollout date",
+				prompt: "Request details stay in Work",
+				creator: {
+					type: "user",
+					id: targetId === "account-2" ? "account-1" : "account-2",
+				},
+				targetType: "user",
+				targetId,
+				now,
+			});
+		}
+
+		const { session } = await f.reader.open(scope);
+		const args = { view: "areaSummary", projectId };
+		expect(
+			await f.internal.capability(request(session, "board", args)),
+		).toMatchObject({
+			project: { id: projectId },
+			counts: { running: 1, ready: 1, blocked: 1 },
+			decisions: [{ id: decisionId, subject: "Choose the rollout date" }],
+			moreWork: false,
+			moreDecisions: false,
+		});
+		await expect(
+			f.internal.capability(
+				request(session, "board", { ...args, projectId: otherProjectId }),
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("refuses a missing grant", async () => {
