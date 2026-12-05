@@ -394,7 +394,7 @@ export function classifyCredentialHealth(input: {
 			status: "firing",
 			observedAt: input.alert.lastSeenAt,
 			detail:
-				"The serving deployment's AI Gateway credential pair is drifted, so cost ingestion is failing for every tenant on it and spend below is understated. Repair is a platform secrets operation.",
+				"The platform detected a possible AI Gateway credential problem while reading logs from one or more gateways. Cost data for affected gateways may be delayed; other gateways can still ingest costs.",
 		};
 	}
 	if (input.freshness.state === "fresh") {
