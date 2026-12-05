@@ -29,7 +29,6 @@ const KNOWN_UNMAPPED = new Set([
 	"apps/delete",
 	"apps/provision",
 	"apps/update",
-	"billing/getOverview",
 	"catalog/checkIntegrity",
 	"catalog/createFromEndpoint",
 	"catalog/getBySlug",

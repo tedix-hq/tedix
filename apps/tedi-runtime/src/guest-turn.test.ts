@@ -82,6 +82,26 @@ for (const refused of [
 	assert.equal((await guestToolRun.call(host, refused)).status, "refused");
 assert.equal(toolCalls, 0);
 
+const usage = { groups: [{ costUsd: 12.34 }], credits: [{ credits: 56 }] };
+const usageHost: GuestTurnHost = {
+	...host,
+	getMcpRuntime: async () => ({
+		executeTool: async (_name, _args, options) =>
+			options?.resultAudience === "machine"
+				? usage
+				: { __tedix_truncated: true },
+	}),
+};
+assert.deepEqual(
+	await guestToolRun.call(usageHost, {
+		...turn,
+		tediOwnerUserId: null,
+		tool: "tedix.get_agent_usage",
+		args: { period: "7d" },
+	}),
+	{ status: "ok", result: usage },
+);
+
 // Without the tedi's Poppy identity the same names stay unavailable.
 assert.deepEqual(
 	(await guestToolCatalog.call(host, { ...turn, query: "poppy" })).tools,

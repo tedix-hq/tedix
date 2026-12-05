@@ -639,35 +639,43 @@ describe("Code Mode inner-tool authorization", () => {
 		}
 	});
 
-	it("allows an organization billing reader to discover and call the Usage RPC", () => {
-		const usage = tool({
-			toolId: "tedix__get_agent_usage",
-			config: { transport: "rpc", endpoint: "billing/getAgentUsage" },
-			annotations: { readOnlyHint: true },
-		});
-		for (const namespace of ["billing", "tedix_unified"]) {
-			for (const [scopes, authorized] of [
-				[["mcp:settings.read"], true],
-				[["mcp:observe.read"], false],
-			] as const) {
-				const context = ctx({}, [...scopes]);
-				const caller = {
-					...context.callerIdentity!,
-					authType: "tedi" as const,
-				};
-				expect(
-					isMcpToolVisibleToCaller(usage, namespace, {}, caller, CODE_MODE),
-				).toBe(authorized);
-				expect(
-					evaluateMcpToolScopeAuthorization(
-						{ ...context, callerIdentity: caller },
-						usage,
-						namespace,
-					).authorized,
-				).toBe(authorized);
+	it.each([
+		["get_agent_usage", "billing/getAgentUsage", true],
+		["get_billing_overview", "billing/getOverview", true],
+		["list_policies", "mcpPayments/listPolicies", false],
+	])(
+		"gates %s under the billing-only and existing settings grants",
+		(name, endpoint, billingOnly) => {
+			const read = tool({
+				toolId: `tedix__${name}`,
+				config: { transport: "rpc", endpoint },
+				annotations: { readOnlyHint: true },
+			});
+			for (const namespace of [billingOnly ? "billing" : "mcp", "tedix"]) {
+				for (const [scopes, authorized] of [
+					[["mcp:billing.read"], billingOnly],
+					[["mcp:settings.read"], true],
+					[["mcp:observe.read"], false],
+				] as const) {
+					const context = ctx({}, [...scopes]);
+					const caller = {
+						...context.callerIdentity!,
+						authType: "tedi" as const,
+					};
+					expect(
+						isMcpToolVisibleToCaller(read, namespace, {}, caller, CODE_MODE),
+					).toBe(authorized);
+					expect(
+						evaluateMcpToolScopeAuthorization(
+							{ ...context, callerIdentity: caller },
+							read,
+							namespace,
+						).authorized,
+					).toBe(authorized);
+				}
 			}
-		}
-	});
+		},
+	);
 
 	it("resolves own-org governance reads to mcp:settings instead of the unclassified-tool failure", () => {
 		// Code Mode namespaces these by endpoint router root: members/connections

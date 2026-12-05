@@ -126,6 +126,7 @@ export const MCP_GRANULAR_CAPABILITY_SCOPES = {
 	"mcp:messaging.read": "Read messages and approvals",
 	"mcp:messaging.write": "Send messages and create approvals",
 	"mcp:messaging.admin": "Administer messaging and approval state",
+	"mcp:billing.read": "Read organization billing overview and agent usage",
 	"mcp:settings.read": "View org settings, members, and connections",
 	"mcp:settings.write":
 		"Update org settings, invite members, manage connections",

@@ -125,9 +125,10 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 
 	"osWorkspaces/workspaces/list": "mcp:apps.read",
 	"osWorkspaces/workspaces/get": "mcp:apps.read",
-	// Usage and settled charges use the API's organization billing:read guard.
+	// Grant Usage independently of the rest of organization settings.
 	"billing/getAgentUsage":
 		REVIEWED_RPC_ENDPOINT_SCOPES["billing/getAgentUsage"]!,
+	"billing/getOverview": REVIEWED_RPC_ENDPOINT_SCOPES["billing/getOverview"]!,
 	"osWorkspaces/workspaces/conversationCharges": "mcp:settings.read",
 	"osWorkspaces/outputs/list": "mcp:apps.read",
 	"osWorkspaces/outputs/get": "mcp:apps.read",

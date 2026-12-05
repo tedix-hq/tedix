@@ -176,6 +176,7 @@ describe("resolveTediAihClientScopesForApp", () => {
 		const app = appWithMcpConfig({
 			descopeResourceId: "MS-globex",
 			toolScopes: {
+				get_agent_usage: ["mcp:billing.read"],
 				content: ["mcp:content.write"],
 				observe: ["mcp:observe.read"],
 				settings: ["mcp:settings"],
@@ -191,6 +192,7 @@ describe("resolveTediAihClientScopesForApp", () => {
 		).toEqual([
 			"connections.admin",
 			"connections.execute",
+			"mcp:billing.read",
 			"mcp:content.write",
 			"mcp:observe.read",
 			"mcp:settings.admin",

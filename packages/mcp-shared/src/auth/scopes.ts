@@ -123,6 +123,7 @@ export const CAPABILITY_SCOPE_METADATA: Record<
  */
 const NON_TEDI_CAPABILITY_SCOPES: readonly CapabilityScope[] = [
 	...CAPABILITY_SCOPES.filter((scope) => scope.endsWith(".admin")),
+	"mcp:billing.read",
 	"mcp:settings.read",
 	"mcp:settings.write",
 ];
@@ -305,6 +306,12 @@ export function hasScope(
 	requiredScope: string,
 ): boolean {
 	if (grantedScopes.includes("*")) return true;
+	// Existing billing readers hold the broader settings read grant.
+	if (
+		requiredScope === "mcp:billing.read" &&
+		grantedScopes.includes("mcp:settings.read")
+	)
+		return true;
 	// Execute is the existing provider read/write authority. Read is its
 	// narrower independently grantable subset, never a write/admin substitute.
 	if (
@@ -356,6 +363,7 @@ const GRANULAR_MACHINE_TRANSLATIONS: Record<string, readonly string[]> = {
 	"mcp:observe.read": ["analytics:read"],
 	"mcp:observe.write": ["analytics:read"],
 	"mcp:observe.admin": ["analytics:read"],
+	"mcp:billing.read": ["billing:read"],
 	"mcp:settings.read": ["billing:read"],
 	"mcp:settings.write": ["billing:read", "billing:write"],
 	"mcp:settings.admin": [

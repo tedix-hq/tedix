@@ -396,7 +396,8 @@ export async function guestToolRun(
 		const result = await mcp.executeTool(
 			"tedix_mcp_call_tool",
 			{ callable: input.tool, args: input.args },
-			{ binding: null },
+			// Workspace Code Mode consumes the result before presenting it to the model.
+			{ binding: null, resultAudience: "machine" },
 		);
 		const approval = approvalNeeded(
 			typeof result === "string" ? result : (JSON.stringify(result) ?? ""),
