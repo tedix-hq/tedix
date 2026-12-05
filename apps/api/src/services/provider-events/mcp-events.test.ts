@@ -674,6 +674,52 @@ describe("mcp_events webhook receipt", () => {
 });
 
 describe("mcp_events organization isolation", () => {
+	it("polls a bound tenant proxy and leaves an unbound tenant offline", async () => {
+		const endpoint = "https://tenant-a.example/mcp";
+		mocks.app.mockImplementation(async (_db, _id, org) => ({
+			id: org === "org-a" ? APP : "proxy-b",
+			organizationId: org,
+			sourceAppId: "shared-base",
+			metadata:
+				org === "org-a"
+					? {
+							mcpConfig: {
+								tenantMcpBinding: {
+									sourceAppId: "shared-base",
+									organizationId: org,
+									endpoint,
+									providerId: row.providerId,
+								},
+							},
+						}
+					: { mcpConfig: { tenantMcpEndpointRequired: true } },
+		}));
+		mocks.request.mockResolvedValue({ events: [] });
+		await pollMcpEvents(context, row, "tenant-a-token");
+		expect(mocks.request).toHaveBeenCalledWith(
+			endpoint,
+			"events/poll",
+			expect.anything(),
+			expect.objectContaining({
+				headers: { Authorization: "Bearer tenant-a-token" },
+			}),
+		);
+		await expect(
+			pollMcpEvents(
+				context,
+				subscription({
+					organizationId: "org-b",
+					mcpAppId: "proxy-b",
+				}),
+				"tenant-b-token",
+			),
+		).rejects.toThrow(
+			"Verified tenant MCP endpoint and provider binding required",
+		);
+		expect(mocks.tools).not.toHaveBeenCalled();
+		expect(mocks.request).toHaveBeenCalledTimes(1);
+	});
+
 	it("never resolves another organization's app or a credential the app does not use", async () => {
 		await expect(
 			resolveMcpEventsUpstream(

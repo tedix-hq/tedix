@@ -27,6 +27,7 @@ import {
 	installTenantMcpAppsFromCatalog,
 	uninstallTenantMcpAppFromAggregator,
 } from "./install-scan";
+import { verifyTenantMcpBinding } from "./tenant-mcp-binding";
 
 /**
  * Trigger MCP scan workflow
@@ -238,6 +239,7 @@ export const installFromCatalogProcedure = fleetCatalogOs.installFromCatalog
 			name,
 			description,
 			visibility,
+			tenantMcpEndpoint,
 			connectionProviderId,
 			connectionScope,
 			connectionScopes,
@@ -274,6 +276,7 @@ export const installFromCatalogProcedure = fleetCatalogOs.installFromCatalog
 					name,
 					description,
 					visibility,
+					tenantMcpEndpoint,
 					connectionProviderId,
 					connectionScope,
 					connectionScopes,
@@ -297,6 +300,15 @@ export const installFromCatalogProcedure = fleetCatalogOs.installFromCatalog
 				catalogAppName: installed.catalogApp.name,
 			};
 		}
+		const tenantMcpBinding = baseApp
+			? await verifyTenantMcpBinding(
+					context,
+					baseApp,
+					context.organizationId,
+					tenantMcpEndpoint,
+					connectionProviderId,
+				)
+			: undefined;
 		const result = await installFromCatalog(db, {
 			catalogAppId,
 			organizationId: context.organizationId,
@@ -304,6 +316,7 @@ export const installFromCatalogProcedure = fleetCatalogOs.installFromCatalog
 			name,
 			description,
 			visibility,
+			tenantMcpBinding,
 			connectionProviderId,
 			connectionScope,
 			connectionScopes,

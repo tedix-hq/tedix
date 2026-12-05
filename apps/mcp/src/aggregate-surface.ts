@@ -523,6 +523,7 @@ async function aggregateAndPrefixToolsUncached(
 				organizationId: sourceOrganizationId,
 				upstreamMcpUrl,
 				aggregateApps: nestedAggregateApps,
+				tenantMcpBinding,
 				connectionLabel: appConnectionLabel,
 				connectionInstanceId: appConnectionInstanceId,
 				connectionProviderId: appConnectionProviderId,
@@ -568,7 +569,13 @@ async function aggregateAndPrefixToolsUncached(
 				sourceSlug,
 				nestedAggregateApps ?? [],
 			).map((sub) => {
+				const binding =
+					tenantMcpBinding?.sourceAppId === sub.appId &&
+					tenantMcpBinding?.organizationId === sourceOrganizationId
+						? tenantMcpBinding
+						: undefined;
 				const providerId =
+					binding?.providerId ??
 					entry.connectionProviderId ??
 					sub.connectionProviderId ??
 					appConnectionProviderId;
@@ -609,11 +616,7 @@ async function aggregateAndPrefixToolsUncached(
 						(appProviderMatches ? appConnectionLabel : undefined) ??
 						undefined,
 					inheritedRoutingLabel: routingLabel,
-					connectionProviderId:
-						entry.connectionProviderId ??
-						sub.connectionProviderId ??
-						appConnectionProviderId ??
-						undefined,
+					connectionProviderId: providerId ?? undefined,
 					connectionInstanceId:
 						entry.connectionInstanceId ?? subAccount ?? appAccount,
 					inheritedAccountDefault: entry.connectionInstanceId
@@ -636,6 +639,15 @@ async function aggregateAndPrefixToolsUncached(
 						sub.connectionScopes ??
 						(appProviderMatches ? appConnectionScopes : undefined) ??
 						undefined,
+					...(binding
+						? {
+								tenantMcpBinding: binding,
+								connectionInstanceId: appAccount,
+								inheritedAccountDefault: Boolean(appAccount),
+								connectionScope: appConnectionScope ?? undefined,
+								connectionScopes: appConnectionScopes ?? undefined,
+							}
+						: {}),
 					forwardedQueryParams:
 						entry.forwardedQueryParams ??
 						sub.forwardedQueryParams ??
@@ -739,7 +751,7 @@ async function aggregateAndPrefixToolsUncached(
 						typeof tool.config === "object" && tool.config !== null
 							? (tool.config as Record<string, unknown>)
 							: {};
-					const aggregateConfig = withAggregateConnectionProvider(
+					let aggregateConfig = withAggregateConnectionProvider(
 						existingConfig,
 						{
 							connectionProviderId: effectiveConnectionProviderId,
@@ -747,6 +759,25 @@ async function aggregateAndPrefixToolsUncached(
 							connectionScopes: effectiveConnectionScopes,
 						},
 					);
+					const binding = entry.tenantMcpBinding;
+					if (
+						existingConfig.tenantMcpEndpointRequired === true &&
+						binding &&
+						binding.sourceAppId === sourceAppId &&
+						binding.organizationId === entry.hostOrganizationId
+					) {
+						aggregateConfig = {
+							...aggregateConfig,
+							mcpServerUrl: binding.endpoint,
+							_tenantMcpBinding: binding,
+							auth: {
+								type: "connection",
+								connectionId: binding.providerId,
+								credentialScope: effectiveConnectionScope,
+								scopes: effectiveConnectionScopes,
+							},
+						};
+					}
 					return {
 						...tool,
 						...(capturePolicyMountPath

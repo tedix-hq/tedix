@@ -308,6 +308,14 @@ type CatalogMcpSurface = {
 	catalogPrompts: Array<typeof schemaAppCatalogMcpPrompts.$inferSelect>;
 };
 
+function sharedCatalogEndpointId(app: AppRow) {
+	const metadata = app.metadata as AppMetadata | null;
+	const config = metadata?.mcpConfig;
+	return config?.tenantMcpEndpointRequired || config?.tenantMcpBinding
+		? null
+		: app.catalogAppId;
+}
+
 function emptyCatalogMcpSurface(): CatalogMcpSurface {
 	return {
 		catalogMcp: null,
@@ -600,9 +608,10 @@ async function hydrateAppSurfaces(
 	];
 	const catalogAppIds = [
 		...new Set(
-			definitionApps.flatMap((app) =>
-				app.catalogAppId ? [app.catalogAppId] : [],
-			),
+			definitionApps.flatMap((app) => {
+				const catalogAppId = sharedCatalogEndpointId(app);
+				return catalogAppId ? [catalogAppId] : [];
+			}),
 		),
 	];
 
@@ -677,7 +686,8 @@ async function hydrateAppSurfaces(
 				})),
 			})),
 			catalog:
-				catalogSurfaces.get(app.catalogAppId ?? "") ?? emptyCatalogMcpSurface(),
+				catalogSurfaces.get(sharedCatalogEndpointId(app) ?? "") ??
+				emptyCatalogMcpSurface(),
 		};
 	});
 	// One connection-resource round trip for every organization, not per app.

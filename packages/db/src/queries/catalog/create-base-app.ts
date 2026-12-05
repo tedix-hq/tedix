@@ -3,6 +3,7 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
+import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { apps as schemaApps } from "../../schema/apps";
 import { coreTable } from "../../core-store/client";
@@ -67,6 +68,7 @@ export async function backfillCatalogBaseAppAutoSync(
 }
 
 export interface CreateBaseAppFromCatalogOptions {
+	tenantMcpEndpointRequired?: boolean;
 	catalogAppId: string;
 	/** Org that will own the base app — defaults to deriving slug from catalog slug */
 	organizationId: string;
@@ -112,9 +114,8 @@ export async function createBaseAppFromCatalog(
 	if (!catalogApp) throw new Error(`Catalog app not found: ${catalogAppId}`);
 	const apps = coreTable(db, schemaApps);
 
-	const mcpServerUrl = catalogApp.mcpEndpointNormalized || catalogApp.baseUrl;
-	if (!mcpServerUrl)
-		throw new Error(`Catalog app "${catalogApp.name}" has no MCP endpoint`);
+	const catalogEndpoint =
+		catalogApp.mcpEndpointNormalized || catalogApp.baseUrl;
 
 	// Idempotent: return existing base app if already created
 	const existing = await db
@@ -124,6 +125,18 @@ export async function createBaseAppFromCatalog(
 		.limit(1);
 
 	let baseApp = existing[0];
+	const existingEndpointRequirement = baseApp
+		? readAppMcpConfig(baseApp).tenantMcpEndpointRequired === true
+		: undefined;
+	const tenantMcpEndpointRequired =
+		options.tenantMcpEndpointRequired ?? existingEndpointRequirement ?? false;
+	if (baseApp && tenantMcpEndpointRequired !== existingEndpointRequirement)
+		throw new Error(
+			"Cannot change endpoint mode on an existing catalog base app",
+		);
+	const mcpServerUrl = tenantMcpEndpointRequired ? "" : (catalogEndpoint ?? "");
+	if (!tenantMcpEndpointRequired && !mcpServerUrl)
+		throw new Error(`Catalog app "${catalogApp.name}" has no MCP endpoint`);
 	let created = false;
 	let plannedNewBaseApp = false;
 	let adoptedOrphan = false;
@@ -153,6 +166,10 @@ export async function createBaseAppFromCatalog(
 				.limit(1)
 		)[0];
 		if (orphan) {
+			if (tenantMcpEndpointRequired)
+				throw new Error(
+					"Choose an unused app slug for an endpoint-free catalog base",
+				);
 			adoptedOrphan = true;
 			if (!dryRun) {
 				await db
@@ -168,12 +185,15 @@ export async function createBaseAppFromCatalog(
 	// Connection/OAuth catalog apps default their provider id to the catalog
 	// slug so synced tools get auth.type:"connection" (else auth:null → 401).
 	// Explicit input and any already-stored provider take precedence.
-	const effectiveConnectionProviderId =
-		connectionProviderId ??
-		baseMcpConfig.connectionProviderId ??
-		(catalogAppUsesConnection(catalogApp)
-			? (catalogApp.slug ?? undefined)
-			: undefined);
+	const effectiveConnectionProviderId = tenantMcpEndpointRequired
+		? undefined
+		: (connectionProviderId ??
+			baseMcpConfig.connectionProviderId ??
+			(catalogAppUsesConnection(catalogApp)
+				? (catalogApp.slug ?? undefined)
+				: undefined));
+	const catalogEventCapability =
+		catalogApp.mcpMetadata?.capabilities?.extensions?.[MCP_EVENTS_EXTENSION];
 	const effectiveConnectionScope = inferCatalogConnectionScope(
 		catalogApp,
 		connectionScope,
@@ -209,6 +229,9 @@ export async function createBaseAppFromCatalog(
 				mcpConfig: {
 					authMode: "authenticated",
 					autoSync: true,
+					...(tenantMcpEndpointRequired
+						? { tenantMcpEndpointRequired: true, catalogEventCapability }
+						: {}),
 					...(effectiveConnectionProviderId
 						? { connectionProviderId: effectiveConnectionProviderId }
 						: {}),
@@ -256,6 +279,7 @@ export async function createBaseAppFromCatalog(
 		delete storedMcpConfig.upstreamMcpUrl;
 		const nextMcpConfig = {
 			...storedMcpConfig,
+			...(tenantMcpEndpointRequired ? { catalogEventCapability } : {}),
 			autoSync:
 				typeof mcpConfig.autoSync === "boolean" ? mcpConfig.autoSync : true,
 			authMode:

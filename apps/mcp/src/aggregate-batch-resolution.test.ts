@@ -67,6 +67,9 @@ vi.mock("./mcp/server-factory", async (importOriginal) => {
 });
 
 import { aggregateAndPrefixTools } from "./aggregate-surface";
+import { executeMcpTransport } from "./mcp/handler-mcp-transport";
+import type { ToolExecutionContext } from "./mcp/handler";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
 import {
 	aggregateSurfaceCache,
 	aggregateSurfaceInFlight,
@@ -1293,4 +1296,109 @@ describe("aggregate snapshot context", () => {
 		];
 		expect(new Set(keys).size).toBe(2);
 	});
+});
+
+it("executes a shared catalog tool only through the matching tenant proxy", async () => {
+	const endpoint = "https://tenant-a.example/mcp";
+	const sourceAppId = "app-shared-catalog";
+	const binding = {
+		sourceAppId,
+		organizationId: "org-tenant-a",
+		endpoint,
+		providerId: "tenant-a-oauth",
+	};
+	const source = { slug: "shared-catalog", appId: sourceAppId };
+	const apps = new Map([
+		[
+			"shared-catalog",
+			appResponse({
+				slug: "shared-catalog",
+				tools: [
+					{
+						...tool("get_record"),
+						toolTypeId: "mcp",
+						config: {
+							transport: "mcp",
+							mcpServerUrl: "",
+							mcpToolName: "get_record",
+							tenantMcpEndpointRequired: true,
+						},
+					},
+				],
+			}),
+		],
+		[
+			"tenant-a",
+			appResponse({
+				slug: "tenant-a",
+				mcpConfig: {
+					aggregateApps: [source],
+					tenantMcpBinding: binding,
+					connectionProviderId: binding.providerId,
+				},
+			}),
+		],
+		[
+			"tenant-b",
+			appResponse({ slug: "tenant-b", mcpConfig: { aggregateApps: [source] } }),
+		],
+	]);
+	getBySlugWithTools.mockImplementation(async ({ slug }) => apps.get(slug));
+	getBySlugsWithTools.mockImplementation(async ({ apps: entries }) => ({
+		results: entries.map(({ slug }: { slug: string }) => ({
+			slug,
+			...apps.get(slug),
+		})),
+	}));
+	const env = createEnv();
+	env.API_SERVICE.fetch = vi.fn(async () => Response.json({ json: null }));
+	const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+		const body = JSON.parse(String(init?.body));
+		const result =
+			body.method === "server/discover"
+				? {
+						resultType: "complete",
+						supportedVersions: ["2026-07-28"],
+						capabilities: { tools: {} },
+					}
+				: {
+						resultType: "complete",
+						content: [{ type: "text", text: "read worked" }],
+					};
+		return Response.json({ jsonrpc: "2.0", id: body.id, result });
+	});
+	const fetchConnectionToken = vi.fn(
+		async (_ctx: unknown, _provider: string) => ({ token: "tenant-a-token" }),
+	);
+	vi.stubGlobal("fetch", fetcher);
+	try {
+		for (const slug of ["tenant-a", "tenant-b"]) {
+			const result = await aggregateAndPrefixTools([{ slug }], env);
+			const config = result.tools[0]?.config as unknown as ToolConfig;
+			expect(config).toBeDefined();
+			const context = {
+				env,
+				app: { organizationId: `org-${slug}` },
+				appId: `app-${slug}`,
+				toolId: "get_record",
+				config,
+			} as ToolExecutionContext<ToolConfig>;
+			const call = await executeMcpTransport({}, context, config, {
+				fetchConnectionToken,
+			});
+			expect(call.status).toBe(slug === "tenant-a" ? 200 : 403);
+		}
+		expect(fetchConnectionToken).toHaveBeenCalledTimes(1);
+		expect(fetchConnectionToken.mock.calls[0]?.[1]).toBe(binding.providerId);
+		expect(fetcher).toHaveBeenCalled();
+		for (const [url, init] of fetcher.mock.calls) {
+			expect(url).toBe(endpoint);
+			expect(new Headers(init?.headers).get("Authorization")).toBe(
+				"Bearer tenant-a-token",
+			);
+			expect(init?.redirect).toBe("error");
+		}
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });

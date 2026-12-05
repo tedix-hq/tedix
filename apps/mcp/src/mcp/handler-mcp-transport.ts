@@ -1,3 +1,4 @@
+import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app";
 import { GMAIL_PRIVATE_READ_ENDPOINT } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { isEphemeralSessionKey } from "@tedix/api-contract/utils/runtime-identity";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -136,6 +137,30 @@ export async function executeMcpTransport(
 	config: ToolConfig,
 	credentials: { fetchConnectionToken: typeof fetchConnectionToken },
 ): Promise<RpcToolResult> {
+	const tenantEndpointRequired =
+		readToolConfigExtension(config, "tenantMcpEndpointRequired") === true;
+	if (tenantEndpointRequired) {
+		const binding = TenantMcpBindingSchema.safeParse(
+			readToolConfigExtension(config, "_tenantMcpBinding"),
+		).data;
+		if (
+			!binding ||
+			binding.endpoint !== config.mcpServerUrl ||
+			binding.sourceAppId !== readToolConfigExtension(config, "_sourceAppId") ||
+			binding.organizationId !== ctx.app.organizationId ||
+			(ctx.callerIdentity?.organizationId &&
+				ctx.callerIdentity.organizationId !== binding.organizationId) ||
+			config.auth?.type !== "connection" ||
+			config.auth.connectionId !== binding.providerId ||
+			validateUrl(binding.endpoint)
+		)
+			return {
+				status: 403,
+				data: {
+					error: "Verified tenant MCP endpoint and provider binding required",
+				},
+			};
+	}
 	if (!config.mcpServerUrl || !config.mcpToolName) {
 		return {
 			data: {
@@ -158,7 +183,11 @@ export async function executeMcpTransport(
 		config,
 		"_forwardedQueryParams",
 	) as Record<string, string> | undefined;
-	if (forwardedQueryParams && Object.keys(forwardedQueryParams).length > 0) {
+	if (
+		!tenantEndpointRequired &&
+		forwardedQueryParams &&
+		Object.keys(forwardedQueryParams).length > 0
+	) {
 		try {
 			const url = new URL(mcpServerUrl);
 			for (const [key, value] of Object.entries(forwardedQueryParams)) {
@@ -177,6 +206,9 @@ export async function executeMcpTransport(
 	let fetcher: typeof globalThis.fetch = serviceBinding
 		? serviceBinding.fetch.bind(serviceBinding)
 		: globalThis.fetch.bind(globalThis);
+	if (tenantEndpointRequired)
+		fetcher = (target, init) =>
+			globalThis.fetch(target, { ...init, redirect: "error" });
 	if (
 		ctx.requestedConnectionInstanceId &&
 		ctx.callerIdentity?.ownerHostSessionId &&
@@ -268,6 +300,14 @@ export async function executeMcpTransport(
 				status: 503,
 			};
 		if (resolution.kind === "ready") {
+			if (tenantEndpointRequired)
+				return {
+					status: 403,
+					data: {
+						error:
+							"Organization gateway policy prevents direct use of this tenant MCP endpoint",
+					},
+				};
 			toolGateway = resolution.gateway;
 			// The change record pins the exact policy revision this call resolved.
 			if (ctx.toolGateway)

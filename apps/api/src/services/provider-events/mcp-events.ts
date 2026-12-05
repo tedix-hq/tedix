@@ -12,6 +12,7 @@
  * wrapped as inert untrusted data, admitted against the subscription's hourly
  * wake budget, and only then queued for the normal skill dispatch outbox.
  */
+import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ProviderEventChannelRow } from "@tedix/db/schema/provider-events";
 import {
@@ -21,6 +22,7 @@ import {
 	settleProviderEventAdmission,
 	updateProviderEventSubscription,
 } from "@tedix/db/queries/provider-events";
+import { readAppMcpConfig } from "@tedix/db/queries/catalog/tool-source-policy";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { getToolsByAppId } from "@tedix/db/queries/tools";
 import { MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR } from "@tedix/api-contract/schemas/provider-events";
@@ -34,7 +36,6 @@ import {
 	type Subscription,
 } from "./types";
 
-const MCP_EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 /** Renew a webhook subscription this long before its upstream refreshBefore. */
 export const MCP_EVENTS_RENEW_BEFORE_MS = 15 * 60_000;
 /** A poll subscription is due again on every maintenance tick. */
@@ -85,6 +86,27 @@ export async function resolveMcpEventsUpstream(
 		row.organizationId,
 	);
 	if (!app) throw new Error("Connected MCP app not found");
+	const mcpConfig = readAppMcpConfig(app);
+	const binding = mcpConfig.tenantMcpBinding;
+	if (binding) {
+		if (
+			binding.sourceAppId !== app.sourceAppId ||
+			binding.organizationId !== row.organizationId ||
+			binding.providerId !== row.providerId ||
+			validateUrl(binding.endpoint)
+		)
+			throw new Error(
+				"Verified tenant MCP endpoint and provider binding required",
+			);
+		return {
+			url: binding.endpoint,
+			headers: { Authorization: `Bearer ${token}` },
+		};
+	}
+	if (mcpConfig.tenantMcpEndpointRequired)
+		throw new Error(
+			"Verified tenant MCP endpoint and provider binding required",
+		);
 	for (const tool of await getToolsByAppId(context.db, app.id)) {
 		const config = tool.config as Record<string, unknown> | null;
 		const auth = config?.auth;

@@ -1,3 +1,4 @@
+import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app";
 import { type ApiClient, getApiClient } from "./lib/api-client";
 import type { InternalResolveResult } from "./aggregate-types";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
@@ -313,6 +314,9 @@ export function toInternalResolveResult(
 		appId: resolvedApp.id,
 		appSlug: sourceAppSlug,
 		organizationId: resolvedApp.organizationId ?? null,
+		tenantMcpBinding: TenantMcpBindingSchema.safeParse(
+			mcpConfig?.tenantMcpBinding,
+		).data,
 		...(typeof mcpConfig?.connectionInstanceId === "string"
 			? { connectionInstanceId: mcpConfig.connectionInstanceId }
 			: {}),

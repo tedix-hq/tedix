@@ -1,3 +1,4 @@
+import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app";
 import type { AggregateAppEntry } from "./aggregate-types";
 
 /**
@@ -72,7 +73,11 @@ export function withAggregateHostOrganization(
 	hostOrganizationId: string | null | undefined,
 ): AggregateAppEntry[] {
 	return entries.map((entry) => {
-		const { hostOrganizationId: _stored, ...rest } = entry;
+		const {
+			hostOrganizationId: _stored,
+			tenantMcpBinding: _binding,
+			...rest
+		} = entry;
 		return hostOrganizationId ? { ...rest, hostOrganizationId } : rest;
 	});
 }
@@ -101,6 +106,7 @@ export function applyHostConnectionDefaultsToAggregateEntries(
 	entries: AggregateAppEntry[],
 	hostMcpConfig:
 		| {
+				tenantMcpBinding?: unknown;
 				connectionLabel?: unknown;
 				connectionInstanceId?: unknown;
 				connectionProviderId?: unknown;
@@ -139,7 +145,23 @@ export function applyHostConnectionDefaultsToAggregateEntries(
 		? filteredHostConnectionScopes
 		: undefined;
 
+	const binding = TenantMcpBindingSchema.safeParse(
+		hostMcpConfig?.tenantMcpBinding,
+	).data;
 	return entries.map((entry) => {
+		if (
+			binding &&
+			binding.sourceAppId === entry.appId &&
+			binding.organizationId === entry.hostOrganizationId
+		) {
+			return {
+				...entry,
+				tenantMcpBinding: binding,
+				connectionProviderId: binding.providerId,
+				connectionScope: hostConnectionScope,
+				connectionScopes: hostConnectionScopes,
+			};
+		}
 		if (
 			hostMcpConfig?.connectionInstanceId &&
 			entry.connectionProviderId &&

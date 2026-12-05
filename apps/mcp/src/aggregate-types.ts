@@ -1,3 +1,5 @@
+import type { TenantMcpBinding } from "@tedix/api-contract/schemas/app";
+
 export type InternalAppTool = import("./mcp/server-context").AppTool;
 type InternalCatalogMcpResource =
 	import("./mcp/server-context").CatalogMcpResource;
@@ -20,6 +22,7 @@ export type AggregateAppEntry = {
 	 * apps/api can apply the aggregate ownership rule to an id-linked entry.
 	 */
 	hostOrganizationId?: string;
+	tenantMcpBinding?: TenantMcpBinding;
 	connectionInstanceId?: string;
 	/** Runtime provenance for a saved app default inherited by this mount. */
 	inheritedAccountDefault?: boolean;
@@ -51,6 +54,7 @@ export interface InternalResolveResult {
 	tools: InternalAppTool[];
 	/** Source app opted into provider-owned host delegation (embedded widget only). */
 	embeddedHostDelegation?: true;
+	tenantMcpBinding?: TenantMcpBinding;
 	connectionInstanceId?: string;
 	appId: string | null;
 	/** The resolved app's current slug (an id-linked entry may store an old one). */

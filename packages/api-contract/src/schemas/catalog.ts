@@ -1172,6 +1172,7 @@ export type GetToolTestsOutput = z.infer<typeof GetToolTestsOutputSchema>;
 // ============================================================
 
 export const InstallFromCatalogInputSchema = z.object({
+	tenantMcpEndpoint: z.url().optional(),
 	catalogAppId: z.string().uuid(),
 	slug: z.string().min(1).max(100).optional(),
 	name: z.string().min(1).max(200).optional(),
@@ -1247,6 +1248,7 @@ const TenantMcpInstallScopeSchema = z.enum([
 
 export const InstallTenantMcpAppInputSchema = z
 	.object({
+		tenantMcpEndpoint: z.url().optional(),
 		catalogAppId: z.string().uuid().optional(),
 		catalogAppSlug: z.string().min(1).max(120).optional(),
 		targetAggregatorSlug: z
@@ -2326,6 +2328,7 @@ export type ReconcileCatalogAppOutput = z.infer<
 // ============================================================
 
 export const CreateBaseAppFromCatalogInputSchema = z.object({
+	tenantMcpEndpointRequired: z.boolean().optional(),
 	catalogAppId: z
 		.string()
 		.uuid()

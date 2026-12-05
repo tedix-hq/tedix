@@ -1,3 +1,4 @@
+import { verifyTenantMcpBinding } from "./tenant-mcp-binding";
 import type { FirstPartyRelease } from "@tedix/db/queries/catalog/sync-tools-to-app";
 import { verifyFirstPartyToolRelease } from "../../../services/first-party-tool-release";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
@@ -95,6 +96,7 @@ export async function installTenantMcpAppFromCatalog(
 		description,
 		visibility,
 		prefix,
+		tenantMcpEndpoint,
 		connectionProviderId,
 		connectionScope,
 		connectionScopes,
@@ -171,6 +173,18 @@ export async function installTenantMcpAppFromCatalog(
 			`Catalog app "${catalogApp.name}" is not installable: ${installability.reason}`,
 		);
 	}
+	const tenantMcpBinding = await verifyTenantMcpBinding(
+		context,
+		baseApp,
+		orgId,
+		tenantMcpEndpoint,
+		connectionProviderId,
+	);
+	if (tenantMcpBinding && organizationQueryParam)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"The verified MCP endpoint cannot be modified by a query parameter",
+		);
 	const organization = await getOrganizationById(db, orgId);
 	const tenantSuffix =
 		organization?.slug ??
@@ -194,7 +208,7 @@ export async function installTenantMcpAppFromCatalog(
 		);
 	}
 	let proxyApp = existingProxy ?? null;
-	if (!proxyApp && !dryRun) {
+	if ((!proxyApp || tenantMcpBinding) && !dryRun) {
 		const result = await installFromCatalog(db, {
 			catalogAppId: catalogApp.id,
 			organizationId: orgId,
@@ -202,6 +216,7 @@ export async function installTenantMcpAppFromCatalog(
 			name,
 			description,
 			visibility,
+			tenantMcpBinding,
 			connectionProviderId,
 			connectionScope,
 			connectionScopes,

@@ -340,6 +340,8 @@ const TENANT_FORBIDDEN_MCP_KEYS = [
 	"connectionProviderId",
 	"descopeResourceId",
 	"upstreamMcpUrl",
+	"tenantMcpEndpointRequired",
+	"tenantMcpBinding",
 ] as const;
 
 /**

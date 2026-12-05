@@ -190,7 +190,7 @@ export async function syncCatalogToolsToApp(
 	const {
 		catalogAppId,
 		appId,
-		mcpServerUrl,
+		mcpServerUrl: requestedMcpServerUrl,
 		connectionProviderId,
 		connectionScope,
 		connectionScopes,
@@ -226,6 +226,9 @@ export async function syncCatalogToolsToApp(
 		);
 	}
 	const targetMcpConfig = readAppMcpConfig(targetApp);
+	const tenantMcpEndpointRequired =
+		targetMcpConfig.tenantMcpEndpointRequired === true;
+	const mcpServerUrl = tenantMcpEndpointRequired ? "" : requestedMcpServerUrl;
 	const targetMetadata =
 		typeof targetApp.metadata === "object" && targetApp.metadata !== null
 			? (targetApp.metadata as Record<string, unknown>)
@@ -423,9 +426,10 @@ export async function syncCatalogToolsToApp(
 		const toolConfig = {
 			transport: "mcp" as const,
 			mcpServerUrl,
+			...(tenantMcpEndpointRequired ? { tenantMcpEndpointRequired: true } : {}),
 			mcpToolName: ct.toolName,
 			mcpServerId: catalogAppId,
-			...(authConfig ? { auth: authConfig } : {}),
+			...(authConfig && !tenantMcpEndpointRequired ? { auth: authConfig } : {}),
 		};
 
 		if (
@@ -579,9 +583,10 @@ export async function syncCatalogToolsToApp(
 			...existingConfig,
 			transport: "mcp" as const,
 			mcpServerUrl,
+			...(tenantMcpEndpointRequired ? { tenantMcpEndpointRequired: true } : {}),
 			mcpToolName: ct.toolName,
 			mcpServerId: catalogAppId,
-			...(authConfig ? { auth: authConfig } : {}),
+			...(authConfig && !tenantMcpEndpointRequired ? { auth: authConfig } : {}),
 		};
 		// A review covers this exact execution contract. Never carry it forward
 		// when a refresh changes behavior, origin, credentials or source identity.

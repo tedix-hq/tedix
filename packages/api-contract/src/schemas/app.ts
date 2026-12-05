@@ -361,6 +361,16 @@ export const M2mAudiencePolicySchema = z
 	.strict();
 export type M2mAudiencePolicy = z.infer<typeof M2mAudiencePolicySchema>;
 
+export const MCP_EVENTS_EXTENSION = "io.modelcontextprotocol/events";
+
+export const TenantMcpBindingSchema = z.object({
+	sourceAppId: z.string().min(1),
+	organizationId: z.string().min(1),
+	endpoint: z.url(),
+	providerId: z.string().min(1),
+});
+export type TenantMcpBinding = z.infer<typeof TenantMcpBindingSchema>;
+
 export const McpConfigSchema = z
 	.object({
 		embeddedHostDelegation: z
@@ -370,6 +380,9 @@ export const McpConfigSchema = z
 			.describe(
 				"Omitted unless this source app opts into provider-owned host delegation.",
 			),
+		catalogEventCapability: JsonValueSchema.optional(),
+		tenantMcpEndpointRequired: z.boolean().optional(),
+		tenantMcpBinding: TenantMcpBindingSchema.optional(),
 		widgetDomain: z.string().optional(),
 		serverName: z.string().optional(),
 		serverVersion: z.string().optional(),

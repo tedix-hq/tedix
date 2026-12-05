@@ -10,6 +10,7 @@
 
 import type {
 	AppCapabilities,
+	TenantMcpBinding,
 	Vertical,
 } from "@tedix/api-contract/schemas/app";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
@@ -525,6 +526,9 @@ export interface AppMetadata {
  * Controls widget domain, CSP, server identity, and other Apps SDK metadata
  */
 export interface McpConfig {
+	tenantMcpEndpointRequired?: boolean;
+	tenantMcpBinding?: TenantMcpBinding;
+	catalogEventCapability?: JsonValue;
 	/** Allow additional properties for forward-compatibility with contract schema */
 	[key: string]: unknown;
 	/**

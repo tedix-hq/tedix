@@ -3,6 +3,7 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
+import type { TenantMcpBinding } from "@tedix/api-contract/schemas/app";
 import { and, eq, isNull } from "drizzle-orm";
 import { apps as schemaApps } from "../../schema/index";
 import { coreTable } from "../../core-store/client";
@@ -27,6 +28,7 @@ export interface InstallFromCatalogOptions {
 	name?: string;
 	description?: string;
 	visibility?: "public" | "private";
+	tenantMcpBinding?: TenantMcpBinding;
 	connectionProviderId?: string;
 	connectionScope?: ConnectionScope;
 	connectionScopes?: string[];
@@ -58,6 +60,7 @@ export async function installFromCatalog(
 		name,
 		description,
 		visibility,
+		tenantMcpBinding,
 		connectionProviderId,
 		connectionScope,
 		connectionScopes,
@@ -85,6 +88,19 @@ export async function installFromCatalog(
 		);
 	}
 
+	const baseMcpConfig = readAppMcpConfig(baseApp);
+	if (
+		Boolean(baseMcpConfig.tenantMcpEndpointRequired) !==
+			Boolean(tenantMcpBinding) ||
+		(tenantMcpBinding &&
+			(tenantMcpBinding.organizationId !== organizationId ||
+				tenantMcpBinding.sourceAppId !== baseApp.id ||
+				tenantMcpBinding.providerId !== connectionProviderId))
+	)
+		throw new Error(
+			"A verified tenant endpoint binding for this catalog app is required",
+		);
+
 	// Idempotent: if this org already has a proxy for this catalog entry,
 	// backfill its logoUrl (self-heal, same precedence as create) and return
 	// it instead of inserting a duplicate that would collide on the
@@ -102,6 +118,18 @@ export async function installFromCatalog(
 		.limit(1);
 	const existingProxy = existingProxies[0];
 	if (existingProxy) {
+		if (tenantMcpBinding) {
+			const stored = readAppMcpConfig(existingProxy).tenantMcpBinding;
+			if (
+				stored?.endpoint !== tenantMcpBinding.endpoint ||
+				stored.providerId !== tenantMcpBinding.providerId ||
+				stored.organizationId !== organizationId ||
+				stored.sourceAppId !== baseApp.id
+			)
+				throw new Error(
+					"Remove the existing catalog proxy before changing its endpoint binding",
+				);
+		}
 		const nextLogoUrl =
 			renderableLogoUrl(existingProxy.logoUrl) ??
 			renderableLogoUrl(baseApp.logoUrl) ??
@@ -122,7 +150,6 @@ export async function installFromCatalog(
 		};
 	}
 
-	const baseMcpConfig = readAppMcpConfig(baseApp);
 	const effectiveConnectionProviderId =
 		connectionProviderId ?? baseMcpConfig.connectionProviderId;
 	const effectiveConnectionScope = inferCatalogConnectionScope(
@@ -154,6 +181,9 @@ export async function installFromCatalog(
 		metadata: {
 			mcpConfig: {
 				authMode: "authenticated",
+				...(tenantMcpBinding
+					? { tenantMcpBinding, tenantMcpEndpointRequired: true }
+					: {}),
 				...(effectiveConnectionProviderId
 					? { connectionProviderId: effectiveConnectionProviderId }
 					: {}),
