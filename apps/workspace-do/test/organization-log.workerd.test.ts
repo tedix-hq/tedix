@@ -234,6 +234,10 @@ test("retention keeps the whole day until its archive verifies, then exposes man
 		const bundleBody = await (await bindings.R2_BUCKET.get(bundleKey))!.text();
 		const clock = vi.spyOn(Date, "now").mockReturnValue(future);
 		try {
+			const recordDay = new Date(now - 29 * dayMs).toISOString().slice(0, 10);
+			const archiveDay = last.sealedAt.slice(0, 10);
+			const report = () =>
+				own.organizationLogRetention(organizationId, { recordDay, archiveDay });
 			const retained = async () =>
 				expect(
 					await own.organizationLogGet(organizationId, id(1)),
@@ -263,10 +267,56 @@ test("retention keeps the whole day until its archive verifies, then exposes man
 			).join("");
 			await bindings.R2_BUCKET.put(manifestKey, JSON.stringify(manifest));
 			await expect(own.alarm()).rejects.toThrow("does not verify");
+			expect(await report()).toMatchObject({
+				status: "live",
+				value: {
+					range: { liveBeforeCutoff: 1, manifestKeys: [] },
+					archive: { status: "unverified", verifiedBundles: 0 },
+				},
+			});
 			await retained();
 			await bindings.R2_BUCKET.put(bundleKey, bundleBody);
 			await bindings.R2_BUCKET.put(manifestKey, manifestBody);
+			expect(await report()).toMatchObject({
+				value: {
+					archive: {
+						status: "verified",
+						liveBeforeCutoff: 1,
+						indexCoversVerifiedPrunedRecords: false,
+					},
+				},
+			});
 			await own.alarm();
+			expect(await report()).toEqual({
+				status: "live",
+				value: {
+					store: "organization-log",
+					workspaceBuild: expect.any(String),
+					observedAt: new Date(future).toISOString(),
+					cutoff,
+					range: {
+						recordDay,
+						liveBeforeCutoff: 0,
+						liveAtOrAfterCutoff: 0,
+						manifestKeys: [manifestKey],
+						hasMoreManifestKeys: false,
+					},
+					archive: {
+						day: archiveDay,
+						manifestKey,
+						status: "verified",
+						retainedCheckpoints: 2,
+						indexedCheckpoints: 1,
+						liveBeforeCutoff: 0,
+						liveAtOrAfterCutoff: 1,
+						verifiedBundles: 2,
+						verifiedRecords: 2,
+						verifiedRecordsBeforeCutoff: 1,
+						coveredCheckpointsBeforeCutoff: 1,
+						indexCoversVerifiedPrunedRecords: true,
+					},
+				},
+			});
 			expect(await own.organizationLogGet(organizationId, id(1))).toEqual({
 				status: "live",
 				value: null,

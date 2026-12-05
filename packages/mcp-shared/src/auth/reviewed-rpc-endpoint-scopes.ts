@@ -268,6 +268,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	// the production_read capability and the runner's admitted Attempt.
 	"connections/readD1MigrationEvidence": "connections.execute",
 	"connections/readPlatformCallCostParity": "connections.read",
+	"connections/readOrganizationLogRetention": "connections.read",
 	// Releases a vault credential to the MCP-edge service binding under a pinned revision.
 	"connections/resolveToolGatewaySecret": "platform:admin",
 	// Saves to the caller's own drive; the procedure refuses anyone but a signed-in person.

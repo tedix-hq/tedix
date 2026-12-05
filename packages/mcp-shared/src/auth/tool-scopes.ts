@@ -945,15 +945,15 @@ export function resolveMcpToolRequiredScopes(
 		tool.config?.endpoint === "directory/listMyWorkspaces"
 	)
 		return ["profile"];
-	// This fleet read has its own active Check fence in the API. Keep its
+	// These production reads have active Check fences in the API. Keep their
 	// read scope independent of aggregate aliases or configurable tool scopes.
+	const endpoint = tool.config?.endpoint;
 	if (
 		tool.toolTypeId === "rpc" &&
-		tool.config?.endpoint === "connections/readPlatformCallCostParity"
+		(endpoint === "connections/readPlatformCallCostParity" ||
+			endpoint === "connections/readOrganizationLogRetention")
 	)
-		return [
-			REVIEWED_RPC_ENDPOINT_SCOPES["connections/readPlatformCallCostParity"]!,
-		];
+		return [REVIEWED_RPC_ENDPOINT_SCOPES[endpoint]!];
 	const durableCodeBinding =
 		RESOURCE_BOUND_DURABLE_CODE_TOOLS[rawToolName(tool.toolId)];
 	const durableCodeEndpoint = Object.values(

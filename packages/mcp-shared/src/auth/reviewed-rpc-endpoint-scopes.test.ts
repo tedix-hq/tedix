@@ -249,6 +249,19 @@ describe("reviewed RPC endpoint scopes", () => {
 		).toEqual(["mcp:apps.read"]);
 	});
 
+	it("keeps organization log Check access on the exact Connect read scope", () => {
+		const tool = {
+			toolId: "read_organization_log_retention",
+			toolTypeId: "rpc",
+			authRequired: true,
+			config: { endpoint: "connections/readOrganizationLogRetention" },
+			annotations: { readOnlyHint: true },
+		};
+		expect(resolveMcpToolRequiredScopes(tool, "audit", undefined)).toEqual([
+			"connections.read",
+		]);
+	});
+
 	it("keeps tenant mailbox self-serve on the messaging family", () => {
 		expect(resolve("tediEmail/listAddresses")).toEqual(["mcp:messaging.read"]);
 		for (const endpoint of [

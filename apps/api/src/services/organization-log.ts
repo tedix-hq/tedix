@@ -15,15 +15,20 @@ import type {
 	GatewayChangeRecordRangeParams,
 	OrganizationLogRead,
 	OrganizationLogRecord,
+	OrganizationLogRetentionRuntime,
 	OrganizationLogRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
 
 /** The workspace runtime's entrypoint, which fronts every organization's store. */
 export function organizationLogRuntime(
 	bindings: object = env,
-): OrganizationLogRuntime | undefined {
-	return (bindings as { WORKSPACE_RUNTIME?: OrganizationLogRuntime })
-		.WORKSPACE_RUNTIME;
+): (OrganizationLogRuntime & OrganizationLogRetentionRuntime) | undefined {
+	return (
+		bindings as {
+			WORKSPACE_RUNTIME?: OrganizationLogRuntime &
+				OrganizationLogRetentionRuntime;
+		}
+	).WORKSPACE_RUNTIME;
 }
 
 /**

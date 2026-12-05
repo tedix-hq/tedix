@@ -54,6 +54,7 @@ import { fetchPoppyToken } from "./connections/poppy-credentials";
 import { resolveToolGatewaySecret } from "./connections/tool-gateway";
 import { readD1MigrationEvidence } from "./connections/d1-migration-evidence";
 import { readPlatformCallCostParity } from "./connections/platform-call-cost-parity";
+import { readOrganizationLogRetention } from "./connections/organization-log-retention";
 
 // =============================================================================
 // ROUTER
@@ -89,6 +90,7 @@ export const connectionsContractRouter = connectionsOs.router({
 	resolveToolGatewaySecret,
 	readD1MigrationEvidence,
 	readPlatformCallCostParity,
+	readOrganizationLogRetention,
 	getTediConnections,
 	storeApiKey,
 	createProvider,

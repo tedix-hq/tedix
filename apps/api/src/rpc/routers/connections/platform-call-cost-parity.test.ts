@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
+import { readOrganizationLogRetention } from "./organization-log-retention";
 import { readPlatformCallCostParity } from "./platform-call-cost-parity";
 
 const mocks = vi.hoisted(() => ({
@@ -53,23 +54,31 @@ const systemPolicy = {
 	},
 };
 
-function client(scopes = "connections.read", org = organizationId) {
+function runnerContext(
+	scopes = "connections.read",
+	org = organizationId,
+	env = {},
+) {
+	return {
+		organizationId: org,
+		serviceBindingPrincipal: "mcp-edge",
+		db: {},
+		env,
+		headers: new Headers({
+			"X-Service-Binding": "true",
+			"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+			"X-Tedix-Tedi-Scopes": scopes,
+			"X-Tedix-Mcp-Tool-Id": "read_platform_call_cost_parity",
+			"X-Tedix-External-Agent-Principal-Id": executor.id,
+			"X-Tedix-External-Agent-Session-Id": executor.sessionId,
+			"X-Tedix-External-Agent-Client-Record-Id": "test-client",
+		}),
+	} as unknown as BaseContext;
+}
+
+function client(scopes?: string, org?: string) {
 	return createRouterClient(readPlatformCallCostParity, {
-		context: {
-			organizationId: org,
-			serviceBindingPrincipal: "mcp-edge",
-			db: {},
-			env: {},
-			headers: new Headers({
-				"X-Service-Binding": "true",
-				"X-Tedix-Caller-Type": "mcp-edge-external-agent",
-				"X-Tedix-Tedi-Scopes": scopes,
-				"X-Tedix-Mcp-Tool-Id": "read_platform_call_cost_parity",
-				"X-Tedix-External-Agent-Principal-Id": executor.id,
-				"X-Tedix-External-Agent-Session-Id": executor.sessionId,
-				"X-Tedix-External-Agent-Client-Record-Id": "test-client",
-			}),
-		} as unknown as BaseContext,
+		context: runnerContext(scopes, org),
 	});
 }
 
@@ -153,4 +162,55 @@ it("refuses out-of-scope archive paths and withholds results if the Attempt expi
 		.mockRejectedValueOnce(new WorkFactoryError("STALE_ATTEMPT", "Expired"));
 	await expect(client()(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
 	expect(mocks.read).toHaveBeenCalledOnce();
+});
+
+it("requires a separately configured Check for the caller's own organization log", async () => {
+	const query = { recordDay: "2026-01-01", archiveDay: "2026-01-02" };
+	const observation = {
+		store: "organization-log",
+		workspaceBuild: "workspace-build",
+		observedAt: "2026-02-01T00:00:00.000Z",
+		cutoff: "2026-01-02T00:00:00.000Z",
+		range: {
+			recordDay: query.recordDay,
+			liveBeforeCutoff: 0,
+			liveAtOrAfterCutoff: 0,
+			manifestKeys: ["day-manifest"],
+			hasMoreManifestKeys: false,
+		},
+		archive: null,
+	};
+	const read = vi
+		.fn()
+		.mockResolvedValue({ status: "live", value: observation });
+	const runtime = { WORKSPACE_RUNTIME: { organizationLogRetention: read } };
+	const check = (org?: string) =>
+		createRouterClient(readOrganizationLogRetention, {
+			context: runnerContext(undefined, org, runtime),
+		});
+	const args = { ...input, ...query };
+	await expect(check()(args)).rejects.toMatchObject({ code: "FORBIDDEN" });
+	mocks.policy.mockResolvedValue({
+		...systemPolicy,
+		definition: {
+			"organization-log-retention": {
+				organizationId,
+				checkWorkItemIds: [input.workItemId],
+			},
+		},
+	});
+	await expect(check("other-org")(args)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	expect(read).not.toHaveBeenCalled();
+	await expect(check()(args)).resolves.toEqual({
+		...observation,
+		...input,
+		policyRevisionId: systemPolicy.id,
+	});
+	expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, query);
+	mocks.attempt
+		.mockResolvedValueOnce({ admissionId: "admission" })
+		.mockRejectedValueOnce(new WorkFactoryError("STALE_ATTEMPT", "Expired"));
+	await expect(check()(args)).rejects.toMatchObject({ code: "FORBIDDEN" });
 });

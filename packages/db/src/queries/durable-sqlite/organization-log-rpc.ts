@@ -1,4 +1,5 @@
 import type { GatewayChangeRecordInput } from "@tedix/api-contract/schemas/audit";
+import type { OrganizationLogRetentionSummary } from "@tedix/api-contract/schemas/organization-log-retention";
 import type { AuditEvent } from "../../schema/audit-events";
 
 /** Plain transport values: audit timestamps retain D1's second precision. */
@@ -107,6 +108,22 @@ export type OrganizationLogAppendInput = GatewayChangeRecordInput & {
 	id: string;
 	recordedAt: string;
 };
+
+export interface OrganizationLogRetentionQuery {
+	recordDay: string;
+	archiveDay?: string;
+}
+
+export interface OrganizationLogRetentionRuntime {
+	organizationLogRetention(
+		organizationId: string,
+		query: OrganizationLogRetentionQuery,
+	): Promise<
+		OrganizationLogRead<
+			OrganizationLogRetentionSummary & { workspaceBuild: string }
+		>
+	>;
+}
 
 export interface OrganizationLogRuntime {
 	organizationLogAppend(

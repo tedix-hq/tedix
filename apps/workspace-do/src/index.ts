@@ -44,6 +44,7 @@ import type {
 	GatewayChangeRecordCheckpointQuery,
 	GatewayChangeRecordRangeParams,
 	OrganizationLogAppendInput,
+	OrganizationLogRetentionRuntime,
 	OrganizationLogRuntime,
 	OrganizationAuditRuntime,
 	OrganizationAuditEvent,
@@ -100,7 +101,11 @@ function personChatsStub(
 function organizationLog(
 	env: WorkspaceEnv,
 	organizationId: string,
-): (OrganizationLogRuntime & OrganizationAuditRuntime) | undefined {
+):
+	| (OrganizationLogRuntime &
+			OrganizationAuditRuntime &
+			OrganizationLogRetentionRuntime)
+	| undefined {
 	const namespace = (env as { ORGANIZATION_LOG?: DurableObjectNamespace })
 		.ORGANIZATION_LOG;
 	if (!namespace) return undefined;
@@ -108,13 +113,16 @@ function organizationLog(
 		namespace,
 		env,
 		`org:${organizationId}`,
-	) as unknown as OrganizationLogRuntime & OrganizationAuditRuntime;
+	) as unknown as OrganizationLogRuntime &
+		OrganizationAuditRuntime &
+		OrganizationLogRetentionRuntime;
 }
 
 export class InternalEntrypoint
 	extends WorkerEntrypoint<WorkspaceEnv>
 	implements
 		OrganizationLogRuntime,
+		OrganizationLogRetentionRuntime,
 		OrganizationAuditRuntime,
 		OrganizationInteractionRuntime
 {
@@ -212,6 +220,17 @@ export class InternalEntrypoint
 		const log = organizationLog(this.env, organizationId);
 		return log
 			? log.organizationLogCheckpoints(organizationId, query)
+			: { status: "not_live" as const };
+	}
+	async organizationLogRetention(
+		organizationId: string,
+		query: Parameters<
+			OrganizationLogRetentionRuntime["organizationLogRetention"]
+		>[1],
+	) {
+		const log = organizationLog(this.env, organizationId);
+		return log
+			? log.organizationLogRetention(organizationId, query)
 			: { status: "not_live" as const };
 	}
 	syncFeedOwnerStore(scope: WorkspaceScope) {

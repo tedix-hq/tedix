@@ -49,6 +49,10 @@ import {
 	PlatformCallCostParityOutputSchema,
 } from "../schemas/platform-call-cost-parity";
 import {
+	OrganizationLogRetentionInputSchema,
+	OrganizationLogRetentionOutputSchema,
+} from "../schemas/organization-log-retention";
+import {
 	destructiveAuditReason,
 	StatelessDestructiveConfirmationShape,
 } from "./cognitive";
@@ -630,6 +634,19 @@ export const connectionsContract = oc
 			})
 			.input(PlatformCallCostParityInputSchema)
 			.output(PlatformCallCostParityOutputSchema),
+
+		readOrganizationLogRetention: oc
+			.route({
+				method: "POST",
+				path: "/organization-log-retention",
+				tags: ["internal"],
+				summary:
+					"Read retention verification for the active organization's log store",
+				description:
+					"Summarizes one UTC record day in the live store and archived-range index. Optionally verifies all bundles and the EU manifest for one completed UTC checkpoint sealing day against the retained checkpoints. An archive day can differ from the record day. No record or checkpoint bodies are returned.",
+			})
+			.input(OrganizationLogRetentionInputSchema)
+			.output(OrganizationLogRetentionOutputSchema),
 
 		/**
 		 * List connections available to a tedi

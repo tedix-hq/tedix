@@ -35,6 +35,7 @@ import {
 	type GatewayChangeRecordInput,
 	GatewayChangeRecordSchema,
 } from "@tedix/api-contract/schemas/audit";
+import type { OrganizationLogRetentionSummary } from "@tedix/api-contract/schemas/organization-log-retention";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type {
 	GatewayChangeRecordCheckpointQuery,
@@ -45,6 +46,7 @@ import type {
 	OrganizationLogRead,
 	OrganizationLogRange,
 	OrganizationLogRecord,
+	OrganizationLogRetentionQuery,
 	OrganizationAuditEvent,
 } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
 import type { WorkspaceEnv } from "./env";
@@ -54,6 +56,12 @@ export const RECORDS_PER_CHECKPOINT = 500;
 export const CHECKPOINT_AFTER_MS = 5 * 60_000;
 
 const RETENTION_MS = 30 * 24 * 60 * 60_000;
+const MANIFEST_KEYS_PER_REPORT = 100;
+
+function utcDayBounds(day: string): [string, string] {
+	const start = `${day}T00:00:00.000Z`;
+	return [start, new Date(Date.parse(start) + 86_400_000).toISOString()];
+}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS log_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -673,8 +681,7 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 		const checkpoints = this.#sql
 			.exec<CheckpointRow>(
 				"SELECT * FROM change_record_checkpoints WHERE sealed_at >= ? AND sealed_at < ? ORDER BY last_sequence",
-				`${day}T00:00:00.000Z`,
-				new Date(Date.parse(`${day}T00:00:00.000Z`) + 86_400_000).toISOString(),
+				...utcDayBounds(day),
 			)
 			.toArray();
 		if (
@@ -690,7 +697,9 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 			lastSequence: number;
 			firstRecordedAt: string;
 			lastRecordedAt: string;
+			recordCount: number;
 		}> = [];
+		let records = 0;
 		let previous: CheckpointInput | undefined;
 		for (const [i, row] of checkpoints.entries()) {
 			const entry = manifest.checkpoints[i];
@@ -728,6 +737,7 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 			});
 			if (!verified.ok || verified.recordsVerified !== row.record_count)
 				throw new Error("Archive checkpoint does not verify");
+			records += verified.recordsVerified;
 			if (
 				previous &&
 				(bundle.checkpoint.firstSequence !== previous.lastSequence + 1 ||
@@ -748,9 +758,10 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 					lastSequence: bundle.checkpoint.lastSequence,
 					firstRecordedAt: times[0]!,
 					lastRecordedAt: times.at(-1)!,
+					recordCount: times.length,
 				});
 		}
-		return eligible;
+		return { eligible, checkpoints: checkpoints.length, records };
 	}
 
 	/** No deletion until the entire sealing day has verified from R2 alone. */
@@ -765,7 +776,7 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 			)
 			.toArray();
 		for (const { day } of days) {
-			const eligible = await this.#verifyArchivedDay(
+			const { eligible } = await this.#verifyArchivedDay(
 				bucket,
 				organizationId,
 				day,
@@ -834,6 +845,158 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 		return this.#live(organizationId, () => this.#recordById(id));
 	}
 
+	#archivedManifestKeys(from: string, until: string, limit = -1) {
+		return this.#sql
+			.exec<{ manifest_key: string }>(
+				"SELECT DISTINCT manifest_key FROM archived_log_ranges WHERE first_recorded_at < ? AND last_recorded_at >= ? ORDER BY manifest_key LIMIT ?",
+				until,
+				from,
+				limit,
+			)
+			.toArray()
+			.map((row) => row.manifest_key);
+	}
+
+	async organizationLogRetention(
+		organizationId: string,
+		query: OrganizationLogRetentionQuery,
+	): Promise<
+		OrganizationLogRead<
+			OrganizationLogRetentionSummary & { workspaceBuild: string }
+		>
+	> {
+		const bound = this.#meta("organization_id");
+		if (bound !== null && bound !== organizationId)
+			throw new Error(
+				"Organization log store scope does not match this object",
+			);
+		const now = Date.now();
+		const observedAt = new Date(now).toISOString();
+		const cutoff = new Date(now - RETENTION_MS).toISOString();
+		const archive = query.archiveDay
+			? await this.#readRetentionArchive(
+					organizationId,
+					query.archiveDay,
+					cutoff,
+				)
+			: null;
+		const [from, until] = utcDayBounds(query.recordDay);
+		const live = this.#sql
+			.exec<{ total: number; expired: number }>(
+				"SELECT COUNT(*) AS total, COUNT(CASE WHEN recorded_at < ? THEN 1 END) AS expired FROM change_records WHERE recorded_at >= ? AND recorded_at < ?",
+				cutoff,
+				from,
+				until,
+			)
+			.one();
+		const keys = this.#archivedManifestKeys(
+			from,
+			until,
+			MANIFEST_KEYS_PER_REPORT + 1,
+		);
+		return {
+			status: "live",
+			value: {
+				store: "organization-log",
+				workspaceBuild: this.env.GIT_SHA ?? "unknown",
+				observedAt,
+				cutoff,
+				range: {
+					recordDay: query.recordDay,
+					liveBeforeCutoff: live.expired,
+					liveAtOrAfterCutoff: live.total - live.expired,
+					manifestKeys: keys.slice(0, MANIFEST_KEYS_PER_REPORT),
+					hasMoreManifestKeys: keys.length > MANIFEST_KEYS_PER_REPORT,
+				},
+				archive,
+			},
+		};
+	}
+
+	async #readRetentionArchive(
+		organizationId: string,
+		day: string,
+		cutoff: string,
+	): Promise<NonNullable<OrganizationLogRetentionSummary["archive"]>> {
+		const manifestKey = dayManifestKey(organizationId, day);
+		const [from, until] = utcDayBounds(day);
+		const bucket = (this.env as { R2_BUCKET?: R2Bucket }).R2_BUCKET;
+		const verified = bucket
+			? await this.#verifyArchivedDay(
+					bucket,
+					organizationId,
+					day,
+					cutoff,
+				).catch(() => null)
+			: null;
+		const retained = this.#sql
+			.exec<{ checkpoints: number; records: number }>(
+				"SELECT COUNT(*) AS checkpoints, COALESCE(SUM(record_count), 0) AS records FROM change_record_checkpoints WHERE sealed_at >= ? AND sealed_at < ?",
+				from,
+				until,
+			)
+			.one();
+		const live = this.#sql
+			.exec<{ total: number; expired: number }>(
+				"SELECT COUNT(*) AS total, COUNT(CASE WHEN r.recorded_at < ? THEN 1 END) AS expired FROM change_record_checkpoints c JOIN change_records r ON r.sequence BETWEEN c.first_sequence AND c.last_sequence WHERE c.sealed_at >= ? AND c.sealed_at < ?",
+				cutoff,
+				from,
+				until,
+			)
+			.one();
+		const indexed = new Map(
+			this.#sql
+				.exec<{ checkpoint_id: string; first: string; last: string }>(
+					"SELECT checkpoint_id, first_recorded_at AS first, last_recorded_at AS last FROM archived_log_ranges WHERE manifest_key = ?",
+					manifestKey,
+				)
+				.toArray()
+				.map((row) => [row.checkpoint_id, row]),
+		);
+		const complete =
+			verified?.checkpoints === retained.checkpoints &&
+			verified.records === retained.records
+				? verified
+				: null;
+		const eligible = complete?.eligible ?? [];
+		const covered = eligible.filter(
+			({ checkpointId, firstRecordedAt, lastRecordedAt }) => {
+				const range = indexed.get(checkpointId);
+				return (
+					range &&
+					range.first === firstRecordedAt &&
+					range.last >= lastRecordedAt
+				);
+			},
+		).length;
+		let status: NonNullable<
+			OrganizationLogRetentionSummary["archive"]
+		>["status"] = "unverified";
+		if (!bucket) status = "unavailable";
+		else if (retained.checkpoints === 0 && indexed.size === 0) status = "empty";
+		else if (complete && complete.checkpoints > 0) status = "verified";
+		return {
+			day,
+			manifestKey,
+			status,
+			retainedCheckpoints: retained.checkpoints,
+			indexedCheckpoints: indexed.size,
+			liveBeforeCutoff: live.expired,
+			liveAtOrAfterCutoff: live.total - live.expired,
+			verifiedBundles: complete?.checkpoints ?? 0,
+			verifiedRecords: complete?.records ?? 0,
+			verifiedRecordsBeforeCutoff: eligible.reduce(
+				(total, row) => total + row.recordCount,
+				0,
+			),
+			coveredCheckpointsBeforeCutoff: covered,
+			indexCoversVerifiedPrunedRecords:
+				eligible.length > 0 &&
+				covered === eligible.length &&
+				live.expired === 0,
+		};
+	}
+
 	async organizationLogRange(
 		organizationId: string,
 		range: GatewayChangeRecordRangeParams,
@@ -875,14 +1038,7 @@ export class OrganizationLogStore extends DurableObject<WorkspaceEnv> {
 				range.from < archivedBefore
 					? {
 							archivedBefore,
-							manifestKeys: this.#sql
-								.exec<{ manifest_key: string }>(
-									"SELECT DISTINCT manifest_key FROM archived_log_ranges WHERE first_recorded_at < ? AND last_recorded_at >= ? ORDER BY manifest_key",
-									range.until,
-									range.from,
-								)
-								.toArray()
-								.map((r) => r.manifest_key),
+							manifestKeys: this.#archivedManifestKeys(range.from, range.until),
 						}
 					: {};
 			return { records, count: counted?.n ?? 0, ...archive };
