@@ -7573,13 +7573,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						})
 					: undefined,
 			chatSchedules:
-				accountActor && policy.personSent && started && !started.tedi_id
+				accountActor && policy.personSent && started
 					? chatSchedules(
 							this.#store,
 							{
 								turnId: turn.turnId,
 								conversationId: turn.conversationId,
 								actorId: accountActor.id,
+								tediId: started.tedi_id,
 							},
 							async (dueAt) => {
 								await this.#scheduleAlarm(dueAt);

@@ -981,7 +981,7 @@ export function buildWorkspaceBindings(
 	function schedules() {
 		if (!deps.chatSchedules)
 			throw new Error(
-				"Chat schedules need a message sent directly to the workspace agent.",
+				"Chat schedules need a message a signed-in person sent directly in this conversation.",
 			);
 		return deps.chatSchedules;
 	}

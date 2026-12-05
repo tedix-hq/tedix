@@ -2,7 +2,6 @@ import {
 	GUEST_BROWSER_SCRAPE_TOOL,
 	GUEST_BROWSER_TOOL,
 	GUEST_BROWSER_TOOLS,
-	GUEST_CRON_TOOL,
 	type GuestToolCatalog,
 	type GuestToolCatalogInput,
 	type GuestToolRunInput,
@@ -61,11 +60,6 @@ export function renderTediCatalog(catalog: GuestToolCatalog): string | null {
 		...(catalog.namespaces.some(({ name }) => name === GUEST_BROWSER_TOOL)
 			? [
 					'For interactive browsing, describe "browser_execute" with env.tedi, then call it to perform the requested interaction. This chat uses signed-out browsing.',
-				]
-			: []),
-		...(catalog.namespaces.some(({ name }) => name === GUEST_CRON_TOOL)
-			? [
-					'To set a one-time reminder with your scheduler, describe "cron" with env.tedi, then call it and check the returned creation receipt.',
 				]
 			: []),
 		...(lines.length

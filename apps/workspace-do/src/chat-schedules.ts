@@ -24,10 +24,17 @@ export interface ChatScheduleRow {
 
 export function chatSchedules(
 	storage: WorkspaceStorage,
-	turn: { turnId: string; conversationId: string; actorId: string },
+	turn: {
+		turnId: string;
+		conversationId: string;
+		actorId: string;
+		tediId: string | null;
+	},
 	armAlarm: (dueAt: number) => Promise<void>,
 ) {
 	async function schedule(kind: ChatScheduleRow["kind"], input: unknown) {
+		if (kind === "task" && turn.tediId)
+			throw new Error("Ask the workspace agent to schedule a repeating task.");
 		const { text, delayMinutes, repeatMinutes } = (
 			kind === "task" ? taskInput : reminderInput
 		).parse(input);

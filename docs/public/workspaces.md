@@ -75,12 +75,13 @@ When you send a message, the workspace's agent answers in steps:
 
 ## Reminders and repeating tasks
 
-With no tedi picked, ask the workspace agent for a reminder, for example
-“remind me in 2 minutes”. It confirms the time, then posts the reminder in
-the same conversation when it is due. You can ask it to repeat a reminder,
-or to run a workspace task on a fixed interval, such as “summarize workspace
-changes every hour”. A repeating task runs with the workspace's own
-permissions rather than yours and posts its result in the conversation.
+Ask the workspace agent or a tedi for a reminder, for example “remind me in
+2 minutes”. It confirms the time, then posts the reminder in the same
+conversation when it is due. You can also ask it to repeat a reminder.
+With no tedi picked, you can ask the workspace agent to run a task on a
+fixed interval, such as “summarize workspace changes every hour”. A
+repeating task runs with the workspace's own permissions and posts its
+result in the conversation.
 
 Ask the agent to list or cancel the schedules you created in that
 conversation. Read only refuses new schedules and cancellations. Deleting
