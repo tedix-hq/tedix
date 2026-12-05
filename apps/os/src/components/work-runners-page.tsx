@@ -30,7 +30,13 @@ import {
 } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
 import { Meter } from "@/components/kumo/meter";
-import { Page } from "@/components/kumo/page";
+import {
+	Page,
+	PageSection,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import {
 	Table,
@@ -783,7 +789,7 @@ function MachineRunnersCard({
 			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
 				<div className="flex min-w-0 flex-wrap items-center gap-2">
 					<Text
-						as="h2"
+						as="h3"
 						role="section"
 						weight="semibold"
 						tone="strong"
@@ -916,29 +922,40 @@ export function WorkRunnersPage() {
 						</EmptyHeader>
 					</Empty>
 				) : (
-					<div className="grid min-w-0 gap-4">
+					<>
 						{problems.length > 0 ? (
-							<section
-								aria-label="Runner problems"
-								className="grid min-w-0 gap-2"
-							>
+							<PageSection aria-label="Runner problems">
 								{problems.map((problem) => (
 									<ProblemBanner key={problem.id} problem={problem} />
 								))}
-							</section>
+							</PageSection>
 						) : null}
 
-						{active.map((group) => (
-							<MachineRunnersCard
-								key={group.reporterId}
-								group={group}
-								attempts={attempts}
-								now={now}
-								workTitles={workTitles}
-								openRows={openRows}
-								onToggleRow={toggleRow}
-							/>
-						))}
+						<PageSection aria-labelledby="active-runners-title">
+							<SectionHeader>
+								<SectionHeading>
+									<SectionTitle id="active-runners-title">
+										Active machines
+									</SectionTitle>
+								</SectionHeading>
+							</SectionHeader>
+							{active.length === 0 ? (
+								<Text as="p" tone="secondary">
+									No machines have reported recently.
+								</Text>
+							) : null}
+							{active.map((group) => (
+								<MachineRunnersCard
+									key={group.reporterId}
+									group={group}
+									attempts={attempts}
+									now={now}
+									workTitles={workTitles}
+									openRows={openRows}
+									onToggleRow={toggleRow}
+								/>
+							))}
+						</PageSection>
 
 						{historical.length > 0 ? (
 							<Collapsible className="min-w-0">
@@ -951,7 +968,10 @@ export function WorkRunnersPage() {
 									)
 								</CollapsibleDefaultTrigger>
 								<CollapsibleDefaultContent>
-									<div className="mt-3 grid min-w-0 gap-4">
+									<PageSection
+										aria-label="Historical machines"
+										className="mt-3"
+									>
 										{historical.map((group) => (
 											<MachineRunnersCard
 												key={`historical-${group.reporterId}`}
@@ -963,11 +983,11 @@ export function WorkRunnersPage() {
 												onToggleRow={toggleRow}
 											/>
 										))}
-									</div>
+									</PageSection>
 								</CollapsibleDefaultContent>
 							</Collapsible>
 						) : null}
-					</div>
+					</>
 				)}
 			</Page>
 		</TooltipProvider>

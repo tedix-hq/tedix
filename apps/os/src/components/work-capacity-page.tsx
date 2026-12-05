@@ -19,13 +19,7 @@ import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
+import { Card, CardContent } from "@/components/kumo/card";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -36,7 +30,18 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Link } from "@/components/kumo/link";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
-import { Collection, Page } from "@/components/kumo/page";
+import {
+	Collection,
+	Page,
+	PageGrid,
+	PageSection,
+	PageToolbar,
+	SectionActions,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
 import { SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -361,36 +366,51 @@ export function WorkCapacityPage({
 				? epicOptions
 				: []
 		).find((option) => option.value === id)?.label;
+	const settingsOpen = poolFormOpen || budgetFormOpen;
 	return (
 		<Page width="full">
 			<WorkPageHeader
 				title={view === "budgets" ? "Budgets" : "Resources"}
 				description={
 					view === "budgets"
-						? "See how much of each budget is left. Choose Change settings to add a budget or change a spending limit."
-						: "See which shared resources are in use and by which Work Items. Choose Change settings to add one or change how many can use it at once."
+						? "Spending and remaining allowance for work in your organization."
+						: "See what Work Items share and how much capacity is free."
+				}
+				action={
+					<Button
+						size="sm"
+						variant="outline"
+						aria-expanded={settingsOpen}
+						onClick={() => {
+							setPoolFormOpen(!settingsOpen);
+							setBudgetFormOpen(!settingsOpen);
+						}}
+					>
+						{settingsOpen ? "Hide settings" : "Change settings"}
+					</Button>
 				}
 			/>
-			<div className="flex flex-wrap gap-3">
-				<Link href="/work/capacity">Resources</Link>
-				<Link href="/work/capacity?view=budgets">Budgets</Link>
-				<Button
-					size="sm"
-					variant="outline"
-					onClick={() => {
-						setPoolFormOpen(!poolFormOpen);
-						setBudgetFormOpen(!budgetFormOpen);
-					}}
-				>
-					{" "}
-					{poolFormOpen || budgetFormOpen
-						? "Hide settings"
-						: "Change settings"}{" "}
-				</Button>
-			</div>
-			<Collapsible open={poolFormOpen || budgetFormOpen}>
+			<PageToolbar appearance="inline">
+				<nav aria-label="Capacity views" className="flex flex-wrap gap-1">
+					<Link
+						href="/work/capacity"
+						variant="navigation"
+						aria-current={view === "resources" ? "page" : undefined}
+					>
+						Resources
+					</Link>
+					<Link
+						href="/work/capacity?view=budgets"
+						variant="navigation"
+						aria-current={view === "budgets" ? "page" : undefined}
+					>
+						Budgets
+					</Link>
+				</nav>
+			</PageToolbar>
+			<Collapsible open={settingsOpen} hidden={!settingsOpen}>
 				<CollapsibleContent keepMounted>
-					<div className="grid gap-3 lg:grid-cols-2">
+					<PageGrid>
 						<ResponsiveFormSurface
 							title={
 								poolVersion ? "Edit shared resource" : "Add a shared resource"
@@ -549,7 +569,7 @@ export function WorkCapacityPage({
 								<MutationError error={putBudget.error} />
 							</form>
 						</ResponsiveFormSurface>
-					</div>
+					</PageGrid>
 				</CollapsibleContent>
 			</Collapsible>
 			{pools.isPending || budgets.isPending ? (
@@ -570,139 +590,176 @@ export function WorkCapacityPage({
 					}
 					retrying={pools.isFetching || budgets.isFetching}
 				/>
-			) : (
-				<div className="grid gap-3">
-					{view === "resources" ? (
-						<Card>
-							<CardHeader>
-								<CardTitle>Shared resources</CardTitle>
-								<CardDescription>
-									{resourceKey
-										? `Showing only ${resourceKey}`
-										: saturatedOnly
-											? "Showing only full resources"
-											: "All shared resources in your organization"}{" "}
-									· <Link href="/work/capacity?saturated=true">Only full</Link>{" "}
-									· <Link href="/work/capacity?saturated=false">All</Link>
-								</CardDescription>
-							</CardHeader>
-							<CardContent>
-								{pools.data.data.length ? (
-									<Collection appearance="inline">
-										{pools.data.data.map(
-											({
-												pool,
-												activeReserved,
-												effectiveAvailable,
-												...reservationDetails
-											}) => (
-												<li
-													className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3"
-													key={pool.id}
-												>
-													<div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
-														<strong>{pool.resourceKey}</strong>
-														<br />
+			) : view === "resources" ? (
+				<PageSection aria-labelledby="capacity-resources-title">
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle id="capacity-resources-title">
+								Shared resources
+							</SectionTitle>
+							{resourceKey ? (
+								<SectionDescription className="wrap-anywhere">
+									Showing only {resourceKey}
+								</SectionDescription>
+							) : null}
+						</SectionHeading>
+						<SectionActions role="group" aria-label="Filter shared resources">
+							<Link
+								href="/work/capacity?saturated=false"
+								variant="navigation"
+								aria-current={
+									!resourceKey && !saturatedOnly ? "page" : undefined
+								}
+							>
+								All
+							</Link>
+							<Link
+								href="/work/capacity?saturated=true"
+								variant="navigation"
+								aria-current={
+									!resourceKey && saturatedOnly ? "page" : undefined
+								}
+							>
+								Only full
+							</Link>
+						</SectionActions>
+					</SectionHeader>
+					<Card>
+						<CardContent>
+							{pools.data.data.length ? (
+								<Collection appearance="inline">
+									{pools.data.data.map(
+										({
+											pool,
+											activeReserved,
+											effectiveAvailable,
+											...reservationDetails
+										}) => (
+											<li
+												className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3"
+												key={pool.id}
+											>
+												<div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+													<strong>{pool.resourceKey}</strong>
+													<div className="flex flex-wrap items-center gap-2">
+														<Badge
+															variant={
+																effectiveAvailable <= 0 ? "warning" : "outline"
+															}
+														>
+															{effectiveAvailable <= 0
+																? "Full"
+																: `${effectiveAvailable} free`}
+														</Badge>
 														<Text as="span" role="label" tone="secondary">
-															{activeReserved} in use · {effectiveAvailable}{" "}
-															free · version {pool.version}
+															{activeReserved} in use · version {pool.version}
 														</Text>
-														<ResourceHolders
-															details={reservationDetails}
-															names={names}
-															activeReserved={activeReserved}
-														/>
 													</div>
-													<Button
-														size="sm"
-														variant="outline"
-														onClick={() => {
-															poolForm.setFieldValue(
-																"resourceKey",
-																pool.resourceKey,
-															);
-															poolForm.setFieldValue(
-																"allocationMode",
-																pool.allocationMode,
-															);
-															poolForm.setFieldValue(
-																"capacity",
-																String(pool.capacity),
-															);
-															setPoolVersion(pool.version);
-															setPoolFormOpen(true);
-														}}
-													>
-														Edit
-													</Button>
-												</li>
-											),
-										)}
-									</Collection>
-								) : (
-									<WorkEmpty
-										title={
-											saturatedOnly
-												? "Nothing is full"
-												: "No shared resources yet"
-										}
-										description={
-											saturatedOnly
-												? "No shared resource is full right now."
-												: "Choose Change settings to add the first one."
-										}
-									/>
-								)}
-								<PageControls
-									label="shared resources"
-									hasPrevious={poolPaging.hasPrevious}
-									hasNext={Boolean(pools.data.nextCursor)}
-									onPrevious={poolPaging.reset}
-									onBack={poolPaging.previous}
-									onNext={() => {
-										if (pools.data.nextCursor)
-											poolPaging.next(pools.data.nextCursor);
-									}}
-								/>
-							</CardContent>
-						</Card>
-					) : null}
-					{view === "budgets" ? (
-						<Card>
-							<CardHeader>
-								<CardTitle>Allowance</CardTitle>
-								<CardDescription>
-									{exhaustedOnly
-										? "Exhausted budgets on this page"
-										: "All budgets on this page"}{" "}
-									·{" "}
-									<Link href="/work/capacity?view=budgets&exhausted=true">
-										Exhausted
-									</Link>{" "}
-									· <Link href="/work/capacity?view=budgets">All budgets</Link>
-								</CardDescription>
-							</CardHeader>
-							<CardContent>
-								{visibleBudgets.length ? (
-									<Collection appearance="inline">
-										{visibleBudgets.map(
-											({ envelope, committedMicros, availableMicros }) => (
-												<li
-													className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3"
-													key={envelope.id}
+													<ResourceHolders
+														details={reservationDetails}
+														names={names}
+														activeReserved={activeReserved}
+													/>
+												</div>
+												<Button
+													size="sm"
+													variant="outline"
+													onClick={() => {
+														poolForm.setFieldValue(
+															"resourceKey",
+															pool.resourceKey,
+														);
+														poolForm.setFieldValue(
+															"allocationMode",
+															pool.allocationMode,
+														);
+														poolForm.setFieldValue(
+															"capacity",
+															String(pool.capacity),
+														);
+														setPoolVersion(pool.version);
+														setPoolFormOpen(true);
+													}}
 												>
-													<div className="min-w-0 break-words">
-														<strong>
-															<BudgetScopeLink
-																scopeType={envelope.scopeType}
-																scopeId={envelope.scopeId}
-																scopeName={budgetScopeName(
-																	envelope.scopeType,
-																	envelope.scopeId,
-																)}
-															/>
-														</strong>
-														<br />
+													Edit
+												</Button>
+											</li>
+										),
+									)}
+								</Collection>
+							) : (
+								<WorkEmpty
+									title={
+										saturatedOnly
+											? "Nothing is full"
+											: "No shared resources yet"
+									}
+									description={
+										saturatedOnly
+											? "No shared resource is full right now."
+											: "Choose Change settings to add the first one."
+									}
+								/>
+							)}
+							<PageControls
+								label="shared resources"
+								hasPrevious={poolPaging.hasPrevious}
+								hasNext={Boolean(pools.data.nextCursor)}
+								onPrevious={poolPaging.reset}
+								onBack={poolPaging.previous}
+								onNext={() => {
+									if (pools.data.nextCursor)
+										poolPaging.next(pools.data.nextCursor);
+								}}
+							/>
+						</CardContent>
+					</Card>
+				</PageSection>
+			) : (
+				<PageSection aria-labelledby="capacity-budgets-title">
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle id="capacity-budgets-title">Allowance</SectionTitle>
+						</SectionHeading>
+						<SectionActions role="group" aria-label="Filter budgets">
+							<Link
+								href="/work/capacity?view=budgets"
+								variant="navigation"
+								aria-current={!exhaustedOnly ? "page" : undefined}
+							>
+								All budgets
+							</Link>
+							<Link
+								href="/work/capacity?view=budgets&exhausted=true"
+								variant="navigation"
+								aria-current={exhaustedOnly ? "page" : undefined}
+							>
+								Exhausted
+							</Link>
+						</SectionActions>
+					</SectionHeader>
+					<Card>
+						<CardContent>
+							{visibleBudgets.length ? (
+								<Collection appearance="inline">
+									{visibleBudgets.map(
+										({ envelope, committedMicros, availableMicros }) => (
+											<li
+												className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3"
+												key={envelope.id}
+											>
+												<div className="min-w-0 break-words">
+													<strong>
+														<BudgetScopeLink
+															scopeType={envelope.scopeType}
+															scopeId={envelope.scopeId}
+															scopeName={budgetScopeName(
+																envelope.scopeType,
+																envelope.scopeId,
+															)}
+														/>
+													</strong>
+													<div className="flex flex-wrap items-center gap-2">
 														<Badge
 															variant={
 																availableMicros <= 0 ? "error" : "outline"
@@ -714,92 +771,89 @@ export function WorkCapacityPage({
 																	? "Over limit"
 																	: "Exhausted"}
 														</Badge>
-														{envelope.currency === "credits" ? (
-															<Text as="span" role="label" tone="secondary">
-																{" "}
-																{`${creditAmount(committedMicros)} of ${creditAmount(envelope.limitMicros)} credits spent`}
-															</Text>
-														) : null}
-														<Collapsible>
-															<CollapsibleDefaultTrigger>
-																Budget details
-															</CollapsibleDefaultTrigger>
-															<CollapsibleDefaultContent>
-																<Text as="span" role="label" tone="secondary">
-																	{envelope.currency === "credits"
-																		? envelope.mode === "alert"
-																			? "Alert only: owners are told at 80% and 100%, and spending continues past the limit · version "
-																			: "Tool runs and model calls stop at the limit; owners are told at 80% and asked to raise it at 100% · version "
-																		: `${formatUsdMicros(committedMicros)} committed · ${formatUsdMicros(availableMicros)} available · version `}
-																	{envelope.version}
-																</Text>
-															</CollapsibleDefaultContent>
-														</Collapsible>
+														<Text as="span" role="label" tone="secondary">
+															{envelope.currency === "credits"
+																? `${creditAmount(committedMicros)} of ${creditAmount(envelope.limitMicros)} credits spent`
+																: `${formatUsdMicros(committedMicros)} committed · ${formatUsdMicros(availableMicros)} left`}
+														</Text>
 													</div>
-													{envelope.currency === "USD" &&
-													envelope.scopeType !== "objective" ? (
-														<Button
-															size="sm"
-															variant="outline"
-															onClick={() => {
-																budgetForm.setFieldValue(
-																	"scopeType",
-																	// Shown only for USD budgets, which have no objective scope.
-																	envelope.scopeType as Exclude<
-																		typeof envelope.scopeType,
-																		"objective"
-																	>,
-																);
-																budgetForm.setFieldValue(
-																	"scopeId",
-																	envelope.scopeId,
-																);
-																budgetForm.setFieldValue(
-																	"limitUsd",
-																	microsToUsd(envelope.limitMicros),
-																);
-																budgetForm.setFieldValue(
-																	"reservationUsd",
-																	microsToUsd(envelope.reservationMicros),
-																);
-																setBudgetVersion(envelope.version);
-																setBudgetFormOpen(true);
-															}}
-														>
-															Edit
-														</Button>
-													) : null}
-												</li>
-											),
-										)}
-									</Collection>
-								) : (
-									<WorkEmpty
-										title={
-											exhaustedOnly ? "No exhausted budgets" : "No budgets"
-										}
-										description={
-											exhaustedOnly
-												? "No exhausted budgets on this page. Use Next page to check more budgets."
-												: "No budgets on this page."
-										}
-									/>
-								)}
-								<PageControls
-									label="budgets"
-									hasPrevious={budgetPaging.hasPrevious}
-									hasNext={Boolean(budgets.data.nextCursor)}
-									onPrevious={budgetPaging.reset}
-									onBack={budgetPaging.previous}
-									onNext={() => {
-										if (budgets.data.nextCursor)
-											budgetPaging.next(budgets.data.nextCursor);
-									}}
+													<Collapsible>
+														<CollapsibleDefaultTrigger>
+															Budget details
+														</CollapsibleDefaultTrigger>
+														<CollapsibleDefaultContent>
+															<Text as="span" role="label" tone="secondary">
+																{envelope.currency === "credits"
+																	? envelope.mode === "alert"
+																		? "Alert only: owners are told at 80% and 100%, and spending continues past the limit · version "
+																		: "Tool runs and model calls stop at the limit; owners are told at 80% and asked to raise it at 100% · version "
+																	: "Version "}
+																{envelope.version}
+															</Text>
+														</CollapsibleDefaultContent>
+													</Collapsible>
+												</div>
+												{envelope.currency === "USD" &&
+												envelope.scopeType !== "objective" ? (
+													<Button
+														size="sm"
+														variant="outline"
+														onClick={() => {
+															budgetForm.setFieldValue(
+																"scopeType",
+																// Shown only for USD budgets, which have no objective scope.
+																envelope.scopeType as Exclude<
+																	typeof envelope.scopeType,
+																	"objective"
+																>,
+															);
+															budgetForm.setFieldValue(
+																"scopeId",
+																envelope.scopeId,
+															);
+															budgetForm.setFieldValue(
+																"limitUsd",
+																microsToUsd(envelope.limitMicros),
+															);
+															budgetForm.setFieldValue(
+																"reservationUsd",
+																microsToUsd(envelope.reservationMicros),
+															);
+															setBudgetVersion(envelope.version);
+															setBudgetFormOpen(true);
+														}}
+													>
+														Edit
+													</Button>
+												) : null}
+											</li>
+										),
+									)}
+								</Collection>
+							) : (
+								<WorkEmpty
+									title={exhaustedOnly ? "No exhausted budgets" : "No budgets"}
+									description={
+										exhaustedOnly
+											? "No exhausted budgets on this page. Use Next page to check more budgets."
+											: "No budgets on this page."
+									}
 								/>
-							</CardContent>
-						</Card>
-					) : null}
-				</div>
+							)}
+							<PageControls
+								label="budgets"
+								hasPrevious={budgetPaging.hasPrevious}
+								hasNext={Boolean(budgets.data.nextCursor)}
+								onPrevious={budgetPaging.reset}
+								onBack={budgetPaging.previous}
+								onNext={() => {
+									if (budgets.data.nextCursor)
+										budgetPaging.next(budgets.data.nextCursor);
+								}}
+							/>
+						</CardContent>
+					</Card>
+				</PageSection>
 			)}
 		</Page>
 	);
