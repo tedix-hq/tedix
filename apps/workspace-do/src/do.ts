@@ -316,7 +316,10 @@ import {
 	type ReferencedSkill,
 	RUN_CODE_TOOL,
 } from "./prompt";
-import { fileWriteAppliesAtOnce } from "./auto-approval";
+import {
+	fileWriteAppliesAtOnce,
+	ownOutputEditAppliesAtOnce,
+} from "./auto-approval";
 import type { SandboxRunResult, WorkspaceStorage } from "./runtime";
 import {
 	createLoaderSandbox,
@@ -7113,6 +7116,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				...args,
 			);
 			const json = value === undefined ? "null" : JSON.stringify(value);
+			if (binding === "outputs" && method === "create") {
+				const createdId = (value as { id?: unknown } | null | undefined)?.id;
+				if (typeof createdId === "string")
+					this.#store.put(
+						`created-output:${turn.conversationId}:${createdId}`,
+						true,
+					);
+			}
 			const startedRun = binding === "work" && method === "startRun";
 			if (
 				binding === "work" &&
@@ -7293,11 +7304,29 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						(policy.personSent &&
 							policy.mode === "auto" &&
 							cls === "change")) &&
-					fileWriteAppliesAtOnce(binding, method, args, {
+					(fileWriteAppliesAtOnce(binding, method, args, {
 						destructive:
 							error.decision.riskTier !== "bounded_write" ||
 							error.decision.blastRadius !== "single_resource",
-					});
+					}) ||
+						// Auto mode: removing blocks from a file this tedi created in
+						// this conversation; version history is the way back.
+						(policy.personSent &&
+							policy.mode === "auto" &&
+							ownOutputEditAppliesAtOnce(
+								binding,
+								method,
+								args,
+								(id) =>
+									this.#store.get(
+										`created-output:${turn.conversationId}:${id}`,
+									) === true,
+								{
+									destructive:
+										error.decision.riskTier !== "bounded_write" ||
+										error.decision.blastRadius !== "single_resource",
+								},
+							)));
 				this.#store.run(
 					"INSERT OR IGNORE INTO approvals (approval_id, turn_id, conversation_id, step_id, binding, method, args, resource, args_hash, actor_id, actor_kind, tedi_id, status, action_class) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
 					approvalId,

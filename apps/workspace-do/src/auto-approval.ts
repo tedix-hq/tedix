@@ -15,6 +15,33 @@ const FILE_WRITES: Record<string, readonly string[]> = {
 	presentations: ["replace", "edit"],
 };
 
+/** Bindings whose edits keep version history, so a removal can be undone. */
+const VERSIONED_EDITS: Record<string, readonly string[]> = {
+	outputs: ["revise"],
+	documents: ["replace", "edit"],
+	sheets: ["replace", "edit"],
+	presentations: ["replace", "edit"],
+};
+
+/**
+ * In Auto mode, an edit that removes blocks, cells or slides applies at once
+ * when it targets an output this conversation's tedi created itself. Older or
+ * shared outputs, deleting a whole output and anything destructive still ask.
+ */
+export function ownOutputEditAppliesAtOnce(
+	binding: string,
+	method: string,
+	args: unknown[],
+	createdHere: (outputId: string) => boolean,
+	options: { destructive?: boolean } = {},
+): boolean {
+	if (options.destructive) return false;
+	if (!VERSIONED_EDITS[binding]?.includes(method)) return false;
+	const outputId = (args[0] as { outputId?: unknown } | null | undefined)
+		?.outputId;
+	return typeof outputId === "string" && createdHere(outputId);
+}
+
 export function fileWriteAppliesAtOnce(
 	binding: string,
 	method: string,
