@@ -14,6 +14,7 @@ import {
 	readRunnerUsage,
 	summarizeWorkAttemptOutcomes,
 } from "./attempt-outcomes";
+import { allocateSubscriptionCosts } from "./subscription-costs";
 
 const NOW = "2026-10-01T12:00:00.000Z";
 const CONTRACT = JSON.stringify({
@@ -284,6 +285,52 @@ describe("attempt outcome records", () => {
 			]);
 			expect(groups.reduce((sum, group) => sum + group.runs, 0)).toBe(6);
 		}
+	});
+
+	it("reports plan movement that follows an unchanged reading inside the period", () => {
+		const at = (hour: number) =>
+			Date.parse("2026-12-04T00:00:00.000Z") + hour * 3_600_000;
+		const run = (
+			id: string,
+			beforeAt: number,
+			afterAt: number,
+			after: number,
+		) => ({
+			attemptId: id,
+			harness: "codex",
+			model: null,
+			provider: "openai",
+			finishedAt: new Date(afterAt).toISOString(),
+			turnFinishedAt: null,
+			input: 100,
+			output: 0,
+			settledCostUsd: 1,
+			launch: null,
+			reading: {
+				window: "Weekly",
+				windowMinutes: 10_080,
+				monthlyPriceUsd: 200,
+				resetAt: at(72),
+				before: 10,
+				beforeAt,
+				after,
+				afterAt,
+			},
+		});
+		const { planMovement } = allocateSubscriptionCosts(
+			[run("flat", at(9), at(12), 10), run("step", at(12), at(13), 11)],
+			new Date(at(11)).toISOString(),
+			new Date(at(14)).toISOString(),
+			undefined,
+		);
+		expect(planMovement).toEqual([
+			expect.objectContaining({
+				from: at(12),
+				to: at(13),
+				observedPercent: 1,
+				recordedAttemptCostUsd: 1,
+			}),
+		]);
 	});
 
 	it("prices Claude's shared weekly movement from launch readings with drifting resets", async () => {

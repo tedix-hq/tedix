@@ -170,6 +170,10 @@ export function allocateSubscriptionCosts(
 		let unpricedAttempts = 0;
 		let firstReadingAt: number | undefined;
 		let lastReadingAt = baseline[0];
+		// The latest reading at the current percentage. Movement after it belongs to
+		// the report when it falls inside the selected period, even if earlier
+		// readings did not move.
+		let reportBaselineAt = baseline[0];
 		const days = new Map<
 			number,
 			{
@@ -181,12 +185,13 @@ export function allocateSubscriptionCosts(
 		let percent = baseline[1];
 		let cursor = 0;
 		for (const [at, nextPercent] of samples) {
+			if (nextPercent === percent) reportBaselineAt = at;
 			if (nextPercent <= percent) continue;
 			const movement = nextPercent - percent;
 			percent = nextPercent;
-			const inReport = lastReadingAt >= since;
+			const inReport = reportBaselineAt >= since;
 			if (inReport) {
-				firstReadingAt ??= lastReadingAt;
+				firstReadingAt ??= reportBaselineAt;
 				observedPercent += movement;
 			}
 			const day = Math.floor(at / 86_400_000);
@@ -198,7 +203,7 @@ export function allocateSubscriptionCosts(
 			pool.movement += movement;
 			while (cursor < pending.length && pending[cursor]!.finishedAt <= at) {
 				const run = pending[cursor++]!;
-				if (inReport && run.finishedAt > lastReadingAt) {
+				if (inReport && run.finishedAt > reportBaselineAt) {
 					if (run.costUsd === null) unpricedAttempts++;
 					else recordedAttemptCostUsd += run.costUsd;
 				}
@@ -208,6 +213,7 @@ export function allocateSubscriptionCosts(
 				}
 			}
 			lastReadingAt = at;
+			reportBaselineAt = at;
 		}
 		if (firstReadingAt !== undefined) {
 			const observedUsd =
