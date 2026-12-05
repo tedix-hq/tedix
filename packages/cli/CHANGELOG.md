@@ -3,6 +3,26 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.10 (2026-12-05)
+
+### Patch Changes
+
+- 549c47f: Reconsider Clef's route after a routine Work attempt fails, and keep the one-step escalation out of exploration.
+- 2fbf36e: Keep objective details in the Work prompt hook and preserve existing session-analysis content when the gateway defaults to compact Work reads.
+- 06999b1: Report when a saved sign-in is expiring or needs attention, and let the Tedix desktop app reconnect the same CLI profile.
+- 9e84132: Read dispatcher rules through the native skill tool and reuse the cached rules while the active skill revision stays the same.
+- 2f56fd3: Recover dispatcher fetches that fail with unresolved Git deltas by fetching a full pack into the shared repository.
+- bd87517: Use the admitted contract version when a lane result leaves it out, and report missing fence values without crashing.
+- 191a381: Let tedis read output from a running Mac command and stop the command with its process group.
+- f02dea6: Keep deferred Work out of Mac runner preparation until Tedix reports it ready, and resume it without waiting for the local retry deadline.
+- 91b619f: Pick up queued machine tool calls when the Mac responds or wakes.
+- 1623cb8: Use `tedix work epics` and `epic-*` in place of `case-*`. For scripts that used `dispatch-*`, use `work list`, `get`, `attempts`, `events`, or `edit` with the same `--input` JSON. The old names no longer run.
+- b8b6fd7: Route Work and Checks to another eligible executor while a runner is waiting for identity approval. Show the approval wait once in dispatcher health and resume enrollment separately from Work preparation.
+- c63afd1: Hold new runner starts when the Mac's one-minute load reaches twice its CPU core count or free disk drops below 150 GB. Apply the configured thread-host run cap before creating another hosted thread.
+- df074b2: Report model-specific plan windows on Usage and retain native Claude cache durations, thinking and server tool counts.
+- 8e342ba: Use consistent workspace and organization selection across CLI commands and show the same guidance when a target cannot be resolved.
+- 1b6356a: Use the current aggregate MCP tool names when listing a tedi's Work Items and reading replies from tedi turns.
+
 ## 0.43.9 (2026-12-05)
 
 ### Patch Changes
