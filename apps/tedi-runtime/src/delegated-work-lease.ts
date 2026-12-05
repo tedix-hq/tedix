@@ -4,6 +4,7 @@ import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harne
 import type { PlatformClient } from "./brain/platform-client";
 import type { ChatTurnParams } from "./chat-turn-input";
 import type { OperatorConsentAttestation } from "./operator-consent";
+import { isDurableObjectTurnResetError } from "./durable-object-recovery";
 
 export type FacetWorkflowTurnInput = Omit<ChatTurnParams, "clientRequestId"> & {
 	clientRequestId?: string;
@@ -121,7 +122,7 @@ type WorkAttempt = Awaited<
 async function readBoundAttempt(
 	client: LeaseClient,
 	bound: Binding,
-): Promise<WorkAttempt | null> {
+): Promise<WorkAttempt | null | undefined> {
 	try {
 		let cursor: { at: string; id: string } | undefined;
 		do {
@@ -135,48 +136,44 @@ async function readBoundAttempt(
 		} while (cursor);
 		return null;
 	} catch {
-		return null;
+		return undefined;
 	}
 }
 
-function isSelfSettledAttempt(
-	attempt: WorkAttempt | null,
-	runId: string,
-): boolean {
-	return Boolean(
-		attempt &&
-		attempt.runId === runId &&
-		SELF_SETTLED_ATTEMPT_STATES.has(attempt.runtimeState) &&
-		attempt.finishedAt,
-	);
-}
-
-/**
- * Did the bound Attempt go terminal because this very run settled it?
- *
- * A renewal failure is ambiguous: `heartbeatAttempt` answers `STALE_ATTEMPT`
- * (409) both when authority was taken away AND when the run's Attempt was
- * settled while the delegated tedi was still composing the reply that reports
- * the outcome. Treating the second case as a cancel destroyed
- * completed work — the run was fenced by a permanent tombstone and settled
- * with no assistant output at all. Read the row before deciding.
- *
- * Fails CLOSED: an unreadable Attempt list is not proof of self-settlement.
- */
-async function settledItsOwnAttempt(
-	client: LeaseClient,
+function boundTerminalState(
+	attempt: WorkAttempt | null | undefined,
 	bound: Binding,
 	runId: string,
-): Promise<boolean> {
-	return isSelfSettledAttempt(await readBoundAttempt(client, bound), runId);
+	now: number,
+) {
+	if (
+		attempt?.workItemId !== bound.workItemId ||
+		attempt.runId !== runId ||
+		attempt.executorType !== "tedi"
+	)
+		return null;
+	if (
+		attempt.finishedAt &&
+		["finished", "failed", "expired", "cancelled"].includes(
+			attempt.runtimeState,
+		)
+	)
+		return attempt.runtimeState;
+	if (attempt.expiresAt && Date.parse(attempt.expiresAt) <= now)
+		return "expired";
+	return null;
+}
+
+function authorityLostReason(bound: Binding, runId: string, state: string) {
+	return `delegated_work_authority_lost: run=${runId} attempt=${bound.attemptId} work=${bound.workItemId} state=${state}`;
 }
 
 /**
  * A heartbeat that never reached a verdict: the platform answered with a
  * server or throttling status, or the call timed out or could not connect. A
- * refusal (409 stale, 403, 404) and every other error stay definitive.
+ * typed stale heartbeat is reconciled separately against the original row.
  */
-export function isTransientHeartbeatFailure(error: unknown): boolean {
+function isTransientHeartbeatFailure(error: unknown): boolean {
 	if (error instanceof RpcCallError)
 		return (
 			error.status === 408 ||
@@ -187,7 +184,9 @@ export function isTransientHeartbeatFailure(error: unknown): boolean {
 	if (error instanceof TypeError) return true; // fetch could not connect
 	return (
 		error instanceof Error &&
-		(error.name === "AbortError" || /\btimed out\b/i.test(error.message))
+		(error.name === "AbortError" ||
+			/\b(?:timed out|fetch failed)\b/i.test(error.message) ||
+			isDurableObjectTurnResetError(error))
 	);
 }
 
@@ -218,7 +217,7 @@ export interface DelegatedWorkLeaseRenewalDeps {
 	validateWorkflow?: (record: DelegatedWorkLeaseRenewal) => Promise<unknown>;
 	observeWorkflow?: (record: DelegatedWorkLeaseRenewal) => Promise<boolean>;
 	assertActive: (runId: string) => Promise<void>;
-	cancel: (runId: string) => Promise<void>;
+	cancel: (runId: string, reason?: string) => Promise<void>;
 	rearm: (delaySeconds: number) => Promise<void>;
 	now?: () => number;
 }
@@ -306,7 +305,11 @@ export async function renewDelegatedWorkLease(
 	}
 	try {
 		await deps.assertActive(runId);
-	} catch {
+	} catch (error) {
+		if (isTransientHeartbeatFailure(error)) {
+			await deps.rearm(DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS);
+			return true;
+		}
 		// Already fenced — by a kernel cancel or by an earlier tick's own fence.
 		// Re-fencing would be a no-op write; stop instead.
 		await deps.storage.delete(key);
@@ -328,7 +331,13 @@ export async function renewDelegatedWorkLease(
 		await deps.rearm(DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS);
 		return true;
 	}
-	const client = await deps.getClient();
+	let client: LeaseClient | null;
+	try {
+		client = await deps.getClient();
+	} catch (error) {
+		if (!isTransientHeartbeatFailure(error)) throw error;
+		client = null;
+	}
 	// An unavailable client is not evidence about authority. Keep the alarm.
 	if (!client) {
 		await deps.rearm(DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS);
@@ -352,13 +361,30 @@ export async function renewDelegatedWorkLease(
 			await deps.rearm(DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS);
 			return true;
 		}
+		const attempt = await readBoundAttempt(client, record);
+		const state = boundTerminalState(attempt, record, runId, now);
+		// A racing heartbeat can lose its compare-and-set. An unreadable row
+		// likewise gives no verdict. In either case only a fresh heartbeat can
+		// authorize execution or workflow reconciliation.
+		if (!state && attempt !== null && isStaleBoundHeartbeat(error, record)) {
+			await deps.rearm(DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS);
+			return true;
+		}
+		if (!state || !SELF_SETTLED_ATTEMPT_STATES.has(state))
+			await deps.cancel(
+				runId,
+				authorityLostReason(
+					record,
+					runId,
+					state ??
+						(attempt === null
+							? "attempt_missing"
+							: error instanceof RpcCallError
+								? `heartbeat_${error.status}`
+								: "heartbeat_refused"),
+				),
+			);
 		await deps.storage.delete(key);
-		// Self-settlement ENDS the lease; it is not lease loss. No cancellation
-		// fence — the turn still owes an answer.
-		if (await settledItsOwnAttempt(client, record, runId)) return false;
-		// The existing durable cancellation fence blocks subsequent tools and
-		// assistant settlement, which is what a lost lease has to stop.
-		await deps.cancel(runId);
 		return false;
 	}
 	// The heartbeat RPC may have overlapped final settlement or cancellation.
@@ -368,7 +394,11 @@ export async function renewDelegatedWorkLease(
 	}
 	try {
 		await deps.assertActive(runId);
-	} catch {
+	} catch (error) {
+		if (isTransientHeartbeatFailure(error)) {
+			await deps.rearm(DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS);
+			return true;
+		}
 		await deps.storage.delete(key);
 		return false;
 	}
@@ -476,15 +506,16 @@ export async function withDelegatedWorkLease<T>(
 	if (binding.workItemId !== input.workItemId)
 		throw new Error("Delegated Work binding changed");
 	const bound = binding;
+	await deps.assertActive();
 	// The entry heartbeat is the authority check: a run whose Attempt is gone
 	// must not execute at all.
 	let released = false;
 	try {
 		if (!deps.isSettled()) {
-			await deps.assertActive();
 			await client.heartbeatWorkAttempt(bound);
 		}
 	} catch (error) {
+		if (isTransientHeartbeatFailure(error)) throw error;
 		// A workflow re-drive after the turn settled its own Work finds a terminal
 		// Attempt. The Work is done; let the re-drive finish the reply instead of
 		// failing the run forever on its own completed settlement.
@@ -492,31 +523,29 @@ export async function withDelegatedWorkLease<T>(
 		const attempt =
 			!deps.requireActiveAttempt || staleHeartbeat
 				? await readBoundAttempt(client, bound)
+				: undefined;
+		const state =
+			attempt?.executorId === deps.tediId
+				? boundTerminalState(
+						attempt,
+						bound,
+						input.runId,
+						deps.now?.() ?? Date.now(),
+					)
 				: null;
 		if (
 			!deps.requireActiveAttempt &&
-			isSelfSettledAttempt(attempt, input.runId)
+			state &&
+			SELF_SETTLED_ATTEMPT_STATES.has(state)
 		) {
 			released = true;
 		} else {
-			await deps.storage.delete(renewalKey);
-			if (
-				staleHeartbeat &&
-				attempt &&
-				attempt.workItemId === bound.workItemId &&
-				attempt.runId === input.runId &&
-				attempt.executorType === "tedi" &&
-				attempt.executorId === deps.tediId &&
-				["finished", "failed", "expired", "cancelled"].includes(
-					attempt.runtimeState,
-				) &&
-				attempt.finishedAt
-			) {
+			if (!staleHeartbeat || attempt === null || state)
+				await deps.storage.delete(renewalKey);
+			if (staleHeartbeat && state) {
 				// Only this local typed error plus fresh exact-row evidence earns the
 				// marker that survives RPC serialization into the Workflow catch.
-				throw new Error(
-					`delegated_work_authority_lost: run=${input.runId} attempt=${bound.attemptId} work=${bound.workItemId}`,
-				);
+				throw new Error(authorityLostReason(bound, input.runId, state));
 			}
 			throw error;
 		}
@@ -559,6 +588,7 @@ export async function withDelegatedWorkLease<T>(
 		await deps.storage.delete(renewalKey);
 		throw new Error("Delegated workflow is terminal");
 	}
+	await deps.assertActive();
 	const result = await operation();
 	// Release only on a produced answer. A THROWN turn is a re-drive, not an
 	// ending: the workflow's `facet-turn` retry backs off up to 240s against a

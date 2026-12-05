@@ -4554,10 +4554,14 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			ctx,
 		);
 	}
-	private async recordWorkflowCancellation(runId: string): Promise<void> {
+	private async recordWorkflowCancellation(
+		runId: string,
+		reason?: string,
+	): Promise<void> {
 		return runtimeWorkflow.recordWorkflowCancellation.call(
 			this.workflowHost(),
 			runId,
+			reason,
 		);
 	}
 	private async isWorkflowRunCanceled(runId: string): Promise<boolean> {

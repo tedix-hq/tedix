@@ -118,9 +118,9 @@ function fixture(
 			assertActive: async () => {
 				if (rows.has("wfcancel:run-1")) throw new Error("canceled");
 			},
-			cancel: async () => {
+			cancel: async (_runId, reason) => {
 				canceled = true;
-				rows.set("wfcancel:run-1", true);
+				rows.set("wfcancel:run-1", reason ?? true);
 			},
 			rearm: async (delaySeconds) => {
 				armed = delaySeconds;
@@ -881,7 +881,9 @@ async function lostAuthorityCase(options: {
 		await assert.rejects(
 			run,
 			options.terminal
-				? /^Error: delegated_work_authority_lost: run=run-1 attempt=attempt-1 work=work-1$/
+				? {
+						message: `delegated_work_authority_lost: run=run-1 attempt=attempt-1 work=work-1 state=${row?.runtimeState}`,
+					}
 				: (actual: unknown) => actual === error,
 		);
 		assert.equal(operations, 0);
@@ -995,12 +997,20 @@ async function verifyConcurrentHeartbeatWinnerRetainsOriginalAuthority() {
 		getClient: async () => client,
 		requireActiveAttempt: true,
 	};
+	await withDelegatedWorkLease(
+		input,
+		{ ...f.deps, keepRenewal: () => true },
+		async () => "pending",
+	);
+	const renewal = f.rows.get(RENEWAL_KEY);
 	await assert.rejects(
 		withDelegatedWorkLease(input, deps, async () =>
 			assert.fail("CAS loser cannot execute"),
 		),
 		(actual) => actual === error,
 	);
+	assert.ok(renewal);
+	assert.equal(f.rows.get(RENEWAL_KEY), renewal);
 	assert.equal(
 		await withDelegatedWorkLease(input, deps, async () => "recovered"),
 		"recovered",
@@ -1107,6 +1117,18 @@ console.log(
 	outage = new Error("RPC workItems/heartbeatAttempt timed out after 8000ms");
 	assert.equal(await f.tick(), true, "a timeout defers renewal");
 	assert.equal(f.canceled, false);
+	const list = f.client.listWorkAttempts;
+	f.client.listWorkAttempts = async () => {
+		throw new Error("read unavailable");
+	};
+	outage = staleHeartbeat();
+	assert.equal(
+		await f.tick(),
+		true,
+		"stale plus an unreadable row is inconclusive",
+	);
+	assert.equal(f.canceled, false);
+	f.client.listWorkAttempts = list;
 	outage = null;
 	const before = f.heartbeats;
 	assert.equal(await f.tick(), true, "the next tick renews normally");
@@ -1118,5 +1140,9 @@ console.log(
 	outage = staleHeartbeat();
 	assert.equal(await f.tick(), false);
 	assert.equal(f.canceled, true, "a 409 stale refusal is lease loss");
+	assert.equal(
+		f.rows.get("wfcancel:run-1"),
+		"delegated_work_authority_lost: run=run-1 attempt=attempt-1 work=work-1 state=expired",
+	);
 	assert.equal(f.rows.has(RENEWAL_KEY), false);
 }

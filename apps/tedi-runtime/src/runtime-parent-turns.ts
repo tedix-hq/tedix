@@ -935,9 +935,13 @@ export const runtimeParentTurns = {
 		this: RuntimeParentTurnsHost,
 		runId: string | null | undefined,
 	): Promise<void> {
-		await assertTediChatNotCanceled(runId, async (id) =>
-			Boolean(await this.ctx.storage.get(`wfcancel:${id}`)),
-		);
+		await assertTediChatNotCanceled(runId, async (id) => {
+			const cancellation = await this.ctx.storage.get<{ reason?: string }>(
+				`wfcancel:${id}`,
+			);
+			if (cancellation?.reason) throw new Error(cancellation.reason);
+			return Boolean(cancellation);
+		});
 		const admission = this.runtimeAdmission();
 		if (admission) await admission.assertAcceptedTurn({ runId: runId! });
 	},

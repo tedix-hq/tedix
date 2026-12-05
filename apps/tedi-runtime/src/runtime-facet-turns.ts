@@ -1172,6 +1172,7 @@ export const runtimeFacetTurns = {
 		const preflightRequired = Boolean(
 			supervised && input.capabilityPlan && !input.executionRestriction,
 		);
+		let syncFailure: { error: unknown; reported: boolean } | undefined;
 		if (isolatedRequest && mcpRuntime) {
 			const syncStartedAt = Date.now();
 			try {
@@ -1183,6 +1184,7 @@ export const runtimeFacetTurns = {
 					"supervised MCP sync",
 				);
 			} catch (error) {
+				if (preflightRequired) syncFailure = { error, reported: false };
 				console.warn(
 					"[isolate-mcp] supervised MCP sync unavailable; no parent credential fallback",
 					{ exception: exceptionTopology(error) },
@@ -1237,6 +1239,20 @@ export const runtimeFacetTurns = {
 						throw new Error(
 							"Delegation preflight failed: child MCP credential unavailable",
 						);
+					if (syncFailure) {
+						if (!syncFailure.reported) {
+							syncFailure.reported = true;
+							throw syncFailure.error;
+						}
+						const syncStartedAt = Date.now();
+						await withTimeout(
+							mcpRuntime.ensureSynced({ force: true }),
+							PREFLIGHT_MCP_SYNC_TIMEOUT_MS,
+							"supervised MCP sync",
+						);
+						mcpSyncMs += Date.now() - syncStartedAt;
+						syncFailure = undefined;
+					}
 					return mcpRuntime.executeTool(
 						"tedix_mcp_code",
 						{ code },
@@ -2670,7 +2686,7 @@ export const runtimeFacetTurns = {
 						}),
 				}),
 			assertActive: (runId) => this.assertChatTurnActive(runId),
-			cancel: (runId) => this.recordWorkflowCancellation(runId),
+			cancel: (runId, reason) => this.recordWorkflowCancellation(runId, reason),
 			rearm: () => this.armDelegatedWorkLeaseRenewal(input.runId),
 		});
 		if (!retained && schedule) await this.cancelSchedule(schedule.id);

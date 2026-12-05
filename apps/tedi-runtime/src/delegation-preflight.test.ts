@@ -167,9 +167,15 @@ let catalogReads = 0;
 const recovered = await preflightDelegationTools(plan, async () => {
 	catalogReads++;
 	if (catalogReads === 1) throw new Error(degraded);
+	if (catalogReads === 2)
+		throw new Error(
+			"Stateless MCP tools/call failed (503): Service Unavailable",
+		);
+	if (catalogReads === 3)
+		throw new Error('MCP tool error: {"error":"tedi_validation_unavailable"}');
 	return [row];
-}, [0]);
-assert.equal(catalogReads, 2);
+}, [0, 0, 0]);
+assert.equal(catalogReads, 4);
 assert.match(recovered[0]!, /work\.add_comment/);
 let persistentReads = 0;
 await assert.rejects(
@@ -184,11 +190,11 @@ let otherReads = 0;
 await assert.rejects(
 	preflightDelegationTools(plan, async () => {
 		otherReads++;
-		throw new Error("permission denied");
+		throw new Error("FORBIDDEN: validation request timed out");
 	}, [0]),
-	/permission denied/,
+	/FORBIDDEN: validation request timed out/,
 );
-assert.equal(otherReads, 1, "only a missing-catalog read is retried");
+assert.equal(otherReads, 1, "an explicit denial stays terminal");
 // Replay (Home run f762cb53): the describe rows for a document-drafting plan
 // exceeded the gateway result budget, so the gateway kept them behind a
 // `__tedix_result_handle` envelope. The preflight must page the stored result
@@ -212,20 +218,25 @@ const handleEnvelope = buildCodeModeResultHandle(largeRows, stored, {
 	expiresAt: "2026-10-26T13:00:00.000Z",
 });
 const pagedCalls: string[] = [];
-const paged = await preflightDelegationTools(draftPlan, async (code) => {
-	pagedCalls.push(code);
-	if (code.includes("discover.describe")) return handleEnvelope;
-	const input = JSON.parse(
-		/discover\.read_result\((.+)\)$/.exec(code)![1]!,
-	) as { handle: string; offset: number; limit: number };
-	assert.equal(input.handle, "exec-f762cb53");
-	const page = readCodeModeResultPage(input.handle, stored, input);
-	assert.ok(
-		JSON.stringify(page, null, 2).length < 24_000,
-		"each page fits the gateway's default result budget",
-	);
-	return { result: JSON.stringify(page) };
-});
+const paged = await preflightDelegationTools(
+	draftPlan,
+	async (code) => {
+		pagedCalls.push(code);
+		if (code.includes("discover.describe")) return handleEnvelope;
+		if (pagedCalls.length === 2) throw new Error("fetch failed");
+		const input = JSON.parse(
+			/discover\.read_result\((.+)\)$/.exec(code)![1]!,
+		) as { handle: string; offset: number; limit: number };
+		assert.equal(input.handle, "exec-f762cb53");
+		const page = readCodeModeResultPage(input.handle, stored, input);
+		assert.ok(
+			JSON.stringify(page, null, 2).length < 24_000,
+			"each page fits the gateway's default result budget",
+		);
+		return { result: JSON.stringify(page) };
+	},
+	[0],
+);
 assert.ok(stored.length > 24_000, "the replay result is over budget");
 assert.ok(pagedCalls.length > 2, "the stored result is paged back");
 assert.deepEqual(

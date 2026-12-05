@@ -138,39 +138,51 @@ export function assertNativeResearchCheckout(
 }
 
 const CATALOG_NOT_EXPOSED = /is not exposed in the current gateway catalog/i;
-const CATALOG_RETRY_DELAYS_MS = [1_500, 4_000];
+const PREFLIGHT_RETRY_DELAYS_MS = [1_500, 4_000];
 
-/**
- * A busy gateway can serve a degraded catalog that omits whole namespaces.
- * Re-read it a bounded number of times; an authority verdict is never assumed.
- */
-async function executeWithCatalogRetry(
-	execute: (code: string) => Promise<unknown>,
-	code: string,
+function isRetryablePreflightRead(error: unknown): boolean {
+	if (!(error instanceof Error)) return false;
+	const message = error.message;
+	if (/\b(?:FORBIDDEN|UNAUTHORIZED|BAD_REQUEST|CONFLICT)\b/.test(message))
+		return false;
+	const status =
+		"status" in error
+			? error.status
+			: Number(/^Stateless MCP \S+ failed \((\d{3})\):/.exec(message)?.[1]);
+	if (
+		typeof status === "number" &&
+		(status === 408 || status === 429 || status >= 500)
+	)
+		return true;
+	return (
+		CATALOG_NOT_EXPOSED.test(message) ||
+		/\b(?:tedi_validation_unavailable|external_agent_validation_unavailable|human_mcp_grant_unavailable|SERVICE_UNAVAILABLE)\b/.test(
+			message,
+		) ||
+		/tool policy could not be verified; no action was executed|\bfetch failed\b|\btimed out\b|\bconnection (?:closed|reset)\b/i.test(
+			message,
+		)
+	);
+}
+
+/** Re-read metadata only. Authorization must come from a complete response. */
+async function retryPreflightRead(
+	read: () => Promise<unknown>,
 	delaysMs: readonly number[],
 ): Promise<unknown> {
 	for (let attempt = 0; ; attempt++) {
 		try {
-			return await execute(code);
+			return await read();
 		} catch (error) {
 			const delay = delaysMs[attempt];
-			const message = error instanceof Error ? error.message : String(error);
-			if (delay === undefined || !CATALOG_NOT_EXPOSED.test(message))
-				throw preflightReadError(message);
+			if (delay === undefined || !isRetryablePreflightRead(error)) throw error;
 			await new Promise((resolve) => setTimeout(resolve, delay));
 		}
 	}
 }
 
 /**
- * A discovery read that fails for any reason other than a missing catalog
- * ends the turn as a preflight failure, which the turn workflow seals at once
- * with this text. Live cto runs on 3-4 Nov 2026 (coding-native-apply-…-v4)
- * threw the raw `No assigned MCP servers connected` here; the workflow did
- * not recognize it, retried the whole turn five times with exponential
- * backoff and the 12-minute orphan sweep raced the sixth attempt, so the
- * person saw either "runtime dropped" or a cut-off "No assigned…" 12 minutes
- * later. A prefixed error is terminal on the first attempt.
+ * The Workflow treats this reason as terminal after the read budget is spent.
  */
 function preflightReadError(message: string): Error {
 	if (message.startsWith("Delegation preflight failed: "))
@@ -184,7 +196,7 @@ function preflightReadError(message: string): Error {
 export async function preflightDelegationTools(
 	plan: DelegationCapabilityPlan | undefined,
 	execute: (code: string) => Promise<unknown>,
-	retryDelaysMs: readonly number[] = CATALOG_RETRY_DELAYS_MS,
+	retryDelaysMs: readonly number[] = PREFLIGHT_RETRY_DELAYS_MS,
 ): Promise<string[]> {
 	if (!plan) return [];
 	if (plan.missingCapabilities.length)
@@ -203,10 +215,20 @@ export async function preflightDelegationTools(
 			"Delegation preflight failed: invalid or excessive required callables",
 		);
 	const code = `async () => await Promise.all(${codeModeLiteral(callables)}.map(async (callable) => { const row = await discover.describe(callable); return { callable: row.callable, authorized: row.authorized, missingScopes: row.missingScopes, requiresEmbeddedSession: row.requiresEmbeddedSession, parameters: row.parameters }; }))`;
-	const result = await executeWithCatalogRetry(execute, code, retryDelaysMs);
+	let result: unknown;
+	try {
+		result = await retryPreflightRead(() => execute(code), retryDelaysMs);
+	} catch (error) {
+		throw preflightReadError(
+			error instanceof Error ? error.message : String(error),
+		);
+	}
 	let resolved: unknown;
 	try {
-		resolved = await resolveCodeModeResultHandle(result, execute);
+		resolved = await retryPreflightRead(
+			() => resolveCodeModeResultHandle(result, execute),
+			retryDelaysMs,
+		);
 	} catch (error) {
 		throw new Error(
 			`Delegation preflight failed: tool authority result could not be read (${(error instanceof Error ? error.message : String(error)).slice(0, 200)}); return to Home`,

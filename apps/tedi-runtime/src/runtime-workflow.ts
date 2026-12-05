@@ -655,10 +655,12 @@ export const runtimeWorkflow = {
 	async recordWorkflowCancellation(
 		this: RuntimeWorkflowHost,
 		runId: string,
+		reason?: string,
 	): Promise<void> {
 		await this.ctx.storage.put(`wfcancel:${runId}`, {
 			runId,
 			canceledAt: Date.now(),
+			...(reason ? { reason } : {}),
 		});
 	},
 
