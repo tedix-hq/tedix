@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium, firefox, request, webkit } from "playwright";
 import { installFixtureEditor } from "./doc-editor-tabs";
 import { startFixtureServer } from "./fixture-server";
@@ -63,7 +66,23 @@ try {
 	await api.dispose();
 
 	for (const engine of [chromium, webkit, firefox]) {
-		const browser = await engine.launch({ headless: true });
+		// macOS denies Firefox creating ~/Library/Application Support/Firefox
+		// ("System Policy ... file-write-create"), which makes its headless start
+		// exit with "Could not find profile folder". CoreFoundation resolves that
+		// directory from CFFIXED_USER_HOME, so give Firefox a home of its own.
+		// macOS locks the Library and Downloads folders it creates there, so reuse
+		// one directory instead of removing a new one per run.
+		const firefoxHome =
+			engine === firefox && process.platform === "darwin"
+				? join(tmpdir(), "pw-firefox-home")
+				: undefined;
+		if (firefoxHome) await mkdir(firefoxHome, { recursive: true });
+		const browser = await engine.launch({
+			headless: true,
+			env: firefoxHome
+				? { ...process.env, CFFIXED_USER_HOME: firefoxHome }
+				: undefined,
+		});
 		try {
 			const page = await browser.newPage({
 				viewport: { width: 1280, height: 800 },
