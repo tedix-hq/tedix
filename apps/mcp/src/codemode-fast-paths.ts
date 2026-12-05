@@ -234,10 +234,10 @@ export async function maybeHandleBootstrapFastMcp(
 function compactCodeModeToolDescription(resolvedApp: ResolvedApp): string {
 	const appName = resolvedApp.app.name ?? "Tedix";
 	return [
-		`Run one async JavaScript function that calls ${appName} tools: Work Items, knowledge, apps, workspace outputs and connected services in the organizations you authorized.`,
-		'Find tools first with discovery, for example `async () => await discover.search({"query":"list work items","limit":3})`, then call each returned callable exactly as given, namespace included. A search or `discover.describe("namespace.tool")` with a known namespace loads only that namespace.',
-		"The function's return value comes back as the result. Write calls carry completionEvidence and may ask the user to approve first.",
-		"Call `codemode.__runtime()` to see which organization and caller the run uses.",
+		`Run one async JavaScript function against authorized ${appName} tools.`,
+		'Find tools with `async () => await discover.search({query:"work items",limit:3})`. Search by namespace or use `discover.describe("ns.tool")` to load just that namespace. Call the exact returned callable.',
+		"Return a JSON result. Writes carry completionEvidence and may require approval.",
+		"`codemode.__runtime()` shows the organization and caller.",
 	].join(" ");
 }
 

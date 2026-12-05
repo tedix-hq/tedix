@@ -197,8 +197,7 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 	{
 		name: "list_work_items",
 		remoteName: "list_work_items",
-		description:
-			"List canonical Tedix Work Items for this tedi's organization.",
+		description: "List this tedi's organization Work Items.",
 		inputSchema: WORK_ITEMS_LIST_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "workItems/list",
@@ -211,7 +210,7 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		name: "get_work_items_by_id",
 		remoteName: "get_work_items_by_id",
 		description:
-			"Read one Work Item thread, including its bounded evidence ledger, comments, and external provider projections. Reviewers should use this exact read before deciding evidence.",
+			"Read Work Item comments, bounded evidence and provider records. Use before evidence review.",
 		inputSchema: WORK_ITEM_ID_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "workItems/getById",

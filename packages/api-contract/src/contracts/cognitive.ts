@@ -932,7 +932,7 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 			method: "GET",
 			path: "/skills/get",
 			tags: ["cognitive"],
-			summary: "Get an organization skill for the control plane",
+			summary: "Get an organization skill by ID",
 		})
 		.input(z.object({ id: z.string() }))
 		.output(

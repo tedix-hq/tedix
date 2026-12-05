@@ -141,7 +141,7 @@ export const organizationsContract = oc
 			.output(ResidencyProviderSchema),
 		listMcpAuthorizations: oc
 			.route({ method: "GET" })
-			.route({ summary: "List your Tedix Connect authorizations" })
+			.route({ summary: "List your Connect authorizations" })
 			.input(ListMcpAuthorizationsInputSchema)
 			.output(ListMcpAuthorizationsResultSchema),
 		listInboundClientInventory: oc
@@ -313,7 +313,7 @@ export const organizationsContract = oc
 				path: "/mine/all",
 				summary: "List all my organizations (D1 membership authority)",
 				description:
-					"List every organization the current user is a member of in D1, regardless of the token's tenant claim, with each org's resolved unified MCP gateway URL.",
+					"List your D1 memberships and their MCP gateway URLs, regardless of the token's tenant.",
 			})
 			.input(
 				PaginationSchema.extend({

@@ -105,7 +105,7 @@ export const NATIVE_CATALOG_TOOLS: readonly AppTool[] = [
 		toolId: "search_native_tools",
 		endpoint: "catalog/search",
 		description:
-			"Search the tools this connection can see in this organization. Each result says whether you may call it; every call is checked again.",
+			"Search tools visible in this organization. Access hints are rechecked on call.",
 		inputSchema: CatalogueSearchInputJsonSchema,
 		schemaName: "CatalogueSearchInputJsonSchema",
 	}),
@@ -114,7 +114,7 @@ export const NATIVE_CATALOG_TOOLS: readonly AppTool[] = [
 		toolId: "get_native_tool_schema",
 		endpoint: "catalog/describe",
 		description:
-			"Get the input and output schema of one tool, named namespace.tool as search returns it.",
+			"Get a tool's input and output schemas using its namespace.tool search name.",
 		inputSchema: CatalogueDescribeInputJsonSchema,
 		schemaName: "CatalogueDescribeInputJsonSchema",
 	}),

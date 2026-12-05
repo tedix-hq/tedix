@@ -213,7 +213,7 @@ export const cognitiveRuntimeContract = {
 				path: "/events",
 				summary: "List durable cognitive runtime events",
 				description:
-					"Returns Tedix-owned runtime events for replay, audit, and Tedix OS Activity.",
+					"Read Tedix runtime events for replay, audit and Activity.",
 			})
 			.input(ListRuntimeEventsInputSchema)
 			.output(

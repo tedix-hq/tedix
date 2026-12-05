@@ -1888,7 +1888,7 @@ export const osWorkspacesContract = oc
 				.route({
 					method: "GET",
 					path: "/outputs/{outputId}",
-					summary: "Get a Tedix OS output with its current revision",
+					summary: "Get an OS output and its current revision",
 				})
 				.input(outputIdInput)
 				.output(

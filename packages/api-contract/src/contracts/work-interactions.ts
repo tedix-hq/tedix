@@ -174,7 +174,7 @@ export const workInteractionsContract = oc
 			.route({
 				method: "POST",
 				path: "" as `/${string}`,
-				summary: "Create a Work request (interaction)",
+				summary: "Create a Work request",
 				successStatus: 201,
 			})
 			.input(CreateWorkInteractionInputSchema)
@@ -214,7 +214,7 @@ export const workInteractionsContract = oc
 			.route({
 				method: "GET",
 				path: "/{requestId}",
-				summary: "Get Work request (interaction) detail",
+				summary: "Get a Work request",
 			})
 			.input(GetWorkInteractionInputSchema)
 			.output(GetWorkInteractionResultSchema),
@@ -222,7 +222,7 @@ export const workInteractionsContract = oc
 			.route({
 				method: "GET",
 				path: "" as `/${string}`,
-				summary: "List the Work request (interaction) inbox",
+				summary: "List the Work request inbox",
 			})
 			.input(ListWorkInteractionInboxInputSchema)
 			.output(ListWorkInteractionInboxResultSchema),

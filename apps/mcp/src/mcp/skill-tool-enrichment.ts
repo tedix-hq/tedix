@@ -129,8 +129,8 @@ export async function enrichToolsWithSkills(
 						const currentDesc = tool.description ?? "";
 						if (!currentDesc.includes("📋 Skills")) {
 							const readHint = skillUri
-								? `\n\nUse read_skill({ skillId: "${skill.id}" }) when available, or mcp_read_resource({ uri: "${skillUri}" }) for the skill:// resource.`
-								: `\n\nUse get_skill({ id: "${skill.id}" }) when available; this aggregate server does not register a skill:// resource for this source app.`;
+								? `\n\nRead via read_skill({ skillId: "${skill.id}" }) or mcp_read_resource({ uri: "${skillUri}" }).`
+								: `\n\nRead via get_skill({ id: "${skill.id}" }) if available.`;
 							tool.description = `${currentDesc}\n\n📋 Skills (proven procedures for this tool):\n• ${skill.title}: ${summary}${readHint}`;
 							appEnrichedCount++;
 						}

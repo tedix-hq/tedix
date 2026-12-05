@@ -511,7 +511,7 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "read_turn_context",
 		description:
-			"Read bounded turn context using the caller's authorized sources. Unavailable sources are omitted independently.",
+			"Read bounded turn context; skip unavailable or unauthorized sources.",
 		inputSchema: zodToToolInputJsonSchema(HookTurnContextInputSchema),
 		annotations: READ_ONLY,
 		projectionEndpoint: "hooks/readTurnContext",

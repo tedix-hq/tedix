@@ -90,7 +90,7 @@ export const agentTurnTriageContract = oc
 				path: "/triage",
 				summary: "Triage an agent turn for urgency",
 				description:
-					"Scores the agent's message against the organization's triage questions and answers `now` when any probability reaches its threshold. Stores nothing. Model failure or timeout returns `status: \"unavailable\"` with urgency `later`.",
+					'Score the message against org triage questions: `now` if any score meets its threshold. No storage. Failure or timeout: `status: "unavailable"`, urgency `later`.',
 			})
 			.input(TriageAgentTurnInputSchema)
 			.output(TriageResultSchema),
@@ -234,8 +234,7 @@ export const agentTurnTriageContract = oc
 			.route({
 				method: "POST",
 				path: "/session-feedback",
-				summary:
-					"Capture bounded user feedback as evidence-backed personal lessons",
+				summary: "Record evidence-backed personal lessons from user feedback",
 			})
 			.input(RecordSessionFeedbackInputSchema)
 			.output(RecordSessionFeedbackResultSchema),
@@ -245,7 +244,7 @@ export const agentTurnTriageContract = oc
 				path: "/session-lessons",
 				summary: "Get approved team lessons for a local agent session",
 				description:
-					"Returns the credential-resolved organization's active lessons (facts under `learning-feed:` topic keys, confirmed by a person or learned automatically from enough decisions: org-wide lessons plus the calling user's own personal lessons; probation, pending, archived and superseded facts never appear) whose `metadata.learningFeed.scope` repo and harness match the session (`general` matches any), most relevant first, trimmed to `budgetBytes`. Read-only.",
+					"Read active org and caller-owned personal lessons matching the session repo and harness (`general` matches any). Most relevant first, within `budgetBytes`.",
 			})
 			.input(GetAgentSessionLessonsInputSchema)
 			.output(GetAgentSessionLessonsResultSchema),

@@ -79,7 +79,7 @@ export const repositoryObserverContract = oc.errors(baseErrors).router({
 	pending: oc
 		.route({
 			method: "GET",
-			summary: "List pending repository observations needing a diagnosis",
+			summary: "List repository observations awaiting diagnosis",
 		})
 		.input(z.strictObject({ projectId: z.uuid() }))
 		.output(

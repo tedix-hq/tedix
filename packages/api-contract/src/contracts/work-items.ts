@@ -561,7 +561,7 @@ export const workItemsContract = oc
 			.route({
 				method: "GET",
 				path: "/cases/{caseId}",
-				summary: "Get epic detail",
+				summary: "Get an epic",
 			})
 			.input(
 				z
@@ -1420,7 +1420,7 @@ export const workItemsContract = oc
 			.route({
 				method: "GET",
 				path: "/triage",
-				summary: "List Work Items waiting in triage",
+				summary: "List Work Items in triage",
 			})
 			.input(
 				z
@@ -2053,7 +2053,7 @@ export const workItemsContract = oc
 			.route({
 				method: "POST",
 				path: "/wait",
-				summary: "Wait for Work changes or an answer",
+				summary: "Wait for Work changes or answers",
 			})
 			.input(WorkWaitInputSchema)
 			.output(WorkWaitResultSchema),
