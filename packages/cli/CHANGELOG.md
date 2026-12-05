@@ -3,6 +3,12 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.13 (2026-12-05)
+
+### Patch Changes
+
+- Publish 0.43.10–0.43.12 changes, whose release builds were blocked by a test that ran Bun from the runner settings folder.
+
 ## 0.43.12 (2026-12-05)
 
 ### Patch Changes
