@@ -113,6 +113,8 @@ interface StartExternalAgentOptions {
 	fetch?: FetchLike;
 	/** Overall credential-exchange deadline, including retries and response body. */
 	sessionExchangeTimeoutMs?: number;
+	/** Resume the parked approval without requesting a replacement. */
+	resumeEnrollmentOnly?: boolean;
 	listWorkspaces?: () => Promise<AvailableWorkspace[]>;
 	createClient?: GatewayClientFactory;
 	/** Receives non-fatal notices, such as an ignored --agent-key. Defaults to stderr. */
@@ -170,6 +172,8 @@ function safeUsername(): string {
 interface SessionExchangeOptions {
 	fetch?: FetchLike;
 	sessionExchangeTimeoutMs?: number;
+	/** Resume the parked approval without requesting a replacement. */
+	resumeEnrollmentOnly?: boolean;
 }
 
 const EXTERNAL_AGENT_AIH_SCOPES = new Set<string>([
@@ -952,7 +956,7 @@ async function startExternalAgentSessionLocked(
 		}
 	}
 	const legacyProfile =
-		!enrollOnly &&
+		(!enrollOnly || options.resumeEnrollmentOnly) &&
 		profile?.rawApiKey &&
 		!profile.aihClient &&
 		profile.credentialSource !== "proxy" &&
@@ -1074,6 +1078,8 @@ async function startExternalAgentSessionLocked(
 				JSON.stringify(comparableInput) === JSON.stringify(createPrincipalInput)
 					? parked.approvalRequestId
 					: undefined;
+			if (options.resumeEnrollmentOnly && !resumeId)
+				throw new Error("No matching runner identity approval to resume.");
 			let principal: Record<string, unknown>;
 			let enrolledDisplayName = displayName;
 			let replacedStatus: string | undefined;
@@ -1103,6 +1109,7 @@ async function startExternalAgentSessionLocked(
 						replacedStatus = stale.status;
 						resumeId = undefined;
 						clearBootstrapApproval(slot);
+						if (options.resumeEnrollmentOnly) throw error;
 						continue;
 					}
 					if (approval) {
@@ -1351,6 +1358,8 @@ export async function resolveExternalAgentAuth(options: {
 	fetch?: FetchLike;
 	/** Overall credential-exchange deadline, including retries and response body. */
 	sessionExchangeTimeoutMs?: number;
+	/** Resume the parked approval without requesting a replacement. */
+	resumeEnrollmentOnly?: boolean;
 	createClient?: GatewayClientFactory;
 }): Promise<AuthResolution> {
 	let pending: Promise<Record<string, string>> | undefined;
@@ -1583,6 +1592,8 @@ export async function checkpointExternalAgentKnowledge(options: {
 	fetch?: FetchLike;
 	/** Overall credential-exchange deadline, including retries and response body. */
 	sessionExchangeTimeoutMs?: number;
+	/** Resume the parked approval without requesting a replacement. */
+	resumeEnrollmentOnly?: boolean;
 	createClient?: GatewayClientFactory;
 }): Promise<Record<string, unknown>> {
 	return withExternalAgentClient(
@@ -1616,6 +1627,8 @@ export async function finishExternalAgentSession(options: {
 	fetch?: FetchLike;
 	/** Overall credential-exchange deadline, including retries and response body. */
 	sessionExchangeTimeoutMs?: number;
+	/** Resume the parked approval without requesting a replacement. */
+	resumeEnrollmentOnly?: boolean;
 	createClient?: GatewayClientFactory;
 	attemptStore?: WorkAttemptStore;
 }): Promise<StoredExternalAgentSession> {

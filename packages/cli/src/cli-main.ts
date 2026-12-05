@@ -339,9 +339,14 @@ export async function main() {
 				organization,
 				options.agentHarness,
 			);
+			const resumeEnrollmentOnly =
+				process.env.TEDIX_CLI_COMPONENT === "dispatcher";
 			const ownerNeeded =
 				!enrollment.configured ||
-				Boolean(organization && !enrollment.namesOrganization);
+				Boolean(organization && !enrollment.namesOrganization) ||
+				(resumeEnrollmentOnly &&
+					externalAgentStatus(workspace, organization, options.agentHarness)
+						.credentialKind === "api_key");
 			const { auth, loginError } = ownerNeeded
 				? await resolveStoredLoginAuth(workspace)
 				: { auth: null, loginError: undefined };
@@ -368,6 +373,7 @@ export async function main() {
 				displayName: options.agentDisplayName,
 				harness: options.agentHarness,
 				scopes: options.agentScopes,
+				resumeEnrollmentOnly,
 			});
 			const result = {
 				workspace,

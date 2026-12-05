@@ -944,9 +944,14 @@ describe("external-agent CLI session", () => {
 		expect(again.profile.key).toBe("codex-enroll");
 	});
 
-	test.each(["expired", "rejected", "missing"])(
-		"replaces a parked bootstrap approval that is %s",
-		async (status) => {
+	test.each([
+		["expired", false],
+		["rejected", false],
+		["missing", false],
+		["rejected", true],
+	] as const)(
+		"handles a %s parked bootstrap approval (dispatcher resume: %s)",
+		async (status, resumeEnrollmentOnly) => {
 			const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 			dirs.push(configDir);
 			process.env.TEDIX_CONFIG_DIR = configDir;
@@ -969,43 +974,55 @@ describe("external-agent CLI session", () => {
 				},
 				close: async () => {},
 			});
-			const start = () =>
-				startExternalAgentSession({
-					workspace: "tedix",
-					workspaceCredential: {
-						loginId: "owner",
-						oauthTokens: {
-							token_type: "Bearer",
-							access_token: "oauth",
-							refresh_token: "refresh",
-						},
-						accessTokenExpiresAtSeconds: 1,
-						org: "org_tedix",
+			const options: Parameters<typeof startExternalAgentSession>[0] = {
+				workspace: "tedix",
+				workspaceCredential: {
+					loginId: "owner",
+					oauthTokens: {
+						token_type: "Bearer",
+						access_token: "oauth",
+						refresh_token: "refresh",
 					},
-					mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-					oauthBearer: "oauth",
-					harness: "claude-code",
-					harnessVersion: "2.0.0",
-					modelProvider: "anthropic",
-					modelId: "claude-fable-5-1",
-					modelVersion: "2026-10-01",
-					fetch: m2mFetch(),
-					createClient,
-					listWorkspaces: async () => [
-						{
-							org: ORG,
-							slug: "tedix",
-							name: "Tedix",
-							gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-							descopeTenantId: "org_tedix",
-						},
-					],
-				});
+					accessTokenExpiresAtSeconds: 1,
+					org: "org_tedix",
+				},
+				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+				oauthBearer: "oauth",
+				harness: "claude-code",
+				harnessVersion: "2.0.0",
+				modelProvider: "anthropic",
+				modelId: "claude-fable-5-1",
+				modelVersion: "2026-10-01",
+				fetch: m2mFetch(),
+				createClient,
+				listWorkspaces: async () => [
+					{
+						org: ORG,
+						slug: "tedix",
+						name: "Tedix",
+						gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+						descopeTenantId: "org_tedix",
+					},
+				],
+			};
+			const start = () => startExternalAgentSession(options);
 			await expect(start()).rejects.toThrow("waiting for owner approval");
 			expect(readBootstrapApproval("tedix")?.approvalRequestId).toBe(
 				approvalId,
 			);
 			nextId = freshId;
+			if (resumeEnrollmentOnly) {
+				const resume = () =>
+					enrollExternalAgentPrincipal({ ...options, resumeEnrollmentOnly });
+				await expect(resume()).rejects.toThrow(`(${status})`);
+				await expect(resume()).rejects.toThrow(
+					"No matching runner identity approval",
+				);
+				expect(sources).toHaveLength(2);
+				expect(sources[1]).toContain(approvalId);
+				expect(readBootstrapApproval("tedix")).toBeNull();
+				return;
+			}
 			await expect(start()).rejects.toThrow(
 				`The previous request is ${status}. Decide at https://os.example/work/approvals?approval=${freshId}.`,
 			);

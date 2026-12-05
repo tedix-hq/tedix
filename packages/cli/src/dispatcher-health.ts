@@ -88,6 +88,7 @@ export interface DispatcherHealthSource {
 	/** Why the rules skill admits no Work now; absent while it is active. */
 	rulesProblem?: string;
 	threadHostProblem?: string;
+	identityApprovals?: Record<string, string>;
 	providers?: ReportedProviderStatus[];
 	admissionPass?: {
 		emptyPasses: number;
@@ -152,6 +153,7 @@ export function writeDispatcherHealthSource(
 	) {
 		source.lastAdmissionAt = previous.lastAdmissionAt;
 		source.lastCompleted = previous.lastCompleted;
+		source.identityApprovals = previous.identityApprovals;
 		// A restarted runner stays a declared user of its rules skill.
 		source.rulesSkillId = previous.rulesSkillId;
 		const journal = ReliabilityJournalSchema.safeParse(previous.reliability);
@@ -267,6 +269,41 @@ export function recordDispatcherRules(
 		},
 		process.pid,
 	);
+}
+
+export function readDispatcherIdentityApprovals(directory: string) {
+	return readSource(join(directory, SOURCE_FILE))?.identityApprovals ?? {};
+}
+
+export function recordDispatcherIdentityApprovals(
+	directory: string,
+	identityApprovals: Record<string, string>,
+) {
+	updateSource(directory, { identityApprovals }, process.pid);
+}
+
+/** Read sibling availability without scanning their logs or run receipts. */
+export function peerDispatcherIdentityApprovals(
+	directory: string,
+	scope: string[],
+): Record<string, string> {
+	const root = join(directory, "..");
+	if (basename(root) !== "dispatchers") return {};
+	const workspace = selector(scope, "--workspace");
+	const organization = selector(scope, "--organization");
+	const blocked: Record<string, string> = {};
+	for (const name of readdirSync(root)) {
+		if (name === basename(directory)) continue;
+		const source = readSource(join(root, name, SOURCE_FILE));
+		if (
+			source?.identityApprovals &&
+			source.workspace === workspace &&
+			source.organization === organization &&
+			processAlive(source.pid)
+		)
+			Object.assign(blocked, source.identityApprovals);
+	}
+	return blocked;
 }
 
 export function recordThreadHostProblem(
@@ -859,6 +896,7 @@ export function collectDispatcherHealth(
 				if (parsed.success && parsed.data.length > 0)
 					providersByLane.set(name, parsed.data);
 			}
+			const identityReason = Object.values(source.identityApprovals ?? {})[0];
 			reports.push({
 				workspace: source.workspace,
 				organization: source.organization,
@@ -877,11 +915,13 @@ export function collectDispatcherHealth(
 						: log.lastAdmissionAt,
 				// A rules skill that admits nothing outranks any per-item reason.
 				topReason:
-					running && typeof source.rulesProblem === "string"
-						? { reason: source.rulesProblem.slice(0, 500), count: 1 }
-						: running && source.admissionPass?.problem
-							? { reason: source.admissionPass.problem, count: 1 }
-							: log.topReason,
+					running && typeof identityReason === "string"
+						? { reason: safeReason(identityReason), count: 1 }
+						: running && typeof source.rulesProblem === "string"
+							? { reason: source.rulesProblem.slice(0, 500), count: 1 }
+							: running && source.admissionPass?.problem
+								? { reason: source.admissionPass.problem, count: 1 }
+								: log.topReason,
 				...(typeof source.rulesSkillId === "string" &&
 				UUID_RE.test(source.rulesSkillId)
 					? { rulesSkillId: source.rulesSkillId }

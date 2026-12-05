@@ -176,7 +176,10 @@ import {
 	type ThreadHostStatus,
 	type ThreadHostTurnReceipt,
 } from "./thread-host";
-import { writeLaneExternalAgentCredential } from "./external-agent";
+import {
+	BOOTSTRAP_AWAITING_APPROVAL,
+	writeLaneExternalAgentCredential,
+} from "./external-agent";
 import {
 	cachedExecutorProbe,
 	probeExecutorVersion,
@@ -297,6 +300,9 @@ import {
 	recordDispatcherAdmission,
 	recordDispatcherAdmissionPass,
 	recordDispatcherIdle,
+	peerDispatcherIdentityApprovals,
+	readDispatcherIdentityApprovals,
+	recordDispatcherIdentityApprovals,
 	recordDispatcherProviders,
 	recordThreadHostProblem,
 	observeDispatcherSkip,
@@ -531,6 +537,8 @@ export function dispatchSkip(
  * moves to the next tool in its routing rule.
  */
 export const FAILOVER_WAIT_MS = 5 * 60_000;
+
+class RunnerIdentityApprovalError extends Error {}
 
 /** Work a person kept on its tool: only those fields count, never wording. */
 export function keepsItsTool(item: Pick<DispatchItem, "metadata">): boolean {
@@ -4448,6 +4456,13 @@ export class LaneDispatcher {
 	/** Work revisions whose owner delegation comment was already read. */
 	private delegated = new Set<string>();
 	private unavailable = new Map<LocalExecutor, UnavailableRunner>();
+	private identityApprovals: Record<string, string>;
+	private peerIdentityApprovals: Record<string, string> = {};
+	private identityRecheckAt = 0;
+	private identityRegistration = new Map<
+		string,
+		ReturnType<typeof serialCalls>
+	>();
 	private health: LocalDispatcherHealth[] = [];
 	private healthCheckedAt = 0;
 	private takeoverOffset = new Map<LocalExecutor, number>();
@@ -4522,6 +4537,7 @@ export class LaneDispatcher {
 		deps: Partial<DispatcherDeps> = {},
 	) {
 		this.deps = { ...defaultDeps, ...deps };
+		this.identityApprovals = readDispatcherIdentityApprovals(directory);
 		this.preflight = cachedExecutorPreflight(
 			options.repo,
 			(executor, reason) =>
@@ -5284,6 +5300,29 @@ export class LaneDispatcher {
 			this.pendingDevinProbe = undefined;
 		}
 	}
+	private identityApproval(executor: string) {
+		return (
+			this.identityApprovals[executor] ?? this.peerIdentityApprovals[executor]
+		);
+	}
+
+	private async resumeIdentityApprovals() {
+		const executors = Object.keys(this.identityApprovals);
+		if (!executors.length || Date.now() < this.identityRecheckAt) return;
+		this.identityRecheckAt = Date.now() + 60_000;
+		for (const executor of executors) {
+			try {
+				await this.call(["agent", "enroll", "--agent-harness", executor]);
+			} catch {
+				// The existing request or owner enrollment still has to resolve.
+				continue;
+			}
+			delete this.identityApprovals[executor];
+			recordDispatcherIdentityApprovals(this.directory, this.identityApprovals);
+			this.log("runner-identity-ready", undefined, executor);
+		}
+	}
+
 	private async runTick(
 		skips: Map<string, DispatcherSkipObservation>,
 		observedAt: string,
@@ -5328,6 +5367,11 @@ export class LaneDispatcher {
 		await this.declareRules();
 		await this.refreshRoutingPolicy();
 		this.idleItems.clear();
+		this.peerIdentityApprovals = peerDispatcherIdentityApprovals(
+			this.directory,
+			this.options.scope,
+		);
+		await this.resumeIdentityApprovals();
 		if (Date.now() - this.healthCheckedAt >= 60_000) {
 			this.health = this.deps.health(this.ownerEnv);
 			this.healthCheckedAt = Date.now();
@@ -5898,6 +5942,26 @@ export class LaneDispatcher {
 				const previous = existsSync(this.path(item))
 					? readReceipt(this.path(item))
 					: undefined;
+				const identityApproval =
+					typeof assigned === "string"
+						? this.identityApproval(assigned)
+						: undefined;
+				if (identityApproval) {
+					observeSkip(item, identityApproval);
+					await this.failOver(
+						item,
+						new RunnerIdentityApprovalError(identityApproval),
+					);
+					continue;
+				}
+				if (
+					previous?.preparationFailure?.message.includes(
+						BOOTSTRAP_AWAITING_APPROVAL,
+					)
+				) {
+					delete previous.preparationFailure;
+					this.save(this.path(item), previous);
+				}
 				if (
 					previous?.phase === "settled" &&
 					(previous.outcome === "cancelled" ||
@@ -6433,6 +6497,7 @@ export class LaneDispatcher {
 		const executor = this.options.executor;
 		if (
 			executor === "any-local" ||
+			this.identityApproval(executor) ||
 			this.stopping ||
 			Date.now() - this.takeoverCheckedAt < 60_000
 		)
@@ -7712,6 +7777,13 @@ export class LaneDispatcher {
 			(agentTraits(executor).tracksProviderLoad && !options?.stick)
 				? this.toolLoad(Date.now())
 				: undefined;
+		const availability = { ...this.availability };
+		if (!options?.stick) {
+			for (const executor of policyExecutors(policy)) {
+				const reason = this.identityApproval(executor);
+				if (reason) availability[executor] = { available: false, reason };
+			}
+		}
 		return routeLocalWork(
 			{
 				executor,
@@ -7735,7 +7807,7 @@ export class LaneDispatcher {
 				keepsTool: keepsItsTool(item) || options?.stick === true,
 			},
 			reviewPolicy,
-			this.availability,
+			availability,
 			this.budgets,
 			Date.now(),
 			// Fair-test exploration never applies to Work pinned to one agent.
@@ -8080,6 +8152,7 @@ export class LaneDispatcher {
 		const allowance = allowanceForRouting(this.policy, executor, budget, now);
 		return (
 			this.availability[executor]?.available === true &&
+			!this.identityApproval(executor) &&
 			(budget?.backoffUntil ?? 0) <= now &&
 			!this.unavailable.has(executor) &&
 			(agentTraits(executor).unboundedConcurrency ||
@@ -8691,24 +8764,27 @@ export class LaneDispatcher {
 	 * Waiting Work given to this runner's tool moves to the next available
 	 * tool in its routing rule once the tool has been unavailable for
 	 * FAILOVER_WAIT_MS: out of credits or at its limit, or failing its start
-	 * check. Running tasks stay. Work marked `metadata.onlyExecutor` (or
+	 * check. Identity approval is a known hold, so the routing rule selects
+	 * another executor immediately. Running tasks stay. Work marked `metadata.onlyExecutor` (or
 	 * with a required executor) stays on its tool. The server writes the
 	 * move and its reason on the item.
 	 */
 	private async failOver(item: DispatchItem, paused: Error) {
 		const from = String(assignedExecutor(item));
+		const identityApproval = paused instanceof RunnerIdentityApprovalError;
 		if (
-			this.options.executor === "any-local" ||
+			(this.options.executor === "any-local" && !identityApproval) ||
 			!policyExecutors(this.policy).includes(from as LocalExecutor) ||
 			keepsItsTool(item)
 		)
 			return;
 		const now = Date.now();
-		this.ownToolUnavailableSince ??= now;
-		const since = this.ownToolUnavailableSince;
-		const key = `${item.id}:${item.version}`;
+		const since = identityApproval
+			? now
+			: (this.ownToolUnavailableSince ??= now);
+		const key = `${item.id}:${item.version}:${identityApproval ? "identity" : "capacity"}`;
 		if (
-			now - since < FAILOVER_WAIT_MS ||
+			(!identityApproval && now - since < FAILOVER_WAIT_MS) ||
 			now < (this.failoverRetryAt.get(key) ?? 0)
 		)
 			return;
@@ -8733,12 +8809,16 @@ export class LaneDispatcher {
 				}
 			} catch {}
 		}
+		let policy = withoutExecutor(this.policy, from as LocalExecutor);
+		if (identityApproval)
+			for (const executor of this.unavailable.keys())
+				policy = withoutExecutor(policy, executor);
 		let target: LocalExecutor;
 		try {
 			target = this.route(
 				item,
 				"any-local",
-				withoutExecutor(this.policy, from as LocalExecutor),
+				policy,
 				// Failover takes the next eligible tool, never an exploration draw.
 				{ explore: false },
 			).executor;
@@ -8748,14 +8828,16 @@ export class LaneDispatcher {
 				item.id,
 				`${from} cannot take it and no other tool in its rule can: ${String(error)}`,
 			);
-			await this.noteAllAtLimits(item);
+			if (!identityApproval) await this.noteAllAtLimits(item);
 			return;
 		}
 		if (this.unavailable.has(target)) {
 			this.log("failover-none", item.id, `${target} has no running runner`);
 			return;
 		}
-		const detail = unavailableDetail(from, paused);
+		const detail = identityApproval
+			? paused.message
+			: unavailableDetail(from, paused);
 		try {
 			await this.call([
 				"work",
@@ -8768,8 +8850,10 @@ export class LaneDispatcher {
 					idleReassignment: {
 						fromExecutor: from,
 						unavailableSince: new Date(since).toISOString(),
-						minimumIdleMinutes: FAILOVER_WAIT_MS / 60_000,
-						reason: "unavailable",
+						minimumIdleMinutes: identityApproval
+							? 1
+							: FAILOVER_WAIT_MS / 60_000,
+						reason: identityApproval ? "chosen" : "unavailable",
 						detail,
 					},
 				}),
@@ -9092,6 +9176,11 @@ export class LaneDispatcher {
 				.filter((attempt) => attempt.metadata?.dispatchVersion === item.version)
 				.map(failedRoute);
 			const retry = adopted ? undefined : recentFailures[0];
+			const identityApproval = this.identityApproval(
+				String(assignedExecutor(item)),
+			);
+			if (!adopted && identityApproval)
+				throw new RunnerIdentityApprovalError(identityApproval);
 			const chosen = adopted || retry ? {} : this.routeWithPick(item, policy);
 			const routed = adopted
 				? (() => {
@@ -9958,27 +10047,52 @@ export class LaneDispatcher {
 					item.id,
 					`Retained ${executor} session ${previousSession} is gone; started a fresh session before admission`,
 				);
-			const registerSession = () => {
-				receipt.session = `${executor}:${thread.thread.id}`;
-				this.save(path, receipt);
-				return this.call<{ principalKey: string }>(
-					[
-						"agent",
-						"start",
-						"--agent-harness",
-						executor,
-						"--agent-harness-version",
-						thread.thread.cliVersion,
-						"--model-provider",
-						thread.modelProvider,
-						"--model-id",
-						thread.model,
-						"--model-version",
-						`unpinned:${thread.model}@${executor}/${thread.thread.cliVersion}`,
-					],
-					receipt.session,
-				);
-			};
+			let queueIdentity = this.identityRegistration.get(executor);
+			if (!queueIdentity) {
+				queueIdentity = serialCalls();
+				this.identityRegistration.set(executor, queueIdentity);
+			}
+			const registerSession = () =>
+				queueIdentity(async () => {
+					const blocked = this.identityApproval(executor);
+					if (blocked && !adopted)
+						throw new RunnerIdentityApprovalError(blocked);
+					receipt.session = `${executor}:${thread.thread.id}`;
+					this.save(path, receipt);
+					return this.call<{ principalKey: string }>(
+						[
+							"agent",
+							"start",
+							"--agent-harness",
+							executor,
+							"--agent-harness-version",
+							thread.thread.cliVersion,
+							"--model-provider",
+							thread.modelProvider,
+							"--model-id",
+							thread.model,
+							"--model-version",
+							`unpinned:${thread.model}@${executor}/${thread.thread.cliVersion}`,
+						],
+						receipt.session,
+					).catch((error: unknown) => {
+						if (
+							adopted ||
+							!(error instanceof CliReadError) ||
+							!error.message.includes(BOOTSTRAP_AWAITING_APPROVAL)
+						)
+							throw error;
+						const reason = `Approve runner identity for ${executorName(executor, this.policy)}`;
+						this.identityApprovals[executor] = reason;
+						this.identityRecheckAt = Date.now() + 60_000;
+						recordDispatcherIdentityApprovals(
+							this.directory,
+							this.identityApprovals,
+						);
+						this.log("runner-identity-blocked", undefined, reason);
+						throw new RunnerIdentityApprovalError(reason);
+					});
+				});
 			const identity = devinTurnEndOnly
 				? { principalKey: adopted!.executorKey! }
 				: await registerSession().catch(async (error: unknown) => {
@@ -11622,6 +11736,11 @@ ${message.body}`,
 				}
 			}
 		} catch (error) {
+			if (error instanceof RunnerIdentityApprovalError) {
+				receipt.note = error.message;
+				await this.failOver(candidate, error);
+				return;
+			}
 			if (
 				error instanceof CliReadError &&
 				error.code === "WORK_WRITE_CLIENT_BUG"

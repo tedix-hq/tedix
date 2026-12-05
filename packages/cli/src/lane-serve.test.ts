@@ -80,6 +80,7 @@ import {
 } from "./supervise-runners";
 import {
 	collectDispatcherHealth,
+	peerDispatcherIdentityApprovals,
 	dispatcherNextCheckAt,
 	dispatcherAdmissionProblem,
 	writeDispatcherHealthSource,
@@ -8102,32 +8103,105 @@ describe("dispatcher admission", () => {
 			clock.mockRestore();
 		}
 	});
-	it("reports enrollment approval failures under the runner organization", async () => {
-		const { dispatcher, dir, items, events, control } = fixture();
-		items.splice(1);
-		const approval = "External-agent bootstrap is waiting for owner approval";
-		control.agentStartError = new CliReadError(approval);
+	it("routes Work and Checks around a runner waiting for identity approval", async () => {
+		const { restart, config, dir, items, events, control, releases } =
+			fixture();
+		const routing = join(dir, "routing.json");
+		writeFileSync(routing, JSON.stringify(testRoutingPolicy));
+		config.routingConfig = routing;
+		writeDispatcherHealthSource(dir, config);
+		const queued = items.splice(1);
+		queued[0]!.metadata = { executor: "codex", reviewStep: "check" };
+		queued[1]!.metadata = { executor: "codex", onlyExecutor: true };
+		control.agentStartError = new CliReadError(
+			'External-agent bootstrap is waiting for owner approval 45fe93d1-eba1-4f72-bf95-36842a9693b7 for principal "codex-local-host": enrolling its identity is human-reserved.',
+		);
+		const dispatcher = restart();
 		await dispatcher.tick();
 		await dispatcher.drain();
 
-		expect(
-			events.find((event) => event.args[4] === "agent")?.args.slice(0, 4),
-		).toEqual(["--workspace", "acme", "--organization", "org_acme"]);
-		expect(events.some((event) => event.verb === "start" && event.input)).toBe(
-			false,
-		);
+		const first = items[0]!;
+		const moves = () =>
+			events.filter((event) => event.verb === "dispatch-reassign");
+		expect(moves().map((event) => event.args[6])).toEqual([first.id]);
+		items.splice(0, 1, ...queued);
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(moves().map((event) => event.args[6])).toEqual([
+			first.id,
+			queued[0]!.id,
+		]);
+		for (let pass = 0; pass < 2; pass++) {
+			await dispatcher.tick();
+			await dispatcher.drain();
+		}
+		const starts = () =>
+			events.filter(
+				(event) => event.args[4] === "agent" && event.verb === "start",
+			);
+		expect(starts()).toHaveLength(1);
+		expect(starts()[0]?.args.slice(0, 4)).toEqual([
+			"--workspace",
+			"acme",
+			"--organization",
+			"org_acme",
+		]);
+		expect(moves()).toHaveLength(2);
+		for (const event of moves()) {
+			expect(event.input).toMatchObject({
+				executorReference: { type: "external_agent", id: "claude-code" },
+				idleReassignment: {
+					fromExecutor: "codex",
+					detail: "Approve runner identity for Codex",
+				},
+			});
+		}
 		const log = readFileSync(join(dir, "dispatcher.log"), "utf8")
 			.trim()
 			.split("\n")
 			.map((line) => JSON.parse(line));
-		expect(log).toContainEqual(
-			expect.objectContaining({
-				event: "skipped-or-failed",
-				itemId: items[0]!.id,
-				organization: "org_acme",
-				reason: expect.stringContaining(approval),
-			}),
+		expect(
+			log.filter((row) => row.event === "runner-identity-blocked"),
+		).toHaveLength(1);
+		expect(
+			log.filter((row) => row.event === "preparation-deferred"),
+		).toHaveLength(0);
+
+		const healthRoot = join(dir, "health");
+		const healthLane = join(healthRoot, "dispatchers", "codex");
+		mkdirSync(healthLane, { recursive: true });
+		writeFileSync(
+			join(healthLane, "health-source.json"),
+			readFileSync(join(dir, "health-source.json")),
 		);
+		expect(
+			collectDispatcherHealth({ TEDIX_CONFIG_DIR: healthRoot })[0]?.topReason,
+		).toEqual({
+			reason: "Approve runner identity for Codex",
+			count: 1,
+		});
+
+		expect(
+			peerDispatcherIdentityApprovals(
+				join(healthLane, "..", "claude"),
+				config.scope,
+			),
+		).toEqual({ codex: "Approve runner identity for Codex" });
+
+		// A restart resumes the same enrollment before it prepares pinned Work.
+		items.splice(0, 1);
+		control.agentStartError = undefined;
+		const recovered = restart();
+		await recovered.tick();
+		await until(() => releases.length === 1);
+		releases[0]!();
+		await recovered.drain();
+		expect(events.filter((event) => event.verb === "enroll")).toHaveLength(1);
+		expect(starts()).toHaveLength(2);
+		expect(
+			JSON.parse(readFileSync(join(dir, "health-source.json"), "utf8"))
+				.identityApprovals,
+		).toEqual({});
 	});
 
 	it("reconciles bootstrap admission without holding while owner approval is pending", async () => {
