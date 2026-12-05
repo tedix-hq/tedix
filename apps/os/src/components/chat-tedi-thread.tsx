@@ -49,7 +49,13 @@ export function ChatTediThread({
 	const preference = useChatTediPreference();
 	// What the person picked here; until then an opened chat keeps the tedi
 	// that answered it last, as its list row says.
-	const [picked, setPicked] = useState<{ tediId: string | null } | null>(null);
+	const [selection, setSelection] = useState<{
+		conversationId: string | null;
+		tediId: string | null;
+	} | null>(null);
+	const picked =
+		selection?.conversationId === conversationId ? selection : null;
+	if (selection && !picked) setSelection(null);
 	const [conversations, setConversations] = useState<
 		readonly ConversationSummary[]
 	>([]);
@@ -60,7 +66,7 @@ export function ChatTediThread({
 			? (conversations.find((row) => row.id === conversationId)?.tediId ?? null)
 			: (remembered?.id ?? null);
 	const pick = (id: string | null) => {
-		setPicked({ tediId: id });
+		setSelection({ conversationId, tediId: id });
 		preference.save(id);
 	};
 	const reportConversations = useCallback(
@@ -81,7 +87,10 @@ export function ChatTediThread({
 				listOpen={false}
 				onOpenList={onOpenList}
 				onSelectConversation={onSelectConversation}
-				onConversationCreated={onConversationCreated}
+				onConversationCreated={(id) => {
+					if (picked) setSelection({ ...picked, conversationId: id });
+					onConversationCreated(id);
+				}}
 				onConversations={reportConversations}
 				autoFocusComposer
 				embedded

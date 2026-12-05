@@ -282,7 +282,10 @@ function ChatConversations() {
 	);
 
 	const selectConversation = (conversationId: string | null) => {
-		setNewConversationKey((key) => key + 1);
+		// Start fresh for New and for Home chat. Workspace chats in the same
+		// workspace switch subscriptions on the mounted thread's socket.
+		if (!parseTediChatConversationId(conversationId))
+			setNewConversationKey((key) => key + 1);
 		setSelection({ conversationId });
 		setMobileListOpen(false);
 		void navigate({

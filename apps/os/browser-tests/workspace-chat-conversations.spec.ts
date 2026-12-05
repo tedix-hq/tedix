@@ -206,6 +206,120 @@ try {
 		),
 		"conversation list must fit the phone viewport",
 	);
+
+	// Open recent chats from the same workspace through the global Chat list.
+	const desktop = await browser.newPage({
+		viewport: { width: 1280, height: 900 },
+	});
+	const workspaceId = "00000030-0000-4000-8000-000000000001";
+	const conversations = (["Launch plan", "Budget plan"] as const).map(
+		(title, index) => ({
+			id: `00000031-0000-4000-8000-00000000000${index + 1}`,
+			title,
+			updatedAt: hoursAgo(0.1),
+		}),
+	);
+	const subscriptions: { socket: number; conversationId: string }[] = [];
+	let sockets = 0;
+	await desktop.route("**/api/rpc/workspaceUnread/recentChats", (route) =>
+		route.fulfill({
+			json: {
+				json: {
+					chats: conversations.map(({ id, title, updatedAt }) => ({
+						workspaceId,
+						workspaceName: "Engineering",
+						conversationId: id,
+						title,
+						lastMessageAt: updatedAt,
+					})),
+				},
+			},
+		}),
+	);
+	await desktop.route(
+		"**/api/rpc/osWorkspaces/conversations/redirect",
+		async (route) => {
+			await Bun.sleep(400);
+			await route.fulfill({ json: { json: { destination: null } } });
+		},
+	);
+	await desktop.routeWebSocket(
+		(url) => url.pathname === `/workspace/${workspaceId}/chat`,
+		(socket) => {
+			const instance = ++sockets;
+			socket.onMessage((raw) => {
+				const { type, conversationId } = JSON.parse(String(raw));
+				if (type !== "subscribe") return;
+				subscriptions.push({ socket: instance, conversationId });
+				const send = (frame: object) => socket.send(JSON.stringify(frame));
+				const conversation = conversations.find(
+					({ id }) => id === conversationId,
+				);
+				send({
+					type: "hello",
+					waiting: [],
+					serverTime: hoursAgo(0),
+					cursor: 2,
+					conversations,
+				});
+				if (conversation) {
+					send({
+						type: "ledger.page",
+						conversationId,
+						events: [
+							{
+								type: "turn.started",
+								seq: conversations.indexOf(conversation) + 1,
+								at: conversation.updatedAt,
+								conversationId,
+								turnId: conversationId,
+								text: `History for ${conversation.title}`,
+								authorId: "person",
+								authorKind: "person",
+							},
+						],
+						hasMore: false,
+					});
+				}
+				send({ type: "caught_up", conversationId });
+			});
+		},
+	);
+	const launch = conversations[0]!;
+	const budget = conversations[1]!;
+	await desktop.goto(
+		`${server.origin}/chat?conversation=ws:${workspaceId}:${launch.id}`,
+	);
+	await desktop
+		.getByText(`History for ${launch.title}`, { exact: true })
+		.waitFor();
+	const initialSocket = subscriptions.at(-1)?.socket;
+	const initialSocketCount = sockets;
+	for (const { id, title } of [budget, launch, budget, launch]) {
+		const redirectResponse = desktop.waitForResponse(
+			"**/api/rpc/osWorkspaces/conversations/redirect",
+		);
+		await desktop
+			.locator('[data-slot="chat-conversation-directory"]')
+			.getByText(title, { exact: true })
+			.click();
+		await desktop.waitForURL(
+			(url) =>
+				url.searchParams.get("conversation") === `ws:${workspaceId}:${id}`,
+		);
+		await desktop.getByText(`History for ${title}`, { exact: true }).waitFor();
+		await redirectResponse;
+		await desktop.getByText(`History for ${title}`, { exact: true }).waitFor();
+		assert.deepEqual(subscriptions.at(-1), {
+			socket: initialSocket,
+			conversationId: id,
+		});
+		assert.equal(
+			sockets,
+			initialSocketCount,
+			"switching chats must not open another socket",
+		);
+	}
 } finally {
 	await browser.close();
 	await server.stop();
