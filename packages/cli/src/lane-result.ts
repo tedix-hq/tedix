@@ -6,10 +6,11 @@ import { ListWorkApprovalInboxResultSchema } from "@tedix/api-contract/schemas/w
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { safeParseServerResponse } from "./server-response";
 
+const contractVersionSchema = z.number().int().positive();
 const fence = {
 	workItemId: z.uuid(),
 	workVersion: z.number().int().positive(),
-	contractVersion: z.number().int().positive(),
+	contractVersion: contractVersionSchema.optional(),
 	outcomeText: z.string().min(1).max(2000),
 };
 // Declarations are retained in laneResult metadata; landed commits are verified separately.
@@ -51,7 +52,7 @@ const checkEvidence = z.union([
 		.transform((entries) => entries.join("\n"))
 		.pipe(checkEvidenceText),
 ]);
-export const LaneResultSchema = z.discriminatedUnion("outcome", [
+const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 	z.strictObject({
 		...fence,
 		...proof,
@@ -139,6 +140,10 @@ export const LaneResultSchema = z.discriminatedUnion("outcome", [
 		rootCause: z.string().min(10).max(1000),
 	}),
 ]);
+export type LaneResultDeclaration = z.infer<typeof laneResultDeclarationSchema>;
+export const LaneResultSchema = laneResultDeclarationSchema.and(
+	z.object({ contractVersion: contractVersionSchema }),
+);
 export type LaneResult = z.infer<typeof LaneResultSchema>;
 
 // Structured Outputs requires an object root and every property to be required.
@@ -171,18 +176,20 @@ function requireNestedProperties(schema: unknown): void {
 	for (const [key, value] of Object.entries(node))
 		if (key !== "required") requireNestedProperties(value);
 }
-const codexResultVariants = LaneResultSchema.options.map((option) => {
-	const variant = z.toJSONSchema(option, {
-		target: "draft-7",
-		io: "input",
-		override: ({ jsonSchema }) => {
-			delete jsonSchema.default;
-		},
-	});
-	for (const property of Object.values(variant.properties ?? {}))
-		requireNestedProperties(property);
-	return variant;
-});
+const codexResultVariants = laneResultDeclarationSchema.options.map(
+	(option) => {
+		const variant = z.toJSONSchema(option, {
+			target: "draft-7",
+			io: "input",
+			override: ({ jsonSchema }) => {
+				delete jsonSchema.default;
+			},
+		});
+		for (const property of Object.values(variant.properties ?? {}))
+			requireNestedProperties(property);
+		return variant;
+	},
+);
 function dropNestedNulls(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(dropNestedNulls);
 	if (typeof value !== "object" || value === null) return value;
@@ -227,15 +234,15 @@ function parseResult(
 	value: unknown,
 	flat: boolean,
 	warn: (message: string) => void,
-): LaneResult {
+): LaneResultDeclaration {
 	if (typeof value !== "object" || value === null || Array.isArray(value))
-		return LaneResultSchema.parse(value);
+		return laneResultDeclarationSchema.parse(value);
 	const outcome = (value as { outcome?: unknown }).outcome;
 	const own = codexResultVariants.find(
 		(variant) =>
 			(variant.properties!.outcome as { const?: unknown }).const === outcome,
 	)?.properties;
-	if (!own) return LaneResultSchema.parse(value);
+	if (!own) return laneResultDeclarationSchema.parse(value);
 	const ignored: string[] = [];
 	const fields = Object.entries(value)
 		.filter(([key, field]) => {
@@ -245,7 +252,7 @@ function parseResult(
 			return false;
 		})
 		.map(([key, field]) => [key, flat ? dropNestedNulls(field) : field]);
-	const result = LaneResultSchema.parse(Object.fromEntries(fields));
+	const result = laneResultDeclarationSchema.parse(Object.fromEntries(fields));
 	if (ignored.length)
 		warn(
 			`Ignored unsupported TEDIX_LANE_RESULT fields ${JSON.stringify(ignored).slice(0, 400)}`,
@@ -256,7 +263,7 @@ function parseResult(
 export function parseCodexLaneResult(
 	message: string,
 	warn = console.warn,
-): LaneResult {
+): LaneResultDeclaration {
 	return parseResult(JSON.parse(message), true, warn);
 }
 export type LaneWait = Extract<LaneResult, { outcome: "waiting_on_user" }>;
@@ -302,7 +309,7 @@ export function formatLaneResultValidationError(error: unknown): string {
 export function parseLaneResult(
 	message: string,
 	warn = console.warn,
-): LaneResult | undefined {
+): LaneResultDeclaration | undefined {
 	const lines = message
 		.split("\n")
 		.filter((line) => line.startsWith("TEDIX_LANE_RESULT"));
@@ -332,13 +339,14 @@ export class LaneResultWorkMismatchError extends Error {}
  * and `warn` names each drifted field.
  */
 export function reconcileLaneResultFence(
-	result: LaneResult,
+	result: LaneResultDeclaration,
 	admitted: Pick<LaneResult, "workItemId" | "workVersion" | "outcomeText"> & {
 		contractVersion: number | undefined;
 	},
 	warn: (message: string) => void,
 ): LaneResult {
-	const show = (value: unknown) => JSON.stringify(value).slice(0, 120);
+	const show = (value: string | number | undefined) =>
+		String(JSON.stringify(value)).slice(0, 120);
 	const mismatches = (
 		["workItemId", "workVersion", "contractVersion", "outcomeText"] as const
 	)
@@ -356,10 +364,10 @@ export function reconcileLaneResultFence(
 		throw new LaneResultWorkMismatchError(
 			"The admitted Work has no acceptance contract to settle a result against",
 		);
-	if (!mismatches.length) return result;
-	warn(
-		`Structured lane result echo drifted from the admitted Work contract; settling with the admitted values: ${mismatches.join("; ")}`,
-	);
+	if (mismatches.length)
+		warn(
+			`Structured lane result echo drifted from the admitted Work contract; settling with the admitted values: ${mismatches.join("; ")}`,
+		);
 	return { ...result, ...admitted, contractVersion };
 }
 

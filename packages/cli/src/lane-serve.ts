@@ -72,6 +72,7 @@ import {
 	verifyExistingLaneResult,
 	verifyRepositoryLaneResult,
 	type LaneResult,
+	type LaneResultDeclaration,
 	type LaneWait,
 	type LaneDeferral,
 } from "./lane-result";
@@ -11717,18 +11718,18 @@ ${message.body}`,
 				receipt.note = receipt.laneResult.reason;
 			} else if (exit === 0 && receipt.outcome === "succeeded") {
 				failureStep = "result_validation";
-				let result: LaneResult | undefined;
+				let declaration: LaneResultDeclaration | undefined;
 				if (agentTraits(executor).schemaResult) {
 					if (!existsSync(last))
 						throw new Error(
 							"Codex lane result file is missing; no structured result was written",
 						);
 					try {
-						result = parseCodexLaneResult(
+						declaration = parseCodexLaneResult(
 							readFileSync(last, "utf8"),
 							(warning) => this.log("lane-result-warning", item.id, warning),
 						);
-						receipt.pendingCommitProof = `${finalMessage}\n${JSON.stringify(result)}`;
+						receipt.pendingCommitProof = `${finalMessage}\n${JSON.stringify(declaration)}`;
 					} catch (error) {
 						throw new Error(
 							`Codex lane result file is invalid: ${formatLaneResultValidationError(error).slice(0, 1000)}`,
@@ -11736,7 +11737,7 @@ ${message.body}`,
 					}
 				} else {
 					try {
-						result = parseLaneResult(finalMessage, (warning) =>
+						declaration = parseLaneResult(finalMessage, (warning) =>
 							this.log("lane-result-warning", item.id, warning),
 						);
 					} catch (error) {
@@ -11751,16 +11752,17 @@ ${message.body}`,
 						// recovers the outcome from Attempt evidence when it exists.
 						receipt.note = `${formatted.slice(0, 400)} ${receipt.note}`;
 					}
-					if (!result)
+					if (!declaration)
 						receipt.note = `The final answer carried no valid result declaration; Attempt evidence decides settlement. ${receipt.note}`;
 				}
-				if (checkResultInstruction && result?.outcome !== "review_verdict")
+				if (checkResultInstruction && declaration?.outcome !== "review_verdict")
 					throw new Error(
 						"Check result is missing a review_verdict declaration.",
 					);
-				if (result)
-					result = reconcileLaneResultFence(
-						result,
+				const result =
+					declaration &&
+					reconcileLaneResultFence(
+						declaration,
 						admittedLaneFence(item),
 						(warning) => {
 							this.log("lane-result-warning", item.id, warning);
@@ -12959,12 +12961,12 @@ ${message.body}`,
 		receipt.outcome = "succeeded";
 		receipt.note = activityOutcomeText(evidence.finalMessage).slice(0, 1800);
 		receipt.pendingCommitProof = evidence.finalMessage;
-		let result: LaneResult | undefined;
+		let declaration: LaneResultDeclaration | undefined;
 		try {
-			result = parseLaneResult(evidence.finalMessage, (warning) =>
+			declaration = parseLaneResult(evidence.finalMessage, (warning) =>
 				this.log("lane-result-warning", receipt.itemId, warning),
 			);
-			if (isCheck && result?.outcome !== "review_verdict")
+			if (isCheck && declaration?.outcome !== "review_verdict")
 				throw new Error(
 					"Check result is missing a review_verdict declaration.",
 				);
@@ -12983,13 +12985,18 @@ ${message.body}`,
 			}
 		}
 		if (receipt.outcome === "succeeded") {
-			if (!result)
+			if (!declaration)
 				receipt.note = `The final answer carried no valid result declaration; Attempt evidence decides settlement. ${receipt.note}`;
 			let mismatch: Error | undefined;
-			if (result && item)
+			let result: LaneResult | undefined;
+			if (declaration) {
+				if (!item)
+					throw new LaneOutcomeReadError(
+						"Structured result retained: current Work is unavailable",
+					);
 				try {
 					result = reconcileLaneResultFence(
-						result,
+						declaration,
 						admittedLaneFence({ ...item, version: receipt.version }),
 						(warning) => {
 							this.log("lane-result-warning", receipt.itemId, warning);
@@ -13000,6 +13007,7 @@ ${message.body}`,
 					if (!(error instanceof LaneResultWorkMismatchError)) throw error;
 					mismatch = error;
 				}
+			}
 			if (mismatch) {
 				receipt.outcome = "failed";
 				receipt.failure = runnerFailure(mismatch, "result_validation");

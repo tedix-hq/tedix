@@ -429,6 +429,33 @@ describe("structured lane results", () => {
 			),
 		).toThrow(LaneResultWorkMismatchError);
 	});
+	it("reconciles an omitted contract version and safely reports undefined fence values", () => {
+		const payload = JSON.stringify({ ...wait, contractVersion: undefined });
+		const declarations = [
+			parseLaneResult(`TEDIX_LANE_RESULT ${payload}`)!,
+			parseCodexLaneResult(payload),
+			parseCodexLaneResult(JSON.stringify({ ...wait, contractVersion: null })),
+		];
+		const admitted = { ...wait, contractVersion: 7 };
+		for (const declaration of declarations) {
+			const warnings: string[] = [];
+			expect(
+				reconcileLaneResultFence(declaration, admitted, (message) =>
+					warnings.push(message),
+				),
+			).toEqual(admitted);
+			expect(warnings).toEqual([
+				expect.stringContaining("contractVersion expected 7, got undefined"),
+			]);
+		}
+		expect(() =>
+			reconcileLaneResultFence(
+				wait,
+				{ ...admitted, contractVersion: undefined },
+				() => {},
+			),
+		).toThrow(LaneResultWorkMismatchError);
+	});
 	it("releases only a complete resolving response from the exact human", () => {
 		expect(laneWaitResponse(wait, interaction())).toBe(responseId);
 		// A runner on an older CLI still sees the answer when the server adds fields.

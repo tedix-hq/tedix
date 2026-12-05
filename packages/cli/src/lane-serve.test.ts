@@ -5425,7 +5425,10 @@ describe("dispatcher admission", () => {
 		const session = `opencode:${nativeId}`;
 		mkdirSync(repo, { recursive: true });
 		mkdirSync(join(dirname(repo), attemptId), { recursive: true });
-		const finalLine = `Done.\nTEDIX_LANE_RESULT ${JSON.stringify(completedResult())}`;
+		const finalLine = `Done.\nTEDIX_LANE_RESULT ${JSON.stringify({
+			...completedResult(),
+			contractVersion: undefined,
+		})}`;
 		writeFileSync(
 			join(dirname(repo), attemptId, "stdout-0.log"),
 			[
@@ -5478,6 +5481,9 @@ describe("dispatcher admission", () => {
 		expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(
 			"succeeded",
 		);
+		expect(settled!.input?.metadata).toMatchObject({
+			laneResult: completedResult(),
+		});
 		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
 			'"terminal-evidence-reconciled"',
 		);
