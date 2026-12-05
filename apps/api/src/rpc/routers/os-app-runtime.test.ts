@@ -52,6 +52,8 @@ import {
 	osWorkspaceCollaborators,
 } from "@tedix/db/schema/os-collaborators";
 import { eq } from "drizzle-orm";
+import { upsertDispatcherHealthReport } from "@tedix/db/queries/work-items/dispatcher-health";
+import { saveRunnerThroughput } from "@tedix/db/queries/runner-throughput";
 import {
 	mintWorkspaceAppSession,
 	verifyWorkspaceAppSession,
@@ -3336,14 +3338,28 @@ describe("workspace app live Work board reads", () => {
 	it("reads each surface's deployed commit live and reports a silent one as unknown", async () => {
 		const f = await boardFixture();
 		const [api, os] = ["a".repeat(40), "b".repeat(40)];
+		// Workers throws on `redirect: "error"`; a read using it never reaches
+		// the endpoint, so both fakes reject it the same way.
+		const workersRedirect = (init?: RequestInit) => {
+			if (init?.redirect === "error")
+				throw new TypeError("Invalid redirect value");
+		};
 		Object.assign(f.env, {
 			GIT_SHA: api,
 			MCP_URL: "https://mcp.example.test",
-			MCP_SERVICE: { fetch: async () => new Response("down", { status: 503 }) },
+			MCP_SERVICE: {
+				fetch: async (_url: string, init?: RequestInit) => {
+					workersRedirect(init);
+					return new Response("down", { status: 503 });
+				},
+			},
 		});
 		const osFetch = vi
 			.spyOn(globalThis, "fetch")
-			.mockResolvedValue(Response.json({ sha: os }));
+			.mockImplementation(async (_url, init) => {
+				workersRedirect(init);
+				return Response.json({ sha: os });
+			});
 		try {
 			const { session } = await f.reader.open(scope);
 			expect(
@@ -3364,6 +3380,94 @@ describe("workspace app live Work board reads", () => {
 		} finally {
 			osFetch.mockRestore();
 		}
+	});
+
+	it("counts fresh runner lanes, Work in flight and hourly admissions", async () => {
+		const f = await boardFixture();
+		const now = new Date();
+		const recent = new Date(now.getTime() - 30_000).toISOString();
+		const lane = (
+			lane: string,
+			observedAt: string,
+			currentCount: number,
+			kind: "service" | "task" = "service",
+		) =>
+			upsertDispatcherHealthReport(f.db, {
+				orgId: "org-1",
+				reporterId: "reporter-1",
+				executor: "claude-code",
+				lane,
+				running: true,
+				observedAt,
+				reportedAt: observedAt,
+				lastAdmissionAt: recent,
+				machineName: "Fictional laptop",
+				duty: {
+					id: lane,
+					kind,
+					state: "running",
+					observedAt,
+					lastRunAt: null,
+					lastExitAt: null,
+					lastExitCode: null,
+					lastExecutor: null,
+					restartsLastHour: 0,
+					retryAt: null,
+					lastProblem: null,
+					activity: {
+						current: [],
+						currentCount,
+						waiting: [],
+						nextCheckAt: null,
+						lastCompleted: null,
+					},
+				},
+			});
+		await lane("live-lane", recent, 2);
+		await lane("lead-task", recent, 0, "task");
+		await lane("old-lane", "2026-10-01T00:00:00.000Z", 5);
+		const hour = Math.floor(now.getTime() / 3_600_000) * 3_600_000;
+		await saveRunnerThroughput(f.db, "org-1", {
+			machineName: "Fictional laptop",
+			sourceId: crypto.randomUUID(),
+			hours: [
+				{
+					hour: hour - 3_600_000,
+					revision: 1,
+					awakeMask: "0".repeat(90),
+					events: { admitted: 7, completed: 3, "run-failed": 1 },
+					outcomes: {},
+					workTypes: {},
+					skipReasons: {},
+					deferralReasons: {},
+					routes: {},
+				},
+			],
+		});
+		const { session } = await f.reader.open(scope);
+		expect(
+			await f.internal.capability(
+				request(session, "board", { view: "runners" }),
+			),
+		).toMatchObject({
+			lanes: [
+				{
+					lane: "live-lane",
+					machineName: "Fictional laptop",
+					running: true,
+					inFlight: 2,
+				},
+			],
+			hours: [
+				{
+					hourStartedAt: new Date(hour - 3_600_000).toISOString(),
+					admitted: 7,
+					completed: 3,
+					failed: 1,
+				},
+			],
+			machinesUnread: 0,
+		});
 	});
 });
 

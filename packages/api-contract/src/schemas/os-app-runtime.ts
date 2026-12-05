@@ -448,6 +448,10 @@ export const AppRuntimeWorkReadSchema = z.union([
 	z.strictObject({
 		view: z.literal("deployment"),
 	}),
+	/** Runner lanes reporting now, Work in flight and hourly admissions. */
+	z.strictObject({
+		view: z.literal("runners"),
+	}),
 ]);
 
 /** Hex SHA-256 of an app revision's stored files; equal files share it. */

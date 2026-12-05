@@ -82,7 +82,12 @@ function MetricItem({
 				{value}
 			</Text>
 			{description ? (
-				<Text as="dd" role="label" tone="secondary" className="m-0">
+				<Text
+					as="dd"
+					role="label"
+					tone="secondary"
+					className="m-0 wrap-anywhere"
+				>
 					{description}
 				</Text>
 			) : null}

@@ -98,6 +98,20 @@ async function readWorkData(
 			},
 		};
 	}
+	if ("view" in args && args.view === "runners") {
+		const data = await readRunnerActivity(context);
+		return {
+			data,
+			receipt: {
+				toolId: "read_runner_activity",
+				output: {
+					lanes: data.lanes.length,
+					hours: data.hours.length,
+					machinesUnread: data.machinesUnread,
+				},
+			},
+		};
+	}
 	if (
 		resource.resourceType !== "project" ||
 		(args.projectId !== undefined &&
@@ -193,9 +207,11 @@ async function readTedixDeployment(env: BaseContext["env"]) {
 	) => {
 		if (!url) return null;
 		try {
+			// Workers rejects `redirect: "error"`; "manual" leaves a redirect
+			// as a non-ok response, so it still reads as no answer.
 			const response = await fetcher.fetch(url, {
 				headers: { Accept: "application/json" },
-				redirect: "error",
+				redirect: "manual",
 				signal: AbortSignal.timeout(5_000),
 			});
 			if (!response.ok) return null;
@@ -228,6 +244,65 @@ async function readTedixDeployment(env: BaseContext["env"]) {
 			{ surface: "os", url: os ?? null, sha: osSha },
 			{ surface: "mcp", url: mcp ?? null, sha: mcpSha },
 		],
+	};
+}
+
+const RUNNER_MACHINES_READ = 5;
+
+/**
+ * Summarize the runner lanes that reported recently and the admissions each
+ * machine recorded per UTC hour. Work titles stay out: the app shows counts.
+ */
+async function readRunnerActivity(context: BaseContext) {
+	const { listDispatcherHealthProcedure, listRunnerThroughput } =
+		await import("../rpc/routers/dispatcher-health");
+	const health = await call(listDispatcherHealthProcedure, undefined, {
+		context,
+	});
+	const lanes = health.data
+		.filter(({ stale, duty }) => !stale && duty?.kind === "service")
+		.map(({ executor, lane, machineName, running, lastAdmissionAt, duty }) => ({
+			executor,
+			lane,
+			machineName: machineName ?? null,
+			running,
+			inFlight: duty?.activity?.currentCount ?? 0,
+			lastAdmissionAt,
+		}));
+	const machines = [
+		...new Set(lanes.flatMap(({ machineName }) => machineName ?? [])),
+	];
+	const reads = await Promise.all(
+		machines.slice(0, RUNNER_MACHINES_READ).map((machineName) =>
+			call(listRunnerThroughput, { machineName, hours: 2 }, { context })
+				.then(({ hours }) => hours)
+				.catch(() => null),
+		),
+	);
+	const byHour = new Map<
+		string,
+		{ admitted: number; completed: number; failed: number }
+	>();
+	for (const hour of reads.flatMap((hours) => hours ?? [])) {
+		const total = byHour.get(hour.hourStartedAt) ?? {
+			admitted: 0,
+			completed: 0,
+			failed: 0,
+		};
+		total.admitted += hour.events.admitted ?? 0;
+		total.completed += hour.events.completed ?? 0;
+		total.failed += hour.events["run-failed"] ?? 0;
+		byHour.set(hour.hourStartedAt, total);
+	}
+	return {
+		readAt: health.reportedAt,
+		lanes,
+		hours: [...byHour]
+			.map(([hourStartedAt, counts]) => ({ hourStartedAt, ...counts }))
+			.sort((a, b) => b.hourStartedAt.localeCompare(a.hourStartedAt)),
+		machinesUnread:
+			Math.max(0, machines.length - RUNNER_MACHINES_READ) +
+			reads.filter((hours) => hours === null).length,
 	};
 }
 

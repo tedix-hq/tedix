@@ -170,7 +170,7 @@ const setRunnerPolicy = os.setRunnerPolicy
 		return revision;
 	});
 
-const listProcedure = os.list
+export const listDispatcherHealthProcedure = os.list
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async ({ context }) => {
 		const now = new Date();
@@ -321,7 +321,7 @@ function topRunnerReasons(counts: ThroughputHour["skipReasons"]) {
 	);
 }
 
-const listRunnerThroughput = os.listRunnerThroughput
+export const listRunnerThroughput = os.listRunnerThroughput
 	.use(withAuthorization("tedis:read", "mcp:work.read"))
 	.handler(async ({ context, input }) => {
 		const organizationId = requireOrgId(context);
@@ -377,7 +377,7 @@ export const dispatcherHealthContractRouter = os.router({
 	reportRunnerThroughput,
 	listRunnerThroughput,
 	report: reportProcedure,
-	list: listProcedure,
+	list: listDispatcherHealthProcedure,
 	getRunnerRules: rulesProcedure,
 	getRunnerPolicy,
 	listRunnerPolicyRevisions: policyHistory,

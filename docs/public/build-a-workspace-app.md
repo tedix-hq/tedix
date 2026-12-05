@@ -1180,6 +1180,16 @@ surface which commit it serves right now and returns `readAt` and
 `null` when that endpoint did not answer with a commit. Compare it with the
 branch head from the `ship` view to see whether main is live.
 
+Any Work slot also accepts `{ view: "runners" }`. It returns `readAt`,
+`lanes` and `hours` for the organization's runners. `lanes` lists each
+runner lane that reported recently: `executor`, `lane`, `machineName`,
+`running`, `inFlight` (Work it is carrying now) and `lastAdmissionAt`.
+`hours` lists the current and previous UTC hour, newest first, with the
+`admitted`, `completed` and `failed` runs the lanes' machines recorded in
+that hour. `machinesUnread` counts machines whose hourly counts could not be
+read, so a missing hour is not mistaken for a quiet one. The person using
+the app needs permission to read runner health.
+
 Each read checks that the person using the app is still an active member of
 the organization and records a read on the app's Runs tab. Read when the app
 opens and when someone clicks Reload; the rows are not pushed to the browser.
