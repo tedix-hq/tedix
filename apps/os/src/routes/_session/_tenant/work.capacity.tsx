@@ -6,8 +6,10 @@ import { prefetchWorkCapacityRoute } from "@/lib/os-route-loaders";
 import { ListPending } from "@/routes/-pending";
 
 export const Route = createFileRoute("/_session/_tenant/work/capacity")({
-	loader: ({ context }) => prefetchWorkCapacityRoute(context.queryClient),
 	validateSearch: workCapacitySearch,
+	loaderDeps: ({ search }) => ({ view: search.view }),
+	loader: ({ context, deps }) =>
+		prefetchWorkCapacityRoute(context.queryClient, deps.view),
 	component: WorkCapacityRoute,
 	pendingComponent: ListPending,
 });

@@ -12,6 +12,7 @@ import {
 	summarizeRunnerSkips,
 	type WorkAttemptProjection,
 } from "./work-runners";
+import { summarizeRunnersNow } from "./runners-now";
 
 const NOW = Date.parse("2026-11-28T16:37:00.000Z");
 
@@ -274,6 +275,72 @@ describe("groupRunnerProblems", () => {
 			actionHref: "/work/admission",
 		});
 		expect(problems[2]?.description).toContain("Waiting for verified parity");
+	});
+});
+
+describe("summarizeRunnersNow", () => {
+	it("says runners take Work only when one can pick it up, and names the next action", () => {
+		const healthy = summarizeRunnersNow([makeReport()], NOW);
+		expect(healthy).toMatchObject({
+			state: "taking",
+			variant: "default",
+			action: null,
+			otherProblems: [],
+		});
+
+		// A runner that reports as idle still fails every pickup on a server fault.
+		const faulted = makeReport({
+			topReason: {
+				reason: "Worker exceeded memory limit on lane agent_abc",
+				count: 40,
+			},
+		});
+		expect(summarizeRunnersNow([faulted], NOW)).toMatchObject({
+			state: "not_taking",
+			variant: "error",
+			description: "Check admission for the server problem affecting runners.",
+			leadProblemId: "shared_server",
+			action: { label: "Check server fault", href: "/work/admission" },
+			otherProblems: [],
+		});
+
+		const stopped = makeReport({
+			executor: "claude-code",
+			lane: "lane-claude",
+			running: false,
+			duty: { ...makeReport().duty!, id: "lane-claude", state: "stopped" },
+		});
+		const asked = makeReport({
+			duty: {
+				...makeReport().duty!,
+				idle: { ...makeReport().duty!.idle!, waitingOnPerson: 2 },
+			},
+		});
+		const mixed = summarizeRunnersNow([asked, stopped], NOW);
+		expect(mixed).toMatchObject({
+			state: "taking",
+			variant: "alert",
+			leadProblemId: "runner_down",
+			action: { label: "Check runner setup", href: "/install" },
+		});
+		expect(mixed.otherProblems.map((problem) => problem.id)).toEqual([
+			"waiting_on_person",
+		]);
+	});
+
+	it("does not claim a state when no runner is set up or none has reported recently", () => {
+		expect(summarizeRunnersNow([], NOW)).toMatchObject({
+			state: "none",
+			action: { href: "/install" },
+		});
+		const stale = makeReport({ stale: true });
+		expect(summarizeRunnersNow([stale], NOW)).toMatchObject({
+			state: "unknown",
+			variant: "alert",
+			leadProblemId: "stale_runners",
+			otherProblems: [],
+			lastReportedAt: stale.duty!.observedAt,
+		});
 	});
 });
 

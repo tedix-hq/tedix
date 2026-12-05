@@ -196,15 +196,38 @@ export async function runLaneStates() {
 				.getByRole("heading", { level: 1, name: "Runners", exact: true })
 				.waitFor();
 
-			// The problems region renders on a phone with its clearing links.
+			// The page opens with whether runners are taking Work and the next
+			// action; the remaining problems follow with their clearing links.
+			const status = page.getByRole("region", {
+				name: "Runner status",
+				exact: true,
+			});
+			await status
+				.getByText("Runners are taking Work", { exact: true })
+				.waitFor();
+			await status
+				.getByRole("link", { name: "Answer 3 open questions", exact: true })
+				.waitFor();
 			const problems = page.getByRole("region", {
 				name: "Runner problems",
 				exact: true,
 			});
 			await problems.waitFor();
-			await problems
-				.getByRole("link", { name: "Answer 3 open questions", exact: true })
-				.waitFor();
+			assert.ok(
+				await page.evaluate(() => {
+					const [first, second] = [
+						document.querySelector('[data-runners-now="taking"]'),
+						document.querySelector('[aria-label="Runner problems"]'),
+					];
+					return Boolean(
+						first &&
+						second &&
+						first.compareDocumentPosition(second) &
+							Node.DOCUMENT_POSITION_FOLLOWING,
+					);
+				}),
+				"runner status comes before the remaining problems",
+			);
 			await problems
 				.getByText("Waiting for verified parity", { exact: false })
 				.waitFor();
@@ -268,8 +291,8 @@ export async function runLaneStates() {
 			await page
 				.getByText(
 					mode === "empty"
-						? "No runners connected yet"
-						: "Runner observations unavailable",
+						? "No runners are set up"
+						: "Runner status is unavailable",
 					{ exact: true },
 				)
 				.waitFor();

@@ -73,6 +73,7 @@ import {
 import { absoluteTime, relativeTime, dayKey } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { ChatSessionRun } from "@/components/chat-session-run";
+import { RunnersNowBlock } from "@/components/runners-now-block";
 
 type AgentSessionList = z.output<typeof ListWorkAgentSessionsResultSchema>;
 type AgentSession = AgentSessionList["sessions"][number];
@@ -824,6 +825,7 @@ export function AgentsApp({
 				</PageHeading>
 				<Link href="/usage">View usage</Link>
 			</PageHeader>
+			<RunnersNowBlock />
 			<PageToolbar appearance="inline">
 				<Toolbar
 					aria-label="Filter sessions"

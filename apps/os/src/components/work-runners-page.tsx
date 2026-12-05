@@ -56,9 +56,16 @@ import {
 import {
 	WorkListSkeleton,
 	WorkPageHeader,
-	WorkReadFailure,
 } from "@/components/work-surface-primitives";
-import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import {
+	RunnersNowBanner,
+	RunnersNowUnavailable,
+} from "@/components/runners-now-block";
+import {
+	dispatcherHealthQueryOptions,
+	workRunnerAttemptsQueryOptions,
+} from "@/lib/os-query-options";
+import { summarizeRunnersNow } from "@/lib/runners-now";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import {
@@ -66,7 +73,6 @@ import {
 	formatPhaseLabel,
 	formatQuotaWindowBadge,
 	formatSkipDetail,
-	groupRunnerProblems,
 	groupRunnersByMachine,
 	hasAnyTodayOutcome,
 	parseSkipReason,
@@ -851,9 +857,7 @@ export function WorkRunnersPage() {
 		refetchInterval: 30_000,
 	});
 	const attemptsQuery = useQuery({
-		...osQuery.workItems.listAttemptProjection.queryOptions({
-			input: { includeLaneState: false, limit: 100 },
-		}),
+		...workRunnerAttemptsQueryOptions(),
 		...workRefreshOptions,
 		refetchInterval: 30_000,
 	});
@@ -874,7 +878,8 @@ export function WorkRunnersPage() {
 
 	const reports = health.data?.data ?? [];
 	const attempts = attemptsQuery.data?.data ?? [];
-	const problems = groupRunnerProblems(reports, now);
+	const runnersNow = summarizeRunnersNow(reports, now);
+	const problems = runnersNow.otherProblems;
 	const { active, historical } = groupRunnersByMachine(reports, now);
 
 	// Build a lookup of Work Item titles from attempts + activity lists so skipped tasks show real titles when known.
@@ -902,26 +907,21 @@ export function WorkRunnersPage() {
 				/>
 
 				{health.isError ? (
-					<WorkReadFailure
-						title="Runner observations unavailable"
-						error={health.error}
-						onRetry={() => health.refetch()}
+					<RunnersNowUnavailable
 						retrying={health.isFetching}
+						onRetry={() => void health.refetch()}
 					/>
-				) : health.isPending ? (
+				) : health.data ? (
+					<RunnersNowBanner
+						summary={runnersNow}
+						now={now}
+						quietAction={{ label: "Open Work", href: "/work" }}
+					/>
+				) : null}
+
+				{health.isPending ? (
 					<WorkListSkeleton label="Loading runners" />
-				) : reports.length === 0 ? (
-					<Empty appearance="quiet">
-						<EmptyHeader>
-							<EmptyTitle>No runners connected yet</EmptyTitle>
-							<EmptyDescription>
-								No computer is running tasks for this organization yet.{" "}
-								<Link href="/install">Set up this computer</Link> and its
-								runners appear here.
-							</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
-				) : (
+				) : health.isError || reports.length === 0 ? null : (
 					<>
 						{problems.length > 0 ? (
 							<PageSection aria-label="Runner problems">

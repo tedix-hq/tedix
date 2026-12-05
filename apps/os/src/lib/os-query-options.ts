@@ -1201,6 +1201,12 @@ export const workFleetQueryOptions = () =>
 export const dispatcherHealthQueryOptions = () =>
 	osQuery.dispatcherHealth.list.queryOptions({});
 
+/** Recent attempts the Runners view joins to runner reports for titles and outcomes. */
+export const workRunnerAttemptsQueryOptions = () =>
+	osQuery.workItems.listAttemptProjection.queryOptions({
+		input: { includeLaneState: false, limit: 100 },
+	});
+
 export const workMapQueryOptions = (stalledAfterHours: number) =>
 	osQuery.workMap.read.queryOptions({ input: { stalledAfterHours } });
 

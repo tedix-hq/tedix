@@ -103,6 +103,7 @@ import {
 	dispatcherHealthQueryOptions,
 	workPendingApprovalsQueryOptions,
 	workResourcePoolsQueryOptions,
+	workRunnerAttemptsQueryOptions,
 	workspacePreferencesQueryOptions,
 } from "@/lib/os-query-options";
 import { SKILLS_PAGE_SIZE, type SkillsSearch } from "@/lib/skills-search";
@@ -767,9 +768,20 @@ export async function prefetchWorkApprovalsRoute(queryClient: QueryClient) {
 	]);
 }
 
-export async function prefetchWorkCapacityRoute(queryClient: QueryClient) {
+export async function prefetchWorkCapacityRoute(
+	queryClient: QueryClient,
+	view: "resources" | "budgets" | "runners" = "resources",
+) {
+	// Each view waits only for the reads it shows. Runners opens on runner
+	// reports; attempts fill in titles and outcomes once they arrive.
+	if (view === "runners") {
+		void queryClient.prefetchQuery(workRunnerAttemptsQueryOptions());
+		await Promise.allSettled([
+			queryClient.ensureQueryData(dispatcherHealthQueryOptions()),
+		]);
+		return;
+	}
 	await Promise.allSettled([
-		queryClient.ensureQueryData(dispatcherHealthQueryOptions()),
 		queryClient.ensureQueryData(workResourcePoolsQueryOptions()),
 		queryClient.ensureQueryData(workBudgetEnvelopesQueryOptions()),
 	]);

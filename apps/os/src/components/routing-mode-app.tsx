@@ -40,6 +40,7 @@ import {
 } from "@/components/kumo/table";
 import { LoadingArea } from "@/components/loading-area";
 import { RunnerPolicyPanel } from "@/components/runner-policy-panel";
+import { RunnersNowBlock } from "@/components/runners-now-block";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, formatDurationMs } from "@/lib/time";
@@ -91,43 +92,46 @@ export function RoutingModeApp() {
 		onSuccess: (data) =>
 			cache.setQueryData(osQuery.routingMode.get.queryKey({ input: {} }), data),
 	});
-	if (state.isPending)
-		return <LoadingArea className="h-40" label="Loading routing mode" />;
-	if (state.isError)
-		return (
-			<Alert variant="destructive">
-				<AlertTitle>Routing mode could not be loaded</AlertTitle>
-				<AlertDescription>
-					{state.error.message}{" "}
-					<Button variant="outline" onClick={() => void state.refetch()}>
-						Retry
-					</Button>
-				</AlertDescription>
-			</Alert>
-		);
 	const data = state.data;
 	return (
 		<div className="grid gap-6">
-			<RunnerPolicyPanel canEdit={data.canEdit} />
-			{change.error && (
+			<RunnersNowBlock />
+			<RunnerPolicyPanel canEdit={data?.canEdit ?? false} />
+			{state.isPending ? (
+				<LoadingArea className="h-40" label="Loading routing mode" />
+			) : state.isError ? (
 				<Alert variant="destructive">
-					<AlertTitle>Routing mode was not changed</AlertTitle>
-					<AlertDescription>{change.error.message}</AlertDescription>
+					<AlertTitle>Routing mode could not be loaded</AlertTitle>
+					<AlertDescription>
+						{state.error.message}{" "}
+						<Button variant="outline" onClick={() => void state.refetch()}>
+							Retry
+						</Button>
+					</AlertDescription>
 				</Alert>
+			) : (
+				<>
+					{change.error && (
+						<Alert variant="destructive">
+							<AlertTitle>Routing mode was not changed</AlertTitle>
+							<AlertDescription>{change.error.message}</AlertDescription>
+						</Alert>
+					)}
+					<ModeSection
+						data={state.data}
+						busy={change.isPending}
+						onChange={(input) => change.mutate(input)}
+					/>
+					<PinsSection
+						data={state.data}
+						busy={change.isPending}
+						onChange={(input) => change.mutate(input)}
+					/>
+					<OutcomesSection outcomes={state.data.outcomes} />
+					<KindOutcomesSection rows={state.data.outcomes.byKind} />
+					<PicksSection picks={state.data.recentPicks} />
+				</>
 			)}
-			<ModeSection
-				data={data}
-				busy={change.isPending}
-				onChange={(input) => change.mutate(input)}
-			/>
-			<PinsSection
-				data={data}
-				busy={change.isPending}
-				onChange={(input) => change.mutate(input)}
-			/>
-			<OutcomesSection outcomes={data.outcomes} />
-			<KindOutcomesSection rows={data.outcomes.byKind} />
-			<PicksSection picks={data.recentPicks} />
 		</div>
 	);
 }
