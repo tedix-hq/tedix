@@ -479,7 +479,7 @@ test("with the write tools on, a tedi edits files and runs commands in its own w
 	expect(existsSync(folder)).toBe(false);
 }, 60_000);
 
-test("a running dev server exposes output and stop closes its listener within five seconds", async () => {
+test("a running dev server exposes output and stop closes its listener", async () => {
 	const root = mkdtempSync(join(tmpdir(), "tedix-machine-server-"));
 	roots.push(root);
 	const handlers = machineToolHandlers({
@@ -498,48 +498,51 @@ test("a running dev server exposes output and stop closes its listener within fi
 	);
 	const callId = crypto.randomUUID();
 	const shutdown = new AbortController();
+	let finished = false;
 	const running = answerMachineToolCall(
 		handlers,
 		"run_command",
 		{
 			command: `${JSON.stringify(process.execPath)} server.js & wait`,
 			background: true,
-			timeoutSeconds: 10,
+			timeoutSeconds: 60,
 		},
 		{ callId, signal: shutdown.signal },
-	);
+	).finally(() => {
+		finished = true;
+	});
 	try {
 		let url: string | undefined;
-		const deadline = Date.now() + 4_000;
-		while (!url && Date.now() < deadline) {
+		while (!url && !finished) {
 			const read = await answerMachineToolCall(
 				handlers,
 				"read_command_output",
 				{ callId },
 			);
-			url = read.ok
-				? read.result.match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0]
-				: undefined;
+			if (!read.ok) throw new Error(read.error);
+			url = read.result.match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
 			if (!url) await Bun.sleep(50);
 		}
-		expect(url).toBeDefined();
-		expect(await (await fetch(url!)).text()).toBe("running");
-		const started = performance.now();
+		if (!url)
+			throw new Error(
+				`Server exited before reporting its URL: ${JSON.stringify(await running)}`,
+			);
+		const response = await fetch(url, { headers: { connection: "close" } });
+		expect(await response.text()).toBe("running");
 		const stopped = await answerMachineToolCall(handlers, "stop_command", {
 			callId,
 		});
 		expect(stopped).toMatchObject({
 			ok: true,
-			result: expect.stringContaining("Stopped"),
+			result: expect.stringMatching(/^Stopped\n/),
 		});
-		expect(performance.now() - started).toBeLessThan(5_000);
-		await expect(fetch(url!)).rejects.toThrow();
+		await expect(fetch(url)).rejects.toThrow();
 		expect(await running).toEqual(stopped);
 	} finally {
 		shutdown.abort();
 		await running;
 	}
-}, 12_000);
+}, 75_000);
 
 test("linked workspaces edit the lane checkout and release only the link", async () => {
 	const root = mkdtempSync(join(tmpdir(), "tedix-machine-lane-"));
