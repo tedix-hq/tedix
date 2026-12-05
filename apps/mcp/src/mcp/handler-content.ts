@@ -207,5 +207,13 @@ export function buildTextContent(
 			});
 		}
 	}
-	return truncateTextContent(JSON.stringify(result.data, null, 2));
+	const { endpoint, transport } = ctx.config;
+	const compactWorkspaceResult =
+		transport === "rpc" &&
+		/^osWorkspaces\/(?:workspaces|workspacePreferences|resources|outputs)\//.test(
+			endpoint ?? "",
+		);
+	return truncateTextContent(
+		JSON.stringify(result.data, null, compactWorkspaceResult ? undefined : 2),
+	);
 }

@@ -150,6 +150,26 @@ describe("structured content ownership", () => {
 });
 
 describe("model text projection", () => {
+	it("keeps a workspace result intact when indenting it would exceed the text limit", () => {
+		const data = {
+			items: Array.from({ length: 60 }, () => ({
+				name: "Workspace notes",
+				description: null,
+				active: true,
+			})),
+			truncated: false,
+		};
+		const result = { status: 200, data };
+		const config = ctx({
+			transport: "rpc",
+			endpoint: "osWorkspaces/workspaces/list",
+		});
+
+		expect(JSON.stringify(data, null, 2).length).toBeGreaterThan(4000);
+		expect(JSON.parse(buildTextContent(result, config))).toEqual(data);
+		expect(buildStructuredContent(result, config)).toEqual(data);
+	});
+
 	it("renders the shaped summary once per projection without altering raw or prior output", () => {
 		const data = freezeJson(payload());
 		const result = { status: 200, data };

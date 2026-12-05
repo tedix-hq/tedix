@@ -98,6 +98,9 @@ Contract (`buildCatalogProvider`):
   `detail: "full"` (implied by `includeMetadata`) returns full rows with
   labels, annotations, organization IDs and `meta.freshness`. Native
   catalog clients get full rows by default.
+  Fully authorized compact OS pages may put shared row fields in
+  `meta.rowDefaults` in the model-facing result. Sandbox code gets the
+  fields on each row.
 - Rows omit schemas unless requested; schema-bearing searches without a
   `limit` use a smaller default. Truncated descriptions keep a trailing
   `Paid tool:` notice.

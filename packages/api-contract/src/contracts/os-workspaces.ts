@@ -469,12 +469,12 @@ export const osWorkspacesContract = oc
 				.route({
 					method: "GET",
 					path: "/workspaces",
-					summary: "List Tedix OS workspaces",
+					summary: "List workspaces",
 				})
 				.input(
 					z.object({
 						status: OsWorkspaceStatusSchema.optional().describe(
-							"Filter by lifecycle status; omitted returns all statuses",
+							"Omit for all statuses",
 						),
 						search: z
 							.string()
@@ -482,7 +482,7 @@ export const osWorkspacesContract = oc
 							.max(200)
 							.optional()
 							.describe(
-								"Case-insensitive substring match on the workspace's name and description, applied before pagination so the result is not limited to the loaded page",
+								"Case-insensitive name or description substring, before pagination",
 							),
 						limit: listLimitSchema,
 						offset: z.number().int().min(0).default(0),
@@ -536,7 +536,7 @@ export const osWorkspacesContract = oc
 				.route({
 					method: "POST",
 					path: "/workspaces",
-					summary: "Create a Tedix OS workspace",
+					summary: "Create a workspace",
 				})
 				.input(
 					z.object({
@@ -614,7 +614,7 @@ export const osWorkspacesContract = oc
 				.route({
 					method: "GET",
 					path: "/workspaces/{workspaceId}",
-					summary: "Get a Tedix OS workspace",
+					summary: "Get a workspace and its URL",
 				})
 				.input(workspaceIdInput)
 				.output(
@@ -628,8 +628,7 @@ export const osWorkspacesContract = oc
 					method: "PATCH",
 					path: "/workspaces/{workspaceId}",
 					summary: "Update Tedix OS workspace metadata",
-					description:
-						"Renames a workspace, changes its operator-facing description, and/or makes it private to the calling member (or shares it with the organization again). Workspace identity, tenant ownership, provenance, and lifecycle status are immutable through this verb.",
+					description: "Change workspace name, description or visibility.",
 				})
 				.input(workspaceUpdateSchema)
 				.output(z.object({ workspace: OsWorkspaceSchema })),
@@ -639,7 +638,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/icon",
 					summary: "Set a Tedix OS workspace icon",
 					description:
-						"Uploads an image shown instead of the workspace's initials and replaces any earlier icon. Accepts PNG, JPEG, WebP or SVG up to 1 MB, sent as base64. The bytes must match the declared type; an SVG containing scripts, event handlers, external references or embedded HTML is rejected. Needs the right to edit the workspace.",
+						"Set a workspace icon. Use base64 PNG, JPEG, WebP or safe SVG (1 MB max). Requires edit access.",
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -662,7 +661,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/icon",
 					summary: "Remove a Tedix OS workspace icon",
 					description:
-						"Removes the workspace's icon so it shows its initials again. Removing when none is set returns the workspace unchanged. Needs the right to edit the workspace.",
+						"Reset the workspace icon to initials. Requires edit access.",
 				})
 				.input(workspaceIdInput)
 				.output(z.object({ workspace: OsWorkspaceSchema })),
@@ -716,7 +715,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/archive",
 					summary: "Archive a Tedix OS workspace",
 					description:
-						"Archiving is refused while installations, share links, open collaboration proposals or factory schedules still point at the workspace; acknowledgeDependents confirms that list.",
+						"Archive a workspace. Use acknowledgeDependents to confirm reported references.",
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -729,8 +728,7 @@ export const osWorkspacesContract = oc
 					method: "POST",
 					path: "/workspaces/{workspaceId}/restore",
 					summary: "Restore an archived Tedix OS workspace",
-					description:
-						"Returns an archived workspace to active. Archiving changes only the workspace's own status, so its apps, outputs, resources and preferences come back as they were. Names stay reserved while archived, so a restore cannot collide with another workspace. Restoring an active workspace returns it unchanged.",
+					description: "Reactivate a workspace and keep its existing contents.",
 				})
 				.input(workspaceIdInput)
 				.output(z.object({ workspace: OsWorkspaceSchema })),
@@ -895,7 +893,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/files/upload",
 					summary: "Request a workspace file upload",
 					description:
-						"Upload a file up to 200 MiB without base64. PUT each slice to its signed URL in order, then pass the part receipts to confirmFileUpload, or to confirmChatFileUpload when chatOnly is set. URLs expire after 15 minutes.",
+						"Request signed upload URLs (15 min). PUT up to 200 MiB in ordered parts, then pass receipts to confirmFileUpload or confirmChatFileUpload for chatOnly.",
 				})
 				.input(
 					WorkspaceFileMetadataSchema.extend({
@@ -923,7 +921,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/files/confirm",
 					summary: "Confirm a workspace file upload",
 					description:
-						"Checks uploaded size and creates the workspace Resource that retains the file. Pass document to also publish a previewable document Output atomically. Safe to retry with the same resourceId and part receipts.",
+						"Confirm uploaded parts. Set document to also create a previewable Output. Safe to retry with the same resourceId and receipts.",
 				})
 				.input(
 					WorkspaceFileReferenceSchema.extend({
@@ -931,9 +929,7 @@ export const osWorkspacesContract = oc
 						document: z
 							.boolean()
 							.optional()
-							.describe(
-								"Also publish a previewable document Output in the workspace Files library. Omitted keeps the file on the resource alone.",
-							),
+							.describe("Also publish a document preview in Files"),
 					}),
 				)
 				.output(
@@ -968,7 +964,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/files/{resourceId}",
 					summary: "Get an authenticated workspace file preview",
 					description:
-						"Returns a five-minute URL. Every byte request also requires the caller's session or bearer credential and rechecks workspace access. Never a public share link.",
+						"Get a 5-minute preview URL. Requests still require the caller's credential and workspace access.",
 				})
 				.input(
 					WorkspaceFileReferenceSchema.extend({
@@ -986,13 +982,12 @@ export const osWorkspacesContract = oc
 					method: "GET",
 					path: "/workspaces/{workspaceId}/resources",
 					summary: "List external resources selected for a Workspace",
-					description:
-						"Returns non-secret provider object references. Connection credentials remain canonical in the MCP gateway and are never returned here.",
+					description: "List workspace resources without credentials.",
 				})
 				.input(
 					workspaceIdInput.extend({
 						status: OsWorkspaceResourceStatusSchema.optional().describe(
-							"Filter by lifecycle status; omitted returns active and removed references",
+							"Omit for active and removed resources",
 						),
 						limit: listLimitSchema,
 					}),
@@ -1009,13 +1004,13 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/resources",
 					summary: "Add a concrete external resource to a Workspace",
 					description:
-						"Stores only a provider reference and required connection scope. It does not create, copy, or persist a provider credential.",
+						"Attach a provider reference using an existing connection.",
 				})
 				.input(
 					workspaceIdInput.extend({
 						selection: OsWorkspaceResourceSelectionSchema,
 						slot: OsWorkspaceResourceSlotSchema.optional().describe(
-							"Named resource slot, unique within the Workspace; omit for an unassigned resource",
+							"Omit to leave the workspace slot unassigned",
 						),
 					}),
 				)
@@ -1026,7 +1021,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/resources/{resourceId}/drive-files",
 					summary: "List files directly inside a connected Drive folder",
 					description:
-						"Lists only direct children of the attached folder using its authorized connection. Folder access is rechecked on every call.",
+						"List direct children of an attached Drive folder with access rechecked.",
 				})
 				.input(OsWorkspaceDriveListInputSchema.extend(workspaceIdInput.shape))
 				.output(OsWorkspaceDriveListResultSchema),
@@ -1036,7 +1031,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/resources/{resourceId}/drive-file",
 					summary: "Read a byte range of a connected Drive file",
 					description:
-						"Reads an attached file or a direct child of an attached folder. Returns at most 8192 bytes as base64. Native Google files are exported before slicing. Pass expectedVersion on subsequent ranges; a changed version fails CONFLICT. No bytes or credentials are persisted.",
+						"Read up to 8192 bytes (base64) from an attached Drive file or direct child. Native files are exported. Send expectedVersion on later ranges.",
 				})
 				.input(OsWorkspaceDriveFileInputSchema.extend(workspaceIdInput.shape))
 				.output(z.object({ read: OsWorkspaceDriveReadSchema })),
@@ -1046,7 +1041,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/resources/{resourceId}/pdf",
 					summary: "Read pages from an exact Workspace-bound PDF",
 					description:
-						"Reads the current provider file through its scoped connection and returns bounded, page-numbered text with a content hash. The attached resource reference alone does not grant provider access.",
+						"Read bounded, page-numbered PDF text and a content hash through the authorized connection.",
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -1061,7 +1056,7 @@ export const osWorkspacesContract = oc
 				.route({
 					method: "GET",
 					path: "/workspaces/{workspaceId}/resources/{resourceId}",
-					summary: "Get one Workspace resource reference",
+					summary: "Get a workspace resource",
 				})
 				.input(workspaceIdInput.extend({ resourceId: z.string().uuid() }))
 				.output(z.object({ resource: OsWorkspaceResourceSchema })),
@@ -1174,7 +1169,7 @@ export const osWorkspacesContract = oc
 					summary:
 						"Remove a Workspace resource without revoking its connection",
 					description:
-						"Marks the reference removed for audit and dependency history. The underlying personal or organization connection is unchanged.",
+						"Remove a resource reference without revoking its connection.",
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -1715,7 +1710,7 @@ export const osWorkspacesContract = oc
 				.route({
 					method: "GET",
 					path: "/outputs",
-					summary: "List Tedix OS outputs",
+					summary: "List outputs",
 				})
 				.input(
 					z.object({
@@ -1723,12 +1718,10 @@ export const osWorkspacesContract = oc
 							.string()
 							.uuid()
 							.optional()
-							.describe("Filter to outputs grouped under one workspace"),
-						kind: OsOutputKindSchema.optional().describe(
-							"Filter by output format; omitted returns all kinds",
-						),
+							.describe("Limit to one workspace"),
+						kind: OsOutputKindSchema.optional().describe("Omit for all kinds"),
 						status: OsOutputStatusSchema.optional().describe(
-							"Filter by lifecycle status; omitted returns all statuses",
+							"Omit for all statuses",
 						),
 						limit: listLimitSchema,
 						offset: z
@@ -1736,9 +1729,7 @@ export const osWorkspacesContract = oc
 							.int()
 							.nonnegative()
 							.default(0)
-							.describe(
-								"Skip this many matching outputs; use nextOffset from the previous page.",
-							),
+							.describe("Use nextOffset from the previous page"),
 					}),
 				)
 				.output(
@@ -1793,7 +1784,7 @@ export const osWorkspacesContract = oc
 					path: "/outputs",
 					summary: "Create a Tedix OS output",
 					description:
-						"Creates the output with its revision-1 semantic body in one atomic write. Omit `content` to start from an empty body of the declared kind and fill it with the granular editing tools; supply it to seed the artifact in one call. The content body's kind must match the declared output kind (BAD_REQUEST otherwise); a given workspaceId must name a workspace in the caller's organization. Images: an image source may be an https link, a `tedix-asset:<sha256>` reference this file already holds, or an embedded data:image URL (PNG, JPEG, GIF, WebP or self-contained SVG). Embedded images are accepted and stored separately with the file; the saved content then names them as `tedix-asset:` references, which get_os_output_image reads.",
+						"Create an Output and its first revision. Match the body kind to kind. Embedded images are saved as tedix-asset references.",
 				})
 				.input(
 					z.object({
@@ -1803,28 +1794,17 @@ export const osWorkspacesContract = oc
 							.string()
 							.uuid()
 							.optional()
-							.describe(
-								"Workspace to group the output under. Required for external coding agents (BAD_REQUEST otherwise); people may omit it.",
-							),
+							.describe("Required for external coding agents"),
 						content: z
 							.union([
 								OsOutputContentInputSchema,
-								z
-									.string()
-									.max(200_000)
-									.describe(
-										"Markdown document text; converted to structured blocks",
-									),
+								z.string().max(200_000).describe("Document Markdown"),
 							])
 							.optional()
 							.describe(
-								"Optional initial body. Omit it to create an empty artifact of the declared kind — an empty document, sheet, or presentation — and fill it afterwards with patchDocument or patchSlides. An empty sheet has no columns, so give a sheet its columns here (or through revise) before writing cells with setSheetRange. A video must supply its body, because a video without a renderId names nothing.",
+								"Required for video. Otherwise omit for an empty body. Define sheet columns before writing cells.",
 							),
-						note: z
-							.string()
-							.max(2_000)
-							.optional()
-							.describe("Optional revision message for the initial body"),
+						note: z.string().max(2_000).optional().describe("Revision note"),
 					}),
 				)
 				.output(
@@ -1987,45 +1967,30 @@ export const osWorkspacesContract = oc
 					path: "/outputs/{outputId}/revisions",
 					summary: "Record a new Tedix OS output revision",
 					description:
-						"Replaces the output's ENTIRE body with the supplied one as the next revision (max+1) and advances currentRevisionId in one D1 batch; content left out of the new body is removed. A body equal to the current revision stores nothing: the answer has status `unchanged` and returns the current revision, so check `status` before reporting a save. To add, change or delete part of a document use patchDocument, of a presentation patchSlides, of a sheet setSheetRange. Every append captures the current revision and compare-and-swap fences that exact base, preserving its source-access requirements together with any new producer requirements; editing or redacting content does not implicitly declassify those sources. The body's kind must match the output's kind. For assistant edits to an existing workspace document, prefer collaboration.create and updatePreview so the user can review and apply changes without advancing the saved version behind a live draft. Direct revision writes do not merge with unsaved live editor changes. Supply expectedRevision with the revision this body was edited from: when newer revisions exist and they changed different cells, slides, slide elements or paragraphs, the server merges both into the next revision (note ends with 'merged with revision N') and returns it; overlapping changes, or a newer revision with stricter source-access requirements, fail as typed CONFLICT. Without expectedRevision the server still rejects a concurrent change after its own base capture with typed CONFLICT. Images: an image source may be an https link, a `tedix-asset:<sha256>` reference this file already holds, or an embedded data:image URL (PNG, JPEG, GIF, WebP or self-contained SVG). Embedded images are accepted and stored separately with the file; the saved content then names them as `tedix-asset:` references, which get_os_output_image reads.",
+						"Replace the whole body. Supply expectedRevision to merge nonoverlapping edits. Overlap or stricter source access returns CONFLICT. Source access carries forward. Check saved vs unchanged. Use patch tools for partial edits or collaboration for user review of a live draft. Embedded images become tedix-asset references.",
 				})
 				.input(
 					outputIdInput.extend({
 						content: z.union([
 							OsOutputContentInputSchema,
-							z
-								.string()
-								.max(200_000)
-								.describe(
-									"Markdown document text; converted to structured blocks",
-								),
+							z.string().max(200_000).describe("Document Markdown"),
 						]),
-						note: z
-							.string()
-							.max(2_000)
-							.optional()
-							.describe("Optional revision message describing the edit"),
+						note: z.string().max(2_000).optional().describe("Revision note"),
 						expectedRevisionId: z
 							.string()
 							.uuid()
 							.optional()
-							.describe(
-								"Exact current revision ID read by the caller; a mismatch returns CONFLICT",
-							),
+							.describe("Last-read revision ID. A mismatch returns CONFLICT."),
 						expectedWorkspaceId: z
 							.uuid()
 							.optional()
-							.describe(
-								"Require this output to remain in the bound workspace while saving.",
-							),
+							.describe("Require this workspace while saving"),
 						expectedRevision: z
 							.number()
 							.int()
 							.positive()
 							.optional()
-							.describe(
-								"Additional optimistic-concurrency precondition: the current revision number the caller last read. When omitted, the server still captures and CAS-fences the base revision whose source-access requirements the new revision inherits.",
-							),
+							.describe("Revision number the caller last read"),
 					}),
 				)
 				.output(
@@ -2033,7 +1998,7 @@ export const osWorkspacesContract = oc
 						status: z
 							.enum(["saved", "unchanged"])
 							.describe(
-								"`saved`: the body was stored as the revision returned. `unchanged`: the body equals the current revision, so nothing was stored (the note included) and the current revision is returned.",
+								"saved returns a new revision. unchanged returns the existing revision and saves no note.",
 							),
 						output: OsOutputSchema,
 						revision: OsOutputRevisionSchema,
@@ -2067,14 +2032,8 @@ export const osWorkspacesContract = oc
 						expectedWorkspaceId: z
 							.uuid()
 							.optional()
-							.describe(
-								"Require this output to remain in the bound workspace while saving.",
-							),
-						note: z
-							.string()
-							.max(2_000)
-							.optional()
-							.describe("Optional revision message describing the edit"),
+							.describe("Require this workspace while saving"),
+						note: z.string().max(2_000).optional().describe("Revision note"),
 					}),
 				)
 				.output(
@@ -2143,24 +2102,18 @@ export const osWorkspacesContract = oc
 					path: "/outputs/{outputId}/document/patch",
 					summary: "Patch a Tedix OS document output block-by-block",
 					description:
-						"Edits an existing document in place — append, insert, update or delete paragraphs, headings and other blocks — without resending the rest of it. Applies ordered insert/replace/delete block operations server-side against the current document revision and persists the result as the next revision through the same compare-and-swap write path as outputs.revise. The document's file preview reference carries through and its rich-text body is re-derived from the patched blocks, so formatting only the editor body can express is simplified to what the block list says. Indices are bounds-checked against the evolving block list — an out-of-range index or a non-document output fails BAD_REQUEST; a concurrent revision write fails as the typed CONFLICT error. Images: a document image source may be an https link, a `tedix-asset:<sha256>` reference this file already holds, or an embedded data:image URL (PNG, JPEG, GIF, WebP or self-contained SVG). Embedded images are accepted and stored separately with the file; the saved content then names them as `tedix-asset:` references, which get_os_output_image reads.",
+						"Patch ordered document blocks. Indices follow earlier operations. Rebuilds rich text, keeps file previews and stores embedded images.",
 				})
 				.input(
 					outputIdInput.extend({
 						ops: z.array(OsDocumentPatchOpSchema).min(1).max(100),
-						note: z
-							.string()
-							.max(2_000)
-							.optional()
-							.describe("Optional revision message describing the edit"),
+						note: z.string().max(2_000).optional().describe("Revision note"),
 						expectedRevision: z
 							.number()
 							.int()
 							.positive()
 							.optional()
-							.describe(
-								"Optimistic-concurrency guard: the current revision number the caller last read. Omitted patches still swap against the revision the ops were applied to.",
-							),
+							.describe("Revision number the caller last read"),
 					}),
 				)
 				.output(
@@ -2176,24 +2129,18 @@ export const osWorkspacesContract = oc
 					path: "/outputs/{outputId}/slides/patch",
 					summary: "Patch a Tedix OS presentation output slide-by-slide",
 					description:
-						"Edits an existing presentation in place — add, change, reorder or remove slides (for example, turn slide 2 into a two-column layout) — without resending the rest of the deck. Applies ordered insert/replace/delete/move slide operations server-side against the current presentation revision and persists the result as the next revision through the same compare-and-swap write path as outputs.revise. Each operation carries a slide OUTLINE — title, bullets, optional notes — and the router lays out the canvas slide, so an agent describes a slide rather than positioning every element. The visual deck and its semantic projection are kept consistent: a deck is never dropped by a patch, and a presentation that has no deck yet gains one. Indices are bounds-checked against the evolving slide list — an out-of-range index or a non-presentation output fails BAD_REQUEST; a concurrent revision write fails as the typed CONFLICT error. Images: an image source may be an https link, a `tedix-asset:<sha256>` reference this file already holds, or an embedded data:image URL (PNG, JPEG, GIF, WebP or self-contained SVG). Embedded images are accepted and stored separately with the file; the saved content then names them as `tedix-asset:` references, which get_os_output_image reads.",
+						"Patch ordered slides using outlines. Indices follow earlier operations. Updates the deck and stores embedded images.",
 				})
 				.input(
 					outputIdInput.extend({
 						ops: z.array(OsPresentationPatchOpSchema).min(1).max(100),
-						note: z
-							.string()
-							.max(2_000)
-							.optional()
-							.describe("Optional revision message describing the edit"),
+						note: z.string().max(2_000).optional().describe("Revision note"),
 						expectedRevision: z
 							.number()
 							.int()
 							.positive()
 							.optional()
-							.describe(
-								"Optimistic-concurrency guard: the current revision number the caller last read. Omitted patches still swap against the revision the ops were applied to.",
-							),
+							.describe("Revision number the caller last read"),
 					}),
 				)
 				.output(
@@ -2209,7 +2156,7 @@ export const osWorkspacesContract = oc
 					path: "/outputs/{outputId}/sheet/range",
 					summary: "Write a cell rectangle into a Tedix OS sheet output",
 					description:
-						"Edits an existing sheet in place — update cells or append rows such as a totals row — without resending the rest of it. Writes the rectangle into the current sheet revision starting at (startRow, startColumn) and persists the result as the next revision through the same compare-and-swap write path as outputs.revise. Rows are extended null-filled up to the 50,000-row cap; columns are added by editors, not by range writes, so the rectangle must fit the current column count (BAD_REQUEST otherwise, as is a non-sheet output). A concurrent revision write fails as the typed CONFLICT error.",
+						"Write a cell rectangle. Rows grow with nulls up to 50,000. Columns must already exist.",
 				})
 				.input(
 					outputIdInput.extend({
@@ -2221,19 +2168,13 @@ export const osWorkspacesContract = oc
 							)
 							.min(1)
 							.max(200),
-						note: z
-							.string()
-							.max(2_000)
-							.optional()
-							.describe("Optional revision message describing the edit"),
+						note: z.string().max(2_000).optional().describe("Revision note"),
 						expectedRevision: z
 							.number()
 							.int()
 							.positive()
 							.optional()
-							.describe(
-								"Optimistic-concurrency guard: the current revision number the caller last read. Omitted writes still swap against the revision the rectangle was applied to.",
-							),
+							.describe("Revision number the caller last read"),
 					}),
 				)
 				.output(
@@ -2249,7 +2190,7 @@ export const osWorkspacesContract = oc
 					summary:
 						"Export a Tedix OS output as PDF, PNG, Office, Markdown, HTML or CSV",
 					description:
-						"An export holds only the file's own content; pass revisionHeader: true to print the title, revision number and save time above it in a pdf, png or html export of a document or sheet. pdf and png render the output's current revision through Cloudflare Browser Rendering, waiting for images and fonts. Public HTTPS PNG, JPEG, GIF and WebP images are fetched server-side with SSRF and redirect guards, a 10 MB per-image cap and a 10-second timeout, then inlined. Private networks and internal services are blocked; the public tedix.dev website is allowed. Up to six declared font families load from Google Fonts (letters, digits and spaces, at most 40 characters per family); system and generic faces use browser fonts. Unavailable weights retry without weights. Unsafe, oversized or unavailable images fail the export. xlsx, docx and pptx are written directly from the content model. PPTX embeds raster images and self-contained SVG artwork. Browser Rendering produces a PNG fallback for SVG when configured. markdown (.md) and html export documents from stored richText, falling back to semantic blocks. csv exports one selected workbook sheet as .csv when sheetId is supplied, a single-sheet output as .csv, or a workbook as a ZIP containing one CSV per sheet with cached values and column labels. Text, HTML, CSV and ZIP downloads are attachments. Bytes are stored in R2. The returned URL is API-only: download with an Authorization Bearer token for the selected organization; an OS browser login alone does not authorize it. For a browser download use the OS UI Export menu. Fails BAD_REQUEST without Browser Rendering, for an unknown sheetId, or for a format incompatible with the output kind; fails if allowed resources cannot load within the bounded render wait.",
+						"Export a saved revision as PDF, PNG, Office, Markdown, HTML or CSV. Downloads require an organization bearer token. PDF and PNG require Browser Rendering and fail if allowed images cannot load. Workbook CSV defaults to a ZIP of sheets.",
 				})
 				.input(
 					outputIdInput.extend({
@@ -2258,17 +2199,13 @@ export const osWorkspacesContract = oc
 							.string()
 							.uuid()
 							.optional()
-							.describe(
-								"Export only while the file remains in this workspace; a moved file fails with CONFLICT.",
-							),
+							.describe("Require this workspace or return CONFLICT"),
 						expectedRevision: z
 							.number()
 							.int()
 							.positive()
 							.optional()
-							.describe(
-								"Export only this saved revision; a changed current revision fails with CONFLICT.",
-							),
+							.describe("Require this saved revision or return CONFLICT"),
 						sheetId: z
 							.string()
 							.min(1)
@@ -2279,7 +2216,7 @@ export const osWorkspacesContract = oc
 							.boolean()
 							.optional()
 							.describe(
-								"Print the title, revision number and save time above the content, for an internal copy. Off by default: the export holds only the file's own content. Valid only for pdf, png and html exports of documents and sheets.",
+								"Add title, revision and save time to document or sheet PDF, PNG or HTML.",
 							),
 					}),
 				)
@@ -2293,9 +2230,7 @@ export const osWorkspacesContract = oc
 						sizeBytes: z.number().int().nonnegative(),
 						url: z
 							.string()
-							.describe(
-								"API-only download URL requiring Authorization: Bearer for the selected organization. Browser users should use the OS UI Export menu.",
-							),
+							.describe("Download with an organization bearer token"),
 					}),
 				),
 			archive: oc
@@ -2304,7 +2239,7 @@ export const osWorkspacesContract = oc
 					path: "/outputs/{outputId}/archive",
 					summary: "Archive a Tedix OS output",
 					description:
-						"Archiving is refused while share links, open collaboration proposals, Work links or a factory schedule still point at the output; acknowledgeDependents confirms that list.",
+						"Archive an Output. Use acknowledgeDependents to confirm reported references.",
 				})
 				.input(
 					outputIdInput.extend({
@@ -2318,7 +2253,7 @@ export const osWorkspacesContract = oc
 					path: "/outputs/{outputId}/restore",
 					summary: "Restore an archived Tedix OS output",
 					description:
-						"Returns an archived output to active, with its revisions and share links as they were. Restoring an active output returns it unchanged.",
+						"Reactivate an Output with its revisions and share links.",
 				})
 				.input(outputIdInput)
 				.output(z.object({ output: OsOutputSchema })),

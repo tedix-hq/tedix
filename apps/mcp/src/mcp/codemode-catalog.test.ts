@@ -31,7 +31,10 @@ import {
 	currentCatalogOrganizationId,
 } from "./codemode-catalog";
 import { buildConnectPlatformGroup } from "./codemode-execution";
-import { shapeCodeModeResultForModel } from "./codemode-results";
+import {
+	serializeCodeModeResult,
+	shapeCodeModeResultForModel,
+} from "./codemode-results";
 import {
 	enrichToolNotFoundError,
 	enrichUnmountedNamespaceError,
@@ -2294,6 +2297,72 @@ describe("discover.search results flat array", () => {
 		expect(shaped.meta).toBeDefined();
 		expect(shaped.namespaces).toBeUndefined();
 		expect(Object.keys(shaped).sort()).toEqual(["meta", "results"]);
+	});
+
+	it("shares access defaults in model-facing OS pages and preserves denied rows", async () => {
+		const mount = {
+			organizationId: "org-demo",
+			descopeTenantId: "tenant-demo",
+			gatewaySlug: "demo-unified",
+		};
+		const rows = [
+			"list_os_workspaces",
+			"get_os_output",
+			"create_os_output",
+		].map((id) =>
+			tool({
+				toolId: `os__${id}`,
+				config: { _multiOrgOrganizationId: mount.organizationId },
+			}),
+		);
+		const search = (scopes: string[]) =>
+			runSearch(
+				buildCatalogProvider(
+					{
+						loadedTools: new Map(rows.map((row) => [row.toolId, row])),
+						callerIdentity: {
+							authType: "oauth",
+							scopes,
+							connectDefaultOrganization: mount,
+						},
+					} as unknown as ServerContext,
+					undefined,
+				),
+				"",
+				10,
+				{ namespace: "os", detail: "compact" },
+			);
+		const allowed = await search(["mcp:apps.read", "mcp:apps.write"]);
+		const shaped = shapeCodeModeResultForModel(allowed) as {
+			results: Record<string, unknown>[];
+			meta: { rowDefaults: Record<string, unknown> };
+		};
+		expect(shaped.meta.rowDefaults).toEqual({
+			authorized: true,
+			organization: "demo",
+		});
+		expect(
+			shaped.results.map((row) => ({ ...shaped.meta.rowDefaults, ...row })),
+		).toEqual(allowed.results);
+		expect(shaped.results[0]).not.toHaveProperty("authorized");
+		expect(shaped.results[0]).not.toHaveProperty("organization");
+		expect(serializeCodeModeResult(allowed)).toEqual({
+			results: allowed.results,
+			meta: allowed.meta,
+		});
+
+		const mixed = await search(["mcp:apps.read"]);
+		expect(mixed.results).toContainEqual(
+			expect.objectContaining({
+				callable: "os.create_os_output",
+				authorized: false,
+				missingScopes: ["mcp:apps.write"],
+			}),
+		);
+		expect(shapeCodeModeResultForModel(mixed)).toEqual({
+			results: mixed.results,
+			meta: mixed.meta,
+		});
 	});
 });
 

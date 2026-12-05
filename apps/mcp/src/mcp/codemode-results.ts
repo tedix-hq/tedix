@@ -44,7 +44,10 @@ export function shapeCodeModeResultForModel(
 	result: unknown,
 	options?: CodeModeTruncationOptions,
 ): unknown {
-	return shapeBoundedCodeModeResult(serializeCodeModeResult(result), options);
+	return shapeBoundedCodeModeResult(
+		serializeCodeModeResult(result, true),
+		options,
+	);
 }
 
 /**
@@ -62,7 +65,7 @@ export async function shapeCodeModeResultWithHandle(
 		options?: CodeModeTruncationOptions;
 	},
 ): Promise<unknown> {
-	const value = serializeCodeModeResult(result);
+	const value = serializeCodeModeResult(result, true);
 	const shaped = shapeBoundedCodeModeResult(value, input.options);
 	if (Object.is(shaped, value) || !input.store) return shaped;
 	try {
@@ -101,16 +104,45 @@ export function resolveCodeModeResultBudget(
 		: undefined;
 }
 
-export function serializeCodeModeResult(result: unknown): unknown {
+export function serializeCodeModeResult(
+	result: unknown,
+	modelFacing = false,
+): unknown {
 	if (!isCatalogDiscoveryResult(result)) return result;
-	// Model-facing single shape: `results` + `meta` only. The sandbox value
-	// additionally carries the per-namespace convenience map
-	// (`r.namespaces.firecrawl_tedix.firecrawl_scrape`) — useful for code, but
-	// on the wire it would serialize every tool 2-3x. Sandbox compatibility is
-	// untouched; only what the model re-reads every turn is deduped.
+	// The sandbox keeps the namespace map and per-tool access information.
+	const { results, meta } = result;
+	if (
+		!modelFacing ||
+		results.length < 2 ||
+		!results.every(
+			(row): row is Record<string, unknown> =>
+				isRecord(row) &&
+				typeof row.callable === "string" &&
+				row.callable.startsWith("os.") &&
+				!Object.hasOwn(row, "namespace") &&
+				row.authorized === true,
+		)
+	) {
+		return { results, meta };
+	}
+	const organization = results[0]?.organization;
+	const sharedOrganization =
+		typeof organization === "string" &&
+		results.every((row) => row.organization === organization);
 	return {
-		results: result.results,
-		meta: result.meta,
+		results: results.map((row) => {
+			const compact = { ...row };
+			delete compact.authorized;
+			if (sharedOrganization) delete compact.organization;
+			return compact;
+		}),
+		meta: {
+			...meta,
+			rowDefaults: {
+				authorized: true,
+				...(sharedOrganization ? { organization } : {}),
+			},
+		},
 	};
 }
 
