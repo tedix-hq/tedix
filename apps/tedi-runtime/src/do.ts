@@ -28,10 +28,11 @@ import {
 	guestTurnLearn,
 	type GuestTurnHost,
 } from "./guest-turn";
-import type {
-	GuestToolCatalogInput,
-	GuestToolRunInput,
-	GuestTurnLearnInput,
+import {
+	GUEST_BROWSER_TOOL,
+	type GuestToolCatalogInput,
+	type GuestToolRunInput,
+	type GuestTurnLearnInput,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { createR2SqlTools } from "./r2-sql-tools";
 import {
@@ -2595,6 +2596,15 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			ensureIdentity: (hints) => parent.ensureIdentity(hints),
 			getPlatformClient: () => parent.getPlatformClient(),
 			getMcpRuntime: () => parent.getMcpRuntime(),
+			getGuestBrowserTool: () =>
+				runtimeToolAuthority.browserAiTools.call(
+					parent.toolAuthorityHost(),
+					null,
+					null,
+					true,
+				)[GUEST_BROWSER_TOOL],
+			scheduleGuestReminder: (input, sessionKey) =>
+				parent.cronTool(input, sessionKey),
 			getPoppyAgentTools: () =>
 				createPoppyAgentAiTools({
 					enabled: parent.state.poppyAgentEnabled,

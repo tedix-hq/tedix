@@ -1,11 +1,13 @@
-import type {
-	GuestToolCatalog,
-	GuestToolCatalogInput,
-	GuestToolRunInput,
-	GuestToolRunResult,
-	GuestTurnLearnInput,
-	GuestTurnLearnResult,
-	GuestTurnScope,
+import {
+	GUEST_BROWSER_TOOL,
+	GUEST_CRON_TOOL,
+	type GuestToolCatalog,
+	type GuestToolCatalogInput,
+	type GuestToolRunInput,
+	type GuestToolRunResult,
+	type GuestTurnLearnInput,
+	type GuestTurnLearnResult,
+	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
@@ -47,6 +49,16 @@ export function renderTediCatalog(catalog: GuestToolCatalog): string | null {
 	if (lines.length === 0 && !catalog.refusal) return null;
 	return [
 		'Your own skills and connected tool groups. Use them through env.tedi: list({ query }) to search, describe({ tool }) for arguments, call({ tool, args }) to run; read a skill with call({ tool: "read_skill", args: { slug } }).',
+		...(catalog.namespaces.some(({ name }) => name === GUEST_BROWSER_TOOL)
+			? [
+					'For a public page, describe "browser_execute" with env.tedi, then call it once to open the page, click and read the destination in your browser. This chat uses signed-out browsing.',
+				]
+			: []),
+		...(catalog.namespaces.some(({ name }) => name === GUEST_CRON_TOOL)
+			? [
+					'To set a one-time reminder with your scheduler, describe "cron" with env.tedi, then call it and check the returned creation receipt.',
+				]
+			: []),
 		...(lines.length
 			? [wrapUntrustedInput(lines.join("\n"), "tedi_catalog")]
 			: []),

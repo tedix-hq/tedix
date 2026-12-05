@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import type { GuestTurnLearnInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { PersonalAgentClient } from "@tedix/auth/personal-agent-client";
+import { tool } from "ai";
+import * as z from "zod";
 import {
 	guestToolCatalog,
 	guestToolRun,
@@ -24,6 +26,10 @@ const host: GuestTurnHost = {
 	getMcpRuntime: async () => {
 		toolCalls++;
 		return null;
+	},
+	getGuestBrowserTool: () => undefined,
+	scheduleGuestReminder: async () => {
+		throw new Error("Unexpected reminder");
 	},
 	getPoppyAgentTools: () => ({}),
 	dispatchTurnMemoryEffects: async (input) => {
@@ -163,7 +169,86 @@ const described = await guestToolCatalog.call(poppyHost, {
 assert.equal(described.tools[0]?.name, POPPY_CALL_TOOL_NAME);
 assert.equal(typeof described.tools[0]?.inputSchema, "object");
 const namespaces = await guestToolCatalog.call(poppyHost, turn);
-assert.deepEqual(namespaces.namespaces, [{ name: "poppy", tools: 2 }]);
+assert.deepEqual(namespaces.namespaces, [
+	{ name: "cron", tools: 1 },
+	{ name: "poppy", tools: 2 },
+]);
+
+const browser = tool({
+	inputSchema: z.object({ code: z.string() }),
+	execute: async ({ code }) => ({ title: "Destination", code }),
+});
+const reminderAt = new Date(Date.now() + 60_000).toISOString();
+const nativeHost: GuestTurnHost = {
+	...host,
+	getGuestBrowserTool: () => browser,
+	scheduleGuestReminder: async (input, sessionKey) => {
+		assert.equal(input.action, "add");
+		assert.deepEqual(input.job?.schedule, { kind: "at", at: reminderAt });
+		assert.match(input.job?.message ?? "", /Check the agenda/);
+		assert.match(sessionKey, /^workspace-reminder:[0-9a-f]{64}$/);
+		return { ok: true, created: { id: "reminder-1" } };
+	},
+};
+const browserCall = {
+	...turn,
+	tool: "browser_execute",
+	args: { code: "browser flow" },
+};
+assert.equal(
+	(
+		await guestToolCatalog.call(nativeHost, {
+			...turn,
+			describe: browserCall.tool,
+		})
+	).tools[0]?.name,
+	browserCall.tool,
+);
+assert.deepEqual(await guestToolRun.call(nativeHost, browserCall), {
+	status: "ok",
+	result: { title: "Destination", code: "browser flow" },
+});
+assert.equal(
+	(await guestToolRun.call(nativeHost, { ...browserCall, othersCanOpen: true }))
+		.status,
+	"refused",
+);
+assert.equal(
+	(
+		await guestToolRun.call(
+			{
+				...nativeHost,
+				getGuestBrowserTool: () => ({ ...browser, needsApproval: true }),
+			},
+			browserCall,
+		)
+	).status,
+	"refused",
+);
+assert.deepEqual(
+	await guestToolRun.call(nativeHost, {
+		...turn,
+		tool: "cron",
+		args: {
+			action: "add",
+			job: {
+				schedule: { kind: "at", at: reminderAt },
+				message: "Check the agenda",
+			},
+		},
+	}),
+	{ status: "ok", result: { ok: true, created: { id: "reminder-1" } } },
+);
+assert.equal(
+	(
+		await guestToolRun.call(nativeHost, {
+			...turn,
+			tool: "cron",
+			args: { action: "remove", id: "other-job" },
+		})
+	).status,
+	"refused",
+);
 
 const poppyRun = await guestToolRun.call(poppyHost, {
 	...turn,

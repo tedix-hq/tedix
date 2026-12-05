@@ -15,6 +15,7 @@ import {
 	type TediBrowserSession,
 } from "./browser-session";
 import {
+	BROWSER_LOGIN_SESSION_KEY,
 	browserLoginFromApproval,
 	browserLoginRuntimeEvent,
 	browserLoginSessions,
@@ -758,6 +759,7 @@ export const runtimeToolAuthority = {
 		this: RuntimeToolAuthorityHost,
 		scope: ComputerWorkspaceScope | null,
 		binding: ActiveTurnBinding | null,
+		guest = false,
 	): ToolSet {
 		const resultFiles = this.computerWorkspace(
 			scope ?? OPERATOR_COMPUTER_SCOPE,
@@ -780,7 +782,19 @@ export const runtimeToolAuthority = {
 				approvalRequired,
 				hostnamePolicies: this.browserHostnamePolicies(),
 				executeEgress: session.executeEgress,
-				enforceTakeover: (name) => this.enforceBrowserTakeoverGate(name),
+				enforceTakeover: async (name) => {
+					if (guest && name === "browser_execute") {
+						const privateState = await this.ctx.storage.get([
+							BROWSER_TAKEOVER_GATE_KEY,
+							BROWSER_LOGIN_SESSION_KEY,
+						]);
+						if (privateState.size)
+							throw new Error(
+								"This chat cannot use a browser session with a human sign-in or takeover.",
+							);
+					}
+					await this.enforceBrowserTakeoverGate(name);
+				},
 				onEgressDenied: (name, egress) =>
 					this.recordBrowserEgressDenial(name, egress, binding),
 				consumeBudget: () => this.getBrowserBudgetStore().consume(limit),

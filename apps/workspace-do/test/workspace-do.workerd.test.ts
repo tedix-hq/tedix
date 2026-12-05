@@ -4241,6 +4241,49 @@ describe("WorkspaceDO", () => {
 			]);
 		});
 
+		test("native tedi tools follow the workspace chat approval mode", async () => {
+			const { own, ws } = await setup();
+			await privateTo(own, "u1");
+			const call = (tool: string) =>
+				`export default async ({tedi}) => tedi.call({ tool: ${JSON.stringify(tool)} })`;
+			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			const browser = await ask(
+				ws,
+				own,
+				call("browser_execute"),
+				"Page title.",
+				"Open the page.",
+				"tedi1",
+			);
+			expect(await guestCalls(browser.conversationId)).toContainEqual(
+				expect.objectContaining({
+					method: "guestToolRun",
+					input: expect.objectContaining({
+						tool: "browser_execute",
+						tediId: "tedi1",
+						othersCanOpen: false,
+					}),
+				}),
+			);
+			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
+			const cron = await ask(
+				ws,
+				own,
+				call("cron"),
+				"Waiting for approval.",
+				"Set a reminder.",
+				"tedi1",
+			);
+			expect(
+				cron.events.some((event) => event.type === "approval.requested"),
+			).toBe(true);
+			expect(
+				(await guestCalls(cron.conversationId)).some(
+					(entry) => entry.method === "guestToolRun",
+				),
+			).toBe(false);
+		});
+
 		test("the finished turn goes to the tedi after the reply", async () => {
 			const { own, ws } = await setup();
 			const { turnId, conversationId, events } = await ask(

@@ -60,9 +60,11 @@ export interface GuestToolCatalog {
 
 /** The name `guestToolRun` uses for reading one of the tedi's skills. */
 export const GUEST_READ_SKILL_TOOL = "read_skill";
+export const GUEST_BROWSER_TOOL = "browser_execute";
+export const GUEST_CRON_TOOL = "cron";
 
 export const GuestToolRunInputSchema = GuestTurnScopeSchema.extend({
-	/** `read_skill`, or one `namespace.tool` name from the catalog. */
+	/** `read_skill`, or one tool name from the catalog. */
 	tool: z.string().min(1).max(200),
 	args: z.record(z.string(), JsonValueSchema).default({}),
 });

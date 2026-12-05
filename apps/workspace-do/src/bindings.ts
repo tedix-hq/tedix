@@ -2,6 +2,10 @@ import type {
 	WorkspaceFileAction,
 	WorkspaceFileActionResult,
 } from "@tedix/api-contract/schemas/workspace-file-action";
+import {
+	GUEST_BROWSER_TOOL,
+	GUEST_CRON_TOOL,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { fileActionWrite, parseWorkspaceFileAction } from "./file-actions";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 /**
@@ -920,7 +924,12 @@ export function buildWorkspaceBindings(
 		list: (input?: { query?: unknown }) => tediPort().list(input),
 		describe: (input: { tool?: unknown }) => tediPort().describe(input),
 		call: async (input: TediCall) => {
-			if (typeof input?.tool === "string" && toolAlwaysAsks(input.tool.trim()))
+			const name = typeof input?.tool === "string" ? input.tool.trim() : "";
+			if (
+				name === GUEST_BROWSER_TOOL ||
+				name === GUEST_CRON_TOOL ||
+				toolAlwaysAsks(name)
+			)
 				return tediWriteGate.call(input);
 			if (!deps.readOnly) return tediPort().call(input);
 			const tool = await tediPort()
