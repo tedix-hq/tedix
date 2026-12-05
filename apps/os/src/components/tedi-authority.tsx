@@ -524,12 +524,40 @@ export function EarnedAuthorityPanel({
 				<Text as="span" role="label" tone="secondary">
 					Task-specific authority · what this tedi may actually do
 				</Text>
-				{entrustments.length === 0 ? (
+				{entrustments.length === 0 && profile.ownerGrants.length === 0 ? (
 					<EntrustmentsEmpty />
 				) : (
 					<ul className="m-0 grid list-none gap-1.5 p-0">
 						{entrustments.map((entrustment) => (
 							<EntrustmentRow key={entrustment.id} entrustment={entrustment} />
+						))}
+						{profile.ownerGrants.map((grant) => (
+							<Surface
+								key={grant.activity.id}
+								className="grid min-w-0 gap-1 px-3 py-2.5"
+								render={<li />}
+							>
+								<span className="flex flex-wrap items-center gap-1.5">
+									<Badge variant="info">Granted by owner</Badge>
+									<Badge variant="outline">
+										{ENTRUSTMENT_LEVEL_LABELS[grant.level]}
+									</Badge>
+								</span>
+								<Text
+									as="strong"
+									role="body"
+									tone="strong"
+									weight="medium"
+									className="truncate"
+								>
+									{grant.activity.name}
+								</Text>
+								<Text as="span" role="label" tone="secondary">
+									{grant.activity.taskFamily} ·{" "}
+									{humanize(grant.activity.riskLevel)} risk · turned on by an
+									owner on the Team page, without competency evidence
+								</Text>
+							</Surface>
 						))}
 					</ul>
 				)}
@@ -576,10 +604,11 @@ export function EarnedAuthorityPanel({
 /**
  * Earned authority for one tedi, from the canonical earned-delegation profile.
  *
- * Read-only by construction: every governing verb on `earnedDelegation.*`
- * (grant, restrict, revoke, promote) sits on the `settings:manage` /
- * `earned-delegation:govern` plane and is deliberately not reachable here —
- * the OS shows the evidence, the governance path grants the authority.
+ * Read-only: the evidence-backed verbs on `earnedDelegation.*` (grant,
+ * restrict, revoke, promote) sit on the `settings:manage` /
+ * `earned-delegation:govern` plane and are not reachable here. The one direct
+ * control is the owner's on/off toggle on the Team page
+ * (`tedi-permission-toggles.tsx`); this page shows its result.
  */
 export function TediAuthority({ tediId }: { tediId: string }) {
 	const profile = useQuery({

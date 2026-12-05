@@ -10855,6 +10855,62 @@ export const tediOptimizationSignals = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const tediOwnerPermissions = pgTable(
+	"tedi_owner_permissions",
+	{
+		id: text("id")
+			.primaryKey()
+			.$defaultFn(() => crypto.randomUUID()),
+		organizationId: text("organization_id").notNull(),
+		tediId: text("tedi_id").notNull(),
+		activityId: text("activity_id").notNull(),
+		setting: text("setting").notNull(),
+		revision: bigint("revision", { mode: "number" }).notNull().default(1),
+		setByUserId: text("set_by_user_id").notNull(),
+		createdAt: text("created_at")
+			.notNull()
+			.default(
+				sql.raw(
+					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+				),
+			),
+		updatedAt: text("updated_at")
+			.notNull()
+			.default(
+				sql.raw(
+					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+				),
+			),
+	},
+	(t) => [
+		uniqueIndex("uniq_tedi_owner_permission_activity").on(
+			t["tediId"],
+			t["activityId"],
+		),
+		index("idx_tedi_owner_permission_org").on(t["organizationId"], t["tediId"]),
+		foreignKey({
+			name: "tedi_owner_permissions_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "tedi_owner_permissions_tedi_id_tedis_id_fk",
+			columns: [t["tediId"]],
+			foreignColumns: [referencedColumn("tedis", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "tedi_owner_permissions_activity_id_entrustable_activities_id_fk",
+			columns: [t["activityId"]],
+			foreignColumns: [referencedColumn("entrustable_activities", "id")],
+		})
+			.onDelete("restrict")
+			.onUpdate("no action"),
+	],
+);
 export const tediPluginEvents = pgTable(
 	"tedi_plugin_events",
 	{
@@ -16334,6 +16390,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(tediMuscleMemory), tediMuscleMemory],
 	[getTableName(tediObjectives), tediObjectives],
 	[getTableName(tediOptimizationSignals), tediOptimizationSignals],
+	[getTableName(tediOwnerPermissions), tediOwnerPermissions],
 	[getTableName(tediPluginEvents), tediPluginEvents],
 	[getTableName(tediPluginInstalls), tediPluginInstalls],
 	[getTableName(tediPlugins), tediPlugins],

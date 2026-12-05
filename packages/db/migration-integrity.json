@@ -2312,6 +2312,10 @@
 		{
 			"name": "20261205135736_bedrock_provider_executions/migration.sql",
 			"sha256": "da910c04893c92f85423daeb2c3d45f65ce87a5810874cf69ebbf60cc75df9e0"
+		},
+		{
+			"name": "20261205181609_tedi-owner-permissions/migration.sql",
+			"sha256": "352da38e91ac7af60c08b18f458073daf0a8d63924ab1498876aa74663bd5177"
 		}
 	]
 }

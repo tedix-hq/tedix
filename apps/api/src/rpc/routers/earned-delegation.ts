@@ -11,7 +11,12 @@ import { certifyCompetencyObservation } from "@tedix/db/queries/earned-delegatio
 import { decidePromotionProposal } from "@tedix/db/queries/earned-delegation/decision-settlement";
 import { getDelegationProfile } from "@tedix/db/queries/earned-delegation/entrustments";
 import { recordCompetencyObservation } from "@tedix/db/queries/earned-delegation/observations";
+import {
+	listTediPermissions,
+	setTediOwnerPermission,
+} from "@tedix/db/queries/earned-delegation/owner-permissions";
 import { createPromotionProposal } from "@tedix/db/queries/earned-delegation/promotion-proposals";
+import { invalidateKernelContextCache } from "../../kernel/context-cache";
 import { requireOrgIdOrInput } from "../org-scope";
 import {
 	AUTHZ,
@@ -24,6 +29,7 @@ import {
 	earnedDelegationEvidenceReviewerActor,
 	governanceAuthorityActor,
 	humanDispositionActor,
+	ownerPermissionActor,
 } from "./earned-delegation-access";
 
 const earnedDelegationOs = implement(
@@ -134,6 +140,59 @@ const getProfile = authed.getProfile
 				tediId: input.tediId,
 				now: new Date().toISOString(),
 			});
+		} catch (error) {
+			rethrowEarnedDelegationError(error);
+		}
+	});
+
+const listPermissions = authed.listPermissions
+	.use(AUTHZ.tedisRead)
+	.handler(async ({ input, context }) => {
+		try {
+			return {
+				tediId: input.tediId,
+				permissions: await listTediPermissions(context.db, {
+					organizationId: requireOrgIdOrInput(context, input.organizationId),
+					tediId: input.tediId,
+					now: new Date().toISOString(),
+				}),
+			};
+		} catch (error) {
+			rethrowEarnedDelegationError(error);
+		}
+	});
+
+const setPermission = authed.setPermission
+	.use(AUTHZ.delegationGovern)
+	.handler(async ({ input, context }) => {
+		const actor = ownerPermissionActor(context);
+		if (!actor) {
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only a signed-in organization owner can turn a tedi's permission on or off",
+			);
+		}
+		const organizationId = requireOrgIdOrInput(context, input.organizationId);
+		try {
+			const result = await setTediOwnerPermission(context.db, {
+				organizationId,
+				tediId: input.tediId,
+				activityId: input.activityId,
+				enabled: input.enabled,
+				setByUserId: actor.id,
+				now: new Date().toISOString(),
+				ipAddress: context.headers.get("CF-Connecting-IP"),
+				userAgent: context.headers.get("User-Agent"),
+			});
+			// Dispatch reads permissions from the cached Kernel context.
+			if (result.changed) {
+				invalidateKernelContextCache(
+					context,
+					organizationId,
+					"tedi.permission_changed",
+				);
+			}
+			return result.permission;
 		} catch (error) {
 			rethrowEarnedDelegationError(error);
 		}
@@ -251,6 +310,8 @@ const decideDecision = authed.decideDecision
 
 export const earnedDelegationContractRouter = earnedDelegationOs.router({
 	getProfile,
+	listPermissions,
+	setPermission,
 	createActivity,
 	recordObservation,
 	attestObservation,

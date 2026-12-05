@@ -1427,6 +1427,9 @@ export const tediOperationsSummariesQueryOptions = (tediIds?: string[]) =>
 export const earnedDelegationProfileQueryOptions = (tediId: string) =>
 	osQuery.earnedDelegation.getProfile.queryOptions({ input: { tediId } });
 
+export const tediPermissionsQueryOptions = (tediId: string) =>
+	osQuery.earnedDelegation.listPermissions.queryOptions({ input: { tediId } });
+
 export const runtimeEventsQueryOptions = (
 	input: ClientInput<typeof osApi.cognitiveRuntime.listEvents>,
 ) => osQuery.cognitiveRuntime.listEvents.queryOptions({ input });
@@ -1770,6 +1773,8 @@ export const osQueryKeys = {
 	 * mutations in `connections-actions.ts`.
 	 */
 	connections: () => osQuery.connections.key({ type: "query" }),
+	/** A tedi's delegation profile and its permission list; an owner toggle changes both. */
+	earnedDelegation: () => osQuery.earnedDelegation.key({ type: "query" }),
 	/** Catalog list/detail/summary projections; installs can change installability. */
 	catalog: () => osQuery.catalog.key({ type: "query" }),
 	/**

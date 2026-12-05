@@ -83,3 +83,28 @@ export function earnedDelegationEvidenceReviewerActor(
 	}
 	return governanceAuthorityActor(context);
 }
+
+/**
+ * Who may turn a tedi's permission on or off directly. An owner grant needs
+ * no competency evidence, so it is narrower than evidence-backed governance:
+ * a signed-in organization owner only. Admins, platform principals, API keys,
+ * tedis, and any call arriving through the MCP gateway (a connection an agent
+ * drives, even on the owner's own sign-in) are refused.
+ */
+export function ownerPermissionActor(
+	context: Pick<
+		BaseContext,
+		"authType" | "externalAgentPrincipalId" | "headers" | "user" | "userRole"
+	>,
+): { type: "user"; id: string } | null {
+	if (
+		context.authType !== "user" ||
+		context.userRole !== "owner" ||
+		context.externalAgentPrincipalId ||
+		context.headers.get("X-Tedix-Caller-Type")?.startsWith("mcp-edge") ||
+		typeof context.user?.sub !== "string"
+	) {
+		return null;
+	}
+	return { type: "user", id: context.user.sub };
+}

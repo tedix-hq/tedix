@@ -166,7 +166,7 @@ describe("TediDetailHeader", () => {
 				}}
 			/>,
 		);
-		expect(html).toContain("No active earned permissions.");
+		expect(html).toContain("No active permissions.");
 	});
 
 	it("makes no authority claim when the roster carries no summary", () => {

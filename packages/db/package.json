@@ -432,6 +432,7 @@
 		"./queries/earned-delegation/decision-settlement": "./src/queries/earned-delegation/decision-settlement.ts",
 		"./queries/earned-delegation/entrustments": "./src/queries/earned-delegation/entrustments.ts",
 		"./queries/earned-delegation/observations": "./src/queries/earned-delegation/observations.ts",
+		"./queries/earned-delegation/owner-permissions": "./src/queries/earned-delegation/owner-permissions.ts",
 		"./queries/earned-delegation/promotion-proposals": "./src/queries/earned-delegation/promotion-proposals.ts",
 		"./queries/earned-delegation/reply-draft-career": "./src/queries/earned-delegation/reply-draft-career.ts",
 		"./schema/external-agent-identity": "./src/schema/external-agent-identity.ts",

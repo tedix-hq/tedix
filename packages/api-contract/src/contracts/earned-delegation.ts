@@ -14,6 +14,7 @@ import {
 	PromotionDecisionSchema,
 	TediCareerStageSchema,
 	TediEntrustmentSchema,
+	TediPermissionSchema,
 	TediRoleAssignmentSchema,
 	ValidatedExperienceSchema,
 } from "../schemas/earned-delegation";
@@ -31,6 +32,19 @@ export const DelegationProfileSchema = z.object({
 		TediEntrustmentSchema.extend({
 			effectiveStatus: z.enum(["active", "restricted", "expired", "revoked"]),
 			activity: EntrustableActivitySchema,
+		}),
+	),
+	/**
+	 * Permissions in force only because an owner turned them on, without
+	 * competency evidence. An earned entrustment an owner turned off reads
+	 * `restricted` above.
+	 */
+	ownerGrants: z.array(
+		z.object({
+			activity: EntrustableActivitySchema,
+			level: EntrustmentLevelSchema,
+			grantedByUserId: z.string(),
+			grantedAt: z.iso.datetime(),
 		}),
 	),
 });
@@ -55,6 +69,47 @@ export const earnedDelegationContract = oc
 				}),
 			)
 			.output(DelegationProfileSchema),
+
+		listPermissions: oc
+			.route({
+				method: "GET",
+				path: "/profile/{tediId}/permissions",
+				summary: "List a tedi's permissions, earned and owner-granted",
+				description:
+					"Return every active entrustable activity with the tedi's earned grant, the owner's direct setting, and whether the permission is in force.",
+			})
+			.input(
+				z
+					.object({
+						organizationId: OrganizationIdInputSchema,
+						tediId: z.uuid(),
+					})
+					.strict(),
+			)
+			.output(
+				z.object({
+					tediId: z.uuid(),
+					permissions: z.array(TediPermissionSchema),
+				}),
+			),
+
+		setPermission: oc
+			.route({
+				method: "POST",
+				path: "/profile/{tediId}/permissions/{activityId}",
+				summary: "Turn one of a tedi's permissions on or off as an owner",
+				description:
+					"Signed-in organization owner only; API keys, tedis and agents are refused. Turning on a permission the tedi has not earned records an owner grant. Turning off an earned permission suspends it without deleting the earned record. Every change is audited.",
+			})
+			.input(
+				z.object({
+					organizationId: OrganizationIdInputSchema,
+					tediId: z.uuid(),
+					activityId: z.uuid(),
+					enabled: z.boolean(),
+				}),
+			)
+			.output(TediPermissionSchema),
 
 		createActivity: oc
 			.route({

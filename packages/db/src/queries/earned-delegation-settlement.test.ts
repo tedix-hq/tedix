@@ -14,6 +14,10 @@ import {
 	getDelegationProfile,
 } from "./earned-delegation/entrustments";
 import { recordCompetencyObservation } from "./earned-delegation/observations";
+import {
+	listTediPermissions,
+	setTediOwnerPermission,
+} from "./earned-delegation/owner-permissions";
 import { createPromotionProposal } from "./earned-delegation/promotion-proposals";
 import { assignInitialRoleTrack } from "./earned-delegation/role-assignments";
 
@@ -199,6 +203,30 @@ async function fixture() {
 	return { activity, db, reviewActivity, role, sqlite };
 }
 
+function insertAppliedGrantDecision(sqlite: DatabaseSync, activityId: string) {
+	sqlite
+		.prepare(`
+			INSERT INTO promotion_decisions (
+				id, organization_id, client_proposal_id, input_hash, tedi_id,
+				activity_id, kind, status, to_entrustment_level, target_scope,
+				target_expires_at, target_next_review_at,
+				evidence_observation_ids, evidence_refs, evidence_snapshot,
+				proposed_by_type, proposed_by_id, decided_by_type, decided_by_id,
+				decided_at, applied_at, created_at, updated_at, proposal_expires_at
+			) VALUES (?1, ?2, 'active-grant', 'hash', ?3, ?4, 'grant', 'applied',
+				'autonomous', '{}', ?6, ?6, '["observation"]', '["artifact://grant"]',
+				'{}', 'user', 'owner-1', 'user', 'owner-2', ?5, ?5, ?5, ?5, ?6)
+		`)
+		.run(
+			"00000000-0000-4000-8000-000000000099",
+			ORG,
+			TEDI,
+			activityId,
+			NOW,
+			LATER,
+		);
+}
+
 function insertRoleBoundGrant(
 	sqlite: DatabaseSync,
 	input: { activityId: string; roleAssignmentId: string },
@@ -356,27 +384,7 @@ async function createSingleObservationActivity(
 describe("earned delegation D1 settlement", () => {
 	it("loads active entrustments through relation filters with D1-safe aliases", async () => {
 		const { activity, db, role, sqlite } = await fixture();
-		sqlite
-			.prepare(`
-				INSERT INTO promotion_decisions (
-					id, organization_id, client_proposal_id, input_hash, tedi_id,
-					activity_id, kind, status, to_entrustment_level, target_scope,
-					target_expires_at, target_next_review_at,
-					evidence_observation_ids, evidence_refs, evidence_snapshot,
-					proposed_by_type, proposed_by_id, decided_by_type, decided_by_id,
-					decided_at, applied_at, created_at, updated_at, proposal_expires_at
-				) VALUES (?1, ?2, 'active-grant', 'hash', ?3, ?4, 'grant', 'applied',
-					'autonomous', '{}', ?6, ?6, '["observation"]', '["artifact://grant"]',
-					'{}', 'user', 'owner-1', 'user', 'owner-2', ?5, ?5, ?5, ?5, ?6)
-			`)
-			.run(
-				"00000000-0000-4000-8000-000000000099",
-				ORG,
-				TEDI,
-				activity.id,
-				NOW,
-				LATER,
-			);
+		insertAppliedGrantDecision(sqlite, activity.id);
 		insertRoleBoundGrant(sqlite, {
 			activityId: activity.id,
 			roleAssignmentId: role.id,
@@ -411,6 +419,134 @@ describe("earned delegation D1 settlement", () => {
 				now: NOW,
 			}),
 		).resolves.toEqual([]);
+	});
+
+	it("lets an owner suspend an earned permission and grant an unearned one, audited", async () => {
+		const { activity, db, reviewActivity, role, sqlite } = await fixture();
+		insertAppliedGrantDecision(sqlite, activity.id);
+		insertRoleBoundGrant(sqlite, {
+			activityId: activity.id,
+			roleAssignmentId: role.id,
+		});
+		const scope = { organizationId: ORG, tediId: TEDI };
+		const inForce = async () =>
+			(
+				await getActiveDelegationEntrustmentProjections(db, {
+					organizationId: ORG,
+					tediIds: [TEDI],
+					now: NOW,
+				})
+			).map((projection) => projection.activityId);
+		const toggle = (activityId: string, enabled: boolean) =>
+			setTediOwnerPermission(db, {
+				...scope,
+				activityId,
+				enabled,
+				setByUserId: "owner-1",
+				now: NOW,
+			});
+		const auditActions = () =>
+			sqlite
+				.prepare(
+					"SELECT action FROM audit_events WHERE resource_id = ? ORDER BY rowid",
+				)
+				.all(TEDI)
+				.map((row) => row.action);
+
+		// Asking for the state the evidence already gives writes nothing.
+		expect((await toggle(activity.id, true)).changed).toBe(false);
+		expect((await toggle(reviewActivity.id, false)).changed).toBe(false);
+		expect(auditActions()).toEqual([]);
+
+		const removed = await toggle(activity.id, false);
+		expect(removed.permission).toMatchObject({
+			enabled: false,
+			source: null,
+			earned: { status: "active", level: "autonomous" },
+			ownerSetting: { setting: "removed", setByUserId: "owner-1" },
+		});
+		expect(await inForce()).toEqual([]);
+		const profile = await getDelegationProfile(db, { ...scope, now: NOW });
+		expect(profile.entrustments[0]?.effectiveStatus).toBe("restricted");
+		// The earned record itself is untouched.
+		expect(
+			sqlite
+				.prepare("SELECT status, revision FROM tedi_entrustment_grants")
+				.get(),
+		).toEqual({ status: "active", revision: 1 });
+
+		const granted = await toggle(reviewActivity.id, true);
+		expect(granted.permission).toMatchObject({
+			enabled: true,
+			source: "granted",
+			level: "autonomous",
+			earned: null,
+		});
+		const ownerProjection = (
+			await getActiveDelegationEntrustmentProjections(db, {
+				organizationId: ORG,
+				tediIds: [TEDI],
+				now: NOW,
+			})
+		)[0];
+		expect(ownerProjection).toMatchObject({
+			activityId: reviewActivity.id,
+			level: "autonomous",
+			expiresAt: null,
+			scope: {
+				actions: reviewActivity.actionPatterns,
+				toolIds: reviewActivity.toolIds,
+				environments: ["production"],
+				spendPermission: "none",
+			},
+		});
+		expect(
+			(await getDelegationProfile(db, { ...scope, now: NOW })).ownerGrants,
+		).toMatchObject([
+			{ activity: { id: reviewActivity.id }, grantedByUserId: "owner-1" },
+		]);
+
+		// Turning the earned permission back on clears the owner setting.
+		const restored = await toggle(activity.id, true);
+		expect(restored.permission).toMatchObject({
+			enabled: true,
+			source: "earned",
+			ownerSetting: null,
+		});
+		expect((await inForce()).sort()).toEqual(
+			[activity.id, reviewActivity.id].sort(),
+		);
+		expect(auditActions()).toEqual([
+			"tedi.permission.turned_off",
+			"tedi.permission.turned_on",
+			"tedi.permission.turned_on",
+		]);
+		expect(
+			(await listTediPermissions(db, { ...scope, now: NOW })).map(
+				(permission) => [permission.activity.id, permission.source],
+			),
+		).toEqual([
+			[activity.id, "earned"],
+			[reviewActivity.id, "granted"],
+		]);
+
+		// A new activity version retires the one the owner granted.
+		await createEntrustableActivity(db, {
+			organizationId: ORG,
+			key: reviewActivity.key,
+			version: 2,
+			supersedesId: reviewActivity.id,
+			name: reviewActivity.name,
+			taskFamily: reviewActivity.taskFamily,
+			riskLevel: reviewActivity.riskLevel,
+			maximumLevel: reviewActivity.maximumLevel,
+			actionPatterns: reviewActivity.actionPatterns,
+			toolIds: reviewActivity.toolIds,
+			rubric: { version: 2 },
+			evidencePolicy: reviewActivity.evidencePolicy,
+			now: LATER,
+		});
+		expect(await inForce()).toEqual([activity.id]);
 	});
 
 	it("binds economic value to the proof-certified tedi executor and one org-wide event", async () => {

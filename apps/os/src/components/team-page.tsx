@@ -1,4 +1,5 @@
 import "./tedis.css";
+import { TediPermissionToggles } from "@/components/tedi-permission-toggles";
 import { TediSetupChip } from "@/components/tedi-setup";
 import { tediRoleLabel } from "@/lib/tedi-description";
 import { EntityAvatar } from "@/shared/entity-avatar";
@@ -149,6 +150,11 @@ type TediPermissions = {
 		DelegationProfile["entrustments"][number],
 		"effectiveStatus" | "level"
 	> & { activity: { name: string } })[];
+	/** Permissions in force only because an owner turned them on. */
+	ownerGrants?: readonly {
+		activity: { name: string };
+		level: DelegationProfile["entrustments"][number]["level"];
+	}[];
 };
 
 export interface TediOperationsDetail {
@@ -224,14 +230,18 @@ function TediPermissionSummary({
 	pending?: boolean;
 }) {
 	const grants = [
-		...new Set(
-			profile?.entrustments
+		...new Set([
+			...(profile?.entrustments ?? [])
 				.filter((grant) => grant.effectiveStatus === "active")
 				.map(
 					(grant) =>
 						`${grant.activity.name} (${PERMISSION_LABELS[grant.level]})`,
 				),
-		),
+			...(profile?.ownerGrants ?? []).map(
+				(grant) =>
+					`${grant.activity.name} (${PERMISSION_LABELS[grant.level]}, granted by owner)`,
+			),
+		]),
 	];
 	const track = profile?.activeRole;
 	return (
@@ -241,10 +251,10 @@ function TediPermissionSummary({
 				{grants.length > 0
 					? `${grants.slice(0, 3).join("; ")}${grants.length > 3 ? `; ${grants.length - 3} more in Authority` : ""}.`
 					: profile
-						? "No active earned permissions."
+						? "No active permissions."
 						: pending
 							? "Loading…"
-							: "Earned permissions unavailable."}
+							: "Permissions unavailable."}
 			</Text>
 			{track && (
 				<Text as="span" role="label" tone="secondary" className="break-words">
@@ -282,6 +292,7 @@ export function TediDetailPanel({ detail }: { detail: TediOperationsDetail }) {
 		detail.delegationProfile.entrustments,
 	);
 	const pulse = detail.pulse;
+	const ownerGranted = detail.delegationProfile.ownerGrants?.length ?? 0;
 	return (
 		<Surface className="grid gap-3 px-4 py-3 sm:ml-12">
 			<div className="grid gap-1">
@@ -290,6 +301,9 @@ export function TediDetailPanel({ detail }: { detail: TediOperationsDetail }) {
 				</Text>
 				<Text as="span" role="label" tone="secondary">
 					{entrustments ?? "No earned permissions."}
+					{ownerGranted > 0
+						? ` ${formatCount(ownerGranted)} granted by owner.`
+						: ""}
 				</Text>
 			</div>
 
@@ -408,6 +422,7 @@ export function TediRow({
 	LinkComponent,
 	setupChip,
 	lookupPermissions,
+	permissionControls,
 }: {
 	tedi: TediType;
 	summary?: TediOperationsDetail;
@@ -418,6 +433,8 @@ export function TediRow({
 	LinkComponent?: ComponentType<TediDetailLinkProps>;
 	setupChip?: ReactNode;
 	lookupPermissions?: boolean;
+	/** The permission toggles, shown first when the row is expanded. */
+	permissionControls?: ReactNode;
 }) {
 	useOsFormattingPreferences();
 	const seenAt = tedi.lastActivityAt ?? tedi.lastSeenAt;
@@ -492,6 +509,7 @@ export function TediRow({
 					/>
 				</div>
 			</div>
+			{expanded && permissionControls}
 			{expanded &&
 				(summary ? (
 					<TediDetailPanel detail={summary} />
@@ -738,6 +756,12 @@ function TediRosterPanel({
 									setupChip={<TediSetupChip tediId={tedi.id} />}
 									summary={summariesByTediId[tedi.id]}
 									lookupPermissions
+									permissionControls={
+										<TediPermissionToggles
+											tediId={tedi.id}
+											tediName={tedi.displayName ?? tedi.name}
+										/>
+									}
 									summaryPending={
 										summaries.isPending && summaryIds.includes(tedi.id)
 									}

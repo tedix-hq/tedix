@@ -15,6 +15,7 @@ import {
 	ENTRUSTMENT_STATUSES,
 	type EntrustmentScope,
 	type EvidencePolicy,
+	OWNER_PERMISSION_SETTINGS,
 	PROMOTION_DECISION_KINDS,
 	PROMOTION_DECISION_STATUSES,
 	TEDI_CAREER_STAGES,
@@ -759,7 +760,58 @@ export const tediEntrustmentGrants = sqliteTable(
 	],
 );
 
+/**
+ * An owner's direct setting for one permission of one tedi, kept apart from the
+ * evidence-backed grants above so an earned record is never rewritten by a
+ * toggle. `granted` turns the activity on without competency evidence;
+ * `removed` suspends an earned grant. No row means the earned grant decides.
+ * The row is bound to one activity version: a superseded activity is retired,
+ * so its owner grant stops applying, as an earned grant does.
+ */
+export const tediOwnerPermissions = sqliteTable(
+	"tedi_owner_permissions",
+	{
+		id: text("id")
+			.primaryKey()
+			.$defaultFn(() => crypto.randomUUID()),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		tediId: text("tedi_id")
+			.notNull()
+			.references(() => tedis.id, { onDelete: "cascade" }),
+		activityId: text("activity_id")
+			.notNull()
+			.references(() => entrustableActivities.id, { onDelete: "restrict" }),
+		setting: text("setting", { enum: OWNER_PERMISSION_SETTINGS }).notNull(),
+		revision: integer("revision").notNull().default(1),
+		setByUserId: text("set_by_user_id").notNull(),
+		createdAt: text("created_at")
+			.notNull()
+			.default(sql`(CURRENT_TIMESTAMP)`),
+		updatedAt: text("updated_at")
+			.notNull()
+			.default(sql`(CURRENT_TIMESTAMP)`),
+	},
+	(table) => [
+		uniqueIndex("uniq_tedi_owner_permission_activity").on(
+			table.tediId,
+			table.activityId,
+		),
+		index("idx_tedi_owner_permission_org").on(
+			table.organizationId,
+			table.tediId,
+		),
+		check(
+			"chk_tedi_owner_permission_setting",
+			sql`${table.setting} IN ('granted', 'removed')`,
+		),
+		check("chk_tedi_owner_permission_revision", sql`${table.revision} > 0`),
+	],
+);
+
 export type TediRoleAssignmentRow = typeof tediRoleAssignments.$inferSelect;
+export type TediOwnerPermissionRow = typeof tediOwnerPermissions.$inferSelect;
 export type EntrustableActivityRow = typeof entrustableActivities.$inferSelect;
 export type TediEntrustmentRow = typeof tediEntrustmentGrants.$inferSelect;
 export type CompetencyObservationRow =

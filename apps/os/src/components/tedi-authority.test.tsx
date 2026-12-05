@@ -187,6 +187,7 @@ const profile = (
 		limitations: ["Coverage limited to observed issued Work Items"],
 	},
 	entrustments: [entrustment("e1", "active")],
+	ownerGrants: [],
 	...overrides,
 });
 

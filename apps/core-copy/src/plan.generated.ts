@@ -5311,6 +5311,23 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "tedi_owner_permissions",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"tedi_id": "value",
+			"activity_id": "value",
+			"setting": "value",
+			"revision": "value",
+			"set_by_user_id": "value",
+			"created_at": "value",
+			"updated_at": "value"
+		}
+	},
+	{
 		"table": "tedi_plugin_events",
 		"keys": [
 			"id"

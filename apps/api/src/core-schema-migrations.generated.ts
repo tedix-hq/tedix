@@ -77,4 +77,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261204170654_personal-agent-oauth-claims",
 	"20261204204702_personal-agent-refresh-grants",
 	"20261204214416_runner-throughput",
+	"20261205181611_tedi-owner-permissions",
 ];

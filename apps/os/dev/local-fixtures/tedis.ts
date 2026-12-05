@@ -165,6 +165,91 @@ const roleAssignment = (tediId: string) => ({
 	updatedAt: T2,
 });
 
+/** Permissions the sample organization defines beyond the one each tedi earned. */
+const UNEARNED_ACTIVITIES = [
+	{
+		id: fid("74", 2),
+		key: "send_customer_replies",
+		name: "Send customer replies",
+		description: "Answer routine customer questions without a review step.",
+		taskFamily: "support",
+		riskLevel: "medium" as const,
+		maximumLevel: "autonomous" as const,
+	},
+	{
+		id: fid("74", 3),
+		key: "issue_refunds",
+		name: "Issue refunds",
+		description: "Refund an order within the refund policy.",
+		taskFamily: "billing",
+		riskLevel: "high" as const,
+		maximumLevel: "autonomous" as const,
+	},
+];
+
+/** Owner toggles made in this local session, keyed by tedi and activity. */
+const localOwnerSettings = new Map<string, "granted" | "removed">();
+const settingKey = (tediId: string, activityId: string) =>
+	`${tediId}:${activityId}`;
+
+export const tediPermissions = (tediId: string) => {
+	const earnedActivity = entrustableActivity(tediId);
+	const ownerSetting = (activityId: string) => {
+		const setting = localOwnerSettings.get(settingKey(tediId, activityId));
+		return setting
+			? { setting, setByUserId: "owner@tedix.dev", updatedAt: T4 }
+			: null;
+	};
+	const earnedRemoved = ownerSetting(earnedActivity.id)?.setting === "removed";
+	return [
+		{
+			activity: {
+				id: earnedActivity.id,
+				key: earnedActivity.key,
+				name: earnedActivity.name,
+				description: earnedActivity.description,
+				taskFamily: earnedActivity.taskFamily,
+				riskLevel: earnedActivity.riskLevel,
+				maximumLevel: earnedActivity.maximumLevel,
+			},
+			enabled: !earnedRemoved,
+			source: earnedRemoved ? null : ("earned" as const),
+			level: earnedRemoved ? null : ("execute_reviewed" as const),
+			earned: {
+				level: "execute_reviewed" as const,
+				status: "active" as const,
+				expiresAt: null,
+			},
+			ownerSetting: ownerSetting(earnedActivity.id),
+		},
+		...UNEARNED_ACTIVITIES.map((activity) => {
+			const granted = ownerSetting(activity.id)?.setting === "granted";
+			return {
+				activity,
+				enabled: granted,
+				source: granted ? ("granted" as const) : null,
+				level: granted ? ("autonomous" as const) : null,
+				earned: null,
+				ownerSetting: ownerSetting(activity.id),
+			};
+		}),
+	];
+};
+
+export const setTediPermission = (input: {
+	tediId: string;
+	activityId: string;
+	enabled: boolean;
+}) => {
+	const key = settingKey(input.tediId, input.activityId);
+	const earned = input.activityId === entrustableActivity(input.tediId).id;
+	if (input.enabled === earned) localOwnerSettings.delete(key);
+	else localOwnerSettings.set(key, earned ? "removed" : "granted");
+	return tediPermissions(input.tediId).find(
+		(permission) => permission.activity.id === input.activityId,
+	)!;
+};
+
 export const delegationProfile = (tediId: string) => ({
 	tediId,
 	activeRole: roleAssignment(tediId),
@@ -256,10 +341,23 @@ export const delegationProfile = (tediId: string) => ({
 			grantedById: "owner@tedix.dev",
 			createdAt: T2,
 			updatedAt: T4,
-			effectiveStatus: "active" as const,
+			effectiveStatus:
+				localOwnerSettings.get(
+					settingKey(tediId, entrustableActivity(tediId).id),
+				) === "removed"
+					? ("restricted" as const)
+					: ("active" as const),
 			activity: entrustableActivity(tediId),
 		},
 	],
+	ownerGrants: tediPermissions(tediId)
+		.filter((permission) => permission.source === "granted")
+		.map((permission) => ({
+			activity: { ...entrustableActivity(tediId), ...permission.activity },
+			level: "autonomous" as const,
+			grantedByUserId: "owner@tedix.dev",
+			grantedAt: T4,
+		})),
 });
 
 export const operationsSummary = (

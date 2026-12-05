@@ -5,6 +5,7 @@ import {
 	governanceAuthorityActor,
 	hasEarnedDelegationGovernanceAuthority,
 	humanDispositionActor,
+	ownerPermissionActor,
 } from "./earned-delegation-access";
 
 type AuthorityContext = Parameters<
@@ -183,5 +184,32 @@ describe("earned delegation governance access", () => {
 		expect(
 			humanDispositionActor(actorContext({ authType: "service-binding" })),
 		).toBeNull();
+	});
+	it("lets only a signed-in owner toggle a tedi's permission", () => {
+		const owner = {
+			authType: "user" as const,
+			userRole: "owner",
+			user: { sub: "user-1" } as never,
+			externalAgentPrincipalId: undefined,
+			headers: new Headers(),
+		};
+		expect(ownerPermissionActor(owner)).toEqual({ type: "user", id: "user-1" });
+		for (const refused of [
+			{ ...owner, userRole: "admin" },
+			{
+				...owner,
+				userRole: "member",
+				user: { sub: "user-1", roles: ["platform-admin"] } as never,
+			},
+			{ ...owner, externalAgentPrincipalId: "agent-1" },
+			{
+				...owner,
+				headers: new Headers({ "X-Tedix-Caller-Type": "mcp-edge-user" }),
+			},
+			{ ...owner, authType: "apikey" as const },
+			{ ...owner, authType: "tedi" as const },
+		]) {
+			expect(ownerPermissionActor(refused)).toBeNull();
+		}
 	});
 });

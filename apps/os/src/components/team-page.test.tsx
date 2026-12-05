@@ -25,17 +25,26 @@ const tedisApi = vi.hoisted(() => ({
 const runtimeEntitlementsApi = vi.hoisted(() => ({
 	get: vi.fn(),
 }));
+const permissionsApi = vi.hoisted(() => ({
+	getProfile: vi.fn().mockResolvedValue({ activeRole: null, entrustments: [] }),
+	listPermissions: vi.fn(),
+	setPermission: vi.fn(),
+}));
+const viewer = vi.hoisted(() => ({ role: "owner" }));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		earnedDelegation: {
-			getProfile: vi
-				.fn()
-				.mockResolvedValue({ activeRole: null, entrustments: [] }),
-		},
+		earnedDelegation: permissionsApi,
 		runtimeEntitlements: runtimeEntitlementsApi,
 		tedis: tedisApi,
 	},
+}));
+
+vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
+	useOsOperationalContext: () => ({
+		data: { authority: { role: viewer.role, permissions: [] } },
+	}),
 }));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -201,6 +210,23 @@ describe("TediRow", () => {
 		expect(html).toContain("Primary model: Atlas");
 		expect(html).toContain("Review changes (act with prior approval)");
 		expect(html).not.toContain("Publish releases");
+		expect(
+			renderToStaticMarkup(
+				<TediRow
+					tedi={baseTedi}
+					summary={{
+						...baseDetail,
+						delegationProfile: {
+							activeRole: null,
+							entrustments: [],
+							ownerGrants: [
+								{ activity: { name: "Send replies" }, level: "autonomous" },
+							],
+						},
+					}}
+				/>,
+			),
+		).toContain("Send replies (act independently, granted by owner)");
 		expect(html).toContain(
 			"Earned-authority stage: Operator (Engineering Lead)",
 		);
@@ -432,16 +458,93 @@ describe("TeamPage", () => {
 
 		expect(container.textContent).toContain("What it may do: Loading…");
 		expect(container.textContent).toContain("Setup · loading…");
-		expect(container.textContent).not.toContain(
-			"Earned permissions unavailable",
-		);
+		expect(container.textContent).not.toContain("Permissions unavailable");
 
 		summaries.resolve({ data: [] });
 		setup.resolve({ items: [] });
 		await flush();
 
-		expect(container.textContent).toContain("No active earned permissions.");
+		expect(container.textContent).toContain("No active permissions.");
 		expect(container.textContent).toContain("Setup · not needed");
+	});
+
+	it("lets an owner toggle a permission and shows others a read-only state", async () => {
+		const permission = (
+			id: string,
+			name: string,
+			state: Record<string, unknown>,
+		) => ({
+			activity: {
+				id,
+				key: id,
+				name,
+				description: null,
+				taskFamily: "support",
+				riskLevel: "medium",
+				maximumLevel: "autonomous",
+			},
+			enabled: false,
+			source: null,
+			level: null,
+			earned: null,
+			ownerSetting: null,
+			...state,
+		});
+		permissionsApi.listPermissions.mockResolvedValue({
+			tediId: baseTedi.id,
+			permissions: [
+				permission("a1", "Review changes", {
+					enabled: true,
+					source: "earned",
+					level: "execute_reviewed",
+				}),
+				permission("a2", "Send replies", {
+					enabled: true,
+					source: "granted",
+					level: "autonomous",
+				}),
+				permission("a3", "Issue refunds", {}),
+			],
+		});
+		permissionsApi.setPermission.mockResolvedValue(
+			permission("a3", "Issue refunds", { enabled: true, source: "granted" }),
+		);
+		const expand = async (container: HTMLElement) => {
+			await flush();
+			await act(async () => {
+				container
+					.querySelector<HTMLElement>('[aria-label="Expand CTO Tedi details"]')
+					?.click();
+			});
+			await flush();
+		};
+
+		viewer.role = "owner";
+		const owner = renderPage();
+		await expand(owner);
+		expect(owner.textContent).toContain("Review changesEarned");
+		expect(owner.textContent).toContain("Send repliesGranted by owner");
+		expect(owner.textContent).toContain("Issue refundsOff, not earned yet");
+		await act(async () => {
+			owner
+				.querySelector<HTMLElement>('[aria-label="Issue refunds for CTO Tedi"]')
+				?.click();
+		});
+		await flush();
+		expect(permissionsApi.setPermission).toHaveBeenCalledWith({
+			tediId: baseTedi.id,
+			activityId: "a3",
+			enabled: true,
+		});
+
+		viewer.role = "admin";
+		const admin = renderPage();
+		await expand(admin);
+		expect(admin.textContent).toContain("Send repliesGranted by owner");
+		expect(admin.textContent).toContain("Only an owner can turn one on or off");
+		expect(
+			admin.querySelector('[aria-label="Issue refunds for CTO Tedi"]'),
+		).toBeNull();
 	});
 
 	it("shows one actionable notice when inference is blocked", async () => {

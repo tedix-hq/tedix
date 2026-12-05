@@ -147,6 +147,8 @@
 	"tedi_entrustment_grants.chk_tedi_entrustment_grant_status: check must be ported by its lane",
 	"tedi_entrustment_grants.chk_tedi_entrustment_grant_revision: check must be ported by its lane",
 	"tedi_entrustment_grants.chk_tedi_entrustment_grant_authority: check must be ported by its lane",
+	"tedi_owner_permissions.chk_tedi_owner_permission_setting: check must be ported by its lane",
+	"tedi_owner_permissions.chk_tedi_owner_permission_revision: check must be ported by its lane",
 	"tedi_rationale_records.idx_rationale_completed_category_created: expression or partial index must be ported by its lane",
 	"tedi_role_assignments.uniq_tedi_role_assignment_active: expression or partial index must be ported by its lane",
 	"tedi_role_assignments.chk_tedi_role_assignment_status: check must be ported by its lane",

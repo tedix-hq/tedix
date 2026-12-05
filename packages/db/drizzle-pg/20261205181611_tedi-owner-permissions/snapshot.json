@@ -1,0 +1,397 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "bca34c9d-8e60-47d4-a023-3d137bf275c8",
+	"prevIds": ["f970d738-b19d-40ef-9361-8a96751d0ab7"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "tedi_owner_permissions"],
+			"writes": [
+				"s|tbl|public.tedi_owner_permissions",
+				"n|tbl|public.tedi_owner_permissions",
+				"e|tbl|public.tedi_owner_permissions",
+				"n|rel|public.tedi_owner_permissions",
+				"n|type|public.tedi_owner_permissions",
+				"n|rel|public.tedi_owner_permissions_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_owner_permissions",
+				"uniq_tedi_owner_permission_activity"
+			],
+			"writes": [
+				"s|idx|public.uniq_tedi_owner_permission_activity",
+				"n|idx|public.uniq_tedi_owner_permission_activity",
+				"e|idx|public.uniq_tedi_owner_permission_activity",
+				"n|rel|public.uniq_tedi_owner_permission_activity"
+			],
+			"reads": [
+				"n|tbl|public.tedi_owner_permissions",
+				"n|sch|public",
+				"n|col|public.tedi_owner_permissions.tedi_id",
+				"n|col|public.tedi_owner_permissions.activity_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_owner_permissions",
+				"idx_tedi_owner_permission_org"
+			],
+			"writes": [
+				"s|idx|public.idx_tedi_owner_permission_org",
+				"n|idx|public.idx_tedi_owner_permission_org",
+				"e|idx|public.idx_tedi_owner_permission_org",
+				"n|rel|public.idx_tedi_owner_permission_org"
+			],
+			"reads": [
+				"n|tbl|public.tedi_owner_permissions",
+				"n|sch|public",
+				"n|col|public.tedi_owner_permissions.organization_id",
+				"n|col|public.tedi_owner_permissions.tedi_id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "tedi_owner_permissions"],
+			"writes": [
+				"s|fk|public.tedi_owner_permissions.tedi_owner_permissions_organization_id_organizations_id_fk",
+				"n|fk|public.tedi_owner_permissions.tedi_owner_permissions_organization_id_organizations_id_fk",
+				"e|fk|public.tedi_owner_permissions.tedi_owner_permissions_organization_id_organizations_id_fk",
+				"n|con|public.tedi_owner_permissions.tedi_owner_permissions_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_owner_permissions",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.tedi_owner_permissions.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "tedi_owner_permissions"],
+			"writes": [
+				"s|fk|public.tedi_owner_permissions.tedi_owner_permissions_tedi_id_tedis_id_fk",
+				"n|fk|public.tedi_owner_permissions.tedi_owner_permissions_tedi_id_tedis_id_fk",
+				"e|fk|public.tedi_owner_permissions.tedi_owner_permissions_tedi_id_tedis_id_fk",
+				"n|con|public.tedi_owner_permissions.tedi_owner_permissions_tedi_id_tedis_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_owner_permissions",
+				"n|sch|public",
+				"n|tbl|public.tedis",
+				"n|sch|public",
+				"n|col|public.tedi_owner_permissions.tedi_id",
+				"n|col|public.tedis.id",
+				"e|uniqueness|public.tedis.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "tedi_owner_permissions"],
+			"writes": [
+				"s|fk|public.tedi_owner_permissions.tedi_owner_permissions_activity_id_entrustable_activities_id_fk",
+				"n|fk|public.tedi_owner_permissions.tedi_owner_permissions_activity_id_entrustable_activities_id_fk",
+				"e|fk|public.tedi_owner_permissions.tedi_owner_permissions_activity_id_entrustable_activities_id_fk",
+				"n|con|public.tedi_owner_permissions.tedi_owner_permissions_activity_id_entrustable_activities_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_owner_permissions",
+				"n|sch|public",
+				"n|tbl|public.entrustable_activities",
+				"n|sch|public",
+				"n|col|public.tedi_owner_permissions.activity_id",
+				"n|col|public.entrustable_activities.id",
+				"e|uniqueness|public.entrustable_activities.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "tedi_owner_permissions",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "tedi_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "activity_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "setting",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "revision",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "1",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "set_by_user_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "created_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "updated_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "uniq_tedi_owner_permission_activity",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "tedi_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "activity_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "idx_tedi_owner_permission_org",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "tedi_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "tedi_owner_permissions_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "tedi_owner_permissions_tedi_id_tedis_id_fk",
+				"nameExplicit": true,
+				"columns": ["tedi_id"],
+				"schemaTo": "public",
+				"tableTo": "tedis",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "tedi_owner_permissions_activity_id_entrustable_activities_id_fk",
+				"nameExplicit": true,
+				"columns": ["activity_id"],
+				"schemaTo": "public",
+				"tableTo": "entrustable_activities",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "RESTRICT",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_owner_permissions",
+				"name": "tedi_owner_permissions_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

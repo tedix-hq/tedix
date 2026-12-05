@@ -1,16 +1,19 @@
-import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
+import { ownerGrantLevel } from "@tedix/api-contract/schemas/earned-delegation";
+import { and, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonRead } from "../../core-store/dialect";
 import {
 	competencyObservationAttestations,
 	competencyObservations,
 	delegationValueClaims,
+	entrustableActivities,
 	tediRoleAssignments,
 } from "../../schema/earned-delegation";
 import { workAttempts, workItems } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import { requireScopedTedi } from "./authority-policy";
 import { evaluateDelegationYield } from "./delegation-yield";
+import { listOwnerPermissionSettings } from "./owner-permissions";
 import { evaluateValidatedExperience } from "./validated-experience";
 
 type AttestationForEvaluation =
@@ -39,9 +42,16 @@ export interface ActiveDelegationEntrustmentProjection {
 	};
 }
 
+/** Where an owner grant applies; dispatch defaults to this environment. */
+const OWNER_GRANT_ENVIRONMENTS = ["production"];
+
 /**
- * Load the currently usable earned-delegation grants without a join-shaped
- * result. RQB v2 gives every selected field a stable alias and expresses the
+ * Load the permissions a tedi may act on now: usable earned-delegation grants,
+ * minus those an owner turned off, plus those an owner granted directly. An
+ * owner grant covers the whole activity definition in production, with no
+ * spending and no expiry, and is identified by its own row and revision.
+ *
+ * RQB v2 gives every selected field a stable alias and expresses the
  * activity, decision, and optional role constraints as relation filters.
  */
 export async function getActiveDelegationEntrustmentProjections(
@@ -49,7 +59,7 @@ export async function getActiveDelegationEntrustmentProjections(
 	input: { organizationId: string; tediIds: string[]; now: string },
 ): Promise<ActiveDelegationEntrustmentProjection[]> {
 	if (input.tediIds.length === 0) return [];
-	const rowBatches = await Promise.all(
+	const earnedRowBatches = Promise.all(
 		chunkForBoundParams([...new Set(input.tediIds)], 50).map((tediIds) =>
 			db.query.tediEntrustmentGrants.findMany({
 				columns: {
@@ -99,11 +109,27 @@ export async function getActiveDelegationEntrustmentProjections(
 			}),
 		),
 	);
+	const tediIds = [...new Set(input.tediIds)];
+	const [rowBatches, ownerSettings] = await Promise.all([
+		earnedRowBatches,
+		listOwnerPermissionSettings(db, {
+			organizationId: input.organizationId,
+			tediIds,
+		}),
+	]);
+	const pairKey = (tediId: string, activityId: string) =>
+		`${tediId}:${activityId}`;
+	const removed = new Set(
+		ownerSettings
+			.filter((setting) => setting.setting === "removed")
+			.map((setting) => pairKey(setting.tediId, setting.activityId)),
+	);
 	const rows = rowBatches.flat();
-	return rows.flatMap((row) => {
+	const earned = rows.flatMap((row) => {
 		if (!row.activity || row.activity.version !== row.activityVersion)
 			return [];
 		if (row.level !== "autonomous" && row.level !== "delegate") return [];
+		if (removed.has(pairKey(row.tediId, row.activity.id))) return [];
 		return [
 			{
 				grantId: row.id,
@@ -122,6 +148,74 @@ export async function getActiveDelegationEntrustmentProjections(
 			},
 		];
 	});
+
+	const earnedPairs = new Set(
+		earned.map((projection) =>
+			pairKey(projection.tediId, projection.activityId),
+		),
+	);
+	const granted = ownerSettings.filter(
+		(setting) =>
+			setting.setting === "granted" &&
+			!earnedPairs.has(pairKey(setting.tediId, setting.activityId)),
+	);
+	if (granted.length === 0) return earned;
+	const activityBatches = await Promise.all(
+		chunkForBoundParams(
+			[...new Set(granted.map((setting) => setting.activityId))],
+			50,
+		).map((activityIds) =>
+			db
+				.select()
+				.from(entrustableActivities)
+				.where(
+					and(
+						inArray(entrustableActivities.id, activityIds),
+						eq(entrustableActivities.status, "active"),
+						or(
+							eq(entrustableActivities.organizationId, input.organizationId),
+							isNull(entrustableActivities.organizationId),
+						),
+					),
+				),
+		),
+	);
+	const activities = new Map(
+		activityBatches.flat().map((activity) => [activity.id, activity]),
+	);
+	return [
+		...earned,
+		...granted.flatMap((setting) => {
+			const activity = activities.get(setting.activityId);
+			if (!activity) return [];
+			const level = ownerGrantLevel(activity.maximumLevel);
+			if (level !== "autonomous") return [];
+			return [
+				{
+					grantId: setting.id,
+					grantRevision: setting.revision,
+					decisionId: `owner-permission:${setting.id}`,
+					activityId: activity.id,
+					activityVersion: activity.version,
+					expiresAt: null,
+					level,
+					tediId: setting.tediId,
+					taskFamily: activity.taskFamily,
+					riskLevel: activity.riskLevel,
+					actionPatterns: activity.actionPatterns,
+					activityToolIds: activity.toolIds,
+					scope: {
+						actions: activity.actionPatterns,
+						toolIds: activity.toolIds,
+						environments: OWNER_GRANT_ENVIRONMENTS,
+						spendPermission: "none" as const,
+						budgetPolicyId: null,
+						constraints: {},
+					},
+				},
+			];
+		}),
+	];
 }
 
 export async function getDelegationProfile(
@@ -131,7 +225,7 @@ export async function getDelegationProfile(
 	const observationScanLimit = 1_000;
 	const attestationBatchSize = 50;
 	await requireScopedTedi(db, input.organizationId, input.tediId);
-	const [roles, grants, observationRows] = await Promise.all([
+	const [roles, grants, observationRows, ownerSettings] = await Promise.all([
 		db
 			.select()
 			.from(tediRoleAssignments)
@@ -182,7 +276,37 @@ export async function getDelegationProfile(
 				desc(competencyObservations.id),
 			)
 			.limit(observationScanLimit + 1),
+		listOwnerPermissionSettings(db, {
+			organizationId: input.organizationId,
+			tediIds: [input.tediId],
+		}),
 	]);
+	const removedByOwner = new Set(
+		ownerSettings
+			.filter((setting) => setting.setting === "removed")
+			.map((setting) => setting.activityId),
+	);
+	const grantedSettings = ownerSettings.filter(
+		(setting) => setting.setting === "granted",
+	);
+	const grantedActivities = (
+		await Promise.all(
+			chunkForBoundParams(
+				grantedSettings.map((setting) => setting.activityId),
+				50,
+			).map((activityIds) =>
+				db
+					.select()
+					.from(entrustableActivities)
+					.where(
+						and(
+							inArray(entrustableActivities.id, activityIds),
+							eq(entrustableActivities.status, "active"),
+						),
+					),
+			),
+		)
+	).flat();
 	const truncated = observationRows.length > observationScanLimit;
 	const observations = observationRows.slice(0, observationScanLimit);
 	const observationIds = observations.map((observation) => observation.id);
@@ -321,16 +445,43 @@ export async function getDelegationProfile(
 			),
 			truncated,
 		}),
+		// An earned grant an owner turned off is not in force, so it reads
+		// restricted; the earned row itself is unchanged.
 		entrustments: grants.map(({ grant, activity }) => ({
 			...grant,
 			effectiveStatus:
 				grant.status === "active" &&
 				(!grant.expiresAt || grant.expiresAt > input.now)
-					? ("active" as const)
+					? removedByOwner.has(grant.activityId)
+						? ("restricted" as const)
+						: ("active" as const)
 					: grant.status === "active"
 						? ("expired" as const)
 						: grant.status,
 			activity,
 		})),
+		// Only what is in force because an owner turned it on: a permission
+		// the tedi also holds through an active earned grant is listed above.
+		ownerGrants: grantedSettings.flatMap((setting) => {
+			const activity = grantedActivities.find(
+				(candidate) => candidate.id === setting.activityId,
+			);
+			const earnedActive = grants.some(
+				({ grant }) =>
+					grant.activityId === setting.activityId &&
+					grant.status === "active" &&
+					(!grant.expiresAt || grant.expiresAt > input.now),
+			);
+			return activity && !earnedActive
+				? [
+						{
+							activity,
+							level: ownerGrantLevel(activity.maximumLevel),
+							grantedByUserId: setting.setByUserId,
+							grantedAt: setting.updatedAt,
+						},
+					]
+				: [];
+		}),
 	};
 }

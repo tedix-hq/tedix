@@ -322,6 +322,68 @@ export const TediEntrustmentSchema = z.object({
 	updatedAt: IsoDateTimeSchema,
 });
 
+/**
+ * An owner's direct setting for one permission (an entrustable activity) of one
+ * tedi. `granted` turns it on without competency evidence; `removed` turns off
+ * a permission the tedi earned. No setting means the earned grant decides.
+ */
+export const OWNER_PERMISSION_SETTINGS = ["granted", "removed"] as const;
+export const OwnerPermissionSettingSchema = z.enum(OWNER_PERMISSION_SETTINGS);
+export type OwnerPermissionSetting = z.infer<
+	typeof OwnerPermissionSettingSchema
+>;
+
+/**
+ * The level an owner grant gives: act independently, never above the
+ * activity's ceiling and never the right to delegate further.
+ */
+export function ownerGrantLevel(
+	maximumLevel: EntrustmentLevel,
+): EntrustmentLevel {
+	return ENTRUSTMENT_LEVELS[
+		Math.min(
+			ENTRUSTMENT_LEVELS.indexOf(maximumLevel),
+			ENTRUSTMENT_LEVELS.indexOf("autonomous"),
+		)
+	]!;
+}
+
+/** One permission of a tedi: what it earned, what an owner set, and the result. */
+export const TediPermissionSchema = z.object({
+	activity: EntrustableActivitySchema.pick({
+		id: true,
+		key: true,
+		name: true,
+		description: true,
+		taskFamily: true,
+		riskLevel: true,
+		maximumLevel: true,
+	}),
+	/** Whether the tedi may use this permission now. */
+	enabled: z.boolean(),
+	/** Why it is on: earned through evidence, or granted by an owner. */
+	source: z.enum(["earned", "granted"]).nullable(),
+	/** The level in force while enabled. */
+	level: EntrustmentLevelSchema.nullable(),
+	/** The evidence-backed grant on record, whatever its current status. */
+	earned: z
+		.object({
+			level: EntrustmentLevelSchema,
+			status: EntrustmentStatusSchema,
+			expiresAt: IsoDateTimeSchema.nullable(),
+		})
+		.nullable(),
+	/** The owner's direct setting, when one exists. */
+	ownerSetting: z
+		.object({
+			setting: OwnerPermissionSettingSchema,
+			setByUserId: z.string(),
+			updatedAt: IsoDateTimeSchema,
+		})
+		.nullable(),
+});
+export type TediPermission = z.infer<typeof TediPermissionSchema>;
+
 export const CompetencyObservationSchema = z
 	.object({
 		id: z.uuid(),

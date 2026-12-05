@@ -49,8 +49,10 @@ import {
 	RATIONALES,
 	runtimeProvenanceNulls,
 	SCHEDULES,
+	setTediPermission,
 	skillRunSummary,
 	SKILLS,
+	tediPermissions,
 	TEDIS,
 	WORKFLOW_DEFINITIONS,
 	WORKFLOW_HEALTH,
@@ -881,6 +883,11 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 	"memoryGraph/graph/visualization": () => KNOWLEDGE_GRAPH,
 	"earnedDelegation/getProfile": (input: { tediId: string }) =>
 		delegationProfile(input.tediId),
+	"earnedDelegation/listPermissions": (input: { tediId: string }) => ({
+		tediId: input.tediId,
+		permissions: tediPermissions(input.tediId),
+	}),
+	"earnedDelegation/setPermission": setTediPermission,
 	"growthSnapshots/latest": (input: { tediId: string }) =>
 		growthSnapshot(input.tediId),
 

@@ -53,6 +53,14 @@ A tedi acts under its own identity rather than signing in as the person who
 asked. The requester stays on the record, but their permissions are not
 copied to the tedi.
 
+The **Team** page lists each tedi's permissions. A permission marked **Earned**
+came from verified work. An organization owner can also open a tedi's row and
+turn a permission on or off there. A permission the owner turned on reads
+**Granted by owner**; an earned one the owner turned off stays on record and
+can be turned back on. Only a signed-in owner can change these, and each change
+is written to the audit log. Other people see the same list without the
+switches.
+
 ## Project Work operators
 
 An organization owner can delegate accepting, completing and cancelling Work
