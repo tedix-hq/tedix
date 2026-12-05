@@ -3,6 +3,14 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.9 (2026-12-05)
+
+### Patch Changes
+
+- 93b571e: Accept multiple evidence entries in independent Check verdicts so the runner can record the verdict on the first try.
+- 3fa2af5: Read all pages of a Work Item’s Attempt history when verifying who landed a commit, so long histories no longer stall settlement.
+- 5d5a980: Reuse the pending owner approval when a runner with a stored key starts again. After approval, the next start saves the runner’s M2M credential.
+
 ## 0.43.8 (2026-12-05)
 
 ### Patch Changes
