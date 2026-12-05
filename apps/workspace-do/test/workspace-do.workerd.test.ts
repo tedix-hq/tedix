@@ -5774,6 +5774,99 @@ describe("WorkspaceDO", () => {
 		},
 	);
 
+	test("four workspace chats can use the sandbox concurrently and recover from timeouts", async () => {
+		await seedCore();
+		const own = { ...scope, workspaceId: crypto.randomUUID() };
+		await seedWorkspaceRows([own]);
+		const ws = workspace(own);
+		await ws.limitCodeRuns(own, 2_000);
+		const read = {
+			code: `export default async (env) => {
+				await new Promise(resolve => setTimeout(resolve, 100));
+				await env.work.listOpen();
+				return "board read";
+			}`,
+		};
+		const slow = {
+			code: `export default async () => {
+				await new Promise(resolve => setTimeout(resolve, 20_000));
+				return "too late";
+			}`,
+		};
+		await ws.scriptModel(own, [
+			read,
+			slow,
+			slow,
+			slow,
+			read,
+			{ text: "Done." },
+		]);
+		const turns = await Promise.all(
+			Array.from({ length: 4 }, (_, chat) =>
+				ws.sendTurn(own, {
+					actorId: "u1",
+					actorKind: "user",
+					text: `Read the board in chat ${chat}`,
+					isolate: false,
+				}),
+			),
+		);
+		expect(new Set(turns.map((turn) => turn.conversationId)).size).toBe(4);
+		await Promise.all(
+			turns.map(async ({ turnId, conversationId }) => {
+				expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
+					status: "finished",
+					text: "Done.",
+				});
+				const results = (await ws.readMessages(own, conversationId)).filter(
+					(message) => message.role === "toolResult",
+				);
+				expect(results.map((result) => result.isError)).toEqual([
+					false,
+					true,
+					true,
+					true,
+					false,
+				]);
+				expect(JSON.stringify(results[0]?.content)).toContain("board read");
+				for (const result of results.slice(1, -1))
+					expect(JSON.stringify(result.content)).toContain(
+						sandboxTimeoutError(2_000),
+					);
+				expect(JSON.stringify(results.at(-1)?.content)).toContain("board read");
+			}),
+		);
+	});
+
+	test("a saturated sandbox waits briefly, reports busy, and admits the next run when a slot clears", async () => {
+		const held: Array<() => void> = [];
+		const loader = {
+			load: () => ({
+				getEntrypoint: () => ({
+					run: async () => {
+						await new Promise<void>((resolve) => held.push(resolve));
+						return { ok: true, logs: [] };
+					},
+				}),
+			}),
+		} as unknown as WorkerLoader;
+		const sandbox = createLoaderSandbox(loader, COMPATIBILITY_DATE);
+		const input = { code: "export default async () => true", env: {} };
+		const active = Array.from({ length: 8 }, () => sandbox.run(input));
+		expect(await sandbox.run(input)).toMatchObject({
+			ok: false,
+			error:
+				"Too many workspace code runs are active. Wait for one to finish, then try this call again.",
+		});
+		expect(held).toHaveLength(8);
+		const queued = sandbox.run(input);
+		for (const finish of held.splice(0)) finish();
+		await Promise.all(active);
+		expect(held).toHaveLength(1);
+		held.shift()?.();
+		expect(await queued).toMatchObject({ ok: true });
+	});
+
 	test("code that runs out of time, cannot load or exports nothing fails its run, not the caller", async () => {
 		const sandbox = createLoaderSandbox(testEnv.LOADER, COMPATIBILITY_DATE);
 		const slow = await sandbox.run({

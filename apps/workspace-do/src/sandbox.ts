@@ -17,12 +17,12 @@ import type {
 } from "./runtime";
 
 export const SANDBOX_TIMEOUT_MS = 60_000;
+// Keep room under the Durable Object's ten-worker limit for other Loader calls.
+const MAX_ACTIVE_SANDBOXES = 8;
+const SANDBOX_WAIT_MS = 2_000;
+const SANDBOX_BUSY =
+	"Too many workspace code runs are active. Wait for one to finish, then try this call again.";
 
-/**
- * A run whose time is up is no longer waited for. Nothing can halt a loaded
- * Worker, so its code may go on executing; the workspace refuses the calls it
- * makes from then on. The model is told that earlier calls may have applied.
- */
 export function sandboxTimeoutError(timeoutMs: number): string {
 	return `The code did not finish within ${Math.round(timeoutMs / 1000)} s, so its result is unknown. Calls it made before then may have taken effect; later ones are refused. Read the current state before you repeat a change, and split long work into shorter runs.`;
 }
@@ -34,7 +34,6 @@ export function sandboxTimeoutError(timeoutMs: number): string {
  */
 export const SANDBOX_HARNESS = `
 import { WorkerEntrypoint } from "cloudflare:workers";
-import * as agent from "./agent.js";
 const MAX_LOGS = 200;
 function show(value) {
 	if (typeof value === "string") return value;
@@ -67,17 +66,31 @@ function unwrap(env) {
 }
 export default class extends WorkerEntrypoint {
 	// Binding stubs arrive as the RPC argument: a loader manifest env cannot carry them.
-	async run(env) {
+	async run(env, timeoutMs, timeoutError) {
 		const logs = [];
 		const capture = (...args) => { if (logs.length < MAX_LOGS) logs.push(args.map(show).join(" ")); };
 		for (const level of ["log", "info", "warn", "error", "debug"]) console[level] = capture;
+		let timer;
 		try {
-			const main = agent.default;
-			if (typeof main !== "function") throw new Error("Module must export default async (env) => …");
-			const result = await main(unwrap(env ?? {}));
-			return { ok: true, result: result === undefined ? undefined : JSON.parse(JSON.stringify(result)), logs };
-		} catch (error) {
-			return { ok: false, logs, error: failure(error) };
+			// Return from the RPC on timeout so workerd can release the Worker
+			// and its argument stubs. Include module evaluation in the deadline.
+			return await Promise.race([
+				new Promise(resolve => {
+					timer = setTimeout(() => resolve({ ok: false, logs: [], error: timeoutError }), timeoutMs);
+				}),
+				(async () => {
+					try {
+						const { default: main } = await import("./agent.js");
+						if (typeof main !== "function") throw new Error("Module must export default async (env) => …");
+						const result = await main(unwrap(env ?? {}));
+						return { ok: true, result: result === undefined ? undefined : JSON.parse(JSON.stringify(result)), logs };
+					} catch (error) {
+						return { ok: false, logs, error: failure(error) };
+					}
+				})(),
+			]);
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 }
@@ -86,8 +99,14 @@ export default class extends WorkerEntrypoint {
 interface SandboxEntrypoint {
 	run(
 		env: Record<string, unknown>,
+		timeoutMs: number,
+		timeoutError: string,
 	): Promise<Omit<SandboxRunResult, "durationMs">>;
-	[Symbol.dispose]?(): void;
+}
+
+function disposable(handle: object): Disposable | undefined {
+	if (Symbol.dispose in handle && typeof handle[Symbol.dispose] === "function")
+		return handle as Disposable;
 }
 
 export function createLoaderSandbox(
@@ -98,11 +117,40 @@ export function createLoaderSandbox(
 		surface: "workspace_object_code",
 		reason: "workspace_turn_code",
 	});
+	let active = 0;
+	const waiters = new Set<() => void>();
+
+	async function acquire() {
+		if (active < MAX_ACTIVE_SANDBOXES) {
+			active++;
+			return true;
+		}
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			return await new Promise<boolean>((resolve) => {
+				const wake = () => resolve(true);
+				waiters.add(wake);
+				timer = setTimeout(() => {
+					waiters.delete(wake);
+					resolve(false);
+				}, SANDBOX_WAIT_MS);
+			});
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
 	return {
 		async run(input: SandboxRunInput): Promise<SandboxRunResult> {
 			const started = Date.now();
 			const timeoutMs = input.timeoutMs ?? SANDBOX_TIMEOUT_MS;
-			let timer: ReturnType<typeof setTimeout> | undefined;
+			const failed = (error: string): SandboxRunResult => ({
+				ok: false,
+				logs: [],
+				error,
+				durationMs: Date.now() - started,
+			});
+			if (!(await acquire())) return failed(SANDBOX_BUSY);
 			// Whatever goes wrong with the model's code, loading it included, is
 			// this run's result and never a throw: the turn goes on.
 			try {
@@ -116,27 +164,34 @@ export function createLoaderSandbox(
 					// No network: the sandbox reaches the workspace only through env stubs.
 					globalOutbound: null,
 				});
+				using workerHandle = disposable(worker);
 				const entrypoint =
 					worker.getEntrypoint() as unknown as SandboxEntrypoint;
-				const outcome = await Promise.race([
-					entrypoint.run(input.env),
-					new Promise<never>((_, reject) => {
-						timer = setTimeout(
-							() => reject(new Error(sandboxTimeoutError(timeoutMs))),
-							timeoutMs,
-						);
-					}),
-				]);
+				using entrypointHandle = disposable(entrypoint);
+				const pending = entrypoint.run(
+					input.env,
+					timeoutMs,
+					sandboxTimeoutError(timeoutMs),
+				);
+				using pendingHandle = disposable(pending);
+				const outcome = await pending;
+				using outcomeHandle = disposable(outcome);
 				return { ...outcome, durationMs: Date.now() - started };
 			} catch (error) {
-				return {
-					ok: false,
-					logs: [],
-					error: callFailureText(error),
-					durationMs: Date.now() - started,
-				};
+				const message = callFailureText(error);
+				return failed(
+					/^Dynamic worker concurrency limit exceeded\b/i.test(message)
+						? SANDBOX_BUSY
+						: message,
+				);
 			} finally {
-				if (timer) clearTimeout(timer);
+				const next = waiters.values().next().value;
+				if (next) {
+					waiters.delete(next);
+					next();
+				} else {
+					active--;
+				}
 			}
 		},
 	};

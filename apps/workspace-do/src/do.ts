@@ -325,7 +325,11 @@ import {
 	fileWriteAppliesAtOnce,
 	ownOutputEditAppliesAtOnce,
 } from "./auto-approval";
-import type { SandboxRunResult, WorkspaceStorage } from "./runtime";
+import type {
+	SandboxRunResult,
+	WorkspaceSandbox,
+	WorkspaceStorage,
+} from "./runtime";
 import {
 	createLoaderSandbox,
 	SANDBOX_TIMEOUT_MS,
@@ -861,6 +865,7 @@ function sameDocumentTransfer(a: DocumentTransfer, b: DocumentTransfer) {
 }
 
 export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
+	readonly #sandbox = createLoaderSandbox(this.env.LOADER, COMPATIBILITY_DATE);
 	readonly #store: WorkspaceStorage;
 	readonly #memory: SqlMemoryAdapter;
 	readonly #events: SqlEventLedger;
@@ -8741,6 +8746,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						? await this.#runIsolated(plan, controller.signal)
 						: await executeTurn(plan, {
 								env: this.env,
+								sandbox: this.#sandbox,
 								model: this.modelFor(plan),
 								codeRuns: {
 									env: (runId) =>
@@ -9283,6 +9289,7 @@ function loopbackEnv(
 
 export interface ExecuteTurnHost {
 	env: WorkspaceEnv;
+	sandbox: WorkspaceSandbox;
 	codeRuns: CodeRuns;
 	emit: (event: LoopEvent) => void;
 	save: (progress: TurnProgress) => void | Promise<void>;
@@ -9295,7 +9302,6 @@ export async function executeTurn(
 	plan: TurnPlan,
 	host: ExecuteTurnHost,
 ): Promise<TurnResult> {
-	const sandbox = createLoaderSandbox(host.env.LOADER, COMPATIBILITY_DATE);
 	const prepareMessages = (messages: Message[]) =>
 		hydrateWorkspaceImages(
 			messages,
@@ -9315,7 +9321,7 @@ export async function executeTurn(
 				// cannot change anything behind the model's back.
 				let result: SandboxRunResult | undefined;
 				try {
-					result = await sandbox.run({
+					result = await host.sandbox.run({
 						code,
 						env: host.codeRuns.env(runId),
 						timeoutMs: host.codeRuns.timeoutMs,
@@ -9378,6 +9384,7 @@ export async function executeTurn(
  */
 export class TurnFacet extends DurableObject<WorkspaceEnv> {
 	readonly #stop = new AbortController();
+	readonly #sandbox = createLoaderSandbox(this.env.LOADER, COMPATIBILITY_DATE);
 
 	/** The parent's Stop: abort the model call and run no further code. */
 	cancel() {
@@ -9427,6 +9434,7 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 		};
 		return executeTurn(plan, {
 			env: this.env,
+			sandbox: this.#sandbox,
 			model: await this.modelFor(plan),
 			codeRuns: {
 				env: (runId) =>
