@@ -301,11 +301,22 @@ function readRetryAfter(result: CallToolResult): number | undefined {
 
 /** `sequence` of a record not (yet) confirmed stored; stored rows start at 1. */
 export const UNSTORED_SEQUENCE = 0;
+/** Longest a caller waits for a record write, as for a refusal's record. */
 const LEDGER_WRITE_TIMEOUT_MS = 3000;
+/**
+ * Longest one background try waits. Nobody is waiting on it, and the API
+ * has taken 3–6 s to answer an append under load that it then stored.
+ */
+export const LEDGER_BACKGROUND_WRITE_TIMEOUT_MS = 10_000;
+/**
+ * Every background try ends by then, so the record is stored or logged as
+ * lost before Cloudflare stops waitUntil work 30 s after the response.
+ */
+export const LEDGER_BACKGROUND_DEADLINE_MS = 25_000;
 /**
  * Waits before each retry of a failed record write, in the background. The
  * record keeps its id, and an append of a stored id stores nothing new, so a
- * retry never duplicates. Sized to finish inside a Worker's waitUntil time.
+ * retry never duplicates.
  */
 export const LEDGER_WRITE_RETRY_MS = [1000, 3000, 10_000] as const;
 
@@ -508,26 +519,30 @@ export class GatewayAccountabilityAdapter implements AccountabilityAdapter {
 		return record;
 	}
 	/**
-	 * One insert through the API, bounded so a stalled ledger holds nothing
-	 * up for long. A failure is logged here and rethrown.
-	 */
-	/**
 	 * Write the record, retrying after each failure with the waits in
-	 * `LEDGER_WRITE_RETRY_MS`, starting at try `attempt`. A record still not
-	 * stored after the last try is logged as lost.
+	 * `LEDGER_WRITE_RETRY_MS`, starting at try `attempt`. No try runs past
+	 * `LEDGER_BACKGROUND_DEADLINE_MS`; a record still not stored by then, or
+	 * after the last try, is logged as lost.
 	 */
 	private async storeWithRetry(
 		record: ChangeRecord,
 		attempt: number,
 	): Promise<void> {
+		const deadline = Date.now() + LEDGER_BACKGROUND_DEADLINE_MS;
 		for (let next = attempt; ; next++) {
 			if (next > 0) {
 				const wait = LEDGER_WRITE_RETRY_MS[next - 1];
-				if (wait === undefined) break;
+				if (wait === undefined || Date.now() + wait >= deadline) break;
 				await new Promise((resolve) => setTimeout(resolve, wait));
 			}
+			const remaining = deadline - Date.now();
+			if (remaining <= 0) break;
 			try {
-				await this.store(record);
+				await this.store(
+					record,
+					Math.min(LEDGER_BACKGROUND_WRITE_TIMEOUT_MS, remaining),
+					next,
+				);
 				return;
 			} catch {
 				// Logged by `store`; try again.
@@ -550,7 +565,16 @@ export class GatewayAccountabilityAdapter implements AccountabilityAdapter {
 		);
 	}
 
-	private async store(record: ChangeRecord): Promise<ChangeRecord> {
+	/**
+	 * One insert through the API, bounded so a stalled ledger holds nothing
+	 * up for long. A failure is logged here and rethrown. A write that timed
+	 * out may still land; a retry with the same id stores nothing new.
+	 */
+	private async store(
+		record: ChangeRecord,
+		timeoutMs = LEDGER_WRITE_TIMEOUT_MS,
+		attempt = 0,
+	): Promise<ChangeRecord> {
 		const { sequence: _unstored, ...input } = record;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
@@ -559,7 +583,7 @@ export class GatewayAccountabilityAdapter implements AccountabilityAdapter {
 				new Promise<never>((_, reject) => {
 					timer = setTimeout(
 						() => reject(new Error("change record write timed out")),
-						LEDGER_WRITE_TIMEOUT_MS,
+						timeoutMs,
 					);
 				}),
 			]);
@@ -569,8 +593,9 @@ export class GatewayAccountabilityAdapter implements AccountabilityAdapter {
 					level: "error",
 					event: "gateway_change_record_write_failed",
 					message:
-						"A gateway tool call has no stored change record; the call was not blocked.",
+						"A gateway change record write was not confirmed; the call was not blocked. A retry stores it or logs gateway_change_record_lost.",
 					error: error instanceof Error ? error.message : String(error),
+					attempt,
 					changeRecordId: record.id,
 					organizationId: this.agent.app?.organizationId,
 					appId: this.agent.appId,

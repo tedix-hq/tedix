@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	type GatewayCallGates,
 	GatewayAccountabilityAdapter,
+	LEDGER_BACKGROUND_DEADLINE_MS,
 	UNSTORED_SEQUENCE,
 	admitGatewayCall,
 	guardGatewayCall,
@@ -450,6 +451,53 @@ describe("durable gateway ledger", () => {
 			id: guarded.record.id,
 			recordedAt: guarded.record.recordedAt,
 		});
+	});
+	it("lets a slow background write land, and logs a stalled one as lost within the deadline", async () => {
+		vi.useFakeTimers();
+		try {
+			const { context } = setup();
+			const agent = context();
+			const background: Promise<unknown>[] = [];
+			(agent as { ctx: unknown }).ctx = {
+				waitUntil: (work: Promise<unknown>) => background.push(work),
+			};
+			const stored = agent.apiClient.audit.appendChangeRecord;
+			const slow = vi.fn(async (input: ChangeRecordInput) => {
+				await new Promise((resolve) => setTimeout(resolve, 5000));
+				return stored(input);
+			});
+			agent.apiClient.audit.appendChangeRecord = slow as never;
+			const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+			const call = () =>
+				guardGatewayCall(
+					{ agent, tool, args: {}, annotations: { readOnlyHint: true } },
+					async () => ok,
+				);
+			const landed = await call();
+			await vi.advanceTimersByTimeAsync(5000);
+			await Promise.all(background.splice(0));
+			expect(slow).toHaveBeenCalledTimes(1);
+			expect(logged).not.toHaveBeenCalled();
+			expect(
+				await new GatewayAccountabilityAdapter(context()).get(landed.record.id),
+			).toMatchObject({ id: landed.record.id });
+
+			agent.apiClient.audit.appendChangeRecord = vi.fn(
+				() => new Promise<never>(() => {}),
+			);
+			const stalled = await call();
+			await vi.advanceTimersByTimeAsync(LEDGER_BACKGROUND_DEADLINE_MS);
+			await Promise.all(background);
+			const events = logged.mock.calls.map(
+				([line]) => JSON.parse(String(line)) as { event: string },
+			);
+			expect(events.at(-1)).toMatchObject({
+				event: "gateway_change_record_lost",
+				changeRecordId: stalled.record.id,
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 	it("waits for a refusal's record even when it could run in the background", async () => {
 		const { context } = setup();
