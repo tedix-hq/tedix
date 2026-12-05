@@ -7,6 +7,12 @@ import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activit
 import { ActivityRunningNow } from "./activity-running-now";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
 import { Link } from "./kumo/link";
+import {
+	Collection,
+	PageGrid,
+	PageSection,
+	PageToolbar,
+} from "@/components/kumo/page";
 import { Surface } from "./kumo/surface";
 import { Text } from "./kumo/text";
 import { WorkListSkeleton, WorkReadFailure } from "./work-surface-primitives";
@@ -59,14 +65,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 	);
 }
 
-function Rows({ children, label }: { children: ReactNode; label: string }) {
-	return (
-		<ul aria-label={label} className="grid min-w-0 gap-3">
-			{children}
-		</ul>
-	);
-}
-
 function Row({
 	href,
 	label,
@@ -77,7 +75,7 @@ function Row({
 	detail: ReactNode;
 }) {
 	return (
-		<li className="grid min-w-0 gap-1 border-t border-kumo-line pt-3">
+		<li className="grid gap-1 py-3">
 			<Link variant="record" href={href}>
 				{label}
 			</Link>
@@ -231,7 +229,7 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 		});
 	}
 	return (
-		<section
+		<PageSection
 			aria-label="Work overview"
 			className="mx-auto grid w-full max-w-[44rem] gap-3 pb-6"
 		>
@@ -240,7 +238,10 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 				slots={{
 					toolbar: (
 						<>
-							<div className="activity-toolbar flex flex-wrap items-center gap-1 border-b border-kumo-line">
+							<PageToolbar
+								appearance="inline"
+								className="activity-toolbar flex-row flex-wrap items-center justify-start gap-1 border-b border-kumo-line lg:flex-wrap lg:justify-start"
+							>
 								<SegmentedControl
 									ariaLabel="Activity scope"
 									disabled={!preferences || save.isPending}
@@ -293,7 +294,7 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 									<PencilSimple aria-hidden className="size-5" />
 									<span className="max-sm:sr-only">Share an update</span>
 								</Button>
-							</div>
+							</PageToolbar>
 							{sharing && (
 								<ShareUpdate
 									onPosted={() => {
@@ -392,7 +393,7 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 					),
 				}}
 			/>
-		</section>
+		</PageSection>
 	);
 }
 
@@ -460,7 +461,7 @@ export function OverviewSections() {
 	const stuckFailed = readiness.isError || recovery.isError;
 
 	return (
-		<div className="grid gap-4 lg:grid-cols-2">
+		<PageGrid className="items-start">
 			<Section title="Stuck">
 				{stuckFailed && (
 					<WorkReadFailure
@@ -469,7 +470,7 @@ export function OverviewSections() {
 					/>
 				)}
 				{stuck.size ? (
-					<Rows label="Stuck Work">
+					<Collection appearance="inline" aria-label="Stuck Work">
 						{[...stuck.values()].slice(0, SECTION_ROWS).map((row) => (
 							<Row
 								key={row.id}
@@ -478,7 +479,7 @@ export function OverviewSections() {
 								detail={row.reason}
 							/>
 						))}
-					</Rows>
+					</Collection>
 				) : readiness.isPending || recovery.isPending ? (
 					<WorkListSkeleton label="Checking stuck Work" />
 				) : stuckFailed ? null : (
@@ -500,7 +501,7 @@ export function OverviewSections() {
 					/>
 				)}
 				{matters.data?.data.length ? (
-					<Rows label="This week's Work">
+					<Collection appearance="inline" aria-label="This week's Work">
 						{matters.data.data.slice(0, SECTION_ROWS).map((row) => {
 							const dueAt = row.deadline ?? row.dueDate;
 							const reason = [
@@ -522,7 +523,7 @@ export function OverviewSections() {
 								/>
 							);
 						})}
-					</Rows>
+					</Collection>
 				) : matters.isPending ? (
 					<WorkListSkeleton label="Checking this week's Work" />
 				) : matters.isError ? null : (
@@ -536,6 +537,6 @@ export function OverviewSections() {
 					<Link href="/work?view=items&status=accepted">All accepted Work</Link>
 				)}
 			</Section>
-		</div>
+		</PageGrid>
 	);
 }

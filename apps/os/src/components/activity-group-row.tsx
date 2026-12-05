@@ -29,12 +29,7 @@ export function ActivityGroupRow({
 		latest.actorIdentity ??
 		(latest.tediId ? { type: "tedi", id: latest.tediId } : undefined);
 	return (
-		<div
-			role="listitem"
-			tabIndex={-1}
-			data-focus-row={id}
-			className="focus-row ft-group"
-		>
+		<li tabIndex={-1} data-focus-row={id} className="focus-row ft-group">
 			<article
 				aria-label={OS_COPY.feed.timeline.groupLabel(items.length, actor)}
 				className="fd-story min-w-0"
@@ -69,6 +64,6 @@ export function ActivityGroupRow({
 					</div>
 				</div>
 			</article>
-		</div>
+		</li>
 	);
 }

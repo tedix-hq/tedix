@@ -40,8 +40,7 @@ export function StalledCauseRow({
 		.filter(Boolean)
 		.join(" ");
 	return (
-		<div
-			role="listitem"
+		<li
 			tabIndex={-1}
 			data-focus-row={group.key}
 			className="focus-row ft-stalled"
@@ -111,6 +110,6 @@ export function StalledCauseRow({
 					</div>
 				</div>
 			</article>
-		</div>
+		</li>
 	);
 }

@@ -14,18 +14,6 @@
 	font: 600 0.875rem/1.4 var(--font-sans);
 	margin: 0;
 }
-.focus-filter-heading {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-}
-.focus-filter-heading > :is(button, a) {
-	min-height: 2.75rem;
-	display: inline-flex;
-	align-items: center;
-}
 .focus-feed #feed-receipts,
 .focus-feed .ft-day,
 .focus-handled {
@@ -43,15 +31,6 @@
 .ft-chips [data-slot="button"]:not([data-kumo-component="SegmentedControl"] *) {
 	border-radius: 999px;
 }
-.focus-list {
-	min-width: 0;
-	border: 1px solid var(--border);
-	border-radius: var(--radius-xl);
-	background: var(--card);
-}
-.focus-list:empty {
-	display: none;
-}
 .focus-row {
 	position: relative;
 	display: grid;
@@ -63,16 +42,6 @@
 	padding: 0.75rem 1rem;
 	border-radius: 0;
 }
-.focus-row:first-child {
-	border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-}
-.focus-row:last-child {
-	border-radius: 0 0 var(--radius-xl) var(--radius-xl);
-}
-.focus-row:only-child {
-	border-radius: inherit;
-}
-.focus-row + .focus-row,
 .focus-handled-row + .focus-handled-row {
 	border-top: 1px solid var(--border);
 }

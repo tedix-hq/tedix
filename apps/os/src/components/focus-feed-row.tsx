@@ -40,7 +40,7 @@ export function FocusRow({
 	enabled: boolean;
 	ignoredAfterMs: number;
 }) {
-	const root = useRef<HTMLDivElement>(null);
+	const root = useRef<HTMLLIElement>(null);
 	const report = useRef(signal);
 	report.current = signal;
 	const context = useRef({ events, budgeted });
@@ -149,10 +149,9 @@ export function FocusRow({
 	}));
 
 	return (
-		<div
+		<li
 			ref={root}
 			tabIndex={-1}
-			role="listitem"
 			data-focus-row={item.id}
 			className="focus-row"
 			onClickCapture={(e) => {
@@ -172,6 +171,6 @@ export function FocusRow({
 				}}
 				rowActions={actions}
 			/>
-		</div>
+		</li>
 	);
 }

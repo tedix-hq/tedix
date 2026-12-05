@@ -33,6 +33,12 @@ import {
 } from "./decision-context-rail";
 import { Button } from "./kumo/button";
 import {
+	Collection,
+	PageSection,
+	SectionHeader,
+	SectionTitle,
+} from "@/components/kumo/page";
+import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleDefaultContent,
@@ -703,11 +709,7 @@ export function FocusFeed({
 		});
 	// Stalled work reads by cause: a repeat is one row with a count, not a list.
 	const causes = (list: FocusItem[]) => (
-		<div
-			role="list"
-			aria-label={OS_COPY.feed.timeline.stalledList}
-			className="focus-list"
-		>
+		<Collection role="list" aria-label={OS_COPY.feed.timeline.stalledList}>
 			{stalledCauses(list).map((group) =>
 				// A stall that happened once is its own record already.
 				group.items.length === 1 ? (
@@ -725,13 +727,13 @@ export function FocusFeed({
 					</Fragment>
 				),
 			)}
-		</div>
+		</Collection>
 	);
 	const days = (list: FocusItem[], budgeted = false) =>
 		activityDays(list, timeZone, now, osLocale()).map((day) => (
-			<section key={day.day} aria-label={day.label} className="ft-day">
+			<PageSection key={day.day} aria-label={day.label} className="ft-day">
 				<h3 className="ft-day-label">{day.label}</h3>
-				<div role="list" className="focus-list">
+				<Collection role="list">
 					{collapseActivity(day.items).map((entry) =>
 						entry.kind === "item" ? (
 							render(entry.item, budgeted)
@@ -750,8 +752,8 @@ export function FocusFeed({
 							</Fragment>
 						),
 					)}
-				</div>
-			</section>
+				</Collection>
+			</PageSection>
 		));
 	const chips = (
 		<div className="ft-chips flex min-w-0 flex-wrap items-center gap-1">
@@ -840,8 +842,8 @@ export function FocusFeed({
 				<ActivityRunningNow config={config} projectId={navigation?.projectId} />
 			)}
 			{filtered ? (
-				<div className="focus-filter-heading">
-					<h2>{filterLabel}</h2>
+				<SectionHeader className="items-center">
+					<SectionTitle>{filterLabel}</SectionTitle>
 					{sourceFilter}
 					{navigation?.onFilterChange ? (
 						<Button
@@ -858,7 +860,7 @@ export function FocusFeed({
 							{OS_COPY.feed.timeline.showAllActivity}
 						</Link>
 					)}
-				</div>
+				</SectionHeader>
 			) : overview ? (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>Feed options</CollapsibleDefaultTrigger>
@@ -907,8 +909,16 @@ export function FocusFeed({
 				aria-busy={loading || revealing}
 			>
 				{overview ? (
-					<div className="activity-post-list" role="list">
-						{visible.map((item) => render(item))}
+					<>
+						{visible.length > 0 && (
+							<Collection
+								appearance="inline"
+								role="list"
+								className="activity-post-list divide-y-0"
+							>
+								{visible.map((item) => render(item))}
+							</Collection>
+						)}
 						{!loading && !failed && !visible.length && (
 							<Text>No updates yet.</Text>
 						)}
@@ -917,7 +927,7 @@ export function FocusFeed({
 								More updates
 							</Button>
 						)}
-					</div>
+					</>
 				) : filter === "stalled" ? (
 					visible.length > 0 && causes(visible)
 				) : timeline ? (

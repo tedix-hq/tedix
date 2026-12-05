@@ -140,13 +140,6 @@
 	background: color-mix(in oklch, var(--fd-ink) 4%, var(--fd-paper));
 }
 
-/* Reserve ring space inside the list without moving its shared text edge. */
-.fd-feed .focus-list {
-	padding: 2px;
-}
-.fd-feed .focus-row {
-	padding: calc(0.75rem - 2px) calc(1rem - 2px);
-}
 .fd-feed .focus-row:focus-visible,
 .fd-feed .focus-row:has(.ft-post-link:focus-visible) {
 	outline: none;

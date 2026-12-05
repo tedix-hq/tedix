@@ -21,7 +21,16 @@ import { Empty } from "@/components/kumo/empty";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
-import { Page } from "@/components/kumo/page";
+import {
+	Collection,
+	Page,
+	PageSection,
+	PageToolbar,
+	SectionDescription,
+	SectionHeading,
+	SectionHeader,
+	SectionTitle,
+} from "@/components/kumo/page";
 import {
 	Select,
 	SelectContent,
@@ -501,7 +510,7 @@ function TriageDialog({
 								</Text>
 							) : null}
 							{originals.length ? (
-								<ul className="grid min-w-0 gap-1" aria-label="Matching work">
+								<Collection appearance="inline" aria-label="Matching work">
 									{originals.map((match) => (
 										<li key={match.id} className="min-w-0">
 											<Button
@@ -520,7 +529,7 @@ function TriageDialog({
 											</Button>
 										</li>
 									))}
-								</ul>
+								</Collection>
 							) : null}
 						</>
 					) : null}
@@ -735,14 +744,17 @@ function NeedsProjectSection({
 	if (!items.length && !tasks.isError) return null;
 	const total = tasks.data?.pagination.total ?? items.length;
 	return (
-		<section aria-labelledby={headingId} className="grid min-w-0 gap-2">
-			<Text as="h2" id={headingId} role="section" className="m-0">
-				Needs a project
-			</Text>
-			<Text tone="secondary">
-				Home started these tasks without a project because the request pointed
-				at none. They are already running. Choose a project to file each one.
-			</Text>
+		<PageSection aria-labelledby={headingId}>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle id={headingId}>Needs a project</SectionTitle>
+					<SectionDescription>
+						Home started these tasks without a project because the request
+						pointed at none. They are already running. Choose a project to file
+						each one.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
 			{items.length ? (
 				<NeedsProjectTable
 					items={items}
@@ -778,7 +790,7 @@ function NeedsProjectSection({
 					? null
 					: " An organization owner or admin moves work into a project."}
 			</Text>
-		</section>
+		</PageSection>
 	);
 }
 
@@ -823,7 +835,7 @@ export function WorkTriageView({
 				title="Triage"
 				description="Proposed work waiting for a decision. Accept it, decline it, mark it as a duplicate or snooze it."
 			/>
-			<div className="grid min-w-0 gap-1 sm:max-w-sm">
+			<PageToolbar className="grid gap-1 sm:max-w-sm">
 				<Label htmlFor={queueId}>Queue</Label>
 				<Select
 					value={project ?? NO_PROJECT}
@@ -845,7 +857,7 @@ export function WorkTriageView({
 						))}
 					</SelectContent>
 				</Select>
-			</div>
+			</PageToolbar>
 			{queue.isPending ? (
 				<WorkListSkeleton rows={6} label="Loading triage" />
 			) : queue.isError && !items.length ? (

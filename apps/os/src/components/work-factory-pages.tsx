@@ -79,10 +79,16 @@ import {
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import {
+	Collection,
 	Page,
 	PageBack,
 	PageGrid,
+	PageSection,
 	SectionCollection,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
 } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { SelectItem } from "@/components/kumo/select";
@@ -632,15 +638,17 @@ export function WorkItemStatusSummary({
 			? "The owner"
 			: owner.split(/\s+/)[0]!;
 	return (
-		<div
-			className="grid gap-3 border-kumo-line border-y py-4"
+		<Surface
+			render={<section />}
+			tier="panel"
 			aria-label="Work item status"
+			className="grid gap-3 p-4"
 		>
-			<Text as="p" weight="semibold">
-				<span className="font-normal text-kumo-subtle">
-					{OS_COPY.work.status}:{" "}
-				</span>
-				{OS_COPY.work.dispositions[disposition]}
+			<Text as="p" className="flex flex-wrap items-center gap-2">
+				{OS_COPY.work.status}{" "}
+				<Badge variant={dispositionVariant(disposition)}>
+					{OS_COPY.work.dispositions[disposition]}
+				</Badge>
 			</Text>
 			{checkLine}
 			{disposition === "proposed" ? (
@@ -685,7 +693,7 @@ export function WorkItemStatusSummary({
 				</Text>
 			) : null}
 			{completeAction}
-		</div>
+		</Surface>
 	);
 }
 
@@ -1645,9 +1653,15 @@ export function WorkItemPage({
 			<WorkPageHeader
 				title={plainWorkText(item.title)}
 				description={OS_COPY.work.kinds[item.workKind]}
+				action={
+					<ClipboardText
+						size="sm"
+						text={OS_COPY.work.copyLink}
+						className="max-w-full"
+						textToCopy={`${window.location.origin}/work/items/${item.id}`}
+					/>
+				}
 			/>
-			{/* Where the Work stands and what to do next come first; the run,
-			    who carries it out and the specification follow. */}
 			<WorkItemStatusSummary
 				disposition={item.disposition}
 				accountableOwnerType={item.accountableOwnerType}
@@ -1706,104 +1720,102 @@ export function WorkItemPage({
 					retrying={latestAttempts.isFetching}
 				/>
 			) : null}
-			<Surface
-				render={<section />}
-				tier="panel"
-				aria-label={OS_COPY.work.atAGlance}
-				className="grid gap-3 p-4"
-			>
-				<Text as="h2" weight="semibold">
-					{OS_COPY.work.atAGlance}
-				</Text>
-				<dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-					{[
-						[
-							OS_COPY.work.owner,
-							workOwnerName(
-								item.accountableOwnerType,
-								item.accountableOwnerId,
-								principalNames,
-							),
-						],
-						[
-							OS_COPY.work.due,
-							item.deadline || item.dueDate
-								? `${workDate((item.deadline || item.dueDate)!)} · ${workDue((item.deadline || item.dueDate)!)}`
-								: OS_COPY.work.noDue,
-						],
-						[
-							OS_COPY.work.nextStep,
-							workChecklist(item.description ?? "", detail.data?.comments).find(
-								(task) => !task.checked,
-							)?.text ??
-								runNextStep ??
-								OS_COPY.work.noNextStep,
-						],
-						[
-							OS_COPY.work.reminders,
-							workReminders(item.metadata, item.description ?? "").join(
-								" · ",
-							) || OS_COPY.work.noReminders,
-						],
-					].map(([label, value]) => (
-						<div key={label} className="min-w-0">
+			<Card render={<section />} aria-label={OS_COPY.work.atAGlance}>
+				<CardHeader>
+					<CardTitle>{OS_COPY.work.atAGlance}</CardTitle>
+				</CardHeader>
+				<CardContent>
+					<dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						{[
+							[
+								OS_COPY.work.owner,
+								workOwnerName(
+									item.accountableOwnerType,
+									item.accountableOwnerId,
+									principalNames,
+								),
+							],
+							[
+								OS_COPY.work.due,
+								item.deadline || item.dueDate
+									? `${workDate((item.deadline || item.dueDate)!)} · ${workDue((item.deadline || item.dueDate)!)}`
+									: OS_COPY.work.noDue,
+							],
+							[
+								OS_COPY.work.nextStep,
+								workChecklist(
+									item.description ?? "",
+									detail.data?.comments,
+								).find((task) => !task.checked)?.text ??
+									runNextStep ??
+									OS_COPY.work.noNextStep,
+							],
+							[
+								OS_COPY.work.reminders,
+								workReminders(item.metadata, item.description ?? "").join(
+									" · ",
+								) || OS_COPY.work.noReminders,
+							],
+						].map(([label, value]) => (
+							<div key={label} className="min-w-0">
+								<Text as="dt" role="label" tone="secondary">
+									{label}
+								</Text>
+								<dd className="m-0">
+									<WorkItemDescription
+										item={item}
+										comments={[]}
+										content={value}
+										interactive={false}
+									/>
+									{label === OS_COPY.work.owner ? (
+										<WorkItemOwnerEditor
+											key={`${item.id}:${item.version}`}
+											item={item}
+										/>
+									) : null}
+								</dd>
+							</div>
+						))}
+						<div className="min-w-0">
 							<Text as="dt" role="label" tone="secondary">
-								{label}
+								{OS_COPY.work.project}
 							</Text>
 							<dd className="m-0">
-								<WorkItemDescription
-									item={item}
-									comments={[]}
-									content={value}
-									interactive={false}
-								/>
-								{label === OS_COPY.work.owner ? (
-									<WorkItemOwnerEditor
-										key={`${item.id}:${item.version}`}
-										item={item}
-									/>
-								) : null}
+								{detail.data?.project ? (
+									<Link
+										variant="record"
+										className="tap-target-y"
+										href={`/work/projects/${detail.data.project.id}`}
+									>
+										{detail.data.project.name}
+									</Link>
+								) : (
+									OS_COPY.work.noProject
+								)}
 							</dd>
 						</div>
-					))}
-					<div className="min-w-0">
-						<Text as="dt" role="label" tone="secondary">
-							{OS_COPY.work.project}
-						</Text>
-						<dd className="m-0">
-							{detail.data?.project ? (
-								<Link
-									variant="record"
-									className="tap-target-y"
-									href={`/work/projects/${detail.data.project.id}`}
-								>
-									{detail.data.project.name}
-								</Link>
-							) : (
-								OS_COPY.work.noProject
-							)}
-						</dd>
-					</div>
-					<div className="min-w-0">
-						<Text as="dt" role="label" tone="secondary">
-							Epic
-						</Text>
-						<dd className="m-0 flex flex-wrap gap-x-3 gap-y-1">
-							{detail.data?.epics?.length
-								? detail.data.epics.map((epic) => (
-										<Link
-											key={epic.id}
-											variant="record"
-											href={`/work/cases/${epic.id}`}
-										>
-											{epic.title}
-										</Link>
-									))
-								: "No epic"}
-						</dd>
-					</div>
-				</dl>
-			</Surface>
+						<div className="min-w-0">
+							<Text as="dt" role="label" tone="secondary">
+								Epic
+							</Text>
+							<dd className="m-0 flex flex-wrap gap-x-3 gap-y-1">
+								{detail.data?.epics?.length
+									? detail.data.epics.map((epic) => (
+											<Link
+												key={epic.id}
+												variant="record"
+												href={`/work/cases/${epic.id}`}
+											>
+												{epic.title}
+											</Link>
+										))
+									: "No epic"}
+							</dd>
+						</div>
+					</dl>
+				</CardContent>
+			</Card>
 			{item.description ? (
 				<Card>
 					<CardHeader>
@@ -1817,18 +1829,22 @@ export function WorkItemPage({
 					</CardContent>
 				</Card>
 			) : null}
-			<Card>
-				<CardContent>
-					<WorkItemCommentComposer key={item.id} itemId={item.id} />
-				</CardContent>
-			</Card>
-			<SectionCollection
-				title={OS_COPY.work.activity}
-				description={OS_COPY.work.activityDescription}
-				empty={OS_COPY.work.emptyActivity}
-			>
-				{detail.data?.comments.length
-					? detail.data.comments
+			<PageSection aria-label={OS_COPY.work.activity}>
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle>{OS_COPY.work.activity}</SectionTitle>
+						<SectionDescription>
+							{OS_COPY.work.activityDescription}
+						</SectionDescription>
+					</SectionHeading>
+				</SectionHeader>
+				<WorkItemCommentComposer key={item.id} itemId={item.id} />
+				{detail.data?.comments.length ? (
+					<Collection
+						aria-label={OS_COPY.work.activity}
+						className="[&>li]:px-4 [&>li]:py-3"
+					>
+						{detail.data.comments
 							.slice(-20)
 							.reverse()
 							.map((comment) => (
@@ -1874,15 +1890,12 @@ export function WorkItemPage({
 										/>
 									</WorkItemCommentBody>
 								</li>
-							))
-					: undefined}
-			</SectionCollection>
-			<ClipboardText
-				size="sm"
-				text={OS_COPY.work.copyLink}
-				className="w-fit max-w-full"
-				textToCopy={`${window.location.origin}/work/items/${item.id}`}
-			/>
+							))}
+					</Collection>
+				) : (
+					<Text tone="secondary">{OS_COPY.work.emptyActivity}</Text>
+				)}
+			</PageSection>
 			<Collapsible
 				key={hasFocusedSettledRepoAttempt ? "repo-open" : "repo-closed"}
 				defaultOpen={hasFocusedSettledRepoAttempt}

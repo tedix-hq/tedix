@@ -14,7 +14,7 @@ import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
-import { Page } from "@/components/kumo/page";
+import { Page, PageToolbar } from "@/components/kumo/page";
 import {
 	Select,
 	SelectContent,
@@ -629,7 +629,11 @@ export function WorkItemsView({
 				title="All work"
 				description="Accepted, completed and cancelled Work Items, most important first. Proposed ones wait in Triage."
 			/>
-			<div className="grid gap-3 sm:grid-cols-3 lg:max-w-3xl">
+			<PageToolbar
+				role="group"
+				aria-label="Work filters"
+				className="grid sm:grid-cols-3 lg:max-w-3xl"
+			>
 				<Filter
 					label={OS_COPY.work.status}
 					value={filters.status}
@@ -655,7 +659,7 @@ export function WorkItemsView({
 					options={WORK_EXECUTOR_LABELS}
 					onChange={(executor) => change({ executor })}
 				/>
-			</div>
+			</PageToolbar>
 			<TriageLink count={inTriage} project={filters.project} />
 			{pages.isPending ? (
 				<WorkListSkeleton rows={8} label="Loading Work Items" />
@@ -673,7 +677,7 @@ export function WorkItemsView({
 						projectNames={projectNames}
 						principalNames={principalNames}
 					/>
-					<div className="flex flex-wrap items-center gap-3">
+					<PageToolbar appearance="inline">
 						<Text tone="secondary" aria-live="polite">
 							{pages.hasNextPage
 								? `Showing the ${items.length} newest of ${total}. Priority order covers what is shown.`
@@ -689,7 +693,7 @@ export function WorkItemsView({
 								Show more
 							</Button>
 						) : null}
-					</div>
+					</PageToolbar>
 				</>
 			) : (
 				<Empty
