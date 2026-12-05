@@ -163,7 +163,7 @@ export function workspaceTedi(deps: {
 					return {
 						status: "needsApproval" as const,
 						message:
-							"The chat now shows an approval card for this call. A person decides it in Tedix's approvals; approving there runs this exact call once, and its result does not come back into this chat. Do not call it again. Say in one sentence what is waiting.",
+							"The chat now shows an approval card for this call. A person decides it in Tedix's approvals. Approval runs this exact call once. Do not call it again. Say in one sentence what is waiting.",
 					};
 				case "refused":
 					throw new Error(result.reason);

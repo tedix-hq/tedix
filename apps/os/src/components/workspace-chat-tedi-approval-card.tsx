@@ -1,8 +1,11 @@
 import { ShieldCheck } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
+import { osQuery } from "@/lib/os-query-options";
 import type { ChatTediApproval } from "@/lib/workspace-chat-state";
 
 /** Tedix's own approval list, for a request that came without a link. */
@@ -22,34 +25,131 @@ export function tediApprovalHref(url: string | null): string {
 	}
 }
 
-/**
- * A tedi's tool call that waits for a person. It is decided in Tedix's
- * approvals, not in the chat: approving there runs that exact call once,
- * and its result does not come back into this conversation.
- */
 export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
+	const isGmailDraft = /^google_gmail(?:_tedix)?\.create_draft$/.test(
+		request.tool,
+	);
+	const approval = useQuery({
+		...osQuery.tediApprovals.getById.queryOptions({
+			input: { id: request.approvalId },
+		}),
+		enabled: isGmailDraft,
+		refetchOnMount: "always",
+		refetchOnWindowFocus: "always",
+		refetchInterval: (query) => {
+			const approval = query.state.data;
+			const execution = approval?.payload.execution;
+			const status = isRecord(execution) ? execution.status : undefined;
+			if (query.state.status === "error" || !approval) return false;
+			if (approval.status === "pending")
+				return Date.parse(approval.expiresAt) > Date.now() ? 15_000 : false;
+			return approval.status === "approved" &&
+				!approval.review.timeout.expired &&
+				(status === undefined || status === "queued" || status === "running")
+				? 3_000
+				: false;
+		},
+	});
+	const detail = isGmailDraft ? approval.data : undefined;
+	const execution = detail?.payload.execution;
+	const target = detail?.payload.target;
+	const confirmedDraft =
+		detail?.status === "approved" &&
+		detail.actionType === "mcp.tool_call" &&
+		isRecord(target) &&
+		target.providerId === "google-gmail" &&
+		target.mcpToolName === "create_draft" &&
+		isRecord(execution) &&
+		execution.status === "executed";
+	// An agent call can execute in the approver's mailbox. Only show the link
+	// when that mailbox belongs to the requester whom the receipt API serves.
+	const approver = detail?.resolvedBy?.replace(/^user:/, "");
+	const mayReadDraft =
+		confirmedDraft &&
+		(!detail.payload.requestingAgent ||
+			approver === detail.payload.initiatedByUserId);
+	const provenance = useQuery({
+		...osQuery.tediApprovals.getProvenance.queryOptions({
+			input: {
+				approvalRequestId: request.approvalId,
+				executionReceipts: { limit: 3 },
+			},
+		}),
+		enabled: Boolean(mayReadDraft),
+		refetchOnMount: "always",
+		refetchOnWindowFocus: "always",
+		// The execution status is committed immediately before its receipt.
+		refetchInterval: (query) =>
+			query.state.status === "success" &&
+			!query.state.data?.executionReceipts.records.some(
+				(receipt) => receipt.outcome === "succeeded",
+			) &&
+			Date.now() - approval.dataUpdatedAt < 30_000
+				? 3_000
+				: false,
+	});
+	const receipt = provenance.data?.executionReceipts.records.findLast(
+		(record) => record.outcome === "succeeded",
+	);
+	const draftUrl =
+		mayReadDraft && receipt?.outcome === "succeeded"
+			? gmailDraftHref(receipt.observedResult.result)
+			: null;
+	const waiting =
+		!detail || (detail.status === "pending" && !detail.review.timeout.expired);
 	return (
 		<ChatCard
-			attention
+			attention={waiting}
 			data-testid="workspace-chat-tedi-approval"
 			icon={<ShieldCheck />}
-			title="Waiting for approval"
+			title={
+				confirmedDraft
+					? "Gmail draft saved"
+					: waiting
+						? "Waiting for approval"
+						: "Gmail draft approval"
+			}
 			status={<Badge variant="secondary">{request.tool}</Badge>}
 			actions={
 				<Button
 					size="sm"
-					render={<a href={tediApprovalHref(request.url)} />}
-					data-testid="workspace-chat-tedi-approval-link"
+					render={
+						draftUrl ? (
+							<a href={draftUrl} target="_blank" rel="noreferrer" />
+						) : (
+							<a
+								href={tediApprovalHref(request.url)}
+								data-testid="workspace-chat-tedi-approval-link"
+							/>
+						)
+					}
 				>
-					Open approval
+					{draftUrl ? "Open Gmail draft" : "Open approval"}
 				</Button>
 			}
 		>
 			<Text role="body">{request.description}</Text>
-			<Text role="caption" tone="secondary">
-				A person decides this in Tedix approvals. The result does not come back
-				into this chat.
-			</Text>
 		</ChatCard>
 	);
+}
+
+function gmailDraftHref(result: unknown): string | null {
+	if (
+		!isRecord(result) ||
+		typeof result.id !== "string" ||
+		!result.id ||
+		typeof result.viewUrl !== "string"
+	)
+		return null;
+	try {
+		const url = new URL(result.viewUrl);
+		return url.origin === "https://mail.google.com" &&
+			url.pathname.startsWith("/mail/") &&
+			!url.username &&
+			!url.password
+			? url.href
+			: null;
+	} catch {
+		return null;
+	}
 }

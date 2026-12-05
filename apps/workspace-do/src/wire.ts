@@ -298,8 +298,7 @@ export type WireEventBody =
 	| {
 			/**
 			 * A guest tedi's tool call waits for a person's decision in Tedix's
-			 * approvals. The chat links there; approving runs that exact call
-			 * once and its result does not come back into the chat.
+			 * approvals. The chat links there, and approving runs that exact call once.
 			 */
 			type: "tedi_approval.requested";
 			turnId: string;
