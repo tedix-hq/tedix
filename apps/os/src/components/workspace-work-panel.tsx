@@ -638,8 +638,8 @@ export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
 					(query) => query.isError || query.data?.hasMore,
 				) ? (
 					<Text role="caption" tone="secondary">
-						Some live progress is unavailable; work without a current attempt
-						shows its accepted status.
+						Some live progress is unavailable; work without a current run shows
+						its accepted status.
 					</Text>
 				) : null}
 				{links.isError || itemQueries.some((query) => query.isError) ? (

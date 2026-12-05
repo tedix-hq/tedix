@@ -95,7 +95,7 @@ try {
 		);
 		assert.equal(
 			await timeline
-				.getByText("Work closed; successful Attempt and result note recorded", {
+				.getByText("Work closed after a successful run with a result note", {
 					exact: true,
 				})
 				.count(),

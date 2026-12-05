@@ -544,9 +544,7 @@ try {
 		.focus();
 	await page.keyboard.press("Enter");
 	await drawer
-		.getByText(
-			"The saved output cannot be matched to this attempt and execution.",
-		)
+		.getByText("The saved output cannot be matched to this run.")
 		.waitFor();
 	assert.equal(await drawer.getByText("another execution").count(), 0);
 	await page.keyboard.press("Escape");
@@ -781,7 +779,7 @@ try {
 		});
 	await page.keyboard.press("Escape");
 	await page
-		.getByRole("button", { name: "Step list and evidence", exact: true })
+		.getByRole("button", { name: "Steps and supporting records", exact: true })
 		.click();
 	await page.getByRole("heading", { name: "Steps", exact: true }).waitFor();
 	partial = true;

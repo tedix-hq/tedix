@@ -140,7 +140,7 @@ export function AgentScorecardApp({
 								</TableCell>
 								<TableCell label="Kind of task">{kindLabel(row)}</TableCell>
 								<TableCell label="Items">
-									{row.items} ({row.attempts} attempts)
+									{row.items} ({row.attempts} runs)
 								</TableCell>
 								<TableCell label="Landed">
 									{percent(row.landedRate)} · {row.landedItems}
@@ -177,11 +177,11 @@ export function AgentScorecardApp({
 			)}
 			{weekly ? (
 				<Text tone="secondary">
-					Attempts started in the last 7 days, grouped by agent, model and task
-					kind (size, risk and tags). Landed counts items whose Attempt settled
-					with commits; verified means the result was verified after landing.
-					First try is items landed by their first Attempt. — means unknown.
-					Human asks are Work interactions created on the item during the week.
+					Runs started in the last 7 days, grouped by agent, model and task kind
+					(size, risk and tags). Landed counts items whose run finished with
+					commits; verified means the result was verified after landing. First
+					try is items landed by their first run. — means unknown. Human asks
+					are Work interactions created on the item during the week.
 					Fixed/reverted counts landed items whose change was landed again or
 					reverted within 7 days.
 				</Text>

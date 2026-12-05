@@ -159,8 +159,10 @@ export function workRunStatus(
 	return `Stopped reporting${lastUpdate ? `, last update ${relativeTime(lastUpdate, now)}` : ""}`;
 }
 
-const MISSING_FAILURE_REASON =
+const LEGACY_MISSING_FAILURE_REASON =
 	"Failed: Attempt failed without a reported reason; inspect its run history.";
+const MISSING_FAILURE_REASON =
+	"The run failed without giving a reason. Check its history.";
 
 /** Stored lane notes may end in a truncated declaration or validation error. */
 export function workRunResultText(raw: string): string {
@@ -168,15 +170,17 @@ export function workRunResultText(raw: string): string {
 		/\bTEDIX_(?:LANE_RESULT|WORK_RESULT|WORK_VERIFIED)\b|\{\s*"(?:workItemId|workVersion|contractVersion|outcomeText|outcome|commitSha)"|\[\s*\{\s*"(?:expected|code)"/,
 	);
 	const visible = boundary < 0 ? raw : raw.slice(0, boundary).trim();
-	const missingReason = visible.startsWith(MISSING_FAILURE_REASON);
+	const missingReason = visible.startsWith(LEGACY_MISSING_FAILURE_REASON);
 	const prose = (
-		missingReason ? visible.slice(MISSING_FAILURE_REASON.length) : visible
+		missingReason
+			? visible.slice(LEGACY_MISSING_FAILURE_REASON.length)
+			: visible
 	)
 		.trim()
 		.replace(/^Result:\s*/, "")
 		.replace(/^Failed:\s*"keys":\s*\[\s*/, "");
 	if (missingReason && prose) return `Runner report:\n${prose}`;
-	if (boundary < 0) return raw;
+	if (boundary < 0) return missingReason ? MISSING_FAILURE_REASON : raw;
 	if (prose) return prose;
 	// Decode complete characters even when storage cut the final JSON string.
 	const field = (key: string) => {
@@ -192,7 +196,7 @@ export function workRunResultText(raw: string): string {
 	return [
 		outcome
 			? `Agent-reported result: ${outcome.replaceAll("_", " ")}.`
-			: "Agent result recorded; review Attempt settlement.",
+			: "The agent reported a result. Check the final run outcome.",
 		detail,
 	]
 		.filter(Boolean)
@@ -266,7 +270,7 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 		const ended =
 			step.kind === "finished" && step.text.match(/^Agent run ended: (\S+)$/);
 		const text = ended
-			? `Runner result before settlement: ${ended[1]}. Native session exit and result validation can differ from the final Attempt settlement shown in the run header.`
+			? `The runner reported ${ended[1]}. See the run header for the final outcome.`
 			: workRunResultText(step.text);
 		return (
 			<li

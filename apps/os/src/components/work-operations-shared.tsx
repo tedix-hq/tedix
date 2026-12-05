@@ -25,7 +25,7 @@ import {
 	tediRosterQueryOptions,
 	workExternalPrincipalsQueryOptions,
 } from "@/lib/os-query-options";
-import { workPrincipalTooltip } from "@/lib/work-display";
+import { workPrincipalTooltip, workStatusDetail } from "@/lib/work-display";
 
 export function namedWorkPrincipal(
 	type: string | undefined,

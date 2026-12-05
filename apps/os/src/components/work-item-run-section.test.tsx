@@ -326,7 +326,9 @@ describe("WorkItemRunView", () => {
 		diagnostics?.remove();
 		expect(doc.body.textContent).toContain(`Runner report:\n${reason}`);
 		expect(doc.body.textContent).not.toContain(generic);
-		expect(workRunResultText(generic)).toBe(generic);
+		expect(workRunResultText(generic)).toBe(
+			"The run failed without giving a reason. Check its history.",
+		);
 	});
 
 	it.each([
@@ -370,7 +372,7 @@ describe("WorkItemRunView", () => {
 			expect(doc.querySelector("pre")?.textContent).toBe(summary);
 			diagnostics?.remove();
 			const text = doc.body.textContent ?? "";
-			expect(text).toContain(`Runner result before settlement: ${runner}`);
+			expect(text).toContain(`The runner reported ${runner}.`);
 			expect(text).toContain(
 				"The accepted outcome still needs a signed-in check.",
 			);
@@ -387,7 +389,7 @@ describe("WorkItemRunView", () => {
 			),
 		).toBe('Agent-reported result: landed unverified.\nCheck "old" runs.');
 		expect(workRunResultText('Result:\n{"outcomeText":"Everything works')).toBe(
-			"Agent result recorded; review Attempt settlement.",
+			"The agent reported a result. Check the final run outcome.",
 		);
 		expect(
 			workRunResultText(

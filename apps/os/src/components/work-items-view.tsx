@@ -55,6 +55,7 @@ import {
 import { formatDurationBetween } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { plainWorkText, workDate } from "@/lib/work-detail";
+import { workStatusDetail } from "@/lib/work-display";
 import type { WorkHomeSearch } from "@/lib/work-home-search";
 import { OS_COPY } from "@/shared/os-copy";
 
@@ -126,7 +127,7 @@ function executorLabel(item: WorkItemRow): string {
 		item.executorType === null &&
 		item.executorId === null
 	)
-		return "Unroutable · No executor";
+		return "No one assigned";
 	if (item.executorType === "human") return "Human";
 	if (item.executorType === "tedi") return "Tedi";
 	if (item.executorType === "team") return "Team";
@@ -185,7 +186,7 @@ function nextWorkAction(
 					: item.reviewWorkItemId
 						? item.reviewExecutorId
 							? workOwnerName(null, item.reviewExecutorId, names)
-							: "Independent executor"
+							: "Independent reviewer"
 						: reviewer,
 			since: item.handedInAt,
 			missing: item.reviewDueAt ? `Due ${workDate(item.reviewDueAt)}` : null,
@@ -222,7 +223,9 @@ function nextWorkAction(
 			who: reviewer,
 			since,
 			missing:
-				note ?? missing ?? reason ?? "Check why it stopped on the Work item",
+				note ??
+				missing ??
+				(reason ? workStatusDetail(reason) : "Check the hold on the Work item"),
 		};
 	const feedback = item.metadata?.handInFeedback;
 	if (isRecord(feedback) && (!last || feedback.attemptId === last.attemptId))
@@ -259,13 +262,13 @@ function nextWorkAction(
 		};
 	if (last?.outcome)
 		return {
-			label: "Review the last Attempt",
+			label: "Review the last run",
 			who: item.executorId ? runner : owner,
 			since,
 			missing: missing ?? "A result that meets the acceptance criteria",
 		};
 	return {
-		label: item.executorId ? "Pick up work" : "Assign an executor",
+		label: item.executorId ? "Pick up work" : "Choose who should do this task",
 		who: item.executorId ? runner : owner,
 		since,
 		missing: null,

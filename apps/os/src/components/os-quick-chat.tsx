@@ -205,7 +205,7 @@ const routeDescriptions: Record<
 	"work-item-detail": {
 		title: "Work item",
 		description:
-			"A selected work item's outcome, attempts, evidence, and lifecycle.",
+			"A selected task’s outcome, runs, supporting records, and history.",
 	},
 	"run-detail": {
 		title: "Run",

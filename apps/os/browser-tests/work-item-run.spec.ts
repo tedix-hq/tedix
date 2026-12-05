@@ -43,6 +43,10 @@ try {
 	const steps = run.getByRole("list", { name: "Run steps" });
 	await steps.waitFor();
 	assert.match(await run.getByRole("status").innerText(), /^Running/);
+	assert.doesNotMatch(
+		await run.innerText(),
+		/\b(?:attempt|executor|lane|disposition)\b/i,
+	);
 	assert.equal(await steps.locator("[data-run-step]").count(), 8);
 	const waiting = steps.locator("[data-run-message=follow_up]").first();
 	assert.match(await waiting.innerText(), /Also keep the old export column/);

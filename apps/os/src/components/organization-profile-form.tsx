@@ -45,7 +45,7 @@ const HEALTH_FIELDS = [
 	[
 		"reportStaleAfterSeconds",
 		"Runner heartbeat grace (seconds)",
-		"Mark runner and lane health unknown after this long without a fresh report. Default: 300.",
+		"Show runner status as unknown after this long without a fresh report. Default: 300.",
 	],
 	[
 		"alarmIntervalMinutes",

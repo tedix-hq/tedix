@@ -107,7 +107,7 @@ export function ApprovalManifestActions({
 						</div>
 						<Collapsible>
 							<CollapsibleDefaultTrigger className="group/disclosure">
-								Exact input, evidence and identity
+								Exact input, supporting records and identity
 							</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent keepMounted>
 								<CodeBlock

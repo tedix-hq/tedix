@@ -105,7 +105,7 @@ const ENGLISH_COPY = {
 		failed: "Couldn't correct that learning. Try again.",
 		why: "Why this?",
 		signals: "How this was ranked",
-		evidence: "Evidence",
+		evidence: "Supporting records",
 		initial: "I’ll learn from your next choice.",
 		lessons: "Lessons used",
 	},
@@ -485,7 +485,7 @@ const ENGLISH_COPY = {
 		ready: ATTENTION_COPY.readyToPickUp,
 		inProgress: "In progress: an agent is working on it now. No action needed.",
 		waitingNextStep: "Waiting for the next step",
-		needsExecutor: "Needs an executor before a runner can pick it up",
+		needsExecutor: "Choose who should do this task",
 		queuedForRunner: "Queued for a runner",
 		needsApproval: "Accepted · waiting for approval before it can run",
 		openApprovals: "Open approvals",
@@ -579,7 +579,7 @@ const ENGLISH_COPY = {
 		policyDetails: "Policy details",
 	},
 	feed: {
-		evidencePreview: "Work evidence preview",
+		evidencePreview: "Supporting record preview",
 		actors: {
 			user: "Person",
 			tedi: "Tedi",
@@ -596,7 +596,7 @@ const ENGLISH_COPY = {
 			"work.cancelled": "was cancelled",
 			"work.specification_updated": "was updated",
 			"attempt.started": "started",
-			"attempt.expired": "needs a fresh attempt",
+			"attempt.expired": "needs another run",
 			"attempt.failed": "needs another look",
 		},
 		outcomes: {
@@ -669,19 +669,19 @@ const ENGLISH_COPY = {
 			stalledCauses: {
 				expired: {
 					label: "Paused",
-					why: "The Attempt stopped reporting before it delivered a result.",
+					why: "The run stopped reporting before it delivered a result.",
 				},
 				failed: {
 					label: "Didn't finish",
-					why: "The Attempt ended with a failure.",
+					why: "The run ended with a failure.",
 				},
 				partial: {
 					label: "Partly done",
-					why: "The Attempt delivered part of the work and left the rest.",
+					why: "The run delivered part of the work and left the rest.",
 				},
 				cancelled: {
 					label: "Stopped",
-					why: "The Attempt was cancelled before it finished.",
+					why: "The run was cancelled before it finished.",
 				},
 				blocked: {
 					label: "Blocked",
@@ -754,7 +754,7 @@ const ENGLISH_COPY = {
 		showLess: "Show less",
 		digestHint: "Grouped to protect your attention. Open when you have time.",
 		workExplanation: "Recorded in the linked Work history.",
-		resultExplanation: "The linked attempt records this outcome.",
+		resultExplanation: "The linked run records this outcome.",
 		correctionExplanation:
 			"Your correction is recorded for reflection into personal lessons.",
 		loading: "Loading your activity…",

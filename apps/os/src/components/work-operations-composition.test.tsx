@@ -284,7 +284,7 @@ it("completes an eligible task only after confirmation and keeps a refusal visib
 		request.reject(new Error("An Attempt is still active.")),
 	);
 	await settle();
-	expect(dialog.textContent).toContain("An Attempt is still active.");
+	expect(dialog.textContent).toContain("A run is still active.");
 	expect(status.textContent).toContain("Accepted");
 
 	const completed = { ...item, disposition: "completed", version: 3 };

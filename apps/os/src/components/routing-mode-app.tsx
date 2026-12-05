@@ -357,8 +357,8 @@ function OutcomesSection({
 				<SectionHeading>
 					<SectionTitle>Cost per success</SectionTitle>
 					<SectionDescription>
-						From recorded Work Attempts. Cost counts only Attempts that reported
-						usage; a landed task is not proof its result is correct.
+						From recorded Work runs. Cost counts only runs that reported usage;
+						a landed task is not proof its result is correct.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -381,7 +381,7 @@ function OutcomesSection({
 					<MetricItem
 						label="Success rate, 30 days"
 						value={formatPercent(month?.successRate ?? null)}
-						description={`${month?.succeeded ?? 0} of ${month?.attempts ?? 0} Attempts`}
+						description={`${month?.succeeded ?? 0} of ${month?.attempts ?? 0} runs`}
 					/>
 				</MetricGrid>
 				{outcomes.agents.length > 0 && (
@@ -389,7 +389,7 @@ function OutcomesSection({
 						<TableHeader>
 							<TableRow>
 								<TableHead>Agent and model, 30 days</TableHead>
-								<TableHead>Attempts</TableHead>
+								<TableHead>Runs</TableHead>
 								<TableHead>Success</TableHead>
 								<TableHead>Cost per success</TableHead>
 							</TableRow>
@@ -432,18 +432,18 @@ function KindOutcomesSection({
 					<SectionTitle>Results by kind of Work</SectionTitle>
 					<SectionDescription>
 						The last 7 days for each kind of Work and agent, model and effort,
-						with the 7 days before in brackets. Verified success counts Attempts
+						with the 7 days before in brackets. Verified success counts runs
 						that succeeded and were not redone later. Rounds is the average try
 						number of a success. Asked a person is the share of tasks that
-						stopped to wait on someone. Few Attempts are not proof of strength
-						or weakness.
+						stopped to wait on someone. A small number of runs are not proof of
+						strength or weakness.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent>
 				{rows.length === 0 ? (
 					<Text as="p" tone="secondary">
-						No Work Attempts finished in the last two weeks.
+						No Work runs finished in the last two weeks.
 					</Text>
 				) : (
 					<Table containerClassName="rounded-lg border border-kumo-line">
@@ -451,7 +451,7 @@ function KindOutcomesSection({
 							<TableRow>
 								<TableHead>Kind</TableHead>
 								<TableHead>Agent, model and effort</TableHead>
-								<TableHead>Attempts</TableHead>
+								<TableHead>Runs</TableHead>
 								<TableHead>Verified success</TableHead>
 								<TableHead>Cost per success</TableHead>
 								<TableHead>Rounds</TableHead>

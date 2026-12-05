@@ -26,6 +26,7 @@ import {
 	workItemReadinessQueryOptions,
 } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
+import { workStatusDetail } from "@/lib/work-display";
 import { OS_COPY } from "@/shared/os-copy";
 
 export const WORK_EXECUTOR_LABELS: Record<WorkExecutor, string> = {
@@ -65,15 +66,15 @@ function ExecutorChoice({
 	);
 	return (
 		<>
-			<Label htmlFor={id}>Executor</Label>
+			<Label htmlFor={id}>Run with</Label>
 			<Select
 				value={value}
 				items={items}
 				onValueChange={(next) => onChange(WorkExecutorSchema.parse(next))}
 				disabled={disabled}
 			>
-				<SelectTrigger id={id} aria-label="Executor">
-					<SelectValue placeholder="Choose an executor" />
+				<SelectTrigger id={id} aria-label="Run with">
+					<SelectValue placeholder="Choose a person or agent" />
 				</SelectTrigger>
 				<SelectContent>
 					{choices.map((executor) => (
@@ -207,7 +208,9 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 				disabled={!editable || update.isPending}
 			/>
 			{item.disposition === "accepted" && unassigned ? (
-				<Text tone="secondary">Unroutable until an executor is assigned.</Text>
+				<Text tone="secondary">
+					Choose who should do this task before it can start.
+				</Text>
 			) : null}
 			{localExecutor || canStart ? (
 				<>
@@ -273,7 +276,7 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 							{blocked
 								? readiness.data?.reasons.map((reason, index) => (
 										<Text key={`${reason.code}:${index}`} tone="error">
-											{reason.detail}
+											{workStatusDetail(reason.detail)}
 										</Text>
 									))
 								: null}
@@ -322,7 +325,7 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 							{!starting && readiness.data && !readiness.isError
 								? readiness.data.reasons.map((reason, index) => (
 										<Text key={`${reason.code}:${index}`} tone="secondary">
-											{reason.detail}
+											{workStatusDetail(reason.detail)}
 										</Text>
 									))
 								: null}
@@ -347,7 +350,7 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 			) : null}
 			{update.isError ? (
 				<Text tone="error">
-					Could not save the executor. Refresh and retry.
+					Could not save who should do this task. Refresh and retry.
 				</Text>
 			) : null}
 		</div>
@@ -438,8 +441,8 @@ export function WorkDispatchApp({ projectId }: { projectId: string }) {
 					Post task
 				</Button>
 				<Text tone="secondary">
-					Accept a posted task to make it available to its executor. Codex and
-					Claude Code start when a connected Mac has capacity.
+					Accept a posted task to make it available to the person or agent you
+					chose. Codex and Claude Code start when a connected Mac has capacity.
 				</Text>
 				{create.isError ? (
 					<Text tone="error">

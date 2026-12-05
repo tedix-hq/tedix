@@ -57,7 +57,7 @@ export function RepositorySharedCandidate({
 				<Text tone="warning">
 					{candidate.error.message}
 					{candidate.error.message.includes("not initialized")
-						? " Ask the current executor on this Work to initialize a bounded selection of existing text files."
+						? " Ask whoever is working on this task to share the text files you need."
 						: " Shared editing is unavailable. Keep a copy of your edits before retrying."}
 				</Text>
 			)}
@@ -75,10 +75,7 @@ export function RepositorySharedCandidate({
 					}
 				/>
 			) : candidate.isPending && active ? (
-				<LoadingArea
-					className="h-24"
-					label="Loading the executor's shared candidate"
-				/>
+				<LoadingArea className="h-24" label="Loading the shared changes" />
 			) : null}
 		</section>
 	);

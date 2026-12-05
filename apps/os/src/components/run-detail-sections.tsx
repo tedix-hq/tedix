@@ -59,7 +59,7 @@ export function RunStepRow({ step }: { step: SkillWorkflowStep }) {
 		detail.push(`${step.namespace}.${step.method}`);
 	}
 	if (step.attempt != null && step.attempt > 1) {
-		detail.push(`attempt ${step.attempt}`);
+		detail.push(`try ${step.attempt}`);
 	}
 	const duration = formatDurationMs(step.durationMs);
 	if (duration) detail.push(duration);
@@ -384,10 +384,7 @@ export function RunCostsSection({
 				description="Recorded usage and costs linked to this run."
 			/>
 			{summary == null && rows.length === 0 ? (
-				<Empty
-					appearance="inline"
-					title="No cost evidence was recorded for this run"
-				/>
+				<Empty appearance="inline" title="No cost was recorded for this run" />
 			) : (
 				<MetricGrid
 					aria-label="Run cost summary"

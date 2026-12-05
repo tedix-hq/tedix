@@ -123,7 +123,7 @@ function callLabel(call: SkillWorkflowToolCall): string {
 			? `${call.namespace}.${call.method}`
 			: call.name;
 	return call.attempt && call.attempt > 1
-		? `${name} (attempt ${call.attempt})`
+		? `${name} (try ${call.attempt})`
 		: name;
 }
 

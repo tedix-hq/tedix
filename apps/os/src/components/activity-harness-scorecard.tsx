@@ -118,7 +118,7 @@ export function ActivityHarnessScorecard({
 								<TableCell label="Outcomes">
 									<div>
 										<div>
-											{row.attempts} attempts · {row.items} items
+											{row.attempts} runs · {row.items} items
 										</div>
 										<div>
 											Succeeded {row.succeeded} · Unverified{" "}
@@ -143,7 +143,7 @@ export function ActivityHarnessScorecard({
 									<div>
 										<div>Median {time(row.medianSettleMs)}</div>
 										<div>p90 {time(row.p90SettleMs)}</div>
-										<div>{value(row.attemptsPerItem)} attempts/item</div>
+										<div>{value(row.attemptsPerItem)} runs/item</div>
 										<div>{row.landedItems} landed items</div>
 									</div>
 								</TableCell>
@@ -170,12 +170,12 @@ export function ActivityHarnessScorecard({
 				</Text>
 			)}
 			<Text tone="secondary">
-				Attempts started in this period, grouped by tool and model. Success is
-				succeeded divided by all settled attempts; unverified results stay
-				separate. Median and p90 measure time per settled attempt. Cost and
-				tokens include all attempts, divided by newly landed items. — means
-				unknown. Reverts and red CI count exact commits linked by Work trailers;
-				CI coverage is shown and quality can change after landing.
+				Runs started in this period, grouped by tool and model. Success is
+				succeeded divided by all finished runs; unverified results stay
+				separate. Median and p90 measure time per finished run. Cost and tokens
+				include all runs, divided by newly landed items. — means unknown.
+				Reverts and red CI count exact commits linked by Work trailers; CI
+				coverage is shown and quality can change after landing.
 			</Text>
 			{history && (
 				<Text tone="secondary">

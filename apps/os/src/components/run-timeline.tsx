@@ -898,7 +898,7 @@ export function RunTimelineStep({
 						{outputHidden
 							? "Sensitive output is hidden."
 							: mismatched
-								? "The saved output cannot be matched to this attempt and execution."
+								? "The saved output cannot be matched to this run."
 								: "No result was saved for this step."}
 					</Text>
 				)}

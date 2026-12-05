@@ -1674,7 +1674,7 @@ function LinkedWorkCard({
 				) : null}
 				{card.attempt ? (
 					<Text role="caption" tone="secondary">
-						Attempt {card.attempt.id.slice(0, 8)} ·{" "}
+						Run {card.attempt.id.slice(0, 8)} ·{" "}
 						{attemptState?.replaceAll("_", " ")}
 					</Text>
 				) : null}

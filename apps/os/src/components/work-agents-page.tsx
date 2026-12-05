@@ -285,7 +285,7 @@ function formatMeasuredTotals(
 		parts.push(`${formatUsd(totals.cost)} estimated`);
 	}
 	if (totals.successRate !== null) {
-		parts.push(`${formatPercent(totals.successRate)} executor success`);
+		parts.push(`${formatPercent(totals.successRate)} run success`);
 	}
 	return `Today: ${parts.join(" · ")}`;
 }
@@ -559,7 +559,7 @@ function AgentSessionRow({
 								{" · "}
 								{lane.source === "import"
 									? "Imported observation"
-									: "Executor observation"}
+									: "Agent activity"}
 							</Text>
 						</div>
 					</TableCell>

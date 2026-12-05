@@ -79,7 +79,7 @@ function LocalSessionAttempt({
 		return <p role="status">Looking up the linked run…</p>;
 	if (attempts.isError)
 		return <p role="alert">The linked run could not be read.</p>;
-	return <p>No Work Attempt is available for this thread.</p>;
+	return <p>No Work run is available for this thread.</p>;
 }
 
 function SessionAttempt({

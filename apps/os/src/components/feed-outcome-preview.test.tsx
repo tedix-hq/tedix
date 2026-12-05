@@ -166,10 +166,10 @@ describe.each([true, false])(
 				}),
 			);
 			await mount(withTitle);
-			await shows("Loading evidence");
+			await shows("Loading supporting records");
 			preservesSource(withTitle);
 			await act(async () => resolve({ data: [], nextCursor: null }));
-			await shows("No preview in the first five evidence records");
+			await shows("No preview in the first five supporting records");
 			preservesSource(withTitle);
 			expect(host.textContent).not.toMatch(/no evidence/i);
 			expect(api.previewEvidence).not.toHaveBeenCalled();
@@ -177,12 +177,12 @@ describe.each([true, false])(
 		it("reports failed evidence verification and retries only that generated read", async () => {
 			api.listEvidence.mockRejectedValueOnce(new Error("private diagnostic"));
 			await mount(withTitle);
-			await shows("Evidence could not be verified");
+			await shows("Could not verify the supporting records");
 			preservesSource(withTitle);
 			expect(host.textContent).not.toContain("private diagnostic");
 			expect(host.textContent).not.toContain("No preview");
-			await retry("Retry evidence");
-			await shows("No preview in the first five evidence records");
+			await retry("Reload supporting records");
+			await shows("No preview in the first five supporting records");
 			expect(api.listEvidence).toHaveBeenCalledTimes(2);
 			expect(api.listEvidence.mock.calls[1]?.[0]).toEqual({
 				id: workId,
@@ -266,7 +266,7 @@ it("does not embed rejected, superseded, unavailable, legacy or external evidenc
 		nextCursor: "more",
 	});
 	await mount();
-	await shows("Evidence content unavailable");
+	await shows("Supporting record unavailable");
 	preservesSource(true);
 	expect(api.previewEvidence).not.toHaveBeenCalled();
 	expect(host.querySelector("img")).toBeNull();
@@ -337,10 +337,10 @@ it("does not present cached image bytes as verified when an evidence refresh fai
 			}),
 		);
 	});
-	await shows("Evidence could not be verified");
+	await shows("Could not verify the supporting records");
 	expect(host.querySelector("img")).toBeNull();
 	api.listEvidence.mockResolvedValue({ data: [imageRow], nextCursor: null });
-	await retry("Retry evidence");
+	await retry("Reload supporting records");
 	await act(async () => {
 		await vi.waitFor(() => expect(host.querySelector("img")).not.toBeNull());
 	});
@@ -380,6 +380,6 @@ it("keeps evidence from another attempt out of a result post", async () => {
 		nextCursor: null,
 	});
 	await mount(true, { id: "attempt:" + workId });
-	await shows("No preview in the first five evidence records");
+	await shows("No preview in the first five supporting records");
 	expect(api.previewEvidence).not.toHaveBeenCalled();
 });

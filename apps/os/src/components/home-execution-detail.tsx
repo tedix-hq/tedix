@@ -672,7 +672,7 @@ export function HomeExecutionDetailView({
 							</EvidenceRow>
 							{proof && safeText(proof.verdict) ? (
 								<EvidenceRow
-									title={`Evidence: ${sentenceCase(safeText(proof.verdict)!)}`}
+									title={`Record status: ${sentenceCase(safeText(proof.verdict)!)}`}
 									detail={safeText(proof.note)}
 								/>
 							) : null}
@@ -758,12 +758,12 @@ export function HomeExecutionDetailView({
 					) : null}
 					{selectedBranch && evidenceError ? (
 						<DetailUnavailable
-							resource="Delegation evidence"
+							resource="Delegation records"
 							error={evidenceError}
 						/>
 					) : null}
 					{selectedBranch && !evidence && !evidenceError ? (
-						<LoadingArea label="Loading delegation evidence" />
+						<LoadingArea label="Loading delegation records" />
 					) : null}
 				</div>
 			</Disclosure>

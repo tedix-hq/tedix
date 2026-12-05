@@ -52,7 +52,7 @@ export function AgentWorkManagementApp({
 	return (
 		<SettingsSection
 			heading="Agent Work permissions"
-			description="Let a named agent edit or cancel Work in this organization or one project. Organization grants also allow moving Work between projects. Active Attempts stay protected. Payments, sign-ins, outgoing messages and deletes need their existing permissions."
+			description="Let a named agent edit or cancel Work in this organization or one project. Organization grants also allow moving Work between projects. Work already in progress stays protected. Payments, sign-ins, outgoing messages and deletes need their existing permissions."
 			aria-label="Agent Work permissions"
 		>
 			{(principals.error || projects.error) && (
@@ -195,7 +195,7 @@ function GrantControl({
 						[
 							["specification", "Edit and re-file"],
 							["cancellation", "Cancel"],
-							["assignment", "Assign executor"],
+							["assignment", "Choose who does the task"],
 						] as const
 					).map(([action, label]) => (
 						<Checkbox

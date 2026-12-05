@@ -55,7 +55,7 @@ function AttemptReceipts({
 		currentHeadRevision !== undefined &&
 		currentHeadRevision !== lifecycle.headRevision;
 	return (
-		<section aria-label="Attempt receipts" className="grid gap-1">
+		<section aria-label="Run records" className="grid gap-1">
 			<Text role="label" tone="secondary">
 				Review: {lifecycle.review.status}
 				{lifecycle.review.reviewedAt ? ` · ${lifecycle.review.reviewedAt}` : ""}

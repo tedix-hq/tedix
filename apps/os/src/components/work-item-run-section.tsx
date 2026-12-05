@@ -152,7 +152,7 @@ function RunHeader({
 			: attempt?.outcome === "waiting_on_user"
 				? null
 				: attempt?.outcome === "succeeded"
-					? "Review the result and its evidence below."
+					? "Review the result and its supporting records below."
 					: "Next: read the result and the steps below before starting another run.";
 	return (
 		<>
@@ -425,7 +425,7 @@ export function WorkItemRunView({
 					This notification is for an earlier or finished run (
 					{focusAttemptId?.slice(0, 8)})
 					{focusFilePath ? ` · ${focusFilePath}` : ""}. Review the current run
-					or recorded attempts below.
+					or earlier runs below.
 				</p>
 			) : null}
 			<RunHeader run={run} attempt={attempt} names={names} />
@@ -709,7 +709,7 @@ export function WorkItemRunSection({
 			return (
 				<PageSection key={draftAttemptId} aria-label={label}>
 					<p className="m-0">
-						This draft belongs to an Attempt that is no longer open for feedback
+						This draft belongs to a run that is no longer open for feedback
 						here.
 					</p>
 					<p className="m-0 whitespace-pre-wrap break-words text-kumo-subtle">
@@ -757,7 +757,7 @@ export function WorkItemRunSection({
 			<>{recovery}</>
 		);
 	if (exactAttempt && run.attemptId !== exactAttempt.id)
-		return <p role="alert">This session’s Work Attempt is unavailable.</p>;
+		return <p role="alert">This session’s Work run is unavailable.</p>;
 	const attemptId = run.attemptId;
 	return (
 		<>

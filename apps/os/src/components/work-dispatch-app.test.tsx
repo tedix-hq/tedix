@@ -6,7 +6,7 @@ import { osQuery, userProfileQueryOptions } from "@/lib/os-query-options";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 describe("Work workspace app", () => {
-	it("renders task posting and Executor through the generic renderer with the configured project", async () => {
+	it("renders task posting and assignment through the generic renderer with the configured project", async () => {
 		const client = new QueryClient({
 			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 		});
@@ -42,7 +42,7 @@ describe("Work workspace app", () => {
 		await stream.allReady;
 		const html = await new Response(stream).text();
 		expect(html).toContain("Post a task");
-		expect(html).toContain('aria-label="Executor"');
+		expect(html).toContain('aria-label="Run with"');
 		expect(html).toContain("Accept a posted task");
 		client.clear();
 	});

@@ -21,7 +21,7 @@ export const CHAT_SLASH_COMMANDS = [
 		icon: ListBullets,
 		description: "Recap decisions and next steps.",
 		instruction:
-			"Summarize the current conversation with decisions, evidence, and next actions.",
+			"Summarize the current conversation with decisions, sources, and next actions.",
 	},
 	{
 		command: "/delegate",
@@ -33,9 +33,9 @@ export const CHAT_SLASH_COMMANDS = [
 	{
 		command: "/investigate",
 		icon: Detective,
-		description: "Find evidence and explain the findings.",
+		description: "Find sources and explain the findings.",
 		instruction:
-			"Investigate this request and cite the evidence supporting each conclusion.",
+			"Investigate this request and cite the sources supporting each conclusion.",
 	},
 	{
 		command: "/read",

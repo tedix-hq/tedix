@@ -23,7 +23,7 @@ const stepLabels = {
 	same_as: "Same as",
 	blocks: "Waiting on this",
 	involves: "Involves",
-	evidence: "Evidence",
+	evidence: "Supporting records",
 	about: "About",
 	depends_on: "Builds on",
 };

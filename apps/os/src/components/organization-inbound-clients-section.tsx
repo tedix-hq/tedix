@@ -537,7 +537,7 @@ function InboundClientsEditor({
 												? `connected ${formatDate(item.lastGrantedAt)}`
 												: null,
 										last && last.denied > 0
-											? `${last.denied} blocked ${last.denied === 1 ? "attempt" : "attempts"}`
+											? `${last.denied} blocked ${last.denied === 1 ? "request" : "requests"}`
 											: null,
 									].filter(Boolean);
 									return (

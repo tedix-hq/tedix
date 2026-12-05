@@ -653,7 +653,7 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					open={retireOpen}
 					onOpenChange={setRetireOpen}
 					title="Retire this tedi?"
-					description="The worker identity and runtime stop immediately. Memory, rationale, skills, artifacts, growth history, and audit evidence remain retained."
+					description="The worker identity and runtime stop immediately. Memory, rationale, skills, artifacts, growth history, and audit records are kept."
 					confirmLabel="Retire tedi"
 					pendingLabel="Retiring…"
 					destructive

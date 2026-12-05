@@ -587,20 +587,17 @@ function UsageMetrics({
 						<table className="w-full border-collapse type-tedix-body tabular-nums">
 							<thead className="text-kumo-subtle">
 								<tr>
-									{[
-										"Model",
-										"Attempts",
-										"Success rate",
-										"Cost per success",
-									].map((heading) => (
-										<th
-											key={heading}
-											scope="col"
-											className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
-										>
-											{heading}
-										</th>
-									))}
+									{["Model", "Runs", "Success rate", "Cost per success"].map(
+										(heading) => (
+											<th
+												key={heading}
+												scope="col"
+												className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
+											>
+												{heading}
+											</th>
+										),
+									)}
 								</tr>
 							</thead>
 							<tbody>
@@ -874,7 +871,7 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
 			<div className="grid gap-2 py-4">
 				<h2 className="type-tedix-section font-semibold">
-					Plan movement unexplained by Attempts
+					Plan usage not linked to recorded runs
 				</h2>
 				{usage.planMovement?.length ? (
 					<ul className="grid gap-2 type-tedix-body">
@@ -895,9 +892,9 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 								{" · "}
 								{movement.unexplainedUsd === null
 									? "Plan price unavailable"
-									: `${formatUsd(movement.unexplainedUsd)} difference (${formatUsd(movement.observedUsd)} estimated plan use, ${formatUsd(movement.recordedAttemptCostUsd)} recorded on Attempts)`}
+									: `${formatUsd(movement.unexplainedUsd)} difference (${formatUsd(movement.observedUsd)} estimated plan use, ${formatUsd(movement.recordedAttemptCostUsd)} recorded on runs)`}
 								{movement.unpricedAttempts > 0 &&
-									` · ${movement.unpricedAttempts} unpriced Attempts`}
+									` · ${movement.unpricedAttempts} runs without recorded costs`}
 								<div className="type-tedix-caption text-kumo-subtle">
 									{formatDateTime(movement.from)} to{" "}
 									{formatDateTime(movement.to)}

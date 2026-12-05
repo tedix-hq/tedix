@@ -295,7 +295,7 @@ it("switches 7/30-day evidence and refreshes without paging raw history", async 
 	const scorecard = host.querySelector(
 		'section[aria-label="Agent scorecard"]',
 	)!;
-	expect(scorecard.textContent).toContain("3 attempts");
+	expect(scorecard.textContent).toContain("3 runs");
 	expect(scorecard.textContent).toContain("Succeeded 1 · Unverified 1");
 	expect(api.metrics).toHaveBeenCalledWith(
 		{ projectIds: [projectId] },
@@ -308,14 +308,14 @@ it("switches 7/30-day evidence and refreshes without paging raw history", async 
 		...scorecard.querySelectorAll<HTMLButtonElement>("button"),
 	].find((button) => button.textContent === "30 days")!;
 	await act(async () => month.click());
-	expect(scorecard.textContent).toContain("8 attempts");
+	expect(scorecard.textContent).toContain("8 runs");
 	const week = [
 		...scorecard.querySelectorAll<HTMLButtonElement>("button"),
 	].find((button) => button.textContent === "7 days")!;
 	await act(async () => week.click());
 	api.metrics.mockResolvedValue(scorecardResult(4));
 	await flush(30_020);
-	expect(scorecard.textContent).toContain("4 attempts");
+	expect(scorecard.textContent).toContain("4 runs");
 });
 
 it("keeps forbidden scorecard evidence unknown and recovers through manual retry", async () => {

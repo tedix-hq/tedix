@@ -460,7 +460,7 @@ export function RunDetailPage() {
 					<RunTimeline runId={runId} />
 					<Collapsible>
 						<CollapsibleDefaultTrigger>
-							Step list and evidence
+							Steps and supporting records
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
 							<div className="grid gap-6">

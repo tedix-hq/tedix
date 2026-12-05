@@ -12,7 +12,7 @@ import { SectionTitle } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { workActorReference } from "@/lib/work-actor";
-import { workPrincipalTooltip } from "@/lib/work-display";
+import { workPrincipalTooltip, workStatusDetail } from "@/lib/work-display";
 import { osQuery, workMapQueryOptions } from "@/lib/os-query-options";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { DecisionDeckApp } from "./decision-deck-app";
@@ -489,7 +489,7 @@ export function WorkDashboardApp({
 									.slice(0, 1)
 									.map((reason) => (
 										<Text key="detail" role="caption" tone="secondary">
-											{reason.detail}
+											{reason.detail && workStatusDetail(reason.detail)}
 										</Text>
 									))}
 							</Surface>

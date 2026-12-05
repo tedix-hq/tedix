@@ -88,7 +88,7 @@ it("shows three identical pauses as one row with its target, reason, count and n
 	const why = host.querySelector(".ft-stalled-why")!.textContent;
 	expect(why).toContain("Paused · 3 times");
 	expect(why).toContain(
-		"The Attempt stopped reporting before it delivered a result.",
+		"The run stopped reporting before it delivered a result.",
 	);
 	expect(why).toContain(
 		"Last report: Could not open budget.xlsx: the file is locked.",

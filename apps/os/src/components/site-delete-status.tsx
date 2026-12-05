@@ -181,7 +181,7 @@ export function SiteDeleteStatus() {
 					{receipt.status === "checking" ? (
 						<Text as="p" role="body" tone="secondary">
 							The request did not return a receipt. Checking the server before
-							another attempt.
+							trying again.
 						</Text>
 					) : null}
 					{receipt.status === "queued" || receipt.status === "running" ? (

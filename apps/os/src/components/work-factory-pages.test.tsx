@@ -831,12 +831,12 @@ describe("Recorded Work outcomes and activity", () => {
 		const html = renderToStaticMarkup(
 			<WorkRecordedOutcome attempt={attempt} />,
 		);
-		expect(html).toContain("Latest Attempt: Finished · Succeeded");
+		expect(html).toContain("Latest run: Finished · Succeeded");
 		expect(html).toContain(attempt.summary);
 		expect(html).toContain(sha);
 		expect(html).toContain('dateTime="2026-10-03T09:15:00.000Z"');
 		expect(html).toContain(
-			"Check the latest Attempt result and any published changes",
+			"Check the latest run result and any published changes",
 		);
 		expect(html).not.toContain("Deployment verified");
 	});
@@ -849,10 +849,10 @@ describe("Recorded Work outcomes and activity", () => {
 		expect(html).toContain("No recorded outcome");
 		expect(html).toContain("Session not recorded");
 		expect(html).toContain("Activity time not recorded");
-		expect(html).toContain("no recorded settlement");
+		expect(html).toContain("The latest run has no recorded outcome.");
 		expect(html).not.toContain("In progress");
 		const missing = renderToStaticMarkup(<WorkRecordedOutcome />);
-		expect(missing).toContain("No Attempt result recorded");
+		expect(missing).toContain("No run result or deployment is recorded here.");
 	});
 	it("shows last heartbeat as a timestamp without claiming harness liveness", () => {
 		const html = renderToStaticMarkup(
@@ -1035,9 +1035,7 @@ describe("Recorded Work outcomes and activity", () => {
 			expect(earlierAttempt?.textContent).toContain(
 				"The rules kept the model assigned to this task.",
 			);
-			expect(host.textContent).toContain(
-				"Latest Attempt: Finished · Succeeded",
-			);
+			expect(host.textContent).toContain("Latest run: Finished · Succeeded");
 			expect(host.textContent).toContain(attempt.summary);
 		} finally {
 			act(() => root.unmount());
@@ -1082,7 +1080,7 @@ it("renders verified raster evidence as an image", () => {
 			}}
 		/>,
 	);
-	expect(html).toContain('alt="Work evidence preview"');
+	expect(html).toContain('alt="Supporting record preview"');
 	expect(html).toContain('src="data:image/png;base64,aW1hZ2U="');
 });
 

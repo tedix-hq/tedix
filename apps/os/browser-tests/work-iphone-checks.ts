@@ -671,7 +671,7 @@ export async function runWorkIphone(
 				.first()
 				.click();
 			const evidence = page
-				.getByRole("link", { name: "Evidence", exact: true })
+				.getByRole("link", { name: "Supporting record", exact: true })
 				.first();
 			const stable = await evidence.evaluate((node) => {
 				const text = document.createRange();

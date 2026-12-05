@@ -61,7 +61,7 @@ export function WorkSourceProvenance({
 						variant="record"
 						className="tap-target-y"
 					>
-						Evidence
+						Supporting record
 					</Link>
 				</Text>
 			)}

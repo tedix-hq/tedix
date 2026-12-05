@@ -316,7 +316,8 @@ export function SkillAnatomySection({
 				{evidenceUnavailable ? (
 					<li>
 						<Text role="label" tone="secondary" className="m-0">
-							Run evidence could not be read; the anatomy above is source-only.
+							Could not read the run records. The outline above comes from the
+							skill instructions.
 						</Text>
 					</li>
 				) : null}

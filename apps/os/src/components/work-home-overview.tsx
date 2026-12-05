@@ -45,6 +45,7 @@ import {
 } from "./kumo/select";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { absoluteDate } from "@/lib/time";
+import { workStatusDetail } from "@/lib/work-display";
 import { workHomeMattersThrough } from "@/lib/work-home-overview";
 import { useState, type ReactNode } from "react";
 
@@ -476,7 +477,7 @@ export function OverviewSections() {
 								key={row.id}
 								href={`/work/items/${encodeURIComponent(row.id)}`}
 								label={row.title}
-								detail={row.reason}
+								detail={workStatusDetail(row.reason)}
 							/>
 						))}
 					</Collection>

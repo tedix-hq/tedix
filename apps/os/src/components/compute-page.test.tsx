@@ -135,8 +135,13 @@ describe("Usage and Billing access", () => {
 		expect(body.querySelector('a[href="/admin/billing"]')).toBeNull();
 	});
 
-	it("shows attempts, success rate and cost per success for each model", () => {
+	it("shows runs, success rate and cost per success for each model", () => {
 		const body = render(["billing:read"]);
+		expect(
+			body.querySelector(
+				'[aria-label="Success by model"] thead th:nth-child(2)',
+			)?.textContent,
+		).toBe("Runs");
 		const rows = Array.from(
 			body.querySelectorAll('[aria-label="Success by model"] tbody tr'),
 			(row) => Array.from(row.children, (cell) => cell.textContent),
@@ -268,7 +273,7 @@ describe("Usage and Billing access", () => {
 			expect(host.textContent).toContain("Example Provider");
 			expect(host.textContent).toContain("Weekly · frontier · 12.5% used");
 			expect(host.textContent).toContain(
-				"$3.00 difference ($7.00 estimated plan use, $4.00 recorded on Attempts)",
+				"$3.00 difference ($7.00 estimated plan use, $4.00 recorded on runs)",
 			);
 			expect(host.textContent).toContain(
 				"Confirmed: $10,000.00 of $10,000.00 remaining · $0.00 used",

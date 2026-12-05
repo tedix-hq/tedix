@@ -130,7 +130,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
-import { workPrincipalTooltip } from "@/lib/work-display";
+import { workPrincipalTooltip, workStatusDetail } from "@/lib/work-display";
 import {
 	PageControls,
 	useCursorPaging,
@@ -968,7 +968,7 @@ function WorkItemCompletion({
 				confirmLabel={label}
 				pendingLabel={OS_COPY.work.completing}
 				isPending={complete.isPending}
-				error={complete.error}
+				error={complete.error && workStatusDetail(errorMessage(complete.error))}
 				confirmDisabled={requiresNote && !note.trim()}
 				onConfirm={() => complete.mutate()}
 			>
@@ -1424,8 +1424,8 @@ export function WorkRecordedOutcome({
 	return (
 		<SectionCollection
 			title="Recorded outcome"
-			description="Work is marked complete. Check the latest Attempt result and any published changes below."
-			empty="No Attempt result recorded."
+			description="Work is marked complete. Check the latest run result and any published changes below."
+			empty="No run result recorded."
 		>
 			<li className="grid gap-2">
 				{error ? (
@@ -1441,7 +1441,7 @@ export function WorkRecordedOutcome({
 				) : attempt ? (
 					<>
 						<Text weight="medium">
-							Latest Attempt: {sentenceCase(attempt.runtimeState)} ·{" "}
+							Latest run: {sentenceCase(attempt.runtimeState)} ·{" "}
 							{attemptOutcomeLabel(attempt)}
 						</Text>
 						<WorkAttemptActivity attempt={attempt} />
@@ -1452,7 +1452,7 @@ export function WorkRecordedOutcome({
 						) : null}
 						{!attempt.finishedAt || !attempt.outcome ? (
 							<Text as="p" role="label" tone="secondary">
-								The latest Attempt has no recorded settlement.
+								The latest run has no recorded outcome.
 							</Text>
 						) : null}
 						<Text as="p" role="label" tone="secondary">
@@ -1470,14 +1470,13 @@ export function WorkRecordedOutcome({
 							))
 						) : (
 							<Text as="p" role="label" tone="secondary">
-								No commits recorded for this Attempt.
+								No commits recorded for this run.
 							</Text>
 						)}
 					</>
 				) : (
 					<Text as="p" role="body" tone="secondary">
-						No Attempt result recorded. Completion alone does not establish an
-						executor result or deployment.
+						The task is closed. No run result or deployment is recorded here.
 					</Text>
 				)}
 			</li>

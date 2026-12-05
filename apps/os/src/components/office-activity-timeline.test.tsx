@@ -29,8 +29,7 @@ describe("Office evidence wording", () => {
 			"unknown",
 		);
 		expect(canonicalOfficeLine(row)).toEqual({
-			title:
-				"Work closed in its canonical history; result evidence needs review",
+			title: "Work closed. Review the records supporting the result.",
 			outcome: "observed",
 		});
 		expect(
@@ -53,13 +52,13 @@ describe("Office evidence wording", () => {
 		);
 		expect(rows.map((row) => row.id)).toEqual(["event", "older"]);
 		expect(rows[0]!.evidence).toContain(
-			"live acceptance require their own evidence",
+			"Check tests, publication, release and live results separately.",
 		);
 	});
 	it("names cancelled, expired and unknown Attempt settlements and legacy replies", () => {
 		expect(canonicalOfficeLine({ ...row, stage: "attempt_cancelled" })).toEqual(
 			{
-				title: "Attempt cancelled before it recorded a result",
+				title: "Run cancelled before it recorded a result",
 				outcome: "observed",
 			},
 		);
@@ -67,7 +66,7 @@ describe("Office evidence wording", () => {
 			canonicalOfficeLine({ ...row, stage: "attempt_expired" }).outcome,
 		).toBe("failed");
 		expect(canonicalOfficeLine({ ...row, stage: "unknown" }).title).toBe(
-			"Attempt ended; its outcome is unknown",
+			"Run ended. Its outcome is unknown.",
 		);
 		expect(
 			canonicalOfficeLine({ ...row, source: "reply", stage: "unknown" }).title,

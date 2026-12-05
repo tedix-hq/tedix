@@ -61,7 +61,7 @@ try {
 			"/work/items/d5000000-0000-4000-8000-000000000002",
 		);
 		const output = chain.getByRole("link", {
-			name: "Evidence: Access audit complete",
+			name: "Supporting records: Access audit complete",
 		});
 		assert.equal(
 			await output.getAttribute("href"),

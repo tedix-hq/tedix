@@ -74,27 +74,27 @@ export function canonicalOfficeLine(row: OfficeCanonicalRow): {
 		case "work_closed":
 			return {
 				title: row.resultRecorded
-					? "Work closed; successful Attempt and result note recorded"
-					: "Work closed in its canonical history; result evidence needs review",
+					? "Work closed after a successful run with a result note"
+					: "Work closed. Review the records supporting the result.",
 				outcome: "observed",
 			};
 		case "attempt_succeeded":
 			return {
 				title: row.resultRecorded
-					? "Attempt succeeded; result note recorded"
-					: "Attempt succeeded; result is unknown",
+					? "Run succeeded and recorded a result note"
+					: "Run succeeded. The result is unknown.",
 				outcome: row.resultRecorded ? "success" : "unknown",
 			};
 		case "attempt_failed":
-			return { title: "Attempt failed", outcome: "failed" };
+			return { title: "Run failed", outcome: "failed" };
 		case "attempt_cancelled":
 			return {
-				title: "Attempt cancelled before it recorded a result",
+				title: "Run cancelled before it recorded a result",
 				outcome: "observed",
 			};
 		case "attempt_expired":
 			return {
-				title: "Attempt expired before it recorded a result",
+				title: "Run expired before it recorded a result",
 				outcome: "failed",
 			};
 		case "unknown":
@@ -104,7 +104,7 @@ export function canonicalOfficeLine(row: OfficeCanonicalRow): {
 						outcome: "unknown",
 					}
 				: {
-						title: "Attempt ended; its outcome is unknown",
+						title: "Run ended. Its outcome is unknown.",
 						outcome: "unknown",
 					};
 	}
@@ -154,7 +154,7 @@ export function officeTimelineRows(
 			...canonicalOfficeLine(row),
 			evidence:
 				row.source === "work"
-					? "Canonical Work event. Tests, publication, release and live acceptance require their own evidence."
+					? "The Work history records this event. Check tests, publication, release and live results separately."
 					: "Canonical reply receipt",
 		})),
 	].sort(
@@ -357,7 +357,7 @@ export function OfficeActivityTimeline() {
 												<Link
 													href={`/work/items/${encodeURIComponent(row.workItemId)}#attempt-${encodeURIComponent(row.attemptId)}`}
 												>
-													Attempt {row.attemptId.slice(0, 8)}
+													Run {row.attemptId.slice(0, 8)}
 												</Link>
 											)}
 											{row.requestId && (

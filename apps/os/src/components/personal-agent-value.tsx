@@ -81,10 +81,11 @@ export function PersonalAgentValue() {
 									</Text>
 									<Text role="label">
 										{formatCount(row.outcomes)} outcome revisions ·{" "}
-										{formatCount(row.verifiedOutcomes)} with verified evidence ·{" "}
-										{formatCount(row.corroboratedOutcomes)} independently
-										confirmed · {formatCount(row.emailsSent)} emails sent ·{" "}
-										{formatCount(row.acknowledgedOutcomes)} acknowledged.
+										{formatCount(row.verifiedOutcomes)} with verified supporting
+										records · {formatCount(row.corroboratedOutcomes)}{" "}
+										independently confirmed · {formatCount(row.emailsSent)}{" "}
+										emails sent · {formatCount(row.acknowledgedOutcomes)}{" "}
+										acknowledged.
 									</Text>
 									<Text role="label">
 										Reminders avoided: unknown. Agent-reported retirements:{" "}
@@ -93,8 +94,8 @@ export function PersonalAgentValue() {
 									</Text>
 									<Text role="label" tone="secondary">
 										Retries share the original finding key. Sending and
-										acknowledgment do not prove reminder suppression. Verified
-										evidence applies to its cited claim.
+										acknowledgment do not prove reminder suppression. A verified
+										record supports the claim it cites.
 									</Text>
 								</div>
 							}

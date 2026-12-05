@@ -223,7 +223,7 @@ export function engineStatusLabel(
 export function RunToolCallRow({ call }: { call: SkillWorkflowToolCall }) {
 	const detail: string[] = [`step ${call.name}`];
 	if (call.attempt != null && call.attempt > 1) {
-		detail.push(`attempt ${call.attempt}`);
+		detail.push(`try ${call.attempt}`);
 	}
 	if (call.phase) detail.push(call.phase);
 	const duration = formatDurationMs(call.durationMs);

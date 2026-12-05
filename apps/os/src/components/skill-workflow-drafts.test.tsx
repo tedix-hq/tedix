@@ -233,7 +233,7 @@ describe("certification verdicts in plain English", () => {
 		);
 		expect(verdict.state).toBe("blocked");
 		expect(verdict.detail).toContain(
-			"sheets.append_rows (attempt 2): quota exceeded",
+			"sheets.append_rows (try 2): quota exceeded",
 		);
 		expect(verdict.detail).toContain("no failed call");
 	});

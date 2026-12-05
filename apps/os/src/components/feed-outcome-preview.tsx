@@ -97,8 +97,9 @@ export function FeedOutcomePreview({
 	let message: string | null = null;
 	if (enabled) {
 		if (evidence.isPending || evidence.isFetching)
-			message = "Loading evidence…";
-		else if (evidence.isError) message = "Evidence could not be verified.";
+			message = "Loading supporting records…";
+		else if (evidence.isError)
+			message = "Could not verify the supporting records.";
 		else if (image && (preview.isPending || preview.isFetching))
 			message = "Loading image preview…";
 		else if (image && preview.isError)
@@ -110,8 +111,8 @@ export function FeedOutcomePreview({
 			message = "Image preview unavailable. Open the source for details.";
 		else if (!image && !document)
 			message = unavailable
-				? "Evidence content unavailable. Open the source for details."
-				: "No preview in the first five evidence records. Open the source for the full record.";
+				? "Supporting record unavailable. Open the source for details."
+				: "No preview in the first five supporting records. Open the source for the full record.";
 	}
 	return (
 		<div className="min-w-0 space-y-2">
@@ -130,7 +131,7 @@ export function FeedOutcomePreview({
 						? preview.data.imageDataUrl
 						: undefined
 				}
-				imageAlt={image?.label || title || "Evidence preview"}
+				imageAlt={image?.label || title || "Supporting record preview"}
 			/>
 			{message && (!compact || failed) && (
 				<div
@@ -151,7 +152,9 @@ export function FeedOutcomePreview({
 							size="sm"
 							variant="outline"
 							aria-label={
-								evidence.isError ? "Retry evidence" : "Retry image preview"
+								evidence.isError
+									? "Reload supporting records"
+									: "Retry image preview"
 							}
 							disabled={Boolean(loading)}
 							onClick={() => void failed.refetch()}

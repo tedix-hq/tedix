@@ -78,7 +78,7 @@ export const SPANISH_FEED_DECK_COPY = {
 		failed: "No se pudo corregir el aprendizaje. Inténtalo de nuevo.",
 		why: "¿Por qué esto?",
 		signals: "Señales utilizadas",
-		evidence: "Pruebas",
+		evidence: "Registros de respaldo",
 		initial: "Aprenderé de tu próxima elección.",
 		lessons: "Lecciones utilizadas",
 	},
@@ -311,7 +311,7 @@ export const SPANISH_FEED_DECK_COPY = {
 		projectUnavailable: "Proyecto no disponible",
 	},
 	feed: {
-		evidencePreview: "Vista previa de la evidencia",
+		evidencePreview: "Vista previa del registro de respaldo",
 		actors: {
 			user: "Persona",
 			tedi: "Tedi",
@@ -328,7 +328,7 @@ export const SPANISH_FEED_DECK_COPY = {
 			"work.cancelled": "se canceló",
 			"work.specification_updated": "se actualizó",
 			"attempt.started": "empezó",
-			"attempt.expired": "necesita otro intento",
+			"attempt.expired": "necesita otra ejecución",
 			"attempt.failed": "necesita revisión",
 		},
 		outcomes: {
@@ -488,7 +488,7 @@ export const SPANISH_FEED_DECK_COPY = {
 		digestHint:
 			"Agrupadas para cuidar tu atención. Ábrelas cuando tengas tiempo.",
 		workExplanation: "Registrado en el historial de la tarea.",
-		resultExplanation: "El intento enlazado registra este resultado.",
+		resultExplanation: "La ejecución enlazada registra este resultado.",
 		correctionExplanation:
 			"Tu corrección queda registrada para aprender tus preferencias.",
 		loading: "Cargando tu actividad…",

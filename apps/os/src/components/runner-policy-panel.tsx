@@ -1302,8 +1302,8 @@ function WorkModelPinsSection({
 				<SectionHeading>
 					<SectionTitle>Pinned Work models</SectionTitle>
 					<SectionDescription>
-						Force a specific Work Item to prefer a given executor and model.
-						Unpin items to return them to normal tiered routing.
+						Choose a preferred tool and model for a task. Remove the pin to use
+						the usual selection rules.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -1317,7 +1317,7 @@ function WorkModelPinsSection({
 						<TableHeader>
 							<TableRow>
 								<TableHead>Work Item</TableHead>
-								<TableHead>Executor</TableHead>
+								<TableHead>Tool</TableHead>
 								<TableHead>Model</TableHead>
 								{canEdit && (
 									<TableHead className="text-end">
@@ -1382,7 +1382,7 @@ function WorkModelPinsSection({
 							value={executor}
 							onValueChange={(value) => setExecutor(value as LocalExecutor)}
 						>
-							<SelectTrigger aria-label="Executor" className="w-40" size="sm">
+							<SelectTrigger aria-label="Tool" className="w-40" size="sm">
 								<SelectValue>
 									{(val) => formatProviderName(String(val))}
 								</SelectValue>

@@ -41,11 +41,11 @@ try {
 		await scorecard
 			.getByRole("button", { name: "30 days", exact: true })
 			.click();
-		await scorecard.getByText("8 attempts · 2 items").first().waitFor();
+		await scorecard.getByText("8 runs · 2 items").first().waitFor();
 		await scorecard
 			.getByRole("button", { name: "7 days", exact: true })
 			.click();
-		await scorecard.getByText("3 attempts · 2 items").first().waitFor();
+		await scorecard.getByText("3 runs · 2 items").first().waitFor();
 		await page.evaluate(() => document.fonts.ready);
 		assert.equal(await scorecard.getByText(/Unknown/).count(), 0);
 		assert(
