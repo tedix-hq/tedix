@@ -165,6 +165,7 @@ export async function createWorkBudgetEnvelope(
 		.values({
 			...p,
 			currency: p.currency ?? "USD",
+			mode: p.mode ?? "alert",
 			enabled: true,
 			createdAt: p.now,
 			updatedAt: null,

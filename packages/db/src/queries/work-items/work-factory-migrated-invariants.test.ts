@@ -1458,6 +1458,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 			limitMicros: 2_000_000,
 			reservationMicros: 0,
 			currency: "credits",
+			mode: "stop",
 			now,
 		});
 		const state = async () =>

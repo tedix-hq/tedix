@@ -255,6 +255,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 		const projection = await client("owner").listBudgetEnvelopes({ limit: 10 });
 		expect(projection.data).toHaveLength(1);
 		expect(projection.data[0]).toMatchObject({
+			envelope: { mode: "alert" },
 			committedMicros: 0,
 			availableMicros: expect.any(Number),
 		});

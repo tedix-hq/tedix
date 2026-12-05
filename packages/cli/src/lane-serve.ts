@@ -10658,8 +10658,9 @@ ${message.body}`,
 				item.metadata?.reviewStep === "check"
 					? `${agentTraits(executor).schemaResult ? "End your final answer with only the JSON object required by --output-schema, without a TEDIX_LANE_RESULT prefix or Markdown. Set every other field, such as unverified, remaining, reason and rootCause, to null. " : ""}Common fields, copied exactly as shown: ${JSON.stringify(admittedLaneFence(item))}. ${reviewCheckResultInstruction(this.organizationPolicy?.policy.checks?.waitForDeploy ?? defaultRunnerChecks.waitForDeploy)}`
 					: undefined;
-			const resultInstruction =
-				checkResultInstruction ?? standardResultInstruction;
+			const verificationInstruction =
+				"Agents own testing and verification. Do console and dashboard proof steps yourself with authorized browser or computer use, or route them to an agent that has that access. This includes clicking controls, submitting test answers on test accounts, and collecting proof. Never ask the owner to run a test, supply a test answer, or collect evidence. Only sign-in, consent and MFA go to the person in a verification flow; never act as them. Use test identities or a scoped verification tool for owner-only surfaces. If no authorized verification path is available, report the missing capability rather than turning the test into an owner question.";
+			const resultInstruction = `${verificationInstruction}\n\n${checkResultInstruction ?? standardResultInstruction}`;
 			// A continued session already has the task; it only learns why it stopped.
 			let firstBrief = adopted
 				? `The Tedix app restarted while you were working on Work ${item.id}, so your last turn was cut off. Continue where you stopped in ${repo}: ${receipt.repoFree ? "check your earlier output and working files" : "check Git and what you already did"} before repeating anything. You still hold Attempt ${receipt.attemptId}; do not start, settle or complete it.\n\n${resultInstruction}`

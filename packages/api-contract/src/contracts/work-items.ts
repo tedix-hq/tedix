@@ -1182,7 +1182,7 @@ export const workItemsContract = oc
 							.enum(["stop", "alert"])
 							.optional()
 							.describe(
-								"Credit budgets only. stop (default): spend past the limit is refused and the Work waits for a raise. alert: spend continues; owners get 80% and 100% notices.",
+								"New envelopes default to alert: the limit does not block Work. Credit budgets send notices at 80% and 100%. Choose stop explicitly to enforce the limit where supported. Omit mode on update to keep the existing mode.",
 							),
 						limitMicros: z.number().int().nonnegative(),
 						reservationMicros: z.number().int().nonnegative(),
