@@ -702,6 +702,8 @@ it("shares budget probes until the cache expires and retries rejected reads", as
 });
 
 it("prefers an eligible thread host account and falls back when its sample is stale", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-codex-usage-test-"));
+	dirs.push(dir);
 	const now = Date.now();
 	const reset = Math.floor(now / 1000) + 3600;
 	const local = codexQuota({
@@ -746,7 +748,7 @@ it("prefers an eligible thread host account and falls back when its sample is st
 	const read = () =>
 		readExecutorBudgets(
 			defaultRoutingPolicy,
-			{ PATH: "/missing" },
+			{ PATH: "/missing", CODEX_HOME: dir, TEDIX_CONFIG_DIR: dir },
 			["codex"],
 			probe,
 		);
@@ -763,7 +765,7 @@ it("prefers an eligible thread host account and falls back when its sample is st
 	expect((await read()).codex?.readingSource).toBeUndefined();
 });
 
-it("reads Claude weekly usage from a project transcript without a usage probe", async () => {
+it("reports Claude session and weekly usage from a project transcript", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "lane-claude-usage-test-"));
 	dirs.push(dir);
 	const project = join(dir, "projects", "test");
@@ -776,6 +778,7 @@ it("reads Claude weekly usage from a project transcript without a usage probe", 
 			timestamp: new Date().toISOString(),
 			rate_limit_info: {
 				unifiedWindows: {
+					five_hour: { utilization: 0.125, resetsAt: reset },
 					seven_day: { utilization: 0.4875, resetsAt: reset },
 				},
 			},
@@ -788,6 +791,44 @@ it("reads Claude weekly usage from a project transcript without a usage probe", 
 	);
 	expect(budgets["claude-code"]).toMatchObject({
 		source: "native",
-		windows: [{ name: "Weekly", usedPercent: 48.75, resetAt: reset * 1000 }],
+		readingSource: "transcript",
+		windows: [
+			{ name: "5-hour", usedPercent: 12.5, resetAt: reset * 1000 },
+			{ name: "Weekly", usedPercent: 48.75, resetAt: reset * 1000 },
+		],
+	});
+	const hosted = await readExecutorBudgets(
+		defaultRoutingPolicy,
+		{ PATH: "/missing", CLAUDE_CONFIG_DIR: dir, TEDIX_CONFIG_DIR: dir },
+		["claude-code"],
+		async () => ({
+			environmentId: "test",
+			capabilities: [],
+			providers: [
+				{
+					id: "claude",
+					driver: "claudeAgent",
+					available: true,
+					headroom: () => undefined,
+					quota: () => ({
+						source: "native",
+						readingSource: "fixture-host",
+						observedAt: Date.now(),
+						windows: [{ name: "Weekly", usedPercent: 40 }],
+					}),
+				},
+			],
+		}),
+	);
+	expect(hosted["claude-code"]).toMatchObject({
+		readingSource: "fixture-host",
+		windows: [{ name: "Weekly", usedPercent: 40 }],
+		nativePlanUsage: {
+			source: "transcript",
+			windows: [
+				expect.objectContaining({ name: "5-hour", usedPercent: 12.5 }),
+				expect.objectContaining({ name: "Weekly" }),
+			],
+		},
 	});
 });

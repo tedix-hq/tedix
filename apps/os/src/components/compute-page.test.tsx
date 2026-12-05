@@ -112,7 +112,7 @@ describe("Usage and Billing access", () => {
 				body.querySelectorAll("tbody tr:first-child td"),
 				(cell) => cell.textContent,
 			),
-		).toEqual(["2", "60", "50%", "$2.00", "$2.00"]);
+		).toEqual(["2", "60", "50%", "$2.00", "$2.00", "$80,000.00", "50%"]);
 		expect(body.querySelectorAll("figure")).toHaveLength(1);
 		expect(body.querySelector('a[href="/admin/billing"]')).toBeNull();
 	});
@@ -172,7 +172,7 @@ describe("Usage and Billing access", () => {
 				?.textContent,
 		).toBe("Cloudflare total$10.00");
 	});
-	it("shows pending billing days and separate confirmed and estimated startup-credit drawdown", () => {
+	it("shows provider windows, unexplained plan movement and startup-credit drawdown", () => {
 		const client = new QueryClient({
 			defaultOptions: { queries: { staleTime: Infinity } },
 		});
@@ -191,7 +191,32 @@ describe("Usage and Billing access", () => {
 		client.setQueryData(
 			osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
 				.queryKey,
-			{ ...usage, cloudflare },
+			{
+				...usage,
+				cloudflare,
+				limits: {
+					"host:test": {
+						source: "fixture-host",
+						label: "Example Provider",
+						observedAt: Date.parse(usage.to),
+						windows: [{ name: "Weekly · frontier", usedPercent: 12.5 }],
+					},
+				},
+				planMovement: [
+					{
+						provider: "openai",
+						window: "weekly",
+						resetAt: Date.parse(usage.to),
+						from: Date.parse(usage.from),
+						to: Date.parse(usage.to),
+						observedPercent: 15,
+						observedUsd: 7,
+						recordedAttemptCostUsd: 4,
+						unpricedAttempts: 1,
+						unexplainedUsd: 3,
+					},
+				],
+			} satisfies AgentUsage,
 		);
 		const host = document.createElement("div");
 		const root = createRoot(host);
@@ -210,6 +235,11 @@ describe("Usage and Billing access", () => {
 				(button) => button.textContent === "Limits",
 			);
 			act(() => limits!.click());
+			expect(host.textContent).toContain("Example Provider");
+			expect(host.textContent).toContain("Weekly · frontier · 12.5% used");
+			expect(host.textContent).toContain(
+				"$3.00 difference ($7.00 estimated plan use, $4.00 recorded on Attempts)",
+			);
 			expect(host.textContent).toContain(
 				"Confirmed: $10,000.00 of $10,000.00 remaining · $0.00 used",
 			);

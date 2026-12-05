@@ -113,7 +113,7 @@ it("retains a subscription estimate reported in micros when the quota did not mo
 
 describe("lane list-price estimates", () => {
 	it("tiers each request and counts cached/reasoning subsets exactly once", () => {
-		expect(estimateLaneUsage(input, rates)).toEqual({
+		expect(estimateLaneUsage(input, rates)).toMatchObject({
 			costUsd: 0.000256,
 			rateVersionId: "short",
 			rateVersionIds: ["short"],
@@ -126,10 +126,39 @@ describe("lane list-price estimates", () => {
 				{ ...input, usage, usageSamples: [{ ...sample, ...usage }] },
 				rates,
 			),
-		).toEqual({
+		).toMatchObject({
 			costUsd: 0.000246,
 			rateVersionId: "long",
 			rateVersionIds: ["long"],
+		});
+	});
+	it("prices one-hour cache writes and web searches separately from other tokens", () => {
+		const usage = { input: 90, cached: 10, output: 10, reasoning: 5 };
+		const estimate = estimateLaneUsage(
+			{
+				...input,
+				usage,
+				usageSamples: [
+					{
+						...sample,
+						...usage,
+						cacheWrite: 30,
+						cacheWrite1h: 20,
+						cacheWrite5m: 10,
+						webSearchRequests: 2,
+						webFetchRequests: 1,
+					},
+				],
+			},
+			rates,
+		);
+		expect(estimate.costUsd).toBe(0.020306);
+		expect(estimate.costTypeSegments).toEqual({
+			input: 0.0001,
+			cacheRead: 0.000001,
+			cacheWrite: 0.000105,
+			output: 0.0001,
+			webSearch: 0.02,
 		});
 	});
 	it("leaves incomplete samples, unknown models, overlapping rates and invalid partitions unpriced", () => {

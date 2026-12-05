@@ -1039,26 +1039,33 @@ function t3Liveness(state: T3ThreadState, runId: string) {
 
 const quotaHistory = new Map<string, BudgetSnapshot>();
 
-function t3Quota(provider: T3Config["providers"][number], model: string) {
+export function t3Quota(
+	provider: T3Config["providers"][number],
+	model?: string,
+) {
 	const usage = provider.usageLimits;
 	if (!usage) return undefined;
+	const reporting = model === undefined;
 	const reading = quotaSnapshot(
 		"t3",
 		Date.parse(usage.checkedAt),
 		usage.windows
 			.filter(
 				(window) =>
-					(!window.modelIds || window.modelIds.includes(model)) &&
+					(reporting || !window.modelIds || window.modelIds.includes(model)) &&
 					(!window.providerIds ||
 						window.providerIds.includes(provider.instanceId)),
 			)
 			.map((window) => ({
-				name: window.label ?? window.name ?? "Usage",
+				name:
+					reporting && window.modelIds?.length
+						? `${window.label ?? window.name ?? "Usage"} · ${window.modelIds.join(", ")}`
+						: (window.label ?? window.name ?? "Usage"),
 				usedPercent: window.usedPercent,
 				resetAt: window.resetsAt ? Date.parse(window.resetsAt) : undefined,
 				durationMinutes: window.windowDurationMins,
 			})),
-		provider.auth?.label,
+		reporting ? undefined : provider.auth?.label,
 	);
 	if (!reading) return undefined;
 	const key = JSON.stringify([provider.instanceId, model]);
@@ -1171,6 +1178,7 @@ const adapter: ThreadHostAdapter = {
 				headroom: (model, now, maxAgeMs) =>
 					t3Headroom(provider, model, now, maxAgeMs),
 				quota: (model) => t3Quota(provider, model),
+				planQuota: () => t3Quota(provider),
 				async refreshQuota(model) {
 					const endpoint = await t3Endpoint();
 					await t3Rpc(endpoint, "server.refreshProviders", {

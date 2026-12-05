@@ -7951,6 +7951,7 @@ export class LaneDispatcher {
 					id: provider.id,
 					name: provider.name ?? provider.id,
 					connected: provider.available,
+					planUsage: runnerPlanUsage(provider.planQuota?.()),
 					...(provider.status ? { status: provider.status } : {}),
 					allowanceLeftPercent,
 					resetsAt: nextReset ? new Date(nextReset).toISOString() : null,

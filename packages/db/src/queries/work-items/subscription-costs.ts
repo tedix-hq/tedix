@@ -17,17 +17,22 @@ type SubscriptionRun = {
 	turnFinishedAt: unknown;
 	input: number | null;
 	output: number | null;
+	settledCostUsd: number | null;
 	reading: unknown;
 	launch: unknown;
 };
 
 type WeightedRun = { id: string; finishedAt: number; tokens: number };
+type SettledRun = WeightedRun & { costUsd: number | null };
 type QuotaWindow = {
+	provider: string;
+	name: string;
+	resetAt: number;
 	windowMinutes: number;
 	prices: Set<number>;
 	configuredPrices: Set<number>;
 	samples: Map<number, number>;
-	runs: WeightedRun[];
+	runs: SettledRun[];
 };
 
 function decode(value: unknown): unknown {
@@ -57,10 +62,12 @@ function quotaProvider(run: SubscriptionRun) {
 /** Allocate each observed increase once and use a single token rate per quota window and UTC day. */
 export function allocateSubscriptionCosts(
 	runs: SubscriptionRun[],
+	from: string,
 	to: string,
 	attemptPricing: RoutingPolicy["attemptPricing"],
 ) {
 	const until = Date.parse(to);
+	const since = Date.parse(from);
 	const windows = new Map<string, QuotaWindow>();
 	for (const run of runs) {
 		const provider = quotaProvider(run);
@@ -96,6 +103,9 @@ export function allocateSubscriptionCosts(
 		let window = windows.get(key);
 		if (!window) {
 			window = {
+				provider,
+				name: name ?? "weekly",
+				resetAt,
 				windowMinutes,
 				prices: new Set(),
 				configuredPrices: new Set(),
@@ -135,21 +145,31 @@ export function allocateSubscriptionCosts(
 		const finishedAt = Number.isFinite(turnFinishedAt)
 			? turnFinishedAt
 			: (reading?.afterAt ?? Date.parse(run.finishedAt ?? ""));
-		if (tokens > 0 && finishedAt < resetAt && finishedAt <= until)
-			window.runs.push({ id: run.attemptId, finishedAt, tokens });
+		if (finishedAt < resetAt && finishedAt <= until)
+			window.runs.push({
+				id: run.attemptId,
+				finishedAt,
+				tokens,
+				costUsd: run.settledCostUsd,
+			});
 	}
 
 	const costs = new Map<string, { usd: number; chargedAt: number }>();
+	const planMovement = [];
 	for (const window of windows.values()) {
 		const prices = window.prices.size ? window.prices : window.configuredPrices;
-		const [monthlyPrice] = prices;
-		if (monthlyPrice === undefined || prices.size !== 1) continue;
+		const monthlyPrice = prices.size === 1 ? [...prices][0] : undefined;
 		const samples = [...window.samples.entries()].sort(([a], [b]) => a - b);
 		const baseline = samples[0];
 		if (!baseline) continue;
 		const pending = window.runs
 			.filter(({ finishedAt }) => finishedAt >= baseline[0])
 			.sort((a, b) => a.finishedAt - b.finishedAt);
+		let observedPercent = 0;
+		let recordedAttemptCostUsd = 0;
+		let unpricedAttempts = 0;
+		let firstReadingAt: number | undefined;
+		let lastReadingAt = baseline[0];
 		const days = new Map<
 			number,
 			{
@@ -164,6 +184,11 @@ export function allocateSubscriptionCosts(
 			if (nextPercent <= percent) continue;
 			const movement = nextPercent - percent;
 			percent = nextPercent;
+			const inReport = lastReadingAt >= since;
+			if (inReport) {
+				firstReadingAt ??= lastReadingAt;
+				observedPercent += movement;
+			}
 			const day = Math.floor(at / 86_400_000);
 			let pool = days.get(day);
 			if (!pool) {
@@ -173,10 +198,39 @@ export function allocateSubscriptionCosts(
 			pool.movement += movement;
 			while (cursor < pending.length && pending[cursor]!.finishedAt <= at) {
 				const run = pending[cursor++]!;
-				pool.runs.push({ ...run, chargedAt: at });
-				pool.tokens += run.tokens;
+				if (inReport && run.finishedAt > lastReadingAt) {
+					if (run.costUsd === null) unpricedAttempts++;
+					else recordedAttemptCostUsd += run.costUsd;
+				}
+				if (run.tokens > 0) {
+					pool.runs.push({ ...run, chargedAt: at });
+					pool.tokens += run.tokens;
+				}
 			}
+			lastReadingAt = at;
 		}
+		if (firstReadingAt !== undefined) {
+			const observedUsd =
+				monthlyPrice === undefined
+					? null
+					: (observedPercent / 100) *
+						monthlyPrice *
+						(window.windowMinutes / MONTH_MINUTES);
+			planMovement.push({
+				provider: window.provider,
+				window: window.name,
+				resetAt: window.resetAt,
+				from: firstReadingAt,
+				to: lastReadingAt,
+				observedPercent,
+				observedUsd,
+				recordedAttemptCostUsd,
+				unpricedAttempts,
+				unexplainedUsd:
+					observedUsd === null ? null : observedUsd - recordedAttemptCostUsd,
+			});
+		}
+		if (monthlyPrice === undefined) continue;
 		for (const pool of days.values()) {
 			if (!pool.tokens) continue;
 			const cost =
@@ -190,5 +244,5 @@ export function allocateSubscriptionCosts(
 				});
 		}
 	}
-	return costs;
+	return { costs, planMovement };
 }

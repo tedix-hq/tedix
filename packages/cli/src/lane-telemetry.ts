@@ -199,14 +199,7 @@ export async function parseLaneTranscript(
 	let earlierCodexUsage: LaneObservation["usage"] = null;
 	const messages = new Map<
 		string,
-		{
-			model: string;
-			input: number;
-			cached: number;
-			output: number;
-			reasoning: number;
-			cacheWrite: number;
-		}
+		NonNullable<LaneObservation["usageSamples"]>[number]
 	>();
 	const samples: NonNullable<LaneObservation["usageSamples"]> = [];
 	const calls = new Set<string>();
@@ -263,6 +256,7 @@ export async function parseLaneTranscript(
 					output: u?.output_tokens,
 					reasoning: u?.reasoning_output_tokens ?? 0,
 					cacheWrite: u?.cache_write_input_tokens ?? 0,
+					modelContextWindow: positiveInt(p.model_context_window),
 				});
 			if (inUsageWindow && sample.success)
 				codexRequests.set(p.response_id, sample.data);
@@ -309,8 +303,15 @@ export async function parseLaneTranscript(
 				delta.input === last.input_tokens &&
 				delta.output === last.output_tokens &&
 				(delta.input || delta.output)
-			)
-				samples.push({ model: telemetry.model, ...delta, cacheWrite: 0 });
+			) {
+				const modelContextWindow = positiveInt(p.info.model_context_window);
+				samples.push({
+					model: telemetry.model,
+					...delta,
+					cacheWrite: last.cache_write_input_tokens ?? 0,
+					...(modelContextWindow && { modelContextWindow }),
+				});
+			}
 		}
 		if (row.type === "response_item") {
 			if (
@@ -375,32 +376,62 @@ export async function parseLaneTranscript(
 			if (row.type === "assistant" && msg) {
 				telemetry.model = msg.model ?? telemetry.model;
 				const key = msg.id ?? row.uuid;
-				const prior = messages.get(key) ?? {
-					input: 0,
-					cached: 0,
-					output: 0,
-					reasoning: 0,
-					model: msg.model ?? "",
-					cacheWrite: 0,
-				};
+				const prior: NonNullable<LaneObservation["usageSamples"]>[number] =
+					messages.get(key) ?? {
+						input: 0,
+						cached: 0,
+						output: 0,
+						reasoning: 0,
+						model: msg.model ?? "",
+						cacheWrite: 0,
+					};
 				const u = msg.usage;
-				if (u && inUsageWindow)
+				if (u && inUsageWindow) {
+					const cacheWrite1h = maxCounter(
+						prior.cacheWrite1h,
+						u.cache_creation?.ephemeral_1h_input_tokens,
+					);
+					const cacheWrite5m = maxCounter(
+						prior.cacheWrite5m,
+						u.cache_creation?.ephemeral_5m_input_tokens,
+					);
+					const cacheWrite = Math.max(
+						prior.cacheWrite,
+						u.cache_creation_input_tokens ?? 0,
+						(cacheWrite1h ?? 0) + (cacheWrite5m ?? 0),
+					);
+					const cached = Math.max(prior.cached, u.cache_read_input_tokens ?? 0);
 					messages.set(key, {
 						model: msg.model ?? prior.model,
-						cacheWrite: Math.max(
-							prior.cacheWrite,
-							u.cache_creation_input_tokens ?? 0,
-						),
-						input: Math.max(
-							prior.input,
-							(u.input_tokens ?? 0) +
-								(u.cache_read_input_tokens ?? 0) +
-								(u.cache_creation_input_tokens ?? 0),
-						),
-						cached: Math.max(prior.cached, u.cache_read_input_tokens ?? 0),
+						cacheWrite,
+						cacheWrite1h,
+						cacheWrite5m,
+						input:
+							Math.max(
+								prior.input - prior.cached - prior.cacheWrite,
+								u.input_tokens ?? 0,
+							) +
+							cached +
+							cacheWrite,
+						cached,
 						output: Math.max(prior.output, u.output_tokens ?? 0),
-						reasoning: 0,
+						reasoning:
+							maxCounter(
+								prior.reasoning,
+								u.output_tokens_details?.thinking_tokens,
+							) ?? 0,
+						webSearchRequests: maxCounter(
+							prior.webSearchRequests,
+							u.server_tool_use?.web_search_requests,
+						),
+						webFetchRequests: maxCounter(
+							prior.webFetchRequests,
+							u.server_tool_use?.web_fetch_requests,
+						),
+						serviceTier: shortLabel(u.service_tier) ?? prior.serviceTier,
+						inferenceGeo: shortLabel(u.inference_geo) ?? prior.inferenceGeo,
 					});
+				}
 				for (const part of msg.content ?? []) {
 					if (part.type === "tool_use" && !calls.has(part.id)) {
 						calls.add(part.id);
@@ -543,4 +574,20 @@ export async function parseLaneTranscript(
 				? messages.size
 				: modelTurns,
 	};
+}
+
+function maxCounter(prior: number | undefined, value: unknown) {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+		? Math.max(prior ?? 0, value)
+		: prior;
+}
+
+function positiveInt(value: unknown) {
+	return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+		? value
+		: undefined;
+}
+
+function shortLabel(value: unknown) {
+	return typeof value === "string" && value.length <= 80 ? value : undefined;
 }

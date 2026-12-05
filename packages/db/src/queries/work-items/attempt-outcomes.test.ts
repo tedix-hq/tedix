@@ -227,7 +227,7 @@ describe("attempt outcome records", () => {
 					runnerMetrics: {
 						harness,
 						costBasis: "subscription_share",
-						estimatedCostUsd: 20,
+						estimatedCostUsd: 1,
 						subscription,
 						usage: { input: tokens, output: 0 },
 						planUsageAtStart: {
@@ -247,7 +247,7 @@ describe("attempt outcome records", () => {
 			});
 		}
 		for (const hourly of [true, false]) {
-			const { groups, unpriced } = await readRunnerUsage(db, {
+			const { groups, unpriced, planMovement } = await readRunnerUsage(db, {
 				orgId: "org",
 				from: iso(-3),
 				to: iso(120),
@@ -261,6 +261,13 @@ describe("attempt outcome records", () => {
 			const hostedCost = hosted.reduce((sum, group) => sum + group.costUsd!, 0);
 			const hostedTokens = hosted.reduce((sum, group) => sum + group.input!, 0);
 			expect(native.costUsd! + hostedCost).toBeCloseTo(7);
+			const openai = planMovement.find((row) => row.provider === "openai");
+			expect(openai).toMatchObject({
+				observedPercent: 15,
+				recordedAttemptCostUsd: 4,
+				unpricedAttempts: 0,
+			});
+			expect(openai?.unexplainedUsd).toBeCloseTo(3);
 			expect(
 				priced.every(({ bucket }) => bucket.startsWith("2026-10-02")),
 			).toBe(true);

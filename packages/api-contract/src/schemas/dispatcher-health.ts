@@ -191,6 +191,7 @@ export const ReportedProviderStatusSchema = z.object({
 		.nullable()
 		.optional(),
 	models: z.array(ReportedProviderModelSchema).max(100).optional(),
+	planUsage: RunnerPlanUsageSchema.optional(),
 });
 export type ReportedProviderStatus = z.infer<
 	typeof ReportedProviderStatusSchema

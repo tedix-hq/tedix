@@ -23,6 +23,7 @@ export interface ThreadHostStatus {
 		models?: Array<{ id: string; label?: string }>;
 		headroom(model: string, now: number, maxAgeMs: number): number | undefined;
 		quota?(model: string): BudgetSnapshot | undefined;
+		planQuota?(): BudgetSnapshot | undefined;
 		refreshQuota?(model: string): Promise<BudgetSnapshot | undefined>;
 	}>;
 }

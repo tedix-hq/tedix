@@ -417,6 +417,12 @@ export async function readRunnerUsage(
 					["runnerMetrics", "planUsageAtStart"],
 					"json",
 				).as("subscription_launch"),
+				settledCostUsd: sql<
+					number | null
+				>`CASE WHEN ${basis} = 'subscription_share'
+					AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END`
+					.mapWith(Number)
+					.as("subscription_settled_cost"),
 			})
 			.from(attempts)
 			.where(
@@ -427,8 +433,9 @@ export async function readRunnerUsage(
 				),
 			),
 	]);
-	const costs = allocateSubscriptionCosts(
+	const { costs, planMovement } = allocateSubscriptionCosts(
 		subscriptionRuns,
+		input.from,
 		input.to,
 		input.attemptPricing,
 	);
@@ -496,7 +503,11 @@ export async function readRunnerUsage(
 			b.startedAt.localeCompare(a.startedAt) ||
 			b.attemptId.localeCompare(a.attemptId),
 	);
-	return { groups: [...byGroup.values()], unpriced: unpriced.slice(0, 50) };
+	return {
+		groups: [...byGroup.values()],
+		unpriced: unpriced.slice(0, 50),
+		planMovement,
+	};
 }
 
 export async function listWorkOverEstimate(

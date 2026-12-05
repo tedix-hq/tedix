@@ -21,6 +21,14 @@ import {
 } from "./request-ledger-lessons";
 import type { BaseContext } from "../rpc/orpc";
 
+type LaneCostSegments = {
+	input: number;
+	cacheRead: number;
+	cacheWrite: number;
+	output: number;
+	webSearch: number;
+};
+
 function rateAuthorityDb(context: BaseContext) {
 	if (context.env?.TEDIX_FLEET_AUTHORITY_MODE === "co-located") {
 		try {
@@ -218,6 +226,7 @@ export async function priceLaneTelemetryUsage(
 ) {
 	const unknown = {
 		costUsd: null as number | null,
+		costTypeSegments: null as LaneCostSegments | null,
 		rateVersionId: null as string | null,
 		rateVersionIds: [] as string[],
 		costBasis: "unknown" as "metered_rate" | "subscription_share" | "unknown",
@@ -273,6 +282,7 @@ export async function priceLaneTelemetryUsage(
 			if (priced.costUsd !== null) {
 				return {
 					costUsd: priced.costUsd,
+					costTypeSegments: priced.costTypeSegments,
 					rateVersionId: priced.rateVersionId,
 					rateVersionIds: priced.rateVersionIds,
 					costBasis: "metered_rate" as const,
@@ -387,6 +397,7 @@ export function estimateLaneUsage(
 ) {
 	const unknown = {
 		costUsd: null,
+		costTypeSegments: null,
 		rateVersionId: null,
 		rateVersionIds: [] as string[],
 	};
@@ -421,6 +432,13 @@ export function estimateLaneUsage(
 			return unknown;
 	}
 	let total = 0n;
+	const costTypeSegments: LaneCostSegments = {
+		input: 0,
+		cacheRead: 0,
+		cacheWrite: 0,
+		output: 0,
+		webSearch: 0,
+	};
 	const versions = new Set<string>();
 	for (const sample of samples) {
 		const bareSampleModel = stripRunnerModelPrefix(sample.model);
@@ -432,19 +450,44 @@ export function estimateLaneUsage(
 		);
 		if (matches.length !== 1) return unknown;
 		const rate = matches[0]!;
+		const hourWrites = sample.cacheWrite1h ?? 0;
+		const searches = sample.webSearchRequests ?? 0;
+		if (
+			hourWrites + (sample.cacheWrite5m ?? 0) > sample.cacheWrite ||
+			!Number.isSafeInteger(searches) ||
+			searches < 0
+		)
+			return unknown;
 		const micros = computeCostMicros(rate, {
-			inputTokens: sample.input,
+			inputTokens: sample.input - hourWrites,
 			outputTokens: sample.output,
 			cacheReadTokens: sample.cached,
-			cacheWriteTokens: sample.cacheWrite,
+			cacheWriteTokens: sample.cacheWrite - hourWrites,
 		});
 		if (micros === null) return unknown;
-		total += micros;
+		const hourRate = BigInt(rate.inputMicrousdPerMillion) * 2n;
+		const hourNumerator = BigInt(hourWrites) * hourRate;
+		const searchMicros = BigInt(searches) * 10_000n;
+		total += micros + (hourNumerator + 999_999n) / 1_000_000n + searchMicros;
+		costTypeSegments.input +=
+			((sample.input - sample.cached - sample.cacheWrite) *
+				rate.inputMicrousdPerMillion) /
+			1e12;
+		costTypeSegments.cacheRead +=
+			(sample.cached * rate.cacheReadMicrousdPerMillion) / 1e12;
+		costTypeSegments.cacheWrite +=
+			((sample.cacheWrite - hourWrites) * rate.cacheWriteMicrousdPerMillion +
+				Number(hourNumerator)) /
+			1e12;
+		costTypeSegments.output +=
+			(sample.output * rate.outputMicrousdPerMillion) / 1e12;
+		costTypeSegments.webSearch += Number(searchMicros) / 1_000_000;
 		versions.add(rate.id);
 	}
 	if (total > BigInt(Number.MAX_SAFE_INTEGER)) return unknown;
 	return {
 		costUsd: Number(total) / 1_000_000,
+		costTypeSegments,
 		rateVersionId: versions.size === 1 ? [...versions][0]! : null,
 		rateVersionIds: [...versions],
 	};

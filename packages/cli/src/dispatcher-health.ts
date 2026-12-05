@@ -830,7 +830,8 @@ export function collectDispatcherHealth(
 					) as ExecutorBudgets;
 					const planUsage = Object.fromEntries(
 						Object.entries(budgets).flatMap(([executor, budget]) => {
-							const reading = runnerPlanUsage(budget);
+							const reading =
+								budget?.nativePlanUsage ?? runnerPlanUsage(budget);
 							return reading ? [[executor, reading] as const] : [];
 						}),
 					);

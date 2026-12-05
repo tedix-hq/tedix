@@ -869,17 +869,26 @@ const getAgentUsageContract = os.getAgentUsage
 			else bedrock.unpricedCalls += group.rowCount;
 		}
 		const limits = new Map<string, RunnerPlanUsage>();
+		const addReading = (key: string, reading: RunnerPlanUsage) => {
+			const latest = limits.get(key);
+			if (
+				reading.observedAt <= now &&
+				(!latest || reading.observedAt > latest.observedAt)
+			)
+				limits.set(key, reading);
+		};
 		for (const report of reports) {
 			for (const [provider, reading] of Object.entries(
 				report.duty?.planUsage ?? {},
 			)) {
-				const latest = limits.get(provider);
-				if (
-					reading.observedAt <= now &&
-					(!latest || reading.observedAt > latest.observedAt)
-				) {
-					limits.set(provider, reading);
-				}
+				addReading(provider, reading);
+			}
+			for (const provider of report.duty?.providers ?? []) {
+				if (provider.planUsage)
+					addReading(`host:${report.reporterId}:${provider.id}`, {
+						...provider.planUsage,
+						label: provider.name,
+					});
 			}
 		}
 		if (pool) {

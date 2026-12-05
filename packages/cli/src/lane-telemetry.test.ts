@@ -235,7 +235,18 @@ describe("lane transcript observations", () => {
 			id: "m1",
 			model: "fictional-model",
 			content: [{ type: "tool_use", id: "t1", name: "Read" }],
-			usage: { input_tokens: 5, cache_read_input_tokens: 10, output_tokens: 2 },
+			usage: {
+				input_tokens: 5,
+				cache_read_input_tokens: 10,
+				output_tokens: 2,
+				cache_creation: {
+					ephemeral_1h_input_tokens: 3,
+					ephemeral_5m_input_tokens: 2,
+				},
+				server_tool_use: { web_search_requests: 1, web_fetch_requests: 2 },
+				service_tier: "standard",
+				inference_geo: "global",
+			},
 		};
 		const parsed = await transcript(
 			[
@@ -249,18 +260,32 @@ describe("lane transcript observations", () => {
 							...msg.content,
 							{ type: "tool_use", id: "t2", name: "Bash" },
 						],
-						usage: { ...msg.usage, output_tokens: 7 },
+						usage: {
+							output_tokens: 7,
+							output_tokens_details: { thinking_tokens: 4 },
+						},
 					},
 				},
 			],
 			"claude-code",
 		);
 		expect(parsed.telemetry.usage).toEqual({
-			input: 15,
+			input: 20,
 			cached: 10,
 			output: 7,
-			reasoning: 0,
+			reasoning: 4,
 		});
+		expect(parsed.telemetry.usageSamples).toEqual([
+			expect.objectContaining({
+				cacheWrite: 5,
+				cacheWrite1h: 3,
+				cacheWrite5m: 2,
+				webSearchRequests: 1,
+				webFetchRequests: 2,
+				serviceTier: "standard",
+				inferenceGeo: "global",
+			}),
+		]);
 		expect(parsed.telemetry.tools).toEqual({ Read: 1, Bash: 1 });
 	});
 	it("rejects token partitions that would double-count or under-price usage", async () => {

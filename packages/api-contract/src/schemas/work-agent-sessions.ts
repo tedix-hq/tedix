@@ -91,6 +91,13 @@ export const LaneTelemetryInputSchema = z
 					output: z.number().int().nonnegative(),
 					reasoning: z.number().int().nonnegative(),
 					cacheWrite: z.number().int().nonnegative().default(0),
+					cacheWrite1h: z.number().int().nonnegative().optional(),
+					cacheWrite5m: z.number().int().nonnegative().optional(),
+					webSearchRequests: z.number().int().nonnegative().optional(),
+					webFetchRequests: z.number().int().nonnegative().optional(),
+					serviceTier: z.string().max(80).optional(),
+					inferenceGeo: z.string().max(80).optional(),
+					modelContextWindow: z.number().int().positive().optional(),
 				}),
 			)
 			.max(10000)

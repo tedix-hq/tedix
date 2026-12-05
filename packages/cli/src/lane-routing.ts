@@ -234,6 +234,7 @@ export interface BudgetSnapshot {
 	observedAt: number;
 	source: "native" | "error" | "unknown";
 	readingSource?: RunnerPlanUsage["source"];
+	nativePlanUsage?: RunnerPlanUsage;
 	remainingPercent?: number;
 	/** True for measured window totals, false for a status-only aggregate. */
 	remainingFromWindows?: boolean;

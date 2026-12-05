@@ -42,6 +42,11 @@ export function recordExecutorUsageSignal(
 	try {
 		let snapshot = parseBudgetSignal(signal);
 		if (snapshot.source === "unknown") return;
+		if (
+			snapshot.credits ||
+			snapshot.windows?.some(({ usedPercent }) => usedPercent !== undefined)
+		)
+			snapshot.readingSource = "run-event";
 		snapshot.observedAt = Date.now();
 		const path = usageSignalPath(env, executor);
 		mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -136,15 +141,25 @@ export function runnerPlanUsage(snapshot: BudgetSnapshot | undefined) {
 		source: snapshot.readingSource,
 		observedAt: Math.trunc(snapshot.observedAt),
 		plan: snapshot.plan?.slice(0, 100),
-		windows: (snapshot.windows ?? []).slice(0, 32).map((window) => ({
-			name: window.name.slice(0, 150),
-			usedPercent: window.usedPercent,
-			resetAt:
-				window.resetAt && Number.isFinite(window.resetAt)
-					? Math.trunc(window.resetAt)
-					: undefined,
-			durationMinutes: window.durationMinutes,
-		})),
+		windows: (snapshot.windows ?? [])
+			.filter(
+				(window) =>
+					!(
+						snapshot.credits &&
+						window.name === "Credits" &&
+						window.usedPercent === undefined
+					),
+			)
+			.slice(0, 32)
+			.map((window) => ({
+				name: window.name.slice(0, 150),
+				usedPercent: window.usedPercent,
+				resetAt:
+					window.resetAt && Number.isFinite(window.resetAt)
+						? Math.trunc(window.resetAt)
+						: undefined,
+				durationMinutes: window.durationMinutes,
+			})),
 		credits: snapshot.credits,
 	}).data;
 }
@@ -167,6 +182,7 @@ export async function readExecutorBudgets(
 				reader?.probe === "opencode-server"
 					? openCodeDailyCost(env)
 					: undefined;
+			let hostQuota: BudgetSnapshot | undefined;
 			if (reader) {
 				const providers = host?.providers.filter(
 					(provider) =>
@@ -189,14 +205,32 @@ export async function readExecutorBudgets(
 					provider?.refreshQuota
 				)
 					quota = await provider.refreshQuota("").catch(() => undefined);
-				if (quota && fresh(quota))
-					return [
-						executor,
-						{ ...quota, estimatedCostUsd: await cost },
-					] as const;
-				const native = reader.probe
-					? await readNativePlanLimits(reader.probe, env)
-					: undefined;
+				if (quota && fresh(quota)) {
+					const nativePlanUsage =
+						!refreshHostQuota &&
+						reader.backupCredits &&
+						reader.probe &&
+						!quota.credits
+							? runnerPlanUsage(await readNativePlanLimits(reader.probe, env))
+							: undefined;
+					if (
+						refreshHostQuota ||
+						!reader.transcript ||
+						nativePlanUsage ||
+						quota.credits ||
+						(!reader.backupCredits &&
+							quota.windows?.some((window) => window.name === "5-hour"))
+					)
+						return [
+							executor,
+							{ ...quota, nativePlanUsage, estimatedCostUsd: await cost },
+						] as const;
+					hostQuota = quota;
+				}
+				const native =
+					!hostQuota && reader.probe
+						? await readNativePlanLimits(reader.probe, env)
+						: undefined;
 				if (native)
 					return [
 						executor,
@@ -241,14 +275,17 @@ export async function readExecutorBudgets(
 								typeof event.timestamp === "string"
 									? Date.parse(event.timestamp)
 									: observedAt;
-							const snapshot = parseBudgetSignal(
+							const limits =
 								event.payload?.rate_limits ??
-									event.rate_limit_info ??
-									event.apiErrorParams?.rate_limit_info ??
-									event.quotaLimits ??
-									event,
+								event.rate_limit_info ??
+								event.apiErrorParams?.rate_limit_info ??
+								event.quotaLimits;
+							const snapshot = parseBudgetSignal(
+								limits ?? event,
 								Number.isFinite(timestamp) ? timestamp : observedAt,
 							);
+							if (limits && snapshot.source === "native")
+								snapshot.readingSource = "transcript";
 							if (
 								snapshot.credits &&
 								(!credits || snapshot.credits.observedAt >= credits.observedAt)
@@ -290,6 +327,17 @@ export async function readExecutorBudgets(
 			}
 			if (credits) best.credits = credits;
 			const estimatedCostUsd = await cost;
+			if (hostQuota) {
+				const nativePlanUsage =
+					best.credits ||
+					best.windows?.some((window) => window.name === "5-hour")
+						? runnerPlanUsage(best)
+						: undefined;
+				return [
+					executor,
+					{ ...hostQuota, nativePlanUsage, estimatedCostUsd },
+				] as const;
+			}
 			if (estimatedCostUsd !== undefined)
 				best = { ...best, estimatedCostUsd, source: "native" };
 			if (!best.plan && !best.windows?.length && !best.credits)

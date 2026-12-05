@@ -18,6 +18,7 @@ import {
 	extractT3RunTelemetry,
 	isCompatibleT3Version,
 	t3Headroom,
+	t3Quota,
 	t3TurnResult,
 	type T3ThreadState,
 } from "./thread-host-adapter";
@@ -110,6 +111,11 @@ it("uses exhausted model-specific quota only for the matching model before reset
 			],
 		},
 	};
+	expect(t3Quota(provider, "")?.windows).toHaveLength(1);
+	expect(t3Quota(provider)?.windows).toEqual([
+		expect.objectContaining({ name: "Usage", usedPercent: 30 }),
+		expect.objectContaining({ name: "Usage · frontier", usedPercent: 100 }),
+	]);
 	expect(t3Headroom(provider, "frontier", now, 300_000)).toBe(0);
 	expect(t3Headroom(provider, "light", now, 300_000)).toBe(70);
 	expect(t3Headroom(provider, "frontier", reset, 300_000)).toBe(70);

@@ -72,6 +72,9 @@ export async function attemptRunnerMetrics(
 	const subscription =
 		costBasisHint === "subscription_share" ? subscriptionCandidate : undefined;
 	let estimatedCostUsd: number | null = null;
+	let costTypeSegments: Awaited<
+		ReturnType<typeof priceLaneTelemetryUsage>
+	>["costTypeSegments"] = null;
 	let rateVersionIds: string[] = [];
 	let costBasis: "subscription_share" | "metered_rate" | "unknown" = "unknown";
 	if (costBasisHint === "subscription_share") {
@@ -103,6 +106,7 @@ export async function attemptRunnerMetrics(
 			costBasisHint,
 		});
 		estimatedCostUsd = priced.costUsd;
+		costTypeSegments = priced.costTypeSegments;
 		rateVersionIds = priced.rateVersionIds;
 		if (estimatedCostUsd !== null) costBasis = "metered_rate";
 	}
@@ -126,6 +130,7 @@ export async function attemptRunnerMetrics(
 		tools,
 		costBasis,
 		estimatedCostUsd,
+		costTypeSegments,
 		rateVersionIds,
 		subscription: subscription ?? null,
 		planUsageAtStart:

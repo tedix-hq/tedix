@@ -57,6 +57,8 @@ const plans = [
 	["Codex", "codex"],
 	["Claude Max", "claude-code", "claude"],
 	["Antigravity", "antigravity"],
+	["OpenCode", "opencode"],
+	["Devin", "devin"],
 	["Azure credits", "azure-openai", "azure"],
 	["Google credits", "google", "vertex-ai"],
 	["Cloudflare credits", "cloudflare", "workers-ai"],
@@ -69,6 +71,8 @@ function totals(groups: AgentUsage["groups"]) {
 	let input = 0;
 	let output = 0;
 	let cached = 0;
+	let pricedTokens = 0;
+	let pricedTokensKnown = true;
 	let cacheEligibleInput = 0;
 	let measured = false;
 	for (const row of groups) {
@@ -76,6 +80,8 @@ function totals(groups: AgentUsage["groups"]) {
 		if (row.costUsd !== null) {
 			priced += row.runs;
 			cost += row.costUsd;
+			pricedTokensKnown &&= row.input !== null && row.output !== null;
+			pricedTokens += (row.input ?? 0) + (row.output ?? 0);
 		}
 		measured ||= row.input !== null || row.output !== null;
 		input += row.input ?? 0;
@@ -90,6 +96,10 @@ function totals(groups: AgentUsage["groups"]) {
 		output,
 		cached,
 		cost: priced ? cost : null,
+		costPerMillion:
+			pricedTokensKnown && pricedTokens > 0
+				? (cost * 1_000_000) / pricedTokens
+				: null,
 		tokens: measured ? input + output : null,
 		cachedShare: cacheEligibleInput > 0 ? cached / cacheEligibleInput : null,
 	};
@@ -502,6 +512,8 @@ function UsageMetrics({
 									"Cached %",
 									"Cost",
 									"Cost per run",
+									"Cost per 1M tokens",
+									"Unpriced runs",
 								].map((heading) => (
 									<th
 										scope="col"
@@ -546,6 +558,12 @@ function UsageMetrics({
 										{formatUsd(
 											row.cost === null ? null : row.cost / row.priced,
 										)}
+									</td>
+									<td className="px-2 text-right">
+										{formatUsd(row.costPerMillion)}
+									</td>
+									<td className="px-2 text-right">
+										{formatPercent((row.runs - row.priced) / row.runs)}
 									</td>
 								</tr>
 							))}
@@ -782,8 +800,54 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 	const cloudflare = usage.cloudflare;
 	const creditBalance = cloudflare?.balance;
 	const estimatedRemaining = creditBalance?.estimatedRemainingCents;
+	const knownKeys = new Set(plans.flatMap(([, ...keys]) => keys));
+	const displayedPlans = [
+		...plans,
+		...Object.entries(usage.limits)
+			.filter(([key]) => !knownKeys.has(key))
+			.map(([key, reading]) => [reading.label ?? providerName(key), key]),
+	];
 	return (
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
+			<div className="grid gap-2 py-4">
+				<h2 className="text-sm font-semibold">
+					Plan movement unexplained by Attempts
+				</h2>
+				{usage.planMovement?.length ? (
+					<ul className="grid gap-2 text-sm">
+						{usage.planMovement.map((movement) => (
+							<li
+								key={JSON.stringify([
+									movement.provider,
+									movement.window,
+									movement.resetAt,
+								])}
+							>
+								<span className="capitalize">
+									{providerName(movement.provider)} · {movement.window}
+								</span>
+								{" · "}
+								{formatPercentPoints(movement.observedPercent)} of allowance
+								used
+								{" · "}
+								{movement.unexplainedUsd === null
+									? "Plan price unavailable"
+									: `${formatUsd(movement.unexplainedUsd)} difference (${formatUsd(movement.observedUsd)} estimated plan use, ${formatUsd(movement.recordedAttemptCostUsd)} recorded on Attempts)`}
+								{movement.unpricedAttempts > 0 &&
+									` · ${movement.unpricedAttempts} unpriced Attempts`}
+								<div className="text-xs text-kumo-subtle">
+									{formatDateTime(movement.from)} to{" "}
+									{formatDateTime(movement.to)}
+								</div>
+							</li>
+						))}
+					</ul>
+				) : (
+					<p className="text-sm text-kumo-subtle">
+						No comparable plan increases observed in this period.
+					</p>
+				)}
+			</div>
 			{cloudflare && (
 				<div className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
 					<h2 className="text-sm font-semibold">Cloudflare startup credits</h2>
@@ -819,16 +883,20 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 					</div>
 				</div>
 			)}
-			{plans.map(([name, ...keys]) => {
+			{displayedPlans.map(([name, ...keys]) => {
 				const reading = keys
 					.flatMap((key) => usage.limits[key] ?? [])
 					.sort((a, b) => b.observedAt - a.observedAt)[0];
 				return (
-					<div key={name} className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
+					<div
+						key={keys[0]}
+						className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]"
+					>
 						<h2 className="text-sm font-semibold">{name}</h2>
 						<div className="grid min-w-0 gap-3 text-sm">
 							{reading ? (
 								<>
+									{reading.plan && <span>{reading.plan}</span>}
 									{reading.windows.map((window, index) => {
 										const { usedPercent, resetAt, durationMinutes } = window;
 										const pace =

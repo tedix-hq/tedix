@@ -395,6 +395,22 @@ export const AgentUsageSchema = z.object({
 		})
 		.optional(),
 	limits: z.record(z.string(), RunnerPlanUsageSchema),
+	planMovement: z
+		.array(
+			z.object({
+				provider: z.string(),
+				window: z.string(),
+				resetAt: z.number(),
+				from: z.number(),
+				to: z.number(),
+				observedPercent: z.number().nonnegative(),
+				observedUsd: z.number().nonnegative().nullable(),
+				recordedAttemptCostUsd: z.number().nonnegative(),
+				unpricedAttempts: z.number().int().nonnegative(),
+				unexplainedUsd: z.number().nullable(),
+			}),
+		)
+		.optional(),
 	overEstimate: z.array(
 		z.object({
 			workItemId: z.string(),
