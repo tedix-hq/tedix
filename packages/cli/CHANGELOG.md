@@ -3,6 +3,12 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.11 (2026-12-05)
+
+### Patch Changes
+
+- Publish the runner-headroom hold from 0.43.10, whose release build was blocked by tests that read the build machine's free disk and load.
+
 ## 0.43.10 (2026-12-05)
 
 ### Patch Changes
