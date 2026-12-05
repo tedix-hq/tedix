@@ -1376,7 +1376,7 @@ export class ConversationFacet extends PiAgent<
 								await tx.put(key, budget);
 								return true;
 							});
-							if (!allowed) return { decline: true as const };
+							if (!allowed) return { kind: "decline" as const };
 							const view = await (
 								await this.nativeConversation()
 							).context(context);
@@ -1476,7 +1476,7 @@ export class ConversationFacet extends PiAgent<
 									(entry) => !headIds.has(entry.id) && !tailIds.has(entry.id),
 								)
 								.flatMap((entry) => entry.model ?? []);
-							if (!middle.length) return { decline: true as const };
+							if (!middle.length) return { kind: "decline" as const };
 							const summary = await this.summarizeCompaction(
 								middle.map((message) => ({
 									role:
@@ -1487,7 +1487,7 @@ export class ConversationFacet extends PiAgent<
 								})),
 								context,
 							);
-							if (!summary) return { decline: true as const };
+							if (!summary) return { kind: "decline" as const };
 							const marker = `tedix-compaction:${api.taskId}`;
 							await this.ctx.storage.put(`pi-compaction-bridge:${marker}`, {
 								head,
@@ -1496,12 +1496,15 @@ export class ConversationFacet extends PiAgent<
 							});
 							invalidateReadEvidence();
 							// The marker is accepted only from the current native pi.compaction entry.
-							return { summary: `[${marker}]\n${summary}` };
+							return {
+								kind: "summary" as const,
+								summary: `[${marker}]\n${summary}`,
+							};
 						} catch (error) {
 							console.error("[tedi.pi.compaction]", {
 								exception: exceptionTopology(error),
 							});
-							return { decline: true as const };
+							return { kind: "decline" as const };
 						}
 					},
 				}),

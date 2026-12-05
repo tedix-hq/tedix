@@ -1010,8 +1010,12 @@ export class RuntimeAdmissionDO {
 			fail("missing native terminal source");
 		const rows = this.storage.sql
 			.exec<{ status: string; record: string }>(
-				"SELECT status,record FROM pi_submissions WHERE request_id=?",
+				// Pi v2 indexes the plain request ID. An older store may still
+				// hold its JSON string literal until the harness opens it.
+				"SELECT status,record FROM pi_submissions WHERE request_id IN (?,?) AND json_extract(record, '$.requestId')=?",
+				claim.submissionId,
 				JSON.stringify(claim.submissionId),
+				claim.submissionId,
 			)
 			.toArray();
 		if (rows.length !== 1 || rows[0]!.status !== "done")

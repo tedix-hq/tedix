@@ -1036,7 +1036,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 	): Promise<void> {
 		return ensureReconciliationSchedule(
 			{
-				getSchedules: () => this.getSchedules(),
+				listSchedules: () => this.listSchedules(),
 				schedule: (delay, callback, payload) =>
 					this.schedule(delay, callback, payload),
 			},
@@ -1051,7 +1051,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		return withStore(this.env, this.ctx, async () => {
 			const now = Math.floor(Date.now() / 1000);
 			if (
-				this.getSchedules().some(
+				(await this.listSchedules()).some(
 					(schedule) =>
 						schedule.callback === "reconcileRequests" &&
 						schedule.time > now &&

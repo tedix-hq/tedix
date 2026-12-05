@@ -1,0 +1,79 @@
+--- a/dist/agent-routing-DrLXXXTh.d.ts
++++ b/dist/agent-routing-DrLXXXTh.d.ts
+@@ -4614,6 +4614,8 @@
+     target: LifecycleRouteAddress | undefined,
+     envelope: LifecycleRouteEnvelope
+   ): Promise<unknown>;
++  /** Apply host policy before a native facet wake is armed or dispatched. */
++  protected onBeforeFacetLifecycleAlarm(): Promise<void>;
+   /**
+    * Clean root-owned bookkeeping for a sub-tree of facets. This
+    * bulk-cancels schedules whose `owner_path` starts with the given
+--- a/dist/durable-object-lifecycle-C_rPJ07l.js
++++ b/dist/durable-object-lifecycle-C_rPJ07l.js
+@@ -2006,7 +2006,26 @@
+ * whether any wake moved.
+ */
+ function _facetWakesDueNow() {
+-	if (!_classPrivateFieldGet2(_jobQueue, this).hasJobs()) return false;
++	const queue = _classPrivateFieldGet2(_jobQueue, this);
++	if (!queue.hasJobs()) return false;
++	// Keep wakes armed by Tedix's pre-0.35 facet alarm transport across deploys.
++	const legacyOwner = "dynamic-agents";
++	const legacyPrefix = "cf-agents:facet-lifecycle:";
++	const legacyWakes = queue.list(legacyOwner).filter((job) => job.fn === "facet-lifecycle-alarm" && job.id.startsWith(legacyPrefix));
++	if (legacyWakes.length) _classPrivateFieldGet2(_ctx, this).storage.transactionSync(() => {
++		for (const job of legacyWakes) {
++			const key = job.id.slice(legacyPrefix.length);
++			const owner = facetWakeOwner(key);
++			const id = facetWakeJobId(key);
++			if (!queue.get(owner, id)) queue.push(owner, {
++				id,
++				fn: "wake",
++				time: job.time,
++				payload: { key, data: JSON.stringify(job.payload.ownerPath), stamp: 0 }
++			});
++			queue.cancel(legacyOwner, job.id);
++		}
++	});
+ 	const now = Date.now();
+ 	const prefix = `${FACET_WAKE}:`;
+ 	const rows = _classPrivateFieldGet2(_ctx, this).storage.sql.exec(`SELECT capability, time FROM cf_agents_jobs
+@@ -2398,4 +2417,4 @@
+ //#endregion
+ export { setLifecycleRouteTransport as a, setLifecycleHostInvoker as i, forgetFacetWakes as n, abortWithoutAlarmRetry as o, setLifecycleEventSink as r, Lifecycle as t };
+ 
+-//# sourceMappingURL=durable-object-lifecycle-C_rPJ07l.js.map
+\ No newline at end of file
++//# sourceMappingURL=durable-object-lifecycle-C_rPJ07l.js.map
+--- a/dist/src-ImPaND7h.js
++++ b/dist/src-ImPaND7h.js
+@@ -3395,7 +3395,8 @@
+ 	_routeLifecycleToRoot(envelope) {
+ 		return this._dynamicAgents.routeLifecycleToRoot(envelope);
+ 	}
+-	_routeLifecycleToTarget(target, envelope) {
++	async _routeLifecycleToTarget(target, envelope) {
++		if (envelope.capability === "cf:facet-wake") await this.onBeforeFacetLifecycleAlarm();
+ 		return this._dynamicAgents.routeLifecycleToTarget(target, envelope);
+ 	}
+ 	/**
+@@ -3415,9 +3416,11 @@
+ 	}
+ 	/** Single native-RPC aperture for routed Lifecycle capabilities. */
+ 	async _cf_routeLifecycle(target, envelope) {
++		if (envelope.capability === "cf:facet-wake") await this.onBeforeFacetLifecycleAlarm();
+ 		await this.__unsafe_ensureInitialized();
+ 		return this._dynamicAgents.routeLifecycle(target, envelope);
+ 	}
++	async onBeforeFacetLifecycleAlarm() {}
+ 	/**
+ 	* Clean root-owned bookkeeping for a sub-tree of facets. This
+ 	* bulk-cancels schedules whose `owner_path` starts with the given
+@@ -4648,4 +4651,4 @@
+ //#endregion
+ export { getCurrentAgent as n, Agent as t };
+ 
+-//# sourceMappingURL=src-ImPaND7h.js.map
+\ No newline at end of file
++//# sourceMappingURL=src-ImPaND7h.js.map

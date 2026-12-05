@@ -53,6 +53,10 @@ export { WorkspaceServiceProxy } from "@cloudflare/computer";
 import { Agent } from "agents";
 import { PiHarness } from "agents/harness/pi";
 import {
+	LifecycleCapability,
+	type LifecycleJobContext,
+} from "agents/lifecycle";
+import {
 	Harness,
 	createRegistry,
 	defineExtension,
@@ -1605,7 +1609,35 @@ import {
 	readStoredRuntimeAdmission,
 } from "../../src/runtime-admission-do";
 import type { FacetAdmissionResponse } from "../../src/pi-agent";
+class FacetWakeProbe extends LifecycleCapability {
+	constructor(private readonly facet: ConversationFacet) {
+		super("test-facet-wake");
+	}
+	get jobs() {
+		return this.lifecycle.jobs;
+	}
+	async onJob({ job }: LifecycleJobContext) {
+		if (job.fn === "wake-probe") {
+			await this.facet.pendingToolApprovals();
+		}
+		if (job.fn === "wake-turn") {
+			await this.facet.turn((job.payload as { runId: string }).runId);
+			await this.jobs.push({
+				id: "wake-followup",
+				fn: "wake-witness",
+				time: Date.now() + 60000,
+				payload: {},
+			});
+		}
+	}
+}
+
 export class ConversationFacet extends PiConversationFixture {
+	private readonly wakeProbe = new FacetWakeProbe(this);
+	constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
+		super(ctx, env);
+		this.lifecycle?.use(this.wakeProbe);
+	}
 	protected override selectModelForTurn() {
 		const selected = super.selectModelForTurn();
 		const stream = selected.model.doStream.bind(selected.model);
@@ -1737,7 +1769,7 @@ export class ConversationFacet extends PiConversationFixture {
 	}
 
 	async scheduleNativeTurn(runId: string, time: number) {
-		await this.lifecycle.jobs.push({
+		await this.wakeProbe.jobs.push({
 			id: "wake-turn",
 			fn: "wake-turn",
 			time,
@@ -1745,10 +1777,10 @@ export class ConversationFacet extends PiConversationFixture {
 		});
 	}
 	async nativeFollowupTime() {
-		return this.lifecycle.jobs.get("wake-followup")?.time ?? null;
+		return this.wakeProbe.jobs.get("wake-followup")?.time ?? null;
 	}
 	async scheduleNativeProbe(time: number) {
-		await this.lifecycle.jobs.push({
+		await this.wakeProbe.jobs.push({
 			id: "wake-probe",
 			fn: "wake-probe",
 			time,
@@ -1757,28 +1789,8 @@ export class ConversationFacet extends PiConversationFixture {
 	}
 	async makeNativeAlarmDue() {
 		this.ctx.storage.sql.exec(
-			"UPDATE cf_agents_jobs SET time=0 WHERE id IN ('wake-turn', 'wake-probe')",
+			"UPDATE cf_agents_jobs SET time=0 WHERE capability='test-facet-wake' AND id IN ('wake-turn', 'wake-probe')",
 		);
-	}
-	async onJob({ job }: import("agents/lifecycle").LifecycleJobContext) {
-		if (job.fn === "wake-probe") {
-			await this.pendingToolApprovals();
-			await this.ctx.storage.put("native-approval-wake", true);
-			return;
-		}
-		if (job.fn === "wake-witness") {
-			await this.ctx.storage.put("native-followup-witness", job.id);
-			return;
-		}
-		if (job.fn !== "wake-turn") return super.onJob({ job, attempt: 1 });
-		await this.turn((job.payload as { runId: string }).runId);
-		await this.lifecycle.jobs.push({
-			id: "wake-followup",
-			fn: "wake-witness",
-			time: Date.now() + 60000,
-			payload: {},
-		});
-		await this.ctx.storage.put("native-wake-witness", job.id);
 	}
 	protected override async facetAdmissionCustody(
 		runId: string,

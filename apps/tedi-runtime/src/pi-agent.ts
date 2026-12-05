@@ -78,6 +78,7 @@ import {
 import { PiHarness } from "agents/harness/pi";
 import {
 	Harness,
+	ROOT_CONVERSATION_ID,
 	createRegistry,
 	type UserInput,
 	type AgentChange,
@@ -176,12 +177,7 @@ export abstract class PiAgent<Env extends Cloudflare.Env, State> extends Agent<
 		this.lifecycle.use(this.legacySessions).use(this.piHarness);
 	}
 
-	protected override async onBeforeFacetLifecycleAlarm(context: {
-		action: "set" | "get" | "delete" | "wake";
-		ownerPath: Array<{ className: string; name: string }>;
-		identityName: string;
-		time?: number;
-	}): Promise<void> {
+	protected override async onBeforeFacetLifecycleAlarm(): Promise<void> {
 		return withCoreStore(
 			this.env,
 			async () => {
@@ -189,11 +185,7 @@ export abstract class PiAgent<Env extends Cloudflare.Env, State> extends Agent<
 					this.ctx.storage,
 					this.ctx.id.toString(),
 				);
-				if (
-					admission &&
-					context.action !== "get" &&
-					admission.state !== "active"
-				)
+				if (admission && admission.state !== "active")
 					throw new Error(
 						"Facet lifecycle dispatch denied by original admission",
 					);
@@ -948,11 +940,12 @@ export abstract class PiAgent<Env extends Cloudflare.Env, State> extends Agent<
 		return withCoreStore(
 			this.env,
 			async () => {
-				const pi = await this.piHarness.pi();
 				const id =
 					(await this.ctx.storage.get<number>(
 						"pi-active-conversation-id:v1",
-					)) ?? 1;
+					)) ?? ROOT_CONVERSATION_ID;
+				if (id === ROOT_CONVERSATION_ID) await this.piHarness.root();
+				const pi = await this.piHarness.pi();
 				const conversation = await pi.conversation(
 					id as Parameters<typeof pi.conversation>[0],
 					BACKGROUND,

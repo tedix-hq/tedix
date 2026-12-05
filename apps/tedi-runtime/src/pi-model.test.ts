@@ -1060,6 +1060,7 @@ test("native threshold compaction cannot race a conversation reservation or usag
 			hooks: [
 				hook(CompactionTask, {
 					beforeCompact: async () => ({
+						kind: "summary" as const,
 						summary: await complete({
 							env: {} as never,
 							messages: [{ role: "user", content: "summarize history" }],

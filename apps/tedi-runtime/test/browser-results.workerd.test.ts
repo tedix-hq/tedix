@@ -126,10 +126,12 @@ it("reuses the Lifecycle-installed named browser across turns and restarts after
 								result = { success: true };
 								break;
 							case "Target.getTargets":
-								result = { tabs: data.tabs };
+								result = {
+									targetInfos: data.tabs.map((targetId) => ({ targetId })),
+								};
 								break;
 							case "Network.getCookies":
-								result = { cookies: data.cookies };
+								result = { cookies: data.cookies.map((value) => ({ value })) };
 								break;
 							default:
 								throw new Error(`Unexpected CDP command: ${method}`);
@@ -174,12 +176,12 @@ it("reuses the Lifecycle-installed named browser across turns and restarts after
 				return {
 					status: "complete",
 					result: {
-						...((await connection.cdp.send("Target.getTargets")) as {
-							tabs: string[];
-						}),
-						...((await connection.cdp.send("Network.getCookies")) as {
-							cookies: string[];
-						}),
+						tabs: (
+							await connection.cdp.send("Target.getTargets")
+						).targetInfos.map((target) => target.targetId),
+						cookies: (
+							await connection.cdp.send("Network.getCookies")
+						).cookies.map((cookie) => cookie.value),
 					},
 				};
 			} finally {

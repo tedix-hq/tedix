@@ -475,6 +475,10 @@ export class ComputerTurnFixture extends ConversationFacet {
 				recordPiStep: async () => {},
 				reconcileFacetToolEffect: async () => null,
 				recordFacetModelStep: async () => {},
+				facetToolApprovalDecision: async () => ({
+					autoApprove: true,
+					critical: false,
+				}),
 				executeFacetTool: async (input: {
 					tool: string;
 					args: unknown;

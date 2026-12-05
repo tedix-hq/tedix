@@ -859,7 +859,7 @@ describe("registered facet admission", () => {
 		}
 		expect(JSON.parse(await parent.admittedInspect()).stats.effects).toBe(1);
 	});
-	it("wakes a registered private Pi turn through the real root alarm after eviction", async () => {
+	it("migrates a parked private Pi wake and dispatches it through the native root alarm", async () => {
 		const name = crypto.randomUUID();
 		let parent = await selected(name);
 		await parent.admittedTurn("before-wake");
@@ -867,124 +867,65 @@ describe("registered facet admission", () => {
 			"native-wake",
 			Date.now() + 3_600_000,
 		);
-		const alarm = await parent._cf_getFacetLifecycleAlarm(
-			address.ownerPath,
-			address.identityName,
-		);
-		expect(alarm).not.toBeNull();
 		await parent.makeNativeAlarmDue();
 		await runInDurableObject(parent, async (_actual, state) => {
 			expect(await state.storage.getAlarm()).not.toBeNull();
+			const [wake] = state.storage.sql
+				.exec<{ id: string }>(
+					"SELECT id FROM cf_agents_jobs WHERE capability LIKE 'cf:facet-wake:%'",
+				)
+				.toArray();
+			expect(wake).toBeDefined();
+			// Simulate the persisted row written by the previous SDK patch.
+			state.storage.sql.exec(
+				"UPDATE cf_agents_jobs SET id=?, time=0, capability='dynamic-agents', fn='facet-lifecycle-alarm', payload=? WHERE id=?",
+				`cf-agents:facet-lifecycle:${wake!.id.slice("facet:".length)}`,
+				JSON.stringify(address),
+				wake!.id,
+			);
+		});
+		await abortAllDurableObjects();
+		parent = await selected(name);
+		const wakeStartedAt = Date.now();
+		expect(await runDurableObjectAlarm(parent)).toBe(true);
+		await expect
+			.poll(() => parent.nativeFollowupTime())
+			.toBeGreaterThanOrEqual(wakeStartedAt + 60_000);
+		expect(JSON.parse(await parent.admittedInspect()).stats.requests).toBe(2);
+		await runInDurableObject(parent, async (actual, state) => {
 			expect(
 				state.storage.sql
 					.exec(
-						"SELECT * FROM cf_agents_jobs WHERE capability='dynamic-agents'",
+						"SELECT id FROM cf_agents_jobs WHERE fn='facet-lifecycle-alarm'",
 					)
 					.toArray(),
-			).toHaveLength(1);
-		});
-		await abortAllDurableObjects();
-		parent = await selected(name);
-		// Leave the facet cold and the physical alarm parked while advancing its mirror.
-		await runInDurableObject(parent, async (_actual, state) => {
-			state.storage.sql.exec(
-				"UPDATE cf_agents_jobs SET time=0 WHERE capability='dynamic-agents' AND fn='facet-lifecycle-alarm'",
-			);
-		});
-		const due = await parent._cf_getFacetLifecycleAlarm(
-			address.ownerPath,
-			address.identityName,
-		);
-		expect(due).toBe(0);
-		const wakeStartedAt = Date.now();
-		expect(await runDurableObjectAlarm(parent)).toBe(true);
-		expect(JSON.parse(await parent.admittedInspect()).stats.requests).toBe(2);
-		const next = await parent._cf_getFacetLifecycleAlarm(
-			address.ownerPath,
-			address.identityName,
-		);
-		expect(next).toBeGreaterThan(due!);
-		expect(next).toBeGreaterThanOrEqual(wakeStartedAt);
-		// Pi's immediate onWake may precede the separately queued application job.
-		expect(await parent.nativeFollowupTime()).toBeGreaterThanOrEqual(
-			wakeStartedAt + 60_000,
-		);
-		await runInDurableObject(parent, async (actual, state) => {
+			).toHaveLength(0);
+			const unregistered = [
+				address.ownerPath[0],
+				{ className: "ConversationFacet", name: "unregistered" },
+			];
+			const drive = {
+				capability: "cf:facet-wake",
+				source: undefined,
+				payload: { type: "drive" },
+			};
 			await expect(
-				actual._cf_syncFacetLifecycleAlarm(
-					address.ownerPath,
-					"wrong",
-					Date.now() + 60000,
+				actual._cf_routeLifecycle(
+					{ key: "unused", data: JSON.stringify(unregistered) },
+					drive,
 				),
-			).rejects.toThrow(/identity/);
-			await expect(
-				actual._cf_syncFacetLifecycleAlarm(
-					[
-						...address.ownerPath.slice(0, 1),
-						{ className: "ConversationFacet", name: "unregistered" },
-					],
-					address.identityName,
-					Date.now() + 60000,
-				),
-			).rejects.toThrow(/registered/);
-			await expect(
-				actual._cf_syncFacetLifecycleAlarm(
-					[
-						...address.ownerPath.slice(0, 1),
-						{ className: "PiStorageFixture", name: "admitted" },
-					],
-					address.identityName,
-					Date.now() + 60000,
-				),
-			).rejects.toThrow(/registered/);
-			await expect(
-				actual._cf_syncFacetLifecycleAlarm(
-					[
-						{ ...address.ownerPath[0]!, name: "wrong-parent" },
-						...address.ownerPath.slice(1),
-					],
-					address.identityName,
-					Date.now() + 60000,
-				),
-			).rejects.toThrow(/path/);
+			).resolves.toBe(false);
 			expect(
 				state.storage.sql.exec("SELECT * FROM cf_agents_sub_agents").toArray(),
 			).toHaveLength(1);
-		});
-		// Stop live onWake callbacks before testing cancellation of the stored mirror.
-		await abortAllDurableObjects();
-		parent = await selected(name);
-		await parent._cf_syncFacetLifecycleAlarm(
-			address.ownerPath,
-			address.identityName,
-			null,
-		);
-		expect(
-			await parent._cf_getFacetLifecycleAlarm(
-				address.ownerPath,
-				address.identityName,
-			),
-		).toBeNull();
-		await parent.scheduleNativeProbe(Date.now() + 3_600_000);
-		await parent.makeNativeAlarmDue();
-		await parent.quarantineParent();
-		await abortAllDurableObjects();
-		parent = await selected(name);
-		await runInDurableObject(parent, async (_actual, state) => {
-			state.storage.sql.exec(
-				"UPDATE cf_agents_jobs SET time=0 WHERE capability='dynamic-agents' AND fn='facet-lifecycle-alarm'",
-			);
-		});
-		expect(await runDurableObjectAlarm(parent)).toBe(true);
-		await runInDurableObject(parent, async (actual) => {
+			await actual.quarantineParent();
 			await expect(
-				actual._cf_runFacetLifecycleAlarm(
-					address.ownerPath,
-					address.identityName,
+				actual._cf_routeLifecycle(
+					{ key: "unused", data: JSON.stringify(address.ownerPath) },
+					drive,
 				),
 			).rejects.toThrow(/admission denied/);
 		});
-		expect(JSON.parse(await parent.admittedInspect()).stats.requests).toBe(2);
 	});
 	it("binds real registered child input through eviction and denies held parent dispatch", async () => {
 		const name = crypto.randomUUID();

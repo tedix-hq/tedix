@@ -35,16 +35,11 @@ read those fields for the complete package list and current versions.
 | `wrangler`, `agents`               | exact                                                       | Deploy and runtime behaviour at the edge.                                                                                                                                                                                                                                                    | [cloudflare/workers-sdk](https://github.com/cloudflare/workers-sdk), [cloudflare/agents](https://github.com/cloudflare/agents) |
 | `emdash`, `@emdash-cms/cloudflare` | exact, matching release line                                | Keep each installation's package pair, local patches, and lockfile aligned. Regenerate the embedded snapshot when starter dependencies change.                                                                                                                                               | [emdash-cms/emdash](https://github.com/emdash-cms/emdash)                                                                      |
 
-Keep `agents` at 0.33.0 until the upgrade can migrate already-scheduled facet
-wakes to the upstream job format and preserve the admission check before
-dispatch. AI Chat 0.12.4 requires Agents 0.35.0, so keep
-`@cloudflare/ai-chat` at 0.12.3. Keep `@earendil-works/chord`,
-`@earendil-works/pi-ai`, `@earendil-works/pi-durable`, and
-`@earendil-works/pi-schema` at 1.5.2 to satisfy the pinned Agents release's
-Pi peer ranges.
+Upgrade `agents`, `@cloudflare/ai-chat` and the Pi packages together. AI Chat
+0.12.4 requires Agents 0.35.0 or later; Agents 0.35.0 expects the Pi 1.8 line.
 
-The pinned `@earendil-works/pi-ai` release pins its provider clients exactly:
-`@anthropic-ai/sdk` 0.129.0, `@google/genai` 2.21.0, `openai` 7.19.0, and
+The current `@earendil-works/pi-ai` release pins its provider clients exactly:
+`@anthropic-ai/sdk` 0.129.0, `@google/genai` 3.6.1, `openai` 7.59.0, and
 `@aws-sdk/client-bedrock-runtime` 3.1127.0. Keep those upstream dependencies
 with Pi rather than overriding them across untested provider API changes.
 Upgrade them through a compatible Pi release. Tedix's AI SDK providers are
@@ -78,9 +73,9 @@ The root `patchedDependencies` names the following packages.
   taxonomy archives, and atomic menu replacement.
 - `patches/@emdash-cms/cloudflare@1.7.0.patch` implements the collection-deletion
   registry guard using D1 batches or Durable Object `transactionSync`.
-- `patches/agents@0.33.0.patch` routes facet Lifecycle alarms through registered
-  parent-owned native jobs, preserves facet class and path identity, and adds
-  a policy hook before facet initialization and alarm dispatch.
+- `patches/agents@0.35.0.patch` preserves the admission check before a native
+  facet wake is armed or dispatched, and migrates wakes stored by the previous
+  Tedix alarm transport.
 - `patches/@modelcontextprotocol/server-memory@2.2.3.patch` records the
   packaged upstream license as an SPDX expression in the npm manifest.
 

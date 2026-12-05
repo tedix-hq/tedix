@@ -1540,12 +1540,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		};
 	}
 
-	protected override async onBeforeFacetLifecycleAlarm(context: {
-		action: "set" | "get" | "delete" | "wake";
-		ownerPath: Array<{ className: string; name: string }>;
-		identityName: string;
-		time?: number;
-	}): Promise<void> {
+	protected override async onBeforeFacetLifecycleAlarm(): Promise<void> {
 		return withCoreStore(
 			this.env,
 			async () => {
@@ -1553,11 +1548,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 					this.ctx.storage,
 					this.ctx.id.toString(),
 				);
-				if (
-					admission &&
-					context.action !== "get" &&
-					admission.state !== "active"
-				)
+				if (admission && admission.state !== "active")
 					throw new Error(
 						"Facet lifecycle dispatch denied by original parent admission",
 					);

@@ -19,7 +19,12 @@ writeFileSync(
 	callerWorker,
 	`export default {
 	async fetch(request, env) {
-		if (new URL(request.url).pathname === "/health") return new Response("ok");
+		const pathname = new URL(request.url).pathname;
+		if (pathname === "/health") return new Response("ok");
+		if (pathname === "/public") {
+			// Use the public entrypoint with the HTTPS URL required by session verification.
+			return env.MCP_PUBLIC.fetch(new Request("https://pilot.mcp.tedix.dev/mcp", request));
+		}
 		const response = await env.MCP_SERVICE.fetch("https://pilot.mcp.tedix.dev/mcp", {
 			method: "POST",
 			headers: {
@@ -48,6 +53,10 @@ writeFileSync(
 		main: callerWorker,
 		compatibility_date: "2026-08-06",
 		services: [
+			{
+				binding: "MCP_PUBLIC",
+				service: "tedix-mcp",
+			},
 			{
 				binding: "MCP_SERVICE",
 				service: "tedix-mcp",
@@ -240,7 +249,7 @@ try {
 		"app:00000000-0000-4000-8000-000000000002",
 	);
 	assert.match(api.output(), /\/rpc\/apps\/getBySlugWithTools/);
-	const list = await fetch(`http://127.0.0.1:${mcpPort}/mcp`, {
+	const list = await fetch(`http://127.0.0.1:${callerPort}/public`, {
 		method: "POST",
 		headers: {
 			"X-Tedix-Host": "pilot.localhost",
@@ -296,7 +305,7 @@ try {
 			},
 		},
 	});
-	const anonymousCall = await fetch(`http://127.0.0.1:${mcpPort}/mcp`, {
+	const anonymousCall = await fetch(`http://127.0.0.1:${callerPort}/public`, {
 		method: "POST",
 		headers: {
 			"X-Tedix-Host": "pilot.localhost",

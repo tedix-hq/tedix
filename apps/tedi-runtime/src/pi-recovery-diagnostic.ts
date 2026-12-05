@@ -63,6 +63,7 @@ export function projectPiRecovery(input: {
 			view: view.state.kind,
 			blockedReason: view.state.kind === "blocked" ? view.state.reason : null,
 			...(view.state.kind === "sleeping" &&
+			typeof view.state.until === "number" &&
 			Number.isFinite(view.state.until) &&
 			view.state.until >= 0 &&
 			view.state.until <= 8_640_000_000_000_000

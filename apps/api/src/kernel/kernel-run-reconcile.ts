@@ -35,7 +35,7 @@ interface RunReconcileHost {
 }
 
 interface RunReconcileScheduleHost {
-	getSchedules(): { callback: string; time: number }[];
+	listSchedules(): Promise<{ callback: string; time: number }[]>;
 	schedule(
 		delay: number,
 		callback: "reconcileRuns",
@@ -84,10 +84,8 @@ function kernelErrorMessage(value: unknown): string {
 }
 
 /**
- * Schedule one `reconcileRuns` sweep {@link RECONCILE_SWEEP_DELAY_SECONDS}s out unless one is already pending. Dedup
- * via `getSchedules()` — the synchronous list is valid here because `KernelDO` is the top-level alarm-owning agent
- * (same reasoning as the isolate DO's diag surface; the deprecation only affects sub-agents). Fail-soft: scheduling is
- * an optimization — the next turn re-attempts it.
+ * Schedule one `reconcileRuns` sweep unless one is already pending.
+ * If scheduling fails, the next turn tries again.
  */
 export async function ensureReconciliationSchedule(
 	host: RunReconcileScheduleHost,
@@ -98,12 +96,10 @@ export async function ensureReconciliationSchedule(
 		// alarm loop), so the sweep currently executing is still listed — filter to future fire times or the self re-arm
 		// inside `reconcileRuns` would always no-op.
 		const nowSeconds = Math.floor(Date.now() / 1000);
-		const pending = host
-			.getSchedules()
-			.some(
-				(schedule) =>
-					schedule.callback === "reconcileRuns" && schedule.time > nowSeconds,
-			);
+		const pending = (await host.listSchedules()).some(
+			(schedule) =>
+				schedule.callback === "reconcileRuns" && schedule.time > nowSeconds,
+		);
 		if (pending) return;
 		await host.schedule(RECONCILE_SWEEP_DELAY_SECONDS, "reconcileRuns", {
 			organizationId,
