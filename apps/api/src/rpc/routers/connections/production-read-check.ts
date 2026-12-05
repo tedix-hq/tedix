@@ -12,10 +12,18 @@ const checkerPolicy = z.strictObject({
 	checkWorkItemIds: z.array(z.uuid()).min(1).max(20),
 });
 
+const checkerPolicies = {
+	"platform-call-cost-parity": checkerPolicy,
+	"organization-log-retention": checkerPolicy,
+	"provider-model-rate-receipt": checkerPolicy.extend({
+		rateVersionIds: z.array(z.uuid()).min(1).max(100),
+	}),
+};
+
 export async function authorizeProductionReadCheck(
 	context: BaseContext & { organizationId: string },
 	input: { workItemId: string; attemptId: string },
-	policySlug: "platform-call-cost-parity" | "organization-log-retention",
+	policySlug: keyof typeof checkerPolicies,
 	refusal: string,
 ) {
 	if (
@@ -54,7 +62,10 @@ export async function authorizeProductionReadCheck(
 			slug: policySlug,
 		},
 	);
-	const policy = checkerPolicy.safeParse(revision?.definition[policySlug]);
+	const schema: z.ZodType<
+		z.output<typeof checkerPolicy> & { rateVersionIds?: string[] }
+	> = checkerPolicies[policySlug];
+	const policy = schema.safeParse(revision?.definition[policySlug]);
 	if (
 		revision?.status !== "active" ||
 		revision.organizationId !== null ||
@@ -86,5 +97,5 @@ export async function authorizeProductionReadCheck(
 		}
 	};
 	await requireAttempt();
-	return { policyRevisionId: revision.id, requireAttempt };
+	return { policyRevisionId: revision.id, policy: policy.data, requireAttempt };
 }

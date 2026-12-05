@@ -951,7 +951,8 @@ export function resolveMcpToolRequiredScopes(
 	if (
 		tool.toolTypeId === "rpc" &&
 		(endpoint === "connections/readPlatformCallCostParity" ||
-			endpoint === "connections/readOrganizationLogRetention")
+			endpoint === "connections/readOrganizationLogRetention" ||
+			endpoint === "connections/readProviderModelRateReceipt")
 	)
 		return [REVIEWED_RPC_ENDPOINT_SCOPES[endpoint]!];
 	const durableCodeBinding =

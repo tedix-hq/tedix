@@ -614,6 +614,8 @@ export const NON_TENANT_BY_CONSTRUCTION: Record<string, string> = {
 		"Descope outbound-app definitions are project-global provider records; initiateConnection first proves the exact provider is referenced by the caller organization before loading it.",
 	getPluginById:
 		"tedi_plugins is the global marketplace registry; per-tenant installs are scoped separately.",
+	getProviderModelRateReceipt:
+		"provider_model_rate_versions holds platform-global provider evidence with no organization column; readProviderModelRateReceipt first requires an admitted Check Attempt whose system policy lists the exact rate version id.",
 	getTemplateById:
 		"app_templates is a global registry; mutations require platform-admin and apply binds the destination organization.",
 	getToolTestsForApp:

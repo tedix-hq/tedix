@@ -115,6 +115,33 @@ export async function listProviderModelRates(
 		.limit(Math.min(100, Math.max(1, input.limit ?? 50)));
 }
 
+export async function getProviderModelRateReceipt(
+	db: DbQueryClient,
+	rateVersionId: string,
+) {
+	const rates = coreTable(db, schemaProviderModelRateVersions);
+	const [receipt] = await db
+		.select({
+			id: rates.id,
+			provider: rates.provider,
+			modelId: rates.modelId,
+			deploymentScope: rates.deploymentScope,
+			inputTokenMin: rates.inputTokenMin,
+			inputTokenMax: rates.inputTokenMax,
+			effectiveFrom: rates.effectiveFrom,
+			inputMicrousdPerMillion: rates.inputMicrousdPerMillion,
+			outputMicrousdPerMillion: rates.outputMicrousdPerMillion,
+			cacheReadMicrousdPerMillion: rates.cacheReadMicrousdPerMillion,
+			cacheWriteMicrousdPerMillion: rates.cacheWriteMicrousdPerMillion,
+			currency: rates.currency,
+			evidenceDigest: rates.evidenceDigest,
+		})
+		.from(rates)
+		.where(eq(rates.id, rateVersionId))
+		.limit(1);
+	return receipt ?? null;
+}
+
 /** At most two candidates are enough to prove ambiguous resolution. */
 export async function findProviderModelRates(
 	db: DbQueryClient,

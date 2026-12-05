@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { readOrganizationLogRetention } from "./organization-log-retention";
 import { readPlatformCallCostParity } from "./platform-call-cost-parity";
+import { readProviderModelRateReceipt } from "./provider-model-rate-receipt";
 
 const mocks = vi.hoisted(() => ({
 	agent: vi.fn(),
@@ -11,6 +12,10 @@ const mocks = vi.hoisted(() => ({
 	policy: vi.fn(),
 	attempt: vi.fn(),
 	read: vi.fn(),
+	rateReceipt: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/billing/provider-model-rates", () => ({
+	getProviderModelRateReceipt: mocks.rateReceipt,
 }));
 vi.mock("../work-items-principal", () => ({
 	verifiedExternalAgent: mocks.agent,
@@ -209,6 +214,60 @@ it("requires a separately configured Check for the caller's own organization log
 		policyRevisionId: systemPolicy.id,
 	});
 	expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, query);
+	mocks.attempt
+		.mockResolvedValueOnce({ admissionId: "admission" })
+		.mockRejectedValueOnce(new WorkFactoryError("STALE_ATTEMPT", "Expired"));
+	await expect(check()(args)).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+it("reads only an allowlisted rate version and withholds it if the Check Attempt expires", async () => {
+	const rateVersionId = crypto.randomUUID();
+	const args = { ...input, rateVersionId };
+	const receipt = {
+		id: rateVersionId,
+		provider: "fictional-provider",
+		modelId: "fictional-model",
+		deploymentScope: "region/deployment",
+		effectiveFrom: "2026-02-01T00:00:00.000Z",
+		inputTokenMin: 100,
+		inputTokenMax: null,
+		inputMicrousdPerMillion: 2_000_000,
+		outputMicrousdPerMillion: 10_000_000,
+		cacheReadMicrousdPerMillion: 100_000,
+		cacheWriteMicrousdPerMillion: 2_500_000,
+		currency: "USD",
+		evidenceDigest: "a".repeat(64),
+	};
+	const check = (scopes?: string, org?: string) =>
+		createRouterClient(readProviderModelRateReceipt, {
+			context: runnerContext(scopes, org),
+		});
+	await expect(check()(args)).rejects.toMatchObject({ code: "FORBIDDEN" });
+	mocks.policy.mockResolvedValue({
+		...systemPolicy,
+		definition: {
+			"provider-model-rate-receipt": {
+				organizationId,
+				checkWorkItemIds: [input.workItemId],
+				rateVersionIds: [rateVersionId],
+			},
+		},
+	});
+	await expect(check("mcp:work.read")(args)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	await expect(
+		check("connections.read", "other-org")(args),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		check()({ ...args, rateVersionId: crypto.randomUUID() }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(mocks.rateReceipt).not.toHaveBeenCalled();
+
+	mocks.rateReceipt.mockResolvedValueOnce(null).mockResolvedValue(receipt);
+	await expect(check()(args)).rejects.toMatchObject({ code: "NOT_FOUND" });
+	await expect(check()(args)).resolves.toEqual(receipt);
+	expect(mocks.rateReceipt).toHaveBeenLastCalledWith({}, rateVersionId);
 	mocks.attempt
 		.mockResolvedValueOnce({ admissionId: "admission" })
 		.mockRejectedValueOnce(new WorkFactoryError("STALE_ATTEMPT", "Expired"));

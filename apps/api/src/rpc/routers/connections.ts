@@ -55,6 +55,7 @@ import { resolveToolGatewaySecret } from "./connections/tool-gateway";
 import { readD1MigrationEvidence } from "./connections/d1-migration-evidence";
 import { readPlatformCallCostParity } from "./connections/platform-call-cost-parity";
 import { readOrganizationLogRetention } from "./connections/organization-log-retention";
+import { readProviderModelRateReceipt } from "./connections/provider-model-rate-receipt";
 
 // =============================================================================
 // ROUTER
@@ -91,6 +92,7 @@ export const connectionsContractRouter = connectionsOs.router({
 	readD1MigrationEvidence,
 	readPlatformCallCostParity,
 	readOrganizationLogRetention,
+	readProviderModelRateReceipt,
 	getTediConnections,
 	storeApiKey,
 	createProvider,

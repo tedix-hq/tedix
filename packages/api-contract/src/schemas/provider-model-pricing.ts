@@ -90,6 +90,28 @@ export const ProviderModelRateSchema = ProviderModelRateFieldsSchema.extend({
 	publishedBy: z.string().min(1),
 });
 
+export const ReadProviderModelRateReceiptInputSchema = z.strictObject({
+	workItemId: z.uuid().describe("Configured independent Check Work Item."),
+	attemptId: z.uuid().describe("The caller's active admitted Check Attempt."),
+	rateVersionId: z.uuid().describe("Exact published rate version to verify."),
+});
+
+export const ProviderModelRateReceiptSchema = ProviderModelRateSchema.pick({
+	id: true,
+	provider: true,
+	modelId: true,
+	deploymentScope: true,
+	inputTokenMin: true,
+	inputTokenMax: true,
+	effectiveFrom: true,
+	inputMicrousdPerMillion: true,
+	outputMicrousdPerMillion: true,
+	cacheReadMicrousdPerMillion: true,
+	cacheWriteMicrousdPerMillion: true,
+	currency: true,
+	evidenceDigest: true,
+});
+
 export const ListProviderModelRatesInputSchema = z.strictObject({
 	provider: identity.optional().describe("Optional exact provider filter."),
 	modelId: identity

@@ -53,6 +53,10 @@ import {
 	OrganizationLogRetentionOutputSchema,
 } from "../schemas/organization-log-retention";
 import {
+	ProviderModelRateReceiptSchema,
+	ReadProviderModelRateReceiptInputSchema,
+} from "../schemas/provider-model-pricing";
+import {
 	destructiveAuditReason,
 	StatelessDestructiveConfirmationShape,
 } from "./cognitive";
@@ -647,6 +651,18 @@ export const connectionsContract = oc
 			})
 			.input(OrganizationLogRetentionInputSchema)
 			.output(OrganizationLogRetentionOutputSchema),
+
+		readProviderModelRateReceipt: oc
+			.route({
+				method: "POST",
+				path: "/provider-model-rate-receipt",
+				tags: ["internal"],
+				summary: "Read one published provider rate for an admitted Check",
+				description:
+					"Returns an allowlisted immutable version, including its token tier and evidence digest. Historical and superseded versions remain readable by exact ID.",
+			})
+			.input(ReadProviderModelRateReceiptInputSchema)
+			.output(ProviderModelRateReceiptSchema),
 
 		/**
 		 * List connections available to a tedi

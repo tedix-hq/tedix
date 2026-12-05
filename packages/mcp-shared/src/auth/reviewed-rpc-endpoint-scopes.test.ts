@@ -249,12 +249,21 @@ describe("reviewed RPC endpoint scopes", () => {
 		).toEqual(["mcp:apps.read"]);
 	});
 
-	it("keeps organization log Check access on the exact Connect read scope", () => {
+	it.each([
+		[
+			"read_organization_log_retention",
+			"connections/readOrganizationLogRetention",
+		],
+		[
+			"read_provider_model_rate_receipt",
+			"connections/readProviderModelRateReceipt",
+		],
+	])("keeps %s on the exact Connect read scope", (toolId, endpoint) => {
 		const tool = {
-			toolId: "read_organization_log_retention",
+			toolId,
 			toolTypeId: "rpc",
 			authRequired: true,
-			config: { endpoint: "connections/readOrganizationLogRetention" },
+			config: { endpoint },
 			annotations: { readOnlyHint: true },
 		};
 		expect(resolveMcpToolRequiredScopes(tool, "audit", undefined)).toEqual([

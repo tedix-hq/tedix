@@ -11,6 +11,7 @@ import {
 	listEffectiveProviderModelRates,
 	listProviderModelRates,
 	publishProviderModelRate,
+	getProviderModelRateReceipt,
 } from "./provider-model-rates";
 
 const optionalExpiryMigration = new URL(
@@ -85,6 +86,46 @@ const lookup = {
 };
 
 describe("immutable provider rates", () => {
+	it("projects the exact published version even after a same-start correction", async () => {
+		const { db, sqlite } = fixture();
+		try {
+			const original = rate({ inputTokenMin: 100 });
+			const correction = rate({
+				inputTokenMin: 100,
+				inputMicrousdPerMillion: 3_000_000,
+				supersedesRateVersionId: original.id,
+			});
+			await publishProviderModelRate(db, original);
+			await publishProviderModelRate(db, correction);
+			expect(await getProviderModelRateReceipt(db, original.id)).toEqual({
+				id: original.id,
+				provider: original.provider,
+				modelId: original.modelId,
+				deploymentScope: original.deploymentScope,
+				inputTokenMin: 100,
+				inputTokenMax: null,
+				effectiveFrom: original.effectiveFrom,
+				inputMicrousdPerMillion: original.inputMicrousdPerMillion,
+				outputMicrousdPerMillion: original.outputMicrousdPerMillion,
+				cacheReadMicrousdPerMillion: original.cacheReadMicrousdPerMillion,
+				cacheWriteMicrousdPerMillion: original.cacheWriteMicrousdPerMillion,
+				currency: "USD",
+				evidenceDigest: original.evidenceDigest,
+			});
+			expect(
+				await getProviderModelRateReceipt(db, correction.id),
+			).toMatchObject({
+				id: correction.id,
+				inputMicrousdPerMillion: 3_000_000,
+			});
+			expect(
+				await getProviderModelRateReceipt(db, crypto.randomUUID()),
+			).toBeNull();
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("does not retain a failed table read or share a snapshot with another database", async () => {
 		const { db, sqlite } = fixture();
 		const other = fixture();
