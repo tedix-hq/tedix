@@ -190,7 +190,7 @@ describe("All work list", () => {
 			"Not set",
 			"Unroutable · No executor",
 			"No due date",
-			"No epic",
+			"No parent item",
 			'href="/work/items/cedar"',
 			"target",
 		])

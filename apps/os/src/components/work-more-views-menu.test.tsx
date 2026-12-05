@@ -98,11 +98,11 @@ describe("Work more-views menu", () => {
 	});
 
 	it.each(["/work/cases/", "/work/cases/cedar-case"])(
-		"keeps Epics active at %s",
+		"keeps Work groups active at %s",
 		async (pathname) => {
 			route.pathname = pathname;
 			const { trigger, menu } = await openMenu();
-			expect(trigger.textContent).toBe("Epics");
+			expect(trigger.textContent).toBe("Work groups");
 			expect(
 				menu
 					.querySelector('[aria-current="page"]')
@@ -131,7 +131,7 @@ describe("Work more-views menu", () => {
 	it("updates context when navigating back to a primary view", async () => {
 		route.pathname = "/work/cases";
 		const { trigger } = await openMenu();
-		expect(trigger.textContent).toBe("Epics");
+		expect(trigger.textContent).toBe("Work groups");
 		route.pathname = "/work";
 		route.search = { view: "deck" };
 		await act(async () => root!.render(<WorkMoreViewsMenu apps={ALL_APPS} />));

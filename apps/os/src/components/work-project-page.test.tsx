@@ -106,7 +106,7 @@ describe("Work project page", () => {
 		);
 
 		expect(html).toContain("Goal: Customers trust every export");
-		expect(html).toContain("Open epics");
+		expect(html).toContain("Open work groups");
 		expect(html).toContain("Ship the trusted export");
 		expect(html).toContain("Executing");
 		expect(html).toMatch(/Nov[^<]*30[^<]*2099/);

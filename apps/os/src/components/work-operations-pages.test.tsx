@@ -1105,7 +1105,7 @@ describe("Work request and capacity navigation", () => {
 
 	it.each([
 		["project", "/work/projects/", "Customer exports", "Unknown project"],
-		["case", "/work/cases/", "Export reliability", "Unknown epic"],
+		["case", "/work/cases/", "Export reliability", "Unknown work group"],
 	])(
 		"links %s budgets by name or neutral fallback",
 		(type, route, name, fallback) => {
@@ -1409,7 +1409,7 @@ describe("Case route navigation", () => {
 		await act(async () => {
 			await router.navigate({ to: "/work/cases" });
 		});
-		expect(container.textContent).toContain("Epics");
+		expect(container.textContent).toContain("Work groups");
 		expect(container.textContent).not.toContain("Case detail");
 	});
 });
