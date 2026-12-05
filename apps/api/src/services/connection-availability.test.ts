@@ -10,6 +10,7 @@ import {
 	fetchConnectionToken,
 	fetchTenantConnectionToken,
 	fetchConnectionTokenByScopes,
+	fetchTenantConnectionTokenByScopes,
 } from "@tedix/auth/connections";
 import { resolveConnectionAvailability } from "./connection-availability";
 
@@ -20,10 +21,15 @@ vi.mock("@tedix/auth/connections", () => ({
 	fetchConnectionTokenByScopes: vi.fn(),
 	fetchTenantConnectionTokenByScopes: vi.fn(),
 }));
-const registry = vi.hoisted(() => ({ byId: vi.fn(), byAppId: vi.fn() }));
+const registry = vi.hoisted(() => ({
+	byId: vi.fn(),
+	byAppId: vi.fn(),
+	ownership: vi.fn(),
+}));
 vi.mock("@tedix/db/queries/connection-providers", () => ({
 	getConnectionProviderById: registry.byId,
 	getConnectionProviderByDescopeAppId: registry.byAppId,
+	getConnectionProviderOwnershipForOrganization: registry.ownership,
 }));
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationDescopeTenantId: async () => "tenant",
@@ -45,6 +51,7 @@ beforeEach(() => {
 			: undefined,
 	);
 	registry.byAppId.mockResolvedValue(undefined);
+	registry.ownership.mockResolvedValue(undefined);
 });
 describe("connection availability during partial provider failure", () => {
 	it.each([
@@ -86,6 +93,50 @@ describe("connection availability during partial provider failure", () => {
 			);
 			expect(registry.byAppId).toHaveBeenCalledTimes(templateInput ? 0 : 1);
 			expect(fetchTenantConnectionToken).not.toHaveBeenCalled();
+		},
+	);
+	it.each([
+		{ owned: true, pinned: true, connected: true },
+		{ owned: false, pinned: true, connected: false },
+		{ owned: true, pinned: false, connected: false },
+	])(
+		"requires issuer pin and organization ownership for a template-free OAuth provider ($owned, $pinned)",
+		async ({ owned, pinned, connected }) => {
+			registry.byId.mockResolvedValue({
+				id: "tenant-oauth",
+				type: "oauth",
+				descopeAppId: null,
+				pinnedIssuer: pinned ? "https://issuer.example" : null,
+				registrationProvenance: "dcr_managed",
+			});
+			registry.ownership.mockImplementation(async (_db, appId, orgId) =>
+				owned && appId === "tenant-oauth" && orgId === input.organizationId
+					? { appId, organizationId: orgId }
+					: undefined,
+			);
+			vi.mocked(fetchTenantConnectionTokenByScopes).mockResolvedValue({
+				accessToken: "opaque",
+			} as never);
+			const availability = await resolveConnectionAvailability({
+				...input,
+				providerId: "tenant-oauth",
+				tokenScope: "tenant",
+				scopes: ["events.read"],
+			});
+			expect(availability).toMatchObject({
+				connected,
+				cause: connected ? "connected" : "provider_unregistered",
+			});
+			if (connected) {
+				expect(
+					fetchTenantConnectionTokenByScopes,
+				).toHaveBeenCalledExactlyOnceWith({}, "tenant-oauth", "tenant", [
+					"events.read",
+				]);
+			} else {
+				expect(fetchTenantConnectionTokenByScopes).not.toHaveBeenCalled();
+			}
+			expect(fetchConnectionTokenByScopes).not.toHaveBeenCalled();
 		},
 	);
 	it("rejects an unregistered lookalike before any vault read", async () => {

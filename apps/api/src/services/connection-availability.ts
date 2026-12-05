@@ -9,6 +9,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	getConnectionProviderById,
 	getConnectionProviderByDescopeAppId,
+	getConnectionProviderOwnershipForOrganization,
 } from "@tedix/db/queries/connection-providers";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 
@@ -40,17 +41,30 @@ export async function resolveConnectionAvailability(input: {
 	scopes: string[];
 }): Promise<ConnectionAvailability> {
 	const template = await getConnectionProviderById(input.db, input.providerId);
-	const provider =
-		template ??
-		(await getConnectionProviderByDescopeAppId(input.db, input.providerId));
 	// Template IDs address the registry; outbound IDs and registered aliases address
 	// exact vault namespaces. An alias must not silently select the primary app's grant.
-	const descopeAppId = template
-		? template.descopeAppId
-		: provider
-			? input.providerId
-			: undefined;
-	if (!provider || !descopeAppId) {
+	let descopeAppId = template?.descopeAppId;
+	if (!template) {
+		const provider = await getConnectionProviderByDescopeAppId(
+			input.db,
+			input.providerId,
+		);
+		if (provider) descopeAppId = input.providerId;
+	} else if (
+		!descopeAppId &&
+		template.type === "oauth" &&
+		template.pinnedIssuer &&
+		template.registrationProvenance &&
+		(await getConnectionProviderOwnershipForOrganization(
+			input.db,
+			input.providerId,
+			input.organizationId,
+		))
+	) {
+		// OAuth discovery records tenant-owned providers under their exact outbound ID.
+		descopeAppId = input.providerId;
+	}
+	if (!descopeAppId) {
 		return {
 			connected: false,
 			cause: "provider_unregistered",
