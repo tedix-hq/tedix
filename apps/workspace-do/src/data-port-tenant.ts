@@ -2064,16 +2064,24 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		return workSummary(item);
 	}
 
-	trackWork(id: string, draft: TrackWorkDraft, actorId: string) {
-		return this.createWork(
-			{
-				title: draft.title,
-				description: draft.brief,
-				projectId: draft.projectId,
-				actorId,
-			},
-			{ id, doneWhen: draft.doneWhen },
-		);
+	async trackWork(id: string, draft: TrackWorkDraft, actorId: string) {
+		try {
+			return await this.createWork(
+				{
+					title: draft.title,
+					description: draft.brief,
+					projectId: draft.projectId,
+					actorId,
+				},
+				{ id, doneWhen: draft.doneWhen },
+			);
+		} catch (error) {
+			// The offer card has a project picker; the tedi-facing candidate
+			// list is not for the person.
+			if (error instanceof Error && error.message.startsWith(WHICH_PROJECT))
+				throw new Error("Choose a project for this Work Item.");
+			throw error;
+		}
 	}
 
 	async #workProject(requestedProjectId?: string) {
@@ -2544,6 +2552,8 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 	}
 }
 
+const WHICH_PROJECT = "Which project is this for?";
+
 /** The refusal when a project must be named: up to 10 candidates. */
 function whichProject(candidates: Project[]) {
 	const listed = candidates
@@ -2551,8 +2561,8 @@ function whichProject(candidates: Project[]) {
 		.map((project) => `${project.key} ${project.name} (${project.id})`)
 		.join("; ");
 	return candidates.length
-		? `Which project is this for? Ask the person and pass its projectId. Candidates${candidates.length > 10 ? ` (10 of ${candidates.length})` : ""}: ${listed}`
-		: "Which project is this for? Ask the person; env.work.listProjects() lists the projects they may use.";
+		? `${WHICH_PROJECT} Ask the person and pass its projectId. Candidates${candidates.length > 10 ? ` (10 of ${candidates.length})` : ""}: ${listed}`
+		: `${WHICH_PROJECT} Ask the person; env.work.listProjects() lists the projects they may use.`;
 }
 
 function workSummary(item: WorkItem): WorkItemSummary {

@@ -573,6 +573,8 @@ export type ClientFrame =
 			conversationId: string;
 			offerId: string;
 			doneWhen: string;
+			/** The project the person picked on the offer card. */
+			projectId?: string;
 	  }
 	| { type: "cancel_turn"; turnId: string; replyThroughSeq?: number }
 	| (QueuedMessageChange & {

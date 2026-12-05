@@ -159,7 +159,10 @@ import {
 	tediRosterQueryOptions,
 	workspaceDetailQueryOptions,
 	workspacePresenceQueryOptions,
+	workspaceWorkProjectsQueryOptions,
 } from "@/lib/os-query-options";
+import { useProjectOptions } from "@/components/work-form-pickers";
+import { OperationPicker } from "@/components/work-operations-shared";
 import { useNow } from "@/lib/use-now";
 import { useTediNames } from "@/lib/use-tedi-names";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
@@ -829,8 +832,8 @@ export function WorkspaceChat({
 				}
 				onTrackWork={
 					!viewOnly && !chatOff && client && connection.phase === "open"
-						? (offerId, doneWhen) => {
-								if (!client.trackWork(offerId, doneWhen))
+						? (offerId, doneWhen, projectId) => {
+								if (!client.trackWork(offerId, doneWhen, projectId))
 									toast.error(
 										"Chat disconnected before the Work Item could be tracked.",
 									);
@@ -1120,7 +1123,7 @@ function Thread({
 	/** Sent while the agent works; it has not read them yet. */
 	queued: WorkspaceChatState["queued"];
 	onChangeQueuedMessage?: WorkspaceChatClient["changeQueuedMessage"];
-	onTrackWork?: (offerId: string, doneWhen: string) => void;
+	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
 	pendingSend: WorkspaceChatState["pendingSend"];
 	sendConnectionOpen: boolean;
 	catchingUp: boolean;
@@ -1601,13 +1604,28 @@ function LinkedWorkCard({
 
 function WorkOfferCard({
 	draft,
+	workspaceId,
 	onTrack,
 }: {
 	draft: TrackWorkDraft;
-	onTrack?: (doneWhen: string) => void;
+	workspaceId: string;
+	onTrack?: (doneWhen: string, projectId?: string) => void;
 }) {
 	const [editing, setEditing] = useState(false);
 	const [doneWhen, setDoneWhen] = useState(draft.doneWhen);
+	const [picked, setPicked] = useState<string | null>(null);
+	const projects = useProjectOptions();
+	const linked = useQuery({
+		...workspaceWorkProjectsQueryOptions(workspaceId),
+		enabled: editing && !draft.projectId,
+	});
+	// The person's pick, else the tedi's, else the workspace's own project.
+	const projectId =
+		picked ??
+		draft.projectId ??
+		linked.data?.items[0]?.projectId ??
+		(projects.length === 1 ? projects[0]?.value : undefined) ??
+		"";
 	return (
 		<ChatCard title={draft.title}>
 			{editing ? (
@@ -1615,9 +1633,15 @@ function WorkOfferCard({
 					className="grid gap-2"
 					onSubmit={(event) => {
 						event.preventDefault();
-						onTrack?.(doneWhen);
+						onTrack?.(doneWhen, projectId || undefined);
 					}}
 				>
+					<OperationPicker
+						label="Project"
+						options={projects}
+						value={projectId}
+						onSelect={setPicked}
+					/>
 					<label className="grid gap-1">
 						Done when
 						<Textarea
@@ -1630,7 +1654,7 @@ function WorkOfferCard({
 					<Button
 						type="submit"
 						size="sm"
-						disabled={!onTrack || !doneWhen.trim()}
+						disabled={!onTrack || !doneWhen.trim() || !projectId}
 					>
 						Create Work Item
 					</Button>
@@ -1668,7 +1692,7 @@ function TurnView({
 	onEdit,
 }: {
 	showPrompt: boolean;
-	onTrackWork?: (offerId: string, doneWhen: string) => void;
+	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
 	reports: ReadonlyMap<string, ChatTurn[]>;
 	workspaceId: string;
 	canSaveFiles: boolean;
@@ -1908,9 +1932,11 @@ function TurnView({
 						<WorkOfferCard
 							key={offerId}
 							draft={draft}
+							workspaceId={workspaceId}
 							onTrack={
 								viewerId === turn.authorId && onTrackWork
-									? (doneWhen) => onTrackWork(offerId, doneWhen)
+									? (doneWhen, projectId) =>
+											onTrackWork(offerId, doneWhen, projectId)
 									: undefined
 							}
 						/>

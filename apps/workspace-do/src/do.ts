@@ -2499,6 +2499,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const draft = TrackWorkDraftSchema.parse({
 			...offer.draft,
 			doneWhen: frame.doneWhen,
+			...(typeof frame.projectId === "string"
+				? { projectId: frame.projectId }
+				: {}),
 		});
 		const textError = unsavableTextError([draft]);
 		if (textError) throw new Error(textError);
