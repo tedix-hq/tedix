@@ -5971,7 +5971,7 @@ describe("WorkspaceDO", () => {
 	});
 
 	describe("handing the conversation to a tedi", () => {
-		const handOff = async (tedi: string) => {
+		const setupHandOff = async () => {
 			const now = "2026-11-20T10:00:00.000Z";
 			const own = {
 				organizationId: "org_hand_off",
@@ -5995,9 +5995,13 @@ describe("WorkspaceDO", () => {
 				);
 			await testEnv.DB.batch([
 				row("builder", "Builder", "organization", ""),
+				row("writer", "Writer", "organization", ""),
 				row("u2-personal", "Sam's tedi", "personal", "u2"),
 			]);
-			const ws = workspace(own);
+			return { own, ws: workspace(own) };
+		};
+		const handOff = async (tedi: string) => {
+			const { own, ws } = await setupHandOff();
 			// The handed turn replays this script, so it tries to hand off too.
 			await ws.scriptModel(own, [
 				{
@@ -6048,6 +6052,67 @@ describe("WorkspaceDO", () => {
 			expect((await ws.readSystemPrompts(own)).at(-1)).toMatch(
 				/^You are tedi builder\./,
 			);
+		});
+
+		test("Auto applies the creator's removal but asks after a handoff", async () => {
+			const { own, ws } = await setupHandOff();
+			await privateTo(own, "u1");
+			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			// The handed turn replays the script and finds the file the writer made.
+			await ws.scriptModel(own, [
+				{
+					code: `export default async (env) => {
+						const trim = (doc) => env.documents.edit({
+							outputId: doc.id, expectedRevision: doc.revision, ops: [{ op: "delete", index: 1 }],
+						});
+						const [existing] = await env.outputs.list();
+						if (existing) return trim(await env.documents.read({ outputId: existing.id }));
+						const doc = await env.outputs.create({
+							title: "Budget",
+							content: { kind: "document", blocks: ["Keep", "Remove", "Review"].map(text => ({ type: "paragraph", text })) },
+						});
+						await trim(doc);
+						return env.chat.handTo({ tedi: "Builder", message: "Review the budget." });
+					}`,
+				},
+				{ text: "Done." },
+			]);
+			const first = await ws.sendTurn(own, {
+				actorId: "u1",
+				actorKind: "user",
+				tediId: "writer",
+				text: "Trim the budget before handing it off.",
+			});
+			await ws.awaitTurn(own, first.turnId, 20_000);
+			const read = () =>
+				ws.readEvents(own, { conversationId: first.conversationId });
+			const handed = await handedTurn({ own, ws, first, read });
+			expect(handed).toMatchObject({
+				respondingTediId: "builder",
+				handedFrom: { tediId: "writer" },
+			});
+
+			const events = await read();
+			const removals = events
+				.filter((event) => event.type === "approval.requested")
+				.filter((event) => event.target?.title === "Budget");
+			expect(removals).toHaveLength(2);
+			expect(removals[0]).toMatchObject({
+				turnId: first.turnId,
+				automatic: true,
+			});
+			expect(removals[1]).toMatchObject({ turnId: handed.turnId });
+			expect(removals[1]).not.toHaveProperty("automatic");
+			const applied = events.filter(
+				(event) => event.type === "approval.executed",
+			);
+			expect(applied).toMatchObject([
+				{
+					approvalId: removals[0]!.approvalId,
+					status: "applied",
+					output: { outputId: removals[0]!.target?.id, revision: 2 },
+				},
+			]);
 		});
 
 		test("a tedi the sender may not pick is refused", async () => {

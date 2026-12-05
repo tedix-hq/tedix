@@ -133,9 +133,11 @@ its code runs beside the data.
    `approval.decided` (both with `automatic: true`) and `approval.executed`,
    so the chat shows an applied change, not a card to decide, and the
    activity feed records `approval.automatic` instead of a request. Undo and
-   version history are the way back. An edit that removes content (an `ops`
-   entry named delete, remove or archive), deleting, sharing, a new app, web
-   pages and anything outside the workspace still wait for a person.
+   version history are the way back. In Auto, a tedi can remove content
+   from a file it created in the same conversation. Other content removals
+   (an `ops` entry named delete, remove or archive), deleting a whole file,
+   sharing, a new app, web pages and anything outside the workspace still
+   wait for a person.
 4. Steps and tokens land in an event ledger first and are pushed to
    WebSocket subscribers. A late subscriber replays from any sequence number.
 5. The user's message, each model message and each tool result are saved

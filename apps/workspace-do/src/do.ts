@@ -7118,10 +7118,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			const json = value === undefined ? "null" : JSON.stringify(value);
 			if (binding === "outputs" && method === "create") {
 				const createdId = (value as { id?: unknown } | null | undefined)?.id;
-				if (typeof createdId === "string")
+				// An approved create is replayed for the original turn.
+				const origin = this.#turn(turn.turnId);
+				const creatorTediId = origin && respondingTediId(origin);
+				if (typeof createdId === "string" && creatorTediId)
 					this.#store.put(
 						`created-output:${turn.conversationId}:${createdId}`,
-						true,
+						creatorTediId,
 					);
 			}
 			const startedRun = binding === "work" && method === "startRun";
@@ -7284,9 +7287,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					finishStep({ ok: false, error: repeated });
 					return { ok: false, error: repeated };
 				}
-				// The agent's own create or edit of one workspace file applies at
-				// once; version history and undo are the way back. Removing
-				// content, deleting, sharing and anything else waits for a person.
 				const approvalId = error.record.id;
 				const cls = actionClass({
 					resource: error.record.resource,
@@ -7313,6 +7313,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						// this conversation; version history is the way back.
 						(policy.personSent &&
 							policy.mode === "auto" &&
+							typeof turn.tediId === "string" &&
 							ownOutputEditAppliesAtOnce(
 								binding,
 								method,
@@ -7320,7 +7321,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 								(id) =>
 									this.#store.get(
 										`created-output:${turn.conversationId}:${id}`,
-									) === true,
+									) === turn.tediId,
 								{
 									destructive:
 										error.decision.riskTier !== "bounded_write" ||
