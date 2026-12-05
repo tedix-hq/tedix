@@ -90,6 +90,22 @@ export function compactRow(event: LogEvent) {
 		phase: source.phase,
 		status: source.status,
 		procedure: source.procedure,
+		...(source.event === "d1.retention.call_cost_settlement"
+			? {
+					runId: source.runId,
+					observationId: source.observationId,
+					build: source.build,
+					cutoff: source.cutoff,
+					policyMode: source.policyMode,
+					policyProblem: source.policyProblem,
+					scannedRows: source.scannedRows,
+					scanLimit: source.scanLimit,
+					coverageComplete: source.coverageComplete,
+					scanAfterSha256: source.scanAfterSha256,
+					nextCursorSha256: source.nextCursorSha256,
+					rows: source.rows,
+				}
+			: {}),
 		...(source._tr === "mcp_grant_timing"
 			? {
 					d1: source.d1,

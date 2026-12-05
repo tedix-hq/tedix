@@ -23,6 +23,12 @@ type SampleRow = Awaited<
 >[number];
 const tableName = "tedi_call_costs";
 
+function cursorFingerprint(cursor: CallCostRetentionSampleCursor | null) {
+	return cursor
+		? sha256Hex(JSON.stringify([cursor.createdAt, cursor.id]))
+		: null;
+}
+
 function readScanAfterCursor(
 	policy: Policy,
 ): CallCostRetentionSampleCursor | null {
@@ -152,6 +158,8 @@ export function observeCallCostRetention(
 					scanLimit: sample.scanLimit,
 					coverageComplete,
 					resumedFromCursor: Boolean(scanAfter),
+					scanAfterSha256: await cursorFingerprint(scanAfter),
+					nextCursorSha256: await cursorFingerprint(sample.nextCursor),
 					rows: cohort.map(({ organization, identity }) => ({
 						organization,
 						identity,

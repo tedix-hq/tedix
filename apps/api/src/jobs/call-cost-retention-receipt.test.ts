@@ -185,14 +185,14 @@ it("correlates exact protected rows and records settlement, quarantine, loss, po
 			...policy,
 			lastReport: {
 				mode: "copy_to_logs_db",
-				scanAfter: { timestamp: "2026-08-01", id: "private-prev-cursor" },
+				scanAfter: { timestamp: "2026-08-01", id: "private-cursor-id" },
 			},
 		});
 		await resumed.after(result);
 		expect(readCallCostRetentionSample).toHaveBeenLastCalledWith(
 			db,
 			"2026-09-03",
-			{ after: { createdAt: "2026-08-01", id: "private-prev-cursor" } },
+			{ after: { createdAt: "2026-08-01", id: "private-cursor-id" } },
 		);
 		const emptyEvents = consoleLog.mock.calls
 			.slice(-8)
@@ -212,12 +212,16 @@ it("correlates exact protected rows and records settlement, quarantine, loss, po
 			scanLimit: 500,
 			coverageComplete: false,
 			resumedFromCursor: false,
+			scanAfterSha256: null,
+			nextCursorSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
 		});
 		expect(emptyEvents[6]).toMatchObject({
 			scannedRows: 10,
 			scanLimit: 500,
 			coverageComplete: false,
 			resumedFromCursor: true,
+			scanAfterSha256: emptyEvents[4].nextCursorSha256,
+			nextCursorSha256: null,
 		});
 		expect(JSON.stringify(consoleLog.mock.calls)).not.toContain("private-");
 

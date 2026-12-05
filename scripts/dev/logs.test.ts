@@ -122,3 +122,20 @@ test("procedure failures keep the error name, safe message, oRPC code and cause 
 	});
 	expect(row.message).toBeUndefined();
 });
+
+test("call-cost retention logs keep fields that join scan and settlement receipts", () => {
+	const receipt = {
+		event: "d1.retention.call_cost_settlement",
+		runId: "cron-1",
+		observationId: "observation-1",
+		phase: "before",
+		scannedRows: 500,
+		coverageComplete: false,
+		scanAfterSha256: null,
+		nextCursorSha256: "a".repeat(64),
+		rows: [{ organization: "org-digest", identity: "row-digest" }],
+	};
+	expect(
+		JSON.parse(compactRow({ timestamp: 0, source: receipt })),
+	).toMatchObject(receipt);
+});
