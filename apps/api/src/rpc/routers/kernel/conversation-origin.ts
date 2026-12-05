@@ -175,3 +175,25 @@ export function kernelConversationOriginFromPayload(
 	const value = payload?.[KERNEL_CONVERSATION_ORIGIN_PAYLOAD_KEY];
 	return value === "human" || value === "agent" ? value : null;
 }
+
+/** Recover only the classes the server recorded at ingress. A user identity
+ * alone cannot distinguish the browser from a credential replayed by MCP. */
+export function recoverKernelConversationOrigin(turn: {
+	authorId: unknown;
+	authorType: unknown;
+	origin: unknown;
+}): KernelConversationOrigin | null {
+	if (typeof turn.authorId !== "string" || !turn.authorId) return null;
+	switch (turn.authorType) {
+		case "api_key":
+		case "external_agent":
+		case "m2m":
+		case "service":
+		case "tedi":
+			return "agent";
+		case "user":
+			return kernelConversationOriginFromPayload({ origin: turn.origin });
+		default:
+			return null;
+	}
+}

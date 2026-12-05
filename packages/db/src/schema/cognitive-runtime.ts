@@ -601,8 +601,8 @@ export const kernelConversations = sqliteTable(
 		 * (`message.received` with `payload.origin`), derived from the request's
 		 * authenticated principal class, never from title text.
 		 *
-		 * Nullable and NEVER backfilled: every pre-existing row stays NULL and
-		 * reads as `human`. Sticky in the agent direction only — once a human
+		 * Legacy rows can be backfilled from authenticated opening-turn authorship.
+		 * Rows with unknown origins stay NULL and read as `human`. Once a human
 		 * message lands the row is `human` forever, and an agent message into a
 		 * conversation that already has unstamped history leaves it NULL rather
 		 * than reclassifying an operator's chat as machine traffic.

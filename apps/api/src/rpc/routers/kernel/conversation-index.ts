@@ -25,7 +25,9 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
  */
 
 import {
+	type KernelConversationOrigin,
 	type KernelConversationRow,
+	listKernelConversationOpeningTurns,
 	listKernelConversationPage,
 	type RecordKernelConversationMessageParams,
 	recordKernelConversationArchived,
@@ -33,10 +35,14 @@ import {
 	recordKernelConversationMessage,
 	recordKernelConversationPinned,
 	recordKernelConversationTitle,
+	stampUnstampedKernelConversationOrigins,
 } from "@tedix/db/queries/kernel-conversations";
 import type { KernelRuntimeEvent } from "@tedix/db/queries/kernel-runtime-events";
 import type { BaseContext } from "../../orpc";
-import { kernelConversationOriginFromPayload } from "./conversation-origin";
+import {
+	kernelConversationOriginFromPayload,
+	recoverKernelConversationOrigin,
+} from "./conversation-origin";
 import {
 	errorMessage,
 	nonNullRecord,
@@ -330,8 +336,8 @@ export function kernelConversationMessageParams(
 		// `stampConversationOrigin`). `null` here means "this event says
 		// nothing about origin" — the query leaves the column untouched
 		// rather than writing a default, so a `message.completed` can never
-		// reclassify a conversation and a ledger rebuild (which replays
-		// unstamped historical events) leaves every legacy row human.
+		// reclassify a conversation. The list read can recover an opening-turn
+		// stamp from historical authorship when this field was absent.
 		origin: kernelConversationOriginFromPayload(payload),
 	};
 }
@@ -441,4 +447,65 @@ export async function selectKernelConversationIndexPage(
 		// declaration on the list read too.
 		hiddenPrefixes: EPHEMERAL_HOME_CONVERSATION_PREFIXES,
 	});
+}
+
+/** Repair legacy origins for the authorized Home rows on a list page. */
+export async function backfillKernelConversationOrigins(
+	db: BaseContext["db"],
+	organizationId: string,
+	rows: readonly KernelConversationRow[],
+): Promise<Map<string, KernelConversationOrigin>> {
+	const recovered = new Map<string, KernelConversationOrigin>();
+	const candidates = rows.filter(
+		(row) =>
+			row.origin == null &&
+			!row.deletedAt &&
+			row.messageCount > 0 &&
+			(row.channel ?? "home") === "home",
+	);
+	try {
+		for (let start = 0; start < candidates.length; start += 40) {
+			const [first, ...rest] = candidates.slice(start, start + 40);
+			if (!first) break;
+			const turns = await listKernelConversationOpeningTurns(
+				db,
+				organizationId,
+				[first, ...rest],
+			);
+			const originByConversation = new Map<
+				string,
+				KernelConversationOrigin | null
+			>();
+			const creationTimes = new Map(
+				[first, ...rest].map((row) => [row.conversationId, row.createdAt]),
+			);
+			for (const turn of turns) {
+				originByConversation.set(
+					turn.conversationId,
+					originByConversation.has(turn.conversationId) ||
+						creationTimes.get(turn.conversationId) !== turn.createdAt
+						? null
+						: recoverKernelConversationOrigin(turn),
+				);
+			}
+			const [firstStamp, ...restStamps] = [first, ...rest].flatMap((row) => {
+				const origin = originByConversation.get(row.conversationId);
+				return origin ? [{ ...row, origin }] : [];
+			});
+			if (!firstStamp) continue;
+			const updated = await stampUnstampedKernelConversationOrigins(
+				db,
+				organizationId,
+				[firstStamp, ...restStamps],
+			);
+			for (const row of updated)
+				if (row.origin) recovered.set(row.conversationId, row.origin);
+		}
+	} catch (error) {
+		console.warn(
+			"[kernelRuntime] conversation origin backfill failed",
+			errorMessage(error),
+		);
+	}
+	return recovered;
 }

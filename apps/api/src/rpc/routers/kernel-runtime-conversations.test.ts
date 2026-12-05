@@ -377,6 +377,93 @@ describe("kernel runtime router: conversations", () => {
 		expect(all.conversations.every((row) => row.origin === "agent")).toBe(true);
 	});
 
+	it("backfills origins on the list from authenticated opening turns", async () => {
+		const db = createKernelRuntimeDb();
+		const client = createKernelRuntimeClient(createContext(db));
+		const createdAt = "2026-11-18T08:00:00.000Z";
+		const later = "2026-12-02T08:00:00.000Z";
+		for (const [conversationId, title] of [
+			["home:probe", "Starting the Conversation"],
+			["home:person", "Automated smoke test"],
+			["home:unknown", "Automated smoke test"],
+			["home:missing", "Automated smoke test"],
+		]) {
+			db.conversationIndexRows.push(
+				normalizeKernelConversationInsert({
+					organizationId: ORG_ID,
+					conversationId,
+					title,
+					createdAt,
+					lastMessageAt: later,
+					messageCount: 2,
+				}),
+			);
+		}
+		const agent = { id: "agent-1", type: "external_agent" };
+		const person = { id: "person-1", type: "user" };
+		for (const event of [
+			{ conversationId: "home:probe", createdAt, payload: { author: agent } },
+			{
+				conversationId: "home:person",
+				createdAt,
+				payload: { author: person, origin: "human" },
+			},
+			{
+				conversationId: "home:unknown",
+				createdAt,
+				payload: { author: person },
+			},
+			{
+				conversationId: "home:unknown",
+				createdAt: later,
+				payload: { author: agent, origin: "agent" },
+			},
+			{
+				conversationId: "home:missing",
+				createdAt: later,
+				payload: { author: agent, origin: "agent" },
+			},
+		]) {
+			db.events.push(
+				normalizeKernelRuntimeEventInsert({
+					...event,
+					id: `${event.conversationId}:${event.createdAt}`,
+					organizationId: ORG_ID,
+					kind: "message.received",
+					payload: { ...event.payload, role: "user" },
+				}),
+			);
+		}
+		const page = await client.listConversations({
+			limit: 10,
+			excludeAutomated: true,
+		});
+		expect(
+			Object.fromEntries(page.conversations.map((row) => [row.id, row.origin])),
+		).toEqual({
+			"home:person": "human",
+			"home:unknown": "human",
+			"home:missing": "human",
+		});
+		expect(
+			Object.fromEntries(
+				db.conversationIndexRows.map((row) => [row.conversationId, row.origin]),
+			),
+		).toEqual({
+			"home:probe": "agent",
+			"home:person": "human",
+			"home:unknown": null,
+			"home:missing": null,
+		});
+		expect(
+			await client.listConversations({ limit: 10, excludeAutomated: true }),
+		).toEqual(page);
+		const all = await client.listConversations({ limit: 10 });
+		expect(
+			all.conversations.find((row) => row.id === "home:probe")?.origin,
+		).toBe("agent");
+	});
+
 	it("deleteConversation purges the runtime ledger and leaves a hidden tombstone", async () => {
 		const db = createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));

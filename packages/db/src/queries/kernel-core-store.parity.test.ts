@@ -8,6 +8,7 @@ import { agentSessionRequests } from "../schema/agent-session-requests";
 import { auditEvents } from "../schema/audit-events";
 import {
 	kernelConversationGrants,
+	kernelConversations,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
 	kernelWakeQueue,
@@ -23,6 +24,10 @@ import { workstations, workstationLeases } from "../schema/workstations";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
+import {
+	listKernelConversationOpeningTurns,
+	stampUnstampedKernelConversationOrigins,
+} from "./kernel-conversations";
 import {
 	getHomeKernelRequest,
 	getKernelRequest,
@@ -646,6 +651,52 @@ for (const store of ["d1", "postgres"] as const) {
 					kernelRunId: "home-run",
 					limit: 20,
 				}),
+			).toEqual([]);
+		});
+
+		it("reads opening authorship and backfills only the unstamped tenant row", async () => {
+			const conversationId = "home:old-origin";
+			const candidate = { conversationId, createdAt: now };
+			await db.insert(coreTable(db, kernelConversations)).values(
+				["org", "other"].map((organizationId) => ({
+					...candidate,
+					id: `${organizationId}:${conversationId}`,
+					organizationId,
+					lastMessageAt: later,
+				})),
+			);
+			await db.insert(coreTable(db, kernelRuntimeEvents)).values(
+				["org", "other"].map((organizationId) => ({
+					...candidate,
+					id: `opening:${organizationId}`,
+					organizationId,
+					kind: "message.received" as const,
+					payload: {
+						role: "user",
+						author: { type: "api_key", id: organizationId },
+					},
+				})),
+			);
+			expect(
+				await listKernelConversationOpeningTurns(db, "org", [candidate]),
+			).toEqual([
+				{
+					...candidate,
+					id: "opening:org",
+					origin: null,
+					authorType: "api_key",
+					authorId: "org",
+				},
+			]);
+			expect(
+				await stampUnstampedKernelConversationOrigins(db, "org", [
+					{ ...candidate, origin: "agent" },
+				]),
+			).toEqual([{ conversationId, origin: "agent" }]);
+			expect(
+				await stampUnstampedKernelConversationOrigins(db, "org", [
+					{ ...candidate, origin: "human" },
+				]),
 			).toEqual([]);
 		});
 

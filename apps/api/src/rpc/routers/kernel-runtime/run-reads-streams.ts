@@ -53,6 +53,7 @@ import {
 	stringFromPayload,
 } from "../kernel/runtime-shared";
 import {
+	backfillKernelConversationOrigins,
 	encodeKernelConversationCursor,
 	isEphemeralHomeConversation,
 	parseKernelConversationCursor,
@@ -675,6 +676,16 @@ export async function listKernelConversationsFromIndex(
 		}
 		authorizedWorkspaceConversations.add(row.conversationId);
 	}
+	const recoveredOrigins = await backfillKernelConversationOrigins(
+		context.db,
+		input.organizationId,
+		rows.filter(
+			(row) =>
+				!isEphemeralHomeConversation(row.conversationId) &&
+				(!row.workspaceId ||
+					authorizedWorkspaceConversations.has(row.conversationId)),
+		),
+	);
 	const matches = new Map<string, string>();
 	if (input.list.search) {
 		for (let start = 0; start < rows.length; start += 50) {
@@ -746,7 +757,10 @@ export async function listKernelConversationsFromIndex(
 			continue;
 		if (row.deletedAt || (row.archivedAt && !input.list.includeArchived))
 			continue;
-		if (input.list.excludeAutomated && row.origin === "agent") continue;
+		const origin = kernelConversationOriginOrHuman(
+			row.origin ?? recoveredOrigins.get(row.conversationId),
+		);
+		if (input.list.excludeAutomated && origin === "agent") continue;
 		// Ephemeral CI-smoke conversations are operational noise — never surface
 		// them in the operator sidebar / CLI list. They keep their event ledger.
 		if (isEphemeralHomeConversation(row.conversationId)) continue;
@@ -761,11 +775,7 @@ export async function listKernelConversationsFromIndex(
 			lastMessageAt: row.lastMessageAt,
 			messageCount: row.messageCount,
 			pinnedAt: row.pinnedAt ?? null,
-			// Unstamped rows (everything written before the origin column, and
-			// anything the projection could not classify) resolve to "human" —
-			// the indexed read is the primary path, so it always emits a concrete
-			// value rather than making each client re-derive the default.
-			origin: kernelConversationOriginOrHuman(row.origin),
+			origin,
 			workspaceId: row.workspaceId ?? null,
 			workpiece:
 				row.workpieceKind && row.workpieceId
