@@ -5822,6 +5822,36 @@ describe("dispatcher admission", () => {
 		);
 		expect(f.events.some(requestsCompletion)).toBe(true);
 	});
+	it("settles a Check with multiple evidence entries on its first run", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		const check = f.items[0]!;
+		check.metadata = { ...check.metadata, reviewStep: "check" };
+		const result = {
+			...completedResult(check),
+			outcome: "review_verdict",
+			verdict: "pass",
+			evidence: ["Verified the release", "Read the live Work comment"],
+		};
+		f.control.codexResultFile = JSON.stringify(result);
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${f.control.codexResultFile}`;
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		const settlements = f.events.filter((event) => event.verb === "settle");
+		expect(settlements).toHaveLength(1);
+		const settle = settlements[0]!;
+		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("succeeded");
+		const evidence = result.evidence.join("\n");
+		expect(settle.input?.metadata).toMatchObject({
+			laneResult: { ...result, evidence },
+		});
+		expect(settle.args[settle.args.indexOf("--note") + 1]).toBe(
+			`Result:\nCheck passed. ${evidence}`,
+		);
+	});
 	it("reports the check verdict and missing access in the settlement note", async () => {
 		const f = fixture();
 		f.items.splice(1);

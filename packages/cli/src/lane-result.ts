@@ -42,6 +42,15 @@ const existingCommits = {
 		.max(10)
 		.optional(),
 };
+const checkEvidenceText = z.string().trim().min(1).max(1800);
+const checkEvidence = z.union([
+	checkEvidenceText,
+	z
+		.array(checkEvidenceText)
+		.min(1)
+		.transform((entries) => entries.join("\n"))
+		.pipe(checkEvidenceText),
+]);
 export const LaneResultSchema = z.discriminatedUnion("outcome", [
 	z.strictObject({
 		...fence,
@@ -94,7 +103,7 @@ export const LaneResultSchema = z.discriminatedUnion("outcome", [
 			verdict: z.enum(["pass", "fail", "cannot_judge"]),
 			// pass: what was checked. fail: the unmet parts of the contract.
 			// cannot_judge: what evidence or access is missing.
-			evidence: z.string().trim().min(1).max(1800).optional(),
+			evidence: checkEvidence.optional(),
 			findings: z.array(z.string().trim().min(1).max(600)).max(20).optional(),
 			missing: z.string().trim().min(1).max(1800).optional(),
 			missingCapability: z.string().trim().min(1).max(200).optional(),
@@ -165,6 +174,7 @@ function requireNestedProperties(schema: unknown): void {
 const codexResultVariants = LaneResultSchema.options.map((option) => {
 	const variant = z.toJSONSchema(option, {
 		target: "draft-7",
+		io: "input",
 		override: ({ jsonSchema }) => {
 			delete jsonSchema.default;
 		},

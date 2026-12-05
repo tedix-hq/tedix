@@ -140,6 +140,33 @@ describe("structured lane results", () => {
 			expect(parseCodexLaneResult(JSON.stringify(output))).toEqual(result);
 		}
 	});
+	it("accepts Check evidence lists as well as legacy text and retains each entry", () => {
+		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
+		const result = {
+			...base,
+			outcome: "review_verdict" as const,
+			verdict: "pass" as const,
+			evidence: "Checked the live result\nConfirmed the Work comment",
+		};
+		const schema = z.fromJSONSchema(CodexLaneResultJsonSchema);
+		for (const evidence of [
+			result.evidence,
+			[" Checked the live result ", "Confirmed the Work comment"],
+		]) {
+			const declaration = { ...result, evidence };
+			expect(
+				parseLaneResult(`TEDIX_LANE_RESULT ${JSON.stringify(declaration)}`),
+			).toEqual(result);
+			const output = {
+				...Object.fromEntries(
+					CodexLaneResultJsonSchema.required.map((key) => [key, null]),
+				),
+				...declaration,
+			};
+			expect(schema.safeParse(output).success).toBe(true);
+			expect(parseCodexLaneResult(JSON.stringify(output))).toEqual(result);
+		}
+	});
 	it("requires every property of every object, as Codex structured output does", () => {
 		// OpenAI rejected the whole schema (invalid_json_schema) when a blocked
 		// capability's optional note was missing from required, failing every Codex run.
