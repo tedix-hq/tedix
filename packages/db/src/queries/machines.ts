@@ -347,6 +347,31 @@ export async function readMachineToolCall(
 	return rows[0] ?? null;
 }
 
+/** Stop a command before a reporter can claim it. */
+export async function stopPendingMachineCommand(
+	db: DbQueryClient,
+	params: { orgId: string; id: string },
+): Promise<boolean> {
+	const calls = coreTable(db, schemaMachineToolCalls);
+	const [stopped] = await db
+		.update(calls)
+		.set({
+			status: "done",
+			result: "Stopped before it started",
+			finishedAt: new Date().toISOString(),
+		})
+		.where(
+			and(
+				eq(calls.orgId, params.orgId),
+				eq(calls.id, params.id),
+				eq(calls.tool, "run_command"),
+				eq(calls.status, "pending"),
+			),
+		)
+		.returning({ id: calls.id });
+	return stopped !== undefined;
+}
+
 export interface ClaimMachineToolCallsParams {
 	orgId: string;
 	machineName: string;

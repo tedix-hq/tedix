@@ -48,6 +48,7 @@ export function machineTools(input: {
 	write?: boolean;
 	wait?: (ms: number) => Promise<void>;
 	now?: () => number;
+	waitUntil?: (promise: Promise<unknown>) => void;
 }) {
 	const wait =
 		input.wait ??
@@ -73,7 +74,10 @@ export function machineTools(input: {
 				machine: call.machine,
 				tool: call.tool,
 				status: call.status,
-				next: "The machine has not answered yet. Read the result later with read_machine_tool_result.",
+				next:
+					call.tool === "run_command"
+						? "Use read_machine_command_output while it runs, stop_machine_command to stop it, or read_machine_tool_result for its final result."
+						: "The machine has not answered yet. Read the result later with read_machine_tool_result.",
 			};
 		return {
 			kind: "machine_tool_result" as const,
@@ -92,9 +96,11 @@ export function machineTools(input: {
 		machineName: string,
 		name: MachineToolName,
 		toolInput: Record<string, string | number | boolean | undefined>,
+		signal?: AbortSignal,
 	) {
 		try {
 			const platform = await platformClient();
+			signal?.throwIfAborted();
 			const queued = await platform.requestMachineToolCall({
 				machine: machineName,
 				tool: name,
@@ -105,17 +111,45 @@ export function machineTools(input: {
 					),
 				),
 			});
+			const stop = () => {
+				const stopping = platform
+					.requestMachineToolCall({
+						machine: machineName,
+						tool: "stop_command",
+						input: { callId: queued.callId },
+					})
+					.catch((error) =>
+						console.warn(
+							"Machine command stop could not be queued",
+							safeFailureReason(error),
+						),
+					);
+				input.waitUntil?.(stopping);
+			};
+			if (signal?.aborted) stop();
+			else signal?.addEventListener("abort", stop, { once: true });
+			signal?.throwIfAborted();
+			if (name === "run_command" && toolInput.background === true)
+				return {
+					kind: "machine_tool_pending" as const,
+					callId: queued.callId,
+					machine: machineName,
+					tool: name,
+					status: queued.status,
+					next: "Use read_machine_command_output while it runs or stop_machine_command to stop it.",
+				};
 			const deadline = now() + WAIT_MS;
 			for (;;) {
 				await wait(POLL_MS);
+				signal?.throwIfAborted();
 				const current = await platform.readMachineToolCall({
 					callId: queued.callId,
 				});
-				if (
-					(current.status !== "pending" && current.status !== "claimed") ||
-					now() >= deadline
-				)
+				if (current.status !== "pending" && current.status !== "claimed") {
+					signal?.removeEventListener("abort", stop);
 					return shown(current);
+				}
+				if (now() >= deadline) return shown(current);
 			}
 		} catch (error) {
 			return refused(
@@ -172,14 +206,28 @@ export function machineTools(input: {
 			execute: ({ machine, ...rest }) => call(machine, "edit_file", rest),
 		}),
 		run_machine_command: tool({
-			description: `Run one shell command in your workspace on a machine, such as a quick test, a build or git. Do small changes yourself with the machine file tools and a quick check; start an agent run for many steps or a long test run. Returns the exit code and the combined output; long output keeps its start and its end. The command is stopped after timeoutSeconds (120 unless you give more, at most 1800). A command that runs longer than about 30 seconds returns a callId: read its result later with read_machine_tool_result. The machine refuses a few things, such as sudo, a forced push and its own settings and credentials.${about}`,
+			description: `Run a shell command on a machine. For a dev server or other long-lived command, set background: true and run it without shell '&'. The callId lets you read its live output or stop it. A foreground command waits up to 30 seconds for the exit code and output. All commands stop at timeoutSeconds (default 120, maximum 1800).${about}`,
 			inputSchema: z.strictObject({
 				machine,
-				workspace,
+				workspace: workspace.optional(),
 				command: z.string().min(1).max(3_500),
+				background: z.boolean().optional(),
 				timeoutSeconds: z.number().int().min(1).max(1_800).optional(),
 			}),
-			execute: ({ machine, ...rest }) => call(machine, "run_command", rest),
+			execute: ({ machine, ...rest }, options) =>
+				call(machine, "run_command", rest, options?.abortSignal),
+		}),
+		read_machine_command_output: tool({
+			description: `Read the current output of a running machine command by its original callId.${about}`,
+			inputSchema: z.strictObject({ machine, callId: z.uuid() }),
+			execute: ({ machine, callId }) =>
+				call(machine, "read_command_output", { callId }),
+		}),
+		stop_machine_command: tool({
+			description: `Stop a machine command and its process group by its original callId.${about}`,
+			inputSchema: z.strictObject({ machine, callId: z.uuid() }),
+			execute: ({ machine, callId }) =>
+				call(machine, "stop_command", { callId }),
 		}),
 	} satisfies ToolSet;
 	return {

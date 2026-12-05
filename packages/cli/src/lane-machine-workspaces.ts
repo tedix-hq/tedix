@@ -40,7 +40,11 @@ import {
  */
 
 type WriteToolName = (typeof MACHINE_WRITE_TOOL_NAMES)[number];
-type Handler = (input: MachineToolInput) => Promise<string>;
+export type MachineCommandContext = { callId: string; signal?: AbortSignal };
+type Handler = (
+	input: MachineToolInput,
+	context?: MachineCommandContext,
+) => Promise<string>;
 
 const IDLE_MS = 24 * 60 * 60_000;
 const KILL_GRACE_MS = 2_000;
@@ -127,6 +131,14 @@ export function machineWorkspaces(options: {
 }): MachineWorkspaces {
 	const root = join(options.configDir, "machine-workspaces");
 	const env = laneChildEnv(options.env ?? process.env);
+	const commands = new Map<
+		string,
+		{
+			stop: AbortController;
+			output: () => string;
+			finished: Promise<string>;
+		}
+	>();
 	const git = (args: string[], timeout = 30_000) =>
 		laneCommand("git", ["-C", options.checkout, ...args], {
 			timeout,
@@ -295,29 +307,67 @@ export function machineWorkspaces(options: {
 				return `Replaced ${count} occurrence${count === 1 ? "" : "s"} in ${path}, the first at line ${content.slice(0, index).split("\n").length}`;
 			},
 
-			async run_command(input) {
+			async run_command(input, context) {
 				const command = String(input.command);
 				const refused = refusedMachineCommand(command);
 				if (refused) throw new Error(`Refused: ${refused}`);
-				const cwd =
-					input.workspace === undefined
-						? options.home
-						: await folder(String(input.workspace));
 				const seconds = Number(
 					input.timeoutSeconds ?? MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS,
 				);
-				const ran = await runShellCommand(command, {
-					cwd,
-					env,
-					timeoutMs: seconds * 1_000,
-				});
-				return `${
-					ran.timedOut
-						? `Stopped after ${seconds} seconds (the timeout)`
-						: ran.exitCode === null
-							? `Ended by signal ${ran.signal}`
-							: `Exit code ${ran.exitCode}`
-				}\n${ran.output || "(no output)"}`;
+				const stop = new AbortController();
+				const signal = context?.signal
+					? AbortSignal.any([stop.signal, context.signal])
+					: stop.signal;
+				let output = () => "";
+				const finished = (async () => {
+					const cwd =
+						input.workspace === undefined
+							? options.home
+							: await folder(String(input.workspace));
+					const ran = await runShellCommand(command, {
+						cwd,
+						env,
+						timeoutMs: seconds * 1_000,
+						signal,
+						onStart: (read) => {
+							output = read;
+						},
+					});
+					const status = ran.cancelled
+						? "Stopped"
+						: ran.timedOut
+							? `Stopped after ${seconds} seconds (the timeout)`
+							: ran.exitCode === null
+								? `Ended by signal ${ran.signal}`
+								: `Exit code ${ran.exitCode}`;
+					return `${status}\n${ran.output || "(no output)"}`;
+				})();
+				if (context)
+					commands.set(context.callId, {
+						stop,
+						output: () => output(),
+						finished,
+					});
+				try {
+					return await finished;
+				} finally {
+					if (context) commands.delete(context.callId);
+				}
+			},
+
+			async read_command_output({ callId }) {
+				const command = commands.get(String(callId));
+				if (!command)
+					return "Command is no longer active on this runner. Read its original result for the final status.";
+				return `Command is active\n${command.output() || "(no output yet)"}`;
+			},
+
+			async stop_command({ callId }) {
+				const command = commands.get(String(callId));
+				if (!command)
+					return "Command is no longer active on this runner. Read its original result for the final status.";
+				command.stop.abort();
+				return command.finished;
 			},
 		},
 	};
@@ -336,14 +386,27 @@ export function runShellCommand(
 		env: NodeJS.ProcessEnv;
 		timeoutMs: number;
 		killGraceMs?: number;
+		signal?: AbortSignal;
+		onStart?: (output: () => string) => void;
 	},
 ): Promise<{
 	exitCode: number | null;
 	signal: NodeJS.Signals | null;
 	timedOut: boolean;
+	cancelled: boolean;
 	output: string;
 }> {
 	return new Promise((resolve, reject) => {
+		if (options.signal?.aborted) {
+			resolve({
+				exitCode: null,
+				signal: null,
+				timedOut: false,
+				cancelled: true,
+				output: "",
+			});
+			return;
+		}
 		const named = options.env.SHELL ?? "";
 		const shell = /\/(?:bash|zsh)$/.test(named)
 			? named
@@ -359,15 +422,21 @@ export function runShellCommand(
 		let head = "";
 		let tail = "";
 		let total = 0;
-		const collect = (chunk: Buffer) => {
-			const text = chunk.toString("utf8");
+		const collect = (text: string) => {
 			total += text.length;
 			const room = OUTPUT_HEAD_CHARS - head.length;
 			head += text.slice(0, Math.max(room, 0));
 			tail = (tail + text.slice(Math.max(room, 0))).slice(-OUTPUT_TAIL_CHARS);
 		};
-		child.stdout.on("data", collect);
-		child.stderr.on("data", collect);
+		child.stdout.setEncoding("utf8").on("data", collect);
+		child.stderr.setEncoding("utf8").on("data", collect);
+		const output = () => {
+			const omitted = total - head.length - tail.length;
+			return omitted > 0
+				? `${head}\n[... ${omitted} characters left out ...]\n${tail}`
+				: head + tail;
+		};
+		options.onStart?.(output);
 		const signalGroup = (signal: NodeJS.Signals) => {
 			if (child.pid === undefined) return;
 			try {
@@ -377,32 +446,44 @@ export function runShellCommand(
 			}
 		};
 		let timedOut = false;
+		let cancelled = false;
 		let force: ReturnType<typeof setTimeout> | undefined;
-		const deadline = setTimeout(() => {
-			timedOut = true;
+		const stop = () => {
+			if (force) return;
 			signalGroup("SIGTERM");
 			force = setTimeout(
 				() => signalGroup("SIGKILL"),
 				options.killGraceMs ?? KILL_GRACE_MS,
 			);
+		};
+		const cancel = () => {
+			cancelled = true;
+			stop();
+		};
+		options.signal?.addEventListener("abort", cancel, { once: true });
+		const deadline = setTimeout(() => {
+			timedOut = true;
+			stop();
 		}, options.timeoutMs);
-		child.on("error", (error) => {
+		const cleanup = () => {
 			clearTimeout(deadline);
 			clearTimeout(force);
+			options.signal?.removeEventListener("abort", cancel);
+		};
+		child.on("error", (error) => {
+			cleanup();
 			reject(new Error(`The command could not start: ${error.message}`));
 		});
 		child.on("close", (exitCode, signal) => {
-			clearTimeout(deadline);
-			clearTimeout(force);
-			const omitted = total - head.length - tail.length;
+			// A descendant may have closed its pipes and ignored SIGTERM.
+			if (force) signalGroup("SIGKILL");
+			cleanup();
 			resolve({
 				exitCode,
 				signal,
 				timedOut,
-				output:
-					omitted > 0
-						? `${head}\n[... ${omitted} characters left out ...]\n${tail}`
-						: head + tail,
+				cancelled,
+				output: output(),
 			});
 		});
 	});

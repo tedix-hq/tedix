@@ -40,6 +40,8 @@ export function workspaceMachine(deps: {
 	tediId?: string | null;
 	api: MachineService;
 	wait?: (ms: number) => Promise<void>;
+	signal?: AbortSignal;
+	waitUntil?: (promise: Promise<unknown>) => void;
 	/** Keep a slow read attached to the turn after its sandbox code finishes. */
 	followFile?: (
 		machine: string,
@@ -64,7 +66,10 @@ export function workspaceMachine(deps: {
 					machine: call.machine,
 					tool: call.tool,
 					status: call.status,
-					next: "The machine has not answered yet. Read the result later with env.machine.read({ callId }).",
+					next:
+						call.tool === "run_command"
+							? "Use read_command_output while it runs, stop_command to stop it, or env.machine.read({ callId }) for its final result."
+							: "The machine has not answered yet. Read the result later with env.machine.read({ callId }).",
 				}
 			: {
 					callId: call.callId,
@@ -154,12 +159,15 @@ export function workspaceMachine(deps: {
 		async call(input: { machine?: unknown; tool?: unknown; input?: unknown }) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
 				throw new Error("Supply a machine name, a tool name and its input.");
+			const { machine, tool } = input;
+			const signal = tool === "run_command" ? deps.signal : undefined;
+			signal?.throwIfAborted();
 			const queued = await deps.api.useMachine({
 				...acting,
 				op: "call",
 				call: {
-					machine: input.machine,
-					tool: input.tool,
+					machine,
+					tool,
 					input: input.input ?? {},
 				} as Extract<WorkspaceMachineInput, { op: "call" }>["call"],
 			});
@@ -169,6 +177,41 @@ export function workspaceMachine(deps: {
 						? queued.message
 						: "The machine call could not be queued.",
 				);
+			const stop = () => {
+				const stopping = deps.api
+					.useMachine({
+						...acting,
+						op: "call",
+						call: {
+							machine,
+							tool: "stop_command",
+							input: { callId: queued.callId },
+						},
+					})
+					.then(
+						(result) => {
+							if (result.status === "refused")
+								console.warn("Machine command stop was refused");
+						},
+						() => console.warn("Machine command stop could not be queued"),
+					);
+				deps.waitUntil?.(stopping);
+			};
+			if (signal?.aborted) stop();
+			else signal?.addEventListener("abort", stop, { once: true });
+			signal?.throwIfAborted();
+			if (
+				tool === "run_command" &&
+				(input.input as { background?: unknown } | undefined)?.background ===
+					true
+			)
+				return {
+					callId: queued.callId,
+					machine,
+					tool,
+					status: queued.callStatus,
+					next: "Use read_command_output while it runs or stop_command to stop it.",
+				};
 			const readFile = input.tool === "read_file" && deps.followFile;
 			if (readFile) {
 				const pending = async () => {
@@ -221,12 +264,13 @@ export function workspaceMachine(deps: {
 			const deadline = Date.now() + WAIT_MS;
 			for (;;) {
 				await wait(POLL_MS);
+				signal?.throwIfAborted();
 				const current = await readCall(queued.callId);
-				if (
-					(current.status !== "pending" && current.status !== "claimed") ||
-					Date.now() >= deadline
-				)
+				if (current.status !== "pending" && current.status !== "claimed") {
+					signal?.removeEventListener("abort", stop);
 					return shown(current);
+				}
+				if (Date.now() >= deadline) return shown(current);
 			}
 		},
 		read: async (input: { callId?: unknown }) =>

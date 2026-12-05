@@ -476,15 +476,18 @@ interface Web {
  * Use the computer of the person who sent this turn: read a file, search code, read commits or CI runs on it.
  * Works only in a turn a signed-in person with build access sent themself, and only while computer access
  * is on for this workspace (the context says when it is off; then say so, never that no computer exists).
- * Where other people can open the workspace, only the sender's own computer is listed, and every call,
- * reads included, waits for the sender's approval.
+ * Where other people can open the workspace, only the sender's own computer is listed, and new calls,
+ * reads included, wait for the sender's approval. Reading or stopping a command already approved by the
+ * sender uses the same approval.
  * A machine whose owner switched the write tools on (its tools list them) also accepts:
  * - list_folder and read_file with a path under the person's home folder, such as "~/Downloads". Use these when
  *   the person asks to look at, list or read a folder or file on their computer. They are reads and need no
  *   approval in a private workspace. The machine refuses credential locations and anything outside the home folder. Do not use
  *   run_command for this.
  * - run_command: one shell command. It waits for the person's approval. Without a workspace it runs in the
- *   person's home folder; no open_workspace is needed first.
+ *   person's home folder. For a dev server, set background: true and run it without shell '&'.
+ * - read_command_output and stop_command take the original command's {callId}. These calls read output
+ *   while the command is running or stop the command and its process group.
  * - open_workspace, close_workspace, write_file, edit_file: only for changing the connected repository.
  *   open_workspace makes your own checkout and returns its id; pass that id as workspace to write_file,
  *   edit_file and to a run_command that should run inside the checkout. Each waits for approval.
@@ -503,7 +506,8 @@ interface Machine {
    * search_code {pattern, pathPrefix?, maxResults?, workspace?};
    * list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?} (literal test name, file or revision); read_runner_state {};
    * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace, path, content};
-   * edit_file {workspace, path, oldText, newText, replaceAll?}; run_command {command, workspace?, timeoutSeconds?}.
+   * edit_file {workspace, path, oldText, newText, replaceAll?}; run_command {command, workspace?, timeoutSeconds?, background?};
+   * read_command_output {callId}; stop_command {callId}.
    * Waits a short while. status "pending" or "claimed" means the machine has not answered: read it later.
    */
   call(input: { machine: string; tool: string; input?: Record<string, string | number | boolean> }): Promise<MachineCall>;

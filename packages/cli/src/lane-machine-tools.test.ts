@@ -463,6 +463,68 @@ test("with the write tools on, a tedi edits files and runs commands in its own w
 	expect(existsSync(folder)).toBe(false);
 }, 60_000);
 
+test("a running dev server exposes output and stop closes its listener within five seconds", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-machine-server-"));
+	roots.push(root);
+	const handlers = machineToolHandlers({
+		checkout: root,
+		configDir: root,
+		home: root,
+		write: true,
+	});
+	writeFileSync(
+		join(root, "server.js"),
+		`
+		process.on("SIGTERM", () => {});
+		const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("running") });
+		console.log(server.url.href);
+	`,
+	);
+	const callId = crypto.randomUUID();
+	const shutdown = new AbortController();
+	const running = answerMachineToolCall(
+		handlers,
+		"run_command",
+		{
+			command: `${JSON.stringify(process.execPath)} server.js & wait`,
+			background: true,
+			timeoutSeconds: 10,
+		},
+		{ callId, signal: shutdown.signal },
+	);
+	try {
+		let url: string | undefined;
+		const deadline = Date.now() + 4_000;
+		while (!url && Date.now() < deadline) {
+			const read = await answerMachineToolCall(
+				handlers,
+				"read_command_output",
+				{ callId },
+			);
+			url = read.ok
+				? read.result.match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0]
+				: undefined;
+			if (!url) await Bun.sleep(50);
+		}
+		expect(url).toBeDefined();
+		expect(await (await fetch(url!)).text()).toBe("running");
+		const started = performance.now();
+		const stopped = await answerMachineToolCall(handlers, "stop_command", {
+			callId,
+		});
+		expect(stopped).toMatchObject({
+			ok: true,
+			result: expect.stringContaining("Stopped"),
+		});
+		expect(performance.now() - started).toBeLessThan(5_000);
+		await expect(fetch(url!)).rejects.toThrow();
+		expect(await running).toEqual(stopped);
+	} finally {
+		shutdown.abort();
+		await running;
+	}
+}, 12_000);
+
 test("linked workspaces edit the lane checkout and release only the link", async () => {
 	const root = mkdtempSync(join(tmpdir(), "tedix-machine-lane-"));
 	roots.push(root);

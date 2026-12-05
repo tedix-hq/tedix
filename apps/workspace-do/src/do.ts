@@ -7339,6 +7339,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							userId: accountActor.id,
 							tediId: started?.tedi_id,
 							api: this.machineService(),
+							signal: this.#running.get(turn.turnId)?.signal,
+							waitUntil: (promise) => this.ctx.waitUntil(promise),
 							followFile: codeRun
 								? (machine, read) => {
 										codeRun.files.push(() =>

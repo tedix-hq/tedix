@@ -71,6 +71,8 @@ export const MACHINE_WRITE_TOOL_NAMES = [
 	"write_file",
 	"edit_file",
 	"run_command",
+	"read_command_output",
+	"stop_command",
 ] as const;
 export const MACHINE_TOOL_NAMES = [
 	...MACHINE_READ_TOOL_NAMES,
@@ -81,6 +83,11 @@ export const MachineToolNameSchema = z.enum(MACHINE_TOOL_NAMES);
 export type MachineToolName = z.infer<typeof MachineToolNameSchema>;
 export function isMachineWriteTool(tool: string): boolean {
 	return (MACHINE_WRITE_TOOL_NAMES as readonly string[]).includes(tool);
+}
+export function isMachineCommandControl(
+	tool: unknown,
+): tool is "read_command_output" | "stop_command" {
+	return tool === "read_command_output" || tool === "stop_command";
 }
 /** A path under the owner's home folder, written from `~`: `~/Downloads`. */
 export function isMachineHomePath(path: string): boolean {
@@ -303,6 +310,7 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 			.min(1)
 			.max(3_500)
 			.regex(/^[^\0]+$/, "A command cannot hold a null character"),
+		background: z.boolean().optional(),
 		timeoutSeconds: z
 			.number()
 			.int()
@@ -310,6 +318,8 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 			.max(MACHINE_COMMAND_MAX_TIMEOUT_SECONDS)
 			.optional(),
 	}),
+	read_command_output: z.strictObject({ callId: z.uuid() }),
+	stop_command: z.strictObject({ callId: z.uuid() }),
 } as const satisfies Record<MachineToolName, z.ZodType>;
 
 export type MachineToolInput = Record<string, string | number | boolean>;
@@ -372,7 +382,7 @@ export const RequestMachineToolCallInputSchema = z.object({
 		.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 		.default({})
 		.describe(
-			"The tool's input: read_file {path, startLine?, endLine?, workspace?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {}; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace, path, content}; edit_file {workspace, path, oldText, newText, replaceAll?}; run_command {command, workspace?, timeoutSeconds?} runs in the home folder unless a workspace is given",
+			"The tool's input: read_file {path, startLine?, endLine?, workspace?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {}; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace, path, content}; edit_file {workspace, path, oldText, newText, replaceAll?}; run_command {command, workspace?, timeoutSeconds?, background?} runs in the home folder unless a workspace is given; read_command_output {callId} and stop_command {callId} take the original command's call ID",
 		),
 });
 

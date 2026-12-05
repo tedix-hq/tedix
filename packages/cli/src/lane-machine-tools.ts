@@ -32,7 +32,10 @@ import { laneCommand } from "./lane-command";
 import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { runStepToolMissing } from "./lane-heartbeat";
 import { machineHome } from "./lane-machine-home";
-import { machineWorkspaces } from "./lane-machine-workspaces";
+import {
+	type MachineCommandContext,
+	machineWorkspaces,
+} from "./lane-machine-workspaces";
 import { beginFileLock } from "./local-file-lock";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import { parseOptions } from "./options";
@@ -215,7 +218,10 @@ function bound(text: string): string {
 }
 
 type CommandResult = Awaited<ReturnType<typeof laneCommand>>;
-export type MachineToolHandler = (input: MachineToolInput) => Promise<string>;
+export type MachineToolHandler = (
+	input: MachineToolInput,
+	context?: MachineCommandContext,
+) => Promise<string>;
 
 function failure(what: string, result: CommandResult): Error {
 	if (result.error?.code === "ETIMEDOUT")
@@ -783,6 +789,7 @@ export async function answerMachineToolCall(
 	handlers: Partial<Record<string, MachineToolHandler>>,
 	tool: string,
 	input: unknown,
+	context?: MachineCommandContext,
 ): Promise<{ ok: true; result: string } | { ok: false; error: string }> {
 	try {
 		const handler = handlers[tool];
@@ -790,7 +797,10 @@ export async function answerMachineToolCall(
 		if (!handler || !known) throw new Error(`This machine has no ${tool}`);
 		const parsed = parseMachineToolInput(known, input);
 		if (!parsed.ok) throw new Error(parsed.message);
-		return { ok: true, result: bound(scrubText(await handler(parsed.input))) };
+		return {
+			ok: true,
+			result: bound(scrubText(await handler(parsed.input, context))),
+		};
 	} catch (error) {
 		return {
 			ok: false,
@@ -906,8 +916,12 @@ export function createMachineToolsLoop(options: {
 	openSocket?: (url: string, ticket: string) => MachineSocket;
 	/** Called when the connection closes, so the next poll need not wait. */
 	onConnectionClosed?: () => void;
+	/** Move up the next poll while a command can be stopped. */
+	onCommandStarted?: () => void;
 }) {
 	const running = new Set<Promise<void>>();
+	const commands = new Map<string, Promise<void>>();
+	const shutdown = new AbortController();
 	let finished: MachineToolOutcome[] = [];
 	let lastCallAt = Number.NEGATIVE_INFINITY;
 	let failures = 0;
@@ -925,11 +939,13 @@ export function createMachineToolsLoop(options: {
 	let nextDialAt = Number.NEGATIVE_INFINITY;
 
 	function answer(call: Record<string, unknown>, callId: string) {
+		if (commands.has(callId) || shutdown.signal.aborted) return;
 		lastCallAt = Date.now();
 		const work = answerMachineToolCall(
 			options.handlers,
 			String(call.tool),
 			call.input,
+			{ callId, signal: shutdown.signal },
 		).then((outcome) => {
 			const result = { callId, ...outcome };
 			if (connected && socket) {
@@ -945,8 +961,13 @@ export function createMachineToolsLoop(options: {
 				`${String(call.tool).slice(0, 40)} ${outcome.ok ? "ok" : "failed"}`,
 			);
 			running.delete(work);
+			commands.delete(callId);
 		});
 		running.add(work);
+		if (call.tool === "run_command") {
+			commands.set(callId, work);
+			options.onCommandStarted?.();
+		}
 	}
 
 	function dial(url: string, ticket: string) {
@@ -1137,6 +1158,7 @@ export function createMachineToolsLoop(options: {
 			typeof offered.ticket === "string"
 		)
 			dial(offered.url, offered.ticket);
+		if (commands.size) return MACHINE_TOOL_ACTIVE_MS;
 		if (connected) return MACHINE_TOOL_CONNECTED_MS;
 		return Date.now() - lastCallAt < ACTIVE_WINDOW_MS
 			? MACHINE_TOOL_ACTIVE_MS
@@ -1151,6 +1173,10 @@ export function createMachineToolsLoop(options: {
 			running.size === 0 && finished.length === 0 && unconfirmed.size === 0,
 		/** Closes the connection; the loop is not used afterwards. */
 		close: () => closeConnection(),
+		stopCommands: async () => {
+			shutdown.abort();
+			await Promise.all(commands.values());
+		},
 	};
 }
 
@@ -1225,6 +1251,7 @@ export async function serveMachineTools(
 		log,
 		openSocket: openMachineSocket,
 		onConnectionClosed: () => wake(),
+		onCommandStarted: () => wake(),
 	});
 	let stopping = false;
 	let wake = () => {};
@@ -1260,6 +1287,7 @@ export async function serveMachineTools(
 	} finally {
 		process.off("SIGTERM", stop);
 		process.off("SIGINT", stop);
+		await loop.stopCommands();
 		loop.close();
 		if (claimed) await clearServing();
 		lock.release();

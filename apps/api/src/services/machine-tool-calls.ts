@@ -7,6 +7,7 @@
  */
 
 import {
+	isMachineCommandControl,
 	machineCallNeedsPerson,
 	type MachineToolCall,
 	parseMachineToolInput,
@@ -16,6 +17,7 @@ import {
 	createMachineToolCall,
 	listMachines,
 	readMachineToolCall,
+	stopPendingMachineCommand,
 } from "@tedix/db/queries/machines";
 import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import type * as z from "zod";
@@ -148,6 +150,44 @@ export async function queueMachineToolCall(
 		throw await refuse(
 			"invalid_input",
 			createError(ErrorCodes.BAD_REQUEST, `${input.tool}: ${checked.message}`),
+			machine.machineName,
+		);
+	if (isMachineCommandControl(input.tool)) {
+		const target = await readMachineToolCall(deps.db, {
+			orgId,
+			id: String(checked.input.callId),
+		});
+		if (
+			!target ||
+			target.tool !== "run_command" ||
+			target.machineName !== machine.machineName ||
+			target.requestedByType !== requester.type ||
+			target.requestedById !== requester.id
+		)
+			throw await refuse(
+				"invalid_input",
+				createError(ErrorCodes.NOT_FOUND, "Machine command not found"),
+				machine.machineName,
+			);
+		if (target.status !== "pending" && target.status !== "claimed")
+			return { callId: target.id, status: target.status };
+		if (target.status === "pending" && input.tool === "stop_command") {
+			if (await stopPendingMachineCommand(deps.db, { orgId, id: target.id }))
+				return { callId: target.id, status: "done" as const };
+		}
+	}
+	if (
+		input.tool === "run_command" &&
+		checked.input.background === true &&
+		(!machine.machineTools.includes("read_command_output") ||
+			!machine.machineTools.includes("stop_command"))
+	)
+		throw await refuse(
+			"tool_not_accepted",
+			createError(
+				ErrorCodes.BAD_REQUEST,
+				`${machine.machineName} does not support background commands yet`,
+			),
 			machine.machineName,
 		);
 	// A write tool's record is written before the call exists: if the

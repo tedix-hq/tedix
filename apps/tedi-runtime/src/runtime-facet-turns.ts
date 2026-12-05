@@ -340,6 +340,7 @@ export interface RuntimeFacetTurnsHost {
 	readWorkstationJobTool: AgentTediDO["readWorkstationJobTool"];
 	bufferFacetToolCall: AgentTediDO["bufferFacetToolCall"];
 	activeFacetTurnTools: AgentTediDO["activeFacetTurnTools"];
+	activeTurnAborts: AgentTediDO["activeTurnAborts"];
 	activeFacetTurnAuthorities: AgentTediDO["activeFacetTurnAuthorities"];
 	eventOutbox: AgentTediDO["eventOutbox"];
 	activeFacetTurnConversations: AgentTediDO["activeFacetTurnConversations"];
@@ -979,11 +980,22 @@ export const runtimeFacetTurns = {
 					},
 					async () => {
 						await this.assertChatTurnActive(input.runId);
+						let commandAbort: AbortController | undefined;
+						if (input.tool === "run_machine_command") {
+							commandAbort = this.activeTurnAborts.get(input.runId);
+							if (!commandAbort) {
+								commandAbort = new AbortController();
+								this.activeTurnAborts.set(input.runId, commandAbort);
+							}
+						}
 						return runWithDelegationDeadline(
 							input.deadlineAt,
 							async (abortSignal) =>
 								await definition.execute!(input.args as never, {
-									abortSignal,
+									abortSignal:
+										commandAbort && abortSignal
+											? AbortSignal.any([commandAbort.signal, abortSignal])
+											: (commandAbort?.signal ?? abortSignal),
 									context: undefined,
 									messages: [],
 									toolCallId: `${input.runId}:${input.toolCallId}`,
@@ -1265,6 +1277,7 @@ export const runtimeFacetTurns = {
 						}),
 						...machineTools({
 							getPlatform: () => this.getPlatformClient(),
+							waitUntil: (promise) => this.ctx.waitUntil(promise),
 							// Changing files and running commands on a machine is for a
 							// chat with a person: never a scheduled turn, a turn the
 							// runtime started, or a round that checks on agent runs.
@@ -1842,6 +1855,7 @@ export const runtimeFacetTurns = {
 			return { assistantText: "", turnError: message };
 		} finally {
 			this.activeFacetTurnTools.delete(input.runId);
+			this.activeTurnAborts.delete(input.runId);
 			this.activeFacetTurnConversations.delete(input.runId);
 			this.activeFacetTurnAuthorities.delete(input.runId);
 		}
@@ -2135,6 +2149,7 @@ export const runtimeFacetTurns = {
 			return { assistantText: "", turnError: message };
 		} finally {
 			this.activeFacetTurnTools.delete(input.runId);
+			this.activeTurnAborts.delete(input.runId);
 			this.activeFacetTurnConversations.delete(input.runId);
 		}
 	},

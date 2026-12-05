@@ -407,6 +407,39 @@ describe("machines", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
+	it("allows only the command requester to control it and stops a pending command before claim", async () => {
+		const f = fixture();
+		const runner = f.person("member-subject");
+		const machines = f.runtime("tedi-1").machines;
+		await f.report(runner, {
+			machineTools: ["run_command", "read_command_output", "stop_command"],
+		});
+		const { callId } = await machines.requestToolCall({
+			machine: "Studio",
+			tool: "run_command",
+			input: { command: "bun run dev", background: true },
+		});
+		const stop = {
+			machine: "Studio",
+			tool: "stop_command" as const,
+			input: { callId },
+		};
+		await expect(
+			f.runtime("tedi-2").machines.requestToolCall(stop),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(runner.machines.requestToolCall(stop)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(await machines.requestToolCall(stop)).toEqual({
+			callId,
+			status: "done",
+		});
+		expect(await machines.readToolCall({ callId })).toMatchObject({
+			result: "Stopped before it started",
+		});
+		expect((await runner.machines.claimToolCalls(claim)).calls).toEqual([]);
+	});
+
 	it("shows a call to the one who queued it and to an admin, and to nobody else", async () => {
 		const f = fixture();
 		await f.report(f.person("member-subject"));

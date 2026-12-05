@@ -828,6 +828,9 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			get activeFacetTurnTools() {
 				return parent.activeFacetTurnTools;
 			},
+			get activeTurnAborts() {
+				return parent.activeTurnAborts;
+			},
 			get activeFacetTurnAuthorities() {
 				return parent.activeFacetTurnAuthorities;
 			},

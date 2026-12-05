@@ -64,7 +64,10 @@ import { buildView, type ShownView } from "./views";
 import { approvalDomain, checkWebUrl, type WebPort } from "./web";
 import type { workspaceAccounts } from "./accounts";
 import { ACCOUNTS_UNAVAILABLE } from "./prompt";
-import { isMachineWriteTool } from "@tedix/api-contract/schemas/machines";
+import {
+	isMachineCommandControl,
+	isMachineWriteTool,
+} from "@tedix/api-contract/schemas/machines";
 import { MACHINE_UNAVAILABLE, type workspaceMachine } from "./machine";
 import {
 	COMMAND_READ_RESOURCE,
@@ -883,6 +886,8 @@ export function buildWorkspaceBindings(
 		list: () => machinePort().list(),
 		call: async (input: MachineCall) => {
 			const port = machinePort();
+			// The API checks that the original command belongs to this requester.
+			if (isMachineCommandControl(input?.tool)) return port.call(input);
 			const write =
 				typeof input?.tool === "string" && isMachineWriteTool(input.tool);
 			// A call that cannot run is refused here, before anyone is asked.

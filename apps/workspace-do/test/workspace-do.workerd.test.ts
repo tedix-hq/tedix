@@ -12308,6 +12308,58 @@ describe("approval modes and computer access", () => {
 		]);
 	});
 
+	test("chat Stop requests cancellation of the command running for that turn", async () => {
+		const { own, ws } = await setup("private");
+		const callId = crypto.randomUUID();
+		const studio = {
+			status: "machines" as const,
+			machines: [
+				{
+					machineName: "Studio",
+					executors: [],
+					lastSeenAt: "2026-11-20T10:00:00.000Z",
+					cliVersion: null,
+					machineTools: ["run_command" as const, "stop_command" as const],
+					online: true,
+					ownedBySender: true,
+				},
+			],
+		};
+		await ws.scriptMachine(own, [
+			studio,
+			studio,
+			{ status: "queued", callId, callStatus: "pending" },
+			{ status: "queued", callId: crypto.randomUUID(), callStatus: "pending" },
+		]);
+		await ws.scriptModel(own, [
+			{
+				code: `export default async env => env.machine.call({ machine: "Studio", tool: "run_command", input: { command: "date -u" } })`,
+			},
+		]);
+		const turn = await ws.sendTurn(own, {
+			actorId: "u1",
+			actorKind: "user",
+			text: "Run the command",
+		});
+		await vi.waitFor(async () => {
+			expect(await ws.readMachineCalls(own)).toContainEqual(
+				expect.objectContaining({
+					op: "call",
+					call: expect.objectContaining({ tool: "run_command" }),
+				}),
+			);
+		});
+		expect(await ws.cancelTurn(own, turn.turnId)).toBe(true);
+		await vi.waitFor(async () => {
+			expect(await ws.readMachineCalls(own)).toContainEqual(
+				expect.objectContaining({
+					op: "call",
+					call: { machine: "Studio", tool: "stop_command", input: { callId } },
+				}),
+			);
+		});
+	});
+
 	test('"Auto" still holds what Tedix always asks for', async () => {
 		const { own, ws } = await setup("private");
 		await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
