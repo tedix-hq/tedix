@@ -153,6 +153,23 @@ signed-out browser, waits for a fresh message to that test address, opens the
 email link in the same browser context, and checks the broker reports that
 exact identity. It exits without printing the link or saving browser state.
 
+### Check a production test Workspace chat
+
+Provision a dedicated browser agent seat in a test organization and give it
+access to a test Workspace with the workspace agent enabled. Route only the
+seat's direct magic-link email to a private HTTPS Mailpit inbox. Provide the
+same `TEST_SIGN_IN_EMAIL`, `TEST_SIGN_IN_SENDER`,
+`TEST_SIGN_IN_MAILPIT_ORIGIN`, and `TEST_SIGN_IN_MAILPIT_AUTHORIZATION` settings
+through the runner's secret store. Set `OS_CHAT_CHECK_TENANT_SLUG`,
+`OS_CHAT_CHECK_TENANT_ID`, `OS_CHAT_CHECK_SUBJECT` (the test seat's Descope user
+ID), and `OS_CHAT_CHECK_WORKSPACE_ID` in the runner configuration.
+
+Run `bun run --cwd apps/os test:browser:workspace-chat-check` with Chromium
+installed. The check opens a new chat through the normal Tedix OS sign-in,
+verifies the seat and tenant before sending, then checks the result in both the
+script activity and the reply. It prints a conversation link, turn ID, and
+the synthetic result for Work evidence.
+
 ## Build configuration
 
 The SPA bakes its public identity into the bundle at build time and has **no

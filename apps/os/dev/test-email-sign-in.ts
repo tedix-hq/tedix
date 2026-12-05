@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
 
 // Bun's HTML parser does not load remote content. Keep its types local so
 // tooling globals do not change the OS app's DOM types.
@@ -33,7 +33,7 @@ function testOrigin(value: string, label: string): string {
 	return url.origin;
 }
 
-function readTestSignInConfig(env: NodeJS.ProcessEnv) {
+export function readTestInboxConfig(env: NodeJS.ProcessEnv) {
 	const email = env.TEST_SIGN_IN_EMAIL?.toLowerCase();
 	const sender = env.TEST_SIGN_IN_SENDER?.toLowerCase();
 	const address = /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
@@ -51,7 +51,6 @@ function readTestSignInConfig(env: NodeJS.ProcessEnv) {
 		);
 	}
 	return {
-		os: testOrigin(env.TEST_SIGN_IN_OS_ORIGIN ?? "", "Tedix OS"),
 		mailpit,
 		authorization,
 		email,
@@ -59,7 +58,7 @@ function readTestSignInConfig(env: NodeJS.ProcessEnv) {
 	};
 }
 
-type Config = ReturnType<typeof readTestSignInConfig>;
+type Config = ReturnType<typeof readTestInboxConfig>;
 type MailAddress = { Address: string };
 type MailSummary = { ID: string; To: MailAddress[]; From: MailAddress };
 type Mail = MailSummary & { Text: string; HTML: string };
@@ -169,7 +168,31 @@ async function waitForTestMail(config: Config, previous: Set<string>) {
 	throw new Error("No new sign-in email arrived.");
 }
 
-async function run(config: Config) {
+export async function readBrowserSession(page: Page, origin: string) {
+	const response = await page.request.get(new URL(statusPath, origin).href, {
+		maxRedirects: 0,
+		timeout: 5_000,
+	});
+	try {
+		if (!response.ok() && response.status() !== 401) {
+			throw new Error("Broker status is unavailable.");
+		}
+		return (await response.json()) as {
+			authenticated?: boolean;
+			subject?: string;
+			tenantId?: string;
+			user?: { email?: string };
+		};
+	} finally {
+		await response.dispose();
+	}
+}
+
+export async function withTestEmailSession<T>(
+	config: Config,
+	login: URL,
+	useSession: (page: Page) => Promise<T>,
+): Promise<T> {
 	let stage = "launching the test browser";
 	try {
 		const browser = await chromium.launch();
@@ -177,36 +200,21 @@ async function run(config: Config) {
 			const context = await browser.newContext({ serviceWorkers: "block" });
 			const page = await context.newPage();
 			page.setDefaultTimeout(timeout);
-			const status = async () => {
-				const response = await page.request.get(`${config.os}${statusPath}`, {
-					maxRedirects: 0,
-					timeout: 5_000,
-				});
-				try {
-					if (!response.ok() && response.status() !== 401) {
-						throw new Error("Broker status is unavailable.");
-					}
-					return (await response.json()) as {
-						authenticated?: boolean;
-						user?: { email?: string };
-					};
-				} finally {
-					await response.dispose();
-				}
-			};
 			stage = "checking that the browser is signed out";
-			if ((await status()).authenticated !== false) {
+			if (
+				(await readBrowserSession(page, login.origin)).authenticated !== false
+			) {
 				throw new Error("Expected a signed-out session.");
 			}
 			stage = "opening the test sign-in form";
-			await page.goto(`${config.os}${loginPath}`, {
+			await page.goto(login.href, {
 				waitUntil: "domcontentloaded",
 			});
 			const email = page.getByLabel("Email address", { exact: true });
 			await email.waitFor();
 			const signInPage = new URL(page.url());
 			if (
-				signInPage.origin !== config.os ||
+				signInPage.origin !== login.origin ||
 				(signInPage.pathname !== loginPath &&
 					signInPage.pathname !== "/login") ||
 				signInPage.searchParams.has("outbound") ||
@@ -235,12 +243,13 @@ async function run(config: Config) {
 			});
 			const deadline = Date.now() + timeout;
 			while (Date.now() < deadline) {
-				const session = await status();
+				const session = await readBrowserSession(page, login.origin);
 				if (session.authenticated === true) {
 					if (session.user?.email?.toLowerCase() !== config.email) {
 						throw new Error("The signed-in identity did not match.");
 					}
-					return;
+					stage = "running the signed-in browser check";
+					return await useSession(page);
 				}
 				await delay(500);
 			}
@@ -256,7 +265,9 @@ async function run(config: Config) {
 
 if (import.meta.main) {
 	try {
-		await run(readTestSignInConfig(process.env));
+		const inbox = readTestInboxConfig(process.env);
+		const os = testOrigin(process.env.TEST_SIGN_IN_OS_ORIGIN ?? "", "Tedix OS");
+		await withTestEmailSession(inbox, new URL(loginPath, os), async () => {});
 		console.log("Test email received; the broker verified the test identity.");
 	} catch (error) {
 		console.error((error as Error).message);
