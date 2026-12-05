@@ -103,6 +103,12 @@ describe("prompt", () => {
 		expect(prompt).not.toContain("You are the agent of one Tedix workspace");
 		expect(prompt.indexOf("How to act:")).toBeGreaterThan(0);
 		expect(prompt).toContain("interface Env");
+		const gmailSearch = 'env.tedi.list({ query: "search_threads" })';
+		expect(prompt.indexOf(gmailSearch)).toBeGreaterThan(0);
+		expect(prompt.indexOf(gmailSearch)).toBeLessThan(
+			prompt.indexOf("env.accounts.describe(resourceId)"),
+		);
+		expect(staticPromptPrefix()).not.toContain(gmailSearch);
 	});
 
 	test("a reply someone else wrote is marked with its author; the rest is untouched", () => {

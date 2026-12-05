@@ -1417,13 +1417,16 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 			...this.scope,
 			resourceId,
 		});
-		if (
-			resource?.status !== "active" ||
-			!resource.connectionInstanceId ||
-			!["user", "tenant"].includes(resource.connectionScope) ||
-			resource.providerAccess?.canRead === false
-		)
-			throw new Error("This linked source is unavailable for reads.");
+		if (resource?.status !== "active")
+			throw new Error("No active linked source has that ID in this workspace.");
+		if (!["user", "tenant"].includes(resource.connectionScope))
+			throw new Error("This source does not use a connected account.");
+		if (!resource.connectionInstanceId)
+			throw new Error(
+				"This workspace source has no specific account attached. Use a connected service tool for an account-wide request.",
+			);
+		if (resource.providerAccess?.canRead === false)
+			throw new Error("This workspace source does not permit reads.");
 		const { organizationId } = this.deps;
 		const core = this.deps.core as DbClient;
 		const { providerId, connectionInstanceId, connectionScope } = resource;
