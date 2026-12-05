@@ -12,7 +12,7 @@ import {
 } from "./lane-lifecycle";
 import { agentSessionRequests } from "../../schema/agent-session-requests";
 import { sweepElapsedWorkAttempts } from "./attempts";
-import { workAttemptLimitAvailable } from "./attempt-limit";
+import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";
@@ -108,11 +108,9 @@ describe("server lane lifecycle", () => {
 			state: "failed",
 			recovery: { action: "automatic_retry_once", maxAttempts: 3 },
 		});
-		expect(notice?.prompt).toContain(
-			"uses none of this revision's retry budget",
-		);
+		expect(notice?.prompt).toContain("retry after backoff");
 	});
-	it("resumes a high-numbered lapsed lease and counts only agent failures on the current revision", async () => {
+	it("backs off a high-numbered lapse and holds after another no-progress Attempt on the same revision", async () => {
 		const { db, sqlite } = await fixture();
 		sqlite.exec(`
 			UPDATE work_items SET version=3, dispatch_state='held',
@@ -131,11 +129,7 @@ describe("server lane lifecycle", () => {
 			dispatchState: "ready",
 			metadata: { laneDispatch: null },
 		});
-		const addFailure = (
-			attemptNumber: number,
-			version: number,
-			failureSource: string,
-		) =>
+		const addFailure = (attemptNumber: number, version: number) =>
 			db.insert(workAttempts).values({
 				id: `run-${attemptNumber}`,
 				orgId: "org-example",
@@ -149,26 +143,34 @@ describe("server lane lifecycle", () => {
 				finishedAt: expiry,
 				outcome: "failed",
 				runtimeState: "failed",
-				metadata: { lane: true, dispatchVersion: version, failureSource },
+				metadata: {
+					lane: true,
+					dispatchVersion: version,
+					failureSource: "runner",
+				},
 			});
-		const canRetry = async () =>
-			Boolean(
-				(
-					await db
-						.select({
-							available: workAttemptLimitAvailable(db).as("available"),
-						})
-						.from(workItems)
-				)[0]?.available,
-			);
-		await addFailure(18, 2, "agent");
-		await addFailure(19, 3, "runner");
-		await addFailure(20, 3, "agent");
-		expect(await canRetry()).toBe(true);
-		await addFailure(22, 3, "agent");
-		expect(await canRetry()).toBe(false);
+		const gate = async (now: string) => {
+			const [row] = await db
+				.select({
+					available: workAttemptLimitAvailable(db, now).as("available"),
+					wait: laneRetryBackoff(db, now).as("wait"),
+				})
+				.from(workItems);
+			return { available: Boolean(row?.available), wait: row?.wait };
+		};
+		await addFailure(18, 2);
+		expect(await gate(expiry)).toEqual({
+			available: true,
+			wait: expect.stringContaining("retry backoff"),
+		});
+		expect(await gate("2026-10-17T12:10:00.000Z")).toEqual({
+			available: true,
+			wait: null,
+		});
+		await addFailure(22, 3);
+		expect((await gate("2026-10-17T13:00:00.000Z")).available).toBe(false);
 		sqlite.exec("UPDATE work_items SET version=4");
-		expect(await canRetry()).toBe(true);
+		expect(await gate(expiry)).toEqual({ available: true, wait: null });
 	});
 	it("does not notify a recovered heartbeat and can detect its next lapse", async () => {
 		const { db, sqlite } = await fixture();

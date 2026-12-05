@@ -14073,6 +14073,7 @@ describe("structured dispatcher outcomes", () => {
 			"missing",
 			"ambiguous",
 			"peer",
+			"paginated",
 			"truncated",
 			"offline",
 		])(
@@ -14148,6 +14149,16 @@ describe("structured dispatcher outcomes", () => {
 				if (state === "ambiguous")
 					f.control.history.data.push({ ...original, id: "duplicate-attempt" });
 				if (state === "peer") original.outcome = null;
+				if (state === "paginated")
+					f.control.history.data.splice(
+						1,
+						0,
+						...Array.from({ length: 123 }, (_, i) => ({
+							...original,
+							id: `prior-attempt-${i}`,
+							externalSessionKey: `codex:prior-session-${i}`,
+						})),
+					);
 				if (state === "truncated") f.control.history.nextCursor = "more";
 				if (state === "offline") offline = true;
 				pending.recheckAt = 0;
@@ -14167,6 +14178,7 @@ describe("structured dispatcher outcomes", () => {
 						"originalSucceeded",
 						"originalCancelled",
 						"interactiveOriginal",
+						"paginated",
 						"originalWork",
 						"originalAdmission",
 						"outsideInterval",
@@ -14187,6 +14199,7 @@ describe("structured dispatcher outcomes", () => {
 					"originalSucceeded",
 					"originalCancelled",
 					"interactiveOriginal",
+					"paginated",
 				].includes(state);
 				if (vouched) {
 					expect(settled[0]!.input?.settlement).toEqual({

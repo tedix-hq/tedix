@@ -16,6 +16,7 @@ import {
 } from "./human-wait";
 import {
 	laneAgentFailures,
+	laneRetryBackoff,
 	laneRetryGrants,
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
@@ -702,6 +703,26 @@ async function evaluate(
 				reason: workAttemptLimitReason(item),
 			},
 		};
+	if (item.executorType === "external_agent" && item.dispatchState !== null) {
+		// The main admission query already reaches D1's bound-parameter limit.
+		const [retry] = await db
+			.select({
+				available: workAttemptLimitAvailable(db, p.now).as(
+					"lane_retry_available",
+				),
+				wait: laneRetryBackoff(db, p.now).as("lane_retry_wait"),
+			})
+			.from(workItems)
+			.where(and(eq(workItems.orgId, p.orgId), eq(workItems.id, p.workItemId)));
+		if (!retry?.available || retry.wait)
+			return {
+				...empty,
+				rejection: {
+					code: "evaluation_required",
+					reason: retry?.available ? retry.wait! : workAttemptLimitReason(item),
+				},
+			};
+	}
 	const lane = await loadLanePolicy(db, item);
 	if (lane.rejection)
 		return {

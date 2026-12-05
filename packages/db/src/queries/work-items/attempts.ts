@@ -3,6 +3,7 @@ import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { unacknowledgedOwnerUpdates } from "./owner-updates";
 import {
 	laneDispatchHasNoSettledResult,
+	laneRetryBackoff,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
 import { getAdmittedTaskContract } from "./task-contract";
@@ -767,7 +768,8 @@ export async function startWorkItemAttempt(
 						),
 						eq(workItems.disposition, "accepted"),
 						rootAttemptBudgetAvailable(params.orgId, rootWork.id),
-						workAttemptLimitAvailable(db),
+						workAttemptLimitAvailable(db, startedAt),
+						sql`${laneRetryBackoff(db, startedAt)} IS NULL`,
 						sql`NOT ${workHasUnresolvedHumanInteraction(db, startedAt)}`,
 						sql`${workRunBlockWait(db, startedAt)} IS NULL`,
 						params.metadata?.lane === true

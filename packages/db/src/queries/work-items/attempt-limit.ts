@@ -42,15 +42,45 @@ export function laneRetryGrants(db: object) {
 		AND ${jsonRead(db, sql`grant_event.payload`, ["workItemVersion"], "number")} = ${items.version})`}`;
 }
 
+function externalLane(db: object) {
+	const items = coreTable(db, d1WorkItems);
+	return sql`(${items.executorType} = 'external_agent' AND ${items.dispatchState} IS NOT NULL)`;
+}
+
+function laneNoProgressAttempts(db: object, now?: string) {
+	const items = coreTable(db, d1WorkItems);
+	return sql`FROM work_attempts AS failure
+		LEFT JOIN work_admissions AS admission ON admission.id = failure.admission_id
+			AND admission.org_id = failure.org_id AND admission.work_item_id = failure.work_item_id
+		WHERE failure.org_id = ${items.orgId} AND failure.work_item_id = ${items.id}
+		AND failure.executor_type = 'external_agent'
+		AND coalesce(admission.work_item_version, ${jsonRead(db, sql`failure.metadata`, ["dispatchVersion"], "number")}) = ${items.version}
+		AND (failure.outcome IN ('failed', 'rejected', 'expired')
+			${now ? sql`OR (failure.outcome IS NULL AND failure.expires_at <= ${now})` : sql.empty()})`;
+}
+
+export function laneRetryBackoff(db: object, now: string) {
+	const cutoff = (minutes: number) =>
+		new Date(Date.parse(now) - minutes * 60_000).toISOString();
+	const lastFailedAt = sql`CASE WHEN failure.outcome IS NULL OR failure.outcome = 'expired'
+		THEN coalesce(failure.expires_at, failure.finished_at) ELSE failure.finished_at END`;
+	return sql<string | null>`${sql`CASE WHEN ${externalLane(db)} AND EXISTS (
+		SELECT max(${lastFailedAt}) ${laneNoProgressAttempts(db, now)}
+		HAVING max(${lastFailedAt}) > CASE count(*) WHEN 1 THEN ${cutoff(5)}
+			WHEN 2 THEN ${cutoff(20)} ELSE ${cutoff(60)} END
+	) THEN 'Lane retry backoff is active after a no-progress Attempt on this Work version.' END`}`;
+}
+
 /**
  * Shared by readiness, admission preview and the atomic Attempt INSERT.
- * Ordinary Work excludes cancellations and rejected verdicts from maxAttempts,
+ * External lanes count no-progress Attempts on the current Work version,
+ * including elapsed leases. Other ordinary Work excludes cancellations and rejected verdicts from maxAttempts,
  * preserving the retry allowance for repaired revisions. Incomplete rejected
  * runs instead count toward workDeferralWait's consecutive-failure backoff;
  * policy-managed lanes also block revision-stamped rejected verdicts.
  * Factory Work counts every Attempt against its cycle cap.
  */
-export function workAttemptLimitAvailable(db: object) {
+export function workAttemptLimitAvailable(db: object, now?: string) {
 	const workItems = coreTable(db, d1WorkItems);
 	const integerLimit =
 		coreStore(db) === "postgres"
@@ -59,11 +89,13 @@ export function workAttemptLimitAvailable(db: object) {
 	// Nest the expression so SELECT projections preserve correlated outer columns.
 	return sql<boolean>`${sql`(
 		(${jsonType(db, workItems.metadata, ["factoryCycle"])} IS NULL AND (
-			CASE WHEN (${workItems.executorType} = 'external_agent' AND ${workItems.dispatchState} IS NOT NULL)
+			CASE WHEN ${externalLane(db)}
 				OR ${jsonType(db, workItems.metadata, ["laneExecution"])} = 'object'
 			THEN
 				(${workItems.maxAttempts} IS NULL OR (${integerLimit} AND ${workItems.maxAttempts} BETWEEN 1 AND 20))
-				AND ${laneAgentFailures(db)} <
+				AND CASE WHEN ${externalLane(db)}
+					THEN (SELECT count(*) ${laneNoProgressAttempts(db, now)})
+					ELSE ${laneAgentFailures(db)} END <
 					COALESCE(${workItems.maxAttempts}, ${jsonRead(db, workItems.metadata, ["laneExecution", "maxAttempts"], "number")}, 2)
 					+ ${laneRetryGrants(db)}
 			ELSE ${workItems.maxAttempts} IS NULL OR (
@@ -90,7 +122,10 @@ export function workAttemptLimitAvailable(db: object) {
 }
 
 export function workAttemptLimitReason(
-	item: Pick<WorkItem, "id" | "maxAttempts" | "metadata">,
+	item: Pick<
+		WorkItem,
+		"id" | "maxAttempts" | "metadata" | "executorType" | "dispatchState"
+	>,
 ) {
 	const factory = item.metadata?.factoryCycle !== undefined;
 	const cap = item.maxAttempts;
@@ -100,6 +135,12 @@ export function workAttemptLimitReason(
 		(factory && cap === null)
 	)
 		return "Invalid Attempt retry limit; the owner must set a valid maxAttempts in the Work specification.";
+	if (
+		!factory &&
+		item.executorType === "external_agent" &&
+		item.dispatchState !== null
+	)
+		return `Lane held after exhausting its Attempt limit on this Work version without a settled result. Review the latest Attempt before revising the Work or granting one extra Attempt with work attempt-grant ${item.id}.`;
 	return factory
 		? "Factory Attempt retry limit exhausted; the owner must create replacement factory Work."
 		: `Attempt retry limit${cap === null ? "" : ` (${cap})`} exhausted; the owner must grant one extra Attempt with work attempt-grant ${item.id}.`;

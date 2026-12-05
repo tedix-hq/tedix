@@ -12,6 +12,7 @@ import {
 import { kernelRuntimeRuns } from "../../schema/cognitive-runtime";
 import {
 	laneDispatchHasNoSettledResult,
+	laneRetryBackoff,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
 import { dependencyBlocks, landedAndUnverified } from "./dependency-readiness";
@@ -664,7 +665,8 @@ export async function listWorkItemsPage(
 		options.dispatchReadyOnly
 			? and(
 					isNull(storeWorkItems.handedInAt),
-					workAttemptLimitAvailable(db),
+					workAttemptLimitAvailable(db, dispatchNow),
+					sql`${laneRetryBackoff(db, dispatchNow)} IS NULL`,
 					laneDispatchHasNoSettledResult(db),
 					sql`NOT ${landedAndUnverified(db, storeWorkItems.orgId, storeWorkItems.id)}`,
 				)

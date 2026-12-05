@@ -20,6 +20,7 @@ import {
 } from "./deferral";
 import { taskContractRefusal } from "./task-contract";
 import {
+	laneRetryBackoff,
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
 } from "./attempt-limit";
@@ -548,6 +549,7 @@ type ReadinessParams = Parameters<typeof deriveReadiness>[1];
 interface ReadinessCapacity {
 	approvalPolicy: OrganizationApprovalPolicy;
 	runBlockWait: string | null;
+	laneRetryWait: string | null;
 	humanWait: boolean;
 	item: WorkItem;
 	ownerDelegated: boolean;
@@ -742,6 +744,7 @@ async function loadReadinessCapacities(
 					})
 					.as("deferral_history"),
 				runBlockWait: workRunBlockWait(db, derivedAt).as("run_block_wait"),
+				laneRetryWait: laneRetryBackoff(db, derivedAt).as("lane_retry_wait"),
 				changedAt: workDeferralChangedAt(db, workItems).as(
 					"deferral_change_at",
 				),
@@ -751,7 +754,7 @@ async function loadReadinessCapacities(
 				humanWait: workHasUnresolvedHumanInteraction(db, derivedAt).as(
 					"human_wait",
 				),
-				attemptLimitAvailable: workAttemptLimitAvailable(db).as(
+				attemptLimitAvailable: workAttemptLimitAvailable(db, derivedAt).as(
 					"attempt_limit_available",
 				),
 				blockingDependencyId: sql<string | null>`${sql`(
@@ -864,6 +867,7 @@ async function deriveReadiness(
 		approvalPolicy: capacity.approvalPolicy,
 		deferralWait:
 			capacity.runBlockWait ??
+			capacity.laneRetryWait ??
 			(await evaluateWorkDeferralWait(
 				item,
 				derivedAt,
@@ -942,10 +946,11 @@ export async function listWorkItemReadinessProjection(
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
 			runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
+			laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
 			humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
 				"human_wait",
 			),
-			attemptLimitAvailable: workAttemptLimitAvailable(db).as(
+			attemptLimitAvailable: workAttemptLimitAvailable(db, observedAt).as(
 				"attempt_limit_available",
 			),
 			ownerDelegated: ownerWorkDelegation(db, workItems, observedAt).as(
@@ -1144,6 +1149,7 @@ export async function listWorkItemReadinessProjection(
 				humanWait: Boolean(rows[index]?.humanWait),
 				deferralWait:
 					rows[index]?.runBlockWait ??
+					rows[index]?.laneRetryWait ??
 					(await workDeferralWait(db, item, observedAt)),
 				item,
 				ownerDelegated: Boolean(rows[index]?.ownerDelegated),

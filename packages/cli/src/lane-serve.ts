@@ -12362,24 +12362,14 @@ ${message.body}`,
 		await this.checkResultFence(receipt);
 		let history: { data: WorkAttempt[]; nextCursor: string | null };
 		try {
-			history = await this.call(
-				[
-					"work",
-					"dispatch-attempts",
-					receipt.itemId,
-					"--input",
-					'{"limit":100}',
-				],
+			history = await this.admissionHistory(
+				receipt.itemId,
 				receipt.session,
 				receipt.executorKey,
 			);
 		} catch (error) {
 			throw new LaneOutcomeReadError(String(error));
 		}
-		if (!Array.isArray(history.data) || history.nextCursor !== null)
-			throw new LaneOutcomeReadError(
-				"Complete commit custody history is unavailable",
-			);
 		// A native session can have several Attempts. Bind the commit to the
 		// unique admitted interval, rather than picking its latest Attempt.
 		const originals = history.data.filter(
@@ -13716,7 +13706,11 @@ ${message.body}`,
 			receipt,
 		);
 	}
-	private async admissionHistory(itemId: string) {
+	private async admissionHistory(
+		itemId: string,
+		session?: string,
+		executorKey?: string,
+	) {
 		const data: WorkAttempt[] = [];
 		let cursor: { at: string; id: string } | undefined;
 		const seen = new Set<string>();
@@ -13724,13 +13718,17 @@ ${message.body}`,
 			const page = await this.call<{
 				data: WorkAttempt[];
 				nextCursor: { at: string; id: string } | null;
-			}>([
-				"work",
-				"dispatch-attempts",
-				itemId,
-				"--input",
-				JSON.stringify({ limit: 100, cursor }),
-			]);
+			}>(
+				[
+					"work",
+					"dispatch-attempts",
+					itemId,
+					"--input",
+					JSON.stringify({ limit: 100, cursor }),
+				],
+				session,
+				executorKey,
+			);
 			if (
 				!Array.isArray(page.data) ||
 				(page.nextCursor !== null &&
