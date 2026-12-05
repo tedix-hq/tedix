@@ -153,6 +153,35 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 			truncated: items.length > input.limit,
 		};
 	},
+	"osWorkspaces/gadgets/search": (input: { query: string; limit?: number }) => {
+		const workspaces = new Map(
+			state.workspaces
+				.filter(
+					(workspace) =>
+						workspace.status === "active" &&
+						(workspace.visibility === "org" ||
+							workspace.ownerUserId === "dev-operator"),
+				)
+				.map((workspace) => [workspace.id, workspace.name]),
+		);
+		const terms = input.query.toLowerCase().trim().split(/\s+/);
+		const items = state.gadgets.flatMap((gadget) => {
+			const workspaceName = workspaces.get(gadget.workspaceId);
+			if (
+				workspaceName === undefined ||
+				gadget.status !== "active" ||
+				!gadget.currentRevisionId
+			)
+				return [];
+			const { id, name, description, workspaceId } = gadget;
+			const text =
+				`${name} workspace app ${workspaceName} ${description ?? ""}`.toLowerCase();
+			return terms.every((term) => text.includes(term))
+				? [{ id, name, description, workspaceId, workspaceName }]
+				: [];
+		});
+		return { items: items.slice(0, input.limit ?? 50) };
+	},
 	"osWorkspaces/gadgets/list": (input: {
 		workspaceId: string;
 		status?: OsGadget["status"];

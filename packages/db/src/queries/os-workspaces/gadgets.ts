@@ -1,5 +1,5 @@
 import { osGadgetHasWorkNavigation } from "./gadget-navigation";
-import { and, asc, desc, eq, getColumns, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getColumns, isNotNull, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import {
 	changedRows,
@@ -191,6 +191,49 @@ export async function listOsGadgets(
 		.orderBy(asc(osGadgets.name))
 		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500))
 		.offset(options.offset ?? 0);
+}
+
+export function searchOsWorkspaceApps(
+	db: DbQueryClient,
+	organizationId: string,
+	viewer: OsWorkspaceViewer,
+	options: { query: string; limit: number },
+) {
+	const gadgets = coreTable(db, d1OsGadgets);
+	const workspaces = coreTable(db, d1OsWorkspaces);
+	const name = sql`lower(${gadgets.name})`;
+	const text = sql`lower(${gadgets.name} || ' workspace app ' || ${workspaces.name} || ' ' || coalesce(${gadgets.description}, ''))`;
+	const terms = options.query.toLowerCase().split(/\s+/).filter(Boolean);
+	const nameMatch = and(...terms.map((term) => containsText(db, name, term)));
+	return db
+		.select({
+			id: gadgets.id,
+			name: gadgets.name,
+			description: gadgets.description,
+			workspaceId: gadgets.workspaceId,
+			workspaceName: sql<string>`${workspaces.name}`.as("workspace_name"),
+		})
+		.from(gadgets)
+		.innerJoin(workspaces, eq(workspaces.id, gadgets.workspaceId))
+		.where(
+			and(
+				eq(gadgets.organizationId, organizationId),
+				eq(workspaces.organizationId, organizationId),
+				eq(gadgets.status, "active"),
+				isNotNull(gadgets.currentRevisionId),
+				eq(workspaces.status, "active"),
+				osWorkspaceVisibleToPredicate(viewer, db),
+				...terms.map((term) => containsText(db, text, term)),
+			),
+		)
+		.orderBy(
+			desc(
+				sql`case when ${name} = ${terms.join(" ")} then 2 when ${nameMatch} then 1 else 0 end`,
+			),
+			asc(gadgets.name),
+			asc(gadgets.id),
+		)
+		.limit(options.limit);
 }
 
 export async function updateOsGadget(

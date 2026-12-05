@@ -43,6 +43,9 @@ const reads = vi.hoisted(() => ({
 	skills: vi.fn(async (_limit: number): Promise<unknown> => ({ entries: [] })),
 	runs: vi.fn(async (_limit: number): Promise<unknown> => ({ runs: [] })),
 	workApps: vi.fn(async (): Promise<unknown> => ({ items: [] })),
+	workItems: vi.fn(async (): Promise<unknown> => ({ data: [] })),
+	tedis: vi.fn(async (): Promise<unknown> => ({ data: [] })),
+	installedApps: vi.fn(async (): Promise<unknown> => ({ items: [] })),
 	preferences: vi.fn(async (): Promise<unknown> => ({ items: [] })),
 	activeWorkspaces: vi.fn(async (): Promise<unknown> => ({ items: [] })),
 	navigate: vi.fn(),
@@ -97,6 +100,22 @@ vi.mock("@/lib/os-query-options", async (importOriginal) => {
 		workAppsQueryOptions: () => ({
 			...original.workAppsQueryOptions(),
 			queryFn: () => reads.workApps(),
+		}),
+		workItemListQueryOptions: (
+			input: Parameters<typeof original.workItemListQueryOptions>[0],
+		) => ({
+			...original.workItemListQueryOptions(input),
+			queryFn: () => reads.workItems(),
+		}),
+		tediRosterQueryOptions: (
+			...args: Parameters<typeof original.tediRosterQueryOptions>
+		) => ({
+			...original.tediRosterQueryOptions(...args),
+			queryFn: () => reads.tedis(),
+		}),
+		workspaceAppSearchQueryOptions: (query: string, limit: number) => ({
+			...original.workspaceAppSearchQueryOptions(query, limit),
+			queryFn: () => reads.installedApps(),
 		}),
 		workspacePreferencesQueryOptions: () => ({
 			...original.workspacePreferencesQueryOptions(),
@@ -693,6 +712,8 @@ describe("mounted palette resource states", () => {
 		expect(document.body.textContent).toContain("Go to");
 		expect(document.body.textContent).toContain("Pine Studio");
 		await search("nothing-matches-this");
+		await vi.waitFor(() => expect(reads.installedApps).toHaveBeenCalled());
+		await settled();
 		expect(document.body.textContent).not.toContain(
 			"No matching pages or resources",
 		);
@@ -769,6 +790,7 @@ describe("mounted palette resource states", () => {
 			"No matching pages or resources",
 		);
 		await act(async () => resolve({ data: [] }));
+		await vi.waitFor(() => expect(reads.installedApps).toHaveBeenCalled());
 		await settled();
 		expect(
 			document.querySelector('[aria-label="Loading resources"]'),
@@ -875,6 +897,8 @@ describe("mounted palette resource states", () => {
 		])
 			expect(read).toHaveBeenCalledTimes(2);
 		await search("nothing-matches-this");
+		await vi.waitFor(() => expect(reads.installedApps).toHaveBeenCalled());
+		await settled();
 		expect(document.body.textContent).toContain(
 			"No matches in available pages or resources",
 		);

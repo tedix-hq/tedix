@@ -455,6 +455,9 @@ export const commandPaletteWorkspaceAppsQueryOptions = (workspaceId: string) =>
 		getNextPageParam: (page) => page.nextOffset ?? undefined,
 	});
 
+export const workspaceAppSearchQueryOptions = (query: string, limit: number) =>
+	osQuery.osWorkspaces.gadgets.search.queryOptions({ input: { query, limit } });
+
 /**
  * Home's run set and transcript. The realtime lane patches both entries by
  * exact key, so the reads, the focus-convergence invalidations, and the realtime

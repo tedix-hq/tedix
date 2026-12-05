@@ -108,6 +108,7 @@ import {
 	OsWorkspaceResourceSlotSchema,
 	OsWorkspaceResourceStatusSchema,
 	OsWorkspaceStatusSchema,
+	OsWorkspaceAppSearchItemSchema,
 	WorkspaceRecoveryDrillInputSchema,
 	WorkspaceRecoveryDrillResultSchema,
 	OsWorkspaceVisibilitySchema,
@@ -1369,6 +1370,23 @@ export const osWorkspacesContract = oc
 						truncated: z.boolean(),
 					}),
 				),
+			search: oc
+				.route({ method: "GET", summary: "Search apps in visible workspaces" })
+				.input(
+					z.strictObject({
+						query: z
+							.string()
+							.trim()
+							.min(1)
+							.max(200)
+							.refine(
+								(value) => value.split(/\s+/).length <= 12,
+								"Use at most 12 search terms",
+							),
+						limit: listLimitSchema,
+					}),
+				)
+				.output(z.object({ items: z.array(OsWorkspaceAppSearchItemSchema) })),
 			list: oc
 				.route({
 					method: "GET",

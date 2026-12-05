@@ -206,6 +206,49 @@ async function seed(env: CloudflareEnv) {
 const notFound = { code: "NOT_FOUND" };
 
 describe("private OS workspaces", () => {
+	it("searches installed apps only in workspaces the viewer can see", async () => {
+		const env = createEnv();
+		const { workspace, team } = await seed(env);
+		const owner = member(env, OWNER);
+		const install = async (
+			workspaceId: string,
+			name: string,
+			description?: string,
+		) => {
+			const { gadget } = await owner.gadgets.create({
+				workspaceId,
+				name,
+				description,
+			});
+			await owner.gadgets.revise({
+				workspaceId,
+				gadgetId: gadget.id,
+				manifest: { entry: "main.ts", capabilities: [] },
+			});
+			return gadget.id;
+		};
+		const privateApp = await install(workspace.id, "Dashboard");
+		const teamApp = await install(team.id, "Regional Dashboard");
+		const descriptionMatch = await install(
+			team.id,
+			"Activity viewer",
+			"Dashboard",
+		);
+		expect(
+			(await owner.gadgets.search({ query: "dashboard", limit: 10 })).items.map(
+				(row) => row.id,
+			),
+		).toEqual([privateApp, teamApp, descriptionMatch]);
+		expect(
+			(
+				await member(env, OTHER).gadgets.search({
+					query: "dashboard",
+					limit: 1,
+				})
+			).items.map((row) => row.id),
+		).toEqual([teamApp]);
+	});
+
 	it("are created owned by the calling member and visible to them", async () => {
 		const env = createEnv();
 		const { workspace, output } = await seed(env);

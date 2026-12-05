@@ -89,7 +89,27 @@ function pinnedRevision(runId: string) {
 }
 
 export const skillHandlers: Record<string, (input: never) => unknown> = {
-	"tedis/list": (input: Pagination | undefined) => paginate(TEDIS, input),
+	"tedis/list": (input: (Pagination & { search?: string }) | undefined) => {
+		const terms = input?.search?.toLowerCase().trim().split(/\s+/) ?? [];
+		return paginate(
+			TEDIS.filter((tedi) => {
+				const role =
+					tedi.id === TEDI_MILES ? delegationProfile(tedi.id).activeRole : null;
+				const fields = [
+					tedi.displayName,
+					tedi.name,
+					tedi.slug,
+					tedi.personality,
+					role?.roleName,
+					role?.careerStage,
+				];
+				return terms.every((term) =>
+					fields.some((field) => field?.toLowerCase().includes(term)),
+				);
+			}),
+			input,
+		);
+	},
 	"tedis/get": (input: { tediId: string }) => {
 		const tedi = TEDIS.find((row) => row.id === input.tediId);
 		if (!tedi) throw new RpcError("NOT_FOUND", "Tedi not found");

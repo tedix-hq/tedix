@@ -951,6 +951,13 @@ export const OsGadgetSchema = z.object({
 	updatedAt: z.string(),
 });
 
+export const OsWorkspaceAppSearchItemSchema = OsGadgetSchema.pick({
+	id: true,
+	name: true,
+	description: true,
+	workspaceId: true,
+}).extend({ workspaceName: z.string() });
+
 /** One immutable gadget revision; `revision` is a per-gadget 1-based counter. */
 export const OsGadgetRevisionSchema = z.object({
 	id: z.string().uuid(),

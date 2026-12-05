@@ -82,6 +82,82 @@ try {
 		assert.equal(response.status(), 200);
 		return (await response.json()).json.workspace;
 	};
+	const rpc = async (procedure: string, json: unknown) => {
+		const response = await page.request.post(`${origin}/api/rpc/${procedure}`, {
+			data: { json },
+		});
+		assert(response.ok(), `${procedure}: ${await response.text()}`);
+		return (await response.json()).json;
+	};
+	const appWorkspace = await createWorkspace("Palette Operations");
+	const { gadget } = await rpc("osWorkspaces/gadgets/create", {
+		workspaceId: appWorkspace.id,
+		name: "Regional Dashboard",
+	});
+	await rpc("osWorkspaces/gadgets/revise", {
+		workspaceId: appWorkspace.id,
+		gadgetId: gadget.id,
+		manifest: { entry: "tedix:app/office", capabilities: [] },
+	});
+	const openSearch = async (query: string) => {
+		await page.keyboard.press("ControlOrMeta+k");
+		await paletteDialog.getByRole("combobox").fill(query);
+	};
+	const result = (name: RegExp) => paletteDialog.getByRole("option", { name });
+
+	await page.goto(origin);
+	await page.getByText("Quick search…", { exact: true }).waitFor();
+	await openSearch("work");
+	await result(/Palette Operations/).waitFor();
+	assert.match(
+		await paletteDialog.getByRole("option").first().innerText(),
+		/^Go to Work\n/,
+	);
+	await page.keyboard.press("Escape");
+	await paletteDialog.waitFor({ state: "hidden" });
+
+	const workTitle = "Rebuild the churn cohort query with paging";
+	await openSearch(workTitle);
+	await result(new RegExp(workTitle)).click();
+	await page.waitForURL("**/work/items/00000070-0000-4000-8000-000000000001");
+	await openSearch("00000070");
+	await result(new RegExp(workTitle)).waitFor();
+	await page.keyboard.press("Escape");
+	await paletteDialog.waitFor({ state: "hidden" });
+
+	const roster = await rpc("tedis/list", { limit: 20 });
+	const tedi = roster.data.find(
+		(row: { id: string }) => row.id === "00000010-0000-4000-8000-000000000002",
+	);
+	assert(tedi);
+	const tediResult = paletteDialog.getByRole("option").filter({
+		hasText: tedi.displayName ?? tedi.name,
+	});
+	await openSearch(tedi.displayName ?? tedi.name);
+	await tediResult.waitFor();
+	await page.keyboard.press("Escape");
+	await paletteDialog.waitFor({ state: "hidden" });
+	await openSearch("revenue analyst");
+	await tediResult.click();
+	await page.waitForURL(`**/team/${tedi.id}`);
+
+	await openSearch("dark mode");
+	await result(/^Theme/).click();
+	await page.waitForURL("**/account/settings");
+	await page.getByLabel("Appearance", { exact: true }).waitFor();
+
+	await openSearch("Regional Dashboard app");
+	await result(/Regional Dashboard/).click();
+	await page.waitForURL(
+		(url) =>
+			url.pathname === `/workspace/${appWorkspace.id}` &&
+			url.searchParams.get("workpiece") === `gadget:${gadget.id}`,
+	);
+
+	console.log(
+		"Quick search ranks Work first and opens Work, tedi, app and theme results",
+	);
+
 	// Put the target beyond both the palette page and the API's maximum page size.
 	for (let i = 0; i < 205; i++) {
 		await createWorkspace(`AA Workspace ${String(i).padStart(3, "0")}`);
@@ -98,9 +174,7 @@ try {
 	assert(!firstPage.items.some((row: { id: string }) => row.id === target.id));
 	await page.goto(origin);
 	await page.getByText("Quick search…", { exact: true }).click();
-	const input = page.getByPlaceholder(
-		"Search pages, workspaces, documents, apps, skills…",
-	);
+	const input = paletteDialog.getByRole("combobox");
 	await input.fill("BOOKS reference");
 	await page.getByText(target.name, { exact: true }).click();
 	await page.waitForURL(`**/workspace/${target.id}`);
@@ -201,6 +275,15 @@ try {
 		.filter({ hasText: "Quarterly plan" })
 		.waitFor({ state: "detached" });
 	console.log("Cmd+P opens an older file and runs workspace commands");
+
+	const logoutRequest = "**/auth/session-broker/start?operation=logout";
+	await page.route(logoutRequest, (route) =>
+		route.fulfill({ body: "Fixture sign-out destination" }),
+	);
+	await openSearch("sign out");
+	await result(/^Sign out/).click();
+	await page.waitForURL(logoutRequest);
+	console.log("Sign out opens the session broker's logout operation");
 } finally {
 	await browser?.close();
 	await server.stop();

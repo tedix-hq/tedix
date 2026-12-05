@@ -848,6 +848,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					excludeDisposition?: string;
 					workKind?: string;
 					projectId?: string;
+					idPrefix?: string;
 					titleContains?: string;
 					mattersThrough?: string;
 					needsProject?: true;
@@ -874,6 +875,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					(input?.workKind === undefined || row.workKind === input.workKind) &&
 					(input?.projectId === undefined ||
 						row.projectId === input.projectId) &&
+					(input?.idPrefix === undefined ||
+						row.id.startsWith(input.idPrefix.toLowerCase())) &&
 					(input?.titleContains === undefined ||
 						row.title
 							.toLowerCase()

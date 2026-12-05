@@ -13,6 +13,7 @@ import {
 	PencilSimple,
 	Plus,
 	Pulse,
+	SignOut,
 	SquaresFour,
 	Stack,
 	X,
@@ -47,15 +48,20 @@ import {
 	commandPaletteWorkspacesQueryOptions,
 	skillCatalogQueryOptions,
 	skillRunHistoryQueryOptions,
+	tediRosterQueryOptions,
 	workAppsQueryOptions,
+	workItemListQueryOptions,
+	workspaceAppSearchQueryOptions,
 	workspacePreferencesQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/os-query-options";
 import { canvasDocKey } from "@/lib/canvas-search";
+import { clearAppRuntimeCodeStore } from "@/lib/app-runtime-code-store";
 import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { openableWorkViews, WORK_VIEWS, type WorkView } from "@/lib/work-views";
 import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
+import { OS_LOGOUT_PATH } from "@/shared/session-status";
 
 // Other resource groups remain bounded; workspace search loads every page.
 const PALETTE_LIST_LIMIT = 12;
@@ -87,6 +93,8 @@ type PaletteCommand = {
 	shortcut?: string;
 	disabled?: boolean;
 	fuzzyTitle?: boolean;
+	searchName?: string;
+	serverMatch?: boolean;
 	workspace?: {
 		id: string;
 		name: string;
@@ -131,9 +139,11 @@ function pageCommands(
 			{
 				id: `page-${page.id}`,
 				title: `Go to ${page.label}`,
+				searchName: page.label,
 				description: [
 					chain.map((parent) => parent.label).join(" · "),
 					page.description,
+					page.id === "work" ? "Home" : undefined,
 				]
 					.filter(Boolean)
 					.join(" · "),
@@ -226,21 +236,32 @@ function matchesCommand(command: PaletteCommand, query: string): boolean {
 function commandScore(command: PaletteCommand, query: string): number {
 	const tokens = queryTokens(query);
 	if (tokens.length === 0) return 1;
-	const title = command.title.toLowerCase();
 	const typed = tokens.join(" ");
+	const score = Math.max(
+		nameScore(command.title, tokens, typed),
+		command.searchName ? nameScore(command.searchName, tokens, typed) : 0,
+	);
+	if (score) return score;
+	if (command.fuzzyTitle) {
+		const match = fuzzyMatch(command.title, typed);
+		// Keep any subsequence below a substring while preserving its rank.
+		if (match) return 1.5 + Math.atan(match.score) / Math.PI;
+	}
+	const haystack = `${command.title} ${command.description}`.toLowerCase();
+	return command.serverMatch ||
+		tokens.every((token) => haystack.includes(token))
+		? 1
+		: 0;
+}
+
+function nameScore(name: string, tokens: string[], typed: string): number {
+	const title = name.toLowerCase();
 	if (title === typed) return 5;
 	if (title.startsWith(typed)) return 4;
 	const words = title.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 	if (tokens.every((token) => words.some((word) => word.startsWith(token))))
 		return 3;
-	if (tokens.every((token) => title.includes(token))) return 2;
-	if (command.fuzzyTitle) {
-		const match = fuzzyMatch(title, typed);
-		// Keep any subsequence below a substring while preserving its rank.
-		return match ? 1 + Math.atan(match.score) / Math.PI : 0;
-	}
-	const haystack = `${title} ${command.description.toLowerCase()}`;
-	return tokens.every((token) => haystack.includes(token)) ? 1 : 0;
+	return tokens.every((token) => title.includes(token)) ? 2 : 0;
 }
 
 /**
@@ -381,6 +402,20 @@ export function OsCommandPalette({
 	const [query, setQuery] = useState("");
 	const commandsOnly = query.startsWith(">");
 	const searchQuery = commandsOnly ? query.slice(1) : query;
+	const lookupText = commandsOnly ? "" : queryTokens(searchQuery).join(" ");
+	const [debouncedLookup, setDebouncedLookup] = useState("");
+	useEffect(() => {
+		if (!open || !lookupText) {
+			setDebouncedLookup("");
+			return;
+		}
+		const timer = window.setTimeout(() => setDebouncedLookup(lookupText), 120);
+		return () => window.clearTimeout(timer);
+	}, [open, lookupText]);
+	const lookupReady = open && !!lookupText && lookupText === debouncedLookup;
+	const canSearchWork = !!lookupText && lookupText.length <= 200;
+	const canSearchTerms = canSearchWork && lookupText.split(" ").length <= 12;
+	const isWorkId = /^[0-9a-f-]{6,36}$/.test(lookupText);
 	// A "New …" command hides the search and shows its dialog in the same
 	// place, so the page that opened the palette needs no dialog of its own.
 	const [creating, setCreating] = useState<PaletteCreateKind | null>(null);
@@ -427,6 +462,28 @@ export function OsCommandPalette({
 		...appListQueryOptions(PALETTE_LIST_LIMIT),
 		enabled: open && !currentWorkspaceId,
 		staleTime: 30_000,
+	});
+	const workTitles = useQuery({
+		...workItemListQueryOptions({
+			titleContains: lookupText,
+			limit: PALETTE_LIST_LIMIT,
+		}),
+		enabled: lookupReady && canSearchWork,
+	});
+	const workIds = useQuery({
+		...workItemListQueryOptions({
+			idPrefix: lookupText,
+			limit: PALETTE_LIST_LIMIT,
+		}),
+		enabled: lookupReady && isWorkId,
+	});
+	const tedis = useQuery({
+		...tediRosterQueryOptions(PALETTE_LIST_LIMIT, { search: lookupText }),
+		enabled: lookupReady && canSearchTerms,
+	});
+	const installedApps = useQuery({
+		...workspaceAppSearchQueryOptions(lookupText, PALETTE_LIST_LIMIT),
+		enabled: lookupReady && canSearchTerms,
 	});
 	const workspaceOutputs = useInfiniteQuery({
 		...commandPaletteWorkspaceOutputsQueryOptions(currentWorkspaceId ?? ""),
@@ -493,10 +550,21 @@ export function OsCommandPalette({
 			: []),
 		{ label: "Skills", query: skills },
 		{ label: "Recent runs", query: runs },
+		...(lookupReady && canSearchWork
+			? [{ label: "Work Items", query: workTitles }]
+			: []),
+		...(lookupReady && isWorkId ? [{ label: "Work IDs", query: workIds }] : []),
+		...(lookupReady && canSearchTerms
+			? [
+					{ label: "Tedis", query: tedis },
+					{ label: "Workspace apps", query: installedApps },
+				]
+			: []),
 	];
 	const loadingResources =
 		!commandsOnly &&
-		(resources.some(({ query }) => query.isPending) ||
+		((canSearchWork && !lookupReady) ||
+			resources.some(({ query }) => query.isPending) ||
 			(searchingWorkspace &&
 				[workspaceOutputs, workspaceApps].some(
 					(query) => query.hasNextPage && !query.isError,
@@ -617,7 +685,9 @@ export function OsCommandPalette({
 					.map((app) => ({
 						id: `app-${app.id}`,
 						title: app.name,
-						description: "Workspace app",
+						description: ["Workspace app", app.description]
+							.filter(Boolean)
+							.join(" · "),
 						icon: AppWindow,
 						fuzzyTitle: true,
 						run: () => openWorkspaceItem(currentWorkspaceId, "gadget", app.id),
@@ -630,6 +700,54 @@ export function OsCommandPalette({
 					run: () =>
 						void navigate({ to: "/apps/$appId", params: { appId: app.id } }),
 				}));
+		const installedAppCommands: PaletteCommand[] = (
+			lookupReady && canSearchTerms ? (installedApps.data?.items ?? []) : []
+		)
+			.filter((app) => app.workspaceId !== currentWorkspaceId)
+			.map((app) => ({
+				id: `workspace-app-${app.id}`,
+				title: app.name,
+				description: ["Workspace app", app.workspaceName, app.description]
+					.filter(Boolean)
+					.join(" · "),
+				icon: AppWindow,
+				run: () => openWorkspaceItem(app.workspaceId, "gadget", app.id),
+			}));
+		const workItems = new Map(
+			(lookupReady
+				? [
+						...(canSearchWork ? (workTitles.data?.data ?? []) : []),
+						...(isWorkId ? (workIds.data?.data ?? []) : []),
+					]
+				: []
+			).map((item) => [item.id, item]),
+		);
+		const workItemCommands: PaletteCommand[] = [...workItems.values()].map(
+			(item) => ({
+				id: `work-item-${item.id}`,
+				title: item.title,
+				searchName: item.id,
+				description: `Work Item · ${item.id.slice(0, 8)}`,
+				icon: SURFACE_ICONS.work,
+				run: () =>
+					void navigate({
+						to: "/work/items/$workItemId",
+						params: { workItemId: item.id },
+					}),
+			}),
+		);
+		const tediCommands: PaletteCommand[] = (
+			lookupReady && canSearchTerms ? (tedis.data?.data ?? []) : []
+		).map((tedi) => ({
+			id: `tedi-${tedi.id}`,
+			title: tedi.displayName ?? tedi.name,
+			searchName: tedi.name,
+			description: "Tedi",
+			serverMatch: true, // The roster can match active role assignments.
+			icon: SURFACE_ICONS.team,
+			run: () =>
+				void navigate({ to: "/team/$tediId", params: { tediId: tedi.id } }),
+		}));
 		const skillEntries = skills.data?.entries ?? [];
 		const skillTitles = new Map(
 			skillEntries.map((skill) => [skill.id, skill.title]),
@@ -672,6 +790,25 @@ export function OsCommandPalette({
 		}, workViews);
 
 		const create = createCommands(setCreating, !!currentWorkspaceId);
+		const accountCommands: PaletteCommand[] = [
+			{
+				id: "theme",
+				title: "Theme",
+				description: "Appearance · choose light mode, dark mode, or system",
+				icon: GearSix,
+				run: () => void navigate({ to: "/account/settings" }),
+			},
+			{
+				id: "sign-out",
+				title: OS_COPY.navigation.signOut,
+				description: "Sign out of Tedix",
+				icon: SignOut,
+				run: () => {
+					void clearAppRuntimeCodeStore();
+					window.location.assign(OS_LOGOUT_PATH);
+				},
+			},
+		];
 		const commands: PaletteCommand[] = [];
 		const {
 			closeTab,
@@ -785,7 +922,7 @@ export function OsCommandPalette({
 			{
 				id: "commands",
 				label: currentWorkspaceId ? "Commands" : "Create",
-				items: [...commands, ...create],
+				items: [...commands, ...create, ...accountCommands],
 			},
 			{ id: "pages", label: "OS", items: pages },
 			{ id: "work-views", label: "Work views", items: workViewItems },
@@ -800,20 +937,35 @@ export function OsCommandPalette({
 				items: outputCommands,
 			},
 			{ id: "apps", label: "Apps", items: appCommands },
+			{
+				id: "workspace-apps",
+				label: "Workspace apps",
+				items: installedAppCommands,
+			},
+			{ id: "work-items", label: "Work Items", items: workItemCommands },
+			{ id: "tedis", label: "Tedis", items: tediCommands },
 			{ id: "skills", label: "Skills", items: skillCommands },
 			{ id: "runs", label: "Recent runs", items: runCommands },
 		];
 	}, [
 		apps.data,
+		canSearchTerms,
+		canSearchWork,
 		commandsOnly,
 		currentWorkspaceId,
+		installedApps.data,
+		isWorkId,
+		lookupReady,
 		navigate,
 		pathname,
 		locale,
 		outputs.data,
 		runs.data,
 		skills.data,
+		tedis.data,
 		workApps.data,
+		workIds.data,
+		workTitles.data,
 		workspaceActions,
 		workspaceApps.data,
 		workspaceOutputs.data,
@@ -857,19 +1009,12 @@ export function OsCommandPalette({
 				),
 			].filter((group) => group.items.length > 0);
 		}
-		// The group holding the best match comes first.
-		return groups
-			.map((group, index) => {
-				const items = rankCommands(group.items, searchQuery, lastOpenedAt);
-				return {
-					group: { ...group, items },
-					index,
-					best: items[0] ? commandScore(items[0], searchQuery) : 0,
-				};
-			})
-			.filter((entry) => entry.best > 0)
-			.sort((left, right) => right.best - left.best || left.index - right.index)
-			.map((entry) => entry.group);
+		const items = rankCommands(
+			groups.flatMap((group) => group.items),
+			searchQuery,
+			lastOpenedAt,
+		);
+		return items.length ? [{ id: "matches", label: "Results", items }] : [];
 	}, [commandsOnly, currentWorkspaceId, groups, lastOpenedAt, searchQuery]);
 	const resultCount = filteredGroups.reduce(
 		(sum, group) => sum + group.items.length,
@@ -959,8 +1104,8 @@ export function OsCommandPalette({
 				leading={<MagnifyingGlass size={16} className="text-kumo-subtle" />}
 				placeholder={
 					currentWorkspaceId
-						? "Search workspace files and apps, or type > for commands"
-						: "Search pages, workspaces, documents, apps, skills…"
+						? "Search files, apps, work, and more, or type > for commands"
+						: "Search pages, work, tedis, apps, and more…"
 				}
 			/>
 			<CommandPalette.List>

@@ -97,6 +97,7 @@ import {
 	listOsGadgetRevisions,
 	listOsGadgets,
 	restoreOsGadget,
+	searchOsWorkspaceApps,
 	updateOsGadget,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { osGadgetCodeSha256 } from "@tedix/db/queries/os-workspaces/gadget-code";
@@ -544,6 +545,21 @@ const workApps = readOs.gadgets.workApps.handler(async ({ input, context }) => {
 		truncated: rows.length > input.limit,
 	};
 });
+
+const gadgetsSearch = readOs.gadgets.search.handler(
+	async ({ input, context }) => {
+		const { resolveOsWorkspaceViewer } =
+			await import("../../services/os-workspace-visibility");
+		return {
+			items: await searchOsWorkspaceApps(
+				queryDb(context),
+				requireOrgId(context),
+				await resolveOsWorkspaceViewer(context),
+				input,
+			),
+		};
+	},
+);
 
 const gadgetsList = readOs.gadgets.list.handler(async ({ input, context }) => {
 	const workspace = await requireWorkspace(context, input.workspaceId);
@@ -3189,6 +3205,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		installOutputEditor,
 		installWorkDefaults,
 		workApps,
+		search: gadgetsSearch,
 		list: gadgetsList,
 		create: gadgetsCreate,
 		get: gadgetsGet,
