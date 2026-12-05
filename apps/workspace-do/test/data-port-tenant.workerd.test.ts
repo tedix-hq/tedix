@@ -142,12 +142,14 @@ describe("workspace agent data storage", () => {
 			).bind(
 				originalStart,
 				JSON.stringify({
-					terminalFingerprint: await sha256Hex(`error:${message}`),
+					terminalFingerprint: await sha256Hex(
+						"error:Workflow execution failed",
+					),
 				}),
 				now.toISOString(),
 				failureKey,
 				failure.length,
-				now.toISOString(),
+				new Date(now.getTime() - 2000).toISOString(),
 				JSON.stringify({ executionEpoch: 1, error: { message } }),
 				now.toISOString(),
 			),
@@ -183,6 +185,20 @@ describe("workspace agent data storage", () => {
 				],
 			}),
 		]);
+
+		await DB.prepare(
+			"INSERT INTO skill_run_artifacts (id, run_id, path, outcome, content_inline, size_bytes, attempt, created_at) VALUES ('retry', 'track-restarted', 'epochs/0/steps/x:write-current-ledger/1/attempts/2.json', 'success', '{}', 2, 2, ?)",
+		)
+			.bind(new Date(now.getTime() - 1000).toISOString())
+			.run();
+		const retryHealth = await data.factoryHealth({});
+		expect(retryHealth.factories[0]?.runs[0]).toMatchObject({
+			runId: "track-restarted",
+			executionEpoch: 0,
+			status: "failed",
+			error: null,
+			failedStep: null,
+		});
 	});
 
 	test("rejects revision and sheet-block R2 writes after the organization purge fence", async () => {

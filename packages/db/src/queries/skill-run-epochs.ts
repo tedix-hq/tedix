@@ -1,6 +1,6 @@
 import { summarizeRunError } from "@tedix/api-contract/utils/run-error";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, like, notLike, or, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { anyIds } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
@@ -27,6 +27,7 @@ interface EpochEvidence {
 		"status" | "startedAt" | "completedAt" | "error"
 	>;
 	failures: FailureArtifact[];
+	lastAttempt?: FailureArtifact | null;
 }
 
 interface FailureArtifact {
@@ -75,6 +76,7 @@ export async function listWorkflowRunEpochEvidence(
 			executionEpoch: runs.executionEpoch,
 			error: sql<string | null>`substr(${runs.error}, 1, 1200)`.as("run_error"),
 			path: artifacts.path,
+			outcome: artifacts.outcome,
 			content: artifacts.contentInline,
 			key: artifacts.contentR2Key,
 			size: artifacts.sizeBytes,
@@ -100,15 +102,20 @@ export async function listWorkflowRunEpochEvidence(
 					),
 					and(
 						eq(artifacts.outcome, "failure"),
-						or(
-							like(artifacts.path, "outputs/x:%.error.json"),
-							like(artifacts.path, "epochs/%/steps/x:%/attempts/%.json"),
-						),
+						like(artifacts.path, "outputs/x:%.error.json"),
+					),
+					and(
+						like(artifacts.path, "epochs/%/steps/x:%/attempts/%.json"),
+						notLike(artifacts.path, "epochs/%/steps/x:%/attempts/%/%"),
 					),
 				),
 			),
 		)
-		.orderBy(desc(artifacts.createdAt), desc(artifacts.path));
+		.orderBy(
+			desc(artifacts.createdAt),
+			desc(artifacts.attempt),
+			desc(artifacts.path),
+		);
 
 	const evidence = new Map<string, RunEvidence>();
 	const finalFailures = new Map<string, FailureArtifact[]>();
@@ -149,15 +156,20 @@ export async function listWorkflowRunEpochEvidence(
 			}
 			const epoch = Number((marker ?? attempt)?.[1]);
 			if (epoch > row.executionEpoch) continue;
-			const entry = run.epochs.get(epoch) ?? { failures: [] };
+			const entry: EpochEvidence = run.epochs.get(epoch) ?? { failures: [] };
 			run.epochs.set(epoch, entry);
 			if (attempt) {
-				entry.failures.push({
-					step: decodeURIComponent(attempt[2]!),
-					executionEpoch: epoch,
-					content: row.content,
-					key,
-				});
+				const failure =
+					row.outcome === "failure"
+						? {
+								step: decodeURIComponent(attempt[2]!),
+								executionEpoch: epoch,
+								content: row.content,
+								key,
+							}
+						: null;
+				if (entry.lastAttempt === undefined) entry.lastAttempt = failure;
+				if (failure) entry.failures.push(failure);
 				continue;
 			}
 			const body = JSON.parse(row.content ?? "null") as ArtifactBody | null;
@@ -226,7 +238,7 @@ export async function listWorkflowRunEpochEvidence(
 			const storedError = epoch.history?.error ?? null;
 			const failure =
 				status === "failed"
-					? await findFailedStep(epoch, storedError, bucket)
+					? await findFailedStep(epoch, storedError, bucket, !storedError)
 					: undefined;
 			previousEpochs.push({
 				executionEpoch,
@@ -268,8 +280,10 @@ async function findFailedStep(
 	epoch: EpochEvidence,
 	error: string | null,
 	bucket?: Pick<R2Bucket, "get">,
+	useLastAttempt = false,
 ) {
 	const summary = summarizeRunError(error);
+	let lastAttemptFailure: { step: string; message: string } | undefined;
 	for (const failure of epoch.failures) {
 		const body = await readFailure(failure, bucket);
 		if (
@@ -280,6 +294,9 @@ async function findFailedStep(
 		const message =
 			typeof body?.error === "object" ? body.error?.message : null;
 		if (typeof message !== "string") continue;
+		if (useLastAttempt && failure === epoch.lastAttempt) {
+			lastAttemptFailure = { step: failure.step, message };
+		}
 		if (epoch.terminal?.fingerprint) {
 			if ((await sha256Hex(`error:${message}`)) === epoch.terminal.fingerprint)
 				return { step: failure.step, message };
@@ -290,4 +307,7 @@ async function findFailedStep(
 			return { step: failure.step, message };
 		}
 	}
+	// A restart can leave only the terminal marker and this epoch's attempts.
+	// A successful final attempt makes earlier retry failures ineligible here.
+	return lastAttemptFailure;
 }
