@@ -1710,6 +1710,13 @@ function notBeforeRetryAt(detail: string, fallback: number): number {
 	return Number.isFinite(parsed) && parsed > Date.now() ? parsed : fallback;
 }
 
+function isSharedDeferral(detail: unknown): boolean {
+	return (
+		typeof detail === "string" &&
+		/^(?:Deferred|Waiting\.|Waiting after two deferrals\.)/.test(detail)
+	);
+}
+
 function savedAdmissionReasons(note: string | undefined): unknown[] {
 	const prefix = "Error: Admission not ready:";
 	if (!note?.startsWith(prefix)) return [];
@@ -6045,7 +6052,14 @@ export class LaneDispatcher {
 				// agent's saved wait, including after a dispatcher restart.
 				if (
 					previous?.phase === "deferred" &&
-					previous.sharedDeferral &&
+					(previous.sharedDeferral ||
+						(previous.admissionRetryAt !== undefined &&
+							((previous.notBeforeDeferred &&
+								isSharedDeferral(previous.note)) ||
+								savedAdmissionReasons(previous.note).some(
+									(reason) =>
+										isRecord(reason) && isSharedDeferral(reason.detail),
+								)))) &&
 					!(
 						previous.laneResult?.outcome === "deferred" &&
 						previous.laneResult.notBefore
@@ -9570,7 +9584,7 @@ export class LaneDispatcher {
 					}
 					receipt.phase = "deferred";
 					receipt.notBeforeDeferred = true;
-					receipt.sharedDeferral = notBeforeDetail.startsWith("Deferred");
+					receipt.sharedDeferral = isSharedDeferral(notBeforeDetail);
 					receipt.note = notBeforeDetail.slice(0, 1800);
 					receipt.admissionRefusals = (previous?.admissionRefusals ?? 0) + 1;
 					const backoff =
@@ -10216,7 +10230,7 @@ export class LaneDispatcher {
 				);
 				if (readiness.ready !== true) {
 					receipt.sharedDeferral = readiness.reasons.some((reason) =>
-						reason.detail.startsWith("Deferred"),
+						isSharedDeferral(reason.detail),
 					);
 					if (
 						readiness.reasons.length > 0 &&

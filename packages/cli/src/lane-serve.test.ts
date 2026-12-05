@@ -15121,42 +15121,57 @@ describe("structured dispatcher outcomes", () => {
 		f.releases[1]!();
 		await restarted.drain();
 	});
-	it("wakes shared deferrals without waiting for a refused admission's back-off", async () => {
-		const f = fixture();
-		f.items.splice(1);
-		f.control.readiness = {
-			ready: false,
-			reasons: [
-				{
-					detail:
-						"Deferred 2 times for the same reason: Waiting on publication",
-				},
-			],
-		};
-		await f.dispatcher.tick();
-		await f.dispatcher.drain();
-		const path = join(f.dir, `${item().id}-2.json`);
-		const saved = JSON.parse(readFileSync(path, "utf8"));
-		expect(saved.sharedDeferral).toBe(true);
-		expect(saved.admissionRetryAt).toBeGreaterThan(Date.now());
-		const blocked = f.restart();
-		await blocked.tick();
-		const reads = () =>
-			f.events.filter((event) => event.verb === "readiness").length;
-		const before = reads();
-		await blocked.tick();
-		expect(reads()).toBe(before);
-		expect(f.releases).toHaveLength(0);
-		f.control.readiness = { ready: true, reasons: [] };
-		const restarted = f.restart();
-		await restarted.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await restarted.drain();
-		expect(
-			f.events.filter((e) => e.verb === "start" && e.args[4] === "work"),
-		).toHaveLength(1);
-	});
+	it.each([
+		{
+			detail: "Deferred 2 times for the same reason: Waiting on publication",
+			code: undefined,
+		},
+		{
+			detail:
+				"Waiting after two deferrals. Waiting on publication. Update the Work when the blocker clears.",
+			code: "not_before",
+		},
+	])(
+		"wakes a shared deferral before its retry deadline ($detail)",
+		async ({ detail, code }) => {
+			const f = fixture();
+			f.items.splice(1);
+			f.control.readiness = {
+				ready: false,
+				reasons: [{ detail, ...(code ? { code } : {}) }],
+			};
+			await f.dispatcher.tick();
+			await f.dispatcher.drain();
+			const path = join(f.dir, `${item().id}-2.json`);
+			const saved = JSON.parse(readFileSync(path, "utf8"));
+			expect(saved.sharedDeferral).toBe(true);
+			expect(saved.admissionRetryAt).toBeGreaterThan(Date.now());
+			if (code) {
+				// A receipt written by the old CLI saved the reason but missed the hold.
+				writeFileSync(
+					path,
+					JSON.stringify({ ...saved, sharedDeferral: false }),
+				);
+			}
+			const blocked = f.restart();
+			await blocked.tick();
+			const reads = () =>
+				f.events.filter((event) => event.verb === "readiness").length;
+			const before = reads();
+			await blocked.tick();
+			expect(reads()).toBe(before);
+			expect(f.releases).toHaveLength(0);
+			f.control.readiness = { ready: true, reasons: [] };
+			const restarted = f.restart();
+			await restarted.tick();
+			await until(() => f.releases.length === 1);
+			f.releases[0]!();
+			await restarted.drain();
+			expect(
+				f.events.filter((e) => e.verb === "start" && e.args[4] === "work"),
+			).toHaveLength(1);
+		},
+	);
 	it("records a deferred run's not-before date as the Work's start date, once, and starts nothing earlier", async () => {
 		const f = fixture();
 		f.items.splice(1);
