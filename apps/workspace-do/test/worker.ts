@@ -451,7 +451,14 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		const modelId = plan.modelId;
 		if (modelId !== undefined && modelId !== "faux")
 			throw new Error("Model request was not propagated");
-		const model = scriptedModel(this.#script, modelId);
+		const restartScript =
+			this.ctx.storage.kv.get<ScriptStep[]>("test:restartScript");
+		if (!this.#script.length && restartScript)
+			this.ctx.storage.kv.delete("test:restartScript");
+		const model = scriptedModel(
+			this.#script.length ? this.#script : (restartScript ?? []),
+			modelId,
+		);
 		return {
 			...model,
 			stream: (context, options) => {

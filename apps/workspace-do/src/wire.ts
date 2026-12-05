@@ -347,7 +347,7 @@ export type TurnErrorKind =
 	| "other";
 
 const TURN_ERROR_TEXT: Record<TurnErrorKind, string> = {
-	interrupted: "This reply was cut off before it finished.",
+	interrupted: "The workspace restarted before this reply finished.",
 	no_answer:
 		"The model couldn't finish this reply after retrying. Try again. If it keeps happening, start a new chat and restate what you'd like to continue.",
 	service:
@@ -383,7 +383,11 @@ function turnErrorKind(error: string): TurnErrorKind {
 	// The reply had no text and no step, e.g. the model spent its whole output
 	// budget reasoning.
 	if (text.startsWith("model returned no answer")) return "no_answer";
-	if (error === "interrupted" || says(/no live executor/)) return "interrupted";
+	if (
+		error === "interrupted" ||
+		says(/no live executor|durable object (?:was )?reset/)
+	)
+		return "interrupted";
 	// Tedix's own storage or services, not the model.
 	if (
 		says(

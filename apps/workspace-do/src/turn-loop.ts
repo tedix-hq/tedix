@@ -51,6 +51,7 @@ export interface TurnPorts {
 	 * stopped, fails or is evicted keeps what it already did.
 	 */
 	save?(progress: TurnProgress): void | Promise<void>;
+	beforeModel?(step: number): void;
 	/**
 	 * Messages the person sent while this turn worked, taken once. The loop
 	 * asks after each round of tool results, so the next model call reads
@@ -82,6 +83,7 @@ export interface TurnInput {
 	history: Message[];
 	userText: string;
 	imageAttachments?: WorkspaceImageAttachment[];
+	resumeStep?: number;
 }
 
 export interface TurnResult {
@@ -257,11 +259,12 @@ export async function runTurn(
 ): Promise<TurnResult> {
 	const now = ports.now ?? (() => Date.now());
 	const appended: Message[] = [];
+	const resumed = input.resumeStep !== undefined;
 	let history = input.history;
 	let systemPrompt = input.systemPrompt + priorConversation(input.priorSummary);
 	let compaction: TurnResult["compaction"];
 	let usage: TurnResult["usage"] = null;
-	let usagePartial = false;
+	let usagePartial = resumed;
 	let model = ports.model.id;
 	const updateModel = () => {
 		const reportedModel =
@@ -308,7 +311,11 @@ export async function runTurn(
 		(ports.model.contextWindow - ports.model.maxOutputTokens) *
 			COMPACTION_TRIGGER_RATIO,
 	);
-	if (estimateTokens(history, systemPrompt) > budget && history.length > 2) {
+	if (
+		!resumed &&
+		estimateTokens(history, systemPrompt) > budget &&
+		history.length > 2
+	) {
 		ports.emit({ type: "compacting", data: { messages: history.length } });
 		const keep = Math.max(2, Math.floor(history.length * 0.3));
 		let cut = history.length - keep;
@@ -335,27 +342,30 @@ export async function runTurn(
 	// Repair only after counting stored rows, since repair can change the length.
 	history = closeOpenToolCalls(history);
 
-	const userMessage: WorkspaceUserMessage = {
-		role: "user",
-		content: input.userText,
-		...(input.imageAttachments?.length
-			? { imageAttachments: input.imageAttachments }
-			: {}),
-		timestamp: now(),
-	};
-	appended.push(userMessage);
-	const messages: Message[] = [...history, userMessage];
-	await ports.save?.({
-		messages: [userMessage],
-		...(compaction ? { compaction } : {}),
-	});
+	const messages = [...history];
 	const keep = async (message: Message) => {
 		messages.push(message);
 		appended.push(message);
 		await ports.save?.({ messages: [message] });
 	};
+	if (!resumed) {
+		const userMessage: WorkspaceUserMessage = {
+			role: "user",
+			content: input.userText,
+			...(input.imageAttachments?.length
+				? { imageAttachments: input.imageAttachments }
+				: {}),
+			timestamp: now(),
+		};
+		messages.push(userMessage);
+		appended.push(userMessage);
+		await ports.save?.({
+			messages: [userMessage],
+			...(compaction ? { compaction } : {}),
+		});
+	}
 
-	let steps = 0;
+	let steps = (input.resumeStep ?? 1) - 1;
 	let finalText = "";
 	let stopReason: TurnResult["stopReason"] = "answered";
 	let approvalsRequested = 0;
@@ -369,14 +379,17 @@ export async function runTurn(
 			break;
 		}
 		steps += 1;
+		ports.beforeModel?.(steps);
 		ports.emit({ type: "step_started", data: { step: steps } });
 		// Keep this turn intact: the model must see any tool effects it already
 		// caused, including holds, so it does not repeat them after the retry.
 		const withoutSummary =
-			recovering && Boolean(compaction?.summary ?? input.priorSummary);
+			!resumed &&
+			recovering &&
+			Boolean(compaction?.summary ?? input.priorSummary);
 		let cut = withoutSummary
 			? history.length
-			: recovering
+			: recovering && !resumed
 				? Math.ceil(history.length / 2)
 				: 0;
 		while (cut > 0 && messages[cut]?.role === "toolResult") cut += 1;

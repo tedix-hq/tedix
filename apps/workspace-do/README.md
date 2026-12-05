@@ -145,8 +145,10 @@ its code runs beside the data.
    to the conversation as they finish, so a stopped, failed or restarted
    turn keeps what it already did. The next turn sees that history; a tool
    call left without a result gets one saying it may not have finished.
-   Stop is stored as `cancelled`; a restart marks the turn `failed` with
-   `interrupted`. The chat offers Continue after either.
+   Stop is stored as `cancelled`. After a restart, a person's first reply
+   from a tedi can resume once while it is waiting on the model, before
+   streaming reply text or starting another tool. Other interrupted turns
+   stop with a restart message. The chat offers Continue after a stop.
 6. Long conversations run their turn in a `TurnFacet` so the object itself
    stays responsive. Stop reaches the facet through its `cancel()` call.
 7. One conversation has one working turn. A message sent while it works

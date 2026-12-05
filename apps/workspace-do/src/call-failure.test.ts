@@ -90,6 +90,7 @@ test.each([
 	["Request timed out after 120000ms", "timeout"],
 	["TypeError: fetch failed", "other"],
 	["Stopped: no live executor for this turn.", "interrupted"],
+	["Durable Object reset because its code was updated.", "interrupted"],
 	[
 		'model returned no answer: @cf/zai-org/glm-5.3 stopped with "length" after 16000 output tokens, all of them reasoning',
 		"no_answer",

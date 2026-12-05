@@ -9009,23 +9009,106 @@ describe("stopped, failed and interrupted turns", () => {
 		expect(await title()).toBe("Family weekend in Lisbon: three easy");
 	});
 
-	test("an interrupted turn keeps its steps and the next turn continues from them", async () => {
+	test("a fresh guest reply resumes after a restart during model planning", async () => {
 		await seedCore();
+		await testEnv.DB.batch([
+			testEnv.DB.prepare(
+				"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'u1' WHERE id = ?",
+			).bind(scope.workspaceId),
+			testEnv.DB.prepare(
+				"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+			),
+		]);
 		const ws = workspace();
 		await ws.scriptModel(scope, [
-			{ code: "export default async () => 'wrote it'", tokensPerSecond: 4 },
-			slowReply,
+			{
+				code: "export default async () => 'saved result'",
+				tokensPerSecond: 16,
+			},
+			{ code: `export default async () => '${"word ".repeat(100)}'` },
 		]);
 		const turn = await ws.sendTurn(scope, {
 			actorId: "u1",
 			actorKind: "user",
-			text: "Write, then explain",
+			tediId: "tedi1",
+			modelId: "faux",
+			text: "Run the check and explain the result.",
 		});
-		await untilMessages(ws, turn.conversationId, [
+		const readEvents = (stub: Stub) =>
+			stub.readEvents(scope, { conversationId: turn.conversationId, after: 0 });
+		await expect
+			.poll(
+				async () =>
+					(await readEvents(ws)).filter(
+						(event) =>
+							event.type === "step.started" &&
+							event.label === "Planning the next step",
+					).length,
+			)
+			.toBe(2);
+		await runInDurableObject(ws, (_instance, state) =>
+			state.storage.kv.put("test:restartScript", [
+				{ text: "The check finished." },
+			]),
+		);
+		await runInDurableObject(ws, (_instance, state) =>
+			state.abort("restart"),
+		).catch(() => {});
+
+		const restarted = workspace();
+		expect(await restarted.awaitTurn(scope, turn.turnId, 20_000)).toMatchObject(
+			{
+				status: "finished",
+				text: "The check finished.",
+			},
+		);
+		const kept = await restarted.readMessages(scope, turn.conversationId);
+		expect(kept.map((message) => message.role)).toEqual([
 			"user",
 			"assistant",
 			"toolResult",
+			"assistant",
 		]);
+		expect(JSON.stringify(kept[2])).toContain("saved result");
+		const events = await readEvents(restarted);
+		expect(
+			events.filter((event) => event.type === "turn.started"),
+		).toHaveLength(1);
+		expect(
+			events.filter((event) => event.type === "turn.finished"),
+		).toMatchObject([{ turnId: turn.turnId, status: "done" }]);
+	});
+
+	test("a restart during a guest tool call keeps completed results and stops the reply", async () => {
+		await seedCore();
+		const ws = workspace();
+		await ws.scriptModel(scope, [
+			{ code: "export default async () => 'wrote it'" },
+			{
+				code: "export default async () => { await new Promise(resolve => setTimeout(resolve, 10_000)); return 'late'; }",
+			},
+		]);
+		const turn = await ws.sendTurn(scope, {
+			actorId: "u1",
+			actorKind: "user",
+			tediId: "tedi1",
+			text: "Write, then explain",
+		});
+		await expect
+			.poll(
+				async () =>
+					(
+						await ws.readEvents(scope, {
+							conversationId: turn.conversationId,
+							after: 0,
+						})
+					).filter(
+						(event) =>
+							event.type === "step.started" &&
+							event.label === "Running a script",
+					).length,
+			)
+			.toBe(2);
 		// A crash or deploy restart: the object resets mid-turn.
 		await runInDurableObject(ws, (_instance, state) =>
 			state.abort("restart"),
@@ -9035,6 +9118,19 @@ describe("stopped, failed and interrupted turns", () => {
 			status: "failed",
 			error: "interrupted",
 		});
+		expect(
+			await restarted.readEvents(scope, {
+				conversationId: turn.conversationId,
+				after: 0,
+			}),
+		).toContainEqual(
+			expect.objectContaining({
+				type: "turn.finished",
+				turnId: turn.turnId,
+				errorKind: "interrupted",
+				error: "The workspace restarted before this reply finished.",
+			}),
+		);
 		const kept = await restarted.readMessages(scope, turn.conversationId);
 		expect(kept.slice(0, 3).map((message) => message.role)).toEqual([
 			"user",

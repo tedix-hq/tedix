@@ -534,6 +534,13 @@ interface TurnRow {
 	finished_at: string | null;
 }
 
+interface TurnCheckpoint {
+	step: number;
+	seq: number;
+	text: string;
+	modelId?: string;
+}
+
 /** The tedi that answers a turn: a picked guest or the tedi that started it. */
 function respondingTediId(turn: TurnRow): string | null {
 	return turn.tedi_id ?? (turn.actor_kind === "tedi" ? turn.actor_id : null);
@@ -986,31 +993,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			writesNeedApproval: true,
 		});
 		this.#staged = new StagedChanges(this.#store);
-		// A turn interrupted by eviction is marked failed; the user sees it at once.
-		const now = new Date().toISOString();
+		const scope = this.#store.get<WorkspaceScope>("activity-scope");
 		let interrupted = 0;
 		for (const row of this.#store.exec<TurnRow>(
 			"SELECT * FROM turns WHERE status = 'running'",
 		)) {
 			interrupted += 1;
-			workspaceLog.warn(`Workspace turn was interrupted (${row.turn_id})`, {
-				event: "workspace.turn_failed",
-				traceId: row.turn_id,
-				reason: "interrupted",
-				...this.#diagnostics(),
-			});
-			this.#store.run(
-				"UPDATE turns SET status = 'failed', error = 'interrupted', finished_at = ? WHERE turn_id = ?",
-				now,
-				row.turn_id,
-			);
-			this.#events.append(row.conversation_id, {
-				type: "turn.finished",
-				turnId: row.turn_id,
-				status: "error",
-				...turnFailure("interrupted"),
-				durationMs: Date.parse(now) - Date.parse(row.started_at),
-			});
+			if (!scope || !this.#resumeInterruptedTurn(scope, row))
+				this.#stopTurn(row, "interrupted", "failed");
 		}
 		// Repeated wakes with sockets attached and no line after them mean the
 		// object is being reset rather than hibernated.
@@ -1019,6 +1009,58 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			...this.#diagnostics(() => ({ latestSeq: this.#events.latestSeq() })),
 			interrupted,
 		});
+	}
+
+	#resumeInterruptedTurn(scope: WorkspaceScope, row: TurnRow): boolean {
+		const turnId = row.turn_id;
+		const key = `turn-checkpoint:${turnId}`;
+		const checkpoint = this.#store.get<TurnCheckpoint>(key);
+		if (!checkpoint || !row.tedi_id || row.actor_kind !== "user") return false;
+		// Claim before launching so even another reset during recovery cannot loop.
+		this.#store.delete(key);
+		if (
+			this.#events
+				.ofTurn(turnId, "assistant.delta")
+				.some((event) => event.seq > checkpoint.seq)
+		)
+			return false;
+		for (const event of this.#events.ofTurn(turnId, "step.started")) {
+			if (event.type !== "step.started" || event.seq <= checkpoint.seq)
+				continue;
+			this.#events.append(row.conversation_id, {
+				type: "step.finished",
+				turnId,
+				stepId: event.stepId,
+				status: "error",
+				error: "Planning restarted when the workspace restarted.",
+				durationMs: Date.now() - Date.parse(event.at),
+			});
+		}
+		const controller = new AbortController();
+		this.#running.set(turnId, controller);
+		workspaceLog.info("Workspace is resuming an interrupted reply", {
+			event: "workspace.turn_resuming",
+			traceId: turnId,
+			...this.#diagnostics(),
+		});
+		this.ctx.waitUntil(
+			this.#execute(
+				scope,
+				turnId,
+				row.conversation_id,
+				{
+					actorId: row.actor_id,
+					actorKind: "user",
+					tediId: row.tedi_id,
+					text: checkpoint.text,
+					modelId: checkpoint.modelId,
+					isolate: false,
+				},
+				controller,
+				checkpoint.step,
+			),
+		);
+		return true;
 	}
 
 	/** Internal schema metadata only; no tenant data or scope binding. */
@@ -2250,6 +2292,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.#codeRuns.delete(turn.turn_id);
 		this.#forgetTurnConnections(turn.turn_id);
 		this.#turnPolicies.delete(turn.turn_id);
+		this.#store.delete(`turn-checkpoint:${turn.turn_id}`);
 		this.#store.delete(`approve-all:${turn.turn_id}`);
 		for (const wake of this.#waiters.get(turn.turn_id) ?? []) wake();
 		this.#waiters.delete(turn.turn_id);
@@ -8816,6 +8859,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		conversationId: string,
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 		controller: AbortController,
+		resumeStep?: number,
 	) {
 		return withWorkspaceCoreStore(
 			this.env,
@@ -8826,12 +8870,35 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				let handOff: HandOff | undefined;
 				const report = Boolean(input.runReport);
 				try {
+					if (resumeStep !== undefined) {
+						const session = {
+							scope,
+							actorId: input.actorId,
+							actorKind: input.actorKind,
+							scopes: null,
+						};
+						if (!(await workspaceSessionAllowed(this.env, session, true)))
+							throw new Error(
+								"Chat could not resume because workspace access could not be verified.",
+							);
+						await assertWorkspaceGuestTedi(this.env, session, input.tediId);
+						controller.signal.throwIfAborted();
+					}
 					const plan = await this.#plan(scope, turnId, conversationId, input);
 					// A run's report stays here, where its code is refused, and leaves
 					// what the person writes meanwhile to a turn of its own.
 					const isolate =
 						!report &&
 						(input.isolate ?? plan.history.length > ISOLATE_AFTER_MESSAGES);
+					const canCheckpoint =
+						resumeStep === undefined &&
+						!report &&
+						!isolate &&
+						input.actorKind === "user" &&
+						Boolean(input.tediId) &&
+						!input.fromAppId &&
+						!input.handedFrom &&
+						plan.history.length === 0;
 					// Written before the model call, so a reset mid-turn shows its size.
 					workspaceLog.info("Workspace turn running", {
 						event: "workspace.turn_running",
@@ -8874,6 +8941,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 								},
 								takeAdded: () =>
 									report ? [] : this.takeQueuedMessages(scope, turnId),
+								beforeModel: canCheckpoint
+									? (step) =>
+											this.#store.put(`turn-checkpoint:${turnId}`, {
+												step,
+												seq: this.#events.latestSeq(),
+												text: input.text,
+												modelId: input.modelId,
+											} satisfies TurnCheckpoint)
+									: undefined,
+								resumeStep,
 								signal: controller.signal,
 							});
 					if (this.#turn(turnId)?.status !== "running") return;
@@ -8995,6 +9072,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					this.#forgetTurnConnections(turnId);
 					this.#viewsShown.delete(turnId);
 					this.#turnPolicies.delete(turnId);
+					this.#store.delete(`turn-checkpoint:${turnId}`);
 					this.#store.delete(`approve-all:${turnId}`);
 					handOff = this.#store.get<HandOff>(`hand-off:${turnId}`);
 					if (handOff) this.#store.delete(`hand-off:${turnId}`);
@@ -9094,6 +9172,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				);
 			}
 			for (const message of progress.messages) {
+				// Once the assistant's tool calls are saved, their effects may start.
+				if (message.role === "assistant")
+					this.#store.delete(`turn-checkpoint:${turnId}`);
 				this.#store.run(
 					"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?)",
 					conversationId,
@@ -9409,6 +9490,8 @@ export interface ExecuteTurnHost {
 	emit: (event: LoopEvent) => void;
 	save: (progress: TurnProgress) => void | Promise<void>;
 	takeAdded: () => AddedMessage[] | Promise<AddedMessage[]>;
+	beforeModel?: (step: number) => void;
+	resumeStep?: number;
 	signal?: AbortSignal;
 	model: ModelPort;
 }
@@ -9449,6 +9532,7 @@ export async function executeTurn(
 			},
 			emit: host.emit,
 			save: host.save,
+			beforeModel: host.beforeModel,
 			takeAdded: host.takeAdded,
 			signal: host.signal,
 			summarize: async (messages, priorSummary) => {
@@ -9488,6 +9572,7 @@ export async function executeTurn(
 			history: plan.history,
 			userText: plan.userText,
 			imageAttachments: plan.imageAttachments,
+			resumeStep: host.resumeStep,
 		},
 	);
 }
