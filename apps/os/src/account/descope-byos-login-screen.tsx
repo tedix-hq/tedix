@@ -34,24 +34,14 @@ function validateEmail(value: string): string | undefined {
 	return result.success ? undefined : result.error.issues[0]?.message;
 }
 
-// The emailed link usually opens in a new tab of the same browser, so the
-// address typed here is kept to prefill that tab if the link fails.
-const LAST_EMAIL_KEY = "tedix:last-sign-in-email";
-
-function readLastEmail(): string {
-	try {
-		return window.localStorage.getItem(LAST_EMAIL_KEY) ?? "";
-	} catch {
-		return "";
-	}
-}
-
-function rememberEmail(email: string) {
-	try {
-		window.localStorage.setItem(LAST_EMAIL_KEY, email);
-	} catch {
-		// Private windows may refuse storage; the form still works.
-	}
+function failedLinkEmail(context?: DescopeByosContext): string | undefined {
+	if (!isExpiredLinkError(context?.error)) return;
+	// The resumed flow's form can contain the email submitted for this link.
+	// The SDK's separate delivery hint (data.sentTo) is masked.
+	const form = context?.form;
+	if (!form || typeof form !== "object" || !("email" in form)) return;
+	const result = emailSchema.shape.email.safeParse(form.email);
+	return result.success ? result.data : undefined;
 }
 
 export function TedixByosLoginScreen({
@@ -69,14 +59,11 @@ export function TedixByosLoginScreen({
 		next,
 	});
 	const linkExpired = isExpiredLinkError(context?.error);
-	const lastEmail = linkExpired ? readLastEmail() : "";
+	const resendEmail = failedLinkEmail(context);
 	const form = useForm({
-		defaultValues: { email: lastEmail },
-		onSubmit: ({ value }) => {
-			const email = value.email.trim();
-			rememberEmail(email);
-			return advance(interactions.email, { email });
-		},
+		defaultValues: { email: resendEmail ?? "" },
+		onSubmit: ({ value }) =>
+			advance(interactions.email, { email: value.email.trim() }),
 	});
 
 	return (
@@ -218,19 +205,22 @@ export function TedixByosLoginScreen({
 				.
 			</p>
 			<ByosFlowError context={context} error={error} />
-			{linkExpired && !error && lastEmail ? (
+			{resendEmail ? (
 				<Button
 					type="button"
 					className="w-full"
 					loading={pending === interactions.email}
 					disabled={pending !== null}
-					onClick={() => {
-						form.setFieldValue("email", lastEmail);
-						void form.handleSubmit();
-					}}
+					onClick={() =>
+						void advance(interactions.email, { email: resendEmail })
+					}
 				>
-					Send a new link to {lastEmail}
+					Send a new link to {resendEmail}
 				</Button>
+			) : linkExpired && !error ? (
+				<Text role="body" tone="secondary">
+					Enter your email address above to get a new sign-in link.
+				</Text>
 			) : null}
 		</div>
 	);

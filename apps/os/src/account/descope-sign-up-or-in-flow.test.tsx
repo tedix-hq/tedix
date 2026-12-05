@@ -347,8 +347,51 @@ describe("TedixSignUpOrInFlow", () => {
 		);
 	});
 
-	it("explains an expired link and resends to the remembered email", async () => {
-		window.localStorage.setItem("tedix:last-sign-in-email", "a@example.com");
+	it.each([null, "later@example.com"])(
+		"resends to the failed link recipient with a stored address of %s",
+		async (storedEmail) => {
+			if (storedEmail)
+				window.localStorage.setItem("tedix:last-sign-in-email", storedEmail);
+			try {
+				const next = vi.fn().mockResolvedValue({ ok: true });
+				act(() => root.render(<TedixSignUpOrInFlow />));
+				const onScreenUpdate = descope.props?.onScreenUpdate as (
+					name: string,
+					context: Record<string, unknown>,
+					next: ReturnType<typeof vi.fn>,
+					ref: HTMLElement,
+				) => boolean;
+				await act(async () => {
+					onScreenUpdate(
+						DESCOPE_LOGIN_SCREEN_NAME,
+						{
+							error: { text: "Failed to verify token" },
+							form: { email: "recipient@example.com" },
+						},
+						next,
+						container,
+					);
+				});
+				expect(container.textContent).toContain(
+					"This sign-in link has expired or was already used.",
+				);
+				const resend = Array.from(container.querySelectorAll("button")).find(
+					(button) =>
+						button.textContent === "Send a new link to recipient@example.com",
+				);
+				expect(resend).toBeDefined();
+				await act(async () => resend?.click());
+				expect(next).toHaveBeenCalledExactlyOnceWith(
+					DESCOPE_LOGIN_INTERACTIONS["sign-up-or-in"].email,
+					{ email: "recipient@example.com" },
+				);
+			} finally {
+				window.localStorage.removeItem("tedix:last-sign-in-email");
+			}
+		},
+	);
+
+	it("asks for an email when the failed flow only has a masked destination", async () => {
 		const next = vi.fn().mockResolvedValue({ ok: true });
 		act(() => root.render(<TedixSignUpOrInFlow />));
 		const onScreenUpdate = descope.props?.onScreenUpdate as (
@@ -360,26 +403,19 @@ describe("TedixSignUpOrInFlow", () => {
 		await act(async () => {
 			onScreenUpdate(
 				DESCOPE_LOGIN_SCREEN_NAME,
-				{ error: { text: "Failed to verify token" } },
+				{
+					error: { text: "Failed to verify token" },
+					data: { sentTo: { maskedEmail: "r***@example.com" } },
+				},
 				next,
 				document.createElement("div"),
 			);
 		});
 		expect(container.textContent).toContain(
-			"This sign-in link has expired or was already used.",
+			"Enter your email address above to get a new sign-in link.",
 		);
-		const resend = Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent?.includes("Send a new link"),
-		);
-		await act(async () => {
-			resend?.click();
-			await Promise.resolve();
-		});
-		expect(next).toHaveBeenCalledWith(
-			DESCOPE_LOGIN_INTERACTIONS["sign-up-or-in"].email,
-			{ email: "a@example.com" },
-		);
-		window.localStorage.clear();
+		expect(container.textContent).not.toContain("Send a new link to");
+		expect(next).not.toHaveBeenCalled();
 	});
 
 	it("validates email before advancing the Descope interaction", async () => {
