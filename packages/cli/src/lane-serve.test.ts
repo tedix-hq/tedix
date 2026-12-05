@@ -11,6 +11,7 @@ import {
 	spyOn,
 } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
 	chmodSync,
@@ -11717,6 +11718,66 @@ it("does not cut a stale run when origin cannot be fetched", async () => {
 	const destination = join(root, "repo");
 	await expect(provisionLaneWorktree(repo, destination)).rejects.toThrow();
 	expect(existsSync(destination)).toBe(false);
+}, 30_000);
+
+it("recovers a missing fetch delta base without disturbing a locked checkout", async () => {
+	const { root, repo, git } = gitFixture(true);
+	const base = randomBytes(64 * 1024);
+	writeFileSync(join(repo, "data.bin"), base);
+	git(["add", "data.bin"]);
+	git(["-c", "commit.gpgsign=false", "commit", "-m", "add delta base"]);
+	git(["push", "origin", "main"]);
+	const blob = git(["rev-parse", "HEAD:data.bin"]);
+
+	const peer = join(root, "active");
+	git(["worktree", "add", "--lock", "-b", "private-work", peer]);
+	git(
+		["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "private"],
+		peer,
+	);
+	writeFileSync(join(peer, "draft.txt"), "unsaved work");
+	const peerHead = git(["rev-parse", "HEAD"], peer);
+	const peerStatus = git(["status", "--porcelain"], peer);
+
+	const publisher = join(root, "publisher");
+	const remote = join(root, "origin.git");
+	git(["clone", "--branch", "main", remote, publisher]);
+	const updated = base.subarray(0, base.length - 16);
+	writeFileSync(join(publisher, "data.bin"), updated);
+	git(["add", "data.bin"], publisher);
+	git(
+		[
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.com",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"-m",
+			"update delta",
+		],
+		publisher,
+	);
+	git(["push", "origin", "main"], publisher);
+	git(["repack", "-ad"], remote);
+	git(["config", "fetch.unpackLimit", "1"]);
+	rmSync(join(repo, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+
+	const fetch = ["fetch", "origin", "refs/heads/main:refs/remotes/origin/main"];
+	expect(() => git(fetch)).toThrow(/pack has 1 unresolved delta/);
+	const destination = join(root, "repo");
+	expect(await provisionLaneWorktree(repo, destination)).toBe(destination);
+	expect(readFileSync(join(destination, "data.bin"))).toEqual(updated);
+	git(["fsck", "--full"]);
+	git(fetch);
+	expect(git(["rev-parse", "private-work"])).toBe(peerHead);
+	expect(git(["rev-parse", "HEAD"], peer)).toBe(peerHead);
+	expect(git(["status", "--porcelain"], peer)).toBe(peerStatus);
+	expect(readFileSync(join(peer, "draft.txt"), "utf8")).toBe("unsaved work");
+	expect(git(["worktree", "list", "--porcelain"])).toContain(
+		`branch refs/heads/private-work\nlocked`,
+	);
 }, 30_000);
 
 it("keeps concurrent run metadata unique and stable through prune and peer cleanup", async () => {

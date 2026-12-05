@@ -3159,11 +3159,27 @@ export async function provisionLaneWorktree(
 	addTimeoutMs = 5 * 60_000,
 ): Promise<string> {
 	const head = await withLaneSourceLock(source, async () => {
-		await gitOutput(source, [
-			"fetch",
-			"origin",
-			"refs/heads/main:refs/remotes/origin/main",
-		]);
+		const originMain = ["origin", "refs/heads/main:refs/remotes/origin/main"];
+		try {
+			await gitOutput(source, ["fetch", ...originMain]);
+		} catch (error) {
+			if (
+				!/^fatal: (?:pack has \d+ unresolved deltas?|unresolved deltas left after unpacking)$/m.test(
+					String(error),
+				)
+			)
+				throw error;
+			// A full pack can restore a delta base that negotiation assumed we had.
+			await gitOutput(source, [
+				"fetch",
+				"--refetch",
+				"--no-auto-maintenance",
+				"--no-prune",
+				"--no-prune-tags",
+				"--no-tags",
+				...originMain,
+			]);
+		}
 		const fetched = await gitOutput(source, [
 			"rev-parse",
 			"refs/remotes/origin/main",
