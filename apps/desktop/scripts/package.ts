@@ -72,7 +72,7 @@ const config = {
 			: pkg.build.protocols,
 	directories: { output },
 	extraMetadata: { version: version ?? pkg.version },
-	dmg: { ...pkg.build.dmg, title: `${name} Installer`, artifactName },
+	dmg: { ...pkg.build.dmg, artifactName },
 };
 const configDir = mkdtempSync(join(tmpdir(), "tedix-desktop-package-"));
 try {

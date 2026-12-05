@@ -15,13 +15,13 @@ visibility: public
 
 ## Desktop for macOS
 
-| Your Mac                 | Latest installer                                                                                    |
-| ------------------------ | --------------------------------------------------------------------------------------------------- |
-| Apple Silicon (M-series) | [Download the Apple Silicon DMG](https://downloads.tedix.dev/desktop/latest/Tedix-darwin-arm64.dmg) |
-| Intel                    | [Download the Intel DMG](https://downloads.tedix.dev/desktop/latest/Tedix-darwin-x64.dmg)           |
+| Your Mac              | Latest installer                                                                                           |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Apple chip (M-series) | [Download for a Mac with an Apple chip](https://downloads.tedix.dev/desktop/latest/Tedix-darwin-arm64.dmg) |
+| Intel chip            | [Download for a Mac with an Intel chip](https://downloads.tedix.dev/desktop/latest/Tedix-darwin-x64.dmg)   |
 
-Open **Apple menu → About This Mac** to check your chip. Open the disk
-image, drag **Tedix** onto **Applications**, then open it from that folder.
+Open **Apple menu → About This Mac** to check your chip. Open the downloaded
+file, drag **Tedix** onto **Applications**, then open it from that folder.
 See [Set up Tedix Desktop](./desktop-app.md) for the remaining steps.
 
 ## Command-line tool

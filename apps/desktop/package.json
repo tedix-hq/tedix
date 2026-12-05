@@ -73,23 +73,23 @@
 			"hardenedRuntime": false
 		},
 		"dmg": {
-			"title": "Tedix Installer",
+			"title": "${productName} ${version} Installer",
 			"artifactName": "Tedix-${version}-darwin-${arch}.dmg",
 			"background": "assets/installer.png",
-			"iconSize": 96,
+			"iconSize": 120,
 			"window": {
-				"width": 600,
-				"height": 360
+				"width": 640,
+				"height": 432
 			},
 			"contents": [
 				{
-					"x": 155,
-					"y": 174,
+					"x": 160,
+					"y": 207,
 					"type": "file"
 				},
 				{
-					"x": 445,
-					"y": 174,
+					"x": 480,
+					"y": 207,
 					"type": "link",
 					"path": "/Applications"
 				}

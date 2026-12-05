@@ -1,6 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="600" height="360" viewBox="0 0 600 360">
-  <rect width="600" height="360" fill="#f5f5f3"/>
-  <text x="300" y="64" fill="#202321" font-family="Helvetica Neue,Helvetica,sans-serif" font-size="31" font-weight="bold" text-anchor="middle">Install Tedix</text>
-  <path d="M261 174h76m-15-15 15 15-15 15" fill="none" stroke="#505751" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="300" y="308" fill="#414741" font-family="Helvetica Neue,Helvetica,sans-serif" font-size="17" text-anchor="middle">Drag Tedix to Applications to install.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="864" viewBox="0 0 640 432">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="51%" r="58%">
+      <stop stop-color="#e2d6ff"/>
+      <stop offset="1" stop-color="#f8f6fc"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="432" fill="url(#glow)"/>
+  <text x="320" y="95" fill="#241b39" font-family="Helvetica Neue,Helvetica,sans-serif" font-size="26" font-weight="bold" text-anchor="middle">Drag Tedix to Applications</text>
+  <path d="M266 207h108m-15-13 15 13-15 13" fill="none" stroke="#604693" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="320" y="352" fill="#473b5e" font-family="Helvetica Neue,Helvetica,sans-serif" font-size="16" text-anchor="middle">Then open Tedix from Applications.</text>
 </svg>
