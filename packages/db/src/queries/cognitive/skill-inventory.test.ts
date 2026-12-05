@@ -112,6 +112,34 @@ describe("skill inventory search", () => {
 		expect(result.entries.map((entry) => entry.id)).toEqual(["skill-1"]);
 	});
 
+	it("lists active reusable skills before newer drafts and separates generated entries", async () => {
+		sqlite.exec(`
+			UPDATE skill_entries SET lifecycle_state = 'draft' WHERE id = 'skill-5';
+			UPDATE skill_entries SET tags = '["flow-ephemeral"]', lifecycle_state = 'draft' WHERE id = 'skill-2';
+			UPDATE skill_entries SET tags = '["auto-suggested", "muscle-memory"]', lifecycle_state = 'draft' WHERE id = 'skill-4';
+		`);
+		const page = await listAllSkillsForOrg(db, "org-1", {
+			catalogView: "reusable",
+			limit: 1,
+		});
+		expect(page.total).toBe(2);
+		expect(page.entries.map((entry) => entry.id)).toEqual(["skill-1"]);
+		const draft = await listAllSkillsForOrg(db, "org-1", {
+			catalogView: "reusable",
+			limit: 1,
+			offset: 1,
+		});
+		expect(draft.entries.map((entry) => entry.id)).toEqual(["skill-5"]);
+		for (const [catalogView, id] of [
+			["lessons", "skill-4"],
+			["scripts", "skill-2"],
+		] as const) {
+			const filtered = await listAllSkillsForOrg(db, "org-1", { catalogView });
+			expect(filtered.total).toBe(1);
+			expect(filtered.entries.map((entry) => entry.id)).toEqual([id]);
+		}
+	});
+
 	it("excludes only improvement copies before counts, search and pagination", async () => {
 		sqlite.exec(`UPDATE skill_entries SET source_skill_id = 'skill-1', tags = '["workflow-improvement"]', lifecycle_state = 'archived' WHERE id = 'skill-5';
 		 UPDATE skill_entries SET source_skill_id = 'skill-1', tags = '["workflow-improvement"]' WHERE id = 'skill-4';

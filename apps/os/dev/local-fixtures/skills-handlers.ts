@@ -147,6 +147,7 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 					lifecycleState?: string;
 					excludeArchived?: boolean;
 					excludeImprovements?: boolean;
+					catalogView?: "reusable" | "lessons" | "scripts";
 					improvementsOf?: string;
 					query?: string;
 					limit?: number;
@@ -161,6 +162,15 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		];
 		const entries = catalog.filter(
 			(skill) =>
+				(!input?.catalogView ||
+					input.catalogView ===
+						(skill.tags?.includes("flow-ephemeral")
+							? "scripts"
+							: skill.tags?.includes("trajectory-mined") ||
+								  (skill.tags?.includes("auto-suggested") &&
+										skill.tags.includes("muscle-memory"))
+								? "lessons"
+								: "reusable")) &&
 				(!input?.lifecycleState ||
 					skill.lifecycleState === input.lifecycleState) &&
 				(!input?.excludeArchived || skill.lifecycleState !== "archived") &&

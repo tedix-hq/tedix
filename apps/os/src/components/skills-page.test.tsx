@@ -38,6 +38,10 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/tedi-permissions", () => ({
 	useCanManageTedis: () => permissions.canManage,
 }));
+vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
+	useOsOperationalContext: () => ({ data: undefined }),
+}));
 
 // Catalog rows are real router links in the product. This component suite
 // renders them without the application RouterProvider, so retain the anchor
@@ -638,6 +642,7 @@ describe("SkillsPage", () => {
 				summary: true,
 				excludeArchived: true,
 				excludeImprovements: true,
+				catalogView: "reusable",
 			},
 			expect.anything(),
 		);
@@ -670,6 +675,7 @@ describe("SkillsPage", () => {
 				q: "improvement",
 				page: 2,
 				showArchived: true,
+				catalogView: "reusable",
 			},
 			onSearchChange,
 		});
@@ -681,6 +687,7 @@ describe("SkillsPage", () => {
 				summary: true,
 				excludeArchived: false,
 				excludeImprovements: true,
+				catalogView: "reusable",
 				query: "improvement",
 			},
 			expect.anything(),
@@ -760,6 +767,7 @@ describe("SkillsPage", () => {
 				q: "digest",
 				page: 1,
 				showArchived: false,
+				catalogView: "reusable",
 			},
 		});
 		await flush();
@@ -775,7 +783,13 @@ describe("SkillsPage", () => {
 
 	it("shows the honest trigger empty state when no schedules exist", async () => {
 		const container = renderSkillsPage({
-			search: { section: "triggers", q: "", page: 1, showArchived: false },
+			search: {
+				section: "triggers",
+				q: "",
+				page: 1,
+				showArchived: false,
+				catalogView: "reusable",
+			},
 		});
 		await flush();
 		expect(container.textContent).toContain("No ambient triggers yet");
@@ -799,7 +813,13 @@ describe("SkillsPage", () => {
 		});
 
 		const container = renderSkillsPage({
-			search: { section: "workflows", q: "", page: 2, showArchived: false },
+			search: {
+				section: "workflows",
+				q: "",
+				page: 2,
+				showArchived: false,
+				catalogView: "reusable",
+			},
 		});
 		await flush();
 

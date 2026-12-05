@@ -11,12 +11,19 @@ describe("validateSkillsSearch", () => {
 			q: "",
 			page: 1,
 			showArchived: false,
+			catalogView: "reusable",
 		});
 		expect(
 			validate({ section: "removed" as "skills", page: 0 } as Parameters<
 				typeof validate
 			>[0]),
-		).toEqual({ section: "skills", q: "", page: 1, showArchived: false });
+		).toEqual({
+			section: "skills",
+			q: "",
+			page: 1,
+			showArchived: false,
+			catalogView: "reusable",
+		});
 	});
 
 	it("preserves valid shareable state", () => {
@@ -26,12 +33,14 @@ describe("validateSkillsSearch", () => {
 				q: "deploy",
 				page: 3,
 				showArchived: true,
+				catalogView: "scripts",
 			} as Parameters<typeof validate>[0]),
 		).toEqual({
 			section: "workflows",
 			q: "deploy",
 			page: 3,
 			showArchived: true,
+			catalogView: "scripts",
 		});
 	});
 });

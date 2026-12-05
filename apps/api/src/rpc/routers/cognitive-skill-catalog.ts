@@ -64,6 +64,7 @@ import {
 } from "../orpc";
 import { withOrg } from "../org-scope";
 import { verifiedActiveUserMembership } from "./work-items-principal";
+import { requireOwnerAdminWorkItemAuthor } from "./work-items/policy-helpers";
 import {
 	effectiveSkillPaceLayer,
 	isSkillContentMutation,
@@ -609,6 +610,7 @@ export const skillsListByOrg = authedSkills.listByOrg
 			lifecycleState: input.lifecycleState,
 			excludeArchived: input.excludeArchived,
 			excludeDrafts: input.excludeDrafts,
+			catalogView: input.catalogView,
 			excludeImprovements: input.excludeImprovements,
 			improvementsOf: input.improvementsOf,
 			query: input.query,
@@ -913,13 +915,24 @@ export const skillsSweepDraftTtl = authedSkills.sweepDraftTtl
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
+		if (input.review) {
+			await requireOwnerAdminWorkItemAuthor(
+				context,
+				orgId,
+				"Archiving unused drafts",
+			);
+		}
+		const dryRun = input.review
+			? input.review.action === "preview"
+			: input.dryRun;
 		const result = await sweepExpiredDraftSkills(context.db, {
 			organizationId: orgId,
 			olderThanDays: input.olderThanDays,
-			limit: input.limit,
-			dryRun: input.dryRun,
+			limit: input.review ? 50 : input.limit,
+			dryRun,
+			review: input.review,
 		});
-		if (!input.dryRun && result.archived > 0) {
+		if (!dryRun && result.archived > 0) {
 			invalidateSkillCaches(context, orgId, "skill.archived");
 			console.log(
 				`[Skills] draft-TTL sweep archived ${result.archived} zero-use draft(s) for org ${orgId}: ${result.entries
@@ -933,7 +946,7 @@ export const skillsSweepDraftTtl = authedSkills.sweepDraftTtl
 			`[Skills] draft-TTL sweep note for org ${orgId}: ${result.note}`,
 		);
 		return {
-			applied: !input.dryRun,
+			applied: !dryRun,
 			archived: result.archived,
 			cutoff: result.cutoff,
 			entries: result.entries,

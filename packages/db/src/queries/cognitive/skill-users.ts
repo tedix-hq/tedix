@@ -5,7 +5,7 @@
  * tedi owns it. Nothing here is guessed from run history.
  */
 
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, sql, type SQL } from "drizzle-orm";
 import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { skillEntries, skillSchedules } from "../../schema/cognitive";
@@ -16,6 +16,49 @@ import { tedis } from "../../schema/tedis";
 
 /** A runner that has not reported for this long no longer counts as a user. */
 const RUNNER_LIVE_MS = 7 * 86_400_000;
+
+function blockingUserConditions(
+	db: DbQueryClient,
+	orgId: string | SQL,
+	skillId: string | SQL,
+	now: Date,
+) {
+	return {
+		runners: and(
+			eq(dispatcherHealthReports.orgId, orgId),
+			eq(dispatcherHealthReports.rulesSkillId, skillId),
+			gte(
+				dispatcherHealthReports.reportedAt,
+				new Date(now.getTime() - RUNNER_LIVE_MS).toISOString(),
+			),
+		),
+		schedules: and(
+			eq(skillSchedules.organizationId, orgId),
+			eq(skillSchedules.skillId, skillId),
+			eq(skillSchedules.enabled, true),
+		),
+		factories: and(
+			eq(projects.orgId, orgId),
+			eq(projects.status, "active"),
+			sql`${jsonRead(db, projects.metadata, ["factory", "skillId"])} = ${skillId}`,
+		),
+	};
+}
+
+/** Keep the archive write guarded even if a new user appeared after preview. */
+export function hasBlockingSkillUser(db: DbQueryClient, now: Date) {
+	const conditions = blockingUserConditions(
+		db,
+		sql`${skillEntries.organizationId}`,
+		sql`${skillEntries.id}`,
+		now,
+	);
+	return sql`(
+		exists (select 1 from ${dispatcherHealthReports} where ${conditions.runners})
+		or exists (select 1 from ${skillSchedules} where ${conditions.schedules})
+		or exists (select 1 from ${projects} where ${conditions.factories})
+	)`;
+}
 
 export interface SkillUser {
 	/** Stable name of this use, quoted back to acknowledge it when archiving. */
@@ -45,6 +88,12 @@ export async function listSkillUsers(
 	params: { orgId: string; skillId: string; now?: Date },
 ): Promise<SkillUser[]> {
 	const now = params.now ?? new Date();
+	const conditions = blockingUserConditions(
+		db,
+		params.orgId,
+		params.skillId,
+		now,
+	);
 	const [runners, schedules, factories, workspaces, owners] = await db.batch([
 		db
 			.select({
@@ -53,16 +102,7 @@ export async function listSkillUsers(
 				reportedAt: dispatcherHealthReports.reportedAt,
 			})
 			.from(dispatcherHealthReports)
-			.where(
-				and(
-					eq(dispatcherHealthReports.orgId, params.orgId),
-					eq(dispatcherHealthReports.rulesSkillId, params.skillId),
-					gte(
-						dispatcherHealthReports.reportedAt,
-						new Date(now.getTime() - RUNNER_LIVE_MS).toISOString(),
-					),
-				),
-			),
+			.where(conditions.runners),
 		db
 			.select({
 				scheduleId: skillSchedules.id,
@@ -70,13 +110,7 @@ export async function listSkillUsers(
 				lastFireAt: skillSchedules.lastFireAt,
 			})
 			.from(skillSchedules)
-			.where(
-				and(
-					eq(skillSchedules.organizationId, params.orgId),
-					eq(skillSchedules.skillId, params.skillId),
-					eq(skillSchedules.enabled, true),
-				),
-			),
+			.where(conditions.schedules),
 		db
 			.select({
 				projectId: projects.id,
@@ -86,13 +120,7 @@ export async function listSkillUsers(
 				>`${jsonRead(db, projects.metadata, ["factory", "slug"])}`,
 			})
 			.from(projects)
-			.where(
-				and(
-					eq(projects.orgId, params.orgId),
-					eq(projects.status, "active"),
-					sql`${jsonRead(db, projects.metadata, ["factory", "skillId"])} = ${params.skillId}`,
-				),
-			),
+			.where(conditions.factories),
 		db
 			.select({
 				workspaceId: osWorkspaces.id,

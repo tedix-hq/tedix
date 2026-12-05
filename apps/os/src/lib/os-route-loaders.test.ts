@@ -773,6 +773,7 @@ describe("list-route prefetchers", () => {
 			q: "weekly",
 			page: 2,
 			showArchived: false,
+			catalogView: "reusable",
 		});
 
 		expect(api.listSchedules).toHaveBeenCalledWith(
@@ -790,6 +791,7 @@ describe("list-route prefetchers", () => {
 			q: "digest",
 			page: 2,
 			showArchived: false,
+			catalogView: "reusable",
 		});
 
 		expect(api.listWorkflowDefinitions).toHaveBeenCalledWith(
@@ -812,6 +814,7 @@ describe("list-route prefetchers", () => {
 			q: " weekly ",
 			page: 2,
 			showArchived: false,
+			catalogView: "lessons",
 		});
 		expect(api.listSkills).toHaveBeenCalledWith(
 			{
@@ -821,6 +824,7 @@ describe("list-route prefetchers", () => {
 				summary: true,
 				excludeArchived: true,
 				excludeImprovements: true,
+				catalogView: "lessons",
 			},
 			expect.anything(),
 		);
@@ -832,6 +836,7 @@ describe("list-route prefetchers", () => {
 				summary: true,
 				lifecycleState: "archived",
 				excludeImprovements: true,
+				catalogView: "lessons",
 			},
 			expect.anything(),
 		);
@@ -840,6 +845,7 @@ describe("list-route prefetchers", () => {
 			q: "weekly",
 			page: 1,
 			showArchived: true,
+			catalogView: "scripts",
 		});
 		expect(api.listSkills).toHaveBeenCalledWith(
 			{
@@ -849,6 +855,7 @@ describe("list-route prefetchers", () => {
 				summary: true,
 				excludeArchived: false,
 				excludeImprovements: true,
+				catalogView: "scripts",
 			},
 			expect.anything(),
 		);

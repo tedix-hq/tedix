@@ -3,6 +3,7 @@ import * as z from "zod/mini";
 
 export const SKILLS_SECTION_IDS = ["skills", "triggers", "workflows"] as const;
 export const SKILLS_PAGE_SIZE = 20;
+export const SKILL_CATALOG_VIEWS = ["reusable", "lessons", "scripts"] as const;
 export type SkillsSection = (typeof SKILLS_SECTION_IDS)[number];
 
 export const SKILLS_SECTIONS: readonly { id: SkillsSection; label: string }[] =
@@ -17,17 +18,13 @@ export const skillsSearchSchema = z.object({
 	q: z.catch(z.string().check(z.maxLength(120)), ""),
 	page: z.catch(z.int().check(z.minimum(1)), 1),
 	showArchived: z.catch(z.boolean(), false),
+	catalogView: z.catch(z.enum(SKILL_CATALOG_VIEWS), "reusable"),
 });
 
 export type SkillsSearch = z.infer<typeof skillsSearchSchema>;
 
 export function validateSkillsSearch(
-	search: {
-		section?: SkillsSection;
-		q?: string;
-		page?: number;
-		showArchived?: boolean;
-	} & SearchSchemaInput,
+	search: Partial<SkillsSearch> & SearchSchemaInput,
 ): SkillsSearch {
 	return skillsSearchSchema.parse(search);
 }

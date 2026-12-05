@@ -35,6 +35,8 @@ import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Pagination } from "@/components/kumo/pagination";
 import { KumoTabs } from "@/components/kumo/tabs";
+import { KumoSelect } from "@/components/kumo/select";
+import { ArchiveUnusedSkillDrafts } from "@/components/archive-unused-skill-drafts";
 import { type CardRunLinkProps, RunLinkChip } from "@/components/chat-cards";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import {
@@ -81,8 +83,26 @@ import { useTediNames } from "@/lib/use-tedi-names";
 import {
 	SKILLS_PAGE_SIZE,
 	SKILLS_SECTIONS,
+	skillsSearchSchema,
 	type SkillsSearch,
 } from "@/lib/skills-search";
+
+function skillCatalogTitle(title: string, view: SkillsSearch["catalogView"]) {
+	if (view === "scripts" && /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(title))
+		return sentenceCase(title.replaceAll("-", " "));
+	if (view !== "lessons" || title.length <= 64) return title;
+	const firstClause = title.split(/[;:]/, 1)[0] ?? title;
+	if (firstClause.length <= 64) return firstClause;
+	return `${title.slice(0, 64).replace(/\s+\S*$/, "")}…`;
+}
+
+function isReadySkill(skill: SkillEntry) {
+	return (
+		skill.lifecycleState === "active" ||
+		skill.lifecycleState === "proven" ||
+		skill.lifecycleState === "crystallized"
+	);
+}
 
 // ---------------------------------------------------------------------------
 // Pure helpers (exported for tests)
@@ -316,11 +336,13 @@ export function SkillRow({
 	skill,
 	executable,
 	tediNames = {},
+	catalogView = "reusable",
 }: {
 	skill: SkillEntry;
 	/** undefined = the workflow catalog has not resolved; render no execution chip. */
 	executable?: boolean;
 	tediNames?: Record<string, string>;
+	catalogView?: SkillsSearch["catalogView"];
 }) {
 	useOsFormattingPreferences();
 	const blurb = skill.summary ?? skill.description;
@@ -353,7 +375,7 @@ export function SkillRow({
 							weight="medium"
 							className="min-w-0 truncate"
 						>
-							{skill.title}
+							{skillCatalogTitle(skill.title, catalogView)}
 						</Text>
 						{skill.lifecycleState ? (
 							<SkillChip tone={lifecycleTone(skill.lifecycleState)}>
@@ -380,6 +402,7 @@ export function SkillRow({
 							role="label"
 							tone="secondary"
 							className="truncate max-sm:hidden"
+							title={blurb}
 						>
 							{blurb}
 						</Text>
@@ -417,11 +440,13 @@ export function SkillCatalogTree({
 	executableIds,
 	executableResolved,
 	tediNames,
+	catalogView = "reusable",
 }: {
 	entries: readonly SkillEntry[];
 	executableIds: ReadonlySet<string>;
 	executableResolved: boolean;
 	tediNames: Record<string, string>;
+	catalogView?: SkillsSearch["catalogView"];
 }) {
 	const root = useMemo(() => buildSkillCatalogTree(entries), [entries]);
 	const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(
@@ -443,6 +468,7 @@ export function SkillCatalogTree({
 									executableResolved ? executableIds.has(skill.id) : undefined
 								}
 								tediNames={tediNames}
+								catalogView={catalogView}
 							/>
 						))}
 					</Collection>
@@ -617,7 +643,7 @@ export function WorkflowsEmpty() {
 // ---------------------------------------------------------------------------
 
 export function SkillsPage({
-	search = { section: "skills", q: "", page: 1, showArchived: false },
+	search = skillsSearchSchema.parse({}),
 	onSearchChange = () => undefined,
 }: {
 	search?: SkillsSearch;
@@ -639,6 +665,7 @@ export function SkillsPage({
 			...input,
 			excludeArchived: !search.showArchived,
 			excludeImprovements: true,
+			catalogView: search.catalogView,
 		}),
 		enabled: search.section === "skills",
 	});
@@ -649,6 +676,7 @@ export function SkillsPage({
 			query: input.query,
 			lifecycleState: "archived",
 			excludeImprovements: true,
+			catalogView: search.catalogView,
 		}),
 		enabled: search.section === "skills",
 	});
@@ -702,6 +730,17 @@ export function SkillsPage({
 	}, [schedules.data]);
 
 	const skillEntries = skills.data?.entries ?? [];
+	const readySkills =
+		search.catalogView === "reusable" ? skillEntries.filter(isReadySkill) : [];
+	const otherSkills = readySkills.length
+		? skillEntries.filter((skill) => !isReadySkill(skill))
+		: skillEntries;
+	const catalogTreeProps = {
+		executableIds,
+		executableResolved: Boolean(linkageDefinitions.data),
+		tediNames,
+		catalogView: search.catalogView,
+	};
 	const workflowDefinitions = definitions.data?.definitions ?? [];
 	const searchLabel = `Search ${search.section}`;
 	const resultCount =
@@ -728,6 +767,9 @@ export function SkillsPage({
 							<Button variant="outline" onClick={() => setShowImport(true)}>
 								<UploadSimple size={14} /> Import bundle
 							</Button>
+							<ArchiveUnusedSkillDrafts
+								onArchived={() => onSearchChange({ page: 1 })}
+							/>
 						</PageActions>
 					) : null}
 				</PageHeader>
@@ -766,18 +808,41 @@ export function SkillsPage({
 						}
 					/>
 					{search.section === "skills" ? (
-						<Button
-							variant="ghost"
-							size="sm"
-							className="shrink-0"
-							aria-pressed={search.showArchived}
-							onClick={() =>
-								onSearchChange({ showArchived: !search.showArchived, page: 1 })
-							}
-						>
-							{search.showArchived ? "Hide archived" : "Show archived"}
-							{archived.data ? ` (${archived.data.total})` : ""}
-						</Button>
+						<>
+							<KumoSelect
+								aria-label="Skill type"
+								className="max-w-52"
+								value={search.catalogView}
+								onValueChange={(catalogView) => {
+									if (catalogView) onSearchChange({ catalogView, page: 1 });
+								}}
+							>
+								<KumoSelect.Option value="reusable">
+									Reusable skills
+								</KumoSelect.Option>
+								<KumoSelect.Option value="lessons">
+									Generated lessons
+								</KumoSelect.Option>
+								<KumoSelect.Option value="scripts">
+									One-off scripts
+								</KumoSelect.Option>
+							</KumoSelect>
+							<Button
+								variant="ghost"
+								size="sm"
+								className="shrink-0"
+								aria-pressed={search.showArchived}
+								onClick={() =>
+									onSearchChange({
+										showArchived: !search.showArchived,
+										page: 1,
+									})
+								}
+							>
+								{search.showArchived ? "Hide archived" : "Show archived"}
+								{archived.data ? ` (${archived.data.total})` : ""}
+							</Button>
+						</>
 					) : null}
 				</PageToolbar>
 			</div>
@@ -790,7 +855,7 @@ export function SkillsPage({
 					/>
 					{skills.data &&
 						skillEntries.length === 0 &&
-						(search.q ? (
+						(search.q || search.catalogView !== "reusable" ? (
 							<Empty appearance="inline">
 								<EmptyDescription>No matching skills.</EmptyDescription>
 							</Empty>
@@ -799,12 +864,22 @@ export function SkillsPage({
 						))}
 					{skills.data && skillEntries.length > 0 && (
 						<>
-							<SkillCatalogTree
-								entries={skillEntries}
-								executableIds={executableIds}
-								executableResolved={Boolean(linkageDefinitions.data)}
-								tediNames={tediNames}
-							/>
+							{readySkills.length > 0 && (
+								<SkillCatalogTree entries={readySkills} {...catalogTreeProps} />
+							)}
+							{otherSkills.length > 0 && (
+								<>
+									{readySkills.length > 0 && (
+										<Text as="h2" role="section">
+											Other skills
+										</Text>
+									)}
+									<SkillCatalogTree
+										entries={otherSkills}
+										{...catalogTreeProps}
+									/>
+								</>
+							)}
 							<SkillsPagination
 								total={skills.data.total}
 								search={search}

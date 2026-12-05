@@ -633,6 +633,7 @@ export async function prefetchSkillsRoute(
 							query: search.q.trim() || undefined,
 							excludeArchived: !search.showArchived,
 							excludeImprovements: true,
+							catalogView: search.catalogView,
 						}),
 					),
 					queryClient.ensureQueryData(
@@ -642,6 +643,7 @@ export async function prefetchSkillsRoute(
 							query: search.q.trim() || undefined,
 							lifecycleState: "archived",
 							excludeImprovements: true,
+							catalogView: search.catalogView,
 						}),
 					),
 				]

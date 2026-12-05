@@ -23,11 +23,28 @@ const canonical = Array.from({ length: 48 }, (_, index) => ({
 	visibility: "org",
 	folderPath: [null, "reddit", "reddit/threads", "reports"][index] ?? null,
 	lifecycleState:
-		index < 4 ? ["draft", "active", "proven", "stale"][index] : "archived",
+		index < 4
+			? ["active", "active", "proven", "crystallized"][index]
+			: "archived",
 }));
 
 const entries = [
 	...canonical,
+	{
+		...canonical[0],
+		id: "10000000-0000-4000-8000-000000000200",
+		title: "contacts-review-state",
+		tags: ["flow-ephemeral"],
+		lifecycleState: "draft",
+	},
+	{
+		...canonical[0],
+		id: "10000000-0000-4000-8000-000000000201",
+		title:
+			"For a failed release, inspect the logs; retry only when the provider recovers",
+		tags: ["auto-suggested", "muscle-memory"],
+		lifecycleState: "draft",
+	},
 	...Array.from({ length: 44 }, (_, i) => ({
 		...canonical[0],
 		id: `10000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`,
@@ -58,6 +75,13 @@ await runShellSpec(async ({ origin, newPage, capture, pageErrors }) => {
 				: (request.postDataJSON()?.json ?? {});
 		const matches = entries.filter(
 			(entry) =>
+				(!input.catalogView ||
+					input.catalogView ===
+						("tags" in entry && entry.tags.includes("flow-ephemeral")
+							? "scripts"
+							: "tags" in entry && entry.tags.includes("auto-suggested")
+								? "lessons"
+								: "reusable")) &&
 				(!input.excludeImprovements ||
 					!(
 						"sourceSkillId" in entry &&
@@ -209,6 +233,50 @@ await runShellSpec(async ({ origin, newPage, capture, pageErrors }) => {
 		.fill("Hidden improvement");
 	await page.getByLabel("0 results", { exact: true }).waitFor();
 	assert.equal(await rows.count(), 0);
+	await page
+		.getByRole("searchbox", { name: "Search skills", exact: true })
+		.fill("");
+	const type = page.getByRole("combobox", { name: "Skill type" });
+	await type.click();
+	await page.getByRole("option", { name: "One-off scripts" }).click();
+	await page.getByRole("link", { name: /Contacts review state/ }).waitFor();
+	assert.equal(new URL(page.url()).searchParams.get("catalogView"), "scripts");
+	await type.click();
+	await page.getByRole("option", { name: "Generated lessons" }).click();
+	await page
+		.getByRole("link", { name: /For a failed release, inspect the logs/ })
+		.waitFor();
+	await capture(page, `skills-generated-lessons-${width}-${theme}`);
+
+	const drafts = entries.slice(48, 50);
+	await page.route("**/api/rpc/skills/sweepDraftTtl**", async (route) => {
+		const { review } = route.request().postDataJSON().json;
+		if (review.action === "archive") {
+			assert.deepEqual(
+				review.ids,
+				drafts.map((draft) => draft.id),
+			);
+			for (const draft of drafts) draft.lifecycleState = "archived";
+		}
+		await route.fulfill({
+			json: {
+				json: {
+					applied: review.action === "archive",
+					archived: drafts.length,
+					cutoff: "2026-11-21T00:00:00.000Z",
+					entries: drafts,
+				},
+			},
+		});
+	});
+	await page.getByRole("button", { name: "Review unused drafts" }).click();
+	await page.getByRole("heading", { name: "Archive unused drafts" }).waitFor();
+	await page
+		.getByRole("button", { name: "Archive 2 drafts", exact: true })
+		.click();
+	await page.getByText(/Archived 2 of 2 reviewed drafts/).waitFor();
+	await capture(page, `skills-bulk-archive-${width}-${theme}`);
+	await page.getByRole("button", { name: "Done", exact: true }).click();
 	await page.close();
 	console.log(
 		`${width}/${theme}: folder spacing, alignment, keyboard/state, default, URL toggle/reload, counts, search and page reset passed`,

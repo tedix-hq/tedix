@@ -29,7 +29,7 @@
  * — the capability-mutation-gate allowlist doctrine).
  */
 
-import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
@@ -49,6 +49,7 @@ import {
 } from "../schema/control-plane";
 import { tedis as d1Tedis } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";
+import { hasBlockingSkillUser } from "./cognitive/skill-users";
 import { freshReadMarkExists, unusedReportNote } from "./read-marks";
 
 export type SkillLifecycleState = NonNullable<SkillEntry["lifecycleState"]>;
@@ -776,6 +777,7 @@ export interface SweepExpiredDraftSkillsOptions {
 	olderThanDays?: number;
 	limit?: number;
 	dryRun?: boolean;
+	review?: { action: "preview" } | { action: "archive"; ids: string[] };
 	now?: Date;
 }
 
@@ -875,12 +877,28 @@ export async function sweepExpiredDraftSkills(
 		// Improvement copies have their own deletion sweep and evidence guards.
 		sql`NOT EXISTS (SELECT 1 FROM ${tags} WHERE value = 'workflow-improvement')`,
 		notReadWithinTtl,
-		or(ordinaryDraftIsExpired, ephemeralFlowIsExpired),
+		options.review
+			? and(
+					ordinaryDraftIsExpired,
+					isNull(skillEntries.lastUsedAt),
+					sql`NOT EXISTS (SELECT 1 FROM ${d1SkillRuns}
+						WHERE ${d1SkillRuns.skillId} = ${skillEntries.id})`,
+					sql`NOT ${hasBlockingSkillUser(db, now)}`,
+				)
+			: or(ordinaryDraftIsExpired, ephemeralFlowIsExpired),
 	];
 	if (options.organizationId) {
 		conditions.push(eq(skillEntries.organizationId, options.organizationId));
 	}
 
+	const reviewedIds =
+		options.review?.action === "archive" ? options.review.ids : undefined;
+	if (reviewedIds && reviewedIds.length > 50) {
+		throw new RangeError("At most 50 reviewed skill drafts can be archived");
+	}
+	const dryRun = options.review
+		? options.review.action === "preview"
+		: options.dryRun;
 	const rows = await db
 		.select({
 			id: skillEntries.id,
@@ -891,23 +909,37 @@ export async function sweepExpiredDraftSkills(
 			updatedAt: skillEntries.updatedAt,
 		})
 		.from(skillEntries)
-		.where(and(...conditions))
+		.where(
+			and(
+				...conditions,
+				// bound-params: the review guard caps this read at 50 ID binds.
+				reviewedIds ? inArray(skillEntries.id, reviewedIds) : undefined,
+			),
+		)
+		.orderBy(
+			...(options.review ? [skillEntries.updatedAt, skillEntries.id] : []),
+		)
 		.limit(limit);
 
 	const reportNote = unusedReportNote(
 		`draft TTL per pace layer (global fallback ${olderThanDays} day(s)); skill_usage_events kept 90 day(s)`,
 	);
-	if (options.dryRun || rows.length === 0) {
+	if (dryRun || rows.length === 0) {
 		return {
 			archived: rows.length,
 			cutoff,
-			dryRun: options.dryRun ?? false,
+			dryRun: dryRun ?? false,
 			entries: rows,
 			note: reportNote,
 		};
 	}
 
-	const note = `Archived by draft-TTL sweep: unused ordinary draft or unpromoted ephemeral flow beyond its resolved pace-layer TTL (global fallback ${olderThanDays} day(s)).`;
+	const note = options.review
+		? "Archived from Skills: unused draft past its inactivity window."
+		: `Archived by draft-TTL sweep: unused ordinary draft or unpromoted ephemeral flow beyond its resolved pace-layer TTL (global fallback ${olderThanDays} day(s)).`;
+	const savedArchiveState = options.review
+		? sql`, 'content', ${skillEntries.content}, 'paceLayer', ${skillEntries.paceLayer}`
+		: sql``;
 	// Leave room under D1's 100-parameter cap for the repeated TTL predicates.
 	const archivedIds = new Set<string>();
 	for (const ids of chunkForBoundParams(
@@ -920,8 +952,8 @@ export async function sweepExpiredDraftSkills(
 				lifecycleState: "archived",
 				paceLayer: paceLayerForLifecycle("archived"),
 				archivedFrom: postgres
-					? sql`jsonb_build_object('lifecycleState', 'draft', 'revision', ${skillEntries.revision} + 1)`
-					: sql`json_object('lifecycleState', 'draft', 'revision', ${skillEntries.revision} + 1)`,
+					? sql`jsonb_build_object('lifecycleState', 'draft', 'revision', ${skillEntries.revision} + 1${savedArchiveState})`
+					: sql`json_object('lifecycleState', 'draft', 'revision', ${skillEntries.revision} + 1${savedArchiveState})`,
 				revision: sql`${skillEntries.revision} + 1`,
 				revisionReasoning: sql`CASE WHEN ${skillEntries.revisionReasoning} IS NULL OR ${skillEntries.revisionReasoning} = '' THEN ${note} ELSE ${skillEntries.revisionReasoning} || ${postgres ? sql`chr(10)` : sql`char(10)`} || ${note} END`,
 				updatedAt: now.toISOString(),

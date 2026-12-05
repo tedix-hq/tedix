@@ -565,7 +565,10 @@ export const skillCatalogQueryOptions = (
 		| (PagedSearchInput &
 				Pick<
 					ClientInput<typeof osApi.skills.listByOrg>,
-					"excludeArchived" | "excludeImprovements" | "lifecycleState"
+					| "excludeArchived"
+					| "excludeImprovements"
+					| "lifecycleState"
+					| "catalogView"
 				>),
 ) =>
 	osQuery.skills.listByOrg.queryOptions({

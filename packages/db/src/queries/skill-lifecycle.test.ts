@@ -24,6 +24,8 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
         INSERT INTO tedis VALUES ('tedi-1', 'org-1', 'policy-1');
         INSERT INTO policy_packs VALUES ('policy-1', 'org-1', '{"paceLayerPolicy":{"differentiation":{"evalRequired":false},"record":{"evalRequired":false}}}');
         CREATE TABLE skill_schedules (id TEXT PRIMARY KEY, skill_id TEXT, organization_id TEXT, enabled INTEGER, updated_at TEXT);
+        CREATE TABLE dispatcher_health_reports (org_id TEXT, rules_skill_id TEXT, reported_at TEXT);
+        CREATE TABLE projects (org_id TEXT, status TEXT, metadata TEXT);
         CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT, skill_id TEXT, skill_revision INTEGER, status TEXT, result TEXT);
         CREATE TABLE skill_run_artifacts (id TEXT PRIMARY KEY, run_id TEXT, path TEXT, outcome TEXT, attempt INTEGER NOT NULL DEFAULT 1);
 		CREATE TABLE skill_entries (
@@ -996,6 +998,95 @@ describe("pace-layer auto-classification (WS6)", () => {
 });
 
 describe("sweepExpiredDraftSkills", () => {
+	it("reviews only unused drafts and rechecks that the reviewed IDs are still safe to archive", async () => {
+		const { db, sqlite, insertSkill, insertEvent } = fixture();
+		for (const id of [
+			"archive-me",
+			"started-after-preview",
+			"not-reviewed",
+			"already-used",
+			"scheduled",
+		]) {
+			insertSkill({
+				id,
+				lifecycleState: "draft",
+				tags: ["flow-ephemeral"],
+				updatedAt: "2026-06-01T00:00:00.000Z",
+			});
+		}
+		insertEvent({ skillId: "already-used", outcome: "success" });
+		sqlite.exec(`INSERT INTO skill_schedules (id, skill_id, organization_id, enabled)
+			VALUES ('timer', 'scheduled', 'org-1', 1)`);
+		const options = {
+			organizationId: "org-1",
+			now: new Date("2026-07-16T00:00:00.000Z"),
+		};
+		const preview = await sweepExpiredDraftSkills(db, {
+			...options,
+			review: { action: "preview" },
+		});
+		expect(preview.dryRun).toBe(true);
+		expect(preview.entries.map((row) => row.id)).toEqual([
+			"archive-me",
+			"not-reviewed",
+			"started-after-preview",
+		]);
+		sqlite.exec(`INSERT INTO skill_runs (id, organization_id, skill_id, status)
+			VALUES ('new-run', 'org-1', 'started-after-preview', 'queued')`);
+		const archived = await sweepExpiredDraftSkills(db, {
+			...options,
+			review: {
+				action: "archive",
+				ids: ["archive-me", "started-after-preview"],
+			},
+		});
+		expect(archived.entries.map((row) => row.id)).toEqual(["archive-me"]);
+		const entries = sqlite
+			.prepare(
+				"SELECT id, lifecycle_state FROM skill_entries WHERE lifecycle_state = 'archived'",
+			)
+			.all();
+		expect(entries).toEqual([
+			{ id: "archive-me", lifecycle_state: "archived" },
+		]);
+		const saved = sqlite
+			.prepare(
+				"SELECT archived_from FROM skill_entries WHERE id = 'archive-me'",
+			)
+			.get();
+		expect(JSON.parse(saved!.archived_from as string)).toEqual({
+			lifecycleState: "draft",
+			revision: 2,
+			content: "# Skill",
+			paceLayer: "innovation",
+		});
+	});
+	it("keeps a full reviewed archive batch within D1's bind limit", async () => {
+		const { db, insertSkill } = fixture();
+		const ids = Array.from({ length: 50 }, (_, index) => `draft-${index}`);
+		for (const id of ids) {
+			insertSkill({
+				id,
+				lifecycleState: "draft",
+				updatedAt: "2026-06-01T00:00:00.000Z",
+			});
+		}
+		const options = {
+			organizationId: "org-1",
+			now: new Date("2026-07-16T00:00:00.000Z"),
+		};
+		await expect(
+			sweepExpiredDraftSkills(db, {
+				...options,
+				review: { action: "archive", ids: [...ids, "overflow"] },
+			}),
+		).rejects.toThrow(RangeError);
+		const result = await sweepExpiredDraftSkills(db, {
+			...options,
+			review: { action: "archive", ids },
+		});
+		expect(result.archived).toBe(50);
+	});
 	it("leaves improvement copies to their evidence-aware deletion sweep", async () => {
 		const { db, insertSkill, skillRow } = fixture();
 		insertSkill({

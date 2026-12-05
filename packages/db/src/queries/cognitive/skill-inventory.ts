@@ -73,6 +73,7 @@ export async function listAllSkillsForOrg(
 		excludeArchived?: boolean;
 		/** Keep only reviewed skills: drafts (and unset lifecycle) are left out. */
 		excludeDrafts?: boolean;
+		catalogView?: "reusable" | "lessons" | "scripts";
 		excludeImprovements?: boolean;
 		improvementsOf?: string;
 		limit?: number;
@@ -86,6 +87,22 @@ export async function listAllSkillsForOrg(
 	},
 ): Promise<{ entries: SkillEntry[]; total: number }> {
 	const conditions = [eq(skillEntries.organizationId, orgId)];
+	if (options?.catalogView) {
+		const tags =
+			coreStore(db) === "postgres"
+				? sql`jsonb_array_elements_text(coalesce(${skillEntries.tags}, '[]'::jsonb))`
+				: sql`json_each(${skillEntries.tags})`;
+		const category = sql`case
+			when exists (select 1 from ${tags} where value = 'flow-ephemeral')
+				then 'scripts'
+			when exists (select 1 from ${tags} where value = 'trajectory-mined')
+				or (exists (select 1 from ${tags} where value = 'auto-suggested')
+					and exists (select 1 from ${tags} where value = 'muscle-memory'))
+				then 'lessons'
+			else 'reusable'
+		end`;
+		conditions.push(sql`${category} = ${options.catalogView}`);
+	}
 	if (options?.excludeImprovements) {
 		conditions.push(
 			sql`(${skillEntries.sourceSkillId} IS NULL OR NOT ${improvementTag(db)})`,
@@ -180,6 +197,14 @@ export async function listAllSkillsForOrg(
 			.where(whereClause)
 			// id breaks ties so offset pages never repeat or skip a skill.
 			.orderBy(
+				...(options?.catalogView
+					? [
+							sql`case
+						when ${skillEntries.lifecycleState} in ('active', 'proven', 'crystallized') then 0
+						when ${skillEntries.lifecycleState} = 'archived' then 2
+						else 1 end`,
+						]
+					: []),
 				desc(skillEntries.updatedAt),
 				desc(skillEntries.successCount),
 				desc(skillEntries.id),

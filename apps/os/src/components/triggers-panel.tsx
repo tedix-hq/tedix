@@ -370,7 +370,7 @@ export function TriggersPanel({
 	search = { section: "triggers", q: "", page: 1, showArchived: false },
 	onPageChange = () => undefined,
 }: {
-	search?: SkillsSearch;
+	search?: Pick<SkillsSearch, "q" | "page" | "section" | "showArchived">;
 	onPageChange?: (page: number) => void;
 }) {
 	const queryClient = useQueryClient();

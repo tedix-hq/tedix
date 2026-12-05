@@ -1023,6 +1023,12 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 						.describe(
 							"Exclude draft skills before counting and paginating, keeping only active, proven, crystallized, or stale ones",
 						),
+					catalogView: z
+						.enum(["reusable", "lessons", "scripts"])
+						.optional()
+						.describe(
+							"Skills library filter, applied before counting and paging",
+						),
 					lifecycleState: SkillLifecycleStateSchema.optional().describe(
 						"Filter by lifecycle state",
 					),
@@ -1307,6 +1313,18 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 					),
 				dryRun: z.boolean().optional().default(true),
 				limit: z.number().min(1).max(1000).optional().default(500),
+				review: z
+					.discriminatedUnion("action", [
+						z.object({ action: z.literal("preview") }),
+						z.object({
+							action: z.literal("archive"),
+							ids: z.array(z.string().min(1)).min(1).max(50),
+						}),
+					])
+					.optional()
+					.describe(
+						"Preview unused drafts or archive only reviewed IDs still eligible",
+					),
 			}),
 		)
 		.output(
