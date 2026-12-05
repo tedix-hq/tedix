@@ -82,7 +82,9 @@ export function bedrockGatewayModel(
 			...init,
 			headers,
 			signal,
-			redirect: "error",
+			// Workers rejects `redirect: "error"` with a TypeError before dispatch;
+			// "manual" returns a redirect as a non-ok response the SDK rejects.
+			redirect: "manual",
 		});
 	};
 	const options = { baseURL, apiKey: "gateway-byok", fetch: fetchImpl };
