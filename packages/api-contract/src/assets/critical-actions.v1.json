@@ -21,6 +21,7 @@
 		"code_search",
 		"browser_markdown",
 		"browser_read_result",
+		"browser_screenshot",
 		"web_search"
 	],
 	"nativeMediumRiskTools": [
@@ -35,10 +36,20 @@
 		"tedix_mcp_code",
 		"tedix_mcp_call_tool"
 	],
-	"nativeHighRiskTools": ["browser_execute", "execute", "repo_commit"],
+	"nativeHighRiskTools": [
+		"browser_open",
+		"browser_click",
+		"browser_type",
+		"browser_execute",
+		"execute",
+		"repo_commit"
+	],
 	"nativeArgumentActions": [
 		"exec",
 		"browser_execute",
+		"browser_open",
+		"browser_click",
+		"browser_type",
 		"execute",
 		"run_git",
 		"repo_commit"
