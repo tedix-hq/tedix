@@ -30,14 +30,14 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
-import { SettingsRow, SettingsRows } from "@/components/settings-row";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
 	Page,
 	PageDescription,
 	PageHeader,
 	PageHeading,
-	PageSection,
+	SettingsSection,
 	PageTitle,
 	SectionDescription,
 	SectionHeader,
@@ -410,7 +410,7 @@ function OperationalContextSection({
 	).length;
 
 	return (
-		<PageSection>
+		<SettingsSection>
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle>Organization details</SectionTitle>
@@ -551,7 +551,7 @@ function OperationalContextSection({
 					</SettingsRow>
 				</SettingsRows>
 			)}
-		</PageSection>
+		</SettingsSection>
 	);
 }
 
@@ -606,7 +606,7 @@ export function SettingsPage({
 					</Text>
 				) : (
 					<>
-						<PageSection>
+						<SettingsSection>
 							<WorkspaceAppRenderer
 								manifest={{
 									entry: "tedix:app/account-organizations",
@@ -614,7 +614,7 @@ export function SettingsPage({
 									config: {},
 								}}
 							/>
-						</PageSection>
+						</SettingsSection>
 						<PersonalAgentValue />
 					</>
 				))}
@@ -628,7 +628,7 @@ export function SettingsPage({
 					{!localEvaluation &&
 						organization &&
 						["owner", "admin"].includes(organization.authority.role ?? "") && (
-							<PageSection>
+							<SettingsSection>
 								<WorkspaceAppRenderer
 									manifest={{
 										entry: ORGANIZATION_DOMAIN_ENTRY,
@@ -636,12 +636,12 @@ export function SettingsPage({
 										config: { organizationId: organization.organization.id },
 									}}
 								/>
-							</PageSection>
+							</SettingsSection>
 						)}
 				</>
 			)}
 			{section === "routing" && (
-				<PageSection>
+				<SettingsSection>
 					{localEvaluation || !organization ? (
 						<Text tone="secondary">
 							Routing is unavailable in the sample organization.
@@ -655,10 +655,10 @@ export function SettingsPage({
 							}}
 						/>
 					)}
-				</PageSection>
+				</SettingsSection>
 			)}
 			{section === "connected-agents" && !localEvaluation && organization && (
-				<PageSection>
+				<SettingsSection>
 					<WorkspaceAppRenderer
 						manifest={{
 							entry: "tedix:app/agent-work-management",
@@ -666,18 +666,13 @@ export function SettingsPage({
 							config: { organizationId: organization.organization.id },
 						}}
 					/>
-				</PageSection>
+				</SettingsSection>
 			)}
 			{section === "connected-agents" && (
-				<PageSection>
-					<SectionHeader>
-						<SectionHeading>
-							<SectionTitle>Command line</SectionTitle>
-							<SectionDescription>
-								Check which organization your command-line tool is connected to.
-							</SectionDescription>
-						</SectionHeading>
-					</SectionHeader>
+				<SettingsSection
+					heading="Command line"
+					description="Check which organization your command-line tool is connected to."
+				>
 					<SettingsRows>
 						<SettingsRow
 							title="Gateway connection"
@@ -692,7 +687,7 @@ export function SettingsPage({
 							}
 						/>
 					</SettingsRows>
-				</PageSection>
+				</SettingsSection>
 			)}
 			{(section === "this-mac" || section === "coding-tools") && (
 				<DesktopSettingsSections section={section} />
@@ -782,16 +777,10 @@ function PersonalPreferences({
 				</Alert>
 			)}
 
-			<PageSection>
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle>Account</SectionTitle>
-						<SectionDescription>
-							The account you are signed in with.
-						</SectionDescription>
-					</SectionHeading>
-				</SectionHeader>
-
+			<SettingsSection
+				heading="Account"
+				description="The account you are signed in with."
+			>
 				{query.isError && (
 					<LoadError
 						title="Preferences could not be loaded"
@@ -837,20 +826,15 @@ function PersonalPreferences({
 						</Button>
 					</SettingsRow>
 				</SettingsRows>
-			</PageSection>
+			</SettingsSection>
 
 			{query.isPending && <ListSkeleton rows={3} rowClassName="h-16" />}
 			{draft && (
 				<>
-					<PageSection>
-						<SectionHeader>
-							<SectionHeading>
-								<SectionTitle>Display</SectionTitle>
-								<SectionDescription>
-									How Tedix looks and moves on your devices.
-								</SectionDescription>
-							</SectionHeading>
-						</SectionHeader>
+					<SettingsSection
+						heading="Display"
+						description="How Tedix looks and moves on your devices."
+					>
 						<SettingsRows>
 							<SettingsRow
 								title="Appearance"
@@ -911,16 +895,11 @@ function PersonalPreferences({
 								/>
 							</SettingsRow>
 						</SettingsRows>
-					</PageSection>
-					<PageSection>
-						<SectionHeader>
-							<SectionHeading>
-								<SectionTitle>Language and region</SectionTitle>
-								<SectionDescription>
-									How dates, times and numbers are written.
-								</SectionDescription>
-							</SectionHeading>
-						</SectionHeader>
+					</SettingsSection>
+					<SettingsSection
+						heading="Language and region"
+						description="How dates, times and numbers are written."
+					>
 						<SettingsRows>
 							<SettingsRow
 								title="Language"
@@ -945,7 +924,7 @@ function PersonalPreferences({
 								/>
 							</SettingsRow>
 						</SettingsRows>
-					</PageSection>
+					</SettingsSection>
 					<Text aria-live="polite" as="p" role="label" tone="secondary">
 						{state === "saving"
 							? "Saving…"

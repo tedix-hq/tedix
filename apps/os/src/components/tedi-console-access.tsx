@@ -1,4 +1,4 @@
-import { SettingsRow } from "@/components/settings-row";
+import { SettingsRow } from "@/components/kumo/settings-row";
 import { Label } from "@/components/kumo/label";
 import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

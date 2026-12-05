@@ -8,19 +8,13 @@ import { useMemo } from "react";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Grid } from "@/components/kumo/grid";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import {
-	Collection,
-	PageSection,
-	SectionDescription,
-	SectionHeader,
-	SectionHeading,
-	SectionTitle,
-} from "@/components/kumo/page";
+import { Collection, SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillInputsList } from "@/components/skill-inputs-list";
@@ -82,23 +76,19 @@ export function SkillSettingsPage() {
 			/>
 		);
 	return (
-		<div className="grid min-w-0 gap-8">
+		<Grid gap="none" className="gap-tedix-section">
 			<SkillSchedulePage />
 			<SkillOwnerSection skill={skill} />
 			<SkillUsedBySection usedBy={detail.data?.usedBy ?? []} />
 			<SkillConnectionsSection skill={skill} />
-			<PageSection aria-labelledby="skill-inputs-title">
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle id="skill-inputs-title">Inputs</SectionTitle>
-						<SectionDescription>
-							What a run can be given when it starts.
-						</SectionDescription>
-					</SectionHeading>
-				</SectionHeader>
+			<SettingsSection
+				heading="Inputs"
+				headingId="skill-inputs-title"
+				description="What a run can be given when it starts."
+			>
 				<SkillInputsList skill={skill} />
-			</PageSection>
-		</div>
+			</SettingsSection>
+		</Grid>
 	);
 }
 
@@ -106,15 +96,11 @@ function SkillOwnerSection({ skill }: { skill: SkillEntry }) {
 	const tediNames = useTediNames();
 	const owner = skill.tediId ? tediNames[skill.tediId] : undefined;
 	return (
-		<PageSection aria-labelledby="skill-owner-title">
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle id="skill-owner-title">Owner</SectionTitle>
-					<SectionDescription>
-						The tedi this skill belongs to.
-					</SectionDescription>
-				</SectionHeading>
-			</SectionHeader>
+		<SettingsSection
+			heading="Owner"
+			headingId="skill-owner-title"
+			description="The tedi this skill belongs to."
+		>
 			{skill.tediId ? (
 				<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
 					<Text as="strong" role="body" className="wrap-anywhere">
@@ -139,7 +125,7 @@ function SkillOwnerSection({ skill }: { skill: SkillEntry }) {
 					uses the tedi chosen when it starts.
 				</Text>
 			)}
-		</PageSection>
+		</SettingsSection>
 	);
 }
 
@@ -156,16 +142,11 @@ function SkillUsedBySection({ usedBy }: { usedBy: readonly SkillUser[] }) {
 			user.cron.length > 0,
 	);
 	return (
-		<PageSection aria-labelledby="skill-used-by-title">
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle id="skill-used-by-title">Used by</SectionTitle>
-					<SectionDescription>
-						What depends on this skill. Archiving it stops the ones marked below
-						from working.
-					</SectionDescription>
-				</SectionHeading>
-			</SectionHeader>
+		<SettingsSection
+			heading="Used by"
+			headingId="skill-used-by-title"
+			description="What depends on this skill. Archiving it stops the ones marked below from working."
+		>
 			{usedBy.length === 0 ? (
 				<Text role="body" tone="secondary" className="m-0">
 					Nothing has said that it uses this skill.
@@ -225,7 +206,7 @@ function SkillUsedBySection({ usedBy }: { usedBy: readonly SkillUser[] }) {
 					) : null}
 				</div>
 			)}
-		</PageSection>
+		</SettingsSection>
 	);
 }
 
@@ -371,19 +352,12 @@ function ConnectionRow({
 function SkillConnectionsSection({ skill }: { skill: SkillEntry }) {
 	const installed = useQuery(installedAppEligibilityQueryOptions());
 	return (
-		<PageSection aria-labelledby="skill-connections-title">
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle id="skill-connections-title">
-						Connections and tools
-					</SectionTitle>
-					<SectionDescription>
-						The apps this skill may call when it runs, and whether each one is
-						ready.
-					</SectionDescription>
-				</SectionHeading>
-			</SectionHeader>
+		<SettingsSection
+			heading="Connections and tools"
+			headingId="skill-connections-title"
+			description="The apps this skill may call when it runs, and whether each one is ready."
+		>
 			<SkillConnectionsList skill={skill} installed={installed} />
-		</PageSection>
+		</SettingsSection>
 	);
 }

@@ -41,7 +41,7 @@ import {
 } from "@/components/kumo/select";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
-import { SettingsRow, SettingsRows } from "@/components/settings-row";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { osApi } from "@/lib/api";
 import {
 	organizationInboundClientsQueryOptions,

@@ -1,7 +1,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { Page } from "@/components/kumo/page";
+import { Page, SettingsSection } from "@/components/kumo/page";
 import { DetailPending, NestedDetailPending } from "@/routes/-pending";
 import { LiveChannelsForm, liveChannelValues } from "./tedi-settings-channels";
 import {
@@ -13,7 +13,6 @@ import {
 	AppAssignmentForm,
 	ModelSettingsForm,
 	SettingsRecordRow,
-	TediSettingsSection,
 } from "./tedi-settings-forms";
 
 (
@@ -284,7 +283,7 @@ describe("Tedi settings forms", () => {
 	});
 	it("keeps record content and actions inside their shared settings row", async () => {
 		const container = await renderForm(
-			<TediSettingsSection title="Devices">
+			<SettingsSection heading="Devices">
 				<ul>
 					<SettingsRecordRow
 						title="Test workstation"
@@ -292,7 +291,7 @@ describe("Tedi settings forms", () => {
 						trailing={<button>Approve</button>}
 					/>
 				</ul>
-			</TediSettingsSection>,
+			</SettingsSection>,
 		);
 		expect(
 			container.querySelector('[data-slot="settings-section"]'),

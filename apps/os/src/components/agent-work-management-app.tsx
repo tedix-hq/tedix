@@ -6,12 +6,7 @@ import { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/sche
 import { Button } from "@/components/kumo/button";
 import { Badge } from "@/components/kumo/badge";
 import { Checkbox } from "@/components/kumo/checkbox";
-import {
-	SectionDescription,
-	SectionHeader,
-	SectionHeading,
-	SectionTitle,
-} from "@/components/kumo/page";
+import { SettingsSection } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import {
@@ -55,18 +50,11 @@ export function AgentWorkManagementApp({
 			</Text>
 		);
 	return (
-		<section aria-label="Agent Work permissions" className="grid gap-3">
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle>Agent Work permissions</SectionTitle>
-					<SectionDescription>
-						Let a named agent edit or cancel Work in this organization or one
-						project. Organization grants also allow moving Work between
-						projects. Active Attempts stay protected. Payments, sign-ins,
-						outgoing messages and deletes need their existing permissions.
-					</SectionDescription>
-				</SectionHeading>
-			</SectionHeader>
+		<SettingsSection
+			heading="Agent Work permissions"
+			description="Let a named agent edit or cancel Work in this organization or one project. Organization grants also allow moving Work between projects. Active Attempts stay protected. Payments, sign-ins, outgoing messages and deletes need their existing permissions."
+			aria-label="Agent Work permissions"
+		>
 			{(principals.error || projects.error) && (
 				<Text as="p" aria-live="assertive" tone="error">
 					{(principals.error || projects.error)?.message}
@@ -90,7 +78,7 @@ export function AgentWorkManagementApp({
 					projects={projects.data?.data ?? []}
 				/>
 			))}
-		</section>
+		</SettingsSection>
 	);
 }
 

@@ -17,6 +17,7 @@ import {
 } from "@tedix/api-contract/utils/routing-mode";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { Input } from "@/components/kumo/input";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import {
@@ -177,7 +178,7 @@ function ModeSection({
 				<Text as="p">{ROUTING_MODE_DESCRIPTIONS[mode]}</Text>
 				{mode === "economy" &&
 					(data.canEdit ? (
-						<form
+						<SettingsForm
 							className="flex flex-wrap items-end gap-2"
 							onSubmit={(event) => {
 								event.preventDefault();
@@ -206,7 +207,7 @@ function ModeSection({
 							<Button type="submit" size="sm" disabled={!floorValid || busy}>
 								Save floor
 							</Button>
-						</form>
+						</SettingsForm>
 					) : (
 						<Text as="p">
 							Lowest success rate: {formatPercent(economySuccessFloor)}.
@@ -292,7 +293,7 @@ function PinsSection({
 					</Table>
 				)}
 				{data.canEdit && (
-					<form
+					<SettingsForm
 						aria-label="Add a pin"
 						className="flex flex-wrap items-center gap-2"
 						onSubmit={(event) => {
@@ -335,7 +336,7 @@ function PinsSection({
 						<Button type="submit" size="sm" disabled={!scopeId.trim() || busy}>
 							Pin
 						</Button>
-					</form>
+					</SettingsForm>
 				)}
 			</SettingsSectionContent>
 		</SettingsSection>

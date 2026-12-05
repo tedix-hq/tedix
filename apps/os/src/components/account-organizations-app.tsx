@@ -11,7 +11,7 @@ import {
 	SectionTitle,
 	SectionDescription,
 } from "@/components/kumo/page";
-import { SettingsRows } from "@/components/settings-row";
+import { SettingsRows } from "@/components/kumo/settings-row";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 export function AccountOrganizationsApp() {

@@ -31,7 +31,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Input } from "@/components/kumo/input";
 import { Loader } from "@/components/kumo/loader";
-import { PageSection } from "@/components/kumo/page";
+import { SettingsSection } from "@/components/kumo/page";
 import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Select,
@@ -42,7 +42,7 @@ import {
 } from "@/components/kumo/select";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { myWorkspacesDirectoryQueryOptions } from "@/lib/os-query-options";
-import { SettingsRow, SettingsRows } from "@/components/settings-row";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
@@ -1956,13 +1956,13 @@ export function DesktopSettingsSections({
 	if (!state) return <Text tone="secondary">Reading this Mac…</Text>;
 	if (section === "this-mac")
 		return (
-			<PageSection>
+			<SettingsSection>
 				<ThisMacBody api={api} state={state} />
-			</PageSection>
+			</SettingsSection>
 		);
 	return (
-		<PageSection>
+		<SettingsSection>
 			<AgentsBody api={api} state={state} />
-		</PageSection>
+		</SettingsSection>
 	);
 }

@@ -13,7 +13,7 @@
  */
 
 import { LoadingArea } from "@/components/loading-area";
-import { SettingsRow, SettingsRows } from "@/components/settings-row";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { errorMessage } from "@/lib/orpc-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowSquareOut, Lock, ShieldCheck } from "@phosphor-icons/react";

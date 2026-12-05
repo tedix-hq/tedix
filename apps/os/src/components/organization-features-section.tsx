@@ -23,7 +23,7 @@ import {
 	SettingsSectionContent,
 } from "@/components/kumo/page";
 import { Badge } from "@/components/kumo/badge";
-import { SettingsRow, SettingsRows } from "@/components/settings-row";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 
 interface Feature {
 	name: string;

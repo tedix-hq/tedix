@@ -9,6 +9,7 @@ import {
 	type ReactNode,
 } from "react";
 import { Button } from "@/components/kumo/button";
+import { Grid, GridItem } from "@/components/kumo/grid";
 import { Link } from "@/components/kumo/link";
 import {
 	TableOfContents,
@@ -28,12 +29,15 @@ export function SettingsSectionLayout({
 }) {
 	return (
 		<div className="@container/settings min-w-0">
-			<div className="@min-[52rem]/settings:grid @min-[52rem]/settings:grid-cols-[minmax(0,1fr)_11rem] @min-[52rem]/settings:gap-8">
+			<Grid
+				gap="none"
+				className="grid-cols-1 @min-[52rem]/settings:grid-cols-[minmax(0,1fr)_11rem] @min-[52rem]/settings:gap-8"
+			>
 				<SettingsSectionNavigation ariaLabel={ariaLabel} items={items} />
-				<div className="min-w-0 space-y-8 pt-5 [&>[id]]:scroll-mt-[calc(6rem+var(--section-rail-inset,0px))] @min-[52rem]/settings:col-start-1 @min-[52rem]/settings:row-start-1 @min-[52rem]/settings:pt-0 @min-[52rem]/settings:[&>[id]]:scroll-mt-[calc(2.25rem+var(--section-rail-inset,0px))]">
+				<GridItem className="grid gap-tedix-section pt-5 [&>[id]]:scroll-mt-[calc(6rem+var(--section-rail-inset,0px))] @min-[52rem]/settings:col-start-1 @min-[52rem]/settings:row-start-1 @min-[52rem]/settings:pt-0 @min-[52rem]/settings:[&>[id]]:scroll-mt-[calc(2.25rem+var(--section-rail-inset,0px))]">
 					{children}
-				</div>
-			</div>
+				</GridItem>
+			</Grid>
 		</div>
 	);
 }

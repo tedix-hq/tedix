@@ -13,7 +13,7 @@ import {
 import { Link } from "@/components/kumo/link";
 import {
 	Collection,
-	PageSection,
+	SettingsSection,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
@@ -92,7 +92,7 @@ export function SkillSchedulePage() {
 		return () => clearTimeout(timer);
 	}, [schedules.data, now]);
 	return (
-		<PageSection
+		<SettingsSection
 			aria-labelledby="skill-schedules-title"
 			className="[overflow-wrap:anywhere]"
 		>
@@ -280,6 +280,6 @@ export function SkillSchedulePage() {
 					close={() => setEditing(null)}
 				/>
 			) : null}
-		</PageSection>
+		</SettingsSection>
 	);
 }

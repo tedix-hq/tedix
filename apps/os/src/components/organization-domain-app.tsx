@@ -5,6 +5,7 @@ import { FormInput } from "@/components/forms/form-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { FormField } from "@/components/kumo/forms/form-field";
+import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import {
 	SectionDescription,
@@ -174,8 +175,8 @@ export function OrganizationDomainApp({
 						</div>
 					</>
 				) : (
-					<form
-						className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto]"
+					<SettingsForm
+						className="sm:grid-cols-[minmax(0,1fr)_auto]"
 						onSubmit={(event) => {
 							event.preventDefault();
 							void form.handleSubmit();
@@ -200,7 +201,7 @@ export function OrganizationDomainApp({
 						>
 							Add domain
 						</Button>
-					</form>
+					</SettingsForm>
 				)}
 				{change.isPending && <p role="status">Updating domain…</p>}
 				<ConfirmDialog

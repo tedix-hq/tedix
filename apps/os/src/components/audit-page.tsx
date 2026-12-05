@@ -42,6 +42,7 @@ import {
 	PageDescription,
 	PageHeader,
 	PageHeading,
+	PageSection,
 	PageToolbar,
 	PageTitle,
 } from "@/components/kumo/page";
@@ -803,7 +804,7 @@ export function AuditPage({
 				</PageActions>
 			</PageHeader>
 
-			<section className="grid min-w-0 gap-3">
+			<PageSection>
 				<SectionEyebrow
 					title="Audit events"
 					count={activeQuery.data?.pagination.total}
@@ -932,7 +933,7 @@ export function AuditPage({
 							)}
 						</>
 					)}
-			</section>
+			</PageSection>
 			<Dialog
 				open={inspectedEvent !== null}
 				onOpenChange={(open) => {

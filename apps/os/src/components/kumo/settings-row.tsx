@@ -5,6 +5,7 @@ import {
 	type ReactNode,
 } from "react";
 import { Card } from "@/components/kumo/card";
+import { Grid, GridItem } from "@/components/kumo/grid";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { cn } from "@/lib/utils";
 
@@ -46,9 +47,10 @@ export function SettingsRow({
 			? createElement(icon as ComponentType<{ size?: number }>, { size: 18 })
 			: icon;
 	return (
-		<div
+		<Grid
+			gap="sm"
 			className={cn(
-				"grid items-start gap-x-3 gap-y-3 px-4 py-4 sm:items-center sm:py-3",
+				"items-start px-4 py-4 sm:items-center sm:py-3",
 				icon
 					? "grid-cols-[2.25rem_minmax(0,1fr)] sm:grid-cols-[2.25rem_minmax(0,1fr)_auto]"
 					: "grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]",
@@ -57,7 +59,7 @@ export function SettingsRow({
 			data-slot="setting-row"
 		>
 			{icon ? <IconFrame>{iconContent}</IconFrame> : null}
-			<div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+			<GridItem className="[overflow-wrap:anywhere]">
 				<div
 					className="font-medium text-kumo-default type-tedix-body"
 					data-slot="setting-row-title"
@@ -72,18 +74,18 @@ export function SettingsRow({
 						{description}
 					</div>
 				) : null}
-			</div>
+			</GridItem>
 			{children ? (
-				<div
+				<GridItem
 					className={cn(
-						"min-w-0 max-w-full justify-self-stretch sm:col-span-1 sm:shrink-0 sm:justify-self-end",
+						"max-w-full justify-self-stretch sm:col-span-1 sm:shrink-0 sm:justify-self-end",
 						icon && "col-start-2 sm:col-start-3",
 					)}
 					data-slot="setting-row-control"
 				>
 					{children}
-				</div>
+				</GridItem>
 			) : null}
-		</div>
+		</Grid>
 	);
 }

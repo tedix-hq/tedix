@@ -16,7 +16,7 @@ import {
 	SectionTitle,
 	SectionDescription,
 } from "@/components/kumo/page";
-import { SettingsRow, SettingsRows } from "@/components/settings-row";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 
 export function WebPushSettings() {
 	const cache = useQueryClient();

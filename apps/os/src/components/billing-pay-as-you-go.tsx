@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Warning } from "@phosphor-icons/react";
 import { useState } from "react";
 import { BillingCard } from "@/components/billing-card";
-import { SettingsRow } from "@/components/settings-row";
+import { SettingsRow } from "@/components/kumo/settings-row";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";

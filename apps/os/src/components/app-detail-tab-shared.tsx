@@ -11,7 +11,6 @@ import {
 } from "@/components/kumo/empty";
 import {
 	PageActions,
-	PageSection,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -45,21 +44,6 @@ export function AppTabHeader({
 			</SectionHeading>
 			{actions && <PageActions>{actions}</PageActions>}
 		</SectionHeader>
-	);
-}
-
-export function AppTabSection({
-	title,
-	children,
-}: {
-	title: string;
-	children: ReactNode;
-}) {
-	return (
-		<PageSection>
-			<AppTabHeader title={title} />
-			{children}
-		</PageSection>
 	);
 }
 

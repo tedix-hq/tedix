@@ -1,6 +1,7 @@
 /** Tedix OS ownership of the governed tedi settings seam. */
 
 import { LoadError, Alert } from "@/components/kumo/alert";
+import { Grid } from "@/components/kumo/grid";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	Collection,
@@ -8,6 +9,7 @@ import {
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
+	SettingsSection,
 } from "@/components/kumo/page";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -70,7 +72,6 @@ import {
 	useTediSettingsChannels,
 } from "./tedi-settings-channels";
 import {
-	TediSettingsSection,
 	SettingsRecordRow,
 	ModelSettingsForm,
 	SecretSettingsForm,
@@ -290,7 +291,7 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 	);
 
 	return (
-		<div className="space-y-6">
+		<Grid gap="none" className="gap-tedix-section">
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle>Settings</SectionTitle>
@@ -303,7 +304,7 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 			{!canManage ? <Alert>{TEDIS_MANAGE_DENIED_REASON}</Alert> : null}
 
 			<TediConsoleAccess tediId={tediId} />
-			<TediSettingsSection title="Identity & personality">
+			<SettingsSection heading="Identity & personality">
 				<Text as="p" role="body" className="break-words">
 					Role: {tediRoleLabel(tedi.data)}
 				</Text>
@@ -325,9 +326,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						})
 					}
 				/>
-			</TediSettingsSection>
+			</SettingsSection>
 
-			<TediSettingsSection title="Who can use it">
+			<SettingsSection heading="Who can use it">
 				<div className="flex flex-wrap items-center gap-3">
 					<Select
 						value={tedi.data.scope ?? "organization"}
@@ -362,9 +363,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						: "Every member can chat with this tedi and pick it in the workspaces they can open."}{" "}
 					Only the owner or an organization admin can change this.
 				</Text>
-			</TediSettingsSection>
+			</SettingsSection>
 
-			<TediSettingsSection title="Model & runtime">
+			<SettingsSection heading="Model & runtime">
 				<ModelSettingsForm
 					value={tedi.data.primaryModel?.ref ?? ""}
 					currentLabel={tedi.data.primaryModel?.label}
@@ -410,10 +411,10 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					Status:{" "}
 					{runtime.data?.runtimeStatus ?? tedi.data.runtimeStatus ?? "unknown"}.
 				</Text>
-			</TediSettingsSection>
+			</SettingsSection>
 
-			<TediSettingsSection
-				title="Live channels"
+			<SettingsSection
+				heading="Live channels"
 				description="Save channel settings and credentials together. Any connection problems appear after saving."
 			>
 				<LiveChannelsForm
@@ -428,9 +429,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						testChannelToken.mutate({ channel, token })
 					}
 				/>
-			</TediSettingsSection>
+			</SettingsSection>
 
-			<TediSettingsSection title="Encrypted credentials">
+			<SettingsSection heading="Encrypted credentials">
 				{!canReadSecrets ? (
 					<Alert>{TEDI_SECRETS_UNKNOWN_REASON}</Alert>
 				) : !canManageSecrets ? (
@@ -470,9 +471,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						/>
 					))}
 				</Collection>
-			</TediSettingsSection>
+			</SettingsSection>
 
-			<TediSettingsSection title="App assignments">
+			<SettingsSection heading="App assignments">
 				<ResponsiveFormSurface
 					title="Assign app"
 					description="Grant this tedi operator or observer access to an app."
@@ -534,9 +535,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						/>
 					))}
 				</Collection>
-			</TediSettingsSection>
+			</SettingsSection>
 
-			<TediSettingsSection title="Repository">
+			<SettingsSection heading="Repository">
 				<RepositorySettingsForm
 					values={{
 						repoUrl: tedi.data.repoConfig?.repoUrl ?? "",
@@ -555,8 +556,8 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						})
 					}
 				/>
-			</TediSettingsSection>
-			<TediSettingsSection title="Approvals and limits">
+			</SettingsSection>
+			<SettingsSection heading="Approvals and limits">
 				<BrowserConsoleSignIn
 					policy={tedi.data.toolPolicy}
 					disabled={!canManage || !canManageEgress || update.isPending}
@@ -582,10 +583,10 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						})
 					}
 				/>
-			</TediSettingsSection>
+			</SettingsSection>
 
-			<TediSettingsSection
-				title="Custom domains"
+			<SettingsSection
+				heading="Custom domains"
 				description="Adding a hostname creates a pending Tedix record only. DNS and certificate provisioning are separate steps."
 			>
 				<ResponsiveFormSurface
@@ -625,9 +626,9 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						/>
 					))}
 				</Collection>
-			</TediSettingsSection>
+			</SettingsSection>
 
-			<TediSettingsSection title="Lifecycle">
+			<SettingsSection heading="Lifecycle">
 				<Button
 					variant="outline"
 					disabled={!canManage || rotateAccessKey.isPending}
@@ -660,8 +661,8 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					error={retire.error}
 					onConfirm={() => retire.mutate()}
 				/>
-			</TediSettingsSection>
+			</SettingsSection>
 			<RotateStepUpDialog />
-		</div>
+		</Grid>
 	);
 }

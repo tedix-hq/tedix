@@ -6,6 +6,7 @@ import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import { Button } from "@/components/kumo/button";
 import { FormField } from "@/components/kumo/forms/form-field";
+import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SelectItem } from "@/components/kumo/select";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
@@ -197,8 +198,7 @@ export function LiveChannelsForm({
 	useEffect(() => form.reset(values), [form, values]);
 
 	return (
-		<form
-			className="space-y-4"
+		<SettingsForm
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -366,7 +366,7 @@ export function LiveChannelsForm({
 			<Button type="submit" disabled={!canManage || isSaving}>
 				Save channels
 			</Button>
-		</form>
+		</SettingsForm>
 	);
 }
 

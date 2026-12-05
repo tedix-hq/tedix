@@ -24,9 +24,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/kumo/avatar";
 import { Button } from "@/components/kumo/button";
 import { FormField } from "@/components/kumo/forms/form-field";
+import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import {
-	SectionHeader,
-	SectionTitle,
 	SettingsSection,
 	SettingsSectionContent,
 } from "@/components/kumo/page";
@@ -199,12 +198,9 @@ export function OrganizationProfileForm({
 	});
 
 	return (
-		<SettingsSection>
-			<SectionHeader>
-				<SectionTitle>Organization profile</SectionTitle>
-			</SectionHeader>
+		<SettingsSection heading="Organization profile">
 			<SettingsSectionContent>
-				<form
+				<SettingsForm
 					className="w-full max-w-2xl"
 					onSubmit={(event) => {
 						event.preventDefault();
@@ -212,169 +208,167 @@ export function OrganizationProfileForm({
 						form.handleSubmit();
 					}}
 				>
-					<div className="grid min-w-0 gap-4">
-						<FormField
-							form={form}
-							name="name"
-							label="Organization name"
-							description="The display name for your organization."
-						>
-							{(field, meta) => (
-								<FormInput
-									field={field}
-									id={meta.id}
-									placeholder="Acme Inc."
-									descriptionId={meta.descriptionId}
-									errorId={meta.errorId}
-								/>
-							)}
-						</FormField>
-
-						<FormField
-							form={form}
-							name="slug"
-							label="Slug"
-							description="URL-friendly identifier for your organization. Changing it moves this organization's *.os.tedix.dev address."
-						>
-							{(field, meta) => (
-								<FormInput
-									field={field}
-									id={meta.id}
-									placeholder="acme-inc"
-									descriptionId={meta.descriptionId}
-									errorId={meta.errorId}
-								/>
-							)}
-						</FormField>
-
-						<div className="grid min-w-0 gap-2">
-							<Text weight="medium">Logo</Text>
-							<OrganizationLogoUpload
-								organizationId={organizationId}
-								currentImageUrl={defaultValues.logoUrl}
-								fallbackText={defaultValues.name}
-								onChanged={() => void invalidateOrganization()}
+					<FormField
+						form={form}
+						name="name"
+						label="Organization name"
+						description="The display name for your organization."
+					>
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								id={meta.id}
+								placeholder="Acme Inc."
+								descriptionId={meta.descriptionId}
+								errorId={meta.errorId}
 							/>
-						</div>
+						)}
+					</FormField>
 
-						<Separator />
+					<FormField
+						form={form}
+						name="slug"
+						label="Slug"
+						description="URL-friendly identifier for your organization. Changing it moves this organization's *.os.tedix.dev address."
+					>
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								id={meta.id}
+								placeholder="acme-inc"
+								descriptionId={meta.descriptionId}
+								errorId={meta.errorId}
+							/>
+						)}
+					</FormField>
 
-						<FormField
-							form={form}
-							name="description"
-							label="Description"
-							optional
-							description="A brief description of your organization (max 500 characters)."
-						>
-							{(field, meta) => (
-								<FormTextarea
-									field={field}
-									id={meta.id}
-									placeholder="Describe your organization..."
-									descriptionId={meta.descriptionId}
-									errorId={meta.errorId}
-								/>
-							)}
-						</FormField>
-
-						<FormField
-							form={form}
-							name="website"
-							label="Website"
-							optional
-							description="Your organization's website."
-						>
-							{(field, meta) => (
-								<FormInput
-									field={field}
-									id={meta.id}
-									placeholder="https://example.com"
-									descriptionId={meta.descriptionId}
-									errorId={meta.errorId}
-								/>
-							)}
-						</FormField>
-
-						<FormField
-							form={form}
-							name="contactEmail"
-							label="Contact email"
-							optional
-							description="Primary contact email for your organization."
-						>
-							{(field, meta) => (
-								<FormInput
-									field={field}
-									id={meta.id}
-									type="email"
-									placeholder="contact@example.com"
-									descriptionId={meta.descriptionId}
-									errorId={meta.errorId}
-								/>
-							)}
-						</FormField>
-
-						<Separator />
-						<Text as="h3" role="section" weight="semibold" tone="strong">
-							Runner health alarms
-						</Text>
-						{HEALTH_FIELDS.map(([name, label, description]) => (
-							<FormField
-								key={name}
-								form={form}
-								name={name}
-								label={label}
-								description={description}
-							>
-								{(field, meta) => (
-									<FormInput
-										field={field}
-										id={meta.id}
-										type="number"
-										min={name === "alarmIntervalMinutes" ? 2 : 1}
-										max={
-											name === "staleAfterMinutes"
-												? 10080
-												: name === "reportStaleAfterSeconds"
-													? 604800
-													: 1440
-										}
-										step={name === "alarmIntervalMinutes" ? 2 : 1}
-										descriptionId={meta.descriptionId}
-										errorId={meta.errorId}
-									/>
-								)}
-							</FormField>
-						))}
-
-						{updateOrganization.isError ? (
-							<Alert variant="destructive">
-								<AlertTitle>The profile was not saved</AlertTitle>
-								<AlertDescription>
-									{mutationErrorMessage(
-										updateOrganization.error,
-										"Failed to update organization",
-									)}
-								</AlertDescription>
-							</Alert>
-						) : null}
-
-						<div className="flex flex-wrap items-center gap-2">
-							<Button
-								loading={updateOrganization.isPending}
-								type="submit"
-								disabled={updateOrganization.isPending}
-							>
-								Save changes
-							</Button>
-							{saved && !updateOrganization.isPending ? (
-								<Text as="span" tone="secondary">
-									Saved
-								</Text>
-							) : null}
-						</div>
+					<div className="grid min-w-0 gap-2">
+						<Text weight="medium">Logo</Text>
+						<OrganizationLogoUpload
+							organizationId={organizationId}
+							currentImageUrl={defaultValues.logoUrl}
+							fallbackText={defaultValues.name}
+							onChanged={() => void invalidateOrganization()}
+						/>
 					</div>
-				</form>
+
+					<Separator />
+
+					<FormField
+						form={form}
+						name="description"
+						label="Description"
+						optional
+						description="A brief description of your organization (max 500 characters)."
+					>
+						{(field, meta) => (
+							<FormTextarea
+								field={field}
+								id={meta.id}
+								placeholder="Describe your organization..."
+								descriptionId={meta.descriptionId}
+								errorId={meta.errorId}
+							/>
+						)}
+					</FormField>
+
+					<FormField
+						form={form}
+						name="website"
+						label="Website"
+						optional
+						description="Your organization's website."
+					>
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								id={meta.id}
+								placeholder="https://example.com"
+								descriptionId={meta.descriptionId}
+								errorId={meta.errorId}
+							/>
+						)}
+					</FormField>
+
+					<FormField
+						form={form}
+						name="contactEmail"
+						label="Contact email"
+						optional
+						description="Primary contact email for your organization."
+					>
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								id={meta.id}
+								type="email"
+								placeholder="contact@example.com"
+								descriptionId={meta.descriptionId}
+								errorId={meta.errorId}
+							/>
+						)}
+					</FormField>
+
+					<Separator />
+					<Text as="h3" role="section" weight="semibold" tone="strong">
+						Runner health alarms
+					</Text>
+					{HEALTH_FIELDS.map(([name, label, description]) => (
+						<FormField
+							key={name}
+							form={form}
+							name={name}
+							label={label}
+							description={description}
+						>
+							{(field, meta) => (
+								<FormInput
+									field={field}
+									id={meta.id}
+									type="number"
+									min={name === "alarmIntervalMinutes" ? 2 : 1}
+									max={
+										name === "staleAfterMinutes"
+											? 10080
+											: name === "reportStaleAfterSeconds"
+												? 604800
+												: 1440
+									}
+									step={name === "alarmIntervalMinutes" ? 2 : 1}
+									descriptionId={meta.descriptionId}
+									errorId={meta.errorId}
+								/>
+							)}
+						</FormField>
+					))}
+
+					{updateOrganization.isError ? (
+						<Alert variant="destructive">
+							<AlertTitle>The profile was not saved</AlertTitle>
+							<AlertDescription>
+								{mutationErrorMessage(
+									updateOrganization.error,
+									"Failed to update organization",
+								)}
+							</AlertDescription>
+						</Alert>
+					) : null}
+
+					<div className="flex flex-wrap items-center gap-2">
+						<Button
+							loading={updateOrganization.isPending}
+							type="submit"
+							disabled={updateOrganization.isPending}
+						>
+							Save changes
+						</Button>
+						{saved && !updateOrganization.isPending ? (
+							<Text as="span" tone="secondary">
+								Saved
+							</Text>
+						) : null}
+					</div>
+				</SettingsForm>
 			</SettingsSectionContent>
 		</SettingsSection>
 	);

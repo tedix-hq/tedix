@@ -41,7 +41,6 @@ import { LoadError } from "@/components/kumo/alert";
 import {
 	AppTabTable,
 	AppTabHeader,
-	AppTabSection,
 	AppTabLoading,
 	AppTabEmpty,
 	AppTabError,
@@ -51,6 +50,7 @@ import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { TableCell, TableHead, TableRow } from "@/components/kumo/table";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Grid } from "@/components/kumo/grid";
 import {
 	Card,
 	CardContent,
@@ -58,7 +58,9 @@ import {
 	CardTitle,
 } from "@/components/kumo/card";
 import { FormField } from "@/components/kumo/forms/form-field";
+import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
+import { SettingsSection } from "@/components/kumo/page";
 import { SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { SettingsSectionLayout } from "@/components/settings-section-navigation";
@@ -132,24 +134,24 @@ export function AppSettingsPage() {
 
 	if (detail.isPending) {
 		return (
-			<AppTabSection title="Settings">
+			<SettingsSection heading="Settings">
 				<AppTabLoading label="Loading app settings" />
-			</AppTabSection>
+			</SettingsSection>
 		);
 	}
 	if (detail.isError && !detail.data) {
 		return (
-			<AppTabSection title="Settings">
+			<SettingsSection heading="Settings">
 				<AppTabError title="App settings are unavailable" query={detail}>
 					{errorMessage(detail.error, "The app settings could not be read.")}
 				</AppTabError>
-			</AppTabSection>
+			</SettingsSection>
 		);
 	}
 	if (!app) return null;
 
 	return (
-		<div className="space-y-6 pb-1">
+		<Grid gap="none" className="gap-tedix-section">
 			<AppTabHeader
 				title="Settings"
 				description="Manage this app, access and secrets."
@@ -202,7 +204,7 @@ export function AppSettingsPage() {
 					<DangerZone appId={appId} appName={app.name} canManage={canManage} />
 				</div>
 			</SettingsSectionLayout>
-		</div>
+		</Grid>
 	);
 }
 
@@ -267,14 +269,13 @@ function AppDetailsForm({ app, canManage }: { app: App; canManage: boolean }) {
 	});
 
 	return (
-		<AppTabSection title="App details">
-			<form
+		<SettingsSection heading="App details">
+			<SettingsForm
 				onSubmit={(event) => {
 					event.preventDefault();
 					event.stopPropagation();
 					form.handleSubmit();
 				}}
-				className="space-y-4"
 			>
 				<div className="grid gap-4 sm:grid-cols-2">
 					<FormField form={form} name="name" label="Name">
@@ -387,8 +388,8 @@ function AppDetailsForm({ app, canManage }: { app: App; canManage: boolean }) {
 						</Button>
 					)}
 				</form.Subscribe>
-			</form>
-		</AppTabSection>
+			</SettingsForm>
+		</SettingsSection>
 	);
 }
 
@@ -418,7 +419,7 @@ function McpConfigDisplay({ app }: { app: App }) {
 	const endpoint = mcpEndpointUrl(app);
 
 	return (
-		<AppTabSection title="Connection">
+		<SettingsSection heading="Connection">
 			<div className="grid gap-3 text-sm">
 				<McpConfigRow label="Endpoint">
 					<ClipboardText text={endpoint} className="min-w-0 max-w-full" />
@@ -439,7 +440,7 @@ function McpConfigDisplay({ app }: { app: App }) {
 					</span>
 				</McpConfigRow>
 			</div>
-		</AppTabSection>
+		</SettingsSection>
 	);
 }
 
@@ -503,7 +504,7 @@ function SecretsSection({ appId }: { appId: string }) {
 	const secretsStale = secrets.isError && secrets.data != null;
 
 	return (
-		<AppTabSection title="Secrets">
+		<SettingsSection heading="Secrets">
 			{secrets.isPending && <AppTabLoading label="Loading secrets" />}
 			{secrets.isError && !secrets.data && (
 				<AppTabError title="Secrets are unavailable" query={secrets}>
@@ -558,7 +559,7 @@ function SecretsSection({ appId }: { appId: string }) {
 					))}
 				</AppTabTable>
 			)}
-		</AppTabSection>
+		</SettingsSection>
 	);
 }
 

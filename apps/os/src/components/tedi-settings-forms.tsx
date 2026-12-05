@@ -12,46 +12,13 @@ import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import { Button } from "@/components/kumo/button";
 import { FormField } from "@/components/kumo/forms/form-field";
+import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SelectItem } from "@/components/kumo/select";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
-import {
-	SectionDescription,
-	SectionHeader,
-	SectionHeading,
-	SectionTitle,
-	SettingsSection,
-	SettingsSectionContent,
-} from "@/components/kumo/page";
-import { SettingsRow } from "@/components/settings-row";
+import { SettingsRow } from "@/components/kumo/settings-row";
 import { modelsForSettings } from "@/lib/model-selection";
 import { recordValue } from "./tedi-settings-channels";
-
-export function TediSettingsSection({
-	title,
-	description,
-	children,
-}: {
-	title: string;
-	description?: ReactNode;
-	children: ReactNode;
-}) {
-	return (
-		<SettingsSection>
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle>{title}</SectionTitle>
-					{description ? (
-						<SectionDescription>{description}</SectionDescription>
-					) : null}
-				</SectionHeading>
-			</SectionHeader>
-			<SettingsSectionContent className="space-y-4">
-				{children}
-			</SettingsSectionContent>
-		</SettingsSection>
-	);
-}
 
 export function SettingsRecordRow({
 	title,
@@ -205,8 +172,7 @@ export function ModelSettingsForm({
 	});
 	useEffect(() => form.reset({ model: value }), [form, value]);
 	return (
-		<form
-			className="space-y-4"
+		<SettingsForm
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -245,7 +211,7 @@ export function ModelSettingsForm({
 					</Button>
 				)}
 			</form.Subscribe>
-		</form>
+		</SettingsForm>
 	);
 }
 
@@ -264,8 +230,8 @@ export function SecretSettingsForm({
 		},
 	});
 	return (
-		<form
-			className="grid gap-4 sm:grid-cols-[minmax(12rem,1fr)_2fr_auto]"
+		<SettingsForm
+			className="sm:grid-cols-[minmax(12rem,1fr)_2fr_auto]"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -304,7 +270,7 @@ export function SecretSettingsForm({
 			>
 				Save
 			</Button>
-		</form>
+		</SettingsForm>
 	);
 }
 
@@ -325,8 +291,8 @@ export function AppAssignmentForm({
 		},
 	});
 	return (
-		<form
-			className="grid gap-4 sm:grid-cols-[1fr_10rem_auto]"
+		<SettingsForm
+			className="sm:grid-cols-[1fr_10rem_auto]"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -364,7 +330,7 @@ export function AppAssignmentForm({
 			>
 				Assign
 			</Button>
-		</form>
+		</SettingsForm>
 	);
 }
 
@@ -383,8 +349,8 @@ export function CustomDomainForm({
 		},
 	});
 	return (
-		<form
-			className="grid gap-4 sm:grid-cols-[1fr_auto]"
+		<SettingsForm
+			className="sm:grid-cols-[1fr_auto]"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -408,7 +374,7 @@ export function CustomDomainForm({
 			>
 				Add
 			</Button>
-		</form>
+		</SettingsForm>
 	);
 }
 
@@ -437,8 +403,7 @@ export function IdentitySettingsForm({
 		],
 	);
 	return (
-		<form
-			className="space-y-4"
+		<SettingsForm
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -481,7 +446,7 @@ export function IdentitySettingsForm({
 			<Button type="submit" disabled={disabled}>
 				Save identity
 			</Button>
-		</form>
+		</SettingsForm>
 	);
 }
 
@@ -504,8 +469,7 @@ export function RepositorySettingsForm({
 		[form, values.repoUrl, values.repoBranch],
 	);
 	return (
-		<form
-			className="space-y-4"
+		<SettingsForm
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -527,7 +491,7 @@ export function RepositorySettingsForm({
 			<Button type="submit" disabled={disabled}>
 				Save repository
 			</Button>
-		</form>
+		</SettingsForm>
 	);
 }
 
@@ -557,8 +521,7 @@ export function GovernanceSettingsForm({
 		],
 	);
 	return (
-		<form
-			className="space-y-4"
+		<SettingsForm
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
@@ -586,7 +549,7 @@ export function GovernanceSettingsForm({
 			<Button type="submit" disabled={disabled}>
 				Save
 			</Button>
-		</form>
+		</SettingsForm>
 	);
 }
 

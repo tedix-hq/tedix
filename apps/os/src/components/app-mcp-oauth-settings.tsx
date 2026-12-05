@@ -36,6 +36,7 @@ import { isImeComposing } from "@/lib/keyboard";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { AppTabHeader } from "@/components/app-detail-tab-shared";
 import { PageSection } from "@/components/kumo/page";
 import { Input } from "@/components/kumo/input";
@@ -734,8 +735,8 @@ export function McpOAuthSettings({
 
 						<Separator />
 
-						<form
-							className="space-y-2"
+						<SettingsForm
+							className="gap-2"
 							onSubmit={(event) => {
 								event.preventDefault();
 								handleAddScopeDescription();
@@ -787,7 +788,7 @@ export function McpOAuthSettings({
 									Add
 								</Button>
 							</div>
-						</form>
+						</SettingsForm>
 
 						{allScopes.size > 0 &&
 							Object.keys(scopeDescriptions).length === 0 && (

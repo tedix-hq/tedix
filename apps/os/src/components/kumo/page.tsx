@@ -320,16 +320,40 @@ function SectionCollection({
 	);
 }
 
-function SettingsSection({ className, ...props }: ComponentProps<"section">) {
+function SettingsSection({
+	className,
+	heading,
+	headingId,
+	description,
+	children,
+	...props
+}: ComponentProps<"section"> & {
+	heading?: ReactNode;
+	headingId?: string;
+	description?: ReactNode;
+}) {
 	return (
-		<section
+		<PageSection
 			data-slot="settings-section"
+			aria-labelledby={headingId}
 			className={cn(
-				"grid min-w-0 grid-cols-1 gap-4 border-kumo-line border-b pb-6 last:border-b-0 last:pb-1",
+				"gap-4 border-kumo-line border-b pb-6 last:border-b-0 last:pb-1",
 				className,
 			)}
 			{...props}
-		/>
+		>
+			{heading && (
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle id={headingId}>{heading}</SectionTitle>
+						{description && (
+							<SectionDescription>{description}</SectionDescription>
+						)}
+					</SectionHeading>
+				</SectionHeader>
+			)}
+			{children}
+		</PageSection>
 	);
 }
 
