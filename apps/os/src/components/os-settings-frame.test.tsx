@@ -140,7 +140,8 @@ describe("Settings sidebar", () => {
 
 		vi.stubGlobal("tedixShell", {});
 		const desktop = render("/account/settings/coding-tools");
-		expect(current(desktop)).toEqual(["Coding tools"]);
+		expect(current(desktop)).toEqual(["Agents"]);
+		expect(nav(desktop).textContent).toContain("Account");
 		expect(nav(desktop).textContent).toContain("On this Mac");
 	});
 	it("keeps the Settings sidebar off ordinary pages", () => {

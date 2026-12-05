@@ -792,7 +792,7 @@ does not change your personal Devin Cloud plugin scope.
 ## OpenCode
 
 The Tedix desktop app adds Tedix to OpenCode with **Add** and signs it in with
-**Sign in** under **Coding tools**. From a terminal, the same steps are:
+**Sign in** under **Agents**. From a terminal, the same steps are:
 
 ```sh
 tedix setup agents --opencode --yes
@@ -836,7 +836,7 @@ so Tedix reports the budget as unknown.
 ## Cursor
 
 The Tedix desktop app adds Tedix to Cursor with **Add** and signs it in with
-**Sign in** under **Coding tools**. From a terminal, the same steps are:
+**Sign in** under **Agents**. From a terminal, the same steps are:
 
 ```sh
 tedix setup agents --cursor --yes

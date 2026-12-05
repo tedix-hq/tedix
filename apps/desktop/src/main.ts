@@ -1088,7 +1088,7 @@ async function finishBrowserSignIn(code: string): Promise<void> {
  * `tedix://sign-in?link=<emailed link>`: the Tedix OS sign-in page sends this
  * from the browser so the emailed link finishes in this window instead.
  * `tedix://sign-in?code=<code>` finishes a sign-in started with the browser.
- * `tedix://setup` opens Settings at Coding tools, or the first-run setup
+ * `tedix://setup` opens Settings at Agents, or the first-run setup
  * while this Mac is not set up yet.
  */
 function openAppLink(value: string | undefined): void {

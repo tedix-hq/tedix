@@ -156,22 +156,26 @@ describe("DesktopSettingsSections", () => {
 		expect(container.textContent).toBe("");
 	});
 
-	it("separates machine settings from coding tools while sharing one bridge listener", async () => {
+	it("keeps advanced task options behind one disclosure while sharing one bridge listener", async () => {
 		const shell = fakeShell();
 		window.tedixShell = shell;
 		const mac = render();
 		const tools = render("coding-tools");
 		await flush();
-		expect(mac.textContent).toContain("Machine settings");
 		expect(mac.textContent).toContain("Check for updates");
 		expect(tools.textContent).toContain("Set up Thread host on this Mac");
-		expect(tools.textContent).not.toContain("Check for tools");
+		expect(tools.textContent).not.toContain("Advanced");
+		expect(mac.textContent).not.toContain("Choose agents and models");
 		expect(mac.textContent).not.toContain("Try a sample organization");
-		await openDisclosure(tools, "Task routing and help");
-		expect(tools.textContent).toContain("Check for tools");
-		expect(tools.textContent).toContain("Get help");
-		await openDisclosure(mac, "Local models, sample organization and sessions");
+		await openDisclosure(mac, "Advanced");
+		expect(mac.textContent).toContain("Get help");
 		expect(mac.textContent).toContain("Try a sample organization");
+		const edit = [...mac.querySelectorAll("button")].find(
+			(button) => button.textContent?.trim() === "Edit in Settings",
+		);
+		expect(edit).toBeDefined();
+		await act(async () => edit?.click());
+		expect(shell.openOs).toHaveBeenCalledWith("/account/settings/routing");
 		expect(tools.textContent).not.toContain("Change Tedix access");
 		expect(shell.onState).toHaveBeenCalledTimes(1);
 	});
@@ -199,6 +203,7 @@ describe("DesktopSettingsSections", () => {
 		window.tedixShell = fakeShell(state);
 		const container = render();
 		await flush();
+		await openDisclosure(container, "Advanced");
 		expect(container.textContent).toContain(
 			"Acme · Claude CodeOnline · Claude Max weekly usage · 48.75% used",
 		);
@@ -306,7 +311,7 @@ describe("DesktopSettingsSections", () => {
 		await flush();
 		expect(container.textContent).not.toContain("Connected. You can use Tedix");
 		expect(container.textContent).not.toContain("Open Plugins");
-		await openDisclosure(container, "App connections and credentials");
+		await openDisclosure(container, "Connect more apps");
 		const buttons = [...container.querySelectorAll("button")];
 		for (const label of ["Sign in", "Open Connectors", "Open Plugins"]) {
 			const button = buttons.find((item) => item.textContent?.trim() === label);
@@ -383,6 +388,7 @@ describe("DesktopSettingsSections", () => {
 		const mac = render();
 		const tools = render("coding-tools");
 		await flush();
+		await openDisclosure(mac, "Advanced");
 		expect(mac.textContent).toContain("acme · Codex");
 		expect(mac.textContent).toContain("sample · Codex");
 		const add = [...mac.querySelectorAll("button")].find(
@@ -408,7 +414,7 @@ describe("DesktopSettingsSections", () => {
 		);
 	});
 
-	it("keeps local recovery beside the runner history links", async () => {
+	it("keeps active tasks visible and moves task history under Advanced", async () => {
 		window.tedixShell = fakeShell(
 			panelState({
 				status: {
@@ -437,8 +443,10 @@ describe("DesktopSettingsSections", () => {
 		);
 		const container = render();
 		await flush();
-		expect(container.textContent).toContain("Runner history");
 		expect(container.textContent).toContain("Fix the flake");
+		expect(container.textContent).not.toContain("Task history");
+		await openDisclosure(container, "Advanced");
+		expect(container.textContent).toContain("Task history");
 		const links = [...container.querySelectorAll("button")].map((button) =>
 			button.textContent?.trim(),
 		);
@@ -487,7 +495,7 @@ describe("DesktopSettingsSections", () => {
 		window.tedixShell = shell;
 		const container = render("coding-tools");
 		await flush();
-		await openDisclosure(container, "App connections and credentials");
+		await openDisclosure(container, "Connect more apps");
 		const button = (label: string) => {
 			const found = [...container.querySelectorAll("button")].find(
 				(button) => button.textContent?.trim() === label,

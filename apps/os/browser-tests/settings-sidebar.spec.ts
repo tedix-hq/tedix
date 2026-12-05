@@ -207,10 +207,8 @@ try {
 	await desktop.goto(`${server.origin}/account/settings/this-mac`);
 	await desktop.getByRole("heading", { name: "This Mac", level: 1 }).waitFor();
 	await desktop.locator("[data-settings-menu]").click();
-	await desktop.getByRole("link", { name: "Coding tools" }).click();
-	await desktop
-		.getByRole("heading", { name: "Coding tools", level: 1 })
-		.waitFor();
+	await desktop.getByRole("link", { name: "Agents", exact: true }).click();
+	await desktop.getByRole("heading", { name: "Agents", level: 1 }).waitFor();
 	const leaveSettings = desktop.getByRole("button", { name: "Leave settings" });
 	const buttonBounds = await leaveSettings.boundingBox();
 	assert(

@@ -410,12 +410,8 @@ describe("Agents board", () => {
 	it("explains how to turn reporting on when no session reports", async () => {
 		const doc = await render([session(5, "ended", "Closed")]);
 		expect(doc.body.textContent).toContain("No agent sessions reporting");
-		expect(doc.body.textContent).toContain(
-			"Tedix → Set up this Mac… → Coding tools",
-		);
-		expect(doc.body.textContent).toContain(
-			"Show my Codex and Claude sessions in Tedix",
-		);
+		expect(doc.body.textContent).toContain("Settings → This Mac → Advanced");
+		expect(doc.body.textContent).toContain("Show my sessions in Tedix");
 		expect(doc.querySelector("section[aria-label]")).toBeNull();
 	});
 });

@@ -34,9 +34,9 @@ export const SETTINGS_PAGES = {
 			"Manage Tedix access, tasks, startup, and updates on this Mac.",
 	},
 	"coding-tools": {
-		label: "Coding tools",
+		label: "Agents",
 		description:
-			"Connect local coding tools and choose which ones can take tasks.",
+			"Connect agents on this Mac and choose which ones can take tasks.",
 	},
 } as const;
 

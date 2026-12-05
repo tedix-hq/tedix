@@ -654,9 +654,9 @@ export function WorkAgentsBoard({
 				title="No agent sessions reporting"
 				description={
 					<>
-						In the Tedix app, open Tedix → Set up this Mac… → Coding tools.
-						Switch on “Show my Codex and Claude sessions in Tedix” for your
-						project, then start a new session with the Tedix plugin enabled.
+						In the Tedix app, open Settings → This Mac → Advanced. Switch on
+						“Show my sessions in Tedix” for your project, then start a new
+						session with the Tedix plugin enabled.
 					</>
 				}
 			/>

@@ -91,7 +91,7 @@ export function settingsGroups({
 	const admin = (...items: SettingsItem[]) => (isAdmin ? items : []);
 	return [
 		{
-			label: "Personal",
+			label: isDesktop ? "Account" : "Personal",
 			items: [
 				settingsItem("preferences", GearSix),
 				settingsItem("notifications", Bell),
@@ -103,8 +103,8 @@ export function settingsGroups({
 			label: "On this Mac",
 			items: isDesktop
 				? [
-						settingsItem("this-mac", Desktop),
 						settingsItem("coding-tools", Code),
+						settingsItem("this-mac", Desktop),
 					]
 				: [],
 		},
