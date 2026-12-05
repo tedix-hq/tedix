@@ -1,3 +1,9 @@
+import {
+	EDITABLE_CRON_CALLBACK,
+	editableScheduleRow,
+	listEditableCrons,
+} from "./editable-cron-jobs";
+import type { CronToolInput } from "./cron-tool-input";
 import { targetsInternalRoute } from "./internal-route";
 import { syncPersonalityFiles } from "./identity-provisioning";
 import {
@@ -129,7 +135,6 @@ import {
 } from "./mcp-authorization";
 import { callerTrustTierForRequest } from "./mcp-caller-trust";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
-import type { CronToolInput } from "./mcp-mount";
 import { buildDirectTediTaskHandlers } from "./mcp-task-handlers";
 import { turnModelForInject } from "./model-policy";
 import { OBJECT_STORE_PREFIX } from "./object-store-tools";
@@ -2831,11 +2836,7 @@ export async function handleRuntimeRequest(
 				host.state.tediId!,
 			);
 		}
-		// GET /__admin/schedules — read-only list of EVERY Agents-SDK scheduler
-		// row on this DO (`cf_agents_schedules`): operator/tedi cron jobs
-		// (`onCronFire`) plus framework maintenance schedules, each with its
-		// payload message and next fire time. Consumed by the org-scoped
-		// `tedis.listSchedules` read in apps/api (dashboard Schedule tab).
+		// The Schedule tab reads logical cron jobs alongside maintenance schedules.
 		if (url.pathname === "/__admin/schedules") {
 			if (request.method !== "GET") {
 				return new Response("Method Not Allowed", { status: 405 });
@@ -2843,7 +2844,16 @@ export async function handleRuntimeRequest(
 			let schedules: AdminScheduleSnapshot[] = [];
 			let scheduleError: string | undefined;
 			try {
-				schedules = (await host.listSchedules()).map(scheduleToAdminSchedule);
+				const editable = [
+					...(await listEditableCrons(host.ctx.storage)).values(),
+				];
+				const ids = new Set(editable.map((job) => job.id));
+				const native = (await host.listSchedules()).filter(
+					(row) => row.callback !== EDITABLE_CRON_CALLBACK && !ids.has(row.id),
+				);
+				schedules = [...native, ...editable.map(editableScheduleRow)].map(
+					scheduleToAdminSchedule,
+				);
 			} catch (err) {
 				scheduleError = err instanceof Error ? err.message : String(err);
 			}

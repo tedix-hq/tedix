@@ -24,7 +24,7 @@
 
 export type ScheduledTaskRecurrence =
 	| { type: "one-off" }
-	| { type: "cron"; expr: string }
+	| { type: "cron"; expr: string; tz?: string }
 	| { type: "every"; everyMs: number };
 
 export interface ScheduledTaskPromptInput {
@@ -60,7 +60,7 @@ function formatIso(ms: number | null): string | null {
 function formatRecurrence(recurrence: ScheduledTaskRecurrence): string {
 	switch (recurrence.type) {
 		case "cron":
-			return `This is a recurring scheduled task (cron: ${recurrence.expr}).`;
+			return `This is a recurring scheduled task (cron: ${recurrence.expr}${recurrence.tz ? ` in ${recurrence.tz}` : ""}).`;
 		case "every":
 			return `This is a recurring scheduled task (every ${recurrence.everyMs}ms).`;
 		default:

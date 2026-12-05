@@ -1,3 +1,8 @@
+import {
+	CRON_TOOL_DESCRIPTION,
+	cronToolFields,
+	type CronToolInput,
+} from "./cron-tool-input";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { logTediMcpFailure } from "./mcp-failure-log";
 import {
@@ -148,7 +153,7 @@ export interface AgentMcpTools {
 		client_request_id: string;
 	}) => Promise<unknown>;
 	/**
-	 * Manage this tedi's cron jobs (list/add/remove/status/run). Backed
+	 * Manage this tedi's scheduled jobs. Backed
 	 * by the Agents SDK durable scheduler (`schedule`/`scheduleEvery`/
 	 * `listSchedules`/`cancelSchedule`) on the DO — SQLite-persisted, alarm-woken.
 	 * A fired job injects its message as a real tedi turn (parity with the
@@ -199,46 +204,6 @@ export interface TediMcpAuditEvent {
 	metadata: Record<string, unknown>;
 	resourceId: string;
 }
-
-/**
- * Input contract for the tedi `cron` tool. Payload is an `agentTurn` message
- * (no shell `command` channel — the Agent runtime has no shell), and all three
- * schedule kinds (`at`/`every`/`cron`) are natively supported.
- */
-export type CronToolInput = {
-	action: "list" | "add" | "remove" | "status" | "run";
-	job?: {
-		name?: string;
-		schedule?: {
-			kind?: "at" | "every" | "cron";
-			/** kind=at: ISO-8601 timestamp for one-shot execution. */
-			at?: string;
-			/** kind=every: fixed interval in milliseconds. */
-			everyMs?: number;
-			/** kind=cron: a 5/6-field cron expression. */
-			expr?: string;
-			/** Best-effort IANA tz label (recorded; SDK cron uses the host clock). */
-			tz?: string;
-		};
-		/**
-		 * TTL stop-contract: explicit expiry for a recurring job (ISO-8601,
-		 * future, ≤365d). Absent → 30d default. Renewal = re-add the same name.
-		 */
-		expiresAt?: string;
-		payload?: {
-			kind?: "agentTurn" | "systemEvent";
-			message?: string;
-			text?: string;
-		};
-		/** "main" / "session:<key>" — defaults to the tedi's main session. */
-		sessionTarget?: string;
-		/** Convenience shorthand for payload.message. */
-		message?: string;
-	};
-	/** remove/run: the schedule id (alias: `id`). */
-	jobId?: string;
-	id?: string;
-};
 
 export type BrainAuditMcpInput = {
 	scope?: "self" | "org" | "visible" | "all";
@@ -1578,72 +1543,12 @@ function registerPlatformTools(
 			{
 				title: "cron",
 				description: CRON_TOOL_DESCRIPTION,
-				inputSchema: {
-					action: z
-						.enum(["list", "add", "remove", "status", "run"])
-						.describe("Cron action to perform"),
-					job: z
-						.object({
-							name: z.string().optional(),
-							schedule: z
-								.object({
-									kind: z.enum(["at", "every", "cron"]).optional(),
-									at: z.string().optional(),
-									everyMs: z.number().optional(),
-									expr: z.string().optional(),
-									tz: z.string().optional(),
-								})
-								.passthrough()
-								.optional(),
-							payload: z
-								.object({
-									kind: z.enum(["agentTurn", "systemEvent"]).optional(),
-									message: z.string().optional(),
-									text: z.string().optional(),
-								})
-								.passthrough()
-								.optional(),
-							sessionTarget: z.string().optional(),
-							message: z.string().optional(),
-						})
-						.passthrough()
-						.optional()
-						.describe("(add) Job definition — see schema in description"),
-					jobId: z.string().optional().describe("(remove/run) Cron job id"),
-					id: z.string().optional().describe("Alias for jobId"),
-				},
+				inputSchema: cronToolFields,
 			},
-			async (input) => jsonToolResult(await cron(input as CronToolInput)),
+			async (input) => jsonToolResult(await cron(input)),
 		);
 	}
 }
-
-const CRON_TOOL_DESCRIPTION = `Manage this tedi's cron jobs (list/add/remove/status/run).
-
-Use for reminders, "check back later" follow-ups, and recurring tasks. A fired job runs its message as a real tedi turn (full session + ledger + brain), so the tedi can act on it autonomously.
-
-ACTIONS:
-- list / status: list this tedi's cron jobs
-- add: create a job (requires \`job\` with \`schedule\` + a message)
-- remove: delete a job (requires \`id\`)
-- run: fire a job now (requires \`id\`)
-
-JOB SCHEMA (for add):
-{
-  "name": "string (optional)",
-  "schedule": {
-    "kind": "at" | "every" | "cron",
-    "at": "<ISO-8601>",           // kind=at  (one-shot)
-    "everyMs": <ms>,             // kind=every (recurring interval)
-    "expr": "<cron-expression>"  // kind=cron (e.g. "0 9 * * 1-5")
-  },
-  "message": "<the prompt the tedi runs when the job fires>",
-  "sessionTarget": "main" | "session:<key>"   // optional, defaults to main
-}
-
-NOTES:
-- Agent-runtime cron runs an \`agentTurn\` message. Use a workstation lease for shell commands.
-- All three schedule kinds (at/every/cron) are supported.`;
 
 function jsonToolResult(value: unknown) {
 	return {

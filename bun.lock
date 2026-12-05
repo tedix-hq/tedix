@@ -532,6 +532,7 @@
         "agents": "catalog:",
         "ai": "catalog:",
         "chat": "catalog:",
+        "croner": "10.0.1",
         "diff": "9.0.0",
         "drizzle-orm": "catalog:",
         "fast-xml-parser": "catalog:",

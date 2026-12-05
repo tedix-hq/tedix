@@ -1,0 +1,52 @@
+import { z } from "zod";
+
+export const cronToolFields = {
+	action: z.enum([
+		"list",
+		"add",
+		"edit",
+		"pause",
+		"resume",
+		"remove",
+		"status",
+		"run",
+	]),
+	job: z
+		.object({
+			name: z.string().optional(),
+			schedule: z
+				.object({
+					kind: z.enum(["at", "every", "cron"]).optional(),
+					at: z.string().optional(),
+					everyMs: z.number().optional(),
+					expr: z.string().optional(),
+					tz: z
+						.string()
+						.optional()
+						.describe(
+							"IANA time zone for cron, e.g. Europe/Berlin. Defaults to UTC.",
+						),
+				})
+				.optional(),
+			payload: z
+				.object({
+					kind: z.enum(["agentTurn", "systemEvent"]).optional(),
+					message: z.string().optional(),
+					text: z.string().optional(),
+				})
+				.optional(),
+			message: z.string().optional(),
+			sessionTarget: z.string().optional(),
+			expiresAt: z.string().optional(),
+		})
+		.optional(),
+	id: z.string().optional(),
+	jobId: z.string().optional(),
+};
+
+export const cronToolInput = z.object(cronToolFields);
+export type CronToolInput = z.infer<typeof cronToolInput>;
+
+export const CRON_TOOL_DESCRIPTION = `Manage this tedi's scheduled jobs. List or status shows jobs. Add requires job.message and job.schedule: {kind:"at",at:ISO}, {kind:"every",everyMs}, or {kind:"cron",expr,tz?}. Use "0 9 * * 1-5" with tz "Europe/Berlin" for 9:00 local on weekdays. Omit tz for UTC. A job added in chat fires in that conversation. Recurring jobs expire after 30 days by default; job.expiresAt can extend this up to 365 days from now.
+
+Edit requires id and the job fields to change (for example job.message or job.schedule.expr). Pause and resume require id and keep the same job. A paused job can be edited. Run (fire now) and remove (delete) also require id. Policy-protected jobs cannot be changed here.`;

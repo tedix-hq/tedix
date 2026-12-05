@@ -33,6 +33,7 @@ import {
 	type GuestToolRunInput,
 	type GuestTurnLearnInput,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import type { EditableCronWake } from "./editable-cron-jobs";
 import { createR2SqlTools } from "./r2-sql-tools";
 import {
 	type InboundEmailPayload,
@@ -43,6 +44,7 @@ import {
 	cleanupOrphanSchedules,
 	confirmLegacyOrphanScheduleRemoval,
 	type CronFireOutcome,
+	type CronFireRow,
 	cronProtectionError,
 	cronTool,
 	durableObjectReference,
@@ -50,6 +52,7 @@ import {
 	loadPolicyPackCronTemplates,
 	maybeReconcileCrons,
 	onCronFire,
+	onEditableCronWake,
 	type PolicyCronReconcileReceipt,
 	reconcilePolicyPackCrons,
 	reconcilePolicyPackCronsNow,
@@ -307,7 +310,11 @@ import {
 import { LedgerSequence } from "./ledger-sequence";
 import { type AigMetadata } from "./llm";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
-import type { CronToolInput } from "./mcp-mount";
+import {
+	CRON_TOOL_DESCRIPTION,
+	cronToolInput,
+	type CronToolInput,
+} from "./cron-tool-input";
 import { NativeToolLedger } from "./native-tool-ledger";
 import { type OperatorConsentAttestation } from "./operator-consent";
 import {
@@ -2658,30 +2665,8 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	private cronAiTool(boundSessionKey?: string): ToolSet {
 		return {
 			cron: tool({
-				description:
-					"Manage YOUR OWN scheduled jobs (reminders, recurring follow-ups, periodic checks). Actions: list/status (show jobs), add (create — needs job.schedule {kind:'at',at:ISO | kind:'every',everyMs | kind:'cron',expr} and job.message, the prompt you will receive when it fires), remove (needs id), run (fire now, needs id). A job created in chat fires back into this conversation. Recurring jobs expire after 30 days by default (or job.expiresAt, max 365d) — re-add the same name to renew. Policy-protected jobs cannot be removed or replaced here.",
-				inputSchema: z.object({
-					action: z.enum(["list", "add", "remove", "status", "run"]),
-					job: z
-						.object({
-							name: z.string().optional(),
-							schedule: z
-								.object({
-									kind: z.enum(["at", "every", "cron"]),
-									at: z.string().optional(),
-									everyMs: z.number().optional(),
-									expr: z.string().optional(),
-									tz: z.string().optional(),
-								})
-								.optional(),
-							message: z.string().optional(),
-							sessionTarget: z.string().optional(),
-							expiresAt: z.string().optional(),
-						})
-						.optional(),
-					id: z.string().optional(),
-					jobId: z.string().optional(),
-				}),
+				description: CRON_TOOL_DESCRIPTION,
+				inputSchema: cronToolInput,
 				execute: async (input) => this.cronTool(input, boundSessionKey),
 			}),
 		};
@@ -4851,9 +4836,13 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		);
 	}
 
+	async onEditableCronWake(wake: EditableCronWake): Promise<void> {
+		await onEditableCronWake(this.cronHost(), wake);
+	}
+
 	async onCronFire(
 		payload: CronFirePayload,
-		row?: { id?: string; time?: number },
+		row?: CronFireRow,
 	): Promise<CronFireOutcome> {
 		return withCoreStore(
 			this.env,

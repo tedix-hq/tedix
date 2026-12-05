@@ -1,7 +1,10 @@
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
+import { nextLocalCronTime } from "./local-cron-time";
 import type { WorkflowDispatchContext } from "./workflow-start-watchdog";
 
-export type CronPacingSchedule = { everyMs: number } | { expr: string };
+export type CronPacingSchedule =
+	| { everyMs: number }
+	| { expr: string; tz?: string };
 
 export interface CronPacingState {
 	open?: {
@@ -67,10 +70,13 @@ export async function reserveCronTask(
 		} else if (state.lastFireKey === input.fireKey) {
 			deferred = { reason: "fire_already_finished", at: input.now };
 		} else if (state.finishedAt !== undefined) {
-			const eligibleAt = Math.max(
-				state.eligibleAt ?? 0,
-				nextEligibleAt(input.schedule, state.finishedAt),
-			);
+			const next = nextEligibleAt(input.schedule, state.finishedAt);
+			// An edited local calendar may now have an earlier slot. The
+			// saved eligibility timestamp was calculated for the old schedule.
+			const eligibleAt =
+				"tz" in input.schedule && input.schedule.tz !== undefined
+					? next
+					: Math.max(state.eligibleAt ?? 0, next);
 			if (
 				input.now < eligibleAt ||
 				(input.scheduledFor !== undefined && input.scheduledFor < eligibleAt)
@@ -119,8 +125,12 @@ function nextEligibleAt(
 	finishedAt: number,
 ): number {
 	if ("everyMs" in schedule) return finishedAt + schedule.everyMs;
-	// Calendar expressions have no fixed millisecond interval. Use the gap
-	// between their next two occurrences, paced from completion, not wall time.
+	// Zoned jobs begin again at the first calendar slot after completion.
+	// Comparing consecutive gaps would apply a weekend or DST gap to a
+	// different pair of days and suppress a valid weekday occurrence.
+	if (schedule.tz !== undefined) {
+		return nextLocalCronTime(schedule.expr, schedule.tz, finishedAt);
+	}
 	const first = Date.parse(nextSkillScheduleFireAt(schedule.expr, finishedAt));
 	const second = Date.parse(nextSkillScheduleFireAt(schedule.expr, first));
 	return finishedAt + second - first;

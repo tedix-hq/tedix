@@ -34,6 +34,22 @@ import {
 	shouldRunTrajectoryMining,
 	writeConversationalSchedule,
 } from "./cron";
+import {
+	adoptCronSchedule,
+	deleteEditableCron,
+	deleteEditableCronRevision,
+	editableCronReceipt,
+	editableScheduleRow,
+	type EditableCronJob,
+	type EditableCronSchedule,
+	type EditableCronWake,
+	listEditableCrons,
+	nextEditableCronTime,
+	prepareEditableCronWake,
+	readEditableCron,
+	saveEditableCron,
+	serializeCronChange,
+} from "./editable-cron-jobs";
 import { type CronBudgetSuppression } from "./cron-budget-control";
 import {
 	formatScheduledTaskPrompt,
@@ -41,7 +57,7 @@ import {
 } from "./scheduled-task-prompt";
 import { type FacetWorkflowTurnInput } from "./delegated-work-lease";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
-import type { CronToolInput } from "./mcp-mount";
+import type { CronToolInput } from "./cron-tool-input";
 import { type WorkflowDispatchContext } from "./workflow-start-watchdog";
 import type { AgentTediDO } from "./do";
 import type { State } from "./runtime-state";
@@ -72,7 +88,8 @@ export type CronFireOutcome =
 				| "expired"
 				| "orphaned_runtime"
 				| "conversation_unstable"
-				| "previous_run_open";
+				| "previous_run_open"
+				| "schedule_changed";
 	  }
 	| {
 			status: "held";
@@ -119,7 +136,7 @@ export interface RuntimeCronHost {
 	getScheduleById: AgentTediDO["getScheduleById"];
 	onCronFire: (
 		payload: CronFirePayload,
-		row?: { id?: string; time?: number },
+		row?: CronFireRow,
 	) => Promise<CronFireOutcome>;
 	name: string;
 	ctx: DurableObjectState<{}>;
@@ -417,15 +434,39 @@ export async function reconcilePolicyPackCronsNow(
 	}
 }
 
-/**
- * Cron MCP tool dispatcher (list/add/remove/status/run), backed by the Agents
- * SDK durable scheduler on this DO (`schedule`/`scheduleEvery`/`listSchedules`/
- * `cancelSchedule`). `onCronFire` injects the job message as a real tedi turn
- * (full session + ledger + brain), so a cron is autonomous tedi work, not a
- * passive timer. All three schedule kinds map onto the SDK natively:
- * `at`→Date (one-shot), `every`→`scheduleEvery` (interval), `cron`→cron-string.
- */
+export type CronFireRow = {
+	id?: string;
+	time?: number;
+	editable?: EditableCronJob;
+};
+
+async function cronInventory(host: RuntimeCronHost) {
+	const editable = [...(await listEditableCrons(host.ctx.storage)).values()];
+	const ids = new Set(editable.map((job) => job.id));
+	const native = (await host.listSchedules()).filter(
+		(schedule) => schedule.callback === "onCronFire" && !ids.has(schedule.id),
+	);
+	return { native, editable };
+}
+
 export async function cronTool(
+	host: RuntimeCronHost,
+	input: CronToolInput,
+	boundSessionKey?: string,
+): Promise<unknown> {
+	if (
+		input.action === "run" ||
+		input.action === "list" ||
+		input.action === "status"
+	) {
+		return executeCronTool(host, input, boundSessionKey);
+	}
+	return serializeCronChange(host.ctx.storage, () =>
+		executeCronTool(host, input, boundSessionKey),
+	);
+}
+
+async function executeCronTool(
 	host: RuntimeCronHost,
 	input: CronToolInput,
 	boundSessionKey?: string,
@@ -433,9 +474,11 @@ export async function cronTool(
 	switch (input.action) {
 		case "list":
 		case "status": {
-			const jobs = (await host.listSchedules())
-				.filter((s) => s.callback === "onCronFire")
-				.map(scheduleToCronJob);
+			const { native, editable } = await cronInventory(host);
+			const jobs: Record<string, unknown>[] = [
+				...native.map(scheduleToCronJob),
+				...editable.map(editableCronReceipt),
+			];
 			for (const job of jobs) {
 				if (job.source === "tool" && typeof job.name === "string") {
 					job.pacing = await host.ctx.storage
@@ -485,7 +528,11 @@ export async function cronTool(
 			// bringing `add` to parity with the reconcile path. Superseded jobs are
 			// retired after replacement creation, so they must NOT count toward the
 			// ceiling.
-			const allSchedules = await host.listSchedules();
+			if (sched.tz !== undefined && sched.kind !== "cron") {
+				return { ok: false, error: "schedule.tz requires kind=cron" };
+			}
+			const { native, editable } = await cronInventory(host);
+			const allSchedules = [...native, ...editable.map(editableScheduleRow)];
 			// PROTECTION (config-driven, policy pack): a protected name can be
 			// neither replaced (add-upsert) nor removed from the agent tool.
 			const protectionError = await host.cronProtectionError(name, "replace");
@@ -494,13 +541,8 @@ export async function cronTool(
 			// is re-adding the same name (this very upsert path).
 			const expiry = resolveCronExpiry(sched.kind, job?.expiresAt, Date.now());
 			if ("error" in expiry) return { ok: false, error: expiry.error };
-			const supersededIds = cronSchedulesSupersededByName(
-				name,
-				allSchedules as unknown as ScheduleLike[],
-			);
-			const existingJobCount =
-				allSchedules.filter((s) => s.callback === "onCronFire").length -
-				supersededIds.length;
+			const supersededIds = cronSchedulesSupersededByName(name, allSchedules);
+			const existingJobCount = allSchedules.length - supersededIds.length;
 			const ceilingError = cronScheduleCeilingError(
 				{ kind: sched.kind, everyMs: sched.everyMs, expr: sched.expr },
 				existingJobCount,
@@ -523,6 +565,7 @@ export async function cronTool(
 							: { everyMs: 0 },
 			};
 			try {
+				let saved: EditableCronJob | undefined;
 				let spec:
 					| { kind: "at"; at: Date }
 					| { kind: "every"; everySeconds: number }
@@ -567,8 +610,35 @@ export async function cronTool(
 				const write = await writeConversationalSchedule(
 					{ spec, payload, supersededIds },
 					{
-						cancel: (id) => host.cancelSchedule(id),
-						create: (target, value, options) => {
+						cancel: async (id) => {
+							const prior = editable.find((job) => job.id === id);
+							if (!prior) return host.cancelSchedule(id);
+							await deleteEditableCron(host, prior);
+							return true;
+						},
+						create: async (target, value, options) => {
+							if (target.kind === "cron" && sched.tz !== undefined) {
+								const schedule = {
+									kind: "cron",
+									expr: target.expr,
+									tz: sched.tz,
+								} as const;
+								saved = await saveEditableCron(
+									host,
+									{
+										id: crypto.randomUUID(),
+										revision: crypto.randomUUID(),
+										schedule,
+										payload: {
+											...value,
+											pacing: { expr: target.expr, tz: sched.tz },
+										},
+										paused: false,
+									},
+									nextEditableCronTime(schedule, Date.now()),
+								);
+								return saved;
+							}
 							if (target.kind === "at")
 								return host.schedule(
 									target.at,
@@ -593,10 +663,14 @@ export async function cronTool(
 					},
 				);
 				const created = write.created;
-				const full = await host.getScheduleById(created.id);
+				const full = saved ? null : await host.getScheduleById(created.id);
 				return conversationalScheduleCreationReceipt(
 					write,
-					full ? scheduleToCronJob(full) : { id: created.id, name },
+					saved
+						? editableCronReceipt(saved)
+						: full
+							? scheduleToCronJob(full)
+							: { id: created.id, name },
 					sessionKey,
 				);
 			} catch (err) {
@@ -606,46 +680,225 @@ export async function cronTool(
 				};
 			}
 		}
-		case "remove": {
-			const id = (input.id ?? input.jobId ?? "").trim();
-			if (!id) {
-				return { ok: false, error: "id (or jobId) is required for remove" };
-			}
-			const target = await host.getScheduleById(id);
-			if (target?.callback === "onCronFire") {
-				const targetName = (
-					target.payload as Partial<CronFirePayload> | null | undefined
-				)?.name;
-				const protectionError = await host.cronProtectionError(
-					targetName,
-					"remove",
-				);
-				if (protectionError) {
-					return { ok: false, error: protectionError, protected: true };
-				}
-			}
-			const removed = await host.cancelSchedule(id);
-			return { ok: removed, removed, id };
-		}
+		case "edit":
+		case "pause":
+		case "resume":
+		case "remove":
 		case "run": {
+			const action = input.action;
 			const id = (input.id ?? input.jobId ?? "").trim();
 			if (!id) {
-				return { ok: false, error: "id (or jobId) is required for run" };
+				return { ok: false, error: `id (or jobId) is required for ${action}` };
 			}
-			const sched = await host.getScheduleById(id);
-			if (sched?.callback !== "onCronFire") {
+			const editable = await readEditableCron(host, id);
+			const row = editable
+				? editableScheduleRow(editable)
+				: await host.getScheduleById(id);
+			if (row?.callback !== "onCronFire") {
 				return { ok: false, error: `no cron job with id ${id}` };
 			}
-			const outcome = await host.onCronFire(sched.payload as CronFirePayload, {
-				id: sched.id,
-				// Manual invocation is a distinct occurrence. Reusing the
-				// schedule's next fire time aliases both onto one fire key.
-				time: Date.now(),
-			});
-			return { ok: true, fired: id, outcome };
+			const payload = row.payload as CronFirePayload;
+			if (action === "run") {
+				if (editable?.paused)
+					return { ok: false, error: `cron job ${id} is paused` };
+				const outcome = await host.onCronFire(payload, {
+					id,
+					time: Date.now(),
+					editable,
+				});
+				return { ok: true, fired: id, outcome };
+			}
+			const protectionError = await host.cronProtectionError(
+				payload?.name,
+				action === "remove" ? "remove" : "replace",
+			);
+			if (protectionError)
+				return { ok: false, error: protectionError, protected: true };
+			if (action === "remove") {
+				if (editable) {
+					await deleteEditableCron(host, editable);
+					return { ok: true, removed: true, id };
+				}
+				const removed = await host.cancelSchedule(id);
+				return { ok: removed, removed, id };
+			}
+			if (payload.source === "template") {
+				return {
+					ok: false,
+					error: "Policy-managed jobs must be changed in their policy pack.",
+				};
+			}
+			try {
+				const previous = editable ?? adoptCronSchedule(row);
+				const job = await changeEditableCron(
+					host,
+					previous,
+					action,
+					action === "edit" ? input.job : undefined,
+					boundSessionKey,
+				);
+				return { ok: true, job: editableCronReceipt(job) };
+			} catch (error) {
+				return {
+					ok: false,
+					error: error instanceof Error ? error.message : String(error),
+				};
+			}
 		}
 		default:
 			return { ok: false, error: `unsupported cron action: ${input.action}` };
+	}
+}
+
+type CronJobPatch = NonNullable<CronToolInput["job"]>;
+
+function editCronSchedule(
+	current: EditableCronSchedule,
+	patch: NonNullable<CronJobPatch["schedule"]>,
+): EditableCronSchedule {
+	const kind = patch.kind ?? current.kind;
+	const ceiling = cronScheduleCeilingError({ ...patch, kind }, 0, -1);
+	if (ceiling) throw new Error(ceiling);
+	if (patch.tz !== undefined && kind !== "cron") {
+		throw new Error("schedule.tz requires kind=cron");
+	}
+	if (kind === "cron") {
+		const expr = patch.expr ?? (current.kind === "cron" ? current.expr : "");
+		if (!expr.trim())
+			throw new Error("schedule.expr is required for kind=cron");
+		return {
+			kind,
+			expr,
+			tz: patch.tz ?? (current.kind === "cron" ? current.tz : undefined),
+		};
+	}
+	if (kind === "every") {
+		const everyMs =
+			patch.everyMs ?? (current.kind === "every" ? current.everyMs : 0);
+		if (!Number.isFinite(everyMs) || everyMs <= 0 || everyMs > 30 * 86400_000) {
+			throw new Error("schedule.everyMs must be positive and at most 30 days");
+		}
+		return { kind, everyMs: Math.round(everyMs / 1000) * 1000 };
+	}
+	const at =
+		patch.at === undefined
+			? current.kind === "at"
+				? current.at
+				: NaN
+			: Date.parse(patch.at);
+	if (!Number.isFinite(at))
+		throw new Error("schedule.at must be an ISO-8601 timestamp");
+	return { kind, at };
+}
+
+async function changeEditableCron(
+	host: RuntimeCronHost,
+	previous: EditableCronJob,
+	action: "edit" | "pause" | "resume",
+	patch: CronJobPatch | undefined,
+	boundSessionKey?: string,
+) {
+	if (
+		(action === "pause" && previous.paused) ||
+		(action === "resume" && !previous.paused)
+	) {
+		return previous;
+	}
+	if (action === "edit" && !patch) throw new Error("job is required for edit");
+
+	const now = Date.now();
+	const name = patch?.name?.trim() ?? previous.payload.name;
+	if (patch?.name !== undefined && !name)
+		throw new Error("job.name must not be blank");
+	if (name !== previous.payload.name) {
+		const protection = await host.cronProtectionError(name, "replace");
+		if (protection) throw new Error(protection);
+		const { native, editable } = await cronInventory(host);
+		if (
+			cronSchedulesSupersededByName(name, [
+				...native,
+				...editable.map(editableScheduleRow),
+			]).length
+		) {
+			throw new Error(`a cron job named "${name}" already exists`);
+		}
+	}
+	const message = (
+		patch?.message ??
+		patch?.payload?.message ??
+		patch?.payload?.text ??
+		previous.payload.message
+	).trim();
+	if (!message) throw new Error("job.message must not be blank");
+	const schedule = patch?.schedule
+		? editCronSchedule(previous.schedule, patch.schedule)
+		: previous.schedule;
+	const paused = action === "pause" || (action === "edit" && previous.paused);
+	const expiry =
+		patch?.expiresAt !== undefined || schedule.kind !== previous.schedule.kind
+			? resolveCronExpiry(schedule.kind, patch?.expiresAt, now)
+			: { expiresAtMs: previous.payload.expiresAtMs };
+	if ("error" in expiry) throw new Error(expiry.error);
+	const sessionKey =
+		patch?.sessionTarget === undefined
+			? previous.payload.sessionKey
+			: resolveCronSessionKey(patch.sessionTarget, boundSessionKey);
+	const payload: CronFirePayload = {
+		...previous.payload,
+		message,
+		name,
+		sessionKey,
+		expiresAtMs: expiry.expiresAtMs,
+		pacing:
+			schedule.kind === "cron"
+				? { expr: schedule.expr, tz: schedule.tz }
+				: { everyMs: schedule.kind === "every" ? schedule.everyMs : 0 },
+	};
+	const at =
+		action === "pause"
+			? 0
+			: patch?.schedule || !previous.wake
+				? nextEditableCronTime(schedule, now)
+				: previous.wake.at;
+	if (
+		!paused &&
+		schedule.kind === "at" &&
+		at <= now &&
+		(previous.paused || patch?.schedule)
+	) {
+		throw new Error(
+			"The one-time job's time has passed. Edit job.schedule.at before resuming.",
+		);
+	}
+	if (!paused && isCronFireExpired(payload, now)) {
+		throw new Error("The job has expired. Edit job.expiresAt to renew it.");
+	}
+	return saveEditableCron(
+		host,
+		{ ...previous, revision: crypto.randomUUID(), schedule, paused, payload },
+		at,
+		previous,
+	);
+}
+
+export async function onEditableCronWake(
+	host: RuntimeCronHost,
+	wake: EditableCronWake,
+) {
+	const storage = host.ctx.storage;
+	const job = await serializeCronChange(storage, () =>
+		prepareEditableCronWake(host, wake, Date.now()),
+	);
+	if (!job) return;
+	await host.onCronFire(job.payload, {
+		id: job.id,
+		time: wake.at / 1000,
+		editable: job,
+	});
+	if (job.schedule.kind === "at") {
+		await serializeCronChange(storage, () =>
+			deleteEditableCronRevision(host, wake),
+		);
 	}
 }
 
@@ -883,7 +1136,7 @@ async function holdCronFire(
 export async function onCronFire(
 	host: RuntimeCronHost,
 	payload: CronFirePayload,
-	row?: { id?: string; time?: number },
+	row?: CronFireRow,
 ): Promise<CronFireOutcome> {
 	// Orphaned-DO self-heal (see isOrphanedIsolateDo in cron.ts). A rebind
 	// repoints the tedi's canonical isolate_agent_id to a fresh DO but leaves
@@ -907,6 +1160,17 @@ export async function onCronFire(
 		throw err;
 	}
 	await host.ensureIdentity();
+	if (row?.id) {
+		const current = await readEditableCron(host, row.id);
+		if (
+			(current || row.editable) &&
+			(!current ||
+				current.paused ||
+				current.revision !== row.editable?.revision)
+		) {
+			return { status: "skipped", reason: "schedule_changed" };
+		}
+	}
 	const message = payload?.message?.trim();
 	if (!message) {
 		console.warn("[isolate.cron] fired with empty message; skipping");
@@ -919,7 +1183,14 @@ export async function onCronFire(
 	// fall through to a normal fire (the safe direction — one extra turn).
 	try {
 		if (isCronFireExpired(payload ?? {}, Date.now())) {
-			if (row?.id) await host.cancelSchedule(row.id).catch(() => {});
+			const editable = row?.editable;
+			if (editable) {
+				await serializeCronChange(host.ctx.storage, () =>
+					deleteEditableCronRevision(host, editable),
+				);
+			} else if (row?.id) {
+				await host.cancelSchedule(row.id).catch(() => {});
+			}
 			const expiredByMs = Date.now() - (payload?.expiresAtMs ?? Date.now());
 			console.warn(
 				`[isolate.cron] TTL expired: cancelled job name=${payload?.name ?? "?"} id=${row?.id ?? "?"} expiredBy=${Math.round(expiredByMs / 1000)}s; re-add the job to renew`,
@@ -948,7 +1219,7 @@ export async function onCronFire(
 	const fireKey = `cron:${row?.id ?? payload?.name ?? "job"}:${row?.time ?? Date.now()}`;
 	// Platform templates retain their schedule-ID guard. Tool-created tasks
 	// use durable named-task pacing below.
-	if (row?.id && payload.source !== "tool") {
+	if (row?.id && (payload.source !== "tool" || row.editable)) {
 		try {
 			const open = await openCronRun(
 				host.ctx.storage,
@@ -1126,9 +1397,20 @@ export async function onCronFire(
 		// Fail-soft: recurrence lookup never blocks a fire.
 		let recurrence: ScheduledTaskRecurrence = { type: "one-off" };
 		try {
-			const schedule = row?.id ? await host.getScheduleById(row.id) : null;
+			const schedule = row?.editable
+				? editableScheduleRow(row.editable)
+				: row?.id
+					? await host.getScheduleById(row.id)
+					: null;
 			if (schedule?.type === "cron" && typeof schedule.cron === "string") {
-				recurrence = { type: "cron", expr: schedule.cron };
+				recurrence = {
+					type: "cron",
+					expr: schedule.cron,
+					tz:
+						row?.editable?.schedule.kind === "cron"
+							? row.editable.schedule.tz
+							: undefined,
+				};
 			} else if (
 				schedule?.type === "interval" &&
 				typeof schedule.intervalSeconds === "number"
@@ -1147,8 +1429,12 @@ export async function onCronFire(
 		const envelopedMessage = formatScheduledTaskPrompt({
 			name: payload?.name ?? null,
 			prompt: message,
-			// The SDK persists `Schedule.time` in unix SECONDS.
-			scheduledForMs: typeof row?.time === "number" ? row.time * 1000 : null,
+			scheduledForMs:
+				typeof row?.time === "number"
+					? row.time < 1e12
+						? row.time * 1000
+						: row.time
+					: null,
 			currentTimeMs: userTs,
 			recurrence,
 		});

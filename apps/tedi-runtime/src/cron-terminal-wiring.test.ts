@@ -8,7 +8,16 @@ import {
 	billingPolicyDeniedWorkflowResult,
 } from "./billing-reservation-client";
 import { ChatTurnWorkflow } from "./chat-turn-workflow";
-import { cronPacingKey, type CronPacingState } from "./cron-pacing";
+import {
+	cronPacingKey,
+	type CronPacingState,
+	finishCronTask,
+} from "./cron-pacing";
+import {
+	EDITABLE_CRON_CALLBACK,
+	type EditableCronWake,
+} from "./editable-cron-jobs";
+import { cronToolInput } from "./cron-tool-input";
 import { CRON_BUDGET_SUPPRESSION_STORAGE_KEY } from "./cron-budget-control";
 import { cronTurnMaxSteps } from "./cron-turn-outcome";
 import { WORKFLOW_TERMINAL_MAX_REDRIVES } from "./workflow-terminal-reconciliation";
@@ -1005,6 +1014,119 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		"pacing_state_unknown",
 	);
 	assert.equal(probe.dispatched.length, 0);
+}
+
+// Exercise tool input, alarm rearming, and workflow dispatch across Berlin's
+// spring-forward weekend. Then edit the paused job and resume the same ID.
+{
+	const wakes = new Map<string, EditableCronWake>();
+	const { agent, storage, dispatched } = cronFireProbe({
+		async listSchedules() {
+			return [];
+		},
+		async cronProtectionError() {
+			return null;
+		},
+		async schedule(
+			time: Date | number,
+			callback: string,
+			wake: EditableCronWake,
+		) {
+			if (callback !== EDITABLE_CRON_CALLBACK) return { id: "watchdog" };
+			assert.ok(time instanceof Date);
+			assert.equal(time.getTime(), wake.at);
+			const id = crypto.randomUUID();
+			wakes.set(id, wake);
+			return { id };
+		},
+		async cancelSchedule(id: string) {
+			return wakes.delete(id);
+		},
+	});
+	const clock = Date.now;
+	Date.now = () => Date.parse("2026-03-26T07:00:00Z");
+	try {
+		const added = await agent.cronTool(
+			cronToolInput.parse({
+				action: "add",
+				job: {
+					name: "morning",
+					message: "Review the queue",
+					schedule: { kind: "cron", expr: "0 9 * * 1-5", tz: "Europe/Berlin" },
+				},
+			}),
+			"chat:example",
+		);
+		assert.equal(added.ok, true, added.error);
+		const id = added.job.id;
+		const fire = async (iso: string) => {
+			assert.equal(wakes.size, 1);
+			const [wakeId, wake] = [...wakes][0]!;
+			assert.equal(new Date(wake.at).toISOString(), iso);
+			wakes.delete(wakeId);
+			Date.now = () => wake.at;
+			await agent.onEditableCronWake(wake);
+			const state = await storage.get<CronPacingState>(
+				cronPacingKey("morning"),
+			);
+			assert.ok(state?.open, "an alarm dispatches a real cron workflow");
+			await finishCronTask(
+				storage,
+				"morning",
+				state.open.workflowId,
+				wake.at + 15_000,
+			);
+			await storage.delete(`wfctx:${state.open.workflowId}`);
+		};
+		await fire("2026-03-26T08:00:00.000Z");
+		await fire("2026-03-27T08:00:00.000Z");
+		await fire("2026-03-30T07:00:00.000Z");
+		assert.equal(dispatched.length, 3);
+		assert.match(
+			(dispatched[2]![1] as { userText: string }).userText,
+			/Europe\/Berlin/,
+		);
+
+		const stale = [...wakes.values()][0]!;
+		const paused = await agent.cronTool(
+			cronToolInput.parse({ action: "pause", id }),
+		);
+		assert.equal(paused.job.id, id);
+		assert.equal(paused.job.nextRunIso, null);
+		assert.equal(wakes.size, 0);
+		const edited = await agent.cronTool(
+			cronToolInput.parse({
+				action: "edit",
+				id,
+				job: {
+					message: "Review the new queue",
+					schedule: { expr: "0 8 * * 1-5" },
+				},
+			}),
+		);
+		assert.equal(edited.job.id, id);
+		assert.equal(edited.job.paused, true);
+		assert.equal(edited.job.sessionTarget, "chat:example");
+		assert.equal(edited.job.tz, "Europe/Berlin");
+		assert.equal(wakes.size, 0);
+		await agent.onEditableCronWake(stale);
+		assert.equal(dispatched.length, 3);
+
+		Date.now = () => Date.parse("2026-03-30T12:00:00Z");
+		const resumed = await agent.cronTool(
+			cronToolInput.parse({ action: "resume", id }),
+		);
+		assert.equal(resumed.job.id, id);
+		assert.equal(resumed.job.paused, false);
+		await fire("2026-03-31T06:00:00.000Z");
+		assert.equal(dispatched.length, 4);
+		assert.match(
+			(dispatched[3]![1] as { userText: string }).userText,
+			/Review the new queue/,
+		);
+	} finally {
+		Date.now = clock;
+	}
 }
 
 console.log("cron-terminal-wiring.test.ts: all assertions passed");
