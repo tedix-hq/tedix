@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { workCheckState } from "./work-check-state";
 
 const ended = (laneResult?: Record<string, unknown>) => ({
