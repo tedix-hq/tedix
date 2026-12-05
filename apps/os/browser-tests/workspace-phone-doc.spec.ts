@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { startEditorTabs } from "./doc-editor-tabs";
 
-// Journey: someone edits a Doc in a workspace on a phone (375x812): the page
-// and the editor are exactly as wide as the phone, the open file's tab keeps
-// Close reachable with no scroll arrow over it, every formatting control and
+// Journey: someone edits a Doc in a workspace on a phone: the editor fills
+// the open pane, the file's tab keeps Close reachable with no scroll arrow
+// over it, every formatting control and
 // More action is at least 44px, More opens inside the screen, and typing does
 // not widen the page. That typing saves is owned by
 // editor-changed-only-saves.spec.ts.
+const phone = { width: 390, height: 812 };
 const tabs = await startEditorTabs({
 	kind: "document",
-	phone: { width: 375, height: 812 },
+	phone,
 });
 try {
 	const { page, frame, editor } = await tabs.open();
@@ -29,7 +30,7 @@ try {
 
 	assert.equal(
 		await page.evaluate(() => document.documentElement.scrollWidth),
-		375,
+		phone.width,
 		"the page is exactly as wide as the phone",
 	);
 
@@ -64,14 +65,34 @@ try {
 		"a tap on the tab's Close reaches it",
 	);
 
-	// The editor itself.
+	// The stage reaches both workspace bars, and the editor takes the space
+	// below the open file's tab row.
+	const workspaceBar = await page
+		.locator(".canvas-workspace-header")
+		.boundingBox();
+	const fileBar = await page.locator(".canvas-workpiece-bar").boundingBox();
+	const switcher = await page.locator(".canvas-pane-switcher").boundingBox();
+	const stage = await page.locator(".canvas-stage").boundingBox();
+	const editorFrame = await page
+		.locator("[data-canvas-runtime-app] iframe")
+		.boundingBox();
+	assert(workspaceBar && fileBar && switcher && stage && editorFrame);
+	assert.equal(stage.y + stage.height, switcher.y, "the stage fills the pane");
+	assert.equal(fileBar.y, workspaceBar.y + workspaceBar.height);
+	assert.equal(editorFrame.y, fileBar.y + fileBar.height);
+	assert.equal(
+		editorFrame.y + editorFrame.height,
+		switcher.y,
+		"the editor reaches the pane switcher",
+	);
+
 	const body = frame.locator("body");
 	assert.deepEqual(
 		await body.evaluate(() => [
 			window.innerWidth,
 			document.documentElement.scrollWidth,
 		]),
-		[375, 375],
+		[phone.width, phone.width],
 		"the editor is exactly as wide as the phone",
 	);
 	const toolbar = frame.getByRole("toolbar", { name: "Document formatting" });
@@ -94,7 +115,7 @@ try {
 	const menuBox = await menu.boundingBox();
 	assert(menuBox, "the More menu is on screen");
 	assert(
-		menuBox.x >= 0 && menuBox.x + menuBox.width <= 375,
+		menuBox.x >= 0 && menuBox.x + menuBox.width <= phone.width,
 		"the More menu is inside the screen",
 	);
 	for (const action of await menu.locator("button").all()) {
@@ -113,7 +134,7 @@ try {
 	await editor.getByText("Written on a phone").waitFor();
 	assert.equal(
 		await page.evaluate(() => document.documentElement.scrollWidth),
-		375,
+		phone.width,
 		"the page is still exactly as wide as the phone after typing",
 	);
 

@@ -68,7 +68,6 @@ import {
 } from "@/components/app-runtime-drafts";
 import { isAppDraftProposal } from "@/lib/app-runtime-drafts";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { COLLAB_DOC_PATH } from "@/collab/protocol";
 import { AppCodeEditor } from "@/components/app-code-editor-lazy";
 import { AppCodeDraftEditor } from "@/components/app-draft-editor";
@@ -395,17 +394,6 @@ export function CanvasDocPanel({
 	);
 	const translation = useAppRuntimeTranslation(runtimeSettings);
 	const gadgetTheme = useWorkspaceGadgetTheme(workspaceId);
-	// A runtime app fills the stage beside the chat; on a phone the panel
-	// scrolls, so the app takes its own content height instead. The sheet
-	// editor is the exception: it adds rows until they fill its frame, so a
-	// frame that grew to fit them made room for more, and the sheet scrolled
-	// on without end. It fills the stage on a phone too.
-	const wideStage = useMediaQuery("(min-width: 960px)");
-	const sheetEditor =
-		builtinManifestEarly?.operations?.some(
-			(operation) => operation.name === "readSheet",
-		) ?? false;
-	const runtimeAppFills = isRuntimeApp && (wideStage || sheetEditor);
 	const runtimeCode = useQuery({
 		...appRuntimeCodeQueryOptions(
 			workspaceId,
@@ -830,7 +818,7 @@ export function CanvasDocPanel({
 			className="canvas-document-shell grid min-w-0 content-start gap-0"
 			data-canvas-flush={flushView ? "" : undefined}
 			style={
-				(gadgetWidgetTarget || runtimeAppFills || openingFile) &&
+				(gadgetWidgetTarget || isRuntimeApp || openingFile) &&
 				effectiveGadgetView === "preview"
 					? {
 							display: "flex",
@@ -937,7 +925,7 @@ export function CanvasDocPanel({
 						flushView ? "canvas-flush-body min-w-0" : "grid min-w-0 gap-3"
 					}
 					style={
-						(gadgetWidgetTarget || runtimeAppFills) &&
+						(gadgetWidgetTarget || isRuntimeApp) &&
 						effectiveGadgetView === "preview"
 							? {
 									display: "flex",
@@ -991,11 +979,7 @@ export function CanvasDocPanel({
 							data-canvas-gadget-preview
 							data-canvas-runtime-app
 							className={`canvas-runtime-app ${
-								!showRuntimePreview
-									? "hidden"
-									: runtimeAppFills
-										? "flex min-h-0 flex-1 flex-col"
-										: "grid"
+								showRuntimePreview ? "flex min-h-0 flex-1 flex-col" : "hidden"
 							}`}
 						>
 							<AppRuntimePreview
@@ -1003,7 +987,6 @@ export function CanvasDocPanel({
 								workspaceId={workspaceId}
 								gadget={gadgetDetail.data.gadget}
 								revision={gadgetDetail.data.currentRevision}
-								layout={runtimeAppFills ? "fill" : "content"}
 								translation={translation.channel}
 							/>
 						</RuntimePreviewSlot>
