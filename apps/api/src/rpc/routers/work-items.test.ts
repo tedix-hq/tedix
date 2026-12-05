@@ -1132,7 +1132,7 @@ describe("Work Item router collaboration ledgers", () => {
 		)!;
 	}
 
-	it("wakes only the selected eligible tedi and accepts its reply", async () => {
+	it("wakes picked and typed tedis without matching picked text by name", async () => {
 		const id = "5e313537-f308-4839-8699-6cf78d255619";
 		seed({ id });
 		sqlite.exec(
@@ -1151,6 +1151,12 @@ describe("Work Item router collaboration ledgers", () => {
 			null,
 			null,
 		);
+		for (const [id, name] of [
+			["scout", "Scout"],
+			["quinn", "Quinn"],
+		]) {
+			insert.run(id, ORG_ID, name, id, "active", "organization", null, null);
+		}
 		insert.run(
 			"private",
 			ORG_ID,
@@ -1217,12 +1223,34 @@ describe("Work Item router collaboration ledgers", () => {
 			mentionedTediIds: ["foreign", "paused", "retired"],
 		});
 		expect(other.metadata?.mentionedTediIds).toBeUndefined();
-		await Promise.all(wakes);
-		expect(fetch).toHaveBeenCalledTimes(1);
-		expect(await fetch.mock.calls[0]![0].json()).toMatchObject({
-			client_request_id: `work-comment-mention:${comment.id}:tedi-nova`,
-			metadata: { workItemId: id, commentId: comment.id },
+		const mixed = await author.addComment({
+			id,
+			body: "@Harbor Ops @Quinn @Scout @Scout @Harbor Paused",
+			pickedMentions: [
+				{ start: 0, end: 11, tediId: "tedi-nova" },
+				{ start: 12, end: 18 },
+				{ start: 33, end: 47, tediId: "paused" },
+			],
 		});
+		expect(mixed.metadata?.mentionedTediIds).toEqual(["tedi-nova", "scout"]);
+		await Promise.all(wakes);
+		expect(
+			await Promise.all(fetch.mock.calls.map(([request]) => request.json())),
+		).toEqual(
+			expect.arrayContaining(
+				[
+					[comment.id, "tedi-nova"],
+					[mixed.id, "tedi-nova"],
+					[mixed.id, "scout"],
+				].map(([commentId, tediId]) =>
+					expect.objectContaining({
+						client_request_id: `work-comment-mention:${commentId}:${tediId}`,
+						metadata: expect.objectContaining({ workItemId: id, commentId }),
+					}),
+				),
+			),
+		);
+		expect(fetch).toHaveBeenCalledTimes(3);
 		expect(
 			await client("tedi").addComment({ id, body: "I reviewed it." }),
 		).toMatchObject({

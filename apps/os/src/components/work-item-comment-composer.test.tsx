@@ -121,7 +121,7 @@ it("posts one comment, preserves a denied draft and clears it only after success
 	}
 });
 
-it("offers people and eligible tedis and posts only the selected tedi ID", async () => {
+it("opens the people and eligible-tedi picker at @ and submits mixed mentions", async () => {
 	const client = new QueryClient();
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -144,8 +144,8 @@ it("offers people and eligible tedis and posts only the selected tedi ID", async
 		)!.set!;
 		await act(async () => {
 			textarea.focus();
-			setter.call(textarea, "Hi @Harbor");
-			textarea.setSelectionRange(10, 10);
+			setter.call(textarea, "Hi @");
+			textarea.setSelectionRange(4, 4);
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await act(async () => {
@@ -162,11 +162,14 @@ it("offers people and eligible tedis and posts only the selected tedi ID", async
 		});
 		expect(textarea.value).toBe("Hi @Harbor Ops ");
 		await act(async () => {
-			setter.call(textarea, "Quick question: Hi @Harbor Ops ");
+			setter.call(textarea, "  👋 Hi @Harbor Ops ");
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await act(async () => {
-			setter.call(textarea, "Quick question: Hi @Harbor Ops can you review?");
+			setter.call(
+				textarea,
+				"  👋 Hi @Harbor Ops and @Scout, can you review?  ",
+			);
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await act(async () => {
@@ -179,8 +182,8 @@ it("offers people and eligible tedis and posts only the selected tedi ID", async
 		});
 		expect(add).toHaveBeenCalledExactlyOnceWith({
 			id: "task",
-			body: "Quick question: Hi @Harbor Ops can you review?",
-			mentionedTediIds: ["tedi-1"],
+			body: "👋 Hi @Harbor Ops and @Scout, can you review?",
+			pickedMentions: [{ start: 6, end: 17, tediId: "tedi-1" }],
 		});
 	} finally {
 		act(() => root.unmount());

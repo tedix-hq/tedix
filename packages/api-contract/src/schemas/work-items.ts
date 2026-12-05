@@ -1860,6 +1860,17 @@ export const WorkCaseDetailSchema = z
 
 export const WorkItemCommentIdSchema = z.string().min(1);
 
+export const WorkItemCommentMentionSchema = z
+	.object({
+		start: z.int().nonnegative(),
+		end: z.int().positive(),
+		tediId: z.string().min(1).max(200).optional(),
+	})
+	.strict();
+export type WorkItemCommentMention = z.infer<
+	typeof WorkItemCommentMentionSchema
+>;
+
 export const WorkItemCommentSchema = z.object({
 	id: WorkItemCommentIdSchema,
 	workItemId: z.uuid(),

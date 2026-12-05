@@ -11,7 +11,10 @@ import {
 } from "@tedix/db/queries/work-items/comments";
 import { workObservationPrincipal } from "../work-items-principal";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { workExecutorReference } from "@tedix/api-contract/schemas/work-items";
+import {
+	type WorkItemCommentMention,
+	workExecutorReference,
+} from "@tedix/api-contract/schemas/work-items";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/crud";
 import {
 	getTediByIdForOrganization,
@@ -112,6 +115,7 @@ async function mentionedTedisIn(
 	orgId: string,
 	body: string,
 	selectedIds: string[] | undefined,
+	pickedMentions: WorkItemCommentMention[] = [],
 ) {
 	const eligible = (
 		tedi: NonNullable<Awaited<ReturnType<typeof getTediByIdForOrganization>>>,
@@ -127,17 +131,28 @@ async function mentionedTedisIn(
 	const tedis = (await getTedisByOrganization(context.db, orgId)).filter(
 		eligible,
 	);
-	const ids = new Set(
-		mentionedIds(
-			body,
-			tedis.flatMap((tedi) =>
+	const byId = new Map(tedis.map((tedi) => [tedi.id, tedi]));
+	const pickedIds = new Set<string>();
+	const unpickedText = [];
+	let offset = 0;
+	for (const { start, end, tediId } of pickedMentions) {
+		unpickedText.push(body.slice(offset, start));
+		offset = end;
+		if (tediId && byId.has(tediId)) pickedIds.add(tediId);
+	}
+	unpickedText.push(body.slice(offset));
+	// Separate the remaining fragments so a name cannot match across a selection.
+	const typedIds = mentionedIds(
+		unpickedText.join("\uFFFC"),
+		tedis
+			.filter((tedi) => !pickedIds.has(tedi.id))
+			.flatMap((tedi) =>
 				[tedi.displayName, tedi.name, tedi.slug]
 					.filter((name): name is string => Boolean(name))
 					.map((name) => [tedi.id, name] as const),
 			),
-		),
 	);
-	return tedis.filter((tedi) => ids.has(tedi.id)).slice(0, 3);
+	return [...pickedIds, ...typedIds].slice(0, 3).map((id) => byId.get(id)!);
 }
 
 /** Best effort: the comment is saved either way and the tedi finds it on the item. */
@@ -252,6 +267,7 @@ export const addCommentProcedure = authOs.addComment.handler(
 							workItem.orgId,
 							input.body,
 							input.mentionedTediIds,
+							input.pickedMentions,
 						)
 					: [];
 			const commentId = crypto.randomUUID();

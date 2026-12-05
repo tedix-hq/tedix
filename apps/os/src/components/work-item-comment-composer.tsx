@@ -14,11 +14,10 @@ import { usePickableTedis } from "@/lib/use-tedi-names";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import { osApi } from "@/lib/api";
 import { osQuery, workItemDetailQueryOptions } from "@/lib/os-query-options";
-
-type PickedMention = { start: number; end: number; tediId?: string };
+import type { WorkItemCommentMention } from "@tedix/api-contract/schemas/work-items";
 
 function moveMentions(
-	mentions: PickedMention[],
+	mentions: WorkItemCommentMention[],
 	previous: string,
 	next: string,
 ) {
@@ -60,7 +59,7 @@ export function WorkItemCommentComposer({
 	reply?: boolean;
 }) {
 	const [body, setBody] = useState("");
-	const [mentions, setMentions] = useState<PickedMention[]>([]);
+	const [mentions, setMentions] = useState<WorkItemCommentMention[]>([]);
 	const [caret, setCaret] = useState<number | null>(null);
 	const [dismissed, setDismissed] = useState(false);
 	const [index, setIndex] = useState(0);
@@ -117,11 +116,17 @@ export function WorkItemCommentComposer({
 	const fieldId = useId();
 	const client = useQueryClient();
 	const comment = useMutation({
-		mutationFn: ({ text, ids }: { text: string; ids?: string[] }) =>
+		mutationFn: ({
+			text,
+			pickedMentions,
+		}: {
+			text: string;
+			pickedMentions: WorkItemCommentMention[];
+		}) =>
 			osApi.workItems.addComment({
 				id: itemId,
 				body: text,
-				...(ids ? { mentionedTediIds: ids } : {}),
+				...(pickedMentions.length ? { pickedMentions } : {}),
 				...(reply ? { metadata: { activityKind: "reply" } } : {}),
 			}),
 		onSuccess: async () => {
@@ -149,10 +154,16 @@ export function WorkItemCommentComposer({
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (!body.trim() || comment.isPending) return;
-				const ids = mentions.flatMap(({ tediId }) => (tediId ? [tediId] : []));
+				const trimOffset = body.length - body.trimStart().length;
 				comment.mutate({
 					text: body.trim(),
-					ids: mentions.length ? [...new Set(ids)].slice(0, 3) : undefined,
+					pickedMentions: mentions
+						.map(({ start, end, tediId }) => ({
+							start: start - trimOffset,
+							end: end - trimOffset,
+							...(tediId ? { tediId } : {}),
+						}))
+						.sort((a, b) => a.start - b.start),
 				});
 			}}
 		>
