@@ -2,9 +2,13 @@ import type { CSSProperties } from "react";
 import { LoadingArea } from "@/components/loading-area";
 import { type OsThemeMode, useWorkspaceGadgetTheme } from "@/lib/theme";
 
-/** What an app shows while it starts: a centered spinner, not a grey block. */
+/**
+ * What an app shows while it starts: a centered spinner, not a grey block.
+ * It fills a sized parent so the spinner stays where the pane's own loader
+ * and the app frame's loader put it; in an unsized parent it is 160px tall.
+ */
 export function AppLoading({
-	className,
+	className = "h-full min-h-40 flex-1",
 	style,
 	label = "Loading app",
 }: {
