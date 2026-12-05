@@ -102,6 +102,8 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 	readonly #exports: TediWorkstationState["exports"];
 	#outboundParams: unknown;
 	#snapshotFence: WorkstationSnapshotFence | null | undefined;
+	#containerAccesses = 0;
+	#idleSnapshot?: Promise<void>;
 
 	constructor(ctx: TediWorkstationState, env: TediRuntimeEnv) {
 		super(ctx, env);
@@ -222,10 +224,50 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 		await this.ctx.storage.setAlarm(Date.now() + SNAPSHOT_ALARM_DELAY_MS);
 	}
 
+	protected override async withContainerAccess<T>(
+		operation: () => Promise<T>,
+	): Promise<T> {
+		while (this.#idleSnapshot) await this.#idleSnapshot;
+		this.#containerAccesses++;
+		try {
+			return await operation();
+		} finally {
+			this.#containerAccesses--;
+		}
+	}
+
 	async alarm(): Promise<void> {
-		const result = await this.snapshotForResume();
-		if (result.status === "saved" && this.container.running)
-			await this.container.destroy("native snapshot saved for idle resume");
+		if (this.#idleSnapshot) return;
+		if (this.#containerAccesses > 0) {
+			await this.afterContainerAccess();
+			return;
+		}
+
+		// Claim the idle transition before the first await. Accesses that arrive
+		// during it must wait through both snapshot creation and destruction.
+		const transition = Promise.withResolvers<void>();
+		this.#idleSnapshot = transition.promise;
+		try {
+			const alarm = await this.ctx.storage.getAlarm();
+			if (alarm !== null && alarm > Date.now()) return;
+			if (this.container.running && (await this.hasActiveProcesses())) {
+				await this.afterContainerAccess();
+				return;
+			}
+			const result = await this.#saveResumeSnapshot();
+			if (result.status === "saved" && this.container.running) {
+				try {
+					await this.container.destroy("native snapshot saved for idle resume");
+				} catch (error) {
+					if (this.container.running)
+						await this.ctx.storage.delete(RESUME_SNAPSHOT_KEY);
+					throw error;
+				}
+			}
+		} finally {
+			this.#idleSnapshot = undefined;
+			transition.resolve();
+		}
 	}
 
 	protected override async configureContainer(): Promise<void> {
@@ -249,16 +291,22 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 	}
 
 	async setOutboundPolicy(params: unknown): Promise<void> {
-		this.#outboundParams = params;
-		this.#snapshotFence = snapshotFenceFromOutboundParams(params);
-		await this.ctx.storage.put("outbound-params", params);
-		if (this.container.running) {
-			await this.configureContainer();
-			await this.afterContainerAccess();
-		}
+		await this.withContainerAccess(async () => {
+			this.#outboundParams = params;
+			this.#snapshotFence = snapshotFenceFromOutboundParams(params);
+			await this.ctx.storage.put("outbound-params", params);
+			if (this.container.running) {
+				await this.configureContainer();
+				await this.afterContainerAccess();
+			}
+		});
 	}
 
-	async snapshotForResume(): Promise<
+	async snapshotForResume() {
+		return this.withContainerAccess(() => this.#saveResumeSnapshot());
+	}
+
+	async #saveResumeSnapshot(): Promise<
 		| { status: "saved"; snapshotId: string; expiresAt: string }
 		| { status: "not_running" | "missing_fence" }
 	> {

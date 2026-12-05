@@ -92,6 +92,7 @@ type ProcessSnapshot = {
 };
 
 const RUN_SCRIPT = `dir=$1; timeout_ms=$2; shift 2
+echo "$$ $(cat /proc/sys/kernel/random/boot_id)" >"$dir/supervisor"
 setsid sh -c '
   echo "$$ $(cat /proc/sys/kernel/random/boot_id)" >"$0/pid"
   if [ "$1" -gt 0 ]; then
@@ -111,16 +112,27 @@ echo "$code" >"$dir/exit-code.tmp" && mv "$dir/exit-code.tmp" "$dir/exit-code"`;
 // A restored disk can contain a PID now owned by another process. Match the
 // kernel boot identity in the same shell invocation as every liveness/signal check.
 const CURRENT_PROCESS_SCRIPT = `current() {
-  read -r pid boot 2>/dev/null <"$1/pid" &&
+  read -r pid boot 2>/dev/null <"$1" &&
     [ "$boot" = "$(cat /proc/sys/kernel/random/boot_id)" ]
 }`;
+
+const ACTIVE_PROCESS_SCRIPT = `${CURRENT_PROCESS_SCRIPT}
+for dir in "$1"/*; do
+  [ -f "$dir/process.json" ] && [ ! -e "$dir/exit-code" ] || continue
+  if { current "$dir/supervisor" && kill -0 "$pid" 2>/dev/null; } ||
+     { current "$dir/pid" && kill -0 "$pid" 2>/dev/null; }; then
+    printf 'active\\n'
+    exit 0
+  fi
+done
+exit 0`;
 
 const STATUS_SCRIPT = `${CURRENT_PROCESS_SCRIPT}
 dir=$1
 [ -f "$dir/process.json" ] || exit 4
 if [ -e "$dir/exit-code" ]; then printf 'exited %s\\n' "$(cat "$dir/exit-code")"
 elif [ ! -e "$dir/pid" ]; then echo starting
-elif current "$dir" && kill -0 "$pid" 2>/dev/null; then printf 'running %s\\n' "$pid"
+elif current "$dir/pid" && kill -0 "$pid" 2>/dev/null; then printf 'running %s\\n' "$pid"
 elif [ -e "$dir/exit-code" ]; then printf 'exited %s\\n' "$(cat "$dir/exit-code")"
 else echo lost
 fi
@@ -132,7 +144,7 @@ const WAIT_SCRIPT = `${CURRENT_PROCESS_SCRIPT}
 dir=$1; dead_checks=0
 while [ ! -e "$dir/exit-code" ]; do
   if [ -e "$dir/pid" ]; then
-    current "$dir" || exit 4
+    current "$dir/pid" || exit 4
     # The child can exit before the supervisor writes its atomic exit record.
     if ! kill -0 "$pid" 2>/dev/null; then
       dead_checks=$((dead_checks + 1))
@@ -147,7 +159,7 @@ done`;
 const KILL_SCRIPT = `${CURRENT_PROCESS_SCRIPT}
 dir=$1; signal=$2
 [ ! -e "$dir/exit-code" ] || exit 0
-current "$dir" || exit 0
+current "$dir/pid" || exit 0
 kill -0 "$pid" 2>/dev/null || exit 0
 kill -s "$signal" -- "-$pid"`;
 
@@ -228,6 +240,19 @@ class ProcessStore {
 
 	async get(id: string): Promise<ManagedProcess | null> {
 		return (await this.snapshot(id)) ? new ManagedProcess(this, id) : null;
+	}
+
+	async hasActiveProcesses(): Promise<boolean> {
+		const result = await commandOutput(this.container, [
+			"/bin/sh",
+			"-c",
+			ACTIVE_PROCESS_SCRIPT,
+			"active-processes",
+			PROCESS_ROOT,
+		]);
+		if (result.exitCode !== 0)
+			throw new Error(result.stderr || "Process activity check failed");
+		return result.stdout.trim() === "active";
 	}
 
 	async snapshot(id: string): Promise<ProcessSnapshot | null> {
@@ -450,6 +475,7 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 	protected readonly container: Container;
 	protected readonly files: Files;
 	readonly #processes: ProcessStore;
+	#startup?: Promise<void>;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -481,16 +507,20 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 	protected async afterContainerAccess(): Promise<void> {}
 
 	protected async ensureContainer(): Promise<void> {
-		if (this.container.running) {
-			await this.afterContainerAccess();
-			return;
-		}
+		if (!this.#startup && !this.container.running)
+			this.#startup = this.#startAndConfigure().finally(() => {
+				this.#startup = undefined;
+			});
+		await this.#startup;
+		await this.afterContainerAccess();
+	}
+
+	async #startAndConfigure(): Promise<void> {
 		const startedAt = Date.now();
 		try {
 			await this.startContainer();
 			await this.configureContainer();
 			await this.container.setInactivityTimeout(this.inactivityTimeoutMs);
-			await this.afterContainerAccess();
 			console.info({
 				component: "tedix.container.runtime",
 				event: "container.ready",
@@ -508,9 +538,23 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 		}
 	}
 
+	protected withContainerAccess<T>(operation: () => Promise<T>): Promise<T> {
+		return operation();
+	}
+
+	#accessContainer<T>(operation: () => Promise<T>): Promise<T> {
+		return this.withContainerAccess(async () => {
+			await this.ensureContainer();
+			return operation();
+		});
+	}
+
+	protected hasActiveProcesses(): Promise<boolean> {
+		return this.#processes.hasActiveProcesses();
+	}
+
 	async exec(command: SandboxCommand, options: SandboxExecOptions = {}) {
-		await this.ensureContainer();
-		return this.#processes.start(crypto.randomUUID(), command, options);
+		return this.startProcess(crypto.randomUUID(), command, options);
 	}
 
 	async startProcess(
@@ -518,8 +562,9 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 		command: SandboxCommand,
 		options: SandboxExecOptions = {},
 	) {
-		await this.ensureContainer();
-		return this.#processes.start(id, command, options);
+		return this.#accessContainer(() =>
+			this.#processes.start(id, command, options),
+		);
 	}
 
 	async getProcess(id: string) {
@@ -547,55 +592,61 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 		path: string,
 		options: { encoding?: "utf8" | "none" } = {},
 	): Promise<{ content: string | Uint8Array; size: number }> {
-		await this.ensureContainer();
-		const response = await this.files.readFile(path);
-		const bytes = new Uint8Array(await response.arrayBuffer());
-		const content =
-			options.encoding === "none" ? bytes : new TextDecoder().decode(bytes);
-		return { content, size: bytes.byteLength };
+		return this.#accessContainer(async () => {
+			const response = await this.files.readFile(path);
+			const bytes = new Uint8Array(await response.arrayBuffer());
+			const content =
+				options.encoding === "none" ? bytes : new TextDecoder().decode(bytes);
+			return { content, size: bytes.byteLength };
+		});
 	}
 
 	async writeFile(
 		path: string,
 		content: string | ArrayBuffer | ArrayBufferView | Blob,
 	) {
-		await this.ensureContainer();
-		await this.files.writeFile(path, content);
+		await this.#accessContainer(() => this.files.writeFile(path, content));
 	}
 
 	async mkdir(path: string, options: { recursive?: boolean } = {}) {
-		await this.ensureContainer();
-		await this.files.mkdir(path, options);
+		await this.#accessContainer(() => this.files.mkdir(path, options));
 	}
 
 	async deleteFile(path: string) {
-		await this.ensureContainer();
-		await this.files.remove(path, { recursive: true, force: true });
+		await this.#accessContainer(() =>
+			this.files.remove(path, { recursive: true, force: true }),
+		);
 	}
 
 	async pathExists(path: string): Promise<boolean> {
-		await this.ensureContainer();
-		try {
-			await this.files.stat(path);
-			return true;
-		} catch (error) {
-			if (SandboxFileError.is(error) && error.code === "ENOENT") return false;
-			throw error;
-		}
+		return this.#accessContainer(async () => {
+			try {
+				await this.files.stat(path);
+				return true;
+			} catch (error) {
+				if (SandboxFileError.is(error) && error.code === "ENOENT") return false;
+				throw error;
+			}
+		});
 	}
 
 	async renamePath(from: string, to: string): Promise<void> {
-		await this.ensureContainer();
-		const result = await commandOutput(this.container, ["mv", "--", from, to]);
-		if (result.exitCode !== 0)
-			throw new Error(result.stderr || "Rename failed");
+		await this.#accessContainer(async () => {
+			const result = await commandOutput(this.container, [
+				"mv",
+				"--",
+				from,
+				to,
+			]);
+			if (result.exitCode !== 0)
+				throw new Error(result.stderr || "Rename failed");
+		});
 	}
 
 	async listFiles(
 		path: string,
 		options: { recursive?: boolean; includeHidden?: boolean } = {},
 	) {
-		await this.ensureContainer();
 		const entries: Array<{
 			path: string;
 			relativePath: string;
@@ -616,8 +667,10 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 				if (options.recursive && entry.type === "directory") await walk(child);
 			}
 		};
-		await walk(path);
-		return entries;
+		return this.#accessContainer(async () => {
+			await walk(path);
+			return entries;
+		});
 	}
 
 	async containerFetch(
@@ -625,14 +678,15 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 		init?: RequestInit | number,
 		port = 3000,
 	) {
-		await this.ensureContainer();
 		const requestInit = typeof init === "number" ? undefined : init;
 		const targetPort = typeof init === "number" ? init : port;
-		return this.container
-			.getTcpPort(targetPort)
-			.fetch(
-				input instanceof Request ? input : new Request(input, requestInit),
-			);
+		return this.#accessContainer(() =>
+			this.container
+				.getTcpPort(targetPort)
+				.fetch(
+					input instanceof Request ? input : new Request(input, requestInit),
+				),
+		);
 	}
 
 	async destroy(): Promise<void> {

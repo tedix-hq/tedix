@@ -14,7 +14,7 @@ const fixture = vi.hoisted(() => {
 				: null,
 		),
 		setInactivityTimeout: vi.fn(async () => undefined),
-		exec: vi.fn(async () => ({
+		exec: vi.fn(async (_argv: string[]) => ({
 			output: async () => ({
 				exitCode: 0,
 				stdout: new ArrayBuffer(0),
@@ -28,43 +28,25 @@ const fixture = vi.hoisted(() => {
 		interceptAllOutboundHttp: vi.fn(async () => undefined),
 		interceptOutboundHttps: vi.fn(async () => undefined),
 	};
-	return { rows, container, alarms: [] as number[] };
+	return { rows, container, alarm: null as number | null };
 });
 
-vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {} }));
-vi.mock("@tedix/container-runtime/sandbox", () => ({
-	NativeContainerSandbox: class {
-		env = { ENVIRONMENT: "test" };
-		container = fixture.container;
-		ctx = {
-			id: { name: "workstation-1", toString: () => "native-id" },
-			storage: {
-				get: async (key: string) => fixture.rows.get(key),
-				put: async (key: string, value: unknown) =>
-					fixture.rows.set(key, value),
-				delete: async (key: string) => fixture.rows.delete(key),
-				setAlarm: async (at: number) => fixture.alarms.push(at),
-			},
-		};
-		startOptions() {
-			return {
-				image: fixture.container.images.workstation,
-				enableInternet: false,
-			};
-		}
-		async startContainer() {
-			fixture.container.start(this.startOptions());
-		}
-		async configureContainer() {}
-		async afterContainerAccess() {}
-		async ensureContainer() {
-			if (!fixture.container.running) await this.startContainer();
-			await this.configureContainer();
-			await this.afterContainerAccess();
-		}
+vi.mock("cloudflare:workers", () => ({
+	WorkerEntrypoint: class {},
+	RpcTarget: class {},
+	DurableObject: class {
+		constructor(
+			readonly ctx: unknown,
+			readonly env: unknown,
+		) {}
+	},
+}));
+vi.mock("@cloudflare/sandbox", () => ({
+	Files: class {
+		async mkdir() {}
+		async writeFile() {}
 		async readFile() {
-			await this.ensureContainer();
-			return { success: true, content: "", size: 0 };
+			return new Response("");
 		}
 	},
 }));
@@ -82,6 +64,19 @@ const policy = {
 const host = () =>
 	new TediWorkstationRuntimeSandbox(
 		{
+			container: fixture.container,
+			id: { name: "workstation-1", toString: () => "native-id" },
+			blockConcurrencyWhile: (callback: () => Promise<void>) => callback(),
+			storage: {
+				get: async (key: string) => fixture.rows.get(key),
+				put: async (key: string, value: unknown) =>
+					fixture.rows.set(key, value),
+				delete: async (key: string) => fixture.rows.delete(key),
+				getAlarm: async () => fixture.alarm,
+				setAlarm: async (at: number) => {
+					fixture.alarm = at;
+				},
+			},
 			exports: {
 				WorkstationOutbound: () => ({}),
 			},
@@ -91,7 +86,7 @@ const host = () =>
 
 beforeEach(() => {
 	fixture.rows.clear();
-	fixture.alarms.length = 0;
+	fixture.alarm = null;
 	fixture.container.running = false;
 	fixture.container.images.workstation = "registry/workstation@sha256:one";
 	for (const fn of [
@@ -101,7 +96,7 @@ beforeEach(() => {
 		fixture.container.snapshotContainer,
 		fixture.container.destroy,
 	])
-		fn.mockClear();
+		fn.mockReset();
 });
 
 describe("workstation HTTPS interception trust", () => {
@@ -133,29 +128,100 @@ describe("workstation HTTPS interception trust", () => {
 });
 
 describe("native workstation snapshot resume", () => {
-	it("saves on idle and consumes the snapshot for the same lease", async () => {
-		const first = host();
-		await first.setOutboundPolicy(policy);
-		await first.readFile("/workspace");
-		await first.alarm();
-		expect(fixture.container.snapshotContainer).toHaveBeenCalledTimes(1);
-		expect(fixture.container.destroy).toHaveBeenCalledTimes(1);
-		expect(fixture.rows.get("native-resume-snapshot")).toMatchObject({
-			fence: policy,
-			image: "registry/workstation@sha256:one",
-			snapshot: { id: "snapshot-1" },
+	it("runs a queued command on the restored disk and skips idle snapshots during its 20-minute build", async () => {
+		const minute = 60_000;
+		let now = Date.now();
+		const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+		const diskMarker = "work saved before idle";
+		let disk = "";
+		let savedDisk = "";
+		let buildStartedAt: number | undefined;
+		let buildInput: string | undefined;
+		const snapshotStarted = Promise.withResolvers<void>();
+		const snapshotReady = Promise.withResolvers<void>();
+		const destroyStarted = Promise.withResolvers<void>();
+		const destroyReady = Promise.withResolvers<void>();
+		const { container } = fixture;
+		container.snapshotContainer.mockImplementationOnce(async () => {
+			savedDisk = disk;
+			snapshotStarted.resolve();
+			await snapshotReady.promise;
+			return { id: "snapshot-1", size: 10 };
 		});
+		container.destroy.mockImplementationOnce(async () => {
+			destroyStarted.resolve();
+			await destroyReady.promise;
+			disk = "";
+			container.running = false;
+		});
+		container.start.mockImplementation((options) => {
+			container.running = true;
+			disk =
+				(options as ContainerStartupOptions).containerSnapshot?.id ===
+				"snapshot-1"
+					? savedDisk
+					: "";
+		});
+		container.exec.mockImplementation(async (argv) => {
+			if (argv[3] === "tedix-run") {
+				buildStartedAt = now;
+				buildInput = disk;
+			}
+			const active =
+				argv[3] === "active-processes" &&
+				buildStartedAt !== undefined &&
+				now - buildStartedAt < 20 * minute;
+			return {
+				output: async () => ({
+					exitCode: 0,
+					stdout: new TextEncoder().encode(active ? "active\n" : "")
+						.buffer as ArrayBuffer,
+					stderr: new ArrayBuffer(0),
+				}),
+			};
+		});
+		const fire = (instance: ReturnType<typeof host>) => {
+			expect(fixture.alarm).toBe(now);
+			fixture.alarm = null;
+			return instance.alarm();
+		};
+		const first = host();
+		try {
+			await first.setOutboundPolicy(policy);
+			await first.readFile("/workspace");
+			disk = diskMarker;
+			now += 9 * minute;
+			const idle = fire(first);
+			await snapshotStarted.promise;
+			const build = first.startProcess("build", ["build"], {
+				timeout: 20 * minute,
+			});
+			snapshotReady.resolve();
+			await destroyStarted.promise;
+			expect(buildInput).toBeUndefined();
+			destroyReady.resolve();
+			await idle;
+			await build;
+			expect(buildInput).toBe(diskMarker);
+			expect(container.start).toHaveBeenLastCalledWith(
+				expect.objectContaining({ containerSnapshot: { id: "snapshot-1" } }),
+			);
+			expect(fixture.rows.has("native-resume-snapshot")).toBe(false);
 
-		const resumed = host();
-		await resumed.setOutboundPolicy(policy);
-		await resumed.readFile("/workspace");
-		expect(fixture.container.start).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				containerSnapshot: { id: "snapshot-1" },
-				enableInternet: false,
-			}),
-		);
-		expect(fixture.rows.has("native-resume-snapshot")).toBe(false);
+			// A new Durable Object instance must see the command on the native disk.
+			const restarted = host();
+			for (const elapsed of [9, 18, 27]) {
+				now += 9 * minute;
+				await fire(restarted);
+				const snapshots = elapsed < 20 ? 1 : 2;
+				expect(container.snapshotContainer).toHaveBeenCalledTimes(snapshots);
+				expect(container.destroy).toHaveBeenCalledTimes(snapshots);
+			}
+		} finally {
+			snapshotReady.resolve();
+			destroyReady.resolve();
+			clock.mockRestore();
+		}
 	});
 
 	it("deletes a mismatched lease snapshot and cold starts", async () => {
