@@ -3,6 +3,12 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.8 (2026-12-05)
+
+### Patch Changes
+
+- 53d742b: Run `tedix agent start` from the signed-in owner's terminal to move a stored API-key runner to its own machine credential while keeping its agent identity.
+
 ## 0.43.7 (2026-12-05)
 
 ### Patch Changes
