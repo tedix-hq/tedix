@@ -699,6 +699,15 @@ starts it as a child, restarts it with a backoff and adopts a child that
 outlived a supervisor restart, so the supervisor is the one LaunchAgent.
 A tedi's machine tool calls are answered by `tedix lane serve --machine-tools-only`,
 which the supervisor starts. Its log is `~/.tedix/dev.tedix.machine-tools.log`.
+To allow edits in other folders, set `"machineWriteMode": "allow"` and
+`"machineFolders": {"notes": "/absolute/path/to/notes"}` on the runner that
+serves machine tools. Use absolute directory paths with no symlinks. In
+workspace chat, tell the tedi the folder name, such as `notes`. The folder
+name selects where file tools operate and where a shell command starts.
+Shell commands run with the machine runner's account permissions.
+If the folder is a Git checkout, the tedi can request a push to a branch on
+its configured origin. The chat card shows the branch, destination, and
+commit and asks for approval even in Auto mode.
 After `tedix update`, a listed runner that finds a newer installed binary stops
 admitting Work, lets Work in progress finish and exits with code 75. The
 supervisor restarts it on its next check without backoff and logs

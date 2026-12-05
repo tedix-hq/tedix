@@ -87,6 +87,7 @@ export const MACHINE_WRITE_TOOL_NAMES = [
 	"write_file",
 	"edit_file",
 	"apply_patch",
+	"push_branch",
 	"run_command",
 	"read_command_output",
 	"stop_command",
@@ -119,11 +120,14 @@ export function machineCallNeedsPerson(tool: string, input: unknown): boolean {
 	if (isMachineWriteTool(tool)) return true;
 	if ((MACHINE_HOME_TOOL_NAMES as readonly string[]).includes(tool))
 		return true;
-	const path =
+	const file =
 		tool === "read_file" && typeof input === "object" && input !== null
-			? (input as { path?: unknown }).path
+			? (input as { path?: unknown; folder?: unknown })
 			: undefined;
-	return typeof path === "string" && isMachineHomePath(path);
+	return (
+		typeof file?.folder === "string" ||
+		(typeof file?.path === "string" && isMachineHomePath(file.path))
+	);
 }
 
 export const MACHINE_TOOL_CALL_STATUS_VALUES = [
@@ -227,6 +231,19 @@ const WorkspaceIdSchema = z
 	.string({ error: "Give the workspace id open_workspace returned" })
 	.regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Use the id open_workspace returned");
 
+export const MachineFolderNameSchema = z
+	.string()
+	.regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use the approved folder's name");
+
+const fileLocation = {
+	workspace: WorkspaceIdSchema.optional(),
+	folder: MachineFolderNameSchema.optional(),
+};
+const oneWriteLocation = (input: { workspace?: string; folder?: string }) =>
+	(input.workspace === undefined) !== (input.folder === undefined);
+const writeLocationMessage =
+	"Give either a workspace id or an approved folder name";
+
 export const MACHINE_READ_FILE_MAX_LINES = 400;
 
 export const MACHINE_TOOL_INPUT_SCHEMAS = {
@@ -236,14 +253,16 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 			startLine: z.number().int().min(1).max(10_000_000).optional(),
 			endLine: z.number().int().min(1).max(10_000_000).optional(),
 			/** Read the file as it is in this workspace, not on the main branch. */
-			workspace: WorkspaceIdSchema.optional(),
+			...fileLocation,
 		})
 		.refine(
 			(input) =>
-				input.workspace === undefined || !isMachineHomePath(input.path),
+				input.folder === undefined
+					? input.workspace === undefined || !isMachineHomePath(input.path)
+					: input.workspace === undefined && !isMachineHomePath(input.path),
 			{
 				message:
-					"A path under the home folder takes no workspace; use a path inside the repository with a workspace",
+					"Give one file location. A path under the home folder takes no workspace or approved folder name",
 			},
 		)
 		.refine(
@@ -315,41 +334,69 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 			.optional(),
 	}),
 	close_workspace: z.strictObject({ workspace: WorkspaceIdSchema }),
-	write_file: z.strictObject({
-		workspace: WorkspaceIdSchema,
-		path: RepositoryPathSchema,
-		content: z.string().max(MACHINE_FILE_CONTENT_MAX_CHARS),
-	}),
-	edit_file: z.strictObject({
-		workspace: WorkspaceIdSchema,
-		path: RepositoryPathSchema,
-		oldText: z
-			.string()
-			.min(1)
-			.max(MACHINE_FILE_CONTENT_MAX_CHARS / 2),
-		newText: z.string().max(MACHINE_FILE_CONTENT_MAX_CHARS / 2),
-		replaceAll: z.boolean().optional(),
-	}),
+	write_file: z
+		.strictObject({
+			...fileLocation,
+			path: RepositoryPathSchema,
+			content: z.string().max(MACHINE_FILE_CONTENT_MAX_CHARS),
+		})
+		.refine(oneWriteLocation, writeLocationMessage),
+	edit_file: z
+		.strictObject({
+			...fileLocation,
+			path: RepositoryPathSchema,
+			oldText: z
+				.string()
+				.min(1)
+				.max(MACHINE_FILE_CONTENT_MAX_CHARS / 2),
+			newText: z.string().max(MACHINE_FILE_CONTENT_MAX_CHARS / 2),
+			replaceAll: z.boolean().optional(),
+		})
+		.refine(oneWriteLocation, writeLocationMessage),
 	apply_patch: z.strictObject({
 		workspace: WorkspaceIdSchema,
 		patch: z.string().min(1).max(MACHINE_FILE_CONTENT_MAX_CHARS),
 	}),
-	run_command: z.strictObject({
-		/** Run in this workspace's checkout; in the owner's home folder when omitted. */
-		workspace: WorkspaceIdSchema.optional(),
-		command: z
-			.string()
-			.min(1)
-			.max(3_500)
-			.regex(/^[^\0]+$/, "A command cannot hold a null character"),
-		background: z.boolean().optional(),
-		timeoutSeconds: z
-			.number()
-			.int()
-			.min(1)
-			.max(MACHINE_COMMAND_MAX_TIMEOUT_SECONDS)
-			.optional(),
-	}),
+	push_branch: z
+		.strictObject({
+			...fileLocation,
+			commit: z.string().regex(/^[0-9a-f]{40}$/, "Give the full commit SHA"),
+			branch: z
+				.string()
+				.regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/, "Give a branch name")
+				.refine(
+					(branch) => !["main", "master", "HEAD"].includes(branch),
+					"Give a separate branch",
+				),
+			remote: z
+				.string()
+				.max(500)
+				.regex(
+					/^(?:https:\/\/[\w.-]+(?::\d+)?\/[^?#\s]+|(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/][^?#\s]+|\/[^\p{Cc}]+)$/u,
+					"Give the origin push URL without credentials",
+				),
+		})
+		.refine(oneWriteLocation, writeLocationMessage),
+	run_command: z
+		.strictObject({
+			...fileLocation,
+			command: z
+				.string()
+				.min(1)
+				.max(3_500)
+				.regex(/^[^\0]+$/, "A command cannot hold a null character"),
+			background: z.boolean().optional(),
+			timeoutSeconds: z
+				.number()
+				.int()
+				.min(1)
+				.max(MACHINE_COMMAND_MAX_TIMEOUT_SECONDS)
+				.optional(),
+		})
+		.refine(
+			(input) => !(input.workspace && input.folder),
+			writeLocationMessage,
+		),
 	read_command_output: z.strictObject({ callId: z.uuid() }),
 	stop_command: z.strictObject({ callId: z.uuid() }),
 } as const satisfies Record<MachineToolName, z.ZodType>;
@@ -422,7 +469,7 @@ export const RequestMachineToolCallInputSchema = z.object({
 		.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 		.default({})
 		.describe(
-			"The tool's input: read_file {path, startLine?, endLine?, workspace?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {}; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace, path, content}; edit_file {workspace, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, timeoutSeconds?, background?} runs in the home folder unless a workspace is given; read_command_output {callId} and stop_command {callId} take the original command's call ID",
+			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {}; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. Workspace chat can request approval for push_branch {workspace?, folder?, commit, branch, remote}.",
 		),
 });
 

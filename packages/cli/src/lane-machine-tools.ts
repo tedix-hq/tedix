@@ -124,6 +124,7 @@ export interface MachineToolsIdentity {
 	machineTools: MachineToolName[];
 	/** True when the owner switched the write tools on for this machine. */
 	write: boolean;
+	approvedFolders?: Readonly<Record<string, string>>;
 	/** The saved runner that serves machine tools, when one does. */
 	serving?: { key: string; workspace: string; organization: string };
 }
@@ -178,6 +179,9 @@ export function machineToolsIdentity(
 						workspace: duty.workspace,
 						organization: duty.organization,
 					},
+					...(duty.machineFolders
+						? { approvedFolders: duty.machineFolders }
+						: {}),
 				}
 			: {}),
 	};
@@ -292,6 +296,7 @@ export function machineToolHandlers(options: {
 	 * `machineWriteMode: "allow"`.
 	 */
 	write?: boolean;
+	approvedFolders?: Readonly<Record<string, string>>;
 	/** The owner's home folder. */
 	home?: string;
 }): Record<(typeof MACHINE_READ_TOOL_NAMES)[number], MachineToolHandler> &
@@ -493,6 +498,7 @@ export function machineToolHandlers(options: {
 		mainCommit,
 		home: options.home ?? homedir(),
 		env: options.env,
+		approvedFolders: options.approvedFolders,
 	});
 	const numbered = (lines: string[], input: MachineToolInput) => {
 		if (lines.at(-1) === "") lines.pop();
@@ -524,6 +530,17 @@ export function machineToolHandlers(options: {
 			: {}),
 		async read_file(input) {
 			const path = String(input.path);
+			if (input.folder !== undefined) {
+				if (!options.write) throw new Error("Machine folder access is off");
+				const file = await workspaces.approvedFilePath(
+					String(input.folder),
+					path,
+				);
+				const contents = await readFile(file, "utf8");
+				if (contents.includes("\0"))
+					throw new Error(`${path} is not a text file`);
+				return `${path} in folder ${input.folder}, ${numbered(contents.split("\n"), input)}`;
+			}
 			if (isMachineHomePath(path)) {
 				if (!options.write)
 					throw new Error(
@@ -1335,6 +1352,7 @@ export async function serveMachineTools(
 			organization: identity.serving.organization,
 			env,
 			write: identity.write,
+			approvedFolders: identity.approvedFolders,
 		}),
 		log,
 		openSocket: openMachineSocket,

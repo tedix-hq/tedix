@@ -85,8 +85,18 @@ export function approvalAction(approval: ChatApproval): ApprovalAction | null {
 	const machine = text(input?.machine);
 	const tool = text(input?.tool);
 	if (input && machine && tool) {
+		const args = record(input.input);
+		if (tool === "push_branch" && args) {
+			const folder = text(args.folder) ?? text(args.workspace);
+			return {
+				text: folder
+					? `Push branch from ${folder} on ${machine}`
+					: `Push branch from ${machine}`,
+				code: `${text(args.branch)} → ${text(args.remote)} at ${text(args.commit)}`,
+			};
+		}
 		const action = MACHINE_ACTIONS[tool];
-		const code = action ? text(record(input.input)?.[action.field]) : null;
+		const code = action ? text(args?.[action.field]) : null;
 		const label = action
 			? `${action.verb} ${machine}`
 			: `Use ${tool} on ${machine}`;

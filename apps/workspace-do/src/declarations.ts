@@ -485,7 +485,8 @@ interface Web {
  * is on for this workspace (the context says when it is off; then say so, never that no computer exists).
  * Where other people can open the workspace, only the sender's own computer is listed and reads need approval.
  * Writes and commands follow the chat mode and the machine's own rules. Destructive commands and closing a
- * checkout require approval in Auto. The API checks who started a command before letting someone read or stop it.
+ * checkout require approval in Auto. A branch push always asks. The API checks who started a command
+ * before letting someone read or stop it.
  * A machine whose owner switched the write tools on (its tools list them) also accepts:
  * - list_folder and read_file with a path under the person's home folder, such as "~/Downloads". Use these when
  *   the person asks to look at, list or read a folder or file on their computer. They are reads and need no
@@ -498,9 +499,13 @@ interface Web {
  *   For a dev server, set background: true and run it without shell '&'.
  * - read_command_output and stop_command take the original command's {callId}. These calls read output
  *   while the command is running or stop the command and its process group.
- * - open_workspace, close_workspace, write_file, edit_file: only for changing the connected repository.
- *   open_workspace makes your own checkout and returns its id; pass that id as workspace to write_file,
- *   edit_file and to a run_command that should run inside the checkout.
+ * - open_workspace makes a separate checkout of the connected repository and returns its id.
+ *   Pass the id as workspace, or pass a folder name approved in the machine owner's settings as folder.
+ *   Use that location for read_file, write_file, edit_file and run_command. File paths are relative
+ *   to the location. apply_patch and close_workspace take only a separate checkout id.
+ * - push_branch asks the person to approve pushing one commit to a separate branch. Name the location,
+ *   full HEAD commit SHA, destination branch, and the checkout's exact origin push URL (shown by
+ *   git remote -v). After the card is approved, the runner checks the commit and destination again.
  * A call with a wrong input, or for a machine that lacks the tool, fails at once with the
  * reason and asks nobody: correct the call and send it again. A call to a sleeping computer waits up
  * to a minute for it to wake; queueWaitMs in the result is how long it waited.
@@ -512,12 +517,13 @@ interface Web {
 interface Machine {
   list(): Promise<Array<{ machine: string; online: boolean; tools: string[] }>>;
   /**
-   * input by tool: read_file {path, startLine?, endLine?, workspace?} where path is inside the repository (main branch, or
-   * the workspace when given) or under the home folder ("~/..."); list_folder {path} under the home folder;
+   * input by tool: read_file {path, startLine?, endLine?, workspace?, folder?} where path is inside the selected
+   * location, on main if omitted, or under the home folder ("~/..."); list_folder {path} under the home folder;
    * search_code {pattern, pathPrefix?, maxResults?, workspace?};
    * list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?} (literal test name, file or revision); read_runner_state {};
-   * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace, path, content};
-   * edit_file {workspace, path, oldText, newText, replaceAll?}; run_command {command, workspace?, timeoutSeconds?, background?};
+   * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content};
+   * edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
+   * push_branch {workspace?, folder?, commit, branch, remote};
    * read_command_output {callId}; stop_command {callId}.
    * Waits a short while. status "pending" or "claimed" means the machine has not answered: read it later.
    */

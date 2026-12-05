@@ -81,7 +81,7 @@ export function refusedMachinePath(path: string): string | undefined {
 
 /** Folders at the top of a home folder that hold app data, keys and browser profiles. */
 const HOME_TOP_REFUSED = new Set(["library", "appdata"]);
-const HOME_NAME_RULES: Array<[RegExp, string]> = [
+const PROTECTED_NAME_RULES: Array<[RegExp, string]> = [
 	[/^\.git$/, "Git's own files are not read"],
 	[
 		/^(?:\.env(?!\.example$).*|\.dev\.vars|\.netrc|\.npmrc|credentials(?:\.json)?|keychains|id_(?:rsa|dsa|ecdsa|ed25519).*|.*\.(?:pem|key|p12|pfx|kdbx|keychain|keychain-db))$/,
@@ -103,11 +103,17 @@ export function refusedMachineHomePath(segments: string[]): string | undefined {
 		return "hidden folders and files at the top of the home folder hold settings and sign-ins and are not read";
 	if (top && HOME_TOP_REFUSED.has(top.toLowerCase()))
 		return "app data, keychains and browser profiles are not read";
+	return refusedMachineProtectedPath(segments);
+}
+
+export function refusedMachineProtectedPath(
+	segments: string[],
+): string | undefined {
 	for (const segment of segments) {
 		const name = segment.toLowerCase();
 		if ([".ssh", ".aws", ".gnupg", ".tedix"].includes(name))
 			return "credential files and stores are not read";
-		for (const [rule, reason] of HOME_NAME_RULES)
+		for (const [rule, reason] of PROTECTED_NAME_RULES)
 			if (rule.test(name)) return reason;
 	}
 	return undefined;

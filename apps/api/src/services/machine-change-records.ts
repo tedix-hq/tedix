@@ -68,7 +68,7 @@ function machineToolRisk(tool: MachineToolName) {
 	return {
 		riskTier: !isMachineWriteTool(tool)
 			? ("read" as const)
-			: tool === "run_command"
+			: tool === "run_command" || tool === "push_branch"
 				? ("high_impact_write" as const)
 				: ("bounded_write" as const),
 		blastRadius: "external_system" as const,

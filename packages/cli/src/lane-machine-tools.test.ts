@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	utimesSync,
@@ -372,6 +373,78 @@ test("a suspended ping timer resumes the socket but an awake unresponsive peer i
 		timer.mockRestore();
 		clock.mockRestore();
 	}
+});
+
+test("a tedi can edit a second approved folder and push its exact commit", async () => {
+	const root = realpathSync(
+		mkdtempSync(join(tmpdir(), "tedix-machine-folders-")),
+	);
+	roots.push(root);
+	const first = join(root, "first");
+	const second = join(root, "second");
+	const blocked = join(root, "blocked");
+	const remote = join(root, "remote.git");
+	mkdirSync(first);
+	mkdirSync(blocked);
+	writeFileSync(join(blocked, "a.txt"), "keep");
+	execFileSync("git", ["init", "-q", "--bare", remote]);
+	execFileSync("git", ["init", "-q", second]);
+	const git = (...args: string[]) =>
+		execFileSync("git", ["-C", second, ...args], { encoding: "utf8" }).trim();
+	git("remote", "add", "origin", remote);
+	writeFileSync(join(second, "a.txt"), "before");
+	symlinkSync(blocked, join(second, "escape"));
+	const handlers = machineToolHandlers({
+		checkout: first,
+		configDir: join(root, "config"),
+		write: true,
+		approvedFolders: { first, second },
+	});
+	const call = (tool: string, input: Record<string, unknown>) =>
+		answerMachineToolCall(handlers, tool, input);
+	const edit = { path: "a.txt", oldText: "before", newText: "after" };
+	expect(await call("edit_file", { folder: "second", ...edit })).toMatchObject({
+		ok: true,
+	});
+	expect(
+		await call("read_file", { folder: "second", path: edit.path }),
+	).toMatchObject({
+		ok: true,
+		result: expect.stringContaining("1\tafter"),
+	});
+	expect(await call("edit_file", { folder: "blocked", ...edit })).toMatchObject(
+		{
+			ok: false,
+			error: expect.stringContaining("is not approved"),
+		},
+	);
+	expect(
+		await call("write_file", {
+			folder: "second",
+			path: "escape/a.txt",
+			content: "change",
+		}),
+	).toMatchObject({ ok: false });
+	expect(readFileSync(join(blocked, "a.txt"), "utf8")).toBe("keep");
+	git("add", "a.txt");
+	git(
+		"-c",
+		"user.name=fixture",
+		"-c",
+		"user.email=fixture@example.test",
+		"commit",
+		"-qm",
+		"Edit a",
+	);
+	const commit = git("rev-parse", "HEAD");
+	const push = { folder: "second", branch: "review", remote, commit };
+	const ref = join(remote, "refs", "heads", push.branch);
+	expect(
+		await call("push_branch", { ...push, commit: "a".repeat(40) }),
+	).toMatchObject({ ok: false });
+	expect(existsSync(ref)).toBe(false);
+	expect(await call("push_branch", push)).toMatchObject({ ok: true });
+	expect(readFileSync(ref, "utf8").trim()).toBe(commit);
 });
 
 test("with the write tools on, a tedi edits files and runs commands in its own workspace", async () => {

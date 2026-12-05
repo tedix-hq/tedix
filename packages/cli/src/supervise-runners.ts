@@ -1,3 +1,4 @@
+import { MachineFolderNameSchema } from "@tedix/api-contract/schemas/machines";
 import {
 	runnerExecutorSchema,
 	tediSlugSchema,
@@ -187,6 +188,9 @@ const runnerSchema = z.object({
 	 * on this machine. Off when unset. Set only by editing this file.
 	 */
 	machineWriteMode: z.enum(["allow", "off"]).optional(),
+	machineFolders: z
+		.record(MachineFolderNameSchema, text.refine(isAbsolute))
+		.optional(),
 });
 const fileSchema = z.object({
 	version: z.literal(1),
@@ -399,13 +403,13 @@ export function writeRunnerDuty(
 	const runners = readRunnerDuties(env);
 	const key = runnerKey(runner);
 	const index = runners.findIndex((entry) => runnerKey(entry) === key);
-	// The machine's name and write mode are edited in the file; a reinstall
-	// keeps them.
+	// Keep machine settings that are edited in this file across a reinstall.
 	if (index >= 0)
 		runners[index] = {
 			machineName: runners[index]!.machineName,
 			runnerMenuOverride: runners[index]!.runnerMenuOverride,
 			machineWriteMode: runners[index]!.machineWriteMode,
+			machineFolders: runners[index]!.machineFolders,
 			...runner,
 		};
 	else runners.push(runner);

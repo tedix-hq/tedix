@@ -4587,6 +4587,78 @@ describe("WorkspaceDO", () => {
 			expect(learn.at).toBeGreaterThanOrEqual(Date.parse(finished?.at ?? ""));
 		});
 
+		test("the tedi's branch push waits for the person's approval in Auto", async () => {
+			const { own, ws } = await setup();
+			await privateTo(own, "u1");
+			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			const input = {
+				machine: "Studio",
+				tool: "push_branch" as const,
+				input: {
+					folder: "second",
+					commit: "a".repeat(40),
+					branch: "review",
+					remote: "https://example.test/team/repo.git",
+				},
+			};
+			const callId = crypto.randomUUID();
+			const studio = {
+				status: "machines" as const,
+				machines: [
+					{
+						machineName: "Studio",
+						executors: [],
+						lastSeenAt: new Date().toISOString(),
+						cliVersion: null,
+						machineTools: ["push_branch" as const],
+						online: true,
+						ownedBySender: true,
+					},
+				],
+			};
+			await ws.scriptMachine(own, [
+				studio,
+				studio,
+				{ status: "queued", callId, callStatus: "pending" },
+				{
+					status: "call",
+					call: {
+						callId,
+						machine: "Studio",
+						tool: "push_branch",
+						status: "done",
+						result: "Pushed",
+						createdAt: new Date().toISOString(),
+					},
+				},
+			]);
+			const { events } = await ask(
+				ws,
+				own,
+				`export default async ({machine}) => machine.call(${JSON.stringify(input)})`,
+				"Waiting for approval.",
+				"Push the review branch.",
+				"tedi1",
+			);
+			const held = events.find((event) => event.type === "approval.requested");
+			if (held?.type !== "approval.requested")
+				throw new Error("Missing branch push card");
+			expect(held.input).toEqual(input);
+			expect((await ws.readMachineCalls(own)).map((call) => call.op)).toEqual([
+				"list",
+			]);
+			await ws.scriptModel(own, [{ text: "Pushed the branch." }]);
+			const decided = await ws.decideApproval(own, {
+				approvalId: held.approvalId,
+				decision: "approve",
+				by: "u1",
+			});
+			expect(decided).toMatchObject({ applied: true });
+			expect(
+				(await ws.readMachineCalls(own)).filter((call) => call.op === "call"),
+			).toMatchObject([{ tediId: "tedi1", call: input }]);
+		});
+
 		test('in "Auto" a message to people and rm -rf ask; a file edit and git status run', async () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");

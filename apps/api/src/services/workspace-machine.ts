@@ -142,6 +142,7 @@ export async function useWorkspaceMachine(
 					orgId,
 					requester,
 					tediMayWrite: true,
+					workspaceChat: true,
 					workspaceCommandChat: request.conversationId
 						? JSON.stringify([
 								request.workspaceId,

@@ -13,7 +13,7 @@ import {
 	utimes,
 	writeFile,
 } from "node:fs/promises";
-import { dirname, isAbsolute, join, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import {
 	MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS,
@@ -25,7 +25,9 @@ import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
 import {
 	refusedMachineCommand,
+	refusedMachineHomePath,
 	refusedMachinePath,
+	refusedMachineProtectedPath,
 } from "./lane-machine-refused";
 
 /**
@@ -124,6 +126,7 @@ export interface MachineWorkspaces {
 	folder(id: string): Promise<string>;
 	/** The path of a file inside a workspace; refuses a link that leaves it. */
 	filePath(id: string, path: string): Promise<string>;
+	approvedFilePath(name: string, path: string): Promise<string>;
 }
 
 export function machineWorkspaces(options: {
@@ -135,6 +138,7 @@ export function machineWorkspaces(options: {
 	mainCommit: () => Promise<string>;
 	/** The owner's home folder, where a command without a workspace runs. */
 	home: string;
+	approvedFolders?: Readonly<Record<string, string>>;
 	env?: NodeJS.ProcessEnv;
 }): MachineWorkspaces {
 	const root = join(options.configDir, "machine-workspaces");
@@ -163,16 +167,24 @@ export function machineWorkspaces(options: {
 	const editWorkspace =
 		(handler: Handler): Handler =>
 		async (input) => {
+			const folderName = input.folder;
 			const id = String(input.workspace);
-			if (editing.has(id))
-				throw new Error(
-					`Another file change is in progress in workspace ${id}`,
-				);
-			editing.add(id);
+			const key =
+				folderName === undefined
+					? id
+					: await approvedFolder(String(folderName));
+			if (editing.has(key)) {
+				const label =
+					folderName === undefined
+						? `workspace ${id}`
+						: `folder "${folderName}"`;
+				throw new Error(`Another file change is in progress in ${label}`);
+			}
+			editing.add(key);
 			try {
 				return await handler(input);
 			} finally {
-				editing.delete(id);
+				editing.delete(key);
 			}
 		};
 	const commands = new Map<
@@ -199,15 +211,74 @@ export function machineWorkspaces(options: {
 
 	async function filePath(id: string, path: string): Promise<string> {
 		const repo = await realpath(await folder(id));
-		const target = join(repo, path);
-		// The nearest folder that exists must still be inside the workspace.
-		let existing = target;
-		while (!(await lstat(existing).catch(() => undefined)))
-			existing = dirname(existing);
-		const resolved = await realpath(existing);
+		const { target, resolved } = await resolveFile(repo, path);
 		if (resolved !== repo && !resolved.startsWith(repo + sep))
 			throw new Error(`${path} leaves the workspace through a link`);
 		return target;
+	}
+
+	async function approvedFolder(name: string): Promise<string> {
+		const folders = options.approvedFolders ?? {};
+		const configured = Object.hasOwn(folders, name) ? folders[name] : undefined;
+		if (!configured)
+			throw new Error(`Folder "${name}" is not approved on this machine`);
+		const path = resolve(configured);
+		const home = await realpath(options.home);
+		const fromHome = relative(home, path);
+		if (
+			path === sep ||
+			path === home ||
+			home.startsWith(path + sep) ||
+			refusedMachineHomePath(path.split(sep).filter(Boolean)) ||
+			(!fromHome.startsWith(".." + sep) &&
+				refusedMachineHomePath(fromHome.split(sep)))
+		)
+			throw new Error(`Folder "${name}" includes protected machine files`);
+		if ((await realpath(path)) !== path || !(await stat(path)).isDirectory())
+			throw new Error(
+				`Approved folder "${name}" must be a directory without links`,
+			);
+		return path;
+	}
+
+	async function resolveFile(root: string, path: string) {
+		const target = join(root, path);
+		let existing = target;
+		let entry = await lstat(existing).catch(() => undefined);
+		while (!entry) {
+			existing = dirname(existing);
+			entry = await lstat(existing).catch(() => undefined);
+		}
+		const resolved = await realpath(existing);
+		return { target, existing, entry, resolved };
+	}
+
+	async function approvedFilePath(name: string, path: string): Promise<string> {
+		const root = await approvedFolder(name);
+		const refused = refusedMachineProtectedPath(path.split("/"));
+		if (refused) throw new Error(`Refused: ${refused}`);
+		const { target, existing, entry, resolved } = await resolveFile(root, path);
+		if (
+			!target.startsWith(root + sep) ||
+			existing !== resolved ||
+			(existing === target && (!entry.isFile() || entry.nlink !== 1))
+		)
+			throw new Error(
+				`${path} must be a regular file inside approved folder "${name}" without links`,
+			);
+		return target;
+	}
+
+	function location(input: MachineToolInput) {
+		return input.folder === undefined
+			? folder(String(input.workspace))
+			: approvedFolder(String(input.folder));
+	}
+
+	function inputFile(input: MachineToolInput, path: string) {
+		return input.folder === undefined
+			? filePath(String(input.workspace), path)
+			: approvedFilePath(String(input.folder), path);
 	}
 
 	/** Keeps commits that exist nowhere else, then removes the checkout. */
@@ -249,6 +320,7 @@ export function machineWorkspaces(options: {
 	return {
 		folder,
 		filePath,
+		approvedFilePath,
 		handlers: {
 			async open_workspace(input) {
 				await removeIdle();
@@ -293,7 +365,7 @@ export function machineWorkspaces(options: {
 				const path = String(input.path);
 				const refused = refusedMachinePath(path);
 				if (refused) throw new Error(`Refused: ${refused}`);
-				const target = await filePath(String(input.workspace), path);
+				const target = await inputFile(input, path);
 				const existing = await lstat(target).catch(() => undefined);
 				if (existing?.isDirectory()) throw new Error(`${path} is a folder`);
 				if (existing?.isSymbolicLink())
@@ -308,7 +380,7 @@ export function machineWorkspaces(options: {
 				const path = String(input.path);
 				const refused = refusedMachinePath(path);
 				if (refused) throw new Error(`Refused: ${refused}`);
-				const target = await filePath(String(input.workspace), path);
+				const target = await inputFile(input, path);
 				const existing = await lstat(target).catch(() => undefined);
 				if (!existing?.isFile())
 					throw new Error(
@@ -413,6 +485,51 @@ export function machineWorkspaces(options: {
 				return `Applied patch to ${new Set(paths).size} files\n${paths.join("\n")}`;
 			}),
 
+			async push_branch(input, context) {
+				const cwd = await realpath(await location(input));
+				const runGit = (args: string[]) =>
+					laneCommand("git", args, {
+						cwd,
+						env: { ...env, GIT_TERMINAL_PROMPT: "0" },
+						timeout: 60_000,
+						signal: context?.signal,
+					});
+				const { branch, commit, remote } = input;
+				const ref = `refs/heads/${branch}`;
+				const [head, top, origin, branchCheck] = await Promise.all([
+					runGit(["rev-parse", "HEAD"]),
+					runGit(["rev-parse", "--show-toplevel"]),
+					runGit(["remote", "get-url", "--push", "--all", "origin"]),
+					runGit(["check-ref-format", ref]),
+				]);
+				if (top.status !== 0 || top.stdout.trim() !== cwd)
+					throw new Error("The selected folder must be a Git checkout root");
+				if (head.status !== 0 || head.stdout.trim() !== commit)
+					throw new Error("The checkout is no longer at the requested commit");
+				if (origin.status !== 0 || origin.stdout.trim() !== remote)
+					throw new Error(
+						"The destination must match the checkout's single origin push URL",
+					);
+				if (branchCheck.status !== 0)
+					throw new Error("The destination branch name is invalid");
+				const result = await runGit([
+					"-c",
+					"remote.origin.mirror=false",
+					"push",
+					"--no-force",
+					"--no-follow-tags",
+					"--recurse-submodules=no",
+					"--",
+					"origin",
+					`${commit}:${ref}`,
+				]);
+				if (result.status !== 0)
+					throw new Error(
+						`Push not confirmed: ${(result.stderr || result.error?.message || "Git push failed").trim()}`,
+					);
+				return `Pushed ${commit} to ${ref}`;
+			},
+
 			async run_command(input, context) {
 				const command = String(input.command);
 				const refused = refusedMachineCommand(command);
@@ -427,17 +544,26 @@ export function machineWorkspaces(options: {
 				let output = () => "";
 				const finished = (async () => {
 					const base =
-						input.workspace === undefined
+						input.workspace === undefined && input.folder === undefined
 							? options.home
-							: await folder(String(input.workspace));
+							: await location(input);
 					const key = context?.commandSession
-						? JSON.stringify([context.commandSession, input.workspace])
+						? JSON.stringify([
+								context.commandSession,
+								input.workspace,
+								input.folder,
+							])
 						: undefined;
 					const remembered = key && workingFolders.get(key);
+					const rememberedFolder =
+						remembered && (await realpath(remembered).catch(() => undefined));
 					const cwd =
-						remembered &&
-						(await stat(remembered).catch(() => undefined))?.isDirectory()
-							? remembered
+						rememberedFolder &&
+						(input.folder === undefined ||
+							rememberedFolder === base ||
+							rememberedFolder.startsWith(base + sep)) &&
+						(await stat(rememberedFolder).catch(() => undefined))?.isDirectory()
+							? rememberedFolder
 							: await realpath(base);
 					await removeOldLogs();
 					const ran = await runShellCommand(command, {

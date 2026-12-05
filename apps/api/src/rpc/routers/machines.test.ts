@@ -432,6 +432,28 @@ describe("machines", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
+	it("refuses a branch push requested directly outside workspace chat", async () => {
+		const f = fixture();
+		await f.report(f.person("member-subject"), {
+			machineTools: ["push_branch"],
+		});
+		await expect(
+			f.runtime("tedi-1").machines.requestToolCall({
+				machine: "Studio",
+				tool: "push_branch",
+				input: {
+					workspace: "fix-0a1b2c3d",
+					commit: "a".repeat(40),
+					branch: "review",
+					remote: "https://example.test/team/repo.git",
+				},
+			}),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringContaining("approve the card"),
+		});
+	});
+
 	it("allows only the command requester to control it and stops a pending command before claim", async () => {
 		const f = fixture();
 		const runner = f.person("member-subject");

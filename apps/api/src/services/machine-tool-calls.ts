@@ -88,6 +88,8 @@ export async function queueMachineToolCall(
 		/** A tedi may use the write tools only in a chat with a signed-in person. */
 		tediMayWrite: boolean;
 		workspaceCommandChat?: string;
+		/** Set only by the workspace chat approval path. */
+		workspaceChat?: boolean;
 		input: z.infer<typeof RequestMachineToolCallInputSchema>;
 	},
 ) {
@@ -109,6 +111,14 @@ export async function queueMachineToolCall(
 		});
 		return error;
 	};
+	if (input.tool === "push_branch" && !params.workspaceChat)
+		throw await refuse(
+			"write_scope_missing",
+			createError(
+				ErrorCodes.FORBIDDEN,
+				"Push a branch from workspace chat, where the person can approve the card",
+			),
+		);
 	if (
 		requester.type === "tedi" &&
 		machineCallNeedsPerson(input.tool, input.input) &&

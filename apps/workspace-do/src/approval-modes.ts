@@ -97,7 +97,11 @@ function alwaysAsks(call: {
 	organizationId?: string;
 }): boolean {
 	const [first] = call.args;
-	if (call.resource === MACHINE_WRITE_RESOURCE && machineCallDestroys(first))
+	if (
+		call.resource === MACHINE_WRITE_RESOURCE &&
+		((first as { tool?: unknown } | null | undefined)?.tool === "push_branch" ||
+			machineCallDestroys(first))
+	)
 		return true;
 	if (call.resource === TEDI_TOOL_RESOURCE) {
 		const tool = (first as { tool?: unknown } | null | undefined)?.tool;
