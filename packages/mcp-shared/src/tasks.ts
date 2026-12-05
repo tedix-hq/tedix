@@ -185,6 +185,7 @@ function failureMessage(event: TediRunTaskEvent | undefined): string {
 export function runEventsToTaskState(
 	taskId: string,
 	events: TediRunTaskEvent[],
+	transcriptTool = "messages_read",
 ): McpTaskState {
 	let earliest: TediRunTaskEvent | undefined;
 	let latest: TediRunTaskEvent | undefined;
@@ -248,8 +249,7 @@ export function runEventsToTaskState(
 
 	if (status === "working") {
 		state.pollIntervalMs = TEDI_RUN_TASK_POLL_INTERVAL_MS;
-		state.statusMessage =
-			"Tedi run is still working. Poll tasks/get, or use messages_read for the canonical transcript.";
+		state.statusMessage = `Tedi run is still working. Poll tasks/get, or use ${transcriptTool} for the canonical transcript.`;
 	} else if (status === "input_required") {
 		state.pollIntervalMs = TEDI_RUN_TASK_POLL_INTERVAL_MS;
 		state.statusMessage =
@@ -271,7 +271,7 @@ export function runEventsToTaskState(
 					: status === "failed"
 						? "failed"
 						: "canceled",
-			readWith: "messages_read",
+			readWith: transcriptTool,
 		};
 		if (conversationId) result.conversationId = conversationId;
 		if (outputMessageId) result.outputMessageId = outputMessageId;

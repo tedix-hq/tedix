@@ -272,14 +272,14 @@ describe("generated tools under org standing consent", () => {
 	);
 	it("auto-approves the real bounded Work-comment binding", async () => {
 		const tool = tools.find(
-			(candidate) => candidate.toolId === "echo__work_item_comment",
+			(candidate) => candidate.toolId === "echo__add_work_item_comment",
 		)!;
 		expect(tool).toBeDefined();
 		expect(
 			await requireDestructiveToolApproval(context(), tool, tool.annotations),
 		).toBeNull();
 	});
-	it.each(["email_send", "reconcile_work_item_sources"])(
+	it.each(["send_tedi_email", "reconcile_work_item_sources"])(
 		"does not let preview or confirmation arguments authorize %s",
 		async (name) => {
 			const tool = tools.find(

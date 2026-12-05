@@ -195,8 +195,8 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		includeTediIdParam: false,
 	},
 	{
-		name: "work_items_list",
-		remoteName: "work_items_list",
+		name: "list_work_items",
+		remoteName: "list_work_items",
 		description:
 			"List canonical Tedix Work Items for this tedi's organization.",
 		inputSchema: WORK_ITEMS_LIST_SCHEMA,
@@ -208,8 +208,8 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		requiresHydratedTedi: true,
 	},
 	{
-		name: "work_item_get",
-		remoteName: "work_item_get",
+		name: "get_work_items_by_id",
+		remoteName: "get_work_items_by_id",
 		description:
 			"Read one Work Item thread, including its bounded evidence ledger, comments, and external provider projections. Reviewers should use this exact read before deciding evidence.",
 		inputSchema: WORK_ITEM_ID_SCHEMA,
@@ -274,8 +274,8 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		rpcEndpoint: "workItems/reconcileWorkItemSources",
 	},
 	{
-		name: "work_item_create",
-		remoteName: "work_item_create",
+		name: "create_org_work_item",
+		remoteName: "create_org_work_item",
 		description:
 			"Create a provider-neutral Tedix Work Item from conversation, planning, or execution evidence. Purpose context is required: supply objectiveId, inherit it from projectId/parentWorkItemId, or supply maintenance/incident/hygiene workClass plus purposeExceptionExpiresAt no more than 30 days out.",
 		inputSchema: WORK_ITEM_CREATE_SCHEMA,
@@ -285,8 +285,8 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		includeTediIdParam: false,
 	},
 	{
-		name: "work_item_comment",
-		remoteName: "work_item_comment",
+		name: "add_work_item_comment",
+		remoteName: "add_work_item_comment",
 		description:
 			"Append human-readable discussion to a Work Item. Lifecycle state belongs to immutable events, attempts, and evidence.",
 		inputSchema: WORK_ITEM_COMMENT_SCHEMA,
@@ -430,8 +430,8 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		includeTediIdParam: false,
 	},
 	{
-		name: "work_item_add_relation",
-		remoteName: "work_item_add_relation",
+		name: "link_work_items",
+		remoteName: "link_work_items",
 		description:
 			"Relate two Work Items as blockers, duplicates, or references.",
 		inputSchema: WORK_ITEM_RELATION_SCHEMA,

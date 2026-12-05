@@ -1,4 +1,5 @@
 // Build-time catalog source; the request path reads its generated snapshot.
+import { getToolIdNamingViolation } from "@tedix/api-contract/schemas/tools";
 import { BROWSER_TOOLS } from "./aggregate-tedis-browser";
 import { CAPABILITY_MAP_TOOLS } from "./aggregate-tedis-capabilities";
 import {
@@ -25,7 +26,7 @@ import { COMPUTER_TOOLS } from "./aggregate-tedis-computer";
 
 const FULL_TEDI_TOOLS: TediToolSpec[] = [
 	{
-		name: "conversations_list",
+		name: "list_conversations",
 		remoteName: "conversations_list",
 		description:
 			"List cognitive-runtime conversations, including channel-backed and internal agent sessions.",
@@ -33,7 +34,7 @@ const FULL_TEDI_TOOLS: TediToolSpec[] = [
 		annotations: READ_ONLY,
 	},
 	{
-		name: "conversation_get",
+		name: "get_conversation",
 		remoteName: "conversation_get",
 		description: "Get one cognitive-runtime conversation by session key.",
 		inputSchema: {
@@ -45,7 +46,7 @@ const FULL_TEDI_TOOLS: TediToolSpec[] = [
 		annotations: READ_ONLY,
 	},
 	...COLLABORATION_TOOLS.filter(
-		(tool) => !["ask", "conversations_list"].includes(tool.name),
+		(tool) => !["ask", "list_conversations"].includes(tool.name),
 	),
 	...SKILL_WORKFLOW_TOOLS,
 	...CAPABILITY_MAP_TOOLS,
@@ -65,9 +66,24 @@ const FULL_TEDI_TOOLS: TediToolSpec[] = [
 	...PAYMENT_TOOLS,
 ];
 
+export function validateCatalogTools(surface: string, tools: TediToolSpec[]) {
+	const seen = new Set<string>();
+	for (const { name } of tools) {
+		const violation = getToolIdNamingViolation(name);
+		if (violation)
+			throw new Error(`Aggregate tedi catalog (${surface}): ${violation}`);
+		if (seen.has(name))
+			throw new Error(
+				`Aggregate tedi catalog (${surface}): duplicate tool "${name}"`,
+			);
+		seen.add(name);
+	}
+	return tools;
+}
+
 export const aggregateTediCatalog = {
-	full: FULL_TEDI_TOOLS,
-	collaboration: COLLABORATION_TOOLS,
-	skills: SKILL_WORKFLOW_TOOLS,
+	full: validateCatalogTools("full", FULL_TEDI_TOOLS),
+	collaboration: validateCatalogTools("collaboration", COLLABORATION_TOOLS),
+	skills: validateCatalogTools("skills", SKILL_WORKFLOW_TOOLS),
 	outputs: SKILL_WORKFLOW_OUTPUT_SCHEMAS,
 };

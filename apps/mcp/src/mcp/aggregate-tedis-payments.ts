@@ -3,8 +3,8 @@ import { READ_ONLY, type TediToolSpec } from "./aggregate-tedis-shared";
 
 export const PAYMENT_TOOLS: TediToolSpec[] = [
 	{
-		name: "payments_list_accounts",
-		remoteName: "payments_list_accounts",
+		name: "list_payment_accounts",
+		remoteName: "list_payment_accounts",
 		description: "List TedixPay payment accounts scoped to this tedi.",
 		inputSchema: {
 			type: "object",
@@ -28,8 +28,8 @@ export const PAYMENT_TOOLS: TediToolSpec[] = [
 		rpcEndpoint: "mcpPayments/listAccounts",
 	},
 	{
-		name: "payments_list_reservations",
-		remoteName: "payments_list_reservations",
+		name: "list_payment_reservations",
+		remoteName: "list_payment_reservations",
 		description: "List TedixPay/x402 reservations scoped to this tedi.",
 		inputSchema: {
 			type: "object",

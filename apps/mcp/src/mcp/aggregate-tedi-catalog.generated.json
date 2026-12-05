@@ -1,7 +1,7 @@
 {
 	"full": [
 		{
-			"name": "conversations_list",
+			"name": "list_conversations",
 			"remoteName": "conversations_list",
 			"description": "List cognitive-runtime conversations, including channel-backed and internal agent sessions.",
 			"inputSchema": {
@@ -30,7 +30,7 @@
 			}
 		},
 		{
-			"name": "conversation_get",
+			"name": "get_conversation",
 			"remoteName": "conversation_get",
 			"description": "Get one cognitive-runtime conversation by session key.",
 			"inputSchema": {
@@ -69,7 +69,7 @@
 			}
 		},
 		{
-			"name": "messages_read",
+			"name": "read_messages",
 			"remoteName": "messages_read",
 			"description": "Read recent messages from one of this tedi's sessions.",
 			"inputSchema": {
@@ -884,8 +884,8 @@
 			"includeTediIdParam": false
 		},
 		{
-			"name": "memory_search",
-			"remoteName": "memory_search",
+			"name": "search_memory",
+			"remoteName": "search_memory",
 			"description": "Search this tedi's memory facts.",
 			"inputSchema": {
 				"type": "object",
@@ -918,8 +918,8 @@
 			"rpcEndpoint": "memoryGraph/search"
 		},
 		{
-			"name": "memory_health",
-			"remoteName": "memory_health",
+			"name": "get_memory_health",
+			"remoteName": "get_memory_health",
 			"description": "Inspect this tedi's memory system health.",
 			"inputSchema": {
 				"type": "object",
@@ -2909,6 +2909,11 @@
 					"excludeDrafts": {
 						"description": "Exclude draft skills before counting and paginating, keeping only active, proven, crystallized, or stale ones",
 						"type": "boolean"
+					},
+					"catalogView": {
+						"description": "Skills library filter, applied before counting and paging",
+						"type": "string",
+						"enum": ["reusable", "lessons", "scripts"]
 					},
 					"lifecycleState": {
 						"description": "Filter by lifecycle state",
@@ -5540,12 +5545,12 @@
 			"includeTediIdParam": false
 		},
 		{
-			"name": "repo_load",
+			"name": "load_repo_files",
 			"remoteName": "repo_load",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
 			"timeout": 300000,
-			"description": "Add selected files from this tedi's configured GitHub repository to the durable repo/ workspace without leasing a workstation. This direct file fetch does not clear unrelated repo/ paths; use clone_repo when the repo/ view must be replaced by one coherent ref/path snapshot. Read-only; use repo_commit for approval-gated writes.",
+			"description": "Add selected files from this tedi's configured GitHub repository to the durable repo/ workspace without leasing a workstation. This direct file fetch does not clear unrelated repo/ paths; use clone_repo when the repo/ view must be replaced by one coherent ref/path snapshot. Read-only; use commit_repo for approval-gated writes.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5616,7 +5621,7 @@
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
 			"timeout": 300000,
-			"description": "Run a LOCAL git subcommand against the durable repo/ working tree after clone_repo. Network subcommands are rejected: use clone_repo for the bounded authenticated clone and repo_commit for approval-gated pushes.",
+			"description": "Run a LOCAL git subcommand against the durable repo/ working tree after clone_repo. Network subcommands are rejected: use clone_repo for the bounded authenticated clone and commit_repo for approval-gated pushes.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5642,7 +5647,7 @@
 			}
 		},
 		{
-			"name": "repo_commit",
+			"name": "commit_repo",
 			"remoteName": "repo_commit",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
@@ -5693,12 +5698,12 @@
 			}
 		},
 		{
-			"name": "repo_commit_drain",
+			"name": "drain_repo_commits",
 			"remoteName": "repo_commit_drain",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
 			"timeout": 300000,
-			"description": "Drain approved/rejected repo_commit approvals and report the DO-local execution ledger status. Use after approving a repo_commit to get commit SHA, PR URL, or execution error.",
+			"description": "Drain approved/rejected commit_repo approvals and report the DO-local execution ledger status. Use after approving a commit_repo to get commit SHA, PR URL, or execution error.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5716,12 +5721,12 @@
 			}
 		},
 		{
-			"name": "repo_commit_status",
+			"name": "get_repo_commit_status",
 			"remoteName": "repo_commit_status",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
 			"timeout": 300000,
-			"description": "Read sanitized repo_commit execution status without draining or executing it. Use after approval to prove whether the approval-triggered drain already committed, failed, or stayed pending.",
+			"description": "Read sanitized commit_repo execution status without draining or executing it. Use after approval to prove whether the approval-triggered drain already committed, failed, or stayed pending.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5739,7 +5744,7 @@
 			}
 		},
 		{
-			"name": "artifact_list_files",
+			"name": "list_artifact_files",
 			"remoteName": "artifact_list_files",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
@@ -5764,7 +5769,7 @@
 			}
 		},
 		{
-			"name": "artifact_read_file",
+			"name": "read_artifact_file",
 			"remoteName": "artifact_read_file",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
@@ -5793,7 +5798,7 @@
 			}
 		},
 		{
-			"name": "artifact_write_file",
+			"name": "write_artifact_file",
 			"remoteName": "artifact_write_file",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
@@ -5825,7 +5830,7 @@
 			"name": "run_tedi_turn",
 			"remoteName": "run_tedi_turn",
 			"directMcpTool": true,
-			"description": "Start a durable tedi turn with a message or voice attachment. Returns a task or pending run receipt; use messages_read for its reply and reuse client_request_id on retries.",
+			"description": "Start a durable tedi turn with a message or voice attachment. Returns a task or pending run receipt; use read_messages for its reply and reuse client_request_id on retries.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5920,7 +5925,7 @@
 			}
 		},
 		{
-			"name": "cron",
+			"name": "manage_cron_jobs",
 			"remoteName": "cron",
 			"description": "Manage this tedi's cron jobs through the Agent runtime durable scheduler.",
 			"inputSchema": {
@@ -5956,7 +5961,7 @@
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
 			"timeout": 60000,
-			"description": "Open or reuse the task Linux computer. Set repository:true to prepare the configured checkout; omit it for reuse or a clean shell. File tools and exec share its returned cwd.",
+			"description": "Open or reuse the task Linux computer. Set repository:true to prepare the configured checkout; omit it for reuse or a clean shell. File tools and run_computer_command share its returned cwd.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5989,7 +5994,7 @@
 			}
 		},
 		{
-			"name": "exec",
+			"name": "run_computer_command",
 			"remoteName": "exec",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
@@ -6190,7 +6195,7 @@
 			}
 		},
 		{
-			"name": "ls",
+			"name": "list_computer_directory",
 			"remoteName": "ls",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
@@ -6260,7 +6265,7 @@
 			}
 		},
 		{
-			"name": "grep",
+			"name": "search_computer_files",
 			"remoteName": "grep",
 			"runtimeKinds": ["agent"],
 			"directMcpTool": true,
@@ -6308,8 +6313,8 @@
 			}
 		},
 		{
-			"name": "memory_graph_query",
-			"remoteName": "memory_graph_query",
+			"name": "query_memory_graph",
+			"remoteName": "query_memory_graph",
 			"description": "Traverse the tedi's Neo4j context graph from a starting fact.",
 			"inputSchema": {
 				"type": "object",
@@ -6334,8 +6339,8 @@
 			"includeTediIdParam": false
 		},
 		{
-			"name": "email_send",
-			"remoteName": "email_send",
+			"name": "send_tedi_email",
+			"remoteName": "send_tedi_email",
 			"description": "Send a new outbound email as this tedi.",
 			"inputSchema": {
 				"type": "object",
@@ -7411,6 +7416,71 @@
 														},
 														"required": ["id"]
 													}
+												},
+												"planUsage": {
+													"type": "object",
+													"properties": {
+														"source": {
+															"type": "string",
+															"pattern": "^[a-z][a-z0-9-]{0,31}$"
+														},
+														"observedAt": {
+															"type": "integer",
+															"exclusiveMinimum": 0,
+															"maximum": 9007199254740991
+														},
+														"label": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 100
+														},
+														"plan": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 100
+														},
+														"windows": {
+															"maxItems": 32,
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 150
+																	},
+																	"usedPercent": {
+																		"type": "number",
+																		"minimum": 0,
+																		"maximum": 100
+																	},
+																	"resetAt": {
+																		"type": "integer",
+																		"exclusiveMinimum": 0,
+																		"maximum": 9007199254740991
+																	},
+																	"durationMinutes": {
+																		"type": "integer",
+																		"exclusiveMinimum": 0,
+																		"maximum": 9007199254740991
+																	}
+																},
+																"required": ["name"]
+															}
+														},
+														"credits": {
+															"type": "object",
+															"properties": {
+																"balance": {
+																	"type": "number",
+																	"minimum": 0
+																}
+															},
+															"required": ["balance"]
+														}
+													},
+													"required": ["source", "observedAt", "windows"]
 												}
 											},
 											"required": ["id", "name", "connected"]
@@ -7434,6 +7504,11 @@
 													"type": "integer",
 													"exclusiveMinimum": 0,
 													"maximum": 9007199254740991
+												},
+												"label": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 100
 												},
 												"plan": {
 													"type": "string",
@@ -8508,8 +8583,8 @@
 			"includeTediIdParam": false
 		},
 		{
-			"name": "work_items_list",
-			"remoteName": "work_items_list",
+			"name": "list_work_items",
+			"remoteName": "list_work_items",
 			"description": "List canonical Tedix Work Items for this tedi's organization.",
 			"inputSchema": {
 				"type": "object",
@@ -8700,8 +8775,8 @@
 			"requiresHydratedTedi": true
 		},
 		{
-			"name": "work_item_get",
-			"remoteName": "work_item_get",
+			"name": "get_work_items_by_id",
+			"remoteName": "get_work_items_by_id",
 			"description": "Read one Work Item thread, including its bounded evidence ledger, comments, and external provider projections. Reviewers should use this exact read before deciding evidence.",
 			"inputSchema": {
 				"type": "object",
@@ -9035,8 +9110,8 @@
 			"rpcEndpoint": "workItems/reconcileWorkItemSources"
 		},
 		{
-			"name": "work_item_create",
-			"remoteName": "work_item_create",
+			"name": "create_org_work_item",
+			"remoteName": "create_org_work_item",
 			"description": "Create a provider-neutral Tedix Work Item from conversation, planning, or execution evidence. Purpose context is required: supply objectiveId, inherit it from projectId/parentWorkItemId, or supply maintenance/incident/hygiene workClass plus purposeExceptionExpiresAt no more than 30 days out.",
 			"inputSchema": {
 				"type": "object",
@@ -9535,8 +9610,8 @@
 			"includeTediIdParam": false
 		},
 		{
-			"name": "work_item_comment",
-			"remoteName": "work_item_comment",
+			"name": "add_work_item_comment",
+			"remoteName": "add_work_item_comment",
 			"description": "Append human-readable discussion to a Work Item. Lifecycle state belongs to immutable events, attempts, and evidence.",
 			"inputSchema": {
 				"type": "object",
@@ -10930,8 +11005,8 @@
 			"includeTediIdParam": false
 		},
 		{
-			"name": "work_item_add_relation",
-			"remoteName": "work_item_add_relation",
+			"name": "link_work_items",
+			"remoteName": "link_work_items",
 			"description": "Relate two Work Items as blockers, duplicates, or references.",
 			"inputSchema": {
 				"type": "object",
@@ -10962,8 +11037,8 @@
 			"rpcEndpoint": "workItems/addRelation"
 		},
 		{
-			"name": "harness_versions",
-			"remoteName": "harness_versions",
+			"name": "list_harness_versions",
+			"remoteName": "list_harness_versions",
 			"description": "List this tedi's harness versions, optionally filtered by promotion status or runtime kind.",
 			"inputSchema": {
 				"type": "object",
@@ -10997,8 +11072,8 @@
 			"rpcEndpoint": "harness/listHarnessVersions"
 		},
 		{
-			"name": "harness_trace_bundle",
-			"remoteName": "harness_trace_bundle",
+			"name": "list_harness_trace_bundles",
+			"remoteName": "list_harness_trace_bundles",
 			"description": "List this tedi's trace bundles by bundle ID, run ID, or harness version for replay and certification evidence.",
 			"inputSchema": {
 				"type": "object",
@@ -11026,8 +11101,8 @@
 			"rpcEndpoint": "harness/listTraceBundles"
 		},
 		{
-			"name": "harness_eval_runs",
-			"remoteName": "harness_eval_runs",
+			"name": "list_harness_eval_runs",
+			"remoteName": "list_harness_eval_runs",
 			"description": "List grouped harness eval runs for this tedi and harness version.",
 			"inputSchema": {
 				"type": "object",
@@ -11049,8 +11124,8 @@
 			"rpcEndpoint": "harness/listEvalRuns"
 		},
 		{
-			"name": "harness_compare",
-			"remoteName": "harness_compare",
+			"name": "compare_harness_versions",
+			"remoteName": "compare_harness_versions",
 			"description": "Compare a candidate harness version against the active version or an explicit base version.",
 			"inputSchema": {
 				"type": "object",
@@ -11070,8 +11145,8 @@
 			"rpcEndpoint": "harness/compareHarnessVersions"
 		},
 		{
-			"name": "harness_promote",
-			"remoteName": "harness_promote",
+			"name": "promote_harness_version",
+			"remoteName": "promote_harness_version",
 			"description": "Advance a harness version through the eval-gated promotion ladder.",
 			"inputSchema": {
 				"type": "object",
@@ -12496,8 +12571,8 @@
 			"rpcEndpoint": "workItems/cancel"
 		},
 		{
-			"name": "payments_list_accounts",
-			"remoteName": "payments_list_accounts",
+			"name": "list_payment_accounts",
+			"remoteName": "list_payment_accounts",
 			"description": "List TedixPay payment accounts scoped to this tedi.",
 			"inputSchema": {
 				"type": "object",
@@ -12533,8 +12608,8 @@
 			"rpcEndpoint": "mcpPayments/listAccounts"
 		},
 		{
-			"name": "payments_list_reservations",
-			"remoteName": "payments_list_reservations",
+			"name": "list_payment_reservations",
+			"remoteName": "list_payment_reservations",
 			"description": "List TedixPay/x402 reservations scoped to this tedi.",
 			"inputSchema": {
 				"type": "object",
@@ -12619,7 +12694,7 @@
 			}
 		},
 		{
-			"name": "conversations_list",
+			"name": "list_conversations",
 			"remoteName": "conversations_list",
 			"description": "List this tedi's cognitive-runtime conversations and agent sessions.",
 			"inputSchema": {
@@ -12648,7 +12723,7 @@
 			}
 		},
 		{
-			"name": "messages_read",
+			"name": "read_messages",
 			"remoteName": "messages_read",
 			"description": "Read recent messages from one of this tedi's sessions.",
 			"inputSchema": {
@@ -13463,8 +13538,8 @@
 			"includeTediIdParam": false
 		},
 		{
-			"name": "memory_search",
-			"remoteName": "memory_search",
+			"name": "search_memory",
+			"remoteName": "search_memory",
 			"description": "Search this tedi's memory facts.",
 			"inputSchema": {
 				"type": "object",
@@ -13497,8 +13572,8 @@
 			"rpcEndpoint": "memoryGraph/search"
 		},
 		{
-			"name": "memory_health",
-			"remoteName": "memory_health",
+			"name": "get_memory_health",
+			"remoteName": "get_memory_health",
 			"description": "Inspect this tedi's memory system health.",
 			"inputSchema": {
 				"type": "object",
@@ -15490,6 +15565,11 @@
 					"excludeDrafts": {
 						"description": "Exclude draft skills before counting and paginating, keeping only active, proven, crystallized, or stale ones",
 						"type": "boolean"
+					},
+					"catalogView": {
+						"description": "Skills library filter, applied before counting and paging",
+						"type": "string",
+						"enum": ["reusable", "lessons", "scripts"]
 					},
 					"lifecycleState": {
 						"description": "Filter by lifecycle state",

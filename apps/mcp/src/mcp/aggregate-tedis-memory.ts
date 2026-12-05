@@ -139,8 +139,8 @@ export const MEMORY_TOOLS: TediToolSpec[] = [
 		// Body-neutral read: routed through apps/api `memoryGraph/graph/traverse`
 		// → canonical Neo4j graph. Traversal is fact-scoped (startFactId), not
 		// tedi-scoped, so suppress tediId injection.
-		name: "memory_graph_query",
-		remoteName: "memory_graph_query",
+		name: "query_memory_graph",
+		remoteName: "query_memory_graph",
 		description:
 			"Traverse the tedi's Neo4j context graph from a starting fact.",
 		inputSchema: {

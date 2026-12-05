@@ -60,18 +60,18 @@ function fixture(title = "Investigate ship deploy:api failure") {
 		html_url: "https://github.example.test/run/1",
 	};
 	const tedi = {
-		work_items_list: mock(async ({ disposition }) => ({
+		list_work_items: mock(async ({ disposition }) => ({
 			data: disposition === item.disposition ? [item] : [],
 			pagination: { hasMore: false },
 		})),
-		work_item_get: mock(async () => detail),
+		get_work_items_by_id: mock(async () => detail),
 		list_work_attempts: mock(async () => attempts),
 		list_skill_workflow_history: mock(async () => ({ runs })),
 		cancel_work_item: mock(async () => {
 			item.disposition = "cancelled";
 			return item;
 		}),
-		work_item_comment: mock(async () => ({ id: "receipt" })),
+		add_work_item_comment: mock(async () => ({ id: "receipt" })),
 	};
 	const home = {
 		runStatus: "failed",
@@ -147,7 +147,7 @@ test("dry run lists closure reasons and evidence without writes or reconciliatio
 	expect(result.wouldClose).toHaveLength(1);
 	expect(result.closed).toEqual([]);
 	expect(f.tedi.cancel_work_item).not.toHaveBeenCalled();
-	expect(f.tedi.work_item_comment).not.toHaveBeenCalled();
+	expect(f.tedi.add_work_item_comment).not.toHaveBeenCalled();
 	expect(
 		f.tedi.list_skill_workflow_history.mock.calls.every(
 			([input]) => input.reconcile === false,
@@ -269,8 +269,8 @@ test("rechecks concurrent human activity and Attempts before cancellation", asyn
 	for (const human of [true, false]) {
 		const f = fixture();
 		f.c.dryRun = false;
-		f.tedi.work_item_get.mockImplementation(async () => {
-			if (f.tedi.work_item_get.mock.calls.length === 2) {
+		f.tedi.get_work_items_by_id.mockImplementation(async () => {
+			if (f.tedi.get_work_items_by_id.mock.calls.length === 2) {
 				if (human)
 					f.detail.comments.push({
 						authorType: "user",
@@ -287,7 +287,7 @@ test("malformed and oversized scans stop before any closure", async () => {
 	for (const malformed of [true, false]) {
 		const f = fixture();
 		f.c.dryRun = false;
-		f.tedi.work_items_list.mockImplementation(async () =>
+		f.tedi.list_work_items.mockImplementation(async () =>
 			malformed ? {} : { data: [f.item], pagination: { hasMore: true } },
 		);
 		await expect(f.run()).rejects.toThrow(

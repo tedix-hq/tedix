@@ -74,7 +74,9 @@ describe("self skill namespace", () => {
 				(tool) => tool.toolId === "research__get_skill_workflow_status",
 			),
 		).toBe(true);
-		expect(tools.some((tool) => tool.toolId === "research__exec")).toBe(false);
+		expect(
+			tools.some((tool) => tool.toolId === "research__run_computer_command"),
+		).toBe(false);
 	});
 
 	it.each(["oauth", "service", "anonymous"] as const)(
@@ -182,7 +184,7 @@ describe("tedis callable by default", () => {
 		);
 	});
 
-	it("mounts the owner's personal tedi with run_tedi_turn and messages_read only", async () => {
+	it("mounts the owner's personal tedi with run_tedi_turn and read_messages only", async () => {
 		const entries = await resolve();
 		expect(listCallableBySlugs).toHaveBeenCalledTimes(1);
 		expect(listCallableBySlugs).toHaveBeenCalledWith({
@@ -202,7 +204,7 @@ describe("tedis callable by default", () => {
 		const env = { MCP_URL: "https://mcp.example.test" } as CloudflareEnv;
 		const tools = buildAggregateTediTools(entries, env);
 		expect(tools.map((tool) => tool.toolId).sort()).toEqual([
-			"mira_lindqvist__messages_read",
+			"mira_lindqvist__read_messages",
 			"mira_lindqvist__run_tedi_turn",
 		]);
 		// The same tools an explicit full entry builds, so routing, the run task
@@ -225,7 +227,7 @@ describe("tedis callable by default", () => {
 		// A namespace no gateway config lists still resolves its messaging scopes.
 		for (const mcpConfig of [undefined, { toolScopes: { cto: ["x"] } }])
 			expect(
-				["run_tedi_turn", "messages_read"].map((name) =>
+				["run_tedi_turn", "read_messages"].map((name) =>
 					resolveMcpToolRequiredScopes(
 						byName(name),
 						"mira_lindqvist",
@@ -323,11 +325,14 @@ describe("tedis callable by default", () => {
 			);
 		expect(names()).toEqual(names("full"));
 		expect(names("full")).toEqual(
-			expect.arrayContaining(["cto__run_tedi_turn", "cto__exec"]),
+			expect.arrayContaining([
+				"cto__run_tedi_turn",
+				"cto__run_computer_command",
+			]),
 		);
 		expect(names("collaboration")).toContain("cto__ask");
 		expect(names("collaboration")).not.toContain("cto__run_tedi_turn");
-		expect(names("collaboration")).not.toContain("cto__exec");
+		expect(names("collaboration")).not.toContain("cto__run_computer_command");
 	});
 
 	it("drops rows of another organization and names the program did not call", async () => {

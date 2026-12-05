@@ -174,7 +174,7 @@ automatic consequences of a successful flow.
 ## Call a tedi from a skill workflow
 
 A workflow can ask its owning tedi to review findings or make a decision.
-Declare `tedi: [run_tedi_turn, messages_read]` under `capabilities.mcp` in the
+Declare `tedi: [run_tedi_turn, read_messages]` under `capabilities.mcp` in the
 skill manifest, then use this pattern:
 
 1. Send the request with `env.MCP.tedi.run_tedi_turn`, passing `text`, a
@@ -184,7 +184,7 @@ skill manifest, then use this pattern:
    running. A timeout does not prove that the request failed or succeeded.
    Check for a reply before sending again; if you retry the same request,
    reuse its `client_request_id`.
-3. Read `env.MCP.tedi.messages_read({ session_key: sessionKey, limit: 20 })`
+3. Read `env.MCP.tedi.read_messages({ session_key: sessionKey, limit: 20 })`
    using the same session key. Check for an assistant reply to this request,
    not an older reply. Use separate `step.do` calls for reads and `step.sleep`
    between checks, with a fixed number of checks or a deadline.

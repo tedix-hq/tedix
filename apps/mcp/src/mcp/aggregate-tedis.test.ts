@@ -155,7 +155,7 @@ describe("aggregate tedis", () => {
 			zodToToolInputJsonSchema(EvaluationRequestSchema),
 		);
 		expect(
-			tools.find((tool) => tool.toolId === "acme_tedi__artifact_read_file")
+			tools.find((tool) => tool.toolId === "acme_tedi__read_artifact_file")
 				?.inputSchema.properties?.evaluationInstructions,
 		).toEqual({ type: "boolean" });
 		expect(send?.config).toMatchObject({
@@ -202,7 +202,7 @@ describe("aggregate tedis", () => {
 			env,
 		);
 		const create = tools.find(
-			(tool) => tool.toolId === "echo__work_item_create",
+			(tool) => tool.toolId === "echo__create_org_work_item",
 		);
 		expect(create?.config).toMatchObject({
 			endpoint: "workItems/create",
@@ -279,8 +279,8 @@ describe("aggregate tedis", () => {
 		expect(toolIds).not.toContain("cto__run_skill_workflow");
 		expect(toolIds).not.toContain("cto__get_skill_workflow_status");
 		expect(toolIds).not.toContain("cto__get_tedi_runtime_status");
-		expect(toolIds).not.toContain("cto__work_items_list");
-		expect(toolIds).not.toContain("cto__harness_versions");
+		expect(toolIds).not.toContain("cto__list_work_items");
+		expect(toolIds).not.toContain("cto__list_harness_versions");
 		expect(toolIds).not.toContain("cto__get_process_logs");
 		expect(toolIds).not.toContain("cto__permissions_respond");
 		expect(toolIds).not.toContain("cto__browser_quick_capture");
@@ -293,7 +293,7 @@ describe("aggregate tedis", () => {
 		);
 
 		for (const toolId of [
-			"cto__exec",
+			"cto__run_computer_command",
 			"cto__read_execution",
 			"cto__cancel_execution",
 		]) {
@@ -328,7 +328,7 @@ describe("aggregate tedis", () => {
 				limit: { type: "integer", minimum: 1 },
 			},
 		});
-		expect(schema("ls")).toMatchObject({
+		expect(schema("list_computer_directory")).toMatchObject({
 			required: ["path"],
 			properties: {
 				limit: { type: "integer", minimum: 1, maximum: 1000 },
@@ -342,7 +342,7 @@ describe("aggregate tedis", () => {
 				exclude: { type: "array", items: { type: "string" } },
 			},
 		});
-		expect(schema("grep")).toMatchObject({
+		expect(schema("search_computer_files")).toMatchObject({
 			required: ["query"],
 			properties: {
 				context: { type: "integer", minimum: 0, maximum: 10 },
@@ -368,7 +368,13 @@ describe("aggregate tedis", () => {
 				},
 			},
 		});
-		for (const name of ["read", "ls", "find", "grep", "read_execution"])
+		for (const name of [
+			"read",
+			"list_computer_directory",
+			"find",
+			"search_computer_files",
+			"read_execution",
+		])
 			expect(
 				tools.find((tool) => tool.toolId === `cto__${name}`)?.annotations
 					?.readOnlyHint,
@@ -377,7 +383,7 @@ describe("aggregate tedis", () => {
 			"write",
 			"edit",
 			"delete",
-			"exec",
+			"run_computer_command",
 			"open_computer",
 			"close_computer",
 			"cancel_execution",
@@ -584,7 +590,7 @@ describe("aggregate tedis", () => {
 		expect(tools.map((tool) => tool.toolId)).toContain(
 			"cto__synthesize_spoken_reply",
 		);
-		expect(tools.map((tool) => tool.toolId)).toContain("cto__memory_search");
+		expect(tools.map((tool) => tool.toolId)).toContain("cto__search_memory");
 		expect(tools.map((tool) => tool.toolId)).toContain(
 			"cto__review_memory_fact",
 		);
@@ -620,7 +626,7 @@ describe("aggregate tedis", () => {
 
 		// Bridge collaboration tools remain advertised.
 		expect(ids).toContain("echo__ask");
-		expect(ids).toContain("echo__memory_search");
+		expect(ids).toContain("echo__search_memory");
 		expect(ids).toContain("echo__review_memory_fact");
 		expect(ids).toContain("echo__get_tedi_runtime_status");
 		// Container-only collaboration tools are gone.
@@ -647,36 +653,36 @@ describe("aggregate tedis", () => {
 
 		const isolateToolIds = isolateTools.map((tool) => tool.toolId);
 		// Isolate-supported bridge tools advertised.
-		expect(isolateToolIds).toContain("echo__conversations_list");
-		expect(isolateToolIds).toContain("echo__conversation_get");
+		expect(isolateToolIds).toContain("echo__list_conversations");
+		expect(isolateToolIds).toContain("echo__get_conversation");
 		expect(isolateToolIds).toContain("echo__run_tedi_turn");
-		expect(isolateToolIds).toContain("echo__messages_read");
+		expect(isolateToolIds).toContain("echo__read_messages");
 		expect(isolateToolIds).toContain("echo__synthesize_spoken_reply");
 		// rpcEndpoint-backed tools remain runtime-agnostic.
-		expect(isolateToolIds).toContain("echo__payments_list_accounts");
-		expect(isolateToolIds).toContain("echo__payments_list_reservations");
-		expect(isolateToolIds).toContain("echo__email_send");
+		expect(isolateToolIds).toContain("echo__list_payment_accounts");
+		expect(isolateToolIds).toContain("echo__list_payment_reservations");
+		expect(isolateToolIds).toContain("echo__send_tedi_email");
 		expect(isolateToolIds).toContain("echo__get_tedi_runtime_status");
 		expect(isolateToolIds).toContain("echo__review_memory_fact");
 		expect(isolateToolIds).toContain("echo__run_skill_workflow");
-		expect(isolateToolIds).toContain("echo__work_items_list");
+		expect(isolateToolIds).toContain("echo__list_work_items");
 		expect(isolateToolIds).not.toContain("echo__record_owned_channel_publish");
 		expect(isolateToolIds).toContain("echo__start_work_attempt");
 		expect(isolateToolIds).toContain("echo__submit_work_evidence");
 		expect(isolateToolIds).toContain("echo__list_work_events");
-		expect(isolateToolIds).toContain("echo__harness_versions");
-		expect(isolateToolIds).toContain("echo__harness_trace_bundle");
-		expect(isolateToolIds).toContain("echo__harness_eval_runs");
-		expect(isolateToolIds).toContain("echo__harness_compare");
-		expect(isolateToolIds).toContain("echo__cron");
-		expect(isolateToolIds).toContain("echo__repo_load");
+		expect(isolateToolIds).toContain("echo__list_harness_versions");
+		expect(isolateToolIds).toContain("echo__list_harness_trace_bundles");
+		expect(isolateToolIds).toContain("echo__list_harness_eval_runs");
+		expect(isolateToolIds).toContain("echo__compare_harness_versions");
+		expect(isolateToolIds).toContain("echo__manage_cron_jobs");
+		expect(isolateToolIds).toContain("echo__load_repo_files");
 		expect(isolateToolIds).toContain("echo__clone_repo");
 		expect(isolateToolIds).toContain("echo__run_git");
 		expect(isolateToolIds).not.toContain("echo__bash");
 		expect(isolateToolIds).not.toContain("echo__workspace_snapshot");
-		expect(isolateToolIds).toContain("echo__repo_commit");
-		expect(isolateToolIds).toContain("echo__repo_commit_drain");
-		expect(isolateToolIds).toContain("echo__repo_commit_status");
+		expect(isolateToolIds).toContain("echo__commit_repo");
+		expect(isolateToolIds).toContain("echo__drain_repo_commits");
+		expect(isolateToolIds).toContain("echo__get_repo_commit_status");
 		expect(isolateToolIds).not.toContain("echo__read_workspace_file");
 		expect(isolateToolIds).not.toContain("echo__write_workspace_file");
 		expect(isolateToolIds).not.toContain("echo__diff_workspace_content");
@@ -688,20 +694,22 @@ describe("aggregate tedis", () => {
 		);
 		expect(isolateToolIds).toContain("echo__open_computer");
 		expect(isolateToolIds).not.toContain("echo__workstation_status");
-		expect(isolateToolIds).toContain("echo__exec");
+		expect(isolateToolIds).toContain("echo__run_computer_command");
 		expect(isolateToolIds).toContain("echo__read_execution");
 		expect(isolateToolIds).toContain("echo__cancel_execution");
 		expect(isolateToolIds).not.toContain("echo__workstation_start_dev_server");
 		expect(isolateToolIds).toContain("echo__close_computer");
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__cron")?.config,
+			isolateTools.find((tool) => tool.toolId === "echo__manage_cron_jobs")
+				?.config,
 		).toMatchObject({
 			transport: "mcp",
 			mcpServerUrl: "https://echo.tedi.tedix.dev/mcp",
 			_aggregateTediSlug: "echo",
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__email_send")?.config,
+			isolateTools.find((tool) => tool.toolId === "echo__send_tedi_email")
+				?.config,
 		).toMatchObject({
 			transport: "rpc",
 			endpoint: "tediEmail/sendEmail",
@@ -733,7 +741,7 @@ describe("aggregate tedis", () => {
 			_aggregateTediSlug: "echo",
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__work_items_list")
+			isolateTools.find((tool) => tool.toolId === "echo__list_work_items")
 				?.config,
 		).toMatchObject({
 			transport: "rpc",
@@ -741,13 +749,13 @@ describe("aggregate tedis", () => {
 			_aggregateTediSlug: "echo",
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__work_items_list")
+			isolateTools.find((tool) => tool.toolId === "echo__list_work_items")
 				?.config,
 		).toMatchObject({
 			staticParams: { __tedixOmitAggregateTediId: true },
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__work_item_comment")
+			isolateTools.find((tool) => tool.toolId === "echo__add_work_item_comment")
 				?.config,
 		).toMatchObject({
 			transport: "rpc",
@@ -761,7 +769,9 @@ describe("aggregate tedis", () => {
 		});
 		expect(
 			resolveToolRiskPolicy(
-				isolateTools.find((tool) => tool.toolId === "echo__work_item_comment")!,
+				isolateTools.find(
+					(tool) => tool.toolId === "echo__add_work_item_comment",
+				)!,
 			),
 		).toEqual({ riskTier: "bounded_write", blastRadius: "single_resource" });
 		expect(
@@ -795,7 +805,7 @@ describe("aggregate tedis", () => {
 			_aggregateTediSlug: "echo",
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__harness_versions")
+			isolateTools.find((tool) => tool.toolId === "echo__list_harness_versions")
 				?.config,
 		).toMatchObject({
 			transport: "rpc",
@@ -803,7 +813,8 @@ describe("aggregate tedis", () => {
 			_aggregateTediSlug: "echo",
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__repo_load")?.config,
+			isolateTools.find((tool) => tool.toolId === "echo__load_repo_files")
+				?.config,
 		).toMatchObject({
 			transport: "mcp",
 			mcpServerUrl: "https://echo.tedi.tedix.dev/mcp",
@@ -812,7 +823,7 @@ describe("aggregate tedis", () => {
 			_aggregateTediSlug: "echo",
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__repo_load")
+			isolateTools.find((tool) => tool.toolId === "echo__load_repo_files")
 				?.annotations,
 		).toMatchObject({ readOnlyHint: true });
 		expect(
@@ -857,7 +868,7 @@ describe("aggregate tedis", () => {
 			},
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__repo_commit")?.config,
+			isolateTools.find((tool) => tool.toolId === "echo__commit_repo")?.config,
 		).toMatchObject({
 			transport: "mcp",
 			mcpServerUrl: "https://echo.tedi.tedix.dev/mcp",
@@ -866,7 +877,7 @@ describe("aggregate tedis", () => {
 			_aggregateTediSlug: "echo",
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__repo_commit_drain")
+			isolateTools.find((tool) => tool.toolId === "echo__drain_repo_commits")
 				?.config,
 		).toMatchObject({
 			transport: "mcp",
@@ -876,8 +887,9 @@ describe("aggregate tedis", () => {
 			_aggregateTediSlug: "echo",
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__repo_commit_status")
-				?.config,
+			isolateTools.find(
+				(tool) => tool.toolId === "echo__get_repo_commit_status",
+			)?.config,
 		).toMatchObject({
 			transport: "mcp",
 			mcpServerUrl: "https://echo.tedi.tedix.dev/mcp",
@@ -886,34 +898,36 @@ describe("aggregate tedis", () => {
 			_aggregateTediSlug: "echo",
 		});
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__repo_commit_status")
-				?.annotations,
+			isolateTools.find(
+				(tool) => tool.toolId === "echo__get_repo_commit_status",
+			)?.annotations,
 		).toMatchObject({ readOnlyHint: true });
-		for (const name of [
-			"open_computer",
-			"close_computer",
-			"exec",
-			"read_execution",
-			"cancel_execution",
-			"read",
-			"write",
-			"edit",
-			"delete",
-			"ls",
-			"find",
-			"grep",
+		for (const [name, upstreamName = name] of [
+			["open_computer"],
+			["close_computer"],
+			["run_computer_command", "exec"],
+			["read_execution"],
+			["cancel_execution"],
+			["read"],
+			["write"],
+			["edit"],
+			["delete"],
+			["list_computer_directory", "ls"],
+			["find"],
+			["search_computer_files", "grep"],
 		]) {
 			const tool = isolateTools.find((tool) => tool.toolId === `echo__${name}`);
 			expect(tool?.config).toMatchObject({
 				transport: "mcp",
 				mcpServerUrl: "https://echo.tedi.tedix.dev/mcp",
-				mcpToolName: name,
+				mcpToolName: upstreamName,
 				_aggregateTediSlug: "echo",
 			});
 			expect(tool?.config).not.toHaveProperty("responsePath");
 		}
 		expect(
-			isolateTools.find((tool) => tool.toolId === "echo__exec")?.inputSchema,
+			isolateTools.find((tool) => tool.toolId === "echo__run_computer_command")
+				?.inputSchema,
 		).toMatchObject({
 			required: ["command"],
 			additionalProperties: false,

@@ -86,7 +86,7 @@ export default {
 						`list-${projectId ?? "organization"}-${disposition}-${page}`,
 						async () =>
 							rows(
-								await env.MCP.tedi.work_items_list({
+								await env.MCP.tedi.list_work_items({
 									...(projectId ? { projectId } : {}),
 									disposition,
 									limit: 100,
@@ -149,7 +149,7 @@ export default {
 			await step
 				.do(`stale-${candidate.id}`, async () => {
 					const detail = unwrap(
-						await env.MCP.tedi.work_item_get({ id: candidate.id }),
+						await env.MCP.tedi.get_work_items_by_id({ id: candidate.id }),
 					);
 					const item = detail.workItem;
 					const attempts = rows(
@@ -223,7 +223,7 @@ export default {
 			return true;
 		});
 		await step.do("health-receipt", async () =>
-			env.MCP.tedi.work_item_comment({
+			env.MCP.tedi.add_work_item_comment({
 				id: config.healthWorkItemId,
 				body: digest,
 			}),

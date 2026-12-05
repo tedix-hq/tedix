@@ -803,7 +803,7 @@ export function createPlanningSync(config) {
 			async function syncProject(remote, project, id) {
 				const items = await step.do(`items-${id}`, READ, () =>
 					paged(
-						(args) => work.work_items_list(args),
+						(args) => work.list_work_items(args),
 						{ projectId: project.id },
 						"work items",
 					),
@@ -897,7 +897,7 @@ export function createPlanningSync(config) {
 								const made = await effect(
 									`task-create:${taskId}`,
 									() =>
-										work.work_item_create({
+										work.create_org_work_item({
 											title,
 											projectId: project.id,
 											sourceIntentId: `${config.boardKey}:task:${taskId}`,
@@ -941,7 +941,7 @@ export function createPlanningSync(config) {
 										}),
 									async () => {
 										const r = checked(
-											await work.work_item_get({ id: item.id }),
+											await work.get_work_items_by_id({ id: item.id }),
 										);
 										return Object.entries(remoteFields).every(([key, value]) =>
 											equal((r.workItem || r)[key] ?? null, value),
@@ -1160,7 +1160,7 @@ export function createPlanningSync(config) {
 						const made = await effect(
 							key,
 							() =>
-								work.work_item_create({
+								work.create_org_work_item({
 									projectId: project.id,
 									title: action.title,
 									workKind: "other",
@@ -1169,7 +1169,9 @@ export function createPlanningSync(config) {
 								}),
 							async (result) => {
 								const item = result.workItem || result;
-								const read = checked(await work.work_item_get({ id: item.id }));
+								const read = checked(
+									await work.get_work_items_by_id({ id: item.id }),
+								);
 								return (read.workItem || read).sourceIntentId === key
 									? item.id
 									: null;
@@ -1391,7 +1393,7 @@ export function createPlanningSync(config) {
 				}
 				const items = await step.do(`export-items-${project.id}`, READ, () =>
 					paged(
-						(args) => work.work_items_list(args),
+						(args) => work.list_work_items(args),
 						{ projectId: project.id },
 						"export items",
 					),

@@ -298,8 +298,8 @@ function graphGdsTaskState(taskId: string, value: unknown): McpTaskState {
 /**
  * Inline the tedi run's final assistant content into a COMPLETED task state so
  * `tasks/get` is self-sufficient — a Tasks client no longer needs a follow-up
- * `messages_read`. The pure projection (`runEventsToTaskState`) only has the
- * durable events, so it leaves a `readWith: "messages_read"` pointer with the
+ * `read_messages`. The pure projection (`runEventsToTaskState`) only has the
+ * durable events, so it leaves a `readWith` pointer with the
  * `outputMessageId`; here (where we have `env`) we resolve that message and add
  * `result.assistant.content`, matching the shape the in-band `run_tedi_turn`
  * reply returns. Best-effort: on any failure the pointer stays, so a client can
@@ -582,13 +582,13 @@ export function buildAggregateTaskHandlers(
 			const events = await readTediRunEvents(taskId, tedi.tediId, tedi.runId);
 			// Foreign tedi/org/unknown run ids project as an empty page → not found.
 			if (events.length === 0) throw McpTaskError.notFound(taskId);
-			const state = runEventsToTaskState(tedi.runId, events);
+			const state = runEventsToTaskState(tedi.runId, events, "read_messages");
 			// Keep the namespaced id the client polls with; the bare run id stays
 			// in state.result.runId.
 			state.taskId = taskId;
 			// Make tasks/get self-sufficient: inline the assistant reply on
 			// completion so a Tasks client (skill-runtime bridge, mcp-client-core)
-			// gets content without a follow-up messages_read.
+			// gets content without a follow-up read_messages.
 			await inlineCompletedTediRunOutput(
 				env,
 				organizationId,
@@ -656,7 +656,7 @@ export function buildAggregateTaskHandlers(
 			if (events.length === 0) throw McpTaskError.notFound(taskId);
 			await resolveTediApproval(
 				taskId,
-				runEventsToTaskState(tedi.runId, events),
+				runEventsToTaskState(tedi.runId, events, "read_messages"),
 				updateInput.inputResponses,
 			);
 			return undefined;

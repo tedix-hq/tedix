@@ -270,11 +270,11 @@ function harness(
 					} else Object.assign(source, input);
 					return { source: structuredClone(source) };
 				},
-				work_items_list: async () => ({
+				list_work_items: async () => ({
 					data: structuredClone(items),
 					pagination: { hasMore: false },
 				}),
-				work_item_create: async (input: any) => {
+				create_org_work_item: async (input: any) => {
 					CreateWorkItemInputSchema.parse(input);
 					calls.creates++;
 					const item = {
@@ -287,7 +287,7 @@ function harness(
 					items.push(item);
 					return item;
 				},
-				work_item_get: async ({ id }: any) =>
+				get_work_items_by_id: async ({ id }: any) =>
 					structuredClone(items.find((w) => w.id === id)),
 				update_work_item: async ({
 					id,

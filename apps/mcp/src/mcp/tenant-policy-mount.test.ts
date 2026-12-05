@@ -518,7 +518,7 @@ describe("tenant policy mount descriptor", () => {
 				},
 			],
 			env,
-		).find((tool) => tool.toolId === "ceo__work_item_get")!;
+		).find((tool) => tool.toolId === "ceo__get_work_items_by_id")!;
 		const root = {
 			id: "root",
 			slug: "gateway",

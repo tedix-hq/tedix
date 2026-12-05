@@ -34,7 +34,7 @@ export function closeoutRequiresHuman(askForClasses: string[] = []): boolean {
 		(value) =>
 			value === "*" ||
 			value === "native:close_completed_work_item" ||
-			/(?:[:.]|__)(?:add_comment|work_item_comment|complete_work_item)$/.test(
+			/(?:[:.]|__)(?:add_comment|add_work_item_comment|work_item_comment|complete_work_item)$/.test(
 				value,
 			),
 	);

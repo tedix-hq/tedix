@@ -44,8 +44,8 @@ const HARNESS_PROMOTE_SCHEMA: ToolInputJsonSchema = zodToToolInputJsonSchema(
 
 export const HARNESS_TOOLS: TediToolSpec[] = [
 	{
-		name: "harness_versions",
-		remoteName: "harness_versions",
+		name: "list_harness_versions",
+		remoteName: "list_harness_versions",
 		description:
 			"List this tedi's harness versions, optionally filtered by promotion status or runtime kind.",
 		inputSchema: HARNESS_VERSIONS_SCHEMA,
@@ -53,8 +53,8 @@ export const HARNESS_TOOLS: TediToolSpec[] = [
 		rpcEndpoint: "harness/listHarnessVersions",
 	},
 	{
-		name: "harness_trace_bundle",
-		remoteName: "harness_trace_bundle",
+		name: "list_harness_trace_bundles",
+		remoteName: "list_harness_trace_bundles",
 		description:
 			"List this tedi's trace bundles by bundle ID, run ID, or harness version for replay and certification evidence.",
 		inputSchema: HARNESS_TRACE_BUNDLE_SCHEMA,
@@ -62,8 +62,8 @@ export const HARNESS_TOOLS: TediToolSpec[] = [
 		rpcEndpoint: "harness/listTraceBundles",
 	},
 	{
-		name: "harness_eval_runs",
-		remoteName: "harness_eval_runs",
+		name: "list_harness_eval_runs",
+		remoteName: "list_harness_eval_runs",
 		description:
 			"List grouped harness eval runs for this tedi and harness version.",
 		inputSchema: HARNESS_EVAL_RUNS_SCHEMA,
@@ -71,8 +71,8 @@ export const HARNESS_TOOLS: TediToolSpec[] = [
 		rpcEndpoint: "harness/listEvalRuns",
 	},
 	{
-		name: "harness_compare",
-		remoteName: "harness_compare",
+		name: "compare_harness_versions",
+		remoteName: "compare_harness_versions",
 		description:
 			"Compare a candidate harness version against the active version or an explicit base version.",
 		inputSchema: HARNESS_COMPARE_SCHEMA,
@@ -80,8 +80,8 @@ export const HARNESS_TOOLS: TediToolSpec[] = [
 		rpcEndpoint: "harness/compareHarnessVersions",
 	},
 	{
-		name: "harness_promote",
-		remoteName: "harness_promote",
+		name: "promote_harness_version",
+		remoteName: "promote_harness_version",
 		description:
 			"Advance a harness version through the eval-gated promotion ladder.",
 		inputSchema: HARNESS_PROMOTE_SCHEMA,

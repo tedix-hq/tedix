@@ -13,6 +13,17 @@ const ASSET = AssetSchema.parse(asset);
 
 export const FACTORY_LANE_TEMPLATE_VERSION = ASSET.assetVersion;
 
+// Existing template parameters use stable gather IDs. Render current callables.
+const GATHER_TOOL_NAMES: Partial<
+	Record<FactoryLaneTemplateParams["gatherSteps"][number]["tool"], string>
+> = {
+	work_items_list: "list_work_items",
+	work_item_get: "get_work_items_by_id",
+	conversations_list: "list_conversations",
+	memory_search: "search_memory",
+	memory_health: "get_memory_health",
+};
+
 interface FactoryLaneTemplateInput {
 	title: string;
 	slug?: string;
@@ -37,11 +48,17 @@ function titleFromSlug(slug: string): string {
 function workflowSource(
 	slug: string,
 	params: FactoryLaneTemplateParams,
+	gatherSteps: Array<{
+		name: string;
+		tool: string;
+		args: FactoryLaneTemplateParams["gatherSteps"][number]["args"];
+	}>,
 ): string {
 	const config = JSON.stringify(
 		{
 			slug,
 			...params,
+			gatherSteps,
 			marker: ASSET.marker,
 			replyInstruction: ASSET.replyInstruction,
 		},
@@ -155,12 +172,12 @@ export default {
 		for (let i = 0; !result && i < REPLY_POLLS; i++) {
 			await step.sleep(\`await-owner-reply-\${i}\`, "30 seconds");
 			const messages = await step.do(\`messages-read-\${i}\`, READ_STEP, async () =>
-				env.MCP.tedi.messages_read({ session_key: sessionKey, limit: 20 }),
+				env.MCP.tedi.read_messages({ session_key: sessionKey, limit: 20 }),
 			);
 			result = reply(messages);
 		}
 		if (!result) throw new Error(\`Owner turn returned no \${LANE.marker} block for \${sessionKey}\`);
-		const projectStep = LANE.gatherSteps.find((item) => item.tool === "work_items_list" && item.args.projectId);
+		const projectStep = LANE.gatherSteps.find((item) => item.tool === "list_work_items" && item.args.projectId);
 		const projectId = String(projectStep.args.projectId);
 		const seen = new Set();
 		for (const value of Object.values(gathered)) {
@@ -181,7 +198,7 @@ export default {
 			seen.add(sourceIntentId);
 			const workItemId = await step.do(\`propose-\${key}\`, WRITE_STEP, async () => {
 				try {
-					const item = await env.MCP.tedi.work_item_create({
+					const item = await env.MCP.tedi.create_org_work_item({
 						title: proposal.title.trim().slice(0, 300),
 						description: String(proposal.description ?? "").slice(0, 4000),
 						projectId,
@@ -214,12 +231,16 @@ export function renderFactoryLaneSkill<T extends FactoryLaneTemplateInput>(
 		throw new Error("factory-lane template requires an explicit slug");
 	if (!input.params) throw new Error("factory-lane template requires params");
 	const title = input.title.trim() || titleFromSlug(input.slug);
+	const gatherSteps = input.params.gatherSteps.map((step) => ({
+		...step,
+		tool: GATHER_TOOL_NAMES[step.tool] ?? step.tool,
+	}));
 	const tools = [
 		...new Set([
-			...input.params.gatherSteps.map((step) => step.tool),
+			...gatherSteps.map((step) => step.tool),
 			"run_tedi_turn",
-			"messages_read",
-			"work_item_create",
+			"read_messages",
+			"create_org_work_item",
 		]),
 	];
 	const description = input.description?.trim() || ASSET.description;
@@ -244,12 +265,16 @@ Built from Tedix's versioned \`factory-lane\` template v${ASSET.assetVersion}.
 Run with \`{ "probe": true }\` to execute only the deterministic gather steps
 and return a receipt. Probe mode does not start an owner turn or call a write
 tool. A normal run starts exactly one asynchronous owner turn, recovers a reply
-longer than the skill bridge window through \`messages_read\`, and files new
+longer than the skill bridge window through \`read_messages\`, and files new
 Work with a cycle-scoped \`sourceIntentId\` so retries create nothing twice.
 `,
 		files: {
 			...(input.files ?? {}),
-			"scripts/workflow.ts": workflowSource(input.slug, input.params),
+			"scripts/workflow.ts": workflowSource(
+				input.slug,
+				input.params,
+				gatherSteps,
+			),
 		},
 		tediId: input.params.ownerTediId,
 		inputSchema: {

@@ -60,7 +60,10 @@ export function procedureParityGates(files) {
 			workspace: "apps/mcp",
 			inputs: [nativeMcp],
 			script: "test:run",
-			tests: ["src/mcp/aggregate-contract-parity.test.ts"],
+			tests: [
+				"src/mcp/aggregate-contract-parity.test.ts",
+				"src/mcp/aggregate-tedi-catalog.test.ts",
+			],
 			fix: "point the Home or aggregate tool at an existing contract procedure, or add that procedure to the contract",
 		},
 	].map(({ name, workspace, script, tests, inputs, fix }) => ({

@@ -1527,8 +1527,8 @@ describe("aggregate host connection defaults (integration via worker.fetch)", ()
 		};
 		const toolIds = cachedData.tools.map((tool) => tool.toolId);
 		expect(toolIds).toContain("home__read_home_run");
-		expect(toolIds).toContain("cpo__exec");
-		expect(toolIds).not.toContain("cto__messages_read");
+		expect(toolIds).toContain("cpo__run_computer_command");
+		expect(toolIds).not.toContain("cto__read_messages");
 		expect(toolIds).not.toContain("gmail__messages_list");
 		expect(toolIds).not.toContain("todoist__tasks_list");
 	});

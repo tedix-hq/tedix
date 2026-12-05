@@ -24,9 +24,7 @@ const {
 
 /** The "turns" surface: the two full-surface tools, under their own names. */
 const TURN_TOOLS = FULL_TEDI_TOOLS.filter(
-	(spec) =>
-		spec.name === spec.remoteName &&
-		(spec.name === "run_tedi_turn" || spec.name === "messages_read"),
+	(spec) => spec.name === "run_tedi_turn" || spec.name === "read_messages",
 );
 
 export type { AggregateTediEntry } from "./aggregate-tedis-shared";

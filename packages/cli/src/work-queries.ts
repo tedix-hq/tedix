@@ -467,7 +467,7 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		}
 		call = await listBoard(
 			ctx,
-			identityBoundCallable(as, "work.list_work_items", "work_items_list"),
+			identityBoundCallable(as, "work.list_work_items", "list_work_items"),
 			{ ...base, mine: true },
 		);
 	} else {

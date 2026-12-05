@@ -59,10 +59,10 @@ describe("factory-lane skill template", () => {
 		expect(lane.content).toContain("factory-lane` template v1");
 		const manifest = parseCapabilityManifest(lane.content);
 		expect(manifest.mcp.tedi).toEqual([
-			"work_items_list",
+			"list_work_items",
 			"run_tedi_turn",
-			"messages_read",
-			"work_item_create",
+			"read_messages",
+			"create_org_work_item",
 		]);
 		expect(
 			validateWorkflowSource(
@@ -113,13 +113,14 @@ describe("factory-lane skill template", () => {
 				__RUN_CONTEXT__: { runId: "probe-run" },
 				MCP: {
 					tedi: {
-						work_items_list: async () => {
-							calls.push("work_items_list");
+						list_work_items: async () => {
+							calls.push("list_work_items");
 							return { items: [] };
 						},
 						run_tedi_turn: async () => calls.push("run_tedi_turn"),
-						messages_read: async () => calls.push("messages_read"),
-						work_item_create: async () => calls.push("work_item_create"),
+						read_messages: async () => calls.push("read_messages"),
+						create_org_work_item: async () =>
+							calls.push("create_org_work_item"),
 					},
 				},
 			},
@@ -133,7 +134,7 @@ describe("factory-lane skill template", () => {
 			gathered: ["current-work"],
 			probe: true,
 		});
-		expect(calls).toEqual(["work_items_list"]);
+		expect(calls).toEqual(["list_work_items"]);
 	});
 
 	it("recovers an async owner reply and deduplicates proposals by cycle", async () => {
@@ -149,13 +150,13 @@ describe("factory-lane skill template", () => {
 				__RUN_CONTEXT__: { runId: "normal-run" },
 				MCP: {
 					tedi: {
-						work_items_list: async () => ({ items: [] }),
+						list_work_items: async () => ({ items: [] }),
 						run_tedi_turn: async () => {
 							calls.push("run_tedi_turn");
 							return { pending: true, task: { id: "long-turn" } };
 						},
-						messages_read: async () => {
-							calls.push("messages_read");
+						read_messages: async () => {
+							calls.push("read_messages");
 							return {
 								messages: [
 									{
@@ -166,8 +167,8 @@ describe("factory-lane skill template", () => {
 								],
 							};
 						},
-						work_item_create: async ({ title }: { title: string }) => {
-							calls.push("work_item_create");
+						create_org_work_item: async ({ title }: { title: string }) => {
+							calls.push("create_org_work_item");
 							return {
 								id: `work-${title.toLowerCase().replace(/\s+/g, "-")}`,
 							};
@@ -178,9 +179,9 @@ describe("factory-lane skill template", () => {
 		);
 		expect(calls).toEqual([
 			"run_tedi_turn",
-			"messages_read",
-			"work_item_create",
-			"work_item_create",
+			"read_messages",
+			"create_org_work_item",
+			"create_org_work_item",
 		]);
 		expect(result).toMatchObject({
 			summary: "ready",
@@ -218,15 +219,15 @@ describe("factory-lane skill template", () => {
 			{
 				MCP: {
 					tedi: {
-						work_items_list: async () => ({ items: [] }),
+						list_work_items: async () => ({ items: [] }),
 						run_tedi_turn: async () => ({
 							assistant: {
 								content:
 									'FACTORY_LANE_PROPOSALS {"summary":"none","proposals":[{"title":"Ignored"}]}',
 							},
 						}),
-						messages_read: async () => ({ messages: [] }),
-						work_item_create: async () => ({ id: "unexpected" }),
+						read_messages: async () => ({ messages: [] }),
+						create_org_work_item: async () => ({ id: "unexpected" }),
 					},
 				},
 			},

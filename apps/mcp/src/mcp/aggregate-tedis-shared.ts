@@ -17,7 +17,7 @@ export interface AggregateTediEntry {
 	serverUrl?: string;
 	/**
 	 * Tedi tool surface. Defaults to the full tedi MCP surface. "turns" is only
-	 * `run_tedi_turn` and `messages_read`; the gateway sets it on a tedi mounted
+	 * `run_tedi_turn` and `read_messages`; the gateway sets it on a tedi mounted
 	 * by default, and stored `aggregateTedis` config does not accept it.
 	 */
 	surface?: "full" | "collaboration" | "turns";
@@ -49,6 +49,7 @@ export function withoutTediId(
 
 export type TediToolSpec = {
 	name: string;
+	/** For MCP proxies, the callable on the upstream tedi runtime. */
 	remoteName: string;
 	description: string;
 	inputSchema: ToolInputJsonSchema;

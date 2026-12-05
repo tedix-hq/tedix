@@ -13,7 +13,7 @@ export const COMPUTER_TOOLS: TediToolSpec[] = [
 		directMcpTool: true,
 		timeout: 60_000,
 		description:
-			"Open or reuse the task Linux computer. Set repository:true to prepare the configured checkout; omit it for reuse or a clean shell. File tools and exec share its returned cwd.",
+			"Open or reuse the task Linux computer. Set repository:true to prepare the configured checkout; omit it for reuse or a clean shell. File tools and run_computer_command share its returned cwd.",
 		inputSchema: {
 			type: "object",
 			properties: { repository: { type: "boolean" } },
@@ -39,7 +39,7 @@ export const COMPUTER_TOOLS: TediToolSpec[] = [
 		annotations: MUTATING,
 	},
 	{
-		name: "exec",
+		name: "run_computer_command",
 		remoteName: "exec",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,
@@ -177,7 +177,7 @@ export const COMPUTER_TOOLS: TediToolSpec[] = [
 		annotations: MUTATING,
 	},
 	{
-		name: "ls",
+		name: "list_computer_directory",
 		remoteName: "ls",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,
@@ -219,7 +219,7 @@ export const COMPUTER_TOOLS: TediToolSpec[] = [
 		annotations: READ_ONLY,
 	},
 	{
-		name: "grep",
+		name: "search_computer_files",
 		remoteName: "grep",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,

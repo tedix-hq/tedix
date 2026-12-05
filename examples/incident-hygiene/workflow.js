@@ -216,7 +216,7 @@ export default {
 			for (let offset = 0; offset < 5000; offset += 100) {
 				const page = await step.do(`scan-${disposition}-${offset}`, async () =>
 					checked(
-						await api.work_items_list({ disposition, limit: 100, offset }),
+						await api.list_work_items({ disposition, limit: 100, offset }),
 					),
 				);
 				if (
@@ -239,7 +239,9 @@ export default {
 			preserved = [];
 		for (const candidate of items) {
 			const result = await step.do(`evaluate-${candidate.id}`, async () => {
-				const detail = checked(await api.work_item_get({ id: candidate.id }));
+				const detail = checked(
+					await api.get_work_items_by_id({ id: candidate.id }),
+				);
 				const attempts = checked(
 					await api.list_work_attempts({ id: candidate.id, limit: 100 }),
 				);
@@ -262,7 +264,9 @@ export default {
 			wouldClose.push(result);
 			if (c.dryRun !== false) continue;
 			const receipt = await step.do(`close-${candidate.id}`, async () => {
-				const detail = checked(await api.work_item_get({ id: candidate.id }));
+				const detail = checked(
+					await api.get_work_items_by_id({ id: candidate.id }),
+				);
 				const attempts = checked(
 					await api.list_work_attempts({ id: candidate.id, limit: 100 }),
 				);
@@ -283,7 +287,9 @@ export default {
 						},
 					}),
 				);
-				const readback = checked(await api.work_item_get({ id: candidate.id }));
+				const readback = checked(
+					await api.get_work_items_by_id({ id: candidate.id }),
+				);
 				if (readback.workItem.disposition !== "cancelled")
 					throw new Error("Closure not verified");
 				return {
@@ -305,7 +311,7 @@ export default {
 		if (c.dryRun === false && c.healthWorkItemId)
 			await step.do("report", async () =>
 				checked(
-					await api.work_item_comment({
+					await api.add_work_item_comment({
 						id: c.healthWorkItemId,
 						body: `Board hygiene run ${env.__RUN_CONTEXT__.runId}: ${JSON.stringify(report)}`,
 					}),

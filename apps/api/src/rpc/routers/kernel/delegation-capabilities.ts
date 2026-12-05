@@ -230,7 +230,7 @@ export function deriveDelegationCapabilityPlan(input: {
 		)
 	) {
 		const mapped = [...route.plannedToolIds, ...activityTools].some((id) =>
-			/\.(?:add_comment|work_item_comment)$/.test(id),
+			/\.(?:add_comment|add_work_item_comment|work_item_comment)$/.test(id),
 		);
 		if (!mapped && card) {
 			// Canonical platform callable; the child still verifies its own grant
@@ -238,7 +238,10 @@ export function deriveDelegationCapabilityPlan(input: {
 			capabilities.push("work.comment");
 			tools.add("work.add_comment");
 		} else {
-			providerTool("work.comment", /\.(?:add_comment|work_item_comment)$/);
+			providerTool(
+				"work.comment",
+				/\.(?:add_comment|add_work_item_comment|work_item_comment)$/,
+			);
 		}
 	}
 	if (

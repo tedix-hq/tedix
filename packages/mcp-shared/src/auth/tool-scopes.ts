@@ -513,11 +513,12 @@ const TENANT_OPERATOR_TOOL_SCOPE_OVERRIDES: Record<string, string> = {
 	retire_abandoned_external_agent_session: "mcp:settings",
 	revoke_external_agent_mcp_credential: "mcp:settings",
 	rotate_access_key: "mcp:tedis",
-	// The aggregate tedi `cron` bridge carries destructiveHint because remove/run
+	// The aggregate tedi cron bridge carries destructiveHint because remove/run
 	// need governance, but it only manages the caller's own tedi scheduler. Keep
 	// its scope aligned with the cron/apps capability taxonomy instead of letting
 	// the annotation escalate every action (including list) to platform admin.
 	cron: "mcp:apps",
+	manage_cron_jobs: "mcp:apps",
 	// Own-org app lifecycle. These are the tenant OPERATOR's governance surface:
 	// install/remove the org's own MCP apps, provision/configure/delete apps in
 	// the org's own gateway. Without an override they hit the unclassified-tool error
@@ -583,7 +584,12 @@ const TEDI_MESSAGING_TOOL_PREFIXES = [
 	"conversation_",
 	"conversations_",
 ] as const;
-const TEDI_MESSAGING_TOOL_NAMES = new Set(["synthesize_spoken_reply"]);
+const TEDI_MESSAGING_TOOL_NAMES = new Set([
+	"get_conversation",
+	"list_conversations",
+	"read_messages",
+	"synthesize_spoken_reply",
+]);
 
 // Work Items are the collaboration surface between a role tedi and its parent
 // Home run. Aggregate tedi tools use a role namespace (for example `cmo`) that

@@ -7,11 +7,11 @@ capabilities:
   mcp:
     tedi:
       [
-        work_items_list,
-        work_item_get,
+        list_work_items,
+        get_work_items_by_id,
         list_work_attempts,
         cancel_work_item,
-        work_item_comment,
+        add_work_item_comment,
         list_skill_workflow_history,
       ]
     github: [list_actions_resources]

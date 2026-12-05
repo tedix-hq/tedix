@@ -176,7 +176,7 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 			run(
 				method,
 				method === "messages_read"
-					? `async () => { const r = await ${namespace}.messages_read(${codeModeLiteral(input)}); if (!r || r.__tedix_truncated || !Array.isArray(r.messages)) throw new Error("Tedi messages unavailable"); return { messages: r.messages.map(m => ({ role: m.role, runId: m.runId, status: m.status, error: m.error, text: m.role === "assistant" ? m.text : undefined })) }; }`
+					? `async () => { const r = await ${namespace}.read_messages(${codeModeLiteral(input)}); if (!r || r.__tedix_truncated || !Array.isArray(r.messages)) throw new Error("Tedi messages unavailable"); return { messages: r.messages.map(m => ({ role: m.role, runId: m.runId, status: m.status, error: m.error, text: m.role === "assistant" ? m.text : undefined })) }; }`
 					: `async () => await ${namespace}.run_tedi_turn(${codeModeLiteral(input)})`,
 			),
 	});

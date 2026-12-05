@@ -80,6 +80,10 @@
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"
 		},
+		"add_work_item_comment": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
 		"work_item_comment": {
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"

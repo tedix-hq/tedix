@@ -304,6 +304,7 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	// namespace. Keep this exact so an unrelated provider's email_* tool does
 	// not inherit the tedi messaging capability by name alone.
 	email_send: "mcp:messaging",
+	send_tedi_email: "mcp:messaging",
 	// First-party tedi mailbox reads, exposed through the aggregate tedi
 	// namespace beside email_send. Exact names only: an unrelated provider's
 	// email tool must not inherit the tedi messaging capability by prefix.
@@ -358,6 +359,16 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	artifact_list_files: "mcp:tedis",
 	artifact_read_file: "mcp:tedis",
 	artifact_write_file: "mcp:tedis",
+	load_repo_files: "mcp:tedis",
+	commit_repo: "mcp:tedis",
+	drain_repo_commits: "mcp:tedis",
+	get_repo_commit_status: "mcp:tedis",
+	list_artifact_files: "mcp:tedis",
+	read_artifact_file: "mcp:tedis",
+	write_artifact_file: "mcp:tedis",
+	run_computer_command: "mcp:tedis",
+	list_computer_directory: "mcp:tedis",
+	search_computer_files: "mcp:tedis",
 	open_computer: "mcp:tedis",
 	close_computer: "mcp:tedis",
 	read_execution: "mcp:tedis",
@@ -598,6 +609,9 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
  * collide with another surface's tool, so they stay resolvable either way.
  */
 export const DOMAINLESS_WORKSTATION_TOOL_NAMES: ReadonlySet<string> = new Set([
+	"run_computer_command",
+	"list_computer_directory",
+	"search_computer_files",
 	"exec",
 	"read",
 	"write",

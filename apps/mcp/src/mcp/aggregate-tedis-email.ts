@@ -244,8 +244,8 @@ export const EMAIL_TOOLS: TediToolSpec[] = [
 		// RPC-transport tool, so the aggregate config carries the selected tedi
 		// identity out of band and the handler resolves it to `tediId` for the
 		// contract. Mailbox reads ride the same RPC route below.
-		name: "email_send",
-		remoteName: "email_send",
+		name: "send_tedi_email",
+		remoteName: "send_tedi_email",
 		description: "Send a new outbound email as this tedi.",
 		inputSchema: EMAIL_SEND_SCHEMA,
 		annotations: MUTATING,

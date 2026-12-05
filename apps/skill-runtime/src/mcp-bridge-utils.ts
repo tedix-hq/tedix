@@ -42,7 +42,7 @@ export function recordedTediTask(
  * Namespaces whose tools live on the aggregate server, not on a per-app
  * subdomain. The kernel/home surface is not an app, so `home.<host>` 404s with
  * "No app found for subdomain: home". `tedi` is the calling tedi's own tool
- * surface (artifact_read_file/artifact_write_file, cron, ...), exposed on the
+ * surface (read_artifact_file, write_artifact_file, manage_cron_jobs), exposed on the
  * aggregate under the namespace configured in `mcpConfig.aggregateTedis`.
  */
 export const AGGREGATE_NAMESPACES = new Set(["home", "kernel", "tedi"]);

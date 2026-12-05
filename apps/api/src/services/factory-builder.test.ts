@@ -543,7 +543,7 @@ function laneHarness(
 		},
 		MCP: {
 			tedi: {
-				work_items_list: tool("work_items_list", () => ({
+				list_work_items: tool("list_work_items", () => ({
 					data: [
 						{
 							id: "w-1",
@@ -553,18 +553,22 @@ function laneHarness(
 						},
 					],
 				})),
-				work_item_get: tool("work_item_get", () => ({ comments: [] })),
+				get_work_items_by_id: tool("get_work_items_by_id", () => ({
+					comments: [],
+				})),
 				run_tedi_turn: tool("run_tedi_turn", () => ({ pending: true })),
-				messages_read: tool("messages_read", () => ({
+				read_messages: tool("read_messages", () => ({
 					messages: [
 						{ role: "user", content: "The marker line is: FACTORY_REPORT {}" },
 						...(reply ? [{ role: "assistant", content: reply }] : []),
 					],
 				})),
-				work_item_create: tool("work_item_create", (args) => ({
+				create_org_work_item: tool("create_org_work_item", (args) => ({
 					id: `new-${String(args.title).length}`,
 				})),
-				work_item_comment: tool("work_item_comment", () => ({ ok: true })),
+				add_work_item_comment: tool("add_work_item_comment", () => ({
+					ok: true,
+				})),
 			},
 			os: Object.fromEntries(
 				Object.entries(os).map(([name, result]) => [name, tool(name, result)]),
@@ -631,7 +635,7 @@ describe("local factory schedules", () => {
 			env,
 		);
 		expect(probe).toMatchObject({ probe: true });
-		expect(calls.map(([name]) => name)).toEqual(["work_items_list"]);
+		expect(calls.map(([name]) => name)).toEqual(["list_work_items"]);
 	});
 	it.each([
 		["2026-11-20T08:01:06Z", ["09:00"], "2026-11-20T08:00"],
@@ -666,7 +670,7 @@ describe("local factory schedules", () => {
 				env,
 			);
 			expect(result).toMatchObject({ cycleKey, summary: "Reviewed the queue" });
-			expect(calls.map(([name]) => name)).toContain("work_item_comment");
+			expect(calls.map(([name]) => name)).toContain("add_work_item_comment");
 		},
 	);
 	it("rejects unknown time zones", () => {
@@ -721,7 +725,7 @@ describe("report lane template", () => {
 			env,
 		);
 		expect(result).toMatchObject({ probe: true, projectWork: 1 });
-		expect(calls.map(([name]) => name)).toEqual(["work_items_list"]);
+		expect(calls.map(([name]) => name)).toEqual(["list_work_items"]);
 	});
 
 	it("hands recent comments to the owner newest first and keeps manual cycles distinct", async () => {
@@ -729,7 +733,7 @@ describe("report lane template", () => {
 			'FACTORY_REPORT {"summary":"Read comments.","proposals":[]}',
 		);
 		const since = "2026-10-15T10:00:00.000Z";
-		env.MCP.tedi.work_item_get = async ({ id }) => ({
+		env.MCP.tedi.get_work_items_by_id = async ({ id }) => ({
 			comments:
 				id === "33333333-3333-4333-8333-333333333333"
 					? [
@@ -781,7 +785,9 @@ describe("report lane template", () => {
 		expect(text).not.toContain("Already reported");
 		expect(text).not.toContain("After snapshot");
 		expect(text).not.toContain('"Update 1"');
-		const scorecard = calls.find(([name]) => name === "work_item_comment")![1];
+		const scorecard = calls.find(
+			([name]) => name === "add_work_item_comment",
+		)![1];
 		expect(scorecard.metadata).toMatchObject({
 			factory: "docs-accuracy",
 			ownerReplyReceived: true,
@@ -807,7 +813,7 @@ describe("report lane template", () => {
 			step,
 			env,
 		);
-		const creates = calls.filter(([name]) => name === "work_item_create");
+		const creates = calls.filter(([name]) => name === "create_org_work_item");
 		expect(creates).toHaveLength(1);
 		expect(creates[0]![1]).toMatchObject({
 			title: "Document factory health",
@@ -818,7 +824,9 @@ describe("report lane template", () => {
 			priority: "high",
 		});
 		expect(result).toMatchObject({ skipped: 1, cycleKey: "2026-10-15" });
-		const [, comment] = calls.find(([name]) => name === "work_item_comment")!;
+		const [, comment] = calls.find(
+			([name]) => name === "add_work_item_comment",
+		)!;
 		expect(comment.id).toBe("33333333-3333-4333-8333-333333333333");
 		expect(String(comment.body)).toContain("Proposed: 1 new Work Item");
 	});
@@ -828,8 +836,8 @@ describe("report lane template", () => {
 		await expect(
 			loadLane().run({ payload: { cycleKey: "2026-10-15" } }, step, env),
 		).rejects.toThrow(/no FACTORY_REPORT/);
-		expect(calls.some(([name]) => name === "work_item_comment")).toBe(true);
-		expect(calls.some(([name]) => name === "work_item_create")).toBe(false);
+		expect(calls.some(([name]) => name === "add_work_item_comment")).toBe(true);
+		expect(calls.some(([name]) => name === "create_org_work_item")).toBe(false);
 	});
 });
 
@@ -1130,7 +1138,7 @@ describe("report lane with an Output", () => {
 			false,
 		);
 		const [, scorecard] = retry.calls.find(
-			([name]) => name === "work_item_comment",
+			([name]) => name === "add_work_item_comment",
 		)!;
 		expect(String(scorecard.body)).toContain("already had this run's section");
 	});

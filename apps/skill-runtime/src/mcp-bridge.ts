@@ -1096,8 +1096,8 @@ async function executeMcpTool(
 	try {
 		// Aggregate-tedi tools are virtual Code Mode providers, not first-class
 		// direct tools. Go straight through the configured role namespace (for
-		// example `cto.work_items_list`) instead of attempting the unreliable
-		// `cto__work_items_list` direct surface first.
+		// example `cto.list_work_items`) instead of attempting the unreliable
+		// `cto__list_work_items` direct surface first.
 		if (requiresAggregateCodeMode(namespace)) {
 			return await invokeViaCodeMode();
 		}

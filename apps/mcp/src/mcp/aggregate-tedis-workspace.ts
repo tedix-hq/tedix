@@ -106,13 +106,13 @@ const REPO_COMMIT_STATUS_SCHEMA: ToolInputJsonSchema = {
 
 export const WORKSPACE_TOOLS: TediToolSpec[] = [
 	{
-		name: "repo_load",
+		name: "load_repo_files",
 		remoteName: "repo_load",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,
 		timeout: 300_000,
 		description:
-			"Add selected files from this tedi's configured GitHub repository to the durable repo/ workspace without leasing a workstation. This direct file fetch does not clear unrelated repo/ paths; use clone_repo when the repo/ view must be replaced by one coherent ref/path snapshot. Read-only; use repo_commit for approval-gated writes.",
+			"Add selected files from this tedi's configured GitHub repository to the durable repo/ workspace without leasing a workstation. This direct file fetch does not clear unrelated repo/ paths; use clone_repo when the repo/ view must be replaced by one coherent ref/path snapshot. Read-only; use commit_repo for approval-gated writes.",
 		inputSchema: REPO_LOAD_SCHEMA,
 		annotations: READ_ONLY,
 	},
@@ -134,12 +134,12 @@ export const WORKSPACE_TOOLS: TediToolSpec[] = [
 		directMcpTool: true,
 		timeout: 300_000,
 		description:
-			"Run a LOCAL git subcommand against the durable repo/ working tree after clone_repo. Network subcommands are rejected: use clone_repo for the bounded authenticated clone and repo_commit for approval-gated pushes.",
+			"Run a LOCAL git subcommand against the durable repo/ working tree after clone_repo. Network subcommands are rejected: use clone_repo for the bounded authenticated clone and commit_repo for approval-gated pushes.",
 		inputSchema: RUN_GIT_SCHEMA,
 		annotations: MUTATING,
 	},
 	{
-		name: "repo_commit",
+		name: "commit_repo",
 		remoteName: "repo_commit",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,
@@ -150,24 +150,24 @@ export const WORKSPACE_TOOLS: TediToolSpec[] = [
 		annotations: MUTATING,
 	},
 	{
-		name: "repo_commit_drain",
+		name: "drain_repo_commits",
 		remoteName: "repo_commit_drain",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,
 		timeout: 300_000,
 		description:
-			"Drain approved/rejected repo_commit approvals and report the DO-local execution ledger status. Use after approving a repo_commit to get commit SHA, PR URL, or execution error.",
+			"Drain approved/rejected commit_repo approvals and report the DO-local execution ledger status. Use after approving a commit_repo to get commit SHA, PR URL, or execution error.",
 		inputSchema: REPO_COMMIT_DRAIN_SCHEMA,
 		annotations: MUTATING,
 	},
 	{
-		name: "repo_commit_status",
+		name: "get_repo_commit_status",
 		remoteName: "repo_commit_status",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,
 		timeout: 300_000,
 		description:
-			"Read sanitized repo_commit execution status without draining or executing it. Use after approval to prove whether the approval-triggered drain already committed, failed, or stayed pending.",
+			"Read sanitized commit_repo execution status without draining or executing it. Use after approval to prove whether the approval-triggered drain already committed, failed, or stayed pending.",
 		inputSchema: REPO_COMMIT_STATUS_SCHEMA,
 		annotations: READ_ONLY,
 	},
@@ -176,7 +176,7 @@ export const WORKSPACE_TOOLS: TediToolSpec[] = [
 	// from the scratch workspace above: state that must survive across skill
 	// runs belongs here.
 	{
-		name: "artifact_list_files",
+		name: "list_artifact_files",
 		remoteName: "artifact_list_files",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,
@@ -194,7 +194,7 @@ export const WORKSPACE_TOOLS: TediToolSpec[] = [
 		annotations: READ_ONLY,
 	},
 	{
-		name: "artifact_read_file",
+		name: "read_artifact_file",
 		remoteName: "artifact_read_file",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,
@@ -214,7 +214,7 @@ export const WORKSPACE_TOOLS: TediToolSpec[] = [
 		annotations: READ_ONLY,
 	},
 	{
-		name: "artifact_write_file",
+		name: "write_artifact_file",
 		remoteName: "artifact_write_file",
 		runtimeKinds: ["agent"],
 		directMcpTool: true,

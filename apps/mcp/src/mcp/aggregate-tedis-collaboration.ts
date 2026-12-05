@@ -223,7 +223,7 @@ export const COLLABORATION_TOOLS: TediToolSpec[] = [
 		annotations: MUTATING,
 	},
 	{
-		name: "conversations_list",
+		name: "list_conversations",
 		remoteName: "conversations_list",
 		description:
 			"List this tedi's cognitive-runtime conversations and agent sessions.",
@@ -231,7 +231,7 @@ export const COLLABORATION_TOOLS: TediToolSpec[] = [
 		annotations: READ_ONLY,
 	},
 	{
-		name: "messages_read",
+		name: "read_messages",
 		remoteName: "messages_read",
 		description: "Read recent messages from one of this tedi's sessions.",
 		inputSchema: SESSION_READ_SCHEMA,
@@ -356,8 +356,8 @@ export const COLLABORATION_TOOLS: TediToolSpec[] = [
 		// canonical D1/Neo4j, not a runtime-local plugin. The selected
 		// tedi's id is injected as `tediId` (staticParams) so search is
 		// tedi-scoped + visibility-filtered. Advertises on every current runtime.
-		name: "memory_search",
-		remoteName: "memory_search",
+		name: "search_memory",
+		remoteName: "search_memory",
 		description: "Search this tedi's memory facts.",
 		inputSchema: MEMORY_SEARCH_SCHEMA,
 		annotations: READ_ONLY,
@@ -366,8 +366,8 @@ export const COLLABORATION_TOOLS: TediToolSpec[] = [
 	{
 		// Body-neutral read: routed through apps/api `memoryGraph/health`. Health
 		// is org/graph-scoped (no tediId input), so suppress tediId injection.
-		name: "memory_health",
-		remoteName: "memory_health",
+		name: "get_memory_health",
+		remoteName: "get_memory_health",
 		description: "Inspect this tedi's memory system health.",
 		inputSchema: EMPTY_SCHEMA,
 		annotations: READ_ONLY,
@@ -424,12 +424,12 @@ export const MESSAGING_TOOLS: TediToolSpec[] = [
 		// the turn and has caused production do memory resets across every role.
 		directMcpTool: true,
 		description:
-			"Start a durable tedi turn with a message or voice attachment. Returns a task or pending run receipt; use messages_read for its reply and reuse client_request_id on retries.",
+			"Start a durable tedi turn with a message or voice attachment. Returns a task or pending run receipt; use read_messages for its reply and reuse client_request_id on retries.",
 		inputSchema: MESSAGES_SEND_SCHEMA,
 		annotations: MUTATING,
 	},
 	{
-		name: "cron",
+		name: "manage_cron_jobs",
 		remoteName: "cron",
 		description:
 			"Manage this tedi's cron jobs through the Agent runtime durable scheduler.",

@@ -74,7 +74,7 @@ it.each([false, true])(
 				},
 			],
 			env,
-		).find((tool) => tool.toolId === "fixture__artifact_read_file")!;
+		).find((tool) => tool.toolId === "fixture__read_artifact_file")!;
 		expect(tool).toBeDefined();
 		const context = {
 			env,
@@ -146,7 +146,7 @@ it.each([false, true])(
 		try {
 			await buildNamespaceGroups(context, undefined, refs, new Set()).get(
 				"fixture",
-			)!.fns.artifact_read_file!({
+			)!.fns.read_artifact_file!({
 				path: "AGENTS.md",
 				maxChars: 80000,
 				evaluationInstructions: true,
@@ -231,7 +231,7 @@ it("refuses an inner call that would cross the cumulative payload budget", async
 			},
 		],
 		env,
-	).find((tool) => tool.toolId === "fixture__artifact_read_file")!;
+	).find((tool) => tool.toolId === "fixture__read_artifact_file")!;
 	const context = {
 		env,
 		ctx: { waitUntil: vi.fn() },
@@ -300,7 +300,7 @@ it("refuses an inner call that would cross the cumulative payload budget", async
 	};
 	await expect(
 		buildNamespaceGroups(context, undefined, refs, new Set()).get("fixture")!
-			.fns.artifact_read_file!({ path: "AGENTS.md" }),
+			.fns.read_artifact_file!({ path: "AGENTS.md" }),
 	).rejects.toThrow("budget exceeded");
 	expect(refs.payloadBudgetRefusalRecorded).toBe(true);
 	expect(refs.toolReceipts[0]?.status).toBe("failed");
