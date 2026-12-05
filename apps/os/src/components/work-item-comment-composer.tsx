@@ -153,16 +153,19 @@ export function WorkItemCommentComposer({
 			}
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (!body.trim() || comment.isPending) return;
-				const trimOffset = body.length - body.trimStart().length;
+				const withoutLeadingSpace = body.trimStart();
+				const text = withoutLeadingSpace.trimEnd();
+				if (!text || comment.isPending) return;
+				const trimOffset = body.length - withoutLeadingSpace.length;
 				comment.mutate({
-					text: body.trim(),
+					text,
 					pickedMentions: mentions
-						.map(({ start, end, tediId }) => ({
-							start: start - trimOffset,
-							end: end - trimOffset,
-							...(tediId ? { tediId } : {}),
+						.map((mention) => ({
+							...mention,
+							start: mention.start - trimOffset,
+							end: Math.min(mention.end - trimOffset, text.length),
 						}))
+						.filter(({ start, end }) => end > start + 1)
 						.sort((a, b) => a.start - b.start),
 				});
 			}}

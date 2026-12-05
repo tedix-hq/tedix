@@ -65,7 +65,12 @@ export function usePickableTedis(): { id: string; name: string }[] {
 		() =>
 			(tedis.data?.data ?? [])
 				.filter((tedi) => mayPickWorkspaceTedi(tedi, userId))
-				.map((tedi) => ({ id: tedi.id, name: tedi.displayName ?? tedi.name })),
+				.map((tedi) => ({
+					id: tedi.id,
+					name:
+						[tedi.displayName, tedi.name].find((name) => name?.trim()) ??
+						tedi.slug,
+				})),
 		[tedis.data, userId],
 	);
 }

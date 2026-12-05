@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 
+const itemId = "5e313537-f308-4839-8699-6cf78d255619";
 const { add } = vi.hoisted(() => ({ add: vi.fn() }));
 vi.mock("@/lib/api", async (original) => ({
 	...(await original<typeof import("@/lib/api")>()),
@@ -42,6 +44,13 @@ vi.mock("@/lib/api", async (original) => ({
 						scope: "organization",
 					},
 					{
+						id: "dispatch",
+						name: "Harbor Dispatch",
+						displayName: "Harbor Dispatch \u00a0",
+						status: "active",
+						scope: "organization",
+					},
+					{
 						id: "private",
 						name: "Harbor Private",
 						status: "active",
@@ -51,6 +60,7 @@ vi.mock("@/lib/api", async (original) => ({
 					{
 						id: "mine",
 						name: "Harbor Mine",
+						displayName: " \t",
 						status: "active",
 						scope: "personal",
 						ownerUserId: "owner",
@@ -121,7 +131,21 @@ it("posts one comment, preserves a denied draft and clears it only after success
 	}
 });
 
-it("opens the people and eligible-tedi picker at @ and submits mixed mentions", async () => {
+it.each([
+	{
+		label: "Harbor Ops",
+		tediId: "tedi-1",
+		before: "👋 Hi ",
+		after: " and @Scout, can you review?",
+	},
+	{
+		label: "Harbor Dispatch \u00a0",
+		tediId: "dispatch",
+		before: "👋 Hi @Scout and ",
+		after: "",
+	},
+])("submits picked $tediId alongside a typed mention", async (testCase) => {
+	const { label, tediId, before, after } = testCase;
 	const client = new QueryClient();
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -130,7 +154,7 @@ it("opens the people and eligible-tedi picker at @ and submits mixed mentions", 
 		await act(async () =>
 			root.render(
 				<QueryClientProvider client={client}>
-					<WorkItemCommentComposer itemId="task" />
+					<WorkItemCommentComposer itemId={itemId} />
 				</QueryClientProvider>,
 			),
 		);
@@ -152,24 +176,28 @@ it("opens the people and eligible-tedi picker at @ and submits mixed mentions", 
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		});
 		const options = [...document.querySelectorAll('[role="option"]')];
-		expect(
-			options.map(
-				(option) => option.firstElementChild?.firstElementChild?.textContent,
-			),
-		).toEqual(["Harbor Ops", "Harbor Sales", "Harbor Mine", "Harbor Quinn"]);
+		const names = options.map(
+			(option) => option.firstElementChild?.firstElementChild?.textContent,
+		);
+		expect(names).toEqual([
+			"Harbor Ops",
+			"Harbor Sales",
+			"Harbor Dispatch \u00a0",
+			"Harbor Mine",
+			"Harbor Quinn",
+		]);
 		await act(async () => {
-			options[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+			options[names.indexOf(label)]!.dispatchEvent(
+				new MouseEvent("click", { bubbles: true }),
+			);
 		});
-		expect(textarea.value).toBe("Hi @Harbor Ops ");
+		expect(textarea.value).toBe(`Hi @${label} `);
 		await act(async () => {
-			setter.call(textarea, "  👋 Hi @Harbor Ops ");
+			setter.call(textarea, `  ${before}@${label} `);
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await act(async () => {
-			setter.call(
-				textarea,
-				"  👋 Hi @Harbor Ops and @Scout, can you review?  ",
-			);
+			setter.call(textarea, `  ${before}@${label}${after}  `);
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await act(async () => {
@@ -180,10 +208,20 @@ it("opens the people and eligible-tedi picker at @ and submits mixed mentions", 
 					new Event("submit", { bubbles: true, cancelable: true }),
 				);
 		});
-		expect(add).toHaveBeenCalledExactlyOnceWith({
-			id: "task",
-			body: "👋 Hi @Harbor Ops and @Scout, can you review?",
-			pickedMentions: [{ start: 6, end: 17, tediId: "tedi-1" }],
+		expect(add).toHaveBeenCalledTimes(1);
+		const [input] = workItemsContract.addComment["~orpc"].inputSchemas!;
+		expect(await input!["~standard"].validate(add.mock.calls[0]![0])).toEqual({
+			value: {
+				id: itemId,
+				body: `${before}@${label.trimEnd()}${after}`,
+				pickedMentions: [
+					{
+						start: before.length,
+						end: before.length + 1 + label.trimEnd().length,
+						tediId,
+					},
+				],
+			},
 		});
 	} finally {
 		act(() => root.unmount());
