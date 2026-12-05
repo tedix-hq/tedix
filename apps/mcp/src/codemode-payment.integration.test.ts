@@ -578,26 +578,33 @@ vi.mock("@cloudflare/codemode", async (importOriginal) => {
 			),
 		}),
 		sanitizeToolName,
+		ToolDispatcher: actual.ToolDispatcher,
 		truncateResult: actual.truncateResult,
 	};
 });
 
-vi.mock("@tedix/tedi-codemode-core/run-stateless-code", () => ({
-	runStatelessCodeMode: async ({
-		code,
-		executor,
-		providers,
-	}: {
-		code: string;
-		executor: {
-			execute: (
-				code: string,
-				providers: Array<unknown>,
-			) => Promise<{ logs?: string[]; result: unknown }>;
-		};
-		providers: Array<unknown>;
-	}) => executor.execute(code, providers),
-}));
+vi.mock(
+	"@tedix/tedi-codemode-core/run-stateless-code",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/tedi-codemode-core/run-stateless-code")
+		>()),
+		runStatelessCodeMode: async ({
+			code,
+			executor,
+			providers,
+		}: {
+			code: string;
+			executor: {
+				execute: (
+					code: string,
+					providers: Array<unknown>,
+				) => Promise<{ logs?: string[]; result: unknown }>;
+			};
+			providers: Array<unknown>;
+		}) => executor.execute(code, providers),
+	}),
+);
 
 const APP_ID = "07ed3daf-ce65-480d-846a-9e93e5843461";
 const ORG_ID = "0f0f0f0f-0000-4000-8000-000000000001";
@@ -2786,7 +2793,10 @@ describe("Code Mode payment-gated tools", () => {
 			params: {
 				name: "code",
 				arguments: {
-					code: CODE,
+					invocation: {
+						callable: "payments.premium_research_brief",
+						args: { topic: "Solana agent payments" },
+					},
 					payment: {
 						mockPaid: true,
 						requirementId,

@@ -107,35 +107,9 @@ export async function runStatelessCodeMode({
 	providers,
 	timeoutMs,
 }: StatelessCodeModeRunOptions): Promise<StatelessCodeModeRunResult> {
-	const direct =
-		timeoutMs === undefined ? undefined : literalToolCall(code, providers);
-	if (direct) {
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		try {
-			const response = await Promise.race([
-				new ToolDispatcher({ call: direct.fn }).call("call", direct.args),
-				new Promise<never>((_, reject) => {
-					timer = setTimeout(
-						() => reject(new Error("Execution timed out")),
-						timeoutMs,
-					);
-				}),
-			]);
-			const decoded = JSON.parse(response, decodeBinaryResult);
-			return {
-				result: decoded.result,
-				...(decoded.error ? { error: decoded.error } : {}),
-				logs: [],
-			};
-		} catch (error) {
-			return {
-				result: undefined,
-				error: error instanceof Error ? error.message : String(error),
-				logs: [],
-			};
-		} finally {
-			clearTimeout(timer);
-		}
+	if (timeoutMs !== undefined) {
+		const direct = literalToolCall(code, providers);
+		if (direct) return dispatchCodeModeCall(direct.fn, direct.args, timeoutMs);
 	}
 	const response = (await executor.execute(
 		wrapStatelessCodeModeSource(code),
@@ -149,6 +123,37 @@ export async function runStatelessCodeMode({
 		...(response.logs ? { logs: response.logs } : {}),
 		...(response.error ? { error: response.error } : {}),
 	};
+}
+
+export async function dispatchCodeModeCall(
+	fn: ResolvedProvider["fns"][string],
+	args: string,
+	timeoutMs: number,
+	timeoutMessage = "Execution timed out",
+): Promise<StatelessCodeModeRunResult> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const response = await Promise.race([
+			new ToolDispatcher({ call: fn }).call("call", args),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+			}),
+		]);
+		const decoded = JSON.parse(response, decodeBinaryResult);
+		return {
+			result: decoded.result,
+			...(decoded.error ? { error: decoded.error } : {}),
+			logs: [],
+		};
+	} catch (error) {
+		return {
+			result: undefined,
+			error: error instanceof Error ? error.message : String(error),
+			logs: [],
+		};
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 function literalToolCall(code: string, providers: ResolvedProvider[]) {
@@ -172,11 +177,11 @@ function literalToolCall(code: string, providers: ResolvedProvider[]) {
 	const matching = providers.filter((provider) => provider.name === namespace);
 	const provider = matching[0];
 	if (matching.length !== 1 || !provider || provider.prelude) return;
-	const functions = Object.entries(provider.fns).filter(
-		([name]) => sanitizeToolName(name) === tool,
+	const names = Object.keys(provider.fns).filter(
+		(name) => sanitizeToolName(name) === tool,
 	);
-	const entry = functions[0];
-	if (functions.length !== 1 || !entry) return;
+	const name = names[0];
+	if (names.length !== 1 || name === undefined) return;
 	try {
 		let args: unknown[] = [];
 		if (argument.trim()) {
@@ -193,7 +198,7 @@ function literalToolCall(code: string, providers: ResolvedProvider[]) {
 				return;
 			args = [literalValue(statement.expression)];
 		}
-		return { fn: entry[1], args: JSON.stringify(args) };
+		return { fn: provider.fns[name]!, args: JSON.stringify(args) };
 	} catch {
 		return;
 	}

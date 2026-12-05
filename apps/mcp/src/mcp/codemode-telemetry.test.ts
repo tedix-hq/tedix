@@ -28,16 +28,6 @@ vi.mock("@cloudflare/codemode", async () => {
 				}>,
 			) {
 				executedPrograms.push(code);
-				if (code.includes("home_approved_sheet")) {
-					const provider = providers.find((entry) => entry.name === "os")!;
-					return {
-						result: await provider.fns.create_os_output!({
-							kind: "sheet",
-							title: "Opportunities",
-						}),
-						logs: [],
-					};
-				}
 				if (code.includes("destructive_mrtr")) {
 					const provider = providers.find((entry) => entry.name === "test")!;
 					if (code.includes("prior_dispatch")) await provider.fns.allowed!({});
@@ -351,23 +341,25 @@ function makeServerCtx(
 
 async function trackStructuredProviders() {
 	const execution = await import("./codemode-execution");
-	const build = execution.buildNamespaceGroups;
+	const build = execution.buildProviders;
 	const pending: Promise<unknown>[] = [];
 	const spy = vi
-		.spyOn(execution, "buildNamespaceGroups")
-		.mockImplementation((...args) => {
-			const groups = build(...args);
-			for (const group of groups.values()) {
-				for (const [name, execute] of Object.entries(group.fns)) {
-					group.fns[name] = (input) => {
-						const result = execute(input);
-						pending.push(result);
-						return result;
-					};
-				}
-			}
-			return groups;
-		});
+		.spyOn(execution, "buildProviders")
+		.mockImplementation((groups) =>
+			build(groups).map((provider) => ({
+				...provider,
+				fns: Object.fromEntries(
+					Object.entries(provider.fns).map(([name, execute]) => [
+						name,
+						(...args: unknown[]) => {
+							const result = execute(...args);
+							pending.push(result);
+							return result;
+						},
+					]),
+				),
+			})),
+		);
 	return { pending, restore: () => spy.mockRestore() };
 }
 
@@ -736,43 +728,40 @@ describe("Code Mode tail telemetry", () => {
 		}
 	});
 
-	it.each<Partial<AppTool>>([
-		{
+	it("dispatches a structured write once with its JSON arguments and audit record", async () => {
+		const write = tool({
 			annotations: { readOnlyHint: false, destructiveHint: false },
-			config: { transport: "rpc", endpoint: "test/read" },
-		},
-		{
-			annotations: { readOnlyHint: true, destructiveHint: true },
-			config: { transport: "rpc", endpoint: "test/read" },
-		},
-		{
-			annotations: { readOnlyHint: true, destructiveHint: false },
-			config: { transport: "code", code: "async () => 1" },
-		},
-	])(
-		"keeps ineligible typed calls in the existing sandbox before dispatch",
-		async (overrides) => {
-			const registered = new Map<string, (args: unknown) => Promise<any>>();
-			const configured = tool(overrides);
-			const ctx = makeServerCtx(new Map([[configured.toolId, configured]]));
-			await registerCodeModeTools(
-				{
-					registerTool: (name: string, _config: unknown, handler: any) =>
-						registered.set(name, handler),
-				} as never,
-				ctx,
-			);
-			await registered.get("code")!({
-				invocation: {
-					callable: "test.soft_fail",
-					args: JSON.parse('{"__proto__":{"safe":true},"text":"quote\\\""}'),
-				},
-			});
-			expect(executedPrograms).toHaveLength(1);
-			expect(executedPrograms[0]).toContain("JSON.parse(");
-			expect(executeToolMock.mock.calls.length).toBeLessThanOrEqual(1);
-		},
-	);
+			config: { transport: "rpc", endpoint: "test/write" },
+		});
+		const ctx = makeServerCtx(new Map([[write.toolId, write]]));
+		const registerTool = vi.fn();
+		executeToolMock.mockResolvedValue({
+			content: [],
+			structuredContent: { value: "saved" },
+			_meta: {},
+		});
+		await registerCodeModeTools({ registerTool } as never, ctx);
+		const handler = registerTool.mock.calls.find(
+			([name]) => name === "code",
+		)![2];
+		const args = { payload: { values: [-5, null, true, 'a "quoted" string'] } };
+		const response = await handler({
+			invocation: { callable: "test.soft_fail", args },
+		});
+		expect(executedPrograms).toHaveLength(0);
+		expect(executeToolMock).toHaveBeenCalledOnce();
+		expect(executeToolMock.mock.calls[0]?.[2]).toEqual(args);
+		expect(response.structuredContent.result).toMatchObject({ value: "saved" });
+		expect(response.structuredContent.completionEvidence).toBeDefined();
+		const records = await (
+			ctx.apiClient.audit as unknown as ReturnType<
+				typeof createGatewayLedgerApi
+			>
+		).listChangeRecords({});
+		expect(records).toMatchObject([
+			{ outcome: "applied", decision: { verdict: "allow" } },
+		]);
+	});
 
 	it.each([
 		"test.toString",
@@ -854,7 +843,12 @@ describe("Code Mode tail telemetry", () => {
 				([name]) => name === "code",
 			)![2];
 			const result = await handler(
-				{ code: "async () => home_approved_sheet" },
+				{
+					invocation: {
+						callable: "os.create_os_output",
+						args: { kind: "sheet", title: "Opportunities" },
+					},
+				},
 				{
 					mcpReq: {
 						_meta: {

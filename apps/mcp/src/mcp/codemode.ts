@@ -1,5 +1,4 @@
 import { personalAgentAuditMetadata } from "@tedix/api-contract/utils/personal-agent-attribution";
-import { resolveWireAnnotations } from "./tool-registration-policy";
 /**
  * Code Mode for Tedix MCP
  *
@@ -32,7 +31,6 @@ import {
 	type CodeModeExecutionRefs,
 	buildConnectPlatformGroup,
 	buildLazyNamespaceGroups,
-	buildNamespaceGroups,
 	runSerializedSideEffect,
 	buildRuntimeProvider,
 	withInnerErrorTransport,
@@ -124,6 +122,7 @@ import {
 } from "./owner-host-session";
 import { runWithTelemetrySpan } from "@tedix/worker-kit/telemetry";
 import {
+	dispatchCodeModeCall,
 	type StatelessCodeModeRunResult,
 	runStatelessCodeMode,
 } from "@tedix/tedi-codemode-core/run-stateless-code";
@@ -237,10 +236,6 @@ export async function registerCodeModeTools(
 		| Record<string, string>
 		| undefined;
 
-	// Mutable refs for correlating code_exec → inner tool_calls and forwarding
-	// outer MCP payment proofs into inner Code Mode tool calls.
-	const executionRefs = createExecutionRefs();
-
 	const collisionOwners = codeModeCollisionOwners(
 		serverCtx,
 		namespaceOverrides,
@@ -265,16 +260,25 @@ export async function registerCodeModeTools(
 	// Build namespace groups from D1 tools. Every owner of an ambiguous
 	// projected key is quarantined; choosing one by insertion order would route
 	// a model call to the wrong installed app.
-	const namespaceGroups = buildLazyNamespaceGroups(
-		serverCtx,
-		namespaceOverrides,
-		executionRefs,
-		collisionKeys,
-	);
+	const createExecution = () => {
+		const refs = createExecutionRefs();
+		const groups = buildLazyNamespaceGroups(
+			serverCtx,
+			namespaceOverrides,
+			refs,
+			collisionKeys,
+		);
+		const platformGroup = buildConnectPlatformGroup(serverCtx, groups);
+		if (platformGroup) groups.set(CONNECT_PLATFORM_NAMESPACE, platformGroup);
+		return { refs, groups, platformGroup };
+	};
+	// Registration already needs the namespace index. Reuse it for the first
+	// call, then give subsequent calls their own refs, even after a timeout.
+	const initialExecution = createExecution();
+	let firstExecution: typeof initialExecution | undefined = initialExecution;
+	const namespaceGroups = initialExecution.groups;
 	const platformMounts = connectPlatformMounts(serverCtx);
-	const platformGroup = buildConnectPlatformGroup(serverCtx, namespaceGroups);
-	if (platformGroup)
-		namespaceGroups.set(CONNECT_PLATFORM_NAMESPACE, platformGroup);
+	const platformGroup = initialExecution.platformGroup;
 	const hiddenMounts = [...namespaceGroups].filter(([ns]) =>
 		platformMounts?.byNamespace.has(ns),
 	);
@@ -304,33 +308,6 @@ export async function registerCodeModeTools(
 	]).size;
 	const moduleNames = modules ? Object.keys(modules) : [];
 
-	// Build catalog provider (search + describe + list_namespaces)
-	const resolvedCatalog = resolveLazyCatalogProvider(
-		serverCtx,
-		namespaceOverrides,
-		executionRefs,
-		collisionKeys,
-	);
-	const resolvedUiProvider = resolveProvider(buildUiProvider(serverCtx));
-	for (const name of ["create_view", "create_mcp_app", "create_health_sweep"]) {
-		const execute = resolvedUiProvider.fns[name];
-		if (!execute) continue;
-		resolvedUiProvider.fns[name] = (...args: unknown[]) =>
-			runSerializedSideEffect(executionRefs, async () => {
-				if (executionRefs.approvalResult)
-					throw new Error("Destructive approval pending");
-				executionRefs.replayUnsafeBuiltinCalls++;
-				return execute(...args);
-			});
-	}
-	const resolvedRuntimeProvider = resolveProvider(
-		buildRuntimeProvider(serverCtx, executionRefs, () => ({
-			modules: moduleNames,
-			namespaceCount,
-			toolCount: exposedToolCount,
-		})),
-	);
-
 	// Potential namespaces from aggregate config vs bindings actually mounted.
 	// The difference supports discovery guidance, but does not identify why a
 	// namespace is absent (for example, explicit filters or resolution failure).
@@ -339,64 +316,11 @@ export async function registerCodeModeTools(
 	);
 	const mountedNamespaces = new Set<string>([
 		...namespaceGroups.keys(),
-		resolvedCatalog.name,
+		"discover",
 		CODEMODE_NAMESPACE,
 		UI_NAMESPACE,
 		FLOW_NAMESPACE,
 	]);
-
-	const resolvedFlowProvider = resolveProvider(
-		buildFlowProvider(namespaceGroups, (namespace, toolName) => {
-			const owner = [...serverCtx.loadedTools].find(([toolId, tool]) => {
-				const identity = projectedToolIdentity(
-					toolId,
-					tool,
-					namespaceOverrides,
-				);
-				return (
-					identity.safeName === toolName && identity.namespace === namespace
-				);
-			});
-			if (!owner)
-				throw new Error(`flow: ${namespace}.${toolName} has no mounted owner`);
-			const decision = evaluateMcpToolScopeAuthorization(
-				serverCtx,
-				owner[1],
-				namespace,
-			);
-			if (!decision.authorized)
-				throw new Error(
-					`flow: ${namespace}.${toolName} is not authorized; missing scopes: ${decision.missingScopes.join(", ")}`,
-				);
-		}),
-	);
-
-	let executionProviders: ResolvedProvider[] | undefined;
-	const getExecutionProviders = (): ResolvedProvider[] => {
-		if (executionProviders) return executionProviders;
-		executionProviders = buildExecutionProviders();
-		return executionProviders;
-	};
-	const buildExecutionProviders = (
-		builtinsOnly = false,
-	): ResolvedProvider[] => {
-		const toolProviders = builtinsOnly ? [] : buildProviders(namespaceGroups);
-
-		return [
-			resolvedCatalog,
-			resolvedRuntimeProvider,
-			resolvedUiProvider,
-			resolvedFlowProvider,
-			...toolProviders,
-		];
-	};
-	let callableInventory: string[] | undefined;
-	const getAllCallables = () =>
-		(callableInventory ??= getExecutionProviders().flatMap((provider) =>
-			Object.keys(provider.fns).map(
-				(toolName) => `${provider.name}.${toolName}`,
-			),
-		));
 
 	// Per-tool compact types are inlined only when they fit the description
 	// budget. Large aggregate servers rely on discovery, so skip generating
@@ -435,8 +359,6 @@ export async function registerCodeModeTools(
 			`[MCP] Code Mode description: compactTypes=${compactTypes.length} compactTypesInlined=${compactTypesInlined} total=${description.length} budget=${MAX_CODEMODE_DESCRIPTION_CHARS}`,
 		),
 	);
-
-	const sandboxExecutionRefs = executionRefs;
 
 	// Register single unified code tool
 	server.registerTool(
@@ -478,32 +400,13 @@ export async function registerCodeModeTools(
 			} = codeModeInputSchema(
 				serverCtx.connectionAppSlug ?? serverCtx.appSlug,
 			).parse(input);
+			// Keep the approval request binding compatible with existing retries.
 			const code =
 				source ??
 				`async () => await ${invocation!.callable}(JSON.parse(${JSON.stringify(JSON.stringify(invocation!.args))}))`;
-			const owners = invocation
-				? [...serverCtx.loadedTools].filter(([id, tool]) => {
-						const identity = projectedToolIdentity(
-							id,
-							tool,
-							namespaceOverrides,
-						);
-						return (
-							`${identity.namespace}.${identity.safeName}` ===
-							invocation.callable
-						);
-					})
-				: [];
-			const owner = owners.length === 1 ? owners[0]![1] : undefined;
-			const annotations = owner ? resolveWireAnnotations(owner) : undefined;
-			const structuredRead =
-				invocation !== undefined &&
-				owner?.config?.transport === "rpc" &&
-				annotations?.readOnlyHint === true &&
-				annotations.destructiveHint !== true;
-			const executionRefs = structuredRead
-				? createExecutionRefs()
-				: sandboxExecutionRefs;
+			const { refs: executionRefs, groups } =
+				firstExecution ?? createExecution();
+			firstExecution = undefined;
 			executionRefs.signal = signal;
 			const execStart = Date.now();
 			const executionId = crypto.randomUUID();
@@ -539,11 +442,7 @@ export async function registerCodeModeTools(
 							toolCount,
 							namespaceCount: accessedNamespaceCount,
 							totalDurationMs: durationMs,
-							executionMode: structuredRead
-								? "structured_read"
-								: invocation
-									? "structured_sandbox"
-									: "javascript",
+							executionMode: invocation ? "structured" : "javascript",
 							codeLength: code.length,
 							// Cost-shape telemetry: what the model
 							// actually re-reads, and how it discovered. Without these payload
@@ -743,8 +642,80 @@ export async function registerCodeModeTools(
 				);
 			};
 
+			const resolvedCatalog = resolveLazyCatalogProvider(
+				serverCtx,
+				namespaceOverrides,
+				executionRefs,
+				collisionKeys,
+			);
+			const resolvedUiProvider = resolveProvider(buildUiProvider(serverCtx));
+			for (const name of [
+				"create_view",
+				"create_mcp_app",
+				"create_health_sweep",
+			]) {
+				const execute = resolvedUiProvider.fns[name];
+				if (!execute) continue;
+				resolvedUiProvider.fns[name] = (...args: unknown[]) =>
+					runSerializedSideEffect(executionRefs, async () => {
+						if (executionRefs.approvalResult)
+							throw new Error("Destructive approval pending");
+						executionRefs.replayUnsafeBuiltinCalls++;
+						return execute(...args);
+					});
+			}
+			const resolvedRuntimeProvider = resolveProvider(
+				buildRuntimeProvider(serverCtx, executionRefs, () => ({
+					modules: moduleNames,
+					namespaceCount,
+					toolCount: exposedToolCount,
+				})),
+			);
+
+			const resolvedFlowProvider = resolveProvider(
+				buildFlowProvider(groups, (namespace, toolName) => {
+					const owner = [...serverCtx.loadedTools].find(([toolId, tool]) => {
+						const identity = projectedToolIdentity(
+							toolId,
+							tool,
+							namespaceOverrides,
+						);
+						return (
+							identity.safeName === toolName && identity.namespace === namespace
+						);
+					});
+					if (!owner)
+						throw new Error(
+							`flow: ${namespace}.${toolName} has no mounted owner`,
+						);
+					const decision = evaluateMcpToolScopeAuthorization(
+						serverCtx,
+						owner[1],
+						namespace,
+					);
+					if (!decision.authorized)
+						throw new Error(
+							`flow: ${namespace}.${toolName} is not authorized; missing scopes: ${decision.missingScopes.join(", ")}`,
+						);
+				}),
+			);
+
+			const builtins = [
+				resolvedCatalog,
+				resolvedRuntimeProvider,
+				resolvedUiProvider,
+				resolvedFlowProvider,
+			];
+			const builtinNames = new Set(builtins.map((provider) => provider.name));
+			let executionProviders: ResolvedProvider[] | undefined;
+			const getExecutionProviders = () =>
+				(executionProviders ??= [...builtins, ...buildProviders(groups)]);
+			const getAllCallables = () =>
+				getExecutionProviders().flatMap((provider) =>
+					Object.keys(provider.fns).map((name) => `${provider.name}.${name}`),
+				);
+
 			try {
-				executionRefs.ownerHostSession = undefined;
 				try {
 					executionRefs.ownerHostSession =
 						await resolveCodeModeOwnerHostSession({
@@ -768,30 +739,10 @@ export async function registerCodeModeTools(
 						structuredContent: { executionId, error: message },
 					};
 				}
-				executionRefs.authorizationDenial = undefined;
-				executionRefs.secretEgressError = undefined;
-				executionRefs.replayUnsafeBuiltinCalls = 0;
 				executionRefs.executionId = executionId;
-				executionRefs.approvalResult = undefined;
 				executionRefs.approvalExtra = extra;
 				executionRefs.approvalSource = code;
 				executionRefs.paymentExtra = buildPaymentExtra(extra, payment);
-				executionRefs.paymentResponses = [];
-				executionRefs.rpcCallCount = 0;
-				executionRefs.innerPayloadChars = 0;
-				executionRefs.payloadBudgetRefusalRecorded = false;
-				executionRefs.credentialMissingCalls = 0;
-				executionRefs.rpcNamespaces.clear();
-				executionRefs.discoverCalls = 0;
-				executionRefs.discoverParameterRequests = 0;
-				executionRefs.failureBudget = new IdenticalFailureBudget();
-				executionRefs.toolReceipts = [];
-				executionRefs.credentialReceipts = undefined;
-				executionRefs.trust.untrusted.clear();
-				executionRefs.trust.trusted.clear();
-				executionRefs.skillWorkflowRunIds.clear();
-				executionRefs.readObservations = [];
-				executionRefs.collectionReads = [];
 				// Workers custom spans are beta: diagnostic timing only, never an
 				// SLO gate or proof artifact. IDs identify the execution; code and
 				// returned values stay out of span attributes.
@@ -813,53 +764,20 @@ export async function registerCodeModeTools(
 									result: undefined,
 									error: "Structured callable is unavailable or ambiguous",
 								};
-							if (structuredRead) {
-								const direct = buildNamespaceGroups(
-									serverCtx,
-									namespaceOverrides,
-									executionRefs,
-									collisionKeys,
-									new Set([namespace!]),
-								).get(namespace!)!.fns[name!]!;
-								let timer: ReturnType<typeof setTimeout> | undefined;
-								try {
-									const result = await Promise.race([
-										direct(invocation.args),
-										new Promise<never>((_resolve, reject) => {
-											timer = setTimeout(
-												() =>
-													reject(
-														new Error(`Execution timed out after ${timeout}ms`),
-													),
-												timeout,
-											);
-										}),
-									]);
-									return { result };
-								} catch (error) {
-									return {
-										result: undefined,
-										error:
-											error instanceof Error ? error.message : String(error),
-									};
-								} finally {
-									if (timer !== undefined) clearTimeout(timer);
-								}
-							}
+							return dispatchCodeModeCall(
+								matches[0]!.fns[name!]!,
+								JSON.stringify([invocation.args]),
+								timeout,
+								`Execution timed out after ${timeout}ms`,
+							);
 						}
 						const executionNamespaces =
 							extractCodeModeExecutionNamespacesFromCode(code);
-						const builtins = new Set([
-							"discover",
-							CODEMODE_NAMESPACE,
-							UI_NAMESPACE,
-							FLOW_NAMESPACE,
-						]);
 						const builtinsOnly =
 							executionNamespaces !== null &&
-							[...executionNamespaces].every((name) => builtins.has(name));
+							[...executionNamespaces].every((name) => builtinNames.has(name));
 						const allProviders = builtinsOnly
-							? buildExecutionProviders(true)
+							? builtins
 							: getExecutionProviders();
 						const unknownNamespace =
 							executionNamespaces &&
@@ -867,14 +785,13 @@ export async function registerCodeModeTools(
 								(name) =>
 									!allProviders.some((provider) => provider.name === name),
 							);
-						// Worker-only preludes: attaching them earlier disables
-						// literal-call dispatch. Namespace bindings are block-scoped
-						// constants in the sandbox, so `globalThis[ns]` needs getters.
-						const globalsPrelude = namespaceGlobalsPrelude(
-							allProviders.map((provider) => provider.name),
-						);
-						const workerProviders = (providers: ResolvedProvider[]) =>
-							providers.map((provider) =>
+						// Only the sandbox needs transport preludes. Keep plain provider
+						// bindings available for literal dispatch.
+						const workerProviders = (providers: ResolvedProvider[]) => {
+							const globalsPrelude = namespaceGlobalsPrelude(
+								allProviders.map((provider) => provider.name),
+							);
+							return providers.map((provider) =>
 								provider.name === "discover"
 									? {
 											...provider,
@@ -882,10 +799,11 @@ export async function registerCodeModeTools(
 												.filter(Boolean)
 												.join("\n"),
 										}
-									: builtins.has(provider.name)
+									: builtinNames.has(provider.name)
 										? provider
 										: withInnerErrorTransport(provider),
 							);
+						};
 						return runStatelessCodeMode({
 							code,
 							executor: {
@@ -917,8 +835,6 @@ export async function registerCodeModeTools(
 												modules,
 											}).execute(
 												args[0],
-												// Transport preludes belong at the worker boundary; attaching
-												// them earlier disables literal-call dispatch for every tool.
 												Array.isArray(args[1])
 													? workerProviders(args[1])
 													: args[1],
@@ -931,12 +847,7 @@ export async function registerCodeModeTools(
 									? allProviders
 									: allProviders.filter(
 											(provider) =>
-												[
-													"discover",
-													CODEMODE_NAMESPACE,
-													UI_NAMESPACE,
-													FLOW_NAMESPACE,
-												].includes(provider.name) ||
+												builtinNames.has(provider.name) ||
 												executionNamespaces.has(provider.name),
 										),
 						});
@@ -1179,35 +1090,6 @@ export async function registerCodeModeTools(
 					executionRefs.readObservations,
 					executionRefs.collectionReads,
 				);
-			} finally {
-				// A late read still owns these refs after its response times out.
-				if (!structuredRead) {
-					executionRefs.ownerHostSession = undefined;
-					executionRefs.approvalResult = undefined;
-					executionRefs.approvalExtra = undefined;
-					executionRefs.approvalSource = undefined;
-					executionRefs.authorizationDenial = undefined;
-					executionRefs.secretEgressError = undefined;
-					executionRefs.replayUnsafeBuiltinCalls = 0;
-					executionRefs.executionId = undefined;
-					executionRefs.paymentExtra = undefined;
-					executionRefs.paymentResponses = [];
-					executionRefs.rpcCallCount = 0;
-					executionRefs.innerPayloadChars = 0;
-					executionRefs.payloadBudgetRefusalRecorded = false;
-					executionRefs.credentialMissingCalls = 0;
-					executionRefs.rpcNamespaces.clear();
-					executionRefs.discoverCalls = 0;
-					executionRefs.discoverParameterRequests = 0;
-					executionRefs.toolReceipts = [];
-					executionRefs.credentialReceipts = undefined;
-					executionRefs.trust.untrusted.clear();
-					executionRefs.trust.trusted.clear();
-					executionRefs.readObservations = [];
-					executionRefs.collectionReads = [];
-					executionRefs.skillWorkflowRunIds.clear();
-					executionRefs.sideEffectQueue = Promise.resolve();
-				}
 			}
 		},
 	);
