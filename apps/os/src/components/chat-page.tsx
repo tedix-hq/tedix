@@ -337,7 +337,8 @@ function ChatConversations() {
 						extraConversations={listRows}
 						personalWorkspace={personalWorkspace ?? undefined}
 					/>
-					{personalWorkspace && !showTediChat ? (
+					{personalWorkspace &&
+					(!showTediChat || tediWorkspaceId !== personalWorkspace.id) ? (
 						<ChatTediListFeed
 							workspaceId={personalWorkspace.id}
 							onConversations={setTediConversations}

@@ -194,6 +194,7 @@ export type ConversationSummary = {
 	pendingApprovals?: number;
 	/** Set while the conversation is archived. */
 	archivedAt?: string;
+	pinnedAt?: string;
 	/** Absent until a reply in this conversation reports usage. */
 	usage?: UsageTotals;
 	/**
@@ -497,6 +498,7 @@ export type WorkspaceChatLedgerEvent =
 			type: "conversation.updated";
 			title?: string | null;
 			archivedAt?: string | null;
+			pinnedAt?: string | null;
 			/** The tedi that answered the latest turn; null when the workspace agent did. */
 			tediId?: string | null;
 	  });

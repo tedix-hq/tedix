@@ -8,7 +8,7 @@ import { STAGED_SCHEMA } from "./staged-changes";
 import { WEB_SCHEMA } from "./web";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 2;
+export const WORKSPACE_SCHEMA_VERSION = 3;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -126,6 +126,16 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 		// The tables themselves go in the TenantStore migration chain.
 		storage.deleteKeysWithPrefix?.("moved-chat-event:");
 		storage.delete("moved-chat-visible-archives");
+	}
+	if (version < 3) {
+		for (const table of ["conversations", "person_chats"]) {
+			if (
+				!storage
+					.exec<{ name: string }>(`PRAGMA table_info(${table})`)
+					.some((entry) => entry.name === "pinned_at")
+			)
+				storage.run(`ALTER TABLE ${table} ADD COLUMN pinned_at TEXT`);
+		}
 	}
 	storage.run(
 		"INSERT OR REPLACE INTO workspace_schema_version (slot, version, applied_at) VALUES (1, ?, ?)",

@@ -30,6 +30,7 @@ export type ConversationMetadata = {
 	updated_at: string;
 	last_turn_at: string | null;
 	archived_at: string | null;
+	pinned_at?: string | null;
 };
 
 const columns = {

@@ -51,7 +51,7 @@ test.each([true, false])(
 		await evictDurableObject(ws);
 		const rpc = ws as unknown as WorkspaceRpc;
 		const version = await rpc.readOwnSchemaVersion();
-		expect(version.version).toBe(2);
+		expect(version.version).toBe(3);
 		expect(version.appliedAt).toEqual(expect.any(String));
 		await runInDurableObject(ws, async (_instance, state) => {
 			expect(await state.storage.list()).toEqual(expected);
@@ -88,14 +88,14 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 		fresh.toString(),
 		"invalid",
 	]);
-	expect(result.expectedVersion).toBe(2);
+	expect(result.expectedVersion).toBe(3);
 	expect(result.stores).toEqual([
 		{
 			objectId: existing.id.toString(),
-			version: 2,
+			version: 3,
 			appliedAt: expect.any(String),
 		},
-		{ objectId: fresh.toString(), version: 2, appliedAt: expect.any(String) },
+		{ objectId: fresh.toString(), version: 3, appliedAt: expect.any(String) },
 		{ objectId: "invalid", error: "unavailable" },
 	]);
 });

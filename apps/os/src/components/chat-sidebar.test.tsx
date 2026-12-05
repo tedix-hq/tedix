@@ -8,8 +8,10 @@ import {
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { homeConversationsQueryKey } from "@/lib/os-query-options";
+import { tediChatListRows } from "@/lib/chat-tedi-conversations";
 import {
 	ChatConversationHeader,
+	ChatSidebar,
 	beginOptimisticConversationPatch,
 	CHAT_CONVERSATIONS_QUERY_KEY,
 	conversationListInput,
@@ -230,6 +232,36 @@ describe("conversationMenuActions", () => {
 				.archive,
 		).toBeNull();
 	});
+});
+
+it("offers the sidebar menu for a chat answered by a tedi", () => {
+	const workspaceId = "11111111-1111-4111-8111-111111111111";
+	const organizationId = "33333333-3333-4333-8333-333333333333";
+	const extraConversations = tediChatListRows(
+		workspaceId,
+		organizationId,
+		[
+			{
+				id: "answered-chat",
+				title: "Launch plan",
+				tediId: "tedi-1",
+				lastTurnAt: NOW.toISOString(),
+				updatedAt: NOW.toISOString(),
+			},
+		],
+		{ "tedi-1": { name: "Ada", avatar: null } },
+	);
+	const html = renderToStaticMarkup(
+		<QueryClientProvider client={new QueryClient()}>
+			<ChatSidebar
+				activeConversationId={null}
+				extraConversations={extraConversations}
+				onSelect={() => {}}
+			/>
+		</QueryClientProvider>,
+	);
+	expect(html).toContain("Ada");
+	expect(html).toContain('aria-label="Actions for Launch plan"');
 });
 
 // ---------------------------------------------------------------------------

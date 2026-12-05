@@ -55,6 +55,7 @@ import {
 } from "./share-preview";
 import { legacyWorkRedirect } from "@/shared/work-redirects";
 import { applyInboundTrustHeaderHygiene } from "@tedix/worker-kit/request-auth";
+import { readTextCapped } from "@tedix/worker-kit/capped-body";
 import { handleCliOAuthRelay } from "./auth/cli-oauth-relay";
 import {
 	CLI_BROKER_SESSION_COOKIE,
@@ -1858,8 +1859,24 @@ async function handleWorkspaceChatUpgrade(
 	// A plain GET is the browser's probe: a socket that fails before it opens
 	// cannot tell "the object is away" from "this origin has no object lane",
 	// and the pane says something different for each.
-	const search = new URL(request.url).searchParams.get("search");
+	const url = new URL(request.url);
+	const search = url.searchParams.get("search");
+	const changeChat = request.method === "POST";
+	if (changeChat) {
+		if (inspect || request.headers.get("Origin") !== url.origin)
+			return refuse(
+				403,
+				"Conversation actions require the same workspace origin.",
+			);
+		if (
+			request.headers.get("Content-Type")?.split(";")[0] !== "application/json"
+		)
+			return refuse(415, "Expected a JSON conversation action.");
+	} else if (request.method !== "GET") {
+		return refuse(405, "Expected GET or POST.");
+	}
 	if (
+		!changeChat &&
 		search === null &&
 		request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
 	) {
@@ -1925,7 +1942,7 @@ async function handleWorkspaceChatUpgrade(
 	}
 	if (presence.workspaceId !== workspaceId)
 		return refuse(403, "You do not have access to this workspace.");
-	if (presence.role === "use") {
+	if (presence.role === "use" || (changeChat && presence.role === "inspect")) {
 		return refuse(403, "Workspace chat requires build access.");
 	}
 	const headers = new Headers();
@@ -1946,6 +1963,17 @@ async function handleWorkspaceChatUpgrade(
 	// The object writes turns under this actor; it never sees a credential.
 	if (presence.userId) headers.set(WORKSPACE_ACTOR_HEADER, presence.userId);
 	if (organizationId) headers.set(WORKSPACE_ORG_HEADER, organizationId);
+	if (changeChat) {
+		const body = await readTextCapped(request, 4096);
+		if (body === null) return refuse(413, "Conversation action is too large.");
+		headers.set("Content-Type", "application/json");
+		return withSecurityHeaders(
+			await upstream.fetch(
+				`${upstream.base}/workspaces/${encodeURIComponent(workspaceId)}/chat-actions`,
+				{ headers, method: "POST", body },
+			),
+		);
+	}
 	if (search !== null) {
 		if (!search.trim() || search.length > 200)
 			return refuse(400, "Search for up to 200 characters.");

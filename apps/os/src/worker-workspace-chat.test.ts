@@ -56,6 +56,53 @@ function chatRequest() {
 }
 
 describe("workspace chat organization routing", () => {
+	it("forwards same-origin chat actions with the verified workspace identity", async () => {
+		const { env, objectRequests } = chatEnv();
+		const origin = "https://acme.os.tedix.dev";
+		const request = (source: string) =>
+			new Request(`${origin}/workspace/${workspaceId}/chat`, {
+				method: "POST",
+				headers: {
+					Authorization: "Bearer fictional-session",
+					"Content-Type": "application/json",
+					Origin: source,
+					"X-Workspace-Actor-Id": "spoofed-user",
+				},
+				body: JSON.stringify({
+					type: "pin",
+					conversationId: "chat-1",
+					pinned: true,
+				}),
+			});
+		const resolve: TenantResolver = async () => ({
+			provisioned: true,
+			organizationId,
+			descopeTenantId: "auth-tenant-acme",
+		});
+		expect(
+			(await handleOsRequest(request("https://elsewhere.test"), env, resolve))
+				.status,
+		).toBe(403);
+		expect(objectRequests).toHaveLength(0);
+
+		await handleOsRequest(request(origin), env, resolve);
+		expect(objectRequests).toHaveLength(1);
+		const forwarded = objectRequests[0]!;
+		expect(forwarded.method).toBe("POST");
+		expect(new URL(forwarded.url).pathname).toBe(
+			`/workspaces/${workspaceId}/chat-actions`,
+		);
+		expect(forwarded.headers.get("X-Workspace-Actor-Id")).toBe(
+			"fictional-member",
+		);
+		expect(forwarded.headers.has("Authorization")).toBe(false);
+		expect(await forwarded.json()).toEqual({
+			type: "pin",
+			conversationId: "chat-1",
+			pinned: true,
+		});
+	});
+
 	it.each(["descope", "oidc"] as const)(
 		"routes %s chat by canonical organization while keeping the authentication tenant",
 		async (provider) => {

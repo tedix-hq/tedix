@@ -120,6 +120,7 @@ export const WorkspaceRecentChatSchema = z.object({
 	conversationId: z.string(),
 	title: z.string().nullable(),
 	lastMessageAt: z.string(),
+	pinnedAt: z.string().optional(),
 });
 export type WorkspaceRecentChat = z.infer<typeof WorkspaceRecentChatSchema>;
 

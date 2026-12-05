@@ -446,6 +446,8 @@ export function applyWorkspaceChatEvent(
 				? { pendingApprovals: previous.pendingApprovals }
 				: {}),
 			...(previous?.archivedAt ? { archivedAt: previous.archivedAt } : {}),
+			...(previous?.pinnedAt ? { pinnedAt: previous.pinnedAt } : {}),
+			...(previous?.startedBy ? { startedBy: previous.startedBy } : {}),
 			...(previous?.usage ? { usage: previous.usage } : {}),
 			// Only the latest turn says who answers; an older page keeps it.
 			tediId:
@@ -471,6 +473,8 @@ export function applyWorkspaceChatEvent(
 			return withCursor(state, event);
 		const archivedAt =
 			event.archivedAt === undefined ? previous?.archivedAt : event.archivedAt;
+		const pinnedAt =
+			event.pinnedAt === undefined ? previous?.pinnedAt : event.pinnedAt;
 		const conversation: ConversationSummary = {
 			id: event.conversationId,
 			title:
@@ -482,6 +486,8 @@ export function applyWorkspaceChatEvent(
 				? { pendingApprovals: previous.pendingApprovals }
 				: {}),
 			...(archivedAt ? { archivedAt } : {}),
+			...(pinnedAt ? { pinnedAt } : {}),
+			...(previous?.startedBy ? { startedBy: previous.startedBy } : {}),
 			...(previous?.usage ? { usage: previous.usage } : {}),
 			tediId:
 				event.tediId === undefined ? (previous?.tediId ?? null) : event.tediId,

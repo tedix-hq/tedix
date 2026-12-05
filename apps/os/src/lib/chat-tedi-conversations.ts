@@ -53,13 +53,14 @@ export function tediChatListRows(
 	tedis: Readonly<Record<string, { name: string; avatar: string | null }>>,
 ): TediChatListRow[] {
 	return conversations.flatMap((conversation) =>
-		!conversation.startedBy && !conversation.archivedAt
+		!conversation.startedBy
 			? [
 					{
 						id: tediChatConversationId(workspaceId, conversation.id),
 						organizationId,
 						title: conversation.title,
-						status: "active" as const,
+						status: conversation.archivedAt ? "archived" : "active",
+						pinnedAt: conversation.pinnedAt,
 						createdAt: conversation.updatedAt,
 						updatedAt: conversation.lastTurnAt ?? conversation.updatedAt,
 						lastMessageAt: conversation.lastTurnAt,
@@ -101,6 +102,7 @@ export function recentWorkspaceChatRows(
 				organizationId,
 				title: chat.title,
 				status: "active" as const,
+				pinnedAt: chat.pinnedAt,
 				createdAt: chat.lastMessageAt,
 				updatedAt: chat.lastMessageAt,
 				lastMessageAt: chat.lastMessageAt,

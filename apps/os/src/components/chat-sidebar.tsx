@@ -22,6 +22,7 @@ import type {
 	HomeConversation,
 	ListHomeConversationsInput,
 } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { WorkspaceChatAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import type { QueryClient } from "@tanstack/react-query";
 import {
 	useQuery,
@@ -57,6 +58,7 @@ import {
 import {
 	activeWorkspacesQueryOptions,
 	homeConversationsQueryKey,
+	osQuery,
 	workspaceChatSearchKey,
 } from "@/lib/os-query-options";
 
@@ -71,6 +73,26 @@ export const CHAT_CONVERSATIONS_QUERY_KEY = homeConversationsQueryKey();
 export const MAIN_HOME_CONVERSATION_ID = "home:main";
 
 export const CONVERSATION_TITLE_FALLBACK = "New conversation";
+
+async function changeWorkspaceChat(
+	address: { workspaceId: string; conversationId: string },
+	action: WorkspaceChatAction,
+): Promise<void> {
+	const response = await fetch(`/workspace/${address.workspaceId}/chat`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ ...action, conversationId: address.conversationId }),
+	});
+	if (response.status !== 204) {
+		throw new Error(
+			response.status === 409
+				? await response.text()
+				: response.status === 403
+					? "You don't have permission to change this conversation."
+					: "The workspace could not change this conversation. Try again.",
+		);
+	}
+}
 
 /**
  * Untitled conversations surface their own id as `title` (contract:
@@ -311,7 +333,7 @@ export function ChatSidebar({
 	workspaceId?: string;
 	/**
 	 * Conversations kept in the private workspace, listed with
-	 * the Home ones by recency. They have no row menu here.
+	 * the Home ones by recency, plus recent chats from other workspaces.
 	 */
 	extraConversations?: readonly TediChatListRow[];
 }) {
@@ -387,6 +409,7 @@ export function ChatSidebar({
 						id: z.string(),
 						title: z.string().nullable(),
 						updatedAt: z.string(),
+						pinnedAt: z.string().nullish(),
 						match: z.string().optional(),
 					}),
 				)
@@ -416,10 +439,12 @@ export function ChatSidebar({
 			if (!personalWorkspace || !hit.match) continue;
 			const id = tediChatConversationId(personalWorkspace.id, hit.id);
 			const row = extraConversations?.find((c) => c.id === id);
+			if (row?.status === "archived") continue;
 			const found: TediChatListRow = {
 				...row,
 				id,
 				title: row?.title ?? hit.title,
+				pinnedAt: row ? row.pinnedAt : hit.pinnedAt,
 				organizationId: personalWorkspace.organizationId,
 				status: "active",
 				createdAt: hit.updatedAt,
@@ -439,15 +464,37 @@ export function ChatSidebar({
 		messageSearch.data,
 		personalWorkspace,
 	]);
-	const invalidate = () =>
-		Promise.all([
-			queryClient.invalidateQueries({
-				queryKey: homeConversationsQueryKey(workspaceId, false),
-			}),
-			queryClient.invalidateQueries({
-				queryKey: homeConversationsQueryKey(workspaceId, true),
-			}),
-		]);
+	const invalidate = (conversationId: string) => {
+		const address = parseTediChatConversationId(conversationId);
+		return address
+			? Promise.all([
+					queryClient.invalidateQueries({
+						queryKey: workspaceChatSearchKey(
+							personalWorkspace?.organizationId,
+							address.workspaceId,
+						),
+					}),
+					queryClient.invalidateQueries({
+						queryKey: osQuery.workspaceUnread.recentChats.key(),
+					}),
+				])
+			: Promise.all([
+					queryClient.invalidateQueries({
+						queryKey: homeConversationsQueryKey(workspaceId, false),
+					}),
+					queryClient.invalidateQueries({
+						queryKey: homeConversationsQueryKey(workspaceId, true),
+					}),
+				]);
+	};
+	const changeConversation = async (
+		action: WorkspaceChatAction,
+		changeHome: () => Promise<unknown>,
+	) => {
+		const address = parseTediChatConversationId(action.conversationId);
+		if (address) await changeWorkspaceChat(address, action);
+		else await changeHome();
+	};
 	/**
 	 * The ONE optimistic write in this app, and it is scoped deliberately.
 	 *
@@ -467,20 +514,29 @@ export function ChatSidebar({
 		conversationId: string,
 		patch: (conversation: HomeConversation) => HomeConversation,
 	) =>
-		beginOptimisticConversationPatch(
-			queryClient,
-			conversationId,
-			patch,
-			workspaceId,
-			showArchived,
-			normalizedSearch,
-			!showAutomated && conversationId !== activeAutomated?.id,
-		);
+		parseTediChatConversationId(conversationId)
+			? undefined
+			: beginOptimisticConversationPatch(
+					queryClient,
+					conversationId,
+					patch,
+					workspaceId,
+					showArchived,
+					normalizedSearch,
+					!showAutomated && conversationId !== activeAutomated?.id,
+				);
 	const rollbackOptimistic = (context: OptimisticConversationContext) =>
 		rollbackOptimisticConversationPatch(queryClient, context);
+	const afterChange = (
+		_output: unknown,
+		_error: unknown,
+		{ conversationId }: { conversationId: string },
+	) => invalidate(conversationId);
 	const rename = useMutation({
 		mutationFn: (input: { conversationId: string; title: string }) =>
-			osApi.kernelRuntime.renameConversation(input),
+			changeConversation({ type: "rename", ...input }, () =>
+				osApi.kernelRuntime.renameConversation(input),
+			),
 		onMutate: (input) =>
 			beginOptimistic(input.conversationId, (conversation) => ({
 				...conversation,
@@ -491,11 +547,13 @@ export function ChatSidebar({
 		},
 		// The server's echo is synthetic, so the refetch — not the response — is
 		// what confirms the optimistic value.
-		onSettled: invalidate,
+		onSettled: afterChange,
 	});
 	const pin = useMutation({
 		mutationFn: (input: { conversationId: string; pinned: boolean }) =>
-			osApi.kernelRuntime.pinConversation(input),
+			changeConversation({ type: "pin", ...input }, () =>
+				osApi.kernelRuntime.pinConversation(input),
+			),
 		onMutate: (input) =>
 			beginOptimistic(
 				input.conversationId,
@@ -504,20 +562,24 @@ export function ChatSidebar({
 		onError: (_error, _input, context) => {
 			if (context) rollbackOptimistic(context);
 		},
-		onSettled: invalidate,
+		onSettled: afterChange,
 	});
 	const remove = useMutation({
 		mutationFn: (input: { conversationId: string }) =>
-			osApi.kernelRuntime.deleteConversation(input),
+			changeConversation({ type: "delete", ...input }, () =>
+				osApi.kernelRuntime.deleteConversation(input),
+			),
 		onSuccess: (_output, variables) => {
 			setDeleteTarget(null);
 			if (variables.conversationId === activeConversationId) onSelect(null);
 		},
-		onSettled: invalidate,
+		onSettled: afterChange,
 	});
 	const archive = useMutation({
 		mutationFn: (input: { conversationId: string; archived: boolean }) =>
-			osApi.kernelRuntime.archiveConversation(input),
+			changeConversation({ type: "archive", ...input }, () =>
+				osApi.kernelRuntime.archiveConversation(input),
+			),
 		onSuccess: (_output, variables) => {
 			if (
 				variables.archived &&
@@ -526,7 +588,7 @@ export function ChatSidebar({
 				onSelect(null);
 			}
 		},
-		onSettled: invalidate,
+		onSettled: afterChange,
 	});
 	const menuActions = (
 		conversation: HomeConversation,
@@ -571,6 +633,7 @@ export function ChatSidebar({
 							label: "Delete",
 							icon: <Trash size={14} />,
 							destructive: true,
+							disabled: merged.extras.get(conversation.id)?.running,
 							onSelect: () => setDeleteTarget(conversation),
 						},
 					]
@@ -581,9 +644,10 @@ export function ChatSidebar({
 		homeConversationOrigin(conversation) === "agent";
 	const visibleRows = merged.rows.filter(
 		(conversation) =>
-			showAutomated ||
-			!isAutomated(conversation) ||
-			conversation.id === activeConversationId,
+			(showArchived || conversation.status !== "archived") &&
+			(showAutomated ||
+				!isAutomated(conversation) ||
+				conversation.id === activeConversationId),
 	);
 	const rows = visibleRows.map((conversation): ConversationListRow => {
 		const extra = merged.extras.get(conversation.id);
@@ -632,8 +696,7 @@ export function ChatSidebar({
 				(pin.isPending && pin.variables?.conversationId === conversation.id) ||
 				(rename.isPending &&
 					rename.variables?.conversationId === conversation.id),
-			renamable: !extra,
-			actions: extra ? [] : menuActions(conversation),
+			actions: menuActions(conversation),
 		};
 	});
 
@@ -751,6 +814,14 @@ export function ChatSidebar({
 							</Text>
 						</div>
 					)}
+					{archive.isError && (
+						<div role="alert">
+							<Text role="label" tone="error">
+								Could not {archive.variables?.archived ? "archive" : "restore"}:{" "}
+								{(archive.error as Error).message}
+							</Text>
+						</div>
+					)}
 					<ConfirmDialog
 						open={deleteTarget !== null}
 						onOpenChange={(open) => {
@@ -762,7 +833,7 @@ export function ChatSidebar({
 						title="Delete conversation"
 						description={
 							deleteTarget
-								? `“${conversationTitle(deleteTarget)}” and its messages are permanently deleted. Anything still working is stopped first. Accepted Work stays on the board. You can’t undo this.`
+								? `“${conversationTitle(deleteTarget)}” and its messages are permanently deleted. ${parseTediChatConversationId(deleteTarget.id) ? "Files saved in the workspace stay there." : "Anything still working is stopped first. Accepted Work stays on the board."} You can’t undo this.`
 								: null
 						}
 						confirmLabel="Delete"

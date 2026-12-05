@@ -22,6 +22,7 @@ export interface PersonChatEntry {
 	conversationId: string;
 	title: string | null;
 	lastMessageAt: string;
+	pinnedAt?: string;
 }
 
 export interface PersonChatsSnapshot {
@@ -71,11 +72,12 @@ export function applyPersonChats(
 	);
 	for (const chat of snapshot.chats.slice(0, PERSON_CHATS_PER_WORKSPACE))
 		store.run(
-			"INSERT OR REPLACE INTO person_chats (workspace_id, conversation_id, title, last_message_at) VALUES (?, ?, ?, ?)",
+			"INSERT OR REPLACE INTO person_chats (workspace_id, conversation_id, title, last_message_at, pinned_at) VALUES (?, ?, ?, ?, ?)",
 			snapshot.workspaceId,
 			chat.conversationId,
 			chat.title,
 			chat.lastMessageAt,
+			chat.pinnedAt ?? null,
 		);
 	store.run(
 		"INSERT OR REPLACE INTO person_chat_workspaces (workspace_id, seq) VALUES (?, ?)",
@@ -96,8 +98,9 @@ export function listPersonChats(
 			conversation_id: string;
 			title: string | null;
 			last_message_at: string;
+			pinned_at: string | null;
 		}>(
-			"SELECT workspace_id, conversation_id, title, last_message_at FROM person_chats ORDER BY last_message_at DESC, conversation_id DESC LIMIT ?",
+			"SELECT workspace_id, conversation_id, title, last_message_at, pinned_at FROM person_chats ORDER BY pinned_at IS NULL, last_message_at DESC, conversation_id DESC LIMIT ?",
 			limit,
 		)
 		.map((row) => ({
@@ -105,6 +108,7 @@ export function listPersonChats(
 			conversationId: row.conversation_id,
 			title: row.title,
 			lastMessageAt: row.last_message_at,
+			...(row.pinned_at ? { pinnedAt: row.pinned_at } : {}),
 		}));
 }
 
@@ -126,13 +130,18 @@ export function personChatsIn(
 	userId: string,
 ): PersonChatEntry[] {
 	return store
-		.exec<{ id: string; title: string | null; last_message_at: string }>(
-			`SELECT c.id, c.title, coalesce(c.last_turn_at, c.updated_at) AS last_message_at
+		.exec<{
+			id: string;
+			title: string | null;
+			last_message_at: string;
+			pinned_at: string | null;
+		}>(
+			`SELECT c.id, c.title, coalesce(c.last_turn_at, c.updated_at) AS last_message_at, c.pinned_at
 			FROM conversations c
 			WHERE c.archived_at IS NULL AND EXISTS (
 				SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.actor_kind = 'user' AND t.actor_id = ?
 			)
-			ORDER BY last_message_at DESC, c.id DESC LIMIT ?`,
+			ORDER BY c.pinned_at IS NULL, last_message_at DESC, c.id DESC LIMIT ?`,
 			userId,
 			PERSON_CHATS_PER_WORKSPACE,
 		)
@@ -140,6 +149,7 @@ export function personChatsIn(
 			conversationId: row.id,
 			title: row.title,
 			lastMessageAt: row.last_message_at,
+			...(row.pinned_at ? { pinnedAt: row.pinned_at } : {}),
 		}));
 }
 

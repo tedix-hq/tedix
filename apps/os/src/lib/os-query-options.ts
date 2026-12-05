@@ -306,7 +306,11 @@ export const workspaceChatSearchKey = (
 ) =>
 	[
 		...homeConversationsQueryPrefix(),
-		{ organizationId, workspaceId, messageSearch: search },
+		{
+			organizationId,
+			workspaceId,
+			...(search ? { messageSearch: search } : {}),
+		},
 	] as const;
 
 /** Exact cache key for an infinite Home/Workspace conversation list. */

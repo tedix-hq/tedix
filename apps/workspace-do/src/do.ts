@@ -4,6 +4,11 @@ import {
 	type ConversationWorkCard,
 	type TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
+import {
+	WorkspaceChatActionSchema,
+	type WorkspaceChatAction,
+} from "@tedix/api-contract/schemas/workspace-chat-actions";
+import { readTextCapped } from "@tedix/worker-kit/capped-body";
 import { readWorkStateChanges } from "@tedix/db/queries/work-items/events";
 import {
 	conversationWorkReport,
@@ -2937,10 +2942,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				updated_at: string;
 				last_turn_at: string | null;
 				archived_at: string | null;
+				pinned_at: string | null;
 				running: number;
 				pending_approvals: number;
 			}>(
-				`SELECT c.id, c.title, c.updated_at, c.last_turn_at, c.archived_at, EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.status = 'running') AS running, (SELECT COUNT(*) FROM approvals a WHERE a.conversation_id = c.id AND a.status = 'pending') AS pending_approvals FROM conversations c WHERE c.archived_at IS ${archived ? "NOT NULL" : "NULL"} ORDER BY c.updated_at DESC LIMIT 200`,
+				`SELECT c.id, c.title, c.updated_at, c.last_turn_at, c.archived_at, c.pinned_at, EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.status = 'running') AS running, (SELECT COUNT(*) FROM approvals a WHERE a.conversation_id = c.id AND a.status = 'pending') AS pending_approvals FROM conversations c WHERE c.archived_at IS ${archived ? "NOT NULL" : "NULL"} ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200`,
 			)
 			.map((row) => ({
 				id: row.id,
@@ -2952,6 +2958,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					? { pendingApprovals: row.pending_approvals }
 					: {}),
 				...(row.archived_at ? { archivedAt: row.archived_at } : {}),
+				...(row.pinned_at ? { pinnedAt: row.pinned_at } : {}),
 				...(usage.has(row.id) ? { usage: usage.get(row.id) } : {}),
 				...(starters.has(row.id) ? { startedBy: starters.get(row.id) } : {}),
 				tediId: tedis.get(row.id) ?? null,
@@ -3138,7 +3145,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					? { ok: true, destination: redirect }
 					: { ok: false, reason: "different_destination" };
 			const [metadata] = this.#store.exec<ConversationMetadata>(
-				"SELECT title, created_at, updated_at, last_turn_at, archived_at FROM conversations WHERE id = ?",
+				"SELECT title, created_at, updated_at, last_turn_at, archived_at, pinned_at FROM conversations WHERE id = ?",
 				id,
 			);
 			if (!metadata) return { ok: false, reason: "missing" };
@@ -3336,13 +3343,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const id = transfer.destination.conversationId;
 		this.ctx.storage.transactionSync(() => {
 			this.#store.run(
-				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at, archived_at) VALUES (?, ?, ?, ?, ?, ?)",
+				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at, archived_at, pinned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
 				id,
 				metadata.title,
 				metadata.created_at,
 				metadata.updated_at,
 				metadata.last_turn_at,
 				metadata.archived_at,
+				metadata.pinned_at ?? null,
 			);
 			if (compaction) this.#store.put(`compaction:${id}`, compaction);
 			this.#store.put(key, true);
@@ -3355,6 +3363,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				conversationId: id,
 				title: metadata.title ?? undefined,
 				archivedAt: metadata.archived_at,
+				pinnedAt: metadata.pinned_at ?? null,
 				tediId: this.#conversationTediId(id),
 			}),
 		);
@@ -4096,8 +4105,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	#conversationRow(conversationId: string) {
 		this.#assertConversationWritable(conversationId);
-		const [row] = this.#store.exec<{ archived_at: string | null }>(
-			"SELECT archived_at FROM conversations WHERE id = ?",
+		const [row] = this.#store.exec<{
+			archived_at: string | null;
+			pinned_at: string | null;
+		}>(
+			"SELECT archived_at, pinned_at FROM conversations WHERE id = ?",
 			String(conversationId),
 		);
 		if (!row) throw new Error("Unknown conversation");
@@ -4105,7 +4117,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	/**
-	 * A rename or an archive is a ledger event, and the ledger sends an event
+	 * A conversation update is a ledger event, and the ledger sends an event
 	 * only to the chats that follow its conversation. This sends it to the
 	 * chats that follow another one, so every open list changes.
 	 */
@@ -4262,6 +4274,37 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				conversationId: input.conversationId,
 				archivedAt,
 				tediId: this.#conversationTediId(input.conversationId),
+			}),
+		);
+	}
+
+	#pinConversation(
+		scope: WorkspaceScope,
+		{
+			conversationId,
+			pinned,
+		}: {
+			conversationId: string;
+			pinned: boolean;
+		},
+	): void {
+		this.bindScope(scope);
+		const row = this.#conversationRow(conversationId);
+		if (pinned === (row.pinned_at !== null)) return;
+		const now = new Date().toISOString();
+		const pinnedAt = pinned ? now : null;
+		this.#store.run(
+			"UPDATE conversations SET pinned_at = ?, updated_at = ? WHERE id = ?",
+			pinnedAt,
+			now,
+			conversationId,
+		);
+		this.#announceConversation(
+			this.#events.append(conversationId, {
+				type: "conversation.updated",
+				conversationId,
+				pinnedAt,
+				tediId: this.#conversationTediId(conversationId),
 			}),
 		);
 	}
@@ -5152,11 +5195,49 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	// ----------------------------------------------------------------- HTTP
 
+	async #changeChatConversation(
+		scope: WorkspaceScope,
+		action: WorkspaceChatAction,
+	): Promise<Response> {
+		try {
+			switch (action.type) {
+				case "rename":
+					this.renameConversation(scope, action);
+					break;
+				case "pin":
+					this.#pinConversation(scope, action);
+					break;
+				case "archive":
+					this.archiveConversation(scope, action);
+					break;
+				case "delete":
+					this.deleteConversation(scope, action.conversationId);
+					break;
+			}
+		} catch (error) {
+			const message = error instanceof Error ? error.message : "";
+			if (
+				message === "Unknown conversation" ||
+				message === "This conversation is being moved" ||
+				message === "Stop the reply before you delete this conversation"
+			) {
+				return new Response(message, { status: 409 });
+			}
+			throw error;
+		}
+		// Let the recent-chats read see the change after this response. Failed
+		// index writes stay queued in the workspace's existing retry path.
+		await this.#serializeActivity(() => this.#flushPersonChats());
+		return new Response(null, { status: 204 });
+	}
+
 	override async fetch(request: Request): Promise<Response> {
 		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			const url = new URL(request.url);
 			const scope = this.#scopeFromHeaders(request);
+			const changeChat = url.pathname.endsWith("/chat-actions");
 			if (
+				changeChat ||
 				url.pathname.endsWith("/subscribe") ||
 				url.pathname.endsWith("/search")
 			) {
@@ -5166,6 +5247,22 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					actorKind: "user",
 					scopes: null,
 				};
+				if (changeChat) {
+					if (request.method !== "POST")
+						return new Response("Expected POST", { status: 405 });
+					const data: unknown = await readTextCapped(request, 4096)
+						.then((text): unknown => (text === null ? null : JSON.parse(text)))
+						.catch(() => null);
+					const action = WorkspaceChatActionSchema.safeParse(data);
+					if (!action.success)
+						return new Response("Invalid conversation action", { status: 400 });
+					const access = await workspaceSessionAccess(this.env, session, true);
+					if (access === "unknown")
+						return new Response(busyFrameText(undefined), { status: 503 });
+					if (access === "denied")
+						return new Response("Workspace access denied", { status: 403 });
+					return this.#changeChatConversation(scope, action.data);
+				}
 				const accessStartedAt = Date.now();
 				const access = await workspaceSessionAccess(this.env, session);
 				const accessMs = Date.now() - accessStartedAt;
@@ -5182,6 +5279,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						id: string;
 						title: string | null;
 						updatedAt: string;
+						pinnedAt: string | null;
 						body: string;
 					}>(
 						`
@@ -5189,7 +5287,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
                       SELECT e.conversation_id, e.seq, coalesce(json_extract(e.body,'$.displayText'),json_extract(e.body,'$.text')) AS body
                       FROM events e WHERE e.type IN ('turn.started','message.read','assistant.done')
                     )
-                    SELECT c.id,c.title,c.updated_at AS updatedAt, v.body, max(v.seq) AS latest
+                    SELECT c.id,c.title,c.updated_at AS updatedAt,c.pinned_at AS pinnedAt,v.body,max(v.seq) AS latest
                     FROM visible v JOIN conversations c ON c.id=v.conversation_id
                     WHERE c.archived_at IS NULL AND instr(lower(v.body),lower(?)) > 0
                       AND (SELECT actor_kind FROM turns WHERE conversation_id=c.id ORDER BY started_at LIMIT 1)='user'
@@ -5198,10 +5296,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						search,
 					);
 					return Response.json(
-						matches.map(({ id, title, updatedAt, body }) => ({
+						matches.map(({ id, title, updatedAt, pinnedAt, body }) => ({
 							id,
 							title,
 							updatedAt,
+							pinnedAt,
 							match: matchingChatSentence(body, search),
 						})),
 						{ headers: { "Cache-Control": "private, no-store" } },

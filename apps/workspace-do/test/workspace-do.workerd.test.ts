@@ -10206,6 +10206,82 @@ describe("managing conversations", () => {
 		};
 	}
 
+	test("chat-list actions persist, reach open chats and refresh the participant's index", async () => {
+		const { ws, privateScope, say } = await fixture();
+		const target = await say("Plan the launch");
+		const newer = await say("Draft the budget");
+		const open = await chat(ws, privateScope, newer);
+		const change = (
+			action: Record<string, unknown>,
+			actorId = "fictional-builder",
+		) =>
+			ws.fetch(
+				new Request("https://workspace.test/chat-actions", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Workspace-Org": privateScope.organizationId,
+						"X-Workspace-Id": privateScope.workspaceId,
+						"X-Workspace-Actor-Id": actorId,
+					},
+					body: JSON.stringify({ conversationId: target, ...action }),
+				}),
+			);
+		try {
+			expect((await change({ type: "delete" }, "unrelated-user")).status).toBe(
+				403,
+			);
+			expect(
+				(await change({ type: "rename", title: "Launch plan" })).status,
+			).toBe(204);
+			expect((await change({ type: "pin", pinned: true })).status).toBe(204);
+			await open.got({
+				type: "conversation.updated",
+				conversationId: target,
+				pinnedAt: expect.any(String),
+			});
+			expect((await open.hello()).conversations[0]).toMatchObject({
+				id: target,
+				title: "Launch plan",
+				pinnedAt: expect.any(String),
+			});
+			const owner = {
+				organizationId: privateScope.organizationId,
+				userId: "u1",
+			};
+			const index = durableObjectStubByName(
+				testEnv.WORKSPACE,
+				testEnv,
+				personChatsName(owner),
+			) as unknown as WorkspaceRpc;
+			const recent = async () =>
+				(await index.listPersonChats(owner)).filter(
+					(row) => row.workspaceId === privateScope.workspaceId,
+				);
+			expect((await recent())[0]).toMatchObject({
+				conversationId: target,
+				title: "Launch plan",
+				pinnedAt: expect.any(String),
+			});
+			expect((await change({ type: "pin", pinned: false })).status).toBe(204);
+			expect((await recent())[0]?.conversationId).toBe(newer);
+			expect((await change({ type: "archive", archived: true })).status).toBe(
+				204,
+			);
+			expect((await recent()).map((row) => row.conversationId)).toEqual([
+				newer,
+			]);
+			expect((await open.hello()).archived).toEqual([
+				expect.objectContaining({ id: target }),
+			]);
+			expect((await change({ type: "delete" })).status).toBe(204);
+			await open.got({ type: "conversation.deleted", conversationId: target });
+			expect((await open.hello()).archived).toEqual([]);
+		} finally {
+			open.close();
+		}
+	});
+
 	test("a rename, an archive and a restore reach every open chat", async () => {
 		const { ws, privateScope, say } = await fixture();
 		const first = await say("Plan the launch");
