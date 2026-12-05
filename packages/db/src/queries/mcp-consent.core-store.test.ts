@@ -332,6 +332,7 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 			),
 		).toEqual(["install"]);
 
+		const selectedTools = ["list_apps", "list_work_items"];
 		const pending = await stageMcpConsentPending(db, {
 			...key,
 			appId: "oauth-app",
@@ -339,6 +340,7 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 			expectedActiveRevision: "install",
 			selectedTenantIds: ["tenant"],
 			approvedScopes: ["mcp:work.read"],
+			selectedTools,
 			expiresAt: "2999-01-01T00:00:00.000Z",
 		});
 		expect(pending.approvedScopes).toEqual(["mcp:apps.read", "mcp:work.read"]);
@@ -357,6 +359,12 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 			}),
 		).toBe(false);
 		expect(await promoteMcpConsentPending(db, promotion)).toBe(true);
+		expect(await finalizeMcpConsentGrant(db, promotion, false)).toMatchObject({
+			selectedTools,
+		});
+		expect(await getMcpConsentGrant(db, install)).toMatchObject({
+			selectedTools: null,
+		});
 		expect(
 			(await listMcpConsentGrants(db, key))
 				.map((grant) => grant.revision)

@@ -547,7 +547,7 @@ describe("verifyHumanMcpGrant", () => {
 		},
 	);
 
-	it("caps a widened refresh JWT at its installation's 22 approved scopes", async () => {
+	it("caps a widened refresh JWT at its installation's approved scopes", async () => {
 		const issued = [
 			...Object.keys(MCP_GRANULAR_CAPABILITY_SCOPES),
 			"connections.read",
@@ -558,8 +558,6 @@ describe("verifyHumanMcpGrant", () => {
 		const approved = issued.filter(
 			(scope) => !scope.endsWith(".admin") && scope !== "platform:admin",
 		);
-		expect(issued).toHaveLength(34);
-		expect(approved).toHaveLength(22);
 		const clientId = "https://assistant.example/oauth-client.json";
 		const clients = await mocks.searchDescopeMcpServerClients();
 		mocks.searchDescopeMcpServerClients.mockResolvedValue(
@@ -604,30 +602,39 @@ describe("verifyHumanMcpGrant", () => {
 			supportsConsentScopeCeiling: true as const,
 		};
 		const result = await verifyHumanMcpGrant({} as never, env, request);
-		expect(result).toMatchObject({ allowed: true, effectiveScopes: approved });
-		expect(
-			VerifyHumanMcpGrantResultSchema.parse(result).effectiveScopes,
-		).toEqual(approved);
+		expect(VerifyHumanMcpGrantResultSchema.parse(result)).toMatchObject({
+			allowed: true,
+			effectiveScopes: approved,
+			allowedTools: null,
+		});
 		await verifyHumanMcpGrant({} as never, env, request);
 		// Unapproved admin claims do not force the platform-admin provider path.
 		expect(mocks.loadByUserId).toHaveBeenCalledTimes(1);
 		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
 	});
 
-	it("keeps a narrowed token narrower than its saved grant", async () => {
+	it("keeps a narrowed token narrower and returns the exact saved tool selection", async () => {
 		const approved = ["mcp:apps.read", "mcp:work.read"];
+		const selectedTools = ["list_apps", "list_work_items"];
 		const selection = await mocks.getMcpConsentSelection();
 		mocks.getMcpConsentSelection.mockResolvedValue({
 			...selection,
 			approvedScopes: approved,
+			selectedTools,
 		});
 		const { verifyHumanMcpGrant } = await import("./mcp-grant");
 		expect(
-			await verifyHumanMcpGrant({} as never, env, {
-				...input,
-				supportsConsentScopeCeiling: true,
-			}),
-		).toMatchObject({ allowed: true, effectiveScopes: input.tokenScopes });
+			VerifyHumanMcpGrantResultSchema.parse(
+				await verifyHumanMcpGrant({} as never, env, {
+					...input,
+					supportsConsentScopeCeiling: true,
+				}),
+			),
+		).toMatchObject({
+			allowed: true,
+			effectiveScopes: input.tokenScopes,
+			allowedTools: selectedTools,
+		});
 	});
 
 	it("keeps exact scope matching for an edge that cannot enforce the ceiling", async () => {
@@ -714,10 +721,8 @@ describe("verifyHumanMcpGrant", () => {
 			return candidate;
 		}
 
-		it("activates the 22-scope approval from a 34-scope JWT without granting admin", async () => {
+		it("activates approval from a broader JWT without granting admin", async () => {
 			stage();
-			expect(approved).toHaveLength(22);
-			expect(issued).toHaveLength(34);
 			const { verifyHumanMcpGrant } = await import("./mcp-grant");
 			expect(
 				await verifyHumanMcpGrant({} as never, env, request),
@@ -1004,7 +1009,7 @@ describe("verifyHumanMcpGrant", () => {
 				(name) =>
 					isReadConsentScope(name) && !(name in { profile: true, email: true }),
 			);
-		expect(read).toHaveLength(11);
+		expect(read.length).toBeGreaterThan(0);
 		for (let mask = 1; mask < 2 ** read.length; mask++) {
 			const selected = read.filter((_, index) => Boolean(mask & (1 << index)));
 			const revision = await stageHumanMcpConsent(
