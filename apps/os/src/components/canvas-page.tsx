@@ -53,6 +53,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { CanvasStagePending } from "@/routes/-pending";
+import { EditorOpening } from "@/components/app-loading";
 import { AppReviewRounds } from "@/components/app-review-rounds";
 import { CanvasProposals } from "@/components/canvas-proposals";
 import { CanvasPresence } from "@/components/canvas-presence";
@@ -199,8 +200,8 @@ import { OS_COPY } from "@/shared/os-copy";
  * before the workbench shell could paint, even when no document is open.
  *
  * `lazy` moves them behind the selection that actually needs them. The stage
- * renders its skeleton for the one tick the import takes; nothing else on the
- * route waits.
+ * shows loading feedback while the import resolves; nothing else on the route
+ * waits.
  */
 const CanvasRepositoryWorkpiece = lazy(async () => ({
 	default: (await import("@/components/canvas-repository-workpiece"))
@@ -221,7 +222,15 @@ function CanvasGadgetTab(props: ComponentProps<typeof CanvasDocPanel>) {
 	if (!props.active && !(opened && props.sharesFile)) return null;
 	return (
 		<div className={props.active ? "contents" : "hidden"}>
-			<Suspense fallback={<CanvasStagePending />}>
+			<Suspense
+				fallback={
+					props.sharesFile && props.gadgetViewOverride === "preview" ? (
+						<EditorOpening workspaceId={props.workspaceId} />
+					) : (
+						<CanvasStagePending />
+					)
+				}
+			>
 				<CanvasDocPanel {...props} />
 			</Suspense>
 		</div>
@@ -2853,6 +2862,7 @@ export function CanvasPage({
 				data-resource-rail-open={resourceRailOpen}
 				data-resizing-panel={resizingPanel || undefined}
 				data-simple-mode={simpleMode}
+				data-file-editor={opensInEditor || openingOutputId ? "" : undefined}
 				data-stage-open={stageOpen}
 				data-canvas-transition={transitionEnabled && !resizingPanel}
 			>
@@ -3242,6 +3252,8 @@ export function CanvasPage({
 								ref={stageContentRef}
 								data-entering={
 									selectedDoc !== null &&
+									!opensInEditor &&
+									!openingOutputId &&
 									enteringKey === canvasDocKey(selectedDoc)
 										? ""
 										: undefined
@@ -3379,7 +3391,7 @@ export function CanvasPage({
 												)}
 											</div>
 										) : opensInEditor ? (
-											<CanvasStagePending />
+											<EditorOpening workspaceId={workspaceId} />
 										) : selectedDoc.type === "output" ? (
 											<CanvasOutputView
 												key={canvasDocKey(selectedDoc)}

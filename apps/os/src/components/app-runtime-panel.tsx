@@ -80,9 +80,10 @@ import { useAppRuntimeDrafts } from "@/components/app-runtime-draft-store";
 import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { AppLoading } from "@/components/app-loading";
+import { AppLoading, EditorOpening } from "@/components/app-loading";
 import {
 	appRuntimeContextFromManifest,
+	appRuntimeSettings,
 	buildAppRuntimeDocument,
 	handleAppRuntimeCall,
 	requestAppRuntimeExport,
@@ -215,7 +216,12 @@ export function AppRuntimePreview({
 			? callServer
 			: null;
 	useEffect(() => callsServer?.prime(), [callsServer]);
-	if (code.isPending) return <AppLoading />;
+	if (code.isPending)
+		return appRuntimeSettings(revision.manifest).readySignal === true ? (
+			<EditorOpening workspaceId={workspaceId} colorMode={colorMode} />
+		) : (
+			<AppLoading />
+		);
 	if (!code.data?.code && renderWork && workViewRole(revision.manifest))
 		return <>{renderWork(workSourceManifest(revision.manifest))}</>;
 	if (code.isError && !code.data)
@@ -814,7 +820,12 @@ export function AppRuntimeSandbox({
 		sourceDenied,
 		gadget.id,
 	]);
-	if (resources.isPending || role === null) return <AppLoading />;
+	const editorOpening =
+		context.settings.readySignal === true ? (
+			<EditorOpening workspaceId={workspaceId} colorMode={effectiveColorMode} />
+		) : undefined;
+	if (resources.isPending || role === null)
+		return editorOpening ?? <AppLoading />;
 	const legacyResource = boundOutputs.find(
 		(row) => row.slot === context.settings.slot,
 	);
@@ -978,22 +989,7 @@ export function AppRuntimeSandbox({
 					</div>
 				)
 			}
-			loadingContent={
-				// One view: until the editor is ready the space it will fill
-				// shows its own background colour, so opening or switching
-				// files does not flash a separate white saved copy first.
-				context.settings.readySignal === true ? (
-					<div
-						data-mode={effectiveColorMode}
-						className="flex min-h-0 flex-1 bg-(--background)"
-					>
-						<AppLoading
-							className="app-loading-late min-h-40 flex-1"
-							label="Opening editor"
-						/>
-					</div>
-				) : undefined
-			}
+			loadingContent={editorOpening}
 			translation={translation}
 			colorMode={effectiveColorMode}
 			outputRevisions={outputRevisions}

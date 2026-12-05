@@ -90,7 +90,6 @@ try {
 			const page = await browser.newPage({
 				viewport: { width: 1280, height: 800 },
 				colorScheme: "dark",
-				reducedMotion: "reduce",
 			});
 			await page.addInitScript(() => {
 				if (window !== window.top) return;
@@ -141,6 +140,9 @@ try {
 			await page.goto(`${server.origin}/workspace/${workspace.id}?pane=chat`);
 			const list = page.getByRole("list", { name: "Files", exact: true });
 			const stage = page.locator("#canvas-workpiece-panel");
+			const openingEditor = stage.getByRole("status", {
+				name: "Opening editor",
+			});
 			await stage.evaluate((node) => {
 				// Check at paint time so a read-only view that disappears before
 				// the editor is ready still counts as a flash.
@@ -160,6 +162,45 @@ try {
 					requestAnimationFrame(sample);
 				};
 				requestAnimationFrame(sample);
+				document.addEventListener(
+					"click",
+					(event) => {
+						const button = (event.target as Element).closest("button");
+						if (!button?.closest('[aria-label="Files"]')) return;
+						const selectedAt = event.timeStamp;
+						node.removeAttribute("data-test-opening-ms");
+						const recordFeedback = () => {
+							const status = [
+								...node.querySelectorAll(
+									'[role="status"][aria-label="Opening editor"]',
+								),
+							].find((status) => {
+								const rect = status
+									.querySelector("svg")
+									?.getBoundingClientRect();
+								if (!rect?.width || !rect.height) return false;
+								const hit = document.elementFromPoint(
+									rect.x + rect.width / 2,
+									rect.y + rect.height / 2,
+								);
+								if (!hit || !status.contains(hit)) return false;
+								for (let at: Element | null = status; at; at = at.parentElement)
+									if (Number(getComputedStyle(at).opacity) < 0.25) return false;
+								return true;
+							});
+							if (status) {
+								node.setAttribute(
+									"data-test-opening-ms",
+									String(performance.now() - selectedAt),
+								);
+							} else if (performance.now() - selectedAt < 1_000) {
+								requestAnimationFrame(recordFeedback);
+							}
+						};
+						requestAnimationFrame(recordFeedback);
+					},
+					{ capture: true },
+				);
 			});
 			const tabs = editors.map(({ title, gadget, ready, background }) => {
 				const iframe = page.locator(
@@ -182,9 +223,36 @@ try {
 				{ title, iframe, editor, editorBackground, host },
 			] of tabs.entries()) {
 				const loading = host.getByRole("status", { name: "Opening editor" });
-				await list
-					.getByRole("button", { name: new RegExp(`^${title}`) })
-					.click();
+				// Hold the code request so the renderer cannot mount an editor frame.
+				const codePath = "**/api/rpc/osWorkspaces/gadgets/getCode";
+				const codeGate = Promise.withResolvers<void>();
+				await page.route(codePath, async (route) => {
+					await codeGate.promise;
+					await route.continue();
+				});
+				let feedbackMs: number;
+				let earlyColor: string;
+				try {
+					await Promise.all([
+						page.waitForRequest(codePath),
+						list.getByRole("button", { name: new RegExp(`^${title}`) }).click(),
+					]);
+					await stage.locator("xpath=self::*[@data-test-opening-ms]").waitFor({
+						timeout: 2_000,
+					});
+					feedbackMs = Number(await stage.getAttribute("data-test-opening-ms"));
+					assert(
+						feedbackMs <= 150,
+						`${title}: feedback painted after ${feedbackMs.toFixed(1)} ms`,
+					);
+					assert.equal(await iframe.count(), 0, `${title}: no frame yet`);
+					earlyColor = await openingEditor.evaluate(
+						(node) => getComputedStyle(node.parentElement!).backgroundColor,
+					);
+				} finally {
+					codeGate.resolve();
+					await page.unrouteAll({ behavior: "wait" });
+				}
 				await page
 					.locator("#canvas-workpiece-panel[data-test-editor-ready-held]")
 					.waitFor();
@@ -223,6 +291,14 @@ try {
 					`${title}: placeholder matches the editor background`,
 				);
 				assert.equal(
+					earlyColor,
+					placeholderColor,
+					`${title}: same background before the frame`,
+				);
+				console.log(
+					`${engine.name()}: ${title} showed pre-frame feedback in ${feedbackMs.toFixed(1)} ms`,
+				);
+				assert.equal(
 					reads,
 					index + 1,
 					`${title}: exactly one file read on open`,
@@ -241,6 +317,11 @@ try {
 				await tab.click();
 				assert.equal(await tab.getAttribute("aria-selected"), "true");
 				assert(await editor.isVisible(), `${title}: editor is already visible`);
+				assert.equal(
+					await openingEditor.count(),
+					0,
+					`${title}: no loader on tab switch`,
+				);
 				assert.equal(
 					await editor.evaluate(
 						(node) => node.ownerDocument.documentElement.dataset.openEditor,

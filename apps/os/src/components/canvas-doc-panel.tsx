@@ -93,6 +93,7 @@ import {
 } from "@/lib/use-collab-doc";
 import { workspaceAppReadme } from "@/lib/workspace-apps";
 import { LoadingArea } from "@/components/loading-area";
+import { EditorOpening } from "@/components/app-loading";
 
 /**
  * The Canvas document panel: the gadget-detail domain owner, the app editor
@@ -364,6 +365,7 @@ export function CanvasDocPanel({
 			? "preview"
 			: gadgetView);
 	const showRuntimePreview = active && effectiveGadgetView === "preview";
+	const openingFile = detail.isPending && sharesFile && showRuntimePreview;
 	const [openedRuntimePreview, setOpenedRuntimePreview] = useState(false);
 	if (sharesFile && showRuntimePreview && !openedRuntimePreview)
 		setOpenedRuntimePreview(true);
@@ -828,7 +830,7 @@ export function CanvasDocPanel({
 			className="canvas-document-shell grid min-w-0 content-start gap-0"
 			data-canvas-flush={flushView ? "" : undefined}
 			style={
-				(gadgetWidgetTarget || runtimeAppFills) &&
+				(gadgetWidgetTarget || runtimeAppFills || openingFile) &&
 				effectiveGadgetView === "preview"
 					? {
 							display: "flex",
@@ -858,7 +860,15 @@ export function CanvasDocPanel({
 					{documentStatusActions}
 				</OutputWorkshopCommandBar>
 			)}
-			{detail.isPending && <LoadingArea label="Loading document" />}
+			{detail.isPending &&
+				(openingFile ? (
+					<EditorOpening
+						workspaceId={workspaceId}
+						colorMode={gadgetTheme.mode}
+					/>
+				) : (
+					<LoadingArea label="Loading document" />
+				))}
 			{detail.isError && (
 				<LoadError
 					title="The document is unavailable"
