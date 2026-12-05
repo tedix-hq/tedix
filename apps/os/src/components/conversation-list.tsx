@@ -60,6 +60,8 @@ export type ConversationListRow = {
 	leading?: ReactNode;
 	/** The tedi that answers in it, when one does. */
 	answeredBy?: string | null;
+	/** Started by an automation, not a person. */
+	automated?: boolean;
 	working?: boolean;
 	/** What the working turn is doing now, when known. */
 	step?: string | null;
@@ -272,6 +274,11 @@ function ConversationRowView({
 								>
 									{detail}
 								</Text>
+							) : null}
+							{row.automated ? (
+								<Badge className="shrink-0" variant="secondary">
+									Automated
+								</Badge>
 							) : null}
 							{row.archived ? (
 								<Text

@@ -17,6 +17,7 @@ import {
 	Trash,
 	X,
 } from "@phosphor-icons/react";
+import { homeConversationOrigin } from "@tedix/api-contract/schemas/kernel-runtime";
 import type {
 	HomeConversation,
 	ListHomeConversationsInput,
@@ -314,6 +315,9 @@ export function ChatSidebar({
 		null,
 	);
 	const [showArchived, setShowArchived] = useState(false);
+	// Chats an automation started (checks, lanes, MCP callers) stay out of the
+	// list until asked for; the open one always stays.
+	const [showAutomated, setShowAutomated] = useState(false);
 	const [search, setSearch] = useState("");
 	const [debouncedSearch, setDebouncedSearch] = useState("");
 	const normalizedSearch = debouncedSearch.trim() || undefined;
@@ -530,7 +534,15 @@ export function ChatSidebar({
 				: []),
 		];
 	};
-	const rows = merged.rows.map((conversation): ConversationListRow => {
+	const isAutomated = (conversation: HomeConversation) =>
+		homeConversationOrigin(conversation) === "agent";
+	const visibleRows = merged.rows.filter(
+		(conversation) =>
+			showAutomated ||
+			!isAutomated(conversation) ||
+			conversation.id === activeConversationId,
+	);
+	const rows = visibleRows.map((conversation): ConversationListRow => {
 		const extra = merged.extras.get(conversation.id);
 		const workspace = workspaces.data?.items.find(
 			(item) => item.id === conversation.workspaceId,
@@ -569,6 +581,7 @@ export function ChatSidebar({
 				<ChatCircle aria-hidden className="size-5 shrink-0 text-kumo-subtle" />
 			),
 			answeredBy: extra?.tedi.id ? extra.tedi.name : null,
+			automated: isAutomated(conversation),
 			match: conversation.match,
 			working: extra?.running === true,
 			needsYou: (extra?.pendingApprovals ?? 0) > 0,
@@ -627,6 +640,13 @@ export function ChatSidebar({
 									onClick={() => setShowArchived((value) => !value)}
 								>
 									{showArchived ? "Hide archived" : "Show archived"}
+								</DropdownMenuItem>
+								<DropdownMenuItem
+									onClick={() => setShowAutomated((value) => !value)}
+								>
+									{showAutomated
+										? "Hide automated chats"
+										: "Show automated chats"}
 								</DropdownMenuItem>
 							</DropdownMenuContent>
 						</DropdownMenu>
