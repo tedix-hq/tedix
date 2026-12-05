@@ -1,0 +1,38 @@
+{
+	"pricingUrl": "https://aws.amazon.com/bedrock/pricing/",
+	"retrievedAt": "2026-12-05T14:00:00.000Z",
+	"region": "us-east-1",
+	"unit": "USD per million tokens, Standard tier",
+	"columns": ["input", "output", "cache read", "five-minute cache write"],
+	"models": [
+		{
+			"modelId": "anthropic.claude-haiku-5-5",
+			"mantleInRegion": false,
+			"global": [0.1, 0.5, 0.01, 0.125],
+			"geo": [0.11, 0.55, 0.011, 0.1375],
+			"longContext": {
+				"inputTokenMin": 100001,
+				"global": [0.5, 2.5, 0.05, 0.625],
+				"geo": [0.55, 2.75, 0.055, 0.6875]
+			}
+		},
+		{
+			"modelId": "anthropic.claude-sonnet-5-5",
+			"mantleInRegion": false,
+			"global": [2, 10, 0.1, 2.5],
+			"geo": [2.2, 11, 0.11, 2.75]
+		},
+		{
+			"modelId": "anthropic.claude-opus-5-5",
+			"mantleInRegion": true,
+			"global": [4, 20, 0.2, 5],
+			"geo": [4.4, 22, 0.22, 5.5]
+		},
+		{
+			"modelId": "anthropic.claude-fable-5-2",
+			"mantleInRegion": false,
+			"global": [8, 40, 0.2, 10],
+			"geo": [8.8, 44, 0.22, 11]
+		}
+	]
+}

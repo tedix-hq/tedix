@@ -1,6 +1,10 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { DatabaseSync } from "node:sqlite";
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
+import {
+	bedrockExecutionIdentity,
+	providerDeploymentScope,
+} from "@tedix/api-contract/schemas/provider-execution";
 import { createDbClient } from "@tedix/db/client";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import { tediCallCosts } from "@tedix/db/schema/tedis";
@@ -1583,6 +1587,83 @@ describe("normalized LIST cache creation through ingestion", () => {
 		DB: {} as D1Database,
 		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 	};
+	it("joins a Bedrock BYOK log to its exact account, region and model rate", async () => {
+		const model = "global.anthropic.claude-haiku-5-5";
+		const identity = bedrockExecutionIdentity({
+			model,
+			region: "us-east-1",
+			account: "000000000000",
+			gatewayAccountId: execution.gatewayAccountId,
+			gatewayId: execution.gatewayId,
+			transportKind: "https",
+		});
+		const attempt = {
+			...execution,
+			...identity,
+			deploymentScope: providerDeploymentScope(identity),
+		};
+		cacheExecutions.mockResolvedValue([attempt]);
+		cacheRates.mockResolvedValue([
+			{
+				id: "bedrock-rate",
+				inputMicrousdPerMillion: 100_000,
+				outputMicrousdPerMillion: 500_000,
+				cacheReadMicrousdPerMillion: 10_000,
+				cacheWriteMicrousdPerMillion: 125_000,
+			},
+		]);
+		const log = row({
+			...validLog(),
+			provider: "aws-bedrock",
+			model: `aws-bedrock/${model}`,
+			path: `bedrock-runtime/us-east-1/model/${model}/converse-stream`,
+			cost: 10,
+		});
+		expect(
+			matchesGatewayExecution(
+				{ ...log, path: log.path!.replace("us-east-1", "us-west-2") },
+				execution.gatewayId,
+				execution.gatewayAccountId,
+				attempt,
+			),
+		).toBe(false);
+		stubGatewayLogs([log]);
+		insertCallCosts.mockImplementation((_db, rows) => Promise.resolve(rows));
+		await ingestGatewayLogCosts(
+			cursorDb({
+				upserts: [],
+				cursor: { lastLogCreatedAt: "2026-09-20T00:00:00.000Z", lastLogId: "" },
+			}),
+			ingestionEnv,
+		);
+		expect(cacheRates).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				provider: "aws-bedrock",
+				modelId: model,
+				deploymentScope: JSON.stringify([
+					"aws-bedrock",
+					"000000000000",
+					"us-east-1",
+					model,
+				]),
+			}),
+		);
+		expect(insertCallCosts).toHaveBeenLastCalledWith(expect.anything(), [
+			expect.objectContaining({
+				provider: "aws-bedrock",
+				model,
+				orgId: execution.organizationId,
+				executionId: execution.id,
+				inputTokens: 100,
+				outputTokens: 50,
+				rawReportedCostUsd: 10,
+				estimatedCostUsd: 0.000035,
+				costBasis: "governed_estimate",
+				rateVersionId: "bedrock-rate",
+			}),
+		]);
+	});
 	it("prices an Auto Router row by the routed model's Workers AI receipt", async () => {
 		const policy = {
 			kind: "auto_router_v1" as const,

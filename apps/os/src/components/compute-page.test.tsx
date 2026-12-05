@@ -57,7 +57,11 @@ const usage: AgentUsage = {
 	overEstimate: [],
 };
 
-function render(permissions: string[], cloudflare?: AgentUsage["cloudflare"]) {
+function render(
+	permissions: string[],
+	cloudflare?: AgentUsage["cloudflare"],
+	bedrock?: AgentUsage["bedrock"],
+) {
 	const client = new QueryClient();
 	authority.permissions = permissions;
 	const billing = handleLocalRpc("/api/rpc/billing/getOverview", "POST", {
@@ -67,7 +71,7 @@ function render(permissions: string[], cloudflare?: AgentUsage["cloudflare"]) {
 	client.setQueryData(
 		osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
 			.queryKey,
-		{ ...usage, cloudflare },
+		{ ...usage, cloudflare, bedrock },
 	);
 	const html = renderToStaticMarkup(
 		<QueryClientProvider client={client}>
@@ -144,6 +148,29 @@ describe("Usage and Billing access", () => {
 		);
 		expect(cloudflare?.querySelector("tfoot")?.textContent).toContain("$42.50");
 		expect(cloudflare?.textContent).toContain("Difference exceeds 10% (16%)");
+	});
+	it("shows Bedrock ledger estimates without adding them to Cloudflare billed usage", () => {
+		const body = render(
+			["billing:read"],
+			{
+				rows: [
+					{ day: "2026-10-02", service: "Workers AI", costMicros: 10_000_000 },
+				],
+				balance: null,
+				recentDailyCostMicros: null,
+				workersAi: null,
+			},
+			{ calls: 2, tokens: 800, estimatedCostUsd: 0.05, unpricedCalls: 1 },
+		);
+		const bedrock = body.querySelector('[aria-label="aws-bedrock usage"]');
+		expect(bedrock?.textContent).toContain(
+			"Calls: 2 · Tokens: 800 · $0.05 estimated AWS cost",
+		);
+		expect(bedrock?.textContent).toContain("Unpriced calls: 1");
+		expect(
+			body.querySelector('[aria-label="Cloudflare billed usage"] tfoot')
+				?.textContent,
+		).toBe("Cloudflare total$10.00");
 	});
 	it("shows pending billing days and separate confirmed and estimated startup-credit drawdown", () => {
 		const client = new QueryClient({

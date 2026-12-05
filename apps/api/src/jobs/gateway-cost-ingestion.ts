@@ -13,8 +13,8 @@
  * Cost basis:
  *  - `workers-ai` rows: the gateway's own `cost` field is Cloudflare's
  *    authoritative wholesale charge — used as-is.
- *  - `azure-openai` rows (BYOK): the gateway's `cost` is unreliable (Azure is
- *    the true biller), so cost is recomputed from token counts via the
+ *  - Azure OpenAI and AWS Bedrock BYOK: the upstream provider bills the call,
+ *    so cost is recomputed from token counts via the
  *    governed event-time rates joined through immutable execution evidence.
  *  - A request the provider rejected with no usage costs zero (Azure bills no
  *    4xx; Workers AI reports its own charge). A stream whose usage the Gateway
@@ -27,6 +27,8 @@ import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gatew
 import {
 	AutoRouterExecutionPolicySchema,
 	autoRoutedPricingIdentity,
+	bedrockExecutionRegion,
+	normalizeBedrockModel,
 	readProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -127,13 +129,16 @@ function normalizeGatewayTokenUsage(row: AiGatewayLogRow) {
 		typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 			? value
 			: null;
+	const bedrock = row.provider === "aws-bedrock";
 	return {
 		inputTokens: count(row.usage_metadata?.input_tokens ?? row.tokens_in),
 		outputTokens: count(row.usage_metadata?.output_tokens ?? row.tokens_out),
-		cacheReadTokens: count(row.usage_metadata?.input_cached_tokens),
-		// Workers AI has no prompt-cache write and its logs omit the counter.
+		cacheReadTokens: count(
+			row.usage_metadata?.input_cached_tokens ?? (bedrock ? 0 : null),
+		),
+		// Workers AI cannot write to the prompt cache. Bedrock omits unused cache counters.
 		cacheWriteTokens: count(
-			row.provider === "workers-ai"
+			row.provider === "workers-ai" || bedrock
 				? (row.usage_metadata?.input_cache_creation_tokens ?? 0)
 				: row.usage_metadata?.input_cache_creation_tokens,
 		),
@@ -495,9 +500,15 @@ export function mapRowToCallCost(
 		gatewayLogId: row.id,
 		gatewayId,
 		snapshotAt: row.created_at,
-		model: row.model,
+		model:
+			row.provider === "aws-bedrock"
+				? normalizeBedrockModel(row.model)
+				: row.model,
 		provider: row.provider,
-		providerResource: execution?.providerResource ?? null,
+		providerResource:
+			row.provider === "aws-bedrock"
+				? null
+				: (execution?.providerResource ?? null),
 		providerBaseUrl: execution?.providerOrigin ?? null,
 		deployment: execution?.deployment ?? null,
 		runId: execution?.runId ?? attribution?.runId ?? null,
@@ -1169,6 +1180,17 @@ export function matchesGatewayExecution(
 	if (execution.provider === "workers-ai")
 		return row.model === execution.requestModel;
 	const path = row.path?.split("?")[0];
+	if (execution.provider === "aws-bedrock") {
+		if (!path || normalizeBedrockModel(row.model) !== execution.requestModel)
+			return false;
+		const region = bedrockExecutionRegion(execution);
+		const suffix = path.replace(/^\//, "");
+		if (execution.apiKind === "bedrock-messages")
+			return suffix === `bedrock-mantle/${region}/anthropic/v1/messages`;
+		const expected = `bedrock-runtime/${region}/model/${execution.requestModel}/converse`;
+		const canonical = suffix.replace(/%3a/gi, ":");
+		return canonical === expected || canonical === `${expected}-stream`;
+	}
 	const expected =
 		execution.apiKind === "azure-chat"
 			? `${execution.providerResource}/${execution.deployment}/chat/completions`

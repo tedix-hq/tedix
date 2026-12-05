@@ -6,6 +6,7 @@
  */
 
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import { normalizeBedrockModel } from "@tedix/api-contract/schemas/provider-execution";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { getGatewayLedgerCharges } from "@tedix/db/queries/billing/gateway-reconciliation";
 import type {
@@ -42,6 +43,8 @@ export function normalizeReconciliationKey(
 	if (p === "azure-openai" || p === "openai") {
 		return { provider: p, model: `openai/${m.replace(/^openai\//, "")}` };
 	}
+	if (p === "aws-bedrock")
+		return { provider: p, model: normalizeBedrockModel(m) };
 	return { provider: p, model: m };
 }
 
@@ -195,7 +198,9 @@ export function buildReconciliationRows(input: {
 		input.gateway.map((log) => [log.id, log]),
 	).values()) {
 		const totals = entry(log.provider, log.model);
-		totals.gatewayCostMicros += toMicros(log.cost);
+		// Bedrock BYOK prices in Gateway logs are not AWS invoices or Cloudflare charges.
+		const reportedCost = totals.provider === "aws-bedrock" ? null : log.cost;
+		totals.gatewayCostMicros += toMicros(reportedCost);
 		totals.gatewayRequestCount++;
 		const coverage = totals.coverage;
 		if (
@@ -214,8 +219,12 @@ export function buildReconciliationRows(input: {
 		const charge = charges.get(log.id);
 		if (!charge) {
 			coverage.missingCallCount++;
-			coverage.missingCostMicros += toMicros(log.cost);
-			if (log.cost === null || !Number.isFinite(log.cost) || log.cost < 0)
+			coverage.missingCostMicros += toMicros(reportedCost);
+			if (
+				reportedCost === null ||
+				!Number.isFinite(reportedCost) ||
+				reportedCost < 0
+			)
 				coverage.missingUnpricedCallCount++;
 			continue;
 		}

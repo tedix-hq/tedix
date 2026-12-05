@@ -915,6 +915,7 @@ export async function getOrgCallCostProvenanceGroups(
 	db: DbClient,
 	organizationId: string,
 	fromIso: string,
+	window?: { to: string; provider: string },
 ): Promise<OrgCallCostProvenanceGroup[]> {
 	const tediCallCosts = coreTable(db, schemaTediCallCosts);
 	const hasCost = sql<number>`CASE WHEN ${tediCallCosts.estimatedCostUsd} IS NOT NULL AND ${tediCallCosts.estimatedCostUsd} >= 0 AND ${tediCallCosts.costBasis} != 'unknown' THEN 1 ELSE 0 END`;
@@ -936,6 +937,12 @@ export async function getOrgCallCostProvenanceGroups(
 			and(
 				eq(tediCallCosts.orgId, organizationId),
 				gte(tediCallCosts.snapshotAt, fromIso),
+				window
+					? and(
+							lt(tediCallCosts.snapshotAt, window.to),
+							eq(tediCallCosts.provider, window.provider),
+						)
+					: undefined,
 			),
 		)
 		.groupBy(

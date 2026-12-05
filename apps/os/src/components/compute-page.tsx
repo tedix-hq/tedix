@@ -445,7 +445,8 @@ function UsageMetrics({
 					</figure>
 				) : (
 					<p className="border-y border-kumo-hairline py-5 text-sm text-kumo-subtle">
-						No {showCost ? "priced usage" : "measured tokens"} in this period.
+						No {showCost ? "priced usage" : "measured tokens"} to chart in this
+						period.
 					</p>
 				)}
 			</section>
@@ -551,6 +552,20 @@ function UsageMetrics({
 						</tbody>
 					</table>
 				</div>
+			)}
+			{usage.bedrock && (
+				<section className="grid gap-2" aria-label="aws-bedrock usage">
+					<h2 className="font-semibold">aws-bedrock</h2>
+					<p className="text-sm">
+						Calls: {formatCount(usage.bedrock.calls)} · Tokens:{" "}
+						{formatCount(usage.bedrock.tokens)}
+						{showCost &&
+							` · ${formatUsd(usage.bedrock.estimatedCostUsd)} estimated AWS cost`}
+						{showCost &&
+							usage.bedrock.unpricedCalls > 0 &&
+							` · Unpriced calls: ${formatCount(usage.bedrock.unpricedCalls)}`}
+					</p>
+				</section>
 			)}
 			{cloudflare && <CloudflareCostTable usage={cloudflare} />}
 			{usage.overEstimate.length > 0 && (

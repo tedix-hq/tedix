@@ -353,6 +353,14 @@ export const AgentUsageSchema = z.object({
 		z.object({ bucket: z.string(), credits: z.number().nonnegative() }),
 	),
 	creditFx: CreditFxRateSchema.nullable(),
+	bedrock: z
+		.object({
+			calls: z.number().int().positive(),
+			tokens: z.number().int().nonnegative(),
+			estimatedCostUsd: z.number().nonnegative().nullable(),
+			unpricedCalls: z.number().int().nonnegative(),
+		})
+		.optional(),
 	cloudflare: z
 		.object({
 			rows: z.array(

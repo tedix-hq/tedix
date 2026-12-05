@@ -11,6 +11,7 @@ import {
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health";
 import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
 import { getWorkstationCostCoverage } from "@tedix/db/queries/billing/provider-usage";
+import { getOrgCallCostProvenanceGroups } from "@tedix/db/queries/tedi-usage";
 /**
  * Billing Router
  * Stripe Checkout, Customer Portal, Tedix credits and the billing overview.
@@ -804,40 +805,69 @@ const getAgentUsageContract = os.getAgentUsage
 		const managed = resolveBillingSettlementMode(context.env) === "managed";
 		const platformUsage =
 			managed && context.authType !== "tedi" && isPlatformPrincipal(context);
-		const [runner, reports, overEstimate, credits, pool, cloudflare] =
-			await Promise.all([
-				readOrganizationAttemptPricing(context, orgId).then((attemptPricing) =>
-					readRunnerUsage(context.db, {
-						orgId,
+		const [
+			runner,
+			reports,
+			overEstimate,
+			credits,
+			pool,
+			cloudflare,
+			bedrockGroups,
+		] = await Promise.all([
+			readOrganizationAttemptPricing(context, orgId).then((attemptPricing) =>
+				readRunnerUsage(context.db, {
+					orgId,
+					from,
+					to,
+					hourly,
+					attemptPricing,
+				}),
+			),
+			listDispatcherHealthReports(context.db, orgId),
+			listWorkOverEstimate(context.db, { orgId, from, to }),
+			managed
+				? listCreditUsageBuckets(context.db, {
+						organizationId: orgId,
 						from,
 						to,
 						hourly,
-						attemptPricing,
-					}),
-				),
-				listDispatcherHealthReports(context.db, orgId),
-				listWorkOverEstimate(context.db, { orgId, from, to }),
-				managed
-					? listCreditUsageBuckets(context.db, {
-							organizationId: orgId,
-							from,
-							to,
-							hourly,
-						})
-					: [],
-				managed
-					? getCreditPoolSnapshot(context.db, {
-							organizationId: orgId,
-							now: to,
-						})
-					: null,
-				platformUsage
-					? import("../../lib/cloudflare-usage-report").then(
-							({ readCloudflareUsageReport }) =>
-								readCloudflareUsageReport(context.env, { from, to }),
-						)
-					: undefined,
-			]);
+					})
+				: [],
+			managed
+				? getCreditPoolSnapshot(context.db, {
+						organizationId: orgId,
+						now: to,
+					})
+				: null,
+			platformUsage
+				? import("../../lib/cloudflare-usage-report").then(
+						({ readCloudflareUsageReport }) =>
+							readCloudflareUsageReport(context.env, { from, to }),
+					)
+				: undefined,
+			getOrgCallCostProvenanceGroups(context.db, orgId, from, {
+				to,
+				provider: "aws-bedrock",
+			}),
+		]);
+		const bedrock = {
+			calls: 0,
+			tokens: 0,
+			estimatedCostUsd: null as number | null,
+			unpricedCalls: 0,
+		};
+		for (const group of bedrockGroups) {
+			bedrock.calls += group.rowCount;
+			bedrock.tokens += group.totalTokens;
+			if (
+				group.dataQuality === "ok" &&
+				group.costBasis === "governed_estimate" &&
+				group.hasCost
+			)
+				bedrock.estimatedCostUsd =
+					(bedrock.estimatedCostUsd ?? 0) + group.costUsd;
+			else bedrock.unpricedCalls += group.rowCount;
+		}
 		const limits = new Map<string, RunnerPlanUsage>();
 		for (const report of reports) {
 			for (const [provider, reading] of Object.entries(
@@ -880,6 +910,7 @@ const getAgentUsageContract = os.getAgentUsage
 			credits,
 			overEstimate,
 			creditFx: pool?.creditFx ?? null,
+			bedrock: bedrock.calls > 0 ? bedrock : undefined,
 			cloudflare,
 			limits: Object.fromEntries(limits),
 		};

@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import * as billingDashboard from "@tedix/db/queries/billing/dashboard";
+import * as callCosts from "@tedix/db/queries/tedi-usage";
 import * as runnerUsage from "@tedix/db/queries/work-items/attempt-outcomes";
 import * as dispatcherHealth from "@tedix/db/queries/work-items/dispatcher-health";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -741,6 +742,21 @@ describe("Cloudflare account costs require platform authority", () => {
 		using credits = vi
 			.spyOn(billingDashboard, "listCreditUsageBuckets")
 			.mockResolvedValue([]);
+		using bedrock = vi
+			.spyOn(callCosts, "getOrgCallCostProvenanceGroups")
+			.mockResolvedValue([
+				{
+					provider: "aws-bedrock",
+					costBasis: "governed_estimate",
+					dataQuality: "ok",
+					sessionType: "kernel",
+					hasCost: 1,
+					hasTokens: 1,
+					rowCount: 2,
+					totalTokens: 800,
+					costUsd: 0.004,
+				},
+			]);
 		creditStorage.getCreditPoolSnapshot
 			.mockResolvedValueOnce(null)
 			.mockResolvedValueOnce(null);
@@ -757,6 +773,21 @@ describe("Cloudflare account costs require platform authority", () => {
 		const tenantUsage = await tenant.getAgentUsage({ period: "7d" });
 		expect(tenantUsage.cloudflare).toBeUndefined();
 		expect(cloudflareUsageReport).not.toHaveBeenCalled();
+		expect(bedrock).toHaveBeenCalledWith(
+			expect.anything(),
+			organizationId,
+			tenantUsage.from,
+			{
+				provider: "aws-bedrock",
+				to: tenantUsage.to,
+			},
+		);
+		expect(tenantUsage.bedrock).toEqual({
+			calls: 2,
+			tokens: 800,
+			estimatedCostUsd: 0.004,
+			unpricedCalls: 0,
+		});
 
 		const platformContext = context(["billing:read"], true);
 		platformContext.user!.scopes = ["platform:admin"];

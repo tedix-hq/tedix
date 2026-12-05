@@ -83,6 +83,38 @@ describe("normalizeReconciliationKey", () => {
 });
 
 describe("call coverage", () => {
+	it("matches the Bedrock profile but excludes the reported Gateway cost", () => {
+		const model = "us.anthropic.claude-opus-5-5";
+		const rows = buildReconciliationRows({
+			...params,
+			computedAt: params.now,
+			ledger: [
+				{ provider: "aws-bedrock", model, costMicros: 123, rowCount: 1 },
+			],
+			gateway: [
+				log("bedrock", {
+					provider: "aws-bedrock",
+					model: `aws-bedrock/${model}`,
+					cost: 10,
+				}),
+			],
+			charges: [
+				{ gatewayLogId: "bedrock", inputTokens: 151343, outputTokens: 428 },
+			],
+		});
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.model === model)).toMatchObject({
+			provider: "aws-bedrock",
+			status: "matched",
+			ledgerCostMicros: 123,
+			gatewayCostMicros: 0,
+			coverage: {
+				missingCallCount: 0,
+				tokenCheckedCallCount: 1,
+				tokenMismatchCallCount: 0,
+			},
+		});
+	});
 	it("matches cache-heavy Azure usage despite raw cost differences", () => {
 		const rows = buildReconciliationRows({
 			...params,
