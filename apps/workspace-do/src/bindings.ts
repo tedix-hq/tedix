@@ -336,9 +336,8 @@ export function buildWorkspaceBindings(
 		): UndoPlan | undefined =>
 			before ? { kind: "rollback_revision", toRevision: before } : undefined,
 	};
-	// Saving a new app, or letting an app read a workspace file, always holds
-	// for the person's approval. The checks below run first, so a card is only
-	// ever shown for an app that loads and for files this workspace has.
+	// App creation and file read grants are bounded workspace changes. Validate
+	// the app and file access before asking for approval or applying the change.
 	const appCreateGate = wrapBinding(
 		{
 			create: (input: CreateAppInput) =>
@@ -831,8 +830,8 @@ export function buildWorkspaceBindings(
 		return deps.machine;
 	};
 	type MachineCall = Parameters<ReturnType<typeof workspaceMachine>["call"]>[0];
-	// Changing files or running a command on a machine always holds for the
-	// person's approval here. The API then applies the machine's own rules.
+	// Apply the chat mode to machine writes. The API applies the machine's own
+	// rules as well.
 	const machineWriteGate = wrapBinding(
 		{ call: (input: MachineCall) => machinePort().call(input) },
 		{

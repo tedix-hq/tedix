@@ -398,7 +398,7 @@ describe("workspace bindings", () => {
 		).toMatchObject({ id: "new", disposition: "proposed", updatedAt: "u1" });
 	});
 
-	test("creating an app checks its files first, then always holds for approval", async () => {
+	test("creating an app checks its files before requesting approval", async () => {
 		const files = { "server.js": "export class App {}", "client.js": "" };
 		const make = (ask: boolean) => {
 			const adapters = createInMemoryAdapters(

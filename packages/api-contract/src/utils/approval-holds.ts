@@ -51,6 +51,33 @@ export const HOLDS: Record<ActionClass, Record<ApprovalMode, Hold>> = {
 	},
 };
 
+/** Shared explanation for the picker and the workspace agent. */
+export const APPROVAL_MODE_TEXT: Record<
+	ApprovalMode,
+	{ label: string; description: string }
+> = {
+	read_only: {
+		label: "Read only",
+		description:
+			"Reads run. Changes are blocked, and reading a computer in a shared workspace still asks.",
+	},
+	ask_every_time: {
+		label: "Ask every time",
+		description:
+			"Routine reads run. A new web site, computer commands and changes ask. Some file and Work changes are grouped for review.",
+	},
+	ask_for_changes: {
+		label: "Ask for changes",
+		description:
+			"Reads run. Changes and computer commands that do more than read ask. Some file and Work changes are grouped for review.",
+	},
+	auto: {
+		label: "Auto",
+		description:
+			"Reads and authorized workspace changes run, including creating apps. Sensitive actions and connected-account writes still ask.",
+	},
+};
+
 const ORGANIZATION_KEYS = ["organizationId", "orgId", "organization_id"];
 
 /** Workspace approval modes retain their original three-level argument scan. */

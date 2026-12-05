@@ -32,10 +32,11 @@ its code runs beside the data.
    rebasing before acceptance.
    `env.apps.create({ name, files })` makes a new app. Its name and files
    are checked first (the same source check an app edit gets), so a card is
-   shown only for an app that loads. The save always holds for the person's
-   approval. Once approved the app has
-   revision 1 and no resource grants, and `approval.executed` names it so
-   the card can open it.
+   shown only for an app that loads. Creating the app and granting optional
+   read-only access to workspace files run in effective Auto and ask in the
+   two asking modes. Read only blocks both. A successful creation returns
+   revision 1. When approval was needed, `approval.executed` names the app
+   so the card can open it.
    Each call has a change record; canonical writes include revision and undo
    information. `env.views.show` changes no data: it puts a live view
    (a `view.shown` event) under the answer, which the chat renders in the
@@ -66,9 +67,8 @@ its code runs beside the data.
    `env.web.fetch(url)` reads a public https page from this object, not the
    sandbox (`src/web.ts`): private, local and internal addresses are refused,
    also after a redirect; size and time are bounded and HTML comes back as
-   fenced readable text. The first page from a domain in a conversation holds
-   for the person's approval on the usual card; later pages on that domain in
-   the same conversation load without asking.
+   fenced readable text. In Ask every time, the first page from a domain in a
+   conversation asks for approval. Later pages on that domain load directly.
    `env.tedi` (`src/tedi.ts`) reaches the answering tedi's own skills and
    connected tools through its own object. It works only on a turn a
    signed-in person sent to a tedi they may pick, not from an app, a tedi

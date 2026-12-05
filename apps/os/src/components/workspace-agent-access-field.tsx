@@ -16,7 +16,7 @@ import {
 } from "@/components/kumo/select";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
-import { APPROVAL_MODE_TEXT } from "@/components/workspace-chat-approval-mode";
+import { APPROVAL_MODE_TEXT } from "@tedix/api-contract/utils/approval-holds";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
 
@@ -68,7 +68,7 @@ export function WorkspaceAgentAccessField({
 				/>
 				<Text role="caption" tone="secondary">
 					{shared
-						? "Only the computer of the person who sent the message is used, and they approve every step on it, reading included."
+						? "Only the sender’s computer is available. The sender approves reads, and writes follow chat and computer settings."
 						: "Your computer is used only for messages you send yourself, never for scheduled or app-started ones."}
 				</Text>
 			</div>

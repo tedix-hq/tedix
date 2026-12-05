@@ -111,6 +111,22 @@ describe("the gate stages a person's file and Work writes in the asking modes", 
 		blastRadius: "single_resource",
 	});
 
+	test("app creation and workspace-file read grants run in effective Auto", async () => {
+		const operations = [
+			call("app", "create", [{ name: "Preview", reads: { listing: "o1" } }]),
+			call("app", "allowRead", [{ appId: "app1", reads: { listing: "o1" } }]),
+		];
+		for (const operation of operations) {
+			expect((await gate("auto").check(operation)).verdict).toBe("allow");
+			expect((await gate("read_only").check(operation)).verdict).toBe("deny");
+			for (const mode of ["ask_every_time", "ask_for_changes"] as const) {
+				const decision = await gate(mode).check(operation);
+				expect(decision.verdict).toBe("needs_approval");
+				expect(decision.reason).not.toBe(STAGED_REASON);
+			}
+		}
+	});
+
 	test("account writes reach their canonical approval service except in Read only", async () => {
 		for (const mode of ["auto", "ask_every_time", "ask_for_changes"] as const)
 			expect(

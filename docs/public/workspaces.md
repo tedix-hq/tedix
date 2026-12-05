@@ -67,9 +67,9 @@ When you send a message, the workspace's agent answers in steps:
 2. For each step it writes a small program that runs inside the workspace.
    The program cannot reach the network; the only things it can call are
    this workspace's own data and tools.
-3. Every call is checked before it runs. Reads just run. A change is
-   recorded, and when policy says a person must decide, the call waits for
-   approval.
+3. Every call is checked before it runs. Routine reads run immediately.
+   Changes are recorded. The [approval mode](#workspace-chat-approval-modes)
+   determines which steps wait for a decision.
 4. You watch the steps as they happen, then read the answer. The exchange
    is saved as a turn you can read back later.
 
@@ -137,8 +137,80 @@ wants to do, why, and under which policy. Approve applies the change and
 the agent continues; Deny stops that action, and the agent does not retry
 it. The decision is recorded with the name of who made it.
 
-Reads never ask. Sign-in, consent and the other steps reserved for a person
-stay with the person, as everywhere in Tedix; see
+## Workspace Chat approval modes
+
+Open **Chat settings → Approval mode** under the message box to pick how
+often your own chat turns ask. People with build access can set the
+workspace limit under **Workspace actions → Edit workspace → Most freedom
+members may give the agent**. The initial limit is Auto in a private
+workspace and Ask for changes in a shared one. Computer access has its own
+switch in the same workspace settings.
+
+The organization can supply a starting mode through its
+`defaultApprovalMode` metadata. Without that setting, a person starts in
+Ask for changes in a private workspace and Ask every time in a shared
+workspace. Scheduled and app-started turns start from Ask every time.
+The workspace limit applies in all cases. Your role, the workspace's
+links and access to each resource still apply.
+
+| Built-in Workspace Chat action                                                                                                                                                       | Read only | Ask every time | Ask for changes | Auto                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- | -------------- | --------------- | ----------------------------- |
+| Read or look up workspace files, documents, sheets, slides, app code, revisions, app steps or access, Work and runs, memory, or linked sources                                       | Run       | Run            | Run             | Run                           |
+| Show a view, link to Work in chat, offer a Work Item, hand the chat to a tedi, suggest moving a chat, or show a connection card                                                      | Run       | Run            | Run             | Run                           |
+| Read the first page from a new public web domain in this conversation                                                                                                                | Run       | Ask            | Run             | Run                           |
+| Edit or create a workspace document, sheet or presentation, or create, comment on or accept a Work Item                                                                              | Block     | Stage          | Stage           | Run                           |
+| Rename, archive, restore, move or duplicate a workspace file, rename, archive or restore an app, or rename or unlink a linked source                                                 | Block     | Stage          | Stage           | Run                           |
+| Create an app, grant it read-only access to workspace files, publish an app draft, register a disabled app schedule, run an app's write step, or write or roll back workspace memory | Block     | Ask            | Ask             | Run                           |
+| Edit, write or restore app source in a chat draft                                                                                                                                    | Block     | Draft          | Draft           | Draft                         |
+| Delete or remove content, request a change in another organization, answer a Work request reserved for the person, or review workspace memory                                        | Block     | Ask            | Ask             | Ask                           |
+| Start, steer or stop a local Work run when the initiating person's access permits it                                                                                                 | Block     | Run            | Run             | Run                           |
+| Read a computer in a private workspace                                                                                                                                               | Run       | Run            | Run             | Run                           |
+| Read a computer in a shared workspace                                                                                                                                                | Ask       | Ask            | Ask             | Ask                           |
+| Run a recognized read-only command on your own computer in a private workspace                                                                                                       | Run       | Ask            | Run             | Run                           |
+| Make a regular computer change, open a checkout or run another non-destructive computer command                                                                                      | Block     | Ask            | Ask             | Run if machine policy permits |
+| Close a checkout or run a destructive computer command                                                                                                                               | Block     | Ask            | Ask             | Ask                           |
+| Write to a connected account through `accounts.write`                                                                                                                                | Block     | Ask            | Ask             | Ask                           |
+| Call a tedi tool that sends, replies, forwards, posts publicly or moves money                                                                                                        | Block     | Ask            | Ask             | Ask                           |
+
+**Stage** groups eligible changes from a person's own message on a review
+card. **Draft** edits an app's chat draft. Publishing it uses the separate
+row above. A bounded removal from a versioned file the agent created in
+the same conversation can run in Auto and can be undone through version
+history. A person still confirms a chat move, enables an app schedule and
+completes sign-in or consent.
+
+The built-in tool groups and methods are:
+
+- `outputs` lists, gets, reads or searches text, creates and revises files,
+  and renames, archives, restores, moves or duplicates them. `documents`,
+  `sheets` and `presentations` each read, replace and edit their content.
+- `apps` lists apps, exposes code, file search, versions, access and
+  available operations, runs read and write operations, creates apps and
+  grants file reads, writes or restores draft source, publishes drafts,
+  registers schedules, and renames, archives and restores apps.
+- `resources` lists and proposes connections, lists and reads Drive files,
+  and renames or unlinks sources. `accounts` lists and describes linked
+  accounts and runs the available read and write tools. Account access rules
+  can also hold a read.
+- `work` lists items, projects, runs and requests, reads item and run
+  details, reports runner and factory health, links and offers items,
+  creates, comments on and accepts items, responds to requests, and starts,
+  messages and stops runs.
+- `memory` reads, lists, shows history, writes, reviews and rolls back
+  workspace memory. `person.memory` looks up the sender's memory.
+  `views.show` displays a view. `chat` hands off to a tedi, lists move
+  destinations and proposes a move. `web.fetch` reads a public page.
+- `tedi.list` and `tedi.describe` show the answering tedi's current tool
+  catalog. `tedi.call` runs one of those tools. Read only permits tools
+  marked read-only. In the asking modes, its browser and reminder tools
+  ask. Other tools use the tedi's own access and approval rules.
+- `machine.list` lists available computers and their tools. `machine.call`
+  runs a listed tool. `machine.read` reads a previous call. Reading the
+  output of or stopping an existing command checks who started it.
+
+Tedix defines the action classes and decisions in product code. The chat
+selection, workspace limit, organization default, and connected-account and
+computer permissions are configuration. See
 [What an AI assistant may do and who says yes](./workers-and-governance.md).
 
 ## Stopping a reply

@@ -219,11 +219,11 @@ describe("prompt", () => {
 		);
 		expect(STATIC_RULES).toContain("never say it is done or saved");
 		expect(STATIC_RULES).toContain(
-			"Removing content from a file, deleting, sharing, a new app, a web page and anything else that is not staged wait for the person",
+			"In effective Auto, creating a validated app and granting its read-only access to workspace files apply without asking.",
 		);
-		const prefix = staticPromptPrefix();
-		expect(prefix).not.toContain("workspace rule");
-		expect(prefix).not.toMatch(/may (need|require) approval/);
+		expect(STATIC_RULES).toContain(
+			"In Ask every time, the first page from a new site in a conversation requires approval.",
+		);
 	});
 
 	test("changes still waiting for a decision are in the turn's context", () => {
