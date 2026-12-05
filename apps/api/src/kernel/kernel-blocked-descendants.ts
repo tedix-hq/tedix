@@ -65,32 +65,29 @@ export async function processBlockedDescendantAlarm(
 ): Promise<void> {
 	const rows = await readBlockedDescendants(host);
 	const now = Date.now();
-	let changed = false;
-	const escalatedIds: string[] = [];
-	for (const row of rows) {
-		if (row.status !== "pending" || row.escalateAt > now) continue;
-		row.status = "escalated";
-		row.escalatedAt = new Date(now).toISOString();
-		escalatedIds.push(row.id);
-		changed = true;
-	}
-	if (changed || rows.some((row) => row.status === "pending")) {
-		await writeBlockedDescendants(host, rows);
-	}
-	if (escalatedIds.length > 0) {
+	const pending = rows.filter((row) => row.status === "pending");
+	const due = pending.filter((row) => row.escalateAt <= now);
+	const organizationId = host.idName ?? host.state.organizationId;
+	if (!organizationId) return;
+	if (due.length > 0) {
 		const escalatedAt = new Date(now).toISOString();
+		const escalatedIds = due.map((row) => row.id);
 		try {
 			const db = (await host.turnContext()).db;
+			const { createKernelApprovalMirror, escalateKernelApprovalMirrors } =
+				await import("@tedix/db/queries/kernel-approval-mirrors");
+			// A failed initial projection still leaves a pending row in Home.
+			for (const row of due) {
+				await createKernelApprovalMirror(db, { ...row, organizationId });
+			}
 			// CAS + `returning()` — only rows this call moved come back, so a
 			// re-armed alarm or a second DO activation cannot page twice.
-			const escalated = await (
-				await import("@tedix/db/queries/kernel-approval-mirrors")
-			).escalateKernelApprovalMirrors(db, {
+			const escalated = await escalateKernelApprovalMirrors(db, {
+				organizationId,
 				ids: escalatedIds,
 				escalatedAt,
 			});
-			const organizationId = host.state.organizationId ?? host.idName ?? null;
-			if (escalated.length > 0 && organizationId) {
+			if (escalated.length > 0) {
 				// The escalation's only human-facing exit. Fail-soft inside, so the
 				// inbox-wake work after this alarm step is unaffected.
 				await (
@@ -100,21 +97,27 @@ export async function processBlockedDescendantAlarm(
 					escalated,
 					escalatedAt,
 				});
-			} else if (escalated.length > 0) {
-				console.warn(
-					JSON.stringify({
-						signal: "approval.escalation.undelivered",
-						approvalRequestIds: escalated.map((r) => r.approvalRequestId),
-						reason: "no_organization_id",
-					}),
-				);
 			}
 		} catch (error) {
 			console.error("[KernelDO] approval mirror escalation projection failed", {
 				exception: safeExceptionTopology(error),
 				escalatedIds,
 			});
+			await host.ensureStorageAlarm(now + BLOCKED_DESCENDANT_GRACE_MS);
+			return;
 		}
+		const dueIds = new Set(escalatedIds);
+		const current = await readBlockedDescendants(host);
+		for (const row of current) {
+			if (row.status !== "pending" || !dueIds.has(row.id)) continue;
+			row.status = "escalated";
+			row.escalatedAt = escalatedAt;
+		}
+		await writeBlockedDescendants(host, current);
+	} else if (pending.length > 0) {
+		await host.ensureStorageAlarm(
+			Math.min(...pending.map((row) => row.escalateAt)),
+		);
 	}
 }
 
@@ -136,27 +139,7 @@ export async function mirrorChildApprovalBlocked(
 	].join(":");
 	const rows = await readBlockedDescendants(host);
 	const now = Date.now();
-	try {
-		await (
-			await import("@tedix/db/queries/kernel-approval-mirrors")
-		).createKernelApprovalMirror((await host.turnContext()).db, {
-			id,
-			organizationId,
-			parentConversationId: input.parentConversationId,
-			childRunId: input.childRunId,
-			approvalRequestId: input.approvalRequestId,
-			delegatedTediId: input.delegatedTediId ?? null,
-			blockedAt: new Date(now).toISOString(),
-			escalateAt: now + BLOCKED_DESCENDANT_GRACE_MS,
-		});
-	} catch (error) {
-		console.error("[KernelDO] approval mirror insert projection failed", {
-			exception: safeExceptionTopology(error),
-			id,
-		});
-	}
-	if (rows.some((row) => row.id === id)) return;
-	rows.push({
+	const row: BlockedDescendantApproval = {
 		id,
 		parentConversationId: input.parentConversationId,
 		childRunId: input.childRunId,
@@ -167,7 +150,22 @@ export async function mirrorChildApprovalBlocked(
 		escalateAt: now + BLOCKED_DESCENDANT_GRACE_MS,
 		escalatedAt: null,
 		clearedAt: null,
-	});
+	};
+	try {
+		await (
+			await import("@tedix/db/queries/kernel-approval-mirrors")
+		).createKernelApprovalMirror((await host.turnContext()).db, {
+			...row,
+			organizationId,
+		});
+	} catch (error) {
+		console.error("[KernelDO] approval mirror insert projection failed", {
+			exception: safeExceptionTopology(error),
+			id,
+		});
+	}
+	if (rows.some((row) => row.id === id)) return;
+	rows.push(row);
 	await writeBlockedDescendants(host, rows);
 }
 

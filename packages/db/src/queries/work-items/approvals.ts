@@ -404,6 +404,75 @@ export interface DecideWorkApprovalParams {
 	rationale: string;
 	now: string;
 }
+
+export async function readWorkApprovalReceipt(
+	db: DbQueryClient,
+	input: Pick<DecideWorkApprovalParams, "orgId" | "proposalId">,
+) {
+	const proposals = coreTable(db, d1WorkApprovalProposals);
+	const decisions = coreTable(db, d1WorkApprovalDecisions);
+	const [receipt] = await db
+		.select({
+			proposal: prefixedColumns(proposals, "receipt_proposal"),
+			decision: prefixedColumns(decisions, "receipt_decision"),
+		})
+		.from(proposals)
+		.innerJoin(
+			decisions,
+			and(
+				eq(decisions.proposalId, proposals.id),
+				eq(decisions.resolvedProposalVersion, proposals.version),
+				eq(decisions.decision, proposals.status),
+			),
+		)
+		.where(
+			and(eq(proposals.orgId, input.orgId), eq(proposals.id, input.proposalId)),
+		)
+		.limit(1);
+	return receipt ?? null;
+}
+
+export async function decidePilotWorkApproval(
+	db: DbQueryClient,
+	input: DecideWorkApprovalParams,
+) {
+	try {
+		await decideWorkApproval(db, input);
+	} catch (error) {
+		if (!(error instanceof WorkControlError) || error.code !== "CONFLICT")
+			throw error;
+		const receipt = await readWorkApprovalReceipt(db, input);
+		if (
+			!receipt ||
+			receipt.decision.resolvedProposalVersion !== input.expectedVersion + 1 ||
+			receipt.decision.deciderType !== input.deciderType ||
+			receipt.decision.deciderId !== input.deciderId ||
+			receipt.decision.decision !== input.decision ||
+			receipt.decision.rationale !== input.rationale
+		)
+			throw error;
+		if (
+			await areSameWorkParty(db, {
+				organizationId: input.orgId,
+				left: {
+					type: receipt.proposal.requesterType,
+					id: receipt.proposal.requesterId,
+				},
+				right: { type: input.deciderType, id: input.deciderId },
+			})
+		)
+			throw new WorkControlError(
+				"INVALID_PRINCIPAL",
+				"Requester cannot decide its own proposal",
+			);
+		return receipt;
+	}
+	const receipt = await readWorkApprovalReceipt(db, input);
+	if (!receipt || receipt.decision.id !== input.id)
+		throw new Error("Recorded Work approval receipt is unavailable");
+	return receipt;
+}
+
 export async function decideWorkApproval(
 	db: DbQueryClient,
 	p: DecideWorkApprovalParams,

@@ -27,6 +27,21 @@ export default defineConfig({
 					DO_JURISDICTION: "",
 					ENVIRONMENT: "test",
 					ORGANIZATION_INTERACTION_PILOT: "interaction-pilot",
+					APPROVAL_TEST_TRIGGERS: JSON.stringify(
+						readFileSync(
+							path.resolve(
+								import.meta.dirname,
+								"../../packages/db/drizzle/20260821020828_work_factory_external_session_fences/migration.sql",
+							),
+							"utf8",
+						)
+							.split("--> statement-breakpoint")
+							.filter((statement) =>
+								/CREATE TRIGGER `work_approval_decision_(insert_guard|apply)`/.test(
+									statement,
+								),
+							),
+					),
 					INTERACTION_TEST_TRIGGERS: JSON.stringify(
 						readFileSync(
 							path.resolve(

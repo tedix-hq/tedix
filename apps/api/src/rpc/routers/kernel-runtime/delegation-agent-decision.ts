@@ -7,6 +7,11 @@
  * parked with the operator card showing the approver's rationale.
  */
 
+import { ORPCError } from "@orpc/server";
+import {
+	isStaleDelegationResolutionClaim,
+	readResolvingDelegationClaim,
+} from "@tedix/api-contract/utils/delegation-resolution-claim";
 import {
 	getKernelRuntimeRun,
 	transitionKernelRuntimeRunStatus,
@@ -50,6 +55,8 @@ export async function settleHomeDelegationAgentDecision(
 		organizationId: input.organizationId,
 	});
 	if (!run || run.status !== "requires_approval") return;
+	const claim = readResolvingDelegationClaim(run.metadata);
+	if (claim && !isStaleDelegationResolutionClaim(claim, Date.now())) return;
 	const pending = kernelDelegationRecommendationFromRun(run);
 	if (!pending || stringFromPayload(pending.delegation.resolutionStatus))
 		return;
@@ -96,6 +103,9 @@ export async function settleHomeDelegationAgentDecision(
 			);
 			return;
 		} catch (error) {
+			// A replay may race the original approval or the operator. The
+			// current resolver must finish before this Work can be cancelled.
+			if (error instanceof ORPCError && error.code === "CONFLICT") return;
 			declineReason = `approval could not be carried out: ${errorMessage(error)}`;
 			console.warn(
 				"[kernelRuntime] agent-approved Home delegation failed; operator decides",

@@ -67,6 +67,11 @@ import type {
 	InteractionHistoryPage,
 	OrganizationInteractionRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
+import type {
+	OrganizationApprovalRuntime,
+	WorkApprovalInboxInput,
+} from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
+import type { DecideWorkApprovalParams } from "@tedix/db/queries/work-items/approvals";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AgentRunReport } from "./run-report";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
@@ -125,6 +130,7 @@ export class InternalEntrypoint
 		OrganizationLogRuntime,
 		OrganizationLogRetentionRuntime,
 		OrganizationAuditRuntime,
+		OrganizationApprovalRuntime,
 		OrganizationInteractionRuntime
 {
 	#interactionStore(orgId: string) {
@@ -144,6 +150,8 @@ export class InternalEntrypoint
 		) as unknown as {
 			pilotRead: OrganizationInteractionRuntime["organizationInteractionRead"];
 			pilotRespond: OrganizationInteractionRuntime["organizationInteractionRespond"];
+			pilotDecideApproval: OrganizationApprovalRuntime["organizationApprovalDecide"];
+			pilotApprovalInbox: OrganizationApprovalRuntime["organizationApprovalInbox"];
 		};
 	}
 
@@ -157,6 +165,14 @@ export class InternalEntrypoint
 
 	organizationInteractionRespond(orgId: string, input: CoordinationResponse) {
 		return this.#interactionStore(orgId).pilotRespond(orgId, input);
+	}
+
+	organizationApprovalDecide(input: DecideWorkApprovalParams) {
+		return this.#interactionStore(input.orgId).pilotDecideApproval(input);
+	}
+
+	organizationApprovalInbox(input: WorkApprovalInboxInput) {
+		return this.#interactionStore(input.orgId).pilotApprovalInbox(input);
 	}
 
 	/** Internal service binding only; the operator supplies every provider inventory page. */

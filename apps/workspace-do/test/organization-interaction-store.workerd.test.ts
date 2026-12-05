@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import type { WorkInteraction } from "@tedix/db/schema/work-factory";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { expect, test } from "vite-plus/test";
+import { beforeAll, expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
@@ -13,6 +13,8 @@ import {
 	externalAgentSessions,
 } from "@tedix/db/schema/external-agent-identity";
 import {
+	workApprovalDecisions,
+	workApprovalProposals,
 	workInteractions,
 	workInteractionResponses,
 	workInteractionDeliveries,
@@ -64,6 +66,8 @@ type StoreMethods = Pick<
 	| "respond"
 	| "pilotRead"
 	| "pilotRespond"
+	| "pilotDecideApproval"
+	| "pilotApprovalInbox"
 >;
 type StoreStub = {
 	[Method in keyof StoreMethods]: (
@@ -83,6 +87,137 @@ function store(owner: string) {
 }
 
 const all = { limit: 201 };
+
+beforeAll(async () => {
+	for (const table of [
+		workItems,
+		workApprovalProposals,
+		workApprovalDecisions,
+		workInteractions,
+		workInteractionResponses,
+		workInteractionDeliveries,
+		workInteractionReplyDrafts,
+		organizationMembers,
+		tedis,
+		externalAgentPrincipals,
+		externalAgentSessions,
+	]) {
+		for (const ddl of tableDdl(table, { foreignKeys: false }))
+			await env.DB.prepare(ddl).run();
+	}
+	const bindings = env as unknown as Record<
+		"APPROVAL_TEST_TRIGGERS" | "INTERACTION_TEST_TRIGGERS",
+		string
+	>;
+	for (const source of [
+		bindings.APPROVAL_TEST_TRIGGERS,
+		bindings.INTERACTION_TEST_TRIGGERS,
+	]) {
+		for (const trigger of JSON.parse(source) as string[])
+			await env.DB.prepare(trigger).run();
+	}
+});
+
+test("rebuilds the exact approval receipt after a retry and keeps the inbox in sync", async () => {
+	const db = createDbQueryClient(env.DB);
+	await db.insert(organizationMembers).values({
+		id: "approver-membership",
+		organizationId: orgId,
+		userId: "approver",
+		descopeUserId: "approver-sub",
+		email: "approver@example.test",
+		role: "member",
+		status: "active",
+	});
+	await db.insert(workItems).values({
+		id: "work",
+		orgId,
+		title: "Review Work",
+		version: 1,
+		createdAt: now,
+	});
+	const proposal = {
+		id: "approval",
+		orgId,
+		workItemId: "work",
+		workItemVersion: 1,
+		action: "admission",
+		authorityKey: "deploy:production",
+		proposal: {},
+		requesterType: "system",
+		requesterId: "tedix",
+		approverType: "user",
+		approverId: "approver",
+		rationale: "Review Work",
+		createdAt: now,
+		expiresAt: "2026-12-02T12:00:00.000Z",
+	} satisfies typeof workApprovalProposals.$inferInsert;
+	await db.insert(workApprovalProposals).values([
+		proposal,
+		{ ...proposal, id: "stale", workItemVersion: 2 },
+		{
+			...proposal,
+			id: "self",
+			authorityKey: "work:self",
+			requesterType: "user",
+			requesterId: "approver",
+		},
+	]);
+	const owner = store(orgId);
+	const input = {
+		id: "receipt",
+		orgId,
+		proposalId: proposal.id,
+		expectedVersion: 1,
+		deciderId: proposal.approverId,
+		deciderType: "user",
+		decision: "approved",
+		rationale: "Reviewed the current revision",
+		now,
+	} as const;
+	const saved = await owner.pilotDecideApproval(input);
+	if ("error" in saved) throw new Error(saved.error.message);
+	expect(saved).toMatchObject({
+		receipt: {
+			decision: { id: input.id },
+			proposal: { status: "approved", version: 2 },
+		},
+	});
+	await runInDurableObject(owner, (_object, state) => {
+		state.storage.sql.exec("DELETE FROM work_approval_receipts");
+	});
+	expect(await owner.pilotDecideApproval({ ...input, id: "retry" })).toEqual(
+		saved,
+	);
+	const page = await owner.pilotApprovalInbox({
+		orgId,
+		proposalId: proposal.id,
+		party: { type: "user", id: input.deciderId, role: "approver" },
+		observedAt: now,
+	});
+	expect(page.data).toMatchObject([saved.receipt]);
+	for (const update of [
+		{ proposalId: "stale" },
+		{ expectedVersion: 2 },
+		{ rationale: "Different approval" },
+	]) {
+		expect(
+			await owner.pilotDecideApproval({ ...input, ...update, id: "mismatch" }),
+		).toMatchObject({
+			error: { code: "CONFLICT" },
+		});
+	}
+	expect(
+		await owner.pilotDecideApproval({
+			...input,
+			id: "self-receipt",
+			proposalId: "self",
+		}),
+	).toMatchObject({
+		error: { code: "INVALID_PRINCIPAL" },
+	});
+	expect(await db.select().from(workApprovalDecisions)).toHaveLength(1);
+});
 
 // Assert expected failures inside workerd so its RPC proxy does not report them
 // as unhandled rejections.
@@ -266,25 +401,6 @@ test("commits one response and delivery, replays it, and restores exact tenant h
 });
 
 test("serves shared history of any length, mirrors the local CAS with its receipt, and restores a lost copy", async () => {
-	for (const table of [
-		workItems,
-		workInteractions,
-		workInteractionResponses,
-		workInteractionDeliveries,
-		workInteractionReplyDrafts,
-		organizationMembers,
-		tedis,
-		externalAgentPrincipals,
-		externalAgentSessions,
-	]) {
-		for (const ddl of tableDdl(table, { foreignKeys: false }))
-			await env.DB.prepare(ddl).run();
-	}
-	const guards = JSON.parse(
-		(env as unknown as { INTERACTION_TEST_TRIGGERS: string })
-			.INTERACTION_TEST_TRIGGERS,
-	) as string[];
-	for (const guard of guards) await env.DB.prepare(guard).run();
 	const db = createDbQueryClient(env.DB);
 	await db.insert(organizationMembers).values({
 		id: "respondent-membership",

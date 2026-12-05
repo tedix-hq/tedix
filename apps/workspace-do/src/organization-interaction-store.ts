@@ -23,6 +23,10 @@ import {
 	type InteractionSyncHead,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import type {
+	OrganizationApprovalRuntime,
+	WorkApprovalReceipt,
+} from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
 
 type StoreEnv = CoreStoreEnv & {
@@ -54,6 +58,10 @@ CREATE INDEX IF NOT EXISTS responses_by_time
 CREATE TABLE IF NOT EXISTS pending_mirrors (
 	interaction_id TEXT PRIMARY KEY NOT NULL,
 	response_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS work_approval_receipts (
+	proposal_id TEXT PRIMARY KEY NOT NULL,
+	decision TEXT NOT NULL
 );
 `;
 
@@ -94,6 +102,75 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		} finally {
 			await core.close();
 		}
+	}
+
+	#mirrorApprovalReceipt(sql: SqlStorage, receipt: WorkApprovalReceipt) {
+		const decision = stableStringify(receipt.decision);
+		sql.exec(
+			"INSERT INTO work_approval_receipts VALUES (?, ?) ON CONFLICT DO NOTHING",
+			receipt.proposal.id,
+			decision,
+		);
+		const stored = sql
+			.exec<{ decision: string }>(
+				"SELECT decision FROM work_approval_receipts WHERE proposal_id = ?",
+				receipt.proposal.id,
+			)
+			.one();
+		if (stored.decision !== decision)
+			throw new Error(
+				"Organization Work approval receipt disagrees with the shared store",
+			);
+		return {
+			...receipt,
+			decision: JSON.parse(stored.decision) as WorkApprovalReceipt["decision"],
+		};
+	}
+
+	async pilotDecideApproval(
+		input: Parameters<
+			OrganizationApprovalRuntime["organizationApprovalDecide"]
+		>[0],
+	): ReturnType<OrganizationApprovalRuntime["organizationApprovalDecide"]> {
+		this.#requirePilot(input.orgId);
+		const sql = this.#store(input.orgId);
+		const { decidePilotWorkApproval } =
+			await import("@tedix/db/queries/work-items/approvals");
+		return this.#serialized(() =>
+			this.#withShared(async (db) => {
+				try {
+					const receipt = await decidePilotWorkApproval(db, input);
+					return { receipt: this.#mirrorApprovalReceipt(sql, receipt) };
+				} catch (error) {
+					if (!(error instanceof WorkControlError)) throw error;
+					return {
+						error: {
+							code: error.code,
+							message: error.message.slice(error.code.length + 2),
+						},
+					};
+				}
+			}),
+		);
+	}
+
+	async pilotApprovalInbox(
+		input: Parameters<
+			OrganizationApprovalRuntime["organizationApprovalInbox"]
+		>[0],
+	) {
+		this.#requirePilot(input.orgId);
+		const sql = this.#store(input.orgId);
+		const { listWorkApprovalInbox } =
+			await import("@tedix/db/queries/work-items/approvals");
+		const page = await this.#withShared((db) =>
+			listWorkApprovalInbox(db, input),
+		);
+		for (const row of page.data) {
+			if (row.decision.id !== null)
+				row.decision = this.#mirrorApprovalReceipt(sql, row).decision;
+		}
+		return page;
 	}
 
 	/** Bring the copy level with the shared store, then read one history page. */

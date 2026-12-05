@@ -89,6 +89,7 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 
 		expect(
 			await escalateKernelApprovalMirrors(db, {
+				organizationId: "org-1",
 				ids: [base.id],
 				escalatedAt: "2026-07-18T08:02:00.000Z",
 			}),
@@ -129,7 +130,8 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 		const { db, sqlite } = realDb();
 		seed(sqlite);
 		const id = "home:main:child-1:approval-1";
-		await createKernelApprovalMirror(db, {
+		const secondId = "home:main:child-2:approval-1";
+		const base = {
 			id,
 			organizationId: "org-1",
 			parentConversationId: "home:main",
@@ -137,20 +139,39 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 			approvalRequestId: "approval-1",
 			blockedAt: "2026-07-18T08:00:00.000Z",
 			escalateAt: 1_752_825_690_000,
+		};
+		await createKernelApprovalMirror(db, base);
+		await createKernelApprovalMirror(db, {
+			...base,
+			id: secondId,
+			childRunId: "child-2",
 		});
+
+		expect(
+			await escalateKernelApprovalMirrors(db, {
+				organizationId: "org-2",
+				ids: [id],
+				escalatedAt: "2026-07-18T08:02:00.000Z",
+			}),
+		).toEqual([]);
 
 		// The CAS predicate (pending + uncleared) plus `returning()` is the
 		// exactly-once latch the escalation notifier pages off.
 		expect(
 			await escalateKernelApprovalMirrors(db, {
-				ids: [id],
+				organizationId: "org-1",
+				ids: [id, secondId, id],
 				escalatedAt: "2026-07-18T08:02:00.000Z",
 			}),
-		).toEqual([{ id, approvalRequestId: "approval-1" }]);
+		).toEqual([
+			{ id, approvalRequestId: "approval-1" },
+			{ id: secondId, approvalRequestId: "approval-1" },
+		]);
 
 		// A re-armed alarm or a second DO activation re-runs the same update.
 		expect(
 			await escalateKernelApprovalMirrors(db, {
+				organizationId: "org-1",
 				ids: [id],
 				escalatedAt: "2026-07-18T08:04:00.000Z",
 			}),
@@ -159,12 +180,14 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 		// An id that was never blocked, and the empty batch, both stay silent.
 		expect(
 			await escalateKernelApprovalMirrors(db, {
-				ids: ["home:main:child-2:approval-1"],
+				organizationId: "org-1",
+				ids: ["home:main:child-3:approval-1"],
 				escalatedAt: "2026-07-18T08:04:00.000Z",
 			}),
 		).toEqual([]);
 		expect(
 			await escalateKernelApprovalMirrors(db, {
+				organizationId: "org-1",
 				ids: [],
 				escalatedAt: "2026-07-18T08:04:00.000Z",
 			}),
@@ -193,6 +216,7 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 
 		expect(
 			await escalateKernelApprovalMirrors(db, {
+				organizationId: "org-1",
 				ids: [id],
 				escalatedAt: "2026-07-18T08:02:00.000Z",
 			}),
