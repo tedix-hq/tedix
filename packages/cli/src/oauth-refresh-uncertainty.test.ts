@@ -264,7 +264,7 @@ test("a DNS connection failure leaves the refresh token reusable", async () => {
 					fetchFn,
 					isDarkWake: () => false,
 				}),
-			).toBe("failed");
+			).toBe("deferred-offline");
 			expect(
 				readWorkspaceCredentials("fixture")?.oauthRefreshPending,
 			).toBeUndefined();

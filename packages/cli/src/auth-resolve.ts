@@ -27,6 +27,7 @@ import {
 	renewStoredSession,
 	type SessionRefreshOutcome,
 	sessionNeedsRefresh,
+	sessionRefreshDeferralMessage,
 } from "./oauth-provider";
 import type { AuthResolution, CliOptions } from "./shared";
 import { externalAgentSessionWorkspaces } from "./external-agent-store";
@@ -229,7 +230,23 @@ export async function resolveStoredLoginAuth(
 				loginError: `Stored login renewal for workspace "${workspace}" has an uncertain result. Its refresh token will not be retried because it may already have rotated. Run \`tedix login --workspace ${workspace}\` to re-authenticate.`,
 			};
 		}
-		if (outcome !== "refreshed" && outcome !== "not-needed") {
+		const deferral = sessionRefreshDeferralMessage(outcome);
+		if (deferral) {
+			const current = readWorkspaceCredentials(workspace) ?? options.credential;
+			if (
+				!current?.oauthTokens?.access_token ||
+				(current.accessTokenExpiresAtSeconds ?? 0) <= Date.now() / 1000 ||
+				current.oauthRefreshInvalidated ||
+				current.oauthRefreshPending ||
+				current.loginId !== cred.loginId ||
+				current.mcpUrl !== mcpUrl ||
+				current.org !== cred.org ||
+				options.rejectedTokenHash
+			) {
+				return { auth: null, loginError: deferral };
+			}
+			oauthProvider.reloadCredential(current);
+		} else if (outcome !== "refreshed" && outcome !== "not-needed") {
 			return {
 				auth: null,
 				loginError:

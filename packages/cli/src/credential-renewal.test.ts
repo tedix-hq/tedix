@@ -493,6 +493,58 @@ test("a proven pre-connect failure retries once and saves the only rotation", as
 	}
 });
 
+test.each(["dark-wake", "offline", "dark-wake-before-retry"] as const)(
+	"renewal defers %s without fencing the token and can renew later",
+	async (condition) => {
+		const { server, state } = rotatingServer();
+		const base = `http://127.0.0.1:${server.port}`;
+		try {
+			storeExpiredLogin(base, state.current);
+			const provider = new WorkspaceOAuthProvider({
+				workspace: WORKSPACE,
+				mcpUrl: `${base}/mcp`,
+			});
+			let calls = 0;
+			const outcome = await refreshStoredSession(provider, {
+				isDarkWake: () =>
+					condition === "dark-wake" ||
+					(condition === "dark-wake-before-retry" && calls > 0),
+				hasNetwork: () => condition !== "offline",
+				fetchFn: async () => {
+					calls++;
+					throw Object.assign(new Error("offline"), { code: "ENETUNREACH" });
+				},
+			});
+			expect(outcome).toBe(
+				condition === "offline" ? "deferred-offline" : "deferred-dark-wake",
+			);
+			expect(calls).toBe(condition === "dark-wake-before-retry" ? 1 : 0);
+			expect(
+				JSON.parse(
+					readFileSync(
+						join(process.env.TEDIX_CONFIG_DIR!, "renewals.log"),
+						"utf8",
+					),
+				),
+			).toMatchObject({
+				result: outcome,
+				phase: "not-sent",
+				darkWake: condition !== "offline",
+			});
+			const stored = readWorkspaceCredentials(WORKSPACE);
+			expect(stored?.oauthRefreshPending).toBeUndefined();
+			expect(stored?.oauthTokens?.refresh_token).toBe("refresh-0");
+			expect(
+				await refreshStoredSession(provider, { isDarkWake: () => false }),
+			).toBe("refreshed");
+			expect(state.rotations).toBe(1);
+			expect(state.invalidated).toBe(false);
+		} finally {
+			server.stop(true);
+		}
+	},
+);
+
 test.each([false, true])(
 	"pre-connect exhaustion stays unfenced (deadline elapsed: %s)",
 	async (elapsed) => {
@@ -515,9 +567,17 @@ test.each([false, true])(
 						throw Object.assign(new Error("offline"), { code: "ECONNREFUSED" });
 					},
 				}),
-			).toBe("failed");
+			).toBe("deferred-offline");
 			expect(calls).toBe(elapsed ? 1 : 2);
 			expect(state.rotations).toBe(0);
+			expect(
+				JSON.parse(
+					readFileSync(
+						join(process.env.TEDIX_CONFIG_DIR!, "renewals.log"),
+						"utf8",
+					),
+				),
+			).toMatchObject({ result: "deferred-offline", phase: "not-sent" });
 			expect(
 				readWorkspaceCredentials(WORKSPACE)?.oauthRefreshPending,
 			).toBeUndefined();
@@ -547,7 +607,7 @@ test.each(["exchange-error", "http-error", "malformed"] as const)(
 						throw Object.assign(new Error("offline"), { code: "ECONNREFUSED" });
 					},
 				}),
-			).toBe("failed");
+			).toBe("deferred-offline");
 			expect(attempts).toBe(2);
 			expect(
 				readWorkspaceCredentials(WORKSPACE)?.oauthRefreshPending,

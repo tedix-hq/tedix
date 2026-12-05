@@ -72,7 +72,10 @@ import {
 	resendPreDispatchToolRefusals,
 	retryRateLimitedPosts,
 } from "./gateway-retry";
-import type { SessionRefreshOutcome } from "./oauth-provider";
+import {
+	type SessionRefreshOutcome,
+	sessionRefreshDeferralMessage,
+} from "./oauth-provider";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	gatewayTrafficFetch,
@@ -357,6 +360,8 @@ export class TedixHomeClient {
 									);
 									if (outcome === "refreshed" || outcome === "not-needed")
 										return;
+									const deferral = sessionRefreshDeferralMessage(outcome);
+									if (deferral) throw new Error(deferral);
 									throw new Error(
 										outcome === "invalidated"
 											? "Stored session is invalidated."

@@ -488,18 +488,21 @@ platform-administrator role.
 OAuth credentials are stored per workspace under `~/.tedix`. The binary never
 contains a Tedix account credential. Follow [Connect to Tedix
 Cloud](./learning-paths/first-connection.md) for the expected status fields, a
-read-only live gateway check, and recovery steps. During macOS dark wake,
-renewal is deferred before sending a request; wake the Mac fully and retry.
+read-only live gateway check, and recovery steps. The CLI defers renewal during
+macOS dark wake or when it can't connect to the sign-in server. It records
+`phase: not-sent` in `~/.tedix/renewals.log` and leaves the refresh token usable.
+Commands can keep using an access token that is still valid. Renewal can retry
+after the Mac wakes fully and the network is back; no new sign-in is needed
+just because renewal was deferred.
 
-Several terminals and hooks can share one login safely. Server errors, rate
-limits and unreadable error replies allow renewal to retry with the existing
-backoff. `~/.tedix/renewals.log` records the HTTP status and OAuth error code,
-or up to 120 redacted bytes of an unexpected reply. If a sent request times
-out, the CLI keeps its refresh token fenced because it may already have been
-replaced; killed processes and failed saves keep that protection too. Reads
-can keep using the current session token until it expires. The local runner
-checks every 30 seconds and raises one “Sign in again on <machine>” Decision
-with the command to run on that machine. Only you complete sign-in and consent.
+Several terminals and hooks can share one login safely. The renewal log
+records the HTTP status and OAuth error code, or up to 120 redacted bytes of
+an unexpected reply. If the server may have received the request but the CLI
+can't confirm and save the result, it blocks reuse of that refresh token
+because the server may already have replaced it. Reads can keep using the
+current session token until it expires. When sign-in is required, the local
+runner raises a “Sign in again on <machine>” Decision with the command to run
+on that machine. Only you complete sign-in and consent.
 
 ## Find a command
 

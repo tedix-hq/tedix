@@ -22,6 +22,7 @@ import { laneCommand } from "./lane-command";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, renameSync, statSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import {
 	auth,
@@ -931,11 +932,22 @@ export function sessionNeedsRefresh(
 export type SessionRefreshOutcome =
 	| "refreshed"
 	| "not-needed"
+	| "deferred-dark-wake"
+	| "deferred-offline"
 	| "unavailable"
 	| "invalidated"
 	| "uncertain"
 	| "scope-expanded"
 	| "failed";
+
+export function sessionRefreshDeferralMessage(
+	outcome: SessionRefreshOutcome,
+): string | undefined {
+	if (outcome === "deferred-dark-wake")
+		return "Stored login renewal deferred (deferred-dark-wake). Retry after waking the Mac fully.";
+	if (outcome === "deferred-offline")
+		return "Stored login renewal deferred (deferred-offline). Retry once the sign-in server is reachable.";
+}
 
 /**
  * Descope invalidates an entire refresh-token FAMILY when it sees a rotated
@@ -949,11 +961,8 @@ const REFRESH_FAMILY_INVALIDATED =
 
 /**
  * A sleeping Mac wakes in the dark (no display) every few minutes, and
- * background agents keep running then. The three logouts on 2026-10-13 matched
- * a renewal that reached Descope in that window and froze before its reply
- * arrived. Renewal used to be refused in dark wake; since 2026-11-23 it runs,
- * and each journal entry records `darkWake` so a renewal followed by a family
- * invalidation can be traced back to it.
+ * background agents keep running then. A renewal in that window can freeze
+ * after the issuer rotates the token but before we save its replacement.
  */
 export async function inDarkWake(): Promise<boolean> {
 	if (process.platform !== "darwin") return false;
@@ -962,6 +971,19 @@ export async function inDarkWake(): Promise<boolean> {
 		timeout: 2_000,
 	});
 	return state.status === 0 && !/\bGraphics\b/.test(state.stdout);
+}
+
+function hasRenewalNetwork(input: Parameters<FetchLike>[0]): boolean {
+	const url = new URL(input instanceof Request ? input.url : input);
+	// A local issuer remains reachable without an external interface.
+	if (/^(localhost|\[::1\]|127\.\d+\.\d+\.\d+)$/.test(url.hostname))
+		return true;
+	return Object.values(networkInterfaces()).some((addresses) =>
+		addresses?.some(
+			({ address, internal }) =>
+				!internal && !/^(169\.254\.|fe[89ab][\da-f]:)/i.test(address),
+		),
+	);
 }
 
 // Failures before a connection exists: no request byte reached the server.
@@ -1022,6 +1044,7 @@ export async function refreshStoredSession(
 		workspace?: string;
 		rejectedTokenHash?: string;
 		isDarkWake?: () => boolean | Promise<boolean>;
+		hasNetwork?: (input: Parameters<FetchLike>[0]) => boolean;
 	} = {},
 ): Promise<SessionRefreshOutcome> {
 	// Serialise renewal across processes, then re-read. Refresh tokens ROTATE, so
@@ -1040,8 +1063,9 @@ export async function refreshStoredSession(
 	const started = Date.now();
 	let lockWaitMs = 0;
 	let outcome = "failed" as SessionRefreshOutcome;
-	let phase: "lock" | "sent" | "received" | "saved" = "lock";
+	let phase: "lock" | "not-sent" | "sent" | "received" | "saved" = "lock";
 	let darkWake: boolean | undefined;
+	let deferred: "deferred-dark-wake" | "deferred-offline" | undefined;
 	let correlationId: string | undefined;
 	let httpStatus: number | undefined;
 	let oauthError: string | undefined;
@@ -1083,7 +1107,7 @@ export async function refreshStoredSession(
 			provider.discoveryState()?.authorizationServerUrl;
 		if (!refreshToken || !clientInformation || !authorizationServerUrl)
 			return finish("unavailable");
-		darkWake = await (options.isDarkWake ?? inDarkWake)();
+		phase = "not-sent";
 		const resource = provider.resourceUrl();
 		const fetchFn = options.fetchFn ?? fetch;
 		// One deadline for the whole exchange, response body included: a body that
@@ -1101,84 +1125,83 @@ export async function refreshStoredSession(
 			else
 				upstreamSignal?.addEventListener("abort", forwardAbort, { once: true });
 			try {
-				// Request preparation can exhaust the deadline before the POST starts.
-				// An already-aborted request cannot consume a token and must not fence it.
-				controller.signal.throwIfAborted();
 				const body = init?.body;
-				if (
+				const submitsRefresh =
 					body instanceof URLSearchParams &&
-					body.get("grant_type") === "refresh_token"
-				) {
-					if (refreshSent) throw new Error("Refresh token already submitted");
-					if (workspace && expectedCredential) {
-						// Write before sending: timeout, SIGKILL, sleep or an invalid reply
-						// cannot distinguish a lost rotation from a request never received.
-						const pending = {
-							...expectedCredential,
-							oauthRefreshPending: true,
-						};
-						writeWorkspaceCredentials(
-							workspace,
-							pending,
-							undefined,
-							expectedCredential,
-						);
-						expectedCredential = pending;
-					}
-					refreshSent = true;
-				}
-				phase = "sent";
+					body.get("grant_type") === "refresh_token";
+				if (submitsRefresh && refreshSent)
+					throw new Error("Refresh token already submitted");
 				let response: Response;
-				try {
+				for (let attempt = 0; ; attempt++) {
+					// Discovery and a pre-connect retry can both straddle a sleep.
+					// Recheck before every fetch, before writing a refresh fence.
+					if (deferred) throw new Error(deferred);
+					darkWake = await (options.isDarkWake ?? inDarkWake)();
+					if (darkWake) deferred = "deferred-dark-wake";
+					else if (!(options.hasNetwork ?? hasRenewalNetwork)(input))
+						deferred = "deferred-offline";
+					if (deferred) throw new Error(deferred);
+					controller.signal.throwIfAborted();
+					if (submitsRefresh) {
+						if (workspace && expectedCredential) {
+							// Persist the fence before the POST: the issuer may rotate the
+							// token even if we never get to read or save its response.
+							const pending = {
+								...expectedCredential,
+								oauthRefreshPending: true,
+							};
+							writeWorkspaceCredentials(
+								workspace,
+								pending,
+								undefined,
+								expectedCredential,
+							);
+							expectedCredential = pending;
+						}
+						refreshSent = true;
+						phase = "sent";
+					}
 					try {
 						response = await fetchFn(input, {
 							...init,
 							body,
 							signal: controller.signal,
 						});
+						break;
 					} catch (error) {
-						// Retry only when no connection existed; a timeout or reset may
-						// have consumed the token. Both tries share the same deadline.
-						if (!connectionNeverOpened(error) || controller.signal.aborted)
+						// Clear the fence before checking whether we can retry. A
+						// timeout or reset without proof of non-delivery keeps it.
+						if (!connectionNeverOpened(error)) throw error;
+						if (submitsRefresh) {
+							if (workspace && expectedCredential) {
+								const unsent = {
+									...expectedCredential,
+									oauthRefreshPending: undefined,
+								};
+								writeWorkspaceCredentials(
+									workspace,
+									unsent,
+									undefined,
+									expectedCredential,
+								);
+								expectedCredential = unsent;
+							}
+							phase = "not-sent";
+						}
+						if (attempt > 0 || controller.signal.aborted) {
+							deferred = "deferred-offline";
+							failure = "connection-not-opened";
 							throw error;
-						response = await fetchFn(input, {
-							...init,
-							body,
-							signal: controller.signal,
-						});
+						}
 					}
-				} catch (error) {
-					// No connection was made (offline after wake, DNS, refused), so the
-					// server never saw the token. Lift the fence so a later run retries.
-					if (
-						connectionNeverOpened(error) &&
-						workspace &&
-						expectedCredential?.oauthRefreshPending
-					) {
-						const unsent = {
-							...expectedCredential,
-							oauthRefreshPending: undefined,
-						};
-						writeWorkspaceCredentials(
-							workspace,
-							unsent,
-							undefined,
-							expectedCredential,
-						);
-						expectedCredential = unsent;
-					}
-					throw error;
 				}
-				phase = "received";
 				const requestId =
 					response.headers.get("x-descope-request-id") ??
 					response.headers.get("x-request-id");
 				if (requestId && /^[a-zA-Z0-9._:-]{1,128}$/.test(requestId))
 					correlationId = requestId;
-				if (
-					body instanceof URLSearchParams &&
-					body.get("grant_type") === "refresh_token"
-				) {
+				if (submitsRefresh) {
+					phase = "received";
 					httpStatus = response.status;
 					unconfirmedResponse =
 						response.status >= 500 || response.status === 429;
@@ -1324,6 +1347,7 @@ export async function refreshStoredSession(
 		phase = "saved";
 		return finish("refreshed");
 	} catch (error) {
+		if (deferred) return finish(deferred);
 		const detail = error instanceof Error ? error.message : String(error);
 		failure = unconfirmedResponse
 			? "unconfirmed-response"
@@ -1405,6 +1429,8 @@ export async function refreshStoredSession(
 const SESSION_REFRESH_OUTCOMES = new Set<string>([
 	"refreshed",
 	"not-needed",
+	"deferred-dark-wake",
+	"deferred-offline",
 	"unavailable",
 	"invalidated",
 	"uncertain",

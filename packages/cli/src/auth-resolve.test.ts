@@ -264,6 +264,36 @@ describe("stored login renewal", () => {
 		expect(result.auth?.source).toBe("stored-login:tedix");
 	});
 
+	test.each([true, false])(
+		"deferred renewal can keep using an access token only while it is valid (%s)",
+		async (valid) => {
+			const result = await resolveStoredLoginAuth("tedix", {
+				credential: {
+					loginId: "user-1",
+					oauthTokens: {
+						token_type: "Bearer",
+						access_token: "current-access-token",
+						refresh_token: "refresh-token",
+					},
+					accessTokenExpiresAtSeconds:
+						Math.floor(Date.now() / 1000) + (valid ? 60 : -1),
+					mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+					org: "org_tedix",
+					oauthClientInformation: { client_id: TEDIX_OAUTH_CLIENT_ID },
+				},
+				refreshSession: async () => "deferred-dark-wake",
+			});
+			if (valid) {
+				expect((await result.auth?.oauthProvider?.tokens())?.access_token).toBe(
+					"current-access-token",
+				);
+			} else {
+				expect(result.auth).toBeNull();
+				expect(result.loginError).toContain("Retry after waking the Mac fully");
+			}
+		},
+	);
+
 	// The outcomes that genuinely cannot proceed must still fail fast, or the
 	// expired token reaches the MCP SDK and its 401 recovery opens interactive
 	// authorization — which in a non-interactive agent just hangs until the
