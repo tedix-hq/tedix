@@ -34,8 +34,10 @@ import { IconFrame } from "@/components/kumo/icon-frame";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Link } from "@/components/kumo/link";
 import {
+	Collection,
 	Page,
 	PageSection,
+	SectionActions,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -378,7 +380,7 @@ function NeedsYou({
 						</Text>
 					) : null}
 					{rows.length > 0 ? (
-						<ul aria-label="Needs you" className="m-0 grid list-none gap-3 p-0">
+						<Collection aria-label="Needs you">
 							{rows.map((row) => (
 								<ApprovalCard
 									busy={row.some((item) => inbox.isPending(item.key))}
@@ -396,7 +398,7 @@ function NeedsYou({
 									row={row}
 								/>
 							))}
-						</ul>
+						</Collection>
 					) : null}
 					{inbox.hidden > 0 ? (
 						<Text as="p" className="m-0" role="label" tone="secondary">
@@ -431,7 +433,6 @@ function ApprovalCard({
 }) {
 	const item = row[0]!;
 	const repeats = row.length;
-	const [detailsOpen, setDetailsOpen] = useState(false);
 	const [linkedOpen, setLinkedOpen] = useState(false);
 	const title = sanitizeUntrustedText(item.title);
 	const expiresAt = item.expiresAt;
@@ -439,17 +440,35 @@ function ApprovalCard({
 		expiresAt !== null && Date.parse(expiresAt) - Date.now() < SOON_MS;
 	const who = item.tedi ? sanitizeUntrustedText(item.tedi.name) : "an agent";
 	return (
-		<Surface
+		<li
 			aria-label={title}
-			className={
-				focused
-					? "grid min-w-0 gap-3 p-4 ring-2 ring-kumo-brand"
-					: "grid min-w-0 gap-3 p-4"
-			}
+			className="grid gap-3 p-4 data-focused-approval:ring-2 data-focused-approval:ring-inset data-focused-approval:ring-kumo-brand"
 			data-approval-card=""
 			data-focused-approval={focused ? "true" : undefined}
-			render={<li />}
 		>
+			<SectionActions>
+				<Badge variant="secondary">
+					{item.resolution?.kind === "recording"
+						? "Recording decision"
+						: item.resolution?.kind === "finish"
+							? "Decision incomplete"
+							: "Waiting for approval"}
+				</Badge>
+				{item.chip.tone === "error" ? (
+					<Badge variant="error">{item.chip.label}</Badge>
+				) : null}
+				{expiresAt ? (
+					<Badge
+						title={`Expires ${absoluteTime(expiresAt)}`}
+						variant={soon ? "warning" : "outline"}
+					>
+						<time dateTime={expiresAt}>{expiryLabel(expiresAt)}</time>
+					</Badge>
+				) : null}
+				{repeats > 1 ? (
+					<Badge variant="outline">{repeats} identical</Badge>
+				) : null}
+			</SectionActions>
 			<div className="flex min-w-0 items-start gap-3">
 				{item.tedi ? (
 					<EntityAvatar
@@ -485,23 +504,8 @@ function ApprovalCard({
 								{relativeTime(item.requestedAt)}
 							</time>
 						) : null}
-						{repeats > 1 ? (
-							<Badge variant="outline">{repeats} identical</Badge>
-						) : null}
-						{item.chip.tone === "error" ? (
-							<Badge variant="error">{item.chip.label}</Badge>
-						) : null}
 					</div>
 				</div>
-				{expiresAt ? (
-					<Badge
-						className="shrink-0"
-						title={`Expires ${absoluteTime(expiresAt)}`}
-						variant={soon ? "warning" : "outline"}
-					>
-						<time dateTime={expiresAt}>{expiryLabel(expiresAt)}</time>
-					</Badge>
-				) : null}
 			</div>
 			<MachineApprovalReview
 				payload={
@@ -536,7 +540,7 @@ function ApprovalCard({
 					{resolutionNote(item.resolution)}
 				</Text>
 			) : null}
-			<div className="flex min-w-0 flex-wrap items-center gap-2">
+			<SectionActions>
 				<ApprovalCardActions
 					busy={busy}
 					item={item}
@@ -553,8 +557,8 @@ function ApprovalCard({
 						Ask the tedi
 					</Link>
 				) : null}
-			</div>
-			<Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
+			</SectionActions>
+			<Collapsible>
 				<CollapsibleDefaultTrigger className="group/disclosure w-fit text-kumo-subtle">
 					Details
 				</CollapsibleDefaultTrigger>
@@ -602,7 +606,7 @@ function ApprovalCard({
 					) : null}
 				</CollapsibleDefaultContent>
 			</Collapsible>
-		</Surface>
+		</li>
 	);
 }
 
@@ -667,58 +671,47 @@ function ApprovalCardActions({
 
 function ExpiredRequests({ inbox }: { inbox: Inbox }) {
 	return (
-		<section aria-labelledby="expired-approvals-title" className="grid gap-2">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="grid gap-0.5">
-					<Text
-						as="h2"
-						className="m-0"
-						id="expired-approvals-title"
-						role="label"
-						tone="strong"
-					>
+		<PageSection aria-labelledby="expired-approvals-title">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle id="expired-approvals-title">
 						Expired · {inbox.expired.length}
-					</Text>
-					<Text as="p" className="m-0" role="label" tone="secondary">
+					</SectionTitle>
+					<SectionDescription>
 						No one answered in time, so these did not run.
-					</Text>
-				</div>
-				<Button
-					disabled={inbox.clearExpired.isPending}
-					onClick={() => inbox.clearExpired.mutate()}
-					size="sm"
-					variant="secondary"
-				>
-					Clear expired
-				</Button>
-			</div>
-			<Surface
-				render={<ul />}
-				className="m-0 grid list-none divide-y divide-kumo-hairline p-0"
-			>
-				{inbox.expired.map((item) => (
-					<li
-						className="flex min-w-0 items-center justify-between gap-3 px-3 py-2"
-						key={item.key}
+					</SectionDescription>
+				</SectionHeading>
+				<SectionActions>
+					<Button
+						disabled={inbox.clearExpired.isPending}
+						onClick={() => inbox.clearExpired.mutate()}
+						size="sm"
+						variant="secondary"
 					>
-						<Text as="span" className="min-w-0 truncate" role="label">
+						Clear expired
+					</Button>
+				</SectionActions>
+			</SectionHeader>
+			<Collection aria-labelledby="expired-approvals-title">
+				{inbox.expired.map((item) => (
+					<li className="grid gap-1 px-4 py-2" key={item.key}>
+						<Badge className="w-fit" variant="outline">
+							{item.expiresAt ? (
+								<time dateTime={item.expiresAt}>
+									{expiryLabel(item.expiresAt)}
+								</time>
+							) : (
+								"Expired"
+							)}
+						</Badge>
+						<Text as="span" className="wrap-anywhere" role="label">
 							{sanitizeUntrustedText(item.title)}
 						</Text>
-						{item.expiresAt ? (
-							<Text
-								as="span"
-								className="shrink-0"
-								role="label"
-								tone="secondary"
-							>
-								{expiryLabel(item.expiresAt)}
-							</Text>
-						) : null}
 					</li>
 				))}
-			</Surface>
+			</Collection>
 			<MutationError error={inbox.clearExpired.error} />
-		</section>
+		</PageSection>
 	);
 }
 
@@ -771,73 +764,59 @@ function WorkStartCards({
 }) {
 	const decide = useWorkStartDecision();
 	return (
-		<section aria-labelledby="work-start-title" className="grid gap-2">
-			<Text
-				as="h2"
-				className="m-0"
-				id="work-start-title"
-				role="label"
-				tone="strong"
-			>
-				Work waiting to start
-			</Text>
-			<ul className="m-0 grid list-none gap-3 p-0">
+		<PageSection aria-labelledby="work-start-title">
+			<SectionTitle id="work-start-title">Work waiting to start</SectionTitle>
+			<Collection aria-labelledby="work-start-title">
 				{rows.map(({ proposal, workItem }) => {
 					const focused = focusProposalId === proposal.id;
 					return (
-						<Surface
-							className={
-								focused
-									? "grid min-w-0 gap-3 p-4 ring-2 ring-kumo-brand"
-									: "grid min-w-0 gap-3 p-4"
-							}
+						<li
+							className="grid gap-3 p-4 data-focused-approval:ring-2 data-focused-approval:ring-inset data-focused-approval:ring-kumo-brand"
 							data-approval-card=""
 							data-focused-approval={focused ? "true" : undefined}
 							key={proposal.id}
-							render={<li />}
 						>
-							<div className="flex min-w-0 items-start justify-between gap-3">
-								<div className="grid min-w-0 gap-1">
-									<Text
-										as="h3"
-										className="m-0 break-words"
-										role="body"
-										tone="strong"
-									>
-										Start{" "}
-										{workItem ? (
-											<Link
-												variant="record"
-												href={`/work/items/${workItem.id}`}
-											>
-												{workItem.title}
-											</Link>
-										) : (
-											"a Work item"
-										)}
-									</Text>
-									<Text
-										as="p"
-										className="m-0 break-words"
-										role="label"
-										tone="secondary"
-									>
-										{sanitizeUntrustedText(proposal.requestRationale)}
-									</Text>
-								</div>
+							<SectionActions>
+								<Badge variant="secondary">Waiting for approval</Badge>
 								<Badge
-									className="shrink-0"
 									title={`Expires ${absoluteTime(proposal.expiresAt)}`}
 									variant="outline"
 								>
-									{expiryLabel(proposal.expiresAt)}
+									<time dateTime={proposal.expiresAt}>
+										{expiryLabel(proposal.expiresAt)}
+									</time>
 								</Badge>
+							</SectionActions>
+							<div className="grid min-w-0 gap-1">
+								<Text
+									as="h3"
+									className="m-0 break-words"
+									role="body"
+									tone="strong"
+								>
+									Start{" "}
+									{workItem ? (
+										<Link variant="record" href={`/work/items/${workItem.id}`}>
+											{workItem.title}
+										</Link>
+									) : (
+										"a Work item"
+									)}
+								</Text>
+								<Text
+									as="p"
+									className="m-0 break-words"
+									role="label"
+									tone="secondary"
+								>
+									{sanitizeUntrustedText(proposal.requestRationale)}
+								</Text>
 							</div>
 							<Text as="p" className="m-0" role="body">
 								<span className="text-kumo-subtle">If you approve: </span>
 								the Work item may start with the scope it asked for.
 							</Text>
-							<div className="flex flex-wrap gap-2">
+							<SectionActions>
 								<Button
 									disabled={decide.isPending}
 									icon={<Check size={14} />}
@@ -867,7 +846,7 @@ function WorkStartCards({
 								>
 									Reject
 								</Button>
-							</div>
+							</SectionActions>
 							<Collapsible>
 								<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
 									Details
@@ -889,10 +868,10 @@ function WorkStartCards({
 									/>
 								</CollapsibleDefaultContent>
 							</Collapsible>
-						</Surface>
+						</li>
 					);
 				})}
-			</ul>
+			</Collection>
 			{decide.isSuccess ? (
 				<div role="status">
 					<Text as="p" className="m-0" role="body">
@@ -903,7 +882,7 @@ function WorkStartCards({
 				</div>
 			) : null}
 			<MutationError error={decide.error} />
-		</section>
+		</PageSection>
 	);
 }
 
@@ -1017,12 +996,26 @@ function WorkStartHistory() {
 					description="Approvals a Work item needed before it could start appear here."
 				/>
 			) : (
-				<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
+				<Collection aria-labelledby="work-start-history-title">
 					{rows.map(({ proposal, effectiveStatus, workItem }) => (
-						<li
-							className="grid min-w-0 gap-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-3"
-							key={proposal.id}
-						>
+						<li className="grid gap-2 px-4 py-2.5" key={proposal.id}>
+							<Badge
+								className="w-fit"
+								variant={
+									effectiveStatus === "approved"
+										? "success"
+										: effectiveStatus === "rejected"
+											? "error"
+											: effectiveStatus === "pending"
+												? "outline"
+												: "warning"
+								}
+							>
+								{effectiveStatus === "pending"
+									? "Waiting on someone else"
+									: effectiveStatus.charAt(0).toUpperCase() +
+										effectiveStatus.slice(1)}
+							</Badge>
 							<div className="grid min-w-0 gap-0.5">
 								<Text
 									as="span"
@@ -1057,26 +1050,9 @@ function WorkStartHistory() {
 									{sanitizeUntrustedText(proposal.requestRationale)}
 								</Text>
 							</div>
-							<Badge
-								className="w-fit"
-								variant={
-									effectiveStatus === "approved"
-										? "success"
-										: effectiveStatus === "rejected"
-											? "error"
-											: effectiveStatus === "pending"
-												? "outline"
-												: "warning"
-								}
-							>
-								{effectiveStatus === "pending"
-									? "Waiting on someone else"
-									: effectiveStatus.charAt(0).toUpperCase() +
-										effectiveStatus.slice(1)}
-							</Badge>
 						</li>
 					))}
-				</ul>
+				</Collection>
 			)}
 			<PageControls
 				hasPrevious={paging.hasPrevious}

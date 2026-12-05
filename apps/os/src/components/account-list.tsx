@@ -17,7 +17,6 @@ import { useId, useState, type ReactNode } from "react";
 import { AppLogo } from "@/components/app-logo";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { cn } from "@/components/kumo/cn";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -42,7 +41,13 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Link } from "@/components/kumo/link";
-import { Collection, PageSection } from "@/components/kumo/page";
+import {
+	Collection,
+	PageSection,
+	SectionActions,
+	SectionHeader,
+	SectionHeading,
+} from "@/components/kumo/page";
 import {
 	Select,
 	SelectContent,
@@ -454,9 +459,6 @@ function PrimaryAction({
 	);
 }
 
-const providerRowColumns =
-	"grid grid-cols-[2rem_minmax(0,1fr)_6rem_2rem] items-center gap-x-2 px-3 sm:grid-cols-[2rem_minmax(0,1fr)_12rem_6rem_2rem] sm:gap-x-3";
-
 function AvailableRow({
 	group,
 	...props
@@ -464,22 +466,26 @@ function AvailableRow({
 	const name = friendlyProviderName(group.provider);
 	const row = group.accounts[0]!;
 	return (
-		<li
-			data-account-group={group.provider.appId}
-			className={cn(providerRowColumns, "py-2.5")}
-		>
-			<ProviderLogo provider={group.provider} />
-			<div className="min-w-0">
-				<Text weight="medium" className="wrap-anywhere">
-					{name}
-				</Text>
-				<Text role="label" tone="secondary" className="wrap-anywhere">
-					{usedByLine(group)}
-				</Text>
-			</div>
-			<div className="col-start-3 justify-self-end sm:col-start-4">
-				<PrimaryAction row={row} status={group.status} props={props} />
-			</div>
+		<li data-account-group={group.provider.appId} className="px-3 py-2.5">
+			<SectionHeader className="items-center">
+				<SectionHeading>
+					<StatusLine status={group.status} />
+					<div className="flex items-start gap-2">
+						<ProviderLogo provider={group.provider} />
+						<div className="min-w-0">
+							<Text weight="medium" className="wrap-anywhere">
+								{name}
+							</Text>
+							<Text role="label" tone="secondary" className="wrap-anywhere">
+								{usedByLine(group)}
+							</Text>
+						</div>
+					</div>
+				</SectionHeading>
+				<SectionActions>
+					<PrimaryAction row={row} status={group.status} props={props} />
+				</SectionActions>
+			</SectionHeader>
 		</li>
 	);
 }
@@ -497,56 +503,56 @@ function AccountGroupRow({
 	return (
 		<li data-account-group={provider.appId}>
 			<Collapsible open={open} onOpenChange={setOpen}>
-				{/* The trigger is the row's hover surface: -mx-3 px-3 stretches it
-				    to the Collection's edges with the row inset inside, as Kumo's
-				    Table rows do, while the subgrid tracks stay unchanged. */}
-				<div className={providerRowColumns}>
-					<CollapsibleTrigger
-						className="col-span-full row-start-1 -mx-3 grid min-w-0 grid-cols-subgrid items-center gap-y-0.5 rounded-none px-3 py-2.5 text-left text-kumo-default"
-						aria-label={`${name} details`}
-						aria-describedby={`${descriptionId}-count${showStatus ? ` ${descriptionId}-status` : ""}`}
-					>
-						<span className="col-start-1 row-start-1 row-span-2 sm:row-span-1">
-							<ProviderLogo provider={provider} />
-						</span>
-						<span className="col-start-2 row-start-1 grid min-w-0">
-							<Text as="span" weight="medium" className="wrap-anywhere">
-								{name}
-							</Text>
-							<Text
-								id={`${descriptionId}-count`}
-								as="span"
-								role="label"
-								tone="secondary"
-							>
-								{!single && `${accounts.length} accounts`}
-							</Text>
-						</span>
+				<SectionHeader className="items-center px-3 py-2.5">
+					<SectionHeading>
 						{showStatus && (
-							<span
-								id={`${descriptionId}-status`}
-								className="col-start-2 row-start-2 min-w-0 justify-self-start max-sm:col-end-4 sm:col-start-3 sm:row-start-1"
-							>
+							<div id={`${descriptionId}-status`}>
 								<StatusLine status={status} />
-							</span>
+							</div>
 						)}
-						<CaretDown
-							aria-hidden
-							className={cn(
-								"col-start-4 row-start-1 row-span-2 size-4 justify-self-center text-kumo-subtle transition-transform motion-reduce:transition-none sm:col-start-5 sm:row-span-1",
-								open && "rotate-180",
-							)}
-						/>
-					</CollapsibleTrigger>
-					{single && (
-						<div className="pointer-events-none relative col-start-3 row-start-1 justify-self-end sm:col-start-4 [&>button]:pointer-events-auto">
-							<PrimaryAction row={single} status={status} props={props} />
+						<div className="flex items-center gap-2">
+							<ProviderLogo provider={provider} />
+							<div className="min-w-0">
+								<Text weight="medium" className="wrap-anywhere">
+									{name}
+								</Text>
+								{!single && (
+									<Text
+										id={`${descriptionId}-count`}
+										role="label"
+										tone="secondary"
+									>
+										{accounts.length} accounts
+									</Text>
+								)}
+							</div>
 						</div>
-					)}
-				</div>
-				<CollapsibleContent>
+					</SectionHeading>
+					<SectionActions>
+						{single && (
+							<PrimaryAction row={single} status={status} props={props} />
+						)}
+						<CollapsibleTrigger
+							className="group ms-0"
+							aria-label={`${name} details`}
+							aria-describedby={[
+								showStatus && `${descriptionId}-status`,
+								!single && `${descriptionId}-count`,
+							]
+								.filter(Boolean)
+								.join(" ")}
+						>
+							View accounts
+							<CaretDown
+								aria-hidden
+								className="size-3.5 shrink-0 group-aria-expanded:rotate-180"
+							/>
+						</CollapsibleTrigger>
+					</SectionActions>
+				</SectionHeader>
+				<CollapsibleDefaultContent>
 					<AccountDetails group={group} props={props} />
-				</CollapsibleContent>
+				</CollapsibleDefaultContent>
 			</Collapsible>
 		</li>
 	);
@@ -634,8 +640,9 @@ function AccountLine({
 			data-account-row={row.connectionInstanceId ?? "default"}
 			className="grid gap-1 py-2"
 		>
-			<div className="grid grid-cols-[minmax(0,1fr)_6rem_2rem] items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1fr)_12rem_6rem_2rem] sm:gap-x-3">
-				<div className="col-start-1 row-start-1 grid min-w-0 gap-0.5">
+			<SectionHeader className="items-center">
+				<SectionHeading>
+					{multiple && <StatusLine status={status} />}
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 						<Text weight="medium" className="min-w-0 wrap-anywhere">
 							{label}
@@ -644,36 +651,29 @@ function AccountLine({
 							<Badge variant="outline">Default</Badge>
 						)}
 					</div>
-					{facts && (
-						<Text
-							role="label"
-							tone="secondary"
-							className="wrap-anywhere"
-							data-account-facts
-						>
-							{facts}
-						</Text>
+				</SectionHeading>
+				<SectionActions>
+					{multiple && (
+						<PrimaryAction row={row} status={status} props={props} />
 					)}
-					{connectedBy && (
-						<Text role="label" tone="secondary" className="wrap-anywhere">
-							Connected by {connectedBy}
-						</Text>
-					)}
-				</div>
-				{multiple && (
-					<>
-						<div className="col-start-1 row-start-2 min-w-0 justify-self-start max-sm:col-end-3 sm:col-start-2 sm:row-start-1">
-							<StatusLine status={status} />
-						</div>
-						<div className="col-start-2 row-start-1 justify-self-end sm:col-start-3">
-							<PrimaryAction row={row} status={status} props={props} />
-						</div>
-					</>
-				)}
-				<div className="col-start-3 row-start-1 justify-self-center sm:col-start-4">
 					<AccountActions row={row} status={status} props={props} />
-				</div>
-			</div>
+				</SectionActions>
+			</SectionHeader>
+			{facts && (
+				<Text
+					role="label"
+					tone="secondary"
+					className="wrap-anywhere"
+					data-account-facts
+				>
+					{facts}
+				</Text>
+			)}
+			{connectedBy && (
+				<Text role="label" tone="secondary" className="wrap-anywhere">
+					Connected by {connectedBy}
+				</Text>
+			)}
 			<PermissionDetails row={row} multiple={multiple} />
 		</li>
 	);
@@ -710,11 +710,8 @@ function AccountDetails({
 	const { provider, accounts } = group;
 	const name = friendlyProviderName(provider);
 	return (
-		<div className="grid gap-1 border-t border-kumo-line px-3 pb-2 sm:ps-14">
-			<ul
-				aria-label={`${name} accounts`}
-				className="m-0 grid list-none divide-y divide-kumo-line p-0"
-			>
+		<div className="grid min-w-0 gap-1 border-t border-kumo-line px-3 pb-2">
+			<Collection aria-label={`${name} accounts`} appearance="inline">
 				{accounts.map((row) => (
 					<AccountLine
 						key={row.connectionInstanceId ?? "default"}
@@ -723,7 +720,7 @@ function AccountDetails({
 						props={props}
 					/>
 				))}
-			</ul>
+			</Collection>
 			<AccountAppSelection accounts={accounts} props={props} />
 			<ConnectionToolSummary
 				providerName={name}

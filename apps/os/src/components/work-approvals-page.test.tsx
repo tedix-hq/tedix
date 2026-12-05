@@ -126,7 +126,7 @@ function renderPage(
 }
 
 describe("Approvals page", () => {
-	it("leads History rows with distinct recorded actions on the same long task", async () => {
+	it("shows decision state before distinct recorded actions on the same long task", async () => {
 		const client = pageClient([]);
 		client.setDefaultOptions({ queries: { enabled: false } });
 		const title =
@@ -170,7 +170,9 @@ describe("Approvals page", () => {
 				"Agent create",
 				"Resource grant",
 			].entries()) {
-				expect(rows[index]?.textContent?.startsWith(action)).toBe(true);
+				expect(rows[index]?.textContent?.startsWith(`Approved${action}`)).toBe(
+					true,
+				);
 				expect(rows[index]?.querySelector("a")?.textContent).toBe(title);
 				expect(rows[index]?.querySelector("a")?.getAttribute("href")).toBe(
 					"/work/items/same-task",

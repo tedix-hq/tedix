@@ -30,6 +30,7 @@ function request(index: number, expiresInHours: number) {
 			appSlug: "example",
 			toolName: "work.create_work_items",
 			riskTier: index % 3 === 0 ? "low" : "medium",
+			riskLevel: "critical",
 			conversationId: `home:os:example-${index}`,
 			args: { title: `Example task ${index}` },
 		},
@@ -46,6 +47,20 @@ function request(index: number, expiresInHours: number) {
 
 async function seed(page: Page) {
 	const decided = new Set<string>();
+	// The shell badge counts the entire Decisions queue. Isolate the approval
+	// contribution by clearing the demo's unrelated open interactions.
+	await page.route("**/api/rpc/workInteractions/listInbox**", async (route) => {
+		await route.fulfill({
+			json: {
+				json: {
+					data: [],
+					nextCursor: null,
+					hasMore: false,
+					observedAt: new Date().toISOString(),
+				},
+			},
+		});
+	});
 	await page.route(
 		"**/api/rpc/mcpGovernance/listProviderIdentityProfiles**",
 		async (route) => {
@@ -181,7 +196,7 @@ try {
 		await page
 			.locator("header.topbar")
 			.getByRole("button", {
-				name: `Activity and approvals: ${WAITING} waiting`,
+				name: `Activity and approvals: ${WAITING} need you`,
 				exact: true,
 			})
 			.waitFor();
@@ -209,6 +224,17 @@ try {
 			.catch(() => undefined);
 		const first = cards.first();
 		const title = (await first.locator("h3").textContent()) ?? "";
+		assert.match(
+			(await first.locator('[data-slot="badge"]').first().textContent()) ?? "",
+			/^Waiting for approval$/,
+		);
+		const details = first.getByRole("button", { name: "Details", exact: true });
+		await details.click();
+		await first.getByText("What it does", { exact: true }).waitFor();
+		await details.click();
+		await first
+			.getByText("What it does", { exact: true })
+			.waitFor({ state: "hidden" });
 		await first.getByRole("button", { name: "Approve", exact: true }).click();
 		// The card leaves the list, so the result is a toast shown wherever
 		// the person scrolled to.
