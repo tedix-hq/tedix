@@ -2827,7 +2827,15 @@ else if (process.argv.includes("--local-model")) {
 				"a TERM signal",
 				"macOS shutting down",
 			].includes(quitSource);
-			if (!quitting && byHand && !quitAgreed && (status?.activeRuns ?? 0) > 0) {
+			// Runs on this Mac count whoever started them; quitting only stops
+			// them when this app owns the supervisor child.
+			if (
+				!quitting &&
+				byHand &&
+				!quitAgreed &&
+				runnersRunning() &&
+				(status?.activeRuns ?? 0) > 0
+			) {
 				event.preventDefault();
 				return void askToQuit();
 			}
