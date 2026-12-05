@@ -11,6 +11,7 @@ import {
 	nextFix,
 	onButtonsChange,
 	openAgentApp,
+	runnerFor,
 	TOOL_APPS,
 	TOOL_ICONS,
 	toolView,
@@ -31,6 +32,7 @@ const position = (id: StepId) => STEPS.findIndex(([step]) => step === id);
 let state: PanelState | undefined;
 let current: StepId | undefined;
 let drawn: StepId | undefined;
+let optionalAppsOpen = false;
 
 type Child = Node | string | false | undefined;
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -159,6 +161,98 @@ const back = () => {
 const appIcon = () =>
 	Object.assign(el("img"), { src: "assets/icon.png", alt: "" });
 
+function threadHostRows(now: PanelState, name: string): HTMLElement[] {
+	const tool = foundTools(now).find((entry) => entry.id === "thread-host");
+	const desktop = now.setup.desktopApps["thread-host"];
+	const installed = desktop || tool?.found === "found";
+	const found = tool?.found === "found" ? tool : undefined;
+	const connection = found && toolView(now, found, "connection");
+	const runner = found && runnerFor(now, found);
+	const tasks = found && toolView(now, found);
+	const enrollment = found && now.setup.steps[`run:${found.executor}`];
+	const busy = Boolean(enrollment?.working || enrollment?.approval);
+	const ready = Boolean(tasks?.ready && !now.app.paused && !busy);
+	const enable = () => act("run-tasks", "thread-host");
+	const open = () => void tedixShell.open("thread-host-app");
+	const taskAction = busy
+		? tasks?.action
+		: connection?.ready && !runner?.enabled && !enrollment?.error
+			? button("Enable tasks", "primary", enable)
+			: undefined;
+	const taskSummary = busy
+		? enrollment?.working || "Waiting for approval."
+		: !connection?.ready
+			? `Connect ${name} first.`
+			: now.app.paused && runner?.enabled
+				? "Tasks are paused on this Mac."
+				: runner?.enabled
+					? ready
+						? "This Mac is ready to receive tasks."
+						: tasks?.sub || "Checking…"
+					: "Allow Tedix to send tasks to this Mac.";
+
+	return [
+		row({
+			key: "thread-host-install",
+			icon: "window",
+			image: now.setup.appIcons?.["thread-host"],
+			title: `Get ${name}`,
+			sub: installed
+				? ""
+				: now.setup.looking
+					? "Looking for the app on this Mac…"
+					: "Open the installer and drag the app to Applications.",
+			control: installed
+				? done("Installed")
+				: now.setup.looking
+					? undefined
+					: el(
+							"span",
+							"controls",
+							checkAgain(),
+							button(
+								`Download ${name}`,
+								"primary",
+								() => void tedixShell.open("install-thread-host"),
+							),
+						),
+		}),
+		row({
+			key: "thread-host-connect",
+			icon: "bubble",
+			title: `Connect ${name} to Tedix`,
+			sub: connection?.ready
+				? "One connection for the agents you use here."
+				: !installed
+					? `Install ${name} first.`
+					: connection?.sub || `Open ${name} and set up at least one agent.`,
+			control: connection?.ready
+				? done("Connected")
+				: (connection?.action ??
+					(desktop && !connection?.working
+						? button(`Open ${name}`, "plain", open)
+						: undefined)),
+			working: connection?.working,
+			failed: connection?.error,
+			details: connection?.details,
+			retry: connection?.retry,
+			cancel: connection?.cancel,
+		}),
+		row({
+			key: "thread-host-tasks",
+			icon: "laptop",
+			title: "Run tasks on this Mac",
+			sub: taskSummary,
+			control: ready ? done("Ready") : taskAction,
+			working: enrollment?.working,
+			failed: !busy ? enrollment?.error : undefined,
+			details: enrollment?.details,
+			retry: enrollment?.error ? enable : undefined,
+			cancel: busy ? tasks?.cancel : undefined,
+		}),
+	];
+}
+
 function screenFor(id: StepId, now: PanelState): Screen {
 	const { app, desktopApps } = now.setup;
 	const openTedix = {
@@ -219,7 +313,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 	}
 
 	const rows = foundTools(now)
-		.filter((tool) => tool.found === "found")
+		.filter((tool) => tool.id !== "thread-host" && tool.found === "found")
 		.map((tool) => {
 			const named = namedAgentTool(tool);
 			const view = toolView(now, named, "connection");
@@ -293,7 +387,6 @@ function screenFor(id: StepId, now: PanelState): Screen {
 	for (const [app, id, name] of [
 		["claude", "claude", "Claude Code"],
 		["chatgpt", "codex", "ChatGPT"],
-		["thread-host", "thread-host", threadHostTitle],
 		["cursor", "cursor", "Cursor"],
 		["antigravity", "antigravity", "Antigravity"],
 		["devin", "devin", "Devin"],
@@ -348,41 +441,45 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			}),
 		);
 	}
-	for (const [id, toolId, name, sub] of [
-		[
-			"thread-host",
-			"thread-host",
-			threadHostTitle,
-			"Run Claude, ChatGPT, OpenCode, Devin and Antigravity together in one app.",
-		],
-		[
-			"opencode",
-			"opencode",
-			"OpenCode",
-			"Coding agent with shared organization models and credentials.",
-		],
-	] as const) {
-		if (
-			rows.length === 0 ||
-			desktopApps[id] ||
-			now.setup.tools.some(
-				(tool) => tool.id === toolId && tool.found !== "absent",
-			)
+	if (
+		!desktopApps.opencode &&
+		!now.setup.tools.some(
+			(tool) => tool.id === "opencode" && tool.found !== "absent",
 		)
-			continue;
+	) {
 		rows.push(
 			row({
-				key: `install:${id}`,
+				key: "install:opencode",
 				icon: "window",
-				title: name,
-				sub,
+				title: "OpenCode",
+				sub: "Coding agent with shared organization models and credentials.",
 				control: button(
-					`Get ${name}`,
+					"Get OpenCode",
 					"plain",
-					() => void tedixShell.open(`install-${id}`),
+					() => void tedixShell.open("install-opencode"),
 				),
 			}),
 		);
+	}
+	if (!desktopApps.chatgpt && !desktopApps.claude && !now.setup.looking) {
+		for (const [id, name] of [
+			["chatgpt", "ChatGPT"],
+			["claude", "Claude"],
+		] as const) {
+			rows.push(
+				row({
+					key: `install:${id}`,
+					icon: "window",
+					title: name,
+					sub: "Opens the official download page in your browser.",
+					control: button(
+						`Get ${name}`,
+						"plain",
+						() => void tedixShell.open(`install-${id}`),
+					),
+				}),
+			);
+		}
 	}
 	// Only a real name: the sign-in may give the email address as the name.
 	const firstName = app.name.includes("@")
@@ -408,50 +505,25 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			}),
 		);
 	}
+	const summary = el("summary", "", "Other apps and credentials (optional)");
+	summary.dataset.key = "optional-apps";
+	const optional = el("details", "optional-apps", summary, ...rows);
+	optional.open = optionalAppsOpen;
+	optional.ontoggle = () => {
+		if (optional.isConnected) optionalAppsOpen = optional.open;
+	};
 	return {
 		headline: "Add Tedix to your apps",
 		sentence: el(
 			"span",
 			"",
 			firstName ? `Welcome, ${firstName}. ` : "",
-			"Tedix works inside the apps you already use. You can change this later in Settings.",
-			looking &&
-				rows.length > 0 &&
-				el("span", "looking", el("span", "spinner"), "Looking for apps…"),
+			`Use ${threadHostTitle} to connect your agents in one place. You can connect individual apps later.`,
 		),
-		rows: rows.length
-			? rows
-			: [
-					row({
-						key: "no-apps",
-						icon: "bubble",
-						title: looking ? "Looking for apps…" : "No apps found yet",
-						sub: looking
-							? "This takes a few seconds."
-							: "Choose an app below, then install it in Applications. Tedix finds it automatically and shows the next steps here.",
-						control: looking && el("span", "spinner"),
-					}),
-					...(
-						[
-							["thread-host", threadHostTitle],
-							["chatgpt", "ChatGPT"],
-							["claude", "Claude"],
-							["opencode", "OpenCode"],
-						] as const
-					).map(([id, name]) =>
-						row({
-							key: `install:${id}`,
-							icon: "bubble",
-							title: name,
-							sub: "Opens the official download page in your browser.",
-							control: button(
-								`Get ${name}`,
-								"plain",
-								() => void tedixShell.open(`install-${id}`),
-							),
-						}),
-					),
-				],
+		rows: [
+			...threadHostRows(now, threadHostTitle),
+			rows.length > 0 && optional,
+		],
 		primary: openTedix,
 	};
 }
@@ -572,7 +644,7 @@ document.addEventListener("keydown", (event) => {
 	const target = event.target as HTMLElement;
 	if (event.key === "Escape") back();
 	// Return on another button presses that button; anywhere else it continues.
-	else if (event.key === "Enter" && target.tagName !== "BUTTON") {
+	else if (event.key === "Enter" && !target.closest("button, summary")) {
 		event.preventDefault();
 		document.getElementById("primary")?.click();
 	}
