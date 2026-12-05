@@ -155,7 +155,14 @@ if (process.env.EXPIRE_DURING_CHECK) {
 printf '%s\t%s\n' "$1 $2 $3 $4" "$PWD" >> "$AUTH_CALLS"
 case "$5 $6" in
   'auth status') reply=auth ;;
-  'work context') reply=work ;;
+  'work context')
+    if [ "$WORK_SCHEMA_ERROR" = 1 ]; then
+      printf '%s\n' '{"message":"Reference not found: #/$defs/__schema0"}'
+      exit 2
+    fi
+    reply=work
+    ;;
+  code\ *) reply=work ;;
   'work attempts') reply=attempts ;;
   *) exit 1 ;;
 esac
@@ -178,6 +185,7 @@ printf '%s\n' "$body"
 			PATH: `${bin}:${process.env.PATH}`,
 			AUTH_FIXTURE: data,
 			AUTH_CALLS: calls,
+			WORK_SCHEMA_ERROR: path === "ordinary" ? "1" : "0",
 			TEDIX_PUSH_ORGANIZATION: "fixture-org",
 			TEDIX_PUSH_WORKSPACE: "fixture-workspace",
 		};

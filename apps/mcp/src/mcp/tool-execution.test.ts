@@ -51,6 +51,7 @@ vi.mock("./generic-task-store", async (importOriginal) => {
 
 import { executeTool, preflightSecretEgress } from "./tool-execution";
 import { emitMcpAuditEvent, trackMcpEvent } from "./utils/analytics";
+import { selectNativeStructuredContent } from "./utils/schema";
 
 interface FakeRpcResult {
 	status: number;
@@ -2129,10 +2130,11 @@ describe("response field selection dispatch", () => {
 				outputSchema: {
 					type: "object",
 					required: ["events", "nextSequence"],
+					$defs: { event: { type: "object", required: ["payload"] } },
 					properties: {
 						events: {
 							type: "array",
-							items: { type: "object", required: ["payload"] },
+							items: { $ref: "#/$defs/event" },
 						},
 						nextSequence: { type: ["integer", "null"] },
 					},
@@ -2152,6 +2154,14 @@ describe("response field selection dispatch", () => {
 			expect(compact.content).toEqual([
 				{ type: "text", text: JSON.stringify(compact.structuredContent) },
 			]);
+			expect(
+				selectNativeStructuredContent(
+					tool.outputSchema,
+					data,
+					compact.structuredContent,
+					true,
+				),
+			).toEqual({ full: data, selected: compact.structuredContent });
 			const full = await executeTool(agent, tool, { detail: "full" }, options);
 			expect(full.structuredContent).toEqual(data);
 			expect(agent.toolHandler.execute).toHaveBeenLastCalledWith(

@@ -247,16 +247,11 @@ if (import.meta.main) {
 			// the window ends; the last answer is printed with the refusal. A
 			// successful read that denies the push still refuses at once.
 			const giveUpAt = Date.now() + 180_000;
+			let args = command;
 			for (let attempt = 1; ; attempt += 1) {
 				const result = spawnSync(
 					"tedix",
-					[
-						"--organization",
-						organization,
-						"--workspace",
-						workspace,
-						...command,
-					],
+					["--organization", organization, "--workspace", workspace, ...args],
 					{
 						cwd: homedir(),
 						env: detachedGitEnv(),
@@ -265,6 +260,40 @@ if (import.meta.main) {
 					},
 				);
 				if (result.status === 0) return JSON.parse(result.stdout);
+				const failure = (result.stdout ?? "") + (result.stderr ?? "");
+				if (
+					args === command &&
+					command[0] === "work" &&
+					command[1] === "context" &&
+					/Reference not found: #\/\$defs\//.test(failure)
+				) {
+					// The native result schema can fail before returning the Work.
+					// Read the same Work using the same login and organization.
+					const input = JSON.stringify({
+						id: command[2],
+						detail: "full",
+						_fields: [
+							"workItem.id",
+							"workItem.orgId",
+							"workItem.disposition",
+							"workItem.workKind",
+						],
+					});
+					args = [
+						"code",
+						`async () => {
+							const { results } = await discover.search({ query: "get_work_items_by_id", limit: 8 });
+							const tool = results.find((entry) => entry.callable === "work.get_work_items_by_id" || entry.callable === "tedix.get_work_items_by_id");
+							if (!tool?.authorized) throw Error("Work read not authorized");
+							const result = tool.callable === "work.get_work_items_by_id"
+								? await work.get_work_items_by_id(${input})
+								: await tedix.get_work_items_by_id({ args: ${input} });
+							return result.workItem;
+						}`,
+						"--json",
+					];
+					continue;
+				}
 				const pause = Math.min(3_000 * attempt, 15_000);
 				if (Date.now() + pause >= giveUpAt) {
 					const last =

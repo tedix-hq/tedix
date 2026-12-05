@@ -147,7 +147,13 @@ export function withWorkReadDetail(tool: AppTool): AppTool {
 		},
 		outputSchema:
 			full && full["x-tedix-provenance"] !== "inferred"
-				? { type: "object", anyOf: [full, compact] }
+				? {
+						type: "object",
+						// Local references still resolve against the document root.
+						...(full.$defs ? { $defs: full.$defs } : {}),
+						...(full.definitions ? { definitions: full.definitions } : {}),
+						anyOf: [full, compact],
+					}
 				: full,
 	};
 	projectedTools.set(tool, projected);
