@@ -117,7 +117,7 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 	protected startOptions(): ContainerStartupOptions {
 		return {
 			image: this.container.images.workstation,
-			instance: "standard-1",
+			instance: "standard-2",
 			enableInternet: false,
 			// Without the rules, a tedi commit to tedix-hq/tedix fails its scan closed.
 			...(this.env.TEDIX_PRIVATE_SCAN_RULES_JSON?.trim()
