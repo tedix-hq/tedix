@@ -535,6 +535,15 @@ function respondingTediId(turn: TurnRow): string | null {
 	return turn.tedi_id ?? (turn.actor_kind === "tedi" ? turn.actor_id : null);
 }
 
+// Prefer a person's own message over a handoff, app request or run report.
+const CHAT_RECIPIENT_TURN = `SELECT t.turn_id FROM turns t
+LEFT JOIN events e ON e.seq = t.first_seq
+WHERE t.conversation_id = c.id ORDER BY (
+	t.actor_kind = 'user' AND json_extract(e.body, '$.handedFrom') IS NULL
+	AND json_extract(e.body, '$.fromAppId') IS NULL
+	AND json_extract(e.body, '$.runReport') IS NULL
+) DESC, t.started_at DESC, t.first_seq DESC LIMIT 1`;
+
 /**
  * Who an approval card names: the one who sent the turn and, when a person
  * addressed a tedi, the tedi that will apply the change.
@@ -2930,14 +2939,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					},
 				]),
 		);
-		// The tedi of each conversation's latest turn, the same way with MAX().
-		const tedis = new Map(
-			this.#store
-				.exec<TurnRow>(
-					"SELECT conversation_id, tedi_id, actor_kind, actor_id, MAX(started_at) AS last_at FROM turns GROUP BY conversation_id",
-				)
-				.map((turn) => [turn.conversation_id, respondingTediId(turn)]),
-		);
 		return this.#store
 			.exec<{
 				id: string;
@@ -2948,8 +2949,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				pinned_at: string | null;
 				running: number;
 				pending_approvals: number;
+				recipient_tedi_id: string | null;
 			}>(
-				`SELECT c.id, c.title, c.updated_at, c.last_turn_at, c.archived_at, c.pinned_at, EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.status = 'running') AS running, (SELECT COUNT(*) FROM approvals a WHERE a.conversation_id = c.id AND a.status = 'pending') AS pending_approvals FROM conversations c WHERE c.archived_at IS ${archived ? "NOT NULL" : "NULL"} ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200`,
+				`SELECT c.id, c.title, c.updated_at, c.last_turn_at, c.archived_at, c.pinned_at,
+				EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.status = 'running') AS running,
+				(SELECT COUNT(*) FROM approvals a WHERE a.conversation_id = c.id AND a.status = 'pending') AS pending_approvals,
+				COALESCE(recipient.tedi_id, CASE recipient.actor_kind WHEN 'tedi' THEN recipient.actor_id END) AS recipient_tedi_id
+				FROM conversations c LEFT JOIN turns recipient ON recipient.turn_id = (${CHAT_RECIPIENT_TURN})
+				WHERE c.archived_at IS ${archived ? "NOT NULL" : "NULL"}
+				ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200`,
 			)
 			.map((row) => ({
 				id: row.id,
@@ -2964,7 +2972,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				...(row.pinned_at ? { pinnedAt: row.pinned_at } : {}),
 				...(usage.has(row.id) ? { usage: usage.get(row.id) } : {}),
 				...(starters.has(row.id) ? { startedBy: starters.get(row.id) } : {}),
-				tediId: tedis.get(row.id) ?? null,
+				tediId: row.recipient_tedi_id,
 			}));
 	}
 
@@ -5547,7 +5555,21 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						);
 						return;
 					case "send_turn": {
-						await assertWorkspaceGuestTedi(this.env, attachment, frame.tediId);
+						const inheritRecipient =
+							!frame.tediId &&
+							frame.answerer !== "agent" &&
+							typeof frame.fromAppId !== "string";
+						const recipient =
+							inheritRecipient && frame.conversationId
+								? this.#conversationRecipientTurn(frame.conversationId)
+								: undefined;
+						const tediId =
+							frame.tediId ?? (recipient ? respondingTediId(recipient) : null);
+						await assertWorkspaceGuestTedi(
+							this.env,
+							attachment,
+							tediId ?? undefined,
+						);
 						const started = await this.sendTurn(scope, {
 							turnId: frame.clientTurnId,
 							...(typeof frame.retryOfTurnId === "string"
@@ -5562,14 +5584,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							text: frame.text,
 							modelId: frame.modelId,
 							attachments: frame.attachments,
-							...(frame.tediId ? { tediId: frame.tediId } : {}),
-							// Nobody picked: the workspace's default tedi answers, unless
-							// the person chose the agent or an app asked for them.
-							...(!frame.tediId &&
-							frame.answerer !== "agent" &&
-							typeof frame.fromAppId !== "string"
-								? { defaultTedi: true }
-								: {}),
+							...(tediId ? { tediId } : {}),
+							...(inheritRecipient && !recipient ? { defaultTedi: true } : {}),
 							...(typeof frame.fromAppId === "string" &&
 							/^[0-9a-f-]{36}$/i.test(frame.fromAppId)
 								? { fromAppId: frame.fromAppId }
@@ -6656,12 +6672,17 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return scope;
 	}
 
-	/** The tedi that answered the conversation's latest turn, or null. */
-	#conversationTediId(conversationId: string): string | null {
-		const [turn] = this.#store.exec<TurnRow>(
-			"SELECT * FROM turns WHERE conversation_id = ? ORDER BY started_at DESC LIMIT 1",
+	#conversationRecipientTurn(conversationId: string): TurnRow | undefined {
+		return this.#store.exec<TurnRow>(
+			`SELECT recipient.* FROM conversations c
+			JOIN turns recipient ON recipient.turn_id = (${CHAT_RECIPIENT_TURN})
+			WHERE c.id = ?`,
 			conversationId,
-		);
+		)[0];
+	}
+
+	#conversationTediId(conversationId: string): string | null {
+		const turn = this.#conversationRecipientTurn(conversationId);
 		return turn ? respondingTediId(turn) : null;
 	}
 

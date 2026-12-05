@@ -47,8 +47,6 @@ export function ChatTediThread({
 }) {
 	const tedis = usePickableTedis();
 	const preference = useChatTediPreference();
-	// What the person picked here; until then an opened chat keeps the tedi
-	// that answered it last, as its list row says.
 	const [selection, setSelection] = useState<{
 		conversationId: string | null;
 		tediId: string | null;
@@ -59,12 +57,17 @@ export function ChatTediThread({
 	const [conversations, setConversations] = useState<
 		readonly ConversationSummary[]
 	>([]);
-	const remembered = tedis.find(({ id }) => id === preference.value);
-	const tediId = picked
+	const savedRecipient = conversationId
+		? conversations.find((row) => row.id === conversationId)?.tediId
+		: preference.value;
+	const tediId = picked ? picked.tediId : savedRecipient;
+	const explicitRecipient = picked
 		? picked.tediId
 		: conversationId
-			? (conversations.find((row) => row.id === conversationId)?.tediId ?? null)
-			: (remembered?.id ?? null);
+			? undefined
+			: preference.value;
+	const loadingRecipient =
+		!picked && (conversationId ? tediId === undefined : !preference.settled);
 	const pick = (id: string | null) => {
 		setSelection({ conversationId, tediId: id });
 		preference.save(id);
@@ -76,9 +79,13 @@ export function ChatTediThread({
 		},
 		[onConversations],
 	);
-	// A tedi answers: never label it as the workspace agent, also while its
-	// name is still being read.
-	const name = useTediName(tediId) ?? (tediId ? "Tedi" : undefined);
+	const name =
+		useTediName(tediId ?? null) ??
+		(tediId
+			? "Tedi"
+			: loadingRecipient
+				? "Loading recipient…"
+				: "Workspace agent");
 	return (
 		<div
 			className="chat-tedi-thread"
@@ -98,11 +105,9 @@ export function ChatTediThread({
 				onConversations={reportConversations}
 				autoFocusComposer
 				embedded
-				tediId={tediId}
-				useWorkspaceAgent={
-					picked?.tediId === null ||
-					(!conversationId && preference.value === null && !tediId)
-				}
+				tediId={explicitRecipient ?? null}
+				useWorkspaceAgent={explicitRecipient === null}
+				loadingRecipient={!conversationId && loadingRecipient}
 				// The person's own private workspace: their chat default model.
 				modelDefault="personChat"
 				placeholder={chatComposerPlaceholder(conversationId !== null)}
@@ -124,11 +129,9 @@ export function ChatTediThread({
 										size="sm"
 										variant="ghost"
 										className="workspace-chat-meta-button"
-										aria-label={`Send to ${name ?? "the workspace agent"}`}
+										aria-label={loadingRecipient ? name : `Send to ${name}`}
 									>
-										<span className="truncate">
-											{name ?? "Workspace agent"}
-										</span>
+										<span className="truncate">{name}</span>
 									</Button>
 								}
 							/>

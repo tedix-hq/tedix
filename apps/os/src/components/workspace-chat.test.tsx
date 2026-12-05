@@ -1682,6 +1682,34 @@ describe("WorkspaceChat", () => {
 		);
 	});
 
+	it("labels a paged reply when its turn metadata arrives later", () => {
+		queryClient.setQueryData<unknown>(tediNamesQueryOptions().queryKey, {
+			data: [{ id: "tedi-support", name: "support", displayName: "Support" }],
+		});
+		const fake = fakeClient("c1");
+		mount(fake);
+		const reply = {
+			seq: 2,
+			at,
+			conversationId: "c1",
+			type: "assistant.done" as const,
+			turnId: "t1",
+			messageId: "reply-1",
+			text: "An answer.",
+		};
+		act(() => fake.feed([reply]));
+		act(() =>
+			fake.feed([
+				{ ...started, respondingTediId: "tedi-support" },
+				{ ...started, seq: 3, turnId: "t2", respondingTediId: null },
+				{ ...reply, seq: 4, turnId: "t2", messageId: "reply-2" },
+			]),
+		);
+		const replies = host.querySelectorAll(".workspace-chat-reply");
+		expect(replies[0]?.textContent).toContain("Support");
+		expect(replies[1]?.textContent).toContain("Workspace agent");
+	});
+
 	it("names the workspace's default tedi in the picker also when it is not on the roster page", () => {
 		queryClient.setQueryData<unknown>(
 			tediRosterQueryOptions(100, { status: "active" }).queryKey,

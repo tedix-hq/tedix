@@ -497,9 +497,17 @@ describe("applyWorkspaceChatEvent", () => {
 		]);
 	});
 
-	it("names the tedi that answers a conversation's latest turn", () => {
+	it("keeps the conversation's recipient when another tedi handles a handoff", () => {
 		const state = applyWorkspaceChatEvents(initialWorkspaceChatState(null), [
 			{ ...turn[0]!, respondingTediId: "tedi-1" } as WorkspaceChatLedgerEvent,
+			{
+				...turn[0]!,
+				seq: 20,
+				at: at(20),
+				turnId: "t2",
+				respondingTediId: "tedi-2",
+				handedFrom: { tediId: "tedi-1" },
+			} as WorkspaceChatLedgerEvent,
 		]);
 		expect(state.conversations[0]?.tediId).toBe("tedi-1");
 	});

@@ -449,11 +449,18 @@ export function applyWorkspaceChatEvent(
 			...(previous?.pinnedAt ? { pinnedAt: previous.pinnedAt } : {}),
 			...(previous?.startedBy ? { startedBy: previous.startedBy } : {}),
 			...(previous?.usage ? { usage: previous.usage } : {}),
-			// Only the latest turn says who answers; an older page keeps it.
+			// A handoff or an automatic reply has its own author, but keeps
+			// the recipient the person was talking to.
 			tediId:
-				previous?.lastTurnAt && previous.lastTurnAt > event.at
+				previous &&
+				((previous.lastTurnAt && previous.lastTurnAt > event.at) ||
+					event.handedFrom ||
+					event.runReport ||
+					event.fromAppId)
 					? (previous.tediId ?? null)
-					: (event.respondingTediId ?? null),
+					: event.handedFrom
+						? event.handedFrom.tediId
+						: (event.respondingTediId ?? null),
 		};
 		state = {
 			...state,
@@ -597,6 +604,9 @@ export function applyWorkspaceChatEvent(
 					attachmentSeq: event.seq,
 					authorId: event.authorId,
 					authorKind: event.authorKind,
+					respondingTediId: event.respondingTediId ?? null,
+					...(event.answererNote ? { answererNote: event.answererNote } : {}),
+					...(event.handedFrom ? { handedFrom: event.handedFrom } : {}),
 				}),
 			);
 			// A message the working turn never read starts this turn instead.

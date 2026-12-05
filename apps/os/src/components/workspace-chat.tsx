@@ -281,6 +281,7 @@ export type WorkspaceChatProps = {
 	tediId?: string | null;
 	/** The host's picker is set explicitly to the workspace agent. */
 	useWorkspaceAgent?: boolean;
+	loadingRecipient?: boolean;
 	/**
 	 * `personChat`: this is the person's own private workspace, so a new chat
 	 * starts on the administrator's default for a person's chat, as a chat
@@ -342,6 +343,7 @@ export function WorkspaceChat({
 	onOpenAgents,
 	tediId = null,
 	useWorkspaceAgent = false,
+	loadingRecipient = false,
 	modelDefault,
 	composerSlot,
 	embedded = false,
@@ -542,7 +544,9 @@ export function WorkspaceChat({
 
 	const chatOff = isLocalAiUnavailable()
 		? (desktopDemoChatOff() ?? LOCAL_AI_UNAVAILABLE)
-		: null;
+		: loadingRecipient
+			? "Loading recipient…"
+			: null;
 	const send = useCallback(
 		(
 			text: string,
@@ -1787,6 +1791,10 @@ function TurnView({
 						kind="tedi"
 						tediNames={tediNames}
 					/>
+				) : turn.respondingTediId === null ? (
+					<Text as="span" role="caption" tone="secondary">
+						Workspace agent
+					</Text>
 				) : null}
 				{turn.answererNote ? (
 					<Text role="caption" tone="secondary">
@@ -2999,10 +3007,13 @@ function Composer({
 		.map((tedi) => ({ id: tedi.id, name: tedi.displayName ?? tedi.name }));
 	// Answers when nobody is picked; offered only when this person may pick it.
 	const defaultTedi = recipients.find((tedi) => tedi.id === defaultTediId);
-	const pickedTedi =
-		pickedTediId === null
-			? defaultTedi
-			: recipients.find((tedi) => tedi.id === pickedTediId);
+	const savedRecipient = state.conversations.find(
+		(row) => row.id === draftConversationId,
+	)?.tediId;
+	const displayedTediId =
+		pickedTediId ??
+		(savedRecipient === undefined ? defaultTediId : savedRecipient);
+	const pickedTedi = recipients.find((tedi) => tedi.id === displayedTediId);
 	const tediLabel = (tedi: { id: string; name: string }) =>
 		tedi.id === defaultTedi?.id
 			? `${tedi.name} (workspace default)`

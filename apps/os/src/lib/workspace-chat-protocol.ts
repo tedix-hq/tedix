@@ -203,7 +203,7 @@ export type ConversationSummary = {
 	 * the conversation stays that agent's run when a person writes in it later.
 	 */
 	startedBy?: { kind: "tedi" | "agent"; id: string };
-	/** The tedi that answered the latest turn; null when the workspace agent did. */
+	/** The conversation's recipient; null for the workspace agent. */
 	tediId?: string | null;
 };
 
@@ -499,7 +499,7 @@ export type WorkspaceChatLedgerEvent =
 			title?: string | null;
 			archivedAt?: string | null;
 			pinnedAt?: string | null;
-			/** The tedi that answered the latest turn; null when the workspace agent did. */
+			/** The conversation's recipient; null for the workspace agent. */
 			tediId?: string | null;
 	  });
 

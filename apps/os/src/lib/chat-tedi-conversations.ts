@@ -43,7 +43,7 @@ export type TediChatListRow = HomeConversation & {
 
 /**
  * The private workspace's conversations as rows of the /chat list, each
- * naming the tedi that answered last, or the workspace agent. Runs an agent
+ * naming the conversation's recipient. Runs an agent
  * started are left out: they are not the person's chats.
  */
 export function tediChatListRows(

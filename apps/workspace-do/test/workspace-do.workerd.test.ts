@@ -10196,6 +10196,7 @@ describe("managing conversations", () => {
 		ws: Stub,
 		privateScope: WorkspaceScope,
 		conversationId: string | null,
+		actorId = "fictional-builder",
 	) {
 		const response = await ws.fetch(
 			new Request("https://workspace.test/subscribe", {
@@ -10203,7 +10204,7 @@ describe("managing conversations", () => {
 					Upgrade: "websocket",
 					"X-Workspace-Org": privateScope.organizationId,
 					"X-Workspace-Id": privateScope.workspaceId,
-					"X-Workspace-Actor-Id": "fictional-builder",
+					"X-Workspace-Actor-Id": actorId,
 					"X-Workspace-Actor-Kind": "user",
 				},
 			}),
@@ -10241,6 +10242,81 @@ describe("managing conversations", () => {
 			close: () => socket.close(1000, "test complete"),
 		};
 	}
+
+	test("plain chat messages keep the selected tedi across a reconnect until the person switches", async () => {
+		const { ws, privateScope } = await fixture();
+		await testEnv.DB.prepare(
+			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+		).run();
+		const send = async (
+			open: Awaited<ReturnType<typeof chat>>,
+			conversationId: string | null,
+			text: string,
+			recipient: { tediId?: string; answerer?: "agent"; fromAppId?: string },
+			respondingTediId: string | null,
+		) => {
+			await ws.scriptModel(privateScope, [{ text: "An answer." }]);
+			const turnId = crypto.randomUUID();
+			open.send({
+				type: "send_turn",
+				clientTurnId: turnId,
+				conversationId,
+				text,
+				...recipient,
+			});
+			await open.got({ type: "turn.started", turnId, respondingTediId });
+			const result = await ws.awaitTurn(privateScope, turnId, 20_000);
+			expect(result.status).toBe("finished");
+			return result.conversationId;
+		};
+		const fresh = await chat(ws, privateScope, null, "u1");
+		let conversationId: string;
+		try {
+			conversationId = await send(
+				fresh,
+				null,
+				"First message",
+				{ tediId: "tedi1" },
+				"tedi1",
+			);
+			await send(fresh, conversationId, "Plain follow-up", {}, "tedi1");
+			await send(
+				fresh,
+				conversationId,
+				"An app request",
+				{ fromAppId: crypto.randomUUID() },
+				null,
+			);
+		} finally {
+			fresh.close();
+		}
+		const reopened = await chat(ws, privateScope, conversationId, "u1");
+		try {
+			const row = expect.objectContaining({
+				id: conversationId,
+				tediId: "tedi1",
+			});
+			expect((await reopened.hello()).conversations).toContainEqual(row);
+			await send(reopened, conversationId, "After reload", {}, "tedi1");
+			expect((await reopened.hello()).conversations).toContainEqual(row);
+			await send(
+				reopened,
+				conversationId,
+				"Switch to the workspace agent",
+				{ answerer: "agent" },
+				null,
+			);
+			await send(
+				reopened,
+				conversationId,
+				"Plain message after switching",
+				{},
+				null,
+			);
+		} finally {
+			reopened.close();
+		}
+	});
 
 	test("chat-list actions persist, reach open chats and refresh the participant's index", async () => {
 		const { ws, privateScope, say } = await fixture();
