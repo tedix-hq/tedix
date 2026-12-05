@@ -62,8 +62,6 @@ export interface AihEnv {
 }
 
 export const MCP_CONSENT_PAGE_URL = "https://os.tedix.dev/oauth/consent";
-// Registrations made before multi-organization consent became the only mode.
-const LEGACY_MCP_CONSENT_PAGE_URL = `${MCP_CONSENT_PAGE_URL}?mode=multi-org`;
 
 // ---------------------------------------------------------------------------
 // MCP Server Management — CRUD via Descope Management API
@@ -239,12 +237,6 @@ export function buildMcpLoginPageURL(): string {
 	return MCP_CONSENT_PAGE_URL;
 }
 
-function isMcpLoginPageURL(value: string | null | undefined): boolean {
-	return (
-		value === MCP_CONSENT_PAGE_URL || value === LEGACY_MCP_CONSENT_PAGE_URL
-	);
-}
-
 /**
  * Default AIH CIMD domain policies for mainstream MCP assistants.
  * The MCP edge separately validates client metadata using its SSRF guards.
@@ -289,12 +281,9 @@ export function hardenDescopeMcpServerRegistration<T extends McpServerRecord>(
 	_env: Pick<AihEnv, "DESCOPE_PROJECT_ID">,
 ): T & McpServerRecord {
 	const dynamicRegistration = server.dynamicRegistration ?? {};
-	const loginPageURL = server.loginPageURL ?? server.loginPageUrl ?? null;
 	return {
 		...server,
-		loginPageURL: isMcpLoginPageURL(loginPageURL)
-			? loginPageURL
-			: buildMcpLoginPageURL(),
+		loginPageURL: buildMcpLoginPageURL(),
 		dynamicRegistration: {
 			...dynamicRegistration,
 			// DCR is the compatibility fallback for clients without CIMD; CIMD is

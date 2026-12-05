@@ -99,35 +99,16 @@ describe("AIH MCP server registration hardening", () => {
 		);
 	});
 
-	it("preserves only the exact legacy multi-organization consent URL", () => {
-		const legacy = "https://os.tedix.dev/oauth/consent?mode=multi-org";
-		const allowed = hardenDescopeMcpServerRegistration(
+	it("replaces the retired multi-organization consent URL", () => {
+		const hardened = hardenDescopeMcpServerRegistration(
 			{
 				id: "connect-server",
 				name: "Tedix Connect",
-				loginPageURL: legacy,
+				loginPageURL: "https://os.tedix.dev/oauth/consent?mode=multi-org",
 			},
 			env,
 		);
-		expect(allowed.loginPageURL).toBe(legacy);
-
-		for (const variant of [
-			"https://os.tedix.dev/oauth/consent?mode=multi-org&extra=1",
-			"https://os.tedix.dev/oauth/consent?mode=multi-org#fragment",
-			"https://os.tedix.dev:443/oauth/consent?mode=multi-org",
-			"https://evil.example/oauth/consent?mode=multi-org",
-		]) {
-			expect(
-				hardenDescopeMcpServerRegistration(
-					{
-						id: "connect-server",
-						name: "Tedix Connect",
-						loginPageURL: variant,
-					},
-					env,
-				).loginPageURL,
-			).toBe("https://os.tedix.dev/oauth/consent");
-		}
+		expect(hardened.loginPageURL).toBe("https://os.tedix.dev/oauth/consent");
 	});
 
 	it("retains token exchange retry on transient 5xx (idempotent issuance)", async () => {
