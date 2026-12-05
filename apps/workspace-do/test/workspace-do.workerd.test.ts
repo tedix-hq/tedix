@@ -6931,16 +6931,18 @@ describe("WorkspaceDO", () => {
 			);
 			const done = await fresh.until(0, "caught_up");
 			const first = fresh.frames.slice(0, done);
-			const shown = seqs(first);
-			expect(chars(first)).toBeLessThan(pageLimit);
+			// The opening history is one frame, not one per event.
+			expect(seqs(first)).toEqual([]);
+			const pages = first.filter((frame) => frame.type === "ledger.page") as {
+				events: Array<{ seq: number }>;
+				hasMore: boolean;
+			}[];
+			expect(pages).toHaveLength(1);
+			const shown = pages[0]!.events.map((event) => event.seq);
+			expect(JSON.stringify(pages[0]!.events).length).toBeLessThan(pageLimit);
 			expect(shown.at(-1)).toBe(fresh.frames[0]?.cursor);
 			expect(shown[0]).toBeGreaterThan(1);
-			expect(first).toContainEqual({
-				type: "ledger.page",
-				conversationId,
-				events: [],
-				hasMore: true,
-			});
+			expect(pages[0]!.hasMore).toBe(true);
 			fresh.socket.send(
 				JSON.stringify({
 					type: "read_ledger",

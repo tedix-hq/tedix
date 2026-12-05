@@ -1162,6 +1162,46 @@ function Thread({
 	});
 	const latestTurn = visibleTurns.at(-1);
 	const latestPromptIndex = repeatedPrompts.lastIndexOf(false);
+	// A long chat draws only its newest turns first; older ones are added as
+	// the person scrolls up, so opening it does not lay out every turn at once.
+	const [drawn, setDrawn] = useState({
+		key: threadKey,
+		count: INITIAL_DRAWN_TURNS,
+	});
+	const drawnCount =
+		drawn.key === threadKey ? drawn.count : INITIAL_DRAWN_TURNS;
+	const firstDrawn = Math.max(0, visibleTurns.length - drawnCount);
+	const keepPlace = useRef<{ turnId: string; offset: number } | null>(null);
+	const drawEarlier = (node: HTMLDivElement) => {
+		if (firstDrawn === 0 || keepPlace.current) return;
+		const top = node.getBoundingClientRect().top;
+		const row = Array.from(node.querySelectorAll("[data-chat-turn-id]")).find(
+			(element) => element.getBoundingClientRect().bottom > top,
+		);
+		const turnId = row?.getAttribute("data-chat-turn-id");
+		if (row && turnId)
+			keepPlace.current = {
+				turnId,
+				offset: row.getBoundingClientRect().top - top,
+			};
+		setDrawn({ key: threadKey, count: drawnCount + DRAWN_TURNS_PAGE });
+	};
+	// Older turns were added above: put the turn the person was reading back
+	// where it was, before paint.
+	useLayoutEffect(() => {
+		const place = keepPlace.current;
+		const node = scroller.current;
+		if (!place || !node) return;
+		keepPlace.current = null;
+		const row = Array.from(node.querySelectorAll("[data-chat-turn-id]")).find(
+			(element) => element.getAttribute("data-chat-turn-id") === place.turnId,
+		);
+		if (row)
+			node.scrollTop +=
+				row.getBoundingClientRect().top -
+				node.getBoundingClientRect().top -
+				place.offset;
+	}, [firstDrawn]);
 	// Before paint, so a thread never shows its top and then jumps down. It
 	// follows new output only while the person is already at the bottom.
 	useLayoutEffect(() => {
@@ -1268,6 +1308,7 @@ function Thread({
 					stick.current =
 						node.scrollHeight - node.scrollTop - node.clientHeight < 48;
 					setAtLatest(stick.current);
+					if (node.scrollTop < 400) drawEarlier(node);
 					if (stick.current) {
 						threadPositions.delete(threadKey);
 					} else {
@@ -1284,7 +1325,7 @@ function Thread({
 				}}
 				ref={scroller}
 			>
-				{hasEarlier && !holding ? (
+				{hasEarlier && firstDrawn === 0 && !holding ? (
 					<Button onClick={onLoadEarlier} size="xs" variant="ghost">
 						Load earlier
 					</Button>
@@ -1315,39 +1356,44 @@ function Thread({
 						) : null}
 					</Empty>
 				) : null}
-				{(holding ? [] : visibleTurns).map((turn, index) => {
-					const last = index === visibleTurns.length - 1;
-					const stopped =
-						turn.status === "cancelled" || turn.status === "error";
-					return (
-						<TurnView
-							reports={reports}
-							onTrackWork={onTrackWork}
-							showPrompt={!repeatedPrompts[index]}
-							key={turn.turnId}
-							workspaceId={workspaceId}
-							canSaveFiles={canSaveFiles}
-							viewerId={viewerId}
-							modelLabel={
-								models.find((model) => model.id === turn.model)?.label ??
-								turn.model
-							}
-							onDecide={onDecide}
-							onApproveAll={onApproveAll}
-							review={review?.turnId === turn.turnId ? review : null}
-							appDraftsInReview={review !== null && review.appDrafts.length > 0}
-							onContinue={last && stopped ? onContinue : null}
-							onRetry={last ? onRetry : null}
-							onEdit={
-								onEdit && latestTurn && index === latestPromptIndex
-									? () => onEdit(latestTurn)
-									: null
-							}
-							turn={turn}
-							tediNames={tediNames}
-						/>
-					);
-				})}
+				{(holding ? [] : visibleTurns.slice(firstDrawn)).map(
+					(turn, drawnIndex) => {
+						const index = firstDrawn + drawnIndex;
+						const last = index === visibleTurns.length - 1;
+						const stopped =
+							turn.status === "cancelled" || turn.status === "error";
+						return (
+							<TurnView
+								reports={reports}
+								onTrackWork={onTrackWork}
+								showPrompt={!repeatedPrompts[index]}
+								key={turn.turnId}
+								workspaceId={workspaceId}
+								canSaveFiles={canSaveFiles}
+								viewerId={viewerId}
+								modelLabel={
+									models.find((model) => model.id === turn.model)?.label ??
+									turn.model
+								}
+								onDecide={onDecide}
+								onApproveAll={onApproveAll}
+								review={review?.turnId === turn.turnId ? review : null}
+								appDraftsInReview={
+									review !== null && review.appDrafts.length > 0
+								}
+								onContinue={last && stopped ? onContinue : null}
+								onRetry={last ? onRetry : null}
+								onEdit={
+									onEdit && latestTurn && index === latestPromptIndex
+										? () => onEdit(latestTurn)
+										: null
+								}
+								turn={turn}
+								tediNames={tediNames}
+							/>
+						);
+					},
+				)}
 				<QueuedMessages
 					messages={queued}
 					onChangeMessage={onChangeQueuedMessage}
@@ -1400,6 +1446,10 @@ function Thread({
 		</div>
 	);
 }
+
+/** Turns a chat draws when it opens, and each time the person scrolls up. */
+const INITIAL_DRAWN_TURNS = 30;
+const DRAWN_TURNS_PAGE = 30;
 
 /** Approves every listed proposal of one reply together. */
 type ApproveAll = (

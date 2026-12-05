@@ -6352,23 +6352,31 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					: { events: [], more: false };
 		let replayEvents = 0;
 		let replayBytes = 0;
-		for (const event of page.events) {
-			const frame = JSON.stringify(this.#withTurnAuthors(event));
-			replayEvents += 1;
-			replayBytes += frame.length;
+		// A cursor replay streams the events it owes one by one. The opening
+		// history of a chat is one ledger.page frame, not up to 1,000 frames.
+		const history = cursor === null && conversationId !== null;
+		if (history) {
+			const frame = JSON.stringify({
+				type: "ledger.page",
+				conversationId,
+				events: page.events.map((event) => this.#withTurnAuthors(event)),
+				hasMore: page.more,
+			} satisfies WireControlFrame);
+			replayEvents = page.events.length;
+			replayBytes = frame.length;
 			ws.send(frame);
+		} else {
+			for (const event of page.events) {
+				const frame = JSON.stringify(this.#withTurnAuthors(event));
+				replayEvents += 1;
+				replayBytes += frame.length;
+				ws.send(frame);
+			}
 		}
 		const last = page.events.at(-1)?.seq;
 		if (cursor !== null && page.more && last !== undefined) {
 			this.#control(ws, { type: "replay.more", cursor: last, conversationId });
 		} else {
-			if (cursor === null && page.more && conversationId)
-				this.#control(ws, {
-					type: "ledger.page",
-					conversationId,
-					events: [],
-					hasMore: true,
-				});
 			this.#control(ws, { type: "caught_up", cursor: latest, conversationId });
 		}
 		workspaceLog.info("Workspace chat socket subscribed", {
