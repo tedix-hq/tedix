@@ -203,8 +203,24 @@ export const OS_TENANT_AUDIT: OsAuditRegistry = {
 	},
 };
 
-/** Shared by `os-workspaces.ts` and `os-workspace-library.ts`. */
+/** Shared by `os-workspaces.ts`, `os-workspace-library.ts` and `os-agent-browser-chat.ts`. */
 export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
+	// The message text stays out of the trail; the turn id finds the chat.
+	"conversations.sendAgentBrowserMessage": {
+		action: "os.agent_browser_chat.message_sent",
+		resourceType: "os_workspace",
+		resourceId: ({ input }) => text(input.workspaceId),
+		metadata: ({ output }) => ({
+			conversationId: text(output.conversationId),
+			turnId: text(output.turnId),
+		}),
+	},
+	"conversations.deleteAgentBrowserChat": {
+		action: "os.agent_browser_chat.deleted",
+		resourceType: "os_workspace",
+		resourceId: ({ input }) => text(input.workspaceId),
+		metadata: ({ input }) => ({ turnId: text(input.turnId) }),
+	},
 	"conversations.declineMove": {
 		action: "os.conversation.move_declined",
 		resourceType: "os_workspace",

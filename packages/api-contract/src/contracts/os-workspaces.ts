@@ -1647,6 +1647,8 @@ export const osWorkspacesContract = oc
 		conversations: oc.router({
 			readAgentBrowserChat: oc
 				.route({
+					method: "GET",
+					path: "/conversations/agent-browser-chat",
 					summary:
 						"Read a verified agent session's test Chat workspace or reply",
 				})
@@ -1654,12 +1656,16 @@ export const osWorkspacesContract = oc
 				.output(AgentBrowserChatReadResultSchema),
 			sendAgentBrowserMessage: oc
 				.route({
+					method: "POST",
+					path: "/conversations/agent-browser-chat/messages",
 					summary: "Start a test chat with one message as a verified agent",
 				})
 				.input(AgentBrowserChatSendInputSchema)
 				.output(AgentBrowserChatTurnSchema),
 			deleteAgentBrowserChat: oc
 				.route({
+					method: "POST",
+					path: "/conversations/agent-browser-chat/delete",
 					summary: "Delete the verified session's own disposable test chat",
 				})
 				.input(AgentBrowserChatDeleteInputSchema)

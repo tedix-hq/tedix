@@ -9,6 +9,7 @@ import {
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { requireOrgId } from "../org-scope";
+import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
 import {
 	AUTHZ,
 	createError,
@@ -20,7 +21,8 @@ import { verifiedExternalAgent } from "./work-items-principal";
 
 const authed = implement(osWorkspacesContract)
 	.$context<BaseContext>()
-	.use(withAuth);
+	.use(withAuth)
+	.use(osAudit(OS_WORKSPACES_AUDIT));
 
 async function requireChatGrant(
 	context: BaseContext,
