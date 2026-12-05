@@ -45,9 +45,15 @@ const statusOutput = z.object({
 	pagination: z.object({ limit: z.literal(1) }),
 });
 
-export function isAgentWorkDocument(path: string): boolean {
-	if (path === "/work" || path === "/work/") return true;
-	const item = itemDocument.exec(path);
+export function isAgentWorkDocument(url: URL): boolean {
+	if (url.pathname === "/work" || url.pathname === "/work/") {
+		const views = url.searchParams.getAll("view");
+		return (
+			!url.searchParams.has("app") &&
+			(views.length === 0 || (views.length === 1 && views[0] === "items"))
+		);
+	}
+	const item = itemDocument.exec(url.pathname);
 	return item !== null && uuid.safeParse(item[1]).success;
 }
 

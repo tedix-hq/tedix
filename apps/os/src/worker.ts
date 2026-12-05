@@ -1216,7 +1216,7 @@ export async function handleOsRequest(
 		agentClaims !== null &&
 		agentGateway !== undefined &&
 		matchesAgentBrowserGateway(agentClaims, agentGateway) &&
-		isAgentWorkDocument(url.pathname) &&
+		isAgentWorkDocument(url) &&
 		isDocumentNavigation(request);
 	if (authorization && agentClaims) {
 		const response = await handleAgentBrowserWork(

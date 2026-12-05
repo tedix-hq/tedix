@@ -412,9 +412,18 @@ describe("agent Workspace checks", () => {
 		expect(
 			(await call("/api/rpc/workItems/create", { method: "POST" })).status,
 		).toBe(403);
-		expect(
-			(await call("/chat", { headers: { Accept: "text/html" } })).status,
-		).toBe(403);
+		for (const path of [
+			"/chat",
+			"/inbox",
+			"/work?view=deck",
+			"/work?view=items&view=deck",
+			"/work?view=items&app=portfolio",
+		]) {
+			expect(
+				(await call(path, { headers: { Accept: "text/html" } })).status,
+				path,
+			).toBe(403);
+		}
 		expect(
 			(await call("/auth/session-broker/status", undefined, "other")).status,
 		).toBe(401);
