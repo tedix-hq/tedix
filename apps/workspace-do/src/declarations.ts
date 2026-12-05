@@ -403,13 +403,14 @@ interface Work {
    * Check local runner activity and accepted Work readiness. The dispatcher totals are
    * available in the sender's private workspace. In a shared workspace, pass a linked
    * projectId for the Work list. hasMoreWork means the page omits some accepted items.
-   * An attemptNumber of zero means no Attempt was recorded. Readiness is an advisory snapshot.
+   * An attemptNumber of zero means no Attempt was recorded. Readiness is an advisory snapshot;
+   * running means a live Attempt holds the item now, and then ready is false.
    */
   runnerHealth(options?: { projectId?: string }): Promise<{
     observedAt: string; projectId: string | null;
-    dispatcher: { runningLanes: number; inFlightJobs: number; lastAdmissionAt: string | null } | null;
+    dispatcher: { runningLanes: number; inFlightJobs: number; lastAdmissionAt: string | null; lanes: Array<{ executor: string; lane: string; inFlight: number; lastAdmissionAt: string | null; topReason: string | null; topReasonCount: number | null }> } | null;
     hasMoreWork: boolean;
-    work: Array<{ id: string; title: string; readiness: string; ready: boolean; reasons: string[]; attemptNumber: number }>;
+    work: Array<{ id: string; title: string; readiness: string; ready: boolean; running: boolean; reasons: string[]; attemptNumber: number }>;
   }>;
   /**
    * File a proposed Work Item when the user asks for one. Recorded; needs approval.

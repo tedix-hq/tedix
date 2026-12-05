@@ -161,6 +161,14 @@ export interface RunnerHealthReport {
 		runningLanes: number;
 		inFlightJobs: number;
 		lastAdmissionAt: string | null;
+		lanes: Array<{
+			executor: string;
+			lane: string;
+			inFlight: number;
+			lastAdmissionAt: string | null;
+			topReason: string | null;
+			topReasonCount: number | null;
+		}>;
 	} | null;
 	hasMoreWork: boolean;
 	work: Array<{
@@ -168,6 +176,7 @@ export interface RunnerHealthReport {
 		title: string;
 		readiness: string;
 		ready: boolean;
+		running: boolean;
 		reasons: string[];
 		attemptNumber: number;
 	}>;

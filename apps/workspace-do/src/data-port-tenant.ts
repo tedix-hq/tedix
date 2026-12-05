@@ -113,6 +113,7 @@ import {
 import {
 	LIVE_WORK_ATTEMPT_RUNTIME_STATES,
 	listLatestWorkAttemptSummaries,
+	listLiveWorkAttemptHolders,
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempts";
 import {
@@ -1865,11 +1866,14 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 			projectIds ? [] : listDispatcherHealthReports(this.deps.core, orgId),
 			projectIds ? null : getDispatcherHealthSettings(this.deps.core, orgId),
 		]);
-		const attempts = await listLatestWorkAttemptSummaries(this.deps.core, {
-			orgId,
-			workItemIds: page.data.map(({ workItem }) => workItem.id),
-			includeAttemptNumber: true,
-		});
+		const [attempts, holders] = await Promise.all([
+			listLatestWorkAttemptSummaries(this.deps.core, {
+				orgId,
+				workItemIds: page.data.map(({ workItem }) => workItem.id),
+				includeAttemptNumber: true,
+			}),
+			listLiveWorkAttemptHolders(this.deps.core, { orgId }),
+		]);
 		const lanes = settings
 			? reports.filter(
 					(report) =>
@@ -1893,13 +1897,25 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 					0,
 				),
 				lastAdmissionAt: admissions?.sort().at(-1) ?? null,
+				lanes: lanes.map((lane) => ({
+					executor: lane.executor,
+					lane: lane.lane,
+					inFlight: lane.duty?.activity?.currentCount ?? 0,
+					lastAdmissionAt: lane.lastAdmissionAt ?? null,
+					topReason: lane.topReason
+						? wrapUntrustedInput(lane.topReason, "dispatch_reason")
+						: null,
+					topReasonCount: lane.topReasonCount ?? null,
+				})),
 			},
 			hasMoreWork: page.hasMore,
 			work: page.data.map(({ workItem, readiness }) => ({
 				id: workItem.id,
 				title: wrapUntrustedInput(workItem.title, "work_item"),
 				readiness: readiness.state,
-				ready: readiness.ready,
+				// A live Attempt holds the item: it is running, whatever readiness says.
+				ready: readiness.ready && !holders.has(workItem.id),
+				running: holders.has(workItem.id),
 				reasons: readiness.reasons.map(({ detail }) =>
 					wrapUntrustedInput(detail, "dispatch_reason"),
 				),
