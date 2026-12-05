@@ -5,4 +5,6 @@
 export const sessionRotationStoreMigrations: Record<string, string> = {
 	"20261124113216_session_rotation_core":
 		'-- Baseline for objects that already hold these tables: IF NOT EXISTS lets\n-- them adopt the chain unchanged. Their shape never changed before this.\nCREATE TABLE IF NOT EXISTS `logout_replay_fingerprints` (\n\t`fingerprint` text PRIMARY KEY,\n\t`logged_out_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE TABLE IF NOT EXISTS `refresh_rotation_state` (\n\t`singleton` integer PRIMARY KEY,\n\t`generation` integer NOT NULL,\n\t`current_fingerprint` text,\n\t`status` text NOT NULL,\n\t`updated_at` integer NOT NULL,\n\tCONSTRAINT "refresh_rotation_state_singleton" CHECK("singleton" = 1),\n\tCONSTRAINT "refresh_rotation_state_status" CHECK("status" IN (\'ready\', \'reauth_required\'))\n);\n',
+	"20261205160538_consumed_refresh_fingerprints":
+		"CREATE TABLE `consumed_refresh_fingerprints` (\n\t`fingerprint` text PRIMARY KEY,\n\t`consumed_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `consumed_refresh_fingerprints_at` ON `consumed_refresh_fingerprints` (`consumed_at`);",
 };

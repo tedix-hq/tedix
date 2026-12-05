@@ -4,8 +4,10 @@ import {
 } from "@tedix/design-tokens/public-page";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
+	isConsumedRefresh,
 	isLogoutReplay,
 	readRefreshRotationState,
+	recordConsumedRefresh,
 	recordLogoutReplay,
 	writeRefreshRotationState,
 } from "@tedix/db/queries/durable-sqlite/session-rotation";
@@ -514,41 +516,33 @@ export class SessionRotationOwner extends DurableObject<BrokerEnv> {
 	): Promise<RotateSessionResult> {
 		const startedAt = Date.now();
 		const state = this.readState();
-		let refreshToken: string;
-
-		if (this.activeRefreshToken) {
-			if (this.activeLineage.has(presentedFingerprint)) {
-				refreshToken = this.activeRefreshToken;
-			} else {
-				// An authenticated Descope flow (inbound-app consent, step-up) may
-				// have advanced the family past our active token. Local memory is
-				// not authority over Descope's session: revalidate the presented
-				// value and adopt only a successful result. A consumed or forged
-				// token fails at Descope and lands in reauth — the owner never
-				// replays an older known token here, so reuse detection stays
-				// untriggered.
-				refreshToken = input.refreshToken;
-			}
-		} else if (!state) {
-			refreshToken = input.refreshToken;
-			this.activeLineage.add(presentedFingerprint);
-		} else if (
-			state.status === "ready" &&
-			state.currentFingerprint === presentedFingerprint
-		) {
-			refreshToken = input.refreshToken;
-			this.activeLineage.add(presentedFingerprint);
-		} else {
-			// A previous local failure is not permanent authority over Descope's
-			// session. Login and consent may replace the DSR, and an adapter defect
-			// may have rejected a token Descope still accepts. Revalidate through
-			// Descope and adopt only a successful result; the intent boundary and
-			// single-flight owner keep retries bounded.
-			refreshToken = input.refreshToken;
+		const activeSuccessor = this.activeLineage.has(presentedFingerprint)
+			? this.activeRefreshToken
+			: null;
+		if (!activeSuccessor && isConsumedRefresh(this.db, presentedFingerprint)) {
+			event(
+				"session_rotation_failure",
+				input,
+				"refresh_chain_invalid",
+				startedAt,
+			);
+			return {
+				ok: false,
+				clearRefreshCookie: false,
+				reason: "refresh_chain_invalid",
+			};
 		}
+		const refreshToken = activeSuccessor ?? input.refreshToken;
 
 		let selected = null;
-		if (!input.tenantId && input.sessionToken) {
+		// A signed DS cannot establish that an unfamiliar DSR is still usable.
+		if (
+			!input.tenantId &&
+			input.sessionToken &&
+			(!state ||
+				(state.status === "ready" &&
+					state.currentFingerprint === presentedFingerprint))
+		) {
 			try {
 				await validateToken(input.sessionToken, {
 					baseUrl: this.env.DESCOPE_BASE_URL,
@@ -624,10 +618,26 @@ export class SessionRotationOwner extends DurableObject<BrokerEnv> {
 
 		const nextFingerprint = await fingerprint(selected.refreshJwt);
 		const generation = (state?.generation ?? 0) + 1;
-		this.commitState({
-			generation,
-			currentFingerprint: nextFingerprint,
-			status: "ready",
+		const consumedFingerprint =
+			refreshToken === selected.refreshJwt
+				? null
+				: activeSuccessor
+					? await fingerprint(activeSuccessor)
+					: presentedFingerprint;
+		this.ctx.storage.transactionSync(() => {
+			if (consumedFingerprint) {
+				const nowMs = Date.now();
+				recordConsumedRefresh(this.db, {
+					fingerprint: consumedFingerprint,
+					nowMs,
+					retainSinceMs: nowMs - AUTH_SESSION_MAX_AGE_SECONDS * 1000,
+				});
+			}
+			this.commitState({
+				generation,
+				currentFingerprint: nextFingerprint,
+				status: "ready",
+			});
 		});
 		this.activeRefreshToken = selected.refreshJwt;
 		this.activeLineage.add(presentedFingerprint);

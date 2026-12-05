@@ -4,7 +4,13 @@
  * Generate migrations with `bun run db:session-rotation-store:generate -- --name <change>`.
  */
 import { sql } from "drizzle-orm";
-import { check, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+	check,
+	index,
+	integer,
+	sqliteTable,
+	text,
+} from "drizzle-orm/sqlite-core";
 
 export const refreshRotationState = sqliteTable(
 	"refresh_rotation_state",
@@ -33,4 +39,13 @@ export const logoutReplayFingerprints = sqliteTable(
 		/** Epoch milliseconds. */
 		loggedOutAt: integer("logged_out_at").notNull(),
 	},
+);
+
+export const consumedRefreshFingerprints = sqliteTable(
+	"consumed_refresh_fingerprints",
+	{
+		fingerprint: text("fingerprint").primaryKey(),
+		consumedAt: integer("consumed_at").notNull(),
+	},
+	(table) => [index("consumed_refresh_fingerprints_at").on(table.consumedAt)],
 );

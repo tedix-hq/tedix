@@ -402,6 +402,15 @@ describe("SessionRotationOwner", () => {
 			"DSR=refresh-from-consent",
 		);
 
+		// Once the queue has drained, a delayed request must not send a
+		// refresh token the broker already consumed back to Descope.
+		await expect(stub.rotate(rotationInput("tenant-one"))).resolves.toEqual({
+			ok: false,
+			clearRefreshCookie: false,
+			reason: "refresh_chain_invalid",
+		});
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+
 		await expect(
 			stub.rotate(rotationInput("tenant-one", "stale-refresh")),
 		).resolves.toEqual({

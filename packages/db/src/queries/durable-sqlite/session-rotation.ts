@@ -2,9 +2,10 @@
  * Reads and writes of one browser session's refresh-rotation state
  * (`session-rotation-store/schema.ts`). Only fingerprints are stored.
  */
-import { eq } from "drizzle-orm";
+import { eq, lt } from "drizzle-orm";
 import type { SessionRotationStoreDb } from "../../session-rotation-store/store";
 import {
+	consumedRefreshFingerprints,
 	logoutReplayFingerprints,
 	refreshRotationState,
 } from "../../session-rotation-store/schema";
@@ -57,6 +58,32 @@ export function isLogoutReplay(
 			.where(eq(logoutReplayFingerprints.fingerprint, fingerprint))
 			.get() !== undefined
 	);
+}
+
+export function isConsumedRefresh(
+	db: SessionRotationStoreDb,
+	fingerprint: string,
+): boolean {
+	return (
+		db
+			.select({ fingerprint: consumedRefreshFingerprints.fingerprint })
+			.from(consumedRefreshFingerprints)
+			.where(eq(consumedRefreshFingerprints.fingerprint, fingerprint))
+			.get() !== undefined
+	);
+}
+
+export function recordConsumedRefresh(
+	db: SessionRotationStoreDb,
+	p: { fingerprint: string; nowMs: number; retainSinceMs: number },
+): void {
+	db.insert(consumedRefreshFingerprints)
+		.values({ fingerprint: p.fingerprint, consumedAt: p.nowMs })
+		.onConflictDoNothing()
+		.run();
+	db.delete(consumedRefreshFingerprints)
+		.where(lt(consumedRefreshFingerprints.consumedAt, p.retainSinceMs))
+		.run();
 }
 
 export function recordLogoutReplay(
