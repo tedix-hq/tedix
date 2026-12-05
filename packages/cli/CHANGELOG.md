@@ -3,6 +3,14 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.43.12 (2026-12-05)
+
+### Patch Changes
+
+- 9ba04de: Remember the working folder for Mac commands in a chat and return a local log path when the output is too long to show in full.
+- dc8b35b: Let tedis apply a multi-file patch, find files by name, and read image previews from a Mac.
+- bb0aad2: A Claude Code or other harness session now uses the machine identity already approved for a second organization instead of asking the owner for another one.
+
 ## 0.43.11 (2026-12-05)
 
 ### Patch Changes
