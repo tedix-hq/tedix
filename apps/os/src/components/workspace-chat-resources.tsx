@@ -30,7 +30,6 @@ export function WorkspaceChatResources({
 	workspaceId: string;
 	onBrowseResources: () => void;
 	onSelect: (file: { outputId: string; title: string }) => void;
-	/** Files picked from the computer; saved to the workspace and added like a drop. */
 	onUploadFiles: (files: File[]) => void;
 	selectedIds: string[];
 	/** Typing continues here once a file is added or the panel closes. */
@@ -66,11 +65,8 @@ export function WorkspaceChatResources({
 			>
 				<PopoverTitle>Add to your message</PopoverTitle>
 				<PopoverDescription>
-					Add up to 5 files from this workspace or from your computer. Files
-					from your computer are saved to this workspace. The assistant can read
-					text, Markdown, code, PDF, spreadsheet, CSV, Word and PowerPoint
-					files; for other files it sees only the name. You can also drop or
-					paste files into the chat.
+					Add up to 5 files per message. Uploads are saved in this workspace
+					chat.
 				</PopoverDescription>
 				{outputs.isError ? (
 					<Text role="caption" tone="error">
@@ -115,7 +111,7 @@ export function WorkspaceChatResources({
 					type="file"
 					multiple
 					className="hidden"
-					aria-label="Choose files from your computer"
+					aria-label="Choose files"
 					onChange={(event) => {
 						const files = Array.from(event.currentTarget.files ?? []);
 						event.currentTarget.value = "";
@@ -131,7 +127,7 @@ export function WorkspaceChatResources({
 					disabled={selectedIds.length >= 5}
 					icon={<UploadSimple size={14} aria-hidden />}
 				>
-					Choose from your computer
+					Upload files
 				</Button>
 				<Button
 					onClick={() => {

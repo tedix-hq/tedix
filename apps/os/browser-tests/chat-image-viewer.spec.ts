@@ -186,13 +186,15 @@ try {
 				.getByRole("textbox", { name: "Message the workspace" })
 				.fill("Sending a picture");
 			await page.getByRole("button", { name: "Add files" }).click();
-			await page
-				.locator('input[aria-label="Choose files from your computer"]')
-				.setInputFiles({
-					name: "sending.png",
-					mimeType: "image/png",
-					buffer: image,
-				});
+			const [picker] = await Promise.all([
+				page.waitForEvent("filechooser"),
+				page.getByRole("button", { name: "Upload files" }).click(),
+			]);
+			await picker.setFiles({
+				name: "sending.png",
+				mimeType: "image/png",
+				buffer: image,
+			});
 			await page.getByRole("button", { name: "Open sending.png" }).waitFor();
 			await page.getByRole("button", { name: "Send", exact: true }).click();
 			const bubble = page.locator('[data-pending="true"] .chat-user-bubble');

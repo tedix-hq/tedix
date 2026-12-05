@@ -954,7 +954,7 @@ describe("WorkspaceChat", () => {
 
 		await openPanel();
 		const picker = document.querySelector<HTMLInputElement>(
-			'input[aria-label="Choose files from your computer"]',
+			'input[aria-label="Choose files"]',
 		)!;
 		Object.defineProperty(picker, "files", {
 			configurable: true,
