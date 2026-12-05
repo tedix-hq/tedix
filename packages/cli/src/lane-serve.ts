@@ -401,6 +401,18 @@ function failedRoute(attempt: WorkAttempt | undefined) {
 	};
 }
 
+function failedRoutingAttempt(item: DispatchItem, previous?: Receipt) {
+	return previous?.outcome === "failed" &&
+		!needsFrontier(routingImportance(routingLabels(item)))
+		? previous.attemptId
+		: undefined;
+}
+
+function toolChoiceKey(item: DispatchItem, failedAttemptId?: string) {
+	const revision = `${item.id}:${item.version}`;
+	return failedAttemptId ? `${revision}:${failedAttemptId}` : revision;
+}
+
 function coordinatorSkip(item: DispatchItem): string | undefined {
 	const plan = dispatchPlan(item);
 	if (!plan.success) return "Work has no ready coordinator selection";
@@ -1463,6 +1475,7 @@ function permanentSkillProofFailure(error: unknown): boolean {
 export function runnerChoice(
 	comments: Pick<WorkItemComment, "body" | "createdAt">[],
 	version: number,
+	afterAttemptId?: string,
 ): Record<string, unknown> | null {
 	for (const comment of [...comments].sort((a, b) =>
 		b.createdAt.localeCompare(a.createdAt),
@@ -1473,7 +1486,12 @@ export function runnerChoice(
 		if (!line) continue;
 		try {
 			const choice: unknown = JSON.parse(line.slice("Runner choice: ".length));
-			if (isRecord(choice) && choice.workVersion === version) return choice;
+			if (
+				isRecord(choice) &&
+				choice.workVersion === version &&
+				(!afterAttemptId || choice.afterAttemptId === afterAttemptId)
+			)
+				return choice;
 		} catch {}
 	}
 	return null;
@@ -6263,14 +6281,14 @@ export class LaneDispatcher {
 					continue;
 				}
 				if (await this.selectAuto(item, previous)) continue;
-				// Clef picks the tool once per revision; a move hands it away.
 				if (await this.chooseTool(item, previous)) continue;
 				// A capacity pause is never held, so it would cost a Work read on
 				// every retry; routing is local and preparation routes again.
 				const route = (() => {
 					try {
 						return (
-							this.routeWithPick(item, this.policy).route ?? this.route(item)
+							this.routeWithPick(item, this.policy, previous).route ??
+							this.route(item)
 						);
 					} catch (error) {
 						if (error instanceof LocalExecutorCapacityError) return error;
@@ -8240,17 +8258,24 @@ export class LaneDispatcher {
 		return menu.filter((choice) => isFrontierChoice(choice, menuMarksFrontier));
 	}
 
-	private routeWithPick(item: DispatchItem, policy: RoutingPolicy) {
+	private routeWithPick(
+		item: DispatchItem,
+		policy: RoutingPolicy,
+		previous?: Receipt,
+	) {
 		if (!this.canChooseSettings(item, policy) || !clefDecides(policy))
 			return {};
 		const reassignment = item.metadata?.idleReassignment;
+		const failedAttemptId = failedRoutingAttempt(item, previous);
 		const saved =
-			isRecord(reassignment) && reassignment.version === item.version
+			!failedAttemptId &&
+			isRecord(reassignment) &&
+			reassignment.version === item.version
 				? reassignment.reason === "chosen" &&
 					reassignment.to === assignedExecutor(item)
 					? reassignment.routingPick
 					: undefined
-				: this.toolChoices?.get(`${item.id}:${item.version}`);
+				: this.toolChoices?.get(toolChoiceKey(item, failedAttemptId));
 		const parsed = runnerRoutingPickSchema.safeParse(saved);
 		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
 			return {};
@@ -8294,10 +8319,9 @@ export class LaneDispatcher {
 
 	/**
 	 * Clef picks the tool for Work that is not kept on one, from the tools
-	 * available now, once per Work revision. True when the Work moved to
-	 * another tool and leaves this runner. Clef unavailable, slow, unsure or
-	 * answering outside the offer leaves the routing rules in charge; the
-	 * task says which happened.
+	 * available now, once per Work revision or failed Attempt. True when the
+	 * Work moved to another tool. The routing rules handle unavailable or
+	 * unusable recommendations.
 	 */
 	private async chooseTool(
 		item: DispatchItem,
@@ -8305,13 +8329,16 @@ export class LaneDispatcher {
 		eligible: readonly LocalExecutor[] = policyExecutors(this.policy),
 	): Promise<boolean> {
 		const from = String(assignedExecutor(item));
+		const failedAttemptId = failedRoutingAttempt(item, previous);
 		const receipt = item.metadata?.idleReassignment as
 			| { reason?: string; version?: number }
 			| undefined;
 		if (
 			!clefDecides(this.policy) ||
 			!this.canChooseSettings(item, this.policy) ||
-			(receipt?.reason === "chosen" && receipt.version === item.version) ||
+			(!failedAttemptId &&
+				receipt?.reason === "chosen" &&
+				receipt.version === item.version) ||
 			// This revision's last start was refused as not startable (approval,
 			// purpose, budget): another tool cannot start it either. Asked again
 			// once a start gets past admission. No extra board read.
@@ -8319,7 +8346,7 @@ export class LaneDispatcher {
 			isNotBeforeDeferral(previous)
 		)
 			return false;
-		const key = `${item.id}:${item.version}`;
+		const key = toolChoiceKey(item, failedAttemptId);
 		const file = join(this.directory, "tool-choices.state");
 		if (!this.toolChoices) {
 			try {
@@ -8499,6 +8526,7 @@ export class LaneDispatcher {
 		}
 		const choice = {
 			workVersion: item.version,
+			...(failedAttemptId ? { afterAttemptId: failedAttemptId } : {}),
 			at: new Date(now).toISOString(),
 			...answer,
 			modelRecommendation: answer,
@@ -8609,8 +8637,8 @@ export class LaneDispatcher {
 		// Fair test routing, same as the rules path: a share of comparable low
 		// and medium risk routine Work goes to another eligible choice than the
 		// pick, preferring the least measured, recorded on the choice. The
-		// routing mode caps the share. Never on high or critical risk, high
-		// or urgent priority, or Work pinned to one agent.
+		// routing mode caps the share. Retrying a failed Attempt uses the
+		// escalation rather than a draw.
 		const share = Math.min(
 			this.policy.explorationShare ?? 0.15,
 			answer.scoring?.explorationShare ?? 1,
@@ -8637,8 +8665,9 @@ export class LaneDispatcher {
 		const explores =
 			!useCapacityBalance &&
 			!frontierFloor &&
+			!failedAttemptId &&
+			!answer.scoring?.escalatedFrom &&
 			(item.riskLevel === "low" || item.riskLevel === "medium") &&
-			routingLabels(item).risk !== "high" &&
 			alternatives.length > 0 &&
 			share > 0 &&
 			explorationBucket(item.id, "explore") < share;
@@ -9202,7 +9231,11 @@ export class LaneDispatcher {
 			);
 			if (!adopted && identityApproval)
 				throw new RunnerIdentityApprovalError(identityApproval);
-			const chosen = adopted || retry ? {} : this.routeWithPick(item, policy);
+			const failedAttemptId = failedRoutingAttempt(item, previous);
+			const chosen =
+				adopted || retry?.capacityRefused || (retry && !failedAttemptId)
+					? {}
+					: this.routeWithPick(item, policy, previous);
 			const routed = adopted
 				? (() => {
 						try {
@@ -9347,7 +9380,11 @@ export class LaneDispatcher {
 					`its model pin names ${[...new Set(modelPins.map((pin) => pin.executor))].join(", ")}`,
 				);
 			receipt.model = selection.model;
-			const clef = runnerChoice(detail.comments ?? [], item.version);
+			const clef = runnerChoice(
+				detail.comments ?? [],
+				item.version,
+				failedAttemptId,
+			);
 			const routingMode = ResolvedRoutingModeSchema.safeParse(
 				clef?.routingMode,
 			);

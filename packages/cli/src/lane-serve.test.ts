@@ -7184,7 +7184,16 @@ describe("dispatcher admission", () => {
 	);
 
 	it.each([
-		["accepts", "high", "high", 0.9, "fast-example", "high", "Clef"],
+		["accepts high risk", "high", "high", 0.9, "fast-example", "high", "Clef"],
+		[
+			"accepts critical risk",
+			"critical",
+			"high",
+			0.9,
+			"fast-example",
+			"high",
+			"Clef",
+		],
 		["explores", "medium", "high", 0.9, "deep-example", "low", "Clef"],
 		[
 			"rejects an unoffered effort",
@@ -7219,6 +7228,13 @@ describe("dispatcher admission", () => {
 				fixture();
 			items.splice(1);
 			items[0]!.riskLevel = riskLevel;
+			if (riskLevel === "critical")
+				control.comments.push({
+					authorType: "user",
+					authorId: "fictional-owner",
+					body: "Delegation: codex Run the fictional fixture.",
+					createdAt: new Date().toISOString(),
+				});
 			// Both are frontier, so high risk Work may run either.
 			const menu = [
 				{
@@ -7285,10 +7301,18 @@ describe("dispatcher admission", () => {
 						effort: launchedEffort,
 						decider,
 						reason: expect.any(String),
+						clef: {
+							exploration: riskLevel === "medium" ? { share: 1 } : null,
+						},
 					},
 				},
 			});
-			expect(control.comments[0]?.body).toContain(
+			expect(
+				control.comments.find(
+					({ body }) =>
+						typeof body === "string" && body.includes("\nRunner choice: "),
+				)?.body,
+			).toContain(
 				decider === "rules"
 					? "the routing rules decide"
 					: "Clef chose Codex on fast-example at high effort",
@@ -7297,17 +7321,60 @@ describe("dispatcher admission", () => {
 	);
 
 	it.each([
-		["adaptive", 0.7, 0.1, "fast-example", "deep-example"],
-		["quality", 0.8, 0.05, "deep-example", "deep-example"],
-		["economy", 0.9, 0.15, "deep-example", "fast-example"],
+		["adaptive", 0.7, 0.1, "fast-example", "deep-example", null],
+		["quality", 0.8, 0.05, "deep-example", "deep-example", null],
+		["economy", 0.9, 0.15, "deep-example", "fast-example", null],
+		["adaptive", 0.7, 0.1, "deep-example", "deep-example", "other runner"],
+		["adaptive", 0.7, 0.1, "deep-example", "deep-example", "this runner"],
 	] as const)(
-		"applies and records the organization’s %s success bar and exploration share",
-		async (mode, bar, share, recommended, dispatched) => {
+		"records %s routing (bar %f, exploration share %f, %s to %s, failed on %s)",
+		async (mode, bar, share, recommended, dispatched, failedOn) => {
 			const { restart, deps, items, events, dir, config, releases, control } =
 				fixture();
 			// This Work buckets at about 7.9%, between Quality and Adaptive.
-			items.splice(0, items.length, { ...item(25), riskLevel: "low" });
-			const menu = [{ model: "fast-example" }, { model: "deep-example" }];
+			const work = { ...item(25), riskLevel: "low" } as const;
+			items.splice(0, items.length, work);
+			const menu = [
+				{ model: "fast-example", difficulty: "mechanical" },
+				{ model: "deep-example", difficulty: "general" },
+			];
+			const lastFailure = failedOn
+				? { tool: "codex", model: "fast-example", effort: null }
+				: null;
+			if (failedOn === "this runner") {
+				control.history.data = [
+					{
+						id: "old-attempt",
+						outcome: "failed",
+						metadata: { dispatchVersion: work.version },
+					},
+				];
+				writeFileSync(
+					join(dir, `${work.id}-${work.version}.json`),
+					JSON.stringify({
+						itemId: work.id,
+						version: work.version,
+						phase: "settled",
+						outcome: "failed",
+						attemptId: "old-attempt",
+					}),
+				);
+				writeFileSync(
+					join(dir, "tool-choices.state"),
+					JSON.stringify([
+						[
+							`${work.id}:${work.version}`,
+							{
+								executor: "codex",
+								model: "fast-example",
+								effort: null,
+								decider: "Clef",
+								reason: "Previous pick",
+							},
+						],
+					]),
+				);
+			}
 			config.routingConfig = join(dir, "routing.json");
 			writeFileSync(
 				config.routingConfig,
@@ -7322,10 +7389,11 @@ describe("dispatcher admission", () => {
 				source: "organization",
 				economySuccessFloor: 0.9,
 			} as const;
-			const choices = menu.map(({ model }) => ({
+			const choices = menu.map(({ model, difficulty }) => ({
 				key: model,
 				tool: "codex",
 				model,
+				difficulty,
 				effort: null,
 				frontier: false,
 			}));
@@ -7344,6 +7412,7 @@ describe("dispatcher admission", () => {
 						})),
 						sameKind: null,
 						mode: routingMode,
+						lastFailure,
 					});
 					return {
 						status: "ok",
@@ -7386,7 +7455,15 @@ describe("dispatcher admission", () => {
 						configuredModel: dispatched,
 						model: dispatched,
 						clef: {
-							scoring: { bar, explorationShare: share, chosen: recommended },
+							...(failedOn === "this runner"
+								? { afterAttemptId: "old-attempt" }
+								: {}),
+							scoring: {
+								bar,
+								explorationShare: share,
+								chosen: recommended,
+								escalatedFrom: failedOn ? "codex fast-example" : null,
+							},
 							exploration: recommended === dispatched ? null : { share },
 						},
 					},
