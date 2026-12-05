@@ -331,6 +331,7 @@ function fixture({
 		machineAdmission: machineAdmission({
 			directory: join(dir, "machine-admission"),
 			configRoot: dir,
+			load: () => ({ load1: 0, cores: 8 }),
 			memory: () => ({ availableBytes: 64 * 1024 ** 3, pressure: "normal" }),
 		}),
 		hasRepository: (folder) => !folder.endsWith("no-repository"),
@@ -13091,72 +13092,101 @@ it("reports only repeated skips for accepted tasks assigned to the runner", asyn
 	expect(health().entries).toEqual([]);
 });
 
-it("holds pass and requested admissions under memory pressure and records readiness", async () => {
-	const f = fixture();
-	f.items.splice(1);
-	let pressure: "warning" | "normal" = "warning";
-	f.deps.machineAdmission = machineAdmission({
-		directory: join(f.dir, "machine-admission"),
-		configRoot: f.dir,
-		memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure }),
-	});
-	const dispatcher = f.restart();
-	writeDispatcherHealthSource(f.dir, options);
-	await dispatcher.tick();
-	await dispatcher.tick();
-	await dispatcher.startRequested(f.items[0]!.id);
-	expect(f.events.some((event) => event.verb === "start")).toBe(false);
-	expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
-		"Memory pressure is warning",
-	);
-	expect(
-		JSON.parse(readFileSync(join(f.dir, "health-source.json"), "utf8")).skips
-			.entries,
-	).toMatchObject([
-		{
-			workItemId: f.items[0]!.id,
-			reason: "Memory pressure is warning; new runs are held",
-		},
-	]);
-	pressure = "normal";
-	await dispatcher.tick();
-	await until(() => f.releases.length === 1);
-	f.releases[0]!();
-	await dispatcher.drain();
-	expect(
-		f.events.filter(
-			(event) => event.verb === "start" && event.args[4] === "work",
-		),
-	).toHaveLength(1);
-});
+it.each(["memory", "load"] as const)(
+	"holds pass and requested admissions under %s pressure and records readiness",
+	async (resource) => {
+		const f = fixture();
+		f.items.splice(1);
+		let overloaded = true;
+		f.deps.machineAdmission = machineAdmission({
+			directory: join(f.dir, "machine-admission"),
+			configRoot: f.dir,
+			load: () => ({
+				load1: overloaded && resource === "load" ? 17 : 0,
+				cores: 8,
+			}),
+			memory: () => ({
+				availableBytes: 32 * 1024 ** 3,
+				pressure: overloaded && resource === "memory" ? "warning" : "normal",
+			}),
+		});
+		const reason =
+			resource === "load"
+				? "1-minute load 17.0 reached the limit of 16 (2× 8 CPU cores); new runs are held"
+				: "Memory pressure is warning; new runs are held";
+		const dispatcher = f.restart();
+		writeDispatcherHealthSource(f.dir, options);
+		await dispatcher.tick();
+		await dispatcher.tick();
+		await dispatcher.startRequested(f.items[0]!.id);
+		expect(f.events.some((event) => event.verb === "start")).toBe(false);
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+			reason,
+		);
+		expect(
+			JSON.parse(readFileSync(join(f.dir, "health-source.json"), "utf8")).skips
+				.entries,
+		).toMatchObject([
+			{
+				workItemId: f.items[0]!.id,
+				reason,
+			},
+		]);
+		overloaded = false;
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await dispatcher.drain();
+		expect(
+			f.events.filter(
+				(event) => event.verb === "start" && event.args[4] === "work",
+			),
+		).toHaveLength(1);
+	},
+);
 
-it("rechecks memory after preparation before admission", async () => {
-	const f = fixture();
-	f.items.splice(1);
-	let pressure: "normal" | "warning" = "normal";
-	f.deps.machineAdmission = machineAdmission({
-		directory: join(f.dir, "machine-admission"),
-		configRoot: f.dir,
-		memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure }),
-	});
-	const install = f.deps.installDependencies!;
-	f.deps.installDependencies = async (repo) => {
-		await install(repo);
-		pressure = "warning";
-	};
-	const dispatcher = f.restart();
-	await dispatcher.tick();
-	await dispatcher.drain();
-	expect(
-		f.events.filter(
-			(event) => event.verb === "start" && event.args[4] === "work",
-		),
-	).toHaveLength(0);
-	expect(f.releases).toHaveLength(0);
-	expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
-		"Memory pressure is warning",
-	);
-});
+it.each([
+	["memory", "Memory pressure is warning"],
+	["load", "1-minute load 17.0 reached the limit of 16"],
+	["disk", "150 GB of free disk space is required"],
+] as const)(
+	"rechecks %s after preparation before admission",
+	async (resource, reason) => {
+		const f = fixture();
+		f.items.splice(1);
+		let prepared = false;
+		f.deps.machineAdmission = machineAdmission({
+			directory: join(f.dir, "machine-admission"),
+			configRoot: f.dir,
+			load: () => ({
+				load1: prepared && resource === "load" ? 17 : 0,
+				cores: 8,
+			}),
+			memory: () => ({
+				availableBytes: 32 * 1024 ** 3,
+				pressure: prepared && resource === "memory" ? "warning" : "normal",
+			}),
+		});
+		const install = f.deps.installDependencies!;
+		f.deps.installDependencies = async (repo) => {
+			await install(repo);
+			prepared = true;
+			if (resource === "disk") f.control.freeDiskBytes = 149_000_000_000;
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(
+			f.events.filter(
+				(event) => event.verb === "start" && event.args[4] === "work",
+			),
+		).toHaveLength(0);
+		expect(f.releases).toHaveLength(0);
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+			reason,
+		);
+	},
+);
 
 it("caps pass admissions and prevents requested starts bypassing machine slots", async () => {
 	const f = fixture();
@@ -13193,7 +13223,7 @@ it("holds new admissions on low disk and still reclaims checkouts", async () => 
 	writeDispatcherHealthSource(dir, options);
 	const run = join(dir, "runs", `${item(9).id}-1`);
 	mkdirSync(join(run, "repo"), { recursive: true });
-	control.freeDiskBytes = MIN_FREE_DISK_BYTES - 1;
+	control.freeDiskBytes = 149_999_999_999;
 	control.cleanupRemoves = true;
 	await dispatcher.tick();
 	await dispatcher.drain();
@@ -13203,11 +13233,15 @@ it("holds new admissions on low disk and still reclaims checkouts", async () => 
 		'"event":"disk-low"',
 	);
 	await dispatcher.tick();
+	await dispatcher.startRequested(items[0]!.id);
 	expect(
 		JSON.parse(readFileSync(join(dir, "health-source.json"), "utf8")).skips
 			.entries,
 	).toMatchObject([
-		{ workItemId: items[0]!.id, reason: "The runner is low on disk space" },
+		{
+			workItemId: items[0]!.id,
+			reason: expect.stringContaining("150 GB of free disk space is required"),
+		},
 	]);
 	expect(events.some((event) => event.verb === "start")).toBe(false);
 	events.splice(0);
@@ -13317,7 +13351,7 @@ it("reclaims an expired run on startup without cap pressure while its result sti
 		return repo;
 	});
 	control.cleanupRemoves = true;
-	let free = 100 * 1024 ** 3;
+	let free = 200 * 1024 ** 3;
 	deps.freeDiskBytes = () => free;
 	const cleanup = deps.cleanup!;
 	deps.cleanup = async (...args) => {

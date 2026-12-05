@@ -117,7 +117,7 @@ it("reports coordinator holds without widening admission reads, and samples once
 			available: () => ({ available: true }),
 			preflight: async () => undefined,
 			budgets: () => ({}),
-			freeDiskBytes: () => 100 * 1024 ** 3,
+			freeDiskBytes: () => 200 * 1024 ** 3,
 			cli: async <T>(args: string[]): Promise<T> => {
 				const verb = args[5];
 				const input = JSON.parse(args[args.indexOf("--input") + 1] || "{}");
@@ -236,7 +236,7 @@ it.each(["unreachable", "held", "retained worktree", "quota", "free donor"])(
 					devinAvailability: () => ({ available: true }),
 					available: () => ({ available: true }),
 					preflight: async () => undefined,
-					freeDiskBytes: () => 100 * 1024 ** 3,
+					freeDiskBytes: () => 200 * 1024 ** 3,
 					budgets: () =>
 						state === "quota"
 							? {

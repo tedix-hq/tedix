@@ -226,7 +226,10 @@ import {
 } from "./lane-process-recovery";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { diskUsage } from "./lane-retention";
-import { machineAdmission } from "./lane-machine-admission";
+import {
+	machineAdmission,
+	type MachineRunReservation,
+} from "./lane-machine-admission";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { beginFileLock } from "./local-file-lock";
@@ -1164,7 +1167,7 @@ const DEFERRED_RETRY_MS = 60 * 60_000;
  * Below this much free disk under the dispatcher directory no new Work is
  * admitted; a lane checkout with dependencies takes about 2.5 GB.
  */
-export const MIN_FREE_DISK_BYTES = 10 * 1024 ** 3;
+export const MIN_FREE_DISK_BYTES = 150_000_000_000;
 /**
  * Retained checkouts under `runs/` stay below this ceiling once their runs
  * settle; `--checkout-cap-gb` or `TEDIX_LANE_CHECKOUT_CAP_GB` overrides it.
@@ -5273,15 +5276,14 @@ export class LaneDispatcher {
 							? "A maintenance task for it is running here"
 							: record && !neverSent
 								? "This runner already has a record of this revision"
-								: this.deps.freeDiskBytes(this.directory) < MIN_FREE_DISK_BYTES
-									? "Not enough free disk space"
-									: dispatchSkip(
-											item,
-											[],
-											this.options.executor,
-											this.isCoordinated,
-											await this.runnerRepository(),
-										);
+								: (this.diskHoldReason() ??
+									dispatchSkip(
+										item,
+										[],
+										this.options.executor,
+										this.isCoordinated,
+										await this.runnerRepository(),
+									));
 				if (!item || skip) {
 					this.log(
 						"request-skipped",
@@ -5542,14 +5544,8 @@ export class LaneDispatcher {
 					reason: tool.description,
 				};
 		}
-		const freeDisk = this.deps.freeDiskBytes(this.directory);
-		const diskLow = freeDisk < MIN_FREE_DISK_BYTES;
-		if (diskLow)
-			this.log(
-				"disk-low",
-				undefined,
-				`${(freeDisk / 1024 ** 3).toFixed(1)} GB free under the dispatcher directory is below ${MIN_FREE_DISK_BYTES / 1024 ** 3} GB; new admissions are held until checkouts are reclaimed`,
-			);
+		const diskHold = this.diskHoldReason();
+		if (diskHold) this.log("disk-low", undefined, diskHold);
 		let offset = 0;
 		this.settlementChecked.clear();
 		let retained: Receipt[];
@@ -5822,11 +5818,11 @@ export class LaneDispatcher {
 		const preflightFailed =
 			this.options.executor !== "any-local" &&
 			this.availability[this.options.executor]?.preflightFailed;
-		const admissionPause = diskLow
-			? "The runner is low on disk space"
-			: preflightFailed
+		const admissionPause =
+			diskHold ??
+			(preflightFailed
 				? "The executor preflight check failed"
-				: (machine.holdReason ?? undefined);
+				: machine.holdReason);
 		const healthSource = existsSync(join(this.directory, "health-source.json"));
 		// Owner-answer reads and previously unready starts must wait until the
 		// whole list is walked, so they cannot delay fresh starts on later pages.
@@ -6544,7 +6540,7 @@ export class LaneDispatcher {
 		}
 		for (const reason of this.idleItems.values()) idle[reason]++;
 		recordDispatcherIdle(this.directory, idle);
-		if (!diskLow && !this.preparing.size) await this.takeIdleWork();
+		if (!admissionPause && !this.preparing.size) await this.takeIdleWork();
 		return true;
 	}
 	private async takeIdleWork() {
@@ -8209,8 +8205,7 @@ export class LaneDispatcher {
 			!this.identityApproval(executor) &&
 			(budget?.backoffUntil ?? 0) <= now &&
 			!this.unavailable.has(executor) &&
-			(agentTraits(executor).unboundedConcurrency ||
-				tool?.maxRunning === undefined ||
+			(tool?.maxRunning === undefined ||
 				(load[executor]?.running ?? 0) < tool.maxRunning) &&
 			!allowance.pace?.floorReached &&
 			!(
@@ -9058,11 +9053,21 @@ export class LaneDispatcher {
 			});
 		this.running.set(row.itemId, task);
 	}
+	private diskHoldReason() {
+		const freeBytes = this.deps.freeDiskBytes(this.directory);
+		if (freeBytes < MIN_FREE_DISK_BYTES)
+			return `At least ${MIN_FREE_DISK_BYTES / 1e9} GB of free disk space is required (${(freeBytes / 1e9).toFixed(1)} GB available); new runs are held`;
+	}
 	private async execute(
 		candidate: DispatchItem,
 		previous?: Receipt,
 		adopt?: WorkAttempt,
 	) {
+		const diskHold = !adopt && this.diskHoldReason();
+		if (diskHold) {
+			this.log("disk-low", candidate.id, diskHold);
+			return;
+		}
 		const reservation = this.deps.machineAdmission.reserve(
 			this.path(candidate),
 			!!adopt,
@@ -9079,7 +9084,7 @@ export class LaneDispatcher {
 		}
 		this.preparing.add(candidate.id);
 		try {
-			await this.prepareAndRun(candidate, reservation.token, previous, adopt);
+			await this.prepareAndRun(candidate, reservation, previous, adopt);
 		} finally {
 			this.finishPreparation(candidate.id);
 			reservation.release();
@@ -9087,7 +9092,7 @@ export class LaneDispatcher {
 	}
 	private async prepareAndRun(
 		candidate: DispatchItem,
-		machineReservation: string,
+		reservation: MachineRunReservation,
 		previous?: Receipt,
 		adopt?: WorkAttempt,
 	) {
@@ -9112,7 +9117,7 @@ export class LaneDispatcher {
 			title: candidate.title,
 			version: candidate.version,
 			phase: "preparing",
-			machineReservation,
+			machineReservation: reservation.token,
 			decisionResponseId:
 				isRecord(candidate.metadata?.decisionContinuation) &&
 				typeof candidate.metadata.decisionContinuation.responseId === "string"
@@ -9645,6 +9650,19 @@ export class LaneDispatcher {
 						item.id,
 						`${retry ? `${retry.provider ?? "prior provider"} (${retry.tier}) → ` : ""}${selection.model ?? executor} (${selection.tier ?? "direct runner"})${selection.skipped.length ? `; skipped ${selection.skipped.join("; ")}` : ""}`,
 					);
+			}
+			const maxRunning = policy.tools?.[executor]?.maxRunning;
+			if (
+				!adopted &&
+				executorTraits.probeKind === "hosted" &&
+				maxRunning !== undefined
+			) {
+				const hold = reservation.claimExecutor(executor, maxRunning);
+				if (hold) {
+					preflightPaused = true;
+					this.log("machine-admission-held", item.id, hold);
+					return;
+				}
 			}
 			// Retry eligibility is the server's call: admission refuses a revision a
 			// verifier rejected and one whose crash budget is spent.
@@ -10269,11 +10287,12 @@ export class LaneDispatcher {
 				if (health?.preflightFailed)
 					throw new LocalExecutorPreflightError(health.reason);
 				const machine = this.deps.machineAdmission.status(path);
-				if (machine.holdReason) {
+				const hold = this.diskHoldReason() ?? machine.holdReason;
+				if (hold) {
 					preflightPaused = true;
-					receipt.note = machine.holdReason;
-					this.admissionErrors.set("runner", machine.holdReason);
-					this.log("machine-admission-held", item.id, JSON.stringify(machine));
+					receipt.note = hold;
+					this.admissionErrors.set("runner", hold);
+					this.log("machine-admission-held", item.id, hold);
 					return;
 				}
 				receipt.admissionState = "unknown";

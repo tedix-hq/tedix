@@ -9,7 +9,7 @@ import {
 	renameSync,
 	writeFileSync,
 } from "node:fs";
-import { freemem, homedir, userInfo } from "node:os";
+import { cpus, freemem, homedir, loadavg, userInfo } from "node:os";
 import {
 	basename,
 	dirname,
@@ -41,6 +41,7 @@ const State = z.object({
 			receipt: z.string(),
 			token: z.string(),
 			receiptSeen: z.boolean().optional(),
+			executor: z.string().optional(),
 		}),
 	),
 });
@@ -55,6 +56,13 @@ export interface MachineAdmissionStatus {
 	holdReason: string | null;
 	availableMemoryBytes?: number;
 	memoryPressure?: MachineMemory["pressure"];
+}
+
+export interface MachineRunReservation {
+	status: MachineAdmissionStatus;
+	token: string;
+	claimExecutor: (executor: string, cap: number) => string | null;
+	release: () => void;
 }
 
 /** macOS free pages alone exclude reclaimable inactive and speculative pages. */
@@ -171,6 +179,7 @@ export function machineAdmission(
 		directory?: string;
 		configRoot?: string;
 		memory?: () => MachineMemory;
+		load?: () => { load1: number; cores: number };
 	} = {},
 ) {
 	const home = join(homedir(), ".tedix");
@@ -195,6 +204,9 @@ export function machineAdmission(
 		process.env.TEDIX_CONFIG_DIR ??
 		(testing ? join(directory, "config") : home);
 	const memory = options.memory ?? readMachineMemory;
+	const load =
+		options.load ??
+		(() => ({ load1: loadavg()[0] ?? 0, cores: cpus().length }));
 	const lockPath = join(directory, "lock");
 	const settingsPath = join(directory, "settings.json");
 	const statePath = join(directory, "state.json");
@@ -249,14 +261,17 @@ export function machineAdmission(
 			]),
 		);
 		for (const path of reservations.keys()) candidates.add(path);
-		const active = new Set<string>();
+		const active = new Map<string, string | undefined>();
 		for (const path of candidates) {
 			const row = readJson(checkPath(path), null) as {
 				phase?: string;
 				attemptId?: string;
 				pid?: number;
 				machineReservation?: string;
+				routing?: { executor?: string };
+				session?: string;
 			} | null;
+			const executor = row?.routing?.executor ?? row?.session?.split(":")[0];
 			const terminal = ["settled", "failed", "deferred"].includes(
 				row?.phase ?? "",
 			);
@@ -264,7 +279,7 @@ export function machineAdmission(
 			const liveAttempt =
 				row?.attemptId &&
 				["admitted", "running", "settling"].includes(row.phase ?? "");
-			if (liveProcess || liveAttempt) active.add(path);
+			if (liveProcess || liveAttempt) active.set(path, executor);
 
 			const held = reservations.get(path);
 			if (!held) continue;
@@ -281,20 +296,25 @@ export function machineAdmission(
 					liveProcess ||
 					liveAttempt)
 			)
-				active.add(path);
+				active.set(path, reservation.executor ?? active.get(path));
 			else delete state.reservations[key];
 		}
-		state.receipts = [...active];
+		state.receipts = [...active.keys()];
 		const sample = memory();
+		const sampleLoad = load();
+		const cores = Math.max(1, sampleLoad.cores);
+		const loadLimit = 2 * cores;
 		const holdReason =
-			sample.pressure !== "normal"
-				? `Memory pressure is ${sample.pressure}; new runs are held`
-				: sample.availableBytes < settings.minAvailableMemoryBytes
-					? `Available memory ${(sample.availableBytes / 1024 ** 3).toFixed(1)} GiB is below ${(settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1)} GiB; new runs are held`
-					: active.size >=
-						  settings.maxRuns + (active.has(reservedReceipt ?? "") ? 1 : 0)
-						? `Machine run cap reached (${active.size}/${settings.maxRuns}); new runs are held`
-						: null;
+			sampleLoad.load1 >= loadLimit
+				? `1-minute load ${sampleLoad.load1.toFixed(1)} reached the limit of ${loadLimit} (2× ${cores} CPU cores); new runs are held`
+				: sample.pressure !== "normal"
+					? `Memory pressure is ${sample.pressure}; new runs are held`
+					: sample.availableBytes < settings.minAvailableMemoryBytes
+						? `Available memory ${(sample.availableBytes / 1024 ** 3).toFixed(1)} GiB is below ${(settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1)} GiB; new runs are held`
+						: active.size >=
+							  settings.maxRuns + (active.has(reservedReceipt ?? "") ? 1 : 0)
+							? `Machine run cap reached (${active.size}/${settings.maxRuns}); new runs are held`
+							: null;
 		return {
 			state,
 			active,
@@ -329,8 +349,13 @@ export function machineAdmission(
 			receipt: string,
 			continuing = false,
 		):
-			| { status: MachineAdmissionStatus; token: string; release: () => void }
-			| { status: MachineAdmissionStatus; token?: never; release?: never } {
+			| MachineRunReservation
+			| {
+					status: MachineAdmissionStatus;
+					token?: never;
+					claimExecutor?: never;
+					release?: never;
+			  } {
 			checkStore();
 			checkPath(receipt);
 			try {
@@ -365,6 +390,31 @@ export function machineAdmission(
 						status: {
 							...status,
 							count: active.size + (active.has(receipt) ? 0 : 1),
+						},
+						claimExecutor: (executor, cap) => {
+							try {
+								checkStore();
+								return lock(() => {
+									const { state, active, status } = inspect(receipt);
+									if (status.holdReason) return status.holdReason;
+									const reservation = state.reservations[key];
+									if (reservation?.token !== token)
+										throw new Error(
+											"Machine reservation was lost during routing",
+										);
+									active.delete(receipt);
+									const count = [...active.values()].filter(
+										(running) => running === executor,
+									).length;
+									if (count >= cap)
+										return `${executor} run cap reached (${count}/${cap}); new runs are held`;
+									reservation.executor = executor;
+									save(state);
+									return null;
+								});
+							} catch (error) {
+								return unavailable(error).holdReason;
+							}
 						},
 						release: () => {
 							letGo.add(token);

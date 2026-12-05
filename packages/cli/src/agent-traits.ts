@@ -88,8 +88,6 @@ export interface AgentTraits {
 	skipsLocalPreflight: boolean;
 	/** Runs preflight once per configured/routed model. */
 	preflightPerModel: boolean;
-	/** Concurrency is managed by the host rather than a single maxRunning cap. */
-	unboundedConcurrency: boolean;
 	/** Hosted multi-provider executor supporting tiered provider routes. */
 	hostedMultiProvider: boolean;
 	/** Supports structured per-provider model options instead of a single effort value. */
@@ -168,7 +166,6 @@ const DEFAULTS: AgentTraits = {
 	tracksProviderLoad: false,
 	skipsLocalPreflight: false,
 	preflightPerModel: false,
-	unboundedConcurrency: false,
 	hostedMultiProvider: false,
 	supportsModelOptions: false,
 	requiresRepository: false,
@@ -287,7 +284,6 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		probeKind: "hosted",
 		tracksProviderLoad: true,
 		skipsLocalPreflight: true,
-		unboundedConcurrency: true,
 		hostedMultiProvider: true,
 		supportsModelOptions: true,
 		requiresRepository: true,

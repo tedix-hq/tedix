@@ -85,6 +85,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		missing: false,
 		history: [] as Record<string, unknown>[],
 		clefPick: undefined as LocalExecutor | undefined,
+		completeOnSettle: false,
 		admittedSession: undefined as string | undefined,
 		settledSession: undefined as string | undefined,
 		threads: [] as Array<{
@@ -129,6 +130,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			machineAdmission: machineAdmission({
 				directory: join(dir, "machine-admission"),
 				configRoot: dir,
+				load: () => ({ load1: 0, cores: 8 }),
 				memory: () => ({ availableBytes: 64 * 1024 ** 3, pressure: "normal" }),
 			}),
 			runners: () => duties,
@@ -145,6 +147,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			},
 			health: () => [],
 			darkWake: () => false,
+			freeDiskBytes: () => Number.MAX_SAFE_INTEGER,
 			available: () => ({ available: true }),
 			preflight: async (executor) => control.preflightFailures[executor],
 			devinAvailability: () => ({ available: true }),
@@ -293,7 +296,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					response = { rules: { content: "Own the Attempt", version: 1 } };
 				if (verb === "start" && args[4] !== "agent" && control.workError)
 					throw control.workError;
-				if (verb === "settle" && control.clefPick) {
+				if (
+					verb === "settle" &&
+					(control.clefPick || control.completeOnSettle)
+				) {
 					control.settledSession = env.TEDIX_AGENT_SESSION;
 					response = {
 						workItem: {
@@ -1621,4 +1627,48 @@ it("allocates an idle thread-host thread before admission and launches only the 
 		control.events.indexOf("launch"),
 	);
 	expect(control.launches).toHaveLength(1);
+});
+
+it("holds a requested thread-host run on another dispatcher until maxRunning has room", async () => {
+	const { control, create, dir, item, options } = fixture();
+	control.completeOnSettle = true;
+	item.metadata = { executor: "thread-host" };
+	const next = { ...item, id: "11111111-1111-4111-8111-111111111112" };
+	const policy = structuredClone(testRoutingPolicy);
+	policy.rules[2]!.routes = [
+		{ executor: "thread-host", model: "example/test-model" },
+	];
+	policy.tools = { "thread-host": { strengths: "Coding", maxRunning: 1 } };
+	writeFileSync(options.routingConfig!, JSON.stringify(policy));
+	const first = create({ executor: "thread-host" });
+	const otherDir = join(dir, "other");
+	const second = create({ executor: "thread-host" }, otherDir);
+	control.items = [];
+	await second.tick();
+	control.items = [item];
+	const started = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	control.onLaunch = (id) => {
+		if (id !== item.id) return;
+		started.resolve();
+		return finish.promise;
+	};
+	await first.tick();
+	try {
+		await Promise.race([started.promise, first.drain()]);
+		expect(control.launches).toHaveLength(1);
+		control.items = [next, item];
+		await second.startRequested(next.id);
+		await second.drain();
+		expect(control.threadHostAdmissions).toHaveLength(1);
+		expect(readFileSync(join(otherDir, "dispatcher.log"), "utf8")).toContain(
+			"thread-host run cap reached (1/1)",
+		);
+	} finally {
+		finish.resolve();
+		await first.drain();
+	}
+	await second.startRequested(next.id);
+	await second.drain();
+	expect(control.threadHostAdmissions).toHaveLength(2);
 });
