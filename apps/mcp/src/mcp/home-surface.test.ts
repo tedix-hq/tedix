@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import {
 	homeQueuedAckText,
@@ -13,6 +14,20 @@ import {
 describe("home surface tools", () => {
 	const tools = buildHomeSurfaceTools();
 	const byId = new Map(tools.map((tool) => [tool.toolId, tool]));
+
+	it("requires write scope for sending and deleting a disposable browser chat", () => {
+		for (const [operation, { name, endpoint }] of Object.entries(
+			AGENT_BROWSER_CHAT_TOOLS,
+		)) {
+			const tool = byId.get(`home__${name}`)!;
+			expect(tool.config?.endpoint).toBe(endpoint);
+			expect(
+				resolveMcpToolRequiredScopes(tool, "home", undefined, {
+					fallbackOnAuthenticatedAuthMode: true,
+				}),
+			).toEqual([`mcp:apps.${operation === "read" ? "read" : "write"}`]);
+		}
+	});
 
 	it("keeps compact reads on the original tools' capability boundaries", () => {
 		for (const [compact, original] of [

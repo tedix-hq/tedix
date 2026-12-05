@@ -128,6 +128,14 @@
 			"riskTier": "high_impact_write",
 			"blastRadius": "tenant"
 		},
+		"send_agent_browser_message": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
+		"delete_agent_browser_chat": {
+			"riskTier": "high_impact_write",
+			"blastRadius": "tenant"
+		},
 		"approve_home_plan": {
 			"riskTier": "high_impact_write",
 			"blastRadius": "tenant"

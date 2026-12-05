@@ -772,6 +772,32 @@ describe("WorkspaceDO", () => {
 		).toBeUndefined();
 	});
 
+	test("a verified browser session can read and remove only its own disposable chat", async () => {
+		await seedCore();
+		const ws = workspace();
+		const sessionId = crypto.randomUUID();
+		const otherSessionId = crypto.randomUUID();
+		const turnId = crypto.randomUUID();
+		const send = { type: "send", turnId, text: "Reply briefly." } as const;
+		await ws.scriptModel(scope, [{ text: "Test reply." }]);
+		const started = await ws.agentBrowserChat(scope, sessionId, send);
+		expect(started).toMatchObject({ turnId, status: "running" });
+		await ws.awaitTurn(scope, turnId, 20_000);
+		const read = { type: "read", turnId } as const;
+		const remove = { type: "delete", turnId } as const;
+		expect(await ws.agentBrowserChat(scope, sessionId, read)).toMatchObject({
+			turnId,
+			status: "finished",
+			reply: "Test reply.",
+		});
+		expect(await ws.agentBrowserChat(scope, otherSessionId, read)).toBeNull();
+		expect(await ws.agentBrowserChat(scope, otherSessionId, remove)).toBeNull();
+		expect(await ws.agentBrowserChat(scope, sessionId, remove)).toBe("deleted");
+		expect(await ws.agentBrowserChat(scope, sessionId, read)).toBeNull();
+		expect(await ws.agentBrowserChat(scope, sessionId, remove)).toBe("deleted");
+		expect(await ws.agentBrowserChat(scope, sessionId, send)).toBeNull();
+	});
+
 	test("answers the read-only benchmark question from its own bindings and records every read", async () => {
 		await seedCore();
 		const ws = workspace();

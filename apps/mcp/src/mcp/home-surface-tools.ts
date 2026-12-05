@@ -1,5 +1,11 @@
 /** Home tool schemas load only when an aggregate surface mounts Home. */
 import {
+	AGENT_BROWSER_CHAT_TOOLS,
+	AgentBrowserChatReadInputSchema,
+	AgentBrowserChatSendInputSchema,
+	AgentBrowserChatDeleteInputSchema,
+} from "@tedix/api-contract/schemas/agent-browser-chat";
+import {
 	HookTurnContextInputSchema,
 	HookWorkBoundaryInputSchema,
 } from "@tedix/api-contract/schemas/hook-context";
@@ -527,6 +533,30 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		annotations: MUTATING,
 		rpcEndpoint: "kernelRuntime/enqueueMessage",
 		emitTaskLinkage: true,
+	},
+	{
+		name: AGENT_BROWSER_CHAT_TOOLS.read.name,
+		description:
+			"Read the designated test Chat workspace or this verified session's reply.",
+		inputSchema: zodToToolInputJsonSchema(AgentBrowserChatReadInputSchema),
+		annotations: READ_ONLY,
+		rpcEndpoint: AGENT_BROWSER_CHAT_TOOLS.read.endpoint,
+	},
+	{
+		name: AGENT_BROWSER_CHAT_TOOLS.send.name,
+		description:
+			"Create a disposable test chat and send its first message as this verified session.",
+		inputSchema: zodToToolInputJsonSchema(AgentBrowserChatSendInputSchema),
+		annotations: MUTATING,
+		rpcEndpoint: AGENT_BROWSER_CHAT_TOOLS.send.endpoint,
+	},
+	{
+		name: AGENT_BROWSER_CHAT_TOOLS.delete.name,
+		description:
+			"Delete the disposable test chat created by this verified session.",
+		inputSchema: zodToToolInputJsonSchema(AgentBrowserChatDeleteInputSchema),
+		annotations: DESTRUCTIVE,
+		rpcEndpoint: AGENT_BROWSER_CHAT_TOOLS.delete.endpoint,
 	},
 	{
 		name: "read_home_messages",

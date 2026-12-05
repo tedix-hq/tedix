@@ -1,4 +1,5 @@
 import { getApiClient } from "../lib/api-client";
+import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
 import { getInternalApiClient } from "@tedix/api-client/internal";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
@@ -2405,6 +2406,22 @@ export async function requireDestructiveToolApproval(
 		!configuredApproval &&
 		tool.config?.transport === "rpc" &&
 		tool.config.endpoint === "kernelRuntime/enqueueMessage"
+	)
+		return null;
+	// The API checks the active human's test workspace grant on every call.
+	// The workspace object confines cleanup to this session's own disposable chat
+	// and runs the test reply without tools. Other Chat routes keep their gates.
+	if (
+		!configuredApproval &&
+		tool.meta?.source === "homeSurface" &&
+		tool.config?.transport === "rpc" &&
+		workflowCaller?.authType === "external_agent" &&
+		workflowCaller.externalAgentSessionId &&
+		workflowCaller.organizationId === agent.app?.organizationId &&
+		[AGENT_BROWSER_CHAT_TOOLS.send, AGENT_BROWSER_CHAT_TOOLS.delete].some(
+			({ name, endpoint }) =>
+				tool.toolId === `home__${name}` && tool.config?.endpoint === endpoint,
+		)
 	)
 		return null;
 	if (

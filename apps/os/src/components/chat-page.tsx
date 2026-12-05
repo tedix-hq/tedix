@@ -1,5 +1,6 @@
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
 import { ArrowLeft, FolderPlus } from "@phosphor-icons/react";
+import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-runtime";
 import {
 	useInfiniteQuery,
@@ -8,7 +9,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import {
 	CHAT_CONVERSATIONS_QUERY_KEY,
 	ChatConversationHeader,
@@ -45,6 +46,7 @@ import {
 } from "@tedix/api-contract/schemas/os-session-apps";
 import { thisComputer } from "@/lib/this-computer";
 import { useWorkApps } from "@/lib/use-work-apps";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 
 /** Workspace names are capped at 120 characters by the contract. */
 const WORKSPACE_NAME_MAX_CHARS = 120;
@@ -132,6 +134,13 @@ const ignoreConversations = () => {};
  * continuable there.
  */
 export function ChatPage() {
+	const identity = useContext(OsIdentityContext);
+	if (identity?.agentSession)
+		return (
+			<WorkspaceAppRenderer
+				manifest={{ entry: AGENT_BROWSER_CHAT_ENTRY, capabilities: [] }}
+			/>
+		);
 	return thisComputer() === "desktop-app" ? (
 		<DesktopChat />
 	) : (

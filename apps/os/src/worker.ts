@@ -31,6 +31,7 @@ import {
 import { validateToken } from "@tedix/auth/jwt";
 import { releaseManifest } from "@tedix/api-contract/utils/release-manifest";
 import { OS_WORKSPACE_INSPECTION_HEADER } from "@tedix/api-contract/schemas/os-workspace-inspections";
+import { AGENT_BROWSER_CHAT_PATH } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { OIDC_SESSION_COOKIE } from "@tedix/auth/oidc-cookies";
 import {
 	agentBrowserClaims,
@@ -40,6 +41,7 @@ import {
 	handleAgentBrowserWork,
 	isAgentWorkDocument,
 } from "./auth/agent-browser-work";
+import { handleAgentBrowserChat } from "./auth/agent-browser-chat";
 import { handleTediConsole } from "./auth/tedi-console";
 import {
 	decodeUnverifiedJwtClaims,
@@ -1212,23 +1214,57 @@ export async function handleOsRequest(
 	// into a human cookie or let an agent request fall through to a human RPC.
 	const authorization = request.headers.get("Authorization");
 	const agentClaims = authorization ? agentBrowserClaims(authorization) : null;
-	const agentWorkDocument =
-		agentClaims !== null &&
-		agentGateway !== undefined &&
-		matchesAgentBrowserGateway(agentClaims, agentGateway) &&
-		isAgentWorkDocument(url) &&
+	const chatDocument =
+		(url.pathname === "/chat" || url.pathname === "/chat/") &&
 		isDocumentNavigation(request);
-	if (authorization && agentClaims) {
-		const response = await handleAgentBrowserWork(
-			request,
-			url,
-			authorization,
-			agentClaims,
-			agentGateway,
-			agentWorkDocument,
+	const agentDocument = Boolean(
+		agentClaims &&
+		agentGateway &&
+		matchesAgentBrowserGateway(agentClaims, agentGateway) &&
+		(chatDocument ||
+			(isAgentWorkDocument(url) && isDocumentNavigation(request))),
+	);
+	let agentDocumentExecutionId: string | null = null;
+	if (url.pathname === AGENT_BROWSER_CHAT_PATH) {
+		if (!authorization || !agentClaims)
+			return refuse(401, "A verified agent session is required.");
+		return withSecurityHeaders(
+			await handleAgentBrowserChat(request, authorization, agentGateway),
 		);
-		if (!agentWorkDocument || !response.ok)
-			return withSecurityHeaders(response);
+	}
+	if (authorization && agentClaims) {
+		const response = chatDocument
+			? await handleAgentBrowserChat(
+					request,
+					authorization,
+					agentGateway,
+					"document",
+				)
+			: await handleAgentBrowserWork(
+					request,
+					url,
+					authorization,
+					agentClaims,
+					agentGateway,
+					agentDocument,
+				);
+		if (
+			response.status === 403 &&
+			url.pathname === "/auth/session-broker/status" &&
+			request.method === "GET"
+		)
+			return withSecurityHeaders(
+				await handleAgentBrowserChat(
+					request,
+					authorization,
+					agentGateway,
+					"session",
+				),
+			);
+		if (!agentDocument || !response.ok) return withSecurityHeaders(response);
+		agentDocumentExecutionId = response.headers.get(
+			"X-Tedix-Gateway-Execution-Id",
+		);
 	}
 	// authz: public — the shared WebMCP bridge script. The
 	// zone-level toggle is off, so this Worker serves the @tedix/webmcp-core
@@ -1706,12 +1742,12 @@ export async function handleOsRequest(
 	const isSandboxProxy =
 		url.pathname === "/sandbox_proxy" || url.pathname === "/sandbox_proxy.html";
 	// A tenant document needs this host's product session or the verified,
-	// Work-only agent path above. The API and gateway authorize each data call.
+	// agent path above. The API and gateway authorize each data call.
 	if (
 		tenant.kind === "tenant" &&
 		hostTenantId &&
 		isDocumentNavigation(request) &&
-		!agentWorkDocument &&
+		!agentDocument &&
 		// This static relay holds no tenant data. Guest apps need it before any
 		// account session; their data calls still require the share capability.
 		!isSandboxProxy &&
@@ -1785,7 +1821,7 @@ export async function handleOsRequest(
 		return withSecurityHeaders(Response.redirect(workRedirect, 307));
 
 	let assetRequest = request;
-	if (agentWorkDocument) {
+	if (agentDocument) {
 		const headers = new Headers(request.headers);
 		headers.delete("Authorization");
 		headers.delete("Cookie");
@@ -1811,6 +1847,11 @@ export async function handleOsRequest(
 		asset,
 		isSandboxProxy ? "SAMEORIGIN" : "DENY",
 	);
+	if (agentDocumentExecutionId)
+		stamped.headers.set(
+			"X-Tedix-Gateway-Execution-Id",
+			agentDocumentExecutionId,
+		);
 	// Build hashes change with the bytes. Cache only static code in this browser;
 	// shell documents, API responses, missing assets and cookies stay no-store.
 	const assetType = stamped.headers.get("Content-Type")?.split(";")[0]?.trim();

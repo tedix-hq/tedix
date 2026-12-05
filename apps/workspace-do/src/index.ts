@@ -1,4 +1,5 @@
 import { sweepWorkspaceSchemaVersions } from "./schema-sweep";
+import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
 import {
 	copyGadgetExecutionBody,
 	readGadgetExecutionBody,
@@ -408,6 +409,17 @@ export class InternalEntrypoint
 
 	sendTurn(scope: WorkspaceScope, input: TurnRequest) {
 		return stubFor(this.env, scope).sendTurn(scope, input);
+	}
+	agentBrowserChat(
+		scope: WorkspaceScope,
+		sessionId: string,
+		operation: AgentBrowserChatOperation,
+	) {
+		return stubFor(this.env, scope).agentBrowserChat(
+			scope,
+			sessionId,
+			operation,
+		);
 	}
 	deliverConversationWorkChanges(link: ConversationWorkLink) {
 		return stubFor(this.env, link).deliverConversationWorkChanges(link);

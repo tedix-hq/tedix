@@ -1,5 +1,13 @@
 import { WorkspaceFileUndoInputSchema } from "../schemas/workspace-file-action";
 import {
+	AgentBrowserChatDeleteInputSchema,
+	AgentBrowserChatDeleteResultSchema,
+	AgentBrowserChatReadInputSchema,
+	AgentBrowserChatReadResultSchema,
+	AgentBrowserChatSendInputSchema,
+	AgentBrowserChatTurnSchema,
+} from "../schemas/agent-browser-chat";
+import {
 	AvailableWorkspaceConnectionSchema,
 	LinkWorkspaceConnectionsInputSchema,
 	LinkWorkspaceConnectionsResultSchema,
@@ -1637,6 +1645,25 @@ export const osWorkspacesContract = oc
 				.output(z.object({ deleted: z.literal(true) })),
 		}),
 		conversations: oc.router({
+			readAgentBrowserChat: oc
+				.route({
+					summary:
+						"Read a verified agent session's test Chat workspace or reply",
+				})
+				.input(AgentBrowserChatReadInputSchema)
+				.output(AgentBrowserChatReadResultSchema),
+			sendAgentBrowserMessage: oc
+				.route({
+					summary: "Start a test chat with one message as a verified agent",
+				})
+				.input(AgentBrowserChatSendInputSchema)
+				.output(AgentBrowserChatTurnSchema),
+			deleteAgentBrowserChat: oc
+				.route({
+					summary: "Delete the verified session's own disposable test chat",
+				})
+				.input(AgentBrowserChatDeleteInputSchema)
+				.output(AgentBrowserChatDeleteResultSchema),
 			move: oc
 				.route({
 					method: "POST",

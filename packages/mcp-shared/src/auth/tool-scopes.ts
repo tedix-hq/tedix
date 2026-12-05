@@ -4,6 +4,7 @@ import {
 	toolToAccessLevel,
 	toolToCapabilityScope,
 } from "@tedix/api-contract/schemas/mcp-capability-scopes";
+import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { REVIEWED_RPC_ENDPOINT_SCOPES } from "./reviewed-rpc-endpoint-scopes";
 import { hasScope, toolToScope } from "./scopes";
 import {
@@ -788,6 +789,13 @@ function resolveNamespaceFallbackScope(
 		tool.toolTypeId === "rpc" && typeof tool.config?.endpoint === "string"
 			? tool.config.endpoint
 			: null;
+	// This route can delete only disposable chats made by the same live session
+	// in the administrator's designated test workspace.
+	if (
+		rpcEndpoint === AGENT_BROWSER_CHAT_TOOLS.delete.endpoint &&
+		rawToolName(tool.toolId) === AGENT_BROWSER_CHAT_TOOLS.delete.name
+	)
+		return "mcp:apps.write";
 	if (
 		rpcEndpoint &&
 		EXTERNAL_AGENT_SELF_LIFECYCLE_RPC_TOOLS[rpcEndpoint] ===

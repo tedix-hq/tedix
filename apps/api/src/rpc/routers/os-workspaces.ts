@@ -1,4 +1,5 @@
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
+import { osAgentBrowserChatProcedures } from "./os-agent-browser-chat";
 import { readWorkApps } from "../../services/work-apps";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
@@ -3214,6 +3215,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		decideBlueprintUpgrade: workspacesDecideBlueprintUpgrade,
 	},
 	conversations: {
+		...osAgentBrowserChatProcedures,
 		declineMove: conversationDeclineMove,
 		move: conversationMove,
 		moveTargets: conversationMoveTargets,

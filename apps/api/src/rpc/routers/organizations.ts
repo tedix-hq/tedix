@@ -282,6 +282,11 @@ async function createOrganizationResources(
 	input: CreateOrganizationInput,
 	providerAuthorized = false,
 ) {
+	if (input.metadata?.agentBrowserChat !== undefined)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Designate a test Chat workspace after creating the organization.",
+		);
 	if (input.metadata?.delegatedApprovals !== undefined)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
@@ -587,6 +592,29 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 
 		requireOrganizationAccess(context, organizationId);
 		requireAdminOrOwner(context);
+		if (updates.metadata?.agentBrowserChat !== undefined) {
+			const member =
+				context.authType === "user" &&
+				!context.externalAgentPrincipalId &&
+				!context.ownerHostSessionId &&
+				!context.browserAgentSeat &&
+				!context.tediId
+					? await getRequestOrganizationMembership(
+							context,
+							organizationId,
+							context.user?.sub ?? "",
+						)
+					: null;
+			if (
+				member?.status !== "active" ||
+				member.kind !== "human" ||
+				(member.role !== "owner" && member.role !== "admin")
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Test Chat grants require an active human organization owner or admin",
+				);
+		}
 		if (
 			updates.metadata?.sensitiveDataEgressApproval !== undefined &&
 			(context.authType !== "user" || context.externalAgentPrincipalId)

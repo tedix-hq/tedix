@@ -1,3 +1,4 @@
+import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
 import {
 	AGENT_USAGE_ENTRY,
 	AgentUsagePeriodSchema,
@@ -161,6 +162,11 @@ const CatalogSurfaceApp = lazy(() =>
 		default: m.CatalogSurfaceApp,
 	})),
 );
+const AgentBrowserChatApp = lazy(() =>
+	import("./agent-browser-chat-app").then((m) => ({
+		default: m.AgentBrowserChatApp,
+	})),
+);
 
 export function WorkspaceAppRenderer({
 	manifest,
@@ -197,6 +203,7 @@ function InstalledApp({
 	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
+	if (entry === AGENT_BROWSER_CHAT_ENTRY) return <AgentBrowserChatApp />;
 	if (entry === AGENT_USAGE_ENTRY)
 		return (
 			<UsageApp

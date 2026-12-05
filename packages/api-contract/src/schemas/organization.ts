@@ -4,6 +4,7 @@
  */
 
 import * as z from "zod";
+import { AgentBrowserChatGrantSchema } from "./agent-browser-chat";
 import { DispatcherHealthSettingsSchema } from "./dispatcher-health";
 import { DelegatedApprovalsPolicySchema } from "./delegated-approvals";
 import { WorkDelegationSettingsSchema } from "./lane-execution";
@@ -559,6 +560,7 @@ export type PersonalAgentDiscovery = z.infer<
 >;
 
 export const OrganizationMetadataSchema = z.object({
+	agentBrowserChat: AgentBrowserChatGrantSchema.nullable().optional(),
 	dispatcherHealth: DispatcherHealthSettingsSchema.optional(),
 	personalAgentProtocol: PersonalAgentDiscoveryConfigSchema.optional(),
 	sensitiveDataEgressApproval: z

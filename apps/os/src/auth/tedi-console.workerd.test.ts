@@ -1,3 +1,4 @@
+import { AGENT_BROWSER_CHAT_PATH } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { exchangeToken } from "@tedix/auth/token-exchange";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -413,7 +414,6 @@ describe("agent Workspace checks", () => {
 			(await call("/api/rpc/workItems/create", { method: "POST" })).status,
 		).toBe(403);
 		for (const path of [
-			"/chat",
 			"/inbox",
 			"/work?view=deck",
 			"/work?view=items&view=deck",
@@ -442,6 +442,122 @@ describe("agent Workspace checks", () => {
 		const denied = await call("/api/rpc/workItems/getById", detailInit);
 		expect(denied.status).toBe(403);
 		expect(await denied.text()).not.toContain(workItem.title);
+		expect(humanApi).not.toHaveBeenCalled();
+	});
+
+	it("admits Chat through the tenant gateway and refuses agent access outside the allowed paths", async () => {
+		const token = await agentToken();
+		const turnId = crypto.randomUUID();
+		const conversationId = crypto.randomUUID();
+		const turn = {
+			conversationId,
+			turnId,
+			status: "finished",
+			reply: "Test reply",
+		};
+		let granted = true;
+		const gateway = vi.fn(async (request: Request) => {
+			expect(request.url).toBe(audience);
+			expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
+			expect(request.headers.get("Cookie")).toBeNull();
+			const body = (await request.json()) as {
+				id: number;
+				method: string;
+				params: { arguments: { code: string } };
+			};
+			if (body.method === "server/discover")
+				return Response.json({
+					id: body.id,
+					result: { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] },
+				});
+			const code = body.params.arguments.code;
+			const value = code.startsWith(
+				"async () => await home.read_agent_browser_chat(",
+			)
+				? {
+						workspaceId,
+						workspaceName: "Chat test",
+						turn: code.includes(turnId) ? turn : null,
+					}
+				: code.startsWith("async () => await home.send_agent_browser_message(")
+					? turn
+					: code.startsWith("async () => await home.delete_agent_browser_chat(")
+						? { deleted: true }
+						: undefined;
+			expect(value).toBeDefined();
+			return Response.json({
+				id: body.id,
+				result: granted
+					? { structuredContent: { executionId, result: value } }
+					: { isError: true },
+			});
+		});
+		const humanApi = vi.fn(async () => Response.json({}));
+		const assets = vi.fn(async (request: Request) => {
+			expect(request.headers.get("Authorization")).toBeNull();
+			expect(request.headers.get("Cookie")).toBeNull();
+			return new Response("Chat shell");
+		});
+		const env = {
+			ASSETS: { fetch: assets },
+			API_SERVICE: { fetch: humanApi },
+			MCP_SERVICE: { fetch: gateway },
+		};
+		const resolve = async () => ({
+			provisioned: true,
+			organizationId: "acme-org",
+			descopeTenantId: "tenant-acme",
+		});
+		const call = (path: string, method = "GET", data?: object) =>
+			handleOsRequest(
+				new Request(`https://acme.os.tedix.dev${path}`, {
+					method,
+					headers: {
+						Authorization: `Bearer ${token}`,
+						Cookie: "__Host-tedix-os-session=human",
+						Accept: "text/html",
+					},
+					...(data ? { body: JSON.stringify(data) } : {}),
+				}),
+				env,
+				resolve,
+			);
+		const document = await call("/chat");
+		expect(document.status).toBe(200);
+		expect(document.headers.get("X-Tedix-Gateway-Execution-Id")).toBe(
+			executionId,
+		);
+		expect(await document.text()).toBe("Chat shell");
+		const address = { workspaceId, turnId };
+		const sent = await call(AGENT_BROWSER_CHAT_PATH, "POST", {
+			...address,
+			text: "Check",
+		});
+		expect(await sent.json()).toEqual(turn);
+		const readPath = `${AGENT_BROWSER_CHAT_PATH}?${new URLSearchParams(address)}`;
+		const read = await call(readPath);
+		expect(await read.json()).toMatchObject({ turn });
+		const deletion = await call(AGENT_BROWSER_CHAT_PATH, "DELETE", address);
+		expect(await deletion.json()).toEqual({ deleted: true });
+		const calls = gateway.mock.calls.length;
+		expect(
+			(
+				await call(AGENT_BROWSER_CHAT_PATH, "POST", {
+					...address,
+					text: "Check",
+					actorId: "human",
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(await call("/api/rpc/osWorkspaces/conversations/move", "POST", address))
+				.status,
+		).toBe(403);
+		expect(gateway).toHaveBeenCalledTimes(calls);
+		granted = false;
+		expect((await call(readPath)).status).toBe(403);
+		expect((await call("/chat")).status).toBe(403);
+		expect(assets).toHaveBeenCalledTimes(1);
 		expect(humanApi).not.toHaveBeenCalled();
 	});
 });

@@ -209,7 +209,7 @@ export async function handleAgentBrowserWork(
 					authenticated: true,
 					subject: claims.sub,
 					expiresAt: null,
-					user: { name: "External agent", email: "" },
+					user: { name: "External agent", email: "", agentSession: true },
 				},
 				{ headers },
 			);

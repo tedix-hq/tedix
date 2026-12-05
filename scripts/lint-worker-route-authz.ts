@@ -250,6 +250,8 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 		guards: {
 			"\\bhandleTediConsole\\s*\\(":
 				"Requires a separate tedi console credential; the API checks signature, expiry, live grant revision, chosen Workspace and tenant host on every read.",
+			"\\bhandleAgentBrowserChat\\s*\\(":
+				"Binds the bearer to the tenant gateway, which verifies the live agent session and designated test workspace grant before serving Chat.",
 			"\\bauthenticateWidgetBridge\\s*\\(":
 				"Verifies the host-only broker session JWT and binds it to the host tenant before the widget bridge forwards anything.",
 			"\\brefuse\\(\\s*401\\b|\\brefuseApi\\(\\s*url,\\s*401\\b":

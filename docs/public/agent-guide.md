@@ -397,8 +397,33 @@ The command opens `/work?view=items` and `/work/items/<work-item-id>`, checks
 that a Work write is refused, and prints the agent session ID and the gateway
 execution IDs. The browser does not need a saved profile or sign-in cookie.
 The credential is sent only to the Work reads and the session check, plus the
-explicit write-refusal check. This path does not grant access to Chat, Inbox,
-Decisions, or other Work views.
+explicit write-refusal check.
+
+### Check Chat and Work in headless Playwright
+
+An organization owner or admin first designates a dedicated, active
+organization-visible test workspace. In `organizations.update`, set
+`metadata.agentBrowserChat` to an object with the workspace UUID in
+`workspaceId` and the allowed external-agent principal UUIDs in
+`principalIds`. Set the field to `null` to withdraw the grant. Use a workspace
+reserved for tests.
+
+Run the check inside a fresh dispatcher Check lane with the same runner
+environment as the Workspace check above. The session needs the two Work read
+tools above and the gateway's Apps read and write scopes for Test Chat.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --chat-and-work <work-item-id>
+```
+
+In a clean Chromium context, the command opens `/chat`, sends a message in
+the designated workspace, checks that Chat displays the generated reply,
+opens All work and the selected Work Item read-only, then deletes the test
+chat. It checks that an ungranted workspace and a Work write are refused.
+Record the printed agent session, conversation, turn, and gateway execution
+IDs on the Work Item. The agent can read and delete the test chat it started
+in that session. The reply runs without tools, and the browser has no
+sign-in cookie.
 
 ### Check Inbox and Decisions with a test account
 

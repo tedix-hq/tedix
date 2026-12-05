@@ -1,3 +1,7 @@
+import type {
+	AgentBrowserChatOperation,
+	AgentBrowserChatRuntime,
+} from "@tedix/api-contract/schemas/agent-browser-chat";
 import {
 	TrackWorkDraftSchema,
 	type ConversationWorkLink,
@@ -532,6 +536,13 @@ interface TurnRow {
 	first_seq: number | null;
 	started_at: string;
 	finished_at: string | null;
+}
+
+function isAgentBrowserTurn(actorKind: ActorKind, actorId: string) {
+	return (
+		actorKind === "external_agent" &&
+		actorId.startsWith("external-agent-session:")
+	);
 }
 
 interface TurnCheckpoint {
@@ -2171,6 +2182,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					};
 				}
 			}
+			if (
+				isAgentBrowserTurn(input.actorKind, input.actorId) &&
+				this.#store.get(`agent-browser-chat-deleted:${input.actorId}:${turnId}`)
+			)
+				throw new Error("This test chat was already deleted");
 			if (input.conversationId)
 				this.#assertConversationWritable(input.conversationId);
 			const conversationId = this.#ensureConversation(
@@ -3347,7 +3363,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			metadata,
 			this.#store.get<string>(`compaction:${id}`),
 		);
-		this.#removeConversation(id, transfer.destination);
+		this.#removeConversation(id, { redirect: transfer.destination });
 		return { ok: true, destination: transfer.destination };
 	}
 
@@ -3467,6 +3483,51 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			startedAt: row.started_at,
 			finishedAt: row.finished_at,
 			firstSeq: row.first_seq,
+		};
+	}
+
+	async agentBrowserChat(
+		scope: WorkspaceScope,
+		sessionId: string,
+		operation: AgentBrowserChatOperation,
+	): ReturnType<AgentBrowserChatRuntime["agentBrowserChat"]> {
+		this.bindScope(scope);
+		const actorId = `external-agent-session:${sessionId}`;
+		const { turnId } = operation;
+		const deletedKey = `agent-browser-chat-deleted:${actorId}:${turnId}`;
+		const owned = (turn: TurnRow | undefined): turn is TurnRow =>
+			turn?.actor_kind === "external_agent" && turn.actor_id === actorId;
+		let turn = this.#turn(turnId);
+		if (!turn && this.#store.get(deletedKey))
+			return operation.type === "delete" ? "deleted" : null;
+		if (!turn && operation.type === "send") {
+			await this.sendTurn(scope, {
+				turnId,
+				actorId,
+				actorKind: "external_agent",
+				text: operation.text,
+			});
+			turn = this.#turn(turnId);
+		}
+		if (!owned(turn)) return null;
+		if (operation.type === "delete") {
+			// A browser check owns exactly one turn. Refuse a chat that a
+			// different caller continued or that still has a reply in progress.
+			if (
+				turn.status === "running" ||
+				this.#queuedMessages(turn.conversation_id).length ||
+				this.listConversationTurnIds(scope, turn.conversation_id).length !== 1
+			)
+				return "busy";
+			this.#conversationRow(turn.conversation_id);
+			this.#removeConversation(turn.conversation_id, { deletedKey });
+			return "deleted";
+		}
+		return {
+			turnId,
+			conversationId: turn.conversation_id,
+			status: turn.status,
+			reply: turn.text?.slice(0, 4000) ?? null,
 		};
 	}
 
@@ -4426,7 +4487,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	#removeConversation(
 		conversationId: string,
-		redirect?: ConversationAddress,
+		{
+			redirect,
+			deletedKey,
+		}: {
+			redirect?: ConversationAddress;
+			deletedKey?: string;
+		} = {},
 	): void {
 		// Read before the turns go; their lists drop it on the next flush.
 		const participants = conversationParticipants(this.#store, conversationId);
@@ -4467,6 +4534,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				"work-subscribe",
 			])
 				this.#store.deleteKeysWithPrefix?.(`${prefix}:${conversationId}:`);
+			if (deletedKey) this.#store.put(deletedKey, true);
 			if (redirect) {
 				this.#store.put(`conversation-redirect:${conversationId}`, redirect);
 				this.#store.delete(`conversation-transfer:${conversationId}`);
@@ -5291,12 +5359,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 */
 	startCodeRun(scope: WorkspaceScope, turnId: string, runId: string): void {
 		this.bindScope(scope);
+		const turn = this.#turn(turnId);
+		if (turn && isAgentBrowserTurn(turn.actor_kind, turn.actor_id))
+			throw new Error("This test chat can only write a reply.");
 		// A run's report carries the run's own words: it may not act on them.
 		if (this.#reportsRun(turnId))
 			throw new Error(
 				"This reply only reports on the run: it cannot run code. Write the report.",
 			);
-		if (this.#turn(turnId)?.status === "running")
+		if (turn?.status === "running")
 			this.#codeRuns.set(turnId, { id: runId, files: [] });
 	}
 
@@ -8552,6 +8623,23 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		conversationId: string,
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 	): Promise<TurnPlan> {
+		if (isAgentBrowserTurn(input.actorKind, input.actorId))
+			return {
+				scope,
+				turnId,
+				conversationId,
+				actor: {
+					id: input.actorId,
+					kind: "agent",
+					organizationId: scope.organizationId,
+				},
+				actorKind: input.actorKind,
+				modelId: input.modelId,
+				systemPrompt:
+					"Answer briefly in plain text. This test chat has no tools.",
+				history: [],
+				userText: input.text,
+			};
 		if (input.runReport)
 			return {
 				scope,
@@ -8999,7 +9087,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					if (result.stopReason !== "aborted") {
 						answered = true;
 						// Never delays the reply; a failure is logged and dropped.
-						if (!report)
+						if (!report && !isAgentBrowserTurn(input.actorKind, input.actorId))
 							trackWorkspaceWaitUntil(
 								this.ctx,
 								this.#nameConversation(plan, result.text),
@@ -9206,7 +9294,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 }
 
 /** The RPC surface other workers call; typed by hand so callers avoid deep stub inference. */
-export interface WorkspaceRpc extends DocumentTransferRuntime {
+export interface WorkspaceRpc
+	extends DocumentTransferRuntime, AgentBrowserChatRuntime {
 	syncFeedOwnerStore(
 		scope: WorkspaceScope,
 	): Promise<FeedOwnerReadout | "disabled">;

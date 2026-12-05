@@ -4,6 +4,7 @@ export interface OsIdentity {
 	name: string;
 	email: string;
 	avatarUrl?: string | null;
+	agentSession?: true;
 }
 
 export const OsIdentityContext = createContext<OsIdentity | null>(null);
