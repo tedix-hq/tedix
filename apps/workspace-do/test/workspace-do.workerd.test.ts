@@ -6763,6 +6763,7 @@ describe("WorkspaceDO", () => {
 	);
 
 	test("a WebSocket reconnect replays events after its cursor", async () => {
+		await seedCore();
 		const ws = workspace();
 		await ws.scriptModel(scope, [{ text: "replayed answer" }]);
 		const started = await ws.sendTurn(scope, {

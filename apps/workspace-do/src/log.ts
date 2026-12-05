@@ -35,6 +35,8 @@ export type WorkspaceLogFields = {
 	interrupted: number;
 	retryCount: number;
 	durationMs: number;
+	accessMs: number;
+	helloMs: number;
 	queuedAt: number;
 	lagMs: number;
 };

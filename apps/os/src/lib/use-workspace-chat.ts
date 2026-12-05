@@ -21,10 +21,8 @@ const noSubscribe = () => () => {};
 const idle = () => IDLE;
 
 /**
- * One socket to the workspace object for the life of this chat pane. A change
- * of conversation reopens it with the new subscription, except when the new id
- * is the one the object just assigned to this socket's first turn: that socket
- * already follows it, and reopening would cut the stream mid-turn.
+ * Reuse a ready workspace socket when the pane changes conversation. When the
+ * first turn assigns a conversation, the socket already follows it.
  */
 export function useWorkspaceChat(
 	workspaceId: string,
@@ -45,11 +43,17 @@ export function useWorkspaceChat(
 		if (
 			previous &&
 			previous.workspaceId === workspaceId &&
-			previous.client.getSnapshot().connection.phase !== "closed" &&
-			previous.client.getConversationId() === conversationId
+			previous.client.getSnapshot().connection.phase !== "closed"
 		) {
-			previous.conversationId = conversationId;
-			return;
+			if (previous.client.getConversationId() === conversationId) {
+				previous.conversationId = conversationId;
+				return;
+			}
+			if (previous.client.selectConversation?.(conversationId)) {
+				previous.conversationId = conversationId;
+				rerender();
+				return;
+			}
 		}
 		previous?.client.close();
 		live.current = {

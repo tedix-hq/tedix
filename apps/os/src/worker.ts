@@ -1464,6 +1464,7 @@ export async function handleOsRequest(
 			hostOrganizationId,
 			url.searchParams.get("after"),
 			resolver,
+			tenantResolvedAt - startedAt,
 			url.searchParams.get("inspect") === "1",
 		);
 	}
@@ -1831,6 +1832,7 @@ async function handleWorkspaceChatUpgrade(
 	organizationId: string | null,
 	after: string | null,
 	resolver: TenantResolver,
+	tenantMs: number,
 	/** An organization admin's read-only inspection; the API decides whether it holds. */
 	inspect = false,
 ): Promise<Response> {
@@ -1895,6 +1897,7 @@ async function handleWorkspaceChatUpgrade(
 	if (hostTenantId) apiHeaders["X-Tedix-Tenant-Id"] = hostTenantId;
 	if (inspect) apiHeaders[OS_WORKSPACE_INSPECTION_HEADER] = workspaceId;
 	let presence: WorkspacePresenceIdentity;
+	const presenceStartedAt = performance.now();
 	try {
 		presence = await callRpc<WorkspacePresenceIdentity>(
 			"osCollaborators/presence",
@@ -1953,10 +1956,19 @@ async function handleWorkspaceChatUpgrade(
 	}
 	// The object replays every event after this cursor, then streams live.
 	const query = after && /^\d+$/.test(after) ? `?after=${after}` : "";
-	return upstream.fetch(
+	const upstreamStartedAt = performance.now();
+	const response = await upstream.fetch(
 		`${upstream.base}/workspaces/${encodeURIComponent(workspaceId)}/subscribe${query}`,
 		{ headers, method: "GET" },
 	);
+	console.info({
+		event: "workspace_chat_upgrade_timing",
+		status: response.status,
+		tenantMs: Math.round(tenantMs),
+		presenceMs: Math.round(upstreamStartedAt - presenceStartedAt),
+		upstreamMs: Math.round(performance.now() - upstreamStartedAt),
+	});
+	return response;
 }
 
 /**

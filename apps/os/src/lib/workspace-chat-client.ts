@@ -2,8 +2,9 @@ import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/w
 /**
  * The browser side of a workspace object's chat lane.
  *
- * One socket per open workspace chat. It subscribes with the last folded seq,
- * folds replay and live frames through the same reducer, and when the socket
+ * One socket per chat pane, reused for conversation changes in its workspace.
+ * It subscribes with the last folded seq and folds replay and live frames
+ * through the same reducer. When the socket
  * drops it reconnects on the shared backoff ladder (`nextBackoffDelayMs`) with
  * the cursor it already has. Nothing is lost on a drop: the object replays the
  * gap, in pages when the gap is large (`replay.more`), and this side asks for
@@ -102,6 +103,8 @@ export type WorkspaceChatClient = {
 	getSnapshot(): WorkspaceChatSnapshot;
 	/** The conversation this socket follows; set by the object on the first turn. */
 	getConversationId(): string | null;
+	/** Reuse the socket if its preceding subscription and requests have settled. */
+	selectConversation?(conversationId: string | null): boolean;
 	subscribe(listener: () => void): () => void;
 	/** Returns the client turn id; the object echoes it in `turn.accepted`. */
 	sendTurn(input: {
@@ -190,7 +193,9 @@ export function createWorkspaceChatClient(
 	 * a drop in the middle resumes from here instead.
 	 */
 	let replayCursor: number | null = null;
-	const resumeCursor = () => replayCursor ?? state.cursor;
+	let selecting = false;
+	const resumeCursor = () =>
+		selecting ? null : (replayCursor ?? state.cursor);
 	let snapshot: WorkspaceChatSnapshot = { state, connection, catchingUp };
 	const listeners = new Set<() => void>();
 
@@ -408,10 +413,7 @@ export function createWorkspaceChatClient(
 			sawOpen = true;
 			// Subscribe before anything else, so no frame falls into a gap.
 			send({ type: "subscribe", conversationId, cursor: from });
-			helloTimer = setTimeoutFn(() => {
-				helloTimer = null;
-				if (socket === candidate) dropSocket("no hello");
-			}, WORKSPACE_CHAT_HELLO_TIMEOUT_MS);
+			expectHello(candidate);
 		};
 		candidate.onmessage = (event) => {
 			if (socket !== candidate) return;
@@ -439,6 +441,13 @@ export function createWorkspaceChatClient(
 		candidate.onerror = () => {
 			// `onclose` follows; nothing to do here.
 		};
+	}
+
+	function expectHello(candidate: SocketLike): void {
+		helloTimer = setTimeoutFn(() => {
+			helloTimer = null;
+			if (socket === candidate) dropSocket("no hello");
+		}, WORKSPACE_CHAT_HELLO_TIMEOUT_MS);
 	}
 
 	function notifyOutputChanges(events: readonly WorkspaceChatLedgerEvent[]) {
@@ -510,6 +519,7 @@ export function createWorkspaceChatClient(
 					completedSteps.clear();
 					notifiedOutputSteps.clear();
 					replayCursor = null;
+					catchingUp = true;
 					send({ type: "subscribe", conversationId, cursor: null });
 				}
 				state = {
@@ -552,6 +562,7 @@ export function createWorkspaceChatClient(
 			case "caught_up":
 				if (message.conversationId !== conversationId) return;
 				replayCursor = null;
+				selecting = false;
 				catchingUp = false;
 				publish();
 				return;
@@ -574,6 +585,7 @@ export function createWorkspaceChatClient(
 					notifyOutputChanges(draftEvents);
 					draftEvents = [];
 					replayCursor = null;
+					catchingUp = true;
 					send({ type: "subscribe", conversationId, cursor: state.cursor });
 				}
 				publish();
@@ -663,6 +675,34 @@ export function createWorkspaceChatClient(
 	return {
 		getSnapshot: () => snapshot,
 		getConversationId: () => conversationId,
+		selectConversation(nextId) {
+			if (
+				!socket ||
+				connection.phase !== "open" ||
+				catchingUp ||
+				outbox.size ||
+				runs.size ||
+				state.lastError?.code === "conversation_deleted" ||
+				!send({ type: "subscribe", conversationId: nextId, cursor: null })
+			)
+				return false;
+
+			conversationId = nextId;
+			state = {
+				...initialWorkspaceChatState(nextId),
+				conversations: state.conversations,
+				conversationsLoaded: state.conversationsLoaded,
+			};
+			draftEvents = [];
+			completedSteps.clear();
+			notifiedOutputSteps.clear();
+			replayCursor = null;
+			selecting = true;
+			catchingUp = true;
+			expectHello(socket);
+			setConnection({ phase: "connecting", attempt });
+			return true;
+		},
 		subscribe(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
@@ -679,6 +719,7 @@ export function createWorkspaceChatClient(
 					models: state.models,
 				};
 				replayCursor = null;
+				catchingUp = true;
 				send({ type: "subscribe", conversationId: null, cursor: state.cursor });
 			}
 			const clientTurnId = newId();

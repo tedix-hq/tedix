@@ -398,6 +398,7 @@ export async function getWorkspacePresenceIdentity(
 		context,
 		workspaceId,
 		"presence.read",
+		{ collaborators: false },
 	);
 	const [person] = await listTedixPeople(db(context), [access.callerId]);
 	return {

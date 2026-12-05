@@ -5141,7 +5141,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					actorKind: "user",
 					scopes: null,
 				};
+				const accessStartedAt = Date.now();
 				const access = await workspaceSessionAccess(this.env, session);
+				const accessMs = Date.now() - accessStartedAt;
 				if (access === "unknown")
 					return new Response(busyFrameText(undefined), { status: 503 });
 				if (access === "denied")
@@ -5180,7 +5182,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						{ headers: { "Cache-Control": "private, no-store" } },
 					);
 				}
-				await this.refreshModelCatalog();
 				if (request.headers.get("Upgrade") !== "websocket")
 					return new Response("Expected WebSocket", { status: 426 });
 				const pair = new WebSocketPair();
@@ -5193,9 +5194,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					try {
 						await this.#subscribe(
 							server,
-							scope,
+							session,
 							url.searchParams.get("conversation"),
 							cursor,
+							accessMs,
 						);
 					} catch (error) {
 						// The socket is accepted: say what failed instead of dropping it.
@@ -5214,6 +5216,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						});
 					}
 				}
+				workspaceLog.info("Workspace chat socket accepted", {
+					event: "workspace.socket_accepted",
+					workspaceId: scope.workspaceId,
+					durationMs: Date.now() - accessStartedAt,
+					accessMs,
+				});
 				return new Response(null, { status: 101, webSocket: client });
 			}
 			if (url.pathname.endsWith("/mcp") && request.method === "POST") {
@@ -5291,7 +5299,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				frame?.type !== "subscribe" &&
 				frame?.type !== "read_ledger" &&
 				frame?.type !== "ping";
+			const accessStartedAt = Date.now();
 			const access = await workspaceSessionAccess(this.env, attachment, write);
+			const accessMs = Date.now() - accessStartedAt;
 			if (access === "unknown" && !write) return this.#closeRetry(ws, "frame");
 			const sendReceipt =
 				frame?.type === "send_turn" && typeof frame.clientTurnId === "string"
@@ -5333,12 +5343,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			try {
 				switch (frame?.type) {
 					case "subscribe":
-						await this.refreshModelCatalog();
 						await this.#subscribe(
 							ws,
-							scope,
+							attachment,
 							frame.conversationId,
 							frame.cursor ?? null,
+							accessMs,
 						);
 						return;
 					case "send_turn": {
@@ -6298,36 +6308,26 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 * events remain; it asks again from that cursor. A socket without a cursor
 	 * has folded nothing: it gets the newest page of its conversation and pages
 	 * backwards with `read_ledger`, and one that follows no conversation needs
-	 * no replay at all.
+	 * no replay at all. Both callers have checked current access in this
+	 * invocation, before passing the authenticated session here.
 	 */
 	async #subscribe(
 		ws: WebSocket,
-		scope: WorkspaceScope,
+		session: WorkspaceSession,
 		conversationId: string | null,
 		cursor: number | null,
+		accessMs: number,
 	) {
-		const access = await workspaceSessionAccess(
-			this.env,
-			ws.deserializeAttachment(),
-		);
-		if (access !== "allowed") {
-			this.#closeNotAllowed(ws, access, "subscribe");
-			return;
-		}
+		const startedAt = Date.now();
+		const { scope } = session;
 		this.bindScope(scope);
-		const current = ws.deserializeAttachment() as Record<string, unknown>;
-		ws.serializeAttachment({ ...current, scope, conversationId });
-		// Opening the workspace refreshes the person's chats in Home, which
-		// also mends a list an earlier failed send left behind.
-		if (current.actorKind === "user" && typeof current.actorId === "string") {
-			this.#markPersonChats([current.actorId]);
-			this.#flushPersonChatsSoon();
-		}
+		ws.serializeAttachment({ ...session, conversationId });
+		const viewerId = session.actorKind === "user" ? session.actorId : null;
 		// Read before the cursor below, so nothing lands in between.
-		const approvalMode =
-			current.actorKind === "user" && typeof current.actorId === "string"
-				? await this.#approvalMode(scope, current.actorId).catch(() => null)
-				: null;
+		const [approvalMode] = await Promise.all([
+			viewerId ? this.#approvalMode(scope, viewerId).catch(() => null) : null,
+			this.refreshModelCatalog(),
+		]);
 		const latest = this.#events.latestSeq();
 		const usage = this.#events.usageByConversation();
 		const workspaceUsage = sumUsageTotals(usage.values());
@@ -6341,12 +6341,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			models: this.configuredModels(),
 			...(workspaceUsage ? { usage: workspaceUsage } : {}),
 			...(approvalMode ? { approvalMode } : {}),
-			...(current.actorKind === "user" &&
-			typeof current.actorId === "string" &&
-			current.actorId
-				? { viewerId: current.actorId }
-				: {}),
+			...(viewerId ? { viewerId } : {}),
 		});
+		const helloMs = Date.now() - startedAt + accessMs;
 		const page =
 			cursor !== null
 				? this.#events.replayPage(cursor, conversationId)
@@ -6384,6 +6381,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		}
 		workspaceLog.info("Workspace chat socket subscribed", {
 			event: "workspace.subscribed",
+			accessMs,
+			helloMs,
 			cursor: cursor ?? undefined,
 			latestSeq: latest,
 			replayEvents,
@@ -6391,6 +6390,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			replayMore: page.more,
 			...this.#diagnostics(),
 		});
+		// Refresh Home's chat list after sending the conversation's opening frames.
+		if (viewerId) {
+			this.#markPersonChats([viewerId]);
+			this.#flushPersonChatsSoon();
+		}
 	}
 
 	#control(ws: WebSocket, frame: WireControlFrame) {

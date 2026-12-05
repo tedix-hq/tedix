@@ -171,6 +171,38 @@ describe("createWorkspaceChatClient", () => {
 		expect(client.getSnapshot().connection.phase).toBe("open");
 	});
 
+	it("reuses a caught-up socket and requests full history for a new selection", () => {
+		const { client, sockets, hello, advance } = harness();
+		const socket = sockets[0]!;
+		socket.open();
+		hello(socket, 7);
+		socket.receive({ type: "caught_up", conversationId: "c1" });
+
+		expect(client.selectConversation?.("c2")).toBe(true);
+		expect(sockets).toHaveLength(1);
+		expect(socket.sent.at(-1)).toEqual({
+			type: "subscribe",
+			conversationId: "c2",
+			cursor: null,
+		});
+		expect(client.getSnapshot()).toMatchObject({
+			catchingUp: true,
+			connection: { phase: "connecting" },
+			state: { conversationId: "c2", turns: [] },
+		});
+		expect(client.selectConversation?.("c3")).toBe(false);
+		hello(socket, 9);
+		socket.drop();
+		advance(5_000);
+		const replacement = sockets[1]!;
+		replacement.open();
+		expect(replacement.sent[0]).toEqual({
+			type: "subscribe",
+			conversationId: "c2",
+			cursor: null,
+		});
+	});
+
 	it("resubscribes from its cursor after a drop and folds nothing twice", () => {
 		const { client, sockets, hello, advance } = harness();
 		const first = sockets[0]!;
