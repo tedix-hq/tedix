@@ -404,6 +404,8 @@ try {
 				userId: "member-zoe",
 				role: "build",
 			});
+			await dialog.getByText("Updated permission for Zoe Fictional.").waitFor();
+			assert.equal(await invited.count(), 0);
 
 			// A link's settings change without minting or showing its URL.
 			await dialog
@@ -448,6 +450,9 @@ try {
 				.getByRole("button", { name: "Remove", exact: true })
 				.click();
 			await confirm.waitFor({ state: "detached" });
+			await dialog
+				.getByText("Removed Kai Fictional.", { exact: true })
+				.waitFor();
 			assert.deepEqual(calls.remove?.[0], {
 				workspaceId: WORKSPACE_ID,
 				target: { kind: "user", userId: "member-kai" },

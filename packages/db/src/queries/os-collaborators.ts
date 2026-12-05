@@ -446,6 +446,34 @@ export async function grantOsWorkspaceAccess(
 	await announceOsWorkspaceChange(db, params.workspaceId, "access");
 }
 
+/** Change an existing direct grant without recreating it if it was removed. */
+export async function updateOsWorkspaceDirectGrantRole(
+	db: DbQueryClient,
+	params: OsWorkspaceGraphScopeParams & {
+		targetUserId: string;
+		sharerUserId: string;
+		role: OsCollaboratorRole;
+	},
+): Promise<boolean> {
+	const edges = coreTable(db, d1OsWorkspaceAccessEdges);
+	const updated = await db
+		.update(edges)
+		.set({ role: params.role })
+		.where(
+			and(
+				eq(edges.organizationId, params.organizationId),
+				eq(edges.workspaceId, params.workspaceId),
+				eq(edges.targetUserId, params.targetUserId),
+				eq(edges.sharerUserId, params.sharerUserId),
+				ne(edges.kind, "link"),
+			),
+		)
+		.returning({ edgeKey: edges.edgeKey });
+	if (updated.length === 0) return false;
+	await announceOsWorkspaceChange(db, params.workspaceId, "access");
+	return true;
+}
+
 /**
  * Lazy revocation: sever only the edges that grant the target access, then
  * write any re-rooting edges, all in one batch. `sharerUserId` limits the

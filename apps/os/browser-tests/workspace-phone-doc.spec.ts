@@ -14,6 +14,19 @@ const tabs = await startEditorTabs({
 try {
 	const { page, frame, editor } = await tabs.open();
 
+	await page
+		.locator(".canvas-workspace-header")
+		.getByRole("button", { name: "Share", exact: true })
+		.click();
+	const share = page.getByRole("dialog");
+	await share.getByRole("button", { name: "This doc", exact: true }).click();
+	await share.getByText(/^A link to this doc alone/).waitFor();
+	await share
+		.getByRole("radio", { name: /^People in \S/, checked: true })
+		.waitFor();
+	await page.keyboard.press("Escape");
+	await share.waitFor({ state: "hidden" });
+
 	assert.equal(
 		await page.evaluate(() => document.documentElement.scrollWidth),
 		375,

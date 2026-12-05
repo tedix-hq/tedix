@@ -140,7 +140,7 @@ export const OsCollaboratorSchema = OsCollaboratorPersonSchema.extend({
 	canChangeRole: z
 		.boolean()
 		.describe(
-			"Whether the caller may change this person's role: the workspace owner or an organization owner or admin",
+			"Whether the caller may change all grants to this person or change a direct grant they gave",
 		),
 	lastOpenedAt: z.string().nullable(),
 });

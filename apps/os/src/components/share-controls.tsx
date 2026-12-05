@@ -746,6 +746,7 @@ type ShareResource =
 	  };
 
 type ShareLinksPanelProps = ShareResource & {
+	noun?: string;
 	/** Opens the app's Review tab, where review rounds are sent. */
 	onOpenReview?: () => void;
 };
@@ -1120,7 +1121,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 			: null;
 	const linkOff = link !== null && shareStatus(link) === "off";
 	const defaultRole: OsShareRole = resourceType === "output" ? "viewer" : "use";
-	const noun = RESOURCE_NOUN[resourceType];
+	const noun = props.noun ?? RESOURCE_NOUN[resourceType];
 	const cannotPinRevision =
 		resourceType !== "workspace" && currentRevisionId === null;
 
@@ -1209,7 +1210,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 			? ((changeAccess.isPending ? changeAccess.variables?.access : null) ??
 				(pending?.kind === "access" ? pending.access : null) ??
 				link.access)
-			: staged) ?? "anyone_with_link";
+			: staged) ?? "organization";
 	const updateSettings = useMutation({
 		mutationFn: (input: { share: OsShareLink; settings: LinkSettings }) => {
 			const { role, note, expiresAt } = input.settings;

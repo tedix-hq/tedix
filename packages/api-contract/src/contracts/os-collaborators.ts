@@ -222,7 +222,7 @@ export const osCollaboratorsContract = oc
 				path: "/workspaces/{workspaceId}/collaborators/{userId}/role",
 				summary: "Change a person's role",
 				description:
-					"Replaces every grant to the person with one from you at this role. Only the workspace owner or an organization owner or admin may do this. Returns anyone whose access fell as a result, including people the person had shared with.",
+					"Workspace owners and organization administrators can replace every grant to a person. Other builders can change only their own direct grant. Returns anyone whose access fell, including people the recipient had shared with.",
 			})
 			.input(
 				z

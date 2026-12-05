@@ -379,7 +379,12 @@ export function WorkspaceShareDialog(props: {
 		...outputDetailQueryOptions(item?.id ?? ""),
 		enabled: props.open && item?.type === "output",
 	});
-	const itemNoun = item?.type === "gadget" ? "app" : "file";
+	const itemNoun =
+		item?.type === "gadget"
+			? "app"
+			: output.data?.output.kind === "document"
+				? "doc"
+				: "file";
 	const itemName =
 		item?.type === "gadget"
 			? gadget.data?.gadget.name
@@ -418,6 +423,7 @@ export function WorkspaceShareDialog(props: {
 							workspaceId={props.workspaceId}
 							visibility={props.visibility}
 							item={item}
+							noun={itemNoun}
 							onOpenReview={
 								item.onOpenReview
 									? () => {
@@ -444,6 +450,7 @@ function ItemLinks(props: {
 	workspaceId: string;
 	visibility?: "org" | "private";
 	item: WorkspaceShareItem;
+	noun: string;
 	onOpenReview?: () => void;
 }) {
 	const { item } = props;
@@ -458,8 +465,7 @@ function ItemLinks(props: {
 	return (
 		<div className="grid gap-4" data-share-open-item>
 			<Text role="label" tone="secondary" className="m-0">
-				A link to this {item.type === "gadget" ? "app" : "file"} alone, without
-				the rest of the workspace.
+				A link to this {props.noun} alone, without the rest of the workspace.
 			</Text>
 			{item.type === "gadget" && gadget.data ? (
 				<ShareLinksPanel
@@ -471,6 +477,7 @@ function ItemLinks(props: {
 			) : item.type === "output" && output.data ? (
 				<ShareLinksPanel
 					outputId={item.id}
+					noun={props.noun}
 					currentRevisionId={output.data.currentRevision.id}
 				/>
 			) : (
@@ -707,7 +714,14 @@ function WorkspaceAccess(props: {
 	const you = presence.data;
 	const [pending, setPending] = useState<PendingRemoval | null>(null);
 	const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
-	const [knockOn, setKnockOn] = useState<string | null>(null);
+	const [accessNotice, setAccessNotice] = useState<{
+		text: string;
+		error?: boolean;
+	} | null>(null);
+	const clearAccessNotice = () => {
+		setInvited(null);
+		setAccessNotice(null);
+	};
 	const refresh = () =>
 		queryClient.invalidateQueries({ queryKey: osQueryKeys.collaborators() });
 	const origin = typeof window === "undefined" ? "" : window.location.origin;
@@ -757,7 +771,7 @@ function WorkspaceAccess(props: {
 			}
 			return result;
 		},
-		onMutate: () => setInvited(null),
+		onMutate: clearAccessNotice,
 		onSuccess: (result) => {
 			setInvited(result);
 			// What failed stays to be corrected: a chosen person as their chip, a
@@ -806,6 +820,7 @@ function WorkspaceAccess(props: {
 				...(input.label.trim() ? { label: input.label.trim() } : {}),
 			});
 		},
+		onMutate: clearAccessNotice,
 		onSuccess: (result) => {
 			setStagedRole(null);
 			setLinkName("");
@@ -815,11 +830,29 @@ function WorkspaceAccess(props: {
 		},
 	});
 	const setRole = useMutation({
-		mutationFn: (input: { userId: string; role: OsCollaboratorRole }) =>
-			osApi.osCollaborators.setRole({ workspaceId, ...input }),
-		onSuccess: (result, input) =>
-			setKnockOn(knockOnText(result.affected, input.userId)),
-		onSettled: () => void refresh(),
+		mutationFn: (input: { person: OsCollaborator; role: OsCollaboratorRole }) =>
+			osApi.osCollaborators.setRole({
+				workspaceId,
+				userId: input.person.userId,
+				role: input.role,
+			}),
+		onMutate: clearAccessNotice,
+		onSuccess: ({ affected }, { person }) => {
+			setAccessNotice({
+				text: [
+					`Updated permission for ${personLabel(person)}.`,
+					knockOnText(affected, person.userId),
+				]
+					.filter(Boolean)
+					.join(" "),
+			});
+		},
+		onError: (error) =>
+			setAccessNotice({
+				text: errorText(error, "Couldn't change that role."),
+				error: true,
+			}),
+		onSettled: refresh,
 	});
 	const updateLink = useMutation({
 		mutationFn: (input: {
@@ -833,9 +866,11 @@ function WorkspaceAccess(props: {
 				role: input.role,
 				label: input.label.trim() || null,
 			}),
+		onMutate: clearAccessNotice,
 		onSuccess: (result) => {
 			setEditingLinkId(null);
-			setKnockOn(knockOnText(result.affected));
+			const detail = knockOnText(result.affected);
+			if (detail) setAccessNotice({ text: detail });
 		},
 		onSettled: () => void refresh(),
 	});
@@ -877,7 +912,16 @@ function WorkspaceAccess(props: {
 			});
 			return { ...input, affected };
 		},
+		onMutate: () => {
+			clearAccessNotice();
+			remove.reset();
+		},
 		onSuccess: (result) => setPending({ ...result, keep: new Set() }),
+		onError: (error) =>
+			setAccessNotice({
+				text: errorText(error, "Couldn't check who would be affected."),
+				error: true,
+			}),
 	});
 	const remove = useMutation({
 		mutationFn: (removal: PendingRemoval) =>
@@ -886,9 +930,19 @@ function WorkspaceAccess(props: {
 				target: removal.target,
 				keepUserIds: [...removal.keep],
 			}),
-		onSuccess: () => {
+		onSuccess: ({ affected }, { label, target }) => {
 			setPending(null);
-			void refresh();
+			let text = `Turned off ${label}.`;
+			if (target.kind === "user") {
+				const removed = affected.some(
+					(entry) => entry.userId === target.userId && entry.newRole === null,
+				);
+				text = removed
+					? `Removed ${label}.`
+					: `Removed access you gave ${label}.`;
+			}
+			setAccessNotice({ text });
+			return refresh();
 		},
 	});
 
@@ -924,6 +978,7 @@ function WorkspaceAccess(props: {
 			for (const share of activePublic)
 				await osApi.osShares.shares.revoke({ shareId: share.id });
 		},
+		onMutate: clearAccessNotice,
 		onSuccess: () => {
 			setFreshUrl(null);
 			void queryClient.invalidateQueries({ queryKey: publicQuery.queryKey });
@@ -932,7 +987,7 @@ function WorkspaceAccess(props: {
 
 	const submitInvite = (event: FormEvent) => {
 		event.preventDefault();
-		if (inviteEmails.length > 0) invite.mutate(inviteEmails);
+		if (inviteEmails.length > 0 && !busy) invite.mutate(inviteEmails);
 	};
 	// A single-line field drops line breaks, so a pasted column of addresses
 	// would run together; keep them apart.
@@ -982,9 +1037,11 @@ function WorkspaceAccess(props: {
 		public: "Anyone with the link can view, no sign-in",
 	};
 	const busy =
+		invite.isPending ||
 		createLink.isPending ||
 		publicToggle.isPending ||
 		preview.isPending ||
+		pending !== null ||
 		remove.isPending ||
 		setRole.isPending ||
 		updateLink.isPending;
@@ -1064,7 +1121,7 @@ function WorkspaceAccess(props: {
 							type="submit"
 							className="max-sm:flex-1 max-sm:justify-center"
 							loading={invite.isPending}
-							disabled={inviteEmails.length === 0 || invite.isPending}
+							disabled={inviteEmails.length === 0 || busy}
 						>
 							{inviteEmails.length > 1
 								? `Invite ${inviteEmails.length} people`
@@ -1164,8 +1221,7 @@ function WorkspaceAccess(props: {
 											options={roleOptions}
 											disabled={busy}
 											onChange={(role) =>
-												role !== person.role &&
-												setRole.mutate({ userId: person.userId, role })
+												role !== person.role && setRole.mutate({ person, role })
 											}
 										/>
 									) : (
@@ -1208,19 +1264,14 @@ function WorkspaceAccess(props: {
 						/>
 					))}
 				</ul>
-				{setRole.isError ? (
-					<Text role="label" tone="error" className="m-0" aria-live="polite">
-						{errorText(setRole.error, "Couldn't change that role.")}
-					</Text>
-				) : knockOn ? (
+				{accessNotice ? (
 					<Text
 						role="label"
-						tone="secondary"
+						tone={accessNotice.error ? "error" : "secondary"}
 						className="m-0"
 						aria-live="polite"
-						data-role-knock-on
 					>
-						{knockOn}
+						{accessNotice.text}
 					</Text>
 				) : null}
 			</section>
@@ -1244,11 +1295,6 @@ function WorkspaceAccess(props: {
 					onCancel={() => setPending(null)}
 					onConfirm={() => remove.mutate(pending)}
 				/>
-			) : null}
-			{preview.isError ? (
-				<Text role="label" tone="error" className="m-0">
-					{errorText(preview.error, "Couldn't check who would be affected.")}
-				</Text>
 			) : null}
 
 			<section
@@ -1765,7 +1811,12 @@ function RemovalConfirm(props: {
 					>
 						{isLink ? "Turn off link" : "Remove"}
 					</Button>
-					<Button size="sm" variant="ghost" onClick={props.onCancel}>
+					<Button
+						size="sm"
+						variant="ghost"
+						disabled={props.busy}
+						onClick={props.onCancel}
+					>
 						Cancel
 					</Button>
 				</div>

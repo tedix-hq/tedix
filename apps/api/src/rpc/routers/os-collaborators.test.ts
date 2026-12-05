@@ -253,7 +253,14 @@ describe("workspace collaborators", () => {
 			).toEqual([]);
 			expect(await role()).toBeNull();
 			await withoutRole();
-			const { collaborator } = await as(env, ROBIN).add({
+			if (visibility === "private")
+				await as(env, ROBIN).add({
+					workspaceId,
+					email: "kai@example.test",
+					role: "build",
+				});
+			const builder = as(env, KAI);
+			const { collaborator } = await builder.add({
 				workspaceId,
 				tediId,
 				role: "use",
@@ -262,6 +269,7 @@ describe("workspace collaborators", () => {
 				userId: tediId,
 				principalKind: "tedi",
 				role: "use",
+				canChangeRole: true,
 			});
 			expect(await role()).toBe("use");
 			await withoutRole();
@@ -272,7 +280,12 @@ describe("workspace collaborators", () => {
 					"metadata.read",
 				),
 			).resolves.toMatchObject({ role: "use" });
-			await as(env, ROBIN).add({ workspaceId, tediId, role: "build" });
+			expect(
+				(await builder.list({ workspaceId })).collaborators,
+			).toContainEqual(
+				expect.objectContaining({ userId: tediId, canChangeRole: true }),
+			);
+			await builder.setRole({ workspaceId, userId: tediId, role: "build" });
 			expect(await role()).toBe("build");
 			expect(
 				(await tediWorkspaces.workspaces.list({ limit: 1 })).items.map(
@@ -1227,7 +1240,7 @@ describe("workspace collaborators", () => {
 		);
 	});
 
-	it("lets only the owner change a person's role, and dependents follow", async () => {
+	it("limits builders to their direct grants while owners can change effective access", async () => {
 		const { env, workspaceId } = await seed();
 		const { key } = await as(env, ROBIN).createLink({
 			workspaceId,
@@ -1243,12 +1256,30 @@ describe("workspace collaborators", () => {
 		expect(byOwner.collaborators.every((c) => c.canChangeRole)).toBe(true);
 		expect(byOwner.links.every((l) => l.canEdit)).toBe(true);
 		const byKai = await as(env, KAI).list({ workspaceId });
-		expect(byKai.collaborators.some((c) => c.canChangeRole)).toBe(false);
+		expect(
+			byKai.collaborators.filter((c) => c.canChangeRole).map((c) => c.userId),
+		).toEqual([ZOE]);
 		expect(byKai.links.some((l) => l.canEdit)).toBe(false);
 
 		await expect(
-			as(env, KAI).setRole({ workspaceId, userId: ZOE, role: "use" }),
+			as(env, KAI).setRole({ workspaceId, userId: KAI, role: "use" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await as(env, ROBIN).add({
+			workspaceId,
+			email: "zoe@example.test",
+			role: "use",
+		});
+		await as(env, KAI).setRole({ workspaceId, userId: ZOE, role: "use" });
+		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
+		expect(
+			(await as(env, ROBIN).list({ workspaceId })).collaborators,
+		).toContainEqual(
+			expect.objectContaining({
+				userId: ZOE,
+				addedBy: expect.arrayContaining(["Robin", "Kai"]),
+			}),
+		);
+		await as(env, KAI).setRole({ workspaceId, userId: ZOE, role: "build" });
 		await expect(
 			as(env, ROBIN).setRole({ workspaceId, userId: ROBIN, role: "use" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });

@@ -39,6 +39,7 @@ import {
 	revokeOsWorkspaceShareLink,
 	severOsWorkspaceUserAccess,
 	type TedixPersonResult,
+	updateOsWorkspaceDirectGrantRole,
 	updateOsWorkspaceShareLink,
 } from "@tedix/db/queries/os-collaborators";
 import { getOrganizationProfile } from "@tedix/db/queries/organizations";
@@ -496,7 +497,9 @@ export async function listWorkspaceSharing(
 					role,
 					addedBy,
 					canRemove: access.isRoot || callerHasOwnEdge(access, row.userId),
-					canChangeRole: access.canAdminister,
+					canChangeRole:
+						access.canAdminister ||
+						(access.role === "build" && callerHasOwnEdge(access, row.userId)),
 					lastOpenedAt: row.lastOpenedAt,
 				},
 			];
@@ -615,7 +618,7 @@ export async function addWorkspaceCollaborator(
 		role: after.roles.get(person.userId) ?? input.role,
 		addedBy: [sharer?.name ?? sharer?.email ?? "You"],
 		canRemove: true,
-		canChangeRole: access.canAdminister,
+		canChangeRole: access.role === "build",
 		lastOpenedAt: null,
 	};
 }
@@ -1023,9 +1026,9 @@ async function applyAccessChange(
 }
 
 /**
- * Set one person's role: every grant to them is replaced by a single grant
- * from the caller. People they shared with follow, since an edge never grants
- * more than its sharer holds.
+ * Administrators can replace every grant to a person. Other builders can
+ * change only their own grant. People they shared with follow, since an edge
+ * never grants more than its sharer holds.
  */
 export async function setWorkspaceCollaboratorRole(
 	context: BaseContext,
@@ -1036,8 +1039,11 @@ export async function setWorkspaceCollaboratorRole(
 		input.workspaceId,
 		"sharing.write",
 	);
-	if (!access.canAdminister)
-		throw createError(ErrorCodes.FORBIDDEN, ADMINISTER_DENIED);
+	if (!access.canAdminister && !callerHasOwnEdge(access, input.userId))
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"You can only change access you gave directly",
+		);
 	requireGrantable(access, input.role);
 	if (access.graph.roots.has(input.userId))
 		throw createError(
@@ -1047,6 +1053,19 @@ export async function setWorkspaceCollaboratorRole(
 	const row = access.rows.collaborators.find((c) => c.userId === input.userId);
 	if (!row || !access.roles.has(input.userId))
 		throw createError(ErrorCodes.NOT_FOUND, "That person has no access");
+	if (!access.canAdminister) {
+		return applyAccessChange(context, access, async () => {
+			const updated = await updateOsWorkspaceDirectGrantRole(db(context), {
+				organizationId: access.workspace.organizationId,
+				workspaceId: access.workspace.id,
+				targetUserId: input.userId,
+				sharerUserId: access.callerId,
+				role: input.role,
+			});
+			if (!updated)
+				throw createError(ErrorCodes.NOT_FOUND, "That grant no longer exists");
+		});
+	}
 	return applyAccessChange(context, access, () =>
 		severOsWorkspaceUserAccess(db(context), {
 			organizationId: access.workspace.organizationId,

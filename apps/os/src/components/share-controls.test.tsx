@@ -520,35 +520,43 @@ describe("ShareControls", () => {
 			"Only people you invite",
 		]);
 		expect(options.map((node) => node.getAttribute("aria-checked"))).toEqual([
-			"true",
 			"false",
+			"true",
 			"false",
 		]);
 		// One plain line says what the choice means.
 		expect(
 			container.querySelector("[data-share-explainer]")?.textContent,
-		).toContain("without signing in");
+		).toContain("after signing in");
 	});
 
-	it("creates a link for the chosen audience", async () => {
-		sharesApi.list.mockResolvedValue({ items: [] });
-		sharesApi.create.mockResolvedValue({
-			share: shareFixture({ access: "organization" }),
-			token: TOKEN,
-		});
-		const container = await openDialog();
-		click(accessOption(container, "People in Acme Fictional"));
-		await flush();
-		click(findButton(container, "Create link"));
-		await flush();
-		expect(sharesApi.create).toHaveBeenCalledWith({
-			resourceType: "output",
-			resourceId: OUTPUT_ID,
-			role: "viewer",
-			access: "organization",
-			revisionMode: "living",
-		});
-	});
+	it.each([
+		[null, "organization"],
+		["Anyone with the link", "anyone_with_link"],
+	] as const)(
+		"creates a link with audience %s (%s)",
+		async (choice, access) => {
+			sharesApi.list.mockResolvedValue({ items: [] });
+			sharesApi.create.mockResolvedValue({
+				share: shareFixture({ access }),
+				token: TOKEN,
+			});
+			const container = await openDialog();
+			if (choice) {
+				click(accessOption(container, choice));
+				await flush();
+			}
+			click(findButton(container, "Create link"));
+			await flush();
+			expect(sharesApi.create).toHaveBeenCalledWith({
+				resourceType: "output",
+				resourceId: OUTPUT_ID,
+				role: "viewer",
+				access,
+				revisionMode: "living",
+			});
+		},
+	);
 
 	it("says who loses access before narrowing a link, then offers Undo", async () => {
 		sharesApi.list.mockResolvedValue({ items: [shareFixture()] });
@@ -814,6 +822,8 @@ describe("ShareControls", () => {
 			resourceType: "gadget",
 			resourceId: OUTPUT_ID,
 		});
+		expect(container.querySelector("[data-guest-refusal]")).toBeNull();
+		click(accessOption(container, "Anyone with the link"));
 		const note = container.querySelector("[data-guest-refusal]");
 		expect(note?.getAttribute("data-guest-refusal")).toBe("connection_grant");
 		expect(note?.textContent).toContain("accounts or services they can't use");
@@ -860,6 +870,7 @@ describe("ShareControls", () => {
 			resourceType: "workspace",
 			resourceId: OUTPUT_ID,
 		});
+		click(accessOption(container, "Anyone with the link"));
 		const note = container.querySelector("[data-guest-limits]");
 		expect(note?.textContent).toContain(
 			"2 files hold data from connected accounts",
@@ -1010,7 +1021,7 @@ describe("ShareControls", () => {
 			resourceType: "output",
 			resourceId: OUTPUT_ID,
 			role: "viewer",
-			access: "anyone_with_link",
+			access: "organization",
 			revisionMode: "living",
 			expiresAt: new Date(2099, 0, 2, 3, 4, 0, 0).toISOString(),
 		});
@@ -1036,7 +1047,7 @@ describe("ShareControls", () => {
 			resourceType: "gadget",
 			resourceId: GADGET_ID,
 			role: "build",
-			access: "anyone_with_link",
+			access: "organization",
 			revisionMode: "pinned",
 			pinnedRevisionId: REVISION_ID,
 		});

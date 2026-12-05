@@ -194,7 +194,13 @@ for (const [label, url] of ${JSON.stringify([
 			exact: true,
 		});
 		await current.or(create).first().waitFor();
-		if ((await current.count()) === 0) await create.click();
+		if ((await current.count()) === 0) {
+			await dialog
+				.getByRole("radio", { name: /^People in \S/, checked: true })
+				.waitFor();
+			await dialog.getByRole("radio", { name: "Anyone with the link" }).click();
+			await create.click();
+		}
 		const address = current.locator("[data-share-url]");
 		await address.waitFor();
 		const url = (await address.textContent()) ?? "";

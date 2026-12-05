@@ -2757,6 +2757,15 @@ export function CanvasPage({
 			if (gadgetId === selectedDoc.id) return outputId;
 		return null;
 	}, [outputEditors, selectedDoc]);
+	const selectedShareItem = selectedEditedOutputId
+		? { type: "output" as const, id: selectedEditedOutputId }
+		: selectedDoc && selectedDoc.type !== "repository"
+			? {
+					type: selectedDoc.type,
+					id: selectedDoc.id,
+					onOpenReview: () => selectWorkpieceMode("activity"),
+				}
+			: undefined;
 	const selectedFileEditorKind = useMemo(() => {
 		if (selectedDoc?.type !== "gadget") return null;
 		for (const [outputId, gadgetId] of outputEditors) {
@@ -3025,15 +3034,7 @@ export function CanvasPage({
 							workspace={selectedWorkspace as OsWorkspace | undefined}
 							showCreate={false}
 							compactActions
-							openItem={
-								selectedDoc && selectedDoc.type !== "repository"
-									? {
-											type: selectedDoc.type,
-											id: selectedDoc.id,
-											onOpenReview: () => selectWorkpieceMode("activity"),
-										}
-									: undefined
-							}
+							openItem={selectedShareItem}
 							menuItems={workspaceMenuItems}
 							onSelected={selectWorkspace}
 							onArchived={() => selectWorkspace()}
@@ -3512,18 +3513,7 @@ export function CanvasPage({
 						workspaceId={selectedWorkspace.id}
 						workspaceName={selectedWorkspace.name}
 						visibility={selectedWorkspace.visibility}
-						item={
-							// A file open in its editor shares the file, not the editor app.
-							selectedEditedOutputId
-								? { type: "output", id: selectedEditedOutputId }
-								: selectedDoc && selectedDoc.type !== "repository"
-									? {
-											type: selectedDoc.type,
-											id: selectedDoc.id,
-											onOpenReview: () => selectWorkpieceMode("activity"),
-										}
-									: undefined
-						}
+						item={selectedShareItem}
 						initialScope="item"
 						open
 						onOpenChange={setFocusShareOpen}
