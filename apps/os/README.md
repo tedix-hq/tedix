@@ -127,6 +127,32 @@ local lane has no workspace objects, so start the stand-in next to `run-local`:
 same event stream (steps, tokens, approvals) and the OS Worker forwards the
 socket to it.
 
+### Test email sign-in
+
+Use an isolated Tedix OS installation with a non-production Descope project.
+Provision a test-only user whose passwordless sign-in sends a direct magic
+link, and route that project's test email to a dedicated [Mailpit](https://mailpit.axllent.org/)
+instance. Use an inbox with no forwarding or link scanning and a separate test
+address for each concurrent runner. Keep the SMTP ingress restricted to the
+test mail sender. Configure a retention limit so fewer than 50 messages match
+each test address and sender.
+
+With Playwright Chromium installed, run from the repository root:
+
+```sh
+TEST_SIGN_IN_OS_ORIGIN=https://os.example.test \
+TEST_SIGN_IN_MAILPIT_ORIGIN=http://127.0.0.1:8025 \
+TEST_SIGN_IN_EMAIL=browser-check@example.test \
+TEST_SIGN_IN_SENDER=sign-in@example.test \
+bun run --cwd apps/os test:browser:email-sign-in
+```
+
+For remote Mailpit, use HTTPS and supply its Basic authorization header through
+the runner's secret `TEST_SIGN_IN_MAILPIT_AUTHORIZATION`. The test starts with a
+signed-out browser, waits for a fresh message to that test address, opens the
+email link in the same browser context, and checks the broker reports that
+exact identity. It exits without printing the link or saving browser state.
+
 ## Build configuration
 
 The SPA bakes its public identity into the bundle at build time and has **no

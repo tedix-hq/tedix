@@ -1,0 +1,265 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+
+// Bun's HTML parser does not load remote content. Keep its types local so
+// tooling globals do not change the OS app's DOM types.
+declare class HTMLRewriter {
+	on(
+		selector: string,
+		handler: {
+			element(element: { getAttribute(name: string): string | null }): void;
+		},
+	): this;
+	transform(response: Response): Response;
+}
+
+const loginPath = "/account/organizations";
+const statusPath = "/auth/session-broker/status";
+const inboxLimit = 50;
+const timeout = 30_000;
+
+function testOrigin(value: string, label: string): string {
+	const url = URL.parse(value);
+	const loopback =
+		url?.hostname === "localhost" || url?.hostname === "127.0.0.1";
+	if (
+		!url ||
+		(url.protocol !== "https:" && !(loopback && url.protocol === "http:")) ||
+		url.href !== `${url.origin}/` ||
+		/(^|\.)tedix\.(dev|tech)\.?$/i.test(url.hostname)
+	) {
+		throw new Error(`${label} must be an isolated test origin.`);
+	}
+	return url.origin;
+}
+
+function readTestSignInConfig(env: NodeJS.ProcessEnv) {
+	const email = env.TEST_SIGN_IN_EMAIL?.toLowerCase();
+	const sender = env.TEST_SIGN_IN_SENDER?.toLowerCase();
+	const address = /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+	if (!email || !sender || !address.test(email) || !address.test(sender)) {
+		throw new Error("Set TEST_SIGN_IN_EMAIL and TEST_SIGN_IN_SENDER.");
+	}
+	const authorization = env.TEST_SIGN_IN_MAILPIT_AUTHORIZATION;
+	const mailpit = testOrigin(env.TEST_SIGN_IN_MAILPIT_ORIGIN ?? "", "Mailpit");
+	if (
+		!authorization &&
+		!["127.0.0.1", "localhost"].includes(new URL(mailpit).hostname)
+	) {
+		throw new Error(
+			"Remote Mailpit requires TEST_SIGN_IN_MAILPIT_AUTHORIZATION.",
+		);
+	}
+	return {
+		os: testOrigin(env.TEST_SIGN_IN_OS_ORIGIN ?? "", "Tedix OS"),
+		mailpit,
+		authorization,
+		email,
+		sender,
+	};
+}
+
+type Config = ReturnType<typeof readTestSignInConfig>;
+type MailAddress = { Address: string };
+type MailSummary = { ID: string; To: MailAddress[]; From: MailAddress };
+type Mail = MailSummary & { Text: string; HTML: string };
+
+async function readInbox<T>(config: Config, path: string): Promise<T> {
+	const response = await fetch(new URL(path, config.mailpit), {
+		headers: config.authorization
+			? { Authorization: config.authorization }
+			: {},
+		redirect: "error",
+		signal: AbortSignal.timeout(5_000),
+	});
+	if (!response.ok) throw new Error("Mailpit request failed.");
+	return response.json() as Promise<T>;
+}
+
+function matchesTestAccount(mail: MailSummary, config: Config): boolean {
+	return (
+		mail.To?.length === 1 &&
+		mail.To[0]?.Address.toLowerCase() === config.email &&
+		mail.From?.Address.toLowerCase() === config.sender
+	);
+}
+
+async function listTestMail(config: Config): Promise<string[]> {
+	const query = new URLSearchParams({
+		query: `to:"${config.email}" from:"${config.sender}"`,
+		limit: String(inboxLimit),
+	});
+	const { messages } = await readInbox<{ messages: MailSummary[] }>(
+		config,
+		`/api/v1/search?${query}`,
+	);
+	if (messages.length >= inboxLimit) {
+		throw new Error("Use a test inbox with fewer matching messages.");
+	}
+	return messages
+		.filter((mail) => matchesTestAccount(mail, config))
+		.map(({ ID }) => ID);
+}
+
+async function extractSignInLink(
+	mail: Pick<Mail, "Text" | "HTML">,
+	signInPage: URL,
+): Promise<string> {
+	const candidates: string[] = [];
+	await new HTMLRewriter()
+		.on("a[href]", {
+			element(element) {
+				const href = element.getAttribute("href");
+				if (href)
+					candidates.push(href.replace(/&(?:amp|#0*38|#x0*26);/gi, "&"));
+			},
+		})
+		.transform(new Response(mail.HTML ?? ""))
+		.text();
+	if (!candidates.length) {
+		candidates.push(
+			...((mail.Text ?? "").match(/https?:\/\/[^\s<>"']+/gi) ?? []),
+		);
+	}
+	const links = new Set<string>();
+	for (const candidate of candidates) {
+		const link = URL.parse(candidate);
+		if (
+			link?.origin === signInPage.origin &&
+			(link.pathname === loginPath || link.pathname === "/login") &&
+			!link.username &&
+			!link.password &&
+			!link.hash &&
+			!link.searchParams.has("outbound") &&
+			!link.searchParams.has("desktop") &&
+			link.searchParams.getAll("intent").length < 2 &&
+			(!link.searchParams.has("intent") ||
+				link.searchParams.get("intent") ===
+					signInPage.searchParams.get("intent")) &&
+			link.searchParams.getAll("descope-login-flow").length === 1 &&
+			link.searchParams.get("descope-login-flow") &&
+			link.searchParams.getAll("t").length === 1 &&
+			link.searchParams.get("t")
+		) {
+			links.add(link.href);
+		}
+	}
+	if (links.size !== 1) throw new Error("Expected one test sign-in link.");
+	return [...links][0]!;
+}
+
+async function waitForTestMail(config: Config, previous: Set<string>) {
+	const deadline = Date.now() + timeout;
+	while (Date.now() < deadline) {
+		const fresh = (await listTestMail(config)).filter(
+			(id) => !previous.has(id),
+		);
+		if (fresh.length > 1)
+			throw new Error("Multiple new sign-in emails arrived.");
+		const id = fresh[0];
+		if (id && /^[a-zA-Z0-9_-]+$/.test(id)) {
+			const mail = await readInbox<Mail>(config, `/api/v1/message/${id}`);
+			if (mail.ID !== id || !matchesTestAccount(mail, config)) {
+				throw new Error("Sign-in email did not match the test identity.");
+			}
+			return mail;
+		}
+		await delay(500);
+	}
+	throw new Error("No new sign-in email arrived.");
+}
+
+async function run(config: Config) {
+	let stage = "launching the test browser";
+	try {
+		const browser = await chromium.launch();
+		try {
+			const context = await browser.newContext({ serviceWorkers: "block" });
+			const page = await context.newPage();
+			page.setDefaultTimeout(timeout);
+			const status = async () => {
+				const response = await page.request.get(`${config.os}${statusPath}`, {
+					maxRedirects: 0,
+					timeout: 5_000,
+				});
+				try {
+					if (!response.ok() && response.status() !== 401) {
+						throw new Error("Broker status is unavailable.");
+					}
+					return (await response.json()) as {
+						authenticated?: boolean;
+						user?: { email?: string };
+					};
+				} finally {
+					await response.dispose();
+				}
+			};
+			stage = "checking that the browser is signed out";
+			if ((await status()).authenticated !== false) {
+				throw new Error("Expected a signed-out session.");
+			}
+			stage = "opening the test sign-in form";
+			await page.goto(`${config.os}${loginPath}`, {
+				waitUntil: "domcontentloaded",
+			});
+			const email = page.getByLabel("Email address", { exact: true });
+			await email.waitFor();
+			const signInPage = new URL(page.url());
+			if (
+				signInPage.origin !== config.os ||
+				(signInPage.pathname !== loginPath &&
+					signInPage.pathname !== "/login") ||
+				signInPage.searchParams.has("outbound") ||
+				signInPage.searchParams.has("desktop")
+			) {
+				throw new Error("Expected the ordinary test sign-in form.");
+			}
+			stage = "taking an inbox baseline";
+			const previous = new Set(await listTestMail(config));
+			stage = "requesting a test sign-in email";
+			await email.fill(config.email);
+			await page
+				.getByRole("button", { name: "Continue with email", exact: true })
+				.click();
+			stage = "waiting for a new message from the test sender";
+			const mail = await waitForTestMail(config, previous);
+			stage = "validating the email link";
+			const link = await extractSignInLink(mail, signInPage);
+			stage = "opening the email link and verifying the signed-in identity";
+			// Use a second tab in the same clean context, like opening the email
+			// while the original Descope flow is still waiting.
+			const continuation = await context.newPage();
+			await continuation.goto(link, {
+				waitUntil: "domcontentloaded",
+				timeout,
+			});
+			const deadline = Date.now() + timeout;
+			while (Date.now() < deadline) {
+				const session = await status();
+				if (session.authenticated === true) {
+					if (session.user?.email?.toLowerCase() !== config.email) {
+						throw new Error("The signed-in identity did not match.");
+					}
+					return;
+				}
+				await delay(500);
+			}
+			throw new Error("The session never became authenticated.");
+		} finally {
+			await browser.close();
+		}
+	} catch {
+		// Playwright and fetch errors can contain a sign-in URL or a secret.
+		throw new Error(`Test sign-in failed while ${stage}.`);
+	}
+}
+
+if (import.meta.main) {
+	try {
+		await run(readTestSignInConfig(process.env));
+		console.log("Test email received; the broker verified the test identity.");
+	} catch (error) {
+		console.error((error as Error).message);
+		process.exitCode = 1;
+	}
+}
