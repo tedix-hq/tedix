@@ -305,7 +305,7 @@ function buildSettleOverdueStatement(
 		Date.parse(params.at) - MACHINE_FILE_ANSWER_WINDOW_MS,
 	).toISOString();
 	const unclaimed = sql`${machineToolCalls.status} = 'pending' AND ${machineToolCalls.expiresAt} <= ${params.at}`;
-	const unanswered = sql`${machineToolCalls.status} = 'claimed' AND ${machineToolCalls.claimedAt} <= CASE WHEN ${machineToolCalls.tool} = 'run_command' THEN ${commandDeadline} WHEN ${machineToolCalls.tool} = 'read_file' THEN ${fileDeadline} ELSE ${answerDeadline} END`;
+	const unanswered = sql`${machineToolCalls.status} = 'claimed' AND ${machineToolCalls.claimedAt} <= CASE WHEN ${machineToolCalls.tool} = 'run_command' THEN ${commandDeadline} WHEN ${machineToolCalls.tool} IN ('read_file', 'read_image') THEN ${fileDeadline} ELSE ${answerDeadline} END`;
 	return db
 		.update(machineToolCalls)
 		.set({

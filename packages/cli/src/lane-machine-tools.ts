@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
+	lstat,
 	open,
 	readdir,
 	readFile,
@@ -9,9 +10,10 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
 	isMachineHomePath,
+	machineImageData,
 	MACHINE_CALLS_PENDING_MESSAGE,
 	MACHINE_CLAIM_CALLS_MESSAGE,
 	MACHINE_HOME_TOOL_NAMES,
@@ -33,7 +35,7 @@ import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
 import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { runStepToolMissing } from "./lane-heartbeat";
-import { machineHome } from "./lane-machine-home";
+import { machineHome, supportsMachineImageRead } from "./lane-machine-home";
 import {
 	type MachineCommandContext,
 	machineWorkspaces,
@@ -159,7 +161,12 @@ export function machineToolsIdentity(
 			? [
 					...MACHINE_READ_TOOL_NAMES,
 					...(duty.machineWriteMode === "allow"
-						? [...MACHINE_HOME_TOOL_NAMES, ...MACHINE_WRITE_TOOL_NAMES]
+						? [
+								...MACHINE_HOME_TOOL_NAMES.filter(
+									(name) => name !== "read_image" || supportsMachineImageRead,
+								),
+								...MACHINE_WRITE_TOOL_NAMES,
+							]
 						: []),
 				]
 			: [],
@@ -507,6 +514,12 @@ export function machineToolHandlers(options: {
 					...workspaces.handlers,
 					list_folder: (input: MachineToolInput) =>
 						home.listFolder(String(input.path)),
+					...(supportsMachineImageRead
+						? {
+								read_image: (input: MachineToolInput) =>
+									home.readImage(String(input.path)),
+							}
+						: {}),
 				}
 			: {}),
 		async read_file(input) {
@@ -546,6 +559,56 @@ export function machineToolHandlers(options: {
 			if (shown.stdout.includes("\0"))
 				throw new Error(`${path} is not a text file`);
 			return `${path} at ${commit.slice(0, 9)}, ${numbered(shown.stdout.split("\n"), input)}`;
+		},
+
+		async find_files(input) {
+			const folder =
+				input.workspace === undefined
+					? undefined
+					: await workspaces.folder(String(input.workspace));
+			const prefix =
+				input.pathPrefix === undefined ? [] : [String(input.pathPrefix)];
+			const listed = folder
+				? await laneCommand(
+						"git",
+						[
+							"-C",
+							folder,
+							"ls-files",
+							"-z",
+							"--cached",
+							"--others",
+							"--exclude-standard",
+							"--",
+							...prefix,
+						],
+						{ timeout: 20_000, maxBuffer: 16 * 1024 * 1024, env: gitEnv },
+					)
+				: await git([
+						"ls-tree",
+						"-r",
+						"-z",
+						"--name-only",
+						await mainCommit(),
+						"--",
+						...prefix,
+					]);
+			if (listed.status !== 0) throw failure("Finding files by name", listed);
+			const pattern = new Bun.Glob(String(input.pattern));
+			const max = Number(input.maxResults ?? 50);
+			const matches: string[] = [];
+			for (const path of new Set(listed.stdout.split("\0"))) {
+				if (!path || !pattern.match(basename(path))) continue;
+				if (
+					folder &&
+					!(await lstat(join(folder, path)).catch(() => undefined))?.isFile()
+				)
+					continue;
+				if (matches.length === max)
+					return `${matches.join("\n")}\n[showing the first ${max} matches; there are more]`;
+				matches.push(path);
+			}
+			return matches.join("\n") || "No matches";
 		},
 
 		async search_code(input) {
@@ -799,10 +862,13 @@ export async function answerMachineToolCall(
 		if (!handler || !known) throw new Error(`This machine has no ${tool}`);
 		const parsed = parseMachineToolInput(known, input);
 		if (!parsed.ok) throw new Error(parsed.message);
-		return {
-			ok: true,
-			result: bound(scrubText(await handler(parsed.input, context))),
-		};
+		const result = await handler(parsed.input, context);
+		if (known === "read_image") {
+			if (!machineImageData(result))
+				throw new Error("Invalid machine image preview");
+			return { ok: true, result };
+		}
+		return { ok: true, result: bound(scrubText(result)) };
 	} catch (error) {
 		return {
 			ok: false,

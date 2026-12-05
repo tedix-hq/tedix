@@ -22,6 +22,7 @@ function build(
 		answerAfter?: number;
 		answer?: Partial<MachineToolCall>;
 		platform?: Partial<PlatformClient> | null;
+		write?: boolean;
 	} = {},
 ) {
 	const requests: unknown[] = [];
@@ -54,6 +55,7 @@ function build(
 		},
 	};
 	const tools: ToolSet = machineTools({
+		write: options.write,
 		getPlatform: async () =>
 			(options.platform === undefined
 				? platform
@@ -71,6 +73,7 @@ function build(
 const NAMES = [
 	"list_machines",
 	"read_machine_file",
+	"find_machine_files",
 	"search_machine_code",
 	"list_machine_commits",
 	"read_machine_commit",
@@ -80,6 +83,35 @@ const NAMES = [
 	"read_machine_tool_result",
 ];
 assert.deepEqual(Object.keys(build().tools), NAMES);
+
+// A completed image is native model media whether it arrived immediately or by call ID.
+{
+	const image = build({
+		write: true,
+		answer: {
+			tool: "read_image",
+			status: "done",
+			result: "data:image/jpeg;base64,/9j/2Q==",
+		},
+	});
+	const path = "~/Desktop/Screenshot.png";
+	const read = await image.run("read_machine_image", {
+		machine: "Studio",
+		path,
+	});
+	assert.deepEqual(image.requests, [
+		{ machine: "Studio", tool: "read_image", input: { path } },
+	]);
+	assert.deepEqual((read as { value: unknown[] }).value[1], {
+		type: "image-data",
+		mediaType: "image/jpeg",
+		data: "/9j/2Q==",
+	});
+	assert.deepEqual(
+		await image.run("read_machine_tool_result", { callId }),
+		read,
+	);
+}
 
 // Listing needs no machine and passes the machines through.
 {
@@ -201,6 +233,8 @@ assert.deepEqual(Object.keys(build().tools), NAMES);
 		"close_machine_workspace",
 		"write_machine_file",
 		"edit_machine_file",
+		"apply_machine_patch",
+		"read_machine_image",
 		"run_machine_command",
 	];
 	for (const name of WRITE_NAMES) {

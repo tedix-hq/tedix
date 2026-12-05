@@ -15,6 +15,7 @@ import {
 import { dirname, join, sep } from "node:path";
 import {
 	MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS,
+	RepositoryPathSchema,
 	type MACHINE_WRITE_TOOL_NAMES,
 	type MachineToolInput,
 } from "@tedix/api-contract/schemas/machines";
@@ -131,6 +132,22 @@ export function machineWorkspaces(options: {
 }): MachineWorkspaces {
 	const root = join(options.configDir, "machine-workspaces");
 	const env = laneChildEnv(options.env ?? process.env);
+	const editing = new Set<string>();
+	const editWorkspace =
+		(handler: Handler): Handler =>
+		async (input) => {
+			const id = String(input.workspace);
+			if (editing.has(id))
+				throw new Error(
+					`Another file change is in progress in workspace ${id}`,
+				);
+			editing.add(id);
+			try {
+				return await handler(input);
+			} finally {
+				editing.delete(id);
+			}
+		};
 	const commands = new Map<
 		string,
 		{
@@ -239,13 +256,13 @@ export function machineWorkspaces(options: {
 				return `workspace: ${id}\nA checkout of the repository at commit ${commit.slice(0, 9)}, with no branch checked out. Give this workspace id to the other workspace tools. Dependencies are not installed.`;
 			},
 
-			async close_workspace(input) {
+			close_workspace: editWorkspace(async (input) => {
 				const id = String(input.workspace);
 				await folder(id);
 				return `Closed workspace ${id}.${await remove(id)}`;
-			},
+			}),
 
-			async write_file(input) {
+			write_file: editWorkspace(async (input) => {
 				const path = String(input.path);
 				const refused = refusedMachinePath(path);
 				if (refused) throw new Error(`Refused: ${refused}`);
@@ -258,9 +275,9 @@ export function machineWorkspaces(options: {
 				const content = String(input.content);
 				await writeFile(target, content, "utf8");
 				return `${existing ? "Replaced" : "Created"} ${path} (${content.length} characters)`;
-			},
+			}),
 
-			async edit_file(input) {
+			edit_file: editWorkspace(async (input) => {
 				const path = String(input.path);
 				const refused = refusedMachinePath(path);
 				if (refused) throw new Error(`Refused: ${refused}`);
@@ -305,7 +322,69 @@ export function machineWorkspaces(options: {
 					"utf8",
 				);
 				return `Replaced ${count} occurrence${count === 1 ? "" : "s"} in ${path}, the first at line ${content.slice(0, index).split("\n").length}`;
-			},
+			}),
+
+			apply_patch: editWorkspace(async (input) => {
+				const id = String(input.workspace);
+				const repo = await folder(id);
+				const patch = String(input.patch);
+				if (
+					!patch.startsWith("diff --git ") ||
+					/^(?:rename |copy |old mode |new mode |GIT binary patch|Binary files )/m.test(
+						patch,
+					) ||
+					/^(?:index \S+ |(?:new|deleted) file mode )(?!100(?:644|755)\r?$)/m.test(
+						patch,
+					)
+				)
+					throw new Error(
+						"Give a unified Git diff for regular text files without renames, copies or mode changes",
+					);
+				const apply = (...args: string[]) =>
+					laneCommand(
+						"git",
+						["-C", repo, "apply", "--whitespace=nowarn", ...args, "-"],
+						{ timeout: 20_000, env },
+						patch,
+					);
+				const stats = await apply("--numstat", "-z");
+				if (stats.status !== 0)
+					throw new Error(
+						`Invalid patch: ${stats.stderr.trim() || stats.error?.message || "git apply failed"}`,
+					);
+				const paths = stats.stdout
+					.split("\0")
+					.filter(Boolean)
+					.map((entry) => {
+						const match = /^\d+\t\d+\t(.+)$/u.exec(entry);
+						if (!match || !RepositoryPathSchema.safeParse(match[1]).success)
+							throw new Error(
+								"The patch must name regular text files inside the workspace",
+							);
+						return match[1]!;
+					});
+				if (paths.length === 0)
+					throw new Error("The patch has no file changes");
+				for (const path of paths) {
+					const refused = refusedMachinePath(path.toLowerCase());
+					if (refused) throw new Error(`Refused: ${refused}`);
+					const target = await filePath(id, path);
+					const existing = await lstat(target).catch(
+						(error: NodeJS.ErrnoException) => {
+							if (error.code !== "ENOENT") throw error;
+						},
+					);
+					if (existing && !existing.isFile())
+						throw new Error(`${path} is not a regular file`);
+				}
+				// Without --reject, Git checks every hunk before writing any file.
+				const applied = await apply();
+				if (applied.status !== 0)
+					throw new Error(
+						`Patch did not apply: ${applied.stderr.trim() || applied.error?.message || "git apply failed"}`,
+					);
+				return `Applied patch to ${new Set(paths).size} files\n${paths.join("\n")}`;
+			}),
 
 			async run_command(input, context) {
 				const command = String(input.command);

@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
+	copyFileSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -83,6 +84,7 @@ test("a runner claims calls, answers them from main and sends the answers with i
 		{ tool: "search_code", input: { pattern: "needle|absent" } },
 		{ tool: "list_commits", input: {} },
 		{ tool: "read_commit", input: { sha: head.slice(0, 8) } },
+		{ tool: "find_files", input: { pattern: "*.ts", pathPrefix: "src" } },
 	].map((call, index) => ({ callId: `call-${index}`, ...call }));
 	const loop = createMachineToolsLoop({
 		reporterId: "reporter-1",
@@ -124,6 +126,7 @@ test("a runner claims calls, answers them from main and sends the answers with i
 	});
 	expect(results["call-4"]?.result).toContain("First commit");
 	expect(results["call-5"]?.result).toContain("+two needle");
+	expect(results["call-6"]).toEqual({ ok: true, result: "src/a.ts" });
 	// An answer is sent once.
 	expect(claims[2]!.results).toBeUndefined();
 }, 60_000);
@@ -446,6 +449,48 @@ test("with the write tools on, a tedi edits files and runs commands in its own w
 	expect(
 		await call("run_command", { workspace, command: "cat a.txt; exit 3" }),
 	).toEqual({ ok: true, result: "Exit code 3\none\n2\n" });
+	writeFileSync(join(folder, "src", "second.txt"), "before\n");
+	writeFileSync(join(folder, "src", "new.txt"), "before\n");
+	const hunk = (path: string, before: string, after: string) =>
+		`diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-${before}\n+${after}\n`;
+	const patch =
+		"diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-one\n+first\n 2\n" +
+		hunk("src/new.txt", "before", "second") +
+		hunk("src/second.txt", "before", "third");
+	expect(
+		await call("apply_patch", {
+			workspace,
+			patch: patch.replace("-before\n+third", "-stale\n+third"),
+		}),
+	).toMatchObject({ ok: false });
+	expect(readFileSync(join(folder, "a.txt"), "utf8")).toBe("one\n2\n");
+	expect(readFileSync(join(folder, "src", "new.txt"), "utf8")).toBe("before\n");
+	writeFileSync(join(folder, ".env"), "before\n");
+	expect(
+		await call("apply_patch", {
+			workspace,
+			patch: patch + hunk(".env", "before", "refused"),
+		}),
+	).toMatchObject({ ok: false, error: expect.stringContaining("credential") });
+	expect(await call("apply_patch", { workspace, patch })).toEqual({
+		ok: true,
+		result: "Applied patch to 3 files\na.txt\nsrc/new.txt\nsrc/second.txt",
+	});
+	expect(readFileSync(join(folder, "a.txt"), "utf8")).toBe("first\n2\n");
+	expect(readFileSync(join(folder, "src", "new.txt"), "utf8")).toBe("second\n");
+	expect(readFileSync(join(folder, "src", "second.txt"), "utf8")).toBe(
+		"third\n",
+	);
+	expect(
+		await call("find_files", {
+			workspace,
+			pattern: "*.txt",
+			pathPrefix: "src",
+		}),
+	).toEqual({
+		ok: true,
+		result: "src/new.txt\nsrc/second.txt",
+	});
 	expect(
 		(await call("run_command", { workspace, command: "sudo ls" })).ok,
 	).toBe(false);
@@ -658,6 +703,34 @@ test("a tedi reads the owner's folders but never credential locations or anythin
 	expect(listed.ok && listed.result).toContain("notes.txt");
 	const read = await call("read_file", { path: "~/Downloads/notes.txt" });
 	expect(read.ok && read.result).toContain("1\tfirst");
+	if (process.platform === "darwin") {
+		copyFileSync(
+			new URL(
+				"../../../docs/public/assets/tedix-os-supplier-review.png",
+				import.meta.url,
+			),
+			join(home, "Downloads", "screenshot.png"),
+		);
+		copyFileSync(
+			join(home, "Downloads", "screenshot.png"),
+			join(outside, "screenshot.png"),
+		);
+		const preview = await call("read_image", {
+			path: "~/Downloads/screenshot.png",
+		});
+		expect(preview).toMatchObject({
+			ok: true,
+			result: expect.stringMatching(/^data:image\/jpeg;base64,\/9j\//),
+		});
+		expect(
+			await call("read_image", {
+				path: "~/Downloads/elsewhere/screenshot.png",
+			}),
+		).toMatchObject({
+			ok: false,
+			error: expect.stringContaining("leaves the home folder"),
+		});
+	}
 
 	for (const [tool, path] of [
 		["list_folder", "~/.ssh"],

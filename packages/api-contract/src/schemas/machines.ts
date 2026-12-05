@@ -51,9 +51,22 @@ export const MACHINE_WRITE_INPUT_MAX_CHARS = 220_000;
 export const MACHINE_TOOL_RESULT_MAX_CHARS = 20_000;
 export const MACHINE_TOOL_ERROR_MAX_CHARS = 1_000;
 
+export const MACHINE_IMAGE_DATA_PREFIX = "data:image/jpeg;base64,";
+export function machineImageData(result: string): string | undefined {
+	if (
+		result.length > MACHINE_TOOL_RESULT_MAX_CHARS ||
+		!result.startsWith(MACHINE_IMAGE_DATA_PREFIX)
+	)
+		return;
+	const data = result.slice(MACHINE_IMAGE_DATA_PREFIX.length);
+	if (data.length % 4 === 0 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(data))
+		return data;
+}
+
 export const MACHINE_READ_TOOL_NAMES = [
 	"read_file",
 	"search_code",
+	"find_files",
 	"list_commits",
 	"read_commit",
 	"read_ci_runs",
@@ -66,13 +79,14 @@ export const MACHINE_READ_TOOL_NAMES = [
  * repository. A machine lists them only when its owner switched the write
  * tools on, and a tedi may use them only for a signed-in person.
  */
-export const MACHINE_HOME_TOOL_NAMES = ["list_folder"] as const;
+export const MACHINE_HOME_TOOL_NAMES = ["list_folder", "read_image"] as const;
 /** Tools that change a workspace on the machine or run a command on it. */
 export const MACHINE_WRITE_TOOL_NAMES = [
 	"open_workspace",
 	"close_workspace",
 	"write_file",
 	"edit_file",
+	"apply_patch",
 	"run_command",
 	"read_command_output",
 	"stop_command",
@@ -149,7 +163,7 @@ export const ReportedMachineToolsSchema = z
  * The runner resolves it again inside its own checkout and refuses a symlink
  * that leaves it.
  */
-const RepositoryPathSchema = z
+export const RepositoryPathSchema = z
 	.string()
 	.min(1)
 	.max(1_000)
@@ -252,6 +266,16 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 		/** Search the files as they are in this workspace. */
 		workspace: WorkspaceIdSchema.optional(),
 	}),
+	find_files: z.strictObject({
+		pattern: z
+			.string()
+			.min(1)
+			.max(500)
+			.regex(/^[^/\\\p{Cc}]+$/u, "Use a glob for the file name without a path"),
+		pathPrefix: RepositoryPathSchema.optional(),
+		maxResults: z.number().int().min(1).max(200).optional(),
+		workspace: WorkspaceIdSchema.optional(),
+	}),
 	list_commits: z.strictObject({
 		path: RepositoryPathSchema.optional(),
 		limit: z.number().int().min(1).max(100).optional(),
@@ -267,6 +291,7 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 	}),
 	read_runner_state: z.strictObject({}),
 	list_folder: z.strictObject({ path: HomePathSchema }),
+	read_image: z.strictObject({ path: HomePathSchema }),
 	dispatch_work_item: z.strictObject({
 		workItemId: z.uuid().transform((id) => id.toLowerCase()),
 		projectId: z.uuid(),
@@ -304,6 +329,10 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 			.max(MACHINE_FILE_CONTENT_MAX_CHARS / 2),
 		newText: z.string().max(MACHINE_FILE_CONTENT_MAX_CHARS / 2),
 		replaceAll: z.boolean().optional(),
+	}),
+	apply_patch: z.strictObject({
+		workspace: WorkspaceIdSchema,
+		patch: z.string().min(1).max(MACHINE_FILE_CONTENT_MAX_CHARS),
 	}),
 	run_command: z.strictObject({
 		/** Run in this workspace's checkout; in the owner's home folder when omitted. */
@@ -350,7 +379,7 @@ export function parseMachineToolInput(
 				.slice(0, 500),
 		};
 	const maxChars =
-		tool === "write_file" || tool === "edit_file"
+		tool === "write_file" || tool === "edit_file" || tool === "apply_patch"
 			? MACHINE_WRITE_INPUT_MAX_CHARS
 			: MACHINE_TOOL_INPUT_MAX_CHARS;
 	if (JSON.stringify(parsed.data).length > maxChars)
@@ -385,7 +414,7 @@ export const RequestMachineToolCallInputSchema = z.object({
 		.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 		.default({})
 		.describe(
-			"The tool's input: read_file {path, startLine?, endLine?, workspace?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {}; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace, path, content}; edit_file {workspace, path, oldText, newText, replaceAll?}; run_command {command, workspace?, timeoutSeconds?, background?} runs in the home folder unless a workspace is given; read_command_output {callId} and stop_command {callId} take the original command's call ID",
+			"The tool's input: read_file {path, startLine?, endLine?, workspace?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {}; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace, path, content}; edit_file {workspace, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, timeoutSeconds?, background?} runs in the home folder unless a workspace is given; read_command_output {callId} and stop_command {callId} take the original command's call ID",
 		),
 });
 
