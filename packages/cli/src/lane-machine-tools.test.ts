@@ -599,7 +599,9 @@ test("a running dev server exposes output and stop closes its listener", async (
 		handlers,
 		"run_command",
 		{
-			command: `${JSON.stringify(process.execPath)} server.js & wait`,
+			// Bun from PATH: the release runner installs Bun under ~/.tedix, and
+			// commands naming that folder are refused by design.
+			command: "bun server.js & wait",
 			background: true,
 			timeoutSeconds: 60,
 		},
