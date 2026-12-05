@@ -70,12 +70,26 @@ it("returns a settled native turn only for its original dispatch", async () => {
 	expect(f.stats.modelCalls).toBe(0);
 });
 
-it("reproduces the SDK cached callback rejection after a completed facet turn", async () => {
+it("renews the SDK workflow stub after a reset and delivers completion once", async () => {
 	const f = await probe({ cached: true, poisonCached: true });
-	expect(f.error).toContain("memory limit");
-	expect(f.sameFailure).toBe(true);
-	expect(f.stats.modelCalls).toBe(1);
-	expect(f.callbacks).toEqual([]);
+	expect(f.error).toBeUndefined();
+	expect(f.stats).toMatchObject({
+		modelCalls: 1,
+		cachedAttempts: 1,
+		freshAttempts: 1,
+	});
+	expect(f.callbacks).toEqual([
+		{
+			route: "root",
+			callback: {
+				workflowName: "CHAT_TURN_WORKFLOW",
+				workflowId: "callback-fixture",
+				type: "complete",
+				result: { text: "fixture response" },
+				timestamp: expect.any(Number),
+			},
+		},
+	]);
 });
 it("delivers canonical completion through a fresh matching root without repeating the model", async () => {
 	const f = await probe({ poisonCached: true });

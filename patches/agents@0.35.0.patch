@@ -77,3 +77,15 @@
 -//# sourceMappingURL=src-ImPaND7h.js.map
 \ No newline at end of file
 +//# sourceMappingURL=src-ImPaND7h.js.map
+--- a/dist/stub-renewal.js
++++ b/dist/stub-renewal.js
+@@ -101,5 +101,8 @@
+ 			}
+ 		});
+-	} });
++	}, has(_target, prop) {
++		// AgentWorkflow tests for Symbol.dispose on the wrapper before disposing.
++		return prop === Symbol.dispose && prop in current;
++	} });
+ }
+ function isRemoteError(error) {

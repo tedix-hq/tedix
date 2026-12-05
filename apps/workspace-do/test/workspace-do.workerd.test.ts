@@ -4323,16 +4323,17 @@ describe("WorkspaceDO", () => {
 			input: Record<string, unknown>;
 			at: number;
 		};
-		const guest = durableObjectStubByName(
-			testEnv.TEDI_AGENT,
-			testEnv,
-			"tedi-object-1",
-		) as unknown as {
-			guestCalls(): Promise<GuestCall[]>;
-			askForBrowserApproval(workspaceId: string): Promise<void>;
-		};
+		const guestStub = () =>
+			durableObjectStubByName(
+				testEnv.TEDI_AGENT,
+				testEnv,
+				"tedi-object-1",
+			) as unknown as {
+				guestCalls(): Promise<GuestCall[]>;
+				askForBrowserApproval(workspaceId: string): Promise<void>;
+			};
 		const guestCalls = async (conversationId: string) =>
-			(await guest.guestCalls()).filter(
+			(await guestStub().guestCalls()).filter(
 				(call) => call.input.conversationId === conversationId,
 			);
 		const ask = async (
@@ -4463,7 +4464,7 @@ describe("WorkspaceDO", () => {
 				"Browser destination title",
 			);
 
-			await guest.askForBrowserApproval(own.workspaceId);
+			await guestStub().askForBrowserApproval(own.workspaceId);
 			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
 			const held = await ask(
 				ws,

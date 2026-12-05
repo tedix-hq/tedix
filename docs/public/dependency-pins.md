@@ -75,7 +75,8 @@ The root `patchedDependencies` names the following packages.
   registry guard using D1 batches or Durable Object `transactionSync`.
 - `patches/agents@0.35.0.patch` preserves the admission check before a native
   facet wake is armed or dispatched, and migrates wakes stored by the previous
-  Tedix alarm transport.
+  Tedix alarm transport. It also exposes `Symbol.dispose` on renewing Workflow
+  stubs so the SDK releases the current stub at the end of the run.
 - `patches/@modelcontextprotocol/server-memory@2.2.3.patch` records the
   packaged upstream license as an SPDX expression in the npm manifest.
 

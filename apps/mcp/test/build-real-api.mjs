@@ -55,11 +55,11 @@ writeFileSync(
 		services: [
 			{
 				binding: "MCP_PUBLIC",
-				service: "tedix-mcp",
+				service: "public-installation-mcp",
 			},
 			{
 				binding: "MCP_SERVICE",
-				service: "tedix-mcp",
+				service: "public-installation-mcp",
 				entrypoint: "InternalEntrypoint",
 			},
 		],
