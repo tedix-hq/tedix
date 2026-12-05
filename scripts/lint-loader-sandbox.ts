@@ -76,7 +76,7 @@ const ALLOWLIST_ENTRIES: readonly AllowlistEntry[] = [
 		runsModelAuthoredCode: true,
 	},
 	{
-		file: "apps/mcp/src/mcp/codemode.ts",
+		file: "apps/mcp/src/mcp/codemode-worker.ts",
 		reason:
 			"The MCP edge's Code Mode transport resolves per-tenant timeout, extra modules, and namespace overrides from D1 mcpConfig before constructing the sandbox.",
 		runsModelAuthoredCode: true,

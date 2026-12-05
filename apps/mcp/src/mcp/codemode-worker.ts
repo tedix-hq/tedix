@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { DynamicWorkerExecutor } from "@cloudflare/codemode";
 import {
 	withModelAuthoredCodeIsolation,
 	type ModelAuthoredLoaderCall,
@@ -94,49 +95,63 @@ function reuseScope(input: GatewayCodeModeIdentity) {
 	};
 }
 
-export function gatewayCodeModeLoader(
-	loader: WorkerLoader,
-	identity: GatewayCodeModeIdentity,
-	onLoad?: (call: ModelAuthoredLoaderCall) => void,
-): WorkerLoader {
-	const scope = reuseScope(identity);
-	const isolated = withModelAuthoredCodeIsolation(
-		loader,
-		{
-			surface: "gateway_model_code",
-			reason: "gateway_model_authored_invocation",
-		},
-		onLoad,
-		(code) => {
-			// A cached manifest must never hold a request's capability bindings.
-			if (
-				!scope ||
-				code.env !== undefined ||
-				code.globalOutbound !== null ||
-				code.tails !== undefined ||
-				code.streamingTails !== undefined ||
-				Object.values(code.modules).some((module) => typeof module !== "string")
-			)
-				return;
-			return (
-				"cm:" +
-				createHash("sha256")
-					.update(JSON.stringify([scope, code]))
-					.digest("hex")
-			);
-		},
-	);
+function withGatewayEntrypoint(loader: WorkerLoader): WorkerLoader {
 	return {
-		get: isolated.get,
+		get: (name, factory) => loader.get(name, factory),
 		load(code) {
 			let mainModule = ENTRYPOINT;
 			while (Object.hasOwn(code.modules, mainModule))
 				mainModule = "_" + mainModule;
-			return isolated.load({
+			return loader.load({
 				...code,
 				mainModule,
 				modules: { ...code.modules, [mainModule]: gatewayEntrypoint },
 			});
 		},
 	};
+}
+
+export function createGatewayCodeModeExecutor(
+	options: Pick<
+		ConstructorParameters<typeof DynamicWorkerExecutor>[0],
+		"loader" | "timeout" | "modules"
+	>,
+	identity: GatewayCodeModeIdentity,
+	onLoad?: (call: ModelAuthoredLoaderCall) => void,
+): DynamicWorkerExecutor {
+	const scope = reuseScope(identity);
+	return new DynamicWorkerExecutor({
+		...options,
+		globalOutbound: null,
+		loader: withGatewayEntrypoint(
+			withModelAuthoredCodeIsolation(
+				options.loader,
+				{
+					surface: "gateway_model_code",
+					reason: "gateway_model_authored_invocation",
+				},
+				onLoad,
+				(code) => {
+					// A cached manifest must never hold a request's capability bindings.
+					if (
+						!scope ||
+						code.env !== undefined ||
+						code.globalOutbound !== null ||
+						code.tails !== undefined ||
+						code.streamingTails !== undefined ||
+						Object.values(code.modules).some(
+							(module) => typeof module !== "string",
+						)
+					)
+						return;
+					return (
+						"cm:" +
+						createHash("sha256")
+							.update(JSON.stringify([scope, code]))
+							.digest("hex")
+					);
+				},
+			),
+		),
+	});
 }

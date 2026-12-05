@@ -7,7 +7,7 @@ import { DynamicWorkerExecutor, ToolDispatcher } from "@cloudflare/codemode";
 import { withModelAuthoredCodeIsolation } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import { describe, expect, it } from "vite-plus/test";
 import { namespaceGlobalsPrelude } from "./codemode-execution";
-import { gatewayCodeModeLoader } from "./codemode-worker";
+import { createGatewayCodeModeExecutor } from "./codemode-worker";
 
 // Exercise the same native SDK executor and hardened Loader used by this surface.
 function executor() {
@@ -141,10 +141,15 @@ async function barrier(promise: Promise<void>) {
 it("reuses the Worker identity while isolating organizations, callers and concurrent dispatch", async () => {
 	const native = (env as unknown as { LOADER: WorkerLoader }).LOADER;
 	const names: Array<string | null> = [];
+	const manifests: WorkerLoaderWorkerCode[] = [];
 	const loader: WorkerLoader = {
 		get(name, factory) {
 			names.push(name);
-			return native.get(name, factory);
+			return native.get(name, async () => {
+				const manifest = await factory();
+				manifests.push(manifest);
+				return manifest;
+			});
 		},
 		load() {
 			throw new Error("expected a named gateway Worker");
@@ -164,15 +169,14 @@ it("reuses the Worker identity while isolating organizations, callers and concur
 		marker: string,
 		hold = async () => {},
 	) =>
-		new DynamicWorkerExecutor({
-			loader: gatewayCodeModeLoader(loader, {
+		createGatewayCodeModeExecutor(
+			{ loader, timeout: 5000 },
+			{
 				organizationId,
 				appId: "gateway",
 				caller: { authType: "oauth", userId },
-			}),
-			timeout: 5000,
-			globalOutbound: null,
-		}).execute(code, [
+			},
+		).execute(code, [
 			{
 				name: "scope",
 				prelude: namespaceGlobalsPrelude(["scope"]),
@@ -211,6 +215,12 @@ it("reuses the Worker identity while isolating organizations, callers and concur
 	expect(names[0]).toMatch(/^cm:[0-9a-f]{64}$/);
 	expect(names[1]).toBe(names[0]);
 	expect(new Set(names).size).toBe(3);
+	expect(manifests).toHaveLength(3);
+	for (const manifest of manifests) {
+		expect(manifest.compatibilityFlags).toContain("disallow_importable_env");
+		expect(manifest.globalOutbound).toBeNull();
+		expect(manifest.env).toBeUndefined();
+	}
 });
 
 async function actualManifest() {

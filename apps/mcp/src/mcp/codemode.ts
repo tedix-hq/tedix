@@ -48,11 +48,11 @@ import {
 	createCodeModeResultStore,
 } from "./codemode-result-store";
 import {
-	DynamicWorkerExecutor,
+	type DynamicWorkerExecutor,
 	resolveProvider,
 	type ResolvedProvider,
 } from "@cloudflare/codemode";
-import { gatewayCodeModeLoader } from "./codemode-worker";
+import { createGatewayCodeModeExecutor } from "./codemode-worker";
 import { IdenticalFailureBudget } from "@tedix/tedi-codemode-core/failure-budget";
 import {
 	codeModeCollisionOwners,
@@ -818,25 +818,20 @@ export async function registerCodeModeTools(
 										agentSessionId:
 											executionRefs.ownerHostSession?.sessionId ?? null,
 										execute: async (onLoad) =>
-											new DynamicWorkerExecutor({
-												loader: gatewayCodeModeLoader(
-													loader,
-													{
-														organizationId,
-														appId: serverCtx.appId,
-														caller: serverCtx.callerIdentity,
-														ownerHostSessionId:
-															executionRefs.ownerHostSession?.sessionId,
-													},
-													(call) => {
-														executionRefs.workerLoads += 1;
-														onLoad(call);
-													},
-												),
-												timeout,
-												globalOutbound: null,
-												modules,
-											}).execute(
+											createGatewayCodeModeExecutor(
+												{ loader, timeout, modules },
+												{
+													organizationId,
+													appId: serverCtx.appId,
+													caller: serverCtx.callerIdentity,
+													ownerHostSessionId:
+														executionRefs.ownerHostSession?.sessionId,
+												},
+												(call) => {
+													executionRefs.workerLoads += 1;
+													onLoad(call);
+												},
+											).execute(
 												args[0],
 												Array.isArray(args[1])
 													? workerProviders(args[1])
