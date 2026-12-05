@@ -31,6 +31,8 @@ const CHAT_STARTERS = [
 
 export function ChatTediThread({
 	workspaceId,
+	defaultWorkspace,
+	onChooseWorkspace,
 	conversationId,
 	onOpenList,
 	onSelectConversation,
@@ -38,6 +40,12 @@ export function ChatTediThread({
 	onConversations,
 }: {
 	workspaceId: string;
+	defaultWorkspace: {
+		id: string;
+		name: string;
+		ownerUserId: string | null;
+	} | null;
+	onChooseWorkspace: (workspaceId: string) => void;
 	/** The workspace's own conversation id; null before the first message. */
 	conversationId: string | null;
 	onOpenList: () => void;
@@ -45,7 +53,7 @@ export function ChatTediThread({
 	onConversationCreated: (conversationId: string) => void;
 	onConversations: (conversations: readonly ConversationSummary[]) => void;
 }) {
-	const tedis = usePickableTedis();
+	const tedis = usePickableTedis(defaultWorkspace?.ownerUserId ?? undefined);
 	const preference = useChatTediPreference();
 	const [selection, setSelection] = useState<{
 		conversationId: string | null;
@@ -108,18 +116,23 @@ export function ChatTediThread({
 				tediId={explicitRecipient ?? null}
 				useWorkspaceAgent={explicitRecipient === null}
 				loadingRecipient={!conversationId && loadingRecipient}
-				// The person's own private workspace: their chat default model.
 				modelDefault="personChat"
 				placeholder={chatComposerPlaceholder(conversationId !== null)}
 				emptyText="Ask a question, or ask for a doc, sheet or deck."
 				// Outside a workspace: nothing here is "this workspace".
 				starters={CHAT_STARTERS}
 				composerLabel="Message Tedix"
-				composerSlot={
+				newDraftScope={
+					defaultWorkspace ? `chat:${defaultWorkspace.id}` : undefined
+				}
+				composerSlot={(canChooseWorkspace) => (
 					<>
 						<ChatWorkspacePicker
 							workspaceId={workspaceId}
 							conversationId={conversationId}
+							defaultWorkspace={defaultWorkspace}
+							onChooseWorkspace={onChooseWorkspace}
+							canChooseWorkspace={canChooseWorkspace}
 						/>
 						<DropdownMenu>
 							<DropdownMenuTrigger
@@ -147,7 +160,7 @@ export function ChatTediThread({
 							</DropdownMenuContent>
 						</DropdownMenu>
 					</>
-				}
+				)}
 			/>
 		</div>
 	);

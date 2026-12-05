@@ -49,18 +49,22 @@ export function useActiveTedis(): { id: string; name: string }[] {
  * person's sign-in id, not the account profile's id, so the person's id is
  * the owner of their own private workspace, the same id the workspace checks.
  */
-export function usePickableTedis(): { id: string; name: string }[] {
+export function usePickableTedis(
+	ownerUserId?: string,
+): { id: string; name: string }[] {
 	const tedis = useQuery({
 		...tediNamesQueryOptions(),
 		staleTime: 60_000,
 	});
+	const personal = useQuery({
+		...osQuery.osWorkspaces.workspaces.personal.queryOptions({
+			input: { create: false },
+		}),
+		enabled: ownerUserId === undefined,
+		staleTime: Number.POSITIVE_INFINITY,
+	});
 	const userId =
-		useQuery({
-			...osQuery.osWorkspaces.workspaces.personal.queryOptions({
-				input: { create: false },
-			}),
-			staleTime: Number.POSITIVE_INFINITY,
-		}).data?.workspace?.ownerUserId ?? undefined;
+		ownerUserId ?? personal.data?.workspace?.ownerUserId ?? undefined;
 	return useMemo(
 		() =>
 			(tedis.data?.data ?? [])

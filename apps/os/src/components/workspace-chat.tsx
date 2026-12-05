@@ -293,7 +293,9 @@ export type WorkspaceChatProps = {
 	 */
 	modelDefault?: "personChat";
 	/** Shown in the composer row, where the choice of who replies sits. */
-	composerSlot?: ReactNode;
+	composerSlot?: (canChooseWorkspace: boolean) => ReactNode;
+	/** Keeps the /chat draft text together when its workspace changes. */
+	newDraftScope?: string;
 	/**
 	 * The host lists the conversations beside the thread on wide screens, so
 	 * the header's back button shows on narrow ones only.
@@ -350,6 +352,7 @@ export function WorkspaceChat({
 	loadingRecipient = false,
 	modelDefault,
 	composerSlot,
+	newDraftScope,
 	embedded = false,
 	placeholder,
 	emptyText,
@@ -694,6 +697,7 @@ export function WorkspaceChat({
 					onBrowseResources={onBrowseResources}
 					pinnedTediId={pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null)}
 					slot={composerSlot}
+					newDraftScope={newDraftScope}
 					placeholder={placeholder}
 					label={composerLabel}
 					onSend={(text, attachments, tediId, files) => {
@@ -957,6 +961,7 @@ export function WorkspaceChat({
 				onBrowseResources={onBrowseResources}
 				pinnedTediId={pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null)}
 				slot={composerSlot}
+				newDraftScope={newDraftScope}
 				placeholder={placeholder}
 				label={composerLabel}
 				onSend={(text, attachments, tediId, files) => {
@@ -2914,6 +2919,7 @@ function mergeComposerFiles(files: WorkspaceChatComposerFile[]) {
 function Composer({
 	client,
 	draftConversationId,
+	newDraftScope,
 	state,
 	workspaceId,
 	onBrowseResources,
@@ -2934,7 +2940,8 @@ function Composer({
 	fillRef?: { current: ((text: string, append?: boolean) => boolean) | null };
 	/** The tedi that answers every message; the composer then offers no choice. */
 	pinnedTediId: string | null;
-	slot?: ReactNode;
+	slot?: WorkspaceChatProps["composerSlot"];
+	newDraftScope?: string;
 	placeholder?: string;
 	/** What the message box is called for screen readers. */
 	label?: string;
@@ -2975,8 +2982,10 @@ function Composer({
 		| null
 	>(null);
 	// An unsent message survives a reload and a switch to another conversation.
+	const textScope =
+		draftConversationId === null ? (newDraftScope ?? workspaceId) : workspaceId;
 	const [draft, setDraftText] = useState(() =>
-		readWorkspaceChatDraft(workspaceId, draftConversationId),
+		readWorkspaceChatDraft(textScope, draftConversationId),
 	);
 	const historyPosition = useRef<{ id: string; text: string } | null>(null);
 	const historyCaret = useRef<number | null>(null);
@@ -3067,7 +3076,7 @@ function Composer({
 	const setDraft = (next: string | ((text: string) => string)) =>
 		setDraftText((text) => {
 			const value = typeof next === "function" ? next(text) : next;
-			writeWorkspaceChatDraft(workspaceId, draftConversationId, value);
+			writeWorkspaceChatDraft(textScope, draftConversationId, value);
 			return value;
 		});
 	const attachmentKey = draftAttachmentKey(workspaceId, draftConversationId);
@@ -3098,13 +3107,14 @@ function Composer({
 			? { onFiles: uploads.addFiles, full: uploads.full }
 			: null,
 	);
-	const previousDraft = useRef({ workspaceId, draftConversationId });
+	const previousDraft = useRef({ workspaceId, draftConversationId, textScope });
 	useLayoutEffect(() => {
 		const previous = previousDraft.current;
-		previousDraft.current = { workspaceId, draftConversationId };
+		previousDraft.current = { workspaceId, draftConversationId, textScope };
 		if (
 			previous.workspaceId === workspaceId &&
-			previous.draftConversationId === draftConversationId
+			previous.draftConversationId === draftConversationId &&
+			previous.textScope === textScope
 		)
 			return;
 		historyPosition.current = null;
@@ -3121,9 +3131,9 @@ function Composer({
 			const files = readDraftAttachments(previousKey);
 			writeDraftAttachments(previousKey, []);
 			writeDraftAttachments(attachmentKey, files);
-			writeWorkspaceChatDraft(workspaceId, null, "");
+			writeWorkspaceChatDraft(previous.textScope, null, "");
 			setDraftText((text) => {
-				writeWorkspaceChatDraft(workspaceId, draftConversationId, text);
+				writeWorkspaceChatDraft(textScope, draftConversationId, text);
 				return text;
 			});
 			return;
@@ -3139,11 +3149,11 @@ function Composer({
 			);
 			const waiting = waitingToSend.current.splice(0);
 			writeWorkspaceChatDraft(
-				previousWorkspace,
+				previous.textScope,
 				previousConversation,
 				[
 					...waiting.map(({ text }) => text),
-					readWorkspaceChatDraft(previousWorkspace, previousConversation),
+					readWorkspaceChatDraft(previous.textScope, previousConversation),
 				]
 					.filter(Boolean)
 					.join("\n\n"),
@@ -3159,9 +3169,16 @@ function Composer({
 		setSelectedFiles(readDraftAttachments(attachmentKey));
 		setPickedTediId(null);
 		uploads.clear();
-		setDraftText(readWorkspaceChatDraft(workspaceId, draftConversationId));
+		setDraftText(readWorkspaceChatDraft(textScope, draftConversationId));
 		setSubmitted(null);
-	}, [attachmentKey, client, draftConversationId, submitted, workspaceId]);
+	}, [
+		attachmentKey,
+		client,
+		draftConversationId,
+		submitted,
+		textScope,
+		workspaceId,
+	]);
 	useEffect(() => setSubmitted(null), [client]);
 	// Stop hands back what the agent had not read: it goes ahead of the draft.
 	const returnedMessages = useReturnedMessages(state.returned, (messages) => {
@@ -3233,12 +3250,12 @@ function Composer({
 			receiveWorkspaceChatDrafts(workspaceId, (text) => {
 				setDraftText((current) => {
 					const value = current.trim() ? `${current}\n\n${text}` : text;
-					writeWorkspaceChatDraft(workspaceId, draftConversationId, value);
+					writeWorkspaceChatDraft(textScope, draftConversationId, value);
 					return value;
 				});
 				textarea.current?.focus();
 			}),
-		[workspaceId, draftConversationId],
+		[workspaceId, draftConversationId, textScope],
 	);
 	const sendSubmission = (submission: Submission) => {
 		const id = onSend(
@@ -3650,7 +3667,13 @@ function Composer({
 						</>
 					)}
 					<div className="workspace-chat-meta">
-						{slot}
+						{slot?.(
+							!submitted &&
+								draftConversationId === null &&
+								!uploads.busy &&
+								selected.length === 0 &&
+								dictation.phase === "idle",
+						)}
 						{localAiRoute ? (
 							<span
 								className="text-xs text-kumo-subtle"

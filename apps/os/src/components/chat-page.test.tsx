@@ -14,6 +14,7 @@ import {
 const chatHarness = vi.hoisted(() => ({
 	onSelect: null as null | ((conversationId: string | null) => void),
 	onTediConversationCreated: null as null | ((conversationId: string) => void),
+	onChooseWorkspace: null as null | ((workspaceId: string) => void),
 	extraIds: [] as string[],
 }));
 
@@ -125,12 +126,15 @@ vi.mock("@/components/chat-tedi-thread", () => ({
 		workspaceId,
 		conversationId,
 		onConversationCreated,
+		onChooseWorkspace,
 	}: {
 		workspaceId: string;
 		conversationId: string | null;
 		onConversationCreated: (conversationId: string) => void;
+		onChooseWorkspace: (workspaceId: string) => void;
 	}) => {
 		chatHarness.onTediConversationCreated = onConversationCreated;
+		chatHarness.onChooseWorkspace = onChooseWorkspace;
 		return (
 			<div
 				data-tedi-thread={conversationId ?? "new"}
@@ -238,6 +242,7 @@ afterEach(async () => {
 	apiHarness.conversations = [];
 	apiHarness.personal = { workspace: null, created: false };
 	chatHarness.onTediConversationCreated = null;
+	chatHarness.onChooseWorkspace = null;
 });
 
 async function mountPage(): Promise<HTMLElement> {
@@ -547,13 +552,16 @@ describe("ChatPage deep links (/chat?conversation=)", () => {
 	});
 });
 
-describe("ChatPage new chat in the private workspace", () => {
-	it("links the first message's conversation as a ws: conversation", async () => {
+describe("ChatPage draft workspace", () => {
+	it("links the first message to the selected workspace and opens the next draft in Chats", async () => {
+		const scratch = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 		const host = await mountPage();
+		await act(async () => chatHarness.onChooseWorkspace?.(scratch));
+		expect(newThread(host)?.dataset.workspaceId).toBe(scratch);
 		await act(async () => chatHarness.onTediConversationCreated?.("c1"));
 		expect(routing.navigate).toHaveBeenCalledWith({
 			to: "/chat",
-			search: { conversation: `ws:${WORKSPACE_ID}:c1` },
+			search: { conversation: `ws:${scratch}:c1` },
 			replace: true,
 		});
 		expect(
@@ -561,5 +569,7 @@ describe("ChatPage new chat in the private workspace", () => {
 				.querySelector("[data-tedi-thread]")
 				?.getAttribute("data-tedi-thread"),
 		).toBe("c1");
+		await act(async () => chatHarness.onSelect?.(null));
+		expect(newThread(host)?.dataset.workspaceId).toBe(WORKSPACE_ID);
 	});
 });

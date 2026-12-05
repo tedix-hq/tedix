@@ -245,13 +245,24 @@ function personalWorkspaceWhere(
 /** The member's private workspaces that can hold their chats, oldest first. */
 export async function listPersonalOsWorkspaces(
 	db: DbQueryClient,
-	params: { organizationId: string; ownerUserId: string; limit?: number },
+	params: {
+		organizationId: string;
+		ownerUserId: string;
+		limit?: number;
+		names?: readonly [primary: string, fallback: string];
+	},
 ): Promise<OsWorkspaceRow[]> {
 	const osWorkspaces = coreTable(db, d1OsWorkspaces);
+	const { names } = params;
 	return db
 		.select()
 		.from(osWorkspaces)
-		.where(personalWorkspaceWhere(db, params))
+		.where(
+			and(
+				personalWorkspaceWhere(db, params),
+				names ? inArray(osWorkspaces.name, [names[0], names[1]]) : undefined,
+			),
+		)
 		.orderBy(asc(osWorkspaces.createdAt), asc(osWorkspaces.id))
 		.limit(params.limit ?? 100);
 }

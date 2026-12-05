@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChatMoveDialog } from "./chat-move-dialog";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -15,33 +15,38 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import { toast } from "@/components/kumo/toast";
-import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
-import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-
-const personalInput = { input: { create: false } };
+import { osQuery } from "@/lib/os-query-options";
 
 /**
- * The workspace a /chat conversation runs in, shown beside the composer like a
- * project in other chat apps. On a new chat the person can pick which of their
- * own private workspaces new chats go to. A started chat can be moved.
+ * Choose the destination for this draft, or move an existing conversation.
  */
 export function ChatWorkspacePicker({
 	workspaceId,
 	conversationId,
+	defaultWorkspace,
+	onChooseWorkspace,
+	canChooseWorkspace,
 }: {
 	workspaceId: string;
 	conversationId: string | null;
+	defaultWorkspace: { id: string; name: string } | null;
+	onChooseWorkspace: (workspaceId: string) => void;
+	canChooseWorkspace: boolean;
 }) {
 	const isNewChat = conversationId === null;
 	const [moving, setMoving] = useState(false);
-	const queryClient = useQueryClient();
-	const personal = useQuery({
-		...osQuery.osWorkspaces.workspaces.personal.queryOptions(personalInput),
-		staleTime: Number.POSITIVE_INFINITY,
+	const targets = useQuery({
+		...osQuery.osWorkspaces.conversations.moveTargets.queryOptions({
+			input: { workspaceId: defaultWorkspace?.id ?? workspaceId },
+		}),
+		enabled: isNewChat && defaultWorkspace !== null,
 	});
-	const choices = personal.data?.choices ?? [];
+	const choices = defaultWorkspace
+		? [
+				{ ...defaultWorkspace, visibilityNotice: null },
+				...(targets.data?.items ?? []),
+			]
+		: [];
 	const listed = choices.find((choice) => choice.id === workspaceId);
 	const fetched = useQuery({
 		...osQuery.osWorkspaces.workspaces.get.queryOptions({
@@ -50,24 +55,6 @@ export function ChatWorkspacePicker({
 		enabled: !listed,
 	});
 	const name = listed?.name ?? fetched.data?.workspace.name ?? "Workspace";
-	const choose = useMutation({
-		mutationFn: (id: string) =>
-			osApi.osWorkspaces.workspaces.choosePersonal({ workspaceId: id }),
-		onSuccess: async ({ workspace }) => {
-			queryClient.setQueryData(
-				osQuery.osWorkspaces.workspaces.personal.queryKey(personalInput),
-				(current: typeof personal.data) =>
-					current ? { ...current, workspace } : current,
-			);
-			await queryClient.invalidateQueries({
-				queryKey: osQueryKeys.workspaces(),
-			});
-			toast.success(`New chats now go to ${workspace.name}`);
-		},
-		onError: (error) =>
-			toast.error(errorMessage(error, "The chat workspace wasn't changed")),
-	});
-	const canSwitch = isNewChat && choices.length > 1;
 
 	return (
 		<>
@@ -80,22 +67,23 @@ export function ChatWorkspacePicker({
 							variant="ghost"
 							className="workspace-chat-meta-button"
 							aria-label={`Workspace: ${name}`}
-							disabled={choose.isPending}
 						>
 							<span className="truncate">{name}</span>
 						</Button>
 					}
 				/>
 				<DropdownMenuContent>
-					{canSwitch ? (
+					{isNewChat && defaultWorkspace ? (
 						<>
 							<DropdownMenuGroup>
-								<DropdownMenuLabel>New chats go to</DropdownMenuLabel>
+								<DropdownMenuLabel>
+									Choose a workspace for this chat
+								</DropdownMenuLabel>
 								<DropdownMenuRadioGroup
 									value={workspaceId}
 									onValueChange={(next) => {
-										if (typeof next === "string" && next !== workspaceId)
-											choose.mutate(next);
+										if (canChooseWorkspace && typeof next === "string")
+											onChooseWorkspace(next);
 									}}
 								>
 									{choices.map((choice) => (
@@ -103,22 +91,32 @@ export function ChatWorkspacePicker({
 											closeOnClick
 											key={choice.id}
 											value={choice.id}
+											disabled={!canChooseWorkspace}
 										>
 											{choice.name}
+											{choice.visibilityNotice ? " (shared)" : ""}
 											<DropdownMenuRadioItemIndicator />
 										</DropdownMenuRadioItem>
 									))}
 								</DropdownMenuRadioGroup>
+								{targets.isPending ? (
+									<DropdownMenuLabel>Loading workspaces…</DropdownMenuLabel>
+								) : targets.isError ? (
+									<DropdownMenuItem onClick={() => void targets.refetch()}>
+										Retry loading workspaces
+									</DropdownMenuItem>
+								) : null}
+								{!canChooseWorkspace ? (
+									<DropdownMenuLabel>
+										Finish sending or remove attachments to switch.
+									</DropdownMenuLabel>
+								) : null}
 							</DropdownMenuGroup>
 							<DropdownMenuSeparator />
 						</>
 					) : (
 						<DropdownMenuGroup>
-							<DropdownMenuLabel>
-								{isNewChat
-									? "New chats go to your private workspace"
-									: "This chat is saved in"}
-							</DropdownMenuLabel>
+							<DropdownMenuLabel>This chat is saved in</DropdownMenuLabel>
 						</DropdownMenuGroup>
 					)}
 					<DropdownMenuLinkItem href={`/workspace/${workspaceId}`}>

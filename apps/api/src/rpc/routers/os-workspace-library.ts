@@ -78,6 +78,7 @@ import { resolveKernelConversationAccess } from "../../kernel/conversation-acces
 import {
 	DEFAULT_OS_WORKSPACE_NAME,
 	ensureDefaultOsWorkspace,
+	getChatsOsWorkspace,
 } from "../../services/os-default-workspace";
 import { scheduleOsWorkspaceSummaryPublish } from "../../services/workspace-summaries";
 import { purgeArchivedOsItems } from "../../services/os-archived-purge";
@@ -321,7 +322,10 @@ const personal = authorOs.workspaces.personal.handler(
 			: await resolveOsWorkspaceOwnerCandidate(context);
 		if (!ownerUserId) return { workspace: null, created: false, choices: [] };
 		const [existing, choices] = await Promise.all([
-			getPersonalOsWorkspace(db, { organizationId, ownerUserId }),
+			(input.defaultChats ? getChatsOsWorkspace : getPersonalOsWorkspace)(db, {
+				organizationId,
+				ownerUserId,
+			}),
 			listPersonalOsWorkspaces(db, { organizationId, ownerUserId }),
 		]);
 		if (existing || !input.create)
@@ -336,6 +340,7 @@ const personal = authorOs.workspaces.personal.handler(
 			ownerUserId,
 			createdByKind: accountable.kind,
 			createdById: accountable.id,
+			defaultChats: input.defaultChats,
 		});
 		if (!workspace)
 			throw createError(

@@ -15,6 +15,7 @@ import {
 	createOsWorkspace,
 	getOsWorkspaceByName,
 	getPersonalOsWorkspace,
+	listPersonalOsWorkspaces,
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 
@@ -30,6 +31,22 @@ function personalNameFallback(base: string, ownerUserId: string): string {
 	let hash = 0;
 	for (const char of ownerUserId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
 	return `${base} · ${hash.toString(16).padStart(8, "0")}`;
+}
+
+function chatsWorkspaceNames(ownerUserId: string) {
+	return [
+		PERSONAL_OS_WORKSPACE_NAME,
+		personalNameFallback(PERSONAL_OS_WORKSPACE_NAME, ownerUserId),
+	] as const;
+}
+
+export async function getChatsOsWorkspace(
+	db: DbQueryClient,
+	input: { organizationId: string; ownerUserId: string },
+) {
+	const names = chatsWorkspaceNames(input.ownerUserId);
+	const workspaces = await listPersonalOsWorkspaces(db, { ...input, names });
+	return workspaces.find(({ name }) => name === names[0]) ?? workspaces[0];
 }
 
 async function createOrReuseByName(
@@ -73,6 +90,7 @@ export async function ensureDefaultOsWorkspace(
 		ownerUserId: string | null;
 		createdByKind: OsWorkspaceRow["createdByKind"];
 		createdById: string;
+		defaultChats?: boolean;
 	},
 ): Promise<OsWorkspaceRow | null> {
 	return createInitializedWorkspace(async () => {
@@ -88,6 +106,17 @@ export async function ensureDefaultOsWorkspace(
 		};
 		const ownerUserId = input.ownerUserId;
 		if (ownerUserId) {
+			if (input.defaultChats) {
+				const scope = { organizationId: input.organizationId, ownerUserId };
+				const existing = await getChatsOsWorkspace(db, scope);
+				if (existing) return existing;
+				return createOrReuseByName(
+					db,
+					{ ...base, visibility: "private", ownerUserId },
+					chatsWorkspaceNames(ownerUserId),
+					async ({ id }) => (await getChatsOsWorkspace(db, scope))?.id === id,
+				);
+			}
 			const personal = await getPersonalOsWorkspace(db, {
 				organizationId: input.organizationId,
 				ownerUserId,

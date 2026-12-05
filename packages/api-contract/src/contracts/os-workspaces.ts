@@ -546,7 +546,17 @@ export const osWorkspacesContract = oc
 					description:
 						"Returns the member's private workspace, where their chats with a tedi run and where outputs of chats without a workspace go. With create true it is made once when the member has none; otherwise a member without one gets null.",
 				})
-				.input(z.object({ create: z.boolean().default(false) }))
+				.input(
+					z.object({
+						create: z.boolean().default(false),
+						defaultChats: z
+							.boolean()
+							.optional()
+							.describe(
+								"Use the private Chats workspace that opens each fresh /chat draft.",
+							),
+					}),
+				)
 				.output(
 					z.object({
 						workspace: OsWorkspaceSchema.nullable(),

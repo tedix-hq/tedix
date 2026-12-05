@@ -220,7 +220,7 @@ try {
 		// With no tedi picked, the workspace's own agent replies. The choice
 		// sits on the composer's agent button.
 		const agent = page.getByRole("button", {
-			name: "Send to the workspace agent",
+			name: "Send to Workspace agent",
 			exact: true,
 		});
 		assert.equal(await agent.innerText(), "Workspace agent");
@@ -351,6 +351,33 @@ try {
 			exact: true,
 		});
 		await fresh.waitFor();
+		if (viewport.width >= 768) {
+			const workspace = page.getByRole("button", { name: "Workspace: Chats" });
+			await fresh.fill("Draft before choosing a workspace");
+			await workspace.click();
+			const destination = page
+				.getByRole("menuitemradio")
+				.filter({ hasNotText: /^Chats$/ })
+				.first();
+			const destinationName = (await destination.innerText()).replace(
+				/\s*\(shared\)$/,
+				"",
+			);
+			await destination.click();
+			await page
+				.getByRole("button", {
+					name: `Workspace: ${destinationName}`,
+					exact: true,
+				})
+				.waitFor();
+			assert.equal(
+				await fresh.inputValue(),
+				"Draft before choosing a workspace",
+			);
+			await fresh.fill("");
+			await page.getByRole("button", { name: "New", exact: true }).click();
+			await workspace.waitFor();
+		}
 		await fresh.click();
 		await fresh.fill("/");
 		const wsPicker = await assertSkillPickerGeometry(

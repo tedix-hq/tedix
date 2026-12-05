@@ -41,6 +41,7 @@ import { localProject } from "./work";
 
 // The dev operator's private workspace, created on first request.
 let personalWorkspaceId: string | null = null;
+let chatsWorkspaceId: string | null = null;
 
 export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	// Sample data has one signed-in person, so nothing is ever unread.
@@ -58,6 +59,18 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 
 	// The static fixtures have no moved-chat links.
 	"osWorkspaces/conversations/redirect": () => ({ destination: null }),
+	"osWorkspaces/conversations/moveTargets": (input: {
+		workspaceId: string;
+	}) => ({
+		items: state.workspaces
+			.filter((row) => row.id !== input.workspaceId && row.status === "active")
+			.map(({ id, name, visibility }) => ({
+				id,
+				name,
+				visibilityNotice:
+					visibility === "org" ? "This workspace is shared." : null,
+			})),
+	}),
 
 	// --- Tedix OS workspaces ---
 	"osWorkspaces/workspaces/activity": (input: {
@@ -142,9 +155,16 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	"osWorkspaces/workspaces/create": createLocalWorkspace,
 	// New /chat conversations run in the person's private workspace, so the
 	// local lane creates it on first request like the API does.
-	"osWorkspaces/workspaces/personal": (input?: { create?: boolean }) => {
+	"osWorkspaces/workspaces/personal": (input?: {
+		create?: boolean;
+		defaultChats?: boolean;
+	}) => {
 		const existing = state.workspaces.find(
-			(row) => row.id === personalWorkspaceId,
+			(row) =>
+				row.id ===
+				(input?.defaultChats
+					? chatsWorkspaceId
+					: (personalWorkspaceId ?? chatsWorkspaceId)),
 		);
 		const choices = () =>
 			state.workspaces.filter((row) => row.visibility === "private");
@@ -155,10 +175,11 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 				choices: choices(),
 			};
 		const { workspace } = createLocalWorkspace({
-			name: "Private",
+			name: input.defaultChats ? "Chats" : "Private",
 			visibility: "private",
 		});
-		personalWorkspaceId = workspace.id;
+		if (input.defaultChats) chatsWorkspaceId = workspace.id;
+		else personalWorkspaceId = workspace.id;
 		return { workspace, created: true, choices: choices() };
 	},
 	"osWorkspaces/workspaces/choosePersonal": (input: {
