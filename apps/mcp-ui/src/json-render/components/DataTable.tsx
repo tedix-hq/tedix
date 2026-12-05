@@ -7,7 +7,13 @@ import {
 	TableHeader,
 	TableRow,
 } from "@tedix/widget-ui/table";
-import { createElement, type ReactNode, useState } from "react";
+import {
+	createElement,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export type DataTableColumn = string | DataTableColumnConfig;
@@ -347,6 +353,23 @@ export function DataTableComponent({
 	const [page, setPage] = useState(0);
 	const [sortField, setSortField] = useState<string | null>(null);
 	const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+	const [overflows, setOverflows] = useState(false);
+	const scrollportRef = useRef<HTMLDivElement>(null);
+	const tableRef = useRef<HTMLTableElement>(null);
+
+	useEffect(() => {
+		const scrollport = scrollportRef.current;
+		const table = tableRef.current;
+		if (!scrollport || !table) return;
+		const updateOverflow = () => {
+			setOverflows(scrollport.scrollWidth > scrollport.clientWidth);
+		};
+		const observer = new ResizeObserver(updateOverflow);
+		observer.observe(scrollport);
+		observer.observe(table);
+		updateOverflow();
+		return () => observer.disconnect();
+	}, []);
 
 	const rows = Array.isArray(data) ? data.filter(isRecord) : [];
 	const safeColumns = normalizeColumns(columns, rows);
@@ -391,59 +414,68 @@ export function DataTableComponent({
 	};
 
 	return (
-		<div className="space-y-2">
-			<div className="overflow-x-auto rounded-md border bg-background/85">
-				<Table className="min-w-[36rem]">
-					<TableHeader>
-						<TableRow>
+		<div className="w-full min-w-0 max-w-full space-y-2">
+			<Table
+				ref={tableRef}
+				className="min-w-[36rem]"
+				containerProps={{
+					ref: scrollportRef,
+					className: "overscroll-x-contain rounded-md border bg-background/85",
+					role: overflows ? "region" : undefined,
+					"aria-label": overflows ? "Scrollable table" : undefined,
+					tabIndex: overflows ? 0 : undefined,
+				}}
+			>
+				<TableHeader>
+					<TableRow>
+						{safeColumns.map((col) => (
+							<TableHead
+								key={col.field}
+								className={`${alignClass(col.align)} ${col.sortable ? "cursor-pointer select-none hover:bg-muted/50" : ""}`}
+								style={col.width ? { width: col.width } : undefined}
+								onClick={col.sortable ? () => handleSort(col.field) : undefined}
+							>
+								{col.header}
+								{sortField === col.field && (
+									<span className="ml-1">{sortDir === "asc" ? "↑" : "↓"}</span>
+								)}
+							</TableHead>
+						))}
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{pagedData.map((row, rowIdx) => (
+						<TableRow
+							key={rowIdx}
+							className={striped && rowIdx % 2 === 1 ? "bg-muted/30" : ""}
+						>
 							{safeColumns.map((col) => (
-								<TableHead
+								<TableCell
 									key={col.field}
-									className={`${alignClass(col.align)} ${col.sortable ? "cursor-pointer select-none hover:bg-muted/50" : ""}`}
-									style={col.width ? { width: col.width } : undefined}
-									onClick={
-										col.sortable ? () => handleSort(col.field) : undefined
-									}
+									className={`${alignClass(col.align)} ${compact ? "py-1.5" : ""} align-middle`}
 								>
-									{col.header}
-									{sortField === col.field && (
-										<span className="ml-1">
-											{sortDir === "asc" ? "↑" : "↓"}
-										</span>
-									)}
-								</TableHead>
+									{formatCell(getNestedValue(row, col.field), col)}
+								</TableCell>
 							))}
 						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{pagedData.map((row, rowIdx) => (
-							<TableRow
-								key={rowIdx}
-								className={striped && rowIdx % 2 === 1 ? "bg-muted/30" : ""}
+					))}
+					{pagedData.length === 0 && (
+						<TableRow>
+							<TableCell
+								colSpan={Math.max(safeColumns.length, 1)}
+								className="py-8 text-center text-muted-foreground"
 							>
-								{safeColumns.map((col) => (
-									<TableCell
-										key={col.field}
-										className={`${alignClass(col.align)} ${compact ? "py-1.5" : ""} align-middle`}
-									>
-										{formatCell(getNestedValue(row, col.field), col)}
-									</TableCell>
-								))}
-							</TableRow>
-						))}
-						{pagedData.length === 0 && (
-							<TableRow>
-								<TableCell
-									colSpan={Math.max(safeColumns.length, 1)}
-									className="py-8 text-center text-muted-foreground"
-								>
-									No data
-								</TableCell>
-							</TableRow>
-						)}
-					</TableBody>
-				</Table>
-			</div>
+								No data
+							</TableCell>
+						</TableRow>
+					)}
+				</TableBody>
+			</Table>
+			{overflows && (
+				<p className="text-muted-foreground text-xs">
+					Scroll horizontally to see more columns.
+				</p>
+			)}
 			{totalPages > 1 && (
 				<div className="flex items-center justify-between text-muted-foreground text-sm">
 					<span>

@@ -86,11 +86,21 @@ export interface DataTableProps<T = Record<string, unknown>>
 // Primitive Components (unchanged API)
 // ============================================================================
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+function Table({
+	className,
+	containerProps,
+	...props
+}: React.ComponentProps<"table"> & {
+	containerProps?: React.ComponentProps<"div">;
+}) {
 	return (
 		<div
+			{...containerProps}
 			data-slot="table-container"
-			className="relative w-full overflow-x-auto"
+			className={cn(
+				"relative w-full overflow-x-auto",
+				containerProps?.className,
+			)}
 		>
 			<table
 				data-slot="table"
