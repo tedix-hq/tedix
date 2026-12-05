@@ -736,6 +736,8 @@ export function buildWorkspaceBindings(
 		accept: (input: { workItemId: string; doneWhen: string }) =>
 			runPort().acceptWork(input),
 		runs: () => runPort().listRuns(),
+		factoryHealth: (input?: { factory?: string; runs?: number }) =>
+			runPort().factoryHealth(input ?? {}),
 		create: (input: CreateWorkInput) =>
 			data.createWork({ ...input, actorId: deps.actor.id }),
 		listProjects: () => runPort().listRunProjects(),
@@ -1119,6 +1121,7 @@ export function buildWorkspaceBindings(
 				link: { riskTier: "read", blastRadius: "none" },
 				offer: { riskTier: "read", blastRadius: "none" },
 				runs: { riskTier: "read", blastRadius: "none" },
+				factoryHealth: { riskTier: "read", blastRadius: "none" },
 				comment: { riskTier: "bounded_write", blastRadius: "single_resource" },
 				accept: { riskTier: "bounded_write", blastRadius: "single_resource" },
 				listProjects: { riskTier: "read", blastRadius: "none" },

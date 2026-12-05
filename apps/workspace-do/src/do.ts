@@ -7361,14 +7361,36 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		if (typeof fn !== "function")
 			return { ok: false, error: `${binding}.${method} is not a method` };
 		const stepId = crypto.randomUUID();
-		const { label, kind } = stepLabel(binding, method);
+		// Running an app step that only reads counts as a read, not a change.
+		let appStepEffect: "read" | "write" | undefined;
+		if (binding === "apps" && method === "run") {
+			const { appId, name } = (args[0] ?? {}) as {
+				appId?: string;
+				name?: string;
+			};
+			const operations = target.operations;
+			if (typeof operations === "function")
+				appStepEffect = await (
+					operations as (input: unknown) => Promise<{
+						operations: Array<{ name: string; effect: "read" | "write" }>;
+					}>
+				)({ appId })
+					.then((app) => app.operations.find((op) => op.name === name)?.effect)
+					.catch(() => undefined);
+		}
+		const { label, kind } = stepLabel(
+			binding,
+			method,
+			undefined,
+			appStepEffect,
+		);
 		const started = Date.now();
 		this.#events.append(turn.conversationId, {
 			type: "step.started",
 			turnId: turn.turnId,
 			stepId,
 			// The chat's step names what is being made; a card keeps `label`.
-			label: stepLabel(binding, method, args[0]).label,
+			label: stepLabel(binding, method, args[0], appStepEffect).label,
 			kind,
 			tool: `${binding}.${method}`,
 			...(args[0] === undefined ? {} : { input: boundedEventInput(args[0]) }),
@@ -9543,6 +9565,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	}
 	runs(...args: unknown[]) {
 		return this.#call("runs", args);
+	}
+	factoryHealth(...args: unknown[]) {
+		return this.#call("factoryHealth", args);
 	}
 	comment(...args: unknown[]) {
 		return this.#call("comment", args);

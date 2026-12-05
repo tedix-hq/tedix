@@ -713,6 +713,8 @@ export function stepLabel(
 	binding: string,
 	method: string,
 	input?: unknown,
+	/** An app step's declared effect; a step that only reads is not a change. */
+	appStepEffect?: "read" | "write",
 ): { label: string; kind: "read" | "write" } {
 	const table: Record<string, Record<string, string>> = {
 		outputs: {
@@ -810,6 +812,7 @@ export function stepLabel(
 			offer: "Offering to track this as Work",
 			get: "Reading a Work item",
 			runs: "Reading what is running",
+			factoryHealth: "Reading factory run history",
 			comment: "Commenting on a Work item",
 			accept: "Accepting a Work item",
 			create: "Filing a Work Item",
@@ -830,7 +833,7 @@ export function stepLabel(
 				"publishDraft",
 				"registerSchedule",
 				"allowRead",
-				"run",
+				...(appStepEffect === "read" ? [] : ["run"]),
 			].includes(method)) ||
 		(binding === "work" &&
 			[

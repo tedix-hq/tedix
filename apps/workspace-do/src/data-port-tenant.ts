@@ -122,6 +122,10 @@ import {
 	listActiveProjectsForOrganization,
 } from "@tedix/db/queries/projects";
 import type { Project } from "@tedix/db/schema/projects";
+import {
+	factoryTimestampMs,
+	listFactoryHealth,
+} from "@tedix/db/queries/factories";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { WORKSPACE_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
 import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
@@ -167,6 +171,7 @@ import type {
 	OutputSummary,
 	ResourceSummary,
 	CreateWorkInput,
+	FactoryHealthReport,
 	LiveRunSummary,
 	OpenWorkList,
 	WorkItemDetail,
@@ -1829,6 +1834,86 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 				actor,
 			}),
 		);
+	}
+
+	async factoryHealth(input: {
+		factory?: string;
+		runs?: number;
+	}): Promise<FactoryHealthReport> {
+		const projectIds = await this.#workProjectIds();
+		const now = new Date();
+		const runLimit = Math.min(30, Math.max(1, Math.trunc(input.runs ?? 7)));
+		const wanted = input.factory?.trim();
+		const today = now.toISOString().slice(0, 10);
+		const isToday = (at: string | null) => {
+			const ms = factoryTimestampMs(at);
+			return (
+				Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === today
+			);
+		};
+		const reached = (
+			await listFactoryHealth(this.deps.core, {
+				orgId: this.deps.organizationId,
+				now,
+				runLimit,
+			})
+		).filter(
+			(entry) =>
+				(!projectIds ||
+					entry.workspaceId === this.deps.workspaceId ||
+					(!!entry.projectId && projectIds.includes(entry.projectId))) &&
+				(!wanted || entry.slug === wanted || entry.skillId === wanted),
+		);
+		const factories = reached.map((entry) => {
+			// Today's failures first, then the rest newest first.
+			const runs = entry.runs
+				.map((run) => ({
+					runId: run.runId,
+					status: run.status,
+					trigger: run.trigger,
+					today: isToday(run.firedAt ?? run.finishedAt),
+					firedAt: run.firedAt,
+					finishedAt: run.finishedAt,
+					error: run.error
+						? wrapUntrustedInput(run.error.slice(0, 500), "factory_run_error")
+						: null,
+					delivered: run.delivered,
+				}))
+				.sort(
+					(a, b) =>
+						Number(b.today && b.status === "failed") -
+							Number(a.today && a.status === "failed") ||
+						(factoryTimestampMs(b.firedAt) || 0) -
+							(factoryTimestampMs(a.firedAt) || 0),
+				);
+			return {
+				slug: entry.slug,
+				name: entry.name,
+				verdict: entry.verdict,
+				reason: entry.reason,
+				ranToday: entry.ranToday,
+				owner: entry.ownerTediName,
+				cron: entry.cron,
+				scheduleEnabled: entry.scheduleEnabled,
+				lastFiredAt: entry.lastFiredAt,
+				nextFireAt: entry.nextFireAt,
+				scheduleError: entry.scheduleError
+					? wrapUntrustedInput(
+							entry.scheduleError.slice(0, 300),
+							"factory_schedule",
+						)
+					: null,
+				runs,
+			};
+		});
+		const failedToday = (f: (typeof factories)[number]) =>
+			f.runs.some((run) => run.today && run.status === "failed");
+		factories.sort(
+			(a, b) =>
+				Number(failedToday(b)) - Number(failedToday(a)) ||
+				Number(b.verdict === "failing") - Number(a.verdict === "failing"),
+		);
+		return { checkedAt: now.toISOString(), factories };
 	}
 
 	async listRuns(): Promise<{

@@ -31,6 +31,12 @@ describe("prompt", () => {
 		}
 	});
 
+	test("an app step that only reads is a read, and factory health is a read", () => {
+		expect(stepLabel("apps", "run").kind).toBe("write");
+		expect(stepLabel("apps", "run", undefined, "read").kind).toBe("read");
+		expect(stepLabel("work", "factoryHealth").kind).toBe("read");
+	});
+
 	test("building an app is a labeled write the agent is told how to make", () => {
 		expect(stepLabel("apps", "create")).toEqual({
 			label: "Creating a new app",

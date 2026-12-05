@@ -154,6 +154,33 @@ export interface OpenWorkList {
 }
 
 /** A run in progress, from its live Attempt. */
+export interface FactoryHealthReport {
+	checkedAt: string;
+	factories: Array<{
+		slug: string;
+		name: string;
+		verdict: string;
+		reason: string;
+		ranToday: boolean;
+		owner: string | null;
+		cron: string | null;
+		scheduleEnabled: boolean;
+		lastFiredAt: string | null;
+		nextFireAt: string | null;
+		scheduleError: string | null;
+		runs: Array<{
+			runId: string;
+			status: string;
+			trigger: string;
+			today: boolean;
+			firedAt: string | null;
+			finishedAt: string | null;
+			error: string | null;
+			delivered: number;
+		}>;
+	}>;
+}
+
 export interface LiveRunSummary {
 	workItemId: string;
 	title: string;
@@ -286,6 +313,11 @@ export interface WorkspaceRunPort {
 		complete: boolean;
 		limit: number;
 	}>;
+	/** Scheduled factory runs with status and errors, for the factories this turn's Work reaches. */
+	factoryHealth(input: {
+		factory?: string;
+		runs?: number;
+	}): Promise<FactoryHealthReport>;
 	getWork(workItemId: string): Promise<WorkItemDetail>;
 	commentOnWork(input: { workItemId: string; body: string }): Promise<{
 		id: string;
