@@ -60,6 +60,7 @@ const STATUS_LABEL = {
 
 export type MachineToolCallResult = {
 	status: string;
+	queueWaitMs?: number;
 	result?: string;
 	error?: string;
 };
@@ -156,6 +157,9 @@ function MachineActionDetail({
 		? full.status === "pending" || full.status === "claimed"
 		: action.status === "waiting";
 	const cut = action.cut && !full;
+	const waitSeconds = Math.floor(
+		(full?.queueWaitMs ?? action.queueWaitMs ?? 0) / 1_000,
+	);
 	const canLoad = Boolean(action.callId) && (cut || waiting);
 	return (
 		<div className="flex min-w-0 flex-col gap-1.5 pt-1 pb-2 pl-7">
@@ -193,6 +197,11 @@ function MachineActionDetail({
 					className="m-0 [overflow-wrap:anywhere]"
 				>
 					{error}
+				</Text>
+			) : null}
+			{waitSeconds >= 1 ? (
+				<Text role="label" tone="secondary" className="m-0">
+					Waited {waitSeconds} s for the machine to pick up the call.
 				</Text>
 			) : null}
 			{waiting ? (
@@ -252,6 +261,7 @@ function MachineActionRow({
 }) {
 	const [open, setOpen] = useState(false);
 	const { label, icon: KindIcon } = KIND[action.kind];
+	const waitSeconds = Math.floor((action.queueWaitMs ?? 0) / 1_000);
 	const failed =
 		action.status === "failed" ||
 		(action.exitCode !== null && action.exitCode !== 0);
@@ -291,6 +301,9 @@ function MachineActionRow({
 							>
 								{action.machine}
 							</Text>
+						) : null}
+						{waitSeconds >= 1 ? (
+							<Badge variant="outline">Waited {waitSeconds} s</Badge>
 						) : null}
 						{action.status === "running" ? (
 							<Loader aria-label="Running" size={14} />

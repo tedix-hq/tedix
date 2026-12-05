@@ -198,6 +198,39 @@ describe("machine tool calls", () => {
 		).toEqual([]);
 	});
 
+	it("claims the next edit to a workspace only after the first edit answers", async () => {
+		const db = fixture();
+		const input = JSON.stringify({
+			workspace: "workspace-1",
+			path: "README.md",
+		});
+		const first = await queue(db, { tool: "edit_file", input });
+		const second = await queue(db, { tool: "edit_file", input, at: after(1) });
+		const read = await queue(db, { at: after(2) });
+		const runner = { orgId: "org", machineName: "studio", limit: 5 };
+		const round = (
+			reporterId: string,
+			seconds: number,
+			results?: { callId: string; ok: boolean }[],
+		) =>
+			claimMachineToolCalls(db, {
+				...runner,
+				reporterId,
+				at: after(seconds),
+				results,
+			});
+		expect((await round("one", 3)).calls.map(({ id }) => id)).toEqual([
+			first!.id,
+			read!.id,
+		]);
+		expect((await round("two", 4)).calls).toEqual([]);
+		expect(
+			(await round("one", 5, [{ callId: first!.id, ok: true }])).calls.map(
+				({ id }) => id,
+			),
+		).toEqual([second!.id]);
+	});
+
 	it("stores a result only for a call this reporter claimed", async () => {
 		const db = fixture();
 		const mine = await queue(db);

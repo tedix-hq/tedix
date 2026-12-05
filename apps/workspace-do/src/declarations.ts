@@ -498,8 +498,9 @@ interface Web {
  * - open_workspace, close_workspace, write_file, edit_file: only for changing the connected repository.
  *   open_workspace makes your own checkout and returns its id; pass that id as workspace to write_file,
  *   edit_file and to a run_command that should run inside the checkout.
- * A call with a wrong input, or for a machine that is offline or lacks the tool, fails at once with the
- * reason and asks nobody: correct the call and send it again.
+ * A call with a wrong input, or for a machine that lacks the tool, fails at once with the
+ * reason and asks nobody: correct the call and send it again. A call to a sleeping computer waits up
+ * to a minute for it to wake; queueWaitMs in the result is how long it waited.
  * Example:
  *   const [m] = await env.machine.list();
  *   return env.machine.call({ machine: m.machine, tool: "list_folder", input: { path: "~/Downloads" } });

@@ -12,6 +12,8 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import {
 	isMachineHomePath,
+	MACHINE_CALLS_PENDING_MESSAGE,
+	MACHINE_CLAIM_CALLS_MESSAGE,
 	MACHINE_HOME_TOOL_NAMES,
 	MACHINE_READ_TOOL_NAMES,
 	MACHINE_TOOL_NAMES,
@@ -1010,12 +1012,20 @@ export function createMachineToolsLoop(options: {
 			options.onConnectionClosed?.();
 		};
 		closeConnection = () => close("shutdown");
+		const requestCalls = () => {
+			try {
+				opened.send(MACHINE_CLAIM_CALLS_MESSAGE);
+			} catch {
+				close("claim send failed");
+			}
+		};
 		opened.addEventListener("open", () => {
 			if (closed) return;
 			connected = true;
 			pingedAt = Date.now();
 			dialFailures = 0;
 			options.log("machine-connection-open", options.machineName);
+			requestCalls();
 			pinging = setInterval(() => {
 				const gap = Date.now() - pingedAt;
 				pingedAt = Date.now();
@@ -1023,6 +1033,7 @@ export function createMachineToolsLoop(options: {
 				if (gap > MACHINE_CONNECTION_PING_MS * 2) {
 					unansweredPings = 0;
 					options.log("machine-connection-resumed", `timer gap ${gap}ms`);
+					requestCalls();
 				}
 				if (unansweredPings >= MACHINE_CONNECTION_MISSED_PINGS)
 					return close("ping timeout");
@@ -1035,6 +1046,10 @@ export function createMachineToolsLoop(options: {
 			}, MACHINE_CONNECTION_PING_MS);
 		});
 		opened.addEventListener("message", ({ data }) => {
+			if (data === MACHINE_CALLS_PENDING_MESSAGE) {
+				requestCalls();
+				return;
+			}
 			if (data === "pong") {
 				unansweredPings = 0;
 				return;

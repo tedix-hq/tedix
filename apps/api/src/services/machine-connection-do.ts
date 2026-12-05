@@ -32,7 +32,10 @@ export const MACHINE_CONNECTION_IDENTITY_HEADER = "X-Tedix-Machine-Connection";
 /** The machine pings every 30 s; silence makes it unavailable for pushes. */
 const SILENT_MS = 100_000;
 
-type Attachment = MachineConnectionIdentity & { openedAt: number };
+type Attachment = MachineConnectionIdentity & {
+	openedAt: number;
+	pullsCalls?: true;
+};
 type Outcome = { callId: string; ok: boolean; result?: string; error?: string };
 
 export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
@@ -71,7 +74,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			new WebSocketRequestResponsePair("ping", "pong"),
 		);
 		// Calls that waited while the machine was away go out at once.
-		this.#state.waitUntil(this.push().catch(() => false));
+		this.#state.waitUntil(this.#round(server, identity).catch(() => {}));
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -226,11 +229,17 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		return this.#open() !== null;
 	}
 
-	/** Claims the machine's waiting calls and sends them; false when no connection is open. */
+	/** Wake the machine without claiming calls for a socket that may be asleep. */
 	async push(): Promise<boolean> {
 		const open = this.#open();
 		if (!open) return false;
-		await this.#round(open.socket, open.identity);
+		if (open.identity.pullsCalls) {
+			const { MACHINE_CALLS_PENDING_MESSAGE } =
+				await import("@tedix/api-contract/schemas/machines");
+			open.socket.send(MACHINE_CALLS_PENDING_MESSAGE);
+		} else {
+			await this.#round(open.socket, open.identity);
+		}
 		return true;
 	}
 
@@ -241,8 +250,14 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	): Promise<void> {
 		const identity = socket.deserializeAttachment() as Attachment | null;
 		if (!identity || typeof message !== "string") return;
-		const { MachineToolCallOutcomeSchema } =
+		const { MACHINE_CLAIM_CALLS_MESSAGE, MachineToolCallOutcomeSchema } =
 			await import("@tedix/api-contract/schemas/machines");
+		if (message === MACHINE_CLAIM_CALLS_MESSAGE) {
+			if (!identity.pullsCalls)
+				socket.serializeAttachment({ ...identity, pullsCalls: true });
+			await this.#round(socket, identity);
+			return;
+		}
 		let outcome: Outcome;
 		try {
 			outcome = MachineToolCallOutcomeSchema.parse(JSON.parse(message));

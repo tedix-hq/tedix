@@ -86,6 +86,7 @@ describe("machineActionsFromEvents", () => {
 						machine: "studio-mac",
 						tool: "run_command",
 						status: "done",
+						queueWaitMs: 12_000,
 						result: fenced("1 fail\nexit code: 1"),
 					},
 				},
@@ -112,6 +113,7 @@ describe("machineActionsFromEvents", () => {
 			status: "done",
 			exitCode: 1,
 			callId: "call-1",
+			queueWaitMs: 12_000,
 		});
 		expect(summarizeMachineActions(actions)).toBe("Read 1 file, ran 1 command");
 	});

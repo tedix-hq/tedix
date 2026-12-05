@@ -45,6 +45,7 @@ describe("MachineActivity", () => {
 								target: "bun test",
 								text: "1 fail",
 								exitCode: 1,
+								queueWaitMs: 12_000,
 							}),
 						]}
 					/>
@@ -64,6 +65,7 @@ describe("MachineActivity", () => {
 		const rows = host.querySelectorAll("[data-slot=machine-action]");
 		expect(rows).toHaveLength(2);
 		expect(rows[1]?.textContent).toContain("Exit 1");
+		expect(rows[1]?.textContent).toContain("Waited 12 s");
 
 		await click("README.md");
 		expect(host.querySelectorAll("pre span")).toHaveLength(12);

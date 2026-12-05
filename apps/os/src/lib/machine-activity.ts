@@ -25,6 +25,8 @@ export type MachineAction = {
 	target: string;
 	machine: string;
 	status: MachineActionStatus;
+	/** Time between queuing the call and the machine picking it up. */
+	queueWaitMs?: number;
 	/** The stored start of the result. Empty when there is none. */
 	text: string;
 	/** The stored result is only the start of the real one. */
@@ -246,6 +248,8 @@ export function machineActionsFromEvents(
 		}
 		const kind = result.get("kind");
 		const status = result.get("status");
+		const queueWaitMs = result.get("queueWaitMs");
+		if (typeof queueWaitMs === "number") action.queueWaitMs = queueWaitMs;
 		const error = oneLine(
 			unfenced(String(result.get("error") ?? result.get("message") ?? "")),
 		);

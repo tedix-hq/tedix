@@ -9,18 +9,22 @@ import {
 	asc,
 	desc,
 	eq,
+	exists,
 	gt,
 	gte,
 	inArray,
 	isNotNull,
 	lt,
 	lte,
+	not,
+	notInArray,
 	or,
 	sql,
+	type SQLWrapper,
 } from "drizzle-orm";
 import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreStore } from "../core-store/dialect";
+import { coreStore, jsonRead } from "../core-store/dialect";
 import {
 	MACHINE_COMMAND_ANSWER_WINDOW_MS,
 	MACHINE_FILE_ANSWER_WINDOW_MS,
@@ -468,6 +472,45 @@ export async function claimMachineToolCalls(
 			}),
 	);
 	const next = alias(machineToolCalls, "next");
+	const earlier = alias(machineToolCalls, "earlier");
+	const fileMutations: MachineToolName[] = ["edit_file", "write_file"];
+	const workspaceOf = (input: SQLWrapper) =>
+		jsonRead(
+			db,
+			coreStore(db) === "postgres" ? sql`(${input}::jsonb)` : input,
+			["workspace"],
+		);
+	// One file mutation per workspace may be in flight, across socket pushes
+	// and polls. Use the same order as the queue, including its tie breaker.
+	const blockedMutation = exists(
+		db
+			.select({ id: earlier.id })
+			.from(earlier)
+			.where(
+				and(
+					eq(earlier.orgId, next.orgId),
+					eq(earlier.machineName, next.machineName),
+					// Names the open statuses so the index reaches them directly.
+					inArray(earlier.status, ["claimed", "pending"]),
+					inArray(earlier.tool, fileMutations),
+					eq(workspaceOf(earlier.input), workspaceOf(next.input)),
+					or(
+						eq(earlier.status, "claimed"),
+						and(
+							eq(earlier.status, "pending"),
+							gt(earlier.expiresAt, at),
+							or(
+								lt(earlier.createdAt, next.createdAt),
+								and(
+									eq(earlier.createdAt, next.createdAt),
+									lt(earlier.id, next.id),
+								),
+							),
+						),
+					),
+				),
+			),
+	);
 	const claim = db
 		.update(machineToolCalls)
 		.set({
@@ -491,6 +534,7 @@ export async function claimMachineToolCalls(
 								eq(next.machineName, params.machineName),
 								eq(next.status, "pending"),
 								gt(next.expiresAt, at),
+								or(notInArray(next.tool, fileMutations), not(blockedMutation)),
 							),
 						)
 						.orderBy(asc(next.createdAt), asc(next.id))
@@ -516,16 +560,17 @@ export async function claimMachineToolCalls(
 		});
 	// Results are stored before overdue calls are settled, so an answer that
 	// arrives late still beats a timeout nobody has seen yet.
-	const [claimed, ...rest] = await db.batch([
-		claim,
+	const [, ...rest] = await db.batch([
+		recordPoll,
 		...stores,
 		buildSettleOverdueStatement(db, {
 			orgId: params.orgId,
 			at,
 			scope: { machineName: params.machineName },
 		}),
-		recordPoll,
+		claim,
 	]);
+	const claimed = rest[stores.length + 1] as MachineToolCallRow[];
 	// A store sets the status to "done" or "failed" only.
 	const storedCalls = (
 		rest.slice(0, stores.length) as StoredMachineToolCallResult[][]

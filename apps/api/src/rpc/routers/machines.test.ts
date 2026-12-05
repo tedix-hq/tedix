@@ -8,6 +8,8 @@
 import { createRouterClient } from "@orpc/server";
 import { hashValue } from "@tedix/agent-governance/hash";
 import {
+	MACHINE_CALLS_PENDING_MESSAGE,
+	MACHINE_CLAIM_CALLS_MESSAGE,
 	MACHINES_USE_SCOPE,
 	MACHINES_WRITE_SCOPE,
 } from "@tedix/api-contract/schemas/machines";
@@ -240,6 +242,7 @@ describe("machines", () => {
 			machineName: "Studio",
 			reporterId: "reporter-1",
 		});
+		let attachment = { ...identity, openedAt: Date.now() - 180_000 };
 		const socket = {
 			sent: [] as string[],
 			closed: false,
@@ -249,10 +252,12 @@ describe("machines", () => {
 			send(text: string) {
 				this.sent.push(text);
 			},
-			deserializeAttachment: () => ({
-				...identity,
-				openedAt: Date.now() - 180_000,
-			}),
+			serializeAttachment(updated: typeof attachment) {
+				attachment = updated;
+			},
+			deserializeAttachment() {
+				return attachment;
+			},
 		};
 		sockets.push(socket);
 		expect(await connection.connected()).toBe(false);
@@ -260,6 +265,10 @@ describe("machines", () => {
 		expect(socket.closed).toBe(false);
 		heardAt = new Date();
 		expect(await connection.connected()).toBe(true);
+		await connection.webSocketMessage(
+			socket as never,
+			MACHINE_CLAIM_CALLS_MESSAGE,
+		);
 
 		const { callId } = await f
 			.person("second-subject", ORG, { env })
@@ -268,7 +277,20 @@ describe("machines", () => {
 				tool: "read_file",
 				input: { path: "README.md" },
 			});
-		expect(socket.sent.map((text) => JSON.parse(text))).toEqual([
+		expect(socket.sent).toEqual([MACHINE_CALLS_PENDING_MESSAGE]);
+		const requester = f.person("second-subject", ORG, { env });
+		expect(await requester.machines.readToolCall({ callId })).toMatchObject({
+			status: "pending",
+		});
+		f.sqlite
+			.prepare("UPDATE machine_tool_calls SET created_at = ? WHERE id = ?")
+			.run(new Date(Date.now() - 12_000).toISOString(), callId);
+
+		await connection.webSocketMessage(
+			socket as never,
+			MACHINE_CLAIM_CALLS_MESSAGE,
+		);
+		expect(socket.sent.slice(1).map((text) => JSON.parse(text))).toEqual([
 			{ callId, tool: "read_file", input: { path: "README.md" } },
 		]);
 
@@ -276,15 +298,13 @@ describe("machines", () => {
 			socket as never,
 			JSON.stringify({ callId, ok: true, result: "# Example" }),
 		);
-		expect(JSON.parse(socket.sent[1]!)).toEqual({ answered: callId });
-		expect(
-			await f
-				.person("second-subject", ORG, { env })
-				.machines.readToolCall({ callId }),
-		).toMatchObject({ status: "done", result: "# Example" });
+		expect(JSON.parse(socket.sent[2]!)).toEqual({ answered: callId });
+		const result = await requester.machines.readToolCall({ callId });
+		expect(result).toMatchObject({ status: "done", result: "# Example" });
+		expect(result.queueWaitMs).toBeGreaterThanOrEqual(12_000);
 	});
 
-	it("queues a call only for a known, online machine and a tool it accepts", async () => {
+	it("queues supported calls even when the known machine has stopped reporting", async () => {
 		const f = fixture();
 		const member = f.person("member-subject");
 		await f.report(member);
@@ -332,7 +352,12 @@ describe("machines", () => {
 		f.sqlite.exec(
 			"UPDATE dispatcher_health_reports SET reported_at = '2026-01-01T00:00:00.000Z'",
 		);
-		await expect(request({})).rejects.toMatchObject({ code: "CONFLICT" });
+		expect((await member.machines.list()).machines[0]?.online).toBe(false);
+		const held = await request({});
+		expect(held.status).toBe("pending");
+		expect((await member.machines.claimToolCalls(claim)).calls).toContainEqual(
+			expect.objectContaining({ callId: held.callId, tool: "read_file" }),
+		);
 	});
 
 	it("lets a tedi use a machine only through the tedi runtime's machine scope", async () => {

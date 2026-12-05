@@ -1,9 +1,10 @@
 import { tool, type ToolSet } from "ai";
 import * as z from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
-import type {
-	MachineToolCall,
-	MachineToolName,
+import {
+	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
+	type MachineToolCall,
+	type MachineToolName,
 } from "@tedix/api-contract/schemas/machines";
 import type { PlatformClient } from "./brain/platform-client";
 import { safeFailureReason } from "./delegated-work-tools";
@@ -33,7 +34,7 @@ const workspace = z
  * runner to answer and returns the result fenced as external text.
  *
  * The tedi acts under its own identity through the platform client. The API
- * decides whether the machine is known, online and accepts the tool; the
+ * decides whether the machine is known and accepts the tool; the
  * machine's runner checks the input again and runs nothing but the fixed
  * read-only tool. A refusal comes back as the server's reason.
  *
@@ -54,6 +55,7 @@ export function machineTools(input: {
 		input.wait ??
 		((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 	const now = input.now ?? (() => Date.now());
+	let fileSubmission = Promise.resolve();
 	async function platformClient() {
 		const platform = await input.getPlatform();
 		if (!platform) throw new Error("Tedi platform identity is unavailable");
@@ -74,16 +76,20 @@ export function machineTools(input: {
 				machine: call.machine,
 				tool: call.tool,
 				status: call.status,
+				queueWaitMs: call.queueWaitMs,
 				next:
-					call.tool === "run_command"
-						? "Use read_machine_command_output while it runs, stop_machine_command to stop it, or read_machine_tool_result for its final result."
-						: "The machine has not answered yet. Read the result later with read_machine_tool_result.",
+					call.status === "pending"
+						? "The call is waiting for the computer. Read its result with read_machine_tool_result."
+						: call.tool === "run_command"
+							? "Use read_machine_command_output while it runs, stop_machine_command to stop it, or read_machine_tool_result for its final result."
+							: "The machine has not answered yet. Read the result later with read_machine_tool_result.",
 			};
 		return {
 			kind: "machine_tool_result" as const,
 			machine: call.machine,
 			tool: call.tool,
 			status: call.status,
+			queueWaitMs: call.queueWaitMs,
 			...(call.result === undefined ? {} : { result: fenced(call.result) }),
 			...(call.status === "expired"
 				? { error: "No runner on the machine picked the call up in time" }
@@ -99,18 +105,30 @@ export function machineTools(input: {
 		signal?: AbortSignal,
 	) {
 		try {
-			const platform = await platformClient();
-			signal?.throwIfAborted();
-			const queued = await platform.requestMachineToolCall({
-				machine: machineName,
-				tool: name,
-				input: Object.fromEntries(
-					Object.entries(toolInput).filter(
-						(entry): entry is [string, string | number | boolean] =>
-							entry[1] !== undefined,
+			const submit = async () => {
+				const platform = await platformClient();
+				signal?.throwIfAborted();
+				const queued = await platform.requestMachineToolCall({
+					machine: machineName,
+					tool: name,
+					input: Object.fromEntries(
+						Object.entries(toolInput).filter(
+							(entry): entry is [string, string | number | boolean] =>
+								entry[1] !== undefined,
+						),
 					),
-				),
-			});
+				});
+				return { platform, queued };
+			};
+			// Submit parallel edits from one model step in the order it made them.
+			const fileMutation = name === "edit_file" || name === "write_file";
+			const submission = fileMutation ? fileSubmission.then(submit) : submit();
+			if (fileMutation)
+				fileSubmission = submission.then(
+					() => {},
+					() => {},
+				);
+			const { platform, queued } = await submission;
 			const stop = () => {
 				const stopping = platform
 					.requestMachineToolCall({
@@ -138,7 +156,7 @@ export function machineTools(input: {
 					status: queued.status,
 					next: "Use read_machine_command_output while it runs or stop_machine_command to stop it.",
 				};
-			const deadline = now() + WAIT_MS;
+			const started = now();
 			for (;;) {
 				await wait(POLL_MS);
 				signal?.throwIfAborted();
@@ -149,7 +167,11 @@ export function machineTools(input: {
 					signal?.removeEventListener("abort", stop);
 					return shown(current);
 				}
-				if (now() >= deadline) return shown(current);
+				const waitMs =
+					current.status === "pending"
+						? MACHINE_TOOL_CALL_CLAIM_WINDOW_MS
+						: WAIT_MS;
+				if (now() >= started + waitMs) return shown(current);
 			}
 		} catch (error) {
 			return refused(

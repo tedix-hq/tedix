@@ -13,6 +13,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	MACHINE_CALLS_PENDING_MESSAGE,
+	MACHINE_CLAIM_CALLS_MESSAGE,
+} from "@tedix/api-contract/schemas/machines";
+import {
 	runnerKey,
 	writeRunnerDuty,
 	type RunnerDuty,
@@ -171,6 +175,11 @@ test("a machine answers calls over its connection while it is open and polls whe
 
 	// A pushed call is answered on the connection, not with the next claim.
 	const call = { callId: "call-1", tool: "read_runner_state", input: {} };
+	listeners.get("message")!({ data: MACHINE_CALLS_PENDING_MESSAGE });
+	expect(sent.splice(0)).toEqual([
+		MACHINE_CLAIM_CALLS_MESSAGE,
+		MACHINE_CLAIM_CALLS_MESSAGE,
+	]);
 	listeners.get("message")!({ data: JSON.stringify(call) });
 	await loop.inFlight();
 	expect(sent.map((text) => JSON.parse(text))).toEqual([
@@ -336,7 +345,14 @@ test("a suspended ping timer resumes the socket but an awake unresponsive peer i
 		now += 180_000;
 		tick();
 		expect(closes).toBe(0);
-		expect(sent).toEqual(["ping", "ping", "ping", "ping"]);
+		expect(sent).toEqual([
+			MACHINE_CLAIM_CALLS_MESSAGE,
+			"ping",
+			"ping",
+			"ping",
+			MACHINE_CLAIM_CALLS_MESSAGE,
+			"ping",
+		]);
 		listeners.get("message")!({ data: "pong" });
 		for (let i = 0; i < 4; i++) {
 			now += 30_000;

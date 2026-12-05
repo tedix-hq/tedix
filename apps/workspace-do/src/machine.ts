@@ -58,6 +58,7 @@ export function workspaceMachine(deps: {
 	};
 	const fenced = (text: string | undefined) =>
 		text === undefined ? undefined : wrapUntrustedInput(text, "machine_tool");
+	let fileSubmission = Promise.resolve();
 	/** What the agent sees for a call: its result once it ended, else its id. */
 	const shown = (call: MachineToolCall) =>
 		call.status === "pending" || call.status === "claimed"
@@ -67,15 +68,18 @@ export function workspaceMachine(deps: {
 					tool: call.tool,
 					status: call.status,
 					next:
-						call.tool === "run_command"
-							? "Use read_command_output while it runs, stop_command to stop it, or env.machine.read({ callId }) for its final result."
-							: "The machine has not answered yet. Read the result later with env.machine.read({ callId }).",
+						call.status === "pending"
+							? "The call is waiting for the computer. Read its result with env.machine.read({ callId })."
+							: call.tool === "run_command"
+								? "Use read_command_output while it runs, stop_command to stop it, or env.machine.read({ callId }) for its final result."
+								: "The machine has not answered yet. Read the result later with env.machine.read({ callId }).",
 				}
 			: {
 					callId: call.callId,
 					machine: call.machine,
 					tool: call.tool,
 					status: call.status,
+					queueWaitMs: call.queueWaitMs,
 					...(call.result === undefined ? {} : { result: fenced(call.result) }),
 					...(call.status === "expired"
 						? { error: "No runner on the machine picked the call up in time" }
@@ -126,7 +130,7 @@ export function workspaceMachine(deps: {
 		},
 		/**
 		 * Throws the reason a call cannot run: an unknown tool, an input the
-		 * tool does not take, or a machine that is unknown, offline or does not
+		 * tool does not take, or a machine that is unknown or does not
 		 * accept the tool. Run before a person is asked to approve the call, so
 		 * nobody approves one that would fail and the agent can correct it.
 		 */
@@ -154,7 +158,6 @@ export function workspaceMachine(deps: {
 				);
 			if (!machine.tools.includes(tool))
 				throw new Error(`${machine.machine} does not accept ${tool}.`);
-			if (!machine.online) throw new Error(`${machine.machine} is offline.`);
 		},
 		async call(input: { machine?: unknown; tool?: unknown; input?: unknown }) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
@@ -162,15 +165,25 @@ export function workspaceMachine(deps: {
 			const { machine, tool } = input;
 			const signal = tool === "run_command" ? deps.signal : undefined;
 			signal?.throwIfAborted();
-			const queued = await deps.api.useMachine({
-				...acting,
-				op: "call",
-				call: {
-					machine,
-					tool,
-					input: input.input ?? {},
-				} as Extract<WorkspaceMachineInput, { op: "call" }>["call"],
-			});
+			const submit = () =>
+				deps.api.useMachine({
+					...acting,
+					op: "call",
+					call: {
+						machine,
+						tool,
+						input: input.input ?? {},
+					} as Extract<WorkspaceMachineInput, { op: "call" }>["call"],
+				});
+			// File changes sent together are queued in the order they were made.
+			const fileMutation = tool === "edit_file" || tool === "write_file";
+			const submission = fileMutation ? fileSubmission.then(submit) : submit();
+			if (fileMutation)
+				fileSubmission = submission.then(
+					() => {},
+					() => {},
+				);
+			const queued = await submission;
 			if (queued.status !== "queued")
 				throw new Error(
 					queued.status === "refused"
@@ -261,7 +274,7 @@ export function workspaceMachine(deps: {
 					next: "The file result will follow in this turn.",
 				};
 			}
-			const deadline = Date.now() + WAIT_MS;
+			const started = Date.now();
 			for (;;) {
 				await wait(POLL_MS);
 				signal?.throwIfAborted();
@@ -270,7 +283,11 @@ export function workspaceMachine(deps: {
 					signal?.removeEventListener("abort", stop);
 					return shown(current);
 				}
-				if (Date.now() >= deadline) return shown(current);
+				const waitMs =
+					current.status === "pending"
+						? MACHINE_TOOL_CALL_CLAIM_WINDOW_MS
+						: WAIT_MS;
+				if (Date.now() >= started + waitMs) return shown(current);
 			}
 		},
 		read: async (input: { callId?: unknown }) =>

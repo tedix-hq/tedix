@@ -28,6 +28,9 @@ export const MACHINES_WRITE_SCOPE = "machines:write";
 export const MACHINE_ONLINE_WINDOW_MS = 10 * 60_000;
 /** A queued call that no runner claimed in this time expires. */
 export const MACHINE_TOOL_CALL_CLAIM_WINDOW_MS = 60_000;
+/** Socket notices leave work pending until the machine asks for it. */
+export const MACHINE_CALLS_PENDING_MESSAGE = "calls_pending";
+export const MACHINE_CLAIM_CALLS_MESSAGE = "claim_calls";
 /** A claimed call that has no result after this time fails. */
 export const MACHINE_TOOL_CALL_ANSWER_WINDOW_MS = 120_000;
 /** A file open can wait for the person to answer a macOS folder access prompt. */
@@ -403,6 +406,7 @@ export const MachineToolCallSchema = z.object({
 	result: z.string().max(MACHINE_TOOL_RESULT_MAX_CHARS).optional(),
 	error: z.string().max(MACHINE_TOOL_ERROR_MAX_CHARS).optional(),
 	createdAt: z.iso.datetime(),
+	queueWaitMs: z.number().int().nonnegative().optional(),
 	finishedAt: z.iso.datetime().optional(),
 });
 export type MachineToolCall = z.infer<typeof MachineToolCallSchema>;

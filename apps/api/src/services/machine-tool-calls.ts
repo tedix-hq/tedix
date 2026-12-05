@@ -41,6 +41,14 @@ export function toMachineToolCall(row: MachineToolCallRow): MachineToolCall {
 		...(row.result === null ? {} : { result: row.result }),
 		...(row.error === null ? {} : { error: row.error }),
 		createdAt: row.createdAt,
+		...(row.claimedAt === null
+			? {}
+			: {
+					queueWaitMs: Math.max(
+						0,
+						Date.parse(row.claimedAt) - Date.parse(row.createdAt),
+					),
+				}),
 		...(row.finishedAt === null ? {} : { finishedAt: row.finishedAt }),
 	};
 }
@@ -65,8 +73,10 @@ export async function listOrganizationMachines(deps: Deps, orgId: string) {
 
 /**
  * Queue one call for a machine. Refused when a tedi asks for a write tool or
- * a read under the owner's home folder outside a chat with a signed-in person, or when the machine is unknown,
- * offline or does not accept the tool. Every refusal is recorded in the change
+ * a read under the owner's home folder outside a chat with a signed-in person,
+ * or when the machine is unknown or does not accept the tool. A known offline
+ * machine can pick the call up when it reconnects within the claim window.
+ * Every refusal is recorded in the change
  * ledger; a failed record write is logged and the original error still thrown.
  */
 export async function queueMachineToolCall(
@@ -120,21 +130,6 @@ export async function queueMachineToolCall(
 				ErrorCodes.NOT_FOUND,
 				`No machine named "${input.machine}" reports to this organization`,
 			),
-		);
-	if (
-		!machine.online &&
-		!(await machineConnected(deps.env, {
-			orgId,
-			machineName: machine.machineName,
-		}))
-	)
-		throw await refuse(
-			"machine_offline",
-			createError(
-				ErrorCodes.CONFLICT,
-				`${machine.machineName} is offline: its runner last reported at ${machine.lastSeenAt}`,
-			),
-			machine.machineName,
 		);
 	if (!machine.machineTools.includes(input.tool))
 		throw await refuse(
