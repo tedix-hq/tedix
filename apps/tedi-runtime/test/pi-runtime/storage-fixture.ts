@@ -83,6 +83,10 @@ export class PiStorageFixture extends ConversationFacet {
 				},
 				reconcileFacetToolEffect: async () => null,
 				recordFacetModelStep: async () => {},
+				facetToolApprovalDecision: async () => ({
+					autoApprove: false,
+					critical: false,
+				}),
 				executeFacetTool: async () => {
 					if (this.holdSteeringTool)
 						await new Promise<void>((resolve) => {

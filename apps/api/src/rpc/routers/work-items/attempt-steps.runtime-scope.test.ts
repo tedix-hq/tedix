@@ -227,6 +227,8 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 
 	// The original lives in an ungranted factory project. Closing the
 	// duplicate must use its own project's grant and preserve the original.
+	// The duplicate is fresh so the lead's 7-day stale-cancellation path
+	// cannot close it instead.
 	const factoryProjectId = "00000000-0000-4000-8000-000000000308";
 	const filedDuplicateId = "00000000-0000-4000-8000-000000000309";
 	sqlite.exec(`
@@ -234,7 +236,7 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 			VALUES('${factoryProjectId}','${ORG_ID}','FACTORY','Factory','active','{}','2026-11-19');
 		UPDATE work_items SET project_id='${factoryProjectId}', disposition='completed', accountable_owner_id='${BYSTANDER_TEDI_ID}', admission_spec_revision='test-factory', version=version+1 WHERE id='${WORK_ITEM_ID}';
 		INSERT INTO work_items(id,org_id,project_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision,created_at)
-			VALUES('${filedDuplicateId}','${ORG_ID}','${PROJECT_ID}','Duplicate factory report','coding','proposed','tedi','${STARTER_TEDI_ID}','test','2026-11-28');
+			VALUES('${filedDuplicateId}','${ORG_ID}','${PROJECT_ID}','Duplicate factory report','coding','proposed','tedi','${STARTER_TEDI_ID}','test','${new Date().toISOString()}');
 	`);
 	const factoryDuplicate = { ...duplicate, id: filedDuplicateId };
 	await expect(starter.markDuplicate(factoryDuplicate)).rejects.toMatchObject({

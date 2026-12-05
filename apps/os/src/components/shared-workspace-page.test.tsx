@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { formatDateTime } from "@/lib/time";
 
 const api = vi.hoisted(() => ({
 	open: vi.fn(),
@@ -89,7 +90,7 @@ describe("a workspace address that does not open", () => {
 		const notice = container.querySelector("[data-workspace-archived]");
 		expect(notice?.textContent).toContain("Launch plan is archived");
 		expect(notice?.textContent).toContain(
-			`Archived on ${new Date(ARCHIVED.updatedAt).toLocaleDateString()}`,
+			`Archived on ${formatDateTime(new Date(ARCHIVED.updatedAt), { dateStyle: "medium" })}.`,
 		);
 		expect(container.textContent).not.toContain("doesn't exist");
 		expect(

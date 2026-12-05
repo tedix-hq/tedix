@@ -203,7 +203,7 @@ describe("skillVersionRunLine", () => {
 					canceledCount: 1,
 				}),
 			),
-		).toBe("12 runs · 67% completed · 3 failed");
+		).toBe("12 runs · 66.7% completed · 3 failed");
 		expect(
 			skillVersionRunLine(
 				observed(1, { observedRunCount: 1, completedCount: 0 }),

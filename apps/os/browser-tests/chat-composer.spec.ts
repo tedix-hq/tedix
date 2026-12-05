@@ -167,20 +167,19 @@ try {
 			"Ask a question or hand off a task…",
 		);
 		// With no tedi picked, the workspace's own agent replies. The choice
-		// sits behind the composer's settings gear.
-		const settings = page.getByRole("button", {
-			name: "Chat settings",
-			exact: true,
-		});
-		await settings.click();
-		const agent = page.getByRole("combobox", {
-			name: "Replying agent",
+		// sits on the composer's agent button.
+		const agent = page.getByRole("button", {
+			name: "Send to the workspace agent",
 			exact: true,
 		});
 		assert.equal(await agent.innerText(), "Workspace agent");
-		await settings.click();
-		await agent.waitFor({ state: "hidden" });
-		assert.equal(await page.getByRole("menu").count(), 0);
+		await agent.click();
+		const agents = page.getByRole("menu");
+		await agents
+			.getByRole("menuitem", { name: "Workspace agent", exact: true })
+			.waitFor();
+		await page.keyboard.press("Escape");
+		await agents.waitFor({ state: "hidden" });
 		// A starter pick fills the box.
 		await starters.nth(0).click();
 		assert.equal(await fresh.inputValue(), "Plan my week: ");

@@ -4596,14 +4596,8 @@ describe("WorkspaceDO", () => {
 					"UPDATE work_items SET disposition = 'completed' WHERE org_id = ? AND id = ?",
 				).bind(scope.organizationId, id),
 				testEnv.DB.prepare(
-					"INSERT INTO work_events (sequence, id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at) VALUES (?, ?, ?, ?, 'work.completed', 'user', 'u1', ?)",
-				).bind(
-					id === "w1" ? 1 : 2,
-					"completed-" + id,
-					scope.organizationId,
-					id,
-					now,
-				),
+					"INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at) VALUES (?, ?, ?, 'work.completed', 'user', 'u1', ?)",
+				).bind("completed-" + id, scope.organizationId, id, now),
 			]);
 		}
 		expect(
