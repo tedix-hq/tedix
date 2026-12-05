@@ -34,15 +34,19 @@ const from = "2026-01-01T00:00:00.000Z";
 const to = "2026-02-01T00:00:00.000Z";
 const organization = "org_example";
 
-test("R2 transport preserves compressed archive bytes despite Content-Encoding", async () => {
+test("R2 transport resends a failed read and preserves compressed archive bytes despite Content-Encoding", async () => {
 	const text = '{"id":"example"}\n';
 	const compressed = gzipSync(text);
+	let requests = 0;
 	const server = Bun.serve({
 		port: 0,
 		hostname: "127.0.0.1",
 		fetch: () =>
-			new Response(compressed, { headers: { "Content-Encoding": "gzip" } }),
+			++requests === 1
+				? new Response(null, { status: 503 })
+				: new Response(compressed, { headers: { "Content-Encoding": "gzip" } }),
 	});
+	const waits: number[] = [];
 	try {
 		const bucket = createHistoryBucket(
 			new S3Client({
@@ -51,8 +55,10 @@ test("R2 transport preserves compressed archive bytes despite Content-Encoding",
 				accessKeyId: "fictional",
 				secretAccessKey: "fictional",
 			}),
+			async (ms) => void waits.push(ms),
 		);
 		const bytes = await bucket.get("example.ndjson.gz");
+		expect(waits).toEqual([1_000]);
 		expect(sha256(bytes)).toBe(sha256(compressed));
 		expect(gunzipSync(bytes).toString()).toBe(text);
 	} finally {

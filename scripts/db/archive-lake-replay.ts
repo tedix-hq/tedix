@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { S3Client } from "bun";
 import { z } from "zod";
 import { LOGS_EXPORT_TABLES, MAIN_EXPORT_TABLES } from "./archive-lake-export";
-import { sha256 } from "./history-export";
+import { resend, sha256 } from "./history-export";
 
 const tableNames = [...LOGS_EXPORT_TABLES, ...MAIN_EXPORT_TABLES] as const;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -136,7 +136,7 @@ export async function replayArchiveLake(
 ) {
 	const input = replayInput.parse(request);
 	const manifestBytes = new Uint8Array(
-		await read(input.manifestKey).arrayBuffer(),
+		await resend(() => read(input.manifestKey).arrayBuffer()),
 	);
 	const { manifest, files, receipt } = verifyReplayManifest(
 		input,
@@ -151,7 +151,7 @@ export async function replayArchiveLake(
 		for (const file of files) {
 			const path = join(mirror, file.key);
 			await mkdir(dirname(path), { recursive: true });
-			await Bun.write(path, read(file.key).stream());
+			await resend(() => Bun.write(path, read(file.key).stream()));
 		}
 		const sql = await Bun.file(
 			join(import.meta.dir, "archive-lake-analytics.sql"),

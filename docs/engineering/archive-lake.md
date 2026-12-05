@@ -26,6 +26,8 @@ chunk receipts with the input digest, output digests, counts and rowid
 bounds. Rowids can have gaps and can appear out of order. Use the actual
 count, rather than subtracting the bounds.
 
+The job resends a D1 read, an R2 request or the standby read that fails,
+for example on a dropped connection, a few times before it ends the run.
 Reruns reuse verified chunk receipts. A failed chunk write has no receipt
 and replays to the same filenames. Keep source objects and all lake files
 referenced by receipts for the same coverage window. The final

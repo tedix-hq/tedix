@@ -18,6 +18,7 @@ import {
 	decodeArchiveRows,
 	type HistoryBucket,
 	parseD1Targets,
+	resend,
 	rowTime,
 	sha256,
 } from "./history-export";
@@ -467,10 +468,11 @@ async function main() {
 	const bucket = createHistoryBucket(destination);
 	const lakeBucket = {
 		...bucket,
-		readJson: async <T>(key: string) => {
-			const file = destination.file(key);
-			return (await file.exists()) ? ((await file.json()) as T) : null;
-		},
+		readJson: <T>(key: string) =>
+			resend(async () => {
+				const file = destination.file(key);
+				return (await file.exists()) ? ((await file.json()) as T) : null;
+			}),
 	};
 	// Optional: without D1 targets the run converts archive chunks only.
 	const d1 = process.env.LAKE_EXPORT_D1_DATABASES;
@@ -509,7 +511,7 @@ async function main() {
 	);
 	const postgresUrl = process.env.LAKE_WORK_POSTGRES_READ_URL;
 	const workCompletions = postgresUrl
-		? await exportPostgresWorkCompletions(postgresUrl, lakeBucket)
+		? await resend(() => exportPostgresWorkCompletions(postgresUrl, lakeBucket))
 		: null;
 	const manifest = {
 		sourceCommit,

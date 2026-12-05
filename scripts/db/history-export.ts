@@ -30,20 +30,52 @@ export interface HistoryBucket {
 	put(key: string, bytes: Uint8Array): Promise<void>;
 }
 
-export function createHistoryBucket(client: S3Client): HistoryBucket {
+type Sleep = (ms: number) => Promise<unknown>;
+
+/**
+ * Resend an idempotent request that failed. A long run makes thousands of
+ * requests, and one closed socket ended the 5 Dec 2026 nightly lake run
+ * before it wrote a manifest. A request that can never succeed fails the
+ * same way, 21 seconds later.
+ */
+export async function resend<T>(
+	request: () => Promise<T>,
+	sleep: Sleep = Bun.sleep,
+): Promise<T> {
+	for (const waitMs of [1_000, 5_000, 15_000]) {
+		try {
+			return await request();
+		} catch {
+			await sleep(waitMs);
+		}
+	}
+	return request();
+}
+
+export function createHistoryBucket(
+	client: S3Client,
+	sleep?: Sleep,
+): HistoryBucket {
 	return {
-		list: (options) => client.list(options),
-		get: async (key) => {
-			// S3File.arrayBuffer() transparently decompresses content-encoded archives.
-			const response = await fetch(client.presign(key, { expiresIn: 60 }), {
-				decompress: false,
-				redirect: "error",
-			});
-			if (!response.ok) throw new Error(`R2 read failed (${response.status})`);
-			return new Uint8Array(await response.arrayBuffer());
-		},
+		list: (options) => resend(() => client.list(options), sleep),
+		get: (key) =>
+			resend(async () => {
+				// S3File.arrayBuffer() transparently decompresses content-encoded archives.
+				const response = await fetch(client.presign(key, { expiresIn: 60 }), {
+					decompress: false,
+					redirect: "error",
+				});
+				if (!response.ok)
+					throw new Error(`R2 read failed (${response.status})`);
+				return new Uint8Array(await response.arrayBuffer());
+			}, sleep),
 		put: async (key, bytes) => {
-			await client.file(key).write(bytes, { type: "application/octet-stream" });
+			// Rewriting the same key with the same bytes is safe to repeat.
+			await resend(
+				() =>
+					client.file(key).write(bytes, { type: "application/octet-stream" }),
+				sleep,
+			);
 		},
 	};
 }
@@ -382,7 +414,10 @@ export async function exportHistory(params: {
 	};
 }
 
-/** Read-only D1 REST reads that wait out 429/503 and refuse any write. */
+/**
+ * Read-only D1 REST reads that wait out 429, 5xx and a dropped connection,
+ * and refuse any write.
+ */
 export function d1RestReader(target: {
 	accountId: string;
 	apiToken: string;
@@ -393,10 +428,15 @@ export function d1RestReader(target: {
 	const { binding, ...request } = target;
 	return async (sql, params) => {
 		// The D1 REST API answers bursts with 429; the export's back-to-back
-		// scans hit it after a few pages (21 Nov 2026). Wait and resend.
+		// scans hit it after a few pages (21 Nov 2026). A dropped connection
+		// ended the 4 Dec 2026 nightly lake run after 2,650 reads. Wait and resend.
 		let response = await remoteD1QueryRest({ ...request, sql, params });
 		for (const waitMs of [1_000, 2_000, 5_000, 10_000, 20_000, 30_000]) {
-			if (response.status !== 429 && response.status !== 503) break;
+			// Status 0 is a dropped connection; an answer without a result
+			// envelope was cut off while its body was read.
+			const { status } = response;
+			const dropped = status === 0 || response.result === undefined;
+			if (!dropped && status !== 429 && status < 500) break;
 			await Bun.sleep(waitMs);
 			response = await remoteD1QueryRest({ ...request, sql, params });
 		}
