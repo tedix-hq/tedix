@@ -1,5 +1,5 @@
 export interface SelectedConversationModelIdentity {
-	provider: "azure-openai" | "workers-ai";
+	provider: "azure-openai" | "aws-bedrock" | "workers-ai";
 	model: string;
 }
 

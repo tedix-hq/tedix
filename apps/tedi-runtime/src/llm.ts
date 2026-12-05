@@ -17,6 +17,7 @@ import { azureExecutionIdentity } from "@tedix/api-contract/schemas/provider-exe
 
 import {
 	type AiGatewayTransport,
+	type BedrockEnv,
 	type ProviderBeforeDispatch,
 	resolveAiGatewayTransport,
 } from "@tedix/workers-ai/gateway-transport";
@@ -36,7 +37,7 @@ export interface ChatToolSpec {
 	};
 }
 
-export interface AzureChatEnv {
+export interface AzureChatEnv extends BedrockEnv {
 	SECRETS_MASTER_KEY?: string;
 	API_SERVICE?: Fetcher;
 	AZURE_OPENAI_RESOURCE?: string;

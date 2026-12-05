@@ -191,6 +191,7 @@ export function aiGatewayHttpError(
 export type AiGatewayProvider =
 	| "workers-ai"
 	| "azure-openai"
+	| "aws-bedrock"
 	| "google-ai-studio";
 
 /** Env surface the transport reads. Every field is optional and read defensively. */
@@ -489,6 +490,25 @@ export function resolveAiGatewayTransport(
 						return fetch(input, init);
 					}) as typeof fetch),
 	};
+}
+
+export interface BedrockEnv extends AiGatewayTransportEnv {
+	AI_GATEWAY_LLM_ID?: string;
+	/** AWS account owning the gateway's Bedrock key and the key's source region. */
+	AWS_BEDROCK_ACCOUNT_ID?: string;
+	AWS_BEDROCK_REGION?: string;
+}
+
+export function resolveBedrockGateway(env: BedrockEnv) {
+	const gatewayId = env.AI_GATEWAY_LLM_ID?.trim();
+	const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
+	const account = env.AWS_BEDROCK_ACCOUNT_ID?.trim();
+	const region = env.AWS_BEDROCK_REGION?.trim();
+	if (!gatewayId || !gatewayAccountId || !account || !region) return null;
+	const transport = resolveAiGatewayTransport(env, gatewayId, "aws-bedrock");
+	return transport
+		? { transport, gatewayId, gatewayAccountId, account, region }
+		: null;
 }
 
 /** Keep the admitted gateway and model while selecting its verified regional resource. */

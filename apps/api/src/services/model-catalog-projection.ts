@@ -37,6 +37,10 @@ import {
 	type ModelCatalogTier,
 } from "@tedix/api-contract/schemas/model-catalog-projection";
 import type { DbClient } from "@tedix/db/client";
+import {
+	resolveBedrockGateway,
+	type BedrockEnv,
+} from "@tedix/workers-ai/gateway-transport";
 import { getEffectiveInferencePolicies } from "@tedix/db/queries/billing/inference-policies";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
 import {
@@ -56,11 +60,8 @@ import { resolveAiGatewayAdmissionPolicy } from "./ai-gateway-admission-policy";
  * `wrangler.jsonc`) except the two gateway credentials, which are read ONLY
  * through `Boolean(...)` — their values never leave this function.
  */
-export interface ModelCatalogEnv {
+export interface ModelCatalogEnv extends Omit<BedrockEnv, "AI"> {
 	AI?: unknown;
-	AI_GATEWAY_ACCOUNT_ID?: string;
-	AI_GATEWAY_LLM_ID?: string;
-	CF_AI_GATEWAY_TOKEN?: string;
 	AZURE_OPENAI_RESOURCE?: string;
 	AZURE_OPENAI_BASE_URL?: string;
 	AZURE_CHAT_DEPLOYMENT?: string;
@@ -92,6 +93,7 @@ export function wiredProviders(
 	) {
 		wired.add("azure-openai");
 	}
+	if (resolveBedrockGateway(env as BedrockEnv)) wired.add("aws-bedrock");
 	if (env.AI) wired.add("workers-ai");
 	if (gatewayByok) wired.add("cloudflare");
 	return wired;

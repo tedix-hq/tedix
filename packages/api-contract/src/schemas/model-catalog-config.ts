@@ -21,7 +21,9 @@ export function validateCatalogFallback(
 			const entry = findCatalogEntry(candidate, entries);
 			if (
 				!entry ||
-				!["azure-openai", "workers-ai", "cloudflare"].includes(entry.provider)
+				!["azure-openai", "aws-bedrock", "workers-ai", "cloudflare"].includes(
+					entry.provider,
+				)
 			)
 				throw new Error(
 					"Fallback model is not configured for a supported provider",

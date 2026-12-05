@@ -28,7 +28,7 @@ export const providerExecutionAttempts = sqliteTable(
 		}).notNull(),
 		billingReservationId: text("billing_reservation_id"),
 		provider: text("provider", {
-			enum: ["azure-openai", "workers-ai", "typesafe", "tenant"],
+			enum: ["azure-openai", "aws-bedrock", "workers-ai", "typesafe", "tenant"],
 		}).notNull(),
 		requestModel: text("request_model").notNull(),
 		gatewayAccountId: text("gateway_account_id"),
@@ -46,6 +46,8 @@ export const providerExecutionAttempts = sqliteTable(
 			enum: [
 				"azure-chat",
 				"azure-responses",
+				"bedrock-messages",
+				"bedrock-converse",
 				"workers-ai-chat",
 				"typesafe-systemone",
 				"tenant-chat",
@@ -81,7 +83,7 @@ export const providerExecutionAttempts = sqliteTable(
 		),
 		check(
 			"chk_provider_execution_provider",
-			sql`(${table.provider} = 'azure-openai' AND ${table.providerResource} IS NOT NULL AND ${table.providerOrigin} IS NOT NULL AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} IN ('azure-chat','azure-responses') AND ${table.transportKind} IN ('gateway-https','gateway-binding')) OR (${table.provider} = 'workers-ai' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} IS NULL AND ${table.deployment} IS NULL AND ${table.apiKind} = 'workers-ai-chat' AND ${table.transportKind} IN ('gateway-https','gateway-binding','workers-ai-binding')) OR (${table.provider} = 'typesafe' AND ${table.providerResource} IS NULL AND ${table.deployment} IS NULL AND ${table.apiKind} = 'typesafe-systemone' AND ((${table.requestModel} = 'typesafe/jev' AND ${table.transportKind} = 'cloudflare-ai-https' AND ${table.providerOrigin} IS NULL) OR (${table.requestModel} = 'jev-1.13.0' AND ${table.transportKind} = 'direct-https' AND ${table.providerOrigin} IS NOT NULL AND ${table.providerOrigin} = 'https://api.typesafe.ai' AND ${table.gatewayAccountId} IS NULL AND ${table.gatewayId} IS NULL))) OR (${table.provider} = 'tenant' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} IS NOT NULL AND ${table.deployment} IS NOT NULL AND ${table.apiKind} = 'tenant-chat' AND ${table.transportKind} = 'direct-https' AND ${table.gatewayAccountId} IS NULL AND ${table.gatewayId} IS NULL)`,
+			sql`(${table.provider} = 'azure-openai' AND ${table.providerResource} IS NOT NULL AND ${table.providerOrigin} IS NOT NULL AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} IN ('azure-chat','azure-responses') AND ${table.transportKind} IN ('gateway-https','gateway-binding')) OR (${table.provider} = 'aws-bedrock' AND ${table.providerResource} IS NOT NULL AND ${table.providerOrigin} IS NOT NULL AND ${table.deployment} IS NOT NULL AND ${table.deployment} = ${table.requestModel} AND ${table.apiKind} IN ('bedrock-messages','bedrock-converse') AND ${table.transportKind} IN ('gateway-https','gateway-binding')) OR (${table.provider} = 'workers-ai' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} IS NULL AND ${table.deployment} IS NULL AND ${table.apiKind} = 'workers-ai-chat' AND ${table.transportKind} IN ('gateway-https','gateway-binding','workers-ai-binding')) OR (${table.provider} = 'typesafe' AND ${table.providerResource} IS NULL AND ${table.deployment} IS NULL AND ${table.apiKind} = 'typesafe-systemone' AND ((${table.requestModel} = 'typesafe/jev' AND ${table.transportKind} = 'cloudflare-ai-https' AND ${table.providerOrigin} IS NULL) OR (${table.requestModel} = 'jev-1.13.0' AND ${table.transportKind} = 'direct-https' AND ${table.providerOrigin} IS NOT NULL AND ${table.providerOrigin} = 'https://api.typesafe.ai' AND ${table.gatewayAccountId} IS NULL AND ${table.gatewayId} IS NULL))) OR (${table.provider} = 'tenant' AND ${table.providerResource} IS NULL AND ${table.providerOrigin} IS NOT NULL AND ${table.deployment} IS NOT NULL AND ${table.apiKind} = 'tenant-chat' AND ${table.transportKind} = 'direct-https' AND ${table.gatewayAccountId} IS NULL AND ${table.gatewayId} IS NULL)`,
 		),
 		check(
 			"chk_provider_execution_identity",

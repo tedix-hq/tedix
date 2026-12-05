@@ -631,6 +631,29 @@ describe("modelCatalog.list — provider wiring is presence-only", () => {
 		]).toEqual(["workers-ai"]);
 	});
 
+	it("offers Bedrock only with an explicitly wired AWS account and authenticated gateway", () => {
+		const env = {
+			AI: {},
+			AI_GATEWAY_ACCOUNT_ID: "acct",
+			AI_GATEWAY_LLM_ID: "gw",
+			AI_GATEWAY_BINDING_PROVIDERS: "aws-bedrock",
+			AWS_BEDROCK_ACCOUNT_ID: "000000000000",
+			AWS_BEDROCK_REGION: "us-east-1",
+		};
+		expect(wiredProviders(env).has("aws-bedrock")).toBe(true);
+		expect(
+			wiredProviders({ ...env, AWS_BEDROCK_ACCOUNT_ID: undefined }).has(
+				"aws-bedrock",
+			),
+		).toBe(false);
+		expect(
+			wiredProviders({
+				...env,
+				AI_GATEWAY_BINDING_PROVIDERS: "workers-ai",
+			}).has("aws-bedrock"),
+		).toBe(false);
+	});
+
 	it("denies workers-ai models when the AI binding is absent", async () => {
 		seedOrganization(ORG);
 		seedPlanAndAccount(ORG);

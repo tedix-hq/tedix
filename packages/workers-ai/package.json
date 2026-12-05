@@ -7,6 +7,7 @@
 	"type": "module",
 	"exports": {
 		"./gateway-transport": "./src/gateway-transport.ts",
+		"./bedrock": "./src/bedrock.ts",
 		"./jev": "./src/jev.ts",
 		"./transport": "./src/transport.ts",
 		"./model": "./src/model.ts",
@@ -25,6 +26,8 @@
 		"type-check": "tsc --noEmit"
 	},
 	"dependencies": {
+		"@ai-sdk/amazon-bedrock": "5.0.145",
+		"@ai-sdk/anthropic": "4.0.106",
 		"@tedix/api-contract": "workspace:*"
 	},
 	"devDependencies": {

@@ -1,5 +1,8 @@
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
-import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+	findCatalogEntry,
+} from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 /** Observer inference follows the configured provider and propagates failures. */
 
@@ -14,6 +17,8 @@ import {
 	type ObserverCallOptions,
 } from "./llm";
 import { workersAiClient, type WorkersAiRuntimeEnv } from "./workers-ai-client";
+import { modelForRoute, resolveModelRoute } from "./model-route";
+import type { LanguageModel } from "ai";
 
 export type ObserverEnv = ObserverCallOptions["env"] &
 	WorkersAiRuntimeEnv & {
@@ -31,16 +36,10 @@ export interface ConfiguredObserverCallOptions extends Omit<
 	modelCatalog?: ModelCatalogConfig;
 }
 
-async function observerViaAutoRouter(
+async function observerViaLanguageModel(
 	opts: ConfiguredObserverCallOptions,
+	model: Exclude<LanguageModel, string>,
 ): Promise<string> {
-	const model = cloudflareAutoRouterModel(
-		workersAiClient(opts.env, opts.beforeDispatch, opts.metadata?.actingUserId),
-		{
-			gatewayId: opts.env.AI_GATEWAY_LLM_ID?.trim() ?? "",
-			attribution: aigMetadataRecord(opts.metadata) ?? undefined,
-		},
-	);
 	const result = await model.doGenerate({
 		prompt: opts.messages.map((message) =>
 			message.role === "system"
@@ -102,10 +101,7 @@ export async function observerCompletion(
 		opts.modelRef ??
 		`azure-openai/${opts.deployment || opts.env.AZURE_OBSERVER_DEPLOYMENT}`;
 	const entry = findCatalogEntry(ref, catalog?.entries);
-	if (
-		!entry ||
-		!["azure-openai", "workers-ai", "cloudflare"].includes(entry.provider)
-	)
+	if (!entry || !AGENT_RUNTIME_AVAILABLE_PROVIDERS.has(entry.provider))
 		throw new Error(
 			"Observer model is not configured in the trusted model catalog",
 		);
@@ -116,11 +112,35 @@ export async function observerCompletion(
 		// model policy resolves `cloudflare/auto` to no ref for this surface).
 		const routed =
 			opts.modelRef === CLOUDFLARE_AUTO_MODEL_REF ||
-			opts.modelRef?.startsWith("workers-ai/");
+			entry.provider === "workers-ai" ||
+			entry.provider === "aws-bedrock";
 		if (routed && opts.images?.length)
 			throw new Error("Observer images need an Azure vision deployment");
 		if (opts.modelRef === CLOUDFLARE_AUTO_MODEL_REF)
-			return await observerViaAutoRouter(opts);
+			return await observerViaLanguageModel(
+				opts,
+				cloudflareAutoRouterModel(
+					workersAiClient(
+						opts.env,
+						opts.beforeDispatch,
+						opts.metadata?.actingUserId,
+					),
+					{
+						gatewayId: opts.env.AI_GATEWAY_LLM_ID?.trim() ?? "",
+						attribution: aigMetadataRecord(opts.metadata) ?? undefined,
+					},
+				),
+			);
+		if (entry.provider === "aws-bedrock")
+			return await observerViaLanguageModel(
+				opts,
+				modelForRoute(
+					resolveModelRoute(opts.env, entry.ref),
+					opts.metadata,
+					undefined,
+					opts.beforeDispatch,
+				),
+			);
 		if (opts.modelRef?.startsWith("workers-ai/"))
 			return await observerViaWorkersAi(opts);
 		return await azureObserverCompletion(opts);

@@ -91,11 +91,14 @@ function estimate(body: BodyInit | null | undefined): {
 	if (typeof body !== "string") return { input: 1, output: 4_096 };
 	let output = 4_096;
 	try {
-		const parsed = JSON.parse(body) as Record<string, unknown>;
+		const parsed = JSON.parse(body) as Record<string, unknown> & {
+			inferenceConfig?: { maxTokens?: unknown };
+		};
 		const requested =
 			parsed.max_completion_tokens ??
 			parsed.max_tokens ??
-			parsed.max_output_tokens;
+			parsed.max_output_tokens ??
+			parsed.inferenceConfig?.maxTokens;
 		if (
 			typeof requested === "number" &&
 			Number.isSafeInteger(requested) &&

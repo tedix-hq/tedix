@@ -6,6 +6,7 @@ import {
 	ModelGenerationSettingsSchema,
 	type ModelGenerationSettings,
 } from "@tedix/api-contract/schemas/model-generation";
+import type { SelectedConversationModelIdentity } from "./turn-model-attribution";
 
 /** Explicit per-round allowance: reasoning and Code Mode source share output
  * tokens. Omitting it let the provider stop review wakes after 256 tokens.
@@ -42,7 +43,7 @@ export function supportsReasoningNone(
  * This response allowance does not change the separate input compaction policy.
  */
 export function resolveFacetGeneration(
-	model: { provider: "azure-openai" | "workers-ai"; model: string },
+	model: SelectedConversationModelIdentity,
 	profile: ModelGenerationSettings = {},
 	override: ModelGenerationSettings = {},
 	entries: readonly ModelCatalogEntry[] = [],

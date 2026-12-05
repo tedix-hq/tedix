@@ -2308,6 +2308,10 @@
 		{
 			"name": "20261204214415_runner-throughput/migration.sql",
 			"sha256": "2e698abd67b9177e212a71b175bd97cf6c0424003931da77b21aa8ba2004a9af"
+		},
+		{
+			"name": "20261205135736_bedrock_provider_executions/migration.sql",
+			"sha256": "da910c04893c92f85423daeb2c3d45f65ce87a5810874cf69ebbf60cc75df9e0"
 		}
 	]
 }

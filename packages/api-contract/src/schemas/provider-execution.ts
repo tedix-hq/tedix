@@ -1,6 +1,56 @@
 import * as z from "zod";
 
 const identifier = z.string().min(1).max(300);
+const bedrockRegion = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
+const bedrockModel =
+	/^(?:(?:us|global)\.)?anthropic\.claude-[a-z0-9.-]+(?::\d+)?$/;
+
+export function bedrockDeploymentScope(
+	account: string,
+	region: string,
+	model: string,
+): string {
+	return JSON.stringify(["aws-bedrock", account, region, model]);
+}
+
+export function bedrockExecutionIdentity(input: {
+	account: string;
+	region: string;
+	model: string;
+	gatewayAccountId: string;
+	gatewayId: string;
+	transportKind: "binding" | "https";
+}): ProviderExecutionIdentity {
+	const mantle = input.model.startsWith("anthropic.");
+	return ProviderExecutionIdentitySchema.parse({
+		provider: "aws-bedrock",
+		requestModel: input.model,
+		gatewayAccountId: input.gatewayAccountId,
+		gatewayId: input.gatewayId,
+		transportKind:
+			input.transportKind === "binding" ? "gateway-binding" : "gateway-https",
+		apiKind: mantle ? "bedrock-messages" : "bedrock-converse",
+		providerResource: input.account,
+		providerOrigin: mantle
+			? `https://bedrock-mantle.${input.region}.api.aws`
+			: `https://bedrock-runtime.${input.region}.amazonaws.com`,
+		deployment: input.model,
+	});
+}
+
+export function bedrockExecutionRegion(
+	identity: Pick<ProviderExecutionIdentity, "providerOrigin">,
+): string {
+	return (
+		/^https:\/\/bedrock-(?:mantle|runtime)\.([a-z0-9-]+)\./.exec(
+			identity.providerOrigin ?? "",
+		)?.[1] ?? ""
+	);
+}
+
+export function normalizeBedrockModel(model: string): string {
+	return model.replace(/^aws-bedrock\//, "");
+}
 /** Exact deployment-owned native Auto Router candidate header representation. */
 const autoEntry = z
 	.string()
@@ -40,7 +90,13 @@ export function freezeProviderExecutionIdentity(
 }
 export const ProviderExecutionIdentitySchema = z
 	.strictObject({
-		provider: z.enum(["azure-openai", "workers-ai", "typesafe", "tenant"]),
+		provider: z.enum([
+			"azure-openai",
+			"aws-bedrock",
+			"workers-ai",
+			"typesafe",
+			"tenant",
+		]),
 		requestModel: identifier,
 		autoRouting: AutoRoutingIdentitySchema.optional(),
 		gatewayAccountId: identifier
@@ -61,6 +117,8 @@ export const ProviderExecutionIdentitySchema = z
 		apiKind: z.enum([
 			"azure-chat",
 			"azure-responses",
+			"bedrock-messages",
+			"bedrock-converse",
 			"workers-ai-chat",
 			"typesafe-systemone",
 			"tenant-chat",
@@ -120,6 +178,26 @@ export const ProviderExecutionIdentitySchema = z
 				ctx.addIssue({
 					code: "custom",
 					message: "Azure execution requires its exact resource and deployment",
+				});
+		} else if (value.provider === "aws-bedrock") {
+			const region = bedrockExecutionRegion(value);
+			const mantle = value.requestModel.startsWith("anthropic.");
+			const origin = mantle
+				? `https://bedrock-mantle.${region}.api.aws`
+				: `https://bedrock-runtime.${region}.amazonaws.com`;
+			if (
+				!/^\d{12}$/.test(value.providerResource ?? "") ||
+				!bedrockRegion.test(region) ||
+				value.providerOrigin !== origin ||
+				!bedrockModel.test(value.requestModel) ||
+				value.deployment !== value.requestModel ||
+				value.apiKind !== (mantle ? "bedrock-messages" : "bedrock-converse") ||
+				!["gateway-https", "gateway-binding"].includes(value.transportKind)
+			)
+				ctx.addIssue({
+					code: "custom",
+					message:
+						"Bedrock execution requires its exact AWS account, region, and model",
 				});
 		} else if (value.provider === "typesafe") {
 			const direct = value.transportKind === "direct-https";
@@ -190,6 +268,12 @@ export type ProviderExecutionIdentity = z.infer<
 export function providerDeploymentScope(
 	identity: ProviderExecutionIdentity,
 ): string {
+	if (identity.provider === "aws-bedrock")
+		return bedrockDeploymentScope(
+			identity.providerResource!,
+			bedrockExecutionRegion(identity),
+			identity.requestModel,
+		);
 	return identity.provider === "azure-openai"
 		? JSON.stringify([
 				identity.provider,

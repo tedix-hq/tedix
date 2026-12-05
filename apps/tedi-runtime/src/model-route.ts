@@ -1,13 +1,25 @@
 import type { LanguageModel } from "ai";
 import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	bedrockGatewayModel,
+	bedrockGatewayRoute,
+} from "@tedix/workers-ai/bedrock";
 import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport";
 import { workersAiGatewayTransport } from "@tedix/workers-ai/transport";
 import { cloudflareAutoRouterModel } from "@tedix/workers-ai/model-select";
-import { azureModel } from "./ai-sdk-adapter";
+import {
+	aiGatewayRequestSignal,
+	azureModel,
+	resolveAiRequestTimeoutMs,
+} from "./ai-sdk-adapter";
+import { assertAiRequestSize } from "./ai-request-guard";
+import { authorizeInferenceEntitlement } from "./billing-reservation-client";
+import { requestInferenceOriginGuard } from "./runtime-inference-origin";
 import {
 	azureBaseUrl,
 	azureGatewayTransport,
 	aigMetadataRecord,
+	aigMetadataHeader,
 	type AigMetadata,
 	type AzureChatEnv,
 } from "./llm";
@@ -20,7 +32,7 @@ import type { ModelRequestTelemetry } from "./model-request-telemetry";
 
 /** Private execution value; never serialize its environment or credentials into a run. */
 export interface ResolvedModelRoute {
-	apiType: "azure-responses" | "workers-ai" | "cloudflare-auto";
+	apiType: "azure-responses" | "aws-bedrock" | "workers-ai" | "cloudflare-auto";
 	baseUrl: string;
 	auth: "gateway-byok" | "account-binding" | "gateway-token";
 	credentialRef: string;
@@ -37,6 +49,20 @@ export function resolveModelRoute(
 	const parsed = parseModelRef(modelRef);
 	if (!parsed) throw new Error("Invalid model route");
 	const environment = Object.freeze({ ...env });
+	if (parsed.provider === "aws-bedrock") {
+		const route = bedrockGatewayRoute(environment, parsed.modelId);
+		if (!route)
+			throw new Error("AWS Bedrock requires authenticated AI Gateway BYOK");
+		return {
+			apiType: "aws-bedrock",
+			baseUrl: route.baseURL,
+			auth: "gateway-byok",
+			credentialRef: "gateway-stored:aws-bedrock",
+			modelRef,
+			modelId: parsed.modelId,
+			environment,
+		};
+	}
 	if (parsed.provider === "azure-openai") {
 		const transport = azureGatewayTransport(environment);
 		if (!transport)
@@ -97,6 +123,34 @@ export function modelForRoute(
 			onRequest,
 			beforeDispatch,
 		).responses(route.modelId);
+	if (route.apiType === "aws-bedrock") {
+		const env = route.environment;
+		return bedrockGatewayModel(
+			bedrockGatewayRoute(env, route.modelId)!,
+			async (request) => {
+				assertAiRequestSize(request.body, env.TEDI_MAX_AI_REQUEST_BYTES);
+				const signal = aiGatewayRequestSignal(
+					[request.signal],
+					resolveAiRequestTimeoutMs(env.TEDI_AI_REQUEST_TIMEOUT_MS),
+				);
+				const admitted = await authorizeInferenceEntitlement(env, {
+					...request,
+					metadata,
+					signal,
+					beforeDispatch: requestInferenceOriginGuard(beforeDispatch),
+				});
+				if (admitted.restricted)
+					throw new Error(
+						"Bedrock BYOK does not accept organization provider credentials",
+					);
+				return {
+					metadata: aigMetadataHeader(admitted.attribution)!,
+					signal,
+					beforeDispatch: admitted.beforeDispatch,
+				};
+			},
+		);
+	}
 	if (route.apiType === "workers-ai")
 		return workersAiRuntimeModel(
 			route.environment as WorkersAiEnv,

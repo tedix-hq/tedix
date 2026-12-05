@@ -2,7 +2,7 @@ import {
 	modelCatalogEntry,
 	modelCatalogConfig,
 } from "@tedix/api-contract/test/model-catalog";
-import { generateObject } from "ai";
+import { generateObject, generateText } from "ai";
 import { z } from "zod";
 import { planKernelRoute } from "./route-planner";
 /**
@@ -74,6 +74,104 @@ const catalog = modelCatalogConfig(
 );
 const kernelModel = (...args: Parameters<typeof selectKernelModel>) =>
 	selectKernelModel(args[0], args[1], args[2], catalog);
+
+describe("Bedrock BYOK", () => {
+	const opus = "anthropic.claude-opus-5-5";
+	const haiku = "global.anthropic.claude-haiku-5-5";
+	it.each([
+		{
+			model: opus,
+			binding: false,
+			path: "bedrock-mantle/us-east-1/anthropic/v1/messages",
+			apiKind: "bedrock-messages",
+			response: {
+				id: "message-1",
+				type: "message",
+				role: "assistant",
+				model: opus,
+				content: [{ type: "text", text: "ok" }],
+				stop_reason: "end_turn",
+				stop_sequence: null,
+				usage: { input_tokens: 3, output_tokens: 4 },
+			},
+		},
+		{
+			model: haiku,
+			binding: true,
+			path: `bedrock-runtime/us-east-1/model/${haiku}/converse`,
+			apiKind: "bedrock-converse",
+			response: {
+				output: { message: { role: "assistant", content: [{ text: "ok" }] } },
+				stopReason: "end_turn",
+				usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7 },
+				metrics: { latencyMs: 12 },
+			},
+		},
+	])(
+		"sends $apiKind via BYOK after recording execution",
+		async ({ model, path, apiKind, response, binding }) => {
+			const send = vi.fn(async (_url: string, _init: RequestInit) =>
+				Response.json(response),
+			);
+			using https = vi
+				.spyOn(globalThis, "fetch")
+				.mockImplementation(send as unknown as typeof fetch);
+			const env: KernelEnv = {
+				AI: { fetch: send } as unknown as Ai,
+				AI_GATEWAY_ACCOUNT_ID: "acct123",
+				AI_GATEWAY_LLM_ID: "test-llm-gateway",
+				AI_GATEWAY_BINDING_PROVIDERS: binding ? "aws-bedrock" : "",
+				CF_AI_GATEWAY_TOKEN: binding ? undefined : "test-gateway-token",
+				AWS_BEDROCK_REGION: "us-east-1",
+				AWS_BEDROCK_ACCOUNT_ID: "000000000000",
+			};
+			const ref = `aws-bedrock/${model}`;
+			const selected = selectKernelModel(
+				env,
+				{ modelRef: ref },
+				{ organizationId: "org_1" },
+				modelCatalogConfig([modelCatalogEntry(ref)]),
+			)!;
+			const result = await generateText({
+				model: selected.model,
+				prompt: "hello",
+				headers: { Authorization: "Bearer dummy", "x-api-key": "dummy" },
+				maxRetries: 0,
+			});
+			expect(result.text).toBe("ok");
+			expect(send).toHaveBeenCalledTimes(1);
+			expect(https).toHaveBeenCalledTimes(binding ? 0 : 1);
+			const [url, init] = send.mock.calls[0]!;
+			const root = binding
+				? "https://workers-binding.ai/ai-gateway/gateways"
+				: "https://gateway.ai.cloudflare.com/v1/acct123";
+			expect(url).toBe(`${root}/test-llm-gateway/aws-bedrock/${path}`);
+			const headers = new Headers(init.headers);
+			expect(headers.get("cf-aig-authorization")).toBe(
+				binding
+					? "Bearer cloudflare-gateway-binding"
+					: "Bearer test-gateway-token",
+			);
+			expect(headers.has("authorization")).toBe(false);
+			expect(headers.has("x-api-key")).toBe(false);
+			expect(selected.attempts).toEqual([
+				expect.objectContaining({
+					identity: expect.objectContaining({
+						provider: "aws-bedrock",
+						requestModel: model,
+						apiKind,
+					}),
+				}),
+			]);
+			const metadata = JSON.parse(headers.get("cf-aig-metadata")!);
+			expect(metadata).toMatchObject({
+				orgId: "org_1",
+				attribution: expect.any(String),
+			});
+		},
+	);
+});
+
 describe("Workers AI over the AI Gateway binding transport", () => {
 	it("is configured with no token at all", () => {
 		const { env } = bindingEnv();

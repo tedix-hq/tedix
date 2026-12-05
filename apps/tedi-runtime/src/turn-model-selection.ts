@@ -116,7 +116,9 @@ export function selectChatModelForTurn(
 		? CLOUDFLARE_AUTO_MODEL_REF
 		: useWorkersAI
 			? `workers-ai/${workersAiId}`
-			: `azure-openai/${deployment}`;
+			: overrideRef?.startsWith("aws-bedrock/")
+				? overrideRef
+				: `azure-openai/${deployment}`;
 	const route = resolveModelRoute(env, primaryRef);
 	const model = modelForRoute(
 		route,
@@ -132,7 +134,9 @@ export function selectChatModelForTurn(
 			} as const)
 		: useWorkersAI
 			? ({ provider: "workers-ai", model: workersAiId } as const)
-			: ({ provider: "azure-openai", model: deployment } as const);
+			: route.apiType === "aws-bedrock"
+				? ({ provider: "aws-bedrock", model: route.modelId } as const)
+				: ({ provider: "azure-openai", model: deployment } as const);
 	if (
 		!fallback ||
 		adaptiveRouting?.reproducibility === "fixed-model-required" ||
@@ -212,7 +216,7 @@ export function selectJudgeModelForTurn(
 	if (!pinned) {
 		throw new Error(`Invalid TEDI_JUDGE_MODEL_REF: ${pinnedRef}`);
 	}
-	if (pinned.provider === "azure-openai") {
+	if (pinned.provider === "azure-openai" || pinned.provider === "aws-bedrock") {
 		return {
 			model: withModelStreamDeadlines(
 				modelForRoute(
@@ -225,7 +229,7 @@ export function selectJudgeModelForTurn(
 				resolveAiStreamDeadlines(env.TEDI_AI_REQUEST_TIMEOUT_MS),
 			),
 			identity: {
-				provider: "azure-openai" as const,
+				provider: pinned.provider,
 				model: pinned.modelId,
 			},
 		};

@@ -15,11 +15,16 @@ import {
 	tenantModelRouteHops,
 } from "@tedix/api-contract/schemas/model-route";
 import { tenantRouteChatModel } from "@tedix/workers-ai/tenant-route";
+import {
+	bedrockGatewayModel,
+	bedrockGatewayRoute,
+} from "@tedix/workers-ai/bedrock";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 import {
 	applyAiGatewayCustomCost,
 	regionalAzureGatewayUrl,
+	type BedrockEnv,
 } from "@tedix/workers-ai/gateway-transport";
 import { withModelFallback } from "@tedix/workers-ai/model-fallback";
 import { kernelFallbackHooks } from "./model-fallback";
@@ -69,9 +74,10 @@ import {
 	kernelWorkersAiClient,
 } from "./workers-ai-client";
 
-/** Fixed Workers AI selection uses its own adapter branch below. */
 const KERNEL_AVAILABLE_PROVIDERS: ReadonlySet<ModelProviderId> = new Set([
 	"azure-openai",
+	"aws-bedrock",
+	"workers-ai",
 	"cloudflare",
 ]);
 
@@ -320,7 +326,7 @@ export async function configuredKernelRouteModel(
 	);
 }
 
-export interface KernelEnv {
+export interface KernelEnv extends BedrockEnv {
 	MCP_SERVICE?: CloudflareEnv["MCP_SERVICE"];
 	MCP_URL?: string;
 	PLATFORM_SERVICE_TOKEN?: string;
@@ -758,10 +764,7 @@ function selectKernelModel(
 		typeof effectiveOverride.modelRef === "string"
 			? findCatalogEntry(effectiveOverride.modelRef, catalog?.entries)
 			: undefined;
-	if (
-		!registered ||
-		!["azure-openai", "workers-ai", "cloudflare"].includes(registered.provider)
-	)
+	if (!registered || !KERNEL_AVAILABLE_PROVIDERS.has(registered.provider))
 		return null;
 	// Explicit fixed provider choices are preserved; failures do not change authority.
 	if (
@@ -840,6 +843,29 @@ function selectKernelModel(
 		}
 		return null;
 	}
+	if (registered.provider === "aws-bedrock") {
+		const route = bedrockGatewayRoute(env, registered.modelId);
+		if (!route) return null;
+		const model = bedrockGatewayModel(route, async ({ execution, body }) => {
+			const admitted = await reserveKernelBilling(env, {
+				context: gatewayContext,
+				execution,
+				body,
+			});
+			if (kernelRegionalExecution(admitted))
+				throw new Error(
+					"Bedrock BYOK does not accept organization provider credentials",
+				);
+			return { metadata: JSON.stringify(kernelGatewayMetadata(admitted)) };
+		});
+		return {
+			modelRef: registered.ref,
+			model: observeKernelModel(model, attempts),
+			pricingIdentity: route.execution,
+			forOperation,
+			attempts,
+		};
+	}
 	if (registered.provider !== "azure-openai") return null;
 	const gatewayFetch = kernelGatewayFetch(env, gatewayContext);
 	if (!gatewayFetch) return null;
@@ -855,7 +881,7 @@ function selectKernelModel(
 		const selection = resolveModelSelection({
 			defaultRef: buildModelRef("azure-openai", envDeployment),
 			override: effectiveOverride,
-			availableProviders: KERNEL_AVAILABLE_PROVIDERS,
+			availableProviders: new Set(["azure-openai"]),
 			catalog: catalog?.entries,
 		});
 		if (

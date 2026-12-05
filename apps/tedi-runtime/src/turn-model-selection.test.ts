@@ -15,6 +15,7 @@ const fixtureCatalog = modelCatalogConfig([
 		maxOutputTokens: 16000,
 	}),
 	modelCatalogEntry("azure-openai/default-chat", {}),
+	modelCatalogEntry("aws-bedrock/anthropic.claude-opus-5-5", {}),
 ]);
 const selectChatModelForTurn = (
 	...args: Parameters<typeof configured_selectChatModelForTurn>
@@ -57,6 +58,24 @@ assert.deepEqual(
 	selected.identity,
 	{ provider: "azure-openai", model: "gpt-5.6-terra" },
 	"the judge pin must override the ordinary chat selection",
+);
+
+const bedrockRef = "aws-bedrock/anthropic.claude-opus-5-5";
+const bedrockChat = selectChatModelForTurn(
+	{
+		...azureEnv,
+		AWS_BEDROCK_ACCOUNT_ID: "000000000000",
+		AWS_BEDROCK_REGION: "us-east-1",
+	},
+	{ modelRef: bedrockRef },
+);
+assert.deepEqual(bedrockChat.identity, {
+	provider: "aws-bedrock",
+	model: "anthropic.claude-opus-5-5",
+});
+assert.throws(
+	() => selectChatModelForTurn(azureEnv, { modelRef: bedrockRef }),
+	/Bedrock requires authenticated/,
 );
 
 const quickChat = selectChatModelForTurn(

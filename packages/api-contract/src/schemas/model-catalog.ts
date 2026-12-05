@@ -15,6 +15,8 @@ import * as z from "zod";
  */
 export const ModelProviderIdSchema = z.enum([
 	"azure-openai",
+	// AWS bills Bedrock inference; eligible spend draws from AWS Activate credits.
+	"aws-bedrock",
 	"google-vertex",
 	"anthropic",
 	"openai",
@@ -237,7 +239,12 @@ export function resolveModelImageInput(
  * enforces, instead of a second copy that can drift.
  */
 export const AGENT_RUNTIME_AVAILABLE_PROVIDERS: ReadonlySet<ModelProviderId> =
-	new Set<ModelProviderId>(["azure-openai", "workers-ai", "cloudflare"]);
+	new Set<ModelProviderId>([
+		"azure-openai",
+		"aws-bedrock",
+		"workers-ai",
+		"cloudflare",
+	]);
 
 // =============================================================================
 // PER-TURN OVERRIDE CONTRACT
