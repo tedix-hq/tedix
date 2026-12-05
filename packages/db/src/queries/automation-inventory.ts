@@ -19,7 +19,11 @@ import { listFactoryHealth } from "./factories";
 
 export async function listAutomationInventory(
 	db: DbQueryClient,
-	input: { after?: string; limit: number },
+	input: {
+		after?: string;
+		limit: number;
+		artifactBucket?: Pick<R2Bucket, "get">;
+	},
 	now = new Date(),
 ) {
 	const orgs = await db
@@ -181,6 +185,7 @@ export async function listAutomationInventory(
 				orgId: organizationId,
 				now,
 				runLimit: 5,
+				artifactBucket: input.artifactBucket,
 			});
 			const factories = {
 				healthy: 0,

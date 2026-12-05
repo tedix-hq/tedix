@@ -330,6 +330,7 @@ export const inspectFactoryHealthProcedure = factoriesOs.inspectFactoryHealth
 			orgId,
 			now,
 			runLimit: input.runs,
+			artifactBucket: context.env.SKILL_ARTIFACTS,
 		});
 		const wanted = input.factory?.trim();
 		const data = wanted

@@ -1947,6 +1947,7 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 				orgId: this.deps.organizationId,
 				now,
 				runLimit,
+				artifactBucket: this.deps.workspaceFiles,
 			}),
 			projectIds &&
 				listOsWorkspaceResources(this.deps.core, {

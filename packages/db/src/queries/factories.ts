@@ -4,24 +4,25 @@
  * A factory is a scheduled org skill (its lane). When it was built with
  * `create_factory`, a Work project's `metadata.factory` binds the lane to its
  * objective, its standing health Work Item and an optional Workspace. A
- * hand-built loop (a schedule without a bound project) is still a factory;
- * its runs are credited only with the Output revisions they wrote.
+ * hand-built loop (a schedule without a bound project) is still a factory.
  *
  * A run is credited with the Work Items created in the bound project and the
- * comments written there while it ran, plus the Output revisions stamped with
- * its run id. The scorecard comment on the health item is reported but does
+ * comments written there while it ran, plus its Output revisions and successful
+ * email sends. The scorecard comment on the health item is reported but does
  * not count as delivery: a run that only reports on itself delivered nothing.
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { summarizeRunError } from "@tedix/api-contract/utils/run-error";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	and,
 	desc,
 	eq,
 	inArray,
 	isNotNull,
+	like,
 	ne,
 	or,
 	type SQLWrapper,
@@ -30,10 +31,11 @@ import {
 import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias, type PgTable } from "drizzle-orm/pg-core";
 import { coreTable } from "../core-store/client";
-import { coreStore, jsonRead } from "../core-store/dialect";
+import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	skillEntries as d1SkillEntries,
+	skillRunArtifacts as d1SkillRunArtifacts,
 	skillRuns as d1SkillRuns,
 	skillSchedules as d1SkillSchedules,
 } from "../schema/cognitive";
@@ -45,6 +47,8 @@ import {
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../schema/work-items";
+import { chunkForBoundParams } from "../utils/batch";
+import { readLogStores } from "../utils/log-store";
 
 /** Project metadata key that binds a project to its factory lane. */
 export const FACTORY_METADATA_KEY = "factory";
@@ -405,6 +409,7 @@ export interface FactoryRunOutputs {
 	/** Scorecard comments the run wrote on its own health item. */
 	scorecards: number;
 	outputRevisions: number;
+	emailSends: number;
 }
 
 export interface FactoryHealthRun {
@@ -416,7 +421,7 @@ export interface FactoryHealthRun {
 	finishedAt: string | null;
 	error: string | null;
 	outputs: FactoryRunOutputs;
-	/** Work, comments and Output revisions; scorecards excluded. */
+	/** Work, comments, Output revisions and email sends; scorecards excluded. */
 	delivered: number;
 }
 
@@ -578,7 +583,7 @@ export function factoryVerdict(input: FactoryVerdictInput): {
 			verdict: "idle",
 			reason: terminal.resultSummary
 				? `Run ${terminal.runId} completed with no attributed delivery: ${terminal.resultSummary}`
-				: `Run ${terminal.runId} completed with no attributed Work, comments or Output revisions.`,
+				: `Run ${terminal.runId} completed with no attributed Work, comments, Output revisions or email sends.`,
 		};
 	}
 	return {
@@ -599,9 +604,114 @@ export interface ListFactoryHealthParams {
 	now: Date;
 	/** Runs returned per factory (newest first). */
 	runLimit: number;
+	artifactBucket?: Pick<R2Bucket, "get">;
 }
 
-/** Every factory with its verdict, in one D1 round trip. */
+async function countFactoryEmailSends(
+	db: DbQueryClient,
+	runIds: string[],
+	lookback: string,
+	bucket: ListFactoryHealthParams["artifactBucket"],
+): Promise<Map<string, number>> {
+	const counts = new Map<string, number>();
+	if (runIds.length === 0) return counts;
+
+	const read = (store: DbQueryClient) => {
+		const artifacts = coreTable(store, d1SkillRunArtifacts);
+		const postgres = coreStore(store) === "postgres";
+		const timeline = postgres
+			? (pgAlias(
+					artifacts as unknown as PgTable,
+					"email_timeline",
+				) as unknown as typeof artifacts)
+			: sqliteAlias(artifacts, "email_timeline");
+		const receipt = postgres
+			? sql`${timeline.contentInline}::jsonb`
+			: timeline.contentInline;
+		// The inline timeline identifies the call. The full receipt distinguishes
+		// provider acceptance from a successful RPC that returned sent: false.
+		return store
+			.select({
+				runId: artifacts.runId,
+				path: artifacts.path,
+				contentInline: artifacts.contentInline,
+				contentR2Key: artifacts.contentR2Key,
+			})
+			.from(timeline)
+			.innerJoin(
+				artifacts,
+				and(
+					eq(artifacts.runId, timeline.runId),
+					eq(artifacts.path, sql`substr(${timeline.path}, 10)`),
+				),
+			)
+			.where(
+				and(
+					anyIds(store, timeline.runId, runIds),
+					like(timeline.path, "timeline/%/calls/%.json"),
+					eq(timeline.outcome, "success"),
+					eq(artifacts.outcome, "success"),
+					sql`coalesce(${jsonRead(store, receipt, ["ns"])}, ${jsonRead(store, receipt, ["namespace"])}) = 'tedi'`,
+					sql`coalesce(${jsonRead(store, receipt, ["m"])}, ${jsonRead(store, receipt, ["method"])}) = 'email_send'`,
+				),
+			);
+	};
+	const pages = (await readLogStores(db, read, { from: lookback })) ?? [
+		await read(db),
+	];
+	const receipts = new Map(
+		pages
+			.reverse()
+			.flat()
+			.map((row) => [`${row.runId}/${row.path}`, row]),
+	);
+	const counted = new Set<string>();
+	for (const chunk of chunkForBoundParams([...receipts.values()], 16)) {
+		const sends = await Promise.all(
+			chunk.map(async (row) => {
+				const body =
+					row.contentInline ??
+					(row.contentR2Key
+						? await (await bucket?.get(row.contentR2Key))?.text()
+						: undefined);
+				if (!body) return null;
+				let receipt: unknown;
+				try {
+					receipt = JSON.parse(body);
+				} catch {
+					return null;
+				}
+				if (
+					!isRecord(receipt) ||
+					receipt.kind !== "workflow_mcp_call" ||
+					receipt.namespace !== "tedi" ||
+					receipt.method !== "email_send" ||
+					receipt.status !== "succeeded" ||
+					!isRecord(receipt.response)
+				)
+					return null;
+				const result = receipt.response.value;
+				if (!isRecord(result) || result.ok !== true || result.sent !== true)
+					return null;
+				return {
+					runId: row.runId,
+					key:
+						text(result.messageId) ?? text(result.emailMessageId) ?? row.path,
+				};
+			}),
+		);
+		for (const send of sends) {
+			if (!send) continue;
+			const key = `${send.runId}/${send.key}`;
+			if (counted.has(key)) continue;
+			counted.add(key);
+			counts.set(send.runId, (counts.get(send.runId) ?? 0) + 1);
+		}
+	}
+	return counts;
+}
+
+/** Every factory with its verdict and attributed delivery. */
 export async function listFactoryHealth(
 	db: DbQueryClient,
 	params: ListFactoryHealthParams,
@@ -871,6 +981,19 @@ export async function listFactoryHealth(
 		runsBySkill.set(run.skillId, list);
 	}
 	const todayUtc = now.toISOString().slice(0, 10);
+	const emailSends = await countFactoryEmailSends(
+		db,
+		laneRows.flatMap((lane) =>
+			(runsBySkill.get(lane.skillId) ?? [])
+				.filter(
+					(run) =>
+						factoryTimestampMs(run.startedAt) >= factoryTimestampMs(lookback),
+				)
+				.map((run) => run.id),
+		),
+		lookback,
+		params.artifactBucket,
+	);
 
 	return laneRows
 		.map((lane): FactoryHealthEntry => {
@@ -915,6 +1038,7 @@ export async function listFactoryHealth(
 						comments: projectComments.length - scorecards,
 						scorecards,
 						outputRevisions: revisions.get(run.id) ?? 0,
+						emailSends: emailSends.get(run.id) ?? 0,
 					};
 					return {
 						runId: run.id,
@@ -928,7 +1052,8 @@ export async function listFactoryHealth(
 						delivered:
 							outputs.workItemsCreated +
 							outputs.comments +
-							outputs.outputRevisions,
+							outputs.outputRevisions +
+							outputs.emailSends,
 					};
 				});
 			const schedule =

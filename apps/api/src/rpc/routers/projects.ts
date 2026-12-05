@@ -406,6 +406,7 @@ const getFactoryScoreboardProcedure = authOs.getFactoryScoreboard
 				orgId,
 				now,
 				runLimit: FACTORY_HEALTH_DEFAULT_RUNS,
+				artifactBucket: context.env.SKILL_ARTIFACTS,
 			}),
 		]);
 		const verdicts = new Map(health.map((entry) => [entry.skillId, entry]));

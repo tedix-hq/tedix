@@ -172,7 +172,10 @@ export const listAutomationInventory =
 	authedOrganizationsOs.listAutomationInventory
 		.use(AUTHZ.platformAdmin)
 		.handler(({ input, context }) =>
-			listAutomationInventoryDb(context.db, input),
+			listAutomationInventoryDb(context.db, {
+				...input,
+				artifactBucket: context.env.SKILL_ARTIFACTS,
+			}),
 		);
 
 /**

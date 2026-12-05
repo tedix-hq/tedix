@@ -184,6 +184,7 @@ describe("listFactoryHealth", () => {
 			comments: 0,
 			scorecards: 1,
 			outputRevisions: 0,
+			emailSends: 0,
 		});
 		expect(docs.runs[1]!.outputs.outputRevisions).toBe(2);
 
@@ -204,6 +205,64 @@ describe("listFactoryHealth", () => {
 			lifecycleState: "draft",
 			cron: null,
 			ranToday: false,
+		});
+	});
+
+	it("credits an email-only run for accepted sends, including R2-backed receipts", async () => {
+		const db = seed();
+		const runId = "r-radar-1";
+		const sent = JSON.stringify({
+			kind: "workflow_mcp_call",
+			status: "succeeded",
+			namespace: "tedi",
+			method: "email_send",
+			response: {
+				truncated: false,
+				value: { ok: true, sent: true, messageId: "message-1" },
+			},
+		});
+		const success = "epochs/0/steps/x:notify/1/attempts/1/calls/run/1.json";
+		const failed = "epochs/0/steps/x:notify/1/attempts/1/calls/run/2.json";
+		const retry = "epochs/0/steps/x:notify/1/attempts/2/calls/run/1.json";
+		const timeline = JSON.stringify({
+			v: 2,
+			k: "mcp",
+			ns: "tedi",
+			m: "email_send",
+		});
+		await db.run(sql`INSERT INTO skill_run_artifacts (id, run_id, path, content_inline, content_r2_key) VALUES
+			('send-timeline', ${runId}, ${"timeline/" + success}, ${timeline}, NULL),
+			('send-receipt', ${runId}, ${success}, NULL, 'message-receipt'),
+			('failure-timeline', ${runId}, ${"timeline/" + failed}, ${timeline}, NULL),
+			('failure-receipt', ${runId}, ${failed}, ${sent.replace('"sent":true', '"sent":false')}, NULL),
+			('retry-timeline', ${runId}, ${"timeline/" + retry}, ${timeline}, NULL),
+			('retry-receipt', ${runId}, ${retry}, NULL, 'message-receipt')`);
+		const artifactBucket = {
+			get: async (key: string) =>
+				key === "message-receipt" ? { text: async () => sent } : null,
+		} as Pick<R2Bucket, "get">;
+		const radar = (
+			await listFactoryHealth(db, {
+				orgId: ORG,
+				now: NOW,
+				runLimit: 2,
+				artifactBucket,
+			})
+		).find((entry) => entry.slug === "radar");
+		expect(radar).toMatchObject({
+			verdict: "healthy",
+			runs: [
+				{
+					runId,
+					delivered: 1,
+					outputs: {
+						workItemsCreated: 0,
+						comments: 0,
+						outputRevisions: 0,
+						emailSends: 1,
+					},
+				},
+			],
 		});
 	});
 });

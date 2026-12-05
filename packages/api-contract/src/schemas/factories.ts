@@ -209,6 +209,7 @@ export const FactoryHealthRunSchema = z.object({
 		/** Scorecard comments on the health item; not counted as delivery. */
 		scorecards: z.number(),
 		outputRevisions: z.number(),
+		emailSends: z.number(),
 	}),
 	delivered: z.number(),
 });
