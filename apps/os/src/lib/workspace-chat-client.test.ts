@@ -117,6 +117,34 @@ const delta = (
 });
 
 describe("createWorkspaceChatClient", () => {
+	it("updates the browser card for this chat and drops the link when disconnected", () => {
+		const { client, sockets } = harness();
+		const socket = sockets[0]!;
+		socket.open();
+		const frame = {
+			type: "browser.view" as const,
+			conversationId: "c1",
+			turnId: "t1",
+			view: {
+				host: "example.com",
+				url: "https://live.browser.run/ui/view?tab=1",
+			},
+		};
+		socket.receive(frame);
+		expect(client.getSnapshot().state.browserView).toEqual(frame);
+		const next = { ...frame, view: { ...frame.view, host: "example.org" } };
+		socket.receive(next);
+		socket.receive({ ...frame, conversationId: "another-chat" });
+		socket.receive({ ...frame, turnId: "old-turn", view: null });
+		socket.receive({
+			...frame,
+			view: { ...frame.view, url: "https://example.net" },
+		});
+		expect(client.getSnapshot().state.browserView).toEqual(next);
+		socket.drop();
+		expect(client.getSnapshot().state.browserView).toBeUndefined();
+	});
+
 	it("restores persisted conversation summaries on reconnect without needing their creation events", () => {
 		const { client, sockets, advance } = harness();
 		const conversations = [

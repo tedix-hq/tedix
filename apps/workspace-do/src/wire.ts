@@ -460,7 +460,17 @@ export interface ApprovalModeState {
 }
 
 /** Frames without a seq: not in the ledger. */
+export type BrowserViewFrame = {
+	type: "browser.view";
+	conversationId: string;
+	turnId: string;
+	view:
+		| import("@tedix/api-contract/schemas/tedi-guest-turn").GuestBrowserView
+		| null;
+};
+
 export type WireControlFrame =
+	| BrowserViewFrame
 	| {
 			type: "hello";
 			cursor: number;

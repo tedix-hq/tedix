@@ -11,6 +11,7 @@ import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace
  * Gateway, plus a stand-in for the tedi object a guest turn asks for.
  */
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { GuestBrowserViewer } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { WorkspaceUsage } from "../src/do";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -610,12 +611,15 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 		await this.ctx.storage.put(`browser-asks:${workspaceId}`, true);
 	}
 
-	async guestToolRun(input: {
-		tool: string;
-		workspaceId: string;
-		args?: { action?: string; id?: string };
-		browserApprovalId?: string;
-	}) {
+	async guestToolRun(
+		input: {
+			tool: string;
+			workspaceId: string;
+			args?: { action?: string; id?: string };
+			browserApprovalId?: string;
+		},
+		viewer?: GuestBrowserViewer,
+	) {
 		await this.#record("guestToolRun", input);
 		if (input.tool === "cron" && input.args?.action === "remove")
 			return input.args.id === "reminder"
@@ -633,6 +637,17 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 				(await this.ctx.storage.get(`browser-asks:${input.workspaceId}`))
 			)
 				return { status: "browserApprovalRequired" };
+			if (viewer) {
+				await viewer.show({
+					host: "example.com",
+					url: "https://live.browser.run/ui/view?tab=1",
+				});
+				await viewer.show({
+					host: "example.org",
+					url: "https://live.browser.run/ui/view?tab=2",
+				});
+				await viewer.show(null);
+			}
 			return { status: "ok", result: "Browser destination title" };
 		}
 		return input.tool === "mail.send"

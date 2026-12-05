@@ -4,7 +4,10 @@ import type {
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
-import type { WorkspaceChatStagedCard } from "./workspace-chat-protocol";
+import type {
+	ChatBrowserViewFrame,
+	WorkspaceChatStagedCard,
+} from "./workspace-chat-protocol";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
 /**
  * Pure fold of workspace-object events into the chat view model.
@@ -253,6 +256,7 @@ export type WorkspaceChatState = {
 	lastEventAt: number | null;
 	conversationId: string | null;
 	turns: ChatTurn[];
+	browserView?: ChatBrowserViewFrame;
 	/**
 	 * Every request in the workspace still waiting for a person, oldest
 	 * first, whichever conversation asked.
@@ -1100,6 +1104,8 @@ export function applyWorkspaceChatEvent(
 			}));
 			break;
 		case "turn.finished":
+			if (state.browserView?.turnId === event.turnId)
+				state = { ...state, browserView: undefined };
 			turns = place(event.turnId)((turn) => {
 				const through = event.replyThroughSeq;
 				const deltas =

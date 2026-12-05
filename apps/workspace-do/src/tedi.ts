@@ -2,6 +2,7 @@ import {
 	GUEST_BROWSER_SCRAPE_TOOL,
 	GUEST_BROWSER_TOOL,
 	GUEST_BROWSER_TOOLS,
+	type GuestBrowserViewer,
 	type GuestToolCatalog,
 	type GuestToolCatalogInput,
 	type GuestToolRunInput,
@@ -18,7 +19,10 @@ export const TEDI_UNAVAILABLE =
 /** The three guest calls on a tedi's own object, next to `guestProfile`. */
 export interface TediGuestService {
 	guestToolCatalog(input: GuestToolCatalogInput): Promise<GuestToolCatalog>;
-	guestToolRun(input: GuestToolRunInput): Promise<GuestToolRunResult>;
+	guestToolRun(
+		input: GuestToolRunInput,
+		viewer?: GuestBrowserViewer,
+	): Promise<GuestToolRunResult>;
 	guestTurnLearn(input: GuestTurnLearnInput): Promise<GuestTurnLearnResult>;
 }
 
@@ -81,6 +85,7 @@ export function workspaceTedi(deps: {
 		service: TediGuestService;
 	} | null>;
 	requestApproval: (request: TediApprovalRequest) => void;
+	browserViewer?: () => GuestBrowserViewer;
 }) {
 	const resolve = async () => {
 		const guest = await deps.guest();
@@ -150,14 +155,26 @@ export function workspaceTedi(deps: {
 			if (typeof args !== "object" || args === null || Array.isArray(args))
 				throw new Error("args must be an object.");
 			const { scope, service } = await resolve();
-			const result = await service.guestToolRun({
+			const request = {
 				...scope,
 				tool,
 				args: args as GuestToolRunInput["args"],
 				...(browserApprovalId && GUEST_BROWSER_TOOLS.includes(tool)
 					? { browserApprovalId }
 					: {}),
-			});
+			};
+			const viewer =
+				tool === GUEST_BROWSER_TOOL && !scope.othersCanOpen
+					? deps.browserViewer?.()
+					: undefined;
+			let result: GuestToolRunResult;
+			try {
+				result = viewer
+					? await service.guestToolRun(request, viewer)
+					: await service.guestToolRun(request);
+			} finally {
+				await viewer?.show(null).catch(() => undefined);
+			}
 			switch (result.status) {
 				case "browserApprovalRequired":
 					return result;

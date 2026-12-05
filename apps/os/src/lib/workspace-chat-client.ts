@@ -362,6 +362,7 @@ export function createWorkspaceChatClient(
 	function dropSocket(reason: string): void {
 		const current = socket;
 		socket = null;
+		state = { ...state, browserView: undefined };
 		clearTimers();
 		abandonRuns();
 		if (current) {
@@ -445,6 +446,7 @@ export function createWorkspaceChatClient(
 		candidate.onclose = () => {
 			if (socket !== candidate) return;
 			socket = null;
+			state = { ...state, browserView: undefined };
 			clearTimers();
 			abandonRuns();
 			if (!sawOpen && connection.phase !== "open") {
@@ -522,6 +524,13 @@ export function createWorkspaceChatClient(
 			return;
 		}
 		switch (message.type) {
+			case "browser.view":
+				if (message.conversationId !== conversationId) return;
+				if (!message.view && state.browserView?.turnId !== message.turnId)
+					return;
+				state = { ...state, browserView: message.view ? message : undefined };
+				publish();
+				return;
 			case "hello": {
 				if (helloTimer !== null) {
 					clearTimeoutFn(helloTimer);

@@ -145,6 +145,9 @@ import {
 	WorkspaceChatComposerFiles,
 	WorkspaceChatDropZone,
 } from "@/components/workspace-chat-attach";
+import { BROWSER_VIEW_ENTRY } from "@/components/browser-view-app";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { enterAddsLine, isImeComposing } from "@/lib/keyboard";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
@@ -837,6 +840,7 @@ export function WorkspaceChat({
 				emptyText={emptyText}
 				starters={starters}
 				turns={state.turns}
+				browserView={state.browserView}
 				canSaveFiles={!viewOnly}
 				viewerId={state.viewerId}
 				models={state.models}
@@ -1113,6 +1117,7 @@ function Thread({
 	emptyText = "Ask about this workspace. The answer streams straight from it.",
 	starters = STARTER_PROMPTS,
 	turns,
+	browserView,
 	canSaveFiles,
 	viewerId,
 	models,
@@ -1137,6 +1142,7 @@ function Thread({
 	emptyText?: string;
 	starters?: readonly Starter[];
 	turns: ChatTurn[];
+	browserView?: WorkspaceChatState["browserView"];
 	canSaveFiles: boolean;
 	/**
 	 * The id the object writes this person's turns under, from its hello. The
@@ -1442,6 +1448,9 @@ function Thread({
 										: null
 								}
 								turn={turn}
+								browserView={
+									browserView?.turnId === turn.turnId ? browserView.view : null
+								}
 								tediNames={tediNames}
 							/>
 						);
@@ -1796,6 +1805,7 @@ function TurnView({
 	canSaveFiles,
 	viewerId,
 	turn,
+	browserView,
 	tediNames,
 	modelLabel,
 	onDecide,
@@ -1814,6 +1824,7 @@ function TurnView({
 	/** The person reading; their own messages carry no name. */
 	viewerId: string | null;
 	turn: ChatTurn;
+	browserView: GuestBrowserView | null;
 	tediNames: Record<string, string>;
 	/** The catalog name of the model that answered, else its id. */
 	modelLabel: string | undefined;
@@ -1951,6 +1962,12 @@ function TurnView({
 					>
 						Thought for {elapsedLabel(thought)}
 					</Text>
+				) : null}
+				{browserView ? (
+					<WorkspaceAppRenderer
+						manifest={{ entry: BROWSER_VIEW_ENTRY, capabilities: [] }}
+						browserView={browserView}
+					/>
 				) : null}
 				{turn.steps.length > 0 ? (
 					<Activity

@@ -1,3 +1,8 @@
+import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import {
+	BrowserViewApp,
+	BROWSER_VIEW_ENTRY,
+} from "@/components/browser-view-app";
 import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
 import {
 	AGENT_USAGE_ENTRY,
@@ -170,15 +175,19 @@ const AgentBrowserChatApp = lazy(() =>
 
 export function WorkspaceAppRenderer({
 	manifest,
+	browserView,
 	workspaceId,
 	activityFeed,
 	sessionControls,
 }: {
 	manifest: OsGadgetManifest;
+	browserView?: GuestBrowserView;
 	workspaceId?: string;
 	activityFeed?: ActivityFeedNavigation;
 	sessionControls?: boolean;
 }) {
+	if (manifest.entry === BROWSER_VIEW_ENTRY && browserView)
+		return <BrowserViewApp view={browserView} />;
 	return (
 		<Suspense fallback={<AppLoading className="h-60" />}>
 			<InstalledApp

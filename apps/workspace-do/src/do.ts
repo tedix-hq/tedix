@@ -81,7 +81,7 @@ import {
 	WorkspaceChangeActorSchema,
 	type WorkspaceChangeInput,
 } from "@tedix/api-contract/schemas/workspace-feed";
-import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { DurableObject, RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
 import type {
 	runWorkspaceRecoveryDrill,
 	WorkspaceRecoveryPhase,
@@ -269,6 +269,9 @@ import {
 } from "./tedi";
 import {
 	GUEST_TURN_MAX_STEPS,
+	GuestBrowserViewSchema,
+	type GuestBrowserView,
+	type GuestBrowserViewer,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { SqlMemoryAdapter } from "./memory-adapter";
@@ -369,6 +372,7 @@ import {
 	turnFailure,
 	type TurnUsage,
 	type UsageTotals,
+	type BrowserViewFrame,
 	type WireControlFrame,
 	type WireEvent,
 	type WireEventBody,
@@ -946,6 +950,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	>();
 	/** Views each running turn has put in its answer. */
 	readonly #viewsShown = new Map<string, number>();
+	/** Live preview links are sender-only and never enter the event ledger. */
+	readonly #browserViews = new Map<
+		string,
+		{
+			callId: string;
+			senderId: string;
+			isActive: () => boolean;
+			frame: BrowserViewFrame;
+		}
+	>();
 	/** The organization's gateway app slug, looked up on its first view. */
 	#viewApp: { organizationId: string; slug: string } | null = null;
 	readonly #waiters = new Map<string, Array<() => void>>();
@@ -2316,6 +2330,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			durationMs: Math.max(0, Date.parse(now) - Date.parse(turn.started_at)),
 		});
 		this.#running.delete(turn.turn_id);
+		this.#forgetBrowserView(turn.conversation_id, turn.turn_id);
 		this.#codeRuns.delete(turn.turn_id);
 		this.#forgetTurnConnections(turn.turn_id);
 		this.#turnPolicies.delete(turn.turn_id);
@@ -6948,6 +6963,17 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			this.#control(ws, { type: "replay.more", cursor: last, conversationId });
 		} else {
 			this.#control(ws, { type: "caught_up", cursor: latest, conversationId });
+			const browser = conversationId && this.#browserViews.get(conversationId);
+			if (
+				browser &&
+				viewerId === browser.senderId &&
+				(await this.#onlyOpenableBy(scope, viewerId).catch(() => false)) &&
+				this.#browserViews.get(conversationId) === browser &&
+				browser.isActive() &&
+				this.#browserSocketSession(ws, viewerId, conversationId)
+			) {
+				this.#control(ws, browser.frame);
+			}
 		}
 		workspaceLog.info("Workspace chat socket subscribed", {
 			event: "workspace.subscribed",
@@ -6973,6 +6999,94 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		} catch {
 			/* a closed socket is dropped by the runtime */
 		}
+	}
+
+	#forgetBrowserView(conversationId: string, turnId: string) {
+		if (this.#browserViews.get(conversationId)?.frame.turnId === turnId)
+			this.#browserViews.delete(conversationId);
+	}
+
+	#browserSocketSession(
+		ws: WebSocket,
+		senderId: string,
+		conversationId: string,
+	) {
+		const session = ws.deserializeAttachment() as
+			| (WorkspaceSession & { conversationId?: string | null })
+			| null;
+		return session?.actorKind === "user" &&
+			session.scopes === null &&
+			session.actorId === senderId &&
+			session.conversationId === conversationId
+			? session
+			: null;
+	}
+
+	#browserViewer(
+		scope: WorkspaceScope,
+		senderId: string,
+		turnId: string,
+		conversationId: string,
+		approvalRequestId?: string,
+	): GuestBrowserViewer {
+		const callId = crypto.randomUUID();
+		const isActive = () =>
+			approvalRequestId
+				? this.#deciding.has(approvalRequestId)
+				: this.#turn(turnId)?.status === "running";
+		const show = async (value: GuestBrowserView | null) => {
+			const view =
+				value === null ? null : GuestBrowserViewSchema.safeParse(value).data;
+			if (view === undefined) return;
+			if (view !== null) {
+				if (!(await this.#onlyOpenableBy(scope, senderId)) || !isActive())
+					return;
+			} else if (this.#browserViews.get(conversationId)?.callId !== callId) {
+				return;
+			}
+			const frame: BrowserViewFrame = {
+				type: "browser.view",
+				conversationId,
+				turnId,
+				view,
+			};
+			if (view === null) this.#browserViews.delete(conversationId);
+			else
+				this.#browserViews.set(conversationId, {
+					callId,
+					senderId,
+					isActive,
+					frame,
+				});
+			await Promise.all(
+				this.ctx.getWebSockets().map(async (ws) => {
+					const session = this.#browserSocketSession(
+						ws,
+						senderId,
+						conversationId,
+					);
+					if (
+						!session ||
+						!(await workspaceSessionAllowed(this.env, session)) ||
+						!this.#browserSocketSession(ws, senderId, conversationId)
+					)
+						return;
+					// Skip a frame replaced while we checked socket access.
+					const current = this.#browserViews.get(conversationId);
+					if (view === null ? current !== undefined : current?.frame !== frame)
+						return;
+					if (view !== null && !isActive()) return;
+					this.#control(ws, frame);
+				}),
+			);
+		};
+		const publish = (view: GuestBrowserView | null) =>
+			withWorkspaceCoreStore(this.env, this.ctx, () => show(view));
+		return new (class extends RpcTarget {
+			show(view: GuestBrowserView | null) {
+				return publish(view);
+			}
+		})();
 	}
 
 	async #push(event: WireEvent) {
@@ -7611,6 +7725,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				accountActor && started?.tedi_id
 					? workspaceTedi({
 							guest: () => this.#guestTurn(scope, turn.turnId),
+							browserViewer: () =>
+								this.#browserViewer(
+									scope,
+									accountActor.id,
+									turn.turnId,
+									turn.conversationId,
+									approvalRequestId,
+								),
 							// One card per request, also when the agent asks again.
 							requestApproval: (request) => {
 								const shown = this.#events
@@ -9453,6 +9575,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						});
 				} finally {
 					this.#running.delete(turnId);
+					this.#forgetBrowserView(conversationId, turnId);
 					this.#stagedReceipts.delete(turnId);
 					this.#codeRuns.delete(turnId);
 					this.#forgetTurnConnections(turnId);

@@ -4696,6 +4696,106 @@ describe("WorkspaceDO", () => {
 			}
 		});
 
+		test.each([false, true])(
+			"streams sender-only browser changes without storing live links (approval required: %s)",
+			async (requiresApproval) => {
+				const { own, ws } = await setup();
+				await privateTo(own, "u1");
+				await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+				if (requiresApproval)
+					await guestStub().askForBrowserApproval(own.workspaceId);
+				const { conversationId } = await ask(
+					ws,
+					own,
+					'export default async () => "ready"',
+					"Ready.",
+					"Get ready to browse.",
+					"tedi1",
+				);
+				const response = await ws.fetch(
+					new Request(
+						`https://workspace.test/subscribe?conversation=${conversationId}&after=0`,
+						{
+							headers: {
+								Upgrade: "websocket",
+								"X-Workspace-Org": own.organizationId,
+								"X-Workspace-Id": own.workspaceId,
+								"X-Workspace-Actor-Id": "u1",
+							},
+						},
+					),
+				);
+				const socket = response.webSocket;
+				if (!socket) throw new Error("Missing browser chat socket");
+				try {
+					const delivered = socketFramesUntil(
+						socket,
+						(frame) => frame.type === "browser.view" && frame.view === null,
+					);
+					await ws.scriptModel(own, [
+						{
+							code: 'export default async ({tedi}) => tedi.call({ tool: "browser_execute", args: {} })',
+						},
+						{ text: "Browsed both pages." },
+					]);
+					const { turnId } = await ws.sendTurn(own, {
+						actorKind: "user",
+						actorId: "u1",
+						tediId: "tedi1",
+						conversationId,
+						text: "Open example.com and example.org.",
+					});
+					if (requiresApproval) {
+						expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
+							status: "finished",
+						});
+						const events = await ws.readEvents(own, { conversationId });
+						const approval = events.find(
+							(event) =>
+								event.type === "approval.requested" && event.turnId === turnId,
+						);
+						if (approval?.type !== "approval.requested")
+							throw new Error("Missing browser approval");
+						await ws.scriptModel(own, [{ text: "Browsed both pages." }]);
+						await ws.decideApproval(own, {
+							approvalId: approval.approvalId,
+							decision: "approve",
+							by: "u1",
+						});
+					}
+					const frames = await delivered;
+					expect(
+						frames.filter((frame) => frame.type === "browser.view"),
+					).toEqual(
+						[
+							{
+								host: "example.com",
+								url: "https://live.browser.run/ui/view?tab=1",
+							},
+							{
+								host: "example.org",
+								url: "https://live.browser.run/ui/view?tab=2",
+							},
+							null,
+						].map((view) => ({
+							type: "browser.view",
+							conversationId,
+							turnId,
+							view,
+						})),
+					);
+					expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
+						status: "finished",
+					});
+					expect(
+						JSON.stringify(await ws.readEvents(own, { conversationId })),
+					).not.toContain("live.browser.run");
+				} finally {
+					socket.close(1000, "test complete");
+				}
+			},
+		);
+
 		test("the finished turn goes to the tedi after the reply", async () => {
 			const { own, ws } = await setup();
 			const { turnId, conversationId, events } = await ask(

@@ -3,6 +3,10 @@ import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
+import {
+	GuestBrowserViewSchema,
+	type GuestBrowserView,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 
 /** What the review card shows for one staged change. */
@@ -523,7 +527,15 @@ export type WorkspaceChatLedgerEvent =
 	  });
 
 /** Control frames: not in the ledger, no `seq`. */
+export type ChatBrowserViewFrame = {
+	type: "browser.view";
+	conversationId: string;
+	turnId: string;
+	view: GuestBrowserView | null;
+};
+
 export type WorkspaceChatControlMessage =
+	| ChatBrowserViewFrame
 	| {
 			type: "hello";
 			cursor: number;
@@ -676,6 +688,26 @@ export function parseWorkspaceChatServerMessage(
 	if (!data || typeof data !== "object") return null;
 	const type = (data as { type?: unknown }).type;
 	if (typeof type !== "string") return null;
+	if (type === "browser.view") {
+		const frame = data as Partial<ChatBrowserViewFrame>;
+		if (
+			typeof frame.conversationId !== "string" ||
+			typeof frame.turnId !== "string"
+		)
+			return null;
+		const view =
+			frame.view === null
+				? null
+				: GuestBrowserViewSchema.safeParse(frame.view).data;
+		return view === undefined
+			? null
+			: {
+					type,
+					conversationId: frame.conversationId,
+					turnId: frame.turnId,
+					view,
+				};
+	}
 	if (LEDGER_TYPES.has(type as WorkspaceChatLedgerEvent["type"])) {
 		const event = data as Partial<WorkspaceChatLedgerEvent>;
 		if (
