@@ -27,7 +27,12 @@
  * Usage:
  *   bun scripts/release/postdeploy-smoke.ts --health <url> [--health <url>]... \
  *     [--mcp-url <gateway>/mcp --organization <uuid> [--principal <uuid>]] \
- *     [--session-key <harness:id>] [--report <file>]
+ *     [--session-key <harness:id>] [--mcp-schema-probes <file>] [--report <file>]
+ *
+ * Ship supplies a JSON object keyed by each changed native catalog callable,
+ * with smoke-organization arguments as values ({} if there are no arguments).
+ * Use {} as the whole file only when no tool schemas changed. Probes use the
+ * read-only workload principal and never submit approvals or retry tool calls.
  *
  * Ship can run the two Connect probes separately from the workload checks:
  *   bun scripts/release/postdeploy-smoke.ts --connect-url <Connect MCP URL> \
@@ -39,7 +44,8 @@
  * Exits 1 when a check fails.
  */
 
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
 import { McpNativeBootstrapSchema } from "../../packages/api-contract/src/schemas/mcp-native-transport.ts";
 import {
 	bindModernMcpRequest,
@@ -65,6 +71,10 @@ type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 export interface SmokeClient {
 	callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
+	callToolResult?(
+		name: string,
+		args: Record<string, unknown>,
+	): Promise<unknown>;
 	runCode(source: string): Promise<unknown>;
 	/** One-row Work list through the CLI's native resolution path. */
 	listWork(): Promise<unknown>;
@@ -84,6 +94,7 @@ export interface SmokeOptions {
 	shaFields?: Record<string, string>;
 	mcpUrl?: string;
 	connectUrl?: string;
+	schemaProbesFile?: string;
 	organization?: string;
 	principal?: string;
 	sessionKey: string;
@@ -138,6 +149,7 @@ export function parseArgs(argv: string[]): SmokeOptions {
 		if (flag === "--health") options.health.push(value);
 		else if (flag === "--mcp-url") options.mcpUrl = value;
 		else if (flag === "--connect-url") options.connectUrl = value;
+		else if (flag === "--mcp-schema-probes") options.schemaProbesFile = value;
 		else if (flag === "--organization") options.organization = value;
 		else if (flag === "--principal") options.principal = value;
 		else if (flag === "--session-key") options.sessionKey = value;
@@ -155,6 +167,8 @@ export function parseArgs(argv: string[]): SmokeOptions {
 	}
 	if (options.mcpUrl && !options.organization)
 		throw new Error("--mcp-url needs --organization");
+	if (options.schemaProbesFile && !options.mcpUrl)
+		throw new Error("--mcp-schema-probes needs --mcp-url");
 	if (options.connectUrl && (options.health.length || options.mcpUrl))
 		throw new Error(
 			"--connect-url runs separately from --health and --mcp-url",
@@ -449,20 +463,44 @@ export async function checkConnect(
 	]);
 }
 
+type SchemaProbes = Record<string, Record<string, unknown>>;
+
+function readSchemaProbes(path: string): SchemaProbes {
+	const probes: unknown = JSON.parse(readFileSync(path, "utf8"));
+	if (
+		!isRecord(probes) ||
+		Object.entries(probes).some(
+			([callable, args]) =>
+				!/^\w[\w-]*\.[\w.-]+$/.test(callable) || !isRecord(args),
+		)
+	) {
+		throw new Error(
+			"Expected an object mapping native catalog callables to argument objects",
+		);
+	}
+	return probes as SchemaProbes;
+}
+
 /** Read-only gateway checks; a failed bootstrap skips the checks that need it. */
 export async function checkGateway(
 	client: SmokeClient,
 	organizationId: string,
+	schemaProbes: SchemaProbes = {},
+	secret?: string,
 ): Promise<CheckResult[]> {
 	let catalog: { search: string; describe: string } | undefined;
 	const results = [
-		await timed("get_info native bootstrap", async () => {
-			catalog = checkBootstrap(
-				await client.callTool("get_info", {}),
-				organizationId,
-			);
-			return `search=${catalog.search} describe=${catalog.describe}`;
-		}),
+		await timed(
+			"get_info native bootstrap",
+			async () => {
+				catalog = checkBootstrap(
+					await client.callTool("get_info", {}),
+					organizationId,
+				);
+				return `search=${catalog.search} describe=${catalog.describe}`;
+			},
+			secret,
+		),
 	];
 	if (catalog) {
 		const { search, describe } = catalog;
@@ -493,11 +531,89 @@ export async function checkGateway(
 					return "ok";
 				}),
 			);
+
+		const called = new Set<string>();
+		const validator = new CfWorkerJsonSchemaValidator({ draft: "2020-12" });
+		for (const [callable, args] of Object.entries(schemaProbes)) {
+			results.push(
+				await timed(
+					`MCP outputSchema ${callable}`,
+					async () => {
+						const tool = await client.callTool(describe, {
+							callable,
+							includeOutputSchema: true,
+						});
+						if (
+							!isRecord(tool) ||
+							tool.callable !== callable ||
+							tool.authorized !== true ||
+							!isRecord(tool.native) ||
+							tool.native.authorized !== true ||
+							tool.native.eligible !== true ||
+							typeof tool.native.name !== "string"
+						) {
+							throw new Error(
+								"No authorized native tool in the smoke organization",
+							);
+						}
+						if (
+							!isRecord(tool.annotations) ||
+							tool.annotations.readOnlyHint !== true ||
+							tool.annotations.destructiveHint === true
+						) {
+							throw new Error(
+								"The changed tool needs a read-only smoke operation",
+							);
+						}
+						if (
+							!isRecord(tool.outputSchema) ||
+							tool.outputSchema["x-tedix-provenance"] === "inferred"
+						)
+							throw new Error("The changed tool has no declared outputSchema");
+						const validate = validator.getValidator(
+							tool.outputSchema as Parameters<typeof validator.getValidator>[0],
+						);
+						if (called.has(tool.native.name))
+							throw new Error(
+								"Multiple smoke probes resolve to the same native tool",
+							);
+						if (!client.callToolResult)
+							throw new Error("Native tool result transport unavailable");
+						called.add(tool.native.name);
+						const result = await client.callToolResult(tool.native.name, args);
+						if (
+							!isRecord(result) ||
+							result.resultType !== "complete" ||
+							result.isError === true
+						)
+							throw new Error(
+								"Tool call failed to return a successful MCP result",
+							);
+						if (!Object.hasOwn(result, "structuredContent"))
+							throw new Error(
+								"MCP result is missing structuredContent for outputSchema",
+							);
+						if (!validate(result.structuredContent).valid)
+							throw new Error(
+								"MCP structuredContent does not validate against outputSchema",
+							);
+						return "structuredContent matches outputSchema";
+					},
+					secret,
+				),
+			);
+		}
 	}
 	// Independent probes: overlap them, but keep results in a stable order.
 	results.push(
 		...(await Promise.all([
-			timed("work list", async () => checkWorkList(await client.listWork())),
+			...(!Object.hasOwn(schemaProbes, WORK_LIST_CALLABLE)
+				? [
+						timed("work list", async () =>
+							checkWorkList(await client.listWork()),
+						),
+					]
+				: []),
 			timed("code mode discover.search", async () =>
 				checkDiscover(
 					stripCodeModeExecutionEnvelope(
@@ -615,6 +731,14 @@ async function gatewayClient(
 	});
 	return {
 		callTool: (name, args) => client.callTool(name, args),
+		callToolResult: (name, args) =>
+			client.rawRequest(
+				"tools/call",
+				{ name, arguments: args },
+				{
+					signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+				},
+			),
 		runCode: (source) => client.runCode(source),
 		listWork: () =>
 			callConfiguredNativeTool(
@@ -686,7 +810,21 @@ export async function runSmoke(
 	if (!credential.ok || !token) return results;
 	const client = await gatewayClient(mcpUrl, organization, token);
 	try {
-		results.push(...(await checkGateway(client, organization)));
+		let probes: SchemaProbes | undefined;
+		if (options.schemaProbesFile) {
+			const path = options.schemaProbesFile;
+			const plan = await timed(
+				"MCP schema probe plan",
+				async () => {
+					probes = readSchemaProbes(path);
+					return `${Object.keys(probes).length} changed tool(s)`;
+				},
+				token,
+			);
+			results.push(plan);
+			if (!plan.ok) return results;
+		}
+		results.push(...(await checkGateway(client, organization, probes, token)));
 	} finally {
 		await client.close().catch(() => undefined);
 	}

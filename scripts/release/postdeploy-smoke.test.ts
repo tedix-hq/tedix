@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE } from "../../packages/auth/src/workload-identity";
 import { MCP_MODERN_PROTOCOL_VERSION } from "../../packages/mcp-shared/src/protocol";
 import {
@@ -359,6 +362,98 @@ describe("checkBootstrap", () => {
 		(value.nativeCatalog as Record<string, unknown>).search = search;
 		expect(() => checkBootstrap(value, ORG)).toThrow("no schema provenance");
 	});
+});
+
+test("Ship smoke exits nonzero when a changed tool violates its live outputSchema", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "ship-smoke-"));
+	const plan = join(directory, "probes.json");
+	const report = join(directory, "report.json");
+	const args = { limit: 1, view: "board" };
+	const calls: unknown[] = [];
+	const gateway = healthyClient();
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		async fetch(request) {
+			const { id, method, params } = await request.json();
+			let result: unknown;
+			if (method === "server/discover") {
+				result = { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] };
+			} else {
+				expect(method).toBe("tools/call");
+				const name = params.name;
+				let output: unknown;
+				if (name === workNative.name) {
+					calls.push(params.arguments);
+					output = await gateway.listWork();
+				} else if (name === "code") {
+					output = await gateway.runCode(params.arguments.code);
+				} else {
+					output = await gateway.callTool(name, params.arguments);
+					if (
+						name === "get_native_tool_schema" &&
+						params.arguments.includeOutputSchema
+					)
+						output = {
+							...(output as object),
+							annotations: { readOnlyHint: true },
+							outputSchema: {
+								type: "object",
+								required: ["data"],
+								properties: { data: { type: "string" } },
+							},
+						};
+				}
+				result = {
+					resultType: "complete",
+					content: [],
+					structuredContent: output,
+				};
+			}
+			return Response.json({ jsonrpc: "2.0", id, result });
+		},
+	});
+	try {
+		await Bun.write(plan, JSON.stringify({ [WORK_LIST_CALLABLE]: args }));
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				join(import.meta.dir, "postdeploy-smoke.ts"),
+				"--mcp-url",
+				server.url.href,
+				"--organization",
+				ORG,
+				"--mcp-schema-probes",
+				plan,
+				"--report",
+				report,
+			],
+			{
+				env: { TEDIX_MCP_BEARER_TOKEN: "test-smoke-token" },
+				stdout: "pipe",
+				stderr: "inherit",
+			},
+		);
+		const stdout = await new Response(child.stdout).text();
+		expect({ exitCode: await child.exited, stdout }).toMatchObject({
+			exitCode: 1,
+		});
+		const receipt = await Bun.file(report).json();
+		expect(receipt.ok).toBe(false);
+		expect(
+			receipt.results.filter((result: { ok: boolean }) => !result.ok),
+		).toEqual([
+			expect.objectContaining({
+				name: `MCP outputSchema ${WORK_LIST_CALLABLE}`,
+				failureClass: "product",
+				detail: "MCP structuredContent does not validate against outputSchema",
+			}),
+		]);
+		expect(calls).toEqual([args]);
+	} finally {
+		await server.stop(true);
+		await rm(directory, { recursive: true, force: true });
+	}
 });
 
 describe("checkGateway", () => {
