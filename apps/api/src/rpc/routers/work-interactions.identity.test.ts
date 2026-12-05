@@ -286,6 +286,69 @@ describe("Work interaction canonical actor projections", () => {
 		expect(next.data.map((row) => row.request.id)).toEqual([current.id]);
 	});
 
+	it.each(["listInbox", "listCliInboxProjection"] as const)(
+		"%s pages past an invalid stored request without losing valid questions",
+		async (method) => {
+			const { sqlite, owner, target } = fixture();
+			try {
+				const create = (subject: string) =>
+					owner.create({
+						workItemId: WORK_ITEM_ID,
+						kind: "question",
+						reason: "Only the asked person can decide this.",
+						subject,
+						prompt: `Review: ${subject}`,
+						requestedFrom: { type: "user", id: "target-id" },
+					});
+				const newer = await create("Newer question");
+				const invalid = await create("Legacy question");
+				const older = await create("Older question");
+				sqlite.exec(
+					"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
+				);
+				const setCreatedAt = sqlite.prepare(
+					"UPDATE work_interactions SET created_at=? WHERE id=?",
+				);
+				const legacyTimestamp = "2026-01-02 00:00:00";
+				setCreatedAt.run("2026-01-03T00:00:00.000Z", newer.id);
+				setCreatedAt.run(legacyTimestamp, invalid.id);
+				setCreatedAt.run("2026-01-01T00:00:00.000Z", older.id);
+
+				const list = target[method];
+				const first = await list({ states: ["open"], limit: 1 });
+				expect(first.data.map((row) => row.request.id)).toEqual([newer.id]);
+				const second = await list({
+					states: ["open"],
+					limit: 1,
+					cursor: first.nextCursor!,
+				});
+				expect(second).toMatchObject({
+					data: [],
+					hasMore: true,
+					nextCursor: { at: legacyTimestamp, id: invalid.id },
+				});
+				const last = await list({
+					states: ["open"],
+					limit: 1,
+					cursor: second.nextCursor!,
+				});
+				expect(last.data.map((row) => row.request.id)).toEqual([older.id]);
+				expect(last).toMatchObject({ hasMore: false, nextCursor: null });
+
+				const combined = await list({ states: ["open"], limit: 3 });
+				expect(combined.data.map((row) => row.request.id)).toEqual([
+					newer.id,
+					older.id,
+				]);
+				const searched = await list({ subjectSearch: "OLDER", limit: 1 });
+				expect(searched.data.map((row) => row.request.id)).toEqual([older.id]);
+				expect(searched).toMatchObject({ hasMore: false, nextCursor: null });
+			} finally {
+				sqlite.close();
+			}
+		},
+	);
+
 	it("withholds a stale deletion card and refuses Yes after a credit reply arrives", async () => {
 		const { sqlite, owner, target } = fixture();
 		const tediId = "00000000-0000-4000-8000-000000000003";

@@ -9,7 +9,7 @@ import {
 	workExecutorReference,
 	type WorkExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
-import { WorkInteractionCursorSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { WorkInteractionInboxCursorSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { readFileSync } from "node:fs";
 import { resolveAgentContext } from "./agent-context";
 import { dim, green } from "./format";
@@ -977,7 +977,8 @@ export async function workCheckpoint(
 		page.data.length > 5 ||
 		typeof page.observedAt !== "string" ||
 		typeof page.hasMore !== "boolean" ||
-		!WorkInteractionCursorSchema.nullable().safeParse(page.nextCursor).success
+		!WorkInteractionInboxCursorSchema.nullable().safeParse(page.nextCursor)
+			.success
 	)
 		throw new Error(
 			"Malformed checkpoint inbox page; no current decisions were established",

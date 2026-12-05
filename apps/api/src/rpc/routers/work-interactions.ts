@@ -23,12 +23,13 @@ import { PersonalAgentContributionSchema } from "@tedix/api-contract/schemas/per
 import {
 	ListWorkInteractionCliInboxResultSchema,
 	type ListWorkInteractionInboxInputSchema,
-	LastRelatedDecisionSchema,
 	OwnershipDeliverySchema,
 	type RespondToWorkInteractionInputSchema,
 	WORK_PROPOSAL_SCHEMA,
+	WorkInteractionInboxRowSchema,
 	WorkProposalMetadataSchema,
 } from "@tedix/api-contract/schemas/work-interactions";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";
 import { call, implement } from "@orpc/server";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
@@ -1741,6 +1742,23 @@ function askedBy(
 	return request.creatorId === callerId ? "You" : "A teammate";
 }
 
+function validInboxRow<T>(
+	schema: z.ZodType<T>,
+	row: unknown,
+	interactionId: string,
+): T[] {
+	const parsed = schema.safeParse(row);
+	if (parsed.success) return [parsed.data];
+	console.warn("Skipped invalid Work interaction inbox row", {
+		interactionId,
+		issues: parsed.error.issues.slice(0, 10).map(({ path, code }) => ({
+			path: path.map(String).join("."),
+			code,
+		})),
+	});
+	return [];
+}
+
 /** Internal projection for an already authorized inbox subject. It grants no actor authority. */
 export async function readInteractionInbox(
 	context: BaseContext,
@@ -1767,19 +1785,27 @@ export async function readInteractionInbox(
 		observedAt,
 	});
 	// Keep the database cursor even when every card in this page is withheld.
+	const rows = page.data.filter(({ request }) => {
+		if (isRecord(request.metadata)) return true;
+		console.warn("Skipped invalid Work interaction inbox row", {
+			interactionId: request.id,
+			issues: [{ path: "request.metadata", code: "invalid_type" }],
+		});
+		return false;
+	});
 	const prefetch = await prefetchDecisionSources(
 		context.db,
 		orgId,
-		page.data.map((row) => row.request),
+		rows.map((row) => row.request),
 	);
 	const current = await Promise.all(
-		page.data.map((row) =>
+		rows.map((row) =>
 			decisionSourcesReview(context.db, orgId, row.request, {
 				prefetch,
 			}).then((review) => review.current || Boolean(review.reviewable)),
 		),
 	);
-	page.data = page.data.filter((_, index) => current[index]);
+	page.data = rows.filter((_, index) => current[index]);
 	const baseShortIds = page.data.flatMap((row) => quotedShortIds(row.request));
 	const enrichment = await listWorkInteractionInboxEnrichment(context.db, {
 		orgId,
@@ -1883,12 +1909,12 @@ export async function readInteractionInbox(
 		enrichment.drafts.map((draft) => [draft.interactionId, draft]),
 	);
 	return {
-		data: page.data.map((row, index) => {
+		data: page.data.flatMap((row, index) => {
 			const request = requests[index] as (typeof requests)[number];
 			const quoted = new Set(quotedShortIds(request));
 			const lastRelatedDecision = lastDecisions.get(request.id);
 			const draft = draftsByInteraction.get(request.id);
-			return {
+			const projected = {
 				request,
 				effectiveState: row.effectiveState,
 				canRespond: row.effectiveState === "open",
@@ -1908,9 +1934,7 @@ export async function readInteractionInbox(
 						}
 					: null,
 				workItem: row.workItem?.id ? row.workItem : null,
-				lastRelatedDecision: lastRelatedDecision
-					? LastRelatedDecisionSchema.parse(lastRelatedDecision)
-					: null,
+				lastRelatedDecision: lastRelatedDecision ?? null,
 				responseCount: row.responseCount,
 				askedBy: askedBy(request, recipient.id, tediNames, sessionHarnesses),
 				creatorHarness: creatorHarness(request, sessionHarnesses),
@@ -1922,6 +1946,11 @@ export async function readInteractionInbox(
 					? { sourceWork: sourceWork.get(request.id) }
 					: {}),
 			};
+			return validInboxRow(
+				WorkInteractionInboxRowSchema,
+				projected,
+				request.id,
+			);
 		}),
 		nextCursor: page.nextCursor,
 		hasMore: page.hasMore,
@@ -1951,6 +1980,7 @@ const listCliInboxProjectionProcedure = readOs.listCliInboxProjection.handler(
 		const observedAt = new Date().toISOString();
 		const page = await listWorkInteractionInbox(context.db, {
 			orgId,
+			subjectSearch: input.subjectSearch,
 			states: input.states,
 			kinds: input.kinds,
 			urgency: input.urgency,
@@ -1962,10 +1992,15 @@ const listCliInboxProjectionProcedure = readOs.listCliInboxProjection.handler(
 			limit: input.limit,
 			observedAt,
 		});
-		return ListWorkInteractionCliInboxResultSchema.parse({
-			data: page.data.map((row) => {
-				const { metadata: _metadata, ...request } = requestOutput(row.request);
-				return {
+		const rowSchema =
+			ListWorkInteractionCliInboxResultSchema.shape.data.element;
+		return {
+			data: page.data.flatMap((row) => {
+				const { metadata: _metadata, ...request } = requestOutput({
+					...row.request,
+					metadata: isRecord(row.request.metadata) ? row.request.metadata : {},
+				});
+				const projected = {
 					request: {
 						...request,
 						prompt: request.prompt.slice(0, 800),
@@ -1977,11 +2012,12 @@ const listCliInboxProjectionProcedure = readOs.listCliInboxProjection.handler(
 					workItem: row.workItem?.id ? row.workItem : null,
 					responseCount: row.responseCount,
 				};
+				return validInboxRow(rowSchema, projected, request.id);
 			}),
 			nextCursor: page.nextCursor,
 			hasMore: page.hasMore,
 			observedAt,
-		});
+		};
 	},
 );
 

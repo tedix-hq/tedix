@@ -3169,7 +3169,7 @@ describe("selected chat Work checkpoint", () => {
 	});
 	test("returns a bounded inbox page with its canonical continuation cursor", async () => {
 		const cursor = {
-			at: "2026-10-03T09:59:00Z",
+			at: "2026-10-03 09:59:00",
 			id: "66666666-6666-4666-8666-666666666664",
 		};
 		const { ctx, sources } = fixture({
@@ -3201,7 +3201,7 @@ describe("selected chat Work checkpoint", () => {
 		expect(sources).toHaveLength(2);
 	});
 	test("rejects malformed inbox continuation cursors", async () => {
-		for (const nextCursor of ["opaque", { at: "invalid", id: REQUEST }]) {
+		for (const nextCursor of ["opaque", { at: 123, id: REQUEST }]) {
 			const { ctx } = fixture({
 				page: {
 					data: [],

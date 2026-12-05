@@ -654,6 +654,12 @@ export const WorkInteractionInboxRowSchema = z.strictObject({
 	),
 });
 
+// Keep the stored sort keys verbatim so a malformed row can still be a page boundary.
+export const WorkInteractionInboxCursorSchema = z.strictObject({
+	at: z.string(),
+	id: z.string(),
+});
+
 export const ListWorkInteractionInboxInputSchema = z.strictObject({
 	subjectSearch: z.string().trim().min(1).max(200).optional(),
 	decisionKind: z
@@ -689,7 +695,7 @@ export const ListWorkInteractionInboxInputSchema = z.strictObject({
 	urgency: WorkInteractionUrgencySchema.optional().describe(
 		'Optional triage filter: "now" lists interactions triaged as needing a human now; "later" lists every other interaction, including untriaged ones. Omission includes both.',
 	),
-	cursor: WorkInteractionCursorSchema.optional().describe(
+	cursor: WorkInteractionInboxCursorSchema.optional().describe(
 		"Opaque inbox continuation cursor; omit to read the newest page.",
 	),
 	limit: z.number().int().min(1).max(100).default(50),
@@ -697,7 +703,7 @@ export const ListWorkInteractionInboxInputSchema = z.strictObject({
 
 export const ListWorkInteractionInboxResultSchema = z.strictObject({
 	data: z.array(WorkInteractionInboxRowSchema),
-	nextCursor: WorkInteractionCursorSchema.nullable().describe(
+	nextCursor: WorkInteractionInboxCursorSchema.nullable().describe(
 		"Null when the bounded interaction inbox has no further page.",
 	),
 	hasMore: z.boolean(),
