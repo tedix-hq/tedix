@@ -9,7 +9,14 @@ import {
 	toDescopeConnectionScopes,
 } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import { isReadConsentScope } from "@tedix/mcp-shared/auth/consent-scopes";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	setAttribute: vi.fn(),
@@ -386,6 +393,8 @@ describe("verifyHumanMcpGrant", () => {
 
 	it("judges only the explicit target's membership, and reads the whole selection when the target matches nothing", async () => {
 		const { verifyHumanMcpGrant } = await import("./mcp-grant");
+		const timing = vi.spyOn(console, "log").mockImplementation(() => {});
+		onTestFinished(() => timing.mockRestore());
 		expect(
 			await verifyHumanMcpGrant({} as never, env, {
 				...input,
@@ -422,6 +431,26 @@ describe("verifyHumanMcpGrant", () => {
 		expect(mocks.verificationReads.mock.calls).toEqual([
 			["unknown"],
 			[undefined],
+		]);
+		const receipts = timing.mock.calls
+			.map(([line]) => JSON.parse(line))
+			.filter((row) => row._tr === "mcp_grant_timing");
+		expect(receipts).toMatchObject([
+			{
+				organizations: 2,
+				explicit_target: true,
+				snapshot_reads: 1,
+				memberships_loaded: 1,
+				broad_fallback: false,
+			},
+			{ snapshot_reads: 1, memberships_loaded: 1, broad_fallback: false },
+			{
+				organizations: 2,
+				explicit_target: true,
+				snapshot_reads: 2,
+				memberships_loaded: 2,
+				broad_fallback: true,
+			},
 		]);
 	});
 

@@ -68,6 +68,35 @@ test("compact rows preserve both timing formats and RPC elapsed messages without
 	expect(row.body).toBeUndefined();
 });
 
+test("compact grant rows retain lookup counts and correlation without identity data", () => {
+	const metrics = {
+		d1: "primary",
+		organizations: 10,
+		explicit_target: true,
+		snapshot_reads: 1,
+		memberships_loaded: 1,
+		broad_fallback: false,
+	};
+	const row = JSON.parse(
+		compactRow({
+			timestamp: 0,
+			source: {
+				_tr: "mcp_grant_timing",
+				...metrics,
+				targetOrganization: "private",
+			},
+			$metadata: { traceId: "trace-example", requestId: "request-example" },
+		}),
+	);
+	expect(row).toMatchObject({
+		...metrics,
+		event: "mcp_grant_timing",
+		trace: "trace-example",
+		request: "request-example",
+	});
+	expect(row.targetOrganization).toBeUndefined();
+});
+
 test("procedure failures keep the error name, safe message, oRPC code and cause chain", () => {
 	const row = JSON.parse(
 		compactRow({

@@ -1042,8 +1042,16 @@ Cloudflare `$metadata.traceId`, which differs from application trace IDs.
 
 `--gateway` finds `mcp_grant_timing`, `resolveSessionAuth`,
 `recordVerifiedMcpExecution`, `recordPolicyToolApproval`, and `/audit/createEvent`.
-Grant rows carry `total_ms` and stage laps. RPC completion messages carry elapsed
-milliseconds; invocation rows carry `wallTimeMs` and `cpuTimeMs` when available.
+Grant rows carry `total_ms` and stage laps. For a Connect consent lookup check,
+use an existing authorized multi-organization grant and send a read-only request
+with the gateway alias selected explicitly. Find its `mcp_grant_timing` row by
+Cloudflare trace and request. A successful single-organization lookup has
+`outcome: "allowed"`, `organizations` greater than one, `explicit_target: true`,
+`snapshot_reads: 1`, `memberships_loaded: 1`, and `broad_fallback: false`.
+`snapshot_reads` counts attempted consent snapshots and `memberships_loaded`
+counts rows returned across them, including any fallback.
+RPC completion messages carry elapsed milliseconds; invocation rows carry
+`wallTimeMs` and `cpuTimeMs` when available.
 Save rows carry `handlerMs`, `commitMs`, and lookup laps. Correlate by trace,
 request and timestamp; several tool calls can share a trace. Gateway auth and
 audit calls surround the handler, and detached work may overlap, so do not add

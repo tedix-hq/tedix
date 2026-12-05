@@ -90,6 +90,16 @@ export function compactRow(event: LogEvent) {
 		phase: source.phase,
 		status: source.status,
 		procedure: source.procedure,
+		...(source._tr === "mcp_grant_timing"
+			? {
+					d1: source.d1,
+					organizations: source.organizations,
+					explicit_target: source.explicit_target,
+					snapshot_reads: source.snapshot_reads,
+					memberships_loaded: source.memberships_loaded,
+					broad_fallback: source.broad_fallback,
+				}
+			: {}),
 		// Procedure failures include an allowlisted message and redacted causes.
 		...(source.event === "tedix.api.procedure"
 			? {

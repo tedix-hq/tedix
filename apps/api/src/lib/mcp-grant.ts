@@ -557,7 +557,12 @@ export async function verifyHumanMcpGrant(
 		last = now;
 	};
 	let decision: HumanMcpGrantDecision | undefined;
-	const route = { replica: false };
+	const route = {
+		replica: false,
+		snapshotReads: 0,
+		membershipsLoaded: 0,
+		broadFallback: false,
+	};
 	try {
 		decision = await verifyHumanMcpGrantStages(
 			db,
@@ -582,6 +587,10 @@ export async function verifyHumanMcpGrant(
 				...stages,
 				d1: route.replica ? "replica" : "primary",
 				organizations: input.selectedTenantIds.length,
+				explicit_target: input.targetOrganization !== undefined,
+				snapshot_reads: route.snapshotReads,
+				memberships_loaded: route.membershipsLoaded,
+				broad_fallback: route.broadFallback,
 				outcome: decision?.allowed ? "allowed" : (decision?.reason ?? "error"),
 			}),
 		);
@@ -596,7 +605,12 @@ async function verifyHumanMcpGrantStages(
 	deadline: number,
 	defer: ((promise: Promise<unknown>) => void) | undefined,
 	replicaDb: (() => DbClient) | undefined,
-	route: { replica: boolean },
+	route: {
+		replica: boolean;
+		snapshotReads: number;
+		membershipsLoaded: number;
+		broadFallback: boolean;
+	},
 ): Promise<HumanMcpGrantDecision> {
 	if (!env.DESCOPE_MANAGEMENT_KEY) return deny("provider_unavailable");
 	// An explicit routing target loads memberships for that organization only.
@@ -604,8 +618,9 @@ async function verifyHumanMcpGrantStages(
 	// every refusal stays what it was.
 	let narrowed = input.targetOrganization !== undefined;
 	const readLedger = async (from: DbClient, label: string) => {
-		const read = (targetOrganization: string | undefined) =>
-			readGrantState(label, () =>
+		const read = async (targetOrganization: string | undefined) => {
+			route.snapshotReads++;
+			const state = await readGrantState(label, () =>
 				getMcpConsentVerificationState(from, {
 					descopeUserId: input.descopeUserId,
 					mcpServerId: input.mcpServerId,
@@ -615,9 +630,13 @@ async function verifyHumanMcpGrantStages(
 					...(targetOrganization === undefined ? {} : { targetOrganization }),
 				}),
 			).catch(() => undefined);
+			route.membershipsLoaded += state?.memberships.length ?? 0;
+			return state;
+		};
 		const state = await read(input.targetOrganization);
 		if (state && narrowed && state.memberships.length !== 1) {
 			narrowed = false;
+			route.broadFallback = true;
 			return read(undefined);
 		}
 		return state;
