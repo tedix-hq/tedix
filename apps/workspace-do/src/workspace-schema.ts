@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS approvals (
 	decided_at TEXT,
 	action_class TEXT
 );
+CREATE TABLE IF NOT EXISTS command_rules (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL,
+	command_scope TEXT NOT NULL,
+	UNIQUE (user_id, command_scope)
+);
 CREATE TABLE IF NOT EXISTS queued_messages (
 	message_id TEXT PRIMARY KEY,
 	conversation_id TEXT NOT NULL,

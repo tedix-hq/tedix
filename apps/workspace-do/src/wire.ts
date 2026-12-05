@@ -1,3 +1,4 @@
+import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
@@ -207,6 +208,7 @@ export type WireEventBody =
 			automatic?: true;
 			/** The card may offer "Approve all like this in this turn". */
 			approveAllInTurn?: true;
+			canAlwaysAllowCommand?: true;
 			/** Staged for this conversation, shown on its one review card. */
 			staged?: StagedCard;
 	  }
@@ -476,6 +478,7 @@ export type WireControlFrame =
 			usage?: UsageTotals;
 			/** The person's approval mode here; absent for anyone but a person. */
 			approvalMode?: ApprovalModeState;
+			commandRules?: WorkspaceCommandRule[];
 			/**
 			 * The id this connection's turns are written under; a turn whose
 			 * `authorId` matches is the reader's own. Absent for anyone but a person.
@@ -486,6 +489,7 @@ export type WireControlFrame =
 			/** The answer to `set_approval_mode`, sent to the socket that set it. */
 			type: "approval_mode";
 	  } & ApprovalModeState)
+	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
 	| {
 			/**
 			 * A conversation and everything in it is gone. Its events left the
@@ -575,6 +579,7 @@ export type ClientFrame =
 			runId?: string;
 			/** Also approve what the same turn asks for of the same kind. */
 			likeThis?: true;
+			alwaysAllow?: true;
 	  }
 	| {
 			/**
@@ -615,6 +620,7 @@ export type ClientFrame =
 			limit?: number;
 	  }
 	| { type: "set_approval_mode"; mode: ApprovalMode }
+	| { type: "remove_command_rule"; ruleId: string }
 	| { type: "ping" };
 
 /** A request waiting for a person, as its `approval.requested` event told it. */

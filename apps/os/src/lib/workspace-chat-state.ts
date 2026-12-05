@@ -1,3 +1,4 @@
+import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
@@ -66,6 +67,7 @@ export type ChatApproval = {
 	automatic?: boolean;
 	/** "Approve all like this in this turn" may be offered. */
 	approveAllInTurn?: boolean;
+	canAlwaysAllowCommand?: boolean;
 	/** Staged for this conversation: listed on its one review card. */
 	staged?: WorkspaceChatStagedCard;
 	/** A staged change nobody decided in time; nothing was applied. */
@@ -265,6 +267,7 @@ export type WorkspaceChatState = {
 	models: Array<{ id: string; label: string }>;
 	/** This person's approval mode here; null until the object says. */
 	approvalMode: ApprovalModeState | null;
+	commandRules: WorkspaceCommandRule[];
 	/** The id the object writes this person's turns under; null until hello. */
 	viewerId: string | null;
 	/** Older events exist before the first turn shown. */
@@ -326,6 +329,7 @@ export function initialWorkspaceChatState(
 		conversationsLoaded: false,
 		models: [],
 		approvalMode: null,
+		commandRules: [],
 		viewerId: null,
 		hasEarlier: false,
 		queued: [],
@@ -1001,6 +1005,9 @@ export function applyWorkspaceChatEvent(
 									requester: event.requester,
 									actingTediId: event.actingTediId,
 									...(event.approveAllInTurn ? { approveAllInTurn: true } : {}),
+									...(event.canAlwaysAllowCommand
+										? { canAlwaysAllowCommand: true }
+										: {}),
 									...(event.staged ? { staged: event.staged } : {}),
 									// A change that applies at once never waits for a person,
 									// even before its decision arrives.

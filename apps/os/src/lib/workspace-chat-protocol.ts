@@ -1,3 +1,4 @@
+import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
@@ -117,6 +118,7 @@ export type WorkspaceChatClientMessage =
 			runId?: string;
 			/** Also approve what the same turn asks for of the same kind. */
 			likeThis?: true;
+			alwaysAllow?: true;
 	  }
 	| {
 			/**
@@ -158,6 +160,7 @@ export type WorkspaceChatClientMessage =
 			limit: number;
 	  }
 	| { type: "set_approval_mode"; mode: ApprovalMode }
+	| { type: "remove_command_rule"; ruleId: string }
 	| { type: "ping" };
 
 /** The person's approval mode in this workspace and the loosest they may pick. */
@@ -391,6 +394,7 @@ export type WorkspaceChatLedgerEvent =
 			automatic?: true;
 			/** The card may offer "Approve all like this in this turn". */
 			approveAllInTurn?: true;
+			canAlwaysAllowCommand?: true;
 			/** Staged for this conversation; shown on its one review card. */
 			staged?: WorkspaceChatStagedCard;
 	  })
@@ -537,6 +541,7 @@ export type WorkspaceChatControlMessage =
 			usage?: UsageTotals;
 			/** The person's approval mode here. */
 			approvalMode?: ApprovalModeState;
+			commandRules?: WorkspaceCommandRule[];
 			/**
 			 * The id this connection's turns are written under; a turn whose
 			 * `authorId` matches is the reader's own.
@@ -547,6 +552,7 @@ export type WorkspaceChatControlMessage =
 			/** The answer to `set_approval_mode`. */
 			type: "approval_mode";
 	  } & ApprovalModeState)
+	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
 	| {
 			/** A conversation and everything in it is gone; every open chat gets it. */
 			type: "conversation.deleted";
@@ -648,6 +654,7 @@ const CONTROL_TYPES = new Set<WorkspaceChatControlMessage["type"]>([
 	"ledger.page",
 	"approvals.decided",
 	"approval_mode",
+	"command_rules",
 	"pong",
 	"error",
 ]);

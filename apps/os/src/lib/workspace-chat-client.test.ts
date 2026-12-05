@@ -882,6 +882,34 @@ describe("createWorkspaceChatClient", () => {
 		]);
 	});
 
+	it("sends a saved command decision and removes the returned rule", () => {
+		const { client, sockets, hello } = harness();
+		const socket = sockets[0]!;
+		socket.open();
+		hello(socket);
+		client.decideApproval("a1", "approve", { alwaysAllow: true });
+		expect(socket.sent.at(-1)).toMatchObject({
+			type: "decide_approval",
+			approvalId: "a1",
+			decision: "approve",
+			alwaysAllow: true,
+		});
+		const rule = {
+			id: "a1",
+			machine: "studio",
+			input: { command: "printf fictional" },
+		};
+		socket.receive({ type: "command_rules", rules: [rule] });
+		expect(client.getSnapshot().state.commandRules).toEqual([rule]);
+		client.removeCommandRule?.("a1");
+		expect(socket.sent.at(-1)).toEqual({
+			type: "remove_command_rule",
+			ruleId: "a1",
+		});
+		socket.receive({ type: "command_rules", rules: [] });
+		expect(client.getSnapshot().state.commandRules).toEqual([]);
+	});
+
 	it("freezes the last displayed text through in-flight deltas and Stop acknowledgement", () => {
 		const { client, sockets, hello, advance } = harness();
 		const socket = sockets[0]!;

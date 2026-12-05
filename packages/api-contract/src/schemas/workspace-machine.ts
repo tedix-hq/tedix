@@ -10,6 +10,7 @@ import {
 	type Machine,
 	type MachineToolCall,
 	type MachineToolCallStatus,
+	MACHINE_TOOL_INPUT_SCHEMAS,
 	RequestMachineToolCallInputSchema,
 } from "./machines";
 
@@ -39,6 +40,12 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 		callId: z.uuid(),
 	}),
 ]);
+
+export type WorkspaceCommandRule = {
+	id: string;
+	machine: string;
+	input: z.infer<typeof MACHINE_TOOL_INPUT_SCHEMAS.run_command>;
+};
 
 export type WorkspaceMachineInput = z.input<typeof WorkspaceMachineInputSchema>;
 

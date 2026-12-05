@@ -12792,6 +12792,147 @@ describe("approval modes and computer access", () => {
 		]);
 	});
 
+	test("a saved Mac command skips its card, keeps runner refusals, and can be removed", async () => {
+		const { own, ws } = await setup("private");
+		const at = "2026-11-20T10:00:00.000Z";
+		const studio: WorkspaceMachineResult = {
+			status: "machines",
+			machines: [
+				{
+					machineName: "Studio",
+					executors: [],
+					lastSeenAt: at,
+					cliVersion: null,
+					machineTools: ["run_command"],
+					online: true,
+					ownedBySender: true,
+				},
+			],
+		};
+		const command = "printf fictional";
+		const code = (input: { command: string; timeoutSeconds?: number }) =>
+			`export default async env => env.machine.call({ machine: "Studio", tool: "run_command", input: ${JSON.stringify(input)} }).catch(e => e.message)`;
+		const response = (status: "done" | "failed"): WorkspaceMachineResult[] => {
+			const callId = crypto.randomUUID();
+			return [
+				{ status: "queued", callId, callStatus: "pending" },
+				{
+					status: "call",
+					call: {
+						callId,
+						machine: "Studio",
+						tool: "run_command",
+						status,
+						createdAt: at,
+						...(status === "done"
+							? { result: "Exit code 0\nfictional" }
+							: { error: "Refused: the Mac does not allow this command" }),
+					},
+				},
+			];
+		};
+		await ws.scriptMachine(own, [studio]);
+		const first = await run(ws, own, code({ command }));
+		expect(first.held).toHaveLength(1);
+		const request = first.held[0]!;
+		expect(request).toMatchObject({ canAlwaysAllowCommand: true });
+
+		const socket = (
+			await ws.fetch(
+				new Request("https://workspace.test/subscribe", {
+					headers: {
+						Upgrade: "websocket",
+						"X-Workspace-Org": own.organizationId,
+						"X-Workspace-Id": own.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				}),
+			)
+		).webSocket;
+		if (!socket) throw new Error("No socket");
+		try {
+			await ws.scriptModel(own, [{ text: "Ran the command." }]);
+			await ws.scriptMachine(own, [studio, studio, ...response("done")]);
+			const saved = socketFramesUntil(
+				socket,
+				(frame) => frame.type === "approvals.decided" || frame.type === "error",
+			);
+			socket.send(
+				JSON.stringify({
+					type: "decide_approval",
+					approvalId: request.approvalId,
+					decision: "approve",
+					alwaysAllow: true,
+				}),
+			);
+			const frames = await saved;
+			expect(frames.at(-1)).toMatchObject({
+				type: "approvals.decided",
+				done: 1,
+			});
+			expect(frames).toContainEqual({
+				type: "command_rules",
+				rules: [
+					{ id: request.approvalId, machine: "studio", input: { command } },
+				],
+			});
+
+			const continuation = (
+				await ws.readEvents(own, {
+					conversationId: request.conversationId,
+					after: request.seq,
+				})
+			).find((event) => event.type === "turn.started");
+			if (!continuation)
+				throw new Error("The approval did not continue the chat");
+			await ws.awaitTurn(own, continuation.turnId, 20_000);
+
+			await ws.scriptMachine(own, [studio, studio, ...response("done")]);
+			const repeated = await run(ws, own, code({ command }));
+			expect(repeated.held).toHaveLength(0);
+			expect(repeated.text).toContain("Exit code 0");
+
+			await ws.scriptMachine(own, [studio]);
+			expect(
+				(await run(ws, own, code({ command, timeoutSeconds: 1 }))).held,
+			).toHaveLength(1);
+
+			await ws.setApprovalMode(own, { userId: "u1", mode: "read_only" });
+			await ws.scriptMachine(own, [studio]);
+			expect((await run(ws, own, code({ command }))).text).toContain(
+				"Read only is on",
+			);
+			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
+
+			await ws.scriptMachine(own, [studio, studio, ...response("failed")]);
+			const refused = await run(ws, own, code({ command }));
+			expect(refused.held).toHaveLength(0);
+			expect(refused.text).toContain(
+				"Refused: the Mac does not allow this command",
+			);
+
+			const removed = socketFramesUntil(
+				socket,
+				(frame) => frame.type === "command_rules",
+			);
+			socket.send(
+				JSON.stringify({
+					type: "remove_command_rule",
+					ruleId: request.approvalId,
+				}),
+			);
+			expect((await removed).at(-1)).toEqual({
+				type: "command_rules",
+				rules: [],
+			});
+
+			await ws.scriptMachine(own, [studio]);
+			expect((await run(ws, own, code({ command }))).held).toHaveLength(1);
+		} finally {
+			socket.close(1000, "test complete");
+		}
+	});
+
 	test("chat Stop requests cancellation of the command running for that turn", async () => {
 		const { own, ws } = await setup("private");
 		const callId = crypto.randomUUID();

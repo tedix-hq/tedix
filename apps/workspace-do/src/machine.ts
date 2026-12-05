@@ -43,6 +43,7 @@ export function workspaceMachine(deps: {
 	wait?: (ms: number) => Promise<void>;
 	signal?: AbortSignal;
 	waitUntil?: (promise: Promise<unknown>) => void;
+	onCommandPreflight?: (ownedBySender: boolean) => void;
 	/** Keep a slow read attached to the turn after its sandbox code finishes. */
 	followFile?: (
 		machine: string,
@@ -101,12 +102,7 @@ export function workspaceMachine(deps: {
 	}
 	async function list() {
 		const result = await deps.api.useMachine({ ...acting, op: "list" });
-		if (result.status === "machines")
-			return result.machines.map(({ machineName, online, machineTools }) => ({
-				machine: machineName,
-				online,
-				tools: machineTools,
-			}));
+		if (result.status === "machines") return result.machines;
 		throw new Error(
 			result.status === "refused"
 				? result.message
@@ -114,7 +110,13 @@ export function workspaceMachine(deps: {
 		);
 	}
 	return {
-		list,
+		async list() {
+			return (await list()).map(({ machineName, online, machineTools }) => ({
+				machine: machineName,
+				online,
+				tools: machineTools,
+			}));
+		},
 		/** True when the sender's own runner reports from this machine. */
 		async isOwn(machine: unknown) {
 			if (typeof machine !== "string") return false;
@@ -151,14 +153,16 @@ export function workspaceMachine(deps: {
 			if (!checked.ok) throw new Error(`${tool}: ${checked.message}`);
 			const wanted = input.machine.toLowerCase();
 			const machine = (await list()).find(
-				(candidate) => candidate.machine.toLowerCase() === wanted,
+				(candidate) => candidate.machineName.toLowerCase() === wanted,
 			);
 			if (!machine)
 				throw new Error(
 					`No machine named "${input.machine}" reports to this organization.`,
 				);
-			if (!machine.tools.includes(tool))
-				throw new Error(`${machine.machine} does not accept ${tool}.`);
+			if (!machine.machineTools.includes(tool))
+				throw new Error(`${machine.machineName} does not accept ${tool}.`);
+			if (tool === "run_command")
+				deps.onCommandPreflight?.(machine.ownedBySender === true);
 		},
 		async call(input: { machine?: unknown; tool?: unknown; input?: unknown }) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")

@@ -1990,6 +1990,10 @@ function TurnView({
 						key={approval.approvalId}
 						onDecide={onDecide}
 						approving={approvingAll.includes(approval.approvalId)}
+						canAlwaysAllow={
+							viewerId === turn.authorId &&
+							approval.canAlwaysAllowCommand === true
+						}
 					/>
 				))}
 				<ReplyApprovalActions
@@ -2719,7 +2723,7 @@ function approvalPreview(input: Record<string, unknown> | null): string {
 type DecideApproval = (
 	approvalId: string,
 	decision: "approve" | "deny",
-	options?: { likeThis?: boolean },
+	options?: { likeThis?: boolean; alwaysAllow?: boolean },
 ) => void;
 
 /** The decision and the action's recorded result remain separate. */
@@ -2728,12 +2732,14 @@ function ApprovalCard({
 	workspaceId,
 	onDecide,
 	approving,
+	canAlwaysAllow,
 }: {
 	approval: ChatApproval;
 	workspaceId: string;
 	onDecide: DecideApproval;
 	/** Approved together with the rest of its reply; the decision is on its way. */
 	approving: boolean;
+	canAlwaysAllow: boolean;
 }) {
 	const [own, setSent] = useState<"approve" | "deny" | null>(null);
 	const sent = own ?? (approving ? "approve" : null);
@@ -2785,6 +2791,21 @@ function ApprovalCard({
 			actions={
 				open ? (
 					<>
+						{canAlwaysAllow ? (
+							<Button
+								disabled={decided !== null}
+								onClick={() => {
+									onDecide(approval.approvalId, "approve", {
+										alwaysAllow: true,
+									});
+								}}
+								size="sm"
+								title="Allow this command and its options on your computer in this workspace. Commands use each chat’s working folder. Manage rules in chat settings."
+								variant="ghost"
+							>
+								Always allow
+							</Button>
+						) : null}
 						{approval.approveAllInTurn ? (
 							<Button
 								aria-label={`Approve ${subject} and all like it in this turn`}
@@ -3879,6 +3900,49 @@ function Composer({
 												disabled={client === null || raisingMode}
 											/>
 										</>
+									) : null}
+									{state.commandRules.length > 0 && disabledReason === null ? (
+										<Collapsible>
+											<CollapsibleDefaultTrigger>
+												Saved command rules
+											</CollapsibleDefaultTrigger>
+											<CollapsibleDefaultContent>
+												<ul className="m-0 grid max-h-60 list-none gap-2 overflow-auto p-0">
+													{state.commandRules.map(({ id, machine, input }) => (
+														<li key={id} className="grid gap-1">
+															<Text role="caption" tone="secondary">
+																{sanitizeUntrustedText(machine)} ·{" "}
+																{input.workspace || input.folder
+																	? sanitizeUntrustedText(
+																			input.workspace ?? input.folder ?? "",
+																		)
+																	: "Chat’s working folder"}
+																{input.background ? " · Background" : ""}
+																{input.timeoutSeconds
+																	? ` · ${input.timeoutSeconds}s timeout`
+																	: ""}
+															</Text>
+															<code className="whitespace-pre-wrap break-all">
+																{sanitizeUntrustedText(input.command)}
+															</code>
+															<Button
+																size="sm"
+																variant="outline"
+																className="justify-self-start"
+																disabled={
+																	!client?.removeCommandRule ||
+																	client.getSnapshot().connection.phase !==
+																		"open"
+																}
+																onClick={() => client?.removeCommandRule?.(id)}
+															>
+																Remove rule
+															</Button>
+														</li>
+													))}
+												</ul>
+											</CollapsibleDefaultContent>
+										</Collapsible>
 									) : null}
 									{modelControl && (
 										<>

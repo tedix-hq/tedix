@@ -126,10 +126,11 @@ export type WorkspaceChatClient = {
 	decideApproval(
 		approvalId: string,
 		decision: ApprovalDecision,
-		options?: { likeThis?: boolean },
+		options?: { likeThis?: boolean; alwaysAllow?: boolean },
 	): void;
 	/** Remember this person's approval mode for the workspace's chat. */
 	setApprovalMode(mode: ApprovalMode): void;
+	removeCommandRule?(ruleId: string): void;
 	/**
 	 * Decide several approvals one after another, in the order given. The
 	 * object stops at the first that fails; the snapshot's `approvalRun` shows
@@ -281,7 +282,7 @@ export function createWorkspaceChatClient(
 	function decide(
 		approvalIds: string[],
 		decision: ApprovalDecision,
-		likeThis = false,
+		options?: { likeThis?: boolean; alwaysAllow?: boolean },
 	): void {
 		const run: ApprovalRun = {
 			runId: newId(),
@@ -298,7 +299,8 @@ export function createWorkspaceChatClient(
 						approvalId: only,
 						decision,
 						runId: run.runId,
-						...(likeThis ? { likeThis: true as const } : {}),
+						...(options?.likeThis ? { likeThis: true as const } : {}),
+						...(options?.alwaysAllow ? { alwaysAllow: true as const } : {}),
 					})
 				: send({
 						type: "decide_approvals",
@@ -555,6 +557,7 @@ export function createWorkspaceChatClient(
 					),
 					models: message.models ?? [],
 					approvalMode: message.approvalMode ?? null,
+					commandRules: message.commandRules ?? [],
 					viewerId: message.viewerId ?? null,
 				};
 				if (state.lastError?.code === "not_connected")
@@ -563,6 +566,10 @@ export function createWorkspaceChatClient(
 				for (const queued of outbox.values()) send(queued);
 				return;
 			}
+			case "command_rules":
+				state = { ...state, commandRules: message.rules };
+				publish();
+				return;
 			case "approval_mode":
 				state = {
 					...state,
@@ -785,7 +792,10 @@ export function createWorkspaceChatClient(
 			return clientTurnId;
 		},
 		decideApproval(approvalId, decision, options) {
-			decide([approvalId], decision, options?.likeThis === true);
+			decide([approvalId], decision, options);
+		},
+		removeCommandRule(ruleId) {
+			send({ type: "remove_command_rule", ruleId });
 		},
 		setApprovalMode(mode) {
 			send({ type: "set_approval_mode", mode });

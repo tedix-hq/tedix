@@ -254,6 +254,7 @@ import {
 	type AccountService,
 } from "./accounts";
 import { type MachineService, workspaceMachine } from "./machine";
+import { CommandRules, commandRuleScope } from "./command-rules";
 import { type PersonService, workspacePerson } from "./person";
 import {
 	WorkspaceWorkAnswerSchema,
@@ -414,6 +415,7 @@ const FRAME_TYPES = new Set([
 	"delete_conversation",
 	"read_ledger",
 	"set_approval_mode",
+	"remove_command_rule",
 	"ping",
 ]);
 const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
@@ -424,6 +426,7 @@ const SETTINGS_TTL_MS = 60_000;
 
 /** What a chat frame did not do, as the start of one sentence. */
 function frameWhat(type: string | undefined) {
+	if (type === "remove_command_rule") return "The command rule was not removed";
 	if (type === "track_work") return "The Work Item could not be tracked";
 	if (type === "change_queued_message")
 		return "The queued message was not changed";
@@ -3703,6 +3706,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			decision: "approve" | "deny";
 			by: string;
 			note?: string;
+			alwaysAllow?: true;
 		},
 	): Promise<ApprovalResult[]> {
 		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
@@ -4604,6 +4608,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			decision: "approve" | "deny";
 			by: string;
 			note?: string;
+			alwaysAllow?: true;
 			/** A file write that applies at once, not a decision made by hand. */
 			automatic?: boolean;
 			dependsOnRejected?: boolean;
@@ -4642,6 +4647,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			}),
 		);
 		try {
+			const rule = input.alwaysAllow
+				? await this.#commandRuleForDecision(scope, approval, input.by)
+				: null;
+			if (input.alwaysAllow && !rule)
+				return {
+					applied: false,
+					summary: "",
+					refusal:
+						"You can only save a rule for a command on your own computer.",
+				};
 			if (
 				approval.binding === "accounts" &&
 				["read", "write"].includes(approval.method)
@@ -4664,7 +4679,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					: undefined;
 			if (prepared && "wait" in prepared)
 				return { applied: false, summary: "", refusal: prepared.wait };
-			return await this.#applyDecision(
+			const result = await this.#applyDecision(
 				scope,
 				approval,
 				input,
@@ -4673,10 +4688,62 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				staged,
 				prepared,
 			);
+			if (rule && result.outcome?.ok) {
+				const command = result.outcome.value as {
+					status?: string;
+					error?: string;
+				};
+				if (
+					command.status === "done" ||
+					command.status === "pending" ||
+					command.status === "claimed"
+				)
+					new CommandRules(this.#store).save(input.by, approvalId, rule);
+				else
+					return {
+						...result,
+						refusal:
+							command.error ??
+							"The computer did not accept the command. The rule was not saved.",
+					};
+			}
+			return result;
 		} finally {
 			this.#deciding.delete(approvalId);
 			landed();
 		}
+	}
+
+	async #commandRuleForDecision(
+		scope: WorkspaceScope,
+		approval: ApprovalRow,
+		by: string,
+	) {
+		if (
+			approval.actor_id !== by ||
+			approval.binding !== "machine" ||
+			!approval.action_class ||
+			approval.action_class === "always"
+		)
+			return null;
+		const args = JSON.parse(approval.args) as unknown[];
+		if (boundedEventInput(args[0]) !== args[0]) return null;
+		const rule = commandRuleScope(approval.resource, approval.method, args);
+		if (!rule) return null;
+		const policy = await this.#turnPolicy(scope, approval.turn_id);
+		if (
+			!policy.personSent ||
+			!policy.machineAccess ||
+			policy.mode === "read_only"
+		)
+			return null;
+		const machine = workspaceMachine({
+			scope,
+			userId: by,
+			tediId: approval.tedi_id,
+			api: this.machineService(),
+		});
+		return (await machine.isOwn(rule.machine)) ? rule : null;
 	}
 
 	async #applyDecision(
@@ -5749,6 +5816,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					}
 					case "decide_approval":
 					case "decide_approvals": {
+						const alwaysAllow =
+							frame.type === "decide_approval" && frame.alwaysAllow === true;
+						if (
+							alwaysAllow &&
+							(frame.type !== "decide_approval" ||
+								attachment.actorKind !== "user" ||
+								attachment.scopes !== null ||
+								frame.decision !== "approve" ||
+								frame.likeThis)
+						)
+							throw new Error(
+								"Choose Always allow on the command card in the app.",
+							);
 						const approvalIds =
 							frame.type === "decide_approval"
 								? [
@@ -5765,6 +5845,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							approvalIds,
 							decision: frame.decision,
 							by: attachment.actorId,
+							...(alwaysAllow ? { alwaysAllow: true as const } : {}),
 							...(frame.type === "decide_approval" && frame.note
 								? { note: frame.note }
 								: {}),
@@ -5773,6 +5854,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						// decision changed, and where and why it stopped.
 						const at = results.findIndex((result) => result.stopped);
 						const stop = results[at]?.stopped;
+						if (alwaysAllow) this.#sendCommandRules(ws, attachment.actorId);
 						this.#control(ws, {
 							type: "approvals.decided",
 							...(frame.runId ? { runId: frame.runId } : {}),
@@ -5841,6 +5923,17 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						});
 						return;
 					}
+					case "remove_command_rule":
+						if (attachment.actorKind !== "user" || attachment.scopes !== null)
+							throw new Error("Remove saved command rules in the app.");
+						if (typeof frame.ruleId !== "string")
+							throw new Error("Name a saved command rule.");
+						new CommandRules(this.#store).remove(
+							attachment.actorId,
+							frame.ruleId,
+						);
+						this.#sendCommandRules(ws, attachment.actorId);
+						return;
 					case "set_approval_mode":
 						this.#control(ws, {
 							type: "approval_mode",
@@ -6815,6 +6908,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			models: this.configuredModels(),
 			...(workspaceUsage ? { usage: workspaceUsage } : {}),
 			...(approvalMode ? { approvalMode } : {}),
+			...(viewerId && session.scopes === null
+				? { commandRules: new CommandRules(this.#store).list(viewerId) }
+				: {}),
 			...(viewerId ? { viewerId } : {}),
 		});
 		const helloMs = Date.now() - startedAt + accessMs;
@@ -7310,6 +7406,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		/** Run against the conversation's pending layer: file writes stage. */
 		staging?: StagedCapture,
 		fileActionExpected?: WorkspaceFileState,
+		onCommandPreflight?: (ownedBySender: boolean) => void,
 	) {
 		const source: Source = {
 			surface: "workspace_object",
@@ -7341,6 +7438,31 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				requestId: `${turn.turnId}:${request.resourceId}`,
 				...request,
 			});
+		const machine =
+			accountActor && policy.personSent && policy.machineAccess
+				? workspaceMachine({
+						scope,
+						userId: accountActor.id,
+						conversationId: turn.conversationId,
+						tediId: started?.tedi_id,
+						api: this.machineService(),
+						signal: this.#running.get(turn.turnId)?.signal,
+						onCommandPreflight,
+						waitUntil: (promise) => this.ctx.waitUntil(promise),
+						followFile: codeRun
+							? (machine, read) => {
+									codeRun.files.push(() =>
+										this.#followFile(
+											turn.turnId,
+											turn.conversationId,
+											machine,
+											read,
+										),
+									);
+								}
+							: undefined,
+					})
+				: undefined;
 		return buildWorkspaceBindings({
 			memory: this.#memory,
 			data,
@@ -7453,30 +7575,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					requestConnection,
 					approvalRequestId,
 				}),
-			machine:
-				accountActor && policy.personSent && policy.machineAccess
-					? workspaceMachine({
-							scope,
-							userId: accountActor.id,
-							conversationId: turn.conversationId,
-							tediId: started?.tedi_id,
-							api: this.machineService(),
-							signal: this.#running.get(turn.turnId)?.signal,
-							waitUntil: (promise) => this.ctx.waitUntil(promise),
-							followFile: codeRun
-								? (machine, read) => {
-										codeRun.files.push(() =>
-											this.#followFile(
-												turn.turnId,
-												turn.conversationId,
-												machine,
-												read,
-											),
-										);
-									}
-								: undefined,
-						})
-					: undefined,
+			machine,
 			...(policy.personSent && !policy.machineAccess
 				? { machineUnavailable: COMPUTER_ACCESS_OFF }
 				: {}),
@@ -7604,6 +7703,30 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						computerReadsHeld: policy.shared,
 						personSent: policy.personSent,
 						approvalRequestId,
+						commandAllowed: async (call) => {
+							if (!machine || !accountActor) return false;
+							const args = Array.isArray(call.args) ? call.args : [call.args];
+							const rule = commandRuleScope(
+								call.resource,
+								call.operation,
+								args,
+							);
+							if (
+								!rule ||
+								actionClass({
+									...call,
+									args,
+									organizationId: scope.organizationId,
+								}) === "always"
+							)
+								return false;
+							const rules = new CommandRules(this.#store);
+							return (
+								rules.has(accountActor.id, rule) &&
+								(await machine.isOwn(rule.machine)) &&
+								rules.has(accountActor.id, rule)
+							);
+						},
 						approvedAll: (resource, cls) =>
 							(
 								this.#store.get<string[]>(`approve-all:${turn.turnId}`) ?? []
@@ -7691,6 +7814,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		}
 		const policy = await this.#turnPolicy(scope, turn.turnId);
 		if (!decided) this.#expireStaged(turn.conversationId);
+		let ownComputer = false;
 		const target = this.#bindings(
 			scope,
 			turn,
@@ -7698,6 +7822,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			approvalRequestId,
 			undefined,
 			fileActionExpected,
+			(ownedBySender) => {
+				ownComputer = ownedBySender;
+			},
 		)[binding as BindingName] as Record<string, unknown>;
 		const fn = target[method];
 		if (typeof fn !== "function")
@@ -8016,6 +8143,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					),
 					...(target ? { target: { id: target.id, title: target.title } } : {}),
 					...(appliesNow ? { automatic: true as const } : {}),
+					...(ownComputer &&
+					policy.mode !== "read_only" &&
+					cls !== "always" &&
+					boundedEventInput(request) === request &&
+					commandRuleScope(error.record.resource, method, args)
+						? { canAlwaysAllowCommand: true as const }
+						: {}),
 					// What Tedix always asks for is decided one at a time.
 					...(!appliesNow && cls !== "always"
 						? { approveAllInTurn: true as const }
@@ -8201,6 +8335,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				orgDefault,
 			);
 		return { mode: capApprovalMode(picked, highest), highest };
+	}
+
+	#sendCommandRules(ws: WebSocket, userId: string) {
+		this.#control(ws, {
+			type: "command_rules",
+			rules: new CommandRules(this.#store).list(userId),
+		});
 	}
 
 	/** Remembers a person's approval mode for this workspace's chat. */
