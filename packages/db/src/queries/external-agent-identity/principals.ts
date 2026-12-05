@@ -17,7 +17,19 @@ import {
 } from "@tedix/api-contract/schemas/external-agent-identity";
 import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, desc, eq, getColumns, inArray, ne, or, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	exists,
+	getColumns,
+	gt,
+	inArray,
+	isNull,
+	ne,
+	or,
+	sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
@@ -168,14 +180,36 @@ export async function rebindExternalAgentM2mCredential(
 		principalId: string;
 		credentialBindingId: string;
 		expectedCredentialBindingId: string;
+		expectedCredentialBindingType?: "api_key" | "aih_m2m";
 		metadata: Record<string, JsonValue>;
 		updatedAt: string;
 	},
 ): Promise<ExternalAgentPrincipal | null> {
 	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
+	const apiKeys = coreTable(db, d1ApiKeys);
+	const activeLegacyKey =
+		params.expectedCredentialBindingType === "api_key"
+			? exists(
+					db
+						.select({ id: apiKeys.id })
+						.from(apiKeys)
+						.where(
+							and(
+								eq(apiKeys.id, params.expectedCredentialBindingId),
+								eq(apiKeys.organizationId, params.organizationId),
+								eq(apiKeys.status, "active"),
+								or(
+									isNull(apiKeys.expiresAt),
+									gt(apiKeys.expiresAt, params.updatedAt),
+								),
+							),
+						),
+				)
+			: undefined;
 	const [row] = await db
 		.update(externalAgentPrincipals)
 		.set({
+			credentialBindingType: "aih_m2m",
 			credentialBindingId: params.credentialBindingId,
 			metadata: params.metadata,
 			updatedAt: params.updatedAt,
@@ -184,8 +218,12 @@ export async function rebindExternalAgentM2mCredential(
 			and(
 				eq(externalAgentPrincipals.organizationId, params.organizationId),
 				eq(externalAgentPrincipals.id, params.principalId),
-				eq(externalAgentPrincipals.credentialBindingType, "aih_m2m"),
+				eq(
+					externalAgentPrincipals.credentialBindingType,
+					params.expectedCredentialBindingType ?? "aih_m2m",
+				),
 				eq(externalAgentPrincipals.status, "active"),
+				activeLegacyKey,
 				eq(
 					externalAgentPrincipals.credentialBindingId,
 					params.expectedCredentialBindingId,

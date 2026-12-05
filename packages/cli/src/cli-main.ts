@@ -393,13 +393,17 @@ export async function main() {
 			return;
 		}
 		if (subcommand === "start") {
-			const configured = externalAgentStatus(workspace).configured === true;
-			// An existing profile needs the owner once more only to learn a new
-			// organization name (e.g. the slug in TEDIX_ORGANIZATION).
 			const organization =
 				options.organization ?? process.env.TEDIX_ORGANIZATION?.trim();
+			const status = externalAgentStatus(
+				workspace,
+				organization,
+				options.agentHarness,
+			);
+			const configured = status.configured === true;
 			const ownerNeeded =
 				!configured ||
+				status.credentialKind === "api_key" ||
 				Boolean(
 					organization &&
 					!externalAgentNamesOrganization(workspace, organization),

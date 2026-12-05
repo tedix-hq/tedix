@@ -236,7 +236,7 @@ function pruneCompanionCredentials(
  */
 export interface PendingBootstrapApproval {
 	approvalRequestId: string;
-	/** The exact `create_api_key` arguments the approval is bound to. */
+	/** The exact enrollment arguments the approval is bound to. */
 	input: Record<string, unknown>;
 	requestedAt: string;
 }
@@ -814,6 +814,32 @@ export function writeExternalAgentProfile(
 			...profile,
 			sessions: { ...current?.sessions, ...profile.sessions },
 		};
+	});
+}
+
+/** Replace the legacy credential while keeping sessions written by other processes. */
+export function migrateExternalAgentProfile(
+	workspace: string,
+	legacy: StoredExternalAgentProfile,
+	aihClient: StoredAihClient,
+	organizationAliases: string[],
+): StoredExternalAgentProfile {
+	return mutateStore(undefined, (store) => {
+		const current = store.workspaces[workspace];
+		if (!current)
+			throw new Error(
+				"External-agent profile disappeared during stored-key migration.",
+			);
+		assertProfileIdentity(current, legacy);
+		const updated = {
+			...current,
+			organizationAliases,
+			apiKeyId: "",
+			rawApiKey: undefined,
+			aihClient,
+		};
+		store.workspaces[workspace] = updated;
+		return updated;
 	});
 }
 

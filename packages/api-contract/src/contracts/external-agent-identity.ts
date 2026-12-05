@@ -137,6 +137,12 @@ export const externalAgentIdentityContract = oc
 						credentialBindingType:
 							ExternalAgentGovernedCredentialBindingTypeSchema,
 						credentialBindingId: z.string().min(1).max(200).optional(),
+						migrateStoredKey: z
+							.object({
+								principalId: z.string().min(1).max(200),
+								apiKeyId: z.string().min(1).max(200),
+							})
+							.optional(),
 						mcpServerUrl: z.url().optional(),
 						scopes: ExternalAgentScopesSchema.optional(),
 						metadata: ExternalAgentPrincipalMetadataSchema.optional(),
@@ -150,6 +156,12 @@ export const externalAgentIdentityContract = oc
 									message:
 										"An aih_m2m binding requires mcpServerUrl and scopes",
 								});
+						} else if (input.migrateStoredKey) {
+							ctx.addIssue({
+								code: "custom",
+								path: ["migrateStoredKey"],
+								message: "Migration requires an aih_m2m binding",
+							});
 						} else if (!input.credentialBindingId) {
 							ctx.addIssue({
 								code: "custom",

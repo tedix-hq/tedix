@@ -27,6 +27,7 @@ import {
 	writeBootstrapApproval,
 	discardExternalAgentCredential,
 	laneAgentStoreActive,
+	migrateExternalAgentProfile,
 	readExternalAgentCredentialEntry,
 	writeExternalAgentCredential,
 	removeExternalAgentSession,
@@ -950,7 +951,16 @@ async function startExternalAgentSessionLocked(
 			);
 		}
 	}
-	if (!profile) {
+	const legacyProfile =
+		!enrollOnly &&
+		profile?.rawApiKey &&
+		!profile.aihClient &&
+		profile.credentialSource !== "proxy" &&
+		options.oauthBearer &&
+		options.workspaceCredential
+			? profile
+			: null;
+	if (!profile || legacyProfile) {
 		if (!options.oauthBearer || !options.workspaceCredential) {
 			throw new Error(
 				"A signed-in owner is required for first-time external-agent bootstrap.",
@@ -961,8 +971,10 @@ async function startExternalAgentSessionLocked(
 				? undefined
 				: (tuple?.harness ?? options.harness);
 		const agentKey =
-			options.agentKey?.trim() || defaultLocalPrincipalKey(localHarness);
-		const explicitDisplayName = options.displayName?.trim();
+			legacyProfile?.key ??
+			(options.agentKey?.trim() || defaultLocalPrincipalKey(localHarness));
+		const explicitDisplayName =
+			legacyProfile?.displayName ?? options.displayName?.trim();
 		const displayName =
 			explicitDisplayName || localPrincipalDisplayName(localHarness);
 		if (!/^[a-z0-9][a-z0-9_-]{0,119}$/i.test(agentKey)) {
@@ -1009,6 +1021,10 @@ async function startExternalAgentSessionLocked(
 				throw new Error(
 					`Cannot enroll for organization "${options.organization}" using a workspace for "${organization.id}". Choose the workspace for the runner's organization.`,
 				);
+			if (legacyProfile && organization.id !== legacyProfile.organizationId)
+				throw new Error(
+					"Stored-key migration requires the runner's organization.",
+				);
 			// The principal is bound to its own AIH M2M client, never to an API
 			// key. That client's token authorizes only the session exchange; the
 			// session credential the exchange issues carries the resource-bound
@@ -1016,9 +1032,10 @@ async function startExternalAgentSessionLocked(
 			const requestedScopes = [...new Set(options.scopes ?? [])];
 			const requested = resolveExternalAgentBootstrapScopes(requestedScopes);
 			const scopes =
-				requested.length > 0
+				legacyProfile?.scopes ??
+				(requested.length > 0
 					? requested
-					: [...CAPABILITY_SCOPES, "connections.execute"];
+					: [...CAPABILITY_SCOPES, "connections.execute"]);
 			// The machine name the dispatcher reports its lanes under, so the
 			// Auto approval rule can recognize enrollment from a machine that
 			// already runs the owner's lanes.
@@ -1030,9 +1047,15 @@ async function startExternalAgentSessionLocked(
 				key: agentKey,
 				displayName,
 				credentialBindingType: "aih_m2m",
-				mcpServerUrl: organization.mcpUrl,
+				mcpServerUrl: legacyProfile?.mcpUrl ?? organization.mcpUrl,
 				scopes,
 				metadata: { provisionedBy: "tedix-cli", machineName },
+				...(legacyProfile && {
+					migrateStoredKey: {
+						principalId: legacyProfile.principalId,
+						apiKeyId: legacyProfile.apiKeyId,
+					},
+				}),
 			};
 			// Enrolling an identity may be human-reserved, so a first bootstrap may
 			// park here. Hostname changes can alter the generated display and
@@ -1127,33 +1150,47 @@ async function startExternalAgentSessionLocked(
 					"create_external_agent_principal",
 				),
 			};
-			profile = {
-				organizationId: organization.id,
-				organizationAliases: organization.aliases,
-				principalId: requiredString(
-					principal.id,
-					"principal id",
-					"create_external_agent_principal",
-				),
-				key: agentKey,
-				displayName: enrolledDisplayName,
-				apiKeyId: "",
-				aihClient,
-				// The API leaves out connection scopes the resource does not
-				// register; keep what the identity actually holds.
-				scopes:
-					isRecord(principal.metadata) &&
-					Array.isArray(principal.metadata.allowedScopes)
-						? principal.metadata.allowedScopes.filter(
-								(scope): scope is string => typeof scope === "string",
-							)
-						: scopes,
-				mcpUrl: organization.mcpUrl,
-				createdAt: new Date().toISOString(),
-				displayNameConfirmedAt: new Date().toISOString(),
-				sessions: {},
-			};
-			writeExternalAgentProfile(slot, profile);
+			const principalId = requiredString(
+				principal.id,
+				"principal id",
+				"create_external_agent_principal",
+			);
+			if (legacyProfile) {
+				if (principalId !== legacyProfile.principalId)
+					throw new Error(
+						"Stored-key migration returned a different principal.",
+					);
+				profile = migrateExternalAgentProfile(
+					slot,
+					legacyProfile,
+					aihClient,
+					organization.aliases,
+				);
+			} else {
+				profile = {
+					organizationId: organization.id,
+					organizationAliases: organization.aliases,
+					principalId,
+					key: agentKey,
+					displayName: enrolledDisplayName,
+					apiKeyId: "",
+					aihClient,
+					// The API leaves out connection scopes the resource does not
+					// register; keep what the identity actually holds.
+					scopes:
+						isRecord(principal.metadata) &&
+						Array.isArray(principal.metadata.allowedScopes)
+							? principal.metadata.allowedScopes.filter(
+									(scope): scope is string => typeof scope === "string",
+								)
+							: scopes,
+					mcpUrl: organization.mcpUrl,
+					createdAt: new Date().toISOString(),
+					displayNameConfirmedAt: new Date().toISOString(),
+					sessions: {},
+				};
+				writeExternalAgentProfile(slot, profile);
+			}
 		} finally {
 			await ownerClient.close();
 		}
@@ -1205,10 +1242,13 @@ async function startExternalAgentSessionLocked(
 
 export function externalAgentStatus(
 	workspace: string,
+	organization?: string,
+	harness?: string,
 ): Record<string, unknown> {
 	const { profile, session } = sessionProfile(
 		workspace,
-		resolveAgentSession()?.session,
+		harness ? `${harness}:start` : resolveAgentSession()?.session,
+		organization,
 	);
 	if (!profile) return { configured: false, workspace };
 	return {

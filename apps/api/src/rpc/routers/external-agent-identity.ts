@@ -452,6 +452,7 @@ async function createM2mPrincipal(
 		mcpServerUrl?: string;
 		scopes?: string[];
 		metadata?: Record<string, unknown>;
+		migrateStoredKey?: { principalId: string; apiKeyId: string };
 	},
 ) {
 	if (!input.mcpServerUrl || !input.scopes?.length)
@@ -465,6 +466,41 @@ async function createM2mPrincipal(
 		organizationId,
 		input.mcpServerUrl,
 	);
+	const migration = input.migrateStoredKey;
+	let existing: Awaited<ReturnType<typeof getExternalAgentPrincipalByKey>> =
+		null;
+	if (migration) {
+		if (actor.type !== "user" || context.externalAgentPrincipalId) {
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Stored-key migration requires human owner/admin authority",
+			);
+		}
+		existing = await getExternalAgentPrincipalByKey(context.db, {
+			organizationId,
+			key: input.key,
+		});
+		const legacy =
+			existing?.credentialBindingType === "api_key" &&
+			existing.credentialBindingId === migration.apiKeyId;
+		const retry =
+			existing?.metadata.migratedApiKeyId === migration.apiKeyId &&
+			existing.metadata.aihMcpServerUrl === mcpServerUrl &&
+			m2mBinding(existing);
+		if (
+			!existing ||
+			existing.id !== migration.principalId ||
+			existing.status !== "active" ||
+			existing.metadata.provisionedBy !== "tedix-cli" ||
+			(!legacy && !retry)
+		) {
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Stored key does not match an active CLI-enrolled principal",
+			);
+		}
+		enforceApiKeyScopeCeiling(input.scopes, existing.metadata);
+	}
 	const mcpServer = await loadMcpServerRegistration(aihEnv, mcpServerId, {
 		fresh: true,
 	});
@@ -495,6 +531,21 @@ async function createM2mPrincipal(
 		aihEnv.DESCOPE_PROJECT_ID,
 		DESCOPE_MANAGEMENT_BASE_URL,
 	);
+	const bindingMetadata = {
+		allowedScopes: scopes,
+		aihClientId: client.clientId,
+		aihMcpServerId: mcpServerId,
+		aihMcpServerUrl: mcpServerUrl,
+	};
+	const bindIdentity = (principalId: string) =>
+		bindPrincipalIdentity(context.db, {
+			organizationId,
+			principalType: "external_agent",
+			principalId,
+			provider: "descope",
+			issuer,
+			subject: client.clientId,
+		});
 	try {
 		let principal: Awaited<ReturnType<typeof createExternalAgentPrincipal>>;
 		let superseded: {
@@ -502,71 +553,86 @@ async function createM2mPrincipal(
 			clientId: string;
 			mcpServerId: string;
 		} | null = null;
-		try {
-			principal = await createExternalAgentPrincipal(context.db, {
-				id: crypto.randomUUID(),
-				organizationId,
-				key: input.key,
-				displayName: input.displayName,
-				credentialBindingType: "aih_m2m",
-				credentialBindingId: client.id,
-				createdByType: actor.type === "api_key" ? "api_key" : "user",
-				createdById: actor.id,
-				metadata: {
-					...(input.metadata === undefined ? {} : toJsonRecord(input.metadata)),
-					allowedScopes: scopes,
-					aihClientId: client.clientId,
-					aihMcpServerId: mcpServerId,
-					aihMcpServerUrl: mcpServerUrl,
-				},
-				createdAt: new Date().toISOString(),
-			});
-		} catch (error) {
-			// Re-enrollment: the key already belongs to an active aih_m2m
-			// principal on this resource. Its once-only credential went to an
-			// earlier run that may be gone, so the approved call rotates the
-			// binding to the client just minted and returns its secret once.
-			const reenrollable = await reenrollableM2mPrincipal(context.db, {
-				organizationId,
-				key: input.key,
-				mcpServerUrl,
-			});
-			if (
-				!(error instanceof ExternalAgentIdentityError) ||
-				error.reason !== "binding_conflict" ||
-				!reenrollable
-			) {
-				if (error instanceof ExternalAgentIdentityError)
-					rethrowIdentityError(error);
-				throw error;
-			}
-			const prior = m2mBinding(reenrollable)!;
+		if (migration && existing) {
+			await bindIdentity(existing.id);
 			const rebound = await rebindExternalAgentM2mCredential(context.db, {
 				organizationId,
-				principalId: reenrollable.id,
+				principalId: existing.id,
 				credentialBindingId: client.id,
-				expectedCredentialBindingId: prior.clientRecordId,
+				expectedCredentialBindingId: existing.credentialBindingId,
+				expectedCredentialBindingType: m2mBinding(existing)
+					? "aih_m2m"
+					: "api_key",
 				metadata: {
-					...reenrollable.metadata,
-					allowedScopes: scopes,
-					aihClientId: client.clientId,
-					aihMcpServerId: mcpServerId,
-					aihMcpServerUrl: mcpServerUrl,
+					...existing.metadata,
+					...bindingMetadata,
+					migratedApiKeyId: migration.apiKeyId,
 				},
 				updatedAt: new Date().toISOString(),
 			});
-			if (!rebound) rethrowIdentityError(error);
+			if (!rebound)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Stored-key binding changed during migration or the key is inactive",
+				);
 			principal = rebound;
-			superseded = prior;
+			superseded = m2mBinding(existing);
+		} else {
+			try {
+				principal = await createExternalAgentPrincipal(context.db, {
+					id: crypto.randomUUID(),
+					organizationId,
+					key: input.key,
+					displayName: input.displayName,
+					credentialBindingType: "aih_m2m",
+					credentialBindingId: client.id,
+					createdByType: actor.type === "api_key" ? "api_key" : "user",
+					createdById: actor.id,
+					metadata: {
+						...(input.metadata === undefined
+							? {}
+							: toJsonRecord(input.metadata)),
+						...bindingMetadata,
+					},
+					createdAt: new Date().toISOString(),
+				});
+			} catch (error) {
+				// Re-enrollment: the key already belongs to an active aih_m2m
+				// principal on this resource. Its once-only credential went to an
+				// earlier run that may be gone, so the approved call rotates the
+				// binding to the client just minted and returns its secret once.
+				const reenrollable = await reenrollableM2mPrincipal(context.db, {
+					organizationId,
+					key: input.key,
+					mcpServerUrl,
+				});
+				if (
+					!(error instanceof ExternalAgentIdentityError) ||
+					error.reason !== "binding_conflict" ||
+					!reenrollable
+				) {
+					if (error instanceof ExternalAgentIdentityError)
+						rethrowIdentityError(error);
+					throw error;
+				}
+				const prior = m2mBinding(reenrollable)!;
+				const rebound = await rebindExternalAgentM2mCredential(context.db, {
+					organizationId,
+					principalId: reenrollable.id,
+					credentialBindingId: client.id,
+					expectedCredentialBindingId: prior.clientRecordId,
+					metadata: {
+						...reenrollable.metadata,
+						...bindingMetadata,
+					},
+					updatedAt: new Date().toISOString(),
+				});
+				if (!rebound) rethrowIdentityError(error);
+				principal = rebound;
+				superseded = prior;
+			}
+			await bindIdentity(principal.id);
 		}
-		await bindPrincipalIdentity(context.db, {
-			organizationId,
-			principalType: "external_agent",
-			principalId: principal.id,
-			provider: "descope",
-			issuer,
-			subject: client.clientId,
-		});
 		if (superseded) {
 			await revokePrincipalIdentity(context.db, {
 				provider: "descope",

@@ -94,7 +94,7 @@ beforeEach(async () => {
 		credentialBindingId: "legacy-key",
 		createdByType: "user",
 		createdById: "fixture-owner",
-		metadata: {},
+		metadata: { provisionedBy: "tedix-cli", allowedScopes: ["mcp:work.read"] },
 	});
 	vi.mocked(loadDescopeMcpServer).mockResolvedValue({
 		approvedScopes: {
@@ -198,6 +198,41 @@ const tuple = {
 };
 
 describe("external-agent M2M binding", () => {
+	it("migrates only the exact active legacy binding and preserves its principal and scope ceiling", async () => {
+		const owner = client(context({ type: "user" }));
+		const input = {
+			organizationId: ORG,
+			key: "legacy",
+			displayName: "Legacy key principal",
+			credentialBindingType: "aih_m2m" as const,
+			mcpServerUrl: RESOURCE,
+			scopes: ["mcp:work.read"],
+			migrateStoredKey: { principalId: KEY_PRINCIPAL, apiKeyId: "legacy-key" },
+		};
+		await expect(
+			owner.createPrincipal({
+				...input,
+				migrateStoredKey: { ...input.migrateStoredKey, apiKeyId: "other-key" },
+			}),
+		).rejects.toThrow("does not match");
+		await expect(
+			owner.createPrincipal({
+				...input,
+				scopes: ["mcp:work.write"],
+			}),
+		).rejects.toThrow("scope");
+		expect(createDescopeMcpServerClient).not.toHaveBeenCalled();
+
+		const migrated = await owner.createPrincipal(input);
+		expect(migrated).toMatchObject({
+			id: KEY_PRINCIPAL,
+			credentialBindingType: "aih_m2m",
+			credentialBindingId: BINDING.id,
+			metadata: { allowedScopes: ["mcp:work.read"] },
+		});
+		expect(migrated.credential?.clientId).toBe(BINDING.clientId);
+	});
+
 	it("binds a new principal to its own AIH client and returns the secret once", async () => {
 		const created = await bootstrapM2m();
 		expect(created.credentialBindingType).toBe("aih_m2m");

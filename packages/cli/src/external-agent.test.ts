@@ -1299,6 +1299,70 @@ describe("external-agent CLI session", () => {
 		).not.toContain("m2m-exchange-bearer");
 	});
 
+	test("starts a stored-key profile with its own M2M binding after enrollment", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		process.env.TEDIX_CONFIG_DIR = configDir;
+		process.env.TEDIX_AGENT_SESSION = "codex:session-1";
+		const apiKeyId = "22222222-2222-4222-8222-222222222222";
+		const scopes = ["mcp:work.read"];
+		writeExternalAgentProfile("tedix", {
+			organizationId: ORG,
+			principalId: PRINCIPAL,
+			key: "codex-ada",
+			displayName: "Ada Codex",
+			apiKeyId,
+			rawApiKey: "sk_external_secret",
+			scopes,
+			mcpUrl: M2M.resource,
+			createdAt: "2026-07-22T00:00:00.000Z",
+			sessions: {},
+		});
+		const started = await startExternalAgentSession({
+			workspace: "tedix",
+			workspaceCredential: { loginId: "owner", org: "org_tedix" },
+			mcpUrl: M2M.resource,
+			oauthBearer: "oauth",
+			harness: "codex",
+			harnessVersion: "1.2.3",
+			modelProvider: "openai",
+			modelId: "gpt-5.6",
+			modelVersion: "2026-07-22",
+			createClient: () => ({
+				runCode: async (source) => {
+					const args = JSON.parse(
+						/create_external_agent_principal\((.*)\)$/s.exec(source)![1]!,
+					);
+					expect(args.migrateStoredKey).toEqual({
+						principalId: PRINCIPAL,
+						apiKeyId,
+					});
+					expect(args.scopes).toEqual(scopes);
+					return principalResult();
+				},
+				close: async () => {},
+			}),
+			fetch: m2mFetch((_url, init) => {
+				const headers = new Headers(init?.headers);
+				expect(headers.get("Authorization")).toBe("Bearer m2m-exchange-bearer");
+				expect(headers.get("X-API-Key")).toBeNull();
+				return exchangeResponse();
+			}),
+			listWorkspaces: async () => [
+				{
+					org: ORG,
+					slug: "tedix",
+					name: "Tedix",
+					gatewayUrl: M2M.resource,
+					descopeTenantId: "org_tedix",
+				},
+			],
+		});
+		expect(started.profile.principalId).toBe(PRINCIPAL);
+		expect(externalAgentStatus("tedix").credentialKind).toBe("aih_m2m");
+		expect(readExternalAgentProfile("tedix")?.rawApiKey).toBeUndefined();
+	});
+
 	test("retries issuance contention beyond the former fixed ceiling", async () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);

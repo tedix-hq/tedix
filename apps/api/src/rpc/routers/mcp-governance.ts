@@ -1156,7 +1156,11 @@ async function ownerMachineEnrollmentAutoApproves(
 			? organizationMetadata.defaultApprovalMode
 			: WORK_DELEGATION_DEFAULTS.approvalMode;
 	if (approvalMode !== "auto") return false;
-	if (input.args.credentialBindingType !== "aih_m2m") return false;
+	if (
+		input.args.credentialBindingType !== "aih_m2m" ||
+		input.args.migrateStoredKey
+	)
+		return false;
 	const argsMetadata =
 		input.args.metadata &&
 		typeof input.args.metadata === "object" &&
