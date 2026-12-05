@@ -225,7 +225,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					} as T;
 				control.events.push(verb);
 				let response: unknown = {};
-				if (verb === "dispatch-list") {
+				if (verb === "list") {
 					const query = JSON.parse(args[args.indexOf("--input") + 1]!);
 					const executors = Array.isArray(query.executor)
 						? query.executor
@@ -255,7 +255,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						reason: null,
 					});
 				}
-				if (verb === "dispatch-reassign") {
+				if (verb === "edit") {
 					if (control.reassignError) throw control.reassignError;
 					const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 					const target = itemById(args[6]);
@@ -275,16 +275,18 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						},
 					};
 				}
-				if (verb === "dispatch-get")
+				if (verb === "get")
 					response = { workItem: itemById(args[6]), comments: [] };
-				if (verb === "dispatch-attempts")
+				if (verb === "attempts")
 					response = { data: control.history, nextCursor: null };
-				if (verb === "show")
+				if (verb === "runner-rules-skill")
 					response = {
-						id: "rules",
-						revision: 1,
-						content: "Keep scope",
-						lifecycleState: "active",
+						entry: {
+							id: "rules",
+							revision: 1,
+							content: "Keep scope",
+							lifecycleState: "active",
+						},
 					};
 				if (verb === "readiness") response = { ready: true };
 				if (verb === "runner-rules")
@@ -906,9 +908,9 @@ it.each([false, true])(
 		expect(f.item.metadata?.idleReassignment).toMatchObject({
 			detail: expect.stringContaining("general"),
 		});
-		expect(
-			f.control.events.filter((event) => event === "dispatch-reassign"),
-		).toHaveLength(1);
+		expect(f.control.events.filter((event) => event === "edit")).toHaveLength(
+			1,
+		);
 		await Promise.all([codex.tick(), claude.tick()]);
 		await Promise.all([codex.drain(), claude.drain()]);
 		expect(f.control.launches).toHaveLength(1);
@@ -961,9 +963,7 @@ it("backs off a refused Auto claim across restart and starts the next ready item
 	const restarted = f.create({ executor: "codex", coordinated: true });
 	await restarted.tick();
 	await restarted.drain();
-	expect(
-		f.control.events.filter((event) => event === "dispatch-reassign"),
-	).toHaveLength(1);
+	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(1);
 	// The same failure backs off further after the retry becomes due.
 	receipt.preparationFailure.retryAt = 0;
 	writeFileSync(path, JSON.stringify(receipt));
@@ -1101,7 +1101,7 @@ printf '%s\n' 'TEDIX_LANE_RESULT ${JSON.stringify(result)}'
 	}
 	expect(f.control.launches).toHaveLength(1);
 	expect(f.control.events.indexOf("choose-tool")).toBeLessThan(
-		f.control.events.indexOf("dispatch-reassign"),
+		f.control.events.indexOf("edit"),
 	);
 	expect(f.control.admittedSession).toStartWith(`${executor}:`);
 	expect(f.control.settledSession).toBe(f.control.admittedSession);
@@ -1133,9 +1133,7 @@ it("routes Auto to the sole eligible alternate when the preferred harness is at 
 		markAtCap(directory, "codex");
 	await Promise.all([codex.tick(), claude.tick()]);
 	expect(f.item.executorId).toBe("claude-code");
-	expect(
-		f.control.events.filter((event) => event === "dispatch-reassign"),
-	).toHaveLength(1);
+	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(1);
 	await Promise.all([codex.tick(), claude.tick()]);
 	await Promise.all([codex.drain(), claude.drain()]);
 	expect(f.control.launches).toHaveLength(1);
@@ -1168,7 +1166,7 @@ it("keeps Auto unassigned while every eligible harness is at its cap", async () 
 	await Promise.all([codex.tick(), claude.tick()]);
 	await Promise.all([codex.tick(), claude.tick()]);
 	expect(f.item.executorId).toBe("any-local");
-	expect(f.control.events).not.toContain("dispatch-reassign");
+	expect(f.control.events).not.toContain("edit");
 	expect(f.control.events).not.toContain("choose-tool");
 	expect(f.control.launches).toHaveLength(0);
 	expect(f.control.threads).toHaveLength(0);
@@ -1197,9 +1195,7 @@ it("enforces the running cap on the fallback when tool selection fails", async (
 	await Promise.all([codex.tick(), claude.tick()]);
 	expect(f.control.events).toContain("choose-tool");
 	expect(f.item.executorId).toBe("claude-code");
-	expect(
-		f.control.events.filter((event) => event === "dispatch-reassign"),
-	).toHaveLength(1);
+	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(1);
 });
 
 it("runs dispatch-plan pinned Work on its declared executor and model and skips it on other named lanes", async () => {
@@ -1327,7 +1323,7 @@ it("leaves Auto work to its project duty in another repository", async () => {
 	await runner.tick();
 	await runner.startRequested(f.item.id);
 	await runner.drain();
-	expect(f.control.events).not.toContain("dispatch-reassign");
+	expect(f.control.events).not.toContain("edit");
 	expect(f.control.launches).toHaveLength(0);
 });
 

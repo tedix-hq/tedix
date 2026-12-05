@@ -106,7 +106,7 @@ export function readyCount(output: string): number {
 		page.data.length !== Math.min(total, 1) ||
 		(total > 0 && page.data[0]?.dispatchState !== "ready")
 	)
-		throw new Error("Invalid dispatch-list ready count");
+		throw new Error("Invalid list ready count");
 	return total;
 }
 
@@ -235,7 +235,7 @@ function tick(args: WatchdogArgs, simulationLogs?: string) {
 			run("tedix", [
 				...selectors,
 				"work",
-				"dispatch-list",
+				"list",
 				"--input",
 				'{"disposition":"accepted","dispatchReadyOnly":true,"limit":1}',
 				"--json",

@@ -107,6 +107,7 @@ const TEST_ENDPOINTS: Record<string, string> = {
 	report_dispatcher_health: "dispatcherHealth/report",
 	list_dispatcher_health: "dispatcherHealth/list",
 	get_runner_rules: "dispatcherHealth/getRunnerRules",
+	get_skills_for_mcp: "skills/getForMcp",
 	get_runner_policy: "dispatcherHealth/getRunnerPolicy",
 	list_runner_policy_revisions: "dispatcherHealth/listRunnerPolicyRevisions",
 	set_runner_policy: "dispatcherHealth/setRunnerPolicy",
@@ -1536,16 +1537,13 @@ describe("factory control verbs", () => {
 		await expect(runWork(`show ${ITEM}`, ctx)).rejects.toThrow(
 			`tedix work context ${ITEM} or tedix work readiness ${ITEM}`,
 		);
-		await expect(runWork(`dispatch-hold ${ITEM}`, ctx)).rejects.toThrow(
-			'"laneDispatch":{"state":"held","reason":"Needs review"}',
-		);
 		await expect(runWork("epic-attach", ctx)).rejects.toThrow(
 			"includeParameters:true",
 		);
 		expect(sources).toEqual([]);
 	});
 
-	test("lists epics with open counts across attachment pages and preserves legacy reads", async () => {
+	test("lists epics with open counts across attachment pages", async () => {
 		for (const all of [false, true]) {
 			const { ctx, sources } = makeContext({ all }, undefined, (source) => {
 				if (source.includes("list_work_cases"))
@@ -1596,15 +1594,23 @@ describe("factory control verbs", () => {
 				sources.filter((source) => source.includes("get_work_case")),
 			).toHaveLength(2);
 		}
-		for (const verb of ["epic-get", "case-get"]) {
-			const { ctx, sources } = makeContext();
-			expect((await capture(`${verb} ${ITEM}`, ctx)).code).toBe(0);
-			expect(sources[0]).toContain(`work.get_work_case({"caseId":"${ITEM}"})`);
-		}
 	});
 
-	test("rejects removed milestone commands without provider calls", async () => {
+	test("rejects removed commands without provider calls", async () => {
 		for (const verb of [
+			"case-list",
+			"case-get",
+			"case-create",
+			"case-stage",
+			"case-close",
+			"case-attach",
+			"dispatch-list",
+			"dispatch-idle-list",
+			"dispatch-get",
+			"dispatch-attempts",
+			"dispatch-events",
+			"dispatch-reassign",
+			"dispatch-hold",
 			"milestone-list",
 			"milestone-create",
 			"milestone-update",
@@ -1615,12 +1621,80 @@ describe("factory control verbs", () => {
 				input: JSON.stringify({ id: ITEM }),
 			});
 			expect(workVerbNames()).not.toContain(verb);
+			expect(workUsage()).not.toContain(verb);
 			await expect(runWork(verb, ctx)).rejects.toThrow(
 				`Unknown work verb "${verb}"`,
 			);
 			expect(sources).toEqual([]);
 		}
 		expect(workUsage()).not.toContain("milestone");
+	});
+
+	test("canonical commands preserve native filters, fences and response shapes", async () => {
+		for (const [args, tool, input, expectedInput, response] of [
+			[
+				"list",
+				"list_work_items",
+				{ executor: ["tedi"], dispatchReadyOnly: true },
+				{
+					executor: ["tedi"],
+					dispatchReadyOnly: true,
+					executorType: "external_agent",
+				},
+				{ data: [], pagination: { hasMore: false } },
+			],
+			[
+				`get ${ITEM}`,
+				"get_work_items_by_id",
+				{},
+				{ id: ITEM },
+				{ workItem: { id: ITEM, version: 2 }, comments: [] },
+			],
+			[
+				`attempts ${ITEM}`,
+				"list_work_item_attempts",
+				{ limit: 1 },
+				{ limit: 1, id: ITEM },
+				{
+					data: [{ id: ATTEMPT }],
+					nextCursor: { id: ATTEMPT, at: "2030-01-01T00:00:00Z" },
+				},
+			],
+			[
+				`events ${ITEM}`,
+				"list_work_item_events",
+				{ afterSequence: 7 },
+				{ afterSequence: 7, id: ITEM },
+				{ events: [], nextSequence: 8 },
+			],
+			[
+				`edit ${ITEM}`,
+				"update_work_item_specification",
+				{
+					expectedWorkItemVersion: 1,
+					laneDispatch: { state: "held", reason: "Needs review" },
+				},
+				{
+					expectedWorkItemVersion: 1,
+					laneDispatch: { state: "held", reason: "Needs review" },
+					id: ITEM,
+				},
+				{ id: ITEM, version: 2 },
+			],
+		] as const) {
+			const { ctx, sources } = makeContext(
+				{ input: JSON.stringify(input) },
+				undefined,
+				() => response,
+			);
+			const result = await capture(args, ctx);
+			expect(result.code).toBe(0);
+			expect(sources).toHaveLength(1);
+			expect(sources[0]).toContain(
+				`work.${tool}(${JSON.stringify(expectedInput)})`,
+			);
+			expect(JSON.parse(result.out[0]!)).toEqual(response);
+		}
 	});
 
 	test("routes dispatcher health and runner policy through the dispatcher namespace", async () => {
@@ -1663,9 +1737,9 @@ describe("factory control verbs", () => {
 	test("exposes every first-class operator domain without legacy board verbs", () => {
 		const verbs = workVerbNames();
 		for (const verb of [
-			"case-create",
-			"case-stage",
-			"case-close",
+			"epic-create",
+			"epic-stage",
+			"epic-close",
 			"dispatcher-health-record",
 			"approval-decide",
 			"approval-audit-list",
@@ -1827,7 +1901,7 @@ describe("factory control verbs", () => {
 			const path = join(directory, "case.json");
 			writeFileSync(path, JSON.stringify({ caseId: ITEM }));
 			const { ctx, sources } = makeContext({ input: `@${path}` });
-			expect(await runWork("case-get", ctx)).toBe(0);
+			expect(await runWork("epic-get", ctx)).toBe(0);
 			expect(sources[0]).toContain("work.get_work_case");
 			expect(sources[0]).toContain(`"caseId":"${ITEM}"`);
 		} finally {
@@ -1845,7 +1919,7 @@ describe("factory control verbs", () => {
 			as: "cto",
 			input: JSON.stringify({ caseId: ITEM, expectedVersion: 1 }),
 		});
-		await expect(runWork("case-close", mutation.ctx)).rejects.toThrow(
+		await expect(runWork("epic-close", mutation.ctx)).rejects.toThrow(
 			"--as selects a read-only tedi namespace",
 		);
 		expect(mutation.sources).toHaveLength(0);
@@ -4746,6 +4820,10 @@ describe("native dispatcher coverage", () => {
 			"claim-files": {
 				work: { repoKey: "example", paths: ["src/example.ts"] },
 			},
+			"runner-rules-skill": {
+				args: "",
+				work: { input: '{"slug":"example"}' },
+			},
 			list: { args: "" },
 			find: { args: "Example" },
 			create: { args: "Example result", work: { objective: ITEM } },
@@ -4803,10 +4881,11 @@ describe("native dispatcher coverage", () => {
 		};
 		const pathVerbs = new Set([
 			"authorize-release",
-			"case-get",
-			"case-stage",
-			"case-close",
-			"case-attach",
+			"get",
+			"epic-get",
+			"epic-stage",
+			"epic-close",
+			"epic-attach",
 			"approval-decide",
 			"interaction-get",
 			"interaction-respond",
@@ -4836,6 +4915,8 @@ describe("native dispatcher coverage", () => {
 						return { status: "ok", label: "approve", p: 0.9, model: "fixture" };
 					if (source.includes("request_agent_reply_draft"))
 						return { status: "queued" };
+					if (source.includes("get_skills_for_mcp"))
+						return { entry: null, usedBy: [] };
 					if (source.includes("get_work_admission_specification"))
 						return {
 							workItemId: ITEM,
@@ -6066,9 +6147,7 @@ describe("bounded Work writes", () => {
 				detail: "r".repeat(1000),
 			},
 		});
-		expect((await capture(`dispatch-reassign ${ITEM}`, fixture.ctx)).code).toBe(
-			0,
-		);
+		expect((await capture(`edit ${ITEM}`, fixture.ctx)).code).toBe(0);
 		await callConfiguredNativeTool(fixture.ctx, "work.record_agent_decision", {
 			agentSession: fixture.ctx.work.session,
 			decisionClass: "lane.route",

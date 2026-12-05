@@ -53,7 +53,7 @@ export function workRemoteJobEvidence(
 			[
 				...selectors,
 				"work",
-				"dispatch-attempts",
+				"attempts",
 				"--input",
 				JSON.stringify({ id: scope.workItemId, limit: 1 }),
 				"--json",

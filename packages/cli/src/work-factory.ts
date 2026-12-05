@@ -43,38 +43,28 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		pathField: "id",
 		defaultInput: () => ({}),
 	},
-	"dispatch-reassign": {
+	edit: {
 		tool: "update_work_item_specification",
 		write: true,
 		pathField: "id",
 	},
-	"dispatch-hold": {
-		example: `tedix work dispatch-hold <id> --input '{"expectedWorkItemVersion":1,"laneDispatch":{"state":"held","reason":"Needs review"}}'`,
-		tool: "update_work_item_specification",
-		write: true,
-		pathField: "id",
-	},
-	"dispatch-idle-list": {
+	list: {
 		tool: "list_work_items",
 		write: false,
 		transform: localTediFilter,
 	},
-	"dispatch-list": {
-		tool: "list_work_items",
-		write: false,
-		transform: localTediFilter,
-	},
-	"dispatch-get": {
+	get: {
 		tool: "get_work_items_by_id",
 		write: false,
 		pathField: "id",
+		defaultInput: () => ({}),
 	},
-	"dispatch-attempts": {
+	attempts: {
 		tool: "list_work_item_attempts",
 		write: false,
 		pathField: "id",
 	},
-	"dispatch-events": {
+	events: {
 		tool: "list_work_item_events",
 		write: false,
 		pathField: "id",
@@ -141,26 +131,21 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		namespace: "dispatcher",
 		write: true,
 	},
-	"case-list": {
-		tool: "list_work_cases",
-		write: false,
-		defaultInput: (ctx) => ({ limit: ctx.work.limit ?? 50 }),
-	},
-	"case-get": {
+	"epic-get": {
 		tool: "get_work_case",
 		write: false,
 		pathField: "caseId",
 		defaultInput: () => ({}),
 	},
-	"case-create": { tool: "create_work_case", write: true },
-	"case-stage": { tool: "update_work_case", write: true, pathField: "caseId" },
-	"case-close": {
+	"epic-create": { tool: "create_work_case", write: true },
+	"epic-stage": { tool: "update_work_case", write: true, pathField: "caseId" },
+	"epic-close": {
 		tool: "update_work_case",
 		write: true,
 		pathField: "caseId",
 		transform: (input) => ({ ...input, stage: "closed" }),
 	},
-	"case-attach": {
+	"epic-attach": {
 		tool: "attach_work_case_item",
 		write: true,
 		pathField: "caseId",
@@ -296,11 +281,6 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		}),
 	},
 };
-
-for (const [verb, spec] of Object.entries(STRUCTURED_FACTORY_VERBS)) {
-	if (verb.startsWith("case-") && verb !== "case-list")
-		STRUCTURED_FACTORY_VERBS[verb.replace("case-", "epic-")] = spec;
-}
 
 function structuredFactoryInput(
 	ctx: WorkContext,

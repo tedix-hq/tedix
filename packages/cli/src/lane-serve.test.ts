@@ -425,7 +425,7 @@ function fixture({
 		cleanup: (_source, destination) => {
 			control.cleanups++;
 			control.cleanupAfterPickup.push(
-				events.some((event) => event.verb === "dispatch-list"),
+				events.some((event) => event.verb === "list"),
 			);
 			if (control.cleanupRemoves) rmSync(destination, { recursive: true });
 			return control.cleanupWait ?? control.cleanupResult;
@@ -479,30 +479,23 @@ function fixture({
 			const input =
 				inputIndex < 0 ? undefined : JSON.parse(args[inputIndex + 1]!);
 			events.push({ verb, args, env, input });
-			if (verb === "dispatch-list" && input.disposition !== "proposed")
-				expect(input.dispatchReadyOnly).toBe(true);
 			let response: unknown;
 			if (args[4] === "code") response = control.appRead?.(args[5]!);
-			else if (verb === "dispatch-list" && input.disposition === "proposed")
+			else if (verb === "list" && input.disposition === "proposed")
 				response = { data: proposed, pagination: { hasMore: false } };
-			else if (
-				verb === "dispatch-list" ||
-				(verb === "dispatch-idle-list" && input.dispatchReadyOnly)
-			)
+			else if (verb === "list")
 				// Like the server's ready filter: held Work is not offered.
 				response = {
 					data: items.filter(
 						(row) =>
-							(row.metadata?.laneDispatch as { state?: string })?.state !==
-								"held" &&
+							(!input.dispatchReadyOnly ||
+								(row.metadata?.laneDispatch as { state?: string })?.state !==
+									"held") &&
 							(!input.idPrefix || row.id === input.idPrefix),
 					),
 					pagination: { hasMore: false },
 				};
-			else if (
-				verb === "dispatch-hold" ||
-				(verb === "dispatch-reassign" && input.laneDispatch)
-			) {
+			else if (verb === "edit" && (input.laneDispatch || input.startAt)) {
 				// Like the server: changing the dispatch plan creates a Work version.
 				const row = items.find((row) => row.id === args[6])!;
 				row.version++;
@@ -532,7 +525,7 @@ function fixture({
 				};
 			else if (verb === "interaction-create")
 				response = { id: "fictional-request" };
-			else if (verb === "dispatch-get")
+			else if (verb === "get")
 				response = {
 					workItem: {
 						...items.find((row) => row.id === args[6]),
@@ -543,7 +536,7 @@ function fixture({
 						...control.comments,
 					],
 				};
-			else if (verb === "dispatch-attempts") {
+			else if (verb === "attempts") {
 				if (control.historyError) throw control.historyError;
 				response = devinAttempts.has(args[6]!)
 					? { data: [devinAttempts.get(args[6]!)], nextCursor: null }
@@ -1763,13 +1756,9 @@ describe("dispatcher admission", () => {
 		await dispatcher.tick();
 		await until(() => began.length === 10, 1000);
 		expect(f.releases).toHaveLength(0);
-		const reads = f.events.filter(
-			(event) => event.verb === "dispatch-get",
-		).length;
+		const reads = f.events.filter((event) => event.verb === "get").length;
 		await dispatcher.tick();
-		expect(
-			f.events.filter((event) => event.verb === "dispatch-get").length,
-		).toBe(reads);
+		expect(f.events.filter((event) => event.verb === "get").length).toBe(reads);
 		expect(
 			readFileSync(join(f.dir, "dispatcher.log"), "utf8")
 				.split("\n")
@@ -1806,7 +1795,7 @@ describe("dispatcher admission", () => {
 		const offsets: number[] = [];
 		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
 			const result = await cli<T>(args, env);
-			if (args[5] !== "dispatch-list") return result;
+			if (args[5] !== "list") return result;
 			const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 			offsets.push(input.offset);
 			return {
@@ -1847,7 +1836,7 @@ describe("dispatcher admission", () => {
 				};
 			}
 			const result = await cli<T>(args, env);
-			if (args[5] === "dispatch-list") {
+			if (args[5] === "list") {
 				const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 				return {
 					data: f.items.slice(input.offset, input.offset + 3),
@@ -1881,7 +1870,7 @@ describe("dispatcher admission", () => {
 		const prepared = [
 			...new Set(
 				f.events
-					.filter((event) => event.verb === "dispatch-get")
+					.filter((event) => event.verb === "get")
 					.map((event) => event.args[6]),
 			),
 		];
@@ -1974,9 +1963,7 @@ describe("dispatcher admission", () => {
 		});
 		writeFileSync(path, contents);
 		await f.dispatcher.tick();
-		expect(f.events.some((event) => event.verb === "dispatch-list")).toBe(
-			false,
-		);
+		expect(f.events.some((event) => event.verb === "list")).toBe(false);
 		expect(f.releases).toHaveLength(0);
 		expect(readFileSync(path, "utf8")).toBe(contents);
 		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
@@ -2068,7 +2055,7 @@ describe("dispatcher admission", () => {
 		let historicalReads = 0;
 		const cli = f.deps.cli!;
 		f.deps.cli = async (args, ...rest) => {
-			if (args[5] === "dispatch-attempts" && args[6] === old.id) {
+			if (args[5] === "attempts" && args[6] === old.id) {
 				historicalReads++;
 				await history;
 				return { data: [], nextCursor: "unavailable-history" } as never;
@@ -2212,7 +2199,7 @@ describe("dispatcher admission", () => {
 		};
 		f.deps.cli = async (args, ...rest) => {
 			expect(args[5]).not.toBe("heartbeat");
-			if (args[5] === "dispatch-list" && blockNext && !blocked) {
+			if (args[5] === "list" && blockNext && !blocked) {
 				blocked = true;
 				await new Promise<void>((resolve) => {
 					release = resolve;
@@ -2228,7 +2215,7 @@ describe("dispatcher admission", () => {
 			const pickup = () =>
 				dispatcher["call"]([
 					"work",
-					"dispatch-list",
+					"list",
 					"--input",
 					'{"dispatchReadyOnly":true}',
 				]);
@@ -2246,11 +2233,9 @@ describe("dispatcher admission", () => {
 			expect(
 				f.events
 					.slice(offset)
-					.filter((event) =>
-						["dispatch-list", "heartbeat"].includes(event.verb),
-					)
+					.filter((event) => ["list", "heartbeat"].includes(event.verb))
 					.map((event) => event.verb),
-			).toEqual(["heartbeat", "dispatch-list", "dispatch-list"]);
+			).toEqual(["heartbeat", "list", "list"]);
 		} finally {
 			release?.();
 			for (const done of f.releases) done();
@@ -2271,12 +2256,7 @@ describe("dispatcher admission", () => {
 			return cli(args, ...rest);
 		};
 		const dispatcher = f.restart();
-		const read = [
-			"work",
-			"dispatch-list",
-			"--input",
-			'{"dispatchReadyOnly":true}',
-		];
+		const read = ["work", "list", "--input", '{"dispatchReadyOnly":true}'];
 		const current = Promise.all(
 			Array.from({ length: 3 }, () => dispatcher["call"](read)),
 		);
@@ -2287,12 +2267,12 @@ describe("dispatcher admission", () => {
 		for (const release of releases) release();
 		await Promise.all([current, background, settle, complete]);
 		expect(f.events.map((event) => event.verb)).toEqual([
-			"dispatch-list",
-			"dispatch-list",
-			"dispatch-list",
+			"list",
+			"list",
+			"list",
 			"settle",
 			"complete",
-			"dispatch-list",
+			"list",
 		]);
 	});
 	it("delivers a final report before queued background reads", async () => {
@@ -2328,12 +2308,7 @@ describe("dispatcher admission", () => {
 			await until(() => f.releases.length === 1);
 			order.length = 0;
 			block = 3;
-			const read = [
-				"work",
-				"dispatch-list",
-				"--input",
-				'{"dispatchReadyOnly":true}',
-			];
+			const read = ["work", "list", "--input", '{"dispatchReadyOnly":true}'];
 			const current = Promise.all(
 				Array.from({ length: 3 }, () => dispatcher["call"](read)),
 			);
@@ -2342,13 +2317,7 @@ describe("dispatcher admission", () => {
 			const finished = report!({ state: "done" }, options.scope);
 			for (const release of releases) release();
 			await Promise.all([current, background, finished]);
-			expect(order).toEqual([
-				"dispatch-list",
-				"dispatch-list",
-				"dispatch-list",
-				"final-report",
-				"dispatch-list",
-			]);
+			expect(order).toEqual(["list", "list", "list", "final-report", "list"]);
 		} finally {
 			for (const release of releases) release();
 			for (const done of f.releases) done();
@@ -2464,7 +2433,7 @@ describe("dispatcher admission", () => {
 		}));
 		for (let n = 0; n < 4; n++) await f.dispatcher.tick();
 		const reads = f.events
-			.filter((event) => event.verb === "dispatch-attempts")
+			.filter((event) => event.verb === "attempts")
 			.map((event) => event.args[6]);
 		expect(reads).toHaveLength(3);
 		expect(reads.sort()).toEqual([item(1).id, item(2).id, item(3).id]);
@@ -2498,9 +2467,7 @@ describe("dispatcher admission", () => {
 			expect(
 				f.events.filter((event) => event.verb === "start" && event.input),
 			).toHaveLength(fence === "none" ? 1 : 0);
-			const reads = f.events.filter(
-				(event) => event.verb === "dispatch-attempts",
-			);
+			const reads = f.events.filter((event) => event.verb === "attempts");
 			expect(reads.slice(0, 2).map((event) => event.input)).toEqual([
 				{ limit: 100 },
 				{
@@ -2656,9 +2623,7 @@ describe("dispatcher admission", () => {
 			const path = stuck(f);
 			f.control.historyError = new Error("MCP tools/call error");
 			for (let n = 0; n < 3; n++) await f.dispatcher.tick();
-			const reads = f.events.filter(
-				(event) => event.verb === "dispatch-attempts",
-			);
+			const reads = f.events.filter((event) => event.verb === "attempts");
 			expect(reads).toHaveLength(1);
 			expect(admissions(f)).toHaveLength(0);
 			const receipt = JSON.parse(readFileSync(path, "utf8"));
@@ -2706,8 +2671,7 @@ describe("dispatcher admission", () => {
 				expect(
 					f.events.filter(
 						(event) =>
-							event.verb === "dispatch-attempts" &&
-							event.args[6] === item(1).id,
+							event.verb === "attempts" && event.args[6] === item(1).id,
 					),
 				).toHaveLength(state === "unknown admission" ? 1 : 0);
 				if (state === "succeeded") {
@@ -3633,11 +3597,11 @@ describe("dispatcher admission", () => {
 			admission.env.TEDIX_EXTERNAL_AGENT,
 		);
 		expect(f.events.slice(0, f.events.indexOf(comment)).at(-1)?.verb).toBe(
-			"dispatch-attempts",
+			"attempts",
 		);
 		const reads = f.events.filter(
 			(event) =>
-				["dispatch-get", "dispatch-attempts"].includes(event.verb) &&
+				["get", "attempts"].includes(event.verb) &&
 				event.env.TEDIX_AGENT_SESSION?.startsWith("devin:"),
 		);
 		expect(reads).toHaveLength(8);
@@ -3779,9 +3743,9 @@ describe("dispatcher admission", () => {
 		expect(bootstrap[0]?.env.TEDIX_AGENT_SESSION).toMatch(
 			/^claude-code:33333333/,
 		);
-		expect(
-			events.find((e) => e.verb === "dispatch-list")?.input?.executor,
-		).toBe("claude-code");
+		expect(events.find((e) => e.verb === "list")?.input?.executor).toBe(
+			"claude-code",
+		);
 		for (const release of releases) release();
 		await dispatcher.drain();
 		expect(events.filter((e) => e.verb === "settle")).toHaveLength(3);
@@ -3805,7 +3769,7 @@ describe("dispatcher admission", () => {
 		const cli = deps.cli!;
 		deps.cli = async (args, ...rest) => {
 			const response = await cli(args, ...rest);
-			return args[5] === "dispatch-attempts" && args[6] === item(1).id
+			return args[5] === "attempts" && args[6] === item(1).id
 				? ({ data: history, nextCursor: null } as never)
 				: (response as never);
 		};
@@ -3831,14 +3795,13 @@ describe("dispatcher admission", () => {
 					(event) =>
 						!["runner-rules", "runner-rules-skill"].includes(event.verb),
 				)!.verb,
-			).toBe("dispatch-attempts");
+			).toBe("attempts");
 			await dispatcher.tick();
 			// The retained item keeps its run; every other ready item started.
 			expect(releases).toHaveLength(2);
 			expect(
 				events.filter(
-					(event) =>
-						event.verb === "dispatch-attempts" && event.args[6] === item(1).id,
+					(event) => event.verb === "attempts" && event.args[6] === item(1).id,
 				),
 				// The live lease is read once, then again only when it runs out.
 			).toHaveLength(1);
@@ -4011,15 +3974,14 @@ describe("dispatcher admission", () => {
 		saved.completionRetryAt = 0;
 		writeFileSync(path, JSON.stringify(saved));
 		const asks = () =>
-			events.filter((e) =>
-				["settle", "complete", "dispatch-attempts"].includes(e.verb),
-			).length;
+			events.filter((e) => ["settle", "complete", "attempts"].includes(e.verb))
+				.length;
 		const before = asks();
 		for (let pass = 0; pass < 3; pass++) await dispatcher.tick();
 		expect(asks()).toBe(before);
 		expect(releases).toHaveLength(1);
 		// The refusal is recorded on the Work and its owner is asked, once.
-		const holds = events.filter((e) => e.verb === "dispatch-hold");
+		const holds = events.filter((e) => e.verb === "edit");
 		expect(holds).toHaveLength(1);
 		expect(holds[0]!.input).toEqual({
 			expectedWorkItemVersion: 2,
@@ -4126,7 +4088,7 @@ describe("dispatcher admission", () => {
 		expect(events.filter((event) => event.verb === "settle")).toHaveLength(2);
 		expect(releases).toHaveLength(1);
 		// The refusal is recorded on the Work and its owner is asked, once.
-		const holds = events.filter((e) => e.verb === "dispatch-hold");
+		const holds = events.filter((e) => e.verb === "edit");
 		expect(holds).toHaveLength(1);
 		expect(holds[0]!.input).toEqual({
 			expectedWorkItemVersion: 2,
@@ -4239,7 +4201,7 @@ describe("dispatcher admission", () => {
 			const reads = () =>
 				f.events.filter(
 					(event) =>
-						["dispatch-get", "dispatch-attempts"].includes(event.verb) &&
+						["get", "attempts"].includes(event.verb) &&
 						event.env.TEDIX_AGENT_SESSION,
 				).length;
 			const before = reads();
@@ -4303,7 +4265,7 @@ describe("dispatcher admission", () => {
 		);
 		expect(
 			events
-				.filter((e) => e.verb === "dispatch-get" && e.env.TEDIX_AGENT_SESSION)
+				.filter((e) => e.verb === "get" && e.env.TEDIX_AGENT_SESSION)
 				.at(-1)!.env.TEDIX_AGENT_SESSION,
 		).toBe(saved.session);
 		expect(recovered.completionRetryAt).toBeGreaterThan(
@@ -4314,7 +4276,7 @@ describe("dispatcher admission", () => {
 		expect(
 			events
 				.slice(reads)
-				.some((e) => e.verb === "complete" || e.verb === "dispatch-attempts"),
+				.some((e) => e.verb === "complete" || e.verb === "attempts"),
 		).toBe(false);
 		// An unclosed result does not occupy a worker slot or relaunch the old Work.
 		items.splice(0, items.length, item(2));
@@ -5615,7 +5577,7 @@ describe("dispatcher admission", () => {
 		}
 	});
 
-	it.each(["dispatch-get", "agent-start"])(
+	it.each(["get", "agent-start"])(
 		"retains interrupted checkout correlation after %s fails",
 		async (failure) => {
 			const { restart, deps, items, control, events, releases, dir } =
@@ -5656,7 +5618,7 @@ describe("dispatcher admission", () => {
 			const cli = deps.cli!;
 			deps.cli = async (args, env) => {
 				if (
-					(failure === "dispatch-get" && args[5] === "dispatch-get") ||
+					(failure === "get" && args[5] === "get") ||
 					(failure === "agent-start" &&
 						args[4] === "agent" &&
 						args[5] === "start")
@@ -5758,7 +5720,7 @@ describe("dispatcher admission", () => {
 			if (!sent) {
 				const cli = deps.cli!;
 				deps.cli = async (args, env) => {
-					if (args[5] === "dispatch-get")
+					if (args[5] === "get")
 						throw new Error("Tedix CLI read deadline elapsed");
 					return cli(args, env);
 				};
@@ -6668,9 +6630,7 @@ describe("dispatcher admission", () => {
 		});
 		for (let pass = 0; pass < 3; pass++) await f.restart().tick();
 		expect(f.control.deploymentChecks).toEqual([]);
-		expect(f.events.some((event) => event.verb === "dispatch-reassign")).toBe(
-			false,
-		);
+		expect(f.events.some((event) => event.verb === "edit")).toBe(false);
 		expect(f.releases).toHaveLength(1);
 		expect(f.events.some(requestsCompletion)).toBe(false);
 		expect(f.events.some((event) => event.verb === "interaction-create")).toBe(
@@ -6825,9 +6785,7 @@ describe("dispatcher admission", () => {
 			// The server owns the independent Check. The lane does not dispatch the parent again.
 			await f.restart().tick();
 			expect(f.control.deploymentChecks).toEqual([cited]);
-			expect(f.events.some((event) => event.verb === "dispatch-reassign")).toBe(
-				false,
-			);
+			expect(f.events.some((event) => event.verb === "edit")).toBe(false);
 			expect(f.releases).toHaveLength(1);
 		},
 	);
@@ -7179,8 +7137,7 @@ describe("dispatcher admission", () => {
 				],
 			});
 			const moves = events.filter(
-				(event) =>
-					event.verb === "dispatch-reassign" && event.input?.idleReassignment,
+				(event) => event.verb === "edit" && event.input?.idleReassignment,
 			);
 			if (answers && likely < 0.35) {
 				expect(moves).toHaveLength(0);
@@ -7500,9 +7457,7 @@ describe("dispatcher admission", () => {
 				releases[0]!();
 			}
 			await dispatcher.drain();
-			const reassignment = events.find(
-				(event) => event.verb === "dispatch-reassign",
-			);
+			const reassignment = events.find((event) => event.verb === "edit");
 			if (scored) {
 				expect(reassignment).toBeUndefined();
 			} else {
@@ -7608,7 +7563,7 @@ describe("dispatcher admission", () => {
 			);
 			expect(
 				events.some((event) =>
-					["start", "settle", "dispatch-reassign"].includes(event.verb),
+					["start", "settle", "edit"].includes(event.verb),
 				),
 			).toBe(false);
 		} finally {
@@ -7653,8 +7608,7 @@ describe("dispatcher admission", () => {
 				: { available: true };
 		const moves = () =>
 			events.filter(
-				(event) =>
-					event.verb === "dispatch-reassign" && event.input?.idleReassignment,
+				(event) => event.verb === "edit" && event.input?.idleReassignment,
 			);
 		const dispatcher = restart();
 		try {
@@ -7716,9 +7670,7 @@ describe("dispatcher admission", () => {
 			// runs in this lane on the next route its rule offers.
 			expect(starts).toHaveLength(1);
 			expect(starts[0]!.args).toContain("claude-code");
-			expect(events.some((event) => event.verb === "dispatch-reassign")).toBe(
-				false,
-			);
+			expect(events.some((event) => event.verb === "edit")).toBe(false);
 		} finally {
 			clock.mockRestore();
 		}
@@ -7875,9 +7827,7 @@ describe("dispatcher admission", () => {
 					expect(existsSync(path)).toBe(false);
 					expect(
 						events.some((event) =>
-							["dispatch-get", "start", "heartbeat", "settle"].includes(
-								event.verb,
-							),
+							["get", "start", "heartbeat", "settle"].includes(event.verb),
 						),
 					).toBe(false);
 					now += 60_000 * 2 ** (n - 1);
@@ -7930,9 +7880,7 @@ describe("dispatcher admission", () => {
 				expect(probe).toHaveBeenCalledTimes(2);
 				expect(
 					events.some((event) =>
-						["dispatch-get", "readiness", "start", "settle"].includes(
-							event.verb,
-						),
+						["get", "readiness", "start", "settle"].includes(event.verb),
 					),
 				).toBe(false);
 				expect(existsSync(path)).toBe(false);
@@ -7986,7 +7934,7 @@ describe("dispatcher admission", () => {
 		}
 		expect(
 			events.some((event) =>
-				["dispatch-get", "start", "comment", "settle"].includes(event.verb),
+				["get", "start", "comment", "settle"].includes(event.verb),
 			),
 		).toBe(false);
 		const logged = readFileSync(join(dir, "dispatcher.log"), "utf8")
@@ -8121,8 +8069,7 @@ describe("dispatcher admission", () => {
 		await dispatcher.drain();
 
 		const first = items[0]!;
-		const moves = () =>
-			events.filter((event) => event.verb === "dispatch-reassign");
+		const moves = () => events.filter((event) => event.verb === "edit");
 		expect(moves().map((event) => event.args[6])).toEqual([first.id]);
 		items.splice(0, 1, ...queued);
 		await dispatcher.tick();
@@ -8322,27 +8269,25 @@ describe("dispatcher admission", () => {
 		saved.retryDeadlineAt = Date.now() - 1;
 		writeFileSync(path, JSON.stringify(saved));
 		const reads = () =>
-			events.filter((e) =>
-				["dispatch-get", "dispatch-attempts"].includes(e.verb),
-			).length;
+			events.filter((e) => ["get", "attempts"].includes(e.verb)).length;
 		const before = reads();
 		for (let pass = 0; pass < 3; pass++) await dispatcher.tick();
 		await dispatcher.drain();
 		// One read records the hold on the Work; the history is not read again.
 		expect(reads()).toBe(before + 1);
-		expect(
-			events.filter((e) => e.verb === "dispatch-hold").map((e) => e.input),
-		).toEqual([
-			{
-				expectedWorkItemVersion: 2,
-				laneDispatch: {
-					state: "held",
-					reason:
-						"An earlier run already recorded a result for this version of the task, so no agent starts it again.",
-					note: saved.note,
+		expect(events.filter((e) => e.verb === "edit").map((e) => e.input)).toEqual(
+			[
+				{
+					expectedWorkItemVersion: 2,
+					laneDispatch: {
+						state: "held",
+						reason:
+							"An earlier run already recorded a result for this version of the task, so no agent starts it again.",
+						note: saved.note,
+					},
 				},
-			},
-		]);
+			],
+		);
 		expect(events.filter((e) => e.verb === "interaction-create")).toHaveLength(
 			1,
 		);
@@ -8355,9 +8300,7 @@ describe("dispatcher admission", () => {
 		const { dispatcher, events, releases } = fixture({ executor: "any-local" });
 		await dispatcher.tick();
 		await until(() => releases.length === 3);
-		expect(
-			events.find((e) => e.verb === "dispatch-list")?.input?.executor,
-		).toEqual([
+		expect(events.find((e) => e.verb === "list")?.input?.executor).toEqual([
 			"codex",
 			"claude-code",
 			"cursor",
@@ -9118,9 +9061,7 @@ describe("dispatcher admission", () => {
 				}
 				expect(
 					f.events.filter((event) =>
-						["dispatch-get", "dispatch-attempts", "readiness"].includes(
-							event.verb,
-						),
+						["get", "attempts", "readiness"].includes(event.verb),
 					),
 				).toEqual([]);
 				expect(blockedLines()).toHaveLength(index + 1);
@@ -9477,11 +9418,11 @@ describe("dispatcher admission", () => {
 			f.control.darkWake = true;
 			now += 300_001;
 			const reads = f.events.filter(
-				(event) => event.verb === "dispatch-attempts",
+				(event) => event.verb === "attempts",
 			).length;
 			await leaseCheck();
 			expect(
-				f.events.filter((event) => event.verb === "dispatch-attempts"),
+				f.events.filter((event) => event.verb === "attempts"),
 			).toHaveLength(reads);
 			await f.renewOnce();
 			await new Promise((done) => setTimeout(done, 10));
@@ -9539,7 +9480,7 @@ describe("dispatcher admission", () => {
 			now += 59_001;
 			expect(dispatcher.nextTickDelayMs()).toBe(30_000);
 			await dispatcher.tick();
-			expect(events.some((event) => event.verb === "dispatch-list")).toBe(true);
+			expect(events.some((event) => event.verb === "list")).toBe(true);
 			await until(() => releases.length === 3);
 		} finally {
 			for (const release of releases) release();
@@ -9562,8 +9503,7 @@ describe("dispatcher admission", () => {
 		const sweeps = () =>
 			events.filter(
 				(event) =>
-					event.verb === "dispatch-list" &&
-					event.input?.disposition === "proposed",
+					event.verb === "list" && event.input?.disposition === "proposed",
 			).length;
 		try {
 			await dispatcher.tick();
@@ -9586,7 +9526,7 @@ describe("dispatcher admission", () => {
 		deps.cli = async (args, env) => {
 			if (
 				historyUnavailable &&
-				args[5] === "dispatch-attempts" &&
+				args[5] === "attempts" &&
 				args[6] === item(1).id
 			)
 				throw new Error("Tedix CLI read deadline elapsed");
@@ -10068,7 +10008,7 @@ it("reads an item waiting on its owner once per window, not once per pass", asyn
 		args[5] === "interaction-create"
 			? ({ id: "request-1" } as T)
 			: base<T>(args, env);
-	const reads = () => f.events.filter((e) => e.verb === "dispatch-get").length;
+	const reads = () => f.events.filter((e) => e.verb === "get").length;
 	const dispatcher = f.restart();
 	for (let pass = 0; pass < 3; pass++) await dispatcher.tick();
 	expect(reads()).toBe(1);
@@ -10132,8 +10072,8 @@ it("spends a few gateway requests per pass on a lane of waiting items", async ()
 	}
 	const count = (verb: string) => requests.filter((v) => v === verb).length;
 	expect(count("runner-policy-get")).toBe(20);
-	expect(count("dispatch-list")).toBe(20);
-	expect(count("dispatch-get")).toBe(20);
+	expect(count("list")).toBe(20);
+	expect(count("get")).toBe(20);
 	expect(count("interaction-create")).toBe(10);
 	// The rules are declared in the first pass only: one read of the inherited
 	// rules and one of the organization's skill, not one per pass.
@@ -10153,7 +10093,7 @@ it("admits ready Work behind 80 owner-held items in the first round and remember
 	const base = f.deps.cli!;
 	f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
 		const result = await base<T>(args, env);
-		if (args[5] !== "dispatch-list") return result;
+		if (args[5] !== "list") return result;
 		const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 		return {
 			data: f.items.slice(input.offset, input.offset + 40),
@@ -10169,9 +10109,7 @@ it("admits ready Work behind 80 owner-held items in the first round and remember
 			.map((event) => event.args[6]);
 	const heldReads = () =>
 		f.events
-			.filter(
-				(event) => event.verb === "dispatch-get" && event.args[6] !== ready.id,
-			)
+			.filter((event) => event.verb === "get" && event.args[6] !== ready.id)
 			.map((event) => event.args[6]);
 	expect(starts()).toEqual([ready.id]);
 	expect(heldReads()).toEqual(held.map((row) => row.id));
@@ -10215,7 +10153,7 @@ it("reads a delegated item once while another reason keeps it waiting", async ()
 	const dispatcher = f.restart();
 	for (let pass = 0; pass < 3; pass++) await dispatcher.tick();
 	await dispatcher.drain();
-	expect(f.events.filter((e) => e.verb === "dispatch-get")).toHaveLength(1);
+	expect(f.events.filter((e) => e.verb === "get")).toHaveLength(1);
 	expect(f.events.some((e) => e.verb === "start")).toBe(false);
 });
 
@@ -11623,7 +11561,7 @@ exec '${realGit}' "$@"
 	let renewalBlocked = false;
 	const cli = f.deps.cli!;
 	f.deps.cli = async (args, ...rest) => {
-		if (args[5] === "dispatch-get" && args[6] === "blocked-read") {
+		if (args[5] === "get" && args[6] === "blocked-read") {
 			readBlocked = true;
 			await new Promise<void>((resolve) => {
 				releaseRead = resolve;
@@ -11644,7 +11582,7 @@ exec '${realGit}' "$@"
 	try {
 		await dispatcher.tick();
 		await until(() => f.releases.length === 10);
-		reading = dispatcher["call"](["work", "dispatch-get", "blocked-read"]);
+		reading = dispatcher["call"](["work", "get", "blocked-read"]);
 		await until(() => readBlocked && renewalBlocked, 500);
 		process.env.PATH = `${bin}:${previousPath}`;
 		const destination = join(root, "checkout");
@@ -13115,7 +13053,6 @@ it("holds new admissions on low disk and still reclaims checkouts", async () => 
 	control.cleanupRemoves = true;
 	await dispatcher.tick();
 	await dispatcher.drain();
-	expect(events.filter((e) => e.verb === "dispatch-list")).toHaveLength(0);
 	expect(control.cleanups).toBe(1);
 	expect(existsSync(run)).toBe(false);
 	expect(readFileSync(join(dir, "dispatcher.log"), "utf8")).toContain(
@@ -13129,11 +13066,12 @@ it("holds new admissions on low disk and still reclaims checkouts", async () => 
 		{ workItemId: items[0]!.id, reason: "The runner is low on disk space" },
 	]);
 	expect(events.some((event) => event.verb === "start")).toBe(false);
+	events.splice(0);
 	control.freeDiskBytes = MIN_FREE_DISK_BYTES;
 	items.splice(0);
 	await dispatcher.tick();
 	await dispatcher.drain();
-	expect(events.filter((e) => e.verb === "dispatch-list")).toHaveLength(1);
+	expect(events.filter((e) => e.verb === "list")).toHaveLength(1);
 });
 
 it("keeps polling and picking up unrelated work while a large worktree is removed", async () => {
@@ -15103,7 +15041,7 @@ describe("structured dispatcher outcomes", () => {
 			recheckAt: Date.parse(notBefore),
 		});
 		for (let pass = 0; pass < 3; pass++) await f.restart().tick();
-		const records = f.events.filter((e) => e.verb === "dispatch-hold");
+		const records = f.events.filter((e) => e.verb === "edit");
 		expect(records).toHaveLength(1);
 		expect(records[0]!.input).toEqual({
 			expectedWorkItemVersion: 2,
@@ -15184,7 +15122,7 @@ describe("structured dispatcher outcomes", () => {
 			}
 			const result = await cli<T>(args, env);
 			// Simulate pagination drift: deferredItems[2] repeats at the start of page 2.
-			if (args[5] === "dispatch-list") {
+			if (args[5] === "list") {
 				const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 				const page =
 					input.offset === 0
@@ -15614,12 +15552,10 @@ it("asks again after a lost request reply without holding the Work twice, and dr
 	// Inside the recheck window the same runner does not read again.
 	const reads = f.events.length;
 	await first.tick();
-	expect(
-		f.events.slice(reads).filter((e) => e.verb !== "dispatch-list"),
-	).toEqual([]);
+	expect(f.events.slice(reads).filter((e) => e.verb !== "list")).toEqual([]);
 	for (let pass = 0; pass < 2; pass++) await f.restart().tick();
 	expect(JSON.parse(readFileSync(paths[0]!, "utf8")).holdRecorded).toBe(true);
-	const holds = f.events.filter((e) => e.verb === "dispatch-hold");
+	const holds = f.events.filter((e) => e.verb === "edit");
 	expect(holds.map((e) => e.args[6])).toEqual([item(1).id]);
 	const requests = f.events.filter((e) => e.verb === "interaction-create");
 	expect(requests).toHaveLength(1);
@@ -16111,7 +16047,7 @@ describe("stale hold recovery", () => {
 		};
 		const baseCli = f.deps.cli!;
 		f.deps.cli = async (args, ...rest) => {
-			if (args[5] === "dispatch-attempts" && args[6] === activeItem.id)
+			if (args[5] === "attempts" && args[6] === activeItem.id)
 				return { data: [], nextCursor: null } as never;
 			return (await baseCli(args, ...rest)) as never;
 		};

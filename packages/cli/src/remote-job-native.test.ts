@@ -105,8 +105,8 @@ function fixture() {
 		expect(args).toContain(scope.organization);
 		expect(args).toContain(scope.workspace);
 		const argument = (key: string) => args[args.indexOf(key) + 1]!;
-		if (args.includes("dispatch-attempts")) return { data: [attempt] };
-		if (args.includes("dispatch-get"))
+		if (args.includes("attempts")) return { data: [attempt] };
+		if (args.includes("get"))
 			return {
 				workItem: work,
 				evidence: published.map((record) => ({

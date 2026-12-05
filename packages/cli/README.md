@@ -1282,8 +1282,9 @@ background processes read it. The command prints
 the plist and service name; stop it with `launchctl bootout <service>` before
 reinstalling. No credentials or launcher identity are written into the plist.
 
-`work dispatch-list`, `dispatch-get`, and `dispatch-attempts --input <json>`
-provide full native records for this dispatcher. `work start` and `work settle`
+The dispatcher uses `work list`, `work get`, `work attempts`, and `work events`
+with `--input <json>` to read full native records. Use `work edit <id> --input
+<json>` for changes such as reassigning or holding Work. `work start` and `work settle`
 accept `--input '{"metadata":{...}}'` for bounded execution receipts, while their
 normal identity and Attempt fences remain mandatory.
 `work dispatcher-health-list` reads the current organization-scoped reports;

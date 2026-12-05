@@ -121,14 +121,8 @@ it("reports coordinator holds without widening admission reads, and samples once
 			cli: async <T>(args: string[]): Promise<T> => {
 				const verb = args[5];
 				const input = JSON.parse(args[args.indexOf("--input") + 1] || "{}");
-				if (verb === "dispatch-list" && !input.idPrefix) {
-					expect(input.dispatchReadyOnly).toBe(true);
-				}
-				if (
-					verb === "dispatch-idle-list" ||
-					(input.idPrefix && input.dispatchReadyOnly === false)
-				) {
-					if (verb === "dispatch-idle-list") samples++;
+				if (verb === "list" && input.dispatchReadyOnly !== true) {
+					if (!input.idPrefix) samples++;
 					return {
 						data: [
 							{
@@ -257,12 +251,12 @@ it.each(["unreachable", "held", "retained worktree", "quota", "free donor"])(
 						const verb = args[5];
 						const inputAt = args.indexOf("--input");
 						const input = inputAt < 0 ? {} : JSON.parse(args[inputAt + 1]!);
-						if (verb === "dispatch-list")
+						if (verb === "list")
 							return {
 								data: input.executor === "codex" ? [item] : [],
 								pagination: { hasMore: false },
 							} as T;
-						if (verb === "dispatch-reassign") {
+						if (verb === "edit") {
 							assignments.push(input);
 							return item as T;
 						}

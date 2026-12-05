@@ -106,7 +106,7 @@ export async function runNativeRemoteJob(
 		[
 			...selectors,
 			"work",
-			"dispatch-get",
+			"get",
 			"--input",
 			JSON.stringify({ id: scope.workItemId }),
 			"--json",

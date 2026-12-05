@@ -79,7 +79,7 @@ describe("one read retry budget", () => {
 						return "read";
 					},
 					{
-						operation: "dispatch-get",
+						operation: "get",
 						budgetMs: 60_000,
 						attemptMs: 20_000,
 						wait: async () => {},
@@ -105,7 +105,7 @@ describe("one read retry budget", () => {
 					throw new CliReadError(message);
 				},
 				{
-					operation: "dispatch-get",
+					operation: "get",
 					budgetMs: 60_000,
 					attemptMs: 20_000,
 					wait: async () => {},

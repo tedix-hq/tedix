@@ -73,8 +73,7 @@ function fixture() {
 		expect(options?.cwd).toBe(homedir());
 		expect(options?.env?.TEDIX_AGENT_SESSION).toBe(scope.agentSession);
 		expect(options?.env?.TEDIX_EXTERNAL_AGENT).toBe(scope.externalAgent);
-		if (args[5] === "dispatch-attempts")
-			return { data: [attempt], nextCursor: null };
+		if (args[5] === "attempts") return { data: [attempt], nextCursor: null };
 		expect(args[5]).toBe("submit-evidence");
 		writes++;
 		const argument = (flag: string) => args[args.indexOf(flag) + 1]!;

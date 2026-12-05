@@ -397,11 +397,7 @@ test.each([
 						throw new Error("Decision saved; response lost");
 					return { id: "decision-id" } as T;
 				}
-				if (
-					args.includes("dispatch-list") ||
-					args.includes("dispatch-idle-list")
-				)
-					reads++;
+				if (args[4] === "work" && args[5] === "list") reads++;
 				return { data: [], pagination: { hasMore: false } } as T;
 			},
 		};

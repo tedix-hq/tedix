@@ -1337,7 +1337,7 @@ function latestLeaseAttempt(
 ) {
 	return async (id: string) => {
 		const { data } = await read<{ data: WorkAttempt[] }>(
-			[...scope, "work", "dispatch-attempts", id, "--input", '{"limit":1}'],
+			[...scope, "work", "attempts", id, "--input", '{"limit":1}'],
 			env,
 			undefined,
 			undefined,
@@ -5011,8 +5011,8 @@ export class LaneDispatcher {
 			(args[0] === "work" &&
 				[
 					"readiness",
-					"dispatch-get",
-					"dispatch-attempts",
+					"get",
+					"attempts",
 					"runner-rules",
 					"runner-rules-skill",
 				].includes(args[1] ?? "")) ||
@@ -5163,7 +5163,7 @@ export class LaneDispatcher {
 				const readTarget = (dispatchReadyOnly: boolean) =>
 					this.call<{ data: DispatchItem[] }>([
 						"work",
-						"dispatch-list",
+						"list",
 						"--input",
 						JSON.stringify({
 							disposition: "accepted",
@@ -5594,7 +5594,7 @@ export class LaneDispatcher {
 					nextCursor: string | null;
 				}>([
 					"work",
-					"dispatch-attempts",
+					"attempts",
 					row.itemId,
 					"--input",
 					JSON.stringify({ limit: 100 }),
@@ -5798,7 +5798,7 @@ export class LaneDispatcher {
 						pagination: { hasMore: boolean };
 					}>([
 						"work",
-						admissionPause ? "dispatch-idle-list" : "dispatch-list",
+						"list",
 						"--input",
 						JSON.stringify({
 							disposition: "accepted",
@@ -5869,7 +5869,7 @@ export class LaneDispatcher {
 					const detail = await this.call<{
 						workItem: DispatchItem;
 						comments: WorkItemComment[];
-					}>(["work", "dispatch-get", item.id, "--input", "{}"]);
+					}>(["work", "get", item.id, "--input", "{}"]);
 					current = { ...item, ...detail.workItem };
 					reason = dispatchSkip(
 						current,
@@ -6422,7 +6422,7 @@ export class LaneDispatcher {
 						pagination: { hasMore: boolean };
 					}>([
 						"work",
-						"dispatch-idle-list",
+						"list",
 						"--input",
 						JSON.stringify({
 							disposition: "accepted",
@@ -6529,7 +6529,7 @@ export class LaneDispatcher {
 				pagination: { hasMore: boolean };
 			}>([
 				"work",
-				"dispatch-list",
+				"list",
 				"--input",
 				JSON.stringify({
 					disposition: "accepted",
@@ -6585,7 +6585,7 @@ export class LaneDispatcher {
 						continue;
 					await this.call([
 						"work",
-						"dispatch-reassign",
+						"edit",
 						item.id,
 						"--input",
 						JSON.stringify({
@@ -7367,7 +7367,7 @@ export class LaneDispatcher {
 	private async acceptProposedWork() {
 		const page = await this.call<{ data: DispatchItem[] }>([
 			"work",
-			"dispatch-list",
+			"list",
 			"--input",
 			JSON.stringify({
 				disposition: "proposed",
@@ -7477,7 +7477,7 @@ export class LaneDispatcher {
 			if (await this.chooseTool(item, previous, eligible)) return true;
 			await this.call([
 				"work",
-				"dispatch-reassign",
+				"edit",
 				item.id,
 				"--input",
 				JSON.stringify({
@@ -8673,7 +8673,7 @@ export class LaneDispatcher {
 		try {
 			await this.call([
 				"work",
-				"dispatch-reassign",
+				"edit",
 				item.id,
 				"--input",
 				JSON.stringify({
@@ -8845,7 +8845,7 @@ export class LaneDispatcher {
 		try {
 			await this.call([
 				"work",
-				"dispatch-reassign",
+				"edit",
 				item.id,
 				"--input",
 				JSON.stringify({
@@ -8927,7 +8927,7 @@ export class LaneDispatcher {
 		);
 		const task = this.call<{ workItem?: DispatchItem }>([
 			"work",
-			"dispatch-get",
+			"get",
 			row.itemId,
 			"--input",
 			"{}",
@@ -8969,7 +8969,7 @@ export class LaneDispatcher {
 		);
 		const task = this.call<{ workItem?: DispatchItem }>([
 			"work",
-			"dispatch-get",
+			"get",
 			row.itemId,
 			"--input",
 			"{}",
@@ -9141,7 +9141,7 @@ export class LaneDispatcher {
 			const detail = await this.call<{
 				workItem: DispatchItem;
 				comments: WorkItemComment[];
-			}>(["work", "dispatch-get", candidate.id, "--input", "{}"]);
+			}>(["work", "get", candidate.id, "--input", "{}"]);
 			const item = detail.workItem;
 			if (!item) throw new Error("Work read returned no item");
 			const policy = this.reloadRoutingPolicy();
@@ -10177,7 +10177,7 @@ export class LaneDispatcher {
 				// not built from. Re-read and stop before any Attempt exists.
 				const current = await this.call<{ workItem?: DispatchItem }>([
 					"work",
-					"dispatch-get",
+					"get",
 					item.id,
 					"--input",
 					"{}",
@@ -11038,20 +11038,14 @@ ${message.body}`,
 												workItem: WorkItem;
 												comments: WorkItemComment[];
 											}>(
-												["work", "dispatch-get", item.id, "--input", "{}"],
+												["work", "get", item.id, "--input", "{}"],
 												receipt.session,
 												receipt.executorKey,
 											);
 											const latest = await this.call<{
 												data: WorkAttempt[];
 											}>(
-												[
-													"work",
-													"dispatch-attempts",
-													item.id,
-													"--input",
-													'{"limit":1}',
-												],
+												["work", "attempts", item.id, "--input", '{"limit":1}'],
 												receipt.session,
 												receipt.executorKey,
 											);
@@ -11989,7 +11983,7 @@ ${message.body}`,
 		try {
 			const { workItem } = await this.call<{ workItem: DispatchItem }>([
 				"work",
-				"dispatch-get",
+				"get",
 				receipt.itemId,
 				"--input",
 				"{}",
@@ -12015,7 +12009,7 @@ ${message.body}`,
 				if (!held) {
 					const updated = await this.call<{ version?: unknown }>([
 						"work",
-						"dispatch-hold",
+						"edit",
 						receipt.itemId,
 						"--input",
 						JSON.stringify({
@@ -12073,7 +12067,7 @@ ${message.body}`,
 		try {
 			const { workItem } = await this.call<{ workItem: DispatchItem }>([
 				"work",
-				"dispatch-get",
+				"get",
 				receipt.itemId,
 				"--input",
 				"{}",
@@ -12094,7 +12088,7 @@ ${message.body}`,
 				}
 				const updated = await this.call<{ version?: unknown }>([
 					"work",
-					"dispatch-hold",
+					"edit",
 					receipt.itemId,
 					"--input",
 					JSON.stringify({
@@ -12602,12 +12596,12 @@ ${message.body}`,
 		let history: { data: WorkAttempt[] };
 		try {
 			detail = await this.call(
-				["work", "dispatch-get", receipt.itemId, "--input", "{}"],
+				["work", "get", receipt.itemId, "--input", "{}"],
 				receipt.session,
 				receipt.executorKey,
 			);
 			history = await this.call(
-				["work", "dispatch-attempts", receipt.itemId, "--input", '{"limit":1}'],
+				["work", "attempts", receipt.itemId, "--input", '{"limit":1}'],
 				receipt.session,
 				receipt.executorKey,
 			);
@@ -12673,7 +12667,7 @@ ${message.body}`,
 					page = await this.call(
 						[
 							"work",
-							"dispatch-events",
+							"events",
 							receipt.itemId,
 							"--input",
 							JSON.stringify({
@@ -12735,7 +12729,7 @@ ${message.body}`,
 		let detail: { workItem?: DispatchItem; comments?: WorkItemComment[] };
 		try {
 			detail = await this.call(
-				["work", "dispatch-get", receipt.itemId, "--input", "{}"],
+				["work", "get", receipt.itemId, "--input", "{}"],
 				receipt.session,
 				receipt.executorKey,
 			);
@@ -12897,7 +12891,7 @@ ${message.body}`,
 		}
 		const detail = await this.call<{ workItem?: DispatchItem }>([
 			"work",
-			"dispatch-get",
+			"get",
 			receipt.itemId,
 			"--input",
 			"{}",
@@ -13748,7 +13742,7 @@ ${message.body}`,
 				const { workItem } = await this.call<{
 					workItem: DispatchItem & { completedAt?: string | null };
 				}>(
-					["work", "dispatch-get", receipt.itemId, "--input", "{}"],
+					["work", "get", receipt.itemId, "--input", "{}"],
 					receipt.session,
 					receipt.executorKey,
 				);
@@ -13769,13 +13763,7 @@ ${message.body}`,
 							"Completion retained: Work revision changed",
 						);
 					const history = await this.call<{ data: WorkAttempt[] }>(
-						[
-							"work",
-							"dispatch-attempts",
-							receipt.itemId,
-							"--input",
-							'{"limit":1}',
-						],
+						["work", "attempts", receipt.itemId, "--input", '{"limit":1}'],
 						receipt.session,
 						receipt.executorKey,
 					);
@@ -13857,7 +13845,7 @@ ${message.body}`,
 			}>(
 				[
 					"work",
-					"dispatch-attempts",
+					"attempts",
 					itemId,
 					"--input",
 					JSON.stringify({ limit: 100, cursor }),
@@ -13945,7 +13933,7 @@ ${message.body}`,
 				nextCursor: string | null;
 			}>([
 				"work",
-				"dispatch-attempts",
+				"attempts",
 				receipt.itemId,
 				"--input",
 				JSON.stringify({ limit: 100 }),
@@ -14104,7 +14092,7 @@ ${message.body}`,
 				disposition: string;
 				completedAt?: string | null;
 			};
-		}>(["work", "dispatch-get", receipt.itemId, "--input", "{}"]);
+		}>(["work", "get", receipt.itemId, "--input", "{}"]);
 		if (
 			["completed", "cancelled"].includes(detail.workItem?.disposition ?? "")
 		) {
@@ -14135,7 +14123,7 @@ ${message.body}`,
 			nextCursor: string | null;
 		}>([
 			"work",
-			"dispatch-attempts",
+			"attempts",
 			receipt.itemId,
 			"--input",
 			JSON.stringify({ limit: 100 }),

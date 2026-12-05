@@ -303,11 +303,11 @@ Ledger (historical rows on in-flight items stay readable; nothing reviews them):
 Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
                 [--project <id>] [--objective <id>] [--executor <exec>] [--offset <n>]
                 [--changed-since <iso>] [--changed-until <iso>]
-           · find <query> · readiness <id> · context <id>
+           · find <query> · get <id> · context <id>
 Rules: rules <id> [--changes-from <git checkout>] [--path <file or document> ...] [--tool <name> ...]
        The organization's incident rules that apply to what this Work changed; apply each
        check while verifying your result. Reads changes from Git in --changes-from or here.
-Ledgers: evidence <id> · attempts <id> · events <id>  (one bounded page; --limit 1–100, default 25;
+Ledgers: attempts <id> · events <id>  (one bounded page; --limit 1–100, default 25;
          events also takes --cursor <nextSequence> for the following page)
 Wait: wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
       Starts from now without a cursor; returns changed record IDs or reason timeout.
@@ -355,19 +355,18 @@ page — the board exposes no server-side evidence filter — so raise --limit b
 trusting a filtered page as a whole-ledger answer.
 
 Factory controls (--input accepts inline JSON or @path):
+  Pass --input to list, get, attempts, events, or edit to use native Work inputs and results.
   agent-turn-triage · agent-reply-label · agent-reply-draft-request · agent-session-report · choose-tool
-  dispatch-reassign · dispatch-hold · dispatch-idle-list · dispatch-list · dispatch-get · dispatch-attempts · dispatch-events
   epics [--all] [--project <id>] [--limit <n>] [--json] (open epics; --all includes closed)
   epic-get · epic-create · epic-stage · epic-close · epic-attach
-    Legacy epic verbs: case-list · case-get · case-create · case-stage · case-close · case-attach
     (the API calls epics cases).
     epic-create kind: delivery (a feature or other result due by a date) · investigation · incident
     · customer · opportunity · legal · operations · other
-  dispatcher-health-list · dispatcher-health-record · runner-rules
+  dispatcher-health-list · dispatcher-health-record · runner-rules · runner-rules-skill
   runner-policy-get · runner-policy-history · runner-policy-set
   approval-list · approval-audit-list · approval-propose · approval-decide (admission authority)
   interaction-list · interaction-outbox-list · interaction-audit-list · interaction-get
-  interaction-create · interaction-respond · interaction-cancel (requests; the API calls them interactions)
+  interaction-create · interaction-cancel (requests; the API calls them interactions)
   interaction-respond <id> --input '{…}' [--no-deliver] (closing a status update, not answering an ask:
     sets response metadata.delivery="none"; never delivered to the asking session nor handed off)
   interaction-undelivered · interaction-ack (your answers not yet delivered to the asking session; record delivery)
@@ -408,6 +407,12 @@ type VerbHandler = (
 ) => Promise<number>;
 
 const VERBS: Record<string, VerbHandler> = {
+	...Object.fromEntries(
+		Object.keys(STRUCTURED_FACTORY_VERBS).map((verb) => [
+			verb,
+			(ctx: WorkContext, id: string) => workStructuredFactory(ctx, verb, id),
+		]),
+	),
 	epics: (ctx) => workEpics(ctx),
 	checkpoint: (ctx, id, text) => workCheckpoint(ctx, id, text),
 	"claim-files": (ctx, id, text) => workClaimFiles(ctx, id, text),
@@ -441,12 +446,6 @@ const VERBS: Record<string, VerbHandler> = {
 	attempts: (ctx, id) => workAttempts(ctx, id),
 	events: (ctx, id) => workEvents(ctx, id),
 	trailers: (ctx, id) => workTrailers(ctx, id),
-	...Object.fromEntries(
-		Object.keys(STRUCTURED_FACTORY_VERBS).map((verb) => [
-			verb,
-			(ctx: WorkContext, id: string) => workStructuredFactory(ctx, verb, id),
-		]),
-	),
 };
 
 export function workVerbNames(): string[] {
@@ -575,5 +574,10 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	if (ctx.work.worktreeRoot && !ctx.work.worktree) {
 		throw new Error("--worktree-root requires --worktree");
 	}
+	if (
+		ctx.work.input !== undefined &&
+		Object.hasOwn(STRUCTURED_FACTORY_VERBS, verb)
+	)
+		return workStructuredFactory(ctx, verb, id);
 	return handler(ctx, id, text);
 }

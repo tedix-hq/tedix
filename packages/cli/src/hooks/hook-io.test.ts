@@ -437,7 +437,7 @@ test("dispatch read phases separate child delay from blocked parent consumption"
 		const trace = new DispatchReadTrace(
 			{
 				callId: crypto.randomUUID(),
-				operation: "work.dispatch-get",
+				operation: "work.get",
 				queuedAt: Date.now() - 200,
 				cooldownUntil: 0,
 			},
@@ -522,7 +522,7 @@ test("dispatch diagnostics discard foreign, oversized and secret-bearing stderr 
 	const trace = new DispatchReadTrace(
 		{
 			callId: crypto.randomUUID(),
-			operation: "work.dispatch-get",
+			operation: "work.get",
 			queuedAt: Date.now(),
 			cooldownUntil: 0,
 		},
