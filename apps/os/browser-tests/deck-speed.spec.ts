@@ -7,6 +7,9 @@ import { DECISION_DECK_EXAMPLES } from "../dev/decision-deck-fixture";
 
 // Journey: a person decides a Deck card on a slowed phone and the next card appears; this on-demand measurement (`test:browser:deck-speed`, not CI) records next-card latency and idle API traffic on /work. See deck-speed-performance.md.
 const baseline = process.env.DECK_SPEED_BASELINE === "1";
+// Keep the five original Vite-dev samples by default. The longer run uses
+// production React so development-only StrictMode replays don't model a user.
+const consecutiveRun = process.env.DECK_SPEED_CONSECUTIVE === "1";
 const cwd =
 	process.env.DECK_SPEED_CWD ?? new URL("../", import.meta.url).pathname;
 const probe = createServer();
@@ -26,7 +29,18 @@ const server = Bun.spawn(
 		"--host",
 		"127.0.0.1",
 	],
-	{ cwd, stdout: "ignore", stderr: "inherit", detached: true },
+	{
+		cwd,
+		stdout: "ignore",
+		stderr: "inherit",
+		detached: true,
+		env: {
+			...process.env,
+			TEDIX_BROWSER_FIXTURE: "1",
+			TEDIX_BUILD_API_URL: `${origin}/api`,
+			NODE_ENV: consecutiveRun ? "production" : "development",
+		},
+	},
 );
 const uuid = (n: number) =>
 	`10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -104,9 +118,18 @@ function request(n: number) {
 		},
 	};
 }
-async function fixture(page: Page, failure = false) {
+async function fixture(page: Page, failure = false, cardCount = 6) {
 	const decided = new Set<string>();
-	const requests = Array.from({ length: 6 }, (_, i) => request(i + 1));
+	const requests = Array.from({ length: cardCount }, (_, i) => request(i + 1));
+	const view = (row: ReturnType<typeof request>) => ({
+		request: row,
+		effectiveState: "open",
+		canRespond: true,
+		canCancel: false,
+		workItem: null,
+		responseCount: 0,
+		latestDraft: null,
+	});
 	await page.route("**/api/rpc/**", async (route) => {
 		const url = new URL(route.request().url()),
 			path = url.pathname;
@@ -140,17 +163,7 @@ async function fixture(page: Page, failure = false) {
 				data:
 					input.decisionKind || input.states?.includes("resolved")
 						? []
-						: requests
-								.filter((row) => !decided.has(row.id))
-								.map((row) => ({
-									request: row,
-									effectiveState: "open",
-									canRespond: true,
-									canCancel: false,
-									workItem: null,
-									responseCount: 0,
-									latestDraft: null,
-								})),
+						: requests.filter((row) => !decided.has(row.id)).map(view),
 				nextCursor: null,
 				hasMore: false,
 				observedAt: at,
@@ -163,6 +176,30 @@ async function fixture(page: Page, failure = false) {
 				canCancel: false,
 				latestDraft: null,
 				responses: { data: [], nextCursor: null, hasMore: false },
+			});
+		if (path.endsWith("/attention/getDeckCard")) {
+			const row = requests.find((row) => row.id === input.cardId);
+			assert(row);
+			return json({
+				id: row.id,
+				kind: "decision",
+				label: row.subject,
+				project: row.projectId ?? "Unfiled",
+				urgency: "later",
+				decision: row.metadata.decisionDeck,
+				source: "fictional",
+				requestedAt: row.requestedAt,
+				dueAt: row.dueAt,
+				score: 0,
+				interaction: view(row),
+			});
+		}
+		if (path.endsWith("/workInteractions/cardHistory"))
+			return json({
+				revisions: [],
+				styleRules: [],
+				nextBeforeRevision: null,
+				pending: null,
 			});
 		if (path.endsWith("/workInteractions/respond")) {
 			await new Promise((resolve) => setTimeout(resolve, 500));
@@ -247,12 +284,12 @@ async function open(page: Page) {
 		);
 	});
 }
-async function measure(page: Page) {
+async function measure(page: Page, number = 1) {
 	return page.evaluate(
-		() =>
+		(number) =>
 			new Promise<number>((resolve, reject) => {
 				const card = document.querySelector<HTMLElement>(
-					'.fd-decision[aria-label="Speed card 1"]',
+					`.fd-decision[aria-label="Speed card ${number}"]`,
 				)!;
 				const button = [
 					...card.querySelectorAll<HTMLButtonElement>("button"),
@@ -264,7 +301,7 @@ async function measure(page: Page) {
 					);
 				const check = () => {
 					const next = document.querySelector<HTMLElement>(
-						'.fd-decision[aria-label="Speed card 2"]',
+						`.fd-decision[aria-label="Speed card ${number + 1}"]`,
 					);
 					if (
 						next &&
@@ -278,6 +315,7 @@ async function measure(page: Page) {
 				button.click();
 				requestAnimationFrame(check);
 			}),
+		number,
 	);
 }
 let browser: Browser | undefined;
@@ -285,6 +323,7 @@ const results: Record<string, unknown> = {
 	baseline,
 	apiDelayMs: 500,
 	viewport: "390x844",
+	reactMode: consecutiveRun ? "production" : "development",
 };
 try {
 	for (let i = 0; i < 100; i++) {
@@ -295,6 +334,7 @@ try {
 	}
 	browser = await chromium.launch();
 	const times: number[] = [];
+	const consecutive: number[] = [];
 	for (let i = 0; i < 5; i++) {
 		const context = await browser.newContext({
 				viewport: { width: 390, height: 844 },
@@ -302,16 +342,42 @@ try {
 				hasTouch: true,
 			}),
 			page = await context.newPage();
-		await fixture(page);
+		const runSeries = consecutiveRun && i === 4;
+		await fixture(page, false, runSeries ? 21 : 6);
 		const cdp = await context.newCDPSession(page);
 		await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
 		await open(page);
-		times.push(await measure(page));
+		if (runSeries) {
+			for (let number = 1; number <= 20; number++) {
+				// Let each save finish, but keep it outside the next-card timer.
+				const saved = page.waitForResponse(
+					(response) =>
+						response.ok() &&
+						new URL(response.url()).pathname.endsWith(
+							"/workInteractions/respond",
+						),
+				);
+				consecutive.push(await measure(page, number));
+				assert.equal(await (await saved).finished(), null);
+			}
+			times.push(consecutive[0]!);
+		} else {
+			times.push(await measure(page));
+		}
 		await context.close();
 	}
 	results.chromium4xMs = times;
 	console.log("Latency", times);
-	if (!baseline) assert(Math.max(...times) < 100, `Next card <100ms: ${times}`);
+	if (consecutiveRun) {
+		results.chromium4xConsecutiveMs = consecutive;
+		console.log("Consecutive latency", consecutive);
+	}
+	if (!baseline) {
+		assert(
+			Math.max(...times, ...consecutive) < 100,
+			`Next card <100ms: ${[...times, ...consecutive]}`,
+		);
+	}
 	const context = await browser.newContext({
 			viewport: { width: 390, height: 844 },
 		}),

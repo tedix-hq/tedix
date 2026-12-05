@@ -445,7 +445,6 @@ export function WorkDecisionCard({
 			);
 		const observer = new ResizeObserver(update);
 		observer.observe(node);
-		update();
 		return () => observer.disconnect();
 	}, []);
 	const rail = useContext(DecisionRailContext);
@@ -457,13 +456,21 @@ export function WorkDecisionCard({
 	const detailsOpened = useRef(false);
 	useEffect(() => {
 		if (!attention || exposureSent.current) return;
-		const report = () => {
-			const node = section.current;
+		const node = section.current;
+		if (!node) return;
+		const recordShown = () => {
 			if (
-				!node ||
+				section.current !== node ||
 				exposureSent.current ||
 				document.visibilityState !== "visible"
 			)
+				return;
+			exposureSent.current = true;
+			shownAt.current = performance.now();
+			attention({ action: "shown", signal: "shown", elapsedMs: 0 });
+		};
+		const report = () => {
+			if (exposureSent.current || document.visibilityState !== "visible")
 				return;
 			const box = node.getBoundingClientRect();
 			if (
@@ -473,17 +480,19 @@ export function WorkDecisionCard({
 				box.top >= window.innerHeight
 			)
 				return;
-			exposureSent.current = true;
-			shownAt.current = performance.now();
-			attention({ action: "shown", signal: "shown", elapsedMs: 0 });
+			recordShown();
 		};
+		// Use the browser's layout result rather than forcing another layout
+		// while React mounts the next card.
 		const observer =
 			typeof IntersectionObserver === "undefined"
 				? null
-				: new IntersectionObserver(report);
-		if (section.current) observer?.observe(section.current);
+				: new IntersectionObserver(([entry]) => {
+						if (entry && entry.intersectionRatio > 0) recordShown();
+					});
+		if (observer) observer.observe(node);
+		else report();
 		document.addEventListener("visibilitychange", report);
-		report();
 		return () => {
 			observer?.disconnect();
 			document.removeEventListener("visibilitychange", report);
@@ -837,8 +846,17 @@ export function WorkDecisionCard({
 			: [];
 	const choose = (action: DecisionCardAction | undefined) => {
 		if (!action || action.disabled || busy) return;
-		if (section.current?.closest(".fd-deck")) motion.pulse();
-		if (reasons.length > 0 && action.intent === "reject") setReasonsOpen(true);
+		const asksReason = reasons.length > 0 && action.intent === "reject";
+		// A card that is about to unmount never paints its press animation.
+		if (
+			(!optimistic ||
+				action.confirm ||
+				asksReason ||
+				action.id === editAction?.id) &&
+			section.current?.closest(".fd-deck")
+		)
+			motion.pulse();
+		if (asksReason) setReasonsOpen(true);
 		else void submit(action);
 	};
 	// "Auto when confident": a visible countdown the person can stop, never a silent pick.

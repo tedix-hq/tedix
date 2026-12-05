@@ -31,10 +31,12 @@ export function useDeckDecision() {
 				) => {
 					inFlightDecisions.current++;
 					setSaving(true);
-					const remove = () => {
+					const advance = () => {
 						setOptimisticIds((ids) => [...ids, id]);
 						onSaved();
-						return removeOptimisticDeckCard(
+					};
+					const removeFromCache = () =>
+						removeOptimisticDeckCard(
 							client,
 							[
 								osQuery.workInteractions.listInbox.key(),
@@ -43,22 +45,35 @@ export function useDeckDecision() {
 							],
 							id.replace(/^(work-approval:|approval:)/, ""),
 						);
-					};
-					const undo = options?.untilSaved ? undefined : remove();
+					const optimistic = !options?.untilSaved;
+					let undo: (() => void) | undefined;
+					let timer: ReturnType<typeof setTimeout> | undefined;
+					let frame: number | undefined;
+					if (optimistic) {
+						advance();
+						// The Deck already hides this id. Give it a frame before
+						// updating all the other inbox observers and projections.
+						frame = requestAnimationFrame(() => {
+							timer = setTimeout(() => {
+								undo = removeFromCache();
+							}, 0);
+						});
+					}
 					try {
 						const result = await write();
-						if (!undo) remove();
+						if (!optimistic) advance();
+						if (!undo) removeFromCache();
 						return result;
 					} catch (error) {
-						if (undo) {
-							undo();
+						if (optimistic) {
+							undo?.();
 							setOptimisticIds((ids) =>
 								ids.filter((pending) => pending !== id),
 							);
 							onFailed();
 						}
 						// A removed card can no longer show its own error.
-						if (undo || !options?.errorShownInline)
+						if (optimistic || !options?.errorShownInline)
 							toast.error(
 								error instanceof Error
 									? error.message
@@ -66,6 +81,8 @@ export function useDeckDecision() {
 							);
 						throw error;
 					} finally {
+						if (frame !== undefined) cancelAnimationFrame(frame);
+						clearTimeout(timer);
 						if (--inFlightDecisions.current === 0) {
 							setSaving(false);
 							const keys = [

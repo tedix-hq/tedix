@@ -43,6 +43,7 @@ afterEach(async () => {
 	await act(async () => root?.unmount());
 	client?.clear();
 	host?.remove();
+	vi.unstubAllGlobals();
 	vi.clearAllMocks();
 });
 
@@ -382,9 +383,17 @@ it("shows the authorized inbox proposal before details, without caching invented
 	const key = workInteractionDetailQueryOptions(preview.request.id).queryKey;
 	expect(client.getQueryData(key)).toBeUndefined();
 	expect(respond).not.toHaveBeenCalled();
-	const visibleBox = vi
-		.spyOn(HTMLElement.prototype, "getBoundingClientRect")
-		.mockReturnValue(new DOMRect(0, 0, 600, 400));
+	let intersect: IntersectionObserverCallback | undefined;
+	vi.stubGlobal(
+		"IntersectionObserver",
+		class {
+			constructor(callback: IntersectionObserverCallback) {
+				intersect = callback;
+			}
+			observe() {}
+			disconnect() {}
+		},
+	);
 	const visibleTab = vi
 		.spyOn(document, "visibilityState", "get")
 		.mockReturnValue("visible");
@@ -410,11 +419,15 @@ it("shows the authorized inbox proposal before details, without caching invented
 	});
 	expect(host.querySelector("textarea")?.disabled).toBe(false);
 	expect(host.querySelector("textarea")?.value).toBe("Tuesday works for us.");
+	expect(attention).not.toHaveBeenCalled();
+	intersect!(
+		[{ intersectionRatio: 1 }] as IntersectionObserverEntry[],
+		{} as IntersectionObserver,
+	);
 	expect(attention).toHaveBeenCalledTimes(1);
 	await act(async () => render("44444444-4444-4444-8444-444444444444"));
 	expect(host.textContent).not.toContain(preview.request.prompt);
 	expect(host.querySelector('[aria-label="Loading request"]')).not.toBeNull();
-	visibleBox.mockRestore();
 	visibleTab.mockRestore();
 });
 
