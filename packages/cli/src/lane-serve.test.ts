@@ -285,6 +285,8 @@ function fixture({
 		skillRun: {} as Record<string, unknown>,
 		skillRunError: undefined as Error | undefined,
 		rulesState: "active",
+		rulesRevision: 7,
+		rulesContent: "Keep all evidence in OS.",
 		skill: {} as Record<string, unknown>,
 		appRead: undefined as ((source: string) => unknown) | undefined,
 		startError: refuse
@@ -572,17 +574,22 @@ function fixture({
 				response = {
 					rules: { content: "The dispatcher owns the Attempt.", version: 3 },
 				};
-			else if (verb === "show" && args.includes("--file"))
-				response = { path: "SKILL.md", content: "Keep all evidence in OS." };
-			else if (verb === "show" && args[6] !== options.rules)
-				response = control.skill;
-			else if (verb === "show")
-				response = {
-					id: options.rules,
-					revision: 7,
-					contentPreview: "Keep all evidence in OS.",
-					lifecycleState: control.rulesState,
-				};
+			else if (verb === "runner-rules-skill") {
+				const id = input.id ?? input.slug;
+				response =
+					control.rulesState === "active" &&
+					input.ifActiveRevision?.id === id &&
+					input.ifActiveRevision.revision === control.rulesRevision
+						? { entry: null, unchanged: true }
+						: {
+								entry: {
+									id,
+									revision: control.rulesRevision,
+									content: control.rulesContent,
+									lifecycleState: control.rulesState,
+								},
+							};
+			} else if (verb === "show") response = control.skill;
 			else if (verb === "start" && args[4] === "agent") {
 				if (control.agentStartError) throw control.agentStartError;
 				response = { principalKey: "local-acme" };
@@ -712,10 +719,10 @@ function fixture({
 			if (!followUp) {
 				expect(brief).toContain("runner rules version 3");
 				// The organization's own rules are added only while its skill is active.
-				expect(brief.includes("revision 7")).toBe(
+				expect(brief.includes(`revision ${control.rulesRevision}`)).toBe(
 					control.rulesState === "active",
 				);
-				expect(brief.includes("Keep all evidence in OS.")).toBe(
+				expect(brief.includes(control.rulesContent)).toBe(
 					control.rulesState === "active",
 				);
 				expect(brief).toContain("already holds Attempt");
@@ -3819,8 +3826,10 @@ describe("dispatcher admission", () => {
 			await until(() => releases.length === 2);
 			// After the first pass declares its rules, the retained run is read.
 			expect(
-				events.find((event) => !["runner-rules", "show"].includes(event.verb))!
-					.verb,
+				events.find(
+					(event) =>
+						!["runner-rules", "runner-rules-skill"].includes(event.verb),
+				)!.verb,
 			).toBe("dispatch-attempts");
 			await dispatcher.tick();
 			// The retained item keeps its run; every other ready item started.
@@ -3839,6 +3848,28 @@ describe("dispatcher admission", () => {
 			process.kill(-child.pid!, "SIGTERM");
 			await exited;
 		}
+	});
+	it("reuses the active rules text across passes and refreshes it at the next revision", async () => {
+		const { dispatcher, items, events, releases, control, briefs } = fixture();
+		for (const version of [7, 7, 8]) {
+			const launch = releases.length + 1;
+			control.rulesRevision = version;
+			control.rulesContent = `Organization rules for revision ${version}.`;
+			items.splice(0, items.length, item(launch));
+			await dispatcher.tick();
+			await until(() => releases.length === launch);
+			expect(briefs.at(-1)).toContain(control.rulesContent);
+			releases.at(-1)!();
+			await dispatcher.drain();
+		}
+		const reads = events.filter((event) => event.verb === "runner-rules-skill");
+		expect(reads.map((event) => event.input?.ifActiveRevision)).toEqual([
+			undefined,
+			{ id: projectId, revision: 7 },
+			{ id: projectId, revision: 7 },
+			{ id: projectId, revision: 7 },
+		]);
+		expect(events.some((event) => event.verb === "show")).toBe(false);
 	});
 	it("still starts Work on the inherited rules when the organization's rules skill is archived", async () => {
 		const { dispatcher, events, releases, control, dir } = fixture();
@@ -9151,7 +9182,9 @@ describe("dispatcher admission", () => {
 			events.filter((e) => e.verb === "start" && e.args[4] === "work");
 		await dispatcher.tick();
 		await until(() =>
-			events.some((e) => e.verb === "show" && e.args.includes("--file")),
+			events.some(
+				(e) => e.verb === "runner-rules-skill" && e.input?.ifActiveRevision,
+			),
 		);
 		await new Promise((done) => setTimeout(done, 10));
 		// The owner edits the brief while the native thread is still starting.
@@ -9192,7 +9225,9 @@ describe("dispatcher admission", () => {
 			};
 			await dispatcher.tick();
 			await until(() =>
-				events.some((e) => e.verb === "show" && e.args.includes("--file")),
+				events.some(
+					(e) => e.verb === "runner-rules-skill" && e.input?.ifActiveRevision,
+				),
 			);
 			// Reassignment keeps the Work version.
 			if (stage === "re-read") items[0]!.metadata = { executor: "claude-code" };
@@ -9273,7 +9308,9 @@ describe("dispatcher admission", () => {
 		};
 		await dispatcher.tick();
 		await until(() =>
-			events.some((e) => e.verb === "show" && e.args.includes("--file")),
+			events.some(
+				(e) => e.verb === "runner-rules-skill" && e.input?.ifActiveRevision,
+			),
 		);
 		// The supervisor restarts while this runner is still preparing.
 		dispatcher.stop();
@@ -10027,7 +10064,7 @@ it("spends a few gateway requests per pass on a lane of waiting items", async ()
 	// The rules are declared in the first pass only: one read of the inherited
 	// rules and one of the organization's skill, not one per pass.
 	expect(count("runner-rules")).toBe(1);
-	expect(count("show")).toBe(1);
+	expect(count("runner-rules-skill")).toBe(1);
 	expect(requests).toHaveLength(72);
 });
 

@@ -13,7 +13,7 @@ import type { WorkContext } from "./work";
 
 interface StructuredFactoryVerb {
 	tool: string;
-	namespace?: "projects" | "work" | "agent" | "dispatcher";
+	namespace?: "projects" | "work" | "agent" | "dispatcher" | "skills";
 	write: boolean;
 	pathField?: string;
 	example?: string;
@@ -129,6 +129,11 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"runner-rules": {
 		tool: "get_runner_rules",
 		namespace: "dispatcher",
+		write: false,
+	},
+	"runner-rules-skill": {
+		tool: "get_skills_for_mcp",
+		namespace: "skills",
 		write: false,
 	},
 	"dispatcher-health-record": {

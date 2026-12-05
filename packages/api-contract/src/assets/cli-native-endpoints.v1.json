@@ -20,6 +20,7 @@
 		"dispatcherHealth/listRunnerPolicyRevisions",
 		"dispatcherHealth/setRunnerPolicy",
 		"machines/claimToolCalls",
+		"skills/getForMcp",
 		"workAgentSessions/evaluateLedgerModel",
 		"workAgentSessions/report",
 		"workApprovals/decide",

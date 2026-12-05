@@ -1337,12 +1337,19 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 				id: z.string().optional(),
 				slug: z.string().optional(),
 				tediId: z.string().optional(),
+				ifActiveRevision: z
+					.object({ id: z.string(), revision: z.number().int() })
+					.optional()
+					.describe(
+						"Return unchanged when the readable skill is still active at this ID and revision.",
+					),
 			}),
 		)
 		.output(
 			z.object({
 				entry: SkillEntrySchema.nullable(),
 				usedBy: SkillUsedBySchema,
+				unchanged: z.literal(true).optional(),
 			}),
 		),
 

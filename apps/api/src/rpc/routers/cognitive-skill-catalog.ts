@@ -958,6 +958,12 @@ export const skillsGetForMcp = authedSkills.getForMcp
 			tediId: input.tediId ?? context.tediId,
 		});
 		if (!entry) return { entry: null };
+		if (
+			entry.lifecycleState === "active" &&
+			entry.id === input.ifActiveRevision?.id &&
+			entry.revision === input.ifActiveRevision.revision
+		)
+			return { entry: null, unchanged: true as const };
 		await markRowsRead(context.db, orgId, "skill", [entry.id]);
 		return {
 			entry,

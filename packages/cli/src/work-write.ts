@@ -1,3 +1,4 @@
+import { skillsContract } from "@tedix/api-contract/contracts/cognitive";
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { workInteractionsContract } from "@tedix/api-contract/contracts/work-interactions";
 import { workApprovalsContract } from "@tedix/api-contract/contracts/work-approvals";
@@ -13,6 +14,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 
 const contracts = {
+	skills: skillsContract,
 	workItems: workItemsContract,
 	workInteractions: workInteractionsContract,
 	workApprovals: workApprovalsContract,

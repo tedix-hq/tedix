@@ -4682,6 +4682,7 @@ export class LaneDispatcher {
 	private rulesCheckedAt = 0;
 	private rulesWarnedAt = 0;
 	private rulesWarning?: string;
+	private cachedRulesSkill?: { name: string; entry: RulesAsset };
 	/**
 	 * In the first pass and then once a day, an idle runner still says which
 	 * rules skill it depends on and whether its rules can be read. Runs inside
@@ -4691,7 +4692,7 @@ export class LaneDispatcher {
 	private async declareRules(): Promise<void> {
 		if (Date.now() - this.rulesCheckedAt < RULES_CHECK_INTERVAL_MS) return;
 		try {
-			await this.readRules(true);
+			await this.readRules();
 		} catch {
 			// Said in the log by the read. Look again soon, so the warning clears
 			// once the rules are back without waiting for Work to arrive.
@@ -4718,7 +4719,7 @@ export class LaneDispatcher {
 	 * skill that is missing or not active is reported in the supervisor log and
 	 * the health report, and runs go on with the inherited rules alone.
 	 */
-	private async readRules(declareOnly = false): Promise<RunRules> {
+	private async readRules(): Promise<RunRules> {
 		this.rulesCheckedAt = Date.now();
 		let inherited: { content?: unknown; version?: unknown } | null | undefined;
 		let unread: string | undefined;
@@ -4750,57 +4751,60 @@ export class LaneDispatcher {
 		};
 		const name = this.effectiveRules;
 		if (!name) {
+			this.cachedRulesSkill = undefined;
 			recordDispatcherRules(this.directory, {});
 			return rules;
 		}
-		let summary: Partial<RulesAsset>;
-		try {
-			const skill = await this.call<
-				{ entry?: RulesAsset } & Partial<RulesAsset>
-			>(["skill", "show", name]);
-			summary = skill.entry ?? skill;
-		} catch (error) {
-			// Only a skill that is not there is passed over; a failed read is not.
-			if (!permanentSkillProofFailure(error)) throw error;
+		const cached =
+			this.cachedRulesSkill?.name === name
+				? this.cachedRulesSkill.entry
+				: undefined;
+		const { entry, unchanged } = await this.call<{
+			entry: RulesAsset | null;
+			unchanged?: true;
+		}>([
+			"work",
+			"runner-rules-skill",
+			"--input",
+			JSON.stringify({
+				...(UUID_RE.test(name) ? { id: name } : { slug: name }),
+				...(cached
+					? { ifActiveRevision: { id: cached.id, revision: cached.revision } }
+					: {}),
+			}),
+		]);
+		const skill = unchanged ? cached : entry;
+		if (skill === undefined)
+			throw new Error("The gateway returned no revisioned rules skill");
+		if (skill === null) {
+			this.cachedRulesSkill = undefined;
 			const problem = `rules skill ${name} was not found: runs start with the shared runner rules only, without this organization's own rules`;
 			recordDispatcherRules(this.directory, { problem });
 			this.warnRules(problem);
 			return rules;
 		}
-		if (summary.lifecycleState !== "active") {
-			const problem = `rules skill ${summary.slug ?? name} is ${summary.lifecycleState ?? "not readable"}: runs start with the shared runner rules only, without this organization's own rules, until it is restored`;
-			recordDispatcherRules(this.directory, { skillId: summary.id, problem });
+		if (skill.lifecycleState !== "active") {
+			this.cachedRulesSkill = undefined;
+			const problem = `rules skill ${skill.slug ?? name} is ${skill.lifecycleState}: runs start with the shared runner rules only, without this organization's own rules, until it is restored`;
+			recordDispatcherRules(this.directory, { skillId: skill.id, problem });
 			this.warnRules(problem);
 			return rules;
 		}
-		if (declareOnly) {
-			recordDispatcherRules(this.directory, { skillId: summary.id });
-			this.rulesWarning = undefined;
-			return rules;
-		}
-		// `skill show` returns a bounded summary; the full SKILL.md comes from
-		// `--file`.
-		const file = await this.call<{ content?: unknown }>([
-			"skill",
-			"show",
-			name,
-			"--file",
-			"SKILL.md",
-		]);
 		if (
-			typeof file.content !== "string" ||
-			typeof summary.id !== "string" ||
-			!Number.isInteger(summary.revision)
+			typeof skill.content !== "string" ||
+			typeof skill.id !== "string" ||
+			!Number.isInteger(skill.revision)
 		)
 			throw new Error("The organization's rules skill has no revisioned text");
-		recordDispatcherRules(this.directory, { skillId: summary.id });
+		this.cachedRulesSkill = { name, entry: skill };
+		recordDispatcherRules(this.directory, { skillId: skill.id });
 		this.rulesWarning = undefined;
 		return {
-			content: `${rules.content}\n\n${file.content}`,
-			label: `${rules.label}, and skill ${summary.id}, revision ${summary.revision}`,
+			content: `${rules.content}\n\n${skill.content}`,
+			label: `${rules.label}, and skill ${skill.id}, revision ${skill.revision}`,
 			runnerRulesVersion: rules.runnerRulesVersion,
-			rulesId: summary.id,
-			rulesRevision: summary.revision,
+			rulesId: skill.id,
+			rulesRevision: skill.revision,
 		};
 	}
 	private throughput?: RunnerThroughput;
@@ -4936,7 +4940,7 @@ export class LaneDispatcher {
 	}
 	/**
 	 * The rules for a run, read at most once per pass: every preparation of a
-	 * pass shares one read instead of making its own three gateway calls.
+	 * pass shares one read.
 	 */
 	private rulesForRun(): Promise<RunRules> {
 		// A requested start skips the call queue, so it does not share a read
@@ -4978,7 +4982,9 @@ export class LaneDispatcher {
 				(record) =>
 					this.log(
 						"read-phases",
-						args[0] === "work" ? args[2] : undefined,
+						args[0] === "work" && !args[1]?.startsWith("runner-rules")
+							? args[2]
+							: undefined,
 						JSON.stringify(record),
 					),
 			);
@@ -4990,6 +4996,7 @@ export class LaneDispatcher {
 					"dispatch-get",
 					"dispatch-attempts",
 					"runner-rules",
+					"runner-rules-skill",
 				].includes(args[1] ?? "")) ||
 			(args[0] === "skill" && args[1] === "show");
 		if (safe) {
@@ -5010,7 +5017,7 @@ export class LaneDispatcher {
 								...JSON.parse(line),
 								callId: env.TEDIX_DISPATCH_CALL_ID,
 							});
-							if (args[0] === "work" && args[1] !== "runner-rules")
+							if (args[0] === "work" && !args[1]?.startsWith("runner-rules"))
 								this.log("read-budget", args[2], line);
 							else if (!/"event":"read-(budget|succeeded)"/.test(line))
 								this.log("read-budget", undefined, line);

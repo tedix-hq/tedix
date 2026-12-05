@@ -85,6 +85,32 @@ function fixture() {
 }
 
 describe("skills.getForMcp", () => {
+	it("confirms the cached revision only while the same skill is active and readable", async () => {
+		const { tedi, sqlite } = fixture();
+		sqlite.exec(
+			"UPDATE skill_entries SET lifecycle_state = 'active', revision = 7 WHERE id = 'skill-1'",
+		);
+		const input = {
+			slug: "daily-intake",
+			ifActiveRevision: { id: "skill-1", revision: 7 },
+		};
+		const read = () => tedi(CTO_TEDI_ID).getForMcp(input);
+		expect(await read()).toEqual({ entry: null, unchanged: true });
+		expect(await tedi(OTHER_TEDI_ID).getForMcp(input)).toEqual({ entry: null });
+
+		sqlite.exec(
+			"UPDATE skill_entries SET lifecycle_state = 'archived' WHERE id = 'skill-1'",
+		);
+		expect((await read()).entry?.lifecycleState).toBe("archived");
+
+		sqlite.exec(
+			"UPDATE skill_entries SET lifecycle_state = 'active', revision = 8, content = 'New rules' WHERE id = 'skill-1'",
+		);
+		expect((await read()).entry).toMatchObject({
+			revision: 8,
+			content: "New rules",
+		});
+	});
 	it("returns a tedi's own skill when the tedi omits tediId", async () => {
 		const { tedi } = fixture();
 		const result = await tedi(CTO_TEDI_ID).getForMcp({ slug: "daily-intake" });
