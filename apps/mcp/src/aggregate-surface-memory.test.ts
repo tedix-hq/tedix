@@ -49,6 +49,7 @@ import {
 import { CACHE_TIER_BUDGET_MS } from "./lib/step-budget";
 import {
 	DISCOVERY_SHARD_STALE_AFTER_MS,
+	discoveryShardLastR2Key,
 	discoveryShardR2Key,
 	discoveryShardCache,
 	discoveryShardRefreshInFlight,
@@ -821,33 +822,63 @@ describe("aggregate snapshot memory", () => {
 			expect(result.status).toBe(409);
 		});
 
-		it("identifies missing indexes without loading organization graphs", async () => {
+		it("serves the previous index after a purge while shards rebuild", async () => {
 			await loadConnect();
 			await settleBackground();
-			// A schema sync rolls the epoch: no shard exists yet.
-			await expect(
-				loadDiscoveryShards(env, mounts, new Set(), "epoch-after-sync"),
-			).resolves.toMatchObject({ hydrate: mounts, tools: [] });
-			const acmeKey = shardKeys().find((key) =>
-				r2.objects
-					.get(key)!
-					.body.includes('"toolId":"acme_unified_source__read_item_0"'),
-			)!;
-			r2.objects.delete(acmeKey);
-			discoveryShardCache.clear();
-			const partial = await loadDiscoveryShards(
+			const served = await loadDiscoveryShards(
 				env,
 				mounts,
 				new Set(),
 				activation.value,
 			);
+			// A deploy's schema sync purges every epoch shard and rolls the epoch.
+			for (const key of shardKeys()) r2.objects.delete(key);
+			discoveryShardCache.clear();
+			resolveUpstreamToolsInternally.mockClear();
+			const previous = await loadDiscoveryShards(
+				env,
+				mounts,
+				new Set(),
+				"epoch-after-sync",
+			);
+			// Nothing fails closed: the previous rows rank, both mounts rebuild.
+			expect(previous?.hydrate).toEqual([]);
+			expect(previous?.rebuild).toEqual(mounts);
+			expect(previous?.refresh).toBeUndefined();
+			expect(previous?.tools.map((tool) => tool.toolId)).toEqual(
+				served?.tools.map((tool) => tool.toolId),
+			);
+			expect(resolveUpstreamToolsInternally).not.toHaveBeenCalled();
+
+			// One rebuilt mount is served from its new shard, the other from its
+			// previous one; a mount that never had a shard still fails closed.
+			await aggregateAndPrefixTools(
+				[mounts[0]!],
+				env,
+				new Set(),
+				ctx,
+				"connect",
+				{ value: "epoch-after-sync", cacheable: true },
+				false,
+			);
+			await settleBackground();
+			expect(shardKeys()).toEqual([
+				discoveryShardR2Key(mounts[0]!, "epoch-after-sync"),
+			]);
+			r2.objects.delete(discoveryShardLastR2Key(mounts[1]!));
+			discoveryShardCache.clear();
+			const partial = await loadDiscoveryShards(
+				env,
+				mounts,
+				new Set(),
+				"epoch-after-sync",
+			);
+			expect(partial?.rebuild).toEqual([]);
 			expect(partial?.hydrate.map((entry) => entry.slug)).toEqual([
-				"acme-unified",
+				"globex-unified",
 			]);
 			expect(
-				partial?.tools.every((tool) =>
-					tool.toolId.startsWith("globex_unified_"),
-				),
+				partial?.tools.every((tool) => tool.toolId.startsWith("acme_unified_")),
 			).toBe(true);
 		});
 

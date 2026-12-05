@@ -733,6 +733,11 @@ export async function joinAggregateLoad(
 }
 /** Compact discovery shards (`aggregate-discovery-shards.ts`), fenced by epoch. */
 export const DISCOVERY_SHARD_PREFIX = "aggregate-discovery/v1/";
+/**
+ * Each mount's last written shard, independent of the epoch. A purge keeps
+ * these so Connect serves the previous index while new shards rebuild.
+ */
+export const DISCOVERY_SHARD_LAST_PREFIX = "aggregate-discovery-last/v1/";
 
 export async function purgeAggregateSurfaceCaches(env: CloudflareEnv) {
 	let deleted = 0;

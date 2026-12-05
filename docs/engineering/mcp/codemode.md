@@ -375,7 +375,12 @@ argument, or when the shards hold no more than `CATALOG_SCHEMA_SEARCH_MAX_ROWS`
 rows (so ranking never differs: above that size it never reads schemas).
 Shard rows carry `config._discoveryShard` and `ToolHandler.execute` refuses
 them. A schema sync rolls the epoch, so the next full load compiles new shards;
-`purgeAggregateSurfaceCaches` deletes them. Parsed shards are shared in an
-isolate for 120 s (`discoveryShardCache`, 64 entries).
+`purgeAggregateSurfaceCaches` deletes them. Each shard write also replaces the
+mount's last shard under `aggregate-discovery-last/v1/`, which purges keep.
+While a mount has no shard for the current epoch, Connect serves that last
+shard and rebuilds the new one in `waitUntil`, one organization at a time per
+isolate. Only a mount that never had a shard returns the retryable 503 "The
+discovery index is refreshing". Parsed shards are shared in an isolate for
+120 s (`discoveryShardCache`, 64 entries).
 
 Per-app `codeModeTimeout` is 5–330 s (default 330 s on the gateway).

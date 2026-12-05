@@ -705,11 +705,13 @@ export async function handleMcpRequest(
 				)
 			: null;
 	const hydratedAggregateApps = useDiscoveryIndex ? [] : filteredAggregateApps;
-	// Missing indexes rebuild serially in waitUntil. Fail closed until the
-	// prebuilt index exists instead of falling back to a giant live catalog.
+	// Missing shards rebuild serially in waitUntil while the previous shard of
+	// each mount is served. Fail closed only for a mount that never had one,
+	// instead of falling back to a giant live catalog.
 	const refreshEntries = shardDiscovery
 		? [
 				...shardDiscovery.hydrate,
+				...shardDiscovery.rebuild,
 				...(shardDiscovery.refresh ? [shardDiscovery.refresh] : []),
 			]
 		: useDiscoveryIndex

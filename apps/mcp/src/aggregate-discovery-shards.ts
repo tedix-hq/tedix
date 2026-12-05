@@ -16,8 +16,12 @@
  * current definitions before authorization and execution.
  *
  * A schema sync rolls the activation epoch, which changes every shard key.
- * Missing shards are rebuilt one organization at a time in waitUntil. Connect
- * returns a retryable error until its prebuilt index is available.
+ * Missing shards are rebuilt one organization at a time in waitUntil. Every
+ * shard write also replaces that mount's last shard under an epoch-free key,
+ * which purges keep. Until the new shard exists Connect serves that previous
+ * shard; after a deploy every call failed with "The discovery index is
+ * refreshing" for about five minutes (4 Dec 2026). Connect returns a
+ * retryable error only for a mount that has never had a shard.
  *
  * Shards of one selection are written together, so they age together. A shard
  * past its refresh age is still served (its epoch key fences tool contracts)
@@ -31,6 +35,7 @@ import type {
 	InternalAppTool,
 } from "./aggregate-types";
 import {
+	DISCOVERY_SHARD_LAST_PREFIX,
 	DISCOVERY_SHARD_PREFIX,
 	aggregateSurfaceCacheKey,
 } from "./aggregate-surface-cache";
@@ -78,6 +83,14 @@ export function discoveryShardR2Key(
 	const { projection: _projection, ...mount } = entry;
 	return `${DISCOVERY_SHARD_PREFIX}${hashAggregateCacheKey(
 		aggregateSurfaceCacheKey([mount], DISCOVERY_SHARD_FORMAT, activationEpoch),
+	)}`;
+}
+
+/** The mount's most recently written shard, kept across epochs and purges. */
+export function discoveryShardLastR2Key(entry: AggregateAppEntry): string {
+	const { projection: _projection, ...mount } = entry;
+	return `${DISCOVERY_SHARD_LAST_PREFIX}${hashAggregateCacheKey(
+		aggregateSurfaceCacheKey([mount], DISCOVERY_SHARD_FORMAT, "last"),
 	)}`;
 }
 
@@ -237,10 +250,12 @@ export function compileDiscoveryShard(
 			),
 			toolScopes: shard.toolScopes,
 		});
-		await bucket.put(key, body, {
+		const options = {
 			httpMetadata: { contentType: "application/json" },
 			customMetadata: { builtAt: String(builtAt) },
-		});
+		};
+		await bucket.put(key, body, options);
+		await bucket.put(discoveryShardLastR2Key(entry), body, options);
 		console.log(
 			JSON.stringify({
 				_cm: "aggregate",
@@ -304,9 +319,12 @@ async function readDiscoveryShard(env: CloudflareEnv, key: string) {
  * shards sequentially, compacting each graph before loading the next. The
  * oldest shard past its refresh age is still served and
  * returned as `refresh`, for the caller to hydrate after the response (one
- * organization per request, one per isolate at a time). Unreadable shards
- * return null. Connect treats this as a retryable index miss, never permission
- * to load the full catalog. Small catalogs use the same index path.
+ * organization per request, one per isolate at a time). A mount without a
+ * shard for this epoch serves its last shard and is returned in `rebuild`;
+ * only a mount with neither is returned in `hydrate`. Unreadable shards
+ * return null. Connect treats `hydrate` and null as a retryable index miss,
+ * never permission to load the full catalog. Small catalogs use the same
+ * index path.
  */
 export async function loadDiscoveryShards(
 	env: CloudflareEnv,
@@ -316,6 +334,7 @@ export async function loadDiscoveryShards(
 	hydrateShard?: (entry: AggregateAppEntry) => Promise<AggregatedMcpSurface>,
 ): Promise<{
 	hydrate: AggregateAppEntry[];
+	rebuild: AggregateAppEntry[];
 	refresh?: AggregateAppEntry;
 	tools: InternalAppTool[];
 	toolScopes: Record<string, string[]>;
@@ -350,10 +369,40 @@ export async function loadDiscoveryShards(
 		if (!hydrateShard) return null;
 		shards = sharded.map(() => null);
 	}
+	const missingCount = shards.filter((shard) => shard === null).length;
+	// Serve each missing mount's previous shard while it rebuilds in the
+	// background. Rows stay discovery-only: dispatch loads current definitions.
+	const rebuilding = new Set<number>();
+	if (missingCount && !hydrateShard) {
+		const missing = shards.flatMap((shard, index) => (shard ? [] : [index]));
+		try {
+			const previous = await withStepBudget(
+				"aggregate_discovery_shard_last_read",
+				CACHE_TIER_BUDGET_MS,
+				Promise.all(
+					missing.map((index) =>
+						readDiscoveryShard(env, discoveryShardLastR2Key(sharded[index]!)),
+					),
+				),
+			);
+			previous.forEach((shard, position) => {
+				if (!shard) return;
+				shards[missing[position]!] = shard;
+				rebuilding.add(missing[position]!);
+			});
+		} catch (error) {
+			if (!(error instanceof StepBudgetExceededError)) {
+				log.warn("Previous discovery shard read failed", {
+					event: "aggregate.discovery_shard_last_read_failed",
+					outcome: "unavailable",
+					error: contentFreeMcpException(error),
+				});
+			}
+		}
+	}
 	// A cold epoch can miss every shard. Release each full graph before
 	// loading the next instead of retaining all missing graphs in the root.
 	let degraded = false;
-	const missingCount = shards.filter((shard) => shard === null).length;
 	if (hydrateShard) {
 		for (let index = 0; index < shards.length; index++) {
 			if (shards[index]) continue;
@@ -375,7 +424,7 @@ export async function loadDiscoveryShards(
 	const staleBefore = Date.now() - DISCOVERY_SHARD_STALE_AFTER_MS;
 	let refresh: { entry: AggregateAppEntry; builtAt: number } | undefined;
 	shards.forEach((shard, index) => {
-		if (!shard || shard.builtAt > staleBefore) return;
+		if (!shard || rebuilding.has(index) || shard.builtAt > staleBefore) return;
 		if (refresh && refresh.builtAt <= shard.builtAt) return;
 		const entry = sharded[index]!;
 		if (
@@ -392,6 +441,7 @@ export async function loadDiscoveryShards(
 			event: missingCount ? "discovery_shard_partial" : "discovery_shard_hit",
 			shardCount: shards.length - missingCount,
 			missingCount,
+			previousCount: rebuilding.size,
 			rebuiltCount: hydrateShard ? missingCount : 0,
 			hydratedCount: hydrate.length,
 			toolCount: tools.length,
@@ -403,6 +453,7 @@ export async function loadDiscoveryShards(
 			...hydrate,
 			...sharded.filter((_, index) => shards[index] === null),
 		],
+		rebuild: sharded.filter((_, index) => rebuilding.has(index)),
 		...(refresh ? { refresh: refresh.entry } : {}),
 		tools,
 		degraded,
