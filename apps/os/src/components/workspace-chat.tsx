@@ -150,14 +150,19 @@ import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
+import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import {
 	canvasGadgetsQueryOptions,
+	dispatcherHealthQueryOptions,
 	modelCatalogQueryOptions,
 	osQueryKeys,
 	SKILL_CATALOG_LIMIT,
 	skillCatalogQueryOptions,
 	tediDetailQueryOptions,
 	tediRosterQueryOptions,
+	workItemDetailQueryOptions,
+	workItemReadinessQueryOptions,
 	workspaceDetailQueryOptions,
 	workspacePresenceQueryOptions,
 	workspaceWorkOfferProjectsQueryOptions,
@@ -1558,6 +1563,64 @@ function launchedRuns(turn: ChatTurn) {
 	);
 }
 
+function LinkedWorkPickup({ workItemId }: { workItemId: string }) {
+	const { data: detail } = useQuery({
+		...workItemDetailQueryOptions(workItemId),
+		refetchInterval: 30_000,
+	});
+	const { data: readiness, isError } = useQuery({
+		...workItemReadinessQueryOptions(workItemId),
+		refetchInterval: 30_000,
+	});
+	const item = detail?.workItem;
+	const queued =
+		readiness?.ready &&
+		item?.executorType === "external_agent" &&
+		item.dispatchState === "ready";
+	const { data: health } = useQuery({
+		...dispatcherHealthQueryOptions(),
+		enabled: !!queued,
+		refetchInterval: 30_000,
+	});
+	const problem = queued
+		? health?.data
+				.filter(
+					(lane) =>
+						lane.running &&
+						!lane.stale &&
+						lane.executor === item.executorId &&
+						lane.duty?.kind !== "task",
+				)
+				.map(
+					(lane) =>
+						sharedRunnerProblem(lane.duty?.lastProblem ?? "") ??
+						sharedRunnerProblem(lane.topReason?.reason ?? ""),
+				)
+				.find(Boolean)
+		: undefined;
+	const blocker = readiness?.reasons[0]?.detail;
+	let status: string | undefined;
+	if (readiness?.state === "already_running" || readiness?.state === "terminal")
+		return null;
+	if (blocker) status = sanitizeUntrustedText(blocker);
+	else if (item?.dispatchState === "held") status = "On hold";
+	else if (queued) {
+		status =
+			problem === "server"
+				? "Queued · a runner reported a service problem"
+				: problem === "sign_in"
+					? "Queued · a runner reported a sign-in problem"
+					: "Queued for a runner";
+	} else if (item && !item.executorId) status = "Needs an executor";
+	else if (isError) status = "Could not check why this task is waiting";
+
+	return status ? (
+		<Text role="caption" tone="secondary">
+			{status}
+		</Text>
+	) : null;
+}
+
 function LinkedWorkCard({
 	card,
 	children,
@@ -1592,6 +1655,9 @@ function LinkedWorkCard({
 			aria-label="Linked Work Item"
 		>
 			<div className="grid gap-1">
+				{card.disposition === "accepted" && !card.attempt && !card.waiting ? (
+					<LinkedWorkPickup workItemId={card.workItemId} />
+				) : null}
 				{card.attempt ? (
 					<Text role="caption" tone="secondary">
 						Attempt {card.attempt.id.slice(0, 8)} ·{" "}

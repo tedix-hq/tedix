@@ -46,6 +46,7 @@ import {
 	osQueryKeys,
 	billingOverviewQueryOptions,
 	canvasOutputsQueryOptions,
+	dispatcherHealthQueryOptions,
 	operationalContextQueryOptions,
 	workspaceConversationChargesQueryOptions,
 	SKILL_CATALOG_LIMIT,
@@ -53,6 +54,8 @@ import {
 	tediDetailQueryOptions,
 	tediNamesQueryOptions,
 	tediRosterQueryOptions,
+	workItemDetailQueryOptions,
+	workItemReadinessQueryOptions,
 	workspaceDetailQueryOptions,
 	workspaceWorkOfferProjectsQueryOptions,
 } from "@/lib/os-query-options";
@@ -264,6 +267,71 @@ function mount(
 }
 
 describe("WorkspaceChat", () => {
+	it("shows why accepted Work is still waiting in chat", async () => {
+		const fake = fakeClient("c1");
+		const readinessKey = workItemReadinessQueryOptions("w1").queryKey;
+		queryClient.setQueryData<unknown>(
+			workItemDetailQueryOptions("w1").queryKey,
+			{
+				workItem: {
+					executorId: "codex",
+					executorType: "external_agent",
+					dispatchState: "ready",
+				},
+			},
+		);
+		queryClient.setQueryData<unknown>(readinessKey, {
+			state: "ready",
+			ready: true,
+			reasons: [],
+		});
+		queryClient.setQueryData<unknown>(dispatcherHealthQueryOptions().queryKey, {
+			data: [
+				{
+					executor: "codex",
+					running: true,
+					stale: false,
+					topReason: { reason: "Reference not found: #/$defs/__schema0" },
+				},
+			],
+		});
+		fake.feed([
+			started,
+			{
+				type: "work.card",
+				seq: 2,
+				at,
+				conversationId: "c1",
+				turnId: "t1",
+				card: {
+					workItemId: "w1",
+					title: "Fix chart export regression test",
+					disposition: "accepted",
+					attempt: null,
+					landed: false,
+					check: null,
+					waiting: null,
+				},
+			},
+		]);
+		mount(fake);
+		const card = host.querySelector('[aria-label="Linked Work Item"]');
+		expect(card?.textContent).toContain(
+			"Queued · a runner reported a service problem",
+		);
+		await act(async () => {
+			queryClient.setQueryData<unknown>(readinessKey, {
+				state: "approval_blocked",
+				ready: false,
+				reasons: [{ detail: "Waiting for release approval" }],
+			});
+		});
+		await vi.waitFor(() => {
+			expect(card?.textContent).toContain("Waiting for release approval");
+			expect(card?.textContent).not.toContain("Queued");
+		});
+	});
+
 	it("shows each linked Work update with its own report time", () => {
 		const fake = fakeClient("c1");
 		const firstTime = "2026-11-07T12:05:00.000Z";

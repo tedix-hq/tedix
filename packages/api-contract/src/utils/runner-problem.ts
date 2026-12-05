@@ -10,7 +10,7 @@ export function sharedRunnerProblem(
 	)
 		return null;
 	if (
-		/Server fault:|Worker exceeded memory limit|\b(?:HTTP|status|exchange failed[^\n]*?)\s*[:(]?\s*5\d\d\b|\b(?:502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/i.test(
+		/Server fault:|Worker exceeded memory limit|Reference not found: #\/\$defs\/|\b(?:HTTP|status|exchange failed[^\n]*?)\s*[:(]?\s*5\d\d\b|\b(?:502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout)\b/i.test(
 			reason,
 		)
 	)
