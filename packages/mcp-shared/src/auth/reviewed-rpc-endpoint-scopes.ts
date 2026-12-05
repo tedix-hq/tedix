@@ -676,6 +676,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"osWorkspaces/collaboration/previewBlueprintAppUpdate": "mcp:apps.write",
 	"osWorkspaces/collaboration/reject": "mcp:apps.write",
 	"osWorkspaces/collaboration/updatePreview": "mcp:apps.write",
+	"osWorkspaces/conversations/declineMove": "mcp:apps.write",
 	"osWorkspaces/conversations/move": "mcp:apps.write",
 	"osWorkspaces/conversations/moveTargets": "mcp:apps.read",
 	"osWorkspaces/conversations/redirect": "mcp:apps.read",

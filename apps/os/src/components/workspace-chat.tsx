@@ -10,6 +10,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-card";
+import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import { LoadingArea } from "@/components/loading-area";
@@ -1980,6 +1981,13 @@ function TurnView({
 						))}
 					</ul>
 				) : null}
+				{turn.moveProposals?.map((proposal) => (
+					<WorkspaceMoveProposalCard
+						key={proposal.requestId}
+						workspaceId={workspaceId}
+						proposal={proposal}
+					/>
+				))}
 				{turn.connectionProposals?.map((request) => (
 					<WorkspaceConnectionLinkCard
 						key={request.requestId}

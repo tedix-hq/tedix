@@ -147,6 +147,8 @@ describe("workspaces", () => {
 			{
 				id: target.id,
 				name: "Engineering",
+				description: null,
+				updatedAt: expect.any(String),
 				visibilityNotice: expect.stringContaining(
 					"Members of the destination workspace",
 				),
@@ -155,6 +157,14 @@ describe("workspaces", () => {
 		await expect(c.org1.conversations.move(input)).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 		});
+		expect(runtime.moveConversation).not.toHaveBeenCalled();
+		// Declining a proposal records the correction and moves nothing.
+		await expect(
+			c.org1.conversations.declineMove({
+				...input,
+				reason: "This looks like Engineering work.",
+			}),
+		).resolves.toEqual({ recorded: false });
 		expect(runtime.moveConversation).not.toHaveBeenCalled();
 		await expect(
 			c.org1.conversations.move({ ...input, confirmVisibility: true }),

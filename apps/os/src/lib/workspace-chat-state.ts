@@ -102,6 +102,14 @@ export type ChatConnectionRequest = {
 	reason?: string;
 };
 
+/** The agent's suggestion to move the chat; nothing has moved. */
+export type ChatMoveProposal = {
+	requestId: string;
+	conversationId: string;
+	targetWorkspaceId: string;
+	reason: string;
+};
+
 /** A tedi's tool call waiting for a decision in Tedix's approvals. */
 export type ChatTediApproval = {
 	approvalId: string;
@@ -172,6 +180,8 @@ export type ChatTurn = {
 	schedules?: Array<{ gadgetId: string; triggerId: string; name: string }>;
 	/** Accounts the agent asked for in this turn, one per source. */
 	connectionRequests?: ChatConnectionRequest[];
+	/** Workspaces the agent suggested moving this chat to, one per target. */
+	moveProposals?: ChatMoveProposal[];
 	connectionProposals?: Array<{
 		requestId: string;
 		connections: string[];
@@ -792,6 +802,22 @@ export function applyWorkspaceChatEvent(
 							],
 						},
 			);
+			break;
+		case "move.proposed":
+			turns = place(event.turnId)((turn) => ({
+				...turn,
+				moveProposals: [
+					...(turn.moveProposals ?? []).filter(
+						(proposal) => proposal.requestId !== event.requestId,
+					),
+					{
+						requestId: event.requestId,
+						conversationId: event.conversationId,
+						targetWorkspaceId: event.targetWorkspaceId,
+						reason: event.reason,
+					},
+				],
+			}));
 			break;
 		case "connections.proposed":
 			turns = place(event.turnId)((turn) => ({

@@ -3,8 +3,9 @@ import { readWorkApps } from "../../services/work-apps";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { chatMoveVisibility } from "../../services/workspace-chat-destinations";
+import { recordChatPlacementLesson } from "../../services/chat-placement-memory";
 import { listWritableWorkspaceChatDestinations } from "@tedix/db/queries/os-workspace-access";
-import type { OsWorkspaceVisibility } from "@tedix/api-contract/schemas/os-workspaces";
 import { singleAppStarter } from "@tedix/api-contract/utils/os-app-starter";
 import { verifiedExternalAgent } from "./work-items-principal";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -227,15 +228,6 @@ function conversationRuntime(context: BaseContext) {
 	return runtime;
 }
 
-function chatMoveVisibility(
-	source: OsWorkspaceVisibility,
-	target: OsWorkspaceVisibility,
-) {
-	return source === "private" && target === "org"
-		? "Members of the destination workspace will be able to see this chat, its history and its outputs."
-		: null;
-}
-
 async function requireChatWorkspace(context: BaseContext, workspaceId: string) {
 	const { workspace } = await requireWorkspaceCollaboratorAccess(
 		context,
@@ -260,9 +252,11 @@ const conversationMoveTargets = readOs.conversations.moveTargets.handler(
 		return {
 			items: workspaces
 				.filter(({ id }) => id !== source.id)
-				.map(({ id, name, visibility }) => ({
+				.map(({ id, name, description, updatedAt, visibility }) => ({
 					id,
 					name,
+					description,
+					updatedAt,
 					visibilityNotice: chatMoveVisibility(source.visibility, visibility),
 				}))
 				.sort(
@@ -298,7 +292,18 @@ const conversationMove = authorOs.conversations.move.handler(
 				"The move could not finish. Retry with the same destination.",
 			);
 		}
-		if (result.ok) return { destination: result.destination, visibilityNotice };
+		if (result.ok) {
+			if (context.authType === "user")
+				await recordChatPlacementLesson(context, {
+					organizationId: source.organizationId,
+					userId: requireCollaboratorIdentity(context),
+					outcome: input.proposal ? "accepted" : "manual",
+					fromName: source.name,
+					toName: target.name,
+					reason: input.proposal?.reason,
+				});
+			return { destination: result.destination, visibilityNotice };
+		}
 		if (result.reason === "interrupted")
 			throw createError(
 				ErrorCodes.SERVICE_UNAVAILABLE,
@@ -312,6 +317,30 @@ const conversationMove = authorOs.conversations.move.handler(
 				? "Finish the reply, queued messages and pending decisions before moving this chat."
 				: "This conversation is already moving or has moved to another workspace.",
 		);
+	},
+);
+
+const conversationDeclineMove = authorOs.conversations.declineMove.handler(
+	async ({ context, input }) => {
+		if (context.authType !== "user")
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the person who was asked can decline a proposal",
+			);
+		const [source, target] = await Promise.all([
+			requireChatWorkspace(context, input.workspaceId),
+			requireChatWorkspace(context, input.targetWorkspaceId),
+		]);
+		return {
+			recorded: await recordChatPlacementLesson(context, {
+				organizationId: source.organizationId,
+				userId: requireCollaboratorIdentity(context),
+				outcome: "declined",
+				fromName: source.name,
+				toName: target.name,
+				reason: input.reason,
+			}),
+		};
 	},
 );
 
@@ -3185,6 +3214,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		decideBlueprintUpgrade: workspacesDecideBlueprintUpgrade,
 	},
 	conversations: {
+		declineMove: conversationDeclineMove,
 		move: conversationMove,
 		moveTargets: conversationMoveTargets,
 		redirect: conversationRedirect,

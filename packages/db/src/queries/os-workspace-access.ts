@@ -91,7 +91,15 @@ export async function listWritableWorkspaceChatDestinations(
 	);
 	return [...access].flatMap(([id, workspace]) =>
 		workspace.role === "build"
-			? [{ id, name: workspace.name, visibility: workspace.visibility }]
+			? [
+					{
+						id,
+						name: workspace.name,
+						description: workspace.description,
+						updatedAt: workspace.updatedAt,
+						visibility: workspace.visibility,
+					},
+				]
 			: [],
 	);
 }
@@ -107,6 +115,8 @@ async function readWorkspaceAccessMany(
 		string,
 		{
 			name: string;
+			description: string | null;
+			updatedAt: string;
 			visibility: OsWorkspaceRow["visibility"];
 			role: OsCollaboratorRole | null;
 		}
@@ -116,6 +126,8 @@ async function readWorkspaceAccessMany(
 		string,
 		{
 			name: string;
+			description: string | null;
+			updatedAt: string;
 			visibility: OsWorkspaceRow["visibility"];
 			role: OsCollaboratorRole | null;
 		}
@@ -227,6 +239,8 @@ async function readWorkspaceAccessMany(
 		}
 		result.set(workspace.id, {
 			name: workspace.name,
+			description: workspace.description,
+			updatedAt: workspace.updatedAt,
 			visibility: workspace.visibility,
 			role: roles.get(userId) ?? null,
 		});

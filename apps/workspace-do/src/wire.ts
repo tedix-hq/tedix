@@ -258,6 +258,20 @@ export type WireEventBody =
 			toolResult: Record<string, unknown>;
 	  }
 	| {
+			/**
+			 * The agent suggests moving this chat to another workspace. A card
+			 * shows the reason; nothing moves until the person confirms it. Only
+			 * the destination's id travels in the history: each viewer resolves
+			 * its name from the workspaces they can write to.
+			 */
+			type: "move.proposed";
+			turnId: string;
+			requestId: string;
+			conversationId: string;
+			targetWorkspaceId: string;
+			reason: string;
+	  }
+	| {
 			type: "connections.proposed";
 			turnId: string;
 			requestId: string;
@@ -786,7 +800,11 @@ export function stepLabel(
 		views: { show: "Showing a view" },
 		web: { fetch: "Reading a web page" },
 		person: { memory: "Reading your personal memory" },
-		chat: { handTo: "Handing the conversation to a tedi" },
+		chat: {
+			handTo: "Handing the conversation to a tedi",
+			destinations: "Checking where this chat could move",
+			proposeMove: "Proposing a workspace for this chat",
+		},
 		tedi: {
 			list: "Looking up the tedi's skills and tools",
 			describe: "Reading a tool's arguments",

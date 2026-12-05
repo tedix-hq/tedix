@@ -73,7 +73,7 @@ import { isReadOnlyCommand } from "./read-only-commands";
 import type { ReadOnlyCommandPattern } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { PERSON_UNAVAILABLE, type workspacePerson } from "./person";
 import { TEDI_UNAVAILABLE, type workspaceTedi } from "./tedi";
-import { CHAT_UNAVAILABLE, type workspaceChat } from "./chat";
+import { CHAT_UNAVAILABLE, MOVE_UNAVAILABLE, type workspaceChat } from "./chat";
 import type {
 	CreateAppInput,
 	CreateWorkInput,
@@ -935,6 +935,14 @@ export function buildWorkspaceBindings(
 			if (!deps.chat) throw new Error(CHAT_UNAVAILABLE);
 			return deps.chat.handTo(input);
 		},
+		destinations: () => {
+			if (!deps.chat) throw new Error(MOVE_UNAVAILABLE);
+			return deps.chat.destinations();
+		},
+		proposeMove: (input: { workspaceId?: unknown; reason?: unknown }) => {
+			if (!deps.chat) throw new Error(MOVE_UNAVAILABLE);
+			return deps.chat.proposeMove(input);
+		},
 	};
 
 	const views = {
@@ -1129,7 +1137,12 @@ export function buildWorkspaceBindings(
 		chat: wrapBinding(chat, {
 			...common,
 			resource: "chat",
-			methods: { handTo: { riskTier: "read", blastRadius: "none" } },
+			methods: {
+				handTo: { riskTier: "read", blastRadius: "none" },
+				destinations: { riskTier: "read", blastRadius: "none" },
+				// Only puts a card in the chat; the person's click is what moves it.
+				proposeMove: { riskTier: "read", blastRadius: "none" },
+			},
 		}),
 		work: wrapBinding(work, {
 			...common,

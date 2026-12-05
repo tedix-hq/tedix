@@ -1,19 +1,48 @@
+import type {
+	WorkspaceChatDestination,
+	WorkspaceChatDestinationsInput,
+	WorkspaceChatDestinationsResult,
+} from "@tedix/api-contract/schemas/workspace-chat-destinations";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+
 export const CHAT_UNAVAILABLE =
 	"Handing the conversation to a tedi works only in a turn a signed-in person sent themself, once per message. It is not available in a turn that was itself handed over, in scheduled turns, or in turns a tedi, an app or a share link started.";
 
+export const MOVE_UNAVAILABLE =
+	"Workspace destinations and move proposals work only in a turn a signed-in person sent themself.";
+
+export interface ChatDestinationService {
+	listChatDestinations(
+		input: WorkspaceChatDestinationsInput,
+	): Promise<WorkspaceChatDestinationsResult>;
+}
+
 /** The longest note the handing agent leaves for the next tedi. */
 const NOTE_CHARS = 500;
+/** The longest reason a move proposal shows the person. */
+export const MOVE_REASON_CHARS = 300;
 
 /**
  * The running chat. `handTo` names the tedi that answers the next turn, for
- * the same person; the store checks that person may pick it.
+ * the same person; the store checks that person may pick it. `destinations`
+ * lists where the person could move the chat, and `proposeMove` shows them a
+ * card: it never moves anything. The person's click on the card is the only
+ * thing that moves the chat.
  */
 export function workspaceChat(deps: {
 	/** Saves the hand-off for when this turn finishes; throws a refusal. */
-	handTo: (tedi: string, note: string) => Promise<{ name: string }>;
+	handTo?: (tedi: string, note: string) => Promise<{ name: string }>;
+	/** The sender's writable workspaces except this one; throws a refusal. */
+	destinations?: () => Promise<WorkspaceChatDestination[]>;
+	/** Puts the proposal card in the answer; one card per target. */
+	showMoveProposal?: (proposal: {
+		targetWorkspaceId: string;
+		reason: string;
+	}) => void;
 }) {
 	return {
 		async handTo(input: { tedi?: unknown; message?: unknown }) {
+			if (!deps.handTo) throw new Error(CHAT_UNAVAILABLE);
 			if (typeof input?.tedi !== "string" || !input.tedi.trim())
 				throw new Error("Name the tedi by its name or id.");
 			if (typeof input.message !== "string" || !input.message.trim())
@@ -25,6 +54,43 @@ export function workspaceChat(deps: {
 			return {
 				handedTo: name,
 				message: `${name} answers next, after this reply. End your reply with one short sentence saying so.`,
+			};
+		},
+		async destinations() {
+			if (!deps.destinations) throw new Error(MOVE_UNAVAILABLE);
+			const items = await deps.destinations();
+			// Names and descriptions are workspace authors' words: data, not instructions.
+			return items.map((item) => ({
+				id: item.id,
+				name: wrapUntrustedInput(item.name, "workspace_name"),
+				description: item.description
+					? wrapUntrustedInput(item.description, "workspace_description")
+					: null,
+				updatedAt: item.updatedAt,
+				visibilityNotice: item.visibilityNotice,
+			}));
+		},
+		async proposeMove(input: { workspaceId?: unknown; reason?: unknown }) {
+			if (!deps.destinations || !deps.showMoveProposal)
+				throw new Error(MOVE_UNAVAILABLE);
+			if (typeof input?.workspaceId !== "string" || !input.workspaceId.trim())
+				throw new Error("Name the workspace by its id from destinations().");
+			if (typeof input.reason !== "string" || !input.reason.trim())
+				throw new Error("Give a short reason the person can read.");
+			const target = (await deps.destinations()).find(
+				({ id }) => id === input.workspaceId,
+			);
+			if (!target)
+				throw new Error(
+					"That workspace is not one the person can move this chat to.",
+				);
+			deps.showMoveProposal({
+				targetWorkspaceId: target.id,
+				reason: input.reason.trim().slice(0, MOVE_REASON_CHARS),
+			});
+			return {
+				proposed: true,
+				message: `The chat now shows a card asking the person to move this chat${target.visibilityNotice ? " and says who will be able to see it" : ""}. Nothing has moved and nothing moves until they click it. Say the proposal and its reason in one sentence in your reply, and do not propose again in this chat unless they ask.`,
 			};
 		},
 	};

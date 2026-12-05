@@ -507,6 +507,19 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** The workspaces the sender may move this chat to. */
+	async listChatDestinations(
+		input: import("@tedix/api-contract/schemas/workspace-chat-destinations").WorkspaceChatDestinationsInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/workspace-chat-destinations").WorkspaceChatDestinationsResult
+	> {
+		return this.withStore(async () => {
+			const { listWorkspaceChatDestinations } =
+				await import("./services/workspace-chat-destinations");
+			return listWorkspaceChatDestinations(this.env, input);
+		});
+	}
+
 	/** Read personal memory only in a workspace nobody but the sender can open. */
 	async readPersonMemory(
 		input: import("@tedix/api-contract/schemas/workspace-person-memory").WorkspacePersonMemoryInput,

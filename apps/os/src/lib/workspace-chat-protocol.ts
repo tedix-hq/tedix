@@ -443,6 +443,18 @@ export type WorkspaceChatLedgerEvent =
 			toolResult: Record<string, unknown>;
 	  })
 	| (Stamped & {
+			/**
+			 * The agent suggests moving this chat to another workspace. Shown as a
+			 * card with its reason; nothing moves until the person confirms.
+			 */
+			type: "move.proposed";
+			turnId: string;
+			requestId: string;
+			conversationId: string;
+			targetWorkspaceId: string;
+			reason: string;
+	  })
+	| (Stamped & {
 			type: "connections.proposed";
 			turnId: string;
 			requestId: string;
@@ -617,6 +629,7 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"schedule.registered",
 	"connection.requested",
 	"connections.proposed",
+	"move.proposed",
 	"app_draft.staged",
 	"tedi_approval.requested",
 	"turn.retrying",

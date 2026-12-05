@@ -252,7 +252,7 @@ import {
 	WorkspaceWorkAnswerSchema,
 	type WorkspaceWorkInboxInput,
 } from "@tedix/api-contract/schemas/workspace-work-inbox";
-import { workspaceChat } from "./chat";
+import { type ChatDestinationService, workspaceChat } from "./chat";
 import {
 	renderTediCatalog,
 	type TediGuestService,
@@ -7288,21 +7288,53 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						})
 					: undefined,
 			chat:
-				accountActor && this.#mayHandOff(turn.turnId)
+				accountActor && policy.personSent
 					? workspaceChat({
-							handTo: async (tedi, note) => {
-								const handOff = await this.#handOffTarget(
-									scope,
-									accountActor.id,
-									started?.tedi_id ?? null,
-									tedi,
-								);
-								// A second call in the same turn replaces the first.
-								this.#store.put(`hand-off:${turn.turnId}`, {
-									...handOff,
-									note,
-								});
-								return handOff;
+							handTo: this.#mayHandOff(turn.turnId)
+								? async (tedi, note) => {
+										const handOff = await this.#handOffTarget(
+											scope,
+											accountActor.id,
+											started?.tedi_id ?? null,
+											tedi,
+										);
+										// A second call in the same turn replaces the first.
+										this.#store.put(`hand-off:${turn.turnId}`, {
+											...handOff,
+											note,
+										});
+										return handOff;
+									}
+								: undefined,
+							destinations: async () => {
+								const result =
+									await this.chatDestinationService().listChatDestinations({
+										...scope,
+										userId: accountActor.id,
+									});
+								if (result.status === "refused")
+									throw new Error(result.message);
+								return result.items;
+							},
+							// One card per target, also when the agent asks again.
+							showMoveProposal: ({ targetWorkspaceId, reason }) => {
+								const requestId = `${turn.conversationId}:move:${targetWorkspaceId}`;
+								const shown = this.#events
+									.ofTurn(turn.turnId, "move.proposed")
+									.some(
+										(event) =>
+											event.type === "move.proposed" &&
+											event.requestId === requestId,
+									);
+								if (!shown)
+									this.#events.append(turn.conversationId, {
+										type: "move.proposed",
+										turnId: turn.turnId,
+										requestId,
+										conversationId: turn.conversationId,
+										targetWorkspaceId,
+										reason,
+									});
 							},
 						})
 					: undefined,
@@ -8644,6 +8676,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.env.API_SERVICE as unknown as PersonService;
 	}
 
+	protected chatDestinationService(): ChatDestinationService {
+		return this.env.API_SERVICE as unknown as ChatDestinationService;
+	}
+
 	/**
 	 * Before a turn ends: the card for each app draft it staged in Auto and did
 	 * not publish, so the person can accept or discard it from the chat.
@@ -9763,5 +9799,13 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	/** `chat.handTo`. */
 	handTo(...args: unknown[]) {
 		return this.#call("handTo", args);
+	}
+	/** `chat.destinations`. */
+	destinations(...args: unknown[]) {
+		return this.#call("destinations", args);
+	}
+	/** `chat.proposeMove`. */
+	proposeMove(...args: unknown[]) {
+		return this.#call("proposeMove", args);
 	}
 }

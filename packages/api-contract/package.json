@@ -35,6 +35,7 @@
 		"./schemas/workspace-connection-read": "./src/schemas/workspace-connection-read.ts",
 		"./schemas/workspace-machine": "./src/schemas/workspace-machine.ts",
 		"./schemas/workspace-agent-access": "./src/schemas/workspace-agent-access.ts",
+		"./schemas/workspace-chat-destinations": "./src/schemas/workspace-chat-destinations.ts",
 		"./schemas/workspace-person-memory": "./src/schemas/workspace-person-memory.ts",
 		"./schemas/workspace-app-draft": "./src/schemas/workspace-app-draft.ts",
 		"./schemas/workspace-app-operation": "./src/schemas/workspace-app-operation.ts",

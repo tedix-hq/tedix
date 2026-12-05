@@ -205,6 +205,15 @@ export const OS_TENANT_AUDIT: OsAuditRegistry = {
 
 /** Shared by `os-workspaces.ts` and `os-workspace-library.ts`. */
 export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
+	"conversations.declineMove": {
+		action: "os.conversation.move_declined",
+		resourceType: "os_workspace",
+		resourceId: ({ input }) => text(input.workspaceId),
+		metadata: ({ input }) => ({
+			conversationId: text(input.conversationId),
+			targetWorkspaceId: text(input.targetWorkspaceId),
+		}),
+	},
 	"conversations.move": {
 		action: "os.conversation.moved",
 		resourceType: "os_workspace",

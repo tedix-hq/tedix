@@ -161,8 +161,20 @@ export const MoveOsConversationInputSchema = OsConversationAddressSchema.extend(
 			.describe(
 				"Confirm that members of the destination workspace will be able to see the private chat, its history and its outputs.",
 			),
+		proposal: z
+			.strictObject({ reason: z.string().trim().min(1).max(300) })
+			.optional()
+			.describe(
+				"Set when the person accepted the chat tedi's proposal to move here; the reason is the tedi's own words. Saved as the person's placement memory. Leave out for a move the person chose themself.",
+			),
 	},
 );
+
+export const DeclineOsConversationMoveInputSchema =
+	OsConversationAddressSchema.extend({
+		targetWorkspaceId: z.string().uuid(),
+		reason: z.string().trim().min(1).max(300),
+	});
 
 export const MoveOsConversationResultSchema = z.object({
 	destination: OsConversationAddressSchema,
@@ -174,6 +186,8 @@ export const OsConversationMoveTargetsSchema = z.object({
 		z.object({
 			id: z.string().uuid(),
 			name: z.string(),
+			description: z.string().nullable(),
+			updatedAt: z.string().describe("When the workspace last changed"),
 			visibilityNotice: z.string().nullable(),
 		}),
 	),

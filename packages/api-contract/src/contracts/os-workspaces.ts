@@ -113,6 +113,7 @@ import {
 	WorkspaceRecoveryDrillResultSchema,
 	OsWorkspaceVisibilitySchema,
 	OsConversationAddressSchema,
+	DeclineOsConversationMoveInputSchema,
 	MoveOsConversationInputSchema,
 	MoveOsConversationResultSchema,
 	OsConversationMoveTargetsSchema,
@@ -1637,6 +1638,16 @@ export const osWorkspacesContract = oc
 				})
 				.input(MoveOsConversationInputSchema)
 				.output(MoveOsConversationResultSchema),
+			declineMove: oc
+				.route({
+					method: "POST",
+					path: "/conversations/decline-move",
+					summary: "Record that a proposed chat move was declined",
+					description:
+						"Saves the declined proposal as the person's placement memory so later proposals improve. Moves nothing.",
+				})
+				.input(DeclineOsConversationMoveInputSchema)
+				.output(z.object({ recorded: z.boolean() })),
 			moveTargets: oc
 				.route({
 					method: "GET",

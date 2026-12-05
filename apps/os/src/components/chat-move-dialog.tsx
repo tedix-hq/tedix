@@ -32,6 +32,42 @@ export function chatIsMoving(
 	return movingChats.has(`${workspaceId}:${conversationId}`);
 }
 
+/** Moves a chat, marking it as moving until the navigation that follows has run. */
+export async function moveChat(
+	input: Parameters<typeof osApi.osWorkspaces.conversations.move>[0],
+) {
+	const key = `${input.workspaceId}:${input.conversationId}`;
+	movingChats.add(key);
+	try {
+		return await osApi.osWorkspaces.conversations.move(input);
+	} finally {
+		// Outlast the navigation, which runs in the caller's onSuccess.
+		setTimeout(() => movingChats.delete(key), 5000);
+	}
+}
+
+/** After a chat moved: refresh what lists it and open it where it now lives. */
+export function useAfterChatMove() {
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	return (destination: { workspaceId: string; conversationId: string }) => {
+		void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
+		void queryClient.invalidateQueries({
+			queryKey: osQuery.workspaceUnread.recentChats.key(),
+		});
+		void navigate({
+			to: "/chat",
+			search: {
+				conversation: tediChatConversationId(
+					destination.workspaceId,
+					destination.conversationId,
+				),
+			},
+			replace: true,
+		});
+	};
+}
+
 export function ChatMoveDialog({
 	workspaceId,
 	conversationId,
@@ -41,8 +77,7 @@ export function ChatMoveDialog({
 	conversationId: string;
 	onClose: () => void;
 }) {
-	const navigate = useNavigate();
-	const queryClient = useQueryClient();
+	const afterMove = useAfterChatMove();
 	const [targetId, setTargetId] = useState("");
 	const targets = useQuery(
 		osQuery.osWorkspaces.conversations.moveTargets.queryOptions({
@@ -51,40 +86,16 @@ export function ChatMoveDialog({
 	);
 	const target = targets.data?.items.find(({ id }) => id === targetId);
 	const move = useMutation({
-		mutationFn: async ({
-			id,
-			visibilityNotice,
-		}: NonNullable<typeof target>) => {
-			const key = `${workspaceId}:${conversationId}`;
-			movingChats.add(key);
-			try {
-				return await osApi.osWorkspaces.conversations.move({
-					workspaceId,
-					conversationId,
-					targetWorkspaceId: id,
-					confirmVisibility: Boolean(visibilityNotice),
-				});
-			} finally {
-				// Outlast the navigation below, which runs in onSuccess.
-				setTimeout(() => movingChats.delete(key), 5000);
-			}
-		},
+		mutationFn: ({ id, visibilityNotice }: NonNullable<typeof target>) =>
+			moveChat({
+				workspaceId,
+				conversationId,
+				targetWorkspaceId: id,
+				confirmVisibility: Boolean(visibilityNotice),
+			}),
 		onSuccess: ({ destination }) => {
-			void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
-			void queryClient.invalidateQueries({
-				queryKey: osQuery.workspaceUnread.recentChats.key(),
-			});
 			onClose();
-			void navigate({
-				to: "/chat",
-				search: {
-					conversation: tediChatConversationId(
-						destination.workspaceId,
-						destination.conversationId,
-					),
-				},
-				replace: true,
-			});
+			afterMove(destination);
 		},
 	});
 	return (
