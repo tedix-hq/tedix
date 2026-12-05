@@ -23,7 +23,9 @@ export function poppyAccessError(
 ) {
 	const challenge = `Bearer error="${error}"${scope ? `, scope="${scope}"` : ""}`;
 	return Response.json(
-		{ error },
+		scope
+			? { error, required_scopes: [scope], missing_scopes: [scope] }
+			: { error },
 		{
 			status: error === "invalid_token" ? 401 : 403,
 			headers: { "Cache-Control": "no-store", "WWW-Authenticate": challenge },

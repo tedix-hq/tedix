@@ -132,10 +132,17 @@ it("records identified, unidentified and refused Poppy door requests", async () 
 							? 403
 							: 400,
 			);
-			if (status === "insufficient_scope")
+			if (status === "insufficient_scope") {
 				expect(response.headers.get("WWW-Authenticate")).toBe(
 					'Bearer error="insufficient_scope", scope="poppy:mcp"',
 				);
+				expect(await response.json()).toMatchObject({
+					error: "insufficient_scope",
+					required_scopes: ["poppy:mcp"],
+					missing_scopes: ["poppy:mcp"],
+					hint: 'Allow the "poppy:mcp" permission when reconnecting.',
+				});
+			}
 			expect(recorded).toEqual([
 				expect.objectContaining({
 					appId: "fixture-door",
@@ -396,9 +403,12 @@ describe("hybrid MCP first authorization", () => {
 					`Bearer resource_metadata="${metadataUrl}"` +
 						(scopes.length ? `, scope="${scopes.join(" ")}"` : ""),
 				);
-				expect(await response.json()).toMatchObject({
+				expect(await response.json()).toEqual({
 					error: "authentication_required",
+					message: "This tool requires authentication.",
 					required_scopes: scopes,
+					missing_scopes: [],
+					hint: "Sign in to this MCP server from your client and retry.",
 				});
 			}
 			expect(dispatch).not.toHaveBeenCalled();
@@ -747,8 +757,13 @@ describe("human MCP consent scope ceiling", () => {
 			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
 		);
 		expect(response.status).toBe(403);
-		expect(await response.json()).toMatchObject({
+		expect(await response.json()).toEqual({
 			error: "insufficient_scope",
+			message:
+				"Access requires additional permissions. Missing scopes: platform:admin.",
+			required_scopes: ["platform:admin"],
+			missing_scopes: ["platform:admin"],
+			hint: 'Allow the "platform:admin" permission when reconnecting.',
 		});
 	});
 });
@@ -1844,6 +1859,19 @@ describe("Connect compact protocol organization routing", () => {
 			expect(response.headers.get("Retry-After")).toBe(
 				status === 503 ? "5" : null,
 			);
+			const body = await response.json();
+			if (status === 503) {
+				expect(body).not.toHaveProperty("hint");
+			} else {
+				expect(body).toMatchObject({
+					error: status === 401 ? "invalid_token" : "human_mcp_grant_invalid",
+					message: expect.any(String),
+					required_scopes: [],
+					missing_scopes: [],
+					hint: expect.any(String),
+					reason,
+				});
+			}
 		},
 	);
 });

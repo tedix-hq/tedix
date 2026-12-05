@@ -1,4 +1,5 @@
 import { isDelegatedWorkTool } from "@tedix/auth/delegated-mcp-token";
+import { gatewayAuthError } from "./gateway-auth-error";
 import { hasScope, toolToScope } from "@tedix/mcp-shared/auth/scopes";
 import { collectAdvertisedScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import {
@@ -20,7 +21,6 @@ import {
 	clientReadsToolScopeChallenge,
 	insufficientScopeChallenge,
 	MCP_WWW_AUTHENTICATE_META_KEY,
-	missingPermissionPlainText,
 	scopeChallengeScopeList,
 } from "./mcp/scope-challenge";
 
@@ -158,9 +158,13 @@ export async function enforceMcpAccess(params: {
 		return {
 			response: new Response(
 				JSON.stringify({
-					error: "Authentication required",
-					message:
-						"This MCP server requires authentication. Provide a Bearer token in the Authorization header.",
+					error: "authentication_required",
+					message: "This MCP server requires authentication.",
+					...(hasOAuth
+						? {}
+						: {
+								hint: "Send a valid access token as Authorization: Bearer <token>.",
+							}),
 				}),
 				{
 					status: 401,
@@ -346,7 +350,14 @@ export async function enforceMcpAccess(params: {
 						missingScopes,
 						errorDescription: `Missing scopes: ${missingScopes.join(" ")}`,
 					});
-					const plainText = missingPermissionPlainText(missingScopes);
+					const failure = gatewayAuthError(
+						{
+							error: "insufficient_scope",
+							required_scopes: requiredScopes,
+							missing_scopes: missingScopes,
+						},
+						403,
+					);
 					// Codex and ChatGPT cannot use the HTTP 403 step-up — it fails
 					// their tool call — so they read the same challenge from the
 					// tool result's `_meta` instead (Cloudflare src/clients.ts).
@@ -373,14 +384,10 @@ export async function enforceMcpAccess(params: {
 										content: [
 											{
 												type: "text",
-												text: `Insufficient permission: ${plainText} Required scopes: ${requiredScopes.join(", ")}. Missing scopes: ${missingScopes.join(", ")}.`,
+												text: `${failure.message} ${failure.hint}`,
 											},
 										],
-										structuredContent: {
-											error: "insufficient_scope",
-											required_scopes: requiredScopes,
-											missing_scopes: missingScopes,
-										},
+										structuredContent: failure,
 										_meta: {
 											[MCP_WWW_AUTHENTICATE_META_KEY]: [challenge],
 										},
@@ -399,24 +406,16 @@ export async function enforceMcpAccess(params: {
 						};
 					}
 					return {
-						response: new Response(
-							JSON.stringify({
-								error: "insufficient_scope",
-								required_scopes: requiredScopes,
-								missing_scopes: missingScopes,
-								...(plainText ? { message: plainText } : {}),
-							}),
-							{
-								status: 403,
-								headers: {
-									"Content-Type": "application/json",
-									// SEP-2350: the `scope` parameter names the scopes
-									// already held plus the missing ones so a client that
-									// replaces its grant does not drop the held ones.
-									"WWW-Authenticate": challenge,
-								},
+						response: new Response(JSON.stringify(failure), {
+							status: 403,
+							headers: {
+								"Content-Type": "application/json",
+								// SEP-2350: the `scope` parameter names the scopes
+								// already held plus the missing ones so a client that
+								// replaces its grant does not drop the held ones.
+								"WWW-Authenticate": challenge,
 							},
-						),
+						}),
 						reason: "insufficient_scope",
 					};
 				}

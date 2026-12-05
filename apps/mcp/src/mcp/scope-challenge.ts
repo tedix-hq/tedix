@@ -5,11 +5,11 @@ export const MCP_WWW_AUTHENTICATE_META_KEY = "mcp/www_authenticate";
 
 /**
  * Internal gate labels that name a denial reason, not a permission a client
- * can be granted. `configured-endpoint` is the tedi endpoint ceiling; no
- * consent screen can issue it, so it never belongs in a scope challenge.
+ * can be granted. The tedi endpoint ceiling and MCP grant tool profile are
+ * configured separately from OAuth scopes.
  */
 export function isGrantablePermissionScope(scope: string): boolean {
-	return scope !== "configured-endpoint";
+	return scope !== "configured-endpoint" && scope !== "grant-tool-profile";
 }
 
 /**

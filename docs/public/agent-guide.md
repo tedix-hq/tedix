@@ -362,6 +362,24 @@ tedix -w acme code \
 Request `includeParameters: true` only for the few callables you intend to use.
 Never invent a callable, namespace, schema, or permission.
 
+### Read gateway sign-in and permission errors
+
+Read `hint` for the next step when the MCP gateway refuses a request. HTTP 401
+and 403 responses carry these fields in the JSON body. When an MCP tool reports
+a scope error, the same fields appear in the tool result's `structuredContent`.
+
+| Field             | Meaning                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `error`           | Machine-readable reason, such as `authentication_required`, `invalid_token`, or `insufficient_scope`.                      |
+| `message`         | What failed.                                                                                                               |
+| `required_scopes` | Scopes necessary for the request, when known.                                                                              |
+| `missing_scopes`  | Scopes the gateway determined the caller lacks. An empty list means no specific missing scope was identified.              |
+| `hint`            | The next step, such as signing in, reconnecting with a named permission, or asking the organization admin to grant access. |
+
+Use the `WWW-Authenticate` header or the tool result's `_meta["mcp/www_authenticate"]`
+when the client supports OAuth challenges. If Code Mode reports earlier calls in
+its execution receipts, check those receipts before retrying the program.
+
 ### Check an OS Workspace in headless Playwright
 
 From a Tedix source checkout, an enrolled runner can open a read-only

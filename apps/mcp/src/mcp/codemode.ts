@@ -73,12 +73,14 @@ import {
 } from "./codemode-connect-platform";
 import { extractCodeModeExecutionNamespacesFromCode } from "./code-mode-namespaces";
 import { configuredAggregateNamespaces } from "./aggregate-namespaces";
-import { evaluateMcpToolScopeAuthorization } from "./codemode-auth";
+import {
+	CodeModeAuthorizationError,
+	evaluateMcpToolScopeAuthorization,
+} from "./codemode-auth";
 import {
 	insufficientScopeChallenge,
 	isGrantablePermissionScope,
 	MCP_WWW_AUTHENTICATE_META_KEY,
-	missingPermissionPlainText,
 } from "./scope-challenge";
 import { buildCompactTypes } from "@tedix/mcp-shared/compact-types";
 import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
@@ -530,34 +532,36 @@ export async function registerCodeModeTools(
 				const grantableMissing = denial.missingScopes.filter(
 					isGrantablePermissionScope,
 				);
-				const plainText = missingPermissionPlainText(denial.missingScopes);
 				const replaySafe =
 					executionRefs.rpcCallCount === 0 &&
 					executionRefs.replayUnsafeBuiltinCalls === 0;
+				const failure = {
+					...denial.failure,
+					hint: replaySafe
+						? denial.failure.hint
+						: `Review the execution receipts before retrying this program. ${denial.failure.hint}`,
+				};
 				return attachCodeModeReadObservations(
 					{
 						isError: true,
 						content: [
 							{
 								type: "text" as const,
-								text:
-									denial.message +
-									(plainText ? ` ${plainText}` : "") +
-									(replaySafe
-										? " Authorize the required access before retrying."
-										: " Review the execution receipts before retrying; this program may have dispatched earlier calls."),
+								text: `${failure.message} ${failure.hint}`,
 							},
 						],
 						structuredContent: {
 							executionId,
-							error: denial.message,
+							...failure,
 							requiredScopes: denial.requiredScopes,
 							missingScopes: denial.missingScopes,
 							toolReceipts: executionRefs.toolReceipts,
 							dispatchedCalls: executionRefs.rpcCallCount,
 							replayUnsafeBuiltinCalls: executionRefs.replayUnsafeBuiltinCalls,
 						},
-						...(grantableMissing.length > 0 && replaySafe
+						...(grantableMissing.length > 0 &&
+						replaySafe &&
+						failure.error !== "delegated_work_tool_denied"
 							? {
 									_meta: {
 										[MCP_WWW_AUTHENTICATE_META_KEY]: [
@@ -693,10 +697,14 @@ export async function registerCodeModeTools(
 						owner[1],
 						namespace,
 					);
-					if (!decision.authorized)
-						throw new Error(
-							`flow: ${namespace}.${toolName} is not authorized; missing scopes: ${decision.missingScopes.join(", ")}`,
-						);
+					if (!decision.authorized) {
+						const denial = new CodeModeAuthorizationError({
+							...decision,
+							toolId: `${namespace}.${toolName}`,
+						});
+						executionRefs.authorizationDenial ??= denial;
+						throw denial;
+					}
 				}),
 			);
 

@@ -121,14 +121,14 @@ describe("authenticated insufficient_scope challenge", () => {
 		expect(denial?.response.headers.get("WWW-Authenticate")).toContain(
 			'scope="mcp:work.read mcp:work.write"',
 		);
-		const body = (await denial?.response.json()) as {
-			error?: string;
-			message?: string;
-		};
-		expect(body.error).toBe("insufficient_scope");
-		expect(body.message).toContain(
-			'Allow the "mcp:work.write" permission when reconnecting.',
-		);
+		expect(await denial?.response.json()).toEqual({
+			error: "insufficient_scope",
+			message:
+				"Access requires additional permissions. Missing scopes: mcp:work.write.",
+			required_scopes: ["mcp:work.write"],
+			missing_scopes: ["mcp:work.write"],
+			hint: 'Allow the "mcp:work.write" permission when reconnecting.',
+		});
 	});
 
 	it("answers Codex/ChatGPT clients with a 200 tool result carrying _meta", async () => {
@@ -142,11 +142,20 @@ describe("authenticated insufficient_scope challenge", () => {
 			result?: {
 				isError?: boolean;
 				content?: { text?: string }[];
+				structuredContent?: unknown;
 				_meta?: Record<string, string[]>;
 			};
 		};
 		expect(body.id).toBe(7);
 		expect(body.result?.isError).toBe(true);
+		expect(body.result?.structuredContent).toEqual({
+			error: "insufficient_scope",
+			message:
+				"Access requires additional permissions. Missing scopes: mcp:work.write.",
+			required_scopes: ["mcp:work.write"],
+			missing_scopes: ["mcp:work.write"],
+			hint: 'Allow the "mcp:work.write" permission when reconnecting.',
+		});
 		expect(body.result?.content?.[0]?.text).toContain(
 			'Allow the "mcp:work.write" permission when reconnecting.',
 		);

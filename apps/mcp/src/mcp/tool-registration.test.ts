@@ -225,8 +225,11 @@ describe("native tools/call scope gate (home__* + aggregate) — enforceNativeTo
 			// Unauthenticated → fail-closed.
 			const anon = enforceNativeToolScopeGate(ctx(undefined), tool);
 			expect(anon?.isError, id).toBe(true);
-			expect(structured(anon).error, id).toBe("insufficient_scope");
-			expect(structured(anon).required_scopes, id).toEqual([scope]);
+			expect(structured(anon), id).toMatchObject({
+				error: "authentication_required",
+				required_scopes: [scope],
+				hint: "Sign in to this MCP server from your client and retry.",
+			});
 
 			// Authenticated but only an unrelated read scope → still denied.
 			const unrelated = enforceNativeToolScopeGate(
@@ -334,7 +337,7 @@ describe("native tools/call scope gate (home__* + aggregate) — enforceNativeTo
 		// Unauthenticated → fail-closed.
 		const anon = enforceNativeToolScopeGate(ctx(undefined), aggregateTool);
 		expect(anon?.isError).toBe(true);
-		expect(structured(anon).error).toBe("insufficient_scope");
+		expect(structured(anon).error).toBe("authentication_required");
 
 		// Authenticated with an unrelated scope → still denied. The required
 		// capability is resolved from the aggregate namespace (`app_config` →

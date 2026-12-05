@@ -75,6 +75,7 @@ import {
 } from "@tedix/worker-kit/request-auth";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { walletStub } from "./billing-wallet";
+import { formatGatewayAuthResponse } from "./gateway-auth-error";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import {
@@ -2274,16 +2275,18 @@ async function fetchWithCorrelation(
 					route,
 				),
 			{ analytics: { sink: env.D1_REQUESTS, worker: "tedix-mcp" } },
-		).catch((error: unknown) => {
-			// An exception leaving the Worker is Cloudflare error 1101: an HTML
-			// page with no cause. Log the cause and answer as retryable instead.
-			log.error("MCP request threw an unhandled exception", {
-				event: "router.unhandled_exception",
-				outcome: "unavailable",
-				error,
-			});
-			return unexpectedGatewayErrorResponse();
-		}),
+		)
+			.then(formatGatewayAuthResponse)
+			.catch((error: unknown) => {
+				// An exception leaving the Worker is Cloudflare error 1101: an HTML
+				// page with no cause. Log the cause and answer as retryable instead.
+				log.error("MCP request threw an unhandled exception", {
+					event: "router.unhandled_exception",
+					outcome: "unavailable",
+					error,
+				});
+				return unexpectedGatewayErrorResponse();
+			}),
 		traceId,
 		false,
 	);

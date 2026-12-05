@@ -290,6 +290,17 @@ describe("code-built tools/call authorization", () => {
 		expect(() =>
 			assertCodeModeInnerToolAuthorized(delegated, workTool, "apps"),
 		).toThrow("Insufficient scope");
+		const denial = enforceMcpToolScopeAuthorization(
+			delegated,
+			workTool,
+			"apps",
+			["mcp:work.write"],
+		);
+		expect(denial?.structuredContent).toMatchObject({
+			error: "delegated_work_tool_denied",
+			hint: "Use an admitted Work executor with its own Work credential to call this tool.",
+		});
+		expect(denial?._meta?.["mcp/www_authenticate"]).toBeUndefined();
 		expect(
 			evaluateMcpToolScopeAuthorization(
 				delegated,
@@ -402,8 +413,10 @@ describe("code-built tools/call authorization", () => {
 		expect(result?.isError).toBe(true);
 		expect(result?.structuredContent).toMatchObject({
 			error: "insufficient_scope",
+			message: expect.stringContaining("design_widget_ui"),
 			required_scopes: ["mcp:apps.read"],
 			missing_scopes: ["mcp:apps.read"],
+			hint: 'Allow the "mcp:apps.read" permission when reconnecting.',
 		});
 		expect(result?._meta?.["com.tedix/security"]).toEqual({
 			gate: "tool_scope",

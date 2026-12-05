@@ -803,6 +803,13 @@ describe("Code Mode tail telemetry", () => {
 		});
 		expect(response.isError).toBe(true);
 		expect(response.structuredContent.requiredScopes).toEqual(["mcp:read"]);
+		expect(response.structuredContent).toMatchObject({
+			error: "insufficient_scope",
+			message: expect.stringContaining("soft_fail"),
+			required_scopes: ["mcp:read"],
+			missing_scopes: ["mcp:read"],
+			hint: 'Allow the "mcp:read" permission when reconnecting.',
+		});
 		expect(executeToolMock).not.toHaveBeenCalled();
 	});
 
@@ -1078,6 +1085,9 @@ describe("Code Mode tail telemetry", () => {
 		expect(result.isError).toBe(true);
 		expect(result._meta?.["mcp/www_authenticate"]).toBeUndefined();
 		expect(result.structuredContent.missingScopes).toContain("mcp:apps.write");
+		expect(result.structuredContent.hint).toContain(
+			"Review the execution receipts before retrying",
+		);
 		expect(result.content[0].text).toContain(
 			'Allow the "mcp:apps.write" permission when reconnecting.',
 		);

@@ -1,4 +1,5 @@
 import { gateDecisionMetadata } from "./gate-decision";
+import { gatewayAuthError } from "../gateway-auth-error";
 import { reviewedConnectedEffect } from "@tedix/api-contract/utils/approval-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
@@ -19,18 +20,19 @@ import {
 	insufficientScopeChallenge,
 	isGrantablePermissionScope,
 	MCP_WWW_AUTHENTICATE_META_KEY,
-	missingPermissionPlainText,
 } from "./scope-challenge";
 
 export class CodeModeAuthorizationError extends Error {
 	readonly requiredScopes: string[];
 	readonly missingScopes: string[];
+	readonly failure: ReturnType<typeof gatewayAuthError>;
 
 	constructor(params: {
 		toolId: string;
 		requiredScopes: string[];
 		missingScopes: string[];
 		authenticated: boolean;
+		error?: "delegated_work_tool_denied";
 	}) {
 		const scopeList = params.requiredScopes.join(", ");
 		const message = params.authenticated
@@ -40,6 +42,19 @@ export class CodeModeAuthorizationError extends Error {
 		this.name = "CodeModeAuthorizationError";
 		this.requiredScopes = params.requiredScopes;
 		this.missingScopes = params.missingScopes;
+		this.failure = gatewayAuthError(
+			{
+				error:
+					params.error ??
+					(params.authenticated
+						? "insufficient_scope"
+						: "authentication_required"),
+				message,
+				required_scopes: params.requiredScopes,
+				missing_scopes: params.missingScopes,
+			},
+			params.authenticated ? 403 : 401,
+		);
 	}
 }
 
@@ -98,6 +113,7 @@ export type McpToolScopeDecision =
 			requiredScopes: string[];
 			missingScopes: string[];
 			authenticated: boolean;
+			error?: "delegated_work_tool_denied";
 	  };
 
 /**
@@ -154,6 +170,7 @@ export function evaluateMcpToolScopeAuthorization(
 			requiredScopes: ["mcp:work.write"],
 			missingScopes: ["mcp:work.write"],
 			authenticated: true,
+			error: "delegated_work_tool_denied",
 		};
 	}
 	const grantToolProfile = serverCtx.callerIdentity?.allowedTools;
@@ -213,16 +230,23 @@ export function enforceMcpToolScopeAuthorization(
 	requiredScopes?: readonly string[],
 ): CallToolResult | null {
 	if (!requiredScopes || requiredScopes.length === 0) {
+		const failure = gatewayAuthError(
+			{
+				error: "scope_mapping_missing",
+				message: `"${tool.toolId}" has no declared capability.`,
+			},
+			403,
+		);
 		return {
 			content: [
 				{
 					type: "text",
-					text: `scope_mapping_missing: "${tool.toolId}" has no declared capability.`,
+					text: `${failure.message} ${failure.hint}`,
 				},
 			],
 			isError: true,
 			structuredContent: {
-				error: "scope_mapping_missing",
+				...failure,
 				toolId: tool.toolId,
 			},
 			_meta: {
@@ -246,25 +270,29 @@ export function enforceMcpToolScopeAuthorization(
 	const grantableMissing = decision.missingScopes.filter(
 		isGrantablePermissionScope,
 	);
-	const plainText = missingPermissionPlainText(decision.missingScopes);
+	const failure = gatewayAuthError(
+		{
+			error:
+				decision.error ??
+				(decision.authenticated
+					? "insufficient_scope"
+					: "authentication_required"),
+			message: `Access to "${tool.toolId}" requires ${decision.requiredScopes.join(", ")}. Missing scopes: ${decision.missingScopes.join(", ")}.`,
+			required_scopes: decision.requiredScopes,
+			missing_scopes: decision.missingScopes,
+		},
+		decision.authenticated ? 403 : 401,
+	);
 
 	return {
 		content: [
 			{
 				type: "text",
-				text: `insufficient_scope: "${tool.toolId}" requires ${decision.requiredScopes.join(
-					", ",
-				)}; caller is missing ${decision.missingScopes.join(", ")}.${
-					plainText ? ` ${plainText}` : ""
-				}`,
+				text: `${failure.message} ${failure.hint}`,
 			},
 		],
 		isError: true,
-		structuredContent: {
-			error: "insufficient_scope",
-			required_scopes: decision.requiredScopes,
-			missing_scopes: decision.missingScopes,
-		},
+		structuredContent: failure,
 		_meta: {
 			"com.tedix/error": "insufficient_scope",
 			"com.tedix/security": gateDecisionMetadata(
@@ -285,7 +313,7 @@ export function enforceMcpToolScopeAuthorization(
 			// client that needs it discovers it from the transport-level 401.
 			// Internal gate labels (`configured-endpoint`) are not grantable
 			// permissions, so a denial naming only those gets no challenge.
-			...(grantableMissing.length > 0
+			...(grantableMissing.length > 0 && !decision.error
 				? {
 						[MCP_WWW_AUTHENTICATE_META_KEY]: [
 							insufficientScopeChallenge({
@@ -316,9 +344,7 @@ export function assertCodeModeInnerToolAuthorized(
 	if (decision.authorized) return;
 
 	throw new CodeModeAuthorizationError({
+		...decision,
 		toolId: tool.toolId,
-		requiredScopes: decision.requiredScopes,
-		missingScopes: decision.missingScopes,
-		authenticated: decision.authenticated,
 	});
 }
