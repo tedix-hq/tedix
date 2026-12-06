@@ -178,6 +178,14 @@ export async function decisionActionChangeDetail(
 		typeof subject.name === "string"
 			? subject.name
 			: null;
+	const sameWork = request.workItemId
+		? eq(workInteractions.workItemId, request.workItemId)
+		: undefined;
+	// System run blockers reuse subject lines across independent Work Items.
+	const isWorkRunBlock =
+		sameWork !== undefined &&
+		request.creatorType === "system" &&
+		request.metadata.source === "work-run-block";
 	const [newer] = await db
 		.select({ id: workInteractions.id })
 		.from(workInteractions)
@@ -191,15 +199,15 @@ export async function decisionActionChangeDetail(
 				gt(workInteractions.createdAt, request.createdAt),
 				// The facts-changed review this card raised is not a rival card.
 				sql`coalesce(${jsonRead(db, workInteractions.metadata, ["replacesDecisionId"])}, '')<>${request.id}`,
-				or(
-					request.workItemId
-						? eq(workInteractions.workItemId, request.workItemId)
-						: undefined,
-					eq(workInteractions.subject, request.subject),
-					subjectName
-						? sql`${jsonRead(db, workInteractions.metadata, ["cardSubject", "name"])}=${subjectName}`
-						: undefined,
-				),
+				isWorkRunBlock
+					? sameWork
+					: or(
+							sameWork,
+							eq(workInteractions.subject, request.subject),
+							subjectName
+								? sql`${jsonRead(db, workInteractions.metadata, ["cardSubject", "name"])}=${subjectName}`
+								: undefined,
+						),
 			),
 		)
 		.orderBy(desc(workInteractions.createdAt))

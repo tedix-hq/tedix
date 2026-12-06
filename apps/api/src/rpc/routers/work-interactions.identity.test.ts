@@ -17,6 +17,7 @@ import {
 	listWorkInteractionResponses,
 	respondToWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
+import { getWorkRunBlockWait } from "@tedix/db/queries/work-items/run-block";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
@@ -444,6 +445,82 @@ describe("Work interaction canonical actor projections", () => {
 				)
 				.all(request.id),
 		).toEqual([]);
+	});
+
+	it("answers same-subject Check questions independently", async () => {
+		const { sqlite, target } = fixture();
+		const db = createDbClient(createD1Facade(sqlite));
+		const checks = [
+			{
+				workId: WORK_ITEM_ID,
+				requestId: "00000000-0000-4000-8000-000000000011",
+				askedAt: "2026-08-21T01:00:00.000Z",
+				prompt:
+					"Database verification credentials are missing. Reply once access is available.",
+				answer: "The test database is now available to the verifier.",
+			},
+			{
+				workId: "00000000-0000-4000-8000-000000000012",
+				requestId: "00000000-0000-4000-8000-000000000013",
+				askedAt: "2026-08-21T02:00:00.000Z",
+				prompt:
+					"Dashboard verification credentials are missing. Reply once access is available.",
+				answer: "The test dashboard is now available to the verifier.",
+			},
+		] as const;
+		const insertQuestion = sqlite.prepare(
+			`INSERT INTO work_interactions
+				(id, org_id, work_item_id, kind, subject, prompt, creator_type, creator_id, target_type, target_id, created_at, metadata)
+			 VALUES (?, ?, ?, 'question', 'Decide on an independent Check', ?, 'system', 'tedix', 'user', 'target-id', ?, '{"source":"work-run-block"}')`,
+		);
+		const setBlock = sqlite.prepare(
+			"UPDATE work_items SET metadata = ? WHERE org_id = ? AND id = ?",
+		);
+		sqlite
+			.prepare(
+				"INSERT INTO work_items (id, org_id, title, created_at, admission_spec_revision) VALUES (?, ?, 'Second Check', ?, 'test')",
+			)
+			.run(checks[1].workId, ORG_ID, checks[0].askedAt);
+		const wait = "Waiting for the owner's answer";
+		for (const check of checks) {
+			setBlock.run(
+				JSON.stringify({
+					runBlock: {
+						kind: "person",
+						version: 1,
+						interactionId: check.requestId,
+						detail: wait,
+					},
+				}),
+				ORG_ID,
+				check.workId,
+			);
+			insertQuestion.run(
+				check.requestId,
+				ORG_ID,
+				check.workId,
+				check.prompt,
+				check.askedAt,
+			);
+		}
+		const waitFor = (workId: string) =>
+			getWorkRunBlockWait(db, ORG_ID, workId, checks[1].askedAt);
+		expect(await waitFor(checks[0].workId)).toBe(wait);
+		expect(await waitFor(checks[1].workId)).toBe(wait);
+		for (const check of checks) {
+			const saved = await target.respond({
+				requestId: check.requestId,
+				expectedRequestVersion: 1,
+				responseKind: "answer",
+				body: check.answer,
+				resolvesRequest: true,
+			});
+			expect(saved.request.workItemId).toBe(check.workId);
+			expect(saved.response.body).toBe(check.answer);
+			expect(await waitFor(check.workId)).toBeNull();
+			if (check === checks[0])
+				expect(await waitFor(checks[1].workId)).toBe(wait);
+		}
 	});
 
 	it("keeps a card with new Work comments visible and requires reviewing them before answering", async () => {
