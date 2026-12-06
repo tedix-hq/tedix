@@ -7772,40 +7772,92 @@ describe("dispatcher admission", () => {
 		}
 	});
 
-	it("runs waiting Work on the rule's next route while its first-choice tool is in backoff", async () => {
-		const { restart, deps, items, events, releases, dir, config } = fixture({
-			executor: "codex",
-		});
+	it("assigns the fallback before admitting a fresh Attempt and leaves pinned or approval-held Work waiting", async () => {
+		const { restart, deps, items, events, releases, dir, config, control } =
+			fixture({ executor: "any-local" });
 		const routing = join(dir, "routing.json");
 		writeFileSync(routing, JSON.stringify(testRoutingPolicy));
 		config.routingConfig = routing;
-		items.splice(1);
-		let now = Date.now();
-		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		const [ready, pinned, held] = items as [
+			DispatchItem,
+			DispatchItem,
+			DispatchItem,
+		];
+		for (const work of items) {
+			work.executorType = "external_agent";
+			work.executorId = "codex";
+			work.metadata = { executor: "codex" };
+		}
+		pinned.metadata!.onlyExecutor = true;
+		control.uniqueAttempts = true;
 		deps.budgets = () => ({
 			codex: {
-				observedAt: now,
+				observedAt: Date.now(),
 				source: "native",
-				backoffUntil: now + 2 * 60 * 60_000,
+				backoffUntil: Date.now() + 2 * 60 * 60_000,
 			},
 		});
+		const approvalReason =
+			"Work is not startable: Waiting for admission approval";
+		const base = deps.cli!;
+		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			const result = await base<T>(args, env);
+			if (args[4] !== "work") return result;
+			const work = items.find((row) => row.id === args[6]);
+			if (args[5] === "edit") {
+				if (work === held) throw new CliReadError(approvalReason, "CONFLICT");
+				expect(work).toBe(ready);
+				expect(events.at(-1)?.input).toMatchObject({
+					executorReference: { type: "external_agent", id: "claude-code" },
+					expectedWorkItemVersion: ready.version,
+					idleReassignment: { fromExecutor: "codex", reason: "chosen" },
+				});
+				expect(ready.executorId).toBe("codex");
+				ready.executorId = "claude-code";
+			}
+			if (
+				args[5] === "start" &&
+				work?.executorId !== env.TEDIX_AGENT_SESSION?.split(":")[0]
+			)
+				throw new CliReadError(
+					"Assigned executor does not match the session",
+					"CONFLICT",
+				);
+			return result;
+		};
 		const dispatcher = restart();
-		try {
-			await dispatcher.tick();
-			await until(() => releases.length === 1);
-			releases[0]!();
-			await dispatcher.drain();
-			const starts = events.filter(
-				(event) => event.verb === "start" && event.args[4] === "agent",
-			);
-			// A multi-day backoff is a capacity refusal, not a cage: the item
-			// runs in this lane on the next route its rule offers.
-			expect(starts).toHaveLength(1);
-			expect(starts[0]!.args).toContain("claude-code");
-			expect(events.some((event) => event.verb === "edit")).toBe(false);
-		} finally {
-			clock.mockRestore();
-		}
+		await dispatcher.tick();
+		expect(events.filter((event) => event.verb === "start")).toHaveLength(0);
+		await dispatcher.tick();
+		await until(() => releases.length === 1);
+		releases[0]!();
+		await dispatcher.drain();
+		await dispatcher.tick();
+		await dispatcher.drain();
+
+		expect(
+			events
+				.filter((event) => event.verb === "edit")
+				.map((event) => event.args[6]),
+		).toEqual([ready.id, held.id]);
+		const starts = events.filter(
+			(event) => event.verb === "start" && event.args[4] === "work",
+		);
+		expect(starts).toHaveLength(1);
+		expect(starts[0]?.args[6]).toBe(ready.id);
+		expect(starts[0]?.env.TEDIX_AGENT_SESSION).toStartWith("claude-code:");
+		const receipt = JSON.parse(
+			readFileSync(join(dir, `${ready.id}-${ready.version}.json`), "utf8"),
+		);
+		expect(receipt).toMatchObject({
+			attemptId: "fictional-attempt-1",
+			outcome: "succeeded",
+		});
+		expect(pinned.executorId).toBe("codex");
+		expect(held.executorId).toBe("codex");
+		const log = readFileSync(join(dir, "dispatcher.log"), "utf8");
+		expect(log).toContain(approvalReason);
+		expect(log).toContain("codex: budget backoff until");
 	});
 
 	it("clears a recorded limit backoff once a fresh reading shows quota above the near-limit", async () => {

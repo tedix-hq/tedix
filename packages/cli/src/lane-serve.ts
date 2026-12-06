@@ -4535,6 +4535,10 @@ export class LaneDispatcher {
 	private ownToolUnavailableSince?: number;
 	/** When a failed move of one Work revision to another tool may be tried again. */
 	private failoverRetryAt = new Map<string, number>();
+	private routedReassignmentHolds = new Map<
+		string,
+		{ reason: string; retryAt: number }
+	>();
 	/** Work revisions whose tool was already decided by Clef or the rules. */
 	private toolChoices?: Map<string, RunnerRoutingPick | null>;
 	/** Work revisions already told that every tool for them is unavailable. */
@@ -6340,6 +6344,13 @@ export class LaneDispatcher {
 					if (this.options.executor === "any-local")
 						await this.noteAllAtLimits(item);
 					else await this.failOver(item, paused);
+					continue;
+				}
+				const reassignment =
+					route && (await this.reassignRoutedWork(item, route));
+				if (reassignment) {
+					observeSkip(item, reassignment.reason, reassignment.retryAt);
+					this.log("skipped", item.id, reassignment.reason);
 					continue;
 				}
 				if (
@@ -8844,6 +8855,81 @@ export class LaneDispatcher {
 		);
 		this.log("all-tools-unavailable", item.id, body);
 	}
+	/** A concrete assignment must match the next session's harness at admission. */
+	private async reassignRoutedWork(
+		item: DispatchItem,
+		route: Pick<ReturnType<typeof routeLocalWork>, "executor" | "skipped">,
+	): Promise<{ reason: string; retryAt?: number } | undefined> {
+		const from = LocalExecutorSchema.safeParse(assignedExecutor(item)).data;
+		const target = route.executor;
+		if (!from || !isLocalAssignment(item, from) || from === target) return;
+		if (
+			keepsItsTool(item) ||
+			laneDispatchModelRequirement(item.metadata?.laneDispatch)
+		)
+			return {
+				reason: `Work is pinned to ${from} and cannot launch on ${target}`,
+			};
+		const approval = this.identityApproval(target);
+		if (approval) return { reason: approval };
+		if (this.options.executor !== "any-local" && this.unavailable.has(target))
+			return { reason: `${target} has no running runner` };
+
+		const key = `${item.id}:${item.version}:${from}:${target}`;
+		const now = Date.now();
+		const hold = this.routedReassignmentHolds.get(key);
+		if (hold && now < hold.retryAt) return hold;
+
+		const detail = route.skipped.length
+			? unavailableDetail(from, new Error(route.skipped.join("; ")))
+			: `Routing selected ${target} under the Work policy`;
+		const pending = {
+			reason: `Waiting for Work reassignment from ${from} to ${target}`,
+			retryAt: now + HELD_ITEM_RECHECK_MS,
+		};
+		this.routedReassignmentHolds.set(key, pending);
+		try {
+			await this.reassignIdle(item, from, target, detail, now, "chosen");
+			return {
+				reason: `Work reassigned to ${target}; waiting for the updated assignment`,
+			};
+		} catch (error) {
+			pending.reason = error instanceof Error ? error.message : String(error);
+			if (/not startable|NOT_READY/i.test(pending.reason))
+				pending.retryAt = now + DEFERRED_RETRY_MS;
+			this.log("reassignment-retained", item.id, pending.reason);
+			return pending;
+		}
+	}
+
+	private async reassignIdle(
+		item: DispatchItem,
+		from: string,
+		target: LocalExecutor,
+		detail: string,
+		since: number,
+		reason: "chosen" | "unavailable",
+	) {
+		await this.call([
+			"work",
+			"edit",
+			item.id,
+			"--input",
+			JSON.stringify({
+				executorReference: localWorkExecutorReference(target),
+				expectedWorkItemVersion: item.version,
+				idleReassignment: {
+					fromExecutor: from,
+					unavailableSince: new Date(since).toISOString(),
+					minimumIdleMinutes:
+						reason === "chosen" ? 1 : FAILOVER_WAIT_MS / 60_000,
+					reason,
+					detail,
+				},
+			}),
+		]);
+		this.log("reassigned", item.id, `${from} to ${target}: ${detail}`);
+	}
 	/**
 	 * Waiting Work given to this runner's tool moves to the next available
 	 * tool in its routing rule once the tool has been unavailable for
@@ -8859,7 +8945,8 @@ export class LaneDispatcher {
 		if (
 			(this.options.executor === "any-local" && !identityApproval) ||
 			!policyExecutors(this.policy).includes(from as LocalExecutor) ||
-			keepsItsTool(item)
+			keepsItsTool(item) ||
+			laneDispatchModelRequirement(item.metadata?.laneDispatch)
 		)
 			return;
 		const now = Date.now();
@@ -8923,26 +9010,14 @@ export class LaneDispatcher {
 			? paused.message
 			: unavailableDetail(from, paused);
 		try {
-			await this.call([
-				"work",
-				"edit",
-				item.id,
-				"--input",
-				JSON.stringify({
-					executorReference: localWorkExecutorReference(target),
-					expectedWorkItemVersion: item.version,
-					idleReassignment: {
-						fromExecutor: from,
-						unavailableSince: new Date(since).toISOString(),
-						minimumIdleMinutes: identityApproval
-							? 1
-							: FAILOVER_WAIT_MS / 60_000,
-						reason: identityApproval ? "chosen" : "unavailable",
-						detail,
-					},
-				}),
-			]);
-			this.log("reassigned", item.id, `${from} to ${target}: ${detail}`);
+			await this.reassignIdle(
+				item,
+				from,
+				target,
+				detail,
+				since,
+				identityApproval ? "chosen" : "unavailable",
+			);
 		} catch (error) {
 			// Not startable (approval, purpose, budget) or kept for a person:
 			// the item's own blocker, not the tool's, so ask again much later.
@@ -9652,6 +9727,16 @@ export class LaneDispatcher {
 					this.save(path, receipt);
 					this.log("not-before-deferred", item.id, notBeforeDetail);
 					preflightPaused = true;
+					return;
+				}
+			}
+			// A direct request or a route change since the dispatch pass can also
+			// reach this point. Only a fresh read of the new assignment can launch.
+			if (!adopted) {
+				const reassignment = await this.reassignRoutedWork(item, selection);
+				if (reassignment) {
+					preflightPaused = true;
+					this.log("skipped", item.id, reassignment.reason);
 					return;
 				}
 			}
