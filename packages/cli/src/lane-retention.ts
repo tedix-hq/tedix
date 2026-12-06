@@ -337,6 +337,7 @@ export function rotateLogFile(
 	path: string,
 	maxBytes: number,
 	keepFiles: number,
+	apply = true,
 ): Rotation {
 	let size: number;
 	try {
@@ -349,8 +350,9 @@ export function rotateLogFile(
 	const oldest = `${path}.${keepFiles}`;
 	try {
 		freed = statSync(oldest).size;
-		rmSync(oldest, { force: true });
+		if (apply) rmSync(oldest, { force: true });
 	} catch {}
+	if (!apply) return { rotated: true, freed };
 	for (let i = keepFiles - 1; i >= 1; i--) {
 		const from = `${path}.${i}`;
 		if (existsSync(from)) renameSync(from, `${path}.${i + 1}`);
@@ -952,6 +954,7 @@ export async function runRetention({
 						path,
 						config.logMaxBytes,
 						config.logKeepFiles,
+						apply,
 					);
 					if (rotation.rotated) {
 						report.rotatedFiles++;
@@ -989,6 +992,7 @@ export async function runRetention({
 				path,
 				config.logMaxBytes,
 				config.logKeepFiles,
+				apply,
 			);
 			if (rotation.rotated) {
 				report.rotatedFiles++;
