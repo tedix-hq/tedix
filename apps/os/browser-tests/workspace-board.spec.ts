@@ -107,7 +107,9 @@ try {
 				.count(),
 			149,
 		);
-		await page.getByLabel("Work group").click();
+		await page
+			.getByRole("combobox", { name: "Work group", exact: true })
+			.click();
 		await page
 			.getByRole("option", { name: "Supplier launch", exact: true })
 			.click();
