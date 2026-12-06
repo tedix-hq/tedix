@@ -277,7 +277,7 @@ describe("ToolHandler MCP transport", () => {
 		try {
 			// A reference is denied before the server has actually returned it.
 			expect(
-				await new ToolHandler().execute({ productRef }, context()),
+				await new ToolHandler().execute({ accessToken: productRef }, context()),
 			).toMatchObject({ status: 403 });
 			expect(upstream).not.toHaveBeenCalled();
 			expect(
@@ -288,11 +288,11 @@ describe("ToolHandler MCP transport", () => {
 			const preflight = await preflightSecretEgress(
 				{ ...offers, apiClient: undefined } as unknown as ServerContext,
 				{ config: offers.config, inputSchema: {} } as unknown as AppTool,
-				{ productRef },
+				{ accessToken: productRef },
 			);
 			expect(preflight.denial).toBeNull();
 			expect(
-				await new ToolHandler().execute({ productRef }, offers),
+				await new ToolHandler().execute({ accessToken: productRef }, offers),
 			).toMatchObject({ status: 200 });
 			const calls = upstream.mock.calls.length;
 			const otherRun = context();
@@ -312,18 +312,18 @@ describe("ToolHandler MCP transport", () => {
 				external,
 			])
 				expect(
-					await new ToolHandler().execute({ productRef }, ctx),
+					await new ToolHandler().execute({ accessToken: productRef }, ctx),
 				).toMatchObject({ status: 403 });
 			for (const args of [
-				{ productRef, secret },
-				{ productRef: productRef + "x" },
+				{ accessToken: productRef, secret },
+				{ accessToken: productRef + "x" },
 			])
 				expect(await new ToolHandler().execute(args, context())).toMatchObject({
 					status: 403,
 				});
 			bucket.head.mockRejectedValueOnce(new Error("storage unavailable"));
 			expect(
-				await new ToolHandler().execute({ productRef }, context()),
+				await new ToolHandler().execute({ accessToken: productRef }, context()),
 			).toMatchObject({ status: 403 });
 			expect(upstream.mock.calls.length).toBe(calls);
 		} finally {

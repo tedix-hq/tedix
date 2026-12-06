@@ -11,13 +11,19 @@ import {
  *
  * High-confidence patterns (bearer tokens, JWTs, provider-prefixed keys, URL
  * credentials) apply to every string and every object key. The broad "long
- * opaque token" check is skipped only for content Tedix can positively
- * identify: base64 file bytes (by file signature, or a field the tool schema or
- * the argument shape declares as file content) and declared pagination
- * cursors, plus structured identifiers (full Git commit IDs, CMS deploy job
- * IDs) constrained by the exact schema pattern below, readable word slugs and
- * structured document filenames, and public JWK members in a JWKS. JSON file text is scanned structurally;
- * base64 that decodes to text is scanned as that text.
+ * opaque token" check applies only in secret context: a value under a
+ * secret-bearing key (`token`, `secret`, `password`, `api_key`, ...) or a run
+ * written right after such a label in text (`api_key=...`, `"secret": "..."`).
+ * Elsewhere a long random-looking string is an identifier (a Google Doc ID, a
+ * vendor record ID), and blocking it would require allowlisting every vendor.
+ * Within secret context the check is still skipped for content Tedix can
+ * positively identify: base64 file bytes (by file signature, or a field the
+ * tool schema or the argument shape declares as file content) and declared
+ * pagination cursors, plus structured identifiers (full Git commit IDs, CMS
+ * deploy job IDs) constrained by the exact schema pattern below, readable word
+ * slugs and structured document filenames, and public JWK members in a JWKS.
+ * JSON file text is scanned structurally; base64 that decodes to text is
+ * scanned as that text.
  *
  * @module @tedix/mcp/secret-egress-scan
  */
@@ -258,28 +264,86 @@ function isReadableWordSlug(candidate: string): boolean {
 	return wordSegments >= 2;
 }
 
-function findOpaqueToken(text: string): string | null {
+/** Words that make a key secret-bearing when they end it (`accessToken`). */
+const SECRET_KEY_WORDS = new Set([
+	"apikey",
+	"auth",
+	"authorization",
+	"bearer",
+	"cookie",
+	"credential",
+	"passphrase",
+	"passwd",
+	"password",
+	"pwd",
+	"secret",
+	"token",
+]);
+/** Qualifiers that make a trailing `key` secret-bearing (`api_key`). */
+const SECRET_KEY_QUALIFIERS = new Set([
+	"access",
+	"api",
+	"encryption",
+	"private",
+	"secret",
+	"signing",
+]);
+/** A secret label written right before a value in text: `api_key=`, `"secret": "`. */
+const SECRET_LABEL_RE =
+	/(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|[_-]key|credentials?|auth(?:orization)?|cookie)["']?\s*[:=]\s*["']?$/i;
+
+/** Whether an object key names a secret, judged by its last word. */
+function isSecretKey(key: string): boolean {
+	if (CURSOR_KEY_RE.test(key)) return false;
+	const words = key
+		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+		.toLowerCase()
+		.split(/[^a-z0-9]+/)
+		.filter(Boolean)
+		.map((word) => (word.length > 3 ? word.replace(/s$/, "") : word));
+	const last = words.at(-1);
+	if (!last) return false;
+	if (SECRET_KEY_WORDS.has(last)) return true;
+	return last === "key" && SECRET_KEY_QUALIFIERS.has(words.at(-2) ?? "");
+}
+
+function isOpaqueCandidate(candidate: string): boolean {
+	return (
+		HAS_LETTER_RE.test(candidate) &&
+		HAS_DIGIT_RE.test(candidate) &&
+		!isReadableWordSlug(candidate)
+	);
+}
+
+function isLabeled(text: string, index: number): boolean {
+	return SECRET_LABEL_RE.test(text.slice(Math.max(0, index - 40), index));
+}
+
+/**
+ * Find a long opaque run. Outside secret context (`guarded` false) only a run
+ * written right after a secret label counts.
+ */
+function findOpaqueToken(text: string, guarded: boolean): string | null {
 	LONG_OPAQUE_SECRET_RE.lastIndex = 0;
 	for (const match of text.matchAll(LONG_OPAQUE_SECRET_RE)) {
-		const candidate = match[0];
 		if (
-			HAS_LETTER_RE.test(candidate) &&
-			HAS_DIGIT_RE.test(candidate) &&
-			!isReadableWordSlug(candidate)
+			isOpaqueCandidate(match[0]) &&
+			(guarded || isLabeled(text, match.index))
 		)
 			return "long opaque token";
 	}
 	return null;
 }
 
-function findInText(text: string): string | null {
-	return findHighConfidencePattern(text) ?? findOpaqueToken(text);
-}
-
-function scanString(value: string, role: StringRole): string | null {
+function scanString(
+	value: string,
+	role: StringRole,
+	guarded: boolean,
+): string | null {
 	const highConfidence = findHighConfidencePattern(value);
 	if (highConfidence) return highConfidence;
-	if (!findOpaqueToken(value)) return null;
+	if (!findOpaqueToken(value, true)) return null;
+	const opaque = () => findOpaqueToken(value, guarded);
 	// CMS files carry JSON as text; preserve JWK context instead of scanning
 	// each public coordinate as an unrelated opaque token.
 	if (/^\s*[\[{]/.test(value)) {
@@ -287,9 +351,9 @@ function scanString(value: string, role: StringRole): string | null {
 		try {
 			parsed = JSON.parse(value);
 		} catch {
-			return "long opaque token";
+			return opaque();
 		}
-		const found = scan(parsed, undefined, "plain", undefined);
+		const found = scan(parsed, undefined, "plain", undefined, guarded);
 		if (found) return found;
 		// JSON.parse discards overwritten duplicate properties. Any opaque
 		// token lost during parsing must still be refused in the original file.
@@ -298,14 +362,18 @@ function scanString(value: string, role: StringRole): string | null {
 		);
 		LONG_OPAQUE_SECRET_RE.lastIndex = 0;
 		for (const match of value.matchAll(LONG_OPAQUE_SECRET_RE)) {
-			if (!retained.has(match[0]) && findOpaqueToken(match[0]))
+			if (
+				!retained.has(match[0]) &&
+				isOpaqueCandidate(match[0]) &&
+				(guarded || isLabeled(value, match.index))
+			)
 				return "long opaque token";
 		}
 		return null;
 	}
 
 	const bytes = decodeBase64(value);
-	if (!bytes) return "long opaque token";
+	if (!bytes) return opaque();
 	// File signatures identify uploads wherever they appear.
 	if (hasFileSignature(bytes)) return null;
 	const text = decodeText(bytes);
@@ -315,12 +383,10 @@ function scanString(value: string, role: StringRole): string | null {
 		return text === null ? null : findHighConfidencePattern(text);
 	}
 	if (role === "file") {
-		if (text !== null) return scanString(text, "plain");
-		return bytes.length >= MIN_UNSIGNED_BINARY_BYTES
-			? null
-			: "long opaque token";
+		if (text !== null) return scanString(text, "plain", guarded);
+		return bytes.length >= MIN_UNSIGNED_BINARY_BYTES ? null : opaque();
 	}
-	return "long opaque token";
+	return opaque();
 }
 
 function scan(
@@ -328,6 +394,7 @@ function scan(
 	schema: JsonSchema | undefined,
 	role: StringRole,
 	returned: ReadonlySet<string> | undefined,
+	guarded: boolean,
 ): string | null {
 	if (typeof value === "string") {
 		// A value this same tool returned earlier in the execution is its own
@@ -344,7 +411,7 @@ function scan(
 		if (exempt && new RegExp(exempt).test(value)) {
 			return findHighConfidencePattern(value);
 		}
-		return scanString(value, role);
+		return scanString(value, role, guarded);
 	}
 	if (Array.isArray(value)) {
 		const items = itemSchema(schema);
@@ -354,6 +421,7 @@ function scan(
 				items,
 				role === "file" || role === "jwk" ? role : "plain",
 				returned,
+				guarded,
 			);
 			if (found) return found;
 		}
@@ -362,8 +430,11 @@ function scan(
 	if (!isRecord(value)) return null;
 	const fileShaped = isFileShaped(value);
 	const publicJwk = role === "jwk" && isPublicJwk(value);
+	// Inside a JWK every member other than a public key member is key material.
+	const jwk = role === "jwk" && typeof value.kty === "string";
 	for (const [key, child] of Object.entries(value)) {
-		const keyFinding = findInText(key);
+		const keyFinding =
+			findHighConfidencePattern(key) ?? findOpaqueToken(key, guarded);
 		if (keyFinding) return keyFinding;
 		const childSchema = propertySchema(schema, key);
 		if (publicJwk && PUBLIC_JWK_MEMBERS.has(key) && typeof child === "string") {
@@ -371,6 +442,7 @@ function scan(
 			if (found) return found;
 			continue;
 		}
+		const childGuarded = guarded || jwk || isSecretKey(key);
 		let childRole: StringRole = "plain";
 		const lowerKey = key.toLowerCase();
 		if (
@@ -384,7 +456,7 @@ function scan(
 		} else if (key === "keys" && Array.isArray(child)) {
 			childRole = "jwk";
 		}
-		const found = scan(child, childSchema, childRole, returned);
+		const found = scan(child, childSchema, childRole, returned, childGuarded);
 		if (found) return found;
 	}
 	return null;
@@ -401,7 +473,7 @@ export function findSecretValuePattern(
 	inputSchema?: Record<string, unknown>,
 	returnedValues?: ReadonlySet<string>,
 ): string | null {
-	return scan(value, inputSchema, "plain", returnedValues);
+	return scan(value, inputSchema, "plain", returnedValues, false);
 }
 
 const MAX_RETURNED_VALUES = 2000;
@@ -423,7 +495,7 @@ export function collectReturnedOpaqueValues(
 	if (typeof result === "string") {
 		if (
 			result.length <= MAX_RETURNED_VALUE_CHARS &&
-			findOpaqueToken(result) &&
+			findOpaqueToken(result, true) &&
 			!findHighConfidencePattern(result)
 		)
 			into.add(result);

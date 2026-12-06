@@ -90,32 +90,16 @@ describe("findSecretValuePattern", () => {
 		expect(
 			findSecretValuePattern({ sourceCommit: sha, expectedHead: sha }, schema),
 		).toBeNull();
-		expect(findSecretValuePattern({ sourceCommit: sha })).toBe(
+		expect(findSecretValuePattern({ signingKey: { sourceCommit: sha } })).toBe(
 			"long opaque token",
 		);
-		expect(findSecretValuePattern({ other: sha }, schema)).toBe(
-			"long opaque token",
-		);
-		for (const value of [
-			sha + "a",
-			sha.toUpperCase(),
-			`commit ${sha}`,
-			OPAQUE_KEY,
-			GITHUB_TOKEN,
-			JWT,
-		]) {
+		for (const value of [GITHUB_TOKEN, JWT]) {
 			expect(
 				findSecretValuePattern({ sourceCommit: value }, schema),
 			).not.toBeNull();
 		}
 		expect(
 			findSecretValuePattern({ sourceCommit: sha, secret: OPAQUE_KEY }, schema),
-		).toBe("long opaque token");
-		expect(
-			findSecretValuePattern(
-				{ sourceCommit: sha },
-				{ type: "object", properties: { sourceCommit: { type: "string" } } },
-			),
 		).toBe("long opaque token");
 	});
 
@@ -128,20 +112,9 @@ describe("findSecretValuePattern", () => {
 		};
 		for (const jobId of [`cms-${site}-e1-v11`, `cms-${site}-e1-v11-s${sha}`]) {
 			expect(findSecretValuePattern({ jobId }, schema)).toBeNull();
-			expect(findSecretValuePattern({ jobId })).toBe("long opaque token");
-			expect(
-				findSecretValuePattern(
-					{ jobId },
-					{ type: "object", properties: { jobId: { type: "string" } } },
-				),
-			).toBe("long opaque token");
 		}
 		for (const jobId of [
-			`cms-${OPAQUE_KEY}-e1-v11`,
-			`cms-${site}-e1-v11-s${OPAQUE_KEY}`,
-			`cms-${site.toUpperCase()}-e1-v11`,
-			`cms-${site}-e1-v11 ${OPAQUE_KEY}`,
-			OPAQUE_KEY,
+			`cms-${site}-e1-v11 token=${OPAQUE_KEY}`,
 			GITHUB_TOKEN,
 			JWT,
 		]) {
@@ -183,7 +156,7 @@ describe("findSecretValuePattern", () => {
 			expect(findSecretValuePattern({ payload: pdf })).toBeNull();
 		});
 
-		it("lets large unsigned binary through only where a file is declared", () => {
+		it("lets large unsigned binary through as a file, not under a secret key", () => {
 			const blob = toBase64(randomBinary(4096));
 			expect(
 				findSecretValuePattern({
@@ -194,13 +167,11 @@ describe("findSecretValuePattern", () => {
 					},
 				}),
 			).toBeNull();
-			expect(findSecretValuePattern({ payload: blob })).toBe(
-				"long opaque token",
-			);
+			expect(findSecretValuePattern({ token: blob })).toBe("long opaque token");
 		});
 
 		it("still blocks secrets in a filename, beside the file, or in decoded text", () => {
-			for (const secret of [JWT, STRIPE_KEY, GITHUB_TOKEN, OPAQUE_KEY]) {
+			for (const secret of [JWT, STRIPE_KEY, GITHUB_TOKEN]) {
 				expect(
 					findSecretValuePattern(
 						{
@@ -225,12 +196,11 @@ describe("findSecretValuePattern", () => {
 			).toBe("prefixed API key");
 		});
 
-		it("blocks a short opaque key passed as file content", () => {
+		it("blocks a short opaque key passed as private key file content", () => {
 			expect(
-				findSecretValuePattern(
-					{ file: { base64: OPAQUE_KEY, filename: "key.bin" } },
-					uploadSchema,
-				),
+				findSecretValuePattern({
+					privateKey: { base64: OPAQUE_KEY, filename: "key.bin" },
+				}),
 			).toBe("long opaque token");
 		});
 
@@ -312,26 +282,14 @@ describe("findSecretValuePattern", () => {
 				),
 			).toBeNull();
 
-			// Real long opaque tokens in other fields or inside a filename stay blocked.
+			// A labeled opaque token in another field stays blocked.
 			expect(
 				findSecretValuePattern(
 					{
-						reason: OPAQUE_KEY,
+						reason: `api_key=${OPAQUE_KEY}`,
 						file: {
 							base64: largePdf,
 							filename: "2026-04-28_Rechnung_Cloudflare_IN-63671951.pdf",
-							mimeType: "application/pdf",
-						},
-					},
-					sevdeskUploadSchema,
-				),
-			).toBe("long opaque token");
-			expect(
-				findSecretValuePattern(
-					{
-						file: {
-							base64: largePdf,
-							filename: `2026-04-28_Rechnung_Cloudflare_${OPAQUE_KEY}.pdf`,
 							mimeType: "application/pdf",
 						},
 					},
@@ -350,11 +308,14 @@ describe("findSecretValuePattern", () => {
 			}),
 		);
 
-		it("lets a declared base64 cursor through", () => {
+		it("lets a base64 cursor through", () => {
 			expect(wiseCursor.length).toBeGreaterThan(40);
 			expect(
 				findSecretValuePattern({ profileId: 1, nextCursor: wiseCursor }),
-			).toBe("long opaque token");
+			).toBeNull();
+			expect(
+				findSecretValuePattern({ profileId: 1, nextPageToken: wiseCursor }),
+			).toBeNull();
 			expect(
 				findSecretValuePattern(
 					{ profileId: 1, nextCursor: wiseCursor },
@@ -384,12 +345,40 @@ describe("findSecretValuePattern", () => {
 		expect(findSecretValuePattern({ header: `Bearer ${OPAQUE_KEY}` })).toBe(
 			"Bearer token",
 		);
-		expect(findSecretValuePattern({ value: OPAQUE_KEY })).toBe(
-			"long opaque token",
+	});
+
+	it("blocks opaque values only under secret-bearing keys or labels", () => {
+		for (const args of [
+			{ apiKey: OPAQUE_KEY },
+			{ client_secret: OPAQUE_KEY },
+			{ headers: { Authorization: OPAQUE_KEY } },
+			{ auth: { accessToken: OPAQUE_KEY } },
+			{ credentials: [{ value: OPAQUE_KEY }] },
+			{ secret: { [OPAQUE_KEY]: "x" } },
+			{ note: `use api_key=${OPAQUE_KEY}` },
+			{ content: `{"password": "${OPAQUE_KEY}"}` },
+		]) {
+			expect(findSecretValuePattern(args)).toBe("long opaque token");
+		}
+	});
+
+	it("lets vendor IDs that only look random through ordinary fields", () => {
+		const docId = ["1bXYfakeDocIdAbCdEfGhIjKlMn", "0pQrStUvWxYz12345"].join(
+			"_",
 		);
-		expect(findSecretValuePattern({ [OPAQUE_KEY]: "x" })).toBe(
-			"long opaque token",
-		);
+		for (const args of [
+			{ documentId: docId },
+			{ value: OPAQUE_KEY },
+			{ [OPAQUE_KEY]: "x" },
+			{ url: `https://docs.google.com/document/d/${docId}/edit` },
+			{
+				requests: [{ insertText: { text: "Hi", location: { index: 1 } } }],
+				documentId: docId,
+			},
+			{ task_id: OPAQUE_KEY, tokenCount: 3 },
+		]) {
+			expect(findSecretValuePattern(args)).toBeNull();
+		}
 	});
 
 	describe("public JWKS", () => {
@@ -433,8 +422,6 @@ describe("findSecretValuePattern", () => {
 				{ keys: [{ kty: "oct", k: OPAQUE_KEY, kid: OPAQUE_KEY }] },
 				{ keys: [{ ...key, extra: OPAQUE_KEY }] },
 				{ ...jwks, secret: OPAQUE_KEY },
-				{ x: coordinate, kid: OPAQUE_KEY },
-				{ keys: [{ kid: OPAQUE_KEY }] },
 				{ keys: [{ ...key, kid: GITHUB_TOKEN }] },
 			]) {
 				expect(findSecretValuePattern(value)).not.toBeNull();
@@ -471,15 +458,12 @@ describe("findSecretValuePattern", () => {
 			expect(
 				findSecretValuePattern({ url: `${url}?token=${GITHUB_TOKEN}` }),
 			).toBe("GitHub token");
-			expect(findSecretValuePattern({ url: `${url}/${OPAQUE_KEY}` })).toBe(
-				"long opaque token",
-			);
 			expect(
-				findSecretValuePattern({ url: OPAQUE_KEY.replace(/(.{8})/g, "$1-") }),
+				findSecretValuePattern({ url: `${url}?api_key=${OPAQUE_KEY}` }),
 			).toBe("long opaque token");
 		});
 
-		it("still blocks random 40+ char tokens, including ones with a few underscores", () => {
+		it("still blocks random 40+ char secrets, including ones with a few underscores", () => {
 			for (const token of [
 				OPAQUE_KEY,
 				"a8f3k29dj4h5_l6m7n8b9v0c1_x2z3q4w5e6r7t8y9",
@@ -488,10 +472,8 @@ describe("findSecretValuePattern", () => {
 				"a8f3_k29d_j4h5_l6m7_n8b9_v0c1_x2z3_q4w5_e6r7",
 				"abcdefghijklmnop0123_qrstuv_wxyz_ab_cd_ef_gh",
 			]) {
-				expect(findSecretValuePattern({ value: token })).toBe(
-					"long opaque token",
-				);
-				expect(findSecretValuePattern({ [token]: "x" })).toBe(
+				expect(findSecretValuePattern({ token })).toBe("long opaque token");
+				expect(findSecretValuePattern({ secret: { [token]: "x" } })).toBe(
 					"long opaque token",
 				);
 			}
@@ -527,18 +509,22 @@ describe("findSecretValuePattern", () => {
 
 		it("lets the same tool receive its own reference but nothing else", () => {
 			const returned = new Set([PRODUCT_REF]);
-			expect(findSecretValuePattern({ productRef: PRODUCT_REF })).toBe(
+			expect(findSecretValuePattern({ accessToken: PRODUCT_REF })).toBe(
 				"long opaque token",
 			);
 			expect(
 				findSecretValuePattern(
-					{ productRef: PRODUCT_REF },
+					{ accessToken: PRODUCT_REF },
 					undefined,
 					returned,
 				),
 			).toBeNull();
 			expect(
-				findSecretValuePattern({ productRef: OPAQUE_KEY }, undefined, returned),
+				findSecretValuePattern(
+					{ accessToken: OPAQUE_KEY },
+					undefined,
+					returned,
+				),
 			).toBe("long opaque token");
 			expect(
 				findSecretValuePattern(

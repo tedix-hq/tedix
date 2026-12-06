@@ -69,10 +69,13 @@ describe("public-egress secret scanning", () => {
 			).toEqual({ status: 200, data });
 			expect(put).toHaveBeenCalledTimes(2);
 			expect(
-				await checkSecretEgress({ ref: storedReference }, { ...workflowCtx }),
+				await checkSecretEgress({ token: storedReference }, { ...workflowCtx }),
 			).toBeNull();
 			expect(
-				await checkSecretEgress({ ref: missingReference }, { ...workflowCtx }),
+				await checkSecretEgress(
+					{ token: missingReference },
+					{ ...workflowCtx },
+				),
 			).toMatchObject({ status: 403, data: { code: "SECRET_EGRESS_DENIED" } });
 		} finally {
 			warn.mockRestore();
@@ -119,7 +122,13 @@ describe("public-egress secret scanning", () => {
 
 		const blocked = context("block").ctx;
 		await new ToolHandler()
-			.execute({ nextCursor: cursor }, blocked)
+			.execute(
+				{
+					nextCursor: cursor,
+					apiKey: "a8f3k29dj4h5l6m7n8b9v0c1x2z3q4w5e6r7t8y9",
+				},
+				blocked,
+			)
 			.catch(() => undefined);
 		expect(blocked.secretEgressDecision).toMatchObject({
 			secretPattern: "long opaque token",
@@ -207,54 +216,6 @@ describe("public-egress secret scanning", () => {
 					data: { code: "SECRET_EGRESS_DENIED" },
 				});
 			}
-			const foreign = tediCall("other-org");
-			await new ToolHandler().execute(slugArg, foreign).catch(() => undefined);
-			expect(foreign.secretEgressDecision).toMatchObject({
-				secretPattern: "long opaque token",
-			});
-		});
-	});
-
-	describe("calls to the organization's own tedi", () => {
-		const slugArg = {
-			message:
-				"https://docs.google.com/document/d/1aBcD3fGhIjK4lMnOpQrStUvWxYz5aBcDeFgHiJkLm/edit evidence",
-		};
-		const tediCall = (tediOrgId: string, publicEgress = false) => {
-			const { ctx } = context("block");
-			(ctx as { publicEgress?: boolean }).publicEgress = publicEgress;
-			(ctx as { config: ToolConfig }).config = {
-				transport: "mcp",
-				mcpToolName: "run_tedi_turn",
-				_aggregateTediId: "tedi-1",
-				_aggregateTediOrgId: tediOrgId,
-			} as unknown as ToolConfig;
-			return ctx;
-		};
-
-		it("does not scan a same-organization tedi call, so a long document ID in a URL is not mistaken for a key", async () => {
-			const ctx = tediCall("org");
-			await new ToolHandler().execute(slugArg, ctx).catch(() => undefined);
-			expect(ctx.secretEgressDecision).toBeUndefined();
-		});
-
-		it("still blocks another organization's tedi and a tool flagged publicEgress", async () => {
-			const token = ["ghp", "0123456789abcdefghij0123"].join("_");
-			for (const ctx of [tediCall("other-org"), tediCall("org", true)]) {
-				const result = await new ToolHandler().execute(
-					{ message: `evidence ${token}` },
-					ctx,
-				);
-				expect(result).toMatchObject({
-					status: 403,
-					data: { code: "SECRET_EGRESS_DENIED" },
-				});
-			}
-			const foreign = tediCall("other-org");
-			await new ToolHandler().execute(slugArg, foreign).catch(() => undefined);
-			expect(foreign.secretEgressDecision).toMatchObject({
-				secretPattern: "long opaque token",
-			});
 		});
 	});
 
