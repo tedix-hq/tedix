@@ -1,23 +1,29 @@
 import assert from "node:assert/strict";
-import { startDocTabs } from "./doc-editor-tabs";
+import { startEditorTabs } from "./doc-editor-tabs";
 
 // Journey: someone hovers a block of a Doc and uses its handle: dragging it
 // with the mouse moves the block above the first one, its menu turns a block
 // into a heading and duplicates it, "+" opens the insert list where there is
 // room, and Esc then Shift+ArrowUp selects two blocks that Backspace deletes.
-const tabs = await startDocTabs();
+const tabs = await startEditorTabs({
+	kind: "document",
+	content: {
+		kind: "document",
+		richText: {
+			type: "doc",
+			content: ["First", "Second", "Third"].map((text) => ({
+				type: "paragraph",
+				content: [{ type: "text", text }],
+			})),
+		},
+	},
+});
 try {
 	const { page, frame, editor } = await tabs.open();
 	const handle = frame.locator(".doc-handle");
 	const blocks = () => editor.locator("> p, > h2").allTextContents();
 
-	await editor.click();
-	await page.keyboard.press("ControlOrMeta+End");
-	for (const line of ["Second", "Third"]) {
-		await page.keyboard.press("Enter");
-		await page.keyboard.type(line);
-	}
-	const before = await blocks();
+	assert.deepEqual(await blocks(), ["First", "Second", "Third"]);
 	const last = editor.locator("> p").last();
 
 	// Hover the last block and drag its handle above the first one.
@@ -30,9 +36,11 @@ try {
 	await page.mouse.move(grip.x + 4, first.y + 4, { steps: 8 });
 	await frame.locator(".doc-drop").waitFor();
 	await page.mouse.up();
-	const moved = await blocks();
-	assert.equal(moved[0], "Third", "the dragged block is first");
-	assert.equal(moved.length, before.length, "nothing was lost or doubled");
+	assert.deepEqual(
+		await blocks(),
+		["Third", "First", "Second"],
+		"the dragged block moves first and the other blocks keep their order",
+	);
 
 	// Click the handle of the first block: turn it into a heading.
 	await editor.locator("> *").first().hover();
