@@ -8,8 +8,12 @@ import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
 import { renamedFolderPath } from "./output-folder-dialog";
 import {
 	isWorkspaceOutputsItemSelected,
+	persistCollapsedFolders,
 	persistWorkspaceOutputsPanelExpanded,
+	restoreCollapsedFolders,
 	restoreWorkspaceOutputsPanelExpanded,
+	visibleWorkspaceOutputs,
+	workspaceOutputsTree,
 	WORKSPACE_OUTPUTS_EMPTY_COPY,
 	WORKSPACE_OUTPUTS_PANEL_KEY,
 	WorkspaceOutputsPanel,
@@ -127,6 +131,55 @@ describe("renamedFolderPath", () => {
 		expect(renamedFolderPath("Checks2", "Checks", "QA")).toBe("Checks2");
 		expect(renamedFolderPath(null, "Checks", "QA")).toBeNull();
 		expect(renamedFolderPath("Checks/CSV", "Checks", null)).toBeNull();
+	});
+});
+
+describe("workspace folder tree", () => {
+	const file = (key: string, folderPath: string | null) => ({
+		doc: { type: "output" as const, id: key },
+		key,
+		title: key,
+		kind: "document" as const,
+		kindLabel: "Doc",
+		updatedAt: "2026-12-06T00:00:00.000Z",
+		outputId: key,
+		folderPath,
+	});
+
+	it("adds parent folders that hold no file, counts nested files, and hides closed folders", () => {
+		const tree = workspaceOutputsTree([
+			file("root", null),
+			file("csv", "Checks/CSV"),
+			file("img", "Assets"),
+			file("deep", "Checks/CSV/2026"),
+			file("sibling", "Checks2"),
+		]);
+		expect(tree.items.map((item) => item.key)).toEqual(["root"]);
+		expect(tree.folders.map((folder) => [folder.path, folder.count])).toEqual([
+			["Assets", 1],
+			["Checks", 2],
+			["Checks2", 1],
+		]);
+		const checks = tree.folders[1]!;
+		expect(checks.items).toEqual([]);
+		expect(checks.folders[0]!.path).toBe("Checks/CSV");
+		expect(checks.folders[0]!.folders[0]!.path).toBe("Checks/CSV/2026");
+		expect(
+			visibleWorkspaceOutputs(tree, new Set(["Checks/CSV"])).map(
+				(item) => item.key,
+			),
+		).toEqual(["root", "img", "sibling"]);
+	});
+
+	it("remembers closed folders per workspace and ignores a corrupt value", () => {
+		const storage = memoryStorage();
+		persistCollapsedFolders(storage, "ws-1", new Set(["Checks"]));
+		expect(restoreCollapsedFolders(storage, "ws-1")).toEqual(
+			new Set(["Checks"]),
+		);
+		expect(restoreCollapsedFolders(storage, "ws-2")).toEqual(new Set());
+		storage.setItem("tedix-os:workspace-folders-collapsed:ws-1", "{bad");
+		expect(restoreCollapsedFolders(storage, "ws-1")).toEqual(new Set());
 	});
 });
 

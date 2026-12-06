@@ -1,12 +1,26 @@
 import {
+	CaretRight,
 	DotsThree,
+	Folder,
 	FolderOpen,
 	PencilSimple,
 	Trash,
 } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactElement, useState } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/components/kumo/collapsible";
+import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuSeparator,
+	ContextMenuTrigger,
+} from "@/components/kumo/context-menu";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -26,21 +40,33 @@ import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 /**
- * A folder header in the Files list: the folder's name, its count, and a "…"
- * menu with rename and delete. Deleting a folder never deletes files — they
- * return to the workspace root.
+ * A folder in the Files tree: a row that opens and closes its contents, the
+ * number of files inside it (subfolders included), and rename and delete on
+ * its "…" menu and on right-click. Deleting a folder never deletes files —
+ * they return to the workspace root.
  */
 export function WorkspaceFolderRow({
 	workspaceId,
 	path,
 	count,
+	depth,
+	open,
+	onOpenChange,
+	children,
 }: {
 	workspaceId: string;
 	path: string;
+	/** Files in this folder and every subfolder. */
 	count: number;
+	/** Nesting level; 0 for a folder at the workspace root. */
+	depth: number;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	children: ReactNode;
 }) {
 	const queryClient = useQueryClient();
 	const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+	const name = path.split("/").pop() ?? path;
 	const remove = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.outputs.deleteFolder({ workspaceId, path }),
@@ -63,41 +89,84 @@ export function WorkspaceFolderRow({
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
 	});
+	const actions = (
+		Item: typeof DropdownMenuItem | typeof ContextMenuItem,
+		Separator: () => ReactNode,
+	) => (
+		<>
+			<Item onClick={() => setDialog("rename")}>
+				<PencilSimple size={14} /> Rename folder…
+			</Item>
+			<Separator />
+			<Item onClick={() => setDialog("delete")} disabled={remove.isPending}>
+				<Trash size={14} /> Delete folder
+			</Item>
+		</>
+	);
 	return (
 		<>
-			<div className="workspace-outputs-folder" data-folder-path={path}>
-				<FolderOpen aria-hidden className="workspace-outputs-icon" size={16} />
-				<span className="workspace-outputs-folder-name" title={path}>
-					{path.split("/").pop()}
-				</span>
-				<span className="workspace-outputs-folder-count">{count}</span>
-				<DropdownMenu>
-					<DropdownMenuTrigger
-						render={
-							<Button
-								aria-label={`Actions for folder ${path}`}
-								className="workspace-outputs-more"
-								size="icon-sm"
-								variant="ghost"
-							>
-								<DotsThree size={16} weight="bold" />
-							</Button>
-						}
-					/>
-					<DropdownMenuContent align="end">
-						<DropdownMenuItem onClick={() => setDialog("rename")}>
-							<PencilSimple size={14} /> Rename folder…
-						</DropdownMenuItem>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem
-							onClick={() => setDialog("delete")}
-							disabled={remove.isPending}
+			<Collapsible open={open} onOpenChange={onOpenChange}>
+				<ContextMenu>
+					<ContextMenuTrigger
+						className="workspace-outputs-folder"
+						data-folder-path={path}
+						style={{ "--workspace-outputs-depth": depth } as CSSProperties}
+					>
+						<CollapsibleTrigger
+							className="workspace-outputs-folder-toggle"
+							flush
+							title={path}
 						>
-							<Trash size={14} /> Delete folder
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			</div>
+							<CaretRight
+								aria-hidden
+								className="workspace-outputs-folder-caret"
+								size={12}
+								weight="bold"
+							/>
+							{open ? (
+								<FolderOpen
+									aria-hidden
+									className="workspace-outputs-icon"
+									size={16}
+								/>
+							) : (
+								<Folder
+									aria-hidden
+									className="workspace-outputs-icon"
+									size={16}
+								/>
+							)}
+							<span className="workspace-outputs-folder-name">{name}</span>
+							<span className="workspace-outputs-folder-count">{count}</span>
+						</CollapsibleTrigger>
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button
+										aria-label={`Actions for folder ${path}`}
+										className="workspace-outputs-more"
+										size="icon-sm"
+										variant="ghost"
+									>
+										<DotsThree size={16} weight="bold" />
+									</Button>
+								}
+							/>
+							<DropdownMenuContent align="end">
+								{actions(DropdownMenuItem, () => (
+									<DropdownMenuSeparator />
+								))}
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</ContextMenuTrigger>
+					<ContextMenuContent>
+						{actions(ContextMenuItem, () => (
+							<ContextMenuSeparator />
+						))}
+					</ContextMenuContent>
+				</ContextMenu>
+				<CollapsibleContent>{children}</CollapsibleContent>
+			</Collapsible>
 			{dialog === "rename" && (
 				<RenameFolderDialog
 					workspaceId={workspaceId}

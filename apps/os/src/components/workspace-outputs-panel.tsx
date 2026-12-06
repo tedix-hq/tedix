@@ -21,7 +21,7 @@ import type {
 	OsOutputKind,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import {
-	Fragment,
+	type CSSProperties,
 	type MouseEvent,
 	type ReactElement,
 	useEffect,
@@ -33,6 +33,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
+import { toast } from "@/components/kumo/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -125,6 +126,118 @@ export type WorkspaceOutputsPanelItem = {
 	/** Files only: the folder path holding the file; null or absent is the root. */
 	folderPath?: string | null;
 };
+
+export type WorkspaceOutputsFolder = {
+	path: string;
+	/** Files in this folder and every subfolder. */
+	count: number;
+	items: WorkspaceOutputsPanelItem[];
+	folders: WorkspaceOutputsFolder[];
+};
+
+/**
+ * The Files tree. A path such as `Checks/CSV` also yields its parent
+ * `Checks`, even when no file sits directly in it. Files keep the order they
+ * arrive in (pinned first, then newest); folders sort by name.
+ */
+export function workspaceOutputsTree(
+	items: readonly WorkspaceOutputsPanelItem[],
+): { items: WorkspaceOutputsPanelItem[]; folders: WorkspaceOutputsFolder[] } {
+	const root = {
+		items: [] as WorkspaceOutputsPanelItem[],
+		folders: [] as WorkspaceOutputsFolder[],
+	};
+	const byPath = new Map<string, WorkspaceOutputsFolder>();
+	const folderFor = (path: string): WorkspaceOutputsFolder => {
+		const existing = byPath.get(path);
+		if (existing) return existing;
+		const folder: WorkspaceOutputsFolder = {
+			path,
+			count: 0,
+			items: [],
+			folders: [],
+		};
+		byPath.set(path, folder);
+		const cut = path.lastIndexOf("/");
+		(cut < 0 ? root.folders : folderFor(path.slice(0, cut)).folders).push(
+			folder,
+		);
+		return folder;
+	};
+	for (const item of items) {
+		if (!item.folderPath) {
+			root.items.push(item);
+			continue;
+		}
+		folderFor(item.folderPath).items.push(item);
+		for (let path = item.folderPath; ;) {
+			byPath.get(path)!.count += 1;
+			const cut = path.lastIndexOf("/");
+			if (cut < 0) break;
+			path = path.slice(0, cut);
+		}
+	}
+	const sortFolders = (folders: WorkspaceOutputsFolder[]) => {
+		folders.sort((a, b) => a.path.localeCompare(b.path));
+		for (const folder of folders) sortFolders(folder.folders);
+	};
+	sortFolders(root.folders);
+	return root;
+}
+
+/** Files a person can see and range-select: none inside a closed folder. */
+export function visibleWorkspaceOutputs(
+	tree: ReturnType<typeof workspaceOutputsTree>,
+	collapsed: ReadonlySet<string>,
+): WorkspaceOutputsPanelItem[] {
+	const walk = (folder: WorkspaceOutputsFolder): WorkspaceOutputsPanelItem[] =>
+		collapsed.has(folder.path)
+			? []
+			: [...folder.items, ...folder.folders.flatMap(walk)];
+	return [...tree.items, ...tree.folders.flatMap(walk)];
+}
+
+const collapsedFoldersKey = (workspaceId: string) =>
+	`tedix-os:workspace-folders-collapsed:${workspaceId}`;
+
+export function restoreCollapsedFolders(
+	storage: Pick<Storage, "getItem"> | null,
+	workspaceId: string,
+): Set<string> {
+	try {
+		const stored = JSON.parse(
+			storage?.getItem(collapsedFoldersKey(workspaceId)) ?? "[]",
+		);
+		if (Array.isArray(stored))
+			return new Set(stored.filter((path) => typeof path === "string"));
+	} catch {
+		// Storage can be unavailable or hold an old value; start with all open.
+	}
+	return new Set();
+}
+
+export function persistCollapsedFolders(
+	storage: Pick<Storage, "setItem"> | null,
+	workspaceId: string,
+	collapsed: ReadonlySet<string>,
+) {
+	try {
+		storage?.setItem(
+			collapsedFoldersKey(workspaceId),
+			JSON.stringify([...collapsed]),
+		);
+	} catch {
+		// Remembering closed folders is a convenience; the tree still works.
+	}
+}
+
+function browserStorage(): Storage | null {
+	try {
+		return typeof localStorage === "undefined" ? null : localStorage;
+	} catch {
+		return null;
+	}
+}
 
 /**
  * A bound file and its editor appear once. Other apps lead the active files;
@@ -296,6 +409,8 @@ type WorkspaceOutputsListProps = {
 	canRename?: boolean;
 	onMoved?: (items: WorkspaceOutputsPanelItem[]) => void;
 	emptyActions?: ReactElement;
+	/** Bumped by the header's New > Folder… to start a folder for the selection. */
+	newFolderRequest?: number;
 };
 
 /** A footer row: an icon and a label, named in a tooltip when railed. */
@@ -358,6 +473,7 @@ export function WorkspaceOutputsList({
 	canRename,
 	onMoved,
 	emptyActions,
+	newFolderRequest = 0,
 }: WorkspaceOutputsListProps) {
 	const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
 	const inFiles = useMemo(
@@ -368,33 +484,41 @@ export function WorkspaceOutputsList({
 	const [filesToMove, setFilesToMove] = useState<
 		WorkspaceOutputsPanelItem[] | null
 	>(null);
-	const [filesToFolder, setFilesToFolder] = useState<
-		WorkspaceOutputsPanelItem[] | null
-	>(null);
-	// The rail is too narrow for folder headers; the icon list stays flat.
-	const groups = useMemo(() => {
-		if (railed) return [{ path: null as string | null, items }];
-		const byFolder = new Map<string | null, WorkspaceOutputsPanelItem[]>();
-		for (const item of items) {
-			const path = item.folderPath ?? null;
-			const group = byFolder.get(path);
-			if (group) group.push(item);
-			else byFolder.set(path, [item]);
-		}
-		return [...byFolder.entries()]
-			.sort(([a], [b]) =>
-				a === null ? -1 : b === null ? 1 : a.localeCompare(b),
-			)
-			.map(([path, groupItems]) => ({ path, items: groupItems }));
-	}, [items, railed]);
+	const [filesToFolder, setFilesToFolder] = useState<{
+		items: WorkspaceOutputsPanelItem[];
+		initialTarget?: string;
+	} | null>(null);
+	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() =>
+		workspaceId
+			? restoreCollapsedFolders(browserStorage(), workspaceId)
+			: new Set(),
+	);
+	const setFolderOpen = (path: string, open: boolean) =>
+		setCollapsed((current) => {
+			const next = new Set(current);
+			if (open) next.delete(path);
+			else next.add(path);
+			if (workspaceId)
+				persistCollapsedFolders(browserStorage(), workspaceId, next);
+			return next;
+		});
+	// The rail is too narrow for folders; the icon list stays flat.
+	const tree = useMemo(
+		() =>
+			railed ? { items: [...items], folders: [] } : workspaceOutputsTree(items),
+		[items, railed],
+	);
 	const orderedItems = useMemo(
-		() => groups.flatMap((group) => group.items),
-		[groups],
+		() => visibleWorkspaceOutputs(tree, collapsed),
+		[tree, collapsed],
 	);
-	const folders = useMemo(
-		() => groups.flatMap((group) => (group.path === null ? [] : [group.path])),
-		[groups],
-	);
+	const folders = useMemo(() => {
+		const walk = (folder: WorkspaceOutputsFolder): string[] => [
+			folder.path,
+			...folder.folders.flatMap(walk),
+		];
+		return tree.folders.flatMap(walk);
+	}, [tree]);
 	const selectedItems = items.filter((item) => selection.has(item.key));
 	const hasSelection = selectedItems.length > 0;
 	const openRow = (item: WorkspaceOutputsPanelItem) => {
@@ -497,9 +621,137 @@ export function WorkspaceOutputsList({
 			? () => setFilesToMove(selectedItems)
 			: undefined,
 		moveFolder: selectedItems.every((item) => item.outputId)
-			? () => setFilesToFolder(selectedItems)
+			? () => setFilesToFolder({ items: selectedItems })
 			: undefined,
 	};
+	// Folders exist through the files in them, so New > Folder… starts one
+	// for the selected files, or says how to choose them.
+	const handledFolderRequest = useRef(newFolderRequest);
+	useEffect(() => {
+		if (newFolderRequest === handledFolderRequest.current) return;
+		handledFolderRequest.current = newFolderRequest;
+		const files = selectedItems.filter((item) => item.outputId);
+		if (files.length)
+			setFilesToFolder({ items: files, initialTarget: "__new__" });
+		else
+			toast.message("Choose the files for the new folder", {
+				description:
+					"Select files with ⌘-click or Shift-click, then choose New › Folder… again. Or use Move to folder… on any file.",
+			});
+	}, [newFolderRequest, selectedItems]);
+	const renderItem = (item: WorkspaceOutputsPanelItem, depth: number) => {
+		const selected = isWorkspaceOutputsItemSelected(item, selectedDoc);
+		const checked = !railed && selection.has(item.key);
+		const updated = relativeTime(item.updatedAt, now);
+		// A bound file answers to its editor's key too: whoever is in the
+		// editor, the media player, or the raw file is in this file.
+		const inFile = [
+			canvasDocKey(item.doc),
+			item.outputId ? `output:${item.outputId}` : null,
+			item.mediaEditorId ? `gadget:${item.mediaEditorId}` : null,
+		].flatMap((key) => (key ? (inFiles.get(key) ?? []) : []));
+		const row = (
+			<RailTooltip label={`${item.title} · ${item.kindLabel}`} railed={railed}>
+				<Button
+					aria-current={selected || undefined}
+					aria-pressed={workspaceId && !railed ? checked : undefined}
+					aria-label={railed ? item.title : undefined}
+					className="workspace-outputs-row"
+					data-selected={selected || undefined}
+					multiline
+					onClick={(event) => clickRow(event, item)}
+					onMouseDown={(event) => {
+						if (event.button === 1) event.preventDefault();
+					}}
+					onAuxClick={(event) => {
+						if (event.button !== 1) return;
+						event.preventDefault();
+						onOpenInBackground?.(item.doc);
+					}}
+					size="sm"
+					variant="ghost"
+				>
+					<OutputKindIcon kind={item.kind} selected={selected || checked} />
+					<span className="workspace-outputs-label">
+						<span className="workspace-outputs-title">
+							{item.pinnedAt ? (
+								<PushPin
+									aria-label="Pinned"
+									className="workspace-outputs-pin"
+									size={12}
+									weight="fill"
+								/>
+							) : null}
+							{item.title}
+						</span>
+						<span className="workspace-outputs-meta">
+							{item.kindLabel}
+							{updated ? ` · ${updated}` : ""}
+						</span>
+					</span>
+					<FilePresenceAvatars
+						className="workspace-outputs-presence"
+						participants={inFile}
+					/>
+					<FileUnreadDot outputId={item.outputId} />
+				</Button>
+			</RailTooltip>
+		);
+		const gadgetId =
+			item.doc.type === "gadget" && !item.outputId ? item.doc.id : undefined;
+		return (
+			<li
+				key={item.key}
+				style={{ "--workspace-outputs-depth": depth } as CSSProperties}
+			>
+				{workspaceId && !railed && (item.outputId || gadgetId) ? (
+					<WorkspaceItemMenu
+						workspaceId={workspaceId}
+						canRename={canRename}
+						item={{
+							title: item.title,
+							kindLabel: item.kindLabel,
+							outputId: item.outputId,
+							gadgetId,
+							editorGadgetId:
+								item.doc.type === "gadget" ? item.doc.id : item.mediaEditorId,
+							pinned: item.pinnedAt != null,
+							folderPath: item.folderPath ?? null,
+						}}
+						folders={folders}
+						bulkActions={checked ? bulkActions : undefined}
+						onOpen={() => openRow(item)}
+						onDraftCreated={onOpenAppDraft}
+						onMoved={() => onMoved?.([item])}
+					>
+						{row}
+					</WorkspaceItemMenu>
+				) : (
+					row
+				)}
+			</li>
+		);
+	};
+	const renderFolder = (
+		folder: WorkspaceOutputsFolder,
+		depth: number,
+	): ReactElement => (
+		<li key={`folder:${folder.path}`} aria-label={`Folder ${folder.path}`}>
+			<WorkspaceFolderRow
+				workspaceId={workspaceId!}
+				path={folder.path}
+				count={folder.count}
+				depth={depth}
+				open={!collapsed.has(folder.path)}
+				onOpenChange={(open) => setFolderOpen(folder.path, open)}
+			>
+				<ul className="workspace-outputs-list" role="group">
+					{folder.items.map((item) => renderItem(item, depth + 1))}
+					{folder.folders.map((child) => renderFolder(child, depth + 1))}
+				</ul>
+			</WorkspaceFolderRow>
+		</li>
+	);
 	return (
 		<div className="workspace-outputs-body">
 			{loading ? (
@@ -525,124 +777,8 @@ export function WorkspaceOutputsList({
 				/>
 			) : (
 				<ul className="workspace-outputs-list" aria-label="Files">
-					{groups.map((group) => (
-						<Fragment key={group.path ?? "root"}>
-							{group.path !== null && workspaceId ? (
-								<li aria-label={`Folder ${group.path}`}>
-									<WorkspaceFolderRow
-										workspaceId={workspaceId}
-										path={group.path}
-										count={group.items.length}
-									/>
-								</li>
-							) : null}
-							{group.items.map((item) => {
-								const selected = isWorkspaceOutputsItemSelected(
-									item,
-									selectedDoc,
-								);
-								const checked = !railed && selection.has(item.key);
-								const updated = relativeTime(item.updatedAt, now);
-								// A bound file answers to its editor's key too: whoever is in the
-								// editor, the media player, or the raw file is in this file.
-								const inFile = [
-									canvasDocKey(item.doc),
-									item.outputId ? `output:${item.outputId}` : null,
-									item.mediaEditorId ? `gadget:${item.mediaEditorId}` : null,
-								].flatMap((key) => (key ? (inFiles.get(key) ?? []) : []));
-								const row = (
-									<RailTooltip
-										label={`${item.title} · ${item.kindLabel}`}
-										railed={railed}
-									>
-										<Button
-											aria-current={selected || undefined}
-											aria-pressed={
-												workspaceId && !railed ? checked : undefined
-											}
-											aria-label={railed ? item.title : undefined}
-											className="workspace-outputs-row"
-											data-selected={selected || undefined}
-											multiline
-											onClick={(event) => clickRow(event, item)}
-											onMouseDown={(event) => {
-												if (event.button === 1) event.preventDefault();
-											}}
-											onAuxClick={(event) => {
-												if (event.button !== 1) return;
-												event.preventDefault();
-												onOpenInBackground?.(item.doc);
-											}}
-											size="sm"
-											variant="ghost"
-										>
-											<OutputKindIcon
-												kind={item.kind}
-												selected={selected || checked}
-											/>
-											<span className="workspace-outputs-label">
-												<span className="workspace-outputs-title">
-													{item.pinnedAt ? (
-														<PushPin
-															aria-label="Pinned"
-															className="workspace-outputs-pin"
-															size={12}
-															weight="fill"
-														/>
-													) : null}
-													{item.title}
-												</span>
-												<span className="workspace-outputs-meta">
-													{item.kindLabel}
-													{updated ? ` · ${updated}` : ""}
-												</span>
-											</span>
-											<FilePresenceAvatars
-												className="workspace-outputs-presence"
-												participants={inFile}
-											/>
-											<FileUnreadDot outputId={item.outputId} />
-										</Button>
-									</RailTooltip>
-								);
-								const gadgetId =
-									item.doc.type === "gadget" && !item.outputId
-										? item.doc.id
-										: undefined;
-								return (
-									<li key={item.key}>
-										{workspaceId && !railed && (item.outputId || gadgetId) ? (
-											<WorkspaceItemMenu
-												workspaceId={workspaceId}
-												canRename={canRename}
-												item={{
-													title: item.title,
-													kindLabel: item.kindLabel,
-													outputId: item.outputId,
-													gadgetId,
-													editorGadgetId:
-														item.doc.type === "gadget"
-															? item.doc.id
-															: item.mediaEditorId,
-													pinned: item.pinnedAt != null,
-													folderPath: item.folderPath ?? null,
-												}}
-												folders={folders}
-												bulkActions={checked ? bulkActions : undefined}
-												onOpen={() => openRow(item)}
-												onDraftCreated={onOpenAppDraft}
-												onMoved={() => onMoved?.([item])}
-											>
-												{row}
-											</WorkspaceItemMenu>
-										) : (
-											row
-										)}
-									</li>
-								);
-							})}
-						</Fragment>
-					))}
+					{tree.items.map((item) => renderItem(item, 0))}
+					{workspaceId && tree.folders.map((folder) => renderFolder(folder, 0))}
 				</ul>
 			)}
 			{workspaceId && filesToMove && (
@@ -666,15 +802,16 @@ export function WorkspaceOutputsList({
 			{workspaceId && filesToFolder && (
 				<MoveToFolderDialog
 					workspaceId={workspaceId}
-					files={filesToFolder.flatMap((item) =>
+					files={filesToFolder.items.flatMap((item) =>
 						item.outputId
 							? [{ outputId: item.outputId, title: item.title }]
 							: [],
 					)}
 					folders={folders}
+					initialTarget={filesToFolder.initialTarget}
 					onClose={() => setFilesToFolder(null)}
 					onMoved={(files) => {
-						const moved = filesToFolder.filter((item) =>
+						const moved = filesToFolder.items.filter((item) =>
 							files.some((file) => file.outputId === item.outputId),
 						);
 						removeFromSelection(moved.map((item) => item.key));
@@ -724,18 +861,25 @@ export function WorkspaceOutputsPanel({
 	workspaceId,
 	onOfficeEditorCreated,
 	...list
-}: Omit<WorkspaceOutputsListProps, "railed" | "emptyActions"> & {
+}: Omit<
+	WorkspaceOutputsListProps,
+	"railed" | "emptyActions" | "newFolderRequest"
+> & {
 	expanded: boolean;
 	workspaceId?: string;
 	onOfficeEditorCreated?: (gadgetId: string) => void;
 }) {
 	const count = list.loading || list.error ? null : list.items.length;
 	const upload = useWorkspaceFileUploads(workspaceId ?? null);
+	const [newFolderRequest, setNewFolderRequest] = useState(0);
 	const newMenu = workspaceId && (
 		<NewResourceMenu
 			variant={count === 0 ? "default" : "ghost"}
 			workspaceId={workspaceId}
 			onUpload={upload.pick}
+			onNewFolder={
+				count ? () => setNewFolderRequest((request) => request + 1) : undefined
+			}
 			onCreated={(output) => list.onSelect({ type: "output", id: output.id })}
 			onAppCreated={(gadget) => {
 				if (onOfficeEditorCreated) onOfficeEditorCreated(gadget.id);
@@ -765,6 +909,7 @@ export function WorkspaceOutputsPanel({
 				{...list}
 				railed={!expanded}
 				workspaceId={workspaceId}
+				newFolderRequest={newFolderRequest}
 				emptyActions={
 					expanded && workspaceId ? (
 						<div className="flex flex-wrap justify-center gap-2">

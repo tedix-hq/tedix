@@ -319,15 +319,68 @@
 	margin: 2px 4px;
 }
 
-/* A folder header row: same icon cell and label rhythm as a file row. */
+/*
+ * The Files tree indents each level by one step; rows keep the same icon cell
+ * and label rhythm whatever their depth.
+ */
+.workspace-outputs-list > li {
+	padding-inline-start: calc(var(--workspace-outputs-depth, 0) * 16px);
+}
+
+.workspace-outputs-list > li[aria-label^="Folder "] {
+	padding-inline-start: 0;
+}
+
+/* A folder row: same icon cell and label rhythm as a file row. */
 .workspace-outputs-folder {
 	position: relative;
 	display: flex;
 	min-width: 0;
 	min-height: 28px;
 	align-items: center;
-	padding: 2px 8px 2px 0;
+	padding: 2px 8px 2px calc(var(--workspace-outputs-depth, 0) * 16px);
 	color: var(--text-color-kumo-subtle);
+}
+
+.workspace-outputs-folder-toggle.workspace-outputs-folder-toggle {
+	position: relative;
+	display: flex;
+	min-width: 0;
+	min-height: 28px;
+	flex: 1 1 auto;
+	align-items: center;
+	gap: 0;
+	border-radius: var(--radius-md);
+	color: inherit;
+}
+
+.workspace-outputs-folder-toggle:hover {
+	background: var(--color-kumo-tint);
+}
+
+/* The disclosure caret sits in the icon cell's leading padding. */
+.workspace-outputs-folder-caret {
+	position: absolute;
+	inset-inline-start: 0;
+	width: 10px;
+	color: var(--text-color-kumo-subtle);
+	transition: transform var(--duration-tedix-standard)
+		var(--ease-tedix-standard);
+}
+
+.workspace-outputs-folder-toggle[aria-expanded="true"]
+	.workspace-outputs-folder-caret {
+	transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.workspace-outputs-folder-caret {
+		transition: none;
+	}
+}
+
+.workspace-outputs-list [role="group"] {
+	padding-top: 2px;
 }
 
 .workspace-outputs-folder-name {
