@@ -507,7 +507,7 @@ describe("workflow improvement activation", () => {
 		});
 	});
 
-	it("persists the adopted revision, passed run, time and reason on the archived copy", async () => {
+	it("persists and reports activation with its certification run", async () => {
 		const rows: Record<string, Record<string, unknown>> = {
 			[proposal.id]: {
 				...proposal,
@@ -550,6 +550,14 @@ describe("workflow improvement activation", () => {
 		const client = createRouterClient(skillsContractRouter, {
 			context: createContext(vi.fn()),
 		});
+		const pending = await client.inspectWorkflowImprovement({
+			id: proposal.id,
+		});
+		expect(pending.governance).toMatchObject({
+			state: "pending_activation",
+			certificationRunId: null,
+			certificationPassed: false,
+		});
 		const result = await client.activateWorkflowImprovement({
 			id: proposal.id,
 			certificationRunId: RUN.id,
@@ -566,6 +574,10 @@ describe("workflow improvement activation", () => {
 		expect(
 			Number.isNaN(Date.parse(result.proposal.improvementAdoption!.adoptedAt!)),
 		).toBe(false);
+		const inspected = await client.inspectWorkflowImprovement({
+			id: proposal.id,
+		});
+		expect(inspected.governance).toEqual(result.governance);
 	});
 
 	it("rejects an improvement in one step and returns its removed id", async () => {

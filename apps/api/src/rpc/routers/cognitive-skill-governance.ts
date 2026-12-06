@@ -640,6 +640,7 @@ export const skillsInspectWorkflowImprovement =
 			if (!baseline) {
 				throw createError(ErrorCodes.NOT_FOUND, "Baseline skill not found");
 			}
+			const adoption = proposal.improvementAdoption;
 			return {
 				proposal,
 				baseline,
@@ -647,7 +648,8 @@ export const skillsInspectWorkflowImprovement =
 				stale: baseline.revision !== proposal.sourceRevision,
 				governance: await workflowImprovementGovernance(
 					proposal,
-					"pending_activation",
+					adoption ? "activated" : "pending_activation",
+					adoption?.certificationRunId ?? null,
 				),
 			};
 		});
