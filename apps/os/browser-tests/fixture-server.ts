@@ -44,16 +44,20 @@ export async function startFixtureServer(
 	readyPath = "/",
 	{
 		shared = true,
+		productionReact = false,
 		stdout = "inherit",
 		stderr = "inherit",
 	}: {
 		/** False for a spec that writes fixture state other specs would see. */
 		shared?: boolean;
+		/** Use a dedicated server for timing checks against production React. */
+		productionReact?: boolean;
 		stdout?: Output;
 		stderr?: Output;
 	} = {},
 ): Promise<FixtureServer> {
-	const external = shared ? process.env.OS_FIXTURE_ORIGIN : undefined;
+	const external =
+		shared && !productionReact ? process.env.OS_FIXTURE_ORIGIN : undefined;
 	if (external) {
 		const origin = external.replace(/\/$/, "");
 		await waitForFixtureServer(`${origin}${readyPath}`);
@@ -82,7 +86,15 @@ export async function startFixtureServer(
 		],
 		{
 			cwd: new URL("../", import.meta.url).pathname,
-			env: { ...process.env, TEDIX_BROWSER_FIXTURE: "1" },
+			env: {
+				...process.env,
+				TEDIX_BROWSER_FIXTURE: "1",
+				...(productionReact && {
+					NODE_ENV: "production",
+					// The production client needs an explicit same-origin API URL.
+					TEDIX_BUILD_API_URL: `${origin}/api`,
+				}),
+			},
 			stdout,
 			stderr,
 			detached: true,

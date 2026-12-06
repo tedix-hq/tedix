@@ -36,7 +36,7 @@ const files = [
 	},
 ] as const;
 
-const server = await startFixtureServer();
+const server = await startFixtureServer("/", { productionReact: true });
 try {
 	const api = await request.newContext({ baseURL: server.origin });
 	const rpc = async (method: string, input: unknown) => {
@@ -169,6 +169,7 @@ try {
 						if (!button?.closest('[aria-label="Files"]')) return;
 						const selectedAt = event.timeStamp;
 						node.removeAttribute("data-test-opening-ms");
+						node.removeAttribute("data-test-opening-background");
 						const recordFeedback = () => {
 							const status = [
 								...node.querySelectorAll(
@@ -189,10 +190,12 @@ try {
 								return true;
 							});
 							if (status) {
+								const feedbackMs = performance.now() - selectedAt;
 								node.setAttribute(
-									"data-test-opening-ms",
-									String(performance.now() - selectedAt),
+									"data-test-opening-background",
+									getComputedStyle(status.parentElement!).backgroundColor,
 								);
+								node.setAttribute("data-test-opening-ms", String(feedbackMs));
 							} else if (performance.now() - selectedAt < 1_000) {
 								requestAnimationFrame(recordFeedback);
 							}
@@ -231,7 +234,7 @@ try {
 					await route.continue();
 				});
 				let feedbackMs: number;
-				let earlyColor: string;
+				let earlyColor: string | null;
 				try {
 					await Promise.all([
 						page.waitForRequest(codePath),
@@ -246,9 +249,7 @@ try {
 						`${title}: feedback painted after ${feedbackMs.toFixed(1)} ms`,
 					);
 					assert.equal(await iframe.count(), 0, `${title}: no frame yet`);
-					earlyColor = await openingEditor.evaluate(
-						(node) => getComputedStyle(node.parentElement!).backgroundColor,
-					);
+					earlyColor = await stage.getAttribute("data-test-opening-background");
 				} finally {
 					codeGate.resolve();
 					await page.unrouteAll({ behavior: "wait" });
