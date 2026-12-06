@@ -162,7 +162,7 @@ export function workspaceOutputsPanelItems(
 		.filter((output) => output.status === "active")
 		.sort(
 			(a, b) =>
-				Number(b.pinnedAt !== null) - Number(a.pinnedAt !== null) ||
+				Number(b.pinnedAt != null) - Number(a.pinnedAt != null) ||
 				byNewest(a, b),
 		)
 		.map((output): WorkspaceOutputsPanelItem => {

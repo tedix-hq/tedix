@@ -203,7 +203,7 @@ export async function listOsOutputs(
 	const rows = objectRows
 		.sort(
 			(a, b) =>
-				Number(b.pinnedAt !== null) - Number(a.pinnedAt !== null) ||
+				Number(b.pinnedAt != null) - Number(a.pinnedAt != null) ||
 				b.updatedAt.localeCompare(a.updatedAt) ||
 				b.id.localeCompare(a.id),
 		)

@@ -183,7 +183,45 @@ describe("OS output library preview", () => {
 	});
 });
 
+describe("OS output organization fields", () => {
+	const baseOutput = {
+		id: "4e635290-14cc-40ae-a276-438fff89f70d",
+		organizationId: "org_test",
+		workspaceId: "1bf27498-9bd1-4ee0-8220-03202ccecc3b",
+		kind: "document",
+		title: "Notes",
+		status: "active",
+		currentRevisionId: "954f922a-0dff-429c-b6e4-6bb18e722f58",
+		createdByKind: "user",
+		createdById: "user_1",
+		createdAt: "2026-12-06T13:00:00.000Z",
+		updatedAt: "2026-12-06T13:00:00.000Z",
+	};
+
+	it("accepts rows from storage that predates pin/folder columns", () => {
+		expect(OsOutputSchema.safeParse(baseOutput).success).toBe(true);
+	});
+
+	it("accepts null and populated organization fields", () => {
+		expect(
+			OsOutputSchema.safeParse({
+				...baseOutput,
+				pinnedAt: null,
+				folderPath: null,
+			}).success,
+		).toBe(true);
+		expect(
+			OsOutputSchema.safeParse({
+				...baseOutput,
+				pinnedAt: "2026-12-06T13:30:00.000Z",
+				folderPath: "Specs/2026",
+			}).success,
+		).toBe(true);
+	});
+});
+
 import {
+	OsOutputSchema,
 	OsOutputExportFormatSchema,
 	osOutputExportFormatsForKind,
 } from "./os-workspaces";

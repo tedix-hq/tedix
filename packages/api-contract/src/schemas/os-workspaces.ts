@@ -2202,14 +2202,16 @@ export const OsOutputSchema = z.object({
 	pinnedAt: z
 		.string()
 		.nullable()
+		.optional()
 		.describe(
-			"When the file was pinned inside its workspace; null for unpinned files, and on rows served from the shared index which does not carry workspace organization",
+			"When the file was pinned inside its workspace; null for unpinned files, and absent on rows served by a storage version that predates workspace organization",
 		),
 	folderPath: z
 		.string()
 		.nullable()
+		.optional()
 		.describe(
-			"Folder-like grouping inside the workspace (slash-separated); null for the workspace root and on rows served from the shared index",
+			"Folder-like grouping inside the workspace (slash-separated); null for the workspace root, and absent on rows served by a storage version that predates workspace organization",
 		),
 });
 
