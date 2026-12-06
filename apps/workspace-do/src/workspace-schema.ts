@@ -8,7 +8,7 @@ import { STAGED_SCHEMA } from "./staged-changes";
 import { WEB_SCHEMA } from "./web";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 5;
+export const WORKSPACE_SCHEMA_VERSION = 6;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (

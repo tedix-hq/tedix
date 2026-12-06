@@ -80,6 +80,34 @@ test.each([true, false])(
 	},
 );
 
+test("creates command rules on reopen of a pre-command-rule v5 store", async () => {
+	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
+		organizationId: "org_test",
+		workspaceId: crypto.randomUUID(),
+	});
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		storage.sql.exec("DROP TABLE command_rules");
+		storage.sql.exec("UPDATE workspace_schema_version SET version = 5");
+	});
+
+	await evictDurableObject(ws);
+
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		expect(
+			storage.sql
+				.exec(
+					"SELECT id, command_scope FROM command_rules WHERE user_id = ?",
+					"person",
+				)
+				.toArray(),
+		).toEqual([]);
+	});
+	const rpc = ws as unknown as WorkspaceRpc;
+	expect((await rpc.readOwnSchemaVersion()).version).toBe(
+		WORKSPACE_SCHEMA_VERSION,
+	);
+});
+
 test("sweeps new and existing object IDs and reports an unreadable ID", async () => {
 	const existing = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
 		organizationId: "org_test",
