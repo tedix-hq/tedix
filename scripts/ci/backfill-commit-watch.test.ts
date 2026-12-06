@@ -109,6 +109,7 @@ it("keeps backfill list scope inside arguments", async () => {
 				disposition: "proposed",
 				limit: 100,
 				offset: 100,
+				_fields: ["data", "pagination"],
 			});
 			return { data: [], pagination: { hasMore: false } };
 		},
