@@ -98,7 +98,11 @@ function fixture() {
 					authType: "service-binding",
 					serviceBindingPrincipal: "mcp-edge",
 					tediId: "chat-tedi",
-					tediScopes: ["mcp:messaging.write", "mcp:work.write"],
+					tediScopes: [
+						"mcp:messaging.read",
+						"mcp:messaging.write",
+						"mcp:work.write",
+					],
 					db: createDbClient(facade),
 					env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
 					headers: new Headers({
@@ -842,8 +846,28 @@ describe("Answers take effect on the Work board", () => {
 			reason: "Only the owner can set this priority.",
 		});
 
-	it("records the person's answer on the card's Work, once", async () => {
+	it("records one owner answer on running Work and lets its executor acknowledge it", async () => {
 		const f = setup();
+		const now = new Date().toISOString();
+		f.sqlite
+			.prepare(
+				"UPDATE work_items SET disposition='accepted',accountable_owner_type='user',accountable_owner_id='target-id' WHERE id=?",
+			)
+			.run(WORK_ITEM_ID);
+		// Seed the live Attempt directly. Admission is outside this test.
+		f.sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+		f.sqlite
+			.prepare(
+				"INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES (?,?,?,'tedi','chat-tedi','running',1,?,?,?)",
+			)
+			.run(
+				crypto.randomUUID(),
+				WORK_ITEM_ID,
+				ORG_ID,
+				now,
+				now,
+				new Date(Date.now() + 60_000).toISOString(),
+			);
 		const request = await ask(f, { workItemId: WORK_ITEM_ID });
 		const { response } = await f.target.respond({
 			requestId: request.id,
@@ -852,6 +876,7 @@ describe("Answers take effect on the Work board", () => {
 			resolvesRequest: true,
 			body: "Keep them",
 		});
+		const updateId = `decision-answer:${request.id}:${response.id}`;
 		const comments = f.sqlite
 			.prepare(
 				"SELECT id,author_type,author_id,body,json_extract(metadata,'$.schema') AS schema FROM work_item_comments WHERE work_item_id=?",
@@ -859,7 +884,7 @@ describe("Answers take effect on the Work board", () => {
 			.all(WORK_ITEM_ID);
 		expect(comments).toEqual([
 			{
-				id: `decision-answer:${request.id}:${response.id}`,
+				id: updateId,
 				author_type: "user",
 				author_id: "target-id",
 				body: expect.stringContaining("answered: Keep them"),
@@ -873,6 +898,25 @@ describe("Answers take effect on the Work board", () => {
 				)
 				.get(WORK_ITEM_ID),
 		).toEqual({ n: 1 });
+		const executor = f.kernel();
+		const acknowledgment = await executor.respond({
+			requestId: updateId,
+			expectedRequestVersion: 1,
+			responseKind: "coordination_update",
+			body: "Read the owner's update.",
+		});
+		expect(await executor.get({ requestId: updateId })).toMatchObject({
+			request: { id: updateId, state: "resolved" },
+			responses: {
+				data: [
+					{
+						id: acknowledgment.response.id,
+						requestId: updateId,
+						responseKind: "coordination_update",
+					},
+				],
+			},
+		});
 	});
 
 	it("creates one Work in the card's project for a card without Work", async () => {

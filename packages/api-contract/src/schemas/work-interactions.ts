@@ -176,8 +176,19 @@ export const LastRelatedDecisionSchema = z.strictObject({
 	decidedAt: z.iso.datetime(),
 });
 
+// Owner-update interactions reuse the comment ID, including decision answers.
+const WorkInteractionRequestIdSchema = z.union([
+	z.uuid(),
+	z.templateLiteral([
+		"decision-answer:",
+		z.uuid(),
+		":",
+		z.union([z.uuid(), z.literal("not-useful")]),
+	]),
+]);
+
 export const WorkInteractionRequestSchema = z.strictObject({
-	id: z.uuid(),
+	id: WorkInteractionRequestIdSchema,
 	orgId: z.uuid(),
 	workItemId: z
 		.uuid()
@@ -248,7 +259,7 @@ export const DelegateWorkInteractionToStewardResultSchema = z.strictObject({
 
 export const WorkInteractionResponseSchema = z.strictObject({
 	id: z.uuid(),
-	requestId: z.uuid(),
+	requestId: WorkInteractionRequestIdSchema,
 	responseKind: WorkInteractionResponseKindSchema,
 	body: z.string().trim().min(1).max(20_000),
 	artifactRef: z
@@ -410,7 +421,7 @@ export const CreateWorkInteractionInputSchema = z
 
 export const RespondToWorkInteractionInputSchema = z
 	.strictObject({
-		requestId: z.uuid(),
+		requestId: WorkInteractionRequestIdSchema,
 		responseId: z
 			.uuid()
 			.optional()
@@ -517,7 +528,7 @@ export const ReviewWorkInteractionInputSchema = z.strictObject({
 });
 
 export const GetWorkInteractionInputSchema = z.strictObject({
-	requestId: z.uuid(),
+	requestId: WorkInteractionRequestIdSchema,
 	responseCursor: WorkInteractionCursorSchema.optional().describe(
 		"Opaque response-ledger cursor; omit to start with the newest bounded page.",
 	),
