@@ -504,7 +504,10 @@ return focusClipAudit();
 			name: "Message the workspace",
 		});
 		await message.fill("@Pers");
-		const mentions = page.getByRole("listbox", { name: "Mention a tedi" });
+		const mentions = page.getByRole("listbox", {
+			name: "Mention a person or tedi",
+			exact: true,
+		});
 		await mentions.getByRole("option", { name: "Personal Tedi" }).waitFor();
 		// The menu follows the caret; it can mount before the positioner
 		// measures it.

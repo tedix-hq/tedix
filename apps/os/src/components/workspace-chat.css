@@ -706,6 +706,8 @@
 	justify-content: flex-end;
 	gap: 2px;
 	min-width: 0;
+	/* Leave room for the Chat settings focus ring inside the clipping edge. */
+	padding-inline-end: 2px;
 	/* On a narrow box the chips shrink; none may spill past the box's left edge. */
 	overflow-x: clip;
 }
