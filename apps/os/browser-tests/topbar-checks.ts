@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { webkit, type Page } from "playwright";
 
 const GEOMETRY_TOLERANCE = 0.5;
+const NO_PENDING_APPROVALS_LABEL = "Activity and approvals: none need you";
 
 function matchesGeometry(actual: number, expected: number) {
 	return Math.abs(actual - expected) <= GEOMETRY_TOLERANCE;
@@ -31,6 +32,19 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 				(value) => localStorage.setItem("tedix-os-theme", value),
 				theme,
 			);
+			// The bell counts Decisions, and the shared demo inbox seeds open questions.
+			await page.route("**/api/rpc/workInteractions/listInbox", (route) =>
+				route.fulfill({
+					json: {
+						json: {
+							data: [],
+							nextCursor: null,
+							hasMore: false,
+							observedAt: new Date().toISOString(),
+						},
+					},
+				}),
+			);
 			await page.goto(`${origin}/work`, { waitUntil: "domcontentloaded" });
 			const bar = page.locator("header.topbar");
 			await bar.waitFor();
@@ -51,14 +65,14 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 			if (width < 820) {
 				await bar
 					.getByRole("button", {
-						name: "Activity and approvals: none waiting",
+						name: NO_PENDING_APPROVALS_LABEL,
 						exact: true,
 					})
 					.waitFor();
 				assert.equal(await bar.getByRole("button").count(), 4);
 				for (const name of [
 					"Toggle navigation",
-					"Activity and approvals: none waiting",
+					NO_PENDING_APPROVALS_LABEL,
 					"Search",
 					"More options",
 				]) {
@@ -136,7 +150,7 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 				await help.waitFor({ state: "hidden" });
 				await bar
 					.getByRole("button", {
-						name: "Activity and approvals: none waiting",
+						name: NO_PENDING_APPROVALS_LABEL,
 						exact: true,
 					})
 					.click();
@@ -168,7 +182,7 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 				);
 				await page
 					.getByRole("button", {
-						name: "Activity and approvals: none waiting",
+						name: NO_PENDING_APPROVALS_LABEL,
 						exact: true,
 					})
 					.waitFor();
@@ -249,7 +263,7 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 					.waitFor();
 				await bar
 					.getByRole("button", {
-						name: "Activity and approvals: none waiting",
+						name: NO_PENDING_APPROVALS_LABEL,
 						exact: true,
 					})
 					.waitFor();
