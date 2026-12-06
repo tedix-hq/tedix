@@ -127,6 +127,7 @@ export async function mintAppCallGrant(
 		sessionId: string;
 		role: WorkspaceAppSession["role"];
 		revisionId: string;
+		machineWorkRead?: true;
 	},
 ) {
 	const now = Math.floor(Date.now() / 1000);
@@ -161,6 +162,7 @@ export async function verifyAppCallGrant(
 				sessionId: z.string().min(1),
 				role: AppRuntimeRoleSchema,
 				revisionId: z.uuid(),
+				machineWorkRead: z.literal(true).optional(),
 			})
 			.strict()
 			.parse(payload.grant);

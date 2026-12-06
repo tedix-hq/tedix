@@ -944,6 +944,14 @@ export function createOsAppRuntimeRouter() {
 	const call = read.call.handler(async ({ context, input }) => {
 		const started = Date.now();
 		const { scope, session } = await verifiedSession(context, input);
+		// A gateway's authorization for another tool does not delegate Work reads.
+		const scopedCaller = { ...context, serviceBindingAuthorization: undefined };
+		const machineWorkRead =
+			context.authType !== "user" &&
+			!session.actorUserId &&
+			!session.previewId &&
+			hasRequiredScope(scopedCaller, "apps:read") &&
+			hasRequiredScope(scopedCaller, "mcp:work.read");
 		// A published revision never changes, so the signed session already
 		// carries its grants and settings and the host reads its code itself.
 		// A draft can change under its id and is re-read with its files.
@@ -993,6 +1001,7 @@ export function createOsAppRuntimeRouter() {
 							sessionId: session.sessionId,
 							role: scope.role,
 							revisionId: scope.revisionId,
+							machineWorkRead: machineWorkRead ? true : undefined,
 						}),
 			},
 			context.waitUntil,
@@ -1072,18 +1081,33 @@ export function createOsAppRuntimeRouter() {
 		);
 		if (session.principal.kind === SHARE_SESSION_PRINCIPAL_KIND)
 			return guestCapability(context, session, input);
-		if (!session.actorUserId)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Resource capabilities require a member session",
-			);
+		// The call's signed grant records the access recheck for this app session.
+		const checkedRead =
+			input.callGrant && !session.proposalId
+				? verifyAppCallGrant(
+						context.env.SECRETS_MASTER_KEY,
+						input.callGrant,
+						session.sessionId,
+					)
+				: null;
+		const actorUserId = session.actorUserId;
+		const checkedMachine = actorUserId ? null : await checkedRead;
+		if (
+			!actorUserId &&
+			(!checkedMachine?.machineWorkRead ||
+				session.previewId ||
+				input.operation !== "work.read")
+		)
+			throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
 		// The member row, the caller's current access and the slot list are
 		// independent reads; one round of waiting instead of three.
-		const memberRead = getRequestOrganizationMembership(
-			context,
-			session.organizationId,
-			session.actorUserId,
-		);
+		const memberRead = actorUserId
+			? getRequestOrganizationMembership(
+					context,
+					session.organizationId,
+					actorUserId,
+				)
+			: null;
 		const resourcesRead = listOsWorkspaceResources(queryDb(context), {
 			organizationId: session.organizationId,
 			workspaceId: session.workspaceId,
@@ -1091,37 +1115,47 @@ export function createOsAppRuntimeRouter() {
 			limit: 200,
 		});
 		// Settle both even when one fails, so neither rejects unobserved.
-		void memberRead.catch(() => {});
+		void memberRead?.catch(() => {});
 		void resourcesRead.catch(() => {});
 		const member = await memberRead;
-		const acting: BaseContext = {
-			...context,
-			authType: "user",
-			organizationId: session.organizationId,
-			headers: new Headers(),
-			userRole: member?.status === "active" ? member.role : undefined,
-			user: {
-				sub: session.actorUserId,
-				permissions: session.actorPermissions ?? [],
-				roles: [],
-				iss: "tedix:workspace-app",
-				exp: session.expiresAt,
-			},
-			externalAgentPrincipalId:
-				session.principal.kind === "external_agent"
-					? session.principal.id
-					: undefined,
-		};
-		// The call that made this read re-checked the caller's workspace access
-		// moments ago; its signed grant stands in for repeating that check.
-		const checked =
-			input.callGrant && !session.proposalId
-				? await verifyAppCallGrant(
-						context.env.SECRETS_MASTER_KEY,
-						input.callGrant,
-						session.sessionId,
-					)
-				: null;
+		const acting: BaseContext = actorUserId
+			? {
+					...context,
+					authType: "user",
+					organizationId: session.organizationId,
+					headers: new Headers(),
+					userRole: member?.status === "active" ? member.role : undefined,
+					user: {
+						sub: actorUserId,
+						permissions: session.actorPermissions ?? [],
+						roles: [],
+						iss: "tedix:workspace-app",
+						exp: session.expiresAt,
+					},
+					externalAgentPrincipalId:
+						session.principal.kind === "external_agent"
+							? session.principal.id
+							: undefined,
+				}
+			: {
+					env: context.env,
+					db: context.db,
+					headers: new Headers({ "X-Service-Binding": "true" }),
+					url: context.url,
+					rateLimiter: context.rateLimiter,
+					authType: "service-binding",
+					organizationId: session.organizationId,
+					tediScopes: ["mcp:work.read"],
+					tediId:
+						session.principal.kind === "tedi"
+							? session.principal.id
+							: undefined,
+					externalAgentPrincipalId:
+						session.principal.kind === "external_agent"
+							? session.principal.id
+							: undefined,
+				};
+		const checked = await checkedRead;
 		const scope = checked
 			? {
 					organizationId: session.organizationId,

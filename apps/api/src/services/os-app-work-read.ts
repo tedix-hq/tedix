@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { AppRuntimeWorkReadSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
+import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-workspaces";
 import type { WorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
@@ -8,7 +9,13 @@ import { listRepositoryPushObservations } from "@tedix/db/queries/repository-obs
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
-import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import {
+	type BaseContext,
+	createError,
+	ErrorCodes,
+	hasRequiredScope,
+} from "../rpc/orpc";
+import { excludedAgentReviewProjectId } from "./agent-review-access";
 import { readWorkspaceWorkProgress } from "./os-app-work-progress";
 
 const SHIP_LOOKBACK_MS = 7 * 86_400_000;
@@ -23,7 +30,7 @@ function workReadForbidden() {
 /**
  * Read the Work data bound to a granted slot. The
  * app router has already checked the session, role and slot grant; this
- * checks the binding and the acting member, then records the same
+ * checks the binding and the acting principal, then records the same
  * observation receipt a connection read records.
  */
 export async function readWorkspaceAppWork(
@@ -33,25 +40,34 @@ export async function readWorkspaceAppWork(
 	input: unknown,
 ) {
 	const args = AppRuntimeWorkReadSchema.parse(input ?? {});
-	const actingUserId = context.user?.sub;
 	if (
-		!actingUserId ||
 		resource.providerId !== "tedix" ||
 		resource.status !== "active" ||
-		resource.organizationId !== context.organizationId ||
-		context.authType !== "user" ||
-		!context.userRole
+		resource.organizationId !== context.organizationId
 	)
 		throw workReadForbidden();
 
+	let actor: { kind: OsCreatedByKind; id: string };
+	if (context.authType === "user") {
+		if (!context.user?.sub || !context.userRole) throw workReadForbidden();
+		actor = { kind: "user", id: context.user.sub };
+	} else {
+		const { kind, id } = session.principal;
+		if (
+			(kind !== "external_agent" && kind !== "service" && kind !== "tedi") ||
+			!hasRequiredScope(context, "mcp:work.read") ||
+			resource.resourceType !== "project" ||
+			resource.connectionScope !== "tenant" ||
+			("view" in args && args.view !== "progress" && args.view !== "ship") ||
+			(await excludedAgentReviewProjectId(context, resource.organizationId)) ===
+				resource.providerResourceId
+		)
+			throw workReadForbidden();
+		actor = { kind, id };
+	}
+
 	const result = await readWorkData(context, session, resource, args);
-	await recordWorkRead(
-		context,
-		session,
-		resource,
-		actingUserId,
-		result.receipt,
-	);
+	await recordWorkRead(context, session, resource, actor, result.receipt);
 	return JsonValueSchema.parse(result.data);
 }
 
@@ -323,7 +339,7 @@ async function recordWorkRead(
 	context: BaseContext,
 	session: WorkspaceAppSession,
 	resource: OsWorkspaceResourceRow,
-	actingUserId: string,
+	actor: { kind: OsCreatedByKind; id: string },
 	receipt: { toolId: string; epicId?: string; output: unknown },
 ) {
 	await createOsGadgetExecution(coreQueryDb(context.env), {
@@ -346,9 +362,13 @@ async function recordWorkRead(
 			providerResourceId: resource.providerResourceId,
 			resourceName: resource.name,
 			account: "organization",
-			actingUserId,
-			checkEachPersonsAccess: true,
-			ownAccess: "own_account",
+			...(actor.kind === "user"
+				? {
+						actingUserId: actor.id,
+						checkEachPersonsAccess: true,
+						ownAccess: "own_account",
+					}
+				: {}),
 			mode: "enforce",
 			wouldDeny: false,
 			containsRestrictedData: false,
@@ -357,10 +377,13 @@ async function recordWorkRead(
 		grantedCapabilities: JSON.stringify(["work.read"]),
 		policyDecision: JSON.stringify({
 			allowed: true,
-			reasons: ["connection_observation", "own_access:own_account"],
+			reasons: [
+				"connection_observation",
+				actor.kind === "user" ? "own_access:own_account" : "mcp:work.read",
+			],
 		}),
-		createdByKind: "user",
-		createdById: actingUserId,
+		createdByKind: actor.kind,
+		createdById: actor.id,
 		runtimeEnvironment: context.env.ENVIRONMENT,
 	});
 }

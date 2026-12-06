@@ -3049,6 +3049,70 @@ describe("workspace app live Work board reads", () => {
 		args,
 	});
 
+	it("allows scoped machine Work reads only through a grant for this call and bound project", async () => {
+		const f = await boardFixture([
+			{ slot: "board", operations: ["work.read", "outputs.read"] },
+		]);
+		const machineContext = apiKeyContext({
+			env: f.env,
+			scopes: ["apps:read", "mcp:work.read"],
+		});
+		const machine = createRouterClient(f.router, { context: machineContext });
+		const { session } = await machine.open(scope);
+		const call = { ...scope, session, method: "board", args: [] };
+		async function getCallGrant() {
+			await machine.call(call);
+			const body = (await f.fetch.mock.calls.at(-1)![0].json()) as {
+				callGrant: string;
+			};
+			return body.callGrant;
+		}
+		const callGrant = await getCallGrant();
+		const read = { ...request(session), callGrant };
+		const result = (await f.internal.capability(read)) as {
+			project: { id: string };
+			rows: Array<{ id: string }>;
+		};
+		expect(result.project.id).toBe(projectId);
+		expect(result.rows.map((row) => row.id)).toEqual([boardItem]);
+		const receipts = await f.db
+			.select()
+			.from(osGadgetExecutions)
+			.where(eq(osGadgetExecutions.grantedCapabilities, '["work.read"]'));
+		expect(receipts).toMatchObject([
+			{ createdByKind: "service", createdById: "key-1" },
+		]);
+		for (const view of ["progress", "ship"])
+			expect(
+				await f.internal.capability({ ...read, args: { view, projectId } }),
+			).toMatchObject({ project: { id: projectId } });
+
+		const { session: otherSession } = await machine.open(scope);
+		for (const denied of [
+			request(session),
+			{ ...read, session: otherSession },
+			{ ...read, operation: "outputs.read" as const },
+			{ ...read, slot: "ungranted" },
+			{ ...read, args: { projectId: otherProjectId } },
+			{ ...read, args: { view: "areaSummary", projectId } },
+		])
+			await expect(f.internal.capability(denied)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+		machineContext.apiKey!.scopes = ["apps:read"];
+		await expect(
+			f.internal.capability({ ...read, callGrant: await getCallGrant() }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		machineContext.apiKey!.scopes = ["mcp:work.read"];
+		await expect(machine.call(call)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		f.env.AGENT_REVIEW_PROJECT_ID = projectId;
+		await expect(f.internal.capability(read)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	});
+
 	it("lets a use member read only the bound project's board and records the read", async () => {
 		const f = await boardFixture();
 		const { session, role } = await f.reader.open(scope);
