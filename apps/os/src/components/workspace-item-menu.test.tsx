@@ -255,9 +255,11 @@ describe("WorkspaceItemMenu", () => {
 		);
 	});
 
-	it("offers version history, duplicate and move for a file, not for an app", async () => {
+	it("offers pin, folders, version history, duplicate and move for a file, not for an app", async () => {
 		expect(await setup({ outputId }).labels()).toEqual([
 			"Open",
+			"Pin",
+			"Move to folder…",
 			"Rename",
 			"Version history",
 			"Duplicate",

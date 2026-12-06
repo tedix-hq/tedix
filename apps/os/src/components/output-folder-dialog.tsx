@@ -1,5 +1,10 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useMutation,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { Folder, FolderPlus } from "@phosphor-icons/react";
+import type { OsOutput } from "@tedix/api-contract/schemas/os-workspaces";
 import { useId, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -16,7 +21,38 @@ import { Radio } from "@/components/kumo/radio";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
-import { osQueryKeys } from "@/lib/os-query-options";
+import { canvasOutputsQueryOptions, osQueryKeys } from "@/lib/os-query-options";
+
+/**
+ * Apply a pin or folder change to the workspace's Files list before the
+ * server confirms it, so the row moves the moment the person acts instead of
+ * after the refetch. Returns an undo that restores the list as it was.
+ */
+export async function patchWorkspaceOutputs(
+	queryClient: QueryClient,
+	workspaceId: string,
+	change: (row: OsOutput) => OsOutput,
+): Promise<() => void> {
+	const { queryKey } = canvasOutputsQueryOptions(workspaceId);
+	await queryClient.cancelQueries({ queryKey });
+	const previous = queryClient.getQueryData(queryKey);
+	queryClient.setQueryData(queryKey, (current) =>
+		current ? { ...current, items: current.items.map(change) } : current,
+	);
+	return () => queryClient.setQueryData(queryKey, previous);
+}
+
+/** The path a file in `path` ends up in when folder `from` becomes `to`. */
+export function renamedFolderPath(
+	path: string | null | undefined,
+	from: string,
+	to: string | null,
+): string | null | undefined {
+	if (path === from) return to;
+	if (path?.startsWith(`${from}/`))
+		return to === null ? null : `${to}${path.slice(from.length)}`;
+	return path;
+}
 
 /**
  * The folder path a typed name becomes: trimmed, empty segments dropped.
@@ -38,12 +74,17 @@ export function normalizeFolderInput(value: string): string | null {
  * creates one by moving into it — folders only exist while a file names them.
  */
 export function MoveToFolderDialog({
+	workspaceId,
 	files,
 	folders,
+	initialTarget = "",
 	onClose,
 	onMoved,
 }: {
+	workspaceId: string;
 	files: readonly { outputId: string; title: string }[];
+	/** Preselected choice; "__new__" opens straight on the new-folder field. */
+	initialTarget?: string;
 	/** Folder paths currently in use in this workspace. */
 	folders: readonly string[];
 	onClose: () => void;
@@ -54,7 +95,7 @@ export function MoveToFolderDialog({
 }) {
 	const queryClient = useQueryClient();
 	const formId = useId();
-	const [target, setTarget] = useState<string>("");
+	const [target, setTarget] = useState<string>(initialTarget);
 	const [newFolder, setNewFolder] = useState("");
 	const creatingNew = target === "__new__";
 	const folderPath = creatingNew
@@ -74,11 +115,23 @@ export function MoveToFolderDialog({
 					}),
 				),
 			),
-		onSuccess: async (results, path) => {
+		onMutate: (path) => {
+			const ids = new Set(files.map((file) => file.outputId));
+			return patchWorkspaceOutputs(queryClient, workspaceId, (row) =>
+				ids.has(row.id) ? { ...row, folderPath: path } : row,
+			);
+		},
+		onError: (_error, _path, undo) => undo?.(),
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
+		onSuccess: async (results, path, undo) => {
 			const moved = files.filter(
 				(_, index) => results[index]?.status === "fulfilled",
 			);
 			const refusal = results.find((result) => result.status === "rejected");
+			// A partial refusal leaves the list to the refetch rather than
+			// guessing which rows the server kept.
+			if (refusal) undo();
 			const where = path ? `“${path}”` : "the workspace root";
 			if (refusal) {
 				toast.error(
@@ -98,9 +151,6 @@ export function MoveToFolderDialog({
 			if (!moved.length) return;
 			onClose();
 			onMoved?.(moved, path);
-			await queryClient.invalidateQueries({
-				queryKey: osQueryKeys.outputs(),
-			});
 		},
 	});
 	const save = () => {
@@ -214,17 +264,23 @@ export function RenameFolderDialog({
 				to: path,
 			});
 		},
-		onSuccess: async () => {
+		onMutate: (path) =>
+			patchWorkspaceOutputs(queryClient, workspaceId, (row) => ({
+				...row,
+				folderPath: renamedFolderPath(row.folderPath, from, path),
+			})),
+		onSuccess: () => {
 			toast.message(`Renamed folder to “${to}”`);
 			onClose();
-			await queryClient.invalidateQueries({
-				queryKey: osQueryKeys.outputs(),
-			});
 		},
-		onError: (error) =>
+		onError: (error, _path, undo) => {
+			undo?.();
 			toast.error(`Could not rename “${from}”`, {
 				description: fileActionRefusal(error, "rename this folder"),
-			}),
+			});
+		},
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
 	});
 	const save = () => {
 		if (to && to !== from) rename.mutate(to);

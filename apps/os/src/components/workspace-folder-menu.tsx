@@ -16,7 +16,11 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { toast } from "@/components/kumo/toast";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { RenameFolderDialog } from "@/components/output-folder-dialog";
+import {
+	patchWorkspaceOutputs,
+	RenameFolderDialog,
+	renamedFolderPath,
+} from "@/components/output-folder-dialog";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -40,18 +44,24 @@ export function WorkspaceFolderRow({
 	const remove = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.outputs.deleteFolder({ workspaceId, path }),
-		onSuccess: async ({ moved }) => {
+		onMutate: () =>
+			patchWorkspaceOutputs(queryClient, workspaceId, (row) => ({
+				...row,
+				folderPath: renamedFolderPath(row.folderPath, path, null),
+			})),
+		onSuccess: ({ moved }) => {
 			toast.message(
 				`Deleted “${path}”; ${moved} ${moved === 1 ? "file" : "files"} moved to the workspace root`,
 			);
-			await queryClient.invalidateQueries({
-				queryKey: osQueryKeys.outputs(),
-			});
 		},
-		onError: (error) =>
+		onError: (error, _variables, undo) => {
+			undo?.();
 			toast.error(`Could not delete “${path}”`, {
 				description: fileActionRefusal(error, "delete this folder"),
-			}),
+			});
+		},
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
 	});
 	return (
 		<>

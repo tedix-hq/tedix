@@ -39,7 +39,10 @@ import {
 import { Input } from "@/components/kumo/input";
 import { toast } from "@/components/kumo/toast";
 import { useOutputFileActions } from "@/components/output-file-actions";
-import { MoveToFolderDialog } from "@/components/output-folder-dialog";
+import {
+	MoveToFolderDialog,
+	patchWorkspaceOutputs,
+} from "@/components/output-folder-dialog";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import {
@@ -239,17 +242,26 @@ export function WorkspaceItemMenu({
 				pinned,
 			});
 		},
-		onSuccess: async (_result, pinned) => {
+		onMutate: (pinned) => {
+			const pinnedAt = pinned ? new Date().toISOString() : null;
+			return patchWorkspaceOutputs(queryClient, workspaceId, (row) =>
+				row.id === item.outputId ? { ...row, pinnedAt } : row,
+			);
+		},
+		onSuccess: (_result, pinned) => {
 			toast.message(
 				pinned ? `Pinned “${item.title}”` : `Unpinned “${item.title}”`,
 			);
-			await queryClient.invalidateQueries({
-				queryKey: canvasOutputsQueryOptions(workspaceId).queryKey,
-			});
 		},
-		onError: (error, pinned) =>
+		onError: (error, pinned, undo) => {
+			undo?.();
 			toast.error(`Could not ${pinned ? "pin" : "unpin"} ${item.title}`, {
 				description: fileActionRefusal(error, "update this file"),
+			});
+		},
+		onSettled: () =>
+			queryClient.invalidateQueries({
+				queryKey: canvasOutputsQueryOptions(workspaceId).queryKey,
 			}),
 	});
 	const [renaming, setRenaming] = useState(false);
@@ -421,6 +433,7 @@ export function WorkspaceItemMenu({
 			{item.outputId && file.dialogs}
 			{item.outputId && moveToFolder && (
 				<MoveToFolderDialog
+					workspaceId={workspaceId}
 					files={[{ outputId: item.outputId, title: item.title }]}
 					folders={(folders ?? []).filter((path) => path !== item.folderPath)}
 					onClose={() => setMoveToFolder(false)}

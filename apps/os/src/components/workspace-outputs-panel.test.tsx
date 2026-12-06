@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { CanvasDocSelection } from "@/lib/canvas-search";
 import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
+import { renamedFolderPath } from "./output-folder-dialog";
 import {
 	isWorkspaceOutputsItemSelected,
 	persistWorkspaceOutputsPanelExpanded,
@@ -118,6 +119,16 @@ function memoryStorage(initial: Record<string, string> = {}) {
 		values,
 	};
 }
+
+describe("renamedFolderPath", () => {
+	it("moves a folder and its subfolders but not a sibling sharing its prefix", () => {
+		expect(renamedFolderPath("Checks", "Checks", "QA")).toBe("QA");
+		expect(renamedFolderPath("Checks/CSV", "Checks", "QA")).toBe("QA/CSV");
+		expect(renamedFolderPath("Checks2", "Checks", "QA")).toBe("Checks2");
+		expect(renamedFolderPath(null, "Checks", "QA")).toBeNull();
+		expect(renamedFolderPath("Checks/CSV", "Checks", null)).toBeNull();
+	});
+});
 
 describe("workspaceOutputsPanelItems", () => {
 	it("shows a canonical file once and opens its bound gadget, while native deep links remain selected", () => {

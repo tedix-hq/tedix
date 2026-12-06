@@ -665,6 +665,7 @@ export function WorkspaceOutputsList({
 			)}
 			{workspaceId && filesToFolder && (
 				<MoveToFolderDialog
+					workspaceId={workspaceId}
 					files={filesToFolder.flatMap((item) =>
 						item.outputId
 							? [{ outputId: item.outputId, title: item.title }]
