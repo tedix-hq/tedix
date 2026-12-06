@@ -31,6 +31,8 @@ const output = {
 	kind: "document" as const,
 	title: "Brief",
 	status: "active" as const,
+	folderPath: null,
+	pinnedAt: null,
 	currentRevisionId: outputRevisionId,
 	createdByKind: "user" as const,
 	createdById: "fictional-member",
