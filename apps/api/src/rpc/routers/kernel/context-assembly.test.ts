@@ -2217,6 +2217,36 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 	// transcript is ~6 000 chars, so the char/4 estimator alone clears it easily.
 	const BUDGET_TOKENS = 12_000;
 
+	it("folds large history below the model window and reuses the new checkpoint", async () => {
+		const summarize = vi.fn(async () => "## Goal\nReview the release.");
+		const options = {
+			conversationId: "home:step",
+			summarizeHistory: summarize,
+		};
+		const first = await assembleHomeContext(
+			createEventsDb(steps(28, 1800)),
+			ORG_ID,
+			options,
+		);
+		expect(first.historyCheckpoint?.source).toBe("model");
+		expect(first.history.at(-1)?.content).toMatch(/^a27:/);
+
+		const db = createEventsDb(steps(56, 1800));
+		const second = await assembleHomeContext(db, ORG_ID, {
+			...options,
+			previousHistoryCheckpoint: first.historyCheckpoint,
+		});
+		expect(second.historyCheckpoint?.compactedMessages).toBeGreaterThan(56);
+		expect(second.history.at(-1)?.content).toMatch(/^a55:/);
+
+		const replay = await assembleHomeContext(db, ORG_ID, {
+			...options,
+			previousHistoryCheckpoint: second.historyCheckpoint,
+		});
+		expect(replay.history.slice(1)).toEqual(second.history.slice(1));
+		expect(summarize).toHaveBeenCalledTimes(2);
+	});
+
 	it("reads the last settled step's provider-reported prompt tokens off the ledger", async () => {
 		const db = createEventsDb(steps(10, 300, { inputTokens: 900 }));
 

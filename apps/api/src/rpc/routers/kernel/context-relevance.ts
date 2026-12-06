@@ -9,9 +9,12 @@ import {
 } from "./context-render";
 import {
 	assessStepPressure,
+	COMPACTION_TARGET_RATIO,
 	compactKernelHistory,
+	composePersistedCheckpoint,
 	getHistoryTokenLimits,
 	historyReplayChars,
+	MAX_RETAINED_HISTORY_CHARS,
 	shouldCompactHistory,
 } from "./context-compaction";
 
@@ -513,34 +516,49 @@ export async function applyHomeContextBudget(
 	let measuredFoldPending = stepPressure.action === "compact";
 	let forcedFoldPending = opts?.forceCompaction ?? false;
 	for (let fold = 0; fold < MAX_COMPACTION_FOLDS; fold += 1) {
+		// Fold long transcripts even when the provider window has room. A
+		// second fold under this target cannot shorten the newest turn.
+		const oversizedHistory =
+			fold === 0 && historyChars(draftCtx) > MAX_RETAINED_HISTORY_CHARS;
 		const mustCompact =
 			forcedFoldPending ||
 			measuredFoldPending ||
+			oversizedHistory ||
 			shouldCompactHistory(workingChars, inputBudgetChars);
 		if (!mustCompact || workingCtx.history.length <= 1) break;
 
 		const compacted = await compactKernelHistory(workingCtx.history, {
 			historyBudgetChars,
-			retainTargetChars,
+			retainTargetChars: oversizedHistory
+				? Math.min(
+						retainTargetChars,
+						MAX_RETAINED_HISTORY_CHARS * COMPACTION_TARGET_RATIO,
+					)
+				: retainTargetChars,
 			...(opts?.summarizeHistory ? { summarize: opts.summarizeHistory } : {}),
 		});
 		if (!compacted) break;
+		const checkpoint = composePersistedCheckpoint(
+			workingCtx.historyCheckpoint,
+			compacted.checkpoint,
+		);
+		if (!checkpoint) break;
 
 		workingCtx = {
 			...workingCtx,
 			history: compacted.replay,
-			historyCheckpoint: compacted.checkpoint,
+			historyCheckpoint: checkpoint,
 		};
 		workingChars = estimateContextChars(workingCtx);
 		console.warn({
 			component: "kernel.context",
 			event: "history_compacted",
-			compactedMessages: compacted.checkpoint.compactedMessages,
+			compactedMessages: checkpoint.compactedMessages,
 			retainedTurns: compacted.replay.length - 1,
 			estimatedTokens,
 			budget: maxPromptTokens,
-			boundaryIndex: compacted.checkpoint.boundaryIndex,
-			source: compacted.checkpoint.source,
+			boundaryIndex: checkpoint.boundaryIndex,
+			source: checkpoint.source,
 			fold: fold + 1,
 			measuredPromptTokens: stepPressure.measuredPromptTokens,
 			stepPressure: stepPressure.reason,
