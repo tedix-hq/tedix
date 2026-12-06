@@ -125,20 +125,13 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 	storage.run(MEMORY_SCHEMA);
 	storage.run(ACTIVITY_SCHEMA);
 	if (version < 1) {
-		// Version-zero stores may predate approval modes and ledger seals.
-		// Retire this upgrade only after the complete live namespace sweep reaches v1.
-		storage.delete("auto-approval-rules");
-		for (const [table, column] of [
-			["approvals", "action_class"],
-			["change_records", "record_digest"],
-			["change_records", "chain_hash"],
-		] as const) {
+		for (const column of ["record_digest", "chain_hash"]) {
 			if (
 				!storage
-					.exec<{ name: string }>(`PRAGMA table_info(${table})`)
+					.exec<{ name: string }>("PRAGMA table_info(change_records)")
 					.some((entry) => entry.name === column)
 			)
-				storage.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+				storage.run(`ALTER TABLE change_records ADD COLUMN ${column} TEXT`);
 		}
 	}
 	if (version < 2) {

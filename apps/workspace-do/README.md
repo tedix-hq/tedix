@@ -318,8 +318,8 @@ WorkspaceDO-owned tables, separately from TenantStore's generated Drizzle
 chain. Version 1 initializes the chat, web grants, personal chat index, event
 ledger, change ledger, staged changes, memory revisions and activity tables.
 The baseline and its version record commit together with `transactionSync`.
-Older unversioned stores run the retired approval-key cleanup and approval
-column upgrade once. Later opens skip that migration.
+The approval-key cleanup and approval column upgrade were retired after the
+production sweep confirmed every store had recorded version 1 or later.
 
 An operator can call the trusted `InternalEntrypoint.sweepOwnSchemaVersions`
 service binding with a page of up to 100 object IDs. Use every page of the
@@ -332,10 +332,9 @@ failed objects remain explicit `unavailable` entries. No public HTTP route
 exposes this operation.
 
 Keep the inventory, every page's result and any failures in the matching
-Tedix Work evidence. Only after every live object reports version 1 or later
-may the version-zero repair code be deleted. An incomplete inventory, a failed
-object or a local test does not establish that condition. Future table changes
-must advance the WorkspaceDO version and supply the corresponding migration.
+Tedix Work evidence. Before retiring a repair, verify that every live object
+reports a version that includes it. Future table changes must advance the
+WorkspaceDO version and supply the corresponding migration.
 
 ## Organization interaction pilot
 

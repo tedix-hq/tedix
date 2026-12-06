@@ -31,21 +31,12 @@ test.each([true, false])(
 			if (legacy) {
 				state.storage.sql.exec("DELETE FROM workspace_schema_version");
 				state.storage.sql.exec(
-					"ALTER TABLE approvals DROP COLUMN action_class",
+					"ALTER TABLE change_records DROP COLUMN record_digest",
 				);
-				state.storage.sql.exec(`INSERT INTO approvals
-					(approval_id, turn_id, conversation_id, step_id, binding, method, args,
-					resource, args_hash, actor_id, actor_kind, status)
-					VALUES ('kept', 't', 'c', 's', 'outputs', 'revise', '{}',
-					'output', 'hash', 'person', 'user', 'pending')`);
-				await state.storage.put("auto-approval-rules", [
-					{ toolName: "example_read" },
-				]);
 			}
 			return state.storage.list();
 		});
 		const expected = new Map(before);
-		expected.delete("auto-approval-rules");
 		// Only a store below v2 still has these retired keys to drop.
 		if (legacy) {
 			expected.delete("moved-chat-visible-archives");
@@ -61,21 +52,16 @@ test.each([true, false])(
 			if (legacy) {
 				expect(
 					state.storage.sql
-						.exec("SELECT approval_id, status, action_class FROM approvals")
+						.exec("SELECT record_digest FROM change_records")
 						.toArray(),
-				).toEqual([
-					{ approval_id: "kept", status: "pending", action_class: null },
-				]);
+				).toEqual([]);
 			}
-			// A sentinel proves the retired cleanup never runs again after v1.
-			await state.storage.put("auto-approval-rules", "not touched again");
+			await state.storage.put("moved-chat-visible-archives", true);
 		});
 		await evictDurableObject(ws);
 		expect(await rpc.readOwnSchemaVersion()).toEqual(version);
 		await runInDurableObject(ws, async (_instance, state) => {
-			expect(await state.storage.get("auto-approval-rules")).toBe(
-				"not touched again",
-			);
+			expect(await state.storage.get("moved-chat-visible-archives")).toBe(true);
 		});
 	},
 );
@@ -142,8 +128,10 @@ test("a failed version write rolls back the schema upgrade and retired-key delet
 	});
 	await runInDurableObject(ws, async (_instance, state) => {
 		state.storage.sql.exec("DELETE FROM workspace_schema_version");
-		state.storage.sql.exec("ALTER TABLE approvals DROP COLUMN action_class");
-		await state.storage.put("auto-approval-rules", "legacy");
+		state.storage.sql.exec(
+			"ALTER TABLE change_records DROP COLUMN record_digest",
+		);
+		await state.storage.put("moved-chat-visible-archives", true);
 		const storage: WorkspaceStorage = {
 			exec<T>(sql: string, ...params: unknown[]) {
 				return state.storage.sql
@@ -171,10 +159,10 @@ test("a failed version write rolls back the schema upgrade and retired-key delet
 		).toEqual([]);
 		expect(
 			state.storage.sql
-				.exec("PRAGMA table_info(approvals)")
+				.exec("PRAGMA table_info(change_records)")
 				.toArray()
-				.some((column) => column.name === "action_class"),
+				.some((column) => column.name === "record_digest"),
 		).toBe(false);
-		expect(await state.storage.get("auto-approval-rules")).toBe("legacy");
+		expect(await state.storage.get("moved-chat-visible-archives")).toBe(true);
 	});
 });
