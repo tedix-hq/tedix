@@ -1,16 +1,23 @@
+import { DEFAULT_DECK_ROUTING } from "@tedix/api-contract/schemas/os-decision-deck";
+import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ApprovalNotifications } from "../src/components/approval-notifications";
 import {
 	approvalHistoryQueryOptions,
 	approvalRulesQueryOptions,
+	decisionWorkApprovalsOptions,
+	firstDecisionPageOptions,
 	operationalContextQueryOptions,
+	osQuery,
 	pendingApprovalsQueryOptions,
 	pendingHomeDelegationsQueryOptions,
 	recentToolActivityQueryOptions,
 	tediNamesQueryOptions,
+	workAppsQueryOptions,
 	workPendingApprovalsQueryOptions,
 } from "../src/lib/os-query-options";
+import { defaultWorkApps } from "../src/lib/use-work-apps";
 import {
 	unreadListQueryOptions,
 	unreadSummaryQueryOptions,
@@ -35,6 +42,7 @@ const workspaceId = params.has("workspace")
 document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
+const orgId = "00000000-0000-4000-8000-000000000001";
 const now = Date.now();
 const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
 const held = (input: {
@@ -46,7 +54,7 @@ const held = (input: {
 	createdHoursAgo: number;
 }) => ({
 	id: input.id,
-	organizationId: "org",
+	organizationId: orgId,
 	conversationId: `home:os:${input.id}`,
 	status: "requires_approval" as const,
 	createdAt: at(-input.createdHoursAgo),
@@ -124,11 +132,61 @@ if (activity)
 	client.setQueryData(operationalContextQueryOptions().queryKey, {
 		authority: { role: "admin", permissions: ["os:approve", "tedis:update"] },
 	} as never);
-client.setQueryData<unknown>(workPendingApprovalsQueryOptions().queryKey, {
+const workApprovals = {
 	data: params.has("work-start")
-		? [{ effectiveStatus: "pending", canDecide: true }]
+		? [
+				{
+					effectiveStatus: "pending",
+					canDecide: true,
+					proposal: {
+						id: "00000000-0000-4000-8000-0000000000f1",
+						authorityKey: "work.admission",
+						requestedAt: at(-1),
+						expiresAt: at(23),
+					},
+					workItem: { title: "Start the example Work", projectId: null },
+				},
+			]
 		: [],
+	hasMore: false,
+	nextCursor: null,
+	observedAt: at(0),
+};
+client.setQueryData(workPendingApprovalsQueryOptions().queryKey, workApprovals);
+client.setQueryData(decisionWorkApprovalsOptions().queryKey, workApprovals);
+client.setQueryData(workAppsQueryOptions().queryKey, {
+	items: [
+		{
+			currentRevision: {
+				manifest: {
+					...defaultWorkApps.deck,
+					navigation: { work: "deck" },
+					config: {
+						...defaultWorkApps.deck.config,
+						routing: {
+							...DEFAULT_DECK_ROUTING,
+							valuableClasses: [
+								"approval.home.tool_write",
+								"approval.mcp.tool_call",
+								"approval.work.admission",
+							],
+						},
+					},
+				},
+			},
+		},
+	],
+	truncated: false,
 });
+client.setQueryData(
+	osQuery.learningFeedback.model.queryOptions({ input: {} }).queryKey,
+	learnDecisions({
+		organizationId: orgId,
+		personId: "person",
+		events: [],
+		now: new Date(now),
+	}),
+);
 client.setQueryData(tediNamesQueryOptions().queryKey, {
 	data: [{ id: fictionalTedi, name: "ops", displayName: "Ops" }],
 } as never);
@@ -284,45 +342,80 @@ client.setQueryData(recentToolActivityQueryOptions().queryKey, {
 			]
 		: [],
 } as never);
+const delegations = empty
+	? []
+	: [
+			held({
+				id: "00000000-0000-4000-8000-0000000000a1",
+				tedi: "00000000-0000-4000-8000-0000000000c1",
+				label: "CFO",
+				reason: "human-reserved: money, external_message",
+				request:
+					"Create the sevDesk invoice draft for Example GmbH, EUR 8,000 net, 7-day payment terms. Draft only.",
+				createdHoursAgo: 3,
+			}),
+			held({
+				id: "00000000-0000-4000-8000-0000000000a2",
+				tedi: "00000000-0000-4000-8000-0000000000c2",
+				label: "CTO",
+				reason: "high risk requires human approval",
+				request:
+					"Refactor the scheduler module and open a branch with the change and its tests.",
+				createdHoursAgo: 20,
+			}),
+			held({
+				id: "00000000-0000-4000-8000-0000000000a3",
+				tedi: "00000000-0000-4000-8000-0000000000c2",
+				label: "CTO",
+				reason: "human-reserved: public_publish",
+				request: "Publish the release notes for the October update.",
+				createdHoursAgo: 1,
+			}),
+		];
 client.setQueryData(pendingHomeDelegationsQueryOptions().queryKey, {
 	runSet: {
-		organizationId: "org",
+		organizationId: orgId,
 		conversationId: "__pending-home-delegations__",
 		activeRunIds: [],
 		approvalMirrors: {},
 		updatedAt: null,
-		runs: empty
-			? []
-			: [
-					held({
-						id: "00000000-0000-4000-8000-0000000000a1",
-						tedi: "00000000-0000-4000-8000-0000000000c1",
-						label: "CFO",
-						reason: "human-reserved: money, external_message",
-						request:
-							"Create the sevDesk invoice draft for Example GmbH, EUR 8,000 net, 7-day payment terms. Draft only.",
-						createdHoursAgo: 3,
-					}),
-					held({
-						id: "00000000-0000-4000-8000-0000000000a2",
-						tedi: "00000000-0000-4000-8000-0000000000c2",
-						label: "CTO",
-						reason: "high risk requires human approval",
-						request:
-							"Refactor the scheduler module and open a branch with the change and its tests.",
-						createdHoursAgo: 20,
-					}),
-					held({
-						id: "00000000-0000-4000-8000-0000000000a3",
-						tedi: "00000000-0000-4000-8000-0000000000c2",
-						label: "CTO",
-						reason: "human-reserved: public_publish",
-						request: "Publish the release notes for the October update.",
-						createdHoursAgo: 1,
-					}),
-				],
+		runs: delegations,
 	},
 } as never);
+client.setQueryData(firstDecisionPageOptions().queryKey, {
+	data: delegations.map((run) => ({
+		request: {
+			id: run.id,
+			orgId: run.organizationId,
+			workItemId: null,
+			caseId: null,
+			projectId: null,
+			kind: "input",
+			subject: `Approve delegation to ${run.metadata.homeDelegation.workOrder.targetTediLabel}`,
+			prompt: run.metadata.homeDelegation.workOrder.sourceContent,
+			requestedFromType: "user",
+			requestedFromId: "person",
+			creatorType: "tedi",
+			creatorId: run.metadata.homeDelegation.workOrder.targetTediId,
+			creatorSessionId: null,
+			state: "open",
+			requestedAt: run.createdAt,
+			dueAt: null,
+			expiresAt: run.metadata.homeDelegation.expiresAt,
+			resolvedAt: null,
+			version: 1,
+			metadata: {},
+		},
+		effectiveState: "open",
+		canRespond: true,
+		canCancel: false,
+		workItem: null,
+		responseCount: 0,
+	})),
+	hasMore: false,
+	nextCursor: null,
+	observedAt: at(0),
+});
 
 if (unread) {
 	const list = unreadFixture(Date.now());

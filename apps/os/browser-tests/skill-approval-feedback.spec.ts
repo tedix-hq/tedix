@@ -56,7 +56,7 @@ try {
 		await page.goto(`${server.origin}${path}`);
 		await page
 			.getByRole("button", {
-				name: "Activity and approvals: 1 waiting",
+				name: "Activity and approvals: 1 need you",
 				exact: true,
 			})
 			.click();

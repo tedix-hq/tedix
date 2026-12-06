@@ -113,7 +113,7 @@ try {
 			.waitFor();
 		await page.reload();
 		const trigger = page.getByRole("button", {
-			name: "Activity and approvals: 3 waiting",
+			name: "Activity and approvals: 3 need you",
 			exact: true,
 		});
 		await trigger.click();
@@ -165,14 +165,14 @@ try {
 			await page.evaluate(() =>
 				document.activeElement?.getAttribute("aria-label"),
 			),
-			"Activity and approvals: 3 waiting",
+			"Activity and approvals: 3 need you",
 			"Focus returns to the trigger",
 		);
 
 		await page.goto(`${server.origin}${fixturePath}?theme=${theme}&empty`);
 		await page
 			.getByRole("button", {
-				name: "Activity and approvals: none waiting",
+				name: "Activity and approvals: none need you",
 				exact: true,
 			})
 			.click();
@@ -198,7 +198,7 @@ try {
 		);
 		await page
 			.getByRole("button", {
-				name: "Activity and approvals: 1 waiting",
+				name: "Activity and approvals: 1 need you",
 				exact: true,
 			})
 			.click();
@@ -223,7 +223,7 @@ try {
 		);
 		await page
 			.getByRole("button", {
-				name: "Activity and approvals: none waiting, 30 unread",
+				name: "Activity and approvals: none need you, 30 unread notices",
 				exact: true,
 			})
 			.click();
@@ -262,7 +262,7 @@ try {
 		await page.goto(`${server.origin}${fixturePath}?theme=${theme}&activity`);
 		await page
 			.getByRole("button", {
-				name: "Activity and approvals: 6 waiting",
+				name: "Activity and approvals: 6 need you",
 				exact: true,
 			})
 			.click();
@@ -405,7 +405,7 @@ try {
 			`${server.origin}${fixturePath}?theme=dark&activity&workspace`,
 		);
 		const trigger = page.getByRole("button", {
-			name: "Activity and approvals: 6 waiting",
+			name: "Activity and approvals: 6 need you",
 			exact: true,
 		});
 		const triggerBadge = trigger.locator('[data-kumo-component="Badge"]');
