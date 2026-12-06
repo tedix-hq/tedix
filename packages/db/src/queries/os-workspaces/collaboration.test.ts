@@ -126,6 +126,8 @@ function fixture() {
 			title TEXT NOT NULL,
 			status TEXT NOT NULL DEFAULT 'active',
 			current_revision_id TEXT,
+			pinned_at TEXT,
+			folder_path TEXT,
 			created_by_kind TEXT NOT NULL,
 			created_by_id TEXT NOT NULL,
 			created_at TEXT NOT NULL,
@@ -192,7 +194,7 @@ function fixture() {
 			'ws-1', 'org-1', 'Ops room', NULL, 'active', NULL, NULL,
 			'user', 'u-1', '2026-08-17T10:00:00.000Z', '2026-08-17T10:00:00.000Z'
 		);
-		INSERT INTO os_outputs VALUES (
+		INSERT INTO os_outputs (id, organization_id, workspace_id, kind, title, status, current_revision_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (
 			'out-1', 'org-1', 'ws-1', 'document', 'Brief', 'active', 'out-rev-1',
 			'user', 'u-1', '2026-08-17T10:00:00.000Z', '2026-08-17T10:00:00.000Z'
 		);

@@ -38,23 +38,46 @@ const catalogApp = (authTypes: string[] | null) =>
 	({ authTypes }) as Pick<CatalogApp, "authTypes">;
 
 describe("readAppMcpConfig", () => {
+	const emptyConfig = {
+		tenantMcpEndpointRequired: false,
+		tenantMcpBinding: undefined,
+		autoSync: undefined,
+		connectionProviderId: undefined,
+		connectionScope: undefined,
+		connectionScopes: undefined,
+		writeCapabilityOverrides: undefined,
+		aggregateApps: undefined,
+	};
+
 	it("reads every field from a JSON string metadata payload", () => {
+		const binding = {
+			sourceAppId: "base-app",
+			organizationId: "org-1",
+			endpoint: "https://example.com/mcp",
+			providerId: "provider-1",
+		};
 		const app = {
 			metadata: JSON.stringify({
 				mcpConfig: {
+					tenantMcpEndpointRequired: true,
+					tenantMcpBinding: binding,
 					autoSync: true,
 					connectionProviderId: "provider-1",
 					connectionScope: "user",
 					connectionScopes: ["tenant", "user", 7],
+					writeCapabilityOverrides: { update: "write", unknown: "invalid" },
 					aggregateApps: [{ slug: "base-app" }],
 				},
 			}),
 		};
 		expect(readAppMcpConfig(app)).toEqual({
+			tenantMcpEndpointRequired: true,
+			tenantMcpBinding: binding,
 			autoSync: true,
 			connectionProviderId: "provider-1",
 			connectionScope: "user",
 			connectionScopes: ["tenant", "user"],
+			writeCapabilityOverrides: { update: "write" },
 			aggregateApps: [{ slug: "base-app" }],
 		});
 	});
@@ -68,19 +91,14 @@ describe("readAppMcpConfig", () => {
 	});
 
 	it("returns empty fields for missing, malformed, or non-object metadata", () => {
-		const empty = {
-			autoSync: undefined,
-			connectionProviderId: undefined,
-			connectionScope: undefined,
-			connectionScopes: undefined,
-			aggregateApps: undefined,
-		};
-		expect(readAppMcpConfig({})).toEqual(empty);
-		expect(readAppMcpConfig({ metadata: null })).toEqual(empty);
-		expect(readAppMcpConfig({ metadata: "{not json" })).toEqual(empty);
-		expect(readAppMcpConfig({ metadata: "[1,2]" })).toEqual(empty);
-		expect(readAppMcpConfig({ metadata: "5" })).toEqual(empty);
-		expect(readAppMcpConfig({ metadata: { mcpConfig: "x" } })).toEqual(empty);
+		expect(readAppMcpConfig({})).toEqual(emptyConfig);
+		expect(readAppMcpConfig({ metadata: null })).toEqual(emptyConfig);
+		expect(readAppMcpConfig({ metadata: "{not json" })).toEqual(emptyConfig);
+		expect(readAppMcpConfig({ metadata: "[1,2]" })).toEqual(emptyConfig);
+		expect(readAppMcpConfig({ metadata: "5" })).toEqual(emptyConfig);
+		expect(readAppMcpConfig({ metadata: { mcpConfig: "x" } })).toEqual(
+			emptyConfig,
+		);
 	});
 
 	it("drops fields with the wrong type", () => {
@@ -88,21 +106,18 @@ describe("readAppMcpConfig", () => {
 			readAppMcpConfig({
 				metadata: {
 					mcpConfig: {
+						tenantMcpEndpointRequired: "true",
+						tenantMcpBinding: { sourceAppId: "base-app" },
 						autoSync: "yes",
 						connectionProviderId: 9,
 						connectionScope: "domain",
 						connectionScopes: "tenant",
+						writeCapabilityOverrides: { update: false },
 						aggregateApps: { slug: "x" },
 					},
 				},
 			}),
-		).toEqual({
-			autoSync: undefined,
-			connectionProviderId: undefined,
-			connectionScope: undefined,
-			connectionScopes: undefined,
-			aggregateApps: undefined,
-		});
+		).toEqual(emptyConfig);
 	});
 });
 
