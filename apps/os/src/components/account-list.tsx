@@ -528,7 +528,7 @@ function AccountGroupRow({
 							</div>
 						</div>
 					</SectionHeading>
-					<SectionActions>
+					<SectionActions className="ms-auto justify-end">
 						{single && (
 							<PrimaryAction row={single} status={status} props={props} />
 						)}
