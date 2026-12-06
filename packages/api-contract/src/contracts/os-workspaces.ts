@@ -96,6 +96,7 @@ import {
 	OsOutputImageResultSchema,
 	OsOutputImageUploadInputSchema,
 	OsOutputImageUploadResultSchema,
+	OsOutputFolderPathSchema,
 	OsOutputKindSchema,
 	OsOutputLibraryItemSchema,
 	OsOutputRevisionSchema,
@@ -1940,6 +1941,70 @@ export const osWorkspacesContract = oc
 							),
 					}),
 				),
+			pin: oc
+				.route({
+					method: "POST",
+					path: "/outputs/{outputId}/pin",
+					summary: "Pin or unpin a Tedix OS output in its workspace",
+					description:
+						"Pinned files list before unpinned ones in the workspace's file list. Pinning is workspace organization, not content; the file's revisions are unchanged.",
+				})
+				.input(
+					outputIdInput.extend({
+						pinned: z.boolean().describe("True to pin, false to unpin"),
+					}),
+				)
+				.output(z.object({ output: OsOutputSchema })),
+			setFolder: oc
+				.route({
+					method: "POST",
+					path: "/outputs/{outputId}/folder",
+					summary: "Place a Tedix OS output in a workspace folder",
+					description:
+						"Sets the file's folder path inside its workspace; null returns it to the workspace root. Folders exist only through the files placed in them, so moving the last file out of a folder removes it.",
+				})
+				.input(
+					outputIdInput.extend({
+						folderPath: OsOutputFolderPathSchema.nullable(),
+					}),
+				)
+				.output(z.object({ output: OsOutputSchema })),
+			listFolders: oc
+				.route({
+					method: "GET",
+					summary: "List the folder paths in use in a workspace's file list",
+				})
+				.input(z.object({ workspaceId: z.string().uuid() }).strict())
+				.output(z.object({ items: z.array(z.string()) })),
+			renameFolder: oc
+				.route({
+					method: "POST",
+					summary: "Rename a workspace file folder",
+					description:
+						"Moves every file in the folder (and its subfolders) to the new path. Returns how many files moved.",
+				})
+				.input(
+					z.object({
+						workspaceId: z.string().uuid(),
+						from: OsOutputFolderPathSchema,
+						to: OsOutputFolderPathSchema,
+					}),
+				)
+				.output(z.object({ moved: z.number().int().nonnegative() })),
+			deleteFolder: oc
+				.route({
+					method: "POST",
+					summary: "Delete a workspace file folder, keeping its files",
+					description:
+						"Every file the folder held returns to the workspace root; no file is deleted. Returns how many files came back.",
+				})
+				.input(
+					z.object({
+						workspaceId: z.string().uuid(),
+						path: OsOutputFolderPathSchema,
+					}),
+				)
+				.output(z.object({ moved: z.number().int().nonnegative() })),
 			duplicate: oc
 				.route({
 					method: "POST",

@@ -318,3 +318,59 @@
 	width: 100%;
 	margin: 2px 4px;
 }
+
+/* A folder header row: same icon cell and label rhythm as a file row. */
+.workspace-outputs-folder {
+	position: relative;
+	display: flex;
+	min-width: 0;
+	min-height: 28px;
+	align-items: center;
+	padding: 2px 8px 2px 0;
+	color: var(--text-color-kumo-subtle);
+}
+
+.workspace-outputs-folder-name {
+	overflow: hidden;
+	min-width: 0;
+	flex: 0 1 auto;
+	font-size: var(--text-tedix-label);
+	font-weight: 500;
+	line-height: var(--text-tedix-label--line-height);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workspace-outputs-folder-count {
+	flex: 1 1 auto;
+	padding-inline-start: 6px;
+	font-size: var(--text-tedix-caption);
+	line-height: var(--text-tedix-caption--line-height);
+}
+
+.workspace-outputs-folder .workspace-outputs-more {
+	position: static;
+	flex: none;
+	margin-inline-start: auto;
+	opacity: 0;
+}
+
+.workspace-outputs-folder:hover .workspace-outputs-more,
+.workspace-outputs-folder:focus-within .workspace-outputs-more,
+.workspace-outputs-folder .workspace-outputs-more[aria-expanded="true"],
+.workspace-outputs-folder .workspace-outputs-more[data-popup-open] {
+	opacity: 1;
+}
+
+@media (pointer: coarse) {
+	.workspace-outputs-folder .workspace-outputs-more {
+		opacity: 1;
+	}
+}
+
+.workspace-outputs-pin {
+	display: inline-block;
+	margin-inline-end: 4px;
+	vertical-align: -1px;
+	color: var(--text-color-kumo-subtle);
+}

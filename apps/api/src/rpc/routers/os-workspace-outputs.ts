@@ -43,11 +43,14 @@ import {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/executions";
 import {
+	deleteOsOutputFolder,
 	getOsOutput,
+	listOsOutputFolders,
 	type MoveOsOutputResult,
 	moveOsOutput,
 	listOsOutputRevisions,
 	listOsOutputs,
+	renameOsOutputFolder,
 	updateOsOutput,
 } from "../../services/workspace-output-storage";
 import {
@@ -1814,6 +1817,83 @@ const outputsUploadImage = authorOs.outputs.uploadImage.handler(
 	},
 );
 
+const outputsPin = authorOs.outputs.pin.handler(async ({ input, context }) => {
+	const output = await requireOutput(context, input.outputId);
+	const row = await updateOsOutput(
+		queryDb(context),
+		{
+			organizationId: output.organizationId,
+			workspaceId: context.workspaceFileSourceId,
+			outputId: output.id,
+		},
+		{ pinnedAt: input.pinned ? new Date().toISOString() : null },
+	);
+	if (!row) throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+	return { output: mapOsOutputRow(row) };
+});
+
+const outputsSetFolder = authorOs.outputs.setFolder.handler(
+	async ({ input, context }) => {
+		const output = await requireOutput(context, input.outputId);
+		const row = await updateOsOutput(
+			queryDb(context),
+			{
+				organizationId: output.organizationId,
+				workspaceId: context.workspaceFileSourceId,
+				outputId: output.id,
+			},
+			{ folderPath: input.folderPath },
+		);
+		if (!row) throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+		return { output: mapOsOutputRow(row) };
+	},
+);
+
+const outputsListFolders = readOs.outputs.listFolders.handler(
+	async ({ input, context }) => {
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		return {
+			items: await listOsOutputFolders(queryDb(context), {
+				organizationId: workspace.organizationId,
+				workspaceId: workspace.id,
+			}),
+		};
+	},
+);
+
+const outputsRenameFolder = authorOs.outputs.renameFolder.handler(
+	async ({ input, context }) => {
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		return {
+			moved: await renameOsOutputFolder(
+				queryDb(context),
+				{
+					organizationId: workspace.organizationId,
+					workspaceId: workspace.id,
+				},
+				input.from,
+				input.to,
+			),
+		};
+	},
+);
+
+const outputsDeleteFolder = authorOs.outputs.deleteFolder.handler(
+	async ({ input, context }) => {
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		return {
+			moved: await deleteOsOutputFolder(
+				queryDb(context),
+				{
+					organizationId: workspace.organizationId,
+					workspaceId: workspace.id,
+				},
+				input.path,
+			),
+		};
+	},
+);
+
 export const osOutputProcedures = {
 	history: outputsHistory,
 	list: outputsList,
@@ -1824,6 +1904,11 @@ export const osOutputProcedures = {
 	uploadImage: outputsUploadImage,
 	rename: outputsRename,
 	move: outputsMove,
+	pin: outputsPin,
+	setFolder: outputsSetFolder,
+	listFolders: outputsListFolders,
+	renameFolder: outputsRenameFolder,
+	deleteFolder: outputsDeleteFolder,
 	duplicate: outputsDuplicate,
 	revise: outputsRevise,
 	patch: outputsPatch,

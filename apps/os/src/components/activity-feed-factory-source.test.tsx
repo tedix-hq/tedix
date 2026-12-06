@@ -134,6 +134,8 @@ function output(id: string) {
 		createdById: "pine-user",
 		createdAt: "2026-10-17T12:00:00.000Z",
 		updatedAt: "2026-10-17T12:00:00.000Z",
+		pinnedAt: null,
+		folderPath: null,
 	};
 }
 

@@ -89,6 +89,9 @@ export interface OutputQueryInputs {
 	};
 	update: { outputId: string; patch: outputs.UpdateOsOutputPatch };
 	delete: { outputId: string };
+	folders: unknown;
+	renameFolder: { from: string; to: string };
+	deleteFolder: { path: string };
 }
 
 export interface OutputQueryResults {
@@ -123,6 +126,9 @@ export interface OutputQueryResults {
 	rebody: boolean;
 	update: Awaited<ReturnType<typeof outputs.updateOsOutput>>;
 	delete: Awaited<ReturnType<typeof outputs.deleteOsOutput>>;
+	folders: string[];
+	renameFolder: number;
+	deleteFolder: number;
 }
 
 export type OutputOperation = keyof OutputQueryInputs;
@@ -296,5 +302,11 @@ async function execute(
 		case "delete":
 			await owned(query.outputId);
 			return outputs.deleteOsOutput(db, params(query.outputId));
+		case "folders":
+			return outputs.listOsOutputFolders(db, scope);
+		case "renameFolder":
+			return outputs.renameOsOutputFolder(db, scope, query.from, query.to);
+		case "deleteFolder":
+			return outputs.deleteOsOutputFolder(db, scope, query.path);
 	}
 }

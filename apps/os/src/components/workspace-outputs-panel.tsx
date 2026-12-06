@@ -8,6 +8,7 @@ import {
 	Books,
 	FileText,
 	Kanban,
+	PushPin,
 	Robot,
 	PresentationChart,
 	SquaresFour,
@@ -20,6 +21,7 @@ import type {
 	OsOutputKind,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import {
+	Fragment,
 	type MouseEvent,
 	type ReactElement,
 	useEffect,
@@ -45,6 +47,8 @@ import {
 	WORKSPACE_UPLOAD_TYPES,
 } from "@/components/output-workshop";
 import { MoveOutputDialog } from "@/components/output-move-dialog";
+import { MoveToFolderDialog } from "@/components/output-folder-dialog";
+import { WorkspaceFolderRow } from "@/components/workspace-folder-menu";
 import { WorkspaceItemMenu } from "@/components/workspace-item-menu";
 import type { CollabParticipant } from "@/collab/presence";
 import {
@@ -116,6 +120,10 @@ export type WorkspaceOutputsPanelItem = {
 	kindLabel: string;
 	updatedAt: string;
 	outputId?: string;
+	/** Files only: set while the file is pinned; pinned files lead their group. */
+	pinnedAt?: string | null;
+	/** Files only: the folder path holding the file; null or absent is the root. */
+	folderPath?: string | null;
 };
 
 /**
@@ -125,7 +133,7 @@ export type WorkspaceOutputsPanelItem = {
 export function workspaceOutputsPanelItems(
 	outputs: readonly Pick<
 		OsOutput,
-		"id" | "title" | "kind" | "status" | "updatedAt"
+		"id" | "title" | "kind" | "status" | "updatedAt" | "pinnedAt" | "folderPath"
 	>[],
 	gadgets: readonly Pick<OsGadget, "id" | "name" | "updatedAt">[],
 	editors: ReadonlyMap<string, string> = new Map(),
@@ -152,7 +160,11 @@ export function workspaceOutputsPanelItems(
 		}));
 	const files = outputs
 		.filter((output) => output.status === "active")
-		.sort(byNewest)
+		.sort(
+			(a, b) =>
+				Number(b.pinnedAt !== null) - Number(a.pinnedAt !== null) ||
+				byNewest(a, b),
+		)
 		.map((output): WorkspaceOutputsPanelItem => {
 			const uploadKind = uploads.get(output.id);
 			const opensInMediaViewer = isWorkspaceFileMediaKind(uploadKind);
@@ -164,6 +176,8 @@ export function workspaceOutputsPanelItems(
 						: { type: "output", id: output.id },
 				key: `output:${output.id}`,
 				outputId: output.id,
+				pinnedAt: output.pinnedAt,
+				folderPath: output.folderPath,
 				title: output.title,
 				kind: uploadKind ?? output.kind,
 				mediaEditorId: opensInMediaViewer ? editorId : undefined,
@@ -354,6 +368,33 @@ export function WorkspaceOutputsList({
 	const [filesToMove, setFilesToMove] = useState<
 		WorkspaceOutputsPanelItem[] | null
 	>(null);
+	const [filesToFolder, setFilesToFolder] = useState<
+		WorkspaceOutputsPanelItem[] | null
+	>(null);
+	// The rail is too narrow for folder headers; the icon list stays flat.
+	const groups = useMemo(() => {
+		if (railed) return [{ path: null as string | null, items }];
+		const byFolder = new Map<string | null, WorkspaceOutputsPanelItem[]>();
+		for (const item of items) {
+			const path = item.folderPath ?? null;
+			const group = byFolder.get(path);
+			if (group) group.push(item);
+			else byFolder.set(path, [item]);
+		}
+		return [...byFolder.entries()]
+			.sort(([a], [b]) =>
+				a === null ? -1 : b === null ? 1 : a.localeCompare(b),
+			)
+			.map(([path, groupItems]) => ({ path, items: groupItems }));
+	}, [items, railed]);
+	const orderedItems = useMemo(
+		() => groups.flatMap((group) => group.items),
+		[groups],
+	);
+	const folders = useMemo(
+		() => groups.flatMap((group) => (group.path === null ? [] : [group.path])),
+		[groups],
+	);
 	const selectedItems = items.filter((item) => selection.has(item.key));
 	const hasSelection = selectedItems.length > 0;
 	const openRow = (item: WorkspaceOutputsPanelItem) => {
@@ -401,7 +442,9 @@ export function WorkspaceOutputsList({
 			anchor.current = item.key;
 			setSelection((current) => {
 				const next = new Set(
-					items.filter((row) => current.has(row.key)).map((row) => row.key),
+					orderedItems
+						.filter((row) => current.has(row.key))
+						.map((row) => row.key),
 				);
 				if (!next.delete(item.key)) next.add(item.key);
 				return next;
@@ -411,19 +454,19 @@ export function WorkspaceOutputsList({
 		if (event.shiftKey) {
 			event.preventDefault();
 			if (!workspaceId || railed) return;
-			const end = items.indexOf(item);
-			const start = items.findIndex((row) => row.key === anchor.current);
+			const end = orderedItems.indexOf(item);
+			const start = orderedItems.findIndex((row) => row.key === anchor.current);
 			const base =
 				start >= 0
 					? start
-					: items.findIndex((row) =>
+					: orderedItems.findIndex((row) =>
 							isWorkspaceOutputsItemSelected(row, selectedDoc),
 						);
 			const from = base >= 0 ? base : end;
-			anchor.current = items[from]!.key;
+			anchor.current = orderedItems[from]!.key;
 			setSelection(
 				new Set(
-					items
+					orderedItems
 						.slice(Math.min(from, end), Math.max(from, end) + 1)
 						.map((row) => row.key),
 				),
@@ -453,6 +496,9 @@ export function WorkspaceOutputsList({
 		move: selectedItems.every((item) => item.outputId)
 			? () => setFilesToMove(selectedItems)
 			: undefined,
+		moveFolder: selectedItems.every((item) => item.outputId)
+			? () => setFilesToFolder(selectedItems)
+			: undefined,
 	};
 	return (
 		<div className="workspace-outputs-body">
@@ -479,95 +525,124 @@ export function WorkspaceOutputsList({
 				/>
 			) : (
 				<ul className="workspace-outputs-list" aria-label="Files">
-					{items.map((item) => {
-						const selected = isWorkspaceOutputsItemSelected(item, selectedDoc);
-						const checked = !railed && selection.has(item.key);
-						const updated = relativeTime(item.updatedAt, now);
-						// A bound file answers to its editor's key too: whoever is in the
-						// editor, the media player, or the raw file is in this file.
-						const inFile = [
-							canvasDocKey(item.doc),
-							item.outputId ? `output:${item.outputId}` : null,
-							item.mediaEditorId ? `gadget:${item.mediaEditorId}` : null,
-						].flatMap((key) => (key ? (inFiles.get(key) ?? []) : []));
-						const row = (
-							<RailTooltip
-								label={`${item.title} · ${item.kindLabel}`}
-								railed={railed}
-							>
-								<Button
-									aria-current={selected || undefined}
-									aria-pressed={workspaceId && !railed ? checked : undefined}
-									aria-label={railed ? item.title : undefined}
-									className="workspace-outputs-row"
-									data-selected={selected || undefined}
-									multiline
-									onClick={(event) => clickRow(event, item)}
-									onMouseDown={(event) => {
-										if (event.button === 1) event.preventDefault();
-									}}
-									onAuxClick={(event) => {
-										if (event.button !== 1) return;
-										event.preventDefault();
-										onOpenInBackground?.(item.doc);
-									}}
-									size="sm"
-									variant="ghost"
-								>
-									<OutputKindIcon
-										kind={item.kind}
-										selected={selected || checked}
-									/>
-									<span className="workspace-outputs-label">
-										<span className="workspace-outputs-title">
-											{item.title}
-										</span>
-										<span className="workspace-outputs-meta">
-											{item.kindLabel}
-											{updated ? ` · ${updated}` : ""}
-										</span>
-									</span>
-									<FilePresenceAvatars
-										className="workspace-outputs-presence"
-										participants={inFile}
-									/>
-									<FileUnreadDot outputId={item.outputId} />
-								</Button>
-							</RailTooltip>
-						);
-						const gadgetId =
-							item.doc.type === "gadget" && !item.outputId
-								? item.doc.id
-								: undefined;
-						return (
-							<li key={item.key}>
-								{workspaceId && !railed && (item.outputId || gadgetId) ? (
-									<WorkspaceItemMenu
+					{groups.map((group) => (
+						<Fragment key={group.path ?? "root"}>
+							{group.path !== null && workspaceId ? (
+								<li aria-label={`Folder ${group.path}`}>
+									<WorkspaceFolderRow
 										workspaceId={workspaceId}
-										canRename={canRename}
-										item={{
-											title: item.title,
-											kindLabel: item.kindLabel,
-											outputId: item.outputId,
-											gadgetId,
-											editorGadgetId:
-												item.doc.type === "gadget"
-													? item.doc.id
-													: item.mediaEditorId,
-										}}
-										bulkActions={checked ? bulkActions : undefined}
-										onOpen={() => openRow(item)}
-										onDraftCreated={onOpenAppDraft}
-										onMoved={() => onMoved?.([item])}
+										path={group.path}
+										count={group.items.length}
+									/>
+								</li>
+							) : null}
+							{group.items.map((item) => {
+								const selected = isWorkspaceOutputsItemSelected(
+									item,
+									selectedDoc,
+								);
+								const checked = !railed && selection.has(item.key);
+								const updated = relativeTime(item.updatedAt, now);
+								// A bound file answers to its editor's key too: whoever is in the
+								// editor, the media player, or the raw file is in this file.
+								const inFile = [
+									canvasDocKey(item.doc),
+									item.outputId ? `output:${item.outputId}` : null,
+									item.mediaEditorId ? `gadget:${item.mediaEditorId}` : null,
+								].flatMap((key) => (key ? (inFiles.get(key) ?? []) : []));
+								const row = (
+									<RailTooltip
+										label={`${item.title} · ${item.kindLabel}`}
+										railed={railed}
 									>
-										{row}
-									</WorkspaceItemMenu>
-								) : (
-									row
-								)}
-							</li>
-						);
-					})}
+										<Button
+											aria-current={selected || undefined}
+											aria-pressed={
+												workspaceId && !railed ? checked : undefined
+											}
+											aria-label={railed ? item.title : undefined}
+											className="workspace-outputs-row"
+											data-selected={selected || undefined}
+											multiline
+											onClick={(event) => clickRow(event, item)}
+											onMouseDown={(event) => {
+												if (event.button === 1) event.preventDefault();
+											}}
+											onAuxClick={(event) => {
+												if (event.button !== 1) return;
+												event.preventDefault();
+												onOpenInBackground?.(item.doc);
+											}}
+											size="sm"
+											variant="ghost"
+										>
+											<OutputKindIcon
+												kind={item.kind}
+												selected={selected || checked}
+											/>
+											<span className="workspace-outputs-label">
+												<span className="workspace-outputs-title">
+													{item.pinnedAt ? (
+														<PushPin
+															aria-label="Pinned"
+															className="workspace-outputs-pin"
+															size={12}
+															weight="fill"
+														/>
+													) : null}
+													{item.title}
+												</span>
+												<span className="workspace-outputs-meta">
+													{item.kindLabel}
+													{updated ? ` · ${updated}` : ""}
+												</span>
+											</span>
+											<FilePresenceAvatars
+												className="workspace-outputs-presence"
+												participants={inFile}
+											/>
+											<FileUnreadDot outputId={item.outputId} />
+										</Button>
+									</RailTooltip>
+								);
+								const gadgetId =
+									item.doc.type === "gadget" && !item.outputId
+										? item.doc.id
+										: undefined;
+								return (
+									<li key={item.key}>
+										{workspaceId && !railed && (item.outputId || gadgetId) ? (
+											<WorkspaceItemMenu
+												workspaceId={workspaceId}
+												canRename={canRename}
+												item={{
+													title: item.title,
+													kindLabel: item.kindLabel,
+													outputId: item.outputId,
+													gadgetId,
+													editorGadgetId:
+														item.doc.type === "gadget"
+															? item.doc.id
+															: item.mediaEditorId,
+													pinned: item.pinnedAt != null,
+													folderPath: item.folderPath ?? null,
+												}}
+												folders={folders}
+												bulkActions={checked ? bulkActions : undefined}
+												onOpen={() => openRow(item)}
+												onDraftCreated={onOpenAppDraft}
+												onMoved={() => onMoved?.([item])}
+											>
+												{row}
+											</WorkspaceItemMenu>
+										) : (
+											row
+										)}
+									</li>
+								);
+							})}
+						</Fragment>
+					))}
 				</ul>
 			)}
 			{workspaceId && filesToMove && (
@@ -585,6 +660,23 @@ export function WorkspaceOutputsList({
 						);
 						removeFromSelection(moved.map((item) => item.key));
 						onMoved?.(moved);
+					}}
+				/>
+			)}
+			{workspaceId && filesToFolder && (
+				<MoveToFolderDialog
+					files={filesToFolder.flatMap((item) =>
+						item.outputId
+							? [{ outputId: item.outputId, title: item.title }]
+							: [],
+					)}
+					folders={folders}
+					onClose={() => setFilesToFolder(null)}
+					onMoved={(files) => {
+						const moved = filesToFolder.filter((item) =>
+							files.some((file) => file.outputId === item.outputId),
+						);
+						removeFromSelection(moved.map((item) => item.key));
 					}}
 				/>
 			)}

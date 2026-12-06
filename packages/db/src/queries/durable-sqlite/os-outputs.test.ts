@@ -3,6 +3,7 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { osWorkspaces } from "../../schema/os-workspaces";
+import { tenantStoreMigrations } from "../../tenant-store/migrations";
 import {
 	osOutputRevisions,
 	osOutputs,
@@ -136,6 +137,8 @@ describe("workspace object outputs", () => {
 			title: "Launch brief",
 			status: "active",
 			updatedAt: accountability.createdAt,
+			pinnedAt: null,
+			folderPath: null,
 		});
 		expect(created.revision).toEqual({
 			...accountability,
@@ -435,6 +438,174 @@ describe("workspace object outputs", () => {
 		// A replay finds the body already moved.
 		expect(await rebody(scope, "rev-1", previousSha256)).toBe(false);
 	});
+
+	it("pins and lists pinned files first, inside workspace scope", async () => {
+		const t = tenantDb();
+		await seedTenant(t.db);
+		await tenant.createOsOutput(
+			t.db,
+			{
+				...accountability,
+				id: "out-2",
+				workspaceId: "ws-1",
+				kind: "document",
+				title: "Newer file",
+				status: "active",
+				currentRevisionId: "rev-2",
+				updatedAt: "2026-08-14T00:00:00.000Z",
+			},
+			{
+				...accountability,
+				id: "rev-2",
+				outputId: "out-2",
+				revision: 1,
+				content: "",
+				contentSha256: "y",
+				contentBytes: 1,
+				bodyR2Key: "k2",
+			},
+		);
+		const scope = { organizationId: "org-1", workspaceId: "ws-1" };
+		const ids = async () =>
+			(
+				await executeOutputQuery(t.db, scope, {
+					op: "list",
+					options: { workspaceId: "ws-1" },
+				})
+			).map((row) => row.id);
+		// Newest first until a pin exists.
+		expect(await ids()).toEqual(["out-2", "out-1"]);
+		const pinned = (await executeOutputQuery(t.db, scope, {
+			op: "update",
+			outputId: "out-1",
+			patch: { pinnedAt: "2026-08-15T00:00:00.000Z" },
+		}))!;
+		expect(pinned.pinnedAt).toBe("2026-08-15T00:00:00.000Z");
+		expect(pinned.folderPath).toBeNull();
+		// The older-but-pinned file now leads.
+		expect(await ids()).toEqual(["out-1", "out-2"]);
+		const unpinned = (await executeOutputQuery(t.db, scope, {
+			op: "update",
+			outputId: "out-1",
+			patch: { pinnedAt: null },
+		}))!;
+		expect(unpinned.pinnedAt).toBeNull();
+		// Unpinning touched out-1's updatedAt, so it still leads the recency sort.
+		expect(await ids()).toEqual(["out-1", "out-2"]);
+		t.sqlite.close();
+	});
+
+	it("groups files into implicit folders, renames subtrees and orphans on delete", async () => {
+		const t = tenantDb();
+		await seedTenant(t.db);
+		const scope = { organizationId: "org-1", workspaceId: "ws-1" };
+		const place = (outputId: string, folderPath: string | null) =>
+			executeOutputQuery(t.db, scope, {
+				op: "update",
+				outputId,
+				patch: { folderPath },
+			});
+		expect((await place("out-1", "reports"))!.folderPath).toBe("reports");
+		await tenant.createOsOutput(
+			t.db,
+			{
+				...accountability,
+				id: "out-3",
+				workspaceId: "ws-1",
+				kind: "document",
+				title: "Nested",
+				status: "active",
+				currentRevisionId: "rev-3",
+				updatedAt: "2026-08-15T00:00:00.000Z",
+			},
+			{
+				...accountability,
+				id: "rev-3",
+				outputId: "out-3",
+				revision: 1,
+				content: "",
+				contentSha256: "z",
+				contentBytes: 1,
+				bodyR2Key: "k3",
+			},
+		);
+		await place("out-3", "reports/monthly");
+		expect(await executeOutputQuery(t.db, scope, { op: "folders" })).toEqual([
+			"reports",
+			"reports/monthly",
+		]);
+
+		// Renaming the parent carries the nested file along.
+		expect(
+			await executeOutputQuery(t.db, scope, {
+				op: "renameFolder",
+				from: "reports",
+				to: "finance",
+			}),
+		).toBe(2);
+		expect(
+			(await tenant.getOsOutput(t.db, {
+				organizationId: "org-1",
+				outputId: "out-3",
+			}))!.folderPath,
+		).toBe("finance/monthly");
+		expect(await executeOutputQuery(t.db, scope, { op: "folders" })).toEqual([
+			"finance",
+			"finance/monthly",
+		]);
+
+		// Deleting orphans the files back to the workspace root.
+		expect(
+			await executeOutputQuery(t.db, scope, {
+				op: "deleteFolder",
+				path: "finance",
+			}),
+		).toBe(2);
+		expect(
+			(await tenant.getOsOutput(t.db, {
+				organizationId: "org-1",
+				outputId: "out-1",
+			}))!.folderPath,
+		).toBeNull();
+		expect(
+			(await tenant.getOsOutput(t.db, {
+				organizationId: "org-1",
+				outputId: "out-3",
+			}))!.folderPath,
+		).toBeNull();
+		// Other workspaces are untouched.
+		expect(
+			await executeOutputQuery(
+				t.db,
+				{ ...scope, workspaceId: "ws-2" },
+				{ op: "folders" },
+			),
+		).toEqual([]);
+		t.sqlite.close();
+	});
+});
+
+it("adds pin and folder columns to a store that predates them", () => {
+	const migrations = Object.entries(tenantStoreMigrations);
+	const [name, sql] = migrations.at(-1)!;
+	expect(name).toContain("spicy_dreaming_celestial");
+	const sqlite = new DatabaseSync(":memory:");
+	try {
+		for (const [, migration] of migrations.slice(0, -1)) {
+			sqlite.exec(migration);
+		}
+		sqlite.exec(
+			`INSERT INTO os_outputs (id, organization_id, workspace_id, kind, title, status, created_by_kind, created_by_id)
+			 VALUES ('out-old', 'org-1', 'ws-1', 'document', 'Old file', 'active', 'user', 'u-1')`,
+		);
+		sqlite.exec(sql);
+		const row = sqlite
+			.prepare("SELECT pinned_at, folder_path FROM os_outputs WHERE id = ?")
+			.get("out-old");
+		expect(row).toEqual({ pinned_at: null, folder_path: null });
+	} finally {
+		sqlite.close();
+	}
 });
 
 it("recognizes an idempotently initialized empty directory as document owner", async () => {

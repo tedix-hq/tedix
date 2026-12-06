@@ -136,6 +136,8 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			createdById: "dev-operator",
 			createdAt,
 			updatedAt: createdAt,
+			pinnedAt: null,
+			folderPath: null,
 		};
 		state.outputs.push(output);
 		state.outputRevisions.push(revision);

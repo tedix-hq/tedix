@@ -65,6 +65,8 @@ vi.mock("./create-doc-app-dialog", () => ({
 						createdById: "user",
 						createdAt: "2026-11-08",
 						updatedAt: "2026-11-08",
+						pinnedAt: null,
+						folderPath: null,
 					});
 					onClose();
 				}}
@@ -82,6 +84,8 @@ const outputs = [
 		kind: "document" as const,
 		status: "active" as const,
 		updatedAt: "2026-10-20T10:00:00.000Z",
+		pinnedAt: null,
+		folderPath: null,
 	},
 	{
 		id: "new-deck",
@@ -89,6 +93,8 @@ const outputs = [
 		kind: "presentation" as const,
 		status: "active" as const,
 		updatedAt: "2026-10-24T09:00:00.000Z",
+		pinnedAt: null,
+		folderPath: null,
 	},
 	{
 		id: "archived-sheet",
@@ -96,6 +102,8 @@ const outputs = [
 		kind: "sheet" as const,
 		status: "archived" as const,
 		updatedAt: "2026-10-24T11:00:00.000Z",
+		pinnedAt: null,
+		folderPath: null,
 	},
 ];
 const gadgets = [

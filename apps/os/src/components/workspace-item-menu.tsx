@@ -3,7 +3,10 @@ import {
 	ArrowsLeftRight,
 	ArrowSquareOut,
 	DotsThree,
+	FolderSimplePlus,
 	PencilSimple,
+	PushPin,
+	PushPinSlash,
 } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -36,6 +39,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { toast } from "@/components/kumo/toast";
 import { useOutputFileActions } from "@/components/output-file-actions";
+import { MoveToFolderDialog } from "@/components/output-folder-dialog";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import {
@@ -58,6 +62,10 @@ export interface WorkspaceMenuItem {
 	/** Set for a standalone app. */
 	gadgetId?: string;
 	editorGadgetId?: string;
+	/** Files only: set while the file is pinned in its workspace list. */
+	pinned?: boolean;
+	/** Files only: the folder path the file sits in, or null for the root. */
+	folderPath?: string | null;
 }
 
 /**
@@ -191,6 +199,7 @@ export function WorkspaceItemMenu({
 	onMoved,
 	onDraftCreated,
 	bulkActions,
+	folders,
 	children,
 }: {
 	workspaceId: string;
@@ -199,7 +208,14 @@ export function WorkspaceItemMenu({
 	onOpen: () => void;
 	onMoved?: () => void;
 	onDraftCreated?: (gadgetId: string) => void;
-	bulkActions?: { count: number; archive: () => void; move?: () => void };
+	bulkActions?: {
+		count: number;
+		archive: () => void;
+		move?: () => void;
+		moveFolder?: () => void;
+	};
+	/** Folder paths in use; feeds the "Move to folder…" choices. */
+	folders?: readonly string[];
 	children: ReactElement;
 }) {
 	const { rename, archive } = useWorkspaceItemActions(workspaceId, item);
@@ -214,6 +230,28 @@ export function WorkspaceItemMenu({
 		{ outputId: item.outputId ?? "", title: item.title, workspaceId },
 		{ onMoved },
 	);
+	const queryClient = useQueryClient();
+	const [moveToFolder, setMoveToFolder] = useState(false);
+	const pin = useMutation({
+		mutationFn: async (pinned: boolean) => {
+			await osApi.osWorkspaces.outputs.pin({
+				outputId: item.outputId!,
+				pinned,
+			});
+		},
+		onSuccess: async (_result, pinned) => {
+			toast.message(
+				pinned ? `Pinned “${item.title}”` : `Unpinned “${item.title}”`,
+			);
+			await queryClient.invalidateQueries({
+				queryKey: canvasOutputsQueryOptions(workspaceId).queryKey,
+			});
+		},
+		onError: (error, pinned) =>
+			toast.error(`Could not ${pinned ? "pin" : "unpin"} ${item.title}`, {
+				description: fileActionRefusal(error, "update this file"),
+			}),
+	});
 	const [renaming, setRenaming] = useState(false);
 	const [draft, setDraft] = useState(item.title);
 	const cancelled = useRef(false);
@@ -255,6 +293,11 @@ export function WorkspaceItemMenu({
 				<Item onClick={bulkActions.move} disabled={!bulkActions.move}>
 					<ArrowsLeftRight size={14} /> Move to workspace…
 				</Item>
+				{bulkActions.moveFolder ? (
+					<Item onClick={bulkActions.moveFolder}>
+						<FolderSimplePlus size={14} /> Move to folder…
+					</Item>
+				) : null}
 				<Item onClick={bulkActions.archive}>
 					<Archive size={14} /> Archive {bulkActions.count} selected
 				</Item>
@@ -264,6 +307,27 @@ export function WorkspaceItemMenu({
 				<Item onClick={onOpen}>
 					<ArrowSquareOut size={14} /> Open
 				</Item>
+				{item.outputId ? (
+					<Item
+						onClick={() => pin.mutate(!item.pinned)}
+						disabled={pin.isPending}
+					>
+						{item.pinned ? (
+							<>
+								<PushPinSlash size={14} /> Unpin
+							</>
+						) : (
+							<>
+								<PushPin size={14} /> Pin
+							</>
+						)}
+					</Item>
+				) : null}
+				{item.outputId ? (
+					<Item onClick={() => setMoveToFolder(true)}>
+						<FolderSimplePlus size={14} /> Move to folder…
+					</Item>
+				) : null}
 				{update && (
 					<Item onClick={() => setUpdateOpen(true)}>
 						Update from blueprint <Badge variant="info">Update available</Badge>
@@ -355,6 +419,13 @@ export function WorkspaceItemMenu({
 				/>
 			)}
 			{item.outputId && file.dialogs}
+			{item.outputId && moveToFolder && (
+				<MoveToFolderDialog
+					files={[{ outputId: item.outputId, title: item.title }]}
+					folders={(folders ?? []).filter((path) => path !== item.folderPath)}
+					onClose={() => setMoveToFolder(false)}
+				/>
+			)}
 		</>
 	);
 }

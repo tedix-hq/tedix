@@ -2199,7 +2199,34 @@ export const OsOutputSchema = z.object({
 	createdById: z.string(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
+	pinnedAt: z
+		.string()
+		.nullable()
+		.describe(
+			"When the file was pinned inside its workspace; null for unpinned files, and on rows served from the shared index which does not carry workspace organization",
+		),
+	folderPath: z
+		.string()
+		.nullable()
+		.describe(
+			"Folder-like grouping inside the workspace (slash-separated); null for the workspace root and on rows served from the shared index",
+		),
 });
+
+/**
+ * A folder path inside a workspace's file list: slash-separated, non-empty
+ * segments, no leading or trailing slashes. Folders exist only through the
+ * files placed in them; an empty folder has no record.
+ */
+export const OsOutputFolderPathSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(200)
+	.regex(
+		/^[^/]+(\/[^/]+)*$/,
+		"Folder paths are slash-separated names with no empty segments",
+	);
 
 /**
  * Which skill run authored an output revision. Carries no FK and is never

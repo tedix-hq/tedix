@@ -82,6 +82,14 @@ export const osOutputs = sqliteTable(
 			.notNull()
 			.default("active"),
 		currentRevisionId: text("current_revision_id"),
+		/** Set while the file is pinned; pinned files list before unpinned ones. */
+		pinnedAt: text("pinned_at"),
+		/**
+		 * Folder-like grouping inside the workspace, `/`-separated. Null is the
+		 * workspace root. Folders exist only through the files that name them;
+		 * an empty folder has no row anywhere.
+		 */
+		folderPath: text("folder_path"),
 		createdByKind: text("created_by_kind", { enum: createdByKinds }).notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")

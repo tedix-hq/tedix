@@ -88,6 +88,8 @@ export interface UpdateOsOutputPatch {
 	title?: string;
 	status?: OsOutputRow["status"];
 	workspaceId?: string;
+	pinnedAt?: string | null;
+	folderPath?: string | null;
 }
 
 export interface OsOutputLibraryRow {
@@ -250,9 +252,91 @@ export async function listOsOutputs(
 		.select()
 		.from(osOutputs)
 		.where(and(...conditions))
-		.orderBy(desc(osOutputs.updatedAt), desc(osOutputs.id))
+		.orderBy(
+			desc(sql`${osOutputs.pinnedAt} is not null`),
+			desc(osOutputs.updatedAt),
+			desc(osOutputs.id),
+		)
 		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500))
 		.offset(options.offset ?? 0);
+}
+
+/** Distinct folder paths in use inside one workspace, sorted for display. */
+export function listOsOutputFolders(
+	db: TenantStoreDb,
+	scope: { organizationId: string; workspaceId: string },
+): string[] {
+	return db
+		.selectDistinct({ folderPath: osOutputs.folderPath })
+		.from(osOutputs)
+		.where(
+			and(
+				eq(osOutputs.organizationId, scope.organizationId),
+				eq(osOutputs.workspaceId, scope.workspaceId),
+				sql`${osOutputs.folderPath} is not null`,
+			),
+		)
+		.orderBy(osOutputs.folderPath)
+		.all()
+		.flatMap((row) => (row.folderPath ? [row.folderPath] : []));
+}
+
+/** `path` itself plus everything nested under it. */
+function folderPathOrDescendant(path: string) {
+	return sql`(${osOutputs.folderPath} = ${path} or ${osOutputs.folderPath} like ${`${path}/%`})`;
+}
+
+/**
+ * Move every file in `from` (and its subfolders) to `to`. Subfolders come
+ * along because their stored paths share the `from` prefix. Returns how many
+ * files moved; `to` may differ only in its last segment.
+ */
+export function renameOsOutputFolder(
+	db: TenantStoreDb,
+	scope: { organizationId: string; workspaceId: string },
+	from: string,
+	to: string,
+): number {
+	const now = new Date().toISOString();
+	return db
+		.update(osOutputs)
+		.set({
+			folderPath: sql`${to} || substr(${osOutputs.folderPath}, ${from.length + 1})`,
+			updatedAt: now,
+		})
+		.where(
+			and(
+				eq(osOutputs.organizationId, scope.organizationId),
+				eq(osOutputs.workspaceId, scope.workspaceId),
+				folderPathOrDescendant(from),
+			),
+		)
+		.returning({ id: osOutputs.id })
+		.all().length;
+}
+
+/**
+ * Delete a folder without deleting its files: everything it held returns to
+ * the workspace root. Returns how many files came back.
+ */
+export function deleteOsOutputFolder(
+	db: TenantStoreDb,
+	scope: { organizationId: string; workspaceId: string },
+	path: string,
+): number {
+	const now = new Date().toISOString();
+	return db
+		.update(osOutputs)
+		.set({ folderPath: null, updatedAt: now })
+		.where(
+			and(
+				eq(osOutputs.organizationId, scope.organizationId),
+				eq(osOutputs.workspaceId, scope.workspaceId),
+				folderPathOrDescendant(path),
+			),
+		)
+		.returning({ id: osOutputs.id })
+		.all().length;
 }
 
 /**

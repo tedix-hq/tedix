@@ -203,7 +203,9 @@ export async function listOsOutputs(
 	const rows = objectRows
 		.sort(
 			(a, b) =>
-				b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id),
+				Number(b.pinnedAt !== null) - Number(a.pinnedAt !== null) ||
+				b.updatedAt.localeCompare(a.updatedAt) ||
+				b.id.localeCompare(a.id),
 		)
 		.slice(0, options.limit ?? 100);
 	await markRowsRead(
@@ -395,6 +397,47 @@ export async function updateOsOutput(
 		op: "update",
 		outputId: args[1].outputId,
 		patch: args[2],
+	});
+}
+
+/** Folder paths in use inside one workspace's file list. */
+export async function listOsOutputFolders(
+	...args: [db: DbQueryClient, params: OsWorkspaceScopeParams]
+) {
+	return readRuntime().outputQuery(args[1], { op: "folders" });
+}
+
+/**
+ * Rename a folder path inside one workspace; every file under the old path
+ * (subfolders included) moves with it. Returns how many files moved.
+ */
+export async function renameOsOutputFolder(
+	...args: [
+		db: DbQueryClient,
+		params: OsWorkspaceScopeParams,
+		from: string,
+		to: string,
+	]
+) {
+	const [, params, from, to] = args;
+	return readRuntime().outputQuery(params, {
+		op: "renameFolder",
+		from,
+		to,
+	});
+}
+
+/**
+ * Delete a folder path inside one workspace; its files return to the root.
+ * Returns how many files came back.
+ */
+export async function deleteOsOutputFolder(
+	...args: [db: DbQueryClient, params: OsWorkspaceScopeParams, path: string]
+) {
+	const [, params, path] = args;
+	return readRuntime().outputQuery(params, {
+		op: "deleteFolder",
+		path,
 	});
 }
 

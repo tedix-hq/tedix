@@ -73,6 +73,8 @@ it("keeps row identities across factory runs and reconciles a verdict through th
 		updatedAt: "2026-10-18T00:00:00Z",
 		title: `${label} cards ${index}`,
 		createdAt: `2026-10-18T0${index}:00:00.000Z`,
+		pinnedAt: null,
+		folderPath: null,
 	}));
 	client.setQueryData(canvasOutputsQueryOptions(workspaceId).queryKey, {
 		items: outputs,

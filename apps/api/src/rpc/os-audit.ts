@@ -756,6 +756,43 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceType: "os_output",
 		resourceId: ({ input }) => text(input.outputId),
 	},
+	"outputs.pin": {
+		action: "os.output.pinned",
+		resourceType: "os_output",
+		resourceId: ({ output }) => nestedId(output, "output"),
+		metadata: ({ input }) => ({ pinned: input.pinned === true }),
+	},
+	"outputs.setFolder": {
+		action: "os.output.folder_set",
+		resourceType: "os_output",
+		resourceId: ({ output }) => nestedId(output, "output"),
+		metadata: ({ input }) => ({ folderPath: input.folderPath ?? null }),
+	},
+	"outputs.renameFolder": {
+		action: "os.output.folder_renamed",
+		resourceType: "os_output",
+		resourceId: ({ input }) => text(input.from),
+		metadata: ({ input, output }) => ({
+			from: input.from,
+			to: input.to,
+			moved:
+				output && typeof output === "object" && "moved" in output
+					? output.moved
+					: 0,
+		}),
+	},
+	"outputs.deleteFolder": {
+		action: "os.output.folder_deleted",
+		resourceType: "os_output",
+		resourceId: ({ input }) => text(input.path),
+		metadata: ({ input, output }) => ({
+			path: input.path,
+			moved:
+				output && typeof output === "object" && "moved" in output
+					? output.moved
+					: 0,
+		}),
+	},
 	"collaboration.create": {
 		action: "os.collaboration_proposal.created",
 		resourceType: "os_collaboration_proposal",

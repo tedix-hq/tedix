@@ -161,6 +161,10 @@ export function outputLibraryRowsFromIndex(row: WorkspaceOutputLibraryRow): {
 			createdById: index.outputCreatedById,
 			createdAt: index.outputCreatedAt,
 			updatedAt: index.updatedAt,
+			// Workspace organization lives only in the per-workspace store; the
+			// shared index does not project it.
+			pinnedAt: null,
+			folderPath: null,
 		},
 		revision: {
 			id: index.revisionId,

@@ -437,6 +437,8 @@ export const seedState = (): LocalState => ({
 			createdById: TEDI_MILES,
 			createdAt: T1,
 			updatedAt: T1,
+			pinnedAt: null,
+			folderPath: null,
 		},
 		{
 			id: OUTPUT_SHEET,
@@ -450,6 +452,8 @@ export const seedState = (): LocalState => ({
 			createdById: TEDI_MILES,
 			createdAt: T1,
 			updatedAt: T2,
+			pinnedAt: null,
+			folderPath: null,
 		},
 		{
 			id: OUTPUT_CARDS,
@@ -463,6 +467,8 @@ export const seedState = (): LocalState => ({
 			createdById: TEDI_JUNO,
 			createdAt: T2,
 			updatedAt: T2,
+			pinnedAt: null,
+			folderPath: null,
 		},
 		{
 			id: OUTPUT_RULES,
@@ -476,6 +482,8 @@ export const seedState = (): LocalState => ({
 			createdById: TEDI_JUNO,
 			createdAt: T1,
 			updatedAt: T2,
+			pinnedAt: null,
+			folderPath: null,
 		},
 		{
 			id: OUTPUT_DECK,
@@ -489,6 +497,8 @@ export const seedState = (): LocalState => ({
 			createdById: "dev-operator",
 			createdAt: T2,
 			updatedAt: T2,
+			pinnedAt: null,
+			folderPath: null,
 		},
 	],
 	outputRevisions: [

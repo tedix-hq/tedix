@@ -241,6 +241,8 @@ describe("document creation", () => {
 			createdById: "user",
 			createdAt: "2026-09-22T12:00:00.000Z",
 			updatedAt: "2026-09-22T12:00:00.000Z",
+			pinnedAt: null,
+			folderPath: null,
 		};
 		const existing = { ...output, id: "existing-output" };
 		const other = {
