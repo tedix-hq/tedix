@@ -1935,26 +1935,43 @@ describe("dispatcher admission", () => {
 			}),
 		),
 	])(
-		"holds unknown capacity for an invalid receipt without replaying admission: %s",
+		"reports an invalid receipt once and admits unrelated Work: %s",
 		async (contents) => {
 			const f = fixture();
+			f.items.splice(1, 1);
+			writeDispatcherHealthSource(f.dir, f.config);
 			const path = join(f.dir, `${item().id}-2.json`);
 			writeFileSync(path, contents);
+			await f.dispatcher.startRequested(item().id);
 			await f.dispatcher.tick();
+			await until(() => f.releases.length === 1);
 			await f.dispatcher.tick();
-			expect(f.releases).toHaveLength(0);
-			expect(f.events.some((event) => event.verb === "start")).toBe(false);
+			expect(
+				f.events
+					.filter((event) => event.verb === "start" && event.args[4] === "work")
+					.map((event) => event.args[6]),
+			).toEqual([item(3).id]);
 			expect(readFileSync(path, "utf8")).toBe(contents);
-			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
-				"capacity is unknown",
+			const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+			expect(log.match(/"event":"receipt-blocked"/g)).toHaveLength(1);
+			const health = JSON.parse(
+				readFileSync(join(f.dir, "health-source.json"), "utf8"),
 			);
+			expect(health.skips.entries).toContainEqual({
+				workItemId: item().id,
+				reason: expect.stringContaining("invalid ownership fields"),
+				since: expect.any(String),
+			});
 			expect(() => retainedLaneWorktree(f.dir, item().id, [])).toThrow(
-				"capacity is unknown",
+				"invalid ownership fields",
 			);
+			f.releases[0]!();
+			await f.dispatcher.drain();
 		},
 	);
-	it("holds a legacy ownership receipt whose itemId is missing", async () => {
+	it("reports a legacy receipt without an item ID and admits eligible Work", async () => {
 		const f = fixture();
+		f.items.splice(1);
 		const path = join(f.dir, "old.json");
 		const contents = JSON.stringify({
 			version: 2,
@@ -1965,14 +1982,15 @@ describe("dispatcher admission", () => {
 		});
 		writeFileSync(path, contents);
 		await f.dispatcher.tick();
-		expect(f.events.some((event) => event.verb === "list")).toBe(false);
-		expect(f.releases).toHaveLength(0);
+		await until(() => f.releases.length === 1);
 		expect(readFileSync(path, "utf8")).toBe(contents);
 		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
-			"capacity is unknown",
+			"Dispatcher receipt old.json is unreadable or has invalid ownership fields",
 		);
+		f.releases[0]!();
+		await f.dispatcher.drain();
 	});
-	it("keeps an already running worker's result while corrupt ownership holds new admission", async () => {
+	it("keeps a running worker's result and admits held Work after its receipt is restored", async () => {
 		const f = fixture();
 		const second = f.items[1]!;
 		f.items.splice(1);
@@ -2001,6 +2019,35 @@ describe("dispatcher admission", () => {
 		await until(() => f.releases.length === 2);
 		f.releases[1]!();
 		await f.dispatcher.drain();
+	});
+	it("uses the full Work read for the contract in the launch brief", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		const cli = f.deps.cli!;
+		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			const result = await cli<T>(args, env);
+			if (args[5] === "list") {
+				const page = result as { data: DispatchItem[] };
+				page.data = page.data.map((row) => ({
+					...row,
+					acceptanceContract: null,
+				}));
+			}
+			return result;
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		expect(f.briefs[0]).toContain(
+			JSON.stringify({
+				workItemId: item().id,
+				workVersion: item().version,
+				contractVersion: 1,
+				outcomeText: item().acceptanceContract?.doneLooksLike,
+			}),
+		);
+		f.releases[0]!();
+		await dispatcher.drain();
 	});
 	it("ignores health metadata by filename even when it is null", async () => {
 		const f = fixture();
