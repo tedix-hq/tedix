@@ -118,9 +118,36 @@ function selectScopedProviderModelRates(
 				break;
 			}
 		}
+		if (!scoped && options.accountId) {
+			const deploymentScoped = modelRows.filter((row) =>
+				isAccountDeploymentScope(row.deploymentScope, {
+					provider: options.provider,
+					accountId: options.accountId!,
+				}),
+			);
+			if (deploymentScoped.length > 0) scoped = deploymentScoped;
+		}
 		if (scoped) selected.push(...scoped);
 	}
 	return selected;
+}
+
+/** Matches governed scopes like ["azure-openai",<account>,<gateway>,<endpoint>,<deployment>]. */
+function isAccountDeploymentScope(
+	deploymentScope: string,
+	options: { provider: string; accountId: string },
+) {
+	if (!deploymentScope.startsWith("[")) return false;
+	try {
+		const scope = JSON.parse(deploymentScope);
+		return (
+			Array.isArray(scope) &&
+			scope[0] === options.provider &&
+			scope[1] === options.accountId
+		);
+	} catch {
+		return false;
+	}
 }
 
 export function subscriptionAttemptUnitCostUsd(
@@ -169,6 +196,16 @@ export function stripRunnerModelPrefix(model: string): string {
 		current = current.slice(matched.length);
 	}
 	return current;
+}
+
+const KNOWN_MODEL_PROVIDER_IDS = new Set(
+	KNOWN_HARNESS_MODEL_PREFIXES.map((prefix) => prefix.slice(0, -1)),
+);
+
+/** Some lane telemetry carries the provider as the model's leading segment. */
+export function providerFromRunnerModel(model: string | null | undefined) {
+	const segment = model?.trim().split("/", 1)[0];
+	return segment && KNOWN_MODEL_PROVIDER_IDS.has(segment) ? segment : null;
 }
 
 export function candidateRateProviders(

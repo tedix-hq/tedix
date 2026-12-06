@@ -6,9 +6,11 @@ import {
 } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { VerifiedExternalAgent } from "../rpc/routers/work-items-principal";
+import * as z from "zod";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	priceLaneTelemetryUsage,
+	providerFromRunnerModel,
 	resolveOrganizationAttemptPricing,
 } from "./lane-telemetry";
 
@@ -19,7 +21,13 @@ export async function attemptRunnerMetrics(
 	organizationId: string | null | undefined = context.organizationId,
 ): Promise<Record<string, JsonValue>> {
 	const parsed = LaneTelemetryInputSchema.safeParse(metadata.runnerTelemetry);
-	const telemetry = parsed.success ? parsed.data : null;
+	const telemetry = parsed.success
+		? parsed.data
+		: // A missing key (e.g. provider) rejects the strict schema; keep the
+			// fields that did validate so pricing can still recover them.
+			(z.object(LaneTelemetryInputSchema.shape).partial().safeParse(
+				metadata.runnerTelemetry,
+			).data ?? null);
 	const rawTelemetry = record(metadata.runnerTelemetry);
 	const routing = record(metadata.routing);
 	const usage =
@@ -42,7 +50,10 @@ export async function attemptRunnerMetrics(
 		text(routing.model) ??
 		session?.modelId ??
 		text(routing.configuredModel);
-	const provider = telemetry?.provider ?? text(routing.modelProvider) ?? null;
+	const provider =
+		telemetry?.provider ??
+		text(routing.modelProvider) ??
+		providerFromRunnerModel(modelId);
 	const executors = [
 		text(routing.executor),
 		telemetry?.executor,

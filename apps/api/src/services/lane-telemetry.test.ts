@@ -268,6 +268,20 @@ describe("lane list-price estimates", () => {
 			});
 			await publishProviderModelRate(db, {
 				...baseRate,
+				id: "azure-deployment",
+				provider: "azure-openai",
+				modelId: "deployment-only-model",
+				deploymentScope: JSON.stringify([
+					"azure-openai",
+					"acct-gw",
+					"gateway",
+					"https://endpoint.invalid",
+					"deployment-only-model",
+				]),
+				inputMicrousdPerMillion: 2_000_000,
+			});
+			await publishProviderModelRate(db, {
+				...baseRate,
 				id: "rate-other-org",
 				modelId: "other-org-only-model",
 				deploymentScope: "org_other",
@@ -471,6 +485,35 @@ describe("lane list-price estimates", () => {
 				costBasis: "metered_rate",
 				rateVersionIds: ["azure-long"],
 				estimatedCostUsd: 0.000458,
+			});
+			// Telemetry that omits provider but prefixes the model ("azure/x") prices
+			// against the account's gateway-deployment rates when no scope is carried.
+			const gatewayAccountContext = {
+				db,
+				env: {
+					CORE_STORE: "postgres",
+					TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+					AI_GATEWAY_ACCOUNT_ID: "acct-gw",
+				},
+			} as unknown as BaseContext;
+			const { provider: _provider, ...noProviderTelemetry } = runnerTelemetry;
+			const noProviderMetrics = await attemptRunnerMetrics(
+				gatewayAccountContext,
+				null,
+				{
+					runnerTelemetry: {
+						...noProviderTelemetry,
+						executor: "thread-host",
+						model: "azure/deployment-only-model",
+						usageSamples: undefined,
+					},
+				},
+				"org-platform",
+			);
+			expect(noProviderMetrics).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["azure-deployment"],
+				estimatedCostUsd: 0.000448,
 			});
 			// A rate scoped to another organization never prices this one.
 			expect(
