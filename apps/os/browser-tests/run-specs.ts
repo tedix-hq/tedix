@@ -56,7 +56,13 @@ const fixtureEntries = warmEntries ?? [
 		.sort()
 		.map((name) => `/browser-tests/${name}`),
 ];
-let results: Awaited<ReturnType<typeof runSharedFixtureSpecs>>;
+// Measure click-to-paint without other specs competing for browser CPU.
+const timingSpec = "browser-tests/workspace-editor-tabs.spec.ts";
+const batches = [
+	specs.filter((spec) => spec !== timingSpec),
+	specs.filter((spec) => spec === timingSpec),
+];
+const results: Awaited<ReturnType<typeof runSharedFixtureSpecs>> = [];
 try {
 	await warmFixtureModuleGraph(server.origin, fixtureEntries, {
 		parallelPages: 2,
@@ -64,18 +70,22 @@ try {
 	console.log(
 		`[run-specs] warmed ${fixtureEntries.length} fixture entries in ${seconds(warmed)}`,
 	);
-	results = await runSharedFixtureSpecs(
-		specs,
-		server,
-		(spec) =>
-			Bun.spawn([process.execPath, spec], {
-				env: { ...process.env, OS_FIXTURE_ORIGIN: server.origin },
-				stdout: "inherit",
-				stderr: "inherit",
-			}),
-		console.log,
-		console.error,
-	);
+	for (const batch of batches) {
+		if (!batch.length) continue;
+		const batchResults = await runSharedFixtureSpecs(
+			batch,
+			server,
+			(spec) =>
+				Bun.spawn([process.execPath, spec], {
+					env: { ...process.env, OS_FIXTURE_ORIGIN: server.origin },
+					stdout: "inherit",
+					stderr: "inherit",
+				}),
+			console.log,
+			console.error,
+		);
+		results.push(...batchResults);
+	}
 } finally {
 	await server.stop();
 }
