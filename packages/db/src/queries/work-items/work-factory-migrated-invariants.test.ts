@@ -66,7 +66,11 @@ import {
 	reviewWorkInteraction,
 	recordWorkInteractionReviewWake,
 } from "./interaction-reviews";
-import { boundSchedulerFactChunks, listReadyWork } from "./scheduler";
+import {
+	boundSchedulerFactChunks,
+	listReadyWork,
+	listReadyWorkExecutionClusters,
+} from "./scheduler";
 import { nudgeLaneHandoffs, withdrawStaleLaneNudges } from "./lane-handoffs";
 import { listWorkInteractionInbox } from "./interactions";
 import { listDueWorkInteractionReviews } from "./interaction-reviews";
@@ -3236,7 +3240,7 @@ describe("atomic admission and Attempt start", () => {
 		}
 	});
 
-	it("readiness and admission name the exhausted Attempt cap and an owner grant clears it", async () => {
+	it("scheduler reads, readiness and admission honor an exhausted Attempt cap and an owner grant", async () => {
 		const f = await prepared("start", 200);
 		try {
 			const { attempt } = await f.start();
@@ -3258,6 +3262,8 @@ describe("atomic admission and Attempt start", () => {
 					resourcesAvailable: true,
 				});
 			const params = { ...f.params, id: "retry", now };
+			const queue = () => listReadyWork(f.db, params);
+			const clusters = () => listReadyWorkExecutionClusters(f.db, params);
 			const preview = await previewWorkAdmission(f.db, params);
 			expect(preview.rejection).toMatchObject({ code: "evaluation_required" });
 			expect(preview.rejection!.reason).toContain(
@@ -3278,6 +3284,14 @@ describe("atomic admission and Attempt start", () => {
 				ready: false,
 				reasons: [{ detail: preview.rejection!.reason }],
 			});
+			const hold = {
+				ineligibleByReason: { evaluation_required: 1 },
+				attemptLimitBlockers: [
+					{ workItemId: "work", detail: preview.rejection!.reason },
+				],
+			};
+			expect(await queue()).toMatchObject({ ...hold, data: [] });
+			expect(await clusters()).toMatchObject({ ...hold, clusters: [] });
 			await expect(prepareWorkAdmission(f.db, params)).rejects.toMatchObject({
 				rejectionCode: "evaluation_required",
 			});
@@ -3291,6 +3305,16 @@ describe("atomic admission and Attempt start", () => {
 				now,
 			});
 			expect(await readiness()).toMatchObject({ ready: true });
+			expect(await queue()).toMatchObject({
+				data: [{ workItem: { id: "work" } }],
+				ineligibleByReason: { evaluation_required: 0 },
+				attemptLimitBlockers: [],
+			});
+			expect(await clusters()).toMatchObject({
+				clusters: [{ items: [{ workItem: { id: "work" } }] }],
+				ineligibleByReason: { evaluation_required: 0 },
+				attemptLimitBlockers: [],
+			});
 			expect(
 				(await previewWorkAdmission(f.db, params)).rejection,
 			).toBeUndefined();

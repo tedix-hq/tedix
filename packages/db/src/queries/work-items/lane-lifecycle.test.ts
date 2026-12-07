@@ -13,6 +13,8 @@ import {
 import { agentSessionRequests } from "../../schema/agent-session-requests";
 import { sweepElapsedWorkAttempts } from "./attempts";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
+import { grantLaneAttempt } from "./lane-attempt-grants";
+import { listReadyWork } from "./scheduler";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";
@@ -171,6 +173,62 @@ describe("server lane lifecycle", () => {
 		expect((await gate("2026-10-17T13:00:00.000Z")).available).toBe(false);
 		sqlite.exec("UPDATE work_items SET version=4");
 		expect(await gate(expiry)).toEqual({ available: true, wait: null });
+	});
+	it("counts elapsed leases and only current revision grants in the scheduler", async () => {
+		const { db, sqlite } = await fixture();
+		try {
+			sqlite.exec(`
+				INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org-example','Tedi','tedi');
+				UPDATE work_items SET version=3, max_attempts=1, work_class='hygiene',
+					purpose_exception_expires_at='2026-10-25T00:00:00.000Z';
+				UPDATE work_attempts SET metadata='{"dispatchVersion":3}';
+			`);
+			const now = "2026-10-17T13:00:00.000Z";
+			const read = () =>
+				listReadyWork(db, {
+					orgId: "org-example",
+					executorType: "tedi",
+					executorId: "tedi",
+					now,
+				});
+			const blocked = {
+				data: [],
+				attemptLimitBlockers: [
+					{
+						workItemId: "item",
+						detail: expect.stringContaining("work attempt-grant item"),
+					},
+				],
+			};
+			expect(await read()).toMatchObject(blocked);
+
+			await sweepElapsedWorkAttempts(db, { now });
+			sqlite.exec(`
+				UPDATE work_items SET dispatch_state='held';
+				INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at)
+				VALUES('old-grant','org-example','item','lane.attempt_granted','user','user-example',
+					'{"workItemVersion":2}','${now}');
+			`);
+			expect(await read()).toMatchObject(blocked);
+
+			await grantLaneAttempt(db, {
+				id: "current-grant",
+				orgId: "org-example",
+				workItemId: "item",
+				attemptId: "attempt",
+				userId: "user-example",
+				reason: "Test a grant on the current revision",
+				now,
+			});
+			expect((await read()).data).toEqual([]);
+			sqlite.exec("UPDATE work_items SET dispatch_state='ready'");
+			expect(await read()).toMatchObject({
+				data: [{ workItem: { id: "item" } }],
+				attemptLimitBlockers: [],
+			});
+		} finally {
+			sqlite.close();
+		}
 	});
 	it("does not notify a recovered heartbeat and can detect its next lapse", async () => {
 		const { db, sqlite } = await fixture();

@@ -122,6 +122,18 @@ export const WorkSchedulerReadyQueueSchema = z.strictObject({
 		]),
 		z.number().int().nonnegative(),
 	),
+	attemptLimitBlockers: z
+		.array(
+			z.strictObject({
+				workItemId: z.string().min(1),
+				detail: z.string().min(1),
+			}),
+		)
+		.max(10)
+		.optional()
+		.describe(
+			"The first ten evaluated Work Items withheld by their Attempt limit, with the action needed to clear each hold. Included in evaluation_required counts.",
+		),
 	items: z.array(WorkSchedulerReadyItemSchema),
 	nextCursor: z
 		.string()

@@ -50,6 +50,10 @@ import {
 	type WorkAdmissionFactKind,
 } from "./admission-approval-policy";
 import { activePurposeContext } from "./purpose";
+import {
+	workAttemptLimitAvailable,
+	workAttemptLimitReason,
+} from "./attempt-limit";
 
 export interface ReadyWorkScoreFactors {
 	priority: number;
@@ -255,7 +259,7 @@ export async function listReadyWork(
 	const candidateLimit = Math.min(p.candidateLimit ?? 500, 500),
 		edgeLimit = Math.min(candidateLimit * 10, 5000);
 	const workItems = coreTable(db, d1WorkItems);
-	const emptyReasons = {
+	const ineligibleByReason: Record<string, number> = {
 		not_accepted: 0,
 		already_running: 0,
 		already_admitted: 0,
@@ -270,14 +274,24 @@ export async function listReadyWork(
 		coordination_parent: 0,
 		cost_blocked: 0,
 	};
-	const candidates = await db
-		.select(selectedStoredColumns(db, d1WorkItems, workItemStoredColumns))
+	const reject = (reason: string) => {
+		ineligibleByReason[reason] = (ineligibleByReason[reason] ?? 0) + 1;
+	};
+	const attemptLimitAvailable = workAttemptLimitAvailable(db, p.now);
+	const dispatchHeld = sql`coalesce(${workItems.dispatchState}, '') = 'held'`;
+	const candidateRows = await db
+		.select({
+			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+			attemptLimitAvailable: attemptLimitAvailable.as(
+				"attempt_limit_available",
+			),
+		})
 		.from(workItems)
 		.where(
 			and(
 				eq(workItems.orgId, p.orgId),
 				eq(workItems.disposition, "accepted"),
-				sql`coalesce(${workItems.dispatchState}, '') <> 'held'`,
+				or(sql`NOT ${dispatchHeld}`, sql`NOT ${attemptLimitAvailable}`),
 				p.projectId ? eq(workItems.projectId, p.projectId) : undefined,
 				or(
 					activePurposeContext(p.now),
@@ -287,6 +301,8 @@ export async function listReadyWork(
 			),
 		)
 		.orderBy(
+			// Include dispatch holds for diagnostics without displacing dispatchable Work.
+			asc(dispatchHeld),
 			desc(
 				sql`CASE ${workItems.priority} WHEN 'urgent' THEN 4 WHEN 'high' THEN 3 WHEN 'normal' THEN 2 ELSE 1 END`,
 			),
@@ -296,6 +312,20 @@ export async function listReadyWork(
 			asc(workItems.id),
 		)
 		.limit(candidateLimit);
+	const candidates: WorkItem[] = [];
+	const attemptLimitBlockers: { workItemId: string; detail: string }[] = [];
+	for (const { attemptLimitAvailable: available, ...item } of candidateRows) {
+		if (available) {
+			candidates.push(item);
+			continue;
+		}
+		reject("evaluation_required");
+		if (attemptLimitBlockers.length < 10)
+			attemptLimitBlockers.push({
+				workItemId: item.id,
+				detail: workAttemptLimitReason(item),
+			});
+	}
 	if (!candidates.length) {
 		if (p.cursor)
 			throw new WorkControlError(
@@ -306,8 +336,9 @@ export async function listReadyWork(
 			data: [] as ReadyWorkCandidate[],
 			nextCursor: null,
 			observedAt: p.now,
-			evaluatedCandidates: 0,
-			ineligibleByReason: emptyReasons,
+			evaluatedCandidates: candidateRows.length,
+			ineligibleByReason,
+			attemptLimitBlockers,
 			boundedCandidateLimit: candidateLimit,
 			graphTruncated: false,
 			factsTruncated: false,
@@ -621,10 +652,6 @@ export async function listReadyWork(
 		return { length: max, truncated };
 	};
 	const nowMs = Date.parse(p.now);
-	const ineligibleByReason: Record<string, number> = { ...emptyReasons };
-	const reject = (reason: string) => {
-		ineligibleByReason[reason] = (ineligibleByReason[reason] ?? 0) + 1;
-	};
 	const ready: ReadyWorkCandidate[] = [];
 	for (const item of candidates) {
 		if (
@@ -770,8 +797,9 @@ export async function listReadyWork(
 		data,
 		nextCursor: hasMore ? data.at(-1)!.workItem.id : null,
 		observedAt: p.now,
-		evaluatedCandidates: candidates.length,
+		evaluatedCandidates: candidateRows.length,
 		ineligibleByReason,
+		attemptLimitBlockers,
 		boundedCandidateLimit: candidateLimit,
 		graphTruncated: edgeTruncated || ready.some((x) => x.graphTruncated),
 		factsTruncated,

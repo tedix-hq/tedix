@@ -174,6 +174,9 @@ const listReadyProcedure = authOs.listReady
 			observedAt: result.observedAt,
 			evaluatedCandidates: result.evaluatedCandidates,
 			ineligibleByReason: ineligibleReasons(result),
+			attemptLimitBlockers: result.attemptLimitBlockers.length
+				? result.attemptLimitBlockers
+				: undefined,
 			graphTruncated: result.graphTruncated,
 			factsTruncated: result.factsTruncated,
 			truncatedFacts: result.truncatedFacts,
@@ -239,6 +242,9 @@ const planClustersProcedure = authOs.planClusters
 			observedAt: result.observedAt,
 			evaluatedCandidates: result.evaluatedCandidates,
 			ineligibleByReason: ineligibleReasons(result),
+			attemptLimitBlockers: result.attemptLimitBlockers.length
+				? result.attemptLimitBlockers
+				: undefined,
 			boundedCandidateLimit: result.boundedCandidateLimit,
 			graphTruncated: result.graphTruncated,
 			factsTruncated: result.factsTruncated,
