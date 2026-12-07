@@ -10,7 +10,7 @@ import { attentionContractRouter } from "./attention";
 it("proves only designated owner cards through the active Check and admission fences", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	try {
-		const org = "test-org";
+		const org = crypto.randomUUID();
 		const original = crypto.randomUUID();
 		const check = crypto.randomUUID();
 		const attempt = crypto.randomUUID();
