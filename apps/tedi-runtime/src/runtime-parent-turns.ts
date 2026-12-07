@@ -116,6 +116,15 @@ import {
 	selectTelegramMessengerConfig,
 	type TelegramChannelLike,
 } from "./telegram-config";
+import {
+	ownerLocalTelegramChannel,
+	telegramChannelIsCurrent,
+} from "./telegram-secret-pilot";
+import {
+	isTelegramSecretPilotTarget,
+	TELEGRAM_SECRET_NAME,
+	withoutLegacyTelegramToken,
+} from "@tedix/db/utils/telegram-secret-pilot";
 import { FINAL_STEP_STOP_RULE } from "./turn-model-selection";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { type WorkflowDispatchContext } from "./workflow-start-watchdog";
@@ -221,8 +230,23 @@ export const runtimeParentTurns = {
 	async nativeTelegram(
 		this: RuntimeParentTurnsHost,
 	): Promise<PiTelegram | null> {
+		const { orgId, tediId } = this.state;
+		if (
+			(!orgId || !tediId) &&
+			"TELEGRAM_SECRET_PILOT" in this.env &&
+			this.env.TELEGRAM_SECRET_PILOT
+		)
+			return null;
+		const ownerLocal = isTelegramSecretPilotTarget(this.env, orgId, tediId);
 		const selected = selectTelegramMessengerConfig(
-			this.state.telegramChannel ?? undefined,
+			ownerLocal
+				? await ownerLocalTelegramChannel(
+						this.ctx.storage,
+						this.env,
+						{ orgId, tediId },
+						this.state.telegramChannel,
+					)
+				: (this.state.telegramChannel ?? undefined),
 			this.env as {
 				TELEGRAM_BOT_TOKEN?: string;
 				TELEGRAM_WEBHOOK_SECRET?: string;
@@ -230,7 +254,7 @@ export const runtimeParentTurns = {
 			this.state.slug || this.state.tediId || "tedi",
 		);
 		if (!selected) return null;
-		const key = `${selected.token}|${selected.userName}|${selected.secretToken}`;
+		const key = `${ownerLocal}|${selected.token}|${selected.userName}|${selected.secretToken}`;
 		if (this.nativeTelegramConfigKey === key)
 			return this.nativeTelegramInstance;
 		this.nativeTelegramInstance = new PiTelegram(
@@ -268,6 +292,7 @@ export const runtimeParentTurns = {
 				token: selected.token,
 				userName: selected.userName,
 				secretToken: selected.secretToken ?? "",
+				ownerLocal,
 			},
 		);
 		this.nativeTelegramConfigKey = key;
@@ -429,21 +454,31 @@ export const runtimeParentTurns = {
 	 * `tedis.channels` JSON column. Returns the `telegram` sub-config with its
 	 * bot token read from `tedi_secrets`, or `null` when there is none (so the caller persists "loaded, none" and falls back to
 	 * the Worker-wide env token). Fail-soft: a read/parse error returns null.
+	 * The Telegram secret pilot tedi gets its config without any shared token.
 	 */
 	async loadTelegramChannel(
 		this: RuntimeParentTurnsHost,
 		tediId: string,
+		orgId?: string,
 	): Promise<TelegramChannelLike | null> {
 		const key = identityValue(tediId);
 		if (!key) return null;
+		const pilot = isTelegramSecretPilotTarget(this.env, orgId, key);
 		try {
 			const channels = await getTediRuntimeChannels(coreQueryDb(this.env), key);
-			if (!channels) return null;
 			const parsed =
 				typeof channels === "string" ? JSON.parse(channels) : channels;
-			const telegram = (parsed as { telegram?: TelegramChannelLike } | null)
+			const stored = (parsed as { telegram?: TelegramChannelLike } | null)
 				?.telegram;
-			if (!telegram) return null;
+			if (pilot) {
+				return {
+					...withoutLegacyTelegramToken(stored ?? {}),
+					tokenAuthority: "owner_local",
+				};
+			}
+			if (!stored) return null;
+			// Only the runtime sets the owner-local marker.
+			const { tokenAuthority: _marker, ...telegram } = stored;
 			if (telegram.botToken) return telegram;
 			// The API stores the token encrypted in `tedi_secrets` and strips it
 			// from the channels column. A missing secret leaves the config
@@ -451,7 +486,7 @@ export const runtimeParentTurns = {
 			const encrypted = await getTediRuntimeEncryptedSecret(
 				coreQueryDb(this.env),
 				key,
-				"TELEGRAM_BOT_TOKEN",
+				TELEGRAM_SECRET_NAME,
 			);
 			if (!encrypted || !this.env.SECRETS_MASTER_KEY) return telegram;
 			const botToken = await decryptTediSecret(
@@ -464,7 +499,7 @@ export const runtimeParentTurns = {
 			console.warn(`[isolate.telegram] failed to load channels for ${tediId}`, {
 				exception: exceptionTopology(err),
 			});
-			return null;
+			return pilot ? { tokenAuthority: "owner_local" } : null;
 		}
 	},
 	async loadTediGovernance(
@@ -570,10 +605,15 @@ export const runtimeParentTurns = {
 			this.state.identityLoaded &&
 			cachedSlug &&
 			cachedTediId &&
+			(!hintOrgId || cachedOrgId === hintOrgId) &&
+			(!hintTediId || cachedTediId === hintTediId) &&
 			this.state.systemPromptVersion === AGENT_PROMPT_VERSION &&
 			this.state.identityDiagnostics &&
 			this.state.identityDiagnostics.missingFiles.length === 0 &&
-			this.state.telegramChannel !== undefined
+			telegramChannelIsCurrent(
+				this.state.telegramChannel,
+				isTelegramSecretPilotTarget(this.env, cachedOrgId, cachedTediId),
+			)
 		) {
 			if (
 				!this.state.toolPolicy ||
@@ -646,7 +686,7 @@ export const runtimeParentTurns = {
 			this.platformClient = null;
 			this.mcpRuntime = null;
 		}
-		const telegramChannel = await this.loadTelegramChannel(tediId);
+		const telegramChannel = await this.loadTelegramChannel(tediId, orgId);
 		const governance = await this.loadTediGovernance(tediId);
 		if (configGeneration !== this.runtimeConfigCache.generation)
 			return this.ensureIdentity(hints);

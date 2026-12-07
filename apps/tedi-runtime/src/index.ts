@@ -75,6 +75,8 @@ import {
 	isSessionObjectivePilotTarget,
 	SESSION_OBJECTIVE_PILOT_PATH,
 } from "./session-objective-pilot";
+import { isTelegramSecretPilotTarget } from "@tedix/db/utils/telegram-secret-pilot";
+import { TELEGRAM_SECRET_PILOT_PATH } from "./telegram-secret-pilot";
 import {
 	getTediRuntimeBodyGeneration,
 	getTediRuntimeRouteBySlug,
@@ -2195,6 +2197,12 @@ const worker = {
 				if (!isServiceBinding(request.headers))
 					return new Response("Forbidden", { status: 403 });
 				if (!isSessionObjectivePilotTarget(env, tedi.orgId, tedi.id))
+					return new Response("Not Found", { status: 404 });
+			}
+			if (url.pathname === TELEGRAM_SECRET_PILOT_PATH) {
+				if (!isServiceBinding(request.headers))
+					return new Response("Forbidden", { status: 403 });
+				if (!isTelegramSecretPilotTarget(env, tedi.orgId, tedi.id))
 					return new Response("Not Found", { status: 404 });
 			}
 			const headersForAdmin = new Headers(request.headers);

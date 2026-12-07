@@ -3,13 +3,12 @@
  *
  * The Worker-wide `TELEGRAM_BOT_TOKEN` gives every isolate tedi ONE shared bot. To
  * give a SPECIFIC tedi its own Telegram identity, the bot token lives in that
- * tedi's body-neutral `tedis.channels.telegram` config (the same column the
- * runtime body uses), so one config drives Telegram on either body.
+ * tedi's configured secret store. The channel configuration controls whether
+ * the bot is enabled and supplies its username.
  *
  * Resolution order: per-tedi `channels.telegram` (when `enabled` + `botToken`)
- * wins; the Worker-wide env token is the backward-compatible fallback. Returns
- * null when neither is configured (feature stays fully off → `getMessengers`
- * returns `{}` → the webhook route 404s).
+ * wins. Other tedis can fall back to the Worker-wide env token. A missing
+ * owner-local token leaves Telegram off for the designated tedi.
  *
  * NOTE: `TelegramChannelConfig` has no per-tedi webhook-secret field, so the
  * `X-Telegram-Bot-Api-Secret-Token` verification secret comes from the
@@ -23,6 +22,11 @@ export interface TelegramChannelLike extends TelegramTurnPolicyConfig {
 	enabled?: boolean;
 	botToken?: string;
 	botUsername?: string;
+	/**
+	 * Set by the runtime for a tedi whose token lives only in its own store
+	 * (`telegram-secret-pilot.ts`). Such a tedi never uses the Worker-wide token.
+	 */
+	tokenAuthority?: "owner_local";
 }
 
 export interface TelegramEnvFallback {
@@ -79,6 +83,7 @@ export function selectTelegramMessengerConfig(
 			source: "per_tedi",
 		};
 	}
+	if (telegram?.tokenAuthority === "owner_local") return null;
 	// Backward-compatible Worker-wide fallback (shared bot across isolate tedis).
 	if (env.TELEGRAM_BOT_TOKEN) {
 		return {

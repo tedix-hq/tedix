@@ -132,6 +132,37 @@ describe("resolveTedi", () => {
 		},
 	);
 
+	it("excludes the pilot token from both cached and fresh workstation config", async () => {
+		mocks.lookupTediByHostname.mockResolvedValue(
+			buildTedi({
+				channels: { telegram: { enabled: true, botToken: "legacy-token" } },
+			}),
+		);
+		mocks.getAllTediSecrets.mockResolvedValue([
+			{ name: "TELEGRAM_BOT_TOKEN", encryptedValue: "telegram-ciphertext" },
+		]);
+		mocks.decryptTediSecret.mockResolvedValueOnce("shared-token");
+		const hostname = "example.tedi.tedix.dev";
+		const DB = {} as D1Database;
+		const before = await resolveTedi(
+			{ DB },
+			hostname,
+			"production",
+			"master-key",
+		);
+		expect(before?.secrets.TELEGRAM_BOT_TOKEN).toBe("shared-token");
+
+		mocks.decryptTediSecret.mockClear();
+		const after = await resolveTedi(
+			{ DB, TELEGRAM_SECRET_PILOT: "org-1:tedi-1" },
+			hostname,
+			"production",
+			"master-key",
+		);
+		expect(after?.secrets.TELEGRAM_BOT_TOKEN).toBeUndefined();
+		expect(mocks.decryptTediSecret).not.toHaveBeenCalled();
+	});
+
 	it("fails resolution instead of dropping an undecryptable secret", async () => {
 		mocks.lookupTediByHostname.mockResolvedValueOnce(buildTedi());
 		mocks.getAllTediSecrets.mockResolvedValueOnce([

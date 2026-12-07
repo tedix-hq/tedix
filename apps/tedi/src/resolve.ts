@@ -21,6 +21,10 @@ import { type RuntimeProfileConfig } from "@tedix/db/schema/control-plane";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import { lookupTediByHostname } from "@tedix/db/utils/tedi-routing";
+import {
+	isTelegramSecretPilotTarget,
+	TELEGRAM_SECRET_NAME,
+} from "@tedix/db/utils/telegram-secret-pilot";
 import { contentFreeTediException, createTediLogger } from "./log";
 import {
 	buildApiBaseUrl,
@@ -78,8 +82,11 @@ async function decryptSecrets(
 	db: DbClient,
 	tediId: string,
 	masterKey: string,
+	ownerLocalTelegram: boolean,
 ): Promise<Record<string, string>> {
-	const encrypted = await getAllTediSecrets(db, tediId);
+	const encrypted = (await getAllTediSecrets(db, tediId)).filter(
+		(secret) => !ownerLocalTelegram || secret.name !== TELEGRAM_SECRET_NAME,
+	);
 	const secrets: Record<string, string> = {};
 	let failedCount = 0;
 
@@ -325,7 +332,8 @@ async function tediToConfig(
 		descopeProjectId?: string;
 		descopeBaseUrl?: string;
 		platformDomain?: string;
-	} = {},
+		ownerLocalTelegram: boolean;
+	},
 	controlPlane?: {
 		runtimeProfileConfig?: RuntimeProfileConfig | null;
 	},
@@ -343,7 +351,11 @@ async function tediToConfig(
 	}
 
 	// Channel tokens: prefer tedi_secrets, fall back to channels config
-	if (!secrets.TELEGRAM_BOT_TOKEN && channels?.telegram?.botToken) {
+	if (
+		!configOptions.ownerLocalTelegram &&
+		!secrets.TELEGRAM_BOT_TOKEN &&
+		channels?.telegram?.botToken
+	) {
 		secrets.TELEGRAM_BOT_TOKEN = channels.telegram.botToken;
 	}
 
@@ -408,7 +420,7 @@ async function tediToConfig(
  * Decrypts secrets from tedi_secrets table for runtime materialization.
  */
 export async function resolveTedi(
-	env: CoreStoreEnv,
+	env: CoreStoreEnv & { TELEGRAM_SECRET_PILOT?: string },
 	hostname: string,
 	environment: string,
 	masterKey?: string,
@@ -442,9 +454,15 @@ export async function resolveTedi(
 		return null;
 	}
 
+	const ownerLocalTelegram = isTelegramSecretPilotTarget(
+		env,
+		tedi.organizationId,
+		tedi.id,
+	);
 	const cached = resolveCache.get(hostname);
 	const revision = JSON.stringify([
 		tedi.id,
+		ownerLocalTelegram,
 		tedi.updatedAt,
 		tedi.runtimeProfileId,
 		tedi.policyPackId,
@@ -455,7 +473,7 @@ export async function resolveTedi(
 
 	// Decrypt secrets if master key is available
 	const tediSecrets = masterKey
-		? await decryptSecrets(db, tedi.id, masterKey)
+		? await decryptSecrets(db, tedi.id, masterKey, ownerLocalTelegram)
 		: {};
 	const secrets = mergeWithPlatformDefaults(platformEnv ?? {}, tediSecrets);
 
@@ -495,6 +513,7 @@ export async function resolveTedi(
 			descopeProjectId: descope?.projectId,
 			descopeBaseUrl: descope?.baseUrl,
 			platformDomain,
+			ownerLocalTelegram,
 		},
 		controlPlane,
 	);

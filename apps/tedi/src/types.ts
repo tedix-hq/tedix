@@ -32,6 +32,7 @@ export interface TediEnv {
 
 	// Secrets encryption
 	SECRETS_MASTER_KEY?: string;
+	TELEGRAM_SECRET_PILOT?: string;
 
 	// Outbound API sync (tedi -> apps/api projection ingest)
 	API_URL?: string;

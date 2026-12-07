@@ -2078,10 +2078,12 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 
 	private async loadTelegramChannel(
 		tediId: string,
+		orgId?: string,
 	): Promise<TelegramChannelLike | null> {
 		return runtimeParentTurns.loadTelegramChannel.call(
 			this.parentTurnsHost(),
 			tediId,
+			orgId,
 		);
 	}
 

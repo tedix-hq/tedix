@@ -500,6 +500,7 @@
 		"./vector/catalog": "./src/vector/catalog-vector.ts",
 		"./utils/audit-telemetry": "./src/utils/audit-telemetry.ts",
 		"./utils/secrets-encryption": "./src/utils/secrets-encryption.ts",
+		"./utils/telegram-secret-pilot": "./src/utils/telegram-secret-pilot.ts",
 		"./utils/tedi-routing": "./src/utils/tedi-routing.ts",
 		"./utils/model-pricing": "./src/utils/model-pricing.ts",
 		"./utils/provider-pricing": "./src/utils/provider-pricing.ts",

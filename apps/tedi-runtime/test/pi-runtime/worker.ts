@@ -6,6 +6,10 @@ import {
 	SESSION_OBJECTIVE_PILOT_PATH,
 } from "../../src/session-objective-pilot";
 import {
+	handleTelegramSecretPilot,
+	TELEGRAM_SECRET_PILOT_PATH,
+} from "../../src/telegram-secret-pilot";
+import {
 	readPrivateInferenceOrigin,
 	requestInferenceOriginGuard,
 	type RuntimeInferenceOrigin,
@@ -98,7 +102,13 @@ interface State {
 export class PiRuntimeFixture extends Agent<Cloudflare.Env, State> {
 	private pilotInstanceId?: string;
 	override onRequest(request: Request) {
-		if (new URL(request.url).pathname !== SESSION_OBJECTIVE_PILOT_PATH)
+		const { pathname } = new URL(request.url);
+		if (pathname === TELEGRAM_SECRET_PILOT_PATH)
+			return handleTelegramSecretPilot(request, this.ctx, {
+				SECRETS_MASTER_KEY: request.headers.get("X-Fixture-Master-Key"),
+				TELEGRAM_SECRET_PILOT: "fixture-org:fixture-tedi",
+			});
+		if (pathname !== SESSION_OBJECTIVE_PILOT_PATH)
 			return super.onRequest(request);
 		return handleSessionObjectivePilot(
 			request,

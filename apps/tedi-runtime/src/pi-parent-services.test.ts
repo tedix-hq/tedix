@@ -20,6 +20,7 @@ class ChatBoundary {
 let recoveredThread: any;
 mock.module("chat", () => ({
 	Chat: ChatBoundary,
+	ConsoleLogger: class {},
 	ThreadImpl: { fromJSON: () => recoveredThread },
 }));
 mock.module("@chat-adapter/telegram", () => ({
@@ -142,6 +143,7 @@ const message = { id: "m1", text: "hello", author, attachments: [] };
 function telegram(
 	selected = true,
 	turnPolicy?: () => Record<string, unknown> | null,
+	ownerLocal = false,
 ) {
 	const storage = new Storage(),
 		gate = admission(selected);
@@ -197,7 +199,7 @@ function telegram(
 				return "x".repeat(8000);
 			},
 		} as any,
-		{ token: "token", userName: "bot", secretToken: "secret" },
+		{ token: "token", userName: "bot", secretToken: "secret", ownerLocal },
 	);
 	return {
 		service,
@@ -379,6 +381,16 @@ function telegram(
 	await f.accept();
 	assert.equal(f.sends, 3);
 	assert.equal(f.gate.completes, 1);
+}
+{
+	const f = telegram(true, undefined, true);
+	f.afterSend = () => {
+		throw new Error("Provider error with private bot credential");
+	};
+	await assert.rejects(f.accept(), /^Error: Telegram delivery failed$/);
+	const [record] = f.storage.rows.values();
+	assert.equal(record.stage, "uncertain");
+	assert.equal(record.error, "Telegram delivery failed");
 }
 function maintenance() {
 	const storage = new Storage(),

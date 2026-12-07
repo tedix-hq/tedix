@@ -150,6 +150,10 @@ import {
 	handleSessionObjectivePilot,
 	SESSION_OBJECTIVE_PILOT_PATH,
 } from "./session-objective-pilot";
+import {
+	handleTelegramSecretPilot,
+	TELEGRAM_SECRET_PILOT_PATH,
+} from "./telegram-secret-pilot";
 import { repositoryModeForMetadata } from "./runtime-tool-guidance";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { capabilityPlanForMetadata } from "./delegation-capabilities";
@@ -487,6 +491,8 @@ export async function handleRuntimeRequest(
 			host.env,
 			host.sessionObjectivePilotInstance,
 		);
+	if (url.pathname === TELEGRAM_SECRET_PILOT_PATH)
+		return handleTelegramSecretPilot(request, host.ctx, host.env);
 	// `/__internal/*` and `/debug/*` are this DO's privileged control surface. The Worker edge
 	// refuses an untrusted caller before the DO wakes, but the DO's `fetch` is
 	// reachable by anything holding the `TEDI_AGENT` binding and by any later

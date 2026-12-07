@@ -621,6 +621,7 @@ export class ParentMaintenanceServices {
 import { createTelegramAdapter } from "@chat-adapter/telegram";
 import {
 	Chat,
+	ConsoleLogger,
 	ThreadImpl,
 	type Author,
 	type Message,
@@ -677,6 +678,7 @@ export interface PiTelegramOptions {
 	token: string;
 	userName: string;
 	secretToken: string;
+	ownerLocal?: boolean;
 }
 
 function label(author: Author): string {
@@ -707,18 +709,23 @@ export class PiTelegram {
 	private readonly state;
 	private readonly chat;
 	private readonly userName: string;
+	private readonly ownerLocal: boolean;
 	constructor(
 		private readonly host: TelegramHost,
 		options: PiTelegramOptions,
 	) {
 		this.userName = options.userName;
+		this.ownerLocal = options.ownerLocal === true;
 		if (!options.secretToken)
 			throw new Error("Telegram webhook secret is required");
+		// The SDK can log provider exceptions containing credential-bearing URLs.
+		const logger = this.ownerLocal ? new ConsoleLogger("silent") : undefined;
 		this.adapter = createTelegramAdapter({
 			botToken: options.token,
 			userName: options.userName,
 			secretToken: options.secretToken,
 			mode: "webhook",
+			logger,
 		});
 		this.state = createChatSdkState({
 			parent: host,
@@ -733,6 +740,7 @@ export class PiTelegram {
 			userName: options.userName,
 			adapters: { telegram: this.adapter },
 			state: this.state,
+			logger,
 			concurrency: {
 				strategy: "burst",
 				debounceMs: 600,
@@ -805,7 +813,22 @@ export class PiTelegram {
 				new Response("Method Not Allowed", { status: 405 }),
 			);
 		// Do not pass waitUntil: respond only after the durable handler has settled.
-		return this.chat.webhooks.telegram(request);
+		try {
+			return await this.chat.webhooks.telegram(request);
+		} catch (error) {
+			if (!this.ownerLocal) throw error;
+			console.warn("[tedi.pi.telegram.webhook_failed]");
+			return new Response("Telegram webhook failed", { status: 502 });
+		}
+	}
+
+	private async initializeChat(): Promise<void> {
+		try {
+			await this.chat.initialize();
+		} catch (error) {
+			if (!this.ownerLocal) throw error;
+			throw new Error("Telegram initialization failed");
+		}
 	}
 
 	/** Closes the durable-input-before-fiber crash window on every DO wake. */
@@ -827,7 +850,7 @@ export class PiTelegram {
 					continue;
 				}
 				await this.host.assertRuntimeActive();
-				await this.chat.initialize();
+				await this.initializeChat();
 				await this.assertRecord(record);
 				const lock = await this.state.acquireLock(record.thread.id, 30_000);
 				if (!lock) continue;
@@ -1076,10 +1099,14 @@ export class PiTelegram {
 				await this.host.storage.put(key, record);
 			} catch (error) {
 				// Even a network rejection can occur after Telegram accepted the send.
+				const failure = this.ownerLocal
+					? new Error("Telegram delivery failed")
+					: error;
 				record.stage = "uncertain";
-				record.error = error instanceof Error ? error.message : String(error);
+				record.error =
+					failure instanceof Error ? failure.message : String(failure);
 				await this.host.storage.put(key, record);
-				throw error;
+				throw failure;
 			}
 		}
 		await this.assertRecord(record, true);
@@ -1125,7 +1152,7 @@ export class PiTelegram {
 			return { status: "completed", snapshot: { operationId } };
 		}
 		await this.host.assertRuntimeActive();
-		await this.chat.initialize();
+		await this.initializeChat();
 		await this.assertRecord(record);
 		const lock = await this.state.acquireLock(record.thread.id, 30_000);
 		if (!lock) throw new Error("Telegram recovery thread lock busy");

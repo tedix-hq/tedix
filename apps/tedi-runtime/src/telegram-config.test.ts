@@ -86,6 +86,15 @@ const SLUG = "ceo";
 // ── Nothing configured → null (feature fully off) ────────────────────────────
 assert.equal(selectTelegramMessengerConfig(undefined, {}, SLUG), null);
 assert.equal(selectTelegramMessengerConfig({ enabled: true }, {}, SLUG), null);
+// A tedi whose token lives in its own store never borrows the shared bot.
+assert.equal(
+	selectTelegramMessengerConfig(
+		{ enabled: true, tokenAuthority: "owner_local" },
+		{ TELEGRAM_BOT_TOKEN: "shared-worker-token" },
+		SLUG,
+	),
+	null,
+);
 
 assert.equal(
 	telegramChannelSpeakerLabel({

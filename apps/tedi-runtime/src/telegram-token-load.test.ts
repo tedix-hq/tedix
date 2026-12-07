@@ -59,4 +59,31 @@ const load = (h: never) =>
 	// no telegram config: null, secret is not consulted.
 	assert.equal(await load(host({}, "x")), null);
 }
+{
+	// The pilot tedi's token lives in its own store: no shared copy is loaded,
+	// and a marker set in the stored config is not trusted for another tedi.
+	const enc = await encryptTediSecret(masterKey, "tedi-1", "123:SECRET");
+	const stored = {
+		telegram: {
+			enabled: true,
+			botToken: "plain",
+			tokenAuthority: "owner_local",
+		},
+	};
+	const pilot = host(stored, enc);
+	(pilot as { env: Record<string, unknown> }).env.TELEGRAM_SECRET_PILOT =
+		"org-1:tedi-1";
+	assert.deepEqual(
+		await runtimeParentTurns.loadTelegramChannel.call(pilot, "tedi-1", "org-1"),
+		{ enabled: true, tokenAuthority: "owner_local" },
+	);
+	assert.deepEqual(
+		await runtimeParentTurns.loadTelegramChannel.call(
+			host(stored, enc),
+			"tedi-1",
+			"org-1",
+		),
+		{ enabled: true, botToken: "plain" },
+	);
+}
 console.log("telegram-token-load ok");
