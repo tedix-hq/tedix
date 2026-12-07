@@ -155,7 +155,7 @@ async function start(
 	inference?: DemoCloudflare | null,
 ) {
 	const state = localData();
-	progress("Getting the demo ready on this Mac");
+	progress("Getting Tedix ready on this Mac");
 	const runtime = await prepareRuntime();
 	progress("Checking the files Tedix needs");
 	const sourceSha = (

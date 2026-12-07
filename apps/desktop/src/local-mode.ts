@@ -111,7 +111,7 @@ async function chooseDemo() {
 	accounts = [];
 	const owner = window;
 	const render = (message: string) =>
-		showPage(`<main><h1>Tedix on this Mac</h1><p>Explore a sample project and its files, with no account. Chat needs an AI model: use one already on this Mac (from Ollama or LM Studio), or connect a Cloudflare account to use the AI models Cloudflare offers.</p>
+		showPage(`<main><h1>Tedix on this Mac</h1><p>Explore a sample project and its files, with no account. Chat needs an AI model: use one already on this Mac (from Ollama, LM Studio or another OpenAI-compatible server), or connect a Cloudflare account to use the AI models Cloudflare offers.</p>
 		<p role="status">${escape(message)}</p>
 		<div class="actions">${action("start", "Open Tedix on this Mac", true)}${action("models", "Chat on this Mac")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
 	render("Looking for models on this Mac…");
@@ -138,7 +138,7 @@ async function chooseDemo() {
 	render(
 		found.length
 			? `Found models in ${found.join(" and ")}.`
-			: "No local models found. Start Ollama or LM Studio with a chat model to use one.",
+			: "No local models found. Start Ollama, LM Studio or another OpenAI-compatible server with a chat model to use one.",
 	);
 }
 
