@@ -9,6 +9,7 @@ import {
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	copyFileSync,
 	existsSync,
 	mkdtempSync,
 	mkdirSync,
@@ -18,7 +19,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import {
 	finishLane,
@@ -49,7 +50,7 @@ function git(cwd: string, ...args: string[]): string {
 function branchHead(common: string, branch: string): string {
 	return readFileSync(join(common, "refs/heads", branch), "utf8").trim();
 }
-function fixture(count: number) {
+function fixture(count: number, seed?: (repo: string) => void) {
 	const root = mkdtempSync(join(tmpdir(), "push-train-test-"));
 	roots.push(root);
 	const remote = join(root, "remote.git"),
@@ -68,6 +69,7 @@ appendFileSync(${JSON.stringify(join(root, "scans"))}, process.argv.join(" ") + 
 if (existsSync("secret-marker")) process.exit(1);
 `,
 	);
+	seed?.(repo);
 	git(repo, "add", ".");
 	git(repo, "commit", "-m", "base");
 	git(repo, "remote", "add", "origin", remote);
@@ -540,10 +542,10 @@ function verdictHook(f: TrainFixture, kind: string, gate: string) {
 		`#!/bin/sh\ncat >> '${f.root}/pushes'\necho '✗ ${gate} (4m02s)' >&2\necho 'pre-push-verdict: ${JSON.stringify({ kind, gate })}' >&2\nexit 1\n`,
 	);
 }
-function pushAlone(f: TrainFixture) {
+function pushAlone(f: TrainFixture, ...args: string[]) {
 	return spawnSync(
 		process.execPath,
-		[resolve(import.meta.dirname, "push-queue.ts")],
+		[resolve(import.meta.dirname, "push-queue.ts"), ...args],
 		{
 			cwd: f.tickets[0]!.lane.cwd,
 			env: {
@@ -558,8 +560,7 @@ function pushAlone(f: TrainFixture) {
 }
 const lastLine = (text: string) => text.trim().split("\n").at(-1)!;
 
-test("a sibling fetch moving origin/main during transfer still reaches pre-push", () => {
-	const f = fixture(1);
+function raceNextFetch(f: TrainFixture) {
 	const publisher = join(f.root, "publisher");
 	git(f.root, "clone", "-b", "main", f.remote, publisher);
 	git(publisher, "commit", "--allow-empty", "-m", "intermediate");
@@ -589,17 +590,97 @@ exec git -c uploadpack.packObjectsHook='${hook}' upload-pack "$@"
 		{ mode: 0o755 },
 	);
 	git(f.repo, "config", "remote.origin.uploadpack", uploadPack);
+}
+
+const collision =
+	/cannot lock ref 'refs\/remotes\/origin\/main': is at \w+ but expected \w+/;
+
+test("a sibling fetch moving origin/main during transfer still reaches pre-push", () => {
+	const f = fixture(1);
+	raceNextFetch(f);
 	const result = pushAlone(f);
 	expect(existsSync(join(f.root, "raced"))).toBe(true);
-	expect(result.stderr).toMatch(
-		/cannot lock ref 'refs\/remotes\/origin\/main': is at \w+ but expected \w+/,
-	);
+	expect(result.stderr).toMatch(collision);
 	expect(result.status, result.stderr).toBe(0);
 	expect(f.gates()).toBe(1);
 	expect(git(f.remote, "rev-parse", "main")).toBe(
 		git(f.tickets[0]!.lane.cwd, "rev-parse", "HEAD"),
 	);
 });
+
+test("two ordinary pushes recover a shared ref collision in the train fetch", async () => {
+	const f = fixture(2, (repo) => {
+		writeFileSync(
+			join(repo, "package.json"),
+			JSON.stringify({ scripts: { push: "bun scripts/dev/push-queue.ts" } }),
+		);
+		for (const path of [
+			"dev/push-queue.ts",
+			"dev/push-bootstrap.ts",
+			"dev/push-fetch.ts",
+			"dev/push-train.ts",
+			"dev/push-gate-failure.ts",
+			"ci/push-range-selection.mjs",
+			"oss/git-env.ts",
+		]) {
+			const target = join(repo, "scripts", path);
+			mkdirSync(dirname(target), { recursive: true });
+			copyFileSync(resolve(import.meta.dirname, "..", path), target);
+		}
+	});
+	const lock = join(f.common, "push-queue.lock");
+	const queue = join(f.common, "push-queue");
+	writeFileSync(
+		lock,
+		JSON.stringify({ pid: process.pid, startedAt: Date.now() }),
+	);
+	writeFileSync(join(f.common, "worktree-gc.stamp"), "test");
+	const trace = join(f.root, "git-trace");
+	const queueEnv: NodeJS.ProcessEnv = { ...env, GIT_TRACE2_EVENT: trace };
+	delete queueEnv.TEDIX_PUSH_QUEUE_SNAPSHOT;
+	const processes = f.tickets.map(({ lane }) =>
+		Bun.spawn([process.execPath, "run", "push"], {
+			cwd: lane.cwd,
+			env: queueEnv,
+			signal: AbortSignal.timeout(12_000),
+			stdout: "pipe",
+			stderr: "pipe",
+		}),
+	);
+	const output = processes.map(async (p) => ({
+		stdout: await new Response(p.stdout).text(),
+		stderr: await new Response(p.stderr).text(),
+		code: await p.exited,
+	}));
+	try {
+		// Both callers bootstrap from main before the collision is armed.
+		const deadline = Date.now() + 5000;
+		while (
+			(!existsSync(queue) || readdirSync(queue).length < 2) &&
+			Date.now() < deadline
+		)
+			await Bun.sleep(20);
+		expect(readdirSync(queue).length).toBe(2);
+		raceNextFetch(f);
+		rmSync(lock);
+		const receipts = await Promise.all(output);
+		expect(receipts.map((r) => r.stdout).join("\n")).toContain(
+			"forming train of 2 lanes",
+		);
+		expect(readFileSync(trace, "utf8")).toMatch(collision);
+		expect(
+			receipts.map((r) => r.code),
+			JSON.stringify(receipts),
+		).toEqual([0, 0]);
+		expect(f.gates()).toBe(1);
+		const files = git(f.remote, "ls-tree", "--name-only", "main").split("\n");
+		expect(files).toContain("file-0");
+		expect(files).toContain("file-1");
+	} finally {
+		for (const p of processes) p.kill();
+		await Promise.allSettled(output);
+	}
+}, 15_000);
 
 test("a hard fetch error stops before pre-push", () => {
 	const f = fixture(1);
@@ -608,6 +689,33 @@ test("a hard fetch error stops before pre-push", () => {
 	expect(result.status).toBe(1);
 	expect(result.stderr).toContain("does not appear to be a git repository");
 	expect(existsSync(join(f.root, "pushes"))).toBe(false);
+});
+
+test("a train hard fetch error rejects both lanes before pre-push", () => {
+	const f = fixture(2);
+	git(f.repo, "remote", "set-url", "origin", join(f.root, "missing.git"));
+	expect(runTrain(f.repo, f.common, f.tickets)).toBe(false);
+	for (const ticket of f.tickets)
+		expect(readResult(ticket.result)).toMatchObject({
+			code: 1,
+			message: expect.stringContaining("origin/main could not be fetched"),
+		});
+	expect(existsSync(join(f.root, "pushes"))).toBe(false);
+});
+
+test("conditional push still refuses an expected-main mismatch after the ref retry", () => {
+	const f = fixture(1);
+	const oldMain = git(f.remote, "rev-parse", "main");
+	raceNextFetch(f);
+	const newMain = git(f.remote, "rev-parse", "main");
+	const result = pushAlone(f, "--expect-main", oldMain);
+	expect(result.stderr).toMatch(collision);
+	expect(result.status).toBe(1);
+	expect(lastLine(result.stderr)).toContain(
+		"no longer at the commit this conditional push expected",
+	);
+	expect(existsSync(join(f.root, "pushes"))).toBe(false);
+	expect(git(f.remote, "rev-parse", "main")).toBe(newMain);
 });
 
 test("past timeouts and assertion failures never replace the current gate verdict", () => {

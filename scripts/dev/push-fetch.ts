@@ -3,11 +3,12 @@ import { spawnSync } from "node:child_process";
 const mainRefCollision =
 	/^error: cannot lock ref 'refs\/remotes\/origin\/main': is at [a-f0-9]{40,64} but expected [a-f0-9]{40,64}$/;
 
-export function fetchPushMain() {
+export function fetchPushMain(cwd = process.cwd(), env = process.env) {
 	const fetch = () =>
 		spawnSync("git", ["fetch", "--quiet", "origin", "main"], {
+			cwd,
 			encoding: "utf8",
-			env: { ...process.env, LC_ALL: "C" },
+			env: { ...env, LC_ALL: "C" },
 		});
 	const result = fetch();
 	const diagnostic = result.stderr?.trim() ?? "";

@@ -11,6 +11,7 @@ import {
 import { basename, join } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
+import { fetchPushMain } from "./push-fetch";
 import {
 	pushRejection,
 	refusalSentence,
@@ -310,7 +311,9 @@ export function runTrain(
 			let skipped: Skip[] = [];
 			let verdict: GateVerdict | null | undefined;
 			for (let retry = 0; retry <= 2; retry++) {
-				if (!git(integration, ["fetch", "--quiet", "origin", "main"]).ok) break;
+				const fetch = fetchPushMain(integration, detachedGitEnv());
+				if (fetch.stderr) process.stderr.write(fetch.stderr);
+				if (fetch.status !== 0) break;
 				const base = git(integration, ["rev-parse", "origin/main"]).out;
 				if (!git(integration, ["reset", "--hard", base]).ok) break;
 				accepted = [];
