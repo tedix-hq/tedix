@@ -6103,14 +6103,27 @@ export class LaneDispatcher {
 						continue;
 					}
 					this.holdRecheck(key);
+					const session = previous.session;
 					const readiness = await this.call<{
 						ready: boolean;
 						reasons: Array<{ detail: string }>;
 					}>(
 						["work", "readiness", item.id],
-						previous.session,
+						session,
 						previous.executorKey,
-					);
+					).catch((error: unknown) => {
+						const message = `Agent-Session "${session}" has not been started.`;
+						if (
+							!session ||
+							!(error instanceof Error) ||
+							(!error.message.includes(message) &&
+								!error.message.includes(JSON.stringify(message).slice(1, -1)))
+						)
+							throw error;
+						observeSkip(item, message, this.recheckAfter.get(key));
+						this.log("retained-readiness-deferred", item.id, message);
+					});
+					if (!readiness) continue;
 					if (!readiness.ready) {
 						observeSkip(
 							item,
