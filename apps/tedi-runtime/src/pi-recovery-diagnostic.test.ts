@@ -144,7 +144,7 @@ assert.equal(gets, 0);
 const probe = Object.create(PiAgent.prototype);
 probe.env = {};
 assert.equal(
-	probe._isCallable("inspectRecovery"),
+	probe.getCallableMethods().has("inspectRecovery"),
 	false,
 	"diagnostic RPC is not exposed as a browser callable",
 );
