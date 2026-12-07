@@ -558,6 +558,58 @@ function pushAlone(f: TrainFixture) {
 }
 const lastLine = (text: string) => text.trim().split("\n").at(-1)!;
 
+test("a sibling fetch moving origin/main during transfer still reaches pre-push", () => {
+	const f = fixture(1);
+	const publisher = join(f.root, "publisher");
+	git(f.root, "clone", "-b", "main", f.remote, publisher);
+	git(publisher, "commit", "--allow-empty", "-m", "intermediate");
+	git(publisher, "push", "origin", "HEAD:intermediate");
+	// Make the intermediate commit available locally without advancing origin/main.
+	git(f.repo, "fetch", f.remote, "intermediate");
+	git(publisher, "commit", "--allow-empty", "-m", "new main");
+	git(publisher, "push", "origin", "main");
+	const hook = join(f.root, "pack-hook");
+	writeFileSync(
+		hook,
+		`#!/bin/sh
+if ! test -f '${f.root}/raced'; then
+  env -u GIT_DIR git -C '${f.repo}' fetch --quiet '${f.remote}' intermediate:refs/remotes/origin/main || exit 1
+  touch '${f.root}/raced'
+fi
+exec "$@"
+`,
+		{ mode: 0o755 },
+	);
+	const uploadPack = join(f.root, "upload-pack");
+	writeFileSync(
+		uploadPack,
+		`#!/bin/sh
+exec git -c uploadpack.packObjectsHook='${hook}' upload-pack "$@"
+`,
+		{ mode: 0o755 },
+	);
+	git(f.repo, "config", "remote.origin.uploadpack", uploadPack);
+	const result = pushAlone(f);
+	expect(existsSync(join(f.root, "raced"))).toBe(true);
+	expect(result.stderr).toMatch(
+		/cannot lock ref 'refs\/remotes\/origin\/main': is at \w+ but expected \w+/,
+	);
+	expect(result.status, result.stderr).toBe(0);
+	expect(f.gates()).toBe(1);
+	expect(git(f.remote, "rev-parse", "main")).toBe(
+		git(f.tickets[0]!.lane.cwd, "rev-parse", "HEAD"),
+	);
+});
+
+test("a hard fetch error stops before pre-push", () => {
+	const f = fixture(1);
+	git(f.repo, "remote", "set-url", "origin", join(f.root, "missing.git"));
+	const result = pushAlone(f);
+	expect(result.status).toBe(1);
+	expect(result.stderr).toContain("does not appear to be a git repository");
+	expect(existsSync(join(f.root, "pushes"))).toBe(false);
+});
+
 test("past timeouts and assertion failures never replace the current gate verdict", () => {
 	const f = fixture(1);
 	verdictHook(f, "infrastructure", "procedure parity API registries");

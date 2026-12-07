@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { fetchPushMain } from "./push-fetch";
 
 /** Pin the queue and its imports to one fetched main snapshot, keeping the lane's cwd. */
 export function runCurrentQueue(): number {
@@ -9,7 +10,9 @@ export function runCurrentQueue(): number {
 		if (result.status !== 0) throw new Error(result.stderr || "git failed");
 		return result.stdout.trim();
 	};
-	git("fetch", "--quiet", "origin", "main");
+	const fetch = fetchPushMain();
+	if (fetch.status !== 0)
+		throw new Error(fetch.stderr || fetch.error?.message || "git fetch failed");
 	const main = git("rev-parse", "origin/main");
 	const candidate = process.argv.includes("--queue-candidate");
 	const sha = candidate ? git("rev-parse", "HEAD") : main;

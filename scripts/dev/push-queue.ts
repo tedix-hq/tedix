@@ -49,6 +49,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { runCurrentQueue } from "./push-bootstrap";
+import { fetchPushMain } from "./push-fetch";
 import {
 	pushRejection,
 	refusalSentence,
@@ -347,7 +348,10 @@ export function sharesHistoryWithMain(cwd = process.cwd()): boolean {
 }
 
 function fetchAndRebase(expectedMain?: string): boolean {
-	if (!git(["fetch", "--quiet", "origin", "main"], true).ok) {
+	const fetch = fetchPushMain();
+	if (fetch.stderr) process.stderr.write(fetch.stderr);
+	if (fetch.status !== 0) {
+		if (fetch.error) console.error(fetch.error.message);
 		console.error(refusalSentence({ reason: "fetch" }));
 		return false;
 	}
