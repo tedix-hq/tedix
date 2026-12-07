@@ -784,13 +784,40 @@ export async function verifyRepositoryLaneResult(
 	};
 }
 
-/** The only result a check may return; commits and landed_unverified are not allowed. */
-export function reviewCheckResultInstruction(waitForDeploy: boolean) {
+function checkVerdictRequirement(reviewVersion: unknown) {
+	return typeof reviewVersion === "string" && reviewVersion
+		? `Return outcome="review_verdict", verdict="pass", "fail" or "cannot_judge", and coversVersion=${JSON.stringify(reviewVersion)}.`
+		: 'Return outcome="review_verdict" and verdict="pass", "fail" or "cannot_judge". Copy the delivery version into "coversVersion" if the Check names one.';
+}
+
+export function validateCheckResult(
+	result: LaneResultDeclaration | undefined,
+	reviewVersion: unknown,
+) {
+	if (
+		result?.outcome !== "review_verdict" ||
+		(typeof reviewVersion === "string" &&
+			reviewVersion &&
+			result.coversVersion !== reviewVersion)
+	)
+		throw new Error(
+			`Invalid Check result. ${checkVerdictRequirement(reviewVersion)}`,
+		);
+}
+
+export function reviewCheckResultInstruction(
+	waitForDeploy: boolean,
+	schemaResult: boolean,
+	reviewVersion: unknown,
+) {
+	const format = schemaResult
+		? "End with only the JSON object required by --output-schema. Use null for fields that do not apply."
+		: "End with exactly one TEDIX_LANE_RESULT JSON line.";
 	const deploy = waitForDeploy
 		? '; if the delivered commits are on main and the only unmet part is that they are not deployed yet, add "blocked": {"kind":"deploy","commitSha":"<full delivered commit>","surface":null} and this check waits for Ship to deploy it, then runs again (a fix cannot deploy, so never return "fail" for that alone)'
 		: '; if only deployment is missing, describe it in "missing" and return "cannot_judge" without a deploy blocker';
 	return (
-		'This Work is an independent check of another Work. You are a fresh session with the same tools, access and approvals as the session that did the Work: verify the live result yourself, starting from the recorded evidence in the brief (commits, deploy, CI run, evidence refs). Live checks: `bun run logs -- --service <worker> --needle <text> --since 20m` (`--gateway`, `--trace <id>`); read-only production queries and Work/OS reads through the Tedix CLI or MCP Code Mode with `-w connect`; a headless browser against the Tedix OS web app of the organization (close what you open); `bun install` then the focused type-check and test. Do not change files or commit. End with exactly one TEDIX_LANE_RESULT JSON line with the common fields plus outcome="review_verdict" and verdict: "pass" (the original meets its acceptance contract; put the evidence you checked in "evidence"), "fail" (list each unmet part of the contract in "findings"), or "cannot_judge". Copy the result version the brief names into "coversVersion". In "findings", name a class of problem once, not each instance; begin a problem that existed before this Work with "[pre-existing]" (it does not block and is filed as its own Work); never repeat a finding the brief lists as already posted, give only its id (for example "F2") when it is still open. From the second check on, check only what changed since the last verdict. Use "cannot_judge" only when blocked' +
+		`This Work is an independent Check. Verify the live result yourself using the recorded evidence in the brief. Do not change files or commit. ${format} ${checkVerdictRequirement(reviewVersion)} For "pass", record what you checked in "evidence" and cite OS evidence links in "evidenceRefs". For "fail", list unmet parts of the accepted outcome in "findings". Name each class of problem once. Prefix findings that predate this Work with "[pre-existing]" and give only the ID of an open finding already listed in the brief. From the second Check on, check only what changed since the last verdict. Use "cannot_judge" only when blocked` +
 		deploy +
 		'; otherwise say in "missing" exactly what you lack (access, an ability, or time for data to build up, with the time from which it can be judged) and the owner decides whether to run this check again. Name a missing ability in "missingCapability" (e.g. "ci_run_read", "production_read", "live_ui") and file it as a Work Item. Never end with "someone else should check". Never use "completed", "landed_unverified", "incomplete", "commitSha" or "existingCommits" on a check. Only "fail" opens a Fix, so do not use it for missing access.'
 	);

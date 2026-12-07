@@ -729,7 +729,7 @@ function fixture({
 			)
 				expect(brief).toContain("--evidence-kind skill_revision");
 			else expect(brief).not.toContain("--evidence-kind skill_revision");
-			if (!followUp && !repoFree) {
+			if (!followUp && !repoFree && work.metadata?.reviewStep !== "check") {
 				// One trailer paragraph with this lane's exact ids, so the pre-push
 				// secret scan accepts the lane's commits.
 				expect(brief).toMatch(
@@ -5462,80 +5462,118 @@ describe("dispatcher admission", () => {
 			"succeeded",
 		);
 	});
-	it("reconciles an interrupted OpenCode Attempt from terminal provider evidence before restarting a duplicate turn", async () => {
-		const f = fixture({ executor: "opencode" });
-		f.items.splice(1);
-		f.items[0]!.metadata = { executor: "opencode" };
-		const path = join(f.dir, `${item().id}-2.json`);
-		const repo = join(f.dir, "runs", `${item().id}-2`, "repo");
-		const attemptId = "188c1b93-3333-4333-8333-333333333333";
-		const nativeId = "ses_abcdef012345AbCdEf01234569";
-		const session = `opencode:${nativeId}`;
-		mkdirSync(repo, { recursive: true });
-		mkdirSync(join(dirname(repo), attemptId), { recursive: true });
-		const finalLine = `Done.\nTEDIX_LANE_RESULT ${JSON.stringify({
-			...completedResult(),
-			contractVersion: undefined,
-		})}`;
-		writeFileSync(
-			join(dirname(repo), attemptId, "stdout-0.log"),
-			[
+	it.each([
+		"ordinary",
+		"Check verdict",
+		"generic Check result",
+		"wrong Check version",
+	])(
+		"reconciles an interrupted OpenCode Attempt from terminal provider evidence (%s)",
+		async (kind) => {
+			const f = fixture({ executor: "opencode" });
+			f.items.splice(1);
+			const work = f.items[0]!;
+			const coversVersion = "attempt verified";
+			work.metadata =
+				kind === "ordinary"
+					? { executor: "opencode" }
+					: {
+							executor: "opencode",
+							reviewStep: "check",
+							reviewVersion: coversVersion,
+						};
+			const path = join(f.dir, `${item().id}-2.json`);
+			const repo = join(f.dir, "runs", `${item().id}-2`, "repo");
+			const attemptId = "188c1b93-3333-4333-8333-333333333333";
+			const nativeId = "ses_abcdef012345AbCdEf01234569";
+			const session = `opencode:${nativeId}`;
+			mkdirSync(repo, { recursive: true });
+			mkdirSync(join(dirname(repo), attemptId), { recursive: true });
+			const result =
+				kind === "Check verdict" || kind === "wrong Check version"
+					? {
+							...completedResult(),
+							outcome: "review_verdict",
+							verdict: "pass",
+							evidence: "Verified live",
+							coversVersion:
+								kind === "wrong Check version"
+									? "attempt earlier"
+									: coversVersion,
+						}
+					: completedResult();
+			const finalLine = `Done.\nTEDIX_LANE_RESULT ${JSON.stringify({
+				...result,
+				contractVersion: undefined,
+			})}`;
+			writeFileSync(
+				join(dirname(repo), attemptId, "stdout-0.log"),
+				[
+					JSON.stringify({
+						type: "step_start",
+						sessionID: nativeId,
+						part: { messageID: "msg-1" },
+					}),
+					JSON.stringify({
+						type: "text",
+						sessionID: nativeId,
+						part: { messageID: "msg-1", text: finalLine },
+					}),
+					JSON.stringify({
+						type: "step_finish",
+						sessionID: nativeId,
+						part: { id: "step-1", reason: "stop" },
+					}),
+				].join("\n") + "\n",
+			);
+			writeFileSync(
+				path,
 				JSON.stringify({
-					type: "step_start",
-					sessionID: nativeId,
-					part: { messageID: "msg-1" },
+					itemId: item().id,
+					version: 2,
+					phase: "running",
+					admissionState: "admitted",
+					attemptId,
+					session,
+					executorKey: "local-acme",
+					pid: 2_000_000_000,
+					repo,
 				}),
-				JSON.stringify({
-					type: "text",
-					sessionID: nativeId,
-					part: { messageID: "msg-1", text: finalLine },
-				}),
-				JSON.stringify({
-					type: "step_finish",
-					sessionID: nativeId,
-					part: { id: "step-1", reason: "stop" },
-				}),
-			].join("\n") + "\n",
-		);
-		writeFileSync(
-			path,
-			JSON.stringify({
-				itemId: item().id,
-				version: 2,
-				phase: "running",
-				admissionState: "admitted",
-				attemptId,
-				session,
-				executorKey: "local-acme",
-				pid: 2_000_000_000,
-				repo,
-			}),
-		);
-		f.control.history.data = [
-			{
-				id: attemptId,
-				externalSessionKey: session,
-				outcome: null,
-				expiresAt: new Date(Date.now() + 300_000).toISOString(),
-				metadata: { dispatchVersion: 2 },
-			},
-		];
-		const dispatcher = f.restart();
-		await dispatcher.tick();
-		await dispatcher.drain();
-		expect(f.releases).toHaveLength(0);
-		const settled = f.events.find((event) => event.verb === "settle");
-		expect(settled).toBeDefined();
-		expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(
-			"succeeded",
-		);
-		expect(settled!.input?.metadata).toMatchObject({
-			laneResult: completedResult(),
-		});
-		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
-			'"terminal-evidence-reconciled"',
-		);
-	});
+			);
+			f.control.history.data = [
+				{
+					id: attemptId,
+					externalSessionKey: session,
+					outcome: null,
+					expiresAt: new Date(Date.now() + 300_000).toISOString(),
+					metadata: { dispatchVersion: 2 },
+				},
+			];
+			const dispatcher = f.restart();
+			await dispatcher.tick();
+			await dispatcher.drain();
+			expect(f.releases).toHaveLength(0);
+			const settled = f.events.find((event) => event.verb === "settle");
+			expect(settled).toBeDefined();
+			const refused =
+				kind === "generic Check result" || kind === "wrong Check version";
+			expect(settled!.args[settled!.args.indexOf("--outcome") + 1]).toBe(
+				refused ? "failed" : "succeeded",
+			);
+			if (refused) {
+				expect(settled!.input?.metadata).not.toHaveProperty("laneResult");
+				expect(settled!.args[settled!.args.indexOf("--note") + 1]).toContain(
+					'coversVersion="attempt verified"',
+				);
+				expect(f.events.some(requestsCompletion)).toBe(false);
+			} else {
+				expect(settled!.input?.metadata).toMatchObject({ laneResult: result });
+			}
+			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+				'"terminal-evidence-reconciled"',
+			);
+		},
+	);
 	it("defers an expired orphan with diagnostics and re-admits it on the next eligible pass", async () => {
 		const f = fixture();
 		f.items.splice(1);
@@ -5875,11 +5913,19 @@ describe("dispatcher admission", () => {
 		const f = fixture();
 		f.items.splice(1);
 		const check = f.items[0]!;
-		check.metadata = { ...check.metadata, reviewStep: "check" };
+		const coversVersion = "attempt verified";
+		check.metadata = {
+			...check.metadata,
+			reviewStep: "check",
+			reviewVersion: coversVersion,
+		};
+		check.description =
+			"Check the live API against the original Work evidence.";
 		const result = {
 			...completedResult(check),
 			outcome: "review_verdict",
 			verdict: "pass",
+			coversVersion,
 			evidence: ["Verified the release", "Read the live Work comment"],
 		};
 		f.control.codexResultFile = JSON.stringify(result);
@@ -5887,6 +5933,11 @@ describe("dispatcher admission", () => {
 		const dispatcher = f.restart();
 		await dispatcher.tick();
 		await until(() => f.releases.length === 1);
+		expect(f.briefs[0]).toContain(check.description);
+		expect(f.briefs[0]).toContain('coversVersion="attempt verified"');
+		expect(f.briefs[0]).toContain("--output-schema");
+		expect(f.briefs[0]).not.toContain("exactly one TEDIX_LANE_RESULT");
+		expect(f.briefs[0]).not.toContain("To land a change");
 		f.releases[0]!();
 		await dispatcher.drain();
 		const settlements = f.events.filter((event) => event.verb === "settle");
@@ -5929,7 +5980,11 @@ describe("dispatcher admission", () => {
 		const f = fixture();
 		f.items.splice(1);
 		const check = f.items[0]!;
-		check.metadata = { ...check.metadata, reviewStep: "check" };
+		check.metadata = {
+			...check.metadata,
+			reviewStep: "check",
+			reviewVersion: "attempt earlier",
+		};
 		const reason = "The verdict covers a different delivery version.";
 		f.control.codexResultFile = JSON.stringify({
 			...completedResult(check),

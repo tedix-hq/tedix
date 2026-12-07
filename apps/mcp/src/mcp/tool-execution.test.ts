@@ -2110,6 +2110,55 @@ describe("canonical cross-router action read-back", () => {
 });
 
 describe("response field selection dispatch", () => {
+	it("keeps the independent Check brief and delivery version on the default Work read", async () => {
+		const id = "00000000-0000-4000-8000-000000000001";
+		const reviewOfWorkItemId = "00000000-0000-4000-8000-000000000002";
+		const check = {
+			id,
+			title: "Check: Restore Work reads",
+			disposition: "accepted",
+			workKind: "research",
+			reviewOfWorkItemId,
+			description:
+				"Verify the delivered commit using the evidence on the original Work.",
+			acceptanceContract: {
+				doneLooksLike: "Record an independent verdict.",
+				version: 1,
+			},
+		};
+		const review = {
+			reviewStep: "check",
+			reviewVersion: "commits 0123456789abcdef0123456789abcdef01234567",
+		};
+		const agent = makeAgent({
+			status: 200,
+			data: {
+				workItem: {
+					...check,
+					metadata: { ...review, reviewExcludedSessionId: "private-session" },
+				},
+				comments: [{ body: "A private Work comment" }],
+			},
+		});
+		const tool = copyCatalogTool({
+			...makeTool(),
+			config: { transport: "rpc", endpoint: "workItems/getById" },
+		});
+		const compact = await executeTool(
+			agent,
+			tool,
+			{ id },
+			{
+				adapterScope: "all",
+				resultStrategy: "first_success",
+				executionId: "dispatcher-work-read",
+			},
+		);
+		expect(compact.structuredContent).toEqual({
+			workItem: { ...check, metadata: review },
+		});
+	});
+
 	it.each([undefined, "work-read-execution"])(
 		"uses the Work event summary by default and keeps full detail and its cursor (%s)",
 		async (executionId) => {
