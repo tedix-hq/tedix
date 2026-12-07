@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync } from "node:zlib";
 import { assertOfficeEditorVersion } from "../dev/office-editor-build";
 
 const osRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,7 +39,9 @@ for (const input of Object.keys(result.metafile.inputs))
 const source = result.outputFiles[0]!.text;
 const sha256 = createHash("sha256").update(source).digest("hex");
 assertOfficeEditorVersion("sheet", sha256);
-const generated = JSON.stringify({ sha256, source }, null, "\t") + "\n";
+const sourceBrotliBase64 = brotliCompressSync(source).toString("base64");
+const generated =
+	JSON.stringify({ sha256, sourceBrotliBase64 }, null, "\t") + "\n";
 if (process.argv.includes("--check")) {
 	if ((await readFile(destination, "utf8")) !== generated)
 		throw new Error(

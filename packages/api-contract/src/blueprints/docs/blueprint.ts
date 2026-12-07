@@ -9,7 +9,11 @@ import {
 } from "../../schemas/os-workspaces";
 
 import { DOC_BLUEPRINT_VERSION } from "../../assets/office-editor-versions";
-export const DOC_CLIENT_SOURCE = portableDocClient.source;
+import { decodeClientSource } from "../decode-client-source";
+
+export const DOC_CLIENT_SOURCE = decodeClientSource(
+	portableDocClient.sourceBrotliBase64,
+);
 export const DOC_CLIENT_SHA256 = portableDocClient.sha256;
 
 export const DOC_SERVER_SOURCE = String.raw`

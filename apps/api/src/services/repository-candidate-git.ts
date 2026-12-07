@@ -1,4 +1,12 @@
-import type { TreeEntry } from "isomorphic-git";
+import {
+	init,
+	packObjects as packGitObjects,
+	readObject,
+	writeBlob,
+	writeCommit,
+	writeTree,
+	type TreeEntry,
+} from "isomorphic-git";
 import { RepositoryCandidateSelectedPathsSchema } from "@tedix/api-contract/schemas/repository-candidate";
 import { repositoryCandidateContentError } from "@tedix/api-contract/utils/repository-candidate";
 import { GitMemoryFs as CandidateGitMemoryFs } from "@tedix/worker-kit/git-memory-fs";
@@ -171,10 +179,9 @@ export async function buildCandidateCommit(input: {
 		"candidate_git_selection",
 	);
 	validateRecipe(input.commitRecipe);
-	const git = (await until(import("isomorphic-git"), at)).default;
 	const fs = new CandidateGitMemoryFs(),
 		dir = "/candidate";
-	await until(git.init({ fs, dir, defaultBranch: "candidate" }), at);
+	await until(init({ fs, dir, defaultBranch: "candidate" }), at);
 	const objects = new Map<string, { type: string; bytes: number }>(),
 		packObjects = new Set<string>();
 	const trees = new Map<string, TreeEntry[]>();
@@ -210,7 +217,7 @@ export async function buildCandidateCommit(input: {
 	) {
 		if (!objects.has(oid)) {
 			const result = await until(
-				git.readObject({ fs, dir, oid, format: "content" }),
+				readObject({ fs, dir, oid, format: "content" }),
 				at,
 			);
 			check(result.object instanceof Uint8Array, "candidate_git_object");
@@ -272,7 +279,7 @@ export async function buildCandidateCommit(input: {
 			};
 		});
 		preflightTree(mapped);
-		const roundTrip = await until(git.writeTree({ fs, dir, tree: mapped }), at);
+		const roundTrip = await until(writeTree({ fs, dir, tree: mapped }), at);
 		check(roundTrip === oid, "candidate_git_tree_roundtrip");
 		await record(oid, "tree", false);
 		trees.set(oid, mapped);
@@ -308,7 +315,7 @@ export async function buildCandidateCommit(input: {
 					utf8Size(input.frozenFiles[path]!, 65536, "candidate_git_content"),
 				);
 				const blob = await until(
-					git.writeBlob({
+					writeBlob({
 						fs,
 						dir,
 						blob: encoder.encode(input.frozenFiles[path]!),
@@ -323,7 +330,7 @@ export async function buildCandidateCommit(input: {
 			}
 		}
 		preflightTree(updated);
-		const newOid = await until(git.writeTree({ fs, dir, tree: updated }), at);
+		const newOid = await until(writeTree({ fs, dir, tree: updated }), at);
 		await record(newOid, "tree", newOid !== oid);
 		return newOid;
 	}
@@ -333,7 +340,7 @@ export async function buildCandidateCommit(input: {
 	if (treeOid !== input.baseTreeOid) {
 		preflightObject(12 * 1024);
 		commitOid = await until(
-			git.writeCommit({
+			writeCommit({
 				fs,
 				dir,
 				commit: {
@@ -346,7 +353,7 @@ export async function buildCandidateCommit(input: {
 		);
 		await record(commitOid, "commit", true);
 		const result = await until(
-			git.packObjects({ fs, dir, oids: [...packObjects].sort(), write: false }),
+			packGitObjects({ fs, dir, oids: [...packObjects].sort(), write: false }),
 			at,
 		);
 		check(

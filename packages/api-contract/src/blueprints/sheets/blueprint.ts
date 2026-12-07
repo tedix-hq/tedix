@@ -9,8 +9,11 @@ import {
 	type OsBlueprintDefinition,
 } from "../../schemas/os-workspaces";
 import { sheetCsvText } from "../../utils/sheet-csv";
+import { decodeClientSource } from "../decode-client-source";
 
-export const SHEET_CLIENT_SOURCE = portableSheetClient.source;
+export const SHEET_CLIENT_SOURCE = decodeClientSource(
+	portableSheetClient.sourceBrotliBase64,
+);
 export const SHEET_CLIENT_SHA256 = portableSheetClient.sha256;
 
 export const SHEET_SERVER_SOURCE =

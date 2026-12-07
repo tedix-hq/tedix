@@ -9,6 +9,7 @@ import {
 
 import { SLIDES_BLUEPRINT_VERSION } from "../../assets/office-editor-versions";
 import { OS_DECK_MAX_SLIDES } from "../../utils/os-output-limits";
+import { decodeClientSource } from "../decode-client-source";
 import portableSlidesClient from "./slides-client.v2.generated.json";
 
 export const SLIDES_SERVER_SOURCE = String.raw`
@@ -51,7 +52,9 @@ export class App {
 }
 `;
 
-export const SLIDES_CLIENT_SOURCE = portableSlidesClient.source;
+export const SLIDES_CLIENT_SOURCE = decodeClientSource(
+	portableSlidesClient.sourceBrotliBase64,
+);
 
 export function buildSlidesBlueprint(
 	slot = "presentation",
