@@ -232,6 +232,7 @@ export function tediDo(fields: Record<string, unknown> = {}): TediDoProbe {
 		// A unit label only; no canonical tenant or physical custody is asserted.
 		state: fixtureState,
 		runtimeAdmission: () => admission,
+		activeTurnAborts: new Map<string, AbortController>(),
 		activeFacetTurnTools: new Map(),
 		pageToolBroker: new PageToolBroker(),
 		activeFacetTurnAuthorities: new Map(),
