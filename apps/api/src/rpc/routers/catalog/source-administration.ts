@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
 import { readMcpToolSignInRequired } from "../../../lib/mcp-tool-sign-in";
 import { purgeMcpAggregateCache } from "../../../lib/mcp-subscriptions";
@@ -595,7 +596,10 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 				storedTools.every((row) => tools.some((t) => t.name === row.toolName));
 			if (
 				!sameTools ||
-				JSON.stringify(storedEvents) !== JSON.stringify(events)
+				// JSONB reorders object keys, so compare structurally; round-trip the
+				// submitted events so dropped `undefined` members match storage.
+				stableStringify(storedEvents) !==
+					stableStringify(JSON.parse(JSON.stringify(events)))
 			) {
 				throw baseErrorConstructors.CONFLICT({
 					message:
