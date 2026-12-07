@@ -407,7 +407,7 @@ it.each([false, true])(
 					themeRelease: {
 						...args.themeRelease,
 						supportedBlocks: {
-							AbCd0123456789AbCd0123456789AbCd0123456789: [1],
+							["ghp_" + "123456".repeat(6)]: [1],
 						},
 					},
 				},
@@ -428,7 +428,10 @@ it.each([false, true])(
 						files: [
 							{
 								path: "src/theme-release.json",
-								content: JSON.stringify(args.themeRelease),
+								content: JSON.stringify({
+									...args.themeRelease,
+									token: "AbCd0123456789AbCd0123456789AbCd0123456789",
+								}),
 							},
 						],
 					},
