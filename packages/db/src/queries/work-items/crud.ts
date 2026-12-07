@@ -1078,7 +1078,10 @@ export async function acceptWorkItem(
 	const executorReference =
 		prior.executorType && prior.executorId
 			? { type: prior.executorType, id: prior.executorId }
-			: useAuto || prior.workKind === "stewardship"
+			: // Accepted coding Work with no executor would be listed by no lane.
+				useAuto ||
+				  prior.workKind === "stewardship" ||
+				  prior.workKind === "coding"
 				? ({ type: "external_agent", id: "any-local" } as const)
 				: undefined;
 	const executor = executorReference?.id;

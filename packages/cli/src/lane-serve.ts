@@ -6649,6 +6649,10 @@ export class LaneDispatcher {
 			for (const item of page.data) {
 				if (dispatchSkip(item, [], donor, true, await this.runnerRepository()))
 					continue;
+				// Work the server refused to move stays refused for this revision;
+				// asking again each minute only floods the log and hides other Work.
+				const retainedKey = `takeover:${item.id}:${item.version}:${donor}`;
+				if (Date.now() < (this.failoverRetryAt.get(retainedKey) ?? 0)) continue;
 				try {
 					const donorLanes = this.health.filter(
 						(row) =>
@@ -6701,6 +6705,7 @@ export class LaneDispatcher {
 					);
 					return;
 				} catch (error) {
+					this.failoverRetryAt.set(retainedKey, Date.now() + DEFERRED_RETRY_MS);
 					this.log("reassignment-retained", item.id, String(error));
 				}
 			}

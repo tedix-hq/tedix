@@ -5,7 +5,7 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { acceptWorkItem, updateWorkItemSpecification } from "./crud";
 import { hasActivePurposeContext } from "./purpose";
 
-it("acceptance uses Auto only for unassigned, unheld coding Work in an opted-in project", async () => {
+it("acceptance gives unassigned, unheld coding Work to any lane, and keeps held and assigned Work as they are", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
@@ -35,11 +35,11 @@ it("acceptance uses Auto only for unassigned, unheld coding Work in an opted-in 
 		dispatchState: "ready",
 	});
 	expect(await accept("off")).toMatchObject({
-		executorId: null,
-		dispatchState: null,
+		executorId: "any-local",
+		dispatchState: "ready",
 	});
 	expect(await accept("held")).toMatchObject({
-		executorId: null,
+		executorId: "any-local",
 		dispatchState: "held",
 	});
 	expect(await accept("assigned")).toMatchObject({
@@ -52,7 +52,11 @@ it("acceptance uses Auto only for unassigned, unheld coding Work in an opted-in 
 				"SELECT work_item_id FROM work_item_comments ORDER BY work_item_id",
 			)
 			.all(),
-	).toEqual([{ work_item_id: "assigned" }, { work_item_id: "auto" }]);
+	).toEqual([
+		{ work_item_id: "assigned" },
+		{ work_item_id: "auto" },
+		{ work_item_id: "off" },
+	]);
 });
 
 it("acceptance and reassignment atomically preserve the brief, ready dispatch, and leave one receipt per successful change", async () => {
