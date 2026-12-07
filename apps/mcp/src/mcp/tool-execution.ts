@@ -1249,7 +1249,11 @@ async function executeWithHandler(
 								resolveMcpToolNamespace(reader, namespaces),
 								input,
 							);
-							const read = await executeTool(agent, reader, input, {
+							// Compact Work reads omit the comments needed to verify a write.
+							const readArgs = workReadProjection(reader)
+								? { ...input, detail: "full" }
+								: input;
+							const read = await executeTool(agent, reader, readArgs, {
 								signal,
 								adapterScope: parseAdapterScope(reader.adapterScope),
 								resultStrategy:
