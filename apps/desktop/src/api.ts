@@ -39,6 +39,8 @@ export interface PanelState {
 		update: Pick<UpdateView, "kind" | "text">;
 		appearance: Appearance;
 		localWorkspace: boolean;
+		/** The AI model servers looked for on this Mac, for the on-this-Mac step. */
+		localModels: { label: string; port: number; models: number }[];
 	};
 }
 
@@ -58,6 +60,8 @@ export type PanelAction =
 	| "apply-update"
 	| "local-workspace"
 	| "start-local-workspace"
+	| "start-local-cloudflare"
+	| "check-local-models"
 	| "local-model"
 	| "open-logs"
 	| "open-routing"

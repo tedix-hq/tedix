@@ -61,7 +61,7 @@ function showPage(body: string) {
 	const html = `<!doctype html><meta charset="utf-8">
 		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action tedix-local:">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
-		<title>Tedix Demo</title><style>
+		<title>Tedix on this Mac</title><style>
 		:root{color-scheme:light dark}
 		body{margin:0;font:15px/1.5 system-ui;color:CanvasText;background:Canvas}
 		main{max-width:38rem;margin:10vh auto;padding:0 1.5rem}
@@ -86,16 +86,16 @@ function showPage(body: string) {
 
 function showProgress(
 	message: string,
-	detail = "The demo can take a few minutes to open the first time.",
+	detail = "Tedix on this Mac can take a few minutes to open the first time.",
 ) {
 	showPage(
-		`<main><h1>Opening your demo</h1><div role="status"><p>${escape(message)}…</p><div class="track" aria-hidden="true"></div><p>${escape(detail)}</p></div>${action("back", "Back to setup")}</main>`,
+		`<main><h1>Opening Tedix on this Mac</h1><div role="status"><p>${escape(message)}…</p><div class="track" aria-hidden="true"></div><p>${escape(detail)}</p></div>${action("back", "Back to setup")}</main>`,
 	);
 }
 
 function showError(message: string) {
 	showPage(
-		`<main><h1>Couldn’t open the demo</h1><p>${escape(message)}</p><div class="actions">${action("choose", "Try again", true)}${action("back", "Back to setup")}</div></main>`,
+		`<main><h1>Couldn’t open Tedix on this Mac</h1><p>${escape(message)}</p><div class="actions">${action("choose", "Try again", true)}${action("back", "Back to setup")}</div></main>`,
 	);
 }
 
@@ -111,9 +111,9 @@ async function chooseDemo() {
 	accounts = [];
 	const owner = window;
 	const render = (message: string) =>
-		showPage(`<main><h1>Try Tedix on this Mac</h1><p>Explore a sample project and its files. Chat in the demo needs an AI model: use one already on this Mac (from Ollama or LM Studio), or connect a Cloudflare account to use the AI models Cloudflare offers.</p>
+		showPage(`<main><h1>Tedix on this Mac</h1><p>Explore a sample project and its files, with no account. Chat needs an AI model: use one already on this Mac (from Ollama or LM Studio), or connect a Cloudflare account to use the AI models Cloudflare offers.</p>
 		<p role="status">${escape(message)}</p>
-		<div class="actions">${action("start", "Explore sample", true)}${action("models", "Chat on this Mac")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
+		<div class="actions">${action("start", "Open Tedix on this Mac", true)}${action("models", "Chat on this Mac")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
 	render("Looking for models on this Mac…");
 	const page = setupPage;
 	const ports = settings().localModels?.ports;
@@ -145,8 +145,8 @@ async function chooseDemo() {
 function selectCloudflare(signedOut = false) {
 	const title = "Use Cloudflare for chat";
 	const notice =
-		"Chat requests send prompts and any content used for the reply to Cloudflare. Cloudflare may charge your account for these requests, including in the demo.";
-	const back = action("choose", "Back to demo options");
+		"Chat requests send prompts and any content used for the reply to Cloudflare. Cloudflare may charge your account for these requests.";
+	const back = action("choose", "Back to options");
 	const form = signedOut
 		? `<p>Sign in to your Cloudflare account in your browser, then come back here.</p><div class="actions">${action("cloudflare-sign-in", "Sign in to Cloudflare", true)}${back}</div>`
 		: `<form action="${actionOrigin}//cloudflare-start">
@@ -165,7 +165,7 @@ async function loadCloudflare(signIn = false) {
 		: "Getting Cloudflare setup ready";
 	showProgress(
 		message,
-		"This connects Cloudflare for chat in your sample workspace.",
+		"This connects Cloudflare for chat in your local workspace.",
 	);
 	const page = setupPage;
 	try {
@@ -181,7 +181,7 @@ async function loadCloudflare(signIn = false) {
 		if (window !== owner || setupPage !== page) return;
 		if (signIn)
 			showError(
-				"Cloudflare sign-in did not finish. Try again from the demo options.",
+				"Cloudflare sign-in did not finish. Try again from the options.",
 			);
 		else selectCloudflare(true);
 	}
@@ -191,7 +191,7 @@ function openSample(inference: DemoCloudflare | null) {
 	if (busy) return;
 	busy = true;
 	hideWorkspace();
-	startupMessage = "Getting the demo ready on this Mac";
+	startupMessage = "Getting Tedix ready on this Mac";
 	showProgress(startupMessage);
 	void startBundledLocal((message) => {
 		startupMessage = message;
@@ -264,7 +264,7 @@ function loadWorkspace() {
 			? "Cloudflare chat is on"
 			: "Chat is off in this workspace";
 		showPage(
-			`<nav><span>Demo · ${chat}</span>${action("models", "Chat on this Mac")}${action("choose", "Demo and chat options")}${action("back", "Back to setup")}</nav>`,
+			`<nav><span>On this Mac · ${chat}</span>${action("models", "Chat on this Mac")}${action("choose", "Chat options")}${action("back", "Back to setup")}</nav>`,
 		);
 	}
 	hideWorkspace();
@@ -319,10 +319,11 @@ export function reloadLocalTedix(focused: BaseWindow | undefined): boolean {
 	return true;
 }
 
-/** Local content runs in its own session, below the trusted demo controls. */
+/** Local content runs in its own session, below the trusted controls. */
 export function openLocalTedix(
 	args: readonly string[] = [],
 	onReturn?: () => void,
+	start?: "sample" | "cloudflare",
 ): void {
 	const requested = localOrigin(args);
 	if (requested === null) {
@@ -348,7 +349,7 @@ export function openLocalTedix(
 	}
 	if (!window || window.isDestroyed()) {
 		window = new BrowserWindow({
-			title: bundled ? "Tedix Demo" : "Tedix Local",
+			title: bundled ? "Tedix on this Mac" : "Tedix Local",
 			width: 1120,
 			height: 820,
 			minWidth: 610,
@@ -386,6 +387,10 @@ export function openLocalTedix(
 	}
 	void app.dock?.show();
 	if (bundled && busy) showProgress(startupMessage);
+	else if (bundled && start === "cloudflare") void loadCloudflare();
+	else if (bundled && start === "sample")
+		if (bundledLocalRunning()) loadWorkspace();
+		else openSample(null);
 	else if (bundled && (!bundledLocalRunning() || onReturn)) void chooseDemo();
 	else loadWorkspace();
 	window.show();

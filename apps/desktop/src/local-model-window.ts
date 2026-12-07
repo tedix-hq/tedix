@@ -42,6 +42,9 @@ function localPreferences(
 			lmstudio: validModelPort(ports?.lmstudio)
 				? ports.lmstudio
 				: localModelProviders.lmstudio.port,
+			compatible: validModelPort(ports?.compatible)
+				? ports.compatible
+				: localModelProviders.compatible.port,
 		},
 		modelKey: typeof modelKey === "string" ? modelKey.slice(0, 544) : "",
 	};

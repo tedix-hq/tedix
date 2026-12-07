@@ -1,6 +1,7 @@
 export const localModelProviders = {
 	ollama: { label: "Ollama", port: 11434 },
 	lmstudio: { label: "LM Studio", port: 1234 },
+	compatible: { label: "OpenAI-compatible server", port: 8080 },
 } as const;
 
 export type LocalModelProvider = keyof typeof localModelProviders;

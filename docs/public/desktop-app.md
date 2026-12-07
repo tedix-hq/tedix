@@ -35,7 +35,9 @@ to install software from identified developers.
 1. Open the downloaded disk image. In **Tedix Installer**, drag **Tedix** onto **Applications**, wait for the copy to finish, then eject the disk image.
 2. Open **Tedix** from Applications. If macOS shows its standard first-open
    confirmation for an app downloaded from the internet, choose **Open**.
-3. In Tedix, choose **Try a demo** to explore a sample on your Mac, or
+3. In Tedix, choose **On this Mac** to try Tedix with no account (it shows the AI models
+   and agent apps found on your Mac, and an optional Cloudflare connection for
+   chat), or
    **Sign in** to use your Tedix account. Finish signing in in your browser
    and return to Tedix. The app can reuse an existing Tedix CLI sign-in on
    this Mac. If you enable local tasks, Tedix guides you through any

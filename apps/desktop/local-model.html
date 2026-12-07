@@ -163,6 +163,19 @@
 					/>
 					<span id="lmstudio-status"></span>
 				</div>
+				<div class="server">
+					<label for="compatible-port"
+						>OpenAI-compatible server port (such as LLM Gateway)</label
+					>
+					<input
+						id="compatible-port"
+						type="number"
+						min="1"
+						max="65535"
+						value="8080"
+					/>
+					<span id="compatible-status"></span>
+				</div>
 				<button class="btn" id="refresh" type="button">Refresh models</button>
 			</details>
 		</header>

@@ -42,6 +42,11 @@ if (local) {
 	execFileSync("bun", ["scripts/fetch-cli.ts", archs[0]!], {
 		stdio: "inherit",
 	});
+	// The local build carries the on-this-Mac workspace, built from the
+	// committed source, so it can be tried with no account and no cloud.
+	execFileSync("bun", ["scripts/package-local-workspace.ts", archs[0]!], {
+		stdio: "inherit",
+	});
 }
 execFileSync("bun", ["run", "compile"], {
 	stdio: "inherit",
@@ -61,11 +66,7 @@ const config = {
 	productName: name,
 	icon,
 	files: [...pkg.build.files, ...(nightly ? [icon] : [])],
-	extraResources: local
-		? pkg.build.extraResources.filter(
-				({ to }) => to !== "local-workspace.tar.gz",
-			)
-		: pkg.build.extraResources,
+	extraResources: pkg.build.extraResources,
 	protocols:
 		nightly || local
 			? [{ name, schemes: [`tedix-${channel}`] }]

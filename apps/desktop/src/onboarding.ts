@@ -26,7 +26,8 @@ const STEPS = [
 	["mac", "Sign in"],
 	["tools", "Connect apps"],
 ] as const;
-type StepId = (typeof STEPS)[number][0];
+/** "local" is the on-this-Mac path, beside the sign-in steps. */
+type StepId = (typeof STEPS)[number][0] | "local";
 const position = (id: StepId) => STEPS.findIndex(([step]) => step === id);
 
 let state: PanelState | undefined;
@@ -151,6 +152,7 @@ function go(id: StepId): void {
 	draw();
 }
 const back = () => {
+	if (current === "local") return go("welcome");
 	let at = position(current ?? "welcome") - 1;
 	// Signed in, the sign-in step has nothing to do: Back skips it.
 	if (STEPS[at]?.[0] === "mac" && state?.setup.app.state === "in") at--;
@@ -253,6 +255,86 @@ function threadHostRows(now: PanelState, name: string): HTMLElement[] {
 	];
 }
 
+const plural = (count: number, word: string) =>
+	`${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** Trying Tedix on this Mac: what it can use here, with no account. */
+function localScreen(now: PanelState): Screen {
+	const heading = (text: string) => el("div", "title", text);
+	const models = now.app.localModels.map((server) =>
+		row({
+			key: `model:${server.label}`,
+			icon: "laptop",
+			title: server.label,
+			sub: server.models
+				? `${plural(server.models, "model")} ready on port ${server.port}.`
+				: `Not running on port ${server.port}. Start it with a chat model to use it.`,
+			control: server.models ? done("Found") : undefined,
+		}),
+	);
+	const agents = foundTools(now).filter(
+		(tool) => tool.found === "found" && tool.id !== "thread-host",
+	);
+	const apps = agents.length
+		? agents.map((tool) => {
+				const named = namedAgentTool(tool);
+				const appId = TOOL_APPS[named.id];
+				return row({
+					key: `local-app:${named.id}`,
+					icon: TOOL_ICONS[named.id] ?? "bubble",
+					image: appId && now.setup.appIcons?.[appId],
+					title: named.name,
+					sub: "Found on this Mac.",
+					control: done("Found"),
+				});
+			})
+		: [
+				row({
+					key: "local-apps-none",
+					icon: "bubble",
+					title: "No agent apps found yet",
+					sub: now.setup.looking
+						? "Looking…"
+						: "Apps such as Claude Code, Codex or Cursor show here once they are installed.",
+				}),
+			];
+	return {
+		headline: "Tedix on this Mac",
+		sentence:
+			"Try Tedix with no account and nothing in the cloud. Your sample workspace and its files stay on this Mac.",
+		rows: [
+			heading("AI models on this Mac"),
+			...models,
+			el("div", "controls", checkAgainModels()),
+			heading("Agent apps on this Mac"),
+			...apps,
+			heading("Cloudflare (optional)"),
+			row({
+				key: "local-cloudflare",
+				icon: "bubble",
+				title: "Cloudflare",
+				sub: "Chat in the local workspace with Workers AI or AI Gateway. Prompts go to Cloudflare, which may charge your account.",
+				control: button(
+					"Connect Cloudflare",
+					"plain",
+					() => void tedixShell.action("start-local-cloudflare"),
+				),
+			}),
+		],
+		primary: {
+			label: "Open Tedix on this Mac",
+			click: () => void tedixShell.action("start-local-workspace"),
+		},
+	};
+}
+
+const checkAgainModels = () =>
+	button(
+		"Check for models again",
+		"quiet",
+		() => void tedixShell.action("check-local-models"),
+	);
+
 function screenFor(id: StepId, now: PanelState): Screen {
 	const { app, desktopApps } = now.setup;
 	const openTedix = {
@@ -278,9 +360,12 @@ function screenFor(id: StepId, now: PanelState): Screen {
 					? [
 							signIn,
 							{
-								title: "Try a demo",
-								sub: "Explore a sample on this Mac without an account.",
-								click: () => void tedixShell.action("start-local-workspace"),
+								title: "On this Mac",
+								sub: "No account needed. Use models and agent apps on this Mac.",
+								click: () => {
+									void tedixShell.action("check-local-models");
+									go("local");
+								},
 							},
 						]
 					: undefined,
@@ -290,6 +375,8 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				: { label: signIn.title, click: signIn.click },
 		};
 	}
+
+	if (id === "local") return localScreen(now);
 
 	if (app.state !== "in") {
 		const waiting = app.state === "out" && app.waiting;

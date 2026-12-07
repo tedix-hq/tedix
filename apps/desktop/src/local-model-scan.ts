@@ -1,0 +1,46 @@
+import {
+	listLocalModels,
+	localModelProviders,
+	type LocalModelProvider,
+} from "./local-model-client";
+import { settings } from "./setup";
+
+/** One kind of AI model server, and what Tedix found on its port. */
+export interface LocalModelFound {
+	provider: LocalModelProvider;
+	label: string;
+	port: number;
+	models: number;
+}
+
+const FRESH_MS = 10_000;
+let cached: { at: number; found: LocalModelFound[] } | undefined;
+let scanning: Promise<LocalModelFound[]> | undefined;
+
+/** Looks at the usual local ports. A server that is not running counts zero. */
+export function scanLocalModels(force = false): Promise<LocalModelFound[]> {
+	if (!force && cached && Date.now() - cached.at < FRESH_MS)
+		return Promise.resolve(cached.found);
+	scanning ??= (async () => {
+		const ports = settings().localModels?.ports;
+		const found = await Promise.all(
+			(Object.keys(localModelProviders) as LocalModelProvider[]).map(
+				async (provider) => {
+					const { label, port: usual } = localModelProviders[provider];
+					const port = ports?.[provider] ?? usual;
+					try {
+						const models = await listLocalModels({ provider, port });
+						return { provider, label, port, models: models.length };
+					} catch {
+						return { provider, label, port, models: 0 };
+					}
+				},
+			),
+		);
+		cached = { at: Date.now(), found };
+		return found;
+	})().finally(() => {
+		scanning = undefined;
+	});
+	return scanning;
+}

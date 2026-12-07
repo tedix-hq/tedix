@@ -25,7 +25,8 @@ From the repository root, run `bun install --frozen-lockfile` once.
   app for this Mac and install it at `~/Applications/Tedix Local Build.app`.
   Quit the previous local build before rebuilding. Open the installed copy
   with `env -u ELECTRON_RUN_AS_NODE open "$HOME/Applications/Tedix Local Build.app"`. This build fetches
-  the published CLI and skips the optional bundled local workspace.
+  the published CLI and bundles the on-this-Mac workspace from the committed
+  source (`HEAD`), so commit first and expect a long first build.
 
 Tedix Nightly and Tedix Local Build each have their own macOS profile and
 browser sign-in link. They run the CLI bundled in the app for desktop
@@ -81,8 +82,12 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   The app waits 30 minutes for this, also across a restart. If the sign-in
   cannot finish, the app says why and offers to start again. Once you are
   signed in, the menu shows who is signed in instead.
-- **First run.** Choose **Try a demo** for the bundled sample or **Sign in**
-  to use a Tedix account. After sign-in, the guide goes straight to your
+- **First run.** Choose **On this Mac** to try Tedix with no account, or **Sign in**
+  to use a Tedix account. The On this Mac screen lists the AI models found on
+  this Mac (Ollama, LM Studio, another OpenAI-compatible server such as LLM
+  Gateway), the agent apps found on this Mac, and the optional Cloudflare
+  connection (Workers AI, AI Gateway). **Open Tedix on this Mac** opens the
+  bundled sample workspace. After sign-in, the guide goes straight to your
   apps, each with its own icon, and looks for apps again in full when you
   come back to it (at most every 15 seconds). The setup guide is also in
   **Settings → This Mac**.

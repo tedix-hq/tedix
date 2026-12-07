@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { openLocalTedix, reloadLocalTedix } from "./local-mode";
+import { scanLocalModels } from "./local-model-scan";
 import { bundledLocalAvailable, removeOldRuntimes } from "./local-service";
 import { openLocalModelChat } from "./local-model-window";
 import { configDir } from "./shell";
@@ -217,6 +218,7 @@ async function state(): Promise<PanelState> {
 			update: { kind: update.kind, text: update.text },
 			appearance: settings().appearance ?? "system",
 			localWorkspace: bundledLocalAvailable(),
+			localModels: bundledLocalAvailable() ? await scanLocalModels() : [],
 		},
 	};
 }
@@ -2655,7 +2657,7 @@ else if (process.argv.includes("--local-model")) {
 				await refresh();
 			},
 		);
-		ipcMain.handle("action", (event, name: PanelAction) => {
+		ipcMain.handle("action", async (event, name: PanelAction) => {
 			const asking = fromLocalPage(event);
 			if (name === "save-claude-plugin") return saveClaudePlugin(asking);
 			if (name === "get-help") return getHelp();
@@ -2671,7 +2673,14 @@ else if (process.argv.includes("--local-model")) {
 				openSetup();
 			};
 			if (name === "local-workspace") return openLocalTedix([], returnToSetup);
-			if (name === "start-local-workspace") {
+			if (name === "check-local-models") {
+				await scanLocalModels(true);
+				return void refresh();
+			}
+			if (
+				name === "start-local-workspace" ||
+				name === "start-local-cloudflare"
+			) {
 				if (
 					event.sender !== setupWindow?.webContents ||
 					!bundledLocalAvailable()
@@ -2679,7 +2688,11 @@ else if (process.argv.includes("--local-model")) {
 					return;
 				// Trying it on this Mac: the Cloud window waits until asked for.
 				localChosen = true;
-				openLocalTedix([], returnToSetup);
+				openLocalTedix(
+					[],
+					returnToSetup,
+					name === "start-local-cloudflare" ? "cloudflare" : "sample",
+				);
 				setupWindow.close();
 				return;
 			}
