@@ -2,6 +2,10 @@
 	"$schema": "../../node_modules/wrangler/config-schema.json",
 	"name": "public-installation-api",
 	"main": "src/index.ts",
+	// Minified, without source maps: encoded maps passed Cloudflare's 60 MiB
+	// limit (error 10021) when minify was on with maps uploaded.
+	"minify": true,
+	"upload_source_maps": false,
 	"compatibility_date": "2026-05-14",
 	"logpush": true,
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
