@@ -2543,52 +2543,119 @@ export type ReassignCatalogPlainSlugOutput = z.infer<
 // Create from MCP Endpoint Schemas
 // ============================================================
 
-export const CreateFromEndpointInputSchema = z.object({
-	mcpEndpointUrl: z
-		.string()
-		.url()
-		.describe("The MCP server endpoint URL (e.g., https://mcp.notion.so/mcp)"),
-	name: z.string().optional().describe("Override the server-reported name"),
-	description: z
-		.string()
-		.optional()
-		.describe("Override the server-reported description"),
-	category: CategorySchema.optional().describe("App category"),
-	developer: z.string().optional().describe("Developer/company name"),
-	website: z.string().url().optional().describe("Developer website URL"),
-	logoUrl: z.string().url().optional().describe("Logo URL"),
-	authType: z
-		.enum(["OAUTH", "NONE", "API_KEY"])
-		.optional()
-		.default("NONE")
-		.describe("Auth type required by this MCP server"),
-	authHeaders: z
-		.record(z.string(), z.string())
-		.optional()
-		.describe(
-			"Auth headers to send when scanning this MCP server (e.g., { Authorization: 'Bearer ...' }). Encrypted and persisted for periodic re-scans.",
-		),
-	connectionId: z
-		.string()
-		.optional()
-		.describe(
-			"Resolve auth from a Descope AIH outbound app connection (e.g., 'promptwatch-api-key'). The token is fetched from Descope Token Vault and combined with connectionHeader to build authHeaders automatically.",
-		),
-	connectionHeader: z
-		.string()
-		.optional()
-		.default("Authorization")
-		.describe(
-			"Header name to use when resolving from connectionId (default: 'Authorization'). E.g., 'X-API-Key' for API key auth.",
-		),
-	connectionTemplate: z
-		.string()
-		.optional()
-		.default("{token}")
-		.describe(
-			"Template for the header value when resolving from connectionId. Use {token} as placeholder. E.g., 'Bearer {token}' or '{token}'.",
-		),
-});
+export const CreateFromEndpointInputSchema = z
+	.object({
+		name: z
+			.string()
+			.optional()
+			.describe("Listing name, required when importing definitions"),
+		description: z
+			.string()
+			.optional()
+			.describe("Override the server-reported description"),
+		category: CategorySchema.optional().describe("App category"),
+		developer: z.string().optional().describe("Developer/company name"),
+		website: z.string().url().optional().describe("Developer website URL"),
+		logoUrl: z.string().url().optional().describe("Logo URL"),
+		authType: z
+			.enum(["OAUTH", "NONE", "API_KEY"])
+			.optional()
+			.default("NONE")
+			.describe("Auth type required by this MCP server"),
+		mcpEndpointUrl: z
+			.url()
+			.optional()
+			.describe("The MCP server endpoint URL to scan"),
+		authHeaders: z
+			.record(z.string(), z.string())
+			.optional()
+			.describe(
+				"Auth headers to send when scanning this MCP server (e.g., { Authorization: 'Bearer ...' }). Encrypted and persisted for periodic re-scans.",
+			),
+		connectionId: z
+			.string()
+			.optional()
+			.describe(
+				"Resolve auth from a Descope AIH outbound app connection (e.g., 'promptwatch-api-key'). The token is fetched from Descope Token Vault and combined with connectionHeader to build authHeaders automatically.",
+			),
+		connectionHeader: z
+			.string()
+			.optional()
+			.default("Authorization")
+			.describe(
+				"Header name to use when resolving from connectionId (default: 'Authorization'). E.g., 'X-API-Key' for API key auth.",
+			),
+		connectionTemplate: z
+			.string()
+			.optional()
+			.default("{token}")
+			.describe(
+				"Template for the header value when resolving from connectionId. Use {token} as placeholder. E.g., 'Bearer {token}' or '{token}'.",
+			),
+		definitions: z
+			.strictObject({
+				id: z.uuid().describe("Stable ID for reimporting this catalog listing"),
+				tools: z
+					.array(
+						z.strictObject({
+							name: z.string().min(1),
+							title: z.string().optional(),
+							description: z.string().optional(),
+							inputSchema: ToolInputJsonSchemaSchema,
+							outputSchema: ToolJsonSchemaSchema.optional(),
+							annotations: ToolAnnotationsSchema.optional(),
+							icons: z.array(ToolIconSchema).optional(),
+							execution: z
+								.strictObject({
+									taskSupport: z
+										.enum(TOOL_EXECUTION_TASK_SUPPORT_VALUES)
+										.optional(),
+								})
+								.optional(),
+							_meta: z.record(z.string(), JsonValueSchema).optional(),
+						}),
+					)
+					.default([]),
+				events: z
+					.array(
+						z.strictObject({
+							name: z.string().min(1),
+							description: z.string().optional(),
+							delivery: z.array(z.enum(["poll", "webhook"])).min(1),
+							inputSchema: ToolInputJsonSchemaSchema.optional(),
+							payloadSchema: ToolJsonSchemaSchema.optional(),
+						}),
+					)
+					.default([]),
+			})
+			.refine(({ tools, events }) => tools.length + events.length > 0, {
+				message: "Supply at least one tool or event definition",
+			})
+			.refine(
+				({ tools, events }) =>
+					[tools, events].every(
+						(items) =>
+							new Set(items.map(({ name }) => name)).size === items.length,
+					),
+				{ message: "Tool and event names must be unique within their lists" },
+			)
+			.optional()
+			.describe(
+				"Tool and event definitions for a listing whose endpoint is supplied at install time",
+			),
+	})
+	.refine(
+		({ mcpEndpointUrl, definitions, authHeaders, connectionId }) =>
+			!definitions ||
+			(!mcpEndpointUrl &&
+				authHeaders === undefined &&
+				connectionId === undefined),
+		{
+			message:
+				"Definition imports cannot include an upstream URL or scan credentials",
+		},
+	);
+
 export type CreateFromEndpointInput = z.infer<
 	typeof CreateFromEndpointInputSchema
 >;
@@ -2611,11 +2678,12 @@ export const CreateFromEndpointOutputSchema = z.object({
 		.optional(),
 	resourcesDiscovered: z.number(),
 	promptsDiscovered: z.number(),
-	transport: z.enum(["streamable-http", "sse"]),
+	eventsImported: z.number().int().nonnegative().optional(),
+	transport: z.enum(["streamable-http", "sse"]).nullable(),
 	serverName: z.string().nullable(),
 	serverVersion: z.string().nullable(),
 	healthStatus: z.string(),
-	connectTimeMs: z.number(),
+	connectTimeMs: z.number().nullable(),
 });
 export type CreateFromEndpointOutput = z.infer<
 	typeof CreateFromEndpointOutputSchema

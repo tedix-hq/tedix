@@ -66,6 +66,7 @@ export interface SyncCatalogAppInput {
 	description?: string | null;
 	modelDescription?: string | null;
 	baseUrl?: string | null; // MCP endpoint URL
+	mcpMetadata?: CatalogApp["mcpMetadata"];
 
 	// Classification
 	connectorType: ConnectorType;
@@ -176,6 +177,8 @@ export interface SyncCatalogAppInput {
 
 export interface SyncCatalogAppOptions {
 	allowCreate?: boolean;
+	/** Use the submitted definition ID as the catalog ID, isolated from vendor matching. */
+	definitionImport?: boolean;
 	/** The catalog feed's `rawData` key and `snapshotFeed` value
 	 * (`CATALOG_FEED_NAME`); without it, feed-specific merging is skipped. */
 	feedKey?: string;
@@ -291,6 +294,21 @@ export async function syncCatalogAppFromStore(
 		}
 	}
 
+	if (options.definitionImport) {
+		existingApp ??= await getCatalogAppById(db, input.sourceAppId);
+		if (
+			input.baseUrl ||
+			(existingApp &&
+				(existingApp.id !== input.sourceAppId ||
+					existingApp.rawData?.definitionImport !== true ||
+					existingApp.baseUrl ||
+					existingApp.mcpEndpointNormalized ||
+					existingApp.mcpEndpointHash))
+		) {
+			return null;
+		}
+	}
+
 	// Vendor-identity canonicalization. Any input with no dedup-able endpoint —
 	// a store-brokered SERVICE connector, an MCP row whose store hides the URL
 	// (first-party ChatGPT connectors), or a directory entry whose URL is a
@@ -305,7 +323,7 @@ export async function syncCatalogAppFromStore(
 	// metadata. Inputs with a concrete endpoint never take this path, so
 	// per-store endpoint variants of one vendor stay separate rows.
 	let attachOnly = false;
-	if (!existingApp && !mcpEndpointHash) {
+	if (!existingApp && !mcpEndpointHash && !options.definitionImport) {
 		const vendor = { website: input.website, name: input.name };
 		const canonical =
 			(isTemplatedMcpEndpoint(input.baseUrl)
@@ -582,6 +600,7 @@ export async function syncCatalogAppFromStore(
 				},
 				// Auth types: update if incoming is more specific (non-null replaces null)
 				authTypes: input.authTypes ?? existingApp.authTypes,
+				mcpMetadata: input.mcpMetadata,
 				// Rich content JSON (merge: incoming fills gaps, existing preserved)
 				richContent: mergeRichContent(
 					existingApp.richContent,
@@ -617,9 +636,11 @@ export async function syncCatalogAppFromStore(
 		}
 		const insertCategory =
 			input.category ?? (input.categories?.[0] as Category | undefined) ?? null;
-		const id = crypto.randomUUID();
+		const id = options.definitionImport
+			? input.sourceAppId
+			: crypto.randomUUID();
 
-		await db.insert(appCatalog).values({
+		const insert = db.insert(appCatalog).values({
 			id,
 			name: input.name,
 			description: input.description,
@@ -690,6 +711,7 @@ export async function syncCatalogAppFromStore(
 			// Rich content JSON
 			richContent: normalizeRichContent(input.richContent),
 			rawData: input.rawData ?? null,
+			mcpMetadata: input.mcpMetadata,
 			healthStatus: "unknown",
 			lastSyncedAt: now,
 			// First-seen tracking (JSON blob)
@@ -700,6 +722,20 @@ export async function syncCatalogAppFromStore(
 			},
 			// Per-store data lives in app_catalog_store_listings (upserted below)
 		});
+
+		if (options.definitionImport) {
+			const rows = await insert
+				.onConflictDoNothing({ target: appCatalog.id })
+				.returning({ id: appCatalog.id });
+			if (rows.length === 0) {
+				return syncCatalogAppFromStore(db, input, {
+					...options,
+					allowCreate: false,
+				});
+			}
+		} else {
+			await insert;
+		}
 
 		await assignUniqueCatalogAppSlug(db, id, input.name, {
 			storeSourceId: input.sourceAppId,
@@ -717,6 +753,19 @@ export async function syncCatalogAppFromStore(
 			changeType: "added",
 			detectedAt: new Date().toISOString(),
 		});
+	}
+
+	if (options.definitionImport && !catalogApp.slug) {
+		const slug = await assignUniqueCatalogAppSlug(
+			db,
+			catalogApp.id,
+			input.name,
+			{
+				storeSourceId: input.sourceAppId,
+				website: input.website,
+			},
+		);
+		catalogApp = { ...catalogApp, slug };
 	}
 
 	// Normalize store listing for this source to avoid unique conflicts

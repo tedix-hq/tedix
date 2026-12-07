@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
 import { readMcpToolSignInRequired } from "../../../lib/mcp-tool-sign-in";
 import { purgeMcpAggregateCache } from "../../../lib/mcp-subscriptions";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
@@ -523,8 +524,7 @@ export const createBaseAppFromCatalogProcedure =
 // =============================================================================
 
 /**
- * Create a catalog app by connecting to an MCP endpoint directly.
- * Discovers tools/resources/prompts and creates catalog entry with source "official".
+ * Create an official catalog listing from an MCP scan or supplied definitions.
  * POST /catalog/create-from-endpoint
  */
 
@@ -533,6 +533,72 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 	.handler(async ({ input, context }) => {
 		requireCatalogOperatorAccess(context);
 		const { db } = context;
+		if (!input.mcpEndpointUrl) {
+			const name = input.name?.trim();
+			if (!name || !input.definitions) {
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: "Supply an upstream URL or a listing name and definitions",
+				});
+			}
+			const { id, tools, events } = input.definitions;
+			const result = await syncCatalogAppFromStore(
+				db,
+				{
+					source: "official",
+					sourceAppId: id,
+					name,
+					description: input.description,
+					category: input.category,
+					developer: input.developer,
+					website: input.website,
+					logoUrl: input.logoUrl,
+					connectorType: "MCP",
+					distributionChannel: "INDIVIDUAL",
+					developerType: "THIRD_PARTY",
+					status: "ENABLED",
+					reviewStatus: "RELEASED",
+					authTypes: [input.authType],
+					rawData: { definitionImport: true },
+					mcpMetadata: {
+						capabilities: {
+							...(tools.length ? { tools: {} } : {}),
+							...(events.length
+								? { extensions: { [MCP_EVENTS_EXTENSION]: { events } } }
+								: {}),
+						},
+					},
+				},
+				{ definitionImport: true },
+			);
+			if (!result) {
+				throw baseErrorConstructors.CONFLICT({
+					message: "The definition ID is unavailable for this catalog listing",
+				});
+			}
+			await syncCatalogMcpTools(db, result.app.id, tools);
+			return {
+				catalogApp: {
+					id: result.app.id,
+					slug: result.app.slug,
+					name,
+					mcpEndpointNormalized: null,
+				},
+				created: result.created,
+				toolsDiscovered: tools.length,
+				signInRequiredToolsDiscovered: tools.filter(
+					(tool) => readMcpToolSignInRequired(tool._meta) === true,
+				).length,
+				eventsImported: events.length,
+				resourcesDiscovered: 0,
+				promptsDiscovered: 0,
+				transport: null,
+				serverName: null,
+				serverVersion: null,
+				healthStatus: "unknown",
+				connectTimeMs: null,
+			};
+		}
+
 		const { connectMcpServer } = await import("../../../lib/mcp-client");
 		const { insertCatalogHealthHistory } =
 			await import("@tedix/db/queries/catalog/health-history");

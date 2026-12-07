@@ -1,0 +1,188 @@
+import { DatabaseSync } from "node:sqlite";
+import { createRouterClient } from "@orpc/server";
+import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
+import { createDbClient } from "@tedix/db/client";
+import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
+import { getCatalogMcpTools } from "@tedix/db/queries/catalog/mcp-tools";
+import { getCatalogStoreListings } from "@tedix/db/queries/catalog/store-listings";
+import {
+	appCatalog,
+	appCatalogChanges,
+	appCatalogHealthHistory,
+	appCatalogMcpPrompts,
+	appCatalogMcpResources,
+	appCatalogMcpResourceTemplates,
+	appCatalogMcpTools,
+	appCatalogStoreListings,
+} from "@tedix/db/schema/catalog";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { connectMcpServer } from "../../../lib/mcp-client";
+import type { BaseContext } from "../../orpc";
+import { createFromEndpointCatalog } from "./source-administration";
+
+vi.mock("../../../lib/mcp-client", async (load) => ({
+	...(await load<typeof import("../../../lib/mcp-client")>()),
+	connectMcpServer: vi.fn(),
+}));
+
+function setup() {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(
+		schemaDdl(
+			appCatalog,
+			appCatalogStoreListings,
+			appCatalogChanges,
+			appCatalogMcpTools,
+			appCatalogMcpResources,
+			appCatalogMcpResourceTemplates,
+			appCatalogMcpPrompts,
+			appCatalogHealthHistory,
+		),
+	);
+	const binding = createD1Facade(sqlite);
+	const db = createDbClient(binding);
+	const submit = createRouterClient(createFromEndpointCatalog, {
+		context: {
+			db,
+			env: {
+				ENVIRONMENT: "test",
+				TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+				DB: binding,
+			},
+			organizationId: "00000000-0000-4000-8000-000000000001",
+			headers: new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Tedi-Scopes": "catalog:manage",
+			}),
+			url: new URL("https://api.example.test/rpc/catalog/createFromEndpoint"),
+		} as BaseContext,
+	});
+	return { db, submit };
+}
+
+const endpoint = "https://mcp.example.test/mcp";
+const name = "Example MCP App";
+const website = "https://example.test";
+const tool = {
+	name: "get_invoice",
+	inputSchema: {
+		type: "object" as const,
+		properties: { id: { type: "string" } },
+	},
+	outputSchema: {
+		type: "object" as const,
+		properties: { total: { type: "number" } },
+	},
+	annotations: { readOnlyHint: true },
+};
+const event = {
+	name: "invoice.created",
+	delivery: ["poll" as const],
+	payloadSchema: tool.outputSchema,
+};
+const definitionId = "00000000-0000-4000-8000-000000000002";
+
+beforeEach(() => {
+	vi.mocked(connectMcpServer).mockReset();
+});
+
+it("keeps supplied definitions on a separate listing from a matching URL import", async () => {
+	const { db, submit } = setup();
+	vi.mocked(connectMcpServer).mockResolvedValue({
+		success: true,
+		requiresAuth: false,
+		transport: "streamable-http",
+		connectTimeMs: 42,
+		totalTimeMs: 50,
+		serverInfo: {
+			name,
+			tools: [{ ...tool, name: "list_invoices" }],
+			resources: [],
+			resourceTemplates: [],
+			prompts: [],
+			skills: [],
+			listsTruncated: {
+				tools: false,
+				resources: false,
+				resourceTemplates: false,
+				prompts: false,
+				skills: false,
+			},
+		},
+	});
+	const fromUrl = await submit({ mcpEndpointUrl: endpoint, website });
+	expect(fromUrl).toMatchObject({
+		catalogApp: { mcpEndpointNormalized: endpoint },
+		created: true,
+		toolsDiscovered: 1,
+		healthStatus: "healthy",
+		transport: "streamable-http",
+		connectTimeMs: 42,
+	});
+	expect(await getCatalogMcpTools(db, fromUrl.catalogApp.id)).toMatchObject([
+		{ toolName: "list_invoices" },
+	]);
+
+	const input = {
+		name,
+		website,
+		definitions: { id: definitionId, tools: [tool], events: [event] },
+	};
+	const receipts = await Promise.all([submit(input), submit(input)]);
+	expect(receipts.map(({ created }) => created).sort()).toEqual([false, true]);
+	for (const result of receipts) {
+		expect(result).toMatchObject({
+			catalogApp: { id: definitionId, mcpEndpointNormalized: null },
+			toolsDiscovered: 1,
+			eventsImported: 1,
+			healthStatus: "unknown",
+			transport: null,
+			connectTimeMs: null,
+		});
+	}
+	expect(connectMcpServer).toHaveBeenCalledExactlyOnceWith(
+		endpoint,
+		expect.anything(),
+	);
+	expect(await getCatalogAppById(db, definitionId)).toMatchObject({
+		baseUrl: null,
+		mcpEndpointNormalized: null,
+		mcpEndpointHash: null,
+		healthData: null,
+		mcpMetadata: {
+			capabilities: {
+				extensions: { [MCP_EVENTS_EXTENSION]: { events: [event] } },
+			},
+		},
+	});
+	expect(await getCatalogStoreListings(db, definitionId)).toMatchObject([
+		{
+			sourceAppId: definitionId,
+			storeUrl: null,
+			rawData: { definitionImport: true },
+		},
+	]);
+	expect(await getCatalogMcpTools(db, definitionId)).toMatchObject([
+		{
+			toolName: tool.name,
+			inputSchema: tool.inputSchema,
+			outputSchema: tool.outputSchema,
+		},
+	]);
+});
+
+it("rejects a request containing both an upstream URL and definitions", async () => {
+	const { db, submit } = setup();
+	await expect(
+		submit({
+			name,
+			mcpEndpointUrl: endpoint,
+			definitions: { id: definitionId, events: [event] },
+		}),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	expect(connectMcpServer).not.toHaveBeenCalled();
+	expect(await getCatalogAppById(db, definitionId)).toBeNull();
+});

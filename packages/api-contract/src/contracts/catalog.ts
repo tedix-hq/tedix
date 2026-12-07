@@ -666,16 +666,16 @@ export const catalogContract = oc
 		// ============================================================
 
 		/**
-		 * Create a catalog app by connecting to an MCP endpoint directly
+		 * Create a catalog app from an MCP endpoint or supplied definitions
 		 * POST /catalog/create-from-endpoint
 		 */
 		createFromEndpoint: oc
 			.route({
 				method: "POST",
 				path: "/create-from-endpoint",
-				summary: "Create catalog app from MCP endpoint",
+				summary: "Create catalog app",
 				description:
-					"Connect to an MCP server endpoint, discover tools/resources/prompts, and create a catalog entry with source 'official'. Deduplicates by normalized endpoint hash.",
+					"Scan an MCP endpoint or import tool and event definitions for a listing whose endpoint is supplied by each tenant at install time. Endpoint scans deduplicate by normalized endpoint hash. Definition imports use a stable definitions.id.",
 				successStatus: 201,
 				tags: ["service", "internal"],
 			})
