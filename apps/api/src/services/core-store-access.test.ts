@@ -33,7 +33,7 @@ it.each(["d1", "postgres"] as const)(
 		if (sqlite) sqlite.exec(ddl);
 		if (pg) await pg.engine.exec(ddl);
 		const close = vi.fn(async () => {});
-		if (pg) vi.mocked(createCoreStore).mockReturnValue({ db: pg.db, close });
+		if (pg) vi.mocked(createCoreStore).mockResolvedValue({ db: pg.db, close });
 		const env = {
 			CORE_STORE: dialect,
 			DB: d1 ?? {
@@ -151,7 +151,7 @@ it.each(["d1", "postgres"] as const)(
 		if (sqlite) sqlite.exec(ddl);
 		if (pg) await pg.engine.exec(ddl);
 		if (pg)
-			vi.mocked(createCoreStore).mockReturnValue({
+			vi.mocked(createCoreStore).mockResolvedValue({
 				db: pg.db,
 				close: async () => {},
 			});

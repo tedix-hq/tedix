@@ -74,7 +74,7 @@ it.skipIf(!connectionString)(
 			client.pipe(upstream).pipe(client);
 		});
 
-		let core: ReturnType<typeof createCoreStore> | undefined;
+		let core: Awaited<ReturnType<typeof createCoreStore>> | undefined;
 		try {
 			await admin.unsafe(`CREATE SCHEMA "${schema}"`);
 			proxy.listen(0, "127.0.0.1");
@@ -89,7 +89,7 @@ it.skipIf(!connectionString)(
 			url.searchParams.set("sslmode", "disable");
 			url.searchParams.set("options", `-c search_path=${schema}`);
 
-			core = createCoreStore({
+			core = await createCoreStore({
 				CORE_STORE: "postgres",
 				DB: undefined as unknown as D1Database,
 				CORE_HYPERDRIVE: { connectionString: url.href },

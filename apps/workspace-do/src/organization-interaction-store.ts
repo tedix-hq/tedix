@@ -88,7 +88,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	}
 
 	async #withShared<T>(operation: (db: DbQueryClient) => Promise<T>) {
-		const core = createCoreStore(this.env);
+		const core = await createCoreStore(this.env);
 		try {
 			return await operation(core.db);
 		} finally {

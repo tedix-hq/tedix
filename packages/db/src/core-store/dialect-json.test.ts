@@ -42,7 +42,7 @@ for (const store of ["d1", "pglite", "postgres"] as const) {
 					throw error;
 				}
 				url.searchParams.set("options", `-c search_path=${schema}`);
-				const core = createCoreStore({
+				const core = await createCoreStore({
 					CORE_STORE: "postgres",
 					CORE_HYPERDRIVE: { connectionString: url.href },
 				});

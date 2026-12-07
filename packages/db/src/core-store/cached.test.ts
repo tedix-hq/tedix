@@ -25,8 +25,8 @@ it("routes display reads to the cached binding without changing the primary scop
 		},
 	};
 	vi.mocked(createCoreStore)
-		.mockReturnValueOnce({ db: primary, close: closePrimary })
-		.mockReturnValueOnce({
+		.mockResolvedValueOnce({ db: primary, close: closePrimary })
+		.mockResolvedValueOnce({
 			db: cached,
 			close: closeCached,
 			stats: { queries: 2 },
@@ -63,7 +63,7 @@ it("routes display reads to the cached binding without changing the primary scop
 it("closes a failed cached read without retrying on the primary", async () => {
 	const close = vi.fn().mockResolvedValue(undefined);
 	vi.spyOn(console, "info").mockImplementation(() => {});
-	vi.mocked(createCoreStore).mockReturnValue({ db: {} as DbClient, close });
+	vi.mocked(createCoreStore).mockResolvedValue({ db: {} as DbClient, close });
 	const read = vi.fn().mockRejectedValue(new Error("replica unavailable"));
 	await expect(
 		withCachedCoreRead(

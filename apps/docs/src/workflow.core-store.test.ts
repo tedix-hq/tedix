@@ -36,7 +36,7 @@ it.each(["d1", "postgres"] as const)(
 						"utf8",
 					).split("--> statement-breakpoint"))
 						await pg.engine.exec(sql);
-				vi.mocked(createCoreStore).mockReturnValue({ db: pg.db, close });
+				vi.mocked(createCoreStore).mockResolvedValue({ db: pg.db, close });
 			}
 			const seed =
 				"INSERT INTO organizations (id,name,slug) VALUES ('docs-org','Docs','docs-org')";

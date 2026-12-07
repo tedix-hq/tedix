@@ -77,7 +77,7 @@ it.each(["d1", "postgres"] as const)(
 					for (const sql of migration.split("--> statement-breakpoint"))
 						await pg.engine.exec(sql);
 				}
-				vi.mocked(createCoreStore).mockReturnValue({ db: pg.db, close });
+				vi.mocked(createCoreStore).mockResolvedValue({ db: pg.db, close });
 			}
 			const seed =
 				"INSERT INTO organizations (id,name,slug) VALUES ('org-example','Example','example')";

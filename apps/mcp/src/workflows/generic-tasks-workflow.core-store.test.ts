@@ -45,7 +45,7 @@ it.each(["postgres", "d1"] as const)(
 					),
 				}))
 					for (const sql of migration.sql) await pg.engine.exec(sql);
-				vi.mocked(createCoreStore).mockImplementation(() => {
+				vi.mocked(createCoreStore).mockImplementation(async () => {
 					// A callback must use its own client, never the one captured by run().
 					const db = new Proxy(pg.db, {
 						get(target, key, receiver) {

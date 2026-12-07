@@ -34,7 +34,7 @@ for (const store of ["d1", "pglite", "postgres"] as const) {
 				const schema = `connections_${randomUUID().replaceAll("-", "")}`;
 				await admin.unsafe(`CREATE SCHEMA "${schema}"`);
 				url.searchParams.set("options", `-c search_path=${schema}`);
-				const core = createCoreStore({
+				const core = await createCoreStore({
 					CORE_STORE: "postgres",
 					CORE_HYPERDRIVE: { connectionString: url.href },
 				});

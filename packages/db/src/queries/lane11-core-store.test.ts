@@ -244,7 +244,7 @@ for (const store of stores) {
 				await bootstrap.unsafe(`CREATE DATABASE "${database}"`);
 				target.pathname = `/${database}`;
 				nativeConnectionString = target.href;
-				const core = createCoreStore({
+				const core = await createCoreStore({
 					CORE_STORE: "postgres",
 					CORE_HYPERDRIVE: { connectionString: target.href },
 				});
@@ -2428,7 +2428,7 @@ for (const store of stores) {
 		it.skipIf(store !== "native-postgres")(
 			"serializes separate-connection version allocation and competing reference renames",
 			async () => {
-				const peer = createCoreStore({
+				const peer = await createCoreStore({
 					CORE_STORE: "postgres",
 					CORE_HYPERDRIVE: { connectionString: nativeConnectionString },
 				});
@@ -2501,7 +2501,7 @@ for (const store of stores) {
 		it.skipIf(store !== "native-postgres")(
 			"serializes restore close against a separate connection's cleanup admission",
 			async () => {
-				const peer = createCoreStore({
+				const peer = await createCoreStore({
 					CORE_STORE: "postgres",
 					CORE_HYPERDRIVE: { connectionString: nativeConnectionString },
 				});

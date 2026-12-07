@@ -1828,7 +1828,7 @@ it.each(["d1", "postgres"] as const)(
 		const create = pg
 			? vi
 					.spyOn(coreClient, "createCoreStore")
-					.mockReturnValue({ db: pg.db, close: async () => {} })
+					.mockResolvedValue({ db: pg.db, close: async () => {} })
 			: null;
 		const env = {
 			CORE_STORE: store,

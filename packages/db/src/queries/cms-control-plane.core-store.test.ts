@@ -13,7 +13,7 @@ const d1 = { prepare: vi.fn(), batch: vi.fn() } as unknown as D1Database;
 
 it("resolves a raw D1 binding to the Postgres scope's client", async () => {
 	const scoped = { kind: "postgres-client" };
-	vi.mocked(createCoreStore).mockReturnValue({
+	vi.mocked(createCoreStore).mockResolvedValue({
 		db: scoped as never,
 		close: async () => undefined,
 	});

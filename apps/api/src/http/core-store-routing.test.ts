@@ -42,7 +42,7 @@ it.each(["d1", "postgres"] as const)(
 					),
 				}))
 					for (const ddl of migration.sql) await execute(ddl);
-				vi.mocked(createCoreStore).mockReturnValue({
+				vi.mocked(createCoreStore).mockResolvedValue({
 					db: pg.db,
 					close: async () => {},
 				});

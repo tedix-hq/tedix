@@ -38,7 +38,7 @@ it.each(["postgres", "d1"] as const)(
 					),
 				}))
 					for (const sql of migration.sql) await execute(sql);
-				vi.mocked(createCoreStore).mockReturnValue({ db: pg.db, close });
+				vi.mocked(createCoreStore).mockResolvedValue({ db: pg.db, close });
 			}
 			await execute(`INSERT INTO organizations (id,name,slug) VALUES ('org-example','Example','example');
 INSERT INTO apps (id,organization_id,name,slug,metadata) VALUES ('app-example','org-example','Example','example','{}');`);
@@ -117,7 +117,7 @@ it("closes failed callback scopes and forwards context and engine methods", asyn
 	const env = { CORE_STORE: "postgres" } as CloudflareEnv;
 	const db = {} as ReturnType<typeof coreDb>;
 	const close = vi.fn(async () => {});
-	vi.mocked(createCoreStore).mockReturnValue({ db, close });
+	vi.mocked(createCoreStore).mockResolvedValue({ db, close });
 	const context = { attempt: 1 };
 	const raw = {
 		async do(_name: string, callback: (context: unknown) => Promise<unknown>) {

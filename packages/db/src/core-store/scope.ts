@@ -104,7 +104,7 @@ export async function withCoreStore<T>(
 	// A nested scope (an entrypoint wrapping serveFetch, say) reuses the open
 	// client instead of holding a second one for the same request.
 	if (!fresh && storage.getStore()) return await fn();
-	const store = createCoreStore(env, poolSize);
+	const store = await createCoreStore(env, poolSize);
 	// Audit and telemetry history stays in the LOGS_DB partitions.
 	configureLogStore(store.db, env, [], postgresClientView(store.db));
 	// Audit writes queue on the core outbox, drained to the organization log

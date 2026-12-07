@@ -492,7 +492,7 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 	});
 
 it("defers missing D1 bindings until a query uses them", async () => {
-	const store = createCoreStore({});
+	const store = await createCoreStore({});
 	try {
 		for (const db of [store.db, coreDb({}), coreQueryDb({})])
 			await expect((async () => db.all(sql`SELECT 1`))()).rejects.toThrow();
@@ -504,13 +504,13 @@ it("defers missing D1 bindings until a query uses them", async () => {
 it("defaults to D1 and refuses a Postgres selection without its binding", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	const env = { DB: createD1Facade(sqlite) };
-	const store = createCoreStore(env);
+	const store = await createCoreStore(env);
 	try {
 		expect(coreStore(store.db)).toBe("d1");
 		expect(await store.db.all(sql`SELECT 1 AS value`)).toEqual([{ value: 1 }]);
-		expect(() => createCoreStore({ ...env, CORE_STORE: "postgres" })).toThrow(
-			"requires CORE_HYPERDRIVE",
-		);
+		await expect(
+			createCoreStore({ ...env, CORE_STORE: "postgres" }),
+		).rejects.toThrow("requires CORE_HYPERDRIVE");
 	} finally {
 		await store.close();
 		sqlite.close();

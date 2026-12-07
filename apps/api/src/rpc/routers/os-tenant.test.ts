@@ -204,7 +204,7 @@ it("resolves tenants on Postgres without using an available legacy D1 binding", 
 	const legacyRead = vi.fn(() => {
 		throw new Error("legacy D1 read");
 	});
-	const store = vi.spyOn(coreStoreClient, "createCoreStore").mockReturnValue({
+	const store = vi.spyOn(coreStoreClient, "createCoreStore").mockResolvedValue({
 		db: fixture.db,
 		close: async () => {},
 	});

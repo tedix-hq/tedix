@@ -175,7 +175,7 @@ for (const store of ["d1", "postgres"] as const) {
 			const createStore = spyOn(
 				coreStoreClient,
 				"createCoreStore",
-			).mockImplementation(() => ({ db, close: closeStepStore }));
+			).mockResolvedValue({ db, close: closeStepStore });
 			const env = {
 				CORE_STORE: store,
 				DB: binding,

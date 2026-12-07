@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vite-plus/test";
-import { adaptPostgresClient } from "../core-store/client";
+import { adaptPostgresClient } from "../core-store/postgres";
 import { createDbQueryClient } from "../query-client";
 import { getPostgresRelations } from "../schema-pg/relations";
 import { createD1Facade } from "../test/d1-facade";

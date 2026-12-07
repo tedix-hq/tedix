@@ -17,7 +17,7 @@ it.skipIf(!connectionString)(
 		const target = new URL(connectionString!);
 		if (!["localhost", "127.0.0.1", "[::1]"].includes(target.hostname))
 			throw new Error("TEST_POSTGRES_URL must be loopback");
-		const core = createCoreStore({
+		const core = await createCoreStore({
 			CORE_STORE: "postgres",
 			CORE_HYPERDRIVE: { connectionString: target.href },
 		});
@@ -124,7 +124,7 @@ it.skipIf(!connectionString)(
 			upstream.on("data", decoder(backend));
 			client.pipe(upstream).pipe(client);
 		});
-		let core: ReturnType<typeof createCoreStore> | undefined;
+		let core: Awaited<ReturnType<typeof createCoreStore>> | undefined;
 		try {
 			await admin.unsafe(`CREATE SCHEMA "${schema}"`);
 			proxy.listen(0, "127.0.0.1");
@@ -137,7 +137,7 @@ it.skipIf(!connectionString)(
 			url.port = String(address.port);
 			url.searchParams.set("ssl", "false");
 			url.searchParams.set("options", `-c search_path=${schema}`);
-			core = createCoreStore({
+			core = await createCoreStore({
 				CORE_STORE: "postgres",
 				DB: undefined as unknown as D1Database,
 				CORE_HYPERDRIVE: { connectionString: url.href },
