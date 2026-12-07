@@ -170,6 +170,7 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 				orgId: ORG,
 				executor: "codex",
 				dispatchReadyOnly: true,
+				now: "2026-11-24T00:00:00.000Z",
 			});
 		expect((await list()).data).toEqual([]);
 		sqlite.exec("UPDATE work_attempts SET outcome='failed' WHERE id='attempt'");
@@ -192,8 +193,19 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		);
 		expect((await list()).total).toBe(0);
 
-		sqlite.exec(`UPDATE work_items SET max_attempts=1 WHERE id='work';
-			UPDATE work_attempts SET outcome='failed', metadata='{"dispatchVersion":2,"failureSource":"agent"}' WHERE id='attempt';`);
+		sqlite.exec(`
+			UPDATE work_attempts SET metadata='{}' WHERE id='attempt';
+			INSERT INTO external_agent_principals (id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+			VALUES ('agent','org-1','codex','Codex','active','owner_user','owner','user','owner');
+			INSERT INTO external_agent_sessions (id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+			VALUES ('session','org-1','agent','session-key','codex','1','test','test','1','explicit','2026-11-22T00:00:00.000Z','2026-11-22T00:00:00.000Z');
+			INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+			VALUES ('retry-admission','org-1','work',2,'test','external_agent','agent','session','session-key','admitted','2026-11-22T00:00:00.000Z','2026-11-23T00:00:00.000Z','2026-11-22T00:00:00.000Z');
+			INSERT INTO work_attempts (id,org_id,work_item_id,admission_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,expires_at,finished_at,metadata)
+			VALUES ('retry','org-1','work','retry-admission','external_agent','agent','session','session-key','finished','failed',2,'2026-11-22T00:00:00.000Z','2026-11-22T00:00:00.000Z','2026-11-23T00:00:00.000Z','2026-11-22T00:00:00.000Z','{"dispatchVersion":2,"failureSource":"agent"}');
+		`);
+		expect((await list()).data.map((item) => item.id)).toEqual(["work"]);
+		sqlite.exec("UPDATE work_items SET max_attempts=1 WHERE id='work'");
 		expect((await list()).total).toBe(0);
 	});
 
