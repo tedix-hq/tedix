@@ -576,6 +576,32 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 				});
 			}
 			await syncCatalogMcpTools(db, result.app.id, tools);
+			// Metadata and tools are written separately, so a concurrent reimport
+			// of the same ID can interleave. Publish only if the stored set is
+			// exactly what this caller submitted; otherwise reject so the caller
+			// retries rather than receiving success for a mixed set.
+			const { getCatalogMcpTools } =
+				await import("@tedix/db/queries/catalog/mcp-tools");
+			const [stored, storedTools] = await Promise.all([
+				getCatalogAppById(db, result.app.id),
+				getCatalogMcpTools(db, result.app.id, { includeRemoved: false }),
+			]);
+			const storedExtension = stored?.mcpMetadata?.capabilities?.extensions?.[
+				MCP_EVENTS_EXTENSION
+			] as { events?: unknown } | undefined;
+			const storedEvents = storedExtension?.events ?? [];
+			const sameTools =
+				storedTools.length === tools.length &&
+				storedTools.every((row) => tools.some((t) => t.name === row.toolName));
+			if (
+				!sameTools ||
+				JSON.stringify(storedEvents) !== JSON.stringify(events)
+			) {
+				throw baseErrorConstructors.CONFLICT({
+					message:
+						"Another import of this definition ID changed the listing; retry",
+				});
+			}
 			return {
 				catalogApp: {
 					id: result.app.id,

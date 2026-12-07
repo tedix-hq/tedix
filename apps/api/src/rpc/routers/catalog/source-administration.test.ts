@@ -186,3 +186,34 @@ it("rejects a request containing both an upstream URL and definitions", async ()
 	expect(connectMcpServer).not.toHaveBeenCalled();
 	expect(await getCatalogAppById(db, definitionId)).toBeNull();
 });
+
+it("never reports success for a mixed tool and event set from racing reimports", async () => {
+	const { db, submit } = setup();
+	const a = { ...tool, name: "get_alpha" };
+	const b = { ...tool, name: "get_beta" };
+	const eventB = { ...event, name: "created.beta" };
+	const outcomes = await Promise.allSettled([
+		submit({
+			name,
+			definitions: { id: definitionId, tools: [a], events: [event] },
+		}),
+		submit({
+			name,
+			definitions: { id: definitionId, tools: [b], events: [eventB] },
+		}),
+	]);
+	const tools = (await getCatalogMcpTools(db, definitionId)).map(
+		(t) => t.toolName,
+	);
+	const stored = await getCatalogAppById(db, definitionId);
+	const extension = stored?.mcpMetadata?.capabilities?.extensions?.[
+		MCP_EVENTS_EXTENSION
+	] as { events?: unknown } | undefined;
+	const events = JSON.stringify(extension?.events);
+	const consistent =
+		(tools.join() === "get_alpha" && events === JSON.stringify([event])) ||
+		(tools.join() === "get_beta" && events === JSON.stringify([eventB]));
+	if (outcomes.every((o) => o.status === "fulfilled"))
+		expect(consistent).toBe(true);
+	expect(outcomes.some((o) => o.status === "fulfilled")).toBe(true);
+});
