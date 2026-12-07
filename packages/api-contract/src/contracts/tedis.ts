@@ -81,6 +81,8 @@ import {
 	TediRuntimeOutboxDiagnosticResponseSchema,
 	TediRuntimeRecoveryQuerySchema,
 	TediRuntimeRecoveryDiagnosticResponseSchema,
+	TelegramSecretPilotPhaseSchema,
+	TelegramSecretPilotReceiptSchema,
 	TediSchema,
 	TediStatusSchema,
 	TediSendMessageResponseSchema,
@@ -567,6 +569,20 @@ export const tedisContract = oc
 			})
 			.input(TediIdParamSchema.extend(TediRuntimeRecoveryQuerySchema.shape))
 			.output(TediRuntimeRecoveryDiagnosticResponseSchema),
+
+		runTelegramSecretPilot: oc
+			.route({
+				method: "POST",
+				path: "/{tediId}/telegram-secret-pilot",
+				summary: "Run one step of the owner-local Telegram token pilot",
+				description:
+					"Platform-admin-only, for the one tedi the operator designated. Moves its Telegram bot token between the shared secret store and the tedi's own store, or checks it there. Returns counters and denial codes, never the token or its ciphertext.",
+				tags: ["internal"],
+			})
+			.input(
+				TediIdParamSchema.extend({ phase: TelegramSecretPilotPhaseSchema }),
+			)
+			.output(TelegramSecretPilotReceiptSchema),
 
 		inspectRuntimeOutbox: oc
 			.route({

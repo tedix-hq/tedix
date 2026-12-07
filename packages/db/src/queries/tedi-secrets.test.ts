@@ -21,6 +21,7 @@ import {
 	upsertTediAccessKeySecrets,
 	upsertTediSecret,
 } from "./tedi-secrets";
+import { clearLegacyTelegramChannelToken, getTediById } from "./tedis";
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`tedi secrets (${store})`, () => {
@@ -87,6 +88,26 @@ for (const store of ["d1", "postgres"] as const)
 		}, 30_000);
 		afterAll(async () => {
 			await close?.();
+		});
+
+		it("scrubs the legacy Telegram token only for the designated owner", async () => {
+			const table = coreTable(db, tedis);
+			const config = {
+				telegram: { enabled: true, botToken: "old-example-token" },
+				signal: { enabled: false },
+			};
+			await db
+				.update(table)
+				.set({ channels: config })
+				.where(eq(table.id, "crud"));
+			const stored = async () => (await getTediById(db, "crud"))?.channels;
+			await clearLegacyTelegramChannelToken(db, "wrong-owner", "crud");
+			expect(await stored()).toEqual(config);
+			await clearLegacyTelegramChannelToken(db, "org", "crud");
+			expect(await stored()).toEqual({
+				telegram: { enabled: true },
+				signal: { enabled: false },
+			});
 		});
 
 		it("discovers only old keys for live identity-backed tedis", async () => {

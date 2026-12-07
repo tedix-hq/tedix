@@ -865,6 +865,50 @@ export const TediRuntimeRecoveryDiagnosticResponseSchema = z.object({
 export type TediRuntimeRecoveryDiagnosticResponse = z.infer<
 	typeof TediRuntimeRecoveryDiagnosticResponseSchema
 >;
+/**
+ * One operator step of the owner-local Telegram token pilot. `migrate` copies
+ * the token from the shared secret store into the tedi's own store, `retire`
+ * removes the shared copy, and `rollback` puts the current token back.
+ */
+export const TelegramSecretPilotPhaseSchema = z.enum([
+	"status",
+	"migrate",
+	"retire",
+	"rotate",
+	"verify",
+	"rollback",
+]);
+const TelegramSecretPilotCodeSchema = z.string().regex(/^[a-z_]{1,64}$/);
+/** What the runtime reports for one step. `legacyCiphertext` stays inside the API. */
+export const TelegramSecretPilotRuntimeReceiptSchema = z.object({
+	ok: z.literal(true),
+	objectId: z.string().min(1).max(128).optional(),
+	deployedSha: z.string().min(1).max(64).optional(),
+	revision: z.number().int().nonnegative().optional(),
+	hasSecret: z.boolean().optional(),
+	currentKeyOnly: z.boolean().nullable().optional(),
+	denials: z.array(TelegramSecretPilotCodeSchema).max(16).optional(),
+	restore: z
+		.object({
+			revision: z.number().int().positive(),
+			matches: z.literal(true),
+			staleCheckpoint: TelegramSecretPilotCodeSchema,
+		})
+		.optional(),
+	legacyCiphertext: z.string().min(1).max(20_000).optional(),
+});
+/** Counters and denial codes only: never the token, its ciphertext or a hint. */
+export const TelegramSecretPilotReceiptSchema =
+	TelegramSecretPilotRuntimeReceiptSchema.omit({
+		legacyCiphertext: true,
+	}).extend({
+		phase: TelegramSecretPilotPhaseSchema,
+		/** Whether the shared secret store still holds a copy of the token. */
+		sharedCopyPresent: z.boolean(),
+	});
+export type TelegramSecretPilotReceipt = z.infer<
+	typeof TelegramSecretPilotReceiptSchema
+>;
 /** Fixed, payload-free reason the runtime gives when it cannot read the session. */
 export const TediRuntimeRecoveryFailureCodeSchema = z.enum([
 	"pi_recovery_invalid_query",

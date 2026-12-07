@@ -8,6 +8,7 @@ import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { buildRuntimeUrl } from "@tedix/db/utils/tedi-routing";
+import { isTelegramSecretPilotTarget } from "@tedix/db/utils/telegram-secret-pilot";
 import {
 	buildProvisioningConfig,
 	type ProvisioningConfig,
@@ -70,13 +71,20 @@ const CHANNEL_SECRET_KEYS = new Set([
 ]);
 
 /** Redact secret values from parsed channels JSON, preserving structure */
-export function redactChannelSecrets(channels: unknown): unknown {
+export function redactChannelSecrets(
+	channels: unknown,
+	omitSecrets = false,
+): unknown {
 	if (!channels || typeof channels !== "object") return channels;
-	if (Array.isArray(channels)) return channels.map(redactChannelSecrets);
+	if (Array.isArray(channels))
+		return channels.map((channel) =>
+			redactChannelSecrets(channel, omitSecrets),
+		);
 	const result: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(
 		channels as Record<string, unknown>,
 	)) {
+		if (omitSecrets && CHANNEL_SECRET_KEYS.has(key)) continue;
 		if (
 			CHANNEL_SECRET_KEYS.has(key) &&
 			typeof value === "string" &&
@@ -84,7 +92,7 @@ export function redactChannelSecrets(channels: unknown): unknown {
 		) {
 			result[key] = `${value.slice(0, 4)}…${value.slice(-4)}`;
 		} else if (typeof value === "object" && value !== null) {
-			result[key] = redactChannelSecrets(value);
+			result[key] = redactChannelSecrets(value, omitSecrets);
 		} else {
 			result[key] = value;
 		}
@@ -92,10 +100,30 @@ export function redactChannelSecrets(channels: unknown): unknown {
 	return result;
 }
 
+function projectPilotChannels(channels: unknown): unknown {
+	if (typeof channels === "string") {
+		try {
+			channels = JSON.parse(channels);
+		} catch {
+			return null;
+		}
+	}
+	if (!channels || typeof channels !== "object") return null;
+	const { telegram, ...others } = channels as Record<string, unknown>;
+	return {
+		...(redactChannelSecrets(others) as object),
+		...(telegram === undefined
+			? {}
+			: { telegram: redactChannelSecrets(telegram, true) }),
+	};
+}
+
 export function toTediDto(
 	tedi: Tedi,
 	options?: {
-		env?: Pick<CloudflareEnv, "ENVIRONMENT" | "DESCOPE_PROJECT_ID">;
+		env?: Pick<CloudflareEnv, "ENVIRONMENT" | "DESCOPE_PROJECT_ID"> & {
+			TELEGRAM_SECRET_PILOT?: string;
+		};
 		liveRuntime?: Partial<Pick<TediType, "runtimeStatus" | "lastSeenAt">>;
 		overrides?: Partial<TediType>;
 	},
@@ -123,7 +151,11 @@ export function toTediDto(
 		selfImprovementPolicy: tedi.selfImprovementPolicy,
 		budgets: tedi.budgets,
 		quietHours: tedi.quietHours,
-		channels: redactChannelSecrets(tedi.channels),
+		channels:
+			options?.env &&
+			isTelegramSecretPilotTarget(options.env, tedi.organizationId, tedi.id)
+				? projectPilotChannels(tedi.channels)
+				: redactChannelSecrets(tedi.channels),
 		cronJobs: tedi.cronJobs,
 		installedSkills: tedi.installedSkills,
 		installedPlugins: tedi.installedPlugins,

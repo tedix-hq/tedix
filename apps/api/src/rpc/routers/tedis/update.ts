@@ -25,6 +25,12 @@ import {
 	toTediDto,
 } from "./helpers";
 import { materializeManagedAppAssignments } from "./identity-provisioning";
+import { writePilotTelegramToken } from "./telegram-secret-pilot";
+import {
+	isTelegramSecretPilotTarget,
+	TELEGRAM_SECRET_NAME,
+	withoutLegacyTelegramToken,
+} from "@tedix/db/utils/telegram-secret-pilot";
 
 /**
  * Fields that durably change what a tedi is allowed to do. Invariant: only a
@@ -163,55 +169,39 @@ export const updateTediProcedure = authedTedisOs.update
 		if (data.budgets !== undefined) updateData.budgets = data.budgets;
 		if (data.quietHours !== undefined) updateData.quietHours = data.quietHours;
 		if (data.channels !== undefined) {
-			// Extract bot tokens from channels and save as encrypted secrets.
-			// Tokens are the single source of truth in tedi_secrets, not in the
-			// channels column. Strip botToken/appToken before persisting to D1.
-			const channelsObj = data.channels as Record<
-				string,
-				Record<string, unknown>
-			> | null;
+			const channelsObj = data.channels;
+			const telegram = channelsObj?.telegram;
+			const token = telegram?.botToken;
 			const masterKey = context.env.SECRETS_MASTER_KEY;
-			if (channelsObj && masterKey) {
-				const tokenMappings: Array<{
-					channel: string;
-					field: string;
-					secretName: string;
-				}> = [
-					{
-						channel: "telegram",
-						field: "botToken",
-						secretName: "TELEGRAM_BOT_TOKEN",
-					},
-				];
-				for (const { channel, field, secretName } of tokenMappings) {
-					const channelConfig = channelsObj[channel];
-					if (!channelConfig) continue;
-					const tokenValue = channelConfig[field];
-					if (
-						typeof tokenValue === "string" &&
-						tokenValue.length > 0 &&
-						!tokenValue.includes("…")
-					) {
-						// Save as encrypted secret
-						const encrypted = await encryptTediSecret(
-							masterKey,
-							tediId,
-							tokenValue,
-						);
-						await upsertTediSecret(
-							context.db,
-							tediId,
-							secretName,
-							encrypted,
-							null,
-							null,
-						);
-						// Strip from channels object (don't store plaintext in D1)
-						delete channelConfig[field];
-					}
+			const ownerLocal = isTelegramSecretPilotTarget(
+				context.env,
+				existingTedi.organizationId,
+				tediId,
+			);
+			if (
+				telegram &&
+				typeof token === "string" &&
+				token &&
+				!token.includes("…")
+			) {
+				if (ownerLocal) {
+					await writePilotTelegramToken(context, existingTedi, token);
+				} else if (masterKey) {
+					await upsertTediSecret(
+						context.db,
+						tediId,
+						TELEGRAM_SECRET_NAME,
+						await encryptTediSecret(masterKey, tediId, token),
+						null,
+						null,
+					);
+					delete telegram.botToken;
 				}
 			}
-			updateData.channels = channelsObj;
+			updateData.channels =
+				telegram && ownerLocal
+					? { ...channelsObj, telegram: withoutLegacyTelegramToken(telegram) }
+					: channelsObj;
 		}
 		if (data.cronJobs !== undefined) {
 			const entitlement = await getRuntimeEntitlement(
@@ -407,7 +397,7 @@ export const updateTediProcedure = authedTedisOs.update
 			}
 		}
 
-		return toTediDto(tedi);
+		return toTediDto(tedi, { env: context.env });
 	});
 
 // =============================================================================

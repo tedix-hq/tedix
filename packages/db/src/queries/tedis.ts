@@ -455,6 +455,42 @@ export async function updateTedi(
 	return results[0];
 }
 
+/** Remove the legacy Telegram credential without replacing other channel settings. */
+export async function clearLegacyTelegramChannelToken(
+	db: DbClient,
+	orgId: string,
+	tediId: string,
+): Promise<void> {
+	const table = coreTable(db, schemaTedis);
+	const postgres = coreStore(db) === "postgres";
+	const decoded = postgres
+		? table.channels
+		: sql`CASE WHEN json_type(${table.channels}) = 'text'
+				AND json_valid(json_extract(${table.channels}, '$'))
+			THEN json_extract(${table.channels}, '$') ELSE ${table.channels} END`;
+	const path = ["telegram", "botToken"];
+	const alternatePath = ["telegram", "bot_token"];
+	await db
+		.update(table)
+		.set({
+			channels: postgres
+				? sql`${decoded} #- '{telegram,botToken}' #- '{telegram,bot_token}' #- '{telegram,token}'`
+				: sql`json_remove(${decoded}, '$.telegram.botToken', '$.telegram.bot_token', '$.telegram.token')`,
+			updatedAt: sql`(CURRENT_TIMESTAMP)`,
+		})
+		.where(
+			and(
+				eq(table.id, tediId),
+				eq(table.organizationId, orgId),
+				or(
+					isNotNull(jsonRead(db, decoded, path)),
+					isNotNull(jsonRead(db, decoded, alternatePath)),
+					isNotNull(jsonRead(db, decoded, ["telegram", "token"])),
+				),
+			),
+		);
+}
+
 export interface RetireTediParams {
 	tediId: string;
 	/** ISO-8601 retirement stamp recorded on the row. */

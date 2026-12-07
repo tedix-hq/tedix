@@ -21,6 +21,10 @@ import {
 	generateSecretHint,
 } from "@tedix/db/utils/secrets-encryption";
 import { buildRuntimeUrl } from "@tedix/db/utils/tedi-routing";
+import {
+	isTelegramSecretPilotTarget,
+	TELEGRAM_SECRET_NAME,
+} from "@tedix/db/utils/telegram-secret-pilot";
 import { buildProvisioningConfig, invalidateConfig } from "@tedix/provisioning";
 import {
 	AUTHZ,
@@ -30,6 +34,7 @@ import {
 	withAuth,
 } from "../orpc";
 import { requireTediAccess, type TediAccessPolicy } from "../tedi-access";
+import { writePilotTelegramToken } from "./tedis/telegram-secret-pilot";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 
 const tediSecretsOs = implement(tediSecretsContract).$context<BaseContext>();
@@ -117,9 +122,19 @@ function getMasterKey(env: CloudflareEnv): string {
 export const listTediSecrets = authedOs.list
 	.use(AUTHZ.secretsRead)
 	.handler(async ({ input, context }) => {
-		await requireTediAccess(context, input.tediId, TEDI_SECRETS_TEDI_ACCESS);
-
-		const secrets = await listTediSecretsQuery(context.db, input.tediId);
+		const tedi = await requireTediAccess(
+			context,
+			input.tediId,
+			TEDI_SECRETS_TEDI_ACCESS,
+		);
+		const ownerLocal = isTelegramSecretPilotTarget(
+			context.env,
+			tedi.organizationId,
+			tedi.id,
+		);
+		const secrets = (await listTediSecretsQuery(context.db, tedi.id)).filter(
+			(secret) => !ownerLocal || secret.name !== TELEGRAM_SECRET_NAME,
+		);
 		return {
 			data: secrets,
 			pagination: {
@@ -139,6 +154,29 @@ export const setTediSecret = authedOs.set
 			input.tediId,
 			TEDI_SECRETS_TEDI_ACCESS,
 		);
+		const userId =
+			(context as BaseContext & { user?: { sub: string } }).user?.sub ?? null;
+		if (
+			input.name === TELEGRAM_SECRET_NAME &&
+			isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id)
+		) {
+			// The pilot tedi keeps this token in its own store: no shared row, no hint.
+			const { revision } = await writePilotTelegramToken(
+				context,
+				tedi,
+				input.value,
+			);
+			const now = new Date().toISOString();
+			return {
+				id: `owner-local:${tedi.id}`,
+				name: input.name,
+				hint: null,
+				keyVersion: revision,
+				createdBy: userId,
+				createdAt: now,
+				updatedAt: now,
+			};
+		}
 		const masterKey = getMasterKey(context.env);
 
 		const encryptedValue = await encryptTediSecret(
@@ -147,8 +185,6 @@ export const setTediSecret = authedOs.set
 			input.value,
 		);
 		const hint = generateSecretHint(input.value);
-		const userId =
-			(context as BaseContext & { user?: { sub: string } }).user?.sub ?? null;
 
 		const secret = await upsertTediSecret(
 			context.db,
@@ -178,7 +214,7 @@ export const setTediSecret = authedOs.set
 export const copyTediSecret = authedOs.copy
 	.use(AUTHZ.secretsWrite)
 	.handler(async ({ input, context }) => {
-		await requireTediAccess(
+		const sourceTedi = await requireTediAccess(
 			context,
 			input.sourceTediId,
 			TEDI_SECRETS_TEDI_ACCESS,
@@ -188,11 +224,17 @@ export const copyTediSecret = authedOs.copy
 			input.tediId,
 			TEDI_SECRETS_TEDI_ACCESS,
 		);
-		const source = await getTediSecret(
-			context.db,
-			input.sourceTediId,
-			input.name,
-		);
+		if (
+			input.name === TELEGRAM_SECRET_NAME &&
+			[sourceTedi, targetTedi].some((tedi) =>
+				isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id),
+			)
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The owner-local Telegram token cannot be copied between tedis",
+			);
+		const source = await getTediSecret(context.db, sourceTedi.id, input.name);
 		if (!source)
 			throw createError(ErrorCodes.NOT_FOUND, "Source secret not found");
 
@@ -248,6 +290,14 @@ export const deleteTediSecretProcedure = authedOs.delete
 			throw createError(
 				ErrorCodes.FORBIDDEN,
 				"Secret does not belong to this tedi",
+			);
+		if (
+			existing.name === TELEGRAM_SECRET_NAME &&
+			isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id)
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Use the Telegram pilot retire step to remove the shared copy",
 			);
 
 		const deleted = await deleteTediSecretQuery(context.db, input.secretId);

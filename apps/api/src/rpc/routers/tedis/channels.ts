@@ -3,6 +3,10 @@
  */
 
 import { updateTedi } from "@tedix/db/queries/tedis";
+import {
+	isTelegramSecretPilotTarget,
+	withoutLegacyTelegramToken,
+} from "@tedix/db/utils/telegram-secret-pilot";
 import { AUTHZ, authedTedisOs, requireTediAccess } from "./helpers";
 
 type ChannelType = "telegram" | "signal" | "voice";
@@ -14,7 +18,6 @@ async function validateChannelToken(channel: ChannelType, token: string) {
 			const json = (await res.json()) as {
 				ok: boolean;
 				result?: { username?: string; id?: number };
-				description?: string;
 			};
 			if (json.ok && json.result) {
 				return {
@@ -26,7 +29,7 @@ async function validateChannelToken(channel: ChannelType, token: string) {
 			}
 			return {
 				valid: false,
-				error: json.description ?? "Invalid token",
+				error: "Invalid token",
 			};
 		}
 
@@ -46,10 +49,10 @@ async function validateChannelToken(channel: ChannelType, token: string) {
 		}
 
 		return { valid: false, error: "Unsupported channel" };
-	} catch (err) {
+	} catch {
 		return {
 			valid: false,
-			error: err instanceof Error ? err.message : "Connection failed",
+			error: "Connection failed",
 		};
 	}
 }
@@ -131,6 +134,13 @@ export const updateChannelConfigProcedure = authedTedisOs.updateChannelConfig
 			...currentChannels,
 			[channelKey]: mergedChannelConfig,
 		};
+		if (
+			updatedChannels.telegram &&
+			isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id)
+		)
+			updatedChannels.telegram = withoutLegacyTelegramToken(
+				updatedChannels.telegram,
+			);
 
 		const updateData: Record<string, unknown> = {
 			channels: updatedChannels,

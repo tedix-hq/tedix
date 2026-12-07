@@ -942,6 +942,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"tedis/inspectRuntimeOutbox": "platform:admin",
 	"tedis/inspectRuntimeRecovery": "platform:admin",
 	"tedis/inventoryDeletion": "platform:admin",
+	"tedis/runTelegramSecretPilot": "platform:admin",
 	"tedis/list": "mcp:tedis.read",
 	"tedis/listCallableBySlugs": "platform:admin",
 	"tedis/listCustomDomains": "mcp:tedis.read",

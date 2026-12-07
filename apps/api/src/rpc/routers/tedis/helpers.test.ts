@@ -24,6 +24,22 @@ function baseTedi(overrides: Partial<Tedi>): Tedi {
 }
 
 describe("isolate tedi runtime projection", () => {
+	it("omits a pilot Telegram credential from a legacy channel projection", () => {
+		const tedi = baseTedi({
+			channels: JSON.stringify({
+				telegram: { enabled: true, botToken: "example-legacy-token" },
+			}) as unknown as Tedi["channels"],
+		});
+		const dto = toTediDto(tedi, {
+			env: {
+				ENVIRONMENT: "development",
+				DESCOPE_PROJECT_ID: "test",
+				TELEGRAM_SECRET_PILOT: `${tedi.organizationId}:${tedi.id}`,
+			},
+		});
+		expect(dto.channels).toEqual({ telegram: { enabled: true } });
+	});
+
 	it("does not invent execution or a recent heartbeat for local inventory", async () => {
 		const env = {
 			ENVIRONMENT: "development",

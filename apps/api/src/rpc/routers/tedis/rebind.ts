@@ -1,5 +1,6 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { updateTedi } from "@tedix/db/queries/tedis";
+import { isTelegramSecretPilotTarget } from "@tedix/db/utils/telegram-secret-pilot";
 import { invalidateConfig } from "@tedix/provisioning";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
@@ -82,6 +83,11 @@ export async function performRebindIsolate(
 	context: BaseContext,
 	tedi: Awaited<ReturnType<typeof requireTediAccess>>,
 ): Promise<{ isolateAgentId: string; previous: string }> {
+	if (isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id))
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"Roll back the owner-local Telegram token before rebinding this tedi",
+		);
 	// Fresh-name convention: `{slug}-rebind-{epochMs}`. Date.now() is fine in
 	// apps/api Workers.
 	const { isolateAgentId, previous } = computeRebindAgentId({
