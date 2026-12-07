@@ -29,15 +29,15 @@ function fixture(probe = false, readOnlyProjectIds: string[] = []) {
 	const env = {
 		MCP: {
 			tedi: {
-				work_items_list: vi.fn(async (input: { disposition: string }) =>
+				list_work_items: vi.fn(async (input: { disposition: string }) =>
 					input.disposition === "proposed" ? [stub] : [],
 				),
-				work_item_get: vi
+				get_work_items_by_id: vi
 					.fn()
 					.mockResolvedValue({ workItem: stub, comments: [], evidence: [] }),
 				list_work_attempts: vi.fn().mockResolvedValue({ data: [] }),
 				cancel_work_item: cancel,
-				work_item_comment: vi.fn(),
+				add_work_item_comment: vi.fn(),
 			},
 			work: {
 				list_relations: vi
@@ -96,12 +96,14 @@ describe("daily board hygiene workflow", () => {
 		expect(result.closed).toEqual(["stub"]);
 		expect(f.cancel).toHaveBeenCalledOnce();
 		expect(f.env.MCP.os.patch_os_document).toHaveBeenCalledOnce();
+		expect(f.env.MCP.tedi.add_work_item_comment).toHaveBeenCalledOnce();
 	});
 	it("probe performs no writes", async () => {
 		const f = fixture(true);
 		await f.run();
 		expect(f.cancel).not.toHaveBeenCalled();
 		expect(f.env.MCP.os.patch_os_document).not.toHaveBeenCalled();
+		expect(f.env.MCP.tedi.add_work_item_comment).not.toHaveBeenCalled();
 	});
 	it("preserves Attempts, comments, evidence and dependencies", async () => {
 		for (const field of ["attempt", "comment", "evidence", "dependency"]) {
@@ -111,13 +113,13 @@ describe("daily board hygiene workflow", () => {
 					data: [{ id: "expired-proof" }],
 				});
 			if (field === "comment")
-				f.env.MCP.tedi.work_item_get.mockResolvedValue({
+				f.env.MCP.tedi.get_work_items_by_id.mockResolvedValue({
 					workItem: stub,
 					comments: [{ body: "owner activity" }],
 					evidence: [],
 				});
 			if (field === "evidence")
-				f.env.MCP.tedi.work_item_get.mockResolvedValue({
+				f.env.MCP.tedi.get_work_items_by_id.mockResolvedValue({
 					workItem: stub,
 					comments: [],
 					evidence: [{ uri: "proof" }],
@@ -135,7 +137,7 @@ describe("daily board hygiene workflow", () => {
 
 it("preserves legacy acceptance criteria returned by the fresh detail read", async () => {
 	const f = fixture();
-	f.env.MCP.tedi.work_item_get.mockResolvedValue({
+	f.env.MCP.tedi.get_work_items_by_id.mockResolvedValue({
 		workItem: {
 			...stub,
 			acceptanceContract: {
@@ -162,16 +164,16 @@ it("scans large portfolios without per-project calls and preserves scope", async
 		stub.projectId,
 		...Array.from({ length: 82 }, (_, i) => `fictional-${i}`),
 	];
-	f.env.MCP.tedi.work_items_list.mockImplementation(async (input) =>
+	f.env.MCP.tedi.list_work_items.mockImplementation(async (input) =>
 		input.disposition === "proposed"
 			? [stub, { ...stub, id: "unselected", projectId: "outside-scope" }]
 			: [],
 	);
 	const result = await f.run();
 	expect(result.reviewed).toBe(1);
-	expect(f.env.MCP.tedi.work_items_list).toHaveBeenCalledTimes(2);
+	expect(f.env.MCP.tedi.list_work_items).toHaveBeenCalledTimes(2);
 	expect(
-		f.env.MCP.tedi.work_items_list.mock.calls.every(
+		f.env.MCP.tedi.list_work_items.mock.calls.every(
 			([input]) => !("projectId" in input),
 		),
 	).toBe(true);
@@ -180,10 +182,11 @@ it("scans large portfolios without per-project calls and preserves scope", async
 
 it("stops an oversized scan before any writes", async () => {
 	const f = fixture();
-	f.env.MCP.tedi.work_items_list.mockResolvedValue(
+	f.env.MCP.tedi.list_work_items.mockResolvedValue(
 		Array.from({ length: 100 }, (_, i) => ({ ...stub, id: `stub-${i}` })),
 	);
 	await expect(f.run()).rejects.toThrow("1000-item scan limit");
 	expect(f.cancel).not.toHaveBeenCalled();
 	expect(f.env.MCP.os.patch_os_document).not.toHaveBeenCalled();
+	expect(f.env.MCP.tedi.add_work_item_comment).not.toHaveBeenCalled();
 });
