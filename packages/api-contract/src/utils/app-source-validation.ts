@@ -13,20 +13,8 @@ export class AppSourceValidationError extends Error {
 	}
 }
 
-/** Parse every JavaScript, TypeScript, and TSX file before asking the isolated runtime to link App. */
-export async function validateAppSource(
-	dryLoad: (
-		files: Record<string, string>,
-		compatibilityDate: string | undefined,
-	) => Promise<Response>,
-	files: Record<string, string>,
-	compatibilityDate?: unknown,
-) {
-	AppRuntimeFilesSchema.parse(files);
-	const config = AppRuntimeConfigSchema.parse({
-		version: 1,
-		compatibilityDate,
-	});
+/** Parse every JavaScript, TypeScript, and TSX file, including unlinked files. */
+export function validateAppModuleSyntax(files: Record<string, string>) {
 	for (const [path, source] of Object.entries(files)) {
 		if (
 			!path.endsWith(".js") &&
@@ -51,6 +39,22 @@ export async function validateAppSource(
 			);
 		}
 	}
+}
+
+export async function validateAppSource(
+	dryLoad: (
+		files: Record<string, string>,
+		compatibilityDate: string | undefined,
+	) => Promise<Response>,
+	files: Record<string, string>,
+	compatibilityDate?: unknown,
+) {
+	AppRuntimeFilesSchema.parse(files);
+	const config = AppRuntimeConfigSchema.parse({
+		version: 1,
+		compatibilityDate,
+	});
+	validateAppModuleSyntax(files);
 	const response = await dryLoad(files, config.compatibilityDate);
 	if (response.status === 400)
 		throw new AppSourceValidationError(

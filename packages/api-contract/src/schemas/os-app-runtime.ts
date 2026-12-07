@@ -80,6 +80,10 @@ export const AppRuntimeFilesSchema = z
 	);
 export type AppRuntimeFiles = z.infer<typeof AppRuntimeFilesSchema>;
 
+export const APP_SOURCE_VALIDATION_VERSION = 1;
+export const APP_SOURCE_VALIDATION_VERSION_HEADER =
+	"X-Tedix-App-Source-Validation";
+
 export const AppRuntimeMethodSchema = z
 	.string()
 	.regex(/^[a-zA-Z][a-zA-Z0-9]{0,79}$/)

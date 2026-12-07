@@ -1,8 +1,16 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	APP_SOURCE_VALIDATION_VERSION,
+	APP_SOURCE_VALIDATION_VERSION_HEADER,
+} from "@tedix/api-contract/schemas/os-app-runtime";
 import { handleWorkspaceAppValidate } from "../../src/workspace-app-route";
 
-function validate(server: string, extra: Record<string, string> = {}) {
+function validate(
+	server: string,
+	extra: Record<string, string> = {},
+	syntaxVersion?: number,
+) {
 	return handleWorkspaceAppValidate(
 		new Request("https://runtime/__internal/workspace-app/validate", {
 			method: "POST",
@@ -12,6 +20,7 @@ function validate(server: string, extra: Record<string, string> = {}) {
 			},
 			body: JSON.stringify({
 				files: { "server.js": server, "client.js": "", ...extra },
+				syntaxVersion,
 			}),
 		}),
 		env as unknown as { LOADER: WorkerLoader },
@@ -19,6 +28,33 @@ function validate(server: string, extra: Record<string, string> = {}) {
 }
 
 describe("app dry-load", () => {
+	it.each(["server.js", "client.js", "helper.js"])(
+		"reports syntax errors in %s before loading the app",
+		async (path) => {
+			const loader = { get: vi.fn() };
+			const response = await handleWorkspaceAppValidate(
+				new Request("https://runtime/__internal/workspace-app/validate", {
+					method: "POST",
+					headers: { "X-Service-Binding": "true" },
+					body: JSON.stringify({
+						files: {
+							"server.js": "export class App {}",
+							"client.js": "",
+							[path]: "// first line\nconst value = ;",
+						},
+						syntaxVersion: APP_SOURCE_VALIDATION_VERSION,
+					}),
+				}),
+				{ LOADER: loader as never },
+			);
+			expect(response.status).toBe(400);
+			expect(response.headers.get(APP_SOURCE_VALIDATION_VERSION_HEADER)).toBe(
+				String(APP_SOURCE_VALIDATION_VERSION),
+			);
+			expect(await response.text()).toContain(`${path}:2:15:`);
+			expect(loader.get).not.toHaveBeenCalled();
+		},
+	);
 	it("keeps fresh validation IDs, lazy manifests and exact loader results", async () => {
 		const log = vi.spyOn(console, "log").mockImplementation(() => {});
 		const keys: string[] = [];
@@ -71,8 +107,12 @@ describe("app dry-load", () => {
 		const response = await validate(
 			"import { value } from './helper.js'; export class App { constructor() { throw new Error('must not run'); } count() { return value; } }",
 			{ "helper.js": "export const value = 1;" },
+			APP_SOURCE_VALIDATION_VERSION,
 		);
 		expect(response.status).toBe(200);
+		expect(response.headers.get(APP_SOURCE_VALIDATION_VERSION_HEADER)).toBe(
+			String(APP_SOURCE_VALIDATION_VERSION),
+		);
 	});
 	it("dry-loads supported text and JSON source files as exact importable strings", async () => {
 		const response = await validate(

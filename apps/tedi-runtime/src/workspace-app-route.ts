@@ -1,5 +1,13 @@
-import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
+import {
+	APP_SOURCE_VALIDATION_VERSION,
+	APP_SOURCE_VALIDATION_VERSION_HEADER,
+	AppRuntimeFilesSchema,
+} from "@tedix/api-contract/schemas/os-app-runtime";
 import { loadAppRuntimeWorker } from "@tedix/api-contract/utils/app-runtime";
+import {
+	AppSourceValidationError,
+	validateAppModuleSyntax,
+} from "@tedix/api-contract/utils/app-source-validation";
 import { withDynamicWorkerLoaderDiagnostics } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import { z } from "zod";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
@@ -186,26 +194,39 @@ export async function handleWorkspaceAppValidate(
 				.string()
 				.regex(/^\d{4}-\d{2}-\d{2}$/)
 				.optional(),
+			syntaxVersion: z.literal(APP_SOURCE_VALIDATION_VERSION).optional(),
 		})
 		.strict()
 		.safeParse(await request.json().catch(() => null));
 	if (!parsed.success)
 		return new Response("Invalid app source", { status: 400 });
+	const { files, compatibilityDate, syntaxVersion } = parsed.data;
+	let response: Response;
 	try {
+		if (syntaxVersion !== undefined) validateAppModuleSyntax(files);
 		const worker = loadAppRuntimeWorker(
 			withDynamicWorkerLoaderDiagnostics(env.LOADER, {
 				surface: "workspace_app_validation",
 				reason: "workspace_app_validation",
 			}),
 			`validate:${crypto.randomUUID()}`,
-			parsed.data.files,
-			{ compatibilityDate: parsed.data.compatibilityDate, validation: true },
+			files,
+			{ compatibilityDate, validation: true },
 		);
-		return await worker.getEntrypoint().fetch(new Request("https://validate/"));
+		response = await worker
+			.getEntrypoint()
+			.fetch(new Request("https://validate/"));
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		return new Response(`server.js:1:1: App dry-load failed: ${message}`, {
-			status: 400,
-		});
+		response = new Response(
+			error instanceof AppSourceValidationError
+				? message
+				: `server.js:1:1: App dry-load failed: ${message}`,
+			{ status: 400 },
+		);
 	}
+	if (syntaxVersion === undefined) return response;
+	const headers = new Headers(response.headers);
+	headers.set(APP_SOURCE_VALIDATION_VERSION_HEADER, String(syntaxVersion));
+	return new Response(response.body, { status: response.status, headers });
 }
