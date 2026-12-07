@@ -623,6 +623,17 @@ export async function listWorkItemsPage(
 			: undefined;
 	if (executors && (executors.length < 1 || executors.length > 10))
 		throw new Error("Executor filter requires between 1 and 10 values");
+	// Accepted Work no one assigned is the default lane's: an any-local filter
+	// lists it, so older backlog and every kind reaches a lane without a rewrite.
+	const defaultLane =
+		options.dispatchReadyOnly === true &&
+		!options.executorType &&
+		executors?.includes("any-local") === true;
+	const executorLess = and(
+		isNull(storeWorkItems.executorType),
+		isNull(storeWorkItems.executorId),
+		isNull(storeWorkItems.dispatchState),
+	);
 	const filters = [
 		options.projectId === undefined
 			? undefined
@@ -644,6 +655,7 @@ export async function listWorkItemsPage(
 		// the shape the dispatch index already serves.
 		executors
 			? or(
+					defaultLane ? executorLess : undefined,
 					...executors.map((executor) => {
 						if (options.executorType)
 							return and(
@@ -663,7 +675,9 @@ export async function listWorkItemsPage(
 				? eq(storeWorkItems.executorType, options.executorType)
 				: undefined,
 		options.dispatchReadyOnly
-			? sql`${storeWorkItems.dispatchState} = 'ready'`
+			? defaultLane
+				? or(sql`${storeWorkItems.dispatchState} = 'ready'`, executorLess)
+				: sql`${storeWorkItems.dispatchState} = 'ready'`
 			: undefined,
 		options.dispatchReadyOnly
 			? and(
@@ -869,7 +883,11 @@ export async function listWorkItemsPage(
 	return {
 		data: rows.map((row) => {
 			const { filteredTotal: _filteredTotal, ...item } = row;
-			return normalizeWorkItemRow(item);
+			return normalizeWorkItemRow(
+				defaultLane && !item.executorType && !item.executorId
+					? { ...item, executorType: "external_agent", executorId: "any-local" }
+					: item,
+			);
 		}),
 		total,
 	};
@@ -1078,12 +1096,8 @@ export async function acceptWorkItem(
 	const executorReference =
 		prior.executorType && prior.executorId
 			? { type: prior.executorType, id: prior.executorId }
-			: // Accepted coding Work with no executor would be listed by no lane.
-				useAuto ||
-				  prior.workKind === "stewardship" ||
-				  prior.workKind === "coding"
-				? ({ type: "external_agent", id: "any-local" } as const)
-				: undefined;
+			: // Accepted Work of any kind with no executor would be listed by no lane.
+				({ type: "external_agent", id: "any-local" } as const);
 	const executor = executorReference?.id;
 	const dispatch =
 		prior.dispatchState !== "held" &&

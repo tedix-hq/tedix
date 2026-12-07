@@ -6705,7 +6705,17 @@ export class LaneDispatcher {
 					);
 					return;
 				} catch (error) {
-					this.failoverRetryAt.set(retainedKey, Date.now() + DEFERRED_RETRY_MS);
+					// Work that must stay on its assigned tool stays so for this
+					// revision; only a changed revision can make it eligible. Other
+					// refusals (held, changed, waiting) are temporary.
+					this.failoverRetryAt.set(
+						retainedKey,
+						/requires its assigned executor or is not eligible/.test(
+							String(error),
+						)
+							? Number.MAX_SAFE_INTEGER
+							: Date.now() + DEFERRED_RETRY_MS,
+					);
 					this.log("reassignment-retained", item.id, String(error));
 				}
 			}

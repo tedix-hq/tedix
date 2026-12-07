@@ -716,6 +716,31 @@ it("pages server-selected lanes and keeps held or malformed plans out of dispatc
 	).toBe(5);
 });
 
+it("lists accepted Work with no executor for the any-local lane, never held Work", async () => {
+	insert({ id: idFor(0), disposition: "accepted" });
+	insert({ id: idFor(1), disposition: "accepted" });
+	sqlite
+		.prepare("UPDATE work_items SET dispatch_state = 'held' WHERE id = ?")
+		.run(idFor(1));
+	const open = await listWorkItemsPage(db, {
+		orgId: ORG,
+		executor: ["codex", "any-local"],
+		dispatchReadyOnly: true,
+	});
+	expect(open.data.map((r) => [r.id, r.executorId])).toEqual([
+		[idFor(0), "any-local"],
+	]);
+	expect(
+		(
+			await listWorkItemsPage(db, {
+				orgId: ORG,
+				executor: "codex",
+				dispatchReadyOnly: true,
+			})
+		).data,
+	).toEqual([]);
+});
+
 it("filters an executor set before pagination and count, preserving org scope", async () => {
 	for (const [n, executor] of [
 		"codex",
