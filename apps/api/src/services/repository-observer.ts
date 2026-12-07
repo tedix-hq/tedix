@@ -581,6 +581,9 @@ async function recordRepositoryEvent(
 		},
 	});
 	if (!row) throw new ORPCError("INTERNAL_SERVER_ERROR");
+	// A new failure on an open incident needs its own turn. Retries reuse the
+	// same failure id so they cannot start duplicate turns.
+	const ciWakeKey = incidentKey ? id : row.id;
 	id = row.id;
 	const receipt = {
 		observationId: id,
@@ -622,7 +625,7 @@ async function recordRepositoryEvent(
 			config.ownerTediId,
 			id,
 			event.kind === "ci_red"
-				? id
+				? ciWakeKey
 				: await observerId(`${id}:${JSON.stringify(event)}`),
 			config.instructions,
 			{ observationId: id, event, lessons: row.metadata?.lessons },

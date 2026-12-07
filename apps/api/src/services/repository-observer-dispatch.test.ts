@@ -37,6 +37,7 @@ vi.mock("@tedix/db/queries/repository-observer", () => ({
 	settleRecoveredRepositoryCiObservations: deps.settleCi,
 	settleRecoveredRepositoryShipObservations: deps.settleShip,
 	claimRepositoryObserverWake: async () => true,
+	releaseRepositoryObserverWake: async () => {},
 }));
 vi.mock("@tedix/db/queries/skill-schedules", () => ({
 	getSkillSchedule: deps.schedule,
@@ -237,6 +238,44 @@ it.each([{ enabled: false }, undefined])(
 		expect(project.metadata.factory).toEqual({ skillId: "factory-skill" });
 	},
 );
+
+it("wakes for a new CI failure on the same incident after its previous turn failed", async () => {
+	const red = {
+		...event,
+		kind: "ci_red" as const,
+		surface: "hosted-full",
+	};
+	const failedRun = (run: number) => ({
+		...red,
+		evidenceUrl: `https://github.com/example/product/actions/runs/${run}`,
+		summary: `Hosted suite failed
+Workspace tests: failure https://github.com/example/product/actions/runs/${run}/job/12`,
+	});
+	let incidentId: string | undefined;
+	deps.create.mockImplementation(async (_db, input) => ({
+		id: (incidentId ??= input.id),
+		disposition: "proposed",
+	}));
+	deps.enqueue.mockImplementation(async ({ idempotencyKey }) => ({
+		status: idempotencyKey === incidentId ? "failed" : "queued",
+	}));
+
+	await expect(
+		observeRepositoryEvent(context, "org-example", failedRun(123)),
+	).rejects.toThrow("Observer dispatch failed");
+	const next = failedRun(124);
+	for (const delivery of [next, next]) {
+		await expect(
+			observeRepositoryEvent(context, "org-example", delivery),
+		).resolves.toMatchObject({ observationId: incidentId, status: "queued" });
+	}
+	const [first, second, retry] = deps.enqueue.mock.calls.map(
+		([input]) => input,
+	);
+	expect(second.conversationId).toBe(first.conversationId);
+	expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+	expect(retry.idempotencyKey).toBe(second.idempotencyKey);
+});
 
 it.each([{ repository: "attacker/fork" }, { branch: "other" }])(
 	"independent policy still rejects mismatched events %s",
