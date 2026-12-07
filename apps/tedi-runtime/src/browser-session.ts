@@ -288,7 +288,12 @@ export function createTediBrowserSession(
 			loader: options.loader,
 			name: "tedi-native-browser",
 			quickActions: { maxChars: 0 },
-			session: { mode: "dynamic", key: options.dynamicSessionKey },
+			session: {
+				mode: "dynamic",
+				...(options.dynamicSessionKey === undefined
+					? {}
+					: { key: options.dynamicSessionKey }),
+			},
 		});
 		return {
 			mode: "dynamic",
