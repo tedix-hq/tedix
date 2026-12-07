@@ -22,6 +22,25 @@ try {
 	const { page, frame, editor } = await tabs.open();
 	const handle = frame.locator(".doc-handle");
 	const blocks = () => editor.locator("> p, > h2").allTextContents();
+	// Editor edits land after the keypress returns; wait for the expected state.
+	const settles = async <T>(
+		read: () => Promise<T>,
+		want: T,
+		message: string,
+	) => {
+		const deadline = Date.now() + 10_000;
+		let got = await read();
+		while (Date.now() < deadline) {
+			try {
+				assert.deepEqual(got, want);
+				return;
+			} catch {
+				await page.waitForTimeout(50);
+				got = await read();
+			}
+		}
+		assert.deepEqual(got, want, message);
+	};
 
 	assert.deepEqual(await blocks(), ["First", "Second", "Third"]);
 	const last = editor.locator("> p").last();
@@ -36,8 +55,8 @@ try {
 	await page.mouse.move(grip.x + 4, first.y + 4, { steps: 8 });
 	await frame.locator(".doc-drop").waitFor();
 	await page.mouse.up();
-	assert.deepEqual(
-		await blocks(),
+	await settles(
+		blocks,
 		["Third", "First", "Second"],
 		"the dragged block moves first and the other blocks keep their order",
 	);
@@ -54,7 +73,11 @@ try {
 	await editor.locator("> h2").hover();
 	await handle.click();
 	await menu.getByRole("menuitem", { name: /^Duplicate/ }).click();
-	assert.equal(await editor.locator("> h2", { hasText: "Third" }).count(), 2);
+	await settles(
+		() => editor.locator("> h2", { hasText: "Third" }).count(),
+		2,
+		"duplicate adds a second heading",
+	);
 
 	// Delete the two headings so the unselected paragraphs remain at the end.
 	// TipTap adds an empty paragraph when a deletion leaves a heading last.
@@ -66,11 +89,23 @@ try {
 	await page.keyboard.press("Escape");
 	await editor.locator("> h2.doc-block-selected").last().waitFor();
 	await page.keyboard.press("Shift+ArrowUp");
-	assert.equal(await frame.locator(".doc-block-selected").count(), 2);
-	assert.equal(await editor.locator("> h2.doc-block-selected").count(), 2);
+	await settles(
+		() => frame.locator(".doc-block-selected").count(),
+		2,
+		"Shift+ArrowUp selects two blocks",
+	);
+	await settles(
+		() => editor.locator("> h2.doc-block-selected").count(),
+		2,
+		"both selected blocks are headings",
+	);
 	await page.keyboard.press("Backspace");
-	assert.equal(await editor.locator("> *").count(), count - 2);
-	assert.deepEqual(await blocks(), ["First", "Second"]);
+	await settles(
+		() => editor.locator("> *").count(),
+		count - 2,
+		"Backspace deletes both selected blocks",
+	);
+	await settles(blocks, ["First", "Second"], "the paragraphs remain");
 
 	// "+" adds a line below and opens the insert menu on it (a narrow pane
 	// has no room for "+" in the margin, so it only shows when there is).
