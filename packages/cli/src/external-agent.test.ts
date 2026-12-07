@@ -208,6 +208,8 @@ describe("external-agent CLI session", () => {
 					await gate;
 					return new Response("ready");
 				}
+				if (new URL(request.url).pathname === "/token")
+					return Response.json({ access_token: "m2m-exchange-bearer" });
 				exchanges++;
 				await Bun.sleep(250);
 				return Response.json(payload, { status: 201 });
@@ -230,8 +232,7 @@ describe("external-agent CLI session", () => {
 			principalId: PRINCIPAL,
 			key: "codex-ada",
 			displayName: "Ada Codex",
-			apiKeyId: "22222222-2222-4222-8222-222222222222",
-			rawApiKey: "sk_external_test",
+			aihClient: { ...M2M, tokenUrl: new URL("/token", server.url).href },
 			scopes: ["mcp:work.write"],
 			mcpUrl,
 			createdAt: startedAt,
@@ -306,8 +307,7 @@ describe("external-agent CLI session", () => {
 			principalId: PRINCIPAL,
 			key: "codex-test",
 			displayName: "Test Codex",
-			apiKeyId: "22222222-2222-4222-8222-222222222222",
-			rawApiKey: "sk_external_test",
+			aihClient: M2M,
 			scopes: ["mcp:work.write"],
 			mcpUrl: "https://example.test/mcp",
 			createdAt: "2026-07-22T00:00:00.000Z",
@@ -335,8 +335,7 @@ describe("external-agent CLI session", () => {
 			principalId: PRINCIPAL,
 			key: "codex-ada",
 			displayName: "Ada Codex",
-			apiKeyId: "22222222-2222-4222-8222-222222222222",
-			rawApiKey: "sk_external_secret",
+			aihClient: M2M,
 			scopes: ["platform:admin"],
 			mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			createdAt: "2026-07-22T00:00:00.000Z",
@@ -359,7 +358,7 @@ describe("external-agent CLI session", () => {
 			resolveExternalAgentAuth({
 				workspace: "tedix",
 				selector: "codex-ada",
-				fetch: async () => {
+				fetch: m2mFetch(async () => {
 					calls += 1;
 					return Response.json(
 						{
@@ -368,7 +367,7 @@ describe("external-agent CLI session", () => {
 						},
 						{ status: 403 },
 					);
-				},
+				}),
 			}),
 		).rejects.toThrow(
 			"External-agent credential does not match the registered principal. Run `tedix agent status` and have an owner inspect the principal credential binding before retrying. The local session is unchanged.",
@@ -387,8 +386,7 @@ describe("external-agent CLI session", () => {
 			principalId: PRINCIPAL,
 			key: "codex-ada",
 			displayName: "Ada Codex",
-			apiKeyId: "22222222-2222-4222-8222-222222222222",
-			rawApiKey: "sk_external_secret",
+			aihClient: M2M,
 			scopes: ["platform:admin"],
 			mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			createdAt: "2026-07-22T00:00:00.000Z",
@@ -410,7 +408,7 @@ describe("external-agent CLI session", () => {
 			resolveExternalAgentAuth({
 				workspace: "tedix",
 				selector: "codex-ada",
-				fetch: async () =>
+				fetch: m2mFetch(async () =>
 					Response.json(
 						{
 							error: "Session exchange rejected",
@@ -418,6 +416,7 @@ describe("external-agent CLI session", () => {
 						},
 						{ status: 409 },
 					),
+				),
 			}),
 		).rejects.toThrow(
 			'External Agent-Session "codex:session-1" has ended and cannot be reopened.\nThe stale local session was removed.\nStart a fresh immutable session before retrying:\n  export TEDIX_AGENT_SESSION="codex:$(uuidgen',
@@ -435,7 +434,7 @@ describe("external-agent CLI session", () => {
 				modelProvider: "openai",
 				modelId: "gpt-5.6",
 				modelVersion: "2026-07-22",
-				fetch: async () =>
+				fetch: m2mFetch(async () =>
 					Response.json(
 						{
 							error: "Session exchange rejected",
@@ -443,6 +442,7 @@ describe("external-agent CLI session", () => {
 						},
 						{ status: 409 },
 					),
+				),
 			}),
 		).rejects.toThrow(
 			'External Agent-Session "codex:session-1" has ended and cannot be reopened.\nStart a fresh immutable session before retrying:',
@@ -459,8 +459,7 @@ describe("external-agent CLI session", () => {
 			principalId: PRINCIPAL,
 			key: "codex-ada",
 			displayName: "Ada Codex",
-			apiKeyId: "22222222-2222-4222-8222-222222222222",
-			rawApiKey: "sk_external_secret",
+			aihClient: M2M,
 			scopes: ["platform:admin"],
 			mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			createdAt: "2026-07-22T00:00:00.000Z",
@@ -476,12 +475,12 @@ describe("external-agent CLI session", () => {
 			modelProvider: "openai",
 			modelId: "gpt-5.6",
 			modelVersion: "2026-07-22",
-			fetch: async () => {
+			fetch: m2mFetch(async () => {
 				attempts += 1;
 				return attempts === 1
 					? Response.json({ error: "Session exchange failed" }, { status: 503 })
 					: exchangeResponse();
-			},
+			}),
 			createClient: () => ({
 				runCode: async () => ({ result: { success: true } }),
 				close: async () => {},
@@ -504,8 +503,7 @@ describe("external-agent CLI session", () => {
 				principalId: PRINCIPAL,
 				key: "codex-ada",
 				displayName: "Ada Codex",
-				apiKeyId: "key-1",
-				rawApiKey: "secret",
+				aihClient: M2M,
 				scopes: ["platform:admin"],
 				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 				createdAt: "2026-07-22T00:00:00.000Z",
@@ -529,14 +527,14 @@ describe("external-agent CLI session", () => {
 					workspace: "tedix",
 					selector: "codex-ada",
 					sessionExchangeTimeoutMs: 50,
-					fetch: async (_url, init) => {
+					fetch: m2mFetch(async (_url, init) => {
 						calls += 1;
 						signal = init?.signal;
 						if (stage === "headers") return new Promise<Response>(() => {});
 						if (stage === "body") return new Response(new ReadableStream());
 						await new Promise((resolve) => setTimeout(resolve, 80));
 						return Response.json({ error: "late" }, { status: 503 });
-					},
+					}),
 				}),
 			).rejects.toThrow("credential exchange timed out");
 			expect(signal?.aborted).toBe(true);
@@ -556,8 +554,7 @@ describe("external-agent CLI session", () => {
 			principalId: PRINCIPAL,
 			key: "codex-ada",
 			displayName: "Ada Codex",
-			apiKeyId: "key-1",
-			rawApiKey: "secret",
+			aihClient: M2M,
 			scopes: ["platform:admin"],
 			mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			createdAt: "2026-07-22T00:00:00.000Z",
@@ -579,9 +576,9 @@ describe("external-agent CLI session", () => {
 				workspace: "tedix",
 				selector: "codex-ada",
 				sessionExchangeTimeoutMs: 0,
-				fetch: async () => {
+				fetch: m2mFetch(async () => {
 					throw new Error("should not fetch");
-				},
+				}),
 			}),
 		).rejects.toThrow(
 			"Session exchange timeout must be a positive finite duration",
@@ -599,10 +596,10 @@ describe("external-agent CLI session", () => {
 					workspace: "tedix",
 					selector: "codex-ada",
 					sessionExchangeTimeoutMs: 10,
-					fetch: async () => {
+					fetch: m2mFetch(async () => {
 						calls += 1;
 						return exchangeResponse();
-					},
+					}),
 				}),
 			).rejects.toThrow("credential exchange timed out");
 		} finally {
@@ -631,8 +628,7 @@ describe("external-agent CLI session", () => {
 				principalId: PRINCIPAL,
 				key: "codex-ada",
 				displayName: "Ada Codex",
-				apiKeyId: "22222222-2222-4222-8222-222222222222",
-				rawApiKey: "sk_external_secret",
+				aihClient: M2M,
 				scopes: ["platform:admin"],
 				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 				createdAt: "2026-07-22T00:00:00.000Z",
@@ -649,13 +645,13 @@ describe("external-agent CLI session", () => {
 					modelProvider: "openai",
 					modelId: "gpt-5.6",
 					modelVersion: "2026-07-22",
-					fetch: async (_url, init) => {
+					fetch: m2mFetch(async (_url, init) => {
 						bodies.push(String(init?.body));
 						if (status === 0) throw new Error(scenario);
 						return succeeds && bodies.length === 2
 							? exchangeResponse()
 							: Response.json({ error: scenario, code }, { status });
-					},
+					}),
 				});
 				if (succeeds) expect((await result).session.id).toBe(SESSION);
 				else
@@ -696,8 +692,7 @@ describe("external-agent CLI session", () => {
 				principalId: PRINCIPAL,
 				key: "codex-ada",
 				displayName: "Ada Codex",
-				apiKeyId: "22222222-2222-4222-8222-222222222222",
-				rawApiKey: "sk_external_secret",
+				aihClient: M2M,
 				scopes: ["platform:admin"],
 				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 				createdAt: "2026-07-22T00:00:00.000Z",
@@ -728,7 +723,7 @@ describe("external-agent CLI session", () => {
 					modelProvider: "openai",
 					modelId: "gpt-5.6",
 					modelVersion: "2026-07-22",
-					fetch: async (_url, init) => {
+					fetch: m2mFetch(async (_url, init) => {
 						bodies.push(String(init?.body));
 						return bodies.length === 2
 							? exchangeResponse()
@@ -740,7 +735,7 @@ describe("external-agent CLI session", () => {
 									},
 									{ status: 429 },
 								);
-					},
+					}),
 				});
 				if (succeeds) expect((await result).session.id).toBe(SESSION);
 				else
@@ -1227,7 +1222,6 @@ describe("external-agent CLI session", () => {
 				source.includes("external.create_external_agent_principal"),
 			),
 		).toBe(true);
-		expect(readExternalAgentProfile("tedix")?.apiKeyId).toBe("");
 		expect(externalAgentStatus("tedix").credentialKind).toBe("aih_m2m");
 
 		await startExternalAgentSession({
@@ -1259,9 +1253,9 @@ describe("external-agent CLI session", () => {
 		const reused = await resolveExternalAgentAuth({
 			workspace: "tedix",
 			selector: "codex-ada",
-			fetch: async () => {
+			fetch: m2mFetch(async () => {
 				throw new Error("cache hit must not exchange again");
-			},
+			}),
 		});
 		expect(reused.headers).toEqual(auth.headers);
 		expect(JSON.stringify(externalAgentStatus("tedix"))).not.toContain(
@@ -1316,94 +1310,6 @@ describe("external-agent CLI session", () => {
 		).not.toContain("m2m-exchange-bearer");
 	});
 
-	test("resumes approved stored-key migration from a new session and saves the M2M binding", async () => {
-		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
-		dirs.push(configDir);
-		process.env.TEDIX_CONFIG_DIR = configDir;
-		process.env.TEDIX_AGENT_SESSION = "codex:before-approval";
-		const apiKeyId = "22222222-2222-4222-8222-222222222222";
-		const scopes = ["mcp:work.read"];
-		const approvalId = "45fe93d1-eba1-4f72-bf95-36842a9693b7";
-		let requestedInput: Record<string, unknown> | undefined;
-		let approved = false;
-		writeExternalAgentProfile("tedix", {
-			organizationId: ORG,
-			principalId: PRINCIPAL,
-			key: "codex-ada",
-			displayName: "Ada Codex",
-			apiKeyId,
-			rawApiKey: "sk_external_secret",
-			scopes,
-			mcpUrl: M2M.resource,
-			createdAt: "2026-07-22T00:00:00.000Z",
-			sessions: {},
-		});
-		const options = {
-			workspace: "tedix",
-			workspaceCredential: { loginId: "owner", org: "org_tedix" },
-			mcpUrl: M2M.resource,
-			oauthBearer: "oauth",
-			harness: "codex",
-			harnessVersion: "1.2.3",
-			modelProvider: "openai",
-			modelId: "gpt-5.6",
-			modelVersion: "2026-07-22",
-			createClient: () => ({
-				runCode: async (source) => {
-					const { _meta, ...args } = JSON.parse(
-						/create_external_agent_principal\((.*)\)$/s.exec(source)![1]!,
-					) as Record<string, unknown>;
-					expect(args.migrateStoredKey).toEqual({
-						principalId: PRINCIPAL,
-						apiKeyId,
-					});
-					expect(args.scopes).toEqual(scopes);
-					if (!approved) {
-						expect(_meta).toBeUndefined();
-						requestedInput = args;
-						throw new Error(
-							`Human approval required. Request ${approvalId} (pending): https://os.example/work/approvals#${approvalId}. No side effect was executed.`,
-						);
-					}
-					expect(_meta).toEqual({
-						"com.tedix/approvalRequestId": approvalId,
-					});
-					expect(requestedInput).toEqual(args);
-					return principalResult();
-				},
-				close: async () => {},
-			}),
-			fetch: m2mFetch((_url, init) => {
-				const headers = new Headers(init?.headers);
-				expect(headers.get("Authorization")).toBe("Bearer m2m-exchange-bearer");
-				expect(headers.get("X-API-Key")).toBeNull();
-				return exchangeResponse();
-			}),
-			listWorkspaces: async () => [
-				{
-					org: ORG,
-					slug: "tedix",
-					name: "Tedix",
-					gatewayUrl: M2M.resource,
-					descopeTenantId: "org_tedix",
-				},
-			],
-		} satisfies Parameters<typeof startExternalAgentSession>[0];
-		await expect(startExternalAgentSession(options)).rejects.toThrow(
-			`waiting for owner approval ${approvalId}`,
-		);
-		expect(readExternalAgentProfile("tedix")?.aihClient).toBeUndefined();
-
-		approved = true;
-		process.env.TEDIX_AGENT_SESSION = "codex:session-1";
-		const started = await startExternalAgentSession(options);
-		expect(started.profile.principalId).toBe(PRINCIPAL);
-		expect(started.session.externalSessionKey).toBe("codex:session-1");
-		expect(readExternalAgentProfile("tedix")?.aihClient).toEqual(M2M);
-		expect(readExternalAgentProfile("tedix")?.rawApiKey).toBeUndefined();
-		expect(readBootstrapApproval("tedix")).toBeNull();
-	});
-
 	test("retries issuance contention beyond the former fixed ceiling", async () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);
@@ -1414,8 +1320,7 @@ describe("external-agent CLI session", () => {
 			principalId: PRINCIPAL,
 			key: "codex-ada",
 			displayName: "Ada Codex",
-			apiKeyId: "22222222-2222-4222-8222-222222222222",
-			rawApiKey: "sk_external_secret",
+			aihClient: M2M,
 			scopes: ["platform:admin"],
 			mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			createdAt: "2026-07-22T00:00:00.000Z",
@@ -1432,7 +1337,7 @@ describe("external-agent CLI session", () => {
 				modelProvider: "openai",
 				modelId: "gpt-5.6",
 				modelVersion: "2026-07-22",
-				fetch: async (_url, init) => {
+				fetch: m2mFetch(async (_url, init) => {
 					bodies.push(String(init?.body));
 					return bodies.length < 5
 						? Response.json(
@@ -1443,7 +1348,7 @@ describe("external-agent CLI session", () => {
 								{ status: 409 },
 							)
 						: exchangeResponse();
-				},
+				}),
 			});
 			expect(started.session.id).toBe(SESSION);
 			expect(bodies).toHaveLength(5);
@@ -1466,8 +1371,7 @@ describe("external-agent CLI session", () => {
 			principalId: PRINCIPAL,
 			key: "codex-ada",
 			displayName: "Ada Codex",
-			apiKeyId: "22222222-2222-4222-8222-222222222222",
-			rawApiKey: "sk_external_secret",
+			aihClient: M2M,
 			scopes: ["platform:admin"],
 			mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			createdAt: "2026-07-22T00:00:00.000Z",
@@ -1716,9 +1620,9 @@ describe("external-agent CLI session", () => {
 						},
 					],
 					createClient: () => factory(),
-					fetch: async () => {
+					fetch: m2mFetch(async () => {
 						throw new Error("bootstraps its own principal");
-					},
+					}),
 				}),
 				// Another organization gets its own principal; the Tedix one is never reused.
 			).rejects.toThrow("bootstraps its own principal");
@@ -1728,9 +1632,9 @@ describe("external-agent CLI session", () => {
 					workspace: "connect",
 					selector: "codex-connect",
 					organization: "another",
-					fetch: async () => {
+					fetch: m2mFetch(async () => {
 						throw new Error("must not exchange");
-					},
+					}),
 				}),
 			).rejects.toThrow(`Use --organization ${ORG}`);
 			// Calls since then were for the other organization's own principal.
@@ -2058,7 +1962,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			const started = await startExternalAgentSession({
 				...owner,
 				harness,
-				fetch: echoExchange,
+				fetch: m2mFetch(echoExchange),
 				createClient: bootstrapClient([]),
 			});
 			expect(started.session.externalSessionKey).toBe(`${harness}:own-session`);
@@ -2109,7 +2013,7 @@ describe("one profile shared by parallel harness sessions", () => {
 				modelProvider: host === "codex" ? "openai" : "anthropic",
 				modelId: host === "codex" ? "gpt-6.1-sol" : "claude-opus-5-5",
 				modelVersion: undefined,
-				fetch: echoExchange,
+				fetch: m2mFetch(echoExchange),
 				createClient: bootstrapClient([]),
 			});
 			expect(started.session).toMatchObject({
@@ -2140,7 +2044,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			...owner,
 			harness: "codex",
 			modelVersion: "gpt-6.1-sol-2026-10-01",
-			fetch: echoExchange,
+			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient([]),
 		});
 		expect(started.session.modelVersion).toBe("gpt-6.1-sol-2026-10-01");
@@ -2160,10 +2064,10 @@ describe("one profile shared by parallel harness sessions", () => {
 				harnessVersion: undefined,
 				modelId: undefined,
 				modelVersion: undefined,
-				fetch: async () => {
+				fetch: m2mFetch(async () => {
 					calls.push("exchange");
 					return exchangeResponse();
-				},
+				}),
 				createClient: bootstrapClient(calls),
 			}),
 		).rejects.toThrow("Missing: --agent-harness-version, --model-id.");
@@ -2182,7 +2086,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			const started = await startExternalAgentSession({
 				...owner,
 				harness: "codex",
-				fetch: echoExchange,
+				fetch: m2mFetch(echoExchange),
 				createClient: bootstrapClient([]),
 			});
 			expect(started.session.externalSessionKey).toBe("codex:explicit-session");
@@ -2209,10 +2113,10 @@ describe("one profile shared by parallel harness sessions", () => {
 				startExternalAgentSession({
 					...owner,
 					harness: scenario === "ambiguous" ? undefined : "codex",
-					fetch: async () => {
+					fetch: m2mFetch(async () => {
 						calls.push("exchange");
 						return exchangeResponse();
-					},
+					}),
 					createClient: bootstrapClient(calls),
 				}),
 			).rejects.toThrow(
@@ -2238,7 +2142,7 @@ describe("one profile shared by parallel harness sessions", () => {
 		const started = await startExternalAgentSession({
 			...owner,
 			harness: "claude-code",
-			fetch: echoExchange,
+			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 		});
 
@@ -2266,7 +2170,7 @@ describe("one profile shared by parallel harness sessions", () => {
 		const codex = await startExternalAgentSession({
 			...owner,
 			harness: "codex",
-			fetch: echoExchange,
+			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 		});
 
@@ -2276,7 +2180,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			...owner,
 			harness: "claude-code",
 			agentKey: "claude-local",
-			fetch: echoExchange,
+			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 			notice: (message) => notices.push(message),
 		});
@@ -2312,7 +2216,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			harness: "codex",
 			agentKey: "codex-gtm-01a0f212",
 			displayName: "Codex GTM",
-			fetch: echoExchange,
+			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 		});
 
@@ -2322,14 +2226,14 @@ describe("one profile shared by parallel harness sessions", () => {
 		const claude = await startExternalAgentSession({
 			...owner,
 			harness: "claude-code",
-			fetch: echoExchange,
+			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 		});
 		process.env.TEDIX_AGENT_SESSION = subagent;
 		const child = await startExternalAgentSession({
 			...owner,
 			harness: "claude-code",
-			fetch: echoExchange,
+			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 		});
 
@@ -2370,7 +2274,7 @@ describe("one profile shared by parallel harness sessions", () => {
 			...owner,
 			harness: "codex",
 			agentKey: "codex-gtm-01a0f212",
-			fetch: echoExchange,
+			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 		});
 		// An older CLI stored this Claude session under the Codex principal.
@@ -2384,7 +2288,7 @@ describe("one profile shared by parallel harness sessions", () => {
 		const started = await startExternalAgentSession({
 			...owner,
 			harness: "claude-code",
-			fetch: echoExchange,
+			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 			notice: (message) => notices.push(message),
 		});
@@ -2429,7 +2333,7 @@ describe("one profile shared by parallel harness sessions", () => {
 				mcpUrl: "https://connect.mcp.tedix.dev/mcp",
 				organization: "tedix",
 				harness: "codex",
-				fetch: echoExchange,
+				fetch: m2mFetch(echoExchange),
 				createClient: ({ headers }) => ({
 					runCode: async (source: string) => {
 						expect(headers["X-Tedix-Organization"]).toBe("tedix");
@@ -2490,8 +2394,7 @@ test("renames an existing profile's principal to the machine and user, keeping i
 		principalId: PRINCIPAL,
 		key: "codex-gtm-example",
 		displayName: "Codex GTM",
-		apiKeyId: "22222222-2222-4222-8222-222222222222",
-		rawApiKey: "sk_external_secret",
+		aihClient: M2M,
 		scopes: ["mcp:work.read"],
 		mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 		createdAt: "2026-07-22T00:00:00.000Z",
@@ -2555,8 +2458,7 @@ test("points an unconfirmed agent-named profile to agent rename, and stays quiet
 		principalId: PRINCIPAL,
 		key: "codex-gtm-example",
 		displayName: "Codex GTM",
-		apiKeyId: "22222222-2222-4222-8222-222222222222",
-		rawApiKey: "sk_external_secret",
+		aihClient: M2M,
 		scopes: ["mcp:work.read"],
 		mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 		createdAt: "2026-07-22T00:00:00.000Z",
@@ -2617,8 +2519,7 @@ test("keeps hostile external-agent display names inside gateway arguments", asyn
 		principalId: PRINCIPAL,
 		key: "sample-agent",
 		displayName: "Sample",
-		apiKeyId: "22222222-2222-4222-8222-222222222222",
-		rawApiKey: "sample-key",
+		aihClient: M2M,
 		scopes: ["mcp:work.read"],
 		mcpUrl: "https://sample.example.test/mcp",
 		createdAt: "2026-07-22T00:00:00.000Z",

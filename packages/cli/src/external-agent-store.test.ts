@@ -47,8 +47,12 @@ describe("external-agent credential store", () => {
 				principalId: "principal-id",
 				key: "local-ada-mac",
 				displayName: "Ada's Mac",
-				apiKeyId: "api-key-id",
-				rawApiKey: "sk_secret_never_render",
+				aihClient: {
+					clientId: "fixture-client",
+					clientSecret: "fixture-secret",
+					tokenUrl: "https://auth.example.test/token",
+					resource: "https://example.test/mcp",
+				},
 				scopes: ["mcp:work.read"],
 				mcpUrl: "https://connect.mcp.tedix.dev/mcp",
 				createdAt: "2026-11-26T00:00:00.000Z",
@@ -75,8 +79,12 @@ describe("external-agent credential store", () => {
 			principalId: "codex-principal",
 			key: "codex-ada",
 			displayName: "Ada Codex",
-			apiKeyId: "api-key-id",
-			rawApiKey: "sk_secret_never_render",
+			aihClient: {
+				clientId: "fixture-client",
+				clientSecret: "fixture-secret",
+				tokenUrl: "https://auth.example.test/token",
+				resource: "https://example.test/mcp",
+			},
 			scopes: ["mcp:work.read"],
 			mcpUrl: "https://connect.mcp.tedix.dev/mcp",
 			createdAt: "2026-11-26T00:00:00.000Z",
@@ -119,8 +127,12 @@ describe("external-agent credential store", () => {
 				principalId: "principal-id",
 				key: "codex-ada",
 				displayName: "Ada Codex",
-				apiKeyId: "api-key-id",
-				rawApiKey: "sk_secret_never_render",
+				aihClient: {
+					clientId: "fixture-client",
+					clientSecret: "fixture-secret",
+					tokenUrl: "https://auth.example.test/token",
+					resource: "https://example.test/mcp",
+				},
 				scopes: ["platform:admin"],
 				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 				createdAt: "2026-07-22T00:00:00.000Z",
@@ -143,9 +155,9 @@ describe("external-agent credential store", () => {
 		expect(statSync(join(configDir, "external-agents.json")).mode & 0o777).toBe(
 			0o600,
 		);
-		expect(readExternalAgentProfile("tedix", { configDir })?.rawApiKey).toBe(
-			"sk_secret_never_render",
-		);
+		expect(
+			readExternalAgentProfile("tedix", { configDir })?.aihClient?.clientSecret,
+		).toBe("fixture-secret");
 
 		const profile = readExternalAgentProfile("tedix", { configDir })!;
 		const session = profile.sessions["codex:session-1"]!;
@@ -166,7 +178,10 @@ describe("external-agent credential store", () => {
 		for (const changed of [
 			{ ...profile, organizationId: "other-org" },
 			{ ...profile, principalId: "other-agent" },
-			{ ...profile, rawApiKey: "sk_rotated" },
+			{
+				...profile,
+				aihClient: { ...profile.aihClient!, clientSecret: "rotated" },
+			},
 			{ ...profile, mcpUrl: "https://other.example/mcp" },
 			{ ...profile, scopes: [] },
 		])
@@ -224,8 +239,12 @@ describe("externalAgentSessionWorkspaces", () => {
 			organizationId: "org-id",
 			principalId: "principal-id",
 			displayName: "Agent",
-			apiKeyId: "api-key-id",
-			rawApiKey: "sk_secret",
+			aihClient: {
+				clientId: "fixture-client",
+				clientSecret: "fixture-secret",
+				tokenUrl: "https://auth.example.test/token",
+				resource: "https://example.test/mcp",
+			},
 			scopes: ["platform:admin"],
 			mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			createdAt: "2026-07-22T00:00:00.000Z",
@@ -286,8 +305,12 @@ describe("externalAgentSessionWorkspaces", () => {
 				principalId: "principal-id",
 				key: "claude-code-x",
 				displayName: "Claude",
-				apiKeyId: "api-key-id",
-				rawApiKey: "sk_secret_never_render",
+				aihClient: {
+					clientId: "fixture-client",
+					clientSecret: "fixture-secret",
+					tokenUrl: "https://auth.example.test/token",
+					resource: "https://example.test/mcp",
+				},
 				scopes: ["platform:admin"],
 				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 				createdAt: "2026-10-25T22:01:00.000Z",
@@ -327,8 +350,12 @@ describe("externalAgentSessionWorkspaces", () => {
 				principalId: "principal-id",
 				key: "agent-b",
 				displayName: "Agent",
-				apiKeyId: "api-key-id",
-				rawApiKey: "sk_secret",
+				aihClient: {
+					clientId: "fixture-client",
+					clientSecret: "fixture-secret",
+					tokenUrl: "https://auth.example.test/token",
+					resource: "https://example.test/mcp",
+				},
 				scopes: ["platform:admin"],
 				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 				createdAt: "2026-07-22T00:00:00.000Z",
@@ -364,8 +391,12 @@ function concurrentProfile() {
 		principalId: "principal",
 		key: "agent",
 		displayName: "Agent",
-		apiKeyId: "key",
-		rawApiKey: "test-secret",
+		aihClient: {
+			clientId: "fixture-client",
+			clientSecret: "fixture-secret",
+			tokenUrl: "https://auth.example.test/token",
+			resource: "https://example.test/mcp",
+		},
 		scopes: ["mcp:work.read"],
 		mcpUrl: "https://example.invalid/mcp",
 		createdAt: "2026-10-04",
@@ -384,6 +415,47 @@ function concurrentSession(key: string) {
 		startedAt: new Date().toISOString(),
 	};
 }
+
+describe("retired stored API keys", () => {
+	test("profiles holding only a key are dropped and the key leaves the store on the next write", () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		const legacy = {
+			organizationId: "org",
+			principalId: "principal",
+			key: "agent",
+			displayName: "Agent",
+			apiKeyId: "key-id",
+			rawApiKey: "sk_legacy_secret",
+			scopes: ["mcp:work.read"],
+			mcpUrl: "https://example.invalid/mcp",
+			createdAt: "2026-10-04",
+			sessions: {},
+		};
+		writeFileSync(
+			join(configDir, "external-agents.json"),
+			JSON.stringify({
+				version: 1,
+				workspaces: {
+					keyOnly: legacy,
+					both: { ...legacy, aihClient: concurrentProfile().aihClient },
+				},
+			}),
+		);
+		const options = { configDir };
+		expect(readExternalAgentProfile("keyOnly", options)).toBeNull();
+		expect(readExternalAgentProfile("both", options)).not.toHaveProperty(
+			"rawApiKey",
+		);
+		writeExternalAgentProfile("connect", concurrentProfile(), options);
+		const stored = readFileSync(
+			join(configDir, "external-agents.json"),
+			"utf8",
+		);
+		expect(stored).not.toContain("sk_legacy_secret");
+		expect(stored).not.toContain("keyOnly");
+	});
+});
 
 describe("external-agent concurrent storage", () => {
 	test("parallel sessions retain their own credentials after a peer writes or ends", () => {

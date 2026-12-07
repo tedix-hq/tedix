@@ -121,7 +121,6 @@ export const ExternalAgentCredentialBindingTypeSchema = z.enum([
 ]);
 /** Binding types an owner/admin may create directly through createPrincipal. */
 export const ExternalAgentGovernedCredentialBindingTypeSchema = z.enum([
-	"api_key",
 	"github_actions_oidc",
 	"aih_m2m",
 ]);

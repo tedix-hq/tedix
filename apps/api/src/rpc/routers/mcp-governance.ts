@@ -1156,11 +1156,7 @@ async function ownerMachineEnrollmentAutoApproves(
 			? organizationMetadata.defaultApprovalMode
 			: WORK_DELEGATION_DEFAULTS.approvalMode;
 	if (approvalMode !== "auto") return false;
-	if (
-		input.args.credentialBindingType !== "aih_m2m" ||
-		input.args.migrateStoredKey
-	)
-		return false;
+	if (input.args.credentialBindingType !== "aih_m2m") return false;
 	const argsMetadata =
 		input.args.metadata &&
 		typeof input.args.metadata === "object" &&
@@ -1566,14 +1562,12 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 			});
 			// Settlement owns the one-shot run claim. A parked or terminal run is
 			// never authority to replay the same approved call.
-			if (
-				!(
-					run?.status === "running" &&
-					run.conversationId === payload.conversationId &&
-					run.metadata?.approvalStatus === "approved" &&
-					run.metadata.kernelWriteExecutedAt
-				)
-			)
+			if (!(
+				run?.status === "running" &&
+				run.conversationId === payload.conversationId &&
+				run.metadata?.approvalStatus === "approved" &&
+				run.metadata.kernelWriteExecutedAt
+			))
 				return { approved: false };
 			// While the run is still running, the same call must not run twice.
 			const now = new Date().toISOString();

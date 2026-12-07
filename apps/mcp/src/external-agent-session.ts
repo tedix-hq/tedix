@@ -4,7 +4,6 @@ import {
 	serviceBindingFetch,
 } from "@tedix/api-client/internal";
 import {
-	EXTERNAL_AGENT_SESSION_EXCHANGE_CALLER,
 	EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 	ExternalAgentSessionExchangeInputSchema,
 	ExternalAgentSessionExchangeOutputSchema,
@@ -70,17 +69,11 @@ function sessionExchangeRejectionCode(
 	} catch {
 		// Plain RPC error messages are also supported; no detail is returned.
 	}
+	// A GitHub OIDC `sub` other than the principal's credentialBindingId.
 	if (
-		(error.status === 403 &&
-			(error.path === "externalAgentIdentity/openSession" ||
-				error.path === "externalAgentIdentity/issueMcpCredential") &&
-			message ===
-				"Authenticated credential is not bound to this external-agent principal") ||
-		// A GitHub OIDC `sub` other than the principal's credentialBindingId.
-		(error.status === 401 &&
-			error.path === "externalAgentIdentity/authorizeWorkloadSession" &&
-			message ===
-				"Workload identity subject does not match the bound principal")
+		error.status === 401 &&
+		error.path === "externalAgentIdentity/authorizeWorkloadSession" &&
+		message === "Workload identity subject does not match the bound principal"
 	) {
 		return "credential_binding_mismatch";
 	}
@@ -129,16 +122,15 @@ export async function handleExternalAgentSessionExchange(
 	if (request.method !== "POST") {
 		return jsonResponse({ error: "Method not allowed" }, 405);
 	}
-	const rawApiKey = request.headers.get("X-API-Key")?.trim();
 	const authorization = request.headers.get("Authorization")?.trim();
 	const subjectToken = authorization?.startsWith("Bearer ")
 		? authorization.slice("Bearer ".length).trim()
 		: undefined;
-	if ((rawApiKey?.startsWith("sk_") ? 1 : 0) + (subjectToken ? 1 : 0) !== 1) {
+	if (!subjectToken || request.headers.has("X-API-Key")) {
 		return jsonResponse(
 			{
 				error:
-					"Exactly one X-API-Key or Bearer identity token (M2M client or workload assertion) is required",
+					"A Bearer identity token (M2M client or workload assertion) is required",
 			},
 			401,
 		);
@@ -168,43 +160,24 @@ export async function handleExternalAgentSessionExchange(
 			modelVersion: parsed.data.modelVersion,
 			metadata: parsed.data.metadata,
 		};
-		let session: unknown;
-		let issueHeaders: Record<string, string>;
-		if (subjectToken) {
-			const authorizationResult = (await callRpc(
-				"externalAgentIdentity/authorizeWorkloadSession",
-				{ ...sessionInput, subjectToken, scopes: parsed.data.scopes },
-				{
-					apiUrl: "https://api",
-					fetch: serviceBindingFetch(env.API_SERVICE),
-					headers: {
-						...baseHeaders,
-						"X-Tedix-Caller-Type": EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
-					},
+		const authorizationResult = (await callRpc(
+			"externalAgentIdentity/authorizeWorkloadSession",
+			{ ...sessionInput, subjectToken, scopes: parsed.data.scopes },
+			{
+				apiUrl: "https://api",
+				fetch: serviceBindingFetch(env.API_SERVICE),
+				headers: {
+					...baseHeaders,
+					"X-Tedix-Caller-Type": EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 				},
-			)) as { session: unknown; grantToken: string };
-			session = authorizationResult.session;
-			issueHeaders = {
-				...baseHeaders,
-				"X-Tedix-Caller-Type": EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
-				"X-Tedix-External-Agent-Workload-Grant": authorizationResult.grantToken,
-			};
-		} else {
-			issueHeaders = {
-				...baseHeaders,
-				"X-API-Key": rawApiKey!,
-				"X-Tedix-Caller-Type": EXTERNAL_AGENT_SESSION_EXCHANGE_CALLER,
-			};
-			session = await callRpc(
-				"externalAgentIdentity/openSession",
-				sessionInput,
-				{
-					apiUrl: "https://api",
-					fetch: serviceBindingFetch(env.API_SERVICE),
-					headers: issueHeaders,
-				},
-			);
-		}
+			},
+		)) as { session: unknown; grantToken: string };
+		const session = authorizationResult.session;
+		const issueHeaders = {
+			...baseHeaders,
+			"X-Tedix-Caller-Type": EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
+			"X-Tedix-External-Agent-Workload-Grant": authorizationResult.grantToken,
+		};
 		const credential = await callRpc(
 			"externalAgentIdentity/issueMcpCredential",
 			{

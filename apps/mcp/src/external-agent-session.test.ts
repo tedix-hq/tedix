@@ -50,7 +50,7 @@ function request(
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
-				"X-API-Key": "sk_bound_secret",
+				Authorization: "Bearer m2m-token",
 				...headers,
 			},
 			body: JSON.stringify({
@@ -72,37 +72,38 @@ function request(
 describe("external-agent session exchange", () => {
 	beforeEach(() => {
 		callRpc.mockReset();
-		callRpc.mockResolvedValueOnce(sessionFixture()).mockResolvedValueOnce({
-			accessToken: "short-lived-token",
-			clientRecordId: "client-record",
-			expiresIn: 300,
-			mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-		});
+		callRpc
+			.mockResolvedValueOnce({
+				session: sessionFixture(),
+				grantToken: "internal-workload-grant",
+			})
+			.mockResolvedValueOnce({
+				accessToken: "short-lived-token",
+				clientRecordId: "client-record",
+				expiresIn: 300,
+				mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+			});
 	});
 
-	it("forwards the raw key only as a trusted service-binding header", async () => {
+	it("authorizes the bearer and issues with an internal grant", async () => {
 		const response = await handleExternalAgentSessionExchange(request(), {
 			API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher,
 		});
 
 		expect(response.status).toBe(201);
 		expect(response.headers.get("Cache-Control")).toBe("no-store");
-		expect(callRpc).toHaveBeenCalledTimes(2);
-		for (const call of callRpc.mock.calls) {
-			const body = call[1];
-			const options = call[2];
-			expect(JSON.stringify(body)).not.toContain("sk_bound_secret");
-			expect(options.headers).toMatchObject({
-				"X-API-Key": "sk_bound_secret",
-				"X-Service-Binding": "true",
-				"X-Tedix-Caller-Type": "mcp-edge-external-agent-session-exchange",
-			});
-			expect(options.headers).not.toHaveProperty("X-Tedix-Org-Id");
-		}
 		expect(callRpc.mock.calls.map((call) => call[0])).toEqual([
-			"externalAgentIdentity/openSession",
+			"externalAgentIdentity/authorizeWorkloadSession",
 			"externalAgentIdentity/issueMcpCredential",
 		]);
+		expect(callRpc.mock.calls[0]?.[1]).toMatchObject({
+			subjectToken: "m2m-token",
+		});
+		expect(callRpc.mock.calls[1]?.[2].headers).toMatchObject({
+			"X-Tedix-Caller-Type": "mcp-edge-external-agent-workload-exchange",
+			"X-Tedix-External-Agent-Workload-Grant": "internal-workload-grant",
+		});
+		expect(JSON.stringify(callRpc.mock.calls[1])).not.toContain("m2m-token");
 	});
 
 	it("forwards the full exact-capability profile to credential issuance", async () => {
@@ -119,53 +120,33 @@ describe("external-agent session exchange", () => {
 		expect(callRpc.mock.calls[1]?.[1]).toMatchObject({ scopes });
 	});
 
-	it("consumes a bearer workload assertion before issuing with an internal grant", async () => {
-		callRpc.mockReset();
-		callRpc
-			.mockResolvedValueOnce({
-				session: sessionFixture(),
-				grantToken: "internal-workload-grant",
-			})
-			.mockResolvedValueOnce({
-				accessToken: "short-lived-token",
-				clientRecordId: "client-record",
-				expiresIn: 300,
-				mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-			});
-		const response = await handleExternalAgentSessionExchange(
-			request({ "X-API-Key": "", Authorization: "Bearer github-oidc-token" }),
+	it("refuses an X-API-Key, alone or beside a bearer, and an unvalidated body", async () => {
+		const alternates: Record<string, string>[] = [
+			{ Authorization: "", "X-API-Key": "sk_bound_secret" },
+			{ "X-API-Key": "sk_bound_secret" },
+		];
+		for (const headers of alternates) {
+			const response = await handleExternalAgentSessionExchange(
+				new Request("https://gateway/external-agents/session", {
+					method: "POST",
+					headers,
+					body: "{}",
+				}),
+				{ API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher },
+			);
+			expect(response.status).toBe(401);
+			expect(response.headers.get("Cache-Control")).toBe("no-store");
+		}
+		const withBearer = await handleExternalAgentSessionExchange(
+			request({ "X-API-Key": "sk_bound_secret" }),
 			{ API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher },
 		);
-
-		expect(response.status).toBe(201);
-		expect(callRpc.mock.calls.map((call) => call[0])).toEqual([
-			"externalAgentIdentity/authorizeWorkloadSession",
-			"externalAgentIdentity/issueMcpCredential",
-		]);
-		expect(callRpc.mock.calls[0]?.[1]).toMatchObject({
-			subjectToken: "github-oidc-token",
-		});
-		expect(callRpc.mock.calls[1]?.[2].headers).toMatchObject({
-			"X-Tedix-Caller-Type": "mcp-edge-external-agent-workload-exchange",
-			"X-Tedix-External-Agent-Workload-Grant": "internal-workload-grant",
-		});
-		expect(JSON.stringify(callRpc.mock.calls[1])).not.toContain(
-			"github-oidc-token",
-		);
-	});
-
-	it("rejects alternate credential channels and unvalidated bodies", async () => {
-		const authorization = await handleExternalAgentSessionExchange(
-			request({ Authorization: "Bearer sk_bound_secret" }),
-			{ API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher },
-		);
-		expect(authorization.status).toBe(401);
-		expect(authorization.headers.get("Cache-Control")).toBe("no-store");
+		expect(withBearer.status).toBe(401);
 
 		const invalid = await handleExternalAgentSessionExchange(
 			new Request("https://gateway/external-agents/session", {
 				method: "POST",
-				headers: { "X-API-Key": "sk_bound_secret" },
+				headers: { Authorization: "Bearer m2m-token" },
 				body: "{}",
 			}),
 			{ API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher },
@@ -178,7 +159,7 @@ describe("external-agent session exchange", () => {
 		callRpc.mockReset();
 		callRpc.mockRejectedValueOnce(
 			new RpcCallError(
-				"externalAgentIdentity/openSession",
+				"externalAgentIdentity/authorizeWorkloadSession",
 				409,
 				JSON.stringify({
 					message: "External Agent-Session has ended and cannot be reopened",
@@ -201,48 +182,8 @@ describe("external-agent session exchange", () => {
 	});
 
 	it.each([
-		["externalAgentIdentity/openSession", 403, true, true],
-		["externalAgentIdentity/issueMcpCredential", 403, true, true],
-		["externalAgentIdentity/openSession", 403, false, true],
-		["externalAgentIdentity/openSession", 409, true, false],
-		["externalAgentIdentity/authorizeWorkloadSession", 403, true, false],
-	])(
-		"classifies only the known credential binding rejection (%s, %s, JSON %s)",
-		async (path, status, json, classified) => {
-			callRpc.mockReset();
-			const message =
-				"Authenticated credential is not bound to this external-agent principal";
-			callRpc.mockRejectedValueOnce(
-				new RpcCallError(
-					path,
-					status,
-					json
-						? JSON.stringify({ message, internal: "must-not-leak" })
-						: message,
-					"Forbidden",
-					undefined,
-				),
-			);
-			const response = await handleExternalAgentSessionExchange(request(), {
-				API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher,
-			});
-			expect(response.status).toBe(status);
-			expect(await response.json()).toEqual(
-				classified
-					? {
-							error:
-								"External-agent credential does not match the registered principal",
-							code: "credential_binding_mismatch",
-						}
-					: { error: "Session exchange rejected" },
-			);
-			expect(callRpc).toHaveBeenCalledTimes(1);
-		},
-	);
-
-	it.each([
 		["externalAgentIdentity/authorizeWorkloadSession", 401, true],
-		["externalAgentIdentity/openSession", 401, false],
+		["externalAgentIdentity/issueMcpCredential", 401, false],
 		["externalAgentIdentity/authorizeWorkloadSession", 403, false],
 	])(
 		"classifies a workload subject mismatch (%s, %s)",
@@ -281,7 +222,7 @@ describe("external-agent session exchange", () => {
 		callRpc.mockReset();
 		callRpc.mockRejectedValueOnce(
 			new RpcCallError(
-				"externalAgentIdentity/openSession",
+				"externalAgentIdentity/authorizeWorkloadSession",
 				403,
 				JSON.stringify({
 					message: "secret credential sk_private",
@@ -301,7 +242,7 @@ describe("external-agent session exchange", () => {
 
 	it.each([
 		["externalAgentIdentity/issueMcpCredential", 409, true],
-		["externalAgentIdentity/openSession", 409, false],
+		["externalAgentIdentity/authorizeWorkloadSession", 409, false],
 		["externalAgentIdentity/issueMcpCredential", 403, false],
 	])(
 		"classifies only issuance lock contention (%s, %s)",
@@ -339,7 +280,7 @@ describe("external-agent session exchange", () => {
 		callRpc.mockReset();
 		callRpc.mockRejectedValueOnce(
 			new RpcCallError(
-				"externalAgentIdentity/openSession",
+				"externalAgentIdentity/authorizeWorkloadSession",
 				503,
 				"secret SQL",
 				"Unavailable",
@@ -425,7 +366,7 @@ describe("stable external-agent exchange rejections", () => {
 
 	it.each([
 		["externalAgentIdentity/authorizeWorkloadSession", 409, true],
-		["externalAgentIdentity/openSession", 409, false],
+		["externalAgentIdentity/issueMcpCredential", 409, false],
 		["externalAgentIdentity/authorizeWorkloadSession", 401, false],
 	])(
 		"classifies only a consumed workload assertion (%s, %s)",
@@ -465,7 +406,7 @@ describe("stable external-agent exchange rejections", () => {
 		// the client must learn that it is a tuple conflict, not a sign-in outage.
 		callRpc.mockReset().mockRejectedValueOnce(
 			new RpcCallError(
-				"externalAgentIdentity/openSession",
+				"externalAgentIdentity/authorizeWorkloadSession",
 				409,
 				JSON.stringify({
 					message:

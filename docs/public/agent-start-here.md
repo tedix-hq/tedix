@@ -54,12 +54,13 @@ connection and delivery path.
 
 The exchange engine exists; general self-service cloud credential enrollment
 is not yet available. An authorized operator must first bind a named external
-principal to an API key or an exact GitHub Actions OIDC subject and scope ceiling.
+principal to its own M2M client or an exact GitHub Actions OIDC subject and scope ceiling.
 Use the sandbox's secret mechanism to provision access. An intake token for
 submitting findings is not a general Work or MCP credential.
 
-The MCP gateway accepts `POST /external-agents/session` with exactly one bound
-`X-API-Key` or `Authorization: Bearer <workload assertion>`. The JSON body has
+The MCP gateway accepts `POST /external-agents/session` with
+`Authorization: Bearer <M2M client token or workload assertion>`. A request
+with an `X-API-Key` header is refused. The JSON body has
 `organizationId`, `principalId`, `externalSessionKey` (`<harness>:<session-id>`),
 `harness`, `harnessVersion`, `modelProvider`, `modelId`, `modelVersion`, `scopes`
 and `mcpServerUrl`. Use the actual immutable host/model tuple and the exact

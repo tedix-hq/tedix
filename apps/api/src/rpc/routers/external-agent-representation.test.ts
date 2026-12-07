@@ -85,14 +85,26 @@ function input(i = 1, representedUserId = "canonical-human") {
 		organizationId: ORG,
 		key: `fixture-agent-${i}`,
 		displayName: `Fixture agent ${i}`,
-		credentialBindingType: "api_key" as const,
-		credentialBindingId: `fixture-key-${i}`,
+		credentialBindingType: "github_actions_oidc" as const,
+		credentialBindingId: `repo:tedix/fixture-${i}`,
 		metadata: {
 			platform: "codex-cloud" as const,
 			representedUserId,
 			allowedScopes: ["mcp:work.read"],
 		},
 	};
+}
+/** An enrolled-before-cutover principal still bound to an API key row. */
+async function legacyApiKeyPrincipal(i = 1) {
+	return createExternalAgentPrincipal(db, {
+		id: crypto.randomUUID(),
+		...input(i),
+		credentialBindingType: "api_key",
+		credentialBindingId: `fixture-key-${i}`,
+		createdByType: "user",
+		createdById: "fixture-admin",
+		createdAt: NOW,
+	});
 }
 async function session(principalId: string, i: number) {
 	const id = `00000000-0000-4000-8000-00000000000${i + 2}`;
@@ -176,8 +188,8 @@ describe("represented external-agent principal", () => {
 		).rejects.toThrow("active human");
 	});
 	it("collapses siblings and their human in one bounded tenant-scoped query, regardless of status", async () => {
-		const a = await client().createPrincipal(input());
-		const b = await client().createPrincipal(input(2));
+		const a = await legacyApiKeyPrincipal();
+		const b = await legacyApiKeyPrincipal(2);
 		sqlite.exec("UPDATE external_agent_principals SET status='retired'");
 		const left = { type: "external_agent", id: a.id };
 		const right = { type: "external_agent", id: b.id };
@@ -215,8 +227,8 @@ describe("represented external-agent principal", () => {
 		).rejects.toThrow("capped at 50");
 	});
 	it("rejects a sibling agent's review of the represented user's execution", async () => {
-		const a = await client().createPrincipal(input());
-		const b = await client().createPrincipal(input(2));
+		const a = await legacyApiKeyPrincipal();
+		const b = await legacyApiKeyPrincipal(2);
 		const aSession = await session(a.id, 1);
 		const bSession = await session(b.id, 2);
 		const proof = crypto.randomUUID();
@@ -268,7 +280,7 @@ describe("represented external-agent principal", () => {
 		});
 	});
 	it("projects latest-session activity and enrollment fields while preserving legacy owner-host parties", async () => {
-		const a = await client().createPrincipal(input());
+		const a = await legacyApiKeyPrincipal();
 		await session(a.id, 1);
 		await db.insert(agentTables.externalAgentSessions).values({
 			id: crypto.randomUUID(),
@@ -336,7 +348,7 @@ describe("represented external-agent principal", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 	it("does not project another organization's key or session details", async () => {
-		const actor = await client().createPrincipal(input());
+		const actor = await legacyApiKeyPrincipal();
 		await session(actor.id, 1);
 		sqlite.prepare("UPDATE api_keys SET organization_id=?").run(OTHER);
 		sqlite

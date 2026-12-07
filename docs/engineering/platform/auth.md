@@ -544,7 +544,7 @@ authorization source.
 ## withAuth order
 
 `withAuth` order (`apps/api/src/rpc/orpc.ts`): service binding → external-agent
-session-exchange marker (only `openSession` / `issueMcpCredential`) → forwarded
+workload-exchange marker (only `authorizeWorkloadSession` / `issueMcpCredential`) → forwarded
 MCP user → external-agent identity → user JWT → M2M JWT → tedi JWT → API key.
 The service-binding branch short-circuits first and hydrates `tediId`,
 `tediScopes`, and `descopeUserId` (from `X-Tedix-Acting-User`, an identity hint,

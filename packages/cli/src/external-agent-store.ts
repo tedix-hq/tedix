@@ -44,16 +44,9 @@ export interface StoredExternalAgentProfile {
 	principalId: string;
 	key: string;
 	displayName: string;
-	/** Empty for an M2M-bound profile (no API key exists for it). */
-	apiKeyId: string;
 	/** Missing means stored. A lane store ("proxy") keeps only its session credential. */
 	credentialSource?: "stored" | "proxy";
-	/**
-	 * Legacy binding: an API key returned once by the API. A stored profile
-	 * carries either this or `aihClient`; never render either.
-	 */
-	rawApiKey?: string;
-	/** The principal's own AIH M2M client; its token authorizes only the session exchange. */
+	/** The principal's own AIH M2M client; its token authorizes only the session exchange. Never render it. */
 	aihClient?: StoredAihClient;
 	scopes: string[];
 	mcpUrl: string;
@@ -326,7 +319,6 @@ function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 		"principalId",
 		"key",
 		"displayName",
-		"apiKeyId",
 		"mcpUrl",
 		"createdAt",
 	] as const;
@@ -334,12 +326,9 @@ function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 	const credentialSource = value.credentialSource ?? "stored";
 	if (!["stored", "proxy"].includes(String(credentialSource))) return null;
 	const aihClient = coerceAihClient(value.aihClient);
-	if (
-		credentialSource === "stored" &&
-		typeof value.rawApiKey !== "string" &&
-		!aihClient
-	)
-		return null;
+	// A stored profile that holds only an API key (the retired X-API-Key
+	// login) is dropped; one that also has its own M2M client loses the key.
+	if (credentialSource === "stored" && !aihClient) return null;
 	if (
 		!Array.isArray(value.scopes) ||
 		value.scopes.some((v) => typeof v !== "string")
@@ -364,12 +353,8 @@ function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 		principalId: value.principalId as string,
 		key: value.key as string,
 		displayName: value.displayName as string,
-		apiKeyId: value.apiKeyId as string,
 		...(value.credentialSource
 			? { credentialSource: credentialSource as "stored" | "proxy" }
-			: {}),
-		...(credentialSource === "stored" && typeof value.rawApiKey === "string"
-			? { rawApiKey: value.rawApiKey }
 			: {}),
 		...(credentialSource === "stored" && aihClient ? { aihClient } : {}),
 		scopes: value.scopes as string[],
@@ -410,18 +395,7 @@ function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
 					typeof value.requestedAt !== "string"
 				)
 					continue;
-				const profile = workspaces[slot];
-				const migration = value.input.migrateStoredKey;
-				const matchesMigration =
-					profile?.rawApiKey &&
-					!profile.aihClient &&
-					profile.credentialSource !== "proxy" &&
-					isRecord(migration) &&
-					migration.principalId === profile.principalId &&
-					migration.apiKeyId === profile.apiKeyId &&
-					value.input.organizationId === profile.organizationId &&
-					value.input.key === profile.key;
-				if (profile && !matchesMigration) continue;
+				if (workspaces[slot]) continue;
 				bootstrapApprovals[slot] = {
 					approvalRequestId: value.approvalRequestId,
 					input: value.input,
@@ -572,8 +546,6 @@ function sameProfileIdentity(
 			"organizationId",
 			"principalId",
 			"key",
-			"apiKeyId",
-			"rawApiKey",
 			"credentialSource",
 			"mcpUrl",
 		].every(
@@ -840,32 +812,6 @@ export function writeExternalAgentProfile(
 	});
 }
 
-/** Replace the legacy credential while keeping sessions written by other processes. */
-export function migrateExternalAgentProfile(
-	workspace: string,
-	legacy: StoredExternalAgentProfile,
-	aihClient: StoredAihClient,
-	organizationAliases: string[],
-): StoredExternalAgentProfile {
-	return mutateStore(undefined, (store) => {
-		const current = store.workspaces[workspace];
-		if (!current)
-			throw new Error(
-				"External-agent profile disappeared during stored-key migration.",
-			);
-		assertProfileIdentity(current, legacy);
-		const updated = {
-			...current,
-			organizationAliases,
-			apiKeyId: "",
-			rawApiKey: undefined,
-			aihClient,
-		};
-		store.workspaces[workspace] = updated;
-		return updated;
-	});
-}
-
 /** Commit only the issued session; never replay a stale snapshot of peer sessions. */
 export function writeExternalAgentSession(
 	workspace: string,
@@ -1018,8 +964,10 @@ function credentialBinding(
 			JSON.stringify([
 				profile.organizationId,
 				profile.principalId,
-				profile.apiKeyId,
-				profile.rawApiKey,
+				// Retired apiKeyId and rawApiKey slots stay so existing credential
+				// cache bindings keep their names.
+				"",
+				null,
 				profile.aihClient?.clientId,
 				profile.aihClient?.clientSecret,
 				profile.credentialSource ?? "stored",

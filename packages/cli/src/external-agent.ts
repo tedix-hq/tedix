@@ -26,7 +26,6 @@ import {
 	writeBootstrapApproval,
 	discardExternalAgentCredential,
 	laneAgentStoreActive,
-	migrateExternalAgentProfile,
 	readExternalAgentCredentialEntry,
 	writeExternalAgentCredential,
 	removeExternalAgentSession,
@@ -622,9 +621,6 @@ async function exchangeSessionRequest(
 		authHeaders = {
 			Authorization: `Bearer ${await mintAihClientToken(profile.aihClient, fetcher, signal)}`,
 		};
-	} else if (source === "stored" && profile.rawApiKey) {
-		// Legacy API-key binding, kept for profiles enrolled before 0.18.
-		authHeaders = { "X-API-Key": profile.rawApiKey };
 	} else {
 		// A lane store holds only its renewed session credential.
 		throw new Error(
@@ -934,7 +930,7 @@ async function startExternalAgentSessionLocked(
 		);
 	}
 	// Scopes are fixed when the principal is bootstrapped: the block below seeds
-	// both the org API key and the AIH capability envelope, and neither is
+	// both the AIH capability envelope, which is not
 	// re-issued for an existing profile. Silently ignoring --agent-scopes here
 	// would hand an operator a confident "Started ..." line and LESS privilege
 	// than they asked for — the exact failure a least-privilege system cannot
@@ -950,16 +946,7 @@ async function startExternalAgentSessionLocked(
 			);
 		}
 	}
-	const legacyProfile =
-		(!enrollOnly || options.resumeEnrollmentOnly) &&
-		profile?.rawApiKey &&
-		!profile.aihClient &&
-		profile.credentialSource !== "proxy" &&
-		options.oauthBearer &&
-		options.workspaceCredential
-			? profile
-			: null;
-	if (!profile || legacyProfile) {
+	if (!profile) {
 		if (!options.oauthBearer || !options.workspaceCredential) {
 			throw new Error(
 				"A signed-in owner is required for first-time external-agent bootstrap.",
@@ -970,10 +957,8 @@ async function startExternalAgentSessionLocked(
 				? undefined
 				: (tuple?.harness ?? options.harness);
 		const agentKey =
-			legacyProfile?.key ??
-			(options.agentKey?.trim() || defaultLocalPrincipalKey(localHarness));
-		const explicitDisplayName =
-			legacyProfile?.displayName ?? options.displayName?.trim();
+			options.agentKey?.trim() || defaultLocalPrincipalKey(localHarness);
+		const explicitDisplayName = options.displayName?.trim();
 		const displayName =
 			explicitDisplayName || localPrincipalDisplayName(localHarness);
 		if (!/^[a-z0-9][a-z0-9_-]{0,119}$/i.test(agentKey)) {
@@ -1020,10 +1005,6 @@ async function startExternalAgentSessionLocked(
 				throw cliTargetError(
 					`This workspace belongs to organization ${organization.id}.`,
 				);
-			if (legacyProfile && organization.id !== legacyProfile.organizationId)
-				throw new Error(
-					"Stored-key migration requires the runner's organization.",
-				);
 			// The principal is bound to its own AIH M2M client, never to an API
 			// key. That client's token authorizes only the session exchange; the
 			// session credential the exchange issues carries the resource-bound
@@ -1031,10 +1012,9 @@ async function startExternalAgentSessionLocked(
 			const requestedScopes = [...new Set(options.scopes ?? [])];
 			const requested = resolveExternalAgentBootstrapScopes(requestedScopes);
 			const scopes =
-				legacyProfile?.scopes ??
-				(requested.length > 0
+				requested.length > 0
 					? requested
-					: [...CAPABILITY_SCOPES, "connections.execute"]);
+					: [...CAPABILITY_SCOPES, "connections.execute"];
 			// The machine name the dispatcher reports its lanes under, so the
 			// Auto approval rule can recognize enrollment from a machine that
 			// already runs the owner's lanes.
@@ -1046,15 +1026,9 @@ async function startExternalAgentSessionLocked(
 				key: agentKey,
 				displayName,
 				credentialBindingType: "aih_m2m",
-				mcpServerUrl: legacyProfile?.mcpUrl ?? organization.mcpUrl,
+				mcpServerUrl: organization.mcpUrl,
 				scopes,
 				metadata: { provisionedBy: "tedix-cli", machineName },
-				...(legacyProfile && {
-					migrateStoredKey: {
-						principalId: legacyProfile.principalId,
-						apiKeyId: legacyProfile.apiKeyId,
-					},
-				}),
 			};
 			// Enrolling an identity may be human-reserved, so a first bootstrap may
 			// park here. Hostname changes can alter the generated display and
@@ -1156,25 +1130,13 @@ async function startExternalAgentSessionLocked(
 				"principal id",
 				"create_external_agent_principal",
 			);
-			if (legacyProfile) {
-				if (principalId !== legacyProfile.principalId)
-					throw new Error(
-						"Stored-key migration returned a different principal.",
-					);
-				profile = migrateExternalAgentProfile(
-					slot,
-					legacyProfile,
-					aihClient,
-					organization.aliases,
-				);
-			} else {
+			{
 				profile = {
 					organizationId: organization.id,
 					organizationAliases: organization.aliases,
 					principalId,
 					key: agentKey,
 					displayName: enrolledDisplayName,
-					apiKeyId: "",
 					aihClient,
 					// The API leaves out connection scopes the resource does not
 					// register; keep what the identity actually holds.
@@ -1265,11 +1227,7 @@ export function externalAgentStatus(
 		currentSession: session ?? null,
 		sessionCount: Object.keys(profile.sessions).length,
 		credentialStored: true,
-		credentialKind: profile.aihClient
-			? "aih_m2m"
-			: profile.rawApiKey
-				? "api_key"
-				: "session_only",
+		credentialKind: profile.aihClient ? "aih_m2m" : "session_only",
 	};
 }
 
@@ -1491,7 +1449,7 @@ async function issueSessionCredential(
 
 /**
  * Write a lane-only store holding one session and its short-lived credential.
- * Enrollment secrets (API key, M2M client) stay in the host store, which the
+ * Enrollment secrets (the M2M client) stay in the host store, which the
  * sandbox denies; the lane cannot exchange and relies on this renewal.
  */
 export async function writeLaneExternalAgentCredential(options: {
@@ -1521,7 +1479,7 @@ export async function writeLaneExternalAgentCredential(options: {
 	);
 	if (!credential.expiresAt)
 		throw new Error("The lane credential is not bound to its Agent-Session.");
-	const { rawApiKey: _apiKey, aihClient: _client, ...shared } = profile;
+	const { aihClient: _client, ...shared } = profile;
 	const lane: StoredExternalAgentProfile = {
 		...shared,
 		credentialSource: "proxy",

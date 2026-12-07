@@ -340,10 +340,7 @@ export async function main() {
 				process.env.TEDIX_CLI_COMPONENT === "dispatcher";
 			const ownerNeeded =
 				!enrollment.configured ||
-				Boolean(organization && !enrollment.namesOrganization) ||
-				(resumeEnrollmentOnly &&
-					externalAgentStatus(workspace, organization, options.agentHarness)
-						.credentialKind === "api_key");
+				Boolean(organization && !enrollment.namesOrganization);
 			const { auth, loginError } = ownerNeeded
 				? await resolveStoredLoginAuth(workspace)
 				: { auth: null, loginError: undefined };
@@ -404,7 +401,6 @@ export async function main() {
 			const configured = status.configured === true;
 			const ownerNeeded =
 				!configured ||
-				status.credentialKind === "api_key" ||
 				Boolean(
 					organization &&
 					!externalAgentNamesOrganization(workspace, organization),

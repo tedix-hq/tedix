@@ -3,7 +3,6 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { implement, ORPCError } from "@orpc/server";
 import { externalAgentIdentityContract } from "@tedix/api-contract/contracts/external-agent-identity";
-import { externalAgentScopeCeiling } from "@tedix/api-contract/schemas/external-agent-identity";
 import { parseTedixMcpAudience } from "@tedix/auth/aih-audiences";
 import {
 	aihClientCredentialsTokenUrl,
@@ -35,12 +34,10 @@ import {
 	verifyGithubActionsWorkloadToken,
 	WorkloadIdentityError,
 } from "@tedix/auth/workload-identity";
-import { getApiKeyAuthorityById } from "@tedix/db/queries/api-keys";
 import { createDbSession } from "@tedix/db/client";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { recordExternalAgentAttribution } from "@tedix/db/queries/external-agent-identity/attribution";
 import { getExternalAgentContextualReputation } from "@tedix/db/queries/external-agent-identity/contextual-reputation";
 import {
 	endExternalAgentSession,
@@ -84,7 +81,6 @@ import {
 import {
 	hasExternalAgentWorkAttempt,
 	consumeExternalAgentExchangeBudget,
-	heartbeatExternalAgentSession,
 	listExternalAgentSessions,
 	openExternalAgentSession,
 	resolveActiveExternalAgentSession,
@@ -192,21 +188,6 @@ function workloadAllowedScopes(metadata: unknown): string[] {
 		: [];
 }
 
-function enforceApiKeyScopeCeiling(
-	scopes: string[],
-	metadata: Record<string, unknown>,
-) {
-	try {
-		const ceiling = externalAgentScopeCeiling(metadata);
-		if (ceiling !== undefined) resolveFederatedWorkloadScopes(scopes, ceiling);
-	} catch {
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"Requested MCP scopes exceed or lack a valid principal allowedScopes ceiling",
-		);
-	}
-}
-
 function rethrowWorkloadIdentityError(error: unknown): never {
 	if (!(error instanceof WorkloadIdentityError)) throw error;
 	throw createError(ErrorCodes.UNAUTHORIZED, error.message);
@@ -299,41 +280,6 @@ async function invalidateMcpClientCache(
 	).catch(() => undefined);
 }
 
-async function requireBoundPrincipal(
-	context: BaseContext,
-	organizationId: string,
-	principalId: string,
-	options: { allowInactive?: boolean } = {},
-) {
-	const principal = await getExternalAgentPrincipal(context.db, {
-		organizationId,
-		principalId,
-	});
-	if (!principal) {
-		throw createError(
-			ErrorCodes.NOT_FOUND,
-			"External-agent principal not found",
-		);
-	}
-	const bindingMatches =
-		principal.credentialBindingType === "api_key" &&
-		context.authType === "apikey" &&
-		context.apiKey?.id === principal.credentialBindingId;
-	if (!bindingMatches) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Authenticated credential is not bound to this external-agent principal",
-		);
-	}
-	if (!options.allowInactive && principal.status !== "active") {
-		throw createError(
-			ErrorCodes.CONFLICT,
-			`External-agent principal is ${principal.status}`,
-		);
-	}
-	return principal;
-}
-
 function requireGatewayVerifiedSession(
 	context: BaseContext,
 	input: { principalId: string; sessionId: string; clientRecordId?: string },
@@ -389,22 +335,7 @@ const createPrincipal = authed.createPrincipal.handler(
 		if (input.credentialBindingType === "aih_m2m")
 			return createM2mPrincipal(context, organizationId, actor, input);
 		const credentialBindingId = input.credentialBindingId ?? "";
-		if (input.credentialBindingType === "api_key") {
-			const apiKey = await getApiKeyAuthorityById(
-				context.db,
-				credentialBindingId,
-			);
-			if (
-				!apiKey ||
-				apiKey.organizationId !== organizationId ||
-				apiKey.status !== "active"
-			) {
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"Credential binding must reference an active API key in this organization",
-				);
-			}
-		} else if (
+		if (
 			!credentialBindingId.startsWith("repo:") ||
 			workloadAllowedScopes(input.metadata).length === 0
 		) {
@@ -452,7 +383,6 @@ async function createM2mPrincipal(
 		mcpServerUrl?: string;
 		scopes?: string[];
 		metadata?: Record<string, unknown>;
-		migrateStoredKey?: { principalId: string; apiKeyId: string };
 	},
 ) {
 	if (!input.mcpServerUrl || !input.scopes?.length)
@@ -466,41 +396,6 @@ async function createM2mPrincipal(
 		organizationId,
 		input.mcpServerUrl,
 	);
-	const migration = input.migrateStoredKey;
-	let existing: Awaited<ReturnType<typeof getExternalAgentPrincipalByKey>> =
-		null;
-	if (migration) {
-		if (actor.type !== "user" || context.externalAgentPrincipalId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Stored-key migration requires human owner/admin authority",
-			);
-		}
-		existing = await getExternalAgentPrincipalByKey(context.db, {
-			organizationId,
-			key: input.key,
-		});
-		const legacy =
-			existing?.credentialBindingType === "api_key" &&
-			existing.credentialBindingId === migration.apiKeyId;
-		const retry =
-			existing?.metadata.migratedApiKeyId === migration.apiKeyId &&
-			existing.metadata.aihMcpServerUrl === mcpServerUrl &&
-			m2mBinding(existing);
-		if (
-			!existing ||
-			existing.id !== migration.principalId ||
-			existing.status !== "active" ||
-			existing.metadata.provisionedBy !== "tedix-cli" ||
-			(!legacy && !retry)
-		) {
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Stored key does not match an active CLI-enrolled principal",
-			);
-		}
-		enforceApiKeyScopeCeiling(input.scopes, existing.metadata);
-	}
 	const mcpServer = await loadMcpServerRegistration(aihEnv, mcpServerId, {
 		fresh: true,
 	});
@@ -553,31 +448,7 @@ async function createM2mPrincipal(
 			clientId: string;
 			mcpServerId: string;
 		} | null = null;
-		if (migration && existing) {
-			await bindIdentity(existing.id);
-			const rebound = await rebindExternalAgentM2mCredential(context.db, {
-				organizationId,
-				principalId: existing.id,
-				credentialBindingId: client.id,
-				expectedCredentialBindingId: existing.credentialBindingId,
-				expectedCredentialBindingType: m2mBinding(existing)
-					? "aih_m2m"
-					: "api_key",
-				metadata: {
-					...existing.metadata,
-					...bindingMetadata,
-					migratedApiKeyId: migration.apiKeyId,
-				},
-				updatedAt: new Date().toISOString(),
-			});
-			if (!rebound)
-				throw createError(
-					ErrorCodes.CONFLICT,
-					"Stored-key binding changed during migration or the key is inactive",
-				);
-			principal = rebound;
-			superseded = m2mBinding(existing);
-		} else {
+		{
 			try {
 				principal = await createExternalAgentPrincipal(context.db, {
 					id: crypto.randomUUID(),
@@ -842,30 +713,6 @@ const renamePrincipal = authed.renamePrincipal.handler(
 		}
 	},
 );
-
-const openSession = authed.openSession.handler(async ({ input, context }) => {
-	const organizationId = requireOrganization(context, input.organizationId);
-	await requireBoundPrincipal(context, organizationId, input.principalId);
-	try {
-		return await openExternalAgentSession(context.db, {
-			id: crypto.randomUUID(),
-			organizationId,
-			principalId: input.principalId,
-			externalSessionKey: input.externalSessionKey,
-			harness: input.harness,
-			harnessVersion: input.harnessVersion,
-			modelProvider: input.modelProvider,
-			modelId: input.modelId,
-			modelVersion: input.modelVersion,
-			identitySource: "explicit",
-			metadata:
-				input.metadata === undefined ? undefined : toJsonRecord(input.metadata),
-			startedAt: new Date().toISOString(),
-		});
-	} catch (error) {
-		rethrowIdentityError(error);
-	}
-});
 
 function requireHumanUser(context: BaseContext): void {
 	if (
@@ -1241,23 +1088,6 @@ const authorizeWorkloadSession = authed.authorizeWorkloadSession.handler(
 	},
 );
 
-const heartbeatSession = authed.heartbeatSession.handler(
-	async ({ input, context }) => {
-		const organizationId = requireOrganization(context, input.organizationId);
-		await requireBoundPrincipal(context, organizationId, input.principalId);
-		try {
-			return await heartbeatExternalAgentSession(context.db, {
-				organizationId,
-				principalId: input.principalId,
-				sessionId: input.sessionId,
-				seenAt: new Date().toISOString(),
-			});
-		} catch (error) {
-			rethrowIdentityError(error);
-		}
-	},
-);
-
 const recordKnowledgeCheckpoint = authed.recordKnowledgeCheckpoint.handler(
 	async ({ input, context }) => {
 		const organizationId = requireOrganization(context, input.organizationId);
@@ -1523,36 +1353,6 @@ function routeMcpAttributionToLogs(
 			.MCP_ATTRIBUTION_LOGS_PILOT_ORG === organizationId
 	);
 }
-
-const recordAttribution = authed.recordAttribution.handler(
-	async ({ input, context }) => {
-		const organizationId = requireOrganization(context, input.organizationId);
-		await requireBoundPrincipal(context, organizationId, input.principalId);
-		try {
-			return await recordExternalAgentAttribution(
-				context.db,
-				{
-					id: crypto.randomUUID(),
-					organizationId,
-					principalId: input.principalId,
-					sessionId: input.sessionId,
-					targetType: input.targetType,
-					targetId: input.targetId,
-					role: input.role,
-					workItemId: input.workItemId,
-					metadata:
-						input.metadata === undefined
-							? undefined
-							: toJsonRecord(input.metadata),
-					occurredAt: new Date().toISOString(),
-				},
-				routeMcpAttributionToLogs(context.env, organizationId),
-			);
-		} catch (error) {
-			rethrowIdentityError(error);
-		}
-	},
-);
 
 const recordReview = authed.recordReview.handler(async ({ input, context }) => {
 	const organizationId = requireOrganization(context, input.organizationId);
@@ -1841,54 +1641,17 @@ const issueMcpCredential = authed.issueMcpCredential.handler(
 				rethrowWorkloadIdentityError(error);
 			}
 		}
-		const organizationId = requireOrganization(context, input.organizationId);
-		const principal = await requireBoundPrincipal(
-			context,
-			organizationId,
-			input.principalId,
+		throw createError(
+			ErrorCodes.UNAUTHORIZED,
+			"A workload grant from the session exchange is required",
 		);
-		enforceApiKeyScopeCeiling(input.scopes, principal.metadata);
-		return issueMcpCredentialForOrganization(input, context, organizationId);
 	},
 );
 
-async function resolveIssuedMcpLifetime(
-	context: BaseContext,
-	principal: {
-		credentialBindingType: string;
-		credentialBindingId: string;
-		organizationId: string;
-	},
-	expiresIn: number,
-	issuedAt: Date,
-) {
+function resolveIssuedMcpLifetime(expiresIn: number, issuedAt: Date) {
 	// The provider token may outlive Tedix's credential; live authorization
 	// checks the persisted deadline on every request.
-	let expiresAtMs = issuedAt.getTime() + Math.min(expiresIn, 600) * 1_000;
-	if (principal.credentialBindingType === "api_key") {
-		const key = await getApiKeyAuthorityById(
-			context.db,
-			principal.credentialBindingId,
-		);
-		if (
-			!key ||
-			key.organizationId !== principal.organizationId ||
-			key.status !== "active"
-		)
-			throw createError(
-				ErrorCodes.UNAUTHORIZED,
-				"External-agent enrollment credential is inactive",
-			);
-		if (key.expiresAt) {
-			const enrollmentDeadline = Date.parse(key.expiresAt);
-			if (!Number.isFinite(enrollmentDeadline))
-				throw createError(
-					ErrorCodes.UNAUTHORIZED,
-					"enrollment_expired: Invalid enrollment expiry",
-				);
-			expiresAtMs = Math.min(expiresAtMs, enrollmentDeadline);
-		}
-	}
+	const expiresAtMs = issuedAt.getTime() + Math.min(expiresIn, 600) * 1_000;
 	const remaining = Math.floor((expiresAtMs - Date.now()) / 1_000);
 	if (remaining <= 0)
 		throw createError(
@@ -2070,8 +1833,6 @@ async function issueMcpCredentialForOrganization(
 			mcpServerUrl,
 		};
 	}
-	if (active.principal.credentialBindingType === "api_key")
-		enforceApiKeyScopeCeiling(input.scopes, active.principal.metadata);
 	const server = await loadMcpServerRegistration(aihEnv, mcpServerId, {
 		fresh,
 	});
@@ -2086,12 +1847,7 @@ async function issueMcpCredentialForOrganization(
 		server.approvedScopes,
 	);
 	const issuedAt = new Date();
-	const lifetime = await resolveIssuedMcpLifetime(
-		context,
-		active.principal,
-		300,
-		issuedAt,
-	);
+	const lifetime = resolveIssuedMcpLifetime(300, issuedAt);
 	const exchanged = await exchangeToken({
 		subject: {
 			sub: `external-agent-session:${input.sessionId}`,
@@ -2201,11 +1957,9 @@ export const externalAgentIdentityContractRouter = identityOs.router({
 	disablePrincipal,
 	setWorkManagement,
 	renamePrincipal,
-	openSession,
 	openOwnerHostSession,
 	resolveOwnerHostSession,
 	authorizeWorkloadSession,
-	heartbeatSession,
 	recordKnowledgeCheckpoint,
 	recordKnowledgeDisposition,
 	endSession,
@@ -2215,7 +1969,6 @@ export const externalAgentIdentityContractRouter = identityOs.router({
 	recordVerifiedMcpExecution,
 	issueMcpCredential,
 	revokeMcpCredential,
-	recordAttribution,
 	recordReview,
 	remediateReview,
 	getContextualReputation,

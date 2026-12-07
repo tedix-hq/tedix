@@ -29,8 +29,6 @@ const ExternalAgentScopesSchema = z
 	.min(1)
 	.max(EXTERNAL_AGENT_SCOPE_LIMIT);
 
-export const EXTERNAL_AGENT_SESSION_EXCHANGE_CALLER =
-	"mcp-edge-external-agent-session-exchange";
 export const EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER =
 	"mcp-edge-external-agent-workload-exchange";
 
@@ -137,12 +135,6 @@ export const externalAgentIdentityContract = oc
 						credentialBindingType:
 							ExternalAgentGovernedCredentialBindingTypeSchema,
 						credentialBindingId: z.string().min(1).max(200).optional(),
-						migrateStoredKey: z
-							.object({
-								principalId: z.string().min(1).max(200),
-								apiKeyId: z.string().min(1).max(200),
-							})
-							.optional(),
 						mcpServerUrl: z.url().optional(),
 						scopes: ExternalAgentScopesSchema.optional(),
 						metadata: ExternalAgentPrincipalMetadataSchema.optional(),
@@ -156,12 +148,6 @@ export const externalAgentIdentityContract = oc
 									message:
 										"An aih_m2m binding requires mcpServerUrl and scopes",
 								});
-						} else if (input.migrateStoredKey) {
-							ctx.addIssue({
-								code: "custom",
-								path: ["migrateStoredKey"],
-								message: "Migration requires an aih_m2m binding",
-							});
 						} else if (!input.credentialBindingId) {
 							ctx.addIssue({
 								code: "custom",
@@ -241,30 +227,6 @@ export const externalAgentIdentityContract = oc
 			)
 			.output(ExternalAgentPrincipalSchema),
 
-		openSession: oc
-			.route({
-				method: "POST",
-				path: "/principals/{principalId}/sessions",
-				summary: "Open an immutable external Agent-Session",
-				description:
-					"The authenticated API key must be the principal's binding. Provenance is assigned by the server; reusing a session key with a changed tuple fails.",
-				successStatus: 201,
-			})
-			.input(
-				z.object({
-					organizationId: OrganizationIdSchema,
-					principalId: z.uuid(),
-					externalSessionKey: z.string().min(1).max(300),
-					harness: z.string().min(1).max(120),
-					harnessVersion: z.string().min(1).max(120),
-					modelProvider: z.string().min(1).max(120),
-					modelId: z.string().min(1).max(200),
-					modelVersion: z.string().min(1).max(200),
-					metadata: JsonRecordSchema.optional(),
-				}),
-			)
-			.output(ExternalAgentSessionSchema),
-
 		openOwnerHostSession: oc
 			.route({
 				method: "POST",
@@ -322,21 +284,6 @@ export const externalAgentIdentityContract = oc
 					grantToken: z.string().min(1),
 				}),
 			),
-
-		heartbeatSession: oc
-			.route({
-				method: "POST",
-				path: "/principals/{principalId}/sessions/{sessionId}/heartbeat",
-				summary: "Heartbeat a credential-bound external Agent-Session",
-			})
-			.input(
-				z.object({
-					organizationId: OrganizationIdSchema,
-					principalId: z.uuid(),
-					sessionId: z.uuid(),
-				}),
-			)
-			.output(ExternalAgentSessionSchema),
 
 		recordKnowledgeCheckpoint: oc
 			.route({
@@ -543,34 +490,6 @@ export const externalAgentIdentityContract = oc
 				}),
 			)
 			.output(z.object({ success: z.literal(true) })),
-
-		recordAttribution: oc
-			.route({
-				method: "POST",
-				path: "/principals/{principalId}/sessions/{sessionId}/attributions",
-				summary: "Attach an execution or commit",
-				description:
-					"A bound external-agent principal may attach only its own audit attribution. Self-attached records are never reputation eligible; only gateway or canonical checkout certified executions (plus historical Git-tie records) can enter contextual reputation. Independent review evidence uses the dedicated review ledger.",
-				successStatus: 201,
-			})
-			.input(
-				z.object({
-					organizationId: OrganizationIdSchema,
-					principalId: z.uuid(),
-					sessionId: z.uuid(),
-					targetType: z.enum([
-						"work_item_attempt",
-						"work_item_event",
-						"mcp_execution",
-						"commit",
-					]),
-					targetId: z.string().min(1).max(500),
-					role: z.literal("executor"),
-					workItemId: z.uuid().optional(),
-					metadata: JsonRecordSchema.optional(),
-				}),
-			)
-			.output(ExternalAgentAttributionSchema),
 
 		recordReview: oc
 			.route({

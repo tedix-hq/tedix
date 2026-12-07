@@ -194,10 +194,10 @@ CLI or plugin sign-in plus a machine identity of their own: the first
 limited to the MCP tools it may use. No API key is created for an agent. The
 agent's own identity only opens its session; Work it starts, keeps alive,
 settles and completes runs under that session and under nothing wider. API keys
-remain for operations and CI jobs only. Profiles enrolled by CLI 0.17 or earlier
-still carry an API key; the 0.18 release keeps accepting them, and the release
-after it stops. Run `tedix agent start` once more on such a machine to move it
-to its own identity, then revoke the "External agent …" key in Settings.
+remain for operations and CI jobs only. The CLI no longer signs agents in with
+an API key: it removes profiles that hold only a stored key, and the next
+`tedix agent start` on that machine registers a new identity from the owner's
+signed-in terminal. Revoke any leftover "External agent …" key in Settings.
 The CLI reads the
 harness session id (`CLAUDE_CODE_SESSION_ID` or the Codex chat id); set
 `--agent-harness` to select the matching native id when a launcher supplies

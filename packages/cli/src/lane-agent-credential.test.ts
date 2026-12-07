@@ -53,8 +53,12 @@ const profile = {
 	principalId: "principal-id",
 	key: "devin-local-ada",
 	displayName: "Ada Devin",
-	apiKeyId: "api-key-id",
-	rawApiKey: "sk_host_secret_never_in_lane",
+	aihClient: {
+		clientId: "host-client",
+		clientSecret: "sk_host_secret_never_in_lane",
+		tokenUrl: "https://auth.example.test/token",
+		resource: "https://tedix-unified.mcp.tedix.dev/mcp",
+	},
 	scopes: ["mcp:work.read"],
 	mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 	createdAt: "2026-11-14T00:00:00.000Z",
@@ -224,7 +228,7 @@ describe("Devin lane credential handoff", () => {
 		const lane = temp();
 		process.env.TEDIX_LANE_AGENT_STORE = lane;
 		process.env.TEDIX_AGENT_SESSION = sessionKey;
-		const { rawApiKey: _secret, ...shared } = profile;
+		const { aihClient: _secret, ...shared } = profile;
 		writeExternalAgentProfile("connect", {
 			...shared,
 			credentialSource: "proxy",

@@ -49,8 +49,12 @@ function enrollStoredKey() {
 		principalId,
 		key: "cloud-test",
 		displayName: "cloud-test",
-		apiKeyId: "22222222-2222-4222-8222-222222222222",
-		rawApiKey: "stored-secret",
+		aihClient: {
+			clientId: "fixture-client",
+			clientSecret: "fixture-secret",
+			tokenUrl: TOKEN_URL,
+			resource: "https://example.test/mcp",
+		},
 		scopes: ["mcp:work.read", "mcp:observe.read"],
 		mcpUrl: url,
 		createdAt: "2026-10-20T00:00:00.000Z",
@@ -98,6 +102,18 @@ const startOptions = {
 	modelVersion: "test-version",
 };
 
+const TOKEN_URL = "https://auth.example.test/token";
+
+/** Serves the principal's own token mint, then the session exchange. */
+function withToken(
+	exchangeFetch: () => Response | Promise<Response>,
+): (url: string | URL | Request) => Promise<Response> {
+	return async (url) =>
+		String(url) === TOKEN_URL
+			? Response.json({ access_token: "m2m-bearer" })
+			: exchangeFetch();
+}
+
 test("TEDIX_AGENT_KEY no longer enrolls a cloud agent without the owner", async () => {
 	const dir = setup();
 	Object.assign(process.env, {
@@ -124,7 +140,7 @@ test("discarding a revoked credential makes the next request exchange a fresh on
 	setup();
 	enrollStoredKey();
 	let exchanges = 0;
-	const exchangeFetch = async () => exchange(`bearer-${++exchanges}`);
+	const exchangeFetch = withToken(() => exchange(`bearer-${++exchanges}`));
 	await startExternalAgentSession({ ...startOptions, fetch: exchangeFetch });
 	const auth = await resolveExternalAgentAuth({
 		workspace: "cloud",
@@ -153,8 +169,9 @@ test.each([
 		enrollStoredKey();
 		const error = await startExternalAgentSession({
 			...startOptions,
-			fetch: async () =>
+			fetch: withToken(() =>
 				Response.json({ code, error: "stored-secret" }, { status: 403 }),
+			),
 		}).catch((error: unknown) => error);
 		expect(error).toBeInstanceOf(Error);
 		expect(String(error)).toContain(message);

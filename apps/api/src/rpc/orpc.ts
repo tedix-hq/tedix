@@ -14,7 +14,6 @@ import {
 import { ORPCError, os } from "@orpc/server";
 import { tracing } from "cloudflare:workers";
 import {
-	EXTERNAL_AGENT_SESSION_EXCHANGE_CALLER,
 	EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 	OWNER_HOST_SESSION_HEADER,
 } from "@tedix/api-contract/contracts/external-agent-identity";
@@ -468,26 +467,10 @@ function isForwardedMcpUserCall(headers: Headers): boolean {
 	return callerType === MCP_EDGE_USER_CALLER_TYPE;
 }
 
-const EXTERNAL_AGENT_SESSION_EXCHANGE_PATHS = new Set([
-	"/rpc/externalAgentIdentity/openSession",
-	"/rpc/externalAgentIdentity/issueMcpCredential",
-]);
-
 const EXTERNAL_AGENT_WORKLOAD_EXCHANGE_PATHS = new Set([
 	"/rpc/externalAgentIdentity/authorizeWorkloadSession",
 	"/rpc/externalAgentIdentity/issueMcpCredential",
 ]);
-
-export function isExternalAgentSessionExchangeCall(
-	headers: Headers,
-	url: URL,
-): boolean {
-	return (
-		headers.get("X-Tedix-Caller-Type") ===
-			EXTERNAL_AGENT_SESSION_EXCHANGE_CALLER &&
-		EXTERNAL_AGENT_SESSION_EXCHANGE_PATHS.has(url.pathname)
-	);
-}
 
 export function isExternalAgentWorkloadExchangeCall(
 	headers: Headers,
@@ -864,34 +847,6 @@ export const withAuth = base.middleware(async (options, input) => {
 			// router resolves its canonical principal before establishing org scope;
 			// never trust X-Tedix-Org-Id on this public bootstrap path.
 			context.organizationId = undefined;
-			return next({ context });
-		}
-		if (callerType === EXTERNAL_AGENT_SESSION_EXCHANGE_CALLER) {
-			if (!isExternalAgentSessionExchangeCall(context.headers, context.url)) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"External-agent session exchange is not valid for this procedure",
-				);
-			}
-			try {
-				await withIdentityRoutingSnapshot(context.db, () =>
-					authenticateApiKey(context),
-				);
-			} catch (error) {
-				if (
-					error instanceof D1ReadTimeoutError ||
-					isTransientD1ReadError(error)
-				)
-					throw createError(
-						ErrorCodes.SERVICE_UNAVAILABLE,
-						"Session database unavailable; retry shortly",
-					);
-				if (error instanceof ORPCError) throw error;
-				throw createError(
-					ErrorCodes.UNAUTHORIZED,
-					"External-agent session exchange authentication failed",
-				);
-			}
 			return next({ context });
 		}
 		if (isForwardedMcpUserCall(context.headers)) {
@@ -2323,15 +2278,6 @@ async function authenticateApiKey(context: BaseContext): Promise<void> {
 
 	// Check expiration
 	if (apiKey.expiresAt && new Date(apiKey.expiresAt) <= new Date()) {
-		if (
-			isServiceBinding(context.headers) &&
-			isExternalAgentSessionExchangeCall(context.headers, context.url)
-		)
-			throw createError(
-				ErrorCodes.UNAUTHORIZED,
-				"enrollment_expired: API key has expired",
-				{ rejectionCode: "enrollment_expired" },
-			);
 		throw new Error("API key has expired");
 	}
 

@@ -25,7 +25,6 @@ import {
 	withConnectionCredentialResolutionAuthority,
 	hasRequiredScope,
 	isAuthInfrastructureError,
-	isExternalAgentSessionExchangeCall,
 	isExternalAgentWorkloadExchangeCall,
 	logProcedureCall,
 	resolveMcpServiceBindingAuthorization,
@@ -1225,33 +1224,6 @@ describe("connection credential resolution authority", () => {
 				headers: new Headers(),
 			}),
 		).toBe(true);
-	});
-});
-
-describe("external-agent session exchange marker", () => {
-	const headers = new Headers({
-		"X-Tedix-Caller-Type": "mcp-edge-external-agent-session-exchange",
-	});
-
-	it("is accepted only on the two bootstrap procedures", () => {
-		expect(
-			isExternalAgentSessionExchangeCall(
-				headers,
-				new URL("https://api/rpc/externalAgentIdentity/openSession"),
-			),
-		).toBe(true);
-		expect(
-			isExternalAgentSessionExchangeCall(
-				headers,
-				new URL("https://api/rpc/externalAgentIdentity/issueMcpCredential"),
-			),
-		).toBe(true);
-		expect(
-			isExternalAgentSessionExchangeCall(
-				headers,
-				new URL("https://api/rpc/externalAgentIdentity/endSession"),
-			),
-		).toBe(false);
 	});
 });
 
