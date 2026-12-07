@@ -6,6 +6,10 @@ import { chromium, firefox, request, webkit } from "playwright";
 import { installFixtureEditor } from "./doc-editor-tabs";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: someone opens a Doc, Sheet and Slides from Files. Each editor shows
+// its loading state without flashing a read-only preview. Switching back to an
+// open tab reveals the mounted editor without loading it again.
+
 const files = [
 	{
 		kind: "document",

@@ -3,6 +3,10 @@ import { chromium } from "playwright";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: someone follows their agent's live browser in workspace chat,
+// opens the current tab in a new window, and sees the preview go away when
+// the agent stops sharing.
+
 const server = await startFixtureServer("/browser-tests/workspace-chat.html");
 const browser = await chromium.launch({ headless: true });
 try {

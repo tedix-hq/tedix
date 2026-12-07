@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
 import { startEditorTabs } from "./doc-editor-tabs";
 
-/*
- * A sheet open in a workspace on a phone (375 x 812). The sheet editor adds
- * rows until they fill its frame, so a frame sized to its content grew to fit
- * each new row and the sheet scrolled on without end. The frame fills the
- * pane instead, and keeps its height.
- */
+// Journey: someone opens a Sheet in a workspace on a phone. The editor fits
+// the pane and keeps its height as it fills the visible area with rows.
 const tabs = await startEditorTabs({
 	kind: "sheet",
 	ready: "td[data-row]",
