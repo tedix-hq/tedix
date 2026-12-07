@@ -319,6 +319,7 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 			"claude-code",
 			"cursor",
 			"antigravity",
+			"thread-host",
 			"any-local",
 		]),
 	}),

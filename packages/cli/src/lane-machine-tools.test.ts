@@ -945,7 +945,7 @@ test("Auto wakes a coordinated product runner and project duties keep their own 
 	const product: RunnerDuty = {
 		workspace: "acme",
 		organization: "org_acme",
-		executor: "codex",
+		executor: "thread-host",
 		repo: join(root, "product"),
 		coordinated: true,
 		enabled: true,
@@ -971,7 +971,15 @@ test("Auto wakes a coordinated product runner and project duties keep their own 
 		organization: "org_acme",
 		env,
 	});
-	const request = { workItemId, projectId, executor: "any-local" };
+	const request = { workItemId, projectId, executor: "thread-host" };
+	expect(
+		(
+			await answerMachineToolCall(handlers, "dispatch_work_item", {
+				...request,
+				executor: "codex",
+			})
+		).ok,
+	).toBe(false);
 	expect(
 		(await answerMachineToolCall(handlers, "dispatch_work_item", request)).ok,
 	).toBe(true);
@@ -986,6 +994,7 @@ test("Auto wakes a coordinated product runner and project duties keep their own 
 			await answerMachineToolCall(handlers, "dispatch_work_item", {
 				...request,
 				projectId: ops.project,
+				executor: "any-local",
 			})
 		).ok,
 	).toBe(true);
