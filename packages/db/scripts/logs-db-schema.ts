@@ -34,7 +34,11 @@ export function renderLogsDbSchema(tableName?: string): string {
 			tableDdl(table, { foreignKeys: false, expressionIndexes: true })
 				.filter(
 					(statement) =>
-						!statement.startsWith('CREATE INDEX "idx_call_costs_created_id"'),
+						!statement.startsWith('CREATE INDEX "idx_call_costs_created_id"') &&
+						// Active-run recovery reads core. Logs migration 0027 drops these indexes.
+						!/^CREATE INDEX "idx_tedi_runtime_events_(?:org_)?unfinished"/.test(
+							statement,
+						),
 				)
 				.map(
 					// The rebuild creates these before the old table releases its names.
