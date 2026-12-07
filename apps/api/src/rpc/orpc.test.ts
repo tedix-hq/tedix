@@ -712,7 +712,7 @@ describe("forwarded MCP agentic-app user identity", () => {
 	});
 
 	it.each(["scope", "scp", "scopes", "all"])(
-		"keeps a widened 34-scope %s JWT below the 22-scope MCP consent ceiling",
+		"limits widened JWT claims (%s) to the exact MCP consent ceiling",
 		async (claim) => {
 			const issued = [
 				...Object.keys(MCP_GRANULAR_CAPABILITY_SCOPES),
@@ -733,8 +733,6 @@ describe("forwarded MCP agentic-app user identity", () => {
 					: {}),
 				...(claim === "scopes" || claim === "all" ? { scopes: issued } : {}),
 			};
-			expect(issued).toHaveLength(34);
-			expect(approved).toHaveLength(22);
 			const { context } = await resolve(claims, approved.join(" "));
 			expect(extractJwtScopes(context!.user!)).toEqual(approved);
 			expect(isPlatformPrincipal(context!)).toBe(false);
