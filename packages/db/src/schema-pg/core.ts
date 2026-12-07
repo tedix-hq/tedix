@@ -16024,6 +16024,39 @@ export const personalAgentClientRates = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const personalAgentDeviceGrants = pgTable(
+	"personal_agent_device_grants",
+	{
+		organizationId: text("organization_id").notNull(),
+		deviceDigest: text("device_digest").notNull(),
+		userDigest: text("user_digest").notNull(),
+		clientId: text("client_id").notNull(),
+		consent: text("consent").notNull(),
+		expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+		nextPollAt: bigint("next_poll_at", { mode: "number" }).notNull(),
+		pollInterval: bigint("poll_interval", { mode: "number" }).notNull(),
+		decidedAt: bigint("decided_at", { mode: "number" }),
+		subject: text("subject"),
+	},
+	(t) => [
+		primaryKey({ columns: [t["organizationId"], t["deviceDigest"]] }),
+		uniqueIndex("personal_agent_device_grants_user").on(
+			t["organizationId"],
+			t["userDigest"],
+		),
+		index("personal_agent_device_grants_expiry").on(
+			t["organizationId"],
+			t["expiresAt"],
+		),
+		foreignKey({
+			name: "personal_agent_device_grants_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const personalAgentOAuthClaims = pgTable(
 	"personal_agent_oauth_claims",
 	{
@@ -16555,6 +16588,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(supportTickets), supportTickets],
 	[getTableName(oidcSessions), oidcSessions],
 	[getTableName(personalAgentClientRates), personalAgentClientRates],
+	[getTableName(personalAgentDeviceGrants), personalAgentDeviceGrants],
 	[getTableName(personalAgentOAuthClaims), personalAgentOAuthClaims],
 	[getTableName(personalAgentRefreshGrants), personalAgentRefreshGrants],
 	[getTableName(personalAgentSessions), personalAgentSessions],

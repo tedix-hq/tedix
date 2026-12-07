@@ -8,7 +8,7 @@ function ConsentPage() {
 	);
 	const token = search.get("poppy_request");
 	const organizationId = search.get("poppy_org");
-	return token && organizationId ? (
+	return organizationId && (token || search.get("poppy_device") === "1") ? (
 		<PoppyConsentPage organizationId={organizationId} token={token} />
 	) : (
 		<InboundConsentPage />

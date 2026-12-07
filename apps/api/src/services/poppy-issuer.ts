@@ -25,6 +25,7 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { poppyAgentIdentityDocuments } from "./poppy-agent-identity";
 import {
 	POPPY_CODE_GRANT,
+	POPPY_DEVICE_GRANT,
 	POPPY_REFRESH_GRANT,
 	poppyIssuerUrl,
 } from "./poppy-issuer-config";
@@ -149,7 +150,11 @@ export function poppyIssuerMetadata({ issuer, policy }: PoppyIssuerContext) {
 		token_endpoint_auth_methods_supported: ["private_key_jwt"],
 		token_endpoint_auth_signing_alg_values_supported:
 			PERSONAL_AGENT_ASSERTION_ALGORITHMS,
-		grant_types_supported: [POPPY_CODE_GRANT, POPPY_REFRESH_GRANT],
+		grant_types_supported: [
+			POPPY_CODE_GRANT,
+			POPPY_REFRESH_GRANT,
+			...(direct ? [POPPY_DEVICE_GRANT] : []),
+		],
 		revocation_endpoint: `${issuer.issuer}/revoke`,
 		revocation_endpoint_auth_methods_supported: ["private_key_jwt"],
 		revocation_endpoint_auth_signing_alg_values_supported:
@@ -158,6 +163,7 @@ export function poppyIssuerMetadata({ issuer, policy }: PoppyIssuerContext) {
 		response_types_supported: direct ? ["code"] : [],
 		...(direct && {
 			authorization_endpoint: `${issuer.issuer}/authorize`,
+			device_authorization_endpoint: `${issuer.issuer}/device_authorization`,
 			authorization_response_iss_parameter_supported: true,
 		}),
 	};
@@ -167,13 +173,13 @@ let verifyAssertion:
 	| ReturnType<typeof createPersonalAgentAssertionVerifier>
 	| undefined;
 
-type ClientAssertion = {
+export type ClientAssertion = {
 	assertion: string;
 	assertionType: string;
 	clientId?: string;
 };
 
-async function authenticatePoppyClient(
+export async function authenticatePoppyClient(
 	env: CloudflareEnv,
 	context: PoppyIssuerContext,
 	input: ClientAssertion,

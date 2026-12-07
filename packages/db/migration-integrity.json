@@ -2316,6 +2316,10 @@
 		{
 			"name": "20261205181609_tedi-owner-permissions/migration.sql",
 			"sha256": "352da38e91ac7af60c08b18f458073daf0a8d63924ab1498876aa74663bd5177"
+		},
+		{
+			"name": "20261205200933_personal_agent_device_grants/migration.sql",
+			"sha256": "e183f03ea62a9d14097c25449ab8a5f36b00b6a49073a163bdfae19fe125634d"
 		}
 	]
 }

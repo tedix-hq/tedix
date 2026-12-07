@@ -4,6 +4,7 @@ import {
 	getPoppyAgentIdentityView,
 	setPoppyAgentIdentityEnabled,
 } from "../../services/poppy-agent-identity";
+import { readPoppyDeviceConsent } from "../../services/poppy-device-sign-in";
 import {
 	decidePoppyConsent,
 	previewPoppyConsent,
@@ -83,8 +84,12 @@ const setEnabled = poppyAgentOs.setEnabled
 
 async function loadHumanConsent(
 	context: BaseContext,
-	{ organizationId, token }: { organizationId: string; token: string },
+	input: { organizationId: string } & (
+		| { token: string }
+		| { userCode: string }
+	),
 ) {
+	const { organizationId } = input;
 	const subject = context.userId;
 	if (
 		context.authType !== "user" ||
@@ -110,8 +115,13 @@ async function loadHumanConsent(
 		);
 	}
 	const issuer = await loadPoppyIssuer(context.env, organizationId);
+	const token =
+		"token" in input
+			? input.token
+			: issuer?.policy.directSignIn &&
+				(await readPoppyDeviceConsent(issuer, input.userCode));
 	const request =
-		issuer && (await readPoppyConsent(context.env, issuer, token));
+		issuer && token && (await readPoppyConsent(context.env, issuer, token));
 	if (!issuer || !request)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
@@ -154,19 +164,19 @@ const decideConsent = poppyAgentOs.decideConsent
 	)
 	.handler(async ({ input, context }) => {
 		const { issuer, request, subject } = await loadHumanConsent(context, input);
-		const redirect = await decidePoppyConsent(
+		const result = await decidePoppyConsent(
 			context.env,
 			issuer,
 			request,
 			subject,
 			input.approved,
 		);
-		if (!redirect)
+		if (!result)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"This sign-in request was already answered or belongs to another account.",
 			);
-		return { redirect };
+		return result;
 	});
 
 export const poppyAgentContractRouter = poppyAgentOs.router({

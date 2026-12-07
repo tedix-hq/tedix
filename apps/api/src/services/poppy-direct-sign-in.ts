@@ -4,6 +4,7 @@ import {
 	openPersonalAgentConsent,
 	sealPersonalAgentConsent,
 } from "@tedix/auth/personal-agent-issuer";
+import { decidePersonalAgentDeviceGrant } from "@tedix/db/queries/personal-agent-sessions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import * as z from "zod";
 import { poppyAgentIdentityDocuments } from "./poppy-agent-identity";
@@ -13,22 +14,29 @@ import {
 	type PoppyIssuerContext,
 } from "./poppy-issuer";
 
-const CONSENT_LIFETIME = 10 * 60;
+export const POPPY_CONSENT_LIFETIME = 10 * 60;
 const LOOPBACK = /^(http:\/\/(?:127\.0\.0\.1|\[::1\]))(?::[0-9]+)?(?=[/?]|$)/;
 
-const consentRequestSchema = z.object({
+const consentRequestBase = z.object({
 	jti: z.string(),
 	exp: z.number(),
 	sub: z.string().optional(),
 	clientId: z.string(),
 	clientName: z.string().optional(),
-	redirectUri: z.string(),
-	state: z.string().optional(),
-	codeChallenge: z.string(),
 	scopes: z.array(z.string()),
 	scopeDescriptionsHash: z.string(),
 	resources: z.array(z.string()),
 });
+const consentRequestSchema = z.union([
+	consentRequestBase.extend({
+		deviceDigest: z.string(),
+	}),
+	consentRequestBase.extend({
+		redirectUri: z.string(),
+		state: z.string().optional(),
+		codeChallenge: z.string(),
+	}),
+]);
 type ConsentRequest = z.infer<typeof consentRequestSchema>;
 
 function scopeDescriptions(scopes: Record<string, string>, names: string[]) {
@@ -136,39 +144,60 @@ export async function beginPoppyDirectSignIn(
 		(prompt !== null && prompt !== "consent")
 	)
 		return fail("invalid_request");
+	const consent = await makePoppyConsent(
+		env,
+		{ issuer, policy },
+		{
+			clientId,
+			clientName: identity.metadata.clientName,
+			redirectUri,
+			state: state ?? undefined,
+			codeChallenge,
+		},
+		query,
+	);
+	if (consent.error) return fail(consent.error);
+	const url = new URL("/oauth/consent", env.OS_URL);
+	url.searchParams.set("poppy_org", organizationId);
+	url.searchParams.set("poppy_request", consent.token);
+	return { location: url.href };
+}
+
+export async function makePoppyConsent(
+	env: CloudflareEnv,
+	{ issuer, policy }: Pick<PoppyIssuerContext, "issuer" | "policy">,
+	client: { clientId: string; clientName?: string } & (
+		| { deviceDigest: string }
+		| { redirectUri: string; state?: string; codeChallenge: string }
+	),
+	query: URLSearchParams,
+) {
 	const scopes = [...new Set((query.get("scope") ?? "").split(" "))];
 	const descriptions = scopeDescriptions(
 		poppyDirectSignInScopes(policy).scopes,
 		scopes,
 	);
 	if (descriptions.some((description) => description === undefined))
-		return fail("invalid_scope");
+		return { error: "invalid_scope" } as const;
 	const resources = [...new Set(query.getAll("resource"))];
 	if (resources.some((resource) => !issuer.resources.includes(resource)))
-		return fail("invalid_target");
+		return { error: "invalid_target" } as const;
 	const request: ConsentRequest = {
+		...client,
 		jti: crypto.randomUUID(),
-		exp: Math.floor(Date.now() / 1000) + CONSENT_LIFETIME,
-		clientId,
-		clientName: identity.metadata.clientName,
-		redirectUri,
-		state: state ?? undefined,
-		codeChallenge,
+		exp: Math.floor(Date.now() / 1000) + POPPY_CONSENT_LIFETIME,
 		scopes,
 		scopeDescriptionsHash: await sha256Hex(JSON.stringify(descriptions)),
 		resources,
 	};
-	const url = new URL("/oauth/consent", env.OS_URL);
-	url.searchParams.set("poppy_org", organizationId);
-	url.searchParams.set(
-		"poppy_request",
-		await sealPersonalAgentConsent(
+	return {
+		expiresAt: request.exp,
+		token: await sealPersonalAgentConsent(
 			env.SECRETS_MASTER_KEY,
 			issuer.issuer,
 			request,
 		),
-	);
-	return { location: url.href };
+	};
 }
 
 export async function readPoppyConsent(
@@ -234,6 +263,16 @@ export async function decidePoppyConsent(
 	approved: boolean,
 ) {
 	if (request.sub !== subject) return null;
+	if ("deviceDigest" in request) {
+		const decided = await decidePersonalAgentDeviceGrant(context.db, {
+			organizationId: context.organizationId,
+			deviceDigest: request.deviceDigest,
+			clientId: request.clientId,
+			now: Date.now(),
+			subject: approved ? subject : null,
+		});
+		return decided ? { redirect: null } : null;
+	}
 	const { issuer } = context;
 	const response = approved
 		? {
@@ -253,5 +292,12 @@ export async function decidePoppyConsent(
 		: { error: "access_denied" };
 	if (!(await claimPoppyProof(context, ["consent", request.jti], request.exp)))
 		return null;
-	return callback(issuer.issuer, request.redirectUri, request.state, response);
+	return {
+		redirect: callback(
+			issuer.issuer,
+			request.redirectUri,
+			request.state,
+			response,
+		),
+	};
 }

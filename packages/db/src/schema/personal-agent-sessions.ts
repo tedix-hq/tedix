@@ -4,6 +4,7 @@ import {
 	primaryKey,
 	sqliteTable,
 	text,
+	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
 
@@ -76,6 +77,35 @@ export const personalAgentRefreshGrants = sqliteTable(
 	(t) => [
 		primaryKey({ columns: [t.organizationId, t.id] }),
 		index("personal_agent_refresh_grants_expiry").on(
+			t.organizationId,
+			t.expiresAt,
+		),
+	],
+);
+
+export const personalAgentDeviceGrants = sqliteTable(
+	"personal_agent_device_grants",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		deviceDigest: text("device_digest").notNull(),
+		userDigest: text("user_digest").notNull(),
+		clientId: text("client_id").notNull(),
+		consent: text("consent").notNull(),
+		expiresAt: integer("expires_at").notNull(),
+		nextPollAt: integer("next_poll_at").notNull(),
+		pollInterval: integer("poll_interval").notNull(),
+		decidedAt: integer("decided_at"),
+		subject: text("subject"),
+	},
+	(t) => [
+		primaryKey({ columns: [t.organizationId, t.deviceDigest] }),
+		uniqueIndex("personal_agent_device_grants_user").on(
+			t.organizationId,
+			t.userDigest,
+		),
+		index("personal_agent_device_grants_expiry").on(
 			t.organizationId,
 			t.expiresAt,
 		),

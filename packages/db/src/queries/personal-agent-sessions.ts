@@ -3,6 +3,7 @@ import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import {
 	personalAgentClientRates as schemaPersonalAgentClientRates,
+	personalAgentDeviceGrants as schemaPersonalAgentDeviceGrants,
 	personalAgentOAuthClaims as schemaPersonalAgentOAuthClaims,
 	personalAgentRefreshGrants as schemaPersonalAgentRefreshGrants,
 	personalAgentSessions as schemaPersonalAgentSessions,
@@ -212,4 +213,125 @@ export async function revokePersonalAgentRefreshGrant(
 		.update(grants)
 		.set({ revokedAt: input.now })
 		.where(activeRefreshGrant(grants, input));
+}
+
+export async function createPersonalAgentDeviceGrant(
+	db: DbQueryClient,
+	input: typeof schemaPersonalAgentDeviceGrants.$inferInsert,
+	now: number,
+) {
+	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const [, inserted] = await db.batch([
+		db
+			.delete(grants)
+			.where(
+				and(
+					eq(grants.organizationId, input.organizationId),
+					lte(grants.expiresAt, now),
+				),
+			),
+		db.insert(grants).values(input).onConflictDoNothing().returning({
+			deviceDigest: grants.deviceDigest,
+		}),
+	]);
+	return inserted.length === 1;
+}
+
+export async function findPersonalAgentDeviceConsent(
+	db: DbQueryClient,
+	organizationId: string,
+	userDigest: string,
+	now: number,
+) {
+	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const [row] = await db
+		.select({ consent: grants.consent })
+		.from(grants)
+		.where(
+			and(
+				eq(grants.organizationId, organizationId),
+				eq(grants.userDigest, userDigest),
+				gt(grants.expiresAt, now),
+				isNull(grants.decidedAt),
+			),
+		)
+		.limit(1);
+	return row?.consent;
+}
+
+interface DeviceGrantKey {
+	organizationId: string;
+	deviceDigest: string;
+	clientId: string;
+}
+
+function deviceGrantWhere(
+	grants: typeof schemaPersonalAgentDeviceGrants,
+	input: DeviceGrantKey,
+) {
+	return and(
+		eq(grants.organizationId, input.organizationId),
+		eq(grants.deviceDigest, input.deviceDigest),
+		eq(grants.clientId, input.clientId),
+	);
+}
+
+export async function getPersonalAgentDeviceGrant(
+	db: DbQueryClient,
+	input: DeviceGrantKey,
+) {
+	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const [row] = await db
+		.select()
+		.from(grants)
+		.where(deviceGrantWhere(grants, input))
+		.limit(1);
+	return row;
+}
+
+export async function decidePersonalAgentDeviceGrant(
+	db: DbQueryClient,
+	input: DeviceGrantKey & { now: number; subject: string | null },
+) {
+	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const [row] = await db
+		.update(grants)
+		.set({ decidedAt: input.now, subject: input.subject })
+		.where(
+			and(
+				deviceGrantWhere(grants, input),
+				gt(grants.expiresAt, input.now),
+				isNull(grants.decidedAt),
+			),
+		)
+		.returning({ decidedAt: grants.decidedAt });
+	return row !== undefined;
+}
+
+export async function recordPersonalAgentDevicePoll(
+	db: DbQueryClient,
+	input: DeviceGrantKey & {
+		now: number;
+		nextPollAt: number;
+		pollInterval: number;
+		previousNextPollAt: number;
+	},
+) {
+	const grants = coreTable(db, schemaPersonalAgentDeviceGrants);
+	const [row] = await db
+		.update(grants)
+		.set({
+			nextPollAt: input.nextPollAt,
+			pollInterval: input.pollInterval,
+		})
+		.where(
+			and(
+				deviceGrantWhere(grants, input),
+				gt(grants.expiresAt, input.now),
+				isNull(grants.decidedAt),
+				eq(grants.nextPollAt, input.previousNextPollAt),
+			),
+		)
+		.returning({ nextPollAt: grants.nextPollAt });
+	return row !== undefined;
 }

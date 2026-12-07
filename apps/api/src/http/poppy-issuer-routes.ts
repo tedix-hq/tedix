@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { byIp, rateLimit } from "../middleware/rate-limit";
 import {
 	POPPY_CODE_GRANT,
+	POPPY_DEVICE_GRANT,
 	POPPY_ISSUER_PATH,
 	POPPY_REFRESH_GRANT,
 } from "../services/poppy-issuer-config";
@@ -60,7 +61,7 @@ export function registerPoppyIssuerRoutes(
 			},
 		});
 	});
-	for (const endpoint of ["token", "revoke"] as const) {
+	for (const endpoint of ["device_authorization", "token", "revoke"] as const) {
 		app.post(
 			`${ISSUER_PATH}/${endpoint}`,
 			rateLimit((env) => env.API_RATE_LIMITER, byIp),
@@ -82,6 +83,7 @@ export function registerPoppyIssuerRoutes(
 				for (const name of [
 					"grant_type",
 					"code",
+					"device_code",
 					"client_id",
 					"client_assertion",
 					"client_assertion_type",
@@ -115,12 +117,30 @@ export function registerPoppyIssuerRoutes(
 					c.req.param("organizationId"),
 				);
 				if (!context) return c.notFound();
+				if (endpoint === "device_authorization" && !context.policy.directSignIn)
+					return c.notFound();
 				try {
 					const client = {
 						assertion,
 						assertionType,
 						clientId: form.get("client_id") ?? undefined,
 					};
+					if (endpoint === "device_authorization") {
+						const { beginPoppyDeviceSignIn } =
+							await import("../services/poppy-device-sign-in");
+						const result = await beginPoppyDeviceSignIn(
+							c.env,
+							context,
+							client,
+							form,
+						);
+						return result.error
+							? oauthError(
+									result.error,
+									result.error === "temporarily_unavailable" ? 503 : 400,
+								)
+							: c.json(result, 200, OAUTH_HEADERS);
+					}
 					if (endpoint === "revoke") {
 						const token = form.get("token");
 						if (!token) return oauthError("invalid_request");
@@ -130,6 +150,20 @@ export function registerPoppyIssuerRoutes(
 
 					const grantType = form.get("grant_type");
 					const resources = form.getAll("resource");
+					if (grantType === POPPY_DEVICE_GRANT && context.policy.directSignIn) {
+						const code = form.get("device_code");
+						if (!code) return oauthError("invalid_request");
+						const { exchangePoppyDeviceCode } =
+							await import("../services/poppy-device-sign-in");
+						const result = await exchangePoppyDeviceCode(c.env, context, {
+							...client,
+							code,
+							resources,
+						});
+						return result.error
+							? oauthError(result.error)
+							: c.json(result.tokens, 200, OAUTH_HEADERS);
+					}
 					if (grantType === POPPY_REFRESH_GRANT) {
 						const token = form.get("refresh_token");
 						if (!token) return oauthError("invalid_request");

@@ -15,6 +15,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../rpc/test-context";
 import { poppyAgentContractRouter } from "../rpc/routers/poppy-agent";
 import { registerPoppyIssuerRoutes } from "./poppy-issuer-routes";
+import { POPPY_DEVICE_GRANT } from "../services/poppy-issuer-config";
 import { personalAgentConversation } from "../services/personal-agent-conversation";
 import { personalAgentInterfaces } from "../services/personal-agent-interfaces";
 import { verifySignedOutPersonalAgentSession } from "../services/personal-agent-session";
@@ -90,6 +91,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		expect(response.status).toBe(200);
 		const issuerMetadata = await response.json<{
 			authorization_endpoint: string;
+			device_authorization_endpoint: string;
 			token_endpoint: string;
 			revocation_endpoint: string;
 		}>();
@@ -98,11 +100,16 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			protected_resources: [company, resource],
 			client_id_metadata_document_supported: true,
 			token_endpoint: `${issuer}/token`,
-			grant_types_supported: ["authorization_code", "refresh_token"],
+			grant_types_supported: [
+				"authorization_code",
+				"refresh_token",
+				POPPY_DEVICE_GRANT,
+			],
 			revocation_endpoint: `${issuer}/revoke`,
 			code_challenge_methods_supported: ["S256"],
 			response_types_supported: ["code"],
 			authorization_endpoint: `${issuer}/authorize`,
+			device_authorization_endpoint: `${issuer}/device_authorization`,
 			scopes_supported: scope.split(" "),
 			authorization_response_iss_parameter_supported: true,
 			token_endpoint_auth_signing_alg_values_supported: ["ES256", "PS384"],
@@ -262,7 +269,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			).decideConsent(decision),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		const approved = new URL(
-			(await browser().decideConsent(decision)).redirect,
+			(await browser().decideConsent(decision)).redirect!,
 		);
 		expect(approved.origin + approved.pathname).toBe(redirectUri);
 		expect(approved.searchParams.get("iss")).toBe(issuer);
@@ -278,7 +285,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			token: freshPreview.decisionToken,
 			approved: false,
 		});
-		expect(Object.fromEntries(new URL(denial.redirect).searchParams)).toEqual({
+		expect(Object.fromEntries(new URL(denial.redirect!).searchParams)).toEqual({
 			iss: issuer,
 			state: "agent-state",
 			error: "access_denied",
@@ -457,7 +464,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			resource,
 			"ps384",
 			clientId,
-			new URL(secondApproval.redirect).searchParams.get("code")!,
+			new URL(secondApproval.redirect!).searchParams.get("code")!,
 			"PS384",
 		);
 		expect(ps384.status).toBe(200);
@@ -478,6 +485,136 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			).json(),
 		).toEqual({ error: "invalid_grant" });
 		expect(fetch).toHaveBeenCalledTimes(4);
+
+		const startDevice = (jti: string) =>
+			postOAuth(
+				{ scope, resource },
+				jti,
+				clientId,
+				issuer,
+				issuerMetadata.device_authorization_endpoint,
+			);
+		const deviceStart = await startDevice("device-start");
+		expect(deviceStart.status).toBe(200);
+		expect(deviceStart.headers.get("cache-control")).toBe("no-store");
+		const device = await deviceStart.json<{
+			device_code: string;
+			user_code: string;
+			verification_uri: string;
+			interval: number;
+		}>();
+		const verification = new URL(device.verification_uri);
+		expect(verification.origin + verification.pathname).toBe(
+			`${osOrigin}/oauth/consent`,
+		);
+		expect(verification.searchParams.get("poppy_device")).toBe("1");
+		expect(device.interval).toBe(5);
+		const poll = (
+			jti: string,
+			deviceCode = device.device_code,
+			target = resource,
+		) =>
+			postOAuth(
+				{
+					grant_type: POPPY_DEVICE_GRANT,
+					device_code: deviceCode,
+					resource: target,
+				},
+				jti,
+			);
+		expect(await (await poll("device-pending")).json()).toEqual({
+			error: "authorization_pending",
+		});
+		expect(await (await poll("device-early")).json()).toEqual({
+			error: "slow_down",
+		});
+		const verifyDevice = {
+			organizationId: verification.searchParams.get("poppy_org")!,
+			userCode: device.user_code.toLowerCase().replace("-", ""),
+		};
+		await expect(machine.previewConsent(verifyDevice)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		const devicePreview = await browser().previewConsent(verifyDevice);
+		expect(devicePreview).toMatchObject({ clientId, scopes: preview.scopes });
+		const approveDevice = {
+			organizationId: verifyDevice.organizationId,
+			token: devicePreview.decisionToken,
+			approved: true,
+		};
+		await expect(
+			browser("other-member", "subject-2").decideConsent(approveDevice),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(browser().decideConsent(approveDevice)).resolves.toEqual({
+			redirect: null,
+		});
+		expect(
+			await (await poll("device-retarget", device.device_code, company)).json(),
+		).toEqual({ error: "invalid_target" });
+		const deviceExchanges = await Promise.all([
+			poll("device-exchange"),
+			poll("device-replay"),
+		]);
+		expect(deviceExchanges.map((result) => result.status).sort()).toEqual([
+			200, 400,
+		]);
+		const deviceTokens = await deviceExchanges
+			.find((result) => result.ok)!
+			.json<{
+				access_token: string;
+				refresh_token: string;
+			}>();
+		await expect(
+			verifyPersonalAgentAccessToken(secret, config, {
+				token: deviceTokens.access_token,
+				clientId,
+				resource,
+			}),
+		).resolves.toEqual({ subject: "fictional-member", clientId, scope });
+		const deviceRefresh = await refresh(
+			deviceTokens.refresh_token,
+			"device-refresh",
+		);
+		expect(deviceRefresh.status).toBe(200);
+		const refreshedDevice = await deviceRefresh.json<{
+			refresh_token: string;
+		}>();
+		expect(
+			(
+				await postOAuth(
+					{ token: refreshedDevice.refresh_token },
+					"device-revoke",
+					clientId,
+					issuer,
+					issuerMetadata.revocation_endpoint,
+				)
+			).status,
+		).toBe(200);
+		expect(
+			await (
+				await refresh(refreshedDevice.refresh_token, "device-revoked")
+			).json(),
+		).toEqual({ error: "invalid_grant" });
+
+		const declinedDevice = await (
+			await startDevice("device-start-denied")
+		).json<typeof device>();
+		const declinedPreview = await browser().previewConsent({
+			...verifyDevice,
+			userCode: declinedDevice.user_code,
+		});
+		await browser().decideConsent({
+			...approveDevice,
+			token: declinedPreview.decisionToken,
+			approved: false,
+		});
+		expect(
+			await (await poll("device-denied", declinedDevice.device_code)).json(),
+		).toEqual({ error: "access_denied" });
+		sqlite.exec("UPDATE personal_agent_device_grants SET expires_at = 0");
+		expect(
+			await (await poll("device-expired", declinedDevice.device_code)).json(),
+		).toEqual({ error: "expired_token" });
 
 		// Configure the same resource in both tenants so only the issuer boundary
 		// can reject the second call. The same client is valid in both tenants.

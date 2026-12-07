@@ -2651,6 +2651,25 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "personal_agent_device_grants",
+		"keys": [
+			"device_digest",
+			"organization_id"
+		],
+		"columns": {
+			"organization_id": "value",
+			"device_digest": "value",
+			"user_digest": "value",
+			"client_id": "value",
+			"consent": "value",
+			"expires_at": "value",
+			"next_poll_at": "value",
+			"poll_interval": "value",
+			"decided_at": "value",
+			"subject": "value"
+		}
+	},
+	{
 		"table": "personal_agent_oauth_claims",
 		"keys": [
 			"digest",

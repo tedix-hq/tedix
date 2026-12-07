@@ -1,16 +1,26 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { BrokerLoginPage } from "@/account/account-login";
 import { IdentityJourneyFrame } from "@/account/identity-journey";
 import { Button } from "@/components/kumo/button";
+import { Input } from "@/components/kumo/input";
 import { SessionBoundary } from "@/components/session-boundary";
 import { osApi } from "@/lib/api";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { osQuery } from "@/lib/os-query-options";
 
-type ConsentRequest = { organizationId: string; token: string };
+type ConsentRequest = { organizationId: string } & (
+	| { token: string }
+	| { userCode: string }
+);
 
-function PoppyConsent({ request }: { request: ConsentRequest }) {
+function PoppyConsent({
+	request,
+	changeCode,
+}: {
+	request: ConsentRequest;
+	changeCode?: () => void;
+}) {
 	const identity = useContext(OsIdentityContext);
 	const preview = useQuery({
 		...osQuery.poppyAgent.previewConsent.queryOptions({ input: request }),
@@ -24,11 +34,26 @@ function PoppyConsent({ request }: { request: ConsentRequest }) {
 				token,
 				approved,
 			}),
-		onSuccess: ({ redirect }) => window.location.replace(redirect),
+		onSuccess: ({ redirect }) => {
+			if (redirect) window.location.replace(redirect);
+		},
 	});
 	const consent = preview.data;
 	const decisionDisabled =
 		decision.isPending || decision.isSuccess || decision.isError;
+	if (decision.isSuccess && decision.data.redirect === null) {
+		return (
+			<IdentityJourneyFrame
+				title={
+					decision.variables.approved
+						? "Agent access approved"
+						: "Agent access declined"
+				}
+				description="You can return to your device."
+				children={null}
+			/>
+		);
+	}
 	return (
 		<IdentityJourneyFrame
 			title="Approve agent access"
@@ -41,7 +66,9 @@ function PoppyConsent({ request }: { request: ConsentRequest }) {
 			loadingLabel="Opening the consent request…"
 			error={
 				preview.isError
-					? "This request is unavailable. Check that you signed in to the right account, then open a fresh request from your agent."
+					? changeCode
+						? "This code is unavailable. Check the code on your device and the account you signed in with."
+						: "This request is unavailable. Check that you signed in to the right account, then open a fresh request from your agent."
 					: decision.isError
 						? "This request could not be answered. Open a fresh request from your agent."
 						: null
@@ -88,18 +115,74 @@ function PoppyConsent({ request }: { request: ConsentRequest }) {
 					</div>
 				</>
 			)}
+			{changeCode && !decision.isPending && !decision.isSuccess && (
+				<Button type="button" variant="outline" onClick={changeCode}>
+					Enter a different code
+				</Button>
+			)}
 		</IdentityJourneyFrame>
 	);
 }
 
-export function PoppyConsentPage({ organizationId, token }: ConsentRequest) {
+function PoppyDeviceConsent({ organizationId }: { organizationId: string }) {
+	const [code, setCode] = useState("");
+	const [submitted, setSubmitted] = useState(false);
+	if (submitted) {
+		return (
+			<PoppyConsent
+				request={{ organizationId, userCode: code }}
+				changeCode={() => setSubmitted(false)}
+			/>
+		);
+	}
+	return (
+		<IdentityJourneyFrame
+			title="Connect your device"
+			description="Enter the code shown by your personal agent."
+		>
+			<form
+				className="space-y-4"
+				onSubmit={(event) => {
+					event.preventDefault();
+					setSubmitted(true);
+				}}
+			>
+				<label className="block space-y-1">
+					<span>Device code</span>
+					<Input
+						value={code}
+						onChange={(event) => setCode(event.target.value)}
+						autoCapitalize="characters"
+						autoComplete="off"
+						spellCheck={false}
+						required
+						maxLength={32}
+					/>
+				</label>
+				<Button type="submit">Continue</Button>
+			</form>
+		</IdentityJourneyFrame>
+	);
+}
+
+export function PoppyConsentPage({
+	organizationId,
+	token,
+}: {
+	organizationId: string;
+	token: string | null;
+}) {
 	return (
 		<SessionBoundary
 			renderLogin={(brokerPrefix) => (
 				<BrokerLoginPage brokerPrefix={brokerPrefix} />
 			)}
 		>
-			<PoppyConsent request={{ organizationId, token }} />
+			{token ? (
+				<PoppyConsent request={{ organizationId, token }} />
+			) : (
+				<PoppyDeviceConsent organizationId={organizationId} />
+			)}
 		</SessionBoundary>
 	);
 }

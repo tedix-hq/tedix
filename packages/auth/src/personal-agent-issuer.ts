@@ -179,17 +179,34 @@ export async function exchangePersonalAgentAuthorizationCode(
 		throw new PersonalAgentGrantError("invalid_target");
 	}
 
-	const refreshExpiresAt = Math.floor(Date.now() / 1000) + REFRESH_LIFETIME;
-	const tokens = await issuePersonalAgentTokens(secret, issuer, {
+	return issueInitialPersonalAgentTokens(secret, issuer, {
 		id: jti,
 		subject: sub,
 		clientId: client_id,
 		resource: audience,
 		scope,
-		generation: 0,
-		expiresAt: refreshExpiresAt,
+		claim: (refreshExpiresAt) => input.claimCode(jti, exp, refreshExpiresAt),
 	});
-	requireGrant(await input.claimCode(jti, exp, refreshExpiresAt));
+}
+
+export async function issueInitialPersonalAgentTokens(
+	secret: string,
+	issuer: PersonalAgentIssuer,
+	{
+		claim,
+		...grant
+	}: Omit<RefreshGrant, "generation" | "expiresAt"> & {
+		claim: (refreshExpiresAt: number) => Promise<boolean>;
+	},
+) {
+	checkTargets(issuer, [grant.resource]);
+	const expiresAt = Math.floor(Date.now() / 1000) + REFRESH_LIFETIME;
+	const tokens = await issuePersonalAgentTokens(secret, issuer, {
+		...grant,
+		generation: 0,
+		expiresAt,
+	});
+	requireGrant(await claim(expiresAt));
 	return tokens;
 }
 

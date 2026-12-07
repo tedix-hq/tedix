@@ -6,8 +6,8 @@ import {
 	PoppyAgentIdentityViewSchema,
 	PoppyAgentSetEnabledInputSchema,
 	PoppyConsentDecisionSchema,
+	PoppyConsentPreviewInputSchema,
 	PoppyConsentPreviewSchema,
-	PoppyConsentRequestSchema,
 	PoppyConsentResultSchema,
 } from "../schemas/poppy-agent";
 
@@ -17,7 +17,7 @@ export const poppyAgentContract = oc
 	.router({
 		previewConsent: oc
 			.route({ tags: ["internal"] })
-			.input(PoppyConsentRequestSchema)
+			.input(PoppyConsentPreviewInputSchema)
 			.output(PoppyConsentPreviewSchema),
 		decideConsent: oc
 			.route({ tags: ["internal"] })
