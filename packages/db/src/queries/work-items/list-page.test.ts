@@ -719,6 +719,7 @@ it("pages server-selected lanes and keeps held or malformed plans out of dispatc
 it("lists accepted Work with no executor for the any-local lane, never held Work", async () => {
 	insert({ id: idFor(0), disposition: "accepted" });
 	insert({ id: idFor(1), disposition: "accepted" });
+	insert({ id: idFor(2), disposition: "proposed" });
 	sqlite
 		.prepare("UPDATE work_items SET dispatch_state = 'held' WHERE id = ?")
 		.run(idFor(1));

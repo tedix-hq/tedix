@@ -631,6 +631,7 @@ export async function listWorkItemsPage(
 		!options.executorType &&
 		executors?.includes("any-local") === true;
 	const executorLess = and(
+		eq(storeWorkItems.disposition, "accepted"),
 		isNull(storeWorkItems.executorType),
 		isNull(storeWorkItems.executorId),
 		isNull(storeWorkItems.dispatchState),
