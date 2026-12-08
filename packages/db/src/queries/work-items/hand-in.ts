@@ -37,8 +37,12 @@ import {
 	jsonRead,
 	jsonWrite,
 } from "../../core-store/dialect";
-import { buildBlockInteraction, getWorkRunBlockWait } from "./run-block";
-import { preferredVerificationDelegate } from "./delegated-approvals";
+import {
+	buildBlockInteraction,
+	checkPrerequisiteSubject,
+	getWorkRunBlockWait,
+	workVerificationTarget,
+} from "./run-block";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
@@ -1377,7 +1381,6 @@ function waitCheckStatements(
 	const { check, wait, startedAt, at, fence } = params;
 	const items = coreTable(db, d1WorkItems);
 	const target = wait.kind === "person" ? wait.target : null;
-	const blocks = wait.kind === "deploy" || target !== null;
 	const interactionId = target ? crypto.randomUUID() : null;
 	const question = wait.kind === "person" ? wait.question.slice(0, 900) : "";
 	const detail =
@@ -1387,19 +1390,19 @@ function waitCheckStatements(
 	const update = db
 		.update(items)
 		.set({
-			dispatchState: blocks ? "ready" : "held",
+			dispatchState: "ready",
 			metadata: {
 				...check.metadata,
-				runBlock: blocks
-					? {
-							...(wait.kind === "deploy" ? wait : { kind: "person", question }),
-							detail,
-							version: check.version + 1,
-							interactionId,
-							startedAt,
-							settledAt: at,
-						}
-					: null,
+				runBlock: {
+					...(wait.kind === "deploy"
+						? wait
+						: { kind: "person", question, checkPrerequisite: true }),
+					detail,
+					version: check.version + 1,
+					interactionId,
+					startedAt,
+					settledAt: at,
+				},
 			},
 			updatedAt: at,
 			version: sql`${items.version} + 1`,
@@ -1420,7 +1423,7 @@ function waitCheckStatements(
 					buildBlockInteraction(db, {
 						id: interactionId,
 						target,
-						subject: "Verify a prerequisite for an independent Check",
+						subject: checkPrerequisiteSubject,
 						prompt: question,
 						at,
 						kind: "question",
@@ -1459,18 +1462,7 @@ async function cannotJudgeStatements(
 		(verdict.deploy
 			? `deployment evidence for ${verdict.deploy.commitSha}`
 			: "the evidence or access needed");
-	const target =
-		deploy || !check.accountableOwnerId
-			? null
-			: check.accountableOwnerType === "user"
-				? await preferredVerificationDelegate(
-						db,
-						check.orgId,
-						check.accountableOwnerId,
-					)
-				: check.accountableOwnerType === "tedi"
-					? { type: "tedi" as const, id: check.accountableOwnerId }
-					: null;
+	const target = deploy ? null : await workVerificationTarget(db, check);
 	const prerequisite = `The independent Check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}.`;
 	const statements = waitCheckStatements(db, {
 		check,

@@ -1,6 +1,8 @@
 import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/delegated-approvals";
-import routing from "@tedix/api-contract/assets/blocker-attention.v1.json";
-import { needsHumanWorkAttention } from "@tedix/api-contract/utils/human-only-ask";
+import {
+	isRoutineWorkQuestion,
+	needsHumanWorkAttention,
+} from "@tedix/api-contract/utils/human-only-ask";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 import { queryWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
 import type { BaseContext } from "../rpc/orpc";
@@ -37,12 +39,11 @@ export async function blockerAttentionRouting(
 	if (input.workItemId && !work) return null;
 	if (
 		!asksForFacts &&
-		!(input.kind === "question" && work?.workKind === "coding") &&
 		m.source !== "commitment_followup" &&
 		!(
 			m.source === "agent-turn-end" && m.schema === "tedix.decision-capture.v1"
 		) &&
-		!new RegExp(routing.routineSubjectPattern, "i").test(input.subject)
+		!isRoutineWorkQuestion(input)
 	)
 		return null;
 	if (typeof m.blockerWorkItemId === "string" && work) {

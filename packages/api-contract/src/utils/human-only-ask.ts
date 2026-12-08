@@ -59,6 +59,7 @@ export function needsHumanWorkAttention(input: {
 		credentialCard(text, m) ||
 		m.protected ||
 		m.approvalOperation !== undefined ||
+		m.nativeProviderApproval !== undefined ||
 		m.localImport ||
 		m.schema === "tedix.outbound.v1" ||
 		["high", "critical"].includes(String(m.riskLevel)) ||
@@ -70,5 +71,23 @@ export function needsHumanWorkAttention(input: {
 				decision.data.tasteOrStrategy ||
 				decision.data.options.some((option) => option.effect) ||
 				["approval", "outbound"].includes(decision.data.kind))),
+	);
+}
+
+/** A free-text blocker needs a positive signal before assigning investigation. */
+export function isRoutineWorkQuestion(input: {
+	subject: string;
+	prompt: string;
+	metadata?: Record<string, unknown>;
+}): boolean {
+	return (
+		!needsHumanWorkAttention(input) &&
+		(new RegExp(routing.routineSubjectPattern, "i").test(input.subject) ||
+			new RegExp(routing.technicalQuestionPattern, "i").test(
+				input.subject.trim(),
+			) ||
+			new RegExp(routing.technicalQuestionPattern, "i").test(
+				input.prompt.trim(),
+			))
 	);
 }

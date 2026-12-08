@@ -729,6 +729,8 @@ function retentionCleanupSteps(
 					await import("@tedix/db/queries/work-graph-steward");
 				const { recordOverdueWorkReviews } =
 					await import("@tedix/db/queries/work-items/hand-in");
+				const { reconcileUnassignedRunQuestions } =
+					await import("@tedix/db/queries/work-items/run-block");
 				const stewardNow = scheduledDate.toISOString();
 				const orgIds = await listOrgIdsWithOpenWorkItems(db, { limit: 100 });
 				let dupLinks = 0;
@@ -736,6 +738,7 @@ function retentionCleanupSteps(
 				let idleAccepted = 0;
 				let expiredAttempts = 0;
 				let overdueReviews = 0;
+				let attachedRunQuestions = 0;
 				let stewardErrorCount = 0;
 				let visited = 0;
 				for (const orgId of orgIds) {
@@ -746,6 +749,12 @@ function retentionCleanupSteps(
 							db,
 							orgId,
 							stewardNow,
+						);
+						attachedRunQuestions += await reconcileUnassignedRunQuestions(
+							db,
+							orgId,
+							stewardNow,
+							deadlineMs,
 						);
 						const outcome = await runWorkGraphSteward(db, {
 							orgId,
@@ -774,6 +783,10 @@ function retentionCleanupSteps(
 						});
 					}
 				}
+				if (attachedRunQuestions)
+					console.log("[Scheduled] Work blocker questions assigned", {
+						attachedRunQuestions,
+					});
 				if (overdueReviews)
 					console.log("[Scheduled] Overdue Work reviews", { overdueReviews });
 				console.log(

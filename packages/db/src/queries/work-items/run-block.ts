@@ -1,4 +1,4 @@
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
 import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-items";
@@ -27,7 +27,10 @@ import {
 } from "../../schema/work-factory";
 import { preferredVerificationDelegate } from "./delegated-approvals";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { needsHumanWorkAttention } from "@tedix/api-contract/utils/human-only-ask";
+import {
+	isRoutineWorkQuestion,
+	needsHumanWorkAttention,
+} from "@tedix/api-contract/utils/human-only-ask";
 import { WorkFactoryError } from "./factory-state";
 
 /** Shared by the Work board, dispatcher selection and atomic Attempt start. */
@@ -110,6 +113,36 @@ export function carryWorkRunBlock(
 			block.kind === "person")
 		? jsonWrite(db, metadata, ["runBlock", "version"], item.version + 1)
 		: metadata;
+}
+
+export async function workVerificationTarget(
+	db: DbQueryClient,
+	item: Pick<
+		WorkItem,
+		| "orgId"
+		| "accountableOwnerType"
+		| "accountableOwnerId"
+		| "stewardType"
+		| "stewardId"
+	>,
+) {
+	if (!item.accountableOwnerId) return null;
+	if (item.accountableOwnerType === "tedi")
+		return { type: "tedi" as const, id: item.accountableOwnerId };
+	if (item.accountableOwnerType !== "user") return null;
+	return preferredVerificationDelegate(
+		db,
+		item.orgId,
+		item.accountableOwnerId,
+		item.stewardType === "tedi" ? (item.stewardId ?? undefined) : undefined,
+	);
+}
+
+export const checkPrerequisiteSubject =
+	"Verify a prerequisite for an independent Check";
+
+function verificationPrompt(question: string) {
+	return `${question}\n\nCheck the available evidence and cite it in your answer.`;
 }
 
 export async function buildWorkRunBlockStatements(
@@ -260,17 +293,16 @@ export async function buildWorkRunBlockStatements(
 	const delegatedQuestion =
 		block.kind === "person" &&
 		owner?.type === "user" &&
-		!needsHumanWorkAttention({ subject: "", prompt: block.question });
+		isRoutineWorkQuestion({ subject: block.question, prompt: "" });
 	const target = delegatedQuestion
-		? await preferredVerificationDelegate(db, item.orgId, owner.id)
+		? await workVerificationTarget(db, item)
 		: review && owner?.type === "user"
-			? ((await preferredVerificationDelegate(db, item.orgId, owner.id)) ??
-				owner)
+			? ((await workVerificationTarget(db, item)) ?? owner)
 			: owner;
 	const prompt =
 		block.kind === "person"
 			? delegatedQuestion
-				? `${block.question}\n\nCheck the available evidence and cite it in your answer.`
+				? verificationPrompt(block.question)
 				: block.question
 			: review;
 	if (block.kind === "person") {
@@ -413,6 +445,126 @@ export function buildBlockInteraction(
 	);
 }
 
+/**
+ * A delegate may become available after settlement. Attach the request and its
+ * run-block pointer together; a concurrent sweep or Work edit wins at most once.
+ */
+export async function reconcileUnassignedRunQuestions(
+	db: DbQueryClient,
+	orgId: string,
+	at: string,
+	deadlineMs = Number.POSITIVE_INFINITY,
+) {
+	const items = coreTable(db, workItems);
+	const field = (name: string, kind: "text" | "number" = "text") =>
+		jsonRead(db, items.metadata, ["runBlock", name], kind);
+	const pending = and(
+		eq(items.orgId, orgId),
+		eq(items.disposition, "accepted"),
+		eq(items.accountableOwnerType, "user"),
+		sql`${field("kind")} = 'person' AND ${field("version", "number")} = ${items.version}`,
+		isNull(field("interactionId")),
+	);
+	let after = "";
+	let attached = 0;
+	while (Date.now() < deadlineMs) {
+		const rows = await db
+			.select({
+				orgId: items.orgId,
+				id: items.id,
+				version: items.version,
+				accountableOwnerType: items.accountableOwnerType,
+				accountableOwnerId: items.accountableOwnerId,
+				stewardType: items.stewardType,
+				stewardId: items.stewardId,
+				metadata: items.metadata,
+			})
+			.from(items)
+			.where(and(pending, gt(items.id, after)))
+			.orderBy(items.id)
+			.limit(25);
+		for (const item of rows) {
+			if (Date.now() >= deadlineMs) return attached;
+			const block = item.metadata?.runBlock;
+			if (
+				!isRecord(block) ||
+				typeof block.question !== "string" ||
+				typeof block.settledAt !== "string"
+			)
+				continue;
+			const question = block.question;
+			const check =
+				item.metadata?.reviewStep === "check" &&
+				block.checkPrerequisite === true;
+			const reserved =
+				!check && needsHumanWorkAttention({ subject: question, prompt: "" });
+			if (
+				!check &&
+				!reserved &&
+				!isRoutineWorkQuestion({ subject: question, prompt: "" })
+			)
+				continue;
+			const target =
+				reserved && item.accountableOwnerId
+					? { type: "user" as const, id: item.accountableOwnerId }
+					: await workVerificationTarget(db, item);
+			if (!target) continue;
+			const id = crypto.randomUUID();
+			const detail = `Waiting for ${reserved ? "the owner's answer" : "the verification delegate's answer"}: ${question}`;
+			const updatedBlock = jsonWrite(
+				db,
+				items.metadata,
+				["runBlock", "interactionId"],
+				id,
+			);
+			const [updated] = await db.batch([
+				db
+					.update(items)
+					.set({
+						metadata: jsonWrite(
+							db,
+							updatedBlock,
+							["runBlock", "detail"],
+							detail,
+						),
+					})
+					.where(
+						and(
+							pending,
+							eq(items.id, item.id),
+							eq(items.version, item.version),
+							sql`${field("question")} = ${question} AND ${field("settledAt")} = ${block.settledAt}`,
+						),
+					)
+					.returning({ id: items.id }),
+				buildBlockInteraction(db, {
+					id,
+					target,
+					subject: check ? checkPrerequisiteSubject : undefined,
+					prompt: reserved || check ? question : verificationPrompt(question),
+					at,
+					kind: "question",
+					expiresAt: reserved
+						? new Date(Date.parse(at) + 7 * 86_400_000).toISOString()
+						: null,
+					fence: and(
+						eq(items.orgId, orgId),
+						eq(items.id, item.id),
+						sql`${field("interactionId")} = ${id}`,
+					),
+				}),
+			]);
+			if (updated.length) {
+				attached++;
+				announceCommittedWorkItemChange(orgId, item.id);
+			}
+		}
+		if (rows.length < 25) return attached;
+		after = rows.at(-1)!.id;
+	}
+	return attached;
+}
+
 export async function buildExpiredRunQuestionReview(
 	db: DbQueryClient,
 	input: {
@@ -439,10 +591,8 @@ export async function buildExpiredRunQuestionReview(
 		return;
 	const target =
 		item.ownerType === "user" &&
-		!(
-			typeof item.question === "string" &&
-			needsHumanWorkAttention({ subject: "", prompt: item.question })
-		)
+		typeof item.question === "string" &&
+		isRoutineWorkQuestion({ subject: item.question, prompt: "" })
 			? await preferredVerificationDelegate(db, input.orgId, item.ownerId)
 			: { type: item.ownerType, id: item.ownerId };
 	if (!target) return;

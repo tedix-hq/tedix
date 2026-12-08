@@ -31,6 +31,7 @@ import { respondToWorkInteraction } from "./interactions";
 import {
 	getWorkRunBlockWait,
 	listOpenWorkDeployBlockCommits,
+	reconcileUnassignedRunQuestions,
 	releaseWorkDeployBlocks,
 } from "./run-block";
 import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
@@ -996,8 +997,8 @@ describe("Work review on hand-in", () => {
 		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBeNull();
 	});
 
-	it("holds a Check with a missing prerequisite and no verification delegate", async () => {
-		const { settleCheck, db, children } = await handedInCheck();
+	it("holds a Check prerequisite until a verification delegate is available", async () => {
+		const { settleCheck, db, sqlite, children } = await handedInCheck();
 		await settleCheck(
 			"succeeded",
 			verdictMetadata({
@@ -1005,11 +1006,29 @@ describe("Work review on hand-in", () => {
 				missing: "production read access",
 			}),
 		);
-		expect(await children()).toMatchObject([{ dispatchState: "held" }]);
+		const [check] = await children();
+		expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toContain(
+			"production read access",
+		);
 		expect(await db.select().from(workInteractions)).toEqual([]);
 		expect(
 			(await db.select().from(workItemComments)).map((c) => c.body).join(),
 		).toContain("no verification delegate is configured");
+		sqlite.exec(`INSERT INTO tedis (id, organization_id, owner_user_id, name, slug, status)
+			VALUES ('verifier', 'org', 'owner', 'Verifier', 'verifier', 'active')`);
+		const nextTick = "2026-10-02T03:00:00.000Z";
+		expect(await reconcileUnassignedRunQuestions(db, "org", nextTick)).toBe(1);
+		expect(await db.select().from(workInteractions)).toMatchObject([
+			{
+				workItemId: check!.id,
+				targetType: "tedi",
+				targetId: "verifier",
+				status: "open",
+			},
+		]);
+		expect(await getWorkRunBlockWait(db, "org", check!.id, nextTick)).toContain(
+			"production read access",
+		);
 	});
 
 	it.each([true, false])(
@@ -1639,6 +1658,8 @@ describe("Attempt lease write fences", () => {
 		["Can you sign in and complete OAuth consent?", true, "user"],
 		["Can you approve the invoice payment?", true, "user"],
 		["Can you approve this request?", true, "user"],
+		["Can you sign the NDA?", true, "user"],
+		["Can you decide what to do next?", true, "user"],
 	])(
 		"routes the blocker %s with delegate configured=%s",
 		async (question, delegate, targetType) => {
@@ -1652,9 +1673,10 @@ describe("Attempt lease write fences", () => {
 			await db
 				.update(workAttempts)
 				.set({ metadata: { lane: true }, version: 2 });
-			if (delegate)
+			const addDelegate = () =>
 				sqlite.exec(`INSERT INTO tedis (id, organization_id, owner_user_id, name, slug, status)
 				VALUES ('verifier', 'org', 'owner', 'Verifier', 'verifier', 'active')`);
+			if (delegate) addDelegate();
 			await settleWorkItemAttempt(db, {
 				...caller,
 				outcome: "cancelled",
@@ -1673,17 +1695,30 @@ describe("Attempt lease write fences", () => {
 			expect(await getWorkRunBlockWait(db, "org", "work", at)).toContain(
 				question,
 			);
-			const requests = await db.select().from(workInteractions);
-			expect(requests).toHaveLength(targetType ? 1 : 0);
+			expect(await db.select().from(workInteractions)).toHaveLength(
+				targetType ? 1 : 0,
+			);
+			if (!targetType) {
+				expect(await reconcileUnassignedRunQuestions(db, "org", at)).toBe(0);
+				addDelegate();
+				const counts = await Promise.all([
+					reconcileUnassignedRunQuestions(db, "org", at),
+					reconcileUnassignedRunQuestions(db, "org", at),
+				]);
+				expect(counts.sort()).toEqual([0, 1]);
+				expect(await getWorkRunBlockWait(db, "org", "work", at)).toContain(
+					question,
+				);
+			}
+			const [request, ...duplicates] = await db.select().from(workInteractions);
+			expect(duplicates).toEqual([]);
 			expect(await db.select().from(workInteractionResponses)).toEqual([]);
-			if (!targetType) return;
-			const [request] = requests;
 			expect(request).toMatchObject({
 				status: "open",
-				targetType,
+				targetType: targetType ?? "tedi",
 				targetId: targetType === "user" ? "owner" : "verifier",
 			});
-			if (targetType !== "tedi") return;
+			if (targetType === "user") return;
 			expect(request!.prompt).toContain("cite it in your answer");
 			await respondToWorkInteraction(db, {
 				id: "fixture-reply",

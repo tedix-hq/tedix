@@ -37,6 +37,7 @@ import { organizationModelEnv } from "../../services/unrouted-model-egress";
  * The drafting prompt is the versioned `replyDraft` block of the D1 publication.
  */
 
+import { needsHumanWorkAttention } from "@tedix/api-contract/utils/human-only-ask";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { learningAutoReadiness } from "@tedix/api-contract/utils/decision-learning";
 import {
@@ -1162,7 +1163,8 @@ export function replyDraftQuestionIneligibility(
 		return "not_decision_capture";
 	const triage = metadata.triage;
 	if (!isRecord(triage) || triage.status !== "ok") return "untriaged";
-	if (triage.urgency !== "later") return "urgent";
+	if (triage.urgency !== "later" || needsHumanWorkAttention(row))
+		return "urgent";
 	if (
 		triage.urgentLabels !== undefined &&
 		(!Array.isArray(triage.urgentLabels) || triage.urgentLabels.length > 0)
@@ -2377,6 +2379,13 @@ const retriageQuestions = retriageOs.retriageQuestions.handler(
 			items.push(
 				...(await Promise.all(
 					batch.map(async (request) => {
+						if (needsHumanWorkAttention(request))
+							return {
+								requestId: request.id,
+								kind: "needs_you" as const,
+								need: null,
+								expired: false,
+							};
 						// Re-judged with the current ask question, not the recorded one.
 						const attention = await decideAgentTurnAttention(
 							organizationModelEnv(context.env, context.db, orgId, {

@@ -1652,6 +1652,37 @@ describe("turn attention", () => {
 		triage: { ...QUIET.triage, labels: { risky_action: 0.1, asks_user: asks } },
 	});
 
+	it("keeps an NDA signature open even when triage labels it an FYI", async () => {
+		const f = fixture();
+		await f.configure();
+		const requestId = f.question(withAsk(0.01), {
+			prompt: "Can you sign the NDA?",
+		});
+
+		await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
+			status: "ineligible",
+			reason: "urgent",
+		});
+		const applied = await f.target.retriageQuestions({ apply: true });
+		expect(applied.items).toContainEqual({
+			requestId,
+			kind: "needs_you",
+			need: null,
+			expired: false,
+		});
+		expect(f.send).not.toHaveBeenCalled();
+		expect(
+			f.sqlite
+				.prepare("SELECT status FROM work_interactions WHERE id=?")
+				.get(requestId),
+		).toEqual({ status: "open" });
+		expect(
+			f.sqlite
+				.prepare("SELECT count(*) AS n FROM work_interaction_responses")
+				.get(),
+		).toEqual({ n: 0 });
+	});
+
 	it("tells the drafter an update only needs a carry-on acknowledgement", async () => {
 		const f = fixture();
 		// With FYI auto-acknowledgement off, an update is still drafted.

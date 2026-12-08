@@ -234,6 +234,7 @@ export async function preferredVerificationDelegate(
 	db: DbQueryClient,
 	orgId: string,
 	ownerId: string,
+	stewardId?: string,
 ) {
 	const organizations = coreTable(db, d1Organizations);
 	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
@@ -267,12 +268,19 @@ export async function preferredVerificationDelegate(
 		.where(
 			and(
 				eq(tedis.organizationId, orgId),
-				eq(tedis.ownerUserId, ownerId),
+				stewardId
+					? sql`(${tedis.id} = ${stewardId} OR ${tedis.ownerUserId} = ${ownerId})`
+					: eq(tedis.ownerUserId, ownerId),
 				eq(tedis.status, "active"),
 				isNull(tedis.retiredAt),
 			),
 		)
-		.orderBy(tedis.id)
+		.orderBy(
+			...(stewardId
+				? [sql`CASE WHEN ${tedis.id} = ${stewardId} THEN 0 ELSE 1 END`]
+				: []),
+			tedis.id,
+		)
 		.limit(1);
 	return tedi ? { type: "tedi" as const, id: tedi.id } : null;
 }
