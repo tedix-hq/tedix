@@ -360,6 +360,10 @@ export async function waitForSettlement(
 	options: CliOptions,
 	color: ColorMode,
 	spinner: StatusSpinner,
+	schedulePoll: (
+		done: () => void,
+		ms: number,
+	) => ReturnType<typeof setTimeout> = setTimeout,
 ): Promise<HomeRunSummary> {
 	const ac = new AbortController();
 	const deadlineTimer = setTimeout(() => ac.abort(), options.pollTimeoutMs);
@@ -390,7 +394,7 @@ export async function waitForSettlement(
 				wakeSettleLoop = null;
 				resolve();
 			};
-			const timer = setTimeout(done, ms);
+			const timer = schedulePoll(done, ms);
 			wakeSettleLoop = done;
 			ac.signal.addEventListener("abort", done, { once: true });
 		});

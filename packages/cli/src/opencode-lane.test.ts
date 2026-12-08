@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterAll, beforeAll, expect, it } from "bun:test";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -28,7 +28,10 @@ import {
 } from "./lane-routing";
 const dirs: string[] = [];
 const originalGatewayToken = process.env.CF_AI_GATEWAY_TOKEN;
-afterEach(() => {
+beforeAll(() => {
+	process.env.CF_AI_GATEWAY_TOKEN = "fictional-gateway-token";
+});
+afterAll(() => {
 	if (originalGatewayToken === undefined)
 		delete process.env.CF_AI_GATEWAY_TOKEN;
 	else process.env.CF_AI_GATEWAY_TOKEN = originalGatewayToken;
@@ -50,6 +53,21 @@ function openCodeAgent(dir: string, turn: string) {
 		turn,
 	});
 	agent.seed(id);
+	const script = readFileSync(agent.executable, "utf8");
+	const firstLineEnd = script.indexOf("\n") + 1;
+	writeFileSync(
+		agent.executable,
+		script.slice(0, firstLineEnd) +
+			`if (process.argv[2] !== 'acp') {
+  const path = ${JSON.stringify(join(dir, "export"))};
+  const fs = require('node:fs');
+  if (process.argv[2] !== 'export' || !fs.existsSync(path)) process.exit(1);
+  process.stdout.write(fs.readFileSync(path));
+  process.exit(0);
+}
+` +
+			script.slice(firstLineEnd),
+	);
 	return agent;
 }
 async function runOpenCodeLane(
@@ -146,19 +164,6 @@ writeFileSync(file('export'), JSON.stringify({
 }));
 reply({ stopReason: 'end_turn', usage: { inputTokens: 18, outputTokens: 8 } });`,
 	);
-	const script = readFileSync(agent.executable, "utf8");
-	const firstLineEnd = script.indexOf("\n") + 1;
-	writeFileSync(
-		agent.executable,
-		script.slice(0, firstLineEnd) +
-			`if (process.argv[2] === 'session') process.exit(1);
-if (process.argv[2] === 'export') {
-  process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(join(dir, "export"))}));
-  process.exit(0);
-}
-` +
-			script.slice(firstLineEnd),
-	);
 	const { code, telemetry } = await runOpenCodeLane(dir, agent.executable);
 	expect(code).toBe(0);
 	expect(telemetry).toMatchObject({
@@ -185,7 +190,6 @@ if (process.argv[2] === 'export') {
 });
 
 it("runs a lane turn on `opencode acp` and reports its answer, tools and usage", async () => {
-	process.env.CF_AI_GATEWAY_TOKEN = "fictional-gateway-token";
 	const dir = fixture();
 	const agent = openCodeAgent(
 		dir,
@@ -230,7 +234,7 @@ it("stops provider silence before any tool for safe fresh recovery", async () =>
 	const inspected: string[] = [];
 	const activities: string[] = [];
 	const { code, telemetry } = await runOpenCodeLane(dir, agent.executable, {
-		providerStallMs: 20,
+		providerStallMs: 200,
 		confirmProviderStallSafe: async ({ sessionKey, marker }) => {
 			inspected.push(sessionKey);
 			return marker.length > 0;
@@ -255,7 +259,7 @@ update({ sessionUpdate: 'tool_call', toolCallId: 'one', title: 'shell', status: 
 	);
 	const activities: string[] = [];
 	const { code } = await runOpenCodeLane(dir, agent.executable, {
-		providerStallMs: 50,
+		providerStallMs: 200,
 		confirmProviderStallSafe: async () => true,
 		onNativeActivity: ({ state }) => activities.push(state),
 	});

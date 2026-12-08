@@ -910,6 +910,10 @@ function fixture({
 	if (autoCleanup) fixtureCleanup.push(cleanup);
 	const dispatcher = restart();
 	return {
+		async [Symbol.asyncDispose]() {
+			await cleanup();
+			rmSync(dir, { recursive: true, force: true });
+		},
 		dispatcher,
 		cleanup,
 		restart,
@@ -5130,52 +5134,54 @@ describe("dispatcher admission", () => {
 			}
 		},
 	);
-	it("retries a timed-out agent setup and never marks the agent broken for it", async () => {
-		const binDir = mkdtempSync(join(tmpdir(), "lane-slow-agent-"));
-		const slowBin = join(binDir, "slow-agent");
-		writeFileSync(
-			slowBin,
-			`#!${process.execPath}\nsetInterval(() => {}, 1000);\n`,
-		);
-		chmodSync(slowBin, 0o700);
-		try {
-			for (const executor of [
-				"codex",
-				"claude-code",
-				"antigravity",
-				"opencode",
-				"devin",
-			] as const) {
-				const f = fixture({ executor });
-				f.items.splice(1);
-				f.items[0]!.metadata = { executor };
-				if (executor === "opencode")
-					writeFileSync(
-						join(f.dir, "lane-routing.json"),
-						JSON.stringify(testRoutingPolicy),
-					);
-				const waits: number[] = [];
-				delete f.deps.thread;
-				f.deps.provision = (_source, destination) => {
-					mkdirSync(destination, { recursive: true });
-					return destination;
-				};
-				f.deps.prepareRetryWait = async (ms) => void waits.push(ms);
-				f.deps.agentSetup = { executable: slowBin, timeoutMs: 40 };
-				const dispatcher = f.restart();
-				await dispatcher.tick();
-				await dispatcher.drain();
-				expect(waits).toEqual([10_000, 30_000]);
+	it.each([
+		"codex",
+		"claude-code",
+		"antigravity",
+		"opencode",
+		"devin",
+	] as const)(
+		"retries timed-out %s setup without marking the agent broken",
+		async (executor) => {
+			const f = fixture({ executor });
+			const slowBin = join(f.dir, "slow-agent");
+			writeFileSync(
+				slowBin,
+				`#!${process.execPath}\nsetInterval(() => {}, 1000);\n`,
+			);
+			chmodSync(slowBin, 0o700);
+			f.items.splice(1);
+			f.items[0]!.metadata = { executor };
+			if (executor === "opencode")
+				writeFileSync(
+					join(f.dir, "lane-routing.json"),
+					JSON.stringify(testRoutingPolicy),
+				);
+			const waits: number[] = [];
+			delete f.deps.thread;
+			f.deps.provision = (_source, destination) => {
+				mkdirSync(destination, { recursive: true });
+				return destination;
+			};
+			f.deps.prepareRetryWait = async (ms) => void waits.push(ms);
+			f.deps.agentSetup = { executable: slowBin, timeoutMs: 40 };
+			const dispatcher = f.restart();
+			await dispatcher.tick();
+			await dispatcher.drain();
+			expect(waits).toEqual([10_000, 30_000]);
+			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).not.toContain(
+				'"executor-backoff"',
+			);
+			const budgetsPath = join(f.dir, "budgets.state");
+			if (existsSync(budgetsPath))
 				expect(
-					readFileSync(join(f.dir, "dispatcher.log"), "utf8"),
-				).not.toContain('"executor-backoff"');
-				const budgetsPath = join(f.dir, "budgets.state");
-				if (existsSync(budgetsPath))
-					expect(
-						JSON.parse(readFileSync(budgetsPath, "utf8"))[executor]
-							?.backoffUntil,
-					).toBeUndefined();
-			}
+					JSON.parse(readFileSync(budgetsPath, "utf8"))[executor]?.backoffUntil,
+				).toBeUndefined();
+		},
+	);
+	it("distinguishes failed setup from a retryable session timeout", async () => {
+		const binDir = mkdtempSync(join(tmpdir(), "lane-missing-agent-"));
+		try {
 			// A missing executable is a broken installation and still backs off.
 			const broken = fixture();
 			broken.items.splice(1);
@@ -17695,7 +17701,7 @@ describe("watching and steering a run", () => {
 	});
 
 	it("applies an unapplied follow-up after a restart resumes the run", async () => {
-		const f = fixture();
+		await using f = fixture({ autoCleanup: false });
 		f.deps.provision = (_source, destination) => {
 			mkdirSync(destination, { recursive: true });
 			return destination;
@@ -17707,6 +17713,17 @@ describe("watching and steering a run", () => {
 		f.control.uniqueAttempts = true;
 		f.control.cleanupRemoves = true;
 		const message = fromOwner("message-1", "Also cover pricing.");
+		const createStepSender = f.deps.createStepSender!;
+		let applied = false;
+		f.deps.createStepSender = (...args) => {
+			const send = createStepSender(...args);
+			return async (receipt, steps, appliedIds) => {
+				await send(receipt, steps, appliedIds);
+				applied ||= appliedIds.includes(message.id);
+				// The server returns the message on every read until it is acknowledged.
+				return { accepted: steps.length, pending: applied ? [] : [message] };
+			};
+		};
 		const path = join(f.dir, `${item().id}-2.json`);
 		try {
 			// The first run receives the follow-up, then loses its connection
@@ -17715,7 +17732,6 @@ describe("watching and steering a run", () => {
 			f.control.exitCode = 1;
 			f.control.declareCompleted = false;
 			f.control.finalMessage = "stream disconnected before completion";
-			f.control.stepReplies = [[message]];
 			const first = f.restart();
 			await first.tick();
 			await until(() => f.releases.length === 1);
@@ -17741,7 +17757,6 @@ describe("watching and steering a run", () => {
 			f.control.declareCompleted = true;
 			f.control.finalMessage = "Result recorded in OS.";
 			f.control.stepCalls.length = 0;
-			f.control.stepReplies = [[message]];
 			const second = f.restart();
 			await second.tick();
 			await until(() => f.releases.length === 2);
@@ -18243,9 +18258,9 @@ describe("watching and steering a run", () => {
 	});
 
 	it("reports native Codex quota movement alongside the local token-share estimate", async () => {
-		const f = fixture();
+		await using f = fixture({ autoCleanup: false });
 		f.items.splice(1);
-		const observedAt = Date.now();
+		const observedAt = Date.now() - 1_000;
 		const resetAt = observedAt + 3_600_000;
 		const windows = [
 			{ name: "5-hour", usedPercent: 20, resetAt, durationMinutes: 300 },

@@ -1224,16 +1224,11 @@ describe("waitForSettlement", () => {
 	});
 
 	test("polls immediately and backs off 1s -> 2s -> --poll-interval (the ceiling)", async () => {
-		const pollAt: number[] = [];
-		const started = Date.now();
-		let tailHold: (() => void) | null = null;
+		const delays: number[] = [];
+		let polls = 0;
 		const client = {
 			getTask: async () => {
-				pollAt.push(Date.now() - started);
-				return taskState(
-					"home-run-1",
-					pollAt.length < 4 ? "working" : "completed",
-				);
+				return taskState("home-run-1", ++polls < 4 ? "working" : "completed");
 			},
 			readHomeRun: async () => ({
 				run: { id: "home-run-1", status: "completed" },
@@ -1242,16 +1237,17 @@ describe("waitForSettlement", () => {
 			// schedule is under test here.
 			readHomeRunEvents: (_input: unknown, signal?: AbortSignal) =>
 				new Promise((resolve) => {
-					tailHold = () =>
-						resolve({
-							events: [],
-							nextOffset: "0",
-							status: "running",
-							upToDate: true,
-						});
-					signal?.addEventListener("abort", () => tailHold?.(), {
-						once: true,
-					});
+					signal?.addEventListener(
+						"abort",
+						() =>
+							resolve({
+								events: [],
+								nextOffset: "0",
+								status: "running",
+								upToDate: true,
+							}),
+						{ once: true },
+					);
 				}),
 		} as unknown as TedixHomeClient;
 
@@ -1259,21 +1255,17 @@ describe("waitForSettlement", () => {
 			client,
 			"home-run-1",
 			makeHomeRunSummary({ status: "running" }),
-			makeOptions({ pollIntervalMs: 60, pollTimeoutMs: 5_000 }),
+			makeOptions({ pollIntervalMs: 2_500, pollTimeoutMs: 5_000 }),
 			{ enabled: false },
 			makeQuietSpinner(),
+			(done, ms) => {
+				delays.push(ms);
+				return setTimeout(done, 0);
+			},
 		);
 		expect(result.status).toBe("completed");
-		expect(pollAt).toHaveLength(4);
-		// First read is immediate: no interval-long pause before it.
-		expect(pollAt[0]).toBeLessThan(40);
-		// Every later pause is capped at --poll-interval (60ms here), so the 1s
-		// and 2s backoff steps collapse to the ceiling.
-		for (let i = 1; i < pollAt.length; i++) {
-			const gap = (pollAt[i] ?? 0) - (pollAt[i - 1] ?? 0);
-			expect(gap).toBeGreaterThanOrEqual(50);
-			expect(gap).toBeLessThan(200);
-		}
+		expect(polls).toBe(4);
+		expect(delays).toEqual([0, 1_000, 2_000, 2_500]);
 	});
 
 	test("a settled event tail wakes the settle loop before the next poll interval", async () => {
