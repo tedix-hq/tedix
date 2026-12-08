@@ -317,10 +317,8 @@ export function scoreRoutingChoices(input: {
 		}
 		return identity;
 	};
-	// One route is a harness, provider, model and effort. Recorded settings
-	// whose provider is unknown (older Attempts) match any. A recorded
-	// thread-host prefix is matched against the shapes the offered route is
-	// recorded in, never guessed as an instance or a provider.
+	// One route is a harness, provider, model and effort. Older Attempts
+	// without a provider key can still match by the recorded model.
 	const same = (choice: ScoringChoice, recorded: RouteSettings) => {
 		if (
 			choice.tool !== recorded.tool ||
@@ -331,6 +329,7 @@ export function scoreRoutingChoices(input: {
 			return threadHostRouteRecorded(
 				{ model: choice.model, provider: choice.provider },
 				recorded.model,
+				recorded.provider,
 			);
 		const offered = identityOf(choice);
 		const past = identityOf(recorded);

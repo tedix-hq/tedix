@@ -369,23 +369,30 @@ describe("scoreRoutingChoices", () => {
 			model: "opencode-team/azure/fictional-6.2",
 			provider: "opencode-team/azure",
 		};
-		const score = scoreRoutingChoices({
-			choices: [personal, team],
-			// Attempts record the model the provider reports, plus the
-			// runner's provider key.
-			similar: [
-				{
-					...outcome({ ...personal, model: "azure/fictional-6.2" }, 6, 6, 0.2),
-					provider: personal.provider,
-				},
-				{
-					...outcome({ ...team, model: "azure/fictional-6.2" }, 6, 0, 1),
-					provider: team.provider,
-				},
-			],
-			sameKind: null,
-			mode: adaptive,
-		});
+		const scoreFor = (choices: ScoringChoice[]) =>
+			scoreRoutingChoices({
+				choices,
+				// Attempts record the model the provider reports, plus the
+				// runner's provider key.
+				similar: [
+					{
+						...outcome(
+							{ ...personal, model: "azure/fictional-6.2" },
+							6,
+							6,
+							0.2,
+						),
+						provider: personal.provider,
+					},
+					{
+						...outcome({ ...team, model: "azure/fictional-6.2" }, 6, 0, 1),
+						provider: team.provider,
+					},
+				],
+				sameKind: null,
+				mode: adaptive,
+			});
+		const score = scoreFor([personal, team]);
 		const [personalScore, teamScore] = score.choices;
 		expect(personalScore).toMatchObject({
 			evidenceLevel: "route",
@@ -400,6 +407,12 @@ describe("scoreRoutingChoices", () => {
 		expect(personalScore!.expectedSuccess).toBeGreaterThan(
 			teamScore!.expectedSuccess,
 		);
+		expect(
+			scoreFor([
+				{ ...personal, provider: null },
+				{ ...team, provider: "opencode-team" },
+			]).choices,
+		).toEqual(score.choices);
 		// A direct harness records the model without its provider prefix.
 		const direct = {
 			...cheap,

@@ -142,14 +142,14 @@ export function offeredRouteIdentity(route: {
  * Whether a model recorded by a thread-host Attempt can be this offered
  * thread-host route. Attempts record the menu route
  * ("opencode-team/azure/gpt-6.2"), the model the provider reports without
- * the instance ("azure/gpt-6.2"), or a bare model ("gpt-6.2"). Comparing
- * the recorded prefix with those shapes of the offered route means no
- * prefix has to be guessed as an instance or a provider, so the same
- * history matches the same route whatever else the menu offers.
+ * the instance ("azure/gpt-6.2"), or a bare model ("gpt-6.2"). Match the
+ * recorded provider key when present, then compare the model shape so
+ * older Attempts without a key still resolve independently of the menu.
  */
 export function threadHostRouteRecorded(
 	offered: { model: string; provider?: string | null },
 	recordedModel: string,
+	recordedProvider?: string | null,
 ) {
 	if (routeModelName(recordedModel) !== routeModelName(offered.model))
 		return false;
@@ -161,6 +161,11 @@ export function threadHostRouteRecorded(
 		instance && offered.model.startsWith(`${instance}/`)
 			? offered.model.slice(instance.length + 1)
 			: offered.model;
+	// Without capacity data the chooser may pass just the menu's instance.
+	const offeredProvider = offered.provider?.includes("/")
+		? offered.provider
+		: instance && threadHostProviderKey(instance, slug);
+	if (recordedProvider && offeredProvider !== recordedProvider) return false;
 	const namespace = slug.slice(0, Math.max(0, slug.lastIndexOf("/")));
 	const recorded = recordedModel.slice(
 		0,
