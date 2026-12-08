@@ -1,5 +1,8 @@
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
-import { workAcceptanceLabels } from "./acceptance-labels";
+import {
+	acceptedWorkRiskLevel,
+	workAcceptanceLabels,
+} from "./acceptance-labels";
 import { evaluateOrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import {
 	hasOwnerWorkDelegation,
@@ -174,6 +177,11 @@ function routineAcceptanceContract(
 		throw new WorkControlError(
 			"NOT_ELIGIBLE",
 			"Routine acceptance requires proposed low/medium-risk Work, an independent tedi and a non-empty acceptance contract",
+		);
+	if (acceptedWorkRiskLevel(item, parsed.data.doneLooksLike) === "high")
+		throw new WorkControlError(
+			"NOT_ELIGIBLE",
+			"This proposal needs high-risk Work acceptance",
 		);
 	// The proposal pins the Work Item version, so what is judged here is what
 	// the approved decision accepts.

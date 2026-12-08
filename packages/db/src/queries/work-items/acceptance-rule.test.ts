@@ -1,5 +1,7 @@
 import { expect, it } from "vite-plus/test";
+import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { createDbQueryClient } from "../../query-client";
+import { organizationMembers } from "../../schema/organization-members";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
@@ -7,6 +9,7 @@ import {
 	listWorkItemsPage,
 	updateWorkItemSpecification,
 } from "./crud";
+import { workCheckRequirement } from "./review-level";
 
 function seeded(rows: Array<[string, string | null, string | null]>) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -71,6 +74,117 @@ it("refuses to accept a proposal without a project, a done-when or an owner", as
 	});
 });
 
+it("raises the accepted risk for sensitive Work and keeps routine deployment outside the check gate", async () => {
+	const cases = [
+		[
+			"sign-in",
+			"coding",
+			"Poppy issuer: Device sign-in, refresh, revocation",
+			"",
+			"Works live",
+			"high",
+		],
+		[
+			"permissions",
+			"coding",
+			"Update team settings",
+			"Change access control for project members",
+			"Works live",
+			"high",
+		],
+		[
+			"billing",
+			"coding",
+			"Billing: private admin cost screen and monthly cost report",
+			"",
+			"Works live",
+			"high",
+		],
+		[
+			"finance",
+			"finance",
+			"Reconcile the ledger",
+			"",
+			"Balances match",
+			"high",
+		],
+		[
+			"migration",
+			"coding",
+			"Migrate the archive",
+			"",
+			"Drop production tables after the copy",
+			"high",
+		],
+		[
+			"outbound",
+			"outbound",
+			"Follow up with members",
+			"",
+			"Receipt recorded",
+			"high",
+		],
+		[
+			"send",
+			"communication",
+			"Send an email to customers",
+			"",
+			"Receipt recorded",
+			"high",
+		],
+		[
+			"security",
+			"operations",
+			"Update live firewall rules",
+			"",
+			"Works live",
+			"high",
+		],
+		[
+			"deploy",
+			"coding",
+			"Deploy the sidebar layout to production",
+			"",
+			"Works live",
+			"medium",
+		],
+		[
+			"draft",
+			"communication",
+			"Draft a customer email",
+			"",
+			"Draft approved",
+			"medium",
+		],
+	] as const;
+	const { db, sqlite } = seeded(
+		cases.map(([id]) => [id, "project", "fictional-owner"]),
+	);
+	await db.insert(organizationMembers).values({
+		id: "owner-membership",
+		organizationId: "org-acme",
+		userId: "fictional-owner",
+		descopeUserId: "fictional-owner",
+		email: "owner@example.test",
+		role: "owner",
+		status: "active",
+	});
+	for (const [id, kind, title, description, doneLooksLike, risk] of cases) {
+		sqlite
+			.prepare(
+				"UPDATE work_items SET title=?, description=?, work_kind=?, risk_level='medium' WHERE id=?",
+			)
+			.run(title, description, kind, id);
+		const item = await accept(db, id, doneLooksLike);
+		expect(item.riskLevel, id).toBe(risk);
+		expect(workCheckRequirement(item, defaultRunnerChecks), id).toBe(
+			risk === "high"
+				? "High-risk Work gets an independent check before it completes."
+				: undefined,
+		);
+	}
+});
+
 it("lets Home start its own delegation task without a project only when it says so, and never without an owner", async () => {
 	const { db } = seeded([
 		["wrapper", null, "fictional-tedi"],
@@ -112,7 +226,9 @@ it("accepts a person's unfiled proposal without creating an Inbox project", asyn
 		disposition: "accepted",
 		projectId: null,
 		accountableOwnerId: "fictional-owner",
-		dispatchState: null,
+		executorType: "external_agent",
+		executorId: "any-local",
+		dispatchState: "ready",
 	});
 	expect(sqlite.prepare("SELECT count(*) AS n FROM projects").get()?.n).toBe(0);
 	const unfiled = await listWorkItemsPage(db, {

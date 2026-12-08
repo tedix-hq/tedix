@@ -4,6 +4,28 @@ import type { WorkItem } from "../../schema/work-items";
 type LabelInput = Pick<WorkItem, "title"> &
 	Partial<Pick<WorkItem, "description" | "riskLevel">>;
 
+const highRiskScope = [
+	/\b(?:sign[- ]?in|log[- ]?in|authentication|authorization|permissions?|access[- ]control|access grants?|role grants?)\b/i,
+	/\b(?:billing|refunds?|payments?|payroll|invoic(?:e|es|ing)|money transfers?)\b/i,
+	/\b(?:destructive (?:data |database )?migrations?|(?:drop|delete|purge|overwrite) (?:existing |production |live )?(?:tables?|data|records?|columns?))\b/i,
+	/\b(?:outbound (?:communications?|messages?|e-?mail)|(?:send|publish) (?:an? |the )?(?:customer |external |public |outbound )?(?:e-?mails?|messages? to (?:customers?|external recipients?)|public announcements?))\b/i,
+	/\b(?:production|live) (?:security polic(?:y|ies)|firewall rules?|network access rules?|content security policy|CSP)\b/i,
+];
+
+export function acceptedWorkRiskLevel(
+	item: Pick<WorkItem, "title" | "description" | "riskLevel" | "workKind">,
+	doneLooksLike?: string,
+): WorkItem["riskLevel"] {
+	if (item.riskLevel === "critical" || item.riskLevel === "high")
+		return item.riskLevel;
+	const scope = [item.title, item.description, doneLooksLike].join("\n");
+	return item.workKind === "finance" ||
+		item.workKind === "outbound" ||
+		highRiskScope.some((signal) => signal.test(scope))
+		? "high"
+		: item.riskLevel;
+}
+
 /** Routing advice recorded at acceptance. Admission still uses the approved risk. */
 export function workAcceptanceLabels(
 	item: LabelInput,

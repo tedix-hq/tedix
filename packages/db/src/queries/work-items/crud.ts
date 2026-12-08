@@ -2,7 +2,10 @@ import { workRunBlockWait } from "./run-block";
 import { workUndatedDeferralWait } from "./deferral";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
-import { workAcceptanceLabels } from "./acceptance-labels";
+import {
+	acceptedWorkRiskLevel,
+	workAcceptanceLabels,
+} from "./acceptance-labels";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
@@ -1137,8 +1140,11 @@ export async function acceptWorkItem(
 	const inbox = defaultToInbox
 		? buildInboxProjectStatements(db, prior.orgId, acceptedAt)
 		: undefined;
+	const doneLooksLike = params.acceptanceContract.doneLooksLike;
+	const riskLevel = acceptedWorkRiskLevel(prior, doneLooksLike);
+	const riskChanged = riskLevel !== prior.riskLevel;
 	const specificationUpdateId =
-		inbox || defaultOwnerId ? crypto.randomUUID() : undefined;
+		inbox || defaultOwnerId || riskChanged ? crypto.randomUUID() : undefined;
 	const acceptMutation = db
 		.update(storeWorkItems)
 		.set({
@@ -1150,6 +1156,7 @@ export async function acceptWorkItem(
 			executorType: executorReference?.type,
 			executorId: executorReference?.id,
 			...stewardship,
+			riskLevel,
 			reviewPolicy: normalizeWorkReviewPolicy(params.reviewPolicy),
 			reviewerId: params.approvalReviewerId,
 			reviewerType: params.approvalReviewerId ? "user" : undefined,
@@ -1159,7 +1166,7 @@ export async function acceptWorkItem(
 			metadata: {
 				...prior.metadata,
 				...(params.keepUnfiled ? { needsProject: true } : {}),
-				...workAcceptanceLabels(prior, params.acceptanceContract.doneLooksLike),
+				...workAcceptanceLabels({ ...prior, riskLevel }, doneLooksLike),
 				...(params.proposalVerdict
 					? { proposalDecisionId: params.proposalVerdict.id }
 					: {}),
@@ -1203,6 +1210,9 @@ export async function acceptWorkItem(
 		actor: params.actor,
 		occurredAt: acceptedAt,
 		payload: {
+			...(riskChanged
+				? { riskLevel: { from: prior.riskLevel, to: riskLevel } }
+				: {}),
 			...(params.proposalVerdict
 				? { proposalVerdict: params.proposalVerdict }
 				: {}),
@@ -1216,7 +1226,7 @@ export async function acceptWorkItem(
 		acceptEvent,
 		...ownerWorkApprovalStatements(
 			db,
-			{ ...prior, version: prior.version + 1 },
+			{ ...prior, riskLevel, version: prior.version + 1 },
 			acceptedAt,
 		),
 		...(dispatch
