@@ -5,7 +5,6 @@ import {
 } from "@tedix/tenant-directory";
 import { isMarketingHost } from "./marketing";
 import { pageCacheEligible } from "./tenant-page-cache";
-import { HOT_THEME_PUBLIC_PATH } from "./public-proxy";
 import type { Env } from "./env";
 
 export const PUBLISHED_FALLBACK_ADMIN_PATH =
@@ -127,10 +126,7 @@ export function publishedFallbackSlug(
 			request.method === "HEAD"
 				? new Request(request, { method: "GET" })
 				: request,
-			url.pathname.startsWith("/_astro/") ||
-				url.pathname === HOT_THEME_PUBLIC_PATH
-				? "/"
-				: url.pathname,
+			url.pathname.startsWith("/_astro/") ? "/" : url.pathname,
 		)
 	)
 		return null;

@@ -239,24 +239,6 @@ export async function compareAndSetCmsDeployAdmission(
 	return rows.length === 1;
 }
 
-export async function writeCmsHotThemeMetadata(
-	db: DbQueryClient,
-	slug: string,
-	hotTheme: Record<string, unknown>,
-) {
-	const sites = coreTable(db, sitesSchema);
-	await runCmsWrite(
-		db,
-		db
-			.update(sites)
-			.set({
-				config: jsonWrite(db, sites.config, ["blog", "hotTheme"], hotTheme),
-				updatedAt: cmsDateTime(db),
-			})
-			.where(eq(sites.slug, slug)),
-	);
-}
-
 export async function readCmsBundleGeneration(db: DbQueryClient, slug: string) {
 	const bundles = coreTable(db, bundlesSchema);
 	const [row] = await db

@@ -148,14 +148,10 @@ import {
 	isWwwCompanionPublicPath,
 	wwwCompanionRedirect,
 	type OrgInfo,
-	HOT_THEME_PUBLIC_PATH,
-	hotThemeCssKey,
-	hotThemeManifestKey,
 	publicOriginFrom,
 	canonicalizeSitemapUrls,
 	sitemapUsesTrailingSlash,
 	patchReverseProxyHtml,
-	ensureHotThemeLink,
 	withLeadAttribution,
 	patchReverseProxyLocation,
 	normalizePublicProxyRequest,
@@ -1219,156 +1215,6 @@ export function getTenantEntrypoint(
 	return handle.getEntrypoint();
 }
 
-const HOT_THEME_HASH = /^[a-f0-9]{64}$/;
-const EMPTY_HOT_THEME = "/* no Tedix hot theme published */\n";
-const hotThemeVersions = new Map<
-	string,
-	{ version: string | undefined; expiresAt: number }
->();
-
-async function publicHotThemeVersion(
-	env: Env,
-	slug: string,
-	restoreEpoch: number,
-): Promise<string | undefined> {
-	const key = JSON.stringify([slug, restoreEpoch]);
-	const now = Date.now();
-	const cached = hotThemeVersions.get(key);
-	if (cached && cached.expiresAt > now) return cached.version;
-	try {
-		const css = await env.TENANT_BUNDLES.head(hotThemeCssKey(slug));
-		const hash = css?.customMetadata?.sha256;
-		let version = css ? hash : "none";
-		// Themes published before hash metadata was added still need immutable URLs.
-		if (css && !(hash && HOT_THEME_HASH.test(hash))) {
-			const legacyCss = await env.TENANT_BUNDLES.get(hotThemeCssKey(slug));
-			if (!legacyCss) return;
-			const legacyText = await legacyCss.text();
-			version = await sha256Hex(legacyText);
-			// Keep emitted URLs available after the current theme changes.
-			const revisionKey = `hot-themes/${slug}/revisions/${version.slice(0, 12)}.css`;
-			const existing = await env.TENANT_BUNDLES.head(revisionKey);
-			if (existing?.customMetadata?.sha256 !== version) {
-				await env.TENANT_BUNDLES.put(revisionKey, legacyText, {
-					httpMetadata: {
-						contentType: "text/css; charset=utf-8",
-						cacheControl: "public, max-age=31536000, immutable",
-					},
-					customMetadata: { sha256: version },
-				});
-			}
-		}
-		if (hotThemeVersions.size >= 128 && !hotThemeVersions.has(key)) {
-			const first = hotThemeVersions.keys().next();
-			if (!first.done) hotThemeVersions.delete(first.value);
-		}
-		if ((hotThemeVersions.get(key)?.expiresAt ?? 0) <= now + 10_000)
-			hotThemeVersions.set(key, { version, expiresAt: now + 10_000 });
-		return version;
-	} catch (error) {
-		console.warn("[cms-runtime] hot theme metadata unavailable", {
-			slug,
-			error,
-		});
-	}
-}
-
-async function hotThemeResponse(
-	env: Env,
-	slug: string,
-	url: URL,
-	request: Request,
-): Promise<Response | null> {
-	// authz: public — public tenant-site theme CSS for the resolved site.
-	if (url.pathname !== HOT_THEME_PUBLIC_PATH) return null;
-	const method = request.method;
-	if (method !== "GET" && method !== "HEAD") {
-		return new Response("Method Not Allowed", {
-			status: 405,
-			headers: { Allow: "GET, HEAD" },
-		});
-	}
-
-	const version = url.searchParams.get("v");
-	if (version !== null) {
-		const headers = new Headers({
-			"Content-Type": "text/css; charset=utf-8",
-			"Cache-Control": "public, max-age=31536000, immutable",
-		});
-		if (version === "none")
-			return new Response(method === "HEAD" ? null : EMPTY_HOT_THEME, {
-				headers,
-			});
-		if (HOT_THEME_HASH.test(version)) {
-			const short = version.slice(0, 12);
-			for (const key of [
-				`hot-themes/${slug}/revisions/${short}.css`,
-				hotThemeCssKey(slug),
-			]) {
-				const css = await env.TENANT_BUNDLES.get(key);
-				if (!css) continue;
-				const text = await css.text();
-				// Historical objects may lack hash metadata or a revision copy.
-				// Verify the bytes before giving any object an immutable response.
-				if ((await sha256Hex(text)) === version) {
-					headers.set("X-Tedix-Hot-Theme-Revision", short);
-					headers.set("ETag", css.httpEtag);
-					return new Response(method === "HEAD" ? null : text, { headers });
-				}
-			}
-		}
-		return new Response(method === "HEAD" ? null : "Theme revision not found", {
-			status: 404,
-			headers: { "Cache-Control": "no-store" },
-		});
-	}
-
-	const [cssObject, manifestObject] = await Promise.all([
-		env.TENANT_BUNDLES.get(hotThemeCssKey(slug)),
-		env.TENANT_BUNDLES.get(hotThemeManifestKey(slug)),
-	]);
-	let revision = "none";
-	let updatedAt: string | undefined;
-	if (manifestObject) {
-		try {
-			const manifest = (await manifestObject.json()) as {
-				revision?: unknown;
-				updatedAt?: unknown;
-			};
-			if (typeof manifest.revision === "string") revision = manifest.revision;
-			if (typeof manifest.updatedAt === "string")
-				updatedAt = manifest.updatedAt;
-		} catch {
-			revision = cssObject?.customMetadata?.revision ?? "unknown";
-		}
-	} else if (cssObject?.customMetadata?.revision) {
-		revision = cssObject.customMetadata.revision;
-	}
-
-	const headers = new Headers({
-		"Content-Type": "text/css; charset=utf-8",
-		"Cache-Control":
-			!url.search && publicAssetCacheEligible(request)
-				? "public, max-age=60, stale-while-revalidate=300"
-				: "no-store",
-		"X-Tedix-Hot-Theme-Revision": revision,
-	});
-	if (updatedAt) headers.set("X-Tedix-Hot-Theme-Updated-At", updatedAt);
-	if (cssObject?.httpEtag) headers.set("ETag", cssObject.httpEtag);
-
-	if (!cssObject) {
-		return new Response(method === "HEAD" ? null : EMPTY_HOT_THEME, {
-			status: 200,
-			headers,
-		});
-	}
-
-	return new Response(method === "HEAD" ? null : await cssObject.text(), {
-		status: 200,
-		headers,
-	});
-}
-
 export interface DatabaseRuntimeAdminDependencies {
 	lookupActiveBundle: typeof lookupActiveBundle;
 	loadBundleModules: typeof loadBundleModules;
@@ -1664,12 +1510,8 @@ async function fetchCmsSite(
 		env.CMS_INTERNAL_AUTH_TOKEN,
 	);
 
-	const hotTheme = await hotThemeResponse(env, slug, tenantUrl, request);
-	if (hotTheme) return hotTheme;
-
 	// ── WebMCP bridge + JSON-RPC endpoint (/_tedix/webmcp/*) ──────────────
-	// Served at the parent level, same shape as hotThemeResponse above.
-	// Tenants get the read-only default packs unless metadata policy disables
+	// Served at the parent level. Tenants get the read-only default packs unless metadata policy disables
 	// the surface or narrows its pack list.
 	// Public proxy normalization transfers the original body stream; read its
 	// normalized copy so JSON-RPC POSTs remain parseable on custom domains.
@@ -2078,15 +1920,7 @@ async function finishTenantResponse(
 			if (shouldPatchReverseProxyText) {
 				const decodedBody = new TextDecoder().decode(body);
 				const textBody = ct.startsWith("text/html")
-					? ensureWebMcpBridge(
-							ensureHotThemeLink(
-								decodedBody,
-								publicAssetCacheEligible(request)
-									? await publicHotThemeVersion(env, org.slug, restoreEpoch)
-									: undefined,
-							),
-							org,
-						)
+					? ensureWebMcpBridge(decodedBody, org)
 					: canonicalizeSitemapUrls(
 							decodedBody,
 							sitemapUsesTrailingSlash(org, env),

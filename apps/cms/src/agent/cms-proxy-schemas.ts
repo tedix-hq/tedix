@@ -684,7 +684,6 @@ export const CMS_PROXY_TOOL_SCHEMAS = {
 							value: z.string(),
 						})
 						.nullable(),
-					hotCssRevision: z.string().nullable(),
 				}),
 				locale: z.string().optional(),
 				authModes: z.array(z.enum(["jwt", "pat", "internal"])),

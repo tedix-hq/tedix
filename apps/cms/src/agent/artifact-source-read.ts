@@ -1,7 +1,7 @@
 import { sourceFileResult } from "./source-file-result";
 import type { ArtifactsBinding } from "../types";
 import { isPathEditable } from "./constraints";
-import { themeArtifactRepoName } from "./hot-theme";
+import { themeArtifactRepoName } from "./theme-artifact-repo";
 import {
 	readThemeArtifactTree,
 	resolveThemeArtifactFile,

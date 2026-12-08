@@ -1,6 +1,6 @@
 /** Path prefixes that must never be cached at the edge: admin UI, auth, media
  * uploads, internal APIs, and anything else that is per-session or mutates
- * state. `/_astro/` and `/_tedix/` (hot theme) never reach this function —
+ * state. `/_astro/` and `/_tedix/` never reach this function —
  * both return earlier in fetch() — but are excluded here too as a second
  * line of defense against future call-site changes. */
 export const EDGE_CACHE_EXCLUDED_PREFIXES = [

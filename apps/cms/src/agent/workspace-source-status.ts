@@ -2,7 +2,7 @@ import type { CmsSandbox } from "../sandbox";
 import type { ArtifactsBinding } from "../types";
 import type { TenantBundleSourceRevision } from "@tedix/provisioning/cms";
 import { isPathEditable } from "./constraints";
-import { themeArtifactRepoName } from "./hot-theme";
+import { themeArtifactRepoName } from "./theme-artifact-repo";
 import {
 	readThemeArtifactTree,
 	themeArtifactSourceView,

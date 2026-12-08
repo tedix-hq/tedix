@@ -55,8 +55,6 @@ Exposed via `buildSiteBuilderMcpServer` (`src/agent/tools.ts`), grouped by area:
   files. Marketing themes can supply `src/components/public-files/llms.txt`
   for an authored discovery overview. An absent or blank file keeps the native
   published-content index.
-- **Hot theme** — read/write the live-preview "hot theme" revision, list
-  revisions, roll back.
 - **Theme artifacts** — provision an artifact repo, check/cancel seed status,
   read the current main commit without starting a sandbox or creating credentials,
   load exact source into the disposable sandbox, commit editable files with an

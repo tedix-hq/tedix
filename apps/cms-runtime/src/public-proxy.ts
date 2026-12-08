@@ -142,15 +142,6 @@ export interface OrgInfo {
 
 const orgCache = new Map<string, { info: OrgInfo | null; expiresAt: number }>();
 const ORG_TTL_MS = 5 * 60 * 1000;
-export const HOT_THEME_PUBLIC_PATH = "/_tedix/theme.css";
-
-export function hotThemeCssKey(slug: string): string {
-	return `hot-themes/${slug}/current.css`;
-}
-
-export function hotThemeManifestKey(slug: string): string {
-	return `hot-themes/${slug}/manifest.json`;
-}
 
 function publicHostFrom(publicSiteUrl: string): string | null {
 	try {
@@ -414,27 +405,6 @@ export function patchReverseProxyHtml(html: string, org: OrgInfo): string {
 	}
 
 	return patched;
-}
-
-export function ensureHotThemeLink(html: string, version?: string): string {
-	const href = version
-		? `${HOT_THEME_PUBLIC_PATH}?v=${encodeURIComponent(version)}`
-		: HOT_THEME_PUBLIC_PATH;
-	const unversioned = /\bhref=(["'])\/_tedix\/theme\.css\1/g;
-	const withVersion = html.replace(
-		unversioned,
-		(_match, quote: string) => `href=${quote}${href}${quote}`,
-	);
-	if (
-		withVersion.includes("data-tedix-hot-theme") ||
-		withVersion.includes(HOT_THEME_PUBLIC_PATH)
-	) {
-		return withVersion;
-	}
-	return withVersion.replace(
-		/<\/head>/i,
-		`\n\t\t<link rel="stylesheet" href="${href}" data-tedix-hot-theme />\n$&`,
-	);
 }
 
 export async function withLeadAttribution(

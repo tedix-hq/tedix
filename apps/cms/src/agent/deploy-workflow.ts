@@ -78,7 +78,10 @@ import {
 	materializeEditableThemeSource,
 	requirePinnedEditableThemeSource,
 } from "./source-provenance";
-import { themeArtifactRemote, themeArtifactRepoName } from "./hot-theme";
+import {
+	themeArtifactRemote,
+	themeArtifactRepoName,
+} from "./theme-artifact-repo";
 import { sleep } from "@tedix/worker-kit/sleep";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 

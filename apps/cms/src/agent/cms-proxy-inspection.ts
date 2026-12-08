@@ -7,7 +7,6 @@ import {
 import { buildCmsAuthHeaderCandidates } from "./cms-proxy-auth";
 import { callCmsRest } from "./cms-proxy-rest";
 import { listTenantMcpTools } from "./cms-proxy-tenant-mcp";
-import { readHotThemeManifest } from "./hot-theme";
 import { getCmsSiteDeployment } from "./storage";
 import { unwrapCmsToolResult } from "./tool-result";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
@@ -202,7 +201,6 @@ export async function getCmsSiteOverview(
 		taxonomiesResult,
 		pluginsResult,
 		siteDeploymentResult,
-		hotThemeResult,
 		blockTypesResult,
 		nativeToolsResult,
 	] = await Promise.all([
@@ -213,12 +211,6 @@ export async function getCmsSiteOverview(
 		includePlugins ? pluginList(ctx, {}) : null,
 		ctx.db && ctx.bundlesBucket
 			? getCmsSiteDeployment(ctx.db, ctx.bundlesBucket, ctx.orgSlug).then(
-					(value) => ({ value }),
-					(error: unknown) => ({ error }),
-				)
-			: { value: null },
-		ctx.bundlesBucket
-			? readHotThemeManifest(ctx.bundlesBucket, ctx.orgSlug).then(
 					(value) => ({ value }),
 					(error: unknown) => ({ error }),
 				)
@@ -294,7 +286,6 @@ export async function getCmsSiteOverview(
 				?.summary;
 	const siteDeployment =
 		"value" in siteDeploymentResult ? siteDeploymentResult.value : null;
-	const hotTheme = "value" in hotThemeResult ? hotThemeResult.value : null;
 
 	const payload = {
 		orgSlug: ctx.orgSlug,
@@ -304,8 +295,6 @@ export async function getCmsSiteOverview(
 			publicUrl: siteDeployment?.publicUrl ?? null,
 			activeBundleVersion: siteDeployment?.activeBundleVersion ?? null,
 			sourceRevision: siteDeployment?.sourceRevision ?? null,
-			hotCssRevision:
-				hotTheme?.orgSlug === ctx.orgSlug ? hotTheme.revision : null,
 		},
 		urls: {
 			tenant: cmsApiBaseUrl(ctx).replace(/\/_emdash\/api$/, ""),
@@ -317,10 +306,6 @@ export async function getCmsSiteOverview(
 		revisions: {
 			bundleVersion: siteDeployment?.activeBundleVersion ?? null,
 			themeSource: siteDeployment?.sourceRevision ?? null,
-			hotCss:
-				hotTheme?.orgSlug === ctx.orgSlug
-					? { revision: hotTheme.revision, sha256: hotTheme.sha256 }
-					: null,
 			content:
 				"Read content_get data._rev before a write; recent list versions are not mutation preconditions.",
 			schema:
@@ -382,9 +367,6 @@ export async function getCmsSiteOverview(
 			...("error" in siteDeploymentResult
 				? { siteDeployment: String(siteDeploymentResult.error) }
 				: {}),
-			...("error" in hotThemeResult
-				? { hotCssRevision: String(hotThemeResult.error) }
-				: {}),
 			...(Object.keys(schemaErrors).length > 0
 				? { schemas: schemaErrors }
 				: {}),
@@ -399,7 +381,7 @@ export async function getCmsSiteOverview(
 			...recentErrors,
 		},
 		operatorHints: [
-			"The active bundle source revision identifies deployed theme code; hotCssRevision is a separate live CSS override.",
+			"The active bundle source revision identifies deployed theme code.",
 			"Use schema_get_collection before content_create/content_update so field types match the live Emdash schema.",
 			"Pass locale on multi-locale tenants when using slugs for publish, schedule, delete, compare, or discard-draft.",
 			"Create drafts first; publish only after review. Use content_schedule for future publication.",

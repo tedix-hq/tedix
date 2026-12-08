@@ -31,7 +31,7 @@ import {
 import { buildServiceKeyProvisionAuthCandidates } from "./service-key-auth";
 import { schema, forbidden, type SiteBuilderToolContext } from "./tools-shared";
 import { registerThemeTools } from "./tools-theme";
-import { registerHotThemeTools } from "./tools-hot-theme";
+import { registerThemeArtifactTools } from "./tools-theme-artifact";
 import { registerTemplateSyncTools } from "./tools-template-sync";
 import { registerStarterTools } from "./tools-starter";
 import { registerPreviewTools } from "./tools-preview";
@@ -71,7 +71,7 @@ export function buildSiteBuilderMcpServer(
 
 	registerThemeTools(server, ctx);
 	registerBuilderRecoveryTool(server, ctx);
-	registerHotThemeTools(server, ctx);
+	registerThemeArtifactTools(server, ctx);
 	registerTemplateSyncTools(server, ctx);
 	registerStarterTools(server, ctx);
 	registerPreviewTools(server, ctx);

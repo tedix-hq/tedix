@@ -17,7 +17,6 @@ import {
 	readCmsBundleGeneration,
 	readCmsDeployAdmission,
 	readCmsFleetBundles,
-	writeCmsHotThemeMetadata,
 } from "@tedix/db/queries/cms-control-plane";
 import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
 
@@ -494,14 +493,6 @@ async function rollbackCmsTenantBundleUnderPermit(
 				),
 			}
 		: { rolledBack };
-}
-
-export async function updateCmsHotThemeMetadata(
-	db: CmsDatabase,
-	orgSlug: string,
-	hotTheme: Record<string, unknown>,
-): Promise<void> {
-	await writeCmsHotThemeMetadata(cmsQueryDb(db), orgSlug, hotTheme);
 }
 
 export async function listCmsFleetBundles(

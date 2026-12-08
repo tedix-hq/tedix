@@ -937,30 +937,8 @@ export const ContentStrategySchema = z.object({
 });
 export type ContentStrategy = z.infer<typeof ContentStrategySchema>;
 
-/**
- * Hot-theme deploy manifest, written by the CMS hot-theme agent via
- * `json_set(metadata, '$.blogConfig.hotTheme', ...)`
- * (apps/cms/src/agent/hot-theme.ts::updateHotThemeMetadata). Declared here so
- * app reads don't fail output validation on rows the agent has themed.
- */
-export const BlogHotThemeSchema = z.object({
-	enabled: z.boolean().optional(),
-	cssKey: z.string().optional(),
-	historyKey: z.string().optional(),
-	manifestKey: z.string().optional(),
-	previousRevision: z.string().nullable().optional(),
-	revision: z.string().optional(),
-	revisionKey: z.string().optional(),
-	sha256: z.string().optional(),
-	updatedAt: z.string().optional(),
-	summary: z.string().nullable().optional(),
-	publicPath: z.string().optional(),
-});
-export type BlogHotTheme = z.infer<typeof BlogHotThemeSchema>;
-
 export const BlogConfigSchema = z.object({
 	enabled: z.boolean().optional(),
-	hotTheme: BlogHotThemeSchema.optional(),
 	blogTitle: z.string().optional(),
 	blogDescription: z.string().optional(),
 	defaultTone: z.enum(["professional", "casual", "technical"]).optional(),

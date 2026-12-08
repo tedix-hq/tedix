@@ -38,7 +38,6 @@ vi.mock("./public-proxy", async (importOriginal) => ({
 
 import cmsRuntime from "./index";
 import { PUBLISHED_FALLBACK_ADMIN_PATH } from "./published-fallback";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { pageCacheEntry, pageCacheKey } from "./tenant-page-cache";
 import {
 	PAGE_REVISION_HEADER,
@@ -212,85 +211,18 @@ describe("early public restore gate", () => {
 		);
 	});
 
-	it("caches the unversioned public theme while editor requests stay fresh", async () => {
-		const cssText = "body { color: red; }";
-		const env = {
-			PLATFORM_DB: {},
-			MARKETING_DOMAINS: "theme.example",
-			MARKETING_SITE_SLUG: "theme-site",
-			CF_ACCOUNT_ID: "test-account",
-			CLOUDFLARE_R2_API_TOKEN: "test-token",
-			TENANT_BUNDLES: {
-				get: vi.fn(async (key: string) =>
-					key.endsWith("current.css")
-						? { text: async () => cssText, httpEtag: '"theme-1"' }
-						: null,
-				),
-			},
-		} as never;
-		mocks.lookupOrg.mockResolvedValue({ slug: "theme-site" });
-		mocks.permit.mockImplementation(async (_db, _identity, run) => ({
-			admitted: true,
-			value: await run(),
-		}));
-		for (const method of ["GET", "HEAD"]) {
-			for (const [query, headers, policy] of [
-				["", {}, "public, max-age=60, stale-while-revalidate=300"],
-				["?_edit=1", {}, "no-store"],
-				["?cb=123", {}, "no-store"],
-				["", { Cookie: "session=editor" }, "no-store"],
-				["", { Authorization: "Bearer editor" }, "no-store"],
-			] as const) {
-				const response = await cmsRuntime.fetch(
-					new Request(`https://theme.example/_tedix/theme.css${query}`, {
-						method,
-						headers,
-					}),
-					env,
-					{} as never,
-				);
-				expect(response.status).toBe(200);
-				expect(response.headers.get("Cache-Control")).toBe(policy);
-				expect(response.headers.get("ETag")).toBe('"theme-1"');
-				expect(await response.text()).toBe(method === "GET" ? cssText : "");
-			}
-		}
-	});
-
-	it.each([null, "body { color: red; }"])(
-		"serves warm campaign requests with theme %s and falls through if admission closes",
-		async (theme) => {
-			const version = theme === null ? "none" : await sha256Hex(theme);
-			const url = new URL(
-				`https://marketing-${version}.example/warm-cache-proof/`,
-			);
+	it("serves warm campaign requests and falls through if admission closes", async () => {
+		{
+			const url = new URL("https://marketing-warm.example/warm-cache-proof/");
 			const request = new Request(url);
-			const slug = `marketing-${version}`;
+			const slug = "marketing-warm";
 			const identity = { siteId: "site-cache-proof", slug, restoreEpoch: 7 };
-			let currentTheme = theme;
-			const revisions = new Map<string, string>();
 			const env = {
 				PLATFORM_DB: {},
 				MARKETING_DOMAINS: url.hostname,
 				MARKETING_SITE_SLUG: slug,
 				CF_ACCOUNT_ID: "test-account",
 				CLOUDFLARE_R2_API_TOKEN: "test-token",
-				TENANT_BUNDLES: {
-					head: vi.fn(async () => (theme === null ? null : {})),
-					get: vi.fn(async (key: string) =>
-						key.endsWith("current.css") && currentTheme !== null
-							? { text: async () => currentTheme, httpEtag: '"legacy-theme"' }
-							: revisions.has(key)
-								? {
-										text: async () => revisions.get(key)!,
-										httpEtag: '"revision"',
-									}
-								: null,
-					),
-					put: vi.fn(async (key: string, text: string) => {
-						revisions.set(key, text);
-					}),
-				},
 			} as never;
 			const ctx = { waitUntil: vi.fn() } as never;
 			mocks.getSiteBySlug.mockResolvedValue({
@@ -345,7 +277,6 @@ describe("early public restore gate", () => {
 			try {
 				const first = await cmsRuntime.fetch(request, env, ctx);
 				expect(first.headers.get("X-Tedix-Page-Cache")).toBe("HIT");
-				expect(await first.text()).toContain(`/_tedix/theme.css?v=${version}`);
 				expect(mocks.getSiteBySlug).toHaveBeenCalledOnce();
 
 				const tracked = new Request(`${url}?utm_source=test%22%26`);
@@ -356,33 +287,6 @@ describe("early public restore gate", () => {
 				expect(mocks.getBundle).toHaveBeenCalledOnce();
 				expect(mocks.sweep).toHaveBeenCalledOnce();
 
-				currentTheme = "body { color: blue; }";
-				for (const method of ["GET", "HEAD"]) {
-					const css = await cmsRuntime.fetch(
-						new Request(new URL(`/_tedix/theme.css?v=${version}`, url), {
-							method,
-						}),
-						env,
-						ctx,
-					);
-					expect(css.status).toBe(200);
-					expect(css.headers.get("Cache-Control")).toBe(
-						"public, max-age=31536000, immutable",
-					);
-					expect(await css.text()).toBe(
-						method === "HEAD"
-							? ""
-							: (theme ?? "/* no Tedix hot theme published */\n"),
-					);
-				}
-				const wrongRevision = await cmsRuntime.fetch(
-					new Request(new URL(`/_tedix/theme.css?v=${"0".repeat(64)}`, url)),
-					env,
-					ctx,
-				);
-				expect(wrongRevision.status).toBe(404);
-				expect(wrongRevision.headers.get("Cache-Control")).toBe("no-store");
-
 				mocks.getSiteBySlug.mockClear();
 				mocks.permit.mockResolvedValue({ admitted: false });
 				const closed = await cmsRuntime.fetch(tracked, env, ctx);
@@ -392,8 +296,8 @@ describe("early public restore gate", () => {
 			} finally {
 				await cache.delete(key);
 			}
-		},
-	);
+		}
+	});
 
 	it("fails closed if the marketing site identity is unavailable", async () => {
 		mocks.getSiteBySlug.mockResolvedValue(null);

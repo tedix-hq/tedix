@@ -70,7 +70,7 @@ import {
 	THEME_ARTIFACTS_NAMESPACE,
 	themeArtifactRepoName,
 	themeArtifactRemote,
-} from "./agent/hot-theme";
+} from "./agent/theme-artifact-repo";
 import { installCmsToolAudit, recordCmsMcpAuditEvent } from "./agent/mcp-audit";
 // Type-only static import: `buildSiteBuilderMcpServer` is loaded dynamically at its
 // single call site below. `./agent/tools` pulls `template-snapshot.ts`, a large
@@ -1233,7 +1233,6 @@ async function purgeSiteBuilderObjects(
 	siteId: string,
 ) {
 	const prefixes = [
-		`hot-themes/${slug}/`,
 		`cms-builds/${slug}/`,
 		`cms-preview-exec/${slug}/`,
 		`cms-theme-artifacts/${slug}/`,

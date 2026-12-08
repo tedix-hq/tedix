@@ -520,7 +520,7 @@ describe("CMS external-agent site tools", () => {
 		expect(getSiteBuilderSandbox).not.toHaveBeenCalled();
 	});
 
-	it("exposes sandbox-free Artifacts theme tools by read, write and admin scope while keeping container and hot-theme writes denied", async () => {
+	it("exposes sandbox-free Artifacts theme tools by read, write and admin scope while keeping container writes denied", async () => {
 		bundles.listTenantBundleVersions.mockResolvedValue([
 			{
 				version: 7,
@@ -579,7 +579,7 @@ describe("CMS external-agent site tools", () => {
 		).toHaveProperty("error");
 
 		// Active write scope reaches commit_theme_artifact_files validation,
-		// while theme_deploy (admin) and sandbox/hot-theme writes stay absent.
+		// while theme_deploy (admin) and sandbox writes stay absent.
 		liveScopes = [readScope, writeScope];
 		const { token: writeToken } = await issue("service-secret", [
 			readScope,
@@ -615,7 +615,6 @@ describe("CMS external-agent site tools", () => {
 			adminScope,
 		]);
 		for (const forbiddenTool of [
-			"write_hot_theme",
 			"checkout_theme_artifact_source",
 			"theme_write_file",
 			"theme_build",

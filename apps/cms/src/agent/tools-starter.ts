@@ -7,7 +7,10 @@ import {
 	commitRepoFiles,
 	type ThemeArtifactFileChange,
 } from "./theme-artifact-commit";
-import { themeArtifactRepoName, themeArtifactRemote } from "./hot-theme";
+import {
+	themeArtifactRepoName,
+	themeArtifactRemote,
+} from "./theme-artifact-repo";
 import { readThemeArtifactBlob } from "./theme-artifacts";
 import {
 	ensureStarterRepoCurrent,

@@ -16,7 +16,6 @@ import {
 	getCmsBundleDeployGeneration,
 	getCmsDeployAdmission,
 	reserveCmsDeployAdmission,
-	updateCmsHotThemeMetadata,
 	getCmsAppMetadata,
 	listCmsFleetBundles,
 	getCmsHumanSiteAuthority,
@@ -1903,10 +1902,8 @@ it.each(["d1", "postgres"] as const)(
 					),
 				).toBe(false);
 				expect(await getCmsDeployAdmission(db, site)).toBe("job-1");
-				await updateCmsHotThemeMetadata(db, "acme", { revision: "hot-1" });
 				expect(await getCmsAppMetadata(db, "acme")).toMatchObject({
 					branding: { name: "Acme" },
-					blog: { hotTheme: { revision: "hot-1" } },
 				});
 				const expected = {
 					slug: "acme",

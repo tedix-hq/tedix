@@ -7,7 +7,7 @@ import { CMS_PROXY_TOOL_SCHEMAS } from "./cms-proxy-schemas";
 import { tenantMcpError } from "./cms-proxy-tenant-mcp";
 import type { ToolResult } from "./cms-proxy-runtime";
 import { registerDeployTools } from "./tools-deploy";
-import { registerHotThemeTools } from "./tools-hot-theme";
+import { registerThemeArtifactTools } from "./tools-theme-artifact";
 import type { SiteBuilderToolContext } from "./tools-shared";
 import { registerThemeFleetStatusTool } from "./tools-template-sync";
 
@@ -247,7 +247,7 @@ export function registerCmsExternalAgentTools(
 
 	if (siteBuilderCtx) {
 		const scoped = scopedToolServer(server, scopes);
-		registerHotThemeTools(scoped, siteBuilderCtx);
+		registerThemeArtifactTools(scoped, siteBuilderCtx);
 		registerDeployTools(scoped, siteBuilderCtx);
 		registerThemeFleetStatusTool(scoped, siteBuilderCtx, { tenantOnly: true });
 	}

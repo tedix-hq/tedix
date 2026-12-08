@@ -513,7 +513,7 @@ describe("plugin REST proxy routes", () => {
 });
 
 describe("get_site_overview", () => {
-	it("shows the authenticated site's bundle source and independent live CSS revision", async () => {
+	it("shows the authenticated site's bundle source", async () => {
 		const boundSlugs: string[] = [];
 		const ctx: CmsProxyContext = {
 			...baseContext,
@@ -549,14 +549,7 @@ describe("get_site_overview", () => {
 					};
 				},
 			} as unknown as D1Database,
-			bundlesBucket: {
-				get: async (key: string) => {
-					expect(key).toBe("hot-themes/tedix/manifest.json");
-					return {
-						json: async () => ({ orgSlug: "tedix", revision: "css-42" }),
-					};
-				},
-			} as unknown as R2Bucket,
+			bundlesBucket: { get: async () => null } as unknown as R2Bucket,
 			cmsDispatch: {
 				fetch: async (request: Request) =>
 					Response.json({
@@ -578,22 +571,8 @@ describe("get_site_overview", () => {
 			publicUrl: "https://tedix.dev/apps/insights/",
 			activeBundleVersion: 12,
 			sourceRevision: { kind: "artifacts_commit", value: "a".repeat(40) },
-			hotCssRevision: "css-42",
 		});
 		expect(result.content[0]?.text).not.toContain("internal_secret");
-		const withoutCss = await getCmsSiteOverview(
-			{
-				...ctx,
-				bundlesBucket: {
-					get: async () => null,
-				} as unknown as R2Bucket,
-			},
-			{ includeMenus: false, includeTaxonomies: false, includePlugins: false },
-		);
-		expect(JSON.parse(withoutCss.content[0]?.text ?? "{}").site).toMatchObject({
-			activeBundleVersion: 12,
-			hotCssRevision: null,
-		});
 	});
 
 	it.each(["fields", "empty", "failed", "omitted"])(

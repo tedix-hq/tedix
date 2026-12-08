@@ -4,7 +4,7 @@ import { listTenantBundleVersions } from "@tedix/provisioning/cms";
 import type { CmsSandbox } from "../sandbox";
 import type { ArtifactsBinding } from "../types";
 import { getActiveCmsSiteForPermit } from "./cms-restore-permit";
-import { themeArtifactRepoName } from "./hot-theme";
+import { themeArtifactRepoName } from "./theme-artifact-repo";
 import { parseCmsPublishJobId } from "./publish-receipt";
 
 const STOP_TIMEOUT_MS = 30_000;

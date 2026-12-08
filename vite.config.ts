@@ -78,7 +78,6 @@ export default defineConfig({
 					"apps/cms/src/agent/cms-restore-permit.ts",
 					"apps/cms/src/agent/cms-restore-permit.test.ts",
 					"apps/cms/src/agent/deploy.test.ts",
-					"apps/cms/src/agent/hot-theme.test.ts",
 					"apps/cms-runtime/**",
 					"apps/docs/**",
 					"apps/docs-runtime/**",

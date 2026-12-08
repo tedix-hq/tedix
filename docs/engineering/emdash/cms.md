@@ -98,12 +98,12 @@ selected by strict `templateSlug`
 migrates an existing site.
 
 1. Read first: `get_site_overview` returns settings, runtime health, active
-   bundle version, source revision, and hot CSS revision.
+   bundle version and source revision.
 2. Editorial changes: draft, preview, publish, then verify the public route.
    Restoring a revision creates a draft.
-3. Small CSS changes use the hot theme (`/_tedix/theme.css`,
-   `rollback_hot_theme`). Markup or behavior changes edit source, preview, and
-   `theme_deploy({ sourceCommit })`; roll back with `theme_rollback`.
+3. Styling, markup and behavior changes all edit theme source, stage, preview,
+   and `theme_deploy`; roll back with `theme_rollback`. There is no separate
+   live-CSS path.
 4. Platform changes edit the shared starter, regenerate the snapshot, deploy
    Site Builder, then `template_propagate`. A starter edit alone never updates
    active bundles, and a Studio deploy never adds routes to compiled bundles.
@@ -273,7 +273,7 @@ context.
 (`packages/db/src/queries/cms-restore-fences.ts`,
 `apps/cms-runtime/src/tenant-restore-fence.ts`) give exact-site admission to
 every tenant write path: Loader requests, scheduled runs, SQL/R2/KV/AI Search
-RPCs, plugin KV, Builder publish and rollback, hot-theme writes, media repair,
+RPCs, plugin KV, Builder publish and rollback, media repair,
 and recovery purge. Each holds a permit around its provider work. Closing a
 fence rotates the site's restore epoch, so callbacks from before the close
 cannot regain write authority. No timeout reopens a fence; an uncertain nested

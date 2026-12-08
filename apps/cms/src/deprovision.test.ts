@@ -51,7 +51,6 @@ const HEADERS = {
 
 function fixture() {
 	const keys = new Set([
-		"hot-themes/acme/current.css",
 		"cms-builds/acme/build.json",
 		"themes/acme/staging/old/file.mjs",
 		`themes/deploy-status/cms-${SITE_ID}-v12.json`,
@@ -155,7 +154,7 @@ describe("private CMS deprovision endpoint", () => {
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({
 			success: true,
-			deletedSiteBuilderObjects: 4,
+			deletedSiteBuilderObjects: 3,
 		});
 		expect(authority.hasExactCmsDeprovisionAuthority).toHaveBeenCalledWith(
 			expect.objectContaining({ $client: env.DB }),
