@@ -57,6 +57,7 @@ import {
 } from "./hand-in";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { chooseHandInReview } from "./review-level";
+import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification";
 import {
 	rethrowWorkAdmissionWriteError,
 	type PreparedWorkAdmission,
@@ -2010,6 +2011,23 @@ export async function settleWorkItemAttempt(
 					workItemId: params.workItemId,
 					now: settledAt,
 				});
+			// A landed Fix of low or medium risk Work completes the original
+			// instead of waiting for another Check that policy no longer asks for.
+			if (
+				workItem.disposition === "completed" &&
+				workItem.metadata?.reviewStep === "fix" &&
+				workItem.reviewOfWorkItemId
+			)
+				await completeWorkWaitingOnUnrequiredChecks(db, {
+					orgId: params.orgId,
+					now: settledAt,
+					workItemId: workItem.reviewOfWorkItemId,
+				}).catch((error: unknown) =>
+					console.warn("[production-verification] fix closeout failed", {
+						workItemId: workItem.reviewOfWorkItemId,
+						error: error instanceof Error ? error.message : String(error),
+					}),
+				);
 
 			return { workItem, attempt };
 		}

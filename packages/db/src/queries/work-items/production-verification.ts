@@ -82,7 +82,13 @@ async function projectRules(
  */
 export async function completeWorkWaitingOnUnrequiredChecks(
 	db: DbQueryClient,
-	params: { orgId: string; now: string; limit?: number },
+	params: {
+		orgId: string;
+		now: string;
+		limit?: number;
+		/** Only this original, for example right after its Fix landed. */
+		workItemId?: string;
+	},
 ) {
 	const items = coreTable(db, d1WorkItems);
 	const attempts = coreTable(db, d1WorkAttempts);
@@ -94,6 +100,7 @@ export async function completeWorkWaitingOnUnrequiredChecks(
 		.where(
 			and(
 				eq(items.orgId, params.orgId),
+				params.workItemId ? eq(items.id, params.workItemId) : undefined,
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
 				eq(items.reviewPolicy, "check"),
