@@ -1,0 +1,20 @@
+{
+	"name": "tedix-rate-limiter",
+	"main": "entry.generated.ts",
+	"compatibility_date": "2026-05-14",
+	"compatibility_flags": ["nodejs_compat"],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "COUNTERS",
+				"class_name": "RateLimitCounter",
+			},
+		],
+	},
+	"migrations": [
+		{
+			"tag": "selfhost-v1",
+			"new_sqlite_classes": ["RateLimitCounter"],
+		},
+	],
+}

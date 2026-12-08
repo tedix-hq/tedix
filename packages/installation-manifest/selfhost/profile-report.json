@@ -1,0 +1,712 @@
+{
+	"runtimeVersion": "0.6.3",
+	"runtimeReleaseSha256": {
+		"aarch64-apple-darwin": "2df6b08369345db8c1f9a5edcf3932cecaa6fb35f4658575a6db17df28c22371",
+		"aarch64-unknown-linux-gnu": "6d617cdf9f049e43ca6a4e37c4cce5d8e35395c8e86b371c984d32ba7d803bf5",
+		"x86_64-unknown-linux-gnu": "5084a083472cf036551a7eac63fa24d22bb9a56323c517f63205724c12783047"
+	},
+	"env": "production",
+	"workers": [
+		{
+			"id": "api",
+			"script": "tedix-api",
+			"requiredSecrets": [
+				"CF_ACCOUNT_ID",
+				"CF_AI_GATEWAY_TOKEN",
+				"CF_ANALYTICS_TOKEN",
+				"CF_CMS_HOSTNAMES_TOKEN",
+				"CF_IMAGES_TOKEN",
+				"CF_OBSERVABILITY_TOKEN",
+				"CF_WORKERS_AI_TOKEN",
+				"CORE_DATABASE_URL",
+				"DATAFORSEO_API_KEY",
+				"DESCOPE_BASE_URL",
+				"DESCOPE_MANAGEMENT_KEY",
+				"DESCOPE_PROJECT_ID",
+				"GEMINI_API_KEY",
+				"GOOGLE_SERVICE_ACCOUNT_KEY",
+				"GRAPH_DB_PASSWORD",
+				"PLATFORM_SERVICE_TOKEN",
+				"SECRETS_MASTER_KEY",
+				"STRIPE_SECRET_KEY",
+				"STRIPE_TEST_SECRET_KEY",
+				"STRIPE_TEST_WEBHOOK_SECRET",
+				"STRIPE_WEBHOOK_SECRET"
+			],
+			"optionalSecrets": [
+				"CORE_DATABASE_CACHED_URL"
+			]
+		},
+		{
+			"id": "os",
+			"script": "tedix-os",
+			"requiredSecrets": [
+				"TEDIX_PROVIDER_COHORT_API_KEY"
+			],
+			"optionalSecrets": []
+		},
+		{
+			"id": "workspace-do",
+			"script": "tedix-workspace-do",
+			"requiredSecrets": [
+				"CF_AI_GATEWAY_TOKEN",
+				"CORE_DATABASE_URL"
+			],
+			"optionalSecrets": []
+		},
+		{
+			"id": "tedi-runtime",
+			"script": "tedix-tedi-runtime",
+			"requiredSecrets": [
+				"CF_AI_GATEWAY_TOKEN",
+				"CF_WORKERS_AI_TOKEN",
+				"CORE_DATABASE_URL",
+				"DESCOPE_BASE_URL",
+				"DESCOPE_PROJECT_ID",
+				"EMAIL_SECRET",
+				"SECRETS_MASTER_KEY"
+			],
+			"optionalSecrets": []
+		},
+		{
+			"id": "mcp",
+			"script": "tedix-mcp",
+			"requiredSecrets": [
+				"CORE_DATABASE_URL",
+				"DESCOPE_BASE_URL",
+				"DESCOPE_PROJECT_ID",
+				"MCP_PAYLOAD_STREAM_ENDPOINT",
+				"MCP_PAYLOAD_STREAM_TOKEN",
+				"PLATFORM_SERVICE_TOKEN"
+			],
+			"optionalSecrets": []
+		}
+	],
+	"rateLimiter": {
+		"scriptName": "tedix-rate-limiter",
+		"namespaces": [
+			{
+				"name": "AGENT_REVIEW_RATE_LIMITER",
+				"limit": 5,
+				"period": 60
+			},
+			{
+				"name": "API_RATE_LIMITER",
+				"limit": 1000,
+				"period": 60
+			},
+			{
+				"name": "MCP_HIGH_RISK_RATE_LIMITER",
+				"limit": 5,
+				"period": 60
+			},
+			{
+				"name": "MCP_PRINCIPAL_RATE_LIMITER",
+				"limit": 600,
+				"period": 60
+			},
+			{
+				"name": "MCP_RATE_LIMITER",
+				"limit": 100,
+				"period": 60
+			},
+			{
+				"name": "MCP_WRITE_RATE_LIMITER",
+				"limit": 30,
+				"period": 60
+			}
+		]
+	},
+	"droppedBindings": [
+		{
+			"app": "api",
+			"key": "durable_objects",
+			"binding": "APP_DRAFT_ROOM",
+			"category": "Cross-worker durable object",
+			"reason": "class CollabRoom lives in public-installation-os; the runtime binds only classes of the same script",
+			"followUp": "topology"
+		},
+		{
+			"app": "api",
+			"key": "durable_objects",
+			"binding": "WALLET",
+			"category": "Cross-worker durable object",
+			"reason": "class McpSubscriptionDurableObject lives in public-installation-mcp; the runtime binds only classes of the same script",
+			"followUp": "topology"
+		},
+		{
+			"app": "api",
+			"key": "services",
+			"binding": "TEDI_SERVICE",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-tedi, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "api",
+			"key": "services",
+			"binding": "SKILL_RUNTIME",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-skill-runtime, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "api",
+			"key": "services",
+			"binding": "CMS",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-cms, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "api",
+			"key": "services",
+			"binding": "DOCS",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-docs, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "api",
+			"key": "ai",
+			"binding": "AI",
+			"category": "AI",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "api",
+			"key": "browser",
+			"binding": "BROWSER",
+			"category": "Browser",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "api",
+			"key": "send_email",
+			"binding": "EMAIL",
+			"category": "Email",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "api",
+			"key": "images",
+			"binding": "IMAGES",
+			"category": "Images",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "api",
+			"key": "analytics_engine_datasets",
+			"binding": "WIDGET_ANALYTICS",
+			"category": "Analytics",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "api",
+			"key": "analytics_engine_datasets",
+			"binding": "D1_REQUESTS",
+			"category": "Analytics",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "api",
+			"key": "ai_search_namespaces",
+			"binding": "AI_SEARCH",
+			"category": "AI Search",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "api",
+			"key": "ai_search_namespaces",
+			"binding": "CONTENT_AI_SEARCH",
+			"category": "AI Search",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "api",
+			"key": "artifacts",
+			"binding": "ARTIFACTS",
+			"category": "Artifacts",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "api",
+			"key": "version_metadata",
+			"binding": "CF_VERSION_METADATA",
+			"category": "Version metadata",
+			"reason": "the runtime does not provide this binding",
+			"followUp": "platform"
+		},
+		{
+			"app": "os",
+			"key": "services",
+			"binding": "OS_SESSION_BROKER",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-session-broker-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "os",
+			"key": "services",
+			"binding": "CLI_SESSION_BROKER",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-session-broker-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "workspace-do",
+			"key": "durable_objects",
+			"binding": "TEDI_AGENT",
+			"category": "Cross-worker durable object",
+			"reason": "class AgentTediDO lives in public-installation-tedi-runtime; the runtime binds only classes of the same script",
+			"followUp": "topology"
+		},
+		{
+			"app": "workspace-do",
+			"key": "durable_objects",
+			"binding": "COLLAB_ROOM",
+			"category": "Cross-worker durable object",
+			"reason": "class CollabRoom lives in public-installation-os; the runtime binds only classes of the same script",
+			"followUp": "topology"
+		},
+		{
+			"app": "workspace-do",
+			"key": "ai",
+			"binding": "AI",
+			"category": "AI",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "tedi-runtime",
+			"key": "services",
+			"binding": "TEDI_SERVICE",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-tedi, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "tedi-runtime",
+			"key": "ai",
+			"binding": "AI",
+			"category": "AI",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "tedi-runtime",
+			"key": "browser",
+			"binding": "BROWSER",
+			"category": "Browser",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "tedi-runtime",
+			"key": "send_email",
+			"binding": "EMAIL",
+			"category": "Email",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "tedi-runtime",
+			"key": "analytics_engine_datasets",
+			"binding": "RUNTIME_ANALYTICS",
+			"category": "Analytics",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "tedi-runtime",
+			"key": "analytics_engine_datasets",
+			"binding": "D1_REQUESTS",
+			"category": "Analytics",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "tedi-runtime",
+			"key": "k2",
+			"binding": "RUNTIME_DERIVED_EVENTS",
+			"category": "Agent Memory",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "tedi-runtime",
+			"key": "artifacts",
+			"binding": "ARTIFACTS",
+			"category": "Artifacts",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "mcp",
+			"key": "services",
+			"binding": "TEDI_SERVICE",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-tedi-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "mcp",
+			"key": "services",
+			"binding": "CMS",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-cms-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "mcp",
+			"key": "services",
+			"binding": "DOCS",
+			"category": "Service outside the core set",
+			"reason": "targets public-installation-docs-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"followUp": "topology"
+		},
+		{
+			"app": "mcp",
+			"key": "analytics_engine_datasets",
+			"binding": "ANALYTICS",
+			"category": "Analytics",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "mcp",
+			"key": "analytics_engine_datasets",
+			"binding": "CODEMODE_ANALYTICS",
+			"category": "Analytics",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "mcp",
+			"key": "analytics_engine_datasets",
+			"binding": "D1_REQUESTS",
+			"category": "Analytics",
+			"reason": "the runtime has none for this Cloudflare product",
+			"followUp": "provider"
+		},
+		{
+			"app": "mcp",
+			"key": "version_metadata",
+			"binding": "WORKER_VERSION",
+			"category": "Version metadata",
+			"reason": "the runtime does not provide this binding",
+			"followUp": "platform"
+		}
+	],
+	"adjustments": [
+		{
+			"app": "api",
+			"change": "CORE_STORE set to postgres (was \"d1\")"
+		},
+		{
+			"app": "api",
+			"change": "Hyperdrive CORE_HYPERDRIVE replaced by the secret CORE_DATABASE_URL"
+		},
+		{
+			"app": "api",
+			"change": "Hyperdrive CORE_HYPERDRIVE_CACHED replaced by the secret CORE_DATABASE_CACHED_URL"
+		},
+		{
+			"app": "api",
+			"change": "R2 R2_BUCKET jurisdiction eu not carried over; the runtime places buckets by where the operator runs it"
+		},
+		{
+			"app": "api",
+			"change": "R2 TEDI_R2_BUCKET uses bucket public-installation-bucket-tedi-r2-bucket instead of public-installation-bucket, which R2_BUCKET already uses; the two no longer share objects"
+		},
+		{
+			"app": "api",
+			"change": "R2 TEDI_R2_BUCKET jurisdiction eu not carried over; the runtime places buckets by where the operator runs it"
+		},
+		{
+			"app": "api",
+			"change": "R2 CONTENT_CMS_BUCKET uses bucket public-installation-bucket-content-cms-bucket instead of public-installation-bucket, which R2_BUCKET already uses; the two no longer share objects"
+		},
+		{
+			"app": "api",
+			"change": "R2 CONTENT_CMS_BUCKET jurisdiction eu not carried over; the runtime places buckets by where the operator runs it"
+		},
+		{
+			"app": "api",
+			"change": "R2 SKILL_ARTIFACTS uses bucket public-installation-bucket-skill-artifacts instead of public-installation-bucket, which R2_BUCKET already uses; the two no longer share objects"
+		},
+		{
+			"app": "api",
+			"change": "R2 SKILL_ARTIFACTS jurisdiction eu not carried over; the runtime places buckets by where the operator runs it"
+		},
+		{
+			"app": "api",
+			"change": "R2 MCP_TELEMETRY_ARCHIVE uses bucket public-installation-bucket-mcp-telemetry-archive instead of public-installation-bucket, which R2_BUCKET already uses; the two no longer share objects"
+		},
+		{
+			"app": "api",
+			"change": "R2 MCP_TELEMETRY_ARCHIVE jurisdiction eu not carried over; the runtime places buckets by where the operator runs it"
+		},
+		{
+			"app": "api",
+			"change": "workflow CONTENT_SYNC_WORKFLOW limits {\"steps\":25000} not carried over"
+		},
+		{
+			"app": "api",
+			"change": "workflow CONTENT_INGESTION_WORKFLOW limits {\"steps\":25000} not carried over"
+		},
+		{
+			"app": "api",
+			"change": "workflow CATALOG_SYNC_WORKFLOW limits {\"steps\":25000} not carried over"
+		},
+		{
+			"app": "api",
+			"change": "workflow CATALOG_INTEGRITY_WORKFLOW limits {\"steps\":25000} not carried over"
+		},
+		{
+			"app": "api",
+			"change": "workflow CATALOG_DRIFT_WORKFLOW limits {\"steps\":25000} not carried over"
+		},
+		{
+			"app": "api",
+			"change": "workflow GRAPH_PROJECTION_DRAIN_WORKFLOW limits {\"steps\":25000} not carried over"
+		},
+		{
+			"app": "api",
+			"change": "replayed 14 migrations into one new_sqlite_classes list; a fresh self-host installation has no earlier state to migrate"
+		},
+		{
+			"app": "api",
+			"change": "rate limit AGENT_REVIEW_RATE_LIMITER (5 per 60s) served by the tedix-rate-limiter Worker"
+		},
+		{
+			"app": "api",
+			"change": "rate limit API_RATE_LIMITER (1000 per 60s) served by the tedix-rate-limiter Worker"
+		},
+		{
+			"app": "api",
+			"change": "setting minify not carried over"
+		},
+		{
+			"app": "api",
+			"change": "setting upload_source_maps not carried over"
+		},
+		{
+			"app": "api",
+			"change": "setting logpush not carried over"
+		},
+		{
+			"app": "api",
+			"change": "setting observability not carried over"
+		},
+		{
+			"app": "api",
+			"change": "setting placement not carried over"
+		},
+		{
+			"app": "api",
+			"change": "setting limits not carried over"
+		},
+		{
+			"app": "api",
+			"change": "setting dev not carried over"
+		},
+		{
+			"app": "api",
+			"change": "setting secrets not carried over"
+		},
+		{
+			"app": "os",
+			"change": "CORE_STORE set to postgres (was null)"
+		},
+		{
+			"app": "os",
+			"change": "setting logpush not carried over"
+		},
+		{
+			"app": "os",
+			"change": "setting observability not carried over"
+		},
+		{
+			"app": "os",
+			"change": "setting workers_dev not carried over"
+		},
+		{
+			"app": "os",
+			"change": "setting preview_urls not carried over"
+		},
+		{
+			"app": "os",
+			"change": "setting secrets not carried over"
+		},
+		{
+			"app": "workspace-do",
+			"change": "CORE_STORE set to postgres (was \"d1\")"
+		},
+		{
+			"app": "workspace-do",
+			"change": "Hyperdrive CORE_HYPERDRIVE replaced by the secret CORE_DATABASE_URL"
+		},
+		{
+			"app": "workspace-do",
+			"change": "R2 R2_BUCKET jurisdiction eu not carried over; the runtime places buckets by where the operator runs it"
+		},
+		{
+			"app": "workspace-do",
+			"change": "R2 SKILL_ARTIFACTS uses bucket public-installation-bucket-skill-artifacts instead of public-installation-bucket, which R2_BUCKET already uses; the two no longer share objects"
+		},
+		{
+			"app": "workspace-do",
+			"change": "R2 SKILL_ARTIFACTS jurisdiction eu not carried over; the runtime places buckets by where the operator runs it"
+		},
+		{
+			"app": "workspace-do",
+			"change": "replayed 3 migrations into one new_sqlite_classes list; a fresh self-host installation has no earlier state to migrate"
+		},
+		{
+			"app": "workspace-do",
+			"change": "setting minify not carried over"
+		},
+		{
+			"app": "workspace-do",
+			"change": "setting keep_names not carried over"
+		},
+		{
+			"app": "workspace-do",
+			"change": "setting logpush not carried over"
+		},
+		{
+			"app": "workspace-do",
+			"change": "setting observability not carried over"
+		},
+		{
+			"app": "workspace-do",
+			"change": "setting workers_dev not carried over"
+		},
+		{
+			"app": "workspace-do",
+			"change": "setting preview_urls not carried over"
+		},
+		{
+			"app": "workspace-do",
+			"change": "setting dev not carried over"
+		},
+		{
+			"app": "workspace-do",
+			"change": "setting secrets not carried over"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "CORE_STORE set to postgres (was \"d1\")"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "Hyperdrive CORE_HYPERDRIVE replaced by the secret CORE_DATABASE_URL"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "R2 TEDI_STORAGE jurisdiction eu not carried over; the runtime places buckets by where the operator runs it"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "replayed 8 migrations into one new_sqlite_classes list; a fresh self-host installation has no earlier state to migrate"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "setting minify not carried over"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "setting keep_names not carried over"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "setting logpush not carried over"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "setting observability not carried over"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "setting placement not carried over"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "setting workers_dev not carried over"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "setting preview_urls not carried over"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "setting dev not carried over"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "setting secrets not carried over"
+		},
+		{
+			"app": "mcp",
+			"change": "CORE_STORE set to postgres (was \"d1\")"
+		},
+		{
+			"app": "mcp",
+			"change": "Hyperdrive CORE_HYPERDRIVE replaced by the secret CORE_DATABASE_URL"
+		},
+		{
+			"app": "mcp",
+			"change": "rate limit MCP_RATE_LIMITER (100 per 60s) served by the tedix-rate-limiter Worker"
+		},
+		{
+			"app": "mcp",
+			"change": "rate limit MCP_PRINCIPAL_RATE_LIMITER (600 per 60s) served by the tedix-rate-limiter Worker"
+		},
+		{
+			"app": "mcp",
+			"change": "rate limit MCP_WRITE_RATE_LIMITER (30 per 60s) served by the tedix-rate-limiter Worker"
+		},
+		{
+			"app": "mcp",
+			"change": "rate limit MCP_HIGH_RISK_RATE_LIMITER (5 per 60s) served by the tedix-rate-limiter Worker"
+		},
+		{
+			"app": "mcp",
+			"change": "setting logpush not carried over"
+		},
+		{
+			"app": "mcp",
+			"change": "setting observability not carried over"
+		},
+		{
+			"app": "mcp",
+			"change": "setting placement not carried over"
+		},
+		{
+			"app": "mcp",
+			"change": "setting cache not carried over"
+		},
+		{
+			"app": "mcp",
+			"change": "setting workers_dev not carried over"
+		},
+		{
+			"app": "mcp",
+			"change": "setting preview_urls not carried over"
+		},
+		{
+			"app": "mcp",
+			"change": "setting secrets not carried over"
+		}
+	]
+}

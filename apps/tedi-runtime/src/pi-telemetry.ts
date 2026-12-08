@@ -1,4 +1,4 @@
-import { tracing } from "cloudflare:workers";
+import { tracing } from "@tedix/worker-kit/tracing";
 import type { Context } from "@earendil-works/chord/context";
 import type { HarnessOptions } from "@earendil-works/pi-durable";
 import {

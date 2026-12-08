@@ -1,4 +1,4 @@
-import { tracing } from "cloudflare:workers";
+import { tracing } from "@tedix/worker-kit/tracing";
 import type {
 	StageHumanMcpConsentInput,
 	VerifyHumanMcpGrantInput,

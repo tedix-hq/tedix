@@ -12,7 +12,7 @@ import {
 	withTransientD1ReadRetry,
 } from "@tedix/db/utils/d1-retry";
 import { ORPCError, os } from "@orpc/server";
-import { tracing } from "cloudflare:workers";
+import { tracing } from "@tedix/worker-kit/tracing";
 import {
 	EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 	OWNER_HOST_SESSION_HEADER,

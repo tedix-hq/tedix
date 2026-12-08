@@ -128,7 +128,7 @@ import {
 	type StatelessCodeModeRunResult,
 	runStatelessCodeMode,
 } from "@tedix/tedi-codemode-core/run-stateless-code";
-import { tracing } from "cloudflare:workers";
+import { tracing } from "@tedix/worker-kit/tracing";
 import {
 	buildPaymentRequiredResult,
 	X402_PAYMENT_RESPONSE_META_KEY,

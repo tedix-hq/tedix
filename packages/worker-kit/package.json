@@ -22,6 +22,7 @@
 		"./request-correlation": "./src/request-correlation.ts",
 		"./sleep": "./src/sleep.ts",
 		"./telemetry": "./src/telemetry.ts",
+		"./tracing": "./src/tracing.ts",
 		"./vertex-governance": "./src/vertex-governance.ts"
 	},
 	"scripts": {

@@ -5,7 +5,7 @@
  * live in D1, Artifacts, and R2; full Linux execution uses workstation leases.
  */
 
-import { tracing } from "cloudflare:workers";
+import { tracing } from "@tedix/worker-kit/tracing";
 import {
 	type EagerMount,
 	type MountWriteAPI,

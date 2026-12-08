@@ -19,6 +19,8 @@
 	"scripts": {
 		"check": "bun run type-check && bun run test:run",
 		"clean": "true",
+		"selfhost:profile": "bun src/selfhost-profile-cli.ts",
+		"selfhost:verify": "bun src/selfhost-profile-cli.ts --verify",
 		"identity:preflight": "bun src/identity-readiness-cli.ts",
 		"overlay": "bun src/wrangler-overlay-cli.ts",
 		"preflight": "bun src/preflight-cli.ts",
@@ -30,6 +32,7 @@
 	},
 	"dependencies": {
 		"@cloudflare/config": "catalog:",
+		"@tedix/worker-kit": "workspace:*",
 		"jsonc-parser": "3.3.1",
 		"zod": "catalog:"
 	},

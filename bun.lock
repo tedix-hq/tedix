@@ -867,6 +867,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@cloudflare/config": "catalog:",
+        "@tedix/worker-kit": "workspace:*",
         "jsonc-parser": "3.3.1",
         "zod": "catalog:",
       },

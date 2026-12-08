@@ -26,7 +26,7 @@ import {
 } from "./no-funds-policy";
 import { CONNECT_PAYMENT_DENIED } from "./connect-payment-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
-import { tracing } from "cloudflare:workers";
+import { tracing } from "@tedix/worker-kit/tracing";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import { isModernMcpRequest } from "@tedix/mcp-shared/protocol";
 import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";

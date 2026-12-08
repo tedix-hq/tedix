@@ -20,7 +20,7 @@
 
 import { readFieldSelectionMetrics } from "../field-selection";
 import type { ServerContext as McpCtx } from "@modelcontextprotocol/server";
-import { tracing } from "cloudflare:workers";
+import { tracing } from "@tedix/worker-kit/tracing";
 import { countToolCall } from "../../tool-call-counts";
 import { runWithTelemetrySpan } from "@tedix/worker-kit/telemetry";
 import type { ServerContext } from "../server-context";

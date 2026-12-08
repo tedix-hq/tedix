@@ -50,3 +50,7 @@ storybook-static/
 
 # Mac installer payload
 /apps/desktop/local-workspace/
+
+# Generated self-host profile output
+wrangler.selfhost.jsonc
+entry.generated.ts
