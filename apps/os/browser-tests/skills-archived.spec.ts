@@ -242,7 +242,7 @@ await runShellSpec(async ({ origin, newPage, capture, pageErrors }) => {
 	await page.getByRole("link", { name: /Contacts review state/ }).waitFor();
 	assert.equal(new URL(page.url()).searchParams.get("catalogView"), "scripts");
 	await type.click();
-	await page.getByRole("option", { name: "Generated lessons" }).click();
+	await page.getByRole("option", { name: "Learned lessons" }).click();
 	await page
 		.getByRole("link", { name: /For a failed release, inspect the logs/ })
 		.waitFor();

@@ -14,11 +14,7 @@ import {
 } from "vite-plus/test";
 
 const tedisApi = vi.hoisted(() => ({
-	getSetup: vi.fn().mockResolvedValue({
-		tediId: "worker",
-		observedAt: "2026-10-20T17:00:00Z",
-		items: [],
-	}),
+	getSetup: vi.fn(),
 	list: vi.fn(),
 	listOperationsSummaries: vi.fn(),
 }));
@@ -26,11 +22,9 @@ const runtimeEntitlementsApi = vi.hoisted(() => ({
 	get: vi.fn(),
 }));
 const permissionsApi = vi.hoisted(() => ({
-	getProfile: vi.fn().mockResolvedValue({ activeRole: null, entrustments: [] }),
+	getProfile: vi.fn(),
 	listPermissions: vi.fn(),
-	setPermission: vi.fn(),
 }));
-const viewer = vi.hoisted(() => ({ role: "owner" }));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -40,30 +34,16 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 
-vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
-	useOsOperationalContext: () => ({
-		data: { authority: { role: viewer.role, permissions: [] } },
-	}),
-}));
-
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tanstack/react-router")>()),
 	Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
 }));
 
 import {
-	entrustmentSummary,
 	TeamEmpty,
 	TediAvatar,
-	TediDetailLink,
-	type TediDetailLinkProps,
-	TediDetailPanel,
-	TediDetailUnavailable,
-	type TediOperationsDetail,
 	TediRow,
-	tediStatusLabel,
-	tediStatusTone,
+	tediStatusBadge,
 	TeamPage,
 } from "./team-page";
 
@@ -101,68 +81,19 @@ const baseTedi: TediType = {
 	updatedAt: "2026-08-12T10:00:00.000Z",
 };
 
-const baseDetail: TediOperationsDetail = {
-	delegationProfile: {
-		activeRole: { roleName: "Engineering Lead", careerStage: "operator" },
-		entrustments: [
-			{
-				effectiveStatus: "active",
-				activity: { name: "Review changes" },
-				level: "execute_preapproved",
-			},
-			{
-				effectiveStatus: "active",
-				activity: { name: "Read reports" },
-				level: "observe",
-			},
-			{
-				effectiveStatus: "restricted",
-				activity: { name: "Publish releases" },
-				level: "autonomous",
-			},
-		],
-	},
-	objectives: [{ id: "o1", status: "active" }],
-	completedObjectives: 4,
-	muscleCount: 12,
-	pulse: {
-		decisionsLast24h: 7,
-		factsLearnedLast24h: 3,
-		lastRationale: {
-			action: "Chose batch over transaction",
-			createdAt: "2026-08-13T06:00:00.000Z",
-		},
-	},
-	approvalFatigueSignal: null,
-};
-
-describe("tediStatusTone", () => {
-	it("maps every lifecycle status to an honest chip tone", () => {
-		expect(tediStatusTone("active")).toBe("done");
-		expect(tediStatusTone("provisioning")).toBe("active");
-		expect(tediStatusTone("paused")).toBe("warn");
-		expect(tediStatusTone("error")).toBe("blocked");
-		expect(tediStatusTone(null)).toBe("neutral");
-	});
-
-	it("labels a null status as unknown instead of hiding it", () => {
-		expect(tediStatusLabel("active")).toBe("active");
-		expect(tediStatusLabel(null)).toBe("unknown");
-	});
-});
-
-describe("entrustmentSummary", () => {
-	it("counts by effective status in a fixed order", () => {
-		expect(entrustmentSummary(baseDetail.delegationProfile.entrustments)).toBe(
-			"2 active · 1 restricted entrustments",
-		);
-	});
-
-	it("singularizes and returns null when empty", () => {
-		expect(entrustmentSummary([{ effectiveStatus: "revoked" }])).toBe(
-			"1 revoked entrustment",
-		);
-		expect(entrustmentSummary([])).toBeNull();
+describe("tediStatusBadge", () => {
+	it("gives every status a plain label and badge, including a missing one", () => {
+		expect(tediStatusBadge("active")).toEqual({
+			label: "Active",
+			variant: "success",
+		});
+		expect(tediStatusBadge("provisioning").label).toBe("Setting up");
+		expect(tediStatusBadge("paused").variant).toBe("warning");
+		expect(tediStatusBadge("error")).toEqual({
+			label: "Needs attention",
+			variant: "error",
+		});
+		expect(tediStatusBadge(null).label).toBe("Unknown");
 	});
 });
 
@@ -187,198 +118,39 @@ describe("TediAvatar", () => {
 });
 
 describe("TediRow", () => {
-	it("renders identity, role hint, and quiet status metadata", () => {
+	it("is one link to the tedi with its status, role, activity and model", () => {
 		const html = renderToStaticMarkup(<TediRow tedi={baseTedi} />);
-		expect(html.indexOf("Sana")).toBeLessThan(html.indexOf("Active"));
+		expect(html).toContain(`href="/team/${baseTedi.id}"`);
 		expect(html).toContain("CTO Tedi");
-		expect(html).toContain("Pragmatic engineering lead.");
-		expect(html).toContain('data-tone="done"');
 		expect(html).toContain("Active");
-		expect(html).toContain("Running");
-		expect(html).toContain('aria-expanded="false"');
+		expect(html).toContain("Pragmatic engineering lead.");
+		expect(html).toContain("Atlas");
+		expect(html).not.toContain("<button");
 	});
 
-	it("shows identity, model, and active permissions on a collapsed row", () => {
-		const html = renderToStaticMarkup(
-			<TediRow
-				tedi={{ ...baseTedi, scope: "personal" }}
-				summary={baseDetail}
-			/>,
-		);
-		expect(html).toContain("Personal");
-		expect(html).toContain("Role: Pragmatic engineering lead.");
-		expect(html).toContain("Primary model: Atlas");
-		expect(html).toContain("Review changes (act with prior approval)");
-		expect(html).not.toContain("Publish releases");
-		expect(
-			renderToStaticMarkup(
-				<TediRow
-					tedi={baseTedi}
-					summary={{
-						...baseDetail,
-						delegationProfile: {
-							activeRole: null,
-							entrustments: [],
-							ownerGrants: [
-								{ activity: { name: "Send replies" }, level: "autonomous" },
-							],
-						},
-					}}
-				/>,
-			),
-		).toContain("Send replies (act independently, granted by owner)");
-		expect(html).toContain(
-			"Earned-authority stage: Operator (Engineering Lead)",
-		);
-	});
-
-	it("states missing runtime/activity signals instead of hiding them", () => {
+	it("says when a tedi has no recorded activity", () => {
 		const html = renderToStaticMarkup(
 			<TediRow
 				tedi={{
 					...baseTedi,
-					runtimeStatus: "unknown",
 					lastActivityAt: null,
 					lastSeenAt: null,
+					primaryModel: null,
 				}}
 			/>,
 		);
-		expect(html).toContain("No runtime signal");
-		expect(html).toContain("no recorded activity");
-	});
-
-	it("shows the detail panel when expanded with a summary", () => {
-		const html = renderToStaticMarkup(
-			<TediRow
-				tedi={baseTedi}
-				summary={baseDetail}
-				expanded
-				LinkComponent={StubLink}
-			/>,
-		);
-		expect(html).toContain('aria-expanded="true"');
-		expect(html).toContain(
-			"Earned-authority stage: Operator (Engineering Lead)",
-		);
-	});
-
-	it("explains summary exclusion when expanded without one", () => {
-		const html = renderToStaticMarkup(
-			<TediRow
-				tedi={{ ...baseTedi, status: "paused" }}
-				expanded
-				LinkComponent={StubLink}
-			/>,
-		);
-		expect(html).toContain("excluded from the operations read");
-	});
-
-	it("offers the detail link without first opening the inspector", () => {
-		const collapsed = renderToStaticMarkup(
-			<TediRow tedi={baseTedi} LinkComponent={StubLink} />,
-		);
-		expect(collapsed).toContain(`/team/${baseTedi.id}`);
-		expect(collapsed).toContain("Open details");
-		expect(collapsed).toContain("Open CTO Tedi details");
-		const expanded = renderToStaticMarkup(
-			<TediRow tedi={baseTedi} expanded LinkComponent={StubLink} />,
-		);
-		expect(
-			expanded.match(new RegExp(`/team/${baseTedi.id}`, "g")),
-		).toHaveLength(1);
+		expect(html).toContain("No activity yet");
 	});
 });
 
-// An anchor nested inside the row's expand <button> is invalid HTML and
-// swallows one of the two activations, so the link must be a SIBLING.
-const StubLink = ({
-	params,
-	children,
-	"aria-label": ariaLabel,
-}: TediDetailLinkProps) => (
-	<a href={`/team/${params.tediId}`} aria-label={ariaLabel}>
-		{children}
-	</a>
-);
-
-describe("TediDetailLink", () => {
-	it("links to the per-tedi evidence route", () => {
-		const html = renderToStaticMarkup(
-			<TediDetailLink tediId={baseTedi.id} LinkComponent={StubLink} />,
-		);
-		expect(html).toContain(`/team/${baseTedi.id}`);
-		expect(html).toContain("Open details");
-	});
-
-	it("renders outside the expand button, never inside it", () => {
-		const html = renderToStaticMarkup(
-			<TediRow tedi={baseTedi} expanded LinkComponent={StubLink} />,
-		);
-		const buttonEnd = html.indexOf("</button>");
-		expect(buttonEnd).toBeGreaterThan(-1);
-		expect(html.indexOf(`href="/team/${baseTedi.id}"`)).toBeGreaterThan(
-			buttonEnd,
-		);
-	});
-});
-
-describe("TediDetailPanel", () => {
-	it("renders delegation, workload, and pulse with honest counts", () => {
-		const html = renderToStaticMarkup(<TediDetailPanel detail={baseDetail} />);
-		expect(html).toContain("Earned authority");
-		expect(html).toContain("2 active · 1 restricted entrustments");
-		expect(html).toContain("1 current objective · 4 completed");
-		expect(html).toContain(
-			"7 decisions · 3 facts learned in the last 24h · 12 muscle memories",
-		);
-		expect(html).toContain("Chose batch over transaction");
-	});
-
-	it("states the observe-only default when delegation is empty", () => {
-		const html = renderToStaticMarkup(
-			<TediDetailPanel
-				detail={{
-					...baseDetail,
-					delegationProfile: { activeRole: null, entrustments: [] },
-				}}
-			/>,
-		);
-		expect(html).toContain("No earned permissions.");
-	});
-
-	it("surfaces the approval-fatigue signal when present", () => {
-		const html = renderToStaticMarkup(
-			<TediDetailPanel
-				detail={{
-					...baseDetail,
-					approvalFatigueSignal: {
-						type: "rubber_stamping",
-						evidence: ["e1"],
-					},
-				}}
-			/>,
-		);
-		expect(html).toContain("Approval fatigue signal: rubber stamping");
-	});
-});
-
-describe("empty and unavailable states", () => {
+describe("TeamEmpty", () => {
 	it("explains the empty roster without implying failure", () => {
 		expect(renderToStaticMarkup(<TeamEmpty />)).toContain("No tedis yet");
-	});
-
-	it("distinguishes exclusion from a failed operations read", () => {
-		expect(renderToStaticMarkup(<TediDetailUnavailable />)).toContain(
-			"excluded from the operations read",
-		);
-		expect(
-			renderToStaticMarkup(<TediDetailUnavailable readFailed />),
-		).toContain("unavailable right now");
 	});
 });
 
 // ---------------------------------------------------------------------------
-// Page: Runtime section above the roster
+// Page
 // ---------------------------------------------------------------------------
 
 const cleanups: Array<() => void> = [];
@@ -420,7 +192,10 @@ async function flush() {
 describe("TeamPage", () => {
 	beforeEach(() => {
 		tedisApi.list.mockReset();
+		tedisApi.getSetup.mockReset();
 		tedisApi.listOperationsSummaries.mockReset();
+		permissionsApi.getProfile.mockReset();
+		permissionsApi.listPermissions.mockReset();
 		runtimeEntitlementsApi.get.mockReset();
 		runtimeEntitlementsApi.get.mockResolvedValue({
 			entitlement: { planName: "Business", active: true },
@@ -430,122 +205,34 @@ describe("TeamPage", () => {
 			data: [baseTedi],
 			pagination: { total: 1, hasMore: false },
 		});
-		tedisApi.listOperationsSummaries.mockResolvedValue({ data: [] });
 	});
 
 	afterEach(() => {
 		while (cleanups.length > 0) cleanups.pop()?.();
 	});
 
-	it("opens on the tedi roster without healthy runtime details", async () => {
+	it("renders every row from the one roster read, with no per-row requests", async () => {
+		tedisApi.list.mockResolvedValue({
+			data: Array.from({ length: 3 }, (_, index) => ({
+				...baseTedi,
+				id: `worker-${index}`,
+				displayName: `Worker ${index}`,
+			})),
+			pagination: { total: 3, hasMore: false },
+		});
 		const container = renderPage();
 		await flush();
-		expect(container.textContent).toContain("CTO Tedi");
-		expect(container.textContent).toContain("Showing 1–1 of 1 tedis");
-		expect(container.textContent).not.toContain("Digital workers");
-		expect(container.textContent).not.toContain("Business");
-		expect(container.textContent).not.toContain("Model catalog");
-		expect(container.textContent).not.toContain("Tedis cannot run");
-	});
-
-	it("shows loading until the card's permissions and setup arrive", async () => {
-		const summaries = Promise.withResolvers<{ data: [] }>();
-		const setup = Promise.withResolvers<{ items: [] }>();
-		tedisApi.listOperationsSummaries.mockReturnValueOnce(summaries.promise);
-		tedisApi.getSetup.mockReturnValueOnce(setup.promise);
-		const container = renderPage();
-		await flush();
-
-		expect(container.textContent).toContain("Loading roster permissions…");
-		expect(container.textContent).not.toContain("What it may do: Loading…");
-		expect(container.textContent).not.toContain("Setup · loading…");
-		expect(container.textContent).not.toContain("Permissions unavailable");
-
-		summaries.resolve({ data: [] });
-		setup.resolve({ items: [] });
-		await flush();
-
-		expect(container.textContent).toContain("No active permissions.");
-		expect(container.textContent).toContain("Setup · not needed");
-	});
-
-	it("lets an owner toggle a permission and shows others a read-only state", async () => {
-		const permission = (
-			id: string,
-			name: string,
-			state: Record<string, unknown>,
-		) => ({
-			activity: {
-				id,
-				key: id,
-				name,
-				description: null,
-				taskFamily: "support",
-				riskLevel: "medium",
-				maximumLevel: "autonomous",
-			},
-			enabled: false,
-			source: null,
-			level: null,
-			earned: null,
-			ownerSetting: null,
-			...state,
-		});
-		permissionsApi.listPermissions.mockResolvedValue({
-			tediId: baseTedi.id,
-			permissions: [
-				permission("a1", "Review changes", {
-					enabled: true,
-					source: "earned",
-					level: "execute_reviewed",
-				}),
-				permission("a2", "Send replies", {
-					enabled: true,
-					source: "granted",
-					level: "autonomous",
-				}),
-				permission("a3", "Issue refunds", {}),
-			],
-		});
-		permissionsApi.setPermission.mockResolvedValue(
-			permission("a3", "Issue refunds", { enabled: true, source: "granted" }),
-		);
-		const expand = async (container: HTMLElement) => {
-			await flush();
-			await act(async () => {
-				container
-					.querySelector<HTMLElement>('[aria-label="Expand CTO Tedi details"]')
-					?.click();
-			});
-			await flush();
-		};
-
-		viewer.role = "owner";
-		const owner = renderPage();
-		await expand(owner);
-		expect(owner.textContent).toContain("Review changesEarned");
-		expect(owner.textContent).toContain("Send repliesGranted by owner");
-		expect(owner.textContent).toContain("Issue refundsOff, not earned yet");
-		await act(async () => {
-			owner
-				.querySelector<HTMLElement>('[aria-label="Issue refunds for CTO Tedi"]')
-				?.click();
-		});
-		await flush();
-		expect(permissionsApi.setPermission).toHaveBeenCalledWith({
-			tediId: baseTedi.id,
-			activityId: "a3",
-			enabled: true,
-		});
-
-		viewer.role = "admin";
-		const admin = renderPage();
-		await expand(admin);
-		expect(admin.textContent).toContain("Send repliesGranted by owner");
-		expect(admin.textContent).toContain("Only an owner can turn one on or off");
 		expect(
-			admin.querySelector('[aria-label="Issue refunds for CTO Tedi"]'),
-		).toBeNull();
+			container.querySelectorAll('[data-slot="collection"] li'),
+		).toHaveLength(3);
+		expect(container.textContent).not.toMatch(/loading/i);
+		expect(tedisApi.list).toHaveBeenCalledTimes(1);
+		expect(tedisApi.getSetup).not.toHaveBeenCalled();
+		expect(tedisApi.listOperationsSummaries).not.toHaveBeenCalled();
+		expect(permissionsApi.getProfile).not.toHaveBeenCalled();
+		expect(permissionsApi.listPermissions).not.toHaveBeenCalled();
+		expect(container.textContent).not.toContain("Showing");
+		expect(container.textContent).not.toContain("Tedis cannot run");
 	});
 
 	it("shows one actionable notice when inference is blocked", async () => {
@@ -567,8 +254,7 @@ describe("TeamPage", () => {
 		await flush();
 		const text = container.textContent ?? "";
 		expect(text).toContain("Tedis cannot run");
-		expect(text).toContain("Growth is inactive.");
-		expect(text).toContain("Runtime inference is blocked for this workspace.");
+		expect(text).toContain("Growth is inactive, so tedis cannot use models.");
 		expect(text).toContain("Review billing");
 		expect(text).toContain("CTO Tedi");
 		expect(container.querySelectorAll('[data-slot="alert"]')).toHaveLength(1);
@@ -582,7 +268,9 @@ describe("TeamPage", () => {
 		const container = renderPage();
 		await flush();
 		const text = container.textContent ?? "";
-		expect(text).toContain("This organization has no runtime plan.");
+		expect(text).toContain(
+			"This organization has no plan, so tedis cannot use models.",
+		);
 		expect(text).toContain("Review billing");
 		expect(text).toContain("CTO Tedi");
 	});
@@ -591,7 +279,7 @@ describe("TeamPage", () => {
 		runtimeEntitlementsApi.get.mockRejectedValue(new Error("read failed"));
 		const container = renderPage();
 		await flush();
-		expect(container.textContent).toContain("Runtime status unavailable");
+		expect(container.textContent).toContain("Plan status could not be checked");
 		expect(container.textContent).toContain("View usage");
 		expect(container.textContent).toContain("CTO Tedi");
 	});
@@ -636,7 +324,7 @@ describe("TeamPage", () => {
 		);
 		expect(input?.closest('[data-slot="page-toolbar"]')).not.toBeNull();
 		expect(
-			container.querySelector('[aria-label="Filter tedi status"]'),
+			container.querySelector('[aria-label="Filter by status"]'),
 		).not.toBeNull();
 		expect(container.textContent).not.toContain("51 results");
 		expect(container.textContent).toContain("Showing 1–50 of 51 tedis");
@@ -655,10 +343,6 @@ describe("TeamPage", () => {
 		);
 		expect(container.textContent).toContain("Showing 51–51 of 51 tedis");
 		expect(container.textContent).toContain("Finance Tedi");
-		expect(tedisApi.listOperationsSummaries).toHaveBeenLastCalledWith(
-			{ tediIds: [finance.id] },
-			expect.anything(),
-		);
 		const activeInput = container.querySelector<HTMLInputElement>(
 			'input[aria-label="Search tedis"]',
 		);
@@ -678,7 +362,7 @@ describe("TeamPage", () => {
 			{ limit: 50, offset: 0, search: "finance", includePrimaryModel: true },
 			expect.anything(),
 		);
-		expect(container.textContent).toContain("Showing 1–1 of 1 tedis");
+		expect(container.textContent).not.toContain("Showing");
 		expect(container.textContent).toContain("Finance Tedi");
 		expect(
 			container.querySelectorAll('[data-slot="collection"] li'),

@@ -513,9 +513,8 @@ export function MemoryExplorer({ tediId }: { tediId: string }) {
 					<SectionHeading>
 						<SectionTitle>Knowledge map</SectionTitle>
 						<SectionDescription>
-							A bounded view of connected concepts in this tedi's memory.
-							Lessons the whole team shares are in{" "}
-							<Link href="/brain">team memory</Link>.
+							Connected topics this tedi remembers. Lessons the whole team
+							shares are in <Link href="/brain">team memory</Link>.
 						</SectionDescription>
 					</SectionHeading>
 					{graph.data ? (
@@ -564,9 +563,9 @@ export function MemoryExplorer({ tediId }: { tediId: string }) {
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle>Decision journal</SectionTitle>
+						<SectionTitle>Decisions</SectionTitle>
 						<SectionDescription>
-							Recorded rationale, outcomes, and linked execution evidence.
+							Why this tedi made recent decisions, and what happened next.
 						</SectionDescription>
 					</SectionHeading>
 					{rationale.data ? (

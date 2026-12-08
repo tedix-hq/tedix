@@ -293,7 +293,7 @@ describe("ToolTelemetry", () => {
 		expect(
 			container.querySelector('[data-slot="section-header"]'),
 		).not.toBeNull();
-		expect(container.textContent).toContain("Recent settled tool calls");
+		expect(container.textContent).toContain("Recent tool calls");
 		expect(container.textContent).toContain("3");
 		expect(container.textContent).toContain("tool calls");
 		expect(container.textContent).toContain("most recent settled tool calls");
@@ -325,7 +325,7 @@ describe("ToolTelemetry", () => {
 		const container = renderSection();
 		await flush();
 		expect(container.textContent).toContain(
-			"Tool telemetry is not readable with your access",
+			"You do not have access to this tedi's tool use",
 		);
 		expect(container.textContent).not.toContain("No tool calls recorded");
 	});
@@ -334,7 +334,7 @@ describe("ToolTelemetry", () => {
 		runtimeApi.listEvents.mockRejectedValue(new Error("D1 unavailable"));
 		const container = renderSection();
 		await flush();
-		expect(container.textContent).toContain("Tool telemetry is unavailable");
+		expect(container.textContent).toContain("Tool use could not be loaded");
 		expect(container.textContent).toContain("D1 unavailable");
 	});
 

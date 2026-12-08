@@ -1,4 +1,10 @@
-import { Collection } from "@/components/kumo/page";
+import {
+	Collection,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
 import { SettingsRecordRow } from "@/components/tedi-settings-forms";
 import { EnvelopeSimple, Plus, Trash } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -862,6 +868,14 @@ export function TediMailbox({ tediId }: { tediId: string }) {
 
 	return (
 		<div className="space-y-4" data-testid="tedi-mailbox">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Email</SectionTitle>
+					<SectionDescription>
+						This tedi's addresses, who may write to it, and recent mail.
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
 			{tedi.isError && (
 				<LoadError
 					title="Tedi details are unavailable"
@@ -874,7 +888,7 @@ export function TediMailbox({ tediId }: { tediId: string }) {
 			{addresses.isPending && <ListSkeleton rows={2} rowClassName="h-24" />}
 			{addresses.isError && (
 				<LoadError
-					title="The mailbox is unavailable"
+					title="Email could not be loaded"
 					error={addresses.error}
 					onRetry={() => void addresses.refetch()}
 					retrying={addresses.isFetching}

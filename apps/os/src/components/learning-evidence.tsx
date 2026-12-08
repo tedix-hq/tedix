@@ -120,7 +120,7 @@ export function growthMetricRows(snapshot: GrowthSnapshot): GrowthMetricRow[] {
 	const provenance = {
 		state: "measured" as const,
 		window: `week of ${snapshot.snapshotDate}`,
-		source: "weekly cognitive snapshot",
+		source: "weekly summary",
 	};
 	const row = (id: string, label: string, value: string): GrowthMetricRow => ({
 		id,
@@ -318,9 +318,9 @@ export function LearningEvidence({ tediId }: { tediId: string }) {
 		<PageSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Learning evidence</SectionTitle>
+					<SectionTitle>Learning</SectionTitle>
 					<SectionDescription>
-						Observed expertise and the latest dated cognitive snapshot.
+						What this tedi has practised and its latest progress summary.
 					</SectionDescription>
 				</SectionHeading>
 				{/* Absent, not zero, until the read lands: a confident 0 beside a
@@ -358,15 +358,15 @@ export function LearningEvidence({ tediId }: { tediId: string }) {
 
 			<div className="grid min-w-0 gap-1.5">
 				<Text as="span" role="label" tone="secondary">
-					Latest weekly cognitive snapshot
+					Latest weekly summary
 				</Text>
 				{snapshot.isPending && <ListSkeleton rows={1} rowClassName="h-20" />}
 				{snapshot.isError && (
 					<LoadError
 						title={
 							snapshotRefused
-								? "The growth-snapshot read was refused for this principal, so no weekly metrics are shown."
-								: "Growth snapshots are unavailable"
+								? "You do not have access to this tedi's weekly summary"
+								: "The weekly summary could not be loaded"
 						}
 						error={snapshot.error}
 						onRetry={() => {
@@ -377,8 +377,8 @@ export function LearningEvidence({ tediId }: { tediId: string }) {
 				)}
 				{snapshot.isSuccess && snapshot.data === null && (
 					<Text role="body" tone="secondary" className="m-0">
-						No growth snapshot has been recorded for this tedi yet — the weekly
-						snapshot cron writes the first one after a full cycle.
+						No weekly summary yet. The first one appears after this tedi has
+						worked for a full week.
 					</Text>
 				)}
 				{snapshot.data && (

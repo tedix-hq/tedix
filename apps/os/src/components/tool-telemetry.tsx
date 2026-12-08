@@ -240,8 +240,7 @@ export function ToolTelemetryEmpty({ filtered }: { filtered: boolean }) {
 						: "No tool calls recorded"}
 				</EmptyTitle>
 				<EmptyDescription>
-					Tool telemetry is read from the durable runtime-event ledger. Calls
-					appear here as this tedi uses tools.
+					Calls appear here as this tedi uses tools.
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>
@@ -319,9 +318,9 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 		<PageSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Tool telemetry</SectionTitle>
+					<SectionTitle>Tool use</SectionTitle>
 					<SectionDescription>
-						Recent settled tool calls, outcomes, latency, and failure evidence.
+						Recent tool calls, how long they took, and any errors.
 					</SectionDescription>
 				</SectionHeading>
 				<SectionActions className="max-sm:w-full">
@@ -350,8 +349,8 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 				<LoadError
 					title={
 						refused
-							? "Tool telemetry is not readable with your access"
-							: "Tool telemetry is unavailable"
+							? "You do not have access to this tedi's tool use"
+							: "Tool use could not be loaded"
 					}
 					error={error}
 					onRetry={() => {
@@ -403,7 +402,7 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 
 					<Text className="m-0" role="label" tone="secondary">
 						{summary.calls === 0
-							? "No settled tool calls in the ledger for this tedi."
+							? "This tedi has not used any tools yet."
 							: `Window: the ${formatCount(summary.calls)} most recent settled tool ${
 									summary.calls === 1 ? "call" : "calls"
 								}${

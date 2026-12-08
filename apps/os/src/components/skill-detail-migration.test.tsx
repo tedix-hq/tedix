@@ -123,7 +123,22 @@ async function mount(element: ReactNode, seed: (client: QueryClient) => void) {
 				await new Promise((resolve) => setTimeout(resolve, 0));
 		});
 	};
-	return { host, invalidated, click };
+	// Move and Turn off live in the header's "More skill actions" menu.
+	const menuItem = async (text: string) => {
+		const trigger = host.querySelector<HTMLElement>(
+			'button[aria-label="More skill actions"]',
+		)!;
+		await act(async () => trigger.click());
+		const item = [
+			...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		].find((entry) => entry.textContent?.trim() === text)!;
+		await act(async () => {
+			item.click();
+			for (let tick = 0; tick < 3; tick += 1)
+				await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+	};
+	return { host, invalidated, click, menuItem };
 }
 
 const skill = {
@@ -189,27 +204,32 @@ describe("native skill ownership", () => {
 	);
 
 	it("offers the folders other skills already use when moving a skill", async () => {
-		const { host, click } = await mount(<SkillDetailLayout />, (client) => {
-			client.setQueryData(q.skillDetailQueryOptions("skill-1").queryKey, skill);
-			client.setQueryData(
-				q.skillCatalogQueryOptions({
-					limit: 500,
-					offset: 0,
-					excludeArchived: true,
-					excludeImprovements: true,
-				}).queryKey,
-				{
-					entries: [
-						{ ...skill.entry, id: "a", folderPath: "reddit/reports" },
-						{ ...skill.entry, id: "b", folderPath: "operations" },
-						{ ...skill.entry, id: "c", folderPath: null },
-					],
-					total: 3,
-				} as never,
-			);
-		});
-		expect(host.textContent).toContain("Move");
-		await click("Move");
+		const { host, click, menuItem } = await mount(
+			<SkillDetailLayout />,
+			(client) => {
+				client.setQueryData(
+					q.skillDetailQueryOptions("skill-1").queryKey,
+					skill,
+				);
+				client.setQueryData(
+					q.skillCatalogQueryOptions({
+						limit: 500,
+						offset: 0,
+						excludeArchived: true,
+						excludeImprovements: true,
+					}).queryKey,
+					{
+						entries: [
+							{ ...skill.entry, id: "a", folderPath: "reddit/reports" },
+							{ ...skill.entry, id: "b", folderPath: "operations" },
+							{ ...skill.entry, id: "c", folderPath: null },
+						],
+						total: 3,
+					} as never,
+				);
+			},
+		);
+		await menuItem("Move to folder");
 		const folderButtons = [
 			...document.body.querySelectorAll<HTMLButtonElement>("fieldset button"),
 		];
@@ -424,7 +444,7 @@ describe("native skill ownership", () => {
 				skill as never,
 			),
 		);
-		const list = host.querySelector('[aria-label="Skill detail sections"]');
+		const list = host.querySelector('[aria-label="Skill sections"]');
 		const tabs = [...(list?.querySelectorAll('[role="tab"]') ?? [])];
 		expect(tabs.length).toBeGreaterThan(0);
 		for (const tab of tabs) expect(tab.tagName).toBe("A");
@@ -435,7 +455,7 @@ describe("native skill ownership", () => {
 			["Runs", "/skills/$skillId/runs"],
 			["Versions", "/skills/$skillId/versions"],
 			["Settings", "/skills/$skillId/settings"],
-			["Source", "/skills/$skillId/source"],
+			["Files", "/skills/$skillId/source"],
 		]);
 		const run = [...host.querySelectorAll("button")].find((button) =>
 			button.textContent?.includes("Run now"),
@@ -493,16 +513,15 @@ describe("native skill ownership", () => {
 	});
 
 	it("moves a skill without editing its runtime identity", async () => {
-		const { host, invalidated } = await mount(<SkillDetailLayout />, (client) =>
-			client.setQueryData(
-				q.skillDetailQueryOptions("skill-1").queryKey,
-				skill as never,
-			),
+		const { host, invalidated, menuItem } = await mount(
+			<SkillDetailLayout />,
+			(client) =>
+				client.setQueryData(
+					q.skillDetailQueryOptions("skill-1").queryKey,
+					skill as never,
+				),
 		);
-		const open = [...host.querySelectorAll<HTMLElement>("button")].find(
-			(button) => button.textContent?.trim() === "Move",
-		)!;
-		await act(async () => open.click());
+		await menuItem("Move to folder");
 		const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
 		const input = dialog.querySelector<HTMLInputElement>("input")!;
 		await act(async () => {

@@ -266,8 +266,8 @@ describe("labels", () => {
 		);
 	});
 
-	it("names the owner or falls back to org baseline", () => {
-		expect(skillOwnerLabel({ tediId: null })).toBe("org baseline");
+	it("names the owner or falls back to Shared with everyone", () => {
+		expect(skillOwnerLabel({ tediId: null })).toBe("Shared with everyone");
 		expect(skillOwnerLabel({ tediId: TEDI_ID })).toBe("a tedi");
 		expect(skillOwnerLabel({ tediId: TEDI_ID }, { [TEDI_ID]: "Sana" })).toBe(
 			"Sana",
@@ -338,18 +338,18 @@ describe("SkillRow", () => {
 			<SkillRow skill={baseSkill} executable={true} />,
 		);
 		expect(html).toContain("Proven");
-		expect(html).toContain("Executable");
+		expect(html).toContain("Runs a script");
 		expect(html).toContain("Weekly digest");
 		expect(html).not.toContain(">weekly-digest · rev 3");
 		expect(html).toContain(
 			'title="weekly-digest · rev 3 · differentiation layer"',
 		);
-		expect(html).toContain("org baseline · 8 successes · 1 failure");
+		expect(html).toContain("Shared with everyone · 8 successes · 1 failure");
 		expect(html).toContain("Sends the weekly digest");
 		expect(html).toContain('dateTime="2026-08-10T09:00:00.000Z"');
 		expect(html).toContain(`href="/skills/${SKILL_ID}"`);
 		expect(html.indexOf("Weekly digest")).toBeLessThan(html.indexOf("Proven"));
-		expect(html).toContain("Executable · org baseline");
+		expect(html).toContain("Runs a script · Shared with everyone");
 		expect(html.match(/href=/g)).toHaveLength(1);
 	});
 
@@ -360,7 +360,7 @@ describe("SkillRow", () => {
 		expect(html.match(/data-row-summary/g)).toHaveLength(1);
 		expect(html).not.toContain("max-sm:truncate");
 		expect(html).toContain("max-sm:wrap-anywhere");
-		expect(html).toContain("org baseline · 8 successes · 1 failure");
+		expect(html).toContain("Shared with everyone · 8 successes · 1 failure");
 		expect(skillDetailLabel(baseSkill)).toBe(
 			"weekly-digest · rev 3 · differentiation layer",
 		);
@@ -371,13 +371,13 @@ describe("SkillRow", () => {
 			<SkillRow skill={baseSkill} executable={false} />,
 		);
 		expect(html).toContain("Instructions");
-		expect(html).not.toContain("Executable");
+		expect(html).not.toContain("Runs a script");
 	});
 
 	it("renders no execution chip while the workflow catalog is unresolved", () => {
 		const html = renderToStaticMarkup(<SkillRow skill={baseSkill} />);
 		expect(html).not.toContain("Instructions");
-		expect(html).not.toContain("Executable");
+		expect(html).not.toContain("Runs a script");
 	});
 
 	it("names the owning tedi and omits absent nullable fields", () => {
@@ -533,7 +533,7 @@ describe("skill catalog hierarchy", () => {
 		expect(markup).toContain('data-folder-path="operations"');
 		expect(markup).toContain('data-folder-path="operations/reports"');
 		expect(markup).toContain("Weekly digest");
-		expect(markup).toContain("Executable");
+		expect(markup).toContain("Runs a script");
 		expect(markup).toContain('aria-expanded="true"');
 		expect(markup).toContain("1 skill");
 		expect(markup).not.toContain(">operations/reports<");

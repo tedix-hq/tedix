@@ -133,7 +133,7 @@ describe("growthMetricRows", () => {
 			expect(row.tile).toMatchObject({
 				state: "measured",
 				window: "week of 2026-08-10",
-				source: "weekly cognitive snapshot",
+				source: "weekly summary",
 			});
 		}
 	});
@@ -276,7 +276,7 @@ describe("LearningEvidence", () => {
 		expect(
 			container.querySelector('[data-slot="section-header"]'),
 		).not.toBeNull();
-		expect(container.textContent).toContain("Observed expertise");
+		expect(container.textContent).toContain("Latest weekly summary");
 		expect(container.textContent).toContain("revenue");
 		expect(container.textContent).toContain("Snapshot taken Aug 10, 2026");
 		expect(container.textContent).toContain("a dated photo, not a live read");
@@ -295,9 +295,7 @@ describe("LearningEvidence", () => {
 		growthApi.latest.mockResolvedValue(null);
 		const container = renderSection();
 		await flush();
-		expect(container.textContent).toContain(
-			"No growth snapshot has been recorded for this tedi yet",
-		);
+		expect(container.textContent).toContain("No weekly summary yet");
 	});
 
 	it("distinguishes a refused expertise read from a broken one", async () => {
@@ -344,7 +342,9 @@ describe("LearningEvidence", () => {
 		const container = renderSection();
 		await flush();
 		expect(container.textContent).toContain("revenue");
-		expect(container.textContent).toContain("Growth snapshots are unavailable");
+		expect(container.textContent).toContain(
+			"The weekly summary could not be loaded",
+		);
 	});
 
 	it("renders the empty state when the tedi has learned no domain yet", async () => {

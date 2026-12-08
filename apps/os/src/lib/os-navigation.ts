@@ -390,7 +390,7 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "tedi-authority",
 		path: "/team/$tediId/authority",
-		label: "Authority",
+		label: "Permissions",
 		parentId: "tedi",
 		palette: true,
 		breadcrumb: "parent",
@@ -406,7 +406,7 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "tedi-mailbox",
 		path: "/team/$tediId/mailbox",
-		label: "Mailbox",
+		label: "Email",
 		parentId: "tedi",
 		palette: true,
 		breadcrumb: "parent",
@@ -430,7 +430,7 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "tedi-telemetry",
 		path: "/team/$tediId/telemetry",
-		label: "Telemetry",
+		label: "Tool use",
 		parentId: "tedi",
 		palette: true,
 		breadcrumb: "parent",

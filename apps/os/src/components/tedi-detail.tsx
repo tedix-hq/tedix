@@ -1,4 +1,3 @@
-import "./tedis.css";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -8,6 +7,7 @@ import { TediSetupChecklist } from "@/components/tedi-setup";
 import { TediRecoveryDiagnostic } from "@/components/tedi-recovery-diagnostic";
 import { useQuery } from "@tanstack/react-query";
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -24,6 +24,7 @@ import { LoadError } from "@/components/kumo/alert";
 import {
 	Page,
 	PageBack,
+	PageDescription,
 	PageHeader,
 	PageHeading,
 	PageMeta,
@@ -37,155 +38,70 @@ import {
 import { KumoTabs } from "@/components/kumo/tabs";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
-	type TediOperationsDetail,
-	entrustmentSummary,
 	TediAvatar,
-	TediIdentitySummary,
-	tediStatusLabel,
-	tediStatusTone,
+	TediLastActive,
+	TediStatusBadge,
 } from "@/components/team-page";
-import {
-	useOsFormattingPreferences,
-	formatCount,
-	sentenceCase,
-} from "@/lib/format";
-
+import { useOsFormattingPreferences } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
 import {
 	tediDetailQueryOptions,
-	tediOperationsSummariesQueryOptions,
 	tediSetupQueryOptions,
 } from "@/lib/os-query-options";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import { tediRoleLabel } from "@/lib/tedi-description";
 
-// ---------------------------------------------------------------------------
-// Pure presentational subcomponents (exported for tests)
-// ---------------------------------------------------------------------------
-
-export function TediDetailHeader({
-	tedi,
-	summary,
-	lookupPermissions,
-	summaryPending,
-}: {
-	tedi: TediType;
-	lookupPermissions?: boolean;
-	summaryPending?: boolean;
-	summary?: {
-		delegationProfile: TediOperationsDetail["delegationProfile"];
-		pulse: Pick<
-			TediOperationsDetail["pulse"],
-			"decisionsLast24h" | "factsLearnedLast24h"
-		>;
-	};
-}) {
+export function TediDetailHeader({ tedi }: { tedi: TediType }) {
 	useOsFormattingPreferences();
-	const entrustments = summary
-		? entrustmentSummary(summary.delegationProfile.entrustments)
-		: null;
-	const seenAt = tedi.lastActivityAt ?? tedi.lastSeenAt;
-	const pulse = summary?.pulse;
-	const localRuntimeUnavailable = isLocalSession();
+	const local = isLocalSession();
+	const model =
+		tedi.primaryModel?.label ??
+		(tedi.primaryModel === null ? "Default model" : null);
 	return (
 		<PageHeader>
 			<div className="flex min-w-0 items-start gap-3">
-				<TediAvatar tedi={tedi} />
+				<TediAvatar tedi={tedi} className="size-10" />
 				<PageHeading>
 					<PageTitle className="break-words">
 						{tedi.displayName ?? tedi.name}
 					</PageTitle>
-					<TediIdentitySummary
-						tedi={tedi}
-						profile={summary?.delegationProfile}
-						lookupPermissions={lookupPermissions}
-						permissionsPending={summaryPending}
-					/>
-					<PageMeta className="tedi-header-meta gap-x-2">
+					<PageDescription className="break-words">
+						{tediRoleLabel(tedi)}
+					</PageDescription>
+					<PageMeta>
 						<li>
-							<span
-								data-tone={
-									localRuntimeUnavailable
-										? "neutral"
-										: tediStatusTone(tedi.status)
-								}
-							>
-								{localRuntimeUnavailable
-									? "Configured"
-									: sentenceCase(tediStatusLabel(tedi.status))}
-							</span>
+							{local ? (
+								<Badge variant="secondary">Configured</Badge>
+							) : (
+								<TediStatusBadge status={tedi.status} />
+							)}
 						</li>
+						{tedi.scope === "personal" ? <li>Personal</li> : null}
+						{model ? <li>{model}</li> : null}
 						<li>
-							<strong>
-								{localRuntimeUnavailable
-									? "local execution unavailable"
-									: tedi.runtimeStatus && tedi.runtimeStatus !== "unknown"
-										? sentenceCase(tedi.runtimeStatus)
-										: "no signal"}
-							</strong>
+							{local ? (
+								"Does not run in local mode"
+							) : (
+								<TediLastActive tedi={tedi} />
+							)}
 						</li>
-						{!localRuntimeUnavailable && seenAt && (
-							<li>
-								<strong>
-									<time dateTime={seenAt} title={absoluteTime(seenAt)}>
-										{relativeTime(seenAt)}
-									</time>
-								</strong>
-							</li>
-						)}
 					</PageMeta>
-					{summary && (
-						<Collapsible>
-							<CollapsibleDefaultTrigger>
-								Activity and authority
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent keepMounted className="p-1 -m-1">
-								<PageMeta className="mt-0 gap-x-3">
-									<li>
-										Authority{" "}
-										<strong>{entrustments ?? "No earned permissions"}</strong>
-									</li>
-									{pulse && (
-										<li>
-											Last 24h{" "}
-											<strong>
-												{formatCount(pulse.decisionsLast24h)}{" "}
-												{pulse.decisionsLast24h === 1
-													? "decision"
-													: "decisions"}{" "}
-												· {formatCount(pulse.factsLearnedLast24h)}{" "}
-												{pulse.factsLearnedLast24h === 1 ? "fact" : "facts"}
-											</strong>
-										</li>
-									)}
-								</PageMeta>
-							</CollapsibleDefaultContent>
-						</Collapsible>
-					)}
 				</PageHeading>
 			</div>
 		</PageHeader>
 	);
 }
 
-// ---------------------------------------------------------------------------
-// Route component
-// ---------------------------------------------------------------------------
-
 /**
- * Exact-id identity header and navigation shell for lazy tedi-scoped sibling
- * routes. Each child owns its canonical reads and governed actions.
+ * The tabs every tedi page shares. Each tab is its own lazy route that owns
+ * its reads and actions.
  */
 const DETAIL_NAV = [
 	{ path: "/team/$tediId", value: "overview", label: "Overview" },
-	{ path: "/team/$tediId/authority", value: "authority", label: "Authority" },
-	{
-		path: "/team/$tediId/telemetry",
-		value: "telemetry",
-		label: "Tool telemetry",
-	},
+	{ path: "/team/$tediId/authority", value: "authority", label: "Permissions" },
+	{ path: "/team/$tediId/telemetry", value: "telemetry", label: "Tool use" },
 	{ path: "/team/$tediId/learning", value: "learning", label: "Learning" },
 	{ path: "/team/$tediId/memory", value: "memory", label: "Memory" },
-	{ path: "/team/$tediId/mailbox", value: "mailbox", label: "Mailbox" },
+	{ path: "/team/$tediId/mailbox", value: "mailbox", label: "Email" },
 	{ path: "/team/$tediId/settings", value: "settings", label: "Settings" },
 ] as const;
 
@@ -203,44 +119,30 @@ export function TediDetailPage() {
 				pathname.startsWith(item.path.replace("$tediId", tediId)),
 		)?.value ?? "overview";
 
-	// A detail route reads its exact id. It must not disappear merely because the
-	// tedi is beyond the roster page's bounded first slice.
+	// Read the exact id: a tedi beyond the roster's first page still opens.
 	const tediQuery = useQuery(tediDetailQueryOptions(tediId));
-	const summaries = useQuery({
-		...tediOperationsSummariesQueryOptions(),
-		staleTime: 60_000,
-	});
-
 	const tedi = tediQuery.data;
-	const summary = summaries.data?.data.find((row) => row.tediId === tediId);
 
 	return (
-		<Page width="lg" className="tedis-page">
+		<Page width="lg">
 			<PageBack render={<Link to="/team" />}>Team</PageBack>
 
-			{tediQuery.isPending && <ListSkeleton rows={1} rowClassName="h-20" />}
-			{tediQuery.isError && (
-				<LoadError
-					title="The tedi roster is unavailable"
-					error={tediQuery.error}
-					onRetry={() => {
-						void tediQuery.refetch();
-					}}
-					retrying={tediQuery.isFetching}
-				/>
-			)}
 			<div className="grid min-w-0 gap-4">
-				{tedi && (
-					<TediDetailHeader
-						tedi={tedi}
-						summary={summary}
-						lookupPermissions
-						summaryPending={summaries.isPending}
+				{tediQuery.isPending && <ListSkeleton rows={1} rowClassName="h-20" />}
+				{tediQuery.isError && (
+					<LoadError
+						title="This tedi could not be loaded"
+						error={tediQuery.error}
+						onRetry={() => {
+							void tediQuery.refetch();
+						}}
+						retrying={tediQuery.isFetching}
 					/>
 				)}
+				{tedi && <TediDetailHeader tedi={tedi} />}
 
 				<KumoTabs
-					aria-label="Tedi detail sections"
+					aria-label="Tedi sections"
 					variant="underline"
 					value={activeTab}
 					tabs={DETAIL_NAV.map((item) => ({
@@ -276,9 +178,9 @@ export function TediWiringView({
 		<PageSection id="wiring" className="scroll-mt-6">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Wiring</SectionTitle>
+					<SectionTitle>Configuration</SectionTitle>
 					<SectionDescription>
-						Current connections and configuration.
+						What this tedi is for, and the models, tools, and skills it uses.
 					</SectionDescription>
 				</SectionHeading>
 				<Button variant="outline" size="sm" onClick={() => void copy()}>

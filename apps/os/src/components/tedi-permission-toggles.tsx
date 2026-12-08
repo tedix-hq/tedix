@@ -2,6 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TediPermission } from "@tedix/api-contract/schemas/earned-delegation";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import {
+	PageSection,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
@@ -122,7 +129,7 @@ export function TediPermissionList({
 }
 
 /**
- * A tedi's permissions on the Team page. Earned permissions come from verified
+ * A tedi's permissions on its Permissions tab. Earned permissions come from verified
  * work; an owner can also turn one on or off directly. The server refuses
  * anyone but a signed-in owner and records every change in the audit log.
  */
@@ -140,8 +147,8 @@ export function TediPermissionToggles({
 	const toggle = useMutation({
 		mutationFn: (input: { activityId: string; enabled: boolean }) =>
 			osApi.earnedDelegation.setPermission({ tediId, ...input }),
-		// The roster line and the detail page read the same permissions through
-		// the profile and the operations summary, so both domains refetch.
+		// The earned-permission summary below reads the same permissions through
+		// the delegation profile, so both domains refetch.
 		onSettled: () =>
 			Promise.all([
 				queryClient.invalidateQueries({
@@ -151,17 +158,17 @@ export function TediPermissionToggles({
 			]),
 	});
 	return (
-		<Surface className="grid gap-3 px-4 py-3 sm:ml-12">
-			<div className="grid gap-0.5">
-				<Text as="span" tone="secondary" role="caption" weight="semibold">
-					Permissions
-				</Text>
-				<Text as="span" role="label" tone="secondary">
-					{canChange
-						? "Earned permissions come from verified work. You can also turn one on or off; each change is recorded in the audit log."
-						: "Earned permissions come from verified work. Only an owner can turn one on or off."}
-				</Text>
-			</div>
+		<PageSection>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Permissions</SectionTitle>
+					<SectionDescription>
+						{canChange
+							? "What this tedi may do. Earned permissions come from checked work. You can turn any of them on or off; each change is recorded in the audit log."
+							: "What this tedi may do. Earned permissions come from checked work. Only an owner can turn one on or off."}
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
 			{permissions.isPending ? (
 				<ListSkeleton rows={2} />
 			) : permissions.isError ? (
@@ -172,23 +179,25 @@ export function TediPermissionToggles({
 					retrying={permissions.isFetching}
 				/>
 			) : (
-				<TediPermissionList
-					permissions={permissions.data.permissions}
-					tediName={tediName}
-					canChange={canChange}
-					pendingActivityId={
-						toggle.isPending ? toggle.variables.activityId : null
-					}
-					onToggle={(activityId, enabled) =>
-						toggle.mutate({ activityId, enabled })
-					}
-				/>
+				<Surface className="px-4 py-3">
+					<TediPermissionList
+						permissions={permissions.data.permissions}
+						tediName={tediName}
+						canChange={canChange}
+						pendingActivityId={
+							toggle.isPending ? toggle.variables.activityId : null
+						}
+						onToggle={(activityId, enabled) =>
+							toggle.mutate({ activityId, enabled })
+						}
+					/>
+				</Surface>
 			)}
 			{toggle.isError ? (
 				<Text as="span" role="label" tone="error">
 					The change was not saved: {errorMessage(toggle.error)}
 				</Text>
 			) : null}
-		</Surface>
+		</PageSection>
 	);
 }

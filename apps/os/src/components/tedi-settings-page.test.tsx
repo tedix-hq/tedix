@@ -102,7 +102,7 @@ async function renderForm(element: ReactNode) {
 describe("Tedi settings pending layout", () => {
 	it("keeps one page while its nested settings skeleton is busy", async () => {
 		const container = await renderForm(
-			<Page className="tedis-page">
+			<Page>
 				<NestedDetailPending />
 			</Page>,
 		);

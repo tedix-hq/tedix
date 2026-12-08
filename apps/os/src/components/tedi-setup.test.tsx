@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
-import { SetupChecklist, SetupChip } from "./tedi-setup";
+import { SetupChecklist } from "./tedi-setup";
 
 const setup: TediSetup = {
 	tediId: "worker",
@@ -110,27 +110,9 @@ describe("Setup", () => {
 		expect(root.querySelectorAll("a")).toHaveLength(3);
 		expect(root.textContent).toContain("1 more setup group");
 	});
-	it("links the compact chip to Setup and reflects unresolved items", () => {
-		const duplicate = { ...setup.items[0]!, id: "same-destination" };
-		const root = markup(
-			<SetupChip
-				tediId="worker"
-				setup={{ ...setup, items: [...setup.items, duplicate] }}
-			/>,
-		);
-		expect(root.querySelector("a")?.getAttribute("href")).toBe(
-			"/team/worker#setup",
-		);
-		expect(root.textContent).toContain("Setup · 2 to do");
-	});
 	it("distinguishes no configured requirements from verified readiness", () => {
 		expect(
 			markup(<SetupChecklist setup={{ ...setup, items: [] }} />).textContent,
 		).toContain("No setup requirements are configured.");
-	});
-	it("shows unavailable without claiming ready", () => {
-		expect(markup(<SetupChip tediId="worker" failed />).textContent).toContain(
-			"Setup · unavailable",
-		);
 	});
 });

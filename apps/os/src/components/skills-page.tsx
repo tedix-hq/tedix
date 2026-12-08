@@ -81,11 +81,18 @@ import {
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";
 import {
+	SKILL_CATALOG_VIEWS,
 	SKILLS_PAGE_SIZE,
 	SKILLS_SECTIONS,
 	skillsSearchSchema,
 	type SkillsSearch,
 } from "@/lib/skills-search";
+
+const CATALOG_VIEW_LABELS: Record<SkillsSearch["catalogView"], string> = {
+	reusable: "Reusable skills",
+	lessons: "Learned lessons",
+	scripts: "One-off scripts",
+};
 
 function skillCatalogTitle(title: string, view: SkillsSearch["catalogView"]) {
 	if (view === "scripts" && /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(title))
@@ -147,7 +154,7 @@ export function skillOwnerLabel(
 	skill: Pick<SkillEntry, "tediId">,
 	tediNames: Record<string, string> = {},
 ): string {
-	if (!skill.tediId) return "org baseline";
+	if (!skill.tediId) return "Shared with everyone";
 	return tediNames[skill.tediId] ?? "a tedi";
 }
 
@@ -263,7 +270,7 @@ export function workflowMetaLabel(
 	}
 	const owner = definition.tediId
 		? (tediNames[definition.tediId] ?? "a tedi")
-		: "org baseline";
+		: "Shared with everyone";
 	return `${definition.skillSlug ?? definition.skillId} · rev ${
 		definition.skillRevision
 	} · ${owner}`;
@@ -279,7 +286,7 @@ export function workflowSummaryLabel(
 	}
 	return definition.tediId
 		? (tediNames[definition.tediId] ?? "a tedi")
-		: "org baseline";
+		: "Shared with everyone";
 }
 
 /** Internal identity of a skill row (slug, revision, pace layer), kept for its tooltip. */
@@ -391,7 +398,7 @@ export function SkillRow({
 						data-row-summary
 					>
 						{executable !== undefined
-							? `${executable ? "Executable" : "Instructions"} · `
+							? `${executable ? "Runs a script" : "Instructions"} · `
 							: null}
 						{owner} · {evidence}
 						{lastUsed}
@@ -630,8 +637,8 @@ export function WorkflowsEmpty() {
 				</EmptyMedia>
 				<EmptyTitle>No automations yet</EmptyTitle>
 				<EmptyDescription>
-					Executable skills become automations when a tedi records one with a
-					script — run history lands in Activity.
+					A skill becomes an automation when a tedi adds a script to it. Its
+					runs appear in Activity.
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>
@@ -813,19 +820,16 @@ export function SkillsPage({
 								aria-label="Skill type"
 								className="max-w-52"
 								value={search.catalogView}
+								renderValue={(view) => CATALOG_VIEW_LABELS[view]}
 								onValueChange={(catalogView) => {
 									if (catalogView) onSearchChange({ catalogView, page: 1 });
 								}}
 							>
-								<KumoSelect.Option value="reusable">
-									Reusable skills
-								</KumoSelect.Option>
-								<KumoSelect.Option value="lessons">
-									Generated lessons
-								</KumoSelect.Option>
-								<KumoSelect.Option value="scripts">
-									One-off scripts
-								</KumoSelect.Option>
+								{SKILL_CATALOG_VIEWS.map((view) => (
+									<KumoSelect.Option key={view} value={view}>
+										{CATALOG_VIEW_LABELS[view]}
+									</KumoSelect.Option>
+								))}
 							</KumoSelect>
 							<Button
 								variant="ghost"

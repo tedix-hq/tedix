@@ -182,7 +182,6 @@ import {
 	tediDetailQueryOptions,
 	tediEmailAddressesQueryOptions,
 	tediEmailInboxQueryOptions,
-	tediOperationsSummariesQueryOptions,
 	tediRosterQueryOptions,
 	WORKFLOW_DEFINITIONS_LIMIT,
 	workflowDefinitionHealthQueryOptions,

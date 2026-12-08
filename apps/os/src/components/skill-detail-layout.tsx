@@ -2,7 +2,7 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
-import { FolderOpen, Play } from "@phosphor-icons/react";
+import { DotsThree, FolderOpen, Play, Power } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	Link,
@@ -36,6 +36,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
@@ -51,7 +57,6 @@ import {
 	PageMeta,
 	PageTitle,
 } from "@/components/kumo/page";
-import { sentenceCase } from "@/lib/format";
 import { SelectItem } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
@@ -92,11 +97,11 @@ const skillRunSchema = z.object({
 });
 
 const SKILL_TABS = [
-	"overview",
-	"runs",
-	"versions",
-	"settings",
-	"source",
+	{ value: "overview", label: "Overview" },
+	{ value: "runs", label: "Runs" },
+	{ value: "versions", label: "Versions" },
+	{ value: "settings", label: "Settings" },
+	{ value: "source", label: "Files" },
 ] as const;
 
 export function SkillDetailLayout() {
@@ -131,7 +136,8 @@ export function SkillDetailLayout() {
 	const canTurnBackOn =
 		skill?.lifecycleState === "draft" && (role === "owner" || role === "admin");
 	const activeTab =
-		SKILL_TABS.find((tab) => pathname.endsWith(`/${tab}`)) ?? "overview";
+		SKILL_TABS.find((tab) => pathname.endsWith(`/${tab.value}`))?.value ??
+		"overview";
 	const executable = Boolean(skill?.files?.["scripts/workflow.ts"]);
 	// A draft says why it is a draft; the reads are the ones its tabs use.
 	const isDraft = skill?.lifecycleState === "draft";
@@ -329,7 +335,7 @@ export function SkillDetailLayout() {
 							<li>Version {skill.revision}</li>
 						</PageMeta>
 					</PageHeading>
-					{executable || canRun || canTurnBackOn ? (
+					{executable || canRun || canTurnBackOn || canTurnOff ? (
 						<PageActions>
 							{canTest ? (
 								<Button
@@ -348,22 +354,6 @@ export function SkillDetailLayout() {
 									{turnBackOn.isPending ? "Turning back on…" : "Turn back on"}
 								</Button>
 							) : null}
-							{canRun ? (
-								<Button
-									variant="outline"
-									onClick={() => {
-										setFolderDraft(skill.folderPath ?? "");
-										setFolderDialogOpen(true);
-									}}
-								>
-									<FolderOpen size={15} /> Move
-								</Button>
-							) : null}
-							{canTurnOff ? (
-								<Button variant="outline" onClick={() => setTurnOffOpen(true)}>
-									Turn off
-								</Button>
-							) : null}
 							{executable ? (
 								<Button
 									disabled={!canRun}
@@ -375,6 +365,41 @@ export function SkillDetailLayout() {
 								>
 									<Play size={15} /> Run now
 								</Button>
+							) : null}
+							{canRun || canTurnOff ? (
+								<DropdownMenu>
+									<DropdownMenuTrigger
+										render={
+											<Button
+												variant="outline"
+												size="icon"
+												aria-label="More skill actions"
+											/>
+										}
+									>
+										<DotsThree size={18} weight="bold" />
+									</DropdownMenuTrigger>
+									<DropdownMenuContent align="end">
+										{canRun ? (
+											<DropdownMenuItem
+												onClick={() => {
+													setFolderDraft(skill.folderPath ?? "");
+													setFolderDialogOpen(true);
+												}}
+											>
+												<FolderOpen size={14} /> Move to folder
+											</DropdownMenuItem>
+										) : null}
+										{canTurnOff ? (
+											<DropdownMenuItem
+												variant="danger"
+												onClick={() => setTurnOffOpen(true)}
+											>
+												<Power size={14} /> Turn off
+											</DropdownMenuItem>
+										) : null}
+									</DropdownMenuContent>
+								</DropdownMenu>
 							) : null}
 						</PageActions>
 					) : null}
@@ -430,19 +455,19 @@ export function SkillDetailLayout() {
 					</div>
 				) : null}
 				<KumoTabs
-					aria-label="Skill detail sections"
+					aria-label="Skill sections"
 					variant="underline"
 					value={activeTab}
 					tabs={SKILL_TABS.map((tab) => ({
-						value: tab,
-						label: sentenceCase(tab),
+						value: tab.value,
+						label: tab.label,
 						nativeButton: false,
 						render: (
 							<Link
 								to={
-									tab === "overview"
+									tab.value === "overview"
 										? "/skills/$skillId"
-										: `/skills/$skillId/${tab}`
+										: `/skills/$skillId/${tab.value}`
 								}
 								params={{ skillId }}
 							/>
@@ -622,7 +647,7 @@ export function SkillDetailLayout() {
 							</Button>
 							<Button type="submit" disabled={runNow.isPending}>
 								{runNow.isPending
-									? "Dispatching…"
+									? "Starting…"
 									: testRun
 										? "Run test"
 										: "Run now"}

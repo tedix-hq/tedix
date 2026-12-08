@@ -22,8 +22,7 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/components/kumo/empty";
-import { MetricGrid } from "@/components/kumo/metric-grid";
-import { MetricTile } from "@/components/metric-tile";
+import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import {
 	PageSection,
 	SectionDescription,
@@ -42,7 +41,11 @@ import {
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
-import { earnedDelegationProfileQueryOptions } from "@/lib/os-query-options";
+import {
+	earnedDelegationProfileQueryOptions,
+	tediDetailQueryOptions,
+} from "@/lib/os-query-options";
+import { TediPermissionToggles } from "@/components/tedi-permission-toggles";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 type Entrustment = DelegationProfile["entrustments"][number];
@@ -204,9 +207,9 @@ export function ValidatedExperienceMeter({
 				data-filled={filled}
 			/>
 			<Text as="span" role="label" tone="secondary">
-				Descriptive only — points explain evidence breadth and never grant
-				authority.
-				{experience.truncated ? " The evidence window is truncated." : ""}
+				Points show how much checked work there is. They never grant a
+				permission by themselves.
+				{experience.truncated ? " Only the most recent work is counted." : ""}
 			</Text>
 		</Surface>
 	);
@@ -404,12 +407,10 @@ export function PromotionGaps({ gaps }: { gaps: readonly string[] }) {
 	if (gaps.length === 0) {
 		return (
 			<Alert variant="info">
-				<AlertTitle>Readiness not assessed</AlertTitle>
+				<AlertTitle>Nothing missing that we can see</AlertTitle>
 				<AlertDescription>
-					No profile-level gap is visible from this evidence. The server must
-					still evaluate the exact activity, version, risk scope, evidence
-					policy, and independent verification. This surface never declares
-					readiness.
+					Each new permission is still checked task by task before it is
+					granted. This page never grants one by itself.
 				</AlertDescription>
 			</Alert>
 		);
@@ -417,8 +418,8 @@ export function PromotionGaps({ gaps }: { gaps: readonly string[] }) {
 	return (
 		<Alert variant="warning">
 			<AlertTitle>
-				{formatCount(gaps.length)} observed evidence{" "}
-				{gaps.length === 1 ? "gap" : "gaps"}
+				{formatCount(gaps.length)} {gaps.length === 1 ? "thing" : "things"}{" "}
+				needed to earn more
 			</AlertTitle>
 			<AlertDescription>
 				<ul className="m-0 list-disc pl-4">
@@ -438,11 +439,10 @@ export function EntrustmentsEmpty() {
 				<EmptyMedia variant="icon">
 					<ShieldCheck size={20} />
 				</EmptyMedia>
-				<EmptyTitle>No entrustments granted</EmptyTitle>
+				<EmptyTitle>No permissions earned yet</EmptyTitle>
 				<EmptyDescription>
-					This tedi holds no task-specific authority. A role title and a career
-					stage authorize nothing by themselves — only an applied entrustment
-					grant does.
+					A role or stage does not let this tedi do anything by itself. It earns
+					a permission for a task once its work on that task has been checked.
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>
@@ -466,54 +466,36 @@ export function EarnedAuthorityPanel({
 		<>
 			<MetricGrid
 				appearance="bounded"
-				aria-label="Earned authority summary"
+				aria-label="Track record summary"
 				columns={4}
 			>
-				<MetricTile
+				<MetricItem
 					emphasis="dialog"
-					tile={{
-						state: "measured",
-						label: "career stage",
-						value: profile.activeRole
+					label="Stage"
+					value={
+						profile.activeRole
 							? sentenceCase(profile.activeRole.careerStage)
-							: "Unassigned",
-						window: "current",
-						source: "delegation profile",
-						qualifier: profile.activeRole?.roleName ?? "No role track",
-					}}
+							: "Not assigned"
+					}
+					description={profile.activeRole?.roleName ?? "No role"}
 				/>
-				<MetricTile
+				<MetricItem
 					emphasis="dialog"
-					tile={{
-						state: "measured",
-						label: "active entrustments",
-						value: formatCount(active),
-						window: "current",
-						source: "delegation profile",
-						qualifier: `${formatCount(entrustments.length)} on record`,
-					}}
+					label="Permissions in use"
+					value={formatCount(active)}
+					description={`${formatCount(entrustments.length)} in total`}
 				/>
-				<MetricTile
+				<MetricItem
 					emphasis="dialog"
-					tile={{
-						state: "measured",
-						label: "credited work",
-						value: formatCount(experience.creditedOpportunities),
-						window: "current",
-						source: "delegation profile",
-						qualifier: `${formatCount(experience.negativeOpportunities)} negative`,
-					}}
+					label="Work counted"
+					value={formatCount(experience.creditedOpportunities)}
+					description={`${formatCount(experience.negativeOpportunities)} with problems`}
 				/>
-				<MetricTile
+				<MetricItem
 					emphasis="dialog"
-					tile={{
-						state: "measured",
-						label: "task families",
-						value: formatCount(experience.taskFamilies.length),
-						window: "current",
-						source: "delegation profile",
-						qualifier: `${formatCount(experience.observationsEvaluated)} observations`,
-					}}
+					label="Kinds of task"
+					value={formatCount(experience.taskFamilies.length)}
+					description={`${formatCount(experience.observationsEvaluated)} checks`}
 				/>
 			</MetricGrid>
 
@@ -522,7 +504,7 @@ export function EarnedAuthorityPanel({
 
 			<div className="grid min-w-0 gap-1.5">
 				<Text as="span" role="label" tone="secondary">
-					Task-specific authority · what this tedi may actually do
+					Earned permissions, by task
 				</Text>
 				{entrustments.length === 0 && profile.ownerGrants.length === 0 ? (
 					<EntrustmentsEmpty />
@@ -555,7 +537,7 @@ export function EarnedAuthorityPanel({
 								<Text as="span" role="label" tone="secondary">
 									{grant.activity.taskFamily} ·{" "}
 									{humanize(grant.activity.riskLevel)} risk · turned on by an
-									owner on the Team page, without competency evidence
+									owner before it was earned
 								</Text>
 							</Surface>
 						))}
@@ -602,15 +584,14 @@ export function EarnedAuthorityPanel({
 // ---------------------------------------------------------------------------
 
 /**
- * Earned authority for one tedi, from the canonical earned-delegation profile.
- *
- * Read-only: the evidence-backed verbs on `earnedDelegation.*` (grant,
- * restrict, revoke, promote) sit on the `settings:manage` /
- * `earned-delegation:govern` plane and are not reachable here. The one direct
- * control is the owner's on/off toggle on the Team page
- * (`tedi-permission-toggles.tsx`); this page shows its result.
+ * A tedi's Permissions tab: the owner's on/off switches, then the track record
+ * behind earned permissions, from the canonical earned-delegation profile.
+ * The evidence-backed verbs on `earnedDelegation.*` (grant, restrict, revoke,
+ * promote) sit on the `settings:manage` / `earned-delegation:govern` plane and
+ * are not reachable here.
  */
 export function TediAuthority({ tediId }: { tediId: string }) {
+	const tedi = useQuery(tediDetailQueryOptions(tediId));
 	const profile = useQuery({
 		...earnedDelegationProfileQueryOptions(tediId),
 		staleTime: 60_000,
@@ -621,48 +602,45 @@ export function TediAuthority({ tediId }: { tediId: string }) {
 		profile.isSuccess && !profile.isFetching ? profile.data : undefined;
 
 	return (
-		<PageSection>
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle>Earned authority</SectionTitle>
-					<SectionDescription>
-						Delegation evidence and the limits this tedi has earned.
-					</SectionDescription>
-				</SectionHeading>
-				{currentProfile ? (
-					<Badge variant="secondary">
-						{currentProfile.entrustments.length}
-					</Badge>
-				) : null}
-			</SectionHeader>
-			{(profile.isPending || (profile.isFetching && !profile.isError)) && (
-				<div role="status" className="grid gap-2">
-					<Text role="label" tone="secondary">
-						{profile.data
-							? "Refreshing earned-authority evidence"
-							: "Loading earned-authority evidence"}
-					</Text>
-					<ListSkeleton rows={2} />
-				</div>
-			)}
-			{profile.isError && (
-				<LoadError
-					title={
-						refused
-							? "Earned-authority evidence is not readable with your access"
-							: "Earned-authority evidence is unavailable"
-					}
-					error={profile.error}
-					help={
-						profile.data && !refused
-							? "Previously loaded evidence is stale and hidden until a read succeeds. Current authority is unknown."
-							: undefined
-					}
-					onRetry={() => void profile.refetch()}
-					retrying={profile.isFetching}
-				/>
-			)}
-			{currentProfile && <EarnedAuthorityPanel profile={currentProfile} />}
-		</PageSection>
+		<>
+			<TediPermissionToggles
+				tediId={tediId}
+				tediName={tedi.data?.displayName ?? tedi.data?.name ?? "this tedi"}
+			/>
+			<PageSection>
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle>Track record</SectionTitle>
+						<SectionDescription>
+							The checked work behind earned permissions, and what it needs to
+							earn more.
+						</SectionDescription>
+					</SectionHeading>
+				</SectionHeader>
+				{(profile.isPending || (profile.isFetching && !profile.isError)) && (
+					<div role="status" aria-label="Loading track record">
+						<ListSkeleton rows={2} />
+					</div>
+				)}
+				{profile.isError && (
+					<LoadError
+						title={
+							refused
+								? "You do not have access to this tedi's track record"
+								: "The track record could not be loaded"
+						}
+						error={profile.error}
+						help={
+							profile.data && !refused
+								? "Earlier results are hidden until they load again, so current permissions are unknown."
+								: undefined
+						}
+						onRetry={() => void profile.refetch()}
+						retrying={profile.isFetching}
+					/>
+				)}
+				{currentProfile && <EarnedAuthorityPanel profile={currentProfile} />}
+			</PageSection>
+		</>
 	);
 }

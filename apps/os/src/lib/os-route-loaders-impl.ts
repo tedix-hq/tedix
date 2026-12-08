@@ -75,7 +75,7 @@ import {
 	skillSchedulesQueryOptions,
 	skillSpecificSchedulesQueryOptions,
 	SKILL_SCHEDULES_LIMIT,
-	tediOperationsSummariesQueryOptions,
+	tediPermissionsQueryOptions,
 	tediAppAssignmentsQueryOptions,
 	tediDetailQueryOptions,
 	tediDomainsQueryOptions,
@@ -374,10 +374,9 @@ export async function prefetchTediDetailRoute(
 	tediId: string,
 ) {
 	const id = requireUuidRouteParam(tediId);
-	await Promise.allSettled([
-		queryClient.ensureQueryData(tediDetailQueryOptions(id)),
-		queryClient.ensureQueryData(tediOperationsSummariesQueryOptions()),
-	]);
+	await queryClient
+		.ensureQueryData(tediDetailQueryOptions(id))
+		.catch(() => undefined);
 	return { tediId: id };
 }
 
@@ -385,9 +384,10 @@ export async function prefetchTediAuthorityRoute(
 	queryClient: QueryClient,
 	tediId: string,
 ) {
-	await queryClient
-		.ensureQueryData(earnedDelegationProfileQueryOptions(tediId))
-		.catch(() => undefined);
+	await Promise.allSettled([
+		queryClient.ensureQueryData(earnedDelegationProfileQueryOptions(tediId)),
+		queryClient.ensureQueryData(tediPermissionsQueryOptions(tediId)),
+	]);
 }
 
 export async function prefetchTediTelemetryRoute(

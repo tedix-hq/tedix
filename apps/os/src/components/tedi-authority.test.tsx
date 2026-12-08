@@ -22,9 +22,19 @@ const delegationApi = vi.hoisted(() => ({
 	restrictEntrustment: vi.fn(),
 	revokeEntrustment: vi.fn(),
 	recordPromotionDecision: vi.fn(),
+	listPermissions: vi.fn(),
+	setPermission: vi.fn(),
 }));
+const tedisApi = vi.hoisted(() => ({ get: vi.fn() }));
+const viewer = vi.hoisted(() => ({ role: "owner" }));
 vi.mock("@/lib/api", () => ({
-	osApi: { earnedDelegation: delegationApi },
+	osApi: { earnedDelegation: delegationApi, tedis: tedisApi },
+}));
+vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
+	useOsOperationalContext: () => ({
+		data: { authority: { role: viewer.role, permissions: [] } },
+	}),
 }));
 
 import {
@@ -327,7 +337,7 @@ describe("ValidatedExperienceMeter", () => {
 		const html = renderToStaticMarkup(
 			<ValidatedExperienceMeter experience={profile().validatedExperience} />,
 		);
-		expect(html).toContain("never grant authority");
+		expect(html).toContain("never grant a");
 		expect(html).toContain('data-filled="23"');
 	});
 
@@ -387,8 +397,8 @@ describe("PromotionGaps", () => {
 	// The server owns readiness. An empty gap list must never read as "ready".
 	it("refuses to declare readiness when no gap is visible", () => {
 		const html = renderToStaticMarkup(<PromotionGaps gaps={[]} />);
-		expect(html).toContain("Readiness not assessed");
-		expect(html).toContain("never declares readiness");
+		expect(html).toContain("Nothing missing that we can see");
+		expect(html).toContain("never grants one by itself");
 	});
 
 	it("lists the observed gaps and counts them", () => {
@@ -397,7 +407,7 @@ describe("PromotionGaps", () => {
 				gaps={["Assign a role track.", "No active entrustment."]}
 			/>,
 		);
-		expect(html).toContain("2 observed evidence gaps");
+		expect(html).toContain("2 things needed to earn more");
 		expect(html).toContain("Assign a role track.");
 	});
 });
@@ -405,7 +415,7 @@ describe("PromotionGaps", () => {
 describe("EntrustmentsEmpty", () => {
 	it("says a title authorizes nothing by itself", () => {
 		expect(renderToStaticMarkup(<EntrustmentsEmpty />)).toContain(
-			"authorize nothing by themselves",
+			"does not let this tedi do anything by itself",
 		);
 	});
 });
@@ -418,8 +428,8 @@ describe("EarnedAuthorityPanel", () => {
 		expect(html).toContain("Operator");
 		expect(html).toContain("Revenue analyst");
 		expect(html).toContain("Publish the weekly revenue summary");
-		expect(html).toContain("Readiness not assessed");
-		expect(html).toContain('aria-label="Earned authority summary"');
+		expect(html).toContain("Nothing missing that we can see");
+		expect(html).toContain('aria-label="Track record summary"');
 		expect(html).toContain('data-slot="metric-grid"');
 		expect(html.match(/data-slot="metric-item"/g)).toHaveLength(4);
 		expect(html).not.toContain("grid-cols-2 gap-2 sm:grid-cols-4");
@@ -473,6 +483,12 @@ async function flush() {
 beforeEach(() => {
 	for (const mock of Object.values(delegationApi)) mock.mockReset();
 	delegationApi.getProfile.mockResolvedValue(profile());
+	delegationApi.listPermissions.mockResolvedValue({
+		tediId: TEDI_ID,
+		permissions: [],
+	});
+	tedisApi.get.mockResolvedValue({ id: TEDI_ID, displayName: "CTO Tedi" });
+	viewer.role = "owner";
 });
 
 afterEach(() => {
@@ -509,10 +525,10 @@ describe("TediAuthority", () => {
 			container.querySelector('[data-slot="section-header"]'),
 		).not.toBeNull();
 		expect(container.textContent).toContain(
-			"Delegation evidence and the limits",
+			"The checked work behind earned permissions",
 		);
 		expect(container.textContent).toContain("Revenue analyst");
-		expect(container.textContent).toContain("Task-specific authority");
+		expect(container.textContent).toContain("Earned permissions, by task");
 	});
 
 	// A refused read is an authorization state, not an outage — and it must
@@ -524,9 +540,9 @@ describe("TediAuthority", () => {
 		const { container } = renderSection();
 		await flush();
 		expect(container.textContent).toContain(
-			"Earned-authority evidence is not readable with your access",
+			"You do not have access to this tedi's track record",
 		);
-		expect(container.textContent).not.toContain("No entrustments granted");
+		expect(container.textContent).not.toContain("No permissions earned yet");
 	});
 
 	it("surfaces a genuine failure with its message", async () => {
@@ -534,7 +550,7 @@ describe("TediAuthority", () => {
 		const { container } = renderSection();
 		await flush();
 		expect(container.textContent).toContain(
-			"Earned-authority evidence is unavailable",
+			"The track record could not be loaded",
 		);
 		expect(container.textContent).toContain("D1 unavailable");
 	});
@@ -542,21 +558,20 @@ describe("TediAuthority", () => {
 		delegationApi.getProfile.mockReturnValue(new Promise(() => {}));
 		const { container } = renderSection();
 		await flush();
-		expect(container.textContent).not.toContain("No entrustments granted");
-		expect(container.querySelector('[data-slot="badge"]')).toBeNull();
+		expect(container.textContent).not.toContain("No permissions earned yet");
 		expect(
-			container.querySelector('[aria-label="Earned authority summary"]'),
+			container.querySelector('[aria-label="Track record summary"]'),
 		).toBeNull();
-		expect(container.textContent).toContain(
-			"Loading earned-authority evidence",
-		);
+		expect(
+			container.querySelector('[aria-label="Loading track record"]'),
+		).not.toBeNull();
 	});
 
 	it("retries a cold failure through the same canonical read", async () => {
 		delegationApi.getProfile.mockRejectedValueOnce(new Error("D1 unavailable"));
 		const { container } = renderSection();
 		await flush();
-		expect(container.textContent).not.toContain("No entrustments granted");
+		expect(container.textContent).not.toContain("No permissions earned yet");
 		const retry = Array.from(container.querySelectorAll("button")).find(
 			(button) => button.textContent === "Retry",
 		);
@@ -568,7 +583,7 @@ describe("TediAuthority", () => {
 	});
 
 	it.each(["FORBIDDEN", "UNAUTHORIZED", "outage"])(
-		"withholds cached count and panel after a %s refresh, then recovers",
+		"withholds the cached panel after a %s refresh, then recovers",
 		async (code) => {
 			const { container, client } = renderSection();
 			await flush();
@@ -588,19 +603,14 @@ describe("TediAuthority", () => {
 				),
 			).toEqual(profile());
 			expect(
-				container.querySelector(
-					'[data-slot="section-header"] [data-slot="badge"]',
-				),
-			).toBeNull();
-			expect(
-				container.querySelector('[aria-label="Earned authority summary"]'),
+				container.querySelector('[aria-label="Track record summary"]'),
 			).toBeNull();
 			expect(container.textContent).not.toContain("Revenue analyst");
-			expect(container.textContent).not.toContain("No entrustments granted");
+			expect(container.textContent).not.toContain("No permissions earned yet");
 			expect(container.textContent).toContain(
 				code === "outage"
-					? "Previously loaded evidence is stale"
-					: "not readable with your access",
+					? "Earlier results are hidden"
+					: "You do not have access",
 			);
 			let resolve!: (value: DelegationProfile) => void;
 			delegationApi.getProfile.mockImplementationOnce(
@@ -619,16 +629,9 @@ describe("TediAuthority", () => {
 			expect(container.textContent).not.toContain("Revenue analyst");
 			await act(async () => resolve(profile({ entrustments: [] })));
 			await flush();
-			expect(container.textContent).toContain("No entrustments granted");
-			expect(
-				container.querySelector(
-					'[data-slot="section-header"] [data-slot="badge"]',
-				)?.textContent,
-			).toBe("0");
-			expect(container.textContent).not.toContain("stale");
-			expect(container.textContent).not.toContain(
-				"not readable with your access",
-			);
+			expect(container.textContent).toContain("No permissions earned yet");
+			expect(container.textContent).not.toContain("Earlier results are hidden");
+			expect(container.textContent).not.toContain("You do not have access");
 			expect(delegationApi.getProfile).toHaveBeenCalledTimes(3);
 			for (const verb of [
 				"grantEntrustment",
@@ -640,6 +643,74 @@ describe("TediAuthority", () => {
 			}
 		},
 	);
+
+	it("lets an owner switch a permission and shows others a read-only list", async () => {
+		const permission = (
+			id: string,
+			name: string,
+			state: Record<string, unknown>,
+		) => ({
+			activity: {
+				id,
+				key: id,
+				name,
+				description: null,
+				taskFamily: "support",
+				riskLevel: "medium",
+				maximumLevel: "autonomous",
+			},
+			enabled: false,
+			source: null,
+			level: null,
+			earned: null,
+			ownerSetting: null,
+			...state,
+		});
+		delegationApi.listPermissions.mockResolvedValue({
+			tediId: TEDI_ID,
+			permissions: [
+				permission("a1", "Review changes", {
+					enabled: true,
+					source: "earned",
+					level: "execute_reviewed",
+				}),
+				permission("a2", "Send replies", {
+					enabled: true,
+					source: "granted",
+					level: "autonomous",
+				}),
+				permission("a3", "Issue refunds", {}),
+			],
+		});
+		delegationApi.setPermission.mockResolvedValue(
+			permission("a3", "Issue refunds", { enabled: true, source: "granted" }),
+		);
+
+		const owner = renderSection().container;
+		await flush();
+		expect(owner.textContent).toContain("Review changesEarned");
+		expect(owner.textContent).toContain("Send repliesGranted by owner");
+		expect(owner.textContent).toContain("Issue refundsOff, not earned yet");
+		await act(async () => {
+			owner
+				.querySelector<HTMLElement>('[aria-label="Issue refunds for CTO Tedi"]')
+				?.click();
+		});
+		await flush();
+		expect(delegationApi.setPermission).toHaveBeenCalledWith({
+			tediId: TEDI_ID,
+			activityId: "a3",
+			enabled: true,
+		});
+
+		viewer.role = "admin";
+		const admin = renderSection().container;
+		await flush();
+		expect(admin.textContent).toContain("Only an owner can turn one on or off");
+		expect(
+			admin.querySelector('[aria-label="Issue refunds for CTO Tedi"]'),
+		).toBeNull();
+	});
 
 	it("ignores a delayed previous tedi response after switching", async () => {
 		let resolvePrevious!: (value: DelegationProfile) => void;
@@ -658,8 +729,8 @@ describe("TediAuthority", () => {
 		await flush();
 		await act(async () => resolvePrevious(profile()));
 		await flush();
-		expect(container.textContent).toContain("Unassigned");
-		expect(container.textContent).toContain("No entrustments granted");
+		expect(container.textContent).toContain("Not assigned");
+		expect(container.textContent).toContain("No permissions earned yet");
 		expect(container.textContent).not.toContain("Revenue analyst");
 		expect(delegationApi.getProfile).toHaveBeenLastCalledWith(
 			{ tediId: nextId },

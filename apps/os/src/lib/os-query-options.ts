@@ -1437,16 +1437,6 @@ export const tediRosterQueryOptions = (
  */
 export const tediNamesQueryOptions = () => tediRosterQueryOptions(100);
 
-/**
- * `listOperationsSummaries` declares an OPTIONAL input object: the no-input
- * form and `{ input: {} }` generate different keys, so both callers have to
- * come through this one factory to keep sharing a single expensive read.
- */
-export const tediOperationsSummariesQueryOptions = (tediIds?: string[]) =>
-	tediIds
-		? osQuery.tedis.listOperationsSummaries.queryOptions({ input: { tediIds } })
-		: osQuery.tedis.listOperationsSummaries.queryOptions({});
-
 export const earnedDelegationProfileQueryOptions = (tediId: string) =>
 	osQuery.earnedDelegation.getProfile.queryOptions({ input: { tediId } });
 

@@ -27,54 +27,6 @@ function needsSetupAction(item: TediSetup["items"][number]) {
 	return item.state !== "ready" && item.actionable !== false;
 }
 
-export function SetupChip({
-	tediId,
-	setup,
-	failed = false,
-}: {
-	tediId: string;
-	setup?: TediSetup;
-	failed?: boolean;
-}) {
-	const outstanding = new Set(
-		setup?.items.filter(needsSetupAction).map((item) => item.href),
-	).size;
-	const label = failed
-		? "unavailable"
-		: !setup
-			? "loading…"
-			: setup.items.length === 0
-				? "not needed"
-				: outstanding
-					? `${outstanding} to do`
-					: "no action needed";
-	return (
-		<Button
-			size="sm"
-			variant="ghost"
-			className={
-				failed || outstanding ? "text-kumo-warning" : "text-kumo-subtle"
-			}
-			render={
-				<Link
-					href={`/team/${encodeURIComponent(tediId)}#setup`}
-					variant="plain"
-				/>
-			}
-		>
-			Setup · {label}
-		</Button>
-	);
-}
-
-export function TediSetupChip({ tediId }: { tediId: string }) {
-	const query = useQuery(tediSetupQueryOptions(tediId));
-	if (query.isPending) return null;
-	return (
-		<SetupChip tediId={tediId} setup={query.data} failed={query.isError} />
-	);
-}
-
 function SetupItems({ items }: { items: TediSetup["items"] }) {
 	return (
 		<Collection>

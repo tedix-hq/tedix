@@ -471,12 +471,14 @@ describe("MemoryExplorer", () => {
 			container.querySelectorAll('[data-slot="page-section"]'),
 		).toHaveLength(2);
 		expect(container.textContent).toContain(
-			"A bounded view of connected concepts",
+			"Connected topics this tedi remembers",
 		);
 		expect(container.querySelector('a[href="/brain"]')?.textContent).toBe(
 			"team memory",
 		);
-		expect(container.textContent).toContain("Recorded rationale, outcomes");
+		expect(container.textContent).toContain(
+			"Why this tedi made recent decisions",
+		);
 		expect(
 			container.querySelectorAll('li[data-slot="surface"][data-tier="well"]'),
 		).toHaveLength(1);

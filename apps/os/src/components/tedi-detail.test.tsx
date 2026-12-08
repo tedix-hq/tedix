@@ -31,7 +31,6 @@ vi.mock("@tanstack/react-router", () => ({
 const tedisApi = vi.hoisted(() => ({
 	get: vi.fn(),
 	list: vi.fn(),
-	listOperationsSummaries: vi.fn(),
 }));
 const delegationApi = vi.hoisted(() => ({ getProfile: vi.fn() }));
 const runtimeApi = vi.hoisted(() => ({ listEvents: vi.fn() }));
@@ -87,97 +86,38 @@ const tedi = (overrides: Partial<TediType> = {}): TediType =>
 		...overrides,
 	}) as unknown as TediType;
 
-const summary = () => ({
-	tediId: TEDI_ID,
-	delegationProfile: {
-		activeRole: { roleName: "Reply drafter", careerStage: "apprentice" },
-		entrustments: [
-			{
-				effectiveStatus: "active" as const,
-				activity: { name: "Draft replies" },
-				level: "recommend" as const,
-			},
-		],
-	},
-	pulse: { decisionsLast24h: 6, factsLearnedLast24h: 3 },
-});
-
 // ---------------------------------------------------------------------------
 // Presentational subcomponents
 // ---------------------------------------------------------------------------
 
 describe("TediDetailHeader", () => {
-	it("labels local inventory without claiming runtime execution or recent activity", () => {
+	it("labels a local tedi without claiming it runs or was recently active", () => {
 		const local = vi
 			.spyOn(localInference, "isLocalSession")
 			.mockReturnValue(true);
 		try {
 			const html = renderToStaticMarkup(<TediDetailHeader tedi={tedi()} />);
 			expect(html).toContain("Configured");
-			expect(html).toContain("local execution unavailable");
-			expect(html).not.toContain("Running");
+			expect(html).toContain("Does not run in local mode");
 			expect(html).not.toContain("Active");
 		} finally {
 			local.mockRestore();
 		}
 	});
-	it("keeps Cloud runtime and activity labels", () => {
+	it("names the tedi, its role, status, model and last activity", () => {
 		const local = vi
 			.spyOn(localInference, "isLocalSession")
 			.mockReturnValue(false);
 		try {
 			const html = renderToStaticMarkup(<TediDetailHeader tedi={tedi()} />);
-			expect(html).toContain("Running");
+			expect(html).toContain("Miles");
+			expect(html).toContain("Numbers-first revenue analyst");
 			expect(html).toContain("Active");
-			expect(html).not.toContain("local execution unavailable");
+			expect(html).toContain("Atlas");
+			expect(html).not.toContain("Does not run in local mode");
 		} finally {
 			local.mockRestore();
 		}
-	});
-	it("names the tedi, its role, and what it is actually entrusted to do", () => {
-		const html = renderToStaticMarkup(
-			<TediDetailHeader tedi={tedi()} summary={summary()} />,
-		);
-		expect(html).toContain("Miles");
-		expect(html).toContain("Role: Numbers-first revenue analyst");
-		expect(html).toContain("Primary model: Atlas");
-		expect(html).toContain(
-			"What it may do: Draft replies (make recommendations).",
-		);
-		expect(html).toContain(
-			"Earned-authority stage: Apprentice (Reply drafter)",
-		);
-		expect(html).toContain("1 active entrustment");
-		expect(html).toContain("6 decisions");
-	});
-
-	// A title with no entrustment authorizes nothing, and the header must not
-	// leave that blank where a role name would otherwise imply authority.
-	it("shows no active earned permissions when nothing is entrusted", () => {
-		const html = renderToStaticMarkup(
-			<TediDetailHeader
-				tedi={tedi()}
-				summary={{
-					...summary(),
-					delegationProfile: {
-						...summary().delegationProfile,
-						entrustments: [],
-					},
-				}}
-			/>,
-		);
-		expect(html).toContain("No active permissions.");
-	});
-
-	it("makes no authority claim when the roster carries no summary", () => {
-		// An absent summary means the read has not landed OR this tedi is
-		// excluded from the operations summaries — neither is evidence that
-		// nothing is entrusted, and the canonical profile rendered below can
-		// list active grants. Claiming observe-only here would contradict it.
-		const html = renderToStaticMarkup(<TediDetailHeader tedi={tedi()} />);
-		expect(html).toContain("Numbers-first revenue analyst");
-		expect(html).not.toContain("observe-only");
-		expect(html).not.toContain("Authority");
 	});
 });
 
@@ -238,7 +178,6 @@ beforeEach(() => {
 		},
 	});
 	tedisApi.get.mockResolvedValue(tedi());
-	tedisApi.listOperationsSummaries.mockResolvedValue({ data: [summary()] });
 	delegationApi.getProfile.mockRejectedValue(new Error("not under test"));
 	runtimeApi.listEvents.mockResolvedValue({ events: [], nextBefore: null });
 	growthApi.latest.mockResolvedValue(null);
@@ -259,14 +198,14 @@ afterEach(() => {
 });
 
 describe("TediDetailPage", () => {
-	it("reads the exact tedi id and shared operations summary", async () => {
+	it("reads the exact tedi id and nothing else for the header", async () => {
 		renderPage();
 		await flush();
 		expect(tedisApi.get).toHaveBeenCalledWith(
 			{ tediId: TEDI_ID },
 			expect.objectContaining({ signal: expect.any(AbortSignal) }),
 		);
-		expect(tedisApi.listOperationsSummaries).toHaveBeenCalledTimes(1);
+		expect(delegationApi.getProfile).not.toHaveBeenCalled();
 	});
 
 	it("renders lazy sibling navigation and its nested outlet", async () => {
@@ -274,19 +213,26 @@ describe("TediDetailPage", () => {
 		await flush();
 		expect(
 			container.querySelector(
-				'[role="group"][aria-label="Tedi detail sections"] [role="tablist"]',
+				'[role="group"][aria-label="Tedi sections"] [role="tablist"]',
 			),
 		).not.toBeNull();
 		expect(
 			container.querySelector('[role="tab"][aria-selected="true"]')
 				?.textContent,
 		).toBe("Overview");
-		expect(container.textContent).toContain("Overview");
-		expect(container.textContent).toContain("Authority");
-		expect(container.textContent).toContain("Tool telemetry");
-		expect(container.textContent).toContain("Learning");
-		expect(container.textContent).toContain("Memory");
-		expect(container.textContent).toContain("Settings");
+		expect(
+			[...container.querySelectorAll('[role="tab"]')].map(
+				(tab) => tab.textContent,
+			),
+		).toEqual([
+			"Overview",
+			"Permissions",
+			"Tool use",
+			"Learning",
+			"Memory",
+			"Email",
+			"Settings",
+		]);
 		expect(container.textContent).toContain("Nested tedi route");
 	});
 
@@ -294,17 +240,17 @@ describe("TediDetailPage", () => {
 		tedisApi.get.mockRejectedValue(new Error("D1 unavailable"));
 		const container = renderPage();
 		await flush();
-		expect(container.textContent).toContain("The tedi roster is unavailable");
+		expect(container.textContent).toContain("This tedi could not be loaded");
 		expect(container.textContent).toContain("Nested tedi route");
 	});
 });
 
 describe("TediWiringView", () => {
-	it("shows the wiring sections and a copy button, without ids", () => {
+	it("shows the configuration sections and a copy button, without ids", () => {
 		const html = renderToStaticMarkup(
 			<TediWiringView tedi={tedi({ installedSkills: ["close-the-month"] })} />,
 		);
-		expect(html).toContain("Wiring");
+		expect(html).toContain("Configuration");
 		expect(html).toContain("Copy as Markdown");
 		expect(html).toContain("close-the-month");
 		expect(html).not.toContain(TEDI_ID);
