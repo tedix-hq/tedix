@@ -72,6 +72,12 @@ const DelegatedApprovalSettingsApp = lazy(() =>
 	})),
 );
 
+const WorkProposalTriageSettingsApp = lazy(() =>
+	import("./work-proposal-triage-settings-app").then((m) => ({
+		default: m.WorkProposalTriageSettingsApp,
+	})),
+);
+
 const WorkDispatchApp = lazy(() =>
 	import("./work-dispatch-app").then((m) => ({ default: m.WorkDispatchApp })),
 );
@@ -212,6 +218,15 @@ function InstalledApp({
 	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
+	if (
+		entry === "tedix:app/work-proposal-triage-settings" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<WorkProposalTriageSettingsApp
+				organizationId={manifest.config.organizationId}
+			/>
+		);
 	if (entry === AGENT_BROWSER_CHAT_ENTRY) return <AgentBrowserChatApp />;
 	if (entry === AGENT_USAGE_ENTRY)
 		return (

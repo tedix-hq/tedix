@@ -4,6 +4,7 @@
  * other Work, or snoozed until a wake time. The queues list what still needs
  * that decision.
  */
+import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
@@ -30,7 +31,7 @@ function snoozedUntil(db: DbQueryClient) {
 }
 
 /** Proposed work whose snooze, if any, has ended: what a triage queue shows. */
-function inTriageQueue(db: DbQueryClient, now: string) {
+export function inTriageQueue(db: DbQueryClient, now: string) {
 	const workItems = coreTable(db, d1WorkItems);
 	return and(
 		eq(workItems.disposition, "proposed"),
@@ -54,6 +55,7 @@ export interface TriageExitParams {
 	actor: WorkActor;
 	expectedWorkItemVersion?: number;
 	at?: string;
+	proposalVerdict?: WorkProposalVerdict;
 }
 
 /** Decline: cancel a proposal, saying why. */
@@ -68,6 +70,7 @@ export async function declineProposedWorkItem(
 		reason: requireReason(params.reason),
 		expectedWorkItemVersion: params.expectedWorkItemVersion,
 		cancelledAt: params.at,
+		proposalVerdict: params.proposalVerdict,
 		triage: { exit: "declined" },
 	});
 }
@@ -101,6 +104,7 @@ export async function markWorkItemDuplicate(
 		reason: params.reason?.trim() || `Duplicate of "${original.title}"`,
 		expectedWorkItemVersion: params.expectedWorkItemVersion,
 		cancelledAt: params.at,
+		proposalVerdict: params.proposalVerdict,
 		triage: {
 			exit: "duplicate",
 			relationId: params.relationId,

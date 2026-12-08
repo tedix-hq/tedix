@@ -137,6 +137,16 @@ const dispatchScheduled = async (
 					trackPlatformCronPath(env, event, kind, run),
 				),
 			);
+			await trackPlatformCronPath(
+				env,
+				event,
+				"work-proposal-triage",
+				async () => {
+					const { runWorkProposalTriage } =
+						await import("./work-proposal-triage");
+					return runWorkProposalTriage(env, event.scheduledTime);
+				},
+			);
 		}
 
 		if (cron === "*/2 * * * *") {

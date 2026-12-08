@@ -112,6 +112,7 @@ export interface OrganizationFeatures {
  * Additional organization information
  */
 export interface OrganizationMetadata {
+	workProposalTriage?: OrganizationContractMetadata["workProposalTriage"];
 	agentBrowserChat?: OrganizationContractMetadata["agentBrowserChat"];
 	cancelledAt?: OrganizationContractMetadata["cancelledAt"];
 	retiredAt?: OrganizationContractMetadata["retiredAt"];

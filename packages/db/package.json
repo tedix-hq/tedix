@@ -583,6 +583,8 @@
 		"./queries/work-items/progress": "./src/queries/work-items/progress.ts",
 		"./queries/work-items/stewardship": "./src/queries/work-items/stewardship.ts",
 		"./queries/work-items/triage": "./src/queries/work-items/triage.ts",
+		"./queries/work-items/acceptance-rule": "./src/queries/work-items/acceptance-rule.ts",
+		"./queries/work-items/proposal-triage": "./src/queries/work-items/proposal-triage.ts",
 		"./queries/work-items/work-routing": "./src/queries/work-items/work-routing.ts",
 		"./queries/work-items/route-ownership-request": "./src/queries/work-items/route-ownership-request.ts",
 		"./queries/work-items/interaction-deliveries": "./src/queries/work-items/interaction-deliveries.ts",

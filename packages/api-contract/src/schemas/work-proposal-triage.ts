@@ -1,0 +1,56 @@
+import * as z from "zod";
+import { WorkItemKindSchema } from "./work-items";
+
+export const WorkProposalTriageSettingsSchema = z.strictObject({
+	enabled: z.boolean(),
+	confidence: z.number().min(0.5).max(1),
+	autoStartRisks: z.array(z.enum(["low", "medium"])).max(2),
+	workKinds: z.array(WorkItemKindSchema).max(WorkItemKindSchema.options.length),
+	duplicateSimilarity: z.number().min(0.8).max(1),
+	recentlyLandedDays: z.number().int().min(1).max(90),
+	digestMinutes: z.number().int().min(2).max(1440),
+	maxCostUsd: z.number().min(0).max(100_000).nullable(),
+	maxTokens: z.number().int().min(0).max(100_000_000).nullable(),
+});
+export const WorkProposalTriageOverrideSchema =
+	WorkProposalTriageSettingsSchema.partial();
+export type WorkProposalTriageSettings = z.infer<
+	typeof WorkProposalTriageSettingsSchema
+>;
+
+export const DEFAULT_WORK_PROPOSAL_TRIAGE_SETTINGS: WorkProposalTriageSettings =
+	{
+		enabled: true,
+		confidence: 0.9,
+		autoStartRisks: ["low", "medium"],
+		workKinds: WorkItemKindSchema.options,
+		duplicateSimilarity: 0.95,
+		recentlyLandedDays: 30,
+		digestMinutes: 10,
+		maxCostUsd: null,
+		maxTokens: null,
+	};
+
+export const WorkProposalVerdictSchema = z.strictObject({
+	id: z.uuid(),
+	decision: z.enum(["accept", "decline", "duplicate", "hold"]),
+	checks: z.array(z.string()),
+	score: z.number().min(0).max(1).nullable(),
+	reason: z.string(),
+	recommendation: z.string(),
+	decider: z.enum(["checks", "Clef", "Jev"]),
+	duplicateOfWorkItemId: z.string().optional(),
+	digestAfter: z.string().optional(),
+});
+export type WorkProposalVerdict = z.infer<typeof WorkProposalVerdictSchema>;
+
+/** The proposal author's explicit acceptance criterion. */
+export function proposalDoneWhen(
+	description: string | null,
+): string | undefined {
+	const done =
+		/^#{2,6} Done when[^\S\n]*\r?\n([\s\S]*?)(?=\r?\n#{1,6} |(?![\s\S]))/im
+			.exec(description ?? "")?.[1]
+			?.trim();
+	return done && done.length <= 2000 ? done : undefined;
+}

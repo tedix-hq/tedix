@@ -1,6 +1,7 @@
 import { workRunBlockWait } from "./run-block";
 import { workUndatedDeferralWait } from "./deferral";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
+import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { coreTable } from "../../core-store/client";
 import {
@@ -167,6 +168,7 @@ export function lifecycleEventInsert(
 		disposition: WorkItemDisposition;
 		expectedVersion: number;
 		specificationUpdateId?: string;
+		proposalDecisionId?: string;
 		requiresPreviousWrite?: boolean;
 		eventType: string;
 		actor: WorkActor;
@@ -213,6 +215,9 @@ export function lifecycleEventInsert(
 					eq(storeWorkItems.disposition, params.disposition),
 					eq(storeWorkItems.version, params.expectedVersion),
 					params.requiresPreviousWrite ? sql`changes() = 1` : undefined,
+					params.proposalDecisionId === undefined
+						? undefined
+						: sql`${jsonRead(db, storeWorkItems.metadata, ["proposalDecisionId"])} = ${params.proposalDecisionId}`,
 					params.specificationUpdateId === undefined
 						? undefined
 						: sql`${jsonRead(db, storeWorkItems.metadata, ["specificationUpdateId"])}=${params.specificationUpdateId}`,
@@ -1010,6 +1015,7 @@ export async function acceptWorkItem(
 		actor: WorkActor;
 		acceptedAt?: string;
 		expectedWorkItemVersion?: number;
+		proposalVerdict?: WorkProposalVerdict;
 		/**
 		 * Only for Home's own delegation tasks when the request points at no
 		 * project: Home still starts the delegation and marks the task as
@@ -1143,6 +1149,9 @@ export async function acceptWorkItem(
 				...prior.metadata,
 				...(params.keepUnfiled ? { needsProject: true } : {}),
 				...workAcceptanceLabels(prior, params.acceptanceContract.doneLooksLike),
+				...(params.proposalVerdict
+					? { proposalDecisionId: params.proposalVerdict.id }
+					: {}),
 				...(specificationUpdateId ? { specificationUpdateId } : {}),
 				...(params.actor.type === "user" &&
 				params.reviewPolicy !== undefined &&
@@ -1179,9 +1188,13 @@ export async function acceptWorkItem(
 		expectedVersion: prior.version + 1,
 		specificationUpdateId,
 		eventType: "work.accepted",
+		proposalDecisionId: params.proposalVerdict?.id,
 		actor: params.actor,
 		occurredAt: acceptedAt,
 		payload: {
+			...(params.proposalVerdict
+				? { proposalVerdict: params.proposalVerdict }
+				: {}),
 			...(params.priority !== undefined && params.priority !== prior.priority
 				? { priority: { from: prior.priority, to: params.priority } }
 				: {}),
@@ -1510,6 +1523,7 @@ export async function cancelWorkItem(
 		expectedWorkItemVersion?: number;
 		hygiene?: { humanQuietHours: number; noAttempts: boolean };
 		cancelledAt?: string;
+		proposalVerdict?: WorkProposalVerdict;
 		/**
 		 * A triage exit: the item must still be proposed. A duplicate records its
 		 * `duplicates` relation in the same batch as the cancellation.
@@ -1540,6 +1554,9 @@ export async function cancelWorkItem(
 		.set({
 			disposition: "cancelled",
 			cancelledAt,
+			metadata: params.proposalVerdict
+				? { ...prior.metadata, proposalDecisionId: params.proposalVerdict.id }
+				: undefined,
 			updatedAt: cancelledAt,
 			version: sql`${storeWorkItems.version} + 1`,
 		})
@@ -1554,6 +1571,9 @@ export async function cancelWorkItem(
 				params.triage
 					? eq(storeWorkItems.disposition, "proposed")
 					: inArray(storeWorkItems.disposition, ["proposed", "accepted"]),
+				params.proposalVerdict && params.triage?.exit === "duplicate"
+					? sql`EXISTS (SELECT 1 FROM ${storeWorkItems} original WHERE original.org_id = ${params.orgId} AND original.id = ${params.triage.duplicateOfWorkItemId} AND original.project_id = ${prior.projectId} AND original.disposition IN ('accepted','completed'))`
+					: undefined,
 				sql`NOT EXISTS (SELECT 1 FROM ${storeWorkAttempts} active_attempt WHERE active_attempt.org_id = ${params.orgId} AND active_attempt.work_item_id = ${params.workItemId} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying') AND (active_attempt.expires_at IS NULL OR active_attempt.expires_at > ${cancelledAt}))`,
 				params.hygiene
 					? sql`NOT EXISTS (SELECT 1 FROM ${storeWorkItemComments} human_comment WHERE human_comment.org_id = ${params.orgId} AND human_comment.work_item_id = ${params.workItemId} AND human_comment.author_type = 'user' AND (${coreStore(db) === "d1" ? sql`julianday(human_comment.created_at) IS NULL OR julianday(human_comment.created_at) >= julianday(${humanCutoff})` : sql`CASE WHEN pg_input_is_valid(human_comment.created_at, 'timestamp with time zone') THEN (CASE WHEN human_comment.created_at ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN human_comment.created_at::timestamptz ELSE human_comment.created_at::timestamp AT TIME ZONE 'UTC' END) >= ${humanCutoff}::timestamptz ELSE true END`}))`
@@ -1570,6 +1590,7 @@ export async function cancelWorkItem(
 		disposition: "cancelled",
 		expectedVersion: prior.version + 1,
 		eventType: "work.cancelled",
+		proposalDecisionId: params.proposalVerdict?.id,
 		actor: params.actor,
 		occurredAt: cancelledAt,
 		payload: {
@@ -1577,6 +1598,9 @@ export async function cancelWorkItem(
 			reviewPolicy: prior.reviewPolicy,
 			...settlementVerification(undefined),
 			reason: params.reason ?? null,
+			...(params.proposalVerdict
+				? { proposalVerdict: params.proposalVerdict }
+				: {}),
 			...(params.triage ? { triageExit: params.triage.exit } : {}),
 			...(params.triage?.exit === "duplicate"
 				? { duplicateOfWorkItemId: params.triage.duplicateOfWorkItemId }
@@ -1617,6 +1641,9 @@ export async function cancelWorkItem(
 										eq(storeWorkItems.id, params.workItemId),
 										eq(storeWorkItems.version, prior.version + 1),
 										eq(storeWorkItems.disposition, "cancelled"),
+										params.proposalVerdict
+											? sql`${jsonRead(db, storeWorkItems.metadata, ["proposalDecisionId"])} = ${params.proposalVerdict.id}`
+											: undefined,
 									),
 								),
 						)

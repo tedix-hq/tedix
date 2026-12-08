@@ -17,6 +17,10 @@ export function projectMetadataForUpdate(
 		});
 	return {
 		...incoming,
+		...(incoming.workProposalTriage === undefined &&
+		existing?.workProposalTriage !== undefined
+			? { workProposalTriage: existing.workProposalTriage }
+			: {}),
 		...(incoming.workOperators === undefined &&
 		existing?.workOperators !== undefined
 			? { workOperators: existing.workOperators }

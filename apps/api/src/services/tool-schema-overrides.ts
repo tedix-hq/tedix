@@ -939,6 +939,7 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/acceptTriage": "accept_triaged_work_item",
 	"workItems/decline": "decline_work_item",
 	"workItems/markDuplicate": "mark_work_item_duplicate",
+	"workItems/reverseProposalVerdict": "reverse_work_proposal_verdict",
 	"workItems/snooze": "snooze_work_item",
 	"workItems/listTriage": "list_work_triage",
 	// Work-graph steward (dup/stale/naming/orphan verifier + gated repair).
@@ -1100,6 +1101,7 @@ export const WORK_HIERARCHY_KIND_OVERRIDES: Record<
 	"workItems/acceptTriage": "write",
 	"workItems/decline": "write",
 	"workItems/markDuplicate": "write",
+	"workItems/reverseProposalVerdict": "write",
 	"workItems/snooze": "write",
 	"workItems/listTriage": "read",
 	// Steward: the health report is a read; running the steward can transition

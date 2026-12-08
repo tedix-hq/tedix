@@ -79,6 +79,7 @@ import {
 } from "./work-items/operator-policy";
 import { assertSpecificationContributorGrant } from "./work-items/specification-policy";
 import { assertWorkTriageGrant } from "./work-items/triage-policy";
+import { requireProposalTriageOwner } from "./work-items/triage-policy";
 
 const projectsOs = implement(projectsContract).$context<BaseContext>();
 const authOs = projectsOs.use(withAuth);
@@ -151,6 +152,8 @@ const createProcedure = authOs.create
 			undefined,
 			input.metadata?.workTriage,
 		);
+		if (input.metadata?.workProposalTriage !== undefined)
+			await requireProposalTriageOwner(context, orgId);
 		const existing = await getProjectByKey(context.db, orgId, input.key);
 		if (existing) {
 			throw createError(
@@ -188,6 +191,8 @@ const updateProcedure = authOs.update
 	.use(AUTHZ.objectiveWrite)
 	.handler(async ({ input, context }) => {
 		const existing = await assertProjectAccess(context, input.id);
+		if (input.metadata?.workProposalTriage !== undefined)
+			await requireProposalTriageOwner(context, existing.orgId);
 		await assertSpecificationContributorGrant(
 			context,
 			existing.orgId,

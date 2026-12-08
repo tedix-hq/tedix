@@ -182,6 +182,7 @@
 		"./schemas/agent-review": "./src/schemas/agent-review.ts",
 		"./schemas/attention-layout": "./src/schemas/attention-layout.ts",
 		"./schemas/work-attention": "./src/schemas/work-attention.ts",
+		"./schemas/work-proposal-triage": "./src/schemas/work-proposal-triage.ts",
 		"./contracts/tedi-console": "./src/contracts/tedi-console.ts",
 		"./schemas/outbound": "./src/schemas/outbound.ts",
 		"./contracts/outbound": "./src/contracts/outbound.ts",

@@ -1386,6 +1386,21 @@ export const workItemsContract = oc
 			)
 			.output(WorkItemSchema),
 
+		reverseProposalVerdict: oc
+			.route({
+				method: "POST",
+				path: "/{id}/reverse-proposal-verdict",
+				summary: "Return an automatically judged Work Item to human triage",
+			})
+			.input(
+				z.object({
+					id: z.uuid(),
+					expectedWorkItemVersion: z.number().int().positive(),
+					reason: z.string().trim().min(1).max(2000),
+				}),
+			)
+			.output(WorkItemSchema),
+
 		markDuplicate: oc
 			.route({
 				method: "POST",

@@ -11,6 +11,7 @@ import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention";
 import { withOrg } from "../org-scope";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { auditActor } from "../audit-helpers";
+import { requireProposalTriageOwner } from "./work-items/triage-policy";
 import { assertDescopeOk } from "@tedix/auth/descope";
 import { installDefaultWorkApps } from "../../services/default-work-apps";
 import {
@@ -286,6 +287,11 @@ async function createOrganizationResources(
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
 			"Designate a test Chat workspace after creating the organization.",
+		);
+	if (input.metadata?.workProposalTriage !== undefined)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Configure Work proposal triage after organization creation",
 		);
 	if (input.metadata?.delegatedApprovals !== undefined)
 		throw createError(
@@ -636,6 +642,8 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 				ErrorCodes.FORBIDDEN,
 				"Delegated approval settings require the human organization owner",
 			);
+		if (updates.metadata?.workProposalTriage !== undefined)
+			await requireProposalTriageOwner(context, organizationId);
 		if (updates.metadata?.delegatedApprovals !== undefined) {
 			const member = await getRequestOrganizationMembership(
 				context,

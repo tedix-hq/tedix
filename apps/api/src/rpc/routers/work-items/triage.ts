@@ -21,7 +21,37 @@ import {
 	rethrowWorkItemWriteError,
 	workItemStewardActor,
 } from "./policy-helpers";
-import { workTriageAuthority, workTriageGrant } from "./triage-policy";
+import {
+	requireProposalTriageOwner,
+	workTriageAuthority,
+	workTriageGrant,
+} from "./triage-policy";
+import { reverseProposalVerdict } from "@tedix/db/queries/work-items/proposal-triage";
+
+export const reverseProposalVerdictProcedure = authOs.reverseProposalVerdict
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only a verified human organization owner may reverse an automatic proposal verdict",
+			},
+			"mcp:work.write",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const actor = await requireProposalTriageOwner(context, item.orgId);
+		try {
+			return await reverseProposalVerdict(context.db, item, {
+				actor,
+				expectedVersion: input.expectedWorkItemVersion,
+				reason: input.reason,
+				now: new Date().toISOString(),
+			});
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	});
 
 const triageWriteOs = authOs.use(
 	withAuthorization(

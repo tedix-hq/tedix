@@ -108,6 +108,11 @@ import {
 	isProjectOverdue,
 	projectTargetLabel,
 } from "@/lib/project-target-date";
+import {
+	ReverseWorkProposalVerdict,
+	WorkProposalVerdictDetails,
+} from "@/components/work-proposal-verdict";
+import { WorkProposalVerdictSchema } from "@tedix/api-contract/schemas/work-proposal-triage";
 import { WorkRepositoryReview } from "@/components/work-repository-review";
 import { usePushConversation } from "@/lib/use-push-conversation";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
@@ -366,6 +371,7 @@ export function WorkItemReadOnlyLedgers({
 								<Text weight="medium">
 									{sentenceCase(event.eventType.replaceAll(".", "_"))}
 								</Text>
+								<WorkProposalVerdictDetails payload={event.payload} />
 								{event.payload &&
 								isRecord(event.payload.priority) &&
 								typeof event.payload.priority.to === "string" ? (
@@ -1634,6 +1640,12 @@ export function WorkItemPage({
 		);
 	// With the checklist done, the next step is whatever the run panel says.
 	const newestAttempt = attempts.data?.data[0];
+	const currentProposalVerdict = events.data?.events.find(
+		(event) =>
+			event.payload.workItemVersion === item.version &&
+			WorkProposalVerdictSchema.safeParse(event.payload.proposalVerdict)
+				.success,
+	);
 	const runNextStep = isLiveAttempt(newestAttempt)
 		? "Wait for the run in progress to finish"
 		: newestAttempt?.outcome === "landed_unverified"
@@ -1699,6 +1711,25 @@ export function WorkItemPage({
 					)?.runtimeState
 				}
 			/>
+			{currentProposalVerdict && (
+				<Card>
+					<CardHeader>
+						<CardTitle>Proposal decision</CardTitle>
+					</CardHeader>
+					<CardContent className="space-y-3">
+						<WorkProposalVerdictDetails
+							payload={currentProposalVerdict.payload}
+						/>
+						{attempts.isSuccess && !newestAttempt && (
+							<ReverseWorkProposalVerdict
+								key={item.version}
+								id={item.id}
+								version={item.version}
+							/>
+						)}
+					</CardContent>
+				</Card>
+			)}
 			<WorkItemRunSection
 				key={item.id}
 				itemId={item.id}

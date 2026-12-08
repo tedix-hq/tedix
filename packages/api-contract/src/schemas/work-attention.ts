@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { WorkProposalTriageOverrideSchema } from "./work-proposal-triage";
 import { WorkOperatorsSchema } from "./work-specification-policy";
 import { AgentSessionRequestSchema } from "./agent-session-requests";
 import { JsonValueSchema } from "./common";
@@ -146,6 +147,7 @@ export type ProjectReviewRule = z.infer<typeof ProjectReviewRuleSchema>;
 
 export const ProjectMetadataSchema = z
 	.object({
+		workProposalTriage: WorkProposalTriageOverrideSchema.nullable().optional(),
 		autoDispatchCoding: z
 			.boolean()
 			.optional()

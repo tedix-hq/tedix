@@ -17,6 +17,30 @@ export function workTriageGrant(
 	if (grant.success && grant.data.tediId === tediId) return grant.data;
 }
 
+export async function requireProposalTriageOwner(
+	context: BaseContext,
+	orgId: string,
+) {
+	if (
+		context.ownerHostSessionId ||
+		context.browserAgentSeat ||
+		context.externalAgentPrincipalId ||
+		context.tediId ||
+		(await verifiedActiveWorkActor(context, orgId)).type !== "user"
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Work proposal policy requires a human organization owner",
+		);
+	const member = await verifiedActiveUserMembership(context, orgId);
+	if (member.role !== "owner")
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Work proposal policy requires a human organization owner",
+		);
+	return { type: "user" as const, id: member.userId };
+}
+
 export async function assertWorkTriageGrant(
 	context: BaseContext,
 	orgId: string,

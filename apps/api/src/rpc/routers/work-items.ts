@@ -44,6 +44,7 @@ import {
 	declineProcedure,
 	listTriageProcedure,
 	markDuplicateProcedure,
+	reverseProposalVerdictProcedure,
 	snoozeProcedure,
 } from "./work-items/triage";
 import {
@@ -185,6 +186,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	decline: declineProcedure,
 	acceptTriage: acceptTriageProcedure,
 	markDuplicate: markDuplicateProcedure,
+	reverseProposalVerdict: reverseProposalVerdictProcedure,
 	snooze: snoozeProcedure,
 	listTriage: listTriageProcedure,
 	complete: completeProcedure,
