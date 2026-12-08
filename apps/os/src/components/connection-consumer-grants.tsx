@@ -63,6 +63,17 @@ export function ConnectionConsumerGrantsEditor({
 	const selectedSkills =
 		current?.skills ??
 		(grants.data?.mode === "selected" ? grants.data.skills : []);
+	const saved = grants.data;
+	const dirty =
+		saved != null &&
+		(mode !== saved.mode ||
+			(saved.mode === "selected" &&
+				(tediIds.length !== saved.tediIds.length ||
+					tediIds.some((id) => !saved.tediIds.includes(id)) ||
+					selectedSkills.length !== saved.skills.length ||
+					selectedSkills.some(
+						(skill) => !includesSkill(saved.skills, skill),
+					))));
 	const readsReady =
 		grants.isSuccess &&
 		!grants.isFetching &&
@@ -74,6 +85,7 @@ export function ConnectionConsumerGrantsEditor({
 		...osQuery.connections.setConsumerGrants.mutationOptions(),
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({ queryKey: options.queryKey });
+			setDraft(null);
 		},
 	});
 	const disabled = !canManage || !readsReady || save.isPending;
@@ -128,13 +140,13 @@ export function ConnectionConsumerGrantsEditor({
 			{personal ? (
 				<p className="m-0 text-kumo-subtle type-tedix-label">
 					{mode === "all"
-						? "You can always use this account yourself; other members cannot. Turn off to limit access to selected tedis and exact skill revisions."
+						? "You always have access. Turn this off to choose which tedis and skill revisions can use the account."
 						: "You can always use this account yourself; other members and connected agents cannot. A skill keeps access only to the exact revision selected here. If nothing is selected, no tedi, skill or agent can use it."}
 				</p>
 			) : (
 				<p className="m-0 text-kumo-subtle type-tedix-label">
 					{mode === "all"
-						? "Members, tedis, skills and connected agents in this organization can use this connection. Turn off to limit access to selected tedis and exact skill revisions."
+						? "Turn this off to give access only to selected tedis and skill revisions."
 						: "Only the selected tedis and exact skill revisions can use this connection; connected agents cannot. If no one is selected, this connection cannot be used."}
 				</p>
 			)}
@@ -253,22 +265,24 @@ export function ConnectionConsumerGrantsEditor({
 				</Alert>
 			) : null}
 			{save.isSuccess ? <p role="status">Who can use this was saved.</p> : null}
-			<Button
-				size="sm"
-				className="w-fit"
-				disabled={disabled}
-				onClick={() =>
-					save.mutate({
-						...input,
-						policy:
-							mode === "all"
-								? { mode: "all" }
-								: { mode: "selected", tediIds, skills: selectedSkills },
-					})
-				}
-			>
-				Save who can use this
-			</Button>
+			{dirty && (
+				<Button
+					size="sm"
+					className="w-fit"
+					disabled={disabled}
+					onClick={() =>
+						save.mutate({
+							...input,
+							policy:
+								mode === "all"
+									? { mode: "all" }
+									: { mode: "selected", tediIds, skills: selectedSkills },
+						})
+					}
+				>
+					Save who can use this
+				</Button>
+			)}
 		</div>
 	);
 }

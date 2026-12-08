@@ -146,7 +146,7 @@ it.each([{ canManage: false }, { failRead: true }])(
 		expect(
 			view.host.querySelector<HTMLButtonElement>('[role="switch"]')!.disabled,
 		).toBe(true);
-		expect(view.save().disabled).toBe(true);
+		expect(view.save()).toBeUndefined();
 		expect(mocks.set).not.toHaveBeenCalled();
 	},
 );

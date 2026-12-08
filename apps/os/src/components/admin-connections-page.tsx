@@ -278,7 +278,7 @@ export function AdminConnectionsPage({
 		onError: (error) =>
 			setActionError(errorMessage(error, "Could not change account policy")),
 	});
-	const [serviceHealthByProvider, setServiceHealthByProvider] = useState<
+	const [serviceHealthByApp, setServiceHealthByApp] = useState<
 		Record<string, ServiceHealth | undefined>
 	>({});
 
@@ -489,46 +489,52 @@ export function AdminConnectionsPage({
 			});
 	};
 
-	const handleCheckService = async (providerId: string, appSlug: string) => {
-		setServiceHealthByProvider((current) => ({
+	const handleCheckService = async (appSlugs: string[]) => {
+		setServiceHealthByApp((current) => ({
 			...current,
-			[providerId]: {
-				status: "checking",
-				detail: `Checking ${appSlug}'s MCP protocol service…`,
-				appSlug,
-				toolCount: current[providerId]?.toolCount ?? null,
-			},
+			...Object.fromEntries(
+				appSlugs.map((appSlug) => [
+					appSlug,
+					{
+						status: "checking",
+						detail: "",
+						appSlug,
+						toolCount: null,
+					} satisfies ServiceHealth,
+				]),
+			),
 		}));
-		try {
-			const result = await osDirectReadApi.mcpHealth.run({
-				appSlug,
-				authStrategy: "auto",
-				tasksExtension: "ignore",
-			});
-			setServiceHealthByProvider((current) => ({
-				...current,
-				[providerId]: {
-					status: result.allPassed ? "healthy" : "unhealthy",
-					detail: result.allPassed
-						? `${appSlug}'s MCP protocol service passed ${result.passCount} checks. Provider API tools and credential usability were not tested.`
-						: `${appSlug}'s MCP protocol service failed ${result.failCount} of ${result.passCount + result.failCount} checks. Provider API health remains unknown.`,
-					appSlug,
-					toolCount: result.toolCount,
-					checkedAt: new Date().toISOString(),
-				},
-			}));
-		} catch (error) {
-			setServiceHealthByProvider((current) => ({
-				...current,
-				[providerId]: {
-					status: "error",
-					detail: errorMessage(error, "The app service check could not run."),
-					appSlug,
-					toolCount: null,
-					checkedAt: new Date().toISOString(),
-				},
-			}));
-		}
+		await Promise.all(
+			appSlugs.map(async (appSlug) => {
+				let health: ServiceHealth;
+				try {
+					const result = await osDirectReadApi.mcpHealth.run({
+						appSlug,
+						authStrategy: "auto",
+						tasksExtension: "ignore",
+					});
+					health = {
+						status: result.allPassed ? "healthy" : "unhealthy",
+						detail: result.allPassed
+							? `${result.passCount} protocol checks passed.`
+							: `${result.failCount} of ${result.passCount + result.failCount} protocol checks failed.`,
+						appSlug,
+						toolCount: result.toolCount,
+					};
+				} catch (error) {
+					health = {
+						status: "error",
+						detail: errorMessage(error, "The app service check could not run."),
+						appSlug,
+						toolCount: null,
+					};
+				}
+				setServiceHealthByApp((current) => ({
+					...current,
+					[appSlug]: { ...health, checkedAt: new Date().toISOString() },
+				}));
+			}),
+		);
 	};
 
 	const apiKeyFlowProvider = apiKeyFlowAppId
@@ -830,7 +836,7 @@ export function AdminConnectionsPage({
 												/>
 											) : null
 							}
-							serviceHealth={serviceHealthByProvider}
+							serviceHealth={serviceHealthByApp}
 							onCheckService={handleCheckService}
 						/>
 					)}

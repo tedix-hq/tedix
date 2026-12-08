@@ -3,25 +3,18 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Journey: on a phone, people open organization or personal accounts, see
-// account state before expanding details, and use the actions menu by keyboard.
-// Cancelling Disconnect restores focus to the 44px button. People can also open
-// and cancel Connect for their own accounts without sideways scrolling.
-// Account status, sorting and Details content are covered by
-// src/components/account-list.test.tsx and
-// src/components/admin-connections-page.test.tsx.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/account-list/", import.meta.url).pathname;
 await mkdir(evidence, { recursive: true });
 const server = await startFixtureServer();
 const browser = await chromium.launch({ headless: true });
-const width = 375;
 const theme = "dark";
 try {
-	for (const [path, owner] of [
-		["/admin/connections", "organization"],
-		["/account/connections", "personal"],
+	for (const [path, owner, width] of [
+		["/admin/connections", "organization", 1280],
+		["/admin/connections", "organization", 375],
+		["/account/connections", "personal", 375],
 	] as const) {
 		const label = `${owner}/${width}/${theme}`;
 		const page = await browser.newPage({
@@ -37,29 +30,33 @@ try {
 		await page.evaluate(() => document.fonts.ready);
 
 		const target = owner === "organization" ? "Pricewise" : "Google Calendar";
-		const targetRow = page.locator("li[data-account-group]", {
-			has: page.getByRole("button", { name: `${target} details` }),
+		const summary = page.getByRole("button", {
+			name:
+				owner === "organization"
+					? "Pricewise details"
+					: "Google Calendar Default account details",
+			exact: true,
 		});
-		const summary = targetRow.locator('[data-slot="section-header"]').first();
-		await summary.locator("[data-account-status]").waitFor();
+		const targetRow = rows.filter({ has: summary });
+		const statusPill = summary.locator("[data-account-status] > *");
+		const usage = summary.getByText("Used by 1 app", { exact: true });
+		const [statusBox, usageBox] = await Promise.all([
+			statusPill.boundingBox(),
+			usage.boundingBox(),
+		]);
+		assert.ok(statusBox && usageBox);
 		assert.ok(
-			await summary.evaluate((node) =>
-				Boolean(
-					node
-						.querySelector("[data-account-status]")!
-						.compareDocumentPosition(node.querySelector("button")!) &
-					Node.DOCUMENT_POSITION_FOLLOWING,
-				),
-			),
-			`${label}: account state precedes details`,
+			Math.abs(
+				statusBox.y + statusBox.height / 2 - (usageBox.y + usageBox.height / 2),
+			) <= 2,
+			`${label}: status and usage share one line`,
 		);
-		await targetRow.getByRole("button", { name: `${target} details` }).click();
-		const actions = targetRow
-			.getByRole("button", { name: new RegExp(`^Actions for ${target}`) })
-			.first();
+		const actions = targetRow.getByRole("button", {
+			name: new RegExp(`^Actions for ${target}`),
+		});
 		const hitArea = await actions.boundingBox();
 		assert.ok(
-			hitArea && hitArea.width >= 44 && hitArea.height >= 44,
+			width > 375 || (hitArea && hitArea.width >= 44 && hitArea.height >= 44),
 			`${label}: actions button is a 44px target`,
 		);
 		// The menu opens from the keyboard and Escape returns focus to its button.
@@ -102,12 +99,57 @@ try {
 		);
 		assert.equal(overflow, 0, `${label}: horizontal overflow`);
 		await page.screenshot({
-			path: `${evidence}${owner}-${width}-${theme}.png`,
-			fullPage: true,
+			path: `${evidence}/${owner}-list-${width}-${theme}.png`,
 		});
+		await summary.click();
+		const panel = page.getByRole("dialog", { name: target, exact: true });
+		await panel
+			.getByRole("heading", { name: "Approvals", exact: true })
+			.waitFor();
+		const access = panel.getByRole("region", { name: "Access", exact: true });
+		await access.getByRole("switch").first().waitFor();
+		assert.equal(
+			await panel
+				.getByRole("heading", { name: "Used by", exact: true })
+				.count(),
+			1,
+		);
+		assert.equal(await access.getByRole("button", { name: /Save/ }).count(), 0);
+		const advanced = panel.getByRole("button", {
+			name: "Advanced",
+			exact: true,
+		});
+		assert.equal(await advanced.getAttribute("aria-expanded"), "false");
+		assert.equal(
+			await panel.getByRole("button", { name: "Check MCP services" }).count(),
+			0,
+		);
+		await page.screenshot({
+			path: `${evidence}/${owner}-detail-${width}-${theme}.png`,
+		});
+		await advanced.click();
+		const mcp = panel.getByRole("button", {
+			name: "Check MCP services",
+			exact: true,
+		});
+		await mcp.waitFor();
+		assert.equal(await mcp.count(), 1);
+		assert.equal(
+			await panel.evaluate(
+				(element) => element.scrollWidth - element.clientWidth,
+			),
+			0,
+		);
+		await page.keyboard.press("Escape");
+		await panel.waitFor({ state: "hidden" });
+		assert.ok(
+			await summary.evaluate((element) => element === document.activeElement),
+		);
 		await page.close();
 	}
-	console.log(`PASS: account list on a phone; screenshots in ${evidence}`);
+	console.log(
+		`PASS: account list and detail on desktop and phone; screenshots in ${evidence}`,
+	);
 } finally {
 	await browser.close();
 	await server.stop();

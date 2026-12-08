@@ -117,19 +117,21 @@ export function ConnectionResourceLimitsEditor({
 				</p>
 			) : null}
 			{save.isSuccess ? <p role="status">Resource limits saved.</p> : null}
-			<Button
-				className="w-fit"
-				disabled={disabled || !draft || (limited && !parsed.success)}
-				onClick={() => {
-					if (limited && !parsed.success) return;
-					save.mutate({
-						...input,
-						allowedResources: limited && parsed.success ? parsed.data : null,
-					});
-				}}
-			>
-				{save.isPending ? "Saving…" : "Save resource limits"}
-			</Button>
+			{current && (
+				<Button
+					className="w-fit"
+					disabled={disabled || (limited && !parsed.success)}
+					onClick={() => {
+						if (limited && !parsed.success) return;
+						save.mutate({
+							...input,
+							allowedResources: limited && parsed.success ? parsed.data : null,
+						});
+					}}
+				>
+					{save.isPending ? "Saving…" : "Save resource limits"}
+				</Button>
+			)}
 		</div>
 	);
 }

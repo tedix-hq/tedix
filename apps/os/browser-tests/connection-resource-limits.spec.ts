@@ -50,8 +50,8 @@ try {
 	await row
 		.getByRole("button", { name: "GitHub details", exact: true })
 		.click();
-	await row.getByRole("button", { name: "Details", exact: true }).click();
-	const control = row.getByRole("switch", {
+	const sheet = page.getByRole("dialog", { name: "GitHub" });
+	const control = sheet.getByRole("switch", {
 		name: "Limit repositories for GitHub",
 	});
 	await control.waitFor({ state: "visible" });
@@ -63,9 +63,9 @@ try {
 	);
 	if ((await control.getAttribute("aria-checked")) !== "true")
 		await control.click();
-	const field = row.getByRole("textbox", { name: "Allowed repositories" });
+	const field = sheet.getByRole("textbox", { name: "Allowed repositories" });
 	await field.fill("https://github.com/example/repo-x");
-	const save = row.getByRole("button", {
+	const save = sheet.getByRole("button", {
 		name: "Save resource limits",
 		exact: true,
 	});
@@ -75,8 +75,9 @@ try {
 		"malformed target cannot be saved",
 	);
 	await field.fill("example/repo-x");
+	assert.ok((await save.boundingBox())!.height >= 32, "save target height");
 	await save.click();
-	await row
+	await sheet
 		.getByRole("status")
 		.filter({ hasText: "Resource limits saved" })
 		.waitFor();
@@ -102,7 +103,7 @@ try {
 		(await control.boundingBox())!.height >= 24,
 		"switch target height",
 	);
-	assert.ok((await save.boundingBox())!.height >= 32, "save target height");
+	assert.equal(await save.count(), 0, "save is hidden after readback");
 	assert.deepEqual(errors, [], "no page errors");
 	await field.scrollIntoViewIfNeeded();
 	await page.screenshot({

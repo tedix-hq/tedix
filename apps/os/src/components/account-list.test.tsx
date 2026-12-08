@@ -110,16 +110,22 @@ async function render(
 	return props;
 }
 
-function button(label: string, parent: ParentNode = host) {
+function sheet() {
+	return document.querySelector<HTMLElement>('[data-kumo-component="Sheet"]')!;
+}
+
+function button(label: string, parent: ParentNode = sheet() ?? host) {
 	return [...parent.querySelectorAll<HTMLButtonElement>("button")].find(
 		(item) => item.textContent?.trim() === label,
 	);
 }
 
 async function expand(name = "Outlook Calendar") {
-	const trigger = host.querySelector<HTMLButtonElement>(
-		`button[aria-label="${name} details"]`,
-	)!;
+	const trigger = [
+		...host.querySelectorAll<HTMLButtonElement>(
+			'button[aria-haspopup="dialog"]',
+		),
+	].find((item) => item.getAttribute("aria-label")?.startsWith(name))!;
 	await act(async () => trigger.click());
 }
 
@@ -134,7 +140,7 @@ async function openActions(label: string) {
 }
 
 async function details() {
-	await act(async () => button("Details")!.click());
+	await act(async () => button("Advanced")!.click());
 }
 
 describe("account list model", () => {
@@ -248,10 +254,9 @@ it("places Who can use this in account details for either owner", async () => {
 		),
 	});
 	await expand();
-	await details();
-	expect(host.textContent).toContain("Who can use this");
+	expect(sheet().textContent).toContain("Who can use this");
 	expect(
-		host.querySelector(`[data-grants-for="${named.connectionInstanceId}"]`),
+		sheet().querySelector(`[data-grants-for="${named.connectionInstanceId}"]`),
 	).not.toBeNull();
 
 	await act(async () => root?.unmount());
@@ -261,9 +266,8 @@ it("places Who can use this in account details for either owner", async () => {
 		renderConsumerGrants: () => <span>Personal grant controls</span>,
 	});
 	await expand();
-	await details();
-	expect(host.textContent).toContain("Who can use this");
-	expect(host.textContent).toContain("Personal grant controls");
+	expect(sheet().textContent).toContain("Who can use this");
+	expect(sheet().textContent).toContain("Personal grant controls");
 
 	await act(async () => root?.unmount());
 	root = undefined;
@@ -272,12 +276,11 @@ it("places Who can use this in account details for either owner", async () => {
 		renderConsumerGrants: () => null,
 	});
 	await expand();
-	await details();
-	expect(host.textContent).not.toContain("Who can use this");
+	expect(sheet().textContent).not.toContain("Who can use this");
 });
 
 describe("account list rows", () => {
-	it("shows one status closed, the accounts open, and everything else behind Details", async () => {
+	it("opens the account sheet with key sections and Advanced closed", async () => {
 		const access = {
 			...base,
 			toolCapabilities: [
@@ -308,107 +311,58 @@ describe("account list rows", () => {
 		await render([access]);
 		const row = host.querySelector('[data-account-group="ms-calendar"]')!;
 		expect(row.querySelectorAll("[data-account-status]")).toHaveLength(1);
+		expect(row.textContent).toContain("Used by 1 app");
 		await expand();
-		expect(row.querySelectorAll("[data-account-status]")).toHaveLength(1);
-		expect(host.textContent).toContain("Used by Microsoft graph calendar");
-		expect(button("Add account")).toBeDefined();
-		for (const hidden of [
-			"Last checked",
-			"Tedix keeps your",
-			"Access",
-			"client_credentials",
-			"user@example.com",
-			"microsoft-graph-calendar-f9ab445d",
-		])
-			expect(host.textContent).not.toContain(hidden);
-		expect(host.textContent).toContain("What Tedix can do with it");
-		expect(host.textContent).toContain(
-			"Read: Read events. Requires account access.",
+		const panel = sheet();
+		expect(row.querySelector('[role="dialog"]')).toBeNull();
+		expect(panel.querySelectorAll("section[aria-labelledby]")).toHaveLength(4);
+		expect(panel.querySelector('[aria-label="Choose an account"]')).toBeNull();
+		expect(
+			panel.querySelector('a[href="/apps/calendar-app"]')?.textContent,
+		).toBe("Microsoft graph calendar");
+		expect(panel.textContent).toContain("Last checked");
+		expect(panel.textContent).toContain(
+			"Tedix asks for approval before running Send invitations.",
 		);
-		expect(host.textContent).toContain(
-			"Create and edit: Create events. Requires account access.",
-		);
-		expect(host.textContent).toContain(
-			"Approval required: Send invitations. Tedix asks before running these tools, even for read requests they can handle.",
-		);
-		expect(host.textContent).not.toContain("Tedix keeps your");
+		expect(button("Advanced")?.getAttribute("aria-expanded")).toBe("false");
+		expect(panel.textContent).not.toContain("client_credentials M2M");
 		await details();
-		expect(host.textContent).toContain(
-			"You can sign in with more than one account",
-		);
-		expect(host.textContent).toContain("client_credentials M2M");
-		expect(host.textContent).toContain("microsoft-graph-calendar-f9ab445d");
-		expect(host.textContent).toContain("MCP service not checked");
+		expect(panel.textContent).toContain("client_credentials M2M");
+		expect(panel.textContent).toContain("microsoft-graph-calendar-f9ab445d");
+		expect(panel.textContent).toContain("MCP service not checked");
 	});
 
-	it("separates and wraps long app references and service health", async () => {
+	it("checks every distinct MCP service with one action", async () => {
 		const longSlug = `calendar-${"x".repeat(96)}`;
-		await render(
-			[
-				{
-					...base,
-					references: [
-						{ appId: "long-app", appSlug: longSlug, source: "app" },
-						{ appId: "short-app", appSlug: "calendar", source: "app" },
-					],
-				},
-			],
+		const props = await render([
 			{
-				serviceHealth: {
-					[provider.appId]: {
-						status: "healthy",
-						appSlug: longSlug,
-						toolCount: 12,
-						detail: `${longSlug}'s MCP protocol service passed every check.`,
-					},
-				},
+				...base,
+				references: [
+					{ appId: "long-app", appSlug: longSlug, source: "app" },
+					{ appId: "short-app", appSlug: "calendar", source: "app" },
+					{ appId: "long-app", appSlug: longSlug, source: "app" },
+				],
 			},
-		);
+		]);
 		await expand();
 		await details();
-
-		const references = host.querySelector<HTMLElement>(
-			"[data-connection-app-identifiers]",
-		)!;
-		const health = host.querySelector<HTMLElement>(
-			"[data-connection-service-health]",
-		)!;
-		expect(references.textContent).toContain(longSlug);
-		expect(references.className).toContain("[overflow-wrap:anywhere]");
-		expect(health.textContent).toContain("MCP healthy");
-		expect(health.textContent).toContain(longSlug);
-		expect(health.className).toContain("[overflow-wrap:anywhere]");
-		const referencesRow = references.closest("dd")?.parentElement;
-		const healthRow = health.closest("dd")?.parentElement;
-		expect(referencesRow).not.toBe(healthRow);
-		expect(referencesRow?.querySelector("dt")?.textContent).toBe(
-			"App identifiers",
-		);
-		expect(healthRow?.querySelector("dt")?.textContent).toBe("App service");
-		const checkButton = button(`Check ${longSlug}`)!;
-		expect(checkButton.className).toContain("whitespace-normal");
-		expect(checkButton.className).toContain("[overflow-wrap:anywhere]");
-	});
-
-	it("lists every account of a multi-account provider under one row", async () => {
-		const mail = {
-			...named,
-			provider: { ...provider, appId: "ms-mail", name: "Microsoft Graph Mail" },
-			instanceLabel: "Mail account",
-		};
-		await render([base, named, mail]);
-		await expand();
-		const calendar = host.querySelector('[data-account-group="ms-calendar"]')!;
-		expect(calendar.textContent).toContain("Default account");
-		expect(calendar.textContent).toContain("Work account");
-		expect(calendar.textContent).not.toContain("Mail account");
+		expect(
+			sheet().querySelector("[data-connection-app-identifiers]")?.textContent,
+		).toContain(longSlug);
+		expect(
+			sheet().querySelector("[data-connection-service-health]")?.textContent,
+		).toContain("MCP service not checked");
+		await act(async () => button("Check MCP services")!.click());
+		expect(props.onCheckService).toHaveBeenCalledExactlyOnceWith([
+			"calendar",
+			longSlug,
+		]);
 	});
 
 	it.each(["Rename", "Reconnect", "Disconnect"])(
 		"routes %s through the exact named account",
 		async (action) => {
 			const props = await render([base, named]);
-			await expand();
 			const menu = await openActions("Work account");
 			const target = menu.find((item) => item.textContent?.trim() === action);
 			expect(target).toBeDefined();
@@ -425,8 +379,10 @@ describe("account list rows", () => {
 
 	it("routes Add account to the exact provider", async () => {
 		const props = await render([base, named]);
-		await expand();
-		await act(async () => button("Add account")!.click());
+		const menu = await openActions("Work account");
+		await act(async () =>
+			menu.find((item) => item.textContent === "Add account")!.click(),
+		);
 		expect(props.onAdd).toHaveBeenCalledWith(provider);
 	});
 
@@ -446,11 +402,10 @@ describe("account list rows", () => {
 			{ owner: "organization" },
 		);
 		await expand();
-		expect(host.textContent).toContain("Connected by user@example.com");
-		expect(button("Add account")).toBeUndefined();
 		await details();
-		expect(host.textContent).toContain("One account");
-		expect(host.textContent).toContain("Tedix keeps one key per owner");
+		expect(sheet().textContent).toContain("Connected byuser@example.com");
+		expect(sheet().textContent).toContain("One account");
+		expect(sheet().textContent).toContain("Tedix keeps one key per owner");
 	});
 
 	it("shows the organization account policy control only to admins", async () => {
@@ -462,11 +417,11 @@ describe("account list rows", () => {
 		await expand();
 		await details();
 		expect(
-			host.querySelector(
+			sheet().querySelector(
 				'[aria-label="Accounts allowed for Outlook Calendar"]',
 			),
 		).not.toBeNull();
-		expect(host.textContent).toContain("Several accounts");
+		expect(sheet().textContent).toContain("Allow multiple accounts");
 	});
 
 	it("keeps unchecked accounts neutral and offers a manual check", async () => {
@@ -480,15 +435,11 @@ describe("account list rows", () => {
 		).not.toBeNull();
 		expect(host.textContent).not.toContain("Needs attention");
 		expect(button("Reconnect")).toBeUndefined();
-		await expand();
 		expect(
-			row.querySelectorAll(
-				'[data-account-row] [data-account-status="unchecked"]',
-			),
+			host.querySelectorAll('[data-account-status="unchecked"]'),
 		).toHaveLength(2);
+		await expand();
 		expect(button("Connect")).toBeUndefined();
-		expect(host.textContent).not.toContain("Not connected");
-		await details();
 		await act(async () => button("Check now")!.click());
 		expect(props.onCheck).toHaveBeenCalledOnce();
 	});
@@ -511,26 +462,32 @@ describe("account list rows", () => {
 			groups.map((group) => group.getAttribute("data-account-group")),
 		).toEqual(["ms-mail", "ms-calendar"]);
 		expect(groups[0]!.textContent).toContain("Sign-in expired");
+		await expand("Outlook Mail");
 		await act(async () => button("Reconnect")!.click());
 		expect(props.onReconnect).toHaveBeenCalledOnce();
 		expect(
-			[...host.querySelectorAll("button")].filter(
+			[...sheet().querySelectorAll("button")].filter(
 				(item) => item.textContent?.trim() === "Reconnect",
 			),
 		).toHaveLength(1);
 	});
 
 	it("keeps management actions disabled without permission", async () => {
-		const props = await render([base, named], { canManage: () => false });
-		await expand();
+		const props = await render([base, named], {
+			canManage: () => false,
+			canAdd: () => false,
+		});
 		const menu = await openActions("Work account");
 		expect(menu.map((item) => item.textContent?.trim())).toEqual([
+			"Check now",
 			"Reconnect",
 			"Rename",
 			"Disconnect",
 		]);
 		expect(
-			menu.every((item) => item.getAttribute("aria-disabled") === "true"),
+			menu
+				.slice(1)
+				.every((item) => item.getAttribute("aria-disabled") === "true"),
 		).toBe(true);
 		expect(props.onDisconnect).not.toHaveBeenCalled();
 	});
@@ -545,7 +502,8 @@ describe("account list rows", () => {
 		const props = await render([row]);
 		await expand();
 		expect(
-			host.querySelector('[data-app-account="second-calendar"]')?.textContent,
+			sheet().querySelector('[data-app-account="second-calendar"]')
+				?.textContent,
 		).toContain("Second calendar uses no account yet");
 		await act(async () =>
 			button("Use Work account for Second calendar")!.click(),
@@ -613,21 +571,29 @@ describe("account list rows", () => {
 		expect(rows).toHaveLength(2);
 		const [first, other] = rows.map((row) => row.textContent ?? "");
 		expect(first).toContain("owner@example.com");
-		expect(first).toContain("Used by Google Gmail");
+		expect(first).toContain("Used by 1 app");
 		expect(other).toContain("sam@example.com");
-		expect(other).toContain("Account · Used by Google Gmail Tedix");
+		expect(other).toContain("Used by 1 app");
+		expect(
+			sheet().querySelector('[aria-label="Choose an account"]'),
+		).not.toBeNull();
 		expect(other).toContain("Connected · Limited access");
 		expect(
-			host.querySelector('[data-app-account="google-gmail"]')?.textContent,
+			sheet().querySelector('[data-app-account="google-gmail"]')?.textContent,
 		).toContain("Google Gmail uses owner@example.com");
 		expect(
-			host.querySelector('[data-app-account="google-gmail-tedix"]')
+			sheet().querySelector('[data-app-account="google-gmail-tedix"]')
 				?.textContent,
 		).toContain("Google Gmail Tedix uses sam@example.com");
 		await act(async () =>
 			button("Use sam@example.com for Google Gmail")!.click(),
 		);
-		const dialog = document.querySelector('[role="dialog"]')!;
+		const dialog =
+			[...document.querySelectorAll('[role="dialog"]')].find(
+				(item) =>
+					item.textContent?.includes("Google Gmail will use sam@example.com") &&
+					!item.hasAttribute("data-kumo-component"),
+			) ?? [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
 		expect(dialog.textContent).toContain(
 			"Google Gmail will use sam@example.com",
 		);
@@ -647,9 +613,8 @@ describe("account list rows", () => {
 			onSetAccessCheck: vi.fn(),
 		});
 		await expand();
-		await details();
-		expect(host.textContent).toContain("Check each person's access");
-		expect(host.querySelector('[data-access-check="on"]')).not.toBeNull();
+		expect(sheet().textContent).toContain("Check each person's access");
+		expect(sheet().querySelector('[data-access-check="on"]')).not.toBeNull();
 		expect(button("Use default")).toBeUndefined();
 		await act(async () => button("Turn off")!.click());
 		expect(props.onSetAccessCheck).toHaveBeenCalledWith(row, false);
@@ -667,8 +632,7 @@ describe("account list rows", () => {
 			onSetAccessCheck: vi.fn(),
 		});
 		await expand();
-		await details();
-		expect(host.textContent).toContain("set by an admin");
+		expect(sheet().textContent).toContain("set by an admin");
 		expect(button("Turn on")!.disabled).toBe(true);
 		expect(button("Use default")!.disabled).toBe(true);
 		expect(props.onSetAccessCheck).not.toHaveBeenCalled();

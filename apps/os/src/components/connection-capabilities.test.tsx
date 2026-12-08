@@ -176,13 +176,14 @@ describe("capability setup links across every unconfigured surface", () => {
 					)!
 					.click(),
 			);
-			expect(host.querySelector("[data-connection-capability]")).toBeNull();
-			const permissions = [...host.querySelectorAll("button")].find(
+			const panel = document.querySelector('[data-kumo-component="Sheet"]')!;
+			expect(panel.querySelector("[data-connection-capability]")).toBeNull();
+			const permissions = [...panel.querySelectorAll("button")].find(
 				(button) => button.textContent?.trim() === "Permissions",
 			)!;
 			await act(async () => permissions.click());
 			for (const capability of capabilities) {
-				const element = host.querySelector(
+				const element = panel.querySelector(
 					`[data-connection-capability="${capability.id}"]`,
 				);
 				expect(element, `${owner}: missing ${capability.label}`).not.toBeNull();

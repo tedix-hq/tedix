@@ -130,20 +130,17 @@ async function mount({
 	return { host, client, button, click };
 }
 
-it("defaults to everyone with the switch checked and saves the provider-level policy", async () => {
+it("shows Save only while the organization policy has unsaved changes", async () => {
 	const view = await mount();
 	const toggle = view.host.querySelector<HTMLElement>('[role="switch"]')!;
 	expect(toggle.getAttribute("aria-checked")).toBe("true");
 	expect(view.host.textContent).toContain("Everyone in the organization");
-	expect(view.host.textContent).not.toContain(
-		"If no one is selected, this connection cannot be used.",
-	);
-	await view.click(view.button("Save who can use this"));
-	expect(mocks.setConsumerGrants.mock.calls[0]![0]).toEqual({
-		providerId,
-		scope: "tenant",
-		policy: { mode: "all" },
-	});
+	expect(view.button("Save who can use this")).toBeUndefined();
+	await view.click(toggle);
+	expect(view.button("Save who can use this")).toBeDefined();
+	await view.click(toggle);
+	expect(view.button("Save who can use this")).toBeUndefined();
+	expect(mocks.setConsumerGrants).not.toHaveBeenCalled();
 });
 
 it("edits the owner's own rule for a personal account", async () => {
@@ -153,9 +150,7 @@ it("edits the owner's own rule for a personal account", async () => {
 	expect(view.host.textContent).toContain(
 		"Tedis, skills and connected agents working for you",
 	);
-	expect(view.host.textContent).toContain(
-		"You can always use this account yourself; other members cannot.",
-	);
+	expect(view.host.textContent).toContain("You always have access.");
 	expect(view.host.textContent).not.toContain("Everyone in the organization");
 	await view.click(toggle);
 	expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -212,6 +207,9 @@ it("keeps selections after a failed save and fences non-admin changes", async ()
 	const view = await mount({
 		policy: { mode: "selected", tediIds: [tediId], skills: [] },
 	});
+	const skill =
+		view.host.querySelectorAll<HTMLElement>('[role="checkbox"]')[1]!;
+	await view.click(skill.parentElement!.querySelector("input")!);
 	await view.click(view.button("Save who can use this"));
 	expect(view.host.textContent).toContain("Your selections are kept");
 	expect(
@@ -224,7 +222,7 @@ it("keeps selections after a failed save and fences non-admin changes", async ()
 	expect(
 		readOnly.host.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled,
 	).toBe(true);
-	expect(readOnly.button("Save who can use this").disabled).toBe(true);
+	expect(readOnly.button("Save who can use this")).toBeUndefined();
 	expect(readOnly.host.textContent).toContain("Only an organization admin");
 });
 
@@ -232,6 +230,6 @@ it("requires a successful fresh read before saving and offers retry", async () =
 	mocks.getConsumerGrants.mockRejectedValueOnce(new Error("unavailable"));
 	const view = await mount({ seedPolicy: false });
 	expect(view.host.textContent).toContain("Access settings are unavailable");
-	expect(view.button("Save who can use this").disabled).toBe(true);
+	expect(view.button("Save who can use this")).toBeUndefined();
 	expect(view.button("Retry")).toBeDefined();
 });

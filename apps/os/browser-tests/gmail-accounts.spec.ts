@@ -3,14 +3,8 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Journey: a person opens their accounts with two Gmail accounts and a Google
-// Sheets account, one missing a Google permission, on a phone (375px) and a
-// desktop (1280px); the account statuses and the disclosure carets line up, the
-// permission list opens from the keyboard with its "Set up Identity" link, and
-// nothing scrolls sideways. Rows reflow at 640px, so both widths stay. Which
-// addresses, defaults and apps each row names belongs to
-// src/components/account-list.test.tsx. On the phone, cancelling a proposed
-// mailbox switch keeps Gmail bound to the original mailbox.
+// Two Gmail accounts keep their own status, permissions, and app assignment
+// when switching accounts at phone and desktop widths.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/gmail-accounts/", import.meta.url).pathname;
@@ -145,100 +139,50 @@ try {
 		const gmail = page.locator(
 			'[aria-label="Connected accounts"] > li[data-account-group="google-gmail"]',
 		);
-		await gmail.waitFor();
+		await gmail.nth(1).waitFor();
 		await page.evaluate(() => document.fonts.ready);
-		await page.getByRole("button", { name: "Gmail details" }).click();
-		const accounts = gmail.locator("li[data-account-row]");
-		await accounts.nth(1).waitFor();
-		const [owner, second] = [accounts.nth(0), accounts.nth(1)];
-		const opened = await gmail.innerText();
-		// The Badge adapter's display: contents wrapper has no layout box.
-		const statusPill = "[data-account-status] > *";
-		const firstStatus = await owner
-			.locator(statusPill)
-			.filter({ hasText: /^Connected$/ })
-			.boundingBox();
-		const secondStatus = await second
-			.locator(statusPill)
-			.filter({ hasText: /^Connected · Limited access$/ })
-			.boundingBox();
-		assert.ok(firstStatus, `${label}: default account status is visible`);
-		assert.ok(secondStatus, `${label}: second account status is visible`);
-		assert.ok(
-			Math.abs(firstStatus.x - secondStatus.x) <= 1,
-			`${label}: account statuses align`,
-		);
-		assert.ok(
-			await second
-				.getByRole("button", { name: "Reconnect Gmail sam@solstice.example" })
-				.isVisible(),
-		);
+		const owner = gmail.filter({ hasText: "owner@solstice.example" });
+		const second = gmail.filter({ hasText: "sam@solstice.example" });
+		assert.match(await owner.innerText(), /Connected.*1 app/s);
+		assert.match(await second.innerText(), /Limited.*1 app/s);
+		await second
+			.getByRole("button", { name: "Gmail sam@solstice.example details" })
+			.click();
+		const panel = page.getByRole("dialog", { name: "Gmail", exact: true });
+		await panel
+			.getByRole("button", { name: "Reconnect Gmail sam@solstice.example" })
+			.waitFor();
+		const picker = panel.getByRole("combobox", { name: "Choose an account" });
+		assert.match(await picker.innerText(), /sam@solstice.example/);
+		await picker.click();
+		await page
+			.getByRole("option", { name: "owner@solstice.example (default)" })
+			.click();
+		await panel
+			.getByRole("link", { name: "Google Gmail", exact: true })
+			.waitFor();
+		await picker.click();
+		await page
+			.getByRole("option", { name: "sam@solstice.example", exact: true })
+			.click();
+
 		const googleWording = "See your primary Google Account email address";
-		assert.ok(
-			!opened.includes(googleWording),
-			`${label}: consent wording starts hidden`,
-		);
-		const permissionTrigger = second.getByRole("button", {
-			name: "Permissions for sam@solstice.example",
-		});
-		await permissionTrigger.press("Enter");
-		assert.ok(
-			await second.getByText(googleWording, { exact: true }).isVisible(),
-		);
 		assert.equal(
-			await second
+			await panel.getByText(googleWording, { exact: true }).count(),
+			0,
+		);
+		await panel
+			.getByRole("button", { name: "Permissions", exact: true })
+			.press("Enter");
+		await panel.getByText(googleWording, { exact: true }).waitFor();
+		assert.equal(
+			await panel
 				.getByRole("link", { name: "Set up Identity" })
 				.getAttribute("href"),
 			"/account/connections?connect=google-gmail&connectionInstanceId=00000000-0000-4000-8000-0000000000a2&capability=identity",
 		);
-		await permissionTrigger.press("Enter");
-
-		const sheets = page.locator('[data-account-group="google-sheets"]');
-		const sheetsTrigger = sheets.getByRole("button", {
-			name: "Google Sheets details",
-		});
-		const gmailCaret = await gmail
-			.getByRole("button", { name: "Gmail details" })
-			.locator(":scope > svg")
-			.boundingBox();
-		const sheetsCaret = await sheetsTrigger
-			.locator(":scope > svg")
-			.boundingBox();
-		assert.ok(gmailCaret && sheetsCaret);
-		assert.ok(
-			Math.abs(gmailCaret.x - sheetsCaret.x) <= 1,
-			`${label}: disclosure buttons align with or without Reconnect`,
-		);
-		await sheetsTrigger.click();
-		assert.equal(await sheets.locator("[data-account-status]").count(), 1);
-		assert.equal(
-			await sheets.getByRole("button", { name: /^Reconnect/ }).count(),
-			1,
-		);
-		assert.ok(!(await sheets.innerText()).includes(googleWording));
-		await gmail.evaluate((element) =>
-			element.scrollIntoView({ block: "center" }),
-		);
-		await page.screenshot({
-			path: `${evidence}gmail-sheets-${width}-${theme}.png`,
-			animations: "disabled",
-		});
-		await sheets
-			.getByRole("button", { name: "Permissions", exact: true })
-			.click();
-		assert.ok(
-			await sheets.getByText(googleWording, { exact: true }).isVisible(),
-		);
-		assert.ok(
-			await sheets.getByRole("link", { name: "Set up Identity" }).isVisible(),
-		);
-
-		await sheets.screenshot({
-			path: `${evidence}sheets-permissions-${width}-${theme}.png`,
-			animations: "disabled",
-		});
 		if (width === 375) {
-			await gmail
+			await panel
 				.getByRole("button", {
 					name: "Use sam@solstice.example for Google Gmail",
 				})
@@ -246,21 +190,42 @@ try {
 			const switchAccount = page.getByRole("dialog", {
 				name: "Change the account for Google Gmail?",
 			});
-			assert.ok(
-				(await switchAccount.innerText()).includes(
-					"Google Gmail will use sam@solstice.example",
-				),
-				`${label}: switching confirms the account and the app`,
+			assert.match(
+				await switchAccount.innerText(),
+				/Google Gmail will use sam@solstice.example/,
 			);
 			await switchAccount.getByRole("button", { name: "Cancel" }).click();
 			await switchAccount.waitFor({ state: "hidden" });
-			assert.ok(
-				(
-					await gmail.locator('[data-app-account="google-gmail"]').innerText()
-				).includes("Google Gmail uses owner@solstice.example"),
-				`${label}: cancelling keeps the app on its original mailbox`,
+			assert.match(
+				await panel.locator('[data-app-account="google-gmail"]').innerText(),
+				/Google Gmail uses owner@solstice.example/,
 			);
 		}
+		await panel.getByRole("button", { name: "Close", exact: true }).click();
+		await panel.waitFor({ state: "hidden" });
+
+		await page.getByRole("button", { name: "Google Sheets details" }).click();
+		const sheets = page.getByRole("dialog", {
+			name: "Google Sheets",
+			exact: true,
+		});
+		await sheets.getByRole("button", { name: /^Reconnect/ }).waitFor();
+		assert.equal(
+			await sheets.getByRole("combobox", { name: "Choose an account" }).count(),
+			0,
+		);
+		assert.equal(
+			await sheets.getByText(googleWording, { exact: true }).count(),
+			0,
+		);
+		await sheets
+			.getByRole("button", { name: "Permissions", exact: true })
+			.click();
+		await sheets.getByText(googleWording, { exact: true }).waitFor();
+		await sheets.getByRole("link", { name: "Set up Identity" }).waitFor();
+		await page.screenshot({
+			path: `${evidence}/sheets-permissions-${width}-${theme}.png`,
+		});
 
 		const overflow = await page.evaluate(
 			() => document.documentElement.scrollWidth - innerWidth,

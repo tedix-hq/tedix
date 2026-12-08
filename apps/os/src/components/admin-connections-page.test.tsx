@@ -286,17 +286,14 @@ describe("Account-first personal integration", () => {
 				),
 			);
 			expect(host.textContent).toContain("Sign-in not finished");
-			await act(async () =>
-				host!
-					.querySelector<HTMLButtonElement>(
-						'button[aria-label="Outlook Calendar details"]',
-					)!
-					.click(),
-			);
 			expect(host.textContent).toContain("Shared");
-			const add = [...host.querySelectorAll("button")].find((b) =>
-				b.textContent?.includes("Add account"),
-			);
+			const actions = host.querySelector<HTMLButtonElement>(
+				'button[aria-label="Actions for Outlook Calendar Shared"]',
+			)!;
+			await act(async () => actions.click());
+			const add = [
+				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+			].find((item) => item.textContent?.trim() === "Add account");
 			if (canManage) {
 				expect(add).toBeDefined();
 				await act(async () => add!.click());
@@ -307,10 +304,8 @@ describe("Account-first personal integration", () => {
 			} else {
 				expect(add).toBeUndefined();
 				expect(
-					[...host.querySelectorAll("button")].find(
-						(b) => b.textContent === "Connect",
-					)!.disabled,
-				).toBe(true);
+					recoveryButton(document, "Connect").getAttribute("aria-disabled"),
+				).toBe("true");
 			}
 		},
 	);
@@ -336,12 +331,12 @@ describe("Account-first personal integration", () => {
 				)!
 				.click(),
 		);
-		const connect = host.querySelector<HTMLButtonElement>(
+		const connect = document.querySelector<HTMLButtonElement>(
 			'button[aria-label="Connect Outlook Calendar Work account"]',
 		)!;
 		await act(async () => connect.click());
 		expect(state.connect).not.toHaveBeenCalled();
-		const review = document.querySelector('[role="dialog"]')!;
+		const review = document.querySelectorAll('[role="dialog"]').item(1)!;
 		expect(review.textContent).toContain("Tedix keeps your");
 		const proceed = [...review.querySelectorAll("button")].find(
 			(button) => button.textContent === "Continue",
@@ -410,17 +405,11 @@ describe("Account-first personal integration", () => {
 			),
 		);
 		expect(host.textContent).toContain("2 of 2 shown");
-		await act(async () =>
-			host!
-				.querySelector<HTMLButtonElement>(
-					'button[aria-label="Outlook Calendar details"]',
-				)!
-				.click(),
-		);
-		const add = [...host.querySelectorAll("button")].find((button) =>
-			button.textContent?.includes("Add account"),
+		const actions = host.querySelector<HTMLButtonElement>(
+			'button[aria-label^="Actions for Outlook Calendar"]',
 		)!;
-		await act(async () => add.click());
+		await act(async () => actions.click());
+		await act(async () => recoveryButton(document, "Add account").click());
 		expect(state.add).toHaveBeenCalledWith({
 			appId: "microsoft-graph-ca-tedix-oauth",
 			effectiveScope: "user",
@@ -561,7 +550,7 @@ async function openDetails(page: ParentNode, name: string) {
 	);
 	expect(trigger, `${name} details`).not.toBeNull();
 	await act(async () => trigger!.click());
-	await act(async () => recoveryButton(page, "Details").click());
+	return document.querySelector<HTMLElement>('[data-kumo-component="Sheet"]')!;
 }
 
 function recoveryButton(parent: ParentNode, label: string) {
@@ -653,9 +642,9 @@ describe("Disconnected account recovery matrix", () => {
 			// A never-connected default account has nothing to inspect yet; every
 			// other state exposes a permission setup link.
 			if (!(status === "missing" && kind !== "named_oauth")) {
-				await openDetails(page, name);
-				await act(async () => recoveryButton(page, "Permissions").click());
-				const link = page.querySelector<HTMLAnchorElement>(
+				const panel = await openDetails(page, name);
+				await act(async () => recoveryButton(panel, "Permissions").click());
+				const link = panel.querySelector<HTMLAnchorElement>(
 					'a[aria-label="Set up Read calendar"]',
 				);
 				expect(link?.getAttribute("href")).toBe(setupUrl);
@@ -667,7 +656,7 @@ describe("Disconnected account recovery matrix", () => {
 				capability: setup.get("capability")!,
 				connectionInstanceId: setup.get("connectionInstanceId") ?? undefined,
 			});
-			const review = document.querySelector('[role="dialog"]')!;
+			const review = [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
 			expect(review.textContent).toContain(
 				scope === "user"
 					? "Only you will be able to use this account"
@@ -686,7 +675,8 @@ describe("Disconnected account recovery matrix", () => {
 				await act(async () => proceed.click());
 				if (kind === "api_key") {
 					expect(
-						document.querySelector('[role="dialog"]')?.textContent,
+						[...document.querySelectorAll('[role="dialog"]')].at(-1)
+							?.textContent,
 					).toContain("Connect Acme Projects");
 					expect(recoveryButton(document, "Save key").disabled).toBe(true);
 					expect(state.connect).not.toHaveBeenCalled();
@@ -716,8 +706,15 @@ describe("Disconnected account recovery matrix", () => {
 			state.canManageOrg = personalOauth ? !allowed : allowed;
 			state.connect.mockResolvedValue(undefined);
 			const page = await mountRecoveryPage(scope);
+			const surface =
+				status === "missing" && kind !== "named_oauth"
+					? page
+					: await openDetails(
+							page,
+							kind === "api_key" ? "Acme Projects" : "Acme Calendar",
+						);
 			const action = recoveryButton(
-				page,
+				surface,
 				status === "missing" ? "Connect" : "Reconnect",
 			);
 			expect(
@@ -725,7 +722,9 @@ describe("Disconnected account recovery matrix", () => {
 			).toBe(!allowed);
 			await act(async () => action.click());
 			if (allowed) {
-				const review = document.querySelector('[role="dialog"]')!;
+				const review = [...document.querySelectorAll('[role="dialog"]')].at(
+					-1,
+				)!;
 				expect(review.textContent).toContain("Tedix keeps your");
 				if (status !== "missing")
 					expect(review.textContent).toContain("replaces the current");
@@ -742,37 +741,46 @@ describe("Disconnected account recovery matrix", () => {
 			else expect(state.connect).not.toHaveBeenCalled();
 			if (allowed && kind === "api_key")
 				expect(
-					document.querySelector('[role="dialog"]')?.textContent,
+					[...document.querySelectorAll('[role="dialog"]')].at(-1)?.textContent,
 				).toContain("Connect Acme Projects");
 			expect(state.mutate).not.toHaveBeenCalled();
 		},
 	);
 
 	it("keeps an unchecked MCP service separate from a mocked healthy service and an expired credential", async () => {
-		state.rows = [recoveryRow("api_key", "tenant", "expired")];
+		const target = recoveryRow("api_key", "tenant", "expired");
+		target.references.push({
+			appId: "another-app",
+			appSlug: "another-app",
+			source: "app",
+		});
+		state.rows = [target];
 		state.canManageOrg = true;
-		state.checkService.mockResolvedValue({
-			allPassed: true,
-			passCount: 3,
-			failCount: 0,
-			toolCount: 2,
+		state.checkService.mockImplementation(async ({ appSlug }) => {
+			if (appSlug === "another-app") throw new Error("Service unavailable");
+			return { allPassed: true, passCount: 3, failCount: 0, toolCount: 2 };
 		});
 		const page = await mountRecoveryPage("tenant");
-		expect(page.textContent).not.toContain("MCP");
-		await openDetails(page, "Acme Projects");
-		expect(page.textContent).toContain("MCP service not checked");
-		expect(page.textContent).not.toContain("MCP healthy");
-		await act(async () => recoveryButton(page, "Check app service").click());
-		expect(state.checkService).toHaveBeenCalledExactlyOnceWith({
-			appSlug: "acme-calendar",
-			authStrategy: "auto",
-			tasksExtension: "ignore",
-		});
-		expect(page.textContent).toContain("MCP healthy · 2 live tools");
-		expect(page.textContent).toContain("Key stopped working");
-		expect(page.textContent).toContain(
-			"Provider API tools and credential usability were not tested",
-		);
+		const panel = await openDetails(page, "Acme Projects");
+		expect(panel.textContent).not.toContain("MCP");
+		await act(async () => recoveryButton(panel, "Advanced").click());
+		expect(panel.textContent).toContain("MCP service not checked");
+		await act(async () => recoveryButton(panel, "Check MCP services").click());
+		expect(state.checkService.mock.calls.map(([input]) => input)).toEqual([
+			{
+				appSlug: "acme-calendar",
+				authStrategy: "auto",
+				tasksExtension: "ignore",
+			},
+			{
+				appSlug: "another-app",
+				authStrategy: "auto",
+				tasksExtension: "ignore",
+			},
+		]);
+		expect(panel.textContent).toContain("MCP healthy · 2 live tools");
+		expect(panel.textContent).toContain("MCP check unavailable");
+		expect(panel.textContent).toContain("Key stopped working");
 		expect(state.connect).not.toHaveBeenCalled();
 		expect(state.mutate).not.toHaveBeenCalled();
 	});
@@ -783,7 +791,6 @@ describe("Disconnected account recovery matrix", () => {
 		state.rows = [named];
 		state.canManage = true;
 		const page = await mountRecoveryPage("user");
-		await openDetails(page, "Outlook Calendar");
 		const actions = page.querySelector<HTMLButtonElement>(
 			'button[aria-label="Actions for Outlook Calendar Work account"]',
 		)!;
@@ -804,12 +811,12 @@ describe("Disconnected account recovery matrix", () => {
 		named.accountState = "present";
 		state.rows = [named];
 		const page = await mountRecoveryPage("user");
-		await openDetails(page, "Outlook Calendar");
-		expect(page.textContent).toContain("Who can use this");
-		const editor = page.querySelector("[data-grants-scope]");
+		const panel = await openDetails(page, "Outlook Calendar");
+		expect(panel.textContent).toContain("Who can use this");
+		const editor = panel.querySelector("[data-grants-scope]");
 		expect(editor?.getAttribute("data-grants-scope")).toBe("user");
 		expect(editor?.getAttribute("data-can-manage")).toBe("true");
-		expect(page.textContent).not.toContain("Resource limit controls");
+		expect(panel.textContent).not.toContain("Resource limit controls");
 	});
 
 	it("wraps multi-field API key inputs in FormField with 16px spacing", async () => {

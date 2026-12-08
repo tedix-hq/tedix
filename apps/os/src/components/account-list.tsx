@@ -10,10 +10,9 @@ import {
 	CheckCircle,
 	DotsThree,
 	MinusCircle,
-	Plus,
 	Warning,
 } from "@phosphor-icons/react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { AppLogo } from "@/components/app-logo";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -55,10 +54,16 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import {
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetHeader,
+	SheetTitle,
+} from "@/components/kumo/sheet";
 import { Text } from "@/components/kumo/text";
 import { normalizeConsentPermissions } from "@/shared/consent-permissions";
 import { missingGoogleConsentLines } from "@/shared/google-consent-wording";
-import { ConnectionToolSummary } from "@/components/connection-tool-summary";
 
 type Reference = ConnectionInventoryRow["references"][number];
 export type AccountOwner = "organization" | "personal";
@@ -200,20 +205,6 @@ function accountName(row: ConnectionInventoryRow): string | null {
 		: null;
 }
 
-function accountFacts(row: ConnectionInventoryRow): string {
-	const apps = appNames(row.references);
-	return [
-		accountName(row),
-		apps.length
-			? `Used by ${listNames(apps)}`
-			: row.referencesComplete
-				? "No apps assigned"
-				: null,
-	]
-		.filter(Boolean)
-		.join(" · ");
-}
-
 /** Group by provider: attention, connected, unchecked; unconnected apps last. */
 export function groupAccounts(
 	rows: readonly ConnectionInventoryRow[],
@@ -262,7 +253,7 @@ export function groupAccounts(
 		);
 }
 
-export function connectionServiceSummary(
+function connectionServiceSummary(
 	serviceHealth: ServiceHealth | undefined,
 ): string {
 	if (!serviceHealth) return "MCP service not checked";
@@ -327,7 +318,7 @@ export interface AccountListProps {
 	isSettingAccessCheck?: boolean;
 	renderConsumerGrants?: (row: ConnectionInventoryRow) => ReactNode;
 	serviceHealth: Record<string, ServiceHealth | undefined>;
-	onCheckService: (providerId: string, appSlug: string) => void;
+	onCheckService: (appSlugs: string[]) => void;
 	/** Open "Available to connect" without a click (search, filters, empty list). */
 	availableOpen?: boolean;
 }
@@ -347,13 +338,19 @@ export function AccountList(props: AccountListProps) {
 			{active.length > 0 && (
 				<PageSection aria-label="Connected accounts">
 					<Collection aria-label="Connected accounts">
-						{active.map((group) => (
-							<AccountGroupRow
-								key={group.provider.appId}
-								{...props}
-								group={group}
-							/>
-						))}
+						{active.flatMap((group) =>
+							group.accounts.map((row) => (
+								<AccountGroupRow
+									key={JSON.stringify([
+										group.provider.appId,
+										row.connectionInstanceId,
+									])}
+									{...props}
+									group={group}
+									row={row}
+								/>
+							)),
+						)}
 					</Collection>
 				</PageSection>
 			)}
@@ -385,13 +382,20 @@ export function AccountList(props: AccountListProps) {
 	);
 }
 
-function ProviderLogo({ provider }: { provider: ConnectionProvider }) {
+function ProviderLogo({
+	provider,
+	className,
+}: {
+	provider: ConnectionProvider;
+	className?: string;
+}) {
 	return (
 		<AppLogo
 			id={provider.appId}
 			name={friendlyProviderName(provider)}
 			providerLogoUrl={provider.logoUrl}
 			size="sm"
+			className={className}
 			decorative
 		/>
 	);
@@ -404,17 +408,51 @@ const statusStyle = {
 	available: { icon: MinusCircle, variant: "secondary" },
 } as const;
 
-export function StatusLine({ status }: { status: AccountStatus }) {
+const compactStatusLabels: Record<string, string> = {
+	"Connected · Limited access": "Limited",
+	"Status not checked": "Unchecked",
+	"Sign-in expired": "Expired",
+	"Sign-in required": "Sign in",
+	"Sign-in not finished": "Incomplete",
+	"Key stopped working": "Key invalid",
+	"Access revoked": "Revoked",
+};
+
+export function StatusLine({
+	status,
+	compact = false,
+}: {
+	status: AccountStatus;
+	compact?: boolean;
+}) {
 	const { icon: Icon, variant } = statusStyle[status.kind];
 	return (
 		<Badge
 			data-account-status={status.kind}
 			variant={variant}
-			className="max-w-full gap-1 whitespace-normal text-left"
-			title={status.kind === "unchecked" ? status.reason : undefined}
+			className={
+				compact
+					? "shrink-0 gap-1 max-sm:px-1.5"
+					: "max-w-full gap-1 whitespace-normal text-left"
+			}
+			title={status.kind === "unchecked" ? status.reason : status.label}
 		>
-			<Icon aria-hidden className="size-3.5 shrink-0" />
-			<span>{status.label}</span>
+			<Icon
+				aria-hidden
+				className={
+					compact ? "hidden size-3.5 shrink-0 sm:block" : "size-3.5 shrink-0"
+				}
+			/>
+			{compact ? (
+				<>
+					<span className="hidden sm:inline">{status.label}</span>
+					<span className="type-tedix-caption sm:hidden">
+						{compactStatusLabels[status.label] ?? status.label}
+					</span>
+				</>
+			) : (
+				<span>{status.label}</span>
+			)}
 		</Badge>
 	);
 }
@@ -492,68 +530,136 @@ function AvailableRow({
 
 function AccountGroupRow({
 	group,
+	row,
 	...props
-}: AccountListProps & { group: AccountGroup }) {
+}: AccountListProps & { group: AccountGroup; row: ConnectionInventoryRow }) {
 	const [open, setOpen] = useState(false);
-	const descriptionId = useId();
-	const { provider, accounts, status } = group;
+	const [selectedId, setSelectedId] = useState(row.connectionInstanceId ?? "");
+	const trigger = useRef<HTMLButtonElement>(null);
+	const { provider, accounts } = group;
 	const name = friendlyProviderName(provider);
-	const single = accounts.length === 1 ? accounts[0]! : null;
-	const showStatus = single !== null || !open;
+	const label = accountLabel(row);
+	const status = accountStatus(row);
+	const count = new Set(row.references.map((reference) => reference.appId))
+		.size;
+	const usage = row.referencesComplete
+		? `${count} ${count === 1 ? "app" : "apps"}`
+		: count
+			? `${count}+ apps`
+			: null;
+	const selected =
+		accounts.find(
+			(account) => (account.connectionInstanceId ?? "") === selectedId,
+		) ?? row;
+
 	return (
-		<li data-account-group={provider.appId}>
-			<Collapsible open={open} onOpenChange={setOpen}>
-				<SectionHeader className="items-center px-3 py-2.5">
-					<SectionHeading>
-						{showStatus && (
-							<div id={`${descriptionId}-status`}>
-								<StatusLine status={status} />
-							</div>
-						)}
-						<div className="flex items-center gap-2">
+		<li
+			data-account-group={provider.appId}
+			data-account-row={row.connectionInstanceId ?? "default"}
+			className="flex items-center gap-1 p-1 sm:gap-2"
+		>
+			<Button
+				ref={trigger}
+				variant="ghost"
+				multiline
+				className="min-w-0 flex-1 justify-start gap-1.5 px-1.5 sm:gap-3 sm:px-2"
+				aria-label={
+					accounts.length > 1 ? `${name} ${label} details` : `${name} details`
+				}
+				aria-description={`${label}. ${status.label}. ${usage ? `Used by ${usage}` : "App usage unknown"}.`}
+				aria-haspopup="dialog"
+				aria-expanded={open}
+				onClick={() => {
+					setSelectedId(row.connectionInstanceId ?? "");
+					setOpen(true);
+				}}
+			>
+				<span className="shrink-0">
+					<ProviderLogo provider={provider} className="max-sm:size-5" />
+				</span>
+				<span className="flex min-w-0 flex-1 items-baseline gap-1.5 sm:gap-3">
+					<span className="min-w-0 shrink-0 truncate max-w-[60%]" title={name}>
+						{name}
+					</span>
+					<span
+						className="min-w-0 truncate font-normal text-kumo-subtle type-tedix-label"
+						title={label}
+					>
+						{label}
+					</span>
+				</span>
+				<StatusLine status={status} compact />
+				<span className="shrink-0 whitespace-nowrap font-normal text-kumo-subtle type-tedix-caption sm:min-w-24 sm:text-right">
+					{usage ? (
+						<>
+							<span className="max-sm:sr-only">Used by </span>
+							{usage}
+						</>
+					) : (
+						<span title="App usage unknown">Unknown</span>
+					)}
+				</span>
+			</Button>
+			<AccountActions row={row} status={status} props={props} />
+			<Sheet open={open} onOpenChange={setOpen}>
+				<SheetContent size="lg" finalFocus={trigger}>
+					<SheetHeader className="border-b border-kumo-line pe-16 sm:pe-16">
+						<div className="flex min-w-0 items-center gap-3">
 							<ProviderLogo provider={provider} />
 							<div className="min-w-0">
-								<Text weight="medium" className="wrap-anywhere">
-									{name}
-								</Text>
-								{!single && (
-									<Text
-										id={`${descriptionId}-count`}
-										role="label"
-										tone="secondary"
-									>
-										{accounts.length} accounts
-									</Text>
-								)}
+								<SheetTitle className="wrap-anywhere">{name}</SheetTitle>
+								<SheetDescription className="wrap-anywhere">
+									{accountLabel(selected)}
+								</SheetDescription>
 							</div>
 						</div>
-					</SectionHeading>
-					<SectionActions className="ms-auto justify-end">
-						{single && (
-							<PrimaryAction row={single} status={status} props={props} />
+					</SheetHeader>
+					<div className="grid gap-4 px-4 py-4 sm:px-6 sm:py-5">
+						{accounts.length > 1 && (
+							<div className="flex min-w-0 items-center gap-2">
+								<Select
+									value={selected.connectionInstanceId ?? ""}
+									onValueChange={(id) => {
+										if (id !== null) setSelectedId(id);
+									}}
+								>
+									<SelectTrigger
+										aria-label="Choose an account"
+										className="min-w-0 flex-1"
+									>
+										<SelectValue>{accountLabel(selected)}</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{accounts.map((account) => (
+											<SelectItem
+												key={account.connectionInstanceId ?? ""}
+												value={account.connectionInstanceId ?? ""}
+											>
+												{accountLabel(account)}
+												{(account.isDefault ?? !account.connectionInstanceId) &&
+												accountLabel(account) !== "Default account"
+													? " (default)"
+													: ""}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+								<AccountActions
+									row={selected}
+									status={accountStatus(selected)}
+									props={props}
+								/>
+							</div>
 						)}
-						<CollapsibleTrigger
-							className="group ms-0"
-							aria-label={`${name} details`}
-							aria-describedby={[
-								showStatus && `${descriptionId}-status`,
-								!single && `${descriptionId}-count`,
-							]
-								.filter(Boolean)
-								.join(" ")}
-						>
-							View accounts
-							<CaretDown
-								aria-hidden
-								className="size-3.5 shrink-0 group-aria-expanded:rotate-180"
-							/>
-						</CollapsibleTrigger>
-					</SectionActions>
-				</SectionHeader>
-				<CollapsibleDefaultContent>
-					<AccountDetails group={group} props={props} />
-				</CollapsibleDefaultContent>
-			</Collapsible>
+						<AccountDetails
+							key={selected.connectionInstanceId ?? ""}
+							row={selected}
+							accounts={accounts}
+							props={props}
+						/>
+					</div>
+				</SheetContent>
+			</Sheet>
 		</li>
 	);
 }
@@ -568,9 +674,11 @@ function AccountActions({
 	props: AccountListProps;
 }) {
 	const allowed = props.canManage(row);
-	const reconnect = status.kind === "connected" || status.kind === "unchecked";
+	const connect = status.kind === "attention" && status.action === "connect";
+	const canAdd =
+		connectionAccountMode(row.provider).mode === "multiple" &&
+		props.canAdd(row.provider);
 	const canDisconnect = Boolean(row.connection || row.connectionInstanceId);
-	if (!reconnect && !canDisconnect) return null;
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -589,14 +697,25 @@ function AccountActions({
 					{!allowed && (
 						<DropdownMenuLabel>{props.deniedReason(row)}</DropdownMenuLabel>
 					)}
-					{reconnect && (
+					<DropdownMenuItem disabled={props.isChecking} onClick={props.onCheck}>
+						Check now
+					</DropdownMenuItem>
+					{canAdd && (
 						<DropdownMenuItem
-							disabled={!allowed || props.isConnecting}
-							onClick={() => props.onReconnect(row)}
+							disabled={props.isConnecting}
+							onClick={() => props.onAdd(row.provider)}
 						>
-							Reconnect
+							Add account
 						</DropdownMenuItem>
 					)}
+					<DropdownMenuItem
+						disabled={!allowed || props.isConnecting}
+						onClick={() =>
+							connect ? props.onConnect(row) : props.onReconnect(row)
+						}
+					>
+						{connect ? "Connect" : "Reconnect"}
+					</DropdownMenuItem>
 					{row.connectionInstanceId && (
 						<DropdownMenuItem
 							disabled={!allowed}
@@ -617,65 +736,6 @@ function AccountActions({
 				</DropdownMenuGroup>
 			</DropdownMenuContent>
 		</DropdownMenu>
-	);
-}
-
-function AccountLine({
-	row,
-	multiple,
-	props,
-}: {
-	row: ConnectionInventoryRow;
-	multiple: boolean;
-	props: AccountListProps;
-}) {
-	const status = accountStatus(row);
-	const label = accountLabel(row);
-	const facts = accountFacts(row);
-	const connectedBy =
-		props.owner === "organization" ? row.connection?.connectedByEmail : null;
-	const isDefault = row.isDefault ?? !row.connectionInstanceId;
-	return (
-		<li
-			data-account-row={row.connectionInstanceId ?? "default"}
-			className="grid gap-1 py-2"
-		>
-			<SectionHeader className="items-center">
-				<SectionHeading>
-					{multiple && <StatusLine status={status} />}
-					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-						<Text weight="medium" className="min-w-0 wrap-anywhere">
-							{label}
-						</Text>
-						{isDefault && label !== "Default account" && (
-							<Badge variant="outline">Default</Badge>
-						)}
-					</div>
-				</SectionHeading>
-				<SectionActions>
-					{multiple && (
-						<PrimaryAction row={row} status={status} props={props} />
-					)}
-					<AccountActions row={row} status={status} props={props} />
-				</SectionActions>
-			</SectionHeader>
-			{facts && (
-				<Text
-					role="label"
-					tone="secondary"
-					className="wrap-anywhere"
-					data-account-facts
-				>
-					{facts}
-				</Text>
-			)}
-			{connectedBy && (
-				<Text role="label" tone="secondary" className="wrap-anywhere">
-					Connected by {connectedBy}
-				</Text>
-			)}
-			<PermissionDetails row={row} multiple={multiple} />
-		</li>
 	);
 }
 
@@ -700,34 +760,127 @@ function permissionState(
 	return "Not granted";
 }
 
+function DetailSection({
+	title,
+	children,
+}: {
+	title: string;
+	children: ReactNode;
+}) {
+	const id = useId();
+	return (
+		<section
+			aria-labelledby={id}
+			className="grid min-w-0 gap-2 border-b border-kumo-line pb-4"
+		>
+			<Text as="h3" id={id} weight="medium">
+				{title}
+			</Text>
+			{children}
+		</section>
+	);
+}
+
 function AccountDetails({
-	group,
+	row,
+	accounts,
 	props,
 }: {
-	group: AccountGroup;
+	row: ConnectionInventoryRow;
+	accounts: ConnectionInventoryRow[];
 	props: AccountListProps;
 }) {
-	const { provider, accounts } = group;
-	const name = friendlyProviderName(provider);
+	const status = accountStatus(row);
+	const checked = formatChecked(props.checkedAt);
+	const apps = new Map(
+		row.references.map((reference) => [reference.appId, reference]),
+	);
+	const grants = props.renderConsumerGrants?.(row);
+	const approvals = [
+		...new Set(
+			(row.toolCapabilities ?? [])
+				.filter(
+					({ riskTier }) => riskTier !== "read" && riskTier !== "bounded_write",
+				)
+				.map(({ label }) => label),
+		),
+	];
+
 	return (
-		<div className="grid min-w-0 gap-1 border-t border-kumo-line px-3 pb-2">
-			<Collection aria-label={`${name} accounts`} appearance="inline">
-				{accounts.map((row) => (
-					<AccountLine
-						key={row.connectionInstanceId ?? "default"}
-						row={row}
-						multiple={accounts.length > 1}
-						props={props}
-					/>
-				))}
-			</Collection>
-			<AccountAppSelection accounts={accounts} props={props} />
-			<ConnectionToolSummary
-				providerName={name}
-				capabilities={accounts.flatMap((row) => row.toolCapabilities ?? [])}
-			/>
-			<MoreDetails group={group} props={props} />
-		</div>
+		<>
+			<DetailSection title="Status">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<StatusLine status={status} />
+					<div className="flex flex-wrap gap-2">
+						<PrimaryAction row={row} status={status} props={props} />
+						<Button
+							size="sm"
+							variant="outline"
+							loading={props.isChecking}
+							disabled={props.isChecking}
+							onClick={props.onCheck}
+						>
+							Check now
+						</Button>
+					</div>
+				</div>
+				<Text role="label" tone="secondary">
+					{checked ? `Last checked ${checked}` : "Not checked yet"}
+				</Text>
+				{status.kind === "unchecked" && (
+					<Text tone="secondary">{status.reason}</Text>
+				)}
+				<PermissionDetails row={row} />
+			</DetailSection>
+			<DetailSection title="Used by">
+				{apps.size > 0 && (
+					<ul className="m-0 list-none p-0">
+						{[...apps.values()].map((app) => (
+							<li key={app.appId}>
+								<Link
+									href={`/apps/${encodeURIComponent(app.appId)}`}
+									className="flex w-fit items-center wrap-anywhere"
+								>
+									{appNames([app])[0]}
+								</Link>
+							</li>
+						))}
+					</ul>
+				)}
+				{!row.referencesComplete ? (
+					<Text tone="secondary">Some app usage could not be checked.</Text>
+				) : apps.size === 0 ? (
+					<Text tone="secondary">No apps use this account.</Text>
+				) : null}
+				<AccountAppSelection accounts={accounts} props={props} />
+			</DetailSection>
+			<DetailSection title="Access">
+				{grants != null && (
+					<div className="grid min-w-0 gap-2">
+						<Text role="label" weight="medium">
+							Who can use this account
+						</Text>
+						{grants}
+					</div>
+				)}
+				{row.accessCheck && (
+					<AccessCheck row={row} check={row.accessCheck} props={props} />
+				)}
+				{grants == null && !row.accessCheck && (
+					<Text tone="secondary">No access settings for this account.</Text>
+				)}
+			</DetailSection>
+			<DetailSection title="Approvals">
+				<Text tone="secondary">
+					{approvals.length
+						? `Tedix asks for approval before running ${new Intl.ListFormat(undefined, { type: "conjunction" }).format(approvals)}.`
+						: row.toolCapabilitiesComplete
+							? "No tools are listed as requiring approval."
+							: "Tool approval requirements are unavailable."}
+				</Text>
+			</DetailSection>
+			<MoreDetails row={row} props={props} />
+		</>
 	);
 }
 
@@ -754,15 +907,8 @@ function AccountAppSelection({
 	if (!apps.size) return null;
 	const referencesComplete = accounts.every((row) => row.referencesComplete);
 	return (
-		<section
-			className="grid gap-2 py-2"
-			aria-label="Which account each app uses"
-		>
-			<Text weight="medium">Which account each app uses</Text>
-			<Text role="body" tone="secondary">
-				Choose the account an app should use. To change who can use the account,
-				open Details.
-			</Text>
+		<section className="grid gap-2 py-2" aria-label="App account assignment">
+			<Text weight="medium">App account assignment</Text>
 			{[...apps.values()].map((app) => {
 				const name = appNames([app])[0];
 				const current = accounts.find((row) =>
@@ -846,13 +992,7 @@ function AccountAppSelection({
 	);
 }
 
-function PermissionDetails({
-	row,
-	multiple,
-}: {
-	row: ConnectionInventoryRow;
-	multiple: boolean;
-}) {
+function PermissionDetails({ row }: { row: ConnectionInventoryRow }) {
 	const capabilities = row.capabilities ?? [];
 	if (
 		!capabilities.length ||
@@ -865,12 +1005,7 @@ function PermissionDetails({
 	const lines = consentLines(row, missingPermissions(row));
 	return (
 		<Collapsible>
-			<CollapsibleTrigger
-				className="group w-fit"
-				aria-label={
-					multiple ? `Permissions for ${accountLabel(row)}` : undefined
-				}
-			>
+			<CollapsibleTrigger className="group w-fit">
 				Permissions
 				<CaretDown
 					aria-hidden
@@ -931,273 +1066,218 @@ function PermissionList({
 	);
 }
 
-function MoreDetails({
-	group,
+function AccessCheck({
+	row,
+	check,
 	props,
 }: {
-	group: AccountGroup;
+	row: ConnectionInventoryRow;
+	check: NonNullable<ConnectionInventoryRow["accessCheck"]>;
 	props: AccountListProps;
 }) {
-	const { provider, accounts, status } = group;
-	const name = friendlyProviderName(provider);
-	const mode = connectionAccountMode(provider);
-	const multiple = accounts.length > 1;
-	const single = accounts[0]!;
-	const names = appNames(accounts.flatMap((row) => row.references));
-	const allowed = props.canManage(single);
-	const checked = formatChecked(props.checkedAt);
-	const renamable = accounts.filter((row) => row.connectionInstanceId);
-	const accessChecked = accounts.filter((row) => row.accessCheck);
-	const renderConsumerGrants = props.renderConsumerGrants;
-	const health = props.serviceHealth[provider.appId];
-	const slugs = [
-		...new Set(
-			accounts.flatMap((row) => row.references.map((ref) => ref.appSlug)),
-		),
-	].sort();
-	const permissions = [
-		...new Set(
-			accounts.flatMap((row) =>
-				normalizeConsentPermissions(
-					row.connection?.scopes ?? [],
-					provider.credentialProfile?.scopeGroups ?? [],
-				).map((permission) => permission.name),
-			),
-		),
-	];
+	const allowed = props.canManage(row);
+	const disabled = !allowed || props.isSettingAccessCheck;
 	return (
-		<Collapsible>
-			<div className="-ms-2 flex flex-wrap items-center gap-x-2">
-				{mode.mode === "multiple" && props.canAdd(provider) && (
+		<div
+			className="grid gap-2"
+			data-access-check={check.checkEachPersonsAccess ? "on" : "off"}
+		>
+			<Text role="label" weight="medium">
+				Check each person's access
+			</Text>
+			<Text role="label" tone="secondary">
+				When on, readers can see data from this account only if their own{" "}
+				{friendlyProviderName(row.provider)} account can open it.
+			</Text>
+			<div className="flex flex-wrap items-center gap-2">
+				<Text role="label">
+					{check.checkEachPersonsAccess ? "On" : "Off"} ·{" "}
+					{check.source === "admin" ? "set by an admin" : "provider default"}
+				</Text>
+				<Button
+					size="sm"
+					variant="outline"
+					disabled={disabled}
+					title={allowed ? undefined : props.deniedReason(row)}
+					onClick={() =>
+						props.onSetAccessCheck?.(row, !check.checkEachPersonsAccess)
+					}
+				>
+					{check.checkEachPersonsAccess ? "Turn off" : "Turn on"}
+				</Button>
+				{check.source === "admin" && (
 					<Button
-						variant="ghost"
 						size="sm"
-						disabled={props.isConnecting}
-						onClick={() => props.onAdd(provider)}
+						variant="ghost"
+						disabled={disabled}
+						onClick={() => props.onSetAccessCheck?.(row, null)}
 					>
-						<Plus aria-hidden className="size-4" />
-						Add account
+						Use default
 					</Button>
 				)}
-				<CollapsibleDefaultTrigger>Details</CollapsibleDefaultTrigger>
 			</div>
+		</div>
+	);
+}
+
+function MoreDetails({
+	row,
+	props,
+}: {
+	row: ConnectionInventoryRow;
+	props: AccountListProps;
+}) {
+	const { provider } = row;
+	const mode = connectionAccountMode(provider);
+	const scopes = normalizeConsentPermissions(
+		row.connection?.scopes ?? [],
+		provider.credentialProfile?.scopeGroups ?? [],
+	);
+	const appsBySlug = new Map(
+		row.references.map((ref) => [
+			ref.appSlug,
+			ref.appName?.trim() || humanizeAppSlug(ref.appSlug),
+		]),
+	);
+	const slugs = [...appsBySlug.keys()].sort();
+	const checking = slugs.some(
+		(slug) => props.serviceHealth[slug]?.status === "checking",
+	);
+	const connectedBy =
+		props.owner === "organization" ? row.connection?.connectedByEmail : null;
+
+	return (
+		<Collapsible>
+			<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>
-				<div className="grid gap-4 pt-2">
-					<dl className="m-0 grid gap-3">
-						{renderConsumerGrants
-							? accounts.map((row) => {
-									const grants = renderConsumerGrants(row);
-									return grants == null ? null : (
-										<DetailRow
-											key={row.connectionInstanceId ?? "default"}
-											term={
-												multiple
-													? `Who can use ${accountLabel(row)}`
-													: "Who can use this"
-											}
-										>
-											{grants}
-										</DetailRow>
-									);
-								})
-							: null}
-						<DetailRow term="Last checked">
-							<div className="flex flex-wrap items-center gap-2">
-								<span>
-									{checked ?? "Not checked yet"}
-									{!multiple &&
-										status.kind === "unchecked" &&
-										` · ${status.reason}`}
-								</span>
-								<Button
-									size="sm"
-									variant="outline"
-									loading={props.isChecking}
-									disabled={props.isChecking}
-									onClick={props.onCheck}
-								>
-									Check now
-								</Button>
+				<dl className="m-0 grid gap-3 pt-2">
+					<DetailRow term="Sign-in method">
+						{provider.connectionType === "api_key"
+							? "API key"
+							: `OAuth${provider.registrationMode ? ` (${provider.registrationMode})` : ""}`}
+					</DetailRow>
+					{connectedBy && (
+						<DetailRow term="Connected by">{connectedBy}</DetailRow>
+					)}
+					{accountName(row) && (
+						<DetailRow term="Account name">{accountName(row)}</DetailRow>
+					)}
+					{provider.description && (
+						<DetailRow term="Provider note">{provider.description}</DetailRow>
+					)}
+					<DetailRow term="Provider ID">
+						<code>{provider.appId}</code>
+					</DetailRow>
+					{row.connectionInstanceId && (
+						<DetailRow term="Account ID">
+							<code>{row.connectionInstanceId}</code>
+						</DetailRow>
+					)}
+					{scopes.length > 0 && (
+						<DetailRow term="Granted scopes">
+							<div className="flex flex-wrap gap-1">
+								{scopes.map(({ name }) => (
+									<Badge
+										key={name}
+										variant="outline"
+										className="max-w-full wrap-anywhere whitespace-normal"
+									>
+										{name}
+									</Badge>
+								))}
 							</div>
 						</DetailRow>
-						<DetailRow term="Used by">
-							{names.length ? names.join(", ") : usedByLine(group)}
-						</DetailRow>
-						<DetailRow term="Accounts">
+					)}
+					<DetailRow term="Account policy">
+						<div className="grid gap-1.5">
 							{props.owner === "organization" &&
 							props.onAccountModeChange &&
 							provider.availableAccountModes.length > 1 ? (
-								<div className="grid gap-1.5">
-									<Select
-										disabled={!allowed || props.isAccountModePending}
-										value={mode.mode}
-										onValueChange={(value) => {
-											if (!value || value === mode.mode) return;
-											props.onAccountModeChange?.(
-												provider,
-												value as "single" | "multiple",
-											);
-										}}
+								<Select
+									disabled={!props.canManage(row) || props.isAccountModePending}
+									value={mode.mode}
+									onValueChange={(value) => {
+										if (value && value !== mode.mode)
+											props.onAccountModeChange?.(provider, value);
+									}}
+								>
+									<SelectTrigger
+										aria-label={`Accounts allowed for ${friendlyProviderName(provider)}`}
 									>
-										<SelectTrigger aria-label={`Accounts allowed for ${name}`}>
-											<SelectValue>
-												{mode.mode === "single"
-													? "One account"
-													: "Several accounts"}
-											</SelectValue>
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="single">One account</SelectItem>
-											<SelectItem value="multiple">Several accounts</SelectItem>
-										</SelectContent>
-									</Select>
-									<span>{mode.reason}</span>
-								</div>
+										<SelectValue>
+											{mode.mode === "single"
+												? "Allow one account"
+												: "Allow multiple accounts"}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="single">Allow one account</SelectItem>
+										<SelectItem value="multiple">
+											Allow multiple accounts
+										</SelectItem>
+									</SelectContent>
+								</Select>
 							) : (
-								<>
-									{mode.mode === "single"
-										? "One account. "
-										: "Multiple accounts. "}
-									{mode.reason}
-								</>
+								<span>
+									{mode.mode === "single" ? "One account" : "Multiple accounts"}
+								</span>
 							)}
-						</DetailRow>
-						{accessChecked.length > 0 && (
-							<DetailRow term="Check each person's access">
-								<div className="grid gap-2">
-									<span className="text-kumo-subtle">
-										When on, an app shows something read through this account
-										only if the reader's own {name} account can open it too.
-									</span>
-									{accessChecked.map((row) => {
-										const check = row.accessCheck!;
-										const manageable = props.canManage(row);
+							<Text role="label" tone="secondary">
+								{mode.reason}
+							</Text>
+						</div>
+					</DetailRow>
+					{slugs.length > 0 && (
+						<>
+							<DetailRow term="App identifiers">
+								<span
+									data-connection-app-identifiers
+									className="block min-w-0 wrap-anywhere"
+								>
+									{slugs.join(", ")}
+								</span>
+							</DetailRow>
+							<DetailRow term="MCP services">
+								<div
+									data-connection-service-health
+									className="grid min-w-0 gap-2 wrap-anywhere"
+								>
+									<Button
+										size="sm"
+										variant="outline"
+										className="w-fit"
+										loading={checking}
+										disabled={checking}
+										onClick={() => props.onCheckService(slugs)}
+									>
+										Check MCP services
+									</Button>
+									<Text role="label" tone="secondary">
+										This checks the MCP protocol only.
+									</Text>
+									{slugs.map((slug) => {
+										const health = props.serviceHealth[slug];
 										return (
-											<div
-												key={row.connectionInstanceId}
-												className="flex flex-wrap items-center gap-2"
-												data-access-check={
-													check.checkEachPersonsAccess ? "on" : "off"
-												}
-											>
-												<span>
-													{multiple ? `${accountLabel(row)}: ` : ""}
-													{check.checkEachPersonsAccess ? "On" : "Off"}
-													<span className="text-kumo-subtle">
-														{check.source === "admin"
-															? " · set by an admin"
-															: ` · default for ${name}`}
-													</span>
-												</span>
-												<Button
-													size="sm"
-													variant="outline"
-													disabled={!manageable || props.isSettingAccessCheck}
-													title={
-														manageable ? undefined : props.deniedReason(row)
-													}
-													onClick={() =>
-														props.onSetAccessCheck?.(
-															row,
-															!check.checkEachPersonsAccess,
-														)
-													}
-												>
-													{check.checkEachPersonsAccess
-														? "Turn off"
-														: "Turn on"}
-												</Button>
-												{check.source === "admin" && (
-													<Button
-														size="sm"
-														variant="ghost"
-														disabled={!manageable || props.isSettingAccessCheck}
-														onClick={() => props.onSetAccessCheck?.(row, null)}
-													>
-														Use default
-													</Button>
+											<div key={slug}>
+												<Text role="label" weight="medium">
+													{appsBySlug.get(slug)}
+												</Text>
+												<Text role="label" tone="secondary">
+													{connectionServiceSummary(health)}
+												</Text>
+												{health?.detail && (
+													<Text role="label" tone="secondary">
+														{health.detail}
+													</Text>
 												)}
 											</div>
 										);
 									})}
 								</div>
 							</DetailRow>
-						)}
-						<DetailRow term="Sign-in method">
-							{provider.connectionType === "api_key"
-								? "API key"
-								: `OAuth${provider.registrationMode ? ` (${provider.registrationMode})` : ""}`}
-						</DetailRow>
-						{provider.description && (
-							<DetailRow term="Provider note">{provider.description}</DetailRow>
-						)}
-						{permissions.length > 0 && (
-							<DetailRow term="Granted scopes">
-								{permissions.join(", ")}
-							</DetailRow>
-						)}
-						<DetailRow term="Provider ID">
-							<code className="type-tedix-label">{provider.appId}</code>
-						</DetailRow>
-						{renamable.length > 0 && (
-							<DetailRow term="Account IDs">
-								{renamable
-									.map(
-										(row) =>
-											`${accountLabel(row)}: ${row.connectionInstanceId}`,
-									)
-									.join(", ")}
-							</DetailRow>
-						)}
-						{slugs.length > 0 && (
-							<DetailRow term="App identifiers">
-								<span
-									data-connection-app-identifiers
-									className="block min-w-0 [overflow-wrap:anywhere]"
-								>
-									{slugs.join(", ")}
-								</span>
-							</DetailRow>
-						)}
-						{slugs.length > 0 && (
-							<DetailRow term="App service">
-								<div
-									data-connection-service-health
-									className="grid min-w-0 gap-2 [overflow-wrap:anywhere]"
-								>
-									<span>{connectionServiceSummary(health)}</span>
-									<div className="flex flex-wrap gap-2">
-										{slugs.map((slug) => (
-											<Button
-												key={slug}
-												multiline
-												size="sm"
-												variant="outline"
-												className="max-w-full whitespace-normal [overflow-wrap:anywhere]"
-												loading={
-													health?.status === "checking" &&
-													health.appSlug === slug
-												}
-												disabled={health?.status === "checking"}
-												onClick={() =>
-													props.onCheckService(provider.appId, slug)
-												}
-											>
-												{slugs.length === 1
-													? "Check app service"
-													: `Check ${slug}`}
-											</Button>
-										))}
-									</div>
-									<span className="text-kumo-subtle type-tedix-label">
-										{health?.detail ??
-											"Checks the app's MCP service. It does not test the account or the provider's API."}
-									</span>
-								</div>
-							</DetailRow>
-						)}
-					</dl>
-				</div>
+						</>
+					)}
+				</dl>
 			</CollapsibleDefaultContent>
 		</Collapsible>
 	);
