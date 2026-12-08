@@ -457,7 +457,7 @@
 		"./queries/durable-sqlite/organization-work-state-rpc": "./src/queries/durable-sqlite/organization-work-state-rpc.ts",
 		"./queries/durable-sqlite/organization-machine-rpc": "./src/queries/durable-sqlite/organization-machine-rpc.ts",
 		"./queries/durable-sqlite/organization-approval-rpc": "./src/queries/durable-sqlite/organization-approval-rpc.ts",
-		"./queries/durable-sqlite/organization-home-rpc": "./src/queries/durable-sqlite/organization-home-rpc.ts",
+		"./queries/durable-sqlite/personal-home-rpc": "./src/queries/durable-sqlite/personal-home-rpc.ts",
 		"./queries/kernel-home-pilot": "./src/queries/kernel-home-pilot.ts",
 		"./queries/durable-sqlite/organization-interaction-rpc": "./src/queries/durable-sqlite/organization-interaction-rpc.ts",
 		"./queries/durable-sqlite/workspace-skill-collaboration": "./src/queries/durable-sqlite/workspace-skill-collaboration.ts",

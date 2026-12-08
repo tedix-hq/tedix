@@ -118,6 +118,7 @@ import {
 import { stripDelegationOutcome } from "../kernel/delegated-stop";
 import { plainDelegationFailureContent } from "../kernel/run-store-content";
 import { summarizeRunSetReconciliation } from "./reconciliation-observability";
+import { readPersonalHomePage } from "../../../kernel/personal-home-pilot";
 
 const capabilityView = (
 	reference: Awaited<ReturnType<typeof listConversationCapabilities>>[number],
@@ -1267,6 +1268,13 @@ export const readChildRunEvidenceRoute = authed.readChildRunEvidence
 		}
 		const storeHealthy = evidenceRows.eventReadAvailable;
 		const { artifactRows, eventRows, observedRunIds } = evidenceRows;
+		const artifacts = await readPersonalHomePage(
+			context,
+			{ organizationId, conversationId: dispatched.conversationId },
+			"artifacts",
+			JSON.stringify([input.delegatedTediId, input.childRunId]),
+			artifactRows.map(normalizeChildArtifact),
+		);
 		const summary = summarizeChildRuntimeEvents(eventRows);
 		const status = childRunStatusFromSummary(summary);
 		const terminalEventKind =
@@ -1308,7 +1316,7 @@ export const readChildRunEvidenceRoute = authed.readChildRunEvidence
 				preview:
 					(summary?.childRunPreview as string | null | undefined) ?? null,
 				events: eventRows.map(normalizeChildRuntimeEvent),
-				artifacts: artifactRows.map(normalizeChildArtifact),
+				artifacts,
 				control: childRunControlForStatus(status),
 				...(populated !== undefined
 					? {

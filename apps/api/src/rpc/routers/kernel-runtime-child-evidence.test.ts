@@ -1,5 +1,7 @@
 import "./__tests__/kernel-runtime-work-mocks";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { receiveKernelRequest } from "@tedix/db/queries/kernel-requests";
+import { kernelConversations } from "@tedix/db/schema/cognitive-runtime";
 import {
 	ORG_ID,
 	normalizeKernelRuntimeRunInsert,
@@ -11,23 +13,40 @@ import {
 } from "./__tests__/kernel-runtime-db";
 
 describe("kernel runtime router: child-evidence", () => {
-	it("refuses a member without access to the parent conversation, then allows a read grant", async () => {
+	it("preserves authorized Home request history and artifact evidence through the personal pilot", async () => {
+		const conversationId = "home:private";
+		const runId = "private-parent";
+		const now = "2026-06-06T08:00:00.000Z";
 		const db = createKernelRuntimeDb({
 			grantRows: [
 				grantRow({
-					conversationId: "home:private",
+					conversationId,
 					userId: "someone-else",
 					access: "owner",
 				}),
+				...Array.from({ length: 50 }, (_, index) =>
+					grantRow({
+						conversationId,
+						userId: `guest-${index}`,
+						access: "read",
+					}),
+				),
 			],
+		});
+		await db.insert(kernelConversations).values({
+			id: `${ORG_ID}:${conversationId}`,
+			organizationId: ORG_ID,
+			conversationId,
+			lastMessageAt: now,
 		});
 		db.runs.push(
 			normalizeKernelRuntimeRunInsert({
-				id: "private-parent",
+				id: runId,
 				organizationId: ORG_ID,
-				conversationId: "home:private",
+				conversationId,
 				delegatedTediId: "tedi-cpo",
 				childRunId: "private-child",
+				metadata: { kernelRequestId: `home:${runId}` },
 			}),
 		);
 		db.runtimeEvents.push(
@@ -39,18 +58,74 @@ describe("kernel runtime router: child-evidence", () => {
 				tediId: "tedi-cpo",
 			}),
 		);
-		const client = createKernelRuntimeClient({
+		db.artifacts.push({
+			accessClassification: "runtime_private",
+			conversationId: "home:private",
+			createdAt: "2026-06-06T08:01:00.000Z",
+			id: "private-artifact",
+			kind: "document",
+			messageId: null,
+			metadata: { private: true },
+			mimeType: "text/plain",
+			name: "Result",
+			organizationId: ORG_ID,
+			runId: "private-child",
+			sizeBytes: 12,
+			tediId: "tedi-cpo",
+			uri: "r2://private/result",
+		});
+		const refreshPersonalHomePage = vi.fn(
+			async (_owner, _kind, _key, rows) => rows,
+		);
+		const context = {
 			...createContext(db, { userSub: "member-1" }),
 			apiKey: undefined,
-			authType: "user",
-			userRole: "member",
+			authType: "user" as const,
+			userRole: "member" as const,
 			permissions: ["tedis:read"],
+		};
+		await receiveKernelRequest(context.db, {
+			id: `home:${runId}`,
+			organizationId: ORG_ID,
+			ownerUserId: "someone-else",
+			sourceKind: "home",
+			sourceId: runId,
+			conversationId,
+			nextOwner: "kernel",
+			nextAction: "probe",
+			nextDueAt: now,
+			lastEventId: "request-received",
+			createdAt: now,
+			updatedAt: now,
+			snapshot: {
+				state: "received",
+				workItemId: null,
+				attemptId: null,
+				briefRevision: 0,
+				checks: [],
+				acceptanceKey: null,
+				observations: [],
+				outcome: null,
+				delivery: null,
+				learning: null,
+			},
+		});
+		const client = createKernelRuntimeClient({
+			...context,
+			env: {
+				...context.env,
+				ORGANIZATION_INTERACTION_PILOT: ORG_ID,
+				WORKSPACE_RUNTIME: { refreshPersonalHomePage },
+			} as unknown as typeof context.env,
 		});
 		const input = { childRunId: "private-child", delegatedTediId: "tedi-cpo" };
 		await expect(client.readChildRunEvidence(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
-			message: "Access denied to Home conversation home:private",
 		});
+		await expect(client.readRunTrace({ runId })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(refreshPersonalHomePage).not.toHaveBeenCalled();
 		db.grantRows.push(
 			grantRow({
 				conversationId: "home:private",
@@ -58,9 +133,35 @@ describe("kernel runtime router: child-evidence", () => {
 				access: "read",
 			}),
 		);
-		await expect(client.readChildRunEvidence(input)).resolves.toMatchObject({
-			evidence: { events: [{ id: "private-event" }] },
+		const baselineClient = createKernelRuntimeClient(context);
+		const baseline = await baselineClient.readChildRunEvidence(input);
+		expect(baseline.evidence.artifacts).toMatchObject([
+			{ id: "private-artifact" },
+		]);
+		expect(baseline.evidence.artifacts[0]?.uri).toBeUndefined();
+		await expect(client.readChildRunEvidence(input)).resolves.toEqual(baseline);
+		expect(refreshPersonalHomePage).toHaveBeenCalledExactlyOnceWith(
+			{ organizationId: ORG_ID, userId: "someone-else" },
+			"artifacts",
+			JSON.stringify(["tedi-cpo", "private-child"]),
+			baseline.evidence.artifacts,
+		);
+		const { trace } = await baselineClient.readRunTrace({ runId });
+		expect(trace.request?.events.map((event) => event.id)).toEqual([
+			"request-received",
+		]);
+		await expect(client.readRunTrace({ runId })).resolves.toMatchObject({
+			trace: { request: trace.request },
 		});
+		expect(refreshPersonalHomePage).toHaveBeenLastCalledWith(
+			{ organizationId: ORG_ID, userId: "someone-else" },
+			"requests",
+			`home:${runId}`,
+			[
+				expect.objectContaining({ id: `home:${runId}` }),
+				expect.objectContaining({ id: "request-received" }),
+			],
+		);
 	});
 
 	it("refuses child evidence without a parent run", async () => {

@@ -39,20 +39,6 @@ import type {
 	OrganizationAttemptRuntime,
 	OrganizationAttemptSettleInput,
 } from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
-import type {
-	HomeAccessError,
-	HomeRequestInput,
-	HomeResult,
-	OrganizationHomeRuntime,
-} from "@tedix/db/queries/durable-sqlite/organization-home-rpc";
-import {
-	HOME_STATE_SCHEMA,
-	HomeAccessRefusal,
-	copyHomeSource,
-	readHomeView,
-	readHomeWake,
-	requireHomeParticipant,
-} from "./organization-home-state";
 import {
 	ATTEMPT_LEASE_SCHEMA,
 	AttemptLeaseError,
@@ -133,8 +119,7 @@ CREATE TABLE IF NOT EXISTS tedi_approval_proposals (
 );
 ${ATTEMPT_LEASE_SCHEMA}
 ${WORK_STATE_SCHEMA}
-${MACHINE_STATE_SCHEMA}
-${HOME_STATE_SCHEMA}`;
+${MACHINE_STATE_SCHEMA}`;
 
 type Child = InteractionSnapshot["children"][number];
 
@@ -481,99 +466,6 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return this.#serialized(async () => {
 			const state = readSessionState(sql, input);
 			return { allowed: state === null || state === "active", state };
-		});
-	}
-
-	/**
-	 * Copy one Home request family from the shared store, then answer for the
-	 * actor. A refusal comes back as data and changes nothing.
-	 */
-	async #homeCall<T>(
-		input: HomeRequestInput,
-		operation: (
-			sql: SqlStorage,
-			db: DbQueryClient,
-			request: ReturnType<typeof requireHomeParticipant>,
-		) => Promise<T>,
-	): Promise<HomeResult<T>> {
-		this.#requirePilot(input.orgId);
-		const sql = this.#store(input.orgId);
-		const { readHomePilotSource } =
-			await import("@tedix/db/queries/kernel-home-pilot");
-		return this.#serialized(() =>
-			this.#withShared(async (db) => {
-				try {
-					const source = await readHomePilotSource(db, {
-						organizationId: input.orgId,
-						id: input.requestId,
-					});
-					if (source)
-						this.ctx.storage.transactionSync(() => copyHomeSource(sql, source));
-					const request = requireHomeParticipant(
-						sql,
-						input.requestId,
-						input.actorUserId,
-					);
-					return { ok: await operation(sql, db, request) };
-				} catch (error) {
-					if (!(error instanceof HomeAccessRefusal)) throw error;
-					return { error: error.detail satisfies HomeAccessError };
-				}
-			}),
-		);
-	}
-
-	async pilotHomeRead(
-		input: Parameters<OrganizationHomeRuntime["organizationHomeRead"]>[0],
-	): ReturnType<OrganizationHomeRuntime["organizationHomeRead"]> {
-		return this.#homeCall(input, async (sql, _db, request) =>
-			readHomeView(sql, request),
-		);
-	}
-
-	/**
-	 * Acknowledge one wake entry. The shared store keeps the first time; an
-	 * exact retry finds the entry acknowledged and answers with it unchanged.
-	 */
-	async pilotHomeAckWake(
-		input: Parameters<OrganizationHomeRuntime["organizationHomeAckWake"]>[0],
-	): ReturnType<OrganizationHomeRuntime["organizationHomeAckWake"]> {
-		const { acknowledgeKernelWakeOnce, readHomePilotSource } =
-			await import("@tedix/db/queries/kernel-home-pilot");
-		return this.#homeCall(input, async (sql, db, request) => {
-			const before = readHomeWake(sql, request, input.wakeId);
-			if (before.ackedAt) return { wake: before.wake, replayed: true };
-			await acknowledgeKernelWakeOnce(db, {
-				organizationId: input.orgId,
-				id: input.wakeId,
-				ackedAt: input.ackedAt,
-			});
-			const source = await readHomePilotSource(db, {
-				organizationId: input.orgId,
-				id: input.requestId,
-			});
-			if (source)
-				this.ctx.storage.transactionSync(() => copyHomeSource(sql, source));
-			return {
-				wake: readHomeWake(sql, request, input.wakeId).wake,
-				replayed: false,
-			};
-		});
-	}
-
-	async pilotHomeArtifact(
-		input: Parameters<OrganizationHomeRuntime["organizationHomeArtifact"]>[0],
-	): ReturnType<OrganizationHomeRuntime["organizationHomeArtifact"]> {
-		return this.#homeCall(input, async (sql, _db, request) => {
-			const artifact = readHomeView(sql, request).artifacts.find(
-				(candidate) => candidate.id === input.artifactId,
-			);
-			if (!artifact)
-				throw new HomeAccessRefusal({
-					code: "NOT_FOUND",
-					message: "Artifact not available for this request",
-				});
-			return artifact;
 		});
 	}
 

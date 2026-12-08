@@ -1093,11 +1093,11 @@ verification credit.
   above; this lane holds no installation credentials or real D1 ids.
 - **`kernel_conversations`-adjacent org tables** (`kernel_requests`,
   `kernel_runtime_runs`, `kernel_tool_results`, `kernel_wake_queue`) are
-  assigned core pending a Home-scoping decision: Home chats carry no
-  workspace key today.
-  One Home request family (request and history, conversation grants, wake
-  entries, artifact references) is piloted in the organization store for the
-  pilot organization; the shared store remains the record.
+  assigned core during the pilot. Home chats carry no workspace key today.
+  For selected chats tied to one user, the Durable Object scoped to that
+  user and organization serves refreshed request history, pending wake pages,
+  and artifact references. Access checks and wake acknowledgment stay with
+  the existing Home and kernel paths; the shared store remains the record.
 - **`skill_entries`** reads org-wide 34× though tedi-scoped — likely the
   single largest summary-row candidate after `os_workspace_summaries`.
 - **`audit_events`** is split-write today (telemetry → LOGS_DB, the rest →

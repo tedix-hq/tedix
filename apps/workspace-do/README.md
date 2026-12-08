@@ -365,16 +365,15 @@ survives a restart. Entry still starts from the shared store's identity lookup;
 an ended or revoked record here refuses it, and an unreachable store refuses
 it too. Sessions this store never saw stay with the shared lookup.
 
-The same selector also pilots one Home request family without assigning a
-workspace: a Home request, its history, and its conversation's wake entries and
-artifact references. A read copies them from the shared store, so history,
-the pending wake order and artifact access match the shared answer. Only the
-request's owner and people granted its conversation may read it; anyone else
-is refused. Acknowledging a wake entry keeps the first time, and a retry
-returns it unchanged. Artifacts whose storage is not yet verified are not
-offered, and their access envelope never leaves the shared store. The shared
-store stays the record: nothing is retired, and moving the data for good needs
-parity, a restore and the Database owner's approval.
+The same selector pilots no-workspace Home conversations with requests tied
+to one user. The user's Home object, keyed by organization and user, replaces
+the page used by Home run trace, child artifact evidence, or the kernel wake
+drain with the current shared answer. Page replacement removes entries that
+no longer appear; a saved page cannot be fetched on its own. Home read routes
+still enforce the conversation's access rules, and artifact bytes still use
+their existing authorization. Only the kernel alarm acknowledges wakes, after
+a completed turn; a retry preserves the first acknowledgment. The shared
+store remains the record.
 
 The same store keeps the pilot organization's machine queue: queued calls with
 their input, claims and answers, and the machine connection lease epoch. A

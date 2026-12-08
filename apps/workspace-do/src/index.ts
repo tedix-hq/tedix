@@ -50,7 +50,11 @@ import type {
 	OrganizationAuditRuntime,
 	OrganizationAuditEvent,
 } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
-import type { OrganizationHomeRuntime } from "@tedix/db/queries/durable-sqlite/organization-home-rpc";
+import type {
+	PersonalHomeOwner,
+	PersonalHomeRows,
+	PersonalHomeRuntime,
+} from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
 import { secureEqual } from "@tedix/worker-kit/request-auth";
 import type { MemoryOwnerScope } from "@tedix/api-contract/schemas/memory-graph";
 import type { MemoryOwnerAccess } from "@tedix/db/tenant-store/memory-owner";
@@ -149,7 +153,7 @@ export class InternalEntrypoint
 		OrganizationApprovalRuntime,
 		OrganizationAttemptRuntime,
 		OrganizationWorkStateRuntime,
-		OrganizationHomeRuntime,
+		PersonalHomeRuntime,
 		OrganizationInteractionRuntime
 {
 	#interactionStore(orgId: string) {
@@ -191,28 +195,21 @@ export class InternalEntrypoint
 			pilotWorkstationLeasePayloadPut: OrganizationMachineRuntime["organizationWorkstationLeasePayloadPut"];
 			pilotMachineStateExport: OrganizationMachineRuntime["organizationMachineStateExport"];
 			pilotMachineStateRestore: OrganizationMachineRuntime["organizationMachineStateRestore"];
-			pilotHomeRead: OrganizationHomeRuntime["organizationHomeRead"];
-			pilotHomeAckWake: OrganizationHomeRuntime["organizationHomeAckWake"];
-			pilotHomeArtifact: OrganizationHomeRuntime["organizationHomeArtifact"];
 		};
 	}
 
-	organizationHomeRead(
-		input: Parameters<OrganizationHomeRuntime["organizationHomeRead"]>[0],
+	refreshPersonalHomePage<Kind extends keyof PersonalHomeRows>(
+		owner: PersonalHomeOwner,
+		kind: Kind,
+		key: string,
+		rows: PersonalHomeRows[Kind],
 	) {
-		return this.#interactionStore(input.orgId).pilotHomeRead(input);
-	}
-
-	organizationHomeAckWake(
-		input: Parameters<OrganizationHomeRuntime["organizationHomeAckWake"]>[0],
-	) {
-		return this.#interactionStore(input.orgId).pilotHomeAckWake(input);
-	}
-
-	organizationHomeArtifact(
-		input: Parameters<OrganizationHomeRuntime["organizationHomeArtifact"]>[0],
-	) {
-		return this.#interactionStore(input.orgId).pilotHomeArtifact(input);
+		return personChatsStub(this.env, owner).refreshPersonalHomePage(
+			owner,
+			kind,
+			key,
+			rows,
+		);
 	}
 
 	organizationInteractionRead(

@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
-import { jsonType } from "../core-store/dialect";
+import { anyIds, jsonType } from "../core-store/dialect";
 import {
 	type KernelRuntimeRun,
 	kernelRuntimeRuns,
@@ -36,18 +36,32 @@ export async function listPendingKernelWakes(
 				isNull(table.ackedAt),
 			),
 		)
+		.orderBy(asc(table.queuedAt), asc(table.id))
 		.limit(input.limit);
 }
 
 export async function acknowledgeKernelWake(
 	db: DbClient,
-	input: { id: string; ackedAt: string },
+	input: {
+		organizationId: string;
+		conversationId: string;
+		ids: string[];
+		ackedAt: string;
+	},
 ): Promise<void> {
+	if (input.ids.length === 0) return;
 	const table = coreTable(db, kernelWakeQueue);
 	await db
 		.update(table)
 		.set({ ackedAt: input.ackedAt })
-		.where(eq(table.id, input.id));
+		.where(
+			and(
+				eq(table.organizationId, input.organizationId),
+				eq(table.parentConversationId, input.conversationId),
+				anyIds(db, table.id, input.ids),
+				isNull(table.ackedAt),
+			),
+		);
 }
 
 export async function failActiveKernelRun(

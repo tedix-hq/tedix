@@ -1,21 +1,99 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { KernelTurnProgress } from "../rpc/routers/kernel/turn-work-context";
 
-const body = vi.hoisted(() => vi.fn());
+const { body, startKernelTurn, wakeStorage, readPersonalHomePage } = vi.hoisted(
+	() => ({
+		body: vi.fn(),
+		startKernelTurn: vi.fn(),
+		wakeStorage: {
+			listPendingKernelWakes: vi.fn(),
+			hasPendingKernelWake: vi.fn(),
+			acknowledgeKernelWake: vi.fn(),
+		},
+		readPersonalHomePage: vi.fn(),
+	}),
+);
 const liveEvents = vi.hoisted(() => ({
 	recordHomeAnswerDelta: vi.fn(async () => undefined),
 	recordHomeRationaleDelta: vi.fn(async () => undefined),
 	recordHomePhaseEvent: vi.fn(async () => undefined),
 }));
-vi.mock("@cloudflare/ai-chat", () => ({ AIChatAgent: class {} }));
+vi.mock("@cloudflare/ai-chat", () => ({
+	AIChatAgent: class {
+		async alarm() {}
+	},
+}));
 vi.mock("agents", () => ({ isDurableObjectMemoryLimitReset: () => false }));
+vi.mock("@tedix/db/queries/kernel-do-storage", () => wakeStorage);
+vi.mock("./personal-home-pilot", () => ({ readPersonalHomePage }));
 vi.mock("./kernel-lazy", () => ({
 	loadHomeLiveEvents: async () => liveEvents,
 	loadTurnWork: async () => ({ runKernelTurnWork: body }),
 	loadKernelTurnDelegation: async () => ({
 		buildKernelTurnWorkDeps: () => ({}),
+		startKernelTurn,
 	}),
 }));
+
+it("replays pending Home wakes after a failed turn and only acknowledges a completed turn", async () => {
+	const { KernelDOv4 } = await import("./kernel-do");
+	const row = {
+		id: "wake-1",
+		parentConversationId: "chat",
+		childRunId: "child",
+	};
+	wakeStorage.listPendingKernelWakes
+		.mockResolvedValueOnce([row])
+		.mockResolvedValueOnce([row])
+		.mockResolvedValueOnce([]);
+	wakeStorage.hasPendingKernelWake
+		.mockResolvedValueOnce(true)
+		.mockResolvedValueOnce(false);
+	readPersonalHomePage.mockResolvedValue([row]);
+	const context = { db: {} };
+	const fake = {
+		env: {},
+		ctx: {},
+		state: { organizationId: "org" },
+		processBlockedDescendantAlarm: vi.fn(),
+		turnContext: () => context,
+		ensureStorageAlarm: vi.fn(),
+		runPlannerStep: vi
+			.fn()
+			.mockResolvedValueOnce({ run: { status: "failed" } })
+			.mockResolvedValueOnce({ run: { status: "completed" } }),
+	};
+	const alarm = () => KernelDOv4.prototype.alarm.call(fake as never);
+	await alarm();
+	expect(wakeStorage.acknowledgeKernelWake).not.toHaveBeenCalled();
+	expect(fake.ensureStorageAlarm).toHaveBeenCalledOnce();
+	await alarm();
+	await alarm();
+	expect(readPersonalHomePage).toHaveBeenCalledTimes(2);
+	expect(readPersonalHomePage).toHaveBeenLastCalledWith(
+		context,
+		{ organizationId: "org", conversationId: "chat" },
+		"wakes",
+		"chat",
+		[row],
+	);
+	expect(startKernelTurn).toHaveBeenLastCalledWith(
+		context,
+		expect.objectContaining({
+			descopeUserId: undefined,
+			metadata: expect.objectContaining({ inboxWakeRowIds: ["wake-1"] }),
+		}),
+	);
+	expect(wakeStorage.acknowledgeKernelWake).toHaveBeenCalledExactlyOnceWith(
+		context.db,
+		{
+			organizationId: "org",
+			conversationId: "chat",
+			ids: ["wake-1"],
+			ackedAt: expect.any(String),
+		},
+	);
+});
 
 async function fixture(realProgress = false) {
 	const { KernelDOv4 } = await import("./kernel-do");

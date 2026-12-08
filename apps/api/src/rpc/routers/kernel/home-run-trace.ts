@@ -15,6 +15,7 @@ import {
 	listKernelRuntimeRuns,
 } from "@tedix/db/queries/kernel-runtime-runs";
 import { listHarnessSubjectTraceBundles } from "../../../services/harness-persistence";
+import { readPersonalHomePage } from "../../../kernel/personal-home-pilot";
 import type { BaseContext } from "../../orpc";
 import { readChildRunEvidenceRows } from "./child-run-reads";
 import {
@@ -261,23 +262,30 @@ export async function assembleHomeRunTrace(
 			row.organizationId,
 			row.id,
 		);
-		if (owned)
+		if (owned) {
+			const events = await listKernelRequestEvents(context.db, owned);
+			const [head, ...history] =
+				owned.conversationId === row.conversationId
+					? await readPersonalHomePage(context, row, "requests", owned.id, [
+							owned,
+							...events,
+						])
+					: ([owned, ...events] as const);
 			request = {
-				id: owned.id,
-				version: owned.version,
-				nextOwner: owned.nextOwner,
-				nextAction: owned.nextAction,
-				nextDueAt: owned.nextDueAt,
-				snapshot: owned.snapshot,
-				events: (await listKernelRequestEvents(context.db, owned)).map(
-					(event) => ({
-						id: event.id,
-						version: event.version,
-						createdAt: event.createdAt,
-						snapshot: event.snapshot,
-					}),
-				),
+				id: head.id,
+				version: head.version,
+				nextOwner: head.nextOwner,
+				nextAction: head.nextAction,
+				nextDueAt: head.nextDueAt,
+				snapshot: head.snapshot,
+				events: history.map((event) => ({
+					id: event.id,
+					version: event.version,
+					createdAt: event.createdAt,
+					snapshot: event.snapshot,
+				})),
 			};
+		}
 	}
 	const plan = readOptionalHomePlanFromRun(row);
 	const allBranchRefs = homeRunTraceBranchRefs(row);

@@ -9,7 +9,12 @@ import {
 
 export async function listKernelConversationGrants(
 	db: DbClient,
-	input: { organizationId: string; conversationId: string; limit?: number },
+	input: {
+		organizationId: string;
+		conversationId: string;
+		granteeDescopeUserId?: string;
+		limit?: number;
+	},
 ): Promise<KernelConversationGrant[]> {
 	const table = coreTable(db, kernelConversationGrants);
 	return db
@@ -19,6 +24,9 @@ export async function listKernelConversationGrants(
 			and(
 				eq(table.organizationId, input.organizationId),
 				eq(table.conversationId, input.conversationId),
+				input.granteeDescopeUserId === undefined
+					? undefined
+					: eq(table.granteeDescopeUserId, input.granteeDescopeUserId),
 			),
 		)
 		.limit(input.limit ?? 50);

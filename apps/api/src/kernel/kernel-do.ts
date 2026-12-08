@@ -1196,9 +1196,12 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 			}
 			try {
 				// Drain unacked rows for this org.
-				const pendingRows = await (
-					await import("@tedix/db/queries/kernel-do-storage")
-				).listPendingKernelWakes(context.db, {
+				const {
+					acknowledgeKernelWake,
+					hasPendingKernelWake,
+					listPendingKernelWakes,
+				} = await import("@tedix/db/queries/kernel-do-storage");
+				const pendingRows = await listPendingKernelWakes(context.db, {
 					organizationId,
 					limit: 50,
 				});
@@ -1216,12 +1219,19 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 					list.push(row);
 					byConversation.set(row.parentConversationId, list);
 				}
-				const ackedAt = new Date().toISOString();
-				for (const [conversationId, rows] of byConversation) {
-					const n = rows.length;
-					const wakeContent = `[System: ${n} delegated task${n === 1 ? "" : "s"} completed — summarize the results for the operator in this thread]`;
-					const kernelInboxRunIds = rows.map((r) => r.childRunId);
+				const { readPersonalHomePage } = await import("./personal-home-pilot");
+				for (const [conversationId, sharedRows] of byConversation) {
 					try {
+						const rows = await readPersonalHomePage(
+							context,
+							{ organizationId, conversationId },
+							"wakes",
+							conversationId,
+							sharedRows,
+						);
+						const n = rows.length;
+						const wakeContent = `[System: ${n} delegated task${n === 1 ? "" : "s"} completed — summarize the results for the operator in this thread]`;
+						const kernelInboxRunIds = rows.map((r) => r.childRunId);
 						const turnInput = await (
 							await loadKernelTurnDelegation()
 						).startKernelTurn(context, {
@@ -1239,32 +1249,25 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 						// Run the synthetic wake turn synchronously (not via processTurn,
 						// which would re-schedule under the async planner flag) so the
 						// wake-queue rows below are acked only after the turn completes.
-						await this.runPlannerStep(turnInput);
-						// Ack rows after successful turn injection.
-						for (const row of rows) {
-							try {
-								await (
-									await import("@tedix/db/queries/kernel-do-storage")
-								).acknowledgeKernelWake(context.db, {
-									id: row.id,
-									ackedAt,
-								});
-							} catch (ackError) {
-								console.warn(
-									"[inboxWake] row ack failed",
-									row.id,
-									kernelErrorMessage(ackError),
-								);
-							}
-						}
+						const result = await this.runPlannerStep(turnInput);
+						if (result.run.status !== "completed") continue;
+						await acknowledgeKernelWake(context.db, {
+							organizationId,
+							conversationId,
+							ids: rows.map((row) => row.id),
+							ackedAt: new Date().toISOString(),
+						});
 					} catch (error) {
 						console.warn(
 							"[inboxWake] alarm turn injection failed",
-							{ conversationId, n },
+							{ conversationId, count: sharedRows.length },
 							kernelErrorMessage(error),
 						);
 					}
 				}
+				// A failed turn leaves its rows pending, and a full page may leave more.
+				if (await hasPendingKernelWake(context.db, organizationId))
+					await this.ensureStorageAlarm(Date.now() + 30_000);
 			} catch (error) {
 				if (isDurableObjectMemoryLimitReset(error)) {
 					console.warn(

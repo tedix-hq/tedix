@@ -36,13 +36,30 @@ export async function resolveKernelConversationAccess(
 		required: KernelConversationAccessLevel;
 	},
 ): Promise<KernelConversationAccessDecision> {
+	const userId = input.descopeUserId?.trim();
+	const pageSize = 50;
 	let grantRows: Awaited<ReturnType<typeof listKernelConversationGrants>>;
 	try {
 		grantRows = await listKernelConversationGrants(db, {
 			organizationId: input.organizationId,
 			conversationId: input.conversationId,
-			limit: 50,
+			limit: pageSize,
 		});
+		// A full display page can omit the caller's grant. Resolve that
+		// participant by the unique conversation/user key before denying.
+		if (
+			grantRows.length === pageSize &&
+			userId &&
+			!grantRows.some((grant) => grant.granteeDescopeUserId === userId)
+		) {
+			const [grant] = await listKernelConversationGrants(db, {
+				organizationId: input.organizationId,
+				conversationId: input.conversationId,
+				granteeDescopeUserId: userId,
+				limit: 1,
+			});
+			if (grant) grantRows.push(grant);
+		}
 	} catch (error) {
 		// Fail CLOSED on any DB error. A missing migration, a mispointed D1
 		// binding, or a transient read failure must never widen access — the
@@ -64,7 +81,6 @@ export async function resolveKernelConversationAccess(
 		return { allowed: true, access: null, policy: "org-wide" };
 	}
 
-	const userId = input.descopeUserId?.trim();
 	if (!userId) return { allowed: false, access: null, policy: "grant" };
 
 	const grant = grantRows

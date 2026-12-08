@@ -184,6 +184,12 @@ import {
 } from "@tedix/db/tenant-store/store";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import type {
+	PersonalHomeOwner,
+	PersonalHomeRows,
+	PersonalHomeRuntime,
+} from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
+import { refreshPersonalHomePage } from "./personal-home-state";
 import {
 	applyPersonChats,
 	conversationParticipants,
@@ -3096,6 +3102,18 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			});
 		this.#store.run(PERSON_CHATS_SCHEMA);
 		return this.#store;
+	}
+
+	refreshPersonalHomePage<Kind extends keyof PersonalHomeRows>(
+		owner: PersonalHomeOwner,
+		kind: Kind,
+		key: string,
+		rows: PersonalHomeRows[Kind],
+	): PersonalHomeRows[Kind] {
+		if (this.env.ORGANIZATION_INTERACTION_PILOT !== owner.organizationId)
+			throw new Error("Personal Home pilot is unavailable");
+		this.#personChatsStore(owner);
+		return refreshPersonalHomePage(this.ctx.storage, kind, key, rows);
 	}
 
 	/** A workspace store sends one person's chats there; see person-chats.ts. */
@@ -9719,7 +9737,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 /** The RPC surface other workers call; typed by hand so callers avoid deep stub inference. */
 export interface WorkspaceRpc
-	extends DocumentTransferRuntime, AgentBrowserChatRuntime {
+	extends
+		DocumentTransferRuntime,
+		AgentBrowserChatRuntime,
+		PersonalHomeRuntime {
 	syncFeedOwnerStore(
 		scope: WorkspaceScope,
 	): Promise<FeedOwnerReadout | "disabled">;
