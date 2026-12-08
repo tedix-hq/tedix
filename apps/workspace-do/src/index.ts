@@ -177,6 +177,7 @@ export class InternalEntrypoint
 			pilotAttemptRelease: OrganizationAttemptRuntime["organizationAttemptRelease"];
 			pilotAttemptHeartbeat: OrganizationAttemptRuntime["organizationAttemptHeartbeat"];
 			pilotAttemptSettle: OrganizationAttemptRuntime["organizationAttemptSettle"];
+			pilotAttemptReplay: OrganizationAttemptRuntime["organizationAttemptReplay"];
 			pilotResourceReserve: OrganizationWorkStateRuntime["organizationResourceReserve"];
 			pilotAgentSessionRecord: OrganizationWorkStateRuntime["organizationAgentSessionRecord"];
 			pilotAgentSessionRevoke: OrganizationWorkStateRuntime["organizationAgentSessionRevoke"];
@@ -258,6 +259,10 @@ export class InternalEntrypoint
 
 	organizationAttemptHeartbeat(input: OrganizationAttemptHeartbeatInput) {
 		return this.#interactionStore(input.orgId).pilotAttemptHeartbeat(input);
+	}
+
+	organizationAttemptReplay(input: OrganizationAttemptSettleInput) {
+		return this.#interactionStore(input.orgId).pilotAttemptReplay(input);
 	}
 
 	organizationAttemptSettle(input: OrganizationAttemptSettleInput) {

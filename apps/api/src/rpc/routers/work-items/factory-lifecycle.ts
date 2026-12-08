@@ -1709,6 +1709,31 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 						).data,
 					};
 			}
+			// An exact retry of a settled Attempt gets the stored receipt before
+			// any check that needs the Attempt to still be active.
+			const earlyPilot = organizationAttemptPilot(context.env, workItem.orgId);
+			if (earlyPilot) {
+				const { receipt } = unwrapOrganizationAttempt(
+					await earlyPilot.organizationAttemptReplay({
+						orgId: workItem.orgId,
+						workItemId: workItem.id,
+						attemptId: input.attemptId,
+						executor,
+						sessionId:
+							executor.type === "external_agent"
+								? executor.sessionId
+								: undefined,
+						externalSessionKey: external?.externalSessionKey,
+						outcome: input.outcome,
+					}),
+				);
+				if (receipt)
+					return {
+						workItem: receipt.workItem,
+						attempt: receipt.attempt,
+						settlement,
+					};
+			}
 			const attempt = await getAuthoritativeWorkItemAttempt(context.db, {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,

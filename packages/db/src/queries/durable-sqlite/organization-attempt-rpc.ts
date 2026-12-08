@@ -83,6 +83,19 @@ export interface OrganizationAttemptRuntime {
 			Awaited<ReturnType<typeof heartbeatWorkItemAttempt>>
 		>
 	>;
+	/**
+	 * The stored receipt for an exact settlement retry, or null when the
+	 * Attempt has not settled. Runs before any check that needs a live Attempt.
+	 */
+	organizationAttemptReplay(input: OrganizationAttemptSettleInput): Promise<
+		OrganizationAttemptResult<{
+			receipt:
+				| (Awaited<ReturnType<typeof settleWorkItemAttempt>> & {
+						replayed: boolean;
+				  })
+				| null;
+		}>
+	>;
 	organizationAttemptSettle(
 		input: OrganizationAttemptSettleInput,
 	): Promise<

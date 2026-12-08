@@ -86,6 +86,7 @@ type StoreMethods = Pick<
 	| "pilotAttemptRelease"
 	| "pilotAttemptHeartbeat"
 	| "pilotAttemptSettle"
+	| "pilotAttemptReplay"
 	| "pilotResourceReserve"
 	| "pilotAgentSessionRecord"
 	| "pilotAgentSessionRevoke"
@@ -958,6 +959,59 @@ test("a retried settlement returns the first receipt without a second write", as
 	expect(events.length).toBe(eventsAfterFirst);
 	expect(
 		await owner.pilotAttemptSettle({ ...settle, outcome: "succeeded" }),
+	).toEqual({ error: expect.objectContaining({ code: "STALE_ATTEMPT" }) });
+});
+
+test("a settlement whose receipt write was lost is recovered without a second charge", async () => {
+	const owner = store(orgId);
+	await seedAttempt("lost", "lost-attempt", "2026-12-01T12:05:00.000Z");
+	const claimed = await owner.pilotAttemptClaim({
+		...lease,
+		orgId,
+		workItemId: "lost",
+		now,
+	});
+	if (!("ok" in claimed)) throw new Error("expected a claim");
+	await owner.pilotAttemptConfirm({
+		orgId,
+		workItemId: "lost",
+		fence: claimed.ok.fence,
+		attemptId: "lost-attempt",
+		expiresAt: "2026-12-01T12:05:00.000Z",
+	});
+	const settle = {
+		orgId,
+		workItemId: "lost",
+		attemptId: "lost-attempt",
+		executor: { type: "external_agent", id: lease.executorId },
+		sessionId: lease.sessionId,
+		externalSessionKey: lease.externalSessionKey,
+		outcome: "failed",
+		summary: "stopped",
+		settledAt: "2026-12-01T12:02:00.000Z",
+	} as const;
+	expect(await owner.pilotAttemptReplay(settle)).toEqual({
+		ok: { receipt: null },
+	});
+	// The shared store charged, then the organization write never happened.
+	const { settleWorkItemAttempt } =
+		await import("@tedix/db/queries/work-items/attempts");
+	await settleWorkItemAttempt(createDbQueryClient(env.DB), settle);
+	const events = (await createDbQueryClient(env.DB).select().from(workEvents))
+		.length;
+	const recovered = await owner.pilotAttemptReplay(settle);
+	if (!("ok" in recovered) || !recovered.ok.receipt)
+		throw new Error(JSON.stringify(recovered));
+	expect(recovered.ok.receipt.replayed).toBe(true);
+	const retry = await owner.pilotAttemptSettle(settle);
+	if (!("ok" in retry)) throw new Error(JSON.stringify(retry));
+	expect(retry.ok.replayed).toBe(true);
+	expect(retry.ok.attempt).toEqual(recovered.ok.receipt.attempt);
+	expect(
+		(await createDbQueryClient(env.DB).select().from(workEvents)).length,
+	).toBe(events);
+	expect(
+		await owner.pilotAttemptReplay({ ...settle, outcome: "succeeded" }),
 	).toEqual({ error: expect.objectContaining({ code: "STALE_ATTEMPT" }) });
 });
 
