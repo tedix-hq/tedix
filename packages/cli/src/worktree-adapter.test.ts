@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -154,7 +155,7 @@ describe("provisionAttemptWorktree", () => {
 		expect(existsSync(linkedRoot)).toBe(true);
 	});
 
-	test("refuses an orphaned sidecar before creating a worktree", () => {
+	test("refuses a foreign sidecar before creating a worktree", () => {
 		const { repo, root } = fixture();
 		const path = join(root, "5eed0012-5eed0023");
 		mkdirSync(root, { recursive: true });
@@ -169,6 +170,43 @@ describe("provisionAttemptWorktree", () => {
 			}),
 		).toThrow("sidecar already exists");
 		expect(existsSync(path)).toBe(false);
+	});
+
+	test("sweeps only its own markers beside missing worktrees in the selected root", () => {
+		const { repo, root } = fixture();
+		const orphan = provisionAttemptWorktree({ ...ownership, cwd: repo, root });
+		const orphanMarker = `${orphan.path}.tedix.json`;
+		const contents = readFileSync(orphanMarker, "utf8");
+		const liveRequest = {
+			...ownership,
+			attemptId: "739bd035-d548-45cb-b1ff-381364c73498",
+			cwd: repo,
+			root,
+		};
+		const live = provisionAttemptWorktree(liveRequest);
+		const linked = provisionAttemptWorktree({
+			...liveRequest,
+			attemptId: "cf9b7640-b3de-460f-90c6-00aa5a8f60bf",
+		});
+		git(repo, ["worktree", "remove", orphan.path]);
+		git(repo, ["worktree", "remove", linked.path]);
+		symlinkSync(join(root, "missing-target"), linked.path);
+
+		const foreign = join(root, "foreign.tedix.json");
+		writeFileSync(foreign, contents);
+		const otherRoot = join(repo, ".worktrees");
+		mkdirSync(otherRoot);
+		const outside = join(otherRoot, "5eed0012-5eed0023.tedix.json");
+		writeFileSync(outside, contents);
+		expect(provisionAttemptWorktree(liveRequest).reused).toBe(true);
+		expect(existsSync(orphanMarker)).toBe(false);
+		for (const file of [
+			foreign,
+			`${linked.path}.tedix.json`,
+			outside,
+			`${live.path}.tedix.json`,
+		])
+			expect(existsSync(file)).toBe(true);
 	});
 });
 
@@ -189,10 +227,10 @@ describe("cleanupAttemptWorktrees", () => {
 		const second = provisionAttemptWorktree({
 			...ownership,
 			cwd: first.path,
-			attemptId: "second-attempt",
+			attemptId: "739bd035-d548-45cb-b1ff-381364c73498",
 		});
 		expect(second.path).toBe(
-			join(realpathSync(repo), ".worktrees", "5eed0012-second-a"),
+			join(realpathSync(repo), ".worktrees", "5eed0012-739bd035"),
 		);
 		expect(cleanupAttemptWorktrees({ ...ownership, cwd: repo })).toEqual([
 			{ path: first.path, removed: true },
@@ -200,6 +238,17 @@ describe("cleanupAttemptWorktrees", () => {
 		expect(existsSync(first.path)).toBe(false);
 		expect(existsSync(`${first.path}.tedix.json`)).toBe(false);
 		expect(existsSync(second.path)).toBe(true);
+	});
+
+	test("drops the owned sidecar if the registered checkout is already gone", () => {
+		const { repo, root } = fixture();
+		const tree = provisionAttemptWorktree({ ...ownership, cwd: repo, root });
+		renameSync(tree.path, join(root, "moved-checkout"));
+		expect(cleanupAttemptWorktrees({ ...ownership, cwd: repo })).toEqual([
+			{ path: tree.path, removed: true },
+		]);
+		expect(existsSync(`${tree.path}.tedix.json`)).toBe(false);
+		expect(existsSync(join(root, "moved-checkout", "README.md"))).toBe(true);
 	});
 
 	for (const state of [

@@ -546,7 +546,9 @@ before `--`; normal server settlement and completion rules still apply.
 
 `work start <id> --worktree` creates an isolated checkout under the primary
 repository's ignored `.worktrees/<work-prefix>-<attempt-prefix>` directory.
-`--worktree-root <path>` overrides its parent directory. A successful
+`--worktree-root <path>` overrides its parent directory. On start, the CLI
+clears its own `.tedix.json` sidecars in that directory if the corresponding
+checkout is gone, including after a manual Git removal. A successful
 `work settle`, `work complete`, or `work cancel` removes matching worktrees
 owned by the current Agent-Session, together with their `.tedix.json` files,
 only when clean, unlocked, and confirmed in freshly fetched `origin/main`.

@@ -3,7 +3,9 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import {
 	existsSync,
 	appendFileSync,
+	lstatSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	renameSync,
@@ -42,6 +44,7 @@ interface WorktreeMarker {
 }
 
 const MARKER_SUFFIX = ".tedix.json";
+const WORKTREE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function git(cwd: string, args: string[]): string {
 	return execFileSync("git", args, {
@@ -59,6 +62,14 @@ function safeSegment(value: string): string {
 		.replace(/^-|-$/g, "");
 }
 
+function worktreeIdentity(
+	request: Pick<WorktreeRequest, "workItemId" | "attemptId" | "agentSession">,
+) {
+	const suffix = `${request.workItemId.slice(0, 8)}-${request.attemptId.slice(0, 8)}`;
+	const harness = safeSegment(request.agentSession.split(":")[0]!) || "agent";
+	return { suffix, branch: `${harness}/work-${suffix}` };
+}
+
 function canonicalProspectivePath(path: string): string {
 	const tail: string[] = [];
 	let cursor = resolve(path);
@@ -73,10 +84,21 @@ function canonicalProspectivePath(path: string): string {
 
 function markerAt(path: string): WorktreeMarker | null {
 	try {
-		const value = JSON.parse(
-			readFileSync(`${path}${MARKER_SUFFIX}`, "utf8"),
-		) as WorktreeMarker;
-		return value.version === 1 ? value : null;
+		const file = `${path}${MARKER_SUFFIX}`;
+		if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+		const value = JSON.parse(readFileSync(file, "utf8")) as WorktreeMarker;
+		if (
+			value?.version !== 1 ||
+			typeof value.workItemId !== "string" ||
+			!WORKTREE_ID.test(value.workItemId) ||
+			typeof value.attemptId !== "string" ||
+			!WORKTREE_ID.test(value.attemptId) ||
+			typeof value.agentSession !== "string" ||
+			!value.agentSession.trim()
+		)
+			return null;
+		const { suffix, branch } = worktreeIdentity(value);
+		return basename(path) === suffix && value.branch === branch ? value : null;
 	} catch {
 		return null;
 	}
@@ -89,6 +111,34 @@ function sameMarker(left: WorktreeMarker, right: WorktreeMarker): boolean {
 		left.agentSession === right.agentSession &&
 		left.branch === right.branch
 	);
+}
+
+function removeOrphanedMarker(path: string, expected: WorktreeMarker): boolean {
+	const marker = markerAt(path);
+	if (
+		!marker ||
+		!sameMarker(marker, expected) ||
+		lstatSync(path, { throwIfNoEntry: false })
+	)
+		return false;
+	try {
+		unlinkSync(`${path}${MARKER_SUFFIX}`);
+		return true;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+		throw error;
+	}
+}
+
+function sweepOrphanedMarkers(root: string): void {
+	if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return;
+	for (const entry of readdirSync(root, { withFileTypes: true })) {
+		if (!entry.isFile() || !entry.name.endsWith(MARKER_SUFFIX)) continue;
+		const path = join(root, entry.name.slice(0, -MARKER_SUFFIX.length));
+		if (lstatSync(path, { throwIfNoEntry: false })) continue;
+		const marker = markerAt(path);
+		if (marker) removeOrphanedMarker(path, marker);
+	}
 }
 
 /**
@@ -107,10 +157,7 @@ export function provisionAttemptWorktree(
 	const repo = realpathSync(topLevel!);
 	const commonDir = realpathSync(resolve(cwd, commonDirPath!));
 	const primaryRepo = dirname(commonDir);
-	const suffix = `${request.workItemId.slice(0, 8)}-${request.attemptId.slice(0, 8)}`;
-	const harness =
-		safeSegment(request.agentSession.split(":", 1)[0] ?? "agent") || "agent";
-	const branch = `${harness}/work-${suffix}`;
+	const { suffix, branch } = worktreeIdentity(request);
 	const root = canonicalProspectivePath(
 		request.root ?? join(primaryRepo, ".worktrees"),
 	);
@@ -135,6 +182,7 @@ export function provisionAttemptWorktree(
 		branch,
 	};
 
+	sweepOrphanedMarkers(root);
 	if (existsSync(path)) {
 		const marker = markerAt(path);
 		if (!marker || !sameMarker(marker, expected)) {
@@ -156,7 +204,7 @@ export function provisionAttemptWorktree(
 		}
 		return { path, branch, reused: true };
 	}
-	if (existsSync(marker)) {
+	if (lstatSync(marker, { throwIfNoEntry: false })) {
 		throw new Error(
 			`Refusing to create ${path}: its correlation sidecar already exists`,
 		);
@@ -221,6 +269,10 @@ export function cleanupAttemptWorktrees(
 		)
 			continue;
 		try {
+			if (removeOrphanedMarker(path, marker)) {
+				results.push({ path, removed: true });
+				continue;
+			}
 			if (
 				entry.some((line) => line === "locked" || line.startsWith("locked "))
 			) {
@@ -260,7 +312,7 @@ export function cleanupAttemptWorktrees(
 				process.chdir(primaryRepo);
 			}
 			git(primaryRepo, ["worktree", "remove", path]);
-			unlinkSync(`${path}${MARKER_SUFFIX}`);
+			removeOrphanedMarker(path, marker);
 			results.push({ path, removed: true });
 		} catch (error) {
 			results.push({
