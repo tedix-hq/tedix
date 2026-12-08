@@ -28,7 +28,6 @@ function fixture(maxRuns = 2) {
 	const options = {
 		directory,
 		configRoot: join(directory, "config"),
-		load: () => ({ load1: 0, cores: 8 }),
 		memory: (): MachineMemory => ({
 			availableBytes: 32 * 1024 ** 3,
 			pressure: "normal",
@@ -70,7 +69,7 @@ it.each(["directory", "symlink", "dangling symlink"])(
 		import assert from "node:assert/strict";
 		import { machineAdmission } from ${JSON.stringify(new URL("./lane-machine-admission.ts", import.meta.url).pathname)};
 		const memory = () => ({ availableBytes: 32 * 1024 ** 3, pressure: "normal" });
-		assert.equal(machineAdmission({ memory, load: () => ({ load1: 0, cores: 8 }) }).status().cap, 2);
+		assert.equal(machineAdmission({ memory }).status().cap, 2);
 		assert.throws(() => machineAdmission({ directory: ${JSON.stringify(live)} }), /cannot use the live store/);
 		assert.throws(() => machineAdmission({ directory: ${JSON.stringify(join(alias, "new"))} }), /cannot use the live store/);
 		assert.throws(() => machineAdmission({ directory: ${JSON.stringify(fixtureStore)} }), /cannot use the live store/);
@@ -111,7 +110,7 @@ it("atomically caps racing runner processes and reclaims crashed preparations", 
 		source,
 		`
 import { machineAdmission } from ${JSON.stringify(new URL("./lane-machine-admission.ts", import.meta.url).pathname)};
-const guard = machineAdmission({ directory: process.argv[2], configRoot: process.argv[3], memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure: "normal" }), load: () => ({ load1: 0, cores: 8 }) });
+const guard = machineAdmission({ directory: process.argv[2], configRoot: process.argv[3], memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure: "normal" }) });
 let reservation;
 process.on("message", () => {
  reservation = guard.reserve(process.argv[4]);
@@ -241,30 +240,6 @@ it("releases deferred terminal Attempts despite a reused PID and admits fresh wo
 	expect(guard.status().count).toBe(0);
 });
 
-it("holds an additional run at twice the CPU count with eleven reservations", () => {
-	const { directory, options, guard } = fixture(12);
-	let load1 = 15.9;
-	const sibling = machineAdmission({
-		...options,
-		load: () => ({ load1, cores: 8 }),
-	});
-	for (let n = 0; n < 11; n++)
-		expect(
-			guard.reserve(join(directory, `run-${n}.json`)).release,
-		).toBeDefined();
-	const next = join(directory, "next.json");
-	load1 = 16;
-	expect(sibling.reserve(next)).toMatchObject({
-		status: {
-			count: 11,
-			holdReason: expect.stringContaining("2× 8 CPU cores"),
-		},
-	});
-	expect(sibling.reserve(next).release).toBeUndefined();
-	load1 = 15.9;
-	expect(sibling.reserve(next).release).toBeDefined();
-});
-
 it("holds on low memory, pressure and unreadable checks, then recovers", () => {
 	const { directory, options } = fixture();
 	let sample: MachineMemory = { availableBytes: 1024 ** 3, pressure: "normal" };
@@ -277,12 +252,15 @@ it("holds on low memory, pressure and unreadable checks, then recovers", () => {
 		},
 	});
 	const reserve = () => guard.reserve(join(directory, "run.json"));
-	expect(reserve().status.holdReason).toContain("Available memory");
-	for (const pressure of ["warning", "critical"] as const) {
-		sample = { availableBytes: 32 * 1024 ** 3, pressure };
-		expect(reserve().release).toBeUndefined();
-		expect(guard.status().holdReason).toContain(pressure);
-	}
+	expect(reserve().status.holdReason).toContain("Free RAM");
+	expect(reserve().status.holdReason).toContain("5.0 GiB floor");
+	sample = { availableBytes: 32 * 1024 ** 3, pressure: "warning" };
+	const warned = reserve();
+	expect(warned.release).toBeDefined();
+	warned.release!();
+	sample = { availableBytes: 32 * 1024 ** 3, pressure: "critical" };
+	expect(reserve().release).toBeUndefined();
+	expect(guard.status().holdReason).toContain("critical");
 	failure = true;
 	expect(reserve().status).toMatchObject({
 		count: null,

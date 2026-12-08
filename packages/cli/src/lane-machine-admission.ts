@@ -9,7 +9,7 @@ import {
 	renameSync,
 	writeFileSync,
 } from "node:fs";
-import { cpus, freemem, homedir, loadavg, userInfo } from "node:os";
+import { freemem, homedir, userInfo } from "node:os";
 import {
 	basename,
 	dirname,
@@ -28,7 +28,7 @@ const Settings = z.object({
 		.number()
 		.int()
 		.positive()
-		.default(4 * 1024 ** 3),
+		.default(5 * 1024 ** 3),
 });
 const State = z.object({
 	roots: z.array(z.string()),
@@ -179,7 +179,6 @@ export function machineAdmission(
 		directory?: string;
 		configRoot?: string;
 		memory?: () => MachineMemory;
-		load?: () => { load1: number; cores: number };
 	} = {},
 ) {
 	const home = join(homedir(), ".tedix");
@@ -204,12 +203,6 @@ export function machineAdmission(
 		process.env.TEDIX_CONFIG_DIR ??
 		(testing ? join(directory, "config") : home);
 	const memory = options.memory ?? readMachineMemory;
-	// Tests must not depend on how busy the machine running them is.
-	const load =
-		options.load ??
-		(testing
-			? () => ({ load1: 0, cores: cpus().length })
-			: () => ({ load1: loadavg()[0] ?? 0, cores: cpus().length }));
 	const lockPath = join(directory, "lock");
 	const settingsPath = join(directory, "settings.json");
 	const statePath = join(directory, "state.json");
@@ -304,20 +297,19 @@ export function machineAdmission(
 		}
 		state.receipts = [...active.keys()];
 		const sample = memory();
-		const sampleLoad = load();
-		const cores = Math.max(1, sampleLoad.cores);
-		const loadLimit = 2 * cores;
+		// CPU load never holds runs. Only low free RAM (or critical pressure,
+		// the crash zone) does.
+		const floorGiB = (settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1);
+		const freeGiB = (sample.availableBytes / 1024 ** 3).toFixed(1);
 		const holdReason =
-			sampleLoad.load1 >= loadLimit
-				? `1-minute load ${sampleLoad.load1.toFixed(1)} reached the limit of ${loadLimit} (2× ${cores} CPU cores); new runs are held`
-				: sample.pressure !== "normal"
-					? `Memory pressure is ${sample.pressure}; new runs are held`
-					: sample.availableBytes < settings.minAvailableMemoryBytes
-						? `Available memory ${(sample.availableBytes / 1024 ** 3).toFixed(1)} GiB is below ${(settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1)} GiB; new runs are held`
-						: active.size >=
-							  settings.maxRuns + (active.has(reservedReceipt ?? "") ? 1 : 0)
-							? `Machine run cap reached (${active.size}/${settings.maxRuns}); new runs are held`
-							: null;
+			sample.availableBytes < settings.minAvailableMemoryBytes
+				? `Free RAM ${freeGiB} GiB is below the ${floorGiB} GiB floor; new runs are held`
+				: sample.pressure === "critical"
+					? `macOS memory pressure is critical (free RAM ${freeGiB} GiB, floor ${floorGiB} GiB); new runs are held`
+					: active.size >=
+						  settings.maxRuns + (active.has(reservedReceipt ?? "") ? 1 : 0)
+						? `Machine run cap reached (${active.size}/${settings.maxRuns}); new runs are held`
+						: null;
 		return {
 			state,
 			active,

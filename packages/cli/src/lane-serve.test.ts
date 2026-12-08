@@ -336,7 +336,6 @@ function fixture({
 		machineAdmission: machineAdmission({
 			directory: join(dir, "machine-admission"),
 			configRoot: dir,
-			load: () => ({ load1: 0, cores: 8 }),
 			memory: () => ({ availableBytes: 64 * 1024 ** 3, pressure: "normal" }),
 		}),
 		hasRepository: (folder) => !folder.endsWith("no-repository"),
@@ -13311,8 +13310,8 @@ it("reports only repeated skips for accepted tasks assigned to the runner", asyn
 	expect(health().entries).toEqual([]);
 });
 
-it.each(["memory", "load"] as const)(
-	"holds pass and requested admissions under %s pressure and records readiness",
+it.each(["memory"] as const)(
+	"holds pass and requested admissions under low %s and records readiness",
 	async (resource) => {
 		const f = fixture();
 		f.items.splice(1);
@@ -13320,19 +13319,13 @@ it.each(["memory", "load"] as const)(
 		f.deps.machineAdmission = machineAdmission({
 			directory: join(f.dir, "machine-admission"),
 			configRoot: f.dir,
-			load: () => ({
-				load1: overloaded && resource === "load" ? 17 : 0,
-				cores: 8,
-			}),
 			memory: () => ({
-				availableBytes: 32 * 1024 ** 3,
-				pressure: overloaded && resource === "memory" ? "warning" : "normal",
+				availableBytes: (overloaded ? 4 : 32) * 1024 ** 3,
+				pressure: "normal",
 			}),
 		});
 		const reason =
-			resource === "load"
-				? "1-minute load 17.0 reached the limit of 16 (2× 8 CPU cores); new runs are held"
-				: "Memory pressure is warning; new runs are held";
+			"Free RAM 4.0 GiB is below the 5.0 GiB floor; new runs are held";
 		const dispatcher = f.restart();
 		writeDispatcherHealthSource(f.dir, options);
 		await dispatcher.tick();
@@ -13365,8 +13358,7 @@ it.each(["memory", "load"] as const)(
 );
 
 it.each([
-	["memory", "Memory pressure is warning"],
-	["load", "1-minute load 17.0 reached the limit of 16"],
+	["memory", "Free RAM 4.0 GiB is below the 5.0 GiB floor"],
 	["disk", "150 GB of free disk space is required"],
 ] as const)(
 	"rechecks %s after preparation before admission",
@@ -13377,13 +13369,10 @@ it.each([
 		f.deps.machineAdmission = machineAdmission({
 			directory: join(f.dir, "machine-admission"),
 			configRoot: f.dir,
-			load: () => ({
-				load1: prepared && resource === "load" ? 17 : 0,
-				cores: 8,
-			}),
 			memory: () => ({
-				availableBytes: 32 * 1024 ** 3,
-				pressure: prepared && resource === "memory" ? "warning" : "normal",
+				availableBytes:
+					(prepared && resource === "memory" ? 4 : 32) * 1024 ** 3,
+				pressure: "normal",
 			}),
 		});
 		const install = f.deps.installDependencies!;

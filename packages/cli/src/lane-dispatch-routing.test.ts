@@ -131,7 +131,6 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			machineAdmission: machineAdmission({
 				directory: join(dir, "machine-admission"),
 				configRoot: dir,
-				load: () => ({ load1: 0, cores: 8 }),
 				memory: () => ({ availableBytes: 64 * 1024 ** 3, pressure: "normal" }),
 			}),
 			runners: () => duties,
