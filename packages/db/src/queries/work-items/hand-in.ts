@@ -823,6 +823,82 @@ async function latestReviewDelivery(db: DbQueryClient, parent: WorkItem) {
 	return delivery;
 }
 
+/** Owner/admin closeout of landed Work with no Check or hand-in pending. */
+async function closeLandedWork(
+	db: DbQueryClient,
+	item: WorkItem,
+	actorId: string,
+	note: string,
+	at: string,
+): Promise<WorkItem> {
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	const completionId = crypto.randomUUID();
+	const after = sql`${jsonRead(db, items.metadata, ["reviewCompletionId"])} = ${completionId}`;
+	const target = and(eq(items.orgId, item.orgId), eq(items.id, item.id));
+	const [completed] = await db.batch([
+		db
+			.update(items)
+			.set({
+				disposition: "completed",
+				completedAt: at,
+				dispatchState: "held",
+				metadata: jsonWrite(
+					db,
+					items.metadata,
+					["reviewCompletionId"],
+					completionId,
+				),
+				updatedAt: at,
+				version: sql`${items.version} + 1`,
+			})
+			.where(
+				and(
+					target,
+					eq(items.disposition, "accepted"),
+					eq(items.version, item.version),
+					isNull(items.reviewWorkItemId),
+				),
+			)
+			.returning({ id: items.id }),
+		reviewEvent(db, {
+			item,
+			actorId,
+			at,
+			after,
+			changesItem: "matched",
+			event: "work.completed",
+			payload: {
+				reason: note,
+				completion: "landed_closeout",
+				requestedWorkItemId: item.id,
+				...settlementVerification(undefined),
+			},
+		}),
+		db.insert(comments).select(
+			db
+				.select({
+					id: sql<string>`${crypto.randomUUID()}`.as("id"),
+					orgId: items.orgId,
+					workItemId: items.id,
+					authorType: sql<"user">`'user'`.as("author_type"),
+					authorId: sql<string>`${actorId}`.as("author_id"),
+					body: sql<string>`${note}`.as("body"),
+					createdAt: sql<string>`${at}`.as("created_at"),
+				})
+				.from(items)
+				.where(and(target, after)),
+		),
+	]);
+	if (!completed.length)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Work changed while completion was evaluated",
+		);
+	announceCommittedWorkItemChange(item.orgId, item.id);
+	return getScopedWorkItem(db, item.orgId, item.id);
+}
+
 /** Complete a pending Check and its linked delivery as a human decision. */
 export async function completeCheckedWork(
 	db: DbQueryClient,
@@ -840,11 +916,26 @@ export async function completeCheckedWork(
 	if (containsCardSecret(note)) throw new Error(CARD_SECRET_MESSAGE);
 	if (item.disposition === "completed" && item.metadata?.reviewCompletionId)
 		return item;
-	if (item.disposition !== "accepted" || !workCompletionNeedsCheckNote(item))
+	if (item.disposition !== "accepted")
 		throw new WorkFactoryError(
 			"NOT_READY",
 			"Work is not waiting for an independent Check",
 		);
+	if (!workCompletionNeedsCheckNote(item)) {
+		// Landed Work no Check waits on: its commits are on the observed branch,
+		// so the owner can close it with a note. Anything else stays refused.
+		if (
+			!item.landedAt ||
+			item.reviewWorkItemId ||
+			item.reviewOfWorkItemId ||
+			item.handedInAt
+		)
+			throw new WorkFactoryError(
+				"NOT_READY",
+				"Work is not waiting for an independent Check",
+			);
+		return closeLandedWork(db, item, actorId, note, at);
+	}
 
 	const check = item.metadata?.reviewStep === "check";
 	const originalId = check

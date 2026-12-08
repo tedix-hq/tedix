@@ -1734,6 +1734,29 @@ describe("Work review on hand-in", () => {
 		);
 	});
 
+	it("lets the owner close landed Work that no Check waits on, and refuses unlanded Work", async () => {
+		const { db } = await fixture();
+		const [accepted] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, "work"));
+		const closedAt = "2026-10-01T00:02:00.000Z";
+		await expect(
+			completeCheckedWork(db, accepted!, "owner", "Superseded.", closedAt),
+		).rejects.toThrow("not waiting for an independent Check");
+		await db.update(workItems).set({ landedAt: start });
+		const [landed] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, "work"));
+		await expect(
+			completeCheckedWork(db, landed!, "owner", "Superseded.", closedAt),
+		).resolves.toMatchObject({
+			disposition: "completed",
+			completedAt: closedAt,
+		});
+	});
+
 	it("respects a person's explicit none policy in an area that normally checks", async () => {
 		const { db } = await fixture();
 		await db.update(workItems).set({ metadata: { reviewSkippedByUser: true } });
