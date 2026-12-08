@@ -632,9 +632,10 @@ describe("agent Workspace checks", () => {
 			'os.list_work_apps({"limit":1,"sidebar":"usage"})',
 		);
 		expect((await call("/computers/limits?full=true", html)).status).toBe(200);
+		// oRPC marks an absent input in meta, so this procedure ignores the body.
 		const health = await call("/api/rpc/dispatcherHealth/list", {
 			method: "POST",
-			body: JSON.stringify({ json: {} }),
+			body: JSON.stringify({ meta: [[1]] }),
 		});
 		expect(health.status).toBe(200);
 		expect(calls.pop()).toContain(

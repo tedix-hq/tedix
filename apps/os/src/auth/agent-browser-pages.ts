@@ -36,7 +36,8 @@ type Validate = (
 ) => ReturnType<z.ZodType["~standard"]["validate"]>;
 type Read = {
 	tool: string;
-	input: (raw: unknown) => Promise<object>;
+	/** Absent for a procedure without input; its request body is ignored. */
+	input?: (raw: unknown) => Promise<object>;
 	output: Validate;
 	keep?: string;
 };
@@ -79,7 +80,6 @@ async function pageReads(): Promise<Map<string, Read>> {
 			"/api/rpc/dispatcherHealth/list",
 			{
 				tool: "dispatcher.list_dispatcher_health",
-				input: async () => ({}),
 				output: health.outputSchemas![0]!["~standard"].validate,
 				keep: keepReadProviders,
 			},
@@ -173,11 +173,13 @@ export async function handleAgentBrowserPage(
 	)!;
 	let code: string;
 	try {
-		const input = await read.input(
-			document
-				? { limit: 1, sidebar: document }
-				: await readAgentBrowserRpcInput(request, url),
-		);
+		const input = !read.input
+			? {}
+			: await read.input(
+					document
+						? { limit: 1, sidebar: document }
+						: await readAgentBrowserRpcInput(request, url),
+				);
 		const call = `await ${read.tool}(${JSON.stringify(input)})`;
 		code = read.keep
 			? `async () => (${read.keep})(${call})`
