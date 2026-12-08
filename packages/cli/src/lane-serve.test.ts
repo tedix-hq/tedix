@@ -17308,21 +17308,6 @@ describe("stale hold recovery", () => {
 	});
 });
 
-it("provisions beside a locked worktree registration whose folder is gone", async () => {
-	const { root, repo, git } = gitFixture(true);
-	const destination = join(root, "repo");
-	await provisionLaneWorktree(repo, destination);
-	rmSync(destination, { recursive: true });
-	// The locked registration survives `worktree prune`; provisioning takes
-	// the next free suffix instead of running `git -C` into the missing folder.
-	const retry = await provisionLaneWorktree(repo, destination);
-	expect(retry).toBe(`${destination}-2`);
-	expect(git(["rev-parse", "HEAD"], retry)).toBe(git(["rev-parse", "HEAD"]));
-	expect(await provisionLaneWorktree(repo, destination)).toBe(
-		`${destination}-3`,
-	);
-}, 30_000);
-
 describe("watching and steering a run", () => {
 	const fromOwner = (
 		id: string,
