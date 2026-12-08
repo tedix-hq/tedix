@@ -3,6 +3,30 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.44.0 (2026-12-08)
+
+### Minor Changes
+
+- dd3f064: The X-API-Key agent login is gone. `tedix agent start` now signs agents in only with their own machine identity. On upgrade the CLI removes profiles in `~/.tedix/external-agents.json` that hold only a stored API key and have no machine identity; the next `tedix agent start` on that machine enrolls a new identity from your signed-in terminal. `tedix agent status --json` reports `credentialKind` as `aih_m2m` or `session_only`.
+
+### Patch Changes
+
+- 512d7f5: Clef can choose the executor and provider/model together using current quota and recent provider failures. Repeated fast failures temporarily pause providers without a usage reading, even when routing falls back to provider balance. A mid-run quota refusal asks for a new choice without spending a Work retry.
+- e59f068: Allow a machine wake to reach the configured thread-host dispatcher.
+- 6bd295e: Reassign eligible Work to its fallback executor before starting a new Attempt. Pinned Work and Work awaiting approval stay queued with the reason shown by the runner.
+- afaae92: Show an invalid runner receipt as a blocker for the affected Work and keep starting unrelated Work.
+- 29d8c38: Keep scanning for eligible Work when a deferred Work item's retained agent session is missing. Preserve its receipt and recheck it on the existing schedule.
+- 8a67dac: Skip Auto Work that needs capabilities the available runners lack, and let the chosen runner admit eligible Work in the same poll. Retry previously refused Auto assignments after checking fresh candidates.
+- de52f6a: Let a tedi edit files in named folders approved on the machine and push a specific commit to a branch after workspace chat approval.
+- 6543983: Ask independent Checks for a verdict on the exact delivery version and reject generic completion with instructions for returning a verdict.
+- 008e861: Make `tedix storage clean --dry-run` report log rotation without moving or deleting logs.
+- 2f57908: A provider that reports an exhausted quota (for example "weekly usage quota has been exhausted") now goes into backoff on its own, its Work restarts on another provider without using an attempt, and the limit message is no longer recorded as the Work's result. Providers without a usage reading no longer outrank providers with known headroom. A quota refusal no longer uses a Work retry or its retry delay, waits until the reset time the provider states, and its reply stays in the lane log instead of the Work result. Provider balance prefers a route with a usage reading and room left over an unmeasured one.
+- e7268d6: Reclaim settled runs during background cleanup and remove abandoned staging worktrees after saving recoverable work.
+- 661e0ae: Schedule automatic cleanup from the time a run settles. Verify restore bundles before worktree removal, prune expired restore files, and cap runner logs without moving active writers to a backup. Report shared APFS extents once and estimate cleanup from allocated blocks.
+- fb9d3df: Lanes no longer retry idle reassignment of Work that must stay on its assigned tool until its revision changes, and list accepted Work that has no executor.
+- 6ba2b8f: Stop asking again each minute to move Work the server already refused to reassign; lanes wait an hour per Work revision.
+- 315a887: Keep the current tedi run's structured result when shortening its reply and distinguish missing declarations from unreadable ones during settlement.
+
 ## 0.43.13 (2026-12-05)
 
 ### Patch Changes
