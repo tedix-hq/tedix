@@ -19,7 +19,7 @@
 		"test:watch": "vp test",
 		"test:memory": "bun test/cold-import-memory.mjs",
 		"test:integration": "vp test run src/codemode-payment.integration.test.ts src/payment-gate.integration.test.ts",
-		"test:workerd": "vp test run --config vitest.workerd.config.ts && bun test/build-real-api.mjs",
+		"test:workerd": "vp test run --config vitest.workerd.config.ts && bun test/disconnect-wire.mjs && bun test/build-real-api.mjs",
 		"test:ci": "bun run test:run",
 		"type-check": "bun run types && tsc --noEmit"
 	},
