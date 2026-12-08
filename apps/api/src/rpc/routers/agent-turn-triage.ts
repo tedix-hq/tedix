@@ -660,7 +660,7 @@ const triage = readOs.triage.handler(async ({ input, context }) => {
 const MEASURED_PICK_MODEL = "tedix/measured-v1";
 const JEV_PICK_MODEL = "typesafe/jev";
 const CLEF_ROUTE_TIMEOUT_MS = 1_500;
-const CLEF_ROUTE_MIN_PROBABILITY = 0.6;
+const CLEF_ROUTE_MIN_PROBABILITY = 0.3;
 
 function clefUnavailableReason(code: string) {
 	switch (code) {

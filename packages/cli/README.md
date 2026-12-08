@@ -50,7 +50,7 @@ and the runner checks provider health and quota before offering it.
 }
 ```
 
-Clef judges fit among runnable routes. Tedix uses its pick at 60% probability
+Clef judges fit among runnable routes. Tedix uses its pick at 30% probability
 or higher. If Clef is unsure or unavailable, Tedix compares the last 30 days
 of verified results on the same kind of Work across the organization's runners.
 Only routes with at least five results are compared, and the cheaper one wins

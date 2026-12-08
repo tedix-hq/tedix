@@ -741,7 +741,7 @@ balance does not exhaust an unused subscription allowance. Cost estimates
 are spending history, not a credit balance.
 
 Clef judges which runnable route fits the Work. Tedix uses Clef's pick at
-60% probability or higher. When Clef is unsure or unavailable, Tedix compares
+30% probability or higher. When Clef is unsure or unavailable, Tedix compares
 routes with at least five recorded results for this kind of Work and uses the
 best verified success rate, with cost breaking ties. With fewer results, it
 uses the default route or the first offered route when the default cannot run.

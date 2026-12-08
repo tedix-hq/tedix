@@ -707,7 +707,9 @@ it("routes with Clef, records the full distribution and falls back to measured r
 				choice: "codex-example-low",
 				probabilities: {
 					"codex-example-low": probability,
-					"claudeagent-frontier-high": 1 - probability,
+					"claudeagent-frontier-high": 0.25,
+					"claudeagent-alternate-high": 0.25,
+					"claudeagent-baseline-high": 0.5 - probability,
 				},
 				confidence: probability,
 			},
@@ -729,9 +731,18 @@ it("routes with Clef, records the full distribution and falls back to measured r
 			workVersion: 7,
 			afterAttemptId: "previous-attempt",
 			workKind: "coding",
-			tools,
+			tools: [
+				{
+					...tools[0]!,
+					menu: [
+						...tools[0]!.menu,
+						{ model: "claudeAgent/alternate", options: { effort: "high" } },
+						{ model: "claudeAgent/baseline", options: { effort: "high" } },
+					],
+				},
+			],
 		});
-	judge.mockResolvedValueOnce(clefAnswer(0.6));
+	judge.mockResolvedValueOnce(clefAnswer(0.3));
 	const selected = await choose();
 	expect(selected).toMatchObject({
 		status: "ok",
@@ -740,10 +751,15 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		evidenceRefs: ["https://console.example.test/work?tab=in-progress"],
 		selectedModel: "codex/example",
 		effort: "low",
-		probabilities: { [cheapKey]: 0.6, [frontierKey]: 0.4 },
 		reason:
-			"Clef: Codex for focused TypeScript changes fits (0.60); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
+			"Clef: Codex for focused TypeScript changes fits (0.30); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
 		scoring: { basis: "best_measured", chosen: frontierKey },
+	});
+	expect(selected.probabilities).toEqual({
+		[cheapKey]: 0.3,
+		[frontierKey]: 0.25,
+		[`thread-host.${await sha256Hex(JSON.stringify(["claudeAgent/alternate", "high"]))}`]: 0.25,
+		[`thread-host.${await sha256Hex(JSON.stringify(["claudeAgent/baseline", "high"]))}`]: 0.2,
 	});
 	expect(judge).toHaveBeenCalledTimes(1);
 	const request = judge.mock.calls[0]![0];
@@ -767,16 +783,20 @@ it("routes with Clef, records the full distribution and falls back to measured r
 				"codex-example-low": "Codex for focused TypeScript changes",
 				"claudeagent-frontier-high":
 					"thread-host with claudeAgent/frontier at high effort: Native threads",
+				"claudeagent-alternate-high":
+					"thread-host with claudeAgent/alternate at high effort: Native threads",
+				"claudeagent-baseline-high":
+					"thread-host with claudeAgent/baseline at high effort: Native threads",
 			},
 		},
 	});
-	judge.mockResolvedValueOnce(clefAnswer(0.55));
+	judge.mockResolvedValueOnce(clefAnswer(0.29));
 	const measured = await choose();
 	expect(measured).toMatchObject({
 		selectedModel: "claudeAgent/frontier",
-		probabilities: { [cheapKey]: 0.55, [frontierKey]: 1 - 0.55 },
+		probabilities: { [cheapKey]: 0.29, [frontierKey]: 0.25 },
 		reason:
-			"Clef unsure (0.55); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
+			"Clef unsure (0.29); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
 	});
 	judge.mockImplementationOnce(async (input) => {
 		input.onUnavailable?.("rate_missing_rate");
