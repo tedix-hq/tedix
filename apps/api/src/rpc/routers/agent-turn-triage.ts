@@ -105,7 +105,10 @@ import type {
 import { type ClefQuestion, runClef } from "../../lib/clef";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
-import type { ResolvedRoutingMode } from "@tedix/api-contract/schemas/routing-mode";
+import type {
+	ResolvedRoutingMode,
+	RoutingDecisionDetail,
+} from "@tedix/api-contract/schemas/routing-mode";
 import {
 	describeRoutingEvidence,
 	isFrontierChoice,
@@ -680,18 +683,24 @@ const JEV_PICK_MODEL = "typesafe/jev";
 const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
 	const now = Date.now();
-	const { workTitle, workVersion, workLabels, ...routingMode } =
-		await resolveRoutingModeFor(context.db, {
-			organizationId,
-			workItemId: input.workItemId,
-			defaultOnSettingsError: true,
-		});
+	const {
+		workTitle,
+		workVersion: storedVersion,
+		workLabels,
+		...routingMode
+	} = await resolveRoutingModeFor(context.db, {
+		organizationId,
+		workItemId: input.workItemId,
+		defaultOnSettingsError: true,
+	});
 	const answer = await decideTool(input, context, organizationId, now, {
 		routingMode,
 		workLabels,
 	});
-	// A shadow comparison is recorded by the runner beside its real pick.
-	if (input.shadow) return { ...answer, routingMode };
+	const workItemId = storedVersion === null ? null : (input.workItemId ?? null);
+	if (input.shadow && !workItemId) return { ...answer, routingMode };
+	const workVersion = workItemId ? (input.workVersion ?? storedVersion) : null;
+	const decisionId = crypto.randomUUID();
 	const reason =
 		(answer.status === "ok"
 			? (answer.reason ?? answer.evidence)
@@ -700,40 +709,46 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 					? answer.scoring?.summary
 					: null) ?? answer.reason)
 		)?.slice(0, 2_000) ?? null;
+	const detail: RoutingDecisionDetail = {
+		selectedModel: answer.selectedModel ?? null,
+		effort: answer.effort ?? null,
+		chosenKey: answer.chosenKey ?? null,
+		afterAttemptId: workItemId ? (input.afterAttemptId ?? null) : null,
+		scoring: answer.scoring ?? null,
+		stepUp: input.stepUp === true,
+		shadow: input.shadow === true,
+		probabilities: answer.probabilities,
+		menu: input.tools.map((tool) => ({
+			executor: tool.executor,
+			routes: (tool.menu ?? []).map((route) => ({
+				model: route.model,
+				effort: runnerChoiceEffort(route) ?? null,
+			})),
+		})),
+	};
 	try {
-		// Ignore timing and load readings. Only materially different unavailable
-		// decisions for this revision belong in the routing journal.
-		const id =
-			answer.status === "unavailable" && workVersion !== null
-				? await sha256Hex(
-						JSON.stringify([
-							organizationId,
-							input.workItemId,
-							workVersion,
-							routingMode,
-							answer.model,
-							input.stepUp === true,
-							reason,
-							input.tools
-								.flatMap(
-									({ executor, menu }) =>
-										menu?.map((settings) =>
-											JSON.stringify([
-												executor,
-												settings.model,
-												runnerChoiceEffort(settings),
-											]),
-										) ?? [JSON.stringify([executor])],
-								)
-								.sort(),
-						]),
-					)
-				: crypto.randomUUID();
+		const fingerprint = workItemId
+			? await sha256Hex(
+					JSON.stringify([
+						routingMode,
+						answer.decider,
+						answer.model,
+						answer.status,
+						answer.executor,
+						reason,
+						detail,
+					]),
+				)
+			: null;
 		await insertRoutingDecision(context.db, {
-			id,
+			id: decisionId,
 			organizationId,
-			workItemId: workTitle === null ? null : (input.workItemId ?? null),
+			workItemId,
 			workTitle: workTitle ?? input.title.slice(0, 200),
+			workVersion,
+			decider: answer.decider,
+			detail,
+			fingerprint,
 			mode: routingMode.mode,
 			modeSource: routingMode.source,
 			status: answer.status,
@@ -749,10 +764,12 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 			reason,
 			createdAt: new Date(now).toISOString(),
 		});
+		return { ...answer, decisionId, routingMode };
 	} catch (error) {
+		if (workItemId) throw error;
 		console.warn("routing decision not recorded", safeExceptionTopology(error));
+		return { ...answer, routingMode };
 	}
-	return { ...answer, routingMode };
 });
 
 const PRIORITY_RANK: Record<string, number> = {
@@ -1137,6 +1154,7 @@ async function decideTool(
 	const confidence = probabilities[picked!] ?? 0;
 	return {
 		status: "ok",
+		chosenKey: picked!,
 		executor: tool.executor,
 		evidence: agentHistoryEvidence(history, tool.executor),
 		evidenceRefs: [

@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { workItems } from "@tedix/db/schema/work-items";
+import { routingDecisions } from "@tedix/db/schema/routing-mode";
+import { workAttempts, workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
@@ -88,5 +89,122 @@ it("lets only an owner change the mode and pins on its own organization's Work",
 	expect(await client().resolve({ workItemId: "work-a" })).toMatchObject({
 		mode: "economy",
 		source: "organization",
+	});
+});
+
+it("pages through every Work pick and groups only identical decisions in one revision", async () => {
+	const db = context().db;
+	const firstAt = "2026-10-01T10:00:00.000Z";
+	const lastAt = "2026-10-02T10:00:00.000Z";
+	const common = {
+		organizationId: "org-a",
+		workItemId: "work-a",
+		workTitle: "Example task",
+		mode: "adaptive" as const,
+		modeSource: "default" as const,
+		status: "ok" as const,
+		executor: "codex",
+		model: "clef/score-v1",
+		offered: ["codex"],
+		latencyMs: 1,
+		createdAt: firstAt,
+	};
+	const detail = {
+		selectedModel: "sample-model",
+		effort: "high",
+		chosenKey: "codex.0",
+		afterAttemptId: "previous",
+		scoring: null,
+		probabilities: { "codex.0": 0.9 },
+		menu: [
+			{
+				executor: "codex",
+				routes: [{ model: "sample-model", effort: "high" }],
+			},
+		],
+	};
+	const repeated = {
+		...common,
+		fingerprint: "repeat",
+		detail,
+		workVersion: 1,
+		decider: "Clef" as const,
+	};
+	await db.insert(routingDecisions).values([
+		{ ...common, id: "legacy" },
+		{ ...repeated, id: "repeat-a", createdAt: lastAt },
+		{ ...repeated, id: "repeat-b", createdAt: lastAt },
+		{ ...repeated, id: "revision-two", workVersion: 2 },
+		{
+			...common,
+			id: "jev",
+			model: "typesafe/jev",
+			status: "unavailable",
+			executor: null,
+		},
+		{
+			...common,
+			id: "other-org",
+			organizationId: "org-b",
+			workItemId: "work-b",
+		},
+	]);
+	// Seed a settled Attempt directly; this test exercises reads.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	await db.insert(workAttempts).values({
+		id: "attempt",
+		orgId: "org-a",
+		workItemId: "work-a",
+		executorType: "tedi",
+		executorId: "runner",
+		attemptNumber: 1,
+		startedAt: lastAt,
+		heartbeatAt: lastAt,
+		finishedAt: lastAt,
+		runtimeState: "finished",
+		outcome: "succeeded",
+		metadata: { routing: { decisionId: "repeat-a" } },
+	});
+	const api = client();
+	const grouped = await api.history({ limit: 1 });
+	expect(grouped.data).toMatchObject([{ id: "repeat-b", repeatCount: 2 }]);
+	expect(grouped.nextCursor).not.toBeNull();
+	const older = await api.history({ cursor: grouped.nextCursor! });
+	expect(older.data.map((row) => row.id)).toEqual([
+		"revision-two",
+		"legacy",
+		"jev",
+	]);
+	const raw = await api.history({ workItemId: "work-a" });
+	expect(raw.data.map((row) => row.id)).toEqual([
+		"repeat-b",
+		"repeat-a",
+		"revision-two",
+		"legacy",
+		"jev",
+	]);
+	expect(raw.data[1]).toMatchObject({
+		repeatCount: 1,
+		detail,
+		attempts: [{ id: "attempt", outcome: "succeeded" }],
+	});
+	expect(raw.data[0]?.attempts).toEqual([]);
+	expect(
+		await api.history({
+			workItemId: "work-a",
+			decider: "Jev",
+			status: "unavailable",
+			since: firstAt,
+			until: lastAt,
+		}),
+	).toMatchObject({
+		data: [{ id: "jev", decider: "Jev", detail: null }],
+		nextCursor: null,
+	});
+	expect(
+		await api.history({ decider: "Clef", status: "ok", since: lastAt }),
+	).toMatchObject({ data: [{ id: "repeat-b", repeatCount: 2 }] });
+	await expect(api.history({ workItemId: "work-b" })).rejects.toMatchObject({
+		code: "NOT_FOUND",
 	});
 });

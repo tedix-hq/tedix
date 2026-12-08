@@ -7767,15 +7767,20 @@ describe("dispatcher admission", () => {
 			let asked = 0;
 			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
 				if (args[5] === "choose-tool" && !shadowChoice(args)) {
-					expect(JSON.parse(args.at(-1)!).tools).toEqual(
-						expect.arrayContaining([
+					expect(JSON.parse(args.at(-1)!)).toMatchObject({
+						workVersion: items[0]!.version,
+						tools: expect.arrayContaining([
 							expect.objectContaining({ executor: "codex", menu }),
 						]),
-					);
+					});
 					return {
 						status: "ok",
 						executor: "codex",
 						model: "clef",
+						decisionId:
+							asked === 0 && effort === "low"
+								? "00000000-0000-4000-8000-000000000001"
+								: "00000000-0000-4000-8000-000000000002",
 						selectedModel: "fast-example",
 						effort: ++asked === 1 ? effort : "high",
 						selectionConfidence,
@@ -7807,6 +7812,7 @@ describe("dispatcher admission", () => {
 			).toMatchObject({
 				metadata: {
 					routing: {
+						decisionId: "00000000-0000-4000-8000-000000000002",
 						configuredModel: model,
 						model,
 						effort: launchedEffort,

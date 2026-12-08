@@ -953,10 +953,14 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		.describe(
 			"Score a comparison offer only: Clef answers, Jev is not asked and no routing decision is recorded",
 		),
+	workVersion: z.number().int().positive().optional(),
+	afterAttemptId: z.string().min(1).max(128).optional(),
 });
 export type ChooseWorkToolInput = z.infer<typeof ChooseWorkToolInputSchema>;
 
 export const ChooseWorkToolResultSchema = z.object({
+	decisionId: z.string().uuid().optional(),
+	chosenKey: z.string().optional(),
 	evidence: z
 		.string()
 		.optional()

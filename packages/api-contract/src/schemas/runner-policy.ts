@@ -177,6 +177,7 @@ export function runnerChoiceEffort(choice: RunnerModelChoice) {
 }
 
 export const runnerRoutingPickSchema = z.strictObject({
+	decisionId: z.string().uuid().optional(),
 	executor: executorSchema,
 	model: z.string().min(1).max(240).nullable(),
 	effort: effortSchema.nullable(),

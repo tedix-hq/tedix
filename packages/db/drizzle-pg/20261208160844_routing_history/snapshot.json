@@ -1,0 +1,193 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "649c74e6-1b06-4e96-8b5b-e4feff816bf8",
+	"prevIds": ["a4281a12-995e-4a37-b1fc-bea5c3dd554e"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "routing_decisions", "decider"],
+			"writes": [
+				"s|col|public.routing_decisions.decider",
+				"n|col|public.routing_decisions.decider",
+				"e|col|public.routing_decisions.decider"
+			],
+			"reads": ["n|tbl|public.routing_decisions", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"routing_decisions",
+				"work_version"
+			],
+			"writes": [
+				"s|col|public.routing_decisions.work_version",
+				"n|col|public.routing_decisions.work_version",
+				"e|col|public.routing_decisions.work_version"
+			],
+			"reads": ["n|tbl|public.routing_decisions", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "routing_decisions", "detail"],
+			"writes": [
+				"s|col|public.routing_decisions.detail",
+				"n|col|public.routing_decisions.detail",
+				"e|col|public.routing_decisions.detail"
+			],
+			"reads": ["n|tbl|public.routing_decisions", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"routing_decisions",
+				"fingerprint"
+			],
+			"writes": [
+				"s|col|public.routing_decisions.fingerprint",
+				"n|col|public.routing_decisions.fingerprint",
+				"e|col|public.routing_decisions.fingerprint"
+			],
+			"reads": ["n|tbl|public.routing_decisions", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"routing_decisions",
+				"routing_decisions_item_created_idx"
+			],
+			"writes": [
+				"s|idx|public.routing_decisions_item_created_idx",
+				"n|idx|public.routing_decisions_item_created_idx",
+				"e|idx|public.routing_decisions_item_created_idx",
+				"n|rel|public.routing_decisions_item_created_idx"
+			],
+			"reads": [
+				"n|tbl|public.routing_decisions",
+				"n|sch|public",
+				"n|col|public.routing_decisions.organization_id",
+				"n|col|public.routing_decisions.work_item_id",
+				"n|col|public.routing_decisions.created_at",
+				"n|col|public.routing_decisions.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_decisions",
+				"name": "decider",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_decisions",
+				"name": "work_version",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_decisions",
+				"name": "detail",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_decisions",
+				"name": "fingerprint",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "routing_decisions",
+				"name": "routing_decisions_item_created_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_item_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		}
+	]
+}

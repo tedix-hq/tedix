@@ -1,3 +1,4 @@
+import { RoutingHistory } from "@/components/routing-history";
 import {
 	formatNumber,
 	formatPercent,
@@ -49,12 +50,6 @@ const MODES = (["adaptive", "quality", "economy"] as const).map((value) => ({
 	value,
 	label: ROUTING_MODE_LABELS[value],
 }));
-const SOURCES: Record<string, string> = {
-	default: "default",
-	organization: "organization",
-	project: "project pin",
-	work_item: "Work Item pin",
-};
 const AGENTS: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
@@ -79,8 +74,7 @@ const SUCCESS_TRENDS: Record<string, string> = {
 
 /**
  * Routing mode for the organization: how Clef and the nightly retune trade
- * quality against cost, project and Work Item pins, Clef's recent picks with
- * their reasons, and cost per success with its trend. Owners edit; other
+ * quality against cost, project and Work Item pins, routing history, and cost per success with its trend. Owners edit; other
  * members read.
  */
 export function RoutingModeApp() {
@@ -129,9 +123,9 @@ export function RoutingModeApp() {
 					/>
 					<OutcomesSection outcomes={state.data.outcomes} />
 					<KindOutcomesSection rows={state.data.outcomes.byKind} />
-					<PicksSection picks={state.data.recentPicks} />
 				</>
 			)}
+			<RoutingHistory />
 		</div>
 	);
 }
@@ -512,68 +506,6 @@ function KindOutcomesSection({
 									</TableRow>
 								);
 							})}
-						</TableBody>
-					</Table>
-				)}
-			</SettingsSectionContent>
-		</SettingsSection>
-	);
-}
-
-function PicksSection({
-	picks,
-}: {
-	picks: GetRoutingModeResult["recentPicks"];
-}) {
-	return (
-		<SettingsSection aria-label="Recent picks">
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle>Recent picks</SectionTitle>
-					<SectionDescription>
-						What Clef picked for the last 20 tasks, under which mode, and why:
-						each pick names its expected success, the bar the task's importance
-						sets and the cost weighed. With too few verified results, or no
-						frontier choice for high priority or high risk Work, the runner's
-						routing rules decide.
-					</SectionDescription>
-				</SectionHeading>
-			</SectionHeader>
-			<SettingsSectionContent>
-				{picks.length === 0 ? (
-					<Text as="p" tone="secondary">
-						Clef has not picked an agent yet.
-					</Text>
-				) : (
-					<Table containerClassName="rounded-lg border border-kumo-line">
-						<TableHeader>
-							<TableRow>
-								<TableHead>When</TableHead>
-								<TableHead>Task</TableHead>
-								<TableHead>Mode</TableHead>
-								<TableHead>Pick</TableHead>
-								<TableHead>Why</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{picks.map((pick) => (
-								<TableRow key={pick.id}>
-									<TableCell>{absoluteTime(pick.at)}</TableCell>
-									<TableCell>{pick.workTitle ?? "Untitled task"}</TableCell>
-									<TableCell>
-										{ROUTING_MODE_LABELS[pick.mode]} ({SOURCES[pick.modeSource]}
-										)
-									</TableCell>
-									<TableCell>
-										{pick.status === "ok" && pick.executor
-											? `${AGENTS[pick.executor] ?? pick.executor} (${formatPercent(pick.likelihood)} expected success)`
-											: "No answer"}
-									</TableCell>
-									<TableCell className="whitespace-normal">
-										{pick.reason ?? "No reason recorded"}
-									</TableCell>
-								</TableRow>
-							))}
 						</TableBody>
 					</Table>
 				)}

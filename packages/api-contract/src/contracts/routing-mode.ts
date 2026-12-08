@@ -7,6 +7,8 @@ import {
 	ResolveRoutingModeInputSchema,
 	ResolvedRoutingModeSchema,
 	SetRoutingModeInputSchema,
+	RoutingHistoryInputSchema,
+	RoutingHistoryResultSchema,
 } from "../schemas/routing-mode";
 
 /**
@@ -27,6 +29,16 @@ export const routingModeContract = oc
 			})
 			.input(GetRoutingModeInputSchema)
 			.output(GetRoutingModeResultSchema),
+		history: oc
+			.route({
+				method: "POST",
+				path: "/history",
+				summary: "List routing decisions for the organization or a Work Item",
+				description:
+					"Returns newest decisions first. Use nextCursor to page. Organization history groups identical decisions within one Work revision by default. Work Item history returns every decision by default. Filters apply before grouping; until is exclusive.",
+			})
+			.input(RoutingHistoryInputSchema)
+			.output(RoutingHistoryResultSchema),
 		resolve: oc
 			.route({
 				method: "POST",

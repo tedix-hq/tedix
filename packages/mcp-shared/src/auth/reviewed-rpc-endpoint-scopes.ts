@@ -16,6 +16,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"organizations/getCustomDomain": "mcp:apps.read",
 	"organizations/beginCustomDomain": "mcp:apps.write",
 	"routingMode/get": "mcp:apps.read",
+	"routingMode/history": "mcp:apps.read",
 	"routingMode/resolve": "mcp:apps.read",
 	"routingMode/set": "mcp:apps.write",
 	"organizations/verifyCustomDomain": "mcp:apps.write",

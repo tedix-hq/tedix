@@ -12,6 +12,7 @@
  * Consumer: packages/db/src/queries/routing-mode.ts.
  */
 
+import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
 import { sql } from "drizzle-orm";
 import {
 	index,
@@ -77,10 +78,20 @@ export const routingDecisions = sqliteTable(
 		offered: text("offered", { mode: "json" }).$type<string[]>().notNull(),
 		model: text("model").notNull(),
 		latencyMs: integer("latency_ms").notNull(),
+		decider: text("decider", { enum: ["Clef", "Jev"] }),
+		workVersion: integer("work_version"),
+		detail: text("detail", { mode: "json" }).$type<RoutingDecisionDetail>(),
+		fingerprint: text("fingerprint"),
 		reason: text("reason"),
 		createdAt: text("created_at").notNull(),
 	},
 	(table) => [
+		index("routing_decisions_item_created_idx").on(
+			table.organizationId,
+			table.workItemId,
+			table.createdAt,
+			table.id,
+		),
 		index("routing_decisions_org_created_idx").on(
 			table.organizationId,
 			table.createdAt,

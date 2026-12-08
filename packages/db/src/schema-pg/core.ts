@@ -14620,10 +14620,20 @@ export const routingDecisions = pgTable(
 		offered: jsonb("offered").notNull(),
 		model: text("model").notNull(),
 		latencyMs: bigint("latency_ms", { mode: "number" }).notNull(),
+		decider: text("decider"),
+		workVersion: bigint("work_version", { mode: "number" }),
+		detail: jsonb("detail"),
+		fingerprint: text("fingerprint"),
 		reason: text("reason"),
 		createdAt: text("created_at").notNull(),
 	},
 	(t) => [
+		index("routing_decisions_item_created_idx").on(
+			t["organizationId"],
+			t["workItemId"],
+			t["createdAt"],
+			t["id"],
+		),
 		index("routing_decisions_org_created_idx").on(
 			t["organizationId"],
 			t["createdAt"],

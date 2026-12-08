@@ -2336,6 +2336,10 @@
 		{
 			"name": "20261208051114_backfill-accepted-work-executor/migration.sql",
 			"sha256": "a3a2f875f1b7adcd5e454c1de045a9891cd943f8c630370781bc86d947624268"
+		},
+		{
+			"name": "20261208160843_routing_history/migration.sql",
+			"sha256": "3865bfe91e0c59a33c49cb848bde24cbbc862adc868bbdd4ddf8ad3d7a575f64"
 		}
 	]
 }

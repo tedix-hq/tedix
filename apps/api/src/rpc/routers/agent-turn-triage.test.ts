@@ -709,6 +709,8 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	const routine = await client(context).chooseTool({
 		title: "Implement an example",
 		workItemId: "scorecard-work",
+		workVersion: 7,
+		afterAttemptId: "previous-attempt",
 		workKind: "coding",
 		tools,
 	});
@@ -968,7 +970,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			scoring: { importance: "important", frontierFloor: true },
 		});
 	}
-	// A runner's shadow comparison is scored by Clef only and not recorded.
+	// A runner's shadow comparison is scored by Clef only.
 	expect(
 		await client(context).chooseTool({
 			title: "Implement an example",
@@ -981,7 +983,17 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(14);
+	expect(decisions).toHaveLength(19);
+	expect(decisions.find(({ id }) => id === routine.decisionId)).toMatchObject({
+		decider: "Clef",
+		workVersion: 7,
+		detail: {
+			afterAttemptId: "previous-attempt",
+			chosenKey: routine.chosenKey,
+			selectedModel: "codex/example",
+			scoring: routine.scoring,
+		},
+	});
 	expect(decisions).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({
@@ -1015,7 +1027,21 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			}),
 			expect.objectContaining({
 				status: "ok",
+				model: "clef/score-v1",
+				detail: expect.objectContaining({ stepUp: true }),
+			}),
+			expect.objectContaining({
+				status: "ok",
+				model: "clef/score-v1",
+				detail: expect.objectContaining({ shadow: true }),
+			}),
+			expect.objectContaining({
+				status: "ok",
 				model: "typesafe/jev",
+				decider: "Jev",
+				detail: expect.objectContaining({
+					probabilities: { "thread-host.claudeAgent.1": 1 },
+				}),
 				reason: expect.stringContaining("Success evidence: exact route"),
 			}),
 		]),

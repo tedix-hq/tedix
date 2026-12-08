@@ -199,3 +199,63 @@ export const RoutingScoreSchema = z.object({
 	choices: z.array(ScoredRoutingChoiceSchema).max(64),
 	summary: z.string(),
 });
+
+export const RoutingHistoryCursorSchema = z.object({
+	at: z.iso.datetime(),
+	id: z.string().min(1).max(128),
+});
+
+export const RoutingHistoryInputSchema = z.strictObject({
+	workItemId: z.string().trim().min(1).max(128).optional(),
+	decider: z.enum(["Clef", "Jev"]).optional(),
+	status: RoutingPickSchema.shape.status.optional(),
+	since: z.iso.datetime().optional(),
+	until: z.iso.datetime().optional(),
+	collapse: z.boolean().optional(),
+	cursor: RoutingHistoryCursorSchema.optional(),
+	limit: z.number().int().min(1).max(50).default(20),
+});
+
+export const RoutingDecisionDetailSchema = z.object({
+	selectedModel: z.string().nullable(),
+	effort: z.string().nullable(),
+	chosenKey: z.string().nullable(),
+	afterAttemptId: z.string().nullable(),
+	stepUp: z.boolean().optional(),
+	shadow: z.boolean().optional(),
+	scoring: RoutingScoreSchema.nullable(),
+	probabilities: z.record(z.string(), z.number()).nullable(),
+	menu: z.array(
+		z.object({
+			executor: z.string(),
+			routes: z.array(
+				z.object({
+					model: z.string(),
+					effort: z.string().nullable(),
+				}),
+			),
+		}),
+	),
+});
+export type RoutingDecisionDetail = z.infer<typeof RoutingDecisionDetailSchema>;
+
+export const RoutingHistoryResultSchema = z.object({
+	data: z.array(
+		RoutingPickSchema.extend({
+			decider: z.enum(["Clef", "Jev"]).nullable(),
+			workVersion: z.number().int().positive().nullable(),
+			detail: RoutingDecisionDetailSchema.nullable(),
+			repeatCount: z.number().int().positive(),
+			attempts: z.array(
+				z.object({
+					id: z.string(),
+					attemptNumber: z.number().int(),
+					runtimeState: z.string(),
+					outcome: z.string().nullable(),
+				}),
+			),
+		}),
+	),
+	nextCursor: RoutingHistoryCursorSchema.nullable(),
+});
+export type RoutingHistoryResult = z.infer<typeof RoutingHistoryResultSchema>;

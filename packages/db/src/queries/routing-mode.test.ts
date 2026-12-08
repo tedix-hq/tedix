@@ -5,6 +5,7 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	insertRoutingDecision,
 	listRecentRoutingDecisions,
+	listRoutingHistory,
 	readRoutingModeScopes,
 	upsertRoutingModeSetting,
 } from "./routing-mode";
@@ -67,8 +68,23 @@ it("stores routing modes and Clef picks on the Postgres core store", async () =>
 		{ scope: "project", mode: "economy", economySuccessFloor: null },
 	]);
 
+	const detail = {
+		selectedModel: "sample-model",
+		effort: "high",
+		chosenKey: "claude-code.0",
+		afterAttemptId: null,
+		scoring: null,
+		probabilities: { "claude-code.0": 0.9 },
+		menu: [
+			{
+				executor: "claude-code",
+				routes: [{ model: "sample-model", effort: "high" }],
+			},
+		],
+	};
 	await insertRoutingDecision(db, {
 		id: "pick-a",
+		detail,
 		organizationId: "org-a",
 		workItemId: "item-a",
 		workTitle: "Fix routing",
@@ -91,4 +107,22 @@ it("stores routing modes and Clef picks on the Postgres core store", async () =>
 	).toMatchObject([
 		{ id: "pick-a", offered: ["claude-code", "codex"], latencyMs: 120 },
 	]);
+	expect(
+		(
+			await fixture.engine.query(
+				"SELECT jsonb_typeof(detail) AS kind FROM routing_decisions WHERE id = 'pick-a'",
+			)
+		).rows,
+	).toEqual([{ kind: "object" }]);
+	const page = await listRoutingHistory(db, {
+		organizationId: "org-a",
+		workItemId: "item-a",
+		decider: "Clef",
+		collapse: true,
+		limit: 1,
+	});
+	expect(page).toMatchObject({
+		data: [{ id: "pick-a", decider: "Clef", repeatCount: 1, detail }],
+		nextCursor: null,
+	});
 });

@@ -7,6 +7,7 @@
  */
 import { implement } from "@orpc/server";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import type { RoutingDecisionRow } from "@tedix/db/schema/routing-mode";
 import { routingModeContract } from "@tedix/api-contract/contracts/routing-mode";
 import type {
 	GetRoutingModeResult,
@@ -25,6 +26,8 @@ import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import {
 	deleteRoutingModeSetting,
 	listRecentRoutingDecisions,
+	listRoutingDecisionAttempts,
+	listRoutingHistory,
 	listRoutingModeSettings,
 	readRoutingModeScopes,
 	upsertRoutingModeSetting,
@@ -304,23 +307,65 @@ async function readState(
 						},
 					],
 		),
-		recentPicks: decisions.map((row) => ({
-			id: row.id,
-			at: row.createdAt,
-			workItemId: row.workItemId,
-			workTitle: row.workTitle,
-			mode: row.mode,
-			modeSource: row.modeSource,
-			status: row.status,
-			executor: row.executor,
-			likelihood: row.likelihood,
-			offered: row.offered,
-			model: row.model,
-			reason: row.reason,
-		})),
+		recentPicks: decisions.map(routingPick),
 		outcomes: measured,
 	};
 }
+
+function routingPick(row: RoutingDecisionRow) {
+	return {
+		id: row.id,
+		at: row.createdAt,
+		workItemId: row.workItemId,
+		workTitle: row.workTitle,
+		mode: row.mode,
+		modeSource: row.modeSource,
+		status: row.status,
+		executor: row.executor,
+		likelihood: row.likelihood,
+		offered: row.offered,
+		model: row.model,
+		reason: row.reason,
+	};
+}
+
+const history = authed.history
+	.use(AUTHZ.osRead)
+	.handler(async ({ input, context }) => {
+		const organizationId = requireOrgId(context);
+		if (
+			input.workItemId &&
+			!(await getWorkItemById(context.db, input.workItemId, organizationId))
+		)
+			throw baseErrorConstructors.NOT_FOUND({ message: "Work Item not found" });
+		const page = await listRoutingHistory(context.db, {
+			...input,
+			organizationId,
+			collapse: input.collapse ?? !input.workItemId,
+			since: input.since && new Date(input.since).toISOString(),
+			until: input.until && new Date(input.until).toISOString(),
+		});
+		const attempts = await listRoutingDecisionAttempts(
+			context.db,
+			organizationId,
+			page.data.filter((row) => row.detail && row.workItemId),
+		);
+		return {
+			nextCursor: page.nextCursor,
+			data: page.data.map((row) => ({
+				...routingPick(row),
+				decider: row.decider,
+				workVersion: row.workVersion,
+				detail: row.detail,
+				repeatCount: row.repeatCount,
+				attempts: attempts.flatMap(({ decisionId, workItemId, ...attempt }) =>
+					decisionId === row.id && workItemId === row.workItemId
+						? [attempt]
+						: [],
+				),
+			})),
+		};
+	});
 
 const get = authed.get
 	.use(AUTHZ.settingsRead)
@@ -401,4 +446,4 @@ const set = authed.set
 		return readState(context, organizationId);
 	});
 
-export const routingModeRouter = os.router({ get, resolve, set });
+export const routingModeRouter = os.router({ get, history, resolve, set });

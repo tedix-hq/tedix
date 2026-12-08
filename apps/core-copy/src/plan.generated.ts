@@ -2855,6 +2855,10 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"offered": "json",
 			"model": "value",
 			"latency_ms": "value",
+			"decider": "value",
+			"work_version": "value",
+			"detail": "json",
+			"fingerprint": "value",
 			"reason": "value",
 			"created_at": "value"
 		}

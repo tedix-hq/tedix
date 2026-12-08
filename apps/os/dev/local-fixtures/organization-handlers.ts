@@ -42,8 +42,11 @@ import {
 } from "./policies";
 import { localCustomDomain, setLocalCustomDomain } from "./sharing";
 import { state } from "./state";
+import type { z } from "zod";
 import type {
 	GetRoutingModeResult,
+	RoutingHistoryResult,
+	RoutingHistoryInputSchema,
 	SetRoutingModeInput,
 } from "@tedix/api-contract/schemas/routing-mode";
 
@@ -68,7 +71,7 @@ const sampleRouting: GetRoutingModeResult = {
 		{
 			id: "pick-1",
 			at: "2026-11-30T08:40:00.000Z",
-			workItemId: "work-sample-1",
+			workItemId: "00000070-0000-4000-8000-000000000001",
 			workTitle: "Fix the sample export button",
 			mode: "adaptive",
 			modeSource: "default",
@@ -554,6 +557,46 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 	}),
 	"organizations/getCustomDomain": () => localCustomDomain,
 	"routingMode/get": () => sampleRouting,
+	"routingMode/history": (
+		input: z.input<typeof RoutingHistoryInputSchema>,
+	): RoutingHistoryResult => {
+		const rows = sampleRouting.recentPicks.flatMap((pick, index) => {
+			const decider = index === 0 ? "Clef" : "Jev";
+			if (
+				(input.workItemId && input.workItemId !== pick.workItemId) ||
+				(input.decider && input.decider !== decider) ||
+				(input.status && input.status !== pick.status) ||
+				(input.since && pick.at < input.since) ||
+				(input.until && pick.at >= input.until) ||
+				(input.cursor && pick.at >= input.cursor.at)
+			)
+				return [];
+			const row = {
+				...pick,
+				decider,
+				workVersion: 1,
+				detail: null,
+				attempts: [],
+			} satisfies Omit<RoutingHistoryResult["data"][number], "repeatCount">;
+			return index === 0 && !input.collapse
+				? [
+						{ ...row, repeatCount: 1 },
+						{
+							...row,
+							id: "pick-1-before",
+							at: "2026-11-30T08:39:00.000Z",
+							repeatCount: 1,
+						},
+					]
+				: [{ ...row, repeatCount: index === 0 ? 2 : 1 }];
+		});
+		const limit = input.limit ?? 20;
+		const last = rows.length > limit ? rows[limit - 1] : undefined;
+		return {
+			data: rows.slice(0, limit),
+			nextCursor: last ? { at: last.at, id: last.id } : null,
+		};
+	},
 	"routingMode/set": (input: SetRoutingModeInput) => setSampleRouting(input),
 	"routingMode/resolve": () => sampleRouting.organization,
 	// Sample data never checks DNS: a domain stays pending until it is removed.

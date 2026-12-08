@@ -108,6 +108,7 @@ import {
 	isProjectOverdue,
 	projectTargetLabel,
 } from "@/lib/project-target-date";
+import { WorkRoutingHistory } from "@/components/routing-history";
 import {
 	ReverseWorkProposalVerdict,
 	WorkProposalVerdictDetails,
@@ -1738,6 +1739,7 @@ export function WorkItemPage({
 				focusFilePath={focusFilePath}
 			/>
 			<WorkExecutorChoice item={item} />
+			<WorkRoutingHistory key={`routing:${item.id}`} workItemId={item.id} />
 			<WorkItemSpecificationEditor
 				key={`${item.id}:${item.version}`}
 				item={item}

@@ -8794,6 +8794,8 @@ export class LaneDispatcher {
 					"--input",
 					JSON.stringify({
 						workItemId: item.id,
+						workVersion: item.version,
+						...(failedAttemptId ? { afterAttemptId: failedAttemptId } : {}),
 						title: item.title.slice(0, 500),
 						description: (item.description ?? "").slice(0, 4_000),
 						workKind: item.workKind,
@@ -8974,6 +8976,7 @@ export class LaneDispatcher {
 				? `Scored by ${answer.model} in ${answer.latencyMs} ms from recorded outcomes.`
 				: `Model ${answer.model}, ${answer.latencyMs} ms.`;
 		const pick: RunnerRoutingPick = {
+			...(answer.decisionId ? { decisionId: answer.decisionId } : {}),
 			executor,
 			model: settings?.model ?? null,
 			effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
@@ -9821,6 +9824,7 @@ export class LaneDispatcher {
 				...(selection.options ? { options: selection.options } : {}),
 				...(chosen.pick && {
 					decider: chosen.pick.decider,
+					decisionId: chosen.pick.decisionId,
 					reason: chosen.pick.reason,
 				}),
 				...(selection.exploration
