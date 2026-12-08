@@ -995,7 +995,7 @@ export function executorBackoff(
 	if (
 		!backoffKind &&
 		!configuredLimit &&
-		!/\b429\b|\b529\b|overloaded|rate.?limit|usage limit|usageLimitExceeded|limit reached|hit your limit|quota exceeded|insufficient_quota|resource_exhausted|session limit|weekly limit|capacity exhausted|purchase more credits|out of credits|credit balance is too low|quota\b[^\n]{0,40}\bexhausted|\bexhausted\b[^\n]{0,40}\bquota|usage quota|on-demand usage|auto-?reload|insufficient (?:balance|credits?|funds)/i.test(
+		!/\b429\b|\b529\b|overloaded|rate.?limit|usage limit|usageLimitExceeded|limit reached|hit your limit|quota exceeded|insufficient_quota|resource_exhausted|session limit|(?:weekly|monthly|daily) (?:usage )?(?:limit|quota)|capacity exhausted|purchase more credits|out of credits|credit balance is too low|quota\b[^\n]{0,40}\bexhausted|\bexhausted\b[^\n]{0,40}\bquota|usage quota|on-demand usage|auto-?reload|insufficient (?:balance|credits?|funds)/i.test(
 			message,
 		)
 	)
@@ -1019,7 +1019,7 @@ export function executorBackoff(
 	// An exhausted quota stays exhausted until its stated reset, so a bare
 	// clock time counts in full there.
 	const exhausted =
-		/quota\b[^\n]{0,40}\bexhausted|\bexhausted\b[^\n]{0,40}\bquota|usage quota|insufficient (?:balance|credits?|funds)/i.test(
+		/quota\b[^\n]{0,40}\bexhausted|\bexhausted\b[^\n]{0,40}\bquota|usage quota|(?:weekly|monthly|daily) (?:usage )?(?:limit|quota)|insufficient (?:balance|credits?|funds)/i.test(
 			message,
 		);
 	const singleWait =
@@ -1217,7 +1217,10 @@ export function balanceTools<T extends string>(
 			executor: eligible[0]!.executor,
 			weighted: true,
 			resources,
-			reason: `Provider balance chose ${eligible[0]!.executor}: the only route with a usage reading and room left.`,
+			reason:
+				eligible[0]!.remainingPercent === null
+					? `Provider balance chose ${eligible[0]!.executor}: no route with a usage reading has room left, so this unmeasured route stands in.`
+					: `Provider balance chose ${eligible[0]!.executor}: the only route with a usage reading and room left.`,
 		};
 	if (eligible.length < 2 || !eligible.some((row) => weight(row) > 0))
 		return {

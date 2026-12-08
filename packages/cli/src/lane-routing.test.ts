@@ -1236,6 +1236,16 @@ describe("budget observations", () => {
 		)!.backoffUntil!;
 		expect(until - now).toBeGreaterThan(60 * 60_000);
 	});
+	it("holds a weekly limit refusal until its stated clock reset", () => {
+		const now = Date.parse("2026-12-08T08:00:00Z");
+		for (const message of [
+			"Weekly limit reached, resets 9pm",
+			"weekly quota reached, resets at 9pm",
+		])
+			expect(
+				executorBackoff(message, undefined, now)!.backoffUntil! - now,
+			).toBeGreaterThan(60 * 60_000);
+	});
 	it("prefers a measured route with headroom over an unmeasured one", () => {
 		const now = 1_000_000;
 		const budgets = {
@@ -1251,16 +1261,16 @@ describe("budget observations", () => {
 				true,
 			).executor,
 		).toBe("a");
-		expect(
-			balanceTools(
-				["a", "b"],
-				{ a: { ...budgets.a, remainingPercent: 0 } },
-				testRoutingPolicy,
-				{},
-				now,
-				true,
-			).executor,
-		).toBe("b");
+		const fallback = balanceTools(
+			["a", "b"],
+			{ a: { ...budgets.a, remainingPercent: 0 } },
+			testRoutingPolicy,
+			{},
+			now,
+			true,
+		);
+		expect(fallback.executor).toBe("b");
+		expect(fallback.reason).toContain("unmeasured route stands in");
 	});
 	it("backs off a provider whose quota is exhausted", () => {
 		const message =
