@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	claudeDirectoryFiles,
 	PLUGIN_REPOSITORY,
 	pluginRepoFiles,
 	writePluginRepo,
@@ -129,6 +130,22 @@ describe("public plugin repository", () => {
 		);
 		expect(marketplace.description).toBe(description);
 		expect(marketplace.plugins[0].description).toBe(description);
+	});
+
+	// Unverified organizations may ship only these types to the Claude directory.
+	test("the Claude directory branch ships no code and links starters to the release tag", () => {
+		const directory = claudeDirectoryFiles();
+		for (const path of directory.keys())
+			expect(path).toMatch(/(?:^LICENSE|\.(?:md|json|png))$/);
+		const { version } = JSON.parse(
+			text(directory.get(".claude-plugin/plugin.json")),
+		);
+		const skill = text(directory.get("skills/tedix-build-app/SKILL.md"));
+		expect(skill).toContain(
+			`](${PLUGIN_REPOSITORY}/blob/v${version}/skills/tedix-build-app/assets/ui-kit.js)`,
+		);
+		expect(skill).toContain("](assets/sheet-review/README.md)");
+		expect(skill).not.toMatch(/\]\(assets\/[^)]+\.(?:js|ts|tsx)\)/);
 	});
 
 	test("a rebuild removes files that are no longer published", () => {

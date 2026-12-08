@@ -166,7 +166,12 @@ published version.
 generated public plugin repository for every host. After tagging
 `plugin-vX.Y.Z` here, rebuild it into a clone of that repository with
 `bun run --cwd packages/cli plugin:repo <clone>`, commit, tag `vX.Y.Z` there,
-and push. The plugin's hooks run in the installed CLI;
+and push. Then check out its `claude-directory` branch, rebuild it with
+`bun run --cwd packages/cli plugin:repo --claude-directory <clone>`, commit and
+push. The Claude plugin directory follows that branch. It holds only Markdown,
+JSON and images, because the directory accepts code files only from verified
+organizations, and its skills link to code starters on the `vX.Y.Z` tag.
+The plugin's hooks run in the installed CLI;
 [plugins/tedix/README.md](plugins/tedix/README.md) states the minimum CLI
 version they need.
 

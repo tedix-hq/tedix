@@ -5,6 +5,9 @@
  * the OpenCode adapter runs optional hooks through the installed Tedix CLI.
  *
  *   bun packages/cli/scripts/build-plugin-repo.ts <empty-or-existing-dir>
+ *
+ * `--claude-directory` builds the claude-directory branch instead: the Claude
+ * package with only the file types the Claude plugin directory accepts.
  */
 import {
 	mkdirSync,
@@ -119,15 +122,87 @@ export function pluginRepoFiles(): Map<string, string | Uint8Array> {
 	return files;
 }
 
+/**
+ * The Claude directory accepts only these file types from organizations it
+ * has not verified, so the directory branch ships nothing else.
+ */
+const CLAUDE_DIRECTORY_TYPES =
+	/(?:^|\/)LICENSE$|\.(?:md|txt|json|ya?ml|png|jpe?g|gif|webp|svg)$/;
+/**
+ * Reading a credential from the user's environment, or passing the whole
+ * environment to another program, is a directory policy finding.
+ */
+const ENVIRONMENT_CREDENTIAL =
+	/process\.env|Deno\.env|os\.environ|\$\{?[A-Z][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|CREDENTIALS?)\b|Bearer \$/;
+
+/**
+ * The tree for the Claude directory's tracked branch: the Claude manifest, the
+ * remote connection, skills, icons and a README that says what the plugin
+ * sends. Code starters stay on the release tag and skills link to them there.
+ */
+export function claudeDirectoryFiles(): Map<string, string | Uint8Array> {
+	const claude = packageFiles({ host: "claude" });
+	const manifest = hostManifest(ROOT, "claude");
+	delete manifest.hooks;
+	const release = `${PLUGIN_REPOSITORY}/blob/v${manifest.version}`;
+	const files = new Map<string, string | Uint8Array>();
+	for (const [path, content] of claude)
+		if (CLAUDE_DIRECTORY_TYPES.test(path)) files.set(path, content);
+	for (const [path, content] of files) {
+		if (!path.endsWith(".md")) continue;
+		const dir = dirname(path);
+		files.set(
+			path,
+			new TextDecoder()
+				.decode(content as Uint8Array)
+				.replace(/\]\(([^)#\s:]+)\)/g, (link, target: string) => {
+					const resolved = join(dir, target);
+					return claude.has(resolved) && !files.has(resolved)
+						? `](${release}/${resolved})`
+						: link;
+				}),
+		);
+	}
+	files.set(
+		".claude-plugin/plugin.json",
+		json({ ...manifest, repository: PLUGIN_REPOSITORY }),
+	);
+	files.set(
+		"README.md",
+		readFileSync(join(ROOT, "directory/claude-README.md"), "utf8"),
+	);
+	files.set(
+		"SECURITY.md",
+		readFileSync(join(ROOT, "repo/SECURITY.md"), "utf8"),
+	);
+	files.set("LICENSE", readFileSync(resolve(ROOT, "../../LICENSE"), "utf8"));
+	for (const [path, content] of files) {
+		if (!CLAUDE_DIRECTORY_TYPES.test(path))
+			throw new Error(`The Claude directory does not accept ${path}`);
+		const text =
+			typeof content === "string" ? content : new TextDecoder().decode(content);
+		if (
+			!/\.(?:png|jpe?g|gif|webp)$/.test(path) &&
+			path !== "LICENSE" &&
+			ENVIRONMENT_CREDENTIAL.test(text)
+		)
+			throw new Error(`${path} reads a credential from the environment`);
+	}
+	return files;
+}
+
 /** Replace everything except .git with a fresh build, so removed files disappear. */
-export function writePluginRepo(destination: string): string[] {
+export function writePluginRepo(
+	destination: string,
+	{ claudeDirectory = false }: { claudeDirectory?: boolean } = {},
+): string[] {
 	const root = resolve(destination);
 	mkdirSync(root, { recursive: true });
 	for (const entry of readdirSync(root)) {
 		if (entry !== ".git")
 			rmSync(join(root, entry), { recursive: true, force: true });
 	}
-	const files = pluginRepoFiles();
+	const files = claudeDirectory ? claudeDirectoryFiles() : pluginRepoFiles();
 	for (const [path, content] of files) {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
 		writeFileSync(join(root, path), content);
@@ -136,10 +211,14 @@ export function writePluginRepo(destination: string): string[] {
 }
 
 if (import.meta.main) {
-	const destination = process.argv[2];
+	const claudeDirectory = process.argv[2] === "--claude-directory";
+	const destination = process.argv[claudeDirectory ? 3 : 2];
 	if (!destination) {
-		console.error("Usage: bun packages/cli/scripts/build-plugin-repo.ts <dir>");
+		console.error(
+			"Usage: bun packages/cli/scripts/build-plugin-repo.ts [--claude-directory] <dir>",
+		);
 		process.exit(2);
 	}
-	for (const path of writePluginRepo(destination)) console.log(path);
+	for (const path of writePluginRepo(destination, { claudeDirectory }))
+		console.log(path);
 }

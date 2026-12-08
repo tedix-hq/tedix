@@ -53,6 +53,14 @@ bun packages/cli/scripts/package-plugin.ts --host devin /tmp/tedix-devin.zip
 bun packages/cli/scripts/package-plugin.ts --host opencode /tmp/tedix-opencode.zip
 ```
 
+The Claude plugin directory follows the `claude-directory` branch of
+tedix-plugins, built with
+`bun run --cwd packages/cli plugin:repo --claude-directory <clone>`. It holds
+the Claude manifest, the remote connection, skills, icons and
+[`directory/claude-README.md`](directory/claude-README.md). It ships no code
+files, which the directory accepts only from verified organizations; skills
+link to code starters on the release tag instead.
+
 For the default OpenAI artifact, root `plugin.json` owns the canonical `tedix` identity. The builder imports
 `review/cases.json` and `review/release-notes.md` as review expectations, not
 recorded passes. The current plugin version is the `version` field in
