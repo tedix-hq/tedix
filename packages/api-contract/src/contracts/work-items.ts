@@ -1390,7 +1390,8 @@ export const workItemsContract = oc
 			.route({
 				method: "POST",
 				path: "/{id}/reverse-proposal-verdict",
-				summary: "Return an automatically judged Work Item to human triage",
+				summary:
+					"Record an owner correction of an automatic proposal verdict; unfinished Work returns to human triage",
 			})
 			.input(
 				z.object({

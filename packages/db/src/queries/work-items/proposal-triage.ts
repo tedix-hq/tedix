@@ -31,6 +31,7 @@ import {
 } from "../../schema/work-items";
 import { lifecycleEventInsert } from "./crud";
 import {
+	ACTIVE_ATTEMPT_STATES,
 	selectedStoredColumns,
 	type WorkActor,
 	WorkFactoryError,
@@ -276,9 +277,11 @@ export async function listUndeliveredProposalHolds(
 		["proposalVerdictIds"],
 		"json",
 	);
+	// `#>`, `#>>` and `?` share one precedence on Postgres, so unparenthesized
+	// extractions parse as `(ids ? payload) #>> path` and fail with 42883.
 	const included =
 		coreStore(db) === "postgres"
-			? sql`${digestIds} ? ${verdictId}`
+			? sql`(${digestIds}) ? (${verdictId})`
 			: sql`EXISTS (SELECT 1 FROM json_each(${digestIds}) WHERE value = ${verdictId})`;
 	return db
 		.select({
@@ -320,7 +323,22 @@ export async function listUndeliveredProposalHolds(
 		.limit(50);
 }
 
-/** Undo the automatic transition before execution starts. Existing attempt history is preserved. */
+/** Disposition each automatic decision leaves; accepted Work may since have completed. */
+const VERDICT_DISPOSITIONS: Record<
+	WorkProposalVerdict["decision"],
+	readonly WorkItem["disposition"][]
+> = {
+	accept: ["accepted", "completed"],
+	decline: ["cancelled"],
+	duplicate: ["cancelled"],
+	hold: ["proposed"],
+};
+
+/**
+ * Record the owner's correction of the current automatic verdict. Unfinished Work
+ * returns to human triage; completed Work keeps its result and only gains the
+ * correction. Attempt history is preserved, and an active Attempt blocks it.
+ */
 export async function reverseProposalVerdict(
 	db: DbQueryClient,
 	item: WorkItem,
@@ -335,42 +353,60 @@ export async function reverseProposalVerdict(
 	const events = coreTable(db, workEvents);
 	const attempts = coreTable(db, workAttempts);
 	const edges = coreTable(db, workItemRelations);
+	// Attempts move the Work version on, so the verdict is the newest triage
+	// decision rather than the event for the current version.
 	const [event] = await db
-		.select({ payload: events.payload })
+		.select({ eventType: events.eventType, payload: events.payload })
 		.from(events)
 		.where(
 			and(
 				eq(events.orgId, item.orgId),
 				eq(events.workItemId, item.id),
-				eq(events.actorType, "system"),
-				eq(events.actorId, PROPOSAL_TRIAGE_ACTOR.id),
-				inArray(events.eventType, [
-					"work.accepted",
-					"work.cancelled",
-					"work.proposal_held",
-				]),
-				sql`${jsonRead(db, events.payload, ["workItemVersion"], "number")} = ${p.expectedVersion}`,
+				or(
+					eq(events.eventType, "work.proposal_reversed"),
+					and(
+						eq(events.actorType, "system"),
+						eq(events.actorId, PROPOSAL_TRIAGE_ACTOR.id),
+						inArray(events.eventType, [
+							"work.accepted",
+							"work.cancelled",
+							"work.proposal_held",
+						]),
+						sql`${jsonRead(db, events.payload, ["proposalVerdict", "id"])} IS NOT NULL`,
+					),
+				),
 			),
 		)
+		.orderBy(desc(events.sequence))
 		.limit(1);
 	const verdict = WorkProposalVerdictSchema.safeParse(
 		event?.payload?.proposalVerdict,
 	);
-	if (!verdict.success || item.version !== p.expectedVersion)
+	if (
+		!verdict.success ||
+		event?.eventType === "work.proposal_reversed" ||
+		item.version !== p.expectedVersion ||
+		!VERDICT_DISPOSITIONS[verdict.data.decision].includes(item.disposition)
+	)
 		throw new WorkFactoryError(
 			"NOT_READY",
 			"Work no longer has the expected Tedix proposal verdict",
 		);
+	const keepsResult = item.disposition === "completed";
 	const version = p.expectedVersion + 1;
 	const id = crypto.randomUUID();
 	const [rows] = await db.batch([
 		db
 			.update(items)
 			.set({
-				disposition: "proposed",
-				acceptedAt: null,
-				cancelledAt: null,
-				dispatchState: null,
+				...(keepsResult
+					? {}
+					: {
+							disposition: "proposed" as const,
+							acceptedAt: null,
+							cancelledAt: null,
+							dispatchState: null,
+						}),
 				updatedAt: p.now,
 				version,
 				metadata: { ...item.metadata, proposalDecisionId: id },
@@ -389,6 +425,7 @@ export async function reverseProposalVerdict(
 								and(
 									eq(attempts.orgId, item.orgId),
 									eq(attempts.workItemId, item.id),
+									inArray(attempts.runtimeState, [...ACTIVE_ATTEMPT_STATES]),
 								),
 							),
 					),
@@ -398,7 +435,7 @@ export async function reverseProposalVerdict(
 		lifecycleEventInsert(db, {
 			orgId: item.orgId,
 			workItemId: item.id,
-			disposition: "proposed",
+			disposition: keepsResult ? "completed" : "proposed",
 			expectedVersion: version,
 			proposalDecisionId: id,
 			eventType: "work.proposal_reversed",
@@ -431,7 +468,7 @@ export async function reverseProposalVerdict(
 	if (!rows[0])
 		throw new WorkFactoryError(
 			"NOT_READY",
-			"Work changed or an Attempt has already started",
+			"Work changed or an Attempt is still running",
 		);
 	return normalizeWorkItemRow(rows[0]);
 }

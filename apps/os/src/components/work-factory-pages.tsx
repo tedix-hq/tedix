@@ -39,6 +39,7 @@ import { WorkItemSpecificationEditor } from "@/components/work-item-specificatio
 import { WorkItemOwnerEditor } from "@/components/work-item-owner-editor";
 import { OS_COPY } from "@/shared/os-copy";
 import {
+	isActiveAttemptState,
 	isLiveAttempt,
 	WORK_CHECK_STATE_LABEL,
 	workCheckState,
@@ -1641,11 +1642,13 @@ export function WorkItemPage({
 		);
 	// With the checklist done, the next step is whatever the run panel says.
 	const newestAttempt = attempts.data?.data[0];
-	const currentProposalVerdict = events.data?.events.find(
+	// Attempts move the Work version on; the newest decision or reversal is current.
+	const currentProposalVerdict = events.data?.events.findLast(
 		(event) =>
-			event.payload.workItemVersion === item.version &&
-			WorkProposalVerdictSchema.safeParse(event.payload.proposalVerdict)
-				.success,
+			event.eventType === "work.proposal_reversed" ||
+			(event.actorType === "system" &&
+				WorkProposalVerdictSchema.safeParse(event.payload.proposalVerdict)
+					.success),
 	);
 	const runNextStep = isLiveAttempt(newestAttempt)
 		? "Wait for the run in progress to finish"
@@ -1721,13 +1724,15 @@ export function WorkItemPage({
 						<WorkProposalVerdictDetails
 							payload={currentProposalVerdict.payload}
 						/>
-						{attempts.isSuccess && !newestAttempt && (
-							<ReverseWorkProposalVerdict
-								key={item.version}
-								id={item.id}
-								version={item.version}
-							/>
-						)}
+						{currentProposalVerdict.eventType !== "work.proposal_reversed" &&
+							attempts.isSuccess &&
+							!isActiveAttemptState(newestAttempt?.runtimeState) && (
+								<ReverseWorkProposalVerdict
+									key={item.version}
+									id={item.id}
+									version={item.version}
+								/>
+							)}
 					</CardContent>
 				</Card>
 			)}
