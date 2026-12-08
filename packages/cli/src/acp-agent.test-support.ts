@@ -3,6 +3,7 @@ import {
 	chmodSync,
 	mkdirSync,
 	readFileSync,
+	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -62,7 +63,7 @@ export function fictionalAcpAgent(
 	writeFileSync(
 		executable,
 		`#!${process.execPath}
-import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const file = (name) => ${JSON.stringify(dir)} + '/' + name;
 const options = ${JSON.stringify(options)};
 const count = (name) => { try { return readFileSync(file(name), 'utf8').split('\\n').filter(Boolean).length; } catch { return 0; } };
@@ -104,7 +105,7 @@ const handle = async (message) => {
    return { protocolVersion: 1, agentInfo: { name: options.name, version: '9.9.9' }, agentCapabilities: { loadSession: true }, authMethods: (options.authMethods ?? []).map((id) => ({ id, name: id })) };
   case 'session/new': {
    appendFileSync(file('setups'), 'setup\\n');
-   if (existsSync(file('slow'))) { unlinkSync(file('slow')); await Bun.sleep(1300); }
+   while (existsSync(file('hold-setup'))) await Bun.sleep(10);
    const id = options.sessionIds?.[count('setups') - 1] ?? 'fictional-' + count('setups');
    writeFileSync(store(id), JSON.stringify({ prompts: [] }));
    return { sessionId: id };
@@ -181,11 +182,13 @@ export function acpConformanceFixture(
 	adapter: AgentAdapter,
 	model: string,
 ): AdapterFixture {
+	const setupGate = join(dir, "hold-setup");
 	return {
 		adapter,
 		cwd: dir,
 		model,
-		timeoutSetup: () => writeFileSync(join(dir, "slow"), ""),
+		timeoutSetup: () => writeFileSync(setupGate, ""),
+		releaseSetup: () => unlinkSync(setupGate),
 		// ACP replies to a prompt at its terminal; the turn keeps running when that reply is not awaited.
 		loseSendReply() {},
 		complete: () => appendFileSync(join(dir, "complete"), "complete\n"),

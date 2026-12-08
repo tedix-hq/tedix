@@ -13,6 +13,7 @@ export interface AdapterFixture {
 	cwd: string;
 	model: string;
 	timeoutSetup(): void;
+	releaseSetup?(): void;
 	loseSendReply(): void;
 	complete(): void;
 	request(pending: boolean): void;
@@ -46,6 +47,7 @@ export function adapterConformance(
 			const runtime = new AgentRuntime(host.adapter, {
 				wait: async (ms) => {
 					pauses.push(ms);
+					host.releaseSetup?.();
 				},
 				retryWaits: [1],
 			});
