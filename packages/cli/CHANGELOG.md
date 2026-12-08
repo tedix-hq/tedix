@@ -3,6 +3,13 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.44.2 (2026-12-08)
+
+### Patch Changes
+
+- Publish the 0.44.0 and 0.44.1 changes, whose managed publish was blocked by a test that placed approved folders under the runner's .tedix temporary folder.
+- 647d5e0: Retry Work after provider and runner failures without spending its task retry allowance. A provider refusal releases the Attempt so the runner can pick an eligible route again.
+
 ## 0.44.1 (2026-12-08)
 
 ### Patch Changes
