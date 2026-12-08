@@ -3,6 +3,18 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.45.0 (2026-12-08)
+
+### Minor Changes
+
+- e9920cd: `tedix supervise` now installs new stable CLI releases by itself. Every 10 minutes it checks `downloads.tedix.dev/latest.json`. When the release is newer than the installed binary, it downloads, verifies and installs it the way `tedix update` does, and runners restart onto it while their running tasks continue. Homebrew installs and the Tedix app's copy are left to their own updaters. Set `TEDIX_AUTO_UPDATE=0` for the supervisor to keep updating by hand only.
+
+### Patch Changes
+
+- Publish the 0.44.5 and 0.44.6 changes, whose public builds were blocked by out-of-date tests.
+- fbb1edd: Runners now read OpenCode's and Devin's own model lists. In a routing rule that lists OpenCode or Devin, each model the rule configures is also offered through every OpenCode provider or through Devin when that harness serves the model, with each provider's capacity reported separately. OpenCode receipts record the provider, so Clef keeps each provider's track record apart.
+- d88ffb8: Keep scheduled dispatcher passes admitting other work when a retained approval wait refers to an unstarted agent session or an individual Work read fails.
+
 ## 0.44.6 (2026-12-08)
 
 ### Patch Changes
