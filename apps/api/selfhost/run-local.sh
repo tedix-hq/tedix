@@ -10,7 +10,6 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 STATE="${SELFHOST_LOCAL_STATE:-${TMPDIR:-/tmp}/tedix-selfhost-local}"
-RUNTIME_IMAGE="${SELFHOST_RUNTIME_IMAGE:?set SELFHOST_RUNTIME_IMAGE to the pinned runtime image (version in SELFHOST_RUNTIME_VERSION)}"
 NET=tedix-selfhost-local
 PORT="${SELFHOST_LOCAL_PORT:-9876}"
 PG_PORT="${SELFHOST_LOCAL_PG_PORT:-55432}"
@@ -19,6 +18,7 @@ API="http://localhost:$PORT"
 AUTH="Authorization: Bearer tedix-local-demo"
 
 up() {
+	local RUNTIME_IMAGE="${SELFHOST_RUNTIME_IMAGE:?set SELFHOST_RUNTIME_IMAGE to the pinned runtime image (version in SELFHOST_RUNTIME_VERSION)}"
 	mkdir -p "$STATE/project"
 	docker network inspect $NET >/dev/null 2>&1 || docker network create $NET >/dev/null
 	docker rm -f tedix-selfhost-pg tedix-selfhost-pgbouncer tedix-selfhost-app >/dev/null 2>&1 || true
