@@ -6,6 +6,9 @@ import * as z from "zod";
 const TABLES = ["d1_migrations", "tedix_drizzle_migrations"] as const;
 const MAX_ROWS = 5_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+/** Same pause the paced D1 exporter keeps between production statements. */
+export const D1_STATEMENT_PAUSE_MS = 1000;
+const READ_TIMEOUT_MS = 30_000;
 const CELL = z.union([z.string(), z.number(), z.null(), z.array(z.number())]);
 const QueryResponse = z.object({
 	success: z.literal(true),
@@ -59,11 +62,19 @@ export async function readMigrationEvidence(params: {
 	archivePath: string;
 	d1Token: string;
 	r2Token: string;
+	pauseMs?: number;
+	sleep?: (ms: number) => Promise<void>;
 }) {
 	const { policy, archivePath, d1Token, r2Token } = params;
+	const pauseMs = params.pauseMs ?? D1_STATEMENT_PAUSE_MS;
+	const sleep =
+		params.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
 	const account = `https://api.cloudflare.com/client/v4/accounts/${policy.accountId}`;
-	const signal = AbortSignal.timeout(10_000);
+	const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
+	let statements = 0;
 	const query = async (sql: string) => {
+		// One statement at a time, paced, so production D1 never sees a burst.
+		if (statements++ > 0) await sleep(pauseMs);
 		const bytes = await providerBytes(
 			// remote-d1: fixed read-only ledger SELECTs; the caller records actor, Attempt and time as Work evidence.
 			`${account}/d1/database/${policy.databaseId}/query`,
@@ -101,10 +112,8 @@ export async function readMigrationEvidence(params: {
 				rowsSha256: await sha256Hex(stableStringify(rows)),
 			};
 		};
-		const [legacy, current] = await Promise.all([
-			readLedger(TABLES[0]),
-			readLedger(TABLES[1]),
-		]);
+		const legacy = await readLedger(TABLES[0]);
+		const current = await readLedger(TABLES[1]);
 		return { d1_migrations: legacy, tedix_drizzle_migrations: current };
 	};
 	const [ledgers, archiveBytes] = await Promise.all([

@@ -255,3 +255,60 @@ it("denies missing grants, attempts outside the Check and attempts to override t
 	expect(fetch).not.toHaveBeenCalled();
 	expect(mocks.submit).not.toHaveBeenCalled();
 });
+
+it("reads both ledgers singly, in order, with a pause between D1 statements", async () => {
+	const events: string[] = [];
+	vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+		if (init?.method === "GET") return new Response(archiveBytes);
+		const { sql } = JSON.parse(String(init?.body));
+		events.push(sql.includes("sqlite_schema") ? "schema" : sql);
+		const results: object[] = sql.includes("sqlite_schema")
+			? ["d1_migrations", "tedix_drizzle_migrations"].map((name) => ({
+					name,
+					sql: `CREATE TABLE ${name} (id INTEGER)`,
+				}))
+			: [{ id: 1 }];
+		return Response.json({
+			success: true,
+			result: [{ success: true, results }],
+		});
+	});
+	const sleep = vi.fn(async (ms: number) => {
+		events.push(`sleep ${ms}`);
+	});
+	const { readMigrationEvidence, D1_STATEMENT_PAUSE_MS } =
+		await import("../../../services/d1-migration-evidence");
+	const result = await readMigrationEvidence({
+		policy: {
+			checkWorkItemId: ids.check,
+			archiveWorkItemId: ids.archiveWork,
+			archiveEvidenceId: ids.archiveEvidence,
+			archiveSha256: sha256(archiveBytes),
+			accountId: account,
+			databaseId: ids.database,
+			d1CredentialRef: "d1",
+			r2CredentialRef: "r2",
+		},
+		archivePath: "/r2/buckets/example-archive/objects/x",
+		d1Token: "d1-reader",
+		r2Token: "r2-reader",
+		sleep,
+	});
+	const pause = `sleep ${D1_STATEMENT_PAUSE_MS}`;
+	expect(D1_STATEMENT_PAUSE_MS).toBe(1000);
+	expect(events).toEqual([
+		"schema",
+		pause,
+		'SELECT * FROM "d1_migrations" ORDER BY id LIMIT 5001',
+		pause,
+		'SELECT * FROM "tedix_drizzle_migrations" ORDER BY id LIMIT 5001',
+	]);
+	expect(result.ledgers.d1_migrations).toMatchObject({
+		present: true,
+		rowCount: 1,
+	});
+	expect(result.ledgers.tedix_drizzle_migrations).toMatchObject({
+		present: true,
+		rowCount: 1,
+	});
+});
