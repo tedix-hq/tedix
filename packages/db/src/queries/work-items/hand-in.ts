@@ -38,6 +38,7 @@ import {
 	jsonWrite,
 } from "../../core-store/dialect";
 import { buildBlockInteraction, getWorkRunBlockWait } from "./run-block";
+import { preferredVerificationDelegate } from "./delegated-approvals";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
@@ -1357,16 +1358,12 @@ async function failedCheckRunStatements(
 
 type CheckWait =
 	| { kind: "deploy"; commitSha: string; surface: string | null }
-	| { kind: "person"; question: string };
+	| {
+			kind: "person";
+			question: string;
+			target: { type: "external_agent" | "tedi"; id: string } | null;
+	  };
 
-/**
- * A Check has one way to wait: a run blocker on the Check itself. A deploy
- * blocker is released when Ship reports the commit live. Anything else is the
- * owner's decision, asked as an Interaction on the Check: answering it runs
- * the Check again, and an owner or admin can instead close the Work with a
- * note. Returns the statements (the Check update first) and whether a run
- * blocker was set; without an owner to ask, the Check is only held.
- */
 function waitCheckStatements(
 	db: DbQueryClient,
 	params: {
@@ -1376,23 +1373,17 @@ function waitCheckStatements(
 		at: string;
 		fence: SQL;
 	},
-) {
+): BatchItem<"sqlite">[] {
 	const { check, wait, startedAt, at, fence } = params;
 	const items = coreTable(db, d1WorkItems);
-	const owner =
-		check.accountableOwnerId &&
-		(check.accountableOwnerType === "user" ||
-			check.accountableOwnerType === "tedi")
-			? { type: check.accountableOwnerType, id: check.accountableOwnerId }
-			: undefined;
-	const blocks = wait.kind === "deploy" || !!owner;
-	const interactionId =
-		wait.kind === "person" && owner ? crypto.randomUUID() : null;
+	const target = wait.kind === "person" ? wait.target : null;
+	const blocks = wait.kind === "deploy" || target !== null;
+	const interactionId = target ? crypto.randomUUID() : null;
 	const question = wait.kind === "person" ? wait.question.slice(0, 900) : "";
 	const detail =
 		wait.kind === "deploy"
 			? `Waiting for Ship to report ${wait.commitSha} live${wait.surface ? ` on ${wait.surface}` : ""}`
-			: `Waiting for the owner's answer: ${question}`;
+			: `Waiting for the verification delegate to confirm the prerequisite: ${question}`;
 	const update = db
 		.update(items)
 		.set({
@@ -1421,45 +1412,32 @@ function waitCheckStatements(
 				eq(items.disposition, "accepted"),
 				fence,
 			),
-		)
-		.returning({ id: items.id });
-	return {
-		blocks,
-		statements: [
-			update,
-			...(interactionId && owner
-				? [
-						buildBlockInteraction(db, {
-							id: interactionId,
-							target: owner,
-							subject: "Decide on an independent Check",
-							prompt: question,
-							at,
-							kind: "question",
-							expiresAt: new Date(
-								Date.parse(at) + 7 * 86_400_000,
-							).toISOString(),
-							fence: and(
-								eq(items.orgId, check.orgId),
-								eq(items.id, check.id),
-								sql`${jsonRead(db, items.metadata, ["runBlock", "interactionId"])} = ${interactionId}`,
-							),
-						}),
-					]
-				: []),
-		] as [typeof update, ...BatchItem<"sqlite">[]],
-	};
+		);
+	return [
+		update,
+		...(interactionId && target
+			? [
+					buildBlockInteraction(db, {
+						id: interactionId,
+						target,
+						subject: "Verify a prerequisite for an independent Check",
+						prompt: question,
+						at,
+						kind: "question",
+						expiresAt: null,
+						fence: and(
+							eq(items.orgId, check.orgId),
+							eq(items.id, check.id),
+							sql`${jsonRead(db, items.metadata, ["runBlock", "interactionId"])} = ${interactionId}`,
+						),
+					}),
+				]
+			: []),
+	];
 }
 
-const checkDecisionQuestion = (parent: WorkItem, why: string) =>
-	`${why} Reply here once that is in place and the Check of “${parent.title}” runs again, or close Work ${parent.id} with a note if you have verified it yourself.`;
-
-/**
- * The reviewer could not judge. When only a deploy is missing, the Check
- * waits for Ship; anything else (access, an ability, time for data to build
- * up) goes to the owner as a decision. Nothing is failed and no Fix is opened.
- */
-function cannotJudgeStatements(
+/** The Check waits for Ship or asks a verification delegate for the missing fact. */
+async function cannotJudgeStatements(
 	db: DbQueryClient,
 	params: {
 		check: WorkItem;
@@ -1470,7 +1448,7 @@ function cannotJudgeStatements(
 		verdict: ReviewVerdict;
 		checks: RunnerChecks;
 	},
-): BatchItem<"sqlite">[] {
+): Promise<BatchItem<"sqlite">[]> {
 	const { check, parent, attempt, at, winner, verdict, checks } = params;
 	const items = coreTable(db, d1WorkItems);
 	const comments = coreTable(db, d1WorkItemComments);
@@ -1481,24 +1459,36 @@ function cannotJudgeStatements(
 		(verdict.deploy
 			? `deployment evidence for ${verdict.deploy.commitSha}`
 			: "the evidence or access needed");
-	const { blocks, statements } = waitCheckStatements(db, {
+	const target =
+		deploy || !check.accountableOwnerId
+			? null
+			: check.accountableOwnerType === "user"
+				? await preferredVerificationDelegate(
+						db,
+						check.orgId,
+						check.accountableOwnerId,
+					)
+				: check.accountableOwnerType === "tedi"
+					? { type: "tedi" as const, id: check.accountableOwnerId }
+					: null;
+	const prerequisite = `The independent Check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}.`;
+	const statements = waitCheckStatements(db, {
 		check,
 		wait: deploy
 			? { kind: "deploy", ...deploy }
 			: {
 					kind: "person",
-					question: checkDecisionQuestion(
-						parent,
-						`The independent check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}.`,
-					),
+					target,
+					question: `${prerequisite} Reply with evidence once the prerequisite is in place so the Check of “${parent.title}” can run again.`,
 				},
 		startedAt: attempt.startedAt,
 		at,
 		fence: winner,
 	});
 	const note = deploy
-		? `The independent check found the result landed but not live. It waits for Ship to deploy ${deploy.commitSha} and runs again then; no Fix is opened.${verdict.missing ? ` ${verdict.missing}` : ""}`
-		: `The independent check could not judge: ${missing}${capability ? ` (needs ${capability})` : ""}. ${blocks ? `The owner is asked to decide on Check ${check.id}: answering runs it again` : `Check ${check.id} is held`}; an owner or admin can close this Work with a note.`;
+		? `The independent Check waits for Ship to deploy ${deploy.commitSha} and runs again then.${verdict.missing ? ` ${verdict.missing}` : ""}`
+		: `${prerequisite} ${target ? `Check ${check.id} is waiting for verification from ${target.type} ${target.id}.` : `Check ${check.id} is held because no verification delegate is configured.`}`;
+
 	return [
 		...statements,
 		db
@@ -1527,7 +1517,8 @@ function cannotJudgeStatements(
 				reviewWorkItemId: check.id,
 				missing,
 				missingCapability: capability ?? null,
-				wait: deploy ? "deploy" : blocks ? "owner_decision" : "held",
+				wait: deploy ? "deploy" : target ? "verification_delegate" : "held",
+				...(target ? { answerer: target } : {}),
 				...(deploy ? { deployCommitSha: deploy.commitSha } : {}),
 			},
 		}),
@@ -1865,7 +1856,7 @@ export async function buildHandInStatements(
 		return { statements };
 	if (verdict?.verdict === "cannot_judge") {
 		statements.push(
-			...cannotJudgeStatements(db, {
+			...(await cannotJudgeStatements(db, {
 				check: item,
 				parent,
 				attempt,
@@ -1873,7 +1864,7 @@ export async function buildHandInStatements(
 				winner,
 				verdict,
 				checks,
-			}),
+			})),
 		);
 		return { statements };
 	}
@@ -2353,7 +2344,7 @@ export function blockingWorkItem(item: SQL) {
 export function workReviewWaitDetail(
 	item: WorkItem,
 	checkExecutorId?: string,
-	/** What the open Check's run blocker waits for: a deploy or the owner. */
+	/** The open Check's current prerequisite. */
 	checkWait?: string,
 ): string | undefined {
 	if (!item.handedInAt || item.disposition !== "accepted") return;
@@ -2368,12 +2359,7 @@ export function workReviewWaitDetail(
 		: `Handed in. Waiting on an independent executor for Work ${item.reviewWorkItemId} by ${item.reviewDueAt}.`;
 }
 
-/**
- * A review past its deadline gets one comment. A pending Check that has no
- * verdict by then, including one still waiting for Ship, becomes the owner's
- * decision on the Check: run it again, or close the Work with a note.
- * Nothing is reopened, repaired or extended.
- */
+/** A missed review deadline records a comment and preserves the Check's current wait. */
 export async function recordOverdueWorkReviews(
 	db: DbQueryClient,
 	orgId: string,
@@ -2413,60 +2399,26 @@ export async function recordOverdueWorkReviews(
 			check?.disposition === "accepted" &&
 			check.metadata?.reviewStep === "check"
 		) {
+			const attempts = coreTable(db, d1WorkAttempts);
+			const [active] = await db
+				.select({ id: attempts.id })
+				.from(attempts)
+				.where(
+					and(
+						eq(attempts.orgId, orgId),
+						eq(attempts.workItemId, check.id),
+						inArray(attempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+						sql`(${attempts.expiresAt} IS NULL OR ${attempts.expiresAt} > ${at})`,
+					),
+				)
+				.limit(1);
+			if (active) continue;
 			const parked = await getWorkRunBlockWait(db, orgId, check.id, at);
-			const block = check.metadata?.runBlock;
-			const deploy = isRecord(block) && block.kind === "deploy";
-			if (parked && !deploy) {
-				action = ` The check ${check.id} is waiting: ${parked}.`;
-			} else {
-				const asked = waitCheckStatements(db, {
-					check,
-					wait: {
-						kind: "person",
-						question: checkDecisionQuestion(
-							item,
-							parked && deploy
-								? `Ship has not reported ${String(block.commitSha)} live by ${item.reviewDueAt}, so the independent check cannot judge the live result yet.`
-								: `The independent check had no verdict by its deadline (${item.reviewDueAt}); make sure a runner can take it.`,
-						),
-					},
-					startedAt: at,
-					at,
-					// A Check that is running now settles on its own.
-					fence: sql`NOT EXISTS (SELECT 1 FROM work_attempts a
-						WHERE a.org_id = ${orgId} AND a.work_item_id = ${check.id}
-						AND a.runtime_state IN ('queued', 'running', 'waiting', 'retrying')
-						AND a.expires_at > ${at})`,
-				});
-				const askedNow = sql`EXISTS (SELECT 1 FROM ${items} asked
-					WHERE asked.org_id = ${orgId} AND asked.id = ${check.id}
-					AND asked.version = ${check.version + 1} AND asked.updated_at = ${at})`;
-				const [changed] = await db.batch([
-					...asked.statements,
-					reviewEvent(db, {
-						item,
-						actorId: "tedix",
-						system: true,
-						at,
-						event: "work.review_decision_requested",
-						changesItem: false,
-						after: askedNow,
-						payload: {
-							reviewWorkItemId: check.id,
-							reason: parked && deploy ? "deploy_overdue" : "check_overdue",
-							...(parked && deploy
-								? { deployCommitSha: String(block.commitSha) }
-								: {}),
-						},
-					}),
-				]);
-				// The Check changed or is running: the next sweep looks again.
-				if (!changed.length) continue;
-				announceCommittedWorkItemChange(orgId, check.id);
-				action = asked.blocks
-					? ` The check ${check.id} had no verdict; the owner is asked to decide.`
-					: ` The check ${check.id} had no verdict and is held for an owner or admin to close with a note.`;
-			}
+			action = parked
+				? ` The Check ${check.id} is waiting: ${parked}.`
+				: check.dispatchState === "held"
+					? ` The Check ${check.id} is held.`
+					: ` The Check ${check.id} remains available to the dispatcher.`;
 		}
 		await db
 			.insert(comments)

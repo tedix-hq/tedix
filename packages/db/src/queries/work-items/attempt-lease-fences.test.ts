@@ -27,6 +27,7 @@ import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
 import { readWorkItemReadiness } from "./readiness";
+import { respondToWorkInteraction } from "./interactions";
 import {
 	getWorkRunBlockWait,
 	listOpenWorkDeployBlockCommits,
@@ -896,9 +897,24 @@ describe("Work review on hand-in", () => {
 		expect(attempt!.outcome).toBe("failed");
 	});
 
-	it("asks the owner to decide on the Check when it cannot judge", async () => {
-		const { settleCheck, original, children, checkId, db } =
+	it("waits for the designated lead to verify the missing Check prerequisite", async () => {
+		const { settleCheck, original, children, checkId, db, sqlite } =
 			await handedInCheck();
+		const lead = "10000000-0000-4000-8000-000000000001";
+		sqlite.exec(`INSERT INTO external_agent_principals
+			(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+			VALUES ('${lead}','org','lead','Lead','active','api_key','lead-key','user','owner');
+			INSERT INTO external_agent_sessions
+			(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,status,started_at,last_seen_at)
+			VALUES ('lead-session','org','${lead}','codex:lead','codex','1','openai','m','1','attested','active','${start}','${start}');`);
+		await db
+			.update(organizations)
+			.set({
+				metadata: {
+					delegatedApprovals: { enabled: false, leadAgents: { owner: lead } },
+				},
+			})
+			.where(eq(organizations.id, "org"));
 		await settleCheck(
 			"succeeded",
 			verdictMetadata({
@@ -917,8 +933,6 @@ describe("Work review on hand-in", () => {
 		});
 		const [check, ...others] = await children();
 		expect(others).toHaveLength(0);
-		// The capability is not re-offered and no start date is set: the only
-		// wait is the run blocker on the owner's answer.
 		expect(check).toMatchObject({
 			dispatchState: "ready",
 			requiredCapabilities: [],
@@ -936,12 +950,13 @@ describe("Work review on hand-in", () => {
 			workItemId: checkId,
 			kind: "question",
 			status: "open",
-			targetType: "user",
-			targetId: "owner",
+			targetType: "external_agent",
+			targetId: lead,
+			expiresAt: null,
 		});
 		expect(asked!.prompt).toContain("production read access");
 		expect(asked!.prompt).toContain("It can be judged from 2026-10-04");
-		expect(asked!.prompt).toContain("with a note");
+		expect(asked!.prompt).toContain("Reply with evidence");
 		const readiness = await readWorkItemReadiness(db, {
 			orgId: "org",
 			workItemId: "work",
@@ -952,7 +967,7 @@ describe("Work review on hand-in", () => {
 			ready: false,
 		});
 		expect(readiness?.readiness.reasons[0]?.detail).toContain(
-			"Waiting for the owner's answer",
+			"Waiting for the verification delegate",
 		);
 		expect(
 			(await db.select().from(workItemComments)).map((c) => c.body).join(),
@@ -962,6 +977,39 @@ describe("Work review on hand-in", () => {
 				.filter((e) => e.eventType === "work.review_cannot_judge")
 				.map((e) => e.workItemId),
 		).toEqual(["work"]);
+		await respondToWorkInteraction(db, {
+			id: "lead-response",
+			orgId: "org",
+			interactionId: asked!.id,
+			expectedVersion: asked!.version,
+			responder: {
+				type: "external_agent",
+				id: lead,
+				sessionId: "lead-session",
+				externalSessionKey: "codex:lead",
+			},
+			responseKind: "answer",
+			body: "Read-only health check succeeded. See the Check evidence.",
+			resolvesRequest: true,
+			now: "2026-10-01T00:05:00.000Z",
+		});
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBeNull();
+	});
+
+	it("holds a Check with a missing prerequisite and no verification delegate", async () => {
+		const { settleCheck, db, children } = await handedInCheck();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "production read access",
+			}),
+		);
+		expect(await children()).toMatchObject([{ dispatchState: "held" }]);
+		expect(await db.select().from(workInteractions)).toEqual([]);
+		expect(
+			(await db.select().from(workItemComments)).map((c) => c.body).join(),
+		).toContain("no verification delegate is configured");
 	});
 
 	it.each([true, false])(
@@ -1008,31 +1056,22 @@ describe("Work review on hand-in", () => {
 				});
 				expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toBeNull();
 			}
-			// Past the deadline with no verdict, the Check becomes the owner's decision.
+			const before = await children();
 			await recordOverdueWorkReviews(db, "org", due);
 			await recordOverdueWorkReviews(db, "org", due);
-			const [decided] = await children();
-			expect(decided!.metadata?.runBlock).toMatchObject({
-				kind: "person",
-				version: decided!.version,
-			});
-			expect(await getWorkRunBlockWait(db, "org", decided!.id, due)).toContain(
-				shipped
-					? "had no verdict by its deadline"
-					: `Ship has not reported ${commitSha} live`,
+			expect(await children()).toEqual(before);
+			const wait = await getWorkRunBlockWait(db, "org", check!.id, due);
+			if (shipped) expect(wait).toBeNull();
+			else expect(wait).toContain(commitSha);
+			expect(await db.select().from(workInteractions)).toEqual([]);
+			expect(await listOpenWorkDeployBlockCommits(db, "org")).toEqual(
+				shipped ? [] : [commitSha],
 			);
-			const asked = await db.select().from(workInteractions);
-			expect(asked).toHaveLength(1);
-			expect(asked[0]).toMatchObject({
-				workItemId: decided!.id,
-				targetId: "owner",
-				status: "open",
-			});
-			expect(await listOpenWorkDeployBlockCommits(db, "org")).toEqual([]);
 			expect(
-				(await db.select().from(workEvents)).map((e) => e.eventType),
-			).toContain("work.review_decision_requested");
-			// The deadline is not extended.
+				(await db.select().from(workItemComments)).filter((c) =>
+					c.body.startsWith("Review overdue"),
+				),
+			).toHaveLength(1);
 			expect((await original()).reviewDueAt).toBe(reviewDueAt);
 		},
 	);
