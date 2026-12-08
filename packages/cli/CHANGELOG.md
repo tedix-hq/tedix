@@ -3,6 +3,13 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.44.3 (2026-12-08)
+
+### Patch Changes
+
+- Routing no longer falls back to the fixed rules. When Clef can't pick from the eligible routes, the runner asks Jev; an answer outside the offered routes is asked again once, and if there is still no eligible pick the Work waits for the next pass.
+- New runs are held only when free memory is under the floor (5 GiB by default) or macOS reports critical memory pressure. CPU load and warning-level pressure no longer hold runs.
+
 ## 0.44.2 (2026-12-08)
 
 ### Patch Changes
