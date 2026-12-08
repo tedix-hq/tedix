@@ -91,38 +91,88 @@ describe("scoreRoutingChoices", () => {
 		).toMatchObject({ chosen: null, fallback: "no_frontier_choice" });
 	});
 
-	it("reports why Clef cannot score choices with thin data", () => {
-		const score = scoreRoutingChoices({
-			choices: [cheap, strong],
-			similar: [outcome(cheap, 2, 2, 0.1)],
-			sameKind: [outcome(strong, 3, 3, 1)],
-			mode: adaptive,
+	it("scores single outcomes and reports when there is no history", () => {
+		const input = { choices: [cheap], sameKind: null, mode: adaptive };
+		expect(scoreRoutingChoices({ ...input, similar: [] })).toMatchObject({
+			chosen: null,
+			fallback: "thin_data",
 		});
-		expect(score).toMatchObject({ chosen: null, fallback: "thin_data" });
-		expect(score.summary).toContain("Too few verified outcomes to score");
+		const estimates = [1, 4, 5].map((attempts) =>
+			scoreRoutingChoices({
+				...input,
+				similar: [outcome(cheap, attempts, attempts, 0)],
+			}),
+		);
+		for (const score of estimates) {
+			expect(score.chosen).toBe("cheap");
+			expect(score.choices[0]).toMatchObject({
+				evidenceLevel: "route",
+				measured: true,
+			});
+		}
+		expect(
+			estimates[2]!.choices[0]!.expectedSuccess -
+				estimates[1]!.choices[0]!.expectedSuccess,
+		).toBeLessThan(0.05);
 	});
 
-	it("measures from the same kind of Work when similar Work is thin", () => {
+	it("uses wider kind history without counting the similar cohort twice", () => {
 		const score = scoreRoutingChoices({
 			choices: [cheap, strong],
 			similar: [outcome(cheap, 2, 0, 0.1)],
 			sameKind: [outcome(cheap, 10, 9, 0.1)],
 			mode: adaptive,
 		});
-		expect(score.chosen).toBe("cheap");
 		expect(score.choices[0]).toMatchObject({ source: "kind", attempts: 10 });
+		expect(score.choices[0]!.expectedSuccess).toBeGreaterThan(0.75);
 	});
 
-	it("samples an unmeasured route within both the mode and policy shares", () => {
+	it("shares model and effort across wrappers and backs off to family then all routes", () => {
+		const direct = {
+			...cheap,
+			tool: "codex",
+			model: "fictional-6.2-fast",
+			effort: "high",
+		};
+		const wrapped = {
+			...direct,
+			key: "wrapped",
+			tool: "thread-host",
+			model: "fictional-provider/fictional-6.2-fast",
+		};
+		const family = { ...direct, key: "family", model: "fictional-6.1-fast" };
+		const otherEffort = { ...direct, key: "other-effort", effort: "low" };
+		const score = scoreRoutingChoices({
+			choices: [direct, wrapped, family, otherEffort, strong],
+			similar: [outcome(wrapped, 3, 3, 0.2), outcome(direct, 1, 0, 1)],
+			sameKind: null,
+			mode: adaptive,
+		});
+		expect(score.choices).toMatchObject([
+			{ evidenceLevel: "route", attempts: 4, expectedCostUsd: 1 },
+			{
+				evidenceLevel: "route",
+				attempts: 4,
+				expectedCostUsd: expect.closeTo(0.2),
+			},
+			{ evidenceLevel: "family", attempts: 4 },
+			{ evidenceLevel: "family", attempts: 4 },
+			{ evidenceLevel: "all", attempts: 4 },
+		]);
+		expect(
+			score.choices[1]!.expectedSuccess - score.choices[0]!.expectedSuccess,
+		).toBeLessThan(0.1);
+	});
+
+	it("samples a route with only pooled evidence within both the mode and policy shares", () => {
 		const input = {
-			choices: [cheap, strong],
+			choices: [cheap, { ...strong, unitCost: 1 }],
 			similar: [outcome(cheap, 20, 1, 0.1)],
 			sameKind: null,
 			mode: adaptive,
 			risk: "low",
 		};
-		// A fixed draw makes the unmeasured route's success sample beat the
-		// measured route's sample. Regular scoring still picks the measured one.
+		// The pooled route wins the fixed draw. Regular scoring accounts for cost.
 		const decide = (bucket: number, share: number) =>
 			scoreRoutingChoices({
 				...input,
@@ -132,6 +182,7 @@ describe("scoreRoutingChoices", () => {
 			chosen: "strong",
 			explored: true,
 			explorationShare: 0.05,
+			summary: expect.stringContaining("all routes, 20 pooled attempts"),
 		});
 		expect(decide(0.05, 0.05)).toMatchObject({ chosen: "cheap" });
 		expect(decide(0.11, 1)).toMatchObject({

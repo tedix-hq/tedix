@@ -5,7 +5,6 @@ import type {
 	RoutingScoreSchema,
 	ScoredRoutingChoiceSchema,
 } from "../schemas/routing-mode";
-import { ROUTING_MIN_ATTEMPTS } from "./routing-mode";
 
 /**
  * How much a Work Item matters. High priority or high risk is important;
@@ -162,6 +161,60 @@ const sameSettings = (
 			normalizeChoiceModel(b.tool, b.model)) &&
 	(a.effort ?? null) === (b.effort ?? null);
 
+function modelFamily(model: string | null): string | null {
+	if (!model) return null;
+	// Keep the major generation (gpt-6, gemini-3) or the named series
+	// (claude-opus, claude-sonnet) while dropping version and variant suffixes.
+	return (
+		model.match(/^(claude-(?:opus|sonnet|haiku))(?:-|$)/)?.[1] ??
+		model.match(/^([a-z][a-z0-9-]*?-\d+)(?:[.-]|$)/)?.[1] ??
+		model
+	);
+}
+
+const evidenceLabels = {
+	route: "exact route",
+	model: "same model and effort across runners",
+	family: "model family",
+	all: "all routes",
+	none: "no recorded outcomes",
+};
+
+export function describeRoutingEvidence(choice: ScoredChoice): string {
+	if (!choice.evidenceLevel || choice.evidenceLevel === "none")
+		return evidenceLabels.none;
+	return `${evidenceLabels[choice.evidenceLevel]}, ${choice.attempts} pooled attempts`;
+}
+
+function tally(rows: readonly ScoringOutcome[]) {
+	let attempts = 0;
+	let weightedAttempts = 0;
+	let weightedVerified = 0;
+	let costMicros = 0;
+	let pricedAttempts = 0;
+	for (const row of rows) {
+		attempts += row.attempts;
+		weightedAttempts += row.weightedAttempts;
+		weightedVerified += row.weightedVerified;
+		costMicros += row.costMicros;
+		pricedAttempts += row.pricedAttempts;
+	}
+	return {
+		attempts,
+		weightedAttempts,
+		weightedVerified,
+		costMicros,
+		pricedAttempts,
+	};
+}
+
+function shrink(row: ReturnType<typeof tally>, prior: number) {
+	return (
+		(row.weightedVerified + PRIOR_ATTEMPTS * prior) /
+		(row.weightedAttempts + PRIOR_ATTEMPTS)
+	);
+}
+
 function strength(choice: ScoringChoice) {
 	const tier = choice.frontier
 		? 3
@@ -196,18 +249,15 @@ function sampleLogGamma(shape: number, random: () => number): number {
  * Score each offered choice as expected success times what success is worth,
  * minus expected cost, and pick the best one that clears the importance bar.
  *
- * Expected success is recency-weighted verified success (succeeded and not
- * reworked later), tempered toward the pooled rate of the offered choices.
- * Outcomes on similar Work are used when a choice has enough of them;
- * otherwise outcomes on the same kind of Work. Important and critical Work
- * considers frontier choices only. Routine Work whose last Attempt failed
- * moves up one step from that choice. Within the exploration share, sample
- * verified success from the same posterior, including unmeasured choices.
- * Outside that share, thin evidence leaves the choice to Jev.
+ * Estimate recency-weighted verified success by shrinking from all routes
+ * through the model family to the model and effort. The exact route makes a
+ * smaller adjustment, while spend and capacity stay specific to each route.
+ * Exploration samples from a beta distribution with the pooled mean.
  */
 export function scoreRoutingChoices(input: {
 	choices: readonly ScoringChoice[];
 	similar: readonly ScoringOutcome[];
+	/** Inclusive of similar outcomes when present. */
 	sameKind: readonly ScoringOutcome[] | null;
 	mode: Pick<ResolvedRoutingMode, "mode" | "economySuccessFloor">;
 	priority?: string | null;
@@ -231,43 +281,67 @@ export function scoreRoutingChoices(input: {
 				ROUTING_EXPLORATION_SHARE[input.mode.mode],
 				input.exploration?.share ?? 1,
 			);
-	const pooled = [...input.similar, ...(input.sameKind ?? [])].reduce(
-		(acc, row) => ({
-			n: acc.n + row.weightedAttempts,
-			s: acc.s + row.weightedVerified,
-		}),
-		{ n: 0, s: 0 },
-	);
-	const prior = (pooled.s + 1) / (pooled.n + 2);
+	const rows = input.sameKind ?? input.similar;
 	const outcomeFor = (choice: ScoringChoice) => {
-		// A tool offered without a menu runs its own default model and effort,
-		// so every recorded setting of that tool counts toward it.
-		const find = (rows: readonly ScoringOutcome[] | null) => {
-			const matching = rows?.filter((row) =>
-				choice.model === null
-					? row.tool === choice.tool
-					: sameSettings(row, choice),
-			);
-			if (!matching?.length) return undefined;
-			return matching.reduce((sum, row) => ({
-				...sum,
-				attempts: sum.attempts + row.attempts,
-				weightedAttempts: sum.weightedAttempts + row.weightedAttempts,
-				weightedVerified: sum.weightedVerified + row.weightedVerified,
-				costMicros: sum.costMicros + row.costMicros,
-				pricedAttempts: sum.pricedAttempts + row.pricedAttempts,
-			}));
-		};
-		const similar = find(input.similar);
-		if (similar && similar.attempts >= ROUTING_MIN_ATTEMPTS)
-			return { row: similar, source: "similar" as const };
-		const kind = find(input.sameKind);
-		if (kind && kind.attempts >= ROUTING_MIN_ATTEMPTS)
-			return { row: kind, source: "kind" as const };
-		const partial = similar ?? kind;
-		return partial
-			? { row: partial, source: "none" as const }
-			: { row: null, source: "none" as const };
+		const model = normalizeChoiceModel(choice.tool, choice.model);
+		const family = modelFamily(model);
+		// With no explicit model, the tool's history is the best available
+		// description of the settings it runs on its own.
+		const matchesRoute = (row: ScoringOutcome) =>
+			model === null ? row.tool === choice.tool : sameSettings(row, choice);
+		const similarRoute = tally(input.similar.filter(matchesRoute));
+		const kindRoute = input.sameKind
+			? tally(rows.filter(matchesRoute))
+			: similarRoute;
+		const route = similarRoute.attempts ? similarRoute : kindRoute;
+		const cost = similarRoute.pricedAttempts ? similarRoute : kindRoute;
+
+		const sameModel: ScoringOutcome[] = [];
+		const sameFamily: ScoringOutcome[] = [];
+		const other: ScoringOutcome[] = [];
+		for (const row of rows) {
+			const rowModel = normalizeChoiceModel(row.tool, row.model);
+			if (
+				model === null
+					? matchesRoute(row)
+					: rowModel === model && row.effort === choice.effort
+			)
+				sameModel.push(row);
+			else if (family !== null && modelFamily(rowModel) === family)
+				sameFamily.push(row);
+			else other.push(row);
+		}
+		// Each outcome enters the prior hierarchy once. A route can then move
+		// the shared estimate at most a tenth of the way toward its own rate.
+		const global = tally(other);
+		const related = tally(sameFamily);
+		const shared = tally(sameModel);
+		const baseline = shrink(shared, shrink(related, shrink(global, 0.5)));
+		const expectedSuccess =
+			model === null
+				? baseline
+				: baseline + 0.1 * (shrink(route, baseline) - baseline);
+		const evidenceLevel = route.attempts
+			? "route"
+			: shared.attempts
+				? "model"
+				: related.attempts
+					? "family"
+					: global.attempts
+						? "all"
+						: "none";
+		const evidence = shared.attempts
+			? shared
+			: related.attempts
+				? related
+				: global;
+		return {
+			expectedSuccess,
+			evidenceLevel,
+			evidence,
+			cost,
+			similarCost: similarRoute.pricedAttempts > 0,
+		} as const;
 	};
 	const failed = input.lastFailure
 		? input.choices.find((choice) => sameSettings(choice, input.lastFailure!))
@@ -290,14 +364,12 @@ export function scoreRoutingChoices(input: {
 			: null;
 
 	const draft = input.choices.map((choice) => {
-		const { row, source } = outcomeFor(choice);
-		const n = row?.weightedAttempts ?? 0;
-		const s = row?.weightedVerified ?? 0;
-		const alpha = s + PRIOR_ATTEMPTS * prior;
-		const expectedSuccess = alpha / (n + PRIOR_ATTEMPTS);
+		const { expectedSuccess, evidenceLevel, evidence, cost, similarCost } =
+			outcomeFor(choice);
+		const concentration = evidence.weightedAttempts + PRIOR_ATTEMPTS;
 		const expectedCostUsd =
-			row && row.pricedAttempts > 0
-				? row.costMicros / row.pricedAttempts / 1_000_000
+			cost.pricedAttempts > 0
+				? cost.costMicros / cost.pricedAttempts / 1_000_000
 				: typeof choice.unitCost === "number" &&
 					  Number.isFinite(choice.unitCost) &&
 					  choice.unitCost >= 0
@@ -307,15 +379,16 @@ export function scoreRoutingChoices(input: {
 			(!frontierFloor || choice.frontier) &&
 			(escalate ? escalate.has(choice.key) : true);
 		return {
-			alpha,
-			beta: n - s + PRIOR_ATTEMPTS * (1 - prior),
+			alpha: expectedSuccess * concentration,
+			beta: (1 - expectedSuccess) * concentration,
 			key: choice.key,
 			tool: choice.tool,
 			model: choice.model,
 			effort: choice.effort,
 			frontier: choice.frontier,
-			attempts: row?.attempts ?? 0,
-			weightedAttempts: Math.round(n * 100) / 100,
+			attempts: evidence.attempts,
+			weightedAttempts: Math.round(evidence.weightedAttempts * 100) / 100,
+			evidenceLevel,
 			expectedSuccess: Math.round(expectedSuccess * 1000) / 1000,
 			// Prefer headroom without pricing an unreported allowance as exhausted.
 			capacityCost:
@@ -327,14 +400,18 @@ export function scoreRoutingChoices(input: {
 					) +
 					(choice.fastFailureRisk ?? 0)),
 			expectedCostUsd,
-			costSource:
-				row && row.pricedAttempts > 0
-					? source === "similar"
-						? ("similar" as const)
-						: ("measured" as const)
+			costSource: similarCost
+				? ("similar" as const)
+				: cost.pricedAttempts
+					? ("measured" as const)
 					: ("none" as const),
-			measured: source !== "none",
-			source,
+			measured: evidenceLevel !== "none",
+			source:
+				evidenceLevel === "none"
+					? ("none" as const)
+					: input.sameKind
+						? ("kind" as const)
+						: ("similar" as const),
 			eligible,
 			clearsBar: expectedSuccess >= bar,
 		};
@@ -400,7 +477,7 @@ export function scoreRoutingChoices(input: {
 			chosen: pick.key,
 			explored: true,
 			fallback: null,
-			summary: `Clef explored ${label(pick)} for ${importance} Work. It sampled verified success across ${eligible.length} eligible choices. Expected success ${percent(pick.expectedSuccess)} from ${pick.attempts} recorded attempts. Exploration share ${percent(explorationShare)}.`,
+			summary: `Clef explored ${label(pick)} for ${importance} Work. It sampled verified success across ${eligible.length} eligible choices. Expected success ${percent(pick.expectedSuccess)} (${describeRoutingEvidence(pick)}). Exploration share ${percent(explorationShare)}.`,
 		};
 	}
 	// A step up after a failure goes ahead on judgment when the stronger
@@ -408,12 +485,11 @@ export function scoreRoutingChoices(input: {
 	const measured = eligible.filter((choice) => choice.measured);
 	const pool = measured.length ? measured : escalate ? eligible : [];
 	if (!pool.length) {
-		const total = choices.reduce((sum, choice) => sum + choice.attempts, 0);
 		return {
 			...base,
 			chosen: null,
 			fallback: "thin_data",
-			summary: `Too few verified outcomes to score (${total} recorded attempts across ${choices.length} choices; each needs ${ROUTING_MIN_ATTEMPTS}) for ${weighed}.`,
+			summary: `No recorded outcomes to score for ${weighed}.`,
 		};
 	}
 	const clearing = pool.filter((choice) => choice.clearsBar);
@@ -422,9 +498,7 @@ export function scoreRoutingChoices(input: {
 		pick.expectedCostUsd === null
 			? `unknown cost (counted as $${unknownCost.toFixed(2)})`
 			: usd(pick.expectedCostUsd);
-	const sample = pick.measured
-		? `${pick.attempts} attempts on ${pick.source === "similar" ? "similar" : "the same kind of"} Work`
-		: "not measured yet";
+	const sample = describeRoutingEvidence(pick);
 	const escalation = base.escalatedFrom
 		? ` Stepped up from ${base.escalatedFrom} after it failed.`
 		: "";

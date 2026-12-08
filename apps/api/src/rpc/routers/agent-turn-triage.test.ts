@@ -798,6 +798,25 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		selectedModel: "claudeAgent/frontier",
 		scoring: { importance: "important", frontierFloor: true },
 	});
+	const direct = await client(context).chooseTool({
+		title: "Implement an example",
+		workItemId: "scorecard-work",
+		workKind: "coding",
+		shadow: true,
+		tools: [
+			{
+				executor: "codex",
+				strengths: "Direct execution",
+				examples: [],
+				menu: [{ model: "example", effort: "low" }],
+			},
+		],
+	});
+	expect(direct).toMatchObject({
+		status: "ok",
+		reason: expect.stringContaining("same model and effort across runners"),
+		scoring: { choices: [{ evidenceLevel: "model", attempts: 6 }] },
+	});
 	const thin = await client(context).chooseTool({
 		title: "Write a report",
 		workItemId: "scorecard-work",
@@ -830,9 +849,9 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	});
 	const askJev = () =>
 		client(context).chooseTool({
-			title: "Write an important report",
+			title: "Implement an important example",
 			workItemId: "high-priority-work",
-			workKind: "research",
+			workKind: "coding",
 			model: "typesafe/jev",
 			tools,
 		});
@@ -910,7 +929,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				mode: "quality",
 				modeSource: "work_item",
 				executor: "thread-host",
-				reason: expect.stringContaining("expected success"),
+				reason: expect.stringContaining("exact route, 6 pooled attempts"),
 			}),
 			expect.objectContaining({
 				workItemId: "high-risk-work",
@@ -921,12 +940,12 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			expect.objectContaining({
 				status: "unavailable",
 				model: "clef/score-v1",
-				reason: expect.stringContaining("Too few verified outcomes"),
+				reason: expect.stringContaining("No recorded outcomes"),
 			}),
 			expect.objectContaining({
 				status: "ok",
 				model: "typesafe/jev",
-				reason: expect.stringContaining("Jev selected an eligible route"),
+				reason: expect.stringContaining("Success evidence: exact route"),
 			}),
 		]),
 	);

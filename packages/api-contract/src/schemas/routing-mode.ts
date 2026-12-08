@@ -169,6 +169,8 @@ export const ScoredRoutingChoiceSchema = z.object({
 	model: z.string().nullable(),
 	effort: z.string().nullable(),
 	frontier: z.boolean(),
+	/** Most specific success evidence available. Older receipts omit this. */
+	evidenceLevel: z.enum(["route", "model", "family", "all", "none"]).optional(),
 	attempts: z.number().int().nonnegative(),
 	weightedAttempts: z.number().nonnegative(),
 	expectedSuccess: z.number().min(0).max(1),

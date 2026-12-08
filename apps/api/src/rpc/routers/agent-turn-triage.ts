@@ -105,6 +105,7 @@ import { type ClefQuestion, runClef } from "../../lib/clef";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
 import type { ResolvedRoutingMode } from "@tedix/api-contract/schemas/routing-mode";
 import {
+	describeRoutingEvidence,
 	isFrontierChoice,
 	OLDER_OUTCOME_WEIGHT,
 	RECENT_OUTCOME_DAYS,
@@ -790,11 +791,9 @@ async function decideTool(
 		now - RECENT_OUTCOME_DAYS * 86_400_000,
 	).toISOString();
 	const until = new Date(now).toISOString();
-	const offeredTools = input.tools.map((tool) => tool.executor as string);
 	const window = {
 		orgId: organizationId,
 		viewerUserId,
-		tools: offeredTools,
 		since: since30,
 		until,
 		recentSince,
@@ -1058,14 +1057,12 @@ async function decideTool(
 				return null;
 			});
 			const answer = judgment?.answers.route;
-			if (answer && eligible.some((choice) => choice.key === answer.choice)) {
+			const selected =
+				answer && eligible.find((choice) => choice.key === answer.choice);
+			if (answer && selected) {
 				picked = answer.choice;
 				probabilities = answer.probabilities;
-				reason =
-					`Jev selected an eligible route using Work context, scored outcomes and current capacity. ${reason}`.slice(
-						0,
-						500,
-					);
+				reason = `Jev selected an eligible route using Work context and current capacity. Success evidence: ${describeRoutingEvidence(selected)}.`;
 			} else {
 				reason =
 					offMenu || answer
