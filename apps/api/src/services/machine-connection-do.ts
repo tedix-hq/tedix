@@ -136,7 +136,20 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	): Promise<boolean> {
 		const { organizationMachinePilot } = await import("./organization-machine");
 		const pilot = organizationMachinePilot(this.#bindings, identity.orgId);
-		if (!pilot) return this.#currentEpoch() === epoch;
+		if (!pilot) {
+			const [{ coreDb, withCoreStore }, { acquireSharedMachineLease }] =
+				await Promise.all([
+					import("@tedix/db/core-store/scope"),
+					import("@tedix/db/queries/machines"),
+				]);
+			const current = await withCoreStore(this.#bindings, () =>
+				acquireSharedMachineLease(coreDb(this.#bindings), {
+					...identity,
+					epoch,
+				}),
+			);
+			return current && this.#currentEpoch() === epoch;
+		}
 		const { current } = await pilot.organizationMachineLeaseAcquire({
 			orgId: identity.orgId,
 			machineName: identity.machineName,
@@ -272,7 +285,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	#open(): { socket: WebSocket; identity: Attachment } | null {
 		for (const socket of this.#state.getWebSockets()) {
 			const identity = socket.deserializeAttachment() as Attachment | null;
-			if (!identity) continue;
+			if (!identity || !this.#holdsLease(identity)) continue;
 			const heardAt =
 				this.#state.getWebSocketAutoResponseTimestamp(socket)?.getTime() ??
 				identity.openedAt;

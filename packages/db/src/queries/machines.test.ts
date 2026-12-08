@@ -7,6 +7,7 @@ import { dispatcherHealthReports } from "../schema/dispatcher-health";
 import { machineToolCalls, machineToolPolls } from "../schema/machines";
 import { upsertDispatcherHealthReport } from "./work-items/dispatcher-health";
 import {
+	acquireSharedMachineLease,
 	claimMachineToolCalls,
 	createMachineToolCall,
 	isMachineReporter,
@@ -132,6 +133,37 @@ describe("machines", () => {
 });
 
 describe("machine tool calls", () => {
+	it("refuses the replaced socket's result and next claim in the shared store", async () => {
+		const db = fixture();
+		const machine = {
+			orgId: "org",
+			machineName: "studio",
+			reporterId: "a",
+			limit: 1,
+			at: T0,
+		};
+		const first = await queue(db);
+		const second = await queue(db);
+		expect(await acquireSharedMachineLease(db, { ...machine, epoch: 1 })).toBe(
+			true,
+		);
+		expect(
+			(await claimMachineToolCalls(db, { ...machine, epoch: 1 })).calls[0]?.id,
+		).toBe(first!.id);
+		expect(await acquireSharedMachineLease(db, { ...machine, epoch: 2 })).toBe(
+			true,
+		);
+		expect(await acquireSharedMachineLease(db, { ...machine, epoch: 1 })).toBe(
+			false,
+		);
+		const results = [{ callId: first!.id, ok: true, result: "answer" }];
+		expect(
+			await claimMachineToolCalls(db, { ...machine, epoch: 1, results }),
+		).toMatchObject({ stored: 0, calls: [] });
+		expect(
+			await claimMachineToolCalls(db, { ...machine, epoch: 2, results }),
+		).toMatchObject({ stored: 1, calls: [{ id: second!.id }] });
+	});
 	it("keeps a machine online after an empty poll and throttles refreshes across runners", async () => {
 		const db = fixture();
 		await report(db);

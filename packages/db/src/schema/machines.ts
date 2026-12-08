@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
 	check,
 	index,
+	integer,
 	primaryKey,
 	sqliteTable,
 	text,
@@ -21,6 +22,7 @@ export const machineToolPolls = sqliteTable(
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		machineName: text("machine_name").notNull(),
 		lastPolledAt: text("last_polled_at").notNull(),
+		connectionEpoch: integer("connection_epoch").notNull().default(0),
 	},
 	(table) => [primaryKey({ columns: [table.orgId, table.machineName] })],
 );

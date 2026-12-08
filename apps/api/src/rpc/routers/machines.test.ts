@@ -212,8 +212,10 @@ describe("machines", () => {
 			deserializeAttachment(): unknown;
 		}[] = [];
 		let heardAt: Date | null = null;
+		const kv = new Map();
 		const connection = new MachineConnectionDO(
 			{
+				storage: { kv: { get: kv.get.bind(kv), put: kv.set.bind(kv) } },
 				getWebSockets: () => sockets,
 				getWebSocketAutoResponseTimestamp: () => heardAt,
 			} as never,

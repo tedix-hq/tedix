@@ -20,6 +20,7 @@ import {
 	notInArray,
 	or,
 	sql,
+	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
 import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
@@ -291,6 +292,7 @@ function buildSettleOverdueStatement(
 		orgId: string;
 		at: string;
 		scope: { id: string } | { machineName: string };
+		connectionFence?: SQL;
 	},
 ) {
 	const machineToolCalls = coreTable(db, schemaMachineToolCalls);
@@ -316,6 +318,7 @@ function buildSettleOverdueStatement(
 		.where(
 			and(
 				eq(machineToolCalls.orgId, params.orgId),
+				params.connectionFence,
 				"id" in params.scope
 					? eq(machineToolCalls.id, params.scope.id)
 					: eq(machineToolCalls.machineName, params.scope.machineName),
@@ -415,6 +418,8 @@ export interface ClaimMachineToolCallsParams {
 	orgId: string;
 	machineName: string;
 	reporterId: string;
+	/** Absent on HTTP polls, zero on sockets opened before lease fencing. */
+	epoch?: number;
 	limit: number;
 	results?: {
 		callId: string;
@@ -445,6 +450,28 @@ export interface ClaimMachineToolCallsResult {
 	calls: MachineToolCallRow[];
 }
 
+export async function acquireSharedMachineLease(
+	db: DbQueryClient,
+	params: { orgId: string; machineName: string; epoch: number },
+): Promise<boolean> {
+	const polls = coreTable(db, schemaMachineToolPolls);
+	const rows = await db
+		.insert(polls)
+		.values({
+			orgId: params.orgId,
+			machineName: params.machineName.toLowerCase(),
+			lastPolledAt: new Date().toISOString(),
+			connectionEpoch: params.epoch,
+		})
+		.onConflictDoUpdate({
+			target: [polls.orgId, polls.machineName],
+			set: { connectionEpoch: params.epoch },
+			setWhere: lt(polls.connectionEpoch, params.epoch),
+		})
+		.returning({ epoch: polls.connectionEpoch });
+	return rows.length > 0;
+}
+
 /**
  * One runner's round trip, as a single batch: store the results of calls this
  * reporter claimed, settle the machine's overdue calls, and claim the oldest
@@ -462,7 +489,26 @@ export async function claimMachineToolCalls(
 			: sqliteAlias;
 	const at = params.at ?? new Date().toISOString();
 	const limit = Math.min(Math.max(1, Math.trunc(params.limit)), 10);
+	const polls = coreTable(db, schemaMachineToolPolls);
+	// The poll upsert at the start of this batch locks the same row used by
+	// lease acquisition. The fence therefore holds through the final claim.
+	const connectionFence =
+		params.epoch === undefined
+			? undefined
+			: exists(
+					db
+						.select({ epoch: polls.connectionEpoch })
+						.from(polls)
+						.where(
+							and(
+								eq(polls.orgId, params.orgId),
+								eq(polls.machineName, params.machineName.toLowerCase()),
+								eq(polls.connectionEpoch, params.epoch),
+							),
+						),
+				);
 	const machine = and(
+		connectionFence,
 		eq(machineToolCalls.orgId, params.orgId),
 		eq(machineToolCalls.machineName, params.machineName),
 	);
@@ -587,6 +633,7 @@ export async function claimMachineToolCalls(
 			orgId: params.orgId,
 			at,
 			scope: { machineName: params.machineName },
+			connectionFence,
 		}),
 		claim,
 	]);

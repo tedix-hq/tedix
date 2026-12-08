@@ -6042,6 +6042,9 @@ export const machineToolPolls = pgTable(
 		orgId: text("org_id").notNull(),
 		machineName: text("machine_name").notNull(),
 		lastPolledAt: text("last_polled_at").notNull(),
+		connectionEpoch: bigint("connection_epoch", { mode: "number" })
+			.notNull()
+			.default(0),
 	},
 	(t) => [
 		primaryKey({ columns: [t["orgId"], t["machineName"]] }),

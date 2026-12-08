@@ -32,7 +32,7 @@ export type MachineClaimRoundResult =
  * The round with its fence and the answers that really were stored. With
  * `epoch` it is refused when a newer connection holds the lease: the pilot
  * organization's store checks it in the same step as the claim, and the
- * shared store is checked on either side of the round.
+ * shared store checks its lease row in the batch that stores and claims calls.
  */
 export async function runMachineClaimRoundChecked(
 	db: DbQueryClient,
@@ -68,7 +68,10 @@ export async function runMachineClaimRoundChecked(
 	} else {
 		if (options.stillCurrent && !options.stillCurrent())
 			return { fenced: true, answeredCallIds: [] };
-		const claimed = await claimMachineToolCalls(db, params);
+		const claimed = await claimMachineToolCalls(db, {
+			...params,
+			epoch: options.stillCurrent ? (options.epoch ?? 0) : undefined,
+		});
 		rows = claimed.calls;
 		storedCalls = claimed.storedCalls;
 		answeredCallIds = claimed.storedCalls.map((call) => call.id);

@@ -1,0 +1,1 @@
+ALTER TABLE "machine_tool_polls" ADD COLUMN "connection_epoch" bigint DEFAULT 0 NOT NULL;

@@ -2204,7 +2204,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		"columns": {
 			"org_id": "value",
 			"machine_name": "value",
-			"last_polled_at": "value"
+			"last_polled_at": "value",
+			"connection_epoch": "value"
 		}
 	},
 	{
