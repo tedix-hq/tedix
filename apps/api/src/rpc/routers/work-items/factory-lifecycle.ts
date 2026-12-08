@@ -1,3 +1,5 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	canonicalSettlementMetadata,
 	createCommitResolver,
@@ -1866,6 +1868,33 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 			const settled =
 				pilotSettled ??
 				(await settleWorkItemAttempt(context.db, attemptSettlement));
+			const block = settled.workItem.metadata?.runBlock;
+			if (
+				context.waitUntil &&
+				isRecord(block) &&
+				block.kind === "person" &&
+				block.version === settled.workItem.version &&
+				block.settledAt === settledAt &&
+				block.interactionId === null
+			) {
+				context.waitUntil(
+					import("../agent-turn-triage")
+						.then(({ triageHeldWorkQuestions }) =>
+							triageHeldWorkQuestions(context, {
+								orgId: workItem.orgId,
+								at: settledAt,
+								deadlineMs: Date.now() + 10_000,
+								workItemId: workItem.id,
+							}),
+						)
+						.catch((error: unknown) =>
+							console.warn("held Work question triage failed", {
+								workItemId: workItem.id,
+								exception: safeExceptionTopology(error),
+							}),
+						),
+				);
+			}
 			const { notifyAgentRunEnded } =
 				await import("../../../services/agent-run-ended-notice");
 			// The settle is recorded; reporting it to the chat must not delay or

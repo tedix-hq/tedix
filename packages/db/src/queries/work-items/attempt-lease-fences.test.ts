@@ -1659,7 +1659,8 @@ describe("Attempt lease write fences", () => {
 		["Can you approve the invoice payment?", true, "user"],
 		["Can you approve this request?", true, "user"],
 		["Can you sign the NDA?", true, "user"],
-		["Can you decide what to do next?", true, "user"],
+		["Can you decide what to do next?", true, "held"],
+		["Is the evidence on the linked Work sufficient?", false, "judged"],
 	])(
 		"routes the blocker %s with delegate configured=%s",
 		async (question, delegate, targetType) => {
@@ -1695,15 +1696,31 @@ describe("Attempt lease write fences", () => {
 			expect(await getWorkRunBlockWait(db, "org", "work", at)).toContain(
 				question,
 			);
+			const initiallyAssigned = targetType === "user" || targetType === "tedi";
 			expect(await db.select().from(workInteractions)).toHaveLength(
-				targetType ? 1 : 0,
+				initiallyAssigned ? 1 : 0,
 			);
-			if (!targetType) {
-				expect(await reconcileUnassignedRunQuestions(db, "org", at)).toBe(0);
+			if (targetType === "held") {
+				expect(
+					await reconcileUnassignedRunQuestions(db, "org", at, {
+						judge: async () => null,
+					}),
+				).toBe(0);
+				expect(await db.select().from(workInteractions)).toEqual([]);
+				return;
+			}
+			if (!initiallyAssigned) {
+				const judge =
+					targetType === "judged"
+						? async () => "investigate" as const
+						: undefined;
+				expect(
+					await reconcileUnassignedRunQuestions(db, "org", at, { judge }),
+				).toBe(0);
 				addDelegate();
 				const counts = await Promise.all([
-					reconcileUnassignedRunQuestions(db, "org", at),
-					reconcileUnassignedRunQuestions(db, "org", at),
+					reconcileUnassignedRunQuestions(db, "org", at, { judge }),
+					reconcileUnassignedRunQuestions(db, "org", at, { judge }),
 				]);
 				expect(counts.sort()).toEqual([0, 1]);
 				expect(await getWorkRunBlockWait(db, "org", "work", at)).toContain(
@@ -1715,7 +1732,7 @@ describe("Attempt lease write fences", () => {
 			expect(await db.select().from(workInteractionResponses)).toEqual([]);
 			expect(request).toMatchObject({
 				status: "open",
-				targetType: targetType ?? "tedi",
+				targetType: targetType === "user" ? "user" : "tedi",
 				targetId: targetType === "user" ? "owner" : "verifier",
 			});
 			if (targetType === "user") return;

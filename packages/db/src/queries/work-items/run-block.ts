@@ -141,8 +141,64 @@ export async function workVerificationTarget(
 export const checkPrerequisiteSubject =
 	"Verify a prerequisite for an independent Check";
 
-function verificationPrompt(question: string) {
-	return `${question}\n\nCheck the available evidence and cite it in your answer.`;
+type QuestionWork = Parameters<typeof workVerificationTarget>[1];
+type QuestionJudge = (input: {
+	orgId: string;
+	ownerId: string;
+	question: string;
+}) => Promise<"owner" | "investigate" | null>;
+
+async function routeRunQuestion(
+	db: DbQueryClient,
+	item: QuestionWork,
+	question: string,
+	at: string,
+	checkPrerequisite = false,
+	judge?: QuestionJudge,
+) {
+	const owner =
+		item.accountableOwnerId && item.accountableOwnerType === "user"
+			? { type: "user" as const, id: item.accountableOwnerId }
+			: null;
+	const ask = { subject: question, prompt: "" };
+	let reserved = !checkPrerequisite && needsHumanWorkAttention(ask);
+	let investigation = checkPrerequisite || isRoutineWorkQuestion(ask);
+	const judgment =
+		!reserved && !investigation && owner && judge
+			? await judge({ orgId: item.orgId, ownerId: owner.id, question })
+			: null;
+	reserved ||= judgment === "owner";
+	investigation ||= judgment === "investigate";
+	const target = reserved
+		? owner
+		: investigation || !owner
+			? await workVerificationTarget(db, item)
+			: null;
+	const waiting =
+		target?.type === "user"
+			? "Waiting for the owner's answer"
+			: target
+				? "Waiting for the verification delegate's answer"
+				: investigation
+					? "No verification delegate is configured for this question"
+					: reserved
+						? "Waiting for an accountable person to answer"
+						: "Waiting for triage to identify who can answer this question";
+	return {
+		target,
+		detail: `${waiting}: ${question}`,
+		prompt:
+			investigation && !checkPrerequisite
+				? `${question}\n\nCheck the available evidence and cite it in your answer. This request grants no authority to take action.`
+				: question,
+		judgment,
+		expiresAt:
+			target &&
+			(target.type === "user" ||
+				(item.accountableOwnerType === "tedi" && !checkPrerequisite))
+				? new Date(Date.parse(at) + 7 * 86_400_000).toISOString()
+				: null,
+	};
 }
 
 export async function buildWorkRunBlockStatements(
@@ -284,35 +340,17 @@ export async function buildWorkRunBlockStatements(
 			break;
 		}
 	}
-	const owner =
-		item.accountableOwnerType === "user" && item.accountableOwnerId
-			? { type: "user" as const, id: item.accountableOwnerId }
-			: item.accountableOwnerType === "tedi" && item.accountableOwnerId
-				? { type: "tedi" as const, id: item.accountableOwnerId }
-				: null;
-	const delegatedQuestion =
-		block.kind === "person" &&
-		owner?.type === "user" &&
-		isRoutineWorkQuestion({ subject: block.question, prompt: "" });
-	const target = delegatedQuestion
-		? await workVerificationTarget(db, item)
-		: review && owner?.type === "user"
-			? ((await workVerificationTarget(db, item)) ?? owner)
-			: owner;
-	const prompt =
+	const questionRoute =
 		block.kind === "person"
-			? delegatedQuestion
-				? verificationPrompt(block.question)
-				: block.question
-			: review;
-	if (block.kind === "person") {
-		const wait = delegatedQuestion
-			? target
-				? "Waiting for the verification delegate's answer"
-				: "No verification delegate is configured for this question"
-			: "Waiting for the owner's answer";
-		detail = `${wait}: ${block.question}`;
-	}
+			? await routeRunQuestion(db, item, block.question, settledAt)
+			: null;
+	const target = questionRoute
+		? questionRoute.target
+		: review
+			? await workVerificationTarget(db, item)
+			: null;
+	const prompt = questionRoute?.prompt ?? review;
+	if (questionRoute) detail = questionRoute.detail;
 	const previous = item.metadata?.runBlock;
 	const previousReview =
 		isRecord(previous) &&
@@ -335,10 +373,7 @@ export async function buildWorkRunBlockStatements(
 				prompt,
 				at: settledAt,
 				kind: block.kind === "person" ? "question" : "handoff",
-				expiresAt:
-					block.kind === "person" && !delegatedQuestion
-						? new Date(Date.parse(settledAt) + 7 * 86_400_000).toISOString()
-						: null,
+				expiresAt: questionRoute?.expiresAt ?? null,
 				fence: workFence,
 			}),
 		);
@@ -412,6 +447,7 @@ export function buildBlockInteraction(
 		at: string;
 		kind: "question" | "handoff";
 		expiresAt: string | null;
+		judgment?: "owner" | "investigate" | null;
 		fence: SQL | undefined;
 	},
 ) {
@@ -436,9 +472,10 @@ export function buildBlockInteraction(
 				targetId: sql<string>`${input.target.id}`.as("target_id"),
 				expiresAt: sql<string | null>`${input.expiresAt}`.as("expires_at"),
 				createdAt: sql<string>`${input.at}`.as("created_at"),
-				metadata: sql`${jsonParameter(db, { source: "work-run-block" })}`.as(
-					"metadata",
-				),
+				metadata:
+					sql`${jsonParameter(db, { source: "work-run-block", ...(input.judgment ? { triage: { model: "clef", disposition: input.judgment } } : {}) })}`.as(
+						"metadata",
+					),
 			})
 			.from(items)
 			.where(input.fence),
@@ -453,13 +490,22 @@ export async function reconcileUnassignedRunQuestions(
 	db: DbQueryClient,
 	orgId: string,
 	at: string,
-	deadlineMs = Number.POSITIVE_INFINITY,
+	{
+		deadlineMs = Infinity,
+		judge,
+		workItemId,
+	}: {
+		deadlineMs?: number;
+		judge?: QuestionJudge;
+		workItemId?: string;
+	} = {},
 ) {
 	const items = coreTable(db, workItems);
 	const field = (name: string, kind: "text" | "number" = "text") =>
 		jsonRead(db, items.metadata, ["runBlock", name], kind);
 	const pending = and(
 		eq(items.orgId, orgId),
+		workItemId ? eq(items.id, workItemId) : undefined,
 		eq(items.disposition, "accepted"),
 		eq(items.accountableOwnerType, "user"),
 		sql`${field("kind")} = 'person' AND ${field("version", "number")} = ${items.version}`,
@@ -496,21 +542,10 @@ export async function reconcileUnassignedRunQuestions(
 			const check =
 				item.metadata?.reviewStep === "check" &&
 				block.checkPrerequisite === true;
-			const reserved =
-				!check && needsHumanWorkAttention({ subject: question, prompt: "" });
-			if (
-				!check &&
-				!reserved &&
-				!isRoutineWorkQuestion({ subject: question, prompt: "" })
-			)
-				continue;
-			const target =
-				reserved && item.accountableOwnerId
-					? { type: "user" as const, id: item.accountableOwnerId }
-					: await workVerificationTarget(db, item);
-			if (!target) continue;
+			const { target, detail, prompt, expiresAt, judgment } =
+				await routeRunQuestion(db, item, question, at, check, judge);
+			if (!target || Date.now() >= deadlineMs) continue;
 			const id = crypto.randomUUID();
-			const detail = `Waiting for ${reserved ? "the owner's answer" : "the verification delegate's answer"}: ${question}`;
 			const updatedBlock = jsonWrite(
 				db,
 				items.metadata,
@@ -541,12 +576,11 @@ export async function reconcileUnassignedRunQuestions(
 					id,
 					target,
 					subject: check ? checkPrerequisiteSubject : undefined,
-					prompt: reserved || check ? question : verificationPrompt(question),
+					prompt,
 					at,
 					kind: "question",
-					expiresAt: reserved
-						? new Date(Date.parse(at) + 7 * 86_400_000).toISOString()
-						: null,
+					expiresAt,
+					judgment,
 					fence: and(
 						eq(items.orgId, orgId),
 						eq(items.id, item.id),

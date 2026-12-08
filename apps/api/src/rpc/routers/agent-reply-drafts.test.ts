@@ -38,6 +38,7 @@ import type { BaseContext } from "../orpc";
 import {
 	agentTurnTriageContractRouter,
 	annotateAgentTurnAttention,
+	judgeHeldWorkQuestion,
 	nextReplyDraftAttempt,
 	REPLY_DRAFT_OWNER_TIMEOUT_S,
 	REPLY_DRAFT_ROUTE_THRESHOLD,
@@ -1646,6 +1647,38 @@ describe("requestReplyDraft examples", () => {
 	});
 });
 
+it("requires a confident on-menu Clef judgment before releasing a held question", async () => {
+	const f = fixture();
+	const db = createDbClient(f.env.DB);
+	const judge = () =>
+		judgeHeldWorkQuestion(
+			{ db, env: f.env },
+			{
+				orgId: ORG_ID,
+				ownerId: "target-id",
+				question: "Does the evidence linked on this Work demonstrate parity?",
+			},
+		);
+	for (const [choice, confidence, expected] of [
+		["investigate", 0.62, null],
+		["unclear", 0.94, null],
+		["investigate", 0.94, "investigate"],
+	] as const) {
+		f.clef.mockResolvedValueOnce({
+			answers: {
+				disposition: {
+					type: "choice",
+					choice,
+					confidence,
+					probabilities: { [choice]: confidence },
+				},
+			},
+		});
+		await expect(judge()).resolves.toBe(expected);
+	}
+	expect(f.send).not.toHaveBeenCalled();
+});
+
 describe("turn attention", () => {
 	const withAsk = (asks: number) => ({
 		...QUIET,
@@ -1659,6 +1692,12 @@ describe("turn attention", () => {
 			prompt: "Can you sign the NDA?",
 		});
 
+		f.sqlite
+			.prepare(
+				"INSERT INTO work_interaction_attention (org_id, interaction_id, kind, decided_at) VALUES (?, ?, 'fyi', ?)",
+			)
+			.run(ORG_ID, requestId, "2026-10-08T00:00:00.000Z");
+
 		await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
 			status: "ineligible",
 			reason: "urgent",
@@ -1670,6 +1709,14 @@ describe("turn attention", () => {
 			need: null,
 			expired: false,
 		});
+		expect(
+			f.sqlite
+				.prepare(
+					"SELECT kind FROM work_interaction_attention WHERE interaction_id=?",
+				)
+				.get(requestId),
+		).toEqual({ kind: "needs_you" });
+
 		expect(f.send).not.toHaveBeenCalled();
 		expect(
 			f.sqlite

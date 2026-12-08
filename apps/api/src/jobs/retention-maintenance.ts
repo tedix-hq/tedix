@@ -729,8 +729,8 @@ function retentionCleanupSteps(
 					await import("@tedix/db/queries/work-graph-steward");
 				const { recordOverdueWorkReviews } =
 					await import("@tedix/db/queries/work-items/hand-in");
-				const { reconcileUnassignedRunQuestions } =
-					await import("@tedix/db/queries/work-items/run-block");
+				const { triageHeldWorkQuestions } =
+					await import("../rpc/routers/agent-turn-triage");
 				const stewardNow = scheduledDate.toISOString();
 				const orgIds = await listOrgIdsWithOpenWorkItems(db, { limit: 100 });
 				let dupLinks = 0;
@@ -750,11 +750,9 @@ function retentionCleanupSteps(
 							orgId,
 							stewardNow,
 						);
-						attachedRunQuestions += await reconcileUnassignedRunQuestions(
-							db,
-							orgId,
-							stewardNow,
-							deadlineMs,
+						attachedRunQuestions += await triageHeldWorkQuestions(
+							{ db, env },
+							{ orgId, at: stewardNow, deadlineMs },
 						);
 						const outcome = await runWorkGraphSteward(db, {
 							orgId,
