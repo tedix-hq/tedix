@@ -679,6 +679,94 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 	expect(apiFetch).not.toHaveBeenCalled();
 });
 
+it.each([
+	[
+		"unregistered machine client without the resource audience",
+		"mismatch",
+		false,
+		401,
+	],
+	["registered machine client", "mismatch", true, 403],
+	[
+		"unregistered machine client with the resource audience",
+		"match",
+		false,
+		403,
+	],
+	["audience-validated tedi access key", undefined, false, 403],
+] as const)(
+	"checks direct tedi binding: %s",
+	async (_, outcome, registered, status) => {
+		resolveGateway.mockResolvedValue({
+			app: {
+				id: "fixture-app",
+				slug: "fixture",
+				name: "Fixture",
+				organizationId: "fixture-org",
+			},
+			metadata: {
+				mcpConfig: {
+					authMode: "authenticated",
+					descopeResourceId: "fixture-resource",
+				},
+			},
+			tools: [],
+		});
+		vi.mocked(validateAuth).mockResolvedValueOnce({
+			type: "oauth",
+			payload: {
+				iss: "Pfixture",
+				exp: 2000000000,
+				tediId: "fixture-tedi",
+				entityType: "tedi",
+				descopeUserId: "fixture-user",
+			},
+			...(outcome ? { m2mAudience: { outcome, issuerShape: "current" } } : {}),
+		});
+		vi.mocked(resolveAihM2mClientScopeContext).mockResolvedValueOnce(
+			registered
+				? {
+						clientId: "fixture-client",
+						clientRecordId: "fixture-record",
+						scopes: [],
+						tags: [],
+					}
+				: null,
+		);
+		const profile = vi
+			.spyOn(await import("./tedi-profile-auth"), "resolveTediProfileAuth")
+			.mockResolvedValue({ status: "missing" });
+		try {
+			const response = await worker.fetch(
+				new Request("https://fixture.mcp.tedix.dev/mcp", {
+					method: "POST",
+					headers: {
+						Authorization: "Bearer fixture",
+						"Content-Type": "application/json",
+					},
+					body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+				}),
+				createEnv({
+					ENVIRONMENT: "production",
+					DESCOPE_PROJECT_ID: "Pfixture",
+					MCP_URL: "https://mcp.tedix.dev",
+				}),
+				{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+			);
+			expect(response.status).toBe(status);
+			if (status === 401) {
+				expect(await response.json()).toMatchObject({ error: "invalid_token" });
+				expect(profile).not.toHaveBeenCalled();
+			} else {
+				expect(await response.json()).toMatchObject({ error: "tedi_inactive" });
+				expect(profile).toHaveBeenCalledWith(expect.anything(), "fixture-tedi");
+			}
+		} finally {
+			profile.mockRestore();
+		}
+	},
+);
+
 describe("human MCP consent scope ceiling", () => {
 	it("denies an admin tool when the refreshed token exceeds the stored consent", async () => {
 		resolveGateway.mockResolvedValue({

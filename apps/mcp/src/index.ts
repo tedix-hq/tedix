@@ -1192,6 +1192,8 @@ const worker = {
 					} catch (error) {
 						return externalAgentValidationFailureResponse(error);
 					}
+					const { claims: tediClaims, error: tediClaimError } =
+						extractTediJwtClaims(authResult.payload);
 					if (authResult.m2mAudience) {
 						const policy = decideM2mAudiencePolicy({
 							policy: earlyResolvedApp?.metadata?.mcpConfig?.m2mAudiencePolicy,
@@ -1208,7 +1210,14 @@ const worker = {
 							appSlug: earlyResolvedApp?.app.slug,
 							policy,
 						});
-						if (policy.reject) {
+						// Signature validation deferred the audience check for this
+						// machine token. Require resource binding before accepting its
+						// direct tedi claims, even when the audience policy is audit-only.
+						const unboundDirectTedi =
+							tediClaims !== null &&
+							aihM2mClient === null &&
+							authResult.m2mAudience.outcome !== "match";
+						if (policy.reject || unboundDirectTedi) {
 							if (earlyResolvedApp)
 								await recordMcpAccessDenial({
 									request,
@@ -1238,8 +1247,6 @@ const worker = {
 						}
 					}
 					markAuth("client");
-					const { claims: tediClaims, error: tediClaimError } =
-						extractTediJwtClaims(authResult.payload);
 
 					if (tediClaimError) {
 						console.warn(`[MCP Auth] ${tediClaimError}`);
