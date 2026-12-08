@@ -67,11 +67,11 @@ Review these pins against upstream security releases when upgrading callers.
 The root `patchedDependencies` names the following packages.
 `bun.lock` records the same patch paths.
 
-- `patches/emdash@1.7.0.patch` handles the Worker Loader transaction path,
+- `patches/emdash@1.7.1.patch` handles the Worker Loader transaction path,
   guarded collection deletion, registry bundle validation and required plugin
   lifecycle hooks, external-auth roles, import/seed fencing, locale-aware
   taxonomy archives, and atomic menu replacement.
-- `patches/@emdash-cms/cloudflare@1.7.0.patch` implements the collection-deletion
+- `patches/@emdash-cms/cloudflare@1.7.1.patch` implements the collection-deletion
   registry guard using D1 batches or Durable Object `transactionSync`.
 - `patches/agents@0.35.0.patch` preserves the admission check before a native
   facet wake is armed or dispatched, and migrates wakes stored by the previous
@@ -80,7 +80,7 @@ The root `patchedDependencies` names the following packages.
 - `patches/@modelcontextprotocol/server-memory@2.2.3.patch` records the
   packaged upstream license as an SPDX expression in the npm manifest.
 
-The shared runtime and Marketing starter use EmDash 1.7.0. The other starters
+The shared runtime uses EmDash 1.7.1. The Marketing starter uses 1.7.0. The other starters
 pin 1.6.0. Each starter carries its patches under `apps/cms/templates/*/patches/`.
 The forms patches exclude raw visitor IPs from stored submissions and default
 new forms to 30-day retention. Each patched dependency has an entry in `THIRD_PARTY_NOTICES.md`,

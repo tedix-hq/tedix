@@ -181,9 +181,9 @@ manifests, snapshot, plugin peer ranges, and lockfiles aligned. Existing
 bundles keep their compiled version until rebuilt; before activating a new
 release for a tenant, check its migrations against that tenant's data.
 
-The shared serving runtime pins EmDash and `@emdash-cms/cloudflare` to 1.7.0,
-with patches in `patches/emdash@1.7.0.patch` and
-`patches/@emdash-cms/cloudflare@1.7.0.patch`. Existing tenant bundles carry the
+The shared serving runtime pins EmDash and `@emdash-cms/cloudflare` to 1.7.1,
+with patches in `patches/emdash@1.7.1.patch` and
+`patches/@emdash-cms/cloudflare@1.7.1.patch`. Existing tenant bundles carry the
 versions from their builds. The Marketing starter pins 1.7.0. The Tedix starter
 and the other standalone starters pin 1.6.0.
 
