@@ -223,8 +223,10 @@ describe("ComputersPage", () => {
 		expect(detail?.textContent).toContain("Paused");
 		expect(detail?.textContent).toContain("Waiting for verified parity");
 		expect(detail?.textContent).toContain("Totals (3):");
-		expect(detail?.textContent).toContain("Showing 1 of 3 tasks passed on");
-		expect(text).not.toMatch(/runner|skipped|held|coordinator/i);
+		expect(detail?.textContent).toContain("Showing 1 of 3 skipped tasks");
+		expect(text).not.toMatch(
+			/runner|passed on|held|coordinator|other activity|agent host/i,
+		);
 	});
 
 	it("renders typed retry times for parked skips, handles older reports without <time>, and separates sample from totals", async () => {
@@ -274,7 +276,7 @@ describe("ComputersPage", () => {
 
 		const container = await renderPage();
 		const row = container.querySelector('[data-runner-row="lane-opencode"]');
-		expect(row?.textContent).toContain("28 passed on");
+		expect(row?.textContent).toContain("Skipped 28 tasks");
 
 		const toggle = container.querySelector<HTMLButtonElement>(
 			'button[aria-label="Show details for OpenCode"]',
@@ -290,7 +292,7 @@ describe("ComputersPage", () => {
 		expect(text).toContain("Totals (28):");
 		expect(text).toContain("23 not assigned yet");
 		expect(text).toContain("5 other");
-		expect(text).toContain("Showing 2 of 28 tasks passed on");
+		expect(text).toContain("Showing 2 of 28 skipped tasks");
 		expect(text).toContain("Retry in 2h");
 		expect(text).toContain("Recheck time not reported by runner");
 		expect(text).not.toContain("<time>");
@@ -468,16 +470,16 @@ describe("ComputersPage", () => {
 		// Claude Code agent keeps the plain name wherever it is listed.
 		expect(names).toEqual([
 			["lane-devin", "Devin"],
+			["lane-claude", "Claude Code"],
 			[
 				"session:66666661-6666-4666-8666-666666666666",
-				"Claude Code · 2nd session",
+				"Claude Code · session 2",
 			],
 			["session:66666662-6666-4666-8666-666666666666", "Codex"],
 			[
 				"session:66666663-6666-4666-8666-666666666666",
-				"Claude Code · 3rd session",
+				"Claude Code · session 3",
 			],
-			["lane-claude", "Claude Code"],
 		]);
 		const codex = container.querySelector(
 			'[data-runner-row="session:66666662-6666-4666-8666-666666666666"]',
@@ -485,7 +487,7 @@ describe("ComputersPage", () => {
 		expect(codex?.textContent).toContain("Working");
 		expect(codex?.textContent).toContain("Task 2");
 		expect(container.querySelector("table")?.textContent).not.toContain(
-			"Agent host",
+			"Thread host",
 		);
 		expect(container.querySelector("table")?.textContent).not.toContain(
 			"Weekly",
@@ -526,10 +528,11 @@ describe("ComputersPage", () => {
 			data: [
 				host("thread-a", [1, 2], 2),
 				host("thread-b", [3, 4, 5], 6),
-				host("thread-c", [6], 1),
+				host("thread-c", [6], 2),
 			],
 		});
-		// Only one running Attempt is visible, for a task no host lists.
+		// Only one running Attempt is visible, for a task no host lists. Two
+		// hosts have unlisted tasks, so either could be running it.
 		api.listAttempts.mockImplementation(
 			async (input: { runtimeStates?: string[] }) => ({
 				data: input?.runtimeStates
@@ -567,14 +570,24 @@ describe("ComputersPage", () => {
 		const container = await renderPage();
 		expect(
 			container.querySelector("[data-computers-headline]")?.textContent,
-		).toBe("1 computer · 1 agent working · 9 active tasks");
-		const rows = [
-			...container.querySelectorAll<HTMLElement>("[data-runner-row]"),
-		].map((row) => row.dataset.runnerRow);
-		expect(rows).toContain("session:66666667-6666-4666-8666-666666666666");
-		expect(rows).toEqual(
-			expect.arrayContaining(["thread-a", "thread-b", "thread-c"]),
+		).toBe("1 computer · 1 agent working · 10 active tasks");
+		const names = Object.fromEntries(
+			[...container.querySelectorAll<HTMLElement>("[data-runner-row]")].map(
+				(row) => [
+					row.dataset.runnerRow,
+					row.querySelector("[data-agent-name]")?.textContent,
+				],
+			),
 		);
+		expect(names).toEqual({
+			"session:66666667-6666-4666-8666-666666666666": "Codex",
+			"thread-a": "Thread host",
+			"thread-b": "Thread host · 2",
+			"thread-c": "Thread host · 3",
+		});
+		expect(
+			container.querySelector('[data-runner-row="thread-a"]')?.textContent,
+		).toContain("Tool not reported for these tasks");
 		// The unlisted Attempt took one of thread-b's unlisted tasks.
 		const remainder = container.querySelector('[data-runner-row="thread-b"]');
 		expect(remainder?.textContent).toContain("Hosted 5");

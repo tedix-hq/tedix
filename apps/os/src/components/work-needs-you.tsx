@@ -29,6 +29,7 @@ import { relativeTime } from "@/lib/time";
 import { useDeckCount } from "@/lib/use-deck-count";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { defaultWorkApps, useWorkApps } from "@/lib/use-work-apps";
+import { plainAskerName } from "@/lib/plain-decision-text";
 import { interactionSubject } from "@/lib/work-interaction-display";
 import {
 	NEEDS_YOU_TYPES,
@@ -113,6 +114,7 @@ export function useNeedsYouList() {
 		for (const row of queue.requests) {
 			const kind = deckInteractionKind(row.request.kind, row.request.metadata);
 			const projectId = row.workItem?.projectId ?? row.request.projectId;
+			const project = projectId ? projectNames.get(projectId) : undefined;
 			list.push({
 				key: `request:${row.request.id}`,
 				type:
@@ -122,10 +124,8 @@ export function useNeedsYouList() {
 							? "questions"
 							: "decisions",
 				title: interactionSubject(row.request),
-				detail:
-					[row.askedBy, projectId ? projectNames.get(projectId) : undefined]
-						.filter(Boolean)
-						.join(" · ") || null,
+				// The project says what it is about; who asked only when there is none.
+				detail: project ?? (row.askedBy ? plainAskerName(row.askedBy) : null),
 				at: row.request.requestedAt,
 				href: `/work/interactions/${row.request.id}`,
 			});

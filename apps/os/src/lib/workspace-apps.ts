@@ -159,7 +159,7 @@ const BUILTIN_APP_GUIDE: Record<
 			"Shared limits only a few tasks can use at once, and which of them are full.",
 		],
 		interactions: [
-			"Open an agent to see the tasks it passed on and its recent runs; add or change a shared limit.",
+			"Open an agent to see the tasks it skipped and its recent runs; add or change a shared limit.",
 		],
 	},
 	usage: {

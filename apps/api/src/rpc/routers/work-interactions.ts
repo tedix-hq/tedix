@@ -1680,6 +1680,9 @@ const AGENT_HOSTS: Record<string, string> = {
 	cursor: "Cursor session",
 	antigravity: "Antigravity session",
 	opencode: "OpenCode session",
+	devin: "Devin session",
+	"thread-host": "Thread host session",
+	cli: "Tedix CLI",
 };
 
 function creatorHarness(
@@ -1740,8 +1743,9 @@ function askedBy(
 	const runner = laneRunnerAsker(metadata);
 	if (runner) return runner;
 	const host = creatorHarness(request, sessionHarnesses);
-	if (host) return AGENT_HOSTS[host] ?? host;
-	if (request.creatorType === "external_agent") return "Your coding assistant";
+	if (host && Object.hasOwn(AGENT_HOSTS, host)) return AGENT_HOSTS[host]!;
+	if (host || request.creatorType === "external_agent")
+		return "Your coding assistant";
 	return request.creatorId === callerId ? "You" : "A teammate";
 }
 

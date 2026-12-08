@@ -141,8 +141,22 @@ export function plainDecisionSource(text: string): string {
 		.join("\n\n");
 }
 
+/** Host ids older inbox rows send as the asker, by the tool people know. */
+const HOST_NAMES: Record<string, string> = {
+	"thread-host": "Thread host",
+	cli: "Tedix CLI",
+	"claude-code": "Claude Code",
+	codex: "Codex",
+	cursor: "Cursor",
+	antigravity: "Antigravity",
+	opencode: "OpenCode",
+	devin: "Devin",
+};
+
 /** "Codex session" → "Codex": who asked, without the transport around it. */
 export function plainAskerName(name: string): string {
+	const host = HOST_NAMES[name.trim()];
+	if (host) return host;
 	const plain = plainDecisionText(name)
 		.replace(/\s*\([^)]*\)\s*$/, "")
 		.replace(/\s+(?:session|agent session|chat)$/i, "")

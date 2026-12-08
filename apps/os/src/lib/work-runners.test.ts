@@ -203,8 +203,8 @@ describe("summarizeRunnerSkips", () => {
 			totalCount: 28,
 			idleTotal: 28,
 			isSampled: true,
-			sampleLabel: "Showing 20 of 28 tasks passed on",
-			rowBadgeLabel: "28 passed on",
+			sampleLabel: "Showing 20 of 28 skipped tasks",
+			rowBadgeLabel: "Skipped 28 tasks",
 			idleBreakdown: ["23 not assigned yet", "5 other"],
 		});
 	});

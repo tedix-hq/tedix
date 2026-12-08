@@ -310,9 +310,9 @@ function RunnerDetailsPanel({
 			{!hasSkips && !hasRuns ? (
 				<Empty appearance="inline">
 					<EmptyHeader>
-						<EmptyTitle>No tasks passed on or recent runs</EmptyTitle>
+						<EmptyTitle>No skipped tasks or recent runs</EmptyTitle>
 						<EmptyDescription>
-							This agent has not passed on a task or finished a run yet.
+							This agent has not skipped a task or finished a run yet.
 						</EmptyDescription>
 					</EmptyHeader>
 				</Empty>
@@ -320,12 +320,12 @@ function RunnerDetailsPanel({
 				<div className="grid min-w-0 gap-4 lg:grid-cols-2">
 					{hasSkips ? (
 						<section
-							aria-label={`Tasks ${name} passed on`}
+							aria-label={`Tasks ${name} skipped`}
 							className="grid min-w-0 content-start gap-2"
 						>
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<Text as="h4" role="control" weight="semibold" tone="strong">
-									Tasks passed on
+									Tasks it couldn't take
 								</Text>
 								{skipSummary.idleBreakdown.length > 0 ? (
 									<div className="flex flex-wrap items-center gap-1.5">
@@ -584,6 +584,11 @@ function RunnerRow({
 							</Badge>
 						) : null}
 					</div>
+					{unmatched ? (
+						<Text as="p" role="caption" tone="secondary">
+							Tool not reported for these tasks
+						</Text>
+					) : null}
 				</TableCell>
 				<TableCell label="Status" className="whitespace-normal align-top">
 					<Badge appearance="dot" variant={status.variant}>
@@ -1033,7 +1038,7 @@ export function ComputersPage() {
 	}
 	const { active, historical } = groupRunnersByMachine(reports, now);
 
-	// Titles from attempts and activity lists, so tasks passed on show real names when known.
+	// Titles from attempts and activity lists, so skipped tasks show real names when known.
 	const workTitles = new Map<string, string>();
 	for (const { workItem } of attempts) {
 		if (workItem.title) workTitles.set(workItem.id, workItem.title);

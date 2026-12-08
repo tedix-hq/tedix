@@ -224,7 +224,7 @@ export async function runLaneStates() {
 				],
 			);
 
-			// Opening an agent shows the tasks it passed on, with pause reasons.
+			// Opening an agent shows the tasks it skipped, with pause reasons.
 			const busyRow = page.locator('[data-runner-row="lane-opencode"]');
 			await busyRow.waitFor();
 			const toggle = busyRow.getByRole("button", {

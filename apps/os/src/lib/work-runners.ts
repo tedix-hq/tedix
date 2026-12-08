@@ -99,7 +99,7 @@ const EXECUTOR_LABELS: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
 	opencode: "OpenCode",
-	"thread-host": "Agent host",
+	"thread-host": "Thread host",
 	devin: "Devin",
 	cursor: "Cursor",
 	antigravity: "Antigravity",
@@ -410,11 +410,14 @@ export function summarizeRunnerSkips(
 	const sampleLabel =
 		sampleCount > 0
 			? isSampled
-				? `Showing ${sampleCount} of ${totalDisplay} tasks passed on`
-				: `Showing ${sampleCount} ${sampleCount === 1 ? "task" : "tasks"} passed on`
+				? `Showing ${sampleCount} of ${totalDisplay} skipped tasks`
+				: `Showing ${sampleCount} skipped ${sampleCount === 1 ? "task" : "tasks"}`
 			: null;
 
-	const rowBadgeLabel = totalCount > 0 ? `${totalDisplay} passed on` : null;
+	const rowBadgeLabel =
+		totalCount > 0
+			? `Skipped ${totalDisplay} ${totalDisplay === "1" ? "task" : "tasks"}`
+			: null;
 
 	return {
 		sampleCount,
@@ -1293,21 +1296,6 @@ function sessionProvider(attempt: WorkAttemptProjection["attempt"]) {
 	};
 }
 
-function ordinal(n: number): string {
-	const tens = n % 100;
-	const suffix =
-		tens >= 11 && tens <= 13
-			? "th"
-			: n % 10 === 1
-				? "st"
-				: n % 10 === 2
-					? "nd"
-					: n % 10 === 3
-						? "rd"
-						: "th";
-	return `${n}${suffix}`;
-}
-
 /**
  * A host report owns its sessions. Running Attempts enrich them and provide
  * a fallback for older reports. Tasks without a named session stay visible.
@@ -1376,22 +1364,15 @@ export function computerAgentRows(
 		if (host) owned.get(host)!.push(session);
 		else if (legacyHosts.length > 0) unplaced.push(session);
 	}
-	// Legacy reports omitted IDs after the third task. Only attribute an
-	// unlisted session to a host when there is just one possible match.
-	const legacyWithRoom = legacyHosts.filter(
-		(lane) => laneTaskCount(lane) > (lane.duty?.activity?.current.length ?? 0),
-	);
-	const [legacyHost] = legacyWithRoom;
-	if (legacyHost && legacyWithRoom.length === 1)
-		owned
-			.get(legacyHost)!
-			.push(
-				...unplaced.splice(
-					0,
-					laneTaskCount(legacyHost) -
-						(legacyHost.duty?.activity?.current.length ?? 0),
-				),
-			);
+	// Older reports list at most three task IDs and no sessions, so an
+	// unlisted session may belong to any of them. It still runs on this
+	// computer: show it, and count it against one host's unlisted tasks so
+	// the host's leftover row does not count it again.
+	for (const lane of legacyHosts) {
+		const room =
+			laneTaskCount(lane) - (lane.duty?.activity?.current.length ?? 0);
+		if (room > 0) owned.get(lane)!.push(...unplaced.splice(0, room));
+	}
 
 	type Entry =
 		| {
@@ -1420,7 +1401,7 @@ export function computerAgentRows(
 			entries.push({
 				kind: "lane",
 				lane,
-				base: "Other activity",
+				base,
 				unmatched: {
 					current: (lane.duty?.activity?.current ?? []).filter(
 						(work) => !shown.has(work.id),
@@ -1430,24 +1411,29 @@ export function computerAgentRows(
 			});
 		}
 	}
-	// A standing agent keeps the plain name; sessions are numbered after it.
+	// A standing agent keeps the plain name; sessions of the same tool are
+	// numbered after it, then any further hosts of the same app.
+	const isHost = (entry: Entry) =>
+		entry.kind === "lane" && HOSTING_EXECUTORS.has(entry.lane.executor);
 	const numbered = [
-		...entries.filter(
-			(entry) =>
-				entry.kind === "lane" && !HOSTING_EXECUTORS.has(entry.lane.executor),
-		),
+		...entries.filter((entry) => entry.kind === "lane" && !isHost(entry)),
 		...entries
 			.filter((entry) => entry.kind === "session")
 			.sort(({ session: a }, { session: b }) => a.key.localeCompare(b.key)),
+		...entries.filter(isHost),
 	];
 	const seen = new Map<string, number>();
-	const names = new Map<(typeof entries)[number], string>();
+	const names = new Map<Entry, string>();
 	for (const entry of numbered) {
 		const count = (seen.get(entry.base) ?? 0) + 1;
 		seen.set(entry.base, count);
 		names.set(
 			entry,
-			count === 1 ? entry.base : `${entry.base} · ${ordinal(count)} session`,
+			count === 1
+				? entry.base
+				: entry.kind === "session"
+					? `${entry.base} · session ${count}`
+					: `${entry.base} · ${count}`,
 		);
 	}
 	return entries.map((entry) => {

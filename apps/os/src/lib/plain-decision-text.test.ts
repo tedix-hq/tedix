@@ -79,6 +79,8 @@ describe("plain decision text", () => {
 
 	it("names who asked without the transport", () => {
 		expect(plainAskerName("Codex session")).toBe("Codex");
+		expect(plainAskerName("thread-host")).toBe("Thread host");
+		expect(plainAskerName("cli")).toBe("Tedix CLI");
 		expect(plainAskerName("Local coding agents (pat@Pats-Laptop.local)")).toBe(
 			"Local coding agents",
 		);
