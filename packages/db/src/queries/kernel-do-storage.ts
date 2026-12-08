@@ -1,13 +1,16 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
-import { anyIds, jsonType } from "../core-store/dialect";
+import { anyIds, coreStore, jsonRead, jsonType } from "../core-store/dialect";
 import {
 	type KernelRuntimeRun,
 	kernelRuntimeRuns,
 	kernelRuntimeRunStoredColumns,
 	kernelWakeQueue,
+	type KernelWakeQueue,
 } from "../schema/cognitive-runtime";
+
+export type KernelWakeCursor = Pick<KernelWakeQueue, "queuedAt" | "id">;
 
 export async function hasPendingKernelWake(
 	db: DbClient,
@@ -24,9 +27,30 @@ export async function hasPendingKernelWake(
 
 export async function listPendingKernelWakes(
 	db: DbClient,
-	input: { organizationId: string; limit: number },
+	input: {
+		organizationId: string;
+		limit: number;
+		after?: KernelWakeCursor;
+		receipt?: { conversationId: string; rowIds: string[] };
+	},
 ) {
 	const table = coreTable(db, kernelWakeQueue);
+	const { after, receipt } = input;
+	if (receipt) {
+		const rows = await db
+			.select()
+			.from(table)
+			.where(
+				and(
+					eq(table.organizationId, input.organizationId),
+					eq(table.parentConversationId, receipt.conversationId),
+					isNull(table.ackedAt),
+					inArray(table.id, receipt.rowIds),
+				),
+			);
+		const order = new Map(receipt.rowIds.map((id, index) => [id, index]));
+		return rows.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+	}
 	return db
 		.select()
 		.from(table)
@@ -34,10 +58,47 @@ export async function listPendingKernelWakes(
 			and(
 				eq(table.organizationId, input.organizationId),
 				isNull(table.ackedAt),
+				after &&
+					sql`(${table.queuedAt}, ${table.id}) > (${after.queuedAt}, ${after.id})`,
 			),
 		)
 		.orderBy(asc(table.queuedAt), asc(table.id))
 		.limit(input.limit);
+}
+
+/** Recover in-flight turns created before the kernel persisted receipts in its DO. */
+export async function findLegacyKernelWakeReceipt(
+	db: DbClient,
+	input: { organizationId: string; conversationId: string; rowIds: string[] },
+): Promise<{ runId: string; rowIds: string[] } | null> {
+	const table = coreTable(db, kernelRuntimeRuns);
+	const ids = jsonRead(db, table.runtimeMetadata, ["inboxWakeRowIds"], "json");
+	const array = sql`CASE WHEN ${jsonType(db, table.runtimeMetadata, ["inboxWakeRowIds"])} = 'array' THEN ${ids} END`;
+	const elements =
+		coreStore(db) === "postgres"
+			? sql`jsonb_array_elements_text(${array})`
+			: sql`json_each(${array})`;
+	const [row] = await db
+		.select({ runId: table.id, runtimeMetadata: table.runtimeMetadata })
+		.from(table)
+		.where(
+			and(
+				eq(table.organizationId, input.organizationId),
+				eq(table.conversationId, input.conversationId),
+				inArray(table.status, ["running", "queued", "completed"]),
+				sql`${jsonRead(db, table.metadata, ["source"])} = 'kernel.inboxWakeAlarm'`,
+				sql`EXISTS (SELECT 1 FROM ${elements} AS wake_row WHERE ${anyIds(db, sql`wake_row.value`, input.rowIds)})`,
+			),
+		)
+		.orderBy(desc(table.updatedAt), asc(table.id))
+		.limit(1);
+	const rowIds = row?.runtimeMetadata?.inboxWakeRowIds;
+	return row && Array.isArray(rowIds)
+		? {
+				runId: row.runId,
+				rowIds: rowIds.filter((id): id is string => typeof id === "string"),
+			}
+		: null;
 }
 
 export async function acknowledgeKernelWake(

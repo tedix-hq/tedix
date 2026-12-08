@@ -68,6 +68,8 @@ import {
 import { abortKernelTurn } from "./turn-abort";
 import { HomeRunSteering } from "./run-steering";
 import type { RuntimeRunSteeringInput } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { KernelWakeCursor } from "@tedix/db/queries/kernel-do-storage";
+import type { KernelWakeQueue } from "@tedix/db/schema/cognitive-runtime";
 
 /**
  * Durable per-turn watchdog bound. The kernel's per-LLM-pass abort guards (llm-guard.ts withIdleAbort /
@@ -92,18 +94,18 @@ type KernelPlannerStepInput = KernelTurnWorkInput & {
 
 /** ms from turn-end to stranded-wake alarm fire. */
 const INBOX_WAKE_STRANDED_DELAY_MS = 500;
-/** Rows one alarm turns into summaries, and how many pending rows it scans to find them. */
+/** Rows one alarm can turn into summaries. */
 const INBOX_WAKE_BATCH = 50;
-const INBOX_WAKE_SCAN = 500;
-const INBOX_WAKE_BACKOFF_BASE_MS = 30_000;
-const INBOX_WAKE_BACKOFF_MAX_MS = 60 * 60_000;
-/** A turn parked for its saved retry owns its wake rows until the retry settles. */
-const INBOX_WAKE_REDRIVE_HOLD_MS = 5 * 60_000;
-/** Per-row retry state: failing rows step aside so newer conversations get a turn. */
-const inboxWakeBackoff = new Map<string, { failures: number; until: number }>();
+const INBOX_WAKE_RETRY_MS = 30_000;
+const INBOX_WAKE_CURSOR_KEY = "inbox-wake-cursor";
 
-function inboxWakeKey(organizationId: string, rowId: string): string {
-	return `${organizationId}:${rowId}`;
+type InboxWakeReceipt = {
+	runId: string;
+	rowIds: string[];
+};
+
+function inboxWakeReceiptKey(organizationId: string, conversationId: string) {
+	return `inbox-wake-receipt:${organizationId}:${conversationId}`;
 }
 
 /** Storage key for the stranded-wake flag (persists across hibernation). */
@@ -541,7 +543,10 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 	}
 
 	private async armTurnWatchdog(
-		input: KernelTurnWorkInput,
+		input: Pick<
+			KernelTurnWorkInput,
+			"runId" | "organizationId" | "conversationId"
+		>,
 	): Promise<string | undefined> {
 		try {
 			return (
@@ -835,10 +840,20 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 				// Late stage marks (after the terminal write took its snapshot) ride on the in-memory result only: the enqueue
 				// response shows where the time after `completedAt` went; the run row is never rewritten.
 				stageTimings.mark("doEnded");
-				// The wake receipt travels with the turn, so the saved retry and the
-				// first run both acknowledge it once the turn completes.
-				if (result?.run?.status === "completed") {
-					await this.acknowledgeInboxWakeRows(input, context);
+				if (
+					input.runRowMetadata.source === "kernel.inboxWakeAlarm" &&
+					result?.run?.status === "completed"
+				) {
+					// Both planner paths share the alarm's durable receipt. The alarm
+					// can also recover it if the completion-to-ack handoff is lost.
+					try {
+						await this.acknowledgeInboxWakeReceipt(context, input);
+					} catch (error) {
+						console.warn(
+							"[inboxWake] receipt acknowledgement failed",
+							kernelErrorMessage(error),
+						);
+					}
 				}
 				const metadata = result?.run?.metadata;
 				const timings =
@@ -883,30 +898,27 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		});
 	}
 
-	private async acknowledgeInboxWakeRows(
-		input: KernelPlannerStepInput,
-		context: { db: unknown },
+	private async acknowledgeInboxWakeReceipt(
+		{ db }: Pick<BaseContext, "db">,
+		{
+			organizationId,
+			conversationId,
+			runId,
+		}: Pick<KernelTurnWorkInput, "organizationId" | "conversationId" | "runId">,
 	): Promise<void> {
-		const ids = (input as { runtimeMetadata?: Record<string, unknown> })
-			.runtimeMetadata?.inboxWakeRowIds;
-		if (!Array.isArray(ids) || ids.length === 0) return;
-		try {
-			const { acknowledgeKernelWake } =
-				await import("@tedix/db/queries/kernel-do-storage");
-			await acknowledgeKernelWake(context.db as never, {
-				organizationId: input.organizationId,
-				conversationId: input.conversationId,
-				ids: ids.filter((id): id is string => typeof id === "string"),
-				ackedAt: new Date().toISOString(),
-			});
-			for (const id of ids)
-				inboxWakeBackoff.delete(inboxWakeKey(input.organizationId, String(id)));
-		} catch (error) {
-			console.warn(
-				"[inboxWake] receipt acknowledgement failed",
-				kernelErrorMessage(error),
-			);
-		}
+		const kv = this.ctx.storage.kv;
+		const key = inboxWakeReceiptKey(organizationId, conversationId);
+		const receipt = kv.get<InboxWakeReceipt>(key);
+		if (receipt?.runId !== runId) return;
+		const { acknowledgeKernelWake } =
+			await import("@tedix/db/queries/kernel-do-storage");
+		await acknowledgeKernelWake(db, {
+			organizationId,
+			conversationId,
+			ids: receipt.rowIds,
+			ackedAt: new Date().toISOString(),
+		});
+		if (kv.get<InboxWakeReceipt>(key)?.runId === runId) kv.delete(key);
 	}
 
 	/** A durable, once-only retry of the original saved turn, with no new ingress. */
@@ -916,7 +928,12 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		});
 	}
 
-	async redriveRoute(input: KernelTurnWorkInput): Promise<void> {
+	async redriveRoute(
+		input: Pick<
+			KernelTurnWorkInput,
+			"runId" | "organizationId" | "conversationId"
+		>,
+	): Promise<boolean> {
 		return withStore(this.env, this.ctx, async () => {
 			const context = await this.turnContext();
 			const { getKernelRuntimeRun, transitionKernelRuntimeRunStatus } =
@@ -928,6 +945,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 			const metadata = run?.metadata as Record<string, unknown> | undefined;
 			if (
 				!run ||
+				run.conversationId !== input.conversationId ||
 				run.status !== "queued" ||
 				!metadata?.routeRetryAt ||
 				(typeof metadata.routeRetryCount === "number" &&
@@ -936,7 +954,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 				run.delegatedTediId ||
 				metadata.abortRequestedAt
 			)
-				return;
+				return false;
 			const saved = metadata.redriveInput as KernelTurnWorkInput | undefined;
 			if (
 				!saved ||
@@ -944,12 +962,12 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 				saved.organizationId !== run.organizationId ||
 				saved.conversationId !== run.conversationId
 			)
-				return;
+				return false;
 			const retryAt = Date.parse(String(metadata.routeRetryAt));
-			if (!Number.isFinite(retryAt)) return;
+			if (!Number.isFinite(retryAt)) return false;
 			if (Date.now() < retryAt) {
 				await this.schedule(new Date(retryAt), "redriveRoute", input);
-				return;
+				return true;
 			}
 			const nextMetadata = {
 				...metadata,
@@ -971,12 +989,13 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 					metadata: nextMetadata,
 				},
 			});
-			if (!claimed) return;
+			if (!claimed) return false;
 			await this.runPlannerStep({
 				...saved,
 				runRowMetadata: nextMetadata,
 				assistantMessageId: `${saved.assistantMessageId}:route-redrive`,
 			});
+			return true;
 		});
 	}
 
@@ -1198,12 +1217,124 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 	}
 
 	/**
-	 * DO alarm handler: drain unacked wake-queue rows for the org, build a synthetic "[System: N delegated task(s)
-	 * completed — results in inbox]" parent turn, inject it via `startKernelTurn` + `this.processTurn`, then ack the rows
-	 * after the turn completes. Custom inbox timers remain fail-soft, but SDK `super.alarm()` failures are rethrown after
-	 * custom timers run so non-OOM schedule errors stay visible and the Agents alarm-boundary memory-reset semantics are
-	 * not masked.
+	 * A saved retry and the wake alarm share one run for an outstanding receipt.
+	 * Only the kernel alarm creates receipts, from canonical pending queue rows.
 	 */
+	private async processInboxWakeConversation(
+		context: BaseContext,
+		organizationId: string,
+		conversationId: string,
+		page: KernelWakeQueue[],
+	): Promise<void> {
+		const {
+			findLegacyKernelWakeReceipt,
+			getKernelRunForRecovery,
+			listPendingKernelWakes,
+		} = await import("@tedix/db/queries/kernel-do-storage");
+		const scope = { organizationId, conversationId };
+		const kv = this.ctx.storage.kv;
+		const key = inboxWakeReceiptKey(organizationId, conversationId);
+		let receipt = kv.get<InboxWakeReceipt>(key);
+		let rows = page;
+		if (!receipt) {
+			receipt =
+				(await findLegacyKernelWakeReceipt(context.db, {
+					...scope,
+					rowIds: rows.map((row) => row.id),
+				})) ?? undefined;
+			if (receipt) kv.put(key, receipt);
+		}
+		if (receipt) {
+			const identity = { ...scope, runId: receipt.runId };
+			const run = await getKernelRunForRecovery(context.db, {
+				id: receipt.runId,
+				organizationId,
+			});
+			if (run) {
+				if (run.conversationId !== conversationId)
+					throw new Error("Inbox wake receipt belongs to another conversation");
+				const age = Date.now() - Date.parse(run.updatedAt);
+				const stale = age >= KERNEL_TURN_WATCHDOG_SECONDS * 1_000;
+				// The inbox intercept can mark the run complete before writing its
+				// transcript. Recover a lost acknowledgment from the terminal event.
+				if (run.status === "completed" || stale) {
+					const { listKernelRuntimeEvents } =
+						await import("@tedix/db/queries/kernel-runtime-events");
+					const [completion] = await listKernelRuntimeEvents(context.db, {
+						...identity,
+						kind: "run.completed",
+						limit: 1,
+					});
+					if (completion?.payload?.status === "completed") {
+						await this.acknowledgeInboxWakeReceipt(context, identity);
+						return;
+					}
+				}
+				if (this.turnAbortControllers.has(receipt.runId)) return;
+				if (run.status === "running" || run.status === "queued") {
+					if (
+						run.status === "queued" &&
+						run.metadata?.routeRetryAt &&
+						Date.parse(String(run.metadata.routeRetryAt)) <= Date.now()
+					) {
+						// Also recover when persistence won but scheduling the saved retry
+						// was interrupted. redriveRoute claims the same run by status CAS.
+						if (await this.redriveRoute(identity)) return;
+					}
+					if (stale) await this.failStuckTurn(identity);
+					return;
+				}
+				if (run.status === "completed" ? !stale : age < INBOX_WAKE_RETRY_MS)
+					return;
+				// A failed/abandoned turn releases the batch after its cooldown.
+				receipt = undefined;
+			} else {
+				// The DO committed the receipt, but persist-first ingress did not
+				// finish. Keep the run id and only replay still-pending receipt rows.
+				rows = await listPendingKernelWakes(context.db, {
+					organizationId,
+					limit: INBOX_WAKE_BATCH,
+					receipt: { conversationId, rowIds: receipt.rowIds },
+				});
+				if (rows.length === 0) {
+					kv.delete(key);
+					return;
+				}
+			}
+		}
+		const { readPersonalHomePage } = await import("./personal-home-pilot");
+		rows = await readPersonalHomePage(
+			context,
+			scope,
+			"wakes",
+			conversationId,
+			rows,
+		);
+		if (!receipt) {
+			receipt = {
+				runId: crypto.randomUUID(),
+				rowIds: rows.map((row) => row.id),
+			};
+			kv.put(key, receipt);
+		}
+		const identity = { ...scope, runId: receipt.runId };
+		const watchdogId = await this.armTurnWatchdog(identity);
+		const n = rows.length;
+		const turnInput = await (
+			await loadKernelTurnDelegation()
+		).startKernelTurn(context, {
+			...identity,
+			content: `[System: ${n} delegated task${n === 1 ? "" : "s"} completed — summarize the results for the operator in this thread]`,
+			source: "kernel.inboxWakeAlarm",
+			metadata: {
+				dispatchMode: "kernel-inbox-wake",
+				kernelInboxRunIds: rows.map((row) => row.childRunId),
+			},
+		});
+		await this.runPlannerStep({ ...turnInput, ingressWatchdogId: watchdogId });
+	}
+
+	/** Run SDK schedules before scanning the canonical inbox wake queue. */
 	async alarm(): Promise<void> {
 		return withStore(this.env, this.ctx, async () => {
 			let sdkAlarmError: unknown;
@@ -1240,129 +1371,54 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 				return;
 			}
 			try {
-				// Drain unacked rows for this org.
-				const {
-					acknowledgeKernelWake,
-					hasPendingKernelWake,
-					listPendingKernelWakes,
-				} = await import("@tedix/db/queries/kernel-do-storage");
-				const scanned = await listPendingKernelWakes(context.db, {
+				const { hasPendingKernelWake, listPendingKernelWakes } =
+					await import("@tedix/db/queries/kernel-do-storage");
+				const kv = this.ctx.storage.kv;
+				const after = kv.get<KernelWakeCursor>(INBOX_WAKE_CURSOR_KEY);
+				const page = await listPendingKernelWakes(context.db, {
 					organizationId,
-					limit: INBOX_WAKE_SCAN,
+					limit: INBOX_WAKE_BATCH,
+					after,
 				});
-				const nowMs = Date.now();
-				// Rows that failed or wait on a saved retry sit out their backoff, so
-				// they cannot fill the batch ahead of newer conversations.
-				const pendingRows = scanned
-					.filter(
-						(row) =>
-							(inboxWakeBackoff.get(inboxWakeKey(organizationId, row.id))
-								?.until ?? 0) <= nowMs,
+				const last = page.at(-1);
+				if (page.length === INBOX_WAKE_BATCH && last) {
+					// Advance even when every row in this page is parked or fails.
+					await this.ensureStorageAlarm(Date.now() + 1_000);
+					kv.put(INBOX_WAKE_CURSOR_KEY, {
+						queuedAt: last.queuedAt,
+						id: last.id,
+					});
+				} else {
+					if (
+						last ||
+						(after && (await hasPendingKernelWake(context.db, organizationId)))
 					)
-					.slice(0, INBOX_WAKE_BATCH);
-				if (pendingRows.length === 0) {
-					if (scanned.length > 0) {
-						const next = Math.min(
-							...scanned.map(
-								(row) =>
-									inboxWakeBackoff.get(inboxWakeKey(organizationId, row.id))
-										?.until ?? nowMs + 30_000,
-							),
-						);
-						await this.ensureStorageAlarm(Math.max(next, nowMs + 1_000));
-					}
-					rethrowSdkAlarmError();
-					return;
+						await this.ensureStorageAlarm(Date.now() + INBOX_WAKE_RETRY_MS);
+					if (after) kv.delete(INBOX_WAKE_CURSOR_KEY);
 				}
-				// Group by parentConversationId to build one synthetic turn per conversation.
-				const byConversation = new Map<
-					string,
-					Array<(typeof pendingRows)[number]>
-				>();
-				for (const row of pendingRows) {
+				const byConversation = new Map<string, KernelWakeQueue[]>();
+				for (const row of page) {
 					const list = byConversation.get(row.parentConversationId) ?? [];
 					list.push(row);
 					byConversation.set(row.parentConversationId, list);
 				}
-				const { readPersonalHomePage } = await import("./personal-home-pilot");
-				for (const [conversationId, sharedRows] of byConversation) {
+				for (const [conversationId, rows] of byConversation) {
 					try {
-						const rows = await readPersonalHomePage(
+						await this.processInboxWakeConversation(
 							context,
-							{ organizationId, conversationId },
-							"wakes",
+							organizationId,
 							conversationId,
-							sharedRows,
+							rows,
 						);
-						const n = rows.length;
-						const wakeContent = `[System: ${n} delegated task${n === 1 ? "" : "s"} completed — summarize the results for the operator in this thread]`;
-						const kernelInboxRunIds = rows.map((r) => r.childRunId);
-						const turnInput = await (
-							await loadKernelTurnDelegation()
-						).startKernelTurn(context, {
-							organizationId,
-							conversationId,
-							content: wakeContent,
-							descopeUserId: undefined,
-							source: "kernel.inboxWakeAlarm",
-							metadata: {
-								dispatchMode: "kernel-inbox-wake",
-								kernelInboxRunIds,
-								inboxWakeRowIds: rows.map((r) => r.id),
-							},
-						});
-						// Run the synthetic wake turn synchronously (not via processTurn,
-						// which would re-schedule under the async planner flag) so the
-						// wake-queue rows below are acked only after the turn completes.
-						const result = await this.runPlannerStep(turnInput);
-						if (result.run.status !== "completed") {
-							const parked = result.run.status === "queued";
-							for (const row of rows) {
-								const key = inboxWakeKey(organizationId, row.id);
-								const failures = (inboxWakeBackoff.get(key)?.failures ?? 0) + 1;
-								const delay = parked
-									? INBOX_WAKE_REDRIVE_HOLD_MS
-									: Math.min(
-											INBOX_WAKE_BACKOFF_BASE_MS * 2 ** (failures - 1),
-											INBOX_WAKE_BACKOFF_MAX_MS,
-										);
-								inboxWakeBackoff.set(key, {
-									failures,
-									until: Date.now() + delay,
-								});
-							}
-							continue;
-						}
-						await acknowledgeKernelWake(context.db, {
-							organizationId,
-							conversationId,
-							ids: rows.map((row) => row.id),
-							ackedAt: new Date().toISOString(),
-						});
 					} catch (error) {
-						for (const row of sharedRows) {
-							const key = inboxWakeKey(organizationId, row.id);
-							const failures = (inboxWakeBackoff.get(key)?.failures ?? 0) + 1;
-							inboxWakeBackoff.set(key, {
-								failures,
-								until:
-									Date.now() +
-									Math.min(
-										INBOX_WAKE_BACKOFF_BASE_MS * 2 ** (failures - 1),
-										INBOX_WAKE_BACKOFF_MAX_MS,
-									),
-							});
-						}
+						if (isDurableObjectMemoryLimitReset(error)) throw error;
 						console.warn(
 							"[inboxWake] alarm turn injection failed",
-							{ conversationId, count: sharedRows.length },
+							{ conversationId, count: rows.length },
 							kernelErrorMessage(error),
 						);
 					}
 				}
-				// A failed turn leaves its rows pending, and a full page may leave more.
-				if (await hasPendingKernelWake(context.db, organizationId))
-					await this.ensureStorageAlarm(Date.now() + 30_000);
 			} catch (error) {
 				if (isDurableObjectMemoryLimitReset(error)) {
 					console.warn(

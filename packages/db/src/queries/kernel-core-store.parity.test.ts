@@ -29,6 +29,11 @@ import {
 	stampUnstampedKernelConversationOrigins,
 } from "./kernel-conversations";
 import {
+	acknowledgeKernelWake,
+	findLegacyKernelWakeReceipt,
+	listPendingKernelWakes,
+} from "./kernel-do-storage";
+import {
 	getHomeKernelRequest,
 	getKernelRequest,
 	listDispatcherAttemptCaptureOrganizations,
@@ -161,6 +166,78 @@ for (const store of ["d1", "postgres"] as const) {
 		}, 30_000);
 		afterAll(async () => {
 			await close?.();
+		});
+
+		it("pages pending wakes by timestamp and id and adopts only kernel-owned legacy receipts", async () => {
+			const scope = { organizationId: "org", conversationId: "wake-scope" };
+			const row = {
+				organizationId: scope.organizationId,
+				parentConversationId: scope.conversationId,
+				childStatus: "completed",
+				queuedAt: now,
+			};
+			await db.insert(coreTable(db, kernelWakeQueue)).values([
+				{ ...row, id: "wake-a", childRunId: "child-a" },
+				{ ...row, id: "wake-b", childRunId: "child-b" },
+				{ ...row, id: "wake-c", childRunId: "child-c", queuedAt: later },
+				{
+					...row,
+					id: "cursor-other-org",
+					childRunId: "child-other",
+					organizationId: "other",
+				},
+			]);
+			const page = await listPendingKernelWakes(db, {
+				organizationId: scope.organizationId,
+				after: { queuedAt: now, id: "wake-a" },
+				limit: 10,
+			});
+			expect(page.map((wake) => wake.id)).toEqual(["wake-b", "wake-c"]);
+			await db.insert(coreTable(db, kernelRuntimeRuns)).values([
+				{
+					...scope,
+					id: "saved-wake",
+					status: "queued",
+					metadata: { source: "kernel.inboxWakeAlarm" },
+					runtimeMetadata: { inboxWakeRowIds: ["wake-b"] },
+					updatedAt: now,
+				},
+				{
+					...scope,
+					id: "ordinary-turn",
+					status: "completed",
+					metadata: { source: "kernelRuntime.enqueueMessage" },
+					runtimeMetadata: {
+						source: "kernel.inboxWakeAlarm",
+						inboxWakeRowIds: ["wake-b", "wake-c"],
+					},
+					updatedAt: later,
+				},
+			]);
+			expect(
+				await findLegacyKernelWakeReceipt(db, { ...scope, rowIds: ["wake-b"] }),
+			).toEqual({
+				runId: "saved-wake",
+				rowIds: ["wake-b"],
+			});
+			expect(
+				await findLegacyKernelWakeReceipt(db, { ...scope, rowIds: ["wake-c"] }),
+			).toBeNull();
+			await acknowledgeKernelWake(db, {
+				...scope,
+				ids: ["wake-b", "cursor-other-org"],
+				ackedAt: later,
+			});
+			expect(
+				await listPendingKernelWakes(db, {
+					organizationId: scope.organizationId,
+					receipt: {
+						conversationId: scope.conversationId,
+						rowIds: ["wake-a", "wake-b", "cursor-other-org"],
+					},
+					limit: 10,
+				}),
+			).toMatchObject([{ id: "wake-a" }]);
 		});
 
 		it("deduplicates intake and fences CAS/history, including rollback on event collision", async () => {

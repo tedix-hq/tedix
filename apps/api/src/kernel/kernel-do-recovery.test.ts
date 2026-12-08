@@ -1,5 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { KernelTurnProgress } from "../rpc/routers/kernel/turn-work-context";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
+import type { KernelWakeCursor } from "@tedix/db/queries/kernel-do-storage";
+import type {
+	KernelTurnProgress,
+	KernelTurnWorkInput,
+} from "../rpc/routers/kernel/turn-work-context";
 
 const { body, startKernelTurn, wakeStorage, readPersonalHomePage } = vi.hoisted(
 	() => ({
@@ -9,10 +20,14 @@ const { body, startKernelTurn, wakeStorage, readPersonalHomePage } = vi.hoisted(
 			listPendingKernelWakes: vi.fn(),
 			hasPendingKernelWake: vi.fn(),
 			acknowledgeKernelWake: vi.fn(),
+			findLegacyKernelWakeReceipt: vi.fn(),
+			getKernelRunForRecovery: vi.fn(),
 		},
 		readPersonalHomePage: vi.fn(),
 	}),
 );
+const transitionRun = vi.hoisted(() => vi.fn());
+const listKernelRuntimeEvents = vi.hoisted(() => vi.fn());
 const liveEvents = vi.hoisted(() => ({
 	recordHomeAnswerDelta: vi.fn(async () => undefined),
 	recordHomeRationaleDelta: vi.fn(async () => undefined),
@@ -25,6 +40,13 @@ vi.mock("@cloudflare/ai-chat", () => ({
 }));
 vi.mock("agents", () => ({ isDurableObjectMemoryLimitReset: () => false }));
 vi.mock("@tedix/db/queries/kernel-do-storage", () => wakeStorage);
+vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+	getKernelRuntimeRun: wakeStorage.getKernelRunForRecovery,
+	transitionKernelRuntimeRunStatus: transitionRun,
+}));
+vi.mock("@tedix/db/queries/kernel-runtime-events", () => ({
+	listKernelRuntimeEvents,
+}));
 vi.mock("./personal-home-pilot", () => ({ readPersonalHomePage }));
 vi.mock("./kernel-lazy", () => ({
 	loadHomeLiveEvents: async () => liveEvents,
@@ -35,138 +57,277 @@ vi.mock("./kernel-lazy", () => ({
 	}),
 }));
 
-it("replays pending Home wakes after a failed turn and only acknowledges a completed turn", async () => {
-	const { KernelDOv4 } = await import("./kernel-do");
-	const row = {
-		id: "wake-1",
-		parentConversationId: "chat",
-		childRunId: "child",
+function wake(id: string, parentConversationId = "chat") {
+	return {
+		id,
+		parentConversationId,
+		childRunId: `child-${id}`,
+		queuedAt: "2026-12-08T00:00:00.000Z",
 	};
-	wakeStorage.listPendingKernelWakes
-		.mockResolvedValueOnce([row])
-		.mockResolvedValueOnce([row])
-		.mockResolvedValueOnce([row])
-		.mockResolvedValueOnce([]);
-	wakeStorage.hasPendingKernelWake
-		.mockResolvedValueOnce(true)
-		.mockResolvedValueOnce(false);
-	readPersonalHomePage.mockResolvedValue([row]);
-	const context = { db: {} };
-	const fake = {
-		env: {},
-		ctx: {},
-		state: { organizationId: "org" },
-		processBlockedDescendantAlarm: vi.fn(),
-		turnContext: () => context,
-		ensureStorageAlarm: vi.fn(),
-		runPlannerStep: vi
-			.fn()
-			.mockResolvedValueOnce({ run: { status: "failed" } })
-			.mockResolvedValueOnce({ run: { status: "completed" } }),
-	};
-	const alarm = () => KernelDOv4.prototype.alarm.call(fake as never);
-	await alarm();
-	expect(wakeStorage.acknowledgeKernelWake).not.toHaveBeenCalled();
-	expect(fake.ensureStorageAlarm).toHaveBeenCalledOnce();
-	// The failed row backs off, so an immediate alarm skips it.
-	await alarm();
-	expect(readPersonalHomePage).toHaveBeenCalledTimes(1);
-	vi.useFakeTimers({ now: Date.now() + 120_000 });
-	await alarm();
-	await alarm();
-	vi.useRealTimers();
-	expect(readPersonalHomePage).toHaveBeenCalledTimes(2);
-	expect(readPersonalHomePage).toHaveBeenLastCalledWith(
-		context,
-		{ organizationId: "org", conversationId: "chat" },
-		"wakes",
-		"chat",
-		[row],
-	);
-	expect(startKernelTurn).toHaveBeenLastCalledWith(
-		context,
-		expect.objectContaining({
-			descopeUserId: undefined,
-			metadata: expect.objectContaining({ inboxWakeRowIds: ["wake-1"] }),
-		}),
-	);
-	expect(wakeStorage.acknowledgeKernelWake).toHaveBeenCalledExactlyOnceWith(
-		context.db,
+}
+
+function wakeFixture(rows = [wake("wake-1")]) {
+	const kv = new Map();
+	const runs = new Map<
+		string,
 		{
-			organizationId: "org",
-			conversationId: "chat",
-			ids: ["wake-1"],
-			ackedAt: expect.any(String),
+			id: string;
+			organizationId: string;
+			conversationId: string;
+			status: string;
+			updatedAt: string;
+			metadata: Record<string, unknown>;
+		}
+	>();
+	const completed = new Set<string>();
+	const acked = new Set<string>();
+	wakeStorage.listPendingKernelWakes.mockImplementation(
+		async (
+			_db: unknown,
+			{
+				after,
+				limit,
+				receipt,
+			}: {
+				after?: KernelWakeCursor;
+				limit: number;
+				receipt?: { rowIds: string[] };
+			},
+		) =>
+			rows
+				.filter(
+					(row) =>
+						!acked.has(row.id) &&
+						(!after || row.id > after.id) &&
+						(!receipt || receipt.rowIds.includes(row.id)),
+				)
+				.slice(0, limit),
+	);
+	wakeStorage.hasPendingKernelWake.mockImplementation(async () =>
+		rows.some((row) => !acked.has(row.id)),
+	);
+	wakeStorage.getKernelRunForRecovery.mockImplementation(
+		async (_db: unknown, { id }: { id: string }) => runs.get(id),
+	);
+	wakeStorage.findLegacyKernelWakeReceipt.mockResolvedValue(null);
+	wakeStorage.acknowledgeKernelWake.mockImplementation(
+		async (_db: unknown, { ids }: { ids: string[] }) => {
+			for (const id of ids) acked.add(id);
 		},
 	);
-});
-
-it("lets newer conversations run past failing wake rows and holds rows parked for retry", async () => {
-	const { KernelDOv4 } = await import("./kernel-do");
-	wakeStorage.listPendingKernelWakes.mockReset();
-	wakeStorage.hasPendingKernelWake.mockReset().mockResolvedValue(false);
-	readPersonalHomePage
-		.mockReset()
-		.mockImplementation(
-			async (
-				_c: unknown,
-				_k: unknown,
-				_t: unknown,
-				_id: unknown,
-				rows: unknown[],
-			) => rows,
-		);
-	const bad = { id: "bad-1", parentConversationId: "bad", childRunId: "c1" };
-	const good = { id: "good-1", parentConversationId: "good", childRunId: "c2" };
-	wakeStorage.listPendingKernelWakes.mockResolvedValue([bad, good]);
-	const fake = {
-		env: {},
-		ctx: {},
-		state: { organizationId: "org-backoff" },
-		processBlockedDescendantAlarm: vi.fn(),
-		turnContext: () => ({ db: {} }),
-		ensureStorageAlarm: vi.fn(),
-		runPlannerStep: vi
-			.fn()
-			.mockResolvedValueOnce({ run: { status: "queued" } })
-			.mockResolvedValue({ run: { status: "completed" } }),
+	listKernelRuntimeEvents.mockImplementation(
+		async (_db: unknown, { runId }: { runId: string }) =>
+			completed.has(runId) ? [{ payload: { status: "completed" } }] : [],
+	);
+	readPersonalHomePage.mockImplementation(
+		async (_ctx, _scope, _kind, _key, page) => page,
+	);
+	startKernelTurn.mockImplementation(async (_db, input) => {
+		const runRowMetadata = { source: input.source };
+		runs.set(input.runId, {
+			id: input.runId,
+			organizationId: input.organizationId,
+			conversationId: input.conversationId,
+			status: "running",
+			updatedAt: new Date().toISOString(),
+			metadata: runRowMetadata,
+		});
+		return {
+			...input,
+			runRowMetadata,
+			runtimeMetadata: input.metadata,
+			assistantMessageId: `${input.runId}:assistant`,
+		};
+	});
+	transitionRun.mockImplementation(async (_db, { id, fromStatus, patch }) => {
+		const run = runs.get(id);
+		if (run?.status !== fromStatus) return false;
+		Object.assign(run!, patch);
+		return true;
+	});
+	const finish = (input: KernelTurnWorkInput, status: string) => {
+		const run = runs.get(input.runId)!;
+		run.status = status;
+		run.updatedAt = new Date().toISOString();
+		if (status === "completed") completed.add(input.runId);
+		return { run };
 	};
-	const alarm = () => KernelDOv4.prototype.alarm.call(fake as never);
-	await alarm();
-	await alarm();
-	// "bad" was parked by its saved retry: the second alarm starts no fresh run for it.
-	const conversations = readPersonalHomePage.mock.calls.map((c) => c[3]);
-	expect(conversations).toEqual(["bad", "good", "good"]);
+	return { activate: () => fixture(false, kv), acked, runs, completed, finish };
+}
+
+describe("durable inbox wake receipts", () => {
+	beforeEach(() => {
+		vi.resetAllMocks();
+		vi.useFakeTimers();
+	});
+	afterEach(() => vi.useRealTimers());
+
+	it("replays a failed wake through the personal pilot; a normal turn cannot acknowledge it", async () => {
+		const row = wake("wake-1");
+		const w = wakeFixture([row]);
+		const { fake, invoke } = await w.activate();
+		body.mockImplementationOnce(async (_, input) => w.finish(input, "failed"));
+		await fake.alarm();
+		const [runId] = w.runs.keys();
+		body.mockResolvedValueOnce({ run: { status: "completed" } });
+		await invoke({
+			runtimeMetadata: {
+				source: "kernel.inboxWakeAlarm",
+				inboxWakeRowIds: [row.id],
+			},
+		});
+		await fake.alarm();
+		expect(wakeStorage.acknowledgeKernelWake).not.toHaveBeenCalled();
+		expect(startKernelTurn).toHaveBeenCalledTimes(1);
+
+		vi.setSystemTime(Date.now() + 30_000);
+		body.mockImplementationOnce(async (_, input) =>
+			w.finish(input, "completed"),
+		);
+		await fake.alarm();
+		expect(w.runs.size).toBe(2);
+		expect(readPersonalHomePage).toHaveBeenLastCalledWith(
+			expect.anything(),
+			{ organizationId: "fictional-org", conversationId: "chat" },
+			"wakes",
+			"chat",
+			[row],
+		);
+		expect(w.runs.get(runId)?.status).toBe("failed");
+		expect([...w.acked]).toEqual([row.id]);
+		expect(wakeStorage.acknowledgeKernelWake).toHaveBeenCalledTimes(1);
+	});
+
+	it("resumes the same saved turn after eviction and recovers a lost acknowledgement without a second summary", async () => {
+		const w = wakeFixture();
+		body.mockImplementationOnce(async (_, input: KernelTurnWorkInput) => {
+			const { run } = w.finish(input, "queued");
+			run.metadata = {
+				...run.metadata,
+				routeRetryAt: new Date(Date.now() + 20_000).toISOString(),
+				redriveInput: input,
+			};
+			return { run };
+		});
+		const initial = await w.activate();
+		await initial.fake.alarm();
+		await initial.fake.alarm();
+		expect(startKernelTurn).toHaveBeenCalledTimes(1);
+		expect(wakeStorage.acknowledgeKernelWake).not.toHaveBeenCalled();
+		const [runId] = w.runs.keys();
+
+		vi.setSystemTime(Date.now() + 360_000);
+		body.mockImplementationOnce(async (_, input) =>
+			w.finish(input, "completed"),
+		);
+		wakeStorage.acknowledgeKernelWake.mockRejectedValueOnce(
+			new Error("write interrupted"),
+		);
+		const retry = await w.activate();
+		await retry.fake.alarm();
+		expect(body.mock.calls[1]?.[1]).toMatchObject({
+			runId,
+			runRowMetadata: { routeRetryCount: 1 },
+		});
+		expect(w.acked.size).toBe(0);
+		const recovered = await w.activate();
+		await recovered.fake.alarm();
+		expect(body).toHaveBeenCalledTimes(2);
+		expect(startKernelTurn).toHaveBeenCalledTimes(1);
+		expect([...w.acked]).toEqual(["wake-1"]);
+	});
+
+	it("does not acknowledge a legacy run until its terminal event exists", async () => {
+		const w = wakeFixture();
+		const run = {
+			id: "legacy-run",
+			organizationId: "fictional-org",
+			conversationId: "chat",
+			status: "completed",
+			updatedAt: new Date().toISOString(),
+			metadata: { source: "kernel.inboxWakeAlarm" },
+		};
+		w.runs.set(run.id, run);
+		wakeStorage.findLegacyKernelWakeReceipt.mockResolvedValueOnce({
+			runId: run.id,
+			rowIds: ["wake-1"],
+		});
+		const { fake } = await w.activate();
+		await fake.alarm();
+		expect(w.acked.size).toBe(0);
+		w.completed.add(run.id);
+		await fake.alarm();
+		expect([...w.acked]).toEqual(["wake-1"]);
+		expect(startKernelTurn).not.toHaveBeenCalled();
+	});
+
+	it("advances past a full page of persistently failing wakes after reactivation", async () => {
+		const bad = Array.from({ length: 50 }, (_, index) =>
+			wake(`bad-${index.toString().padStart(2, "0")}`, "bad"),
+		);
+		const good = wake("good", "other");
+		const w = wakeFixture([...bad, good]);
+		body.mockImplementation(async (_deps, input: KernelTurnWorkInput) =>
+			w.finish(input, input.conversationId === "bad" ? "failed" : "completed"),
+		);
+		const initial = await w.activate();
+		await initial.fake.alarm();
+		expect(w.acked.size).toBe(0);
+		const next = await w.activate();
+		await next.fake.alarm();
+		expect(wakeStorage.listPendingKernelWakes).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				after: { id: "bad-49", queuedAt: good.queuedAt },
+			}),
+		);
+		expect([...w.acked]).toEqual(["good"]);
+	});
 });
 
-async function fixture(realProgress = false) {
+async function fixture(realProgress = false, kv = new Map()) {
 	const { KernelDOv4 } = await import("./kernel-do");
 	const pending: Promise<unknown>[] = [];
 	const maintenance = vi.fn(async () => undefined);
 	const end = vi.fn(async () => undefined);
-	const fake = {
-		env: {},
-		state: {},
-		setState: vi.fn(),
-		startIngressRecall: vi.fn(),
-		turnContext: async () => ({}),
-		readPreviousRelevanceRecall: async () => null,
-		readPersistedHistoryCheckpoint: async () => null,
-		readInventorySnapshot: async () => null,
-		startTurnProgress: realProgress
-			? KernelDOv4.prototype["startTurnProgress"]
-			: () => ({
-					end,
-					onProgress: vi.fn(),
-					flush: vi.fn(),
-					holdAfterSettle: vi.fn(),
-				}),
-		turnAbortControllers: new Map(),
-		afterTurnMaintenance: maintenance,
-		onTurnEnded: vi.fn(async () => undefined),
-		cancelSchedule: vi.fn(async () => undefined),
-		ctx: { waitUntil: (promise: Promise<unknown>) => pending.push(promise) },
-	};
+	const fake = Object.assign(
+		Object.create(KernelDOv4.prototype) as KernelDOv4,
+		{
+			env: {},
+			state: { organizationId: "fictional-org" },
+			setState: vi.fn(),
+			startIngressRecall: vi.fn(),
+			turnContext: async () => ({ db: {} }),
+			processBlockedDescendantAlarm: vi.fn(),
+			ensureStorageAlarm: vi.fn(),
+			armTurnWatchdog: vi.fn(async () => "watchdog"),
+			readPreviousRelevanceRecall: async () => null,
+			readPersistedHistoryCheckpoint: async () => null,
+			readInventorySnapshot: async () => null,
+			startTurnProgress: realProgress
+				? KernelDOv4.prototype["startTurnProgress"]
+				: () => ({
+						end,
+						onProgress: vi.fn(),
+						flush: vi.fn(),
+						holdAfterSettle: vi.fn(),
+					}),
+			turnAbortControllers: new Map(),
+			afterTurnMaintenance: maintenance,
+			onTurnEnded: vi.fn(async () => undefined),
+			cancelSchedule: vi.fn(async () => undefined),
+			ctx: {
+				waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+				storage: {
+					kv: {
+						get: kv.get.bind(kv),
+						put: kv.set.bind(kv),
+						delete: kv.delete.bind(kv),
+					},
+				},
+			},
+		},
+	);
 	const input = {
 		organizationId: "fictional-org",
 		conversationId: "fictional-conversation",
@@ -175,8 +336,8 @@ async function fixture(realProgress = false) {
 		runRowMetadata: {},
 	};
 	return {
-		invoke: () =>
-			KernelDOv4.prototype.runPlannerStep.call(fake as never, input as never),
+		invoke: (overrides?: Partial<KernelTurnWorkInput>) =>
+			fake.runPlannerStep({ ...input, ...overrides } as KernelTurnWorkInput),
 		fake,
 		maintenance,
 		pending,
@@ -269,7 +430,7 @@ describe("durable kernel progress", () => {
 			chunks.forEach((delta, sequence) => {
 				expect(record).toHaveBeenNthCalledWith(
 					sequence + 1,
-					{},
+					{ db: {} },
 					{
 						...identity,
 						delta,
@@ -282,10 +443,13 @@ describe("durable kernel progress", () => {
 		["planning", "generating"].forEach((phase, index) => {
 			expect(liveEvents.recordHomePhaseEvent).toHaveBeenNthCalledWith(
 				index + 1,
-				{},
+				{ db: {} },
 				{ ...identity, phase, sequence: index + 1 },
 			);
 		});
-		expect(f.fake.setState).toHaveBeenLastCalledWith({ activeTurn: null });
+		expect(f.fake.setState).toHaveBeenLastCalledWith({
+			organizationId: "fictional-org",
+			activeTurn: null,
+		});
 	});
 });
