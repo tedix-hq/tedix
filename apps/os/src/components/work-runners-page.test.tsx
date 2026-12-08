@@ -297,25 +297,54 @@ describe("WorkRunnersPage", () => {
 		expect(detail?.querySelector(`time[datetime="${retryAt}"]`)).not.toBeNull();
 	});
 
-	it("surfaces 5-hour and Weekly subscription headroom and reset times in rows and expanded details", async () => {
-		const reset5h = new Date(Date.now() + 3 * 3_600_000).toISOString();
-		const resetWeekly = new Date(Date.now() + 4 * 86_400_000).toISOString();
-		const codexReport = {
+	it("distinguishes runner slots and shows the latest provider quota once in the machine header", async () => {
+		const resetAt = new Date(Date.now() + 4 * 86_400_000);
+		const observedAt = Date.parse(nowIso);
+		const threadHostReport = (
+			lane: string,
+			usedPercent: number,
+			sampledAt: number,
+		) => ({
 			...busyReport,
-			executor: "codex",
-			lane: "lane-codex",
-			quota: {
-				planType: "pro",
-				windows: [
-					{ name: "5-hour", usedPercent: 22, resetsAt: reset5h },
-					{ name: "Weekly", usedPercent: 86, resetsAt: resetWeekly },
-				],
+			executor: "thread-host",
+			lane,
+			duty: {
+				...busyReport.duty!,
+				planUsage: {
+					codex: {
+						source: "codex",
+						observedAt: sampledAt,
+						plan: "Pro",
+						windows: [{ name: "Weekly", usedPercent, resetAt: +resetAt }],
+					},
+				},
 			},
-		} as unknown as DispatcherHealthReport;
+		});
+		const stoppedReport: DispatcherHealthReport = {
+			...busyReport,
+			executor: "devin",
+			lane: "lane-devin",
+			running: false,
+			duty: {
+				...busyReport.duty!,
+				state: "stopped",
+				activity: {
+					...busyReport.duty!.activity!,
+					current: [
+						{ ...busyReport.duty!.activity!.current[0]!, phase: "starting" },
+					],
+					currentCount: 2,
+				},
+			},
+		};
 
 		api.listHealth.mockResolvedValue({
 			reportedAt: nowIso,
-			data: [codexReport],
+			data: [
+				threadHostReport("thread-b", 86, observedAt),
+				threadHostReport("thread-a", 75, observedAt - 1000),
+				stoppedReport,
+			],
 		});
 		api.listAttempts.mockResolvedValue({
 			data: [],
@@ -324,30 +353,28 @@ describe("WorkRunnersPage", () => {
 		});
 
 		const container = await renderPage();
-		const row = container.querySelector('[data-runner-row="lane-codex"]');
-		expect(row?.textContent).toContain("Pro plan");
-		expect(row?.textContent).toContain("5-hour: 78% left");
-		expect(row?.textContent).toContain("resets in 3h");
-		expect(row?.textContent).toContain("Weekly: 14% left");
-		expect(row?.textContent).toContain("resets in 4d");
-
-		const toggle = container.querySelector<HTMLButtonElement>(
-			'button[aria-label="Show details for Codex"]',
-		);
-		await act(async () => {
-			toggle!.click();
-		});
-
-		const detail = container.querySelector(
-			'[data-runner-details="lane-codex"]',
-		);
-		expect(detail?.textContent).toContain("Subscription headroom");
-		expect(detail?.textContent).toContain("22% used");
-		expect(detail?.textContent).toContain("86% used");
-		expect(detail?.querySelectorAll('[role="meter"]')).toHaveLength(2);
-		expect(detail?.querySelector(`time[datetime="${reset5h}"]`)).not.toBeNull();
+		const quota = container.querySelector('[aria-label="Provider quota"]');
+		expect(quota?.textContent).toContain("Codex");
+		expect(quota?.textContent).toContain("Pro plan");
+		expect(quota?.textContent).toContain("Weekly: 14% left");
+		expect(quota?.textContent).toContain("resets in 4d");
 		expect(
-			detail?.querySelector(`time[datetime="${resetWeekly}"]`),
-		).not.toBeNull();
+			quota?.querySelectorAll(`time[datetime="${resetAt.toISOString()}"]`),
+		).toHaveLength(1);
+		expect(container.textContent).not.toContain("Weekly: 25% left");
+
+		const first = container.querySelector('[data-runner-row="thread-a"]');
+		const second = container.querySelector('[data-runner-row="thread-b"]');
+		expect(first?.textContent).toContain("Thread host · Slot 1");
+		expect(second?.textContent).toContain("Thread host · Slot 2");
+		expect(container.querySelector("table")?.textContent).not.toContain(
+			"Weekly:",
+		);
+
+		const stopped = container.querySelector('[data-runner-row="lane-devin"]');
+		expect(stopped?.textContent).toContain("Stopped");
+		expect(stopped?.textContent).not.toContain("Starting");
+		expect(stopped?.textContent).not.toContain("Deliver Runners view");
+		expect(stopped?.textContent).not.toContain("more running");
 	});
 });

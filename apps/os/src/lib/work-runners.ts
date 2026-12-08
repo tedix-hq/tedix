@@ -829,15 +829,6 @@ export function runnerTodayOutcomes(
 	return { succeeded, landedUnverified, failed, waitingOnPerson };
 }
 
-export function hasAnyTodayOutcome(outcomes: RunnerTodayOutcomes): boolean {
-	return (
-		outcomes.succeeded > 0 ||
-		outcomes.landedUnverified > 0 ||
-		outcomes.failed > 0 ||
-		outcomes.waitingOnPerson > 0
-	);
-}
-
 export function groupRunnersByMachine(
 	reports: readonly DispatcherHealthReport[],
 	now: number,
@@ -1204,4 +1195,67 @@ export function runnerQuotaSummary(
 	const windows = [...windowsByKey.values()];
 	if (!planType && windows.length === 0) return null;
 	return { planType, windows };
+}
+
+export function machineRunnerQuotas(
+	reports: readonly DispatcherHealthReport[],
+	attempts: readonly WorkAttemptProjection[],
+	now: number,
+) {
+	const fresh = reports.filter((report) => !isStaleRunnerReport(report, now));
+	const planReadings = fresh.flatMap(({ duty }) => [
+		...Object.entries(duty?.planUsage ?? {}),
+		...(duty?.providers ?? []).flatMap((provider) =>
+			provider.planUsage ? [[provider.id, provider.planUsage] as const] : [],
+		),
+	]);
+	planReadings.sort(([, a], [, b]) => b.observedAt - a.observedAt);
+
+	const quotas = new Map<string, RunnerQuotaSummary>();
+	function merge(provider: string, quota: RunnerQuotaSummary) {
+		const existing = quotas.get(provider);
+		if (!existing) {
+			quotas.set(provider, quota);
+			return;
+		}
+		existing.planType ??= quota.planType;
+		for (const window of quota.windows) {
+			if (
+				!existing.windows.some(
+					({ name }) => name.toLowerCase() === window.name.toLowerCase(),
+				)
+			) {
+				existing.windows.push(window);
+			}
+		}
+	}
+
+	for (const [provider, reading] of planReadings) {
+		const windows = reading.windows.flatMap((entry) => {
+			const window = parseQuotaWindowRecord({
+				...entry,
+				windowMinutes: entry.durationMinutes,
+			});
+			return window ? [window] : [];
+		});
+		if (windows.length > 0) {
+			merge(provider, { planType: reading.plan ?? null, windows });
+		}
+	}
+
+	for (const report of fresh.sort((a, b) =>
+		b.observedAt.localeCompare(a.observedAt),
+	)) {
+		const hasProviderReading = report.duty?.providers?.some(
+			({ planUsage }) => planUsage,
+		);
+		const quota = runnerQuotaSummary(
+			report,
+			hasProviderReading ? [] : attempts,
+			now,
+		);
+		if (quota) merge(report.executor, quota);
+	}
+
+	return quotas;
 }

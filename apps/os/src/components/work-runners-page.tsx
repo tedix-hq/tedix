@@ -1,4 +1,3 @@
-import { formatPercentPoints } from "@/lib/format";
 import {
 	CaretDown,
 	CaretRight,
@@ -29,7 +28,6 @@ import {
 	LayerCardSecondary,
 } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
-import { Meter } from "@/components/kumo/meter";
 import {
 	Page,
 	PageSection,
@@ -74,13 +72,13 @@ import {
 	formatQuotaWindowBadge,
 	formatSkipDetail,
 	groupRunnersByMachine,
-	hasAnyTodayOutcome,
+	machineRunnerQuotas,
 	parseSkipReason,
 	quotaBadgeVariant,
 	type RunnerMachineGroup,
 	type RunnerProblemGroup,
 	runnerDisplayName,
-	runnerQuotaSummary,
+	runnerExecutorName,
 	runnerRecentRuns,
 	runnerStatus,
 	runnerTodayOutcomes,
@@ -197,18 +195,49 @@ function attemptOutcomeBadge(attempt: WorkAttemptProjection["attempt"]): {
 	return { label: attempt.runtimeState, variant: "secondary" };
 }
 
+type TodayBadge = {
+	count: number;
+	label: string;
+	detail?: string;
+	variant: "success" | "error" | "info" | "warning";
+};
+
+function todayBadges(outcomes: ReturnType<typeof runnerTodayOutcomes>) {
+	const badges: TodayBadge[] = [
+		{ count: outcomes.succeeded, label: "succeeded", variant: "success" },
+		{ count: outcomes.failed, label: "failed", variant: "error" },
+		{
+			count: outcomes.landedUnverified,
+			label: "unverified",
+			detail: "landed, not verified",
+			variant: "info",
+		},
+		{
+			count: outcomes.waitingOnPerson,
+			label: "waiting",
+			detail: "waiting on a person",
+			variant: "warning",
+		},
+	];
+	return badges.filter(({ count }) => count > 0);
+}
+
 function RunnerDetailsPanel({
 	id,
+	name,
 	lane,
 	attempts,
 	now,
 	workTitles,
+	outcomes,
 }: {
 	id: string;
+	name: string;
 	lane: DispatcherHealthReport;
 	attempts: readonly WorkAttemptProjection[];
 	now: number;
 	workTitles: ReadonlyMap<string, string>;
+	outcomes: ReturnType<typeof todayBadges>;
 }) {
 	const skips = lane.duty?.skips?.entries ?? [];
 	const waiting = lane.duty?.activity?.waiting ?? [];
@@ -219,7 +248,6 @@ function RunnerDetailsPanel({
 	const skipSummary = summarizeRunnerSkips(lane);
 	const reliability = lane.duty?.reliability?.runners ?? [];
 	const recentRuns = runnerRecentRuns(lane, attempts);
-	const quota = runnerQuotaSummary(lane, attempts, now);
 
 	const observedAt = lane.duty?.observedAt ?? lane.observedAt;
 	const hasDiagnostics =
@@ -231,7 +259,6 @@ function RunnerDetailsPanel({
 		waiting.length > 0 ||
 		skipSummary.idleBreakdown.length > 0;
 	const hasRuns = recentRuns.length > 0;
-	const hasQuota = Boolean(quota && quota.windows.length > 0);
 
 	return (
 		<div
@@ -261,58 +288,22 @@ function RunnerDetailsPanel({
 				</div>
 			) : null}
 
-			{hasQuota && quota ? (
-				<section
-					aria-label={`Subscription headroom for ${runnerDisplayName(lane)}`}
-					className="grid min-w-0 gap-2"
-				>
-					<div className="flex flex-wrap items-center gap-2">
-						<Text as="h4" role="control" weight="semibold" tone="strong">
-							Subscription headroom
-						</Text>
-						{quota.planType ? (
-							<Badge variant="secondary">{quota.planType} plan</Badge>
-						) : null}
-					</div>
-					<div className="grid min-w-0 gap-2 sm:grid-cols-2">
-						{quota.windows.map((window) => (
-							<Surface key={window.name} className="grid min-w-0 gap-1.5 p-2.5">
-								{window.remainingPercent !== null ? (
-									<Meter
-										label={`${window.name} remaining`}
-										value={window.remainingPercent}
-									/>
-								) : (
-									<Text role="body" weight="medium">
-										{formatQuotaWindowBadge(window)}
-									</Text>
-								)}
-								<div className="flex flex-wrap items-center justify-between gap-2 text-kumo-subtle type-tedix-caption">
-									{window.usedPercent !== null ? (
-										<span className="tabular-nums">
-											{formatPercentPoints(window.usedPercent)} used
-											{window.detail ? ` · ${window.detail}` : ""}
-										</span>
-									) : window.detail ? (
-										<span>{window.detail}</span>
-									) : null}
-									{window.resetAt ? (
-										<TimeWithTooltip
-											iso={window.resetAt}
-											now={now}
-											prefix={
-												Date.parse(window.resetAt) > now ? "Resets" : "Reset"
-											}
-										/>
-									) : null}
-								</div>
-							</Surface>
+			{outcomes.length > 0 ? (
+				<section aria-label={`Today for ${name}`} className="grid gap-2">
+					<Text as="h4" role="control" weight="semibold" tone="strong">
+						Today
+					</Text>
+					<div className="flex flex-wrap gap-1.5">
+						{outcomes.map(({ count, label, detail, variant }) => (
+							<Badge key={label} variant={variant}>
+								{count} {detail ?? label}
+							</Badge>
 						))}
 					</div>
 				</section>
 			) : null}
 
-			{!hasSkips && !hasRuns && !hasQuota ? (
+			{!hasSkips && !hasRuns ? (
 				<Empty appearance="inline">
 					<EmptyHeader>
 						<EmptyTitle>No skipped tasks or recent runs</EmptyTitle>
@@ -325,7 +316,7 @@ function RunnerDetailsPanel({
 				<div className="grid min-w-0 gap-4 lg:grid-cols-2">
 					{hasSkips ? (
 						<section
-							aria-label={`Skipped tasks for ${runnerDisplayName(lane)}`}
+							aria-label={`Skipped tasks for ${name}`}
 							className="grid min-w-0 content-start gap-2"
 						>
 							<div className="flex flex-wrap items-center justify-between gap-2">
@@ -459,7 +450,7 @@ function RunnerDetailsPanel({
 
 					{hasRuns ? (
 						<section
-							aria-label={`Recent runs for ${runnerDisplayName(lane)}`}
+							aria-label={`Recent runs for ${name}`}
 							className="grid min-w-0 content-start gap-2"
 						>
 							<Text as="h4" role="control" weight="semibold" tone="strong">
@@ -523,6 +514,7 @@ function RunnerDetailsPanel({
 
 function RunnerRow({
 	lane,
+	name,
 	attempts,
 	now,
 	workTitles,
@@ -530,6 +522,7 @@ function RunnerRow({
 	onToggle,
 }: {
 	lane: DispatcherHealthReport;
+	name: string;
 	attempts: readonly WorkAttemptProjection[];
 	now: number;
 	workTitles: ReadonlyMap<string, string>;
@@ -538,10 +531,10 @@ function RunnerRow({
 }) {
 	const status = runnerStatus(lane, now);
 	const detailsId = useId();
-	const name = runnerDisplayName(lane);
 	const activity = lane.duty?.activity;
-	const current = activity?.current ?? [];
-	const currentCount = activity?.currentCount ?? current.length;
+	const activeTasks = status.kind === "stopped" ? undefined : activity;
+	const current = activeTasks?.current ?? [];
+	const currentCount = activeTasks?.currentCount ?? current.length;
 	const extraCurrent = Math.max(0, currentCount - current.length);
 	const hasCurrentTasks = current.length > 0 || extraCurrent > 0;
 
@@ -549,12 +542,9 @@ function RunnerRow({
 	const lastFinished = activity?.lastCompleted;
 	const hasLastActivity = Boolean(lastPickedUp || lastFinished);
 
-	const outcomes = runnerTodayOutcomes(lane, attempts, now);
-	const hasOutcomes = hasAnyTodayOutcome(outcomes);
-
+	const outcomes = todayBadges(runnerTodayOutcomes(lane, attempts, now));
+	const hasOutcomes = outcomes.length > 0;
 	const skipBadgeLabel = summarizeRunnerSkips(lane).rowBadgeLabel;
-	const quota =
-		status.kind === "stale" ? null : runnerQuotaSummary(lane, attempts, now);
 
 	return (
 		<Fragment>
@@ -578,7 +568,7 @@ function RunnerRow({
 							onClick={onToggle}
 							className="-ms-2 h-auto min-w-0 justify-start py-1 text-left font-medium text-kumo-strong"
 						>
-							<span className="truncate">{name}</span>
+							<span>{name}</span>
 						</Button>
 						{skipBadgeLabel ? (
 							<Badge variant="secondary" className="shrink-0">
@@ -588,46 +578,9 @@ function RunnerRow({
 					</div>
 				</TableCell>
 				<TableCell label="Status" className="whitespace-normal align-top">
-					<div className="grid justify-items-start gap-1.5">
-						<div className="flex flex-wrap items-center gap-1.5">
-							<Badge appearance="dot" variant={status.variant}>
-								{status.label}
-							</Badge>
-							{quota?.planType ? (
-								<Badge variant="outline">{quota.planType} plan</Badge>
-							) : null}
-						</div>
-						{quota && quota.windows.length > 0 ? (
-							<div data-runner-quota={lane.lane} className="grid gap-1">
-								{quota.windows.map((window) => (
-									<div
-										key={window.name}
-										className="flex flex-wrap items-center gap-1.5"
-									>
-										<Badge
-											variant={quotaBadgeVariant(window.remainingPercent)}
-											className="tabular-nums"
-										>
-											{formatQuotaWindowBadge(window)}
-										</Badge>
-										{window.resetAt ? (
-											<span className="text-kumo-subtle type-tedix-caption">
-												<TimeWithTooltip
-													iso={window.resetAt}
-													now={now}
-													prefix={
-														Date.parse(window.resetAt) > now
-															? "resets"
-															: "reset"
-													}
-												/>
-											</span>
-										) : null}
-									</div>
-								))}
-							</div>
-						) : null}
-					</div>
+					<Badge appearance="dot" variant={status.variant}>
+						{status.label}
+					</Badge>
 				</TableCell>
 				<TableCell
 					label={hasCurrentTasks ? "Current tasks" : undefined}
@@ -729,22 +682,15 @@ function RunnerRow({
 				>
 					{hasOutcomes ? (
 						<div className="flex flex-wrap gap-1.5">
-							{outcomes.succeeded > 0 ? (
-								<Badge variant="success">{outcomes.succeeded} succeeded</Badge>
-							) : null}
-							{outcomes.landedUnverified > 0 ? (
-								<Badge variant="info">
-									{outcomes.landedUnverified} landed, not verified
+							{outcomes.slice(0, 2).map(({ count, label, variant }) => (
+								<Badge
+									key={label}
+									variant={variant}
+									className="whitespace-nowrap"
+								>
+									{count} {label}
 								</Badge>
-							) : null}
-							{outcomes.failed > 0 ? (
-								<Badge variant="error">{outcomes.failed} failed</Badge>
-							) : null}
-							{outcomes.waitingOnPerson > 0 ? (
-								<Badge variant="warning">
-									{outcomes.waitingOnPerson} waiting on a person
-								</Badge>
-							) : null}
+							))}
 						</div>
 					) : null}
 				</TableCell>
@@ -757,7 +703,9 @@ function RunnerRow({
 					>
 						<RunnerDetailsPanel
 							id={detailsId}
+							name={name}
 							lane={lane}
+							outcomes={outcomes}
 							attempts={attempts}
 							now={now}
 							workTitles={workTitles}
@@ -772,6 +720,7 @@ function RunnerRow({
 function MachineRunnersCard({
 	group,
 	attempts,
+	quotaAttempts = [],
 	now,
 	workTitles,
 	openRows,
@@ -779,11 +728,22 @@ function MachineRunnersCard({
 }: {
 	group: RunnerMachineGroup;
 	attempts: readonly WorkAttemptProjection[];
+	quotaAttempts?: readonly WorkAttemptProjection[];
 	now: number;
 	workTitles: ReadonlyMap<string, string>;
 	openRows: ReadonlySet<string>;
 	onToggleRow: (key: string) => void;
 }) {
+	const names = new Map<string, string[]>();
+	for (const lane of group.runners) {
+		const name = runnerDisplayName(lane);
+		const slots = names.get(name) ?? [];
+		slots.push(lane.lane);
+		names.set(name, slots);
+	}
+	for (const slots of names.values()) slots.sort();
+
+	const quotas = machineRunnerQuotas(group.runners, quotaAttempts, now);
 	const summaryParts = [
 		group.busyCount > 0 ? `${group.busyCount} busy` : null,
 		group.idleCount > 0 ? `${group.idleCount} idle` : null,
@@ -812,6 +772,49 @@ function MachineRunnersCard({
 						{summaryParts.join(" · ")}
 					</Text>
 				) : null}
+				{quotas.size > 0 ? (
+					<div aria-label="Provider quota" className="grid basis-full gap-1.5">
+						{Array.from(quotas, ([provider, quota]) => (
+							<div
+								key={provider}
+								className="flex flex-wrap items-center gap-1.5"
+							>
+								<Text role="caption" weight="semibold">
+									{runnerExecutorName(provider)}
+								</Text>
+								{quota.planType ? (
+									<Badge variant="outline">{quota.planType} plan</Badge>
+								) : null}
+								{quota.windows.map((window) => (
+									<div
+										key={window.name}
+										className="flex flex-wrap items-center gap-1.5"
+									>
+										<Badge
+											variant={quotaBadgeVariant(window.remainingPercent)}
+											className="tabular-nums"
+										>
+											{formatQuotaWindowBadge(window)}
+										</Badge>
+										{window.resetAt ? (
+											<Text as="span" role="caption" tone="secondary">
+												<TimeWithTooltip
+													iso={window.resetAt}
+													now={now}
+													prefix={
+														Date.parse(window.resetAt) > now
+															? "resets"
+															: "reset"
+													}
+												/>
+											</Text>
+										) : null}
+									</div>
+								))}
+							</div>
+						))}
+					</div>
+				) : null}
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
 				<Table
@@ -831,10 +834,17 @@ function MachineRunnersCard({
 					<TableBody>
 						{group.runners.map((lane) => {
 							const rowKey = `${lane.reporterId}:${lane.lane}`;
+							const name = runnerDisplayName(lane);
+							const slots = names.get(name)!;
 							return (
 								<RunnerRow
 									key={rowKey}
 									lane={lane}
+									name={
+										slots.length > 1
+											? `${name} · Slot ${slots.indexOf(lane.lane) + 1}`
+											: name
+									}
 									attempts={attempts}
 									now={now}
 									workTitles={workTitles}
@@ -949,6 +959,7 @@ export function WorkRunnersPage() {
 									key={group.reporterId}
 									group={group}
 									attempts={attempts}
+									quotaAttempts={active.length === 1 ? attempts : undefined}
 									now={now}
 									workTitles={workTitles}
 									openRows={openRows}
