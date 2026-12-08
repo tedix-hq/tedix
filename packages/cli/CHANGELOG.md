@@ -3,6 +3,13 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.44.6 (2026-12-08)
+
+### Patch Changes
+
+- Publish the 0.44.5 changes, whose public build was blocked by two routing pause tests.
+- 03d6302: `tedix lane serve` now clears Git's record of a run checkout whose folder an agent deleted itself. Before, the dispatcher's lock kept these records forever, and they piled up in the runner repository.
+
 ## 0.44.5 (2026-12-08)
 
 ### Patch Changes
