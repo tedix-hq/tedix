@@ -93,3 +93,46 @@ supported only as far as this check: `identity-readiness` covers Descope, and
 over OIDC: issuer, authorization code flow, PKCE S256, signing keys and the
 registered `/login` redirect. Making the API accept Keycloak tokens in place
 of Descope is not done.
+
+## Schema install and upgrade
+
+```sh
+bun scripts/selfhost/install-schema.ts install --database-url "$CORE_DATABASE_URL" --seed
+bun scripts/selfhost/install-schema.ts check   --database-url "$CORE_DATABASE_URL"
+```
+
+`install` applies `packages/db/drizzle-pg` through core-copy's `applySchema`,
+the code behind Ship's schema step. It takes the same rollout lock, records
+each migration in `core_copy_migrations`, and skips ones already recorded, so
+running it again is safe. `check` runs the API's own gate (`postgresSchemaIssue`
+in `apps/api/src/core-schema.ts`) and exits 3 when the API would answer
+`503 schema_behind`. `--seed` adds one fictional organization
+(`org_selfhost_demo`). Run `install` before starting a newer API.
+
+Production holds ten "deferred" migrations (index builds, drops) back from
+populated databases. A first install into an empty database applies them. An
+upgrade applies them only when named: `--allow-deferred name1,name2`. The
+refusal message lists the names.
+
+`--at <commit>` uses that commit's migration list and required-migration list,
+to rehearse an upgrade from an older main.
+
+## Stores the core Workers need
+
+With `CORE_STORE=postgres` the core tables live in Postgres. These stores stay
+outside it:
+
+| Store                                                                                                          | Used by                                                                                                                                     | Self-host home                                            | Why                                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DB` (D1)                                                                                                      | `mcp_tasks` (`apps/mcp`, approved direct owner); `skill_run_admission_dedup` (`apps/skill-runtime`, only if that Worker joins the core set) | runtime D1                                                | These owners read and write `env.DB` directly in the request that enforces task and dedup rules, whatever `CORE_STORE` says. Their tables come from the D1 chain in `packages/db/drizzle`. |
+| `LOGS_DB`, `LOGS_DB_1`, `LOGS_DB_2` (D1, `apps/api`)                                                           | audit, telemetry and runtime-event history; retention jobs in `apps/api/src/jobs/d1-retention.ts`                                           | runtime D1                                                | Append-only history written in bulk and trimmed by D1-shaped retention code. Keeping it out of core Postgres keeps the core database small. Schema: `packages/db/logs-db/migrations`.      |
+| `WorkspaceDO`, `OrganizationLogStore`, `OrganizationInteractionStore` (`workspace-do`)                         | tenant store (workspaces, memory, outputs, chat), per-organization log and interactions                                                     | runtime Durable Object SQLite                             | One SQLite database per object, used with synchronous `storage.sql` and `transactionSync`. Core Postgres has no equivalent.                                                                |
+| `McpSubscriptionDurableObject` (`mcp`)                                                                         | wallet store                                                                                                                                | runtime Durable Object SQLite                             | Same: per-object SQLite with its own Drizzle migrations.                                                                                                                                   |
+| `AgentTediDO`, `TediComputerWorkspaceDO`, `WorkspaceAppHostDO`, `VoiceCallDO`, `VoiceInputDO` (`tedi-runtime`) | session entries, runtime admission, Poppy conversations, delegation state, Telegram secrets                                                 | runtime Durable Object SQLite                             | Per-object state tied to the object's single-threaded execution.                                                                                                                           |
+| `KernelDOv4`, `KernelVoiceDO`, `KernelVoiceInputDO`, `MachineConnectionDO`, `PlacedJobRunner` (`api`)          | kernel and machine-connection state                                                                                                         | runtime Durable Object SQLite                             | Per-object state.                                                                                                                                                                          |
+| `CollabRoom` (`os`)                                                                                            | draft room                                                                                                                                  | runtime Durable Object SQLite                             | Per-object state.                                                                                                                                                                          |
+| session intent and rotation stores (`apps/session-broker`)                                                     | sign-in intents, refresh rotation                                                                                                           | runtime Durable Object SQLite when `session-broker` joins | Not in the five core Workers.                                                                                                                                                              |
+
+Durable object stores create and migrate their own tables when the object
+starts, so the install step does not touch them. The D1 databases need their
+own migration step with a ledger; that is separate Work.
