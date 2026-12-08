@@ -276,7 +276,7 @@ export async function getWorkFleetProjection(
 			label: "Recover stale Attempts",
 			rationale:
 				"Elapsed execution leases need recovery before their work can be admitted again.",
-			href: "/work/attempts" as const,
+			href: "/work?tab=in-progress" as const,
 		},
 		{
 			key: "rejected_admissions" as const,

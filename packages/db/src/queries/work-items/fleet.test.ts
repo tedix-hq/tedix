@@ -84,6 +84,7 @@ describe("Work fleet projection", () => {
 			{ key: "approval_backlog", count: 1 },
 			{ key: "interaction_backlog", count: 1 },
 		]);
+		expect(projection.attention.actions[0]?.href).toBe("/work?tab=in-progress");
 	});
 
 	it("counts stale leases on terminal Work Items as census but not as attention", async () => {

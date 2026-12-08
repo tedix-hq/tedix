@@ -284,7 +284,7 @@ it("links unclaimed sessions to their project or the configured Board apps", () 
 		updatedAt: now.toISOString(),
 	};
 	expect(buildAttention(sources(), [session], [], now).cards[0]?.href).toBe(
-		"/work/portfolio",
+		"/work?tab=planned&plan=goals",
 	);
 	expect(
 		buildAttention(

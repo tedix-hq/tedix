@@ -504,7 +504,7 @@ export function createPlanningSync(config) {
 							);
 						found.push({
 							source: reader.label,
-							url: `${config.osBaseUrl}/work/portfolio`,
+							url: `${config.osBaseUrl}/work?tab=planned&plan=goals`,
 							at: slot.at,
 							data,
 						});

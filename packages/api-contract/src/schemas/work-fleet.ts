@@ -28,7 +28,6 @@ export const WorkFleetAttentionActionSchema = z.strictObject({
 	label: z.string().min(1),
 	rationale: z.string().min(1),
 	href: z.enum([
-		"/work/attempts",
 		"/work?tab=in-progress",
 		"/work?tab=needs-you&type=approvals",
 		"/work?tab=needs-you&type=questions",

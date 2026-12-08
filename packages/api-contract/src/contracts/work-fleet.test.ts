@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vite-plus/test";
-import { WorkFleetControlTowerSchema } from "../schemas/work-fleet";
+import {
+	WorkFleetAttentionActionSchema,
+	WorkFleetControlTowerSchema,
+} from "../schemas/work-fleet";
 import { workFleetContract } from "./work-fleet";
 
 describe("Work fleet contract", () => {
 	it("exposes one derived control-tower read", () => {
 		expect(Object.keys(workFleetContract)).toEqual(["getControlTower"]);
+	});
+
+	it("accepts the In progress tab instead of the retired Attempts page", () => {
+		const href = WorkFleetAttentionActionSchema.shape.href;
+		expect(href.safeParse("/work?tab=in-progress").success).toBe(true);
+		expect(href.safeParse("/work/attempts").success).toBe(false);
 	});
 
 	it("rejects negative aggregate counts", () => {

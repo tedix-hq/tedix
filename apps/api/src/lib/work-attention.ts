@@ -182,7 +182,7 @@ export function buildAttention(
 				? `/work/items/${row.workItemId}`
 				: row.projectId
 					? `/work/projects/${row.projectId}`
-					: "/work/portfolio",
+					: "/work?tab=planned&plan=goals",
 			source: "session",
 			activitySource:
 				row.harness === "devin"

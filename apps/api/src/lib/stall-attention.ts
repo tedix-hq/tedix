@@ -87,7 +87,7 @@ export async function readContinuity(
 		const href =
 			scope.kind === "project"
 				? `/work/projects/${scope.id}`
-				: "/work/portfolio";
+				: "/work?tab=planned&plan=goals";
 		const receipt = accepted.get(scope.key);
 		const current =
 			receipt?.requestKey === `${assessment.incidentKey}:accepted`;
