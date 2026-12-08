@@ -478,6 +478,8 @@ test("clean estimates allocated bytes and excludes blocks shared with retained f
 			}
 		}
 	}
+	// Linux filesystems allocate blocks to the directory itself; APFS does not.
+	expected += statSync(expired).blocks * 512;
 	const plan = await runRetention({ configDir, apply: false });
 	expect(plan.expiredBytes).toBe(expected);
 	expect(existsSync(sparse)).toBe(true);
