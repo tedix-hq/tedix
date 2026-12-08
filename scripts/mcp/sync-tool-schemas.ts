@@ -660,13 +660,14 @@ async function updateSchemaRow(
 	},
 	execute: (sql: string) => Promise<D1Report>,
 ): Promise<void> {
-	const assignments: string[] = [];
+	const schemas: string[] = [];
 	if (patch.inputSchema !== undefined) {
-		assignments.push(`input_schema = ${sqlJson(patch.inputSchema)}`);
+		schemas.push(`input_schema = ${sqlJson(patch.inputSchema)}`);
 	}
 	if (patch.outputSchema !== undefined) {
-		assignments.push(`output_schema = ${sqlJson(patch.outputSchema)}`);
+		schemas.push(`output_schema = ${sqlJson(patch.outputSchema)}`);
 	}
+	const assignments: string[] = [];
 	if (patch.toolTypeId) {
 		assignments.push(`tool_type_id = ${sqlString(patch.toolTypeId)}`);
 	}
@@ -681,9 +682,19 @@ async function updateSchemaRow(
 	assignments.push(`schema_synced_at = ${sqlString(now)}`);
 	assignments.push(`updated_at = ${sqlString(now)}`);
 
-	await execute(
-		`UPDATE app_tools SET ${assignments.join(", ")} WHERE id = ${sqlString(row.id)} AND app_id = ${TEDIX_APP_ID_SQL}`,
-	);
+	// D1 rejects statements over 100 KB (SQLITE_TOOBIG). Large tools such as
+	// create_organizations exceed that with both schemas together, so each
+	// schema gets its own UPDATE and the last one also records the sync.
+	const statements = schemas.length
+		? schemas.map((schema, i) =>
+				i === schemas.length - 1 ? [schema, ...assignments] : [schema],
+			)
+		: [assignments];
+	for (const set of statements) {
+		await execute(
+			`UPDATE app_tools SET ${set.join(", ")} WHERE id = ${sqlString(row.id)} AND app_id = ${TEDIX_APP_ID_SQL}`,
+		);
+	}
 }
 
 export async function main(

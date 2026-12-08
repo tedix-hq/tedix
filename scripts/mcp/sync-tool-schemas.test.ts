@@ -470,6 +470,7 @@ describe("real registry and owning main", () => {
 	test("apply precedence, app-scoped stale DELETE and schema UPDATE quoting", async () => {
 		const valid = row(REQUIRED_PROJECTION_ENDPOINTS[0], "needs-update");
 		valid.input_schema = "{}";
+		valid.output_schema = "{}";
 		valid.id = "fiction'quoted";
 		const stale = {
 			...valid,
@@ -484,7 +485,14 @@ describe("real registry and owning main", () => {
 			await main(["--check", "--apply", "--only=needs-update,stale"], f.io),
 		).toBe(0);
 		const sql = f.commands.slice(2).map((a) => a.at(-1)!);
-		expect(sql).toHaveLength(2);
+		// D1 caps one statement at 100 KB, so each schema is written separately.
+		expect(sql).toHaveLength(3);
+		const updates = sql.filter((text) => text.startsWith("UPDATE"));
+		expect(updates.map((text) => text.match(/\w+_schema =/g))).toEqual([
+			["input_schema ="],
+			["output_schema ="],
+		]);
+		expect(updates[1]).toContain("schema_synced_at =");
 		expect(sql.join("\n")).toContain("stale''quoted");
 		expect(sql.join("\n")).toContain("fiction''quoted");
 		for (const text of sql)
