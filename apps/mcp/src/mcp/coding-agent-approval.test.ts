@@ -346,6 +346,55 @@ it("lets a verified runner start its own Attempt under the platform default", as
 	).not.toBeNull();
 });
 
+it.each([true, false])(
+	"parks a runner write without organization autonomy (sync MRTR allowed: %s)",
+	async (allowSyncMrtr) => {
+		const ctx = context("external_agent");
+		Object.assign(ctx.callerIdentity!, {
+			organizationId: "fictional-org",
+			externalAgentClientRecordId: "fictional-client",
+		});
+		vi.mocked(
+			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
+		).mockResolvedValue(
+			agentTransportPolicy({ organizationId: "fictional-org" }),
+		);
+		const approval = {
+			approved: false,
+			approvalRequestId: "fictional-approval",
+			status: "pending",
+			url: "https://example.test/work?approval=fictional-approval",
+		};
+		const requestOwnerToolApproval = vi.fn(async () => approval);
+		Object.assign(ctx.apiClient.mcpGovernance, { requestOwnerToolApproval });
+		const binding = tool("create_os_output", "osWorkspaces/outputs/create");
+		const args = { title: "Fictional output" };
+		const result = await requireDestructiveToolApproval(
+			ctx,
+			binding,
+			resolveToolAnnotations(binding),
+			{ args, extra: tasks, allowSyncMrtr },
+		);
+		expect(requestOwnerToolApproval).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				organizationId: "fictional-org",
+				directUserCall: false,
+				requestingAgent: {
+					principalId: "fictional-agent",
+					sessionId: "fictional-session",
+					clientRecordId: "fictional-client",
+				},
+				args,
+				target: expect.objectContaining({
+					endpoint: "osWorkspaces/outputs/create",
+				}),
+			}),
+		);
+		expect(result?.isError).toBe(true);
+		expect(result?._meta).toEqual({ "com.tedix/approval": approval });
+	},
+);
+
 it("keeps unowned writes and explicit or human-reserved gates closed without autonomy", async () => {
 	const ctx = context("external_agent");
 	vi.mocked(

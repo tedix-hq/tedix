@@ -2520,16 +2520,15 @@ export async function requireDestructiveToolApproval(
 		!!identity.ownerHostSessionId &&
 		!identity.kernel &&
 		!identity.externalAgentPrincipalId;
-	// An enrolled runner starting its own Attempt. The API admits it only for
-	// the verified active session on accepted Work assigned to its harness, under
-	// the organization's Work admission rules. Without this, an organization with
-	// no explicit autonomy halted every runner start on an approval nobody saw.
-	const runnerAttemptStart =
+	const runnerSession =
 		identity?.authType === "external_agent" &&
 		!!identity.externalAgentPrincipalId &&
 		!!identity.externalAgentSessionId &&
 		!identity.ownerHostSessionId &&
-		!identity.kernel &&
+		!identity.kernel;
+	// The API checks the active runner, assigned harness and Work admission rules.
+	const runnerAttemptStart =
+		runnerSession &&
 		!!agent.app?.organizationId &&
 		identity.organizationId === agent.app.organizationId &&
 		tool.config?.transport === "rpc" &&
@@ -2857,6 +2856,27 @@ export async function requireDestructiveToolApproval(
 		return automaticApproval(reason, "legacy_agent_confirmation", {
 			agentAutoConfirm: true,
 		});
+	}
+
+	// A runner cannot deliver an elicitation to a person. The exact-call approval
+	// route binds the request to its admitted Work and designated approver.
+	if (runnerSession) {
+		if (
+			!agent.app?.organizationId ||
+			identity.organizationId !== agent.app.organizationId
+		)
+			return approvalFailure(
+				`Action "${tool.toolId}" requires approval. Use a runner enrolled in the tool's organization. No side effect was executed.`,
+			);
+		if (tool.config?.transport !== "rpc" && tool.config?.transport !== "mcp")
+			return approvalFailure(
+				`Action "${tool.toolId}" requires approval. Configure the operation as a scoped RPC or connected MCP tool to request approval from a runner. No side effect was executed.`,
+			);
+		const approval = await ownerToolApproval(agent, tool, options);
+		if (approval !== undefined) return approval;
+		return approvalFailure(
+			`Action "${tool.toolId}" requires approval. Use an enrolled runner with one live Attempt on accepted Work whose accountable owner is an active organization owner or admin. No side effect was executed.`,
+		);
 	}
 
 	const extra = options?.extra;
