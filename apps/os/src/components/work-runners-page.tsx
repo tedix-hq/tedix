@@ -71,6 +71,7 @@ import {
 	formatPhaseLabel,
 	formatQuotaWindowBadge,
 	formatSkipDetail,
+	groupRunnerProblems,
 	groupRunnersByMachine,
 	machineRunnerQuotas,
 	parseSkipReason,
@@ -115,6 +116,12 @@ function TimeWithTooltip({
 		</Tooltip>
 	);
 }
+
+const queueLabels = new Map([
+	["waiting_on_person", ["question", "questions"]],
+	["approval_required", ["approval", "approvals"]],
+	["coordinator_hold", ["held", "held"]],
+]);
 
 function ProblemBanner({ problem }: { problem: RunnerProblemGroup }) {
 	const icon =
@@ -888,7 +895,21 @@ export function WorkRunnersPage() {
 
 	const reports = health.data?.data ?? [];
 	const attempts = attemptsQuery.data?.data ?? [];
-	const runnersNow = summarizeRunnersNow(reports, now);
+	const runnerProblems: RunnerProblemGroup[] = [];
+	const queueLinks = [];
+	for (const problem of groupRunnerProblems(reports, now)) {
+		const labels = queueLabels.get(problem.id);
+		if (labels) {
+			queueLinks.push({
+				id: problem.id,
+				href: problem.actionHref,
+				label: `${problem.count} ${labels[problem.count === 1 ? 0 : 1]}`,
+			});
+		} else {
+			runnerProblems.push(problem);
+		}
+	}
+	const runnersNow = summarizeRunnersNow(reports, now, runnerProblems);
 	const problems = runnersNow.otherProblems;
 	const { active, historical } = groupRunnersByMachine(reports, now);
 
@@ -926,7 +947,24 @@ export function WorkRunnersPage() {
 						summary={runnersNow}
 						now={now}
 						quietAction={{ label: "Open Work", href: "/work" }}
-					/>
+					>
+						{queueLinks.length > 0 ? (
+							<ul
+								role="list"
+								aria-label="Work waiting"
+								className="flex flex-wrap items-center gap-x-2 type-tedix-caption"
+							>
+								{queueLinks.map(({ id, href, label }, index) => (
+									<li key={id} className="flex items-center gap-2">
+										{index > 0 ? <span aria-hidden="true">·</span> : null}
+										<Link href={href} className="inline-flex items-center">
+											{label}
+										</Link>
+									</li>
+								))}
+							</ul>
+						) : null}
+					</RunnersNowBanner>
 				) : null}
 
 				{health.isPending ? (

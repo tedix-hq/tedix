@@ -176,7 +176,7 @@ const idleReport: DispatcherHealthReport = {
 };
 
 describe("WorkRunnersPage", () => {
-	it("shows grouped problems on top, renders busy and idle rows without fillers, and opens runner details", async () => {
+	it("renders busy and idle rows without fillers and opens runner details", async () => {
 		api.listHealth.mockResolvedValue({
 			reportedAt: nowIso,
 			data: [busyReport, idleReport],
@@ -190,8 +190,6 @@ describe("WorkRunnersPage", () => {
 		const container = await renderPage();
 		const text = container.textContent ?? "";
 
-		expect(text).toContain("Answer 2 open questions");
-		expect(text).toContain("Waiting for verified parity");
 		expect(text).toContain("OpenCode");
 		expect(text).toContain("Deliver Runners view");
 		expect(text).toContain("Tedi");

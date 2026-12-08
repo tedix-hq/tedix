@@ -5,7 +5,7 @@ import {
 	WarningCircle,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Banner, BannerAction } from "@/components/kumo/banner";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
@@ -39,10 +39,12 @@ export function RunnersNowBanner({
 	summary,
 	now,
 	quietAction = VIEW_RUNNERS,
+	children,
 }: {
 	summary: RunnersNow;
 	now: number;
 	quietAction?: RunnersNowAction;
+	children?: ReactNode;
 }) {
 	const action = summary.action ?? quietAction;
 	const seen = summary.lastPickedUpAt ?? summary.lastReportedAt;
@@ -81,6 +83,7 @@ export function RunnersNowBanner({
 					) : null}
 				</Text>
 			) : null}
+			{children}
 		</section>
 	);
 }

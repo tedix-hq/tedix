@@ -5,7 +5,7 @@ import { startFixtureServer } from "./fixture-server";
 
 /*
  * Runners view on /work/capacity?view=runners. The checks run as two specs so CI
- * can shard them: `runLaneStates` (the problems region, runner details and
+ * can shard them: `runLaneStates` (the status summary, runner details and
  * historical runners on a phone, then empty and error reports) and
  * `runLaneActivity` (busy/idle/stopped rows and long titles at phone and
  * narrow desktop widths). Row text, grouping and filler-free copy belong to
@@ -43,6 +43,7 @@ export async function runLaneStates() {
 			const busyItemId = "11111111-1111-4111-8111-111111111111";
 			const heldItemId = "22222222-2222-4222-8222-222222222222";
 			const doneItemId = "33333333-3333-4333-8333-333333333333";
+			const approvalItemId = "44444444-4444-4444-8444-444444444444";
 
 			await page.route("**/dispatcherHealth/list**", (route) =>
 				route.fulfill({
@@ -112,6 +113,11 @@ export async function runLaneStates() {
 										skips: {
 											observedAt: at,
 											entries: [
+												{
+													workItemId: approvalItemId,
+													reason: "waiting for approval",
+													since: pickedAt,
+												},
 												{
 													workItemId: heldItemId,
 													reason:
@@ -196,8 +202,6 @@ export async function runLaneStates() {
 				.getByRole("heading", { level: 1, name: "Runners", exact: true })
 				.waitFor();
 
-			// The page opens with whether runners are taking Work and the next
-			// action; the remaining problems follow with their clearing links.
 			const status = page.getByRole("region", {
 				name: "Runner status",
 				exact: true,
@@ -205,35 +209,21 @@ export async function runLaneStates() {
 			await status
 				.getByText("Runners are taking Work", { exact: true })
 				.waitFor();
-			await status
-				.getByRole("link", { name: "Answer 3 open questions", exact: true })
-				.waitFor();
-			const problems = page.getByRole("region", {
-				name: "Runner problems",
-				exact: true,
-			});
-			await problems.waitFor();
-			assert.ok(
-				await page.evaluate(() => {
-					const [first, second] = [
-						document.querySelector('[data-runners-now="taking"]'),
-						document.querySelector('[aria-label="Runner problems"]'),
-					];
-					return Boolean(
-						first &&
-						second &&
-						first.compareDocumentPosition(second) &
-							Node.DOCUMENT_POSITION_FOLLOWING,
-					);
-				}),
-				"runner status comes before the remaining problems",
+			const queue = status.getByRole("list", { name: "Work waiting" });
+			const links = queue.getByRole("link");
+			assert.deepEqual(await links.allTextContents(), [
+				"3 questions",
+				"1 approval",
+				"1 held",
+			]);
+			assert.deepEqual(
+				await links.evaluateAll((items) =>
+					items.map((item) => item.getAttribute("href")),
+				),
+				["/work/interactions", "/work/approvals", "/work/admission"],
 			);
-			await problems
-				.getByText("Waiting for verified parity", { exact: false })
-				.waitFor();
-			await problems
-				.getByRole("link", { name: "Review held work", exact: true })
-				.waitFor();
+			assert.equal(await page.locator('[data-slot="banner"]').count(), 1);
+			assert.equal(await status.getByRole("alert").count(), 0);
 
 			// Opening a runner shows its skipped tasks with explicit hold reasons.
 			const busyRow = page.locator('[data-runner-row="lane-opencode"]');
@@ -300,7 +290,7 @@ export async function runLaneStates() {
 			await page.close();
 		}
 		console.log(
-			"PASS: Runners view problems, runner details, historical runners on a phone; empty and error reports",
+			"PASS: Runners summary, queue links, runner details, historical runners on a phone; empty and error reports",
 		);
 	});
 }

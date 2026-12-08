@@ -92,6 +92,7 @@ function nextStep(problem: RunnerProblemGroup): string {
 export function summarizeRunnersNow(
 	reports: readonly DispatcherHealthReport[],
 	now: number,
+	problems = groupRunnerProblems(reports, now),
 ): RunnersNow {
 	const runners = reports.filter((report) => !isScheduledCheck(report));
 	if (runners.length === 0) {
@@ -111,7 +112,6 @@ export function summarizeRunnersNow(
 	}
 
 	const fresh = runners.filter((report) => !isStaleRunnerReport(report, now));
-	const problems = groupRunnerProblems(reports, now);
 	if (fresh.length === 0) {
 		return {
 			state: "unknown",
@@ -191,7 +191,7 @@ export function summarizeRunnersNow(
 		title: "Runners are taking Work",
 		description: lead
 			? nextStep(lead)
-			: "Nothing needs you right now. Runners pick up accepted Work on their own.",
+			: "Runners pick up accepted Work on their own.",
 		action: lead ? { label: lead.actionLabel, href: lead.actionHref } : null,
 		leadProblemId: lead?.id ?? null,
 		otherProblems: problems.slice(1),
