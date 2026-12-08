@@ -6,7 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/billing";
 import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { AppLoading } from "@/components/app-loading";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -38,6 +38,7 @@ import {
 	formatCompact,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -143,7 +144,10 @@ export function ComputePage({
 	const [period, setPeriod] = useState(defaultPeriod);
 	const context = useOsOperationalContext();
 	const permissions = context.data?.authority.permissions ?? [];
-	const canRead = permissions.includes("billing:read");
+	// A verified agent session has no member permissions here; the gateway
+	// checks its own billing read grant instead.
+	const agent = useContext(OsIdentityContext)?.agentSession === true;
+	const canRead = agent || permissions.includes("billing:read");
 	const usage = useQuery({
 		...osQuery.billing.getAgentUsage.queryOptions({ input: { period } }),
 		enabled: canRead,
@@ -191,9 +195,9 @@ export function ComputePage({
 					)}
 				</div>
 			)}
-			{context.isPending ? (
+			{!agent && context.isPending ? (
 				<AppLoading />
-			) : context.isError ? (
+			) : !agent && context.isError ? (
 				<LoadError
 					title="Usage is unavailable"
 					error={context.error}

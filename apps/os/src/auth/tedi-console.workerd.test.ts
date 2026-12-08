@@ -561,4 +561,113 @@ describe("agent Workspace checks", () => {
 		expect(assets).toHaveBeenCalledTimes(1);
 		expect(humanApi).not.toHaveBeenCalled();
 	});
+
+	it("opens Computers, Limits and Usage only through the agent's gateway reads", async () => {
+		const token = await agentToken();
+		const calls: string[] = [];
+		const gateway = vi.fn(async (request: Request) => {
+			expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
+			expect(request.headers.get("Cookie")).toBeNull();
+			const body = (await request.json()) as {
+				id: number;
+				method: string;
+				params: { arguments: { code: string } };
+			};
+			if (body.method === "server/discover")
+				return Response.json({
+					id: body.id,
+					result: { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] },
+				});
+			const code = body.params.arguments.code;
+			calls.push(code);
+			const tool = /await (\w+\.\w+)\(/.exec(code)?.[1];
+			const result = {
+				"os.list_work_apps": { items: [], truncated: false },
+				"dispatcher.list_dispatcher_health": {
+					reportedAt: new Date().toISOString(),
+					data: [],
+				},
+				"work.list_attempt_projection": {
+					data: [],
+					nextCursor: null,
+					hasMore: false,
+				},
+			}[tool ?? ""];
+			return Response.json({
+				id: body.id,
+				result: result
+					? { structuredContent: { executionId, result } }
+					: { isError: true },
+			});
+		});
+		const humanApi = vi.fn(async () => Response.json({}));
+		const env = {
+			ASSETS: { fetch: async () => new Response("OS shell") },
+			API_SERVICE: { fetch: humanApi },
+			MCP_SERVICE: { fetch: gateway },
+		};
+		const resolve = async () => ({
+			provisioned: true,
+			organizationId: "acme-org",
+			descopeTenantId: "tenant-acme",
+		});
+		const call = (path: string, init?: RequestInit) =>
+			handleOsRequest(
+				new Request(`https://acme.os.tedix.dev${path}`, {
+					...init,
+					headers: {
+						Authorization: `Bearer ${token}`,
+						Cookie: "__Host-tedix-os-session=human",
+						...init?.headers,
+					},
+				}),
+				env,
+				resolve,
+			);
+		const html = { headers: { Accept: "text/html" } };
+		const usage = await call("/usage", html);
+		expect(usage.status).toBe(200);
+		expect(usage.headers.get("X-Tedix-Gateway-Execution-Id")).toBe(executionId);
+		expect(calls.pop()).toContain(
+			'os.list_work_apps({"limit":1,"sidebar":"usage"})',
+		);
+		expect((await call("/computers/limits?full=true", html)).status).toBe(200);
+		const health = await call("/api/rpc/dispatcherHealth/list", {
+			method: "POST",
+			body: JSON.stringify({ json: {} }),
+		});
+		expect(health.status).toBe(200);
+		expect(calls.pop()).toContain(
+			"providers.map(({ id, name, connected, planUsage })",
+		);
+		const attempts = await call("/api/rpc/workItems/listAttemptProjection", {
+			method: "POST",
+			body: JSON.stringify({
+				json: { includeLaneState: true, limit: 100 },
+			}),
+		});
+		expect(await attempts.json()).toMatchObject({ json: { data: [] } });
+		expect(calls.pop()).toContain(
+			'work.list_attempt_projection({"limit":50,"includeLaneState":false})',
+		);
+		// The gateway's refusal stays a refusal, and writes or other pages never reach it.
+		expect(
+			(
+				await call("/api/rpc/billing/getAgentUsage", {
+					method: "POST",
+					body: JSON.stringify({ json: { period: "7d" } }),
+				})
+			).status,
+		).toBe(403);
+		const before = gateway.mock.calls.length;
+		for (const [path, init] of [
+			["/api/rpc/workItems/putResourcePool", { method: "POST" }],
+			["/api/rpc/billing/getAgentUsage", { method: "GET" }],
+			["/computers?admin=1", html],
+			["/computers/other", html],
+		] as const)
+			expect((await call(path, init)).status, path).toBeGreaterThanOrEqual(403);
+		expect(gateway.mock.calls.length).toBe(before);
+		expect(humanApi).not.toHaveBeenCalled();
+	});
 });

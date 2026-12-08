@@ -42,6 +42,11 @@ import {
 	isAgentWorkDocument,
 } from "./auth/agent-browser-work";
 import { handleAgentBrowserChat } from "./auth/agent-browser-chat";
+import {
+	agentSidebarDocument,
+	handleAgentBrowserPage,
+	isAgentPageRead,
+} from "./auth/agent-browser-pages";
 import { handleTediConsole } from "./auth/tedi-console";
 import {
 	decodeUnverifiedJwtClaims,
@@ -1216,11 +1221,15 @@ export async function handleOsRequest(
 	const chatDocument =
 		(url.pathname === "/chat" || url.pathname === "/chat/") &&
 		isDocumentNavigation(request);
+	const sidebarDocument = isDocumentNavigation(request)
+		? agentSidebarDocument(url)
+		: null;
 	const agentDocument = Boolean(
 		agentClaims &&
 		agentGateway &&
 		matchesAgentBrowserGateway(agentClaims, agentGateway) &&
 		(chatDocument ||
+			sidebarDocument ||
 			(isAgentWorkDocument(url) && isDocumentNavigation(request))),
 	);
 	let agentDocumentExecutionId: string | null = null;
@@ -1239,14 +1248,23 @@ export async function handleOsRequest(
 					agentGateway,
 					"document",
 				)
-			: await handleAgentBrowserWork(
-					request,
-					url,
-					authorization,
-					agentClaims,
-					agentGateway,
-					agentDocument,
-				);
+			: sidebarDocument || isAgentPageRead(url)
+				? await handleAgentBrowserPage(
+						request,
+						url,
+						authorization,
+						agentClaims,
+						agentGateway,
+						sidebarDocument,
+					)
+				: await handleAgentBrowserWork(
+						request,
+						url,
+						authorization,
+						agentClaims,
+						agentGateway,
+						agentDocument,
+					);
 		if (
 			response.status === 403 &&
 			url.pathname === "/auth/session-broker/status" &&

@@ -1,3 +1,6 @@
+import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import {
 	AGENT_BROWSER_CHAT_PATH,
@@ -6,7 +9,7 @@ import {
 	AgentBrowserChatTurnSchema,
 } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { buildSurfaceUrl, resolveSurfaceTenant } from "@tedix/tenant-directory";
-import { chromium, type Page, type Route } from "playwright";
+import { chromium, type Page, type Response, type Route } from "playwright";
 import * as z from "zod";
 import { resolveExternalAgentAuth } from "../../../packages/cli/src/external-agent";
 import { plainWorkText } from "../src/lib/work-detail";
@@ -287,13 +290,154 @@ async function checkWorkView(
 	};
 }
 
+const sidebarPages = [
+	{
+		path: "/computers",
+		heading: "Computers",
+		reads: [
+			"/api/rpc/osWorkspaces/gadgets/workApps",
+			"/api/rpc/dispatcherHealth/list",
+			"/api/rpc/workItems/listAttemptProjection",
+		],
+	},
+	{
+		path: "/computers/limits",
+		heading: "Computers",
+		reads: [
+			"/api/rpc/osWorkspaces/gadgets/workApps",
+			"/api/rpc/workItems/listResourcePools",
+		],
+	},
+	{
+		path: "/usage",
+		heading: "Usage",
+		reads: [
+			"/api/rpc/osWorkspaces/gadgets/workApps",
+			"/api/rpc/billing/getAgentUsage",
+		],
+	},
+] as const;
+const pageFailures = [
+	"Computers unavailable",
+	"Usage unavailable",
+	"Shared limits unavailable",
+	"Usage is unavailable",
+	"Usage could not be loaded",
+	"You don’t have access to usage",
+];
+
+async function checkSidebarPages(
+	page: Page,
+	osUrl: string,
+	authorization: string,
+	agentSessionId: string,
+	screenshotDir: string,
+) {
+	const statusPath = "/auth/session-broker/status";
+	const origin = new URL(osUrl).origin;
+	const documents = new Set(sidebarPages.map(({ path }) => path));
+	const reads = new Set<string>(sidebarPages.flatMap(({ reads }) => reads));
+	const timeout = 50_000;
+	await page.route(
+		(url) =>
+			url.origin === origin &&
+			((documents.has(url.pathname) && url.search === "") ||
+				url.pathname === statusPath ||
+				reads.has(url.pathname)),
+		async (route) => {
+			const request = route.request();
+			const path = new URL(request.url()).pathname;
+			const allowed = documents.has(path)
+				? request.method() === "GET" &&
+					request.isNavigationRequest() &&
+					request.frame() === page.mainFrame()
+				: !request.isNavigationRequest() &&
+					request.method() === (path === statusPath ? "GET" : "POST");
+			return allowed ? fetchWithAgent(route, authorization) : route.abort();
+		},
+	);
+	await mkdir(screenshotDir, { recursive: true });
+	const pages = [];
+	for (const { path, heading, reads: expected } of sidebarPages) {
+		const url = new URL(path, osUrl);
+		const responses = new Map<string, Promise<Response | null>>(
+			expected.map((read) => [
+				read,
+				page
+					.waitForResponse(
+						(response) => response.url() === new URL(read, osUrl).href,
+						{ timeout },
+					)
+					.catch(() => null),
+			]),
+		);
+		const document = await page.goto(url.href, { timeout });
+		if (!document?.ok())
+			throw new Error(
+				`OS ${path} document refused (HTTP ${document?.status()}).`,
+			);
+		const executionIds: Record<string, string> = {
+			document: z
+				.uuid()
+				.parse(document.headers()["x-tedix-gateway-execution-id"]),
+		};
+		for (const [read, pending] of responses) {
+			const response = await pending;
+			if (!response?.ok())
+				throw new Error(
+					`OS ${path} read ${read} did not succeed (HTTP ${response?.status() ?? "unknown"}).`,
+				);
+			executionIds[read] = z
+				.uuid()
+				.parse(response.headers()["x-tedix-gateway-execution-id"]);
+		}
+		await page
+			.getByRole("heading", { name: heading, exact: true })
+			.first()
+			.waitFor({ timeout });
+		await page
+			.waitForLoadState("networkidle", { timeout: 10_000 })
+			.catch(() => {});
+		for (const failure of pageFailures)
+			if (await page.getByText(failure, { exact: true }).count())
+				throw new Error(`OS ${path} shows "${failure}".`);
+		const screenshot = join(
+			screenshotDir,
+			`${path.slice(1).replaceAll("/", "-")}.png`,
+		);
+		await page.screenshot({ path: screenshot, fullPage: true });
+		pages.push({
+			url: url.href,
+			screenshot,
+			gatewayExecutionIds: executionIds,
+		});
+	}
+	const refusal = await page.request.post(
+		new URL("/api/rpc/workItems/putResourcePool", osUrl).href,
+		{
+			headers: { Authorization: authorization },
+			data: { json: {} },
+			maxRedirects: 0,
+			timeout,
+		},
+	);
+	if (refusal.status() !== 403)
+		throw new Error(
+			`OS agent Limits write was not refused (HTTP ${refusal.status()}).`,
+		);
+	return { agentSessionId, pages, readOnly: true, writeRefused: true };
+}
+
 async function checkOsView() {
+	const pagesCheck = process.argv[2] === "--computers";
 	const chat = process.argv[2] === "--chat-and-work";
 	const work = chat || process.argv[2] === "--work";
-	const id = z
-		.uuid()
-		.parse(process.argv[work ? 3 : 2])
-		.toLowerCase();
+	const id = pagesCheck
+		? ""
+		: z
+				.uuid()
+				.parse(process.argv[work ? 3 : 2])
+				.toLowerCase();
 	const {
 		TEDIX_EXTERNAL_AGENT: selector,
 		TEDIX_AGENT_SESSION: sessionKey,
@@ -345,6 +489,22 @@ async function checkOsView() {
 	try {
 		const context = await browser.newContext({ serviceWorkers: "block" });
 		const page = await context.newPage();
+		if (pagesCheck) {
+			const screenshotDir =
+				process.argv[3] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`);
+			console.log(
+				JSON.stringify(
+					await checkSidebarPages(
+						page,
+						osUrl,
+						authorization,
+						agentSessionId,
+						screenshotDir,
+					),
+				),
+			);
+			return;
+		}
 		if (work) {
 			const readWork = async () =>
 				checkWorkView(

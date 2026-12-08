@@ -436,6 +436,26 @@ execution IDs. The browser does not need a saved profile or sign-in cookie.
 The credential is sent only to the Work reads and the session check, plus the
 explicit write-refusal check.
 
+### Check Computers, Limits and Usage in headless Playwright
+
+A runner can open **Computers**, **Limits** and **Usage** read-only under its
+own verified agent session, with the same environment. Its unified gateway
+must grant `os.list_work_apps`, `dispatcher.list_dispatcher_health`,
+`work.list_attempt_projection`, `work.list_work_resource_pools` and
+`billing.get_agent_usage`.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --computers [screenshot-dir]
+```
+
+The command opens `/computers`, `/computers/limits` and `/usage`, saves a
+full-page screenshot of each, and checks that a Limits change is refused. It
+prints the agent session ID, each screenshot path, and the gateway execution
+ID for every page read. Attach the screenshots and IDs to the Work Item. To
+keep a page load within the session's request budget, Computers shows only
+the 50 latest attempts and leaves out provider model lists and attempt
+details the page does not show. Names of tedis and members appear as IDs.
+
 ### Check Chat and Work in headless Playwright
 
 An organization owner or admin first designates a dedicated, active
