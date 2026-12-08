@@ -3,6 +3,13 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.44.4 (2026-12-08)
+
+### Patch Changes
+
+- When a provider fails, the runner moves the Work to another eligible route in the same pass instead of keeping the failed route's model.
+- Includes the 0.44.3 changes below, which were never published because its release checks failed.
+
 ## 0.44.3 (2026-12-08)
 
 ### Patch Changes
