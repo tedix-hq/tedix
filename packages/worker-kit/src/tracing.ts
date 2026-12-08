@@ -20,12 +20,17 @@ const noopSpan = {
 	addLinks: () => noopSpan,
 } as unknown as SpanApi;
 
-const noopTracing: Omit<TracingApi, "Span"> = {
-	enterSpan: (_name, callback, ...args) => callback(noopSpan, ...args),
-	startActiveSpan: (_name, callback, ...args) => callback(noopSpan, ...args),
+type Callback = (...args: unknown[]) => unknown;
+
+const noopTracing = {
+	enterSpan: (_name: string, callback: Callback, ...args: unknown[]) =>
+		callback(noopSpan, ...args),
+	startActiveSpan: (_name: string, callback: Callback, ...args: unknown[]) =>
+		callback(noopSpan, ...args),
 	startSpan: () => noopSpan,
 	getActiveSpan: () => undefined,
-	withActiveSpan: (_span, callback, ...args) => callback(...args),
+	withActiveSpan: (_span: SpanApi, callback: Callback, ...args: unknown[]) =>
+		callback(...args),
 };
 
 /**
@@ -34,4 +39,5 @@ const noopTracing: Omit<TracingApi, "Span"> = {
  * unchanged.
  */
 export const tracing: TracingApi =
-	(workers as { tracing?: TracingApi }).tracing ?? (noopTracing as TracingApi);
+	(workers as { tracing?: TracingApi }).tracing ??
+	(noopTracing as unknown as TracingApi);

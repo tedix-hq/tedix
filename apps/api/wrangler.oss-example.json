@@ -1,6 +1,8 @@
 {
 	"$schema": "../../node_modules/wrangler/config-schema.json",
 	"main": "src/index.ts",
+	"minify": true,
+	"upload_source_maps": false,
 	"logpush": true,
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 	"limits": {
@@ -131,8 +133,6 @@
 	},
 	"account_id": "example-cloudflare-account",
 	"name": "acme-control-api",
-	"minify": true,
-	"upload_source_maps": false,
 	"compatibility_date": "2026-07-22",
 	"routes": [
 		{
