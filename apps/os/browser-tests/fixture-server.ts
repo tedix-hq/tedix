@@ -100,14 +100,20 @@ export async function startFixtureServer(
 			detached: true,
 		},
 	);
-	// vp launches Vite in a child; stop the whole group so test gates receive EOF.
-	async function stop() {
-		if (server.exitCode !== null) return;
+	// vp can launch Vite in a child. Both processes inherit the CI output pipes.
+	function signalGroup(signal: NodeJS.Signals) {
 		try {
-			process.kill(-server.pid, "SIGTERM");
+			process.kill(-server.pid, signal);
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
 		}
+	}
+	// A fatal spec error can bypass finally, and exit hooks cannot await cleanup.
+	const killOnExit = () => signalGroup("SIGKILL");
+	process.once("exit", killOnExit);
+	async function stop() {
+		if (server.exitCode !== null) return;
+		signalGroup("SIGTERM");
 		let graceTimer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			await Promise.race([
@@ -119,13 +125,9 @@ export async function startFixtureServer(
 		} finally {
 			clearTimeout(graceTimer);
 		}
-		if (server.exitCode === null)
-			try {
-				process.kill(-server.pid, "SIGKILL");
-			} catch {
-				server.kill("SIGKILL");
-			}
+		killOnExit();
 		await server.exited;
+		process.off("exit", killOnExit);
 	}
 	try {
 		await waitForFixtureServer(`${origin}${readyPath}`, {
