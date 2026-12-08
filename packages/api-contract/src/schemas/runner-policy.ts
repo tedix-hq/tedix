@@ -1,6 +1,12 @@
 import * as z from "zod";
 import { DecisionModelSchema } from "./jev";
 import {
+	WorkItemKindSchema,
+	WorkItemRiskLevelSchema,
+	type WorkItemKind,
+	type WorkItemRiskLevel,
+} from "./work-items";
+import {
 	BuiltInLocalExecutorSchema,
 	ConfiguredLocalExecutorSchema,
 	LocalExecutorSchema as executorSchema,
@@ -672,6 +678,20 @@ export const runnerExecutorSchema = z.union([
 	executorSchema,
 	z.literal("any-local"),
 ]);
+/**
+ * When the asynchronous production verification pass runs: after each green
+ * Ship deploy, hourly, or never. It bundles recently completed Work, checks
+ * the live behaviour and files Fix Work; it never holds or reopens Work.
+ */
+export const ProductionVerificationCadenceSchema = z.enum([
+	"after_release",
+	"hourly",
+	"off",
+]);
+export type ProductionVerificationCadence = z.infer<
+	typeof ProductionVerificationCadenceSchema
+>;
+
 export const defaultRunnerChecks = {
 	required: true,
 	deadlineHours: 24,
@@ -679,6 +699,9 @@ export const defaultRunnerChecks = {
 	waitForDeploy: true,
 	differentModel: true,
 	ownerOnly: [] as string[],
+	reviewRisks: ["high", "critical"] as WorkItemRiskLevel[],
+	reviewKinds: [] as WorkItemKind[],
+	verification: "after_release" as ProductionVerificationCadence,
 } as const;
 
 const runnerChecksSchema = z.strictObject({
@@ -693,6 +716,11 @@ const runnerChecksSchema = z.strictObject({
 	differentModel: z.boolean().optional(),
 	/** Required authorities whose Work only its accountable owner may complete. */
 	ownerOnly: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+	/** Risk levels whose Work waits for an independent check before it completes. */
+	reviewRisks: z.array(WorkItemRiskLevelSchema).max(4).optional(),
+	/** Work kinds that wait for an independent check whatever their risk. */
+	reviewKinds: z.array(WorkItemKindSchema).max(20).optional(),
+	verification: ProductionVerificationCadenceSchema.optional(),
 });
 
 export type RunnerChecks = Required<z.infer<typeof runnerChecksSchema>>;

@@ -1,7 +1,10 @@
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
-import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attention";
+import {
+	ProjectReviewRuleSchema,
+	type ProjectReviewRule,
+} from "@tedix/api-contract/schemas/work-attention";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
@@ -107,11 +110,36 @@ export async function chooseHandInReview(
 				: undefined,
 		verified,
 		unverifiedRounds,
-		area:
-			rule.success && rule.data.alwaysCheck && project
-				? { name: project.name, reason: rule.data.reason }
-				: undefined,
+		required: workCheckRequirement(
+			item,
+			params.checks,
+			rule.success ? rule.data : undefined,
+			project?.name,
+		),
 	});
+}
+
+/**
+ * Why finished Work must wait for an independent check before it completes,
+ * or undefined when it completes on landing and the production verification
+ * pass looks at it afterwards. The organization's `checks.reviewRisks` and
+ * `checks.reviewKinds` decide, a project's `reviewRule` can override the
+ * risks or always ask for a check.
+ */
+export function workCheckRequirement(
+	item: Pick<WorkItem, "riskLevel" | "workKind">,
+	checks: Pick<RunnerChecks, "reviewRisks" | "reviewKinds">,
+	rule?: ProjectReviewRule,
+	projectName?: string,
+): string | undefined {
+	if (rule?.alwaysCheck)
+		return `${projectName ?? "This area"} always gets an independent check${rule.reason ? `: ${rule.reason}` : "."}`;
+	const risks = rule?.reviewRisks ?? checks.reviewRisks;
+	if (risks.includes(item.riskLevel))
+		return `${item.riskLevel[0]!.toUpperCase()}${item.riskLevel.slice(1)}-risk Work gets an independent check before it completes.`;
+	if (checks.reviewKinds.includes(item.workKind))
+		return `${item.workKind[0]!.toUpperCase()}${item.workKind.slice(1)} Work gets an independent check before it completes.`;
+	return undefined;
 }
 
 function decideHandInReview(input: {
@@ -123,9 +151,10 @@ function decideHandInReview(input: {
 	unverified?: unknown;
 	verified: boolean;
 	unverifiedRounds: number;
-	area?: { name: string; reason?: string };
+	/** Why policy keeps this Work for a check before completion. */
+	required?: string;
 }): HandInReview {
-	const { item, verified, unverifiedRounds, area } = input;
+	const { item, verified, unverifiedRounds } = input;
 	const asked = normalizeWorkReviewPolicy(item.reviewPolicy);
 	const requested = normalizeWorkReviewPolicy(input.requested);
 	const result = (policy: WorkItemReviewPolicy, reason: string) => ({
@@ -162,35 +191,27 @@ function decideHandInReview(input: {
 			"none",
 			"Organization policy does not require automatic checks.",
 		);
-	if (area)
-		return result(
-			"check",
-			`${area.name} always gets an independent check${area.reason ? `: ${area.reason}` : "."}`,
-		);
-	if (unverifiedRounds >= input.checks.maxRounds)
-		return result(
-			"check",
-			`Handed in ${unverifiedRounds} times without passing its own verification.`,
-		);
+	if (input.required) return result("check", input.required);
+	// Everything else completes on landing. The production verification pass
+	// looks at the live result later and files Fix Work for real failures.
+	const later =
+		input.checks.verification === "off"
+			? ""
+			: " The production verification pass checks the live result later.";
 	if (input.landedUnverified) {
 		const what =
 			typeof input.unverified === "string"
 				? input.unverified.replace(/\s+/g, " ").trim().slice(0, 160)
 				: "";
 		return result(
-			"check",
-			`Landed without the maker confirming the result${what ? `: ${what}` : "."}`,
+			"none",
+			`Landed without the maker confirming the result${what ? ` (${what})` : ""}; completes on landing.${later}`,
 		);
 	}
-	if (!verified && item.riskLevel === "high")
-		return result(
-			"check",
-			"High-risk Work was handed in without evidence of the result.",
-		);
 	return result(
 		"none",
 		verified
-			? "The maker attached evidence of the result; no area rule asks for more."
-			: "No area rule or repeated failure asks for a check.",
+			? `The maker attached evidence of the result.${later}`
+			: `No policy asks for a check before completion.${later}`,
 	);
 }

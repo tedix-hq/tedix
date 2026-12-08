@@ -1,6 +1,7 @@
 import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-items";
 import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
 import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attention";
+import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import type { Project } from "@tedix/db/schema/projects";
 import type { WorkItem } from "@tedix/db/schema/work-items";
@@ -126,13 +127,19 @@ export async function assertProjectReviewRuleChange(
 	incoming: unknown,
 ) {
 	if (incoming === undefined) return;
-	const alwaysCheck = (value: unknown) =>
-		ProjectReviewRuleSchema.safeParse(value).data?.alwaysCheck === true;
-	if (!alwaysCheck(existing) || alwaysCheck(incoming)) return;
+	const before = ProjectReviewRuleSchema.safeParse(existing).data;
+	const after = ProjectReviewRuleSchema.safeParse(incoming).data;
+	const risks = (rule: typeof before) =>
+		rule?.reviewRisks ?? defaultRunnerChecks.reviewRisks;
+	const lowered =
+		(before?.alwaysCheck === true && after?.alwaysCheck !== true) ||
+		risks(before).some((risk) => !risks(after).includes(risk)) ||
+		(after?.verification === "off" && before?.verification !== "off");
+	if (!lowered) return;
 	const actor = await verifiedActiveWorkActor(context, orgId);
 	if (actor.type !== "user")
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Only a person can stop an area from always getting a check",
+			"Only a person can lower an area's checks or turn off its production verification",
 		);
 }

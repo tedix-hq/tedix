@@ -3,7 +3,12 @@ import { WorkProposalTriageOverrideSchema } from "./work-proposal-triage";
 import { WorkOperatorsSchema } from "./work-specification-policy";
 import { AgentSessionRequestSchema } from "./agent-session-requests";
 import { JsonValueSchema } from "./common";
-import { WorkItemKindSchema, WorkItemPrioritySchema } from "./work-items";
+import {
+	WorkItemKindSchema,
+	WorkItemPrioritySchema,
+	WorkItemRiskLevelSchema,
+} from "./work-items";
+import { ProductionVerificationCadenceSchema } from "./runner-policy";
 import { WorkRulesSchema } from "./work-rules";
 export const AttentionColumnSchema = z.enum([
 	"moving",
@@ -141,6 +146,16 @@ export const ProjectReviewRuleSchema = z
 			.describe(
 				"One line shown on each item this rule sends to a check, such as 'Changes customer billing'.",
 			),
+		reviewRisks: z
+			.array(WorkItemRiskLevelSchema)
+			.max(4)
+			.optional()
+			.describe(
+				"Overrides the organization's checks.reviewRisks for this project: the risk levels whose Work waits for an independent check before it completes.",
+			),
+		verification: ProductionVerificationCadenceSchema.optional().describe(
+			"Overrides whether this project's completed Work joins the production verification pass. Use 'off' to leave it out.",
+		),
 	})
 	.strict();
 export type ProjectReviewRule = z.infer<typeof ProjectReviewRuleSchema>;

@@ -36,6 +36,10 @@ import {
 } from "./run-block";
 import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
 import {
+	completeWorkWaitingOnUnrequiredChecks,
+	openProductionVerificationPass,
+} from "./production-verification";
+import {
 	blockingWorkItem,
 	changePendingWorkReviewPolicy,
 	completeCheckedWork,
@@ -515,6 +519,47 @@ describe("Work review on hand-in", () => {
 			db.select().from(workItems).where(eq(workItems.parentWorkItemId, "work"));
 		return { db, sqlite, checkId, startCheck, settleCheck, original, children };
 	}
+
+	it("completes a pending check policy no longer asks for and bundles the Work into one verification pass", async () => {
+		const { db, checkId, original } = await handedInCheck();
+		await db.update(projects).set({ metadata: {} });
+		const now = "2026-10-01T00:10:00.000Z";
+		expect(
+			await completeWorkWaitingOnUnrequiredChecks(db, { orgId: "org", now }),
+		).toBe(1);
+		expect(await original()).toMatchObject({
+			disposition: "completed",
+			reviewPolicy: "none",
+			reviewWorkItemId: null,
+		});
+		const [check] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, checkId));
+		expect(check?.disposition).toBe("cancelled");
+		const pass = await openProductionVerificationPass(db, {
+			orgId: "org",
+			now,
+			cadence: "after_release",
+		});
+		expect(pass?.workItemIds).toEqual(["work"]);
+		const [row] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, pass!.id));
+		expect(row).toMatchObject({
+			disposition: "accepted",
+			executorId: "any-local",
+			dispatchState: "ready",
+		});
+		expect(
+			await openProductionVerificationPass(db, {
+				orgId: "org",
+				now,
+				cadence: "after_release",
+			}),
+		).toBeUndefined();
+	});
 
 	it.each(["close", "recheck"] as const)(
 		"lets the accountable owner %s after the check following a rethink fails",
@@ -1612,7 +1657,7 @@ describe("Work review on hand-in", () => {
 		]);
 	});
 
-	it("pulls in a check on the third hand-in that did not pass its own verification", async () => {
+	it("completes medium-risk Work that landed unverified, even on its third hand-in", async () => {
 		const { db } = await fixture();
 		await db.update(projects).set({ metadata: {} });
 		await db.update(workAttempts).set({ attemptNumber: 3, version: 2 });
@@ -1640,14 +1685,41 @@ describe("Work review on hand-in", () => {
 			outcome: "landed_unverified",
 			settledAt: at,
 		});
-		expect(result.workItem.reviewPolicy).toBe("check");
-		const [comment] = await db
-			.select({ body: workItemComments.body })
-			.from(workItemComments)
-			.where(eq(workItemComments.workItemId, "work"));
-		expect(comment?.body).toBe(
-			"Sent to an independent check: Handed in 3 times without passing its own verification.",
-		);
+		expect(result.workItem).toMatchObject({
+			disposition: "completed",
+			reviewPolicy: "none",
+			reviewWorkItemId: null,
+		});
+	});
+
+	it("keeps Work whose risk the project's review risks name for a check, even with evidence", async () => {
+		const { db } = await fixture();
+		await db.update(projects).set({
+			metadata: {
+				reviewRule: { alwaysCheck: false, reviewRisks: ["medium", "high"] },
+			},
+		});
+		await db.insert(workEvidence).values({
+			id: "proof",
+			orgId: "org",
+			workItemId: "work",
+			attemptId: "attempt",
+			claimKey: "verification",
+			kind: "test_report",
+			uri: "https://example.test/proof",
+			submittedByType: "external_agent",
+			submittedById: "agent",
+			submittedAt: start,
+		});
+		const result = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: at,
+		});
+		expect(result.workItem).toMatchObject({
+			disposition: "accepted",
+			reviewPolicy: "check",
+		});
 	});
 });
 

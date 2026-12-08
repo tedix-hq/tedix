@@ -196,18 +196,30 @@ when the Work gets one.
 ## When finished Work gets a second look
 
 When an Attempt hands in its result, Tedix decides whether anyone else looks at
-it. It decides from the result, not from a level fixed when the Work was
-accepted:
+it before the Work completes. By default only risky Work waits:
 
-- Work whose maker attached evidence of the result, for example with
-  `tedix work submit-evidence`, completes with no extra check.
-- An independent check, done in a fresh session, is added when the project's
-  owners marked the area as always needing one, when the Work was handed in
-  three times without passing its own verification, when it landed but its
-  maker could not confirm the result, when high-risk Work arrives without
-  evidence, or when the maker asks for one.
+- Low and medium risk Work completes as soon as its change lands, even when
+  its maker could not confirm the live result. Nothing waits for a check.
+- High-risk Work waits for an independent check, done in a fresh session.
+  So does Work in an area its owners marked as always needing one, and Work
+  whose maker asks for one.
 - A person approves critical-risk Work, Work that deletes or overwrites, and
   Work where a person asked to approve it.
+
+Completed Work is checked afterwards by a production verification pass. After
+each green Ship deploy, Tedix opens one "Verify live" Work Item that lists the
+Work completed since the last pass. An agent checks the live behaviour of each
+item, for example by calling the API, reading routing records or using the
+browser, and files one Fix Work Item for each real failure, linked to the
+original. The pass never reopens or holds the original Work.
+
+The organization's runner policy sets this in its `checks` block:
+`reviewRisks` (risk levels that wait for a check, `["high", "critical"]` by
+default), `reviewKinds` (Work kinds that always wait, none by default) and
+`verification` (`after_release` by default, `hourly`, or `off`). A project can
+override `reviewRisks` and `verification` in its `reviewRule`, for example
+`{ "alwaysCheck": false, "verification": "off" }`. Only a person can lower
+these settings.
 
 An independent check is its own Work Item, linked to the Work it checks. An
 agent in a fresh session picks it up, verifies the live result and returns one
@@ -233,10 +245,9 @@ for example
 
 A run that ends without a verdict never counts as a pass. The check stays
 open, retries once, and then waits for the owner's lead agent. The
-organization's runner policy sets the check defaults in its `checks` block:
-`required`, `deadlineHours`, `maxRounds`, `waitForDeploy`, `differentModel`
-and `ownerOnly`, a list of required authorities whose Work only its accountable
-owner may complete.
+`checks` block also sets `required`, `deadlineHours`, `maxRounds`,
+`waitForDeploy`, `differentModel` and `ownerOnly`, a list of required
+authorities whose Work only its accountable owner may complete.
 
 A check or approval adds a one-line reason to the Work Item, such as
 "Billing always gets an independent check: Changes invoices". To mark an area,

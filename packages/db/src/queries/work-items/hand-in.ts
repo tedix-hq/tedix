@@ -454,7 +454,7 @@ export function isReviewExcludedSession(
 	);
 }
 
-function reviewEvent(
+export function reviewEvent(
 	db: DbQueryClient,
 	params: {
 		item: WorkItem;

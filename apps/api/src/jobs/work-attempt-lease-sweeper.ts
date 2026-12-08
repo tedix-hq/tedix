@@ -8,6 +8,7 @@ import {
 import { flushWorkInteractionDigests } from "@tedix/db/queries/work-items/interaction-digests";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempts";
 import { notifyStoppedLanes } from "@tedix/db/queries/work-items/lane-lifecycle";
+import { runHourlyProductionVerification } from "@tedix/db/queries/work-items/production-verification";
 
 /**
  * Also bounds explicit on-demand calls. Scheduled calls receive the smaller
@@ -107,5 +108,11 @@ export async function runWorkMaintenanceTick(
 		interactionExpiryWrites: interactions.writes,
 		interactionExpiryDryRuns: interactions.dryRun,
 		auditRowsMoved: await moveRoutineAuditEventsToLogs(auditDb),
+		...(staleDelegationSweepDue(scheduledTime)
+			? await runHourlyProductionVerification(
+					coreQueryDb(env),
+					new Date(scheduledTime).toISOString(),
+				)
+			: {}),
 	};
 }

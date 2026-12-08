@@ -92,6 +92,8 @@ export const WorkItemRiskLevelSchema = z.enum([
 	"critical",
 ]);
 
+export type WorkItemRiskLevel = z.infer<typeof WorkItemRiskLevelSchema>;
+
 export const WorkItemReviewPolicySchema = z.enum([
 	"none",
 	"check",

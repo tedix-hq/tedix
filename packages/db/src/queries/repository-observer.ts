@@ -33,6 +33,7 @@ import {
 	shipRunRepository,
 } from "./work-items/ship-alerts";
 import { releaseWorkDeployBlocks } from "./work-items/run-block";
+import { openProductionVerificationPass } from "./work-items/production-verification";
 import { selectedStoredColumns } from "./work-items/factory-state";
 
 type ObservationInput = {
@@ -706,6 +707,19 @@ export async function settleRecoveredRepositoryShipObservations(
 		now: p.now,
 		liveCommits: [...(p.sha ? [p.sha] : []), ...(p.liveCommits ?? [])],
 	});
+	// A release starts the bundled production verification pass. It is
+	// advisory: a failure here must never hold the deploy bookkeeping.
+	await openProductionVerificationPass(db, {
+		orgId: p.orgId,
+		now: p.now,
+		cadence: "after_release",
+		release: { sha: p.sha, surface: p.surface, evidenceUrl: p.evidenceUrl },
+	}).catch((error: unknown) =>
+		console.warn("[production-verification] release pass failed", {
+			orgId: p.orgId,
+			error: error instanceof Error ? error.message : String(error),
+		}),
+	);
 	return db
 		.update(workItems)
 		.set(settlementValues(db, p.now, "no action needed: ship_green recovery"))
