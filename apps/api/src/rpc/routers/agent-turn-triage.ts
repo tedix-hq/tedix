@@ -1062,19 +1062,20 @@ async function decideTool(
 					previous?.metadata.failureSource === "runner" ||
 					previous?.metadata.failureSource === "tedix" ||
 					(isRecord(routing) && routing.capacityRefused === true)));
-		// A lone runnable route needs no judgment: Choice requires at least two options.
-		if (keepRoute && previousRoute) {
-			const retained = scoring.choices.find(
+		const retained =
+			keepRoute &&
+			previousRoute &&
+			scoring.choices.find(
 				(choice) =>
 					choice.tool === previousRoute.tool &&
 					choice.model === previousRoute.model &&
 					choice.effort === previousRoute.effort,
 			);
-			picked = retained?.key ?? null;
-			reason = retained
-				? `Keeping ${routeLabel(retained)} for this retry.`
-				: `Waiting for the previous route, ${routeLabel(previousRoute)}, to be available for this retry.`;
-		} else if (!keepRoute && scoring.choices.length >= 2) {
+		// A lone runnable route needs no judgment: Choice requires at least two options.
+		if (retained) {
+			picked = retained.key;
+			reason = `Keeping ${routeLabel(retained)} for this retry.`;
+		} else if (scoring.choices.length >= 2) {
 			model = CLEF_FLASH_MODEL;
 			const routeBySlug = new Map<string, (typeof scoring.choices)[number]>();
 			const criteria = Object.fromEntries(

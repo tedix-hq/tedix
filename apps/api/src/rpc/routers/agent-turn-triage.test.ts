@@ -936,6 +936,57 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		reason: "Keeping thread-host claudeAgent/frontier high for this retry.",
 	});
 	expect(judge).toHaveBeenCalledTimes(4);
+	const retryWithoutPreviousRoute = (menu: (typeof tools)[number]["menu"]) =>
+		client(context).chooseTool({
+			title: "Check an example",
+			workItemId: "check-work",
+			workKind: "coding",
+			tools: [{ ...tools[0]!, menu }],
+		});
+	const cheap = tools[0]!.menu[0]!;
+	expect(await retryWithoutPreviousRoute([cheap])).toMatchObject({
+		status: "ok",
+		selectedModel: "codex/example",
+		model: "tedix/measured-v1",
+	});
+	expect(judge).toHaveBeenCalledTimes(4);
+	judge.mockResolvedValueOnce({
+		...clefAnswer(0.8),
+		answers: {
+			route: {
+				...clefAnswer(0.8).answers.route,
+				probabilities: {
+					"codex-example-low": 0.8,
+					"claudeagent-alternate-high": 0.2,
+				},
+			},
+		},
+	});
+	expect(
+		await retryWithoutPreviousRoute([
+			cheap,
+			{ model: "claudeAgent/alternate", options: { effort: "high" } },
+		]),
+	).toMatchObject({
+		status: "ok",
+		selectedModel: "codex/example",
+		model: "@cf/cloudflare/clef-flash",
+		reason: expect.stringMatching(/^Clef:.*fits \(0\.80\)/),
+	});
+	expect(judge).toHaveBeenCalledTimes(5);
+	expect(judge).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			model: "@cf/cloudflare/clef-flash",
+			questions: {
+				route: expect.objectContaining({
+					criteria: {
+						"codex-example-low": expect.any(String),
+						"claudeagent-alternate-high": expect.any(String),
+					},
+				}),
+			},
+		}),
+	);
 	// A person can still ask Jev to judge the runnable routes.
 	vi.mocked(executeJevJudgment).mockRejectedValueOnce(
 		new JevOffMenuError("Off-menu answer"),
