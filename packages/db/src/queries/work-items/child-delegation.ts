@@ -9,7 +9,7 @@ import {
 	coreStore,
 	anyIds,
 } from "../../core-store/dialect";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
 import { assertChildTaskContract } from "@tedix/api-contract/utils/task-contract-terms";
 import { getAdmittedTaskContract } from "./task-contract";
@@ -44,10 +44,15 @@ import { getWorkItemsByIds, workAssignmentPayload } from "./crud";
 import { selectedStoredColumns, type WorkActor } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
 import { normalizeWorkItemRow } from "./normalization";
+import { laneEnvironmentFailure } from "./attempt-limit";
 
-function workTreeContains(orgId: string, rootId: string, itemId: SQL) {
+function workTreeContains(
+	orgId: string | SQLWrapper,
+	rootId: string | SQLWrapper,
+	itemId: SQL,
+) {
 	return sql`${itemId} IN (WITH RECURSIVE tree(id) AS (
-		SELECT id FROM work_items WHERE org_id=${orgId} AND id=${rootId}
+		SELECT tree_root.id FROM work_items tree_root WHERE tree_root.org_id=${orgId} AND tree_root.id=${rootId}
 		UNION SELECT child.id FROM work_items child JOIN tree ON child.parent_work_item_id=tree.id WHERE child.org_id=${orgId}
 	) SELECT id FROM tree)`;
 }
@@ -604,15 +609,28 @@ export async function inheritedChildAuthority(
 	);
 }
 
-export function rootAttemptBudgetAvailable(orgId: string, rootId: string) {
+export function rootAttemptBudgetAvailable(
+	db: object,
+	orgId: string | SQLWrapper,
+	rootId: string | SQLWrapper,
+	now: string,
+) {
 	// The delegation-root partial index is ported to Postgres, so the direct
 	// EXISTS scans only delegated rows on both stores. The predicate must stay
 	// org-wide rather than bound to the parent tree: reparenting or detaching a
 	// delegated row leaves its recorded delegation_root_id outside that tree,
 	// and pre-cutover copies may carry the same shape.
 	const delegatedExists = sql`EXISTS (SELECT 1 FROM work_items delegated WHERE delegated.org_id=${orgId} AND delegated.delegation_root_id=${rootId})`;
-	const counted = sql`(root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user'))`;
-	const cap = sql`COALESCE((SELECT max_attempts FROM work_items WHERE org_id=${orgId} AND id=${rootId}),${WORK_DELEGATION_DEFAULTS.maxAttempts})
+	const metadata = sql`root_attempt.metadata`;
+	const counted = sql`(root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user'))
+		AND NOT (root_attempt.executor_type = 'external_agent'
+			AND coalesce(${jsonRead(db, metadata, ["lane"], "boolean")} = true, false)
+			AND CASE root_attempt.outcome
+				WHEN 'expired' THEN true
+				WHEN 'failed' THEN (${laneEnvironmentFailure(db, metadata)})
+				ELSE root_attempt.outcome IS NULL AND coalesce(root_attempt.expires_at <= ${now}, false)
+			END)`;
+	const cap = sql`COALESCE((SELECT budget_root.max_attempts FROM work_items budget_root WHERE budget_root.org_id=${orgId} AND budget_root.id=${rootId}),${WORK_DELEGATION_DEFAULTS.maxAttempts})
 		+ (SELECT COUNT(*) FROM work_events WHERE org_id=${orgId} AND work_item_id=${rootId} AND event_type='lane.attempt_granted')`;
 	// A childless root's tree is at most the root itself, so its own Attempts
 	// under the cap prove the tree count is too. Checking that first keeps the

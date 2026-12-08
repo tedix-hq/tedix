@@ -11,6 +11,7 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 import { workInteractions } from "../../schema/work-factory";
 import { externalAgentPrincipals } from "../../schema/external-agent-identity";
+import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import {
 	notifyStoppedLanes,
 	readLaneState,
@@ -51,6 +52,7 @@ for (const store of ["d1", "postgres"] as const)
 				title: "Improve search",
 				disposition: "accepted",
 				dispatchState: "ready",
+				executorType: "external_agent",
 				projectId: "project",
 				maxAttempts: 1,
 				admissionSpecRevision: "test",
@@ -78,7 +80,7 @@ for (const store of ["d1", "postgres"] as const)
 				startedAt: start,
 				heartbeatAt: start,
 				expiresAt: expiry,
-				metadata: { lane: true },
+				metadata: { lane: true, dispatchVersion: 1 },
 			});
 		});
 		afterAll(() => close?.());
@@ -120,5 +122,16 @@ for (const store of ["d1", "postgres"] as const)
 				})
 				.from(items);
 			expect(item?.dispatchState).toBe("ready");
+		});
+
+		it("backs off an elapsed lease without spending the last task retry", async () => {
+			const [row] = await db
+				.select({
+					available: workAttemptLimitAvailable(db).as("available"),
+					wait: laneRetryBackoff(db, expiry).as("wait"),
+				})
+				.from(coreTable(db, workItems));
+			expect(Boolean(row?.available)).toBe(true);
+			expect(row?.wait).toContain("lease_expired");
 		});
 	});

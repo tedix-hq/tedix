@@ -1425,7 +1425,12 @@ export function routeLocalWork(
 			executor: LocalExecutor,
 			provider: string,
 		) => ProviderRecent | undefined;
-		retry?: { tier: RoutingTier; provider?: string; capacityRefused?: boolean };
+		retry?: {
+			tier: RoutingTier;
+			provider?: string;
+			capacityRefused?: boolean;
+			environmentFailure?: boolean;
+		};
 	},
 ) {
 	const rule = ruleFor(work, policy, now);
@@ -1439,7 +1444,7 @@ export function routeLocalWork(
 		routingTiers.indexOf(difficulty),
 		options?.retry
 			? routingTiers.indexOf(
-					options.retry.capacityRefused
+					options.retry.capacityRefused || options.retry.environmentFailure
 						? options.retry.tier
 						: nextRoutingTier(options.retry.tier),
 				)
@@ -1887,7 +1892,9 @@ export function routeLocalWork(
 	if (tiered) {
 		const routes = hardRoute ? assigned : rule.routes;
 		const retryProvider =
-			hardRoute || options?.retry?.capacityRefused
+			hardRoute ||
+			options?.retry?.capacityRefused ||
+			options?.retry?.environmentFailure
 				? undefined
 				: options?.retry?.provider;
 		const eligible = routes.filter((route) => {

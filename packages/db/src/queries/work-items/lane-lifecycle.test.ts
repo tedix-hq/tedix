@@ -15,6 +15,7 @@ import { sweepElapsedWorkAttempts } from "./attempts";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import { grantLaneAttempt } from "./lane-attempt-grants";
 import { listReadyWork } from "./scheduler";
+import { listWorkItemsPage } from "./crud";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";
@@ -112,7 +113,7 @@ describe("server lane lifecycle", () => {
 		});
 		expect(notice?.prompt).toContain("retry after backoff");
 	});
-	it("backs off a high-numbered lapse and holds after another no-progress Attempt on the same revision", async () => {
+	it("backs off repeated environment failures and holds only after task failures on the same revision", async () => {
 		const { db, sqlite } = await fixture();
 		sqlite.exec(`
 			UPDATE work_items SET version=3, dispatch_state='held',
@@ -131,7 +132,11 @@ describe("server lane lifecycle", () => {
 			dispatchState: "ready",
 			metadata: { laneDispatch: null },
 		});
-		const addFailure = (attemptNumber: number, version: number) =>
+		const addFailure = (
+			attemptNumber: number,
+			version: number,
+			failureSource: string,
+		) =>
 			db.insert(workAttempts).values({
 				id: `run-${attemptNumber}`,
 				orgId: "org-example",
@@ -148,19 +153,19 @@ describe("server lane lifecycle", () => {
 				metadata: {
 					lane: true,
 					dispatchVersion: version,
-					failureSource: "runner",
+					failureSource,
 				},
 			});
 		const gate = async (now: string) => {
 			const [row] = await db
 				.select({
-					available: workAttemptLimitAvailable(db, now).as("available"),
+					available: workAttemptLimitAvailable(db).as("available"),
 					wait: laneRetryBackoff(db, now).as("wait"),
 				})
 				.from(workItems);
 			return { available: Boolean(row?.available), wait: row?.wait };
 		};
-		await addFailure(18, 2);
+		await addFailure(18, 2, "agent");
 		expect(await gate(expiry)).toEqual({
 			available: true,
 			wait: expect.stringContaining("retry backoff"),
@@ -169,17 +174,33 @@ describe("server lane lifecycle", () => {
 			available: true,
 			wait: null,
 		});
-		await addFailure(22, 3);
+		await addFailure(22, 3, "runner");
+		expect(await gate("2026-10-17T12:10:00.000Z")).toEqual({
+			available: true,
+			wait: null,
+		});
+		await addFailure(23, 3, "runner");
+		expect(await gate("2026-10-17T12:10:00.000Z")).toEqual({
+			available: true,
+			wait: expect.stringContaining("retry backoff"),
+		});
+		expect(await gate("2026-10-17T12:25:00.000Z")).toEqual({
+			available: true,
+			wait: null,
+		});
+		await addFailure(24, 3, "agent");
+		expect((await gate("2026-10-17T13:00:00.000Z")).available).toBe(true);
+		await addFailure(25, 3, "agent");
 		expect((await gate("2026-10-17T13:00:00.000Z")).available).toBe(false);
 		sqlite.exec("UPDATE work_items SET version=4");
 		expect(await gate(expiry)).toEqual({ available: true, wait: null });
 	});
-	it("spends no retry allowance or delay on a quota refusal", async () => {
+	it("allows immediate failover on the first quota refusal and backs off a repeat", async () => {
 		const { db, sqlite } = await fixture();
 		const gate = async () => {
 			const [row] = await db
 				.select({
-					available: workAttemptLimitAvailable(db, expiry).as("available"),
+					available: workAttemptLimitAvailable(db).as("available"),
 					wait: laneRetryBackoff(db, expiry).as("wait"),
 				})
 				.from(workItems);
@@ -195,8 +216,18 @@ describe("server lane lifecycle", () => {
 		expect((await gate()).wait).toEqual(expect.stringContaining("backoff"));
 		failWith(true);
 		expect(await gate()).toEqual({ available: true, wait: null });
+		const [first] = await db.select().from(workAttempts);
+		await db.insert(workAttempts).values({
+			...first!,
+			id: "second-refusal",
+			attemptNumber: 2,
+		});
+		expect(await gate()).toEqual({
+			available: true,
+			wait: expect.stringContaining("provider_quota"),
+		});
 	});
-	it("counts elapsed leases and only current revision grants in the scheduler", async () => {
+	it("reoffers elapsed leases and counts only current revision grants for a task failure", async () => {
 		const { db, sqlite } = await fixture();
 		try {
 			sqlite.exec(`
@@ -206,6 +237,13 @@ describe("server lane lifecycle", () => {
 				UPDATE work_attempts SET metadata='{"dispatchVersion":3}';
 			`);
 			const now = "2026-10-17T13:00:00.000Z";
+			const dispatch = (at: string) =>
+				listWorkItemsPage(db, {
+					orgId: "org-example",
+					executorType: "external_agent",
+					dispatchReadyOnly: true,
+					now: at,
+				});
 			const read = () =>
 				listReadyWork(db, {
 					orgId: "org-example",
@@ -218,14 +256,32 @@ describe("server lane lifecycle", () => {
 				attemptLimitBlockers: [
 					{
 						workItemId: "item",
-						detail: expect.stringContaining("work attempt-grant item"),
+						detail: expect.stringContaining(
+							"Evidence: Attempt attempt. Decision needed:",
+						),
 					},
 				],
 			};
-			expect(await read()).toMatchObject(blocked);
+			expect(await read()).toMatchObject({
+				data: [{ workItem: { id: "item" } }],
+				attemptLimitBlockers: [],
+			});
+			expect((await dispatch(expiry)).data).toEqual([]);
+			expect((await dispatch(now)).data.map((item) => item.id)).toEqual([
+				"item",
+			]);
 
 			await sweepElapsedWorkAttempts(db, { now });
+			expect((await dispatch(now)).data.map((item) => item.id)).toEqual([
+				"item",
+			]);
+			expect(await read()).toMatchObject({
+				data: [{ workItem: { id: "item" } }],
+				attemptLimitBlockers: [],
+			});
 			sqlite.exec(`
+				UPDATE work_attempts SET outcome='failed', runtime_state='failed', finished_at='${expiry}',
+					metadata='{"dispatchVersion":3,"failureSource":"agent"}';
 				UPDATE work_items SET dispatch_state='held';
 				INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at)
 				VALUES('old-grant','org-example','item','lane.attempt_granted','user','user-example',

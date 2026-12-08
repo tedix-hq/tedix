@@ -225,7 +225,11 @@ export async function evaluateWorkDeferralWait(
 	attempts: Awaited<ReturnType<typeof buildWorkDeferralHistoryStatement>>,
 	getChangedAt: () => Promise<string>,
 ): Promise<string | undefined> {
-	const failed = failedAttemptsWait(attempts, item.version, now);
+	// Dispatched lanes use the shared, cause-aware retry gate instead.
+	const failed =
+		item.executorType === "external_agent" && item.dispatchState !== null
+			? undefined
+			: failedAttemptsWait(attempts, item.version, now);
 	if (failed) return failed;
 	const latest = attempts[0];
 	const questionWait = latest

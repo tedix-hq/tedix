@@ -29,7 +29,11 @@ import { tedis as d1Tedis } from "../../schema/tedis";
 import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
 import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";
 import { noteWorkItemChange } from "../../core-store/work-change";
-import { workAttemptLimitAvailable } from "./attempt-limit";
+import {
+	laneLatestTaskFailure,
+	laneTaskFailureHold,
+	workAttemptLimitAvailable,
+} from "./attempt-limit";
 
 /** Lane Attempts carry metadata.lane = true; SQLite reads JSON true as 1. */
 function isLane(db: object, metadata: SQLWrapper): SQL {
@@ -292,7 +296,8 @@ export async function notifyStoppedLanes(
 			targetId: targetId.as("repair_target_id"),
 			attemptNumber: workAttempts.attemptNumber,
 			maxAttempts: workItems.maxAttempts,
-			canRetry: workAttemptLimitAvailable(db, now).as("lane_can_retry"),
+			canRetry: workAttemptLimitAvailable(db).as("lane_can_retry"),
+			latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
 		})
 		.from(workEvents)
 		.innerJoin(
@@ -320,7 +325,7 @@ export async function notifyStoppedLanes(
 		const nextMoverLabel = `${nextMover.type} ${nextMover.id}`;
 		const prompt = stale
 			? `Heartbeat delayed for /work/items/${row.workItemId}. The named next mover is ${nextMoverLabel}. Tedix is still checking the lease.`
-			: `Runner lost contact with /work/items/${row.workItemId}. The named next mover is ${nextMoverLabel}. ${held ? "The lane is held after exhausting its Attempt limit without a settled result. Review the latest Attempt." : "Tedix can retry after backoff if the Work still qualifies for admission."}`;
+			: `Runner lost contact with /work/items/${row.workItemId}. The named next mover is ${nextMoverLabel}. ${held ? laneTaskFailureHold(row.workItemId, row.latestTaskFailureId) : "Tedix can retry after backoff if the Work still qualifies for admission."}`;
 		const laneLifecycle = {
 			eventId: row.id,
 			state: stale ? "stale" : held ? "blocked" : "failed",

@@ -324,6 +324,9 @@ function buildAttemptExpiryStatements(
 			outcome: "expired",
 			finishedAt: at,
 			version: sql`${workAttempts.version} + 1`,
+			metadata: sql`CASE WHEN ${workAttempts.executorType} = 'external_agent'
+				THEN ${jsonWrite(db, workAttempts.metadata, ["failureClass"], "environment")}
+				ELSE ${workAttempts.metadata} END`,
 		})
 		.where(
 			and(
@@ -768,8 +771,13 @@ export async function startWorkItemAttempt(
 							workAdmissions.admissionSpecRevision,
 						),
 						eq(workItems.disposition, "accepted"),
-						rootAttemptBudgetAvailable(params.orgId, rootWork.id),
-						workAttemptLimitAvailable(db, startedAt),
+						rootAttemptBudgetAvailable(
+							db,
+							params.orgId,
+							rootWork.id,
+							startedAt,
+						),
+						workAttemptLimitAvailable(db),
 						sql`${laneRetryBackoff(db, startedAt)} IS NULL`,
 						sql`NOT ${workHasUnresolvedHumanInteraction(db, startedAt)}`,
 						sql`${workRunBlockWait(db, startedAt)} IS NULL`,

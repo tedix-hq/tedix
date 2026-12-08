@@ -387,10 +387,31 @@ function routingLabels(item: DispatchItem) {
 	};
 }
 
+function attemptLeaseElapsed(attempt: WorkAttempt) {
+	return (
+		attempt.outcome === "expired" ||
+		(attempt.outcome === null &&
+			!!attempt.expiresAt &&
+			Date.parse(attempt.expiresAt) <= Date.now())
+	);
+}
+
+function attemptEnvironmentFailure(attempt: WorkAttempt) {
+	return (
+		attemptLeaseElapsed(attempt) ||
+		((attempt.outcome === "failed" || attempt.outcome === "rejected") &&
+			(attempt.metadata?.failureClass === "environment" ||
+				attempt.metadata?.failureSource === "runner" ||
+				attempt.metadata?.failureSource === "tedix"))
+	);
+}
+
 function failedRoute(attempt: WorkAttempt | undefined) {
 	if (
 		!attempt ||
-		!["failed", "rejected", "expired"].includes(attempt.outcome ?? "") ||
+		(!attemptLeaseElapsed(attempt) &&
+			attempt.outcome !== "failed" &&
+			attempt.outcome !== "rejected") ||
 		!isRecord(attempt.metadata?.routing)
 	)
 		return undefined;
@@ -404,14 +425,24 @@ function failedRoute(attempt: WorkAttempt | undefined) {
 				? routing.modelProvider
 				: undefined,
 		capacityRefused: routing.capacityRefused === true,
+		environmentFailure: attemptEnvironmentFailure(attempt),
 	};
 }
 
+function receiptNeedsFailover(receipt?: Receipt) {
+	return (
+		receipt?.outcome === "expired" ||
+		(receipt?.outcome === "failed" &&
+			(receipt.routing?.capacityRefused === true ||
+				(receipt.failure !== undefined && receipt.failure.source !== "agent")))
+	);
+}
+
 function failedRoutingAttempt(item: DispatchItem, previous?: Receipt) {
-	return previous?.outcome === "failed" &&
-		(previous.routing?.capacityRefused === true ||
+	return receiptNeedsFailover(previous) ||
+		(previous?.outcome === "failed" &&
 			!needsFrontier(routingImportance(routingLabels(item))))
-		? previous.attemptId
+		? previous?.attemptId
 		: undefined;
 }
 
@@ -1517,6 +1548,12 @@ interface RunnerFailure {
 		| "verifier_protocol"
 		| "acceptance_failed"
 		| "credential_exchange"
+		| "provider_auth"
+		| "provider_route"
+		| "provider_quota"
+		| "provider_stall"
+		| "stale_receipt"
+		| "transport_interrupted"
 		| "runner_error";
 	step: string;
 	source: "agent" | "tedix" | "runner";
@@ -1672,8 +1709,6 @@ interface Receipt {
 		observedAt: string;
 		safeToRetry: true;
 	};
-	/** The last run ended on a provider sign-in or model-route rejection; the Attempt is kept, not settled. */
-	providerFaultPaused?: boolean;
 	/**
 	 * A completed turn whose turn-end follow-up read failed on the step channel.
 	 * The original Attempt, its result and unread follow-ups stay preserved under
@@ -2098,7 +2133,7 @@ type OpenCodeTerminalEvidence =
 	| { kind: "none" }
 	| { kind: "incomplete"; sawStepStart: boolean }
 	| { kind: "terminal_result"; finalMessage: string }
-	| { kind: "terminal_error"; message: string };
+	| { kind: "terminal_error"; message: string; staleReceipt?: true };
 
 /**
  * Reads the last detached OpenCode turn log for an Attempt so restart recovery
@@ -2190,12 +2225,8 @@ function readOpenCodeTerminalEvidence(
 		return {
 			kind: "terminal_error",
 			message: "OpenCode session identity differs from the admitted session",
+			staleReceipt: true,
 		};
-	// A provider sign-in or route rejection is a runner fault, not a terminal task
-	// result: report it as incomplete so the live Attempt resumes the same
-	// session once the executor's backoff ends, like a pre-flight failure.
-	if (streamError && openCodeProviderFailureNote(streamError))
-		return { kind: "incomplete", sawStepStart: true };
 	if (streamError) return { kind: "terminal_error", message: streamError };
 	if (turnComplete && finalMessage.trim())
 		return { kind: "terminal_result", finalMessage };
@@ -4782,6 +4813,26 @@ export class LaneDispatcher {
 		}
 		return Boolean(next);
 	}
+
+	private recordTurnRefusal(
+		executor: LocalExecutor,
+		message: string,
+		providerFailure?: string,
+		hostProvider?: string,
+		limitMessages?: string[],
+	) {
+		const auth = providerFailure === PROVIDER_AUTH_FAILURE_NOTE;
+		const limited = this.recordLimit(
+			executor,
+			message,
+			providerFailure ? (auth ? "auth" : "preparation") : undefined,
+			hostProvider,
+			limitMessages,
+		);
+		if (providerFailure) return auth ? "provider_auth" : "provider_route";
+		if (limited) return "provider_quota";
+	}
+
 	private rulesCheckedAt = 0;
 	private rulesWarnedAt = 0;
 	private rulesWarning?: string;
@@ -6054,6 +6105,16 @@ export class LaneDispatcher {
 					)
 				) {
 					delete previous.preparationFailure;
+					this.save(this.path(item), previous);
+				}
+				if (
+					previous?.held &&
+					previous.note ===
+						"Two hard-tier Attempts failed. Split the remaining outcome into smaller Work Items before another Attempt."
+				) {
+					// This old local hold could include environment failures. The
+					// server now decides from the classified Attempt history.
+					delete previous.held;
 					this.save(this.path(item), previous);
 				}
 				if (
@@ -8428,11 +8489,11 @@ export class LaneDispatcher {
 		item: DispatchItem,
 		policy: RoutingPolicy,
 		previous?: Receipt,
+		failedAttemptId = failedRoutingAttempt(item, previous),
 	) {
 		if (!this.canChooseSettings(item, policy) || !clefDecides(policy))
 			return {};
 		const reassignment = item.metadata?.idleReassignment;
-		const failedAttemptId = failedRoutingAttempt(item, previous);
 		const key = toolChoiceKey(item, failedAttemptId);
 		const saved = this.toolChoices?.has(key)
 			? this.toolChoices.get(key)
@@ -8504,9 +8565,9 @@ export class LaneDispatcher {
 		item: DispatchItem,
 		previous?: Receipt,
 		eligible: readonly LocalExecutor[] = policyExecutors(this.policy),
+		failedAttemptId = failedRoutingAttempt(item, previous),
 	): Promise<DispatchItem | false> {
 		const from = String(assignedExecutor(item));
-		const failedAttemptId = failedRoutingAttempt(item, previous);
 		if (
 			!clefDecides(this.policy) ||
 			!this.canChooseSettings(item, this.policy) ||
@@ -8534,7 +8595,12 @@ export class LaneDispatcher {
 			}
 		}
 		const reassignment = item.metadata?.idleReassignment;
-		const saved = this.routeWithPick(item, this.policy, previous);
+		const saved = this.routeWithPick(
+			item,
+			this.policy,
+			previous,
+			failedAttemptId,
+		);
 		if (
 			saved.route ||
 			(!saved.fallbackReason &&
@@ -8653,7 +8719,7 @@ export class LaneDispatcher {
 		if (candidates.length === 0) return false;
 		if (
 			candidates.length < 2 &&
-			previous?.routing?.capacityRefused !== true &&
+			!failedAttemptId &&
 			!offered.some((executor) => agentTraits(executor).hostedMultiProvider)
 		) {
 			remember();
@@ -9405,7 +9471,6 @@ export class LaneDispatcher {
 		let adoptedLease: (() => void) | undefined;
 		let admissionSent = false;
 		let preflightPaused = false;
-		let providerFaultPaused = false;
 		let turnEndDeferred = false;
 		let childFinished = false;
 		let recordingCommits: Promise<void> | undefined;
@@ -9481,21 +9546,39 @@ export class LaneDispatcher {
 			if (item.version !== candidate.version)
 				throw new Error("Work changed before admission");
 			const history = await this.admissionHistory(item.id);
-			const recentFailures = history.data
-				.slice(0, 2)
-				.filter((attempt) => attempt.metadata?.dispatchVersion === item.version)
-				.map(failedRoute);
-			const retry = adopted ? undefined : recentFailures[0];
+			const latest = history.data[0];
+			const current =
+				!adopted && latest?.metadata?.dispatchVersion === item.version
+					? latest
+					: undefined;
+			const retry = failedRoute(current);
 			const identityApproval = this.identityApproval(
 				String(assignedExecutor(item)),
 			);
 			if (!adopted && identityApproval)
 				throw new RunnerIdentityApprovalError(identityApproval);
-			const failedAttemptId = failedRoutingAttempt(item, previous);
+			const localFailedAttemptId = failedRoutingAttempt(item, previous);
+			const failedAttemptId =
+				current &&
+				(attemptEnvironmentFailure(current) || retry?.capacityRefused)
+					? current.id
+					: localFailedAttemptId;
+			if (
+				failedAttemptId &&
+				failedAttemptId !== localFailedAttemptId &&
+				(await this.chooseTool(item, previous, undefined, failedAttemptId))
+			) {
+				preflightPaused = true;
+				return;
+			}
 			const chosen =
-				adopted || (retry && !retry.capacityRefused && !failedAttemptId)
+				adopted ||
+				(retry &&
+					!retry.capacityRefused &&
+					!retry.environmentFailure &&
+					!failedAttemptId)
 					? {}
-					: this.routeWithPick(item, policy, previous);
+					: this.routeWithPick(item, policy, previous, failedAttemptId);
 			const routed = adopted
 				? (() => {
 						try {
@@ -9572,30 +9655,6 @@ export class LaneDispatcher {
 									})),
 					}
 				: routed;
-			if (
-				!adopted &&
-				selection.tiered &&
-				recentFailures.length === 2 &&
-				recentFailures.every(
-					(failure) => failure?.tier === "hard" && !failure.capacityRefused,
-				)
-			) {
-				receipt.held = true;
-				receipt.note =
-					"Two hard-tier Attempts failed. Split the remaining outcome into smaller Work Items before another Attempt.";
-				this.save(path, receipt);
-				this.log("routing-split-required", item.id, receipt.note);
-				await this.call([
-					"work",
-					"comment",
-					item.id,
-					"--body",
-					receipt.note,
-				]).catch((error) =>
-					this.log("routing-split-note-failed", item.id, String(error)),
-				);
-				return;
-			}
 			const executor = selection.executor;
 			const executorTraits = agentTraits(executor);
 			const definition = configuredExecutor(policy, executor);
@@ -9894,7 +9953,7 @@ export class LaneDispatcher {
 					(selection.tiered && retry && !keepsItsTool(item))
 				)
 					this.log(
-						retry && !retry.capacityRefused
+						retry && !retry.capacityRefused && !retry.environmentFailure
 							? "routing-escalated"
 							: "routing-failover",
 						item.id,
@@ -11901,38 +11960,21 @@ ${message.body}`,
 				syncLeaseCost();
 				this.save(path, receipt);
 			}
-			// A provider sign-in or model-route rejection pauses the executor
-			// and preserves the same Attempt for recovery. The marker note is written
-			// by the lane only for a real provider error event; a bare JSON
-			// final message is the same stream error from an older lane.
+			// Older lanes may leave the provider error as bare JSON instead of a marker.
 			const runMessage = receipt.telemetry?.finalMessage ?? "";
 			const providerFailure = openCodeProviderFailureNote(runMessage);
-			providerFaultPaused =
+			const providerFault =
 				exit !== 0 &&
 				!run.stop &&
 				!receipt.approvalWait &&
-				executorTraits.pausesOnProviderFault &&
 				!!providerFailure &&
 				(runMessage.includes(PROVIDER_AUTH_FAILURE_NOTE) ||
 					runMessage.includes(PROVIDER_ROUTE_FAILURE_NOTE) ||
-					runMessage.trimStart().startsWith("{"));
-			if (providerFaultPaused) {
-				receipt.providerFaultPaused = true;
-				this.recordLimit(
-					executor,
-					runMessage,
-					providerFailure === PROVIDER_AUTH_FAILURE_NOTE
-						? "auth"
-						: "preparation",
-				);
-				this.log(
-					providerFailure === PROVIDER_AUTH_FAILURE_NOTE
-						? "provider-auth-paused"
-						: "provider-route-paused",
-					item.id,
-					runMessage,
-				);
-			} else if (this.budgets[executor]?.backoffKind === "auth") {
+					(executorTraits.providerFailureDiagnostics &&
+						runMessage.trimStart().startsWith("{")) ||
+					(executorTraits.perProviderBackoff &&
+						providerFailure === PROVIDER_AUTH_FAILURE_NOTE));
+			if (!providerFault && this.budgets[executor]?.backoffKind === "auth") {
 				// The chain of identical sign-in failures is over — the run
 				// either recovered or failed differently — so its wait does not
 				// grow into an unrelated failure.
@@ -11941,18 +11983,28 @@ ${message.body}`,
 				delete this.budgets[executor]!.consecutiveLimits;
 				this.saveBudgets();
 			}
-			if (exit !== 0 && !receipt.providerRecovery && !providerFaultPaused) {
-				const capacityRefused = this.recordLimit(
+			if (
+				exit !== 0 &&
+				!receipt.providerRecovery &&
+				!run.stop &&
+				!receipt.approvalWait
+			) {
+				const refusal = this.recordTurnRefusal(
 					executor,
 					runMessage,
-					executorTraits.perProviderBackoff && isProviderAuthFailure(runMessage)
-						? "auth"
-						: undefined,
+					providerFault ? providerFailure : undefined,
 					executorTraits.perProviderBackoff ? thread.modelProvider : undefined,
 					definition?.limitMessages,
 				);
-				if (capacityRefused && receipt.routing)
-					receipt.routing.capacityRefused = true;
+				if (refusal) {
+					receipt.failure = {
+						category: refusal,
+						step: "execution",
+						source: "runner",
+					};
+					if (refusal === "provider_quota" && receipt.routing)
+						receipt.routing.capacityRefused = true;
+				}
 			}
 			receipt.outcome =
 				exit === 0 && receipt.telemetry?.outcome === "succeeded"
@@ -11975,12 +12027,9 @@ ${message.body}`,
 					));
 			if (!lostContact)
 				receipt.note = activityOutcomeText(finalMessage).slice(0, 1800);
-			if (providerFaultPaused)
-				receipt.note =
-					`${providerFailure}: the executor is paused and Attempt ${receipt.attemptId} is kept for the same session once the provider route is restored. The Work failure count is unchanged. ${finalMessage}`.slice(
-						0,
-						1800,
-					);
+			if (providerFault && providerFailure) {
+				receipt.note = `${providerFailure}. Work can retry after backoff.`;
+			}
 			// A final message that is only a provider limit is not the Work's
 			// result: the Work restarts on another provider instead.
 			if (receipt.routing?.capacityRefused && exit !== 0) {
@@ -11995,7 +12044,7 @@ ${message.body}`,
 					),
 				);
 				receipt.note = `Provider limit reached on ${thread.modelProvider ?? executor}; the Work restarts on another provider.`;
-			} else if (receipt.outcome !== "expired")
+			} else if (receipt.outcome !== "expired" && !providerFault)
 				receipt.pendingCommitProof = finalMessage;
 			if (run.stop) {
 				// A stop is the person's verdict on this version of the task: no
@@ -12233,12 +12282,7 @@ ${message.body}`,
 			} finally {
 				stop?.();
 			}
-			if (
-				admitted &&
-				!preflightPaused &&
-				!providerFaultPaused &&
-				!turnEndDeferred
-			) {
+			if (admitted && !preflightPaused && !turnEndDeferred) {
 				if (!isSettlementOutcome(receipt.outcome)) {
 					receipt.outcome = receipt.interrupted ? "expired" : "failed";
 					receipt.failure ??= {
@@ -12255,23 +12299,17 @@ ${message.body}`,
 				if (receipt.nativeAgentTurn?.terminal) delete receipt.nativeAgentTurn;
 				this.save(path, receipt);
 				await this.settle(receipt);
-			} else if (
-				admitted &&
-				(preflightPaused || providerFaultPaused || turnEndDeferred)
-			) {
+			} else if (admitted && (preflightPaused || turnEndDeferred)) {
 				// Preserve the admitted Attempt without entering settling or
 				// invoking settlement without an outcome.
 				receipt.phase = "admitted";
 				delete receipt.outcome;
-				if (providerFaultPaused || turnEndDeferred) {
+				if (turnEndDeferred) {
 					// Resume needs the live-attempt receipt shape: no pending
 					// proof and no terminal outcome.
 					delete receipt.pendingCommitProof;
 					delete receipt.failure;
 				}
-				// A paused provider failure intentionally starts a fresh turn once
-				// its route recovers; the pause and removal are saved together.
-				if (providerFaultPaused) delete receipt.nativeAgentTurn;
 				this.save(path, receipt);
 			} else if (
 				receipt.phase !== "settled" &&
@@ -12307,7 +12345,7 @@ ${message.body}`,
 					);
 				}
 			}
-			if (!preflightPaused && !providerFaultPaused && !turnEndDeferred)
+			if (!preflightPaused && !turnEndDeferred)
 				this.scheduleCleanup(receipt, true);
 			// A pre-flight pause before preparation has no receipt to update.
 			if (!preflightPaused || receipt.session) this.save(path, receipt);
@@ -13220,12 +13258,26 @@ ${message.body}`,
 		if (evidence.kind === "terminal_error") {
 			receipt.phase = "settling";
 			receipt.outcome = "failed";
-			receipt.note = activityOutcomeText(evidence.message).slice(0, 1800);
-			receipt.failure ??= {
-				category: "runner_error",
-				step: "execution",
-				source: "agent",
-			};
+			const providerFailure = openCodeProviderFailureNote(evidence.message);
+			const executor = LocalExecutorSchema.safeParse(
+				receipt.session?.split(":")[0],
+			).data;
+			const cause = evidence.staleReceipt
+				? "stale_receipt"
+				: executor &&
+					this.recordTurnRefusal(executor, evidence.message, providerFailure);
+			if (cause) {
+				receipt.failure = {
+					category: cause,
+					source: "runner",
+					step: "execution_recovery",
+				};
+				receipt.note = evidence.staleReceipt
+					? evidence.message
+					: `${providerFailure ?? "Provider limit reached"}. Work can retry after backoff.`;
+			} else {
+				receipt.note = activityOutcomeText(evidence.message).slice(0, 1800);
+			}
 			await this.recordUnpushedCommits(receipt);
 			this.save(path, receipt);
 			this.log(
@@ -13745,12 +13797,29 @@ ${message.body}`,
 					);
 			}
 		}
-		if (receipt.outcome === "failed")
+		if (receipt.outcome === "failed") {
 			receipt.failure ??= {
-				category: "agent_gave_up",
+				category: receipt.providerRecovery
+					? "provider_stall"
+					: receipt.transportInterrupted
+						? "transport_interrupted"
+						: "agent_gave_up",
 				step: "agent_result",
-				source: "agent",
+				source:
+					receipt.providerRecovery || receipt.transportInterrupted
+						? "runner"
+						: "agent",
 			};
+		}
+		const failureClass =
+			receipt.outcome === "expired" ||
+			(receipt.outcome === "failed" &&
+				(receipt.routing?.capacityRefused ||
+					receipt.failure?.source !== "agent"))
+				? "environment"
+				: receipt.outcome === "failed"
+					? "task"
+					: undefined;
 		const unlanded = recordUnlandedCommits(receipt);
 		const settlement: z.infer<typeof WorkAttemptSettlementSchema> | undefined =
 			receipt.localBranchProof
@@ -13850,6 +13919,7 @@ ${message.body}`,
 				...(sentComplete ? { complete: sentComplete } : {}),
 				metadata: {
 					dispatchVersion: receipt.version,
+					...(failureClass ? { failureClass } : {}),
 					...(receipt.failure
 						? {
 								failureCategory: receipt.failure.category,

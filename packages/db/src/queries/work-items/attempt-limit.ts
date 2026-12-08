@@ -1,11 +1,6 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import {
-	booleanValue,
-	coreStore,
-	jsonRead,
-	jsonType,
-} from "../../core-store/dialect";
+import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
 import {
 	workItems as d1WorkItems,
 	type WorkItem,
@@ -32,11 +27,32 @@ export function laneDispatchHasNoSettledResult(db: object) {
 
 /**
  * A provider's exhausted quota refused the run before the Work was tried. The
- * runner marks that Attempt's routing; it spends no retry allowance and starts
- * no retry delay, so the Work restarts at once on another provider.
+ * runner marks that Attempt's routing so it spends no retry allowance.
  */
-function notQuotaRefusal(db: object) {
-	return sql`coalesce(${jsonRead(db, sql`failure.metadata`, ["routing", "capacityRefused"], "boolean")}, ${booleanValue(db, false)}) = ${booleanValue(db, false)}`;
+function quotaRefusal(db: object, metadata: SQL) {
+	return sql`coalesce(${jsonRead(db, metadata, ["routing", "capacityRefused"], "boolean")} = true, false)`;
+}
+
+export function laneEnvironmentFailure(db: object, metadata: SQL) {
+	return sql`coalesce(${jsonRead(db, metadata, ["failureClass"])}, '') = 'environment'
+		OR coalesce(${jsonRead(db, metadata, ["failureSource"])}, '') IN ('runner', 'tedix')
+		OR ${quotaRefusal(db, metadata)}`;
+}
+
+// Expiry is authoritative even if the runner disappeared without writing a receipt.
+// Older runners already wrote a source and step for failures they could attribute.
+function laneFailureCause(db: object) {
+	const metadata = sql`failure.metadata`;
+	const source = jsonRead(db, metadata, ["failureSource"]);
+	return sql`CASE
+		WHEN failure.outcome IS NULL OR failure.outcome = 'expired' THEN 'lease_expired'
+		WHEN ${quotaRefusal(db, metadata)} THEN 'provider_quota'
+		WHEN ${jsonRead(db, metadata, ["failureClass"])} = 'environment'
+			OR ${source} IN ('runner', 'tedix') THEN coalesce(
+			nullif(${jsonRead(db, metadata, ["failureCategory"])}, 'runner_error'),
+			${jsonRead(db, metadata, ["failureStep"])}, ${source}, 'environment')
+		ELSE 'task'
+	END`;
 }
 
 export function laneAgentFailures(db: object) {
@@ -46,7 +62,7 @@ export function laneAgentFailures(db: object) {
 		AND failure.outcome = 'failed'
 		AND ${jsonRead(db, sql`failure.metadata`, ["dispatchVersion"], "number")} = ${items.version}
 		AND ${jsonRead(db, sql`failure.metadata`, ["failureSource"])} = 'agent'
-		AND ${notQuotaRefusal(db)})`}`;
+		AND NOT (${laneEnvironmentFailure(db, sql`failure.metadata`)}))`}`;
 }
 
 export function laneRetryGrants(db: object) {
@@ -62,41 +78,65 @@ function externalLane(db: object) {
 	return sql`(${items.executorType} = 'external_agent' AND ${items.dispatchState} IS NOT NULL)`;
 }
 
-function laneNoProgressAttempts(db: object, now?: string) {
+function laneFailedAttempts(db: object, now?: string) {
 	const items = coreTable(db, d1WorkItems);
 	return sql`FROM work_attempts AS failure
 		LEFT JOIN work_admissions AS admission ON admission.id = failure.admission_id
 			AND admission.org_id = failure.org_id AND admission.work_item_id = failure.work_item_id
 		WHERE failure.org_id = ${items.orgId} AND failure.work_item_id = ${items.id}
 		AND failure.executor_type = 'external_agent'
-		AND ${notQuotaRefusal(db)}
 		AND coalesce(admission.work_item_version, ${jsonRead(db, sql`failure.metadata`, ["dispatchVersion"], "number")}) = ${items.version}
 		AND (failure.outcome IN ('failed', 'rejected', 'expired')
 			${now ? sql`OR (failure.outcome IS NULL AND failure.expires_at <= ${now})` : sql.empty()})`;
 }
 
+function laneTaskFailures(db: object) {
+	return sql`${laneFailedAttempts(db)} AND failure.outcome IN ('failed', 'rejected')
+		AND NOT (${laneEnvironmentFailure(db, sql`failure.metadata`)})`;
+}
+
+export function laneLatestTaskFailure(db: object) {
+	return sql<string | null>`${sql`CASE WHEN ${externalLane(db)} THEN (
+		SELECT failure.id ${laneTaskFailures(db)}
+		ORDER BY failure.attempt_number DESC LIMIT 1
+	) END`}`;
+}
+
 export function laneRetryBackoff(db: object, now: string) {
 	const cutoff = (minutes: number) =>
 		new Date(Date.parse(now) - minutes * 60_000).toISOString();
-	const lastFailedAt = sql`CASE WHEN failure.outcome IS NULL OR failure.outcome = 'expired'
-		THEN coalesce(failure.expires_at, failure.finished_at) ELSE failure.finished_at END`;
-	return sql<string | null>`${sql`CASE WHEN ${externalLane(db)} AND EXISTS (
-		SELECT max(${lastFailedAt}) ${laneNoProgressAttempts(db, now)}
-		HAVING max(${lastFailedAt}) > CASE count(*) WHEN 1 THEN ${cutoff(5)}
-			WHEN 2 THEN ${cutoff(20)} ELSE ${cutoff(60)} END
-	) THEN 'Lane retry backoff is active after a no-progress Attempt on this Work version.' END`}`;
+	const lastFailedAt = sql`CASE WHEN failure.outcome IS NULL OR (
+		failure.outcome = 'expired' AND failure.expires_at < failure.finished_at
+	) THEN failure.expires_at ELSE failure.finished_at END`;
+	// The last cause determines the wait. An unrelated failure doesn't inherit
+	// the longer delay of a different cause. A first quota refusal can fail over
+	// immediately; the runner already cools down the refused provider.
+	return sql<string | null>`${sql`CASE WHEN ${externalLane(db)} THEN (
+		SELECT CASE WHEN max(retry.failed_at) > CASE
+			WHEN count(*) = 1 AND retry.cause = 'provider_quota' THEN ${now}
+			WHEN count(*) = 1 THEN ${cutoff(5)}
+			WHEN count(*) = 2 THEN ${cutoff(20)}
+			ELSE ${cutoff(60)} END
+		THEN 'Lane retry backoff is active after an Attempt failed (' || retry.cause || ').' END
+		FROM (
+			SELECT ${laneFailureCause(db)} AS cause, ${lastFailedAt} AS failed_at,
+				failure.attempt_number ${laneFailedAttempts(db, now)}
+		) retry
+		GROUP BY retry.cause
+		ORDER BY max(retry.attempt_number) DESC LIMIT 1
+	) END`}`;
 }
 
 /**
  * Shared by readiness, admission preview and the atomic Attempt INSERT.
- * External lanes count no-progress Attempts on the current Work version,
- * including elapsed leases. Other ordinary Work excludes cancellations and rejected verdicts from maxAttempts,
+ * External lanes count task failures on the current Work version.
+ * Other ordinary Work excludes cancellations and rejected verdicts from maxAttempts,
  * preserving the retry allowance for repaired revisions. Incomplete rejected
  * runs instead count toward workDeferralWait's consecutive-failure backoff;
  * policy-managed lanes also block revision-stamped rejected verdicts.
  * Factory Work counts every Attempt against its cycle cap.
  */
-export function workAttemptLimitAvailable(db: object, now?: string) {
+export function workAttemptLimitAvailable(db: object) {
 	const workItems = coreTable(db, d1WorkItems);
 	const integerLimit =
 		coreStore(db) === "postgres"
@@ -110,7 +150,7 @@ export function workAttemptLimitAvailable(db: object, now?: string) {
 			THEN
 				(${workItems.maxAttempts} IS NULL OR (${integerLimit} AND ${workItems.maxAttempts} BETWEEN 1 AND 20))
 				AND CASE WHEN ${externalLane(db)}
-					THEN (SELECT count(*) ${laneNoProgressAttempts(db, now)})
+					THEN (SELECT count(*) ${laneTaskFailures(db)})
 					ELSE ${laneAgentFailures(db)} END <
 					COALESCE(${workItems.maxAttempts}, ${jsonRead(db, workItems.metadata, ["laneExecution", "maxAttempts"], "number")}, 2)
 					+ ${laneRetryGrants(db)}
@@ -142,6 +182,7 @@ export function workAttemptLimitReason(
 		WorkItem,
 		"id" | "maxAttempts" | "metadata" | "executorType" | "dispatchState"
 	>,
+	latestTaskFailureId?: string | null,
 ) {
 	const factory = item.metadata?.factoryCycle !== undefined;
 	const cap = item.maxAttempts;
@@ -156,8 +197,18 @@ export function workAttemptLimitReason(
 		item.executorType === "external_agent" &&
 		item.dispatchState !== null
 	)
-		return `Lane held after exhausting its Attempt limit on this Work version without a settled result. Review the latest Attempt before revising the Work or granting one extra Attempt with work attempt-grant ${item.id}.`;
+		return laneTaskFailureHold(item.id, latestTaskFailureId);
 	return factory
 		? "Factory Attempt retry limit exhausted; the owner must create replacement factory Work."
 		: `Attempt retry limit${cap === null ? "" : ` (${cap})`} exhausted; the owner must grant one extra Attempt with work attempt-grant ${item.id}.`;
+}
+
+export function laneTaskFailureHold(
+	workItemId: string,
+	latestTaskFailureId?: string | null,
+) {
+	const evidence = latestTaskFailureId
+		? `Attempt ${latestTaskFailureId}`
+		: `the failed Attempts on Work ${workItemId}`;
+	return `Lane held after exhausting its task failure limit on this Work version. Evidence: ${evidence}. Decision needed: should the owner authorize one more run of this Work version?`;
 }

@@ -433,7 +433,7 @@ for (const store of ["d1", "postgres"] as const)
 				+ (SELECT COUNT(*) FROM work_events WHERE org_id='orchard' AND work_item_id=${rootId} AND event_type='lane.attempt_granted')))`;
 			const budget = async (rootId: string) => {
 				const [row] = await db.all<{ available: unknown; previous: unknown }>(
-					sql`SELECT ${rootAttemptBudgetAvailable("orchard", rootId)} AS available, ${previousBudget(rootId)} AS previous`,
+					sql`SELECT ${rootAttemptBudgetAvailable(db, "orchard", rootId, at)} AS available, ${previousBudget(rootId)} AS previous`,
 				);
 				expect(Boolean(row?.available)).toBe(Boolean(row?.previous));
 				return Boolean(row?.available);
@@ -496,7 +496,7 @@ for (const store of ["d1", "postgres"] as const)
 			if (store === "postgres") {
 				// Leaf admissions never reach the org-wide delegated lookup.
 				const plan = await db.all<{ "QUERY PLAN": string }>(
-					sql`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT ${rootAttemptBudgetAvailable("orchard", "leaf-root")} AS available`,
+					sql`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT ${rootAttemptBudgetAvailable(db, "orchard", "leaf-root", at)} AS available`,
 				);
 				const text = plan.map((line) => line["QUERY PLAN"]).join("\n");
 				expect(text).toMatch(/on work_items delegated \(never executed\)/);

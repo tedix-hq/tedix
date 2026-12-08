@@ -52,8 +52,6 @@ export interface AgentTraits {
 	strictSessionId: boolean;
 	/** Parses provider auth/route failure diagnostics from stream errors. */
 	providerFailureDiagnostics: boolean;
-	/** Pauses the executor on provider auth/route fault and keeps the Attempt. */
-	pausesOnProviderFault: boolean;
 	/** Pre-creates its ACP conversation thread before launching a turn. */
 	precreatesAcpThread: boolean;
 	/** Uses the default model from localExecutorModels when no --model is passed. */
@@ -148,7 +146,6 @@ const DEFAULTS: AgentTraits = {
 	streamsAdapterEvents: false,
 	strictSessionId: false,
 	providerFailureDiagnostics: false,
-	pausesOnProviderFault: false,
 	precreatesAcpThread: false,
 	usesDefaultLocalModel: false,
 	transcriptMatchesNativeId: false,
@@ -257,7 +254,6 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		streamsAdapterEvents: true,
 		strictSessionId: true,
 		providerFailureDiagnostics: true,
-		pausesOnProviderFault: true,
 		preflightPerModel: true,
 		freshSessionAfterProviderStall: true,
 		requiresConfiguredModelMenu: true,

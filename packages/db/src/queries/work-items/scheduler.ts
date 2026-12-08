@@ -54,6 +54,7 @@ import {
 } from "./admission-approval-policy";
 import { activePurposeContext } from "./purpose";
 import {
+	laneLatestTaskFailure,
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
 } from "./attempt-limit";
@@ -280,7 +281,7 @@ export async function listReadyWork(
 	const reject = (reason: string) => {
 		ineligibleByReason[reason] = (ineligibleByReason[reason] ?? 0) + 1;
 	};
-	const attemptLimitAvailable = workAttemptLimitAvailable(db, p.now);
+	const attemptLimitAvailable = workAttemptLimitAvailable(db);
 	const dispatchHeld = sql`coalesce(${workItems.dispatchState}, '') = 'held'`;
 	const candidateRows = await db
 		.select({
@@ -288,6 +289,7 @@ export async function listReadyWork(
 			attemptLimitAvailable: attemptLimitAvailable.as(
 				"attempt_limit_available",
 			),
+			latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
 		})
 		.from(workItems)
 		.where(
@@ -317,7 +319,11 @@ export async function listReadyWork(
 		.limit(candidateLimit);
 	const candidates: WorkItem[] = [];
 	const attemptLimitBlockers: { workItemId: string; detail: string }[] = [];
-	for (const { attemptLimitAvailable: available, ...item } of candidateRows) {
+	for (const {
+		attemptLimitAvailable: available,
+		latestTaskFailureId,
+		...item
+	} of candidateRows) {
 		if (available) {
 			candidates.push(item);
 			continue;
@@ -326,7 +332,7 @@ export async function listReadyWork(
 		if (attemptLimitBlockers.length < 10)
 			attemptLimitBlockers.push({
 				workItemId: item.id,
-				detail: workAttemptLimitReason(item),
+				detail: workAttemptLimitReason(item, latestTaskFailureId),
 			});
 	}
 	if (!candidates.length) {

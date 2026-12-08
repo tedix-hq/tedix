@@ -684,7 +684,7 @@ export async function listWorkItemsPage(
 		options.dispatchReadyOnly
 			? and(
 					isNull(storeWorkItems.handedInAt),
-					workAttemptLimitAvailable(db, dispatchNow),
+					workAttemptLimitAvailable(db),
 					sql`${laneRetryBackoff(db, dispatchNow)} IS NULL`,
 					laneDispatchHasNoSettledResult(db),
 					sql`NOT ${landedAndUnverified(db, storeWorkItems.orgId, storeWorkItems.id)}`,

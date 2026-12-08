@@ -20,6 +20,7 @@ import {
 } from "./human-wait";
 import {
 	laneAgentFailures,
+	laneLatestTaskFailure,
 	laneRetryBackoff,
 	laneRetryGrants,
 	workAttemptLimitAvailable,
@@ -529,7 +530,7 @@ async function evaluate(
 				"owner_delegated",
 			),
 			rootBudgetAvailable:
-				sql<boolean>`${rootAttemptBudgetAvailable(p.orgId, p.workItemId)}`.as(
+				sql<boolean>`${rootAttemptBudgetAvailable(db, workItems.orgId, workItems.id, p.now)}`.as(
 					"root_budget_available",
 				),
 			runningAttemptId: sql<string | null>`${sql`(
@@ -711,7 +712,9 @@ async function evaluate(
 			...empty,
 			rejection: { code: "evaluation_required", reason: HUMAN_WAIT_DETAIL },
 		};
-	if (!facts.attemptLimitAvailable)
+	const dispatchedLane =
+		item.executorType === "external_agent" && item.dispatchState !== null;
+	if (!dispatchedLane && !facts.attemptLimitAvailable)
 		return {
 			...empty,
 			rejection: {
@@ -719,14 +722,13 @@ async function evaluate(
 				reason: workAttemptLimitReason(item),
 			},
 		};
-	if (item.executorType === "external_agent" && item.dispatchState !== null) {
+	if (dispatchedLane) {
 		// The main admission query already reaches D1's bound-parameter limit.
 		const [retry] = await db
 			.select({
-				available: workAttemptLimitAvailable(db, p.now).as(
-					"lane_retry_available",
-				),
+				available: workAttemptLimitAvailable(db).as("lane_retry_available"),
 				wait: laneRetryBackoff(db, p.now).as("lane_retry_wait"),
+				latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
 			})
 			.from(workItems)
 			.where(and(eq(workItems.orgId, p.orgId), eq(workItems.id, p.workItemId)));
@@ -735,7 +737,9 @@ async function evaluate(
 				...empty,
 				rejection: {
 					code: "evaluation_required",
-					reason: retry?.available ? retry.wait! : workAttemptLimitReason(item),
+					reason: retry?.available
+						? retry.wait!
+						: workAttemptLimitReason(item, retry?.latestTaskFailureId),
 				},
 			};
 	}
@@ -771,7 +775,7 @@ async function evaluate(
 				? [{ available: facts.rootBudgetAvailable }]
 				: await db
 						.select({
-							available: sql<boolean>`${rootAttemptBudgetAvailable(p.orgId, root.id)}`,
+							available: sql<boolean>`${rootAttemptBudgetAvailable(db, p.orgId, root.id, p.now)}`,
 						})
 						.from(workItems)
 						.where(eq(workItems.id, root.id))
@@ -955,7 +959,7 @@ async function evaluate(
 		// Only failures attributed to the agent on this revision spend its
 		// retry budget. A policy verdict still stands until the Work is revised.
 		const verdict = facts.laneVerdict;
-		if (verdict)
+		if (verdict && !dispatchedLane)
 			return reject(
 				"Lane verdict stands for this Work revision; revise the Work before retrying",
 			);

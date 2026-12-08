@@ -23,6 +23,7 @@ import {
 } from "./deferral";
 import { taskContractRefusal } from "./task-contract";
 import {
+	laneLatestTaskFailure,
 	laneRetryBackoff,
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
@@ -139,6 +140,7 @@ interface ReadinessFacts {
 	item: WorkItem;
 	ownerDelegated: boolean;
 	attemptLimitAvailable: boolean;
+	latestTaskFailureId?: string | null;
 	inheritedAuthority?: boolean;
 	derivedAt: string;
 	activeAttemptId?: string;
@@ -400,7 +402,7 @@ function evaluateWorkItemReadiness(
 			detail: activeAttemptId
 				? `Active attempt ${activeAttemptId}`
 				: !facts.attemptLimitAvailable
-					? workAttemptLimitReason(item)
+					? workAttemptLimitReason(item, facts.latestTaskFailureId)
 					: "No active attempt",
 		},
 		{
@@ -438,7 +440,7 @@ function evaluateWorkItemReadiness(
 		detail = facts.contractRefusal;
 	} else if (!facts.attemptLimitAvailable) {
 		state = "evaluation_required";
-		detail = workAttemptLimitReason(item);
+		detail = workAttemptLimitReason(item, facts.latestTaskFailureId);
 	} else if (!eligibility.eligible) {
 		state = eligibility.blocker!;
 		detail = eligibility.detail!;
@@ -558,6 +560,7 @@ interface ReadinessCapacity {
 	item: WorkItem;
 	ownerDelegated: boolean;
 	attemptLimitAvailable: boolean;
+	latestTaskFailureId: string | null;
 	blockingDependencyId: string | null;
 	activeAttemptId: string | null;
 	hasResourceRequirement: boolean;
@@ -749,6 +752,7 @@ async function loadReadinessCapacities(
 					.as("deferral_history"),
 				runBlockWait: workRunBlockWait(db, derivedAt).as("run_block_wait"),
 				laneRetryWait: laneRetryBackoff(db, derivedAt).as("lane_retry_wait"),
+				latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
 				changedAt: workDeferralChangedAt(db, workItems).as(
 					"deferral_change_at",
 				),
@@ -758,7 +762,7 @@ async function loadReadinessCapacities(
 				humanWait: workHasUnresolvedHumanInteraction(db, derivedAt).as(
 					"human_wait",
 				),
-				attemptLimitAvailable: workAttemptLimitAvailable(db, derivedAt).as(
+				attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 					"attempt_limit_available",
 				),
 				blockingDependencyId: sql<string | null>`${sql`(
@@ -828,6 +832,7 @@ async function loadReadinessCapacities(
 					item: normalizeWorkItemRow(row),
 					ownerDelegated: Boolean(row.ownerDelegated),
 					attemptLimitAvailable: Boolean(row.attemptLimitAvailable),
+					latestTaskFailureId: row.latestTaskFailureId,
 				},
 			]),
 		);
@@ -898,6 +903,7 @@ async function deriveReadiness(
 		humanWait: Boolean(capacity.humanWait),
 		ownerDelegated: capacity.ownerDelegated,
 		attemptLimitAvailable: capacity.attemptLimitAvailable,
+		latestTaskFailureId: capacity.latestTaskFailureId,
 		inheritedAuthority: await readinessInheritedAuthority(db, item, derivedAt),
 		contractRefusal: await taskContractRefusal(db, item, derivedAt),
 		derivedAt,
@@ -952,10 +958,11 @@ export async function listWorkItemReadinessProjection(
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
 			runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
 			laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
+			latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
 			humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
 				"human_wait",
 			),
-			attemptLimitAvailable: workAttemptLimitAvailable(db, observedAt).as(
+			attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 				"attempt_limit_available",
 			),
 			ownerDelegated: ownerWorkDelegation(db, workItems, observedAt).as(
@@ -1164,6 +1171,7 @@ export async function listWorkItemReadinessProjection(
 				item,
 				ownerDelegated: Boolean(rows[index]?.ownerDelegated),
 				attemptLimitAvailable: Boolean(rows[index]?.attemptLimitAvailable),
+				latestTaskFailureId: rows[index]?.latestTaskFailureId,
 				inheritedAuthority: await readinessInheritedAuthority(
 					db,
 					item,
