@@ -1079,15 +1079,19 @@ async function decideTool(
 			? await getOrganizationById(context.db, organizationId)
 			: null;
 		const jev = tenant && parseJevSettings(tenant.metadata);
-		jevReceipt = {
-			called: Boolean(jev?.enabled),
-			shortlist: eligible.map((choice) => ({
-				key: choice.key,
-				executor: choice.tool,
-				model: choice.model,
-				effort: choice.effort,
-			})),
-		};
+		// Only routes actually sent to Jev count as its shortlist; with Jev
+		// off under the organization's settings nothing was offered to it.
+		jevReceipt = jev?.enabled
+			? {
+					called: true,
+					shortlist: eligible.map((choice) => ({
+						key: choice.key,
+						executor: choice.tool,
+						model: choice.model,
+						effort: choice.effort,
+					})),
+				}
+			: { called: false, shortlist: [] };
 		if (jev?.enabled) {
 			let offMenu = false;
 			const judgment = await executeJevJudgment({

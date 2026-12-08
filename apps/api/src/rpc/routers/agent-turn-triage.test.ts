@@ -987,6 +987,23 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				.criteria!,
 		),
 	).toEqual(["thread-host.claudeAgent.1"]);
+	// With Jev off under the organization's settings, an eligible route is
+	// never sent to Jev, so the record must not show it as offered.
+	sqlite.exec(
+		`UPDATE organizations SET metadata = '{"jev":{"enabled":false}}' WHERE id = '${ORG_1}'`,
+	);
+	const jevCallsBeforeDisabled =
+		vi.mocked(executeJevJudgment).mock.calls.length;
+	const disabledJev = await askJev();
+	expect(disabledJev).toMatchObject({
+		status: "unavailable",
+		decider: "Jev",
+		reason: "Jev is unavailable under this organization's settings.",
+	});
+	expect(vi.mocked(executeJevJudgment).mock.calls).toHaveLength(
+		jevCallsBeforeDisabled,
+	);
+	sqlite.exec(`UPDATE organizations SET metadata = NULL WHERE id = '${ORG_1}'`);
 	sqlite
 		.prepare(
 			"UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'route-owner' WHERE id = 'scorecard-work'",
@@ -1050,7 +1067,13 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(22);
+	expect(decisions).toHaveLength(23);
+	expect(
+		decisions.find(({ id }) => id === disabledJev.decisionId),
+	).toMatchObject({
+		offered: [],
+		detail: { jev: { called: false, shortlist: [] } },
+	});
 	expect(decisions.find(({ id }) => id === priced.decisionId)).toMatchObject({
 		detail: { shadow: true, scoring: priced.scoring },
 	});
