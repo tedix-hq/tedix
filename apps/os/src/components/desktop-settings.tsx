@@ -792,9 +792,9 @@ function ThisMacBody({
 				sub: "Sign in and enable an agent in Agents to run tasks here.",
 				controls: [
 					{
-						label: "Machines",
+						label: "Computers",
 						kind: "quiet" as const,
-						command: { type: "openOs" as const, path: "/work/capacity" },
+						command: { type: "openOs" as const, path: "/computers" },
 						key: "open-runners",
 					},
 				],
@@ -812,9 +812,9 @@ function ThisMacBody({
 					tone: "warn" as const,
 					controls: [
 						{
-							label: "Machines",
+							label: "Computers",
 							kind: "quiet" as const,
-							command: { type: "openOs" as const, path: "/work/capacity" },
+							command: { type: "openOs" as const, path: "/computers" },
 							key: "open-runners",
 						},
 						{
@@ -849,9 +849,9 @@ function ThisMacBody({
 								: undefined,
 					controls: [
 						{
-							label: "Machines",
+							label: "Computers",
 							kind: "quiet" as const,
-							command: { type: "openOs" as const, path: "/work/capacity" },
+							command: { type: "openOs" as const, path: "/computers" },
 							key: "open-runners",
 						},
 						state.app.paused || stopped
@@ -1134,16 +1134,16 @@ function ThisMacBody({
 						))}
 						{hasTaskHistory ? (
 							<SettingsRow
-								description="Every task this Mac ran, and the machines running tasks now."
+								description="Every task this Mac ran, and the computers running tasks now."
 								title="Task history"
 							>
 								<span className="flex flex-wrap justify-end gap-1.5">
 									<Button
-										onClick={() => void api.openOs("/work/capacity")}
+										onClick={() => void api.openOs("/computers")}
 										size="sm"
 										variant="outline"
 									>
-										Machines
+										Computers
 									</Button>
 									<Button
 										onClick={() => void api.openOs("/work")}

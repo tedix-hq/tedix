@@ -28,13 +28,8 @@ import {
 	LayerCardSecondary,
 } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
-import {
-	Page,
-	PageSection,
-	SectionHeader,
-	SectionHeading,
-	SectionTitle,
-} from "@/components/kumo/page";
+import { Meter } from "@/components/kumo/meter";
+import { PageSection } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import {
 	Table,
@@ -51,34 +46,27 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
-import {
-	WorkListSkeleton,
-	WorkPageHeader,
-} from "@/components/work-surface-primitives";
-import {
-	RunnersNowBanner,
-	RunnersNowUnavailable,
-} from "@/components/runners-now-block";
+import { WorkListSkeleton } from "@/components/work-surface-primitives";
+import { RunnersNowUnavailable } from "@/components/runners-now-block";
 import {
 	dispatcherHealthQueryOptions,
 	workRunnerAttemptsQueryOptions,
 } from "@/lib/os-query-options";
-import { summarizeRunnersNow } from "@/lib/runners-now";
+import { sentenceCase } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import {
+	agentNames,
 	formatNativeActivityShort,
 	formatPhaseLabel,
-	formatQuotaWindowBadge,
 	formatSkipDetail,
 	groupRunnerProblems,
 	groupRunnersByMachine,
+	isAgentLane,
 	machineRunnerQuotas,
 	parseSkipReason,
-	quotaBadgeVariant,
 	type RunnerMachineGroup,
 	type RunnerProblemGroup,
-	runnerDisplayName,
 	runnerExecutorName,
 	runnerRecentRuns,
 	runnerStatus,
@@ -118,10 +106,14 @@ function TimeWithTooltip({
 }
 
 const queueLabels = new Map([
-	["waiting_on_person", ["question", "questions"]],
+	["waiting_on_person", ["question for you", "questions for you"]],
 	["approval_required", ["approval", "approvals"]],
-	["coordinator_hold", ["held", "held"]],
+	["coordinator_hold", ["paused", "paused"]],
 ]);
+
+function plural(count: number, singular: string, pluralForm = `${singular}s`) {
+	return `${count} ${count === 1 ? singular : pluralForm}`;
+}
 
 function ProblemBanner({ problem }: { problem: RunnerProblemGroup }) {
 	const icon =
@@ -173,7 +165,7 @@ function attemptOutcomeBadge(attempt: WorkAttemptProjection["attempt"]): {
 		return { label: "Succeeded", variant: "success" };
 	}
 	if (attempt.outcome === "landed_unverified") {
-		return { label: "Landed, not verified", variant: "info" };
+		return { label: "Shipped, not checked", variant: "info" };
 	}
 	if (
 		attempt.outcome === "failed" ||
@@ -197,7 +189,7 @@ function attemptOutcomeBadge(attempt: WorkAttemptProjection["attempt"]): {
 		return { label: "Waiting", variant: "warning" };
 	}
 	if (attempt.runtimeState === "running") {
-		return { label: "Running", variant: "success" };
+		return { label: "Working", variant: "success" };
 	}
 	return { label: attempt.runtimeState, variant: "secondary" };
 }
@@ -215,14 +207,14 @@ function todayBadges(outcomes: ReturnType<typeof runnerTodayOutcomes>) {
 		{ count: outcomes.failed, label: "failed", variant: "error" },
 		{
 			count: outcomes.landedUnverified,
-			label: "unverified",
-			detail: "landed, not verified",
+			label: "shipped",
+			detail: "shipped, not checked",
 			variant: "info",
 		},
 		{
 			count: outcomes.waitingOnPerson,
 			label: "waiting",
-			detail: "waiting on a person",
+			detail: "waiting for you",
 			variant: "warning",
 		},
 	];
@@ -283,8 +275,8 @@ function RunnerDetailsPanel({
 					) : null}
 					{reliability.map((entry) => (
 						<Badge key={entry.runner} variant="secondary">
-							24h {entry.runner}: {entry.held} held, {entry.supervisorKills}{" "}
-							kills
+							Last 24 hours: {entry.held} paused, {entry.supervisorKills}{" "}
+							restarted
 						</Badge>
 					))}
 					{(lane.duty?.restartsLastHour ?? 0) > 0 ? (
@@ -313,9 +305,9 @@ function RunnerDetailsPanel({
 			{!hasSkips && !hasRuns ? (
 				<Empty appearance="inline">
 					<EmptyHeader>
-						<EmptyTitle>No skipped tasks or recent runs</EmptyTitle>
+						<EmptyTitle>No tasks passed on or recent runs</EmptyTitle>
 						<EmptyDescription>
-							This runner has not recorded skipped tasks or finished runs yet.
+							This agent has not passed on a task or finished a run yet.
 						</EmptyDescription>
 					</EmptyHeader>
 				</Empty>
@@ -323,12 +315,12 @@ function RunnerDetailsPanel({
 				<div className="grid min-w-0 gap-4 lg:grid-cols-2">
 					{hasSkips ? (
 						<section
-							aria-label={`Skipped tasks for ${name}`}
+							aria-label={`Tasks ${name} passed on`}
 							className="grid min-w-0 content-start gap-2"
 						>
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<Text as="h4" role="control" weight="semibold" tone="strong">
-									Skipped tasks
+									Tasks passed on
 								</Text>
 								{skipSummary.idleBreakdown.length > 0 ? (
 									<div className="flex flex-wrap items-center gap-1.5">
@@ -426,10 +418,10 @@ function RunnerDetailsPanel({
 													}
 												>
 													{item.reason === "held"
-														? "Held"
+														? "Paused"
 														: item.reason === "reply"
-															? "Waiting on person"
-															: item.reason}
+															? "Waiting for you"
+															: sentenceCase(item.reason)}
 												</Badge>
 												<Link
 													href={`/work/items/${item.id}`}
@@ -556,7 +548,7 @@ function RunnerRow({
 	return (
 		<Fragment>
 			<TableRow data-runner-row={lane.lane} data-runner-state={status.kind}>
-				<TableCell label="Runner" className="whitespace-normal align-top">
+				<TableCell label="Agent" className="whitespace-normal align-top">
 					<div className="flex min-w-0 items-center gap-1.5">
 						<Button
 							type="button"
@@ -590,7 +582,7 @@ function RunnerRow({
 					</Badge>
 				</TableCell>
 				<TableCell
-					label={hasCurrentTasks ? "Current tasks" : undefined}
+					label={hasCurrentTasks ? "Working on" : undefined}
 					className={
 						hasCurrentTasks
 							? "whitespace-normal break-words align-top"
@@ -724,7 +716,39 @@ function RunnerRow({
 	);
 }
 
-function MachineRunnersCard({
+function isScheduledCheck(lane: DispatcherHealthReport) {
+	return (
+		lane.duty?.kind === "task" ||
+		(!lane.duty && lane.lane === "supervisor-lead")
+	);
+}
+
+/** "2 computers · 6 agents working on 11 tasks", counted from fresh reports. */
+export function computersHeadline(
+	groups: readonly RunnerMachineGroup[],
+	now: number,
+): string {
+	let working = 0;
+	let tasks = 0;
+	for (const group of groups) {
+		for (const lane of group.runners) {
+			if (isScheduledCheck(lane)) continue;
+			if (runnerStatus(lane, now).kind !== "busy") continue;
+			working++;
+			const activity = lane.duty?.activity;
+			tasks += Math.max(
+				activity?.currentCount ?? 0,
+				activity?.current.length ?? 0,
+			);
+		}
+	}
+	const computers = plural(groups.length, "computer");
+	return working > 0
+		? `${computers} · ${plural(working, "agent")} working on ${plural(tasks, "task")}`
+		: `${computers} · no agents working right now`;
+}
+
+function ComputerCard({
 	group,
 	attempts,
 	quotaAttempts = [],
@@ -741,70 +765,74 @@ function MachineRunnersCard({
 	openRows: ReadonlySet<string>;
 	onToggleRow: (key: string) => void;
 }) {
-	const names = new Map<string, string[]>();
-	for (const lane of group.runners) {
-		const name = runnerDisplayName(lane);
-		const slots = names.get(name) ?? [];
-		slots.push(lane.lane);
-		names.set(name, slots);
-	}
-	for (const slots of names.values()) slots.sort();
-
+	const names = agentNames(group.runners, attempts);
 	const quotas = machineRunnerQuotas(group.runners, quotaAttempts, now);
+	const counts = { working: 0, needsYou: 0, idle: 0, stopped: 0 };
+	for (const lane of group.runners) {
+		const kind = runnerStatus(lane, now).kind;
+		if (kind === "busy") counts.working++;
+		else if (kind === "needs_you") counts.needsYou++;
+		else if (kind === "idle") counts.idle++;
+		else if (kind === "stopped" || kind === "failed") counts.stopped++;
+	}
 	const summaryParts = [
-		group.busyCount > 0 ? `${group.busyCount} busy` : null,
-		group.idleCount > 0 ? `${group.idleCount} idle` : null,
-		group.issueCount > 0 ? `${group.issueCount} needs attention` : null,
+		counts.working > 0 ? `${counts.working} working` : null,
+		counts.needsYou > 0 ? `${counts.needsYou} waiting for you` : null,
+		counts.idle > 0 ? `${counts.idle} idle` : null,
+		counts.stopped > 0 ? `${counts.stopped} stopped` : null,
 	].filter(Boolean);
 
 	return (
-		<LayerCard data-runner-machine={group.reporterId}>
-			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
-				<div className="flex min-w-0 flex-wrap items-center gap-2">
-					<Text
-						as="h3"
-						role="section"
-						weight="semibold"
-						tone="strong"
-						className="break-words"
-					>
-						{group.machineName}
-					</Text>
+		<LayerCard data-computer={group.reporterId}>
+			<LayerCardSecondary className="grid gap-3">
+				<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+					<div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+						<Text
+							as="h3"
+							role="section"
+							weight="semibold"
+							tone="strong"
+							className="break-words"
+						>
+							{group.machineName}
+						</Text>
+						{summaryParts.length > 0 ? (
+							<Text role="caption" tone="secondary">
+								{summaryParts.join(" · ")}
+							</Text>
+						) : null}
+					</div>
 					{group.cliVersion ? (
-						<Badge variant="secondary">CLI {group.cliVersion}</Badge>
+						<Text role="caption" tone="secondary">
+							Tedix CLI {group.cliVersion}
+						</Text>
 					) : null}
 				</div>
-				{summaryParts.length > 0 ? (
-					<Text role="caption" tone="secondary">
-						{summaryParts.join(" · ")}
-					</Text>
-				) : null}
 				{quotas.size > 0 ? (
-					<div aria-label="Provider quota" className="grid basis-full gap-1.5">
-						{Array.from(quotas, ([provider, quota]) => (
-							<div
-								key={provider}
-								className="flex flex-wrap items-center gap-1.5"
-							>
-								<Text role="caption" weight="semibold">
-									{runnerExecutorName(provider)}
-								</Text>
-								{quota.planType ? (
-									<Badge variant="outline">{quota.planType} plan</Badge>
-								) : null}
-								{quota.windows.map((window) => (
-									<div
-										key={window.name}
-										className="flex flex-wrap items-center gap-1.5"
-									>
-										<Badge
-											variant={quotaBadgeVariant(window.remainingPercent)}
-											className="tabular-nums"
-										>
-											{formatQuotaWindowBadge(window)}
-										</Badge>
-										{window.resetAt ? (
-											<Text as="span" role="caption" tone="secondary">
+					<ul
+						aria-label={`Plan use on ${group.machineName}`}
+						className="m-0 grid list-none gap-x-6 gap-y-3 p-0 sm:grid-cols-2 xl:grid-cols-3"
+					>
+						{Array.from(quotas, ([provider, quota]) =>
+							quota.windows.map((window) => {
+								const label = `${runnerExecutorName(provider)} · ${window.name}`;
+								return (
+									<li key={`${provider}:${window.name}`} className="grid gap-1">
+										{window.remainingPercent !== null ? (
+											<Meter
+												label={label}
+												value={window.usedPercent ?? 0}
+												customValue={`${window.remainingPercent}% left`}
+											/>
+										) : (
+											<Text role="label">
+												{label}: {window.detail}
+											</Text>
+										)}
+										<Text as="p" role="caption" tone="secondary">
+											{quota.planType ? `${quota.planType} plan` : null}
+											{quota.planType && window.resetAt ? " · " : null}
+											{window.resetAt ? (
 												<TimeWithTooltip
 													iso={window.resetAt}
 													now={now}
@@ -814,26 +842,26 @@ function MachineRunnersCard({
 															: "reset"
 													}
 												/>
-											</Text>
-										) : null}
-									</div>
-								))}
-							</div>
-						))}
-					</div>
+											) : null}
+										</Text>
+									</li>
+								);
+							}),
+						)}
+					</ul>
 				) : null}
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
 				<Table
-					aria-label={`Runners on ${group.machineName}`}
+					aria-label={`Agents on ${group.machineName}`}
 					mobileLayout="stacked"
 					className="w-full"
 				>
 					<TableHeader>
 						<TableRow>
-							<TableHead scope="col">Runner</TableHead>
+							<TableHead scope="col">Agent</TableHead>
 							<TableHead scope="col">Status</TableHead>
-							<TableHead scope="col">Current tasks</TableHead>
+							<TableHead scope="col">Working on</TableHead>
 							<TableHead scope="col">Last activity</TableHead>
 							<TableHead scope="col">Today</TableHead>
 						</TableRow>
@@ -841,17 +869,11 @@ function MachineRunnersCard({
 					<TableBody>
 						{group.runners.map((lane) => {
 							const rowKey = `${lane.reporterId}:${lane.lane}`;
-							const name = runnerDisplayName(lane);
-							const slots = names.get(name)!;
 							return (
 								<RunnerRow
 									key={rowKey}
 									lane={lane}
-									name={
-										slots.length > 1
-											? `${name} · Slot ${slots.indexOf(lane.lane) + 1}`
-											: name
-									}
+									name={names.get(lane)!}
 									attempts={attempts}
 									now={now}
 									workTitles={workTitles}
@@ -867,7 +889,7 @@ function MachineRunnersCard({
 	);
 }
 
-export function WorkRunnersPage() {
+export function ComputersPage() {
 	const health = useQuery({
 		...dispatcherHealthQueryOptions(),
 		...workRefreshOptions,
@@ -893,9 +915,9 @@ export function WorkRunnersPage() {
 		});
 	};
 
-	const reports = health.data?.data ?? [];
+	const reports = (health.data?.data ?? []).filter(isAgentLane);
 	const attempts = attemptsQuery.data?.data ?? [];
-	const runnerProblems: RunnerProblemGroup[] = [];
+	const problems: RunnerProblemGroup[] = [];
 	const queueLinks = [];
 	for (const problem of groupRunnerProblems(reports, now)) {
 		const labels = queueLabels.get(problem.id);
@@ -906,14 +928,12 @@ export function WorkRunnersPage() {
 				label: `${problem.count} ${labels[problem.count === 1 ? 0 : 1]}`,
 			});
 		} else {
-			runnerProblems.push(problem);
+			problems.push(problem);
 		}
 	}
-	const runnersNow = summarizeRunnersNow(reports, now, runnerProblems);
-	const problems = runnersNow.otherProblems;
 	const { active, historical } = groupRunnersByMachine(reports, now);
 
-	// Build a lookup of Work Item titles from attempts + activity lists so skipped tasks show real titles when known.
+	// Titles from attempts and activity lists, so tasks passed on show real names when known.
 	const workTitles = new Map<string, string>();
 	for (const { workItem } of attempts) {
 		if (workItem.title) workTitles.set(workItem.id, workItem.title);
@@ -929,73 +949,92 @@ export function WorkRunnersPage() {
 		}
 	}
 
+	if (health.isError) {
+		return (
+			<RunnersNowUnavailable
+				retrying={health.isFetching}
+				onRetry={() => void health.refetch()}
+			/>
+		);
+	}
+	if (health.isPending) return <WorkListSkeleton label="Loading computers" />;
+	if (reports.length === 0) {
+		return (
+			<Empty
+				title="No computers yet"
+				description="Set up the Tedix app on a computer so agents there can pick up Work for your organization."
+				contents={<Link href="/install">Set up this computer</Link>}
+			/>
+		);
+	}
+
 	return (
 		<TooltipProvider>
-			<Page width="full">
-				<WorkPageHeader
-					title="Runners"
-					description="See which machines are running Work and what needs attention."
-				/>
-
-				{health.isError ? (
-					<RunnersNowUnavailable
-						retrying={health.isFetching}
-						onRetry={() => void health.refetch()}
-					/>
-				) : health.data ? (
-					<RunnersNowBanner
-						summary={runnersNow}
-						now={now}
-						quietAction={{ label: "Open Work", href: "/work" }}
+			<PageSection aria-labelledby="computers-headline">
+				<div className="grid gap-1">
+					<Text
+						as="h2"
+						role="section"
+						weight="semibold"
+						tone="strong"
+						id="computers-headline"
+						data-computers-headline
 					>
-						{queueLinks.length > 0 ? (
-							<ul
-								role="list"
-								aria-label="Work waiting"
-								className="flex flex-wrap items-center gap-x-2 type-tedix-caption"
-							>
-								{queueLinks.map(({ id, href, label }, index) => (
-									<li key={id} className="flex items-center gap-2">
-										{index > 0 ? <span aria-hidden="true">·</span> : null}
-										<Link href={href} className="inline-flex items-center">
-											{label}
-										</Link>
-									</li>
-								))}
-							</ul>
-						) : null}
-					</RunnersNowBanner>
+						{computersHeadline(active, now)}
+					</Text>
+					{queueLinks.length > 0 ? (
+						<ul
+							aria-label="Work waiting"
+							className="m-0 flex list-none flex-wrap items-center gap-x-2 p-0 type-tedix-caption"
+						>
+							{queueLinks.map(({ id, href, label }, index) => (
+								<li key={id} className="flex items-center gap-2">
+									{index > 0 ? <span aria-hidden="true">·</span> : null}
+									<Link href={href}>{label}</Link>
+								</li>
+							))}
+						</ul>
+					) : null}
+				</div>
+				{problems.map((problem) => (
+					<ProblemBanner key={problem.id} problem={problem} />
+				))}
+				{active.length === 0 ? (
+					<Empty
+						appearance="quiet"
+						title="No computer has reported recently"
+						description="Open the Tedix app on a computer to see its agents here."
+					/>
 				) : null}
+				{active.map((group) => (
+					<ComputerCard
+						key={group.reporterId}
+						group={group}
+						attempts={attempts}
+						quotaAttempts={active.length === 1 ? attempts : undefined}
+						now={now}
+						workTitles={workTitles}
+						openRows={openRows}
+						onToggleRow={toggleRow}
+					/>
+				))}
+			</PageSection>
 
-				{health.isPending ? (
-					<WorkListSkeleton label="Loading runners" />
-				) : health.isError || reports.length === 0 ? null : (
-					<>
-						{problems.length > 0 ? (
-							<PageSection aria-label="Runner problems">
-								{problems.map((problem) => (
-									<ProblemBanner key={problem.id} problem={problem} />
-								))}
-							</PageSection>
-						) : null}
-
-						<PageSection aria-labelledby="active-runners-title">
-							<SectionHeader>
-								<SectionHeading>
-									<SectionTitle id="active-runners-title">
-										Active machines
-									</SectionTitle>
-								</SectionHeading>
-							</SectionHeader>
-							{active.length === 0 ? (
-								<Empty appearance="inline" title="No recent machine reports" />
-							) : null}
-							{active.map((group) => (
-								<MachineRunnersCard
-									key={group.reporterId}
+			{historical.length > 0 ? (
+				<Collapsible className="min-w-0">
+					<CollapsibleDefaultTrigger>
+						Not seen recently ({plural(historical.length, "computer")})
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<PageSection
+							aria-label="Computers not seen recently"
+							className="mt-3"
+						>
+							{historical.map((group) => (
+								<ComputerCard
+									key={`historical-${group.reporterId}`}
 									group={group}
 									attempts={attempts}
-									quotaAttempts={active.length === 1 ? attempts : undefined}
 									now={now}
 									workTitles={workTitles}
 									openRows={openRows}
@@ -1003,40 +1042,9 @@ export function WorkRunnersPage() {
 								/>
 							))}
 						</PageSection>
-
-						{historical.length > 0 ? (
-							<Collapsible className="min-w-0">
-								<CollapsibleDefaultTrigger>
-									Historical runners (
-									{historical.reduce(
-										(total, group) => total + group.runners.length,
-										0,
-									)}
-									)
-								</CollapsibleDefaultTrigger>
-								<CollapsibleDefaultContent>
-									<PageSection
-										aria-label="Historical machines"
-										className="mt-3"
-									>
-										{historical.map((group) => (
-											<MachineRunnersCard
-												key={`historical-${group.reporterId}`}
-												group={group}
-												attempts={attempts}
-												now={now}
-												workTitles={workTitles}
-												openRows={openRows}
-												onToggleRow={toggleRow}
-											/>
-										))}
-									</PageSection>
-								</CollapsibleDefaultContent>
-							</Collapsible>
-						) : null}
-					</>
-				)}
-			</Page>
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			) : null}
 		</TooltipProvider>
 	);
 }

@@ -267,7 +267,7 @@ export async function getWorkFleetProjection(
 			label: "Restore budget capacity",
 			rationale:
 				"Exhausted envelopes prevent otherwise eligible work from being admitted.",
-			href: "/work/capacity" as const,
+			href: "/usage" as const,
 		},
 		{
 			key: "stale_attempt_leases" as const,
@@ -294,7 +294,7 @@ export async function getWorkFleetProjection(
 			label: "Relieve resource saturation",
 			rationale:
 				"Saturated pools serialize or block new Attempts that require their capacity.",
-			href: "/work/capacity" as const,
+			href: "/computers/limits" as const,
 		},
 		{
 			key: "overdue_interactions" as const,

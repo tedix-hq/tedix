@@ -25,7 +25,6 @@ export type WorkView = Readonly<{
 }> &
 	Readonly<
 		| { to: "/work"; search: WorkHomeSearch }
-		| { to: "/work/capacity"; search?: { view: "budgets" | "runners" } }
 		| {
 				to:
 					| "/work/approvals"
@@ -148,29 +147,6 @@ export const WORK_VIEWS: readonly WorkView[] = [
 		to: "/work",
 		search: { app: "outbound" },
 		requiresApp: "outbound",
-	},
-	{
-		id: "capacity",
-		label: "Capacity",
-		description: "Shared resources and how much capacity is free.",
-		group: "operations",
-		to: "/work/capacity",
-	},
-	{
-		id: "budgets",
-		label: "Budgets",
-		description: "Spending and remaining allowance for work.",
-		group: "operations",
-		to: "/work/capacity",
-		search: { view: "budgets" },
-	},
-	{
-		id: "runners",
-		label: "Runners",
-		description: "Runner health and recent attempts.",
-		group: "operations",
-		to: "/work/capacity",
-		search: { view: "runners" },
 	},
 	{
 		id: "feed-history",

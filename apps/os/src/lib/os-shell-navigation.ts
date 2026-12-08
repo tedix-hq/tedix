@@ -99,7 +99,7 @@ export const OS_SHELL_NAVIGATION_SECTIONS = [
 			return OS_COPY.navigationGroups.manage;
 		},
 		items: [
-			surfaceItem("install", () => OS_COPY.navigation.computers),
+			surfaceItem("computers"),
 			surfaceItem("compute", () => OS_COPY.navigation.usage),
 			{
 				id: "settings",

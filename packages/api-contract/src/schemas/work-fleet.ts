@@ -32,7 +32,8 @@ export const WorkFleetAttentionActionSchema = z.strictObject({
 		"/work/admission",
 		"/work/approvals",
 		"/work/interactions",
-		"/work/capacity",
+		"/computers/limits",
+		"/usage",
 	]),
 });
 

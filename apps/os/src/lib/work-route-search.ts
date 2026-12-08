@@ -9,7 +9,7 @@ function uuidParam(value: unknown): string | undefined {
 		: undefined;
 }
 
-export function workCapacitySearch(search: Record<string, unknown>) {
+export function computerLimitsSearch(search: Record<string, unknown>) {
 	const resourceKey =
 		typeof search.resourceKey === "string" &&
 		search.resourceKey.length > 0 &&
@@ -18,14 +18,7 @@ export function workCapacitySearch(search: Record<string, unknown>) {
 			: undefined;
 	return {
 		resourceKey,
-		saturated: search.saturated === true || search.saturated === "true",
-		view:
-			search.view === "budgets"
-				? ("budgets" as const)
-				: search.view === "runners"
-					? ("runners" as const)
-					: undefined,
-		exhausted: search.exhausted === true || search.exhausted === "true",
+		full: search.full === true || search.full === "true" ? true : undefined,
 	};
 }
 

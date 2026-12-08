@@ -14,6 +14,7 @@ export type WorkAttemptProjection = z.infer<typeof WorkAttemptProjectionSchema>;
 export type RunnerStatusKind =
 	| "busy"
 	| "idle"
+	| "needs_you"
 	| "waiting"
 	| "stopped"
 	| "failed"
@@ -98,13 +99,13 @@ const EXECUTOR_LABELS: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
 	opencode: "OpenCode",
-	"thread-host": "Thread host",
+	"thread-host": "Agent host",
 	devin: "Devin",
 	cursor: "Cursor",
 	antigravity: "Antigravity",
 	tedi: "Tedi",
-	"any-local": "Any local",
-	supervisor: "Supervisor",
+	"any-local": "Any agent",
+	supervisor: "Background helper",
 };
 
 export function runnerExecutorName(executor: string): string {
@@ -138,7 +139,7 @@ export function runnerStatus(
 	now: number,
 ): RunnerStatus {
 	if (isStaleRunnerReport(lane, now)) {
-		return { kind: "stale", label: "Stale", variant: "warning" };
+		return { kind: "stale", label: "Not reporting", variant: "warning" };
 	}
 	const duty = lane.duty;
 	const activity = duty?.activity;
@@ -146,7 +147,7 @@ export function runnerStatus(
 		duty?.kind === "task" || (!duty && lane.lane === "supervisor-lead");
 
 	if (duty?.state === "failed") {
-		return { kind: "failed", label: "Needs attention", variant: "error" };
+		return { kind: "failed", label: "Stopped", variant: "error" };
 	}
 	if (
 		duty?.state === "stopped" ||
@@ -158,34 +159,23 @@ export function runnerStatus(
 	if (duty?.state === "waiting") {
 		return {
 			kind: "waiting",
-			label: isTask ? "Waiting" : "Restarting",
+			label: isTask ? "Waiting" : "Starting",
 			variant: "warning",
 		};
 	}
 	if (duty?.state === "unknown") {
-		return { kind: "stale", label: "Unknown", variant: "warning" };
+		return { kind: "stale", label: "Not reporting", variant: "warning" };
 	}
 
 	const activeCount = Math.max(
 		activity?.currentCount ?? 0,
 		activity?.current.length ?? 0,
 	);
-	if (activeCount > 0) {
-		const phase = activity?.current.some((work) => work.phase === "working")
-			? "Working"
-			: activity?.current.some((work) => work.phase === "finishing")
-				? "Finishing"
-				: activity?.current.length
-					? "Starting"
-					: "Busy";
-		return {
-			kind: "busy",
-			label: activeCount > 1 ? `${phase} · ${activeCount}` : phase,
-			variant: "success",
-		};
+	if (activeCount > 0 || isTask) {
+		return { kind: "busy", label: "Working", variant: "success" };
 	}
-	if (isTask) {
-		return { kind: "busy", label: "Checking", variant: "success" };
+	if (activity?.waiting.some((work) => work.reason === "reply")) {
+		return { kind: "needs_you", label: "Waiting for you", variant: "warning" };
 	}
 	return { kind: "idle", label: "Idle", variant: "neutral" };
 }
@@ -263,8 +253,8 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 		const explicit = trimmed.replace(/^Coordinator hold\s*:?\s*/i, "").trim();
 		return {
 			category: "coordinator_hold",
-			badgeLabel: "Coordinator hold",
-			detail: explicit || "Held by coordinator",
+			badgeLabel: "Paused",
+			detail: explicit || "Paused until Tedix assigns it",
 			explicitHoldReason: explicit || undefined,
 		};
 	}
@@ -272,7 +262,7 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 	if (/held after|execution\.held|retained receipt.*held/i.test(trimmed)) {
 		return {
 			category: "held",
-			badgeLabel: "Held",
+			badgeLabel: "Paused",
 			detail: extractAdmissionDetail(trimmed),
 		};
 	}
@@ -284,7 +274,7 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 	) {
 		return {
 			category: "waiting_on_person",
-			badgeLabel: "Waiting on person",
+			badgeLabel: "Waiting for you",
 			detail: extractAdmissionDetail(trimmed),
 		};
 	}
@@ -334,14 +324,14 @@ export function parseSkipReason(reason: string): ParsedSkipReason {
 	if (/no ready coordinator/i.test(trimmed)) {
 		return {
 			category: "no_coordinator",
-			badgeLabel: "No coordinator",
-			detail: "Waiting for coordinator selection",
+			badgeLabel: "Not assigned yet",
+			detail: "Waiting for Tedix to choose who takes it",
 		};
 	}
 
 	return {
 		category: "other",
-		badgeLabel: "Skipped",
+		badgeLabel: "Passed on",
 		detail: extractAdmissionDetail(trimmed),
 	};
 }
@@ -393,11 +383,13 @@ export function summarizeRunnerSkips(
 	const idle = lane.duty?.idle;
 	const idleBreakdown = idle
 		? ([
-				idle.held > 0 ? `${idle.held} held` : null,
+				idle.held > 0 ? `${idle.held} paused` : null,
 				idle.waitingOnPerson > 0
-					? `${idle.waitingOnPerson} waiting on a person`
+					? `${idle.waitingOnPerson} waiting for you`
 					: null,
-				idle.noCoordinator > 0 ? `${idle.noCoordinator} no coordinator` : null,
+				idle.noCoordinator > 0
+					? `${idle.noCoordinator} not assigned yet`
+					: null,
 				idle.other > 0 ? `${idle.other} other` : null,
 			].filter(Boolean) as string[])
 		: [];
@@ -416,11 +408,11 @@ export function summarizeRunnerSkips(
 	const sampleLabel =
 		sampleCount > 0
 			? isSampled
-				? `Sample: showing ${sampleCount} of ${totalDisplay} skipped tasks`
-				: `Showing ${sampleCount} skipped ${sampleCount === 1 ? "task" : "tasks"}`
+				? `Showing ${sampleCount} of ${totalDisplay} tasks passed on`
+				: `Showing ${sampleCount} ${sampleCount === 1 ? "task" : "tasks"} passed on`
 			: null;
 
-	const rowBadgeLabel = totalCount > 0 ? `${totalDisplay} skipped` : null;
+	const rowBadgeLabel = totalCount > 0 ? `${totalDisplay} passed on` : null;
 
 	return {
 		sampleCount,
@@ -455,10 +447,10 @@ export function groupRunnerProblems(
 			{
 				id: "stale_runners",
 				variant: "alert",
-				title: "No runners have reported recently",
+				title: "No computers have reported recently",
 				description:
-					"Current runner state is unknown until a computer reports back.",
-				actionLabel: "Check runner setup",
+					"What your agents are doing is unknown until a computer reports back.",
+				actionLabel: "Check setup",
 				actionHref: "/install",
 				count: reports.length,
 			},
@@ -489,11 +481,10 @@ export function groupRunnerProblems(
 			variant: "error",
 			title:
 				cause === "server"
-					? "Server fault affecting runners"
-					: "Runner sign-in required",
+					? "A Tedix server problem is stopping agents"
+					: "Agents need to sign in again",
 			description: `${group.runners.join(", ")}. ${group.since ? `Started ${group.since}.` : "Start time unknown."}`,
-			actionLabel:
-				cause === "server" ? "Check server fault" : "Check runner sign-in",
+			actionLabel: cause === "server" ? "See details" : "Check sign-in",
 			actionHref: cause === "server" ? "/work/admission" : "/install",
 			count: group.runners.length,
 		});
@@ -529,11 +520,11 @@ export function groupRunnerProblems(
 		groups.push({
 			id: "runner_down",
 			variant: "error",
-			title: `${plural(downRunners.length, "runner")} not running`,
+			title: `${plural(downRunners.length, "agent")} stopped`,
 			description: downDetails.size
 				? `${listNames(downRunners)}: ${[...downDetails][0]}`
-				: `${listNames(downRunners)} stopped reporting as active.`,
-			actionLabel: "Check runner setup",
+				: `${listNames(downRunners)} stopped running.`,
+			actionLabel: "Check setup",
 			actionHref: "/install",
 			count: downRunners.length,
 		});
@@ -647,7 +638,7 @@ export function groupRunnerProblems(
 		groups.push({
 			id: "waiting_on_person",
 			variant: "alert",
-			title: `${plural(waitingCount, "task")} waiting on a person`,
+			title: `${plural(waitingCount, "task")} waiting for you`,
 			description: waitingRunners.size
 				? `Blocking ${listNames(waitingRunners)}.`
 				: undefined,
@@ -684,14 +675,14 @@ export function groupRunnerProblems(
 			variant: "alert",
 			title:
 				explicitHoldReasons.size > 0
-					? `${plural(count, "task")} on coordinator hold`
-					: `${plural(count, "task")} held`,
+					? `${plural(count, "task")} paused by Tedix`
+					: `${plural(count, "task")} paused`,
 			description: reasonsList
 				? `${reasonsList}${holdRunners.size ? ` (${listNames(holdRunners)})` : ""}`
 				: holdRunners.size
-					? `Held on ${listNames(holdRunners)}.`
+					? `Paused on ${listNames(holdRunners)}.`
 					: undefined,
-			actionLabel: "Review held work",
+			actionLabel: "Review paused work",
 			actionHref: "/work/admission",
 			count,
 		});
@@ -703,8 +694,8 @@ export function groupRunnerProblems(
 			variant: "alert",
 			title: `${listNames(quotaRunners)} near usage limit`,
 			description: [...quotaDetails][0],
-			actionLabel: "Check budgets",
-			actionHref: "/work/capacity?view=budgets",
+			actionLabel: "Check spending limits",
+			actionHref: "/usage",
 			count: quotaRunners.size,
 		});
 	}
@@ -719,7 +710,7 @@ export function groupRunnerProblems(
 					? `${plural(parkedItems.size, "task")} parked after repeated failures`
 					: "Tasks parked after repeated failures",
 			description: parkedRunners.size
-				? `Skipped by ${listNames(parkedRunners)}.`
+				? `Passed on by ${listNames(parkedRunners)}.`
 				: undefined,
 			actionLabel: "Inspect parked work",
 			actionHref: "/work/admission",
@@ -748,7 +739,7 @@ export function groupRunnerProblems(
 			variant: "secondary",
 			title: "Scheduled check reported a problem",
 			description: [...scheduledProblems][0],
-			actionLabel: "Open admission",
+			actionLabel: "See details",
 			actionHref: "/work/admission",
 			count: scheduledProblems.size,
 		});
@@ -865,9 +856,10 @@ export function groupRunnersByMachine(
 					failed: 0,
 					stopped: 1,
 					busy: 2,
-					waiting: 3,
-					idle: 4,
-					stale: 5,
+					needs_you: 3,
+					waiting: 4,
+					idle: 5,
+					stale: 6,
 				};
 				return (
 					rank[aStatus.kind] - rank[bStatus.kind] ||
@@ -1259,4 +1251,100 @@ export function machineRunnerQuotas(
 	}
 
 	return quotas;
+}
+
+/** Provider ids a hosted agent session reports, named as people know them. */
+const PROVIDER_TOOL_NAMES: Record<string, string> = {
+	claudeAgent: "Claude Code",
+	"claude-code": "Claude Code",
+	codex: "Codex",
+	opencode: "OpenCode",
+	cursor: "Cursor",
+	devin: "Devin",
+	antigravity: "Antigravity",
+};
+
+/** Agents that host whichever tool Tedix picks for each task. */
+const HOSTING_EXECUTORS = new Set(["thread-host", "any-local"]);
+
+function attemptToolName(attempt: WorkAttemptProjection["attempt"]) {
+	const metadata = isRecord(attempt.metadata) ? attempt.metadata : {};
+	const routing = isRecord(metadata.routing) ? metadata.routing : {};
+	const provider = routing.modelProvider;
+	return typeof provider === "string" &&
+		Object.hasOwn(PROVIDER_TOOL_NAMES, provider)
+		? PROVIDER_TOOL_NAMES[provider]!
+		: null;
+}
+
+/**
+ * The tool an agent runs, by the name people know: Codex, Claude Code,
+ * OpenCode. A thread-host or any-agent lane is named after the tools its running
+ * tasks use, read from those tasks' Attempts.
+ */
+export function agentToolName(
+	lane: DispatcherHealthReport,
+	attempts: readonly WorkAttemptProjection[],
+): string {
+	const base = runnerDisplayName(lane);
+	if (!HOSTING_EXECUTORS.has(lane.executor)) return base;
+	const current = new Set(
+		(lane.duty?.activity?.current ?? []).map((work) => work.id),
+	);
+	const tools = new Set<string>();
+	for (const { attempt, workItem } of attempts) {
+		if (attempt.runtimeState !== "running" || !current.has(workItem.id))
+			continue;
+		const tool = attemptToolName(attempt);
+		if (tool) tools.add(tool);
+	}
+	return tools.size > 0 ? [...tools].sort().join(" + ") : base;
+}
+
+function ordinal(n: number): string {
+	const tens = n % 100;
+	const suffix =
+		tens >= 11 && tens <= 13
+			? "th"
+			: n % 10 === 1
+				? "st"
+				: n % 10 === 2
+					? "nd"
+					: n % 10 === 3
+						? "rd"
+						: "th";
+	return `${n}${suffix}`;
+}
+
+/**
+ * Names every agent on one computer. A second agent running the same tool
+ * reads "Codex · 2nd session", ordered by its stable lane id.
+ */
+export function agentNames(
+	lanes: readonly DispatcherHealthReport[],
+	attempts: readonly WorkAttemptProjection[],
+): Map<DispatcherHealthReport, string> {
+	const byName = new Map<string, DispatcherHealthReport[]>();
+	for (const lane of lanes) {
+		const name = agentToolName(lane, attempts);
+		const list = byName.get(name) ?? [];
+		list.push(lane);
+		byName.set(name, list);
+	}
+	const names = new Map<DispatcherHealthReport, string>();
+	for (const [name, list] of byName) {
+		list.sort((a, b) => a.lane.localeCompare(b.lane));
+		list.forEach((lane, index) =>
+			names.set(
+				lane,
+				index === 0 ? name : `${name} · ${ordinal(index + 1)} session`,
+			),
+		);
+	}
+	return names;
+}
+
+/** Agents a person works with; the background helper only keeps them running. */
+export function isAgentLane(lane: DispatcherHealthReport): boolean {
+	return lane.executor !== "supervisor";
 }

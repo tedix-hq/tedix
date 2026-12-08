@@ -27,6 +27,7 @@ export const SPANISH_FEED_DECK_COPY = {
 		widget: "Añade un asistente de chat a tu sitio web.",
 		compute: "Revisa tu uso, gastos y plan.",
 		install: "Deja que Tedix trabaje con los agentes de código de este equipo.",
+		computers: "Mira qué hacen tus agentes en cada equipo.",
 	},
 	navigation: {
 		home: "Inicio",

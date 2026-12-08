@@ -73,7 +73,8 @@ const { WorkApprovalsPage } = await import("./work-approvals-page");
 const { WorkInteractionsPage, WorkInteractionPage } =
 	await import("./work-interactions-pages");
 const { WorkAdmissionPage } = await import("./work-admission-page");
-const { WorkCapacityPage } = await import("./work-capacity-page");
+const { ComputerLimitsPage } = await import("./computer-limits-page");
+const { UsageBudgets } = await import("./usage-budgets");
 const { WorkItemPage } = await import("./work-factory-pages");
 const { Page } = await import("@/components/kumo/page");
 
@@ -855,7 +856,7 @@ describe("Work admission and capacity", () => {
 		).toBe(false);
 	});
 
-	it("uses schema-backed resource and budget forms that close on phones after saving", async () => {
+	it("uses a schema-backed shared limit form that closes on phones after saving", async () => {
 		viewport(true);
 		asApprover();
 		api.reads["workItems.listResourcePools"] = {
@@ -874,33 +875,36 @@ describe("Work admission and capacity", () => {
 			],
 			nextCursor: null,
 		};
-		const page = await mount(<WorkCapacityPage />);
-		const surfaces = [
-			...page.host.querySelectorAll<HTMLElement>(
-				'[data-kumo-component="ResponsiveFormSurface"]',
-			),
-		];
-		expect(surfaces).toHaveLength(2);
-		for (const surface of surfaces)
-			expect(surface.dataset.responsiveFormState).toBe("closed");
-
-		// Editing a pool opens its form on phones with the pool's values.
+		const page = await mount(<ComputerLimitsPage />);
+		// Editing a limit opens its form on phones with the limit's values.
 		const edit = [
 			...page.host.querySelectorAll<HTMLButtonElement>("button"),
 		].find((button) => button.textContent?.trim() === "Edit")!;
 		await act(async () => edit.click());
-		expect(surfaces[0]!.dataset.responsiveFormState).toBe("open");
-		await page.submit("Save version 3");
+		const surface = page.host.querySelector<HTMLElement>(
+			'[data-kumo-component="ResponsiveFormSurface"]',
+		)!;
+		expect(surface.dataset.responsiveFormState).toBe("open");
+		await page.submit("Save limit");
 		expect(mutations("workItems.putResourcePool")[0]).toMatchObject({
 			resourceKey: "repo:acme/app",
 			allocationMode: "exclusive",
+			expectedVersion: 3,
 		});
-		expect(surfaces[0]!.dataset.responsiveFormState).toBe("closed");
+		expect(
+			page.host.querySelector('[data-kumo-component="ResponsiveFormSurface"]'),
+		).toBeNull();
+	});
 
-		// The budget form refuses an invalid scope before any write.
-		await act(async () =>
-			surfaces[1]!.querySelector<HTMLElement>("button")!.click(),
-		);
+	it("refuses an invalid budget amount before any write", async () => {
+		viewport(true);
+		asApprover();
+		api.reads["workItems.listBudgetEnvelopes"] = { data: [], nextCursor: null };
+		const page = await mount(<UsageBudgets />);
+		const add = [
+			...page.host.querySelectorAll<HTMLButtonElement>("button"),
+		].find((button) => button.textContent?.trim() === "Add a budget")!;
+		await act(async () => add.click());
 		await page.type("Spending limit (US dollars)", "ten");
 		await page.submit("Add budget");
 		expect(mutations("workItems.putBudgetEnvelope")).toEqual([]);

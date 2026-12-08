@@ -4,12 +4,12 @@ import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
 /*
- * Runners view on /work/capacity?view=runners. The checks run as two specs so CI
- * can shard them: `runLaneStates` (the status summary, runner details and
- * historical runners on a phone, then empty and error reports) and
+ * The Computers page at /computers. The checks run as two specs so CI can
+ * shard them: `runLaneStates` (the headline, agent details and computers not
+ * seen recently on a phone, then empty and error reports) and
  * `runLaneActivity` (busy/idle/stopped rows and long titles at phone and
  * narrow desktop widths). Row text, grouping and filler-free copy belong to
- * src/components/work-runners-page.test.tsx.
+ * src/components/computers-page.test.tsx.
  */
 
 async function withBrowser(
@@ -197,24 +197,21 @@ export async function runLaneStates() {
 				}),
 			);
 
-			await page.goto(`${origin}/work/capacity?view=runners`);
+			await page.goto(`${origin}/computers`);
 			await page
-				.getByRole("heading", { level: 1, name: "Runners", exact: true })
+				.getByRole("heading", { level: 1, name: "Computers", exact: true })
 				.waitFor();
-
-			const status = page.getByRole("region", {
-				name: "Runner status",
-				exact: true,
-			});
-			await status
-				.getByText("Runners are taking Work", { exact: true })
-				.waitFor();
-			const queue = status.getByRole("list", { name: "Work waiting" });
+			await page.locator("[data-computers-headline]").waitFor();
+			assert.match(
+				await page.locator("[data-computers-headline]").innerText(),
+				/^\d+ computers? · /,
+			);
+			const queue = page.getByRole("list", { name: "Work waiting" });
 			const links = queue.getByRole("link");
 			assert.deepEqual(await links.allTextContents(), [
-				"3 questions",
+				"3 questions for you",
 				"1 approval",
-				"1 held",
+				"1 paused",
 			]);
 			assert.deepEqual(
 				await links.evaluateAll((items) =>
@@ -222,10 +219,8 @@ export async function runLaneStates() {
 				),
 				["/work/interactions", "/work/approvals", "/work/admission"],
 			);
-			assert.equal(await page.locator('[data-slot="banner"]').count(), 1);
-			assert.equal(await status.getByRole("alert").count(), 0);
 
-			// Opening a runner shows its skipped tasks with explicit hold reasons.
+			// Opening an agent shows the tasks it passed on, with pause reasons.
 			const busyRow = page.locator('[data-runner-row="lane-opencode"]');
 			await busyRow.waitFor();
 			const toggle = busyRow.getByRole("button", {
@@ -235,16 +230,19 @@ export async function runLaneStates() {
 			await toggle.click();
 			const details = page.locator('[data-runner-details="lane-opencode"]');
 			await details.waitFor();
-			assert.match(await details.innerText(), /Coordinator hold/);
+			assert.match(await details.innerText(), /Paused/);
 			assert.match(await details.innerText(), /Waiting for verified parity/);
 
-			// Historical runners stay collapsed until asked for.
+			// Computers not seen recently stay collapsed until asked for.
 			assert.equal(
 				await page.locator('[data-runner-row="lane-old"]').isVisible(),
 				false,
 			);
 			await page
-				.getByRole("button", { name: "Historical runners (1)", exact: true })
+				.getByRole("button", {
+					name: "Not seen recently (1 computer)",
+					exact: true,
+				})
 				.click();
 			await page.locator('[data-runner-row="lane-old"]').waitFor();
 
@@ -252,7 +250,7 @@ export async function runLaneStates() {
 				await page.evaluate(
 					() => document.documentElement.scrollWidth <= innerWidth,
 				),
-				`${width}px: no horizontal overflow on Runners page`,
+				`${width}px: no horizontal overflow on Computers page`,
 			);
 			await page.screenshot({
 				path: `${evidence}/runners-states-${width}.png`,
@@ -277,12 +275,10 @@ export async function runLaneStates() {
 					}),
 				}),
 			);
-			await page.goto(`${origin}/work/capacity?view=runners`);
+			await page.goto(`${origin}/computers`);
 			await page
 				.getByText(
-					mode === "empty"
-						? "No runners are set up"
-						: "Runner status is unavailable",
+					mode === "empty" ? "No computers yet" : "Agent status is unavailable",
 					{ exact: true },
 				)
 				.waitFor();
@@ -290,7 +286,7 @@ export async function runLaneStates() {
 			await page.close();
 		}
 		console.log(
-			"PASS: Runners summary, queue links, runner details, historical runners on a phone; empty and error reports",
+			"PASS: Computers headline, queue links, agent details, computers not seen recently on a phone; empty and error reports",
 		);
 	});
 }
@@ -441,7 +437,7 @@ export async function runLaneActivity(theme: "light" | "dark") {
 				}),
 			);
 
-			await page.goto(`${origin}/work/capacity?view=runners`);
+			await page.goto(`${origin}/computers`);
 			await page.locator('[data-runner-row="service-busy"]').waitFor();
 			await page.locator('[data-runner-row="service-idle"]').waitFor();
 			await page.locator('[data-runner-row="service-stopped"]').waitFor();
@@ -457,6 +453,6 @@ export async function runLaneActivity(theme: "light" | "dark") {
 			});
 			await page.close();
 		}
-		console.log(`PASS: Runners activity states in ${theme} theme`);
+		console.log(`PASS: Computers activity states in ${theme} theme`);
 	});
 }

@@ -3,14 +3,13 @@ import {
 	OfficeConfigSchema,
 } from "@tedix/api-contract/schemas/os-session-apps";
 import { selectedWorkApp, workHomeSearch } from "./work-home-search";
-import { workCapacitySearch } from "./work-route-search";
 
 type WorkApp = {
 	gadget: { id: string };
 	manifest: { entry?: string; config?: unknown };
 };
 export type AgentTab = {
-	id: "office" | "agents" | "runners" | "capacity" | "budgets";
+	id: "office" | "agents";
 	label: string;
 	href: string;
 	active: boolean;
@@ -60,41 +59,12 @@ export function workAgentNavigation(
 			),
 		});
 	}
-	const onCapacityPath = path === "/work/capacity";
-	const capacitySearch = onCapacityPath
-		? workCapacitySearch(search)
-		: undefined;
-	const runners = onCapacityPath && capacitySearch?.view === "runners";
-	const budgets = capacitySearch?.view === "budgets";
-	const capacity = onCapacityPath && !runners && !budgets;
-	tabs.push(
-		{
-			id: "runners",
-			label: "Runners",
-			active: runners,
-			href: "/work/capacity?view=runners",
-		},
-		{
-			id: "capacity",
-			label: "Capacity",
-			active: capacity,
-			href: capacity ? href(path, capacitySearch!) : "/work/capacity",
-		},
-		{
-			id: "budgets",
-			label: "Budgets",
-			active: budgets,
-			href: budgets
-				? href(path, capacitySearch!)
-				: "/work/capacity?view=budgets",
-		},
-	);
 	return {
 		tabs,
 		active: tabs.some((tab) => tab.active),
 		href:
 			tabs.find((tab) => tab.active)?.href ??
 			tabs.find((tab) => tab.id === "agents")?.href ??
-			tabs[0]!.href,
+			tabs[0]?.href,
 	};
 }

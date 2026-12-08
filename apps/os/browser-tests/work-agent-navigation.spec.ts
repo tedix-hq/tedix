@@ -4,11 +4,11 @@ import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
 // Journey: on a desktop, someone moves between the Agents tabs (Needs you,
-// Sessions, Runners, Capacity, Budgets) by arrow keys, Enter and clicks, opens the More
-// views menu, and Back returns them to the exact Sessions view. On a phone, an
-// organization without the Office, Agents and Outbound apps sees only Runners
-// Capacity and Budgets as 44px tabs, More views offers only what it can open and closes
-// after a choice, and the Agents app explains it is unavailable.
+// Sessions) by arrow keys and Enter, opens the More views menu, opens
+// Computers from the sidebar and its Limits tab, and Back returns them to the
+// exact Sessions view. On a phone, an organization without the Office, Agents
+// and Outbound apps sees no Agents tabs, More views offers only what it can
+// open and closes after a choice, and the Agents app explains it is unavailable.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/agent-navigation/", import.meta.url).pathname;
@@ -24,9 +24,6 @@ try {
 	assert.deepEqual(await nav.getByRole("tab").allTextContents(), [
 		"Needs you",
 		"Sessions",
-		"Runners",
-		"Capacity",
-		"Budgets",
 	]);
 	assert.equal(
 		await nav.locator('[aria-current="page"]').innerText(),
@@ -79,53 +76,22 @@ try {
 	await page.screenshot({
 		path: `${evidence}/agents-tabs-sessions-${width}.png`,
 	});
-	await nav.getByRole("tab", { name: "Runners", exact: true }).click();
 	await page
-		.getByRole("heading", { level: 1, name: "Runners", exact: true })
-		.waitFor();
-	assert.equal(await page.locator("[data-workspace-app-entry]").count(), 0);
-	assert.equal(
-		await nav.locator('[aria-current="page"]').innerText(),
-		"Runners",
-	);
-	assert.ok(
-		await page.evaluate(
-			() => document.documentElement.scrollWidth <= innerWidth,
-		),
-	);
-	await page.screenshot({
-		path: `${evidence}/agents-tabs-runners-${width}.png`,
-	});
-	await nav.getByRole("tab", { name: "Capacity", exact: true }).click();
-	await page
-		.getByRole("heading", { level: 1, name: "Capacity", exact: true })
-		.waitFor();
-	assert.equal(await page.locator("[data-workspace-app-entry]").count(), 0);
-	assert.equal(
-		await nav.locator('[aria-current="page"]').innerText(),
-		"Capacity",
-		"Budgets",
-	);
-	assert.ok(
-		await page.evaluate(
-			() => document.documentElement.scrollWidth <= innerWidth,
-		),
-	);
-	await page.screenshot({
-		path: `${evidence}/agents-tabs-capacity-${width}.png`,
-	});
-	await page
-		.getByRole("button", { name: "More views: Capacity", exact: true })
+		.getByRole("button", { name: "More views: Agents", exact: true })
 		.click();
 	const menu = page.getByRole("menu");
-	const capacity = menu.getByRole("menuitem", {
-		name: "Capacity",
-		exact: true,
-	});
-	assert.equal(await capacity.getAttribute("aria-current"), "page");
-	assert.equal(await page.title(), "Capacity · Work · Tedix OS");
-	assert.equal(new URL(page.url()).searchParams.has("view"), false);
-	assert.equal(await menu.locator('[data-work-view="agents"]').count(), 1);
+	assert.equal(
+		await menu
+			.locator('[data-work-view="agents"]')
+			.getAttribute("aria-current"),
+		"page",
+	);
+	// Computers, Limits and Budgets live outside Work now.
+	for (const name of ["Capacity", "Budgets", "Runners"])
+		assert.equal(
+			await menu.getByRole("menuitem", { name, exact: true }).count(),
+			0,
+		);
 	// Every entry is named by its view; the sentence under it is its description.
 	const items = menu.getByRole("menuitem");
 	assert.equal(
@@ -146,9 +112,32 @@ try {
 		"Messages and documents to check before they go out.",
 	);
 	await page.keyboard.press("Escape");
+	await page.getByRole("link", { name: "Computers", exact: true }).click();
+	await page
+		.getByRole("heading", { level: 1, name: "Computers", exact: true })
+		.waitFor();
+	const sections = page.getByRole("group", {
+		name: "Computers sections",
+		exact: true,
+	});
+	assert.deepEqual(await sections.getByRole("tab").allTextContents(), [
+		"Computers",
+		"Limits",
+	]);
+	await sections.getByRole("tab", { name: "Limits", exact: true }).click();
+	await page
+		.getByRole("heading", { level: 2, name: "Shared limits", exact: true })
+		.waitFor();
+	assert.equal(new URL(page.url()).pathname, "/computers/limits");
+	assert.ok(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth <= innerWidth,
+		),
+	);
+	await page.screenshot({ path: `${evidence}/computers-limits-${width}.png` });
 	await page.goBack();
 	await page
-		.getByRole("heading", { level: 1, name: "Runners", exact: true })
+		.getByRole("heading", { level: 1, name: "Computers", exact: true })
 		.waitFor();
 	await page.goBack();
 	await page.locator('[data-workspace-app-entry="agents"]').waitFor();
@@ -157,9 +146,6 @@ try {
 		await nav.locator('[aria-current="page"]').innerText(),
 		"Sessions",
 	);
-	await page.goto(`${server.origin}/work/capacity?view=resources`);
-	await page.getByRole("heading", { name: "Capacity", exact: true }).waitFor();
-	assert.equal(new URL(page.url()).searchParams.has("view"), false);
 	await page.getByRole("link", { name: "Brain", exact: true }).click();
 	await page.getByRole("heading", { name: "Brain", exact: true }).waitFor();
 	await page.waitForFunction(() => document.title === "Brain · Tedix OS");
@@ -196,31 +182,23 @@ try {
 			await route.fulfill({ response, json: body });
 		},
 	);
-	await unavailable.goto(`${server.origin}/work/capacity`);
-	const restrictedNav = unavailable.getByRole("navigation", {
-		name: "Agents",
-		exact: true,
-	});
-	await restrictedNav.waitFor();
-	assert.deepEqual(await restrictedNav.getByRole("tab").allTextContents(), [
-		"Runners",
-		"Capacity",
-		"Budgets",
-	]);
-	for (const tab of await restrictedNav.getByRole("tab").all()) {
-		const bounds = await tab.boundingBox();
-		assert.ok(
-			bounds && bounds.height >= 44,
-			"Agents tabs are 44px targets on a phone",
-		);
-	}
+	await unavailable.goto(`${server.origin}/work?view=feed`);
+	await unavailable
+		.getByRole("button", { name: "More views", exact: true })
+		.waitFor();
+	assert.equal(
+		await unavailable
+			.getByRole("navigation", { name: "Agents", exact: true })
+			.count(),
+		0,
+	);
 	// The menu offers only what this organization can open.
 	await unavailable
-		.getByRole("button", { name: "More views: Capacity", exact: true })
+		.getByRole("button", { name: "More views", exact: true })
 		.click();
 	const restrictedMenu = unavailable.getByRole("menu");
 	await restrictedMenu
-		.getByRole("menuitem", { name: "Capacity", exact: true })
+		.getByRole("menuitem", { name: "Projects", exact: true })
 		.waitFor();
 	assert.equal(
 		await restrictedMenu
@@ -245,7 +223,7 @@ try {
 			.getByRole("button", { name: `More views: ${name}`, exact: true })
 			.click();
 		await restrictedMenu
-			.getByRole("menuitem", { name: "Capacity", exact: true })
+			.getByRole("menuitem", { name: "Projects", exact: true })
 			.waitFor();
 	}
 	await unavailable.keyboard.press("Escape");

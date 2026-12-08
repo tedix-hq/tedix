@@ -15,7 +15,7 @@ const agents = {
 };
 
 describe("Agents navigation", () => {
-	it("links only valid viewer-visible app instances and retains Capacity without installing apps", () => {
+	it("links only valid viewer-visible app instances", () => {
 		const invalid = {
 			...agents,
 			manifest: { ...agents.manifest, config: { version: 2 } },
@@ -23,25 +23,15 @@ describe("Agents navigation", () => {
 		const navigation = workAgentNavigation([invalid, office], "/work", {
 			app: "office",
 		});
-		expect(navigation.tabs.map((tab) => tab.label)).toEqual([
-			"Needs you",
-			"Runners",
-			"Capacity",
-			"Budgets",
-		]);
+		expect(navigation.tabs.map((tab) => tab.label)).toEqual(["Needs you"]);
 		expect(navigation.tabs[0]).toMatchObject({
 			active: true,
 			href: "/work?app=office",
 		});
-		expect(workAgentNavigation([], "/work/capacity", {}).tabs).toHaveLength(3);
-		expect(
-			workAgentNavigation([], "/work/capacity", { view: "runners" }).tabs.find(
-				(tab) => tab.active,
-			),
-		).toMatchObject({
-			id: "runners",
-			label: "Runners",
-			href: "/work/capacity?view=runners",
+		expect(workAgentNavigation([], "/work", {})).toMatchObject({
+			tabs: [],
+			active: false,
+			href: undefined,
 		});
 		expect(workAgentNavigation([], "/work", { view: "feed" }).active).toBe(
 			false,
@@ -81,30 +71,5 @@ describe("Agents navigation", () => {
 			second.manifest.config,
 		);
 		expect(workHomeSearch({ app: "arbitrary-text" })).toEqual({});
-	});
-
-	it("retains active Capacity filters and has a single active destination", () => {
-		const navigation = workAgentNavigation(
-			[office, agents],
-			"/work/capacity/",
-			{
-				view: "budgets",
-				exhausted: true,
-				resourceKey: "review.pool",
-				saturated: false,
-			},
-		);
-		expect(navigation.tabs.map((tab) => tab.label)).toEqual([
-			"Needs you",
-			"Sessions",
-			"Runners",
-			"Capacity",
-			"Budgets",
-		]);
-		expect(navigation.tabs.filter((tab) => tab.active)).toHaveLength(1);
-		expect(navigation.href).toBe(
-			"/work/capacity?resourceKey=review.pool&saturated=false&view=budgets&exhausted=true",
-		);
-		expect(navigation.tabs[1]?.href).toBe(`/work?app=${agents.gadget.id}`);
 	});
 });

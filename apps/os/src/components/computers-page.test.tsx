@@ -4,7 +4,7 @@ import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatc
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { WorkRunnersPage } from "./work-runners-page";
+import { ComputersPage } from "./computers-page";
 
 const api = vi.hoisted(() => ({
 	listHealth: vi.fn(),
@@ -63,7 +63,7 @@ async function renderPage() {
 	await act(async () => {
 		root.render(
 			<QueryClientProvider client={client}>
-				<WorkRunnersPage />
+				<ComputersPage />
 			</QueryClientProvider>,
 		);
 	});
@@ -106,7 +106,7 @@ const busyReport: DispatcherHealthReport = {
 			current: [
 				{
 					id: "7226ce95-11c5-49c0-826a-f684fe7a8cc0",
-					title: "Deliver Runners view",
+					title: "Deliver the Computers view",
 					phase: "working",
 					nativeActivity: {
 						state: "tool_running",
@@ -175,8 +175,8 @@ const idleReport: DispatcherHealthReport = {
 	},
 };
 
-describe("WorkRunnersPage", () => {
-	it("renders busy and idle rows without fillers and opens runner details", async () => {
+describe("ComputersPage", () => {
+	it("opens on a plain headline, renders busy and idle agents without fillers and opens details", async () => {
 		api.listHealth.mockResolvedValue({
 			reportedAt: nowIso,
 			data: [busyReport, idleReport],
@@ -190,8 +190,11 @@ describe("WorkRunnersPage", () => {
 		const container = await renderPage();
 		const text = container.textContent ?? "";
 
+		expect(
+			container.querySelector("[data-computers-headline]")?.textContent,
+		).toBe("1 computer · 1 agent working on 1 task");
 		expect(text).toContain("OpenCode");
-		expect(text).toContain("Deliver Runners view");
+		expect(text).toContain("Deliver the Computers view");
 		expect(text).toContain("Tedi");
 		expect(text).toContain("Idle");
 		expect(text).not.toContain("Not reported");
@@ -217,12 +220,11 @@ describe("WorkRunnersPage", () => {
 			'[data-runner-details="lane-opencode"]',
 		);
 		expect(toggle.getAttribute("aria-controls")).toBe(detail?.id);
-		expect(detail?.textContent).toContain("Coordinator hold");
+		expect(detail?.textContent).toContain("Paused");
 		expect(detail?.textContent).toContain("Waiting for verified parity");
 		expect(detail?.textContent).toContain("Totals (3):");
-		expect(detail?.textContent).toContain(
-			"Sample: showing 1 of 3 skipped tasks",
-		);
+		expect(detail?.textContent).toContain("Showing 1 of 3 tasks passed on");
+		expect(text).not.toMatch(/runner|skipped|held|coordinator/i);
 	});
 
 	it("renders typed retry times for parked skips, handles older reports without <time>, and separates sample from totals", async () => {
@@ -272,7 +274,7 @@ describe("WorkRunnersPage", () => {
 
 		const container = await renderPage();
 		const row = container.querySelector('[data-runner-row="lane-opencode"]');
-		expect(row?.textContent).toContain("28 skipped");
+		expect(row?.textContent).toContain("28 passed on");
 
 		const toggle = container.querySelector<HTMLButtonElement>(
 			'button[aria-label="Show details for OpenCode"]',
@@ -286,16 +288,16 @@ describe("WorkRunnersPage", () => {
 		);
 		const text = detail?.textContent ?? "";
 		expect(text).toContain("Totals (28):");
-		expect(text).toContain("23 no coordinator");
+		expect(text).toContain("23 not assigned yet");
 		expect(text).toContain("5 other");
-		expect(text).toContain("Sample: showing 2 of 28 skipped tasks");
+		expect(text).toContain("Showing 2 of 28 tasks passed on");
 		expect(text).toContain("Retry in 2h");
 		expect(text).toContain("Recheck time not reported by runner");
 		expect(text).not.toContain("<time>");
 		expect(detail?.querySelector(`time[datetime="${retryAt}"]`)).not.toBeNull();
 	});
 
-	it("distinguishes runner slots and shows the latest provider quota once in the machine header", async () => {
+	it("names agents by their tool, numbers repeat sessions and shows the latest plan use once per computer", async () => {
 		const resetAt = new Date(Date.now() + 4 * 86_400_000);
 		const observedAt = Date.parse(nowIso);
 		const weekly = {
@@ -369,36 +371,61 @@ describe("WorkRunnersPage", () => {
 				stoppedReport,
 			],
 		});
+		// The hosted sessions run Codex, read from their running Attempt.
 		api.listAttempts.mockResolvedValue({
-			data: [],
+			data: [
+				{
+					attempt: {
+						id: "66666666-6666-4666-8666-666666666666",
+						executorType: "external_agent",
+						executorId: "77777777-7777-4777-8777-777777777777",
+						externalSessionKey: "thread-host:session-1",
+						runtimeState: "running",
+						outcome: null,
+						startedAt: nowIso,
+						finishedAt: null,
+						summary: null,
+						metadata: { routing: { modelProvider: "codex" } },
+					},
+					workItem: {
+						id: busyReport.duty!.activity!.current[0]!.id,
+						title: "Deliver the Computers view",
+					},
+				},
+			],
 			nextCursor: null,
 			hasMore: false,
 		});
 
 		const container = await renderPage();
-		const quota = container.querySelector('[aria-label="Provider quota"]');
-		expect(quota?.textContent).toContain("Claude Code");
+		const quota = container.querySelector(
+			'[aria-label="Plan use on Studio Mac"]',
+		);
+		expect(quota?.querySelectorAll("li")).toHaveLength(2);
+		expect(quota?.textContent).toContain("Claude Code · Weekly");
+		expect(quota?.textContent).toContain("86% left");
+		expect(quota?.textContent).toContain("Claude Code · Weekly · Fable");
+		expect(quota?.textContent).toContain("90% left");
 		expect(quota?.textContent).toContain("Max plan");
-		expect(quota?.textContent).toContain("Weekly: 86% left");
-		expect(quota?.textContent).toContain("Weekly · Fable: 90% left");
 		expect(quota?.textContent).toContain("resets in 4d");
 		expect(
 			quota?.querySelectorAll(`time[datetime="${resetAt.toISOString()}"]`),
 		).toHaveLength(2);
-		expect(container.textContent).not.toContain("Weekly: 90% left");
 
 		const first = container.querySelector('[data-runner-row="thread-a"]');
 		const second = container.querySelector('[data-runner-row="thread-b"]');
-		expect(first?.textContent).toContain("Thread host · Slot 1");
-		expect(second?.textContent).toContain("Thread host · Slot 2");
+		expect(first?.querySelector("button")?.textContent).toBe("Codex");
+		expect(second?.querySelector("button")?.textContent).toBe(
+			"Codex · 2nd session",
+		);
 		expect(container.querySelector("table")?.textContent).not.toContain(
-			"Weekly:",
+			"Weekly",
 		);
 
 		const stopped = container.querySelector('[data-runner-row="lane-devin"]');
 		expect(stopped?.textContent).toContain("Stopped");
 		expect(stopped?.textContent).not.toContain("Starting");
-		expect(stopped?.textContent).not.toContain("Deliver Runners view");
+		expect(stopped?.textContent).not.toContain("Deliver the Computers view");
 		expect(stopped?.textContent).not.toContain("more running");
 	});
 });

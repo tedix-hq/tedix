@@ -70,7 +70,7 @@ describe("Work views registry", () => {
 		);
 		expect(ids([])).toEqual(withoutApps);
 		expect(withoutApps).toEqual(
-			expect.arrayContaining(["projects", "goals", "capacity"]),
+			expect.arrayContaining(["projects", "goals", "admission"]),
 		);
 		expect(ids(["tedix:app/outbound-review"])).toContain("outbound");
 		expect(ids(["tedix:app/outbound-review"])).not.toContain("office");

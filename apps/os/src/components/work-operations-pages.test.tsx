@@ -57,9 +57,10 @@ import {
 } from "./work-operations-shared";
 import { WorkCasesRoute } from "./work-cases-pages";
 import { WorkApprovalsPage } from "./work-approvals-page";
-import { BudgetScopeLink, ResourceHolders } from "./work-capacity-page";
+import { LimitHolders } from "./computer-limits-page";
+import { BudgetScopeLink } from "./usage-budgets";
 import {
-	workCapacitySearch,
+	computerLimitsSearch,
 	workInteractionsSearch,
 } from "@/lib/work-route-search";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
@@ -1019,46 +1020,19 @@ describe("scheduler truncation warnings", () => {
 	});
 });
 
-describe("Work request and capacity navigation", () => {
-	it("opens all resources by default and preserves the full-resource filter and exact-resource journeys", () => {
-		expect(workCapacitySearch({})).toEqual({
+describe("Work request and shared limit navigation", () => {
+	it("opens all shared limits by default and keeps the full filter and exact-limit journeys", () => {
+		expect(computerLimitsSearch({})).toEqual({
 			resourceKey: undefined,
-			view: undefined,
-			exhausted: false,
-			saturated: false,
+			full: undefined,
 		});
-		expect(workCapacitySearch({ saturated: "false" })).toEqual({
-			resourceKey: undefined,
-			view: undefined,
-			exhausted: false,
-			saturated: false,
-		});
-		expect(workCapacitySearch({ saturated: false }).saturated).toBe(false);
-		expect(workCapacitySearch({ resourceKey: "release:os" })).toEqual({
-			resourceKey: "release:os",
-			view: undefined,
-			exhausted: false,
-			saturated: false,
-		});
+		expect(computerLimitsSearch({ full: "false" }).full).toBeUndefined();
 		expect(
-			workCapacitySearch({ resourceKey: "release:os", saturated: "true" })
-				.saturated,
-		).toBe(true);
-		expect(workCapacitySearch({ resourceKey: "x".repeat(301) })).toEqual({
-			resourceKey: undefined,
-			view: undefined,
-			exhausted: false,
-			saturated: false,
-		});
-	});
-
-	it("validates budget focus without changing exact resource navigation", () => {
+			computerLimitsSearch({ resourceKey: "release:os", full: "true" }),
+		).toEqual({ resourceKey: "release:os", full: true });
 		expect(
-			workCapacitySearch({ view: "budgets", exhausted: "true" }),
-		).toMatchObject({ view: "budgets", exhausted: true });
-		expect(
-			workCapacitySearch({ view: "invalid", exhausted: "invalid" }),
-		).toMatchObject({ view: undefined, exhausted: false });
+			computerLimitsSearch({ resourceKey: "x".repeat(301) }).resourceKey,
+		).toBeUndefined();
 	});
 
 	it("renders the request detail on a direct nested URL", async () => {
@@ -1209,7 +1183,7 @@ describe("Work request and capacity navigation", () => {
 
 	it("links the holding Work and distinguishes truncated or unavailable reservations", () => {
 		const html = renderToStaticMarkup(
-			<ResourceHolders
+			<LimitHolders
 				names={
 					new Map([["external_agent:principal-1", "Codex implementation"]])
 				}
@@ -1241,7 +1215,7 @@ describe("Work request and capacity navigation", () => {
 		expect(html).toContain("start your work again");
 		expect(
 			renderToStaticMarkup(
-				<ResourceHolders
+				<LimitHolders
 					names={new Map()}
 					activeReserved={1}
 					details={{ holders: [] }}
@@ -1250,7 +1224,7 @@ describe("Work request and capacity navigation", () => {
 		).toContain("the Work Item using it could not be found");
 		expect(
 			renderToStaticMarkup(
-				<ResourceHolders names={new Map()} activeReserved={1} details={{}} />,
+				<LimitHolders names={new Map()} activeReserved={1} details={{}} />,
 			),
 		).toContain("Could not load who is using this");
 	});

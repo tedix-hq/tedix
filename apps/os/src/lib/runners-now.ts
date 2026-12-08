@@ -2,6 +2,7 @@ import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatc
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import {
 	groupRunnerProblems,
+	isAgentLane,
 	isStaleRunnerReport,
 	type RunnerProblemGroup,
 	runnerStatus,
@@ -10,8 +11,8 @@ import {
 export type RunnersNowAction = { label: string; href: string };
 
 /**
- * The one answer the runner pages open with: whether runners can pick up Work
- * right now, and the next thing a person has to do about it.
+ * The one answer agent status opens with: whether agents on your computers
+ * can pick up Work right now, and the next thing a person has to do about it.
  */
 export type RunnersNow = {
 	state: "taking" | "not_taking" | "unknown" | "none";
@@ -25,9 +26,9 @@ export type RunnersNow = {
 	/** Every other open problem, in the order the page should list them. */
 	otherProblems: RunnerProblemGroup[];
 	counts: string[];
-	/** When a reporting runner last picked up a task. */
+	/** When a reporting agent last picked up a task. */
 	lastPickedUpAt: string | null;
-	/** Set only when no runner is reporting: when the newest report was made. */
+	/** Set only when no agent is reporting: when the newest report was made. */
 	lastReportedAt: string | null;
 };
 
@@ -47,7 +48,7 @@ function isScheduledCheck(report: DispatcherHealthReport): boolean {
 	);
 }
 
-/** A runner that reports as up can still fail every pickup on a shared fault. */
+/** An agent that reports as up can still fail every pickup on a shared fault. */
 function hasSharedFault(report: DispatcherHealthReport): boolean {
 	return Boolean(
 		sharedRunnerProblem(report.duty?.lastProblem ?? "") ??
@@ -67,25 +68,25 @@ function newest(values: Iterable<string | null | undefined>): string | null {
 function nextStep(problem: RunnerProblemGroup): string {
 	switch (problem.id) {
 		case "shared_sign_in":
-			return "Reconnect the affected runners in the Tedix app.";
+			return "Sign the affected agents in again in the Tedix app.";
 		case "shared_server":
-			return "Check admission for the server problem affecting runners.";
+			return "See what the Tedix server problem is and when it started.";
 		case "runner_down":
-			return "Check runner setup on the affected computers and restart any runners that should be active.";
+			return "Check setup on the affected computers and restart any agents that should be running.";
 		case "waiting_on_person":
 			return "Answer the open questions so those tasks can continue.";
 		case "approval_required":
 			return "Review the approvals needed to start Work.";
 		case "coordinator_hold":
-			return "Review the held tasks to see what they need to continue.";
+			return "Review the paused tasks to see what they need to continue.";
 		case "quota_limit":
-			return "Check which runners are near their usage limit and whether a budget needs to change.";
+			return "Check which agents are near their plan limit and whether a spending limit needs to change.";
 		case "parked_failures":
 			return "Review the tasks paused after repeated failures.";
 		case "access_unverified":
 			return "Check the connections needed by the affected tasks.";
 		default:
-			return "Review the runner check in admission.";
+			return "See what the scheduled check found.";
 	}
 }
 
@@ -94,12 +95,14 @@ export function summarizeRunnersNow(
 	now: number,
 	problems = groupRunnerProblems(reports, now),
 ): RunnersNow {
-	const runners = reports.filter((report) => !isScheduledCheck(report));
+	const runners = reports.filter(
+		(report) => isAgentLane(report) && !isScheduledCheck(report),
+	);
 	if (runners.length === 0) {
 		return {
 			state: "none",
 			variant: "default",
-			title: "No runners are set up",
+			title: "No computers are set up",
 			description:
 				"Nothing picks up Work until a computer is set up to run tasks for this organization.",
 			action: SET_UP,
@@ -116,15 +119,15 @@ export function summarizeRunnersNow(
 		return {
 			state: "unknown",
 			variant: "alert",
-			title: "Runners have stopped reporting",
+			title: "Computers have stopped reporting",
 			description:
-				"No runner has reported recently, so new Work is probably not being picked up. Check that the Tedix app is running on a runner computer.",
-			action: { label: "Check runner setup", href: "/install" },
+				"No computer has reported recently, so new Work is probably not being picked up. Check that the Tedix app is running.",
+			action: { label: "Check setup", href: "/install" },
 			leadProblemId: "stale_runners",
 			otherProblems: problems.filter(
 				(problem) => problem.id !== "stale_runners",
 			),
-			counts: [`${plural(runners.length, "runner")} last seen`],
+			counts: [`${plural(runners.length, "agent")} last seen`],
 			lastPickedUpAt: null,
 			lastReportedAt: newest(
 				runners.map((report) => report.duty?.observedAt ?? report.observedAt),
@@ -138,7 +141,10 @@ export function summarizeRunnersNow(
 	let down = 0;
 	for (const report of fresh) {
 		const status = runnerStatus(report, now);
-		const up = status.kind === "busy" || status.kind === "idle";
+		const up =
+			status.kind === "busy" ||
+			status.kind === "idle" ||
+			status.kind === "needs_you";
 		if (!up || hasSharedFault(report)) {
 			down++;
 		} else if (status.kind === "busy") {
@@ -154,7 +160,7 @@ export function summarizeRunnersNow(
 	}
 	const computers = new Set(fresh.map((report) => report.reporterId)).size;
 	const counts = [
-		`${plural(fresh.length, "runner")} on ${plural(computers, "computer")}`,
+		`${plural(fresh.length, "agent")} on ${plural(computers, "computer")}`,
 		working > 0
 			? `${working} working on ${plural(tasks, "task")}`
 			: "none working",
@@ -169,13 +175,13 @@ export function summarizeRunnersNow(
 		return {
 			state: "not_taking",
 			variant: "error",
-			title: "Runners are not taking Work",
+			title: "Agents are not taking Work",
 			description: lead
 				? nextStep(lead)
-				: "Check the Tedix app on a runner computer to see when it can start picking up Work.",
+				: "Check the Tedix app on your computers to see when agents can start picking up Work.",
 			action: lead
 				? { label: lead.actionLabel, href: lead.actionHref }
-				: { label: "Check runner setup", href: "/install" },
+				: { label: "Check setup", href: "/install" },
 			leadProblemId: lead?.id ?? null,
 			otherProblems: problems.filter((problem) => problem !== lead),
 			counts,
@@ -188,10 +194,10 @@ export function summarizeRunnersNow(
 	return {
 		state: "taking",
 		variant: "default",
-		title: "Runners are taking Work",
+		title: "Agents are taking Work",
 		description: lead
 			? nextStep(lead)
-			: "Runners pick up accepted Work on their own.",
+			: "Agents pick up accepted Work on their own.",
 		action: lead ? { label: lead.actionLabel, href: lead.actionHref } : null,
 		leadProblemId: lead?.id ?? null,
 		otherProblems: problems.slice(1),

@@ -63,9 +63,9 @@ const routePaths = [
 	),
 ];
 
-/** Old addresses kept as route files that only redirect to their new page. */
-const REDIRECT_ONLY_ROUTES = new Set([
-	"/compute", // → /usage
+/** Route files that are never a page of their own. */
+const NON_PAGE_ROUTES = new Set([
+	"/$", // an unknown address, shown inside the tenant shell
 ]);
 
 describe("OS page table integrity", () => {
@@ -91,10 +91,7 @@ describe("OS page table integrity", () => {
 		for (const page of OS_PAGES)
 			expect(routePaths, page.id).toContain(page.path);
 		for (const path of routePaths) {
-			// The catch-all only shows "Page not found"; it is not a page.
-			if (path === "/$") continue;
-			// A route that only redirects is never shown, so it has no page entry.
-			if (REDIRECT_ONLY_ROUTES.has(path)) {
+			if (NON_PAGE_ROUTES.has(path)) {
 				expect(matchOsPage(path), path).toBeUndefined();
 				continue;
 			}

@@ -25,7 +25,7 @@ import { OS_COPY } from "@/shared/os-copy";
 
 function viewLink(view: WorkView, tabHref: string | undefined) {
 	if (tabHref) return <OsRouterLink to={tabHref} />;
-	return view.to === "/work" || view.to === "/work/capacity" ? (
+	return view.to === "/work" ? (
 		<OsRouterLink to={view.to} search={view.search} />
 	) : (
 		<OsRouterLink to={view.to} />
@@ -38,7 +38,7 @@ function viewLink(view: WorkView, tabHref: string | undefined) {
  * into a tab bar.
  *
  * It lists only what opens: a view backed by a Work app appears once that app
- * is installed. Capacity is available without an installed Work app.
+ * is installed.
  */
 export function WorkMoreViewsMenu({
 	apps,

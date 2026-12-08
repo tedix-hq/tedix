@@ -181,7 +181,7 @@ export const CALL_COSTS = [
 	),
 ];
 
-// --- Tedix credits (/admin/billing, /compute) ---
+// --- Tedix credits (/admin/billing, /usage) ---
 // Literals, not contract imports: vite.config.ts loads fixtures under raw Node.
 
 const creditNow = new Date();

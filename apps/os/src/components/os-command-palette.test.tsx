@@ -302,7 +302,7 @@ describe("Work view commands", () => {
 		expect(commands.some((c) => matchesCommand(c, "go to projects"))).toBe(
 			true,
 		);
-		expect(commands.some((c) => matchesCommand(c, "budgets"))).toBe(true);
+		expect(commands.some((c) => matchesCommand(c, "admission"))).toBe(true);
 	});
 });
 
@@ -788,7 +788,7 @@ describe("mounted palette resource states", () => {
 		await mount();
 		await openPalette();
 		await settled();
-		expect(document.body.textContent).toContain("Go to Capacity");
+		expect(document.body.textContent).toContain("Go to Admission");
 		expect(document.body.textContent).not.toContain("Go to Outbound review");
 		expect(document.body.textContent).not.toContain("Go to Office");
 

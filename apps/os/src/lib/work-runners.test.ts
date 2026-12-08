@@ -135,15 +135,15 @@ describe("parseSkipReason", () => {
 			parseSkipReason("Coordinator hold: Waiting for verified parity"),
 		).toEqual({
 			category: "coordinator_hold",
-			badgeLabel: "Coordinator hold",
+			badgeLabel: "Paused",
 			detail: "Waiting for verified parity",
 			explicitHoldReason: "Waiting for verified parity",
 		});
 
 		expect(parseSkipReason("Coordinator hold")).toEqual({
 			category: "coordinator_hold",
-			badgeLabel: "Coordinator hold",
-			detail: "Held by coordinator",
+			badgeLabel: "Paused",
+			detail: "Paused until Tedix assigns it",
 			explicitHoldReason: undefined,
 		});
 	});
@@ -203,9 +203,9 @@ describe("summarizeRunnerSkips", () => {
 			totalCount: 28,
 			idleTotal: 28,
 			isSampled: true,
-			sampleLabel: "Sample: showing 20 of 28 skipped tasks",
-			rowBadgeLabel: "28 skipped",
-			idleBreakdown: ["23 no coordinator", "5 other"],
+			sampleLabel: "Showing 20 of 28 tasks passed on",
+			rowBadgeLabel: "28 passed on",
+			idleBreakdown: ["23 not assigned yet", "5 other"],
 		});
 	});
 });
@@ -265,13 +265,13 @@ describe("groupRunnerProblems", () => {
 			"coordinator_hold",
 		]);
 		expect(problems[1]).toMatchObject({
-			title: "3 tasks waiting on a person",
+			title: "3 tasks waiting for you",
 			actionLabel: "Answer 3 open questions",
 			actionHref: "/work/interactions",
 		});
 		expect(problems[2]).toMatchObject({
-			title: "1 task on coordinator hold",
-			actionLabel: "Review held work",
+			title: "1 task paused by Tedix",
+			actionLabel: "Review paused work",
 			actionHref: "/work/admission",
 		});
 		expect(problems[2]?.description).toContain("Waiting for verified parity");
@@ -298,9 +298,9 @@ describe("summarizeRunnersNow", () => {
 		expect(summarizeRunnersNow([faulted], NOW)).toMatchObject({
 			state: "not_taking",
 			variant: "error",
-			description: "Check admission for the server problem affecting runners.",
+			description: "See what the Tedix server problem is and when it started.",
 			leadProblemId: "shared_server",
-			action: { label: "Check server fault", href: "/work/admission" },
+			action: { label: "See details", href: "/work/admission" },
 			otherProblems: [],
 		});
 
@@ -321,7 +321,7 @@ describe("summarizeRunnersNow", () => {
 			state: "taking",
 			variant: "default",
 			leadProblemId: "runner_down",
-			action: { label: "Check runner setup", href: "/install" },
+			action: { label: "Check setup", href: "/install" },
 		});
 		expect(mixed.otherProblems.map((problem) => problem.id)).toEqual([
 			"waiting_on_person",
@@ -376,7 +376,7 @@ describe("runnerStatus and outcomes", () => {
 
 		expect(runnerStatus(busy, NOW)).toMatchObject({
 			kind: "busy",
-			label: "Working · 2",
+			label: "Working",
 		});
 		expect(runnerStatus(idle, NOW)).toMatchObject({
 			kind: "idle",

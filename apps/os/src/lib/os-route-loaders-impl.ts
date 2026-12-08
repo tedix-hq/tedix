@@ -97,7 +97,6 @@ import {
 	workRecoveryProjectionQueryOptions,
 	workReadinessProjectionQueryOptions,
 	workApprovalsQueryOptions,
-	workBudgetEnvelopesQueryOptions,
 	workCaseListQueryOptions,
 	workFleetQueryOptions,
 	dispatcherHealthQueryOptions,
@@ -768,22 +767,18 @@ export async function prefetchWorkApprovalsRoute(queryClient: QueryClient) {
 	]);
 }
 
-export async function prefetchWorkCapacityRoute(
-	queryClient: QueryClient,
-	view: "resources" | "budgets" | "runners" = "resources",
-) {
-	// Each view waits only for the reads it shows. Runners opens on runner
-	// reports; attempts fill in titles and outcomes once they arrive.
-	if (view === "runners") {
-		void queryClient.prefetchQuery(workRunnerAttemptsQueryOptions());
-		await Promise.allSettled([
-			queryClient.ensureQueryData(dispatcherHealthQueryOptions()),
-		]);
-		return;
-	}
+export async function prefetchComputersRoute(queryClient: QueryClient) {
+	// The page opens on computer reports; attempts fill in tool names, titles
+	// and outcomes once they arrive.
+	void queryClient.prefetchQuery(workRunnerAttemptsQueryOptions());
+	await Promise.allSettled([
+		queryClient.ensureQueryData(dispatcherHealthQueryOptions()),
+	]);
+}
+
+export async function prefetchComputerLimitsRoute(queryClient: QueryClient) {
 	await Promise.allSettled([
 		queryClient.ensureQueryData(workResourcePoolsQueryOptions()),
-		queryClient.ensureQueryData(workBudgetEnvelopesQueryOptions()),
 	]);
 }
 

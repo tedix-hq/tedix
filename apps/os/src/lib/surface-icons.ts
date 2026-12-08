@@ -6,6 +6,7 @@ import {
 	ChatCenteredText,
 	CirclesThreePlus,
 	Desktop,
+	DownloadSimple,
 	Files,
 	GridFour,
 	Lightning,
@@ -33,5 +34,6 @@ export const SURFACE_ICONS: Record<
 	audit: ShieldCheck,
 	widget: ChatCenteredText,
 	compute: ChartLineUp,
-	install: Desktop,
+	computers: Desktop,
+	install: DownloadSimple,
 };

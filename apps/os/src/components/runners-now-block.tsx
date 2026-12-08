@@ -18,9 +18,9 @@ import {
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { workRefreshOptions } from "@/lib/work-refresh";
 
-const VIEW_RUNNERS: RunnersNowAction = {
-	label: "View runners",
-	href: "/work/capacity?view=runners",
+const VIEW_COMPUTERS: RunnersNowAction = {
+	label: "View computers",
+	href: "/computers",
 };
 
 function StatusIcon({ summary }: { summary: RunnersNow }) {
@@ -38,7 +38,7 @@ function StatusIcon({ summary }: { summary: RunnersNow }) {
 export function RunnersNowBanner({
 	summary,
 	now,
-	quietAction = VIEW_RUNNERS,
+	quietAction = VIEW_COMPUTERS,
 	children,
 }: {
 	summary: RunnersNow;
@@ -50,7 +50,7 @@ export function RunnersNowBanner({
 	const seen = summary.lastPickedUpAt ?? summary.lastReportedAt;
 	return (
 		<section
-			aria-label="Runner status"
+			aria-label="Agent status"
 			data-runners-now={summary.state}
 			data-runner-problem={summary.leadProblemId ?? undefined}
 			className="grid min-w-0 gap-1.5"
@@ -96,12 +96,12 @@ export function RunnersNowUnavailable({
 	onRetry: () => void;
 }) {
 	return (
-		<section aria-label="Runner status" data-runners-now="unavailable">
+		<section aria-label="Agent status" data-runners-now="unavailable">
 			<Banner
 				variant="alert"
 				icon={<Warning aria-hidden size={18} weight="fill" />}
-				title="Runner status is unavailable"
-				description="Runner reports could not be loaded. Try again to see whether runners are picking up Work."
+				title="Agent status is unavailable"
+				description="Reports from your computers could not be loaded. Try again to see whether agents are picking up Work."
 				action={
 					<BannerAction loading={retrying} onClick={onRetry}>
 						Try again
@@ -145,7 +145,7 @@ export function RunnersNowBlock() {
 			className="h-16"
 			role="status"
 			aria-busy="true"
-			aria-label="Loading runner status"
+			aria-label="Loading agent status"
 		/>
 	);
 }

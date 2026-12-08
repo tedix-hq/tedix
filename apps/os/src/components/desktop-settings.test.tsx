@@ -450,7 +450,7 @@ describe("DesktopSettingsSections", () => {
 		const links = [...container.querySelectorAll("button")].map((button) =>
 			button.textContent?.trim(),
 		);
-		expect(links).toContain("Machines");
+		expect(links).toContain("Computers");
 		expect(links).toContain("Work");
 		expect(links).toContain("Open");
 	});

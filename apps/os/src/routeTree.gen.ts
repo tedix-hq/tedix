@@ -33,7 +33,7 @@ import { Route as SessionTenantAuditRouteImport } from './routes/_session/_tenan
 import { Route as SessionTenantBlueprintsRouteImport } from './routes/_session/_tenant/blueprints'
 import { Route as SessionTenantBrainRouteImport } from './routes/_session/_tenant/brain'
 import { Route as SessionTenantChatRouteImport } from './routes/_session/_tenant/chat'
-import { Route as SessionTenantComputeRouteImport } from './routes/_session/_tenant/compute'
+import { Route as SessionTenantComputersRouteImport } from './routes/_session/_tenant/computers'
 import { Route as SessionTenantInboxRouteImport } from './routes/_session/_tenant/inbox'
 import { Route as SessionTenantInstallRouteImport } from './routes/_session/_tenant/install'
 import { Route as SessionTenantOutputsRouteImport } from './routes/_session/_tenant/outputs'
@@ -60,6 +60,8 @@ import { Route as SessionTenantAdminOrganizationRouteImport } from './routes/_se
 import { Route as SessionTenantAdminPaymentsRouteImport } from './routes/_session/_tenant/admin.payments'
 import { Route as SessionTenantAdminWorkspacesRouteImport } from './routes/_session/_tenant/admin.workspaces'
 import { Route as SessionTenantAppsAppIdRouteImport } from './routes/_session/_tenant/apps_.$appId'
+import { Route as SessionTenantComputersIndexRouteImport } from './routes/_session/_tenant/computers.index'
+import { Route as SessionTenantComputersLimitsRouteImport } from './routes/_session/_tenant/computers.limits'
 import { Route as SessionTenantExploreAppsRouteImport } from './routes/_session/_tenant/explore.apps'
 import { Route as SessionTenantOutputsOutputIdRouteImport } from './routes/_session/_tenant/outputs_.$outputId'
 import { Route as SessionTenantSitesIndexRouteImport } from './routes/_session/_tenant/sites.index'
@@ -71,7 +73,6 @@ import { Route as SessionTenantTeamNewRouteImport } from './routes/_session/_ten
 import { Route as SessionTenantWorkIndexRouteImport } from './routes/_session/_tenant/work.index'
 import { Route as SessionTenantWorkAdmissionRouteImport } from './routes/_session/_tenant/work.admission'
 import { Route as SessionTenantWorkApprovalsRouteImport } from './routes/_session/_tenant/work.approvals'
-import { Route as SessionTenantWorkCapacityRouteImport } from './routes/_session/_tenant/work.capacity'
 import { Route as SessionTenantWorkCasesRouteImport } from './routes/_session/_tenant/work.cases'
 import { Route as SessionTenantWorkInteractionsRouteImport } from './routes/_session/_tenant/work.interactions'
 import { Route as SessionChromeFreeSharedWorkspaceWorkspaceIdRouteImport } from './routes/_session/_chrome-free/shared_.workspace.$workspaceId'
@@ -218,9 +219,9 @@ const SessionTenantChatRoute = SessionTenantChatRouteImport.update({
   path: '/chat',
   getParentRoute: () => SessionTenantRoute,
 } as any)
-const SessionTenantComputeRoute = SessionTenantComputeRouteImport.update({
-  id: '/compute',
-  path: '/compute',
+const SessionTenantComputersRoute = SessionTenantComputersRouteImport.update({
+  id: '/computers',
+  path: '/computers',
   getParentRoute: () => SessionTenantRoute,
 } as any)
 const SessionTenantInboxRoute = SessionTenantInboxRouteImport.update({
@@ -366,6 +367,18 @@ const SessionTenantAppsAppIdRoute = SessionTenantAppsAppIdRouteImport.update({
   path: '/apps/$appId',
   getParentRoute: () => SessionTenantRoute,
 } as any)
+const SessionTenantComputersIndexRoute =
+  SessionTenantComputersIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => SessionTenantComputersRoute,
+  } as any)
+const SessionTenantComputersLimitsRoute =
+  SessionTenantComputersLimitsRouteImport.update({
+    id: '/limits',
+    path: '/limits',
+    getParentRoute: () => SessionTenantComputersRoute,
+  } as any)
 const SessionTenantExploreAppsRoute =
   SessionTenantExploreAppsRouteImport.update({
     id: '/explore/apps',
@@ -426,12 +439,6 @@ const SessionTenantWorkApprovalsRoute =
   SessionTenantWorkApprovalsRouteImport.update({
     id: '/approvals',
     path: '/approvals',
-    getParentRoute: () => SessionTenantWorkRoute,
-  } as any)
-const SessionTenantWorkCapacityRoute =
-  SessionTenantWorkCapacityRouteImport.update({
-    id: '/capacity',
-    path: '/capacity',
     getParentRoute: () => SessionTenantWorkRoute,
   } as any)
 const SessionTenantWorkCasesRoute = SessionTenantWorkCasesRouteImport.update({
@@ -628,7 +635,7 @@ export interface FileRoutesByFullPath {
   '/blueprints': typeof SessionTenantBlueprintsRoute
   '/brain': typeof SessionTenantBrainRoute
   '/chat': typeof SessionTenantChatRoute
-  '/compute': typeof SessionTenantComputeRoute
+  '/computers': typeof SessionTenantComputersRouteWithChildren
   '/inbox': typeof SessionTenantInboxRoute
   '/install': typeof SessionTenantInstallRoute
   '/outputs': typeof SessionTenantOutputsRoute
@@ -654,6 +661,7 @@ export interface FileRoutesByFullPath {
   '/admin/payments': typeof SessionTenantAdminPaymentsRoute
   '/admin/workspaces': typeof SessionTenantAdminWorkspacesRoute
   '/apps/$appId': typeof SessionTenantAppsAppIdRouteWithChildren
+  '/computers/limits': typeof SessionTenantComputersLimitsRoute
   '/explore/apps': typeof SessionTenantExploreAppsRoute
   '/outputs/$outputId': typeof SessionTenantOutputsOutputIdRoute
   '/sites/$siteId': typeof SessionTenantSitesSiteIdRoute
@@ -662,10 +670,10 @@ export interface FileRoutesByFullPath {
   '/team/new': typeof SessionTenantTeamNewRoute
   '/work/admission': typeof SessionTenantWorkAdmissionRoute
   '/work/approvals': typeof SessionTenantWorkApprovalsRoute
-  '/work/capacity': typeof SessionTenantWorkCapacityRoute
   '/work/cases': typeof SessionTenantWorkCasesRouteWithChildren
   '/work/interactions': typeof SessionTenantWorkInteractionsRouteWithChildren
   '/admin/': typeof SessionTenantAdminIndexRoute
+  '/computers/': typeof SessionTenantComputersIndexRoute
   '/sites/': typeof SessionTenantSitesIndexRoute
   '/skills/': typeof SessionTenantSkillsIndexRoute
   '/work/': typeof SessionTenantWorkIndexRoute
@@ -716,7 +724,6 @@ export interface FileRoutesByTo {
   '/blueprints': typeof SessionTenantBlueprintsRoute
   '/brain': typeof SessionTenantBrainRoute
   '/chat': typeof SessionTenantChatRoute
-  '/compute': typeof SessionTenantComputeRoute
   '/inbox': typeof SessionTenantInboxRoute
   '/install': typeof SessionTenantInstallRoute
   '/outputs': typeof SessionTenantOutputsRoute
@@ -739,16 +746,17 @@ export interface FileRoutesByTo {
   '/admin/organization': typeof SessionTenantAdminOrganizationRoute
   '/admin/payments': typeof SessionTenantAdminPaymentsRoute
   '/admin/workspaces': typeof SessionTenantAdminWorkspacesRoute
+  '/computers/limits': typeof SessionTenantComputersLimitsRoute
   '/explore/apps': typeof SessionTenantExploreAppsRoute
   '/outputs/$outputId': typeof SessionTenantOutputsOutputIdRoute
   '/sites/$siteId': typeof SessionTenantSitesSiteIdRoute
   '/team/new': typeof SessionTenantTeamNewRoute
   '/work/admission': typeof SessionTenantWorkAdmissionRoute
   '/work/approvals': typeof SessionTenantWorkApprovalsRoute
-  '/work/capacity': typeof SessionTenantWorkCapacityRoute
   '/work/cases': typeof SessionTenantWorkCasesRouteWithChildren
   '/work/interactions': typeof SessionTenantWorkInteractionsRouteWithChildren
   '/admin': typeof SessionTenantAdminIndexRoute
+  '/computers': typeof SessionTenantComputersIndexRoute
   '/sites': typeof SessionTenantSitesIndexRoute
   '/skills': typeof SessionTenantSkillsIndexRoute
   '/work': typeof SessionTenantWorkIndexRoute
@@ -805,7 +813,7 @@ export interface FileRoutesById {
   '/_session/_tenant/blueprints': typeof SessionTenantBlueprintsRoute
   '/_session/_tenant/brain': typeof SessionTenantBrainRoute
   '/_session/_tenant/chat': typeof SessionTenantChatRoute
-  '/_session/_tenant/compute': typeof SessionTenantComputeRoute
+  '/_session/_tenant/computers': typeof SessionTenantComputersRouteWithChildren
   '/_session/_tenant/inbox': typeof SessionTenantInboxRoute
   '/_session/_tenant/install': typeof SessionTenantInstallRoute
   '/_session/_tenant/outputs': typeof SessionTenantOutputsRoute
@@ -832,6 +840,7 @@ export interface FileRoutesById {
   '/_session/_tenant/admin/payments': typeof SessionTenantAdminPaymentsRoute
   '/_session/_tenant/admin/workspaces': typeof SessionTenantAdminWorkspacesRoute
   '/_session/_tenant/apps_/$appId': typeof SessionTenantAppsAppIdRouteWithChildren
+  '/_session/_tenant/computers/limits': typeof SessionTenantComputersLimitsRoute
   '/_session/_tenant/explore/apps': typeof SessionTenantExploreAppsRoute
   '/_session/_tenant/outputs_/$outputId': typeof SessionTenantOutputsOutputIdRoute
   '/_session/_tenant/sites/$siteId': typeof SessionTenantSitesSiteIdRoute
@@ -840,10 +849,10 @@ export interface FileRoutesById {
   '/_session/_tenant/team_/new': typeof SessionTenantTeamNewRoute
   '/_session/_tenant/work/admission': typeof SessionTenantWorkAdmissionRoute
   '/_session/_tenant/work/approvals': typeof SessionTenantWorkApprovalsRoute
-  '/_session/_tenant/work/capacity': typeof SessionTenantWorkCapacityRoute
   '/_session/_tenant/work/cases': typeof SessionTenantWorkCasesRouteWithChildren
   '/_session/_tenant/work/interactions': typeof SessionTenantWorkInteractionsRouteWithChildren
   '/_session/_tenant/admin/': typeof SessionTenantAdminIndexRoute
+  '/_session/_tenant/computers/': typeof SessionTenantComputersIndexRoute
   '/_session/_tenant/sites/': typeof SessionTenantSitesIndexRoute
   '/_session/_tenant/skills/': typeof SessionTenantSkillsIndexRoute
   '/_session/_tenant/work/': typeof SessionTenantWorkIndexRoute
@@ -897,7 +906,7 @@ export interface FileRouteTypes {
     | '/blueprints'
     | '/brain'
     | '/chat'
-    | '/compute'
+    | '/computers'
     | '/inbox'
     | '/install'
     | '/outputs'
@@ -923,6 +932,7 @@ export interface FileRouteTypes {
     | '/admin/payments'
     | '/admin/workspaces'
     | '/apps/$appId'
+    | '/computers/limits'
     | '/explore/apps'
     | '/outputs/$outputId'
     | '/sites/$siteId'
@@ -931,10 +941,10 @@ export interface FileRouteTypes {
     | '/team/new'
     | '/work/admission'
     | '/work/approvals'
-    | '/work/capacity'
     | '/work/cases'
     | '/work/interactions'
     | '/admin/'
+    | '/computers/'
     | '/sites/'
     | '/skills/'
     | '/work/'
@@ -985,7 +995,6 @@ export interface FileRouteTypes {
     | '/blueprints'
     | '/brain'
     | '/chat'
-    | '/compute'
     | '/inbox'
     | '/install'
     | '/outputs'
@@ -1008,16 +1017,17 @@ export interface FileRouteTypes {
     | '/admin/organization'
     | '/admin/payments'
     | '/admin/workspaces'
+    | '/computers/limits'
     | '/explore/apps'
     | '/outputs/$outputId'
     | '/sites/$siteId'
     | '/team/new'
     | '/work/admission'
     | '/work/approvals'
-    | '/work/capacity'
     | '/work/cases'
     | '/work/interactions'
     | '/admin'
+    | '/computers'
     | '/sites'
     | '/skills'
     | '/work'
@@ -1073,7 +1083,7 @@ export interface FileRouteTypes {
     | '/_session/_tenant/blueprints'
     | '/_session/_tenant/brain'
     | '/_session/_tenant/chat'
-    | '/_session/_tenant/compute'
+    | '/_session/_tenant/computers'
     | '/_session/_tenant/inbox'
     | '/_session/_tenant/install'
     | '/_session/_tenant/outputs'
@@ -1100,6 +1110,7 @@ export interface FileRouteTypes {
     | '/_session/_tenant/admin/payments'
     | '/_session/_tenant/admin/workspaces'
     | '/_session/_tenant/apps_/$appId'
+    | '/_session/_tenant/computers/limits'
     | '/_session/_tenant/explore/apps'
     | '/_session/_tenant/outputs_/$outputId'
     | '/_session/_tenant/sites/$siteId'
@@ -1108,10 +1119,10 @@ export interface FileRouteTypes {
     | '/_session/_tenant/team_/new'
     | '/_session/_tenant/work/admission'
     | '/_session/_tenant/work/approvals'
-    | '/_session/_tenant/work/capacity'
     | '/_session/_tenant/work/cases'
     | '/_session/_tenant/work/interactions'
     | '/_session/_tenant/admin/'
+    | '/_session/_tenant/computers/'
     | '/_session/_tenant/sites/'
     | '/_session/_tenant/skills/'
     | '/_session/_tenant/work/'
@@ -1324,11 +1335,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SessionTenantChatRouteImport
       parentRoute: typeof SessionTenantRoute
     }
-    '/_session/_tenant/compute': {
-      id: '/_session/_tenant/compute'
-      path: '/compute'
-      fullPath: '/compute'
-      preLoaderRoute: typeof SessionTenantComputeRouteImport
+    '/_session/_tenant/computers': {
+      id: '/_session/_tenant/computers'
+      path: '/computers'
+      fullPath: '/computers'
+      preLoaderRoute: typeof SessionTenantComputersRouteImport
       parentRoute: typeof SessionTenantRoute
     }
     '/_session/_tenant/inbox': {
@@ -1513,6 +1524,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SessionTenantAppsAppIdRouteImport
       parentRoute: typeof SessionTenantRoute
     }
+    '/_session/_tenant/computers/': {
+      id: '/_session/_tenant/computers/'
+      path: '/'
+      fullPath: '/computers/'
+      preLoaderRoute: typeof SessionTenantComputersIndexRouteImport
+      parentRoute: typeof SessionTenantComputersRoute
+    }
+    '/_session/_tenant/computers/limits': {
+      id: '/_session/_tenant/computers/limits'
+      path: '/limits'
+      fullPath: '/computers/limits'
+      preLoaderRoute: typeof SessionTenantComputersLimitsRouteImport
+      parentRoute: typeof SessionTenantComputersRoute
+    }
     '/_session/_tenant/explore/apps': {
       id: '/_session/_tenant/explore/apps'
       path: '/explore/apps'
@@ -1588,13 +1613,6 @@ declare module '@tanstack/react-router' {
       path: '/approvals'
       fullPath: '/work/approvals'
       preLoaderRoute: typeof SessionTenantWorkApprovalsRouteImport
-      parentRoute: typeof SessionTenantWorkRoute
-    }
-    '/_session/_tenant/work/capacity': {
-      id: '/_session/_tenant/work/capacity'
-      path: '/capacity'
-      fullPath: '/work/capacity'
-      preLoaderRoute: typeof SessionTenantWorkCapacityRouteImport
       parentRoute: typeof SessionTenantWorkRoute
     }
     '/_session/_tenant/work/cases': {
@@ -1876,6 +1894,22 @@ const SessionTenantAdminRouteChildren: SessionTenantAdminRouteChildren = {
 const SessionTenantAdminRouteWithChildren =
   SessionTenantAdminRoute._addFileChildren(SessionTenantAdminRouteChildren)
 
+interface SessionTenantComputersRouteChildren {
+  SessionTenantComputersLimitsRoute: typeof SessionTenantComputersLimitsRoute
+  SessionTenantComputersIndexRoute: typeof SessionTenantComputersIndexRoute
+}
+
+const SessionTenantComputersRouteChildren: SessionTenantComputersRouteChildren =
+  {
+    SessionTenantComputersLimitsRoute: SessionTenantComputersLimitsRoute,
+    SessionTenantComputersIndexRoute: SessionTenantComputersIndexRoute,
+  }
+
+const SessionTenantComputersRouteWithChildren =
+  SessionTenantComputersRoute._addFileChildren(
+    SessionTenantComputersRouteChildren,
+  )
+
 interface SessionTenantSkillsSkillIdRouteChildren {
   SessionTenantSkillsSkillIdRunsRoute: typeof SessionTenantSkillsSkillIdRunsRoute
   SessionTenantSkillsSkillIdSettingsRoute: typeof SessionTenantSkillsSkillIdSettingsRoute
@@ -1946,7 +1980,6 @@ const SessionTenantWorkInteractionsRouteWithChildren =
 interface SessionTenantWorkRouteChildren {
   SessionTenantWorkAdmissionRoute: typeof SessionTenantWorkAdmissionRoute
   SessionTenantWorkApprovalsRoute: typeof SessionTenantWorkApprovalsRoute
-  SessionTenantWorkCapacityRoute: typeof SessionTenantWorkCapacityRoute
   SessionTenantWorkCasesRoute: typeof SessionTenantWorkCasesRouteWithChildren
   SessionTenantWorkInteractionsRoute: typeof SessionTenantWorkInteractionsRouteWithChildren
   SessionTenantWorkIndexRoute: typeof SessionTenantWorkIndexRoute
@@ -1959,7 +1992,6 @@ interface SessionTenantWorkRouteChildren {
 const SessionTenantWorkRouteChildren: SessionTenantWorkRouteChildren = {
   SessionTenantWorkAdmissionRoute: SessionTenantWorkAdmissionRoute,
   SessionTenantWorkApprovalsRoute: SessionTenantWorkApprovalsRoute,
-  SessionTenantWorkCapacityRoute: SessionTenantWorkCapacityRoute,
   SessionTenantWorkCasesRoute: SessionTenantWorkCasesRouteWithChildren,
   SessionTenantWorkInteractionsRoute:
     SessionTenantWorkInteractionsRouteWithChildren,
@@ -2032,7 +2064,7 @@ interface SessionTenantRouteChildren {
   SessionTenantBlueprintsRoute: typeof SessionTenantBlueprintsRoute
   SessionTenantBrainRoute: typeof SessionTenantBrainRoute
   SessionTenantChatRoute: typeof SessionTenantChatRoute
-  SessionTenantComputeRoute: typeof SessionTenantComputeRoute
+  SessionTenantComputersRoute: typeof SessionTenantComputersRouteWithChildren
   SessionTenantInboxRoute: typeof SessionTenantInboxRoute
   SessionTenantInstallRoute: typeof SessionTenantInstallRoute
   SessionTenantOutputsRoute: typeof SessionTenantOutputsRoute
@@ -2064,7 +2096,7 @@ const SessionTenantRouteChildren: SessionTenantRouteChildren = {
   SessionTenantBlueprintsRoute: SessionTenantBlueprintsRoute,
   SessionTenantBrainRoute: SessionTenantBrainRoute,
   SessionTenantChatRoute: SessionTenantChatRoute,
-  SessionTenantComputeRoute: SessionTenantComputeRoute,
+  SessionTenantComputersRoute: SessionTenantComputersRouteWithChildren,
   SessionTenantInboxRoute: SessionTenantInboxRoute,
   SessionTenantInstallRoute: SessionTenantInstallRoute,
   SessionTenantOutputsRoute: SessionTenantOutputsRoute,

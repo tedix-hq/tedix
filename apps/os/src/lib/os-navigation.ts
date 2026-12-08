@@ -15,6 +15,7 @@ export const OS_SURFACE_IDS = [
 	"audit",
 	"widget",
 	"compute",
+	"computers",
 	"install",
 ] as const;
 
@@ -195,6 +196,19 @@ const OS_SURFACES = [
 		},
 	},
 	{
+		id: "computers",
+		get label() {
+			return OS_COPY.navigation.computers;
+		},
+		path: "/computers",
+		get description() {
+			return navigationDescription(
+				"computers",
+				"See what your agents are doing on each computer.",
+			);
+		},
+	},
+	{
 		id: "install",
 		get label() {
 			return OS_COPY.navigation.install;
@@ -318,6 +332,14 @@ export const OS_PAGES: readonly OsPage[] = [
 		palette: true,
 		description:
 			"What needs you, then new chat messages and changed files in your workspaces.",
+	},
+	{
+		id: "computers-limits",
+		path: "/computers/limits",
+		label: "Limits",
+		parentId: "computers",
+		palette: true,
+		description: "Shared limits and which of them are full.",
 	},
 	{ id: "account", path: "/account", label: "Account", breadcrumb: "section" },
 	{
@@ -594,13 +616,6 @@ export const OS_PAGES: readonly OsPage[] = [
 		id: "work-approvals",
 		path: "/work/approvals",
 		label: "Approvals",
-		parentId: "work",
-		breadcrumb: "parent",
-	},
-	{
-		id: "work-capacity",
-		path: "/work/capacity",
-		label: "Capacity",
 		parentId: "work",
 		breadcrumb: "parent",
 	},

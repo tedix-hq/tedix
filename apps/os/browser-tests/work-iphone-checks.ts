@@ -58,8 +58,8 @@ const PAGES: Array<[string, string]> = [
 	],
 	["/work/cases", "[data-mobile-case-row]"],
 	["/work/admission", "[aria-label='Work readiness'] li"],
-	["/work/capacity", "[data-slot=card] strong"],
-	["/work/capacity?view=budgets", "[data-slot=card] strong"],
+	["/computers/limits", "[data-slot=card] strong"],
+	["/usage", "#budgets [data-slot=card] strong"],
 	["/work/approvals", "[role=tablist][aria-label=Approvals]"],
 	// The sample requests carry no urgency, so "Needs you now" stays hidden.
 	["/work/interactions", "[data-mobile-interaction-row]"],
@@ -362,13 +362,13 @@ export async function runWorkHeadings(colorScheme: ColorScheme) {
 				colorScheme,
 			);
 			const page = await context.newPage();
-			await page.goto(`${origin}/work/capacity`);
+			await page.goto(`${origin}/computers/limits`);
 			await page.locator("[data-slot=card] strong").first().waitFor();
 			await settle(page);
 			assert.deepEqual(
 				await layoutFailures(page),
 				[],
-				`1280x800 ${colorScheme} capacity layout`,
+				`1280x800 ${colorScheme} shared limits layout`,
 			);
 			await context.close();
 		}
@@ -476,7 +476,7 @@ export async function runWorkIphone(
 
 		if (part === "routes") {
 			for (const [path, ready] of PAGES) {
-				if (path !== PROJECT && path !== "/work/capacity")
+				if (path !== PROJECT && path !== "/computers/limits")
 					await check(path, ready);
 			}
 			const owner = '[aria-label="Work queue"] td[title^="Owner:"]';
@@ -524,7 +524,7 @@ export async function runWorkIphone(
 				failures.push(`${PROJECT}: owner title lost the complete value`);
 
 			const holder = '[data-slot=card] p:has-text("fictional west warehouse")';
-			await check("/work/capacity", holder);
+			await check("/computers/limits", holder);
 			const holderOverflow = await page
 				.locator(holder)
 				.first()
@@ -534,7 +534,7 @@ export async function runWorkIphone(
 				}));
 			if (holderOverflow.scrollWidth > holderOverflow.clientWidth + 1)
 				failures.push(
-					`/work/capacity: holder details are ${holderOverflow.scrollWidth}px wide in a ${holderOverflow.clientWidth}px row`,
+					`/computers/limits: holder details are ${holderOverflow.scrollWidth}px wide in a ${holderOverflow.clientWidth}px row`,
 				);
 		} else if (part === "controls") {
 			for (const path of [
@@ -542,8 +542,8 @@ export async function runWorkIphone(
 				"/work?app=office",
 				"/work?app=outbound",
 				"/work/cases",
-				"/work/capacity",
-				"/work/capacity?view=budgets",
+				"/computers/limits",
+				"/usage",
 			]) {
 				const ready = PAGES.find(([url]) => url === path)![1];
 				await check(path, ready);

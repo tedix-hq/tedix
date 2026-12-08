@@ -2698,7 +2698,7 @@ else if (process.argv.includes("--local-model")) {
 			}
 			if (name === "local-model") return openLocalModelChat();
 			if (name === "open-logs") return void shell.openPath(configDir());
-			if (name === "open-runners") return void openOsPage("/work/capacity");
+			if (name === "open-runners") return void openOsPage("/computers");
 			if (name === "close-settings") return closeSettings();
 			if (name === "open-routing") {
 				const file = setupState().routing?.file;

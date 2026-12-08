@@ -252,7 +252,7 @@ const APP_ROUTE_SEGMENTS = new Set(
 		brain: true,
 		chat: true,
 		cli: true,
-		compute: true,
+		computers: true,
 		"desktop-sign-in": true,
 		explore: true,
 		guest: true,

@@ -84,16 +84,14 @@ describe("Work more-views menu", () => {
 		route.pathname = view.to;
 		route.search = { ...view.search, source: "review" };
 		const { trigger, menu } = await openMenu();
-		const label = ["office", "capacity"].includes(view.id)
-			? "Agents"
-			: view.label;
+		const label = view.id === "office" ? "Agents" : view.label;
 		expect(trigger.textContent).toBe(label);
 		expect(trigger.getAttribute("aria-label")).toBe(`More views: ${label}`);
 		expect(trigger.getAttribute("data-active")).toBe("true");
 		const current = menu.querySelectorAll('[aria-current="page"]');
 		expect(current).toHaveLength(1);
 		expect(current[0]!.getAttribute("data-work-view")).toBe(
-			["office", "capacity"].includes(view.id) ? "agents" : view.id,
+			view.id === "office" ? "agents" : view.id,
 		);
 	});
 
@@ -153,12 +151,10 @@ describe("Work more-views menu", () => {
 			...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]'),
 		];
 		expect(items.map((item) => item.getAttribute("href"))).toEqual(
-			WORK_VIEWS.filter(
-				(view) => !["office", "capacity"].includes(view.id),
-			).map(workViewHref),
+			WORK_VIEWS.filter((view) => view.id !== "office").map(workViewHref),
 		);
 		for (const [index, view] of WORK_VIEWS.filter(
-			(view) => !["office", "capacity"].includes(view.id),
+			(view) => view.id !== "office",
 		).entries()) {
 			expect(items[index]!.textContent).toContain(view.label);
 			expect(items[index]!.textContent).toContain(view.description);
@@ -176,8 +172,7 @@ describe("Work more-views menu", () => {
 			item.getAttribute("data-work-view"),
 		);
 		expect(ids).not.toContain("outbound");
-		// Agents stays: Capacity needs no app.
-		expect(ids).toContain("agents");
+		expect(ids).not.toContain("agents");
 		expect(ids).toContain("projects");
 		expect(ids).toContain("goals");
 	});
