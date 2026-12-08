@@ -6,7 +6,10 @@
  * them on in the runner's settings on that machine; nothing here can.
  */
 
-import { organizationMachinePilot } from "../../services/organization-machine";
+import {
+	organizationMachinePilot,
+	restoreOrganizationMachineState,
+} from "../../services/organization-machine";
 import { implement } from "@orpc/server";
 import { machinesContract } from "@tedix/api-contract/contracts/machines";
 import {
@@ -268,10 +271,76 @@ const claimToolCallsProcedure = os.claimToolCalls
 		return { calls, ...(connection ? { connection } : {}) };
 	});
 
+async function machineStateAdmin(context: BaseContext, orgId: string) {
+	if (
+		context.authType !== "user" ||
+		typeof context.user?.sub !== "string" ||
+		context.externalAgentPrincipalId
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Machine state is available only to a signed-in owner or admin",
+		);
+	const membership = await verifiedActiveUserMembership(context, orgId);
+	if (membership.role !== "owner" && membership.role !== "admin")
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only an organization owner or admin may use machine state",
+		);
+	return { id: membership.userId, admin: true };
+}
+
+const exportStateProcedure = os.exportState
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler requires a signed-in owner or admin of the organization",
+			},
+			"mcp:work.read",
+		),
+	)
+	.use(withOrg)
+	.handler(async ({ context }) => {
+		const orgId = context.organizationId;
+		await machineStateAdmin(context, orgId);
+		const pilot = organizationMachinePilot(context.env, orgId);
+		if (!pilot)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"This organization does not keep machine state in its own store",
+			);
+		return pilot.organizationMachineStateExport({ orgId });
+	});
+
+const restoreStateProcedure = os.restoreState
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler requires a signed-in owner or admin of the organization",
+			},
+			"mcp:work.write",
+		),
+	)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const actor = await machineStateAdmin(context, orgId);
+		return restoreOrganizationMachineState(context.env, {
+			orgId,
+			restoreId: input.restoreId,
+			actor,
+			snapshot: input.snapshot,
+		});
+	});
+
 export const machinesContractRouter = os.router({
 	list: listProcedure,
 	requestToolCall: requestToolCallProcedure,
 	readToolCall: readToolCallProcedure,
 	listToolCalls: listToolCallsProcedure,
 	claimToolCalls: claimToolCallsProcedure,
+	exportState: exportStateProcedure,
+	restoreState: restoreStateProcedure,
 });

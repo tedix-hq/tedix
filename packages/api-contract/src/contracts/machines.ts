@@ -7,10 +7,13 @@ import {
 	ListMachineToolCallsInputSchema,
 	ListMachineToolCallsResultSchema,
 	ListMachinesResultSchema,
+	MachineStateSnapshotSchema,
 	MachineToolCallSchema,
 	ReadMachineToolCallInputSchema,
 	RequestMachineToolCallInputSchema,
 	RequestMachineToolCallResultSchema,
+	RestoreMachineStateInputSchema,
+	RestoreMachineStateResultSchema,
 } from "../schemas/machines";
 
 export const machinesContract = oc
@@ -66,6 +69,25 @@ export const machinesContract = oc
 			})
 			.input(ClaimMachineToolCallsInputSchema)
 			.output(ClaimMachineToolCallsResultSchema),
+		exportState: oc
+			.route({
+				method: "GET",
+				path: "/state",
+				summary: "Export the machine state",
+				description:
+					"Export the organization's queued machine calls with their input and results, workstation lease payloads and connection lease epochs from its own store. Only an active owner or admin can call it, and only for an organization that keeps this state in its own store.",
+			})
+			.output(MachineStateSnapshotSchema),
+		restoreState: oc
+			.route({
+				method: "POST",
+				path: "/state/restore",
+				summary: "Restore the machine state",
+				description:
+					"Restore an exported machine state into the organization's own store. It only fills gaps: a finished call is never reopened and a connection lease epoch never moves back. Sending the same restoreId again changes nothing. Only an active owner or admin can call it.",
+			})
+			.input(RestoreMachineStateInputSchema)
+			.output(RestoreMachineStateResultSchema),
 	});
 
 export type MachinesContract = typeof machinesContract;

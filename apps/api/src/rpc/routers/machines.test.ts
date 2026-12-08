@@ -864,6 +864,35 @@ describe("listing machine tool calls", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
+	it("exports and restores machine state only for an owner or admin of an organization that keeps it in its own store", async () => {
+		const f = fixture();
+		const snapshot = {
+			orgId: ORG,
+			calls: [],
+			leasePayloads: [],
+			connectionLeases: [],
+		};
+		for (const client of [
+			f.person("member-subject"),
+			f.person("owner-subject", ORG, { externalAgentPrincipalId: AGENT }),
+			f.runtime("tedi-1"),
+		]) {
+			await expect(client.machines.exportState({})).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			await expect(
+				client.machines.restoreState({ restoreId: "r1", snapshot }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		}
+		// An owner is let in, but this organization has no store of its own here.
+		await expect(
+			f.person("owner-subject").machines.restoreState({
+				restoreId: "r1",
+				snapshot,
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	});
+
 	it("pages through every call exactly once, ties included", async () => {
 		const f = fixture();
 		await f.report(f.person("member-subject"), writeTools);
