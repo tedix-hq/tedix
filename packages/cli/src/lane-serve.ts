@@ -8772,14 +8772,14 @@ export class LaneDispatcher {
 		if (!refusedMove && hold?.menu === menu && now < hold.retryAt) return null;
 		if (candidates.length === 0) {
 			const reason =
-				item.workKind === "browser"
+				(!refusedMove && this.toolsUnavailable(item)?.text) ||
+				(item.workKind === "browser"
 					? "No browser-capable route with eligible model settings and available capacity was offered."
-					: "No route with eligible model settings and available capacity was offered.";
+					: "No route with eligible model settings and available capacity was offered.");
 			await this.holdRouting(
 				item,
 				menu,
 				refusedMove ? `${refusedMove.reason} ${reason}` : reason,
-				!refusedMove,
 			);
 			return null;
 		}
@@ -9078,12 +9078,7 @@ export class LaneDispatcher {
 		return this.routingHolds.get(toolChoiceKey(item));
 	}
 
-	private async holdRouting(
-		item: DispatchItem,
-		menu: string,
-		reason: string,
-		checkLimits = false,
-	) {
+	private async holdRouting(item: DispatchItem, menu: string, reason: string) {
 		const previous = this.routingHold(item);
 		const key = toolChoiceKey(item);
 		const failures = Math.min(
@@ -9105,15 +9100,23 @@ export class LaneDispatcher {
 					workItem?: DispatchItem;
 					comments?: WorkItemComment[];
 				}>(["work", "get", item.id, "--input", '{"detail":"full"}']);
-				if (detail.workItem?.version !== item.version) return;
-				if (
-					!detail.comments?.some((comment) =>
-						comment.body.startsWith(prefix),
-					) &&
-					(!checkLimits || !(await this.noteAllAtLimits(item)))
-				)
-					await this.call(["work", "comment", item.id, "--body", body]);
-				hold.noted = true;
+				if (detail.workItem?.version === item.version) {
+					// The server keeps one comment per key, so dispatchers that race
+					// past this read still leave a single note for the revision.
+					if (
+						!detail.comments?.some((comment) => comment.body.startsWith(prefix))
+					)
+						await this.call([
+							"work",
+							"comment",
+							item.id,
+							"--idempotency-key",
+							`routing-hold:${item.version}`,
+							"--body",
+							body,
+						]);
+					hold.noted = true;
+				}
 			} catch (error) {
 				this.log("routing-hold-note-failed", item.id, String(error));
 			}
@@ -9133,7 +9136,34 @@ export class LaneDispatcher {
 	 * revision and expected return, with the first tool due back.
 	 */
 	private async noteAllAtLimits(item: DispatchItem) {
-		const rule = this.routingRule(item, this.policy);
+		const unavailable = this.toolsUnavailable(item);
+		if (!unavailable) return;
+		const { next } = unavailable;
+		const key = `${item.id}:${item.version}:${next ? Math.floor(next.until / 600_000) : "none"}`;
+		const file = join(this.directory, "limit-notes.state");
+		if (!this.limitNotes) {
+			try {
+				this.limitNotes = new Set(JSON.parse(readFileSync(file, "utf8")));
+			} catch {
+				this.limitNotes = new Set();
+			}
+		}
+		if (this.limitNotes.has(key)) return;
+		const body = `${unavailable.text} The task waits and starts by itself when a tool is back; nothing is failed or retried meanwhile.`;
+		this.log("all-tools-unavailable", item.id, body);
+		try {
+			await this.call(["work", "comment", item.id, "--body", body]);
+		} catch (error) {
+			this.log("limit-note-failed", item.id, String(error));
+			return;
+		}
+		this.limitNotes.add(key);
+		writeFileSync(file, JSON.stringify([...this.limitNotes].slice(-500)), {
+			mode: 0o600,
+		});
+	}
+	/** Says why the task waits when every tool its rule offers is unavailable. */
+	private toolsUnavailable(item: DispatchItem) {
 		const offer = this.liveOffer();
 		const now = Date.now();
 		const tools = this.routingRoutes(item, this.policy, offer).map((route) => ({
@@ -9151,30 +9181,13 @@ export class LaneDispatcher {
 		const next = tools
 			.filter((tool) => tool.until > now)
 			.sort((a, b) => a.until - b.until)[0];
-		const key = `${item.id}:${item.version}:${next ? Math.floor(next.until / 600_000) : "none"}`;
-		const file = join(this.directory, "limit-notes.state");
-		if (!this.limitNotes) {
-			try {
-				this.limitNotes = new Set(JSON.parse(readFileSync(file, "utf8")));
-			} catch {
-				this.limitNotes = new Set();
-			}
-		}
-		if (this.limitNotes.has(key)) return true;
-		this.limitNotes.add(key);
-		writeFileSync(file, JSON.stringify([...this.limitNotes].slice(-500)), {
-			mode: 0o600,
-		});
-		const body = `${offer === "all" ? "All configured tools" : `All tools for this kind of task (the “${rule.name}” routing rule)`} are unavailable right now${
+		const rule = this.routingRule(item, this.policy);
+		const text = `${offer === "all" ? "All configured tools" : `All tools for this kind of task (the “${rule.name}” routing rule)`} are unavailable right now${
 			next
 				? `; next back: ${executorName(next.executor, this.policy)} at ${backoffEta(next.until)}`
 				: ""
-		}. The task waits and starts by itself when a tool is back; nothing is failed or retried meanwhile.`;
-		await this.call(["work", "comment", item.id, "--body", body]).catch(
-			(error) => this.log("limit-note-failed", item.id, String(error)),
-		);
-		this.log("all-tools-unavailable", item.id, body);
-		return true;
+		}.`;
+		return { text, next };
 	}
 	/** A concrete assignment must match the next session's harness at admission. */
 	private async reassignRoutedWork(

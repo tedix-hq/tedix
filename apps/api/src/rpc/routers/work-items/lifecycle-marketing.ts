@@ -6,8 +6,10 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import {
 	recordWorkConfirmation,
 	addWorkItemComment,
+	addWorkItemCommentIfAbsent,
 	deleteWorkItemComment,
 	editWorkItemComment,
+	getWorkItemCommentById,
 } from "@tedix/db/queries/work-items/comments";
 import { workObservationPrincipal } from "../work-items-principal";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
@@ -193,9 +195,33 @@ function wakeMentionedTedi(
 	if (context.waitUntil) context.waitUntil(wake);
 }
 
+/** A key names one comment slot on one Work Item; the primary key enforces it. */
+async function keyedCommentId(orgId: string, workItemId: string, key: string) {
+	const hex = Array.from(
+		new Uint8Array(
+			await crypto.subtle.digest(
+				"SHA-256",
+				new TextEncoder().encode(
+					JSON.stringify(["work-item-comment", orgId, workItemId, key]),
+				),
+			),
+		),
+		(byte) => byte.toString(16).padStart(2, "0"),
+	).join("");
+	// Shaped as a version 8 UUID so readers that expect UUID ids accept it.
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 export const addCommentProcedure = authOs.addComment.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
+		const commentId = input.idempotencyKey
+			? await keyedCommentId(workItem.orgId, workItem.id, input.idempotencyKey)
+			: crypto.randomUUID();
+		if (input.idempotencyKey) {
+			const existing = await getWorkItemCommentById(context.db, commentId);
+			if (existing) return existing;
+		}
 		try {
 			const author = await verifiedWorkItemCommentAuthor(
 				context,
@@ -270,10 +296,9 @@ export const addCommentProcedure = authOs.addComment.handler(
 							input.pickedMentions,
 						)
 					: [];
-			const commentId = crypto.randomUUID();
 			const metadata = { ...author.metadata };
 			delete metadata.mentionedTediIds;
-			const comment = await addWorkItemComment(context.db, {
+			const params = {
 				id: commentId,
 				workItemId: input.id,
 				orgId: workItem.orgId,
@@ -289,9 +314,16 @@ export const addCommentProcedure = authOs.addComment.handler(
 						: {}),
 				}),
 				createdAt: new Date().toISOString(),
-			});
-			for (const tedi of mentionedTedis)
-				wakeMentionedTedi(context, workItem, comment, tedi);
+			};
+			const { comment, inserted } = input.idempotencyKey
+				? await addWorkItemCommentIfAbsent(context.db, params)
+				: {
+						comment: await addWorkItemComment(context.db, params),
+						inserted: true,
+					};
+			if (inserted)
+				for (const tedi of mentionedTedis)
+					wakeMentionedTedi(context, workItem, comment, tedi);
 
 			return comment;
 		} catch (error) {

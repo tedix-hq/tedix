@@ -7467,7 +7467,12 @@ describe("dispatcher admission", () => {
 		const asked: Array<{ model?: string; stepUp?: boolean; tools: unknown[] }> =
 			[];
 		let keepUnavailable = false;
+		let failedNotes = 0;
 		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			if (args.includes("routing-hold:2") && failedNotes === 0) {
+				failedNotes++;
+				throw new Error("UNAVAILABLE: transient comment write failure");
+			}
 			if (args[5] !== "choose-tool" || shadowChoice(args))
 				return base<T>(args, env);
 			const input = JSON.parse(args[args.indexOf("--input") + 1]!);
@@ -7560,19 +7565,24 @@ describe("dispatcher admission", () => {
 						routingPick: { decider: "Clef", executor: "opencode" },
 					},
 				});
+				// The first write failed, so the note was posted on the next hold,
+				// once, under the revision's server-side key.
+				expect(failedNotes).toBe(1);
+				const notes = events.filter(
+					(event) =>
+						event.verb === "comment" &&
+						event.args.some(
+							(arg) =>
+								arg.includes("Routing hold for revision") &&
+								arg.includes(
+									"The hold lifts when an eligible route is selected",
+								),
+						),
+				);
+				expect(notes).toHaveLength(1);
 				expect(
-					events.filter(
-						(event) =>
-							event.verb === "comment" &&
-							event.args.some(
-								(arg) =>
-									arg.includes("Routing hold for revision") &&
-									arg.includes(
-										"The hold lifts when an eligible route is selected",
-									),
-							),
-					),
-				).toHaveLength(1);
+					notes[0]!.args[notes[0]!.args.indexOf("--idempotency-key") + 1],
+				).toBe("routing-hold:2");
 			} finally {
 				clock.mockRestore();
 			}
@@ -8137,12 +8147,7 @@ describe("dispatcher admission", () => {
 			opencode: back(120),
 			devin: back(180),
 		});
-		const notes = () =>
-			events.filter(
-				(event) =>
-					event.verb === "comment" &&
-					event.args.some((arg) => arg.startsWith("All tools")),
-			);
+		const notes = () => events.filter((event) => event.verb === "comment");
 		const dispatcher = restart();
 		try {
 			await dispatcher.tick();
@@ -8150,6 +8155,8 @@ describe("dispatcher admission", () => {
 			await dispatcher.tick();
 			await dispatcher.tick();
 			expect(notes()).toHaveLength(1);
+			expect(notes()[0]!.args).toContain("routing-hold:2");
+			expect(notes()[0]!.args.join(" ")).toContain("All tools");
 			expect(notes()[0]!.args.join(" ")).toContain(
 				`next back: Claude Code at ${new Date(start + 90 * 60_000).toISOString()}`,
 			);

@@ -1445,6 +1445,28 @@ describe("Work Item router collaboration ledgers", () => {
 			}),
 		]);
 	});
+	it("keeps one comment per idempotency key when writers race", async () => {
+		const created = await client().create({ ...PURPOSE, title: "Held" });
+		const note = {
+			id: created.id,
+			body: "Routing hold for revision 1.",
+			idempotencyKey: "routing-hold:1",
+		};
+		const [first, second] = await Promise.all([
+			client().addComment(note),
+			client().addComment({ ...note, body: "A racing copy" }),
+		]);
+		expect(second.id).toBe(first.id);
+		expect(await client().addComment(note)).toEqual(first);
+		expect((await client().getById({ id: created.id })).comments).toEqual([
+			expect.objectContaining({ id: first.id }),
+		]);
+		expect(
+			sqlite
+				.prepare("SELECT count(*) AS n FROM work_events WHERE work_item_id = ?")
+				.get(created.id),
+		).toEqual({ n: 1 });
+	});
 	it("uses the canonical user identity to filter personal activity", async () => {
 		seed({ id: "personal-work", title: "Personal finding" });
 		sqlite.exec(`

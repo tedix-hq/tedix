@@ -331,7 +331,14 @@ export async function addWorkItemCommentIfAbsent(
 ): Promise<{ comment: WorkItemComment; inserted: boolean }> {
 	const existing = await getWorkItemCommentById(db, params.id);
 	if (existing) return { comment: existing, inserted: false };
-	return { comment: await addWorkItemComment(db, params), inserted: true };
+	try {
+		return { comment: await addWorkItemComment(db, params), inserted: true };
+	} catch (error) {
+		// A concurrent writer took the same id first; its primary key wins.
+		const winner = await getWorkItemCommentById(db, params.id);
+		if (winner) return { comment: winner, inserted: false };
+		throw error;
+	}
 }
 
 export interface AddWorkConfirmationParams {

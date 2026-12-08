@@ -90,6 +90,9 @@ export async function workComment(
 		withSession(ctx, {
 			id,
 			body: text.trim(),
+			...(ctx.work.idempotencyKey?.trim()
+				? { idempotencyKey: ctx.work.idempotencyKey.trim() }
+				: {}),
 			...(ctx.work.evidence?.trim()
 				? {
 						observation: {

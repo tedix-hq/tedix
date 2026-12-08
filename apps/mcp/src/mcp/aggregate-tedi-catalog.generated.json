@@ -9876,6 +9876,12 @@
 							"type": "string"
 						},
 						"additionalProperties": {}
+					},
+					"idempotencyKey": {
+						"description": "One comment per key on this Work Item. The first write stores the comment; a retry or a concurrent writer with the same key gets that stored comment back and posts nothing.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200
 					}
 				},
 				"required": ["id", "body"]

@@ -1565,6 +1565,15 @@ export const workItemsContract = oc
 						metadata: JsonRecordSchema.optional().describe(
 							'Set decisionImpact to "progress" only for routine notes that change no decision facts. Such notes do not stale cards created by the same agent; unmarked and fact-changing comments still do.',
 						),
+						idempotencyKey: z
+							.string()
+							.trim()
+							.min(1)
+							.max(200)
+							.optional()
+							.describe(
+								"One comment per key on this Work Item. The first write stores the comment; a retry or a concurrent writer with the same key gets that stored comment back and posts nothing.",
+							),
 					})
 					.refine(
 						(value) => !containsCardSecret([value.body, value.metadata]),

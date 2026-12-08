@@ -320,6 +320,7 @@ Edit:         edit <id> [--title <t>] [--description <text>|--description-file <
               Assign an executor to accepted Work with edit <id> --executor <exec>.
 Collaboration: comment <id> [text] [--body|--message|--text <text>]
                comment <id> <text> --evidence <ref> [--contradicts]
+               comment <id> <text> --idempotency-key <key>  (one comment per key on the item)
                comment <epic-id> <text>  (an epic id posts to the epic's own comment list)
 
 Use parent <id> <parent|none> to change or clear a parent later.
