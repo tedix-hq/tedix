@@ -9,18 +9,37 @@ export interface RouteIdentity {
 	model: string | null;
 }
 
+const ROUTE_LINE_MAX = 120;
+const STALE_NOTE =
+	/\b(until|renews?|plan|quota|allowance|\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|\d{4}-\d{2}-\d{2}|prefer)\b/i;
+
+/**
+ * One short, current "use when" line for a route: harness, model, effort and
+ * what it is good at. Dated or plan-status sentences in the strengths text
+ * are dropped; only the first plain clause is kept. An owner override wins.
+ */
 export function describeOfferedRoute(
 	route: { tool: string; model: string | null; effort: string | null },
 	strengths: string,
 	override?: string,
 ): string {
 	if (override) return override;
-	const name = [
+	const head = [
 		route.tool,
-		route.model && `with ${route.model}`,
-		route.effort && `at ${route.effort} effort`,
-	].filter(Boolean);
-	return `${name.join(" ")}: ${strengths.trim().replace(/\s+/g, " ")}`;
+		route.model && routeModelName(route.model),
+		route.effort,
+	]
+		.filter(Boolean)
+		.join(" ");
+	const gist = strengths
+		.replace(/\s+/g, " ")
+		.split(/(?<=[.!?;])\s+/)
+		.map((part) => part.trim().replace(/[.!?;]+$/, ""))
+		.find((part) => part && !STALE_NOTE.test(part));
+	const line = gist ? `${head}, ${gist}` : head;
+	return line.length > ROUTE_LINE_MAX
+		? `${line.slice(0, ROUTE_LINE_MAX - 1).trimEnd()}…`
+		: line;
 }
 
 /** Providers fixed by a direct harness. */
